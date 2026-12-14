@@ -2,7 +2,7 @@
  * `runPrePromptEnvSync` — two things this file pins down.
  *
  * 1. R3 (the turn-latency spec (PR #7840) §3): session-title generation and the
- *    opencode_sessions snapshot refresh are schedule-and-return, never
+ *    runtime_sessions snapshot refresh are schedule-and-return, never
  *    awaited on the send path — this asserts that directly, not just that
  *    the response is unchanged (a response-only assertion proves nothing
  *    about latency; see the task's Verification section).
@@ -29,7 +29,7 @@ const RECORD = {
   sessionId: 'sess-1',
   externalId: 'ext-1',
   agentName: 'kortix',
-  provider: 'daytona',
+  provider: 'platinum',
 };
 
 function baseInput(overrides: Partial<Parameters<typeof runPrePromptEnvSync>[0]> = {}) {
@@ -162,6 +162,58 @@ describe('runPrePromptEnvSync — a person starting a turn binds the session tok
     expect(await result?.json()).toEqual({ error: 'could not bind the session to the person starting this turn' });
     expect(log).not.toContain('remintGrant:called');
   });
+
+  // The SDK's prompt path retries a 502 (`isTransientSendStatus`); the code tells
+  // a client the turn waits for the box's mount pass, not for a broken bind.
+  test("a folder of the session's creator that stays in the box: 502 personal_folders_leaving, nothing else runs", async () => {
+    const log: string[] = [];
+    const stayed = Object.assign(new Error('a folder of the creator is still in its box'), { name: 'PersonalFoldersStayed' });
+    const result = await runPrePromptEnvSync(baseInput({ bindTurnIdentity: true }), recordingDeps(log, { bindThrows: stayed }));
+    expect(result?.status).toBe(502);
+    expect(await result?.json()).toEqual({
+      error: "the personal folders of the session's creator are leaving its box; retry the turn",
+      code: 'personal_folders_leaving',
+    });
+    expect(log).not.toContain('syncEnv:called');
+    expect(log).not.toContain('remintGrant:called');
+  });
+});
+
+// A session token or sandbox key that starts a turn binds nobody. It passes the
+// same reach mark and drop as a person's turn, before anything else runs.
+describe('runPrePromptEnvSync — a sandbox-authored turn passes the reach mark and drop', () => {
+  const reachDeps = (log: string[], reachThrows?: Error): PrePromptEnvSyncDeps => ({
+    ...recordingDeps(log),
+    markTurnReach: async (input) => {
+      log.push(`markTurnReach:${input.sessionId}:${input.author}:${input.viaSessionIds.join(',')}`);
+      if (reachThrows) throw reachThrows;
+    },
+  });
+
+  test('the mark runs with the token session as the via session, before the env push', async () => {
+    const log: string[] = [];
+    const result = await runPrePromptEnvSync(baseInput({ reachTurn: { viaSessionId: 'sess-parent' } }), reachDeps(log));
+    expect(result).toBeNull();
+    expect(log.indexOf('markTurnReach:sess-1:user-1:sess-parent')).toBeGreaterThanOrEqual(0);
+    expect(log.indexOf('markTurnReach:sess-1:user-1:sess-parent')).toBeLessThan(log.indexOf('syncEnv:called'));
+  });
+
+  test("a folder that stays: 502 personal_folders_leaving, the turn is not forwarded", async () => {
+    const log: string[] = [];
+    const stayed = Object.assign(new Error('a folder of the creator is still in its box'), { name: 'PersonalFoldersStayed' });
+    const result = await runPrePromptEnvSync(baseInput({ reachTurn: { viaSessionId: null } }), reachDeps(log, stayed));
+    expect(result?.status).toBe(502);
+    expect(await result?.json()).toMatchObject({ code: 'personal_folders_leaving' });
+    expect(log).not.toContain('syncEnv:called');
+  });
+
+  test('no reach check wired: the turn is refused, never forwarded unchecked', async () => {
+    const log: string[] = [];
+    const result = await runPrePromptEnvSync(baseInput({ reachTurn: { viaSessionId: null } }), recordingDeps(log));
+    expect(result?.status).toBe(502);
+    expect(await result?.json()).toEqual({ error: 'could not check who this turn reaches' });
+    expect(log).not.toContain('syncEnv:called');
+  });
 });
 
 describe('isRetryableEnvSyncFailure — status and error class, never the body text', () => {
@@ -193,5 +245,68 @@ describe('jsonProxyError — CORS follows the preview allowlist', () => {
     expect(arbitrary.headers.has('Access-Control-Allow-Origin')).toBe(false);
     expect(arbitrary.headers.has('Access-Control-Allow-Credentials')).toBe(false);
     expect(jsonProxyError({ error: 'x' }, 502).headers.has('Access-Control-Allow-Origin')).toBe(false);
+  });
+});
+
+describe('runPrePromptEnvSync — a Claude subscription turn needs a usable Claude account', () => {
+  const claudePrompt = (model: unknown) =>
+    new TextEncoder().encode(JSON.stringify({ parts: [{ type: 'text', text: 'hello' }], ...(model ? { model } : {}) })).buffer as ArrayBuffer;
+  const json = new Headers({ 'content-type': 'application/json' });
+
+  test('no usable account → 409 claude_subscription_required with the gate\'s reason, before any title, bind or env work', async () => {
+    const log: string[] = [];
+    const seen: unknown[] = [];
+    const reason = 'Anthropic refuses the Claude account "Team": Your organization has disabled Claude subscription access for Claude Code. ' +
+      'An admin of its Claude organization must turn Claude Code back on, or share another Claude account with everyone in this workspace.';
+    const deps: PrePromptEnvSyncDeps = {
+      ...recordingDeps(log),
+      claudeSubscriptionMissing: async (input) => {
+        seen.push(input);
+        return { model: input.promptModel!, message: reason };
+      },
+    };
+    const res = await runPrePromptEnvSync(
+      baseInput({ bindTurnIdentity: true, body: claudePrompt({ providerID: 'claude-agent', modelID: 'opus' }), incomingHeaders: json }),
+      deps,
+    );
+    expect(res?.status).toBe(409);
+    expect(await res!.json()).toEqual({
+      error: reason,
+      message: reason,
+      code: 'claude_subscription_required',
+      provider_id: 'claude-agent',
+      model: 'claude-agent/opus',
+    });
+    expect(seen).toEqual([{ accountId: 'acct-1', projectId: 'proj-1', sessionId: 'sess-1', userId: 'user-1', promptModel: 'claude-agent/opus' }]);
+    expect(log).toEqual([]);
+  });
+
+  test('a connected login (the gate answers null) → the turn goes on', async () => {
+    const log: string[] = [];
+    const deps: PrePromptEnvSyncDeps = { ...recordingDeps(log), claudeSubscriptionMissing: async () => null };
+    const res = await runPrePromptEnvSync(
+      baseInput({ bindTurnIdentity: true, body: claudePrompt({ providerID: 'claude-agent', modelID: 'opus' }), incomingHeaders: json }),
+      deps,
+    );
+    expect(res).toBeNull();
+    expect(log).toContain('syncEnv:called');
+  });
+
+  test('a turn the sandbox starts itself (no bind) is never gated here', async () => {
+    const log: string[] = [];
+    let asked = false;
+    const deps: PrePromptEnvSyncDeps = {
+      ...recordingDeps(log),
+      claudeSubscriptionMissing: async () => {
+        asked = true;
+        return { model: 'claude-agent/opus', message: 'Connect your Claude subscription to use Claude models.' };
+      },
+    };
+    const res = await runPrePromptEnvSync(
+      baseInput({ bindTurnIdentity: false, body: claudePrompt({ providerID: 'claude-agent', modelID: 'opus' }), incomingHeaders: json }),
+      deps,
+    );
+    expect(res).toBeNull();
+    expect(asked).toBe(false);
   });
 });

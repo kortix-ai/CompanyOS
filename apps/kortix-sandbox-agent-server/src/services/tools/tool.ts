@@ -2,7 +2,7 @@
  * The Kortix tool contract: one module, every harness.
  *
  * A tool is a module whose default export is a plain object. It imports
- * nothing from a harness, so OpenCode, pi and any later harness run the same
+ * nothing from a harness, so pi and any later harness run the same
  * file:
  *
  *   export default {
@@ -24,6 +24,14 @@
  * is the author's choice.
  */
 
+/**
+ * The tools that write files in the checkout (`image_gen` under
+ * `output/images/`; `memory` under `memory/`, a retired Kortix tool that a
+ * project may still run as its ejected copy). The `edit` permission governs
+ * them: pi's `toolCapability` reads this list.
+ */
+export const KORTIX_EDIT_TOOLS: readonly string[] = ['image_gen', 'memory']
+
 /** What a running tool knows about its call. */
 export interface ToolContext {
   /** The Kortix session the call belongs to. */
@@ -40,12 +48,26 @@ export interface ToolContext {
   env: Record<string, string | undefined>
   /** Aborts when the turn stops. */
   signal: AbortSignal
+  /**
+   * The turn the call belongs to, when the harness names it (pi: the turn's message id). It is the
+   * same for every call of one turn: direct, parallel, from a codemode script, after a transient
+   * retry, and from a subagent the turn started. `signal` is not: pi gives each call a script
+   * makes its own. A per-turn limit keys on it. Optional: project tools may ignore it.
+   */
+  turnId?: string
 }
 
 export interface KortixTool {
   description: string
   /** JSON Schema of the arguments; `type: 'object'`. */
   parameters: Record<string, unknown>
+  /**
+   * Optional: why a call is malformed in a way the schema cannot say (a field required only in
+   * one mode), or nothing. The harness runs it before the permission gate and `execute`; pi
+   * reports the message as the call's error. A model API rejects a top-level `anyOf`, so a
+   * conditional requirement lives here, not in `parameters`.
+   */
+  validate?(args: Record<string, unknown>): string | undefined
   execute(args: Record<string, any>, context: ToolContext): unknown
 }
 
@@ -58,6 +80,7 @@ export function asTool(value: unknown): KortixTool | string {
     return '`parameters` must be a JSON Schema object (`{ type: "object", properties: { … } }`)'
   }
   if (typeof tool.execute !== 'function') return '`execute(args, context)` must be a function'
+  if (tool.validate !== undefined && typeof tool.validate !== 'function') return '`validate(args)` must be a function when given'
   return tool as KortixTool
 }
 

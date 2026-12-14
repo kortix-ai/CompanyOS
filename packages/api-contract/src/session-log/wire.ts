@@ -31,10 +31,10 @@
  * the caller's session read permission, the transcript route's gate (a session-bound token included).
  * It reads Postgres only, never the box. 200 `SessionLogPage`: one page of one thread. 404 `{ error,
  * code: 'session_log_missing' }` when the session has no stored log yet (a client stays on the log;
- * an API without this route answers 404 with no code), and 404 when `thread` is not one of its threads. A session whose history is
- * only in the old v1 mirror is converted to the log first (P8.2); 503 `{ error, code:
- * 'session_log_converting' }` with `Retry-After: 60` when that history is over the conversion size
- * cap and the backfill has not converted it yet.
+ * an API without this route answers 404 with no code), and 404 when `thread` is not one of its threads.
+ * Releases before P8.2 Release B2 also converted a session whose history was only in the old v1
+ * mirror, and answered 503 `{ error, code: 'session_log_converting' }` with `Retry-After: 60` for one
+ * over the conversion size cap; Release B2 removed both.
  *
  * Restore (P6.1): `POST /v1/projects/:p/sessions/:s/log/restore`, sandbox token only, no body.
  * The daemon of a fresh box calls it once, before its harness starts. It claims the session:
@@ -50,15 +50,19 @@
  *   the id being the last segment of `ref`, and check `sha256`).
  * - 413 `SessionLogRestoreTooLarge`: the restore is over `SESSION_LOG_RESTORE_MAX_BYTES` (`bytes`, the
  *   live messages' stored JSON lengths plus 2/5 of the session's live blob bytes, against `limit`). The claim still happens, so the box
- *   journals above it: the answer is `SessionLogRestore` with every thread and no message, every
- *   rev, `seq_max` and no blob, plus `messages` (the live messages left out). The box writes the D3
- *   note alone into its root and boots: the model does not see the earlier conversation.
+ *   journals above it. The answer is `SessionLogRestore` with a part of the log that fits under `limit` (`kept`), every
+ *   rev, `seq_max`, the `blobs` of the messages it holds, and `messages` (the live messages left out).
+ *   `kept: 'model_view'`: what the model sees (`modelViewSliceIds`); the box writes it and adds no note.
+ *   `kept: 'newest'`: the root's newest whole turns; the box writes them with a D3 note. No `kept`: no message;
+ *   the box writes the D3 note alone into its root. The status stays 413 so a daemon before `kept` drops the
+ *   messages and writes the note alone, as before: with a 200 it would mark only the part as written and read
+ *   its store as behind at every boot.
  * - 404 `SessionLogRestoreMissing`: the session has no stored log; nothing was claimed. Boot
  *   without a restore. A 404 with another body is an API that predates the route.
  * - 503: the operator switch `SESSION_LOG_RESTORE_ENABLED` is off; nothing was claimed.
  *
  * Switch preflight (P7.1): `POST /v1/projects/:p/sessions/:s/log/switch-preflight`, body
- * `{ to: 'pi' | 'opencode' }`, the caller's session read permission (the `GET …/log` gate). Read
+ * `{ to: 'pi' }`, the caller's session read permission (the `GET …/log` gate). Read
  * only: it claims nothing and changes nothing. 200 `SessionLogSwitchPreflight`: whether the switch
  * can happen (`available`, `reason`) and restores the log (`restores`), what the session would lose
  * (`losses`) and everything `to` lacks (`unsupported`) (`switchPreflight`, `capabilities.ts`). A
@@ -119,7 +123,13 @@ export const SessionLogManifestSchema = z.object({
  * - `thread_id`: the paged thread, `thread` or else the root thread (null: no thread stored).
  * - `messages`: that thread's newest `limit` messages (default 40, at most 500) with
  *   `seq < before_seq`, ascending by `seq`. A tombstoned message is left out; its seq is a gap.
+ *   A page carries whole messages up to `SESSION_LOG_PAGE_MAX_BYTES` of stored payload
+ *   (default 2 MiB): an over-budget window answers fewer than `limit` with `has_more: true`,
+ *   the newest message served however large it is.
  * - `has_more`: an older message exists. Read it with `before_seq` = the first message's `seq`.
+ * - `source`: who answered `GET …/log`. `'box'`: the session's running box (`?live=1`, its
+ *   `GET /kortix/runtime/log`), every message up to now. `'store'`: the stored log, which lags a
+ *   running box by its journal. Absent from an API that predates it, and from the box's own read.
  */
 export const SessionLogPageSchema = z.object({
   session: SessionLogSessionPatchSchema,
@@ -128,6 +138,7 @@ export const SessionLogPageSchema = z.object({
   thread_id: z.string().nullable(),
   messages: z.array(SessionLogMessageSchema),
   has_more: z.boolean(),
+  source: z.enum(['box', 'store']).optional(),
 });
 
 /** A text the API stored by reference (F3): `ref` names its object in the session's own folder. */
@@ -142,9 +153,9 @@ export const SessionLogRestoreBlobSchema = z.object({
 export const SessionLogRestoreSchema = z.object({
   generation: z.number().int().positive(),
   log: SessionLogSchema,
-  revs: z.record(rev),
+  revs: z.record(z.string(), rev),
   /** The highest seq each thread holds, tombstoned messages included; the box numbers new messages above it. Absent from an API before P6.2. */
-  seq_max: z.record(z.number().int().nonnegative()).optional(),
+  seq_max: z.record(z.string(), z.number().int().nonnegative()).optional(),
   blobs: z.array(SessionLogRestoreBlobSchema),
 });
 export const SessionLogRestoreMissingSchema = z.object({ error: z.literal('no_session_log') });
@@ -156,11 +167,23 @@ export const SessionLogRestoreTooLargeSchema = SessionLogRestoreSchema.extend({
   limit: z.number().int().nonnegative(),
   /** The live messages left out of `log`. */
   messages: z.number().int().nonnegative(),
+  /**
+   * What `log` holds. `model_view`: the root and the sub-agent threads that fit (newest first, each whole or not
+   * at all), each cut to `modelViewSliceIds`, so the model sees what it saw. `newest`: the root's newest in-context
+   * turns that fit, from a user turn, without the compaction summary. Absent: no message (an API before this field,
+   * or not even the newest turn fits).
+   */
+  kept: z.enum(['model_view', 'newest']).optional(),
 });
 
-/** A harness a session can run on: the adapters with a capability manifest (`capabilities.ts`). */
+/**
+ * A harness a stored log names: the adapters with a capability manifest
+ * (`capabilities.ts`). Every session runs pi; `opencode` names the logs of
+ * sessions that ran before 2026-10-30.
+ */
 export const SessionLogHarnessSchema = z.enum(['pi', 'opencode']);
-export const SessionLogSwitchPreflightRequestSchema = z.object({ to: SessionLogHarnessSchema });
+/** A switch can only target pi: no session runs on OpenCode any more. */
+export const SessionLogSwitchPreflightRequestSchema = z.object({ to: z.literal('pi') });
 /** One thing the target harness handles worse than the source harness (`switchPreflight` in `capabilities.ts`). */
 export const SessionLogSwitchGapSchema = z.object({
   /** A `CapabilityFeatures` path (`todos`, `attachments.user`, `compaction`, ...), a `RuntimeCapability` (`session.mcp`, ...), or `history` (no restore). */
@@ -184,7 +207,7 @@ export const SessionLogSwitchPreflightSchema = z.object({
   available: z.boolean(),
   /** `same_harness`: the log already runs on `to`. */
   reason: z.enum(['same_harness']).nullable(),
-  /** The new box restores the log (`session_log_restore` on, the log under the restore cap). False: it starts without the conversation (`losses` begins with `history`). */
+  /** The new box restores the model's context (the deployment's restore switch on, the log or its model view under the restore cap). False: it starts without the earlier conversation (`losses` begins with `history`). */
   restores: z.boolean(),
   /** What the session uses that `to` handles worse, with counts. */
   losses: z.array(SessionLogSwitchLossSchema),

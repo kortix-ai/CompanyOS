@@ -21,18 +21,15 @@ import { Cursor, Headline, pressed, Window } from './parts';
 const TREE: { depth: number; name: string; dir?: boolean; note?: string }[] = [
   { depth: 0, name: 'northwind', dir: true },
   { depth: 1, name: 'kortix.yaml', note: 'rules, triggers, connectors' },
-  { depth: 1, name: '.kortix', dir: true },
-  { depth: 2, name: 'opencode', dir: true },
-  { depth: 3, name: 'agents', dir: true, note: 'who does the work' },
-  { depth: 4, name: 'invoice-clerk.md' },
-  { depth: 3, name: 'skills', dir: true, note: 'how the company works' },
-  { depth: 4, name: 'reconcile-invoices' },
-  { depth: 2, name: 'memory', dir: true, note: 'what it has learned so far' },
+  { depth: 1, name: 'agents', dir: true, note: 'who does the work' },
+  { depth: 2, name: 'invoice-clerk.md' },
+  { depth: 1, name: 'skills', dir: true, note: 'how the company works' },
+  { depth: 2, name: 'reconcile-invoices' },
+  { depth: 1, name: 'memory', dir: true, note: 'what it has learned so far' },
 ];
 
-/** Every field is real — `company-as-code/content.ts` and the v2 schema. */
+/** Every field is real — `company-as-code/content.ts` and the kortix.yaml schema. */
 const YAML = [
-  ['kortix_version: ', '2'],
   ['project:', ''],
   ['  name: ', 'Northwind'],
   ['', ''],
@@ -150,7 +147,7 @@ export function Session() {
       <div className="relative mt-10 h-80 w-3xl">
         {f < 112 ? (
           <div
-            className="border-border bg-popover absolute inset-x-0 top-16 flex items-end gap-3 rounded-2xl border px-5 py-4 shadow-2xl"
+            className="border-border bg-popover absolute inset-x-0 top-16 flex items-end gap-3 rounded-3xl border px-5 py-4 shadow-md"
             style={composer}
           >
             <p className="text-foreground min-h-12 flex-1 text-lg">
@@ -182,7 +179,7 @@ export function Session() {
           >
             <div className="space-y-5 px-5 py-5">
               <div className="flex justify-end">
-                <p className="bg-muted text-foreground rounded-md px-3 py-2 text-sm">{PROMPT}</p>
+                <p className="bg-muted text-foreground rounded-lg px-3 py-2 text-sm">{PROMPT}</p>
               </div>
               <ul className="space-y-3 font-mono text-sm">
                 {STEPS.map((s) => {
@@ -240,7 +237,7 @@ const SessionCard = memo(function SessionCard({ i, opacity }: { i: number; opaci
   const task = TASKS[((((i - CENTER) * 7) % TASKS.length) + TASKS.length) % TASKS.length];
   return (
     <div
-      className="border-border bg-popover flex flex-col justify-between rounded-md border px-3 py-3"
+      className="border-border bg-popover flex flex-col justify-between rounded-lg border px-3 py-3"
       style={{ width: CARD_W, height: CARD_H, opacity }}
     >
       <div className="flex items-center gap-2">
@@ -365,12 +362,12 @@ export function ChangeRequest() {
         </div>
 
         <div className="flex items-center justify-end gap-2 px-5 py-4">
-          <span className="border-border text-muted-foreground rounded-md border px-3 py-1.5 text-sm">
+          <span className="border-border text-muted-foreground rounded-lg border px-3 py-1.5 text-sm">
             Request changes
           </span>
           <span
             className={cn(
-              'rounded-md px-3 py-1.5 text-sm font-medium',
+              'rounded-lg px-3 py-1.5 text-sm font-medium',
               merged ? 'bg-kortix-green/15 text-kortix-green' : 'bg-foreground text-background',
             )}
             style={{ transform: `scale(${pressed(f, PRESS)})` }}

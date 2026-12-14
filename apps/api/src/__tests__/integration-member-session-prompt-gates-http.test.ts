@@ -24,6 +24,7 @@
  * (AGENT_GRANT_EXEMPT_ACTIONS) — the coarse floor always passes there, so it
  * cannot see this bug. Only a real member's token can.
  */
+import { toWorkspaceAction } from '@kortix/shared/workspace-actions';
 import { describe, expect, test, beforeAll, afterAll } from 'bun:test';
 import { eq, sql } from 'drizzle-orm';
 import { accountMembers, accounts, projectMembers, projectSessions, projects } from '@kortix/db';
@@ -128,7 +129,7 @@ function req(method: string, path: string, secret: string, body?: unknown) {
 async function roleDenied(res: Response): Promise<boolean> {
   if (res.status !== 403) return false;
   const text = JSON.stringify(await res.json().catch(() => ({})));
-  return /doesn't let you|do not have access to this project/i.test(text);
+  return /doesn't let you|do not have access to this (project|workspace)/i.test(text);
 }
 
 const base = `/v1/projects/${PROJECT}/sessions/${SESSION}`;
@@ -214,6 +215,8 @@ describe('project member — agents are deny-by-default', () => {
     // The 403 has to be actionable: name the agents that WOULD work.
     expect(body.code).toBe('agent_not_accessible');
     expect(body.accessible_agents).toEqual([AGENT]);
+    // A grant on the named agent fixes it, so the refusal carries the ask.
+    expect((body as Record<string, unknown>).request_access).toEqual({ resource_type: 'agent', resource_id: 'an-agent-nobody-granted-me', level: 'use' });
   });
 
   test('the granted agent still passes, so the gate is scoping and not a block', async () => {
@@ -259,7 +262,10 @@ describe('project member — project.write is still withheld', () => {
     test(`${route.name} still refuses a member`, async () => {
       const res = await req(route.method, route.path, memberKey, route.body);
       expect(res.status).toBe(403);
-      expect(JSON.stringify(await res.json())).toContain(`(${route.leaf})`);
+      // The message names the workspace action; the body still carries the stored leaf.
+      const body = JSON.stringify(await res.json());
+      expect(body).toContain(`(${toWorkspaceAction(route.leaf)})`);
+      expect(body).toContain(route.leaf);
     });
   }
 });

@@ -30,7 +30,7 @@ export function FaviconAvatar({ value, size = 'xs', className, alt = '' }: Favic
   return (
     <Avatar
       data-slot="favicon-avatar"
-      className={cn('bg-muted/60 rounded', sizes.avatar, className)}
+      className={cn('bg-muted/60 rounded-md', sizes.avatar, className)}
     >
       {src ? (
         <AvatarImage
@@ -40,7 +40,7 @@ export function FaviconAvatar({ value, size = 'xs', className, alt = '' }: Favic
         />
       ) : null}
       <AvatarFallback delayMs={0} className="bg-muted/60">
-        <Globe className={cn('text-muted-foreground/50', sizes.icon)} />
+        <Globe className={cn('text-muted-foreground', sizes.icon)} />
       </AvatarFallback>
     </Avatar>
   );

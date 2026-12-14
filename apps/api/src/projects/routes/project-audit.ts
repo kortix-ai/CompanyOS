@@ -3,7 +3,7 @@
  * endpoint, and the per-session reconstruction timeline.
  */
 
-import { redactHiddenChannelAuditRows } from '../../shared/space-access';
+import { auditSearchOpenToSql, redactPrivateAuditRows } from '../lib/private-work';
 import { RuntimeAuditBatchSchema } from '@kortix/api-contract/runtime-relay';
 import { auditCredentialNames } from '../../shared/audit-credential-names';
 import { createRoute, z } from '@hono/zod-openapi';
@@ -44,19 +44,21 @@ import {
 import { AuditActorTypeSchema, AuditEventSchema, AuditListSchema } from '../../shared/audit-schema';
 import { currentInboundAuditScope } from '../../shared/audit-scope';
 import { db } from '../../shared/db';
-import { MAX_BATCH_SIZE, parseOpenCodeAuditBatch } from '../../shared/opencode-audit-ingestion';
-import { applyOpenCodeAuditRateLimit } from '../../shared/opencode-audit-rate-guard';
+import { MAX_BATCH_SIZE, parseRuntimeAuditBatch } from '../../shared/runtime-audit-ingestion';
+import { applyRuntimeAuditRateLimit } from '../../shared/runtime-audit-rate-guard';
 import { isUuid } from '../../shared/validate';
 import { assertProjectCapability, loadProjectForUser, loadVisibleSession } from '../lib/access';
 import { AnyObject, projectsApp } from '../lib/app';
 import { callerKortixSessionId } from '../../middleware/caller-session';
+import { isAgentPrincipalActor } from '../../iam/actor';
 import { sandboxTokenMayActOnSession } from '../lib/sandbox-token-session';
 import { flagSessionAuditRateLimited } from '../lib/session-audit-rate-flag';
 import { readSessionAuditActions } from '../lib/session-audit-read';
 import { sessionApprovalVerdict } from '../lib/http-approval-caller';
+import { workspaceIdParam } from '../../shared/route-params';
 
 /**
- * The human a session acts on behalf of, for OpenCode audit ingestion. A
+ * The human a session acts on behalf of, for runtime audit ingestion. A
  * session PAT carries it (auth middleware); a legacy sandbox key does not, so
  * the session's live agent token is read. Any failure → null.
  */
@@ -195,7 +197,7 @@ async function loadIngestSessionScope(input: { sandboxId: string; accountId: str
   const [scope] = await db
     .select({
       sessionId: sessionSandboxes.sessionId,
-      opencodeSessionId: projectSessions.runtimeSessionId,
+      runtimeSessionId: projectSessions.runtimeSessionId,
       agentName: projectSessions.agentName,
       createdBy: projectSessions.createdBy,
       origin: projectSessions.origin,
@@ -249,11 +251,11 @@ function rateLimitIngestBatch(input: {
   accountId: string;
   projectId: string;
   sessionId: string;
-  parsed: ReturnType<typeof parseOpenCodeAuditBatch>;
+  parsed: ReturnType<typeof parseRuntimeAuditBatch>;
 }) {
   const { accountId, projectId, sessionId, parsed } = input;
   // Per-session ingest ceiling. A single runaway turn emitting ~1725
-  // `opencode.message.part.delta` rows/min took staging down through
+  // `message.part.delta` rows/min took staging down through
   // audit_events index contention (release-gate run 32151213430); this bounds
   // the write rate before it reaches a 14-index table. It drops ONLY the
   // per-token delta class and never blocks the request.
@@ -263,7 +265,7 @@ function rateLimitIngestBatch(input: {
   let toInsert = parsed.values;
   let suppressed = 0;
   try {
-    const decision = applyOpenCodeAuditRateLimit({
+    const decision = applyRuntimeAuditRateLimit({
       accountId,
       projectId,
       sessionId,
@@ -295,7 +297,7 @@ async function writeIngestBatch(input: {
   projectId: string;
   sessionId: string;
   accepted: number;
-  toInsert: ReturnType<typeof parseOpenCodeAuditBatch>['values'];
+  toInsert: ReturnType<typeof parseRuntimeAuditBatch>['values'];
 }) {
   const { c, accountId, projectId, sessionId, toInsert } = input;
   const parsed = { accepted: input.accepted };
@@ -457,17 +459,21 @@ export function registerProjectAuditRoutes(): void {
   // GET /v1/projects/:projectId/audit
   // Canonical project slice. It returns the same event contract and cursor as
   // the account log, with project_id bound server-side to the authorized project.
-  // This aggregate oversight surface can include private-session metadata, so it
-  // requires the project-members management capability instead of session read.
+  // It names other people's sessions, so it requires the project-members
+  // management capability instead of session read. The content of a session
+  // closed to the reader is blanked (`redactPrivateAuditRows`).
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/audit',
+      path: '/{workspaceId}/audit',
+      operationId: 'audit.events.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE,
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'List canonical project audit events',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string().uuid() }),
+        params: z.object({ workspaceId: z.string().uuid() }),
         query: z.object({
           action: z.string().optional(),
           actor: z.string().uuid().optional(),
@@ -488,13 +494,12 @@ export function registerProjectAuditRoutes(): void {
         }),
       },
       responses: {
-        200: json(AuditListSchema, 'Canonical project audit page'),
+        200: json(AuditListSchema.extend({ events: z.array(AuditEventSchema.extend({ actor_type: z.string().nullable(), outcome: z.string().nullable(), metadata: z.record(z.string(), z.unknown()).nullable() })) }), 'Canonical project audit page'),
         ...errors(400, 402, 403, 404),
       },
     }),
-    // biome-ignore lint/suspicious/noExplicitAny: Current OpenAPI response unions require the established untyped route-handler boundary.
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertProjectCapability(
@@ -520,6 +525,7 @@ export function registerProjectAuditRoutes(): void {
         return c.json({ error: (error as Error).message }, 400);
       }
 
+      const q = c.req.query('q')?.trim() || null;
       const conditions = buildFilters(loaded.row.accountId, {
         actor: c.req.query('actor')?.trim() || null,
         actorType: c.req.query('actor_type')?.trim() || null,
@@ -535,11 +541,21 @@ export function registerProjectAuditRoutes(): void {
         resourceType: c.req.query('resource_type')?.trim() || null,
         sinceRaw,
         untilRaw,
-        q: c.req.query('q')?.trim() || null,
+        q,
       });
       if (cursor) {
         conditions.push(buildAuditCursorCondition(cursor, loaded.row.accountId, 'descending'));
       }
+      const reader = { userId: loaded.userId, bound: callerKortixSessionId(c), agentPrincipal: loaded.actor ? isAgentPrincipalActor(loaded.actor) : false };
+      // `project.members.manage` was asserted above, for this project only. A row of
+      // this project can name a session of another one: no standing is assumed there.
+      const managesProject = async (id: string) => id === projectId;
+      // With `q`, rows of sessions closed to the reader are left out in the query, so the page and
+      // `next_cursor` count only rows the reader is shown.
+      const searchOpen = q
+        ? await auditSearchOpenToSql({ accountId: loaded.row.accountId, reader, projectIds: [projectId], managesProject })
+        : undefined;
+      if (searchOpen) conditions.push(searchOpen);
       // Audit writes are buffered off the request path (shared/audit-queue.ts).
       // A reader must observe every event already emitted, so drain the queue
       // before querying.
@@ -553,17 +569,13 @@ export function registerProjectAuditRoutes(): void {
       const hasMore = fetched.length > limit;
       const page = hasMore ? fetched.slice(0, limit) : fetched;
       const last = page.at(-1);
-      // A private channel's threads the manager is not in: metadata only.
-      const rows = await redactHiddenChannelAuditRows(
-        page,
-        { userId: loaded.userId, bound: callerKortixSessionId(c) },
-        { searching: Boolean(c.req.query('q')?.trim()) },
-      );
+      // Sessions closed to the reader (private, or in a private channel they are not in): metadata only.
+      const rows = searchOpen ? page : await redactPrivateAuditRows(page, reader, { searching: Boolean(q), managesProject });
       const names = await auditCredentialNames(rows);
       return c.json({
         events: rows.map((row) => serializeAuditEvent(row, names)),
         next_cursor: hasMore && last ? `${last.occurredAt.toISOString()}|${last.eventId}` : null,
-      });
+      }, 200);
     },
   );
 
@@ -573,13 +585,16 @@ export function registerProjectAuditRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/sessions/{sessionId}/audit/events',
+      path: '/{workspaceId}/sessions/{sessionId}/audit/events',
+      operationId: 'sessions.audit.events.ingest',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'internal',
       tags: ['sessions'],
-      summary: 'Ingest an idempotent OpenCode audit batch',
+      summary: 'Ingest an idempotent runtime audit batch',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string().uuid(), sessionId: z.string().uuid() }),
-        // Documents the batch; `parseOpenCodeAuditBatch` owns validation and
+        params: z.object({ workspaceId: z.string().uuid(), sessionId: z.string().uuid() }),
+        // Documents the batch; `parseRuntimeAuditBatch` owns validation and
         // names the failing event index in its 400.
         body: { content: { 'application/json': { schema: RuntimeAuditBatchSchema.or(AnyObject) } } },
       },
@@ -592,7 +607,7 @@ export function registerProjectAuditRoutes(): void {
       },
     }),
     async (c) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const sessionId = c.req.param('sessionId');
       if (!isSessionSandboxCredential(c)) {
         return c.json({ error: 'audit ingestion requires a sandbox token' }, 403);
@@ -604,7 +619,7 @@ export function registerProjectAuditRoutes(): void {
       }
       const scope = await loadIngestSessionScope({ sandboxId, accountId, projectId });
       if (!scope || (scope.sessionId ?? sandboxId) !== sessionId) {
-        return c.json({ error: 'sandbox token is not scoped to this project and session' }, 403);
+        return c.json({ error: 'sandbox token is not scoped to this workspace and session' }, 403);
       }
 
       let body: unknown;
@@ -634,14 +649,14 @@ export function registerProjectAuditRoutes(): void {
         },
       });
 
-      let parsed: ReturnType<typeof parseOpenCodeAuditBatch>;
+      let parsed: ReturnType<typeof parseRuntimeAuditBatch>;
       try {
-        parsed = parseOpenCodeAuditBatch(body, {
+        parsed = parseRuntimeAuditBatch(body, {
           accountId,
           projectId,
           sessionId,
           trustedProvenance: {
-            opencodeSessionId: scope.opencodeSessionId,
+            runtimeSessionId: scope.runtimeSessionId,
             agentId: agentIdentity?.serviceAccountId ?? null,
             agentName: scope.agentName,
             initiatorActorType: initiator.type,
@@ -658,7 +673,7 @@ export function registerProjectAuditRoutes(): void {
       const { toInsert, suppressed } = rateLimitIngestBatch({ accountId, projectId, sessionId, parsed });
 
       if (toInsert.length === 0) {
-        return c.json({ accepted: parsed.accepted, inserted: 0, duplicates: 0, suppressed });
+        return c.json({ accepted: parsed.accepted, inserted: 0, duplicates: 0, suppressed }, 200);
       }
 
       const { attempted, insertedCount, contended } = await writeIngestBatch({
@@ -703,7 +718,7 @@ export function registerProjectAuditRoutes(): void {
           { 'Retry-After': String(AUDIT_INGEST_RETRY_AFTER_SECONDS) },
         );
       }
-      return c.json(result);
+      return c.json(result, 200);
     },
   );
 
@@ -717,12 +732,15 @@ export function registerProjectAuditRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/sessions/{sessionId}/audit',
+      path: '/{workspaceId}/sessions/{sessionId}/audit',
+      operationId: 'sessions.audit.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'List audit events of a session',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string(), sessionId: z.string() }),
+        params: z.object({ workspaceId: z.string(), sessionId: z.string() }),
         query: z.object({
           limit: z.string().optional(),
           cursor: z.string().optional(),
@@ -736,18 +754,17 @@ export function registerProjectAuditRoutes(): void {
             agent: z.string().nullable(),
             audit_access: z.boolean(),
             count: z.number().int(),
-            events: z.array(AuditEventSchema),
+            events: z.array(AuditEventSchema.extend({ actor_type: z.string().nullable(), outcome: z.string().nullable(), metadata: z.record(z.string(), z.unknown()).nullable() })),
             next_cursor: z.string().nullable(),
-            actions: z.array(z.record(z.unknown())),
+            actions: z.array(z.record(z.string(), z.unknown())),
           }),
           'Canonical per-session reconstruction log and connector approval projection',
         ),
         ...errors(400, 404),
       },
     }),
-    // biome-ignore lint/suspicious/noExplicitAny: Current OpenAPI response unions require the established untyped route-handler boundary.
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const sessionId = c.req.param('sessionId');
       if (!isUuid(sessionId)) return c.json({ error: 'Invalid session id' }, 400);
 
@@ -769,11 +786,13 @@ export function registerProjectAuditRoutes(): void {
         projectId,
         PROJECT_ACTIONS.PROJECT_SESSION_READ,
       );
+      // A read of what the session did: account session oversight opens it.
       const visible = await loadVisibleSession(
         loaded,
         sessionId,
         callerKortixSessionId(c),
         callerKortixSessionId(c),
+        { oversight: true },
       );
       if (!visible) return c.json({ error: 'Not found' }, 404);
       // The historical trail is Enterprise (`auditAccess`), but this endpoint is
@@ -841,7 +860,7 @@ export function registerProjectAuditRoutes(): void {
         next_cursor: nextCursor,
         // Most-recent-first trail of every connector-gated action this session took.
         actions: auditActions.actions,
-      });
+      }, 200);
     },
   );
 }

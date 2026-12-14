@@ -1,4 +1,4 @@
-// Connectors — connector CRUD, credentials, Pipedream. Connectors are
+// Connectors — connector CRUD, credentials, hosted sign-in. Connectors are
 // project-wide visible; the only access gate is the agent's `connectors`
 // grant (kortix.yaml [[agents]].connectors), not anything configured here.
 
@@ -7,7 +7,8 @@ import { ApiError } from '../../http/api/errors';
 import { authenticatedFetch } from '../../http/auth';
 import { platformConfig } from '../../http/config';
 import type { PolicyArgCondition } from './policies';
-import { unwrap } from './shared';
+import type { ConfigChangeHeld } from './config-versions';
+import { errorBody, heldAnswerOf, unwrap } from './shared';
 
 // ─── Connectors ────────────────────────────────────────────────────────────
 
@@ -27,7 +28,7 @@ export interface ConnectorAction {
   /**
    * JSON Schema of the call's `output`. Present only when the catalog was read
    * with `includeOutputSchemas`; `null` when the connector publishes none
-   * (managed Composio and Pipedream connectors).
+   * (managed Composio connectors).
    */
   outputSchema?: Record<string, unknown> | null;
 }
@@ -170,7 +171,7 @@ export interface ConnectorAttachmentUploadResult {
 
 function connectorGatewayPath(projectId: string | undefined, suffix: string): string {
   return projectId
-    ? `/connectors/projects/${encodeURIComponent(projectId)}/${suffix}`
+    ? `/connectors/workspaces/${encodeURIComponent(projectId)}/${suffix}`
     : `/connectors/${suffix}`;
 }
 
@@ -314,8 +315,6 @@ export interface ConnectorAccount {
    *  absent, on older servers) when not rejected. An ok call or a new
    *  credential clears it. */
   credential_rejected_at?: string | null;
-  /** Shopify: what the account's token could read when it connected. Absent for other providers. */
-  access?: import('../platform-client/host-boundary').ShopifyAccess | null;
 }
 
 export interface ConnectorCallOptions {
@@ -479,7 +478,6 @@ export interface AdminConnector {
   name: string;
   provider:
     | 'composio'
-    | 'pipedream'
     | 'mcp'
     | 'openapi'
     | 'postman'
@@ -487,8 +485,10 @@ export interface AdminConnector {
     | 'http'
     | 'channel'
     | 'computer'
-    | 'shopify';
-  platform?: 'slack' | 'email' | null;
+    | 'app';
+  platform?: 'slack' | 'email' | 'phone' | null;
+  /** App connector (`provider: app`) only: the workspace App that serves it. */
+  app?: string | null;
   /** Provider icon materialized during connector synchronization. */
   iconUrl?: string | null;
   status: 'active' | 'disabled' | 'needs_auth' | 'error';
@@ -802,6 +802,14 @@ export interface OAuth2ResourceDiscovery {
   /** Kortix signs in with its own OAuth client: a catalogue app whose server
    *  has no dynamic registration. Register without `registration_endpoint`. */
   kortix_client?: boolean;
+  /** Kortix signs in with its Client ID Metadata Document URL as the
+   *  client_id (CIMD): the server reads such documents and publishes no
+   *  registration endpoint (tldraw). Register without
+   *  `registration_endpoint`. */
+  client_id_metadata_document?: boolean;
+  /** The server publishes a registration endpoint but registers only clients
+   *  its vendor approved (Figma): why Kortix cannot sign in there. */
+  registration_refused?: string;
   token_endpoint_auth_methods_supported?: string[];
   code_challenge_methods_supported?: string[];
   scopes: string[];
@@ -814,8 +822,9 @@ export interface OAuth2ResourceDiscoveryInput {
 }
 
 export interface OAuth2ClientRegistrationInput {
-  /** RFC 7591 endpoint. Absent: the API uses Kortix's own OAuth client, which
-   *  only a catalogue app with `kortix_client` discovery has. */
+  /** RFC 7591 endpoint. Absent: the API uses Kortix's own OAuth client (a
+   *  catalogue app, `kortix_client` discovery), else Kortix's Client ID
+   *  Metadata Document (`client_id_metadata_document` discovery). */
   registration_endpoint?: string;
   /** Authorization server issuer, recorded for RFC 9207 `iss` validation. */
   issuer?: string;
@@ -868,7 +877,7 @@ export type ConnectionCredentialInput =
 
 export async function listConnections(projectId: string) {
   return unwrap(
-    await backendApi.get<{ connections: Connection[] }>(`/projects/${projectId}/connections`),
+    await backendApi.get<{ connections: Connection[] }>(`/workspaces/${projectId}/connections`),
   );
 }
 
@@ -895,7 +904,7 @@ export interface ConnectionRoster {
 export async function listAllConnections(projectId: string) {
   return unwrap(
     await backendApi.get<{ connections: ConnectionRoster[] }>(
-      `/projects/${projectId}/connections/all`,
+      `/workspaces/${projectId}/connections/all`,
     ),
   );
 }
@@ -904,7 +913,7 @@ export async function reconcileConnection(
   projectId: string,
   input: ReconcileConnectionInput,
 ) {
-  return unwrap(await backendApi.post<Connection>(`/projects/${projectId}/connections`, input));
+  return unwrap(await backendApi.post<Connection>(`/workspaces/${projectId}/connections`, input));
 }
 
 export async function reconcileMemberConnection(
@@ -912,7 +921,7 @@ export async function reconcileMemberConnection(
   input: ReconcileMemberConnectionInput,
 ) {
   return unwrap(
-    await backendApi.post<Connection>(`/projects/${projectId}/connections/me`, input),
+    await backendApi.post<Connection>(`/workspaces/${projectId}/connections/me`, input),
   );
 }
 
@@ -923,7 +932,7 @@ export async function updateConnectionCredential(
 ) {
   return unwrap(
     await backendApi.put<{ ok: true }>(
-      `/projects/${projectId}/connections/${connectionId}/credential`,
+      `/workspaces/${projectId}/connections/${connectionId}/credential`,
       input,
     ),
   );
@@ -934,17 +943,20 @@ function connectionOAuth2Path(
   connectionId: string,
   suffix: string,
 ): string {
-  return `/projects/${projectId}/connections/${connectionId}/oauth2/${suffix}`;
+  return `/workspaces/${projectId}/connections/${connectionId}/oauth2/${suffix}`;
 }
 
-export async function ensureProjectConnectorConnection(projectId: string, slug: string) {
+export async function ensureWorkspaceConnectorConnection(projectId: string, slug: string) {
   return unwrap(
     await backendApi.post<{ connection_id: string }>(
-      `/projects/${projectId}/connectors/${encodeURIComponent(slug)}/oauth2/connection`,
+      `/workspaces/${projectId}/connectors/${encodeURIComponent(slug)}/oauth2/connection`,
       {},
     ),
   );
 }
+
+/** @deprecated Use `ensureWorkspaceConnectorConnection`. Kept permanently. */
+export const ensureProjectConnectorConnection = ensureWorkspaceConnectorConnection;
 
 export async function putConnectionOAuth2Application(
   projectId: string,
@@ -1013,13 +1025,21 @@ export async function registerConnectionOAuth2Client(
   input: OAuth2ClientRegistrationInput,
 ) {
   return unwrap(
+    // Every caller shows the refusal itself (a sign-in start, then its
+    // fallback): a global toast would show the same reason twice.
     await backendApi.post<{ application: OAuth2ApplicationView }>(
       connectionOAuth2Path(projectId, connectionId, 'register'),
       input,
+      { showErrors: false },
     ),
   );
 }
 
+/**
+ * Start an Authorization Code + PKCE sign-in. `authorization_url` is the web
+ * app's sign-in launch page, not the provider: open it in the browser that
+ * should finish the sign-in. That page calls `launchConnectionOAuth2Authorization`.
+ */
 export async function startConnectionOAuth2Authorization(
   projectId: string,
   connectionId: string,
@@ -1029,6 +1049,28 @@ export async function startConnectionOAuth2Authorization(
     await backendApi.post<OAuth2AuthorizationStartResult>(
       connectionOAuth2Path(projectId, connectionId, 'authorize'),
       input,
+    ),
+  );
+}
+
+/**
+ * Launch a sign-in in this browser from the `ticket` of its launch URL. The
+ * API sets an HttpOnly browser-binding cookie on this response and answers the
+ * provider URL; the OAuth callback completes only in a browser that holds the
+ * cookie. Browser hosts only: the caller must be signed in as the person who
+ * asked for the sign-in, or as one who may manage the connection.
+ */
+export async function launchConnectionOAuth2Authorization(
+  projectId: string,
+  connectionId: string,
+  ticket: string,
+) {
+  return unwrap(
+    // The launch page shows the refusal itself: no global toast.
+    await backendApi.post<OAuth2AuthorizationStartResult>(
+      connectionOAuth2Path(projectId, connectionId, 'launch'),
+      { ticket },
+      { showErrors: false, credentials: 'include' },
     ),
   );
 }
@@ -1074,11 +1116,15 @@ export async function getConnectionOAuth2Status(
   );
 }
 
-export async function revokeConnection(projectId: string, connectionId: string) {
+export async function revokeConnection(
+  projectId: string,
+  connectionId: string,
+  options?: { pendingOnly?: boolean },
+) {
   return unwrap(
     await backendApi.put<{ ok: true }>(
-      `/projects/${projectId}/connections/${connectionId}/revoke`,
-      {},
+      `/workspaces/${projectId}/connections/${connectionId}/revoke`,
+      options?.pendingOnly ? { pending_only: true } : {},
     ),
   );
 }
@@ -1086,7 +1132,7 @@ export async function revokeConnection(projectId: string, connectionId: string) 
 export async function activateConnection(projectId: string, connectionId: string) {
   return unwrap(
     await backendApi.put<{ ok: true }>(
-      `/projects/${projectId}/connections/${connectionId}/activate`,
+      `/workspaces/${projectId}/connections/${connectionId}/activate`,
       {},
     ),
   );
@@ -1101,7 +1147,7 @@ export async function activateConnection(projectId: string, connectionId: string
 export async function setDefaultConnection(projectId: string, connectionId: string) {
   return unwrap(
     await backendApi.put<{ ok: true }>(
-      `/projects/${projectId}/connections/${connectionId}/default`,
+      `/workspaces/${projectId}/connections/${connectionId}/default`,
       {},
     ),
   );
@@ -1116,7 +1162,7 @@ export async function setDefaultConnection(projectId: string, connectionId: stri
  */
 export async function renameConnection(projectId: string, connectionId: string, label: string) {
   return unwrap(
-    await backendApi.put<Connection>(`/projects/${projectId}/connections/${connectionId}/label`, {
+    await backendApi.put<Connection>(`/workspaces/${projectId}/connections/${connectionId}/label`, {
       label,
     }),
   );
@@ -1131,17 +1177,20 @@ export async function renameConnection(projectId: string, connectionId: string, 
  * owner returns the existing account. `409` when the machine cannot join this
  * project's account.
  */
-export async function addComputerToProject(
+export async function addComputerToWorkspace(
   projectId: string,
   input: { tunnelId: string; share?: ConnectorConnectOwner },
 ) {
   return unwrap(
-    await backendApi.post<Connection>(`/projects/${projectId}/computers`, {
+    await backendApi.post<Connection>(`/workspaces/${projectId}/computers`, {
       tunnel_id: input.tunnelId,
       ...(input.share ? { share: input.share } : {}),
     }),
   );
 }
+
+/** @deprecated Use `addComputerToWorkspace`. Kept permanently. */
+export const addComputerToProject = addComputerToWorkspace;
 
 /** Who may use a shared account: a person, a group, or everyone in the project. */
 export interface ConnectionSharePrincipal {
@@ -1161,14 +1210,14 @@ export async function shareConnection(
   principals: ConnectionSharePrincipal[] = [],
 ) {
   return unwrap(
-    await backendApi.post<Connection>(`/projects/${projectId}/connections/${connectionId}/share`, {
+    await backendApi.post<Connection>(`/workspaces/${projectId}/connections/${connectionId}/share`, {
       principals,
     }),
   );
 }
 
 /** Managed connector providers that can issue a hosted Connect Link. */
-export type ConnectorConnectProvider = 'composio' | 'pipedream';
+export type ConnectorConnectProvider = 'composio';
 
 /**
  * Hosted authorization result returned by connector and connection connect routes.
@@ -1215,26 +1264,32 @@ export interface ConnectorConnectStatus {
   providers?: ConnectorConnectProvider[];
 }
 
-export async function pipedreamConnectConnection(
+/**
+ * Start the hosted sign-in for one account (connection) of a managed or MCP
+ * connector. The answer carries the page to open, or `connected: true` when
+ * the account needs no sign-in.
+ */
+export async function connectionConnect(
   projectId: string,
   connectionId: string,
   input: ConnectionConnectInput = {},
 ) {
   return unwrap(
     await backendApi.post<ConnectorConnectResult>(
-      `/projects/${projectId}/connections/${connectionId}/connect`,
+      `/workspaces/${projectId}/connections/${connectionId}/connect`,
       input,
     ),
   );
 }
 
-export async function pipedreamFinalizeConnection(
+/** Poll the hosted sign-in that {@link connectionConnect} started on one account. */
+export async function connectionFinalize(
   projectId: string,
   connectionId: string,
 ) {
   return unwrap(
     await backendApi.post<ConnectorFinalizeResult>(
-      `/projects/${projectId}/connections/${connectionId}/connect/finalize`,
+      `/workspaces/${projectId}/connections/${connectionId}/connect/finalize`,
       {},
     ),
   );
@@ -1257,7 +1312,7 @@ export async function listConnectors(projectId: string, options?: ListConnectors
     // Background read fired at workspace mount (project-home tiles, sidebar
     // setup checklist) — never global-toast; callers render their own state.
     await backendApi.get<ConnectorsResponse>(
-      `/connectors/projects/${projectId}/connectors${query}`,
+      `/connectors/workspaces/${projectId}/connectors${query}`,
       { showErrors: false },
     ),
   );
@@ -1266,7 +1321,7 @@ export async function listConnectors(projectId: string, options?: ListConnectors
 export async function syncConnectors(projectId: string) {
   return unwrap(
     await backendApi.post<ConnectorSyncResult>(
-      `/connectors/projects/${projectId}/connectors/sync`,
+      `/connectors/workspaces/${projectId}/connectors/sync`,
       {},
     ),
   );
@@ -1277,7 +1332,7 @@ export async function syncConnectors(projectId: string) {
 export async function setConnectorCredentialMode(projectId: string, slug: string, mode: 'shared') {
   return unwrap(
     await backendApi.put<{ ok: boolean; sync?: ConnectorSyncResult }>(
-      `/connectors/projects/${projectId}/connectors/${encodeURIComponent(slug)}/credential-mode`,
+      `/connectors/workspaces/${projectId}/connectors/${encodeURIComponent(slug)}/credential-mode`,
       { mode },
     ),
   );
@@ -1296,7 +1351,7 @@ export async function setConnectorAuthorizationStrategy(
 ) {
   return unwrap(
     await backendApi.put<{ ok: boolean; sync?: ConnectorSyncResult }>(
-      `/connectors/projects/${projectId}/connectors/${encodeURIComponent(slug)}/authorization-strategy`,
+      `/connectors/workspaces/${projectId}/connectors/${encodeURIComponent(slug)}/authorization-strategy`,
       { authorization_strategy: authorizationStrategy },
     ),
   );
@@ -1307,7 +1362,7 @@ export async function setConnectorAuthorizationStrategy(
 export async function setConnectorSensitive(projectId: string, slug: string, sensitive: boolean) {
   return unwrap(
     await backendApi.put<{ ok: boolean; sync?: ConnectorSyncResult }>(
-      `/connectors/projects/${projectId}/connectors/${encodeURIComponent(slug)}/sensitive`,
+      `/connectors/workspaces/${projectId}/connectors/${encodeURIComponent(slug)}/sensitive`,
       { sensitive },
     ),
   );
@@ -1333,7 +1388,9 @@ export type ConnectorPolicySource =
   | 'policy_set'
   | 'connector'
   | 'risk_default'
-  | 'allow_all';
+  | 'allow_all'
+  /** A `kortix` operation an agent always needs a person for. Newer servers only. */
+  | 'always_ask';
 
 export interface ConnectorEffectivePolicy {
   /** Connector-relative tool path, e.g. `send_email`. */
@@ -1344,6 +1401,8 @@ export interface ConnectorEffectivePolicy {
   risk?: ConnectorAction['risk'];
   /** The rule that decided; absent when the default did. Older servers omit it. */
   rule?: ConnectorPolicyRule;
+  /** A `kortix` operation an agent always needs a person for: a rule can block it, never allow it. Older servers omit it. */
+  always_asks?: boolean;
 }
 
 /** Selects one policy set on a connector. Absent, empty or `base` = the base rules. */
@@ -1352,7 +1411,7 @@ export interface ConnectorPolicySetOptions {
 }
 
 function connectorPoliciesPath(projectId: string, slug: string, options?: ConnectorPolicySetOptions) {
-  const base = `/connectors/projects/${projectId}/connectors/${encodeURIComponent(slug)}/policies`;
+  const base = `/connectors/workspaces/${projectId}/connectors/${encodeURIComponent(slug)}/policies`;
   return options?.policySet ? `${base}?policy_set=${encodeURIComponent(options.policySet)}` : base;
 }
 
@@ -1398,10 +1457,12 @@ export async function setConnectorPolicies(
   policies: ConnectorPolicyRule[],
   options?: ConnectorPolicySetOptions,
 ) {
-  return unwrap(
-    await backendApi.put<{ ok: boolean; sync?: ConnectorSyncResult }>(
-      connectorPoliciesPath(projectId, slug, options),
-      { policies },
+  return throwIfRulesHeld(
+    unwrap(
+      await backendApi.put<{ ok: boolean; sync?: ConnectorSyncResult }>(
+        connectorPoliciesPath(projectId, slug, options),
+        { policies },
+      ),
     ),
   );
 }
@@ -1420,7 +1481,7 @@ export interface ConnectorPolicySet {
 }
 
 function connectorPolicySetsPath(projectId: string, slug: string) {
-  return `/connectors/projects/${projectId}/connectors/${encodeURIComponent(slug)}/policy-sets`;
+  return `/connectors/workspaces/${projectId}/connectors/${encodeURIComponent(slug)}/policy-sets`;
 }
 
 function connectorPolicySetPath(projectId: string, slug: string, name: string) {
@@ -1445,19 +1506,21 @@ export async function upsertConnectorPolicySet(
   name: string,
   input: { description?: string | null; template?: ConnectorPolicySetTemplate } = {},
 ) {
-  return unwrap(
-    await backendApi.put<{
-      ok: boolean;
-      sync?: ConnectorSyncResult;
-      created: boolean;
-      /** The template applied, when one was sent. */
-      template?: ConnectorPolicySetTemplate;
-      /** How many rules the template wrote. */
-      rules?: number;
-    }>(connectorPolicySetPath(projectId, slug, name), {
-      ...(input.description === undefined ? {} : { description: input.description }),
-      ...(input.template ? { template: input.template } : {}),
-    }),
+  return throwIfRulesHeld(
+    unwrap(
+      await backendApi.put<{
+        ok: boolean;
+        sync?: ConnectorSyncResult;
+        created: boolean;
+        /** The template applied, when one was sent. */
+        template?: ConnectorPolicySetTemplate;
+        /** How many rules the template wrote. */
+        rules?: number;
+      }>(connectorPolicySetPath(projectId, slug, name), {
+        ...(input.description === undefined ? {} : { description: input.description }),
+        ...(input.template ? { template: input.template } : {}),
+      }),
+    ),
   );
 }
 
@@ -1467,7 +1530,11 @@ export async function upsertConnectorPolicySet(
  * asks a person for each. A tool whose name says nothing gets the rule too.
  * Applying a template replaces the set's rules.
  */
-export type ConnectorPolicySetTemplate = 'read_only' | 'ask_before_writes';
+/**
+ * `read_access`: likely reads run, every other tool asks first.
+ * `full_access`: every tool runs. A workspace rule still wins over both.
+ */
+export type ConnectorPolicySetTemplate = 'read_only' | 'ask_before_writes' | 'read_access' | 'full_access';
 
 /** One agent on one connector: may it use it, and under which rule set. */
 export interface ConnectorAgentRow {
@@ -1484,7 +1551,7 @@ export interface ConnectorAgentRow {
 export async function listConnectorAgents(projectId: string, slug: string) {
   return unwrap(
     await backendApi.get<{ slug: string; policy_sets: string[]; agents: ConnectorAgentRow[] }>(
-      `/connectors/projects/${projectId}/connectors/${encodeURIComponent(slug)}/agents`,
+      `/connectors/workspaces/${projectId}/connectors/${encodeURIComponent(slug)}/agents`,
     ),
   );
 }
@@ -1497,7 +1564,116 @@ export interface ConnectorRulesMatrix {
 
 /** Who uses which connector under which rule set, in one request. */
 export async function getConnectorRulesMatrix(projectId: string) {
-  return unwrap(await backendApi.get<ConnectorRulesMatrix>(`/connectors/projects/${projectId}/rules-matrix`));
+  return unwrap(await backendApi.get<ConnectorRulesMatrix>(`/connectors/workspaces/${projectId}/rules-matrix`));
+}
+
+/**
+ * What one agent may do on one connector: the accounts it runs as, each with
+ * its rule set (`null` = the connector's base rules). `source` says who
+ * decides: the agent's access rows, its kortix.yaml grant, a built-in
+ * connector, or nothing (`granted: false`).
+ */
+export interface AgentConnectorAccessCell {
+  granted: boolean;
+  source: 'access' | 'manifest' | 'built_in' | 'none';
+  /** The rule set of a call that names no account. */
+  policy_set: string | null;
+  accounts: Array<{ connection_id: string; label: string; owner_type: string; policy_set: string | null; default: boolean }>;
+  /** The account a call that names none runs as. */
+  runs_as: { connection_id: string; label: string } | null;
+  problem: null | 'no_account' | 'ask_each_time' | 'rule_set_missing';
+  /**
+   * The default account is one the caller is not shown (another member's
+   * private account): `accounts` omits it. {@link setAgentConnectorAccess}
+   * keeps it the default, and a call that marks another default answers
+   * 409 `default_account_not_yours`. Absent from an API older than this field.
+   */
+  has_hidden_default?: boolean;
+}
+
+/** A connector as the access views list it: its rule sets and every account that can be given. */
+export interface AccessConnector {
+  slug: string;
+  name: string;
+  built_in: boolean;
+  policy_sets: string[];
+  /** Every account of the connector that can be given to an agent. */
+  available_accounts: Array<{ connection_id: string; label: string; owner_type: string; is_default: boolean }>;
+}
+
+/** One agent's connectors, each with the accounts it runs as and their rule sets. */
+export async function getAgentConnectorAccess(projectId: string, agentName: string) {
+  return unwrap(
+    await backendApi.get<{ agent: string; connectors: Array<AccessConnector & AgentConnectorAccessCell> }>(
+      `/connectors/workspaces/${projectId}/agents/${encodeURIComponent(agentName)}/access`,
+    ),
+  );
+}
+
+/** Every connector × every declared agent: the accounts each runs as and their rule sets, in one request. */
+export async function getConnectorAccessView(projectId: string) {
+  return unwrap(
+    await backendApi.get<{
+      connectors: AccessConnector[];
+      agents: Array<{ agent: string; cells: Record<string, AgentConnectorAccessCell> }>;
+    }>(`/connectors/workspaces/${projectId}/access`),
+  );
+}
+
+/** One connector's agents, each with the accounts it runs as and their rule sets. */
+export async function listConnectorAccess(projectId: string, slug: string) {
+  return unwrap(
+    await backendApi.get<AccessConnector & { agents: Array<{ agent: string } & AgentConnectorAccessCell> }>(
+      `/connectors/workspaces/${projectId}/connectors/${encodeURIComponent(slug)}/access`,
+    ),
+  );
+}
+
+/** One account an agent is given on a connector. `connection_id: null` for a built-in connector. */
+export interface AgentConnectorAccessInput {
+  connection_id: string | null;
+  policy_set: string | null;
+  default?: boolean;
+}
+
+/**
+ * Set the accounts an agent runs a connector as, each with its rule set. Replaces
+ * the accounts the caller sees; another member's private account the call does
+ * not name stays, with its rule set and default (409 `default_account_not_yours`
+ * when the call would move that default). `[]` with nothing left returns the
+ * agent to its kortix.yaml grant. People only. `policy_set: '@<agent>'` is the
+ * agent's own set.
+ *
+ * With `path_access` on, the agent's file (`agents/<name>.yaml`) holds this:
+ * manage on the file saves it; a lower level makes it a suggestion, thrown as
+ * {@link connectorRulesHeld} reads it. 409 `agent_access_in_yaml`: the
+ * account's name is not unique on the connector, and the file names an
+ * account by its name.
+ */
+export async function setAgentConnectorAccess(
+  projectId: string,
+  agentName: string,
+  slug: string,
+  accounts: AgentConnectorAccessInput[],
+  options?: {
+    /**
+     * With `path_access` on: when the save leaves the agent no account on the
+     * connector, the connector also leaves the agent's `connectors` list in
+     * the same config version. `allSlugs`: every connector of the workspace,
+     * to list the others when the list is `all`. The answer's `revoked` says
+     * whether it left; an API with the flag off ignores it (no `revoked`).
+     */
+    revoke?: { allSlugs: readonly string[] };
+  },
+) {
+  return throwIfRulesHeld(
+    unwrap(
+      await backendApi.put<{ ok: true; agent: string; slug: string; revoked?: boolean }>(
+        `/connectors/workspaces/${projectId}/agents/${encodeURIComponent(agentName)}/access/${encodeURIComponent(slug)}`,
+        { accounts, ...(options?.revoke ? { revoke: { all_slugs: [...options.revoke.allSlugs] } } : {}) },
+      ),
+    ),
+  );
 }
 
 /** OAuth2 client credentials for a connector's shared account. `token_endpoint_auth_method` defaults to `client_secret_basic`. */
@@ -1519,7 +1695,7 @@ export async function setConnectorOAuth2ClientCredentials(
 ) {
   return unwrap(
     await backendApi.put<{ ok: boolean; slug: string; account: string | null; expires_at: string | null }>(
-      `/connectors/projects/${projectId}/connectors/${encodeURIComponent(slug)}/oauth2/connection`,
+      `/connectors/workspaces/${projectId}/connectors/${encodeURIComponent(slug)}/oauth2/connection`,
       input,
     ),
   );
@@ -1532,21 +1708,57 @@ export async function renameConnectorPolicySet(
   name: string,
   newName: string,
 ) {
-  return unwrap(
-    await backendApi.put<{ ok: boolean; sync?: ConnectorSyncResult }>(
-      `${connectorPolicySetPath(projectId, slug, name)}/name`,
-      { name: newName },
+  return throwIfRulesHeld(
+    unwrap(
+      await backendApi.put<{ ok: boolean; sync?: ConnectorSyncResult }>(
+        `${connectorPolicySetPath(projectId, slug, name)}/name`,
+        { name: newName },
+      ),
     ),
   );
 }
 
 /** Delete a policy set. Answers 409 `policy_set_in_use` (with `agents`) while an agent uses it. */
 export async function deleteConnectorPolicySet(projectId: string, slug: string, name: string) {
-  return unwrap(
-    await backendApi.delete<{ ok: boolean; sync?: ConnectorSyncResult }>(
-      connectorPolicySetPath(projectId, slug, name),
+  return throwIfRulesHeld(
+    unwrap(
+      await backendApi.delete<{ ok: boolean; sync?: ConnectorSyncResult }>(
+        connectorPolicySetPath(projectId, slug, name),
+      ),
     ),
   );
+}
+
+/** `ApiError.code` of a rule change the API held as a suggestion ({@link connectorRulesHeld}). */
+const RULES_HELD_CODE = 'connector_rules_held';
+
+/** Throw a held answer as an error: the change saved nothing, and a caller must not read it as saved. */
+function throwIfRulesHeld<T>(data: T): T {
+  const held = heldAnswerOf(data);
+  if (held) throw new ApiError(held.message, { status: 202, code: RULES_HELD_CODE, details: held, data: held });
+  return data;
+}
+
+/**
+ * The suggestion a connector rule change became, or `null` when the error is
+ * not one.
+ *
+ * With the config volume on, a change of a connector's rules (kortix.yaml)
+ * or of an agent's accounts and own rule set (`agents/<name>.yaml`, with
+ * `path_access` on) that needs a level the writer lacks, or an agent
+ * session's change its agent may not save alone, is held for a person: the
+ * API answers 202 and saves nothing. `setAgentConnectorAccess`,
+ * `setConnectorPolicies`, `upsertConnectorPolicySet`,
+ * `renameConnectorPolicySet` and `deleteConnectorPolicySet` throw that
+ * answer as an `ApiError` (`status` 202, `code` `connector_rules_held`,
+ * `message` the API's sentence), never resolve it as saved: the app-wide
+ * `onError` does not hear it. The answer names the change request a person
+ * accepts (`change_request`, see `listConfigSuggestions`) and why it waits
+ * (`reason`, `ConfigHoldReasonCode`).
+ */
+export function connectorRulesHeld(error: unknown): ConfigChangeHeld | null {
+  if (!error || typeof error !== 'object' || (error as { code?: unknown }).code !== RULES_HELD_CODE) return null;
+  return heldAnswerOf(errorBody(error));
 }
 
 /**
@@ -1581,7 +1793,7 @@ export interface ConnectorConfig {
   slug: string;
   name: string;
   provider: AdminConnector['provider'];
-  platform: 'slack' | 'email' | null;
+  platform: 'slack' | 'email' | 'phone' | null;
   credentialMode: 'shared';
   authorizationStrategy: ConnectorAuthorizationStrategy;
   app: string | null;
@@ -1614,7 +1826,7 @@ export interface ConnectorConfig {
 export async function getConnectorConfig(projectId: string, slug: string) {
   return unwrap(
     await backendApi.get<ConnectorConfig>(
-      `/connectors/projects/${projectId}/connectors/${encodeURIComponent(slug)}/config`,
+      `/connectors/workspaces/${projectId}/connectors/${encodeURIComponent(slug)}/config`,
     ),
   );
 }
@@ -1622,7 +1834,7 @@ export async function getConnectorConfig(projectId: string, slug: string) {
 export async function setConnectorName(projectId: string, slug: string, name: string) {
   return unwrap(
     await backendApi.put<{ ok: boolean; sync?: ConnectorSyncResult }>(
-      `/connectors/projects/${projectId}/connectors/${encodeURIComponent(slug)}/name`,
+      `/connectors/workspaces/${projectId}/connectors/${encodeURIComponent(slug)}/name`,
       { name },
     ),
   );
@@ -1649,9 +1861,8 @@ export interface ConnectorConnectOptions {
 /**
  * Start a hosted authorization for a project connector.
  *
- * Provider-neutral: the API picks Composio or Pipedream. `pipedreamConnect` is
- * the original name for this exact route and stays exported — renaming it would
- * be a breaking change for published consumers.
+ * The API picks the provider that backs the connector (Composio, or the
+ * MCP server's own sign-in).
  */
 export async function connectorConnect(
   projectId: string,
@@ -1660,7 +1871,7 @@ export async function connectorConnect(
 ) {
   return unwrap(
     await backendApi.post<ConnectorConnectResult>(
-      `/connectors/projects/${projectId}/connectors/${encodeURIComponent(slug)}/connect`,
+      `/connectors/workspaces/${projectId}/connectors/${encodeURIComponent(slug)}/connect`,
       // Omitted rather than null when unset: the API reads the key's presence
       // to apply its own default, and an old client sends no key at all.
       {
@@ -1672,9 +1883,6 @@ export async function connectorConnect(
   );
 }
 
-/** @deprecated Prefer {@link connectorConnect} — the route was never Pipedream-only. */
-export const pipedreamConnect = connectorConnect;
-
 /** A connector this session's agent asked a human to authorize. */
 export interface SessionConnectRequest {
   slug: string;
@@ -1682,10 +1890,23 @@ export interface SessionConnectRequest {
   app: string;
   provider: string;
   connected: boolean;
+  /** The connector's display name ("Gmail"). Absent on older servers. */
+  name?: string;
+  /** The account row the sign-in lands on. Absent on older servers. */
+  connection_id?: string;
+  /** `project` (shared) or `member` (the caller's own). Absent on older servers. */
+  owner_type?: string;
+  /** The account's name. Absent on older servers. */
+  label?: string;
+  /** Who the account is signed in as, once known. Absent on older servers. */
+  connected_as?: string | null;
 }
 
 /**
  * The connectors a session is blocked on.
+ *
+ * Lists the shared accounts and the caller's own: another member's private
+ * account is theirs to sign in. Finish one with `connectionSignInSteps`.
  *
  * The agent mints a connect link mid-turn and stops. A host reads this to render
  * a real Connect button for that session instead of leaving the raw URL in the
@@ -1696,8 +1917,10 @@ export async function listSessionConnectRequests(
   sessionId: string,
 ): Promise<SessionConnectRequest[]> {
   const result = unwrap(
+    // A background read: a viewer who may not connect accounts (403) sees no card, not an error toast.
     await backendApi.get<{ connectors?: SessionConnectRequest[] }>(
-      `/connectors/projects/${projectId}/sessions/${encodeURIComponent(sessionId)}/connect-requests`,
+      `/connectors/workspaces/${projectId}/sessions/${encodeURIComponent(sessionId)}/connect-requests`,
+      { showErrors: false },
     ),
   );
   return result.connectors ?? [];
@@ -1709,7 +1932,7 @@ export interface ConnectorDraftInput {
   provider: AdminConnector['provider'];
   /** Refuse to update an existing slug. The API returns HTTP 409 on conflict. */
   create_only?: boolean;
-  platform?: 'slack' | 'email';
+  platform?: 'slack' | 'email' | 'phone';
   app?: string;
   account?: string;
   url?: string;
@@ -1717,10 +1940,6 @@ export interface ConnectorDraftInput {
   endpoint?: string;
   baseUrl?: string;
   spec?: string;
-  /** shopify: the default store, `<name>.myshopify.com` (a bare name is accepted). */
-  shop?: string;
-  /** shopify: the Admin API scopes Connect requests. Omit for the default set. */
-  scopes?: string[];
   /**
    * @deprecated Computers are accounts of the `computer` connector now: add one
    * with `addComputerToProject`. The server ignores this field. Removed in the
@@ -1751,14 +1970,14 @@ export async function createConnector(projectId: string, draft: ConnectorDraftIn
       ok: boolean;
       sync?: ConnectorSyncResult;
       authDiscovery?: ConnectorAuthDiscovery;
-    }>(`/connectors/projects/${projectId}/connectors`, draft),
+    }>(`/connectors/workspaces/${projectId}/connectors`, draft),
   );
 }
 
 export async function discoverConnectorAuth(projectId: string, draft: ConnectorDraftInput) {
   return unwrap(
     await backendApi.post<ConnectorAuthDiscovery>(
-      `/connectors/projects/${projectId}/connectors/auth-discovery`,
+      `/connectors/workspaces/${projectId}/connectors/auth-discovery`,
       draft,
     ),
   );
@@ -1774,18 +1993,18 @@ export interface McpServerSignInCheck {
 export async function checkMcpServerSignIn(projectId: string, url: string) {
   return unwrap(
     await backendApi.post<McpServerSignInCheck>(
-      `/connectors/projects/${projectId}/connectors/mcp-sign-in-check`,
+      `/connectors/workspaces/${projectId}/connectors/mcp-sign-in-check`,
       { url },
     ),
   );
 }
 
-/** A Pipedream or Composio connector, and the Kortix app it moves to. */
+/** A Composio connector, and the Kortix app it moves to. */
 export interface ConnectorMove {
   slug: string;
   name: string;
   /** The retired provider the connector runs on. */
-  provider: 'pipedream' | 'composio';
+  provider: 'composio';
   /** The connector's app on that provider. */
   app: string | null;
   /** The Kortix app it moves to. `null`: no Kortix connection for this app on this deployment yet. */
@@ -1806,13 +2025,13 @@ export interface ConnectorMoveResult {
   to?: { slug: string; name: string; url: string };
 }
 
-/** The project's Pipedream and Composio connectors and the Kortix app each moves to. */
+/** The project's Composio connectors and the Kortix app each moves to. */
 export async function listConnectorMoves(projectId: string): Promise<ConnectorMove[]> {
-  return unwrap(await backendApi.get<{ moves: ConnectorMove[] }>(`/projects/${projectId}/connector-moves`)).moves;
+  return unwrap(await backendApi.get<{ moves: ConnectorMove[] }>(`/workspaces/${projectId}/connector-moves`)).moves;
 }
 
 /**
- * Move a Pipedream or Composio connector to its Kortix app. The connector keeps its slug.
+ * Move a Composio connector to its Kortix app. The connector keeps its slug.
  * The first call marks an account and answers `sign_in`; after the sign-in the
  * connector switches by itself, and a second call finishes a switch that failed.
  */
@@ -1823,7 +2042,7 @@ export async function moveConnector(
 ): Promise<ConnectorMoveResult> {
   return unwrap(
     await backendApi.post<ConnectorMoveResult>(
-      `/projects/${projectId}/connectors/${encodeURIComponent(slug)}/move`,
+      `/workspaces/${projectId}/connectors/${encodeURIComponent(slug)}/move`,
       options.connectionId ? { connection_id: options.connectionId } : {},
     ),
   );
@@ -1832,142 +2051,8 @@ export async function moveConnector(
 export async function deleteConnector(projectId: string, slug: string) {
   return unwrap(
     await backendApi.delete<{ ok: boolean }>(
-      `/connectors/projects/${projectId}/connectors/${encodeURIComponent(slug)}`,
+      `/connectors/workspaces/${projectId}/connectors/${encodeURIComponent(slug)}`,
     ),
-  );
-}
-
-export interface PipedreamApp {
-  slug: string;
-  name: string;
-  description: string | null;
-  imgSrc: string | null;
-  /**
-   * Pipedream's own auth type — `'oauth'`, `'keys'`, `'none'`, or absent.
-   *
-   * Widened from the `'oauth'` literal. The narrow type described a filter the
-   * API used to apply, not the catalogue: only 659 of Pipedream's 3,238 apps
-   * are OAuth, and requiring it hid every key-based app (SAP, Oracle, Notion
-   * API Key, …) from search. Both kinds connect through the same hosted
-   * Connect Link, so this field is descriptive — nothing branches on it.
-   */
-  authType: string | null;
-  categories: string[];
-  /** Whether the app publishes actions. Apps without them are excluded from
-   *  the catalogue: a connector with no actions exposes no agent tools. */
-  hasActions: boolean;
-  hasTriggers: boolean;
-  /** Pipedream's promotion weight. The catalogue's resting sort key. */
-  featuredWeight: number;
-  /** The same app's API/MCP catalogue id (`ConnectToolkit.directId`). */
-  directId?: string | null;
-  /** The app's hosted MCP server (`ConnectToolkit.directMcpUrl`). */
-  directMcpUrl?: string | null;
-}
-
-/** A category facet: the key to filter by, and its true size in the catalogue. */
-export interface PipedreamCategory {
-  key: string;
-  label: string;
-  count: number;
-}
-
-export interface PipedreamCatalogQuery {
-  q?: string;
-  /**
-   * A `key` from the same response's `categories`.
-   *
-   * Served from the Kortix API's snapshot of the whole catalogue. Pipedream's
-   * own `/apps` endpoint accepts a category parameter and ignores it, so this
-   * filter does not exist upstream and cannot be reproduced client-side from
-   * loaded pages.
-   */
-  category?: string;
-  cursor?: string;
-  limit?: number;
-}
-
-export interface PipedreamCatalogPage {
-  apps: PipedreamApp[];
-  /** Every category with its true count. Empty while `indexReady` is false. */
-  categories: PipedreamCategory[];
-  /** The catalogue's size for this query and category, across every page. */
-  total?: number;
-  nextCursor?: string;
-  hasMore: boolean;
-  /** Whether the answer came from the complete catalogue index. `false` means
-   *  the index is still building, `categories` is empty, and `category` was
-   *  ignored for this page. Absent on API builds that predate the index. */
-  indexReady?: boolean;
-  /**
-   * Apps matching the query that publish no actions, and so are not offered.
-   *
-   * Lets an empty result say why instead of implying the app does not exist:
-   * `q=SAP` matches two real SAP records that expose zero actions. Absent on
-   * API builds that predate the index.
-   */
-  excludedNoActions?: number;
-}
-
-/**
- * A page of the Pipedream catalogue.
- *
- * Accepts either the positional `(q, cursor)` form or an options object. The
- * positional form is the published signature and keeps working unchanged;
- * `category` and `limit` are reachable only through the options object.
- */
-export async function listPipedreamApps(
-  projectId: string,
-  qOrQuery?: string | PipedreamCatalogQuery,
-  cursor?: string,
-) {
-  const query: PipedreamCatalogQuery =
-    typeof qOrQuery === 'string' || qOrQuery === undefined
-      ? { ...(qOrQuery ? { q: qOrQuery } : {}), ...(cursor ? { cursor } : {}) }
-      : qOrQuery;
-  const params = new URLSearchParams();
-  if (query.q) params.set('q', query.q);
-  if (query.category) params.set('category', query.category);
-  if (query.cursor) params.set('cursor', query.cursor);
-  if (query.limit) params.set('limit', String(query.limit));
-  const qs = params.toString();
-  return unwrap(
-    await backendApi.get<PipedreamCatalogPage>(
-      `/connectors/projects/${projectId}/pipedream/apps${qs ? `?${qs}` : ''}`,
-    ),
-  );
-}
-
-export interface PipedreamSection {
-  key: string;
-  label: string;
-  /** The category's TRUE size — not `apps.length`. A heading states this. */
-  total: number;
-  apps: PipedreamApp[];
-}
-
-/**
- * The catalogue browse page: a fixed top slice of each of the largest
- * categories, in one request.
- *
- * One request rather than one per category, and a fixed slice rather than a
- * client-side bucketing of loaded pages — which is what made browse sections
- * grow and reflow underneath the reader as pagination continued.
- */
-export async function listPipedreamSections(
-  projectId: string,
-  opts?: { perCategory?: number; maxCategories?: number },
-) {
-  const params = new URLSearchParams();
-  if (opts?.perCategory) params.set('perCategory', String(opts.perCategory));
-  if (opts?.maxCategories) params.set('maxCategories', String(opts.maxCategories));
-  const qs = params.toString();
-  return unwrap(
-    await backendApi.get<{
-      sections: PipedreamSection[];
-      categories: PipedreamCategory[];
-      indexReady?: boolean;
-    }>(`/connectors/projects/${projectId}/pipedream/sections${qs ? `?${qs}` : ''}`),
   );
 }
 
@@ -2009,7 +2094,7 @@ interface ConnectToolkitsWirePage {
   totalPages?: number;
 }
 
-/** List hosted Composio toolkits. Legacy Pipedream catalog methods stay separate. */
+/** List hosted Composio toolkits. */
 export async function listConnectToolkits(
   projectId: string,
   query: ConnectToolkitsQuery = {},
@@ -2022,7 +2107,7 @@ export async function listConnectToolkits(
   const qs = params.toString();
   const page = unwrap(
     await backendApi.get<ConnectToolkitsWirePage | ConnectToolkitsPage>(
-      `/connectors/projects/${projectId}/connect/toolkits${qs ? `?${qs}` : ''}`,
+      `/connectors/workspaces/${projectId}/connect/toolkits${qs ? `?${qs}` : ''}`,
     ),
   );
   // The provider returns its native `items` / `cursor` page. Keep accepting the
@@ -2067,7 +2152,7 @@ export interface ConnectSectionsPage {
  * The hosted toolkit catalog's browse page: a fixed top slice of each of the
  * largest categories, each with the category's true total, in one request.
  *
- * The Composio counterpart of `listPipedreamSections`. Sections are grouped
+ * Sections are grouped
  * server-side from the complete catalog, so a heading's count never describes
  * only the toolkits a single loaded page happened to contain.
  */
@@ -2081,7 +2166,7 @@ export async function listConnectSections(
   const qs = params.toString();
   return unwrap(
     await backendApi.get<ConnectSectionsPage>(
-      `/connectors/projects/${projectId}/connect/sections${qs ? `?${qs}` : ''}`,
+      `/connectors/workspaces/${projectId}/connect/sections${qs ? `?${qs}` : ''}`,
     ),
   );
 }
@@ -2093,11 +2178,12 @@ export async function listConnectSections(
 export type DiscoverConnectorKind = 'openapi' | 'mcp' | 'graphql' | 'composio' | 'kortix' | 'cli';
 
 /** What a `kortix` entry is: an integration Kortix built itself — a channel
- *  people message the agent in (`slack`, `teams`, `email`, `telegram`) or the
+ *  people message the agent in (`slack`, `teams`, `email`, `telegram`,
+ *  `discord`, `phone`) or the
  *  computer it works on (`computer`). It is set up on its own page, never
  *  through `installDiscoverConnector`. */
 export interface DiscoverKortixApp {
-  app: 'slack' | 'teams' | 'email' | 'telegram' | 'computer';
+  app: 'slack' | 'teams' | 'email' | 'telegram' | 'discord' | 'phone' | 'computer';
 }
 
 export interface DiscoverConnector {
@@ -2128,7 +2214,7 @@ export interface DiscoverConnector {
 }
 
 export interface DiscoverConnectorTemplate {
-  provider: 'openapi' | 'postman' | 'mcp' | 'graphql' | 'shopify';
+  provider: 'openapi' | 'postman' | 'mcp' | 'graphql';
   spec?: string;
   url?: string;
   transport?: 'http' | 'sse';
@@ -2230,7 +2316,7 @@ export async function listDiscoverConnectors(
   const qs = params.toString();
   return unwrap(
     await backendApi.get<DiscoverConnectorsPage>(
-      `/connectors/projects/${projectId}/discover/connectors${qs ? `?${qs}` : ''}`,
+      `/connectors/workspaces/${projectId}/discover/connectors${qs ? `?${qs}` : ''}`,
     ),
   );
 }
@@ -2284,7 +2370,7 @@ export async function listDiscoverSections(
   const qs = params.toString();
   return unwrap(
     await backendApi.get<DiscoverSectionsPage>(
-      `/connectors/projects/${projectId}/discover/sections${qs ? `?${qs}` : ''}`,
+      `/connectors/workspaces/${projectId}/discover/sections${qs ? `?${qs}` : ''}`,
     ),
   );
 }
@@ -2293,7 +2379,7 @@ export async function getDiscoverConnector(projectId: string, id: string) {
   const params = new URLSearchParams({ id });
   return unwrap(
     await backendApi.get<DiscoverConnectorDetail>(
-      `/connectors/projects/${projectId}/discover/connectors/detail?${params.toString()}`,
+      `/connectors/workspaces/${projectId}/discover/connectors/detail?${params.toString()}`,
     ),
   );
 }
@@ -2310,10 +2396,9 @@ export interface DiscoverConnectorTools {
   /** Every tool the source lists; `tools` holds at most 500. */
   total: number;
   /** `mcp`: the server's own list; `directory`: names from a public
-   *  directory; `composio`; `spec`: the OpenAPI operations; `kortix`: the
-   *  fixed actions of a connector Kortix runs itself (Shopify); `none`: this
-   *  way lists its tools only after install. */
-  source: 'mcp' | 'directory' | 'composio' | 'spec' | 'kortix' | 'none';
+   *  directory; `composio`; `spec`: the OpenAPI operations; `none`: this way
+   *  lists its tools only after install. */
+  source: 'mcp' | 'directory' | 'composio' | 'spec' | 'none';
 }
 
 /** The tools of one way to connect a Discover app (`way`: a variant id;
@@ -2323,7 +2408,7 @@ export async function getDiscoverConnectorTools(projectId: string, id: string, w
   if (way) params.set('way', way);
   return unwrap(
     await backendApi.get<DiscoverConnectorTools>(
-      `/connectors/projects/${projectId}/discover/connectors/tools?${params.toString()}`,
+      `/connectors/workspaces/${projectId}/discover/connectors/tools?${params.toString()}`,
     ),
   );
 }
@@ -2361,7 +2446,7 @@ export async function installDiscoverConnector(
 ) {
   return unwrap(
     await backendApi.post<DiscoverInstallResult>(
-      `/connectors/projects/${projectId}/discover/install`,
+      `/connectors/workspaces/${projectId}/discover/install`,
       input,
     ),
   );
@@ -2373,9 +2458,9 @@ export const listDiscoverIntegrations = listDiscoverConnectors;
 export const getDiscoverIntegration = getDiscoverConnector;
 
 /**
- * Deployment-wide flag: is the easy-connect (Pipedream) provider configured?
+ * Deployment-wide flag: is a hosted sign-in provider (Composio) configured?
  * Lets the UI hide/disable the Easy Connect surface instead of surfacing it and
- * failing with a 501 once opened (e.g. self-host without Pipedream credentials).
+ * failing with a 501 once opened (e.g. self-host without Composio credentials).
  */
 export async function getConnectStatus() {
   return unwrap(
@@ -2397,7 +2482,7 @@ export async function setConnectorCredential(
   const input = typeof credential === 'string' ? { value: credential } : credential;
   return unwrap(
     await backendApi.put<{ ok: boolean; sync?: ConnectorSyncResult }>(
-      `/connectors/projects/${projectId}/connectors/${encodeURIComponent(slug)}/credential`,
+      `/connectors/workspaces/${projectId}/connectors/${encodeURIComponent(slug)}/credential`,
       input,
     ),
   );
@@ -2407,7 +2492,7 @@ export async function setConnectorCredential(
 export async function deleteConnectorCredential(projectId: string, slug: string) {
   return unwrap(
     await backendApi.delete<{ ok: boolean }>(
-      `/connectors/projects/${projectId}/connectors/${encodeURIComponent(slug)}/credential`,
+      `/connectors/workspaces/${projectId}/connectors/${encodeURIComponent(slug)}/credential`,
     ),
   );
 }
@@ -2418,8 +2503,8 @@ export async function setConnectorSecretBinding(
   secretIdentifier: string | null,
 ) {
   return unwrap(
-    await backendApi.put<{ ok: boolean }>(
-      `/connectors/projects/${projectId}/connectors/${encodeURIComponent(slug)}/secret-binding`,
+    await backendApi.put<{ ok: boolean; sync?: ConnectorSyncResult }>(
+      `/connectors/workspaces/${projectId}/connectors/${encodeURIComponent(slug)}/secret-binding`,
       { secret_identifier: secretIdentifier },
     ),
   );
@@ -2460,11 +2545,9 @@ export async function connectorFinalize(
   if (options.connectionId) body.connection_id = options.connectionId;
   return unwrap(
     await backendApi.post<ConnectorFinalizeResult>(
-      `/connectors/projects/${projectId}/connectors/${encodeURIComponent(slug)}/connect/finalize`,
+      `/connectors/workspaces/${projectId}/connectors/${encodeURIComponent(slug)}/connect/finalize`,
       body,
     ),
   );
 }
 
-/** @deprecated Prefer {@link connectorFinalize} — the route was never Pipedream-only. */
-export const pipedreamFinalize = connectorFinalize;

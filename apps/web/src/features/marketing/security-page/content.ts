@@ -13,9 +13,8 @@ import type { UiTranslator } from '@/i18n/translator';
  * every line below traces to shipped code, and the citation is in the comment
  * above it. This is the page an enterprise reviewer will hold us to.
  *
- *  - SOC 2 Type I is held (certified — the report has landed). SOC 2 Type II is
- *    IN PROGRESS — never "compliant", never "certified" for it until its report
- *    lands. No ISO, no HIPAA — we do not hold them. GDPR is a posture we run,
+ *  - SOC 2 Type I is verified (the report has landed). Do not mention SOC 2
+ *    Type II at all (kortix-brand D17). No ISO, no HIPAA — we do not hold them. GDPR is a posture we run,
  *    not a third-party certificate, so it carries no "in progress" state.
  *  - Never name a licence — "open source" and stop.
  *  - Say "cloud computer" / "sandbox". NEVER "container".
@@ -33,10 +32,10 @@ import type { UiTranslator } from '@/i18n/translator';
  *     are resolved server-side and never enter the machine, Kortix's own
  *     upstream keys never enter it either, and a session only receives the
  *     secrets both the person's role and the agent's declared grant allow.
- *  2. "Each session runs in its own VM" / blanket "microVM" is NOT true of the
- *     legacy Daytona provider. Platinum is a Cloud Hypervisor microVM; Daytona,
- *     the legacy fallback, is not. The copy claims one isolated sandbox per session, and
- *     names microVM only where it is accurate.
+ *  2. No "Each session runs in its own VM" / blanket "microVM" (claims.md,
+ *     Isolation and network). Platinum is a Cloud Hypervisor microVM. The copy
+ *     claims one isolated sandbox per session, and names microVM only beside
+ *     Platinum.
  *  3. "Egress controlled at the network" (a `kortix-brand` proof point) is NOT
  *     substantiated anywhere in this tree — the network design is
  *     "Proposed — not scheduled". Dropped.
@@ -46,9 +45,9 @@ import type { UiTranslator } from '@/i18n/translator';
  *  5. "Only a human can merge" is too strong. Merge is default-deny for agents
  *     and needs an explicit `project.cr.merge` grant. The copy says exactly
  *     that, which is the stronger claim anyway.
- *  6. Secrets are NOT scoped per person or per group — that model was retired
- *     (migration 20260706_secrets_v2_identifier_model.sql). Scoping is per
- *     project, per agent grant, and connector-scoped.
+ *  6. Each secret has an audience: the project, only you, or chosen people,
+ *     groups or agents (docs guide.mdx "Secrets"), on top of the per-agent
+ *     grant in kortix.yaml.
  *  7. SSO is SAML 2.0 only. There is no enterprise OIDC login. Never write
  *     "SAML/OIDC".
  */
@@ -66,7 +65,7 @@ export const hero = {
   /** Four mono facts the rest of the page proves. Every value is defensible. */
   specs: [
     { k: 'Isolation', v: 'One sandbox per session', visual: 'isolation' },
-    { k: 'Secrets', v: 'AES-256-GCM, key per project', visual: 'encrypt' },
+    { k: 'Secrets', v: 'AES-256-GCM, key per workspace', visual: 'encrypt' },
     { k: 'Principals', v: 'People and service accounts', visual: 'principals' },
     { k: 'Path to main', v: 'Change request, default-deny merge', visual: 'diff' },
   ],
@@ -87,15 +86,15 @@ export const isolation = {
     label: 'inside one session',
     items: [
       'Its own sandbox, with its own filesystem and its own lifetime',
-      'A clone of the project repo on a branch named after the session',
-      'The tools, dependencies and runtime the project declares',
+      'A clone of the workspace repo on a branch named after the session',
+      'The tools, dependencies and runtime the workspace declares',
       'Only the secrets that session is granted, placed there at boot',
     ],
   },
   outside: {
     label: 'never crosses in',
     items: [
-      'Another session — same project, same team, or another customer',
+      'Another session — same workspace, same team, or another customer',
       'Connector credentials, which are resolved server-side',
       'Kortix’s own upstream provider keys, which no sandbox may hold',
       'Write access to main; a session can only propose',
@@ -110,7 +109,7 @@ export const isolation = {
     {
       id: 'microvm',
       k: 'microVM where you ask for it',
-      v: 'On Platinum, Kortix’s own compute and the reference provider, a sandbox is a Cloud Hypervisor microVM. Daytona remains a legacy fallback, and its removal is scheduled. We will tell you which one you are on rather than blur them together.',
+      v: 'On Platinum, Kortix’s own compute, a sandbox is a Cloud Hypervisor microVM.',
     },
     {
       id: 'branch',
@@ -129,7 +128,7 @@ export const isolation = {
    Grounded in apps/api/src/projects/secrets.ts (AES-256-GCM, per-project key
    from HKDF-SHA256 over API_KEY_SECRET salted with the project id, versioned
    envelope), apps/api/src/iam/agent-scope.ts (the userRole ∩ agentGrant rule),
-   apps/api/src/connectors/pipedream.ts (connector credentials resolved
+   apps/api/src/connectors/credentials.ts (connector credentials resolved
    server-side), apps/api/src/projects/lib/sessions.ts
    (buildSessionSandboxEnvVars builds the sandbox env from project secrets, never
    from the API's own env) with apps/api/src/projects/lib/sandbox-env-names.ts
@@ -147,7 +146,7 @@ export const credentials = {
   sub: 'A tool needs a real credential to do real work, so the honest question is not whether the machine ever holds one. It is which machine holds which key, who decided that, and what never gets in at all.',
   /** The five-step path a credential takes. Drawn as a mono flow. */
   flow: [
-    { n: '1', k: 'Stored', v: 'Encrypted with AES-256-GCM under a key derived per project.' },
+    { n: '1', k: 'Stored', v: 'Encrypted with AES-256-GCM under a key derived per workspace.' },
     {
       n: '2',
       k: 'Granted',
@@ -172,8 +171,8 @@ export const credentials = {
   rows: [
     {
       id: 'crypto',
-      k: 'Encrypted per project',
-      v: 'Values are sealed with AES-256-GCM. The key is derived per project with HKDF-SHA256, so one project’s ciphertext cannot be opened with another project’s key. The envelope is versioned, so the scheme can move forward without a flag day.',
+      k: 'Encrypted per workspace',
+      v: 'Values are sealed with AES-256-GCM. The key is derived per workspace with HKDF-SHA256, so one workspace’s ciphertext cannot be opened with another workspace’s key. The envelope is versioned, so the scheme can move forward without a flag day.',
     },
     {
       id: 'grant',
@@ -213,13 +212,13 @@ export const identity = {
   presets: {
     label: 'Built-in roles — on every plan',
     account: [
-      { k: 'Owner', v: 'Full account control.' },
+      { k: 'Owner', v: 'Full workspace control.' },
       { k: 'Admin', v: 'Manage members, groups, roles, tokens and billing.' },
-      { k: 'Member', v: 'Baseline account membership.' },
+      { k: 'Member', v: 'Baseline workspace membership.' },
     ],
     project: [
-      { k: 'Manager', v: 'Full project control, including members and delete.' },
-      { k: 'Member', v: 'Read, run sessions and fire triggers. The project floor role.' },
+      { k: 'Manager', v: 'Full workspace control, including members and delete.' },
+      { k: 'Member', v: 'Read, run sessions and fire triggers. The workspace floor role.' },
     ],
   },
   enterprise: {
@@ -229,7 +228,7 @@ export const identity = {
     items: [
       {
         k: 'SAML 2.0 SSO',
-        v: 'Provider config, just-in-time provisioning, and group-claim mapping. One identity provider per account today.',
+        v: 'Provider config, just-in-time provisioning, and group-claim mapping. One identity provider per workspace today.',
       },
       {
         k: 'SCIM 2.0',
@@ -245,11 +244,11 @@ export const identity = {
   },
   agents: {
     title: 'Service accounts',
-    body: 'A service account is a first-class machine identity the account owns, not a human token wearing a hat. Policies attach to it directly, and a request it makes is evaluated purely against its own policies — it never inherits the reach of whoever created it.',
+    body: 'A service account is a first-class machine identity the workspace owns, not a human token wearing a hat. Policies attach to it directly, and a request it makes is evaluated purely against its own policies — it never inherits from the person who created it.',
   },
   scoping: {
     title: 'Scope a team to specific agents',
-    body: 'A person or a group can be narrowed to named agents and skills inside a project: marketing may use this agent and that skill, and nothing else. Anything you leave unscoped stays project-wide, so narrowing is something you opt into rather than something you have to undo.',
+    body: 'A person or a group can be narrowed to named agents and skills inside a workspace: marketing may use this agent and that skill, and nothing else. Anything you leave unscoped stays workspace-wide, so narrowing is something you opt into rather than something you have to undo.',
   },
 } as const;
 
@@ -307,7 +306,7 @@ export const control = {
     {
       id: 'default',
       k: 'Set the default you want',
-      v: 'default_mode: risk makes reads run and sends writes and destructive calls to a person. A project with no policy block keeps the permissive legacy default, so set this explicitly.',
+      v: 'default_mode: risk makes reads run and sends writes and destructive calls to a person. A workspace with no policy block keeps the permissive legacy default, so set this explicitly.',
     },
   ],
 } as const;
@@ -356,11 +355,11 @@ export const audit = {
   eyebrow: 'Audit',
   title: 'Recording is never the thing you pay for.',
   titleMuted: 'Every plan records every action.',
-  sub: 'Every account action and every agent action is captured on every plan. The plan decides who may read, export, or stream that record — not whether it exists.',
+  sub: 'Every workspace action and every agent action is captured on every plan. The plan decides who may read, export, or stream that record — not whether it exists.',
   rows: [
     {
       id: 'account',
-      k: 'Account audit log',
+      k: 'Workspace audit log',
       v: 'Membership, roles, policies, tokens, groups and IAM changes are recorded as they happen, on every plan.',
     },
     {
@@ -382,8 +381,8 @@ export const audit = {
 } as const;
 
 /* ── 7 · deployment + posture ──────────────────────────────────────────────
-   HONESTY GATE. SOC 2 Type I is held (the report has landed). SOC 2 Type II is
-   IN PROGRESS. GDPR is a posture we operate, not a pending third-party
+   HONESTY GATE. SOC 2 Type I is verified (the report has landed). SOC 2 Type II
+   is not mentioned (D17). GDPR is a posture we operate, not a pending third-party
    certificate, so it has no state string. No ISO. No HIPAA. Do not add a badge
    here without a report to point at. */
 export const posture = {
@@ -410,10 +409,9 @@ export const posture = {
   ],
   compliance: {
     label: 'Where we actually stand',
-    /** Never move an item out of "In progress" without the report in hand. */
+    /** Add an item only with its report in hand. */
     items: [
-      { k: 'SOC 2 Type I', v: 'Held' },
-      { k: 'SOC 2 Type II', v: 'In progress' },
+      { k: 'SOC 2 Type I', v: 'Verified' },
       { k: 'GDPR', v: 'Operated' },
     ],
     note: 'We do not hold ISO 27001 or HIPAA, and we do not imply that we do. When a report lands, this line changes that day and not before.',

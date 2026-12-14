@@ -21,6 +21,7 @@ import {
   AUDIT_ROUTE_LABELS,
   auditFamilyDetail,
   auditLabelForAction,
+  auditLabelForRoute,
 } from '@kortix/shared/audit-labels';
 
 const { app } = await import('../index');
@@ -56,12 +57,29 @@ describe('audit route labels', () => {
     expect(entrypointKeys.size).toBeGreaterThan(0);
   });
 
+  // A canonical `/v1/workspaces/…` route shares its legacy twin's line
+  // (`@kortix/shared/workspace-routes`), so both names write the same action.
+  const hasLabel = (key: string) => {
+    const space = key.indexOf(' ');
+    return labelled.has(key) || auditLabelForRoute(key.slice(0, space), key.slice(space + 1)) !== null;
+  };
+
   test('every live route has a label', () => {
-    expect([...liveKeys].filter((key) => !labelled.has(key)).sort()).toEqual([]);
+    expect([...liveKeys].filter((key) => !hasLabel(key)).sort()).toEqual([]);
   });
 
   test('every manifest route has a label', () => {
-    expect([...manifestKeys].filter((key) => !labelled.has(key)).sort()).toEqual([]);
+    expect([...manifestKeys].filter((key) => !hasLabel(key)).sort()).toEqual([]);
+  });
+
+  test('a canonical workspace route and its legacy name write the same action', () => {
+    expect(auditLabelForRoute('GET', '/v1/workspaces/:workspaceId/sessions')).toEqual(
+      auditLabelForRoute('GET', '/v1/projects/:workspaceId/sessions'),
+    );
+    expect(auditLabelForRoute('GET', '/v1/workspaces/:workspaceId/iam/groups')).toEqual(
+      auditLabelForRoute('GET', '/v1/accounts/:workspaceId/iam/groups'),
+    );
+    expect(auditLabelForRoute('GET', '/v1/me')).toEqual(auditLabelForRoute('GET', '/v1/accounts/me'));
   });
 
   test('every entrypoint the server dispatches before Hono has a label', () => {
@@ -69,7 +87,9 @@ describe('audit route labels', () => {
   });
 
   test('every label names a route that exists', () => {
-    const known = new Set([...liveKeys, ...manifestKeys, ...entrypointKeys]);
+    // Mounted only when PLATINUM_WEBHOOK_SECRET is set (#10937); its audit rows still need a title.
+    const conditional = ['POST /v1/webhooks/sandbox/platinum'];
+    const known = new Set([...liveKeys, ...manifestKeys, ...entrypointKeys, ...conditional]);
     expect([...labelled].filter((key) => !known.has(key)).sort()).toEqual([]);
   });
 });
@@ -115,6 +135,8 @@ for (const file of sourceFiles(SRC)) {
     const where = `${relative(SRC, file)}:${index + 1}`;
     const template = /\baction:\s*`([^`$]*)/.exec(line);
     if (template && !families.has(template[1] ?? '')) templatedActions.push(`${where}: ${line.trim()}`);
+    // OpenAPI exposure metadata is an IAM permission, not an emitted event.
+    if (/['"]x-kortix-action['"]\s*:/.test(line)) continue;
     if (!writer || !/\baction\b|_ACTION\s*=/.test(line)) continue;
     for (const match of line.matchAll(ACTION_LITERAL_RE)) {
       if (match[1] && !writerActions.has(match[1])) writerActions.set(match[1], where);

@@ -1,7 +1,7 @@
 /**
  * `kortix system-skills <subcommand>` — the Kortix SYSTEM skills, served live.
  *
- * This command makes an OpenCode session self-sufficient. The binary plus a
+ * This command makes an agent session self-sufficient. The binary plus a
  * token can retrieve the platform instructions with no repo checkout, baked
  * image, or local clone. `list` names every
  * system skill, `get` prints one in full, and both read `/v1/skills` on the host
@@ -14,16 +14,9 @@
  *   kortix system-skills path [name]     locate the on-disk skill dir
  *
  * SCOPE — system skills only, always. The command used to be `kortix skills` with
- * an `--all` flag that folded the browsable marketplace catalog into the same
- * list, which made "what does this command return?" depend on a flag. It now
- * returns exactly one thing: the kortix-managed floor that describes how Kortix
- * works. Optional/marketplace skills were never lost — they are the marketplace's
- * job and stay reachable at their proper home:
- *
- *   kortix marketplace list --type skill
- *
- * which is the identical query `--all` issued (`/marketplace/items?type=skill`),
- * with richer output. Nothing was deleted; one surface stopped doing two jobs.
+ * an `--all` flag that folded the marketplace catalog into the same list. The
+ * marketplace was removed (2026-11-20); the command returns exactly one thing:
+ * the kortix-managed floor that describes how Kortix works.
  *
  * `kortix skills` REMAINS a working alias, permanently and without a deprecation
  * nag. Every already-baked sandbox image carries a seeded `kortix-system` skill
@@ -36,7 +29,8 @@
 
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { LEGACY_OPENCODE_CONFIG_DIR, OPENCODE_CONFIG_DIR, SKILLS_DIR } from '@kortix/manifest-schema/layout';
+import { manifestCandidatePaths } from '@kortix/manifest-schema';
+import { SKILLS_DIR } from '@kortix/manifest-schema/layout';
 import { type Auth, loadAuth, loadAuthForHost } from '../api/auth.ts';
 import { type ApiClient, ApiError, clientFromAuth } from '../api/client.ts';
 import { emitJson, surfaceApiError, takeFlagBool, takeFlagValue } from '../command-helpers.ts';
@@ -101,7 +95,7 @@ Subcommands:
 
 Options:
   --full               get: also inline every referenced file (kortix-system is
-                       ~230 KB in full — prefer \`file\` for a single document).
+                       ~55 KB in full — prefer \`file\` for a single document).
   --host <name>        Use a configured Kortix host.
   --json               Machine-readable output.
   -h, --help           Show this help.
@@ -111,13 +105,7 @@ Examples:
   kortix ${cmd} get kortix-system
   kortix ${cmd} file kortix-system references/kortix/kortix-yaml.md
   kortix ${cmd} get kortix-slack --json
-
-Optional (non-system) skills live in the marketplace:
-  kortix marketplace list --type skill
 `;
-
-/** Where a skill's files live inside a Kortix project: `skills/`, or the legacy dir. */
-const SKILL_ROOTS = [SKILLS_DIR, `${LEGACY_OPENCODE_CONFIG_DIR}/skills`];
 
 function parseFlags(argv: string[]): SkillsFlags {
   return {
@@ -155,12 +143,12 @@ async function fetchSystemSkills(client: ApiClient, host?: string): Promise<Skil
 
 /** `--all` used to mix the marketplace catalog into this list. It no longer does
  *  anything, and a silently-different result for an old invocation is worse than
- *  a one-line redirect — say where those skills went. Skipped under --json: a
- *  parser deserves a clean run with nothing on either channel it must ignore. */
+ *  a one-line note. Skipped under --json: a parser deserves a clean run with
+ *  nothing on either channel it must ignore. */
 function noteAllFlagMoved(flags: SkillsFlags): void {
   if (!flags.all || flags.json) return;
   process.stderr.write(
-    `${C.dim}--all no longer applies: this lists system skills only. Optional skills:${C.reset} ${C.cyan}kortix marketplace list --type skill${C.reset}\n`,
+    `${C.dim}--all no longer applies: this lists system skills only.${C.reset}\n`,
   );
 }
 
@@ -292,9 +280,9 @@ async function skillsGet(argv: string[], flags: SkillsFlags, cmd: string): Promi
  * `get <name> <path>` — ONE reference file, not the whole tree.
  *
  * `get --full` inlines every reference in a single response, which for
- * `kortix-system` is ~230 KB. An agent that needs one file (say
- * `references/kortix/kortix-yaml.md`, ~8 KB) should not have to spend the other
- * 222 KB of its context to read it. This fronts the API's existing
+ * `kortix-system` is ~55 KB. An agent that needs one file (say
+ * `references/kortix/kortix-yaml.md`, ~10 KB) should not have to spend the other
+ * 45 KB of its context to read it. This fronts the API's existing
  * `GET /skills/:name/file?path=…`, which was reachable over HTTP but had no CLI
  * surface at all, making the CLI all-or-nothing.
  *
@@ -346,20 +334,13 @@ async function skillsFile(argv: string[], flags: SkillsFlags, cmd: string): Prom
   return 0;
 }
 
-/** Walk up from cwd to a Kortix project root, else use cwd. Keys on a project
- *  marker (a `kortix.yaml`/`kortix.toml` manifest or an OpenCode config dir),
- *  not a bare `.kortix/` — otherwise the CLI's own `~/.kortix` home dir matches. */
+/** Walk up from cwd to a Kortix project root, else use cwd. Keys on the
+ *  manifest (`kortix.yaml` / `kortix.yml`), not a `.kortix` folder — otherwise
+ *  the CLI's own `~/.kortix` home dir matches. */
 function projectRoot(): string {
   let dir = process.cwd();
   for (let i = 0; i < 8; i += 1) {
-    if (
-      existsSync(join(dir, 'kortix.yaml')) ||
-      existsSync(join(dir, 'kortix.toml')) ||
-      existsSync(join(dir, OPENCODE_CONFIG_DIR)) ||
-      existsSync(join(dir, LEGACY_OPENCODE_CONFIG_DIR))
-    ) {
-      return dir;
-    }
+    if (manifestCandidatePaths().some((file) => existsSync(join(dir, file)))) return dir;
     const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;
@@ -369,12 +350,7 @@ function projectRoot(): string {
 
 function skillsPath(argv: string[], flags: SkillsFlags): number {
   const name = argv.find((a) => !a.startsWith('-'));
-  const root = projectRoot();
-  // The root that holds the named skill; else the first skills dir that
-  // exists (a legacy project has only `.kortix/opencode/skills`); else `skills/`.
-  const dirs = SKILL_ROOTS.map((dir) => join(root, dir));
-  const holding = name ? dirs.find((dir) => existsSync(join(dir, name))) : undefined;
-  const base = holding ?? dirs.find((dir) => existsSync(dir)) ?? dirs[0]!;
+  const base = join(projectRoot(), SKILLS_DIR);
   const target = name ? join(base, name) : base;
   if (flags.json) {
     emitJson({ path: target, exists: existsSync(target) });

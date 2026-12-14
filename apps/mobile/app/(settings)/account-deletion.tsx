@@ -2,7 +2,7 @@
  * Delete account — opened from Account → Advanced → Delete account.
  *
  * Settings-list layout (apps/mobile/design.md):
- * - No deletion scheduled: What gets deleted, When (In 30 days / Immediately),
+ * - No deletion scheduled: What gets deleted, When (In 14 days / Immediately),
  *   and one destructive pill.
  * - Deletion scheduled: the date and a Cancel deletion pill.
  *
@@ -41,7 +41,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Text } from '@/components/ui/text';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
-import { SettingsGroup, SettingsPage, SettingsRow } from '@/components/kortix/settings-list';
+import { SettingsGroup, SettingsPage, SettingsRow, SettingsSelectRow } from '@/components/kortix/settings-list';
 import { useToast } from '@/components/kortix/toast-provider';
 import { useLanguage } from '@/contexts';
 import {
@@ -105,11 +105,6 @@ export default function AccountDeletionScreen() {
     const timer = setTimeout(() => setFinalArmed(true), FINAL_CONFIRM_ARM_DELAY_MS);
     return () => clearTimeout(timer);
   }, [confirmOpen, confirmStep]);
-
-  const selectTiming = (value: DeletionTiming) => {
-    haptics.selection();
-    setTiming(value);
-  };
 
   const openConfirm = () => {
     haptics.warning();
@@ -227,7 +222,7 @@ export default function AccountDeletionScreen() {
         <SettingsGroup title={t('accountDeletion.whatWillBeDeleted', 'What gets deleted')}>
           <SettingsRow
             icon={FolderClosed}
-            label={t('accountDeletion.projectsAndSessions', 'Projects and sessions')}
+            label={t('accountDeletion.workspacesAndSessions', 'Workspaces and sessions')}
           />
           <SettingsRow
             icon={KeyRound}
@@ -235,24 +230,21 @@ export default function AccountDeletionScreen() {
           />
           <SettingsRow
             icon={CreditCard}
-            label={t('accountDeletion.subscriptionAndBilling', 'Subscription and billing')}
+            label={t('accountDeletion.subscriptionAndBilling', 'Subscription')}
           />
         </SettingsGroup>
 
-        <SettingsGroup title={t('accountDeletion.when', 'When')}>
-          <SettingsRow
-            icon={Clock}
-            label={t('accountDeletion.in30Days', 'In 30 days')}
-            checked={!immediate}
-            right={null}
-            onPress={() => selectTiming('scheduled')}
-          />
-          <SettingsRow
-            icon={Zap}
-            label={t('accountDeletion.immediately', 'Immediately')}
-            checked={immediate}
-            right={null}
-            onPress={() => selectTiming('immediate')}
+        {/* One row; its value opens the native dropdown (In 14 days · Immediately). */}
+        <SettingsGroup>
+          <SettingsSelectRow
+            icon={immediate ? Zap : Clock}
+            label={t('accountDeletion.when', 'When')}
+            value={timing}
+            options={[
+              { value: 'scheduled', label: t('accountDeletion.in14Days', 'In 14 days'), systemImage: 'clock' },
+              { value: 'immediate', label: t('accountDeletion.immediately', 'Immediately'), systemImage: 'bolt' },
+            ]}
+            onChange={setTiming}
           />
         </SettingsGroup>
 
@@ -287,7 +279,7 @@ export default function AccountDeletionScreen() {
                       )
                     : t(
                         'accountDeletion.deleteScheduledDescription',
-                        'Your account is deleted in 30 days. You can cancel before then.'
+                        'Your account is deleted in 14 days. You can cancel before then.'
                       )}
                 </AlertDialogDescription>
               </AlertDialogHeader>
@@ -338,11 +330,11 @@ export default function AccountDeletionScreen() {
                     (immediate
                       ? t(
                           'accountDeletion.finalDescriptionNow',
-                          'Everything in your account is deleted now: projects, sessions, credentials, and billing. This cannot be undone.'
+                          'Your workspaces, sessions, and credentials are deleted now. Billing records are kept as long as the law requires. This cannot be undone.'
                         )
                       : t(
                           'accountDeletion.finalDescriptionScheduled',
-                          'Everything in your account is deleted in 30 days: projects, sessions, credentials, and billing. You can cancel before then.'
+                          'Your workspaces, sessions, and credentials are deleted in 14 days. Billing records are kept as long as the law requires. You can cancel before then.'
                         ))}
                 </AlertDialogDescription>
               </AlertDialogHeader>

@@ -1,15 +1,17 @@
 /**
  * POST /v1/projects/:projectId/sessions/:sessionId/reminders records who hears
  * when the reminder fails (KRTX-1742): the person who set it, or the person an
- * agent session acts for; never an API key; nobody while the project has the
- * `notification_center` flag off. Driven through the real route; access, agent
+ * agent session acts for; never an API key. A stored `notification_center`
+ * override is inert. Driven through the real route; access, agent
  * authorization and the reminder store are stubbed.
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import * as realAccess from '../lib/access';
+import { actorForUser } from '../../iam/actor';
 import * as realAgentAccess from '../lib/agent-access';
 import * as realReminders from '../lib/session-reminders';
 import * as realWatchers from '../lib/trigger-watchers';
+import * as realScheduling from '../lib/http-trigger-scheduling';
 
 const ACCOUNT_ID = '7a100000-0000-4000-a000-000000000001';
 const PROJECT_ID = '7a200000-0000-4000-a000-000000000001';
@@ -27,6 +29,9 @@ mock.module('../lib/access', () => ({
   ...realAccess,
   loadProjectForUser: async (c: { get(key: string): unknown }) => ({
     userId: c.get('userId'),
+    actor: c.get('actor') ?? (c.get('authType') === 'apiKey'
+      ? { ...actorForUser(ACCOUNT_ID, ACCOUNT_ID), credential: { kind: 'sandbox' } }
+      : actorForUser(PERSON_ID, ACCOUNT_ID)),
     row: { projectId: PROJECT_ID, accountId: ACCOUNT_ID, metadata: { experimental: { reminders: true, ...projectFlags } } },
   }),
   assertProjectCapability: async () => undefined,
@@ -44,6 +49,11 @@ mock.module('../lib/session-reminders', () => ({
     return { row: { slug: input.spec.slug } };
   },
   serializeSessionReminder: (row: { slug: string }) => ({ id: row.slug }),
+}));
+// The create answers with `scheduling`, which reads the pause switches: not what this file is about.
+mock.module('../lib/http-trigger-scheduling', () => ({
+  ...realScheduling,
+  triggerSchedulingState: async () => ({ paused: false, account_paused: false, project_paused: false, exempt: false, can_resume_account: true, can_resume_project: true, can_exempt: true }),
 }));
 mock.module('../lib/trigger-watchers', () => ({
   ...realWatchers,
@@ -78,7 +88,7 @@ beforeEach(() => {
   followed = [];
   inserted = 0;
   followFailures = 0;
-  projectFlags = { notification_center: true };
+  projectFlags = {};
 });
 
 describe('a new reminder', () => {
@@ -98,25 +108,37 @@ describe('a new reminder', () => {
     expect(followed).toEqual([{ accountId: ACCOUNT_ID, projectId: PROJECT_ID, slug: id, userId: PERSON_ID }]);
   });
 
-  test('set by an unattended agent session or an API key, is followed by nobody', async () => {
+  test('set by an unattended agent session, is followed by nobody', async () => {
     credential = { userId: AGENT_USER_ID, authType: 'pat', sessionId: SESSION_ID, onBehalfOfUserId: null };
     expect((await createReminder()).status).toBe(201);
-    credential = { userId: ACCOUNT_ID, authType: 'apiKey' };
-    expect((await createReminder()).status).toBe(201);
-
     expect(followed).toEqual([]);
   });
 
-  test('with the notification_center flag off, is created and followed by nobody', async () => {
-    projectFlags = {};
-    credential = { userId: PERSON_ID, authType: 'supabase', sessionId: '7a600000-0000-4000-a000-000000000001' };
-    expect((await createReminder()).status).toBe(201);
-    projectFlags = { notification_center: false };
-    credential = { userId: AGENT_USER_ID, authType: 'pat', sessionId: SESSION_ID, onBehalfOfUserId: PERSON_ID };
-    expect((await createReminder()).status).toBe(201);
-
-    expect(inserted).toBe(2);
+  test('refuses a standalone API key without storing or following a reminder', async () => {
+    credential = { userId: ACCOUNT_ID, authType: 'apiKey' };
+    expect((await createReminder()).status).toBe(403);
+    expect(inserted).toBe(0);
     expect(followed).toEqual([]);
+  });
+
+  test('refuses an unbound agent key even when it carries an agent grant', async () => {
+    credential = { userId: AGENT_USER_ID, authType: 'service_account',
+      agentGrant: { agent: 'default', permissions: 'all', connectors: 'all' },
+      actor: { ...actorForUser(AGENT_USER_ID, ACCOUNT_ID), credential: { kind: 'service_account', serviceAccountId: AGENT_USER_ID } } };
+    expect((await createReminder()).status).toBe(403);
+    expect(inserted).toBe(0);
+    expect(followed).toEqual([]);
+  });
+
+  // The flag graduated on 2026-11-06: a stored override changes no follow.
+  test('with a stored notification_center: false override, is still followed by the person who set it', async () => {
+    projectFlags = { notification_center: false };
+    credential = { userId: PERSON_ID, authType: 'supabase', sessionId: '7a600000-0000-4000-a000-000000000001' };
+    const { status, id } = await createReminder();
+
+    expect(status).toBe(201);
+    expect(inserted).toBe(1);
+    expect(followed).toEqual([{ accountId: ACCOUNT_ID, projectId: PROJECT_ID, slug: id, userId: PERSON_ID }]);
   });
 
   test('is created once, though recording its follower fails', async () => {

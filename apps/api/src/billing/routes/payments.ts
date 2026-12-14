@@ -15,16 +15,19 @@ import { BillingError } from '../../errors';
 import { resolveBillingReadAccountId, resolveBillingWriteAccountId } from '../http-require-billing-write';
 import { makeOpenApiApp, json, auth, errors } from '../../openapi';
 import { formatUsdAsCredits } from '@kortix/shared';
+import { captureProductEvent } from '../../shared/product-analytics';
+import { analyticsSource } from '../../middleware/analytics-source';
+import { OpaqueSchema } from './opaque-schema';
 
 export const paymentsRouter = makeOpenApiApp<AppEnv>();
-
-// Opaque service/Stripe payloads — permissive on purpose.
-const OpaqueSchema = z.record(z.string(), z.any());
 
 paymentsRouter.openapi(
   createRoute({
     method: 'post',
     path: '/purchase-credits',
+    operationId: 'billing.credits.purchase',
+    'x-kortix-action': 'billing.write',
+    'x-kortix-exposure': 'human',
     tags: ['billing'],
     summary: 'Create a Stripe checkout session to purchase credits',
     ...auth,
@@ -105,6 +108,12 @@ paymentsRouter.openapi(
       },
     });
 
+    captureProductEvent({
+      userId: c.get('userId'),
+      accountId,
+      event: 'checkout_started',
+      properties: { kind: 'credits', amount_usd: amount, source: analyticsSource(c) },
+    });
     return c.json({ checkout_url: session.url });
   },
 );
@@ -113,6 +122,9 @@ paymentsRouter.openapi(
   createRoute({
     method: 'get',
     path: '/transactions',
+    operationId: 'billing.transactions.list',
+    'x-kortix-action': 'billing.read',
+    'x-kortix-exposure': 'agent',
     tags: ['billing'],
     summary: 'List credit transactions (paginated)',
     ...auth,
@@ -190,6 +202,9 @@ paymentsRouter.openapi(
   createRoute({
     method: 'get',
     path: '/transactions/summary',
+    operationId: 'billing.transactions.summary.get',
+    'x-kortix-action': 'billing.read',
+    'x-kortix-exposure': 'agent',
     tags: ['billing'],
     summary: 'Get a transaction summary over a window of days',
     ...auth,
@@ -214,6 +229,9 @@ paymentsRouter.openapi(
   createRoute({
     method: 'get',
     path: '/auto-topup/settings',
+    operationId: 'billing.auto_topup.settings.get',
+    'x-kortix-action': 'billing.read',
+    'x-kortix-exposure': 'agent',
     tags: ['billing'],
     summary: 'Get auto-topup settings',
     ...auth,
@@ -224,6 +242,11 @@ paymentsRouter.openapi(
   }),
   async (c) => {
     const accountId = await resolveBillingReadAccountId(c);
+    // Dynamic on purpose: a static import loads auto-topup → top-up-bonus →
+    // tiers at router-link time, and payments-checkout.test.ts mocks tiers with
+    // only resolveCreditPriceId — bun's named-import link check fails on the
+    // missing exports. The subscriptions router's imports flattened; this
+    // chain's unit-test mocks stay narrow.
     const { getAutoTopupSettings } = await import('../services/auto-topup');
     const settings = await getAutoTopupSettings(accountId);
     return c.json(settings);
@@ -234,6 +257,9 @@ paymentsRouter.openapi(
   createRoute({
     method: 'get',
     path: '/auto-topup/setup-status',
+    operationId: 'billing.auto_topup.setup_status.get',
+    'x-kortix-action': 'billing.read',
+    'x-kortix-exposure': 'agent',
     tags: ['billing'],
     summary: 'Get auto-topup setup status',
     ...auth,
@@ -254,6 +280,9 @@ paymentsRouter.openapi(
   createRoute({
     method: 'post',
     path: '/auto-topup/configure',
+    operationId: 'billing.auto_topup.configure',
+    'x-kortix-action': 'billing.write',
+    'x-kortix-exposure': 'human',
     tags: ['billing'],
     summary: 'Configure auto-topup',
     ...auth,
@@ -298,6 +327,9 @@ paymentsRouter.openapi(
   createRoute({
     method: 'get',
     path: '/credit-usage',
+    operationId: 'billing.credit_usage.list',
+    'x-kortix-action': 'billing.read',
+    'x-kortix-exposure': 'agent',
     tags: ['billing'],
     summary: 'List credit usage records (paginated)',
     ...auth,

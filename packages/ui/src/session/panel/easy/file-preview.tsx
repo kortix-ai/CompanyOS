@@ -22,6 +22,7 @@ import Loading from '../../../primitives/loading';
 import {
   type FileCategory,
   FileContentRenderer,
+  type FileSource,
   FileSourceProvider,
   PreviewFitProvider,
   getFileCategory,
@@ -35,10 +36,17 @@ import { getFileIcon } from '../../../files/project/components/file-icon';
 import { useIsMobile } from '../../../internal/hooks';
 import { track } from '../../../lib/telemetry';
 import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
-import { isSandboxNotReadyError } from '@kortix/sdk';
-import { useRuntimeConnectionStore } from '@kortix/sdk/react';
+import { isSandboxNotReadyError, writeFile } from '@kortix/sdk';
+import {
+  binaryBlobKeys,
+  fileContentKeys,
+  useFeatureFlag,
+  useRuntimeConnectionStore,
+  useRuntimeStore,
+} from '@kortix/sdk/react';
+import { useQueryClient } from '@tanstack/react-query';
 import { FileXIcon as FileWarning, PresentationIcon as Presentation } from '@phosphor-icons/react';
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { CloseButton, DetailSidebarToggle } from './detail-view';
 import { FileViewer, isSvg } from '../../../files/viewer/file-viewer';
 import {
@@ -51,6 +59,8 @@ import {
   ViewerPathPill,
   fileShareInput,
 } from '../../../files/viewer/viewer-actions';
+import { SESSION_BAR_CLASS } from '../../../internal/layout/panel-chrome';
+import { cn } from '../../../lib/utils';
 
 // zustand v5's own hook feeds React's `useSyncExternalStore` a
 // `getServerSnapshot` pinned to `getInitialState()` — correct for real SSR
@@ -118,8 +128,8 @@ function PreviewShell({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
-      <div className="flex shrink-0 items-center gap-1 border-b px-2.5 py-2">
-        <DetailSidebarToggle className="size-7" />
+      <div className={cn(SESSION_BAR_CLASS, 'gap-1 px-2.5')}>
+        <DetailSidebarToggle />
         <ViewerPathPill
           icon={getFileIcon(fileName, { className: 'size-4', variant: 'monochrome' })}
           path={path}
@@ -132,10 +142,8 @@ function PreviewShell({
             shareInput={fileShareInput(path, fileName)}
           />
         </ViewerPathPill>
-        {/* `*:size-8`: every member matches the `h-8` path pill beside it. The
-            shared buttons default to `size-7` for the shorter app and detail
-            headers. */}
-        <ButtonGroup className="shrink-0 *:size-8">
+        {/* The `icon` members grow to the 29px path pill beside them (styles/components.css). */}
+        <ButtonGroup className="shrink-0">
           {/* Present is not a way of taking the deck with you — it changes what
               you are looking at — so it stays its own control outside the pill. */}
           {onPresent && (
@@ -323,6 +331,29 @@ export function FilePreview({
   // from the category, not the extension, so `.PDF` and `.pdf` agree.
   const isPdf = getFileCategory(fileName) === 'pdf';
 
+  // With the artifact editors on, an .xlsx edits in place in the workbook grid the Spreadsheet Artifact
+  // uses, and Save writes its bytes over the file in the session's computer.
+  const editWorkbook = useFeatureFlag(shareContext?.projectId, 'artifact_feature_flag').enabled === true;
+  // Save writes over the file itself: the daemon's upload never overwrites (it writes a suffixed copy), so the
+  // workbook goes through the SDK's atomic overwrite. Save resolves once this file's text and bytes are read
+  // again, so the viewer shows what was saved, never an older cached version.
+  const queryClient = useQueryClient();
+  const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
+  const workbookFileSource = useMemo<FileSource>(
+    () => ({
+      ...workspaceFileSource,
+      save: async (filePath, file) => {
+        await writeFile(filePath, file);
+        // A read-back that fails rejects the save: the grid keeps its edits for the next Save.
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: fileContentKeys.file(serverUrl, filePath) }, { throwOnError: true }),
+          queryClient.invalidateQueries({ queryKey: binaryBlobKeys.file(serverUrl, filePath) }, { throwOnError: true }),
+        ]);
+      },
+    }),
+    [queryClient, serverUrl],
+  );
+
   // The panel's width for this document. A renderer reports the intrinsic size
   // it decoded; `session-layout` turns the ratio into a split (see
   // `resolveSideSize`). Only the branches that actually SHOW a document report:
@@ -387,7 +418,7 @@ export function FilePreview({
         onPresent={onPresent}
         refresh={refresh}
       >
-        <FileSourceProvider value={workspaceFileSource}>
+        <FileSourceProvider value={editWorkbook ? workbookFileSource : workspaceFileSource}>
           {/* Inside the source provider, not around it: a renderer that
               measures also fetches, and nesting this way means it never has to
               choose which context it is allowed to have. */}
@@ -405,10 +436,12 @@ export function FilePreview({
             <FileContentRenderer
               filePath={path}
               reloadKey={reloadKey}
+              showCaption
               showHeader={false}
               className="h-full"
               fitOnOpen={isPdf}
               onStatusChange={handleStatusChange}
+              editWorkbook={editWorkbook}
             />
           </PreviewFitProvider>
         </FileSourceProvider>
@@ -495,7 +528,7 @@ export function FilePreview({
             <img
               src={`data:${data.mimeType};base64,${data.content}`}
               alt={name}
-              className="max-w-full rounded-md"
+              className="max-w-full rounded-lg"
               onLoad={(e) => {
                 // The same measurement the rich renderers publish through
                 // <PreviewFitProvider>, minus the context — here the <img> IS

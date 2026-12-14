@@ -17,7 +17,7 @@
 // (`personsAmong`). A service account or any other non-person id that the IAM
 // lets in is never told.
 import { projectSessions } from '@kortix/db';
-import { inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { PROJECT_ACTIONS } from '../iam/actions';
 import { listAccessible, type Accessible } from '../iam/authorize';
 import { groupIdsOfUser } from '../iam/group-read';
@@ -92,7 +92,11 @@ export async function loadSessionAccessRows(sessionIds: readonly string[]): Prom
 export async function maySeeSessions(
   userId: string,
   rows: readonly SessionAccessRow[],
-  /** `prompt`: account oversight reads a hidden private channel's thread, it never posts to one. */
+  /**
+   * `prompt`: may the person start a turn in it? Account session oversight
+   * reads another person's private session's chat and nothing more: it never
+   * counts for `prompt`.
+   */
   purpose: 'read' | 'prompt' = 'read',
 ): Promise<Set<string>> {
   const visible = new Set<string>();
@@ -108,7 +112,7 @@ export async function maySeeSessions(
       const [r, m, o] = await Promise.all([
         projectAccess(userId, accountId, PROJECT_ACTIONS.PROJECT_SESSION_READ),
         projectAccess(userId, accountId, PROJECT_ACTIONS.PROJECT_TRIGGER_UPDATE),
-        hasAccountSessionOversight(userId, accountId).catch(() => false),
+        purpose === 'read' ? hasAccountSessionOversight(userId, accountId).catch(() => false) : false,
       ]);
       read.set(accountId, r);
       manage.set(accountId, m);
@@ -137,9 +141,7 @@ export async function maySeeSessions(
           initiatorType: row.initiatorType,
           canManageProject: allows(manage.get(row.accountId)!, row.projectId),
           spaceVisible: spaceVisibleFor(hiddenByProject.get(row.projectId)!, row.spaceId),
-          accountSessionOversight:
-            oversight.get(row.accountId) === true &&
-            (purpose === 'read' || spaceVisibleFor(hiddenByProject.get(row.projectId)!, row.spaceId)),
+          accountSessionOversight: purpose === 'read' && oversight.get(row.accountId) === true,
         },
       );
       if (ok) visible.add(row.sessionId);
@@ -187,53 +189,46 @@ export async function mayReadProjectTriggers(
   return out;
 }
 
-/** The people among `userIds` who may read the triggers of one project now. */
-export async function filterTriggerRecipients(
-  accountId: string,
-  projectId: string,
-  userIds: readonly string[],
-): Promise<string[]> {
-  const people = await personsAmong(accountId, userIds);
-  const results = await mapWithConcurrency(people, RECIPIENT_CHECK_CONCURRENCY, async (userId) =>
-    (await mayReadProjectTriggers(userId, accountId, [projectId])).has(projectId));
-  return people.filter((_, i) => results[i]);
-}
-
-/** The projects among `projectIds` in `accountId` whose rooms `userId` may read now. */
-export async function mayReadProjectRooms(
+/** The projects among `projectIds` that `userId` may open now (`project.read`): a calendar row's gate. */
+export async function mayReadProjects(
   userId: string,
   accountId: string,
   projectIds: readonly string[],
 ): Promise<Set<string>> {
   const out = new Set<string>();
   if (!userId || projectIds.length === 0) return out;
-  const accessible = await projectAccess(userId, accountId, PROJECT_ACTIONS.PROJECT_ROOM_READ);
+  const accessible = await projectAccess(userId, accountId, PROJECT_ACTIONS.PROJECT_READ);
   for (const projectId of projectIds) if (allows(accessible, projectId)) out.add(projectId);
   return out;
 }
 
-/**
- * The people among `userIds` who may take part in a project's conversations
- * now: members of the account with `project.room.read` on the project. The
- * one rule for adding a person to a room and delivering a message to them.
- */
-export async function filterRoomRecipients(
+/** The people among `userIds` who hold `action` (default `project.read`) on one project now. */
+export async function filterProjectRecipients(
+  accountId: string,
+  projectId: string,
+  userIds: readonly string[],
+  action: string = PROJECT_ACTIONS.PROJECT_READ,
+): Promise<string[]> {
+  const people = await personsAmong(accountId, userIds);
+  const results = await mapWithConcurrency(people, RECIPIENT_CHECK_CONCURRENCY, async (userId) =>
+    allows(await projectAccess(userId, accountId, action), projectId));
+  return people.filter((_, i) => results[i]);
+}
+
+/** The people among `userIds` who may read the triggers of one project now. */
+export async function filterTriggerRecipients(
   accountId: string,
   projectId: string,
   userIds: readonly string[],
 ): Promise<string[]> {
-  const people = await personsAmong(accountId, userIds);
-  const results = await mapWithConcurrency(people, RECIPIENT_CHECK_CONCURRENCY, async (userId) =>
-    (await mayReadProjectRooms(userId, accountId, [projectId])).has(projectId));
-  return people.filter((_, i) => results[i]);
+  return filterProjectRecipients(accountId, projectId, userIds, PROJECT_ACTIONS.PROJECT_TRIGGER_READ);
 }
 
 /**
  * The sessions among `sessionIds` that `userId` may send a prompt to now:
  * `project.session.start` on the session's project and the session visible to
- * them. A conversation message reaches a member session only when the
- * person vouching for the sender passes this, so a room never lets anyone
- * prompt a session they could not prompt themselves.
+ * them without account session oversight (oversight reads a chat, it never
+ * starts a turn).
  */
 export async function mayPromptSessions(
   userId: string,

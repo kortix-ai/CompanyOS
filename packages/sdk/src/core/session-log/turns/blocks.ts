@@ -15,6 +15,7 @@ import { segmentTurn, type SegmentTurnOptions } from '../../turns/segments/segme
 import { isQuestionTool } from '../../turns/segments/session-activity-groups';
 import { groupShowSegments, showGroupItems, type ShowGroupItem, type ShowGroupedSegment } from '../../turns/segments/show-group';
 import { stepLabel } from '../../turns/segments/step-label';
+import { showItemDigest } from '../../turns/tools/image-gen-view';
 import { splitTurnWork } from '../../turns/segments/work-split';
 import { getTurnStatus } from '../../turns/state';
 import { parseQuestionAnswersFromOutput } from '../../turns/tools/question-helpers';
@@ -34,7 +35,7 @@ export type SessionLogSegment =
 export interface SessionLogTurnWorkSplit {
   /** Folded behind the "Worked for" row. Never empty. */
   work: SessionLogSegment[];
-  /** The `show` deliverables, in call order. */
+  /** The deliverables (`show-group`, `show`, `show_user`, `image_gen`), in call order. */
   hoisted: SessionLogSegment[];
   /** The final text segment, or empty when the turn did not end on text. */
   final: SessionLogSegment[];
@@ -47,7 +48,7 @@ export type SessionLogBurstStep =
 
 const call = (p: object) => blockOf(p) as ToolCallBlock;
 
-/** The segments of a turn's blocks: a burst is a run of non-text blocks, closed by a text block; `show` and sub-agent calls stand alone. */
+/** The segments of a turn's blocks: a burst is a run of non-text blocks, closed by a text block; `show`, `image_gen` and sub-agent calls stand alone. */
 export function sessionLogTurnSegments(blocks: ReadonlyArray<SessionLogBlock>, options: SegmentTurnOptions = {}): SessionLogSegment[] {
   return groupShowSegments(segmentTurn(partsOf(blocks), options), options).map((s) =>
     s.kind === 'burst' ? { kind: s.kind, blocks: s.parts.map(blockOf) }
@@ -61,7 +62,7 @@ const v1Segment = (s: SessionLogSegment): ShowGroupedSegment =>
   s.kind === 'burst' || s.kind === 'show-group' ? ({ kind: s.kind, parts: partsOf(s.blocks) } as ShowGroupedSegment) : ({ kind: s.kind, part: partOf(s.block) } as ShowGroupedSegment);
 
 /** The settled-turn fold of `segments`: `null` while the turn works, or when it has no work to fold. */
-export function splitSessionLogTurnWork(segments: ReadonlyArray<SessionLogSegment>, options: { working: boolean }): SessionLogTurnWorkSplit | null {
+export function splitSessionLogTurnWork(segments: ReadonlyArray<SessionLogSegment>, options: { working: boolean; foldStartedWork?: boolean }): SessionLogTurnWorkSplit | null {
   const by = new Map(segments.map((s) => [v1Segment(s), s] as const));
   const split = splitTurnWork([...by.keys()], options);
   if (!split) return null;
@@ -148,23 +149,28 @@ export function sessionLogOpenCall(call: ToolCallBlock): ToolCallBlock {
   return open;
 }
 
-/** A failed call keeps its slot as an `error` item whose `content` is the message. */
-function carouselItem(item: ShowGroupItem): Omit<ShowGroupItem, 'callID' | 'error'> {
-  const { callID: _callID, error, ...rest } = item;
-  return item.status === 'error' ? { ...rest, type: 'error', content: error || 'This output failed to load.' } : rest;
+/** An item whose own call's output gives its file a sha256 carries it (R38, `showItemDigest`). */
+function carouselItem(item: ShowGroupItem, call: ToolCallBlock | undefined): Omit<ShowGroupItem, 'callID' | 'error'> & { sha256?: string } {
+  const { callID: _callID, error: _error, ...rest } = item;
+  const sha256 = call && showItemDigest(call, item.path);
+  return sha256 ? { ...rest, sha256 } : rest;
 }
 
 /**
  * A run of adjacent `show` calls (a `show-group` segment) as ONE `show` call: the first call's
- * id and call id, `input.items` the carousel of every call's items, `running` while any call
- * is open, else `complete`. N single calls and one N-item call render the same card.
+ * id, the call id of the first call that did not fail (so "Open" lands on what was shown, not
+ * on a failed attempt), `input.items` the carousel of every call's items (a failed call has none),
+ * `running` while any call is open, else `complete`. N single calls and one N-item call render
+ * the same card.
  */
 export function sessionLogShowGroupCall(calls: ReadonlyArray<ToolCallBlock>): ToolCallBlock {
   const parts = calls.map(toolPartOf);
   const first = parts[0]!;
+  const target = parts.find((p) => p.state.status !== 'error') ?? first;
   const running = parts.some((p) => p.state.status === 'running' || p.state.status === 'pending');
-  const items = showGroupItems(parts).map(carouselItem);
-  return toolCallBlock({ ...first, state: { ...first.state, status: running ? 'running' : 'completed', input: { items } } } as ToolPart);
+  const byCallId = new Map(calls.map((block) => [block.call_id, block]));
+  const items = showGroupItems(parts).map((item) => carouselItem(item, byCallId.get(item.callID)));
+  return toolCallBlock({ ...first, callID: target.callID, state: { ...first.state, status: running ? 'running' : 'completed', input: { items } } } as ToolPart);
 }
 
 /**

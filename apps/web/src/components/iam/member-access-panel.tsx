@@ -27,7 +27,6 @@ import { useTranslations } from '@/i18n/use-translations';
 import {
   CheckIcon as Check,
   EyeIcon as Eye,
-  FolderOpenIcon as FolderOpen,
   DotsThreeIcon as MoreHorizontal,
   ArrowSquareOutIcon as OpenIcon,
   PencilSimpleIcon as PencilSimple,
@@ -52,7 +51,7 @@ import {
   DropdownMenuTrigger,
 } from '@kortix/ui/dropdown-menu';
 import { EntityAvatar } from '@kortix/ui/entity-avatar';
-import { InfoBanner } from '@kortix/ui/info-banner';
+import { Alert as BannerAlert, AlertDescription as BannerAlertDescription} from '@kortix/ui/alert';
 import { InlineMeta } from '@kortix/ui/inline-meta';
 import {
   Modal,
@@ -65,7 +64,9 @@ import {
 import { Skeleton } from '@kortix/ui/skeleton';
 import { errorToast, successToast } from '@kortix/ui/toast';
 import { UserAvatar } from '@kortix/ui/user-avatar';
-import { EmptyState } from '@kortix/ui/empty-state';
+import { SettingsEmpty } from '@kortix/ui/settings-row';
+import { HubLink } from '@kortix/ui/internal/account-hub/account-hub-location';
+import { hubTarget } from '@kortix/ui/internal/stores/account-panel-store';
 import { ErrorState } from '@kortix/ui/error-state';
 import {
   AccessDetailShell,
@@ -91,8 +92,8 @@ import {
 } from '@/lib/iam-client';
 import { usePermission, usePermissionsFor } from '@kortix/ui/workspace';
 import { cn } from '@kortix/ui';
+import { useAccountMembers } from '@kortix/ui/internal/account-hub/use-account-members';
 import {
-  listAccountMembers,
   listProjectResourceGrants,
   removeAccountMember,
   type IamPolicy,
@@ -195,11 +196,7 @@ export function MemberAccessPanel({
   const [editOpen, setEditOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
 
-  const membersQuery = useQuery({
-    queryKey: ['account-members', accountId],
-    queryFn: () => listAccountMembers(accountId),
-    ...contract('directory'),
-  });
+  const membersQuery = useAccountMembers(accountId);
 
   // Server-side derivation of this member's group memberships. Drives the
   // "Groups" section so admins can see at a glance which policies the user
@@ -317,7 +314,7 @@ export function MemberAccessPanel({
           email={memberLabel}
           name={member?.email ?? undefined}
           size="lg"
-          className="rounded-md after:rounded-md [&>*]:rounded-md"
+          className="rounded-lg after:rounded-lg [&>*]:rounded-lg"
         />
       }
       title={memberLabel}
@@ -325,7 +322,7 @@ export function MemberAccessPanel({
         member ? (
           <>
             {isSelf ? (
-              <Badge variant="secondary" size="sm" className="rounded-sm ring-0">
+              <Badge variant="secondary" size="sm" className="rounded-md">
                 {tI18nComplete.raw('text08b041935798')}
               </Badge>
             ) : null}
@@ -334,7 +331,7 @@ export function MemberAccessPanel({
               <Badge
                 variant="royal"
                 size="sm"
-                className="rounded-sm ring-0"
+                className="rounded-md"
                 title={tI18nComplete.raw('text3cafa764c6f9')}
               >
                 {tI18nComplete.raw('text8185c8ac4656')}
@@ -344,7 +341,7 @@ export function MemberAccessPanel({
               <Badge
                 variant="success"
                 size="sm"
-                className="rounded-sm normal-case ring-0"
+                className="rounded-md normal-case"
                 title={tI18nComplete.raw('textc56fc40bb882')}
               >
                 2FA
@@ -378,7 +375,7 @@ export function MemberAccessPanel({
               <Button
                 variant="ghost"
                 size="icon"
-                className="text-muted-foreground hover:text-foreground size-7 shrink-0"
+                className="text-muted-foreground hover:text-foreground shrink-0"
                 aria-label={tI18nComplete.raw('text5161cce6217e')}
                 onClick={() =>
                   sheet.open({
@@ -397,7 +394,7 @@ export function MemberAccessPanel({
               <Button
                 variant="ghost"
                 size="icon"
-                className="text-muted-foreground hover:text-foreground size-7 shrink-0"
+                className="text-muted-foreground hover:text-foreground shrink-0"
                 aria-label={tI18nComplete('text33da220b1a34', { value0: memberLabel })}
               >
                 <MoreHorizontal className="size-3.5" />
@@ -460,7 +457,7 @@ export function MemberAccessPanel({
           title={tI18nComplete.raw('textc88462000c01')}
           description={(membersQuery.error as Error).message}
           action={
-            <Button variant="outline" size="sm" onClick={() => membersQuery.refetch()}>
+            <Button variant="outline" onClick={() => membersQuery.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -468,7 +465,7 @@ export function MemberAccessPanel({
       ) : null}
 
       {!membersQuery.isLoading && !member ? (
-        <InfoBanner tone="neutral">{tI18nComplete.raw('textf75481058771')}</InfoBanner>
+        <BannerAlert variant="default" ><BannerAlertDescription>{tI18nComplete.raw('textf75481058771')}</BannerAlertDescription></BannerAlert>
       ) : null}
 
       {member ? (
@@ -484,6 +481,8 @@ export function MemberAccessPanel({
 
       {member ? (
         <MemberGroupsSection
+          accountId={accountId}
+          rbacEnabled={rbacEnabled}
           memberGroups={memberGroupsQuery.data ?? []}
           isLoading={memberGroupsQuery.isLoading}
           onOpenGroup={onOpenGroup}
@@ -660,31 +659,26 @@ function MemberProjectAccessSection({
   return (
     <>
       {query.isLoading ? (
-        <Skeleton className="h-[58px] w-full rounded-md" />
+        <Skeleton className="h-[58px] w-full rounded-lg" />
       ) : query.isError ? (
         <ErrorState
           size="sm"
           title={tI18nComplete.raw('text19890c7ac88a')}
           description={(query.error as Error)?.message}
           action={
-            <Button variant="outline" size="sm" onClick={() => query.refetch()}>
+            <Button variant="outline" onClick={() => query.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
         />
       ) : sorted.length === 0 ? (
-        <EmptyState
-          icon={FolderOpen}
-          size="sm"
-          title={tI18nComplete.raw('text5b9616df2058')}
-          description={
-            isAdminLike
-              ? tI18nComplete('textdfad83e7eb69', {
-                  value0: accountRole === 'owner' ? 'Owners' : 'Admins',
-                })
-              : tI18nComplete.raw('text25cc3dcfa2a5')
-          }
-        />
+        <SettingsEmpty className="sm:mx-0">
+          {isAdminLike
+            ? accountRole === 'owner'
+              ? tI18nComplete.raw('textcf42cb2f1ca3')
+              : tI18nComplete.raw('textd7e2d4bc4c80')
+            : tI18nComplete.raw('text5b9616df2058')}
+        </SettingsEmpty>
       ) : (
         <section className="space-y-1">
           <TableTitle title={tI18nComplete.raw('text04e2a9728af7')} count={sorted.length} />
@@ -719,13 +713,13 @@ function MemberProjectAccessSection({
                 kebab.push({
                   label: tI18nComplete.raw('text5e5eba7f41ab'),
                   icon: <OpenIcon className="size-3.5" />,
-                  onSelect: () => router.push(`/projects/${project.project_id}`),
+                  onSelect: () => router.push(`/workspaces/${project.project_id}`),
                 });
 
                 return (
                   <MemberTableRow
                     key={project.project_id}
-                    onOpen={() => router.push(`/projects/${project.project_id}`)}
+                    onOpen={() => router.push(`/workspaces/${project.project_id}`)}
                     avatar={
                       <EntityAvatar
                         label={project.project_name}
@@ -804,26 +798,39 @@ function MemberProjectAccessSection({
 // ─── Groups ───────────────────────────────────────────────────────────────
 // Which account groups this member belongs to. Same row as everywhere else,
 // and clicking one stays in the hub — it opens the Groups pane's own panel.
+// With no group, the empty state links to the Groups pane: where a person is
+// added to a group, or, without the `rbac` entitlement, where Groups is
+// offered as part of Enterprise. It never asks for an action it cannot take.
 
-function MemberGroupsSection({
+export function MemberGroupsSection({
+  accountId,
+  rbacEnabled,
   memberGroups,
   isLoading,
   onOpenGroup,
 }: {
+  accountId: string;
+  /** The account's tier carries `rbac`: groups can be created and joined. */
+  rbacEnabled: boolean;
   memberGroups: MemberGroupSummary[];
   isLoading: boolean;
   onOpenGroup: (groupId: string) => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  if (isLoading) return <Skeleton className="h-[58px] w-full rounded-md" />;
+  const tSettings = useTranslations('workspaces.settings');
+  if (isLoading) return <Skeleton className="h-[58px] w-full rounded-lg" />;
   if (memberGroups.length === 0) {
     return (
-      <EmptyState
-        icon={Users}
-        size="sm"
-        title={tI18nComplete.raw('text9a70da1bb740')}
-        description={tI18nComplete.raw('text5c101a14dc57')}
-      />
+      <SettingsEmpty
+        className="sm:mx-0"
+        action={
+          <Button asChild variant="outline">
+            <HubLink to={hubTarget(accountId, { tab: 'groups' })}>{tSettings('openGroups')}</HubLink>
+          </Button>
+        }
+      >
+        {rbacEnabled ? tI18nComplete.raw('text9a70da1bb740') : tSettings('memberGroupsEnterprise')}
+      </SettingsEmpty>
     );
   }
   return (
@@ -991,7 +998,7 @@ function CapabilityRow({
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const answer = isLoading ? (
-    <Skeleton className="h-4 w-16 rounded-sm" />
+    <Skeleton className="h-4 w-16 rounded-md" />
   ) : allowed ? (
     <span className="text-foreground inline-flex items-center gap-1.5">
       <Check className="text-kortix-green size-3.5 shrink-0" />
@@ -1077,7 +1084,7 @@ function ViewAsUserDialog({
           {groups.map((group) => (
             <section key={group.heading} className="space-y-1.5">
               <p className="text-muted-foreground text-xs font-medium">{group.heading}</p>
-              <ul className="divide-border bg-popover divide-y rounded-md border">
+              <ul className="divide-border bg-popover divide-y rounded-lg border">
                 {group.items.map((item) => {
                   const probe = byAction.get(item.action);
                   return (

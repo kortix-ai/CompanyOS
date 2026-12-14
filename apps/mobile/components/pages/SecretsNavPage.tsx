@@ -8,17 +8,16 @@
  * detail / shared & personal value forms, design-system typography + colors.
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { memo, useCallback, useMemo, useState } from 'react';
 import {
   View,
   Pressable,
-  ScrollView,
 } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BottomSheetModal, BottomSheetScrollView, BottomSheetTextInput } from '@gorhom/bottom-sheet';
+import type { BottomSheetModal } from '@gorhom/bottom-sheet';
+import { SheetScrollView } from '@/components/kortix/sheet-parts';
 import {
-  KeyIcon as Key,
   UserIcon as User,
   LockIcon as Lock,
   UsersIcon as Users,
@@ -26,8 +25,8 @@ import {
   CheckIcon as Check,
   CaretRightIcon as ChevronRight,
   TrashIcon as Trash2,
-  XIcon as X,
   ShieldWarningIcon as ShieldAlert,
+  PlusIcon,
   type AppIcon,
 } from '@/lib/icons';
 import { Text } from '@/components/ui/text';
@@ -35,6 +34,8 @@ import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { PageHeader } from '@/components/kortix/page-header';
 import { PageContent } from '@/components/kortix/page-content';
 import { SearchListHeader } from '@/components/kortix/search-list-header';
+import { BottomSearchBar, useBottomSearchInset, usesBottomSearch } from '@/components/kortix/bottom-search-bar';
+import { filterByQuery, noResultsLabel } from '@/lib/ui/search-filter';
 import Animated from 'react-native-reanimated';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -281,7 +282,7 @@ function SharedSecretForm({
     <View style={{ flex: 1 }}>
       <SheetTitleRow title={nameEditable ? 'Add a secret' : configured ? 'Edit shared value' : 'Set shared value'} onClose={() => { haptics.tap(); onClose(); }} leading={pushed ? <SheetBackButton onPress={() => { haptics.tap(); onClose(); }} /> : undefined} />
 
-      <BottomSheetScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, gap: 8 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <SheetScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, gap: 8 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <Label>Name</Label>
         <SheetTextInput mono
           value={name}
@@ -314,7 +315,7 @@ function SharedSecretForm({
 
         <Label>Who can use it</Label>
         <SharingField projectId={projectId} value={sharing} onChange={setSharing} isDark={isDark} />
-      </BottomSheetScrollView>
+      </SheetScrollView>
 
       {/* Pinned under the form: always reachable above the keyboard. */}
       <View className="px-4 pt-3" style={{ paddingBottom: insets.bottom + 16 }}>
@@ -376,7 +377,7 @@ function PersonalSecretForm({
     <View style={{ flex: 1 }}>
       <SheetTitleRow title={nameEditable ? 'Add your value' : 'Your value'} onClose={() => { haptics.tap(); onClose(); }} leading={pushed ? <SheetBackButton onPress={() => { haptics.tap(); onClose(); }} /> : undefined} />
 
-      <BottomSheetScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, gap: 8 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <SheetScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, gap: 8 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <Label>Name</Label>
         <SheetTextInput mono
           value={name}
@@ -401,7 +402,7 @@ function PersonalSecretForm({
         <Text variant="muted">
           Only used in your own sessions. Other members never see it.
         </Text>
-      </BottomSheetScrollView>
+      </SheetScrollView>
 
       {/* Pinned under the form: always reachable above the keyboard. */}
       <View className="px-4 pt-3" style={{ paddingBottom: insets.bottom + 16 }}>
@@ -414,35 +415,6 @@ function PersonalSecretForm({
 }
 
 // ─── Secret detail sheet (status · source · actions) ──────────────────────────
-
-function ActionRow({
-  label,
-  destructive,
-  onPress,
-  isDark,
-  busy,
-}: {
-  label: string;
-  destructive?: boolean;
-  onPress: () => void;
-  isDark: boolean;
-  busy?: boolean;
-}) {
-  const fg = isDark ? THEME.dark.foreground : THEME.light.foreground;
-  const border = isDark ? withAlpha(THEME.dark.foreground, 0.08) : withAlpha(THEME.light.foreground, 0.08);
-  const color = destructive ? (isDark ? THEME.dark.destructive : THEME.light.destructive) : fg;
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={busy}
-      style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: border, opacity: busy ? 0.5 : 1 }}
-    >
-      {destructive && <Trash2 size={16} color={color} style={{ marginRight: 10 }} />}
-      <Text style={{ flex: 1, fontSize: 15, fontFamily: 'Roobert-Medium', color }}>{label}</Text>
-      {busy ? <KortixLoader size="small" /> : !destructive && <ChevronRight size={18} color={isDark ? THEME.dark.mutedForeground : THEME.light.mutedForeground} />}
-    </Pressable>
-  );
-}
 
 function SecretDetailSheet({
   projectId,
@@ -502,8 +474,7 @@ function SecretDetailSheet({
 
   const confirmRemovePersonal = () => {
     confirm({
-      title: 'Remove your value',
-      description: `Remove your personal value for ${row.name}?`,
+      title: `Remove your value for “${row.name}”?`,
       confirmLabel: 'Remove',
       destructive: true,
       onConfirm: () => {
@@ -516,8 +487,8 @@ function SecretDetailSheet({
   };
   const confirmDeleteShared = () => {
     confirm({
-      title: 'Delete shared value',
-      description: `Delete the shared value for ${row.name}? Members' own values stay.`,
+      title: `Delete the shared value for “${row.name}”?`,
+      description: "Members' own values stay.",
       confirmLabel: 'Delete',
       destructive: true,
       onConfirm: () => {
@@ -563,7 +534,7 @@ function SecretDetailSheet({
     <Animated.View key="detail" entering={returning ? POP_IN : undefined} style={{ flex: 1 }}>
       <SheetTitleRow title={row.name} onClose={() => { haptics.tap(); onClose(); }} />
 
-      <BottomSheetScrollView
+      <SheetScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: insets.bottom + 32, gap: 16 }}
         showsVerticalScrollIndicator={false}>
@@ -612,7 +583,7 @@ function SecretDetailSheet({
             ) : null}
           </SettingsGroup>
         ) : null}
-      </BottomSheetScrollView>
+      </SheetScrollView>
       {confirmDialog}
     </Animated.View>
   );
@@ -624,8 +595,9 @@ function ManifestBanner({ status, path, error, isDark }: { status?: string; path
   const muted = isDark ? THEME.dark.mutedForeground : THEME.light.mutedForeground;
   if (!status || status === 'loaded') return null;
   const warn = status === 'error';
-  const color = warn ? THEME.accent.orange : muted;
-  const bg = warn ? withAlpha(THEME.accent.orange, 0.08) : (isDark ? withAlpha(THEME.dark.foreground, 0.04) : withAlpha(THEME.light.foreground, 0.03));
+  const orange = THEME.accent[isDark ? 'dark' : 'light'].orange;
+  const color = warn ? orange : muted;
+  const bg = warn ? withAlpha(orange, 0.08) : (isDark ? withAlpha(THEME.dark.foreground, 0.04) : withAlpha(THEME.light.foreground, 0.03));
   const text =
     status === 'missing'
       ? 'No kortix.yaml manifest — declare required env keys to track them here.'
@@ -646,6 +618,7 @@ export function SecretsNavPage({
 }: SecretsNavPageProps) {
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const accent = THEME.accent[isDark ? 'dark' : 'light'];
   const insets = useSafeAreaInsets();
   const [search, setSearch] = useState('');
   const [selectedName, setSelectedName] = useState<string | null>(null);
@@ -664,10 +637,7 @@ export function SecretsNavPage({
     () => buildRows(data?.items ?? [], data?.required ?? [], data?.optional ?? []),
     [data],
   );
-  const filtered = useMemo(() => {
-    const q = search.trim().toUpperCase();
-    return q ? rows.filter((r) => r.name.includes(q)) : rows;
-  }, [rows, search]);
+  const filtered = useMemo(() => filterByQuery(rows, search, (r) => [r.name]), [rows, search]);
 
   const missingRequired = useMemo(
     () => rows.filter((r) => r.required && (r.secret?.effective_source ?? 'none') === 'none').length,
@@ -679,11 +649,16 @@ export function SecretsNavPage({
     [rows, selectedName],
   );
 
-  const openRow = (name: string) => {
+  // iOS: search and New secret sit at the bottom (`BottomSearchBar`); elsewhere
+  // the search pill under the header and the header's `+`.
+  const bottomSearch = usesBottomSearch();
+  const bottomInset = useBottomSearchInset();
+
+  const openRow = useCallback((name: string) => {
     haptics.tap();
     setSelectedName(name);
     detailSheetRef.current?.present();
-  };
+  }, []);
 
   return (
     <View style={{ flex: 1, backgroundColor: bgColor }}>
@@ -691,7 +666,7 @@ export function SecretsNavPage({
         title={page.label}
         onBack={onBack}
         onOpenDrawer={onBack ? undefined : onOpenDrawer}
-        onAdd={() => { haptics.tap(); addSheetRef.current?.present(); }}
+        onAdd={bottomSearch ? undefined : () => { haptics.tap(); addSheetRef.current?.present(); }}
         addLabel="New secret"
       />
 
@@ -699,66 +674,58 @@ export function SecretsNavPage({
         <ManifestBanner status={data?.manifest_status} path={data?.manifest_path} error={data?.manifest_error} isDark={isDark} />
 
         {missingRequired > 0 && (
-          <View style={{ marginHorizontal: 16, marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: withAlpha(THEME.accent.orange, 0.08), flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-            <ShieldAlert size={16} color={THEME.accent.orange} />
-            <Text style={{ flex: 1, fontSize: 12.5, color: THEME.accent.orange }}>
+          <View style={{ marginHorizontal: 16, marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: withAlpha(accent.orange, 0.08), flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+            <ShieldAlert size={16} color={accent.orange} />
+            <Text style={{ flex: 1, fontSize: 12.5, color: accent.orange }}>
               {missingRequired} required {missingRequired === 1 ? 'secret is' : 'secrets are'} not set.
             </Text>
           </View>
         )}
 
-        <SearchListHeader
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Search secrets"
-        />
+        {bottomSearch ? null : (
+          <SearchListHeader
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search secrets"
+          />
+        )}
 
         <PageList<Row>
           isLoading={isLoading}
           errorMessage={isError && rows.length === 0 ? ((error as Error)?.message ?? 'Unable to load secrets') : null}
           onRetry={() => void refetch()}
           onRefresh={() => refetch()}
-          emptyLabel={filtered.length === 0 ? (rows.length === 0 ? 'No secrets yet' : 'No matching secrets') : null}
+          emptyLabel={filtered.length === 0 ? (rows.length === 0 ? 'No secrets yet' : noResultsLabel(search)) : null}
           // Settings rows in a group (Jay, 2026-09-22), the Agents list's
           // layout; virtualised, one `SettingsGroupItem` per row (COR-155).
           header={<View className="h-1" />}
+          bottomInset={bottomSearch ? bottomInset : undefined}
           data={filtered}
           keyExtractor={(row) => row.name}
-          renderItem={(row, index) => {
-            const s = row.secret;
-            const scope = sharingScopeLabel(s?.sharing);
-            const need = row.required ? 'Required' : row.optional ? 'Optional' : null;
-            return (
-              <View className="px-4">
-                <SettingsGroupItem index={index} count={filtered.length}>
-                  <SettingsRow
-                    label={row.name}
-                    description={[need, secretStatusText(s), scope].filter(Boolean).join(' · ')}
-                    onPress={() => openRow(row.name)}
-                    right={
-                      <View className="flex-row items-center gap-3">
-                        {/* A required secret with no value: the one state that blocks a run. */}
-                        {row.required && (s?.effective_source ?? 'none') === 'none' ? (
-                          <View accessibilityLabel="Not set" className="size-1.5 rounded-full bg-kortix-orange" />
-                        ) : secretUndecryptable(s) ? (
-                          // A value the server cannot decrypt blocks a run the same way (KRTX-1719).
-                          <View accessibilityLabel="Cannot be decrypted" className="size-1.5 rounded-full bg-kortix-orange" />
-                        ) : null}
-                        <Icon as={ChevronRight} size={16} className="text-muted-foreground/70" />
-                      </View>
-                    }
-                  />
-                </SettingsGroupItem>
-              </View>
-            );
-          }}
+          renderItem={(row, index) => (
+            <View className="px-4">
+              <SettingsGroupItem index={index} count={filtered.length}>
+                <SecretRow row={row} onOpen={openRow} />
+              </SettingsGroupItem>
+            </View>
+          )}
         />
       </PageContent>
 
-      {/* Add */}
+      <BottomSearchBar
+        value={search}
+        onChangeText={setSearch}
+        placeholder="Search secrets"
+        action={{ label: 'New secret', icon: PlusIcon, onPress: () => addSheetRef.current?.present() }}
+        background={bgColor}
+      />
+
+      {/* Add. Full height, as the schedule sheets: below the full detent
+          iOS 26 draws a see-through glass sheet, and the page behind showed
+          blurred under the form's empty lower half. */}
       <KortixBottomSheetModal
         ref={addSheetRef}
-        snapPoints={['92%']}
+        snapPoints={['100%']}
         enableDynamicSizing={false}
         keyboardBehavior="interactive"
         keyboardBlurBehavior="restore"
@@ -784,10 +751,10 @@ export function SecretsNavPage({
         )}
       </KortixBottomSheetModal>
 
-      {/* Detail */}
+      {/* Detail. Full height for the same reason as Add. */}
       <KortixBottomSheetModal
         ref={detailSheetRef}
-        snapPoints={['92%']}
+        snapPoints={['100%']}
         enableDynamicSizing={false}
         onDismiss={() => setSelectedName(null)}
         keyboardBehavior="interactive"
@@ -808,3 +775,35 @@ export function SecretsNavPage({
     </View>
   );
 }
+
+const SecretRow = memo(function SecretRow({
+  row,
+  onOpen,
+}: {
+  row: Row;
+  onOpen: (name: string) => void;
+}) {
+  const s = row.secret;
+  const scope = sharingScopeLabel(s?.sharing);
+  const need = row.required ? 'Required' : row.optional ? 'Optional' : null;
+  const handlePress = useCallback(() => onOpen(row.name), [onOpen, row.name]);
+  return (
+    <SettingsRow
+      label={row.name}
+      description={[need, secretStatusText(s), scope].filter(Boolean).join(' · ')}
+      onPress={handlePress}
+      right={
+        <View className="flex-row items-center gap-3">
+          {/* A required secret with no value: the one state that blocks a run. */}
+          {row.required && (s?.effective_source ?? 'none') === 'none' ? (
+            <View accessibilityLabel="Not set" className="size-1.5 rounded-full bg-kortix-orange" />
+          ) : secretUndecryptable(s) ? (
+            // A value the server cannot decrypt blocks a run the same way (KRTX-1719).
+            <View accessibilityLabel="Cannot be decrypted" className="size-1.5 rounded-full bg-kortix-orange" />
+          ) : null}
+          <Icon as={ChevronRight} size={16} className="text-muted-foreground/70" />
+        </View>
+      }
+    />
+  );
+});

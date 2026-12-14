@@ -54,8 +54,9 @@ let secretItems: Array<{
     expires_at: null;
   }>;
   usable?: boolean;
+  value_issue?: 'contains_nul' | 'too_large' | null;
   status?: 'ok' | 'undecryptable';
-  mine?: { active: boolean; updated_at: string; status?: 'ok' | 'undecryptable' } | null;
+  mine?: { active: boolean; updated_at: string; status?: 'ok' | 'undecryptable'; value_issue?: 'contains_nul' | 'too_large' | null } | null;
 }>;
 let manifestRequired: string[];
 let manifestOptional: string[];
@@ -94,8 +95,9 @@ function secret(
     }>;
     usable?: boolean;
     agents?: string[] | 'all' | null;
+    value_issue?: 'contains_nul' | 'too_large' | null;
     status?: 'ok' | 'undecryptable';
-    mine?: { active: boolean; updated_at: string; status?: 'ok' | 'undecryptable' } | null;
+    mine?: { active: boolean; updated_at: string; status?: 'ok' | 'undecryptable'; value_issue?: 'contains_nul' | 'too_large' | null } | null;
   } = {},
 ) {
   const configured = state.configured ?? true;
@@ -120,6 +122,7 @@ function secret(
     ...(state.agents === undefined ? {} : { agents: state.agents }),
     ...(state.usable === undefined ? {} : { usable: state.usable }),
     ...(state.status === undefined ? {} : { status: state.status }),
+    ...(state.value_issue === undefined ? {} : { value_issue: state.value_issue }),
     ...(state.mine === undefined ? {} : { mine: state.mine }),
   };
 }
@@ -189,13 +192,13 @@ function mockApi(extra?: (url: string, method: string) => Response | undefined) 
     const custom = extra?.(url, method);
     if (custom) return custom;
 
-    if (url.endsWith('/accounts/me') && method === 'GET') {
+    if (url.endsWith('/me') && method === 'GET') {
       return json({ user_id: 'user_1', email: 'user@example.test' });
     }
-    if (url.endsWith('/projects/proj_1') && method === 'GET') {
+    if (url.endsWith('/workspaces/proj_1') && method === 'GET') {
       return json({ project_id: 'proj_1', account_id: 'account_1' });
     }
-    if (url.endsWith('/projects/proj_1/agent-identities') && method === 'GET') {
+    if (url.endsWith('/workspaces/proj_1/agent-identities') && method === 'GET') {
       return json({
         agents: [
           {
@@ -207,13 +210,13 @@ function mockApi(extra?: (url: string, method: string) => Response | undefined) 
         ],
       });
     }
-    if (url.endsWith('/accounts/account_1/members') && method === 'GET') {
+    if (url.endsWith('/workspaces/account_1/members') && method === 'GET') {
       return json([
         { user_id: 'user_1', email: 'user@example.test' },
         { user_id: 'user_2', email: 'finance@example.test' },
       ]);
     }
-    if (url.includes('/projects/proj_1/secrets') && method === 'GET') {
+    if (url.includes('/workspaces/proj_1/secrets') && method === 'GET') {
       return json({
         items: secretItems.map((s) => secret(s.identifier, s.name, s)),
         required: manifestRequired,
@@ -224,35 +227,35 @@ function mockApi(extra?: (url: string, method: string) => Response | undefined) 
         ...(agentScope === undefined ? {} : { agent_scope: agentScope }),
       });
     }
-    if (url.endsWith('/projects/proj_1/secret-requests') && method === 'POST') {
+    if (url.endsWith('/workspaces/proj_1/secret-requests') && method === 'POST') {
       const input = typeof body === 'object' && body !== null ? body : {};
       return json({
         kind: 'secret',
         url: 'https://app.test/secret-intake/ksl_test',
         names: input.names,
-        scope: input.scope ?? 'connector',
+        scope: input.scope ?? 'runtime',
         expires_at: new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString(),
         ...mintExtra,
       });
     }
-    if (url.includes('/projects/proj_1/secrets/') && url.endsWith('/broker') && method === 'POST') {
+    if (url.includes('/workspaces/proj_1/secrets/') && url.endsWith('/broker') && method === 'POST') {
       return json({
         status: 201,
         headers: { 'content-type': 'application/json' },
         body_base64: Buffer.from('{"created":true}').toString('base64'),
       });
     }
-    if (url.endsWith('/projects/proj_1/secrets/sync') && method === 'POST') {
+    if (url.endsWith('/workspaces/proj_1/secrets/sync') && method === 'POST') {
       return json(syncResponse);
     }
-    if (url.includes('/projects/proj_1/secrets') && method === 'POST') {
+    if (url.includes('/workspaces/proj_1/secrets') && method === 'POST') {
       const input = typeof body === 'object' && body !== null ? body : {};
       const name = String(input.name).toUpperCase();
       const identifier = String(input.identifier ?? name);
       return json(secret(identifier, name));
     }
     if (
-      url.includes('/projects/proj_1/secrets/') &&
+      url.includes('/workspaces/proj_1/secrets/') &&
       url.endsWith('/strategy') &&
       method === 'PUT'
     ) {
@@ -268,7 +271,7 @@ function mockApi(extra?: (url: string, method: string) => Response | undefined) 
         }),
       );
     }
-    if (url.includes('/projects/proj_1/secrets/') && method === 'DELETE') {
+    if (url.includes('/workspaces/proj_1/secrets/') && method === 'DELETE') {
       return json({ status: 'deleted' });
     }
     return new Response(JSON.stringify({ error: `unexpected ${method} ${url}` }), { status: 500 });
@@ -548,55 +551,80 @@ describe('kortix secrets ls — identifier-first', () => {
     expect(out).toContain('1 required secret missing');
   });
 
-  test('--json exposes API names and explicit availability with compatibility aliases', async () => {
+  test('--json preserves a backing identifier and reports missing required keys independently', async () => {
     secretItems = [{ identifier: 'GMAPS-backup', name: 'GOOGLE_MAPS_API_KEY' }];
     manifestRequired = ['STRIPE_API_KEY'];
-    const code = await runSecrets(['ls', '--json']);
-    expect(code).toBe(0);
-    const parsed = JSON.parse(stdout);
-    const backup = parsed.secrets.find(
-      (s: { identifier: string }) => s.identifier === 'GMAPS-backup',
-    );
-    expect(backup).toEqual({
-      identifier: 'GMAPS-backup',
-      name: 'GOOGLE_MAPS_API_KEY',
-      configured: true,
-      available: true,
-      effective_source: 'shared',
-      status: null,
-      strategy: 'runtime',
-      consumer: 'sandbox',
-      delivery_status: 'available',
-      requires_rotation: false,
-      granted: true,
-      shared_with: [],
-      usable: true,
-      key: 'GOOGLE_MAPS_API_KEY',
-      has_value: true,
-      source: 'undeclared',
-    });
-    const stripe = parsed.secrets.find(
-      (s: { identifier: string }) => s.identifier === 'STRIPE_API_KEY',
-    );
-    expect(stripe).toEqual({
-      identifier: 'STRIPE_API_KEY',
-      name: 'STRIPE_API_KEY',
-      configured: false,
-      available: false,
-      effective_source: 'none',
-      status: null,
-      strategy: 'runtime',
-      consumer: 'sandbox',
-      delivery_status: 'available',
-      requires_rotation: false,
-      granted: true,
-      shared_with: [],
-      usable: true,
-      key: 'STRIPE_API_KEY',
-      has_value: false,
-      source: 'required',
-    });
+    expect(await runSecrets(['ls', '--json'])).toBe(0);
+    const rows = JSON.parse(stdout).secrets;
+    expect(
+      rows.map(
+        (row: {
+          identifier: string;
+          name: string;
+          key: string;
+          source: string;
+          available: boolean;
+          has_value: boolean;
+        }) => [row.identifier, row.name, row.key, row.source, row.available, row.has_value],
+      ),
+    ).toEqual([
+      ['STRIPE_API_KEY', 'STRIPE_API_KEY', 'STRIPE_API_KEY', 'required', false, false],
+      ['GMAPS-backup', 'GOOGLE_MAPS_API_KEY', 'GOOGLE_MAPS_API_KEY', 'undeclared', true, true],
+    ]);
   });
+
+  test.each(['contains_nul', 'too_large'] as const)(
+    'a saved %s value is unavailable, while a valid personal override wins',
+    async (issue) => {
+      secretItems = [
+        { identifier: 'SHARED_KEY', name: 'SHARED_KEY', value_issue: issue },
+        {
+          identifier: 'OVERRIDDEN_KEY',
+          name: 'OVERRIDDEN_KEY',
+          value_issue: issue,
+          effective_source: 'mine',
+          mine: {
+            active: true,
+            updated_at: '2026-01-01T00:00:00.000Z',
+            value_issue: null,
+          },
+        },
+        {
+          identifier: 'PERSONAL_KEY',
+          name: 'PERSONAL_KEY',
+          effective_source: 'mine',
+          mine: {
+            active: true,
+            updated_at: '2026-01-01T00:00:00.000Z',
+            value_issue: issue,
+          },
+        },
+      ];
+      expect(await runSecrets(['ls', '--json'])).toBe(0);
+      const rows = JSON.parse(stdout).secrets;
+      expect(
+        rows.map(
+          (row: {
+            identifier: string;
+            configured: boolean;
+            available: boolean;
+            value_issue: string | null;
+            has_value: boolean;
+          }) => [
+            row.identifier,
+            row.configured,
+            row.available,
+            row.value_issue,
+            row.has_value,
+          ],
+        ),
+      ).toEqual([
+        ['SHARED_KEY', true, false, issue, false],
+        ['OVERRIDDEN_KEY', true, true, null, true],
+        ['PERSONAL_KEY', true, false, issue, false],
+      ]);
+    },
+  );
 
   test('shows where each secret is delivered', async () => {
     secretItems = [
@@ -1420,7 +1448,7 @@ describe('kortix secrets — who can use a value', () => {
       identifier: 'DEEL_API_TOKEN',
       shared_with: [],
     });
-    expect(stripAnsi(stdout)).toContain('DEEL_API_TOKEN: everyone in the project');
+    expect(stripAnsi(stdout)).toContain('DEEL_API_TOKEN: everyone in the workspace');
   });
 
   test('share --user me --user <email> --group <id> resolves people and sends the exact audience', async () => {
@@ -1461,12 +1489,26 @@ describe('kortix secrets — who can use a value', () => {
     expect(stripAnsi(stdout)).toContain('every session of the agent');
   });
 
+  // Agent Evals on dev: `share KEY --agent worker` dropped the person from their own key without a word.
+  test('share warns on stderr when the new list drops the caller, and not when it keeps them', async () => {
+    secretItems = [{ identifier: 'NIGHTLY_REPORT_KEY', name: 'NIGHTLY_REPORT_KEY' }];
+    expect(await runSecrets(['share', 'NIGHTLY_REPORT_KEY', '--agent', 'reporter'])).toBe(0);
+    expect(stripAnsi(stderr)).toContain('You are no longer in the list: you cannot use NIGHTLY_REPORT_KEY yourself');
+    expect(stripAnsi(stderr)).toContain('add --user me to keep it');
+    stderr = '';
+    expect(await runSecrets(['share', 'NIGHTLY_REPORT_KEY', '--user', 'me', '--agent', 'reporter'])).toBe(0);
+    expect(stripAnsi(stderr)).not.toContain('no longer in the list');
+    stderr = '';
+    expect(await runSecrets(['share', 'NIGHTLY_REPORT_KEY', '--everyone'])).toBe(0);
+    expect(stripAnsi(stderr)).not.toContain('no longer in the list');
+  });
+
   test('share --agent with an unknown agent fails without a write', async () => {
     secretItems = [{ identifier: 'NIGHTLY_REPORT_KEY', name: 'NIGHTLY_REPORT_KEY' }];
     const code = await runSecrets(['share', 'NIGHTLY_REPORT_KEY', '--agent', 'nobody']);
     expect(code).toBe(1);
     expect(posts()).toHaveLength(0);
-    expect(stripAnsi(stderr)).toContain('No agent "nobody" in this project');
+    expect(stripAnsi(stderr)).toContain('No agent "nobody" in this workspace');
   });
 
   test('share refuses --everyone together with people, before any write', async () => {
@@ -1506,6 +1548,30 @@ describe('kortix secrets — who can use a value', () => {
     expect(out).toContain('WHO CAN USE');
     expect(out).toMatch(/MAPS_KEY .*everyone/);
     expect(out).toMatch(/DEEL_API_TOKEN .*finance@example\.test \(not you\)/);
+  });
+
+  // Agent Evals on dev: "qualiloop-tests@…; agents: worker" read as the worker's schedule having the key.
+  test('ls says a key shared only with people never reaches a schedule or automation', async () => {
+    secretItems = [
+      { identifier: 'MAPS_KEY', name: 'MAPS_KEY', agents: ['worker'] },
+      {
+        identifier: 'REPORTS_API_KEY',
+        name: 'REPORTS_API_KEY',
+        agents: ['worker'],
+        shared_with: [{ grant_id: 'g1', principal_type: 'member', principal_id: 'user_1', label: 'owner@example.test', expires_at: null }],
+        usable: true,
+      },
+    ];
+    expect(await runSecrets(['ls'])).toBe(0);
+    const out = stripAnsi(stdout);
+    expect(out).toMatch(/REPORTS_API_KEY .*owner@example\.test; agents: worker \(in their own sessions only, never a schedule or automation\)/);
+    expect(out).toMatch(/MAPS_KEY .*everyone; agents: worker/);
+    expect(out).not.toMatch(/MAPS_KEY .*never a schedule/);
+    stdout = '';
+    expect(await runSecrets(['ls', '--json'])).toBe(0);
+    const rows = JSON.parse(stdout).secrets as Array<{ identifier: string; reaches_scheduled_runs: boolean }>;
+    expect(rows.find((r) => r.identifier === 'REPORTS_API_KEY')?.reaches_scheduled_runs).toBe(false);
+    expect(rows.find((r) => r.identifier === 'MAPS_KEY')?.reaches_scheduled_runs).toBe(true);
   });
 
   test('ls --json carries shared_with labels and usable', async () => {
@@ -1571,7 +1637,7 @@ describe('secrets set --host', () => {
    *  the ambient base) answers 500 and fails the test. */
   function serveOtherPost(): void {
     mockApi((url, method) => {
-      if (url === 'https://api.other/v1/projects/proj_on_other/secrets' && method === 'POST') {
+      if (url === 'https://api.other/v1/workspaces/proj_on_other/secrets' && method === 'POST') {
         return json({ identifier: 'STRIPE_API_KEY', name: 'STRIPE_API_KEY' });
       }
       return undefined;
@@ -1597,7 +1663,7 @@ describe('secrets set --host', () => {
     expect(code).toBe(0);
     expect(requests).toHaveLength(1);
     const [post] = posts();
-    expect(post?.url).toBe('https://api.other/v1/projects/proj_on_other/secrets');
+    expect(post?.url).toBe('https://api.other/v1/workspaces/proj_on_other/secrets');
     expect(post?.auth).toBe('tok_other');
     expect(stripAnsi(stdout)).toContain('1/1 set');
   });
@@ -1612,7 +1678,7 @@ describe('secrets set --host', () => {
     expect(code).toBe(0);
     expect(requests).toHaveLength(1);
     const [post] = posts();
-    expect(post?.url).toBe('https://api.other/v1/projects/proj_on_other/secrets');
+    expect(post?.url).toBe('https://api.other/v1/workspaces/proj_on_other/secrets');
     expect(post?.auth).toBe('tok_other');
     expect(stripAnsi(stdout)).toContain('1/1 set');
   });

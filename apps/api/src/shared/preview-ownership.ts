@@ -1,12 +1,15 @@
 /**
  * Preview proxy ownership gate + user-context resolver.
  *
- * Project-sessions on Daytona model:
+ * Project-sessions model:
  *   - A sandbox lives in `kortix.session_sandboxes`.
  *   - A user can hit the sandbox if they're a member of the account that owns
  *     it (account_members.account_id == session_sandboxes.account_id) AND may
  *     read the sandbox's project (`project.read`), or if they're a platform
- *     admin. An agent service account reaches only its own project's boxes.
+ *     admin whose browser session passed TOTP (`aal2`, CASA ASVS 3.3.1). A
+ *     platform admin without it, or behind any token, is judged like anyone
+ *     else, and a refusal names `admin_mfa_required`. An agent service
+ *     account reaches only its own project's boxes.
  *
  * The legacy sandbox-members / scope / role machinery has been removed along
  * with the rest of the /instances surface.
@@ -14,16 +17,16 @@
 
 import { db } from './db';
 import { isPlatformAdmin } from './platform-roles';
-import { resolveAccountId } from './resolve-account';
+import { requestAdminMfaVerified } from './admin-mfa';
 import {
   isProjectSessionVisibleTo,
   isTriggerRunSession,
   loadSessionGrants,
   resolveShareSubject,
+  isSessionTargetVisibleToCaller,
 } from '../connectors/share';
 import { authorize } from '../iam';
 import { actorForServiceAccount, actorForUser } from '../iam/actor';
-import { hasAccountSessionOversight } from '../iam/session-oversight';
 import { accountMembers, projectSessions, serviceAccounts, sessionSandboxes } from '@kortix/db';
 import { and, eq, or, sql } from 'drizzle-orm';
 import type { KortixUserContext } from './kortix-user-context';
@@ -37,14 +40,14 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 // caller who sends random sandbox ids must not grow it without bound.
 const PREVIEW_CONTEXT_MAX = 20_000;
 
-// ─── Session-visibility gate for the daemon/opencode port ────────────────────
+// ─── Session-visibility gate for the session-data ports ──────────────────────
 // canAccessPreviewSandbox above authorizes on ACCOUNT MEMBERSHIP only. That is
-// correct for preview web ports, but the daemon port (8000) reverse-proxies a
-// session's OpenCode conversation + its owner's synced secrets — which is
+// correct for preview web ports, but the daemon port (8000) serves a
+// session's conversation + its owner's synced secrets — which is
 // governed by SESSION VISIBILITY (private | project | restricted), enforced on
 // the REST routes via loadVisibleSession but historically NOT on this data
 // path. Without this, a same-account member who once had access to a session
-// (so their client captured the sandbox + opencode ids) could keep reading /
+// (so their client captured the sandbox + runtime session ids) could keep reading /
 // posting to it via /v1/p/<ext>/8000/session/... after the owner made it
 // private or revoked their grant. Mirror the REST check here. Short TTL keeps
 // the hot path cheap; revocation lags at most one window (matches the existing
@@ -59,6 +62,17 @@ onSpaceAccessBust(() => sessionVisibilityCache.clear());
 // entry dies with its promise, so there is no state to share, and another
 // replica re-reading is one redundant query, never a different verdict.
 const sessionVisibilityInFlight = new Map<string, Promise<boolean>>();
+
+/** One verdict per caller/target/read-ness: the cache and the refusal context share this key. */
+function sessionAccessKey(input: {
+  sessionId: string;
+  userId: string;
+  callerSessionId: string | null;
+  boundCredentialSessionId: string | null;
+  spawnAncestorRead?: unknown;
+}): string {
+  return `${input.sessionId}|${input.userId}|${input.callerSessionId ?? '-'}|${input.boundCredentialSessionId ?? '-'}|${input.spawnAncestorRead ? 'r' : '-'}`;
+}
 
 /**
  * Whether `userId` may reach the SESSION behind a sandbox (daemon-port traffic).
@@ -77,6 +91,13 @@ export async function canAccessSandboxSession(input: {
   /** The caller's AGENT/SANDBOX token binding (`callerKortixSessionId(c)`).
    *  Only the trigger-session manager override reads it — see share.ts. */
   boundCredentialSessionId: string | null;
+  /** Set when the request only reads the session's log: a session token may then also read
+   *  the sessions that spawned it, as on the REST read path (`SessionReadOptions`). Answers
+   *  whether the target spawned the caller's session; injected, as `shared/` cannot reach `projects/`. */
+  spawnAncestorRead?: () => Promise<boolean>;
+  /** The session is in a Space the caller sees (`sessionSharedThroughSpace`): the space shares it. Injected, as
+   *  `shared/` cannot read the flag; absent: no space widens the verdict. */
+  sharedThroughSpace?: () => Promise<boolean>;
 }): Promise<boolean> {
   // callerSessionId MUST be in the key. In Kortix-as-a-Backend every end-user
   // shares one `userId` (the wrapper credential), so without it end-user A and
@@ -86,7 +107,7 @@ export async function canAccessSandboxSession(input: {
   // boundCredentialSessionId is in the key for the same reason callerSessionId
   // is: it changes the verdict (it gates the manager override), so two callers
   // that differ only in it must not share one entry.
-  const key = `${input.sessionId}|${input.userId}|${input.callerSessionId ?? '-'}|${input.boundCredentialSessionId ?? '-'}`;
+  const key = sessionAccessKey(input);
   const cached = sessionVisibilityCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.allowed;
 
@@ -184,21 +205,27 @@ async function readSandboxSessionAccess(
       canManageProject: managerVerdict.allowed,
       spaceVisible,
     });
-    // Account session oversight — the same rule `loadVisibleSession` applies,
-    // so an admin who may open a session's transcript may also reach its
-    // runtime. Human credentials only.
+    // A subagent reads the conversation of the sessions that spawned it
+    // (`kortix sessions log <parent>`): the REST route allows it, so the box's
+    // own log read through this gate must too, for a read only and never
+    // across a hidden channel.
+    if (!allowed && input.spawnAncestorRead && spaceVisible) {
+      allowed = await input.spawnAncestorRead();
+    }
+    // Account session oversight never opens the box: oversight reads the chat
+    // only (`SessionReadOptions.oversight`), and the box holds the creator's
+    // files, secrets and runtime.
+    // A Space the caller sees shares the sessions in it: the same rule
+    // `loadVisibleSession` applies, so who may open the transcript may reach
+    // its runtime. Never across a hidden channel or to a sibling backend session.
     if (
       !allowed &&
-      input.boundCredentialSessionId === null &&
-      (await hasAccountSessionOversight(input.userId, input.accountId))
+      spaceVisible &&
+      isSessionTargetVisibleToCaller(ownership) &&
+      input.sharedThroughSpace !== undefined &&
+      (await input.sharedThroughSpace())
     ) {
-      allowed = isProjectSessionVisibleTo(visibility, row.createdBy, grants, subject, ownership, {
-        metadata: row.metadata,
-        initiatorType: row.initiatorType,
-        canManageProject: managerVerdict.allowed,
-        accountSessionOversight: true,
-        spaceVisible,
-      });
+      allowed = true;
     }
   }
   sessionVisibilityCache.set(key, { allowed, expiresAt: Date.now() + SESSION_VISIBILITY_TTL_MS });
@@ -250,8 +277,9 @@ export function takeSessionAccessRefusal(input: {
   userId: string;
   callerSessionId: string | null;
   boundCredentialSessionId: string | null;
+  spawnAncestorRead?: unknown;
 }): SessionAccessRefusal | null {
-  const key = `${input.sessionId}|${input.userId}|${input.callerSessionId ?? '-'}|${input.boundCredentialSessionId ?? '-'}`;
+  const key = sessionAccessKey(input);
   const found = refusalContexts.get(key) ?? null;
   if (refusalContexts.size > REFUSAL_CONTEXT_MAX) refusalContexts.clear();
   return found;
@@ -266,14 +294,19 @@ type CacheEntry = {
 
 const previewContextCache = new Map<string, CacheEntry>();
 
-function cacheKey(previewSandboxId: string, userId: string): string {
-  return `${previewSandboxId}:${userId}`;
+/**
+ * The verdict depends on whether the request may use the admin override, so
+ * that bit is part of the key: an aal2 verdict is never served to an aal1
+ * request of the same person. The user id stays LAST (`invalidatePreviewCacheForUser`).
+ */
+function cacheKey(previewSandboxId: string, userId: string, adminMfaVerified: boolean): string {
+  return `${previewSandboxId}:${adminMfaVerified ? 'aal2' : 'aal1'}:${userId}`;
 }
 
 /**
  * Resolve the real session sandbox uuid + owning account/project from a
  * `previewSandboxId`, which can be either a uuid (sandboxId / externalId) or
- * the Daytona-side externalId string.
+ * the provider's externalId string.
  */
 async function resolveSandboxRef(
   previewSandboxId: string,
@@ -318,7 +351,7 @@ async function resolveSandboxRef(
 
 /**
  * Resolve the project a sandbox belongs to, given the same `previewSandboxId`
- * form the proxy path carries (uuid or Daytona externalId). Used by the
+ * form the proxy path carries (uuid or provider externalId). Used by the
  * project-scoped-PAT gate in middleware/auth.ts to decide whether a project
  * PAT may reach `/v1/p/{sandboxId}/...` — it may, only for a sandbox whose
  * `session_sandboxes.project_id` matches the token's own project. One indexed
@@ -434,7 +467,8 @@ type SandboxRef = { sandboxId: string; accountId: string; projectId: string };
 async function computeEntry(
   previewSandboxId: string,
   userId: string,
-  known?: SandboxRef,
+  known: SandboxRef | undefined,
+  adminMfaVerified: boolean,
 ): Promise<CacheEntry> {
   const expiresAt = Date.now() + CACHE_TTL_MS;
 
@@ -446,26 +480,31 @@ async function computeEntry(
   // A caller that just read the sandbox row (the proxy) passes it, and the
   // membership read then starts with the admin read: one round trip, not two.
   const refRead = known ? Promise.resolve(known) : resolveSandboxRef(previewSandboxId);
-  const adminRead = resolveAccountId(userId).then(isPlatformAdmin);
+  // Platform roles are keyed by the person's id (`platform_user_roles`), not
+  // by any account: a person with no workspace can still be staff.
+  const adminRead = isPlatformAdmin(userId);
   adminRead.catch(() => undefined);
   const ref = await refRead;
   const memberRead = ref ? isAccountMember(userId, ref.accountId) : null;
   memberRead?.catch(() => undefined);
-  const platformAdmin = await adminRead;
+  const isAdmin = await adminRead;
+  // The override is an admin power: it needs a browser session at aal2
+  // (CASA ASVS 3.3.1). Without it the admin is judged like anyone else.
+  const platformAdmin = isAdmin && adminMfaVerified;
+  const denied: CacheEntry = { allowed: false, payload: null, expiresAt };
 
   if (!ref) {
     // No sandbox row found. Allow only platform admins so the lookup-by-name
     // dev path (local bridge etc.) still works for staff debugging.
+    if (!platformAdmin) return denied;
     return {
-      allowed: platformAdmin,
-      payload: platformAdmin
-        ? {
-            userId,
-            sandboxId: previewSandboxId,
-            sandboxRole: 'platform_admin',
-            scopes: ['*'],
-          }
-        : null,
+      allowed: true,
+      payload: {
+        userId,
+        sandboxId: previewSandboxId,
+        sandboxRole: 'platform_admin',
+        scopes: ['*'],
+      },
       expiresAt,
     };
   }
@@ -473,10 +512,8 @@ async function computeEntry(
   if (!platformAdmin) {
     const human = await memberRead;
     const serviceAccount = human ? null : await accountServiceAccount(userId, ref.accountId);
-    if (!human && !serviceAccount) return { allowed: false, payload: null, expiresAt };
-    if (!(await mayReadSandboxProject(userId, ref, serviceAccount))) {
-      return { allowed: false, payload: null, expiresAt };
-    }
+    if (!human && !serviceAccount) return denied;
+    if (!(await mayReadSandboxProject(userId, ref, serviceAccount))) return denied;
   }
 
   return {
@@ -503,14 +540,15 @@ const previewContextInFlight = new Map<string, Promise<CacheEntry>>();
 async function getOrCompute(
   previewSandboxId: string,
   userId: string,
-  known?: SandboxRef,
+  known: SandboxRef | undefined,
+  adminMfaVerified: boolean,
 ): Promise<CacheEntry> {
-  const key = cacheKey(previewSandboxId, userId);
+  const key = cacheKey(previewSandboxId, userId, adminMfaVerified);
   const cached = previewContextCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached;
   const joined = previewContextInFlight.get(key);
   if (joined) return joined;
-  const pending: Promise<CacheEntry> = computeEntry(previewSandboxId, userId, known)
+  const pending: Promise<CacheEntry> = computeEntry(previewSandboxId, userId, known, adminMfaVerified)
     .then((fresh) => {
       // An invalidation during the check removed this entry: the verdict goes
       // to the callers already waiting on it and is not cached.
@@ -526,33 +564,69 @@ async function getOrCompute(
 
 // ─── Public API ─────────────────────────────────────────────────────────────
 
-export async function canAccessPreviewSandbox(input: {
+type PreviewSandboxAccessInput = {
   previewSandboxId: string;
   userId?: string;
   accountId?: string;
   /** The sandbox row for `previewSandboxId`, when the caller already read it
    *  in this request. Saves re-reading it; the verdict is the same. */
   sandbox?: SandboxRef;
-}): Promise<boolean> {
+  /**
+   * The credential that proved `userId` is a browser session at `aal2`: the
+   * only credential that may use the platform-admin override. Pass it where
+   * the edge saw the token (the JWT payload, a preview cookie's claim).
+   * Omitted, it is read from the current request (`requestAdminMfaVerified`):
+   * false outside a request and for every token kind.
+   */
+  adminMfaVerified?: boolean;
+};
+
+export async function canAccessPreviewSandbox(input: PreviewSandboxAccessInput): Promise<boolean> {
   if (!input.userId) {
     if (!input.accountId) return false;
+    // An account API key carries no person: there is no admin override on this path.
     const ref = input.sandbox ?? (await resolveSandboxRef(input.previewSandboxId));
     return !!ref && ref.accountId === input.accountId;
   }
-  const entry = await getOrCompute(input.previewSandboxId, input.userId, input.sandbox);
+  const adminMfaVerified = input.adminMfaVerified ?? requestAdminMfaVerified(input.userId);
+  const entry = await getOrCompute(input.previewSandboxId, input.userId, input.sandbox, adminMfaVerified);
   return entry.allowed;
 }
 
 /**
+ * Asked after `canAccessPreviewSandbox` refused `userId`: would the
+ * platform-admin override have admitted them? True for a platform admin
+ * without a browser session at `aal2` (`adminMfaVerified`, same default as
+ * above). The refusal then carries `admin_mfa_required`, so the web app offers
+ * the TOTP step-up instead of a dead end. Everyone else keeps the plain denial.
+ */
+export async function previewAdminMfaRequired(
+  userId: string | null | undefined,
+  adminMfaVerified?: boolean,
+): Promise<boolean> {
+  if (!userId) return false;
+  if (adminMfaVerified ?? requestAdminMfaVerified(userId)) return false;
+  // It only names the refusal: the access answer is already no. A role read
+  // that fails keeps the plain denial.
+  try {
+    return await isPlatformAdmin(userId);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Payload ready to sign + forward as `X-Kortix-User-Context`. Null when the
- * caller isn't authenticated or isn't allowed on this sandbox.
+ * caller isn't authenticated or isn't allowed on this sandbox. `platform_admin`
+ * only for a platform admin at `aal2` (see `adminMfaVerified` above).
  */
 export async function resolvePreviewUserContext(
   previewSandboxId: string,
   userId: string | undefined,
+  adminMfaVerified: boolean = requestAdminMfaVerified(userId),
 ): Promise<Omit<KortixUserContext, 'iat' | 'exp'> | null> {
   if (!userId) return null;
-  const entry = await getOrCompute(previewSandboxId, userId);
+  const entry = await getOrCompute(previewSandboxId, userId, undefined, adminMfaVerified);
   return entry.payload;
 }
 

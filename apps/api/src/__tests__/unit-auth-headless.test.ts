@@ -158,21 +158,48 @@ describe('/v1/auth headless routes', () => {
     expect((await auto.json()).requires_email_confirmation).toBe(false);
   });
 
-  test('magic link, otp verify and password reset hit /otp, /verify, /recover; reset never reveals an unknown address', async () => {
+  test('magic link, link verify and password reset hit /otp, /verify, /recover; reset never reveals an unknown address', async () => {
     respond = () => Response.json({});
     expect(await (await post('/sign-in/magic-link', { email: 'a@b.test', redirect_to: 'https://app.example/cb' })).json()).toEqual({ sent: true });
     expect(seen[0].url).toBe('http://supabase.internal:8000/auth/v1/otp?redirect_to=https%3A%2F%2Fapp.example%2Fcb');
     expect(seen[0].body).toEqual({ email: 'a@b.test', create_user: true, data: {} });
     respond = () => Response.json(SESSION);
-    const v = await post('/verify-otp', { email: 'a@b.test', token: '123456', type: 'magiclink' });
+    const v = await post('/verify-otp', { token_hash: 'a'.repeat(56), type: 'magiclink' });
     expect(v.status).toBe(200);
     expect(seen[1].url).toBe('http://supabase.internal:8000/auth/v1/verify');
-    expect(seen[1].body).toEqual({ email: 'a@b.test', token: '123456', type: 'magiclink' });
+    expect(seen[1].body).toEqual({ token_hash: 'a'.repeat(56), type: 'magiclink' });
     respond = () => Response.json({ code: 404, msg: 'User not found' }, { status: 404 });
     const reset = await post('/password/reset', { email: 'ghost@b.test' });
     expect(reset.status).toBe(200);
     expect(await reset.json()).toEqual({ sent: true });
     expect(seen[2].url).toBe('http://supabase.internal:8000/auth/v1/recover');
+  });
+
+  test('verify-otp refuses the emailed numeric code: 400 before GoTrue, with or without a token hash beside it', async () => {
+    respond = () => Response.json(SESSION);
+    for (const body of [
+      { email: 'a@b.test', token: '123456', type: 'magiclink' },
+      { email: 'a@b.test', token: '123456', type: 'email' },
+      { email: 'a@b.test', token: '123456', type: 'signup' },
+      { email: 'a@b.test', token: '123456', token_hash: 'a'.repeat(56), type: 'magiclink' },
+    ]) {
+      const res = await post('/verify-otp', body, '198.51.100.40');
+      expect(res.status).toBe(400);
+    }
+    expect(seen).toHaveLength(0);
+  });
+
+  test('verify-otp: a token hash whose account must use SSO is signed out again and answers 403 sso_required', async () => {
+    respond = (s) =>
+      s.url.endsWith('/verify') ? Response.json({ ...SESSION, user: { id: 'u2', email: 'person@sso.test' } }) : Response.json({});
+    const res = await post('/verify-otp', { token_hash: 'b'.repeat(56), type: 'magiclink' }, '198.51.100.41');
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe('sso_required');
+    expect(seen.map((s) => s.url)).toEqual([
+      'http://supabase.internal:8000/auth/v1/verify',
+      'http://supabase.internal:8000/auth/v1/logout?scope=local',
+    ]);
+    expect(seen[1].headers.authorization).toBe('Bearer sb_at');
   });
 
   test('social sign-in: PKCE challenge goes to /authorize, the provider URL and the verifier come back, exchange uses grant_type=pkce', async () => {
@@ -203,6 +230,70 @@ describe('/v1/auth headless routes', () => {
     expect(seen).toHaveLength(0);
     const bad = await post('/sign-in/password', { email: 'not-an-email', password: 'x' });
     expect(bad.status).toBe(400);
+  });
+
+  // KRTX-4024 (CWE-601): the API enforces the redirect_to trust boundary itself.
+  // The safe web origin is FRONTEND_URL's origin (https://app.example here); the
+  // one other escape is http:// loopback. Deny tests use IP 203.0.113.40 so the
+  // matrix and the other tests never share one rate-limit bucket.
+  describe('redirect_to origin allow-list (KRTX-4024)', () => {
+    const post2 = (path: string, body: unknown) => post(path, body, '203.0.113.40');
+
+    test('an off-origin redirect_to is a 400 invalid_request on /sign-in/oauth, GoTrue never called', async () => {
+      respond = () => new Response(null, { status: 302, headers: { location: 'https://provider.example/authorize' } });
+      const res = await post2('/sign-in/oauth', { provider: 'github', redirect_to: 'https://webmail.attacker.test/callback' });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: 'invalid_request' });
+      expect(seen).toHaveLength(0);
+    });
+
+    test('http off loopback, a fragment and a same-host different port are refused on /sign-in/oauth', async () => {
+      respond = () => new Response(null, { status: 302, headers: { location: 'https://provider.example/authorize' } });
+      for (const value of ['http://webmail.attacker.test/callback', 'https://app.example/cb#fragment', 'https://app.example:8443/callback']) {
+        const res = await post2('/sign-in/oauth', { provider: 'github', redirect_to: value });
+        expect(res.status).toBe(400);
+      }
+      expect(seen).toHaveLength(0);
+    });
+
+    test('an off-origin redirect_to is dropped, the on-origin one forwarded, on signup', async () => {
+      const deny = await post2('/signup', { email: 'redir@b.test', password: 'hunter22', redirect_to: 'https://webmail.attacker.test/welcome' });
+      expect(deny.status).toBe(200);
+      expect(new URL(seen[0].url).searchParams.get('redirect_to')).toBeNull();
+      const allow = await post2('/signup', { email: 'redir@b.test', password: 'hunter22', redirect_to: 'https://app.example/welcome' });
+      expect(allow.status).toBe(200);
+      expect(new URL(seen[1].url).searchParams.get('redirect_to')).toBe('https://app.example/welcome');
+    });
+
+    test('an off-origin redirect_to is dropped, the on-origin one forwarded, on magic-link', async () => {
+      respond = () => Response.json({});
+      const deny = await post2('/sign-in/magic-link', { email: 'a@b.test', redirect_to: 'https://webmail.attacker.test/callback' });
+      expect(deny.status).toBe(200);
+      expect(new URL(seen[0].url).searchParams.get('redirect_to')).toBeNull();
+      const allow = await post2('/sign-in/magic-link', { email: 'a@b.test', redirect_to: 'https://app.example/callback' });
+      expect(allow.status).toBe(200);
+      expect(new URL(seen[1].url).searchParams.get('redirect_to')).toBe('https://app.example/callback');
+    });
+
+    test('an off-origin redirect_to is dropped, the on-origin one forwarded, on password reset', async () => {
+      respond = () => Response.json({ code: 404, msg: 'User not found' }, { status: 404 });
+      const deny = await post2('/password/reset', { email: 'ghost@b.test', redirect_to: 'https://webmail.attacker.test/reset' });
+      expect(deny.status).toBe(200);
+      expect(new URL(seen[0].url).searchParams.get('redirect_to')).toBeNull();
+      const allow = await post2('/password/reset', { email: 'ghost@b.test', redirect_to: 'https://app.example/reset' });
+      expect(allow.status).toBe(200);
+      expect(new URL(seen[1].url).searchParams.get('redirect_to')).toBe('https://app.example/reset');
+    });
+
+    test('an off-origin redirect_to is dropped, the on-origin one forwarded, on SSO start', async () => {
+      respond = () => Response.json({ url: 'https://idp.example/saml?RelayState=x' });
+      const deny = await post2('/sign-in/sso', { domain: 'sampleco.example', redirect_to: 'https://webmail.attacker.test/callback' });
+      expect(deny.status).toBe(200);
+      expect(new URL(seen[0].url).searchParams.get('redirect_to')).toBeNull();
+      const allow = await post2('/sign-in/sso', { domain: 'sampleco.example', redirect_to: 'https://app.example/callback' });
+      expect(allow.status).toBe(200);
+      expect(new URL(seen[1].url).searchParams.get('redirect_to')).toBe('https://app.example/callback');
+    });
   });
 
   test('per-IP rate limit: the 31st attempt in a minute is 429 with retry-after, another IP is unaffected', async () => {

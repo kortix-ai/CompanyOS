@@ -1,25 +1,25 @@
 // Expand the aggregate ECS secret before any module reads process.env.
-import { loadManagedLineupAtBoot } from './workers/managed-lineup-worker';
+// Keep it the first import: unit-logger-environment-secret.test.ts enforces it.
 import './environment-secret';
+// zod 4 gives `.openapi()` only to schemas built after this import, and
+// `@kortix/api-contract` builds its schemas at load. Load it before any of them.
+import '@hono/zod-openapi';
 
 // ─── Observability (must follow environment hydration) ───────────────────────
 import './lib/sentry';
 
 import { config } from './config';
+import { phoneAudioWsHandlers, phoneMediaWsHandlers } from './channels/phone/media';
 import { ensureAbsoluteRequestUrl, getRequestUrl } from './lib/request-url';
 import { runInboundAudit } from './shared/audit-edge';
 import { beginWork, captureServer, finishRequest } from './shared/drain';
 import { describeEmailChain } from './lib/email/transport';
-import { initModelPricing } from './router/config/model-pricing';
-import { runtimeModelCatalog } from './llm-gateway/models/runtime-catalog';
-import { primeDaytonaRateLimitClassifier } from './shared/daytona-rate-limit';
-import { primeDaytonaTransientClassifier } from './shared/daytona-transient';
-import { primeComposioTransientClassifier } from './shared/composio-transient';
 import { ensureSchema } from './ensure-schema';
 import { dispatchInbound } from './inbound-dispatch';
-import { bootServices, markSchemaReady, shutdown } from './bootstrap';
+import { bootServices, markSchemaReady, markServicesBooted, prepareProcess, shutdown } from './bootstrap';
 import { appWsHandlers } from './apps/ws-proxy';
 import { wsHandlers as tunnelWsHandlers } from './tunnel';
+import { chromeWsHandlers } from './chrome/ws';
 import { previewWsHandlers } from './sandbox-proxy/ws-proxy';
 
 // The assembled app; the server entry below only serves it.
@@ -28,32 +28,6 @@ import { app } from './app';
 export { app };
 
 // === Start Server ===
-
-// Pre-load the Daytona SDK's `DaytonaRateLimitError` class so the synchronous
-// `isDaytonaRateLimitError` classifier (on the global `app.onError` hot path)
-// has its strongest instanceof signal available the first time a 429 throws —
-// see shared/daytona-rate-limit.ts. Fire-and-forget: the classifier's
-// name/statusCode/message fallbacks already cover the rare race where a 429
-// throws before this resolves, so we never block startup on it.
-void primeDaytonaRateLimitClassifier();
-
-// Pre-load the Daytona SDK's `DaytonaTimeoutError` / `DaytonaConnectionError`
-// classes so the synchronous `isDaytonaTransientProviderError` classifier (on
-// the global `app.onError` hot path) has its strongest instanceof signal
-// available the first time a transient gateway / connection / timeout failure
-// throws — see shared/daytona-transient.ts. Fire-and-forget: the classifier's
-// name / statusCode / message fallbacks already cover the rare race where a
-// transient failure throws before this resolves, so we never block startup on
-// it.
-void primeDaytonaTransientClassifier();
-
-// Same for the Composio client's `InternalServerError` / `APIConnectionError`
-// classes so `isComposioTransientProviderError` (global `app.onError`) has
-// its instanceof signal from the first transient Composio failure on — see
-// shared/composio-transient.ts. Fire-and-forget, never blocks startup; an
-// error thrown before this resolves classifies `false` (identical to the
-// pre-classifier behavior) and cannot occur before a Composio call has run.
-void primeComposioTransientClassifier();
 
 console.log(`
 ╔═══════════════════════════════════════════════════════════╗
@@ -80,21 +54,8 @@ console.log(`
 ╚═══════════════════════════════════════════════════════════╝
 `);
 
-// Local REST tests use the bundled model catalog and never contact models.dev.
-if (process.env.KORTIX_MODEL_PRICING_LIVE_ENABLED !== '0') {
-  await initModelPricing().catch((err) =>
-    console.error('[startup] Model pricing init failed (will retry in 24h):', err),
-  );
-}
-// Kortix managed models come from Platinum Inference: read the lineup before serving.
-if (import.meta.main) await loadManagedLineupAtBoot();
-if (process.env.KORTIX_MODEL_CATALOG_LIVE_ENABLED !== '0') {
-  runtimeModelCatalog
-    .start()
-    .catch((err) =>
-      console.error('[startup] Gateway model catalog init failed (keeping bundled snapshot):', err),
-    );
-}
+// Classifiers, model pricing, the managed lineup and the gateway catalog.
+await prepareProcess({ entry: import.meta.main });
 
 // Boot only when this module is the entry point (`bun run src/index.ts`, which
 // is how both `pnpm dev` and the Docker CMD launch it). Guarding behind
@@ -114,12 +75,13 @@ if (import.meta.main) {
       // boot-time system-role seed + membership-policy backfill from V1
       // are no longer needed. Permissions resolve directly from
       // account_members.account_role and project_members.project_role.
-      await bootServices();
+      // Ready once boot ends, failed or not: a failed step serves as before.
+      await bootServices('api').finally(markServicesBooted);
     })
     .catch(async (err) => {
       console.error('[startup] ensureSchema failed, starting services anyway:', err);
       markSchemaReady();
-      await bootServices();
+      await bootServices('api').finally(markServicesBooted);
     });
 
   process.on('SIGTERM', () => shutdown('SIGTERM'));
@@ -185,12 +147,24 @@ export default {
         tunnelWsHandlers.onOpen(ws.data.tunnelId, ws as any);
         return;
       }
+      if (ws.data?.type === 'chrome-extension') {
+        chromeWsHandlers.open(ws as any);
+        return;
+      }
       if (ws.data?.type === 'preview-ws') {
         previewWsHandlers.open(ws as any);
         return;
       }
       if (ws.data?.type === 'app-ws') {
         appWsHandlers.open(ws as any);
+        return;
+      }
+      if (ws.data?.type === 'phone-media') {
+        phoneMediaWsHandlers.open(ws as any);
+        return;
+      }
+      if (ws.data?.type === 'phone-audio') {
+        phoneAudioWsHandlers.open(ws as any);
         return;
       }
       // No other WS upgrades are accepted.
@@ -207,12 +181,24 @@ export default {
         tunnelWsHandlers.onMessage(ws.data.tunnelId, ws as any, message);
         return;
       }
+      if (ws.data?.type === 'chrome-extension') {
+        chromeWsHandlers.message(ws as any, message);
+        return;
+      }
       if (ws.data?.type === 'preview-ws') {
         previewWsHandlers.message(ws as any, message);
         return;
       }
       if (ws.data?.type === 'app-ws') {
         appWsHandlers.message(ws as any, message);
+        return;
+      }
+      if (ws.data?.type === 'phone-media') {
+        phoneMediaWsHandlers.message(ws as any, message);
+        return;
+      }
+      if (ws.data?.type === 'phone-audio') {
+        phoneAudioWsHandlers.message(ws as any, message);
         return;
       }
     },
@@ -222,12 +208,24 @@ export default {
         tunnelWsHandlers.onClose(ws.data.tunnelId, ws as any);
         return;
       }
+      if (ws.data?.type === 'chrome-extension') {
+        chromeWsHandlers.close(ws as any);
+        return;
+      }
       if (ws.data?.type === 'preview-ws') {
         previewWsHandlers.close(ws as any);
         return;
       }
       if (ws.data?.type === 'app-ws') {
         appWsHandlers.close(ws as any);
+        return;
+      }
+      if (ws.data?.type === 'phone-media') {
+        phoneMediaWsHandlers.close(ws as any);
+        return;
+      }
+      if (ws.data?.type === 'phone-audio') {
+        phoneAudioWsHandlers.close(ws as any);
         return;
       }
     },

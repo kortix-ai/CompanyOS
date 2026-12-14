@@ -1,13 +1,28 @@
 'use client';
 
 import { useLocalizedUiCatalog } from '../../../i18n/ui-catalog/use-localized-ui-catalog';
+import {
+  AGENT_CONFIG_SECTION_GROUPS,
+  AGENT_CONFIG_SECTIONS,
+  useLocalizedAgentConfigCatalog,
+  type AgentConfigSectionGroup,
+  type AgentConfigSectionKey,
+} from './agent-config-sections';
+
+export {
+  AGENT_CONFIG_SECTION_GROUPS,
+  AGENT_CONFIG_SECTIONS,
+  useLocalizedAgentConfigCatalog,
+  type AgentConfigSectionGroup,
+  type AgentConfigSectionKey,
+};
 import { useTranslations as useI18nTranslations } from '../../../i18n';
 /**
- * The agent editor — every field of one `agents.<name>` block in a
- * kortix_version 2 or 3 manifest (agent-first spec §2.2), as three reusable parts
+ * The agent editor — every field of one `agents.<name>` block in
+ * `kortix.yaml` (agent-first spec §2.2), as three reusable parts
  * and no shell of its own.
  *
- * The shell is `/projects/[id]/agent/[name]`
+ * The shell is `/workspaces/[id]/agent/[name]`
  * (`capabilities/agents/agent-page.tsx`): a routed page, two columns, the
  * instructions on the left and everything else on the right. It used to be a
  * pane swapped into the agent detail MODAL, one level under the Agents grid.
@@ -46,11 +61,11 @@ import { useTranslations as useI18nTranslations } from '../../../i18n';
 
 import { Badge } from '../../../primitives/badge';
 import { parseManifestText } from '@kortix/manifest-schema';
-import type { ProjectConfigSummary, SandboxTemplate } from '@kortix/sdk';
+import type { ProjectConfigSummary, WorkspaceEnvironment } from '@kortix/sdk';
 import {
   type AgentConfigBlock,
   listConnectors,
-  listProjectSandboxTemplates,
+  listWorkspaceEnvironments,
   listProjectSecrets,
   type RuntimeAgentConfig,
 } from '@kortix/sdk';
@@ -71,12 +86,8 @@ import type { GrantOption } from './grant-mode-field';
 import { ToolsSection } from './permission-editor';
 
 export {
-  AGENT_MODE_HELP,
-  AGENT_MODE_LABEL,
-  AGENT_MODES,
   KORTIX_PERMISSIONS_CATALOG,
   PERMISSION_ACTION_LABEL,
-  PERMISSION_ACTION_ONLY_GROUP_LABEL,
   PERMISSION_ACTION_ONLY_KEYS,
   PERMISSION_ACTIONS,
   PERMISSION_KEY_HELP,
@@ -123,15 +134,23 @@ export interface AgentDraft {
   set: SetKortix;
   setOc: SetRuntime;
   isDirty: boolean;
+  /** The last saved block: the draft compares against it. */
+  baseline: AgentConfigBlock;
   /** Throw the draft away and return to the baseline. */
   discard: () => void;
   /** A save landed: the server's block is the new baseline AND the new draft. */
   commit: (saved: AgentConfigBlock) => void;
+  /**
+   * Another writer saved the block (a change that saves at once, such as
+   * removing a connector): it becomes the baseline, and the draft keeps only
+   * the keys the user changed and has not saved.
+   */
+  rebase: (saved: AgentConfigBlock) => void;
 }
 
 /**
- * A served block with its behavior under `behavior` only. The API answers the
- * pre-W4 `opencode` alias beside it; a draft that kept both would send two
+ * A served block with its behavior under `behavior` only. An older API answers
+ * the pre-W4 `opencode` alias beside it; a draft that kept both would send two
  * copies of every edit.
  */
 export function behaviorBlock(block: AgentConfigBlock): AgentConfigBlock {
@@ -184,14 +203,33 @@ export function useAgentDraft(initial: AgentConfigBlock): AgentDraft {
     setDraft(block);
   }, []);
 
-  return { draft, oc: draft.behavior ?? {}, set, setOc, isDirty, discard, commit };
+  const rebase = useCallback(
+    (saved: AgentConfigBlock) => {
+      const block = behaviorBlock(saved);
+      setDraft((d) => {
+        const next: AgentConfigBlock = { ...block };
+        const keys = new Set([...Object.keys(d), ...Object.keys(baseline)] as Array<keyof AgentConfigBlock>);
+        for (const key of keys) {
+          if (stableStringify(d[key]) === stableStringify(baseline[key])) continue;
+          if (d[key] === undefined) delete next[key];
+          else (next as Record<string, unknown>)[key] = d[key];
+        }
+        return next;
+      });
+      setBaseline(block);
+    },
+    [baseline],
+  );
+
+  return { draft, oc: draft.behavior ?? {}, set, setOc, isDirty, baseline, discard, commit, rebase };
 }
 
 export interface AgentEditorOptions {
   secretOptions: GrantOption[];
   connectorOptions: GrantOption[];
-  sandboxTemplates: SandboxTemplate[];
-  defaultSandboxSlug: string | null;
+  environments: WorkspaceEnvironment[];
+  /** kortix.yaml `default_environment`: what an agent that names none runs in. Null: the Kortix image. */
+  defaultEnvironment: string | null;
 }
 
 const CONNECTOR_STATUS_BADGE: Record<string, { label: string; variant: 'destructive' | 'muted' }> =
@@ -202,11 +240,11 @@ const CONNECTOR_STATUS_BADGE: Record<string, { label: string; variant: 'destruct
   };
 
 /**
- * The option lists behind the Access and Workspace pages. A stale sandbox pin
- * (a slug the project no longer declares) is the Workspace page's concern —
- * it shows the raw slug rather than snapping to "Project default".
+ * The option lists behind the Access and Workspace pages. A stale environment
+ * (a name kortix.yaml no longer declares) is the Workspace page's concern: it
+ * shows the raw name rather than snapping to "Workspace default".
  */
-const EMPTY_TEMPLATES: SandboxTemplate[] = [];
+const EMPTY_ENVIRONMENTS: WorkspaceEnvironment[] = [];
 
 /**
  * The three reads behind {@link useAgentEditorOptions}, as query options. The
@@ -227,9 +265,9 @@ export function agentEditorOptionQueries(projectId: string) {
       queryFn: () => listConnectors(projectId, { includeSchemas: false }),
       ...contract('config'),
     },
-    sandboxes: {
-      queryKey: qk.project.sandboxTemplates(projectId),
-      queryFn: () => listProjectSandboxTemplates(projectId),
+    environments: {
+      queryKey: qk.project.environments(projectId),
+      queryFn: () => listWorkspaceEnvironments(projectId),
       ...contract('config'),
     },
   };
@@ -241,7 +279,7 @@ export function useAgentEditorOptions(projectId: string): AgentEditorOptions {
   const queries = agentEditorOptionQueries(projectId);
   const secretsQuery = useQuery(queries.secrets);
   const connectorsQuery = useQuery(queries.connectors);
-  const sandboxesQuery = useQuery(queries.sandboxes);
+  const environmentsQuery = useQuery(queries.environments);
   // One row per identifier: a secret with a shared value AND a personal
   // override lists twice in the API, once per layer.
   const secretOptions = useMemo<GrantOption[]>(() => {
@@ -280,10 +318,10 @@ export function useAgentEditorOptions(projectId: string): AgentEditorOptions {
         .sort((a, b) => a.label.localeCompare(b.label)),
     [connectorsQuery.data, connectorStatusBadge],
   );
-  const sandboxTemplates = sandboxesQuery.data?.items ?? EMPTY_TEMPLATES;
-  const defaultSandboxSlug = sandboxesQuery.data?.default_slug ?? null;
+  const environments = environmentsQuery.data?.environments ?? EMPTY_ENVIRONMENTS;
+  const defaultEnvironment = environmentsQuery.data?.default_environment ?? null;
 
-  return { secretOptions, connectorOptions, sandboxTemplates, defaultSandboxSlug };
+  return { secretOptions, connectorOptions, environments, defaultEnvironment };
 }
 
 /**
@@ -299,61 +337,11 @@ export function useAgentEditorOptions(projectId: string): AgentEditorOptions {
  * housekeeping switches. `children` slots page-owned sections (triggers,
  * people) into the same stack so the column reads as one list.
  */
-/** The rail's group headings, in order. */
-export const AGENT_CONFIG_SECTION_GROUPS = ['General', 'Access', 'Runtime'] as const;
-export type AgentConfigSectionGroup = (typeof AGENT_CONFIG_SECTION_GROUPS)[number];
 
-/**
- * The page's topics, in rail order, each under a group heading.
- *
- * General is the agent itself and who runs it: overview, identity, people,
- * triggers. Access is one topic per grant set — skills, connectors, secrets,
- * Apps, project actions — each its own page (Marko, 2026-09-03: "split up
- * ACCESS … into its own standalone menu items on the left & we can have nicer
- * UX/UI for each"). Runtime is what a session runs on: model, tools,
- * workspace.
- *
- * `apps` is listed here unconditionally: Apps is generally available, so every
- * project gets the grant page.
- */
-export const AGENT_CONFIG_SECTIONS = [
-  { key: 'overview', label: 'Overview', group: 'General' },
-  { key: 'basics', label: 'Basics', group: 'General' },
-  { key: 'people', label: 'People', group: 'General' },
-  { key: 'triggers', label: 'Triggers', group: 'General' },
-  { key: 'skills', label: 'Skills', group: 'Access' },
-  { key: 'subagents', label: 'Subagents', group: 'Access' },
-  { key: 'commands', label: 'Commands', group: 'Access' },
-  { key: 'extensions', label: 'Extensions', group: 'Access' },
-  { key: 'connectors', label: 'Connectors', group: 'Access' },
-  { key: 'secrets', label: 'Secrets', group: 'Access' },
-  { key: 'apps', label: 'Apps', group: 'Access' },
-  { key: 'drives', label: 'Drives', group: 'Access' },
-  { key: 'actions', label: 'Kortix permissions', group: 'Access' },
-  { key: 'model', label: 'Model', group: 'Runtime' },
-  { key: 'tools', label: 'Tools', group: 'Runtime' },
-  { key: 'workspace', label: 'Workspace', group: 'Runtime' },
-] as const satisfies readonly { key: string; label: string; group: AgentConfigSectionGroup }[];
 
-export function useLocalizedAgentConfigCatalog() {
-  return useLocalizedUiCatalog({
-    groups: AGENT_CONFIG_SECTION_GROUPS,
-    sections: AGENT_CONFIG_SECTIONS,
-  });
-}
-
-export type AgentConfigSectionKey = (typeof AGENT_CONFIG_SECTIONS)[number]['key'];
-
-/** The grants only a kortix_version 3 manifest has: each names registered entries. */
-export const REGISTRY_GRANT_SECTIONS = ['subagents', 'commands', 'extensions'] as const;
+/** The grants that name registered entries of the manifest. */
+export const REGISTRY_GRANT_SECTIONS = ['commands', 'extensions'] as const;
 export type RegistryGrant = (typeof REGISTRY_GRANT_SECTIONS)[number];
-
-/** The editor's topics for a manifest version. The registry grants exist from v3 on. */
-export function agentConfigSectionKeys(schemaVersion: number): AgentConfigSectionKey[] {
-  return AGENT_CONFIG_SECTIONS.map((s) => s.key).filter(
-    (key) => schemaVersion >= 3 || !(REGISTRY_GRANT_SECTIONS as readonly string[]).includes(key),
-  );
-}
 
 /** The names of one manifest registry (`commands:` or `extensions:`), with descriptions. */
 function registryEntries(manifest: Record<string, unknown>, key: 'commands' | 'extensions'): GrantOption[] {
@@ -368,41 +356,28 @@ function registryEntries(manifest: Record<string, unknown>, key: 'commands' | 'e
 }
 
 /**
- * The pick lists behind the v3 grant pages. Subagents are the declared,
- * enabled agents with `mode` `subagent` or `all`, never the agent itself.
- * Commands and extensions are the root manifest's registries.
+ * The pick lists behind the registry grant pages: the root manifest's
+ * `commands:` and `extensions:` registries.
  * ponytail: names registered in an `imports:` file are not listed; a picked
  * one still shows as its own row. Read the merged registries from the API when
  * project detail serves them.
  */
 export function registryGrantOptions(
   config: Pick<ProjectConfigSummary, 'manifest_raw'> & {
-    agents: Pick<ProjectConfigSummary['agents'][number], 'name' | 'mode' | 'description' | 'enabled'>[];
+    agents: Pick<ProjectConfigSummary['agents'][number], 'name' | 'description' | 'enabled'>[];
   },
   agentName: string,
 ): Record<RegistryGrant, GrantOption[]> {
   let manifest: Record<string, unknown> = {};
   try {
-    manifest = config.manifest_raw ? parseManifestText(config.manifest_raw, 'yaml') : {};
+    manifest = config.manifest_raw ? parseManifestText(config.manifest_raw) : {};
   } catch {
     // A manifest that does not parse lists nothing; the save path reports the error.
   }
-  const subagents = config.agents
-    .filter((a) => a.name !== agentName && a.enabled !== false && (a.mode === 'subagent' || a.mode === 'all'))
-    .map((a) => ({ id: a.name, label: a.name, description: a.description ?? undefined }))
-    .sort((a, b) => a.id.localeCompare(b.id));
   return {
-    subagents,
     commands: registryEntries(manifest, 'commands'),
     extensions: registryEntries(manifest, 'extensions'),
   };
-}
-
-/** The tab the pane opens on, and the one an unknown `?section=` falls back to. */
-export const DEFAULT_AGENT_CONFIG_SECTION: AgentConfigSectionKey = 'overview';
-
-export function isAgentConfigSectionKey(value: string | null): value is AgentConfigSectionKey {
-  return AGENT_CONFIG_SECTIONS.some((s) => s.key === value);
 }
 
 /**
@@ -421,6 +396,7 @@ export function AgentConfigSections({
   skillsOptions,
   registryOptions,
   overview,
+  instructions,
   triggers,
   people,
   skills,
@@ -428,16 +404,21 @@ export function AgentConfigSections({
   secrets,
   apps,
   drives,
-  authority,
+  sectionStyle = 'panel',
 }: {
   section: AgentConfigSectionKey;
+  /** `tab` under the agent page's view switcher: the lead title goes, the
+   *  switcher names the view. */
+  sectionStyle?: 'panel' | 'tab';
   editor: AgentDraft;
   options: AgentEditorOptions;
   skillsOptions: GrantOption[];
-  /** The v3 grant pick lists (`registryGrantOptions`). */
+  /** The registry grant pick lists (`registryGrantOptions`). */
   registryOptions?: Record<RegistryGrant, GrantOption[]>;
-  /** Description + instructions — a page-owned section, the Overview tab. */
+  /** The agent at a glance — a page-owned section, the Overview tab. */
   overview?: React.ReactNode;
+  /** The system prompt editor — a page-owned section, the Instructions tab. */
+  instructions?: React.ReactNode;
   /** The agent's triggers — a page-owned section, the Triggers tab. */
   triggers?: React.ReactNode;
   /** Who may use the agent — a page-owned section, the People tab. */
@@ -453,9 +434,6 @@ export function AgentConfigSections({
   apps?: React.ReactNode;
   /** Which shared drives the agent mounts. Page-owned, and only with Volumes on. */
   drives?: React.ReactNode;
-  /** What the agent can do once its Kortix permissions meet its IAM ceiling —
-   *  a page-owned card under the Kortix permissions checklist. */
-  authority?: React.ReactNode;
 }) {
   const { draft, oc, set, setOc } = editor;
   // Every pane opens with a `lead` section (the pane title) and stacks its
@@ -464,11 +442,12 @@ export function AgentConfigSections({
     switch (section) {
       case 'overview':
         return <>{overview}</>;
+      case 'instructions':
+        return <>{instructions}</>;
       case 'people':
         return <>{people}</>;
       case 'skills':
         return skills ?? <SkillsSection draft={draft} set={set} options={skillsOptions} />;
-      case 'subagents':
       case 'commands':
       case 'extensions':
         return (
@@ -497,7 +476,6 @@ export function AgentConfigSections({
         return (
           <>
             <ProjectActionsSection draft={draft} set={set} />
-            {authority}
           </>
         );
       case 'triggers':
@@ -509,8 +487,8 @@ export function AgentConfigSections({
           <WorkspaceSection
             draft={draft}
             set={set}
-            sandboxTemplates={options.sandboxTemplates}
-            defaultSandboxSlug={options.defaultSandboxSlug}
+            environments={options.environments}
+            defaultEnvironment={options.defaultEnvironment}
           />
         );
       case 'tools':
@@ -524,7 +502,7 @@ export function AgentConfigSections({
     }
   })();
   return (
-    <EditorSectionStyleProvider value="panel">
+    <EditorSectionStyleProvider value={sectionStyle}>
       <div className="space-y-8">{body}</div>
     </EditorSectionStyleProvider>
   );

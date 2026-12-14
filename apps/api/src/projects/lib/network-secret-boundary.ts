@@ -1,6 +1,7 @@
-import { isMetaAgentName } from '@kortix/shared';
+import { isMyKortixAgentName } from '@kortix/shared';
 
 import { resolveNetworkBoundaryBindings } from '../../secrets/network-boundary';
+import { myKortixDeliversHandles } from '../../secrets/strategy';
 import { DEFAULT_AGENT_SENTINEL } from '../agents';
 import { intersectSecretGrants, listResolvedProjectSecrets } from '../secrets';
 import { secretAudienceSubject, type SecretAudienceSubject } from './secret-audience';
@@ -26,7 +27,7 @@ async function loadSessionSecretRows(
   const { session, project, grantEnv, personalUserId: personalOwner } = await context;
   if (!session || !project) return null;
   const sessionAgent = session.agentName ?? DEFAULT_AGENT_SENTINEL;
-  if (isMetaAgentName(sessionAgent)) return null;
+  if (isMyKortixAgentName(sessionAgent)) return null;
 
   // The owner read needs nothing from the grant: it starts beside it.
   const ownerRead = personalOwner();
@@ -58,6 +59,11 @@ export async function resolveSessionNetworkBoundary(
     sessionId,
     agentGrantEnv: loaded.agentGrantEnv ?? null,
     sessionAllowlist: loaded.session.secretsAllowlist ?? null,
+    // The same decision the env sync makes: My Kortix's `'all'` receives handles.
+    unscopedGrantDeliversHandles: myKortixDeliversHandles(
+      loaded.session.agentName,
+      requestedAgent ?? loaded.session.agentName,
+    ),
   });
 }
 

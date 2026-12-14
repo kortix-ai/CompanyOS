@@ -1,4 +1,4 @@
-import { errorToast, warningToast } from '../../primitives/toast';
+import { errorToast, successToast, warningToast } from '../../primitives/toast';
 import type { UiTranslator } from '../../i18n';
 import {
   isGitMirrorUnavailableNoiseMessage,
@@ -7,9 +7,11 @@ import {
 import { isSilentTimeoutError } from './timeout-toast-policy';
 import { openAccountSettings } from '../stores/account-settings-modal-store';
 import { useUpgradeDialogStore } from '../stores/upgrade-dialog-store';
+import { projectIdFromPathname } from '../stores/project-switch-store';
+import { capabilityTabHref } from './capability-tab-routes';
 import type { BillingState } from '@kortix/sdk';
 import { BillingError, formatBillingErrorForUI, isBillingError } from '@kortix/sdk/react';
-import { platformConfig } from '@kortix/sdk';
+import { platformConfig, requestAccess, requestAccessOf } from '@kortix/sdk';
 import { captureException } from '../../lib/telemetry';
 
 export interface ApiError extends Error {
@@ -179,7 +181,7 @@ export const handleApiError = (
   // deadline — packages/sdk/src/core/http/api-client.ts) is intentionally NOT
   // captured here. It is the frontend mirror of the API's request-deadline 503
   // (apps/api/src/middleware/request-deadline.ts, de-noised from Sentry by
-  // https://github.com/kortix-ai/suna/pull/4524): the API has a 25s server
+  // https://github.com/kortix-ai/CompanyOS/pull/4524): the API has a 25s server
   // deadline that returns a clean 503 + Retry-After, and react-query retries
   // background polls, so a 30s client abort is an EXPECTED, retryable
   // degradation under momentary API saturation — not an actionable bug. The
@@ -227,10 +229,21 @@ export const handleApiError = (
   // message/code still reports.
   const isGitMirrorUnavailable503 =
     status === 503 && isGitMirrorUnavailableNoiseMessage(errorMessage);
-  if (
-    (status >= 500 && !isServerDeadline503 && !isGitMirrorUnavailable503) ||
-    error?.code === 'NETWORK_ERROR'
-  ) {
+  // The previous API tasks answer `503 deploy_in_progress` while a release
+  // migration they predate rolls out (`resolveSessionInsertFailure`): accepted
+  // deploy downtime. The toast tells the user to retry; nothing to report.
+  const isDeployInProgress503 = status === 503 && error?.code === 'deploy_in_progress';
+  // The API answers `503 database_unavailable` when the database refused a new
+  // connection, and reports it in its own error tracker. Every polling page
+  // reporting it again adds one frontend error per request (KRTX-5538).
+  const isDatabaseUnavailable503 = status === 503 && error?.code === 'database_unavailable';
+  const reportsServerError =
+    status >= 500
+    && !isServerDeadline503
+    && !isGitMirrorUnavailable503
+    && !isDeployInProgress503
+    && !isDatabaseUnavailable503;
+  if (reportsServerError || error?.code === 'NETWORK_ERROR') {
     captureException(
       error instanceof Error ? error : new Error(error?.message || String(error)),
       {
@@ -262,19 +275,83 @@ export const handleApiError = (
     (typeof errAny === 'object' ? errAny : null);
   const v2Code: string | undefined = v2Detail?.code ?? errAny?.code;
   const v2Message: string | undefined = v2Detail?.message ?? v2Detail?.error ?? errAny?.message;
-  const v2Balance: number = typeof v2Detail?.balance === 'number' ? v2Detail.balance : 0;
   // The blocked account (e.g. the project's team account), surfaced by the
   // billing 402s. Scopes the upgrade dialog so a non-billing member sees the
   // team's gated CTA, not their own primary account. Absent → primary account.
   const v2AccountId: string | undefined =
     typeof v2Detail?.account_id === 'string' ? v2Detail.account_id : undefined;
 
-  // Marketplace imports can use either a paid managed model or a provider
-  // key. Preserve the server's remedy instead of swallowing this BillingError
-  // or sending an already-paid customer to the plan picker.
-  if (v2Status === 402 && v2Code === 'no_servable_model') {
+  // Session create refused because no model can run (409 `no_model_available`):
+  // a Free account sees no Kortix model (managed models are Credits-plan
+  // only) and has no provider key. Say so with both ways out, instead of a
+  // composer that reads "No model" with Send disabled and no reason.
+  if (v2Code === 'no_model_available') {
     if (!context?.silent) {
-      errorToast(v2Message ?? errorMessage, { duration: 6000 });
+      const projectId =
+        typeof window === 'undefined' ? null : projectIdFromPathname(window.location.pathname);
+      // `plan_upgrade: false` (a paid plan, or the EU data boundary, which no
+      // plan lifts): a plan would not add a model. Absent: an older API.
+      const planUpgrade = v2Detail?.plan_upgrade !== false;
+      const actions = [
+        ...(platformConfig().billingEnabled && planUpgrade
+          ? [{
+              label: tI18nComplete('noModelUpgradePlan'),
+              onClick: () =>
+                useUpgradeDialogStore.getState().openUpgradeDialog({
+                  reason: 'subscription_required',
+                  accountId: v2AccountId,
+                  trigger: 'no_model_toast',
+                }),
+            }]
+          : []),
+        {
+          label: tI18nComplete('noModelAddProviderKey'),
+          onClick: () => {
+            if (!projectId || typeof window === 'undefined') return;
+            // Next.js syncs its router with native pushState (see openAccountPanel).
+            window.history.pushState(null, '', capabilityTabHref(projectId, 'models'));
+          },
+        },
+      ];
+      errorToast(v2Message ?? errorMessage, { actions, duration: 10000 });
+    }
+    return;
+  }
+
+  // A refusal a grant can fix (`request_access` on the 403: an agent this
+  // person may not run, an App they may not open): the toast offers
+  // "Request access", which asks whoever may grant it.
+  const ask = v2Status === 403 ? requestAccessOf(error) : null;
+  if (ask) {
+    const message = formatErrorMessage(extractErrorMessage(error), context);
+    if (!context?.silent && !shouldSuppressDuplicate(403, message)) {
+      const projectId =
+        typeof window === 'undefined' ? null : projectIdFromPathname(window.location.pathname);
+      const actions = projectId
+        ? [{
+            label: tI18nComplete('requestAccess'),
+            onClick: () => {
+              requestAccess(projectId, ask).then(
+                () => successToast(tI18nComplete('requestAccessSent')),
+                (failure: unknown) => errorToast(failure instanceof Error ? failure.message : String(failure)),
+              );
+            },
+          }]
+        : undefined;
+      errorToast(message, { actions, duration: 10000 });
+    }
+    return;
+  }
+
+  // Your files (flag `path_access`): a picked path outside the person's own
+  // folder (400 `invalid_file_scope`), or a choice where Drive-style access is
+  // off (400 `file_scope_unavailable`). Plain words, never the code. One toast
+  // per code: the SDK sink and a mutation's own handler may both report it.
+  if (v2Code === 'invalid_file_scope' || v2Code === 'file_scope_unavailable') {
+    if (!context?.silent) {
+      errorToast(tI18nComplete(v2Code === 'invalid_file_scope' ? 'fileScopeInvalid' : 'fileScopeUnavailable'), {
+        id: v2Code,
+      });
     }
     return;
   }
@@ -294,8 +371,8 @@ export const handleApiError = (
     useUpgradeDialogStore.getState().openUpgradeDialog({
       reason: v2Code,
       message: v2Message ?? '',
-      balance: v2Balance,
       accountId: v2AccountId,
+      trigger: 'api_402',
       hasSubscription:
         typeof v2Detail?.has_subscription === 'boolean' ? v2Detail.has_subscription : undefined,
       // The unambiguous state (billing-state.ts). Preferred over `code`, which
@@ -340,6 +417,7 @@ export const handleApiError = (
       useUpgradeDialogStore.getState().openUpgradeDialog({
         reason: 'subscription_required',
         message: errorUI.alertTitle,
+        trigger: 'api_error',
       });
     }
     return;
@@ -350,8 +428,9 @@ export const handleApiError = (
   }
 
   if (error?.status >= 500) {
+    // "Our team has been notified" is true only when it was captured above.
     errorToast(formattedMessage, {
-      description: tI18nComplete.raw('text75aec78d2ee8'),
+      description: reportsServerError ? tI18nComplete.raw('text75aec78d2ee8') : undefined,
       duration: 6000,
     });
   } else if (error?.status === 403) {

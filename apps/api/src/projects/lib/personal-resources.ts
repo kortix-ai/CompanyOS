@@ -30,6 +30,7 @@ import { agentPrincipalModeFor, isGovernedAgentGrant } from '../../iam/agent-pri
 import { db } from '../../shared/db';
 import type { ConnectionAgentPrincipalReach } from './connection-access';
 import { resolveSessionOnBehalfOf } from './on-behalf-of';
+import { errorMessage } from '../../shared/error-message';
 
 // The request readers `requestAgentPrincipalReach` and `requestPersonalOwner`
 // live in `http-personal-resources.ts`. Re-exported here so every importer and
@@ -167,7 +168,7 @@ export async function resolveSessionPersonalOwner(input: {
   } catch (err) {
     console.warn('[personal-resources] session resolution failed; no personal resources', {
       sessionId: input.sessionId,
-      error: err instanceof Error ? err.message : String(err),
+      error: errorMessage(err),
     });
     return null;
   }
@@ -187,13 +188,17 @@ export async function tokenAgentPrincipalScope(input: {
   tokenId: string | null | undefined;
   agentGrant: AgentGrant | null | undefined;
   onBehalfOfUserId: string | null | undefined;
+  /** The token's user as the caller authenticated it: a token that names its
+   *  own service account acts as its agent, whatever its grant. */
+  userId?: string | null;
 }): Promise<{ onBehalfOfUserId: string | null; agentId: string | null } | null> {
   if (!input.tokenId || !input.projectId) return null;
   let agentId: string;
   try {
     const binding = await loadTokenBinding(input.tokenId);
     if (!binding?.serviceAccountId) return null;
-    if (!(await agentPrincipalModeFor(input.projectId, input.agentGrant ?? binding.agentGrant))) return null;
+    const token = { serviceAccountId: binding.serviceAccountId, userId: input.userId ?? null, sessionId: binding.sessionId };
+    if (!(await agentPrincipalModeFor(input.projectId, input.agentGrant ?? binding.agentGrant, token))) return null;
     agentId = binding.serviceAccountId;
   } catch {
     return null;

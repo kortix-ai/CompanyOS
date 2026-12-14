@@ -13,13 +13,13 @@
 //   - DELETE /:accountId/audit/webhooks/:id
 
 import { callerKortixSessionId } from '../middleware/caller-session';
-import { redactHiddenChannelAuditRows } from '../shared/space-access';
+import { auditSearchOpenToSql, redactPrivateAuditRows } from '../projects/surface';
 import { createRoute, z } from '@hono/zod-openapi';
 import { auditEventsAll, auditWebhookDeliveries, auditWebhooks } from '@kortix/db';
-import { and, desc, eq } from 'drizzle-orm';
-import { ACCOUNT_ACTIONS, assertAuthorized } from '../iam';
-import { actorOf } from '../iam/actor';
-import { assertAllowedSourceAddress } from '../marketplace/catalog';
+import { and, desc, eq, isNull, or } from 'drizzle-orm';
+import { ACCOUNT_ACTIONS, PROJECT_ACTIONS, assertAuthorized, authorize } from '../iam';
+import { actorOf, isAgentPrincipalActor } from '../iam/actor';
+import { assertAllowedSourceAddress } from '../shared/source-address-guard';
 import { ErrorSchema, auth, errors, json, makeOpenApiApp } from '../openapi';
 import {
   AUDIT_READ_FLUSH_BARRIER_MS,
@@ -28,11 +28,11 @@ import {
 } from '../shared/audit';
 import { auditCredentialNames } from '../shared/audit-credential-names';
 import { readAuditActivity } from '../shared/audit-activity';
-import { requestClientIp } from '../middleware/client-ip';
 import {
   deliverTestEvent,
   generateWebhookSecret,
   replayAuditWebhookDelivery,
+  wakeAuditWebhookDelivery,
 } from '../shared/audit-webhooks';
 import { db } from '../shared/db';
 import {
@@ -42,19 +42,50 @@ import {
   parseAuditLimit,
   serializeAuditEvent,
 } from '../shared/audit-query';
-import { wakeAuditWebhookWorker } from '../workers/audit-webhook-worker';
 import { AuditActorTypeSchema, AuditListSchema } from '../shared/audit-schema';
 import { readExportPage } from '../shared/audit-archive/export-page';
+import { HOT_DAYS, RETENTION_DAYS } from '../shared/audit-archive/format';
 import { auditArchiveStore } from '../shared/audit-archive/store';
 import { reconcileAuditEvents } from '../shared/audit-reconciliation';
+import type { Context } from 'hono';
 import type { AppEnv } from '../types';
 import { buildFilters } from './audit-filters';
-import { requireEntitlement } from './iam/http-helpers';
+import { auditIam, requireEntitlement } from './iam/http-helpers';
+import { encodeCsvField } from '../shared/csv-field';
 import { readJsonObject } from '../shared/http-body';
+import { accountIdParam } from '../shared/route-params';
+
+/** The audit reader, as the session list sees them (`redactPrivateAuditRows`). */
+async function auditReader(c: Context<AppEnv>, accountId: string) {
+  return {
+    userId: String(c.get('userId')),
+    bound: callerKortixSessionId(c),
+    agentPrincipal: isAgentPrincipalActor(await actorOf(c, accountId)),
+  };
+}
+
+/**
+ * Does the audit reader hold manager standing (`project.members.manage`) in a
+ * project of the account? Decides whether a project's trigger runs are open to
+ * them (`redactPrivateAuditRows`). One check per project per request.
+ */
+function managesProjectOf(c: Context<AppEnv>, accountId: string): (projectId: string) => Promise<boolean> {
+  const verdicts = new Map<string, Promise<boolean>>();
+  return (projectId) => {
+    let verdict = verdicts.get(projectId);
+    if (!verdict) {
+      verdict = actorOf(c, accountId)
+        .then((actor) => authorize(actor, PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE, { type: 'project', id: projectId }))
+        .then((result) => result.allowed, () => false);
+      verdicts.set(projectId, verdict);
+    }
+    return verdict;
+  };
+}
 
 export const auditRouter = makeOpenApiApp<AppEnv>();
 
-const AccountIdParam = z.object({ accountId: z.string().uuid() });
+const AccountIdParam = z.object({ workspaceId: z.string().uuid() });
 const AuditWebhookSchema = z
   .object({
     webhook_id: z.string(),
@@ -119,9 +150,13 @@ const DEFAULT_LIMIT = 50;
 auditRouter.openapi(
   createRoute({
     method: 'get',
-    path: '/{accountId}/audit',
+    path: '/{workspaceId}/audit',
+    operationId: 'audit.list',
+    'x-kortix-action': ACCOUNT_ACTIONS.AUDIT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['accounts'],
     summary: 'List audit events (cursor-paginated)',
+    description: `Newest first. Covers the last ${HOT_DAYS} days, which PostgreSQL holds. Older events, up to ${RETENTION_DAYS} days: GET /{workspaceId}/audit/export.`,
     ...auth,
     request: {
       params: AccountIdParam,
@@ -151,7 +186,7 @@ auditRouter.openapi(
     },
   }),
   async (c: any) => {
-    const accountId = c.req.param('accountId');
+    const accountId = accountIdParam(c);
     await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.AUDIT_READ);
     const denied = await requireEntitlement(c, accountId, 'auditAccess');
     if (denied) return denied;
@@ -211,6 +246,19 @@ auditRouter.openapi(
       conditions.push(buildAuditCursorCondition(parsedCursor, accountId, 'descending'));
     }
 
+    // `/v1/workspaces/<workspace id>/audit` of a legacy account that still
+    // holds other projects (`split_pending`): the workspace's own events and
+    // the account-wide ones, never another project's. A 1:1 workspace's
+    // account log already is exactly that.
+    const pathWorkspaceId = c.get('pathWorkspaceId') as string | undefined;
+    if (pathWorkspaceId && c.get('pathWorkspaceSplitPending') === true && !projectId) {
+      conditions.push(or(eq(auditEventsAll.projectId, pathWorkspaceId), isNull(auditEventsAll.projectId))!);
+    }
+    const reader = await auditReader(c, accountId);
+    const managesProject = managesProjectOf(c, accountId);
+    const searchOpen = q ? await auditSearchOpenToSql({ accountId, reader, projectIds: projectId ? [projectId] : undefined, managesProject }) : undefined;
+    if (searchOpen) conditions.push(searchOpen);
+
     const rows = await db
       .select()
       .from(auditEventsAll)
@@ -222,12 +270,9 @@ auditRouter.openapi(
     const fetchedPage = hasMore ? rows.slice(0, limit) : rows;
     const last = fetchedPage[fetchedPage.length - 1];
     const nextCursor = hasMore && last ? `${last.occurredAt.toISOString()}|${last.eventId}` : null;
-    // A private channel's threads the reader is not in: metadata only.
-    const page = await redactHiddenChannelAuditRows(
-      fetchedPage,
-      { userId: String(c.get('userId')), bound: callerKortixSessionId(c) },
-      { searching: Boolean(q) },
-    );
+    // Sessions closed to the reader (private, or in a private channel they are not in): metadata only.
+    // With `q` the query already left their rows out (`auditSearchOpenToSql`), so the page and cursor count only shown rows.
+    const page = searchOpen ? fetchedPage : await redactPrivateAuditRows(fetchedPage, reader, { searching: Boolean(q), managesProject });
     const names = await auditCredentialNames(page);
 
     return c.json({
@@ -282,7 +327,10 @@ function parseActivityDay(value: string | null, name: string): string | null {
 auditRouter.openapi(
   createRoute({
     method: 'get',
-    path: '/{accountId}/audit/activity',
+    path: '/{workspaceId}/audit/activity',
+    operationId: 'audit.activity.list',
+    'x-kortix-action': ACCOUNT_ACTIONS.AUDIT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['accounts'],
     summary: 'Per-user activity by day (who was active, how often)',
     ...auth,
@@ -304,7 +352,7 @@ auditRouter.openapi(
     },
   }),
   async (c) => {
-    const accountId = c.req.param('accountId');
+    const accountId = accountIdParam(c);
     await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.AUDIT_READ);
     const denied = await requireEntitlement(c, accountId, 'auditAccess');
     // requireEntitlement builds an untyped 402 Response; the route declares it.
@@ -342,15 +390,15 @@ auditRouter.openapi(
 
 const EXPORT_MAX = 10_000;
 
-function csvEscape(value: unknown): string {
+/**
+ * One audit field as a CSV cell (`encodeCsvField`): a number stays a number,
+ * any other value is text, quoted when it needs it, and text a spreadsheet
+ * would run as a formula (`=`, `+`, `-`, `@`) is written as inert text.
+ * `user_agent` and `correlation_id` are request headers.
+ */
+function csvCell(value: unknown): string {
   if (value === null || value === undefined) return '';
-  let s = typeof value === 'string' ? value : JSON.stringify(value);
-  // Quote any field that contains a delimiter, quote, or newline. Quoting
-  // rule: wrap in quotes and double internal quotes (RFC 4180).
-  if (/[",\n\r]/.test(s)) {
-    s = `"${s.replace(/"/g, '""')}"`;
-  }
-  return s;
+  return encodeCsvField(typeof value === 'number' || typeof value === 'string' ? value : JSON.stringify(value));
 }
 
 const CSV_HEADERS = [
@@ -359,7 +407,7 @@ const CSV_HEADERS = [
   'account_id',
   'project_id',
   'session_id',
-  'opencode_session_id',
+  'runtime_session_id',
   'turn_id',
   'message_id',
   'tool_call_id',
@@ -411,11 +459,14 @@ const CSV_HEADERS = [
 auditRouter.openapi(
   createRoute({
     method: 'get',
-    path: '/{accountId}/audit/export',
+    path: '/{workspaceId}/audit/export',
+    operationId: 'audit.export',
+    'x-kortix-action': ACCOUNT_ACTIONS.AUDIT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['accounts'],
     summary: 'Export audit events as CSV or JSONL',
     description:
-      'Oldest first, 10,000 events per page (follow X-Audit-Next-Cursor). Reaches back 365 days: events older than 90 days are read from the S3 archive. The list endpoint covers the last 90 days only.',
+      `Oldest first, 10,000 events per page (follow X-Audit-Next-Cursor). Reaches back ${RETENTION_DAYS} days: events older than ${HOT_DAYS} days are read from the S3 archive. The list endpoint covers the last ${HOT_DAYS} days only.`,
     ...auth,
     request: {
       params: AccountIdParam,
@@ -452,7 +503,7 @@ auditRouter.openapi(
     },
   }),
   async (c: any) => {
-    const accountId = c.req.param('accountId');
+    const accountId = accountIdParam(c);
     await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.AUDIT_READ);
     const denied = await requireEntitlement(c, accountId, 'auditAccess');
     if (denied) return denied;
@@ -488,15 +539,24 @@ auditRouter.openapi(
     }
 
     await flushAuditEvents({ waitMs: AUDIT_READ_FLUSH_BARRIER_MS });
+    const reader = await auditReader(c, accountId);
+    const managesProject = managesProjectOf(c, accountId);
+    // With `q`, rows of sessions closed to the reader never enter the page: the PostgreSQL read leaves
+    // them out in SQL, the archive read drops them before it counts a row. So `X-Audit-Next-Cursor` and
+    // `X-Audit-Complete` follow from the rows this response holds.
+    const searchOpen = q ? await auditSearchOpenToSql({ accountId, reader, projectIds: projectId ? [projectId] : undefined, managesProject }) : undefined;
 
-    // Ascending, across the archive (weeks older than 90 days, S3) and PostgreSQL. A bucket that is
+    // Ascending, across the archive (weeks older than HOT_DAYS, S3) and PostgreSQL. A bucket that is
     // not configured means PostgreSQL only.
     const page = await readExportPage(
-      { db, store: auditArchiveStore().configured ? auditArchiveStore() : null },
+      { db, store: auditArchiveStore() },
       {
         accountId,
         cursor: parsedCursor,
         limit: exportLimit,
+        visible: searchOpen
+          ? { where: searchOpen, keep: (events) => redactPrivateAuditRows(events, reader, { searching: true, managesProject }) }
+          : undefined,
         filters: {
           actor,
           actorType,
@@ -516,11 +576,7 @@ auditRouter.openapi(
         },
       },
     );
-    const rows = await redactHiddenChannelAuditRows(
-      page.rows,
-      { userId: String(c.get('userId')), bound: callerKortixSessionId(c) },
-      { searching: Boolean(q) },
-    );
+    const rows = searchOpen ? page.rows : await redactPrivateAuditRows(page.rows, reader, { searching: Boolean(q), managesProject });
     const hasMore = page.nextCursor !== null;
     const nextCursor = page.nextCursor;
 
@@ -547,7 +603,7 @@ auditRouter.openapi(
     for (const r of rows) {
       const event = serializeAuditEvent(r);
       lines.push(
-        CSV_HEADERS.map((header) => csvEscape(event[header as keyof typeof event])).join(','),
+        CSV_HEADERS.map((header) => csvCell(event[header as keyof typeof event])).join(','),
       );
     }
     return new Response(lines.join('\n'), {
@@ -567,7 +623,10 @@ auditRouter.openapi(
 auditRouter.openapi(
   createRoute({
     method: 'post',
-    path: '/{accountId}/audit/reconcile',
+    path: '/{workspaceId}/audit/reconcile',
+    operationId: 'audit.reconcile',
+    'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_WRITE,
+    'x-kortix-exposure': 'agent',
     tags: ['accounts'],
     summary: 'Reconcile durable source ledgers into the canonical audit log',
     ...auth,
@@ -579,7 +638,7 @@ auditRouter.openapi(
   }),
   async (c: any) => {
     const userId = c.get('userId') as string;
-    const accountId = c.req.param('accountId');
+    const accountId = accountIdParam(c);
     await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.ACCOUNT_WRITE);
     const denied = await requireEntitlement(c, accountId, 'auditAccess');
     if (denied) return denied;
@@ -630,7 +689,10 @@ function serializeWebhook(w: typeof auditWebhooks.$inferSelect, includeSecret = 
 auditRouter.openapi(
   createRoute({
     method: 'get',
-    path: '/{accountId}/audit/webhooks',
+    path: '/{workspaceId}/audit/webhooks',
+    operationId: 'audit.webhooks.list',
+    'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_WRITE,
+    'x-kortix-exposure': 'agent',
     tags: ['accounts'],
     summary: 'List audit webhooks',
     ...auth,
@@ -641,7 +703,7 @@ auditRouter.openapi(
     },
   }),
   async (c: any) => {
-    const accountId = c.req.param('accountId');
+    const accountId = accountIdParam(c);
     await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.ACCOUNT_WRITE);
     // No entitlement gate on listing: a downgraded admin must be able to see
     // leftover webhooks to delete them. Creation/update stay gated below.
@@ -658,7 +720,10 @@ auditRouter.openapi(
 auditRouter.openapi(
   createRoute({
     method: 'post',
-    path: '/{accountId}/audit/webhooks',
+    path: '/{workspaceId}/audit/webhooks',
+    operationId: 'audit.webhooks.create',
+    'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_WRITE,
+    'x-kortix-exposure': 'human',
     tags: ['accounts'],
     summary: 'Create an audit webhook',
     ...auth,
@@ -674,7 +739,7 @@ auditRouter.openapi(
   }),
   async (c: any) => {
     const userId = c.get('userId') as string;
-    const accountId = c.req.param('accountId');
+    const accountId = accountIdParam(c);
     await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.ACCOUNT_WRITE);
     const denied = await requireEntitlement(c, accountId, 'auditAccess');
     if (denied) return denied;
@@ -699,7 +764,7 @@ auditRouter.openapi(
     }
     // SSRF guard: reject private/link-local/internal targets (e.g. cloud
     // metadata at 169.254.169.254). This endpoint fires a server-side test
-    // delivery immediately on create, so the same guard used for marketplace
+    // delivery immediately on create, so the same guard used for connector
     // source URLs applies here.
     try {
       assertAllowedSourceAddress(url);
@@ -730,16 +795,12 @@ auditRouter.openapi(
       .returning();
 
     // Audit the webhook config itself — meta-auditing.
-    await recordAuditEvent({
+    await auditIam(c, {
       accountId,
-      actorUserId: userId,
       action: 'iam.audit.webhook.create',
       resourceType: 'audit_webhook',
       resourceId: row.webhookId,
       after: { name: row.name, url: row.url, action_prefix: row.actionPrefix },
-      ip:
-        requestClientIp(c),
-      userAgent: c.req.header('user-agent') || null,
     });
 
     // Fire a one-shot test delivery so a mistyped/unreachable URL surfaces at
@@ -758,12 +819,15 @@ auditRouter.openapi(
 auditRouter.openapi(
   createRoute({
     method: 'patch',
-    path: '/{accountId}/audit/webhooks/{webhookId}',
+    path: '/{workspaceId}/audit/webhooks/{webhookId}',
+    operationId: 'audit.webhooks.update',
+    'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_WRITE,
+    'x-kortix-exposure': 'agent',
     tags: ['accounts'],
     summary: 'Update an audit webhook',
     ...auth,
     request: {
-      params: z.object({ accountId: z.string(), webhookId: z.string() }),
+      params: z.object({ workspaceId: z.string(), webhookId: z.string() }),
       body: { content: { 'application/json': { schema: AuditWebhookPatchSchema } } },
     },
     responses: {
@@ -773,7 +837,7 @@ auditRouter.openapi(
   }),
   async (c: any) => {
     const userId = c.get('userId') as string;
-    const accountId = c.req.param('accountId');
+    const accountId = accountIdParam(c);
     const webhookId = c.req.param('webhookId');
     await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.ACCOUNT_WRITE);
     const denied = await requireEntitlement(c, accountId, 'auditAccess');
@@ -811,17 +875,13 @@ auditRouter.openapi(
       .where(eq(auditWebhooks.webhookId, webhookId))
       .returning();
 
-    await recordAuditEvent({
+    await auditIam(c, {
       accountId,
-      actorUserId: userId,
       action: 'iam.audit.webhook.update',
       resourceType: 'audit_webhook',
       resourceId: webhookId,
       before: { name: before.name, enabled: before.enabled, action_prefix: before.actionPrefix },
       after: { name: updated.name, enabled: updated.enabled, action_prefix: updated.actionPrefix },
-      ip:
-        requestClientIp(c),
-      userAgent: c.req.header('user-agent') || null,
     });
 
     return c.json(serializeWebhook(updated));
@@ -831,12 +891,15 @@ auditRouter.openapi(
 auditRouter.openapi(
   createRoute({
     method: 'get',
-    path: '/{accountId}/audit/webhooks/{webhookId}/deliveries',
+    path: '/{workspaceId}/audit/webhooks/{webhookId}/deliveries',
+    operationId: 'audit.webhooks.deliveries.list',
+    'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_WRITE,
+    'x-kortix-exposure': 'agent',
     tags: ['accounts'],
     summary: 'List durable audit webhook deliveries',
     ...auth,
     request: {
-      params: z.object({ accountId: z.string().uuid(), webhookId: z.string().uuid() }),
+      params: z.object({ workspaceId: z.string().uuid(), webhookId: z.string().uuid() }),
       query: z.object({ status: z.string().optional(), limit: z.string().optional() }),
     },
     responses: {
@@ -845,7 +908,7 @@ auditRouter.openapi(
     },
   }),
   async (c: any) => {
-    const accountId = c.req.param('accountId');
+    const accountId = accountIdParam(c);
     const webhookId = c.req.param('webhookId');
     await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.ACCOUNT_WRITE);
     let limit: number;
@@ -894,13 +957,16 @@ auditRouter.openapi(
 auditRouter.openapi(
   createRoute({
     method: 'post',
-    path: '/{accountId}/audit/webhooks/{webhookId}/deliveries/{deliveryId}/replay',
+    path: '/{workspaceId}/audit/webhooks/{webhookId}/deliveries/{deliveryId}/replay',
+    operationId: 'audit.webhooks.deliveries.replay',
+    'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_WRITE,
+    'x-kortix-exposure': 'agent',
     tags: ['accounts'],
     summary: 'Replay a durable audit webhook delivery',
     ...auth,
     request: {
       params: z.object({
-        accountId: z.string().uuid(),
+        workspaceId: z.string().uuid(),
         webhookId: z.string().uuid(),
         deliveryId: z.string().uuid(),
       }),
@@ -912,7 +978,7 @@ auditRouter.openapi(
   }),
   async (c: any) => {
     const userId = c.get('userId') as string;
-    const accountId = c.req.param('accountId');
+    const accountId = accountIdParam(c);
     const webhookId = c.req.param('webhookId');
     const deliveryId = c.req.param('deliveryId');
     await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.ACCOUNT_WRITE);
@@ -924,7 +990,7 @@ auditRouter.openapi(
     if (!hook) return c.json({ error: 'webhook not found' }, 404);
     const replayed = await replayAuditWebhookDelivery(deliveryId, webhookId);
     if (!replayed) return c.json({ error: 'delivery not found' }, 404);
-    wakeAuditWebhookWorker();
+    wakeAuditWebhookDelivery();
     await recordAuditEvent({
       accountId,
       actorUserId: userId,
@@ -941,12 +1007,15 @@ auditRouter.openapi(
 auditRouter.openapi(
   createRoute({
     method: 'delete',
-    path: '/{accountId}/audit/webhooks/{webhookId}',
+    path: '/{workspaceId}/audit/webhooks/{webhookId}',
+    operationId: 'audit.webhooks.delete',
+    'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_WRITE,
+    'x-kortix-exposure': 'agent',
     tags: ['accounts'],
     summary: 'Delete an audit webhook',
     ...auth,
     request: {
-      params: z.object({ accountId: z.string(), webhookId: z.string() }),
+      params: z.object({ workspaceId: z.string(), webhookId: z.string() }),
     },
     responses: {
       200: json(z.object({ deleted: z.boolean() }), 'Deleted'),
@@ -955,7 +1024,7 @@ auditRouter.openapi(
   }),
   async (c: any) => {
     const userId = c.get('userId') as string;
-    const accountId = c.req.param('accountId');
+    const accountId = accountIdParam(c);
     const webhookId = c.req.param('webhookId');
     await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.ACCOUNT_WRITE);
     // No entitlement gate: deleting a webhook is cleanup, always allowed — and
@@ -968,16 +1037,12 @@ auditRouter.openapi(
       .returning({ name: auditWebhooks.name, url: auditWebhooks.url });
     if (rows.length === 0) return c.json({ error: 'webhook not found' }, 404);
 
-    await recordAuditEvent({
+    await auditIam(c, {
       accountId,
-      actorUserId: userId,
       action: 'iam.audit.webhook.delete',
       resourceType: 'audit_webhook',
       resourceId: webhookId,
       before: { name: rows[0]!.name, url: rows[0]!.url },
-      ip:
-        requestClientIp(c),
-      userAgent: c.req.header('user-agent') || null,
     });
 
     return c.json({ deleted: true });

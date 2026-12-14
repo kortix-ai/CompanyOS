@@ -15,7 +15,9 @@ import {
 import type { GatewayModelStat } from '@kortix/sdk';
 import { listProjectSessions, PROJECT_SESSION_NAME_LOOKUP_LIMIT } from '@kortix/sdk';
 import { contract, qk } from '@kortix/sdk/react';
+import { InfoIcon } from '@phosphor-icons/react';
 import { cn } from '../../../../internal/lib/utils';
+import { Popover, PopoverContent, PopoverTrigger } from '../../../../primitives/popover';
 
 import {
   CostPanel,
@@ -32,6 +34,20 @@ import {
 } from './_metrics';
 import { displayModel } from './_shared';
 import { GatewayBudgetSection } from './gateway-budgets';
+
+/**
+ * An LLM usage estimate in US dollars, to 2 decimals. A value above zero that
+ * rounds to $0.00 reads "<$0.01", so a small estimate never looks like none.
+ */
+export function usd2(value: number, locale = 'en-US'): string {
+  const fmt = new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return value > 0 && value < 0.005 ? `<${fmt.format(0.01)}` : fmt.format(value);
+}
 
 type MetricKey = 'cost' | 'traffic' | 'tokens' | 'latency';
 
@@ -126,7 +142,7 @@ export function GatewayOverview({
       const label = s.name ?? s.custom_name ?? null;
       if (!label) continue;
       m.set(s.session_id, label);
-      const runtimeSessionId = s.runtime_session_id ?? s.opencode_session_id;
+      const runtimeSessionId = s.runtime_session_id;
       if (runtimeSessionId) m.set(runtimeSessionId, label);
     }
     return m;
@@ -187,13 +203,13 @@ export function GatewayOverview({
 
   return (
     // No scroller and no padding of its own: this is a tab of
-    // `/projects/[id]/models`, and `CapabilityPageShell` owns the page's one
+    // `/workspaces/[id]/models`, and `CapabilityPageShell` owns the page's one
     // scroll container and its column.
     <div className="flex flex-col">
       <div className="w-full space-y-12">
         {/* The metric picker IS the chart's header: each tab carries its
             window total, the chart below carries the shape. */}
-        <section className="border-border bg-surface overflow-hidden rounded-xl border">
+        <section className="border-border bg-surface overflow-hidden rounded-2xl border">
           <div className="border-border flex flex-col border-b sm:flex-row">
             <div
               role="tablist"
@@ -221,6 +237,38 @@ export function GatewayOverview({
             <p className="text-muted-foreground text-xs tabular-nums">
               {tabs.find((m) => m.key === metric)?.sub}
             </p>
+            {/* The estimate's buckets add up to the Requests headline:
+                priced + unpriced count successful requests only, and the
+                failed bucket is the window's `errors`. Coverage and the rate
+                table sit behind the info icon. */}
+            <div className="text-muted-foreground flex flex-wrap items-center gap-x-1 text-xs tabular-nums">
+              <span>
+                {t('estimatedUsageValueLabel')}{' '}
+                {overview?.estimated_usage_value == null
+                  ? t('unknownValue')
+                  : usd2(overview.estimated_usage_value, locale)}
+                {' · '}
+                {t('pricedRequests', { count: overview?.priced_requests ?? 0 })}
+                {' · '}
+                {t('unpricedRequests', { count: overview?.unpriced_requests ?? 0 })}
+                {errors > 0 ? (
+                  <>
+                    {' · '}
+                    {t('failedRequests', { count: errors })}
+                  </>
+                ) : null}
+              </span>
+              <EstimateInfo
+                label={t('estimateInfoLabel')}
+                lines={[
+                  t('estimateDetail'),
+                  t('estimatesSeparate'),
+                  overview?.valuation?.rate_version
+                    ? t('estimateRateVersion', { version: overview.valuation.rate_version })
+                    : null,
+                ]}
+              />
+            </div>
             <UsageChart
               data={series}
               keys={activeMetric.keys}
@@ -289,10 +337,18 @@ export function GatewayOverview({
                           {name ?? s.session_id.slice(0, 8)}
                         </span>
                         <span className="text-muted-foreground truncate text-xs tabular-nums">
-                          {name ? <span className="font-mono">{s.session_id.slice(0, 8)} · </span> : null}
+                          {name ? (
+                            <span className="font-mono">{s.session_id.slice(0, 8)} · </span>
+                          ) : null}
                           {t('sessionModel', { cost: credits(s.llm_cost) })} ·{' '}
-                          {t('sessionSandbox', { cost: credits(s.compute_cost) })} ·{' '}
-                          {s.requests.toLocaleString()} {tI18nComplete.raw('textc3f7bdf537c4')}
+                          {t('sessionSandbox', {
+                            cost: credits(s.compute_cost),
+                          })}{' '}
+                          · {s.requests.toLocaleString()} {tI18nComplete.raw('textc3f7bdf537c4')}
+                          {' · '}{t('llmEstimateLabel')}{' '}
+                          {s.estimated_usage_value == null
+                            ? t('unknownValue')
+                            : usd2(s.estimated_usage_value, locale)}
                         </span>
                       </div>
                       <ShareBar
@@ -416,5 +472,30 @@ function Payee({ color, label, amount }: { color: string; label: string; amount:
       <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
       {fmtCredits(amount, locale)} {label}
     </span>
+  );
+}
+
+/**
+ * The estimate's one info icon: what is priced, what is not, the rate table.
+ * A popover, not a hover card, so a tap opens it on touch screens.
+ */
+function EstimateInfo({ label, lines }: { label: string; lines: (string | null)[] }) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          className="text-muted-foreground hover:text-foreground focus-visible:text-foreground inline-flex"
+        >
+          <InfoIcon className="size-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent aria-label={label} className="text-muted-foreground space-y-1.5 text-xs">
+        {lines.filter(Boolean).map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </PopoverContent>
+    </Popover>
   );
 }

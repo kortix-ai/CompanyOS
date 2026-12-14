@@ -1,3 +1,4 @@
+import { llmValueFields } from '../../shared/llm-value';
 /**
  * Which model answered a session's requests, and what Kortix billed for them.
  * The runtime transcript does not know: a harness records the model it asked
@@ -9,6 +10,7 @@ import { gatewayRequestLogs, sessionTurns } from '@kortix/db';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
 import { kortixBilledSpendSql, providerBilledSpendSql, totalSpendSql } from '../../shared/llm-spend';
+import { servedModelSql } from '../../shared/served-model';
 
 export interface ServedModel {
   /** Route id recorded for the request — the model that answered it, or on an
@@ -44,14 +46,8 @@ export interface SessionModelUsage {
 
 const logs = gatewayRequestLogs;
 
-// A trace records both ids since the gateway started writing them. An older
-// row is read from its own columns: `resolved_model` is a route id only on a
-// Kortix-served row (on an own key or ChatGPT plan it is the upstream's id),
-// and a fallback always left a failed attempt behind.
-const servedModelSql = sql<string>`coalesce(
-  ${logs.metadata}->>'servedModel',
-  case when ${logs.provider} = 'kortix' then ${logs.resolvedModel} else ${logs.requestedModel} end
-)`;
+// The served model ("which model answered") is shared/served-model.ts — one
+// definition, used here and by the cross-session usage query.
 const fallbackFromSql = sql<string | null>`case
   when ${logs.metadata} ? 'servedModel' then ${logs.metadata}->>'fallbackFrom'
   when ${logs.provider} = 'kortix'
@@ -103,6 +99,9 @@ export async function sessionModelUsage(session: {
     // A request belongs to the last turn that started before it was logged. A
     // trace is written when its request ends, which can be after the turn's own
     // end was recorded, so the turn's end time is not a bound.
+    // `desc nulls last` is the order of the turn indexes, so each lookup reads one
+    // index entry. Plain `desc` (nulls first) read and sorted every earlier turn:
+    // 7.8 s for a 13k-request session. started_at is never null.
     db.execute<{ message_id: string; served: string; fallback_from: string | null; answered: number; cost: number }>(sql`
       select turn.message_id,
              ${servedModelSql} as served,
@@ -116,7 +115,7 @@ export async function sessionModelUsage(session: {
         where ${sessionTurns.sessionId} = ${logs.sessionId}
           and ${sessionTurns.messageId} is not null
           and ${sessionTurns.startedAt} <= ${logs.createdAt}
-        order by ${sessionTurns.startedAt} desc
+        order by ${sessionTurns.startedAt} desc nulls last
         limit 1
       ) turn
       where ${ofSession}
@@ -135,7 +134,7 @@ export async function sessionModelUsage(session: {
         where ${sessionTurns.sessionId} = ${logs.sessionId}
           and ${sessionTurns.messageId} is not null
           and ${sessionTurns.startedAt} <= ${logs.createdAt}
-        order by ${sessionTurns.startedAt} desc
+        order by ${sessionTurns.startedAt} desc nulls last
         limit 1
       ) turn
       where ${ofSession} and ${logs.ok}
@@ -183,6 +182,7 @@ export async function sessionModelUsage(session: {
 export async function projectSpendByModel(projectId: string, days: number) {
   const rows = await db
     .select({
+      ...llmValueFields,
       model: servedModelSql,
       provider: logs.provider,
       requests: sql<number>`count(*)::int`,
@@ -198,6 +198,9 @@ export async function projectSpendByModel(projectId: string, days: number) {
     .orderBy(desc(sql`count(*)`))
     .limit(12);
   return rows.map((row) => ({
+    estimated_usage_value: row.estimated_usage_value,
+    priced_requests: row.priced_requests,
+    unpriced_requests: row.unpriced_requests,
     model: row.model,
     provider: row.provider,
     requests: row.requests,

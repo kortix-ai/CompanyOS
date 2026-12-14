@@ -8,6 +8,7 @@ import {
   billingModalCopy,
   billingStateAllowsRun,
   billingStateNeedsTopUp,
+  freeGrantUnspentElsewhere,
   resolveBillingState,
   walletSeverity,
 } from './billing-gate-state';
@@ -20,6 +21,51 @@ function accountState(overrides: Partial<AccountStateLike> = {}): AccountStateLi
     ...overrides,
   } as AccountStateLike;
 }
+
+// KRTX-4713: a further workspace on Free holds no free credits by design — the
+// person's grant sits unspent in their first workspace (`free_grant`). Opening
+// that workspace must never greet them with the Out-of-credits modal; the
+// modal waits for an actual blocked turn.
+describe('freeGrantUnspentElsewhere — the on-open paywall gate', () => {
+  const furtherWorkspace = (claimed: string | null) =>
+    accountState({
+      billing_state: 'no_subscription',
+      credits: {
+        can_run: false,
+        total: 0,
+        free_grant: { eligible: false, claimed_workspace_id: claimed },
+      },
+      subscription: { subscription_id: null, status: null },
+      tier: { can_purchase_credits: true, monthly_credits: 0 },
+    });
+
+  test('free credits unspent in the claimed workspace: hold the modal', () => {
+    const claimed = accountState({ credits: { can_run: true, total: 5 } });
+    expect(freeGrantUnspentElsewhere(furtherWorkspace('ws-first'), claimed)).toBe(true);
+  });
+
+  test('the claimed wallet spent (a true zero balance): the modal may open', () => {
+    const claimed = accountState({
+      billing_state: 'no_subscription',
+      credits: { can_run: false, total: 0 },
+      subscription: { subscription_id: null, status: null },
+    });
+    expect(freeGrantUnspentElsewhere(furtherWorkspace('ws-first'), claimed)).toBe(false);
+  });
+
+  test('a claim whose state has not loaded: hold, never greet with a paywall', () => {
+    expect(freeGrantUnspentElsewhere(furtherWorkspace('ws-first'), undefined)).toBeUndefined();
+  });
+
+  test('the workspace that holds the grant, a member-less claim and no state never hold it', () => {
+    const eligible = accountState({
+      credits: { can_run: true, total: 5, free_grant: { eligible: true, claimed_workspace_id: null } },
+    });
+    expect(freeGrantUnspentElsewhere(eligible, undefined)).toBe(false);
+    expect(freeGrantUnspentElsewhere(furtherWorkspace(null), undefined)).toBe(false);
+    expect(freeGrantUnspentElsewhere(undefined, undefined)).toBe(false);
+  });
+});
 
 describe('resolveBillingState — the server state wins', () => {
   test('a server-sent billing_state is used verbatim', () => {
@@ -142,7 +188,7 @@ describe('billingGateCopy — the gate never contradicts the modal it opens', ()
   test('out_of_credits pitches a top-up and opens the top-up modal', () => {
     const copy = billingGateCopy('out_of_credits', testUiTranslator);
     expect(copy.title).toBe('Out of credits');
-    expect(copy.ctaLabel).toBe('Top up credits');
+    expect(copy.ctaLabel).toBe('Add credits');
     expect(copy.dialogReason).toBe('insufficient_credits');
     expect(copy.message).not.toContain('isn’t on a plan');
   });
@@ -316,6 +362,42 @@ describe('walletSeverity — the ONLY place a balance becomes an alert', () => {
       walletSeverity(accountState({ billing_state: 'active', credits: { total, lifetime_granted: 5, lifetime_purchased: 100 } }));
     expect(paid(5)).toBe(null);
     expect(paid(4.99)).toBe('low');
+  });
+
+  // KRTX-5733: the signup trial grants 500 credits ($5) while `monthly_credits`
+  // already reports the $50 plan it renews into. Ten percent of $50 is the $5
+  // ceiling, so the first cent spent turned "Low balance" on for the whole trial.
+  describe('a signup trial: the line follows the $5 it was given, not the $50 plan', () => {
+    const trial = (total: number, billing_state: AccountStateLike['billing_state'] = 'active') =>
+      walletSeverity(accountState({
+        billing_state,
+        has_active_subscription: true,
+        subscription: { subscription_id: 'sub_trial', status: 'trialing' },
+        tier: { can_purchase_credits: false, monthly_credits: 50 },
+        credits: { total, lifetime_granted: 5, lifetime_purchased: 0 },
+      }));
+
+    test.each([5, 4.99, 1, 0.5])('%s dollars of the trial grant left is silent', (total) => {
+      expect(trial(total)).toBeNull();
+    });
+
+    test.each([0.49, 0])('%s dollars left warns', (total) => {
+      expect(trial(total)).toBe('low');
+    });
+
+    test('a drained trial wallet is blocked, not low', () => {
+      expect(trial(0, 'out_of_credits')).toBe('blocked');
+    });
+
+    test('after the first renewal the plan grant sets the line again', () => {
+      const renewed = (total: number) => walletSeverity(accountState({
+        billing_state: 'active',
+        tier: { monthly_credits: 50 },
+        credits: { total, lifetime_granted: 55, lifetime_purchased: 0 },
+      }));
+      expect(renewed(5)).toBeNull();
+      expect(renewed(4.99)).toBe('low');
+    });
   });
 
   test('THE REGRESSION: a $0 wallet on an account the server calls `active` is NOT an alarm', () => {

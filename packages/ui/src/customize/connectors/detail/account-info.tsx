@@ -10,7 +10,7 @@ import { Button } from '../../../primitives/button';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '../../../primitives/hover-card';
 import { useTranslations } from '../../../i18n';
 
-const DOCS_HREF = '/docs/connect/connectors#connectors-connections-and-accounts';
+const DOCS_HREF = '/docs/guide#who-can-use-an-account';
 
 /** The ⓘ beside "Accounts": what an account is, and who can use each kind. */
 export function AccountInfo({ projectId, displayName }: { projectId: string; displayName: string }) {
@@ -23,12 +23,12 @@ export function AccountInfo({ projectId, displayName }: { projectId: string; dis
   const projectName = projectDetailQuery.data?.project?.name ?? '';
 
   return (
-    <HoverCard openDelay={150}>
+    <HoverCard>
       <HoverCardTrigger asChild>
         <Button
           type="button"
           variant="ghost"
-          size="icon-xs"
+          size="icon"
           className="text-muted-foreground"
           aria-label={t('accountInfoLabel')}
         >

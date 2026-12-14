@@ -2,6 +2,18 @@
 
 import { MEGA_MENUS, type MegaMenu, MegaMenuPanel } from '@/components/home/product-menu';
 import { KortixLogo } from '@/components/sidebar/kortix-logo';
+import Link from '@/components/site-link';
+import { useRequestDemo } from '@/features/contact/request-demo-provider';
+import { MarketingButton } from '@/features/marketing/kit/marketing-button';
+import { MARKETING_CONTAINER } from '@/features/marketing/kit/section';
+import { SiteSwitcher } from '@/features/marketing/kit/site-switcher';
+import { useAuth } from '@/features/providers/auth-provider';
+import { useGitHubStars } from '@/hooks/use-github-stars';
+import { SITE_CONFIG_TRANSLATION_KEYS } from '@/i18n/site-config-translation-keys.generated';
+import { useTranslations } from '@/i18n/use-translations';
+import { trackCtaSignup } from '@/lib/analytics/gtm';
+import { showsMarketingLink } from '@/lib/config';
+import { cn } from '@kortix/ui';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -9,20 +21,13 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@kortix/ui/context-menu';
-import Loading from '@kortix/ui/loading';
-import { errorToast, successToast } from '@kortix/ui/toast';
-import { useRequestDemo } from '@/features/contact/request-demo-provider';
-import { Github } from '@kortix/ui/internal/icons/github';
-import { MarketingButton } from '@/features/marketing/kit/marketing-button';
-import { MARKETING_CONTAINER } from '@/features/marketing/kit/section';
-import { useAuth } from '@/features/providers/auth-provider';
-import { useGitHubStars } from '@/hooks/use-github-stars';
 import { localizeUiCatalog } from '@kortix/ui/i18n';
-import { SITE_CONFIG_TRANSLATION_KEYS } from '@/i18n/site-config-translation-keys.generated';
-import { trackCtaSignup } from '@/lib/analytics/gtm';
+import { Download } from '@kortix/ui/internal/icons/download';
+import { Github } from '@kortix/ui/internal/icons/github';
 import { PROJECT_LANDING_PATH } from '@kortix/ui/internal/lib/onboarding/landing-destination';
 import { latestProjectPath } from '@kortix/ui/internal/lib/onboarding/last-project-cookie';
-import { cn } from '@kortix/ui';
+import Loading from '@kortix/ui/loading';
+import { errorToast, successToast } from '@kortix/ui/toast';
 import {
   CaretDownIcon,
   CaretUpIcon,
@@ -32,8 +37,6 @@ import {
   XIcon as X,
 } from '@phosphor-icons/react';
 import { m, useReducedMotion } from 'motion/react';
-import { useTranslations } from '@/i18n/use-translations';
-import Link from '@/components/site-link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   type KeyboardEvent,
@@ -41,12 +44,14 @@ import {
   type PointerEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
-import { Download } from '@kortix/ui/internal/icons/download';
 
 const CTA_LINK = '/auth';
+/** "Get started" opens the explanation before the account; "Sign in" goes straight to /auth. */
+const GET_STARTED_LINK = '/signup';
 
 /** The bar turns solid once the page has scrolled this far. */
 const SOLID_AFTER_PX = 20;
@@ -66,29 +71,30 @@ const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 type MenuId = MegaMenu['id'];
 
 /** Links in the bar that navigate directly, beside the three menus. */
-const PLAIN_LINKS = [
-  { label: 'Enterprise', href: '/enterprise' },
-  { label: 'Pricing', href: '/pricing' },
-];
+const PLAIN_LINKS = [{ label: 'Pricing', href: '/pricing' }];
 
 const USE_CASES_ENABLED = process.env.NEXT_PUBLIC_USE_CASES_ENABLED !== 'false';
 
 /** Bar text link: ink at rest, muted on hover (Buio). */
 const BAR_LINK =
-  'text-foreground hover:text-muted-foreground outline-ring flex h-full items-center rounded-sm text-sm transition-colors duration-moderate focus-visible:outline-2';
+  'text-foreground hover:text-muted-foreground outline-ring flex h-full items-center rounded-md text-sm transition-colors duration-moderate focus-visible:outline-2';
 
 /** Nav trigger or link: a quiet row that turns into a muted pill while its menu is open. */
 const NAV_ITEM =
-  'text-foreground hover:text-muted-foreground outline-ring flex h-8 items-center rounded-md px-3 text-sm transition-colors duration-moderate focus-visible:outline-2';
+  'text-foreground hover:text-muted-foreground outline-ring flex h-8 items-center rounded-lg px-3 text-sm transition-colors duration-moderate focus-visible:outline-2';
 
 /** Drawer row: one link per line, the full width, 44px tall to tap. */
 const DRAWER_ROW =
-  'text-foreground hover:text-muted-foreground outline-ring flex min-h-11 w-full items-center gap-2 rounded-sm text-left text-base transition-colors duration-moderate focus-visible:outline-2';
+  'text-foreground hover:text-muted-foreground outline-ring flex min-h-11 w-full items-center gap-2 rounded-md text-left text-base transition-colors duration-moderate focus-visible:outline-2';
 
 const firstLink = (panel: HTMLElement | null | undefined) =>
   panel?.querySelector<HTMLElement>('a[href]') ?? null;
 
-export function Navbar() {
+/**
+ * `solidAtTop`: the bar shows its background and bottom hairline before any
+ * scroll, for a page whose hero art runs under the bar (/services).
+ */
+export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
   const tHardcodedUi = useTranslations('hardcodedUi');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const { user } = useAuth();
@@ -141,13 +147,20 @@ export function Navbar() {
       ...menu,
       groups: menu.groups.map((group) => ({
         ...group,
-        links: group.links.filter((link) => USE_CASES_ENABLED || link.href !== '/use-cases'),
+        links: group.links.filter(
+          (link) =>
+            (USE_CASES_ENABLED || link.href !== '/use-cases') && showsMarketingLink(link.href),
+        ),
       })),
     }),
   );
-  const plainLinks = localizeUiCatalog(PLAIN_LINKS, tI18nComplete, SITE_CONFIG_TRANSLATION_KEYS);
+  const plainLinks = localizeUiCatalog(
+    PLAIN_LINKS,
+    tI18nComplete,
+    SITE_CONFIG_TRANSLATION_KEYS,
+  ).filter((link) => USE_CASES_ENABLED || link.href !== '/use-cases');
 
-  const solid = scrolled || openMenu !== null || isDrawerOpen;
+  const solid = solidAtTop || scrolled || openMenu !== null || isDrawerOpen;
 
   const clearTimer = () => window.clearTimeout(timerRef.current);
 
@@ -197,15 +210,30 @@ export function Navbar() {
     return () => query.removeEventListener('change', onChange);
   }, [setMenu]);
 
-  // A committed navigation closes the menu (Next keeps this component mounted).
+  // A committed navigation closes the menu and the drawer (Next keeps this
+  // component mounted). The drawer's site switcher links carry no pending row.
   const [menuPathname, setMenuPathname] = useState(pathname);
   if (menuPathname !== pathname) {
     setMenuPathname(pathname);
     setOpenMenu(null);
     setInstant(true);
+    setIsDrawerOpen(false);
   }
 
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
+
+  // The reveal height follows the open panel, so a short menu is not padded
+  // to the tallest one. Measured, so switching menus animates the height.
+  const [panelHeight, setPanelHeight] = useState(0);
+  useLayoutEffect(() => {
+    const panel = openMenu ? panelRefs.current[openMenu] : null;
+    if (!panel) return;
+    const measure = () => setPanelHeight(panel.offsetHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [openMenu]);
 
   // A keyboard open moves focus to the panel's first link once it is no longer inert.
   useEffect(() => {
@@ -237,7 +265,9 @@ export function Navbar() {
       return;
     }
     if (event.key !== 'Tab') return;
-    const focusable = drawerRef.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])');
+    const focusable = drawerRef.current?.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled])',
+    );
     if (!focusable?.length) return;
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
@@ -347,7 +377,11 @@ export function Navbar() {
   // until the new page renders, then the effect above closes it. Same-page
   // anchors scroll in place and close at once.
   const handleDrawerNavClick = (href: string) => (e: MouseEvent<HTMLAnchorElement>) => {
-    const anchor = href.startsWith('#') ? href.slice(1) : href.startsWith('/#') ? href.slice(2) : null;
+    const anchor = href.startsWith('#')
+      ? href.slice(1)
+      : href.startsWith('/#')
+        ? href.slice(2)
+        : null;
     if (!anchor) {
       // Off-site rows open a new tab; this page never commits.
       if (href.startsWith('http')) return setIsDrawerOpen(false);
@@ -376,7 +410,9 @@ export function Navbar() {
         ? `/brandkit/Logo/Brandmark/SVG/Brandmark ${color}.svg`
         : `/brandkit/Logo/Logomark/SVG/Logomark ${color}.svg`;
     try {
-      const svg = await (await fetch(path)).text();
+      const response = await fetch(path);
+      if (!response.ok) throw new Error(`Brand SVG fetch failed: ${response.status}`);
+      const svg = await response.text();
       await navigator.clipboard.writeText(svg);
       successToast(tHardcodedUi.raw('i18nComplete.textc46a054cc5d2'));
     } catch {
@@ -401,7 +437,7 @@ export function Navbar() {
         aria-hidden
         onClick={() => setMenu(null)}
         className={cn(
-          'bg-background/70 fixed inset-0 hidden backdrop-blur-sm transition-[opacity,visibility] duration-moderate ease-out lg:block',
+          'bg-background/70 duration-moderate fixed inset-0 hidden backdrop-blur-sm transition-[opacity,visibility] ease-out lg:block',
           openMenu ? 'visible opacity-100' : 'pointer-events-none invisible opacity-0',
           instant && 'transition-none',
         )}
@@ -430,20 +466,20 @@ export function Navbar() {
             // Below `lg` the bar is always in its scrolled state (background,
             // blur, hairline): the compact bar has no menus to separate it from
             // the page, so it needs its own surface and edge from the start.
-            'relative w-full border-b border-transparent max-lg:border-border max-lg:bg-background/90 max-lg:backdrop-blur-md transition-[background-color,backdrop-filter,border-color] duration-slow ease-out',
+            'max-lg:border-border max-lg:bg-background/90 duration-slow relative w-full border-b border-transparent transition-[background-color,border-color] ease-out max-lg:backdrop-blur-md',
             solid && 'bg-background/90 backdrop-blur-md',
-            scrolled && 'border-border',
+            (scrolled || solidAtTop) && 'border-border',
             overBand && 'dark',
           )}
         >
-          <div className={cn(MARKETING_CONTAINER, 'flex h-16 items-center justify-between')}>
+          <div className={cn(MARKETING_CONTAINER, 'relative flex h-16 items-center justify-between')}>
             <ContextMenu>
               <ContextMenuTrigger asChild className="group/kortix-logo">
                 <Link
                   href="/"
                   aria-label={homeLabel}
                   onPointerEnter={closeOnEnter}
-                  className="text-foreground outline-ring flex h-16 w-fit shrink-0 items-center rounded-sm focus-visible:outline-2"
+                  className="text-foreground outline-ring flex h-16 w-fit shrink-0 items-center rounded-md focus-visible:outline-2"
                 >
                   <KortixLogo size={15} variant="logomark" />
                 </Link>
@@ -480,6 +516,12 @@ export function Navbar() {
               </ContextMenuContent>
             </ContextMenu>
 
+            {/* The CompanyOS / Services switcher: centred in the bar from xl,
+                after the logo below it. Centred at lg (1024 px), it covers
+                "Pricing". Below sm (640 px) it moves into the drawer, so the
+                GitHub link and the CTA keep their room in the bar. */}
+            <SiteSwitcher className="ml-4 hidden sm:mr-auto sm:flex lg:mr-0 xl:absolute xl:left-1/2 xl:m-0 xl:-translate-x-1/2" />
+
             {/* The links sit right after the logo; `mr-auto` pushes the actions to the end. */}
             <nav className="hidden items-center gap-1 lg:mr-auto lg:ml-8 lg:flex">
               {menus.map((menu) => (
@@ -495,10 +537,17 @@ export function Navbar() {
                   onPointerLeave={onTriggerLeave}
                   onClick={onTriggerClick(menu.id)}
                   onKeyDown={onTriggerKeyDown(menu.id)}
-                  className={cn(NAV_ITEM, 'gap-1.5 aria-expanded:bg-muted aria-expanded:text-foreground')}
+                  className={cn(
+                    NAV_ITEM,
+                    'aria-expanded:bg-muted aria-expanded:text-foreground gap-1.5',
+                  )}
                 >
                   {menu.label}
-                  {openMenu === menu.id ? <CaretUpIcon className="size-3" /> : <CaretDownIcon className="size-3" />}
+                  {openMenu === menu.id ? (
+                    <CaretUpIcon className="size-3" />
+                  ) : (
+                    <CaretDownIcon className="size-3" />
+                  )}
                 </button>
               ))}
               {plainLinks.map((link, i) => (
@@ -514,20 +563,22 @@ export function Navbar() {
               ))}
             </nav>
 
-            <div className="flex items-center justify-end gap-1" onPointerEnter={closeOnEnter}>
-              {/* `stars`, not `formattedStars`: the formatter returns an en dash
-                  for a missing count. No number, no chip. */}
-              {stars !== null && !starsLoading && (
-                <Link
-                  href="https://github.com/kortix-ai/suna"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={cn(BAR_LINK, 'mr-4 hidden gap-2 xl:flex')}
-                >
-                  <Github className="size-4" />
+            <div className="ml-auto flex items-center justify-end gap-1" onPointerEnter={closeOnEnter}>
+              {/* The GitHub link shows at every width, phones included. The
+                  count joins it once it loads. `stars`, not `formattedStars`:
+                  the formatter returns an en dash for a missing count. */}
+              <Link
+                href="https://github.com/kortix-ai/CompanyOS"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-github-link=""
+                className={cn(BAR_LINK, 'hit-area-y-3 mr-2 gap-1.5 lg:mr-4 lg:gap-2')}
+              >
+                <Github className="size-4 shrink-0" />
+                {stars !== null && !starsLoading && (
                   <span className="tabular-nums">{formattedStars}</span>
-                </Link>
-              )}
+                )}
+              </Link>
               {user ? (
                 <MarketingButton asChild className="hit-area-y-3">
                   <Link href={projectsHref} prefetch>
@@ -539,8 +590,8 @@ export function Navbar() {
                   <MarketingButton variant="secondary" asChild className="hidden lg:inline-flex">
                     <Link href={CTA_LINK}>{signInLabel}</Link>
                   </MarketingButton>
-                  <MarketingButton asChild className="hit-area-y-3">
-                    <Link href={CTA_LINK} onClick={trackCtaSignup}>
+                  <MarketingButton variant="primary" asChild className="hit-area-y-3">
+                    <Link href={GET_STARTED_LINK} onClick={trackCtaSignup}>
                       {getStartedLabel}
                     </Link>
                   </MarketingButton>
@@ -550,9 +601,11 @@ export function Navbar() {
                 ref={drawerTriggerRef}
                 type="button"
                 onClick={() => setIsDrawerOpen(true)}
-                aria-label={tHardcodedUi.raw('componentsHomeNavbar.line322JsxAttrAriaLabelOpenMenu')}
+                aria-label={tHardcodedUi.raw(
+                  'componentsHomeNavbar.line322JsxAttrAriaLabelOpenMenu',
+                )}
                 aria-expanded={isDrawerOpen}
-                className="text-foreground outline-ring -mr-3 flex size-12 items-center justify-center rounded-md focus-visible:outline-2 lg:hidden"
+                className="text-foreground outline-ring -mr-3 flex size-12 items-center justify-center rounded-lg focus-visible:outline-2 lg:hidden"
               >
                 <Menu className="size-5" />
               </button>
@@ -560,12 +613,12 @@ export function Navbar() {
           </div>
         </header>
 
-        {/* The panel reveal: height from 0 to the tallest panel, ease-out.
-            All panels share one grid cell, so the height never changes while
-            switching menus; only the content cross-fades. */}
+        {/* The panel reveal: height from 0 to the open panel's own height,
+            ease-out. All panels share one grid cell and cross-fade in place;
+            switching menus eases the height to the new panel. */}
         <m.div
           initial={false}
-          animate={{ height: openMenu ? 'auto' : 0 }}
+          animate={{ height: openMenu ? panelHeight || 'auto' : 0 }}
           transition={panelTransition}
           className={cn(
             'absolute inset-x-0 top-full hidden overflow-hidden lg:block',
@@ -573,7 +626,7 @@ export function Navbar() {
             overBand && 'dark',
           )}
         >
-          <div className="bg-background grid border-b">
+          <div className="bg-background grid">
             {menus.map((menu) => (
               <MegaMenuPanel
                 key={menu.id}
@@ -600,10 +653,11 @@ export function Navbar() {
           aria-modal="true"
           aria-label={tHardcodedUi.raw('componentsHomeNavbar.line322JsxAttrAriaLabelOpenMenu')}
           onKeyDown={onDrawerKeyDown}
-          data-lenis-prevent
           className="bg-background fixed inset-0 z-50 flex flex-col lg:hidden"
         >
-          <div className={cn(MARKETING_CONTAINER, 'flex h-16 shrink-0 items-center justify-between')}>
+          <div
+            className={cn(MARKETING_CONTAINER, 'flex h-16 shrink-0 items-center justify-between')}
+          >
             <Link
               href="/"
               aria-label={homeLabel}
@@ -613,12 +667,13 @@ export function Navbar() {
               <KortixLogo size={15} variant="logomark" />
               {isPending('/') && <Loading variant="spokes" />}
             </Link>
+            <SiteSwitcher className="mr-auto ml-4 sm:hidden" />
             <button
               ref={drawerCloseRef}
               type="button"
               onClick={() => setIsDrawerOpen(false)}
               aria-label={tHardcodedUi.raw('componentsHomeNavbar.line348JsxAttrAriaLabelCloseMenu')}
-              className="text-foreground outline-ring -mr-3 flex size-12 items-center justify-center rounded-md focus-visible:outline-2"
+              className="text-foreground outline-ring -mr-3 flex size-12 items-center justify-center rounded-lg focus-visible:outline-2"
             >
               <X className="size-5" />
             </button>
@@ -682,7 +737,12 @@ export function Navbar() {
             </div>
           </nav>
 
-          <div className={cn(MARKETING_CONTAINER, 'grid shrink-0 grid-cols-2 gap-2 border-t pt-4 pb-6')}>
+          <div
+            className={cn(
+              MARKETING_CONTAINER,
+              'grid shrink-0 grid-cols-2 gap-2 border-t pt-4 pb-6',
+            )}
+          >
             {user ? (
               <MarketingButton size="md" asChild className="col-span-2">
                 <Link href={projectsHref} prefetch onClick={handleDrawerNavClick(projectsHref)}>
@@ -700,10 +760,10 @@ export function Navbar() {
                 </MarketingButton>
                 <MarketingButton size="md" asChild>
                   <Link
-                    href={CTA_LINK}
+                    href={GET_STARTED_LINK}
                     onClick={(e) => {
                       trackCtaSignup();
-                      handleDrawerNavClick(CTA_LINK)(e);
+                      handleDrawerNavClick(GET_STARTED_LINK)(e);
                     }}
                   >
                     {getStartedLabel}

@@ -81,18 +81,43 @@ flow(
   },
 );
 
-// ── AUTH-4: magic link + OTP verify ──────────────────────────────────────────
-flow("AUTH-4", { domain: "auth", tags: ["deployed"], routes: ["POST /v1/auth/sign-in/magic-link", "POST /v1/auth/verify-otp"] }, async (ctx) => {
+// ── AUTH-4: magic link + token-hash verify (email sign-in is link only) ──────
+flow("AUTH-4", { domain: "auth", tags: ["deployed"], routes: ["POST /v1/auth/sign-in/magic-link", "POST /v1/auth/verify-otp", "POST /v1/access/check-email"] }, async (ctx) => {
   const email = `${ctx.fixtures.name("magic")}@example.test`.toLowerCase();
   await ctx.step("magic link → 200 sent (creates the user)", async () => {
     const r = await ctx.client.as(ctx.P.ANON).post("/v1/auth/sign-in/magic-link", { email, redirect_to: "https://app.example.test/cb" });
     r.status(200).body().has("$.sent", true);
   });
-  await ctx.step("verify-otp: a bogus code → 4xx with GoTrue's error; a non-http redirect is ignored, not fatal", async () => {
-    const r = await ctx.client.as(ctx.P.ANON).post("/v1/auth/verify-otp", { email, token: "000000", type: "magiclink" });
-    r.status([400, 401, 403, 422]).body().exists("$.error");
-    const bad = await ctx.client.as(ctx.P.ANON).post("/v1/auth/verify-otp", { email, token: "1", type: "magiclink" });
-    bad.status(400);
+  // One auth email per address per minute (apps/api/src/auth/email-cooldown.ts):
+  // a click-happy visitor must not get one email per click.
+  await ctx.step("cooldown: a second send inside the minute → 429, no email", async () => {
+    const again = await ctx.client.as(ctx.P.ANON).post("/v1/auth/sign-in/magic-link", { email, redirect_to: "https://app.example.test/cb" });
+    again.status(429).body().has("$.error", "over_email_send_rate_limit");
+  });
+  // KRTX-3504: check-email stays mode-less and existence-blind — the account
+  // this flow just created, the users it did not, and the send window it is
+  // inside all answer the same eligible body.
+  await ctx.step("check-email: the just-created account gets the eligible body", async () => {
+    const check = await ctx.client.as(ctx.P.ANON).post("/v1/access/check-email", { email });
+    check.status(200);
+    const body = check.json<any>();
+    if (JSON.stringify(body) !== JSON.stringify({ allowed: true })) throw new Error(`check-email = ${JSON.stringify(body)}`);
+  });
+  // The email carries a link only: the six-digit code form is refused before
+  // GoTrue, for every type and also beside a token hash.
+  await ctx.step("verify-otp: the emailed-code form {email,token} → 400 for every type, never reaching GoTrue", async () => {
+    for (const type of ["magiclink", "signup", "email", "recovery"]) {
+      const r = await ctx.client.as(ctx.P.ANON).post("/v1/auth/verify-otp", { email, token: "000000", type });
+      r.status(400).body().has("$.message", "Validation failed");
+    }
+    const mixed = await ctx.client.as(ctx.P.ANON).post("/v1/auth/verify-otp", { email, token: "000000", token_hash: "a".repeat(56), type: "magiclink" });
+    mixed.status(400).body().has("$.message", "Validation failed");
+  });
+  await ctx.step("verify-otp: a malformed token hash → 400; a well-formed unknown one → 4xx with GoTrue's error", async () => {
+    const malformed = await ctx.client.as(ctx.P.ANON).post("/v1/auth/verify-otp", { token_hash: "000000", type: "magiclink" });
+    malformed.status(400);
+    const unknown = await ctx.client.as(ctx.P.ANON).post("/v1/auth/verify-otp", { token_hash: "0".repeat(56), type: "magiclink" });
+    unknown.status([400, 401, 403, 422]).body().exists("$.error");
   });
 });
 

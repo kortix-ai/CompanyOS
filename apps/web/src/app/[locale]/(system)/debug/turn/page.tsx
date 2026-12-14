@@ -572,8 +572,8 @@ const TODOS = [
 
 function Section({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <section data-case={label} className="border-border/40 border-b py-6">
-      <p className="text-muted-foreground/60 mb-3 font-mono text-xs">{label}</p>
+    <section data-case={label} className="border-border border-b py-6">
+      <p className="text-muted-foreground mb-3 font-mono text-xs">{label}</p>
       {children}
     </section>
   );
@@ -612,12 +612,12 @@ export default function DebugTurnPage() {
             id="theme-toggle"
             type="button"
             onClick={() => setDark((d) => !d)}
-            className="border-border text-muted-foreground mb-6 rounded-md border px-3 py-1.5 text-xs"
+            className="border-border text-muted-foreground mb-6 rounded-lg border px-3 py-1.5 text-xs"
           >
             {tI18nComplete.raw('textf15fd3df9642')} {dark ? 'dark' : 'light'}
           </button>
 
-          <p id="activate-count" className="text-muted-foreground/60 mb-6 font-mono text-xs">
+          <p id="activate-count" className="text-muted-foreground mb-6 font-mono text-xs">
             {tI18nComplete.raw('textb5cec06a6ef5')} {activateCount}
           </p>
 

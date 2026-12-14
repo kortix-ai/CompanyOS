@@ -46,13 +46,17 @@ const NON_PAGE_PREFIXES = [
   '/monitoring',
   '/_betterstack',
   '/docs',
+  '/blog',
   '/mcp',
   '/markdown/',
   '/markdown-negotiation',
   '/install',
   '/download/',
+  '/loops/',
   '/auth/callback',
+  '/auth/confirm',
   '/auth/mobile/callback',
+  '/auth/email-link/continue',
 ];
 
 /**

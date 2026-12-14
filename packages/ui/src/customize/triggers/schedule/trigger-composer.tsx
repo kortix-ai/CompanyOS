@@ -3,16 +3,21 @@
 /**
  * New trigger: one "When → Then" composer.
  *
- * A trigger is one sentence. The modal shows all of it at once: when it
- * starts (a schedule, an app event or a webhook), what the agent does, a name,
- * and the options with sane defaults folded away. There is no Next or Back, so
- * the whole trigger is visible at every moment and the header sums it up in a
- * sentence. Browsing an app's events creates nothing; Create adds the app's
- * connector first when the project has none, then the trigger.
+ * A trigger is one sentence: `When <event> → Do`. The modal shows all of it
+ * at once: one When field (`WhenField`: an event, or a row that creates one:
+ * a schedule, a webhook URL, a connector's events), what the agent does, a
+ * name, and the options with sane defaults folded away. There is no Next or
+ * Back, so the whole trigger is visible at every moment and the header sums
+ * it up in a sentence. Browsing an app's events creates nothing; Create adds
+ * the app's connector first when the project has none, then the trigger.
+ *
+ * Connector events are a beta (flag `event_triggers`). While it is off the
+ * field still offers "Connect an app", whose panel says how to turn it on.
  */
 
+import { resolveProgramAgent } from '../../../session/composer/agent-selector';
 import { Button } from '../../../primitives/button';
-import { InfoBanner } from '../../../primitives/info-banner';
+import { Alert as BannerAlert, AlertDescription as BannerAlertDescription, AlertActions as BannerAlertActions} from '../../../primitives/alert';
 import { Input } from '../../../primitives/input';
 import { Label } from '../../../primitives/label';
 import Loading from '../../../primitives/loading';
@@ -25,15 +30,19 @@ import {
   ModalHeader,
   ModalTitle,
 } from '../../../primitives/modal';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../primitives/tabs';
 import { successToast } from '../../../primitives/toast';
 import { agentDisplayLabel } from '../../../session/composer/session-chat-input';
 import { useTranslations as useI18nTranslations } from '../../../i18n';
-import { useProjectFeatureFlags } from '../../../internal/lib/use-project-feature-flags';
-import { useUiViewerId } from '../../../providers/ui-provider';
+import { UiLink as Link, useUiViewerId } from '../../../providers/ui-provider';
+import { projectSettingsSectionHref } from '../../project-settings/project-settings-sections';
 import { createProjectTrigger, upsertProjectSecret } from '@kortix/sdk';
-import { modelKeyToWire, useProjectTriggerEventApps, useVisibleAgents } from '@kortix/sdk/react';
-import { AppWindowIcon, LightningIcon, TimerIcon, WebhooksLogoIcon } from '@phosphor-icons/react';
+import {
+  modelKeyToWire,
+  useProjectApps,
+  useProjectTriggerEventApps,
+  useVisibleAgents,
+  useFeatureFlags,
+} from '@kortix/sdk/react';
 import { useMutation } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -42,37 +51,38 @@ import {
   type EventApp,
   appConnectors,
   describeEventStatus,
-  draftToConfig,
   eventAppTarget,
   parseConfigErrors,
   schemaFields,
 } from './event-trigger-copy';
 import { type TriggerKind, describeCadence, describeOneOff } from './schedule-copy';
 import { triggerToastEntity } from './trigger-toast';
-import { rowsToConditions } from './schedule-fields';
 import { ThenFields } from './then-fields';
 import {
-  runCapFromInput,
   type ComposerBlock,
   type ComposerDraft,
+  createTriggerBody,
   findDraftApp,
   initialDraft,
-  normalizeSecretName,
   runCreate,
   slugify,
   spaceTriggerAccess,
   summarize,
-  triggerConnection,
   triggerName,
   validate,
-  withKind,
+  webhookSecretName,
 } from './trigger-composer-logic';
 import { PostToField } from './post-to-field';
 import { TriggerOptions } from './trigger-options';
 import { useEventAppConnect } from './use-event-app-connect';
 import { WhenEvent } from './when-event';
+import { WhenField } from './when-field';
+import { useDeclaredDataFields } from './use-event-catalog';
+import { WhenLogFilters, useLogPreview } from './when-log';
 import { WhenSchedule } from './when-schedule';
 import { WhenWebhook } from './when-webhook';
+import { useWebhookUrlRoot } from './use-webhook-url-root';
+import { webhookUrlFor } from './webhook-url';
 
 export interface TriggerComposerProps {
   projectId: string;
@@ -82,12 +92,18 @@ export interface TriggerComposerProps {
   /** Pre-selects the agent the trigger starts. An agent's own page opens
    *  this modal for "its" triggers. Still changeable. */
   initialAgent?: string | null;
-  /** Opens on this kind, e.g. the empty state's "App event" button. */
+  /**
+   * Opens past the field on this kind. Only a connector event (`event`, with
+   * `initialApp` or `initialConnector`) opens that way; any other kind opens
+   * the field, where App and change request events are events like any other.
+   */
   initialKind?: TriggerKind | null;
   /** Opens on App event with this app chosen and its events listed. Sends no request. */
   initialApp?: { app: string; source?: string; provider?: string } | null;
   /** Opens on App event with this connector of the project chosen, e.g. from its own page. */
   initialConnector?: { slug: string; name: string } | null;
+  /** Opens with this event type picked, e.g. a connector's Events tab ("Create trigger"). Still changeable. */
+  initialEvent?: string | null;
   /** Posts to this channel or DM, e.g. from its Triggers tab. Still changeable. */
   initialSpace?: { spaceId: string; kind: 'channel' | 'dm' } | null;
 }
@@ -105,13 +121,11 @@ export function TriggerComposer(props: TriggerComposerProps) {
     >
       {/* The form mounts with the content, so each opening starts from a clean draft. */}
       <ModalContent
+        // `2xl`: a When row keeps its type, count and origin on one line.
         className="flex flex-col gap-0 space-y-0 overflow-hidden p-0 outline-none sm:max-w-2xl"
         modalClassName="lg:max-w-2xl"
-        // No tab wears a focus ring on open; focus rests on the dialog itself.
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          (event.currentTarget as HTMLElement | null)?.focus();
-        }}
+        // Focus rests on the dialog; the When field focuses its own search input.
+        onOpenAutoFocus={(event) => event.preventDefault()}
       >
         <ComposerForm {...props} onBusyChange={setBusy} />
       </ModalContent>
@@ -124,12 +138,14 @@ function SectionTitle({ children }: { children: ReactNode }) {
   return <h3 className="text-foreground text-sm font-medium">{children}</h3>;
 }
 
-const BLOCK_LABELS = {
-  cron: TimerIcon,
-  event: LightningIcon,
-  webhook: WebhooksLogoIcon,
-  app: AppWindowIcon,
-} as const;
+/** A source this project cannot use yet: one sentence on why, and the link that fixes it. */
+function Unavailable({ children, action }: { children: ReactNode; action: ReactNode }) {
+  return (
+    <BannerAlert variant="default" className="text-xs"><BannerAlertDescription>
+      {children}
+    </BannerAlertDescription><BannerAlertActions>{action}</BannerAlertActions></BannerAlert>
+  );
+}
 
 function ComposerForm({
   projectId,
@@ -140,21 +156,18 @@ function ComposerForm({
   initialApp = null,
   initialConnector = null,
   initialSpace = null,
+  initialEvent = null,
   onBusyChange,
 }: TriggerComposerProps & { onBusyChange: (busy: boolean) => void }) {
   const viewerId = useUiViewerId();
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const tComposer = useI18nTranslations('triggerComposer');
-  // App events are a beta feature behind the project flag `event_triggers`. Off: no App event tab,
-  // no catalog request, and an entry point that asks for an app event opens on Schedule.
-  const eventsOn = useProjectFeatureFlags(projectId).flags.event_triggers === true;
+  // Connector events are a beta feature behind the project flag `event_triggers`. Off: the tab
+  // stays and its panel says how to turn it on; no catalog request is sent.
+  const eventsOn = useFeatureFlags(projectId).flags.event_triggers === true;
   const [draft, setDraft] = useState<ComposerDraft>(() => ({
     ...initialDraft({
-      kind: eventsOn
-        ? (initialKind ?? (initialApp || initialConnector ? 'event' : null))
-        : initialKind === 'event'
-          ? null
-          : initialKind,
+      kind: initialKind === 'event' || initialApp || initialConnector ? 'event' : null,
       agent: initialAgent,
       appSlug: initialApp?.app ?? null,
       appSource: initialApp?.source ?? initialApp?.provider ?? null,
@@ -162,6 +175,8 @@ function ComposerForm({
       spaceId: initialSpace?.spaceId ?? null,
     }),
     ...(initialSpace ? { sessionAccess: spaceTriggerAccess(initialSpace.kind, viewerId) } : {}),
+    // An event picked where the person came from (a connector's Events tab): the field opens folded on it.
+    ...(initialEvent ? { kind: 'log' as const, logTypes: initialEvent } : {}),
   }));
   const patch: PatchDraft = (next) => setDraft((d) => ({ ...d, ...next }));
   const [showProblems, setShowProblems] = useState(false);
@@ -184,6 +199,10 @@ function ComposerForm({
   const agents = useVisibleAgents({ projectId });
   // A null project id keeps the hook idle: with events off nothing asks for the catalog.
   const apps = useProjectTriggerEventApps(eventsOn ? projectId : null);
+  // The workspace's Apps: the field offers `app.<slug>.*` for each one that sends events.
+  const projectApps = useProjectApps(projectId);
+  // Connector events while the beta is off: the panel says how to turn it on, and Create waits.
+  const unavailable = draft.kind === 'event' && !eventsOn;
   const { add, canConnect } = useEventAppConnect(projectId);
   // Create adds the app's connector, which refreshes the app list. Hold the
   // app as it was at the click so the form does not rearrange under the spinner.
@@ -195,8 +214,15 @@ function ComposerForm({
     [draft.eventType],
   );
   const name = triggerName(draft, tI18nComplete);
+  // The address the API gives a webhook follows its slug, so it shows (and follows the name) before Create.
+  const webhookRoot = useWebhookUrlRoot(projectId);
+  const webhookUrl = webhookUrlFor(webhookRoot, projectId, slugify(draft.customId.trim() || name.trim()));
+  // Any workspace event: the last matches preview the glob and give the instruction its fields.
+  const logPreview = useLogPreview(projectId, draft);
+  // The fields the picked event's source declares: chips before any such event happened.
+  const declaredFields = useDeclaredDataFields(projectId, draft);
 
-  const problems = validate(draft, { name, configFields, app }, tI18nComplete);
+  const problems = validate(draft, { name, configFields, app, programAgent: resolveProgramAgent(agents, draft.agent) }, tI18nComplete);
   const shown = showProblems ? problems : [];
   const blockError = (block: ComposerBlock) =>
     shown.find((p) => p.block === block && !p.field)?.message;
@@ -237,26 +263,17 @@ function ComposerForm({
     mutationFn: async () => {
       const trimmedName = name.trim();
       const slug = slugify(draft.customId.trim() || trimmedName);
-      const isCron = draft.kind === 'cron';
-      const isEvent = draft.kind === 'event';
-
-      let secretEnv: string | undefined;
       if (draft.kind === 'webhook') {
-        secretEnv =
-          normalizeSecretName(draft.secretName) ||
-          `WEBHOOK_${slug.toUpperCase().replace(/[^A-Z0-9_]/g, '_')}_SECRET`;
         // Webhook secrets must be delivered as broker to the connector
         // consumer to pass trigger validation.
         await upsertProjectSecret(projectId, {
-          name: secretEnv,
+          name: webhookSecretName(draft, slug),
           value: draft.signingKey.trim(),
           strategy: 'broker',
           consumer: 'connector',
         });
       }
-
-      const needsConnector = isEvent && app !== null && appConnectors(app).length === 0;
-      const filter = rowsToConditions(draft.conditions);
+      const needsConnector = draft.kind === 'event' && app !== null && appConnectors(app).length === 0;
       return runCreate({
         addConnector:
           needsConnector && app
@@ -268,42 +285,16 @@ function ComposerForm({
               }
             : null,
         createTrigger: (added) =>
-          createProjectTrigger(projectId, {
-            name: trimmedName,
-            slug,
-            type: draft.kind,
-            prompt_template: draft.instruction.trim(),
-            enabled: draft.startActive,
-            ...(draft.agent ? { agent: draft.agent } : {}),
-            ...(draft.model ? { model: modelKeyToWire(draft.model) } : {}),
-            session_access: draft.sessionAccess,
-            ...(draft.spaceId ? { space_id: draft.spaceId } : {}),
-            ...(runCapFromInput(draft.maxRunsPerHour) ? { max_runs_per_hour: runCapFromInput(draft.maxRunsPerHour)! } : {}),
-            ...(runCapFromInput(draft.maxRunsPerDay) ? { max_runs_per_day: runCapFromInput(draft.maxRunsPerDay)! } : {}),
-            ...(draft.overlap !== 'default' ? { overlap: draft.overlap } : {}),
-            ...(draft.mode !== 'fresh' ? { session_mode: draft.mode } : {}),
-            ...(draft.mode === 'pinned' && draft.pinnedSessionId
-              ? { session_id: draft.pinnedSessionId }
-              : {}),
-            ...(draft.mode === 'keyed' ? { session_key: draft.sessionKey.trim() } : {}),
-            ...(!isCron && filter ? { filter } : {}),
-            ...(isCron
-              ? draft.runAt
-                ? { run_at: draft.runAt, timezone: draft.timezone.trim() || 'UTC' }
-                : { cron: draft.cron.trim(), timezone: draft.timezone.trim() || 'UTC' }
-              : isEvent
-                ? {
-                    ...triggerConnection(app, draft, added),
-                    event: draft.eventType?.type,
-                    event_config: draftToConfig(configFields, draft.configDraft),
-                  }
-                : { secret_env: secretEnv }),
-          }),
+          createProjectTrigger(
+            projectId,
+            createTriggerBody(draft, { name: trimmedName, slug, app, addedConnector: added, configFields }),
+          ),
       });
     },
     onSuccess: (listing) => {
       const isEvent = draft.kind === 'event';
       const isCron = draft.kind === 'cron';
+      const isLog = draft.kind === 'log';
       const created = listing.triggers
         .filter((t) => t.type === draft.kind && t.name === name.trim())
         .slice(-1)[0];
@@ -313,11 +304,13 @@ function ComposerForm({
           : describeCadence(draft.cron.trim())
         : undefined;
       successToast(
-        isEvent
-          ? tI18nComplete.raw('text840993da3129')
-          : isCron
-            ? tI18nComplete.raw('text84e98b45ad8b')
-            : tI18nComplete.raw('text20bf63f7b46f'),
+        isLog
+          ? tI18nComplete.raw('textf3c58711718e')
+          : isEvent
+            ? tI18nComplete.raw('textd6fa1626e3af')
+            : isCron
+              ? tI18nComplete.raw('text84e98b45ad8b')
+              : tI18nComplete.raw('text20bf63f7b46f'),
         {
           entity: triggerToastEntity({ name: name.trim(), type: draft.kind }, cadence),
           description: isEvent
@@ -327,7 +320,7 @@ function ComposerForm({
                 : (describeEventStatus(created.event, tI18nComplete).detail ??
                   tI18nComplete.raw('text80273a6c8918'))
               : undefined
-            : isCron
+            : isCron || isLog
               ? undefined
               : tI18nComplete.raw('text4aded5c6750d'),
         },
@@ -366,11 +359,6 @@ function ComposerForm({
     create.mutate();
   };
 
-  const tabIcon = (kind: TriggerKind) => {
-    const Icon = BLOCK_LABELS[kind];
-    return <Icon className="size-3.5 shrink-0" weight="fill" />;
-  };
-
   return (
     <>
       <ModalHeader className="pr-12 pb-3">
@@ -388,57 +376,60 @@ function ComposerForm({
         <div ref={bodyRef} className="space-y-8">
           <section data-block="when" className="space-y-3">
             <SectionTitle>{tI18nComplete.raw('textcf9c7aa24a26')}</SectionTitle>
-            <Tabs
-              value={draft.kind}
-              onValueChange={(kind) => setDraft((d) => withKind(d, kind as TriggerKind))}
+            <WhenField
+              projectId={projectId}
+              draft={draft}
+              setDraft={setDraft}
+              eventsOn={eventsOn}
+              connectorApps={apps}
+              kortixApps={projectApps.data}
+              error={blockError('when')}
             >
-              <TabsList className="w-full">
-                <TabsTrigger value="cron" className="flex-1 gap-1.5">
-                  {tabIcon('cron')}
-                  {tI18nComplete.raw('textf4830a1dae29')}
-                </TabsTrigger>
-                {eventsOn ? (
-                  <TabsTrigger value="event" className="flex-1 gap-1.5">
-                    {tabIcon('event')}
-                    {tI18nComplete.raw('textca395c4d19b2')}
-                  </TabsTrigger>
-                ) : null}
-                <TabsTrigger value="webhook" className="flex-1 gap-1.5">
-                  {tabIcon('webhook')}
-                  {tI18nComplete.raw('text4814f62c108d')}
-                </TabsTrigger>
-              </TabsList>
-              <TabsContent value="cron" className="pt-3">
+              {draft.kind === 'log' ? (
+                <WhenLogFilters draft={draft} patch={patch} preview={logPreview} />
+              ) : draft.kind === 'cron' ? (
                 <WhenSchedule draft={draft} patch={patch} error={blockError('when')} />
-              </TabsContent>
-              {eventsOn ? (
-                <TabsContent value="event" className="pt-3">
-                  <WhenEvent
-                    projectId={projectId}
-                    apps={apps}
-                    draft={draft}
-                    patch={patch}
-                    setDraft={setDraft}
-                    configFields={configFields}
-                    configErrors={configErrors}
-                    canConnect={canConnect}
-                    error={blockError('when')}
-                  />
-                </TabsContent>
-              ) : null}
-              <TabsContent value="webhook" className="pt-3">
-                <WhenWebhook draft={draft} patch={patch} error={blockError('when')} />
-              </TabsContent>
-            </Tabs>
+              ) : draft.kind === 'webhook' ? (
+                <WhenWebhook draft={draft} patch={patch} url={webhookUrl} error={blockError('when')} />
+              ) : eventsOn ? (
+                <WhenEvent
+                  bare
+                  projectId={projectId}
+                  apps={apps}
+                  draft={draft}
+                  patch={patch}
+                  setDraft={setDraft}
+                  configFields={configFields}
+                  configErrors={configErrors}
+                  canConnect={canConnect}
+                  error={blockError('when')}
+                />
+              ) : (
+                <Unavailable
+                  action={
+                    <Button asChild variant="outline">
+                      <Link href={projectSettingsSectionHref(projectId, 'feature-flags')}>
+                        {tI18nComplete.raw('text20a2e59ba129')}
+                      </Link>
+                    </Button>
+                  }
+                >
+                  {tComposer('eventsOff')}
+                </Unavailable>
+              )}
+            </WhenField>
           </section>
 
           <section data-block="then" className="space-y-3">
             <SectionTitle>{tI18nComplete.raw('text0597f441dcca')}</SectionTitle>
             <ThenFields
+              projectId={projectId}
               agents={agents}
               draft={draft}
               patch={patch}
               payloadSchema={draft.eventType?.payload_schema}
+              logSample={logPreview.events[0] ?? null}
+              declaredFields={declaredFields}
               error={blockError('then')}
             />
           </section>
@@ -480,9 +471,9 @@ function ComposerForm({
 
           {error ? (
             <div ref={errorRef}>
-              <InfoBanner tone="destructive" className="text-xs">
+              <BannerAlert variant="destructive" className="text-xs"><BannerAlertDescription>
                 {error}
-              </InfoBanner>
+              </BannerAlertDescription></BannerAlert>
             </div>
           ) : null}
         </div>
@@ -491,13 +482,12 @@ function ComposerForm({
       <ModalFooter className="mt-0 shrink-0 flex-row gap-2 border-t px-5 py-3 sm:space-x-0">
         <Button
           variant="ghost"
-          size="sm"
           disabled={create.isPending}
           onClick={() => onOpenChange(false)}
         >
           {tI18nComplete.raw('text19766ed6ccb2')}
         </Button>
-        <Button size="sm" className="gap-1.5" onClick={submit} disabled={create.isPending}>
+        <Button className="gap-1.5" onClick={submit} disabled={create.isPending || unavailable}>
           {create.isPending ? <Loading className="size-3.5 shrink-0" /> : null}
           {tI18nComplete.raw('texte18bbdd15a81')}
         </Button>

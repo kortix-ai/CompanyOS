@@ -6,8 +6,11 @@ import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 import { BlogProse } from '@/components/blog/blog-prose';
+import { PostCard } from '@/components/blog/post-card';
 import {
   Callout,
+  CopyBlock,
+  ExampleRun,
   Fact,
   Figure,
   KeyFacts,
@@ -16,9 +19,10 @@ import {
   StatGrid,
   Step,
   Steps,
+  ToolList,
+  ToolNeed,
 } from '@/components/use-cases/mdx';
-import { UseTemplateButton } from '@/components/use-cases/template-install-dialog';
-import { UseCaseCard, UseCaseCover } from '@/components/use-cases/use-case-card';
+import { UseCaseCover } from '@/components/use-cases/use-case-card';
 import { UseCaseMdxImage } from '@/components/use-cases/use-case-mdx-image';
 import { UseCaseToc, type TocItem } from '@/components/use-cases/use-case-toc';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
@@ -50,6 +54,10 @@ const mdxComponents = {
   Callout,
   Steps,
   Step,
+  CopyBlock,
+  ToolList,
+  ToolNeed,
+  ExampleRun,
   Figure,
   StatGrid,
   Stat,
@@ -59,6 +67,9 @@ const mdxComponents = {
 interface PageProps {
   params: Promise<{ slug: string }>;
 }
+
+// The library is built from MDX. Reject unknown slugs before a streamed shell can return 200.
+export const dynamicParams = false;
 
 export function generateStaticParams() {
   return getAllUseCases().map((post) => ({ slug: post.slug }));
@@ -124,9 +135,6 @@ export default async function UseCasePage(props: PageProps) {
   const readingTime = post?.readingTime ?? 1;
   const more = allUseCases.filter((p) => p.slug !== slug).slice(0, 3);
   const toc = (data.toc ?? []) as TocItem[];
-  // Default-on kill-switch shared with the API (KORTIX_TEMPLATES_ENABLED) — set it
-  // to 'false' to hide the "Use this template" button.
-  const templatesEnabled = process.env.KORTIX_TEMPLATES_ENABLED !== 'false';
 
   const postUrl = `${siteMetadata.url}/use-cases/${slug}`;
   const jsonLd = {
@@ -200,17 +208,19 @@ export default async function UseCasePage(props: PageProps) {
 
         {post ? <UseCaseCover post={post} className="mt-16 aspect-[2/1] w-full" /> : null}
 
-        <div className="mt-16 grid grid-cols-1 gap-y-12 lg:grid-cols-4">
-          <dl className="grid grid-cols-2 gap-6 sm:grid-cols-4 lg:sticky lg:top-24 lg:flex lg:flex-col lg:self-start lg:pr-8">
-            {meta.map((item) => (
-              <div key={item.label}>
-                <dt className="text-muted-foreground text-sm">{item.label}</dt>
-                <dd className="text-foreground mt-1 text-sm text-pretty">{item.value}</dd>
-              </div>
-            ))}
-          </dl>
+        {/* The byline sits in one row under the cover, so the prose gets
+            columns 1–3 and the contents keep column 4. */}
+        <dl className="border-border mt-8 grid grid-cols-2 gap-6 border-b pb-8 sm:grid-cols-4">
+          {meta.map((item) => (
+            <div key={item.label}>
+              <dt className="text-muted-foreground text-sm">{item.label}</dt>
+              <dd className="text-foreground mt-1 text-sm text-pretty">{item.value}</dd>
+            </div>
+          ))}
+        </dl>
 
-          <BlogProse className="min-w-0 lg:col-span-2 lg:pr-8 [&>*:first-child]:mt-0">
+        <div className="mt-12 grid grid-cols-1 gap-y-12 lg:grid-cols-4">
+          <BlogProse className="min-w-0 lg:col-span-3 lg:pr-12 [&>*:first-child]:mt-0">
             <MDX components={mdxComponents} />
           </BlogProse>
 
@@ -220,29 +230,15 @@ export default async function UseCasePage(props: PageProps) {
             </div>
 
             <div className="border-border border-t pt-6">
-              {templatesEnabled && data.template ? (
-                <>
-                  <h2 className="text-foreground text-base font-medium">
-                    {tI18nComplete.raw('text5bad1b115369')}
-                  </h2>
-                  <p className="text-muted-foreground mt-2 text-sm text-pretty">
-                    {tI18nComplete.raw('text512241b9824c')}
-                  </p>
-                  <UseTemplateButton templateId={data.template} className="mt-6" size="sm" />
-                </>
-              ) : (
-                <>
-                  <h2 className="text-foreground text-base font-medium">
-                    {tI18nComplete.raw('text8887e9d916d6')}
-                  </h2>
-                  <p className="text-muted-foreground mt-2 text-sm text-pretty">
-                    {tI18nComplete.raw('text31c48dd4f15a')}
-                  </p>
-                  <MarketingButton size="md" asChild className="hit-area-y-1 mt-6">
-                    <Link href="/auth">{tI18nComplete.raw('text61e8d44ad423')}</Link>
-                  </MarketingButton>
-                </>
-              )}
+              <h2 className="text-foreground text-base font-medium">
+                {tI18nComplete.raw('text8887e9d916d6')}
+              </h2>
+              <p className="text-muted-foreground mt-2 text-sm text-pretty">
+                {tI18nComplete.raw('text31c48dd4f15a')}
+              </p>
+              <MarketingButton size="md" asChild className="hit-area-y-1 mt-6">
+                <Link href="/signup">{tI18nComplete.raw('text61e8d44ad423')}</Link>
+              </MarketingButton>
             </div>
           </aside>
         </div>
@@ -255,7 +251,10 @@ export default async function UseCasePage(props: PageProps) {
             <ul className="grid grid-cols-1 gap-y-12 sm:grid-cols-2 lg:col-span-3 lg:grid-cols-3">
               {more.map((item) => (
                 <li key={item.slug} className="sm:pr-6 lg:pr-8">
-                  <UseCaseCard post={item} />
+                  <PostCard
+                    post={item}
+                    cover={<UseCaseCover post={item} className="aspect-video w-full shrink-0" />}
+                  />
                 </li>
               ))}
             </ul>

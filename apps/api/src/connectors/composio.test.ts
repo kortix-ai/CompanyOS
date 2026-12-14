@@ -1,4 +1,5 @@
 import { expect, setSystemTime, test } from 'bun:test';
+import { BadRequestError } from '@composio/client';
 import type { HTTPException } from 'hono/http-exception';
 import type { ComposioCatalogClient } from './composio-catalog-search';
 import {
@@ -172,7 +173,7 @@ test('composioSessionTools resumes the persisted session id', async () => {
     connectionId: 'connection-1',
     toolkit: 'hackernews',
     sessionId: 'persisted-session',
-    runtime: fakeRuntime({ calls }),
+    runtime: fakeRuntime({ calls, resumed: session({ tools: [{ type: 'function', function: { name: 'HACKERNEWS_GET_TOP_STORIES' } }] }) }),
   });
   expect(calls).toEqual([{ type: 'use', sessionId: 'persisted-session' }]);
 });
@@ -536,6 +537,110 @@ test('executeComposio treats invalid Linear GraphQL as caller error, not provide
   expect(result.data).toMatchObject({ error: 'Cannot query field on Issue | Code: GRAPHQL_VALIDATION_FAILED' });
 });
 
+test('executeComposio treats a Composio 400 for missing required args as a caller error', async () => {
+  // A call without the tool's required argument: Composio refuses the request
+  // itself with a 400 in the execute payload. KRTX-678: this shape reached the
+  // gateway's 502-warn path (70% of one prod warn spike).
+  const message = "Invalid request data provided\n- Following fields are missing: {'query_or_mutation'}";
+  const resumed = session({
+    id: 'persisted-session',
+    toolkit: { slug: 'linear', name: 'Linear', isNoAuth: true },
+    execute: async () => ({ data: { message, status_code: 400 }, error: message, logId: 'log-missing' }),
+  });
+  const result = await executeComposio({
+    projectId: 'project-1', connectorSlug: 'linear', connectionId: 'connection-1',
+    sessionId: 'persisted-session', toolkit: 'linear', toolSlug: 'LINEAR_RUN_QUERY_OR_MUTATION',
+    args: {}, connectedAccountId: null, runtime: fakeRuntime({ resumed }),
+  });
+  expect(result.ok).toBe(false);
+  expect(result.status).toBe(400);
+  expect(result.data).toMatchObject({ error: message });
+});
+
+test('executeComposio treats a provider INVALID_INPUT argument rejection as a caller error', async () => {
+  // Linear rejects a mutation argument that fails validation; Composio wraps
+  // it as `Code: INVALID_INPUT`. KRTX-678: this shape also reached the
+  // 502-warn path (the classifier matched two other codes only).
+  const error =
+    "Message: Argument Validation Error | Code: INVALID_INPUT | Path: commentCreate | " +
+    "Details: issueId must be a valid UUID or issue identifier (e.g., 'LIN-123').";
+  const resumed = session({
+    id: 'persisted-session',
+    toolkit: { slug: 'linear', name: 'Linear', isNoAuth: true },
+    execute: async () => ({ data: { message: error }, error, logId: 'log-invalid-input' }),
+  });
+  const result = await executeComposio({
+    projectId: 'project-1', connectorSlug: 'linear', connectionId: 'connection-1',
+    sessionId: 'persisted-session', toolkit: 'linear', toolSlug: 'LINEAR_RUN_QUERY_OR_MUTATION',
+    args: { query_or_mutation: 'mutation { commentCreate(...) }' }, connectedAccountId: null,
+    runtime: fakeRuntime({ resumed }),
+  });
+  expect(result.ok).toBe(false);
+  expect(result.status).toBe(400);
+});
+
+test('executeComposio treats a Composio 400 payload as a caller error for any toolkit', async () => {
+  // The rejection semantics are the caller's input, not the toolkit's: the
+  // scoping to LINEAR_RUN_QUERY_OR_MUTATION is how the missing-argument shape
+  // leaked into the 502-warn path (KRTX-678).
+  const message = "Invalid request data provided\n- Following fields are missing: {'message'}";
+  const resumed = session({
+    id: 'persisted-session',
+    toolkit: { slug: 'slack', name: 'Slack', isNoAuth: true },
+    execute: async () => ({ data: { message, status_code: 400 }, error: message, logId: 'log-slack' }),
+  });
+  const result = await executeComposio({
+    projectId: 'project-1', connectorSlug: 'slack', connectionId: 'connection-1',
+    sessionId: 'persisted-session', toolkit: 'slack', toolSlug: 'SLACK_SEND_MESSAGE',
+    args: {}, connectedAccountId: null, runtime: fakeRuntime({ resumed }),
+  });
+  expect(result.ok).toBe(false);
+  expect(result.status).toBe(400);
+});
+
+test('executeComposio uploads a URL in a file field and refuses an internal URL by field name', async () => {
+  const executed: Array<Record<string, unknown>> = [];
+  const resumed = session({
+    id: 'persisted-session',
+    toolkit: { slug: 'youtube', name: 'YouTube', isNoAuth: true },
+    execute: async (_slug, args) => {
+      executed.push(args ?? {});
+      return { data: { id: 'video-1' }, error: null, logId: 'log-file' };
+    },
+  });
+  const uploads: string[] = [];
+  const runtime: ComposioRuntime = {
+    ...fakeRuntime({ resumed }),
+    files: {
+      async upload({ file }) {
+        uploads.push(file.name);
+        return { name: file.name, mimetype: file.type, s3key: 'composio/key-1' };
+      },
+    },
+  };
+  const inputSchema = {
+    type: 'object',
+    properties: { title: { type: 'string' }, videoFile: { type: 'object', file_uploadable: true } },
+  };
+  const call = (videoFile: unknown) =>
+    executeComposio({
+      projectId: 'project-1', connectorSlug: 'youtube', connectionId: 'connection-1',
+      sessionId: 'persisted-session', toolkit: 'youtube', toolSlug: 'YOUTUBE_MULTIPART_UPLOAD_VIDEO',
+      args: { title: 'demo', videoFile }, connectedAccountId: null, runtime, inputSchema,
+    });
+
+  const kept = { name: 'a.mp4', mimetype: 'video/mp4', s3key: 'composio/existing' };
+  expect((await call(kept)).ok).toBe(true);
+  expect(executed[0]).toEqual({ title: 'demo', videoFile: kept });
+
+  const refused = await call('http://127.0.0.1/clip.mp4');
+  expect(refused.ok).toBe(false);
+  expect(refused.status).toBe(400);
+  expect(String(refused.data)).toStartWith('file upload failed for videoFile: the URL could not be read');
+  expect(uploads).toEqual([]);
+  expect(executed).toHaveLength(1);
+});
+
 test('executeComposio reports a provider rate limit inside Composio\'s error text as upstream 429', async () => {
   const resumed = session({
     id: 'persisted-session',
@@ -589,6 +694,100 @@ test('executeComposio rethrows any other Composio failure', async () => {
       args: {}, connectedAccountId: null, runtime: fakeRuntime({ resumed }),
     }),
   ).rejects.toThrow('500 Internal');
+});
+
+test('executeComposio turns an HTML error page from Composio\'s edge into a short upstream 502', async () => {
+  const resumed = session({
+    id: 'persisted-session',
+    toolkit: { slug: 'linear', name: 'Linear', isNoAuth: true },
+    execute: async () => {
+      throw Object.assign(
+        new Error('502 <!DOCTYPE html>\n<!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US"> <![endif]--><title>Bad gateway</title>'),
+        { status: 502 },
+      );
+    },
+  });
+  const result = await executeComposio({
+    projectId: 'project-1', connectorSlug: 'linear', connectionId: 'connection-1',
+    sessionId: 'persisted-session', toolkit: 'linear', toolSlug: 'LINEAR_RUN_QUERY_OR_MUTATION',
+    args: {}, connectedAccountId: null, runtime: fakeRuntime({ resumed }),
+  });
+  expect(result).toEqual({
+    ok: false,
+    status: 502,
+    data: 'composio_upstream_unavailable: Composio answered 502 with an HTML error page (page: Bad gateway)',
+  });
+});
+
+test('executeComposio states only the title of a Cloudflare WAF block page and keeps the legacy text when a page has no title', async () => {
+  const blocked = session({
+    id: 'persisted-session',
+    toolkit: { slug: 'linear', name: 'Linear', isNoAuth: true },
+    execute: async () => {
+      throw Object.assign(
+        new Error(
+          '403 <!DOCTYPE html>\n<!--[if gt IE 8]><!--> <html class="no-js" lang="en-US"> <!--<![endif]-->\n<title>Attention Required! | Cloudflare</title>\n</html>',
+        ),
+        { status: 403 },
+      );
+    },
+  });
+  const blockedResult = await executeComposio({
+    projectId: 'project-1', connectorSlug: 'linear', connectionId: 'connection-1',
+    sessionId: 'persisted-session', toolkit: 'linear', toolSlug: 'LINEAR_UPDATE_LINEAR_COMMENT',
+    args: {}, connectedAccountId: null, runtime: fakeRuntime({ resumed: blocked }),
+  });
+  // KRTX-4722: the edge's 403 refused the request as sent — the tool never
+  // ran, so the result carries the upstream 4xx (a caller-fixes-it status),
+  // not a blanket 502 that reads as transient and invites the same retry.
+  expect(blockedResult).toEqual({
+    ok: false,
+    status: 403,
+    data:
+      'composio_upstream_unavailable: Composio answered 403 with an HTML error page (page: Attention Required! | Cloudflare): the edge refused the call before it reached the provider, so the tool did not run — the same arguments will be refused again.',
+  });
+
+  const untitled = session({
+    id: 'persisted-session',
+    toolkit: { slug: 'linear', name: 'Linear', isNoAuth: true },
+    execute: async () => {
+      throw Object.assign(
+        new Error('502 <html><body>Bad gateway</body></html>'),
+        { status: 502 },
+      );
+    },
+  });
+  const untitledResult = await executeComposio({
+    projectId: 'project-1', connectorSlug: 'linear', connectionId: 'connection-1',
+    sessionId: 'persisted-session', toolkit: 'linear', toolSlug: 'LINEAR_GET_LINEAR_ISSUE',
+    args: {}, connectedAccountId: null, runtime: fakeRuntime({ resumed: untitled }),
+  });
+  expect(untitledResult).toEqual({
+    ok: false,
+    status: 502,
+    data: 'composio_upstream_unavailable: Composio answered 502 with an HTML error page',
+  });
+
+  // A provider-side HTML 4xx is not an edge block: its status carries through
+  // (still non-retryable for the SDK hook), but the reason never claims the
+  // call died at the edge — only the 403 class states that (KRTX-4722).
+  const notFound = session({
+    id: 'persisted-session',
+    toolkit: { slug: 'linear', name: 'Linear', isNoAuth: true },
+    execute: async () => {
+      throw Object.assign(new Error('404 <html><body>Not Found</body></html>'), { status: 404 });
+    },
+  });
+  const notFoundResult = await executeComposio({
+    projectId: 'project-1', connectorSlug: 'linear', connectionId: 'connection-1',
+    sessionId: 'persisted-session', toolkit: 'linear', toolSlug: 'LINEAR_GET_LINEAR_ISSUE',
+    args: {}, connectedAccountId: null, runtime: fakeRuntime({ resumed: notFound }),
+  });
+  expect(notFoundResult).toEqual({
+    ok: false,
+    status: 404,
+    data: 'composio_upstream_unavailable: Composio answered 404 with an HTML error page',
+  });
 });
 
 test('executeComposio supports no-auth direct tools without an account id', async () => {
@@ -726,6 +925,43 @@ test('composioCatalogPage uses a discovery-only identity and session.toolkits pa
       options: { cursor: 'cursor-1', limit: 20 },
     },
   ]);
+});
+
+test('composioCatalogPage restarts at the first page when the provider cannot decode the cursor', async () => {
+  const cursors: Array<string | undefined> = [];
+  const created = session();
+  created.toolkits = async (options) => {
+    cursors.push(options?.cursor);
+    if (options?.cursor) {
+      throw BadRequestError.generate(
+        400,
+        { error: { message: 'Pagination Error: Failed to decode cursor', code: 10400, status: 400 } },
+        undefined,
+        new Headers(),
+      );
+    }
+    return { items: [{ slug: 'first', name: 'First', isNoAuth: true }], cursor: 'next', totalPages: 2 };
+  };
+
+  const result = await composioCatalogPage({
+    projectId: 'project-1',
+    cursor: 'not-base64!',
+    runtime: fakeRuntime({ created }),
+  });
+
+  expect(cursors).toEqual(['not-base64!', undefined]);
+  expect(result).toMatchObject({ items: [{ slug: 'first' }], cursor: 'next' });
+});
+
+test('composioCatalogPage still throws a provider 400 that is not a cursor error', async () => {
+  const created = session();
+  created.toolkits = async () => {
+    throw BadRequestError.generate(400, { error: { code: 10401 } }, undefined, new Headers());
+  };
+
+  await expect(
+    composioCatalogPage({ projectId: 'project-1', cursor: 'c', runtime: fakeRuntime({ created }) }),
+  ).rejects.toBeInstanceOf(BadRequestError);
 });
 
 // Every search answers from the full catalogue snapshot, whatever its length,
@@ -907,9 +1143,88 @@ test('gateway executes Composio with selected-row metadata and never exposes a s
       toolSlug: 'GMAIL_SEND_EMAIL',
       args: { to: 'a@example.com' },
       connectedAccountId: 'connected-account-1',
+      inputSchema: null,
+      // The call's deadline, so it can stop a file download.
+      signal: expect.any(AbortSignal),
     },
   });
   expect(JSON.stringify(executions)).not.toContain('COMPOSIO_API_KEY');
+});
+
+test('gateway fails closed with needs_auth when it cannot record a started Composio sign-in', async () => {
+  // A started sign-in holds a Composio `session_id` and no account. The DB
+  // contract (composio-unrecorded-sign-in.integration.test.ts) records a
+  // finished one. Here the lookup fails, or there is nothing to look up.
+  const lookups: Array<string | null | undefined> = [];
+  const connectorWith = (metadata: Record<string, unknown>): GatewayConnector => ({
+    connectorId: 'connector-1',
+    connectionId: 'connection-1',
+    connectionIsDefault: false,
+    connectionMetadata: metadata,
+    slug: 'gmail',
+    provider: 'composio',
+    platform: 'gmail',
+    baseUrl: null,
+    auth: { type: 'none', in: 'header', name: null, prefix: null },
+    hasAuth: true,
+    credentialMode: 'shared',
+    enabled: true,
+  });
+  const run = async (connector: GatewayConnector) => {
+    let executed = false;
+    const deps: GatewayDeps = {
+      async loadConnectorBySlug() {
+        return connector;
+      },
+      async loadAction() {
+        return {
+          path: 'gmail.get_profile',
+          relPath: 'get_profile',
+          inputSchema: null,
+          risk: 'read',
+          binding: { kind: 'composio', toolkit: 'gmail', toolSlug: 'GMAIL_GET_PROFILE' },
+        };
+      },
+      async resolveCredential() {
+        throw new Error('Composio must not use connector credentials');
+      },
+      async loadPolicies() {
+        return [];
+      },
+      async recordExecution() {
+        return 'exec-1';
+      },
+      async completeComposioAuthorization({ connector: selected }) {
+        lookups.push(selected.connectionId);
+        throw new Error('Composio is unreachable');
+      },
+      fetchImpl: async () => new Response('{}'),
+      enforcePolicies: false,
+      async executeComposio() {
+        executed = true;
+        throw new Error('an unrecorded account must never execute');
+      },
+    };
+    const result = await handleCall(deps, {
+      projectId: 'project-1',
+      accountId: 'account-1',
+      subject: { userId: 'user-1', groupIds: [] },
+      sessionId: 'kortix-session-1',
+      connectorSlug: 'gmail',
+      actionPath: 'get_profile',
+      args: {},
+    });
+    return { result, executed };
+  };
+
+  const started = await run(connectorWith({ session_id: 'trs_started', toolkit: 'gmail', connected_account_id: null }));
+  expect(started).toEqual({ result: { status: 'denied', reason: 'needs_auth' }, executed: false });
+  expect(lookups).toEqual(['connection-1']);
+
+  // No Composio session: the sign-in never started, so Composio is not asked.
+  const unstarted = await run(connectorWith({ toolkit: 'gmail', connected_account_id: null }));
+  expect(unstarted).toEqual({ result: { status: 'denied', reason: 'needs_auth' }, executed: false });
+  expect(lookups).toEqual(['connection-1']);
 });
 
 test('composioCatalogPage enriches the paged catalogue with the metadata that page omits', async () => {
@@ -1231,7 +1546,7 @@ function routerNeedingTwitterConfig(calls: Array<Record<string, unknown>>, creat
 }
 
 function authConfigClient(
-  items: Array<{ id: string; status: 'ENABLED' | 'DISABLED'; is_composio_managed?: boolean; toolkit: { slug: string }; created_at?: string }>,
+  items: Array<{ id: string; status: 'ENABLED' | 'DISABLED'; is_composio_managed?: boolean; auth_scheme?: string; toolkit: { slug: string }; created_at?: string }>,
   calls: Array<Record<string, unknown>>,
   catalog: Array<Record<string, unknown>> = [],
 ): ComposioCatalogClient {
@@ -1322,6 +1637,137 @@ test('composioCatalogTools maps an invalid toolkit refusal to 422', async () => 
     }),
   ).rejects.toMatchObject({ status: 422, message: expect.stringContaining('anthropic') });
   expect(calls.some((call) => call.type === 'auth-config-list')).toBe(false);
+});
+
+const OWN_YOUTUBE_APP = {
+  id: 'ac_own_youtube',
+  status: 'ENABLED' as const,
+  is_composio_managed: false,
+  auth_scheme: 'OAUTH2',
+  toolkit: { slug: 'youtube' },
+  created_at: '2026-11-04T10:00:00Z',
+};
+
+test('composioConnectUrl signs a new account in with the operator’s own OAuth app over Composio’s managed one', async () => {
+  const calls: Array<Record<string, unknown>> = [];
+  const result = await composioConnectUrl({
+    projectId: 'project-1',
+    slug: 'youtube',
+    app: 'youtube',
+    connectionId: 'connection-yt',
+    stableUserId: 'kortix-connection:connection-yt',
+    runtime: fakeRuntime({ created: session({ toolkit: { slug: 'youtube', name: 'YouTube', isNoAuth: false } }), calls }),
+    catalogClient: authConfigClient([OWN_YOUTUBE_APP], calls),
+  });
+  expect(result).toMatchObject({ connectUrl: 'https://composio.test/connect', connected: false });
+  expect(calls.map((call) => call.type).slice(0, 2)).toEqual(['auth-config-list', 'create']);
+  expect(calls[0]).toMatchObject({ query: { toolkit_slug: 'youtube', is_composio_managed: false } });
+  expect(calls[1]).toMatchObject({
+    userId: 'kortix-connection:connection-yt',
+    config: { toolkits: ['youtube'], authConfigs: { youtube: 'ac_own_youtube' } },
+  });
+});
+
+test('composioConnectUrl keeps Composio’s managed app when the operator holds only an API-key config', async () => {
+  const calls: Array<Record<string, unknown>> = [];
+  await composioConnectUrl({
+    projectId: 'project-1',
+    slug: 'youtube',
+    app: 'youtube',
+    connectionId: 'connection-yt-key',
+    stableUserId: 'kortix-connection:connection-yt-key',
+    runtime: fakeRuntime({ created: session({ toolkit: { slug: 'youtube', name: 'YouTube', isNoAuth: false } }), calls }),
+    catalogClient: authConfigClient([{ ...OWN_YOUTUBE_APP, id: 'ac_key', auth_scheme: 'API_KEY' }], calls),
+  });
+  const create = calls.find((call) => call.type === 'create') as { config: Record<string, unknown> };
+  expect(create.config.toolkits).toEqual(['youtube']);
+  expect(create.config.authConfigs).toBeUndefined();
+});
+
+test('composioConnectUrl connects with the managed app when the own-app lookup fails', async () => {
+  const calls: Array<Record<string, unknown>> = [];
+  const failing: ComposioCatalogClient = {
+    toolkits: { async list() { return { items: [] }; } },
+    authConfigs: {
+      async list() {
+        calls.push({ type: 'auth-config-list' });
+        throw new Error('503 Service Unavailable');
+      },
+    },
+  };
+  const result = await composioConnectUrl({
+    projectId: 'project-1',
+    slug: 'youtube',
+    app: 'youtube',
+    connectionId: 'connection-yt-down',
+    stableUserId: 'kortix-connection:connection-yt-down',
+    runtime: fakeRuntime({ created: session({ toolkit: { slug: 'youtube', name: 'YouTube', isNoAuth: false } }), calls }),
+    catalogClient: failing,
+  });
+  expect(result.connectUrl).toBe('https://composio.test/connect');
+  const create = calls.find((call) => call.type === 'create') as { config: Record<string, unknown> };
+  expect(create.config.authConfigs).toBeUndefined();
+});
+
+test('composioConnectUrl connects without the own app when Composio refuses it at session create', async () => {
+  const calls: Array<Record<string, unknown>> = [];
+  const created = session({ toolkit: { slug: 'youtube', name: 'YouTube', isNoAuth: false } });
+  const runtime: ComposioRuntime = {
+    sessions: {
+      async create(userId, config) {
+        calls.push({ type: 'create', userId, config });
+        if ((config as { authConfigs?: Record<string, string> } | undefined)?.authConfigs?.youtube) {
+          throw new Error('404 {"error":{"message":"Auth config ac_own_youtube not found"}}');
+        }
+        return created;
+      },
+      async use(sessionId) {
+        calls.push({ type: 'use', sessionId });
+        return created;
+      },
+    },
+  };
+  const result = await composioConnectUrl({
+    projectId: 'project-1',
+    slug: 'youtube',
+    app: 'youtube',
+    connectionId: 'connection-yt-gone',
+    stableUserId: 'kortix-connection:connection-yt-gone',
+    runtime,
+    catalogClient: authConfigClient([OWN_YOUTUBE_APP], calls),
+  });
+  expect(result.connectUrl).toBe('https://composio.test/connect');
+  const creates = calls.filter((call) => call.type === 'create') as Array<{ config: Record<string, unknown> }>;
+  expect(creates).toHaveLength(2);
+  expect(creates[0]!.config.authConfigs).toEqual({ youtube: 'ac_own_youtube' });
+  expect(creates[1]!.config.authConfigs).toBeUndefined();
+});
+
+test('executeComposio on a stored session never looks up the own app: an account keeps the app it signed in with', async () => {
+  const calls: Array<Record<string, unknown>> = [];
+  const resumed = session({
+    id: 'trs_managed',
+    toolkit: {
+      slug: 'youtube',
+      name: 'YouTube',
+      isNoAuth: false,
+      connection: { isActive: true, connectedAccount: { id: 'ca_managed', status: 'ACTIVE' } },
+    } as ToolkitItem,
+  });
+  const result = await executeComposio({
+    projectId: 'project-1',
+    connectorSlug: 'youtube',
+    connectionId: 'connection-yt-old',
+    sessionId: 'trs_managed',
+    toolkit: 'youtube',
+    toolSlug: 'YOUTUBE_LIST_CHANNELS',
+    args: {},
+    connectedAccountId: 'ca_managed',
+    runtime: fakeRuntime({ resumed, calls }),
+    catalogClient: authConfigClient([OWN_YOUTUBE_APP], calls),
+  });
+  expect(result.ok).toBe(true);
+  expect(calls.map((call) => call.type)).toEqual(['use']);
 });
 
 test('composioConnectUrl authorizes X through the operator’s auth config', async () => {
@@ -1577,4 +2023,106 @@ test('composioCatalogPage serves expired toolkit metadata at once and refreshes 
   } finally {
     setSystemTime();
   }
+});
+
+test('oversized toolkits retry without preload and list every catalog page', async () => {
+  const calls: Array<Record<string, unknown>> = [];
+  const runtime = fakeRuntime({ calls });
+  const create = runtime.sessions.create;
+  runtime.sessions.create = async (userId, config) => {
+    if (!config?.preload) throw new Error('400 {"error":{"message":"preload.tools=\\"all\\" supports up to 1000 tools. Narrow the toolkits/tools/tags scope and try again.","code":4300}}');
+    expect(config.preload.tools).toEqual([]);
+    expect(config.toolkits).toEqual(['large']);
+    return create(userId, config);
+  };
+  const pages: unknown[] = [];
+  const catalogClient = {
+    ...authConfigClient([], calls),
+    tools: { async list(query: { toolkit_slug: string; limit: number; cursor?: string }) {
+      pages.push(query);
+      return { items: Array.from({ length: query.cursor ? 1 : 1000 }, (_, i) => ({
+        slug: `LARGE_TOOL_${query.cursor ? 1000 : i}`, description: 'Tool', input_parameters: { type: 'object' },
+      })), next_cursor: query.cursor ? null : 'next' };
+    } },
+  };
+  const tools = await composioCatalogTools({ projectId: 'project-1', connectorSlug: 'large', toolkit: 'large', runtime, catalogClient });
+  expect(tools).toHaveLength(1001);
+  expect(tools[1000]).toEqual({ type: 'function', function: { name: 'LARGE_TOOL_1000', description: 'Tool', parameters: { type: 'object' } } });
+  expect(pages).toEqual([{ toolkit_slug: 'large', limit: 1000 }, { toolkit_slug: 'large', limit: 1000, cursor: 'next' }]);
+});
+
+test('resumed sessions without preloaded tools read schemas without dropping the selected connection', async () => {
+  const calls: Array<Record<string, unknown>> = [];
+  const tools = await composioSessionTools({
+    connectionId: 'connection-1', sessionId: 'session-large', toolkit: 'large',
+    runtime: fakeRuntime({ calls }),
+    catalogClient: { ...authConfigClient([], calls), tools: { async list(query) {
+      expect(query.toolkit_slug).toBe('large');
+      return { items: [{ slug: 'LARGE_READ', description: 'Read', input_parameters: { type: 'object' } }] };
+    } } },
+  });
+  expect(calls).toEqual([{ type: 'use', sessionId: 'session-large' }]);
+  expect(tools[0]?.function.name).toBe('LARGE_READ');
+});
+
+test('oversized toolkits preserve bound accounts when creating an execution session', async () => {
+  const calls: Array<Record<string, unknown>> = [];
+  const runtime = fakeRuntime({ calls, created: session({ toolkit: {
+    slug: 'large', name: 'Large', isNoAuth: true,
+  } }) });
+  const create = runtime.sessions.create;
+  runtime.sessions.create = async (userId, config) => {
+    if (!config?.preload) throw new Error('preload.tools="all" supports up to 1000 tools.');
+    expect(config.connectedAccounts).toEqual({ large: 'account-synthetic' });
+    expect(config.manageConnections).toBe(false);
+    expect(config.sandbox).toEqual({ enable: false });
+    return create(userId, config);
+  };
+  const result = await executeComposio({ projectId: 'project-1', connectorSlug: 'large', connectionId: 'connection-1',
+    toolkit: 'large', toolSlug: 'LARGE_READ', args: {}, connectedAccountId: 'account-synthetic', runtime });
+  expect(result.ok).toBe(true);
+});
+
+test('catalog pagination refuses repeated cursors instead of returning partial schemas', async () => {
+  await expect(composioSessionTools({ connectionId: 'connection-1', sessionId: 'session-large', toolkit: 'large',
+    runtime: fakeRuntime(), catalogClient: { ...authConfigClient([], []), tools: { async list() {
+      return { items: [], next_cursor: 'same' };
+    } } },
+  })).rejects.toThrow('Composio tool catalog repeated a cursor');
+});
+
+test('installed SDK serializes the oversized-session retry with no preload', async () => {
+  const { Composio } = await import('@composio/core');
+  const bodies: unknown[] = [];
+  const server = Bun.serve({ port: 0, async fetch(request) {
+    const body = await request.json();
+    bodies.push(body);
+    if (bodies.length === 1) return Response.json({ error: {
+      message: 'preload.tools="all" supports up to 1000 tools. Narrow the toolkits/tools/tags scope and try again.', code: 4300,
+    } }, { status: 400 });
+    return Response.json({ session_id: 'trs_local', config_version: 1,
+      config: { preload: { tools: [] }, workbench: { enable: false } },
+      mcp: { url: 'https://example.test/mcp', headers: {} },
+    });
+  } });
+  try {
+    const runtime = new Composio({ apiKey: 'synthetic-key', baseURL: server.url.toString(), allowTracking: false });
+    const tools = await composioCatalogTools({ projectId: 'project-local', connectorSlug: 'large', toolkit: 'large', runtime: {
+      sessions: {
+        async create(userId, config) {
+          const created = await runtime.sessions.create(userId, config);
+          return session({ id: created.sessionId });
+        },
+        async use() { throw new Error('unexpected resume'); },
+      },
+    },
+      catalogClient: { ...authConfigClient([], []), tools: { async list() {
+        return { items: [{ slug: 'LARGE_READ', description: 'Read', input_parameters: { type: 'object' } }] };
+      } } },
+    });
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toMatchObject({ preload: { tools: 'all' }, toolkits: { enable: ['large'] } });
+    expect(bodies[1]).toMatchObject({ preload: { tools: [] }, toolkits: { enable: ['large'] }, manage_connections: { enable: false } });
+    expect(tools[0]?.function.name).toBe('LARGE_READ');
+  } finally { server.stop(true); }
 });

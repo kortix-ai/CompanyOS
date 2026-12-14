@@ -15,9 +15,10 @@ import { applyAdminOverride } from '../../billing/services/account-write-owner';
 import { invalidateAccountBilling } from '../../billing/services/billing-cache';
 import { notifySales } from '../../billing/services/enterprise-sales';
 import { enterpriseStateOf } from '../../billing/services/resolve-billing';
-import { isPlatformAdmin } from '../../shared/platform-roles';
+import { platformAdminStanding } from '../../middleware/require-admin';
 import { iamRouter, AccountIdParam } from './app';
 import { auditIam } from './http-helpers';
+import { accountIdParam } from '../../shared/route-params';
 
 const DemoState = z
   .object({
@@ -35,7 +36,10 @@ export function registerIamEnterpriseDemoRoutes(): void {
   iamRouter.openapi(
     createRoute({
       method: 'get',
-      path: '/{accountId}/iam/enterprise-demo',
+      path: '/{workspaceId}/iam/enterprise-demo',
+      operationId: 'iam.enterprise_demo.get',
+      'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'Get the Enterprise demo and Enterprise state',
       ...auth,
@@ -46,7 +50,7 @@ export function registerIamEnterpriseDemoRoutes(): void {
       },
     }),
     async (c) => {
-      const { accountId } = c.req.valid('param');
+      const accountId = accountIdParam(c);
       await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.ACCOUNT_READ);
       return c.json(await stateOf(accountId), 200);
     },
@@ -55,7 +59,10 @@ export function registerIamEnterpriseDemoRoutes(): void {
   iamRouter.openapi(
     createRoute({
       method: 'put',
-      path: '/{accountId}/iam/enterprise-demo',
+      path: '/{workspaceId}/iam/enterprise-demo',
+      operationId: 'iam.enterprise_demo.set',
+      'x-kortix-action': ACCOUNT_ACTIONS.BILLING_WRITE,
+      'x-kortix-exposure': 'human',
       tags: ['iam'],
       summary: 'Turn the Enterprise demo on or off (owners and admins)',
       ...auth,
@@ -69,12 +76,14 @@ export function registerIamEnterpriseDemoRoutes(): void {
       },
     }),
     async (c) => {
-      const { accountId } = c.req.valid('param');
+      const accountId = accountIdParam(c);
       const { enabled } = c.req.valid('json');
-      const userId = c.get('userId') as string;
+      const userId = c.get('userId');
       // A platform admin switches any account (support, or withdrawing a
-      // demo); everyone else needs billing.write on this account.
-      if (!(await isPlatformAdmin(userId))) {
+      // demo); everyone else needs billing.write on this account. The admin
+      // power needs a session that passed TOTP; without it the caller is
+      // judged like everyone else (CASA ASVS 3.3.1).
+      if ((await platformAdminStanding(c)) !== 'verified') {
         await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.BILLING_WRITE);
       }
 
@@ -100,7 +109,7 @@ export function registerIamEnterpriseDemoRoutes(): void {
         await notifySales({
           accountId,
           signal: 'demo_on',
-          userEmail: (c.get('userEmail') as string | undefined) ?? null,
+          userEmail: c.get('userEmail'),
           enterprise: after.state,
         });
       }

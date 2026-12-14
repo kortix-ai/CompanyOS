@@ -1,13 +1,19 @@
-/** Catalogue browse routes: Discover (the Kortix catalog: Kortix apps, integrations.sh, Composio), easy-connect toolkits, Pipedream apps. */
+/** Catalogue browse routes: Discover (the Kortix catalog: Kortix apps, integrations.sh, Composio) and easy-connect toolkits. */
 import { withDirectIds, withDirectMcpUrls } from '../connect-direct-twins';
-import { CatalogInstallError, catalogInstallDraft, connectorIdentity, freeSlug, installedSlugs } from '../catalog-install';
+import { CatalogInstallError, CatalogInstallNeedsUrl, catalogInstallDraft, connectorIdentity, freeSlug, installedSlugs } from '../catalog-install';
+import { customSourceRefusal } from './custom-source';
 import { type ConnectorCatalogDetail, canonicalCatalogId } from '../connector-catalog';
 import { allowedSourceValidationResponse } from './admin';
 import { type OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { auth, errors, json } from '../../openapi';
+import { HELD_CHANGE_RESPONSE } from '../../projects/surface';
 import type { ConnectorRouterDeps } from '../router';
 import { OpaqueSchema, ProjectParam, featureNotSupportedResponse } from './shared';
+import { rethrowDatabaseError } from '../../shared/database-errors';
+import { workspaceIdParam } from '../../shared/route-params';
+import { requestConfigWriter } from '../../middleware/config-writer';
+import { KORTIX_AGENT_SLUGS, kortixAgentServiceForUrl } from '../kortix-agent/host';
 
 const OneClickParam = z.enum(['1', 'true', '0', 'false']).optional();
 const oneClickQuery = (c: { req: { query(name: string): string | undefined } }) =>
@@ -29,7 +35,10 @@ export function registerDiscoverRoutes(app: OpenAPIHono, deps: ConnectorRouterDe
   app.openapi(
     createRoute({
       method: 'get',
-      path: '/projects/{projectId}/discover/connectors',
+      path: '/projects/{workspaceId}/discover/connectors',
+      operationId: 'connectors.discover.list',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: 'Browse the connectors catalog',
       ...auth,
@@ -52,7 +61,7 @@ export function registerDiscoverRoutes(app: OpenAPIHono, deps: ConnectorRouterDe
       },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       if (!deps.listDiscoverConnectors) return c.json({ error: 'catalogue unavailable' }, 502);
@@ -73,6 +82,7 @@ export function registerDiscoverRoutes(app: OpenAPIHono, deps: ConnectorRouterDe
         ]);
         return c.json(withInstalledItems(page, profiles));
       } catch (error) {
+        rethrowDatabaseError(error);
         return c.json({ error: (error as Error).message || 'catalogue unavailable' }, 502);
       }
     },
@@ -84,7 +94,10 @@ export function registerDiscoverRoutes(app: OpenAPIHono, deps: ConnectorRouterDe
   app.openapi(
     createRoute({
       method: 'get',
-      path: '/projects/{projectId}/discover/sections',
+      path: '/projects/{workspaceId}/discover/sections',
+      operationId: 'connectors.discover.sections.list',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: 'Browse the connectors catalog by category',
       ...auth,
@@ -103,7 +116,7 @@ export function registerDiscoverRoutes(app: OpenAPIHono, deps: ConnectorRouterDe
       },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       if (!deps.listDiscoverSections) return c.json({ error: 'catalogue unavailable' }, 502);
@@ -129,6 +142,7 @@ export function registerDiscoverRoutes(app: OpenAPIHono, deps: ConnectorRouterDe
           sections: body.sections.map((section) => withInstalledItems(section, profiles)),
         });
       } catch (error) {
+        rethrowDatabaseError(error);
         return c.json({ error: (error as Error).message || 'catalogue unavailable' }, 502);
       }
     },
@@ -140,7 +154,10 @@ export function registerDiscoverDetailRoutes(app: OpenAPIHono, deps: ConnectorRo
   app.openapi(
     createRoute({
       method: 'get',
-      path: '/projects/{projectId}/discover/connectors/detail',
+      path: '/projects/{workspaceId}/discover/connectors/detail',
+      operationId: 'connectors.discover.get',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: 'Resolve the ways to connect one catalog app',
       ...auth,
@@ -154,7 +171,7 @@ export function registerDiscoverDetailRoutes(app: OpenAPIHono, deps: ConnectorRo
       },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       if (!deps.getDiscoverConnector) return c.json({ error: 'catalogue unavailable' }, 502);
@@ -165,6 +182,7 @@ export function registerDiscoverDetailRoutes(app: OpenAPIHono, deps: ConnectorRo
         ]);
         return c.json(withInstalledDetail(detail as ConnectorCatalogDetail, profiles));
       } catch (error) {
+        rethrowDatabaseError(error);
         const message = (error as Error).message || 'catalogue unavailable';
         return c.json({ error: message }, message === 'Connector not found' ? 404 : 502);
       }
@@ -177,6 +195,9 @@ const InstallBody = z.object({
   way: z.string().optional().openapi({ description: 'A variant id from the detail. Default: the recommended way.' }),
   name: z.string().optional().openapi({ description: 'Display name. Default: the app name.' }),
   slug: z.string().optional().openapi({ description: 'Slug in kortix.yaml. Default: from the name.' }),
+  url: z.string().optional().openapi({
+    description: 'The server URL of an MCP way the catalogue lists without one. From an agent session, a URL nobody approved yet answers 403 `custom_connector_needs_human` with `setup_url`.',
+  }),
   as_new_profile: z.boolean().optional().openapi({
     description: 'Add another profile of a way the project already has. Default: answer the existing profile (`existing: true`).',
   }),
@@ -187,7 +208,10 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
   app.openapi(
     createRoute({
       method: 'get',
-      path: '/projects/{projectId}/discover/connectors/tools',
+      path: '/projects/{workspaceId}/discover/connectors/tools',
+      operationId: 'connectors.discover.tools.list',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: 'List the tools one way to connect a catalogue app offers',
       ...auth,
@@ -202,7 +226,7 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
       responses: { 200: json(OpaqueSchema, 'Tools'), ...errors(403, 404, 502) },
     }),
     async (c: Context) => {
-      const projectId = c.req.param('projectId') ?? '';
+      const projectId = workspaceIdParam(c) ?? '';
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       if (!deps.getDiscoverConnector || !deps.discoverConnectorTools) return c.json({ error: 'catalogue unavailable' }, 502);
@@ -210,6 +234,7 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
       try {
         detail = (await visibleDetail(deps, projectId, c.req.query('id') ?? '')) as ConnectorCatalogDetail;
       } catch (error) {
+        rethrowDatabaseError(error);
         const message = (error as Error).message || 'catalogue unavailable';
         return c.json({ error: message }, message === 'Connector not found' ? 404 : 502);
       }
@@ -222,6 +247,7 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
         const tools = await deps.discoverConnectorTools(way);
         return c.json({ way: { id: way.id, kind: way.kind, name: way.name }, ...tools });
       } catch (error) {
+        rethrowDatabaseError(error);
         return c.json({ error: `could not read the tools: ${(error as Error).message}` }, 502);
       }
     },
@@ -231,7 +257,10 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
   app.openapi(
     createRoute({
       method: 'post',
-      path: '/projects/{projectId}/discover/install',
+      path: '/projects/{workspaceId}/discover/install',
+      operationId: 'connectors.discover.install',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: 'Install a catalogue app as a connector profile',
       description:
@@ -247,10 +276,10 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
           },
         },
       },
-      responses: { 200: json(OpaqueSchema, 'Installed'), ...errors(400, 403, 404, 409, 501, 502) },
+      responses: { 200: json(OpaqueSchema, 'Installed'), ...HELD_CHANGE_RESPONSE, ...errors(400, 403, 404, 409, 422, 501, 502, 503) },
     }),
     async (c: Context) => {
-      const projectId = c.req.param('projectId') ?? '';
+      const projectId = workspaceIdParam(c) ?? '';
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       if (!deps.getDiscoverConnector || !deps.createConnector) return featureNotSupportedResponse(c, 'connector_create');
@@ -261,6 +290,7 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
       try {
         detail = (await visibleDetail(deps, projectId, body.id)) as ConnectorCatalogDetail;
       } catch (error) {
+        rethrowDatabaseError(error);
         const message = (error as Error).message || 'catalogue unavailable';
         return c.json({ error: message }, message === 'Connector not found' ? 404 : 502);
       }
@@ -268,18 +298,35 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
       try {
         built = catalogInstallDraft(detail, body);
       } catch (error) {
+        if (error instanceof CatalogInstallNeedsUrl) {
+          // Not a refusal: the person who has the URL adds it, from the CLI
+          // with --url or on the page setup_url opens.
+          return c.json(
+            {
+              error: error.message,
+              code: 'connector_needs_url',
+              way: { id: error.way.id, kind: error.way.kind, name: error.way.name },
+              docs: error.way.docs,
+              setup_url:
+                deps.customConnectorSetupUrl?.(projectId, { provider: 'mcp', name: body.name?.trim() || error.appName }) ?? null,
+            },
+            409,
+          );
+        }
         if (error instanceof CatalogInstallError) return c.json({ error: error.message }, 400);
         throw error;
       }
       const { draft, way } = built;
+      if (body.url) {
+        const refused = await customSourceRefusal(c, deps, projectId, draft);
+        if (refused) return c.json(refused, 403);
+      }
       const summary = {
         name: draft.name,
         provider: draft.provider,
         way: { id: way.id, kind: way.kind, name: way.name, oneClick: way.oneClick === true },
       };
-      // Composio and native Shopify sign each account in through a Connect link.
-      const connectLink = way.kind === 'composio' || draft.provider === 'shopify';
-      const signIn = connectLink || (way.kind === 'mcp' && way.oneClick === true);
+      const signIn = way.kind === 'composio' || (way.kind === 'mcp' && way.oneClick === true);
       // The way is already a profile: answer it, before any network probe.
       const profiles = (await deps.listConnectorIdentities?.(projectId)) ?? [];
       const identity = connectorIdentity(draft);
@@ -301,7 +348,7 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
           ...summary,
           next,
           ...(next === 'fix' && view?.state_reason ? { error: view.state_reason } : {}),
-        });
+        }, 200);
       }
       if (body.as_new_profile === true && !body.slug) {
         draft.slug = freeSlug(String(draft.slug), profiles.map((p) => p.slug));
@@ -309,7 +356,7 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
       try {
         // Best effort, as on the web: a server that cannot be probed now still
         // installs, and its sign-in or credential is set on the profile later.
-        if (!connectLink && !draft.auth && deps.discoverConnectorAuth) {
+        if (way.kind !== 'composio' && !draft.auth && deps.discoverConnectorAuth) {
           const discovery = await deps.discoverConnectorAuth(projectId, draft).catch((err: unknown) => {
             if (allowedSourceValidationResponse(c, err)) throw err;
             return null;
@@ -317,10 +364,12 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
           if (discovery?.recommended) draft.auth = discovery.recommended;
         }
         const authType = (draft.auth as { type?: string } | undefined)?.type;
+        // Kortix mints the account of its own agent-identity servers at install: nothing to sign in to.
+        const minted = way.kind === 'mcp' && kortixAgentServiceForUrl(String(draft.url ?? '')) !== null;
         const next =
-          connectLink ? 'connect' : !authType || authType === 'none' ? 'ready' : signIn ? 'connect' : 'credential';
-        const result = await deps.createConnector(projectId, admin.accountId, draft, admin.userId);
-        if (!result.ok) return c.json(result.body ?? { error: result.error }, result.status as 400 | 403 | 409 | 502);
+          way.kind === 'composio' ? 'connect' : minted || !authType || authType === 'none' ? 'ready' : signIn ? 'connect' : 'credential';
+        const result = await deps.createConnector(projectId, admin.accountId, draft, admin.userId, requestConfigWriter(c, admin.accountId));
+        if (!result.ok) return c.json(result.body ?? { error: result.error }, result.status as 400 | 403 | 404 | 409 | 422 | 502 | 503);
         // A way that still needs a sign-in or a credential cannot list its tools
         // yet; its sync error is expected, and the next step stays that account.
         const syncError = next === 'ready' ? result.sync?.errors.find((e) => e.slug === draft.slug)?.error : undefined;
@@ -332,7 +381,7 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
           sync: result.sync,
           next: syncError ? 'fix' : next,
           ...(syncError ? { error: syncError } : {}),
-        });
+        }, 200);
       } catch (err) {
         const validation = allowedSourceValidationResponse(c, err);
         if (validation) return c.json(await validation.json(), 400);
@@ -343,11 +392,29 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
 }
 
 /**
- * The Kortix apps a project cannot use yet: Email is behind its own flag
- * (`email_channel`). Hidden from the listings, and its detail answers 404.
+ * The Kortix apps a project cannot use yet: Email, Phone, Kortix Vault,
+ * Kortix Agentic Payments and Browser are behind their own flags
+ * (`email_channel`, `phone_channel`, `agent_vault`, `agent_payments`,
+ * `platinum_browser`), Discord
+ * needs the deployment's Kortix Discord application. Hidden from the listings,
+ * and its detail answers 404.
  */
 async function hiddenKortixApps(deps: ConnectorRouterDeps, projectId: string): Promise<Set<string>> {
-  return (await deps.featureFlagEnabled(projectId, 'email_channel')) ? new Set() : new Set(['native:email']);
+  const hidden = new Set<string>();
+  const [email, vault, phone, payments, browserAccounts] = await Promise.all([
+    deps.featureFlagEnabled(projectId, 'email_channel'),
+    deps.featureFlagEnabled(projectId, 'agent_vault'),
+    deps.featureFlagEnabled(projectId, 'phone_channel'),
+    deps.featureFlagEnabled(projectId, 'agent_payments'),
+    deps.featureFlagEnabled(projectId, 'platinum_browser'),
+  ]);
+  if (!email) hidden.add('native:email');
+  if (!phone) hidden.add('native:phone');
+  if (!vault) hidden.add(`kortix:${KORTIX_AGENT_SLUGS.vault}`);
+  if (!payments) hidden.add(`kortix:${KORTIX_AGENT_SLUGS.payments}`);
+  if (!browserAccounts) hidden.add(`kortix:${KORTIX_AGENT_SLUGS.browser}`);
+  if (deps.discordAvailable && !deps.discordAvailable()) hidden.add('native:discord');
+  return hidden;
 }
 
 /** The detail lookup, refusing a hidden app as unknown. */
@@ -388,7 +455,10 @@ export function registerConnectCatalogueRoutes(app: OpenAPIHono, deps: Connector
   app.openapi(
     createRoute({
       method: 'get',
-      path: '/projects/{projectId}/connect/toolkits',
+      path: '/projects/{workspaceId}/connect/toolkits',
+      operationId: 'connectors.connect.toolkits.list',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: 'Browse the configured easy-connect toolkit catalogue',
       ...auth,
@@ -404,7 +474,7 @@ export function registerConnectCatalogueRoutes(app: OpenAPIHono, deps: Connector
       responses: { 200: json(OpaqueSchema, 'Easy-connect toolkit page'), ...errors(403, 501) },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       if (!deps.listConnectToolkits) return featureNotSupportedResponse(c, 'connect_toolkits');
@@ -422,13 +492,16 @@ export function registerConnectCatalogueRoutes(app: OpenAPIHono, deps: Connector
   );
 
   // ── Admin: the easy-connect browse page, one request ─────────────────────
-  // The Composio counterpart of `/pipedream/sections`. Sections are grouped from
+  // Sections are grouped from
   // the complete catalogue, so each heading states its category's real size
   // instead of how many toolkits one loaded page happened to hold.
   app.openapi(
     createRoute({
       method: 'get',
-      path: '/projects/{projectId}/connect/sections',
+      path: '/projects/{workspaceId}/connect/sections',
+      operationId: 'connectors.connect.sections.list',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: 'Browse the easy-connect toolkit catalogue by category',
       ...auth,
@@ -445,7 +518,7 @@ export function registerConnectCatalogueRoutes(app: OpenAPIHono, deps: Connector
       },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       if (!deps.listConnectSections) return featureNotSupportedResponse(c, 'connect_toolkits');
@@ -461,93 +534,17 @@ export function registerConnectCatalogueRoutes(app: OpenAPIHono, deps: Connector
     },
   );
 
-  // ── Admin: legacy Pipedream app catalogue (rollback only) ────────────────
-  app.openapi(
-    createRoute({
-      method: 'get',
-      path: '/projects/{projectId}/pipedream/apps',
-      tags: ['connector'],
-      summary: 'Browse the Pipedream app catalogue',
-      ...auth,
-      request: {
-        params: ProjectParam,
-        query: z.object({
-          q: z.string().optional(),
-          /** A category key from the same response's `categories` facet. */
-          category: z.string().optional(),
-          cursor: z.string().optional(),
-          limit: z.coerce.number().int().positive().max(100).optional(),
-        }),
-      },
-      responses: {
-        200: json(OpaqueSchema, 'Pipedream apps page'),
-        ...errors(403, 501),
-      },
-    }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
-      const admin = await deps.resolveAdmin(c, projectId);
-      if (!admin) return c.json({ error: 'forbidden' }, 403);
-      if (!deps.listPipedreamApps) return featureNotSupportedResponse(c, 'pipedream_apps');
-      const limit = Number(c.req.query('limit'));
-      const result = await deps.listPipedreamApps({
-        q: c.req.query('q') || undefined,
-        category: c.req.query('category') || undefined,
-        cursor: c.req.query('cursor') || undefined,
-        ...(Number.isFinite(limit) && limit > 0 ? { limit } : {}),
-      });
-      return c.json(result);
-    },
-  );
-
-  // ── Admin: the browse page, one request ──────────────────────────────────
-  // A fixed top slice of each of the largest categories. Exists so the
-  // Discovery sections are a complete, stable view of each category instead of
-  // a bucketing of whichever pages happened to have loaded — which is what made
-  // sections grow and reflow while the user was reading them.
-  app.openapi(
-    createRoute({
-      method: 'get',
-      path: '/projects/{projectId}/pipedream/sections',
-      tags: ['connector'],
-      summary: 'Browse the Pipedream catalogue by category',
-      ...auth,
-      request: {
-        params: ProjectParam,
-        query: z.object({
-          perCategory: z.coerce.number().int().positive().max(24).optional(),
-          maxCategories: z.coerce.number().int().positive().max(40).optional(),
-        }),
-      },
-      responses: {
-        200: json(OpaqueSchema, 'Pipedream catalogue sections'),
-        ...errors(403, 501),
-      },
-    }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
-      const admin = await deps.resolveAdmin(c, projectId);
-      if (!admin) return c.json({ error: 'forbidden' }, 403);
-      if (!deps.listPipedreamSections) return featureNotSupportedResponse(c, 'pipedream_apps');
-      const perCategory = Number(c.req.query('perCategory'));
-      const maxCategories = Number(c.req.query('maxCategories'));
-      const result = await deps.listPipedreamSections({
-        ...(Number.isFinite(perCategory) && perCategory > 0 ? { perCategory } : {}),
-        ...(Number.isFinite(maxCategories) && maxCategories > 0 ? { maxCategories } : {}),
-      });
-      return c.json(result);
-    },
-  );
-
-  // ── Whether easy-connect (Pipedream) is configured on this deployment ─────
+  // ── Whether easy-connect (Composio) is configured on this deployment ──────
   // Deployment-global capability flag (no project context) so the UI can hide or
   // disable the "Easy Connect" surface up front instead of letting the user open
-  // it and hit a 501. `listPipedreamApps` is only wired when pipedreamConfigured(),
-  // so its presence is an exact proxy.
+  // it and hit a 501.
   app.openapi(
     createRoute({
       method: 'get',
       path: '/connect-status',
+      operationId: 'connectors.connect.status.get',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: 'Whether an easy-connect provider is configured on this deployment',
       ...auth,
@@ -566,10 +563,7 @@ export function registerConnectCatalogueRoutes(app: OpenAPIHono, deps: Connector
     async (c: any) => {
       const result = deps.connectStatus
         ? await deps.connectStatus()
-        : {
-            configured: !!deps.listPipedreamApps,
-            provider: deps.listPipedreamApps ? 'pipedream' : null,
-          };
+        : { configured: false, provider: null, providers: [] };
       return c.json(result);
     },
   );

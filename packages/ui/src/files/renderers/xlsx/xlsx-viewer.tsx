@@ -16,17 +16,17 @@ import {
   type XlsxViewerController,
 } from '@extend-ai/react-xlsx';
 import {
-  CaretLeftIcon as ChevronLeft,
-  CaretRightIcon as ChevronRight,
   MinusCircleIcon as CircleMinus,
   PlusCircleIcon as CirclePlus,
   DotsThreeIcon as Ellipsis,
-  MagnifyingGlassIcon as Search,
+  FloppyDiskIcon as Save,
   UploadIcon as Upload,
 } from '@phosphor-icons/react';
 import * as React from 'react';
 import { createPortal } from 'react-dom';
+import { floatingZ, useDialogDepth } from '../../../lib/z-stack';
 
+import { downloadBlob } from '../../../internal/lib/utils/download';
 import { Button } from '../../../primitives/button';
 import {
   DropdownMenu,
@@ -36,8 +36,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '../../../primitives/dropdown-menu';
-import { Input } from '../../../primitives/input';
-import { Popover, PopoverContent, PopoverTrigger } from '../../../primitives/popover';
+import { ViewerFind } from '../shared/viewer-find';
 import { Separator } from '../../../primitives/separator';
 import { Tabs, TabsList, TabsTrigger } from '../../../primitives/tabs';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../../primitives/tooltip';
@@ -73,7 +72,6 @@ if (typeof window !== 'undefined') {
 }
 
 const XLSX_LOADING_INDICATOR_DELAY_MS = 300;
-const XLSX_DROPDOWN_Z_INDEX_CLASS = 'z-40';
 const XLSX_SEARCH_BATCH_ROW_COUNT = 500;
 const XLSX_GRID_HEADER_HEIGHT = 24;
 const XLSX_GRID_ROW_HEADER_WIDTH = 40;
@@ -115,17 +113,21 @@ type XlsxBatchRow = {
   index?: unknown;
 };
 
-function formatWorkbookName(fileName: string | undefined, url: string) {
-  if (fileName?.trim()) return fileName;
-
-  const pathname = url.split('?')[0] ?? '';
-  const rawName = pathname.split('/').pop() ?? 'workbook.xlsx';
-
-  try {
-    return decodeURIComponent(rawName);
-  } catch {
-    return rawName;
+/** The workbook Blob's own identity: the same object keeps one id, a fresh
+ *  read (an edited file, a refetch) gets the next one, so per-workbook state
+ *  (search, sheet tabs, zoom) resets exactly when the bytes change — the same
+ *  remount-on-change the blob URL gave this identity before the workbook
+ *  arrived as a Blob instead of a URL. */
+const workbookIds = new WeakMap<Blob, number>();
+let nextWorkbookId = 1;
+function workbookIdentity(blob: Blob | null | undefined): string {
+  if (!blob) return 'empty';
+  let id = workbookIds.get(blob);
+  if (id === undefined) {
+    id = nextWorkbookId++;
+    workbookIds.set(blob, id);
   }
+  return `blob-${id}`;
 }
 
 function ensureWorkbookExtension(fileName: string) {
@@ -142,16 +144,7 @@ function downloadWorkbookBuffer(buffer: ArrayBuffer, fileName: string) {
       ? 'application/vnd.ms-excel'
       : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-
-  anchor.href = url;
-  anchor.download = resolvedFileName;
-  anchor.rel = 'noopener';
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  downloadBlob(blob, resolvedFileName);
 }
 
 function normalizeSearchText(value: unknown) {
@@ -502,14 +495,14 @@ function WorkbookFileActionsMenu({
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           className="transition-transform active:scale-[0.96]"
           aria-label={tI18nComplete.raw('text456a5556852f')}
         >
           <Ellipsis className="size-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className={cn('w-52', XLSX_DROPDOWN_Z_INDEX_CLASS)}>
+      <DropdownMenuContent align="end" className="w-52">
         <DropdownMenuItem onClick={onUploadClick}>
           <Upload className="size-4" />
           {tI18nComplete.raw('text865e89de78d9')}
@@ -536,14 +529,14 @@ export function WorkbookTableHeaderMenu({
           {...triggerProps}
           type="button"
           variant="ghost"
-          size="icon-sm"
-          className={cn('size-6 rounded-sm', triggerProps.className)}
+          size="icon"
+          className={cn('rounded-md', triggerProps.className)}
           aria-label={tI18nComplete.raw('text0fdefeed5773')}
         >
           {triggerIcon ? triggerIcon : <Ellipsis className="size-3.5" />}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className={cn('w-40', XLSX_DROPDOWN_Z_INDEX_CLASS)}>
+      <DropdownMenuContent align="end" className="w-40">
         <DropdownMenuRadioGroup
           value={direction ?? ''}
           onValueChange={(value) => {
@@ -584,11 +577,13 @@ function WorkbookSearchPopover({
     (query: string) => findXlsxSearchResults(controllerRef.current, query),
     [],
   );
-  const clearSelection = React.useCallback(() => controller.clearSelection(), [controller]);
+  const clearSelection = React.useCallback(() => {
+    controller.clearSelection();
+    if (controller.readOnly === false) controller.clearHighlightedRanges();
+  }, [controller]);
   const {
     searchDraft,
     setSearchDraft,
-    searchQuery,
     searchResults,
     activeResultIndex,
     isSearching,
@@ -603,14 +598,6 @@ function WorkbookSearchPopover({
     : '';
   const controlsDisabled =
     controller.isLoading || Boolean(controller.error) || !controller.sheets.length;
-  const hasActiveQuery = Boolean(searchQuery.trim());
-  const resultLabel = isSearching
-    ? 'Searching'
-    : !hasActiveQuery
-      ? 'No search'
-      : searchResults.length
-        ? `${activeResultIndex + 1} / ${searchResults.length}`
-        : 'No results';
 
   React.useEffect(() => {
     if (!activeResult) return;
@@ -624,16 +611,22 @@ function WorkbookSearchPopover({
     if (appliedResultKeyRef.current === activeResultKey) return;
     appliedResultKeyRef.current = activeResultKey;
     controller.selectCell(activeResult.cell);
+    // An editable grid is Extend's DOM grid, whose rows are not the sheet's pixel heights: Extend reveals the hit.
+    if (controller.readOnly === false) {
+      controller.highlightRanges(cellAddressToA1(activeResult.cell));
+      return;
+    }
 
-    const frame = window.requestAnimationFrame(() => {
+    // Not cancelled on cleanup: the selection changes the controller, which runs this effect again before the
+    // frame. A newer result applied by then wins instead.
+    window.requestAnimationFrame(() => {
+      if (appliedResultKeyRef.current !== activeResultKey) return;
       scrollXlsxCellIntoView({
         controller,
         result: activeResult,
         viewport: viewportRef.current,
       });
     });
-
-    return () => window.cancelAnimationFrame(frame);
   }, [
     activeResult,
     activeResultKey,
@@ -644,91 +637,22 @@ function WorkbookSearchPopover({
   ]);
 
   return (
-    <Popover>
-      <ToolbarTooltip label={tI18nComplete.raw('text6b11523da566')}>
-        <PopoverTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="transition-transform active:scale-[0.96]"
-            aria-label={tI18nComplete.raw('text6b11523da566')}
-            disabled={controlsDisabled}
-          >
-            <Search className="size-4" />
-          </Button>
-        </PopoverTrigger>
-      </ToolbarTooltip>
-      <PopoverContent align="end" className="w-72">
-        <div className="space-y-3">
-          <Input
-            placeholder={tI18nComplete.raw('text6b11523da566')}
-            value={searchDraft}
-            onChange={(event) => setSearchDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter') return;
-
-              event.preventDefault();
-              if (event.shiftKey && searchResults.length) {
-                goToRelativeResult(-1);
-              } else if (searchResults.length) {
-                goToRelativeResult(1);
-              } else if (searchDraft.trim()) {
-                runSearch(searchDraft);
-              }
-            }}
-          />
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-muted-foreground min-w-0 text-xs tabular-nums">
-              <div className="truncate">
-                {searchResults.length ? (
-                  <>
-                    <span className="text-primary">{activeResultIndex + 1}</span>
-                    {` / ${searchResults.length}`}
-                  </>
-                ) : (
-                  resultLabel
-                )}
-              </div>
-              {activeResult ? (
-                <div className="mt-0.5 truncate">
-                  {activeResult.sheetName}!{cellAddressToA1(activeResult.cell)}
-                </div>
-              ) : null}
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
-              <Button
-                type="button"
-                variant="outline"
-                size="icon-sm"
-                className="transition-transform active:scale-[0.96]"
-                aria-label={tI18nComplete.raw('text965bc32426d7')}
-                disabled={isSearching || searchResults.length === 0}
-                onClick={() => goToRelativeResult(-1)}
-              >
-                <ChevronLeft className="size-4" />
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon-sm"
-                className="transition-transform active:scale-[0.96]"
-                aria-label={tI18nComplete.raw('textbf56a193cb9f')}
-                disabled={isSearching || searchResults.length === 0}
-                onClick={() => goToRelativeResult(1)}
-              >
-                <ChevronRight className="size-4" />
-              </Button>
-            </div>
-          </div>
-          <div className="flex justify-end">
-            <Button type="button" variant="outline" size="sm" onClick={clearSearch}>
-              {tI18nComplete.raw('text83b12c2216ef')}
-            </Button>
-          </div>
-        </div>
-      </PopoverContent>
-    </Popover>
+    <ViewerFind
+      label={tI18nComplete.raw('text6b11523da566')}
+      draft={searchDraft}
+      onDraftChange={(event) => setSearchDraft(event.target.value)}
+      onEnter={(backwards) => {
+        if (searchResults.length) goToRelativeResult(backwards ? -1 : 1);
+        else if (searchDraft.trim()) runSearch(searchDraft);
+      }}
+      onClear={clearSearch}
+      total={searchResults.length}
+      activeIndex={activeResultIndex}
+      busy={isSearching}
+      detail={activeResult ? `${activeResult.sheetName}!${cellAddressToA1(activeResult.cell)}` : null}
+      onStep={goToRelativeResult}
+      disabled={controlsDisabled}
+    />
   );
 }
 
@@ -766,7 +690,7 @@ function WorkbookToolbar({
   }, [setZoomScale, workbookIdentity]);
 
   return (
-    <div className="bg-background flex min-h-12 flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
+    <div data-viewer-toolbar="" className="bg-background flex min-h-12 flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
       <ViewerFileName fileName={fileName} fallback="Excel" />
       <TooltipProvider>
         <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
@@ -775,7 +699,7 @@ function WorkbookToolbar({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 className="transition-transform active:scale-[0.96]"
                 disabled={!canZoomOut}
                 aria-label={tI18nComplete.raw('textbc7b631a689b')}
@@ -790,7 +714,7 @@ function WorkbookToolbar({
               modal={false}
             >
               <SelectTrigger
-                size="sm"
+                size="md"
                 className="w-[84px] min-w-[84px] tabular-nums"
                 aria-label={tI18nComplete.raw('text3926ced4e6c4')}
               >
@@ -799,7 +723,6 @@ function WorkbookToolbar({
               <SelectContent
                 align="end"
                 alignItemWithTrigger={false}
-                className={XLSX_DROPDOWN_Z_INDEX_CLASS}
               >
                 {ZOOM_OPTIONS.map((value) => (
                   <SelectItem key={value} value={value.toString()}>
@@ -812,7 +735,7 @@ function WorkbookToolbar({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 className="transition-transform active:scale-[0.96]"
                 disabled={!canZoomIn}
                 aria-label={tI18nComplete.raw('text0e47f09a748f')}
@@ -858,7 +781,7 @@ function WorkbookStandaloneToolbar({
   toolbarActions?: React.ReactNode;
 }) {
   return (
-    <div className="bg-background flex min-h-12 flex-wrap items-center justify-end gap-2 border-b px-3 py-2">
+    <div data-viewer-toolbar="" className="bg-background flex min-h-12 flex-wrap items-center justify-end gap-2 border-b px-3 py-2">
       <TooltipProvider>
         <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
           {toolbarActions ? <>{toolbarActions}</> : null}
@@ -915,6 +838,9 @@ const WorkbookSheetTabsInner = React.memo(function WorkbookSheetTabsInner({
   sheets,
   workbookIdentity,
 }: WorkbookSheetTabsInnerProps) {
+  // The hover preview is portaled to <body>: on the floating scale, so it shows
+  // above the file preview dialog this viewer often sits in (a fixed z-40 drew under it).
+  const floatingDepth = useDialogDepth();
   const [visiblePreviewIndex, setVisiblePreviewIndex] = React.useState<number | null>(null);
   const [previewPosition, setPreviewPosition] = React.useState({
     left: 0,
@@ -1104,7 +1030,7 @@ const WorkbookSheetTabsInner = React.memo(function WorkbookSheetTabsInner({
                   }}
                   value={String(index)}
                   size="xs"
-                  className="max-w-48 flex-none rounded-md"
+                  className="max-w-48 flex-none rounded-lg"
                   onMouseEnter={() => handleItemEnter(index)}
                 >
                   <span className="truncate">{sheet.name}</span>
@@ -1117,11 +1043,12 @@ const WorkbookSheetTabsInner = React.memo(function WorkbookSheetTabsInner({
       {typeof document !== 'undefined' && previewSheet && visiblePreviewIndex !== null && previewUrl
         ? createPortal(
             <div
-              className="bg-background/95 duration-fast pointer-events-none fixed z-40 translate-y-0 overflow-hidden rounded-lg border opacity-100 shadow-xl backdrop-blur-md transition-[opacity,transform]"
+              className="bg-background/95 duration-fast pointer-events-none fixed translate-y-0 overflow-hidden rounded-xl border opacity-100 shadow-md backdrop-blur-md transition-[opacity,transform]"
               style={{
                 left: previewPosition.left,
                 top: previewPosition.top,
                 width: previewWidth,
+                zIndex: floatingZ(floatingDepth),
               }}
             >
               <div className="bg-muted/60 relative aspect-[11/7] w-full overflow-hidden">
@@ -1143,6 +1070,7 @@ const WorkbookSheetTabsInner = React.memo(function WorkbookSheetTabsInner({
 
 export function XlsxWorkbookSurface({
   className,
+  editable = false,
   fileName,
   isDark,
   onDownload,
@@ -1157,6 +1085,8 @@ export function XlsxWorkbookSurface({
   workbookIdentity,
 }: {
   className?: string;
+  /** The grid takes edits; the controller must be editable too. */
+  editable?: boolean;
   fileName?: string;
   isDark: boolean;
   onDownload?: () => void;
@@ -1245,6 +1175,44 @@ export function XlsxWorkbookSurface({
     return () => window.removeEventListener('copy', handleCopy);
   }, [copySelection]);
 
+  const grid = (
+    <div className="bg-muted/20 min-h-0 flex-1">
+      <XlsxViewer
+        // The canvas grid paints the worker's read-only model; an editable workbook is the DOM grid, as in
+        // the Spreadsheet Artifact.
+        experimentalCanvas={!editable}
+        allowResizeInReadOnly
+        className="h-full min-h-0 min-w-0"
+        height="100%"
+        isDark={isDark}
+        readOnly={!editable}
+        rounded={false}
+        showDefaultToolbar={false}
+        showImages
+        fileTooLargeState={
+          <div className="grid h-full w-full min-w-full place-items-center p-6">
+            <div className="bg-background max-w-sm rounded-xl border p-4 text-sm">
+              <p className="font-medium">{tI18nComplete.raw('text8a2819cae213')}</p>
+              <p className="text-muted-foreground mt-1">
+                {tI18nComplete.raw('textd3821f7d63f3')}
+              </p>
+            </div>
+          </div>
+        }
+        loadingState={<ViewerLoadingSurface />}
+        // Extend's own scroller when editable: its cell editor takes focus only there, as in the
+        // Spreadsheet Artifact.
+        renderScroller={editable ? undefined : renderSearchableScroller}
+        errorState={
+          <div className="text-destructive grid h-full w-full min-w-full place-items-center p-6 text-sm">
+            {error?.message ?? tI18nComplete.raw('text8d75c18adecc')}
+          </div>
+        }
+        renderTableHeaderMenu={renderTableHeaderMenu}
+      />
+    </div>
+  );
+
   return (
     <div className={cn('bg-background flex h-[640px] min-h-0 flex-col overflow-hidden', className)}>
       {showToolbar ? (
@@ -1263,64 +1231,45 @@ export function XlsxWorkbookSurface({
         />
       ) : null}
       <div className="flex min-h-0 flex-1 flex-col">
-        <ViewerCopyMenu onCopy={copySelection}>
-          <div className="bg-muted/20 min-h-0 flex-1">
-            <XlsxViewer
-              experimentalCanvas
-              allowResizeInReadOnly
-              className="h-full min-h-0 min-w-0"
-              height="100%"
-              isDark={isDark}
-              readOnly
-              rounded={false}
-              showDefaultToolbar={false}
-              showImages
-              fileTooLargeState={
-                <div className="grid h-full w-full min-w-full place-items-center p-6">
-                  <div className="bg-background max-w-sm rounded-lg border p-4 text-sm">
-                    <p className="font-medium">{tI18nComplete.raw('text8a2819cae213')}</p>
-                    <p className="text-muted-foreground mt-1">
-                      {tI18nComplete.raw('textd3821f7d63f3')}
-                    </p>
-                  </div>
-                </div>
-              }
-              loadingState={<ViewerLoadingSurface />}
-              renderScroller={renderSearchableScroller}
-              errorState={
-                <div className="text-destructive grid h-full w-full min-w-full place-items-center p-6 text-sm">
-                  {error?.message ?? tI18nComplete.raw('text8d75c18adecc')}
-                </div>
-              }
-              renderTableHeaderMenu={renderTableHeaderMenu}
-            />
-          </div>
-        </ViewerCopyMenu>
+        {/* An editable grid is Extend's DOM grid, which has its own right-click menu (edit, rows, pivots). */}
+        {editable ? grid : <ViewerCopyMenu onCopy={copySelection}>{grid}</ViewerCopyMenu>}
         <WorkbookSheetTabs workbookIdentity={workbookIdentity} />
       </div>
     </div>
   );
 }
 
+/** Writes the edited workbook's `.xlsx` bytes over the file it was opened from. Rejects when nothing was saved. */
+export type XlsxSave = (bytes: Uint8Array<ArrayBuffer>) => Promise<unknown>;
+
 export function XlsxViewerPreview({
   className,
   fileName,
   isDark,
   onIsDarkChange,
+  onSave,
+  onUnsavedChange,
   showDownload = true,
   showToolbar = true,
   showUpload = true,
-  src,
+  workbook,
   toolbarActions,
 }: {
   className?: string;
   fileName?: string;
   isDark: boolean;
   onIsDarkChange: (isDark: boolean) => void;
+  /** Given: the grid edits (Extend's own cells, formulas, formatting and pivots) and Save (⌘S) hands the
+   *  workbook to it. Absent: read-only. */
+  onSave?: XlsxSave;
+  /** The grid holds edits Save has not written. */
+  onUnsavedChange?: (unsaved: boolean) => void;
   showDownload?: boolean;
   showToolbar?: boolean;
   showUpload?: boolean;
-  src?: string;
+  /** The workbook bytes. The parent owns the read (useBinaryBlob); the viewer
+   *  only decodes them. */
+  workbook?: Blob | null;
   toolbarActions?: React.ReactNode;
 }) {
   return (
@@ -1328,13 +1277,15 @@ export function XlsxViewerPreview({
       className={className}
       effectiveIsDark={isDark}
       fileName={fileName}
+      onSave={onSave}
+      onUnsavedChange={onUnsavedChange}
       setNightRenderEnabled={onIsDarkChange}
       shouldRenderNightMode
       showDownload={showDownload}
       showToolbar={showToolbar}
       showUpload={showUpload}
       toolbarActions={toolbarActions}
-      url={src}
+      workbook={workbook}
     />
   );
 }
@@ -1343,39 +1294,43 @@ function XlsxViewerContent({
   className,
   effectiveIsDark,
   fileName,
+  onSave,
+  onUnsavedChange,
   setNightRenderEnabled,
   shouldRenderNightMode,
   showDownload,
   showToolbar = true,
   showUpload,
   toolbarActions,
-  url,
+  workbook,
 }: {
   className?: string;
   effectiveIsDark: boolean;
   fileName?: string;
+  onSave?: XlsxSave;
+  onUnsavedChange?: (unsaved: boolean) => void;
   setNightRenderEnabled: (checked: boolean) => void;
   shouldRenderNightMode: boolean;
   showDownload: boolean;
   showToolbar?: boolean;
   showUpload: boolean;
   toolbarActions?: React.ReactNode;
-  url?: string;
+  workbook?: Blob | null;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [uploadedWorkbook, setUploadedWorkbook] = React.useState<UploadedWorkbook | null>(null);
   const sourceFileName = React.useMemo(
-    () => (url ? formatWorkbookName(fileName, url) : (fileName ?? 'workbook.xlsx')),
-    [fileName, url],
+    () => fileName?.trim() || 'workbook.xlsx',
+    [fileName],
   );
   const displayFileName = React.useMemo(
     () => uploadedWorkbook?.fileName ?? sourceFileName,
     [sourceFileName, uploadedWorkbook?.fileName],
   );
-  const workbookIdentity = React.useMemo(
-    () => uploadedWorkbook?.identity ?? `${url ?? 'empty'}::${displayFileName}`,
-    [displayFileName, uploadedWorkbook?.identity, url],
+  const identity = React.useMemo(
+    () => uploadedWorkbook?.identity ?? workbookIdentity(workbook),
+    [uploadedWorkbook?.identity, workbook],
   );
   const [workbookBuffer, setWorkbookBuffer] = React.useState<ArrayBuffer | null>(null);
   const [loadError, setLoadError] = React.useState<string>();
@@ -1386,12 +1341,12 @@ function XlsxViewerContent({
 
   React.useEffect(() => {
     let isCurrent = true;
-    if (url) {
+    if (workbook) {
       setUploadedWorkbook(null);
     }
 
     async function loadWorkbook(): Promise<void> {
-      if (!url) {
+      if (!workbook) {
         setWorkbookBuffer(null);
         setLoadError(undefined);
         return;
@@ -1401,12 +1356,7 @@ function XlsxViewerContent({
       setLoadError(undefined);
 
       try {
-        const response = await fetch(url);
-        if (!response.ok) {
-          throw new Error(`Failed to fetch XLSX (${response.status})`);
-        }
-
-        const nextWorkbookBuffer = await response.arrayBuffer();
+        const nextWorkbookBuffer = await workbook.arrayBuffer();
         if (!isCurrent) return;
 
         setWorkbookBuffer(nextWorkbookBuffer);
@@ -1422,7 +1372,7 @@ function XlsxViewerContent({
     return () => {
       isCurrent = false;
     };
-  }, [url]);
+  }, [workbook]);
 
   async function handleUpload(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -1441,9 +1391,9 @@ function XlsxViewerContent({
 
   const activeBuffer = uploadedWorkbook?.buffer ?? workbookBuffer;
   const activeFileName = uploadedWorkbook?.fileName ?? displayFileName;
-  const activeIdentity = workbookIdentity;
+  const activeIdentity = identity;
 
-  if (!url && !uploadedWorkbook) {
+  if (!workbook && !uploadedWorkbook) {
     return (
       <div
         className={cn('bg-background flex h-[640px] min-h-0 flex-col overflow-hidden', className)}
@@ -1461,7 +1411,7 @@ function XlsxViewerContent({
           toolbarActions={toolbarActions}
         />
         <div className="bg-muted/30 grid min-h-0 flex-1 place-items-center p-4">
-          <div className="bg-background max-w-md rounded-lg border p-4 text-center text-sm shadow-xs">
+          <div className="bg-background max-w-md rounded-xl border p-4 text-center text-sm shadow-xs">
             <p className="font-medium">{tI18nComplete.raw('text2e15b5a6e45a')}</p>
             <p className="text-muted-foreground mt-1">
               {tI18nComplete.raw('text27acc1f81d66')} <code>src</code>{' '}
@@ -1470,7 +1420,6 @@ function XlsxViewerContent({
             <Button
               type="button"
               variant="outline"
-              size="sm"
               className="mt-4"
               onClick={() => fileInputRef.current?.click()}
             >
@@ -1501,13 +1450,12 @@ function XlsxViewerContent({
           toolbarActions={toolbarActions}
         />
         <div className="bg-muted/30 grid min-h-0 flex-1 place-items-center p-4">
-          <div className="bg-background max-w-md rounded-lg border p-4 text-sm">
+          <div className="bg-background max-w-md rounded-xl border p-4 text-sm">
             <p className="font-medium">{tI18nComplete.raw('texte3190ee3d8a8')}</p>
             <p className="text-muted-foreground mt-1">{loadError}</p>
             <Button
               type="button"
               variant="outline"
-              size="sm"
               className="mt-4"
               onClick={() => fileInputRef.current?.click()}
             >
@@ -1552,11 +1500,16 @@ function XlsxViewerContent({
         onChange={handleUpload}
       />
       <XlsxWorkbookLoadedViewer
+        // New bytes (a save read back, a refresh) start a new grid: its saved revision restarts with them.
+        key={activeIdentity}
         className={className}
         fileName={activeFileName}
         isDark={effectiveIsDark}
         onDownload={() => downloadWorkbookBuffer(activeBuffer, activeFileName)}
         onIsDarkChange={setNightRenderEnabled}
+        // A workbook opened from this machine (Upload) is not the file: it never saves over it.
+        onSave={uploadedWorkbook ? undefined : onSave}
+        onUnsavedChange={onUnsavedChange}
         onUploadClick={() => fileInputRef.current?.click()}
         renderTableHeaderMenu={(props) => <WorkbookTableHeaderMenu {...props} />}
         showDownloadButton={showDownload}
@@ -1577,6 +1530,8 @@ function XlsxWorkbookLoadedViewer({
   isDark,
   onDownload,
   onIsDarkChange,
+  onSave,
+  onUnsavedChange,
   onUploadClick,
   renderTableHeaderMenu,
   showDownloadButton,
@@ -1592,6 +1547,8 @@ function XlsxWorkbookLoadedViewer({
   isDark: boolean;
   onDownload: () => void;
   onIsDarkChange: (checked: boolean) => void;
+  onSave?: XlsxSave;
+  onUnsavedChange?: (unsaved: boolean) => void;
   onUploadClick: () => void;
   renderTableHeaderMenu: (props: XlsxTableHeaderMenuRenderProps) => React.ReactNode;
   showDownloadButton: boolean;
@@ -1602,6 +1559,7 @@ function XlsxWorkbookLoadedViewer({
   workbookBuffer: ArrayBuffer;
   workbookIdentity: string;
 }) {
+  const editable = !!onSave;
   const controller = useXlsxViewerController(
     React.useMemo(
       () => ({
@@ -1609,16 +1567,19 @@ function XlsxWorkbookLoadedViewer({
         file: workbookBuffer,
         fileName,
         maxFileSizeBytes: XLSX_MAX_FILE_SIZE_BYTES,
-        readOnly: true,
-        useWorker: true,
+        readOnly: !editable,
+        // An edited workbook lives on the main thread, as in the Spreadsheet Artifact.
+        useWorker: !editable,
       }),
-      [fileName, workbookBuffer],
+      [editable, fileName, workbookBuffer],
     ),
   );
+  const save = useWorkbookSave(controller, onSave, onUnsavedChange);
 
   return (
     <XlsxViewerProvider controller={controller} isDark={isDark}>
       <XlsxWorkbookSurface
+        editable={editable && !controller.readOnly}
         className={className}
         fileName={fileName}
         isDark={isDark}
@@ -1630,9 +1591,92 @@ function XlsxWorkbookLoadedViewer({
         showNightRenderToggle={showNightRenderToggle}
         showToolbar={showToolbar}
         showUploadButton={showUploadButton}
-        toolbarActions={toolbarActions}
+        toolbarActions={
+          save ? (
+            <>
+              <WorkbookSaveButton {...save} />
+              {toolbarActions}
+            </>
+          ) : (
+            toolbarActions
+          )
+        }
         workbookIdentity={workbookIdentity}
       />
     </XlsxViewerProvider>
+  );
+}
+
+type WorkbookSaveState = { unsaved: boolean; saving: boolean; save: () => void };
+
+/**
+ * Save for an editable grid: every edit bumps the controller's `revision`, so the workbook is unsaved while
+ * its revision differs from the one it loaded with or last saved at. Save reads the grid's `.xlsx` bytes and
+ * hands them to `onSave`; a rejected save keeps the edits unsaved (the file itself is never touched by a
+ * failed write). Null when the grid is read-only.
+ */
+function useWorkbookSave(
+  controller: XlsxViewerController,
+  onSave: XlsxSave | undefined,
+  onUnsavedChange: ((unsaved: boolean) => void) | undefined,
+): WorkbookSaveState | null {
+  const { revision, getXlsxBytes } = controller;
+  const loaded = !controller.isLoading && !controller.error && controller.sheets.length > 0;
+  const editable = !!onSave && loaded && !controller.readOnly;
+  const [savedRevision, setSavedRevision] = React.useState<number | null>(null);
+  const [saving, setSaving] = React.useState(false);
+  // The revision the workbook loaded with is the first saved one.
+  if (editable && savedRevision === null) setSavedRevision(revision);
+  const unsaved = editable && savedRevision !== null && revision !== savedRevision;
+
+  React.useEffect(() => {
+    onUnsavedChange?.(unsaved);
+  }, [onUnsavedChange, unsaved]);
+  React.useEffect(() => () => onUnsavedChange?.(false), [onUnsavedChange]);
+
+  const save = React.useCallback(async () => {
+    if (!onSave || !unsaved || saving) return;
+    setSaving(true);
+    try {
+      const bytes = await getXlsxBytes();
+      if (!bytes) return;
+      await onSave(new Uint8Array(bytes));
+      setSavedRevision(revision);
+    } catch {
+      // The host said why (a toast); the edits stay unsaved for the next Save.
+    } finally {
+      setSaving(false);
+    }
+  }, [getXlsxBytes, onSave, revision, saving, unsaved]);
+
+  React.useEffect(() => {
+    if (!editable) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 's' || !(event.metaKey || event.ctrlKey)) return;
+      event.preventDefault();
+      void save();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editable, save]);
+
+  return editable ? { unsaved, saving, save: () => void save() } : null;
+}
+
+function WorkbookSaveButton({ unsaved, saving, save }: WorkbookSaveState) {
+  const t = useTranslations('hardcodedUi');
+  return (
+    <ToolbarTooltip label={t.raw('featuresFilesComponentsFileContentRenderer.line586JsxAttrTitleSaveS')}>
+      <Button
+        type="button"
+        variant={unsaved ? 'default' : 'ghost'}
+        className="gap-1.5 transition-transform active:scale-[0.96]"
+        disabled={!unsaved || saving}
+        onClick={save}
+      >
+        {saving ? <Spinner className="size-4" /> : <Save className="size-4" />}
+        {t.raw('i18nComplete.text1509f561f241')}
+      </Button>
+    </ToolbarTooltip>
   );
 }

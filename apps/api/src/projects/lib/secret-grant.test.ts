@@ -37,7 +37,6 @@ function spec(
     connectors: [],
     permissions: [],
     env,
-    file: null,
     model: null,
     ...extra,
   } as AgentSpec;
@@ -84,6 +83,10 @@ describe('agentGrantDiffers', () => {
 
   test('an identical grant is a free switch', () => {
     expect(agentGrantDiffers(grant({}), grant({}))).toBe(false);
+  });
+
+  test('a switch between agents with equal lists re-mints: the name decides My Kortix handles', () => {
+    expect(agentGrantDiffers(grant({ agent: 'mykortix' }), grant({ agent: 'worker' }))).toBe(true);
   });
 
   test('a DIFFERENT connector grant is a switch, even when secrets match', () => {

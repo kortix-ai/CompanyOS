@@ -22,6 +22,7 @@ import {
 } from '../session/turn/queued-prompt-bubbles';
 import { buildOptimisticPromptTextWithUploads } from '../session/composer/uploaded-file-refs';
 import { useInstantSessionSend } from '../session/composer/use-instant-session-send';
+import { useSessionComposerCall } from '../session/voice/composer-call';
 import { ProjectHomeWelcomeBody } from './home/welcome-body';
 import { useUiViewerId } from '../providers/ui-provider';
 import { cn } from '../lib/utils';
@@ -74,8 +75,8 @@ export function InstantSessionShell({
   stage: SessionStartStage;
   /** Immutable project-session agent returned by /start. */
   boundAgentName?: string | null;
-  /** Fired once the first send is durable, or kept on screen by a held send, so the
-   *  page can mount the real chat and crossfade it in. */
+  /** Fired once the first send is durable, so the page can mount the real chat
+   *  and crossfade it in. */
   onSubmit?: () => void;
   /**
    * The real chat underneath already holds the prompt in its transcript: the
@@ -135,7 +136,8 @@ export function InstantSessionShell({
     onSubmit,
     promptInbox,
   });
-  const { submitted, effectiveSubmission, extraSends, handleSend, forgetExtraSend } = send;
+  const { submitted, firstSending, effectiveSubmission, extraSends, handleSend, forgetExtraSend } =
+    send;
   // A queued prompt runs as its author: only they edit or send it, and the
   // session's managers may remove it.
   const viewerId = useUiViewerId();
@@ -143,6 +145,15 @@ export function InstantSessionShell({
     enabled: !!projectId && !!sessionId,
   }).data;
   const viewerManagesSession = projectSessionRow?.can_manage_lifecycle !== false;
+  // Nothing typed: the Send button calls this session while its computer
+  // boots, as the real chat's does once it is up (flag `voice_call`). The call
+  // card rings until the box answers.
+  const call = useSessionComposerCall({
+    projectId,
+    sessionId,
+    agent: boundAgentName ?? projectSessionRow?.agent_name,
+    topLevel: !!projectSessionRow && !projectSessionRow.parent_session_id,
+  });
   const shellQueue = useMemo(
     () =>
       projectQueueRows({
@@ -248,6 +259,12 @@ export function InstantSessionShell({
       // typed mid-turn gets, rather than racing the boot.
       sessionWorking={!!submitted}
       stopDisabled={!!submitted}
+      // The first send keeps its draft here, locked, until the server holds it
+      // (its uploads finish first), as the project home does: a refusal or a
+      // failed upload leaves the draft, and a reload meanwhile finds it saved.
+      clearOnSend={!!submitted}
+      isSending={firstSending}
+      disabled={firstSending}
       // What was typed while the box boots — see `shellQueueRows`.
       aboveSlot={
         submitted ? (
@@ -275,10 +292,11 @@ export function InstantSessionShell({
       // control says Submit, never the boot-time Stop.
       submitLabel={queueEdit.editing ? tQueue('submitEdit') : null}
       onArrowUpAtStart={() => queueEdit.takeBack()}
+      call={call}
       autoFocus
       // Hero radius pre-submit (matches the project home); back to the default
       // card radius once docked so the crossfade into SessionChat doesn't pop.
-      cardClassName={submitted ? undefined : 'rounded-xl'}
+      cardClassName={submitted ? undefined : 'rounded-2xl'}
     />
   );
 

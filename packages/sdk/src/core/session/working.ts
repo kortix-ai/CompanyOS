@@ -3,6 +3,10 @@ import type {
   SessionTurn,
   SessionTurnEnded,
 } from '../rest/projects-client/sessions';
+import type { SessionPromptReason } from '../wire-values';
+
+/** Stop parked the row (`SESSION_PROMPT_REASONS`): it waits on the user, not on the session. */
+const HELD: SessionPromptReason = 'held';
 
 /**
  * WHICH observation decided the state.
@@ -355,7 +359,7 @@ export function countLiveInboxPrompts(prompts: readonly SessionPrompt[]): number
   let live = 0;
   for (const prompt of prompts) {
     if (prompt.state === 'queued' || prompt.state === 'delivering') live += 1;
-    else if (prompt.state === 'waiting' && prompt.reason !== 'held') live += 1;
+    else if (prompt.state === 'waiting' && prompt.reason !== HELD) live += 1;
   }
   return live;
 }
@@ -377,7 +381,7 @@ import { decideWorking } from './working-project';
  *     taken at an instant, and an SSE frame from after that instant knows more.
  *  2. The server holds durable inbox rows for this session → working. A prompt
  *     is accepted long before it is a turn: the row has to be drained, the box
- *     may have to resume (18.9s Daytona / 24.5s Platinum, measured), and only
+ *     may have to resume (24.5s on Platinum, measured), and only
  *     then does `beginSandboxTurn` run. "No turn is running" and "nothing of
  *     yours is in flight" stopped being the same statement when the inbox
  *     landed.

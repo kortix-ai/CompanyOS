@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { UNKNOWN_DAEMON_ROUTE_ERROR } from '@kortix/api-contract/runtime-relay'
+import { parseTerminalConnectQuery, type TerminalConnectParams } from '@kortix/api-contract/terminal'
 import type { DaemonServer } from '@/harness/contract/server'
 import type { ServerWebSocket } from 'bun'
 import type { Config } from '@/lib/config/config'
@@ -11,9 +12,16 @@ import { egressShimPort } from '@/services/egress-shim'
 import { logger } from '@/lib/log/logger'
 import { slowRequestLogger } from './slow-request'
 import { agentSwapRequiresUnattendedBox, registerAgentSwapBlocker } from '@/services/runtime-assets/runtime-assets'
+import { startSampling } from '@/lib/loop-lag'
 import { kortixEventBus, sessionLogEventBus } from '@/services/event-bus/kortix-event-bus'
 import { createEnvRpcRouter } from '@/routes/kortix/env-rpc'
-import { createToolsRouter } from '@/routes/kortix/tools'
+import { createChromeRouter } from '@/routes/kortix/chrome'
+import { CDP_PORT, chromeBridge, isBridgeWsData, KORTIX_CHROME_BRIDGE_PATH, type BridgeWsData } from '@/services/chrome/chrome-bridge'
+import { llmProxyBaseUrl } from '@/services/llm-proxy/llm-proxy'
+import { COMPUTER_LINK_PATH } from '@kortix/api-contract/computer-link'
+import { createComputerRouter } from '@/routes/kortix/computer'
+import { isComputerLinkWsData, MAX_LINK_PAYLOAD, type ComputerLinkWsData } from '@/services/computer-link/link'
+import { createComputerLinkService, type ComputerLinkService } from '@/services/computer-link/service'
 import { createHarnessControlRouter } from '@/routes/kortix/harness-control'
 import { createDriveSyncRouter } from '@/routes/kortix/drive-sync'
 import { startDriveSyncFromEnv } from '@/services/drive-sync/drive-sync'
@@ -31,6 +39,7 @@ import {
   PTY_ABANDONED_AFTER_MS,
   type PtyAttachHandle,
   type PtyRegistry,
+  type TerminalAttachHandle,
 } from '@/routes/kortix/pty'
 import { KORTIX_USER_CONTEXT_HEADER, verifyKortixUserContext } from '@/lib/kortix-api/kortix-user-context'
 
@@ -38,7 +47,6 @@ import { KORTIX_USER_CONTEXT_HEADER, verifyKortixUserContext } from '@/lib/korti
 // doesn't recognize) still opens a working terminal — see the lookup-or-
 // create handling in the `open` websocket handler below.
 const KORTIX_PTY_WS_PATH_RE = /^\/kortix\/pty(?:\/([^/]+))?\/connect\/?$/
-const KORTIX_USER_CONTEXT_QUERY_PARAM = '__kortix_user_context'
 
 // One per process: the periodic box telemetry (resources.ts). Started by
 // startProxy, read by /kortix/diag. Null in unit tests that build the app only.
@@ -49,6 +57,10 @@ type PtyWsData = {
   // mints a brand new pty (see `websocket.open` below).
   ptyId?: string
   handle?: PtyAttachHandle
+  // Set when the client asked for terminal protocol v2 (`?v=2`): binary
+  // frames are terminal bytes, text frames are control messages.
+  terminal?: TerminalConnectParams
+  terminalHandle?: TerminalAttachHandle
 }
 
 function jsonError(status: number, body: Record<string, unknown>): Response {
@@ -83,25 +95,32 @@ function prepareKortixPtyWsUpgrade(
     }
   }
 
-  const header = req.headers.get(KORTIX_USER_CONTEXT_HEADER) ?? url.searchParams.get(KORTIX_USER_CONTEXT_QUERY_PARAM)
-  const auth = verifyKortixUserContext(header, cfg.sandboxToken)
+  // The signed user context rides its header only, never the URL (CASA ADA 2.1.1).
+  const auth = verifyKortixUserContext(req.headers.get(KORTIX_USER_CONTEXT_HEADER), cfg.sandboxToken)
   if (!auth.ok) {
     logger.warn('[pty] reject websocket', { reason: auth.reason, path: url.pathname })
     return { ok: false, response: jsonError(401, { error: 'unauthorized', reason: auth.reason }) }
   }
 
-  return { ok: true, data: { ptyId } }
+  const wantsV2 = url.searchParams.get('v') === '2'
+  const terminal = wantsV2 ? parseTerminalConnectQuery(url.searchParams) : null
+  if (wantsV2 && !terminal) {
+    return { ok: false, response: jsonError(400, { error: 'invalid terminal connect parameters' }) }
+  }
+
+  return { ok: true, data: { ptyId, ...(terminal ? { terminal } : {}) } }
 }
 
 export function buildDaemonApp(
   cfg: Config,
   harness: HarnessService,
   bootTime: number,
-  bootState: SandboxBootState = { repoMaterializationError: null, timeline: [] },
+  bootState: SandboxBootState = { timeline: [] },
   projectEnv?: ProjectEnvStore,
   staticWebPort: number | null = null,
   ptyRegistry?: PtyRegistry,
   agentEnvFile?: string,
+  computerLink: ComputerLinkService = createComputerLinkService(cfg),
 ): Hono {
   const app = new Hono()
 
@@ -138,13 +157,15 @@ export function buildDaemonApp(
   const envRpcRouter = createEnvRpcRouter(cfg)
   kortixRouter.route('/env-rpc', envRpcRouter)
   kortixRouter.route('/env-rpc/', envRpcRouter)
-  // Hosted tools for a harness outside this process (OpenCode's bridge plugin).
-  kortixRouter.route('/tools', createToolsRouter(cfg))
+  // Kortix in Chrome: attach/release/status for `kortix chrome` (the bridge socket upgrades in startProxy).
+  kortixRouter.route('/chrome', createChromeRouter(cfg))
+  // The person's computer: GET /kortix/computer is its status (the link socket upgrades in startProxy).
+  kortixRouter.route('/computer', createComputerRouter(cfg, computerLink))
 
   // Kortix Drive off Platinum: the API's pre-stop request for the final push.
   kortixRouter.route('/drive-sync', createDriveSyncRouter(cfg))
 
-  // Terminate daemon-owned paths before the OpenCode SPA catch-all.
+  // Terminate daemon-owned paths before the harness catch-all.
   kortixRouter.all('*', (c) => c.json({ error: UNKNOWN_DAEMON_ROUTE_ERROR }, 404))
   app.route('/kortix', kortixRouter)
   // Auth gate for everything except /kortix/*. Spec §3.5: the daemon MUST
@@ -214,22 +235,50 @@ export function buildDaemonApp(
 
 export type ProxyServer = DaemonServer
 
+/**
+ * The daemon's own listeners, never offered to the person's computer: the
+ * service port, static web, the egress shim, the CDP bridge and the LLM
+ * proxy. The port watcher also skips every socket this process owns.
+ */
+export function daemonPorts(cfg: Config): number[] {
+  const ports = [cfg.servicePort, cfg.staticPort, egressShimPort(), CDP_PORT]
+  const llm = llmProxyBaseUrl()
+  if (llm) {
+    const port = Number(new URL(llm).port)
+    if (port > 0) ports.push(port)
+  }
+  return ports
+}
+
 export function startProxy(
   cfg: Config,
   harness: HarnessService,
   bootTime: number,
-  bootState: SandboxBootState = { repoMaterializationError: null, timeline: [] },
+  bootState: SandboxBootState = { timeline: [] },
   projectEnv?: ProjectEnvStore,
   staticWebPort: number | null = null,
+  // The daemon's computer link, which main.ts creates and starts (mount, shims,
+  // `kortixd local`). Without one the server holds its own, never started.
+  computerLink?: ComputerLinkService,
 ): ProxyServer {
   // Mutable so restore-time reload() can hot-swap the handler in place; the
   // indirection below re-reads `app` per request, so reassigning it is enough.
   let currentCfg = cfg
+  // Loop-lag sampling for the Server-Timing stamp (KRTX-4459): start at server
+  // entry, not on the first turn-verb answer, so a stall in the boot window or
+  // a pre-first-request turn is counted too.
+  startSampling()
   // Kortix Drive off Platinum (KORTIX_DRIVE_SYNC=1): copy the session's drives in and keep them in sync.
   startDriveSyncFromEnv(cfg)
   // Constructed once, outside reload() — pty state must survive a config
   // hot-swap (warm-snapshot restore) exactly like `runtime`/`bootState` do.
-  const ptyRegistry = createPtyRegistry(cfg)
+  const ownsComputerLink = computerLink === undefined
+  const computer = computerLink ?? createComputerLinkService(cfg, { excludedPorts: () => daemonPorts(currentCfg) })
+  computer.link.setConfig(cfg)
+  // The sandbox's ports reach the computer once this server carries the link.
+  computer.start()
+  // A person attaching a terminal links their computer before they type a path.
+  const ptyRegistry = createPtyRegistry(cfg, { onAttach: () => void computer.link.ready(0) })
   // Box telemetry: a `[resources]` log line every minute and on every
   // runtime state change, `[resources] pressure` when a threshold is crossed.
   resourceMonitor?.stop()
@@ -261,10 +310,11 @@ export function startProxy(
     return true
   })
   // A swap must not exit this process while the runtime is COMING UP. The turn
-  // oracle cannot see a boot: it reads the root's newest assistant message, and
-  // a box that is still starting OpenCode has no turn in flight by that test, so
-  // it answers `false` and the swap proceeds — turning a recoverable restart (a
-  // verified reload, a boot fallback) into a dead box plus a supervisor restart.
+  // oracle (`PiRuntime.busy()`: the turn queue and the active turn) cannot see a
+  // boot: a box whose runtime is still starting has no turn in flight, so it
+  // answers `false` and the swap proceeds — turning a recoverable restart (an
+  // in-place runtime restart, a boot fallback) into a dead box plus a
+  // supervisor restart.
   // `getState()` is the harness's own answer to "am I serving", so it is the
   // thing that answers rather than the updater guessing.
   registerAgentSwapBlocker('runtime-starting', () => harness.lifecycle.getState() !== 'ok')
@@ -276,23 +326,20 @@ export function startProxy(
     'sse-subscriber',
     () => agentSwapRequiresUnattendedBox() && kortixEventBus().subscriberCount + sessionLogEventBus().subscriberCount > 0,
   )
-  // A swap must not exit this process while a config convergence is mid-verify
-  // (fetch → download → candidate spawn → proven check → promotion). This
-  // process exiting takes the candidate down with it — `harness.stop()` kills
-  // every OpenCode this daemon spawned, standby port included — and
-  // `reloadVerified` cannot tell that SIGTERM from a release that genuinely
-  // never starts (`cause: null` either way). DEF-B/DEF-A 2026-09-26: on a real
-  // box the candidate had 815 ms before the daemon's own shutdown killed it,
+  // A swap must not exit this process while a config convergence runs
+  // (fetch → download → verify → swap). The convergence runs inside this
+  // process, so exiting cuts it off part-way. DEF-B/DEF-A 2026-09-26: on a real
+  // box the daemon's own shutdown cut a convergence 815 ms into its verify,
   // and the release it never got a fair chance to prove was quarantined for
   // it. `harness.control.convergenceInFlight()` is the harness CONTRACT's
   // answer (config-release.ts owns the actual `inFlight` state, behind the
-  // opencode adapter this module must not import directly — the harness
+  // pi adapter this module must not import directly — the harness
   // ownership boundary, enforced by eslint.config.mjs); absent on a
   // runtime with no such concept, which never blocks.
   registerAgentSwapBlocker('config-convergence', () => harness.control.convergenceInFlight?.() ?? false)
-  let app = buildDaemonApp(cfg, harness, bootTime, bootState, projectEnv, staticWebPort, ptyRegistry)
+  let app = buildDaemonApp(cfg, harness, bootTime, bootState, projectEnv, staticWebPort, ptyRegistry, undefined, computer)
 
-  const server = Bun.serve<PtyWsData>({
+  const server = Bun.serve<PtyWsData | BridgeWsData | ComputerLinkWsData>({
     port: cfg.servicePort,
     hostname: '0.0.0.0',
     // SSE streams from runtime can be long-lived with no traffic; default 10s
@@ -311,9 +358,24 @@ export function startProxy(
         if (upgraded) return undefined
         return jsonError(500, { error: 'websocket upgrade failed' })
       }
+      if (isWsUpgrade && url.pathname === KORTIX_CHROME_BRIDGE_PATH) {
+        const prep = chromeBridge.prepareUpgrade(req, currentCfg.sandboxToken)
+        if (!prep.ok) return prep.response
+        if (srv.upgrade(req, { data: { chromeBridge: true } satisfies BridgeWsData })) return undefined
+        return jsonError(500, { error: 'websocket upgrade failed' })
+      }
+      if (isWsUpgrade && url.pathname === COMPUTER_LINK_PATH) {
+        const prep = computer.link.prepareUpgrade(req)
+        if (!prep.ok) return prep.response
+        if (srv.upgrade(req, { data: { computerLink: true } satisfies ComputerLinkWsData })) return undefined
+        return jsonError(500, { error: 'websocket upgrade failed' })
+      }
       return app.fetch(req, srv)
     },
     websocket: {
+      // Bun's default (16 MiB) unless a clipboard image frame from the person's
+      // computer needs more: one setting covers every socket on this server.
+      maxPayloadLength: Math.max(16 * 1024 * 1024, MAX_LINK_PAYLOAD),
       // Lookup-or-create: a normal "open a terminal" must always succeed
       // with a working shell. A requested id that names a running pty
       // reattaches (a genuine reconnect resumes the same shell +
@@ -324,9 +386,28 @@ export function startProxy(
       // itself ended, e.g. the user typed `exit`) closes without recreating
       // — that's a real end-of-session the client should surface, not
       // silently paper over.
-      open(ws: ServerWebSocket<PtyWsData>) {
-        const state = ws.data
+      open(ws: ServerWebSocket<PtyWsData | BridgeWsData | ComputerLinkWsData>) {
+        if (isBridgeWsData(ws.data)) return chromeBridge.bridgeSocket.open(ws as ServerWebSocket<BridgeWsData>)
+        if (isComputerLinkWsData(ws.data)) return computer.link.socket.open(ws as ServerWebSocket<ComputerLinkWsData>)
+        const state = ws.data as PtyWsData
         const requestedId = state.ptyId
+        if (state.terminal) {
+          const attached = ptyRegistry.attachTerminal(requestedId, state.terminal, {
+            sendBytes: (bytes) => {
+              ws.sendBinary(bytes)
+            },
+            sendMessage: (message) => {
+              ws.sendText(JSON.stringify(message))
+            },
+            close: (code, reason) => {
+              try { ws.close(code, reason) } catch {}
+            },
+          })
+          if (!attached) return
+          state.ptyId = attached.id
+          state.terminalHandle = attached.handle
+          return
+        }
         const result = ptyRegistry.attachOrCreate(requestedId, {
           onData: (chunk) => {
             try { ws.send(chunk) } catch {}
@@ -353,11 +434,25 @@ export function startProxy(
           try { ws.send(result.handle.replay) } catch {}
         }
       },
-      message(ws: ServerWebSocket<PtyWsData>, message: string | Buffer) {
-        ws.data.handle?.write(typeof message === 'string' ? message : message.toString())
+      message(ws: ServerWebSocket<PtyWsData | BridgeWsData | ComputerLinkWsData>, message: string | Buffer) {
+        if (isBridgeWsData(ws.data)) return chromeBridge.bridgeSocket.message(ws as ServerWebSocket<BridgeWsData>, message)
+        if (isComputerLinkWsData(ws.data)) return computer.link.socket.message(ws as ServerWebSocket<ComputerLinkWsData>, message)
+        const state = ws.data as PtyWsData
+        if (state.terminalHandle) {
+          if (typeof message === 'string') state.terminalHandle.message(message)
+          else state.terminalHandle.write(message)
+          return
+        }
+        // Bytes go to the PTY as bytes: decoding a frame to a string breaks a
+        // character that a client split across two frames.
+        state.handle?.write(message)
       },
-      close(ws: ServerWebSocket<PtyWsData>) {
-        ws.data.handle?.detach()
+      close(ws: ServerWebSocket<PtyWsData | BridgeWsData | ComputerLinkWsData>, code: number, reason: string) {
+        if (isBridgeWsData(ws.data)) return chromeBridge.bridgeSocket.close(ws as ServerWebSocket<BridgeWsData>)
+        if (isComputerLinkWsData(ws.data)) return computer.link.socket.close(ws as ServerWebSocket<ComputerLinkWsData>, code, reason)
+        const state = ws.data as PtyWsData
+        state.terminalHandle?.detach()
+        state.handle?.detach()
       },
     },
   })
@@ -369,12 +464,14 @@ export function startProxy(
     port: boundPort,
     reload(next: Config) {
       currentCfg = next
-      app = buildDaemonApp(next, harness, bootTime, bootState, projectEnv, staticWebPort, ptyRegistry)
+      computer.link.setConfig(next)
+      app = buildDaemonApp(next, harness, bootTime, bootState, projectEnv, staticWebPort, ptyRegistry, undefined, computer)
       logger.info('[proxy] reloaded with session config', { projectId: next.projectId })
     },
     async stop() {
       proxyResourceMonitor.stop()
       if (resourceMonitor === proxyResourceMonitor) resourceMonitor = null
+      if (ownsComputerLink) computer.stop()
       server.stop(true)
     },
   }

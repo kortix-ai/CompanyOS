@@ -1,4 +1,7 @@
 import ComposioClient from '@composio/client';
+import { kortixReplacedToolkits } from './kortix-oauth-clients';
+
+import { boundedCount } from './connector-catalog';
 
 interface CatalogToolkit {
   slug: string;
@@ -19,14 +22,21 @@ interface CatalogToolkit {
 
 interface AuthConfigRow {
   id: string;
-  name?: string;
   status: 'ENABLED' | 'DISABLED';
   is_composio_managed?: boolean;
+  /** `OAUTH2`, `API_KEY`, `S2S_OAUTH2`, `DCR_OAUTH`, ... */
+  auth_scheme?: string;
   toolkit: { slug: string };
   created_at?: string;
 }
 
 export interface ComposioCatalogClient {
+  tools?: {
+    list(query: { toolkit_slug: string; limit: number; cursor?: string }): Promise<{
+      items: Array<{ slug: string; description: string; input_parameters: Record<string, unknown> }>;
+      next_cursor?: string | null;
+    }>;
+  };
   toolkits: {
     list(query: { limit: number; sort_by: 'usage'; cursor?: string }): Promise<{
       items: CatalogToolkit[];
@@ -40,28 +50,7 @@ export interface ComposioCatalogClient {
       show_disabled: false;
       limit: number;
       cursor?: string;
-      search?: string;
     }): Promise<{ items: AuthConfigRow[]; next_cursor?: string | null }>;
-    /** Only the connection-owned app flow (`composio-own-app.ts`) writes auth configs. */
-    create?(body: {
-      toolkit: { slug: string };
-      auth_config: {
-        type: 'use_custom_auth';
-        authScheme: 'S2S_OAUTH2';
-        name: string;
-        credentials: Record<string, string>;
-      };
-    }): Promise<{ auth_config: { id: string } }>;
-    delete?(id: string): Promise<unknown>;
-  };
-  connectedAccounts?: {
-    create(body: {
-      auth_config: { id: string };
-      connection: {
-        user_id: string;
-        state: { authScheme: 'S2S_OAUTH2'; val: { status: 'INITIALIZING'; subdomain: string } };
-      };
-    }): Promise<{ id: string; status?: string }>;
   };
 }
 
@@ -144,54 +133,56 @@ export function requiresOwnAuthConfig(
 }
 
 /**
- * The name prefix of an auth config that holds ONE connection's own app
- * (`composio-own-app.ts`). Such a config carries a customer's client secret,
- * so it is never a deployment-wide config: `customAuthConfigIds` skips it.
- */
-export const CONNECTION_AUTH_CONFIG_PREFIX = 'kortix-connection:';
-
-export function connectionAuthConfigName(connectionId: string): string {
-  return `${CONNECTION_AUTH_CONFIG_PREFIX}${connectionId}`;
-}
-
-/**
- * The newest enabled auth config that holds this connection's own app, or
- * `null`. The name is derived from the connection id on the server, so a
- * caller cannot point a connection at another connection's app.
- */
-export async function connectionAuthConfigId(input: {
-  catalogClient?: ComposioCatalogClient;
-  toolkit: string;
-  connectionId: string;
-}): Promise<string | null> {
-  const authConfigs = (input.catalogClient ?? composioRestClient()).authConfigs;
-  if (!authConfigs) throw new Error('Composio auth config API is unavailable');
-  const name = connectionAuthConfigName(input.connectionId);
-  const page = await authConfigs.list({
-    toolkit_slug: input.toolkit.toLowerCase(),
-    search: name,
-    is_composio_managed: false,
-    show_disabled: false,
-    limit: 50,
-  });
-  const rows = page.items.filter((row) => row.name === name && row.status === 'ENABLED');
-  rows.sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''));
-  return rows[0]?.id ?? null;
-}
-
-/**
  * Toolkit slug to the enabled custom auth config Kortix passes for it. When an
  * operator keeps more than one enabled, the newest wins; disable the old one to
- * rotate an OAuth app. Composio-managed and disabled configs are never used,
- * and neither is a config that holds one connection's own app.
+ * rotate an OAuth app. Composio-managed and disabled configs are never used.
  */
 export async function customAuthConfigIds(input: {
   catalogClient?: ComposioCatalogClient;
   toolkit?: string;
 } = {}): Promise<Map<string, string>> {
+  return newestPerToolkit(await enabledCustomAuthConfigs(input));
+}
+
+/**
+ * The operator's own OAuth app for one toolkit: the newest enabled custom
+ * `OAUTH2` auth config, or null. New accounts sign in with it even when
+ * Composio holds a managed app for the toolkit (see `composioConnectUrl`).
+ *
+ * Why (2026-11-04): Google counts YouTube uploads per Google app. Composio's
+ * managed YouTube app allows 966 uploads a day for every Composio customer
+ * together, and live uploads failed with `429 rateLimitExceeded` on that
+ * shared quota while Kortix itself had uploaded nothing. An app the operator
+ * owns has its own quota. Only `OAUTH2` counts: an API-key or server-to-server
+ * config next to a managed OAuth app is a different way to connect, not a
+ * replacement for the one-click sign-in.
+ */
+export async function ownOAuthAppId(input: {
+  catalogClient?: ComposioCatalogClient;
+  toolkit: string;
+}): Promise<string | null> {
+  const rows = (await enabledCustomAuthConfigs(input)).filter((row) => row.auth_scheme === 'OAUTH2');
+  return newestPerToolkit(rows).get(input.toolkit.toLowerCase()) ?? null;
+}
+
+function newestPerToolkit(rows: readonly AuthConfigRow[]): Map<string, string> {
+  const newest = new Map<string, AuthConfigRow>();
+  for (const row of rows) {
+    const slug = row.toolkit.slug.toLowerCase();
+    const current = newest.get(slug);
+    if (!current || (row.created_at ?? '') > (current.created_at ?? '')) newest.set(slug, row);
+  }
+  return new Map([...newest].map(([slug, row]) => [slug, row.id]));
+}
+
+/** Every enabled, operator-owned auth config, optionally for one toolkit. */
+async function enabledCustomAuthConfigs(input: {
+  catalogClient?: ComposioCatalogClient;
+  toolkit?: string;
+}): Promise<AuthConfigRow[]> {
   const authConfigs = (input.catalogClient ?? composioRestClient()).authConfigs;
   if (!authConfigs) throw new Error('Composio auth config API is unavailable');
-  const newest = new Map<string, AuthConfigRow>();
+  const rows: AuthConfigRow[] = [];
   const cursors = new Set<string>();
   let cursor: string | undefined;
   do {
@@ -203,17 +194,13 @@ export async function customAuthConfigIds(input: {
       ...(cursor ? { cursor } : {}),
     });
     for (const row of page.items) {
-      if (row.status !== 'ENABLED' || row.is_composio_managed !== false) continue;
-      if (row.name?.startsWith(CONNECTION_AUTH_CONFIG_PREFIX)) continue;
-      const slug = row.toolkit.slug.toLowerCase();
-      const current = newest.get(slug);
-      if (!current || (row.created_at ?? '') > (current.created_at ?? '')) newest.set(slug, row);
+      if (row.status === 'ENABLED' && row.is_composio_managed === false) rows.push(row);
     }
     cursor = page.next_cursor?.trim() || undefined;
     if (cursor && cursors.has(cursor)) throw new Error('Composio auth config list repeated a cursor');
     if (cursor) cursors.add(cursor);
   } while (cursor);
-  return new Map([...newest].map(([slug, row]) => [slug, row.id]));
+  return rows;
 }
 
 // Short, so an auth config an operator just created shows its toolkit within a
@@ -273,9 +260,9 @@ async function cachedCustomAuthConfigIds(catalogClient: ComposioCatalogClient) {
  * Microsoft Teams is connected under Channels (the Kortix bot); the Composio
  * app listed beside it was a second, different "Microsoft Teams". Slack is
  * the same story: its Composio toolkit listed beside the Slack channel
- * install read as Slack being "double added" (KRTX-2353) — and the pipedream
- * catalogue already drops its Slack apps (`NATIVE_APP_SLUGS` in
- * pipedream-catalog.ts), so the Composio path was the one gap left.
+ * install read as Slack being "double added" (KRTX-2353).
+ * Gmail, Google Calendar, Drive, Docs and Sheets join them on a deployment
+ * with Kortix's own Google client (`kortixReplacedToolkits`).
  */
 export const NATIVE_TOOLKITS: ReadonlySet<string> = new Set(['microsoft_teams', 'slack']);
 
@@ -289,7 +276,7 @@ async function hiddenToolkits(
   catalogClient: ComposioCatalogClient,
   catalog: CatalogToolkit[],
 ): Promise<Set<string>> {
-  const hidden = new Set(NATIVE_TOOLKITS);
+  const hidden = new Set([...NATIVE_TOOLKITS, ...kortixReplacedToolkits()]);
   const needy = catalog.filter(requiresOwnAuthConfig).map((item) => item.slug.toLowerCase());
   if (needy.length === 0) return hidden;
   if (!catalogClient.authConfigs) {
@@ -313,7 +300,7 @@ export async function composioHiddenToolkits(
     return await hiddenToolkits(catalogClient, await catalogSnapshot(catalogClient));
   } catch (error) {
     console.warn('[composio] toolkit catalogue unavailable, hiding only native toolkits:', error);
-    return new Set(NATIVE_TOOLKITS);
+    return new Set([...NATIVE_TOOLKITS, ...kortixReplacedToolkits()]);
   }
 }
 
@@ -328,6 +315,27 @@ export async function composioVisibleToolkits(
   catalogClient: ComposioCatalogClient = composioRestClient(),
 ): Promise<CatalogToolkit[]> {
   return visibleCatalog(catalogClient);
+}
+
+/**
+ * A toolkit's logo from the cached, fully paged catalogue. The SDK's
+ * `toolkits.get()` stops at 1000 of ~2100 toolkits and has no cursor, so a
+ * toolkit past that page (`mobbin_mcp`) is found only here. Hidden toolkits are
+ * included: an installed connector keeps its logo. `null` when the slug is not
+ * listed or the catalogue is unavailable; never throws.
+ */
+export async function composioCatalogLogo(
+  slug: string,
+  catalogClient: ComposioCatalogClient = composioRestClient(),
+): Promise<string | null> {
+  const key = slug.trim().toLowerCase();
+  if (!key) return null;
+  try {
+    const catalog = await catalogSnapshot(catalogClient);
+    return catalog.find((item) => item.slug.toLowerCase() === key)?.meta.logo || null;
+  } catch {
+    return null;
+  }
 }
 
 /** Test seam: replace the deployment's REST client; `null` restores the real one. */
@@ -349,10 +357,6 @@ export function publicToolkit(item: CatalogToolkit) {
   };
 }
 
-function boundedCount(value: number | undefined, fallback: number, max: number): number {
-  return value && value > 0 ? Math.min(Math.floor(value), max) : fallback;
-}
-
 /**
  * The browse page: the top `perCategory` toolkits of each of the largest
  * categories, each with the category's TRUE size, in one request.
@@ -365,7 +369,7 @@ function boundedCount(value: number | undefined, fallback: number, max: number):
  * The keys are Composio's category ids, which equal the slugs its
  * `toolkits.get({ category })` filter accepts — so a section's `total` is the
  * size of the grid its "View all" opens. Within a section toolkits keep the
- * snapshot's usage order. Limits and defaults match `pipedreamCatalogSections`.
+ * snapshot's usage order.
  */
 export async function composioCatalogSections(input: {
   perCategory?: number;

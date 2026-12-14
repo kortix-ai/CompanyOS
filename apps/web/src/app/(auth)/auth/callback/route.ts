@@ -1,3 +1,4 @@
+import { desktopShellPath, isDesktopShell } from '@/lib/workspace-redirects';
 import { accountHasAppAccess } from '@/lib/auth/account-access';
 import { buildDesktopBounceHtml, buildMobileBounceHtml } from '@/lib/auth/desktop-bounce';
 import {
@@ -15,12 +16,21 @@ import {
   parseLastProjectForUser,
   projectPathFromId,
 } from '@kortix/ui/internal/lib/onboarding/landing-destination';
+import { emailLinkPageUrl, isEmailLinkType, RECOVERY_LANDING_PATH } from '@/lib/auth/email-link';
+import { sameOriginRequest } from '@/lib/auth/submit-auth';
 import { getServerPublicEnv } from '@/lib/public-env-server';
 import { createClient } from '@/lib/supabase/server';
+import { decodeSignupSource, SIGNUP_SOURCE_KEY } from '@kortix/shared/signup-source';
 import { ACTIVE_INSTANCE_COOKIE, fetchAccountStateWithToken } from '@kortix/sdk';
 import type { EmailOtpType } from '@supabase/supabase-js';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
+
+/** A cleared cookie carries the same attributes as a set one, so a scanner never sees a weaker Set-Cookie. */
+const CLEARED_COOKIE = { maxAge: 0, path: '/', httpOnly: true, sameSite: 'lax' as const, secure: process.env.NODE_ENV === 'production' };
+
+/** How long after its creation an account's first sign-in still counts as a sign-up. */
+const SIGNUP_EVENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Auth Callback Route - Web Handler
@@ -34,6 +44,51 @@ import { NextResponse } from 'next/server';
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
+  const tokenHash = searchParams.get('token_hash') || searchParams.get('token');
+  // A token hash on a GET is a link from an email, and a mail scanner may be
+  // the one opening it. Never spend it here: hand it to the page that spends
+  // it only on a POST (lib/auth/email-link.ts). A link in the old shape (a
+  // confirmation mailed before this rule) keeps working through the button.
+  if (tokenHash) {
+    const baseUrl = resolveAuthRedirectBaseUrl(request.nextUrl.origin, getServerPublicEnv().APP_URL);
+    const type = searchParams.get('type');
+    if (!isEmailLinkType(type)) return NextResponse.redirect(`${baseUrl}/auth?error=invalid_otp_type`);
+    const callback = new URL(`${baseUrl}/auth/callback`);
+    for (const [key, value] of searchParams) {
+      if (key !== 'token_hash' && key !== 'token' && key !== 'type' && key !== 'code' && key !== 'e') callback.searchParams.append(key, value);
+    }
+    // `e` (the recipient hash) stays on the page URL: the desktop app's hand-off
+    // (`kortix://auth/callback?…&e=…`) arrives here, and the page continues
+    // without a click in the app whose cookie jar asked for the email.
+    return NextResponse.redirect(
+      emailLinkPageUrl({ origin: baseUrl, tokenHash, type, redirectTo: callback.toString(), recipient: searchParams.get('e') }),
+      { headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } },
+    );
+  }
+  return handleCallback(request, searchParams, 307);
+}
+
+/**
+ * The button on `/auth/email-link` (a same-origin form POST) spends the
+ * emailed token hash here. 303 turns every redirect below into a GET.
+ */
+export async function POST(request: NextRequest) {
+  const baseUrl = resolveAuthRedirectBaseUrl(request.nextUrl.origin, getServerPublicEnv().APP_URL);
+  if (!sameOriginRequest(request)) return NextResponse.redirect(`${baseUrl}/auth?error=invalid_request`, 303);
+  const form = await request.formData().catch(() => null);
+  const searchParams = new URLSearchParams();
+  for (const [key, value] of form ?? []) {
+    if (typeof value === 'string') searchParams.append(key, value);
+  }
+  // Only the token hash is spendable by POST: an OAuth code, a desktop or a
+  // mobile bounce always arrives by GET.
+  for (const key of ['code', 'token', 'desktop', 'mobile_callback', 'error']) searchParams.delete(key);
+  if (!searchParams.get('token_hash')) return NextResponse.redirect(`${baseUrl}/auth?error=missing_token`, 303);
+  return handleCallback(request, searchParams, 303);
+}
+
+async function handleCallback(request: NextRequest, searchParams: URLSearchParams, redirectStatus: 303 | 307) {
+  const redirect = (url: string | URL) => NextResponse.redirect(url, redirectStatus);
   const code = searchParams.get('code');
   const token = searchParams.get('token_hash') || searchParams.get('token');
   const type = searchParams.get('type'); // signup, recovery, etc.
@@ -86,8 +141,10 @@ export async function GET(request: NextRequest) {
   // Handle errors FIRST - before any Supabase operations that might affect session
   if (error) {
     // Query values are attacker-controlled: JSON.stringify escapes CR/LF so
-    // a crafted link cannot forge extra log lines.
-    console.error('Auth callback error:', JSON.stringify({ error, errorCode, errorDescription }));
+    // a crafted link cannot forge extra log lines. A warning, not an error:
+    // Supabase sends these for an expired or reused link or a cancelled
+    // sign-in, and every branch below recovers on /auth.
+    console.warn('Auth callback error:', JSON.stringify({ error, errorCode, errorDescription }));
 
     // Check if the error is due to expired/invalid link
     const isExpiredOrInvalid =
@@ -105,24 +162,20 @@ export async function GET(request: NextRequest) {
       expiredUrl.searchParams.set('expired', 'true');
       if (next) expiredUrl.searchParams.set('returnUrl', next);
 
-      return NextResponse.redirect(expiredUrl);
+      return redirect(expiredUrl);
     }
 
     // For other errors, redirect to auth page with error
-    return NextResponse.redirect(`${baseUrl}/auth?error=${encodeURIComponent(error)}`);
+    return redirect(`${baseUrl}/auth?error=${encodeURIComponent(error)}`);
   }
 
   const supabase = await createClient();
 
   // Only email OTP types are valid for token-hash verification. Never forward
   // verification credentials to /auth, which does not consume them.
-  const isEmailOtpType = (value: string | null): value is EmailOtpType =>
-    ['signup', 'invite', 'magiclink', 'recovery', 'email_change', 'email'].some(
-      (allowed) => allowed === value,
-    );
-  const otpType = isEmailOtpType(type) ? type : null;
+  const otpType: EmailOtpType | null = isEmailLinkType(type) ? type : null;
   if (token && !otpType) {
-    return NextResponse.redirect(`${baseUrl}/auth?error=invalid_otp_type`);
+    return redirect(`${baseUrl}/auth?error=invalid_otp_type`);
   }
 
   // Both exchanges establish the identity used by the same success path below.
@@ -135,12 +188,10 @@ export async function GET(request: NextRequest) {
           : null;
       // Unreachable (the branch guarantees one credential) — the type system
       // needs the narrowing.
-      if (!exchange) return NextResponse.redirect(`${baseUrl}/auth`);
+      if (!exchange) return redirect(`${baseUrl}/auth`);
       const { data, error } = exchange;
 
       if (error) {
-        console.error('Error exchanging code for session:', error);
-
         // The PKCE verifier lives in a browser cookie that must survive the
         // mailbox detour and a redirect chain before this handler runs. When it
         // does not, auth-js throws pkce_code_verifier_not_found BEFORE any
@@ -151,10 +202,11 @@ export async function GET(request: NextRequest) {
         // (return-URL demotion, terms stamp, billing-aware landing). Every
         // other exchange failure keeps today's behavior below.
         if (!token && code && error.code === 'pkce_code_verifier_not_found') {
+          console.warn('Auth callback: no PKCE verifier, resuming the exchange in the browser that started it');
           const resumeUrl = new URL(`${baseUrl}/auth`);
           resumeUrl.searchParams.set('pkce_code', code);
           if (next) resumeUrl.searchParams.set('returnUrl', next);
-          return NextResponse.redirect(resumeUrl);
+          return redirect(resumeUrl);
         }
 
         // Check if the error is due to expired/invalid link
@@ -167,18 +219,23 @@ export async function GET(request: NextRequest) {
           error.code === 'otp_expired';
 
         if (isExpired) {
-          // Redirect to auth page with expired state to show resend form
+          // An expired or already used link: the user gets the resend form.
+          console.warn('Auth callback: expired or invalid link:', error.code ?? error.message);
           const expiredUrl = new URL(`${baseUrl}/auth`);
           expiredUrl.searchParams.set('expired', 'true');
               if (next) expiredUrl.searchParams.set('returnUrl', next);
 
-          return NextResponse.redirect(expiredUrl);
+          return redirect(expiredUrl);
         }
 
-        return NextResponse.redirect(`${baseUrl}/auth?error=${encodeURIComponent(error.message)}`);
+        console.error('Error exchanging code for session:', error);
+        return redirect(`${baseUrl}/auth?error=${encodeURIComponent(error.message)}`);
       }
 
-      let finalDestination = next;
+      // A verified recovery link opens the new-password form, whatever else
+      // the account's landing rules would pick.
+      const isRecovery = Boolean(token) && otpType === 'recovery';
+      let finalDestination = isRecovery ? RECOVERY_LANDING_PATH : next;
       let shouldClearReferralCookie = false;
       let authEvent = 'login';
       let authMethod = 'email';
@@ -196,7 +253,14 @@ export async function GET(request: NextRequest) {
         const createdAt = new Date(data.user.created_at).getTime();
         const now = Date.now();
         const isNewUser = now - createdAt < 60000; // Created within last 60 seconds
-        authEvent = isNewUser ? 'signup' : 'login';
+        // An email account exists from the moment the link is SENT, and people
+        // open it minutes later. The sign-up is the first sign-in: the one that
+        // stamps `terms_accepted_at` below. The week is the window the API
+        // gives `user_signed_up` (`signup-event.ts`); it keeps an old account
+        // that never got a stamp a login.
+        const firstSignIn =
+          termsAccepted && !data.user.user_metadata?.terms_accepted_at && now - createdAt < SIGNUP_EVENT_WINDOW_MS;
+        authEvent = isNewUser || firstSignIn ? 'signup' : 'login';
         authMethod = data.user.app_metadata?.provider || 'email';
 
         // OAuth/SSO signups reach this handler seconds after the account is
@@ -210,6 +274,7 @@ export async function GET(request: NextRequest) {
         // now known. No cookie, or one with no owner, means the bounce was
         // unattributed and the return URL stands.
         if (
+          !isRecovery &&
           shouldDemoteReturnUrl({
             bouncedOwnerId: parseAuthBounceOwner(request.cookies.get(AUTH_BOUNCE_COOKIE)?.value),
             signedInUserId: data.user.id,
@@ -233,19 +298,28 @@ export async function GET(request: NextRequest) {
           }
         }
 
-        if (termsAccepted) {
-          const currentMetadata = data.user.user_metadata || {};
-          if (!currentMetadata.terms_accepted_at) {
-            try {
-              await supabase.auth.updateUser({
-                data: {
-                  ...currentMetadata,
-                  terms_accepted_at: new Date().toISOString(),
-                },
-              });
-            } catch (updateError) {
-              console.warn('Failed to save terms acceptance:', updateError);
-            }
+        // Both are written once, on one request: the terms stamp, and where a
+        // new person came from. Google and SSO bring the source in the callback
+        // URL (lib/analytics/signup-source.ts); an email sign-up already has it.
+        // Awaited: the API reads it on the browser's first request after this
+        // redirect (`user_signed_up`).
+        const currentMetadata = data.user.user_metadata || {};
+        const signupSource =
+          authEvent === 'signup' && !currentMetadata[SIGNUP_SOURCE_KEY]
+            ? decodeSignupSource(searchParams.get(SIGNUP_SOURCE_KEY))
+            : null;
+        const stampTerms = termsAccepted && !currentMetadata.terms_accepted_at;
+        if (stampTerms || signupSource) {
+          try {
+            await supabase.auth.updateUser({
+              data: {
+                ...currentMetadata,
+                ...(stampTerms ? { terms_accepted_at: new Date().toISOString() } : {}),
+                ...(signupSource ? { [SIGNUP_SOURCE_KEY]: signupSource } : {}),
+              },
+            });
+          } catch (updateError) {
+            console.warn('Failed to save sign-up metadata:', updateError);
           }
         }
 
@@ -257,10 +331,9 @@ export async function GET(request: NextRequest) {
         const billingEnabled = runtimeEnv.BILLING_ENABLED;
         // Skip the billing-aware landing for invited users: a returnUrl pointing
         // at /invites/:id must be honored verbatim so they reach the accept/decline
-        // dialog, instead of being bounced to the billing page or a freshly
-        // provisioned first project (either of which skips the dialog and leaves
-        // the invite unaccepted).
-        if (billingEnabled && backendUrl && accessToken && !isInviteReturnUrl(next)) {
+        // dialog, instead of being bounced to the billing page or the door
+        // (either of which skips the dialog and leaves the invite unaccepted).
+        if (billingEnabled && backendUrl && accessToken && !isRecovery && !isInviteReturnUrl(next)) {
           try {
             const accountState = await fetchAccountStateWithToken({
               backendUrl,
@@ -269,17 +342,15 @@ export async function GET(request: NextRequest) {
             });
 
             // The ONLY backend call left on this redirect's critical path, and
-            // the only reason to override the destination here. First-project
-            // provisioning deliberately does NOT happen in this handler any
-            // more: it used to await accounts (8s) + projects (8s) + a managed
-            // git repo create AND a full starter push (90s) before the browser
-            // received any redirect at all, so a fresh signup stared at a blank
-            // callback page for the whole provision. `PROJECT_LANDING_PATH`
-            // now paints instantly and does that work behind the real UI.
-            // `/settings/billing`, not `/projects/start`: this branch exists
-            // so an account with no app access is NOT given a project, and
-            // the landing door provisions one. The settings route mounts the
-            // panel directly for exactly this reason — see
+            // the only reason to override the destination here. Nothing is
+            // created at sign-up (Workspaces D3): a new user has no workspace
+            // until they create or join one, on the chooser the door opens.
+            // `PROJECT_LANDING_PATH` paints instantly and decides there.
+            // `/settings/billing`, not `/workspaces/start`: this branch exists
+            // so an account with no app access lands on billing first. The
+            // door never creates anything: with no workspace it shows the
+            // create-or-join chooser. The settings route mounts the panel
+            // directly for exactly this reason — see
             // `features/workspace/settings/standalone-settings-route.tsx`.
             if (accountState && !accountHasAppAccess(accountState)) {
               finalDestination = '/settings/billing';
@@ -305,30 +376,33 @@ export async function GET(request: NextRequest) {
       }
 
       // Web redirect - include auth event params for client-side tracking
+      // An installed desktop shell loads only its own app paths (/projects):
+      // a redirect to /workspaces would open in the system browser.
+      if (!isRecovery && isDesktopShell(request.headers?.get('user-agent'))) finalDestination = desktopShellPath(finalDestination);
       const redirectUrl = new URL(`${baseUrl}${finalDestination}`);
       redirectUrl.searchParams.set('auth_event', authEvent);
       redirectUrl.searchParams.set('auth_method', authMethod);
-      const response = NextResponse.redirect(redirectUrl);
+      const response = redirect(redirectUrl);
 
       // The bounce is spent: its attribution has been used to resolve this
       // destination and must not survive to demote the next sign-in.
-      response.cookies.set(AUTH_BOUNCE_COOKIE, '', { maxAge: 0, path: '/' });
+      response.cookies.set(AUTH_BOUNCE_COOKIE, '', CLEARED_COOKIE);
 
       // Clear stale legacy instance cookie so repo-first sessions do not inherit it after login.
-      response.cookies.set(ACTIVE_INSTANCE_COOKIE, '', { maxAge: 0, path: '/' });
+      response.cookies.set(ACTIVE_INSTANCE_COOKIE, '', CLEARED_COOKIE);
 
       // Clear referral cookie if it was processed
       if (shouldClearReferralCookie) {
-        response.cookies.set('pending-referral-code', '', { maxAge: 0, path: '/' });
+        response.cookies.set('pending-referral-code', '', CLEARED_COOKIE);
       }
 
       return response;
     } catch (error) {
       console.error('Unexpected error in auth callback:', error);
-      return NextResponse.redirect(`${baseUrl}/auth?error=unexpected_error`);
+      return redirect(`${baseUrl}/auth?error=unexpected_error`);
     }
   }
 
   // No code or token - redirect to auth page
-  return NextResponse.redirect(`${baseUrl}/auth`);
+  return redirect(`${baseUrl}/auth`);
 }

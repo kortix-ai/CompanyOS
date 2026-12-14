@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { runWithContext, setContextField } from '../../lib/request-context';
 
 const git = await import('../git');
 const branches = await import('../git/branches');
@@ -12,7 +13,7 @@ let gitCommit:
       options: Parameters<typeof git.commitFileToBranch>[1];
     }
   | undefined;
-let contentsWrites = 0;
+
 let shaReads = 0;
 let shaError: Error | null = null;
 
@@ -35,9 +36,6 @@ mock.module('../github', () => ({
     if (shaError) throw shaError;
     return 'b'.repeat(40);
   },
-  commitFile: async () => {
-    contentsWrites += 1;
-  },
 }));
 
 const { commitManifest } = await import('./triggers');
@@ -57,22 +55,31 @@ const project = {
 beforeEach(() => {
   commitError = null;
   gitCommit = undefined;
-  contentsWrites = 0;
   shaReads = 0;
   shaError = null;
 });
 
 describe('manifest compare-and-swap routing', () => {
+  for (const revision of [undefined, 'a'.repeat(40)]) {
+    test(`attributes the git CLI write with revision ${revision ?? 'absent'}`, async () => {
+      await runWithContext('PATCH', '/config', async () => {
+        setContextField('userId', 'synthetic-actor');
+        setContextField('authSessionId', 'synthetic-session');
+        const result = await commitManifest(project, { path: 'kortix.yaml', revision, raw: { connectors: [] } }, 'chore: edit config');
+        expect(result).toEqual({ ok: true });
+        expect(gitCommit?.options.message).toBe('chore: edit config\n\nKortix-Actor: synthetic-actor\nKortix-Session: synthetic-session');
+      });
+    });
+  }
+
   test('uses generic Git and protects every logical manifest candidate', async () => {
     const result = await commitManifest(
       project,
       {
-        schemaVersion: 2,
-        format: 'yaml',
         path: 'kortix.yaml',
         revision: 'a'.repeat(40),
-        candidatePaths: ['kortix.yaml', 'kortix.yml', 'kortix.toml'],
-        raw: { kortix_version: 2, connectors: [] },
+        candidatePaths: ['kortix.yaml', 'kortix.yml'],
+        raw: { connectors: [] },
       },
       'manifest write',
     );
@@ -81,9 +88,8 @@ describe('manifest compare-and-swap routing', () => {
     expect(gitCommit?.options.expectedFileRevision).toEqual({
       path: 'kortix.yaml',
       sha: 'a'.repeat(40),
-      candidatePaths: ['kortix.yaml', 'kortix.yml', 'kortix.toml'],
+      candidatePaths: ['kortix.yaml', 'kortix.yml'],
     });
-    expect(contentsWrites).toBe(0);
     expect(shaReads).toBe(0);
   });
 
@@ -93,12 +99,10 @@ describe('manifest compare-and-swap routing', () => {
     const result = await commitManifest(
       project,
       {
-        schemaVersion: 2,
-        format: 'yaml',
         path: 'kortix.yaml',
         revision: 'a'.repeat(40),
-        candidatePaths: ['kortix.yaml', 'kortix.yml', 'kortix.toml'],
-        raw: { kortix_version: 2, connectors: [] },
+        candidatePaths: ['kortix.yaml', 'kortix.yml'],
+        raw: { connectors: [] },
       },
       'stale manifest write',
     );
@@ -121,12 +125,10 @@ describe('manifest compare-and-swap routing', () => {
     const result = await commitManifest(
       project,
       {
-        schemaVersion: 2,
-        format: 'yaml',
         path: 'kortix.yaml',
         revision: 'a'.repeat(40),
-        candidatePaths: ['kortix.yaml', 'kortix.yml', 'kortix.toml'],
-        raw: { kortix_version: 2, connectors: [] },
+        candidatePaths: ['kortix.yaml', 'kortix.yml'],
+        raw: { connectors: [] },
       },
       'protected manifest write',
     );
@@ -149,11 +151,9 @@ describe('manifest compare-and-swap routing', () => {
     const result = await commitManifest(
       project,
       {
-        schemaVersion: 2,
-        format: 'yaml',
         path: 'kortix.yaml',
         revision: 'a'.repeat(40),
-        raw: { kortix_version: 2, connectors: [] },
+        raw: { connectors: [] },
       },
       'manifest write',
     );
@@ -183,12 +183,10 @@ describe('manifest compare-and-swap routing', () => {
     const result = await commitManifest(
       project,
       {
-        schemaVersion: 2,
-        format: 'yaml',
         path: 'kortix.yaml',
         revision: 'a'.repeat(40),
-        candidatePaths: ['kortix.yaml', 'kortix.yml', 'kortix.toml'],
-        raw: { kortix_version: 2, connectors: [] },
+        candidatePaths: ['kortix.yaml', 'kortix.yml'],
+        raw: { connectors: [] },
       },
       'manifest write during a GitHub incident',
     );
@@ -197,46 +195,16 @@ describe('manifest compare-and-swap routing', () => {
     expect(JSON.stringify(result)).not.toContain('github.com/example');
   });
 
-  test('keeps the GitHub Contents API for unguarded writes', async () => {
-    const result = await commitManifest(
-      project,
-      {
-        schemaVersion: 2,
-        format: 'yaml',
-        path: 'kortix.yaml',
-        raw: { kortix_version: 2, connectors: [] },
-      },
-      'unguarded manifest write',
-    );
-
+  test('unguarded writes also pass through the validated git commit boundary', async () => {
+    const result = await commitManifest(project, { path: 'kortix.yaml', raw: { connectors: [] } }, 'unguarded manifest write');
     expect(result).toEqual({ ok: true });
-    expect(contentsWrites).toBe(1);
-    expect(shaReads).toBe(1);
-    expect(gitCommit).toBeUndefined();
+    expect(shaReads).toBe(0);
+    expect(gitCommit?.options.expectedFileRevision).toBeUndefined();
   });
 
-  test('maps an unguarded GitHub revision read failure to 502', async () => {
-    shaError = new github.GitHubApiError(
-      'upstream unavailable',
-      500,
-      '/repos/example/connectors/contents/kortix.yaml',
-    );
-
-    const result = await commitManifest(
-      project,
-      {
-        schemaVersion: 2,
-        format: 'yaml',
-        path: 'kortix.yaml',
-        raw: { kortix_version: 2, connectors: [] },
-      },
-      'unguarded manifest write',
-    );
-
-    expect(result).toEqual({
-      error: 'Failed to commit kortix.yaml: upstream unavailable',
-      status: 502,
-    });
-    expect(contentsWrites).toBe(0);
+  test('validator diagnostics propagate unchanged to the shared manifest_invalid handler', async () => {
+    const { ManifestWriteRefusedError } = await import('../manifest-io');
+    commitError = new ManifestWriteRefusedError('required connector', [{ path: 'config_validator', message: 'required connector', severity: 'error' }]);
+    await expect(commitManifest(project, { path: 'kortix.yaml', raw: { connectors: [] } }, 'refused')).rejects.toBe(commitError);
   });
 });

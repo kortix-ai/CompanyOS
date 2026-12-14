@@ -5,7 +5,6 @@ import { useSessionIds } from '../../providers/session-ids';
 import { useUiComponents } from '../../providers/ui-provider';
 import { useCallback, useMemo, useState } from 'react';
 
-import { useAccountState } from '../../internal/billing/use-account-state';
 import { useOpenedOnce } from '../../internal/hooks/use-opened-once';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { useProjectPageCans } from '../../internal/lib/use-project-can';
@@ -13,7 +12,6 @@ import type { ProviderModalTab } from '../../internal/stores/provider-modal-stor
 import { useUpgradeDialogStore } from '../../internal/stores/upgrade-dialog-store';
 import { getProject, platformConfig } from '@kortix/sdk';
 import { contract, type FlatModel, type ModelKey, qk } from '@kortix/sdk/react';
-import { resolveEntitlementsPending } from '../composer/entitlements-pending';
 import { isRunnableModel } from './model-availability';
 
 /**
@@ -31,7 +29,7 @@ export function projectProviderModalTab(tab: ProviderModalTab): 'providers' | 'm
  * route segment is the fallback.
  *
  * The fallback is what every original caller relies on — they all render under
- * `/projects/[id]`. The explicit id serves callers outside that route, such as
+ * `/workspaces/[id]`. The explicit id serves callers outside that route, such as
  * Customize's provider list: there the route may yield `null`, `modal` is
  * then `null`, and `openConnectProvider` renders nothing.
  *
@@ -64,7 +62,7 @@ export function resolveGateProjectId(
  * models the project does not offer. See `isModelOffered` for the check.
  *
  * `options.projectId` names the project explicitly, for callers that render
- * outside `/projects/[id]`. Omitting it keeps the original route-inferred
+ * outside `/workspaces/[id]`. Omitting it keeps the original route-inferred
  * behaviour verbatim — see `resolveGateProjectId`.
  */
 export function useModelConnectionGate(
@@ -78,8 +76,7 @@ export function useModelConnectionGate(
 
   const projectId = resolveGateProjectId(options?.projectId, useSessionIds().projectId);
 
-  // The bare project row (~10 ms), not `/detail`, which reads git and held
-  // the picker spinner for up to 2.6 s on prod.
+  // The bare project row: `openUpgrade` names its account. Nothing waits on it.
   const projectRowQuery = useQuery({
     queryKey: qk.project.summary(projectId ?? ''),
     queryFn: () => getProject(projectId as string),
@@ -93,8 +90,8 @@ export function useModelConnectionGate(
 
   const [projectModalOpen, setProjectModalOpen] = useState(false);
   const [projectModalTab, setProjectModalTab] = useState<'providers' | 'models'>('providers');
+  const [projectModalProviderId, setProjectModalProviderId] = useState<string | undefined>();
 
-  const accountStateQuery = useAccountState();
   // Availability is SERVER-resolved, never re-derived here. `/model-picker`
   // already applies plan entitlement (`freeManagedOnly`) and connected-BYOK
   // filtering, then stamps `enabled` on every model it serves. This gate must
@@ -131,27 +128,17 @@ export function useModelConnectionGate(
     },
     [modelsByKey, isModelOffered],
   );
-  // `hasSelectableModels` is only trustworthy once the inputs it reads have
-  // loaded. Connected keys are not one of them: `/model-picker` resolves them
-  // on the server, so the gate never waits on `/secrets` (it held the picker
-  // for 1.8 s on dev, inside the ~45 requests a project page fires at load).
-  //
-  // Each query is passed WHOLE. This used to restate every query's `enabled`
-  // inline, because a disabled react-query reports `isPending` forever; one
-  // such restatement went stale (`secretsQuery` gained `&& canReadSecrets`,
-  // this expression did not) and every project member got a model picker that
-  // spun over a catalog already sitting in the browser. `fetchStatus` answers
-  // the question without a copy to keep in sync — see `entitlements-pending`.
-  const entitlementsPending = resolveEntitlementsPending([
-    projectRowQuery,
-    accountStateQuery,
-  ]);
+  // The served catalog is the only input to the answers above, so nothing here
+  // waits on another request. The gate used to hold the picker on the project
+  // row and the billing account state, which neither answer reads, and the
+  // list spun until both settled (KRTX-5451).
 
   const canConnectProvider = !!(projectId && ProjectProviderModal);
   const openConnectProvider = useCallback(
-    (tab: ProviderModalTab = 'providers') => {
+    (tab: ProviderModalTab = 'providers', providerId?: string) => {
       if (!canConnectProvider) return;
       setProjectModalTab(projectProviderModalTab(tab));
+      setProjectModalProviderId(providerId);
       setProjectModalOpen(true);
     },
     [canConnectProvider],
@@ -161,6 +148,7 @@ export function useModelConnectionGate(
     openUpgradeDialog({
       reason: 'subscription_required',
       accountId: projectRowQuery.data?.account_id,
+      trigger: 'model_gate',
     });
   }, [openUpgradeDialog, projectRowQuery.data?.account_id]);
 
@@ -172,6 +160,7 @@ export function useModelConnectionGate(
         open={projectModalOpen}
         onOpenChange={setProjectModalOpen}
         defaultTab={projectModalTab}
+        defaultProviderId={projectModalProviderId}
         canWrite={canWriteProviders}
       />
     ) : null;
@@ -180,23 +169,26 @@ export function useModelConnectionGate(
   // no <GlobalUpgradeModal/> mounted anywhere to respond to openUpgrade()
   // (every host mounts it behind the same flag — `app-providers.tsx`'s
   // `isBillingEnabled() && <GlobalUpgradeModal />`, and the same line on
-  // `/new`) — an "Upgrade" button would be a dead click. Callers should hide it
+  // `/workspaces/new`) — an "Upgrade" button would be a dead click. Callers should hide it
   // and only offer "bring your own key" when this is false.
   //
   // This flag answers "is billing ON", NOT "is a host MOUNTED". A route that
   // enables billing without mounting one still yields a dead click — which is
-  // exactly why `/new` had to mount its own. It is the SDK's flag
+  // exactly why `/workspaces/new` had to mount its own. It is the SDK's flag
   // (`configureKortix({ billingEnabled })`), the one every billing gate reads.
   const showUpgradeOption = !!platformConfig().billingEnabled;
 
   return {
     canConnectProvider,
+    /** The viewer holds `project.model.write`: the provider modal can change the project's models. */
+    canWriteProviders,
     openConnectProvider,
     openUpgrade,
     modal,
     hasSelectableModels,
     isSelectableModel,
-    entitlementsPending,
+    /** @deprecated Always false: nothing here waits on a request (KRTX-5451). Kept for `@kortix/ui` consumers. */
+    entitlementsPending: false,
     showUpgradeOption,
   };
 }

@@ -1,15 +1,17 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
-import { accountSecretGrants, accountSecretResources, sessionProviderSecretPools } from '@kortix/db';
+import { accountSecretGrants, accountSecretResources, projectSessions, sessionProviderSecretPools } from '@kortix/db';
 import type { SecretValueStatus } from '@kortix/api-contract';
 import { config } from '../config';
+import { masterKeysForReading, openWithMasterKeys } from '../shared/master-key';
 import { db } from '../shared/db';
 import { accountMemberJoin } from '../iam/membership-read';
+import { accountHold, routeAccounts } from './account-routing';
 
 const envelopeVersion = 'v1';
 
-function key(accountId: string): Buffer {
-  return Buffer.from(hkdfSync('sha256', Buffer.from(config.API_KEY_SECRET), Buffer.from(accountId), Buffer.from('kortix-account-secret-resource-v1'), 32));
+function key(accountId: string, masterKey: string = config.API_KEY_SECRET): Buffer {
+  return Buffer.from(hkdfSync('sha256', Buffer.from(masterKey), Buffer.from(accountId), Buffer.from('kortix-account-secret-resource-v1'), 32));
 }
 
 export function encryptAccountSecret(accountId: string, value: string): string {
@@ -19,13 +21,29 @@ export function encryptAccountSecret(accountId: string, value: string): string {
   return [envelopeVersion, iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), encrypted.toString('base64url')].join(':');
 }
 
+/** Current master key first, then the previous one during a rotation (shared/master-key.ts). */
 export function decryptAccountSecret(accountId: string, envelope: string): string {
+  return openWithMasterKeys((masterKey) => decryptAccountSecretWith(accountId, envelope, masterKey));
+}
+
+/** Re-encrypted under the current key when only the previous key opens it; null when current already does. */
+export function rewriteAccountSecretForCurrentKey(accountId: string, envelope: string): string | null {
+  const [current] = masterKeysForReading();
+  try {
+    decryptAccountSecretWith(accountId, envelope, current!);
+    return null;
+  } catch {
+    return encryptAccountSecret(accountId, decryptAccountSecret(accountId, envelope));
+  }
+}
+
+function decryptAccountSecretWith(accountId: string, envelope: string, masterKey: string): string {
   const [version, ivText, tagText, encryptedText] = envelope.split(':');
   if (version !== envelopeVersion || !ivText || !tagText || encryptedText === undefined) throw new Error('Invalid account secret envelope');
   const iv = Buffer.from(ivText, 'base64url');
   const tag = Buffer.from(tagText, 'base64url');
   if (iv.length !== 12 || tag.length !== 16) throw new Error('Invalid account secret envelope');
-  const decipher = createDecipheriv('aes-256-gcm', key(accountId), iv);
+  const decipher = createDecipheriv('aes-256-gcm', key(accountId, masterKey), iv);
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(Buffer.from(encryptedText, 'base64url')), decipher.final()]).toString('utf8');
 }
@@ -116,6 +134,56 @@ export async function clearAccountSecretCooldown(secretId: string, accountId: st
   return cleared.length > 0;
 }
 
+/**
+ * Does the stored account serve anyone besides its creator: shared with the whole project, or
+ * granted to another member? Pausing or limiting such an account stops it for all of them.
+ */
+export async function secretReachesOthers(row: { secretId: string; accountId: string; accessMode: string; createdBy: string }): Promise<boolean> {
+  if (row.accessMode === 'project') return true;
+  const [other] = await db.select({ userId: accountSecretGrants.userId }).from(accountSecretGrants)
+    .where(and(
+      eq(accountSecretGrants.accountId, row.accountId),
+      eq(accountSecretGrants.secretId, row.secretId),
+      sql`${accountSecretGrants.userId} <> ${row.createdBy}`,
+    )).limit(1);
+  return Boolean(other);
+}
+
+/**
+ * A person's controls on one stored account (`account-routing.ts` `accountHold`): pause or
+ * resume it, and set or clear its usage limit (1–99, null clears). Fields left out stay.
+ * Returns the updated row, or null when no row matched.
+ */
+export async function setAccountSecretControls(
+  secretId: string,
+  accountId: string,
+  controls: { paused?: boolean; usageLimitPercent?: number | null },
+  actorId: string,
+) {
+  const [row] = await db.update(accountSecretResources).set({
+    ...(controls.paused === undefined ? {}
+      : controls.paused
+        // Pausing again keeps who paused it first and when.
+        ? { pausedAt: sql`coalesce(${accountSecretResources.pausedAt}, now())`, pausedBy: sql`coalesce(${accountSecretResources.pausedBy}, ${actorId}::uuid)` }
+        : { pausedAt: null, pausedBy: null }),
+    ...(controls.usageLimitPercent === undefined ? {} : { usageLimitPercent: controls.usageLimitPercent }),
+    updatedAt: new Date(),
+  }).where(and(eq(accountSecretResources.secretId, secretId), eq(accountSecretResources.accountId, accountId)))
+    .returning();
+  return row ?? null;
+}
+
+/** Store the outcome of a provider key check on its row (`verify_status`). Never changes the value. */
+export async function recordAccountKeyVerification(
+  secretId: string,
+  accountId: string,
+  result: { status: 'verified' | 'invalid' | 'unknown'; message: string; checkedAt: Date },
+): Promise<void> {
+  await db.update(accountSecretResources)
+    .set({ verifyStatus: result.status, verifyMessage: result.message.slice(0, 500), verifiedAt: result.checkedAt })
+    .where(and(eq(accountSecretResources.secretId, secretId), eq(accountSecretResources.accountId, accountId)));
+}
+
 /** Provider names visible to a member for model discovery. Never reads secret values. */
 export function secretUsableInProject(row: { projectId: string | null; accessMode: string }, projectId: string, granted: boolean): boolean {
   return (row.projectId === null || row.projectId === projectId) && (row.accessMode === 'project' || granted);
@@ -175,6 +243,8 @@ export interface UsableGatewaySecret {
   name: string;
   label: string;
   accessMode: string;
+  /** The last provider check of the key (`verify_status`): null when never checked. */
+  verifyStatus: string | null;
 }
 
 /** Which active gateway keys to read, and whose member grants count. */
@@ -203,6 +273,7 @@ function gatewaySecretRows(q: GatewaySecretQuery) {
     label: accountSecretResources.label,
     projectId: accountSecretResources.projectId,
     accessMode: accountSecretResources.accessMode,
+    verifyStatus: accountSecretResources.verifyStatus,
     grantUserId: accountSecretGrants.userId,
   }).from(accountSecretResources)
     .leftJoin(accountSecretGrants, and(
@@ -232,7 +303,10 @@ function usableRows(
     if (seen.has(row.secretId)) continue;
     if (!secretUsableInProject(row, q.projectId, personalKeyGranted(row.grantUserId, q.grantUserId))) continue;
     seen.add(row.secretId);
-    usable.push({ secretId: row.secretId, providerId: row.providerId, name: row.name, label: row.label, accessMode: row.accessMode });
+    usable.push({
+      secretId: row.secretId, providerId: row.providerId, name: row.name, label: row.label,
+      accessMode: row.accessMode, verifyStatus: row.verifyStatus,
+    });
   }
   return usable;
 }
@@ -298,42 +372,110 @@ export async function loadCodexAccountLogin(accountId: string, secretId: string)
  * is set when the chosen connection rests, so the caller can fall back
  * instead of sending to an account that will refuse.
  */
-export async function resolveDefaultCodexAccountSecret(accountId: string, projectId: string, userId: string): Promise<(ResolvedAccountSecret & { restingSeconds?: number }) | null> {
+export async function resolveDefaultCodexAccountSecret(accountId: string, projectId: string, userId: string): Promise<(ResolvedAccountSecret & { restingSeconds?: number; heldBy?: AccountsHeldBy }) | null> {
+  return resolveDefaultProviderAccountSecret(accountId, projectId, userId, { providerId: 'codex', name: 'CODEX_AUTH_JSON' });
+}
+
+/** `resolveDefaultCodexAccountSecret` for any subscription login kind. `needsReauth`
+ * is set when the chosen connection was refused and waits for its owner. `heldBy` is set
+ * when every connection is paused or at the usage limit set on it; `restingSeconds` then
+ * names when the chosen one serves again, if known. */
+export async function resolveDefaultProviderAccountSecret(
+  accountId: string,
+  projectId: string,
+  userId: string,
+  kind: { providerId: string; name: string },
+): Promise<(ResolvedAccountSecret & { restingSeconds?: number; needsReauth?: boolean; heldBy?: AccountsHeldBy }) | null> {
   if (!(await memberMayReadProject(accountId, projectId, userId))) return null;
-  const [found] = await db.select({
+  const found = await db.select({
     secretId: accountSecretResources.secretId,
     label: accountSecretResources.label,
     valueEnc: accountSecretResources.valueEnc,
     updatedAt: accountSecretResources.updatedAt,
     cooldownUntil: accountSecretResources.cooldownUntil,
     cooldownProbeAt: accountSecretResources.cooldownProbeAt,
+    needsReauthAt: accountSecretResources.needsReauthAt,
+    pausedAt: accountSecretResources.pausedAt,
+    usageLimitPercent: accountSecretResources.usageLimitPercent,
+    usage: accountSecretResources.usage,
   }).from(accountSecretResources)
     .innerJoin(accountSecretGrants, and(eq(accountSecretGrants.secretId, accountSecretResources.secretId), eq(accountSecretGrants.accountId, accountId)))
     .innerJoin(...accountMemberJoin(accountId, userId))
     .where(and(
       eq(accountSecretResources.accountId, accountId),
-      eq(accountSecretResources.providerId, 'codex'),
-      eq(accountSecretResources.name, 'CODEX_AUTH_JSON'),
+      eq(accountSecretResources.providerId, kind.providerId),
+      eq(accountSecretResources.name, kind.name),
       eq(accountSecretResources.consumer, 'llm_gateway'),
       eq(accountSecretResources.active, true),
       eq(accountSecretResources.createdBy, userId),
       eq(accountSecretGrants.userId, userId),
       or(eq(accountSecretResources.projectId, projectId), isNull(accountSecretResources.projectId)),
     ))
-    .orderBy(
-      sql`${accountSecretResources.needsReauthAt} is not null`,
-      sql`coalesce(${accountSecretResources.cooldownUntil} > now(), false)`,
-      desc(accountSecretResources.createdAt),
-      desc(accountSecretResources.secretId),
-    )
-    .limit(1);
-  if (!found) return null;
-  const [row] = await liftDueCooldowns(accountId, [found]);
-  const restingMs = row!.cooldownUntil ? row!.cooldownUntil.getTime() - Date.now() : 0;
+    .orderBy(desc(accountSecretResources.createdAt), desc(accountSecretResources.secretId));
+  if (!found.length) return null;
+  const now = Date.now();
+  // Newest first, preferring a connection that serves: not paused, a working login, then
+  // not resting and below its usage limit. The sort is stable, so ties stay newest first.
+  const ranked = (await liftDueCooldowns(accountId, found)).map((row) => {
+    const hold = accountHold(row, now);
+    const restingMs = row.cooldownUntil ? row.cooldownUntil.getTime() - now : 0;
+    return { row, hold, restingMs, rank: [hold?.kind === 'paused', row.needsReauthAt !== null, restingMs > 0 || hold !== null] };
+  }).sort((a, b) => {
+    for (let i = 0; i < a.rank.length; i++) if (a.rank[i] !== b.rank[i]) return Number(a.rank[i]) - Number(b.rank[i]);
+    return 0;
+  });
+  const { row, hold, restingMs } = ranked[0]!;
+  const limitMs = hold?.kind === 'limit' && hold.untilMs !== null ? hold.untilMs - now : 0;
+  const waitMs = Math.max(restingMs, limitMs);
   return {
-    secretId: row!.secretId, label: row!.label, value: readAccountSecret(accountId, row!.secretId, row!.valueEnc), updatedAt: row!.updatedAt,
-    ...(restingMs > 0 ? { restingSeconds: Math.ceil(restingMs / 1000) } : {}),
+    secretId: row.secretId, label: row.label, value: readAccountSecret(accountId, row.secretId, row.valueEnc), updatedAt: row.updatedAt,
+    ...(waitMs > 0 && hold?.kind !== 'paused' ? { restingSeconds: Math.ceil(waitMs / 1000) } : {}),
+    ...(row.needsReauthAt ? { needsReauth: true } : {}),
+    ...(hold ? { heldBy: hold.kind } : {}),
   };
+}
+
+/** Why no account of a pool serves: a person paused every one, or each waits on the usage limit set on it. */
+export type AccountsHeldBy = 'paused' | 'limit';
+
+/** Why no account serves now, and when the first one serves again. */
+export interface AccountsWait {
+  coolingDown: boolean;
+  retryAfterSeconds?: number;
+  /** Absent: the provider rests them (`cooldown_until`). */
+  heldBy?: AccountsHeldBy;
+}
+
+/**
+ * The accounts that serve now (not resting, not paused, below their usage limit), or why none
+ * does. A paused account never comes back by itself. A resting or limit-held one does: the
+ * first one back names `retryAfterSeconds`, and `heldBy: 'limit'` when that one waits on its
+ * usage limit (a provider rest that ends later is still a wait).
+ */
+function readyOrWait<T extends { cooldownUntil: Date | null; pausedAt: Date | null; usageLimitPercent: number | null; usage?: unknown }>(
+  rows: T[],
+  now = Date.now(),
+): { ready: T[]; wait: AccountsWait } {
+  const ready: T[] = [];
+  let paused = 0;
+  let first: { at: number; limit: boolean } | undefined;
+  for (const row of rows) {
+    const hold = accountHold(row, now);
+    const restUntil = row.cooldownUntil && row.cooldownUntil.getTime() > now ? row.cooldownUntil.getTime() : null;
+    if (!hold && restUntil === null) { ready.push(row); continue; }
+    if (hold?.kind === 'paused') { paused++; continue; }
+    // No reset time on a window at the limit: back at an unknown time, after every known one.
+    const limitUntil = hold ? hold.untilMs ?? Number.POSITIVE_INFINITY : 0;
+    const at = Math.max(restUntil ?? 0, limitUntil);
+    if (!first || at < first.at) first = { at, limit: hold !== null && limitUntil >= (restUntil ?? 0) };
+  }
+  if (ready.length || (!first && !paused)) return { ready, wait: { coolingDown: false } };
+  if (!first) return { ready, wait: { coolingDown: false, heldBy: 'paused' } };
+  return { ready, wait: {
+    coolingDown: true,
+    ...(Number.isFinite(first.at) ? { retryAfterSeconds: Math.max(1, Math.ceil((first.at - now) / 1000)) } : {}),
+    ...(first.limit ? { heldBy: 'limit' as const } : {}),
+  } };
 }
 
 /**
@@ -346,19 +488,39 @@ export async function resolveDefaultCodexAccountSecret(accountId: string, projec
  * earliest one to free up.
  *
  * Resolved at use time, so a revoked grant or a deleted key affects the next call.
+ *
+ * With no usable key, `withheld` counts the provider's active keys in the
+ * project that the caller may not use (private to other members), so a
+ * refusal can say why instead of "not connected".
  */
 export async function resolveProjectSharedProviderSecrets(input: Omit<GatewaySecretQuery, 'providerId'> & {
   userId: string;
   providerId: string;
-}): Promise<{ coolingDown: boolean; retryAfterSeconds?: number; secrets: ResolvedAccountSecret[] }> {
+  /** The session whose call this is: its pinned account serves first (`account-routing.ts`). */
+  sessionId?: string | null;
+  /** A probe (a turn gate, the picker) never moves the session's pin. */
+  probe?: boolean;
+}): Promise<AccountsWait & { withheld?: number; secrets: ResolvedAccountSecret[] }> {
   const usable = await listUsableGatewaySecrets(input);
-  if (!usable.length) return { coolingDown: false, secrets: [] };
+  if (!usable.length) {
+    // Only a member who may read the project learns that keys are withheld
+    // from them. Anyone else gets nothing, not even the count.
+    if (!(await memberMayReadProject(input.accountId, input.projectId, input.userId))) {
+      return { coolingDown: false, secrets: [] };
+    }
+    const inProject = (await gatewaySecretRows({ ...input, grantUserId: null }))
+      .filter((row) => row.projectId === null || row.projectId === input.projectId);
+    return { coolingDown: false, secrets: [], withheld: inProject.length };
+  }
   const rows = await db.select({
     secretId: accountSecretResources.secretId,
     valueEnc: accountSecretResources.valueEnc,
     updatedAt: accountSecretResources.updatedAt,
     cooldownUntil: accountSecretResources.cooldownUntil,
     cooldownProbeAt: accountSecretResources.cooldownProbeAt,
+    usage: accountSecretResources.usage,
+    pausedAt: accountSecretResources.pausedAt,
+    usageLimitPercent: accountSecretResources.usageLimitPercent,
   }).from(accountSecretResources).where(and(
     eq(accountSecretResources.accountId, input.accountId),
     eq(accountSecretResources.active, true),
@@ -369,16 +531,42 @@ export async function resolveProjectSharedProviderSecrets(input: Omit<GatewaySec
     const row = byId.get(key.secretId);
     return row ? [{ ...key, ...row }] : [];
   });
-  const now = Date.now();
-  const ready = ordered.filter((row) => !row.cooldownUntil || row.cooldownUntil.getTime() <= now);
-  if (!ready.length) {
-    if (!ordered.length) return { coolingDown: false, secrets: [] };
-    const earliest = Math.min(...ordered.map((row) => row.cooldownUntil!.getTime()));
-    return { coolingDown: true, retryAfterSeconds: Math.max(1, Math.ceil((earliest - now) / 1000)), secrets: [] };
-  }
-  return { coolingDown: false, secrets: ready.map((row) => ({
+  const { ready, wait } = readyOrWait(ordered);
+  if (!ready.length) return { ...wait, secrets: [] };
+  const routed = await routeSessionAccounts(ready, { sessionId: input.sessionId, providerId: input.providerId, probe: input.probe });
+  return { coolingDown: false, secrets: routed.map((row) => ({
     secretId: row.secretId, label: row.label, value: readAccountSecret(input.accountId, row.secretId, row.valueEnc), updatedAt: row.updatedAt,
   })) };
+}
+
+/** `project_sessions.metadata` key: the account each provider's calls of the session use (`account-routing.ts`). */
+const ACCOUNT_PINS_KEY = 'provider_account_pins';
+
+async function sessionAccountPin(sessionId: string, providerId: string): Promise<string | undefined> {
+  const [row] = await db.select({ pin: sql<string | null>`${projectSessions.metadata} -> ${ACCOUNT_PINS_KEY} ->> ${providerId}` })
+    .from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);
+  return row?.pin ?? undefined;
+}
+
+/** Move the session to `secretId` for this provider. Atomic: other providers' pins stay. */
+async function pinSessionAccount(sessionId: string, providerId: string, secretId: string): Promise<void> {
+  await db.update(projectSessions).set({
+    metadata: sql`coalesce(${projectSessions.metadata}, '{}'::jsonb) || jsonb_build_object(${ACCOUNT_PINS_KEY}::text, coalesce(${projectSessions.metadata} -> ${ACCOUNT_PINS_KEY}, '{}'::jsonb) || jsonb_build_object(${providerId}::text, ${secretId}::text))`,
+  }).where(eq(projectSessions.sessionId, sessionId));
+}
+
+/**
+ * Route one call of a session (`account-routing.ts`): its pinned account first while that
+ * one has headroom, else the account with the most. A probe reads the pin and never moves it.
+ */
+async function routeSessionAccounts<T extends { secretId: string; usage?: unknown }>(
+  ready: T[],
+  route: { sessionId?: string | null; providerId: string; probe?: boolean },
+): Promise<T[]> {
+  const pinned = route.sessionId ? await sessionAccountPin(route.sessionId, route.providerId) : undefined;
+  const { ordered, pin } = routeAccounts(ready, pinned);
+  if (route.sessionId && !route.probe && pin && pin !== pinned) await pinSessionAccount(route.sessionId, route.providerId, pin);
+  return ordered;
 }
 
 /** Resolve at use time so grant revocation and deletion affect the next call. */
@@ -394,20 +582,17 @@ export async function resolveSessionProviderSecrets(input: {
   providerId: string;
   name: string;
   advanceIndex?: boolean;
-} & ({ sessionId: string; secretIds?: never } | { secretIds: string[]; sessionId?: never })): Promise<{ configured: boolean; coolingDown: boolean; retryAfterSeconds?: number; secrets: ResolvedAccountSecret[] }> {
+} & ({ sessionId: string; secretIds?: never } | { secretIds: string[]; sessionId?: never })): Promise<AccountsWait & { configured: boolean; secrets: ResolvedAccountSecret[] }> {
   const grantUserId = input.grantUserId === undefined ? input.userId : input.grantUserId;
-  let pool: { secretIds: string[]; nextIndex: number } | undefined;
+  // The pool is the session's selection; which of its accounts serves is routed (sticky,
+  // usage-aware), no longer rotated per call (`nextIndex` is kept but unused).
+  let pool: { secretIds: string[] } | undefined;
   if (input.secretIds !== undefined) {
-    pool = { secretIds: input.secretIds, nextIndex: 1 };
-  } else if (input.advanceIndex === false) {
-    [pool] = await db.select({ secretIds: sessionProviderSecretPools.secretIds, nextIndex: sessionProviderSecretPools.nextIndex })
+    pool = { secretIds: input.secretIds };
+  } else {
+    [pool] = await db.select({ secretIds: sessionProviderSecretPools.secretIds })
       .from(sessionProviderSecretPools)
       .where(and(eq(sessionProviderSecretPools.sessionId, input.sessionId), eq(sessionProviderSecretPools.providerId, input.providerId))).limit(1);
-  } else {
-    [pool] = await db.update(sessionProviderSecretPools)
-      .set({ nextIndex: sql`case when ${sessionProviderSecretPools.nextIndex} >= 2147483646 then 0 else ${sessionProviderSecretPools.nextIndex} + 1 end` })
-      .where(and(eq(sessionProviderSecretPools.sessionId, input.sessionId), eq(sessionProviderSecretPools.providerId, input.providerId)))
-      .returning({ secretIds: sessionProviderSecretPools.secretIds, nextIndex: sessionProviderSecretPools.nextIndex });
   }
   if (!pool) return { configured: false, coolingDown: false, secrets: [] };
   if (!pool.secretIds.length) return { configured: true, coolingDown: false, secrets: [] };
@@ -419,6 +604,9 @@ export async function resolveSessionProviderSecrets(input: {
     updatedAt: accountSecretResources.updatedAt,
     cooldownUntil: accountSecretResources.cooldownUntil,
     cooldownProbeAt: accountSecretResources.cooldownProbeAt,
+    usage: accountSecretResources.usage,
+    pausedAt: accountSecretResources.pausedAt,
+    usageLimitPercent: accountSecretResources.usageLimitPercent,
     projectId: accountSecretResources.projectId,
     accessMode: accountSecretResources.accessMode,
     grantUserId: accountSecretGrants.userId,
@@ -444,18 +632,12 @@ export async function resolveSessionProviderSecrets(input: {
     const row = byId.get(id);
     return row ? [row] : [];
   });
-  const ready = ordered.filter((row) => !row.cooldownUntil || row.cooldownUntil.getTime() <= Date.now());
-  if (!ready.length) {
-    const earliest = Math.min(...ordered.map((row) => row.cooldownUntil?.getTime() ?? Date.now()));
-    return {
-      configured: true, coolingDown: ordered.length > 0,
-      retryAfterSeconds: ordered.length ? Math.max(1, Math.ceil((earliest - Date.now()) / 1000)) : undefined,
-      secrets: [],
-    };
-  }
-  const first = (pool.nextIndex - 1) % ready.length;
-  const rotated = [...ready.slice(first), ...ready.slice(0, first)];
-  return { configured: true, coolingDown: false, secrets: rotated.map((row) => ({
+  const { ready, wait } = readyOrWait(ordered);
+  if (!ready.length) return { configured: true, ...wait, secrets: [] };
+  const routed = await routeSessionAccounts(ready, {
+    sessionId: input.sessionId, providerId: input.providerId, probe: input.advanceIndex === false,
+  });
+  return { configured: true, coolingDown: false, secrets: routed.map((row) => ({
     secretId: row.secretId, label: row.label, value: readAccountSecret(input.accountId, row.secretId, row.valueEnc), updatedAt: row.updatedAt,
   })) };
 }

@@ -7,7 +7,7 @@
  * `metadata.activeTurns` records are created by accepted control-plane prompt
  * delivery. This pass renews the clock while any record is active. Terminal
  * sandbox evidence can only remove the record and pull the deadline IN. A turn
- * record renews the deadline only after the reaper observes that exact OpenCode
+ * record renews the deadline only after the reaper observes that exact runtime
  * turn in flight.
  *
  * WHAT THIS REPLACED, AND WHY
@@ -33,14 +33,17 @@
  * billed while stopped" an invariant rather than a best-effort.
  */
 
+import { sessionSandboxes } from '@kortix/db';
+import { and, eq } from 'drizzle-orm';
+import { db } from '../../shared/db';
 import { markComputeSessionAlive } from '../../billing/services/compute-metering';
 import { type SandboxProvider, type SandboxStatus, getProvider, isProviderName } from '../../platform/providers';
 import { invalidateSandbox } from '../../sandbox-proxy/backend';
-import { isDaytonaRateLimitError } from '../../shared/daytona-rate-limit';
-import { isDaytonaTransientProviderError } from '../../shared/daytona-transient';
+import { PlatinumExecOutcomeUnknownError } from '../../shared/platinum';
 import { logger } from '../../lib/logger';
 import { sandboxBelongsToThisInstance } from '../instance-scope';
 import { scheduleLegacyRuntimeBootstrap } from '../lib/legacy-runtime-bootstrap-wiring';
+import { LEGACY_CHECK_METADATA_KEY } from '../lib/legacy-runtime-bootstrap';
 import { ORPHANED_PROMPT_MIN_AGE_MS, REAP_CONCURRENCY } from '../reaper-constants';
 import { preserveEstablishedRuntime } from '../runtime-identity';
 import { extendUnconfirmedTurnDeadline, shortenSandboxDeadline } from '../sandbox-deadline';
@@ -78,7 +81,8 @@ import {
   selectReapCandidates,
 } from './box-queries';
 import { finalizeHuskTurn } from './husk-finalizer';
-import { decideReconcile } from './policy';
+import { recoverRemovedParkedRuntime } from './parked-runtime-verification';
+import { decideReconcile, isPlatinumTransportTimeout } from './policy';
 import {
   applyStoppedState,
   clearPendingStopObservation,
@@ -100,7 +104,7 @@ export interface ReapResult {
   husksFinalized: number; // an orphaned open assistant turn we closed server-side
   turnsSettled: number; // ledger rows still open on a box that is no longer running
   errors: number;
-  transient: number; // an expected, transient provider failure (Daytona 429 / gateway blip); the next pass retries it
+  transient: number; // an expected, transient provider failure (Platinum transport timeout); the next pass retries it
 }
 
 export const EMPTY_REAP_RESULT: ReapResult = {
@@ -135,6 +139,15 @@ export interface SandboxReaperDependencies {
     idempotencyKey: string;
     coalesce?: boolean;
   }) => Promise<unknown>;
+  /** The session's chat clears what it showed while the agent worked (channels/core/session-notice.ts). Never throws. */
+  settleSessionChat?: (sessionId: string, outcome: 'failed') => Promise<void>;
+  /**
+   * The turn closed without its end reaching the API: a channel that answers
+   * by text (iMessage) hears an error instead of waiting forever
+   * (channels/core/turn-answer.ts). `promotedPromptKey`: the queued prompt
+   * promoted next, which has not run. Never throws.
+   */
+  notifyTurnAbandoned?: (sessionId: string, promotedPromptKey: string | null) => Promise<void>;
 }
 
 const DEFAULT_REAPER_DEPENDENCIES: SandboxReaperDependencies = {
@@ -153,6 +166,22 @@ const DEFAULT_REAPER_DEPENDENCIES: SandboxReaperDependencies = {
   drainSessionLifecycleQueue: async (input) => {
     const { drainSessionLifecycleQueue } = await import('../session-lifecycle/drain');
     return drainSessionLifecycleQueue(input);
+  },
+  settleSessionChat: async (sessionId, outcome) => {
+    const { settleSessionChat } = await import('../../channels/core/session-notice');
+    await settleSessionChat(sessionId, outcome);
+  },
+  notifyTurnAbandoned: async (sessionId, promotedPromptKey) => {
+    const { notifyTurnAnswer } = await import('../../channels/core/turn-answer');
+    await notifyTurnAnswer({
+      projectId: null,
+      sessionId,
+      status: 'error',
+      aborted: false,
+      turnMessageId: null,
+      errorMessage: 'The turn ended without reporting its end.',
+      promotedPromptKey,
+    });
   },
 };
 
@@ -185,7 +214,7 @@ async function redeliverAbandonedPrompt(
   if (!row.sessionId || !turn.messageId) return;
   // The end reason is a GATE, not a label. `completed`/`failed` are the daemon
   // saying the turn RAN — a `delivering` record survives both, because the
-  // acceptance write is a separate statement that can lose while OpenCode
+  // acceptance write is a separate statement that can lose while the runtime
   // answers the prompt to the end. `requeueAbandonedPrompt` refuses those too;
   // refusing here as well keeps the reaper's own log honest about what it did.
   if (!PROMPT_NEVER_RAN_END_REASONS.has(endReason)) return;
@@ -230,6 +259,13 @@ async function releaseQueuedPromptAfterTerminalTurn(
       queuePromoted: promotedPromptId !== null,
       promotedPromptId,
     });
+    if (!promotedPromptId) {
+      // The session is idle, and its turn never reported its own end: the
+      // chat's working mark (Discord's ⏳) goes. `failed`, never `done`: no
+      // relay proved the reply reached the chat.
+      void dependencies.settleSessionChat?.(row.sessionId, 'failed').catch(() => undefined);
+    }
+    void dependencies.notifyTurnAbandoned?.(row.sessionId, promotedPromptId).catch(() => undefined);
     if (promotedPromptId) {
       void dependencies
         .drainSessionLifecycleQueue({ idempotencyKey: promotedPromptId, coalesce: false })
@@ -379,21 +415,6 @@ async function reapRunningSandbox(
       err instanceof Error ? err.message : err,
     ),
   );
-  // A running box whose daemon predates runtime convergence can never
-  // update itself; give it a supervisor and a current daemon from here.
-  // Fire-and-forget behind its own gates (legacy-runtime-bootstrap.ts):
-  // one health probe per box per 6 h on a converged fleet, never under
-  // a busy OpenCode, bounded attempts per API build. A box that installs its
-  // own pending update (`updatesItself`) is probed every pass, never
-  // relaunched, until it converges or ~6 h of ticks pass without it.
-  dependencies.scheduleLegacyRuntimeBootstrap({
-    sandboxId: row.sandboxId,
-    sessionId: row.sessionId ?? null,
-    accountId: row.accountId ?? null,
-    provider: row.provider,
-    externalId: row.externalId,
-    metadata: (row.metadata ?? null) as Record<string, unknown> | null,
-  });
   // A running box has answered the pending-stop question. Dropping the
   // marker here is what keeps the confirmation about THIS provider
   // transition: an aged marker left on a healthy box would let the next
@@ -403,13 +424,37 @@ async function reapRunningSandbox(
     await clearPendingStopObservation(row.sandboxId);
   }
   // Close the only non-atomic gap in the contract. The API writes a
-  // token-bound `delivering` record before the request can reach
-  // OpenCode. If OpenCode accepts it and the promotion write then fails,
+  // token-bound `delivering` record before the request can reach the
+  // runtime. If the runtime accepts it and the promotion write then fails,
   // this provider-neutral probe repairs the same record. The sandbox
   // cannot create a record or select its token.
   const turns = storedSandboxTurns(row.metadata);
   const { observedActiveTokens, unreadableTurns, backedOffProbes, answeredProbes } =
     await probeTurnRecords(pass, row, provider, turns);
+
+  // A running box whose daemon predates runtime convergence can never
+  // update itself; give it a supervisor and a current daemon from here.
+  // Fire-and-forget behind its own gates (legacy-runtime-bootstrap.ts):
+  // one health probe per box per 6 h on a converged fleet, never under
+  // a busy runtime, bounded attempts per API build. A box that installs its
+  // own pending update (`updatesItself`) is probed every pass, never
+  // relaunched, until it converges or ~6 h of ticks pass without it.
+  //
+  // This pass sent a turn probe and the daemon answered none: a cached
+  // "current" verdict predates that, so it is dropped and the repair probes
+  // now, as session open and the edge refusal already do (prod 2026-11-28: a
+  // box starved 13 s after its last check went unrepaired for 4 h).
+  const metadata = (row.metadata ?? null) as Record<string, unknown> | null;
+  const daemonSilent = turns.length > backedOffProbes && answeredProbes === 0;
+  const { [LEGACY_CHECK_METADATA_KEY]: _staleCheck, ...freshMetadata } = metadata ?? {};
+  dependencies.scheduleLegacyRuntimeBootstrap({
+    sandboxId: row.sandboxId,
+    sessionId: row.sessionId ?? null,
+    accountId: row.accountId ?? null,
+    provider: row.provider,
+    externalId: row.externalId,
+    metadata: daemonSilent ? freshMetadata : metadata,
+  });
 
   // Refresh the idle deadline only from fresh evidence for the exact
   // token observed above. A stale record or unreadable daemon cannot
@@ -430,7 +475,7 @@ async function reapRunningSandbox(
   }
   // A RENEWAL THAT STARVES MUST NOT BE SILENT.
   //
-  // Incident 2026-08-17T20:40:03Z (a prod session on Daytona):
+  // Incident 2026-08-17T20:40:03Z (a prod session on Daytona, since removed):
   // every probe of this box's turn came back `unknown` — the daemon on
   // that warm snapshot answers the turn question with neither `true`
   // nor `false` — so `renewActiveSandboxTurn` never ran and
@@ -479,8 +524,8 @@ async function reapRunningSandbox(
   // arithmetic, and nothing the box itself can influence upward.
   if (row.deadlineAt.getTime() > now.getTime()) {
     // Keep the PROVIDER'S own timer subordinate to Kortix's deadline.
-    // Platinum and Daytona have native idle timers. Without this provider-neutral renewal, any
-    // one of them can stop a box while the Kortix deadline still says a
+    // Platinum has a native idle timer. Without this provider-neutral renewal, it
+    // can stop a box while the Kortix deadline still says a
     // live agent turn owns it. The sandbox cannot call this method.
     await provider.renewLifecycle(row.externalId);
     result.lifecycleRenewed += 1;
@@ -555,7 +600,7 @@ async function probeTurnRecords(
       ) {
         continue;
       }
-      // A delivering record can precede OpenCode persistence by a few
+      // A delivering record can precede runtime persistence by a few
       // seconds, so inside its delivery grace `turn_in_flight === false`
       // proves nothing — the prompt may simply not have landed yet.
       // What the grace suppresses is ACTING on that answer, not asking
@@ -610,7 +655,7 @@ async function probeTurnRecords(
       if (daemonAnswered) answeredProbes += 1;
       if (backedOff) backedOffProbes += 1;
       // Inside the delivery grace only a POSITIVE answer may be acted
-      // on: `active` is proof the prompt reached OpenCode and promotes
+      // on: `active` is proof the prompt reached the runtime and promotes
       // the record early. `terminal` and `unknown` are the ambiguous
       // ones the grace exists to absorb, and neither has any work to do
       // here — the deadline cannot have passed while the grace holds.
@@ -719,7 +764,7 @@ async function settleTurnPastCeiling(
 ): Promise<boolean> {
   const { dependencies, result } = pass;
   // A turn record with no `messageId` never received a turn_begin
-  // relay (boot.ts's `relayTurnBeginToApi`, seconds after OpenCode
+  // relay (kortixd's `relayTurnBegin`, seconds after the runtime
   // accepts a prompt). Past `turnNoBeginRelayMaxMs` that is not a
   // race, it is a runtime that lost the turn before it ever
   // relayed anything — most commonly a daemon-level restart
@@ -727,9 +772,10 @@ async function settleTurnPastCeiling(
   //
   // APPLIED BEFORE OBSERVATION, deliberately: `observeSandboxTurn`
   // asks the daemon a ROOT-scoped question when there is no
-  // `messageId` to scope it by, and the daemon's own oracle
-  // (`inspectOpencodeRoot`) reads an incomplete assistant message
-  // as "still in flight" even while `/session/status` is idle —
+  // `messageId` to scope it by, and a daemon's root-scoped oracle (the
+  // OpenCode daemon's `inspectOpencodeRoot`) can read an incomplete
+  // assistant message as "still in flight" even while
+  // `/session/status` is idle —
   // correct for a genuine husk, but it means THIS shape reads
   // `observation: 'active'` forever and never reaches the
   // `terminal` branches below. This ceiling does not depend on
@@ -812,16 +858,16 @@ async function actOnTurnObservation(
 ): Promise<boolean> {
   const { now, dependencies, result } = pass;
   // Whether the control plane had to END an assistant message that
-  // OpenCode was still holding open. It is evidence about HOW the
+  // the runtime was still holding open. It is evidence about HOW the
   // turn finished — a turn somebody else had to close did not
   // complete — so it is read at this scope, not inside the branch.
   let huskFinalized = false;
-  // The daemon reported no turn in flight, but OpenCode can still be
+  // The daemon reported no turn in flight, but the runtime can still be
   // holding an assistant message that was never closed (a killed
   // model call, a lost session.idle). Clearing the record here
   // without closing that message leaves every client streaming this
   // root spinning forever. Close it through the session-scoped
-  // OpenCode abort — /kortix/abort resolves the PINNED session, not
+  // runtime abort — /kortix/abort resolves the PINNED session, not
   // this turn's session, so it cannot be used here.
   // `messageId` is what keeps that abort honest: every prompt of a
   // session shares one root, so the finalizer must prove the open
@@ -830,7 +876,7 @@ async function actOnTurnObservation(
     const huskOutcome = await dependencies.finalizeHuskTurn({
       sandboxId: row.sandboxId,
       externalId: row.externalId,
-      opencodeSessionId: turn.runtimeSessionId,
+      runtimeSessionId: turn.runtimeSessionId,
       messageId: turn.messageId,
     });
     if (huskOutcome === 'finalized') {
@@ -860,7 +906,7 @@ async function actOnTurnObservation(
       //
       // `observation === 'terminal'` is load-bearing. The other way
       // to reach `inactive` is an `active` observation whose CAS
-      // lost — OpenCode says the turn IS running and somebody else
+      // lost — the runtime says the turn IS running and somebody else
       // already took the record. Redelivering there would run the
       // prompt twice.
       //
@@ -879,7 +925,7 @@ async function actOnTurnObservation(
       // that THIS delivery is still young.
       deliveryGraceEndsAtMs <= now.getTime()
     ) {
-      // Unknown OpenCode state cannot renew itself forever. The
+      // Unknown runtime state cannot renew itself forever. The
       // original delivery grace has expired, so remove only this
       // token. A concurrent prompt has a different token and the
       // final stop claim will refuse to race it. The runtime never
@@ -971,7 +1017,7 @@ async function settleTerminalTurn(
   // AND THE PROMPT COMES BACK, when the daemon says one is
   // stranded. This is the incident: the record is `active`
   // because the delivery was ACCEPTED — one upstream round trip
-  // after it was written — not because the turn ran. OpenCode
+  // after it was written — not because the turn ran. A runtime
   // killed before its first token and respawned leaves the user
   // message on record with no assistant message and nothing that
   // will ever answer it, and `turn_orphaned_prompt` is the daemon
@@ -984,7 +1030,7 @@ async function settleTerminalTurn(
   // turns out to be answered, so this cannot double-run a turn.
   //
   // AND IT HAS TO BE OLD ENOUGH. "Accepted, no assistant message
-  // yet, root idle" is also what the moments between OpenCode
+  // yet, root idle" is also what the moments between the runtime
   // ACKing a prompt and starting it look like — see
   // ORPHANED_PROMPT_MIN_AGE_MS. A record with no `startedAtMs` (a
   // legacy `activeTurn`) can prove no age at all, so it never
@@ -1062,7 +1108,7 @@ async function reconcileNotRunningSandbox(
         break;
       }
       // `stopped` is the one reconcile state a TRANSITION can produce:
-      // Daytona's `stopping` and `pending_stop` both map to it. While a
+      // a provider may fold `stopping` into it (Daytona did). While a
       // turn is open that single read is not proof — a second one, a pass
       // later, is (decideStoppedObservation). `terminal` is excluded on
       // purpose: nothing transitional maps to it, so a second observation
@@ -1102,30 +1148,52 @@ async function reconcileNotRunningSandbox(
       result.reconciled += 1;
       result.billingClosed += 1;
       break;
-    case 'reconcile-removed':
-      // A provider 404 can be a transient archive/restore observation.
-      // Preserve the established identity; never turn this signal into a
-      // fresh, empty sandbox for the same session.
-      await preserveEstablishedRuntime(row, 'provider_reported_removed', 'provider_removed', now);
+    case 'reconcile-removed': {
+      // The provider's removed status also covers recoverable failed starts.
+      // Re-read the complete row for the shared recovery gate and its lease.
+      const [current] = await db
+        .select()
+        .from(sessionSandboxes)
+        .where(and(
+          eq(sessionSandboxes.sandboxId, row.sandboxId),
+          eq(sessionSandboxes.externalId, row.externalId),
+          eq(sessionSandboxes.status, 'active'),
+        ))
+        .limit(1);
+      if (!current) {
+        result.skipped += 1;
+        break;
+      }
+      const { outcome, row: lossRow } = isProviderName(row.provider)
+        ? await recoverRemovedParkedRuntime(current, row.externalId, now)
+        : { outcome: 'preserve-lost', row: current };
+      if (outcome !== 'preserve-lost') {
+        result.skipped += 1;
+        break;
+      }
+      await preserveEstablishedRuntime(lossRow, 'provider_reported_removed', 'provider_removed', now);
       invalidateSandbox(row.externalId);
       result.reconciled += 1;
       result.billingClosed += 1;
       break;
+    }
   }
 }
 
 /** Count one row's failure. An expected, transient provider failure is counted and never logged. */
 function countReapFailure(result: ReapResult, row: ReapCandidate, err: unknown): void {
-  // An expected, transient provider failure — a Daytona org-wide 429
-  // (`ThrottlerException`) or a gateway blip — is the provider working as
-  // designed. Every other call site classifies it (`shared/daytona-rate-limit.ts`,
-  // `shared/daytona-transient.ts`) so it never pages; the reaper must too,
-  // or one org throttle across a live fleet emits an error line per box.
+  // An expected, transient provider failure — a Platinum transport timeout —
+  // is the provider working as designed. Every other call site classifies it
+  // (`classifyPlatinumPollError`) so it never pages; the reaper must too,
+  // or one org throttle — or one Platinum slowdown, which times out every
+  // box's 20s default-budget call (KRTX-4687) — emits an error line per box.
   // Counting it separately and logging NOTHING here keeps this page quiet
   // while the next pass still retries the renewal.
   if (
-    isDaytonaRateLimitError(err) ||
-    isDaytonaTransientProviderError(err) ||
+    isPlatinumTransportTimeout(err) ||
+    // Platinum's 504 for an exec whose outcome is unknown: the idempotent
+    // `true` no-op makes "did it run?" safe to answer with a retry next pass.
+    err instanceof PlatinumExecOutcomeUnknownError ||
     (row.provider === 'platinum' &&
       err instanceof Error &&
       /^platinum POST \/v1\/sandboxes\/[^/]+\/exec -> 429\b/.test(err.message) &&
@@ -1133,8 +1201,12 @@ function countReapFailure(result: ReapResult, row: ReapCandidate, err: unknown):
     (row.provider === 'platinum' &&
       err instanceof Error &&
       err.message.includes('Platinum lifecycle renewal failed') &&
-      err.message.includes('guest vsock') &&
-      err.message.includes('unreachable after 5s: EOF'))
+      // The guest never completed the no-op exec inside its budget — with a
+      // transport timeout (no answer) or a completed answer that reports the
+      // guest timeout (`exit -1: timeout`, the detail renewLifecycle quotes).
+      // Both mean "no usable renewal this pass"; the next pass re-decides
+      // (KRTX-685 for the vsock shape, KRTX-4718 for the guest timeout).
+      (err.message.includes('guest vsock') || err.message.endsWith(': timeout')))
   ) {
     result.transient += 1;
   } else {
@@ -1156,9 +1228,9 @@ function countReapFailure(result: ReapResult, row: ReapCandidate, err: unknown):
  *
  * THE BOUND IS THE RECORD'S OWN STATE, and that asymmetry is the point:
  *   - `active` — the API's own upstream response, or daemon evidence tied to
- *     this token, proved the prompt reached OpenCode. Worth the turn grant, the
+ *     this token, proved the prompt reached the runtime. Worth the turn grant, the
  *     same value an observed turn renews with.
- *   - `delivering` — NOTHING has confirmed it reached OpenCode.
+ *   - `delivering` — NOTHING has confirmed it reached the runtime.
  *     `turnDeliveryGraceMs` states exactly what such a record is worth ("a
  *     failed delivery expires on this short grace instead of retaining a
  *     four-hour active-turn window"), and measuring it against the TURN grant

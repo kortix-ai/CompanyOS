@@ -21,6 +21,21 @@ describe('tunnel permission scope enforcement', () => {
     ).toBe(true);
   });
 
+  test('a pathless request (the computer link) needs an operation grant, not a path', () => {
+    const pairing = { operations: ['read', 'list'] as const };
+    // Every file operation names a path: without one the grant cannot be checked.
+    expect(validateScopeForOperation('filesystem', { ...pairing, operations: [...pairing.operations] }, 'read', {}).allowed).toBe(false);
+    // The link names none: the computer checks each path it serves against the same grant.
+    expect(
+      validateScopeForOperation('filesystem', { operations: ['read', 'list'] }, 'read', {}, { pathless: true }).allowed,
+    ).toBe(true);
+    expect(
+      validateScopeForOperation('filesystem', { paths: ['/home/ada/Projects'], operations: ['read'] }, 'read', {}, { pathless: true }).allowed,
+    ).toBe(true);
+    // A grant that cannot read refuses the link too.
+    expect(validateScopeForOperation('filesystem', { operations: ['write'] }, 'read', {}, { pathless: true }).allowed).toBe(false);
+  });
+
   test('handles Windows path boundaries on a non-Windows API host', () => {
     expect(
       validateScopeForOperation(
@@ -69,6 +84,30 @@ describe('tunnel permission scope enforcement', () => {
         command: 'node --eval',
       }).allowed,
     ).toBe(false);
+  });
+
+  test('a shell allow list matches the whole command line, not the executable name', () => {
+    const allowed = (commands: string[], command: string, args?: unknown) =>
+      validateScopeForOperation('shell', { commands }, 'exec', { command, args }).allowed;
+    // GHSA-j7fw-xwjq-c93q / GHSA-vh8g-gjv8-63v3: interpreter and LOLBin flags.
+    expect(allowed(['node'], 'node', ['-e', 'process.exit(7)'])).toBe(false);
+    expect(allowed(['git'], 'git', ['-c', 'alias.x=!touch /tmp/x', 'x'])).toBe(false);
+    expect(allowed(['git status'], 'git', ['status', '-c', 'core.fsmonitor=x'])).toBe(false);
+    expect(allowed(['git status'], 'git', ['status --short'])).toBe(false);
+    expect(allowed(['node'], 'node', 'not-an-array')).toBe(false);
+    expect(allowed(['node'], '', [])).toBe(false);
+    expect(allowed(['node'], 'node', [])).toBe(true);
+    expect(allowed(['git status'], 'git', ['status'])).toBe(true);
+    expect(allowed(['git *'], 'git', ['-c', 'core.pager=x', 'log'])).toBe(true);
+    expect(allowed(['npm run *'], 'npm', ['run', 'build'])).toBe(true);
+    expect(allowed(['npm run *'], 'npm', ['exec', 'x'])).toBe(false);
+    // No `commands` field is the unrestricted shell grant pairing mints.
+    expect(
+      validateScopeForOperation('shell', { scope: 'shell:exec' }, 'exec', {
+        command: 'sh',
+        args: ['-c', 'true'],
+      }).allowed,
+    ).toBe(true);
   });
 
   test('checks write size in bytes', () => {

@@ -1,6 +1,8 @@
 # Dependencies
 node_modules/
 **/node_modules/
+# A node_modules symlink is a file, which the patterns above miss.
+**/node_modules
 .pnpm-store/
 
 # Build outputs
@@ -112,6 +114,8 @@ test/
 # any local per-clone leftovers out. Other vendored .kortix dirs stay ignored
 # further down.
 .kortix/
+# Templates ship a .kortix/<id>/ folder that a repository imports: track it.
+!packages/starter/templates/*/.kortix/
 apps/api/.kortix-data/
 apps/api/.sandbox-auth-token.json
 **/.buildx-cache/
@@ -139,6 +143,10 @@ infra/terraform/**/.terraform.lock.hcl
 infra/terraform/**/*.tfplan
 infra/terraform/**/*.tfstate
 infra/terraform/**/*.tfstate.*
+infra/posthog/.terraform/
+infra/posthog/*.tfplan
+infra/posthog/*.tfstate
+infra/posthog/*.tfstate.*
 infra/terraform/**/*.tfvars
 self-host/terraform/**/.terraform/
 self-host/terraform/**/.terraform.lock.hcl
@@ -193,3 +201,7 @@ apps/capture/target/
 # Local planning notes at the repo root: never committed (specs go in a skill reference or the PR body)
 /plan.md
 /memory-plan.md
+
+# Python bytecode (starter skill scripts write it during tests)
+__pycache__/
+*.pyc

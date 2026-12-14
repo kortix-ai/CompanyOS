@@ -59,6 +59,7 @@ import { Skeleton } from '@kortix/ui/skeleton';
 import { CreditExpiry } from '@/features/billing/credit-expiry';
 import { formatUsd } from '@/features/billing/account-overview';
 import { TopupControls } from '@/features/billing/topup-controls';
+import { AccountStorageSection } from '@/features/billing/account-storage';
 import { useAccountState } from '@kortix/ui/internal/billing/use-account-state';
 import { cn } from '@kortix/ui';
 import { BillingAccountProvider } from '@kortix/ui/internal/stores/billing-account-context';
@@ -77,7 +78,7 @@ import { SettingsTabHeader } from '@kortix/ui/customize/settings/settings-tab-he
 // the shapes worth reviewing (out of credits, negative balance, no grant) cannot be produced locally without provisioning accounts and
 // a Stripe subscription.
 
-export interface CreditBucket {
+interface CreditBucket {
   id: 'monthly' | 'extra';
   label: string;
   /** What happens to this bucket over time. One short clause, not a sentence. */
@@ -85,7 +86,7 @@ export interface CreditBucket {
   credits: number;
 }
 
-export interface CreditBucketCopy {
+interface CreditBucketCopy {
   monthly: Pick<CreditBucket, 'label' | 'hint'>;
   extra: Pick<CreditBucket, 'label' | 'hint'>;
 }
@@ -122,7 +123,7 @@ export function creditBuckets(
   ];
 }
 
-export interface GrantMeter {
+interface GrantMeter {
   usedCredits: number;
   grantedCredits: number;
   /** 0–100, clamped. Feeds `Progress`, which takes a percentage. */
@@ -197,8 +198,8 @@ export function CreditsTab({ accountId }: { accountId: string | undefined }) {
         <SettingsTabHeader tab="credits" />
         {accountState.isLoading ? (
           <div className="space-y-4">
-            <Skeleton className="h-40 w-full rounded-md" />
-            <Skeleton className="h-24 w-full rounded-md" />
+            <Skeleton className="h-40 w-full rounded-lg" />
+            <Skeleton className="h-24 w-full rounded-lg" />
           </div>
         ) : (
           <p className="text-muted-foreground text-sm">{t('loadFailed')}</p>
@@ -233,6 +234,7 @@ export function CreditsTab({ accountId }: { accountId: string | undefined }) {
           // still reads the whole pane: knowing the balance is not the same as
           // being able to change it.
           topup={canOfferTopup(state) ? <TopupControls state={state} /> : null}
+          storage={<AccountStorageSection accountId={accountId} />}
         />
       </div>
     </BillingAccountProvider>
@@ -246,12 +248,15 @@ export function CreditsView({
   state,
   accountId,
   topup,
+  storage,
 }: {
   state: AccountState;
   accountId?: string;
   /** The Add credits / Auto top-up card, or `null` when this account or this
    *  person may not buy. Injected so the view stays hook-free. */
   topup?: ReactNode;
+  /** The account's Files storage per project. Injected for the same reason. */
+  storage?: ReactNode;
 }) {
   const t = useTranslations('settings.credits');
   const locale = useLocale();
@@ -272,7 +277,7 @@ export function CreditsView({
           credits" is a whole card of its own further down, and a button up
           here would be a second door onto the control two sections below —
           the shape that made the balance hard to find in the first place. */}
-      <div className="bg-popover rounded-md border">
+      <div className="bg-popover rounded-lg border">
         <div className="px-4 py-4">
           <div className="min-w-0">
             <p className="text-muted-foreground text-xs">{t('availableBalance')}</p>
@@ -320,47 +325,45 @@ export function CreditsView({
               restated a fraction the numbers already gave exactly; a single
               meter for the single number that has a ceiling is the case those
               bars were not. */}
-          {meter ? (
-            <div className="bg-popover rounded-md border px-4 py-4">
-              <div className="flex items-baseline justify-between gap-4">
-                <span className="text-foreground text-sm font-medium">{t('usedThisPeriod')}</span>
-                <span
-                  className={cn(
-                    'shrink-0 text-sm font-medium tabular-nums',
-                    meter.tone === 'spent'
-                      ? 'text-kortix-red'
-                      : meter.tone === 'low'
-                        ? 'text-kortix-orange'
-                        : 'text-muted-foreground',
-                  )}
-                >
-                  {formatCredits(meter.usedCredits, { locale })} /{' '}
-                  {formatCredits(meter.grantedCredits, { locale })}
-                </span>
-              </div>
-              <Progress
-                value={meter.percent}
-                className="mt-3 h-1.5"
-                indicatorClassName={cn(
+          <div className="bg-popover rounded-lg border px-4 py-4">
+            <div className="flex items-baseline justify-between gap-4">
+              <span className="text-foreground text-sm font-medium">{t('usedThisPeriod')}</span>
+              <span
+                className={cn(
+                  'shrink-0 text-sm font-medium tabular-nums',
                   meter.tone === 'spent'
-                    ? 'bg-kortix-red'
+                    ? 'text-kortix-red'
                     : meter.tone === 'low'
-                      ? 'bg-kortix-orange'
-                      : 'bg-primary',
+                      ? 'text-kortix-orange'
+                      : 'text-muted-foreground',
                 )}
-              />
-              <p className="text-muted-foreground mt-2 text-xs tabular-nums">
-                {meter.tone === 'spent'
-                  ? t('planCreditsSpent')
-                  : t('grantRemaining', {
-                      count: meter.grantedCredits - meter.usedCredits,
-                      formatted: formatCredits(meter.grantedCredits - meter.usedCredits, {
-                        locale,
-                      }),
-                    })}
-              </p>
+              >
+                {formatCredits(meter.usedCredits, { locale })} /{' '}
+                {formatCredits(meter.grantedCredits, { locale })}
+              </span>
             </div>
-          ) : null}
+            <Progress
+              value={meter.percent}
+              className="mt-3 h-1.5"
+              indicatorClassName={cn(
+                meter.tone === 'spent'
+                  ? 'bg-kortix-red'
+                  : meter.tone === 'low'
+                    ? 'bg-kortix-orange'
+                    : 'bg-primary',
+              )}
+            />
+            <p className="text-muted-foreground mt-2 text-xs tabular-nums">
+              {meter.tone === 'spent'
+                ? t('planCreditsSpent')
+                : t('grantRemaining', {
+                    count: meter.grantedCredits - meter.usedCredits,
+                    formatted: formatCredits(meter.grantedCredits - meter.usedCredits, {
+                      locale,
+                    }),
+                  })}
+            </p>
+          </div>
         </section>
       ) : null}
 
@@ -382,23 +385,26 @@ export function CreditsView({
               <span className="text-muted-foreground text-xs tabular-nums">{period}</span>
             ) : null}
           </div>
-          <div className="bg-popover divide-border grid grid-cols-3 divide-x rounded-md border">
+          <div className="bg-popover divide-border grid grid-cols-4 divide-x rounded-lg border">
             <SpendStat label={t('compute')} value={usage.compute_usd} locale={locale} />
+            <SpendStat label={t('storage')} value={usage.storage_usd ?? 0} locale={locale} />
             <SpendStat label="LLM" value={usage.llm_usd} locale={locale} />
             <SpendStat label={t('total')} value={usage.total_usd} locale={locale} strong />
           </div>
         </section>
       ) : null}
 
+      {storage}
+
       {accountId ? (
         // The same shape as the Billing portal row on the Plan tab: one line
         // saying what is behind the door, one button opening it.
         <section className="space-y-4">
           <Label>{t('history')}</Label>
-          <div className="bg-popover rounded-md border px-4 py-3">
+          <div className="bg-popover rounded-lg border px-4 py-3">
             <div className="flex items-center justify-between gap-4">
               <p className="text-muted-foreground min-w-0 text-xs">{t('historyDescription')}</p>
-              <Button asChild size="sm" variant="outline" className="shrink-0 gap-1.5">
+              <Button asChild variant="outline" className="shrink-0 gap-1.5">
                 <HubLink to={hubTarget(accountId, { tab: 'transactions' })}>
                   <ReceiptIcon className="size-3.5 shrink-0" />
                   {t('openLedger')}

@@ -3,12 +3,17 @@
  * an in-place resume of a stopped sandbox. Split out of the former
  * routes/shared.ts (KRTX-274); every block below moved verbatim.
  */
+import { recordWakeTiming } from '../speed/session-timings';
 import { sessionSandboxes } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { markComputeSessionAlive, reopenComputeForSandbox } from '../../billing/services/compute-metering';
 import { type SandboxProviderName, config } from '../../config';
-import { type SandboxStatus, getProvider } from '../../platform/providers';
+import { guestStaleMark } from '../../drives/guest-stale';
+import { logger } from '../../lib/logger';
+import { type SandboxStatus, tryGetProvider } from '../../platform/providers';
 import { isProviderNotFound } from '../../platform/providers/status';
+import { recordProviderEvent } from '../../platform/services/provider-events';
+import { ProvisionTimeline } from '../../platform/services/provision-timeline';
 import { invalidateSandbox } from '../../sandbox-proxy/backend';
 import { db } from '../../shared/db';
 import { scheduleSandboxRuntimeRefresh } from '../lib/sandbox-runtime-refresh';
@@ -33,6 +38,7 @@ import {
 import { STOP_CLAIM_KEY } from '../session-lifecycle/stop-claim';
 import { sandboxStopClaimLeaseMs } from '../sandbox-deadline-policy';
 import type { OpenSessionRow } from './session-open-context';
+import { RESIZED_SIZE_KEY, resizedSizeOf } from '../../platform/services/session-box-size';
 
 /**
  * Keys a WAKE CLAIM drops. The readiness clocks are appended, so a re-attempt
@@ -75,6 +81,8 @@ const RUNTIME_WAKE_FINALIZE_CLEARED_KEYS = [
   'runtimeWakeLateStartProviderStatus',
   'runtimeWakeLateStartStoppedAt',
   'runtimeWakeProgressAt',
+  // One-shot: the first window after a resize bills the new size (projects/session-resize).
+  RESIZED_SIZE_KEY,
   ...RUNTIME_START_FAILURE_KEYS,
 ] as const;
 
@@ -82,7 +90,7 @@ const RUNTIME_WAKE_FINALIZE_CLEARED_KEYS = [
  * Resume a hibernated (status='stopped') session sandbox IN PLACE instead of
  * destroying it and cold-reprovisioning a fresh one. A stopped row whose
  * `externalId` is still set is a powered-down VM whose disk — the repo clone,
- * installed deps, opencode — is intact, so resuming it skips the dominant boot
+ * installed deps, the runtime — is intact, so resuming it skips the dominant boot
  * costs (snapshot pull + clone + deps).
  *
  * Claims wake ownership while both durable rows remain stopped. Provider start
@@ -107,7 +115,11 @@ export async function resumeStoppedSandbox(
   knownProviderStatus?: string | null,
 ): Promise<boolean> {
   if (!row.externalId) return false;
-  if (!(config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(row.provider)) return false;
+  if (!config.runsProvider(row.provider)) return false;
+  // Resolved before the claim: a provider this deployment cannot construct
+  // has no box to wake, and a claim won for it would block the row for a lease.
+  const provider = tryGetProvider(row.provider);
+  if (!provider) return false;
   const now = new Date();
   // A stamped runtime-start failure blocks a re-attempt for its COOLDOWN, and
   // for nothing longer. Refusing outright — which is what this gate used to do
@@ -160,7 +172,15 @@ export async function resumeStoppedSandbox(
     .returning({ sandboxId: sessionSandboxes.sandboxId });
   if (!won) return false;
 
-  const provider = getProvider(row.provider as SandboxProviderName);
+  // Where the wake's time goes (KRTX-1642): one provider_events row per wake,
+  // read by the admin provider analytics. A start that reported archive progress
+  // waited on a cold-storage restore (SandboxStartOptions.onProgress).
+  const tl = new ProvisionTimeline(row.sandboxId, 'wake');
+  let startPhase = 'provider-start';
+  let failReason: string | null = null;
+  // The boot this wake started (its provider-running confirmation): the runtime's
+  // first answer records it too (`wake-ready`), and the analytics pairs on it.
+  let bootEpochMs: number | null = null;
   void executeClaimedRuntimeWake({
     knownStatus: knownProviderStatus ?? null,
     getStatus: () => provider.getStatus(externalId),
@@ -197,9 +217,10 @@ export async function resumeStoppedSandbox(
     },
     start: () =>
       provider.start(externalId, {
-        // A restore from cold storage runs inside start() and can outlast the
-        // lease; keep it, fenced to this wake.
-        onProgress: async () => {
+        // A restore from cold storage, or a wait for host capacity, runs inside
+        // start() and can outlast the lease; keep it, fenced to this wake.
+        onProgress: async (kind) => {
+          if (kind === 'archive') startPhase = 'archive-restore';
           await db
             .update(sessionSandboxes)
             .set({
@@ -212,10 +233,21 @@ export async function resumeStoppedSandbox(
               ),
             );
         },
-      }),
+      }).finally(() => tl.mark(startPhase)),
     stop: () => provider.stop(externalId),
     isMissingError: isMissingRuntimeError,
     finalize: async () => {
+      tl.mark('provider-running');
+      // A box whose record lost or lowered a folder while it was stopped: its
+      // guest, resumed from memory, may still hold the old mount. It leaves the
+      // guest before the box is active (drives/service.ts `sweepStaleGuest`).
+      // A box with no such mark loads nothing. The sweep never throws: one that
+      // fails keeps the box's mark, and no turn runs until a sweep lands.
+      if (guestStaleMark(row.metadata)) {
+        await import('../../drives/service')
+          .then(({ sweepStaleGuest }) => sweepStaleGuest({ sandboxId: row.sandboxId, externalId, provider: row.provider, metadata: row.metadata }))
+          .catch((err) => logger.warn(`[projects] the guest sweep at the wake of ${row.sandboxId} did not run`, { error: err instanceof Error ? err.message : String(err) }));
+      }
       const confirmedAt = new Date();
       // Both rows move together, or neither does: the sandbox CAS on this
       // wake's own id, the session guarded against a delete.
@@ -236,6 +268,8 @@ export async function resumeStoppedSandbox(
         ),
       });
       if (!finalized) return false;
+      tl.mark('rows-active');
+      bootEpochMs = confirmedAt.getTime();
       invalidateSandbox(externalId);
       // The provider had this box STOPPED: whatever turn was still open on it
       // is over. Normally applyStoppedState settled those rows already and
@@ -255,6 +289,8 @@ export async function resumeStoppedSandbox(
         row.sessionId,
         null,
         row.provider as SandboxProviderName,
+        // A box the provider just resized bills its new size, not its last window's.
+        resizedSizeOf(row.metadata),
       ).catch((err) => console.warn(`[projects] compute reopen failed for ${row.sandboxId}:`, err));
       await markComputeSessionAlive(row.sandboxId, confirmedAt).catch((err) =>
         console.warn(`[projects] compute liveness stamp failed for ${row.sandboxId}:`, err),
@@ -269,13 +305,17 @@ export async function resumeStoppedSandbox(
       // The project's half of the same problem. The woken VM still holds the
       // config dir, skills and compiled agent config of its provision day;
       // nothing on a resume re-reads the base branch. Detached, idle-gated, and
-      // a no-op — no opencode restart — on a box that is already current.
+      // a no-op — no runtime restart — on a box that is already current.
       scheduleSessionConfigConvergence(row.sessionId, 'resume');
       // Drives attached, detached or granted while the box slept.
       void import('../../drives/service').then(({ reconcileSessionDrives }) => reconcileSessionDrives(row.sessionId));
+      // An environment `network` changed while the box slept, on a provider that could not
+      // store it for a stopped box: apply it now. A no-op when the box already enforces it.
+      void import('../lib/session-network-apply').then(({ applySessionNetworkPolicy }) => applySessionNetworkPolicy(row.sessionId, 'resume'));
       return true;
     },
     fail: async (reason) => {
+      failReason = reason;
       const failedAt = new Date();
       // Read the row back for the CONSECUTIVE-failure count: the cooldown this
       // stamp owes escalates with it, and the count is what eventually earns a
@@ -342,12 +382,37 @@ export async function resumeStoppedSandbox(
         ? 'owned'
         : 'cancelled';
     },
-  }).catch((err) =>
-    console.error(
-      `[projects] claimed wake crashed for ${externalId} (session ${row.sessionId}):`,
-      err,
-    ),
-  );
+  })
+    .then((result) => {
+      // A delegated wake is recorded by the wake that owns the box.
+      if (result === 'delegated') return;
+      const outcome = result === 'running' ? 'ok' : result === 'failed' ? 'error' : 'stopped';
+      const summary = tl.log({ provider: row.provider, outcome });
+      recordProviderEvent({
+        provider: row.provider,
+        kind: 'wake',
+        outcome,
+        totalMs: summary.totalMs,
+        marks: bootEpochMs === null ? summary.marks : [...summary.marks, { bootEpochMs }],
+        error: failReason,
+        sessionId: row.sessionId,
+        accountId: row.accountId,
+      });
+      if (outcome === 'ok' && bootEpochMs !== null) {
+        void recordWakeTiming({
+          sandboxId: row.sandboxId,
+          bootEpochMs,
+          timeline: summary,
+          provider: row.provider,
+        });
+      }
+    })
+    .catch((err) =>
+      console.error(
+        `[projects] claimed wake crashed for ${externalId} (session ${row.sessionId}):`,
+        err,
+      ),
+    );
   return true;
 }
 
@@ -356,7 +421,7 @@ export async function resumeStoppedSandbox(
  * URLs, `/v1/p/<externalId>/<port>`). Fetches the full row — crucially including
  * `metadata`, which {@link resumeStoppedSandbox} rewrites — so the sandbox-proxy
  * data path can wake a hibernated box the SAME way `/start` does when a real user
- * actively hits the OpenCode runtime. Idempotent: the conditional stopped→active
+ * actively hits the runtime. Idempotent: the conditional stopped→active
  * lock inside `resumeStoppedSandbox` de-dupes the concurrent session.list retries,
  * so at most one provider start is kicked. Returns true when THIS call won the
  * resume (false if it wasn't stopped, isn't resumable, or a concurrent call won).
@@ -477,16 +542,7 @@ export function liveStopClaimAtMs(
 }
 
 export function isMissingRuntimeError(error: unknown): boolean {
-  if (isProviderNotFound(error)) return true;
-  // legacy: Daytona answers a start on a box whose container is gone with a
-  // non-404 that names the gone container only in Docker's text. Scoped to
-  // Daytona's own error classes so another provider's text never matches.
-  // Delete when Daytona types this answer (status 404 or an errorCode).
-  const name = error instanceof Error ? error.name : '';
-  return (
-    name.startsWith('Daytona') &&
-    /no such container|container not found|failed to inspect sandbox container/i.test((error as Error).message)
-  );
+  return isProviderNotFound(error);
 }
 
 /**
@@ -503,13 +559,13 @@ export async function resumeHibernatedOnOpen(
   // truth first: a terminal Platinum VM may need backup restoration, and sending
   // a normal start before that restore creates a second provider-side race.
   let stoppedProviderStatus: SandboxStatus | null = null;
-  if (
-    row &&
-    row.status === 'stopped' &&
+  const provider =
+    row?.status === 'stopped' &&
     row.externalId &&
-    (config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(row.provider)
-  ) {
-    const provider = getProvider(row.provider as SandboxProviderName);
+    config.runsProvider(row.provider)
+      ? tryGetProvider(row.provider)
+      : null;
+  if (row && row.externalId && provider) {
     stoppedProviderStatus = await provider
       .getStatus(row.externalId)
       .catch(() => 'unknown' as const);

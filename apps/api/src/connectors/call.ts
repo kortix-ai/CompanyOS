@@ -10,7 +10,6 @@
  */
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { sanitizeConnectorHeaders } from '@kortix/manifest-schema';
-import { executeShopifyCall } from './shopify';
 import type { ActionBinding } from './types';
 
 export interface ConnectorAuth {
@@ -393,6 +392,48 @@ const APP_AUTHORIZATION_HEADER = 'x-kortix-app-authorization';
 
 function joinUrl(base: string, path: string): string {
   return `${base.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
+}
+
+/**
+ * The first `{placeholder}` whose rendered segment the args leave unusable.
+ * Judged as buildHttpRequest sends it. Each value is judged on its RAW form
+ * first: one that is nullish or trim-empty (`''`, `[]`, `['']`, whitespace)
+ * is the blank-identifier mistake the provider 404s, whatever it would
+ * encode to — answer with the placeholder name. A non-blank value renders
+ * UNTRIMMED, the exact bytes buildHttpRequest substitutes, so URL
+ * normalization alone decides traversal: it collapses only `.` and `..`
+ * (RFC 3986 remove_dot_segments), never the padded-dot rendering a caller
+ * may legitimately pass (`' . '` → `%20.%20`, `' .. '` → `%20..%20`), a dot
+ * value embedded in literal segment text (`/files/{id}.json` → `..json`),
+ * or a longer dot run (`...`). Denies only when the COMPLETE rendered
+ * segment is exactly `.` or `..`. Returns the segment's first placeholder
+ * name; null when every rendered segment is usable. Callers deny the call
+ * with this name so the provider never sees a truncated or escaping URL
+ * (KRTX-4539).
+ */
+export function missingPathArg(
+  pathTemplate: string,
+  args: Record<string, unknown> | null | undefined,
+): string | null {
+  for (const rawSegment of pathTemplate.split('/')) {
+    const first = rawSegment.match(/\{([^}]+)\}/);
+    if (!first) continue; // A literal segment carries no caller value.
+    // The builder replaces the capture with the value for args[untrimmed
+    // capture name]; a blank one renders empty there, a whitespace-only one
+    // as an encoded-space segment — both are the missing-identifier class.
+    for (const [, name] of rawSegment.matchAll(/\{([^}]+)\}/g)) {
+      if (String(args?.[name] ?? '').trim() === '') return name.trim();
+    }
+    const segment = rawSegment
+      .replace(/\{([^}]+)\}/g, (_capture, name: string) =>
+        // No trim: the upstream URL receives the value's own encoding, and
+        // trimming would turn `' . '` into the collapsed `.` the deny
+        // reports, a call the provider can answer.
+        encodeURIComponent(String(args?.[name] ?? '')))
+      .trim();
+    if (segment === '.' || segment === '..') return first[1].trim();
+  }
+  return null;
 }
 
 /**
@@ -1157,42 +1198,6 @@ export async function executeCall(opts: {
       fetchImpl: opts.fetchImpl,
       now: opts.now ?? (() => new Date()),
     });
-  }
-
-  if (binding.kind === 'shopify') {
-    // The gateway sets baseUrl to the selected account's store origin.
-    if (!opts.baseUrl) throw new Error('shopify connector has no store');
-    return executeShopifyCall({
-      origin: opts.baseUrl,
-      action: binding.action,
-      args: opts.args ?? {},
-      token: opts.secret ?? null,
-      headers: opts.headers,
-      fetchImpl: opts.fetchImpl,
-    });
-  }
-
-  if (binding.kind === 'graphql_document') {
-    if (!opts.baseUrl) throw new Error('graphql connector has no endpoint');
-    const args = opts.args ?? {};
-    if (typeof args.query !== 'string' || !args.query.trim()) {
-      return { status: 400, ok: false, data: { error: 'invalid_input', message: 'query is required' } };
-    }
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    const search = new URLSearchParams();
-    const auth = opts.auth ?? NO_AUTH;
-    applyConnectorHeaders(headers, opts.headers, auth);
-    applyAuth(headers, search, auth, opts.secret ?? null);
-    const qs = search.toString();
-    const url = qs ? opts.baseUrl + (opts.baseUrl.includes('?') ? '&' : '?') + qs : opts.baseUrl;
-    const variables = args.variables && typeof args.variables === 'object' ? args.variables : {};
-    return performRequest(
-      { url, method: 'POST', headers, body: JSON.stringify({ query: args.query, variables }) },
-      opts.fetchImpl,
-      auth,
-      opts.secret ?? null,
-      opts.now ?? (() => new Date()),
-    );
   }
 
   if (binding.kind === 'graphql') {

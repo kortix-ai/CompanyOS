@@ -12,13 +12,14 @@ import { loadVisibleSession, assertProjectCapability, sessionIsTombstoned } from
 import { AnyObject, projectsApp } from '../lib/app';
 import { readJsonObject } from '../../shared/http-body';
 import { callerKortixSessionId } from '../../middleware/caller-session';
-import { assertAgentScope } from '../../iam/agent-scope';
 import { mayChangeSessionModel } from '../lib/session-model-change';
 import { resolveDesiredRelease } from '../../config-releases/desired';
-import { ownerMayUseAgent } from '../../config-releases/repoint';
+import { ownerMayUseAgent, switchSessionAgent } from '../../config-releases/repoint';
+import { viewAgentSwitchRefusal } from '../../config-releases/view';
+import { resolveAndAuthorizeAgent } from '../lib/http-agent-access';
+import { agentLaunchableInProject } from '../lib/session-token-grant';
 import { recordDaemonConfigReport } from '../../config-releases/quarantine';
 import { isReleaseStale, toSessionConfigRelease } from '../lib/session-config-release';
-import { LATEST_ETAG_BUDGET_MS } from '../lib/session-reload';
 import { repositoryAccessFromSessionMetadata } from '../lib/session-sandbox-metadata';
 import {
   combineConfigStaleness,
@@ -36,6 +37,7 @@ import { computeDesiredRuntime } from '../../runtime-convergence/desired';
 import { diffRuntime } from '../../runtime-convergence/diff';
 import { toRuntimeBlockWire, type RuntimeBlockWire } from '../../runtime-convergence/wire';
 import type { SandboxConfigState } from '../lib/session-reload';
+import { workspaceIdParam } from '../../shared/route-params';
 
 /**
  * The `runtime` block (spec §3, the runtime-convergence contract (PR #7785)): desired vs
@@ -53,19 +55,46 @@ async function runtimeBlockFor(releaseId: string | null, running: SandboxConfigS
 }
 
 /**
- * One mirror-work budget, spent across the stages of ONE GET /config request
- * that can block on the project mirror's network ops (`latest_etag`,
- * `desired_release`, `config_dir`). A mirror fetch has a 30s per-op timeout and
- * retries 3 times, so an unbounded stage outran the 25s request deadline and
- * turned every poll against a slow mirror into a 5xx (KRTX-818: `git;dur`
- * pinned at 24.4–25.0s on every deadline 503). Each stage races what is left
- * of the budget; on timeout it answers its own "could not tell" value instead
- * of a 503, and the fetch the caller abandoned keeps running so the next poll
- * finds the mirror warm.
+ * The mirror-work budget for ONE freshness poll, spent across the stages of a
+ * GET /config request that can block on the project mirror's network ops
+ * (`latest_etag`, `desired_release`, `config_dir`). A mirror fetch has a 30s
+ * per-op timeout and retries 3 times, so an unbounded stage outran the 25s
+ * request deadline and turned every poll against a slow mirror into a 5xx
+ * (KRTX-818: `git;dur` pinned at 24.4–25.0s on every deadline 503). Each
+ * stage races what is left of the budget; on timeout it answers its own
+ * "could not tell" value instead of a 503, and the fetch the caller abandoned
+ * keeps running so the next poll finds the mirror warm.
  */
 function budgetLeft(spendFrom: number): number {
-  return Math.max(1_000, LATEST_ETAG_BUDGET_MS - (Date.now() - spendFrom));
+  return Math.max(1_000, SANDBOX_CONFIG_MIRROR_BUDGET_MS - (Date.now() - spendFrom));
 }
+
+/**
+ * The poll-sized mirror budget behind `budgetLeft`. A GET /config only
+ * REPORTS freshness — a mirror that cannot answer inside the budget degrades
+ * to `stale: null` ("could not tell"), the state every client of this route
+ * already handles — so the poll chooses how long it holds its client, the
+ * same rule as the 3 s probe beside it. Sized to keep the whole read (probe,
+ * the two budget stages, the compute stages) under the ~9.5 s tail the
+ * route's acceptance tracks: the slow-mirror resolutions this replaces ran
+ * 10.8–20 s against the old 20 s reload budget, 5 reads ≥9.5 s in the fix's
+ * first 24 h alone (KRTX-629 follow-up). Reloads and convergences keep
+ * `LATEST_ETAG_BUDGET_MS` because they act on the answer.
+ */
+const SANDBOX_CONFIG_MIRROR_BUDGET_MS = 5_000;
+
+/**
+ * Cap on the box-health probe inside ONE GET /config read (the
+ * `sandbox_state` stage). A probe that does not answer is answered the same
+ * shape either way — `sandbox_reachable: false`, `stale: null` — so the wait
+ * only holds the poller. Its p95 is ~467 ms over 26 h of prod reads, so the
+ * 10 s default only ever fired for a box whose daemon stopped answering: an
+ * enterprise workspace polled it 18 times in two hours and set the route's
+ * p95 at ~10000 ms while its p50 stayed flat (KRTX-629). 3 s keeps the
+ * healthy box and still answers quickly; reloads and convergences keep the
+ * 10 s default because they act on the state.
+ */
+const SANDBOX_CONFIG_PROBE_TIMEOUT_MS = 3_000;
 
 /** Degrade one bounded stage to `null` on its budget timeout, loudly once. */
 async function boundedStage<T>(promise: Promise<T>, label: string, budgetMs: number): Promise<T | null> {
@@ -86,15 +115,18 @@ export function registerSessionConfigRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/sessions/{sessionId}/config',
+      path: '/{workspaceId}/sessions/{sessionId}/config',
+      operationId: 'sessions.config.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: "Whether a session's agent config is the latest",
       ...auth,
-      request: { params: z.object({ projectId: z.string(), sessionId: z.string() }) },
+      request: { params: z.object({ workspaceId: z.string(), sessionId: z.string() }) },
       responses: { 200: json(z.any(), 'Config freshness'), ...errors(400, 403, 404) },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const sessionId = c.req.param('sessionId');
       // The mirror-work budget is spent across this whole request: the later
       // stages get only what the earlier ones left (see `budgetLeft`).
@@ -127,9 +159,13 @@ export function registerSessionConfigRoutes(): void {
         defaultBranch: loaded.row.defaultBranch,
         manifestPath: loaded.row.manifestPath ?? 'kortix.yaml',
         gitAuthToken: null,
+        // The `config_volume` flag resolves from it with no query (`servedConfigVolumeHead`, the config store).
+        metadata: loaded.row.metadata,
       };
       const [running, latest] = await Promise.all([
-        timeConfigStage('sandbox_state', () => readSandboxConfigState({ sessionId })),
+        timeConfigStage('sandbox_state', () =>
+          readSandboxConfigState({ sessionId, timeoutMs: SANDBOX_CONFIG_PROBE_TIMEOUT_MS }),
+        ),
         timeConfigStage('latest_etag', () =>
           latestAgentConfigEtag(
             {
@@ -173,6 +209,7 @@ export function registerSessionConfigRoutes(): void {
               project,
               baseRef,
               sessionAgent: visible.row.agentName ?? null,
+              sessionOwner: visible.row.createdBy ?? null,
               repositoryAccess: repositoryAccessFromSessionMetadata(visible.row.metadata),
               ownerMayUseAgent: (agent) => ownerMayUseAgent(repointSubject, agent),
               // The etag stage above already refreshed this mirror in THIS
@@ -253,18 +290,21 @@ export function registerSessionConfigRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/sessions/{sessionId}/reload',
+      path: '/{workspaceId}/sessions/{sessionId}/reload',
+      operationId: 'sessions.reload',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_STOP,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: "Reload a running session's agent config from git",
       ...auth,
       request: {
-        params: z.object({ projectId: z.string(), sessionId: z.string() }),
+        params: z.object({ workspaceId: z.string(), sessionId: z.string() }),
         body: { content: { 'application/json': { schema: AnyObject } }, required: false },
       },
       responses: { 200: json(z.any(), 'Reload result'), ...errors(400, 403, 404, 409) },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const sessionId = c.req.param('sessionId');
       const binding = await resolveSessionBinding(c, projectId, sessionId, 'session');
       if (binding.kind === 'error') return binding.response as never;
@@ -276,14 +316,13 @@ export function registerSessionConfigRoutes(): void {
         projectId,
         PROJECT_ACTIONS.PROJECT_SESSION_STOP,
       );
-      assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_STOP);
       const visible = await loadVisibleSession(loaded, sessionId, callerKortixSessionId(c), callerKortixSessionId(c));
       if (!visible || sessionIsTombstoned(visible.row)) return c.json({ error: 'Not found' }, 404);
       // Same gate as re-scoping and changing the model: seeing a session is not
       // permission to restart the runtime underneath someone else's work.
       if (!mayChangeSessionModel(visible)) {
         return c.json(
-          { error: 'Only the session owner or a project manager can reload this session' },
+          { error: 'Only the session owner or a workspace manager can reload this session' },
           403,
         );
       }
@@ -298,10 +337,11 @@ export function registerSessionConfigRoutes(): void {
         defaultBranch: loaded.row.defaultBranch,
         manifestPath: loaded.row.manifestPath,
         baseRef: visible.row.baseRef ?? loaded.row.defaultBranch,
+        projectMetadata: loaded.row.metadata,
         refreshRepo: body.refresh_repo !== false,
         force: body.force === true,
       });
-      // A reload restarts opencode, which ENDS the turn in flight. Refused by
+      // A reload restarts the runtime, which ENDS the turn in flight. Refused by
       // default rather than discarding someone's work without saying so.
       if (
         result.reason === 'session is mid-turn' ||
@@ -326,18 +366,129 @@ export function registerSessionConfigRoutes(): void {
     },
   );
 
+  // PUT /v1/workspaces/:workspaceId/sessions/:sessionId/agent
+  // Switch a session's agent in place: the conversation stays, the next turns
+  // run the new agent with its own prompt, tools, connectors and secrets. The
+  // same verified runtime swap as /reload loads the new agent into the box; a
+  // stopped box takes it at its next start.
+  projectsApp.openapi(
+    createRoute({
+      method: 'put',
+      path: '/{workspaceId}/sessions/{sessionId}/agent',
+      operationId: 'sessions.agent.set',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_STOP,
+      'x-kortix-exposure': 'agent',
+      tags: ['sessions'],
+      summary: "Switch a session's agent and keep the conversation",
+      ...auth,
+      request: {
+        params: z.object({ workspaceId: z.string(), sessionId: z.string() }),
+        body: {
+          content: { 'application/json': { schema: z.object({ agent_name: z.string().trim().min(1).max(128) }) } },
+          required: true,
+        },
+      },
+      responses: {
+        200: json(
+          z.object({
+            agent_name: z.string(),
+            previous_agent: z.string().nullable(),
+            /** True when the running box loaded the agent now; false when it applies at the next start. */
+            applied_live: z.boolean(),
+            detail: z.string().optional(),
+          }),
+          'Agent switched',
+        ),
+        ...errors(400, 403, 404, 409),
+      },
+    }),
+    async (c) => {
+      const projectId = workspaceIdParam(c);
+      const sessionId = c.req.param('sessionId');
+      const binding = await resolveSessionBinding(c, projectId, sessionId, 'session');
+      if (binding.kind === 'error') return binding.response as never;
+      const { loaded } = binding;
+      await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SESSION_STOP);
+      const visible = await loadVisibleSession(loaded, sessionId, callerKortixSessionId(c), callerKortixSessionId(c));
+      if (!visible || sessionIsTombstoned(visible.row)) return c.json({ error: 'Not found' }, 404);
+      // A switch restarts the runtime under the owner's work, as a reload does.
+      if (!mayChangeSessionModel(visible)) {
+        return c.json({ error: 'Only the session owner or a workspace manager can switch this session agent' }, 403);
+      }
+
+      const body = await readJsonObject(c);
+      const to = typeof body.agent_name === 'string' ? body.agent_name.trim() : '';
+      if (!to) return c.json({ error: 'agent_name is required' }, 400);
+      const from = visible.row.agentName ?? null;
+      if (to === from) return c.json({ agent_name: to, previous_agent: from, applied_live: false, detail: 'The session already runs this agent.' });
+      // `path_access` on (OQ2, AD32): the box holds its agent's view of the config; another agent runs in a new session.
+      const switchRefused = await viewAgentSwitchRefusal(loaded.row, from, to, 'store');
+      if (switchRefused) return c.json(switchRefused, 409);
+
+      if (!(await agentLaunchableInProject(projectId, to))) {
+        return c.json({ error: `This workspace has no agent '${to}' that is turned on.`, code: 'AGENT_NOT_DECLARED' }, 400);
+      }
+      // The caller may run it (throws the 403 it can act on), and so may the
+      // owner: a manager must not move someone's session onto an agent they may not run.
+      await resolveAndAuthorizeAgent(c, loaded, projectId, to, null, PROJECT_ACTIONS.PROJECT_SESSION_START, visible.row.spaceId, sessionId);
+      const subject = { projectId, accountId: loaded.row.accountId, sessionId, ownerUserId: visible.row.createdBy ?? null };
+      if (!(await ownerMayUseAgent(subject, to))) {
+        return c.json({ error: `The session owner may not run the agent '${to}'.`, code: 'AGENT_NOT_AUTHORIZED' }, 403);
+      }
+
+      // A runtime swap ends a running turn: refuse first, before the column moves.
+      const state = await readSandboxConfigState({ sessionId, includeTurnState: true });
+      if (state.reachable && state.turnInFlight !== false) {
+        return c.json(
+          { error: 'This session is working. Switch the agent when it is idle, or stop it first.', code: 'SESSION_BUSY' },
+          409,
+        );
+      }
+      if (!(await switchSessionAgent(subject, from, to, loaded.userId))) {
+        return c.json({ error: 'The session agent changed meanwhile. Read the session and try again.', code: 'AGENT_CHANGED' }, 409);
+      }
+      if (!state.reachable) {
+        return c.json({ agent_name: to, previous_agent: from, applied_live: false, detail: 'The session starts with this agent next time.' });
+      }
+
+      const result = await reloadSessionConfig({
+        projectId,
+        accountId: loaded.row.accountId,
+        sessionId,
+        repoUrl: loaded.row.repoUrl,
+        defaultBranch: loaded.row.defaultBranch,
+        manifestPath: loaded.row.manifestPath,
+        baseRef: visible.row.baseRef ?? loaded.row.defaultBranch,
+        projectMetadata: loaded.row.metadata,
+        refreshRepo: false,
+      });
+      if (result.reason === 'session is mid-turn' || result.reason === 'could not confirm the session is idle') {
+        // A turn started between the check and the swap: put the agent back.
+        await switchSessionAgent(subject, to, from ?? to, loaded.userId);
+        return c.json(
+          { error: 'This session started working. Switch the agent when it is idle.', code: 'SESSION_BUSY' },
+          409,
+        );
+      }
+      return c.json({ agent_name: to, previous_agent: from, applied_live: true, detail: reloadDetail(result) });
+    },
+  );
+
   // POST /v1/projects/:projectId/sessions/:sessionId/reload-stream
   // Same reload as POST /reload. This sibling route preserves the JSON contract
   // used by the CLI while letting web clients render real operation phases.
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/sessions/{sessionId}/reload-stream',
+      path: '/{workspaceId}/sessions/{sessionId}/reload-stream',
+      operationId: 'sessions.reload_stream',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_STOP,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: "Reload a running session's agent config with live progress",
       ...auth,
       request: {
-        params: z.object({ projectId: z.string(), sessionId: z.string() }),
+        params: z.object({ workspaceId: z.string(), sessionId: z.string() }),
         body: { content: { 'application/json': { schema: AnyObject } }, required: false },
       },
       responses: {
@@ -348,8 +499,8 @@ export function registerSessionConfigRoutes(): void {
         ...errors(400, 403, 404),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const sessionId = c.req.param('sessionId');
       const binding = await resolveSessionBinding(c, projectId, sessionId, 'session');
       if (binding.kind === 'error') return binding.response as never;
@@ -361,12 +512,11 @@ export function registerSessionConfigRoutes(): void {
         projectId,
         PROJECT_ACTIONS.PROJECT_SESSION_STOP,
       );
-      assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_STOP);
       const visible = await loadVisibleSession(loaded, sessionId, callerKortixSessionId(c), callerKortixSessionId(c));
       if (!visible || sessionIsTombstoned(visible.row)) return c.json({ error: 'Not found' }, 404);
       if (!mayChangeSessionModel(visible)) {
         return c.json(
-          { error: 'Only the session owner or a project manager can reload this session' },
+          { error: 'Only the session owner or a workspace manager can reload this session' },
           403,
         );
       }
@@ -396,6 +546,7 @@ export function registerSessionConfigRoutes(): void {
                 defaultBranch: loaded.row.defaultBranch,
                 manifestPath: loaded.row.manifestPath,
                 baseRef: visible.row.baseRef ?? loaded.row.defaultBranch,
+                projectMetadata: loaded.row.metadata,
                 refreshRepo: body.refresh_repo !== false,
                 force: body.force === true,
                 onPhase: (phase) => write({ type: 'phase', phase }),

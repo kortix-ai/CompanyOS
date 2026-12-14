@@ -2,9 +2,9 @@
 
 import { useTranslations } from '../../i18n';
 /**
- * Review Center — the per-item review page. It replaces the inbox in place
- * (no modal): a status + title header, the branch/diff facts for a change,
- * the plain-language body for the item's kind, and the live file diffs.
+ * Review Center — one item, in the inbox's detail pane (`ReviewDetail`): a
+ * toolbar with the kind, state and verdicts, then the title, the facts, the
+ * kind's body and, for a change, the live file diffs.
  *
  * Actions mutate parent state optimistically via the passed handlers.
  */
@@ -16,10 +16,23 @@ import { Kbd } from '../../primitives/kbd';
 import Loading from '../../primitives/loading';
 import { DiffStat } from '../../primitives/status';
 import { infoToast, successToast } from '../../primitives/toast';
+import { useProjectContext } from '../../files/project/context';
+import { getFileIcon } from '../../files/project/components/file-icon';
 import {
+  useChangeRequest,
   useChangeRequestDiff,
   useChangeRequestMergePreview,
 } from '../../files/project/hooks/use-change-requests';
+import { canRevertChangeRequest, changeRequestOutcome } from '../../files/project/change-request-outcome';
+import { ChangeRequestOutcomeNote } from '../../files/project/components/change-request-outcome-note';
+import { ChangeRequestRevertButton } from '../../files/project/components/change-request-revert-button';
+import { ShowContentRenderer } from '../../files/renderers/show-content-renderer';
+import { getShowFileCategory } from '../../files/renderers/show-type-utils';
+import {
+  SessionDriveFilesScope,
+  sessionDriveMountPath,
+} from '../../internal/files/session-drive-files';
+import { useFilePreviewStore } from '../../internal/stores/file-preview-store';
 import { cn } from '../../internal/lib/utils';
 import type { ReviewVerdict } from '@kortix/sdk';
 import {
@@ -29,22 +42,27 @@ import {
   CheckCircleIcon as CheckCircleSolid,
   EyeIcon as Eye,
   SparkleIcon as SparklesSolid,
+  XIcon as X,
 } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
-import { ChangeFiles } from './change-files';
+import { ChangeFiles } from '../../files/project/components/change-files';
+import { isSuggestionItem, isSuggestionRef } from './map';
+import { SuggestionFacts } from '../../files/project/components/suggestion-facts';
 import { formatItemAgeLong } from './review-actions';
 import {
   APPROVAL_ACTION_ICON,
-  KIND_META,
+  ROW_TILE,
+  ROW_TILE_NEUTRAL,
   STATUS_META,
   VERIFICATION_BADGE,
   reviewKindLabel,
   reviewStatusLabel,
 } from './review-meta';
-import { type ApprovalAction, type ReviewItem, type ReviewStatus, isSafeRisk } from './types';
+import { type ApprovalAction, type ReviewedAccept, type ReviewItem, type ReviewStatus, isSafeRisk } from './types';
 
 export interface ReviewActions {
-  resolve: (id: string, status: ReviewStatus, toast?: string, feedback?: string) => void;
+  /** `reviewed`: a change's Merge, the revision captured when the person decided. */
+  resolve: (id: string, status: ReviewStatus, toast?: string, feedback?: string, reviewed?: ReviewedAccept) => void;
   decideAction: (itemId: string, actionId: string, decision: 'approved' | 'denied') => void;
   /** Open the item's originating session (e.g. to watch the agent revise). */
   openSession?: (sessionId: string) => void;
@@ -68,7 +86,7 @@ export interface ReviewActions {
 /** A muted bordered panel — the friendly content surface. */
 function Panel({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className={cn('bg-popover rounded-md border px-4 py-3.5', className)}>{children}</div>
+    <div className={cn('bg-popover rounded-lg border px-4 py-3.5', className)}>{children}</div>
   );
 }
 
@@ -113,7 +131,6 @@ function ChangeBody({
             <ItemActions>
               <Button
                 variant="ghost"
-                size="sm"
                 onClick={() => {
                   actions.openSession?.(item.sessionId as string);
                   onClose();
@@ -141,24 +158,24 @@ function ChangeBody({
         </div>
       )}
 
-      {(verification.length > 0 || d.previewUrl) && (
+      {(verification.length > 0 || httpUrl(d.previewUrl)) && (
         <Item variant="outline" size="sm">
           <ItemContent>
             <ItemTitle>{tI18nComplete.raw('text7140f4f19dec')}</ItemTitle>
             {verification.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
                 {verification.map((v) => (
-                  <Badge key={v.label} variant={VERIFICATION_BADGE[v.tone]} size="sm">
+                  <Badge key={v.label} variant={VERIFICATION_BADGE[v.tone]}>
                     {v.label}
                   </Badge>
                 ))}
               </div>
             )}
           </ItemContent>
-          {d.previewUrl && (
+          {httpUrl(d.previewUrl) && (
             <ItemActions>
-              <Button variant="outline" size="sm" asChild>
-                <a href={d.previewUrl} target="_blank" rel="noopener noreferrer">
+              <Button variant="outline" asChild>
+                <a href={httpUrl(d.previewUrl)} target="_blank" rel="noopener noreferrer">
                   {tI18nComplete.raw('textf7afe3dde18c')}
                 </a>
               </Button>
@@ -180,7 +197,6 @@ function ChangeBody({
           {actions.allows(item, 'approve') ? (
             <ItemActions>
               <Button
-                size="sm"
                 disabled={recovering}
                 onClick={() => {
                   if (actions.recoverChange) {
@@ -204,7 +220,7 @@ function ChangeBody({
 
 // ── approval ──────────────────────────────────────────────────────────────
 // Connector calls never reach this page: the inbox opens them in
-// `ApprovalDecisionModal`. What is left here is the native multi-action approval.
+// `ApprovalDecisionPane`. What is left here is the native multi-action approval.
 function ApprovalActionRow({
   action,
   connected,
@@ -231,11 +247,11 @@ function ApprovalActionRow({
   const args = action.argsPreview ?? [];
   const busy = !!pending;
   return (
-    <div className="bg-popover rounded-md border px-4 py-3">
+    <div className="bg-popover rounded-lg border px-4 py-3">
       <div className="flex items-start gap-3">
         <span
           className={cn(
-            'flex size-9 shrink-0 items-center justify-center rounded-sm',
+            'flex size-9 shrink-0 items-center justify-center rounded-md',
             safe ? 'bg-kortix-green/15' : 'bg-kortix-orange/15',
           )}
         >
@@ -251,7 +267,7 @@ function ApprovalActionRow({
           {/* The concrete arguments — recipients, amount, command — so the human
               decides on the real thing, not just the verb. */}
           {args.length > 0 && (
-            <dl className="border-border/60 mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t pt-2 text-xs">
+            <dl className="border-border mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t pt-2 text-xs">
               {args.map((a) => (
                 <div key={a.key} className="col-span-2 grid grid-cols-subgrid">
                   <dt className="text-muted-foreground font-mono">{a.key}</dt>
@@ -272,17 +288,17 @@ function ApprovalActionRow({
         </div>
         <div className="shrink-0">
           {action.decided ? (
-            <Badge variant={action.decided === 'approved' ? 'success' : 'destructive'} size="sm">
+            <Badge variant={action.decided === 'approved' ? 'success' : 'destructive'}>
               {action.decided === 'approved' ? 'Approved' : 'Denied'}
             </Badge>
           ) : readOnly ? null : (
             <div className="flex flex-col items-end gap-1.5">
               <div className="flex items-center gap-1.5">
-                <Button variant="ghost" size="sm" disabled={busy} onClick={onDeny}>
+                <Button variant="ghost" disabled={busy} onClick={onDeny}>
                   {pending === 'deny' ? <Loading className="size-3.5 shrink-0" /> : null}
                   {tI18nComplete.raw('text05a2d7332eb9')}
                 </Button>
-                <Button size="sm" disabled={busy} onClick={onApprove}>
+                <Button disabled={busy} onClick={onApprove}>
                   {pending === 'approve' ? (
                     <Loading className="size-3.5 shrink-0" />
                   ) : (
@@ -312,9 +328,12 @@ function ApprovalActionRow({
 function ApprovalBody({
   item,
   actions,
+  onResolved,
 }: {
   item: Extract<ReviewItem, { kind: 'approval' }>;
   actions: ReviewActions;
+  /** The item got its verdict: the inbox moves on to the next row. */
+  onResolved: () => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const list = item.detail.actions ?? [];
@@ -344,6 +363,7 @@ function ApprovalBody({
                   onApprove={() => {
                     if (actions.connected) {
                       actions.resolve(item.id, 'approved', `Approved · ${a.title}`);
+                      onResolved();
                       return;
                     }
                     actions.decideAction(item.id, a.id, 'approved');
@@ -352,6 +372,7 @@ function ApprovalBody({
                   onDeny={() => {
                     if (actions.connected) {
                       actions.resolve(item.id, 'rejected', `Denied · ${a.title}`);
+                      onResolved();
                       return;
                     }
                     actions.decideAction(item.id, a.id, 'denied');
@@ -361,7 +382,7 @@ function ApprovalBody({
               ))}
             </div>
             {wholeItem && decides && (
-              <div className="bg-popover flex items-center justify-between gap-3 rounded-md border px-4 py-3">
+              <div className="bg-popover flex items-center justify-between gap-3 rounded-lg border px-4 py-3">
                 <p className="text-muted-foreground min-w-0 text-sm text-pretty">
                   {tI18nComplete.raw('text91273d498d36')} {list.length}{' '}
                   {tI18nComplete.raw('text9a24d7803caa')}
@@ -369,11 +390,11 @@ function ApprovalBody({
                 <div className="flex shrink-0 items-center gap-1.5">
                   <Button
                     variant="ghost"
-                    size="sm"
                     disabled={busy}
-                    onClick={() =>
-                      actions.resolve(item.id, 'rejected', `Denied all ${list.length} actions`)
-                    }
+                    onClick={() => {
+                      actions.resolve(item.id, 'rejected', `Denied all ${list.length} actions`);
+                      onResolved();
+                    }}
                   >
                     {busy && actions.pendingDecision === 'deny' ? (
                       <Loading className="size-3.5 shrink-0" />
@@ -381,11 +402,11 @@ function ApprovalBody({
                     {tI18nComplete.raw('text5a41803b2dd1')}
                   </Button>
                   <Button
-                    size="sm"
                     disabled={busy}
-                    onClick={() =>
-                      actions.resolve(item.id, 'approved', `Approved all ${list.length} actions`)
-                    }
+                    onClick={() => {
+                      actions.resolve(item.id, 'approved', `Approved all ${list.length} actions`);
+                      onResolved();
+                    }}
                   >
                     {busy && actions.pendingDecision === 'approve' ? (
                       <Loading className="size-3.5 shrink-0" />
@@ -404,46 +425,121 @@ function ApprovalBody({
   );
 }
 
+/**
+ * An agent-supplied link, only when it is http(s). A `javascript:` or `data:`
+ * URL in a review item's detail must never become a clickable href.
+ */
+export function httpUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // ── output ────────────────────────────────────────────────────────────────
-function OutputBody({ item }: { item: Extract<ReviewItem, { kind: 'output' }> }) {
+/** File kinds an output draws inline. Everything else is a row that opens it. */
+const INLINE_MEDIA = new Set(['image', 'video', 'audio']);
+
+/** One file of an output: its label and name, and when it can be read, a
+ *  button that opens it in the file preview. */
+function OutputFileRow({
+  file,
+  readable,
+}: {
+  file: { path: string; note?: string };
+  readable: boolean;
+}) {
+  const name = file.path.split('/').pop() || file.path;
+  const body = (
+    <>
+      {getFileIcon(name, { className: 'text-muted-foreground size-4 shrink-0' })}
+      <span className="text-foreground truncate text-sm">{file.note ?? name}</span>
+      {file.note ? (
+        <span className="text-muted-foreground truncate font-mono text-xs">{name}</span>
+      ) : null}
+    </>
+  );
+  return (
+    <li title={file.path}>
+      {readable ? (
+        <button
+          type="button"
+          onClick={() => useFilePreviewStore.getState().openPreview(file.path)}
+          className="hover:bg-hover duration-fast focus-visible:ring-ring flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none"
+        >
+          {body}
+        </button>
+      ) : (
+        <div className="flex min-w-0 items-center gap-2.5 px-2 py-1.5">{body}</div>
+      )}
+    </li>
+  );
+}
+
+/**
+ * The agent's note, then what it made: the first image, video or sound drawn
+ * inline, its text, and every other file as a row. Nothing it made, no section.
+ *
+ * A `/drives/…` path reads through the item's session: its mounts name the
+ * drive behind each path (`SessionDriveFilesScope`), exactly as in the
+ * session. A workspace path needs a running box, which the inbox does not
+ * have, so it is listed and not opened.
+ */
+export function OutputBody({ item }: { item: Extract<ReviewItem, { kind: 'output' }> }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const projectId = useProjectContext()?.projectId;
+  const sessionId = item.sessionId;
   const d = item.detail;
+  const files = d.files ?? [];
+  const readable = (path: string) =>
+    !!projectId && !!sessionId && sessionDriveMountPath(path) !== null;
+  const media = files.find(
+    (f) => readable(f.path) && INLINE_MEDIA.has(getShowFileCategory(f.path)),
+  );
+  const rest = files.filter((f) => f !== media);
+  const video = !!media && getShowFileCategory(media.path) === 'video';
   return (
     <>
-      <Panel>
-        <div className="text-foreground flex items-start gap-2 text-sm text-pretty">
-          <SparklesSolid weight="fill" className="text-kortix-purple mt-0.5 size-4 shrink-0" />
-          <span>{d.note}</span>
+      {projectId && sessionId ? (
+        <SessionDriveFilesScope projectId={projectId} sessionId={sessionId} />
+      ) : null}
+      {d.note ? (
+        <p className="text-foreground text-sm whitespace-pre-wrap text-pretty">{d.note}</p>
+      ) : null}
+      {media ? (
+        // A video takes a 16:9 box: the inline card's fixed height bars a
+        // landscape cut top and bottom, worst on a phone.
+        <div className={cn('overflow-hidden rounded-lg border', video && 'aspect-video')}>
+          <ShowContentRenderer type="file" path={media.path} fill={video} />
         </div>
-      </Panel>
-      <Panel>
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <SectionLabel>{d.artifactLabel}</SectionLabel>
-            {d.preview && (
-              <div className="text-muted-foreground text-sm text-pretty">{d.preview}</div>
-            )}
-          </div>
-          {d.previewUrl && (
-            <Button variant="outline" size="sm" className="shrink-0 gap-1.5" asChild>
-              <a href={d.previewUrl} target="_blank" rel="noopener noreferrer">
-                {tI18nComplete.raw('textf7afe3dde18c')}
-                <ArrowUpRight className="size-3.5" />
-              </a>
-            </Button>
-          )}
-        </div>
-        {d.files && d.files.length > 0 && (
-          <div className="mt-3 space-y-1">
-            {d.files.map((f) => (
-              <div key={f.path} className="flex items-center gap-2 text-xs">
-                <span className="text-foreground truncate font-mono">{f.path}</span>
-                {f.note && <span className="text-muted-foreground">— {f.note}</span>}
-              </div>
+      ) : null}
+      {d.preview ? (
+        <section>
+          <SectionLabel>{tI18nComplete.raw('text526e0087cc3f')}</SectionLabel>
+          <p className="text-foreground text-sm whitespace-pre-wrap text-pretty">{d.preview}</p>
+        </section>
+      ) : null}
+      {rest.length > 0 ? (
+        <section>
+          <SectionLabel>{tI18nComplete.raw('textabc7e9892806')}</SectionLabel>
+          <ul className="-mx-2 space-y-0.5">
+            {rest.map((f) => (
+              <OutputFileRow key={f.path} file={f} readable={readable(f.path)} />
             ))}
-          </div>
-        )}
-      </Panel>
+          </ul>
+        </section>
+      ) : null}
+      {httpUrl(d.previewUrl) ? (
+        <Button variant="outline" className="gap-1.5" asChild>
+          <a href={httpUrl(d.previewUrl)} target="_blank" rel="noopener noreferrer">
+            {tI18nComplete.raw('textf7afe3dde18c')}
+            <ArrowUpRight className="size-3.5 shrink-0" />
+          </a>
+        </Button>
+      ) : null}
     </>
   );
 }
@@ -483,7 +579,7 @@ function DecisionBody({
                 onClose();
               }}
               className={cn(
-                'focus-visible:ring-kortix-blue w-full rounded-md border px-4 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none',
+                'focus-visible:ring-kortix-blue w-full rounded-lg border px-4 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none',
                 opt.recommended ? 'border-primary/40 bg-primary/[0.03]' : 'bg-popover',
                 !locked && 'hover:border-primary/40 hover:bg-primary/[0.05] active:scale-[0.99]',
                 locked && 'opacity-60',
@@ -492,7 +588,7 @@ function DecisionBody({
               <div className="flex items-center gap-2">
                 <span className="text-foreground text-sm font-medium">{opt.label}</span>
                 {opt.recommended && (
-                  <Badge variant="kortix" size="xs">
+                  <Badge variant="kortix">
                     {tI18nComplete.raw('textd70604e84304')}
                   </Badge>
                 )}
@@ -525,7 +621,7 @@ function BatchBody({ item }: { item: Extract<ReviewItem, { kind: 'batch' }> }) {
           {children.length} {tI18nComplete.raw('texte97caf2c8a6f')} {needsReview}{' '}
           {tI18nComplete.raw('text967458798444')}
         </SectionLabel>
-        <ul className="bg-popover divide-border max-h-72 divide-y overflow-y-auto rounded-md border">
+        <ul className="bg-popover divide-border max-h-72 divide-y overflow-y-auto rounded-lg border">
           {children.map((c) => (
             <li key={c.id} className="flex items-center gap-2.5 px-4 py-2">
               {c.status === 'done' ? (
@@ -535,7 +631,7 @@ function BatchBody({ item }: { item: Extract<ReviewItem, { kind: 'batch' }> }) {
               )}
               <span className="text-foreground min-w-0 flex-1 truncate text-sm">{c.title}</span>
               {c.status === 'needs_review' && (
-                <Badge variant="warning" size="xs">
+                <Badge variant="warning">
                   {tI18nComplete.raw('texta0de5719f595')}
                 </Badge>
               )}
@@ -563,7 +659,7 @@ function FeedbackComposer({
     ref.current?.focus();
   }, []);
   return (
-    <div className="bg-popover space-y-2 rounded-md border px-4 py-3">
+    <div className="bg-popover space-y-2 rounded-lg border px-4 py-3">
       <textarea
         ref={ref}
         value={text}
@@ -584,10 +680,10 @@ function FeedbackComposer({
           <Kbd>⌘</Kbd>
           <Kbd>↵</Kbd> {tI18nComplete.raw('text1044b2d7aa48')}
         </span>
-        <Button variant="outline-ghost" size="sm" onClick={onCancel}>
+        <Button variant="outline" onClick={onCancel}>
           {tI18nComplete.raw('text19766ed6ccb2')}
         </Button>
-        <Button size="sm" onClick={() => onSend(text.trim())}>
+        <Button onClick={() => onSend(text.trim())}>
           {tI18nComplete.raw('text77a860cbc585')}
         </Button>
       </div>
@@ -604,6 +700,7 @@ function ActionBar({
   checkingConflicts,
   composing,
   setComposing,
+  revert,
 }: {
   item: ReviewItem;
   actions: ReviewActions;
@@ -612,17 +709,39 @@ function ActionBar({
   checkingConflicts: boolean;
   composing: boolean;
   setComposing: (v: boolean) => void;
+  /** A merged change request's Revert, for a viewer who may merge. */
+  revert?: React.ReactNode;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  if (item.status !== 'needs_you') {
-    return (
+  // Decisions and native approvals decide inside their body, with their own session link.
+  if (item.kind === 'decision' || item.kind === 'approval') {
+    return item.status === 'needs_you' ? null : (
       <span className="text-muted-foreground text-xs">
         {reviewStatusLabel(item.status, tI18nComplete)} · {formatItemAgeLong(item.createdAt)}
       </span>
     );
   }
-  // Decisions and native approvals decide inside their body.
-  if (item.kind === 'decision' || item.kind === 'approval') return null;
+  // The session that produced this item is where its reasoning lives.
+  const openSession =
+    item.sessionId && actions.openSession ? (
+      <Button
+        variant="secondary"
+        onClick={() => actions.openSession?.(item.sessionId as string)}
+      >
+        {tI18nComplete.raw('textb205bb47f81a')}
+      </Button>
+    ) : null;
+  if (item.status !== 'needs_you') {
+    return (
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <span className="text-muted-foreground text-xs">
+          {reviewStatusLabel(item.status, tI18nComplete)} · {formatItemAgeLong(item.createdAt)}
+        </span>
+        {openSession}
+        {revert}
+      </div>
+    );
+  }
 
   // change · output · batch. Each control shows only for a verdict the viewer
   // may give (KRTX-1720). Ship it on a change merges it; the conflict fix stands
@@ -631,16 +750,29 @@ function ActionBar({
   const hasConflicts = item.kind === 'change' && conflicts.length > 0;
   const showPrimary = actions.allows(item, 'approve');
 
+  // A suggestion (a held config change) is rejected at once: no agent session takes a note back.
+  const suggestion = isSuggestionItem(item);
   return (
-    <div className="flex items-center gap-2">
-      {secondaryLabel && !composing && actions.allows(item, 'changes') && (
-        <Button variant="ghost" size="sm" onClick={() => setComposing(true)}>
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {openSession}
+      {secondaryLabel && suggestion && actions.allows(item, 'reject') ? (
+        <Button
+          variant="ghost"
+          onClick={() => {
+            actions.resolve(item.id, 'rejected', `${secondaryLabel} · done`);
+            onBack();
+          }}
+        >
+          {secondaryLabel}
+        </Button>
+      ) : null}
+      {secondaryLabel && !suggestion && !composing && actions.allows(item, 'changes') && (
+        <Button variant="ghost" onClick={() => setComposing(true)}>
           {secondaryLabel}
         </Button>
       )}
       {!showPrimary ? null : hasConflicts && item.kind === 'change' ? (
         <Button
-          size="sm"
           disabled={actions.recoveringCrId === item.detail.crId}
           onClick={() => {
             if (actions.recoverChange) {
@@ -660,9 +792,8 @@ function ActionBar({
         </Button>
       ) : (
         <Button
-          size="sm"
           // Ready to ship reads as success. Only high risk keeps the brake.
-          variant={item.risk === 'high' ? 'danger' : checkingConflicts ? 'warning' : 'success'}
+          variant={item.risk === 'high' ? 'destructive' : 'default'}
           disabled={checkingConflicts}
           onClick={() => {
             actions.resolve(item.id, 'approved', `${item.primaryAction} · done`);
@@ -693,9 +824,11 @@ function ChangeFacts({ item }: { item: Extract<ReviewItem, { kind: 'change' }> }
   if (!hasRefs && !hasCounts) return null;
   return (
     <>
-      {hasRefs && (
+      {/* A suggestion has no git refs to show (`held:person`): who wrote it and what accepting it needs. */}
+      {hasRefs && isSuggestionRef(adv.headRef) && crId ? <SuggestionFacts crId={crId} /> : null}
+      {hasRefs && !isSuggestionRef(adv.headRef) && (
         <span className="flex items-center gap-1.5">
-          <Badge variant="secondary" className="border-0 align-middle font-mono ring-0" size="sm">
+          <Badge variant="secondary" className="align-middle font-mono">
             {adv.baseRef || '—'}
           </Badge>
           <ArrowLeft
@@ -704,8 +837,7 @@ function ChangeFacts({ item }: { item: Extract<ReviewItem, { kind: 'change' }> }
           />
           <Badge
             variant="secondary"
-            size="sm"
-            className="line-clamp-1 max-w-96 truncate border-0 align-middle font-mono ring-0"
+            className="line-clamp-1 max-w-96 truncate align-middle font-mono"
           >
             <span className="truncate">{adv.headRef || '—'}</span>
           </Badge>
@@ -721,18 +853,129 @@ function ChangeFacts({ item }: { item: Extract<ReviewItem, { kind: 'change' }> }
   );
 }
 
+/** The plain-language body for the item's kind: the page's and the modal's. */
+function KindBody({
+  item,
+  actions,
+  onClose,
+  conflicts,
+}: {
+  item: ReviewItem;
+  actions: ReviewActions;
+  onClose: () => void;
+  conflicts: string[];
+}) {
+  switch (item.kind) {
+    case 'change':
+      return <ChangeBody item={item} actions={actions} onClose={onClose} conflicts={conflicts} />;
+    case 'approval':
+      return <ApprovalBody item={item} actions={actions} onResolved={onClose} />;
+    case 'output':
+      return <OutputBody item={item} />;
+    case 'decision':
+      return <DecisionBody item={item} actions={actions} onClose={onClose} />;
+    case 'batch':
+      return <BatchBody item={item} />;
+  }
+}
+
+/** "Ask for changes" with an optional note, sent back to the agent. */
+function ChangesComposer({
+  item,
+  actions,
+  onCancel,
+  onSent,
+}: {
+  item: ReviewItem;
+  actions: ReviewActions;
+  onCancel: () => void;
+  onSent: () => void;
+}) {
+  return (
+    <FeedbackComposer
+      onCancel={onCancel}
+      onSend={(text) => {
+        actions.resolve(
+          item.id,
+          'changes_requested',
+          text ? `Sent to the agent: “${text}”` : `${item.secondaryAction} — sent to the agent`,
+          text || undefined,
+        );
+        onSent();
+      }}
+    />
+  );
+}
+
+/**
+ * Leaves the open item. On a narrow inbox it is Back to the list; with both
+ * panes it is Close, which brings the empty pane (and the asks deck) back.
+ * `part` renders one of the two where a toolbar places them apart.
+ */
+export function ClosePaneButton({
+  onClick,
+  part = 'both',
+}: {
+  onClick: () => void;
+  part?: 'back' | 'close' | 'both';
+}) {
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  return (
+    <>
+      {part !== 'close' ? (
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={onClick}
+          aria-label={tI18nComplete.raw('text76900f1bfd16')}
+          className="text-muted-foreground -ml-1.5 @3xl/inbox:hidden"
+        >
+          <ArrowLeft className="size-4" />
+        </Button>
+      ) : null}
+      {part !== 'back' ? (
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={onClick}
+          aria-label={tI18nComplete.raw('text7d9eb7acb13e')}
+          className="text-muted-foreground -mr-1.5 hidden @3xl/inbox:inline-flex"
+        >
+          <X className="size-4" />
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * One review item in the inbox's detail pane. A sticky toolbar names the kind
+ * and state and holds the verdicts; below it the title, the facts, the body
+ * and (for a change) the file diffs. Every kind but a connector call renders
+ * here; a connector call renders `ApprovalDecisionPane`.
+ *
+ * `onBack` returns to the list on a narrow inbox (the Back button shows only
+ * below the two-pane width). `onResolved` runs after a verdict: the inbox
+ * moves on to the next row.
+ */
 export function ReviewDetail({
   item,
   actions,
   onBack,
+  onResolved,
 }: {
   item: ReviewItem;
   actions: ReviewActions;
   onBack: () => void;
+  onResolved: () => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tChange = useTranslations('sessionUi.changeRequest');
   const crId = item.kind === 'change' ? (item.detail.crId ?? null) : null;
   const mergePreview = useChangeRequestMergePreview(crId, Boolean(crId));
+  // The request itself: the review item does not carry auto-merge or revert.
+  const record = useChangeRequest(crId).data?.change_request ?? null;
+  const outcome = record ? changeRequestOutcome(record) : null;
   const [composing, setComposing] = useState(false);
 
   const previewHasConflicts = Boolean(
@@ -746,103 +989,110 @@ export function ReviewDetail({
           : []
         : (item.detail.conflicts ?? [])
       : [];
-  const kind = KIND_META[item.kind];
+  const tile = ROW_TILE[item.kind];
   const number = item.kind === 'change' ? item.detail.number : undefined;
   // A change waiting on you is "Open", the way a pull request is; every other
   // state keeps the inbox's own label.
   const open = item.status === 'needs_you' && item.kind === 'change';
-  const statusLabel = open
-    ? tI18nComplete.raw('texted077f3d8125')
-    : reviewStatusLabel(item.status, tI18nComplete);
-  const statusBadge = open ? 'success' : STATUS_META[item.status].badge;
+  const outcomeLabel =
+    outcome?.kind === 'reverted'
+      ? tChange('reverted')
+      : outcome?.kind === 'merged' && outcome.auto
+        ? tChange('mergedAutomatically')
+        : outcome?.kind === 'checking'
+          ? tChange('checking')
+          : null;
+  const statusLabel =
+    outcomeLabel ??
+    (open ? tI18nComplete.raw('texted077f3d8125') : reviewStatusLabel(item.status, tI18nComplete));
+  const statusBadge =
+    outcome?.kind === 'reverted' || outcome?.kind === 'checking'
+      ? 'secondary'
+      : open
+        ? 'success'
+        : STATUS_META[item.status].badge;
+  // Mounted for every merged request, so a refused revert's dialog stays
+  // when the read after it turns `canRevert` false (another person reverted it).
+  const revert =
+    record?.status === 'merged' ? (
+      <ChangeRequestRevertButton
+        cr={record}
+        canRevert={canRevertChangeRequest(record, actions.allows(item, 'approve'))}
+      />
+    ) : null;
   const secondaryLabel = item.secondaryAction;
 
   return (
-    <div className="w-full p-4">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 space-y-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onBack}
-              className="text-muted-foreground hover:text-foreground -ml-2.5"
-            >
-              <ArrowLeft className="size-3.5 shrink-0" />
-              {tI18nComplete.raw('text76900f1bfd16')}
-            </Button>
-            <Badge variant={statusBadge} size="sm">
-              {statusLabel}
-            </Badge>
-            {item.kind !== 'change' && (
-              <Badge variant="outline" size="sm">
-                {reviewKindLabel(item.kind, tI18nComplete)}
-              </Badge>
-            )}
-          </div>
-          <div className="mt-10 space-y-2">
-            <p className="text-muted-foreground text-xs">
-              {item.project}
-              {number != null && <span className="tabular-nums"> #{number}</span>}
-            </p>
-            <h1 className="text-foreground line-clamp-2 truncate text-2xl font-semibold tracking-tight text-pretty">
-              {item.title}
-            </h1>
-          </div>
+    <article className="flex min-h-full w-full flex-col">
+      {/* The pane's toolbar: what this is and its state on the left, what you
+          can do on the right. It stays put while the body scrolls. */}
+      <header className="border-border bg-background sticky top-0 z-10 flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b px-4 py-1.5">
+        <ClosePaneButton onClick={onBack} part="back" />
+        <span
+          className={cn(
+            'flex size-6 shrink-0 items-center justify-center rounded-md',
+            item.status === 'needs_you' ? tile.tint : ROW_TILE_NEUTRAL,
+          )}
+        >
+          <tile.icon className="size-3.5" />
+        </span>
+        <span className="text-muted-foreground truncate text-sm">
+          {item.kind === 'change' ? item.project : reviewKindLabel(item.kind, tI18nComplete)}
+          {number != null && <span className="tabular-nums"> #{number}</span>}
+        </span>
+        <Badge variant={statusBadge} className="shrink-0">
+          {statusLabel}
+        </Badge>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <ActionBar
+            item={item}
+            actions={actions}
+            onBack={onResolved}
+            conflicts={conflicts}
+            checkingConflicts={Boolean(crId) && mergePreview.isLoading}
+            composing={composing}
+            setComposing={setComposing}
+            revert={revert}
+          />
+          <ClosePaneButton onClick={onBack} part="close" />
+        </div>
+      </header>
+
+      <div className="mx-auto w-full max-w-4xl px-6 pt-6 pb-10">
+        <div className="space-y-2">
+          <h1 className="text-foreground text-xl font-semibold tracking-tight text-pretty wrap-anywhere">
+            {item.title}
+          </h1>
           <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
             <span>{item.agent}</span>
             {item.kind === 'change' && <ChangeFacts item={item} />}
             <span>{formatItemAgeLong(item.createdAt)}</span>
           </div>
         </div>
-        <div className="shrink-0">
-          <ActionBar
-            item={item}
-            actions={actions}
-            onBack={onBack}
-            conflicts={conflicts}
-            checkingConflicts={Boolean(crId) && mergePreview.isLoading}
-            composing={composing}
-            setComposing={setComposing}
-          />
+
+        <div className="mt-8 space-y-8">
+          {composing && secondaryLabel && item.kind !== 'approval' && (
+            <ChangesComposer
+              item={item}
+              actions={actions}
+              onCancel={() => setComposing(false)}
+              onSent={onResolved}
+            />
+          )}
+
+          <section className="space-y-3">
+            <h2 className="text-foreground text-sm font-medium">
+              {tI18nComplete.raw('text526e0087cc3f')}
+            </h2>
+            <div className="space-y-4">
+              {record ? <ChangeRequestOutcomeNote cr={record} /> : null}
+              <KindBody item={item} actions={actions} onClose={onResolved} conflicts={conflicts} />
+            </div>
+          </section>
+
+          {crId && <ChangeFiles crId={crId} />}
         </div>
-      </header>
-
-      <div className="mt-8 space-y-8">
-        {composing && secondaryLabel && item.kind !== 'approval' && (
-          <FeedbackComposer
-            onCancel={() => setComposing(false)}
-            onSend={(text) => {
-              actions.resolve(
-                item.id,
-                'changes_requested',
-                text ? `Sent to the agent: “${text}”` : `${secondaryLabel} — sent to the agent`,
-                text || undefined,
-              );
-              onBack();
-            }}
-          />
-        )}
-
-        <section className="space-y-3">
-          <h2 className="text-foreground text-sm font-medium">
-            {tI18nComplete.raw('text526e0087cc3f')}
-          </h2>
-          <div className="space-y-4">
-            {item.kind === 'change' && (
-              <ChangeBody item={item} actions={actions} onClose={onBack} conflicts={conflicts} />
-            )}
-            {item.kind === 'approval' && <ApprovalBody item={item} actions={actions} />}
-            {item.kind === 'output' && <OutputBody item={item} />}
-            {item.kind === 'decision' && (
-              <DecisionBody item={item} actions={actions} onClose={onBack} />
-            )}
-            {item.kind === 'batch' && <BatchBody item={item} />}
-          </div>
-        </section>
-
-        {crId && <ChangeFiles crId={crId} />}
       </div>
-    </div>
+    </article>
   );
 }

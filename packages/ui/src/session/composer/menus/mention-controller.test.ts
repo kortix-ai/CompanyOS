@@ -215,3 +215,79 @@ test('mention controller navigates, selects with Tab and releases rows on exit',
   expect(owns.at(-1)).toBe(false);
   expect(onKeyDown!(fakeKeyDown('Tab'))).toBe(false);
 });
+
+describe('createMentionSuggestion — a restored draft ending in "@word"', () => {
+  // A draft set into an editor without focus (from a React effect) must not
+  // build the menu inside that React lifecycle: `ReactRenderer` renders with
+  // `flushSync`, which React refuses there. The menu mounts one microtask later.
+  test('mounts after the current task when the editor has no focus; never when the menu closed first', async () => {
+    const make = () =>
+      createMentionSuggestion({ getAgents: () => [], getSessions: () => [], getCurrentSessionId: () => undefined }).render!();
+    const props = (onCapture: () => void) =>
+      ({
+        query: 'zzq',
+        command: () => {},
+        editor: {
+          isEditorContentInitialized: true,
+          view: { hasFocus: () => false },
+          contentComponent: { setRenderer: onCapture, removeRenderer: () => {} },
+        },
+        mount: () => () => {},
+      }) as unknown as SuggestionProps<never, MenuRow>;
+
+    const previous = (globalThis as { document?: unknown }).document;
+    (globalThis as { document?: unknown }).document = {
+      createElement: () => ({ classList: { add: () => {} }, style: {}, setAttribute: () => {}, remove: () => {} }),
+    };
+    try {
+      let built = 0;
+      const open = make();
+      open.onStart!(props(() => (built += 1)));
+      expect(built).toBe(0);
+      await Promise.resolve();
+      expect(built).toBe(1);
+
+      let closedBuilt = 0;
+      const closed = make();
+      closed.onStart!(props(() => (closedBuilt += 1)));
+      closed.onExit!({} as SuggestionProps<never, MenuRow>);
+      await Promise.resolve();
+      expect(closedBuilt).toBe(0);
+    } finally {
+      (globalThis as { document?: unknown }).document = previous;
+    }
+  });
+});
+
+describe('createMentionSuggestion — picking a Drive file', () => {
+  test('a Drive row inserts its chip and hands the file to the host; an agent row only inserts its chip', () => {
+    const picked: Array<{ path: string; name: string; size?: number }> = [];
+    const inserted: unknown[] = [];
+    const chain = {
+      focus: () => chain,
+      deleteRange: () => chain,
+      insertContent: (content: unknown) => {
+        inserted.push(content);
+        return chain;
+      },
+      run: () => true,
+    };
+    const suggestion = createMentionSuggestion({
+      getAgents: () => [],
+      getSessions: () => [],
+      getCurrentSessionId: () => undefined,
+      getDriveMentions: () => ({ projectId: 'p', onPick: (file) => picked.push(file) }),
+    });
+    const command = suggestion.command!;
+    const editor = { chain: () => chain } as never;
+    const range = { from: 0, to: 4 };
+    command({ editor, range, props: { index: 0, kind: 'drive', label: 'a b.png', value: '/Team/a b.png', description: '/Team', size: 42 } });
+    command({ editor, range, props: { index: 1, kind: 'agent', label: 'build', value: 'build' } });
+
+    expect(picked).toEqual([{ path: '/Team/a b.png', name: 'a b.png', size: 42 }]);
+    expect(inserted).toEqual([
+      [{ type: 'mention', attrs: { kind: 'drive', label: 'a b.png', value: '/Team/a b.png' } }, { type: 'text', text: ' ' }],
+      [{ type: 'mention', attrs: { kind: 'agent', label: 'build', value: 'build' } }, { type: 'text', text: ' ' }],
+    ]);
+  });
+});

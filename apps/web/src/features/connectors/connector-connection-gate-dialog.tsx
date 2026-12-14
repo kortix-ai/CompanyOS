@@ -17,8 +17,8 @@ import {
   ModalHeader,
   ModalTitle,
 } from '@kortix/ui/modal';
-import { usePipedreamConnectMember } from '@kortix/ui/internal/hooks/connectors/use-pipedream-connect-member';
-import { usePipedreamConnectProject } from '@kortix/ui/internal/hooks/connectors/use-pipedream-connect-project';
+import { useConnectMemberAccount } from '@kortix/ui/internal/hooks/connectors/use-connect-member-account';
+import { useConnectProjectAccount } from '@kortix/ui/internal/hooks/connectors/use-connect-project-account';
 import { PROJECT_ACTIONS, useProjectCan } from '@kortix/ui/workspace';
 import { type ConnectorGateConnection, useConnectorGateStore } from '@kortix/ui/internal/stores/connector-gate-store';
 
@@ -68,13 +68,13 @@ export function ConnectorConnectionGateContent({
           return (
             <div
               key={connection.id}
-              className="border-border/70 bg-muted/20 flex items-center gap-3 rounded-lg border px-3 py-2.5"
+              className="border-border bg-muted/20 flex items-center gap-3 rounded-xl border px-3 py-2.5"
             >
               <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="truncate text-sm font-medium">{connection.name}</span>
                   <Badge variant="muted" size="xs">
-                    {connection.authorization_strategy === 'user' ? 'Private' : 'Project'}
+                    {connection.authorization_strategy === 'user' ? 'Private' : 'Workspace'}
                   </Badge>
                 </div>
                 <p className="text-muted-foreground mt-0.5 text-xs">
@@ -100,7 +100,6 @@ export function ConnectorConnectionGateContent({
                 renderConnectAction(connection, pending, pendingId !== null)
               ) : (
                 <Button
-                  size="sm"
                   variant="outline"
                   className="shrink-0 gap-1.5"
                   onClick={() => onConnect(connection)}
@@ -142,13 +141,12 @@ function ConnectorConnectionAction({
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const connected = useCallback(() => onConnected(connection.id), [onConnected, connection.id]);
-  const member = usePipedreamConnectMember(projectId, connection.slug, connected);
-  const project = usePipedreamConnectProject(projectId, connection.slug, connected);
+  const member = useConnectMemberAccount(projectId, connection.slug, connected);
+  const project = useConnectProjectAccount(projectId, connection.slug, connected);
   const mutation = connection.authorization_strategy === 'user' ? member : project;
 
   return (
     <Button
-      size="sm"
       variant="outline"
       className="shrink-0 gap-1.5"
       onClick={() => {
@@ -216,7 +214,7 @@ export function ConnectorConnectionGateDialog() {
     if (!isOpen || connectorConnections.length === 0) return;
     if (!connectorConnections.every((connection) => connectedIds.has(connection.id))) return;
     const run = retry;
-    closeConnectorGate();
+    closeConnectorGate(true);
     run?.();
   }, [closeConnectorGate, connectedIds, connectorConnections, isOpen, retry]);
 
@@ -242,7 +240,7 @@ export function ConnectorConnectionGateDialog() {
               />
             ) : null
           }
-          onCancel={closeConnectorGate}
+          onCancel={() => closeConnectorGate()}
         />
       </ModalContent>
     </Modal>

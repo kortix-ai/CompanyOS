@@ -27,46 +27,71 @@ export const MEGA_MENUS: MegaMenu[] = [
   {
     id: 'product',
     label: 'Product',
+    // What the product is and what it is made of. Pricing lives in the bar
+    // only. Each pillar has its own page (/multiplayer, /framework for company
+    // as code, /sovereign); Outcomes lands on the home section; the building
+    // blocks open their Guide sections.
     groups: [
       {
-        title: 'Platform',
+        title: 'The CompanyOS',
         links: [
-          { label: 'Security', href: '/security' },
-          // ACCURACY: never "air-gapped" (see site-config.ts).
-          { label: 'Self-hosted', href: '/self-hosted' },
-          { label: 'Enterprise', href: '/enterprise' },
-          { label: 'Pricing', href: '/pricing' },
+          { label: 'Multiplayer AI', href: '/multiplayer' },
+          { label: 'Company as code', href: '/framework' },
+          { label: 'Sovereign and open', href: '/sovereign' },
+          { label: 'Outcomes, 24/7', href: '/#use-cases' },
         ],
       },
       {
-        title: 'Apps',
+        title: 'Building blocks',
+        // Each opens its Guide page (docs revamp, 2026-10-27).
         links: [
-          { label: 'Desktop', href: '/desktop' },
-          { label: 'Mobile', href: '/mobile' },
-          { label: 'CLI', href: '/cli' },
+          { label: 'Agents', href: '/docs/guide#agents' },
+          { label: 'Skills', href: '/docs/guide#skills' },
+          // Apps: the compute platform (sites, internal tools, backends with data,
+          // functions and realtime).
+          { label: 'Apps', href: '/docs/guide#apps' },
+          // Drive: shared folders for people and agents (the Files feature).
+          { label: 'Drive', href: '/docs/guide#drive' },
+          { label: 'Connectors', href: '/docs/guide#connectors' },
+          { label: 'Automations', href: '/docs/guide#automations' },
+          { label: 'Computers', href: '/docs/guide#computers' },
+          { label: 'Models', href: '/docs/guide#models' },
         ],
       },
       {
         // ACCURACY: the channel set is Slack, Microsoft Teams and email
         // (kortix-brand claims.md). Email has no page yet.
-        title: 'Channels',
+        title: 'Use it from',
         links: [
+          { label: 'Desktop', href: '/desktop' },
+          { label: 'Mobile', href: '/mobile' },
           { label: 'Slack', href: '/slack' },
           { label: 'Microsoft Teams', href: '/teams' },
+        ],
+      },
+      {
+        title: 'Run it',
+        links: [
+          { label: 'Security', href: '/security' },
+          // ACCURACY: never "air-gapped" (see site-config.ts).
+          { label: 'Self-hosted', href: '/self-hosted' },
+          { label: 'Enterprise', href: '/enterprise' },
+          { label: 'Compliance', href: '/compliance' },
         ],
       },
     ],
   },
   {
     id: 'resources',
+    // /developers stays live but is in no menu (founder, 2026-10-27).
     label: 'Resources',
     groups: [
       {
         title: 'Learn',
         links: [
-          { label: 'Documentation', href: '/docs' },
-          { label: 'Developers', href: '/developers' },
+          { label: 'Guide', href: '/docs/guide' },
           { label: 'Use cases', href: '/use-cases' },
+          { label: 'Case studies', href: '/case-studies' },
           { label: 'Blog', href: '/blog' },
           { label: 'Changelog', href: '/changelog' },
         ],
@@ -75,7 +100,6 @@ export const MEGA_MENUS: MegaMenu[] = [
         title: 'Get Kortix',
         links: [
           { label: 'Download', href: '/download' },
-          { label: 'Marketplace', href: '/marketplace' },
         ],
       },
       {
@@ -102,7 +126,7 @@ type MegaMenuPanelProps = {
   stars?: string | null;
 };
 
-const REPO = 'kortix-ai/suna';
+const REPO = 'kortix-ai/CompanyOS';
 const REPO_URL = `https://github.com/${REPO}`;
 
 /**
@@ -117,7 +141,7 @@ function OpenSourceCard({ stars, onNavigate }: { stars?: string | null; onNaviga
       target="_blank"
       rel="noopener noreferrer"
       onClick={onNavigate}
-      className="group/repo bg-foreground text-background outline-ring flex flex-col justify-between gap-8 rounded-lg p-5 focus-visible:outline-2 focus-visible:outline-offset-2"
+      className="group/repo bg-foreground text-background outline-ring flex flex-col justify-between gap-8 rounded-xl p-5 focus-visible:outline-2 focus-visible:outline-offset-2"
     >
       <Github className="size-8 shrink-0" />
       <span className="flex flex-col">
@@ -145,7 +169,8 @@ function OpenSourceCard({ stars, onNavigate }: { stars?: string | null; onNaviga
  * One full-width panel: up to four columns, each a muted group heading over
  * a plain list of links. An external link carries a small up-right arrow.
  * Every panel sits in one grid cell, so switching menus cross-fades in place;
- * a closed panel is inert.
+ * each keeps its own height (`self-start`) and draws its own bottom rule. A
+ * closed panel is inert.
  */
 export function MegaMenuPanel({ menu, open, ref, onNavigate, onKeyDown, stars }: MegaMenuPanelProps) {
   return (
@@ -155,7 +180,7 @@ export function MegaMenuPanel({ menu, open, ref, onNavigate, onKeyDown, stars }:
       inert={!open}
       onKeyDown={onKeyDown}
       className={cn(
-        'col-start-1 row-start-1 transition-[opacity,visibility] duration-normal ease-out',
+        'col-start-1 row-start-1 self-start border-b transition-[opacity,visibility] duration-normal ease-out',
         open ? 'opacity-100' : 'invisible opacity-0',
       )}
     >
@@ -174,7 +199,7 @@ export function MegaMenuPanel({ menu, open, ref, onNavigate, onKeyDown, stars }:
                     href={link.href}
                     onClick={onNavigate}
                     {...(link.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-                    className="text-foreground hover:text-ring outline-ring flex w-full items-center gap-1.5 rounded-sm py-1.5 text-base transition-colors duration-moderate focus-visible:outline-2"
+                    className="text-foreground hover:text-ring outline-ring flex w-full items-center gap-1.5 rounded-md py-1.5 text-base transition-colors duration-moderate focus-visible:outline-2"
                   >
                     {link.label}
                     {link.external && <ArrowUpRightIcon className="size-3.5" />}

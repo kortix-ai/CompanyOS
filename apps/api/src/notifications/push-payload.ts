@@ -19,10 +19,30 @@ export interface NotificationPushPayload {
   url: string;
 }
 
+/**
+ * A question one tap answers from the notification: one single-choice
+ * question with exactly two options, one that reads as yes and one as no
+ * (session-push.ts `answerButtonsOf`). The phone shows the buttons of the
+ * `kortix_question_yesno` category; a tap posts the matching label to the ask.
+ */
+export interface PushAnswerButtons {
+  /** `question:<session_pending_questions.id>`, the id the ask answer route takes. */
+  askId: string;
+  /** The option label the Yes button sends. */
+  yes: string;
+  /** The option label the No button sends. */
+  no: string;
+}
+
+/** The iOS / Android notification category of a yes/no question. The app registers it with static titles. */
+export const QUESTION_YESNO_CATEGORY = 'kortix_question_yesno';
+
 export interface NotificationPushContent {
   title: string;
   body: string;
   payload: NotificationPushPayload;
+  /** Expo only: Web Push has no action buttons here. */
+  answerButtons?: PushAnswerButtons;
 }
 
 const FIXED_BODIES: Partial<Record<NotificationKindName, string>> = {
@@ -36,9 +56,11 @@ export function pushBodyFor(kind: NotificationKindName, detail: string): string 
   const fixed = FIXED_BODIES[kind];
   if (fixed) return fixed;
   if (kind === 'question') return detail ? `Kortix has a question: ${detail}` : 'Kortix has a question.';
-  if (kind === 'automation_failed') return detail ? `Failing: ${detail}` : 'This automation is failing.';
-  if (kind === 'automation_recovered') return 'This automation works again.';
+  if (kind === 'automation_failed') return detail ? `Failing: ${detail}` : 'This trigger is failing.';
+  if (kind === 'automation_recovered') return 'This trigger works again.';
   if (kind === 'capture_device_down' || kind === 'capture_device_recovered') return detail || 'Open Kortix Capture to see it.';
+  if (kind === 'channel_failed') return detail ? `Failing: ${detail}` : 'This channel is failing.';
+  if (kind === 'channel_recovered') return 'This channel works again.';
   return detail || 'Open Kortix to see it.';
 }
 
@@ -55,36 +77,33 @@ export function notificationUrl(input: {
   projectId: string | null;
   sessionId: string | null;
   triggerSlug: string | null;
-  roomId?: string | null;
-  roomThreadSeq?: number | null;
   kind?: string;
   accountId?: string;
 }): string {
+  // Still `/projects/…`, not the web's `/workspaces/…` (2026-11-06): mobile
+  // builds before then open an artifact push only for a `/projects/` path
+  // (apps/mobile/lib/notifications/push.ts). The web redirects the old path,
+  // `public/sw.js` and the notification center rewrite it, and emails name the
+  // canonical page (notification-email.ts `absoluteAppUrl`). Switch once no
+  // supported mobile build predates the change.
   const query = `?notification=${encodeURIComponent(input.notificationId)}`;
   // A Capture fleet-health alert opens the account's Devices page.
   if (input.kind?.startsWith('capture_device_') && input.accountId) {
     return `/capture/${encodeURIComponent(input.accountId)}/devices${query}`;
   }
-  // A room message opens its room; a thread reply opens its thread.
-  if (input.projectId && input.roomId) {
-    const thread = input.roomThreadSeq ? `?thread=${input.roomThreadSeq}&${query.slice(1)}` : query;
-    return `/projects/${encodeURIComponent(input.projectId)}/rooms/${encodeURIComponent(input.roomId)}${thread}`;
+  // A channel health alert opens the Channels tab of the workspace's connectors.
+  if (input.kind?.startsWith('channel_') && input.projectId) {
+    return `/projects/${encodeURIComponent(input.projectId)}/admin/connectors?scope=channels&notification=${encodeURIComponent(input.notificationId)}`;
   }
   if (input.projectId && input.sessionId) {
     return `/projects/${encodeURIComponent(input.projectId)}/sessions/${encodeURIComponent(input.sessionId)}${query}`;
   }
   if (input.projectId && input.triggerSlug) {
-    // The Triggers page lists kortix.yaml triggers only; reminders are runtime rows.
-    const page = input.triggerSlug.startsWith(REMINDER_ID_PREFIX) ? 'reminders' : 'customize/triggers';
-    return `/projects/${encodeURIComponent(input.projectId)}/${page}${query}`;
+    // One Triggers page lists kortix.yaml and runtime triggers (loops included).
+    return `/projects/${encodeURIComponent(input.projectId)}/admin/triggers${query}`;
   }
   if (input.projectId) return `/projects/${encodeURIComponent(input.projectId)}${query}`;
   return `/projects${query}`;
-}
-
-/** True when a `notificationUrl` result opens a project's Reminders page. */
-export function opensRemindersPage(url: string): boolean {
-  return /^\/projects\/[^/?]+\/reminders\?/.test(url);
 }
 
 export function buildPushContent(input: {
@@ -95,13 +114,15 @@ export function buildPushContent(input: {
   projectId: string | null;
   sessionId: string | null;
   triggerSlug: string | null;
-  roomId?: string | null;
-  roomThreadSeq?: number | null;
   accountId?: string;
+  answerButtons?: PushAnswerButtons | null;
+  /** The push body in place of the kind's line (`pushBodyFor`): a report's first line. */
+  pushBody?: string | null;
 }): NotificationPushContent {
   return {
+    ...(input.answerButtons ? { answerButtons: input.answerButtons } : {}),
     title: input.title.trim() || DEFAULT_PUSH_TITLE,
-    body: pushBodyFor(input.kind, input.body),
+    body: input.pushBody?.trim() || pushBodyFor(input.kind, input.body),
     payload: {
       notificationId: input.notificationId,
       kind: input.kind,
@@ -125,7 +146,8 @@ const SOUNDS: Record<NotificationKindName, { sound: string; channelId: string }>
   automation_failed: { sound: 'kortix_error.wav', channelId: 'session-error' },
   capture_device_down: { sound: 'kortix_error.wav', channelId: 'session-error' },
   capture_device_recovered: { sound: 'kortix_complete.wav', channelId: 'session-complete' },
-  message: { sound: 'kortix_attention.wav', channelId: 'session-attention' },
+  channel_failed: { sound: 'kortix_error.wav', channelId: 'session-error' },
+  channel_recovered: { sound: 'kortix_complete.wav', channelId: 'session-complete' },
 };
 const SILENT_CHANNEL_ID = 'session-silent';
 
@@ -137,20 +159,26 @@ const DEVICE_SWITCH: Partial<Record<NotificationKindName, keyof PushDeviceTokenR
   permission: 'onPermission',
 };
 
-/** Expo messages for one recipient's devices that allow this kind. */
+/**
+ * Expo messages for one recipient's devices that allow this kind. A yes/no
+ * question adds the category and `data.answer = { askId, yes, no }`.
+ */
 export function buildExpoMessages(
   content: NotificationPushContent,
   rows: readonly PushDeviceTokenRow[],
 ): ExpoPushMessage[] {
   const kind = content.payload.kind;
   const column = DEVICE_SWITCH[kind];
+  const buttons = content.answerButtons;
+  const answer = buttons ? { categoryId: QUESTION_YESNO_CATEGORY, answer: { askId: buttons.askId, yes: buttons.yes, no: buttons.no } } : null;
   return rows
     .filter((row) => row.provider === 'expo' && row.enabled && (!column || row[column] === true))
     .map((row) => ({
       to: row.token,
       title: content.title,
       body: content.body,
-      data: { ...content.payload },
+      data: answer ? { ...content.payload, answer: answer.answer } : { ...content.payload },
+      ...(answer ? { categoryId: answer.categoryId } : {}),
       ...(row.playSound ? SOUNDS[kind] : { sound: null, channelId: SILENT_CHANNEL_ID }),
       priority: 'high',
     }));

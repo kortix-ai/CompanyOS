@@ -7,10 +7,10 @@
  * component lives here and is unit-tested directly in `upload-batch.test.ts`.
  *
  * The size guard reuses `@kortix/shared`'s `UPLOAD_LIMITS.MAX_FILE_SIZE_BYTES`
- * (50 MB) rather than inventing a second number. It deliberately does NOT use
- * that module's `isAllowedFile`, because that helper also enforces an
- * extension allowlist — which would reject the extension-less files a coding
- * workspace is full of (`Dockerfile`, `Makefile`, `LICENSE`).
+ * (50 MB) rather than inventing a second number. The client checks no file
+ * type: the API's upload type policy decides that and answers 415 with a
+ * message to show. Extension-less files (`Dockerfile`, `Makefile`, `LICENSE`)
+ * pass it as text.
  */
 
 import { UPLOAD_LIMITS, formatFileSize } from '@kortix/shared/constants';
@@ -46,19 +46,27 @@ export interface UploadBatchPartition<T extends UploadCandidate> {
  * can only surface "Upload failed (413): Request Entity Too Large", naming
  * neither the file nor a limit.
  */
-export function uploadRejectionReason(file: UploadCandidate): string | null {
-  if (file.size <= MAX_UPLOAD_BYTES) return null;
-  return `${file.name} is ${formatFileSize(file.size)} — the upload limit is ${MAX_UPLOAD_LABEL}`;
+export function uploadRejectionReason(
+  file: UploadCandidate,
+  limit: number | null = MAX_UPLOAD_BYTES,
+): string | null {
+  if (limit === null || file.size <= limit) return null;
+  const label = limit === MAX_UPLOAD_BYTES ? MAX_UPLOAD_LABEL : formatFileSize(limit);
+  return `${file.name} is ${formatFileSize(file.size)} — the upload limit is ${label}`;
 }
 
-/** Split a batch into what will be sent and what is refused up front. */
+/** Split a batch into what will be sent and what is refused up front. `limit` null takes any size. */
 export function partitionUploadBatch<T extends UploadCandidate>(
   files: readonly T[],
+  limit: number | null = MAX_UPLOAD_BYTES,
+  /** The sentence for a refused file, in the reader's language; the English default otherwise. */
+  describe?: (file: T, limit: number) => string,
 ): UploadBatchPartition<T> {
   const accepted: T[] = [];
   const rejected: RejectedUpload<T>[] = [];
   for (const file of files) {
-    const reason = uploadRejectionReason(file);
+    const english = uploadRejectionReason(file, limit);
+    const reason = english && describe && limit !== null ? describe(file, limit) : english;
     if (reason) rejected.push({ file, reason });
     else accepted.push(file);
   }
@@ -81,6 +89,20 @@ export function uploadedFraction(
     0,
   );
   return sent / total;
+}
+
+const TRAY_RANK = { uploading: 0, error: 1, queued: 2, done: 3 } as const;
+
+/**
+ * Tray rows in reading order: files going up now, then failures with their
+ * Retry (in view, not under a long queue), then files waiting, then finished
+ * files. Stable inside each group, so a second batch queues under the first.
+ */
+export function trayOrder<T extends { status: keyof typeof TRAY_RANK }>(uploads: readonly T[]): T[] {
+  return uploads
+    .map((u, i) => ({ u, i }))
+    .sort((a, b) => TRAY_RANK[a.u.status] - TRAY_RANK[b.u.status] || a.i - b.i)
+    .map(({ u }) => u);
 }
 
 /** Files sent at once. Enough to fill the pipe, few enough not to starve the listing. */
@@ -146,4 +168,26 @@ export function rowDragIntent(
   if (types.includes(options.moveMime)) return options.canMove ? 'move' : null;
   if (types.includes('Files')) return options.canUpload ? 'upload' : null;
   return null;
+}
+
+/**
+ * Paths of listing rows the server does not have yet: uploads queued or
+ * running, and files still being created (a pending row the server has not
+ * confirmed, i.e. without `seen`). The grid shows a spinner on these and
+ * defers their live preview: a preview read before the write lands is a 404,
+ * and that 404 is what kept a new file on "File not found" (D-08).
+ */
+export function inFlightPaths(
+  uploads: readonly { status: string; targetPath?: string; file: { name: string } }[],
+  pending: readonly { node: { path: string; type: 'file' | 'directory' }; seen?: unknown }[],
+): Set<string> {
+  const paths = new Set<string>();
+  for (const u of uploads) {
+    if (u.status !== 'queued' && u.status !== 'uploading') continue;
+    paths.add(u.targetPath ? `${u.targetPath.replace(/\/+$/, '')}/${u.file.name}` : u.file.name);
+  }
+  for (const p of pending) {
+    if (p.node.type === 'file' && !('seen' in p)) paths.add(p.node.path);
+  }
+  return paths;
 }

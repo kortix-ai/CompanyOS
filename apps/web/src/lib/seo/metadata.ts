@@ -1,10 +1,11 @@
-import type { Metadata } from 'next';
 import { getLocale, getTranslations } from '@/i18n/get-translations';
+import type { Metadata } from 'next';
+import type { ReactNode } from 'react';
 
 import { defaultLocale, locales, type Locale } from '@/i18n/config';
-import { localizeUiCatalog } from '@kortix/ui/i18n';
 import { PUBLIC_METADATA_TRANSLATION_KEYS } from '@/i18n/public-metadata-translation-keys.generated';
 import { getMarketingRecord } from '@/lib/seo/public-content';
+import { localizeUiCatalog } from '@kortix/ui/i18n';
 import { CANONICAL_ORIGIN, siteMetadata } from '@kortix/ui/internal/lib/site-metadata';
 
 export const DEFAULT_OG_IMAGE = {
@@ -17,7 +18,12 @@ export const DEFAULT_OG_IMAGE = {
 // Next.js replaces (not deep-merges) the parent `openGraph`/`twitter` objects
 // when a page defines its own, so every page-level metadata object must carry
 // the full social card — images included — or the root banner is lost.
-export function socialMetadata(title: string, description: string | undefined, url: string) {
+export function socialMetadata(
+  title: string,
+  description: string | undefined,
+  url: string,
+  image: { url: string; width: number; height: number; alt: string } = DEFAULT_OG_IMAGE,
+) {
   return {
     openGraph: {
       title,
@@ -26,7 +32,7 @@ export function socialMetadata(title: string, description: string | undefined, u
       siteName: siteMetadata.name,
       type: 'website',
       locale: 'en_US',
-      images: [DEFAULT_OG_IMAGE],
+      images: [image],
     },
     twitter: {
       card: 'summary_large_image',
@@ -34,7 +40,7 @@ export function socialMetadata(title: string, description: string | undefined, u
       description,
       site: '@kortix',
       creator: '@kortix',
-      images: [DEFAULT_OG_IMAGE.url],
+      images: [image.url],
     },
   } satisfies Pick<Metadata, 'openGraph' | 'twitter'>;
 }
@@ -45,7 +51,7 @@ export function socialMetadata(title: string, description: string | undefined, u
  *  a word boundary. */
 export function metaDescription(description: string | undefined, max = 155): string | undefined {
   if (!description || description.length <= max) return description;
-  const sentences = description.match(/[^.!?]+[.!?]+(?=\s|$)/g) ?? [description];
+  const sentences = description.match(/.+?[.!?]+(?=\s|$)/g) ?? [description];
   let out = '';
   for (const sentence of sentences) {
     const next = (out + sentence).trim();
@@ -106,7 +112,9 @@ const OPEN_GRAPH_LOCALE: Record<Locale, string> = {
 export function openGraphLocales(locale: Locale): { locale: string; alternateLocale: string[] } {
   return {
     locale: OPEN_GRAPH_LOCALE[locale],
-    alternateLocale: locales.filter((other) => other !== locale).map((other) => OPEN_GRAPH_LOCALE[other]),
+    alternateLocale: locales
+      .filter((other) => other !== locale)
+      .map((other) => OPEN_GRAPH_LOCALE[other]),
   };
 }
 
@@ -134,12 +142,23 @@ export async function localizedMarketingMetadata(pathname: string): Promise<Meta
   return {
     ...base,
     // The homepage title is the full brand line; running it through the root
-    // `%s | Kortix` template would double the brand. `absolute` also keeps the
+    // `%s | Kortix CompanyOS` template would double the brand. `absolute` also keeps the
     // rendered title distinct from the root-layout default — a resolved title
     // identical to the parent default is dropped from the streamed metadata,
     // leaving the page with no <title> in the served HTML.
     ...(pathname === '/' ? { title: { absolute: record?.title ?? siteMetadata.title } } : {}),
     alternates: { canonical, languages: languageAlternates(pathname) },
     openGraph: { ...base.openGraph, url: canonical, ...openGraphLocales(locale) },
+  };
+}
+
+/** The pass-through layout every locale-routed marketing page shares: the
+ *  route's localized metadata plus a layout that renders its children alone.
+ *  Each `layout.tsx` re-exports both, so the route keeps its own segment and
+ *  its own route config. */
+export function marketingMetadataLayout(pathname: string) {
+  return {
+    generateMetadata: () => localizedMarketingMetadata(pathname),
+    Layout: ({ children }: { children: ReactNode }) => children,
   };
 }

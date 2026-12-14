@@ -38,7 +38,7 @@ import {
   type ChartConfig,
 } from '@kortix/ui/chart';
 import { Skeleton } from '@kortix/ui/skeleton';
-import { Tabs, TabsListCompact, TabsTriggerCompact } from '@kortix/ui/tabs';
+import { Tabs, TabsList, TabsTrigger } from '@kortix/ui/tabs';
 import { EmptyState } from '@kortix/ui/empty-state';
 import { ErrorState } from '@kortix/ui/error-state';
 import {
@@ -120,13 +120,13 @@ export default function AdminAnalyticsPage() {
       action={<AdminRefreshButton busy={isFetching} onRefresh={refresh} />}
       filters={
         <Tabs value={range} onValueChange={setRange}>
-          <TabsListCompact>
+          <TabsList size="xs">
             {RANGES.map((r) => (
-              <TabsTriggerCompact key={r.value} value={r.value}>
+              <TabsTrigger key={r.value} value={r.value}>
                 {r.label}
-              </TabsTriggerCompact>
+              </TabsTrigger>
             ))}
-          </TabsListCompact>
+          </TabsList>
         </Tabs>
       }
     >
@@ -137,7 +137,7 @@ export default function AdminAnalyticsPage() {
             error instanceof Error ? error.message : tI18nComplete.raw('text59845e809cc9')
           }
           action={
-            <Button variant="outline" size="sm" onClick={refresh}>
+            <Button variant="outline" onClick={refresh}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -364,10 +364,10 @@ function AnalyticsSkeleton() {
   return (
     <>
       <StatGridSkeleton />
-      <Skeleton className="h-[320px] rounded-md" />
+      <Skeleton className="h-[320px] rounded-lg" />
       <div className="grid gap-5 lg:grid-cols-2">
-        <Skeleton className="h-[280px] rounded-md" />
-        <Skeleton className="h-[280px] rounded-md" />
+        <Skeleton className="h-[280px] rounded-lg" />
+        <Skeleton className="h-[280px] rounded-lg" />
       </div>
     </>
   );

@@ -1,17 +1,21 @@
 /** Agent questions: the sandbox `turn-question` relay and the session question read/answer routes. */
 import { createRoute, z } from '@hono/zod-openapi';
-import { projectSessions, projects, sessionSandboxes } from '@kortix/db';
+import { projectSessions, sessionSandboxes } from '@kortix/db';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { QuestionInfo } from '../../channels/slack-webhook';
 import { relayTurnQuestion } from '../../channels/turn-relay';
+import { resolveTokenPrincipal } from '../../connectors/db-deps-principal';
+import { bearerToken } from '../../shared/bearer-token';
 import { channelOfSessionMetadata, isUnattendedSessionMetadata, releaseChannelQuestion, unattendedQuestionSentinel } from '../../channels/question-release';
 import { releaseRuntimeQuestion } from '../session-lifecycle/release-runtime-question';
+import { questionQuorum } from '../lib/question-answer';
 import { PROJECT_ACTIONS } from '../../iam';
 import { logger } from '../../lib/logger';
 import { isSessionSandboxCredential } from '../../middleware/session-sandbox-credential';
 import { auth, errors, json } from '../../openapi';
 import { db } from '../../shared/db';
 import { deliverThroughQueue } from '../session-lifecycle';
+import { assertMayRunSessionAgent } from '../lib/http-session-agent-gate';
 import {
   clearOpenQuestions,
   getOpenQuestion,
@@ -19,10 +23,10 @@ import {
   renderAnswerPrompt,
   resolvePendingQuestion,
 } from '../lib/pending-questions';
+import { askExpiresAt, liveWaitMsFor, surfaceSessionIdOf } from '../lib/session-asks';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { assertProjectCapability, loadProjectForUser, loadVisibleSession, sessionIsTombstoned } from '../lib/access';
 import {
-  normalizeRuntimeRelayBody,
   type TurnQuestionRelayBody,
   TurnQuestionRelayBodySchema,
 } from '@kortix/api-contract/runtime-relay';
@@ -30,10 +34,9 @@ import { AnyObject, projectsApp } from '../lib/app';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { sandboxTokenMayActOnSession } from '../lib/sandbox-token-session';
 import { readJsonObject } from '../../shared/http-body';
-import { notificationsEnabled } from '../../notifications/enabled';
 import { notifySessionEvent } from '../../notifications/session-push';
-import { notifySessionPushLegacy } from '../../notifications/session-push-legacy';
 import { askNotificationContext } from '../lib/notification-recipients';
+import { workspaceIdParam } from '../../shared/route-params';
 
 export function registerTurnQuestionsRoutes(): void {
   // POST /v1/projects/:projectId/turn-question
@@ -41,18 +44,21 @@ export function registerTurnQuestionsRoutes(): void {
   // agent calls the `question` tool, the sandbox relays its RuntimeQuestion[]
   // (`@kortix/api-contract/transcript`) here.
   // We post a Block Kit form, block on Submit, return `answers: string[][]`,
-  // and the sandbox POSTs the same payload to opencode's
-  // /question/{requestID}/reply so the tool resumes.
+  // and the sandbox POSTs the same payload to the box's
+  // `/question/{requestID}/reply` route so the tool resumes.
 
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/turn-question',
+      path: '/{workspaceId}/turn-question',
+      operationId: 'turn_questions.ask',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'internal',
       tags: ['projects'],
       summary: 'Ask the user a question from a turn',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         // Documents the relay body; the handler owns validation (its own 400s).
         body: { content: { 'application/json': { schema: TurnQuestionRelayBodySchema.or(AnyObject) } } },
       },
@@ -61,8 +67,8 @@ export function registerTurnQuestionsRoutes(): void {
         ...errors(400, 403, 404, 409),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
 
       // The session this credential is BOUND to, when it is a sandbox token.
       // Null for a human caller.
@@ -91,7 +97,7 @@ export function registerTurnQuestionsRoutes(): void {
           )
           .limit(1);
         if (!sandbox) {
-          return c.json({ error: 'sandbox token is not scoped to this project' }, 403);
+          return c.json({ error: 'sandbox token is not scoped to this workspace' }, 403);
         }
         callerSandboxSessionId = sandbox.sessionId ?? sandbox.sandboxId;
       } else {
@@ -104,8 +110,7 @@ export function registerTurnQuestionsRoutes(): void {
 
       let body: Partial<TurnQuestionRelayBody>;
       try {
-        // A daemon built before W3 names the runtime session `opencode_session_id`.
-        body = normalizeRuntimeRelayBody((await c.req.json()) as typeof body);
+        body = (await c.req.json()) as typeof body;
       } catch {
         return c.json({ error: 'Invalid JSON body' }, 400);
       }
@@ -139,10 +144,9 @@ export function registerTurnQuestionsRoutes(): void {
           accountId: projectSessions.accountId,
           origin: projectSessions.origin,
           metadata: projectSessions.metadata,
-          projectMetadata: projects.metadata,
+          parentSessionId: projectSessions.parentSessionId,
         })
         .from(projectSessions)
-        .innerJoin(projects, eq(projects.projectId, projectSessions.projectId))
         .where(
           and(eq(projectSessions.sessionId, sessionId), eq(projectSessions.projectId, projectId)),
         )
@@ -150,17 +154,14 @@ export function registerTurnQuestionsRoutes(): void {
       if (!turnQuestionSession) {
         return c.json({ error: 'Not found' }, 404);
       }
-      // KRTX-1742 is behind the project's notification_center flag. Off, this
-      // route keeps its earlier contract: any caller's new question pushes the
-      // session creator before the relay, and a relay that throws fails the
-      // request.
-      const notificationCenter = notificationsEnabled(turnQuestionSession.projectMetadata);
-
       if (!Array.isArray(body.questions) || body.questions.length === 0) {
         return c.json({ error: 'at least one question is required' }, 400);
       }
 
       // Validate + coerce to RuntimeQuestion[]. A daemon built before W5 may send an option with only `value`.
+      // A quorum turns one person's answer into a single vote: only the
+      // session's own agent may ask for one, never a person's token.
+      const agentAsked = isProjectSessionPrincipal(c);
       const questions: QuestionInfo[] = [];
       for (const q of body.questions) {
         if (!q || typeof q !== 'object') continue;
@@ -178,12 +179,14 @@ export function registerTurnQuestionsRoutes(): void {
             label: String(o.label ?? o.value),
             description: typeof o.description === 'string' ? o.description : '',
           }));
+        const quorum = agentAsked ? questionQuorum(obj.quorum, !!obj.multiple) : null;
         questions.push({
           question,
           header: obj.header ? String(obj.header) : '',
           options,
           multiple: !!obj.multiple,
           custom: obj.custom === false ? false : true,
+          ...(quorum ? { quorum } : {}),
         });
       }
       if (questions.length === 0) {
@@ -196,7 +199,7 @@ export function registerTurnQuestionsRoutes(): void {
       // extension: the reaper renews nothing for it and ends it after the wait
       // bound (`turnWaitingMaxMs`, box-reaper.ts `holdWaitingTurn`), and its box
       // is parked. The bounded-lifetime invariant depends on it. What parking
-      // used to destroy is the question itself: opencode restarts cold, so the
+      // used to destroy is the question itself: the runtime restarts cold, so the
       // user returned to a session that had forgotten what it asked. Storing it
       // out here lets the box die on time and the conversation survive it. See
       // lib/pending-questions.ts.
@@ -206,33 +209,36 @@ export function registerTurnQuestionsRoutes(): void {
       // deleted.
       const resolvedAccountId = (c as any).get('accountId') as string | undefined;
       const pendingRequestId = body.request_id?.trim() || `q-${sessionId}`;
+      // A daemon that parks says so (`parkable`): the question then outlives
+      // the turn and waits in Review until a person answers (lib/session-asks.ts).
+      const parkable = (body as { parkable?: unknown }).parkable === true;
+      const liveWaitMs = liveWaitMsFor(turnQuestionSession);
       let notify = false;
+      let pendingId: string | null = null;
       if (resolvedAccountId) {
         const recorded = await recordPendingQuestion({
           accountId: resolvedAccountId,
           projectId,
           sessionId,
           requestId: pendingRequestId,
-          opencodeSessionId: body.runtime_session_id ?? null,
+          runtimeSessionId: body.runtime_session_id ?? null,
           questions,
+          parkable,
+          surfaceSessionId: await surfaceSessionIdOf(sessionId, turnQuestionSession),
+          expiresAt: parkable ? askExpiresAt() : null,
         }).catch((err) => {
           // Never fail the relay on a bookkeeping error — the agent is blocked and
           // the channel render is still worth attempting.
           console.warn('[turn-question] could not persist pending question:', err);
           return null;
         });
+        pendingId = recorded?.id ?? null;
         // Notify once per request id: a daemon retry of the same request
         // updates the stored row (`inserted` false) and sends nothing. Only the
         // session's own sandbox notifies (KRTX-1742): a person's token may
         // store a question, but its text must never reach other people's
         // inbox, phone and email.
-        notify = notificationCenter && recorded?.inserted === true && callerSandboxSessionId !== null;
-        // Flag off: the session creator's phones, for any caller, before the relay.
-        if (!notificationCenter && recorded?.inserted) {
-          void notifySessionPushLegacy({ type: 'question', sessionId, projectId, question: questions[0]?.question }).catch(
-            (err) => logger.warn('[push] question notification failed', { sessionId, error: err instanceof Error ? err.message : String(err) }),
-          );
-        }
+        notify = recorded?.inserted === true && callerSandboxSessionId !== null;
       }
 
       // Non-blocking: post the question(s) into the thread and return immediately
@@ -246,13 +252,25 @@ export function registerTurnQuestionsRoutes(): void {
       // would make the relay look broken for every non-Slack session.
       // A relay that throws (a DB read before anything is posted) must not cost
       // the stored question its notification: the daemon never retries it.
-      // Flag off, the push went out above and a throw fails the request.
-      const result = notificationCenter
-        ? await relayTurnQuestion(sessionId, questions).catch((err): { ok: false; error: string } => {
-            logger.warn('[turn-question] relay failed', { sessionId, error: err instanceof Error ? err.message : String(err) });
-            return { ok: false, error: 'relay_failed' };
-          })
-        : await relayTurnQuestion(sessionId, questions);
+      const runtimeRequestId = body.request_id?.trim();
+      // Only the session's own sandbox posts into a session-addressed chat
+      // (Telegram): a person's token may store a question, but its text never
+      // reaches other people (as `notify`). Only a question the runtime names:
+      // the `q-<session>` fallback row is shared by later questions. The post
+      // stands in for the agent's own connector call, so the principal its
+      // token names decides it, as the connector gateway would.
+      const principal =
+        callerSandboxSessionId !== null && runtimeRequestId && pendingId
+          ? await resolveTokenPrincipal(bearerToken(c.req.header('Authorization')), sessionId).catch(() => null)
+          : null;
+      const chat = principal && pendingId ? { pendingId, principal } : null;
+      // A Slack or Teams button names the stored question only when the runtime
+      // named it, for the same reason.
+      const buttonsFor = runtimeRequestId ? pendingId : null;
+      const result = await relayTurnQuestion(sessionId, questions, chat, buttonsFor).catch((err): { ok: false; error: string } => {
+        logger.warn('[turn-question] relay failed', { sessionId, error: err instanceof Error ? err.message : String(err) });
+        return { ok: false, error: 'relay_failed' };
+      });
 
       // Release the runtime's BLOCKING `question` call for a chat-channel session
       // — see channels/question-release.ts. Keyed on the session's own metadata,
@@ -272,11 +290,13 @@ export function registerTurnQuestionsRoutes(): void {
             sessionId,
             projectId,
             question: questions[0]?.question,
+            // Yes/No buttons on the phone: only a question the runtime named (`buttonsFor`) can be answered from them.
+            questions,
+            askId: buttonsFor ? `question:${buttonsFor}` : null,
             requestId: pendingRequestId,
             threadCarriesAsk: channel !== null && result.ok,
           },
           {
-            notificationCenter: true,
             context: () =>
               askNotificationContext({
                 sessionId,
@@ -291,7 +311,6 @@ export function registerTurnQuestionsRoutes(): void {
         );
       }
 
-      const runtimeRequestId = body.request_id?.trim();
       if (channel && runtimeRequestId) {
         const released = await releaseChannelQuestion({
           sessionId,
@@ -313,8 +332,10 @@ export function registerTurnQuestionsRoutes(): void {
       }
 
       // A trigger-started session has nobody to answer: release the call now so
-      // the turn finishes and the next fire is not queued behind it.
-      if (!channel && runtimeRequestId && isUnattendedSessionMetadata(turnQuestionSession.metadata)) {
+      // the turn finishes and the next fire is not queued behind it. A daemon
+      // that parks needs no release: `live_wait_ms: 0` parks the question at
+      // once, and it waits in Review instead of being answered by a sentinel.
+      if (!channel && runtimeRequestId && !parkable && isUnattendedSessionMetadata(turnQuestionSession.metadata)) {
         const answers = Array.from({ length: Math.max(1, questions.length) }, () => [unattendedQuestionSentinel()]);
         const released = await releaseRuntimeQuestion(sessionId, runtimeRequestId, answers);
         if (released === 'unreachable') {
@@ -329,10 +350,11 @@ export function registerTurnQuestionsRoutes(): void {
         }
       }
 
+      // `live_wait_ms` (AskRelayResponse): how long the runtime holds the call before it parks.
       if (!result.ok) {
-        return c.json({ ok: true, persisted: true, answers: [], channel_error: result.error });
+        return c.json({ ok: true, persisted: true, answers: [], channel_error: result.error, live_wait_ms: liveWaitMs });
       }
-      return c.json({ ok: true, persisted: true, answers: result.answers });
+      return c.json({ ok: true, persisted: true, answers: result.answers, live_wait_ms: liveWaitMs });
     },
   );
 
@@ -351,15 +373,18 @@ export function registerTurnQuestionsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/sessions/{sessionId}/question',
+      path: '/{workspaceId}/sessions/{sessionId}/question',
+      operationId: 'sessions.question.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Get the pending agent question of a session',
       ...auth,
-      request: { params: z.object({ projectId: z.string(), sessionId: z.string() }) },
+      request: { params: z.object({ workspaceId: z.string(), sessionId: z.string() }) },
       responses: { 200: json(AnyObject, 'Open question, or null'), ...errors(404) },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const sessionId = c.req.param('sessionId');
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -379,6 +404,7 @@ export function registerTurnQuestionsRoutes(): void {
         sessionId,
         c.get('sessionId') ?? null,
         callerKortixSessionId(c),
+        { oversight: true },
       );
       // A deleted session reads nothing (KRTX-2744): its open question is content
       // of a session the trash model advertises as gone. Restoring brings it back.
@@ -390,18 +416,21 @@ export function registerTurnQuestionsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/sessions/{sessionId}/question',
+      path: '/{workspaceId}/sessions/{sessionId}/question',
+      operationId: 'sessions.question.answer',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'human',
       tags: ['sessions'],
       summary: 'Answer the pending agent question of a session',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string(), sessionId: z.string() }),
+        params: z.object({ workspaceId: z.string(), sessionId: z.string() }),
         body: { content: { 'application/json': { schema: AnyObject } } },
       },
-      responses: { 200: json(AnyObject, 'Answer delivered'), ...errors(400, 404, 409) },
+      responses: { 200: json(AnyObject, 'Answer delivered'), ...errors(400, 403, 404, 409) },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const sessionId = c.req.param('sessionId');
       // The `question` tool exists so the agent YIELDS TO A HUMAN. An
       // agent-session token is scoped to its own session, which is precisely the
@@ -414,7 +443,7 @@ export function registerTurnQuestionsRoutes(): void {
       // it would admit the self-answer on a stock grant. Answering is a human
       // operation. Same shape as the token-minting guard in project-credentials.ts.
       if (isProjectSessionPrincipal(c)) {
-        return c.json({ error: 'Agent-session tokens cannot answer their own question' }, 403);
+        return c.json({ error: 'This question waits for a person: the person the session works for answers it.' }, 403);
       }
       // Answering resumes a parked box and starts a turn, so this is a mutation
       // of the session — the same bar the question relay itself uses.
@@ -433,6 +462,10 @@ export function registerTurnQuestionsRoutes(): void {
       if (!Array.isArray(answers) || answers.length === 0) {
         return c.json({ error: 'answers must be a non-empty array' }, 400);
       }
+
+      // The answer runs the session's agent: the caller must be one who may
+      // run it, checked before the claim so a refusal leaves the question open.
+      await assertMayRunSessionAgent(c, loaded, projectId, sessionId);
 
       const open = await getOpenQuestion(sessionId);
       if (!open) return c.json({ error: 'no open question for this session' }, 409);
@@ -460,7 +493,11 @@ export function registerTurnQuestionsRoutes(): void {
         idempotencyKey: `question:${sessionId}:${requestId}`,
         sessionId,
         text: renderAnswerPrompt(open.questions, answers),
+        // Harness context, not the person's words: the transcript draws it as the answered question.
+        parts: [{ type: 'text', text: renderAnswerPrompt(open.questions, answers), synthetic: true }],
         userId: loaded.userId,
+        // A person answered (session tokens are refused above): delivery re-checks the agent.
+        checkSenderAgent: true,
       });
 
       return c.json({ ok: outcome === 'delivered' || outcome === 'queued', delivery: outcome });

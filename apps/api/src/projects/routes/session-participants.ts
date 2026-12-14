@@ -31,11 +31,14 @@ export function registerSessionParticipantsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/sessions/{sessionId}/participants',
+      path: '/{workspaceId}/sessions/{sessionId}/participants',
+      operationId: 'sessions.participants.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'List who can open a session',
       ...auth,
-      request: { params: z.object({ projectId: z.string().uuid(), sessionId: z.string() }) },
+      request: { params: z.object({ workspaceId: z.string().uuid(), sessionId: z.string() }) },
       responses: {
         200: json(
           z.object({
@@ -49,12 +52,12 @@ export function registerSessionParticipantsRoutes(): void {
       },
     }),
     async (c) => {
-      const { projectId, sessionId } = c.req.valid('param');
+      const { workspaceId: projectId, sessionId } = c.req.valid('param');
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       const { accountId } = loaded.row;
       await assertProjectCapability(c, loaded.userId, accountId, projectId, PROJECT_ACTIONS.PROJECT_SESSION_READ);
-      const visible = await loadVisibleSession(loaded, sessionId, callerKortixSessionId(c), callerKortixSessionId(c));
+      const visible = await loadVisibleSession(loaded, sessionId, callerKortixSessionId(c), callerKortixSessionId(c), { oversight: true });
       if (!visible || sessionIsTombstoned(visible.row)) return c.json({ error: 'Not found' }, 404);
 
       const visibility = visible.row.visibility as 'private' | 'project' | 'restricted';

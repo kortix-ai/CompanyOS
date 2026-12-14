@@ -46,7 +46,7 @@ beforeEach(() => {
 });
 
 const last = () => calls.at(-1)!;
-const base = 'http://backend.test/v1/projects/p1/apps/a1';
+const base = 'http://backend.test/v1/workspaces/p1/apps/a1';
 
 const machine: AppMachine = {
   machine_id: 'm1', instance_id: 'i1', process_group: 'app', state: 'started',
@@ -132,6 +132,12 @@ test('the App and its inputs carry labels, scale, services, machines, volumes, c
   };
   expect([labels, scale, services, config, updateLabels]).toEqual([true, true, true, true, true]);
   expect(deployConfig.config?.mounts?.[0]?.destination).toBe('/data');
+});
+
+test('the App carries icon_url: the icon its browser tab shows, loaded without a bearer token, or null', () => {
+  const iconUrl: Equal<App['icon_url'], string | null | undefined> = true;
+  const app = { icon_url: 'https://api.kortix.com/v1/apps/icons/token' } satisfies Pick<App, 'icon_url'>;
+  expect([iconUrl, app.icon_url]).toEqual([true, 'https://api.kortix.com/v1/apps/icons/token']);
 });
 
 test('the App and its update input carry display: listed, preview (live | none), parent', () => {

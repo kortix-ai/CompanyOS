@@ -7,6 +7,8 @@ import { Button } from '../../primitives/button';
 import { ButtonGroup, ButtonGroupSeparator } from '../../primitives/button-group';
 import Hint from '../../primitives/hint';
 import Loading from '../../primitives/loading';
+import { IconInfo } from '../../primitives/kortix-icons';
+import { DisclosureTrigger } from '../../primitives/disclosure';
 import { usePreviewFit } from '../viewer/preview-fit';
 import { cn } from '../../lib/utils';
 import {
@@ -43,6 +45,28 @@ interface ImageRendererProps {
   /** Add the backdrop swatches to the shelf (see `ImageBackdrop`). Off by
    *  default — an opaque JPEG has exactly one meaningful background. */
   backdrop?: boolean;
+  /**
+   * The image's details toggle (ⓘ), last on the shelf: shown only when the
+   * host has details for this image (a generated image's prompt and model).
+   * It is a `DisclosureTrigger`: the host renders this renderer inside the
+   * `Disclosure` whose content holds the details.
+   */
+  info?: { pressed: boolean; label: string };
+}
+
+/**
+ * The details toggle: a `DisclosureTrigger` (toggle, Enter/Space,
+ * `aria-expanded`) around the shelf's button. Props and ref pass through, so
+ * the tooltip trigger around it still works.
+ */
+function InfoTrigger({ pressed, label, ...props }: { pressed: boolean; label: string } & React.ComponentProps<typeof Button>) {
+  return (
+    <DisclosureTrigger>
+      <Button {...props} variant="secondary" size="icon" aria-label={label} aria-pressed={pressed} data-image-info="">
+        <IconInfo className="size-4" weight={pressed ? 'fill' : 'regular'} />
+      </Button>
+    </DisclosureTrigger>
+  );
 }
 
 const MAX_RETRIES = 3;
@@ -89,10 +113,11 @@ export function ImageRenderer({
   fileName,
   controls = 'hover',
   backdrop: showBackdrop = false,
+  info,
 }: ImageRendererProps) {
   const tHardcodedUi = useTranslations('hardcodedUi');
   const backdrops = useLocalizedUiCatalog(BACKDROPS);
-  // `null` outside a <PreviewFitProvider> (Advanced-mode viewer, /projects
+  // `null` outside a <PreviewFitProvider> (Advanced-mode viewer, /workspaces
   // previews, the file-preview modal, share pages) — `report` below is then
   // an inert no-op, which is how this stays byte-identical everywhere except
   // the Easy panel.
@@ -316,9 +341,9 @@ export function ImageRenderer({
             alwaysOn
               ? 'bottom-1'
               : [
-                  'top-1 opacity-0 transition-opacity duration-200 ease-out',
+                  'top-1 opacity-0 transition-opacity duration-moderate ease-out',
                   'group-hover:opacity-100 focus-within:opacity-100',
-                  showInfo && 'opacity-100',
+                  (showInfo || info?.pressed) && 'opacity-100',
                 ],
           )}
         >
@@ -326,7 +351,7 @@ export function ImageRenderer({
             <Hint label={zoomOutLabel} side="bottom">
               <Button
                 variant="secondary"
-                size="icon-base"
+                size="icon"
                 onClick={handleZoomOut}
                 disabled={zoom <= MIN_ZOOM}
                 aria-label={zoomOutLabel}
@@ -337,7 +362,6 @@ export function ImageRenderer({
             <Hint label={tHardcodedUi.raw('i18nComplete.textce89ae822e8b')} side="bottom">
               <Button
                 variant="secondary"
-                size="sm"
                 className="min-w-14 tabular-nums"
                 onClick={handleResetZoom}
                 aria-label={tHardcodedUi.raw('i18nComplete.textce89ae822e8b')}
@@ -348,7 +372,7 @@ export function ImageRenderer({
             <Hint label={zoomInLabel} side="bottom">
               <Button
                 variant="secondary"
-                size="icon-base"
+                size="icon"
                 onClick={handleZoomIn}
                 disabled={zoom >= MAX_ZOOM}
                 aria-label={zoomInLabel}
@@ -359,13 +383,18 @@ export function ImageRenderer({
             <Hint label={tHardcodedUi.raw('i18nComplete.textc3613b1704f5')} side="bottom">
               <Button
                 variant="secondary"
-                size="icon-base"
+                size="icon"
                 onClick={handleRotate}
                 aria-label={tHardcodedUi.raw('i18nComplete.text9dc6b57eecba')}
               >
                 <RotateCw className="size-4" />
               </Button>
             </Hint>
+            {info ? (
+              <Hint label={info.label} side="bottom">
+                <InfoTrigger pressed={info.pressed} label={info.label} />
+              </Hint>
+            ) : null}
             {/* Backdrop swatches join the SAME group behind a separator rather
                 than floating as a second shelf — one row of chrome over the
                 canvas, not two competing ones. The glyph IS the colour: a
@@ -379,7 +408,7 @@ export function ImageRenderer({
                   <Hint key={value} label={`${label} background`} side="bottom">
                     <Button
                       variant="secondary"
-                      size="icon-base"
+                      size="icon"
                                             onClick={() => setBackdrop(value)}
                       aria-label={`${label} background`}
                       aria-pressed={backdrop === value}
@@ -389,7 +418,7 @@ export function ImageRenderer({
                           // A hairline on every swatch, not just the white one:
                           // without it the white chip vanishes on a light
                           // toolbar and the black one on a dark toolbar.
-                          'border-foreground/20 size-3.5 rounded-[3px] border',
+                          'border-foreground/20 size-3.5 rounded-sm border',
                           // The selected swatch gets a ring rather than a
                           // filled/inverted button, so the three chips stay
                           // readable as a colour comparison.
@@ -433,7 +462,7 @@ export function ImageRenderer({
       >
         {imgError ? (
           <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
-            <span className="bg-muted/60 flex size-9 items-center justify-center rounded-sm">
+            <span className="bg-muted/60 flex size-9 items-center justify-center rounded-md">
               <ImageOff className="text-muted-foreground size-5" />
             </span>
             <div className="space-y-1">
@@ -448,7 +477,7 @@ export function ImageRenderer({
                 )}
               </p>
             </div>
-            <Button variant="outline" size="sm" className="gap-1.5" onClick={handleRetry}>
+            <Button variant="outline" className="gap-1.5" onClick={handleRetry}>
               <RotateCw className="size-4" />
               {tHardcodedUi.raw('i18nComplete.textd8b8392e2c54')}
             </Button>
@@ -481,7 +510,7 @@ export function ImageRenderer({
                   'max-h-full max-w-full object-contain',
                   // Fade in on load instead of popping; opacity and transform
                   // enumerated — never `transition: all`.
-                  'transition-[opacity,transform] duration-200 ease-out',
+                  'transition-[opacity,transform] duration-moderate ease-out',
                   imgLoaded ? 'opacity-100' : 'opacity-0',
                   // A soft lift so the image reads as content over the canvas.
                   // SVGs are usually transparent artwork — a shadow under them

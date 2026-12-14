@@ -84,6 +84,8 @@ let returningRow: Record<string, unknown> = projectRow();
 // reachable from this handler, so only that chain is implemented; anything else
 // throws rather than silently resolving.
 mock.module('../../shared/db', () => ({
+  afterDbCommit: () => false,
+  withDbTransaction: <T,>(action: () => Promise<T>): Promise<T> => action(),
   hasDatabase: true,
   db: {
     update: () => ({
@@ -111,6 +113,22 @@ mock.module('../lib/access', () => ({
   }),
   assertProjectCapability: async () => {},
   projectCapabilityAllowed: async () => true,
+}));
+
+// ── kortix.yaml owns project.name (#10883): a rename commits the file first.
+// No repository here, so the commit succeeds without one.
+const realManifestName = await import('../lib/manifest-project-name');
+mock.module('../lib/manifest-project-name', () => ({
+  ...realManifestName,
+  commitProjectName: async () => ({ ok: true }),
+}));
+
+// ── A rename also renames the workspace's account (workspace-name.ts): that
+// write is not what this suite covers.
+const realWorkspaceName = await import('../lib/workspace-name');
+mock.module('../lib/workspace-name', () => ({
+  ...realWorkspaceName,
+  renameAccountOfSoleProject: async () => {},
 }));
 
 // Registers project-detail.ts's routes onto the shared `projectsApp` singleton. projects.ts
@@ -143,7 +161,7 @@ function lastSet(): Record<string, unknown> {
 function metadataQuery(): { sql: string; params: unknown[] } {
   const value = lastSet().metadata;
   // A plain object here would mean the handler went back to read-modify-write
-  // on the jsonb, which is exactly what metadata-merge.ts exists to prevent.
+  // on the jsonb, which is exactly what the metadata merge helpers exist to prevent.
   expect(typeof (value as SQL)?.getSQL).toBe('function');
   const { sql, params } = dialect.sqlToQuery(value as SQL);
   return { sql, params };
@@ -210,7 +228,7 @@ describe('PATCH /:projectId — explicit null clears exactly one key', () => {
 
 describe('PATCH /:projectId — malformed value is NOT a clear', () => {
   test('a malformed glyph writes NO metadata, so the stored value survives', async () => {
-    const res = await patch({ icon_glyph: { name: 'Skull', color: 'red' } });
+    const res = await patch({ icon_glyph: { name: 'NoSuchGlyph', color: 'red' } });
 
     expect(res.status).toBe(200);
     expect('metadata' in lastSet()).toBe(false);
@@ -225,12 +243,12 @@ describe('PATCH /:projectId — malformed value is NOT a clear', () => {
 });
 
 describe('PATCH /:projectId — neither key present', () => {
-  test('a name-only patch writes no metadata at all', async () => {
+  test('a name-only patch writes only the kortix.yaml name marker', async () => {
     const res = await patch({ name: 'renamed-only' });
 
     expect(res.status).toBe(200);
     expect(lastSet().name).toBe('renamed-only');
-    expect('metadata' in lastSet()).toBe(false);
+    expect(metadataQuery().params).toEqual(['{"manifest_project_name":"renamed-only"}']);
   });
 
   test('an empty patch writes no metadata either', async () => {
@@ -258,7 +276,7 @@ describe('PATCH /:projectId — both keys present, the glyph wins', () => {
     // NO metadata at all — a silent lost write, and a disagreement with
     // /provision, /create-repo, and /link-repository, which all resolve this
     // exact body to `{ icon }` via `iconGlyph ? … : icon ? { icon } : {}`.
-    const res = await patch({ icon: '🚀', icon_glyph: { name: 'Skull', color: 'red' } });
+    const res = await patch({ icon: '🚀', icon_glyph: { name: 'NoSuchGlyph', color: 'red' } });
 
     expect(res.status).toBe(200);
     const { params } = metadataQuery();

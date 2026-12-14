@@ -1,5 +1,5 @@
-import { connectors, connectorCalls, projects } from '@kortix/db';
-import { composioToolkitLogo } from '../connectors/composio';
+import { connectorHeldCalls, connectors, connectorCalls } from '@kortix/db';
+import { connectorIconFor } from '../connectors/connector-icons-live';
 /**
  * Approval links — the AUTHENTICATED half, mounted at /v1/approval-links.
  *
@@ -41,6 +41,7 @@ import {
 import { db } from '../shared/db';
 import { resolveSetupLink } from './token';
 import type { AppEnv } from '../types';
+import { projectsView } from '../workspaces/rows';
 
 // AppEnv: every route here is authenticated and the project gate reads the
 // auth variables the middleware sets (authType, accountId, ...).
@@ -61,6 +62,10 @@ const ApprovalLinkSchema = z.object({
   status: z.string(),
   /** Only `pending_approval` is actionable; every other status is an outcome. */
   pending: z.boolean(),
+  /** The held call's run once approved (`approved` status): `queued`,
+   *  `dispatched`, `ok`, `error`, `refused` or `unknown`. Null when the gate
+   *  holds no input (the caller repeats the call) or is not approved. */
+  run_state: z.string().nullable(),
   args_preview: z.record(z.string(), z.unknown()).nullable(),
   review_complete: z.boolean(),
   args_summary: z.string().nullable(),
@@ -83,6 +88,9 @@ const ApprovalLinkSchema = z.object({
 approvalLinksApp.openapi(createRoute({
   method: 'get',
   path: '/{token}',
+  operationId: 'approval_links.get',
+  'x-kortix-action': 'project.read',
+  'x-kortix-exposure': 'human',
   tags: ['approvals'],
   summary: 'Read the decision an approval link asks for',
   ...auth,
@@ -142,7 +150,7 @@ approvalLinksApp.openapi(createRoute({
     return c.json(
       verdict.reason === 'session_bound_caller'
         ? {
-            error: 'An agent cannot resolve its own approval — a human must approve or deny this',
+            error: "This approval waits for a person: the session's launcher or a project manager approves or denies it.",
             code: 'APPROVAL_REQUIRES_HUMAN',
           }
         : verdict.reason === 'non_human_caller'
@@ -150,42 +158,49 @@ approvalLinksApp.openapi(createRoute({
               error: 'Sign in with a Kortix account to review this approval',
               code: 'APPROVAL_REQUIRES_HUMAN',
             }
-          : { error: 'Only a project manager or the session launcher can resolve this' },
+          : { error: 'Only a workspace manager or the session launcher can resolve this' },
       403,
     );
   }
 
   const [project] = await db
-    .select({ name: projects.name })
-    .from(projects)
-    .where(eq(projects.projectId, projectId))
+    .select({ name: projectsView.name })
+    .from(projectsView)
+    .where(eq(projectsView.projectId, projectId))
     .limit(1);
 
   // The connector's own name and logo, so the approval page can say WHICH
   // connector for any of the catalogue's thousands, not only the ones a client
-  // could guess a logo for from the slug. Same source as the connect card: the
-  // row's stored icon, else the Composio catalogue logo for its app.
+  // could guess a logo for from the slug. Same source as the connector list
+  // (`connector-icons-live.ts`), custom MCP servers included.
   let connectorSlug: string | null = null;
   let connectorName: string | null = null;
   let connectorIconUrl: string | null = null;
   if (row.connectorId) {
     const [connector] = await db
-      .select({ slug: connectors.slug, name: connectors.name, config: connectors.config })
+      .select({
+        slug: connectors.slug,
+        name: connectors.name,
+        provider: connectors.providerType,
+        config: connectors.config,
+      })
       .from(connectors)
       .where(eq(connectors.connectorId, row.connectorId))
       .limit(1);
     connectorSlug = connector?.slug ?? null;
     connectorName = connector?.name ?? null;
-    const config = (connector?.config ?? {}) as { icon_url?: unknown; app?: unknown };
-    connectorIconUrl =
-      typeof config.icon_url === 'string' && config.icon_url
-        ? config.icon_url
-        : typeof config.app === 'string' && config.app
-          ? await composioToolkitLogo(config.app)
-          : null;
+    connectorIconUrl = connector ? await connectorIconFor(connector) : null;
   }
 
   const expired = isApprovalExpired(row);
+  const [run] =
+    row.status === 'approved'
+      ? await db
+          .select({ state: connectorHeldCalls.state })
+          .from(connectorHeldCalls)
+          .where(eq(connectorHeldCalls.executionId, row.executionId))
+          .limit(1)
+      : [];
   // Only reached by a caller allowed to resolve: a row held before its action
   // had an enricher reads its content once (approval-enrich-pending.ts).
   const resultSummary = await enrichPendingCallOnce(row);
@@ -212,6 +227,7 @@ approvalLinksApp.openapi(createRoute({
     // A pending row past its window reads as expired before the worker flips it.
     status: expired ? 'expired' : row.status,
     pending: row.status === 'pending_approval' && !row.resolvedAt && !expired,
+    run_state: run?.state ?? null,
     args_preview: argsPreview,
     review_complete: summary.args_preview_complete === true,
     args_summary: summarizeArgsPreview(argsPreview),

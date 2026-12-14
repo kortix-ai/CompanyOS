@@ -1,7 +1,7 @@
 'use client';
 
 import { Modal, ModalContent, ModalTitle } from '../../primitives/modal';
-import { VisuallyHidden } from '@radix-ui/react-visually-hidden';
+import { VisuallyHidden } from '../../lib/base-ui-compat';
 import { useState } from 'react';
 
 interface ImagePreviewProps {
@@ -36,7 +36,7 @@ export function ImagePreview({ src, alt = 'Image preview', children }: ImagePrev
           <img
             src={src}
             alt={alt}
-            className="mx-auto max-h-[85vh] max-w-full rounded-md object-contain"
+            className="mx-auto max-h-[85vh] max-w-full rounded-lg object-contain"
           />
         </ModalContent>
       </Modal>

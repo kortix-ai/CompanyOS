@@ -1,15 +1,14 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 
 /**
- * Characterization: the four one-sided runtime calls fail OPEN when the box is
+ * Characterization: the one-sided runtime calls fail OPEN when the box is
  * unreachable on the wire. A network throw must become their own default —
- * `false`, `false`, `false`, `'unreachable'` — and must never escape to the
- * caller. Pinned before the four copies of the resolve → build URL → fetch →
+ * `false`, `false`, `'unreachable'` — and must never escape to the caller.
+ * Pinned before the copies of the resolve → build URL → fetch →
  * bounded-timeout → catch scaffold became one shared helper.
  *
- * The four:
+ * The calls:
  *   - `retractStrandedMessage` (runtime-client)
- *   - `queuedContinueHasStagedRevert` (runtime-client)
  *   - `abortRuntimeTurn` (abort-runtime-turn)
  *   - `releaseRuntimeQuestion` (release-runtime-question)
  */
@@ -17,21 +16,30 @@ import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 const SESSION_ID = 'sess-fail-open-1';
 const OC_SESSION_ID = 'oc-fail-open-1';
 
+// Spread the real module: `mock.module` replaces it wholesale, and the session
+// runtime's import graph reads other exports (the Kortix Toolbox prices).
+import * as realConfig from '../config';
 mock.module('../config', () => ({
+  ...realConfig,
   config: { KORTIX_URL: 'https://api.test' },
   SANDBOX_VERSION: 'test',
-  KNOWN_PROVIDERS: ['platinum', 'daytona'],
+  RELEASE_VERSION: 'test',
+  RELEASE_COMMIT: '',
+  KNOWN_PROVIDERS: ['platinum'],
+  childProcessEnv: (extra: Record<string, string> = {}) => ({ ...process.env, ...extra }),
 }));
 
 mock.module('../shared/db', () => ({
   hasDatabase: () => true,
+  withDbTransaction: async <T>(action: () => Promise<T>) => action(),
+  afterDbCommit: (action: () => void) => action(),
   db: {
     select: () => ({
       from: () => ({
         where: () => ({
           limit: async () => [
             {
-              opencodeSessionId: OC_SESSION_ID,
+              runtimeSessionId: OC_SESSION_ID,
               sandboxUrl: 'https://box.test/p/ext-fail-open/8000/',
               accountId: 'acct-1',
               projectId: 'proj-1',
@@ -46,10 +54,10 @@ mock.module('../shared/db', () => ({
 
 // The session's signed proxy endpoint. The transport itself is the real one:
 // the test stubs `fetch` below so the network throw happens at the wire.
-const realOpencodeMapping = await import('../projects/opencode-mapping');
-mock.module('../projects/opencode-mapping', () => ({
-  ...realOpencodeMapping,
-  sandboxOpencodeEndpoint: async () => ({
+const realRuntimeMapping = await import('../projects/runtime-session-mapping');
+mock.module('../projects/runtime-session-mapping', () => ({
+  ...realRuntimeMapping,
+  sandboxRuntimeEndpoint: async () => ({
     url: 'https://box.test/p/ext-fail-open/8000',
     headers: { 'x-kortix': '1' },
   }),
@@ -74,13 +82,6 @@ describe('one-sided runtime calls fail open on a network throw', () => {
       '../projects/session-lifecycle/runtime-client'
     );
     expect(await retractStrandedMessage(row, 'msg_0198f3a1b2c4AbCdEfGhIjKlMn')).toBe(false);
-  });
-
-  test('queuedContinueHasStagedRevert reports false', async () => {
-    const { queuedContinueHasStagedRevert } = await import(
-      '../projects/session-lifecycle/runtime-client'
-    );
-    expect(await queuedContinueHasStagedRevert(row)).toBe(false);
   });
 
   test('abortRuntimeTurn reports false', async () => {

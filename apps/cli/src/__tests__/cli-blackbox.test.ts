@@ -11,6 +11,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
+/** The checkout's workspace link: the `[kortix]` keys of its git config. */
+function gitLink(dir: string): Record<string, string> {
+  const out = Bun.spawnSync(['git', '-C', dir, 'config', '--local', '--get-regexp', '^kortix\\.'], { stdout: 'pipe' }).stdout.toString();
+  return Object.fromEntries(
+    out.split('\n').filter(Boolean).map((line) => [line.slice(0, line.indexOf(' ')), line.slice(line.indexOf(' ') + 1)]),
+  );
+}
+
 const CLI_ROOT = resolve(import.meta.dir, '..', '..');
 const CLI_ENTRY = join(CLI_ROOT, 'src', 'index.ts');
 const ORIGINAL_ENV = { ...process.env };
@@ -87,7 +95,8 @@ async function runCli(args: string[], cwd = tmp, extraEnv: Record<string, string
   };
 }
 
-function startMarketplaceServer() {
+/** Records every request and answers 404: a command that must not reach the API shows up here. */
+function startRecordingServer() {
   server = Bun.serve({
     port: 0,
     fetch: async (req) => {
@@ -97,25 +106,6 @@ function startMarketplaceServer() {
         path: `${url.pathname}${url.search}`,
         authorization: req.headers.get('authorization'),
       });
-      if (url.pathname === '/v1/marketplace/items') {
-        return Response.json({
-          items: [{
-            id: 'kortix-starter:pdf',
-            registry: 'kortix-starter',
-            name: 'pdf',
-            type: 'registry:skill',
-            title: 'PDF',
-            description: 'Read and write PDFs.',
-            categories: ['general-knowledge-worker'],
-            capabilities: { secrets: [], connectors: [], tools: [], network: [] },
-            dependencies: [],
-            fileCount: 1,
-            external: false,
-            marketplaceId: 'kortix',
-            marketplaceLabel: 'Kortix',
-          }],
-        });
-      }
       return Response.json({ error: 'not found' }, { status: 404 });
     },
   });
@@ -123,7 +113,7 @@ function startMarketplaceServer() {
 }
 
 // `GET /v1/skills` — the kortix-managed system floor. Nothing else is served, so
-// any fallback to the marketplace catalog shows up as a 404 rather than passing.
+// any fallback to another catalog shows up as a 404 rather than passing.
 function startSystemSkillsServer() {
   const body = '---\nname: kortix-system\n---\n\n<skill name="kortix-system">how Kortix works</skill>\n';
   server = Bun.serve({
@@ -208,7 +198,7 @@ function startAppsServer(appsEnabled = true, serverGate = false) {
         authorization: req.headers.get('authorization'),
         body,
       });
-      if (url.pathname === '/v1/projects/proj_e2e' && req.method === 'GET') {
+      if (url.pathname === '/v1/workspaces/proj_e2e' && req.method === 'GET') {
         return Response.json({
           project_id: 'proj_e2e',
           account_id: 'account_1',
@@ -216,19 +206,19 @@ function startAppsServer(appsEnabled = true, serverGate = false) {
           experimental: { apps: appsEnabled },
         });
       }
-      if (serverGate && url.pathname.startsWith('/v1/projects/proj_e2e/apps')) {
+      if (serverGate && url.pathname.startsWith('/v1/workspaces/proj_e2e/apps')) {
         return Response.json(APPS_FEATURE_DISABLED_BODY, { status: 403 });
       }
-      if (url.pathname === '/v1/projects/proj_e2e/apps' && req.method === 'GET') {
+      if (url.pathname === '/v1/workspaces/proj_e2e/apps' && req.method === 'GET') {
         return Response.json({ apps: [{ ...app, access_mode: appAccessMode, access_revision: appAccessRevision }] });
       }
-      if (url.pathname === '/v1/projects/proj_e2e/apps' && req.method === 'POST') {
+      if (url.pathname === '/v1/workspaces/proj_e2e/apps' && req.method === 'POST') {
         return Response.json(app, { status: 201 });
       }
-      if (url.pathname === '/v1/projects/proj_e2e/apps/app_1' && req.method === 'GET') {
+      if (url.pathname === '/v1/workspaces/proj_e2e/apps/app_1' && req.method === 'GET') {
         return Response.json({ ...app, access_mode: appAccessMode, access_revision: appAccessRevision });
       }
-      if (url.pathname === '/v1/projects/proj_e2e/apps/app_1/access' && req.method === 'GET') {
+      if (url.pathname === '/v1/workspaces/proj_e2e/apps/app_1/access' && req.method === 'GET') {
         return Response.json({
           mode: 'private',
           revision: 1,
@@ -237,7 +227,7 @@ function startAppsServer(appsEnabled = true, serverGate = false) {
           password_configured: false,
         });
       }
-      if (url.pathname === '/v1/projects/proj_e2e/apps/app_1/access' && req.method === 'PATCH') {
+      if (url.pathname === '/v1/workspaces/proj_e2e/apps/app_1/access' && req.method === 'PATCH') {
         appAccessMode = String((body as Record<string, unknown>)?.mode ?? appAccessMode);
         appAccessRevision += 1;
         return Response.json({
@@ -248,13 +238,13 @@ function startAppsServer(appsEnabled = true, serverGate = false) {
           password_configured: false,
         });
       }
-      if (url.pathname === '/v1/projects/proj_e2e/apps/app_1/access-session' && req.method === 'POST') {
+      if (url.pathname === '/v1/workspaces/proj_e2e/apps/app_1/access-session' && req.method === 'POST') {
         return Response.json({
           url: 'https://dev-demo-route.apps.kortix.com/?__kortix_access=signed-test-token',
           expires_at: '2026-08-07T01:00:00.000Z',
         });
       }
-      if (url.pathname === '/v1/projects/proj_e2e/apps/artifacts' && req.method === 'POST') {
+      if (url.pathname === '/v1/workspaces/proj_e2e/apps/artifacts' && req.method === 'POST') {
         return Response.json({
           artifact: {
             artifact_id: 'artifact_1',
@@ -271,7 +261,7 @@ function startAppsServer(appsEnabled = true, serverGate = false) {
           upload: null,
         }, { status: 201 });
       }
-      if (url.pathname === '/v1/projects/proj_e2e/apps/app_1/deployments' && req.method === 'POST') {
+      if (url.pathname === '/v1/workspaces/proj_e2e/apps/app_1/deployments' && req.method === 'POST') {
         return Response.json({
           deployment_id: 'deployment_1',
           app_id: 'app_1',
@@ -280,7 +270,7 @@ function startAppsServer(appsEnabled = true, serverGate = false) {
           status: 'queued',
           source_kind: 'oci_image',
           hosting_type: 'sandbox',
-          hosting_provider: 'daytona',
+          hosting_provider: 'platinum',
           runtime_spec: {},
           build_spec: {},
           error_code: null,
@@ -318,24 +308,6 @@ function projectSummary(overrides: Partial<Record<string, unknown>> = {}) {
   };
 }
 
-function catalogItem(name: string) {
-  return {
-    id: `kortix-starter:${name}`,
-    registry: 'kortix-starter',
-    name,
-    type: 'registry:skill',
-    title: name === 'agent-browser' ? 'Agent Browser' : name,
-    description: `${name} marketplace item`,
-    categories: ['kortix-runtime'],
-    capabilities: { secrets: [], connectors: [], tools: [name], network: [] },
-    dependencies: [],
-    fileCount: 1,
-    external: false,
-    marketplaceId: 'kortix',
-    marketplaceLabel: 'Kortix',
-  };
-}
-
 function startCliE2eServer() {
   let archived = false;
 
@@ -343,6 +315,9 @@ function startCliE2eServer() {
     port: 0,
     fetch: async (req) => {
       const url = new URL(req.url);
+      // A port probe from the dev box (PTXP sends HEAD / and GET / to every new
+      // listening port) is not the CLI: the CLI never requests the bare root.
+      if (url.pathname === '/') return new Response(null, { status: 404 });
       const entry: { method: string; path: string; authorization: string | null; body?: unknown } = {
         method: req.method,
         path: `${url.pathname}${url.search}`,
@@ -360,100 +335,27 @@ function startCliE2eServer() {
       }
       requests.push(entry);
 
-      if (url.pathname === '/v1/projects' && req.method === 'GET') {
+      if (url.pathname === '/v1/me' && req.method === 'GET') {
+        return Response.json({
+          user_id: 'user_1',
+          email: 'user@example.test',
+          accounts: [{ account_id: 'account_1', slug: 'acct', name: 'Account', role: 'owner' }],
+        });
+      }
+      if (url.pathname === '/v1/workspaces' && req.method === 'GET') {
         return Response.json(archived ? [] : [projectSummary()]);
       }
-      if (url.pathname === '/v1/projects/proj_e2e' && req.method === 'GET') {
+      if (url.pathname === '/v1/workspaces/proj_e2e' && req.method === 'GET') {
         if (archived) return Response.json({ error: 'Not found' }, { status: 404 });
         return Response.json(projectSummary());
       }
-      if (url.pathname === '/v1/projects/missing' && req.method === 'GET') {
+      if (url.pathname === '/v1/workspaces/missing' && req.method === 'GET') {
         return Response.json({ error: 'Not found' }, { status: 404 });
       }
-      if (url.pathname === '/v1/projects/proj_e2e' && req.method === 'DELETE') {
+      if (url.pathname === '/v1/workspaces/proj_e2e' && req.method === 'DELETE') {
         archived = true;
         return Response.json({ ok: true, archived: true, repo_deleted: true });
       }
-      if (url.pathname === '/v1/projects/proj_e2e/sessions/sess_connect' && req.method === 'GET') {
-        return Response.json({
-          session_id: 'sess_connect',
-          account_id: 'account_1',
-          project_id: 'proj_e2e',
-          branch_name: 'session-sess_connect',
-          base_ref: 'main',
-          sandbox_provider: 'daytona',
-          sandbox_id: 'row-sandbox-id',
-          sandbox_url: `${url.origin}/v1/p/ext-sess-connect/8000`,
-          opencode_session_id: 'ses_oc',
-          name: 'Connect target',
-          custom_name: null,
-          agent_name: 'default',
-          status: 'running',
-          error: null,
-          metadata: {},
-          created_at: '2026-01-01T00:00:00.000Z',
-          updated_at: '2026-01-02T00:00:00.000Z',
-        });
-      }
-      if (url.pathname === '/v1/projects/proj_e2e/sessions/sess_stale' && req.method === 'GET') {
-        return Response.json({
-          session_id: 'sess_stale',
-          account_id: 'account_1',
-          project_id: 'proj_e2e',
-          branch_name: 'session-sess_stale',
-          base_ref: 'main',
-          sandbox_provider: 'daytona',
-          sandbox_id: 'row-sandbox-id',
-          sandbox_url: `${url.origin}/v1/p/ext-sess-stale/8000`,
-          opencode_session_id: 'ses_stale',
-          name: 'Stale pin target',
-          custom_name: null,
-          agent_name: 'default',
-          status: 'running',
-          error: null,
-          metadata: {},
-          created_at: '2026-01-01T00:00:00.000Z',
-          updated_at: '2026-01-02T00:00:00.000Z',
-        });
-      }
-      if (url.pathname === '/v1/projects/proj_e2e/sessions/sess_stale' && req.method === 'PATCH') {
-        return Response.json({
-          session_id: 'sess_stale',
-          opencode_session_id: entry.body && typeof entry.body === 'object'
-            ? (entry.body as { opencode_session_id?: string }).opencode_session_id
-            : null,
-        });
-      }
-      if (url.pathname === '/v1/p/ext-sess-connect/8000/session/ses_oc' && req.method === 'GET') {
-        return Response.json({ id: 'ses_oc', title: 'Connected through proxy' });
-      }
-      if (url.pathname === '/v1/p/ext-sess-stale/8000/session/ses_stale' && req.method === 'GET') {
-        return Response.json({ error: 'Session not found: ses_stale' }, { status: 404 });
-      }
-      if (url.pathname === '/v1/p/ext-sess-stale/8000/session' && req.method === 'GET') {
-        return Response.json([{ id: 'ses_live', title: 'Live root' }]);
-      }
-      if (url.pathname === '/v1/p/ext-sess-stale/8000/session/ses_live' && req.method === 'GET') {
-        return Response.json({ id: 'ses_live', title: 'Live root' });
-      }
-
-      if (url.pathname === '/v1/marketplace/items' && req.method === 'GET') {
-        const query = url.searchParams.get('query') ?? '';
-        const items = ['agent-browser']
-          .filter((name) => !query || name.includes(query) || query === `kortix-starter:${name}`)
-          .map(catalogItem);
-        return Response.json({ items });
-      }
-      const itemDetail = url.pathname.match(/^\/v1\/marketplace\/items\/(.+)$/);
-      if (itemDetail && req.method === 'GET') {
-        const raw = decodeURIComponent(itemDetail[1]!);
-        const name = raw.includes(':') ? raw.split(':').pop()! : raw;
-        if (name !== 'agent-browser') {
-          return Response.json({ error: 'Not found' }, { status: 404 });
-        }
-        return Response.json(catalogItem(name));
-      }
-
       return Response.json({ error: 'not found' }, { status: 404 });
     },
   });
@@ -475,37 +377,26 @@ describe('kortix CLI black-box behavior', () => {
     process.env = { ...ORIGINAL_ENV };
   });
 
-  test('marketplace search runs as a process and returns API catalog JSON', async () => {
-    const apiBase = startMarketplaceServer();
-    const configFile = writeConfig(apiBase);
+  test.each(['marketplace', 'registry'])(
+    '`%s` is an unknown command (the marketplace was removed) and calls no API',
+    async (command) => {
+      const apiBase = startRecordingServer();
+      const configFile = writeConfig(apiBase);
 
-    const result = await runCli(
-      ['marketplace', 'search', 'pdf', '--source', 'kortix', '--json'],
-      tmp,
-      { KORTIX_CONFIG_FILE: configFile },
-    );
+      const result = await runCli([command, 'search', 'pdf', '--json'], tmp, { KORTIX_CONFIG_FILE: configFile });
 
-    expect(result.code).toBe(0);
-    expect(JSON.parse(result.stdout).items[0]).toMatchObject({
-      id: 'kortix-starter:pdf',
-      name: 'pdf',
-      marketplaceLabel: 'Kortix',
-    });
-    // Machine mode (--json) keeps stderr silent: no human host notice, so a
-    // piped or merged capture parses (see whoami-json.blackbox.test.ts).
-    expect(result.stderr).toBe('');
-    expect(requests).toEqual([{
-      method: 'GET',
-      path: '/v1/marketplace/items?query=pdf&source=kortix',
-      authorization: 'Bearer tok_blackbox',
-    }]);
-  }, 15_000);
+      expect(result.code).toBe(2);
+      expect(result.stderr).toContain(`unknown command \`${command}\``);
+      expect(requests).toEqual([]);
+    },
+    15_000,
+  );
 
-  test('top-level help exposes marketplace but hides add and registry commands', async () => {
+  test('top-level help hides the removed marketplace, add and registry commands', async () => {
     const result = await runCli(['--help']);
 
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain('marketplace');
+    expect(result.stdout).not.toContain('marketplace');
     expect(result.stdout).not.toContain('add <item>');
     expect(result.stdout).not.toContain('registry <subcommand>');
   });
@@ -536,8 +427,7 @@ describe('kortix CLI black-box behavior', () => {
     expect(read.code).toBe(0);
     expect(read.stdout).toContain('how Kortix works');
 
-    // Served live from the host, never from the marketplace catalog and never
-    // from a local clone.
+    // Served live from the host, never from a local clone.
     expect(requests.map((r) => r.path)).toEqual(['/v1/skills', '/v1/skills/kortix-system']);
     expect(requests.every((r) => r.authorization === 'Bearer tok_blackbox')).toBe(true);
   }, 20_000);
@@ -558,9 +448,6 @@ describe('kortix CLI black-box behavior', () => {
 
     expect(result.stdout).toContain('system-skills');
     expect(result.stdout).not.toContain('skills <subcommand>');
-    // Optional/marketplace skills keep their own home rather than being folded
-    // back into the system-skills list.
-    expect(result.stdout).toContain('marketplace');
   });
 
 
@@ -581,15 +468,14 @@ describe('kortix CLI black-box behavior', () => {
     expect(result.code).toBe(0);
     // Tier bands lead with the navigable hierarchy, then the linked project,
     // then the CLI tool itself (rendered as a labeled divider).
-    for (const tier of ['Where you are', 'The linked project', 'CLI']) {
+    for (const tier of ['Where you are', 'The linked workspace', 'CLI']) {
       expect(result.stdout).toContain(`\n  ${tier}`);
     }
     // Section headings within the tiers — the hierarchy comes first, top-down.
     for (const heading of [
       'Sign in — per host',
-      'Account — within the host',
-      'Project — within the account',
-      'Session — within the project',
+      'Workspace — within the host',
+      'Session — within the workspace',
       'Author & ship',
       'Agents & connectors',
       'Files, changes & triggers',
@@ -669,15 +555,15 @@ describe('kortix CLI black-box behavior', () => {
     });
     expect(requests.map((request) => [request.method, request.path])).toEqual([
       // `--help` reads the linked project's feature flags: flagged commands are listed only while on.
-      ['GET', '/v1/projects/proj_e2e'],
-      ['GET', '/v1/projects/proj_e2e'],
-      ['GET', '/v1/projects/proj_e2e/apps'],
-      ['GET', '/v1/projects/proj_e2e'],
-      ['GET', '/v1/projects/proj_e2e/apps'],
-      ['PATCH', '/v1/projects/proj_e2e/apps/app_1/access'],
-      ['GET', '/v1/projects/proj_e2e/apps/app_1'],
-      ['POST', '/v1/projects/proj_e2e/apps/artifacts'],
-      ['POST', '/v1/projects/proj_e2e/apps/app_1/deployments'],
+      ['GET', '/v1/workspaces/proj_e2e'],
+      ['GET', '/v1/workspaces/proj_e2e'],
+      ['GET', '/v1/workspaces/proj_e2e/apps'],
+      ['GET', '/v1/workspaces/proj_e2e'],
+      ['GET', '/v1/workspaces/proj_e2e/apps'],
+      ['PATCH', '/v1/workspaces/proj_e2e/apps/app_1/access'],
+      ['GET', '/v1/workspaces/proj_e2e/apps/app_1'],
+      ['POST', '/v1/workspaces/proj_e2e/apps/artifacts'],
+      ['POST', '/v1/workspaces/proj_e2e/apps/app_1/deployments'],
     ]);
     expect(requests[5]?.body).toEqual({ mode: 'password', password: 'test-password-123' });
     expect(requests[7]?.body).toEqual({ kind: 'oci_image', image: 'ghcr.io/kortix/demo:1' });
@@ -692,8 +578,8 @@ describe('kortix CLI black-box behavior', () => {
       provider: 'platinum',
     });
 
-    // Retired providers (E2B support is discontinued) are rejected before any request.
-    for (const retiredProviderId of [['local', 'docker'].join('-'), 'e2b']) {
+    // Retired providers (Daytona and E2B were removed) are rejected before any request.
+    for (const retiredProviderId of [['local', 'docker'].join('-'), 'e2b', 'daytona']) {
       const retiredProvider = await runCli([
         'apps',
         'deploy',
@@ -712,7 +598,7 @@ describe('kortix CLI black-box behavior', () => {
         'proj_e2e',
       ], tmp, { KORTIX_CONFIG_FILE: configFile });
       expect(retiredProvider.code).toBe(1);
-      expect(retiredProvider.stderr).toContain('--provider must be platinum or daytona (legacy fallback)');
+      expect(retiredProvider.stderr).toContain('--provider must be platinum');
     }
 
     const access = await runCli([
@@ -742,7 +628,7 @@ describe('kortix CLI black-box behavior', () => {
     });
     expect(requests.at(-2)).toMatchObject({
       method: 'PATCH',
-      path: '/v1/projects/proj_e2e/apps/app_1/access',
+      path: '/v1/workspaces/proj_e2e/apps/app_1/access',
       body: {
         mode: 'restricted',
         member_ids: ['11111111-1111-4111-8111-111111111111'],
@@ -751,7 +637,7 @@ describe('kortix CLI black-box behavior', () => {
     });
     expect(requests.at(-1)).toMatchObject({
       method: 'GET',
-      path: '/v1/projects/proj_e2e/apps/app_1',
+      path: '/v1/workspaces/proj_e2e/apps/app_1',
     });
 
     const accessLink = await runCli([
@@ -772,11 +658,11 @@ describe('kortix CLI black-box behavior', () => {
     });
     expect(requests.at(-2)).toMatchObject({
       method: 'GET',
-      path: '/v1/projects/proj_e2e/apps',
+      path: '/v1/workspaces/proj_e2e/apps',
     });
     expect(requests.at(-1)).toMatchObject({
       method: 'POST',
-      path: '/v1/projects/proj_e2e/apps/app_1/access-session',
+      path: '/v1/workspaces/proj_e2e/apps/app_1/access-session',
     });
   }, 20_000);
 
@@ -796,13 +682,13 @@ describe('kortix CLI black-box behavior', () => {
     const help = await runCli(['apps', '--help', '--project', 'proj_e2e'], tmp, env);
     expect(help.code).toBe(0);
     expect(help.stdout).toContain('Usage: kortix apps');
-    expect(help.stdout).toContain('private (default), project, restricted, public, or password');
+    expect(help.stdout).toContain('private (default), workspace, restricted, public, or password');
 
     const listed = await runCli(['apps', 'list', '--project', 'proj_e2e'], tmp, env);
     expect(listed.code).toBe(0);
     expect(listed.stdout).toContain('demo');
     expect(listed.stderr).not.toContain('not enabled');
-    expect(requests.some((r) => r.method === 'GET' && r.path === '/v1/projects/proj_e2e/apps')).toBe(
+    expect(requests.some((r) => r.method === 'GET' && r.path === '/v1/workspaces/proj_e2e/apps')).toBe(
       true,
     );
   }, 20_000);
@@ -824,8 +710,8 @@ describe('kortix CLI black-box behavior', () => {
     expect(listed.stderr).not.toContain('HTTP 403');
     expect(listed.stdout).not.toContain('No Apps deployed');
     expect(requests.map((request) => [request.method, request.path])).toEqual([
-      ['GET', '/v1/projects/proj_e2e'],
-      ['GET', '/v1/projects/proj_e2e/apps'],
+      ['GET', '/v1/workspaces/proj_e2e'],
+      ['GET', '/v1/workspaces/proj_e2e/apps'],
     ]);
   }, 20_000);
 
@@ -846,7 +732,7 @@ describe('kortix CLI black-box behavior', () => {
 
     expect(result.code).toBe(2);
     expect(result.stderr).toContain('unknown command `use`');
-    expect(result.stderr).toContain('kortix init <name>');
+    expect(result.stderr).toContain('kortix workspaces create <name>');
     expect(result.stdout).not.toContain('Scaffolded');
     expect(existsSync(join(tmp, 'use'))).toBe(false);
   });
@@ -867,16 +753,17 @@ describe('kortix CLI black-box behavior', () => {
     expect(help.stdout).toContain('init');
   });
 
-  test('schema --version 2 prints the v2 JSON Schema, not the CLI version banner', async () => {
+  test('a subcommand --version reaches the subcommand, not the CLI version banner', async () => {
     // Regression guard: `main()` used to scan the ENTIRE argv for a bare
     // `--version`/`-v` and print the CLI's own version banner before any
-    // subcommand ever saw its args — which made `kortix schema --version 2`
-    // (and `kortix self-host update --version <tag>`) unreachable.
+    // subcommand ever saw its args — which made `kortix self-host update
+    // --version <tag>` unreachable. `kortix schema` has no `--version`, so its
+    // own parser rejects it.
     const result = await runCli(['schema', '--version', '2']);
 
-    expect(result.code).toBe(0);
-    const schema = JSON.parse(result.stdout);
-    expect(schema.$id).toBe('https://kortix.com/schema/kortix.v2.schema.json');
+    expect(result.code).toBe(1);
+    expect(result.stdout).not.toContain('Kortix CLI');
+    expect(result.stderr).toContain('unknown option "--version"');
   });
 
   test('the bare --version flag still prints the CLI version banner', async () => {
@@ -887,7 +774,7 @@ describe('kortix CLI black-box behavior', () => {
   });
 
   test('add is not a top-level command', async () => {
-    const apiBase = startMarketplaceServer();
+    const apiBase = startRecordingServer();
     const configFile = writeConfig(apiBase);
 
     const result = await runCli(
@@ -923,9 +810,10 @@ describe('kortix CLI black-box behavior', () => {
     expect(existsSync(join(root, 'skills', 'kortix-computer', 'SKILL.md'))).toBe(false);
     // `agent-browser` IS scaffolded now — driving a browser is a floor capability.
     expect(existsSync(join(root, 'skills', 'agent-browser', 'SKILL.md'))).toBe(true);
-    expect(existsSync(join(root, 'harnesses', 'opencode', 'plugins', 'pty.ts'))).toBe(true);
-    // The Kortix tools are hosted by the runtime on every harness: no copies in the project.
-    expect(existsSync(join(root, 'harnesses', 'opencode', 'tools'))).toBe(false);
+    // No version key, no harness folder, and the runtime hosts the Kortix tools.
+    expect(readFileSync(join(root, 'kortix.yaml'), 'utf8')).not.toContain('kortix_version');
+    expect(existsSync(join(root, 'harnesses'))).toBe(false);
+    expect(existsSync(join(root, 'tools'))).toBe(false);
     // The full kit is the default now, so domain skills like pdf ARE present.
     expect(existsSync(join(root, 'skills', 'pdf', 'SKILL.md'))).toBe(true);
   });
@@ -934,7 +822,7 @@ describe('kortix CLI black-box behavior', () => {
     const result = await runCli(['init', '--help']);
 
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain('cloud OpenCode REST runtime');
+    expect(result.stdout).not.toContain('OpenCode');
     expect(result.stdout).not.toContain('--template');
     expect(result.stdout).not.toContain('acp-multi-harness');
     expect(result.stdout).not.toContain('minimal');
@@ -957,7 +845,7 @@ describe('kortix CLI black-box behavior', () => {
     expect(existsSync(join(root, 'skills', 'pdf', 'SKILL.md'))).toBe(true);
   });
 
-  test('E2E: CLI project setup plus marketplace discovery, then unlink/relink/archive', async () => {
+  test('E2E: CLI project setup, then unlink/relink/archive', async () => {
     const apiBase = startCliE2eServer();
     const configFile = writeConfig(apiBase);
 
@@ -967,45 +855,34 @@ describe('kortix CLI black-box behavior', () => {
     expect(existsSync(join(root, 'kortix.yaml'))).toBe(true);
     expect(existsSync(join(root, 'skills', 'kortix-cli', 'SKILL.md'))).toBe(true);
     expect(existsSync(join(root, 'skills', 'agent-browser', 'SKILL.md'))).toBe(true);
-    expect(existsSync(join(root, 'harnesses', 'opencode', 'plugins', 'pty.ts'))).toBe(true);
-    expect(existsSync(join(root, 'harnesses', 'opencode', 'tools'))).toBe(false);
+    expect(existsSync(join(root, 'harnesses'))).toBe(false);
 
     const listBeforeLink = await runCli(['projects', 'ls', '--json'], root, { KORTIX_CONFIG_FILE: configFile });
     expect(listBeforeLink.code).toBe(0);
     expect(JSON.parse(listBeforeLink.stdout)).toEqual([expect.objectContaining({ project_id: 'proj_e2e', name: 'E2E Project' })]);
 
+    // The link lives in the checkout's git config, so linking needs a git checkout.
+    const notGit = await runCli(['projects', 'link', 'proj_e2e'], root, { KORTIX_CONFIG_FILE: configFile });
+    expect(notGit.code).toBe(1);
+    expect(notGit.stderr).toContain('not inside a git checkout');
+    expect(Bun.spawnSync(['git', 'init', '-q', '-b', 'main'], { cwd: root }).exitCode).toBe(0);
     const link = await runCli(['projects', 'link', 'proj_e2e'], root, { KORTIX_CONFIG_FILE: configFile });
     expect(link.code).toBe(0);
     expect(link.stdout).toContain('Linked');
-    const linked = JSON.parse(readFileSync(join(root, '.kortix', 'link.json'), 'utf8'));
-    expect(linked).toMatchObject({ project_id: 'proj_e2e', account_id: 'account_1', host: 'test', host_url: apiBase });
+    expect(gitLink(root)).toMatchObject({ 'kortix.workspace': 'proj_e2e', 'kortix.account': 'account_1', 'kortix.host': 'test', 'kortix.host-url': apiBase });
+    expect(existsSync(join(root, '.kortix'))).toBe(false);
 
     const info = await runCli(['projects', 'info', '--json'], root, { KORTIX_CONFIG_FILE: configFile });
     expect(info.code).toBe(0);
     expect(JSON.parse(info.stdout)).toMatchObject({ project_id: 'proj_e2e', default_branch: 'main' });
 
-    const search = await runCli(['marketplace', 'search', 'agent-browser', '--source', 'kortix', '--json'], root, { KORTIX_CONFIG_FILE: configFile });
-    expect(search.code).toBe(0);
-    expect(JSON.parse(search.stdout).items).toEqual([
-      expect.objectContaining({
-        id: 'kortix-starter:agent-browser',
-        name: 'agent-browser',
-        type: 'registry:skill',
-        capabilities: expect.objectContaining({ tools: ['agent-browser'] }),
-      }),
-    ]);
-
-    const show = await runCli(['marketplace', 'show', 'agent-browser', '--json'], root, { KORTIX_CONFIG_FILE: configFile });
-    expect(show.code).toBe(0);
-    expect(JSON.parse(show.stdout)).toMatchObject({ id: 'kortix-starter:agent-browser', name: 'agent-browser', type: 'registry:skill' });
-
     const unlink = await runCli(['projects', 'unlink'], root, { KORTIX_CONFIG_FILE: configFile });
     expect(unlink.code).toBe(0);
-    expect(existsSync(join(root, '.kortix', 'link.json'))).toBe(false);
+    expect(gitLink(root)).toEqual({});
 
     const relink = await runCli(['projects', 'link', 'proj_e2e'], root, { KORTIX_CONFIG_FILE: configFile });
     expect(relink.code).toBe(0);
-    expect(existsSync(join(root, '.kortix', 'link.json'))).toBe(true);
+    expect(gitLink(root)['kortix.workspace']).toBe('proj_e2e');
 
     const removeProject = await runCli(['projects', 'rm', 'proj_e2e', '--yes'], root, { KORTIX_CONFIG_FILE: configFile });
     expect(removeProject.code).toBe(0);
@@ -1014,19 +891,18 @@ describe('kortix CLI black-box behavior', () => {
     expect(removeProject.stdout).toContain('Deleted');
     expect(removeProject.stdout).not.toContain('Archived');
     expect(removeProject.stdout).toContain('managed git repo deleted');
-    expect(existsSync(join(root, '.kortix', 'link.json'))).toBe(false);
+    expect(gitLink(root)).toEqual({});
 
     expect(requests.map((r) => [r.method, r.path, r.body ?? null])).toEqual([
-      // `projects ls` is scoped to the active account; by-id routes are not.
-      ['GET', '/v1/projects?account_id=account_1', null],
-      ['GET', '/v1/projects/proj_e2e', null],
-      ['GET', '/v1/projects/proj_e2e', null],
-      ['GET', '/v1/projects/proj_e2e/git/connection', null],
-      ['GET', '/v1/marketplace/items?query=agent-browser&source=kortix', null],
-      ['GET', '/v1/marketplace/items/agent-browser', null],
-      ['GET', '/v1/projects/proj_e2e', null],
-      ['GET', '/v1/projects/proj_e2e', null],
-      ['DELETE', '/v1/projects/proj_e2e', null],
+      // `projects ls` (the older name) is scoped to the active account; by-id
+      // routes are not.
+      ['GET', '/v1/workspaces?account_id=account_1', null],
+      ['GET', '/v1/workspaces/proj_e2e', null],
+      ['GET', '/v1/workspaces/proj_e2e', null],
+      ['GET', '/v1/workspaces/proj_e2e/git/connection', null],
+      ['GET', '/v1/workspaces/proj_e2e', null],
+      ['GET', '/v1/workspaces/proj_e2e', null],
+      ['DELETE', '/v1/workspaces/proj_e2e', null],
     ]);
     expect(requests.every((r) => r.authorization === 'Bearer tok_blackbox')).toBe(true);
   }, 30_000);
@@ -1035,30 +911,25 @@ describe('kortix CLI black-box behavior', () => {
     const apiBase = startCliE2eServer();
     const configFile = writeConfig(apiBase);
 
-    const noAuth = await runCli(['marketplace', 'search', 'pty', '--json'], tmp, { KORTIX_CONFIG_FILE: join(tmp, 'missing-config.json') });
+    const noAuth = await runCli(['system-skills', '--json'], tmp, { KORTIX_CONFIG_FILE: join(tmp, 'missing-config.json') });
     expect(noAuth.code).toBe(1);
     expect(noAuth.stderr).toContain('Not logged in');
 
     const init = await runCli(['init', 'edge-e2e', '--yes', '--no-git']);
     expect(init.code).toBe(0);
     const root = join(tmp, 'edge-e2e');
+    expect(Bun.spawnSync(['git', 'init', '-q', '-b', 'main'], { cwd: root }).exitCode).toBe(0);
 
     const missingProject = await runCli(['projects', 'link', 'missing'], root, { KORTIX_CONFIG_FILE: configFile });
     expect(missingProject.code).toBe(1);
     expect(missingProject.stderr).toContain('Not found');
-
-    const unknownShow = await runCli(['marketplace', 'show', 'does-not-exist'], root, { KORTIX_CONFIG_FILE: configFile });
-    expect(unknownShow.code).toBe(1);
-    expect(unknownShow.stderr).toContain('No marketplace item matches');
 
     const add = await runCli(['add', 'pty', '--project', 'proj_e2e'], root, { KORTIX_CONFIG_FILE: configFile });
     expect(add.code).toBe(2);
     expect(add.stderr).toContain('unknown command `add`');
 
     expect(requests.map((r) => [r.method, r.path, r.body ?? null])).toEqual([
-      ['GET', '/v1/projects/missing', null],
-      ['GET', '/v1/marketplace/items/does-not-exist', null],
-      ['GET', '/v1/marketplace/items?query=does-not-exist', null],
+      ['GET', '/v1/workspaces/missing', null],
     ]);
   }, 30_000);
 });

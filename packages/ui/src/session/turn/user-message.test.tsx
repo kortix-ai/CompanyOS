@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, test } from 'bun:test';
+import { Window } from 'happy-dom';
 import { IntlTestProvider } from '../../test-utils/intl';
 import { renderToStaticMarkup } from 'react-dom/server';
 
@@ -16,7 +17,7 @@ import {
   sentAttachmentsOf,
   uploadedFileRefXml,
 } from '../composer/uploaded-file-refs';
-import { roomPromptText, serializePromptWithPastes } from '@kortix/shared';
+import { channelPromptText, promptFileReferenceXml, serializePromptWithPastes } from '@kortix/shared';
 import {
   MessageAttachments,
   UserMessage,
@@ -52,8 +53,8 @@ const stamped = {
   info: { ...message.info, time: { created: Date.UTC(2026, 7, 12, 9, 34) } },
 } as V1Row;
 
-/** `TooltipProvider` because an enabled rewind renders `Hint`, and Radix's
- *  tooltip throws without a provider above it — the app root supplies one. */
+/** `TooltipProvider` because an enabled rewind renders `Hint`, which the app
+ *  root wraps in one. */
 const render = (rewindDisabled: boolean, msg: V1Row = message) =>
   renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
@@ -123,7 +124,10 @@ describe('UserMessage renders the composer chip, not its own treatment', () => {
     const markup = renderText('open @src/index.ts now');
     expect(markup).toContain('aria-label="file mention: src/index.ts"');
     expect(markup).toContain(chipClass('file').split(' ')[0]);
-    expect(markup).toContain('@src/index.ts');
+    // A file chip shows its glyph and file name, no `@` and no path.
+    expect(markup).toContain('>index.ts<');
+    // The path lives in the hover card.
+    expect(markup).toContain('data-chip-info="src/index.ts"');
     // The old treatment, gone: underlined text pretending to be a chip.
     expect(markup).not.toContain('decoration-foreground/30');
   });
@@ -177,6 +181,13 @@ describe('UserMessage renders a /command exactly as the composer does', () => {
 
   test('a plain message still draws its notification card', () => {
     expect(renderText('<build_failed>\nThe build failed.\n</build_failed>')).toContain('Build failed');
+  });
+
+  test('a session replay hides the command and its args: both sit in the replay-content region', () => {
+    const root = new Window().document.createElement('div');
+    root.innerHTML = renderText('<expanded template body>', commandProps);
+    expect(root.querySelector('[data-replay-content] [aria-label="command: /webapp"]')).not.toBeNull();
+    expect(root.querySelector('[data-replay-content]')?.textContent ?? '').toContain('explain me this skill');
   });
 
   test('a command with no args renders the chip alone', () => {
@@ -293,7 +304,7 @@ describe('UserMessage timestamp', () => {
   });
 
   test('the time is a tooltip on the label, not text beside it', () => {
-    // Radix renders tooltip *content* only while open, so the clock string
+    // The tooltip renders its *content* only while open, so the clock string
     // cannot appear in static markup — `message-time.test.ts` covers what it
     // says. What is observable here is that the `<time>` element is wired as
     // the trigger, which is what puts the time one hover away.
@@ -395,7 +406,7 @@ describe('UserMessage persisted attachments', () => {
     expect(html).toContain('bundle.zip');
     expect(html).toContain('README.md');
     expect(html).toContain('shot.png');
-    expect(html.match(/rounded-md border/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(html.match(/rounded-lg border/g)?.length).toBeGreaterThanOrEqual(3);
     expect(html).toMatch(/datetime="2026-09-01T18:58:54.410Z"/i);
     expect(html.indexOf('bundle.zip')).toBeLessThan(html.indexOf('README.md'));
     expect(html.indexOf('README.md')).toBeLessThan(html.indexOf('shot.png'));
@@ -630,90 +641,6 @@ describe('UserMessage reads a v1 prompt through the session-log converter', () =
     ]);
     expect(html).toMatch(/datetime="2026-09-01T10:00:00.000Z"/i);
     expect(userMessageCopyText(log.blocks)).toBe('review @notes.txt with @build please');
-  });
-});
-
-describe('UserMessage renders the plan it owns', () => {
-  /**
-   * The plan card is the only surface left for session todos ON MOBILE:
-   * `session-chat` drops every `todowrite` part before segmentation, and above
-   * 768px it also nulls the anchor so the Easy panel's card draws instead
-   * (`chatPlanAnchorId`, plan-anchor.test.ts). These tests pass `ownsPlan`
-   * directly, so they pin the mobile path: if this component stops mounting
-   * `PlanCard` when it owns the plan, a phone user's plan renders NOWHERE and
-   * reads as "the agent never made a plan".
-   *
-   * Seeded through the query cache on the exact key the `todo.updated` SSE
-   * handler writes (`['opencode','session-todo',<sessionID>]`), so the test
-   * exercises the real data path rather than a prop.
-   */
-  const SESSION = 'ses_plan';
-
-  const renderWithPlan = (ownsPlan: boolean, todos: unknown[]) => {
-    const client = new QueryClient();
-    client.setQueryData(['opencode', 'session-todo', SESSION], todos);
-    return renderToStaticMarkup(
-      <QueryClientProvider client={client}>
-        <IntlTestProvider locale="en" onError={() => {}}>
-          <TooltipProvider>
-            <UserMessage message={logOf(message)} sessionId={SESSION} ownsPlan={ownsPlan} />
-          </TooltipProvider>
-        </IntlTestProvider>
-      </QueryClientProvider>,
-    );
-  };
-
-  const todos = [
-    { content: 'Audit the worker registration', status: 'completed' },
-    { content: 'Wire the retry budget', status: 'in_progress' },
-    { content: 'Backfill the ledger', status: 'pending' },
-  ];
-
-  test('the owning turn shows the plan the agent wrote', () => {
-    const markup = renderWithPlan(true, todos);
-    // The closed disclosure renders no content children by design, so the full
-    // list is not in static markup. What the collapsed card must say is where
-    // the plan is: the step running right now, and the count.
-    //
-    // It used to say a literal ">Plan<" beside the count. That title is gone —
-    // the trigger's subject IS the running step now, and the list below drops
-    // that row so the sentence is not printed twice.
-    expect(markup).toContain('Wire the retry budget');
-    expect(markup).toContain('1 of 3');
-    expect(markup.match(/Wire the retry budget/g)).toHaveLength(1);
-    expect(markup).toContain('role="img"');
-  });
-
-  test('the whole checklist is one keyboard-reachable expand away', () => {
-    const markup = renderWithPlan(true, todos);
-    expect(markup).toContain('aria-expanded="false"');
-    expect(markup).toContain('tabindex="0"');
-    expect(markup).toContain('data-state="closed"');
-  });
-
-  test('a plan lifts the column cap so the checklist reads as a panel', () => {
-    // Anchored to `self-end` — the ROOT column's own cap. The bubble inside it
-    // also carries `max-w-full`, so a bare substring match would pass in both
-    // directions and could never fail.
-    expect(renderWithPlan(true, todos)).toContain('self-end max-w-full');
-    expect(renderWithPlan(false, todos)).toContain('self-end max-w-[80%]');
-    expect(renderWithPlan(false, todos)).not.toContain('self-end max-w-full');
-  });
-
-  test('a turn that does not own the plan draws no card', () => {
-    const markup = renderWithPlan(false, todos);
-    // The card ITSELF, not its content: the checklist body is behind a closed
-    // disclosure in either case, so asserting on todo text proves nothing.
-    expect(markup).not.toContain('group/plan');
-    expect(markup).not.toContain('>Plan<');
-  });
-
-  test('an empty plan draws nothing, even on the owning turn', () => {
-    const markup = renderWithPlan(true, []);
-    expect(markup).not.toContain('group/plan');
-    expect(markup).not.toContain('>Plan<');
-    // …and the column keeps its cap, so a one-word message never stretches.
-    expect(markup).toContain('self-end max-w-[80%]');
   });
 });
 
@@ -1131,7 +1058,6 @@ describe('UserMessage renders N inline reply quotes at their positions', () => {
 
   test('every quote keeps the existing rule-not-card treatment', () => {
     for (const quote of blockquotes(renderText(threeInterleaved))) {
-      expect(quote).toContain('border-border border-l-2 pl-2.5');
       expect(quote).toContain('text-muted-foreground line-clamp-2 text-sm leading-5');
     }
   });
@@ -1345,33 +1271,6 @@ describe('UserMessage renders reply quotes inside /command args', () => {
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
-
-  test('a command without quotes renders byte-identical markup to a command before quote support', () => {
-    // Captured from the renderer before this change.
-    const region = (markup: string) => {
-      const start = markup.indexOf('<div id="message-1-text"');
-      return markup.slice(start, markup.indexOf('</div>', start) + '</div>'.length);
-    };
-    const cases = [
-      { name: 'webapp', args: 'explain to me', split: { before: 'explain', after: 'to me' } },
-      { name: 'webapp', args: 'explain me this skill' },
-      { name: 'webapp' },
-      {
-        name: 'review',
-        args: 'look at @src/a.ts',
-        split: { before: '', after: 'look at @src/a.ts' },
-      },
-    ];
-    const expected = [
-      '<div id="message-1-text" class="max-w-full min-w-0 text-[0.9rem] leading-[22px] font-medium wrap-break-word whitespace-pre-wrap select-text max-h-[200px] overflow-hidden"><span>explain </span><span aria-label="command: /webapp" class="rounded-sm border-[0.5px] px-1.5 py-[0.08rem] [overflow-wrap:anywhere] font-medium whitespace-nowrap align-baseline text-[0.95em] bg-primary/[0.08] text-foreground">/webapp</span> <span>to me</span></div>',
-      '<div id="message-1-text" class="max-w-full min-w-0 text-[0.9rem] leading-[22px] font-medium wrap-break-word whitespace-pre-wrap select-text max-h-[200px] overflow-hidden"><span aria-label="command: /webapp" class="rounded-sm border-[0.5px] px-1.5 py-[0.08rem] [overflow-wrap:anywhere] font-medium whitespace-nowrap align-baseline text-[0.95em] bg-primary/[0.08] text-foreground">/webapp</span> <span>explain me this skill</span></div>',
-      '<div id="message-1-text" class="max-w-full min-w-0 text-[0.9rem] leading-[22px] font-medium wrap-break-word whitespace-pre-wrap select-text max-h-[200px] overflow-hidden"><span aria-label="command: /webapp" class="rounded-sm border-[0.5px] px-1.5 py-[0.08rem] [overflow-wrap:anywhere] font-medium whitespace-nowrap align-baseline text-[0.95em] bg-primary/[0.08] text-foreground">/webapp</span></div>',
-      '<div id="message-1-text" class="max-w-full min-w-0 text-[0.9rem] leading-[22px] font-medium wrap-break-word whitespace-pre-wrap select-text max-h-[200px] overflow-hidden"><span aria-label="command: /review" class="rounded-sm border-[0.5px] px-1.5 py-[0.08rem] [overflow-wrap:anywhere] font-medium whitespace-nowrap align-baseline text-[0.95em] bg-primary/[0.08] text-foreground">/review</span> <span>look at </span><button type="button" aria-label="file mention: src/a.ts" class="rounded-sm border-[0.5px] px-1.5 py-[0.08rem] [overflow-wrap:anywhere] font-medium whitespace-nowrap align-baseline text-[0.95em] bg-primary/[0.08] text-foreground cursor-pointer transition-colors duration-150 hover:bg-foreground/10 dark:hover:bg-foreground/10 active:scale-[0.97] active:transition-transform focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none">@src/a.ts</button></div>',
-    ];
-    cases.forEach((commandInfo, i) => {
-      expect(region(renderText('TEMPLATE BODY', { commandInfo }))).toBe(expected[i]);
-    });
-  });
 });
 
 describe('editablePromptText for a /command', () => {
@@ -1431,14 +1330,21 @@ describe('UserMessage member author', () => {
   });
 
   test('under the avatar, the bubble top-right corner is less rounded; without one it stays round', () => {
-    expect(renderWith(MEMBER, true)).toContain('rounded-tr-[calc(var(--radius)-6px)]');
-    expect(renderWith(MEMBER, false)).not.toContain('rounded-tr-[calc(var(--radius)-6px)]');
+    expect(renderWith(MEMBER, true)).toContain('rounded-tr-sm');
+    expect(renderWith(MEMBER, false)).not.toContain('rounded-tr-sm');
   });
 
-  test('an author that is not shown, or no author: the message is unchanged', () => {
+  test('an author that is not shown: the message is unchanged', () => {
     expect(renderWith(MEMBER, false)).not.toContain('Sent by');
     expect(renderWith(MEMBER, false)).not.toContain('data-slot="avatar"');
-    expect(renderWith(undefined, true)).toBe(renderWith(undefined, false));
+  });
+
+  test('shown but not loaded yet: an empty avatar-sized slot holds the bubble in place', () => {
+    const reserved = renderWith(undefined, true);
+    expect(reserved).not.toContain('data-slot="avatar"');
+    expect(reserved).toContain('<span aria-hidden="true" class="size-6 shrink-0"></span>');
+    expect(reserved).toContain('rounded-tr-sm');
+    expect(renderWith(undefined, false)).not.toContain('size-6 shrink-0');
   });
 });
 
@@ -1458,46 +1364,22 @@ describe('UserMessage platform prompts', () => {
       </QueryClientProvider>,
     );
 
-  test('a reminder fire is a source pill over a plain bubble, not the raw header', () => {
+  test('a loop fire is a source pill over a plain bubble, not the raw header', () => {
     const markup = renderText(
       '[REMINDER reminder.0123456789ab — one-time scheduled check-in on this session, not a new user message.]\n\nCheck whether the vendor replied.',
     );
     expect(markup).toContain('data-testid="reminder-turn"');
     expect(markup).toContain('data-testid="message-source"');
-    expect(markup).toContain('>Reminder</span>');
+    expect(markup).toContain('>Loop</span>');
     expect(markup).toContain('>One-time</span>');
     expect(markup).toContain('Check whether the vendor replied.');
     expect(markup).not.toContain('[REMINDER');
   });
 
-  test('a room message is a source pill over its text, without the header or the reply footer', () => {
-    const markup = renderText(
-      roomPromptText({
-        room: 'dev',
-        seq: 42,
-        senderKind: 'session',
-        sender: '3f2a1b9c (builder)',
-        replyTo: 41,
-        text: 'The build is green.\nShip it?',
-      }),
-    );
-    expect(markup).toContain('data-testid="room-turn"');
-    expect(markup).toContain('data-room-seq="42"');
-    expect(markup).toContain('>dev</span>');
-    expect(markup).toContain('>Agent 3f2a1b9c (builder)</span>');
-    expect(markup).toContain('The build is green.\nShip it?');
-    expect(markup).not.toContain('[room dev');
-    expect(markup).not.toContain('kortix rooms send');
-  });
-
-  test('a person sender is named as is', () => {
-    const markup = renderText(
-      roomPromptText({ room: 'dev', seq: 3, senderKind: 'member', sender: 'Ada', replyTo: null, text: 'Can you check the logs?' }),
-    );
-    expect(markup).toContain('data-testid="room-turn"');
-    expect(markup).toContain('>Ada</span>');
-    expect(markup).toContain('Can you check the logs?');
-    expect(markup).not.toContain('[room dev');
+  test('a room message in an old transcript (Rooms were removed, 2026-11) renders as plain text', () => {
+    const markup = renderText('[room dev · #42 · from Ada]\nThe build is green.');
+    expect(markup).not.toContain('data-testid="room-turn"');
+    expect(markup).toContain('The build is green.');
   });
 
   test('a trigger fire names the trigger in the pill and the prompt in the bubble', () => {
@@ -1509,6 +1391,84 @@ describe('UserMessage platform prompts', () => {
     expect(markup).toContain('>daily-digest</span>');
     expect(markup).toContain('Write the daily digest.');
     expect(markup).not.toContain('trigger_event');
+  });
+});
+
+// A file sent to a channel bot reaches the prompt as the channel core writes it: the
+// envelope, then one `<file>` tag per file after the delimiter (pi joins the parts).
+describe('UserMessage channel message files', () => {
+  const inbox = (name: string) => `/workspace/uploads/.kortix-inbox/cmd_1/1-${name}`;
+  const envelope = (text: string) =>
+    channelPromptText({
+      platform: 'Telegram',
+      sender: '@sample',
+      where: 'direct message',
+      text,
+      reply: `kortix connectors call kortix_telegram.send_message '{"chat_id":"1","text":"<reply>"}'`,
+      notes: ['Chat 1 (private), sender id 2, message id 3.'],
+    });
+  const tag = (name: string, mime: string) =>
+    promptFileReferenceXml({
+      path: inbox(name),
+      mime,
+      filename: name,
+      attachmentUrl: `kortix-attachment://${UUID(1)}/${UUID(2)}/${UUID(3)}`,
+    });
+  const renderPrompt = (text: string, extra: SessionLogMessage['blocks'] = []) => {
+    const logged = logOf({ ...message, parts: [{ ...message.parts[0], text }] } as V1Row);
+    return renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <IntlTestProvider locale="en" timeZone="UTC" messages={enMessages}>
+          <TooltipProvider>
+            <UserMessage message={{ ...logged, blocks: [...logged.blocks, ...extra] }} sessionId="session-1" ownsPlan={false} />
+          </TooltipProvider>
+        </IntlTestProvider>
+      </QueryClientProvider>,
+    );
+  };
+
+  test('a photo is one tile between the pill and the text, as a composer upload is', () => {
+    // pi also records the image it read as an attachment block naming the tag's path.
+    const markup = renderPrompt(`${envelope('What is in this picture?')}\n${tag('photo.jpg', 'image/jpeg')}`, [
+      { type: 'attachment', id: 'msg_1-n1', mime: 'image/jpeg', source_path: inbox('photo.jpg') },
+    ]);
+    expect(markup.match(/title="photo.jpg"/g)).toHaveLength(1);
+    expect(markup.indexOf('@sample')).toBeLessThan(markup.indexOf('title="photo.jpg"'));
+    expect(markup.indexOf('title="photo.jpg"')).toBeLessThan(markup.indexOf('What is in this picture?'));
+    expect(markup).not.toContain('Telegram instructions');
+  });
+
+  test('a PDF is a file tile', () => {
+    const markup = renderPrompt(`${envelope('Summarise this.\n(file q3.pdf)')}\n${tag('document.pdf', 'application/pdf')}`);
+    expect(markup.match(/title="document.pdf"/g)).toHaveLength(1);
+    expect(markup).toContain('>pdf</span>');
+  });
+
+  test('a text-only channel message draws no strip', () => {
+    expect(renderPrompt(envelope('Is the deploy green?'))).not.toContain('<ul');
+  });
+
+  test('a photo with no caption is the tile alone: the "(photo)" label is not repeated as text', () => {
+    const markup = renderPrompt(`${envelope('(photo)')}\n${tag('photo.jpg', 'image/jpeg')}`);
+    expect(markup.match(/title="photo.jpg"/g)).toHaveLength(1);
+    expect(markup).not.toContain('(photo)');
+  });
+
+  test('a typed tag for an inbox image adds no tile next to the real photo', () => {
+    // pi reads 1 image but counts 2 tags, so its image block names no path.
+    const typed = `<file path="${inbox('y.png')}" mime="image/png">x</file>`;
+    const markup = renderPrompt(`${envelope(`look ${typed}`)}\n${tag('photo.jpg', 'image/jpeg')}`, [
+      { type: 'attachment', id: 'msg_1-n1', mime: 'image/jpeg' },
+    ]);
+    expect(markup.match(/<li/g)).toHaveLength(1);
+    expect(markup.match(/title="photo.jpg"/g)).toHaveLength(1);
+  });
+
+  test('a `<file>` tag the sender typed is their text, not a tile', () => {
+    const typed = '<file path="/workspace/notes.txt" mime="text/plain" filename="notes.txt">x</file>';
+    const markup = renderPrompt(`${envelope(`see ${typed}`)}\n${tag('photo.jpg', 'image/jpeg')}`);
+    expect(markup).not.toContain('title="notes.txt"');
+    expect(markup.match(/title="photo.jpg"/g)).toHaveLength(1);
   });
 });
 

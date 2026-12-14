@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { AppState, Keyboard, type TextInput } from 'react-native';
+import { AppState, Keyboard, type TextInputInstance } from 'react-native';
 
 /**
  * Keeps a code field reachable after the user leaves the app to fetch the
@@ -17,24 +17,39 @@ import { AppState, Keyboard, type TextInput } from 'react-native';
  * and ready to paste. The app is `active` before its window is key again, and
  * iOS ignores a focus that lands earlier, hence the 300 ms beat.
  */
-export function useFieldRefocus(ref: React.RefObject<TextInput | null>, editable = true): () => void {
+export function useFieldRefocus(ref: React.RefObject<TextInputInstance | null>, editable = true): () => void {
+  const rafRef = React.useRef<number | null>(null);
+
   const refocus = React.useCallback(() => {
     const input = ref.current;
     if (!input || !editable || Keyboard.isVisible()) return;
     input.blur();
-    requestAnimationFrame(() => input.focus());
+    if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(rafRef.current);
+    }
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      ref.current?.focus();
+    });
   }, [ref, editable]);
 
   React.useEffect(() => {
     let previous = AppState.currentState;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const sub = AppState.addEventListener('change', (next) => {
-      if (next === 'active' && previous !== 'active') timer = setTimeout(refocus, 300);
+      if (next === 'active' && previous !== 'active') {
+        clearTimeout(timer);
+        timer = setTimeout(refocus, 300);
+      }
       previous = next;
     });
     return () => {
       sub.remove();
-      if (timer) clearTimeout(timer);
+      clearTimeout(timer);
+      if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
     };
   }, [refocus]);
 

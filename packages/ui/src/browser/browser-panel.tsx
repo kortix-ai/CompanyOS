@@ -47,12 +47,14 @@ import type { CreateSessionPublicShareInput } from '@kortix/sdk';import {
 } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { BrowserLanding } from './browser-landing';
+import { BrowserLiveRow } from './browser-live-row';
 import { PreviewLoadingOverlay, SandboxAddressBar } from './sandbox-browser-chrome';
 
 interface PreviewTabContentProps {
   tabId: string;
   projectId?: string;
   projectSessionId?: string;
+  targetUrl?: string;
 }
 
 function normalizePreviewLabel(value: unknown, fallback: string): string {
@@ -72,7 +74,7 @@ const subscribeNoop = () => () => {};
  * any localhost:PORT address to navigate within the sandbox. Visited URLs are
  * recorded and offered back as "Recents" on the empty landing state.
  */
-export function BrowserPanel({ tabId, projectId, projectSessionId }: PreviewTabContentProps) {
+export function BrowserPanel({ tabId, projectId, projectSessionId, targetUrl }: PreviewTabContentProps) {
   const tHardcodedUi = useTranslations('hardcodedUi');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const appPreviewTitle = tI18nComplete.raw('text6026c1d8c92e');
@@ -101,7 +103,7 @@ export function BrowserPanel({ tabId, projectId, projectSessionId }: PreviewTabC
   // reveal scroll shoves a permanent sideways offset onto the panel's
   // overflow-hidden ancestors. Mount-only on purpose (`autoFocus` semantics —
   // a later navigation clearing the URL must not steal the cursor).
-  const autoFocusAddressRef = useRef(!rawPreviewUrl);
+  const autoFocusAddressRef = useRef(!rawPreviewUrl && !targetUrl);
   useEffect(() => {
     if (autoFocusAddressRef.current) focusWithoutScroll(addressInputRef.current);
   }, []);
@@ -267,6 +269,15 @@ export function BrowserPanel({ tabId, projectId, projectSessionId }: PreviewTabC
     },
     [subdomainOpts, rewritePortPath, tabId, appPreviewTitle, updateTabMetadata, pushHistory, handleRefresh],
   );
+
+  const appliedTarget = useRef<{ tabId: string; url: string } | null>(null);
+  useEffect(() => {
+    if (!targetUrl || (appliedTarget.current?.tabId === tabId && appliedTarget.current.url === targetUrl)) return;
+    appliedTarget.current = { tabId, url: targetUrl };
+    // An external quick-view intent synchronizes the Browser tab and its navigation history.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (targetUrl !== rawPreviewUrl && targetUrl !== originalUrl) navigateTo(targetUrl);
+  }, [tabId, targetUrl, rawPreviewUrl, originalUrl, navigateTo]);
 
   const canGoBack = historyIndex > 0;
   const canGoForward = historyIndex < history.length - 1;
@@ -505,7 +516,7 @@ export function BrowserPanel({ tabId, projectId, projectSessionId }: PreviewTabC
                   : tI18nComplete('textfdf45589cf20', { value0: port })
               }
               action={
-                <Button variant="outline" size="sm" className="gap-1.5" onClick={handleRefresh}>
+                <Button variant="outline" className="gap-1.5" onClick={handleRefresh}>
                   <RefreshCw className="size-3.5 shrink-0" />
                   {tHardcodedUi.raw('i18nComplete.text942087cc2d41')}
                 </Button>
@@ -533,6 +544,7 @@ export function BrowserPanel({ tabId, projectId, projectSessionId }: PreviewTabC
         /* Landing — the project's Apps and recent URLs as one timeline
            (`BrowserLanding`); helper copy when there is neither. */
         <div className="flex flex-1 flex-col overflow-y-auto">
+          <BrowserLiveRow onOpenUrl={navigateTo} />
           <BrowserLanding
             projectId={projectId}
             recents={mounted ? recents : []}

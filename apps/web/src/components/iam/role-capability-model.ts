@@ -6,7 +6,7 @@
 //
 // A role's permission set is a list of ~44 dotted leaf actions. Showing 44
 // checkboxes made "what can this role do?" unanswerable at a glance, so the
-// matrix shows AREAS with two checkboxes each — View and Edit — and expands a
+// matrix shows View and Edit per area, and expands a
 // cell back to its leaf actions on save. The wire format is unchanged:
 // `createRole` / `updateRolePermissions` still receive the same leaf strings,
 // and the IAM engine is untouched.
@@ -16,7 +16,7 @@
 // are only partially present both stay editable in the "Advanced" disclosure,
 // which auto-opens when the loaded role needs it.
 //
-// The AREAS, the View/Edit split and the IMPLICATIONS all come from the server:
+// The areas, permission levels and implications all come from the server:
 // `GET /accounts/:id/iam/permissions` returns `area`, `level` and `implies` per
 // action. This used to be hardcoded here — ~150 lines of tables plus an
 // implication graph the client invented and the engine did not enforce, so the
@@ -34,7 +34,7 @@ import type { Permission } from '@/lib/iam-client';
 export type CapabilityScope = 'project' | 'account';
 export type CellKind = 'view' | 'edit';
 
-export interface AreaDef {
+interface AreaDef {
   /** Stable id used by `applyCell`. */
   key: string;
   label: string;
@@ -51,9 +51,9 @@ export interface AreaDef {
  *  adds without an entry here renders with a humanized key and no hint, so a
  *  new permission is never invisible. */
 const AREA_COPY: Record<string, { label: string; hint?: string; note?: string }> = {
-  project: { label: 'Project', hint: 'The project itself — open it, rename it, delete it.' },
+  project: { label: 'Workspace', hint: 'Open, rename and delete the workspace.' },
   sessions: { label: 'Sessions', hint: 'Read transcripts, start and stop runs.' },
-  files: { label: 'Files', hint: 'The project workspace tree.' },
+  files: { label: 'Files', hint: 'The workspace file tree.' },
   customize: {
     label: 'Customize',
     hint: 'Agents, skills, connectors, commands, secrets, models, settings.',
@@ -62,17 +62,17 @@ const AREA_COPY: Record<string, { label: string; hint?: string; note?: string }>
   git: {
     label: 'Git & Reviews',
     hint: 'Branches, change requests, and the review inbox.',
-    note: 'Push access also grants Files, Customize and Triggers edit — a push rewrites those.',
+    note: 'Push also grants Files, Customize and Triggers edit, because a push rewrites them.',
   },
   apps: { label: 'Apps', hint: 'Kortix Apps and what their public hostname serves.' },
-  artifacts: { label: 'Artifacts', hint: 'Shared docs and pages. Edit includes public links; withhold project.artifact.public to forbid them.' },
+  artifacts: { label: 'Artifacts', hint: 'Shared docs and pages. Edit includes public links.' },
   spend: { label: 'Spend & gateway', hint: 'Model spend, request logs, budgets and BYOK keys.' },
   members: { label: 'Members', hint: 'Who has access.' },
   account: { label: 'Account', hint: 'Account name, settings, and deleting the account.' },
   groups: { label: 'Groups', hint: 'Groups and who belongs to them.' },
   roles: { label: 'Roles', hint: 'Custom roles and the assignments that hand them out.' },
   tokens: { label: 'API keys', hint: 'Service-account API keys and personal access keys.' },
-  projects: { label: 'Projects', hint: 'Creating a brand-new project in this account.' },
+  projects: { label: 'Workspaces', hint: 'Create workspaces in this account.' },
   billing: { label: 'Billing', hint: 'Plan, invoices and payment method.' },
   audit: { label: 'Audit', hint: 'The account audit log.' },
   credentials: { label: 'Credentials', hint: 'Minting long-lived project tokens.' },
@@ -149,7 +149,7 @@ export function buildAreaTable(
 /** leaf → leaves it requires, straight off the catalog's `implies`. The client
  *  used to invent this graph (`EXTRA_IMPLICATIONS`) and the engine did not
  *  enforce it; now the engine seeds it and the client renders it. */
-export function buildImplications(
+function buildImplications(
   permissions: readonly Permission[] | undefined,
 ): ReadonlyMap<string, readonly string[]> {
   const map = new Map<string, string[]>();
@@ -194,7 +194,7 @@ function closure(
 
 // ─── Pure fold / expand helpers ─────────────────────────────────────────────
 
-export type CellState = 'on' | 'off' | 'partial';
+type CellState = 'on' | 'off' | 'partial';
 
 export interface CellFold {
   kind: CellKind;
@@ -205,7 +205,7 @@ export interface CellFold {
   state: CellState;
 }
 
-export interface AreaFold {
+interface AreaFold {
   area: AreaDef;
   view: CellFold;
   edit: CellFold;
@@ -213,13 +213,13 @@ export interface AreaFold {
   partial: boolean;
 }
 
-export interface UnmappedLeaf {
+interface UnmappedLeaf {
   action: string;
   label: string;
   selected: boolean;
 }
 
-export interface CapabilityFold {
+interface CapabilityFold {
   areas: AreaFold[];
   /** Leaves no cell covers, in catalog order, plus any selected stragglers. */
   unmapped: UnmappedLeaf[];
@@ -424,7 +424,7 @@ export function applyCell(
 ): Set<string> {
   const area = buildAreaTable(scope, permissions).find((a) => a.key === areaKey);
   if (!area) return new Set(selected);
-  const leaves = kind === 'view' ? area.view : area.edit;
+  const leaves = area[kind];
   return checked
     ? addLeaves(permissions, selected, leaves, availableIn(scope, permissions))
     : removeLeaves(permissions, selected, leaves);
@@ -469,7 +469,7 @@ export function applyBulk(
 
 // ─── Advanced grouping ──────────────────────────────────────────────────────
 
-export interface LeafGroup {
+interface LeafGroup {
   label: string;
   entries: { action: string; label: string }[];
 }

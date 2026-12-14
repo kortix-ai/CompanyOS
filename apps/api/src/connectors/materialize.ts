@@ -10,8 +10,7 @@
 import type { ConnectorSpec } from '../projects/connectors';
 import type { ProjectPolicySpec } from '../projects/policies';
 import { channelApiBase, channelAuth } from './channels';
-import { SHOPIFY_AUTH } from './shopify';
-import type { PolicyArgCondition } from './policy';
+import type { PolicyArgCondition } from '@kortix/manifest-schema';
 
 export interface DesiredPolicy {
   match: string;
@@ -36,7 +35,6 @@ export function connectorConfig(
   };
   const base: Record<string, unknown> = (() => {
     switch (spec.provider) {
-      case 'pipedream':
       case 'composio':
         return { app: spec.app, account: spec.account };
       case 'mcp':
@@ -61,16 +59,16 @@ export function connectorConfig(
           baseUrl: channelApiBase(spec.platform ?? ''),
           auth: channelAuth(spec.platform ?? ''),
         };
-      case 'shopify':
-        // The store comes from each account's OAuth grant; `shop` is only the
-        // default Connect offers. The token goes in Shopify's own header.
-        return { shop: spec.shop ?? null, scopes: spec.scopes ?? null, auth: { ...SHOPIFY_AUTH } };
       case 'computer':
         // No credential and no base URL — the gateway routes `tunnel` bindings
         // through the shared tunnel RPC core, not executeCall. The machine is
         // on each account (`connector_connections.tunnel_id`). Carry explicit
         // `none` auth so authOf() resolves hasAuth=false.
         return { auth: { type: 'none', in: 'header', name: null, prefix: null } };
+      case 'app':
+        // The workspace App that serves the connector: the gateway calls it, and
+        // its events are accepted only from it (config->>'app').
+        return { app: spec.app, auth };
       default:
         return {};
     }

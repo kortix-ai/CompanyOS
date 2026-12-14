@@ -12,9 +12,10 @@ import type {
   HttpRouteSpec,
   McpToolLike,
   NormalizedAction,
-  PipedreamActionLike,
   Risk,
 } from './types';
+import { unannotatedActionRisk } from './action-risk';
+import { withKortixComposioTools } from './composio-youtube-upload';
 export { normalizePostmanCollection } from './postman-normalize';
 
 /* ─── shared helpers ─────────────────────────────────────────────────────── */
@@ -264,31 +265,6 @@ function resolvePointer(doc: any, parts: string[]): any {
  * Normalize a GraphQL introspection result (`{ __schema: {...} }` or the inner
  * `__schema`). Query fields → read, Mutation fields → write.
  */
-/**
- * The one action a GraphQL connector offers when its server answers no
- * introspection (Shopify disables it): the caller writes the document. Offered
- * only then, so it never bypasses the per-field policies of an introspected
- * schema.
- */
-export function graphqlDocumentAction(): NormalizedAction {
-  return {
-    path: 'graphql',
-    name: 'GraphQL',
-    description: 'Run a GraphQL query or mutation. The server blocks introspection, so write the document from its API reference.',
-    inputSchema: {
-      type: 'object',
-      required: ['query'],
-      properties: {
-        query: { type: 'string', description: 'The GraphQL document.' },
-        variables: { type: 'object', additionalProperties: true, description: 'GraphQL variables.' },
-      },
-    },
-    outputSchema: null,
-    risk: 'write',
-    binding: { kind: 'graphql_document' },
-  };
-}
-
 export function normalizeGraphql(introspection: any): NormalizedAction[] {
   const schema = introspection?.__schema ?? introspection?.data?.__schema ?? introspection;
   if (!schema || !Array.isArray(schema.types)) return [];
@@ -344,12 +320,18 @@ function typeRefName(t: any): string {
 /* ─── MCP ────────────────────────────────────────────────────────────────── */
 
 /** Normalize an MCP `listTools` result. Honors readOnlyHint / destructiveHint. */
-export function normalizeMcp(tools: McpToolLike[]): NormalizedAction[] {
+/**
+ * Normalize an MCP server's tools. `dotted`: a dot in a tool name separates
+ * path segments (the `kortix` connector's registered operation ids), preserved
+ * exactly so a rule names the action as the API does. Every other server's
+ * name is normalized as one segment.
+ */
+export function normalizeMcp(tools: McpToolLike[], opts: { dotted?: boolean } = {}): NormalizedAction[] {
   if (!Array.isArray(tools)) return [];
   const actions: NormalizedAction[] = tools
     .filter((t) => t && typeof t.name === 'string' && t.name)
     .map((t) => ({
-      path: seg(t.name),
+      path: opts.dotted ? t.name : seg(t.name),
       name: t.name,
       description: String(t.description || t.name),
       inputSchema: (t.inputSchema as Record<string, unknown>) ?? null,
@@ -385,89 +367,13 @@ export function normalizeHttp(routes: HttpRouteSpec[]): NormalizedAction[] {
   return dedupePaths(actions);
 }
 
-/* ─── Pipedream ──────────────────────────────────────────────────────────── */
-
-/** Normalize Pipedream Connect actions for an app into the catalog. */
-export function normalizePipedream(actions: PipedreamActionLike[], app: string): NormalizedAction[] {
-  if (!Array.isArray(actions)) return [];
-  const out: NormalizedAction[] = actions
-    .filter((a) => a && typeof a.key === 'string' && a.key)
-    .map((a) => {
-      const properties: Record<string, unknown> = {};
-      const required: string[] = [];
-      for (const p of a.params ?? []) {
-        // Skip the account-selector prop. Pipedream names it after the app slug
-        // (type "app"), not literally "app" — filter by type, not name, so it
-        // never surfaces as a fillable arg. (The catalog fetch strips it too;
-        // this is the second line of defence.)
-        if (!p?.name || p.type === 'app') continue;
-        properties[p.name] = { type: pdType(p.type), ...(p.description ? { description: p.description } : {}) };
-        if (p.required) required.push(p.name);
-      }
-      return {
-        // tool path = action key minus the app prefix (e.g. gmail-send-email → send_email)
-        path: seg(a.key.startsWith(`${app}-`) ? a.key.slice(app.length + 1) : a.key),
-        name: a.name,
-        description: String(a.description || a.name),
-        inputSchema: Object.keys(properties).length ? { type: 'object', properties, ...(required.length ? { required } : {}) } : null,
-        outputSchema: null,
-        // Pipedream actions mutate by default; treat as write (the policy layer can refine).
-        risk: 'write' as Risk,
-        binding: { kind: 'pipedream', app, actionKey: a.key } as ActionBinding,
-      };
-    });
-  // Every Pipedream connector also gets a generic `request` tool that proxies
-  // to ANY endpoint of the app's API (Connect Proxy). This is what makes a
-  // Pipedream connector behave like an openapi/http one — the agent can reach
-  // the complete API surface, not just the curated actions above. Listed last
-  // so dedupePaths keeps a real action named `request` if one ever collides.
-  out.push(pipedreamProxyAction(app));
-  return dedupePaths(out);
-}
-
-/** The synthetic catch-all `request` action backing the Connect Proxy. */
-function pipedreamProxyAction(app: string): NormalizedAction {
-  return {
-    path: 'request',
-    name: `${app} API request`,
-    description:
-      `Make an authenticated request to ANY ${app} API endpoint via the Pipedream Connect ` +
-      `proxy (the credential is injected server-side). Use this for anything the named ` +
-      `actions don't cover. Provide the full target URL and HTTP method; include a JSON ` +
-      `body for writes. Example: method="POST", url="https://api.github.com/repos/{owner}/{repo}/issues/{n}/comments", body={"body":"..."}.`,
-    inputSchema: {
-      type: 'object',
-      properties: {
-        method: { type: 'string', description: 'HTTP method: GET, POST, PUT, PATCH, or DELETE.' },
-        url: { type: 'string', description: `Absolute target API URL for ${app} (e.g. https://api.github.com/...).` },
-        body: { type: 'object', description: 'Optional JSON request body for POST/PUT/PATCH.' },
-        headers: { type: 'object', description: 'Optional extra request headers (auth is added automatically).' },
-      },
-      required: ['method', 'url'],
-    },
-    outputSchema: null,
-    // Catch-all can do anything up to and including deletes; treat as write so
-    // it's gated under risk-mode policies. Pin tighter with a connector policy.
-    risk: 'write' as Risk,
-    binding: { kind: 'pipedream_proxy', app } as ActionBinding,
-  };
-}
-
-function pdType(t: string): string {
-  if (t.includes('integer') || t.includes('number')) return 'number';
-  if (t.includes('boolean')) return 'boolean';
-  if (t.includes('[]') || t.includes('array')) return 'array';
-  if (t.includes('object')) return 'object';
-  return 'string';
-}
-
 /* ─── Composio ──────────────────────────────────────────────────────────── */
 
-/** Normalize Composio session tools. */
+/** Normalize Composio session tools, with the tools Kortix runs itself on this toolkit. */
 export function normalizeComposio(tools: ComposioToolLike[], toolkit: string): NormalizedAction[] {
   if (!Array.isArray(tools)) return [];
   const prefix = `${toolkit.toUpperCase()}_`;
-  const actions: NormalizedAction[] = tools
+  const actions: NormalizedAction[] = withKortixComposioTools(tools, toolkit)
     .filter(
       (tool) =>
         tool?.type === 'function' &&
@@ -476,15 +382,18 @@ export function normalizeComposio(tools: ComposioToolLike[], toolkit: string): N
     )
     .map((tool) => {
       const toolSlug = tool.function.name;
+      const path = seg(toolSlug.startsWith(prefix) ? toolSlug.slice(prefix.length) : toolSlug);
+      const description = String(tool.function.description || toolSlug);
       return {
-        path: seg(toolSlug.startsWith(prefix) ? toolSlug.slice(prefix.length) : toolSlug),
+        path,
         name: toolSlug,
-        description: String(tool.function.description || toolSlug),
+        description,
         inputSchema: normalizeJsonSchema(tool.function.parameters),
         outputSchema: null,
-        // The OpenAI wrapper does not retain Composio tool annotations. Default
-        // to write so policy evaluation fails closed for unknown mutations.
-        risk: 'write' as Risk,
+        // The OpenAI wrapper does not retain Composio tool annotations. The
+        // reviewed classifier decides; anything it cannot prove a read stays
+        // write, so policy evaluation fails closed (action-risk.ts).
+        risk: unannotatedActionRisk('composio', { path, description, risk: 'write' }),
         binding: { kind: 'composio', toolkit, toolSlug } as ActionBinding,
       };
     });

@@ -1,10 +1,10 @@
 /**
  * Kortix-native PTY client — the daemon `/kortix/pty` endpoints
  * (routes/pty.ts in kortix-sandbox-agent-server), owned by the SDK.
- * Independent of whatever agent runtime (OpenCode today) is running in the
+ * Independent of whatever agent runtime is running in the
  * sandbox — a raw terminal shouldn't go down with the agent.
  *
- * Response shape matches OpenCode's own `Pty` entity 1:1 (id/title/command/
+ * Response shape matches the old OpenCode `Pty` entity 1:1 (id/title/command/
  * args/cwd/status/pid/exitCode), so this is a drop-in swap for callers
  * already built against that contract.
  *
@@ -12,8 +12,9 @@
  * `triggers.ts`) rather than reading the module-global "active runtime" —
  * a caller keyed to a specific sandbox instance must talk to THAT instance.
  */
-import { authenticatedFetch, getAuthToken } from '../http/auth';
+import { authorizeSandboxWebSocket, type SandboxWebSocketTarget } from '../session/preview-auth';
 import { stripTrailingSlashes } from '../../platform/strings';
+import { sandboxBaseUrl, sandboxRequest } from './sandbox-request';
 
 export interface KortixPty {
   id: string;
@@ -24,71 +25,69 @@ export interface KortixPty {
   status: 'running' | 'exited';
   pid: number;
   exitCode?: number;
-}
-
-async function ptyErrorMessage(res: Response, fallback: string): Promise<string> {
-  const body = await res.json().catch(() => ({}) as { error?: string; message?: string });
-  return body?.error || body?.message || res.statusText || fallback;
-}
-
-function requireBaseUrl(baseUrl: string): string {
-  if (!baseUrl) {
-    throw new Error('[kortix-pty] Server URL not ready — sandbox is still loading');
-  }
-  return stripTrailingSlashes(baseUrl);
+  /** The terminal's incarnation. Absent from a daemon that does not list `terminal.resume`. */
+  epoch?: string;
 }
 
 /** List running/exited terminals. Daemon `GET /kortix/pty`. */
-export async function listKortixPty(baseUrl: string): Promise<KortixPty[]> {
-  const url = requireBaseUrl(baseUrl);
-  const res = await authenticatedFetch(`${url}/kortix/pty`);
-  if (!res.ok) throw new Error(await ptyErrorMessage(res, 'Failed to list terminals'));
-  return res.json();
+export function listKortixPty(baseUrl: string): Promise<KortixPty[]> {
+  return sandboxRequest<KortixPty[]>(baseUrl, '/kortix/pty', undefined, {
+    errorFallback: 'Failed to list terminals',
+  });
 }
 
 /** Spawn a new terminal. Daemon `POST /kortix/pty`. */
-export async function createKortixPty(
+export function createKortixPty(
   baseUrl: string,
-  body?: { command?: string; args?: string[]; cwd?: string; title?: string; env?: Record<string, string> },
+  body?: {
+    command?: string;
+    args?: string[];
+    cwd?: string;
+    title?: string;
+    env?: Record<string, string>;
+    /** `false` starts the terminal with input echo off. */
+    echo?: boolean;
+  },
 ): Promise<KortixPty> {
-  const url = requireBaseUrl(baseUrl);
-  const res = await authenticatedFetch(`${url}/kortix/pty`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body ?? {}),
-  });
-  if (!res.ok) throw new Error(await ptyErrorMessage(res, 'Failed to create terminal'));
-  return res.json();
+  return sandboxRequest<KortixPty>(
+    baseUrl,
+    '/kortix/pty',
+    { method: 'POST', body: JSON.stringify(body ?? {}) },
+    { errorFallback: 'Failed to create terminal' },
+  );
 }
 
 /** Rename/resize a terminal. Daemon `PATCH /kortix/pty/:id`. */
-export async function updateKortixPty(
+export function updateKortixPty(
   baseUrl: string,
   ptyId: string,
   body: { title?: string; size?: { rows: number; cols: number } },
 ): Promise<KortixPty> {
-  const url = requireBaseUrl(baseUrl);
-  const res = await authenticatedFetch(`${url}/kortix/pty/${encodeURIComponent(ptyId)}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(await ptyErrorMessage(res, 'Failed to update terminal'));
-  return res.json();
+  return sandboxRequest<KortixPty>(
+    baseUrl,
+    `/kortix/pty/${encodeURIComponent(ptyId)}`,
+    { method: 'PATCH', body: JSON.stringify(body) },
+    { errorFallback: 'Failed to update terminal' },
+  );
 }
 
 /** Kill + remove a terminal. Daemon `DELETE /kortix/pty/:id`. */
-export async function removeKortixPty(baseUrl: string, ptyId: string): Promise<void> {
-  const url = requireBaseUrl(baseUrl);
-  const res = await authenticatedFetch(`${url}/kortix/pty/${encodeURIComponent(ptyId)}`, { method: 'DELETE' });
-  if (!res.ok) throw new Error(await ptyErrorMessage(res, 'Failed to remove terminal'));
+export function removeKortixPty(baseUrl: string, ptyId: string): Promise<void> {
+  return sandboxRequest<void>(
+    baseUrl,
+    `/kortix/pty/${encodeURIComponent(ptyId)}`,
+    { method: 'DELETE' },
+    { errorFallback: 'Failed to remove terminal' },
+  );
 }
 
 /**
- * WebSocket URL for a terminal's live stream — same http→ws conversion,
- * mixed-content upgrade, and `?token=` query auth (WebSocket can't set
- * custom headers) the OpenCode-backed terminal used, just pointed at
- * `/kortix/pty` instead of OpenCode's `/pty`.
+ * What to dial for a terminal's live stream: the URL (same http→ws conversion
+ * and mixed-content upgrade the OpenCode-backed terminal used, pointed at
+ * `/kortix/pty`) and the subprotocols that carry a single-use ticket
+ * (`authorizeSandboxWebSocket`). The URL carries no credential (CASA ADA
+ * 2.1.1). Dial `new WebSocket(target.url, target.protocols)`, and resolve it
+ * once per dial: a ticket opens one socket.
  *
  * `opts.wake` marks the attach as USER-INITIATED (the panel opened, or a person
  * pressed a control). A parked sandbox refuses the upgrade with 503, which the
@@ -100,37 +99,46 @@ export async function removeKortixPty(baseUrl: string, ptyId: string): Promise<v
  * marker on its retries until the attach opens, and drops it after that. A
  * socket that later drops because the box parked must not resurrect it.
  */
-export async function getKortixPtyWebSocketUrl(
+export async function getKortixPtyWebSocket(
   ptyId: string,
   baseUrl: string,
   opts?: { wake?: boolean },
+): Promise<SandboxWebSocketTarget> {
+  const connectUrl = `${ptySocketBase(baseUrl)}/kortix/pty/${encodeURIComponent(ptyId)}/connect`;
+  return authorizeSandboxWebSocket(opts?.wake ? `${connectUrl}?wake=1` : connectUrl);
+}
+
+/**
+ * @deprecated Use `getKortixPtyWebSocket(ptyId, baseUrl, opts)` and dial
+ * `new WebSocket(target.url, target.protocols)`. The API refuses every
+ * credential in a WebSocket URL with 426 (CASA ADA 2.1.1), so this name
+ * rejects. Kept permanently.
+ */
+export async function getKortixPtyWebSocketUrl(
+  _ptyId: string,
+  _baseUrl: string,
+  _opts?: { wake?: boolean },
 ): Promise<string> {
-  const base = requireBaseUrl(baseUrl);
-  const wsBase = (() => {
-    try {
-      const parsed = new URL(base);
-      if (parsed.protocol === 'https:') parsed.protocol = 'wss:';
-      else if (parsed.protocol === 'http:') parsed.protocol = 'ws:';
-      // Browsers block ws:// from an https page (mixed content) — force wss:
-      // in that case rather than fail a deployment-only combination.
-      if (typeof window !== 'undefined' && window.location.protocol === 'https:' && parsed.protocol === 'ws:') {
-        parsed.protocol = 'wss:';
-      }
-      return stripTrailingSlashes(parsed.toString());
-    } catch {
-      return base.replace('https://', 'wss://').replace('http://', 'ws://');
+  throw new Error(
+    'getKortixPtyWebSocketUrl: the Kortix API refuses a credential in a WebSocket URL. ' +
+      'Use getKortixPtyWebSocket(ptyId, baseUrl) and dial new WebSocket(target.url, target.protocols).',
+  );
+}
+
+/** The `ws:`/`wss:` base of a runtime URL; `wss:` on an https page, which blocks `ws:` as mixed content. */
+function ptySocketBase(baseUrl: string): string {
+  const base = sandboxBaseUrl(baseUrl);
+  try {
+    const parsed = new URL(base);
+    if (parsed.protocol === 'https:') parsed.protocol = 'wss:';
+    else if (parsed.protocol === 'http:') parsed.protocol = 'ws:';
+    if (typeof window !== 'undefined' && window.location.protocol === 'https:' && parsed.protocol === 'ws:') {
+      parsed.protocol = 'wss:';
     }
-  })();
-  const connectUrl = `${wsBase}/kortix/pty/${encodeURIComponent(ptyId)}/connect`;
-  const params = new URLSearchParams();
-  // Browser WebSocket API doesn't support custom headers, so inject the auth
-  // token as a query param for the daemon (via the backend proxy) to check.
-  const token = await getAuthToken();
-  if (token) params.set('token', token);
-  if (opts?.wake) params.set('wake', '1');
-  const query = params.toString();
-  if (!query) return connectUrl;
-  return `${connectUrl}${connectUrl.includes('?') ? '&' : '?'}${query}`;
+    return stripTrailingSlashes(parsed.toString());
+  } catch {
+    return base.replace('https://', 'wss://').replace('http://', 'ws://');
+  }
 }
 
 // ── Attach-side rules, shared by every host that owns a PTY socket ─────────

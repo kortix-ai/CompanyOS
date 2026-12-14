@@ -1,3 +1,4 @@
+import { showsMarketingLink } from '@/lib/config';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,7 +19,9 @@ import {
 import { resetAiIndexRateLimitsForTests } from '@/lib/seo/rate-limit';
 import { markdownResponse } from '@/lib/seo/response';
 import { renderRobotsTxt } from '@/lib/seo/robots';
+import { SETUP_PROMPT } from '@kortix/shared/setup-guide';
 import { CANONICAL_ORIGIN } from '@kortix/ui/internal/lib/site-metadata';
+import { STORIES, storyPath } from '@/features/marketing/stories/registry';
 
 const originalUseCases = process.env.NEXT_PUBLIC_USE_CASES_ENABLED;
 const UNRESOLVED_MDX_COMPONENT =
@@ -35,6 +38,7 @@ function expectCleanAgentMarkdown(markdown: string, label: string): void {
   expect(prose, label).not.toMatch(/^\s*(?:import|export)\s/m);
   expect(prose, label).not.toMatch(UNRESOLVED_MDX_COMPONENT);
   expect(prose, label).not.toMatch(LINE_START_UNRESOLVED_JSX);
+  expect(prose, label).not.toContain('{/*');
 }
 
 beforeEach(() => {
@@ -48,6 +52,20 @@ afterEach(() => {
 });
 
 describe('public SEO/AEO content coverage', () => {
+  test('removed use cases have no public records, sitemap entries or Markdown twins', () => {
+    const records = getPublicContentRecords({ includeUseCases: true });
+    const urls = sitemap().map((entry) => new URL(entry.url).pathname);
+    for (const slug of ['phishing-triage', 'compliance-monitoring']) {
+      expect(records.some((record) => record.htmlPath === `/use-cases/${slug}`)).toBe(false);
+      expect(urls).not.toContain(`/use-cases/${slug}`);
+      expect(urls).not.toContain(`/markdown/use-cases/${slug}.md`);
+      expect(resolvePublicMarkdown(['use-cases', `${slug}.md`])).toBeNull();
+    }
+    for (const slug of ['access-requests', 'employee-offboarding']) {
+      expect(records.some((record) => record.htmlPath === `/use-cases/${slug}`)).toBe(true);
+    }
+  });
+
   test('leaves blog posts to the blog app and points crawlers at its indexes', () => {
     // The blog is its own app served at /blog (next.config.ts rewrite), with
     // its own sitemap, llms.txt and Markdown twins. None of it is listed here.
@@ -135,12 +153,13 @@ describe('public SEO/AEO content coverage', () => {
   });
 
   test('renders MDX source documents as clean agent-readable Markdown', () => {
-    const resolved = resolvePublicMarkdown(['docs', 'index.md']);
+    const resolved = resolvePublicMarkdown(['docs', 'guide.md']);
     expect(resolved?.markdown).toContain(
-      'Install the CLI, run a session, and merge your first change request',
+      'What each part of Kortix CompanyOS does',
     );
-    expect(resolved?.markdown).toContain('- [Quickstart](/docs/quickstart)');
-    expectCleanAgentMarkdown(resolved!.markdown, '/markdown/docs/index.md');
+    // The developer reference is its own page, apart from the Guide.
+    expect(resolvePublicMarkdown(['docs', 'developers.md'])?.markdown).toContain('## Quickstart');
+    expectCleanAgentMarkdown(resolved!.markdown, '/markdown/docs/guide.md');
 
     const mdx = `---
 title: Sample
@@ -156,6 +175,9 @@ Do not drop this meaningful content.
   <Stat value="3 systems" label="One agent" />
 </StatGrid>
 
+{/* generated:sample:start */}
+Keep the line {/* VERIFY: an editor note */} without the note.
+
 <Tabs>
 <Tab title="Claude Code">
 Run the add command.
@@ -168,6 +190,7 @@ Run the add command.
     expect(markdown).toContain('> Figure: A truthful diagram');
     expect(markdown).toContain('- **3 systems:** One agent');
     expect(markdown).toContain('**Claude Code**\nRun the add command.');
+    expect(markdown).toContain('Keep the line without the note.');
     expectCleanAgentMarkdown(markdown, 'fixture');
   });
 
@@ -234,6 +257,23 @@ Run the install script.
     expectCleanAgentMarkdown(markdown, 'fixture');
   });
 
+  test('renders the setup prompt tag as the prompt from @kortix/shared', () => {
+    const markdown = renderPlainMarkdownFromMdx(`---
+title: Sample
+---
+
+Paste this into your coding agent:
+
+<SetupPrompt />
+
+<SetupPrompt description="Paste it into Codex." />
+`);
+    const block = `\`\`\`text\n${SETUP_PROMPT}\n\`\`\``;
+    expect(markdown.split(block)).toHaveLength(3);
+    expect(markdown).not.toContain('<SetupPrompt');
+    expectCleanAgentMarkdown(markdown, 'fixture');
+  });
+
   test('all public Markdown outputs contain no unresolved MDX module syntax or JSX', () => {
     const records = getPublicContentRecords({ includeUseCases: true }).filter(
       (record) => record.markdownPath,
@@ -253,9 +293,18 @@ Run the install script.
     const urls = new Set(sitemap().map((entry) => entry.url));
     const records = getPublicContentRecords({ includeUseCases: true });
     for (const record of records) {
-      expect(urls.has(absoluteUrl(record.htmlPath))).toBe(true);
-      if (record.markdownPath) expect(urls.has(absoluteUrl(record.markdownPath))).toBe(true);
+      // /services stays out while SERVICES_PAGES_ENABLED is off; /case-studies is always in.
+      const listed = showsMarketingLink(record.htmlPath);
+      expect(urls.has(absoluteUrl(record.htmlPath))).toBe(listed);
+      if (record.markdownPath) expect(urls.has(absoluteUrl(record.markdownPath))).toBe(listed);
     }
+    expect(showsMarketingLink('/services')).toBe(false);
+    expect(urls.has(absoluteUrl('/case-studies'))).toBe(true);
+    // The public pages that are not content records: two pages, the stories index and every scroll story.
+    expect(urls.has(absoluteUrl('/a1o'))).toBe(true);
+    expect(urls.has(absoluteUrl('/changelog/releases'))).toBe(true);
+    expect(urls.has(absoluteUrl('/stories'))).toBe(true);
+    for (const story of STORIES) expect(urls.has(absoluteUrl(storyPath(story.slug)))).toBe(true);
     expect(
       [...urls].every((url) => url.startsWith(CANONICAL_ORIGIN) && !url.includes('www.')),
     ).toBe(true);
@@ -378,6 +427,21 @@ describe('bounded public agent index', () => {
     const types = new Set((unfilteredBody.data as any[]).map((item) => item.type));
     expect(types.has('docs')).toBe(true);
     expect(types.has('marketing')).toBe(true);
+  });
+
+  test('a limit that is not a whole decimal number answers 400; an empty one is the default (KRTX-3261)', async () => {
+    for (const [index, limit] of ['1e3', '1%20', '25.5', '0', '-1', '0x10', '%2B5'].entries()) {
+      const response = getAgentIndex(
+        new Request(`https://kortix.com/api/ai?limit=${limit}`, { headers: { 'x-real-ip': `192.0.2.${40 + index}` } }),
+      );
+      expect({ limit, status: response.status }).toEqual({ limit, status: 400 });
+      expect(((await response.json()) as any).error).toBe('invalid_limit');
+    }
+    const empty = getAgentIndex(new Request('https://kortix.com/api/ai?limit=', { headers: { 'x-real-ip': '192.0.2.60' } }));
+    expect(empty.status).toBe(200);
+    expect(((await empty.json()) as any).pagination.limit).toBe(25);
+    const capped = getAgentIndex(new Request('https://kortix.com/api/ai?limit=999', { headers: { 'x-real-ip': '192.0.2.61' } }));
+    expect(((await capped.json()) as any).pagination.limit).toBe(50);
   });
 
   test('rejects malformed pagination and enforces the documented rate limit', async () => {

@@ -1,20 +1,37 @@
 /** Who is calling: resolve the connector principal from a token or a project path, and the admin/reader/manager authorization checks. */
-import { connectors, projectSessions } from '@kortix/db';
-import { and, eq } from 'drizzle-orm';
+import { joinAgentConnectorAccess } from './agent-access';
+import { accountTokens, connectors, projectSessions, readStoredAgentGrant } from '@kortix/db';
+import type { AgentGrant } from '@kortix/db';
+import { CHANNEL_PLATFORM_IDS } from '@kortix/shared/channel-descriptors';
+import { and, eq, isNull } from 'drizzle-orm';
 import { reconcileStoredSessionAgentGrant } from '../projects/lib/session-token-grant';
 import { canonicalConnectorAlias } from '../projects/lib/session-connector-bindings';
-import { validateAccountToken } from '../repositories/account-tokens';
+import { sessionWithheldCapabilities } from './kortix-agent/agent-capabilities-db';
+import {
+  type AccountTokenValidationResult,
+  findRemintedSessionTokenId,
+  validateAccountToken,
+  validateAccountTokenByIdForHeldRun,
+} from '../repositories/account-tokens';
+import { accountMemberRow } from '../iam/membership-read';
+import { isServiceAccountActive } from '../repositories/service-accounts';
 import { db } from '../shared/db';
 import { tokenAgentPrincipalScope } from '../projects/lib/personal-resources';
+import type { CallPolicySet } from './gateway';
+import type { HeldCallInput } from './held-call-store';
+import { callPolicySetOf, principalMayUseConnector } from './principal-access';
 import type { ConnectorPrincipal } from './router-contract';
 import { resolveShareSubject } from './share';
 import { channelPlatform } from './db-deps-rows';
+import { accountKeyOfWorkspace } from '../workspaces/rows';
 
 // The request authorizers (`resolvePrincipal`, `resolveProjectPrincipal`,
-// `resolveAdmin`, `resolveConnectionsManager`, `resolveSecretBindingAdmin`,
-// `resolveReader`, `resolveSecretReader`) read the Hono request, so they live in
+// `resolveAdmin`, `resolveConnectionsManager`, `resolveAccountHolder`,
+// `sessionVisibleTo`, `resolveSecretBindingAdmin`, `resolveReader`,
+// `resolveSecretReader`) read the Hono request, so they live in
 // `http-principal.ts`. Re-exported here so every importer keeps working.
 export {
+  resolveAccountHolder,
   resolveAdmin,
   resolveConnectionsManager,
   resolvePrincipal,
@@ -22,6 +39,7 @@ export {
   resolveReader,
   resolveSecretBindingAdmin,
   resolveSecretReader,
+  sessionVisibleTo,
 } from './http-principal';
 
 export function resolveTokenBoundSessionId(
@@ -46,25 +64,84 @@ export function projectSessionIdForProjectPrincipal(
   return tokenProjectId ? (contextualSessionId ?? null) : null;
 }
 
+/** `project_sessions.metadata.source` values that name a channel platform. */
+const CHANNEL_SOURCES: ReadonlySet<string> = new Set(CHANNEL_PLATFORM_IDS);
+
+/** Sessions a spawn line reaches up at most: above the subagent depth cap (kortixd, 2 by default). */
+const CHANNEL_INHERIT_MAX_HOPS = 4;
+
 /**
- * The channel connector(s) that CREATED a session, resolved from the session's
- * own `metadata.source` and the project's channel connector rows — never from
- * the request. See `principalMayUseConnector` for why they stay reachable
- * under any grant.
+ * The connector reach a session inherits down its spawn line, resolved from
+ * `metadata.source`, the ancestors' rows and their stored token grants — never
+ * from the request. See `principalMayUseConnector` for why they stay
+ * reachable: a spawned session (an inline colleague, a built-in, a fork, a
+ * named agent: kortixd `cloud-subagent.ts`) exists to do its parent's work
+ * with the tools the parent handed it, so it reaches what the line above it
+ * reached (KRTX-4643) — the channel that created any session on the line, and
+ * every ancestor's stored grant, nearest parent first.
  */
-export async function sessionChannelConnectorSlugs(
+interface SessionConnectorLineage {
+  /** Canonical slugs of the channel connector(s) that created the session or
+   *  the nearest ancestor on its spawn line. */
+  channelSlugs: string[];
+  /** The stored agent grant of every ancestor WITH an active token, nearest
+   *  parent first. The session's own grant is not here — the caller's
+   *  principal already carries it. An ancestor whose token is gone (revoked,
+   *  deleted session) is absent: no grant, never "no restriction". */
+  ancestorGrants: AgentGrant[];
+}
+
+/**
+ * Walk the spawn line nearest-first: the session's own channel source ends it
+ * (a channel-created session is the root of a delegation line in practice);
+ * every other ancestor contributes its stored grant. `principalMayUseConnector`
+ * uses only the entries of the caller's own agent: a child that runs as a
+ * different named agent holds its own access (KRTX-4643).
+ *
+ * A parent edge is followed only when the row's server-managed
+ * `spawned_by_session` equals its `parent_session_id` — the rule
+ * `subagent-notice.ts` `noticeParentOf` already applies. The parent COLUMN is
+ * client-settable (`POST /sessions` body `parent_session_id`); the spawn link
+ * is written only by the server from the caller's session-bound token
+ * (`SERVER_MANAGED_SESSION_METADATA_KEYS`). Without this, a member could point
+ * a row at any project-visible session and inherit its reach.
+ */
+export async function sessionConnectorLineage(
   projectId: string,
   sessionId: string | null,
-): Promise<string[]> {
-  if (!sessionId) return [];
+): Promise<SessionConnectorLineage> {
+  if (!sessionId) return { channelSlugs: [], ancestorGrants: [] };
   try {
-    const [session] = await db
-      .select({ metadata: projectSessions.metadata })
-      .from(projectSessions)
-      .where(and(eq(projectSessions.sessionId, sessionId), eq(projectSessions.projectId, projectId)))
-      .limit(1);
-    const source = (session?.metadata as { source?: unknown } | null)?.source;
-    if (typeof source !== 'string' || !CHANNEL_SOURCES.has(source)) return [];
+    let channelPlatformName: string | null = null;
+    const ancestorGrants: AgentGrant[] = [];
+    let id: string | null = sessionId;
+    for (let hop = 0; id && hop <= CHANNEL_INHERIT_MAX_HOPS; hop += 1) {
+      const [row] = await db
+        .select({
+          metadata: projectSessions.metadata,
+          parentSessionId: projectSessions.parentSessionId,
+        })
+        .from(projectSessions)
+        .where(and(eq(projectSessions.sessionId, id), eq(projectSessions.projectId, projectId)))
+        .limit(1);
+      if (!row) break;
+      if (hop > 0) {
+        const grant = await storedSessionGrant(id);
+        // No active token row means the ancestor's reach is unknown, not
+        // unlimited: a null entry would widen the delegate to every connector.
+        if (grant) ancestorGrants.push(grant);
+      }
+      const source = (row.metadata as { source?: unknown } | null)?.source;
+      if (typeof source === 'string' && CHANNEL_SOURCES.has(source)) {
+        channelPlatformName = source;
+        break;
+      }
+      // Follow only an edge the server wrote (see the interface doc).
+      const spawnedBy = (row.metadata as { spawned_by_session?: unknown } | null)?.spawned_by_session;
+      if (!row.parentSessionId || spawnedBy !== row.parentSessionId) break;
+      id = row.parentSessionId;
+    }
+    if (!channelPlatformName) return { channelSlugs: [], ancestorGrants };
     const rows = await db
       .select({ slug: connectors.slug, config: connectors.config, providerType: connectors.providerType })
       .from(connectors)
@@ -75,21 +152,38 @@ export async function sessionChannelConnectorSlugs(
           eq(connectors.enabled, true),
         ),
       );
-    return rows
-      .filter((row) => channelPlatform(row.config) === source)
-      .map((row) => canonicalConnectorAlias(row.slug));
+    return {
+      channelSlugs: rows
+        .filter((row) => channelPlatform(row.config) === channelPlatformName)
+        .map((row) => canonicalConnectorAlias(row.slug)),
+      ancestorGrants,
+    };
   } catch (err) {
-    console.warn('[connectors] could not resolve the session channel connector', {
+    console.warn('[connectors] could not resolve the session connector lineage', {
       projectId,
       sessionId,
       error: err instanceof Error ? err.message : String(err),
     });
-    return [];
+    return { channelSlugs: [], ancestorGrants: [] };
   }
 }
 
-/** `project_sessions.metadata.source` values that name a channel platform. */
-const CHANNEL_SOURCES: ReadonlySet<string> = new Set(['slack', 'teams', 'email', 'telegram']);
+/** The active, unrevoked token grant of one session, or null: a read failure
+ *  grants nothing (fail closed for the ancestor), a revoked token stays dead. */
+async function storedSessionGrant(sessionId: string): Promise<AgentGrant | null> {
+  const [token] = await db
+    .select({ agentGrant: accountTokens.agentGrant })
+    .from(accountTokens)
+    .where(
+      and(
+        eq(accountTokens.sessionId, sessionId),
+        eq(accountTokens.status, 'active'),
+        isNull(accountTokens.revokedAt),
+      ),
+    )
+    .limit(1);
+  return readStoredAgentGrant(token?.agentGrant);
+}
 
 /**
  * The connector principal a bearer token names, or null when there is no
@@ -109,7 +203,7 @@ export async function resolveTokenPrincipal(
     requestedSessionId,
   );
   if (!sessionIdentity.ok) return null;
-  const [agentGrant, channelConnectorSlugs] = await Promise.all([
+  const [reconciled, lineage, withheldCapabilities] = await Promise.all([
     sessionIdentity.sessionId
       ? reconcileStoredSessionAgentGrant({
           projectId: result.projectId,
@@ -120,8 +214,11 @@ export async function resolveTokenPrincipal(
           storedGrant: result.agentGrant ?? null,
         })
       : Promise.resolve(result.agentGrant ?? null),
-    sessionChannelConnectorSlugs(result.projectId, sessionIdentity.sessionId),
+    sessionConnectorLineage(result.projectId, sessionIdentity.sessionId),
+    // Bots v1: a capability this session's agent chain is not given (agent_profiles.capabilities).
+    sessionIdentity.sessionId ? sessionWithheldCapabilities(result.projectId, sessionIdentity.sessionId) : Promise.resolve([]),
   ]);
+  const { agentGrant, ancestorGrants } = await joinAgentConnectorAccess(result.projectId, reconciled, lineage.ancestorGrants);
   return {
     userId: result.userId,
     accountId: result.accountId,
@@ -130,12 +227,152 @@ export async function resolveTokenPrincipal(
     tokenId: result.tokenId ?? null,
     subject: await resolveShareSubject(result.userId),
     agentGrant,
-    channelConnectorSlugs,
+    channelConnectorSlugs: lineage.channelSlugs,
+    inheritedGrants: ancestorGrants,
+    withheldCapabilities,
     agentPrincipal: await tokenAgentPrincipalScope({
       projectId: result.projectId,
       tokenId: result.tokenId ?? null,
       agentGrant,
       onBehalfOfUserId: result.onBehalfOfUserId ?? null,
+      userId: result.userId,
     }),
   };
+}
+
+/** Why an approved held call does not run as its caller. Expected outcomes, never thrown. */
+export type HeldPrincipalRefusal =
+  /** No live token for the caller (revoked, expired, deleted session, offboarded member), or the call had none. */
+  | 'caller_revoked'
+  /** The token row no longer names the caller, project or session the call was held for. */
+  | 'caller_mismatch'
+  /** The agent grant no longer allows the connector, or never did at gate time. */
+  | 'grant_narrowed'
+  /** The agent-principal mode, agent or on-behalf-of user changed since the gate. */
+  | 'principal_mode_changed';
+
+export type HeldPrincipalResult =
+  | { ok: true; principal: ConnectorPrincipal; policySet: CallPolicySet | null }
+  | { ok: false; reason: HeldPrincipalRefusal };
+
+/**
+ * The caller of a held call, rebuilt at run time from the decrypted held input
+ * without the raw token. The authority is the smaller of the gate-time snapshot
+ * and the current state: a shrunk grant refuses, a grown grant does not widen.
+ * The sandbox-lease check is the only token check it skips. A stopped box is
+ * the normal state hours after a hold.
+ *
+ * The account comes from the token row, never from the snapshot: a project
+ * transfer rewrites it. Only a project-scoped token is supported. A call held
+ * from a JWT or an unscoped PAT has no server-side credential to re-check and
+ * refuses `caller_revoked`.
+ *
+ * Throws only for a transient error (DB, manifest read without a stored grant).
+ */
+export async function rebuildHeldCallPrincipal(held: HeldCallInput): Promise<HeldPrincipalResult> {
+  if (!held.acting_token_id) return { ok: false, reason: 'caller_revoked' };
+  const token = await liveHeldRunToken(held);
+  if (!token) return { ok: false, reason: 'caller_revoked' };
+  if (
+    token.userId !== held.user_id ||
+    token.projectId !== held.project_id ||
+    (token.sessionId ?? null) !== held.session_id
+  ) {
+    return { ok: false, reason: 'caller_mismatch' };
+  }
+  const accountId = token.accountId!;
+  const projectId = held.project_id;
+  const userId = held.user_id;
+  const sessionId = held.session_id;
+
+  const [projectAccountId, [member], serviceAccountActive] = await Promise.all([
+    accountKeyOfWorkspace(projectId),
+    accountMemberRow(accountId, userId),
+    isServiceAccountActive(accountId, userId),
+  ]);
+  if (!projectAccountId || projectAccountId !== accountId) return { ok: false, reason: 'caller_mismatch' };
+  // The caller must still exist in the account: a human as a member, a service
+  // account (a trigger session re-minted from `created_by`) as active.
+  // Offboarding revokes the tokens and only logs a failure; this read closes
+  // that gap for a held run.
+  if (!member && !serviceAccountActive) return { ok: false, reason: 'caller_revoked' };
+
+  const [reconciled, lineage, withheldCapabilities] = await Promise.all([
+    sessionId
+      ? reconcileStoredSessionAgentGrant({ projectId, sessionId, storedGrant: token.agentGrant ?? null })
+      : Promise.resolve(token.agentGrant ?? null),
+    sessionConnectorLineage(projectId, sessionId),
+    sessionId ? sessionWithheldCapabilities(projectId, sessionId) : Promise.resolve([]),
+  ]);
+  const { agentGrant, ancestorGrants } = await joinAgentConnectorAccess(projectId, reconciled, lineage.ancestorGrants);
+  const slug = canonicalConnectorAlias(held.connector_slug);
+  if (
+    !principalMayUseConnector({ agentGrant: held.agent_grant, channelConnectorSlugs: lineage.channelSlugs, inheritedGrants: ancestorGrants, withheldCapabilities }, slug) ||
+    !principalMayUseConnector({ agentGrant, channelConnectorSlugs: lineage.channelSlugs, inheritedGrants: ancestorGrants, withheldCapabilities }, slug)
+  ) {
+    return { ok: false, reason: 'grant_narrowed' };
+  }
+
+  const agentPrincipal = await tokenAgentPrincipalScope({
+    projectId,
+    tokenId: token.tokenId,
+    agentGrant,
+    onBehalfOfUserId: token.onBehalfOfUserId ?? null,
+    userId: token.userId,
+  });
+  if (!sameAgentPrincipal(held.agent_principal, agentPrincipal)) {
+    return { ok: false, reason: 'principal_mode_changed' };
+  }
+
+  const principal: ConnectorPrincipal = {
+    userId,
+    accountId,
+    projectId,
+    sessionId,
+    tokenId: token.tokenId ?? null,
+    subject: await resolveShareSubject(userId),
+    agentGrant,
+    channelConnectorSlugs: lineage.channelSlugs,
+    inheritedGrants: ancestorGrants,
+    // Bots v1: a capability this session's agent is not given (agent_profiles.capabilities).
+    withheldCapabilities,
+    agentPrincipal,
+    requestedConnectorAccount: held.connection_id,
+  };
+  return { ok: true, principal, policySet: callPolicySetOf(principal, held.connector_slug) };
+}
+
+/**
+ * The held token when it is live, else the same-identity token that re-minted
+ * it (a removed sandbox revokes the session token; the next start mints a new
+ * one). Null when neither is live. Throws on a validation error that is not a
+ * dead credential.
+ */
+async function liveHeldRunToken(held: HeldCallInput): Promise<AccountTokenValidationResult | null> {
+  const first = await validHeldRunToken(held.acting_token_id!);
+  if (first) return first;
+  if (!held.session_id) return null;
+  const remintedId = await findRemintedSessionTokenId(held.acting_token_id!);
+  return remintedId ? validHeldRunToken(remintedId) : null;
+}
+
+async function validHeldRunToken(tokenId: string): Promise<AccountTokenValidationResult | null> {
+  const result = await validateAccountTokenByIdForHeldRun(tokenId);
+  if (result.isValid && result.userId && result.accountId && result.projectId) return result;
+  if (result.isValid || result.credentialDead) return null;
+  throw new Error(`held-call token check failed: ${result.error ?? 'unknown'}`);
+}
+
+/**
+ * The agent-principal scope must be the one the call was held under: the same
+ * mode and the same agent. The on-behalf-of user may only stay or clear, never
+ * become another person.
+ */
+function sameAgentPrincipal(
+  snapshot: HeldCallInput['agent_principal'],
+  current: { onBehalfOfUserId: string | null; agentId: string | null } | null,
+): boolean {
+  if (!snapshot || !current) return !snapshot && !current;
+  if ((snapshot.agentId ?? null) !== current.agentId) return false;
+  return current.onBehalfOfUserId === null || current.onBehalfOfUserId === snapshot.onBehalfOfUserId;
 }

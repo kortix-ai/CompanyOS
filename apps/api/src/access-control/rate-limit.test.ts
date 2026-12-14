@@ -3,7 +3,16 @@ import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 const submissions: Array<Record<string, unknown>> = [];
 mock.module('../config', () => ({ config: {} }));
 mock.module('../shared/db', () => ({
-  db: { insert: () => ({ values: async (row: Record<string, unknown>) => { submissions.push(row); } }) },
+  withDbTransaction: <T,>(action: () => Promise<T>): Promise<T> => action(),
+  db: {
+    insert: () => ({
+      values: (row: Record<string, unknown>) => ({
+        onConflictDoNothing: async () => {
+          submissions.push(row);
+        },
+      }),
+    }),
+  },
 }));
 mock.module('../shared/audit', () => ({ recordAuditEvent: async () => {} }));
 mock.module('../repositories/sso', () => ({ ssoEnforcedForEmail: async () => null }));
@@ -44,7 +53,8 @@ test('a burst stops at 60 writes, ignores forged prefixes, and refills after a m
   expect(denied.status).toBe(429);
   expect(denied.headers.get('X-RateLimit-Limit')).toBe('60');
   expect(denied.headers.get('X-RateLimit-Remaining')).toBe('0');
-  expect(denied.headers.get('Retry-After')).toBe('60');
+  // 60 per minute returns a token every second (KRTX-3408).
+  expect(denied.headers.get('Retry-After')).toBe('1');
   expect(await denied.json()).toMatchObject({ error: 'rate_limit_exceeded' });
   expect(submissions).toHaveLength(60);
   expect((await submit('192.0.2.2')).status).toBe(200);

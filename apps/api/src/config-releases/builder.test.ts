@@ -12,9 +12,10 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { refreshMirror } from '../projects/git/mirror';
 import type { GitBackedProject } from '../projects/git/types';
-import { buildPlatformMetaOpenCodeConfig } from '../projects/lib/platform-meta-agent';
+import { buildMyKortixConfig } from '../projects/lib/my-kortix-agent';
 import {
   __clearConfigReleaseCachesForTests,
+  archiveQueryVariant,
   buildConfigArchive,
   buildConfigRelease,
   ConfigArchiveTooLargeError,
@@ -23,7 +24,9 @@ import {
   listConfigFiles,
   storeConfigArchive,
   toDescriptor,
+  volumeArchiveRoute,
 } from './builder';
+import { serveConfigArchive } from './serve-archive';
 import { configArchiveKey } from './store';
 import { MemoryConfigArchiveStore } from './__tests__/fakes';
 
@@ -58,20 +61,24 @@ function commit(files: Record<string, string | Buffer>, message: string): string
 
 const MANIFEST = (description: string) =>
   [
-    'kortix_version: 2',
     'project:',
     '  name: builder-test',
     'default_agent: kortix',
     'agents:',
     '  kortix:',
+    '    mode: primary',
+    '    prompt_file: agents/kortix.md',
+    '    tools: all',
     // `skills` is manifest governance: it changes the compiled config.
     `    skills: ${description === 'second' ? 'none' : 'all'}`,
     '  reviewer:',
     '    description: reviews',
+    '    prompt_file: agents/reviewer.md',
+    '    tools: all',
     '',
   ].join('\n');
 
-const AGENT = '---\ndescription: main agent\nmode: primary\n---\nYou are the main agent.\n';
+const AGENT = 'You are the main agent.\n';
 
 /** Extract a tar.gz with the system tar and return the directory. */
 function extract(archive: Buffer): string {
@@ -133,11 +140,10 @@ function seed(): string {
   const sha = commit(
     {
       'kortix.yaml': MANIFEST('first'),
-      '.kortix/opencode/opencode.jsonc': '{ "$schema": "https://opencode.ai/config.json" }\n',
-      '.kortix/opencode/agents/kortix.md': AGENT,
-      '.kortix/opencode/agents/reviewer.md': '---\ndescription: reviews\n---\nReview.\n',
-      '.kortix/opencode/skills/demo/SKILL.md': '---\nname: demo\n---\nDemo skill.\n',
-      '.kortix/opencode/tools/hello.ts': 'export default {}\n',
+      'agents/kortix.md': AGENT,
+      'agents/reviewer.md': 'Review.\n',
+      'skills/demo/SKILL.md': '---\nname: demo\n---\nDemo skill.\n',
+      'tools/hello.ts': 'export default {}\n',
       'src/app.ts': 'console.log(1)\n',
     },
     'seed',
@@ -146,18 +152,18 @@ function seed(): string {
 }
 
 const ROOT_MANIFEST = [
-  'kortix_version: 2',
   'project:',
   '  name: builder-test',
   'default_agent: kortix',
   'agents:',
   '  kortix:',
-  '    file: agents/kortix.md',
+  '    prompt_file: agents/kortix.md',
+  '    tools: all',
   '    skills: all',
   '',
 ].join('\n');
 
-/** The harness-neutral layout: agents/ and skills/ at the root, OpenCode files in harnesses/opencode. */
+/** The project layout: agents/, skills/ and tools/ at the root. */
 function seedRootLayout(extra: Record<string, string> = {}): string {
   return commit(
     {
@@ -167,8 +173,7 @@ function seedRootLayout(extra: Record<string, string> = {}): string {
       'skills/demo/reference.md': 'More.\n',
       // No SKILL.md anywhere under it: not a skill, never part of a release.
       'skills/notes/readme.txt': 'not a skill\n',
-      'harnesses/opencode/opencode.jsonc': '{ "$schema": "https://opencode.ai/config.json" }\n',
-      'harnesses/opencode/tools/hello.ts': 'export default {}\n',
+      'tools/hello.ts': 'export default {}\n',
       ...extra,
     },
     'seed root layout',
@@ -182,19 +187,18 @@ describe('buildConfigRelease on the root project layout', () => {
     const mirror = await refreshMirror(project);
 
     expect(release.reason).toBeNull();
-    expect(release.config_dir).toBe('harnesses/opencode');
+    expect(release.config_dir).toBeNull();
     // The commit's own root tree: the same files a checkout holds in /workspace.
     expect(release.config_tree_id).toBe(run('git', ['rev-parse', `${sha}^{tree}`], mirror));
     expect(release.archive?.url).toBe(`/v1/projects/${project.projectId}/config-archives/${release.config_tree_id}`);
     expect(release.files?.map(([path]) => path)).toEqual(run('git', ['ls-tree', '-r', '--name-only', sha], mirror).split('\n').sort());
     expect(release.files?.map(([path]) => path)).toEqual([
       'agents/kortix.md',
-      'harnesses/opencode/opencode.jsonc',
-      'harnesses/opencode/tools/hello.ts',
       'kortix.yaml',
       'skills/demo/SKILL.md',
       'skills/demo/reference.md',
       'skills/notes/readme.txt',
+      'tools/hello.ts',
     ]);
 
     const archive = store.objects.get(configArchiveKey(project.projectId, release.config_tree_id!));
@@ -251,7 +255,7 @@ describe('buildConfigRelease on the root project layout', () => {
     }
   });
 
-  test('every file keeps its repository path: the pi config dir, an explicit pi.config_dir, and files outside every config dir', async () => {
+  test('every file keeps its repository path, folders of a retired layout included', async () => {
     const sha = seedRootLayout({
       'harnesses/pi/extensions/guard.ts': 'export default () => {}\n',
       'harnesses/pi/skills/native/SKILL.md': '---\nname: native\n---\nA pi skill.\n',
@@ -265,6 +269,28 @@ describe('buildConfigRelease on the root project layout', () => {
       expect(paths).toContain(path);
     }
     expect(paths.some((path) => path.startsWith('pi/'))).toBe(false);
+  });
+
+  // No session reads a harness config folder: a leftover OpenCode config file
+  // would make the release look like one a harness reads.
+  test('a leftover OpenCode config file is left out of the release; every other file ships', async () => {
+    const sha = seedRootLayout({
+      '.kortix/opencode/opencode.jsonc': '{}\n',
+      'harnesses/opencode/opencode.json': '{}\n',
+      'harnesses/opencode/plugins/audit.ts': 'export default {}\n',
+    });
+    const release = await buildConfigRelease(project, sha, 'project', { store });
+    const mirror = await refreshMirror(project);
+    const paths = release.files!.map(([path]) => path);
+    expect(release.config_dir).toBeNull();
+    expect(paths).toContain('harnesses/opencode/plugins/audit.ts');
+    expect(paths.filter((path) => /opencode\.jsonc?$/.test(path))).toEqual([]);
+    // A composed tree: the commit's own tree holds the files left out.
+    expect(release.config_tree_id).not.toBe(run('git', ['rev-parse', `${sha}^{tree}`], mirror));
+    const dir = extract(store.objects.get(configArchiveKey(project.projectId, release.config_tree_id!))!);
+    expect(existsSync(join(dir, 'harnesses/opencode/opencode.json'))).toBe(false);
+    expect(existsSync(join(dir, '.kortix/opencode/opencode.jsonc'))).toBe(false);
+    for (const [path, , blob] of release.files!) expect(blobOf(join(dir, path))).toBe(blob);
   });
 
   test('any change to a tracked file moves the release', async () => {
@@ -285,7 +311,7 @@ describe('buildConfigRelease', () => {
     const tree = run('git', ['rev-parse', `${sha}^{tree}`], mirror);
 
     expect(release.source_commit).toBe(sha);
-    expect(release.config_dir).toBe('.kortix/opencode');
+    expect(release.config_dir).toBeNull();
     expect(release.config_tree_id).toBe(tree);
     expect(release.reason).toBeNull();
     expect(release.compiled_governance).not.toBeNull();
@@ -296,13 +322,12 @@ describe('buildConfigRelease', () => {
     );
     expect(release.archive?.url).toBe(`/v1/projects/${project.projectId}/config-archives/${tree}`);
     expect(release.files?.map(([path]) => path)).toEqual([
-      '.kortix/opencode/agents/kortix.md',
-      '.kortix/opencode/agents/reviewer.md',
-      '.kortix/opencode/opencode.jsonc',
-      '.kortix/opencode/skills/demo/SKILL.md',
-      '.kortix/opencode/tools/hello.ts',
+      'agents/kortix.md',
+      'agents/reviewer.md',
       'kortix.yaml',
+      'skills/demo/SKILL.md',
       'src/app.ts',
+      'tools/hello.ts',
     ]);
 
     const key = configArchiveKey(project.projectId, tree);
@@ -326,28 +351,28 @@ describe('buildConfigRelease', () => {
 
   test('keeps symlinks and skips submodule entries', async () => {
     seed();
-    symlinkSync('agents/kortix.md', join(work, '.kortix/opencode/linked.md'));
+    symlinkSync('kortix.md', join(work, 'agents/linked.md'));
     git('add', '-A');
     // A `commit` tree entry: a submodule pointer with no module content.
-    git('update-index', '--add', '--cacheinfo', `160000,${git('rev-parse', 'HEAD')},.kortix/opencode/vendor`);
+    git('update-index', '--add', '--cacheinfo', `160000,${git('rev-parse', 'HEAD')},vendor`);
     git('commit', '-qm', 'symlink and submodule');
     git('push', '-q', 'origin', 'main');
     const sha = git('rev-parse', 'HEAD');
 
     const release = await buildConfigRelease(project, sha, 'project', { store });
-    const linked = release.files!.find(([path]) => path === '.kortix/opencode/linked.md');
+    const linked = release.files!.find(([path]) => path === 'agents/linked.md');
     expect(linked?.[1]).toBe('120000');
-    expect(release.files!.some(([path]) => path === '.kortix/opencode/vendor')).toBe(false);
+    expect(release.files!.some(([path]) => path === 'vendor')).toBe(false);
 
     const dir = extract(store.objects.get(configArchiveKey(project.projectId, release.config_tree_id!))!);
-    expect(lstatSync(join(dir, '.kortix/opencode/linked.md')).isSymbolicLink()).toBe(true);
-    expect(blobOf(join(dir, '.kortix/opencode/linked.md'))).toBe(linked![2]);
+    expect(lstatSync(join(dir, 'agents/linked.md')).isSymbolicLink()).toBe(true);
+    expect(blobOf(join(dir, 'agents/linked.md'))).toBe(linked![2]);
   });
 
   test('one config tree gives identical archive bytes on every build', async () => {
     const sha = seed();
     const mirror = await refreshMirror(project);
-    const tree = run('git', ['rev-parse', `${sha}:.kortix/opencode`], mirror);
+    const tree = run('git', ['rev-parse', `${sha}:agents`], mirror);
     const first = await buildConfigArchive(mirror, tree);
     await new Promise((resolve) => setTimeout(resolve, 1100));
     const second = await buildConfigArchive(mirror, tree);
@@ -358,13 +383,12 @@ describe('buildConfigRelease', () => {
     expect(gunzipSync(first).length).toBeGreaterThan(0);
   });
 
-  test('export-ignore and export-subst in .gitattributes are neutralised, and the mirror gets no writes', async () => {
+  test('export-subst in .gitattributes is neutralised, and the mirror gets no writes', async () => {
     seed();
     const sha = commit(
       {
-        '.kortix/opencode/.gitattributes': 'secret-notes.md export-ignore\nversion.txt export-subst\n',
-        '.kortix/opencode/secret-notes.md': 'kept verbatim\n',
-        '.kortix/opencode/version.txt': 'commit $Format:%H$\n',
+        'notes/.gitattributes': 'version.txt export-subst\n',
+        'notes/version.txt': 'commit $Format:%H$\n',
       },
       'attributes',
     );
@@ -375,10 +399,9 @@ describe('buildConfigRelease', () => {
 
     const archive = store.objects.get(configArchiveKey(project.projectId, release.config_tree_id!))!;
     const dir = extract(archive);
-    expect(readFileSync(join(dir, '.kortix/opencode/secret-notes.md'), 'utf8')).toBe('kept verbatim\n');
-    expect(readFileSync(join(dir, '.kortix/opencode/version.txt'), 'utf8')).toBe('commit $Format:%H$\n');
+    expect(readFileSync(join(dir, 'notes/version.txt'), 'utf8')).toBe('commit $Format:%H$\n');
     for (const [path, , blob] of release.files!) expect(blobOf(join(dir, path))).toBe(blob);
-    expect(release.files!.map(([path]) => path)).toContain('.kortix/opencode/secret-notes.md');
+    expect(release.files!.map(([path]) => path)).toContain('notes/version.txt');
 
     const again = await buildConfigArchive(mirror, release.config_tree_id!);
     expect(again.equals(archive)).toBe(true);
@@ -387,18 +410,15 @@ describe('buildConfigRelease', () => {
   // KRTX-1728: the too-large reason, the docs and `kortix validate` tell an
   // owner to mark big paths export-ignore. The release used to ship them
   // anyway, so the remedy changed nothing and the repository stayed over the cap.
-  test('a path the repository marks export-ignore is left out of the release, outside the config dir', async () => {
+  test('a path the repository marks export-ignore is left out of the release; the manifest always ships', async () => {
     seed();
     const sha = commit(
       {
-        '.gitattributes': 'assets/** export-ignore\nfixtures export-ignore\n',
+        '.gitattributes': 'assets/** export-ignore\nfixtures export-ignore\nkortix.yaml export-ignore\n',
         // Random bytes do not compress: each stays over the 32 KiB test cap.
         'assets/hero.bin': randomBytes(48 * 1024),
         'assets/deep/clip.bin': randomBytes(48 * 1024),
         'fixtures/big.json': randomBytes(48 * 1024),
-        // The config dir is exempt: what it marks export-ignore still ships verbatim.
-        '.kortix/opencode/.gitattributes': 'secret-notes.md export-ignore\n',
-        '.kortix/opencode/secret-notes.md': 'kept verbatim\n',
       },
       'export-ignored assets',
     );
@@ -408,12 +428,12 @@ describe('buildConfigRelease', () => {
 
     const paths = release.files!.map(([path]) => path);
     expect(paths.filter((path) => path.startsWith('assets/') || path.startsWith('fixtures/'))).toEqual([]);
-    expect(paths).toEqual(expect.arrayContaining(['.gitattributes', 'src/app.ts', '.kortix/opencode/secret-notes.md']));
+    expect(paths).toEqual(expect.arrayContaining(['.gitattributes', 'src/app.ts', 'kortix.yaml']));
 
     const dir = extract(store.objects.get(configArchiveKey(project.projectId, release.config_tree_id!))!);
     expect(existsSync(join(dir, 'assets'))).toBe(false);
     expect(existsSync(join(dir, 'fixtures'))).toBe(false);
-    expect(readFileSync(join(dir, '.kortix/opencode/secret-notes.md'), 'utf8')).toBe('kept verbatim\n');
+    expect(existsSync(join(dir, 'kortix.yaml'))).toBe(true);
     // On-box blob verification: every listed file is in the archive, byte for byte.
     for (const [path, , blob] of release.files!) expect(blobOf(join(dir, path))).toBe(blob);
   });
@@ -455,26 +475,26 @@ describe('buildConfigRelease', () => {
     const sha = commit(
       {
         'kortix.yaml': [
-          'kortix_version: 2',
           'project:',
           '  name: builder-test',
           'default_agent: kortix',
           'tools:',
-          '  web_search: kortix:web_search',
           '  lookup_order: tools/lookup_order.ts',
           '  refund_order: tools/refund_order.ts',
           '  hidden_tool: tools/hidden.ts',
           'agents:',
-          '  kortix: {}',
+          '  kortix:',
+          '    prompt: You are the main agent.',
+          '    tools: all',
           '  support:',
+          '    description: support',
+          '    prompt: Help.',
           '    workspace:',
           '      project_repository: false',
           '    tools:',
           '      exclude: [hidden_tool]',
           '',
         ].join('\n'),
-        'agents/kortix.md': AGENT,
-        'agents/support.md': '---\ndescription: support\n---\nHelp.\n',
         // A relative import without an extension, a `./x.js` that names `x.ts`,
         // a `../` import, a JSON import, a type-only import, and a package import.
         'tools/lookup_order.ts': [
@@ -530,6 +550,246 @@ describe('buildConfigRelease', () => {
     expect(still.release_id).toBe(moved.release_id);
   });
 
+  // 2026-11-10: a Software Factory agent (no repository access, `skills: "*"`)
+  // listed only the managed kortix-* skills. Its release was governance only:
+  // the registered skill folders never reached the box.
+  test('the agent variant ships the folders of the project skills its agent is granted, and no other skill', async () => {
+    const sha = commit(
+      {
+        'kortix.yaml': [
+          'project:',
+          '  name: builder-test',
+          'default_agent: kortix',
+          'skills:',
+          '  dev-environment: .kortix/skills/dev-environment',
+          '  release-notes: .kortix/skills/release-notes',
+          'agents:',
+          '  kortix:',
+          '    prompt: You are the main agent.',
+          '  builder:',
+          '    description: builds',
+          '    prompt: Build.',
+          '    skills: "*"',
+          '  writer:',
+          '    description: writes',
+          '    prompt: Write.',
+          '    skills: [release-notes]',
+          '  locked:',
+          '    description: no skills',
+          '    prompt: Nothing.',
+          '',
+        ].join('\n'),
+        '.kortix/skills/dev-environment/SKILL.md': '---\nname: dev-environment\ndescription: Start the app.\n---\nRun npm start.\n',
+        '.kortix/skills/dev-environment/references/ports.md': 'Port 3000.\n',
+        '.kortix/skills/release-notes/SKILL.md': '---\nname: release-notes\ndescription: Notes.\n---\nWrite notes.\n',
+        '.kortix/skills-old/SKILL.md': '---\nname: old\n---\nNot registered.\n',
+        'src/app.ts': 'console.log(1)\n',
+      },
+      'skills',
+    );
+    const builder = await buildConfigRelease(project, sha, 'agent:builder', { store });
+    expect(builder.reason).toBeNull();
+    expect(builder.tools_only).toBe(true);
+    expect(builder.files?.map(([path]) => path)).toEqual([
+      '.kortix/skills/dev-environment/SKILL.md',
+      '.kortix/skills/dev-environment/references/ports.md',
+      '.kortix/skills/release-notes/SKILL.md',
+    ]);
+    const archive = store.objects.get(configArchiveKey(project.projectId, builder.config_tree_id!));
+    const dir = extract(archive!);
+    expect(run('find', ['.', '-type', 'f'], dir).split('\n').map((path) => path.slice(2)).sort()).toEqual(builder.files!.map(([path]) => path));
+    for (const [path, , blob] of builder.files!) expect(blobOf(join(dir, path))).toBe(blob);
+    // The box resolves `compiled.skills` against the release root.
+    expect(JSON.parse(builder.compiled_governance!).skills).toEqual({
+      'dev-environment': '.kortix/skills/dev-environment',
+      'release-notes': '.kortix/skills/release-notes',
+    });
+    const descriptor = toDescriptor(builder, { repositoryAccess: false });
+    expect(descriptor.files).toEqual(builder.files);
+    expect(descriptor.reason).toBeNull();
+
+    const writer = await buildConfigRelease(project, sha, 'agent:writer', { store });
+    expect(writer.files?.map(([path]) => path)).toEqual(['.kortix/skills/release-notes/SKILL.md']);
+
+    const locked = await buildConfigRelease(project, sha, 'agent:locked', { store });
+    expect(locked.files).toBeNull();
+    expect(locked.release_id).toBe(configReleaseId(null, locked.compiled_governance_etag));
+
+    // A change inside a granted skill folder moves the release; any other file does not.
+    const moved = await buildConfigRelease(
+      project,
+      commit({ '.kortix/skills/dev-environment/SKILL.md': '---\nname: dev-environment\ndescription: Start the app.\n---\nRun npm run dev.\n' }, 'skill'),
+      'agent:builder',
+      { store },
+    );
+    expect(moved.release_id).not.toBe(builder.release_id);
+    const still = await buildConfigRelease(project, commit({ 'src/app.ts': 'console.log(2)\n' }, 'app'), 'agent:builder', { store });
+    expect(still.release_id).toBe(moved.release_id);
+  });
+
+  // D3 of the per-agent config release plan: pi reads the root AGENTS.md and
+  // the agent's local pi packages from the release, so an agent without
+  // repository access receives them too.
+  test('the agent variant ships the root AGENTS.md and the local pi packages its agents enable, and nothing beside its tools', async () => {
+    const sha = commit(
+      {
+        'kortix.yaml': [
+          'project:',
+          '  name: builder-test',
+          'default_agent: kortix',
+          'tools:',
+          '  lookup: tools/lookup.ts',
+          'extensions:',
+          '  audit:',
+          '    pi: extensions/audit/index.ts',
+          '  other:',
+          '    pi: extensions/other',
+          '  web:',
+          '    pi: npm:pi-web-access@0.30.0',
+          'agents:',
+          '  kortix:',
+          '    prompt: You are the main agent.',
+          '  support:',
+          '    description: support',
+          '    prompt: Help.',
+          '    tools: [lookup]',
+          '    extensions: [audit, web]',
+          '',
+        ].join('\n'),
+        'AGENTS.md': 'Project rules.\n',
+        'CLAUDE.md': 'Same rules.\n',
+        'extensions/audit/index.ts': 'export default () => {}\n',
+        'extensions/audit/package.json': '{"name":"audit"}\n',
+        'extensions/other/index.ts': 'export default () => {}\n',
+        'tools/lookup.ts': 'export default { description: "d", parameters: { type: "object" }, execute: () => 1 }\n',
+        'tools/sibling.ts': 'export const secret = 1\n',
+        'src/app.ts': 'console.log(1)\n',
+      },
+      'packages',
+    );
+    const release = await buildConfigRelease(project, sha, 'agent:support', { store });
+    expect(release.reason).toBeNull();
+    expect(release.tools_only).toBe(true);
+    expect(release.files?.map(([path]) => path)).toEqual([
+      'AGENTS.md',
+      'CLAUDE.md',
+      'extensions/audit/index.ts',
+      'extensions/audit/package.json',
+      'tools/lookup.ts',
+    ]);
+    expect(release.archive?.url).toBe(`/v1/projects/${project.projectId}/config-archives/${release.config_tree_id}?commit=${sha}&agent=support`);
+  });
+
+  // The per-agent release of a session WITH repository access: whole folders
+  // around the agent's own tools (never another agent's), the module-resolution config above them, the
+  // root manifest, and every path a skill links to. #9197 replaced a release
+  // that dropped such files.
+  test('the repo-agent variant ships what its agents use with whole tool folders, and nothing the agents do not name', async () => {
+    const sha = commit(
+      {
+        'kortix.yaml': [
+          'project:',
+          '  name: builder-test',
+          'default_agent: kortix',
+          'tools:',
+          '  report: ops/tools/report.ts',
+          '  scan: research/scan.ts',
+          '  root_tool: root-tool.ts',
+          '  unused: unused/tool.ts',
+          'skills:',
+          '  writing: skills/writing',
+          '  other: skills/other',
+          'agents:',
+          '  kortix:',
+          '    prompt: You are the main agent.',
+          '  ops:',
+          '    description: ops',
+          '    prompt: Operate.',
+          '    tools: [report, root_tool]',
+          '    skills: [writing]',
+          '  researcher:',
+          '    description: researches',
+          '    mode: subagent',
+          '    prompt: Research.',
+          '    tools: [scan]',
+          '    skills: none',
+          '',
+        ].join('\n'),
+        '.gitattributes': 'ops/tools/fixtures/** export-ignore\n',
+        'AGENTS.md': 'Project rules.\n',
+        'package.json': '{"name":"root"}\n',
+        'tsconfig.json': '{}\n',
+        'ops/package.json': '{"name":"ops"}\n',
+        // Read at run time by path, not imported: only the folder rule keeps it.
+        'ops/tools/report.ts': "import { format } from '../lib/format'\nimport { readFileSync } from 'node:fs'\nexport default { description: 'r', parameters: { type: 'object' }, execute: () => format(readFileSync(new URL('./template.md', import.meta.url), 'utf8')) }\n",
+        'ops/tools/template.md': '# Report\n',
+        'ops/tools/fixtures/big.json': '{}\n',
+        'ops/lib/format.ts': 'export const format = (x: string) => x\n',
+        'ops/lib/queries.sql': 'select 1;\n',
+        'ops/docs/readme.md': 'Not a tool folder.\n',
+        'research/scan.ts': 'export default { description: "s", parameters: { type: "object" }, execute: () => 1 }\n',
+        'research/notes.txt': 'beside the subagent tool\n',
+        'root-tool.ts': 'export default { description: "t", parameters: { type: "object" }, execute: () => 1 }\n',
+        'unused/tool.ts': 'export default {}\n',
+        'skills/writing/SKILL.md': '---\nname: writing\ndescription: Write.\n---\nFollow [the style](../../shared/style.md), see [assets](../../shared/assets/) and `./examples/a.md`. Not [a site](https://example.com/x.md) nor [the repo](../../).\n',
+        'skills/writing/examples/a.md': 'Example.\n',
+        'skills/other/SKILL.md': '---\nname: other\ndescription: Other.\n---\nOther.\n',
+        'shared/style.md': 'Style.\n',
+        'shared/assets/logo.svg': '<svg/>\n',
+        'shared/unlinked.md': 'Nobody links here.\n',
+        'src/app.ts': 'console.log(1)\n',
+      },
+      'repo agent',
+    );
+    const release = await buildConfigRelease(project, sha, 'repo-agent:ops', { store });
+    expect(release.reason).toBeNull();
+    expect('tools_only' in release).toBe(false);
+    expect(release.files?.map(([path]) => path)).toEqual([
+      'AGENTS.md',
+      'kortix.yaml',
+      'ops/lib/format.ts',
+      'ops/lib/queries.sql',
+      'ops/package.json',
+      'ops/tools/report.ts',
+      'ops/tools/template.md',
+      'package.json',
+      'root-tool.ts',
+      'shared/assets/logo.svg',
+      'shared/style.md',
+      'skills/writing/SKILL.md',
+      'skills/writing/examples/a.md',
+      'tsconfig.json',
+    ]);
+    expect(release.archive?.url).toBe(
+      `/v1/projects/${project.projectId}/config-archives/${release.config_tree_id}?commit=${sha}&agent=ops&scope=repo`,
+    );
+    const archive = store.objects.get(configArchiveKey(project.projectId, release.config_tree_id!));
+    const dir = extract(archive!);
+    expect(run('find', ['.', '-type', 'f'], dir).split('\n').map((path) => path.slice(2)).sort()).toEqual(release.files!.map(([path]) => path));
+    for (const [path, , blob] of release.files!) expect(blobOf(join(dir, path))).toBe(blob);
+    const agents = Object.entries(JSON.parse(release.compiled_governance!).agent).filter(([, agent]) => !(agent as { disable?: boolean }).disable).map(([name]) => name);
+    // Only the session's agent: another agent it calls runs in its own session with its own release.
+    expect(agents.sort()).toEqual(['ops']);
+
+    // A file the agent does not use leaves the release as it is; a file beside its tool moves it.
+    const still = await buildConfigRelease(project, commit({ 'src/app.ts': 'console.log(2)\n', 'shared/unlinked.md': 'Edited.\n' }, 'unrelated'), 'repo-agent:ops', { store });
+    expect(still.release_id).toBe(release.release_id);
+    const moved = await buildConfigRelease(project, commit({ 'ops/tools/template.md': '# Report v2\n' }, 'template'), 'repo-agent:ops', { store });
+    expect(moved.release_id).not.toBe(release.release_id);
+
+    // The archive route rebuilds the tree from the URL's commit, agent and scope when the store misses it.
+    const mirror = await refreshMirror(project);
+    const url = new URL(release.archive!.url, 'http://api.invalid');
+    const variant = archiveQueryVariant(url.searchParams.get('agent'), url.searchParams.get('scope'));
+    expect(variant).toBe('repo-agent:ops');
+    const served = await serveConfigArchive(project, release.config_tree_id!, async () => mirror, async () => mirror, { store: new MemoryConfigArchiveStore(), publicOverride: null }, url.searchParams.get('commit'), variant);
+    expect(served.status).toBe(200);
+    expect(Buffer.from(await served.arrayBuffer()).equals(archive!)).toBe(true);
+    // The same agent's `exact` release is another tree: the URL without its scope names nothing.
+    const unscoped = await serveConfigArchive(project, release.config_tree_id!, async () => mirror, async () => mirror, { store: new MemoryConfigArchiveStore(), publicOverride: null }, url.searchParams.get('commit'), archiveQueryVariant('ops', null));
+    expect(unscoped.status).toBe(404);
+  });
+
   test('an unknown selected agent produces no release and names the reason', async () => {
     const sha = seed();
     const release = await buildConfigRelease(project, sha, 'agent:ghost', { store });
@@ -539,8 +799,8 @@ describe('buildConfigRelease', () => {
   });
 
   // 2026-10-05: a pi project with no OpenCode config dir got a governance-only
-  // release, and pi lost its root skills and its own config dir.
-  test('a commit with no OpenCode config dir still releases its whole tree, with no config dir named', async () => {
+  // release, and pi lost its root skills.
+  test('a commit releases its whole tree, with no config dir named', async () => {
     const sha = commit(
       {
         'kortix.yaml': MANIFEST('first'),
@@ -561,9 +821,9 @@ describe('buildConfigRelease', () => {
   // image has no `bun`. It was assigned the `project` release, could not install
   // the tool dependencies, and its failures quarantined that release for every
   // session of the project.
-  test('the meta variant is the platform governance alone, whatever the config dir holds', async () => {
-    const first = await buildConfigRelease(project, seed(), 'meta', { store });
-    expect(first.compiled_governance).toBe(buildPlatformMetaOpenCodeConfig());
+  test('the meta variant is the platform governance alone, whatever the tree holds', async () => {
+    const first = await buildConfigRelease(project, seed(), 'mykortix', { store });
+    expect(first.compiled_governance).toBe(buildMyKortixConfig());
     expect(first.release_id).toBe(configReleaseId(null, first.compiled_governance_etag));
     expect(first.config_dir).toBeNull();
     expect(first.config_tree_id).toBeNull();
@@ -572,17 +832,16 @@ describe('buildConfigRelease', () => {
     expect(first.reason).toBeNull();
     expect(toDescriptor(first, { repositoryAccess: true }).archive).toBeNull();
 
-    const moved = commit({ '.kortix/opencode/tools/hello.ts': 'export default { changed: true }\n' }, 'tool change');
-    expect((await buildConfigRelease(project, moved, 'meta', { store })).release_id).toBe(first.release_id);
+    const moved = commit({ 'tools/hello.ts': 'export default { changed: true }\n' }, 'tool change');
+    expect((await buildConfigRelease(project, moved, 'mykortix', { store })).release_id).toBe(first.release_id);
   });
 
   test('a repository over the archive limit keeps its release; only the archive is withheld', async () => {
     const sha = commit(
       {
         'kortix.yaml': MANIFEST('first'),
-        '.kortix/opencode/opencode.json': '{}\n',
         // Random bytes do not compress: 64 KiB stays over the 32 KiB test cap.
-        '.kortix/opencode/blob.bin': randomBytes(64 * 1024),
+        'data/blob.bin': randomBytes(64 * 1024),
       },
       'huge',
     );
@@ -593,7 +852,7 @@ describe('buildConfigRelease', () => {
     expect(release.release_id).toBe(configReleaseId(tree, release.compiled_governance_etag));
     expect(release.archive).toBeNull();
     expect(release.reason).toBeNull();
-    expect(release.files!.map(([path]) => path)).toContain('.kortix/opencode/blob.bin');
+    expect(release.files!.map(([path]) => path)).toContain('data/blob.bin');
     expect(release.archive_reason).toContain(`exceeds the ${32 * 1024}-byte config archive limit`);
     expect(release.archive_reason).toContain('`kortix validate` lists the largest files');
     expect(store.objects.size).toBe(0);
@@ -620,8 +879,7 @@ describe('buildConfigRelease', () => {
     const sha = commit(
       {
         'kortix.yaml': MANIFEST('first'),
-        '.kortix/opencode/opencode.json': '{}\n',
-        '.kortix/opencode/blob.bin': randomBytes(64 * 1024),
+        'data/blob.bin': randomBytes(64 * 1024),
         '.gitattributes': 'assets/** export-ignore\n',
         'assets/skip.bin': randomBytes(1024),
       },
@@ -630,7 +888,7 @@ describe('buildConfigRelease', () => {
     const release = await buildConfigRelease(project, sha, 'project', { store, archiveLimit: 32 * 1024 });
     const paths = release.files!.map(([path]) => path);
     expect(release.archive).toBeNull();
-    expect(paths).toContain('.kortix/opencode/blob.bin');
+    expect(paths).toContain('data/blob.bin');
     expect(paths.some((path) => path.startsWith('assets/'))).toBe(false);
     expect(release.release_id).toBe(configReleaseId(release.config_tree_id!, release.compiled_governance_etag));
   });
@@ -641,7 +899,7 @@ describe('buildConfigRelease', () => {
     const release = await buildConfigRelease(project, sha, 'project', { store });
     expect(release.release_id).toMatch(/^[0-9a-f]{64}$/);
     expect(release.archive?.bytes).toBeGreaterThan(0);
-    expect(release.files?.length).toBe(7);
+    expect(release.files?.length).toBe(6);
   });
 
   test('caches by (project, commit, variant)', async () => {
@@ -655,7 +913,7 @@ describe('buildConfigRelease', () => {
   });
 
   test('every descriptor follows the base branch and carries its archive', async () => {
-    // There is no second mode. A session that edited its own config dir under
+    // There is no second mode. A session that edited its own config under
     // /workspace still receives the base branch's release; its edits reach the
     // box only once they are pushed to the base branch.
     const sha = seed();
@@ -678,6 +936,32 @@ describe('buildConfigRelease', () => {
     expect(descriptor.reason).toBe('repository access withheld');
     expect(descriptor.compiled_governance).toBe(release.compiled_governance);
     expect(descriptor.compiled_governance_etag).toBe(release.compiled_governance_etag);
+  });
+
+  test('a release that was not built stays no release for a session without repository access', () => {
+    const governance = '{"agent":{}}';
+    const notBuilt = {
+      release_id: null,
+      source_commit: 'c'.repeat(40),
+      config_dir: null,
+      config_tree_id: null,
+      archive: null,
+      files: null,
+      compiled_governance: governance,
+      compiled_governance_etag: 'e'.repeat(16),
+    };
+    // The tree threads were busy, and the agent's files were over the cap.
+    for (const release of [
+      { ...notBuilt, reason: 'another release of this project is being built', deferred: true as const },
+      { ...notBuilt, reason: 'the files of the agent exceed the 32-byte config archive limit' },
+    ]) {
+      const descriptor = toDescriptor(release, { repositoryAccess: false });
+      expect(descriptor.release_id).toBeNull();
+      expect(descriptor.reason).toBe(release.reason);
+      expect(descriptor.files).toBeNull();
+      expect(descriptor.archive).toBeNull();
+      expect('deferred' in descriptor).toBe(false);
+    }
   });
 
   test('a whole-tree release given to a session without repository access loses its files', async () => {
@@ -703,14 +987,14 @@ describe('mirror helpers', () => {
   test('isTreeObject accepts a tree and rejects a blob, a commit, and junk', async () => {
     const sha = seed();
     const mirror = await refreshMirror(project);
-    const tree = run('git', ['rev-parse', `${sha}:.kortix/opencode`], mirror);
+    const tree = run('git', ['rev-parse', `${sha}:agents`], mirror);
     const blob = run('git', ['rev-parse', `${sha}:kortix.yaml`], mirror);
     expect(await isTreeObject(mirror, tree)).toBe(true);
     expect(await isTreeObject(mirror, blob)).toBe(false);
     expect(await isTreeObject(mirror, sha)).toBe(false);
     expect(await isTreeObject(mirror, 'f'.repeat(40))).toBe(false);
     expect(await isTreeObject(mirror, 'HEAD')).toBe(false);
-    expect((await listConfigFiles(mirror, tree)).length).toBe(5);
+    expect((await listConfigFiles(mirror, tree)).length).toBe(2);
   });
 });
 
@@ -766,5 +1050,47 @@ describe('storeConfigArchive — publish then bound retention', () => {
     const store = new MemoryConfigArchiveStore();
     store.failWith = new Error('store down');
     expect(await storeConfigArchive(store, project, key('1'), Buffer.from('1'), { keep: 2 })).toBe('failed');
+  });
+});
+
+describe('view releases (Drive-style Access Plan A5.1)', () => {
+  const everything = { key: 'a'.repeat(64), principal: 'agent:kortix', readable: () => true, closed: null };
+
+  test('a view is built from a config volume version only: a git commit gives no release, and a view variant without its view builds nothing', async () => {
+    const sha = seed();
+    const release = await buildConfigRelease(project, sha, 'view:kortix', { store, view: everything });
+    expect(release).toMatchObject({ release_id: null, files: null, archive: null, compiled_governance: null });
+    expect(release.reason).toBe('a view release is built from a config volume version only');
+    expect(store.objects.size).toBe(0);
+    await expect(buildConfigRelease(project, sha, 'view:kortix', { store })).rejects.toThrow('the view:kortix release is built only with its view');
+    await expect(buildConfigRelease(project, sha, 'view:*', { store })).rejects.toThrow('built only with its view');
+  });
+
+  test('a view release keeps its files for a session without repository access, as an agent release does', () => {
+    const files: Array<[string, string, string]> = [['notes/plan.md', '100644', 'b'.repeat(64)]];
+    const release = {
+      release_id: 'r'.repeat(64),
+      source_commit: 'c'.repeat(40),
+      config_dir: null,
+      config_tree_id: 't'.repeat(64),
+      archive: { url: '/v1/projects/p/config-archives/t', bytes: 10 },
+      files,
+      compiled_governance: '{}',
+      compiled_governance_etag: 'e'.repeat(16),
+      reason: null,
+      tools_only: true as const,
+    };
+    const descriptor = toDescriptor(release, { repositoryAccess: false });
+    expect(descriptor.files).toEqual(files);
+    expect(descriptor.config_tree_id).toBe(release.config_tree_id);
+    expect(descriptor.release_id).toBe(release.release_id);
+  });
+
+  test("a view's archive URL names only its version: the route rebuilds the session's own view, never a variant the URL names", () => {
+    const tree = 'f'.repeat(64);
+    const version = `vc_${'0'.repeat(25)}1`;
+    expect(volumeArchiveRoute('p', tree, version, 'view:kortix')).toBe(`/v1/projects/p/config-archives/${tree}?version=${version}`);
+    expect(volumeArchiveRoute('p', tree, version, 'view:*')).toBe(`/v1/projects/p/config-archives/${tree}?version=${version}`);
+    expect(volumeArchiveRoute('p', tree, version, 'agent:kortix')).toContain('&agent=kortix');
   });
 });

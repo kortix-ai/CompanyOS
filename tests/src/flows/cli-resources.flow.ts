@@ -4,6 +4,7 @@
  * Each command starts apps/cli/src/index.ts in an isolated process. The flows
  * assert exit status, JSON/stdout, local files, and API read-back state.
  */
+import { spawnSync } from 'node:child_process';
 import { flow } from '../core/flow';
 import { waitFor } from '../core/poll';
 import { CliSandbox, throwIfCliInfraFailure, type CliResult } from '../fixtures/cli';
@@ -46,10 +47,11 @@ flow(
   {
     domain: 'cli',
     routes: [
-      'GET /v1/accounts/me',
-      'GET /v1/projects',
-      'GET /v1/projects/:projectId',
-      'DELETE /v1/projects/:projectId',
+      'GET /v1/me',
+      'GET /v1/workspaces',
+      'GET /v1/workspaces/:projectId',
+      'DELETE /v1/workspaces/:projectId',
+      'POST /v1/workspaces/:workspaceId/restore',
     ],
   },
   async (ctx) => {
@@ -74,44 +76,58 @@ flow(
         if (item.project_id !== project.id) throw new Error(`projects info returned ${item.project_id}`);
       });
 
-      await ctx.step('kortix projects link and unlink write and remove .kortix/link.json', async () => {
+      await ctx.step('kortix projects link refuses a folder outside git (exit 1, names git init), then link and unlink write and remove git config kortix.workspace', async () => {
         requireExit(
           await sandbox.run(['init', 'linked', '-y', '--no-git']),
           0,
           'kortix init',
         );
         sandbox.enter('linked');
+        const outside = await sandbox.run(['projects', 'link', project.id]);
+        requireExit(outside, 1, 'kortix projects link outside git');
+        if (!/not inside a git checkout/i.test(outside.all) || !/git init/.test(outside.all)) throw new Error(`link outside git: ${outside.all.slice(0, 300)}`);
+        const linkedWorkspace = () => spawnSync('git', ['-C', sandbox.cwd, 'config', '--local', '--get', 'kortix.workspace'], { encoding: 'utf8' }).stdout.trim();
+        if (spawnSync('git', ['-C', sandbox.cwd, 'init', '-q']).status !== 0) throw new Error('git init failed');
         requireExit(await sandbox.run(['projects', 'link', project.id]), 0, 'kortix projects link');
-        const link = JSON.parse(sandbox.readFile('.kortix/link.json')) as { project_id: string };
-        if (link.project_id !== project.id) throw new Error(`link points at ${link.project_id}`);
+        if (linkedWorkspace() !== project.id) throw new Error(`git config kortix.workspace is "${linkedWorkspace()}", want ${project.id}`);
+        if (sandbox.exists('.kortix/link.json')) throw new Error('projects link wrote .kortix/link.json');
         requireExit(await sandbox.run(['projects', 'unlink']), 0, 'kortix projects unlink');
-        if (sandbox.exists('.kortix/link.json')) throw new Error('projects unlink left link.json behind');
+        if (linkedWorkspace() !== '') throw new Error(`projects unlink left kortix.workspace = ${linkedWorkspace()}`);
       });
 
       await ctx.step('kortix projects open prints the dashboard URL without changing state', async () => {
         const result = await sandbox.run(['projects', 'open', project.id]);
         requireExit(result, 0, 'kortix projects open');
-        if (!result.stdout.includes(`/projects/${project.id}`)) {
+        if (!result.stdout.includes(`/workspaces/${project.id}`)) {
           throw new Error(`projects open printed the wrong URL: ${result.stdout}`);
         }
       });
 
-      await ctx.step('kortix projects rm deletes the project through the real DELETE route and reports the BYO repo note', async () => {
+      await ctx.step('kortix projects rm deletes the workspace through the real DELETE route and says what happens next', async () => {
         const result = await sandbox.run(['projects', 'rm', project.id, '--yes']);
         requireExit(result, 0, 'kortix projects rm');
         if (!/Deleted/.test(result.stdout)) throw new Error(`projects rm output: ${result.stdout}`);
         if (/Archived/.test(result.stdout)) throw new Error(`projects rm output: ${result.stdout}`);
-        // A local-profile project is user-connected (a bare repository), so the
-        // API answers `repo_deleted: false` and the CLI explains it. Deleting
-        // a Kortix-managed repo end to end needs the managed git backend,
-        // which the local profile excludes.
+        const owner = ctx.client.as(ctx.P.OWNER);
+        const params = { projectId: project.id };
+        const restoreLine = new RegExp(
+          `an owner can restore it until \\d{4}-\\d{2}-\\d{2}T[^ ]+ \\(POST /v1/workspaces/${project.id}/restore\\)`,
+        );
+        if (restoreLine.test(result.stdout)) {
+          // The project was its account's only one: the delete closed the
+          // workspace (K2). Its owner still reads it as deleting and restores it
+          // (which also leaves the run's owner account usable for cleanup).
+          (await owner.get('/v1/workspaces/:projectId', { params })).status(200).body().has('$.state', 'deleting');
+          (await owner.post('/v1/workspaces/:projectId/restore', {}, { params })).status(200).body().has('$.state', 'active');
+          return;
+        }
+        // The run's owner account holds other projects (split_pending): the old
+        // delete. A local-profile project is user-connected (a bare repository),
+        // so the API answers `repo_deleted: false` and the CLI explains it.
         if (!/no managed repo to delete \(bring-your-own repos are left untouched\)/.test(result.stdout)) {
           throw new Error(`projects rm output: ${result.stdout}`);
         }
-        // The delete is still terminal: the detail route answers 404 after it.
-        (await ctx.client
-          .as(ctx.P.OWNER)
-          .get('/v1/projects/:projectId', { params: { projectId: project.id } })).status(404);
+        (await owner.get('/v1/workspaces/:projectId', { params })).status(404);
       });
     } finally {
       sandbox.dispose();
@@ -131,10 +147,10 @@ flow(
     // not the CLI. Match CLI-SESS.
     timeoutMs: 300_000,
     routes: [
-      'GET /v1/accounts/me',
-      'GET /v1/projects/:projectId/secrets',
-      'POST /v1/projects/:projectId/secrets',
-      'DELETE /v1/projects/:projectId/secrets/:name',
+      'GET /v1/me',
+      'GET /v1/workspaces/:projectId/secrets',
+      'POST /v1/workspaces/:projectId/secrets',
+      'DELETE /v1/workspaces/:projectId/secrets/:name',
     ],
   },
   async (ctx) => {
@@ -229,13 +245,14 @@ flow(
     timeoutMs: 300_000,
     requires: ['sandbox', 'funded'],
     routes: [
-      'GET /v1/accounts/me',
-      'GET /v1/projects/:projectId',
-      'GET /v1/projects/:projectId/sessions',
-      'GET /v1/projects/:projectId/sessions/:sessionId',
-      'POST /v1/projects/:projectId/sessions',
-      'POST /v1/projects/:projectId/sessions/:sessionId/restart',
-      'DELETE /v1/projects/:projectId/sessions/:sessionId',
+      'GET /v1/me',
+      'GET /v1/workspaces/:projectId',
+      'GET /v1/workspaces/:projectId/sessions',
+      'GET /v1/workspaces/:projectId/sessions/:sessionId',
+      'POST /v1/workspaces/:projectId/sessions',
+      'POST /v1/workspaces/:projectId/sessions/:sessionId/resize',
+      'POST /v1/workspaces/:projectId/sessions/:sessionId/restart',
+      'DELETE /v1/workspaces/:projectId/sessions/:sessionId',
     ],
   },
   async (ctx) => {
@@ -276,6 +293,13 @@ flow(
         if (!result.stdout.includes(`/sessions/${sessionId}`)) {
           throw new Error(`sessions open printed the wrong URL: ${result.stdout}`);
         }
+      });
+
+      await ctx.step('kortix sessions resize refuses a smaller disk and the computer keeps running', async () => {
+        // The disk only grows (every box has at least 8 GB): 400 disk_shrink_unsupported, nothing restarts.
+        const result = await sandbox.run(['sessions', 'resize', sessionId, '--disk', '1', '--project', project.id]);
+        requireExit(result, 1, 'kortix sessions resize --disk 1');
+        if (!result.all.includes('only grows')) throw new Error(`sessions resize named no disk refusal: ${result.all}`);
       });
 
       await ctx.step('kortix sessions restart calls the real restart route', async () => {
@@ -322,11 +346,11 @@ flow(
     domain: 'cli',
     requires: ['database'],
     routes: [
-      'GET /v1/accounts/me',
-      'GET /v1/projects/:projectId/sessions',
-      'GET /v1/projects/:projectId/sessions/:sessionId',
-      'PUT /v1/projects/:projectId/sessions/:sessionId/pin',
-      'PUT /v1/projects/:projectId/sessions/:sessionId/archive',
+      'GET /v1/me',
+      'GET /v1/workspaces/:projectId/sessions',
+      'GET /v1/workspaces/:projectId/sessions/:sessionId',
+      'PUT /v1/workspaces/:projectId/sessions/:sessionId/pin',
+      'PUT /v1/workspaces/:projectId/sessions/:sessionId/archive',
     ],
   },
   async (ctx) => {
@@ -348,7 +372,7 @@ flow(
     const readBack = async () =>
       (await ctx.client
         .as(ctx.P.OWNER)
-        .get('/v1/projects/:projectId/sessions/:sessionId', { params: { projectId: project.id, sessionId } }))
+        .get('/v1/workspaces/:projectId/sessions/:sessionId', { params: { projectId: project.id, sessionId } }))
         .status(200)
         .json<Row>();
     try {
@@ -426,10 +450,10 @@ flow(
     domain: 'cli',
     requires: ['database'],
     routes: [
-      'GET /v1/accounts/me',
-      'GET /v1/projects',
-      'GET /v1/projects/:projectId/sessions/:sessionId',
-      'DELETE /v1/projects/:projectId/sessions/:sessionId',
+      'GET /v1/me',
+      'GET /v1/workspaces',
+      'GET /v1/workspaces/:projectId/sessions/:sessionId',
+      'DELETE /v1/workspaces/:projectId/sessions/:sessionId',
     ],
   },
   async (ctx) => {
@@ -446,7 +470,7 @@ flow(
     ctx.track('session', sibling, { projectId: project.id });
     ctx.track('session', teamSession, { projectId: teamProject.id });
     const status = async (projectId: string, sessionId: string) =>
-      (await ctx.client.as(ctx.P.OWNER).get('/v1/projects/:projectId/sessions/:sessionId', { params: { projectId, sessionId } })).statusCode;
+      (await ctx.client.as(ctx.P.OWNER).get('/v1/workspaces/:projectId/sessions/:sessionId', { params: { projectId, sessionId } })).statusCode;
     const requireLive = async (label: string, projectId: string, sessionId: string) => {
       const code = await status(projectId, sessionId);
       if (code !== 200) throw new Error(`${label} ${sessionId} read back ${code}, expected 200`);
@@ -504,10 +528,12 @@ flow(
     domain: 'cli',
     requires: ['database'],
     routes: [
-      'GET /v1/accounts/me',
-      'GET /v1/projects/:projectId/sessions',
-      'GET /v1/projects/:projectId/sessions/:sessionId',
-      'POST /v1/projects/:projectId/sessions/:sessionId/recover',
+      'GET /v1/me',
+      'GET /v1/workspaces/:projectId/sessions',
+      'GET /v1/workspaces/:projectId/sessions/:sessionId',
+      'POST /v1/workspaces/:projectId/sessions/:sessionId/recover',
+      'POST /v1/accounts/tokens',
+      'POST /v1/workspaces/:projectId/sessions/:sessionId/log/journal',
     ],
   },
   async (ctx) => {
@@ -519,7 +545,8 @@ flow(
       userId: ctx.P.OWNER.userId!,
     });
     ctx.track('session', sessionId, { projectId: project.id });
-    await seedSessionTranscript(ctx.env, { projectId: project.id, accountId: project.accountId, sessionId });
+    const bearer = await ctx.fixtures.pat({ name: ctx.fixtures.name('cli-recover-journal') });
+    await seedSessionTranscript(ctx.env, { projectId: project.id, accountId: project.accountId, sessionId, bearer });
     const db = await openFlowDb(ctx.env);
     const row = async () =>
       (await db.query<{ external_id: string | null; recovered: string | null }>(
@@ -573,17 +600,17 @@ flow(
     timeoutMs: 420_000,
     requires: ['sandbox', 'funded'],
     routes: [
-      'GET /v1/accounts/me',
-      'GET /v1/projects/:projectId/triggers',
-      'POST /v1/projects/:projectId/triggers',
-      'POST /v1/projects/:projectId/triggers/:slug/fire',
+      'GET /v1/me',
+      'GET /v1/workspaces/:projectId/triggers',
+      'POST /v1/workspaces/:projectId/triggers',
+      'POST /v1/workspaces/:projectId/triggers/:slug/fire',
     ],
   },
   async (ctx) => {
     const project = await ctx.fixtures.project({ seed: true });
     const slug = `cli-trigger-${Date.now()}`;
     const created = await ctx.client.as(ctx.P.OWNER).post(
-      '/v1/projects/:projectId/triggers',
+      '/v1/workspaces/:projectId/triggers',
       {
         name: slug,
         slug,
@@ -671,13 +698,12 @@ flow(
         );
         requireExit(await sandbox.run(['triggers', 'enable', 'daily']), 0, 'kortix triggers enable');
         requireExit(await sandbox.run(['triggers', 'disable', 'daily']), 0, 'kortix triggers disable');
-        // The CLI writes YAML, not TOML: `kortix init` scaffolds kortix.yaml and
-        // apps/cli/src/manifest-edit.ts mutates it through the `yaml` Document
-        // API. The real block `kortix triggers add`/`disable` produces is:
+        // `kortix init` scaffolds kortix.yaml and apps/cli/src/manifest-edit.ts
+        // mutates it through the `yaml` Document API. The block
+        // `kortix triggers add`/`disable` produces is:
         //     - slug: daily
         //       type: cron
         //       enabled: false
-        // The old assertions were TOML (`slug = "daily"`), which YAML never matches.
         const manifest = sandbox.readFile('kortix.yaml');
         const manifestLines = manifest.split(/\r?\n/);
         const blockStart = manifestLines.findIndex((line) =>
@@ -705,7 +731,7 @@ flow(
 );
 
 flow('CLI-ROLE-CHANGE', { domain: 'cli', routes: [
-  'POST /v1/accounts/:accountId/iam/assignments', 'GET /v1/projects/:projectId/access',
+  'POST /v1/accounts/:accountId/iam/assignments', 'GET /v1/workspaces/:projectId/access',
 ] }, async (ctx) => {
   const team = await ctx.fixtures.team();
   const project = await team.project();
@@ -730,7 +756,7 @@ flow('CLI-ROLE-CHANGE', { domain: 'cli', routes: [
 
 flow('CLI-MODEL-CATALOG', {
   domain: 'cli',
-  routes: ['GET /v1/projects/:projectId/model-picker'],
+  routes: ['GET /v1/workspaces/:projectId/model-picker'],
 }, async (ctx) => {
   const project = await ctx.fixtures.project();
   const sandbox = await authenticatedCli(ctx, 'model-catalog');
@@ -758,3 +784,68 @@ flow('CLI-MODEL-CATALOG', {
     sandbox.dispose();
   }
 });
+
+flow(
+  'CLI-OPS',
+  {
+    domain: 'cli',
+    routes: [
+      'GET /v1/me',
+      'POST /v1/workspaces/:workspaceId/secrets',
+      'GET /v1/workspaces/:workspaceId/secrets',
+      'DELETE /v1/workspaces/:workspaceId/secrets/:name',
+    ],
+  },
+  async (ctx) => {
+    const project = await ctx.fixtures.project();
+    const sandbox = await authenticatedCli(ctx, 'ops');
+    const name = `CLI_OPS_${Date.now()}`;
+    try {
+      await ctx.step('kortix ops finds operations by words, also after a leading global flag; ops describe names a flag per parameter', async () => {
+        const found = sandbox.run(['ops', 'secret', 'set']);
+        const out = await found;
+        requireExit(out, 0, 'kortix ops secret set');
+        if (!out.stdout.includes('secrets.set')) throw new Error(`ops: ${out.stdout.slice(0, 400)}`);
+        // A leading global flag and its value are not search words.
+        const scoped = await sandbox.run(['--workspace', project.id, 'ops', 'secret', 'set']);
+        requireExit(scoped, 0, 'kortix --workspace <id> ops secret set');
+        if (!scoped.stdout.includes('secrets.set')) throw new Error(`ops after --workspace: ${scoped.stdout.slice(0, 400)}`);
+        const described = await sandbox.run(['ops', 'describe', 'secrets.delete', '--json']);
+        const op = parseJson<{ id: string; method: string; parameters: Array<{ name: string }> }>(described, 'kortix ops describe');
+        if (op.id !== 'secrets.delete' || op.method !== 'DELETE' || !op.parameters.some((p) => p.name === 'name')) throw new Error(`describe: ${JSON.stringify(op)}`);
+      });
+
+      await ctx.step('an operation id is a command: secrets.set with --body writes the secret into --workspace; secrets.list reads it back', async () => {
+        requireExit(
+          await sandbox.run(['secrets.set', '--workspace', project.id, '--body', JSON.stringify({ name, value: 'v1' })]),
+          0,
+          'kortix secrets.set',
+        );
+        const listed = await sandbox.run(['secrets.list', '--workspace', project.id]);
+        requireExit(listed, 0, 'kortix secrets.list');
+        if (!listed.stdout.includes(`"${name}"`)) throw new Error(`secrets.list: ${listed.stdout.slice(0, 400)}`);
+      });
+
+      await ctx.step('a path parameter is a flag (--name), and the operation runs once: secrets.delete → the secret is gone', async () => {
+        requireExit(await sandbox.run(['secrets.delete', '--workspace', project.id, '--name', name]), 0, 'kortix secrets.delete');
+        const listed = await sandbox.run(['secrets.list', '--workspace', project.id]);
+        if (listed.stdout.includes(`"${name}"`)) throw new Error('the secret is still listed');
+      });
+
+      await ctx.step('an operation without a workspace parameter: me.get prints the caller as JSON', async () => {
+        const me = parseJson<{ user_id?: string; id?: string }>(await sandbox.run(['me.get']), 'kortix me.get');
+        if (!me.user_id && !me.id) throw new Error(`me.get: ${JSON.stringify(me).slice(0, 200)}`);
+      });
+
+      await ctx.step('a flag the operation does not take, or a body that is not JSON, exits 2 naming it', async () => {
+        const unknown = await sandbox.run(['secrets.list', '--workspace', project.id, '--nope', 'x']);
+        requireExit(unknown, 2, 'kortix secrets.list --nope');
+        if (!unknown.stderr.includes('--nope')) throw new Error(`unknown flag: ${unknown.stderr.slice(0, 200)}`);
+        const bad = await sandbox.run(['secrets.set', '--workspace', project.id, '--body', '{oops']);
+        requireExit(bad, 2, 'kortix secrets.set --body {oops');
+      });
+    } finally {
+      sandbox.dispose();
+    }
+  },
+);

@@ -68,11 +68,13 @@ describe('the catalog', () => {
     expect(ACCOUNT_HUB_TRANSLATION_KEYS[PANE_META.audit?.description ?? '']).toBeDefined();
   });
 
-  test('the ledger is the only full-width pane', () => {
-    expect(paneWidth('transactions')).toBe('full');
-    expect(paneWidth('settings')).toBe('default');
-    expect(paneWidth('members')).toBe('fluid');
+  test('project tables fill the pane; the People pages, Usage and API keys share one list column; forms stay narrow', () => {
     expect(paneWidth('access-projects')).toBe('fluid');
+    for (const section of ['members', 'groups', 'roles', 'identity', 'audit', 'transactions', 'tokens'] as const) {
+      expect(paneWidth(section)).toBe('list');
+    }
+    expect(paneWidth('settings')).toBe('default');
+    expect(paneWidth('billing')).toBe('wide');
   });
 });
 
@@ -97,7 +99,7 @@ describe('accountHubCrumbs', () => {
         { accountId: id, activeSection: 'access-projects', accountName: 'Acme' },
         testUiTranslator,
       ),
-    ).toEqual([root, account, { label: 'Projects' }]);
+    ).toEqual([root, account, { label: 'Workspaces' }]);
   });
 
   test('the account crumb is pending until the record has loaded', () => {
@@ -159,7 +161,7 @@ describe('accountHubCrumbs', () => {
     ).toEqual([
       root,
       account,
-      { label: 'Projects', to: { accountId: id, params: { tab: 'access-projects' } } },
+      { label: 'Workspaces', to: { accountId: id, params: { tab: 'access-projects' } } },
       { label: 'Website' },
     ]);
   });

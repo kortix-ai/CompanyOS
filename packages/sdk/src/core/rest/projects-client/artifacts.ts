@@ -1,6 +1,7 @@
-// Artifacts (project flag `artifacts`): paths in the project's Files volume
-// shared as a `doc` (a Markdown file people edit in place) or an `html` page
-// (a file, or a folder with index.html: decks, dashboards, mockups, tools).
+// Artifacts: paths in the project's Files volume
+// shared as a `doc` (a Markdown file people edit in place), an `html` page
+// (a file, or a folder with index.html: dashboards, mockups, tools) or a
+// `file` (a real document: .pptx, .xlsx, .csv, .pdf, .docx).
 // The files are plain files in Files; their history is the Files commit log
 // (`listArtifactVersions`). `listArtifactTypes` has each format and a starter. Visibility: private (the creator and
 // `shared_with_user_ids`), project (every member), public (anyone with the
@@ -9,12 +10,29 @@
 
 import { ApiError, backendApi } from '../../http/api-client';
 import { authenticatedFetch } from '../../http/auth';
+import { appendQuery, platformApiBase } from '../../http/url';
 import { platformConfig } from '../../http/config';
-import { stripTrailingSlashes } from '../../../platform/strings';
+import type { SessionParticipants } from './sessions';
 import { unwrap } from './shared';
 
-/** `doc`: a document Kortix styles and people edit in place. `html`: any page or bundle, served as written. */
-export type ArtifactType = 'doc' | 'html';
+/**
+ * `doc`: a document Kortix styles and people edit in place. `html`: any page or
+ * bundle, served as written. `file`: a real document Kortix opens in its file
+ * viewer and people download as it is (.pptx, .xlsx, .csv, .pdf, .docx).
+ * `canvas`: a folder with canvas.json and HTML artboards beside it, an
+ * infinite canvas (read and change it with `getCanvas` / `applyCanvasOps`).
+ * Older servers know only `doc` and `html`.
+ */
+export type ArtifactType = 'doc' | 'html' | 'file' | 'canvas';
+/**
+ * What an artifact is, for the gallery: a finer label than `type`. `doc` goes
+ * only with type `doc`; `slides` (a deck), `sheet` (a spreadsheet-like table),
+ * `pdf` and `page` (any other page) with `html`. A `file` artifact's kind is
+ * its entry's extension: .pptx `slides`, .xlsx/.csv `sheet`, .docx `doc`,
+ * .pdf `pdf`. A canvas's kind is `canvas`. The server answers 400
+ * `kind_mismatch` otherwise.
+ */
+export type ArtifactKind = 'slides' | 'sheet' | 'doc' | 'pdf' | 'page' | 'canvas';
 export type ArtifactVisibility = 'private' | 'project' | 'public';
 export type ArtifactListScope = 'all' | 'mine' | 'shared' | 'pinned';
 
@@ -27,16 +45,25 @@ export interface ArtifactPerson {
 
 export interface Artifact {
   artifact_id: string;
+  /** Gallery folder only; does not change Files paths or access. */
+  folder_id?: string | null;
   project_id: string;
   title: string;
   description: string | null;
   type: ArtifactType;
+  /**
+   * The kind the publisher named, else derived by the server: `doc` for a doc,
+   * `pdf` for a .pdf entry, else `page`. Never null. Older servers omit it.
+   */
+  kind?: ArtifactKind;
   /** The shared path in Files: a folder, or a single file. */
   path: string;
   /** The page a reader opens: `index.md` / `index.html` in a folder, or the file's name. */
   entry: string;
   visibility: ArtifactVisibility;
   shared_with_user_ids: string[];
+  /** The people in `shared_with_user_ids` who may also edit it. Absent from an older API: none. */
+  edit_user_ids?: string[];
   /** Pinned by the caller. */
   pinned: boolean;
   created_by: ArtifactPerson;
@@ -51,11 +78,43 @@ export interface Artifact {
   public_url: string | null;
   /** The raw page without Kortix chrome, when public. */
   public_content_url: string | null;
+  /** The space it is grouped in (see `ResourceBinding`), or null. Older servers omit it. */
+  space?: string | null;
+  /** The agent that owns it: by default the agent of the session that published it. Older servers omit it. */
+  agent?: string | null;
   created_at: string;
   updated_at: string;
 }
 
+/** Where an artifact is grouped. Grouping only: it grants nothing. Null clears a field. */
+export interface ArtifactBindingInput {
+  folder_id?: string | null;
+  /** A space slug. */
+  space?: string | null;
+  /** An agent name. Default on publish/share from a session: that session's agent. */
+  agent?: string | null;
+}
+
+export interface ListArtifactsOptions {
+  /** Omit for all folders; use root for unfiled artifacts. */
+  folder_id?: string;
+  scope?: ArtifactListScope;
+  type?: ArtifactType;
+  q?: string;
+  limit?: number;
+  /** Only artifacts in this space. With `agents`: bound to the space, or unbound to a space and owned by one of `agents`. */
+  space?: string;
+  /** The agents of `space` (`agentsInSpace`), so the server needs no manifest. */
+  agents?: string[];
+  /** Only artifacts with no space and no agent (project-wide). */
+  unbound?: boolean;
+  /** Only artifacts this project session published (`created_by_session_id`). */
+  session_id?: string;
+}
+
 export interface ArtifactFile {
+  /** Content revision for live bundle refresh; older servers may omit it. */
+  revision?: string;
   path: string;
   size: number;
   content_type: string;
@@ -71,11 +130,28 @@ export interface ArtifactVersion {
 }
 
 export interface ArtifactDetail extends Artifact {
-  /** The caller may write its files (write access to its path in Files). */
+  /**
+   * The caller may write its files: write access to its path in Files, or a share to edit
+   * (`edit_user_ids`) whose granter still writes its path in Files.
+   */
   can_edit: boolean;
+  /**
+   * `can_edit` through write access to its path in Files, not only through the share. A session the
+   * person starts writes only what Files lets it. Absent from an older API: same as `can_edit`.
+   */
+  can_edit_files?: boolean;
   /** The entry file's version now: pass it as `base_version` when you save. */
   entry_version: string | null;
+  /**
+   * The people in `edit_user_ids` who cannot edit now: their granter left the project or lost
+   * write access in Files. Listed only for a caller who may manage it. Sending them again in
+   * `edit_user_ids`, as someone who writes its path in Files, grants the edit again. Absent from
+   * an older API: none.
+   */
+  lapsed_edit_user_ids?: string[];
   version: { id: string | null; files: ArtifactFile[]; view_url: string };
+  /** Who can open it, owner first, in a session's participants shape. Only on a read (`getArtifact`). */
+  participants?: SessionParticipants;
 }
 
 export interface ArtifactTypeInfo {
@@ -94,62 +170,104 @@ export interface ArtifactFileInput {
   content_base64?: string;
 }
 
-export interface PublishArtifactInput {
+export interface PublishArtifactInput extends ArtifactBindingInput {
   title?: string;
   description?: string | null;
   /** Default private. */
   visibility?: ArtifactVisibility;
-  /** path → file. `index.md` makes a doc, `index.html` a page. Stored in your folder in Files. */
+  /** What it is. Default: derived (`doc` for index.md, the extension for a file, else `page`). */
+  kind?: ArtifactKind;
+  /**
+   * The file a reader opens. Default: `index.md`, else `index.html`, else the
+   * one top-level document (.pptx, .xlsx, .csv, .pdf, .docx; a deck before its
+   * PDF copy). Two documents of one format answer 400 `ambiguous_entry`.
+   */
+  entry?: string;
+  /**
+   * path → file. `index.md` makes a doc, `index.html` a page, a .pptx/.xlsx/.csv/
+   * .pdf/.docx a file artifact; the other files ship beside it (a deck's PDF copy,
+   * images). Stored in your folder in Files.
+   */
   files: Record<string, ArtifactFileInput>;
 }
 
-export interface ShareArtifactPathInput {
-  /** A path in Files: a .md or .html file, or a folder with index.md or index.html. */
+export interface ShareArtifactPathInput extends ArtifactBindingInput {
+  /**
+   * A path in Files: a .md, .html, .pptx, .xlsx, .csv, .pdf or .docx file, or a
+   * folder with index.md, index.html or one such document at its top.
+   */
   path: string;
   title?: string;
   description?: string | null;
   visibility?: ArtifactVisibility;
+  kind?: ArtifactKind;
 }
 
 export interface SaveArtifactInput {
   title?: string;
   description?: string | null;
+  /** Mark what it is now, e.g. `slides` once a page became a deck. Unset: unchanged. */
+  kind?: ArtifactKind;
   /** path → file, written into the artifact in Files. */
   files: Record<string, ArtifactFileInput>;
   /** The `entry_version` you edited; a newer save fails with 409 `version_conflict`. */
   base_version?: string;
 }
 
-export interface UpdateArtifactInput {
+export interface UpdateArtifactInput extends ArtifactBindingInput {
   title?: string;
   description?: string | null;
   visibility?: ArtifactVisibility;
+  /** Unset: unchanged. */
+  kind?: ArtifactKind;
   /** People who may view a private artifact. Replaces the list. */
   shared_with_user_ids?: string[];
+  /** The people in `shared_with_user_ids` who may also edit it. Replaces the list. */
+  edit_user_ids?: string[];
 }
 
-const base = (projectId: string) => `/projects/${projectId}/artifacts`;
-
-function query(params: Record<string, string | number | undefined>): string {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== '') search.set(key, String(value));
-  const text = search.toString();
-  return text ? `?${text}` : '';
-}
+const base = (projectId: string) => `/workspaces/${projectId}/artifacts`;
 
 export async function listArtifactTypes(projectId: string) {
   return unwrap(await backendApi.get<{ types: ArtifactTypeInfo[] }>(`${base(projectId)}/types`)).types;
 }
 
-export async function listArtifacts(
-  projectId: string,
-  options: { scope?: ArtifactListScope; type?: ArtifactType; q?: string; limit?: number } = {},
-) {
-  return unwrap(await backendApi.get<{ artifacts: Artifact[] }>(`${base(projectId)}${query(options)}`)).artifacts;
+export async function listArtifacts(projectId: string, options: ListArtifactsOptions = {}) {
+  const { agents, unbound, ...rest } = options;
+  // The one URLSearchParams build left in the unit: repeated `agent` keys,
+  // appendQuery cannot encode those and the rest keeps the options record's order.
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(rest)) {
+    if (value !== undefined && value !== '') search.set(key, String(value));
+  }
+  for (const agent of agents ?? []) search.append('agent', agent);
+  if (unbound) search.set('unbound', '1');
+  const text = search.toString();
+  return unwrap(await backendApi.get<{ artifacts: Artifact[] }>(`${base(projectId)}${text ? `?${text}` : ''}`)).artifacts;
 }
 
-export async function getArtifact(projectId: string, artifactId: string, options: { version?: string } = {}) {
-  return unwrap(await backendApi.get<ArtifactDetail>(`${base(projectId)}/${artifactId}${query(options)}`));
+/** A web page as a doc's link card shows it. Nulls where the page says nothing (or could not be read). */
+export interface LinkPreview {
+  url: string;
+  title: string | null;
+  description: string | null;
+  site_name: string | null;
+  /** The page's og:image, https only. */
+  image_url: string | null;
+}
+
+/**
+ * Read a web page's title, description and image, through the API (a browser
+ * cannot read another site's page). Public addresses only; a page that cannot
+ * be read answers nulls.
+ */
+export async function getLinkPreview(projectId: string, url: string) {
+  return unwrap(await backendApi.get<LinkPreview>(`/workspaces/${projectId}/link-preview?url=${encodeURIComponent(url)}`));
+}
+
+export async function getArtifact(projectId: string, artifactId: string, options: { version?: string; showErrors?: boolean } = {}) {
+  const { showErrors, ...query } = options;
+  return unwrap(await backendApi.get<ArtifactDetail>(`${base(projectId)}/${artifactId}${appendQuery(query)}`, { showErrors }));
 }
 
 export async function createArtifact(projectId: string, input: PublishArtifactInput) {
@@ -162,8 +280,40 @@ export async function shareArtifactPath(projectId: string, input: ShareArtifactP
 }
 
 /** Save files into the artifact in Files. */
-export async function saveArtifact(projectId: string, artifactId: string, input: SaveArtifactInput) {
-  return unwrap(await backendApi.put<ArtifactDetail>(`${base(projectId)}/${artifactId}`, input));
+/**
+ * A browser refuses a `keepalive` request when the bodies of all keepalive requests in flight
+ * reach 64 KiB. This SDK keeps its own keepalive saves under 60 000 bytes together; a save that
+ * would pass that goes out as a plain request.
+ */
+const KEEPALIVE_MAX_BYTES = 60_000;
+// replica-local: one browser tab.
+let keepaliveBytes = 0;
+
+/**
+ * Save files. `keepalive`: the request outlives a page that is closing (a tab hidden or
+ * unloaded with an edit not saved yet), while it fits the keepalive budget above.
+ */
+export async function saveArtifact(
+  projectId: string,
+  artifactId: string,
+  input: SaveArtifactInput,
+  options?: { keepalive?: boolean },
+) {
+  const bytes = options?.keepalive ? new TextEncoder().encode(JSON.stringify(input)).byteLength : 0;
+  const keepalive = !!options?.keepalive && keepaliveBytes + bytes < KEEPALIVE_MAX_BYTES;
+  if (keepalive) keepaliveBytes += bytes;
+  try {
+    // The editor shows its own save state and refusals (a file too large, a conflict): no
+    // second, generic error toast from the host.
+    return unwrap(
+      await backendApi.put<ArtifactDetail>(`${base(projectId)}/${artifactId}`, input, {
+        showErrors: false,
+        ...(keepalive ? { keepalive } : {}),
+      }),
+    );
+  } finally {
+    if (keepalive) keepaliveBytes -= bytes;
+  }
 }
 
 /** Rename or share. */
@@ -190,17 +340,149 @@ export async function restoreArtifactVersion(projectId: string, artifactId: stri
   return unwrap(await backendApi.post<ArtifactDetail>(`${base(projectId)}/${artifactId}/restore`, { version }));
 }
 
+/**
+ * One canvas op: `add`, `update`, `move`, `remove`, `arrange`, `align`,
+ * `order`, `connect`, `title`, `page.add`, `page.rename`, `page.remove`,
+ * `task.claim`, `task.renew`, `task.release`, `task.status`, with that op's
+ * fields (the server checks them and names the one it refuses).
+ */
+export type CanvasOp = { op: string } & Record<string, unknown>;
+
+export interface CanvasRead {
+  title: string;
+  /** The entry version read: pass it as `base_version` to refuse a change made after it. */
+  entry_version: string | null;
+  /** One line per board, note, task and arrow, with its id and place (format `outline` or `both`). */
+  outline?: string;
+  /** canvas.json itself (format `json` or `both`). */
+  canvas?: Record<string, unknown>;
+}
+
+export interface CanvasOpsInput {
+  ops: CanvasOp[];
+  /** Who makes the change, shown on items and task claims: `agent:<name>` for an agent. */
+  by?: string;
+  /** Refuse (409 `version_conflict`) if the canvas changed after this version. */
+  base_version?: string;
+}
+
+export interface CanvasOpsResult {
+  entry_version: string | null;
+  /** Per op, the ids it made or changed. */
+  results: Array<{ op: string; ids: string[] }>;
+  /** Artboard files the ops wrote. */
+  files: string[];
+  outline: string;
+}
+
+/** Read a canvas artifact: its outline (default), canvas.json, or both. */
+export async function getCanvas(
+  projectId: string,
+  artifactId: string,
+  options: { format?: 'outline' | 'json' | 'both'; page?: string; version?: string } = {},
+) {
+  return unwrap(await backendApi.get<CanvasRead>(`${base(projectId)}/${artifactId}/canvas${appendQuery(options)}`));
+}
+
+/**
+ * Change a canvas with ops, applied all or none to its newest version: a save
+ * by someone else in between is read and the ops re-apply on top. A task held
+ * by someone else answers 409 `task_claimed`.
+ */
+export async function applyCanvasOps(projectId: string, artifactId: string, input: CanvasOpsInput) {
+  return unwrap(await backendApi.post<CanvasOpsResult>(`${base(projectId)}/${artifactId}/canvas`, input));
+}
+
 /** One file's source as stored in Files, default the entry file now. */
 export async function readArtifactFile(
   projectId: string,
   artifactId: string,
   options: { path?: string; version?: string; signal?: AbortSignal } = {},
 ): Promise<Blob> {
-  const url = `${stripTrailingSlashes(platformConfig().backendUrl)}${base(projectId)}/${artifactId}/content${query({ path: options.path, version: options.version })}`;
+  const url = `${platformApiBase(platformConfig().backendUrl)}${base(projectId)}/${artifactId}/content${appendQuery({ path: options.path, version: options.version })}`;
   const response = await authenticatedFetch(url, { signal: options.signal });
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string; message?: string } | null;
     throw new ApiError(body?.error || body?.message || 'Could not read the artifact', { status: response.status });
   }
   return response.blob();
+}
+
+/**
+ * The URL of one file of an artifact, under its signed `view_url` (or
+ * `version.view_url`). Each path segment is encoded. `download: true` asks the
+ * server to send it as an attachment named after the file; a browser saves it
+ * instead of opening it.
+ */
+export function artifactFileUrl(viewUrl: string, path: string, options: { download?: boolean } = {}): string {
+  const mark = viewUrl.indexOf('?');
+  const head = mark === -1 ? viewUrl : viewUrl.slice(0, mark);
+  const query = mark === -1 ? '' : viewUrl.slice(mark + 1);
+  const root = head.endsWith('/') ? head : `${head}/`;
+  const encoded = path
+    .split('/')
+    .filter((segment) => segment !== '')
+    .map(encodeURIComponent)
+    .join('/');
+  const params = [query, options.download ? 'download=1' : ''].filter(Boolean).join('&');
+  return `${root}${encoded}${params ? `?${params}` : ''}`;
+}
+
+const ARTIFACT_UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const ARTIFACT_IN_PROJECT = new RegExp(`/(?:workspaces|projects)/(${ARTIFACT_UUID})/artifacts/(${ARTIFACT_UUID})/?$`, 'i');
+const ARTIFACT_PUBLIC = new RegExp(`/share/artifact/(${ARTIFACT_UUID})/?$`, 'i');
+
+/**
+ * The artifact an app link names: `/workspaces/<workspace>/artifacts/<artifact>`
+ * or the older `/projects/<project>/artifacts/<artifact>` (the app viewer, on
+ * any Kortix host, or a relative path) or
+ * `/share/artifact/<artifact>` (a public link, no project). Ids are
+ * lower-case. Null for any other URL. This is the link an agent hands over
+ * with `show`, so a host uses it to tell an artifact from a website.
+ */
+export function parseArtifactUrl(url: string): { projectId: string | null; artifactId: string } | null {
+  let path: string;
+  try {
+    path = new URL(url, 'http://localhost').pathname;
+  } catch {
+    return null;
+  }
+  const inProject = ARTIFACT_IN_PROJECT.exec(path);
+  if (inProject) return { projectId: inProject[1]!.toLowerCase(), artifactId: inProject[2]!.toLowerCase() };
+  const shared = ARTIFACT_PUBLIC.exec(path);
+  return shared ? { projectId: null, artifactId: shared[1]!.toLowerCase() } : null;
+}
+
+/** A workspace-visible gallery folder. Membership never grants artifact access. */
+export interface ArtifactFolder {
+  folder_id: string;
+  project_id: string;
+  /** The folder this one sits in; null at the gallery root. */
+  parent_folder_id: string | null;
+  name: string;
+  icon: string | null;
+  icon_glyph: { name: string; color: string } | null;
+  can_manage: boolean;
+}
+
+export interface ArtifactFolderInput {
+  name: string;
+  /** Create inside, or move into, this folder; null moves it to the gallery root. */
+  parent_folder_id?: string | null;
+  icon?: string | null;
+  icon_glyph?: { name: string; color: string } | null;
+}
+
+export async function listArtifactFolders(projectId: string): Promise<ArtifactFolder[]> {
+  return unwrap(await backendApi.get<{ folders: ArtifactFolder[] }>(`${base(projectId)}/folders`)).folders;
+}
+export async function createArtifactFolder(projectId: string, input: ArtifactFolderInput): Promise<ArtifactFolder> {
+  return unwrap(await backendApi.post<ArtifactFolder>(`${base(projectId)}/folders`, input));
+}
+export async function updateArtifactFolder(projectId: string, folderId: string, input: Partial<ArtifactFolderInput>): Promise<ArtifactFolder> {
+  return unwrap(await backendApi.patch<ArtifactFolder>(`${base(projectId)}/folders/${encodeURIComponent(folderId)}`, input));
+}
+/** Removes the folder; its subfolders and artifacts move up one level. */
+export async function deleteArtifactFolder(projectId: string, folderId: string): Promise<void> {
+  unwrap(await backendApi.delete(`${base(projectId)}/folders/${encodeURIComponent(folderId)}`));
 }

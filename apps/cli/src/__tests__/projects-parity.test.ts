@@ -1,8 +1,8 @@
 /**
  * Blackbox parity coverage for the `kortix projects` write surfaces that used
  * to be dashboard-only — `set` / `rename` (PATCH /projects/:id), `cli-tokens`
- * (GET/POST/DELETE /projects/:id/cli-token) and `upgrade` (the Customize →
- * Upgrades session) — plus `ls --query` and `files download`.
+ * (GET/POST/DELETE /projects/:id/cli-token) — plus `ls --query` and
+ * `files download`.
  *
  * Every case spawns the real CLI against a Bun.serve fake API and asserts the
  * exit code, the stdout/stderr the user sees, AND the exact method + path +
@@ -107,7 +107,7 @@ function startServer(): string {
 
       // PATCH /v1/projects/:id — echo the request back as the updated row so
       // the CLI's "what did it become" output is driven by the real payload.
-      if (url.pathname === `/v1/projects/${PROJECT}` && req.method === 'PATCH') {
+      if (url.pathname === `/v1/workspaces/${PROJECT}` && req.method === 'PATCH') {
         const patch = (body ?? {}) as Record<string, unknown>;
         return Response.json(
           project({
@@ -123,13 +123,21 @@ function startServer(): string {
           }),
         );
       }
-      if (url.pathname === '/v1/projects' && req.method === 'GET') {
+      // `workspaces ls` reads the identity first, then each account's list.
+      if (url.pathname === '/v1/me' && req.method === 'GET') {
+        return Response.json({
+          user_id: 'user_1',
+          email: 'user@example.test',
+          accounts: [{ account_id: 'acct_1', slug: 'acct1', name: 'Parity', role: 'owner' }],
+        });
+      }
+      if (url.pathname === '/v1/workspaces' && req.method === 'GET') {
         return Response.json([
           project(),
           project({ project_id: 'proj_other', name: 'Other', repo_url: 'https://example.test/o.git' }),
         ]);
       }
-      if (url.pathname === `/v1/projects/${PROJECT}/cli-token` && req.method === 'GET') {
+      if (url.pathname === `/v1/workspaces/${PROJECT}/cli-token` && req.method === 'GET') {
         return Response.json({
           items: [
             {
@@ -145,7 +153,7 @@ function startServer(): string {
           ],
         });
       }
-      if (url.pathname === `/v1/projects/${PROJECT}/cli-token` && req.method === 'POST') {
+      if (url.pathname === `/v1/workspaces/${PROJECT}/cli-token` && req.method === 'POST') {
         const name = ((body ?? {}) as { name?: string }).name ?? 'cli · Parity';
         return Response.json(
           {
@@ -162,15 +170,12 @@ function startServer(): string {
         );
       }
       if (
-        url.pathname === `/v1/projects/${PROJECT}/cli-token/tok_1` &&
+        url.pathname === `/v1/workspaces/${PROJECT}/cli-token/tok_1` &&
         req.method === 'DELETE'
       ) {
         return Response.json({ ok: true });
       }
-      if (url.pathname === `/v1/projects/${PROJECT}/sessions` && req.method === 'POST') {
-        return Response.json({ session_id: 'sess_upgrade' }, { status: 201 });
-      }
-      if (url.pathname === `/v1/projects/${PROJECT}/files/archive` && req.method === 'GET') {
+      if (url.pathname === `/v1/workspaces/${PROJECT}/files/archive` && req.method === 'GET') {
         return new Response(ZIP_BYTES, {
           status: 200,
           headers: { 'Content-Type': 'application/zip' },
@@ -251,7 +256,7 @@ describe('kortix projects set / rename', () => {
       config,
     );
     expect(r.code).toBe(0);
-    expect(callsTo('PATCH', `/v1/projects/${PROJECT}`)[0].body).toEqual({
+    expect(callsTo('PATCH', `/v1/workspaces/${PROJECT}`)[0].body).toEqual({
       name: 'Renamed',
       default_branch: 'trunk',
     });
@@ -263,13 +268,13 @@ describe('kortix projects set / rename', () => {
     const config = writeConfig(startServer());
     const set = await runCli(['projects', 'set', '--project', PROJECT, '--icon', '🚀'], config);
     expect(set.code).toBe(0);
-    expect(callsTo('PATCH', `/v1/projects/${PROJECT}`)[0].body).toEqual({ icon: '🚀' });
+    expect(callsTo('PATCH', `/v1/workspaces/${PROJECT}`)[0].body).toEqual({ icon: '🚀' });
     expect(set.stdout).toContain('icon     🚀');
 
     calls = [];
     const clear = await runCli(['projects', 'set', '--project', PROJECT, '--no-icon'], config);
     expect(clear.code).toBe(0);
-    expect(callsTo('PATCH', `/v1/projects/${PROJECT}`)[0].body).toEqual({ icon: null });
+    expect(callsTo('PATCH', `/v1/workspaces/${PROJECT}`)[0].body).toEqual({ icon: null });
     expect(clear.stdout).toContain('icon     (none)');
   });
 
@@ -280,7 +285,7 @@ describe('kortix projects set / rename', () => {
       config,
     );
     expect(set.code).toBe(0);
-    expect(callsTo('PATCH', `/v1/projects/${PROJECT}`)[0].body).toEqual({
+    expect(callsTo('PATCH', `/v1/workspaces/${PROJECT}`)[0].body).toEqual({
       icon_glyph: { name: 'Rocket', color: 'blue' },
     });
     expect(JSON.parse(set.stdout).icon_glyph).toEqual({ name: 'Rocket', color: 'blue' });
@@ -288,7 +293,7 @@ describe('kortix projects set / rename', () => {
     calls = [];
     const clear = await runCli(['projects', 'set', '--project', PROJECT, '--no-glyph'], config);
     expect(clear.code).toBe(0);
-    expect(callsTo('PATCH', `/v1/projects/${PROJECT}`)[0].body).toEqual({ icon_glyph: null });
+    expect(callsTo('PATCH', `/v1/workspaces/${PROJECT}`)[0].body).toEqual({ icon_glyph: null });
   });
 
   test('an unknown glyph name or color is refused locally, with no request sent', async () => {
@@ -297,6 +302,20 @@ describe('kortix projects set / rename', () => {
     expect(r.code).toBe(2);
     expect(r.stderr).toContain('Invalid --glyph');
     expect(calls).toEqual([]);
+  });
+
+  test('glyphs lists the names and colors --glyph accepts, with no request sent', async () => {
+    const config = writeConfig(startServer());
+    const r = await runCli(['workspaces', 'glyphs', '--json'], config);
+    expect(r.code).toBe(0);
+    const out = JSON.parse(r.stdout) as { groups: { label: string; names: string[] }[]; colors: string[] };
+    const names = out.groups.flatMap((group) => group.names);
+    expect(names).toContain('Phone');
+    expect(out.colors).toContain('blue');
+    expect(calls).toEqual([]);
+
+    const set = await runCli(['workspaces', 'set', '--project', PROJECT, '--glyph', `${names.at(-1)}:blue`], config);
+    expect(set.code).toBe(0);
   });
 
   test('--icon together with --glyph is refused (a project shows one icon)', async () => {
@@ -322,7 +341,7 @@ describe('kortix projects set / rename', () => {
     const config = writeConfig(startServer());
     const r = await runCli(['projects', 'rename', PROJECT, 'Fresh Name'], config);
     expect(r.code).toBe(0);
-    expect(callsTo('PATCH', `/v1/projects/${PROJECT}`)[0].body).toEqual({ name: 'Fresh Name' });
+    expect(callsTo('PATCH', `/v1/workspaces/${PROJECT}`)[0].body).toEqual({ name: 'Fresh Name' });
     expect(r.stdout).toContain('Updated Fresh Name');
   });
 
@@ -335,7 +354,7 @@ describe('kortix projects set / rename', () => {
 
   test('a 403 from the API surfaces the server message and exits 1', async () => {
     const config = writeConfig(startServer());
-    failWith[`PATCH /v1/projects/${PROJECT}`] = {
+    failWith[`PATCH /v1/workspaces/${PROJECT}`] = {
       status: 403,
       body: { error: 'customize.write required on this project' },
     };
@@ -361,7 +380,7 @@ describe('kortix projects cli-tokens', () => {
     const config = writeConfig(startServer());
     const r = await runCli(['projects', 'cli-tokens', 'ls', '--project', PROJECT], config);
     expect(r.code).toBe(0);
-    expect(callsTo('GET', `/v1/projects/${PROJECT}/cli-token`).length).toBe(1);
+    expect(callsTo('GET', `/v1/workspaces/${PROJECT}/cli-token`).length).toBe(1);
     expect(r.stdout).toContain('tok_1');
     expect(r.stdout).toContain('cli · Parity');
 
@@ -379,7 +398,7 @@ describe('kortix projects cli-tokens', () => {
       config,
     );
     expect(r.code).toBe(0);
-    expect(callsTo('POST', `/v1/projects/${PROJECT}/cli-token`)[0].body).toEqual({ name: 'laptop' });
+    expect(callsTo('POST', `/v1/workspaces/${PROJECT}/cli-token`)[0].body).toEqual({ name: 'laptop' });
     expect(r.stdout).toContain('kortix_pat_supersecret');
     expect(r.stdout.match(/kortix_pat_supersecret/g)?.length).toBe(1);
     expect(r.stdout).toContain('shown once');
@@ -389,7 +408,7 @@ describe('kortix projects cli-tokens', () => {
     const config = writeConfig(startServer());
     const r = await runCli(['projects', 'cli-tokens', 'new', '--project', PROJECT], config);
     expect(r.code).toBe(0);
-    expect(callsTo('POST', `/v1/projects/${PROJECT}/cli-token`)[0].body).toEqual({});
+    expect(callsTo('POST', `/v1/workspaces/${PROJECT}/cli-token`)[0].body).toEqual({});
   });
 
   test('rm -y DELETEs the token id', async () => {
@@ -399,7 +418,7 @@ describe('kortix projects cli-tokens', () => {
       config,
     );
     expect(r.code).toBe(0);
-    expect(callsTo('DELETE', `/v1/projects/${PROJECT}/cli-token/tok_1`).length).toBe(1);
+    expect(callsTo('DELETE', `/v1/workspaces/${PROJECT}/cli-token/tok_1`).length).toBe(1);
     expect(r.stdout).toContain('Revoked tok_1');
   });
 
@@ -413,7 +432,7 @@ describe('kortix projects cli-tokens', () => {
 
   test('ls explains the session tokens the API did not list (KRTX-1193)', async () => {
     const config = writeConfig(startServer());
-    failWith[`GET /v1/projects/${PROJECT}/cli-token`] = {
+    failWith[`GET /v1/workspaces/${PROJECT}/cli-token`] = {
       status: 200,
       body: {
         items: [
@@ -440,7 +459,7 @@ describe('kortix projects cli-tokens', () => {
 
   test('ls says what is not listed even when nothing else remains', async () => {
     const config = writeConfig(startServer());
-    failWith[`GET /v1/projects/${PROJECT}/cli-token`] = {
+    failWith[`GET /v1/workspaces/${PROJECT}/cli-token`] = {
       status: 200,
       body: {
         items: [],
@@ -449,13 +468,13 @@ describe('kortix projects cli-tokens', () => {
     };
     const r = await runCli(['projects', 'cli-tokens', 'ls', '--project', PROJECT], config);
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain('No CLI tokens on this project.');
+    expect(r.stdout).toContain('No CLI tokens in this workspace.');
     expect(r.stdout).toContain('1 session token');
   });
 
   test('ls without a session_tokens count (an older API) prints no note', async () => {
     const config = writeConfig(startServer());
-    failWith[`GET /v1/projects/${PROJECT}/cli-token`] = {
+    failWith[`GET /v1/workspaces/${PROJECT}/cli-token`] = {
       status: 200,
       body: {
         items: [
@@ -480,85 +499,13 @@ describe('kortix projects cli-tokens', () => {
 
   test('a 403 (agent-session token) surfaces the server message and exits 1', async () => {
     const config = writeConfig(startServer());
-    failWith[`POST /v1/projects/${PROJECT}/cli-token`] = {
+    failWith[`POST /v1/workspaces/${PROJECT}/cli-token`] = {
       status: 403,
       body: { error: 'Agent-session tokens cannot mint project tokens' },
     };
     const r = await runCli(['projects', 'cli-tokens', 'new', '--project', PROJECT], config);
     expect(r.code).toBe(1);
     expect(r.stderr).toContain('Agent-session tokens cannot mint project tokens');
-  });
-});
-
-describe('kortix projects upgrade', () => {
-  test('--help explains that it opens a change request and never merges', async () => {
-    const r = await runCli(['projects', 'upgrade', '--help']);
-    expect(r.code).toBe(0);
-    expect(r.stdout).toContain('kortix.yaml');
-    expect(r.stdout).toContain('never');
-  });
-
-  test('creates a session seeded with the v1→v2 migration prompt', async () => {
-    const config = writeConfig(startServer());
-    const r = await runCli(['projects', 'upgrade', '--project', PROJECT], config);
-    expect(r.code).toBe(0);
-    const [call] = callsTo('POST', `/v1/projects/${PROJECT}/sessions`);
-    const body = call.body as {
-      initial_prompt: string;
-      name: string;
-      metadata: Record<string, unknown>;
-    };
-    expect(body.name).toBe('Migrate manifest to v2');
-    expect(body.metadata).toEqual({ kind: 'project-upgrade', upgrade_id: 'manifest-v2' });
-    expect(body.initial_prompt).toContain(
-      "Migrate this project's manifest from kortix_version 1",
-    );
-    // The landing contract is the load-bearing half of the prompt.
-    expect(body.initial_prompt).toContain('kortix cr open');
-    expect(body.initial_prompt).toContain('Do **not** run `kortix cr merge`');
-    expect(r.stdout).toContain('sess_upgrade');
-    expect(r.stdout).toContain('kortix connect sess_upgrade');
-  });
-
-  test('the seeded prompt is byte-identical to the dashboard\'s', async () => {
-    const webPrompt = readFileSync(
-      resolve(
-        CLI_ROOT,
-        '..',
-        '..',
-        'packages',
-        'ui',
-        'src',
-        'customize',
-        'migrate-to-v2',
-        'migration-prompt.ts',
-      ),
-      'utf8',
-    );
-    const marker = 'export const MIGRATE_TO_V2_PROMPT = `';
-    const start = webPrompt.indexOf(marker) + marker.length;
-    const end = webPrompt.lastIndexOf('`;');
-    // Unescape the template literal the same way the runtime does.
-    const expected = webPrompt.slice(start, end).replaceAll('\\`', '`').replaceAll('\\$', '$');
-
-    const config = writeConfig(startServer());
-    const r = await runCli(['projects', 'upgrade', '--project', PROJECT], config);
-    expect(r.code).toBe(0);
-    const body = callsTo('POST', `/v1/projects/${PROJECT}/sessions`)[0].body as {
-      initial_prompt: string;
-    };
-    expect(body.initial_prompt).toBe(expected);
-  });
-
-  test('--json emits the session and project ids', async () => {
-    const config = writeConfig(startServer());
-    const r = await runCli(['projects', 'upgrade', '--project', PROJECT, '--json'], config);
-    expect(r.code).toBe(0);
-    expect(JSON.parse(r.stdout)).toEqual({
-      session_id: 'sess_upgrade',
-      project_id: PROJECT,
-      upgrade_id: 'manifest-v2',
-    });
   });
 });
 
@@ -614,7 +561,7 @@ describe('kortix files download', () => {
       config,
     );
     expect(r.code).toBe(0);
-    const [call] = callsTo('GET', `/v1/projects/${PROJECT}/files/archive`);
+    const [call] = callsTo('GET', `/v1/workspaces/${PROJECT}/files/archive`);
     expect(call.search).toBe('?ref=feature%2Fx&path=.kortix');
     expect(call.authorization).toBe('Bearer tok_parity');
     // Byte-for-byte, and the parent directory was created for us.
@@ -627,7 +574,7 @@ describe('kortix files download', () => {
     const out = join(tmp, 'w.zip');
     const r = await runCli(['files', 'download', '--project', PROJECT, '-o', out], config);
     expect(r.code).toBe(0);
-    expect(callsTo('GET', `/v1/projects/${PROJECT}/files/archive`)[0].search).toBe('');
+    expect(callsTo('GET', `/v1/workspaces/${PROJECT}/files/archive`)[0].search).toBe('');
   });
 
   test('--json reports the written path and byte count', async () => {
@@ -656,7 +603,7 @@ describe('kortix files download', () => {
 
   test('a 403 on a scoped-out subtree surfaces the server message and exits 1', async () => {
     const config = writeConfig(startServer());
-    failWith[`GET /v1/projects/${PROJECT}/files/archive`] = {
+    failWith[`GET /v1/workspaces/${PROJECT}/files/archive`] = {
       status: 403,
       body: {
         error:
@@ -669,5 +616,48 @@ describe('kortix files download', () => {
     );
     expect(r.code).toBe(1);
     expect(r.stderr).toContain('Archive a more specific path instead');
+  });
+});
+
+describe('kortix projects ls drops a deleted workspace (KRTX-4714)', () => {
+  /** The list a server serves an owner after a confirmed delete: the live
+   *  workspace, and the deleted one — the archived project row with the API
+   *  state `deleting`. The web keeps the row for restore; the CLI lists must
+   *  not. */
+  function serveList(): void {
+    failWith['GET /v1/workspaces'] = {
+      status: 200,
+      body: [
+        project({ state: 'active' }),
+        project({ project_id: 'proj_deleted', name: 'Dogfood Run', status: 'archived', state: 'deleting' }),
+      ],
+    };
+  }
+
+  test('projects ls --json lacks the deleted workspace and keeps the live one', async () => {
+    serveList();
+    const config = writeConfig(startServer());
+    const r = await runCli(['projects', 'ls', '--json'], config);
+    expect(r.code).toBe(0);
+    const rows = JSON.parse(r.stdout) as Array<{ project_id: string }>;
+    expect(rows.map((p) => p.project_id)).toEqual([PROJECT]);
+  });
+
+  test('workspaces ls --json lacks the deleted workspace (single-request read)', async () => {
+    serveList();
+    const config = writeConfig(startServer());
+    const r = await runCli(['workspaces', 'ls', '--json'], config);
+    expect(r.code).toBe(0);
+    const rows = JSON.parse(r.stdout) as Array<{ project_id: string }>;
+    expect(rows.map((p) => p.project_id)).toEqual([PROJECT]);
+  });
+
+  test('workspaces ls --account reads per account and still lacks it', async () => {
+    serveList();
+    const config = writeConfig(startServer());
+    const r = await runCli(['workspaces', 'ls', '--account', 'acct_1', '--json'], config);
+    expect(r.code).toBe(0);
+    const rows = JSON.parse(r.stdout) as Array<{ project_id: string }>;
+    expect(rows.map((p) => p.project_id)).toEqual([PROJECT]);
   });
 });

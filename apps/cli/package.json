@@ -1,7 +1,7 @@
 {
   "name": "@kortix/cli",
   "version": "0.1.0",
-  "description": "Open-source AI Operating System: your agents, skills, memory, and connectors in one repo you own. Any model. Self-host or cloud.",
+  "description": "Open-source CompanyOS: your agents, skills, memory, and connectors in one repo you own. Any model. Self-host or cloud.",
   "private": true,
   "type": "module",
   "bin": {
@@ -22,18 +22,18 @@
     "lint:sdk-boundary": "node scripts/sdk-boundary.mjs"
   },
   "dependencies": {
+    "@kortix/agent-tunnel": "workspace:*",
     "@kortix/llm-catalog": "workspace:*",
     "@kortix/manifest-schema": "workspace:*",
-    "@kortix/registry": "workspace:*",
     "@kortix/sdk": "workspace:*",
     "@kortix/shared": "workspace:*",
     "@kortix/starter": "workspace:*",
     "@openuidev/lang-core": "0.3.1",
     "ignore": "7.0.5",
     "smol-toml": "^1.3.0",
-    "tar": "7.5.21",
+    "tar": "8.0.5",
     "yaml": "^2.8.2",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bun": "^1.1.0",

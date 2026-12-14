@@ -31,7 +31,7 @@ import {
   useProjectModelPickerCatalog,
   useProjectModels,
 } from '@kortix/sdk/react';
-import { useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useMemo, useRef, useState } from 'react';
 
 import {
   InputGroupSearch,
@@ -43,6 +43,7 @@ import { MagnifyingGlassIcon as Search } from '@phosphor-icons/react';
 
 import { useSlashFocus } from '../../../internal/hooks/index';
 import { buildModelGroups } from './model-rows';
+import { isClaudeSubscriptionModel } from '../../../session/models/model-tags';
 
 /**
  * `search` used to be driven by the provider modal's always-on search bar,
@@ -65,13 +66,20 @@ export function ModelsTab({
   const tList = useTranslations('modelsList');
   const [ownSearch, setOwnSearch] = useState('');
   const search = hostSearch ?? ownSearch;
+  const deferredSearch = useDeferredValue(search);
   const ownsSearch = hostSearch === undefined;
 
   // The SAME server list the session picker renders (`GET /model-picker`), so
   // the two views can never show different models — and each model's `enabled`
   // flag is resolved server-side and enforced by the gateway, so a switch here
   // is the one and only thing deciding whether it appears there.
-  const models = useProjectModels(projectId);
+  const projectModels = useProjectModels(projectId);
+  // Claude subscription models are listed once the member can use a Claude
+  // account, as ChatGPT models are listed once a ChatGPT account is connected.
+  const models = useMemo(
+    () => projectModels.filter((m) => !(isClaudeSubscriptionModel(m) && m.available === false)),
+    [projectModels],
+  );
   const pickerCatalog = useProjectModelPickerCatalog(projectId);
   const enablement = useModelEnablement(projectId);
   // Prices below are the provider's base price; the fee is added when the call bills.
@@ -90,7 +98,14 @@ export function ModelsTab({
   // this tab is where the scopes are actually managed.
   const defaults = useModelDefaults(projectId);
 
-  const groups = useMemo(() => buildModelGroups(models, search), [models, search]);
+  const disabledModelSet = useMemo(
+    () => new Set(access.data?.disabledModels ?? []),
+    [access.data?.disabledModels],
+  );
+  const groups = useMemo(
+    () => buildModelGroups(models, deferredSearch),
+    [models, deferredSearch],
+  );
   const enabledCount = useMemo(() => models.filter((m) => m.enabled).length, [models]);
   // Only when this tab draws its own search; a host's search is the host's.
   const searchRef = useRef<HTMLInputElement>(null);
@@ -138,9 +153,8 @@ export function ModelsTab({
         {!enablement.usingDefaults && (
           <Button
             variant="ghost"
-            size="sm"
             disabled={!canWrite || enablement.isUpdating || access.isUpdating}
-            className="text-muted-foreground hover:text-foreground h-7 shrink-0 px-2 text-xs"
+            className="text-muted-foreground hover:text-foreground shrink-0"
             onClick={() =>
               void enablement
                 .resetToDefaults()
@@ -176,6 +190,7 @@ export function ModelsTab({
                 key={group.providerID}
                 group={group}
                 access={access}
+                disabledModelSet={disabledModelSet}
                 enablement={enablement}
                 defaults={defaults}
                 canWrite={canWrite}

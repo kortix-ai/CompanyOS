@@ -4,20 +4,22 @@
  *
  *   mcp       `mcp-tools.json` (`scripts/probe-one-click-mcp.ts`): a public
  *             server's own `tools/list`, else the Claude directory's names.
- *             An OAuth server lists its tools only after sign-in.
+ *             An OAuth server lists its tools only after sign-in. Kortix's
+ *             own Google servers (`./google`) list their definitions.
  *   composio  Composio's tool list for the toolkit, live.
  *   openapi   the spec's operations, live, through the connector egress.
- *   shopify   the native connector's fixed actions (`shopify.ts`).
  *   graphql, postman, http: nothing to read before install.
  */
 import { composioRestClient } from './composio-catalog-search';
+import { withKortixComposioTools } from './composio-youtube-upload';
 import type { ConnectorSurfaceVariant } from './connector-catalog';
 import { createConnectorEgressFetch } from './egress';
+import { googleServiceForUrl } from './google/host';
+import { GOOGLE_TOOLS } from './google/server';
 import mcpTools from './mcp-tools.json';
-import { shopifyCatalog } from './shopify';
 import { parseSpecDocument } from './spec-doc';
 
-export interface CatalogTool {
+interface CatalogTool {
   name: string;
   description: string;
 }
@@ -27,7 +29,7 @@ export interface CatalogTools {
   /** Every tool the source lists; `tools` holds at most `MAX_TOOLS`. */
   total: number;
   /** Where the list came from. `none`: this way lists nothing before install. */
-  source: 'mcp' | 'directory' | 'composio' | 'spec' | 'kortix' | 'none';
+  source: 'mcp' | 'directory' | 'composio' | 'spec' | 'none';
 }
 
 const MAX_TOOLS = 500;
@@ -47,6 +49,11 @@ const capped = (tools: CatalogTool[], source: CatalogTools['source']): CatalogTo
 });
 
 function mcpCatalogTools(url: string): CatalogTools {
+  // Kortix's own Google servers: their tool definitions are in this process.
+  const service = googleServiceForUrl(url.trim());
+  if (service) {
+    return capped(GOOGLE_TOOLS[service].map((tool) => ({ name: tool.name, description: tool.description })), 'mcp');
+  }
   const tools = SNAPSHOT[url.trim()] ?? SNAPSHOT[url.trim().replace(/\/+$/, '')] ?? [];
   if (!tools.length) return capped([], 'none');
   const described = tools.some(([, description]) => description);
@@ -66,9 +73,13 @@ async function composioCatalogTools(toolkit: string): Promise<CatalogTools> {
     };
   };
   const page = await client.tools.list({ toolkit_slug: toolkit, limit: MAX_TOOLS });
-  const tools = page.items.map((tool) => ({
-    name: tool.slug ?? tool.name,
-    description: (tool.description ?? tool.name ?? '').replace(/\s+/g, ' ').trim(),
+  // A tool Kortix runs itself (`youtube.upload_video`) replaces Composio's own.
+  const tools = withKortixComposioTools(
+    page.items.map((tool) => ({ function: { name: tool.slug ?? tool.name, description: tool.description ?? tool.name } })),
+    toolkit,
+  ).map((tool) => ({
+    name: tool.function.name,
+    description: (tool.function.description ?? tool.function.name).replace(/\s+/g, ' ').trim(),
   }));
   return { ...capped(tools, 'composio'), total: Math.max(page.total_items ?? 0, tools.length) };
 }
@@ -119,9 +130,6 @@ function cached(key: string, load: () => Promise<CatalogTools>): Promise<Catalog
 /** The tools of one way to connect. Throws when a live source cannot be read. */
 export function catalogTools(variant: ConnectorSurfaceVariant): Promise<CatalogTools> {
   if (variant.kind === 'mcp' && variant.url) return Promise.resolve(mcpCatalogTools(variant.url));
-  if (variant.connector?.provider === 'shopify') {
-    return Promise.resolve(capped(shopifyCatalog().map(({ path, description }) => ({ name: path, description })), 'kortix'));
-  }
   if (variant.kind === 'composio' && variant.composio) {
     const toolkit = variant.composio.slug;
     return cached(`composio:${toolkit}`, () => composioCatalogTools(toolkit));

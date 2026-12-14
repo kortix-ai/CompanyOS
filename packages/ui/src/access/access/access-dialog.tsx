@@ -32,7 +32,7 @@ import { Checkbox } from '../../primitives/checkbox';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import { EntityAvatar } from '../../primitives/entity-avatar';
 import { Field, FieldDescription, FieldLabel } from '../../primitives/field';
-import { InfoBanner } from '../../primitives/info-banner';
+import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertActions as BannerAlertActions, AlertMedia as BannerAlertMedia } from '../../primitives/alert';
 import { Calendar } from '../../primitives/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '../../primitives/popover';
 import { triggerVariants } from '../../primitives/trigger-variants';
@@ -47,7 +47,7 @@ import {
   ModalTitle,
 } from '../../primitives/modal';
 import { Skeleton } from '../../primitives/skeleton';
-import { Tabs, TabsListCompact, TabsTriggerCompact } from '../../primitives/tabs';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../primitives/select';
 import { errorToast, successToast, warningToast } from '../../primitives/toast';
 import { UserAvatar } from '../../primitives/user-avatar';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
@@ -78,9 +78,6 @@ import {
 import { contract, invalidatePermissionProbes, qk } from '@kortix/sdk/react';
 import {
   CalendarBlankIcon,
-  ArrowElbowDownRightIcon,
-  KeyIcon,
-  PlugIcon,
   PlusIcon,
   RobotIcon,
   UsersThreeIcon,
@@ -206,6 +203,11 @@ export interface AccessDialogProps {
    * Ignored in every other mode, which seeds from `current`.
    */
   initialAgentIds?: string[];
+  /**
+   * Grant mode from one agent's own page: the grant is for `initialAgentIds`
+   * only, so the agent picker hides and only what the agent passes on shows.
+   */
+  agentsFixed?: boolean;
   onDone?: (result: AccessDialogResult) => void;
 }
 
@@ -524,6 +526,7 @@ function PrincipalAccessDialog({
   excludeUserIds,
   inheritedFrom,
   initialAgentIds,
+  agentsFixed = false,
   onDone,
 }: AccessDialogProps & { mode: PrincipalAccessMode }) {
   // Inside the account hub's sheet body the sheet draws the title and owns open
@@ -1232,7 +1235,9 @@ function PrincipalAccessDialog({
             {/* 1. Who */}
             {mode.kind === 'grant' ? (
               <Field className="gap-1.5">
-                <FieldLabel>
+                {/* The field's chips and placeholder say what it is (the Spaces
+                    invite field's shape); the label stays for screen readers. */}
+                <FieldLabel className="sr-only">
                   {scope.kind === 'group' ? 'Add' : tI18nComplete.raw('texte5455bdd5b85')}
                 </FieldLabel>
                 <PrincipalPicker
@@ -1300,6 +1305,8 @@ function PrincipalAccessDialog({
                 </FieldLabel>
                 <ProjectSelect
                   id="access-attach-project"
+                  size="lg"
+                  className="w-full"
                   accountId={accountId}
                   value={attachProjectId}
                   onChange={setAttachProjectId}
@@ -1324,7 +1331,7 @@ function PrincipalAccessDialog({
                 </FieldLabel>
                 <RoleSelect
                   id="access-role"
-                  size="md"
+                  size="lg"
                   scope={roleScope}
                   accountId={accountId}
                   value={role}
@@ -1346,66 +1353,58 @@ function PrincipalAccessDialog({
             ) : null}
 
             {scope.kind === 'project' && everyoneSelected ? (
-              <InfoBanner tone="neutral" icon={UsersThreeIcon}>
+              <BannerAlert variant="default" ><BannerAlertMedia><UsersThreeIcon /></BannerAlertMedia><BannerAlertDescription>
                 {tSharing('everyoneRoleNote', { project: scope.projectName })}
-              </InfoBanner>
+              </BannerAlertDescription></BannerAlert>
             ) : null}
 
             {scope.kind === 'project' && showAgentCeilingNote ? (
-              <InfoBanner tone="neutral" icon={RobotIcon} title={tAgents('ceilingNoteTitle')}>
+              <BannerAlert variant="default" ><BannerAlertMedia><RobotIcon /></BannerAlertMedia><BannerAlertTitle>{tAgents('ceilingNoteTitle')}</BannerAlertTitle><BannerAlertDescription>
                 <span data-testid="agent-ceiling-note">{tAgents('ceilingNote')}</span>
-              </InfoBanner>
+              </BannerAlertDescription></BannerAlert>
             ) : null}
 
             {/* 4. Agents (project scope) */}
-            {showAgents ? (
+            {showAgents && agentsFixed && mode.kind === 'grant' ? (
+              selectedAgentDeclares ? <BlastRadiusPreview declares={selectedAgentDeclares} /> : null
+            ) : showAgents ? (
               <Field className="gap-1.5">
-                <FieldLabel>{tI18nComplete.raw('text279b44d2ab4b')}</FieldLabel>
-                {resourceGrantsQuery.isError ? (
-                  <InfoBanner
-                    tone="destructive"
-                    action={
-                      <Button size="sm" variant="outline" onClick={() => void resourceGrantsQuery.refetch()}>
-                        {tCommon('retry')}
-                      </Button>
+                <div className="flex items-center justify-between gap-3">
+                  <FieldLabel>{tI18nComplete.raw('text279b44d2ab4b')}</FieldLabel>
+                  <Select
+                    value={agents.mode}
+                    onValueChange={(next) =>
+                      setAgents(next === 'all' ? ALL_AGENTS : { mode: 'subset', ids: agents.ids })
                     }
+                    disabled={pending}
                   >
+                    <SelectTrigger aria-label={tI18nComplete.raw('text279b44d2ab4b')}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent align="end">
+                      <SelectItem value="all">
+                        {tI18nComplete('textc5bb9fda9711', { value0: projectAgents.length })}
+                      </SelectItem>
+                      <SelectItem value="subset">{tI18nComplete.raw('textb080141d6840')}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {resourceGrantsQuery.isError ? (
+                  <BannerAlert variant="destructive" ><BannerAlertDescription>
                     {resourceGrantsQuery.error.message}
-                  </InfoBanner>
-                ) : resourceGrantsQuery.isLoading ? (
-                  <Skeleton className="h-6 w-full rounded-md" />
-                ) : null}
-                <Tabs
-                  value={agents.mode}
-                  onValueChange={(next) =>
-                    setAgents(next === 'all' ? ALL_AGENTS : { mode: 'subset', ids: agents.ids })
-                  }
-                >
-                  <TabsListCompact>
-                    <TabsTriggerCompact value="all">
-                      {tI18nComplete.raw('text54c32d3e2cfa')}
-                    </TabsTriggerCompact>
-                    <TabsTriggerCompact value="subset">
-                      {tI18nComplete.raw('textb080141d6840')}
-                    </TabsTriggerCompact>
-                  </TabsListCompact>
-                </Tabs>
-                {agents.mode === 'all' ? (
-                  <FieldDescription>
-                    {projectAgents.length === 0
-                      ? tI18nComplete.raw('text7bf9d07dcb99')
-                      : tI18nComplete('textc5bb9fda9711', { value0: projectAgents.length })}
-                  </FieldDescription>
+                  </BannerAlertDescription><BannerAlertActions>{<Button variant="outline" onClick={() => void resourceGrantsQuery.refetch()}>
+                        {tCommon('retry')}
+                      </Button>}</BannerAlertActions></BannerAlert>
                 ) : null}
                 {agents.mode === 'subset' ? (
                   resourceGrantsQuery.isLoading ? (
-                    <Skeleton className="h-24 w-full rounded-md" />
+                    <Skeleton className="h-24 w-full rounded-lg" />
                   ) : projectAgents.length === 0 ? (
                     <p className="text-muted-foreground text-xs">
                       {tI18nComplete.raw('text7bf9d07dcb99')}
                     </p>
                   ) : (
-                    <div className="border-border max-h-40 overflow-y-auto rounded-md border p-1">
+                    <div className="-mx-1 max-h-40 overflow-y-auto">
                       {projectAgents.map((agent) => (
                         <Checkbox
                           key={agent.id}
@@ -1433,7 +1432,7 @@ function PrincipalAccessDialog({
 
             {/* 5. Project access (account grant only) */}
             {showAccountAdminBanner ? (
-              <InfoBanner tone="neutral">{tI18nComplete.raw('text65abb6edc2c0')}</InfoBanner>
+              <BannerAlert variant="default" ><BannerAlertDescription>{tI18nComplete.raw('text65abb6edc2c0')}</BannerAlertDescription></BannerAlert>
             ) : showProjectAccessSection ? (
               <ProjectAccessRows
                 accountId={accountId}
@@ -1481,7 +1480,6 @@ function PrincipalAccessDialog({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
                   className="text-destructive hover:text-destructive -ml-2"
                   disabled={pending}
                   onClick={() => setRemoveOpen(true)}
@@ -1495,8 +1493,7 @@ function PrincipalAccessDialog({
           <chrome.Footer>
             <Button
               type="button"
-              variant="outline-ghost"
-              size="sm"
+              variant="outline"
               disabled={pending}
               onClick={() => onOpenChange(false)}
             >
@@ -1504,7 +1501,6 @@ function PrincipalAccessDialog({
             </Button>
             <Button
               type="button"
-              size="sm"
               className="gap-1.5"
               disabled={!canSubmit}
               onClick={() => saveMutation.mutate()}
@@ -1536,7 +1532,7 @@ function PrincipalAccessDialog({
                   ? scope.projectName
                   : scope.kind === 'group'
                     ? scope.groupName
-                    : (accountName ?? 'this account'),
+                    : (accountName ?? 'this workspace'),
               inherited: inheritedFrom,
             },
             tI18nComplete,
@@ -1557,7 +1553,7 @@ function FixedPrincipals({ principals }: { principals: AccessDialogPrincipal[] }
       {principals.map((principal) => (
         <li
           key={principal.id}
-          className="bg-popover flex items-center gap-2.5 rounded-md border px-3 py-2"
+          className="bg-popover flex items-center gap-2.5 rounded-lg border px-3 py-2"
         >
           {principal.avatar ??
             (principal.type === 'group' ? (
@@ -1588,34 +1584,6 @@ function FixedPrincipals({ principals }: { principals: AccessDialogPrincipal[] }
   );
 }
 
-function ScopeLine({
-  icon: Icon,
-  label,
-  items,
-}: {
-  icon: typeof KeyIcon;
-  label: string;
-  items: string[];
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <Icon className="text-muted-foreground/70 size-3.5 shrink-0" />
-      <span className="text-muted-foreground text-xs font-medium">{label}</span>
-      {items.map((name) => (
-        <Badge key={name} variant="outline" size="xs" className="font-mono">
-          {name}
-        </Badge>
-      ))}
-    </div>
-  );
-}
-
-/**
- * The concrete secrets + connectors an assignee INHERITS from the picked
- * agents — ported from `access-agents-tab.tsx:263-295`. `'all'` inherits
- * nothing SPECIFIC (it already means "everything they can see"), so only
- * explicit lists show.
- */
 export function BlastRadiusPreview({
   declares,
 }: {
@@ -1624,43 +1592,13 @@ export function BlastRadiusPreview({
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const secrets = declares.secrets === 'all' ? [] : declares.secrets;
   const connectors = declares.connectors === 'all' ? [] : declares.connectors;
-  const nothingExtra = secrets.length === 0 && connectors.length === 0;
+  const names = [...connectors, ...secrets];
+  if (names.length === 0) return null;
   return (
-    <div className="border-border/60 bg-muted/30 space-y-2 rounded-md border p-3">
-      <div className="flex items-center gap-1.5">
-        <ArrowElbowDownRightIcon className="text-muted-foreground/70 size-3.5 shrink-0" />
-        <span className="text-foreground text-xs font-medium">
-          {tI18nComplete.raw('text4fb37eec9d1d')}
-        </span>
-      </div>
-      {nothingExtra ? (
-        <p className="text-muted-foreground text-xs leading-relaxed">
-          {tI18nComplete.raw('text7cbab07cd223')}
-        </p>
-      ) : (
-        <>
-          <div className="space-y-1.5">
-            {secrets.length > 0 ? (
-              <ScopeLine
-                icon={KeyIcon}
-                label={tI18nComplete.raw('textd8707d411d99')}
-                items={secrets}
-              />
-            ) : null}
-            {connectors.length > 0 ? (
-              <ScopeLine
-                icon={PlugIcon}
-                label={tI18nComplete.raw('textc3d2e79ebdd0')}
-                items={connectors}
-              />
-            ) : null}
-          </div>
-          <p className="text-muted-foreground text-xs leading-relaxed">
-            {tI18nComplete.raw('text4b25aab8909e')}
-          </p>
-        </>
-      )}
-    </div>
+    <p className="text-muted-foreground text-xs text-pretty" data-testid="agent-inherits">
+      {tI18nComplete.raw('text4fb37eec9d1d')}{' '}
+      <span className="text-foreground">{names.join(', ')}</span>
+    </p>
   );
 }
 
@@ -1706,7 +1644,7 @@ function ProjectAccessRows({
           {tI18nComplete.raw('text59be71333c96')}
         </span>
       </div>
-      <div className="border-border divide-border divide-y overflow-hidden rounded-md border">
+      <div className="border-border divide-border divide-y overflow-hidden rounded-lg border">
         {rows.map((row, index) => (
           <div key={index} className="bg-popover flex items-center gap-2 p-2">
             <ProjectSelect
@@ -1774,7 +1712,7 @@ function parseDateValue(value: string): Date | undefined {
 
 /** The expiry field: the Kortix `Calendar` in a popover, not the browser's
  *  native date input. Empty reads "Never"; past days can't be picked. */
-function ExpiryPicker({
+export function ExpiryPicker({
   id,
   value,
   onChange,
@@ -1798,7 +1736,7 @@ function ExpiryPicker({
           type="button"
           disabled={disabled}
           className={cn(
-            triggerVariants({ size: 'md' }),
+            triggerVariants({ size: 'lg' }),
             'w-full justify-start gap-2 font-normal',
             !selected && 'text-muted-foreground',
           )}
@@ -1823,7 +1761,6 @@ function ExpiryPicker({
             <Button
               type="button"
               variant="ghost"
-              size="sm"
               className="w-full"
               onClick={() => {
                 onChange('');
@@ -1844,7 +1781,7 @@ function ExpiryPicker({
  * blocks a close while a save is in flight; the sheet is the body of the
  * account hub's `useAccountHubSheet`, which owns open and close.
  */
-interface AccessChrome {
+export interface AccessChrome {
   Root: ComponentType<{ open: boolean; onOpenChange: (open: boolean) => void; children?: ReactNode }>;
   Content: ComponentType<{ children?: ReactNode }>;
   Header: ComponentType<{ children?: ReactNode }>;
@@ -1854,19 +1791,25 @@ interface AccessChrome {
   Footer: ComponentType<{ children?: ReactNode }>;
 }
 
-const MODAL_CHROME: AccessChrome = {
+export const MODAL_CHROME: AccessChrome = {
   Root: Modal,
   Content: ({ children }: { children?: ReactNode }) => (
-    <ModalContent className="sm:max-w-md">{children}</ModalContent>
+    <ModalContent className="lg:max-w-md">{children}</ModalContent>
   ),
   Header: ModalHeader,
   Title: ModalTitle,
   Description: ModalDescription,
   Body: ({ children }: { children?: ReactNode }) => (
-    <ModalBody className="max-h-[60vh] space-y-4 overflow-y-auto">{children}</ModalBody>
+    // The modal already spaces body and footer (`space-y-4`), so the body
+    // keeps no 20px bottom padding of its own. The 4px it keeps at top and
+    // bottom is room for a field's 3px focus ring: the scroll box clips
+    // anything past its padding edge.
+    <ModalBody className="max-h-[60vh] space-y-4 overflow-y-auto pt-1 pb-1">{children}</ModalBody>
   ),
+  // Cancel and the action sit together at the right, the same pair every
+  // other dialog ends with.
   Footer: ({ children }: { children?: ReactNode }) => (
-    <ModalFooter className="sm:justify-between">{children}</ModalFooter>
+    <ModalFooter className="gap-2 sm:justify-end sm:space-x-0">{children}</ModalFooter>
   ),
 };
 
@@ -1875,7 +1818,7 @@ const Passthrough = ({ children }: { children?: ReactNode }) => <>{children}</>;
 /** Inside the account hub's sheet: the host draws the title row and the
  *  scrolling body, so this draws only the fields and a footer that sticks to
  *  the bottom of that scroll. */
-const SHEET_CHROME: AccessChrome = {
+export const SHEET_CHROME: AccessChrome = {
   Root: Passthrough,
   // Fills the sheet body's height so `mt-auto` can push the footer to the
   // bottom edge even when the form is short.

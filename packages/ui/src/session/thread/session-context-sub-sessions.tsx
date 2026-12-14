@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../../primitives/button';
 import { useTranslations } from '../../i18n';
-import { formatUsdAsCredits } from '@kortix/shared';
+import { formatSessionCostUsd } from '../../internal/billing/session-cost-format';
 import { Label } from '../../primitives/label';
 import { cn } from '../../lib/utils';
 import { useSessionLogRecord, useSessionLogThread, useSessionSync, type SessionMessagesSource } from '@kortix/sdk/react';
@@ -86,7 +86,12 @@ function WithOneThread({
   children: (metrics: MetricsById) => ReactNode;
 }) {
   const thread = useSessionLogThread(source, id);
-  const metrics = useMemo(() => (thread ? threadMetrics(thread, pricingLookup) : null), [thread, pricingLookup]);
+  // A sub-agent's thread starts with its prompt, so a thread the log names with no message yet
+  // has not been read (or its read failed): not loaded, never a false "0 messages".
+  const metrics = useMemo(
+    () => (thread && thread.messages.length > 0 ? threadMetrics(thread, pricingLookup) : null),
+    [thread, pricingLookup],
+  );
   const next = useMemo(() => ({ ...acc, [id]: metrics }), [acc, id, metrics]);
   return (
     <WithThreadMetrics source={source} ids={rest} pricingLookup={pricingLookup} acc={next}>
@@ -97,7 +102,7 @@ function WithOneThread({
 
 /**
  * Loads a sub-agent's thread into the store, as the sub-agent's own view does (`useSessionSync`
- * with `savedChild`): its saved window, then the runtime's. The section mounts one per requested
+ * with `savedChild`): the session's log, then the runtime's. The section mounts one per requested
  * id (a row that scrolled into view, or "Load all"), outside the tree, so collapsing a row
  * does not unload its children. Reports whether its last runtime read failed.
  */
@@ -138,7 +143,6 @@ function SubSessionTreeNode({
   /** The row has been in view: load its thread (about 2 requests). */
   onSeen: (id: string) => void;
 }) {
-  const tCredits = useTranslations('settings.credits');
   const [expanded, setExpanded] = useState(depth < 1);
   const rowRef = useRef<HTMLButtonElement>(null);
   const isRequested = requested.has(id);
@@ -161,12 +165,12 @@ function SubSessionTreeNode({
   const hasChildren = children.length > 0;
 
   return (
-    <div className={cn('flex flex-col', depth > 0 && 'border-border/30 ml-4 border-l pl-3')}>
+    <div className={cn('flex flex-col', depth > 0 && 'border-border ml-4 border-l pl-3')}>
       <button
         ref={rowRef}
         onClick={() => hasChildren && setExpanded(!expanded)}
         className={cn(
-          'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs',
+          'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs',
           hasChildren && 'hover:bg-muted/40 cursor-pointer',
           !hasChildren && 'cursor-default',
         )}
@@ -187,7 +191,7 @@ function SubSessionTreeNode({
               {own.messages.all} {messagesSuffix}
             </span>
             <span className="text-muted-foreground shrink-0 tabular-nums">
-              {tCredits('creditCount', { count: own.cost * 100, formatted: formatUsdAsCredits(own.cost) })}
+              {formatSessionCostUsd(own.cost)}
             </span>
           </>
         ) : (
@@ -227,7 +231,6 @@ export function SubSessionSection({ source, session, allSessions, pricingLookup,
   fmt: { number: (value: number | null | undefined) => string };
 }) {
   const t = useTranslations('hardcodedUi.componentsSessionSessionContextModal');
-  const tCredits = useTranslations('settings.credits');
   const childMap = useMemo(
     () => (allSessions ? childMapByParent(allSessions) : new Map<string, string[]>()),
     [allSessions],
@@ -285,22 +288,15 @@ export function SubSessionSection({ source, session, allSessions, pricingLookup,
                     {t('subAgentsLoaded', { loaded, total: descendantIds.length })}
                   </p>
                   {!allRequested && (
-                    <Button variant="outline" size="xs" onClick={loadAll}>
+                    <Button variant="outline" onClick={loadAll}>
                       {t('loadAll')}
                     </Button>
                   )}
                 </div>
               )}
             </div>
-            <div className="bg-popover rounded-md border">
-              <div className="grid grid-cols-2 gap-4 px-4 py-4 lg:grid-cols-4">
-                <Stat
-                  label={t.raw('combinedCost')}
-                  value={tCredits('creditCount', {
-                    count: totals.cost * 100,
-                    formatted: formatUsdAsCredits(totals.cost),
-                  })}
-                />
+            <div className="bg-popover rounded-lg border">
+              <div className="grid grid-cols-3 gap-4 px-4 py-4">
                 <Stat label={t.raw('combinedMessages')} value={totals.messages.all.toLocaleString()} />
                 <Stat label={t.raw('tokensIn')} value={fmt.number(totals.tokens.input)} />
                 <Stat label={t.raw('tokensOut')} value={fmt.number(totals.tokens.output)} />

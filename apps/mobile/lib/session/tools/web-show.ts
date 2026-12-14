@@ -243,6 +243,8 @@ export interface ShowCarouselItem {
   content?: string;
   language?: string;
   aspect_ratio?: string;
+  /** The bytes' sha256 from the `show` output (R38, `showItemDigest`). */
+  sha256?: string;
 }
 
 /** `input.items` as an array (or a JSON string of one); `null` when empty or invalid. */
@@ -363,21 +365,6 @@ export function showInlineToolbarKind({
   if (activePath) return 'file';
   if (!isCarousel && content && canActivate && navigationEnabled) return 'content-preview';
   return null;
-}
-
-export type ShowFileAction = 'refresh' | 'preview' | 'full-screen';
-
-/**
- * The controls of `ShowFileActions`, in order. Web: Refresh · Full screen ·
- * "Preview" (open in the side panel); the panel surface drops "Preview".
- *
- * Mobile has no side panel: "Full screen" and "Preview" both open the
- * full-screen `FileViewer`. One control per target, so the inline card keeps
- * the labelled "Preview" (web's primary action) and the panel keeps the
- * "Full screen" icon (web's panel toolbar).
- */
-export function showFileActions({ inPanel }: { inPanel: boolean }): ShowFileAction[] {
-  return inPanel ? ['refresh', 'full-screen'] : ['refresh', 'preview'];
 }
 
 export type ShowBodyKind = 'hidden' | 'loading' | 'unavailable' | 'content';

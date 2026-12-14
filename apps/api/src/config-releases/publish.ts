@@ -21,15 +21,15 @@
  * cannot reach) gives no env value, and the box asks the route as before.
  */
 
-import { configReleaseHeads, projects } from '@kortix/db';
+import { configReleaseHeads } from '@kortix/db';
 import { and, eq, lt, sql } from 'drizzle-orm';
 import { config } from '../config';
 import { logger } from '../lib/logger';
-import type { GitBackedProject } from '../projects/surface';
+import { servedConfigVolumeHead, VOLUME_VERSION_ID, type GitBackedProject } from '../projects/surface';
 import { db } from '../shared/db';
 import { bumpBounded } from '../shared/ttl-memo';
 import { loadAgentRosterAtCommit } from './agent-roster';
-import { buildConfigRelease, CONFIG_RELEASE_FORMAT_V3, toDescriptor, type ConfigRelease } from './builder';
+import { buildConfigRelease, CONFIG_RELEASE_FORMAT_V3, configReleaseId, toDescriptor, type ConfigRelease } from './builder';
 import { dbConfigReleaseLedger, PROJECT_QUARANTINE_SESSIONS, type ConfigReleaseLedger } from './quarantine';
 import { publicDownloadTarget } from './serve-archive';
 import { resolveSessionReleaseAgent, type DeclaredAgentRoster } from './session-agent';
@@ -40,6 +40,9 @@ import {
   getConfigArchiveStore,
   type ConfigArchiveStore,
 } from './store';
+import { projectsView } from '../workspaces/rows';
+import { volumeReleaseId, volumeSourceCommit } from './volume-release';
+import { viewModeOn } from './view-mode';
 
 /**
  * A row older than this is published again, and session create gives no env
@@ -58,20 +61,38 @@ export interface PublishDeps {
   store: () => ConfigArchiveStore;
   ledger: Pick<ConfigReleaseLedger, 'recordAssigned' | 'quarantined'>;
   now: () => Date;
-  /** Start a background publish (`schedulePublish`). */
-  schedule: (projectId: string, ref: string, commit: string | null) => void;
+  /** Start a background publish (`schedulePublish`). `staleReleaseId`: the head release a session refused. */
+  schedule: (projectId: string, ref: string, commit: string | null, staleReleaseId?: string) => void;
+  /** Rebuild the saved git config summary of `ref` at the git commit `tip` (/detail reads it). Absent: none. */
+  summary?: (projectId: string, ref: string, tip: string) => void;
+}
+
+/**
+ * The tip a publish of `ref` with no given commit builds: the config volume
+ * head when the workspace is served from its volume (`servedConfigVolumeHead`;
+ * Config Volume Plan P3.6), else the ref's git tip. Read after the publish
+ * took its `resolvedAt`, so a row ordered by that time never holds an older
+ * head than a row written before it.
+ */
+export async function resolvePublishTip(project: GitBackedProject & { metadata?: unknown }, ref: string): Promise<string> {
+  // Loaded on first use: projects/surface reaches session code that imports the sandbox
+  // proxy root, which reaches back here through session-open (an import cycle).
+  return (await servedConfigVolumeHead(project)) ?? (await import('../projects/surface')).resolveCommitSha(project, ref);
 }
 
 const defaultDeps: PublishDeps = {
   build: (project, commit) => buildConfigRelease(project, commit, 'project'),
   roster: loadAgentRosterAtCommit,
-  // Loaded on first use: projects/surface reaches session code that imports the sandbox
-  // proxy root, which reaches back here through session-open (an import cycle).
-  resolveTip: async (project, ref) => (await import('../projects/surface')).resolveCommitSha(project, ref),
-  store: getConfigArchiveStore,
+  resolveTip: resolvePublishTip,
+  store: () => getConfigArchiveStore(),
   ledger: dbConfigReleaseLedger,
   now: () => new Date(),
-  schedule: (projectId, ref, commit) => schedulePublish(projectId, ref, commit),
+  schedule: (projectId, ref, commit, staleReleaseId) => schedulePublish(projectId, ref, commit, staleReleaseId),
+  // Imported lazily: this module loads without the projects surface.
+  summary: (projectId, ref, tip) =>
+    void import('../projects/surface')
+      .then(({ scheduleConfigSummary }) => scheduleConfigSummary(projectId, ref, tip))
+      .catch(() => {}),
 };
 
 export async function readReleaseHead(projectId: string, ref: string): Promise<HeadRow | null> {
@@ -88,19 +109,36 @@ function fresh(head: HeadRow, now: Date): boolean {
 }
 
 /**
- * Publish the `project` release of `ref`'s tip (`commit`, or resolved here).
- * Returns what happened. Throws only on a git, store or database error.
+ * Publish the `project` release of `ref`'s tip. Returns what happened. Throws
+ * only on a git, store or database error.
+ *
+ * The tip: `commit` when it is a git commit and git serves the workspace;
+ * else the served tip (`deps.resolveTip`: the config volume head, or the git
+ * tip), read after the publish took its `resolvedAt`. A caller's commit was
+ * read before that time: a box poll that read v2 and lands after a save of v3
+ * published v3 would write v2 over it, and a git commit read just before the
+ * flag went on would replace the volume head row. A volume version given by a
+ * caller is never published as given.
+ *
+ * Every publish whose tip is a git commit also rebuilds the saved git config
+ * summary (`deps.summary`); a volume version has none.
  */
 export async function publishConfigRelease(
-  project: GitBackedProject,
+  project: GitBackedProject & { metadata?: unknown },
   ref: string,
   commit: string | null,
   deps: PublishDeps = defaultDeps,
+  opts: {
+    /** The head release a session refused as not this API's compile: rebuild even at the same tip. */
+    staleReleaseId?: string;
+  } = {},
 ): Promise<'published' | 'current' | 'unpublishable'> {
   const resolvedAt = deps.now();
-  const tip = commit ?? (await deps.resolveTip(project, ref));
+  const tip = commit && HEX40.test(commit) && !(await servedConfigVolumeHead(project)) ? commit : await deps.resolveTip(project, ref);
+  if (HEX40.test(tip)) deps.summary?.(project.projectId, ref, tip);
   const head = await readReleaseHead(project.projectId, ref);
-  if (head && head.sourceCommit === tip && fresh(head, resolvedAt)) return 'current';
+  const refused = !!opts.staleReleaseId && head?.releaseId === opts.staleReleaseId;
+  if (head && head.sourceCommit === tip && fresh(head, resolvedAt) && !refused) return 'current';
 
   // `toDescriptor` with repository access, exactly as the route answers a box.
   const descriptor = toDescriptor(await deps.build(project, tip), { repositoryAccess: true, format: CONFIG_RELEASE_FORMAT_V3 });
@@ -110,7 +148,8 @@ export async function publishConfigRelease(
     return 'unpublishable';
   }
   const roster = await deps.roster(project, tip);
-  const descriptorKey = configReleaseDescriptorKey(project.projectId, tip, resolvedAt);
+  // A config volume version names its descriptor by the stand-in (the key takes a hex id).
+  const descriptorKey = configReleaseDescriptorKey(project.projectId, VOLUME_VERSION_ID.test(tip) ? volumeSourceCommit(tip) : tip, resolvedAt);
   await deps.store().putIfAbsent(descriptorKey, Buffer.from(JSON.stringify(descriptor)), 'application/json');
   // The ledger row a box's proof updates (`recordProof`); the route writes it when it assigns.
   await deps.ledger.recordAssigned({
@@ -150,28 +189,32 @@ export async function publishConfigRelease(
 }
 
 // replica-local: one publish per (project, ref) at a time in this process; a trigger during it runs one more.
-const running = new Map<string, { again: string | null | undefined }>();
+const running = new Map<string, { again: string | null | undefined; stale?: string }>();
 
 /**
  * Publish in the background. Never throws, never waits. A trigger that arrives
- * while a publish of the same ref runs makes it run once more afterwards.
+ * while a publish of the same ref runs makes it run once more afterwards. The
+ * publish decides the tip and the config summary (`publishConfigRelease`).
  */
-export function schedulePublish(projectId: string, ref: string, commit: string | null = null): void {
+export function schedulePublish(projectId: string, ref: string, commit: string | null = null, staleReleaseId?: string): void {
   const key = `${projectId}\0${ref}`;
   const busy = running.get(key);
   if (busy) {
     busy.again = commit;
+    if (staleReleaseId) busy.stale = staleReleaseId;
     return;
   }
-  const state: { again: string | null | undefined } = { again: undefined };
+  const state: { again: string | null | undefined; stale?: string } = { again: undefined, stale: staleReleaseId };
   running.set(key, state);
   void (async () => {
     let next: string | null | undefined = commit;
     while (next !== undefined) {
       state.again = undefined;
+      const stale = state.stale;
+      state.stale = undefined;
       try {
         const project = await loadPublishProject(projectId);
-        if (project) await publishConfigRelease(project, ref, next);
+        if (project) await publishConfigRelease(project, ref, next, defaultDeps, stale ? { staleReleaseId: stale } : {});
       } catch (error) {
         // Drizzle wraps the driver error: its `cause` holds what Postgres said.
         const cause = (error as { cause?: Error }).cause?.message;
@@ -183,25 +226,30 @@ export function schedulePublish(projectId: string, ref: string, commit: string |
   })();
 }
 
-async function loadPublishProject(projectId: string): Promise<GitBackedProject | null> {
+async function loadPublishProject(projectId: string): Promise<(GitBackedProject & { metadata: unknown }) | null> {
   const [row] = await db
     .select({
-      projectId: projects.projectId,
-      repoUrl: projects.repoUrl,
-      defaultBranch: projects.defaultBranch,
-      manifestPath: projects.manifestPath,
-      status: projects.status,
+      projectId: projectsView.projectId,
+      repoUrl: projectsView.repoUrl,
+      defaultBranch: projectsView.defaultBranch,
+      manifestPath: projectsView.manifestPath,
+      // The `config_volume` flag resolves from it with no query (`servedConfigVolumeHead`).
+      metadata: projectsView.metadata,
+      status: projectsView.status,
     })
-    .from(projects)
-    .where(eq(projects.projectId, projectId))
+    .from(projectsView)
+    .where(eq(projectsView.projectId, projectId))
     .limit(1);
-  if (!row || row.status === 'archived' || !row.repoUrl) return null;
+  if (!row || row.status === 'archived') return null;
+  // No repository (Config Volume Plan P7.4): the config volume is the only source.
+  if (!row.repoUrl && !(await servedConfigVolumeHead(row))) return null;
   return {
     projectId: row.projectId,
     repoUrl: row.repoUrl,
     defaultBranch: row.defaultBranch,
     manifestPath: row.manifestPath ?? 'kortix.yaml',
     gitAuthToken: null,
+    metadata: row.metadata,
   };
 }
 
@@ -234,24 +282,84 @@ export interface PublishedReleaseEnv {
  * variant, or null when the box must ask the descriptor route. `tip` is the
  * base tip session create resolved, when it has one: a row on another commit
  * still serves, and a publish of the tip starts.
+ *
+ * A new box never boots the other config kind (a git release for a
+ * workspace served from its config volume, or the reverse): a head row whose
+ * kind differs from the tip's, or from `servedKind` when there is no tip,
+ * gives no env value (the box asks the descriptor route) and starts a
+ * publish. The publish reads the served tip itself: a volume pin, which can
+ * be older than the head (the last valid version), is never published.
  */
 export async function configReleaseEnvForSession(
-  input: { projectId: string; ref: string; agentName: string | null; tip: string | null },
+  input: {
+    projectId: string;
+    ref: string;
+    agentName: string | null;
+    tip: string | null;
+    /**
+     * The config kind the workspace is served from now, for a caller with no
+     * tip: `volume` or `git`. Ignored when `tip` is set: its form names the
+     * kind. A re-provision passes the served volume head as `tip`, and `git`
+     * here when git serves the workspace.
+     */
+    servedKind?: 'git' | 'volume';
+    /**
+     * The etag of the agent config this API compiled for the session (`agentConfigEtag`).
+     * A head whose release this compile would not produce is refused: another API
+     * version built it (a compile change since), or it is another commit.
+     */
+    expectedGovernanceEtag?: Promise<string | null>;
+    /**
+     * The project row's `metadata`. In view mode (`path_access` on and the
+     * workspace seeded, read from it with no query) and the config volume
+     * serving the workspace, no published
+     * head serves: it is the whole `project` tree, and the box must ask the
+     * descriptor route for its session's view (Drive-style Access Plan A5.1,
+     * gap G2, trap T21).
+     */
+    projectMetadata?: unknown;
+  },
   deps: Pick<PublishDeps, 'store' | 'ledger' | 'now' | 'schedule'> = defaultDeps,
 ): Promise<string | null> {
+  if (viewModeOn({ metadata: input.projectMetadata })) {
+    const viewServed = (input.tip && VOLUME_VERSION_ID.test(input.tip)) || (await servedConfigVolumeHead({ projectId: input.projectId, metadata: input.projectMetadata }));
+    if (viewServed) return null;
+  }
   const head = await readReleaseHead(input.projectId, input.ref);
-  const tip = input.tip && HEX40.test(input.tip) ? input.tip : null;
-  if (!head || (tip && head.sourceCommit !== tip)) deps.schedule(input.projectId, input.ref, tip);
-  if (!head) return null;
+  // A git commit, or a config volume version (a workspace served from its volume).
+  const tip = input.tip && (HEX40.test(input.tip) || VOLUME_VERSION_ID.test(input.tip)) ? input.tip : null;
+  const servedFromVolume = tip ? VOLUME_VERSION_ID.test(tip) : input.servedKind ? input.servedKind === 'volume' : null;
+  const schedule = (staleReleaseId?: string) => deps.schedule(input.projectId, input.ref, tip, staleReleaseId);
+  // The flag flipped since the head was published: a git release for a workspace now served from its
+  // volume, or the reverse. The box asks the descriptor route at boot; the publish replaces the row.
+  const otherKind = !!head && servedFromVolume !== null && servedFromVolume !== VOLUME_VERSION_ID.test(head.sourceCommit);
+  if (!head || (tip && head.sourceCommit !== tip) || otherKind) schedule();
+  if (!head || otherKind) return null;
   const now = deps.now();
   if (!fresh(head, now)) {
-    deps.schedule(input.projectId, input.ref, tip);
+    schedule();
     return null;
   }
   // The route re-points a session whose agent the release does not declare. Only the route does.
   if (resolveSessionReleaseAgent(input.agentName, head.roster).kind !== 'declared') return null;
   const quarantined = await deps.ledger.quarantined(input.projectId, [head.releaseId], PROJECT_QUARANTINE_SESSIONS);
   if (quarantined.size > 0) return null;
+  // The box would run the head's compiled config, not the one this API just
+  // compiled into its env. They differ after a deploy that changed the compile
+  // (the head was built by the old API) or when the tip moved: republish, and
+  // let the box run the provisioned config.
+  const expectedEtag = input.expectedGovernanceEtag ? await input.expectedGovernanceEtag.catch(() => null) : null;
+  const fromVolume = VOLUME_VERSION_ID.test(head.sourceCommit);
+  const compiledId = (etag: string) =>
+    fromVolume ? volumeReleaseId(head.configTreeId, etag, head.sourceCommit) : configReleaseId(head.configTreeId, etag);
+  if (expectedEtag && compiledId(expectedEtag) !== head.releaseId) {
+    schedule(head.releaseId);
+    logger.info('[config-releases] the published release differs from this compile; the box runs the provisioned config', {
+      projectId: input.projectId,
+      releaseId: head.releaseId,
+    });
+    return null;
+  }
 
   const store = deps.store();
   const [descriptorSigned, archiveSigned] = await Promise.all([
@@ -264,7 +372,8 @@ export async function configReleaseEnvForSession(
   if (!descriptorUrl || !archiveUrl) return null;
   const env: PublishedReleaseEnv = {
     release_id: head.releaseId,
-    source_commit: head.sourceCommit,
+    // A volume release: the stand-in, as in its descriptor (`toDescriptor`). Not a git object; plan task P9 removes it.
+    source_commit: fromVolume ? volumeSourceCommit(head.sourceCommit) : head.sourceCommit,
     descriptor_url: descriptorUrl,
     archive_url: archiveUrl,
     expires_at: new Date(now.getTime() + CONFIG_ARCHIVE_URL_TTL_SECONDS * 1000).toISOString(),

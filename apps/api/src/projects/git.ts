@@ -11,10 +11,7 @@
 //              archiveRepoSubtree, getFileAtRef, getFileHistory
 //   commits  — resolveCommitSha, listCommits, getCommit, getCommitDiff,
 //              resolveBranchTip (+ shared git-log parsing primitives)
-//   fast-boot-bundle — resolveFastBootGitHint and the scaffold-delta bundle
-//              builders (session fast-boot provisioning)
-//   branches — listBranches, createRemoteSessionBranch,
-//              deleteRemoteSessionBranch, commitFileToBranch
+//   branches — listBranches, deleteRemoteSessionBranch, commitFileToBranch
 //   merge    — getMergeBase, getBranchDiff, getDiffBetweenShas, previewMerge,
 //              mergeBranches, diffStat
 //   config   — loadProjectConfig
@@ -45,12 +42,15 @@ export {
 } from './git/mirror';
 
 export {
+  listRepoDirectory,
   listRepoFiles,
+  prefetchRepoFiles,
   searchRepoFileNames,
   grepRepoFiles,
   readRepoFile,
   readRepoFileBytes,
   readManifestFromRepo,
+  findLastGoodManifestCommit,
   archiveRepoSubtree,
   getFileHistory,
   RepoFileNotFoundError,
@@ -65,13 +65,11 @@ export {
   resolveBranchTip,
 } from './git/commits';
 
-export { resolveFastBootGitHint } from './git/fast-boot-bundle';
 
 export {
   listBranches,
   remoteBranchExists,
   resolveRemoteBranchTip,
-  createRemoteSessionBranch,
   deleteRemoteSessionBranch,
   commitFileToBranch,
   isSessionBranchName,
@@ -86,9 +84,13 @@ export {
   getBranchDiff,
   getDiffBetweenShas,
   previewMerge,
+  HeadMovedError,
   MergeConflictError,
   mergeBranches,
+  headRefsLandedIn,
   resolveBranchAheadState,
+  resolveLiveBranchTips,
+  type DiffHideAt,
 } from './git/merge';
 
-export { loadProjectConfig } from './git/config';
+export { loadProjectConfig, readProjectSkillDescriptions } from './git/config';

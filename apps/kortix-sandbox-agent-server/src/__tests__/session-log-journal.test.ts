@@ -22,8 +22,6 @@ import type {
 } from '@kortix/api-contract/session-log'
 import { installShutdownHandlers } from '@/app/shutdown'
 import type { SessionLogChanges, SessionLogPort } from '@/harness/contract/session-log'
-import { __resetRelayedTurnSignatures, relayTurnEndToApi } from '@/harness/open-code/boot'
-import type { OpenCodeConfig } from '@/harness/open-code/config'
 import {
   JOURNAL_MAX_BATCH_BYTES,
   JOURNAL_TRUNCATION_MARK,
@@ -47,7 +45,6 @@ let saved: Record<string, string | undefined> = {}
 const servers: Array<{ stop(closeActive?: boolean): void }> = []
 
 beforeEach(() => {
-  __resetRelayedTurnSignatures()
   resetSessionLogJournalForTests()
   resetDaemonShutdownStateForTests()
   resetSessionTokenHealthForTests()
@@ -58,7 +55,6 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  __resetRelayedTurnSignatures()
   resetSessionLogJournalForTests()
   resetDaemonShutdownStateForTests()
   resetSessionTokenHealthForTests()
@@ -190,9 +186,8 @@ const ack = (body: SessionLogJournalRequest) =>
   })
 
 /**
- * The fake API, also a fake OpenCode for the OpenCode turn-end path.
- * `journal` answers the n-th journal POST (1-based); the turn stream always
- * settles. `order` records journal posts and turn ends as they arrive.
+ * The fake API. `journal` answers the n-th journal POST (1-based); the turn
+ * stream always settles.
  */
 function fakeApi(
   journal: (body: SessionLogJournalRequest, n: number, request: Request) => Response | Promise<Response> = ack,
@@ -200,7 +195,6 @@ function fakeApi(
 ) {
   const received: Received[] = []
   const turnEnds: number[] = []
-  const order: string[] = []
   const server = Bun.serve({
     port,
     hostname: '127.0.0.1',
@@ -208,29 +202,20 @@ function fakeApi(
       const url = new URL(request.url)
       if (url.pathname.endsWith('/turn-stream')) {
         const body = (await request.json()) as { kind?: string }
-        if (body.kind === 'end') {
-          turnEnds.push(performance.now())
-          order.push('end')
-        }
+        if (body.kind === 'end') turnEnds.push(performance.now())
         return Response.json({ ok: true })
       }
-      if (url.pathname === '/session/ses_root') return Response.json({ parentID: null })
-      if (url.pathname === '/session/ses_root/message') {
-        return Response.json([
-          { info: { id: 'msg_user', role: 'user' } },
-          { info: { role: 'assistant', parentID: 'msg_user', time: { completed: 1000 } } },
-        ])
-      }
+      // The boot reconcile reads the manifest on every box; 503 (ingest off) restores nothing and keeps the store.
+      if (url.pathname.endsWith('/log/manifest')) return new Response('ingest off', { status: 503 })
       const raw = new Uint8Array(await request.arrayBuffer())
       const body = JSON.parse(new TextDecoder().decode(Bun.gunzipSync(raw))) as SessionLogJournalRequest
       received.push({ body, gzippedBytes: raw.byteLength, at: performance.now(), path: url.pathname, headers: request.headers })
-      order.push(`journal ${body.puts.map((p) => p.message.message_id).join(',')}`)
       return journal(body, received.length, request)
     },
   })
   servers.push(server)
   process.env.KORTIX_API_URL = `http://127.0.0.1:${server.port}`
-  return { received, turnEnds, order, port: server.port, url: `http://127.0.0.1:${server.port}` }
+  return { received, turnEnds, port: server.port }
 }
 
 const putIds = (r: Received[]) => r.flatMap((x) => x.body.puts.map((p) => p.message.message_id))
@@ -267,7 +252,7 @@ describe('session-log journal', () => {
 
     expect(api.received).toHaveLength(1)
     const [first] = api.received
-    expect(first!.path).toBe('/v1/projects/project-1/sessions/session-1/log/journal')
+    expect(first!.path).toBe('/v1/workspaces/project-1/sessions/session-1/log/journal')
     expect(first!.headers.get('authorization')).toBe('Bearer session-token')
     expect(first!.headers.get('content-encoding')).toBe('gzip')
     expect(first!.body.generation).toBe(7)
@@ -512,6 +497,32 @@ describe('session-log journal', () => {
     await journal.stop(0)
   })
 
+  test('live turn: a compaction summary is never a live message of its own; it reaches the log inside its marker', async () => {
+    resetKortixEventBusForTests()
+    fakeApi()
+    const fake = fakeAdapter()
+    const journal = new SessionLogJournal(fake.port, { generation: 1 })
+    expect(await journal.flush()).toBe(true)
+    const frames: Array<{ type: string; payload: any }> = []
+    sessionLogEventBus().subscribe((e) => void frames.push(e), {})
+    const bus = kortixEventBus()
+    const T = 'thr_root'
+    // pi names the streaming summary as its reply, so it has a live seq too.
+    fake.liveSeq('cm', 4)
+    fake.liveSeq('cs', 5)
+    bus.publish('message.updated', { sessionID: T, info: { id: 'cm', sessionID: T, role: 'user', time: { created: 4_000 } } }, T)
+    bus.publish('message.part.updated', { sessionID: T, part: { id: 'cm-p0', messageID: 'cm', sessionID: T, type: 'compaction', auto: true } }, T)
+    bus.publish('message.updated', { sessionID: T, info: { id: 'cs', sessionID: T, role: 'assistant', parentID: 'cm', summary: true, time: { created: 4_001 } } }, T)
+    bus.publish('message.part.updated', { sessionID: T, part: { id: 'cs-p0', messageID: 'cs', sessionID: T, type: 'text', text: '## Goal' } }, T)
+    bus.publish('message.part.delta', { sessionID: T, messageID: 'cs', partID: 'cs-p0', field: 'text', delta: ' synthetic summary' }, T)
+    bus.publish('message.updated', { sessionID: T, info: { id: 'cs', sessionID: T, role: 'assistant', parentID: 'cm', summary: true, time: { created: 4_001, completed: 4_500 } } }, T)
+    const named = frames.map((f) => f.payload.message?.message_id ?? f.payload.message_id)
+    expect(named).toContain('cm')
+    expect(named).not.toContain('cs')
+    expect(JSON.stringify(frames)).not.toContain('synthetic summary')
+    await journal.stop(0)
+  })
+
   test('live turn: a codemode part puts when a call in its metadata.calls starts or ends, never per repeated frame', async () => {
     resetKortixEventBusForTests()
     fakeApi()
@@ -752,7 +763,7 @@ describe('session-log journal', () => {
     expect(last.session).toEqual({ title: 'A synthetic title' })
   })
 
-  test('pi and the OpenCode orphan path: a slow acknowledgement holds relayTurnEnd at most 3 s; the batch is retried afterwards', async () => {
+  test('a slow acknowledgement holds relayTurnEnd at most 3 s; the batch is retried afterwards', async () => {
     const api = fakeApi(async (body, n, request) => {
       if (n === 1) {
         await Promise.race([Bun.sleep(6_000), aborted(request)])
@@ -778,20 +789,7 @@ describe('session-log journal', () => {
     expect(putIds(api.received)).toEqual(['m1', 'm1'])
   }, 20_000)
 
-  test('OpenCode: relayTurnEndToApi flushes the journal before it posts the turn end', async () => {
-    const api = fakeApi()
-    const fake = fakeAdapter()
-    fake.put('m1', 1, 'the reply')
-    const journal = startSessionLogJournal(fake.port, { generation: 1 })
-    if (!journal) throw new Error('journal did not start')
-
-    await relayTurnEndToApi('ses_root', 'idle', { getInternalUrl: () => api.url }, { workspace: '/workspace' } as unknown as OpenCodeConfig)
-
-    expect(api.order).toEqual(['journal m1', 'end'])
-    expect(journal.clean).toBe(true)
-  })
-
-  test('the daemon stop flushes the journal before the harness stops and the process exits', async () => {
+  test('the daemon stop flushes records finalized by the harness before the process exits', async () => {
     const order: string[] = []
     fakeApi((body) => {
       order.push(`journal ${body.puts.map((p) => p.message.message_id).join(',')}`)
@@ -802,13 +800,13 @@ describe('session-log journal', () => {
     const journal = startSessionLogJournal(fake.port, { generation: 1 })
     if (!journal) throw new Error('journal did not start')
     const proxy = { port: 0, reload: () => {}, stop: async () => {} }
-    const harness = { stop: async () => void order.push('harness.stop') }
+    const harness = { stop: async () => { order.push('harness.stop'); fake.put('m2', 2, 'finalized during stop') } }
     const shutdown = installShutdownHandlers(harness, proxy, undefined, { exit: (code) => void order.push(`exit ${code}`) })
 
     shutdown({ reason: 'agent-swap', exitCode: 75 })
     await until(() => order.includes('exit 75'))
 
-    expect(order).toEqual(['journal m1', 'harness.stop', 'exit 75'])
+    expect(order).toEqual(['harness.stop', 'journal m1,m2', 'exit 75'])
     expect(journal.clean).toBe(true)
   })
 
@@ -1110,7 +1108,7 @@ describe('no batch is dropped', () => {
     expect(journal.clean).toBe(true)
   })
 
-  test('422: the live turn after a re-sequence streams at the moved seqs; a restarted daemon keeps them (restore off) and posts no 422', async () => {
+  test('422: the live turn after a re-sequence streams at the moved seqs; a restarted daemon keeps them (no restore: the manifest answers 503) and posts no 422', async () => {
     resetKortixEventBusForTests()
     const api = storeApi([['old1', 1], ['old2', 2]])
     const fake = fakeAdapter()
@@ -1127,7 +1125,7 @@ describe('no batch is dropped', () => {
     expect(frames.map((f) => f.payload.message?.seq)).toEqual([moved + 1])
     await journal.stop(0)
 
-    // The daemon restarts on the same store, restore off: the boot hands the journal the offsets.
+    // The daemon restarts on the same store and restores nothing: the boot hands the journal the offsets.
     const boot = await reconcileSessionLog(fake.port)
     const before = api.statuses.length
     const restarted = new SessionLogJournal(fake.port, boot!)
@@ -1198,7 +1196,7 @@ describe('no batch is dropped', () => {
     await journal.stop(0)
   })
 
-  test('recovery: a daemon restart (restore off) re-sends every message of the native store, also one an older daemon dropped', async () => {
+  test('recovery: a daemon restart that restores nothing (the manifest answers 503) re-sends every message of the native store, also one an older daemon dropped', async () => {
     const api = storeApi([['old1', 1], ['old2', 2]])
     const fake = fakeAdapter()
     // An older daemon dropped new1 on a 422: the store holds it, the log does not.

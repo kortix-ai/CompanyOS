@@ -1,27 +1,25 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { z } from 'zod'
 
 /**
  * Telling the SESSION, in words, which config it runs.
  *
  * A config release is served from a read-only directory under
- * `/opt/kortix/config`. `/workspace` is a separate, editable checkout that may
- * be behind the commit the release was built from. Without being told, an
- * agent reads `/workspace/skills` or `/workspace/harnesses/opencode`, sees
- * different bytes from the ones it is running, and edits files that change
- * nothing.
+ * `/opt/kortix/config`. `/workspace` is the session's own folder: the box never
+ * checks out the project repository at boot. Without being told, an agent
+ * looks for `kortix.yaml` in `/workspace`, finds nothing or a stale clone, and
+ * edits files that change nothing. The notice says where the config is and how
+ * to change it: `kortix config pull` and `kortix config push` on every
+ * workspace, which save a config version on one served from its config volume
+ * and open a change request from the session branch on one whose config is in
+ * git. When kortix.yaml has issues, the notice lists them.
  *
- * CHANNEL: the agent's system context, through OpenCode's `instructions`
- * array — the same mechanism `secret-capabilities.ts` uses. Chosen over
- * posting a message into the session because:
- *
- *   - Applying a release RESTARTS OpenCode. `instructions` is composed at
- *     every spawn (`writeComposedConfig`), so it survives the restart the
- *     convergence itself performs; a message posted to the old process does
- *     not.
- *   - It costs no model call and starts no turn. `POST /session/:id/
- *     prompt_async`, the only other in-box channel, would begin a real turn
- *     after every convergence.
+ * CHANNEL: the agent's system prompt. pi appends this file to it, as it does
+ * the `secret-capabilities.ts` file. Chosen over posting a message into the
+ * session because it costs no model call and starts no turn: `POST
+ * /session/:id/prompt_async`, the only other in-box channel, would begin a
+ * real turn after every convergence.
  *
  * It is a STATEMENT OF STATE, not an event, so it stays true on every later
  * turn. It names the commit, which is the identity a human checks.
@@ -36,6 +34,12 @@ export const CONFIG_RELEASE_NOTICE_PATH =
 export interface ConfigReleaseNotice {
   /** The commit the running release was built from. */
   sourceCommit: string | null
+  /**
+   * The config volume version the running release was built from, when it
+   * was. The notice then names the version: its `sourceCommit` is a
+   * stand-in, not a commit anyone can look up.
+   */
+  sourceVersion?: string | null
   /**
    * The repo-relative paths the release is built from, e.g. `agents`, `skills`
    * and the harness config dir. The harness adapter names them; this service
@@ -53,11 +57,75 @@ export interface ConfigReleaseNotice {
    * default and writes the sentence that explains it. Paraphrasing it here
    * would make two surfaces disagree about an access decision, and a second
    * channel would tell the session twice. It rides the notice, which is
-   * already composed into OpenCode's `instructions` at every spawn and is
-   * already written only when its text changes — so this is stated once per
-   * change, like the commit line beside it.
+   * already in the system prompt and is already written only when its text
+   * changes — so this is stated once per change, like the commit line beside
+   * it.
    */
   agentRepoint?: string | null
+  /** The compiled set's `manifest_issues` (`manifestIssuesOf`): kortix.yaml's problems at the release's commit. */
+  manifestIssues?: readonly ManifestIssue[]
+}
+
+/** The API sends at most this many issues; the notice lists at most this many. */
+const MAX_MANIFEST_ISSUES = 50
+
+/** One kortix.yaml issue, as the compiled set's `manifest_issues` carries it (apps/api): errors first. */
+const ManifestIssueSchema = z.object({
+  path: z.string(),
+  message: z.string(),
+  severity: z.enum(['error', 'warning']),
+  line: z.number().int().positive().optional(),
+  column: z.number().int().positive().optional(),
+})
+export type ManifestIssue = z.infer<typeof ManifestIssueSchema>
+
+/**
+ * The `manifest_issues` of a parsed compiled set, or none. An entry of another
+ * shape is skipped. An API from before the field sends none.
+ */
+export function manifestIssuesOf(set: unknown): ManifestIssue[] {
+  const raw = (set as { manifest_issues?: unknown } | null | undefined)?.manifest_issues
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((entry) => {
+    const issue = ManifestIssueSchema.safeParse(entry)
+    return issue.success ? [issue.data] : []
+  })
+}
+
+/** `kortix.yaml:<line>:<col> <severity> <path> <message>`, on one line. */
+function issueLine(issue: ManifestIssue): string {
+  const at = issue.line ? `kortix.yaml:${issue.line}${issue.column ? `:${issue.column}` : ''}` : 'kortix.yaml'
+  return [at, issue.severity, issue.path, issue.message.replace(/\s+/g, ' ').trim()].filter(Boolean).join(' ')
+}
+
+/** How a session changes its config: `kortix config pull`, an edit, `kortix config push`, on every workspace. */
+const PULL = '`kortix config pull <dir>`'
+const PUSH = '`kortix config push <dir> -m "<what and why>"`'
+/**
+ * The merge of a change request the session opened wakes it (`cr-merged`), a
+ * held config change's included. A dev session asked to say when its change
+ * was "in place" set a 10-minute loop to watch the merge instead.
+ */
+const MERGE_WAKES = 'When a person merges that change request, Kortix wakes this session: report it then. Add no loop and no trigger for it.'
+
+/** `where` names the config the issues are in: `on the base branch`, or `at config version vc_…`. */
+function renderManifestIssues(issues: readonly ManifestIssue[], where: string): string[] {
+  if (issues.length === 0) return []
+  const errors = issues.filter((issue) => issue.severity === 'error').length
+  const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+  const truncated = issues.length >= MAX_MANIFEST_ISSUES
+  return [
+    '',
+    '## kortix.yaml has issues',
+    '',
+    `kortix.yaml ${where} has ${truncated ? 'at least ' : ''}${count(errors, 'error')} and ${count(issues.length - errors, 'warning')}:`,
+    '',
+    ...issues.slice(0, MAX_MANIFEST_ISSUES).map((issue) => `- ${issueLine(issue)}`),
+    '',
+    ...(errors > 0 ? ['An agent or trigger with an error is off until the error is fixed.'] : []),
+    `To fix kortix.yaml: run ${PULL}, edit \`kortix.yaml\` there, run \`kortix validate\``,
+    `until it reports no error, then ${PUSH}.`,
+  ]
 }
 
 /** Commits are named by their first 12 characters, as every Kortix surface does. */
@@ -67,34 +135,52 @@ function short(sha: string): string {
 
 export function renderConfigReleaseNotice(notice: ConfigReleaseNotice): string {
   const commit = notice.sourceCommit ? short(notice.sourceCommit) : null
-  const paths = notice.sourcePaths.map((path) => `\`/workspace/${path}\``)
-  const sourceFiles = notice.sourcePaths.length > 1 ? ['`/workspace/kortix.yaml`', ...paths] : paths
+  // A config volume version: the workspace keeps its config as versions, with no branch and no commit.
+  const version = notice.sourceVersion?.trim() || null
+  // Repository paths: the box holds no checkout at boot, so a `/workspace/…` path would name nothing.
+  const paths = notice.sourcePaths.map((path) => `\`${path}\``)
+  const sourceFiles = notice.sourcePaths.length > 1 ? ['`kortix.yaml`', ...paths] : paths
   const editedPaths =
-    paths.length > 1 ? `${paths.slice(0, -1).join(', ')} or ${paths.at(-1)}` : (paths[0] ?? '`/workspace`')
+    paths.length > 1 ? `${paths.slice(0, -1).join(', ')} or ${paths.at(-1)}` : (paths[0] ?? 'the repository')
   const reload = notice.sessionId ? `kortix sessions reload ${notice.sessionId}` : 'kortix sessions reload <session id>'
-  const at = commit ? ` at commit ${commit}` : ''
+  const at = version ? ` at config version ${version}` : commit ? ` at commit ${commit}` : ''
   const servedFrom = notice.releaseDir ?? '/opt/kortix/config/<release>'
   const repoint = notice.agentRepoint?.trim()
   return [
     "# This session's agent config",
     '',
-    `This session runs the project's agent config from the base branch${at}. The`,
-    `platform serves it read-only from \`${servedFrom}\`; it is not the copy in`,
-    '`/workspace`.',
+    version
+      ? `This session runs the workspace's agent config${at}. The`
+      : `This session runs the project's agent config from the base branch${at}. The`,
+    `platform serves it read-only from \`${servedFrom}\`.`,
     '',
-    `- \`/workspace\` is a separate checkout and may be behind${commit ? ` commit ${commit}` : ' the base branch'}.`,
-    '  Run `git pull` in `/workspace` to read the same files.',
-    `- Editing a file under ${editedPaths} does NOT change the config this`,
-    '  session runs. The change takes effect after it is pushed to the base branch.',
-    `- To change this agent, edit ${sourceFiles.join(', ')} in the Git checkout,`,
-    '  then commit and push a session branch and open a change request against the base branch.',
-    '  Review the Git diff of those source files. Do not edit or commit the compiled',
-    '  runtime config: it is generated and has no reverse mapping to kortix.yaml.',
+    "- `/workspace` is this session's own folder. It holds no copy of the project",
+    '  repository unless you cloned one there.',
+    `- The config is ${sourceFiles.join(', ')} ${version ? "on the workspace's config volume" : 'in the project repository'}. Editing a copy of`,
+    `  ${editedPaths} does NOT change the config this session runs. A change takes effect`,
+    version ? '  once it is saved as a new config version.' : '  after it lands on the base branch.',
+    `- To change this agent: run ${PULL}, edit those files in \`<dir>\`, run`,
+    `  \`kortix validate\` there until it reports no error, then ${PUSH}.`,
+    ...(version
+      ? [
+          '  It saves them as a new config version, or, when a person must decide, prints',
+          '  the change request that waits for a person. `kortix config status <dir>` lists the files you changed.',
+          `  ${MERGE_WAKES}`,
+          '  Do not edit the compiled runtime config: it is generated and has no reverse mapping to kortix.yaml.',
+        ]
+      : [
+          '  It commits, pushes your session branch and opens a change request against the base branch.',
+          `  ${MERGE_WAKES}`,
+          '  Review the Git diff of those source files. Do not edit or commit the compiled',
+          '  runtime config: it is generated and has no reverse mapping to kortix.yaml.',
+        ]),
+    '  Agent settings also change with one command: `kortix agents config <name> --set <key>=<value>`.',
     `- Writing into \`${servedFrom}\` fails with a permission error, on purpose.`,
-    '  That copy is the platform\'s; edit the project\'s files in `/workspace`.',
-    `- \`${reload}\` refreshes the \`/workspace\` checkout and moves this`,
-    "  session onto the base branch's current config, in one command.",
+    "  That copy is the platform's; edit the files `kortix config pull` writes.",
+    `- \`${reload}\` moves this session onto ${version ? "the workspace's current config" : "the base branch's current config"},`,
+    '  in one command.',
     ...(repoint ? ['', '## This session\'s agent', '', repoint] : []),
+    ...renderManifestIssues(notice.manifestIssues ?? [], version ? `at config version ${version}` : 'on the base branch'),
     '',
   ].join('\n')
 }
@@ -125,12 +211,4 @@ export function writeConfigReleaseNotice(
 /** No release runs any more: config releases are off for this project. */
 export function clearConfigReleaseNotice(path = CONFIG_RELEASE_NOTICE_PATH): void {
   rmSync(path, { force: true })
-}
-
-/**
- * The path to declare in OpenCode `instructions`, or null when there is no notice.
- * @deprecated OpenCode only. OpenCode is sunset: no new code. See harness/README.md "OpenCode sunset".
- */
-export function configReleaseNoticePath(path = CONFIG_RELEASE_NOTICE_PATH): string | null {
-  return existsSync(path) ? path : null
 }

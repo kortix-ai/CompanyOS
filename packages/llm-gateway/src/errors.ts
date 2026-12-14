@@ -69,8 +69,8 @@ export class UpstreamHttpError extends Error {
      * The upstream response headers, lower-cased, when the transport captured
      * them (`APICallError.responseHeaders`). Only `retry-after` is read today —
      * the pipeline relays it to the client CLAMPED (see
-     * `clampRetryAfterSeconds`), because OpenCode >= 1.18.17 obeys a
-     * `Retry-After` verbatim up to 24.8 days.
+     * `clampRetryAfterSeconds`), because a client can obey a `Retry-After`
+     * verbatim (OpenCode >= 1.18.17 waited up to 24.8 days).
      */
     readonly headers?: Record<string, string>,
   ) {
@@ -97,7 +97,17 @@ export type NoUpstreamReasonCode =
   | 'provider_pool_rate_limited'
   // The credential exists, but the running agent's secret grant does not name
   // it. The fix is the agent's `secrets` list, not a new connection.
-  | 'agent_grant_excludes';
+  | 'agent_grant_excludes'
+  // An `/images/*` request: no image model is reachable, or the named model
+  // does not generate images (the host's image route, `requires.imageOutput`).
+  | 'image_model_unavailable'
+  | 'not_an_image_model';
+
+/** The HTTP status a resolution refusal answers with: 429 for a resting pool, 400 for every other refusal. */
+export function resolutionErrorStatus(code: NoUpstreamReasonCode | undefined): 400 | 429 {
+  if (code === 'provider_pool_rate_limited') return 429;
+  return 400;
+}
 
 export class GatewayResolutionError extends Error {
   constructor(

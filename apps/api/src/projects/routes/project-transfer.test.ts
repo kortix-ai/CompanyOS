@@ -41,6 +41,8 @@ let authorizeCalls: Array<{ accountId: string; action: string }> = [];
 /** What the (stubbed) IAM engine answers for the TARGET-account authorize. */
 let targetVerdict: { allowed: boolean; reason: string } = { allowed: false, reason: 'not_a_member' };
 let quotaDenial: Record<string, unknown> | null = null;
+/** The target already holds its one active project (Workspaces 1:1). */
+let targetOccupied = false;
 let transferCalls: Array<{ projectId: string; fromAccountId: string; toAccountId: string }> = [];
 let transferError: Error | null = null;
 let targetExists = true;
@@ -98,12 +100,33 @@ mock.module('../../iam/actor', () => ({
     credential: { kind: 'jwt' },
     ctx: {},
   }),
+  // drives/project-folder.ts and projects/lib/session-token-grant.ts import these; inert in this suite.
+  actorForToken: async (userId: string, accountId: string) => ({ userId, accountId, credential: { kind: 'jwt' }, ctx: {} }),
+  loadTokenBinding: Object.assign(async () => null, { invalidate: () => {}, clear: () => {} }),
 }));
 
 const realQuota = await import('../lib/project-quota');
 mock.module('../lib/project-quota', () => ({
   ...realQuota,
-  projectQuotaDenial: async () => quotaDenial,
+  projectCreationDenial: async () =>
+    targetOccupied
+      ? { status: 409, body: { error: 'occupied', code: 'workspace_has_project', account_id: TARGET_ACCOUNT, workspace_id: null } }
+      : quotaDenial
+        ? { status: 403, body: quotaDenial }
+        : null,
+}));
+
+/** Another workspace's repository signs in through this project's Git connector. */
+let gitSourceReferenced = false;
+let gitGuardCalls: Array<{ projectId?: string }> = [];
+const { HTTPException } = await import('hono/http-exception');
+const realGitDependency = await import('../../shared/git-hosting-dependency');
+mock.module('../../shared/git-hosting-dependency', () => ({
+  ...realGitDependency,
+  assertGitHostingSourceDeletable: async (input: { projectId?: string }) => {
+    gitGuardCalls.push(input);
+    if (gitSourceReferenced) throw new HTTPException(409, { message: realGitDependency.GIT_HOSTING_DEPENDENCY_MESSAGE });
+  },
 }));
 
 // The handler reads the target account through `db.select(...)`.
@@ -136,8 +159,11 @@ beforeEach(() => {
   transferError = null;
   targetVerdict = { allowed: false, reason: 'not_a_member' };
   quotaDenial = null;
+  targetOccupied = false;
   targetExists = true;
   loadedProject = projectRow();
+  gitSourceReferenced = false;
+  gitGuardCalls = [];
 });
 
 describe('POST /v1/projects/:projectId/transfer', () => {
@@ -168,6 +194,16 @@ describe('POST /v1/projects/:projectId/transfer', () => {
     ]);
   });
 
+  test("a project whose Git sign-in another workspace's repository uses is refused 409 before the movement", async () => {
+    targetVerdict = { allowed: true, reason: 'role' };
+    gitSourceReferenced = true;
+    const res = await post({ account_id: TARGET_ACCOUNT });
+    expect(res.status).toBe(409);
+    expect(await res.text()).toContain('This Git sign-in is used by a workspace repository');
+    expect(gitGuardCalls).toEqual([{ projectId: PROJECT_ID }]);
+    expect(transferCalls).toEqual([]);
+  });
+
   test('a happy transfer answers ok with the new account', async () => {
     targetVerdict = { allowed: true, reason: 'role' };
     const res = await post({ account_id: TARGET_ACCOUNT });
@@ -186,6 +222,15 @@ describe('POST /v1/projects/:projectId/transfer', () => {
     const res = await post({ account_id: TARGET_ACCOUNT });
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual(quotaDenial);
+    expect(transferCalls).toEqual([]);
+  });
+
+  test('a target that already holds its project answers 409 workspace_has_project before the movement', async () => {
+    targetVerdict = { allowed: true, reason: 'role' };
+    targetOccupied = true;
+    const res = await post({ account_id: TARGET_ACCOUNT });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('workspace_has_project');
     expect(transferCalls).toEqual([]);
   });
 

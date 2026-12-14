@@ -35,7 +35,6 @@ export {
 export {
   isClientRequestTimeoutMessage,
   isExpectedBillingGateMessage,
-  isExpectedCompactionNoModelMessage,
   isGitMirrorUnavailableNoiseMessage,
   isModelNotServableNoise,
   isRuntimeNotReadyNoiseMessage,
@@ -60,9 +59,11 @@ export {
   isSpoofedWebGLGetParameterNoise,
 } from './browser-noise/rules/graphics';
 export {
+  isGoogletagUndefinedNoise,
   isOneTrustJsonParseNoise,
   isRedefineInjectedWalletNoise,
   isRedefineWebdriverNoise,
+  isTrackingPixelResponseJsonNoise,
   isVercelLiveFeedbackNoise,
 } from './browser-noise/rules/injected-scripts';
 export {
@@ -97,7 +98,6 @@ export {
   isThirdPartyReactUpdateDepthNoise,
 } from './browser-noise/rules/react';
 export {
-  isAnonymousAuthRefreshRace,
   isAutoplayNotAllowedRejectionNoise,
   isNonErrorObjectNotFoundRejectionNoise,
   isNonErrorUndefinedRejectionNoise,

@@ -1,3 +1,4 @@
+import { cn } from '@kortix/ui';
 import type { ReactNode } from 'react';
 
 /*
@@ -13,8 +14,15 @@ import type { ReactNode } from 'react';
 export function PageFrame({ children }: { children: ReactNode }) {
   return (
     <main className="bg-background relative mx-auto w-full max-w-[1440px]">
-      <div aria-hidden className="bg-border pointer-events-none absolute inset-y-0 left-4 z-10 w-px lg:left-17" />
-      <div aria-hidden className="bg-border pointer-events-none absolute inset-y-0 right-4 z-10 w-px lg:right-17" />
+      {/* Rails: 62px in from each edge on the board. z-10 keeps them above the band fill. */}
+      <div
+        aria-hidden
+        className="bg-border pointer-events-none absolute inset-y-0 left-4 z-10 w-px lg:left-17"
+      />
+      <div
+        aria-hidden
+        className="bg-border pointer-events-none absolute inset-y-0 right-4 z-10 w-px lg:right-17"
+      />
       {children}
     </main>
   );
@@ -42,7 +50,9 @@ export function PageHero({
           <span className="text-foreground block">{title}</span>
           {titleMuted ? <span className="text-muted-foreground block">{titleMuted}</span> : null}
         </h1>
-        <p className="text-muted-foreground max-w-2xl text-base text-pretty sm:text-lg md:text-xl">{sub}</p>
+        <p className="text-muted-foreground max-w-2xl text-base text-pretty sm:text-lg md:text-xl">
+          {sub}
+        </p>
       </div>
       {actions ? <div className="flex flex-wrap gap-2.5 pt-2">{actions}</div> : null}
     </div>
@@ -57,6 +67,38 @@ export function PageHero({
     <div className="grid grid-cols-1 items-center gap-12 px-8 pt-32 pb-16 lg:grid-cols-[3fr_2fr] lg:gap-16 lg:px-28 lg:pt-48 lg:pb-32">
       {copy}
       <div className="hidden items-center justify-center lg:flex">{aside}</div>
+    </div>
+  );
+}
+
+/** The hero's rail band: the walkthrough (or stage) and its caption, on a
+ *  card between the rails. `className` extends the band's inner container:
+ *  /multiplayer centres tighter (`px-3`), the surface pages clip their stage
+ *  (`overflow-hidden`). */
+export function HeroBand({
+  caption,
+  captionMuted,
+  children,
+  className,
+}: {
+  caption: string;
+  captionMuted: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className="kx-rail-fade relative border-y px-4 lg:px-17">
+      <div
+        className={cn(
+          'bg-card flex flex-col items-center gap-7 px-4 py-8 lg:gap-10 lg:px-11 lg:pt-17 lg:pb-10',
+          className,
+        )}
+      >
+        {children}
+        <p className="text-foreground px-4 text-center text-base font-medium text-balance">
+          {caption} <span className="text-muted-foreground">{captionMuted}</span>
+        </p>
+      </div>
     </div>
   );
 }
@@ -80,33 +122,17 @@ export function Heading({
         {title}
         {titleMuted ? <span className="text-muted-foreground block"> {titleMuted}</span> : null}
       </h2>
-      {sub ? <p className="text-muted-foreground mt-4 max-w-2xl text-base text-pretty">{sub}</p> : null}
+      {sub ? (
+        <p className="text-muted-foreground mt-4 max-w-2xl text-base text-pretty">{sub}</p>
+      ) : null}
       {actions ? <div className="flex flex-wrap gap-2.5 pt-6">{actions}</div> : null}
     </div>
   );
 }
 
-/** Short facts as cells: the term muted on top, the value under it. Sits in a Band. */
-export function SpecGrid({ items, cols }: { items: readonly { k: string; v: string }[]; cols: string }) {
-  return (
-    <dl className={`bg-border grid grid-cols-1 gap-px sm:grid-cols-2 ${cols}`}>
-      {items.map((item) => (
-        <div key={item.k} className="bg-background flex flex-col gap-2 p-6 lg:p-8">
-          <dt className="text-muted-foreground text-sm">{item.k}</dt>
-          <dd className="text-foreground text-base font-medium text-pretty">{item.v}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 /** A band whose hairlines cross the page, its content between the rails. */
 export function Band({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <div className={`kx-rail-fade border-y px-4 lg:px-17 ${className ?? ''}`}>
-      {children}
-    </div>
-  );
+  return <div className={cn('kx-rail-fade border-y px-4 lg:px-17', className)}>{children}</div>;
 }
 
 /** Cells split by hairlines: the band's grid over the border colour. */
@@ -121,26 +147,14 @@ export function CellGrid({
     <ul className={`bg-border grid grid-cols-1 gap-px sm:grid-cols-2 ${cols}`}>
       {items.map((item) => (
         <li key={item.id} className="bg-background flex flex-col gap-3 p-6 lg:p-8">
-          {item.n ? <span className="text-muted-foreground font-mono text-xs tabular-nums">{item.n}</span> : null}
+          {item.n ? (
+            <span className="text-muted-foreground font-mono text-xs tabular-nums">{item.n}</span>
+          ) : null}
           <h3 className="text-foreground text-base font-medium text-pretty">{item.k}</h3>
           <p className="text-muted-foreground text-sm text-pretty">{item.v}</p>
         </li>
       ))}
     </ul>
-  );
-}
-
-/** Key / value rows on hairlines, aligned with the section copy. */
-export function KeyRows({ rows }: { rows: readonly { id?: string; k: ReactNode; v: ReactNode }[] }) {
-  return (
-    <dl className="divide-y px-8 lg:px-28">
-      {rows.map((row, i) => (
-        <div key={row.id ?? i} className="grid grid-cols-1 gap-y-2 py-6 lg:grid-cols-3 lg:gap-x-8">
-          <dt className="text-foreground text-base font-medium text-pretty">{row.k}</dt>
-          <dd className="text-muted-foreground text-sm text-pretty lg:col-span-2">{row.v}</dd>
-        </div>
-      ))}
-    </dl>
   );
 }
 
@@ -151,4 +165,3 @@ export function Block({ id, children }: { id: string; children: ReactNode }) {
     </section>
   );
 }
-

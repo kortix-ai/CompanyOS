@@ -43,21 +43,31 @@ const MANIFEST_PATH = join(APPS_WEB, 'src', 'lib', 'seo', 'content-timestamps.js
 // MARKETING_RECORDS mapping in src/lib/seo/public-content.ts; both lists must
 // stay in sync. A slug without a backing page.tsx (none today) is skipped.
 const MARKETING_SOURCES = {
-  index: 'apps/web/src/app/[locale]/(public)/(marketing)/(home)/page.tsx',
+  index: 'apps/web/src/features/marketing/one-prompt/factory-home.tsx',
+  companyos: 'apps/web/src/app/[locale]/(public)/(marketing)/companyos/page.tsx',
   about: 'apps/web/src/app/[locale]/(public)/(seo)/about/page.tsx',
   contact: 'apps/web/src/app/[locale]/(public)/(marketing)/contact/page.tsx',
   developers: 'apps/web/src/app/[locale]/(public)/(marketing)/developers/page.tsx',
   enterprise: 'apps/web/src/app/[locale]/(public)/(marketing)/enterprise/page.tsx',
   pricing: 'apps/web/src/app/[locale]/(public)/(marketing)/pricing/page.tsx',
-  marketplace: 'apps/web/src/app/[locale]/(public)/(marketing)/marketplace/page.tsx',
   legal: 'apps/web/src/app/[locale]/(public)/(seo)/legal/page.tsx',
   security: 'apps/web/src/app/[locale]/(public)/(marketing)/security/page.tsx',
   'self-hosted': 'apps/web/src/app/[locale]/(public)/(marketing)/self-hosted/page.tsx',
+  services: 'apps/web/src/app/[locale]/(public)/(sales)/services/page.tsx',
+  'case-studies': 'apps/web/src/features/marketing/case-studies/content.ts',
+  framework: 'apps/web/src/features/marketing/framework/content.ts',
+  multiplayer: 'apps/web/src/features/marketing/multiplayer/model.ts',
+  sovereign: 'apps/web/src/features/marketing/sovereign/content.ts',
+  compliance: 'apps/web/src/features/marketing/compliance/content.ts',
   'white-label': 'apps/web/src/app/[locale]/(public)/(marketing)/white-label/page.tsx',
   careers: 'apps/web/src/app/[locale]/(public)/(seo)/careers/page.tsx',
   changelog: 'apps/web/src/app/[locale]/(public)/(seo)/changelog/page.tsx',
   'use-cases': 'apps/web/src/app/[locale]/(public)/(seo)/use-cases/page.tsx',
   download: 'apps/web/src/app/[locale]/(public)/download/page.tsx',
+  desktop: 'apps/web/src/app/[locale]/(public)/(marketing)/desktop/page.tsx',
+  mobile: 'apps/web/src/app/[locale]/(public)/(marketing)/mobile/page.tsx',
+  slack: 'apps/web/src/app/[locale]/(public)/(marketing)/slack/page.tsx',
+  teams: 'apps/web/src/app/[locale]/(public)/(marketing)/teams/page.tsx',
 };
 
 function gitAvailable() {
@@ -83,19 +93,16 @@ function gitAvailable() {
   }
 }
 
-function lastCommit(format, pathRelativeToRepo) {
+function lastCommitIso(pathRelativeToRepo) {
+  let committed = '';
   try {
-    return execFileSync('git', ['log', '-1', `--format=${format}`, 'HEAD', '--', pathRelativeToRepo], {
+    committed = execFileSync('git', ['log', '-1', '--format=%cI', 'HEAD', '--', pathRelativeToRepo], {
       cwd: REPO_ROOT,
       encoding: 'utf8',
     }).trim();
   } catch {
-    return '';
+    // no git: fall through to the mtime fallback below
   }
-}
-
-function lastCommitIso(pathRelativeToRepo) {
-  const committed = lastCommit('%cI', pathRelativeToRepo);
   if (committed) return new Date(committed).toISOString();
   // A source file that exists on disk but has no commit touching it yet — a
   // page written on a branch and not yet committed. `git log` is silent for it,
@@ -178,9 +185,13 @@ function invalidContentTimestamps(committed) {
   return invalid.sort();
 }
 
-function createContentTimestampManifest() {
-  if (!gitAvailable()) return {};
-  return collectContentTimestampManifest();
+// The one manifest writer, shared by the build-time refresh and --strict. It
+// creates the output dir and writes the JSON; a real fs failure throws here so
+// --strict can fail loudly. The build-time caller swallows it (see below).
+function writeManifest(manifest) {
+  const dir = dirname(MANIFEST_PATH);
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  writeFileSync(MANIFEST_PATH, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
 function refreshContentTimestamps() {
@@ -192,31 +203,23 @@ function refreshContentTimestamps() {
   if (!gitAvailable()) return {};
 
   const manifest = collectContentTimestampManifest();
-  safeWrite(manifest);
-  return manifest;
-}
-
-// Never throw from the build-time side effect: a non-writable output dir or a
-// transient fs failure must not crash `next build`/`next dev`. The manifest
-// is an optimization (freshness signaling), not a correctness requirement —
-// public-content.ts tolerates its absence.
-function safeWrite(manifest) {
+  // Never throw from the build-time side effect: a non-writable output dir or a
+  // transient fs failure must not crash `next build`/`next dev`. The manifest
+  // is an optimization (freshness signaling), not a correctness requirement —
+  // public-content.ts tolerates its absence.
   try {
-    const dir = dirname(MANIFEST_PATH);
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-    writeFileSync(MANIFEST_PATH, `${JSON.stringify(manifest, null, 2)}\n`);
+    writeManifest(manifest);
   } catch {
     // intentionally swallowed; see comment above
   }
+  return manifest;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     if (process.argv.includes('--strict')) {
       if (!gitAvailable()) throw new Error('Content timestamps require full git history');
-      const manifest = collectContentTimestampManifest();
-      mkdirSync(dirname(MANIFEST_PATH), { recursive: true });
-      writeFileSync(MANIFEST_PATH, `${JSON.stringify(manifest, null, 2)}\n`);
+      writeManifest(collectContentTimestampManifest());
     } else {
       refreshContentTimestamps();
     }
@@ -226,4 +229,4 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
 }
 
-export { createContentTimestampManifest, invalidContentTimestamps, MANIFEST_PATH, refreshContentTimestamps };
+export { invalidContentTimestamps, MANIFEST_PATH, refreshContentTimestamps };

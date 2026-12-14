@@ -4,7 +4,7 @@ import { UiProvider } from '../../providers/ui-provider';
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { isHexColor } from './inline-chip';
+import { isHexColor } from '../inline-chip';
 import { OutputPathsContext } from './output-paths-context';
 import { MarkdownCode, type MarkdownCodeProps } from './markdown-code';
 import { highlightAsync, SHIKI_THEME_LIGHT } from './shiki-highlighter';
@@ -51,6 +51,9 @@ const DIAGRAM = 'Rendering Mermaid diagram...';
 beforeAll(async () => {
   render({ className: 'language-mermaid', children: 'graph TD;\n  A-->B;' });
   await import('../../primitives/mermaid-renderer');
+  // KaTeXBlock is a lazy() chunk too: resolve it once so math tests assert the rendered block.
+  render({ className: 'language-latex', children: 'E = mc^2' });
+  await import('../katex-block');
   await new Promise((resolve) => setTimeout(resolve, 0));
 });
 

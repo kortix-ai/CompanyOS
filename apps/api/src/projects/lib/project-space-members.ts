@@ -104,9 +104,9 @@ export async function listSpaceMembers(space: SpaceRow, project: ProjectRef, vie
     })
     .sort((a, b) => Number(b.is_viewer) - Number(a.is_viewer) || a.name.localeCompare(b.name));
   const viewerIsMember = space.isDefault || listed.some((row) => row.userId === viewer.userId);
-  // A manager outside a private channel adds other people (so a channel its
-  // last member left is never stuck), never themself: that would read it.
-  const canAdd = canSeeSpace(space, viewer.access) ? canAddSpaceMembers(space, viewer, viewerIsMember) : viewer.manager;
+  // A manager under session oversight outside a private channel adds other
+  // people (so a channel its last member left is never stuck), never themself.
+  const canAdd = canSeeSpace(space, viewer.access) ? canAddSpaceMembers(space, viewer, viewerIsMember) : viewer.overseesPrivate;
   return { members, implicit: space.isDefault, can_add: canAdd };
 }
 
@@ -114,19 +114,24 @@ function notProjectMembers(ids: string[]): { error: MembersError } {
   return {
     error: {
       status: 400,
-      body: { error: 'Only members of the project can be added to a channel.', code: 'not_project_member', user_ids: ids },
+      body: { error: 'Only members of the workspace can be added to a channel.', code: 'not_project_member', user_ids: ids },
     },
   };
 }
 
 /** Rows for `userIds`; one already in the channel stays as it was. The caller checked the ids. */
-export async function insertSpaceMembers(spaceId: string, userIds: readonly string[], addedBy: string): Promise<void> {
+export async function insertSpaceMembers(projectId: string, spaceId: string, userIds: readonly string[], addedBy: string): Promise<void> {
   const unique = [...new Set(userIds)];
   if (unique.length === 0) return;
-  await db
+  const added = await db
     .insert(projectSpaceMembers)
     .values(unique.map((userId) => ({ spaceId, userId, addedBy })))
-    .onConflictDoNothing();
+    .onConflictDoNothing()
+    .returning({ userId: projectSpaceMembers.userId });
+  // A watched channel's feed (`spaces_proactive`): who joined. Off the request's path.
+  void import('./space-watch/act')
+    .then(({ recordMembersJoined }) => recordMembersJoined(projectId, spaceId, added.map((row) => row.userId)))
+    .catch(() => undefined);
 }
 
 /** The ids of `userIds` that are not people of the project; empty when all are. */
@@ -165,7 +170,7 @@ export async function addSpaceMembers(
   }
   const outsiders = await nonProjectMembers(project, userIds);
   if (outsiders.length > 0) return notProjectMembers(outsiders);
-  await insertSpaceMembers(space.spaceId, userIds, viewer.userId);
+  await insertSpaceMembers(project.projectId, space.spaceId, userIds, viewer.userId);
   bustSpaceAccess(project.projectId);
   return { list: await listSpaceMembers(space, project, viewer) };
 }
@@ -193,8 +198,8 @@ export async function removeSpaceMember(
       error: {
         status: 403,
         body: creator
-          ? { error: 'Only a project manager can remove the channel’s creator.', code: 'creator_not_removable' }
-          : { error: 'Only the channel’s creator or a project manager can remove other people.', code: 'forbidden' },
+          ? { error: 'Only a workspace manager can remove the channel’s creator.', code: 'creator_not_removable' }
+          : { error: 'Only the channel’s creator or a workspace manager can remove other people.', code: 'forbidden' },
       },
     };
   }
@@ -212,7 +217,7 @@ export async function joinSpace(
   viewer: SpaceViewer,
 ): Promise<{ error: MembersError } | { list: SpaceMemberList }> {
   if (space.isDefault) return defaultChannel();
-  await insertSpaceMembers(space.spaceId, [viewer.userId], viewer.userId);
+  await insertSpaceMembers(project.projectId, space.spaceId, [viewer.userId], viewer.userId);
   bustSpaceAccess(project.projectId);
   return { list: await listSpaceMembers(space, project, viewer) };
 }

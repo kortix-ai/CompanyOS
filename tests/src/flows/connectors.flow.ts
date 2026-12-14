@@ -9,6 +9,7 @@ import { flow } from '../core/flow';
 import { waitFor } from '../core/poll';
 import { type CliResult, CliSandbox, throwIfCliInfraFailure } from '../fixtures/cli';
 import { AgentPrincipalsWorld } from '../fixtures/agent-principals';
+import { lockProjectFirst } from '../fixtures/token-binding-lock';
 
 function parseCliJson<T>(result: CliResult, action: string): T {
   throwIfCliInfraFailure(result, action);
@@ -320,48 +321,6 @@ flow(
           params: { projectId: p.id, slug },
         });
       r.status(200);
-    });
-  },
-);
-
-flow(
-  'CONN-9',
-  {
-    domain: 'connectors',
-    routes: [
-      'GET /v1/connectors/projects/:projectId/pipedream/apps',
-      'GET /v1/connectors/projects/:projectId/pipedream/sections',
-    ],
-  },
-  async (ctx) => {
-    const p = await ctx.fixtures.project();
-    await ctx.step('pipedream catalog → 200 or 501', async () => {
-      const r = await ctx.client
-        .as(ctx.P.OWNER)
-        .get('/v1/connectors/projects/:projectId/pipedream/apps', {
-          params: { projectId: p.id },
-        });
-      r.status([200, 501]);
-    });
-    await ctx.step('pipedream category sections are bounded and stable → 200 or 501', async () => {
-      const r = await ctx.client
-        .as(ctx.P.OWNER)
-        .get('/v1/connectors/projects/:projectId/pipedream/sections', {
-          params: { projectId: p.id },
-          query: { perCategory: '4', maxCategories: '6' },
-        });
-      r.status([200, 501]);
-      if (r.statusCode === 200) {
-        r.body().exists('$.sections').exists('$.categories').exists('$.indexReady');
-      }
-    });
-    await ctx.step('NONMEMBER cannot read pipedream category sections → 403', async () => {
-      const r = await ctx.client
-        .as(ctx.P.NONMEMBER)
-        .get('/v1/connectors/projects/:projectId/pipedream/sections', {
-          params: { projectId: p.id },
-        });
-      r.status(403);
     });
   },
 );
@@ -723,7 +682,7 @@ flow(
   },
 );
 
-// Kortix retires Pipedream: a Pipedream connector moves in place to the
+// Kortix retires Composio: a Composio connector moves in place to the
 // Kortix app for the same service. The sign-in itself needs the vendor's OAuth
 // server, so this flow covers the listing, the start (the marked account) and
 // the refusals; the switch after a sign-in was proven on a local
@@ -744,27 +703,35 @@ flow(
   async (ctx) => {
     const owner = ctx.client.as(ctx.P.OWNER);
     const on = await ctx.fixtures.project({ managedGit: true });
-    type Move = { slug: string; app: string | null; to: { slug: string } | null; connection_id: string | null; signed_in: boolean; accounts: number };
+    type Move = { slug: string; provider: string; app: string | null; to: { slug: string } | null; connection_id: string | null; signed_in: boolean; accounts: number };
     const moves = async () =>
       (await owner.get('/v1/projects/:projectId/connector-moves', { params: { projectId: on.id } })).status(200).json<{ moves: Move[] }>().moves;
     let forgedConnectionId = '';
     const create = async (body: Record<string, unknown>) =>
       (await owner.post('/v1/connectors/projects/:projectId/connectors', { ...body, create_only: true }, { params: { projectId: on.id }, timeoutMs: 60_000 })).status([200, 409]);
 
-    await ctx.step('setup: a Pipedream Linear connector, a Pipedream app with no Kortix app, and an MCP server', async () => {
-      await create({ slug: 'issues', name: 'Issues', provider: 'pipedream', app: 'linear_app', allow_legacy_pipedream: true });
-      await create({ slug: 'crm', name: 'CRM', provider: 'pipedream', app: 'pipedrive', allow_legacy_pipedream: true });
+    await ctx.step('setup: a Composio Linear connector, Composio apps with no Kortix app, Composio Slack, and an MCP server', async () => {
+      await create({ slug: 'issues', name: 'Issues', provider: 'composio', app: 'linear' });
+      await create({ slug: 'crm', name: 'CRM', provider: 'composio', app: 'pipedrive' });
+      await create({ slug: 'design', name: 'Design', provider: 'composio', app: 'figma' });
+      await create({ slug: 'chat-legacy', name: 'Chat', provider: 'composio', app: 'slack' });
       await create({ slug: 'desk', provider: 'mcp', url: 'https://ke2e.kortix.test/mcp', auth: { type: 'none' } });
     });
 
-    await ctx.step('the listing names each Pipedream connector and the Kortix app it moves to; an MCP server is not listed', async () => {
+    await ctx.step('the listing names each Composio connector, its provider and the Kortix app it moves to; Slack and an MCP server do not move', async () => {
       const list = await moves();
       const issues = list.find((m) => m.slug === 'issues');
-      const crm = list.find((m) => m.slug === 'crm');
-      if (issues?.app !== 'linear_app' || issues.to?.slug !== 'linear' || issues.connection_id !== null || issues.signed_in) {
+      if (issues?.provider !== 'composio' || issues.app !== 'linear' || issues.to?.slug !== 'linear' || issues.connection_id !== null || issues.signed_in) {
         throw new Error(`issues entry is wrong: ${JSON.stringify(issues)}`);
       }
-      if (crm?.to !== null) throw new Error(`a Pipedream app with no Kortix app must list to: null: ${JSON.stringify(crm)}`);
+      const crm = list.find((m) => m.slug === 'crm');
+      if (crm?.to !== null) throw new Error(`a Composio app with no Kortix app must list to: null: ${JSON.stringify(crm)}`);
+      // Figma's MCP server registers only clients Figma approved: no move target.
+      const design = list.find((m) => m.slug === 'design');
+      if (design?.to !== null) throw new Error(`a Figma connector must list to: null: ${JSON.stringify(design)}`);
+      // The Slack channel replaces a Slack app.
+      const chat = list.find((m) => m.slug === 'chat-legacy');
+      if (chat && chat.to !== null) throw new Error(`Slack must not move: ${JSON.stringify(chat)}`);
       if (list.some((m) => m.slug === 'desk')) throw new Error('an mcp connector is not a move');
     });
 
@@ -789,31 +756,17 @@ flow(
       }
     });
 
-    await ctx.step('a connector with Pipedream tool rules does not move; a * rule does not block it', async () => {
-      await create({ slug: 'board', name: 'Board', provider: 'pipedream', app: 'clickup', allow_legacy_pipedream: true });
+    await ctx.step('a connector with Composio tool rules does not move; a * rule does not block it', async () => {
+      await create({ slug: 'board', name: 'Board', provider: 'composio', app: 'clickup' });
       const policies = (list: Array<{ match: string; action: string }>) =>
         owner.put('/v1/connectors/projects/:projectId/connectors/:slug/policies', { policies: list }, { params: { projectId: on.id, slug: 'board' }, timeoutMs: 60_000 });
-      (await policies([{ match: 'clickup-create-task', action: 'block' }])).status(200);
+      (await policies([{ match: 'CLICKUP_CREATE_TASK', action: 'block' }])).status(200);
       const refused = await owner.post('/v1/projects/:projectId/connectors/:slug/move', {}, { params: { projectId: on.id, slug: 'board' } });
       refused.status(409);
-      if (!refused.text().includes('clickup-create-task')) throw new Error(`the refusal does not name the rule: ${refused.text()}`);
+      if (!refused.text().includes('CLICKUP_CREATE_TASK')) throw new Error(`the refusal does not name the rule: ${refused.text()}`);
       (await policies([{ match: '*', action: 'require_approval' }])).status(200);
       (await owner.post('/v1/projects/:projectId/connectors/:slug/move', {}, { params: { projectId: on.id, slug: 'board' } }))
-        .status(200).body().has('$.status', 'sign_in').has('$.to.slug', 'clickup');
-    });
-
-    await ctx.step('a Composio connector lists with its provider and moves too; Composio Slack does not move', async () => {
-      await create({ slug: 'tasks', name: 'Tasks', provider: 'composio', app: 'clickup' });
-      await create({ slug: 'chat-legacy', name: 'Chat', provider: 'composio', app: 'slack' });
-      const list = await moves();
-      const tasks = list.find((m) => m.slug === 'tasks') as (Move & { provider?: string }) | undefined;
-      if (tasks?.provider !== 'composio' || tasks.to?.slug !== 'clickup') throw new Error(`tasks entry is wrong: ${JSON.stringify(tasks)}`);
-      const chat = list.find((m) => m.slug === 'chat-legacy');
-      if (chat && chat.to !== null) throw new Error(`Slack must not move: ${JSON.stringify(chat)}`);
-      (await owner.post('/v1/projects/:projectId/connectors/:slug/move', {}, { params: { projectId: on.id, slug: 'tasks' } }))
-        .status(200).body().has('$.status', 'sign_in').has('$.to.url', 'https://mcp.clickup.com/mcp');
-      (await owner.get('/v1/connectors/projects/:projectId/connectors/:slug/config', { params: { projectId: on.id, slug: 'tasks' } }))
-        .status(200).body().has('$.provider', 'composio');
+        .status(200).body().has('$.status', 'sign_in').has('$.to.slug', 'clickup').has('$.to.url', 'https://mcp.clickup.com/mcp');
     });
 
     await ctx.step('a move starts: it marks an account and names the catalogue MCP server to sign in to', async () => {
@@ -822,20 +775,20 @@ flow(
       const connectionId = r.json<{ connection_id: string }>().connection_id;
       const issues = (await moves()).find((m) => m.slug === 'issues');
       if (issues?.connection_id !== connectionId || issues.signed_in) throw new Error(`the started move is not listed: ${JSON.stringify(issues)}`);
-      // Pipedream still serves the connector until the sign-in completes.
+      // Composio still serves the connector until the sign-in completes.
       (await owner.get('/v1/connectors/projects/:projectId/connectors/:slug/config', { params: { projectId: on.id, slug: 'issues' } }))
-        .status(200).body().has('$.provider', 'pipedream');
+        .status(200).body().has('$.provider', 'composio');
     });
 
-    await ctx.step('refusals: no Kortix app → 409, not a Pipedream connector → 409, another connector\'s account → 400, an unknown account or connector → 404', async () => {
+    await ctx.step('refusals: no Kortix app → 409, not a Composio connector → 409, another connector\'s account → 400, an unknown account or connector → 404', async () => {
       const move = (slug: string, body: Record<string, unknown> = {}) =>
         owner.post('/v1/projects/:projectId/connectors/:slug/move', body, { params: { projectId: on.id, slug } });
       const noApp = await move('crm');
       noApp.status(409);
-      if (!noApp.text().includes('keeps working through Pipedream')) throw new Error(`unexpected refusal: ${noApp.text()}`);
-      const notPipedream = await move('desk');
-      notPipedream.status(409);
-      if (!notPipedream.text().includes('Only a Pipedream or Composio connector moves')) throw new Error(`unexpected refusal: ${notPipedream.text()}`);
+      if (!noApp.text().includes('keeps working through Composio')) throw new Error(`unexpected refusal: ${noApp.text()}`);
+      const notComposio = await move('desk');
+      notComposio.status(409);
+      if (!notComposio.text().includes('Only a Composio connector moves')) throw new Error(`unexpected refusal: ${notComposio.text()}`);
       (await move('board', { connection_id: forgedConnectionId })).status(400);
       (await move('issues', { connection_id: '00000000-0000-4000-8000-000000000000' })).status(404);
       (await move('no-such-connector')).status(404);
@@ -844,6 +797,120 @@ flow(
     await ctx.step('a non-member gets 403', async () => {
       (await ctx.client.as(ctx.P.NONMEMBER).get('/v1/projects/:projectId/connector-moves', { params: { projectId: on.id } })).status(403);
     });
+  },
+);
+
+// CONN-45 — Kortix removed Pipedream (2026-12-04). A `pipedream` connector row
+// left in the database reads as absent everywhere a person or an agent looks,
+// and the next sync deletes it. The row is seeded straight into Postgres: no
+// route can create one any more.
+flow(
+  'CONN-45',
+  {
+    domain: 'connectors',
+    requires: ['database'],
+    timeoutMs: 180_000,
+    routes: [
+      'PUT /v1/projects/:projectId/agents/:agentName/config',
+      'GET /v1/connectors/projects/:projectId/connectors',
+      'GET /v1/connectors/projects/:projectId/connectors/:slug/config',
+      'GET /v1/projects/:projectId/connections',
+      'POST /v1/projects/:projectId/connections/me',
+      'PUT /v1/projects/:projectId/sessions/:sessionId/scope',
+      'POST /v1/connectors/projects/:projectId/connectors/sync',
+    ],
+  },
+  async (ctx) => {
+    const team = await ctx.fixtures.team();
+    const p = await team.project({ managedGit: true });
+    const owner = ctx.client.as(ctx.P.OWNER);
+    const { Client: PgClient } = await import('pg');
+    const databaseUrl = ctx.env.databaseUrl as string;
+    const local = databaseUrl.includes('localhost') || databaseUrl.includes('127.0.0.1');
+    const db = new PgClient({ connectionString: databaseUrl, ssl: local ? false : { rejectUnauthorized: false } });
+    const slug = 'old-mail';
+    let connectionId = '';
+    const leftover = async () =>
+      Number(
+        (
+          await db.query<{ n: string }>(
+            `SELECT count(*) AS n FROM kortix.connectors WHERE project_id = $1 AND provider_type::text = 'pipedream'`,
+            [p.id],
+          )
+        ).rows[0]?.n ?? 0,
+      );
+    try {
+      await db.connect();
+      await ctx.step('setup: the default agent may use every connector; a leftover pipedream connector with a shared account, seeded in Postgres', async () => {
+        // A Git commit and a sync: it runs before the seed, or the sync would delete the row.
+        (await owner.put(
+          '/v1/projects/:projectId/agents/:agentName/config',
+          { connectors: 'all' },
+          { params: { projectId: p.id, agentName: 'kortix' }, timeoutMs: 60_000 },
+        )).status(200);
+        const inserted = await db.query<{ connector_id: string }>(
+          `INSERT INTO kortix.connectors (account_id, project_id, slug, name, provider_type, config)
+           VALUES ($1, $2, $3, 'Old mail', 'pipedream', '{"app":"gmail"}'::jsonb) RETURNING connector_id`,
+          [team.id, p.id, slug],
+        );
+        const account = await db.query<{ connection_id: string }>(
+          `INSERT INTO kortix.connector_connections (account_id, project_id, connector_id, owner_type, label)
+           VALUES ($1, $2, $3, 'project', 'Old account') RETURNING connection_id`,
+          [team.id, p.id, inserted.rows[0]!.connector_id],
+        );
+        connectionId = account.rows[0]!.connection_id;
+        if ((await leftover()) !== 1) throw new Error('the seeded pipedream row is missing');
+      });
+
+      await ctx.step('the connector list, its config and the accounts list do not show it', async () => {
+        const list = (await owner.get('/v1/connectors/projects/:projectId/connectors', { params: { projectId: p.id } }))
+          .status(200)
+          .json<{ connectors: Array<{ slug: string; provider: string }> }>().connectors;
+        if (list.some((c) => c.slug === slug || c.provider === 'pipedream')) throw new Error(`the list shows the retired connector: ${JSON.stringify(list)}`);
+        (await owner.get('/v1/connectors/projects/:projectId/connectors/:slug/config', { params: { projectId: p.id, slug } })).status(404);
+        const accounts = (await owner.get('/v1/projects/:projectId/connections', { params: { projectId: p.id } }))
+          .status(200)
+          .json<{ connections: Array<{ label?: string; connector_alias?: string }> }>().connections;
+        if (accounts.some((a) => a.label === 'Old account' || a.connector_alias === slug)) {
+          throw new Error(`the accounts list shows the retired connector's account: ${JSON.stringify(accounts)}`);
+        }
+      });
+
+      await ctx.step('adding an account to it → 404', async () => {
+        (await owner.post('/v1/projects/:projectId/connections/me', { connector_alias: slug, label: 'Mine' }, { params: { projectId: p.id } }))
+          .status(404);
+      });
+
+      await ctx.step('binding a session to its account → 403 CONNECTOR_CONNECTION_INACTIVE', async () => {
+        const { randomUUID } = await import('node:crypto');
+        const sessionId = randomUUID();
+        await db.query(
+          `INSERT INTO kortix.project_sessions
+             (session_id, account_id, project_id, branch_name, agent_name, status, created_by, visibility)
+           VALUES ($1, $2, $3, 'main', 'kortix', 'running', $4, 'project')`,
+          [sessionId, team.id, p.id, ctx.P.OWNER.userId],
+        );
+        (await owner.put(
+          '/v1/projects/:projectId/sessions/:sessionId/scope',
+          { connector_bindings: { [slug]: { connection_id: connectionId } } },
+          { params: { projectId: p.id, sessionId } },
+        ))
+          .status(403)
+          .body()
+          .has('$.code', 'CONNECTOR_CONNECTION_INACTIVE');
+      });
+
+      await ctx.step('the next sync deletes the row and reports no error', async () => {
+        (await owner.post('/v1/connectors/projects/:projectId/connectors/sync', {}, { params: { projectId: p.id }, timeoutMs: 120_000 }))
+          .status(200)
+          .body()
+          .has('$.errors', []);
+        const left = await leftover();
+        if (left !== 0) throw new Error(`sync left ${left} pipedream row(s)`);
+      });
+    } finally {
+      await db.end().catch(() => {});
+    }
   },
 );
 
@@ -992,6 +1059,25 @@ flow(
         .has('$.status', 'active')
         .exists('$.connection_id');
       connectionId = r.json<any>().connection_id;
+    });
+
+    await ctx.step('abandon a pending connection through the guarded revoke boundary → revoked', async () => {
+      const created = await ctx.client.as(ctx.P.OWNER).post('/v1/projects/:projectId/connections', {
+        connector_alias: slug, owner_type: 'project', label: 'Abandoned OAuth',
+      }, { params: { projectId: p.id } });
+      created.status(201);
+      const id = created.json<{ connection_id: string }>().connection_id;
+      const revoked = await ctx.client.as(ctx.P.OWNER).put(
+        '/v1/projects/:projectId/connections/:connectionId/revoke',
+        { pending_only: true }, { params: { projectId: p.id, connectionId: id } },
+      );
+      revoked.status(200).body().has('$.ok', true);
+      const listed = await ctx.client.as(ctx.P.OWNER).get('/v1/projects/:projectId/connections', {
+        params: { projectId: p.id },
+      });
+      const row = listed.json<{ connections: { connection_id: string; status: string }[] }>()
+        .connections.find((item) => item.connection_id === id);
+      if (row?.status !== 'revoked') throw new Error('Abandoned account was not revoked');
     });
 
     await ctx.step('missing required fields → 400', async () => {
@@ -1455,7 +1541,7 @@ flow(
     );
 
     await ctx.step(
-      'project REST rejects an accidental Pipedream declaration and persists nothing',
+      'project REST refuses the removed `pipedream` provider and persists nothing',
       async () => {
         const rejected = await ctx.client.as(ctx.P.OWNER).post(
           '/v1/connectors/projects/:projectId/connectors',
@@ -1469,8 +1555,8 @@ flow(
         );
         rejected.status(400).body().exists('$.error');
         const error = rejected.json<{ error?: string }>().error ?? '';
-        if (!error.includes('legacy rollback only') || !error.includes('composio')) {
-          throw new Error(`unexpected Pipedream provider guard error: ${error}`);
+        if (!error.includes('provider must be one of') || !error.includes('composio')) {
+          throw new Error(`unexpected provider refusal: ${error}`);
         }
 
         const readback = await ctx.client
@@ -1482,23 +1568,8 @@ flow(
       },
     );
 
-    await ctx.step('an explicitly approved legacy Pipedream declaration → 200 and reads back as pipedream', async () => {
-      const legacySlug = `${slug}-legacy-approved`;
-      const r = await ctx.client.as(ctx.P.OWNER).post(
-        '/v1/connectors/projects/:projectId/connectors',
-        { slug: legacySlug, provider: 'pipedream', app: 'gmail', allow_legacy_pipedream: true, create_only: true },
-        { params: { projectId: p.id }, timeoutMs: 60_000 },
-      );
-      // Same lost-response re-delivery as the first create: 409 is create_only answering it.
-      r.status([200, 409]);
-      (await ctx.client.as(ctx.P.OWNER).get('/v1/connectors/projects/:projectId/connectors/:slug/config', { params: { projectId: p.id, slug: legacySlug } }))
-        .status(200).body().has('$.provider', 'pipedream').has('$.app', 'gmail');
-      (await ctx.client.as(ctx.P.OWNER).del('/v1/connectors/projects/:projectId/connectors/:slug', { params: { projectId: p.id, slug: legacySlug } }))
-        .status(200);
-    });
-
     await ctx.step(
-      'real CLI process rejects accidental Pipedream before calling the project API',
+      'real CLI process refuses the removed `pipedream` provider before calling the project API',
       async () => {
         const cli = new CliSandbox('composio-provider-guard');
         try {
@@ -1521,15 +1592,15 @@ flow(
               },
             },
           );
-          throwIfCliInfraFailure(result, 'kortix connectors add Pipedream provider guard');
-          if (result.exitCode !== 1) {
-            throw new Error(`CLI Pipedream guard exited ${result.exitCode}: ${result.all}`);
+          throwIfCliInfraFailure(result, 'kortix connectors add provider guard');
+          if (result.exitCode !== 2) {
+            throw new Error(`CLI provider guard exited ${result.exitCode}: ${result.all}`);
           }
           if (
-            !result.stderr.includes('Pipedream is legacy rollback only') ||
-            !result.stderr.includes('--provider composio')
+            !result.stderr.includes('--provider must be one of') ||
+            !result.stderr.includes('composio')
           ) {
-            throw new Error(`CLI returned the wrong Pipedream guard: ${result.stderr}`);
+            throw new Error(`CLI returned the wrong provider guard: ${result.stderr}`);
           }
         } finally {
           cli.dispose();
@@ -2175,10 +2246,14 @@ flow(
       'POST /v1/projects/:projectId/connections/:connectionId/oauth2/discover-resource',
       'POST /v1/projects/:projectId/connections/:connectionId/oauth2/register',
       'POST /v1/projects/:projectId/connections/:connectionId/oauth2/authorize',
+      'POST /v1/projects/:projectId/connections/:connectionId/oauth2/launch',
+      'POST /v1/connectors/projects/:projectId/connectors/:slug/connect',
       'POST /v1/projects/:projectId/connections/:connectionId/oauth2/device',
       'POST /v1/projects/:projectId/connections/:connectionId/oauth2/device/:sessionId',
       'GET /v1/projects/:projectId/connections/:connectionId/oauth2/status',
       'GET /v1/connectors/oauth2/callback',
+      'GET /v1/connectors/oauth2/client-metadata.json',
+      'POST /v1/projects/:projectId/connections/me',
     ],
   },
   async (ctx) => {
@@ -2218,6 +2293,39 @@ flow(
     created.status(201);
     const connectionId = created.json<any>().connection_id;
 
+    await ctx.step('the public Client ID Metadata Document names itself and the one callback', async () => {
+      // A server that reads CIMD (Vercel) takes this URL as Kortix's client_id.
+      const doc = await ctx.client.as(ctx.P.ANON).get('/v1/connectors/oauth2/client-metadata.json');
+      doc.status(200);
+      const body = doc.json<{ client_id: string; redirect_uris: string[]; token_endpoint_auth_method: string; client_name: string }>();
+      if (!body.client_id.endsWith('/v1/connectors/oauth2/client-metadata.json')) throw new Error(`client_id is not the document URL: ${body.client_id}`);
+      if (body.redirect_uris.length !== 1 || !body.redirect_uris[0]!.endsWith('/v1/connectors/oauth2/callback')) {
+        throw new Error(`redirect_uris is not the one callback: ${JSON.stringify(body.redirect_uris)}`);
+      }
+      if (body.token_endpoint_auth_method !== 'none' || body.client_name !== 'Kortix') throw new Error(`unexpected client: ${JSON.stringify(body)}`);
+    });
+
+    await ctx.step('a connector whose slug starts with a digit (an app named 21st) takes a project and a member account', async () => {
+      // The web names a connector after its app; the manifest allows a
+      // leading digit, so every route that takes the slug must too.
+      const digitSlug = `21st-ke2e-${Date.now().toString(36)}`;
+      (await ctx.client.as(ctx.P.OWNER).post(
+        '/v1/connectors/projects/:projectId/connectors',
+        { slug: digitSlug, provider: 'mcp', url: 'https://ke2e.kortix.test/21st/mcp', auth: { type: 'none' } },
+        { params: { projectId: p.id } },
+      )).status(200);
+      (await ctx.client.as(ctx.P.OWNER).post(
+        '/v1/projects/:projectId/connections',
+        { connector_alias: digitSlug, owner_type: 'project', label: '21st' },
+        { params: { projectId: p.id } },
+      )).status(201).body().exists('$.connection_id');
+      (await ctx.client.as(ctx.P.OWNER).post(
+        '/v1/projects/:projectId/connections/me',
+        { connector_alias: digitSlug, label: '21st mine' },
+        { params: { projectId: p.id } },
+      )).status([200, 201]).body().exists('$.connection_id');
+    });
+
     await ctx.step('save and read a redacted generic OAuth2 application', async () => {
       const saved = await ctx.client.as(ctx.P.OWNER).put(
         '/v1/projects/:projectId/connections/:connectionId/oauth2/application',
@@ -2243,21 +2351,161 @@ flow(
         .has('$.application.has_client_secret', false);
     });
 
-    await ctx.step('start Authorization Code with PKCE and read ready status', async () => {
-      const started = await ctx.client
-        .as(ctx.P.OWNER)
-        .post(
-          '/v1/projects/:projectId/connections/:connectionId/oauth2/authorize',
-          {},
-          { params: { projectId: p.id, connectionId } },
-        );
+    const params = { projectId: p.id, connectionId };
+    const authorize = (body: Record<string, unknown> = {}) =>
+      ctx.client.as(ctx.P.OWNER).post('/v1/projects/:projectId/connections/:connectionId/oauth2/authorize', body, { params });
+    const ticketOf = (launchPage: string) => new URL(launchPage).searchParams.get('ticket') ?? '';
+    // The launch answers a Set-Cookie the flow client masks: read it with a raw request.
+    const launchInBrowser = async (ticket: string, targetConnectionId = connectionId) => {
+      const owner = ctx.P.OWNER.auth;
+      if (owner.mode !== 'bearer') throw new Error('OWNER has no bearer token');
+      await owner.ensureFresh?.();
+      const res = await fetch(
+        `${ctx.env.apiUrl.replace(/\/v1$/, '')}/v1/projects/${p.id}/connections/${targetConnectionId}/oauth2/launch`,
+        { method: 'POST', headers: { authorization: `Bearer ${owner.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ ticket }) },
+      );
+      const body = (await res.json()) as { authorization_url?: string; error?: string };
+      const setCookie = res.headers.getSetCookie?.() ?? [];
+      return { status: res.status, body, setCookie: setCookie.join('\n') };
+    };
+    const callback = (state: string, cookie?: string) =>
+      ctx.client.as(ctx.P.ANON).get('/v1/connectors/oauth2/callback', {
+        query: { state, code: 'ke2e-code' },
+        ...(cookie ? { headers: { cookie } } : {}),
+      });
+    let launchPage = '';
+
+    await ctx.step('start Authorization Code answers the web launch page with a signed ticket, not the provider URL', async () => {
+      const started = await authorize();
       started.status(200).body().exists('$.authorization_url').exists('$.expires_at');
+      launchPage = started.json<{ authorization_url: string }>().authorization_url;
+      const page = new URL(launchPage);
+      if (page.pathname !== '/connector-sign-in') throw new Error(`authorize did not answer the launch page: ${page.origin}${page.pathname}`);
+      if (page.searchParams.get('workspace') !== p.id || page.searchParams.get('connection') !== connectionId) {
+        throw new Error(`launch page names another connection: ${page.search}`);
+      }
+      if (!ticketOf(launchPage).includes('.')) throw new Error('launch page carries no signed ticket');
+      if (launchPage.includes('identity.example.com') || page.searchParams.has('state')) {
+        throw new Error('authorize leaked a provider URL or a state before the browser launched it');
+      }
       const status = await ctx.client
         .as(ctx.P.OWNER)
-        .get('/v1/projects/:projectId/connections/:connectionId/oauth2/status', {
-          params: { projectId: p.id, connectionId },
-        });
+        .get('/v1/projects/:projectId/connections/:connectionId/oauth2/status', { params });
       status.status(200).body().has('$.status', 'ready');
+    });
+
+    await ctx.step('the launch sets an HttpOnly SameSite=Lax binding cookie on the callback path and answers the provider URL with PKCE S256', async () => {
+      const launched = await ctx.client
+        .as(ctx.P.OWNER)
+        .post('/v1/projects/:projectId/connections/:connectionId/oauth2/launch', { ticket: ticketOf(launchPage) }, { params });
+      launched.status(200).headerExists('set-cookie').body().exists('$.authorization_url').exists('$.expires_at');
+      const provider = new URL(launched.json<{ authorization_url: string }>().authorization_url);
+      if (provider.origin + provider.pathname !== 'https://identity.example.com/authorize') throw new Error(`unexpected provider URL: ${provider.origin}${provider.pathname}`);
+      if (provider.searchParams.get('code_challenge_method') !== 'S256' || !provider.searchParams.get('code_challenge')) throw new Error('provider URL has no PKCE S256 challenge');
+      if (!provider.searchParams.get('redirect_uri')?.endsWith('/v1/connectors/oauth2/callback')) throw new Error(`unexpected redirect_uri: ${provider.searchParams.get('redirect_uri')}`);
+      const raw = await launchInBrowser(ticketOf(launchPage));
+      if (raw.status !== 200) throw new Error(`raw launch answered ${raw.status}: ${JSON.stringify(raw.body)}`);
+      if (!/^kortix_oauth_[0-9a-f]{16}=[A-Za-z0-9_-]{43};/.test(raw.setCookie)) throw new Error(`no per-state binding cookie: ${raw.setCookie.split('=')[0]}`);
+      for (const attribute of ['HttpOnly', 'SameSite=Lax', 'Max-Age=600']) {
+        if (!raw.setCookie.includes(attribute)) throw new Error(`binding cookie lacks ${attribute}`);
+      }
+      if (!/Path=[^;]*\/v1\/connectors\/oauth2\/callback/.test(raw.setCookie)) throw new Error('binding cookie is not scoped to the callback path');
+    });
+
+    await ctx.step('a tampered ticket, a ticket for another connection, or no ticket is refused with 400', async () => {
+      const ticket = ticketOf(launchPage);
+      const tampered = `${ticket.split('.')[0]}x.${ticket.split('.')[1]}`;
+      for (const body of [{ ticket: tampered }, { ticket: `${ticket}x` }, {}]) {
+        (await ctx.client.as(ctx.P.OWNER).post('/v1/projects/:projectId/connections/:connectionId/oauth2/launch', body, { params }))
+          .status(400)
+          .body()
+          .matches('$.error', /expired/);
+      }
+      const otherConnectionId = defaultConnection.json<{ connection_id: string }>().connection_id;
+      const foreign = await launchInBrowser(ticket, otherConnectionId);
+      if (foreign.status !== 400 || foreign.setCookie) throw new Error(`a ticket for another connection launched: ${foreign.status}`);
+    });
+
+    await ctx.step('another person cannot launch the sign-in, and gets no binding cookie', async () => {
+      const foreign = await ctx.client
+        .as(ctx.P.NONMEMBER)
+        .post('/v1/projects/:projectId/connections/:connectionId/oauth2/launch', { ticket: ticketOf(launchPage) }, { params });
+      foreign.status([403, 404]);
+      if (foreign.header('set-cookie')) throw new Error('a refused launch set a binding cookie');
+    });
+
+    await ctx.step('the callback refuses a browser without the binding cookie or with another browser cookie, and redeems nothing', async () => {
+      const raw = await launchInBrowser(ticketOf(launchPage));
+      const state = new URL(raw.body.authorization_url ?? '').searchParams.get('state') ?? '';
+      const cookieName = raw.setCookie.split('=')[0]!;
+      const other = await launchInBrowser(ticketOf(launchPage));
+      const otherCookie = other.setCookie.split(';')[0]!;
+      for (const cookie of [undefined, `${cookieName}=forged-browser-secret`, otherCookie, `${cookieName}=${otherCookie.split('=')[1]}`]) {
+        (await callback(state, cookie))
+          .status(302)
+          .headerEquals('location', /\/connect\/done\?oauth2=error&oauth2_error=invalid_state$/);
+      }
+      // Nothing was redeemed: the session is still open for the browser that launched it.
+      (await callback(state, raw.setCookie.split(';')[0]!))
+        .status(302)
+        .headerEquals('location', /\/connect\/done\?oauth2=error&oauth2_error=token_exchange_failed/);
+    });
+
+    await ctx.step('a return page outside Kortix or no absolute URL is refused with 400 on the OAuth2 start and the connector connect start; kortix: is carried to the callback', async () => {
+      const connect = (body: Record<string, unknown>) =>
+        ctx.client.as(ctx.P.OWNER).post('/v1/connectors/projects/:projectId/connectors/:slug/connect', body, { params: { projectId: p.id, slug } });
+      for (const body of [
+        { success_redirect_uri: 'https://attacker.example/after' },
+        { error_redirect_uri: `https://kortix.com.attacker.example/workspaces/${p.id}` },
+      ]) {
+        (await authorize(body)).status(400).body().matches('$.error', /redirect URI origin is not allowed/);
+        (await connect(body)).status(400).body().matches('$.message', /redirect URI origin is not allowed/);
+      }
+      (await connect({ error_redirect_uri: 'javascript:alert(1)' })).status(400).body().matches('$.message', /redirect URI origin is not allowed/);
+      // A value that is no absolute URL is a 400, never a 500.
+      for (const body of [{ error_redirect_uri: '//attacker.example' }, { success_redirect_uri: 'not a url' }]) {
+        (await authorize(body)).status(400).body().has('$.error', 'invalid authorization input');
+        (await connect(body)).status(400).body().has('$.message', 'redirect URI is invalid');
+      }
+      const app = await authorize({ success_redirect_uri: 'kortix://connectors/success', error_redirect_uri: 'kortix://connectors/error' });
+      app.status(200);
+      const raw = await launchInBrowser(ticketOf(app.json<{ authorization_url: string }>().authorization_url));
+      const state = new URL(raw.body.authorization_url ?? '').searchParams.get('state') ?? '';
+      (await callback(state, raw.setCookie.split(';')[0]!))
+        .status(302)
+        .headerEquals('location', /^kortix:\/\/connectors\/error\?.*oauth2_error=token_exchange_failed/);
+    });
+
+    await ctx.step('application authorization params never replace the state, PKCE challenge or callback', async () => {
+      (await ctx.client.as(ctx.P.OWNER).put(
+        '/v1/projects/:projectId/connections/:connectionId/oauth2/application',
+        {
+          authorization_url: 'https://identity.example.com/authorize',
+          token_url: 'https://identity.example.com/token',
+          client_id: 'ke2e-public-client',
+          token_endpoint_auth_method: 'none',
+          scopes: ['read'],
+          authorization_params: {
+            state: 'attacker-state',
+            redirect_uri: 'https://attacker.example/callback',
+            code_challenge: 'attacker-challenge',
+            code_challenge_method: 'plain',
+            access_type: 'offline',
+          },
+        },
+        { params },
+      )).status(200);
+      const started = await authorize();
+      started.status(200);
+      const raw = await launchInBrowser(ticketOf(started.json<{ authorization_url: string }>().authorization_url));
+      const provider = new URL(raw.body.authorization_url ?? '');
+      const state = provider.searchParams.getAll('state');
+      if (state.length !== 1 || state[0] === 'attacker-state') throw new Error(`state was replaced: ${state.join(',')}`);
+      if (provider.searchParams.getAll('redirect_uri').some((uri) => uri.includes('attacker.example'))) throw new Error('redirect_uri was replaced');
+      if (provider.searchParams.get('code_challenge') === 'attacker-challenge' || provider.searchParams.get('code_challenge_method') !== 'S256') {
+        throw new Error('PKCE challenge was replaced');
+      }
+      if (provider.searchParams.get('access_type') !== 'offline') throw new Error('a provider extra was dropped');
     });
 
     await ctx.step('reject SSRF discovery and unavailable device endpoints', async () => {
@@ -2289,6 +2537,13 @@ flow(
         },
       );
       poll.status(400);
+      // A malformed id answers exactly like an unknown one; it never reaches the uuid column (KRTX-3422).
+      const malformed = await ctx.client.as(ctx.P.OWNER).post(
+        '/v1/projects/:projectId/connections/:connectionId/oauth2/device/:sessionId',
+        {},
+        { params: { projectId: p.id, connectionId, sessionId: 'not-a-uuid' } },
+      );
+      malformed.status(400).body().has('$.error', 'OAuth2 device session not found');
     });
 
     await ctx.step(
@@ -2329,6 +2584,25 @@ flow(
             { params: { projectId: p.id, connectionId } },
           );
         incompleteRegistration.status(400);
+        // Figma registers only MCP clients it approved: Kortix refuses before
+        // the request and names the way out, never a bare 403 provider_error.
+        const figmaRegistration = await ctx.client.as(ctx.P.OWNER).post(
+          '/v1/projects/:projectId/connections/:connectionId/oauth2/register',
+          {
+            registration_endpoint: 'https://api.figma.com/v1/oauth/mcp/register',
+            token_url: 'https://api.figma.com/v1/oauth/token',
+            authorization_url: 'https://www.figma.com/oauth/mcp',
+            scopes: ['mcp:connect'],
+          },
+          { params: { projectId: p.id, connectionId } },
+        );
+        figmaRegistration
+          .status(400)
+          .body()
+          .has(
+            '$.error',
+            'Figma lets only MCP clients it approved sign in to its MCP server, and Kortix is not approved yet. Connect Figma through its API connector instead.',
+          );
         // A non-member is stopped by the project gate before the connection
         // is ever looked up, so this is 403 — the same code every other
         // NONMEMBER step in this flow asserts — not the handler's 404.
@@ -2343,11 +2617,13 @@ flow(
       },
     );
 
-    await ctx.step('reject an invalid public callback state', async () => {
+    await ctx.step('send an invalid public callback state to the web return page with the reason', async () => {
       const callback = await ctx.client
         .as(ctx.P.ANON)
         .get('/v1/connectors/oauth2/callback?state=invalid&code=invalid');
-      callback.status(400);
+      callback
+        .status(302)
+        .headerEquals('location', /\/connect\/done\?oauth2=error&oauth2_error=invalid_state$/);
     });
   },
 );
@@ -2358,7 +2634,7 @@ flow(
 // independently via the boundary case (a bogus token can never resolve,
 // regardless of who eventually mints real ones), which is legitimate coverage
 // on its own. `finalize` is the authoritative persist-and-notify call the
-// hosted connect page's opener polls; the Pipedream webhook is redundancy.
+// hosted connect page's opener polls.
 flow(
   'CONN-22',
   {
@@ -2402,11 +2678,11 @@ flow(
   },
 );
 
-// CONN-18 — mint a Pipedream Quick Connect setup link (projects/routes/setup-links.ts).
-// The real 200 needs a live Pipedream-backed connector already declared in
+// CONN-18 — mint a connector setup link (projects/routes/setup-links.ts).
+// The real 200 needs a Composio or one-click MCP connector already declared in
 // kortix.yaml (which a bare e2e project has none of), so this covers the real
-// validation boundary: missing slug → 400; a slug that names no connected-via-
-// Pipedream connector on this project → 404 (or 501 if Pipedream isn't
+// validation boundary: missing slug → 400; a slug that names no connector on
+// this project → 404 (or 501 if no hosted provider is
 // configured on this deployment at all — both are legitimate real outcomes,
 // never a 200/201 without a real connector). The analogous public consume
 // routes (`GET/POST /v1/setup-links/connectors/:token[/start]`, CONN-22 above)
@@ -2419,13 +2695,13 @@ flow(
   },
   async (ctx) => {
     const p = await ctx.fixtures.project();
-    await ctx.step('missing slug → 400, or 501 when Pipedream is disabled', async () => {
+    await ctx.step('missing slug → 400, or 501 when no hosted provider is configured', async () => {
       const r = await ctx.client
         .as(ctx.P.OWNER)
         .post('/v1/projects/:projectId/connect-requests', {}, { params: { projectId: p.id } });
       r.status([400, 501]);
     });
-    await ctx.step("unconnected slug → 404 (or 501 if Pipedream isn't configured)", async () => {
+    await ctx.step("unconnected slug → 404 (or 501 if no hosted provider is configured)", async () => {
       const r = await ctx.client
         .as(ctx.P.OWNER)
         .post(
@@ -2463,7 +2739,11 @@ flow(
 //      a declared connector with no credential answers `connector_not_connected`
 //      and lists as `needs_auth`;
 //   5. the turn-stream relay says WHY a step was not relayed;
-//   6. ten consecutive calls after a mid-session connector add keep the grant.
+//   6. ten consecutive calls after a mid-session connector add keep the grant;
+//   7. a Telegram send reaches any chat until a Telegram chat binds the
+//      session, then only that chat (`conversation_not_in_project`), from the
+//      session and from a session it started; an argument the action does not
+//      declare is refused (`invalid_args`).
 flow(
   'CONN-27',
   {
@@ -2510,8 +2790,11 @@ flow(
     });
 
     const sessionId = randomUUID();
+    // A session the fixture session starts (`spawned_by_session`).
+    const childSessionId = randomUUID();
     const openapiSlug = `ke2e-openapi-${Date.now().toString(36)}`;
     let tokenId: string | null = null;
+    let childTokenId: string | null = null;
     let session = ctx.client;
     const call = (connector: string, action: string) =>
       session.post(
@@ -2561,10 +2844,10 @@ flow(
         // The stale narrow grant a token minted before the manifest changed
         // would hold: only `stripe`, no provenance at all.
         await db.query(
-          `UPDATE kortix.account_tokens
+          lockProjectFirst(`UPDATE kortix.account_tokens
              SET account_id = $2, user_id = $3, project_id = $4,
                  session_id = $5, agent_grant = $6::jsonb
-           WHERE token_id = $1`,
+           WHERE token_id = $1`),
           [
             tokenId,
             team.id,
@@ -2670,7 +2953,136 @@ flow(
       );
 
       await ctx.step(
-        'narrowing the agent in kortix.yaml applies on the next call, and the denial names agent, grant and manifest',
+        'a Telegram send reaches any chat while no Telegram chat is bound to the session, only the bound chat after a bind (from the session and from a session it started, and in the chat a reply quotes), and never with an argument the action does not declare',
+        async () => {
+          const connector = await db.query<{ connector_id: string }>(
+            `INSERT INTO kortix.connectors (account_id, project_id, slug, name, provider_type, config, status)
+             VALUES ($1, $2, 'kortix_telegram', 'Telegram', 'channel', $3::jsonb, 'active') RETURNING connector_id`,
+            [team.id, p.id, JSON.stringify({ platform: 'telegram' })],
+          );
+          await db.query(
+            `INSERT INTO kortix.connector_connections (account_id, project_id, connector_id, owner_type, label, status, is_default, metadata)
+             VALUES ($1, $2, $3, 'project', 'Telegram', 'active', true, $4::jsonb)`,
+            [team.id, p.id, connector.rows[0]?.connector_id, JSON.stringify({ provider: 'channel', connector_slug: 'kortix_telegram' })],
+          );
+          await db.query(
+            `INSERT INTO kortix.connector_actions (connector_id, path, name, description, input_schema, risk, binding)
+             VALUES ($1, 'send_message', 'Send message', null, $2::jsonb, 'write', $3::jsonb)`,
+            [
+              connector.rows[0]?.connector_id,
+              JSON.stringify({ type: 'object', properties: { chat_id: { type: 'string' }, text: { type: 'string' } }, required: ['chat_id', 'text'] }),
+              JSON.stringify({ kind: 'http', method: 'POST', path: '/sendMessage' }),
+            ],
+          );
+          // The bot on record makes the account a connected one.
+          const bot = `ke2e-bot-${sessionId.slice(0, 8)}`;
+          await db.query(`INSERT INTO kortix.chat_installs (platform, workspace_id, project_id) VALUES ('telegram', $1, $2)`, [
+            bot,
+            p.id,
+          ]);
+          const send = (chatId: number, extra: Record<string, unknown> = {}) =>
+            session.post(
+              '/v1/connectors/projects/:projectId/call',
+              { connector: 'kortix_telegram', action: 'send_message', args: { chat_id: chatId, text: 'ke2e', ...extra } },
+              { params: { projectId: p.id }, timeoutMs: 60_000 },
+            );
+          // The seeded connector has no base URL: a send that passes every
+          // check, the chat check included, fails building its request, and
+          // nothing reaches Telegram.
+          const passedEveryCheck = (r: Awaited<ReturnType<typeof send>>) =>
+            r.status(500).body().has('$.status', 'error').has('$.reason', 'http connector has no base_url');
+          passedEveryCheck(await send(444555666));
+          // A forum topic of a group binds the session, as a reminder's successor adopts its chat.
+          await db.query(
+            `INSERT INTO kortix.chat_threads (project_id, platform, workspace_id, thread_id, session_id)
+             VALUES ($1, 'telegram', $2, '-100777888:42', $3)`,
+            [p.id, bot, sessionId],
+          );
+          const other = await send(444555666);
+          other
+            .status(403)
+            .body()
+            .has('$.ok', false)
+            .has('$.status', 'denied')
+            .has('$.reason', 'conversation_not_in_project')
+            .has(
+              '$.message',
+              'This session answers Telegram chat -100777888 only. It does not send to, edit or delete messages in other chats.',
+            );
+          passedEveryCheck(await send(-100777888));
+          // A reply that quotes a message of another chat is a write there too.
+          (await send(-100777888, { reply_parameters: { chat_id: 444555666, message_id: 5 } }))
+            .status(403)
+            .body()
+            .has('$.reason', 'conversation_not_in_project')
+            .has(
+              '$.message',
+              'This session answers Telegram chat -100777888 only. It does not send to, edit or delete messages in other chats.',
+            );
+          // A session this one starts answers the same chat: its own
+          // session-bound token reaches the bound chat and no other.
+          const childMinted = await ctx.client.as(ctx.P.OWNER).post('/v1/accounts/tokens', {
+            name: `CONN-27 child ${childSessionId.slice(0, 8)}`,
+          });
+          childMinted.status(201);
+          const childCredential = childMinted.json<{ token_id: string; secret_key: string }>();
+          childTokenId = childCredential.token_id;
+          await db.query(
+            `INSERT INTO kortix.project_sessions
+               (session_id, account_id, project_id, branch_name, agent_name, status, metadata, created_by, visibility)
+             VALUES ($1, $2, $3, $6, 'kortix', 'running', $4::jsonb, $5, 'project')`,
+            [
+              childSessionId,
+              team.id,
+              p.id,
+              JSON.stringify({ source: 'agent', spawned_by_session: sessionId }),
+              ownerUserId,
+              `session/${childSessionId}`,
+            ],
+          );
+          await db.query(
+            `INSERT INTO kortix.session_sandboxes (sandbox_id, session_id, account_id, project_id, status)
+             VALUES ($1::uuid, $1, $2, $3, 'active')`,
+            [childSessionId, team.id, p.id],
+          );
+          await db.query(
+            lockProjectFirst(`UPDATE kortix.account_tokens SET account_id = $2, user_id = $3, project_id = $4, session_id = $5 WHERE token_id = $1`),
+            [childTokenId, team.id, ownerUserId, p.id, childSessionId],
+          );
+          const child = ctx.client.withBearer(childCredential.secret_key, 'SESSION_TOKEN');
+          const childSend = (chatId: number) =>
+            child.post(
+              '/v1/connectors/projects/:projectId/call',
+              { connector: 'kortix_telegram', action: 'send_message', args: { chat_id: chatId, text: 'ke2e' } },
+              { params: { projectId: p.id }, timeoutMs: 60_000 },
+            );
+          (await childSend(444555666))
+            .status(403)
+            .body()
+            .has('$.reason', 'conversation_not_in_project')
+            .has(
+              '$.message',
+              'This session answers Telegram chat -100777888 only. It does not send to, edit or delete messages in other chats.',
+            );
+          passedEveryCheck(await childSend(-100777888));
+          // `body` would replace the request the chat check read: an argument
+          // the action does not declare is refused before every check.
+          const overridden = await send(-100777888, { body: { chat_id: 444555666, text: 'ke2e' } });
+          overridden
+            .status(400)
+            .body()
+            .has('$.ok', false)
+            .has('$.status', 'denied')
+            .has('$.reason', 'invalid_args')
+            .has(
+              '$.message',
+              'send_message takes no argument "body". It takes chat_id, text, reply_parameters, message_thread_id, parse_mode, reply_markup.',
+            );
+        },
+      );
+
+      await ctx.step(
+        'narrowing the agent in kortix.yaml applies on the next call, and the denial names agent, grant, manifest and the ask',
         async () => {
           const put = await ctx.client.as(ctx.P.OWNER).put(
             '/v1/projects/:projectId/agents/:agentName/config',
@@ -2694,8 +3106,13 @@ flow(
           if (!HEX40.test(body.manifest_revision)) {
             throw new Error(`denial did not name the manifest blob: ${r.text()}`);
           }
-          if (!body.hint.includes('agents.kortix.connectors')) {
-            throw new Error(`denial hint does not point at kortix.yaml: ${r.text()}`);
+          // A grant fixes it: the body carries the ask, and the hint names that exact line.
+          r.body()
+            .has('$.code', 'connector_not_assigned')
+            .has('$.request_access.resource_type', 'connector')
+            .has('$.request_access.resource_id', openapiSlug);
+          if (!body.hint.includes(`kortix access ask connector ${openapiSlug}`)) {
+            throw new Error(`denial hint does not name the ask: ${r.text()}`);
           }
         },
       );
@@ -2811,13 +3228,13 @@ flow(
       );
     } finally {
       await db
-        .query(`DELETE FROM kortix.account_tokens WHERE token_id = $1`, [tokenId])
+        .query(`DELETE FROM kortix.account_tokens WHERE token_id::text = ANY($1::text[])`, [[tokenId, childTokenId].filter(Boolean)])
         .catch(() => undefined);
       await db
-        .query(`DELETE FROM kortix.session_sandboxes WHERE session_id = $1`, [sessionId])
+        .query(`DELETE FROM kortix.session_sandboxes WHERE session_id::text = ANY($1::text[])`, [[sessionId, childSessionId]])
         .catch(() => undefined);
       await db
-        .query(`DELETE FROM kortix.project_sessions WHERE session_id = $1`, [sessionId])
+        .query(`DELETE FROM kortix.project_sessions WHERE session_id::text = ANY($1::text[])`, [[sessionId, childSessionId]])
         .catch(() => undefined);
       await db.end().catch(() => undefined);
     }
@@ -2917,9 +3334,9 @@ flow(
             [sessionId, team.id, p.id],
           );
           await db.query(
-            `UPDATE kortix.account_tokens
+            lockProjectFirst(`UPDATE kortix.account_tokens
                SET account_id = $2, user_id = $3, project_id = $4, session_id = $5, agent_grant = $6::jsonb
-             WHERE token_id = $1`,
+             WHERE token_id = $1`),
             [
               tokenId,
               team.id,
@@ -3726,9 +4143,9 @@ flow(
         const ownerRow = (await listed(ctx.P.OWNER)).find((c) => c.connection_id === connectionId);
         assert({
           kind: 'body',
-          description: 'the owner, outside the group, lists it only to manage it',
-          pass: ownerRow?.usable === false,
-          expected: { usable: false },
+          description: 'the owner, outside the group, may use it: an owner or admin reaches every shared account',
+          pass: ownerRow?.usable === true,
+          expected: { usable: true },
           actual: ownerRow,
         });
       },
@@ -3972,9 +4389,9 @@ flow(
             const credential = minted.json<{ token_id: string; secret_key: string }>();
             tokenIds.push(credential.token_id);
             await db.query(
-              `UPDATE kortix.account_tokens
+              lockProjectFirst(`UPDATE kortix.account_tokens
                  SET account_id = $2, user_id = $3, project_id = $4, session_id = $5, agent_grant = $6::jsonb
-               WHERE token_id = $1`,
+               WHERE token_id = $1`),
               [
                 credential.token_id,
                 team.id,
@@ -4178,9 +4595,9 @@ flow(
         });
       });
 
-      await ctx.step('`connections ls` shows who can use it: Sales, and not the owner', async () => {
+      await ctx.step('`connections ls` shows who can use it: Sales; the owner, an admin, is not marked "(not you)"', async () => {
         const line = await whoCanUse();
-        if (!line.includes(`${groupName} (not you)`)) throw new Error(`WHO CAN USE after the group grant: ${line}`);
+        if (!line.includes(groupName) || line.includes('(not you)')) throw new Error(`WHO CAN USE after the group grant: ${line}`);
       });
 
       await ctx.step('`connectors accounts --json` lists it for the Sales member and omits it for the outsider', async () => {
@@ -4196,9 +4613,9 @@ flow(
         if (!row.includes(`group:${groupName}`)) throw new Error(`assignments row: ${row || r.stdout.slice(0, 800)}`);
       });
 
-      await ctx.step('`kortix access grant --everyone --connection` opens it to the project again', async () => {
+      await ctx.step('`kortix access grant --everyone --connection` opens it to the workspace again', async () => {
         const r = await kortix(owner, ['access', 'grant', '--everyone', '--connection', connectionId]);
-        if (!r.stdout.includes('to everyone in project')) throw new Error(`grant output: ${r.all.slice(0, 600)}`);
+        if (!r.stdout.includes('to everyone in workspace')) throw new Error(`grant output: ${r.all.slice(0, 600)}`);
         // The widen just added a project-principal grant beside the group
         // one. The outsider's own CLI process can land on a replica whose
         // object-grant cache (`apps/api/src/iam/authorize.ts`
@@ -4231,8 +4648,8 @@ flow(
         if (!everyoneRow) throw new Error(`no everyone row: ${listed.stdout.slice(0, 800)}`);
       });
 
-      await ctx.step('`kortix access grant --everyone --agent kortix` writes a project principal agent grant', async () => {
-        await kortix(owner, ['access', 'grant', '--everyone', '--agent', 'kortix']);
+      await ctx.step('`kortix access grant --everyone --agent worker` writes a project principal agent grant', async () => {
+        await kortix(owner, ['access', 'grant', '--everyone', '--agent', 'worker']);
         const grants = await ctx.client
           .as(ctx.P.OWNER)
           .get('/v1/projects/:projectId/resource-grants', { params: { projectId: project.id } });
@@ -4241,8 +4658,8 @@ flow(
         assert({
           kind: 'body',
           description: 'the agent grant names everyone in the project',
-          pass: rows.some((g) => g.resource_id === 'kortix' && g.principal_type === 'project'),
-          expected: { resource_id: 'kortix', principal_type: 'project' },
+          pass: rows.some((g) => g.resource_id === 'worker' && g.principal_type === 'project'),
+          expected: { resource_id: 'worker', principal_type: 'project' },
           actual: rows,
         });
       });
@@ -4267,8 +4684,8 @@ flow(
         if (!r.stdout.includes(`Shared ${OWN}`)) throw new Error(`share output: ${r.all.slice(0, 600)}`);
         const ls = await kortix(owner, ['connectors', 'connections', 'ls']);
         const line = ls.stdout.split('\n').find((l) => l.includes(` ${OWN} `)) ?? '';
-        // A shared account now, narrowed to Sales, which the owner is not in.
-        if (!line.includes('project') || !line.includes(`${groupName} (not you)`)) {
+        // A shared account now, narrowed to Sales; the owner is not in it but, as an owner, still reaches it.
+        if (!line.includes('project') || !line.includes(groupName) || line.includes('(not you)')) {
           throw new Error(`connections ls row: ${line || ls.stdout.slice(0, 600)}`);
         }
         if (!(await accountLabels(sales)).includes(OWN)) throw new Error('the Sales member does not list it');
@@ -4287,7 +4704,7 @@ flow(
           'connectors', 'connections', 'share', theirs, '--everyone', '--project', project.id,
         ]);
         throwIfCliInfraFailure(r, 'kortix connectors connections share');
-        if (r.exitCode === 0 || !/manage the project's connections/.test(r.all)) {
+        if (r.exitCode === 0 || !/connector\.connections\.manage/.test(r.all)) {
           throw new Error(`plain member share: exit ${r.exitCode}: ${r.all.slice(0, 600)}`);
         }
       });
@@ -4659,6 +5076,20 @@ flow(
         }
       });
 
+      await ctx.step('a wrong action name → 404 action_not_found naming the closest actions; a name close to nothing names none', async () => {
+        const before = hits.length;
+        const guessed = await callAction('VENDOR_CHARGES_LIST');
+        guessed.status(404).body().has('$.ok', false).has('$.reason', 'action_not_found').has('$.did_you_mean', ['charges_list']);
+        const hint = guessed.json<{ hint?: string }>().hint ?? '';
+        if (!hint.startsWith(`Unknown action VENDOR_CHARGES_LIST on connector "${slug}". Did you mean ${slug}.charges_list?`)) {
+          throw new Error(`hint does not name the closest action: ${hint}`);
+        }
+        const unrelated = await callAction('refunds_issue');
+        unrelated.status(404).body().has('$.reason', 'action_not_found');
+        if ('did_you_mean' in unrelated.json<Record<string, unknown>>()) throw new Error(`unexpected suggestions: ${unrelated.text()}`);
+        if (hits.length !== before) throw new Error('a denied call reached the upstream');
+      });
+
       await ctx.step('with no policy rows (default_mode allow_all) the write runs', async () => {
         await expectRan('charges_create');
       });
@@ -4674,7 +5105,7 @@ flow(
         const r = await expectHeld('charges_create');
         r.body().has(
           '$.approval_instructions',
-          'Share approval_url with a human. Retry this exact call once they approve it. Next time pass approval_context (CLI: --reason) describing the effect, so the approver can judge it.',
+          'Share approval_url with a human. Approval alone does not run the call: after approval, repeat this exact call (same arguments and account) within 15 minutes, and it runs once. Next time pass approval_context (CLI: --reason) describing the effect, so the approver can judge it.',
         );
       });
 
@@ -4994,10 +5425,11 @@ flow(
 // ── CONN-CALL-1 — the call contract: binding, output, upstream status ───────
 // Beside `data`, a call names its `binding`, the `upstream_status` and the
 // unwrapped `output`. An upstream 429 or 503 keeps its status with Retry-After;
-// an MCP `isError` result and GraphQL `errors` without data stay HTTP 200 and
-// name the failure in `upstream_error`; a hung upstream answers 500
-// `upstream_timeout` at the gateway deadline. The upstream is runner-local, so
-// every step runs on the local target only.
+// the upstream's other 4xx pass through and its 5xx answers 503 (never 502/504:
+// Cloudflare replaces their bodies); an MCP `isError` result and GraphQL
+// `errors` without data stay HTTP 200 and name the failure in `upstream_error`;
+// a hung upstream answers 500 `upstream_timeout` at the gateway deadline. The
+// upstream is runner-local, so every step runs on the local target only.
 flow(
   'CONN-CALL-1',
   {
@@ -5020,14 +5452,18 @@ flow(
 
     let slowStarted = 0;
     let slowClosedAfterMs = -1;
+    const upstreamHits: string[] = [];
     const upstream = createServer((req, res) => {
       const json = (status: number, body: unknown, headers: Record<string, string> = {}) => {
         res.writeHead(status, { 'content-type': 'application/json', ...headers });
         res.end(JSON.stringify(body));
       };
+      upstreamHits.push(req.url ?? '');
       if (req.url === '/api/ok') return json(200, { items: [1, 2] });
       if (req.url === '/api/limited') return json(429, { message: 'slow down' }, { 'retry-after': '2' });
       if (req.url === '/api/unavailable') return json(503, { message: 'maintenance' }, { 'retry-after': '30' });
+      if (req.url === '/api/rejected') return json(400, { message: 'the upstream refused the args' });
+      if (req.url === '/api/downstream-down') return json(502, { message: 'the provider itself failed' });
       if (req.url === '/api/slow') {
         // Answers only after 70 s; the gateway deadline (60 s, or the local
         // profile's KORTIX_CONNECTOR_CALL_TIMEOUT_MS) closes the socket first.
@@ -5055,6 +5491,8 @@ flow(
         if (req.url === '/graphql') {
           return json(200, { data: { issue: null }, errors: [{ message: 'Entity not found: issue' }] });
         }
+        const url = req.url ?? '';
+        if (url.startsWith('/api/intents/')) return json(200, { id: url.slice('/api/intents/'.length) });
         json(404, { message: 'no route' });
       });
     });
@@ -5107,7 +5545,8 @@ flow(
           }
         };
         const route = (path: string) => ({ path, binding: { kind: 'openapi', method: 'GET', path: `/api/${path}`, server: base } });
-        await seed(slug.api, 'openapi', {}, [route('ok'), route('limited'), route('unavailable'), route('slow')]);
+        const intentRoute = { path: 'intent_fetch', binding: { kind: 'openapi', method: 'GET', path: '/api/intents/{intentId}', server: base } };
+        await seed(slug.api, 'openapi', {}, [route('ok'), route('limited'), route('unavailable'), route('rejected'), route('downstream-down'), route('slow'), intentRoute]);
         await seed(slug.mcp, 'mcp', { url: `${base}/mcp` }, [{ path: 'get_issue', binding: { kind: 'mcp', tool: 'get_issue' } }]);
         await seed(slug.gql, 'graphql', { endpoint: `${base}/graphql` }, [
           { path: 'issue', binding: { kind: 'graphql', operation: 'query', field: 'issue' } },
@@ -5123,6 +5562,29 @@ flow(
           .has('$.upstream_status', 200)
           .has('$.data.items[1]', 2)
           .has('$.output', undefined);
+      });
+
+      await ctx.step('an empty path argument → 400 invalid_args naming the argument, with NO upstream request', async () => {
+        // KRTX-4539: the empty id used to go out as `/api/intents/` and the
+        // provider answered a misleading 404 for the truncated URL.
+        upstreamHits.length = 0;
+        const r = await call(slug.api, 'intent_fetch', { intentId: '' });
+        r.status(400)
+          .body()
+          .has('$.ok', false)
+          .has('$.status', 'denied')
+          .has('$.reason', 'invalid_args');
+        if (!r.json<{ message?: string }>().message?.includes('intentId')) {
+          throw new Error(`message does not name the argument: ${r.text()}`);
+        }
+        if (upstreamHits.length > 0) throw new Error(`the empty-id call reached the upstream: ${upstreamHits.join(' ')}`);
+      });
+
+      await ctx.step('a non-empty path argument goes through and reaches the upstream segment', async () => {
+        upstreamHits.length = 0;
+        const r = await call(slug.api, 'intent_fetch', { intentId: 'pi_789' });
+        r.status(200).body().has('$.data.id', 'pi_789').has('$.binding', 'openapi').has('$.upstream_status', 200);
+        if (!upstreamHits.includes('/api/intents/pi_789')) throw new Error(`junk upstream hits: ${upstreamHits.join(' ')}`);
       });
 
       await ctx.step('upstream 429 → HTTP 429 with Retry-After: 2 and retry_after_seconds; reason unchanged', async () => {
@@ -5141,6 +5603,29 @@ flow(
         const r = await call(slug.api, 'unavailable');
         r.status(503).body().has('$.upstream_status', 503).has('$.retry_after_seconds', 30);
         if (r.header('retry-after') !== '30') throw new Error(`Retry-After: ${r.header('retry-after')}`);
+      });
+
+      await ctx.step('upstream 400 (the caller\'s args) → HTTP 400 with the upstream reason, not a 5xx', async () => {
+        // KRTX-4614: a caller error used to read as a server fault — a 5xx
+        // invites a retry of args that can never succeed, and the route's 5xx
+        // metric counts it.
+        const r = await call(slug.api, 'rejected');
+        r.status(400)
+          .body()
+          .has('$.status', 'error')
+          .has('$.reason', 'upstream_400: {"message":"the upstream refused the args"}')
+          .has('$.upstream_status', 400)
+          .has('$.binding', 'openapi');
+      });
+
+      await ctx.step('upstream 502 → HTTP 503, the body intact (Cloudflare replaces a 502 body)', async () => {
+        const r = await call(slug.api, 'downstream-down');
+        r.status(503)
+          .body()
+          .has('$.status', 'error')
+          .has('$.reason', 'upstream_502: {"message":"the provider itself failed"}')
+          .has('$.upstream_status', 502)
+          .has('$.binding', 'openapi');
       });
 
       await ctx.step('an MCP isError result → 200 with ok false, status tool_error and the tool text', async () => {
@@ -5536,46 +6021,6 @@ flow(
   },
 );
 
-// A Composio toolkit on the customer's own app (Shopify) connects through
-// Kortix's form: connect answers a `/connect/app/kaf_…` link, the form posts the
-// app's client credentials and the store here, and Composio runs Shopify's
-// client-credentials exchange. The local profile has no Composio, so this flow
-// covers the public boundary: a token that does not open is refused before any
-// provider call. `apps/api/src/connectors/composio-own-app.test.ts` pins the
-// token, the store rule and the Composio calls; the live exchange was proven on
-// a local stack against Composio and a real Shopify store.
-flow(
-  'CONN-38',
-  {
-    domain: 'connectors',
-    routes: ['GET /v1/connectors/app-form/:token', 'POST /v1/connectors/app-form/:token'],
-  },
-  async (ctx) => {
-    const anon = ctx.client.as(ctx.P.ANON);
-    const forged = `kaf_${Buffer.from('00000000-0000-4000-8000-000000000000.v1:a:b:c', 'utf8').toString('base64url')}`;
-
-    await ctx.step('GET with a bogus or forged token → 404 app_form_not_found, no login needed', async () => {
-      for (const token of ['bogus-app-form-link', forged]) {
-        (await anon.get('/v1/connectors/app-form/:token', { params: { token } }))
-          .status(404)
-          .body()
-          .has('$.code', 'app_form_not_found');
-      }
-    });
-
-    await ctx.step('POST with a forged token and a full body → 404 before any provider call', async () => {
-      (await anon.post(
-        '/v1/connectors/app-form/:token',
-        { store: 'acme', client_id: 'client-id', client_secret: 'client-secret' },
-        { params: { token: forged } },
-      ))
-        .status(404)
-        .body()
-        .has('$.code', 'app_form_not_found');
-    });
-  },
-);
-
 // CONN-39 — the connectors app catalogue is fully programmatic: filters,
 // every way to connect one app (best first), one way's tools before install,
 // and install as a named connector profile. Kortix's own MCP apps and the tool
@@ -5952,9 +6397,9 @@ flow(
           // A grant without manifest provenance: the gateway re-derives it
           // from kortix.yaml on the first call, policy sets included.
           await db.query(
-            `UPDATE kortix.account_tokens
+            lockProjectFirst(`UPDATE kortix.account_tokens
                 SET account_id = $2, user_id = $3, project_id = $4, session_id = $5, agent_grant = $6::jsonb
-              WHERE token_id = $1`,
+              WHERE token_id = $1`),
             [credential.token_id, team.id, ownerUserId, p.id, sessionId, JSON.stringify({ agent, connectors: [], permissions: [], env: [] })],
           );
         }
@@ -6325,7 +6770,7 @@ flow(
         if (slugs.filter((s) => s === 'wiki' || s === 'deepwiki').length !== 2) throw new Error(`profiles: ${slugs.join(',')}`);
       });
 
-      await ctx.step('an agent session cannot add a server nobody chose → 403 custom_connector_needs_human with a setup link', async () => {
+      await ctx.step('an agent session adding a server nobody approved yet gets the one-time approval → 403 custom_connector_needs_human with a setup link', async () => {
         const minted = await owner.post('/v1/accounts/tokens', { name: `CONN-41 ${sessionId.slice(0, 8)}` });
         minted.status(201);
         const credential = minted.json<{ token_id: string; secret_key: string }>();
@@ -6342,9 +6787,9 @@ flow(
           [sessionId, team.id, p.id],
         );
         await db.query(
-          `UPDATE kortix.account_tokens
+          lockProjectFirst(`UPDATE kortix.account_tokens
               SET account_id = $2, user_id = $3, project_id = $4, session_id = $5, agent_grant = $6::jsonb
-            WHERE token_id = $1`,
+            WHERE token_id = $1`),
           [credential.token_id, team.id, ownerUserId, p.id, sessionId, JSON.stringify({ agent: 'support', connectors: 'all', permissions: ['project.connector.read', 'project.connector.write'], env: [] })],
         );
         const refused = await agentClient.post(
@@ -6354,7 +6799,7 @@ flow(
         );
         refused.status(403).body().has('$.code', 'custom_connector_needs_human');
         const link = refused.json<{ setup_url: string }>().setup_url;
-        if (!link.includes(`/projects/${p.id}/customize/connectors?`) || !link.includes(encodeURIComponent('https://mcp.example.com/mcp'))) {
+        if (!link.includes(`/workspaces/${p.id}/admin/connectors?`) || !link.includes(encodeURIComponent('https://mcp.example.com/mcp'))) {
           throw new Error(`setup_url: ${link}`);
         }
         // A server the project already has stays editable by the agent.
@@ -6391,201 +6836,305 @@ flow(
   },
 );
 
-// The native Shopify connector (`provider: shopify`). The local profile has no
-// Shopify, so this flow covers everything up to the store: the fixed catalog,
-// Connect's form link, the form (`flow: oauth`), the authorize URL its submit
-// answers, and the callback's refusals — a bad HMAC, a store other than the
-// one the form named (signed with the secret the flow itself submitted), a
-// replayed state. The code exchange, the access check and real calls are
-// pinned by apps/api/src/connectors/shopify.test.ts and were run end to end on
-// a local stack against a fake Shopify.
+// ── CONN-42 — Approve runs a sessionless held call once, as its caller ──────
+// A PAT created with `project_id` is a project-scoped caller: the gate holds
+// its input, Approve runs the call in the job-queue worker, and the caller
+// reads the outcome by id. The provider is a runner-local stub: local only.
 flow(
   'CONN-42',
   {
     domain: 'connectors',
+    requires: ['database'],
+    timeoutMs: 120_000,
     routes: [
-      'POST /v1/connectors/projects/:projectId/connectors',
-      'POST /v1/connectors/projects/:projectId/connectors/:slug/connect',
-      'POST /v1/connectors/projects/:projectId/connectors/:slug/connect/finalize',
-      'GET /v1/connectors/app-form/:token',
-      'POST /v1/connectors/app-form/:token',
-      'GET /v1/connectors/shopify/callback',
+      'POST /v1/accounts/tokens',
+      'DELETE /v1/accounts/tokens/:tokenId',
       'POST /v1/connectors/projects/:projectId/call',
-      'GET /v1/connectors/projects/:projectId/discover/connectors/detail',
-      'POST /v1/connectors/projects/:projectId/discover/install',
+      'POST /v1/projects/:projectId/approvals/:executionId',
+      'GET /v1/projects/:projectId/review/items/:reviewItemId',
     ],
   },
   async (ctx) => {
-    const { createHmac } = await import('node:crypto');
+    if (ctx.env.target !== 'local') {
+      await ctx.step('deployed targets cannot reach a runner-local provider stub: skipped', async () => {});
+      return;
+    }
+    const team = await ctx.fixtures.team();
+    const p = await team.project();
+    const { createServer } = await import('node:http');
+    const db = await connectFlowDb(ctx);
+    const hits: string[] = [];
+    const upstream = createServer((req, res) => {
+      hits.push(`${req.method} ${req.url}`);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"charge":"ch_synthetic","done":true}');
+    });
+    const port = await new Promise<number>((resolve) => upstream.listen(0, '127.0.0.1', () => resolve((upstream.address() as { port: number }).port)));
+    const slug = `ke2e-held-${Date.now().toString(36)}`;
     const owner = ctx.client.as(ctx.P.OWNER);
-    const anon = ctx.client.as(ctx.P.ANON);
-    const project = await ctx.fixtures.project({ managedGit: true });
+    let tokenId = '';
+    let pat: ReturnType<typeof ctx.client.withBearer> | null = null;
+    let executionId = '';
+    const callAsPat = () =>
+      pat!.post('/v1/connectors/projects/:projectId/call', { connector: slug, action: 'charges_create', args: { amount: 4242 } }, { params: { projectId: p.id }, timeoutMs: 60_000 });
+    const readItem = () =>
+      pat!.get('/v1/projects/:projectId/review/items/:reviewItemId', { params: { projectId: p.id, reviewItemId: `call:${executionId}` } });
+    type RunDetail = { next_step: string; run?: { state: string; finished_at: string | null; outcome: { status?: string; output_preview?: string } | null } };
+
+    try {
+      await ctx.step('seed an OpenAPI write on a runner-local stub behind a require_approval rule', async () => {
+        const connectorId = await seedOpenApiConnector(db, { accountId: team.id, projectId: p.id, slug, name: 'KE2E Held', auth: { type: 'none' } });
+        await db.query(
+          `INSERT INTO kortix.connector_actions (connector_id, path, name, description, input_schema, risk, binding)
+           VALUES ($1, 'charges_create', 'charges_create', 'charges_create', '{"type":"object"}'::jsonb, 'write', $2::jsonb)`,
+          [connectorId, JSON.stringify({ kind: 'openapi', method: 'POST', path: '/charges', server: `http://127.0.0.1:${port}` })],
+        );
+        await db.query(`INSERT INTO kortix.connector_policies (connector_id, match, action, position) VALUES ($1, 'charges_*', 'require_approval', 0)`, [connectorId]);
+      });
+
+      await ctx.step('a PAT created with project_id → 201 and the project id on the token', async () => {
+        const minted = await owner.post('/v1/accounts/tokens', { name: ctx.fixtures.name('held-pat'), account_id: team.id, project_id: p.id });
+        minted.status(201).body().has('$.project_id', p.id);
+        const credential = minted.json<{ token_id: string; secret_key: string }>();
+        tokenId = credential.token_id;
+        pat = ctx.client.withBearer(credential.secret_key, 'PROJECT_PAT');
+      });
+
+      await ctx.step('the PAT call → 202 runs_on_approval:true, "do not repeat", the by-id outcome path, no upstream request', async () => {
+        const r = await callAsPat();
+        r.status(202).body().has('$.status', 'pending_approval').has('$.runs_on_approval', true);
+        const body = r.json<{ execution_id: string; approval_instructions: string }>();
+        executionId = body.execution_id;
+        const rule = `Kortix runs this exact call once a human approves. Do not repeat the call. Read the outcome at GET /v1/projects/${p.id}/review/items/call:${executionId}.`;
+        if (!body.approval_instructions.startsWith(`Share approval_url with a human. ${rule}`)) throw new Error(`instructions: ${body.approval_instructions}`);
+        if (body.approval_instructions.includes('Approval alone does not run')) throw new Error('a held gate still tells the caller to repeat');
+        if (hits.length !== 0) throw new Error(`a held call reached the upstream: ${hits.join(', ')}`);
+      });
+
+      await ctx.step('a repeat while held → 202 with the same execution_id and the "already waiting" answer', async () => {
+        const r = await callAsPat();
+        r.status(202).body().has('$.execution_id', executionId).has('$.runs_on_approval', true);
+        if (!r.json<{ approval_instructions: string }>().approval_instructions.startsWith('This exact call is already waiting for approval or running.')) throw new Error(r.text());
+        if (hits.length !== 0) throw new Error('a repeat reached the upstream');
+      });
+
+      await ctx.step('the owner approves → 200; the by-id read reaches run.state ok with the redacted result', async () => {
+        (await owner.post('/v1/projects/:projectId/approvals/:executionId', { decision: 'approve' }, { params: { projectId: p.id, executionId } })).status(200);
+        const r = await waitFor(readItem, {
+          until: (res) => res.statusCode === 200 && ['ok', 'error', 'refused', 'unknown'].includes(res.json<{ review_item: { detail: RunDetail } }>().review_item.detail.run?.state ?? ''),
+          timeoutMs: 45_000,
+          intervalMs: 1_000,
+          description: 'the held call run settles',
+        });
+        r.status(200).body().has('$.review_item.status', 'approved').has('$.review_item.detail.run.state', 'ok');
+        const detail = r.json<{ review_item: { detail: RunDetail } }>().review_item.detail;
+        if (!detail.run?.outcome?.output_preview?.includes('ch_synthetic')) throw new Error(`outcome: ${JSON.stringify(detail.run)}`);
+        if (!detail.run.finished_at) throw new Error('no finished_at');
+        if (!detail.next_step.includes('ran once') || !detail.next_step.includes('Do not repeat it')) throw new Error(`next_step: ${detail.next_step}`);
+      });
+
+      await ctx.step('the provider stub received exactly one request', async () => {
+        if (hits.length !== 1 || hits[0] !== 'POST /charges') throw new Error(`upstream saw: ${JSON.stringify(hits)}`);
+      });
+    } finally {
+      upstream.close();
+      if (tokenId) await owner.del('/v1/accounts/tokens/:tokenId', { params: { tokenId } }).catch(() => undefined);
+      await db.query('DELETE FROM kortix.connectors WHERE project_id = $1 AND slug = $2', [p.id, slug]).catch(() => {});
+      await db.end().catch(() => {});
+    }
+  },
+);
+
+// ── CONN-43 — A Composio app has no empty shared account ────────────────────
+// Composio holds the sign-in, so sync seeds no "Everyone in workspace" row:
+// the only account is the one a person signs in. Before, every Composio
+// connector got an empty shared row that showed "Sign-in not finished" beside
+// the member's own account a chat Connect card made.
+flow(
+  'CONN-43',
+  {
+    domain: 'connectors',
+    routes: [
+      'POST /v1/connectors/projects/:projectId/connectors',
+      'POST /v1/projects/:projectId/connections/me',
+      'GET /v1/projects/:projectId/connections',
+      'PUT /v1/projects/:projectId/connections/:connectionId/revoke',
+    ],
+  },
+  async (ctx) => {
+    const team = await ctx.fixtures.team();
+    const project = await team.project({ managedGit: true });
+    const owner = ctx.client.as(ctx.P.OWNER);
     const params = { projectId: project.id };
-    let token = '';
-    let state = '';
-
-    await ctx.step('the catalogue recommends the native Shopify way first', async () => {
-      const detail = (await owner.get('/v1/connectors/projects/:projectId/discover/connectors/detail', {
-        params,
-        query: { id: 'kortix:shopify' },
-      })).status(200).json<{ variants: Array<{ connector: { provider: string } | null; recommended?: boolean }> }>();
-      const first = detail.variants[0];
-      if (first?.connector?.provider !== 'shopify' || first.recommended !== true) {
-        throw new Error(`catalogue detail is wrong: ${JSON.stringify(detail.variants)}`);
-      }
-    });
-
-    await ctx.step('a shopify connector with a bare store name materializes the 16 Shopify actions', async () => {
-      (await owner.post(
-        '/v1/connectors/projects/:projectId/connectors',
-        { slug: 'store', name: 'Shopify', provider: 'shopify', shop: 'ke2e-store', create_only: true },
-        { params, timeoutMs: 60_000 },
-      )).status(200);
-      const list = (await owner.get('/v1/connectors/projects/:projectId/connectors', { params }))
-        .status(200)
-        .json<{ connectors: Array<{ slug: string; provider: string; actions?: Array<{ path: string }> }> }>();
-      const store = list.connectors.find((c) => c.slug === 'store');
-      const paths = (store?.actions ?? []).map((a) => a.path);
-      if (store?.provider !== 'shopify' || paths.length !== 16 || !paths.includes('graphql') || !paths.includes('list_orders')) {
-        throw new Error(`shopify catalog is wrong: ${JSON.stringify({ provider: store?.provider, paths })}`);
-      }
-    });
-
-    await ctx.step('Install from the catalogue answers that profile; a new profile is a shopify connector to connect', async () => {
-      (await owner.post('/v1/connectors/projects/:projectId/discover/install', { id: 'kortix:shopify' }, { params, timeoutMs: 60_000 }))
-        .status(200)
-        .body()
-        .has('$.existing', true)
-        .has('$.slug', 'store')
-        .has('$.provider', 'shopify');
-      (await owner.post(
-        '/v1/connectors/projects/:projectId/discover/install',
-        { id: 'kortix:shopify', slug: 'store-two', as_new_profile: true },
-        { params, timeoutMs: 60_000 },
-      ))
-        .status(200)
-        .body()
-        .has('$.existing', false)
-        .has('$.slug', 'store-two')
-        .has('$.provider', 'shopify')
-        .has('$.next', 'connect');
-    });
-
-    await ctx.step('a shopify connector with `auth` is refused: it signs in through Shopify', async () => {
-      (await owner.post(
-        '/v1/connectors/projects/:projectId/connectors',
-        { slug: 'store-auth', provider: 'shopify', auth: { type: 'bearer' }, create_only: true },
-        { params, timeoutMs: 60_000 },
-      )).status([400, 409, 422]);
-    });
-
-    await ctx.step('an unconnected account cannot call: the gateway denies before any store request', async () => {
-      (await owner.post('/v1/connectors/projects/:projectId/call', { connector: 'store', action: 'get_shop' }, { params }))
-        .status([403, 424])
-        .body()
-        .exists('$.reason');
-    });
-
-    await ctx.step('Connect answers the Kortix form link; the form is the OAuth flow for the default store', async () => {
-      const started = (await owner.post(
-        '/v1/connectors/projects/:projectId/connectors/:slug/connect',
-        { owner: 'me' },
-        { params: { ...params, slug: 'store' } },
-      )).status(200).json<{ provider: string; connectUrl?: string }>();
-      token = /\/connect\/app\/(kaf_[A-Za-z0-9_-]+)$/.exec(started.connectUrl ?? '')?.[1] ?? '';
-      if (started.provider !== 'shopify' || !token) throw new Error(`connect did not answer a form link: ${JSON.stringify(started)}`);
-      // Until Shopify's grant lands, finalize keeps the connect popup open.
-      (await owner.post(
-        '/v1/connectors/projects/:projectId/connectors/:slug/connect/finalize',
-        { owner: 'me' },
-        { params: { ...params, slug: 'store' } },
-      )).status(200).body().has('$.connected', false);
-      const info = (await anon.get('/v1/connectors/app-form/:token', { params: { token } }))
-        .status(200)
-        .json<{ flow: string; shop: string; shared_app: boolean; scopes: string[]; redirect_uri: string; connected: boolean }>();
-      if (
-        info.flow !== 'oauth' ||
-        info.shop !== 'ke2e-store.myshopify.com' ||
-        info.shared_app !== false ||
-        !info.scopes.includes('read_orders') ||
-        !info.redirect_uri.endsWith('/v1/connectors/shopify/callback') ||
-        info.connected
-      ) {
-        throw new Error(`form info is wrong: ${JSON.stringify(info)}`);
-      }
-    });
-
-    await ctx.step('submit refuses a custom domain and a missing secret, then answers the store\'s authorize URL', async () => {
-      (await anon.post('/v1/connectors/app-form/:token', { store: 'shop.example.com', client_id: 'id', client_secret: 's' }, { params: { token } }))
-        .status(400)
-        .body()
-        .has('$.code', 'app_form_invalid');
-      (await anon.post('/v1/connectors/app-form/:token', { store: 'ke2e-store', client_id: 'id' }, { params: { token } }))
-        .status(400)
-        .body()
-        .has('$.code', 'app_form_invalid');
-      const submitted = (await anon.post(
-        '/v1/connectors/app-form/:token',
-        { store: 'ke2e-store', client_id: 'ke2e-client-id', client_secret: 'ke2e-client-secret' },
-        { params: { token } },
-      )).status(200).json<{ connected: boolean; authorize_url?: string }>();
-      const url = new URL(submitted.authorize_url ?? 'about:blank');
-      state = url.searchParams.get('state') ?? '';
-      if (
-        submitted.connected ||
-        `${url.origin}${url.pathname}` !== 'https://ke2e-store.myshopify.com/admin/oauth/authorize' ||
-        url.searchParams.get('client_id') !== 'ke2e-client-id' ||
-        !url.searchParams.get('scope')?.includes('read_orders,') ||
-        !url.searchParams.get('redirect_uri')?.endsWith('/v1/connectors/shopify/callback') ||
-        !state
-      ) {
-        throw new Error(`authorize URL is wrong: ${submitted.authorize_url}`);
-      }
-    });
-
-    const signed = (query: Record<string, string>, secret: string) => {
-      const message = Object.entries(query).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}=${v}`).join('&');
-      return { ...query, hmac: createHmac('sha256', secret).update(message).digest('hex') };
+    const slug = `ke2e-mail-${Date.now().toString(36)}`;
+    const rows = async () => {
+      const r = await owner.get('/v1/projects/:projectId/connections', { params });
+      r.status(200);
+      return (r.json<{ connections: Array<{ connection_id: string; connector_alias: string; owner_type: string; status: string }> }>().connections).filter(
+        (row) => row.connector_alias === slug,
+      );
     };
 
-    await ctx.step('the callback refuses a bad HMAC; the form page shows invalid_signature', async () => {
-      const r = await anon.get('/v1/connectors/shopify/callback', {
-        query: { code: 'c', shop: 'ke2e-store.myshopify.com', state, timestamp: '1', hmac: '0'.repeat(64) },
-      });
-      r.status(302).headerExists('location');
-      const location = new URL(r.header('location') ?? '');
-      if (!location.pathname.endsWith(`/connect/app/${token}`) || location.searchParams.get('error') !== 'invalid_signature') {
-        throw new Error(`bad-HMAC callback redirected to ${location.href}`);
+    await ctx.step('the owner adds a Composio Gmail connector → 200', async () => {
+      (await owner.post('/v1/connectors/projects/:projectId/connectors', { slug, name: 'Mail', provider: 'composio', app: 'gmail' }, { params, timeoutMs: 60_000 }))
+        .status(200)
+        .body()
+        .has('$.ok', true);
+    });
+
+    await ctx.step('the connector lists no account: no empty shared row was seeded', async () => {
+      const listed = await rows();
+      if (listed.length !== 0) throw new Error(`expected no account, got ${JSON.stringify(listed)}`);
+    });
+
+    let connectionId = '';
+    await ctx.step('the owner starts their own account → exactly one row, owned by them', async () => {
+      const mine = await owner.post('/v1/projects/:projectId/connections/me', { connector_alias: slug, label: 'Mine' }, { params });
+      mine.status([200, 201]);
+      connectionId = mine.json<{ connection_id: string }>().connection_id;
+      const listed = await rows();
+      if (listed.length !== 1 || listed[0]!.connection_id !== connectionId || listed[0]!.owner_type !== 'member') {
+        throw new Error(`expected one member account, got ${JSON.stringify(listed)}`);
       }
     });
 
-    await ctx.step('a used state is refused: the sign-in starts again', async () => {
-      (await anon.get('/v1/connectors/shopify/callback', {
-        query: signed({ code: 'c', shop: 'ke2e-store.myshopify.com', state, timestamp: '1' }, 'ke2e-client-secret'),
-      })).status(400);
+    await ctx.step('revoking it → 200 and the row reads revoked; no shared row appears', async () => {
+      (await owner.put('/v1/projects/:projectId/connections/:connectionId/revoke', {}, { params: { ...params, connectionId } })).status(200);
+      const listed = await rows();
+      if (listed.some((row) => row.owner_type === 'project')) throw new Error(`a shared row appeared: ${JSON.stringify(listed)}`);
+      if (listed.find((row) => row.connection_id === connectionId)?.status !== 'revoked') {
+        throw new Error(`the account is not revoked: ${JSON.stringify(listed)}`);
+      }
+    });
+  },
+);
+
+flow(
+  'CONN-44',
+  {
+    domain: 'connectors',
+    routes: [
+      'POST /v1/connectors/projects/:projectId/connectors',
+      'GET /v1/connectors/connect-status',
+      'POST /v1/connectors/projects/:projectId/connectors/:slug/connect',
+      'POST /v1/connectors/projects/:projectId/connectors/:slug/connect/finalize',
+      'GET /v1/connectors/projects/:projectId/sessions/:sessionId/connect-requests',
+      'POST /v1/projects/:projectId/connect-requests',
+      'GET /v1/projects/:projectId/connections',
+      'PUT /v1/projects/:projectId/connections/:connectionId/revoke',
+      'DELETE /v1/connectors/projects/:projectId/connectors/:slug',
+      'GET /v1/connectors/projects/:projectId/connectors',
+    ],
+  },
+  async (ctx) => {
+    const team = await ctx.fixtures.team();
+    const project = await team.project({ managedGit: true });
+    const member = await team.addMember('member');
+    const colleague = await team.addMember('member');
+    await team.grantProjectRole(project.id, member.userId!, 'member');
+    await team.grantProjectRole(project.id, colleague.userId!, 'member');
+    const owner = ctx.client.as(ctx.P.OWNER);
+    const asMember = ctx.client.as(member);
+    const asColleague = ctx.client.as(colleague);
+    const params = { projectId: project.id };
+    const stamp = Date.now().toString(36);
+    // An MCP server with nothing to sign in to: the connect routes answer
+    // without a hosted provider, so the contract holds on every deployment.
+    const slug = `ke2e-own-${stamp}`;
+    const mailSlug = `ke2e-own-mail-${stamp}`;
+    const connectUrl = '/v1/connectors/projects/:projectId/connectors/:slug/connect';
+    const finalizeUrl = '/v1/connectors/projects/:projectId/connectors/:slug/connect/finalize';
+    type Row = { connection_id: string; connector_alias: string; owner_type: string; owner_id: string | null; status: string };
+    const rowsOf = async (client: typeof asMember) => {
+      const r = await client.get('/v1/projects/:projectId/connections', { params });
+      r.status(200);
+      return r.json<{ connections: Row[] }>().connections.filter((row) => row.connector_alias === slug);
+    };
+
+    await ctx.step('the owner adds an MCP connector and a Composio Gmail connector → 200', async () => {
+      (await owner.post('/v1/connectors/projects/:projectId/connectors', { slug, provider: 'mcp', url: 'https://ke2e.kortix.test/mcp', auth: { type: 'none' } }, { params, timeoutMs: 60_000 }))
+        .status(200)
+        .body()
+        .has('$.ok', true);
+      (await owner.post('/v1/connectors/projects/:projectId/connectors', { slug: mailSlug, name: 'Mail', provider: 'composio', app: 'gmail' }, { params, timeoutMs: 60_000 }))
+        .status(200)
+        .body()
+        .has('$.ok', true);
     });
 
-    await ctx.step('a correctly signed callback for another store is refused (shop_mismatch), before any exchange', async () => {
-      const fresh = (await owner.post(
-        '/v1/connectors/projects/:projectId/connectors/:slug/connect',
-        { owner: 'me' },
-        { params: { ...params, slug: 'store' } },
-      )).status(200).json<{ connectUrl?: string }>();
-      const freshToken = /\/connect\/app\/(kaf_[A-Za-z0-9_-]+)$/.exec(fresh.connectUrl ?? '')?.[1] ?? '';
-      (await anon.get('/v1/connectors/app-form/:token', { params: { token } })).status(409).body().has('$.code', 'app_form_superseded');
-      const submitted = (await anon.post(
-        '/v1/connectors/app-form/:token',
-        { store: 'ke2e-store', client_id: 'ke2e-client-id', client_secret: 'ke2e-client-secret' },
-        { params: { token: freshToken } },
-      )).status(200).json<{ authorize_url?: string }>();
-      const freshState = new URL(submitted.authorize_url ?? 'about:blank').searchParams.get('state') ?? '';
-      const r = await anon.get('/v1/connectors/shopify/callback', {
-        query: signed({ code: 'c', shop: 'other-store.myshopify.com', state: freshState, timestamp: '1' }, 'ke2e-client-secret'),
-      });
-      r.status(302);
-      if (new URL(r.header('location') ?? 'about:blank').searchParams.get('error') !== 'shop_mismatch') {
-        throw new Error(`mismatched store redirected to ${r.header('location')}`);
+    await ctx.step('a plain member starts their own sign-in (owner "me") → 200, not 403', async () => {
+      (await asMember.post(connectUrl, { owner: 'me' }, { params: { ...params, slug } }))
+        .status(200)
+        .body()
+        .has('$.provider', 'mcp')
+        .has('$.connected', true);
+      // No owner is "me": the start the CLI and the mobile app send.
+      (await asMember.post(connectUrl, {}, { params: { ...params, slug } })).status(200).body().has('$.provider', 'mcp');
+    });
+
+    let mine = '';
+    await ctx.step('the member finalizes it → 200 with an account that is theirs alone', async () => {
+      const r = await asMember.post(finalizeUrl, { owner: 'me' }, { params: { ...params, slug } });
+      r.status(200).body().has('$.provider', 'mcp').exists('$.connectionId');
+      mine = r.json<{ connectionId: string }>().connectionId;
+      const listed = await rowsOf(asMember);
+      const row = listed.find((item) => item.connection_id === mine);
+      if (row?.owner_type !== 'member' || row.owner_id !== member.userId) {
+        throw new Error(`expected a member-owned account of the member, got ${JSON.stringify(listed)}`);
       }
+    });
+
+    await ctx.step('the member mints their own connect link → never a permission refusal', async () => {
+      const status = (await owner.get('/v1/connectors/connect-status')).json<{ providers?: string[] }>();
+      const hosted = (status.providers ?? []).length > 0;
+      const r = await asMember.post('/v1/projects/:projectId/connect-requests', { slug: mailSlug }, { params });
+      if (!hosted) {
+        // No hosted provider here: the route answers about the deployment.
+        r.status(501).body().exists('$.error');
+        return;
+      }
+      r.status(200).body().has('$.owner', 'me').matches('$.url', /\/connect\/ksl_/);
+    });
+
+    await ctx.step('the member reads what a session waits on → 200; a non-member → 403', async () => {
+      const sessionParams = { ...params, sessionId: '00000000-0000-4000-a000-000000000044' };
+      (await asMember.get('/v1/connectors/projects/:projectId/sessions/:sessionId/connect-requests', { params: sessionParams }))
+        .status(200)
+        .body()
+        .has('$.connectors', []);
+      (await ctx.client.as(ctx.P.NONMEMBER).get('/v1/connectors/projects/:projectId/sessions/:sessionId/connect-requests', { params: sessionParams })).status(403);
+    });
+
+    await ctx.step('the shared account stays administration: owner "project" → 403 for the member', async () => {
+      (await asMember.post(connectUrl, { owner: 'project' }, { params: { ...params, slug } })).status(403);
+      (await asMember.post(finalizeUrl, { owner: 'project' }, { params: { ...params, slug } })).status(403);
+      (await asMember.post('/v1/projects/:projectId/connect-requests', { slug: mailSlug, owner: 'project' }, { params })).status(403);
+    });
+
+    await ctx.step('the member cannot remove the connector → 403; it is still there', async () => {
+      (await asMember.del('/v1/connectors/projects/:projectId/connectors/:slug', { params: { ...params, slug } })).status(403);
+      const listed = (await owner.get('/v1/connectors/projects/:projectId/connectors', { params })).json<{ connectors: Array<{ slug: string }> }>();
+      if (!listed.connectors.some((item) => item.slug === slug)) throw new Error(`the connector was removed: ${JSON.stringify(listed)}`);
+    });
+
+    await ctx.step("a colleague never reaches the member's account: not listed, finalize 404, revoke 404", async () => {
+      if ((await rowsOf(asColleague)).some((row) => row.connection_id === mine)) {
+        throw new Error("the colleague lists the member's private account");
+      }
+      (await asColleague.post(finalizeUrl, { owner: 'me', connection_id: mine }, { params: { ...params, slug } })).status(404);
+      (await asColleague.put('/v1/projects/:projectId/connections/:connectionId/revoke', {}, { params: { ...params, connectionId: mine } })).status(404);
+      const row = (await rowsOf(asMember)).find((item) => item.connection_id === mine);
+      if (row?.status !== 'active') throw new Error(`the colleague changed the account: ${JSON.stringify(row)}`);
+    });
+
+    await ctx.step('a non-member cannot start a sign-in in this workspace → 403', async () => {
+      (await ctx.client.as(ctx.P.NONMEMBER).post(connectUrl, { owner: 'me' }, { params: { ...params, slug } })).status(403);
+    });
+
+    await ctx.step('the member disconnects their own account → 200, and it reads revoked', async () => {
+      (await asMember.put('/v1/projects/:projectId/connections/:connectionId/revoke', {}, { params: { ...params, connectionId: mine } })).status(200);
+      const row = (await rowsOf(asMember)).find((item) => item.connection_id === mine);
+      if (row?.status !== 'revoked') throw new Error(`the account is not revoked: ${JSON.stringify(row)}`);
     });
   },
 );

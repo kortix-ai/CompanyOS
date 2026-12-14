@@ -1,8 +1,10 @@
 import { expect, setSystemTime, test } from 'bun:test';
 import {
+  composioCatalogLogo,
   composioCatalogSections,
   composioHiddenToolkits,
   customAuthConfigIds,
+  ownOAuthAppId,
   requiresOwnAuthConfig,
   searchComposioCatalog,
   type ComposioCatalogClient,
@@ -78,7 +80,7 @@ test('sections break count ties by key and drop blank categories', async () => {
   expect(result.categories.map((category) => category.key)).toEqual(['productivity', 'support']);
 });
 
-test('sections clamp their limits to the pipedream-compatible bounds', async () => {
+test('sections clamp their limits to their bounds', async () => {
   const items = Array.from({ length: 50 }, (_, index) =>
     toolkit(`app-${index}`, [`category-${index}`, 'shared']),
   );
@@ -346,7 +348,7 @@ const AUTH_CATALOG = [
   authToolkit('twitter', { schemes: ['OAUTH2'] }),
   authToolkit('gmail', { schemes: ['OAUTH2'], managed: ['OAUTH2'] }),
   authToolkit('firecrawl', { schemes: ['API_KEY'] }),
-  authToolkit('shopify', { schemes: ['OAUTH2', 'API_KEY'] }),
+  authToolkit('notion', { schemes: ['OAUTH2', 'API_KEY'] }),
   authToolkit('composio_search', { noAuth: true }),
 ];
 
@@ -396,7 +398,7 @@ test('the catalogue hides a toolkit Composio cannot connect until an auth config
   expect(sections.sections[0].toolkits.map((item) => item.slug)).toEqual([
     'gmail',
     'firecrawl',
-    'shopify',
+    'notion',
     'composio_search',
   ]);
   expect(sections.categories).toEqual([{ key: 'social', label: 'Social', count: 4 }]);
@@ -452,6 +454,45 @@ test('customAuthConfigIds keeps the newest enabled custom config per toolkit acr
     { toolkit_slug: 'twitter', is_composio_managed: false, show_disabled: false, limit: 100 },
     { toolkit_slug: 'twitter', is_composio_managed: false, show_disabled: false, limit: 100, cursor: 'page-2' },
   ]);
+});
+
+test('ownOAuthAppId picks the newest enabled OAUTH2 config and ignores other schemes and toolkits', async () => {
+  const queries: Array<Record<string, unknown>> = [];
+  const catalogClient: ComposioCatalogClient = {
+    toolkits: { async list() { return { items: [] }; } },
+    authConfigs: {
+      async list(query) {
+        queries.push(query);
+        return {
+          items: [
+            { id: 'ac_old_app', status: 'ENABLED', is_composio_managed: false, auth_scheme: 'OAUTH2', toolkit: { slug: 'youtube' }, created_at: '2026-11-01T00:00:00Z' },
+            { id: 'ac_new_app', status: 'ENABLED', is_composio_managed: false, auth_scheme: 'OAUTH2', toolkit: { slug: 'youtube' }, created_at: '2026-11-04T00:00:00Z' },
+            { id: 'ac_newest_key', status: 'ENABLED', is_composio_managed: false, auth_scheme: 'API_KEY', toolkit: { slug: 'youtube' }, created_at: '2026-11-05T00:00:00Z' },
+            { id: 'ac_off_app', status: 'DISABLED', is_composio_managed: false, auth_scheme: 'OAUTH2', toolkit: { slug: 'youtube' }, created_at: '2026-11-06T00:00:00Z' },
+            { id: 'ac_managed', status: 'ENABLED', is_composio_managed: true, auth_scheme: 'OAUTH2', toolkit: { slug: 'youtube' }, created_at: '2026-11-07T00:00:00Z' },
+          ],
+          next_cursor: null,
+        };
+      },
+    },
+  };
+  expect(await ownOAuthAppId({ catalogClient, toolkit: 'YouTube' })).toBe('ac_new_app');
+  expect(queries).toEqual([{ toolkit_slug: 'youtube', is_composio_managed: false, show_disabled: false, limit: 100 }]);
+  // The 4300 path keeps choosing the newest config of any scheme.
+  expect(await customAuthConfigIds({ catalogClient, toolkit: 'youtube' })).toEqual(new Map([['youtube', 'ac_newest_key']]));
+
+  const keyOnly: ComposioCatalogClient = {
+    ...catalogClient,
+    authConfigs: {
+      async list() {
+        return {
+          items: [{ id: 'ac_key', status: 'ENABLED', is_composio_managed: false, auth_scheme: 'API_KEY', toolkit: { slug: 'youtube' } }],
+          next_cursor: null,
+        };
+      },
+    },
+  };
+  expect(await ownOAuthAppId({ catalogClient: keyOnly, toolkit: 'youtube' })).toBeNull();
 });
 
 test('an expired auth config list is served at once and refreshed once in the background', async () => {
@@ -558,8 +599,7 @@ test('Microsoft Teams is never listed: not in sections, not in search, always hi
 
 // Slack is a native Kortix channel the same way (Channels → Add to Slack). Its
 // Composio toolkit offered beside the channel install read as Slack being
-// "double added as a connector VIA Composio" (KRTX-2353) — and the pipedream
-// catalogue already drops its Slack apps, so this was the gap left.
+// "double added as a connector VIA Composio" (KRTX-2353).
 test('Slack is never listed: not in sections, not in search, always hidden', async () => {
   const catalogClient = catalogOf([
     toolkit('slack', ['team-chat']),
@@ -580,4 +620,35 @@ test('catalogue hides custom-auth toolkits when the auth config API is absent', 
   delete catalogClient.authConfigs;
   expect(await searchComposioCatalog({ q: 'tw', catalogClient })).toMatchObject({ total: 0, toolkits: [] });
   expect(await searchComposioCatalog({ q: 'gmail', catalogClient })).toMatchObject({ total: 1 });
+});
+
+test('a logo past the first 1000 toolkits is read from the paged catalogue', async () => {
+  const pages: Record<string, { items: Array<{ slug: string; name: string; meta: { logo?: string } }>; next_cursor?: string }> = {
+    first: {
+      items: Array.from({ length: 1000 }, (_, i) => ({ slug: `app_${i}`, name: `App ${i}`, meta: {} })),
+      next_cursor: 'page-2',
+    },
+    'page-2': { items: [{ slug: 'Mobbin_MCP', name: 'Mobbin MCP', meta: { logo: 'https://logos.example.test/mobbin_mcp' } }] },
+  };
+  const catalogClient: ComposioCatalogClient = {
+    toolkits: {
+      async list(query) {
+        return pages[query.cursor ?? 'first']!;
+      },
+    },
+  };
+  expect(await composioCatalogLogo('mobbin_mcp', catalogClient)).toBe('https://logos.example.test/mobbin_mcp');
+  expect(await composioCatalogLogo('app_3', catalogClient)).toBeNull();
+  expect(await composioCatalogLogo('snaps_design', catalogClient)).toBeNull();
+});
+
+test('a catalogue that fails gives no logo and never rejects', async () => {
+  const catalogClient: ComposioCatalogClient = {
+    toolkits: {
+      async list() {
+        throw new Error('provider down');
+      },
+    },
+  };
+  expect(await composioCatalogLogo('mobbin_mcp', catalogClient)).toBeNull();
 });

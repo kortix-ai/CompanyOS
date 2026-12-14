@@ -6,8 +6,8 @@
  */
 
 import type { UiTranslator } from '../../../i18n';
-import type { ProjectTriggerEventType } from '@kortix/sdk';
-import type { ModelKey } from '@kortix/sdk/react';
+import type { App, CreateProjectTriggerInput, ProjectTriggerEventType, TriggerFilterValue } from '@kortix/sdk';
+import { type ModelKey, modelKeyToWire } from '@kortix/sdk/react';
 
 import type { SharingSelection } from '../../../access/sharing-picker';
 import {
@@ -17,26 +17,56 @@ import {
   accountToWrite,
   appConnectors,
   configProblem,
+  draftToConfig,
   defaultEventName,
   defaultEventPrompt,
   selectedAccountLabel,
 } from './event-trigger-copy';
+import { LOG_TRIGGER_GLOB_RE, LOG_TRIGGER_MAX_PATTERNS, parseDurationSeconds } from '@kortix/manifest-schema';
 import {
   type SessionMode,
-  type TriggerKind,
   describeCadence,
+  describeEvery,
   describeOneOff,
 } from './schedule-copy';
-import { type ConditionRow, conditionNeedsValue } from './schedule-fields';
+import { type ConditionRow, conditionNeedsValue, rowsToConditions } from './schedule-fields';
 
 /** A block of the composer. Problems point at one, in the order a person meets them. */
 export type ComposerBlock = 'when' | 'then' | 'name' | 'options';
 
+/**
+ * The body a draft writes. Every trigger is `When <event> → Do`; these are
+ * the four bodies the API stores: a schedule (`cron`), a webhook URL
+ * (`webhook`), a connector subscription (`event`) and any event of the
+ * workspace log (`log`), App and change request events included.
+ */
+export type DraftKind = 'log' | 'cron' | 'webhook' | 'event';
+
+/**
+ * A trigger saved as `type: app` or `type: change_request`, before both became
+ * events of the log. It reads as its event (`app.<slug>.<name>`,
+ * `change_request.merged`) and keeps its type, and the filter entries that
+ * name its event, until the person changes the event: then Save writes a
+ * `type: log` body.
+ */
+export interface LegacyEvent {
+  type: 'app' | 'change_request';
+  /** The event as the field shows it, the same text as `logTypes` while unchanged. */
+  types: string;
+  /** The filter entries that are part of the event (`event.name`, `base`): kept while the event is unchanged. */
+  filter: Record<string, TriggerFilterValue>;
+}
+
 export interface ComposerDraft {
-  kind: TriggerKind;
+  kind: DraftKind;
   // When: schedule
   cron: string;
   runAt: string | null;
+  /**
+   * A fixed period (`every: 1h` in kortix.yaml) as typed, e.g. `15m`, `1h`,
+   * `1d`. Null = a calendar schedule (`cron`) or a one-off (`runAt`).
+   */
+  every: string | null;
   timezone: string;
   // When: webhook
   signingKey: string;
@@ -54,7 +84,25 @@ export interface ComposerDraft {
   account: string | null;
   eventType: ProjectTriggerEventType | null;
   configDraft: ConfigDraft;
+  /** A saved `type: app` or `type: change_request` trigger; null for every other draft. */
+  legacy: LegacyEvent | null;
+  // When: any event of the workspace log (`type: log`)
+  /** The event types as typed: globs, comma-separated (`lead.*, order.placed`). */
+  logTypes: string;
+  /** A subject glob the event must match (`on.subject`). Empty = any subject. */
+  logSubject: string;
+  /** A source glob the event must match (`on.source`). Empty = any source. */
+  logSource: string;
   // Then
+  /** `agent` runs an agent with the instruction. `app` calls one of the project's Apps (`run: { app, path }`). */
+  thenKind: 'agent' | 'app';
+  /** The App a fire calls. Null until one is picked. */
+  targetApp: string | null;
+  /** The HTTP path on that App, starting with `/`. */
+  targetPath: string;
+  targetMethod: 'POST' | 'GET';
+  /** A fixed JSON body saved on the trigger. The form does not edit it; Save keeps it. */
+  targetPayload: Record<string, unknown> | null;
   instruction: string;
   agent: string | null;
   model: ModelKey | null;
@@ -69,7 +117,7 @@ export interface ComposerDraft {
   secretName: string;
   startActive: boolean;
   sessionAccess: SharingSelection;
-  /** The channel or DM its runs post to (`project_channels`). Null = none: runs land in `#general`. */
+  /** The channel or DM its runs post to (`chat`). Null = none: runs land in `#general`. */
   spaceId: string | null;
   /** Run limits (KRTX-1721) as typed. Empty = unset: 60 an hour, no daily cap. */
   maxRunsPerHour: string;
@@ -116,7 +164,7 @@ export function runCapFromInput(raw: string): number | null {
 }
 
 export function initialDraft(init: {
-  kind?: TriggerKind | null;
+  kind?: DraftKind | null;
   agent?: string | null;
   appSlug?: string | null;
   appSource?: string | null;
@@ -124,9 +172,11 @@ export function initialDraft(init: {
   spaceId?: string | null;
 }): ComposerDraft {
   return {
-    kind: init.kind ?? 'cron',
+    // Any event of the workspace log is the general case: the composer opens on it.
+    kind: init.kind ?? 'log',
     cron: '0 0 9 * * *',
     runAt: null,
+    every: null,
     timezone: 'UTC',
     signingKey: '',
     appSlug: init.appSlug ?? null,
@@ -135,6 +185,15 @@ export function initialDraft(init: {
     account: null,
     eventType: null,
     configDraft: {},
+    legacy: null,
+    logTypes: '',
+    logSubject: '',
+    logSource: '',
+    thenKind: 'agent',
+    targetApp: null,
+    targetPath: '/',
+    targetMethod: 'POST',
+    targetPayload: null,
     instruction: '',
     agent: init.agent ?? null,
     model: null,
@@ -193,7 +252,7 @@ export function slugify(input: string): string {
       .replace(/[^a-z0-9_-]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .replace(/-{2,}/g, '-')
-      .slice(0, 128) || 'automation'
+      .slice(0, 128) || 'trigger'
   );
 }
 
@@ -201,9 +260,43 @@ export function slugify(input: string): string {
 
 /** The name the field proposes: it follows the When block until the person types one. */
 export function autoName(draft: ComposerDraft, tI18nComplete: UiTranslator): string {
+  if (draft.kind === 'log') {
+    const types = logTypeGlobs(draft);
+    return types.length > 0 ? tI18nComplete('text8c9a5554b30d', { event: types.join(', ') }) : '';
+  }
   if (draft.kind === 'event') return draft.eventType ? defaultEventName(draft.eventType) : '';
   if (draft.kind === 'webhook') return tI18nComplete.raw('text4814f62c108d');
-  return draft.runAt ? describeOneOff(draft.runAt) : describeCadence(draft.cron);
+  return describeDraftSchedule(draft);
+}
+
+/** The schedule as words: a one-off, a fixed period, or the cron's cadence. */
+export function describeDraftSchedule(draft: Pick<ComposerDraft, 'runAt' | 'every' | 'cron'>): string {
+  if (draft.runAt) return describeOneOff(draft.runAt);
+  const every = everySeconds(draft.every);
+  if (every !== null) return describeEvery(every);
+  return describeCadence(draft.cron);
+}
+
+/** The smallest `every` period the API accepts: one minute, the cron floor. */
+export const MIN_EVERY_SECONDS = 60;
+
+/** `15m` → 900. Null when the text is not a period such as `5m`, `1h` or `1d`. */
+export function everySeconds(raw: string | null): number | null {
+  const value = raw?.trim();
+  return value ? parseDurationSeconds(value) : null;
+}
+
+/** What Create and Save send as `target`: the App, its path and method, and the saved fixed body. */
+export function targetInput(
+  draft: Pick<ComposerDraft, 'targetApp' | 'targetPath' | 'targetMethod' | 'targetPayload'>,
+): { app: string; path: string; method: 'POST' | 'GET'; payload?: Record<string, unknown> } | null {
+  if (!draft.targetApp) return null;
+  return {
+    app: draft.targetApp,
+    path: draft.targetPath.trim() || '/',
+    method: draft.targetMethod,
+    ...(draft.targetPayload ? { payload: draft.targetPayload } : {}),
+  };
 }
 
 export function triggerName(draft: ComposerDraft, tI18nComplete: UiTranslator): string {
@@ -241,6 +334,13 @@ export function summarize(
   agent: string,
   tI18nComplete: UiTranslator,
 ): string {
+  if (draft.kind === 'log') {
+    const types = logTypeGlobs(draft);
+    if (types.length === 0) return tI18nComplete.raw('textf60eb7723e40');
+    return draft.logSubject.trim()
+      ? tI18nComplete('textc6a4816e72a9', { event: types.join(', '), subject: draft.logSubject.trim(), agent })
+      : tI18nComplete('texte2c7b0f84e5b', { event: types.join(', '), agent });
+  }
   if (draft.kind === 'webhook') return tI18nComplete('text18ae226f8a22', { agent });
   if (draft.kind === 'event') {
     if (!draft.eventType) return tI18nComplete.raw('textf60eb7723e40');
@@ -250,9 +350,10 @@ export function summarize(
       agent,
     });
   }
-  const when = draft.runAt
-    ? describeOneOff(draft.runAt)
-    : `${describeCadence(draft.cron)} (${draft.timezone})`;
+  const when =
+    draft.runAt || draft.every !== null
+      ? describeDraftSchedule(draft)
+      : `${describeCadence(draft.cron)} (${draft.timezone})`;
   return tI18nComplete('text922ecdf9cffc', { when, agent });
 }
 
@@ -275,6 +376,8 @@ export function validate(
     now?: number;
     /** Editing a saved trigger: its app may be missing from the catalog, and a webhook keeps its signing key. */
     edit?: boolean;
+    /** The agent runs a program (`run`): an empty instruction sends the payload as JSON. */
+    programAgent?: boolean;
   },
   tI18nComplete: UiTranslator,
 ): ComposerProblem[] {
@@ -282,7 +385,10 @@ export function validate(
   const add = (block: ComposerBlock, message: string, field?: string) =>
     problems.push({ block, message, ...(field ? { field } : {}) });
 
-  if (draft.kind === 'event') {
+  if (draft.kind === 'log') {
+    const message = logProblem(draft, tI18nComplete);
+    if (message) add('when', message);
+  } else if (draft.kind === 'event') {
     if (!ctx.app) {
       if (!ctx.edit) add('when', tI18nComplete.raw('text98bc0d3ce693'));
     } else if (!draft.eventType) add('when', tI18nComplete.raw('textbb96443de263'));
@@ -297,12 +403,19 @@ export function validate(
       if (Number.isNaN(Date.parse(draft.runAt))) add('when', tI18nComplete.raw('text653989c59b4b'));
       else if (Date.parse(draft.runAt) <= (ctx.now ?? Date.now()))
         add('when', tI18nComplete.raw('textebfef07e2d2b'));
+    } else if (draft.every !== null) {
+      const seconds = everySeconds(draft.every);
+      if (seconds === null || seconds < MIN_EVERY_SECONDS) add('when', tI18nComplete.raw('text30b9ce09f406'));
     } else if (!draft.cron.trim()) add('when', tI18nComplete.raw('texta1b7270dbe34'));
-  } else if (!ctx.edit && !draft.signingKey.trim()) {
+  } else if (draft.kind === 'webhook' && !ctx.edit && !draft.signingKey.trim()) {
     add('when', tI18nComplete.raw('textc10cd37e5462'));
   }
 
-  if (!draft.instruction.trim()) add('then', tI18nComplete.raw('texte7cd9e292007'));
+  // An App target receives the payload, not a prompt: it needs the App and a path instead.
+  if (draft.thenKind === 'app') {
+    if (!draft.targetApp) add('then', tI18nComplete.raw('text28d33d2ad989'));
+    else if (!draft.targetPath.trim().startsWith('/')) add('then', tI18nComplete.raw('textd777d7805cfa'));
+  } else if (!draft.instruction.trim() && !ctx.programAgent) add('then', tI18nComplete.raw('texte7cd9e292007'));
   if (!ctx.name.trim()) add('name', tI18nComplete.raw('textb67ba8d96c42'));
 
   if (draft.mode === 'pinned' && !draft.pinnedSessionId)
@@ -319,6 +432,46 @@ export function validate(
   )
     add('options', tI18nComplete.raw('text8f4597a69c3c'));
   return problems;
+}
+
+/* ─── App and change request events ─────────────────────────────────────── */
+
+/**
+ * The filter path that named an App event on a saved `type: app` trigger
+ * (`on.event` in kortix.yaml). An Event trigger names it in its type instead:
+ * `app.<slug>.<name>`.
+ */
+export const APP_EVENT_NAME_PATH = 'event.name';
+
+/**
+ * The Apps that can send events: every App Kortix runs. An external App
+ * (`external_url`) runs elsewhere and has no `KORTIX_APP_TOKEN`.
+ */
+export function eventSendingApps(apps: readonly App[] | undefined): App[] {
+  return (apps ?? []).filter((app) => !app.external_url);
+}
+
+/** A legacy trigger whose event the person has not changed: it saves with its own type and filter. */
+export function legacyUnchanged(draft: Pick<ComposerDraft, 'kind' | 'legacy' | 'logTypes' | 'logSubject' | 'logSource'>): boolean {
+  return (
+    draft.kind === 'log' &&
+    draft.legacy !== null &&
+    draft.logTypes.trim() === draft.legacy.types &&
+    !draft.logSubject.trim() &&
+    !draft.logSource.trim()
+  );
+}
+
+/**
+ * The filter Create and Save send: the conditions, plus the entries that name
+ * a legacy trigger's event while that event is unchanged.
+ */
+export function triggerFilter(
+  draft: Pick<ComposerDraft, 'kind' | 'conditions' | 'legacy' | 'logTypes' | 'logSubject' | 'logSource'>,
+): Record<string, TriggerFilterValue> | null {
+  const conditions = rowsToConditions(draft.conditions);
+  if (!draft.legacy || !legacyUnchanged(draft) || Object.keys(draft.legacy.filter).length === 0) return conditions;
+  return { ...conditions, ...draft.legacy.filter };
 }
 
 /* ─── Event pick ────────────────────────────────────────────────────────── */
@@ -363,7 +516,7 @@ export async function runCreate<T>(steps: {
 /* ─── Pick and clear ────────────────────────────────────────────────────── */
 
 /** Another way to start the trigger. The Then block and the name the person typed stay as typed. */
-export function withKind(draft: ComposerDraft, kind: TriggerKind): ComposerDraft {
+export function withKind(draft: ComposerDraft, kind: DraftKind): ComposerDraft {
   return { ...draft, kind };
 }
 
@@ -417,4 +570,161 @@ export function triggerConnection(
   const profile = (app ? appConnectors(app) : []).find((c) => c.slug === connector) ?? null;
   const account = accountToWrite(profile, draft.account);
   return { connector, ...(account ? { event_account: account } : {}) };
+}
+
+/* ─── Create: the draft as the body the API stores ──────────────────────── */
+
+/** The secret name a webhook signs with: the typed one, else one derived from the slug. */
+export function webhookSecretName(draft: Pick<ComposerDraft, 'secretName'>, slug: string): string {
+  return normalizeSecretName(draft.secretName) || `WEBHOOK_${slug.toUpperCase().replace(/[^A-Z0-9_]/g, '_')}_SECRET`;
+}
+
+/**
+ * What Create sends: the one place a draft becomes a trigger body. A schedule
+ * row writes `cron`, `every` or `run_at`; "New webhook URL" a webhook; a
+ * connector event its connector and event; every other event (App events and
+ * `change_request.merged` included) a `type: log` body with its type globs.
+ */
+export function createTriggerBody(
+  draft: ComposerDraft,
+  ctx: {
+    name: string;
+    slug: string;
+    /** The app of a connector event, as the form shows it. */
+    app: EventApp | null;
+    /** The connector Create just added for that app; null when it had one. */
+    addedConnector: string | null;
+    configFields: SchemaField[];
+  },
+): CreateProjectTriggerInput {
+  const filter = triggerFilter(draft);
+  const target = draft.thenKind === 'app' ? targetInput(draft) : null;
+  const perHour = runCapFromInput(draft.maxRunsPerHour);
+  const perDay = runCapFromInput(draft.maxRunsPerDay);
+  const timezone = draft.timezone.trim() || 'UTC';
+  const when =
+    draft.kind === 'log'
+      ? logTriggerFields(draft)
+      : draft.kind === 'cron'
+        ? draft.every !== null
+          ? { every: draft.every.trim() }
+          : draft.runAt
+            ? { run_at: draft.runAt, timezone }
+            : { cron: draft.cron.trim(), timezone }
+        : draft.kind === 'event'
+          ? {
+              ...triggerConnection(ctx.app, draft, ctx.addedConnector),
+              event: draft.eventType?.type,
+              event_config: draftToConfig(ctx.configFields, draft.configDraft),
+            }
+          : { secret_env: webhookSecretName(draft, ctx.slug) };
+  return {
+    name: ctx.name,
+    slug: ctx.slug,
+    type: draft.kind,
+    prompt_template: draft.thenKind === 'app' ? '' : draft.instruction.trim(),
+    ...(target ? { target } : {}),
+    enabled: draft.startActive,
+    ...(draft.agent ? { agent: draft.agent } : {}),
+    ...(draft.model ? { model: modelKeyToWire(draft.model) } : {}),
+    session_access: draft.sessionAccess,
+    ...(draft.spaceId ? { space_id: draft.spaceId } : {}),
+    ...(perHour ? { max_runs_per_hour: perHour } : {}),
+    ...(perDay ? { max_runs_per_day: perDay } : {}),
+    ...(draft.overlap !== 'default' ? { overlap: draft.overlap } : {}),
+    ...(draft.mode !== 'fresh' ? { session_mode: draft.mode } : {}),
+    ...(draft.mode === 'pinned' && draft.pinnedSessionId ? { session_id: draft.pinnedSessionId } : {}),
+    ...(draft.mode === 'keyed' ? { session_key: draft.sessionKey.trim() } : {}),
+    ...(draft.kind !== 'cron' && filter ? { filter } : {}),
+    ...when,
+  };
+}
+
+/* ─── Any workspace event (`type: log`) ─────────────────────────────────── */
+
+/** The type globs as typed, split on commas and trimmed. */
+export function logTypeGlobs(draft: Pick<ComposerDraft, 'logTypes'>): string[] {
+  return draft.logTypes
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+/** Why the When block of an event trigger blocks Create, or null. The API's own rules (`LOG_TRIGGER_GLOB_RE`). */
+export function logProblem(
+  draft: Pick<ComposerDraft, 'logTypes' | 'logSubject' | 'logSource'>,
+  tI18nComplete: UiTranslator,
+): string | null {
+  const types = logTypeGlobs(draft);
+  if (types.length === 0) return tI18nComplete.raw('text341ea6f7fc97');
+  if (types.length > LOG_TRIGGER_MAX_PATTERNS) return tI18nComplete('textbeeadac2aa49', { max: LOG_TRIGGER_MAX_PATTERNS });
+  const bad = [...types, draft.logSubject.trim(), draft.logSource.trim()].find(
+    (value) => value && !LOG_TRIGGER_GLOB_RE.test(value),
+  );
+  return bad ? tI18nComplete('text7ec6853aec2e', { value: bad }) : null;
+}
+
+/** What Create sends for an event trigger: the type globs, and the subject and source when set. */
+export function logTriggerFields(
+  draft: Pick<ComposerDraft, 'logTypes' | 'logSubject' | 'logSource'>,
+): { events: string[]; event_subject?: string; event_source?: string } {
+  const subject = draft.logSubject.trim();
+  const source = draft.logSource.trim();
+  return {
+    events: logTypeGlobs(draft),
+    ...(subject ? { event_subject: subject } : {}),
+    ...(source ? { event_source: source } : {}),
+  };
+}
+
+/**
+ * `*` matches any characters, as the API matches a glob; everything else is
+ * literal. The composer's preview narrows the log with the same rule.
+ */
+export function globMatches(glob: string, value: string): boolean {
+  const pattern = glob.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+  return new RegExp(`^${pattern}$`).test(value);
+}
+
+/** One token the instruction can insert, and what it reads. */
+export interface LogVariable {
+  /** The chip label: `type`, `subject`, `data.name`. */
+  field: string;
+  /** `{{ event.data.name }}`. */
+  token: string;
+  /** The value in the sample event, as text, for the chip's hint. Null without one. */
+  example: string | null;
+  /** What the source declares the field holds (the event catalog). Null for a field it does not declare. */
+  description?: string | null;
+}
+
+/** A key the template can address with a dot; any other (`a-b`, `a b`) reads through {{ event.data }}. */
+const ADDRESSABLE_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * The tokens an event trigger's instruction can use: the type, the subject,
+ * every data field the picked event's source declares (offered before any
+ * such event happened), then each other top-level field of `data` in a recent
+ * matching event.
+ */
+export function logVariables(
+  sample: { type: string; subject: string | null; data: Record<string, unknown> } | null,
+  declared: Record<string, { type: string; description: string }> = {},
+): LogVariable[] {
+  const text = (value: unknown) =>
+    value === null || value === undefined ? null : typeof value === 'string' ? value : JSON.stringify(value);
+  const fields: LogVariable[] = [
+    { field: 'type', token: '{{ event.type }}', example: sample?.type ?? null },
+    { field: 'subject', token: '{{ event.subject }}', example: sample?.subject ?? null },
+  ];
+  const data = sample?.data ?? {};
+  for (const [key, spec] of Object.entries(declared)) {
+    if (!ADDRESSABLE_KEY.test(key)) continue;
+    fields.push({ field: `data.${key}`, token: `{{ event.data.${key} }}`, example: text(data[key]), description: spec.description || null });
+  }
+  for (const [key, value] of Object.entries(data)) {
+    if (!ADDRESSABLE_KEY.test(key) || key in declared) continue;
+    fields.push({ field: `data.${key}`, token: `{{ event.data.${key} }}`, example: text(value) });
+  }
+  return fields;
 }

@@ -17,6 +17,7 @@ import { join } from 'node:path'
 import {
   AdapterCapabilitiesSchema,
   SessionLogJournalRequestSchema,
+  toV1,
   upcast,
   type ExportCursor,
   type SessionLogJournalRequest,
@@ -133,7 +134,7 @@ describe('pi session-log export', () => {
     expect(log.threads.map((t) => [t.thread_id, t.messages.length])).toEqual([[ROOT, 12], [CHILD, 3]])
     expect(log).toMatchObject({ restore_grade: 'native', harness: { current: 'pi' }, session_id: 'session-pi-log' })
     expect(AdapterCapabilitiesSchema.parse(PI_CAPABILITIES)).toBeTruthy()
-    for (const m of log.threads.flatMap((t) => t.messages)) expect(m.producer).toEqual({ harness: 'pi', harness_version: PI_VERSION, adapter_version: '1.1.0' })
+    for (const m of log.threads.flatMap((t) => t.messages)) expect(m.producer).toEqual({ harness: 'pi', harness_version: PI_VERSION, adapter_version: '1.2.0' })
   })
 
   test('block ids are the pi part ids; a block with no part gets a position id', () => {
@@ -211,6 +212,28 @@ describe('pi session-log export', () => {
     expect(context).toMatchObject({ role: 'system', created_at: at(50), completed_at: at(50) })
   })
 
+  test('an extension\'s custom message is dated when pi appended it, not 1970', () => {
+    const s = fixture()
+    const note = entry({ type: 'custom_message', customType: 'voice', content: 'Voice turn answered by the voice directly.', display: false })
+    s.entries = [...s.entries, note] as never
+    s.leafId = note.id
+    const m = root(s).find((x) => x.origin === 'automation')!
+    expect(m).toMatchObject({ role: 'user', created_at: note.timestamp, completed_at: note.timestamp })
+  })
+
+  test('an extension\'s hidden note is synthetic, so no client draws it as the person\'s message', () => {
+    const s = fixture()
+    const hidden = entry({ type: 'custom_message', customType: 'kortix-note', content: 'A note the model reads', display: false })
+    const shown = entry({ type: 'custom_message', customType: 'voice', content: 'Shown to the person.', display: true })
+    s.entries = [...s.entries, hidden, shown] as never
+    s.leafId = shown.id
+    const notes = root(s).filter((x) => x.origin === 'automation')
+    expect(notes.map((m) => m.blocks[0])).toEqual([
+      expect.objectContaining({ text: 'A note the model reads', synthetic: true }),
+      expect.not.objectContaining({ synthetic: true }),
+    ])
+  })
+
   test('a compaction keeps pi shape: summary, first kept message, trigger', () => {
     const c = byId(root(fixture()), 'msg_i')
     expect(c).toMatchObject({ role: 'user', kind: 'compaction', in_context: true })
@@ -235,6 +258,28 @@ describe('pi session-log export', () => {
     await port.changes([])
     expect(port.blob!(digest)).toEqual(bytes)
     expect(port.blob!('0'.repeat(64))).toBeNull()
+  })
+
+  test('a read skips the per-message hashing (the log-route read, KRTX-4488): log equal, hashes empty', () => {
+    const hashed = piSessionLog(fixture())
+    const read = piSessionLog(fixture(), { hashes: false })
+    expect(read.hashes.size).toBe(0)
+    expect(read.log).toEqual(hashed.log)
+    expect(read.images.size).toBe(hashed.images.size)
+    // The relay's default still hashes: changes() needs them.
+    expect(piSessionLog(fixture()).hashes).toEqual(hashed.hashes)
+  })
+
+  test('a tail derives only the last entries: those messages equal the same suffix of the whole log, seqs and edits included (KRTX-4488)', () => {
+    const whole = piSessionLog(fixture(), { hashes: false }).log.threads[0]!.messages
+    for (const tail of [1, 2, 3, 5, 8, 15, 99]) {
+      const part = piSessionLog(fixture(), { hashes: false, tail }).log.threads[0]!.messages
+      expect(part.length).toBeLessThanOrEqual(tail)
+      expect(part).toEqual(whole.slice(whole.length - part.length))
+    }
+    // The 7-entry window holds the failed attempt and the edit that hides it.
+    const four = piSessionLog(fixture(), { hashes: false, tail: 7 }).log.threads[0]!.messages
+    expect(four.find((m) => m.message_id === 'msg_h')).toMatchObject({ in_context: false, hidden_reason: 'failed_attempt' })
   })
 
   test('a sub-agent child is a thread spawned by the task call', () => {
@@ -383,6 +428,69 @@ describe('pi session-log restore (P6.2)', () => {
     expect(result.dropped).toEqual({ attachment: 1 })
     // The store says what pi holds: the image is a file pi never received.
     expect(again.log.threads[0]!.messages[0]!.blocks.map((b) => (b.type === 'harness' ? `${b.kind}:${(b.data as { mime: string }).mime}` : b.type))).toEqual(['text', 'undelivered_file:image/png', 'undelivered_file:application/pdf'])
+  })
+
+  /** One codemode turn: the model's one script call, and the native parts its nested image_gen and show calls published (runtime.ts `onSessionEvent`). */
+  const scriptTurn = (busy = false) => {
+    const s = fixture()
+    n = 0
+    leaf = null
+    const prompt = user('Make two images.')
+    const call = assistant([{ type: 'toolCall', id: 'call_code', name: 'codemode', arguments: { code: 'await tools.image_gen(…)' } }], { stopReason: 'toolUse' })
+    const nestedCalls = {
+      calls: [
+        { id: 'call_code/1', name: 'image_gen', status: 'ok', arguments: { action: 'generate', prompts: ['cube'] } },
+        { id: 'call_code/2', name: 'image_gen', status: 'ok', arguments: { action: 'generate', prompts: ['sphere'] } },
+        { id: 'call_code/3', name: 'show', status: 'ok', arguments: { action: 'show', type: 'text', content: 'Two images' } },
+      ],
+      complete: true,
+    }
+    const entries = busy ? [prompt, call] : [prompt, call, toolResult('call_code', 'codemode', 'cube+sphere', { nestedCalls })]
+    const out = (prompt: string) => JSON.stringify({ action: 'generate', images: [{ path: `/workspace/output/images/${prompt}.png`, size: '1024x1024', prompt }] })
+    const nested = (n: number, tool: string, input: unknown, output: string) => ({
+      type: 'tool', tool, callID: `call_code/${n}`,
+      state: busy && n === 2 ? { status: 'running', input, time: { start: ts(20 + n) } } : { status: 'completed', input, output, title: tool, metadata: {}, time: { start: ts(20 + n), end: ts(21 + n) } },
+    })
+    Object.assign(s, {
+      entries, leafId: leaf, children: [], busy,
+      entryMessageIds: { [prompt.id]: 'msg_p', [call.id]: 'msg_s' },
+      transcript: [
+        v1('msg_p', 'user', [{ type: 'text', text: 'Make two images.' }]),
+        v1('msg_s', 'assistant', [
+          { type: 'tool', tool: 'codemode', callID: 'call_code', state: { status: 'completed', input: { code: 'await tools.image_gen(…)' }, output: 'cube+sphere', title: 'codemode', time: { start: ts(20), end: ts(30) } } },
+          nested(1, 'image_gen', { action: 'generate', prompts: ['cube'] }, out('cube')),
+          nested(2, 'image_gen', { action: 'generate', prompts: ['sphere'] }, out('sphere')),
+          nested(3, 'show', { action: 'show', type: 'text', content: 'Two images' }, '{"success":true}'),
+        ], { parentID: 'msg_p' }),
+      ],
+    })
+    return s
+  }
+  const v1Parts = (log: ReturnType<typeof exported>['log'], id: string) => toV1(log).rows.find((r) => r.info.id === id)!.parts as unknown as Array<Record<string, unknown>>
+
+  test('a nested script image_gen part survives a transcript round-trip', async () => {
+    const s = scriptTurn()
+    const { log } = piSessionLog(s)
+    const blocks = byId(log.threads[0]!.messages, 'msg_s').blocks
+    // The model made one call: one tool_call block. Each nested call is a model-invisible block after it, with its parent.
+    expect(blocks.map((b) => (b.type === 'harness' ? `${b.kind}:${(b.data as { parent_call_id: string }).parent_call_id}` : b.type))).toEqual(['tool_call', 'nested_part:call_code', 'nested_part:call_code', 'nested_part:call_code'])
+    expect(upcast(log)).toEqual(log)
+    // The saved transcript gives back each nested part exactly as it was published live: id, input, output, times.
+    const live = (s.transcript[1]!.parts as unknown as Array<Record<string, unknown>>).slice(1)
+    expect(v1Parts(log, 'msg_s').slice(1)).toEqual(live)
+    // Restored onto a fresh box and exported again: the same records, the same parts.
+    const { result, again } = await restore(log)
+    expect(again.log).toEqual(log)
+    expect(v1Parts(again.log, 'msg_s').map((p) => [p.tool, p.callID])).toEqual([['codemode', 'call_code'], ['image_gen', 'call_code/1'], ['image_gen', 'call_code/2'], ['show', 'call_code/3']])
+    expect(result.dropped).toEqual({})
+  })
+
+  test('a nested part still open at rest is closed with pi\'s text; while the script runs it stays open', () => {
+    const state = (busy: boolean) => (v1Parts(piSessionLog(scriptTurn(busy)).log, 'msg_s')[2]!.state as { status: string; error?: string })
+    expect(state(true).status).toBe('running')
+    const s = scriptTurn(true)
+    s.busy = false
+    expect(v1Parts(piSessionLog(s).log, 'msg_s')[2]!.state).toMatchObject({ status: 'error', error: 'No result provided' })
   })
 })
 

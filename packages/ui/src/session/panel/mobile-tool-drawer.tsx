@@ -13,25 +13,31 @@
  *
  * Bodies are the same self-contained surfaces Advanced mode's panel tabs
  * mount (`SessionTerminalPanel`, `BrowserPanel`, `SessionFilesExplorer`,
- * `SessionAuditPanel`), so both panel modes get identical tools here. vaul
- * unmounts the content on close, so the terminal reconnects per open — the
+ * `SessionAuditPanel`), so both panel modes get identical tools here. The
+ * drawer unmounts the content on close, so the terminal reconnects per open — the
  * tradeoff every mobile drawer in this feature already accepts.
  */
 
-import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '../../primitives/drawer';
+import { SessionMobileModal } from './session-mobile-modal';
 import { BrowserPanel } from '../../browser/browser-panel';
-import { CloseButton } from './easy/detail-view';
+import { ArtifactPanelPreview } from '../../artifacts/artifact-session';
+import { parseArtifactUrl } from '../../artifacts/frame-policy';
 import { SessionAuditPanel } from './session-audit-panel';
 import { SessionRemindersPanel } from './session-reminders-panel';
+import { SessionDesktop } from './session-desktop';
 import { SessionFilesExplorer } from './session-files-explorer';
 import { SessionTerminalPanel } from '../../terminal/session-terminal-panel';
+import { SessionBootStatus } from '../status/session-starting-loader';
+import { useOptionalSessionPanel } from './session-panel-provider';
 import { useLocalizedUiCatalog } from '../../i18n/ui-catalog/use-localized-ui-catalog';
 import { useKortixComputerStore, type QuickView } from '../../internal/stores/kortix-computer-store';
 import { sessionPreviewTabId } from '../../internal/stores/session-browser-store';
 import {
   AlarmIcon,
   FolderOpenIcon,
-  GlobeIcon,
+  AppWindowIcon,
+  BrowserIcon,
+  MonitorIcon,
   ScrollIcon,
   TerminalWindowIcon,
   type Icon,
@@ -39,10 +45,12 @@ import {
 
 const TOOL_META: Record<QuickView, { label: string; Icon: Icon }> = {
   terminal: { label: 'Terminal', Icon: TerminalWindowIcon },
-  browser: { label: 'Browser', Icon: GlobeIcon },
+  browser: { label: 'Browser', Icon: AppWindowIcon },
   files: { label: 'Files', Icon: FolderOpenIcon },
   audit: { label: 'Audit', Icon: ScrollIcon },
-  reminders: { label: 'Reminders', Icon: AlarmIcon },
+  reminders: { label: 'Loops', Icon: AlarmIcon },
+  desktop: { label: 'Desktop', Icon: MonitorIcon },
+  'cloud-browser': { label: 'Agent browser', Icon: BrowserIcon },
 };
 
 export function MobileToolDrawer({
@@ -55,42 +63,56 @@ export function MobileToolDrawer({
   projectSessionId?: string;
 }) {
   const view = useKortixComputerStore((s) => s.mobileToolView);
+  const target = useKortixComputerStore((s) => s.mobileToolTarget);
   const closeMobileTool = useKortixComputerStore((s) => s.closeMobileTool);
   const toolMeta = useLocalizedUiCatalog(TOOL_META);
   const meta = view ? toolMeta[view] : null;
+  const artifactUrl = view === 'browser' && target?.url && parseArtifactUrl(target.url) ? target.url : null;
+  // Terminal, Browser and Files need the computer: while it boots, the drawer
+  // shows the wake status in their place.
+  const booting =
+    !!useOptionalSessionPanel()?.booting && !artifactUrl &&
+    (view === 'terminal' || view === 'browser' || view === 'files' || view === 'desktop');
 
   return (
-    <Drawer open={view !== null} onOpenChange={(next) => !next && closeMobileTool()}>
-      <DrawerContent className="flex h-[95dvh] max-h-[95dvh] min-h-[95dvh] flex-col overflow-hidden p-0">
-        <DrawerHeader className="shrink-0 px-4 py-3 text-left">
-          <DrawerTitle className="flex items-center justify-between gap-2 text-base">
-            <span className="flex items-center gap-2.5">
-              {meta && <meta.Icon className="text-muted-foreground size-4 shrink-0" />}
-              {meta?.label}
-            </span>
-            <CloseButton onClose={closeMobileTool} variant="ghost" />
-          </DrawerTitle>
-        </DrawerHeader>
+    <SessionMobileModal
+      open={view !== null}
+      onClose={closeMobileTool}
+      title={meta?.label}
+      icon={meta && <meta.Icon />}
+      // An Artifact draws its own header with its name and close: a second "Browser" row above it is noise.
+      hideHeader={!!artifactUrl}
+    >
         <div className="min-h-0 flex-1 overflow-hidden">
-          {view === 'terminal' && (
+          {booting && <SessionBootStatus projectId={projectId} sessionId={projectSessionId} />}
+          {!booting && view === 'terminal' && (
             <SessionTerminalPanel
               sessionId={sessionId}
               projectId={projectId}
               projectSessionId={projectSessionId}
             />
           )}
-          {view === 'browser' && (
+          {artifactUrl && <ArtifactPanelPreview key={artifactUrl} url={artifactUrl} onClose={closeMobileTool} sessionId={projectSessionId} />}
+          {!booting && view === 'browser' && !artifactUrl && (
             <BrowserPanel
               tabId={sessionPreviewTabId(sessionId)}
               projectId={projectId}
               projectSessionId={projectSessionId}
+              targetUrl={target?.url}
             />
           )}
-          {view === 'files' && (
+          {!booting && view === 'files' && (
             <SessionFilesExplorer
               chatSessionId={sessionId}
               projectId={projectId}
               projectSessionId={projectSessionId}
+            />
+          )}
+          {!booting && view === 'desktop' && (
+            <SessionDesktop
+              projectId={projectId}
+              projectSessionId={projectSessionId}
+              onClose={closeMobileTool}
             />
           )}
           {view === 'audit' && (
@@ -102,7 +124,6 @@ export function MobileToolDrawer({
             </div>
           )}
         </div>
-      </DrawerContent>
-    </Drawer>
+    </SessionMobileModal>
   );
 }

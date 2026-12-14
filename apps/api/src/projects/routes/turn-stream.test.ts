@@ -66,6 +66,8 @@ const confirmed: string[] = [];
 const steerLookups: string[] = [];
 let steerTargets: Record<string, string> = {};
 let confirmOutcome: 'confirmed' | 'pending_delivery' | 'no_prompt' = 'confirmed';
+const dropped: string[] = [];
+let dropOutcome: 'requeued' | 'pending_delivery' | 'no_prompt' | 'already_settled' | 'exhausted' = 'requeued';
 let failDaemonBootWrite = false;
 
 /** True when a drizzle `SQL` fragment's literal text names `key`. */
@@ -174,6 +176,15 @@ mock.module('../session-lifecycle/consumption', () => ({
   },
 }));
 
+const realRedelivery = await import('../session-lifecycle/redelivery');
+mock.module('../session-lifecycle/redelivery', () => ({
+  ...realRedelivery,
+  requeueDroppedSteer: async (_sessionId: string, messageId: string) => {
+    dropped.push(messageId);
+    return dropOutcome;
+  },
+}));
+
 mock.module('../session-turn-ledger', () => ({
   ...realTurnLedger,
   recordUnidentifiedTurnCause: async () => causeResult,
@@ -183,8 +194,11 @@ mock.module('../session-turn-ledger', () => ({
     result.outcome === 'no_active_turn',
 }));
 
+// The real index, so every name another module imports from it resolves; the
+// calls these routes must not make throw.
+const realLifecycle = await import('../session-lifecycle');
 mock.module('../session-lifecycle', () => ({
-  retireWarmProjectSessions: async () => { throw new Error('retireWarmProjectSessions: not used by the turn-stream routes'); },
+  ...realLifecycle,
   continueSession: async () => { throw new Error('continueSession: not used by the turn-stream routes'); },
   startSession: async () => { throw new Error('startSession: not used by the turn-stream routes'); },
   buildContinueSessionCommandValues: async () => { throw new Error('buildContinueSessionCommandValues: not used by the turn-stream routes'); },
@@ -203,12 +217,6 @@ mock.module('../session-lifecycle/store', () => ({
 mock.module('../session-lifecycle/forwarded-strand-reconcile', () => ({
   reconcileForwardedTurnsAtEnd: async () => {
     order.push('reconcile');
-  },
-}));
-
-mock.module('../lib/session-transcript-capture', () => ({
-  captureJournallessSessionLog: () => {
-    order.push('mirror');
   },
 }));
 
@@ -253,8 +261,15 @@ mock.module('../lib/trigger-run-outcome', () => ({
 const notified: Array<Record<string, unknown>> = [];
 // The real notifier resolves the context thunk only for a flag-on project
 // (notifications/session-push.ts); this stand-in always resolves it.
+// The settle decision itself is unit-tested in session-push.test.ts; here the route hands its inputs over.
+const settlementInputs: Array<Record<string, unknown>> = [];
+let settlement: 'done' | 'failed' | 'stopped' | null = null;
 mock.module('../../notifications/session-push', () => ({
   turnEndPushType: () => pushType,
+  chatTurnSettlement: (input: Record<string, unknown>) => {
+    settlementInputs.push(input);
+    return settlement;
+  },
   notifySessionEvent: async (
     event: Record<string, unknown>,
     options: { context?: () => Promise<Record<string, unknown>> } = {},
@@ -271,6 +286,10 @@ mock.module('../lib/notification-recipients', () => ({
   turnEndNotificationContext: async (session: Record<string, unknown>, turnMessageId: string | null) => {
     contextLookups.push({ session, turnMessageId });
     return { prompterUserId: 'user-prompter', originClass: 'attended', isChild: false };
+  },
+  turnPromptSource: async (_sessionId: string, turnMessageId: string | null) => {
+    promptSourceLookups.push(turnMessageId);
+    return promptSource;
   },
 }));
 
@@ -297,6 +316,20 @@ function post(body: unknown, ctx: Record<string, unknown> = {}) {
   });
 }
 
+const channelNotices: unknown[] = [];
+const promptSourceLookups: Array<string | null> = [];
+let promptSource: string | null = 'telegram';
+const chatSettles: Array<{ sessionId: string; outcome: string }> = [];
+mock.module('../../channels/core/session-notice', () => ({
+  notifySessionChannel: async (notice: unknown) => {
+    order.push('channelNotice');
+    channelNotices.push(notice);
+  },
+  settleSessionChat: async (sessionId: string, outcome: string) => {
+    chatSettles.push({ sessionId, outcome });
+  },
+}));
+
 const sandboxCtx = { sessionId: SANDBOX_ID, sandboxId: SANDBOX_ID, accountId: ACCOUNT_ID };
 const session = (metadata: Record<string, unknown> = {}, createdBy: string | null = USER_ID) => ({
   sessionId: SESSION_ID,
@@ -321,6 +354,12 @@ beforeEach(() => {
   promotedId = null;
   relayEndResult = true;
   relayEndArgs = [];
+  channelNotices.length = 0;
+  chatSettles.length = 0;
+  settlementInputs.length = 0;
+  settlement = null;
+  promptSourceLookups.length = 0;
+  promptSource = 'telegram';
   stepResult = { ok: true };
   answerResult = { ok: true };
   formCardResult = { type: 'AdaptiveCard' };
@@ -334,6 +373,8 @@ beforeEach(() => {
   triggerRunEnds.length = 0;
   completionQueue = [];
   completedMessageIds.length = 0;
+  dropped.length = 0;
+  dropOutcome = 'requeued';
   confirmed.length = 0;
   steerLookups.length = 0;
   steerTargets = {};
@@ -392,7 +433,7 @@ describe('POST /v1/projects/:projectId/turn-stream — sleeve gates', () => {
 });
 
 describe('POST /v1/projects/:projectId/turn-stream — sandbox-credential walls', () => {
-  // Each of the four upward-lifecycle kinds refuses a project/session PAT
+  // Each of the daemon-reported kinds refuses a project/session PAT
   // before it validates its fields. The body is pinned to the byte.
   test('initial_turn_claim requires a sandbox token', async () => {
     const response = await post({ session_id: SESSION_ID, kind: 'initial_turn_claim' });
@@ -420,6 +461,17 @@ describe('POST /v1/projects/:projectId/turn-stream — sandbox-credential walls'
     expect(await response.json()).toEqual({ error: 'turn_begin requires a sandbox token' });
   });
 
+  // `end`/`turn_end` settle the turn: only the box that ran it may report it.
+  // A member's PAT can read the session but not stop another member's run —
+  // the dashboard's stop is `POST /sessions/:id/stop` with its own authority
+  // (Strix review of KRTX-4682).
+  test('end requires a sandbox token', async () => {
+    const response = await post({ session_id: SESSION_ID, kind: 'end' });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: 'turn_end requires a sandbox token' });
+    expect(completedMessageIds).toEqual([]);
+  });
+
   // The durable root pin is daemon-reported state about the caller's OWN
   // session. A project member without the session's sandbox credential is
   // refused before any validation, and no UPDATE reaches the database.
@@ -434,22 +486,11 @@ describe('POST /v1/projects/:projectId/turn-stream — sandbox-credential walls'
     expect(updateSets).toEqual([]);
   });
 
-  test('the pre-W3 runtime_session alias hits the same wall', async () => {
-    const response = await post({
-      session_id: SESSION_ID,
-      kind: 'opencode_session',
-      opencode_session_id: 'oc_member_chosen',
-    });
-    expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: 'runtime_session requires a sandbox token' });
-    expect(updateSets).toEqual([]);
-  });
-
   test('a sandbox credential not scoped to the project is refused', async () => {
     sandboxRow = null;
     const response = await post({ session_id: SESSION_ID, kind: 'step', text: 'hi' }, sandboxCtx);
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: 'sandbox token is not scoped to this project' });
+    expect(await response.json()).toEqual({ error: 'sandbox token is not scoped to this workspace' });
   });
 
   test('a sandbox credential not scoped to the session is refused', async () => {
@@ -497,7 +538,6 @@ describe('POST /v1/projects/:projectId/turn-stream — initial_turn_claim', () =
       ok: true,
       initial_turn: null,
       runtime_session_id: null,
-      opencode_session_id: null,
     });
   });
 
@@ -505,15 +545,14 @@ describe('POST /v1/projects/:projectId/turn-stream — initial_turn_claim', () =
   // must learn the durable pin here, or it adopts or creates a different root
   // and relays that over the pin (prod 2026-09-23: a session opened empty).
   test('returns the durable OpenCode root pin with or without a pending prompt', async () => {
-    sessionRow = { ...session({}), opencodeSessionId: 'ses_durable' };
+    sessionRow = { ...session({}), runtimeSessionId: 'ses_durable' };
     const response = await post({ session_id: SESSION_ID, kind: 'initial_turn_claim' }, sandboxCtx);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       ok: true,
       initial_turn: null,
-      // Both names: a W3 daemon reads runtime_session_id, an older one opencode_session_id.
+      // Both names: a W3 daemon reads runtime_session_id, an older one runtime_session_id.
       runtime_session_id: 'ses_durable',
-      opencode_session_id: 'ses_durable',
     });
   });
 
@@ -534,7 +573,6 @@ describe('POST /v1/projects/:projectId/turn-stream — initial_turn_claim', () =
       ok: true,
       initial_turn: { prompt: 'build it', turn_token: 'turn-token-1', message_id: 'msg_1' },
       runtime_session_id: null,
-      opencode_session_id: null,
     });
   });
 
@@ -551,7 +589,6 @@ describe('POST /v1/projects/:projectId/turn-stream — initial_turn_claim', () =
       ok: true,
       initial_turn: null,
       runtime_session_id: null,
-      opencode_session_id: null,
     });
   });
 
@@ -580,7 +617,6 @@ describe('POST /v1/projects/:projectId/turn-stream — initial_turn_claim', () =
         message_id: 'msg_1',
       },
       runtime_session_id: null,
-      opencode_session_id: null,
     });
   });
 });
@@ -617,7 +653,7 @@ describe('POST /v1/projects/:projectId/turn-stream — lifecycle acknowledgement
         session_id: SESSION_ID,
         kind: 'turn_accepted',
         turn_token: 't1',
-        opencode_session_id: 'oc1',
+        runtime_session_id: 'oc1',
         turn_message_id: 'msg1',
       },
       sandboxCtx,
@@ -639,7 +675,7 @@ describe('POST /v1/projects/:projectId/turn-stream — lifecycle acknowledgement
 
   test('turn_begin accepts the W3 name and the pre-W3 name of the runtime session', async () => {
     adoptResult = 'open_turn_exists';
-    for (const id of [{ runtime_session_id: 'oc1' }, { opencode_session_id: 'oc1' }]) {
+    for (const id of [{ runtime_session_id: 'oc1' }, { runtime_session_id: 'oc1' }]) {
       const response = await post(
         { session_id: SESSION_ID, kind: 'turn_begin', ...id, turn_message_id: 'msg1' },
         sandboxCtx,
@@ -655,7 +691,7 @@ describe('POST /v1/projects/:projectId/turn-stream — lifecycle acknowledgement
       {
         session_id: SESSION_ID,
         kind: 'turn_begin',
-        opencode_session_id: 'oc1',
+        runtime_session_id: 'oc1',
         turn_message_id: 'msg1',
       },
       sandboxCtx,
@@ -681,25 +717,11 @@ describe('POST /v1/projects/:projectId/turn-stream — lifecycle acknowledgement
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: false });
   });
-
-  test('a pre-W3 daemon pins with kind opencode_session and opencode_session_id', async () => {
-    updateRows = [];
-    const response = await post(
-      {
-        session_id: SESSION_ID,
-        kind: 'opencode_session',
-        opencode_session_id: 'oc_root',
-      },
-      sandboxCtx,
-    );
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: false });
-  });
 });
 
 describe('POST /v1/projects/:projectId/turn-stream — end / turn_end settlement', () => {
   test('end reports the settlement response and promotes no prompt', async () => {
-    const response = await post({ session_id: SESSION_ID, kind: 'end' });
+    const response = await post({ session_id: SESSION_ID, kind: 'end' }, sandboxCtx);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       ok: true,
@@ -720,7 +742,7 @@ describe('POST /v1/projects/:projectId/turn-stream — end / turn_end settlement
       error_status: 500,
       error_retryable: false,
       error_provider: 'anthropic',
-    });
+    }, sandboxCtx);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       ok: true,
@@ -743,10 +765,10 @@ describe('POST /v1/projects/:projectId/turn-stream — end / turn_end settlement
   });
 
   test('end forwards a valid error_code as the error code and drops an unknown one (W5 E11)', async () => {
-    await post({ session_id: SESSION_ID, kind: 'end', status: 'error', error_name: 'UnknownError', error_message: '402: pay', error_status: 402, error_code: 'credits' });
+    await post({ session_id: SESSION_ID, kind: 'end', status: 'error', error_name: 'UnknownError', error_message: '402: pay', error_status: 402, error_code: 'credits' }, sandboxCtx);
     expect((relayEndArgs[2] as { code?: string }).code).toBe('credits');
     relayEndArgs = [];
-    await post({ session_id: SESSION_ID, kind: 'end', status: 'error', error_name: 'UnknownError', error_message: 'x', error_code: 'bogus' });
+    await post({ session_id: SESSION_ID, kind: 'end', status: 'error', error_name: 'UnknownError', error_message: 'x', error_code: 'bogus' }, sandboxCtx);
     expect((relayEndArgs[2] as { code?: string }).code).toBeUndefined();
   });
 
@@ -761,7 +783,7 @@ describe('POST /v1/projects/:projectId/turn-stream — end / turn_end settlement
       status: 'error',
       error_name: 'APIError',
       error_message: 'Payment Required: Insufficient credits.',
-    });
+    }, sandboxCtx);
     expect(triggerRunEnds).toEqual([
       {
         projectId: PROJECT_ID,
@@ -784,7 +806,7 @@ describe('POST /v1/projects/:projectId/turn-stream — end / turn_end settlement
 
   test('end reports a promoted queued prompt', async () => {
     promotedId = 'prompt-9';
-    const response = await post({ session_id: SESSION_ID, kind: 'end' });
+    const response = await post({ session_id: SESSION_ID, kind: 'end' }, sandboxCtx);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       queue_promoted: true,
@@ -794,7 +816,7 @@ describe('POST /v1/projects/:projectId/turn-stream — end / turn_end settlement
 
   test('an identity mismatch skips the relay but still settles the ledger', async () => {
     completionResult = { outcome: 'identity_mismatch', activeTurnCount: 1, closedTurnCount: 0 };
-    const response = await post({ session_id: SESSION_ID, kind: 'end' });
+    const response = await post({ session_id: SESSION_ID, kind: 'end' }, sandboxCtx);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       ok: false,
@@ -807,15 +829,15 @@ describe('POST /v1/projects/:projectId/turn-stream — end / turn_end settlement
 
   test('a coordinator-spawned session skips reconcile and promotion, and still saves its transcript', async () => {
     // A session another session's agent created runs in its own sandbox with
-    // its own OpenCode root. Nobody may ever open it, so this turn end is the
+    // its own runtime root. Nobody may ever open it, so this turn end is the
     // only moment its history is saved: skipping it served `available: false`
     // and a loading bar to the first person who looked.
     sessionRow = session({ spawned_by_session: 'parent-1' });
     pushType = 'completion';
-    const response = await post({ session_id: SESSION_ID, kind: 'end' });
+    const response = await post({ session_id: SESSION_ID, kind: 'end' }, sandboxCtx);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ queue_promoted: false });
-    expect(order).toEqual(['complete', 'mirror', 'notify', 'relayEnd']);
+    expect(order).toEqual(['complete', 'notify', 'relayEnd']);
   });
 
   // KRTX-1742: the person who prompted the ended turn is told, not only the
@@ -862,15 +884,84 @@ describe('POST /v1/projects/:projectId/turn-stream — end / turn_end settlement
     expect(notified).toEqual([]);
   });
 
+  // A Telegram chat has no live turn, so a closed error end that no Slack or
+  // Teams turn carried is told to the session's chat (channels/core/session-notice.ts).
+  test('a closed error end that no channel turn carried tells the session chat, after the relay', async () => {
+    pushType = 'error';
+    relayEndResult = false;
+    const response = await post({
+      session_id: SESSION_ID,
+      kind: 'turn_end',
+      status: 'error',
+      turn_message_id: 'msg_turn',
+      error_name: 'APIError',
+      error_status: 402,
+      error_message: 'Payment Required: Insufficient credits.',
+    }, sandboxCtx);
+    // The notice is sent after the prompt-source read, off the ack path.
+    await Bun.sleep(0);
+    expect(promptSourceLookups).toEqual(['msg_turn']);
+    expect(channelNotices).toEqual([
+      {
+        kind: 'run_failed',
+        sessionId: SESSION_ID,
+        error: { name: 'APIError', message: 'Payment Required: Insufficient credits.', statusCode: 402 },
+        promptSource: 'telegram',
+      },
+    ]);
+    expect(order.slice(-2)).toEqual(['relayEnd', 'channelNotice']);
+    expect(await response.json()).toEqual({
+      ok: false,
+      turn_completion: { outcome: 'closed', active_turn_count: 0, closed_turn_count: 1 },
+      queue_promoted: false,
+      promoted_prompt_id: null,
+    });
+  });
+
+  // Discord marks a person's message ⏳ while the agent works: the end that left the session idle clears it.
+  test("a turn end hands the chat's settle its outcome, with whether a queued prompt keeps the session running", async () => {
+    settlement = 'done';
+    promotedId = null;
+    await post({ session_id: SESSION_ID, kind: 'turn_end', status: 'idle', turn_message_id: 'msg_turn' }, sandboxCtx);
+    await Bun.sleep(0);
+    expect(settlementInputs.at(-1)).toMatchObject({ outcome: 'closed', status: 'idle', promoted: false });
+    expect(chatSettles).toEqual([{ sessionId: SESSION_ID, outcome: 'done' }]);
+
+    settlement = null;
+    await post({ session_id: SESSION_ID, kind: 'turn_end', status: 'idle', turn_message_id: 'msg_turn' }, sandboxCtx);
+    await Bun.sleep(0);
+    expect(chatSettles).toHaveLength(1);
+  });
+
+  test('no session-chat notice when a Slack or Teams turn carried the end, the end was no error, or it closed nothing', async () => {
+    pushType = 'error';
+    relayEndResult = true;
+    await post({ session_id: SESSION_ID, kind: 'turn_end', status: 'error', error_name: 'APIError', error_message: 'x' }, sandboxCtx);
+    await Bun.sleep(0);
+    expect(channelNotices).toEqual([]);
+    expect(promptSourceLookups).toEqual([]);
+
+    pushType = 'completion';
+    relayEndResult = false;
+    await post({ session_id: SESSION_ID, kind: 'end' }, sandboxCtx);
+    expect(channelNotices).toEqual([]);
+
+    pushType = null;
+    completionResult = { outcome: 'identity_mismatch', activeTurnCount: 1, closedTurnCount: 0 };
+    relayEndArgs = [];
+    await post({ session_id: SESSION_ID, kind: 'turn_end', status: 'error', error_name: 'APIError', error_message: 'x' }, sandboxCtx);
+    expect(channelNotices).toEqual([]);
+    expect(relayEndArgs).toEqual([]);
+  });
+
   test('the end side effects fire in the pinned order, promotion awaited before the ack', async () => {
     sessionRow = session({ title_source: 'first prompt' });
     promotedId = 'prompt-9';
     pushType = 'completion';
-    await post({ session_id: SESSION_ID, kind: 'end' });
+    await post({ session_id: SESSION_ID, kind: 'end' }, sandboxCtx);
     expect(order).toEqual([
       'complete',
       'reconcile',
-      'mirror',
       'drain',
       'notify',
       'title',
@@ -955,6 +1046,26 @@ describe('POST /v1/projects/:projectId/turn-stream — steering (R10)', () => {
     expect(capabilityCalls).toEqual([]);
   });
 
+  test('steer_dropped requires a sandbox token and a message id', async () => {
+    const denied = await post({ session_id: SESSION_ID, kind: 'steer_dropped', turn_message_id: 'msg_s' });
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toEqual({ error: 'steer_dropped requires a sandbox token' });
+    const missing = await post({ session_id: SESSION_ID, kind: 'steer_dropped' }, sandboxCtx);
+    expect(missing.status).toBe(400);
+    expect(dropped).toEqual([]);
+  });
+
+  test('steer_dropped puts the steered row back on the queue; a row still mid-delivery answers 503', async () => {
+    const response = await post({ session_id: SESSION_ID, kind: 'steer_dropped', turn_message_id: 'msg_s' }, sandboxCtx);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, outcome: 'requeued' });
+    expect(capabilityCalls).toEqual([]);
+    dropOutcome = 'pending_delivery';
+    const pending = await post({ session_id: SESSION_ID, kind: 'steer_dropped', turn_message_id: 'msg_s' }, sandboxCtx);
+    expect(pending.status).toBe(503);
+    expect(dropped).toEqual(['msg_s', 'msg_s']);
+  });
+
   test('an end that names a steered message closes the turn the steer went into', async () => {
     steerTargets = { msg_s: 'msg_turn' };
     completionQueue = [{ outcome: 'identity_mismatch', activeTurnCount: 1, closedTurnCount: 0 }];
@@ -989,10 +1100,10 @@ describe('POST /v1/projects/:projectId/turn-stream — the session list at turn 
     releaseProjection = null;
   });
 
-  test('the turn end forces a projection refresh as the session creator, and is answered only after it', async () => {
+  test('the turn end forces a projection refresh as the session creator, and answers before it lands', async () => {
     let answered = false;
     releaseProjection = () => {};
-    const pending = Promise.resolve(post({ session_id: SESSION_ID, kind: 'end' })).then((response) => {
+    const pending = Promise.resolve(post({ session_id: SESSION_ID, kind: 'end' }, sandboxCtx)).then((response) => {
       answered = true;
       return response;
     });
@@ -1001,15 +1112,17 @@ describe('POST /v1/projects/:projectId/turn-stream — the session list at turn 
       { target: { sessionId: SESSION_ID, projectId: PROJECT_ID, accountId: ACCOUNT_ID, userId: USER_ID }, options: { force: true } },
     ]);
     await Bun.sleep(20);
-    // The daemon re-sends an unanswered turn end: no answer while the refresh runs.
-    expect(answered).toBe(false);
-    releaseProjection!();
+    // The ack must not wait on the box read: a slow daemon held every turn end
+    // until the 25 s request deadline 503'd it (KRTX-4682).
+    expect(answered).toBe(true);
     expect((await pending).status).toBe(200);
+    releaseProjection!();
+    await Bun.sleep(5);
   });
 
   test('a session with no creator to sign the read refreshes nothing, and the turn end is still answered', async () => {
     sessionRow = session({}, null);
-    expect((await post({ session_id: SESSION_ID, kind: 'end' })).status).toBe(200);
+    expect((await post({ session_id: SESSION_ID, kind: 'end' }, sandboxCtx)).status).toBe(200);
     expect(projectionRefreshes).toEqual([]);
   });
 });

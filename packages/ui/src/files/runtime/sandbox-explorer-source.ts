@@ -20,7 +20,7 @@ import {
 
 /**
  * Live-sandbox explorer source: writable, searchable, health-gated. Reads the
- * active sandbox's OpenCode server (via the server store), so it is a module
+ * active sandbox's daemon (via the server store), so it is a module
  * constant — no provider needed beyond the explorer's own store.
  */
 export const sandboxExplorerSource: FileExplorerSource = {
@@ -35,10 +35,14 @@ export const sandboxExplorerSource: FileExplorerSource = {
    * from the mirror would just move the forever-spinner into the preview modal:
    * the daemon answers the same readiness 503, and `use-file-content` re-reads
    * on a timer that a parked box never satisfies.
+   *
+   * The mirror source runs every render but sends its requests (the served
+   * check's root listing at the session branch) only while it is the one in
+   * use: the box parked.
    */
   useFileViewerSource: () => {
     const { parked } = useServerHealth();
-    const mirror = useMirrorFileSource();
+    const mirror = useMirrorFileSource({ enabled: parked });
     return parked ? mirror : workspaceFileSource;
   },
   /**
@@ -51,9 +55,9 @@ export const sandboxExplorerSource: FileExplorerSource = {
    * parked Platinum box: the daemon answers `503 sandbox_not_ready` in 2ms
    * while the mirror returns the tree in 33ms.
    *
-   * The mirror is best-effort — `createRemoteSessionBranch` pushes the branch in
-   * the background and records a failure in session metadata — so it can come
-   * back empty. `DriveExplorer` treats "parked and empty" as idle rather than as
+   * A session that never published has no branch of its own: the files
+   * routes then read its base branch, which is what the box checked out. A
+   * read can still fail and come back empty. `DriveExplorer` treats "parked and empty" as idle rather than as
    * an empty folder, which is the one case this must not state as fact.
    *
    * Both hooks run every render; only one is ever enabled.

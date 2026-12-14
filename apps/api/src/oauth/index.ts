@@ -11,6 +11,7 @@
  * Confidential clients present `client_secret`; public clients (a browser or
  * native app) rely on PKCE alone and must not send a secret.
  */
+import { isNoWorkspaceError } from '../shared/no-workspace';
 import { createRoute, z } from '@hono/zod-openapi';
 import { Context, Next } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -18,8 +19,8 @@ import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import { eq, and, desc, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { anyAccountMembershipOf } from '../iam/membership-read';
-import { hashSecretKey, randomAlphanumeric, verifySecretKey } from '../shared/crypto';
-import { hashSecretKeyAsync } from '../shared/token-hash';
+import { hashSecretKey, randomAlphanumeric, secretKeyHashIsCurrent, verifySecretKey } from '../shared/crypto';
+import { scryptHashCandidatesAsync } from '../shared/token-hash';
 import { supabaseAuth } from '../middleware/auth';
 import { config } from '../config';
 import {
@@ -38,6 +39,15 @@ import {
   OAuthClientInputError,
 } from '../repositories/oauth-clients';
 import { TokenBucketRateLimiter } from '../shared/rate-limit';
+import { AUTH_REQUEST_TTL_MS, SELF_REGISTERED_DESCRIPTION } from './sweeper';
+
+// The housekeeping deletes live in sweeper.ts, so the scheduled job never loads
+// this module's routes and auth middleware.
+export {
+  SELF_REGISTERED_DESCRIPTION,
+  sweepAbandonedSelfRegisteredClients,
+  sweepExpiredAuthorizationRequests,
+} from './sweeper';
 import { requestClientKey } from '../middleware/client-ip';
 import {
   isOAuthAccessToken,
@@ -51,8 +61,12 @@ import {
 import { isUuid } from '../shared/validate';
 import { actsAsFullIdentity } from '../accounts/core/tokens';
 import { actorOf } from '../iam/actor';
+import { authorize } from '../iam/authorize';
+import { resolveWorkspace, WorkspaceAmbiguousError } from '../workspaces/surface';
+import { noWorkspaceError } from '../shared/no-workspace';
 import { resolveAccountId } from '../shared/resolve-account';
 import { bearerToken } from '../shared/bearer-token';
+import { hasOnlyExtensionRedirect, KORTIX_EXTENSION_REDIRECT_URI } from './extension-client';
 
 // ─── Rate Limiter (per client_id) ───────────────────────────────────────────
 
@@ -140,15 +154,25 @@ function requireOAuthScope(c: Context, scopes: string[]): Response | null {
 
 type ClientRow = typeof oauthClients.$inferSelect;
 
-/** A client_id is a uuid column; gate junk before it reaches Postgres (22P02 → 500). */
-async function loadActiveClient(clientId: string): Promise<ClientRow | null> {
+/**
+ * A client_id is a uuid column; gate junk before it reaches Postgres (22P02 → 500).
+ *
+ * An active client, for the authorization-code and refresh grants unless
+ * `appClients` is set. An App's implicit client (`app_id` set) runs no grant:
+ * its tokens come only from the Apps gate (`mintAppViewerToken`), and the API
+ * counts them as MFA-verified in the App's account (`middleware/actor.ts`).
+ * Its empty redirect list is not the guard: an account admin can edit it.
+ */
+async function loadActiveClient(clientId: string, opts: { appClients?: boolean } = {}): Promise<ClientRow | null> {
   if (!isUuid(clientId)) return null;
   const [client] = await db
     .select()
     .from(oauthClients)
     .where(and(eq(oauthClients.clientId, clientId), eq(oauthClients.active, true)))
     .limit(1);
-  return client ?? null;
+  if (!client) return null;
+  if (client.appId && !opts.appClients) return null;
+  return client;
 }
 
 function isPublicClient(client: ClientRow): boolean {
@@ -163,7 +187,17 @@ function isPublicClient(client: ClientRow): boolean {
 function authenticateClient(client: ClientRow, clientSecret: string | undefined): boolean {
   if (isPublicClient(client)) return !clientSecret;
   if (!clientSecret) return false;
-  return verifySecretKey(clientSecret, client.clientSecretHash);
+  if (!verifySecretKey(clientSecret, client.clientSecretHash)) return false;
+  // A secret hashed with the previous master key moves to the current one
+  // (shared/master-key.ts); the guard leaves a concurrent change alone.
+  if (!secretKeyHashIsCurrent(clientSecret, client.clientSecretHash)) {
+    void db
+      .update(oauthClients)
+      .set({ clientSecretHash: hashSecretKey(clientSecret) })
+      .where(and(eq(oauthClients.clientId, client.clientId), eq(oauthClients.clientSecretHash, client.clientSecretHash)))
+      .catch(() => {});
+  }
+  return true;
 }
 
 /**
@@ -203,7 +237,6 @@ export function basicClientAuth(
 
 // ─── Pending authorization requests (persisted) ─────────────────────────────
 
-const AUTH_REQUEST_TTL_MS = 10 * 60 * 1000;
 
 function hashRequestId(requestId: string): string {
   return createHash('sha256').update(requestId).digest('hex');
@@ -236,6 +269,18 @@ async function createAuthorizationRequest(
   return requestId;
 }
 
+function pendingAuthorizationRequest(row: typeof oauthAuthorizationRequests.$inferSelect): PendingAuthorizationRequest {
+  return {
+    id: row.id,
+    clientId: row.clientId,
+    redirectUri: row.redirectUri,
+    scopes: (row.scopes as string[] | null) ?? [],
+    state: row.state ?? '',
+    codeChallenge: row.codeChallenge,
+    codeChallengeMethod: row.codeChallengeMethod,
+  };
+}
+
 async function getAuthorizationRequest(
   requestId: string,
 ): Promise<PendingAuthorizationRequest | null> {
@@ -250,15 +295,7 @@ async function getAuthorizationRequest(
     )
     .limit(1);
   if (!row || row.expiresAt < new Date()) return null;
-  return {
-    id: row.id,
-    clientId: row.clientId,
-    redirectUri: row.redirectUri,
-    scopes: (row.scopes as string[] | null) ?? [],
-    state: row.state ?? '',
-    codeChallenge: row.codeChallenge,
-    codeChallengeMethod: row.codeChallengeMethod,
-  };
+  return pendingAuthorizationRequest(row);
 }
 
 /** Atomic consume: the row flips once, so a replayed decision is a 400. */
@@ -276,64 +313,42 @@ async function consumeAuthorizationRequest(
     )
     .returning();
   if (!row || row.expiresAt < new Date()) return null;
-  return {
-    id: row.id,
-    clientId: row.clientId,
-    redirectUri: row.redirectUri,
-    scopes: (row.scopes as string[] | null) ?? [],
-    state: row.state ?? '',
-    codeChallenge: row.codeChallenge,
-    codeChallengeMethod: row.codeChallengeMethod,
-  };
+  return pendingAuthorizationRequest(row);
 }
 
-/** Housekeeping: drop expired or consumed requests older than the TTL, at most `limit` per run. */
-export async function sweepExpiredAuthorizationRequests(
-  now = new Date(),
-  limit = SWEEP_BATCH,
-): Promise<number> {
-  const cutoff = new Date(now.getTime() - AUTH_REQUEST_TTL_MS);
-  const rows = await db.execute(sql`
-    delete from kortix.oauth_authorization_requests
-     where id in (
-       select id from kortix.oauth_authorization_requests
-        where expires_at < ${now.toISOString()}::timestamptz or created_at < ${cutoff.toISOString()}::timestamptz
-        limit ${limit})
-    returning id`);
-  return countRows(rows);
+// ─── Workspace binding ──────────────────────────────────────────────────────
+
+/** Every client's consent names a workspace, except the Kortix browser
+ *  extension's: Chrome is the person's own surface (a person route). */
+function asksWorkspace(client: Pick<ClientRow, 'redirectUris'>): boolean {
+  return !hasOnlyExtensionRedirect(client.redirectUris ?? []);
 }
-
-/** A self-registered client that no person ever approved and that never got a token is dropped after this long. */
-const ABANDONED_CLIENT_AGE_MS = 7 * 24 * 3600 * 1000;
-const SWEEP_BATCH = 500;
-
-const countRows = (r: unknown): number =>
-  ((r as { rows?: unknown[] }).rows ?? (r as unknown[])).length;
 
 /**
- * Housekeeping (B-9): open dynamic registration (RFC 7591) lets anyone create
- * client rows. Delete those older than 7 days with no consent and no token
- * ever issued. Codes and requests cascade. One DELETE, bounded by `limit`;
- * concurrent runs on several API tasks delete disjoint-or-equal rows, and a row
- * already deleted by a peer is simply not matched, so the run is idempotent.
+ * The workspace a consent binds its grant to (design.md §3.2 C4a): a workspace
+ * id (never a legacy account key) with an active project that the person may
+ * open. Null for an unknown workspace, one of a split_pending account's key,
+ * and one the person cannot read: the consent answers all three the same.
  */
-export async function sweepAbandonedSelfRegisteredClients(
-  now = new Date(),
-  limit = SWEEP_BATCH,
-): Promise<number> {
-  const cutoff = new Date(now.getTime() - ABANDONED_CLIENT_AGE_MS);
-  const rows = await db.execute(sql`
-    delete from kortix.oauth_clients
-     where client_id in (
-       select c.client_id from kortix.oauth_clients c
-        where c.description = ${SELF_REGISTERED_DESCRIPTION}
-          and c.account_id is null and c.app_id is null
-          and c.created_at < ${cutoff.toISOString()}::timestamptz
-          and not exists (select 1 from kortix.oauth_consents o where o.client_id = c.client_id)
-          and not exists (select 1 from kortix.oauth_access_tokens t where t.client_id = c.client_id)
-        limit ${limit})
-    returning client_id`);
-  return countRows(rows);
+async function consentWorkspace(
+  c: Context,
+  userId: string,
+  workspaceId: string,
+): Promise<{ workspaceId: string; accountId: string } | null> {
+  let resolved;
+  try {
+    resolved = await resolveWorkspace(workspaceId);
+  } catch (err) {
+    if (err instanceof WorkspaceAmbiguousError) return null;
+    throw err;
+  }
+  if (!resolved || resolved.workspaceId !== workspaceId.toLowerCase()) return null;
+  const verdict = await authorize(await actorOf(c, resolved.accountId), 'project.read', {
+    type: 'workspace',
+    id: resolved.workspaceId,
+  }).catch(() => ({ allowed: false }));
+  if (!verdict.allowed || !userId) return null;
+  return { workspaceId: resolved.workspaceId, accountId: resolved.accountId };
 }
 
 // ─── Remembered consent ─────────────────────────────────────────────────────
@@ -386,6 +401,8 @@ async function issueTokenPair(params: {
   userId: string;
   accountId: string;
   scopes: string[];
+  /** The workspace the consent bound the grant to; null = unbound (acts as the person). */
+  boundWorkspaceId: string | null;
 }) {
   const accessToken = generateAccessToken();
   const refreshToken = generateRefreshToken();
@@ -402,6 +419,7 @@ async function issueTokenPair(params: {
       accountId: params.accountId,
       scopes: params.scopes,
       expiresAt: accessExpiresAt,
+      boundWorkspaceId: params.boundWorkspaceId,
     })
     .returning();
 
@@ -412,6 +430,8 @@ async function issueTokenPair(params: {
     userId: params.userId,
     accountId: params.accountId,
     expiresAt: refreshExpiresAt,
+    // A refresh keeps the binding: every access token it mints is bound too.
+    boundWorkspaceId: params.boundWorkspaceId,
   });
 
   return {
@@ -439,6 +459,9 @@ oauthApp.openapi(
   createRoute({
     method: 'get',
     path: '/.well-known/oauth-authorization-server',
+    operationId: 'oauth.metadata.get',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'internal',
     tags: ['oauth'],
     summary: 'RFC 8414 authorization-server metadata (mirror of the API-root document)',
     responses: {
@@ -459,6 +482,9 @@ oauthApp.openapi(
   createRoute({
     method: 'get',
     path: '/authorize',
+    operationId: 'oauth.authorize.start',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
     tags: ['oauth'],
     summary: 'OAuth 2.1 authorization endpoint (PKCE) — redirects to consent',
     request: {
@@ -513,7 +539,12 @@ oauthApp.openapi(
     }
     // The redirect_uri is registered: every later failure goes back to the
     // client as `?error=` (RFC 6749 4.1.2.1), never as JSON in the browser.
+    // Except a self-registered client whose redirect leaves this machine: anyone
+    // can register one, so redirecting its errors before consent would make this
+    // origin an open redirect (RFC 9700 §4.11.2). Its errors answer as JSON.
+    const errorsAsJson = isSelfRegistered(client) && !isLocalOrNativeRedirect(back);
     const fail = (error: string, description: string) => {
+      if (errorsAsJson) return c.json({ error, error_description: description }, 400);
       back.searchParams.set('error', error);
       back.searchParams.set('error_description', description);
       if (state) back.searchParams.set('state', state);
@@ -568,6 +599,9 @@ oauthApp.openapi(
   createRoute({
     method: 'get',
     path: '/authorize/consent/{requestId}',
+    operationId: 'oauth.authorize.consent.get',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
     tags: ['oauth'],
     summary: 'Fetch a pending authorization request for the consent screen',
     ...auth,
@@ -586,6 +620,10 @@ oauthApp.openapi(
           self_registered: z.boolean(),
           /** Where the browser goes after approval: the origin, or the scheme of a native app. */
           redirect_to: z.string(),
+          /** True when the consent screen asks which workspace the app gets
+           *  (`workspace_id` on POST /authorize/consent). False for the Kortix
+           *  browser extension, whose surfaces are the person's own. */
+          asks_workspace: z.boolean(),
         }),
         'The pending authorization request',
       ),
@@ -622,6 +660,7 @@ oauthApp.openapi(
       remembered,
       self_registered: isSelfRegistered(client),
       redirect_to: redirectTarget(request.redirectUri),
+      asks_workspace: asksWorkspace(client),
     });
   },
 );
@@ -632,6 +671,9 @@ oauthApp.openapi(
   createRoute({
     method: 'post',
     path: '/authorize/consent',
+    operationId: 'oauth.authorize.consent.submit',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
     tags: ['oauth'],
     summary: 'Approve or deny a pending authorization request',
     ...auth,
@@ -642,6 +684,10 @@ oauthApp.openapi(
             schema: z.object({
               request_id: z.string().optional(),
               approved: z.boolean().optional(),
+              workspace_id: z.string().uuid().optional().openapi({
+                description:
+                  'The workspace the app gets. The issued token is bound to it: it reaches that workspace only, like a workspace key. Omitted: an unbound token that acts as you in every workspace and may create workspaces (the All my workspaces choice on the consent screen, and older consent screens).',
+              }),
             }),
           },
         },
@@ -649,7 +695,7 @@ oauthApp.openapi(
     },
     responses: {
       200: json(z.object({ redirect_uri: z.string() }), 'Redirect URI to send the user back to'),
-      ...errors(400, 401),
+      ...errors(400, 401, 403, 409),
     },
   }),
   async (c: any) => {
@@ -657,6 +703,20 @@ oauthApp.openapi(
     const requestId = typeof body.request_id === 'string' ? body.request_id : '';
     const approved = body.approved === true;
     if (!requestId) return c.json({ error: 'invalid_request' }, 400);
+    const userId = (c as any).get('userId') as string;
+    // The workspace the grant binds to: checked BEFORE the request is consumed,
+    // so a wrong pick leaves the request open for a second try.
+    let bound: { workspaceId: string; accountId: string } | null = null;
+    if (approved && body.workspace_id !== undefined) {
+      if (typeof body.workspace_id !== 'string' || !isUuid(body.workspace_id)) {
+        return c.json({ error: 'invalid_request', error_description: 'workspace_id must be a workspace id' }, 400);
+      }
+      bound = await consentWorkspace(c, userId, body.workspace_id);
+      if (!bound) {
+        // An unknown workspace and one the person cannot open answer the same.
+        return c.json({ error: 'access_denied', error_description: 'You cannot open that workspace', code: 'workspace_not_found' }, 403);
+      }
+    }
 
     const request = await consumeAuthorizationRequest(requestId);
     if (!request) {
@@ -686,9 +746,17 @@ oauthApp.openapi(
       return c.json({ redirect_uri: redirect.toString() });
     }
 
-    const userId = (c as any).get('userId') as string;
-    const [membership] = await anyAccountMembershipOf(userId);
-    const accountId = membership?.accountId ?? userId;
+    // A grant acts in an account: the bound workspace's, else any membership.
+    // A person with no workspace has none to grant, so the consent is refused
+    // (409 `no_workspace`), never issued against a made-up account id.
+    let accountId: string;
+    if (bound) {
+      accountId = bound.accountId;
+    } else {
+      const [membership] = await anyAccountMembershipOf(userId);
+      if (!membership) throw noWorkspaceError();
+      accountId = membership.accountId;
+    }
 
     const code = generateAuthCode();
     await db.insert(oauthAuthorizationCodes).values({
@@ -701,6 +769,7 @@ oauthApp.openapi(
       codeChallenge: request.codeChallenge,
       codeChallengeMethod: request.codeChallengeMethod,
       expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+      boundWorkspaceId: bound?.workspaceId ?? null,
     });
     await rememberConsent(userId, request.clientId, scopes);
 
@@ -713,13 +782,22 @@ oauthApp.openapi(
 // ─── POST /register (RFC 7591) ──────────────────────────────────────────────
 
 /** Stored on a self-registered client; nothing else marks one. */
-export const SELF_REGISTERED_DESCRIPTION = 'Self-registered (RFC 7591 dynamic client registration)';
 
-function isSelfRegistered(client: ClientRow): boolean {
-  return client.accountId === null && client.description === SELF_REGISTERED_DESCRIPTION;
+export { KORTIX_EXTENSION_REDIRECT_URI };
+
+export function isSelfRegistered(client: Pick<ClientRow, 'accountId' | 'description' | 'redirectUris'>): boolean {
+  const kortixExtension = hasOnlyExtensionRedirect(client.redirectUris);
+  return client.accountId === null && client.description === SELF_REGISTERED_DESCRIPTION && !kortixExtension;
+}
+
+/** A loopback http(s) redirect or a native app scheme: it cannot send a browser to someone else's site. */
+function isLocalOrNativeRedirect(url: URL): boolean {
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return true;
+  return url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]';
 }
 
 function redirectTarget(redirectUri: string): string {
+  if (redirectUri === KORTIX_EXTENSION_REDIRECT_URI) return 'Kortix in Chrome';
   const url = parseRedirectUri(redirectUri);
   if (!url) return redirectUri;
   return url.protocol === 'http:' || url.protocol === 'https:' ? url.host : url.protocol;
@@ -736,6 +814,9 @@ oauthApp.openapi(
   createRoute({
     method: 'post',
     path: '/register',
+    operationId: 'oauth.clients.register',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'internal',
     tags: ['oauth'],
     summary: 'RFC 7591 dynamic client registration (public PKCE clients, e.g. MCP clients)',
     request: { body: { content: { 'application/json': { schema: z.any() } } } },
@@ -835,6 +916,9 @@ oauthApp.openapi(
   createRoute({
     method: 'post',
     path: '/token',
+    operationId: 'oauth.tokens.exchange',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'internal',
     tags: ['oauth'],
     summary: 'OAuth 2.1 token endpoint (authorization_code / refresh_token grants)',
     request: {
@@ -1020,6 +1104,7 @@ async function handleAuthorizationCodeGrant(
       userId: authCode.userId,
       accountId: authCode.accountId,
       scopes: (authCode.scopes as string[]) ?? [],
+      boundWorkspaceId: authCode.boundWorkspaceId ?? null,
     }),
   );
 }
@@ -1029,13 +1114,13 @@ async function handleRefreshTokenGrant(c: Context, body: Record<string, any>, cl
   if (!refreshTokenRaw)
     return c.json({ error: 'invalid_request', error_description: 'Missing refresh_token' }, 400);
 
-  const refreshHash = await hashSecretKeyAsync(refreshTokenRaw);
+  const refreshHashes = await scryptHashCandidatesAsync(refreshTokenRaw);
   const [refreshRow] = await db
     .select()
     .from(oauthRefreshTokens)
     .where(
       and(
-        eq(oauthRefreshTokens.tokenHash, refreshHash),
+        inArray(oauthRefreshTokens.tokenHash, refreshHashes),
         eq(oauthRefreshTokens.clientId, client.clientId),
       ),
     )
@@ -1097,6 +1182,7 @@ async function handleRefreshTokenGrant(c: Context, body: Record<string, any>, cl
       userId: refreshRow.userId,
       accountId: refreshRow.accountId,
       scopes: (oldAccess?.scopes as string[]) ?? [],
+      boundWorkspaceId: refreshRow.boundWorkspaceId ?? null,
     }),
   );
 }
@@ -1107,6 +1193,9 @@ oauthApp.openapi(
   createRoute({
     method: 'post',
     path: '/revoke',
+    operationId: 'oauth.tokens.revoke',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'internal',
     tags: ['oauth'],
     summary: 'Revoke an access or refresh token (RFC 7009)',
     request: {
@@ -1131,20 +1220,21 @@ oauthApp.openapi(
         400,
       );
     }
-    const client = await loadActiveClient(clientId);
+    // An App's token can be revoked like any other.
+    const client = await loadActiveClient(clientId, { appClients: true });
     if (!client || !authenticateClient(client, clientSecret))
       return c.json({ error: 'invalid_client' }, 401);
 
     const now = new Date();
     let revoked = false;
     if (isOAuthRefreshToken(token)) {
-      const tokenHash = await hashSecretKeyAsync(token);
+      const tokenHashes = await scryptHashCandidatesAsync(token);
       const rows = await db
         .update(oauthRefreshTokens)
         .set({ revokedAt: now })
         .where(
           and(
-            eq(oauthRefreshTokens.tokenHash, tokenHash),
+            inArray(oauthRefreshTokens.tokenHash, tokenHashes),
             eq(oauthRefreshTokens.clientId, client.clientId),
             isNull(oauthRefreshTokens.revokedAt),
           ),
@@ -1158,13 +1248,13 @@ oauthApp.openapi(
       }
       revoked = rows.length > 0;
     } else if (isOAuthAccessToken(token)) {
-      const tokenHash = await hashSecretKeyAsync(token);
+      const tokenHashes = await scryptHashCandidatesAsync(token);
       const rows = await db
         .update(oauthAccessTokens)
         .set({ revokedAt: now })
         .where(
           and(
-            eq(oauthAccessTokens.tokenHash, tokenHash),
+            inArray(oauthAccessTokens.tokenHash, tokenHashes),
             eq(oauthAccessTokens.clientId, client.clientId),
             isNull(oauthAccessTokens.revokedAt),
           ),
@@ -1214,9 +1304,20 @@ const GrantSchema = z.object({
 });
 
 async function requireFullIdentity(c: Context): Promise<Response | null> {
-  const userId = c.get('userId') as string;
-  const actor = await actorOf(c, await resolveAccountId(userId));
-  if (actsAsFullIdentity(c.get('authType') as string | undefined, actor)) return null;
+  // Decided on the credential first: a service account or a workspace key is
+  // refused here (403), never as a person with no workspace (409), and a
+  // person with no workspace still manages their connected apps.
+  const authType = c.get('authType') as string | undefined;
+  const person = authType === 'supabase'
+    || (authType === 'pat' && !c.get('tokenProjectId') && !c.get('sessionId') && !c.get('agentGrant'));
+  if (person) {
+    const userId = c.get('userId') as string;
+    const accountId = await resolveAccountId(userId).catch((err: unknown) => {
+      if (isNoWorkspaceError(err)) return null;
+      throw err;
+    });
+    if (!accountId || actsAsFullIdentity(authType, await actorOf(c, accountId))) return null;
+  }
   return c.json(
     {
       error:
@@ -1230,6 +1331,9 @@ oauthApp.openapi(
   createRoute({
     method: 'get',
     path: '/grants',
+    operationId: 'oauth.grants.list',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
     tags: ['oauth'],
     summary: 'List the apps you approved (connected apps)',
     ...auth,
@@ -1313,6 +1417,9 @@ oauthApp.openapi(
   createRoute({
     method: 'delete',
     path: '/grants/{clientId}',
+    operationId: 'oauth.grants.delete',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
     tags: ['oauth'],
     summary: 'Revoke an app you approved: its consent and every live token it holds for you',
     ...auth,
@@ -1374,6 +1481,9 @@ oauthApp.openapi(
   createRoute({
     method: 'get',
     path: '/userinfo',
+    operationId: 'oauth.userinfo.get',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'internal',
     tags: ['oauth'],
     summary: 'OAuth userinfo (requires the `profile` or `email` scope)',
     ...auth,

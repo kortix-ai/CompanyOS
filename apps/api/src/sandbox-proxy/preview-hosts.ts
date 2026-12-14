@@ -41,6 +41,7 @@
  * and only matched here.
  */
 import { config } from '../config';
+import { aliasFormsOf, aliasFrontendOrigins, forRequestDomain } from '../shared/domain-aliases';
 
 /** `{env}-p{port}-{label}` on a real domain; `p{port}-{label}` on localhost. */
 const DEPLOYED_LABEL = /^(dev|staging|prod|preview)-p(\d{1,5})-([a-z0-9-]+)$/;
@@ -51,6 +52,12 @@ export interface ResolvedPreviewHost {
   sandboxLabel: string;
   port: number;
   local: boolean;
+  /**
+   * The one spelling of this host Kortix builds: lowercase, no port, no
+   * trailing dot, no leading zero in the port. Another spelling that resolves
+   * here is a different name to a certificate authority.
+   */
+  hostname: string;
 }
 
 /**
@@ -83,9 +90,33 @@ function normalizeDomain(value: string): string {
  * inferred from an API hostname, so an operator states it or gets the path
  * proxy, which always works.
  */
-export function previewBaseDomain(): string | null {
+function primaryPreviewBaseDomain(): string | null {
   const configured = config.KORTIX_PREVIEW_BASE_DOMAIN;
   return configured && normalizeDomain(configured) ? normalizeDomain(configured) : null;
+}
+
+/**
+ * The base domain preview URLs are built on. A request that arrived on a
+ * self-host alias domain gets the alias form, so its links stay on that domain.
+ */
+export function previewBaseDomain(): string | null {
+  const primary = primaryPreviewBaseDomain();
+  return primary ? forRequestDomain(primary) : null;
+}
+
+/**
+ * Every base domain a preview host may sit under: the primary one, then the
+ * self-host alias bases (KORTIX_PREVIEW_BASE_DOMAIN_ALIASES) that keep preview
+ * links from before a domain move working. URLs are only ever built on the
+ * primary.
+ */
+function previewServedBaseDomains(): string[] {
+  const primary = primaryPreviewBaseDomain();
+  const aliases = [
+    ...aliasFormsOf(primary),
+    ...(config.KORTIX_PREVIEW_BASE_DOMAIN_ALIASES ?? '').split(',').map(normalizeDomain),
+  ];
+  return [...new Set([primary, ...aliases])].filter((domain): domain is string => Boolean(domain));
 }
 
 /**
@@ -131,18 +162,19 @@ export function resolvePreviewHost(hostname: string): ResolvedPreviewHost | null
 
   const local = LOCAL_HOST.exec(host);
   if (local) {
-    return { port: Number(local[1]), sandboxLabel: local[2]!, local: true };
+    const port = Number(local[1]);
+    return { port, sandboxLabel: local[2]!, local: true, hostname: `p${port}-${local[2]!}.localhost` };
   }
 
-  const domain = previewBaseDomain();
-  if (!domain || !host.endsWith(`.${domain}`)) return null;
+  const domain = previewServedBaseDomains().find((base) => host.endsWith(`.${base}`));
+  if (!domain) return null;
   const label = host.slice(0, -(domain.length + 1));
   if (label.includes('.')) return null;
   const match = DEPLOYED_LABEL.exec(label);
   if (!match || match[1] !== config.INTERNAL_KORTIX_ENV) return null;
   const port = Number(match[2]);
   if (port < 1 || port > 65535) return null;
-  return { port, sandboxLabel: match[3]!, local: false };
+  return { port, sandboxLabel: match[3]!, local: false, hostname: `${match[1]}-p${port}-${match[3]!}.${domain}` };
 }
 
 /**
@@ -162,9 +194,22 @@ export function isAllowedPreviewOrigin(origin: string): boolean {
   const frontend = (config.FRONTEND_URL || '').trim();
   if (!frontend) return false;
   try {
-    return new URL(origin).origin === new URL(frontend).origin;
+    const candidate = new URL(origin).origin;
+    return candidate === new URL(frontend).origin || aliasFrontendOrigins().includes(candidate);
   } catch {
     return false;
+  }
+}
+
+/** The web-app origins that may frame a preview and hear its location
+ *  (preview-bridge.ts): the same set `isAllowedPreviewOrigin` accepts. */
+export function previewParentOrigins(): string[] {
+  const frontend = (config.FRONTEND_URL || '').trim();
+  if (!frontend) return [];
+  try {
+    return [...new Set([new URL(frontend).origin, ...aliasFrontendOrigins()])];
+  } catch {
+    return [];
   }
 }
 

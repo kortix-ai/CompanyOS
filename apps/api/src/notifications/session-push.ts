@@ -7,27 +7,23 @@
 // session's origin class, the trigger watchers — is resolved there
 // (projects/lib/notification-recipients.ts) and reaches `notifySessionEvent`
 // as a context thunk. Callers fire and forget: `notifySessionEvent` never
-// throws.
-//
-// All of this is behind the project's `notification_center` flag (enabled.ts).
-// Off, `notifySessionEvent` sends the pre-KRTX-1742 creator-only Expo push
-// (session-push-legacy.ts) and resolves no context.
+// throws. Every project runs this path: the `notification_center` flag
+// graduated on 2026-11-06.
+import type { RuntimeQuestion } from '@kortix/api-contract/transcript';
 import type { NotificationKindName } from '@kortix/shared/notification-kinds';
 import { logger } from '../lib/logger';
+import { optionForIntent, tappableQuestion } from '../projects/surface';
 import { ABORT_END_ERROR_NAMES, type SandboxTurnCompletionOutcome } from '../projects/session-turn-ledger';
 import { filterSessionRecipients, loadSessionAccessRows, personsAmong, type SessionAccessRow } from './access';
-import { projectNotificationsEnabled } from './enabled';
 import { clip, INBOX_BODY_MAX_CHARS } from './inbox-store';
 import { deliver, type DeliverInput, type NotifierDeps } from './notifier';
-import {
-  notifySessionPushLegacy,
-  QUESTION_TEXT_MAX_CHARS,
-  type LegacySessionPushDeps,
-  type LegacySessionPushOutcome,
-} from './session-push-legacy';
+import type { PushAnswerButtons } from './push-payload';
 import { sessionWatchersOf, type SessionWatchers } from './watchers';
 
 export type SessionPushEventType = 'completion' | 'error' | 'question' | 'permission';
+
+/** The question line on a phone and in the inbox, whitespace collapsed. */
+export const QUESTION_TEXT_MAX_CHARS = 140;
 
 /**
  * - `attended`: a person runs it from Kortix (web, mobile, CLI, SDK).
@@ -42,6 +38,14 @@ export interface SessionPushEvent {
   projectId: string;
   /** First question text, for `question` events. */
   question?: string;
+  /** The questions the agent asked, for `question` events: a yes/no question gets answer buttons. */
+  questions?: readonly RuntimeQuestion[];
+  /**
+   * `question:<session_pending_questions.id>`, for `question` events. Only a
+   * question the runtime named: the `q-<session>` fallback row is shared by
+   * later questions, so a button could answer the wrong one.
+   */
+  askId?: string | null;
   /** The error message, for `error` events. */
   errorMessage?: string | null;
   /** The ask's request id: one row per recipient per question or permission. */
@@ -60,6 +64,11 @@ export interface SessionPushEvent {
   triggerWatcherIds?: readonly string[];
   /** Tell exactly these users instead of the computed set. Muted users are still removed. */
   recipients?: readonly string[];
+  /**
+   * A `completion` body in place of the generic line: the first line of a report a person
+   * asked for (a Bot task ready for review, a Bot chat turn a reminder fired).
+   */
+  body?: string | null;
 }
 
 export type SessionPushOutcome = {
@@ -70,18 +79,14 @@ export type SessionPushOutcome = {
 /** Who the event is for beyond the session itself (projects/lib/notification-recipients.ts). */
 export type SessionEventContext = Pick<
   SessionPushEvent,
-  'prompterUserId' | 'originClass' | 'isChild' | 'triggerWatcherIds'
+  'prompterUserId' | 'originClass' | 'isChild' | 'triggerWatcherIds' | 'body'
 >;
 
 export interface NotifySessionEventOptions {
-  /** Resolved only when the flag is on; its fields override the event's. */
+  /** Resolved once per event; its fields override the event's. */
   context?: () => Promise<SessionEventContext>;
-  /** The project's flag when the caller already read it. Absent: one primary-key read. */
-  notificationCenter?: boolean;
   /** Replaces the delivery wiring (DB suites inject the senders only). */
   notifierDeps?: NotifierDeps;
-  /** Replaces the flag-off Expo wiring (DB suites inject the sender only). */
-  legacyDeps?: Partial<LegacySessionPushDeps>;
 }
 
 const KIND: Record<SessionPushEventType, NotificationKindName> = {
@@ -112,6 +117,24 @@ export function turnEndPushType(input: {
   if (input.status === 'idle') return input.promoted ? null : 'completion';
   if (input.errorName && ABORT_END_ERROR_NAMES.includes(input.errorName)) return null;
   return 'error';
+}
+
+/**
+ * What a chat that marks a person's message while the agent works (Discord's
+ * ⏳) hears when a turn ends: only an end that closed a root turn in this call
+ * and left the session idle. A promoted queued prompt keeps it running, so its
+ * marks stay; a child session's parent still runs.
+ */
+export function chatTurnSettlement(input: {
+  outcome: SandboxTurnCompletionOutcome;
+  status: 'idle' | 'error';
+  errorName?: string | null;
+  childSession?: boolean;
+  promoted?: boolean;
+}): 'done' | 'failed' | 'stopped' | null {
+  if (input.childSession || input.outcome !== 'closed' || input.promoted) return null;
+  if (input.status === 'idle') return 'done';
+  return input.errorName && ABORT_END_ERROR_NAMES.includes(input.errorName) ? 'stopped' : 'failed';
 }
 
 /** `metadata.custom_name`, else the generated `metadata.name`, else null. */
@@ -152,6 +175,28 @@ function bodyOf(event: SessionPushEvent): string {
   return '';
 }
 
+/** A completion's report line, for the inbox row and the push body; `''` for every other event. */
+export function pushBodyOf(event: Pick<SessionPushEvent, 'type' | 'body'>): string {
+  return event.type === 'completion' && event.body?.trim() ? clip(event.body, INBOX_BODY_MAX_CHARS) : '';
+}
+
+/**
+ * The Yes/No buttons of a question push: one single-choice question with
+ * exactly two options, one that reads as yes and one as no (the rule a Slack
+ * reaction applies, message-reactions/reaction-rules.ts). Null otherwise: the
+ * push opens the thread, where the full card answers it. Two options only,
+ * because a notification category's button titles are fixed in the app.
+ */
+export function answerButtonsOf(event: Pick<SessionPushEvent, 'type' | 'questions' | 'askId'>): PushAnswerButtons | null {
+  if (event.type !== 'question' || !event.askId || !event.questions) return null;
+  const question = tappableQuestion(event.questions);
+  if (!question || question.options.length !== 2) return null;
+  const yes = optionForIntent(question, 'yes');
+  const no = optionForIntent(question, 'no');
+  if (!yes || !no || yes === no) return null;
+  return { askId: event.askId, yes, no };
+}
+
 function dedupeKeyOf(event: SessionPushEvent): string | null {
   if (event.type === 'question' || event.type === 'permission') {
     return event.requestId ? `${event.type}:${event.sessionId}:${event.requestId}` : null;
@@ -188,17 +233,21 @@ export function createSessionNotifier(deps: SessionNotifierDeps) {
       // Only a person is named the actor, never a service account.
       const prompter = event.prompterUserId;
       const [actorUserId = null] = prompter ? await deps.personsAmong(session.accountId, [prompter]) : [];
+      const answerButtons = answerButtonsOf(event);
+      const reportLine = pushBodyOf(event);
       await deps.deliver({
         kind: KIND[event.type],
         accountId: session.accountId,
         projectId: session.projectId,
         sessionId: session.sessionId,
         title: sessionTitleOf(session.metadata) ?? '',
-        body: bodyOf(event),
+        body: reportLine || bodyOf(event),
         actorUserId,
         dedupeKey: dedupeKeyOf(event),
         recipients,
         pushAllowed: audience.pushAllowed,
+        ...(answerButtons ? { answerButtons } : {}),
+        ...(reportLine ? { pushBody: reportLine } : {}),
       });
       return { reason: 'delivered', recipients };
     } catch (err) {
@@ -212,20 +261,11 @@ export function createSessionNotifier(deps: SessionNotifierDeps) {
   };
 }
 
-/**
- * Tell the people a session event is for. Never throws. The flag is checked
- * first: off, the session creator's phones get the pre-KRTX-1742 push and no
- * recipient query runs.
- */
+/** Tell the people a session event is for. Never throws. */
 export async function notifySessionEvent(
   event: SessionPushEvent,
   options: NotifySessionEventOptions = {},
-): Promise<SessionPushOutcome | LegacySessionPushOutcome> {
-  const on = options.notificationCenter ?? (await projectNotificationsEnabled(event.projectId));
-  if (!on) {
-    const { type, sessionId, projectId, question, recipients } = event;
-    return notifySessionPushLegacy({ type, sessionId, projectId, question, recipients }, options.legacyDeps);
-  }
+): Promise<SessionPushOutcome> {
   return createSessionNotifier({
     loadSession: async (sessionId) => (await loadSessionAccessRows([sessionId])).get(sessionId) ?? null,
     watchers: sessionWatchersOf,

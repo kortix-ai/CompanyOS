@@ -150,7 +150,6 @@ function DownloadArchiveButton({ blob, fileName }: { blob: Blob; fileName: strin
   return (
     <Button
       variant="ghost"
-      size="sm"
       className="h-7 shrink-0 gap-1.5 active:scale-[0.96]"
       onClick={() => saveBlob(blob, archiveFileName(fileName))}
     >
@@ -200,7 +199,7 @@ function FolderRow({
           'text-muted-foreground size-3 shrink-0',
           // Named property, never `transition-all` — the row already
           // transitions its background and scale on the same element.
-          'transition-transform duration-200 ease-out motion-reduce:transition-none',
+          'transition-transform duration-moderate ease-out motion-reduce:transition-none',
           open && 'rotate-90',
         )}
       />
@@ -392,7 +391,7 @@ function EntryPreview({ zip, entry }: { zip: JSZip; entry: ZipEntry }) {
             ? tI18nComplete('textf37bf4f7a338', { value0: formatFileSize(entry.size) })
             : tI18nComplete.raw('text05b10b151f65')}
         </span>
-        <span className="text-muted-foreground/70 text-xs">
+        <span className="text-muted-foreground text-xs">
           {tI18nComplete.raw('text43f9e1786f27')}
         </span>
       </Centered>
@@ -412,7 +411,7 @@ function EntryPreview({ zip, entry }: { zip: JSZip; entry: ZipEntry }) {
     return imageUrl ? (
       <div className="flex items-start justify-center p-3">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={imageUrl} alt={entry.name} className="max-w-full rounded-md" />
+        <img src={imageUrl} alt={entry.name} className="max-w-full rounded-lg" />
       </div>
     ) : (
       <Centered>
@@ -556,7 +555,7 @@ export function ZipRenderer({
               size="icon"
               aria-label={tI18nComplete.raw('text644c438ba508')}
               onClick={() => setSelected(null)}
-              className="size-7 active:scale-[0.96]"
+              className="active:scale-[0.96]"
             >
               <ArrowLeftIcon className="size-3.5" />
             </Button>
@@ -577,7 +576,7 @@ export function ZipRenderer({
               size="icon"
               aria-label={`Extract ${selected.name}`}
               onClick={() => void extract(selected)}
-              className="size-7 active:scale-[0.96]"
+              className="active:scale-[0.96]"
             >
               <Download className="size-3.5" />
             </Button>
@@ -604,7 +603,7 @@ export function ZipRenderer({
           </span>
           {summary.folders > 0 && (
             <>
-              <span className="text-muted-foreground/40">
+              <span className="text-muted-foreground">
                 {tI18nComplete.raw('text3b9453dad42b')}
               </span>
               <span className="tabular-nums">
@@ -612,7 +611,7 @@ export function ZipRenderer({
               </span>
             </>
           )}
-          <span className="text-muted-foreground/40">{tI18nComplete.raw('text3b9453dad42b')}</span>
+          <span className="text-muted-foreground">{tI18nComplete.raw('text3b9453dad42b')}</span>
           <span className="tabular-nums">
             {formatFileSize(summary.bytes)} {tI18nComplete.raw('text83055ac70034')}
           </span>
@@ -621,7 +620,7 @@ export function ZipRenderer({
             must not get wrong. */}
           {loaded.truncated > 0 && (
             <>
-              <span className="text-muted-foreground/40">
+              <span className="text-muted-foreground">
                 {tI18nComplete.raw('text3b9453dad42b')}
               </span>
               <span className="text-kortix-orange tabular-nums">

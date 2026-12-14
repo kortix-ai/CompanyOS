@@ -6,6 +6,7 @@ import {
   lintMigration,
   lintMigrationSequence,
   lintMigrationSet,
+  lintSnapshotChain,
   mergedMigrationFiles,
   parseLockTimeoutMs,
 } from './lint-migrations';
@@ -117,12 +118,65 @@ describe('backfill-DML guard (centralized_audit_v2 outage class)', () => {
   });
 });
 
+describe('lintSnapshotChain', () => {
+  const ROOT = '00000000-0000-0000-0000-000000000000';
+  const snap = (stamp: string, id: string, prevId: string) => ({ file: `${stamp}_snapshot.json`, id, prevId });
+
+  test('a chain in file-name order is clean', () => {
+    expect(lintSnapshotChain([snap('20260101000000', 'a', ROOT), snap('20260102000000', 'b', 'a'), snap('20260103000000', 'c', 'b')])).toEqual([]);
+  });
+
+  test('an old snapshot out of name order is clean while the one that sorts last is the newest', () => {
+    // Chain a → b → c → d, with b and c swapped by name: generate still diffs against d.
+    expect(lintSnapshotChain([
+      snap('20260101000000', 'a', ROOT),
+      snap('20260102000000', 'c', 'b'),
+      snap('20260103000000', 'b', 'a'),
+      snap('20260104000000', 'd', 'c'),
+    ])).toEqual([]);
+  });
+
+  test('rejects a snapshot that sorts last but is not the newest: generate would diff against it', () => {
+    // 2026-12-05: a snapshot named 17:00 for a 16:20 migration sorted after a 16:47 one.
+    const errors = lintSnapshotChain([
+      snap('20261205145254', 'a', ROOT),
+      snap('20261205164720', 'c', 'b'),
+      snap('20261205170000', 'b', 'a'),
+    ]);
+    expect(errors).toEqual([
+      expect.stringContaining('20261205170000_snapshot.json sorts last, but 20261205164720_snapshot.json is the newest snapshot'),
+    ]);
+  });
+
+  test('rejects two snapshots with one parent: two branches generated from the same tail', () => {
+    const errors = lintSnapshotChain([snap('20260101000000', 'a', ROOT), snap('20260102000000', 'b', 'a'), snap('20260103000000', 'c', 'a')]);
+    expect(errors).toEqual([
+      expect.stringContaining('20260103000000_snapshot.json and 20260102000000_snapshot.json both name a as their parent'),
+    ]);
+  });
+});
+
 describe('lintMigrationSet', () => {
   test('unique timestamps produce no errors', () => {
     const errors = lintMigrationSet([
       '20260101000000000_a.sql',
       '20260101000000001_b.sql',
       '20260101000000002_c.sql',
+    ]);
+    expect(errors).toEqual([]);
+  });
+
+  test('rejects two migrations sharing a slug', () => {
+    const errors = lintMigrationSet(['20260101000000000_add_widget.sql', '20260102000000000_add_widget.sql']);
+    expect(errors).toEqual([
+      expect.stringContaining('20260102000000000_add_widget.sql: duplicate migration slug "add_widget"'),
+    ]);
+  });
+
+  test('allows the one duplicate slug merged before the rule', () => {
+    const errors = lintMigrationSet([
+      '20261120083000000_trigger_admissions_workspace_twin.sql',
+      '20261120094700000_trigger_admissions_workspace_twin.sql',
     ]);
     expect(errors).toEqual([]);
   });

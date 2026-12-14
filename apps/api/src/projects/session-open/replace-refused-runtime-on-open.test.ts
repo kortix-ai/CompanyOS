@@ -21,7 +21,7 @@ const RUNNING_ROW = {
   sessionId: 'sess-1',
   projectId: 'proj-1',
   accountId: 'acct-1',
-  provider: 'daytona',
+  provider: 'platinum',
   externalId: 'ext-1',
   baseUrl: null,
   status: 'active',
@@ -36,13 +36,13 @@ const RUNNING_ROW = {
 const LOADED = { row: {} as never, userId: 'user-1' };
 const VISIBLE = {
   row: {
-    sandboxProvider: 'daytona',
+    sandboxProvider: 'platinum',
     baseRef: null,
     agentName: 'default',
     metadata: null,
   },
 };
-const REASON = 'runtime_admission_refused:catalog_fingerprint';
+const REASON = 'runtime_admission_refused:config_release_capability';
 
 describe('replaceRefusedRuntimeOnOpen', () => {
   test('a refused RUNNING box is replaced, not parked: provisioning + retriable, never failed', async () => {

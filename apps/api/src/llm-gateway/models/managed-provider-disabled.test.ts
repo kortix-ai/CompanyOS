@@ -1,9 +1,12 @@
 import { describe, expect, mock, test } from 'bun:test';
 
 // Existing fixtures have no project inference restrictions.
+// No account here has an EU data boundary (accounts/data-boundary-core.ts); its read would hit the mocked db.
+const boundaryCore = await import('../../accounts/data-boundary-core');
+mock.module('../../accounts/data-boundary-core', () => ({ ...boundaryCore, accountDataBoundary: async () => null, projectDataBoundary: async () => null }));
 mock.module('../../repositories/project-model-access', () => ({
   getProjectModelAccess: async () => ({ disabledProviders: [], disabledModels: [] }),
-  getProjectGatewayResolution: async () => ({ access: { disabledProviders: [], disabledModels: [] }, pooledEnabled: false }),
+  getProjectGatewayResolution: async () => ({ access: { disabledProviders: [], disabledModels: [] } }),
 }));
 
 // Self-host default: KORTIX_MANAGED_PROVIDER_ENABLED is OFF. This file boots
@@ -14,6 +17,14 @@ mock.module('../../repositories/project-model-access', () => ({
 
 let platinumKeyReads = 0;
 
+// No named key in this suite: the one key reader (credentials/gateway-keys.ts)
+// reads the named store first.
+const realAccountResource = await import('../../secrets/account-resource');
+mock.module('../../secrets/account-resource', () => ({
+  ...realAccountResource,
+  resolveProjectSharedProviderSecrets: async () => ({ coolingDown: false, secrets: [], withheld: 0 }),
+  listGrantedGatewaySecretNames: async () => [],
+}));
 mock.module('../../config', () => ({
   SANDBOX_VERSION: 'test',
   config: new Proxy(

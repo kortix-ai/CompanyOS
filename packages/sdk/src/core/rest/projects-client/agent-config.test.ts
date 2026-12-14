@@ -51,6 +51,13 @@ describe('AgentConfigBlock', () => {
     };
     expect(block.connectors_required).toEqual(['gmail']);
   });
+
+  test('accepts a space slug (and empty string to clear)', () => {
+    const grouped: AgentConfigBlock = { space: 'engineering' };
+    const cleared: AgentConfigBlock = { space: '' };
+    expect(grouped.space).toBe('engineering');
+    expect(cleared.space).toBe('');
+  });
 });
 
 describe('updateAgentConfig', () => {
@@ -64,6 +71,11 @@ describe('updateAgentConfig', () => {
       connectors_required: ['gmail'],
     });
     expect(calls[0]?.body).not.toHaveProperty('connectors_personal');
+  });
+
+  test('sends the agent space through to the PUT body', async () => {
+    await updateAgentConfig('project-1', 'support', { skills: 'all', space: 'engineering' });
+    expect(calls[0]?.body).toMatchObject({ space: 'engineering' });
   });
 
   test('a GET -> PUT round trip sends the block `file` back unchanged', async () => {
@@ -123,7 +135,7 @@ describe('grantSecretToAgent', () => {
     };
     const response = await grantSecretToAgent('project-1', 'BOUNDARY_TEST', 'support');
     expect(calls[0]?.url).toBe(
-      'http://test.local/projects/project-1/secrets/BOUNDARY_TEST/grant',
+      'http://test.local/workspaces/project-1/secrets/BOUNDARY_TEST/grant',
     );
     expect(calls[0]?.body).toEqual({ agent: 'support' });
     expect(response.already_granted).toBe(false);
@@ -139,12 +151,32 @@ describe('grantSecretToAgent', () => {
     };
     await grantSecretToAgent('project-1', 'GMAPS/primary key', 'support');
     expect(calls[0]?.url).toBe(
-      'http://test.local/projects/project-1/secrets/GMAPS%2Fprimary%20key/grant',
+      'http://test.local/workspaces/project-1/secrets/GMAPS%2Fprimary%20key/grant',
     );
   });
 });
 
 describe('getAgentConfig', () => {
+  // The agent page owns every state of this read (not found, the writer's
+  // error page), so a failure must not also reach the host's global error
+  // toast: a mistyped agent URL showed the empty state and a red toast.
+  test('a 404 reaches the caller, not the global onError', async () => {
+    const errors: unknown[] = [];
+    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'token', onError: (e) => errors.push(e) });
+    globalThis.fetch = mock(async () =>
+      new Response(JSON.stringify({ error: 'No agent "kortx" declared in kortix.yaml' }), {
+        status: 404,
+        headers: { 'content-type': 'application/json' },
+      }),
+    ) as unknown as typeof fetch;
+    try {
+      await expect(getAgentConfig('project-1', 'kortx')).rejects.toThrow();
+      expect(errors).toHaveLength(0);
+    } finally {
+      configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'token' });
+    }
+  });
+
   test('normalizes a deprecated response alias to canonical', async () => {
     nextBody = {
       agent: 'support',
@@ -163,30 +195,36 @@ describe('getAgentConfig', () => {
 });
 
 
-describe('repository access compatibility', () => {
-  test('reads legacy restricted agents as repository access disabled', async () => {
-    for (const workspace of ['runtime', 'read']) {
-      nextBody = { agent: 'support', schema_version: 2, block: { workspace } };
+describe('repository access is obsolete', () => {
+  test('a read drops repository_access and workspace, whichever API answered', async () => {
+    for (const block of [{ workspace: 'runtime' }, { workspace: 'read' }, { repository_access: true }, { repository_access: false, workspace: 'branch' }]) {
+      nextBody = { agent: 'support', schema_version: 2, block: { ...block, connectors: 'all' } };
       const response = await getAgentConfig('project-1', 'support');
-      expect(response.block).toEqual({ repository_access: false });
+      expect(response.block).toEqual({ connectors: 'all' });
     }
   });
 
-  test('writes the boolean field when an older caller supplies a supported workspace alias', async () => {
-    await updateAgentConfig('project-1', 'support', { workspace: 'runtime' });
-    expect(calls[0]?.body).toEqual({ repository_access: false });
+  test('a write sends neither key and never throws on an old shape', async () => {
+    for (const block of [{ workspace: 'runtime' }, { workspace: 'read' }, { repository_access: true, workspace: 'runtime' }, { repository_access: false }]) {
+      calls = [];
+      await updateAgentConfig('project-1', 'support', { ...block, connectors: 'all' } as AgentConfigBlock);
+      expect(calls[0]?.body).toEqual({ connectors: 'all' });
+    }
   });
+});
 
-  test('rejects conflicting aliases before sending a request', async () => {
-    await expect(updateAgentConfig('project-1', 'support', {
-      repository_access: true, workspace: 'runtime',
-    } as AgentConfigBlock)).rejects.toThrow('repository_access conflicts with workspace');
-    expect(calls).toHaveLength(0);
+describe('the current workspace map', () => {
+  const workspace = { sandbox: 'node', repos: [{ path: '/workspace', sparse: ['apps/web'] }], setup: ['pnpm install'] };
+  test('a read keeps it', async () => {
+    nextBody = { agent: 'dev', schema_version: 3, block: { workspace, connectors: 'all' } };
+    const response = await getAgentConfig('project-1', 'dev');
+    expect(response.block).toEqual({ workspace, connectors: 'all' });
   });
-
-  test('does not turn an unavailable read request into a working session implicitly', async () => {
-    await expect(updateAgentConfig('project-1', 'support', { workspace: 'read' }))
-      .rejects.toThrow('Set repository_access explicitly');
-    expect(calls).toHaveLength(0);
+  test('a write sends it; the legacy shapes still do not travel', async () => {
+    await updateAgentConfig('project-1', 'dev', { workspace, connectors: 'all' });
+    expect(calls[0]?.body).toEqual({ workspace, connectors: 'all' });
+    calls = [];
+    await updateAgentConfig('project-1', 'dev', { workspace: { project_repository: true } as never, connectors: 'all' });
+    expect(calls[0]?.body).toEqual({ connectors: 'all' });
   });
 });

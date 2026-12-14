@@ -1,35 +1,48 @@
 import { cors } from 'hono/cors';
-
-const CLOUD_ORIGINS = [
-  'https://www.kortix.com',
-  'https://kortix.com',
-  'https://dev.kortix.com',
-  'https://staging.kortix.com',
-  'https://kortix.cloud',
-  'https://www.kortix.cloud',
-  'https://new.kortix.com',
-];
-
-const LOCAL_ORIGINS = [
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-  'http://localhost:3010',
-  'http://127.0.0.1:3010',
-];
+import { KORTIX_EXTENSION_ORIGIN } from '../shared/kortix-extension';
+import { trustedWebOrigins } from '../shared/web-origins';
 
 const PREVIEW_ORIGIN = /^https:\/\/[a-z0-9-]+\.(vercel\.app|preview\.kortix\.com)$/i;
+/** `PREVIEW_ORIGIN` as CSP source expressions. */
+const PREVIEW_ORIGIN_SOURCES = ['https://*.vercel.app', 'https://*.preview.kortix.com'];
 
 interface CorsMiddlewareOptions {
   internalEnvironment: string;
   extraOrigins: string[];
 }
 
+// The origins live in shared/web-origins.ts: the App framing policy reads them too.
+export { trustedWebOrigins };
+
+/** The http(s) origin of `value`, or null when it is not an http(s) URL. */
+function httpOrigin(value: string): string | null {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `frame-ancestors` for a page that only the Kortix web app may frame: every origin CORS
+ * trusts, as an exact origin; the preview hosts on a preview; and the Kortix in Chrome side
+ * panel, which frames the web app. A value that is not an http(s) URL is left out, and no
+ * other wildcard is added: user apps and sandbox previews live under `*.kortix.com`.
+ */
+export function webAppFrameAncestors(options: CorsMiddlewareOptions): string {
+  const sources = new Set<string>();
+  for (const value of trustedWebOrigins(options.extraOrigins)) {
+    const origin = httpOrigin(value);
+    if (origin) sources.add(origin);
+  }
+  if (options.internalEnvironment === 'preview') for (const source of PREVIEW_ORIGIN_SOURCES) sources.add(source);
+  sources.add(KORTIX_EXTENSION_ORIGIN);
+  return `frame-ancestors ${[...sources].join(' ')}`;
+}
+
 export function createCorsMiddleware(options: CorsMiddlewareOptions) {
-  const allowedOrigins = new Set([
-    ...CLOUD_ORIGINS,
-    ...LOCAL_ORIGINS,
-    ...options.extraOrigins.map((origin) => origin.trim()).filter(Boolean),
-  ]);
+  const allowedOrigins = trustedWebOrigins(options.extraOrigins);
   const allowPreviewOrigins = options.internalEnvironment === 'preview';
 
   return cors({
@@ -75,6 +88,10 @@ export function createCorsMiddleware(options: CorsMiddlewareOptions) {
       // The retired read-only admin bypass. The API ignores it; it stays allowed
       // so an older SDK that still sends it passes its preflight.
       'X-Kortix-Admin-Bypass',
+      // A drive save sends the ETag it read back as `If-Match` (409 when the file
+      // changed since). `ETag` is exposed below, so without this the browser's
+      // preflight refuses every conditional save (KRTX-5752).
+      'If-Match',
     ],
     exposeHeaders: [
       'X-RateLimit-Limit',
@@ -87,6 +104,8 @@ export function createCorsMiddleware(options: CorsMiddlewareOptions) {
       'X-Audit-Capped',
       'X-Audit-Complete',
       'X-Audit-Next-Cursor',
+      // Cost-export callers need the cap to warn when a cross-origin CSV reaches it.
+      'X-Kortix-Row-Cap',
       // The sandbox proxy's failure attribution (`proxy-hop.ts`). It HAS to be
       // declared here and not only on the proxy's own response: this middleware
       // is mounted with `app.use('*', …)` on the same app the proxy is routed
@@ -108,6 +127,10 @@ export function createCorsMiddleware(options: CorsMiddlewareOptions) {
       // read could not be split from outside precisely because nothing exposed
       // this. See middleware/upstream-timing.ts.
       'Server-Timing',
+      // A streamed file preview reloads when the daemon's metadata ETag for
+      // the file changes (KRTX-5752). It is not CORS-safelisted, so the
+      // cross-origin HEAD that reads it would see null without this.
+      'ETag',
     ],
     credentials: true,
     maxAge: 600,

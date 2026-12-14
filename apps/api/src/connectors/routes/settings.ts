@@ -1,11 +1,14 @@
 /** Admin routes: sync, per-connector settings and policies, and project policies. */
 import { type OpenAPIHono, createRoute } from '@hono/zod-openapi';
 import type { Context } from 'hono';
-import { policySetNameError } from '@kortix/manifest-schema';
+import { agentOwnPolicySetName, policySetNameError } from '@kortix/manifest-schema';
 import { auth, errors, json } from '../../openapi';
-import { areValidConditions, isValidMatcher, normalizeConditions } from '../policy';
+import { HELD_CHANGE_RESPONSE } from '../../projects/surface';
+import { areValidConditions, isValidMatcher } from '@kortix/manifest-schema';
+import { normalizeConditions } from '../policy';
 import type { ConnectorRouterDeps, ProjectPolicyView } from '../router';
 import { POLICY_SET_TEMPLATES, isPolicySetTemplate, templatePolicies } from '../policy-templates';
+import { connectorAgentsView } from '../agent-rules-matrix';
 import {
   CrudOkSchema,
   OpaqueSchema,
@@ -16,13 +19,25 @@ import {
   SyncResultSchema,
   featureNotSupportedResponse,
 } from './shared';
+import { workspaceIdParam } from '../../shared/route-params';
+import { requestConfigWriter } from '../../middleware/config-writer';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { agentOfOwnSet, deleteAgentOwnPolicySet, setAgentOwnPolicies, upsertAgentOwnPolicySet } from '../agent-own-rules';
+import { assertAgentFileManager } from '../http-principal';
+import { loadRow } from '../manifest-mutation';
+import { actorOf } from '../../iam/actor';
+import { readableSync } from '../readable-sync';
+import { policySetInUseBody, readableRows, unreadAgentRefusal, unreadAgentsOf, unreadOwnSet } from '../unread-agents';
 
 export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: ConnectorRouterDeps): void {
   // ── Admin: re-materialize from kortix.yaml ───────────────────────────────
   app.openapi(
     createRoute({
       method: 'post',
-      path: '/projects/{projectId}/connectors/sync',
+      path: '/projects/{workspaceId}/connectors/sync',
+      operationId: 'connectors.sync',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: 'Re-materialize connectors from kortix.yaml',
       ...auth,
@@ -33,11 +48,11 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
       },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       const result = await deps.syncConnectors(projectId, admin.accountId);
-      return c.json(result);
+      return c.json(await readableSync(result, projectId, () => actorOf(c, admin.accountId)));
     },
   );
 
@@ -47,7 +62,10 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
   app.openapi(
     createRoute({
       method: 'put',
-      path: '/projects/{projectId}/connectors/{slug}/credential-mode',
+      path: '/projects/{workspaceId}/connectors/{slug}/credential-mode',
+      operationId: 'connectors.credential_mode.set',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: "Set a connector's credential mode (shared only — per_user was removed)",
       ...auth,
@@ -57,11 +75,12 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
       },
       responses: {
         200: json(CrudOkSchema, 'Mode updated'),
-        ...errors(400, 403, 404, 409, 501, 502),
+        ...HELD_CHANGE_RESPONSE,
+        ...errors(400, 403, 404, 409, 422, 501, 502, 503),
       },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const slug = c.req.param('slug');
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
@@ -85,10 +104,10 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
           400,
         );
       }
-      const result = await deps.setCredentialMode(projectId, admin.accountId, slug, mode);
+      const result = await deps.setCredentialMode(projectId, admin.accountId, slug, mode, requestConfigWriter(c, admin.accountId));
       return result.ok
         ? c.json({ ok: true, sync: result.sync })
-        : c.json({ error: result.error }, result.status as 400 | 409 | 502);
+        : c.json(result.body ?? { error: result.error }, result.status as 400 | 404 | 409 | 422 | 502 | 503);
     },
   );
 
@@ -96,7 +115,10 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
   app.openapi(
     createRoute({
       method: 'put',
-      path: '/projects/{projectId}/connectors/{slug}/authorization-strategy',
+      path: '/projects/{workspaceId}/connectors/{slug}/authorization-strategy',
+      operationId: 'connectors.authorization_strategy.set',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: "Set a connector's connection strategy",
       ...auth,
@@ -110,7 +132,7 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
       },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const slug = c.req.param('slug');
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
@@ -135,7 +157,10 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
   app.openapi(
     createRoute({
       method: 'put',
-      path: '/projects/{projectId}/connectors/{slug}/sensitive',
+      path: '/projects/{workspaceId}/connectors/{slug}/sensitive',
+      operationId: 'connectors.sensitive.set',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: "Toggle a connector's sensitive flag (gate reads too)",
       ...auth,
@@ -145,11 +170,12 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
       },
       responses: {
         200: json(CrudOkSchema, 'Sensitive flag updated'),
-        ...errors(400, 403, 404, 409, 501, 502),
+        ...HELD_CHANGE_RESPONSE,
+        ...errors(400, 403, 404, 409, 422, 501, 502, 503),
       },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const slug = c.req.param('slug');
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
@@ -163,10 +189,10 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
       if (typeof body?.sensitive !== 'boolean') {
         return c.json({ error: 'sensitive must be a boolean' }, 400);
       }
-      const result = await deps.setSensitive(projectId, admin.accountId, slug, body.sensitive);
+      const result = await deps.setSensitive(projectId, admin.accountId, slug, body.sensitive, requestConfigWriter(c, admin.accountId));
       return result.ok
         ? c.json({ ok: true, sync: result.sync })
-        : c.json({ error: result.error }, result.status as 400 | 409 | 502);
+        : c.json(result.body ?? { error: result.error }, result.status as 400 | 404 | 409 | 422 | 502 | 503);
     },
   );
 
@@ -174,7 +200,10 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
   app.openapi(
     createRoute({
       method: 'put',
-      path: '/projects/{projectId}/connectors/{slug}/name',
+      path: '/projects/{workspaceId}/connectors/{slug}/name',
+      operationId: 'connectors.name.set',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: 'Rename a connector (display label)',
       ...auth,
@@ -184,11 +213,12 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
       },
       responses: {
         200: json(CrudOkSchema, 'Renamed'),
-        ...errors(400, 403, 404, 409, 501, 502),
+        ...HELD_CHANGE_RESPONSE,
+        ...errors(400, 403, 404, 409, 422, 501, 502, 503),
       },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const slug = c.req.param('slug');
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
@@ -201,10 +231,10 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
       }
       const name = typeof body?.name === 'string' ? body.name : '';
       if (!name.trim()) return c.json({ error: '`name` is required' }, 400);
-      const result = await deps.setConnectorName(projectId, admin.accountId, slug, name);
+      const result = await deps.setConnectorName(projectId, admin.accountId, slug, name, requestConfigWriter(c, admin.accountId));
       return result.ok
         ? c.json({ ok: true, sync: result.sync })
-        : c.json({ error: result.error }, result.status as 400 | 409 | 502);
+        : c.json(result.body ?? { error: result.error }, result.status as 400 | 404 | 409 | 422 | 502 | 503);
     },
   );
 
@@ -212,7 +242,10 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
   app.openapi(
     createRoute({
       method: 'get',
-      path: '/projects/{projectId}/connectors/{slug}/policies',
+      path: '/projects/{workspaceId}/connectors/{slug}/policies',
+      operationId: 'connectors.policies.get',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: "Read a connector's tool-call policies (base rules, or one policy set's)",
       ...auth,
@@ -223,12 +256,19 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
       },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const slug = c.req.param('slug');
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       if (!deps.getConnectorPolicies)
         return featureNotSupportedResponse(c, 'connector_policies_read');
+      const own = await ownSetOf(c, projectId, c.req.query('policy_set'));
+      if (own && 'refused' in own) return c.json(own.refused.body, own.refused.status);
+      if (own) {
+        const result = await deps.getConnectorPolicies(projectId, slug, own.set);
+        if (!result) return c.json({ error: 'connector not found' }, 404);
+        return 'error' in result ? c.json(result, 404) : c.json(result);
+      }
       const policySet = policySetQueryOf(c);
       if (policySet && 'error' in policySet) return c.json(policySet, 400);
       const result = await deps.getConnectorPolicies(projectId, slug, policySet?.name ?? null);
@@ -242,7 +282,10 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
   app.openapi(
     createRoute({
       method: 'get',
-      path: '/projects/{projectId}/connectors/{slug}/config',
+      path: '/projects/{workspaceId}/connectors/{slug}/config',
+      operationId: 'connectors.config.get',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: "Read a connector's connection config (provider, url, auth, …)",
       ...auth,
@@ -253,7 +296,7 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
       },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const slug = c.req.param('slug');
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
@@ -268,7 +311,10 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
   app.openapi(
     createRoute({
       method: 'put',
-      path: '/projects/{projectId}/connectors/{slug}/policies',
+      path: '/projects/{workspaceId}/connectors/{slug}/policies',
+      operationId: 'connectors.policies.set',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: "Replace a connector's tool-call policies (base rules, or one policy set's)",
       ...auth,
@@ -279,11 +325,12 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
       },
       responses: {
         200: json(CrudOkSchema, 'Policies updated'),
-        ...errors(400, 403, 404, 409, 501, 502),
+        ...HELD_CHANGE_RESPONSE,
+        ...errors(400, 403, 404, 409, 422, 501, 502, 503),
       },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const slug = c.req.param('slug');
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
@@ -297,9 +344,12 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
       }
       const policies = Array.isArray(body?.policies) ? body.policies : null;
       if (!policies) return c.json({ error: '`policies` must be an array' }, 400);
+      const own = await ownSetOf(c, projectId, c.req.query('policy_set'));
+      if (own && 'refused' in own) return c.json(own.refused.body, own.refused.status);
+      if (own) return crudResponse(c, await setAgentOwnPolicies(projectId, admin.accountId, slug, own.agent, policies, requestConfigWriter(c, admin.accountId)));
       const policySet = policySetQueryOf(c);
       if (policySet && 'error' in policySet) return c.json(policySet, 400);
-      const result = await deps.setConnectorPolicies(projectId, admin.accountId, slug, policies, policySet?.name ?? null);
+      const result = await deps.setConnectorPolicies(projectId, admin.accountId, slug, policies, policySet?.name ?? null, requestConfigWriter(c, admin.accountId));
       return crudResponse(c, result);
     },
   );
@@ -313,34 +363,40 @@ function registerRulesReadModelRoutes(app: OpenAPIHono, deps: ConnectorRouterDep
   app.openapi(
     createRoute({
       method: 'get',
-      path: '/projects/{projectId}/connectors/{slug}/agents',
+      path: '/projects/{workspaceId}/connectors/{slug}/agents',
+      operationId: 'connectors.agents.list',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
-      summary: 'Every agent: may it use this connector, and under which rule set',
+      summary: 'Every agent: may it call this connector through an account it may use, and under which rule set',
       ...auth,
       request: { params: ProjectSlugParam },
       responses: { 200: json(OpaqueSchema, 'Agents of a connector'), ...errors(403, 404, 501) },
     }),
     async (c: Context) => {
-      const projectId = c.req.param('projectId')!;
+      const projectId = workspaceIdParam(c)!;
       const slug = c.req.param('slug')!;
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       if (!deps.getRulesMatrix) return featureNotSupportedResponse(c, 'connector_rules_matrix');
-      const matrix = await deps.getRulesMatrix(projectId);
+      const [every, unread] = await Promise.all([deps.getRulesMatrix(projectId), unreadAgentsOf(c, projectId, admin)]);
+      const matrix = every && readableRows(every, unread);
       const connector = matrix?.connectors.find((row) => row.slug === slug);
       if (!matrix || !connector) return c.json({ error: 'connector not found', code: 'connector_not_found' }, 404);
-      return c.json({
-        slug,
-        policy_sets: connector.policy_sets,
-        agents: matrix.agents.map(({ agent, cells }) => ({ agent, ...cells[slug]! })),
-      });
+      const granted = matrix.agents.filter(({ cells }) => cells[slug]?.granted).map(({ agent }) => agent);
+      const reach = deps.getConnectorAgentReach ? await deps.getConnectorAgentReach(projectId, slug, granted) : null;
+      const readable = reach && { ...reach, accounts: reach.accounts.map((account) => ({ ...account, allowed_agents: account.allowed_agents.filter((agent) => !unread(agent)) })) };
+      return c.json(connectorAgentsView(slug, matrix, readable));
     },
   );
 
   app.openapi(
     createRoute({
       method: 'get',
-      path: '/projects/{projectId}/rules-matrix',
+      path: '/projects/{workspaceId}/rules-matrix',
+      operationId: 'connectors.rules_matrix.get',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: 'Every connector × every agent: granted, and the rule set it runs under',
       ...auth,
@@ -348,13 +404,13 @@ function registerRulesReadModelRoutes(app: OpenAPIHono, deps: ConnectorRouterDep
       responses: { 200: json(OpaqueSchema, 'Rules matrix'), ...errors(403, 404, 501) },
     }),
     async (c: Context) => {
-      const projectId = c.req.param('projectId')!;
+      const projectId = workspaceIdParam(c)!;
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       if (!deps.getRulesMatrix) return featureNotSupportedResponse(c, 'connector_rules_matrix');
-      const matrix = await deps.getRulesMatrix(projectId);
+      const [matrix, unread] = await Promise.all([deps.getRulesMatrix(projectId), unreadAgentsOf(c, projectId, admin)]);
       if (!matrix) return c.json({ error: 'project not found' }, 404);
-      return c.json(matrix);
+      return c.json(readableRows(matrix, unread));
     },
   );
 }
@@ -368,13 +424,42 @@ function policySetQueryOf(c: Context): { name: string } | { error: string; code:
   return problem ? { error: problem, code: 'invalid_policy_set_name' } : { name };
 }
 
+/**
+ * With `path_access` on, a policy set route that names `@<agent>` reads or
+ * writes that agent's own set, inline in its file (Drive-style Access Plan
+ * A7.4, `agent-own-rules.ts`), after the gate of the agent's file
+ * (`assertAgentFileManager`): a person who does not see the agent gets 404,
+ * and the save decides between a save and a suggestion. Null: no `@` name, or
+ * the flag off (the route answers as before: one more read of the project row
+ * for an `@<agent>` name, the same answer).
+ */
+async function ownSetOf(
+  c: Context,
+  projectId: string,
+  name: string | undefined,
+): Promise<{ agent: string; set: string } | { refused: { status: 403 | 404; body: { error: string; code?: string } } } | null> {
+  // A name that is no agent name, or a key of Object.prototype (`@__proto__`), is null: the route refuses it as a set name.
+  const agent = agentOfOwnSet(name?.trim());
+  if (!agent) return null;
+  const row = await loadRow(projectId);
+  if (!row || !resolveFeatureFlag(row.metadata, 'path_access')) return null;
+  const gate = await assertAgentFileManager(c, projectId, agent);
+  if (!gate) return { refused: { status: 403, body: { error: 'forbidden' } } };
+  if (gate.level === 'none') return { refused: { status: 404, body: { error: `No agent "${agent}" in kortix.yaml.`, code: 'agent_not_found' } } };
+  // Its rules are lines of its file: a role that may write agents does not show one that is not shared with the
+  // caller, a disabled agent's included.
+  const refused = await unreadAgentRefusal(c, projectId, gate, agent);
+  if (refused) return { refused };
+  return { agent, set: agentOwnPolicySetName(agent) };
+}
+
 function crudResponse(
   c: Context,
   result: { ok: true; sync?: unknown } | { ok: false; error: string; status: number; body?: Record<string, unknown> },
   extra: Record<string, unknown> = {},
 ) {
   if (!result.ok) {
-    return c.json(result.body ?? { error: result.error }, result.status as 400 | 404 | 409 | 502);
+    return c.json(result.body ?? { error: result.error }, result.status as 400 | 404 | 409 | 422 | 502 | 503);
   }
   return c.json({ ok: true, sync: result.sync, ...extra }, 200);
 }
@@ -390,7 +475,10 @@ function registerConnectorPolicySetRoutes(app: OpenAPIHono, deps: ConnectorRoute
   app.openapi(
     createRoute({
       method: 'get',
-      path: '/projects/{projectId}/connectors/{slug}/policy-sets',
+      path: '/projects/{workspaceId}/connectors/{slug}/policy-sets',
+      operationId: 'connectors.policy_sets.list',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: "List a connector's policy sets, with their rules and the agents using each",
       ...auth,
@@ -401,21 +489,25 @@ function registerConnectorPolicySetRoutes(app: OpenAPIHono, deps: ConnectorRoute
       },
     }),
     async (c: Context) => {
-      const projectId = c.req.param('projectId')!;
+      const projectId = workspaceIdParam(c)!;
       const slug = c.req.param('slug')!;
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       if (!deps.listConnectorPolicySets) return featureNotSupportedResponse(c, 'connector_policy_sets');
-      const result = await deps.listConnectorPolicySets(projectId, slug);
+      const [result, unread] = await Promise.all([deps.listConnectorPolicySets(projectId, slug), unreadAgentsOf(c, projectId, admin)]);
       if (!result) return c.json({ error: 'connector not found', code: 'connector_not_found' }, 404);
-      return c.json(result);
+      const sets = result.sets.filter((set) => !unreadOwnSet(set.name, unread));
+      return c.json({ ...result, sets: sets.map((set) => ({ ...set, agents: set.agents.filter((agent) => !unread(agent)) })) });
     },
   );
 
   app.openapi(
     createRoute({
       method: 'put',
-      path: '/projects/{projectId}/connectors/{slug}/policy-sets/{name}',
+      path: '/projects/{workspaceId}/connectors/{slug}/policy-sets/{name}',
+      operationId: 'connectors.policy_sets.set',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: 'Create a policy set, or change its description',
       ...auth,
@@ -425,11 +517,12 @@ function registerConnectorPolicySetRoutes(app: OpenAPIHono, deps: ConnectorRoute
       },
       responses: {
         200: json(OpaqueSchema, 'Policy set saved'),
-        ...errors(400, 403, 404, 409, 501, 502),
+        ...HELD_CHANGE_RESPONSE,
+        ...errors(400, 403, 404, 409, 422, 501, 502, 503),
       },
     }),
     async (c: Context) => {
-      const projectId = c.req.param('projectId')!;
+      const projectId = workspaceIdParam(c)!;
       const slug = c.req.param('slug')!;
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
@@ -467,7 +560,11 @@ function registerConnectorPolicySetRoutes(app: OpenAPIHono, deps: ConnectorRoute
         );
         rules = templatePolicies(body.template, connector?.actions ?? [], connector?.provider);
       }
-      const result = await deps.upsertConnectorPolicySet(projectId, admin.accountId, slug, name, description, rules);
+      const own = await ownSetOf(c, projectId, name);
+      if (own && 'refused' in own) return c.json(own.refused.body, own.refused.status);
+      const result = own
+        ? await upsertAgentOwnPolicySet(projectId, admin.accountId, slug, own.agent, description, rules, requestConfigWriter(c, admin.accountId))
+        : await deps.upsertConnectorPolicySet(projectId, admin.accountId, slug, name, description, rules, requestConfigWriter(c, admin.accountId));
       return crudResponse(
         c,
         result,
@@ -481,7 +578,10 @@ function registerConnectorPolicySetRoutes(app: OpenAPIHono, deps: ConnectorRoute
   app.openapi(
     createRoute({
       method: 'put',
-      path: '/projects/{projectId}/connectors/{slug}/policy-sets/{name}/name',
+      path: '/projects/{workspaceId}/connectors/{slug}/policy-sets/{name}/name',
+      operationId: 'connectors.policy_sets.rename',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: 'Rename a policy set and every agent assignment of it, in one commit',
       ...auth,
@@ -491,11 +591,12 @@ function registerConnectorPolicySetRoutes(app: OpenAPIHono, deps: ConnectorRoute
       },
       responses: {
         200: json(OpaqueSchema, 'Policy set renamed'),
-        ...errors(400, 403, 404, 409, 501, 502),
+        ...HELD_CHANGE_RESPONSE,
+        ...errors(400, 403, 404, 409, 422, 501, 502, 503),
       },
     }),
     async (c: Context) => {
-      const projectId = c.req.param('projectId')!;
+      const projectId = workspaceIdParam(c)!;
       const slug = c.req.param('slug')!;
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
@@ -508,7 +609,7 @@ function registerConnectorPolicySetRoutes(app: OpenAPIHono, deps: ConnectorRoute
       }
       const to = typeof body?.name === 'string' ? body.name.trim() : '';
       if (!to) return c.json({ error: '`name` is required', code: 'invalid_policy_set_name' }, 400);
-      const result = await deps.renameConnectorPolicySet(projectId, admin.accountId, slug, c.req.param('name')!, to);
+      const result = await deps.renameConnectorPolicySet(projectId, admin.accountId, slug, c.req.param('name')!, to, requestConfigWriter(c, admin.accountId));
       return crudResponse(c, result);
     },
   );
@@ -516,23 +617,34 @@ function registerConnectorPolicySetRoutes(app: OpenAPIHono, deps: ConnectorRoute
   app.openapi(
     createRoute({
       method: 'delete',
-      path: '/projects/{projectId}/connectors/{slug}/policy-sets/{name}',
+      path: '/projects/{workspaceId}/connectors/{slug}/policy-sets/{name}',
+      operationId: 'connectors.policy_sets.delete',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: 'Delete a policy set (409 policy_set_in_use while an agent uses it)',
       ...auth,
       request: { params: ProjectSlugPolicySetParam },
       responses: {
         200: json(OpaqueSchema, 'Policy set deleted'),
-        ...errors(400, 403, 404, 409, 501, 502),
+        ...HELD_CHANGE_RESPONSE,
+        ...errors(400, 403, 404, 409, 422, 501, 502, 503),
       },
     }),
     async (c: Context) => {
-      const projectId = c.req.param('projectId')!;
+      const projectId = workspaceIdParam(c)!;
       const slug = c.req.param('slug')!;
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       if (!deps.deleteConnectorPolicySet) return featureNotSupportedResponse(c, 'connector_policy_sets');
-      const result = await deps.deleteConnectorPolicySet(projectId, admin.accountId, slug, c.req.param('name')!);
+      const own = await ownSetOf(c, projectId, c.req.param('name'));
+      if (own && 'refused' in own) return c.json(own.refused.body, own.refused.status);
+      const result = own
+        ? await deleteAgentOwnPolicySet(projectId, admin.accountId, slug, own.agent, requestConfigWriter(c, admin.accountId))
+        : await deps.deleteConnectorPolicySet(projectId, admin.accountId, slug, c.req.param('name')!, requestConfigWriter(c, admin.accountId));
+      if (!result.ok && result.body?.code === 'policy_set_in_use') {
+        return c.json(policySetInUseBody(result.body, c.req.param('name')!, await unreadAgentsOf(c, projectId, admin)), 409);
+      }
       return crudResponse(c, result);
     },
   );
@@ -543,7 +655,10 @@ export function registerProjectPolicyRoutes(app: OpenAPIHono, deps: ConnectorRou
   app.openapi(
     createRoute({
       method: 'get',
-      path: '/projects/{projectId}/policies',
+      path: '/projects/{workspaceId}/policies',
+      operationId: 'connectors.workspace_policies.get',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: 'Read project policies and default mode',
       ...auth,
@@ -554,7 +669,7 @@ export function registerProjectPolicyRoutes(app: OpenAPIHono, deps: ConnectorRou
       },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       if (!deps.getProjectPolicies) return featureNotSupportedResponse(c, 'project_policies_read');
@@ -568,7 +683,10 @@ export function registerProjectPolicyRoutes(app: OpenAPIHono, deps: ConnectorRou
   app.openapi(
     createRoute({
       method: 'put',
-      path: '/projects/{projectId}/policies',
+      path: '/projects/{workspaceId}/policies',
+      operationId: 'connectors.workspace_policies.set',
+      'x-kortix-action': 'project.connector.write',
+      'x-kortix-exposure': 'agent',
       tags: ['connector'],
       summary: 'Replace project policies and default mode',
       ...auth,
@@ -578,13 +696,14 @@ export function registerProjectPolicyRoutes(app: OpenAPIHono, deps: ConnectorRou
       },
       responses: {
         200: json(CrudOkSchema, 'Policies replaced'),
-        ...errors(400, 403, 409, 501, 502),
+        ...HELD_CHANGE_RESPONSE,
+        ...errors(400, 403, 404, 409, 422, 501, 502, 503),
       },
     }),
     // Manual parse kept: original does per-policy validation with indexed error
     // messages (`policy #N: ...`) and tolerates a partial/missing body.
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       if (!deps.setProjectPolicies) return featureNotSupportedResponse(c, 'project_policies_write');
@@ -640,10 +759,11 @@ export function registerProjectPolicyRoutes(app: OpenAPIHono, deps: ConnectorRou
         admin.accountId,
         policies,
         defaultMode,
+        requestConfigWriter(c, admin.accountId),
       );
       return result.ok
         ? c.json({ ok: true, sync: result.sync })
-        : c.json({ error: result.error }, result.status as 400 | 409 | 502);
+        : c.json(result.body ?? { error: result.error }, result.status as 400 | 404 | 409 | 422 | 502 | 503);
     },
   );
 }

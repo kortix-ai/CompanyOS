@@ -1,9 +1,12 @@
 'use client';
 
 import { attachmentMime } from '../../internal/lib/attachment-mime';
+import { appendDriveRefs, keptDriveRefs } from '../../internal/lib/project-preamble';
 import { AttachmentPreview } from './attachment-preview';
 import { getFileCategory } from '../../files/viewer/preview-policy';
 import { uiRoutes } from '../../lib/routes';
+import { triggerHref } from '../../internal/lib/capability-tab-routes';
+import { useTriggersPageOpen } from '../../internal/layout/project-settings-nav';
 import { MessageSenderAbove } from '../participants/session-participants';
 import { MessageAuthorLabel } from './message-author-label';
 import { MESSAGE_TEXT_CLASS, RowToolbar } from './message-row';
@@ -22,6 +25,8 @@ import {
 
 import { useTranslations } from '../../i18n';
 import {
+  channelPromptTail,
+  isChannelFileLabel,
   expandPastedContent,
   neutralizePastedTags,
   sanitizePromptUploadFilename,
@@ -34,13 +39,14 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   PencilSimpleIcon,
   AlarmIcon,
-  ChatsTeardropIcon,
   LightningIcon,
+  PhoneIcon,
 } from '@phosphor-icons/react';
 
 import { CopyButton } from '../../markdown/copy-button';
 import { HoverPrefetchLink } from '../../internal/components/hover-prefetch-link';
 import { Button } from '../../primitives/button';
+import { Callout } from '../../primitives/callout';
 import Hint from '../../primitives/hint';
 import { InlineMeta } from '../../primitives/inline-meta';
 import Loading from '../../primitives/loading';
@@ -81,6 +87,11 @@ import {
 } from '../thread/mention-segments';
 import { parseChannelMessage, slackConversationName, type ChannelMessageInfo } from './channel-message';
 import { SourceCard, SourcePill } from './source-pill';
+import { parseVoiceTurn, type VoiceTurnInfo } from './voice-turn';
+import { PeerMessageRow } from './peer-message-row';
+import { NoticeBatchGroup } from './notice-batch-group';
+import { parseNoticeBatch } from './subagent-notice';
+import { parsePeerMessagePrompt } from '@kortix/shared';
 import { useChannelBindings } from '../../internal/hooks/use-channel-bindings';
 import { useSessionIds } from '../../providers/session-ids';
 import { CHANNEL_BRAND_COLOR, ChannelBrandMark, channelPlatformLabel } from './channel-brand';
@@ -94,10 +105,6 @@ import {
   parseSystemNotifications,
   parseReminderPrompt,
   type ReminderPromptInfo,
-  parseRoomDigest,
-  parseRoomPrompt,
-  type RoomDigestInfo,
-  type RoomPromptInfo,
   parseTriggerEvent,
   type TriggerEventInfo,
   QUOTE_MARKER_RE,
@@ -138,7 +145,7 @@ function withContentKeys<T>(
  * Exported so `optimistic-turn.tsx` imports these instead of keeping its own
  * copy. It used to keep one, "matching this file" by comment only — the two
  * drifted on background shade once already (fixed), then drifted again on
- * padding/radius (`px-3 py-2.5 rounded-lg` vs `px-4.5 py-3.5 rounded-xl`),
+ * padding/radius (`px-3 py-2.5 rounded-xl` vs `px-4.5 py-3.5 rounded-2xl`),
  * which is a visible bubble-size jump the instant a sent message's optimistic
  * turn hands over to the real server turn. A shared constant makes that
  * handover a no-op instead of a maintenance promise.
@@ -152,15 +159,16 @@ export const BUBBLE_TEXT = cn(
 // `sidebar`, which most palettes set equal to the canvas (`pure-light` and
 // every generated light theme), so the bubble vanished into the page.
 export const BUBBLE_SURFACE = cn(
-  'bg-muted text-foreground flex max-w-full flex-col px-3.5 py-2.5 select-none rounded-lg',
+  'bg-muted text-foreground flex max-w-full flex-col px-3.5 py-2.5 select-none rounded-xl',
 );
 
 /**
  * Where a channel message came from, in the pill's hover card: the platform,
- * the channel or chat it was posted in, and who posted it. A Slack prompt
- * written before channel names were recorded carries a bare id (`C0DEV`); the
- * project's Slack bindings name it, read only while this card is open. A Teams
- * conversation id names nothing a person reads, so Teams shows no channel row.
+ * the channel or chat it was posted in (an email's subject, labelled Subject),
+ * and who posted it. A Slack prompt written before channel names were recorded
+ * carries a bare id (`C0DEV`); the project's Slack bindings name it, read only
+ * while this card is open. A Teams conversation id names nothing a person
+ * reads, so Teams shows no channel row.
  */
 export function ChannelOrigin({ info, platform }: { info: ChannelMessageInfo; platform: string }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
@@ -171,12 +179,13 @@ export function ChannelOrigin({ info, platform }: { info: ChannelMessageInfo; pl
     ? data?.bindings.find((b) => b.platform === 'slack' && b.channelId === info.context)
     : undefined;
   const channel = info.platform === 'Teams' ? '' : (binding && slackConversationName(binding)) || info.context;
+  const place = info.platform === 'Email' ? tI18nComplete('text68971283841a') : tI18nComplete('textce4683e7013a');
   return (
     <SourceCard
       mark={<ChannelBrandMark platform={info.platform} className="size-3.5 shrink-0" />}
       title={platform}
       rows={[
-        { label: tI18nComplete('textce4683e7013a'), value: channel },
+        { label: place, value: channel },
         { label: tI18nComplete('text218197693424'), value: info.userName },
       ]}
     />
@@ -185,16 +194,19 @@ export function ChannelOrigin({ info, platform }: { info: ChannelMessageInfo; pl
 
 /**
  * A message that arrived from a chat channel (Slack / Microsoft Teams /
- * Telegram): a source pill — mark, platform, sender — over the same bubble a
- * typed message gets. Every `@name` in the text (`@Kortix`, `@KortixDev`,
- * `@here`) is a `MentionChip`, the chip the composer draws, static because a
- * channel mention opens nothing here. Exported for `channel-message-card.test.tsx`.
+ * Telegram): a source pill — mark, platform, sender — over the files the
+ * sender sent (the strip a composer upload gets) and the same bubble a typed
+ * message gets. Every `@name` in the text (`@Kortix`, `@KortixDev`, `@here`)
+ * is a `MentionChip`, the chip the composer draws, static because a channel
+ * mention opens nothing here. Exported for `channel-message-card.test.tsx`.
  */
 export function ChannelMessage({
   info,
+  attachments = [],
   actions,
 }: {
   info: ChannelMessageInfo;
+  attachments?: NormalizedAttachment[];
   actions?: React.ReactNode;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
@@ -208,7 +220,8 @@ export function ChannelMessage({
         sender={info.userName}
         card={<ChannelOrigin info={info} platform={platform} />}
       />
-      {info.messageText && (
+      <MessageAttachments attachments={attachments} />
+      {info.messageText && !(attachments.length > 0 && isChannelFileLabel(info.messageText)) && (
         <div className={cn(BUBBLE_SURFACE, 'max-w-[80%]')}>
           <div className={BUBBLE_TEXT}>
             {buildMentionSegments({ text: info.messageText }).map((segment, i) =>
@@ -255,15 +268,48 @@ function PlatformPromptMessage({
 }
 
 /**
- * A reminder fire (`[REMINDER reminder.<id> …]`). The pill says Reminder and
- * whether it repeats; its card carries the id and a link to the project's
- * reminders for this session.
+ * A loop fire (`[REMINDER reminder.<id> …]`, the wire name). The pill says
+ * Loop and whether it repeats; its card carries the id and a Manage link to
+ * the loop's own row on the Triggers page (`?id=<reminder id>`).
  */
+/**
+ * A voice call's turn the voice answered itself (voice-turn.ts): the caller's words as their own bubble under a Call
+ * pill, and the voice's answer below it, as the agent's line, not the note the session keeps for the agent.
+ */
+function VoiceTurnMessage({ info, actions }: { info: VoiceTurnInfo; actions?: React.ReactNode }) {
+  const t = useTranslations('voiceCall');
+  return (
+    <div className="flex w-full flex-col gap-1.5" data-testid="voice-turn">
+      {info.user ? (
+        <PlatformPromptMessage
+          text={info.user}
+          actions={actions}
+          pill={
+            <SourcePill
+              mark={<PhoneIcon weight="fill" className="size-3 shrink-0" aria-hidden />}
+              source={t('call')}
+              sender={t('you')}
+              card={<SourceCard mark={<PhoneIcon weight="fill" className="size-3.5 shrink-0" aria-hidden />} title={t('title')} footer={<span className="text-muted-foreground">{t('turnNote')}</span>} />}
+            />
+          }
+        />
+      ) : null}
+      {info.said ? (
+        <p className="text-foreground max-w-[80%] self-start text-sm leading-relaxed text-pretty">
+          {info.user ? null : <PhoneIcon weight="fill" className="text-muted-foreground mr-1.5 inline size-3 align-[-1px]" aria-label={t('call')} />}
+          {info.said}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function ReminderMessage({ info, actions }: { info: ReminderPromptInfo; actions?: React.ReactNode }) {
   const t = useTranslations('reminders');
   const ids = useSessionIds();
-  const manageHref =
-    ids.projectId && ids.sessionId ? uiRoutes().customize(ids.projectId, `reminders?session=${ids.sessionId}`) : null;
+  // The loop's own row on the Triggers page, shown only to a caller that page lets in.
+  const canOpenTriggers = useTriggersPageOpen(ids.projectId ?? undefined);
+  const manageHref = ids.projectId && canOpenTriggers ? triggerHref(ids.projectId, info.id) : null;
   return (
     <PlatformPromptMessage
       data-testid="reminder-turn"
@@ -292,78 +338,6 @@ function ReminderMessage({ info, actions }: { info: ReminderPromptInfo; actions?
                   )}
                 </div>
               }
-            />
-          }
-        />
-      }
-    />
-  );
-}
-
-/**
- * A room message (`[room dev · #42 · from …]`, `[direct message · #3 · from …]`).
- * The pill names the room and the sender; the card carries the seq. The bubble
- * shows the message text only: the reply instructions in the footer are for
- * the agent, not the reader. The parsed text has no room id, so there is no link.
- */
-function RoomMessage({ info, actions }: { info: RoomPromptInfo; actions?: React.ReactNode }) {
-  const t = useTranslations('rooms');
-  const source = info.room;
-  const sender = info.senderKind === 'session' ? t('agentSender', { name: info.sender }) : info.sender;
-  return (
-    <PlatformPromptMessage
-      data-testid="room-turn"
-      data-room-seq={String(info.seq)}
-      text={info.text}
-      actions={actions}
-      pill={
-        <SourcePill
-          mark={<ChatsTeardropIcon className="size-3 shrink-0" aria-hidden />}
-          source={source}
-          sender={sender}
-          card={
-            <SourceCard
-              mark={<ChatsTeardropIcon className="size-3.5 shrink-0" aria-hidden />}
-              title={t('cardRoom', { name: source })}
-              rows={[
-                { label: t('cardFrom'), value: sender },
-                { label: t('cardMessage'), value: `#${info.seq}` },
-                { label: t('cardReplyTo'), value: info.replyTo ? `#${info.replyTo}` : null },
-              ]}
-            />
-          }
-        />
-      }
-    />
-  );
-}
-
-/**
- * A room digest: room traffic not addressed to this agent, batched into one
- * turn. The pill names the room and the count; the bubble lists each message's
- * sender and first line.
- */
-function RoomDigestMessage({ info, actions }: { info: RoomDigestInfo; actions?: React.ReactNode }) {
-  const t = useTranslations('rooms');
-  const range = info.fromSeq === info.toSeq ? `#${info.toSeq}` : `#${info.fromSeq}–#${info.toSeq}`;
-  const count = t('digestCount', { count: info.count });
-  const lines = info.lines.map((line) => `#${line.seq} ${line.sender}: ${line.text}`);
-  if (info.more) lines.push(t('digestMore', { count: info.more }));
-  return (
-    <PlatformPromptMessage
-      data-testid="room-digest-turn"
-      text={lines.join('\n')}
-      actions={actions}
-      pill={
-        <SourcePill
-          mark={<ChatsTeardropIcon className="size-3 shrink-0" aria-hidden />}
-          source={info.room}
-          sender={count}
-          card={
-            <SourceCard
-              mark={<ChatsTeardropIcon className="size-3.5 shrink-0" aria-hidden />}
-              title={t('cardRoom', { name: info.room })}
-              rows={[{ label: t('cardMessage'), value: range }]}
             />
           }
         />
@@ -818,11 +792,14 @@ function StoredAttachmentFile({ file }: { file: NormalizedAttachment }) {
   const download = async () => {
     if (downloading) return;
     setDownloading(true);
+    let objectUrl: string | null = null;
+    let revokeScheduled = false;
     try {
       const stored = isSessionAttachmentRef(file.src);
-      const url = stored
-        ? URL.createObjectURL(await fetchSessionAttachment(file.src!))
-        : sentAttachmentPreview(file.id);
+      if (stored) {
+        objectUrl = URL.createObjectURL(await fetchSessionAttachment(file.src!));
+      }
+      const url = objectUrl ?? sentAttachmentPreview(file.id);
       if (!url) return;
       const link = document.createElement('a');
       link.href = url;
@@ -830,8 +807,13 @@ function StoredAttachmentFile({ file }: { file: NormalizedAttachment }) {
       document.body.appendChild(link);
       link.click();
       link.remove();
-      if (stored) setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      if (objectUrl) {
+        const toRevoke = objectUrl;
+        revokeScheduled = true;
+        setTimeout(() => URL.revokeObjectURL(toRevoke), 30_000);
+      }
     } catch (error) {
+      if (objectUrl && !revokeScheduled) URL.revokeObjectURL(objectUrl);
       errorToast(error instanceof Error ? error.message : tI18nComplete('text7f755292bf51'));
     } finally {
       setDownloading(false);
@@ -971,7 +953,7 @@ export function MessageAttachments({
         </p>
       )}
       {failed?.onRetry && (
-        <Button type="button" variant="ghost" size="xs" onClick={failed.onRetry}>
+        <Button type="button" variant="ghost" onClick={failed.onRetry}>
           {tI18nComplete('text942087cc2d41')}
         </Button>
       )}
@@ -1032,9 +1014,9 @@ export function QuotedMessageBody({
       {pieces.map((piece, position) => {
         if (piece.kind === 'quote') {
           return (
-            <blockquote key={`quote-${piece.index}`} className="border-border border-l-2 pl-2.5">
-              <p className="text-muted-foreground line-clamp-2 text-sm leading-5">{piece.text}</p>
-            </blockquote>
+            <Callout key={`quote-${piece.index}`} variant="secondary" role={undefined} className="pl-2.5">
+              <blockquote className="text-muted-foreground line-clamp-2 text-sm leading-5">{piece.text}</blockquote>
+            </Callout>
           );
         }
         // Two text runs are never adjacent — a quote always separates them —
@@ -1181,7 +1163,7 @@ export function UserMessageBubble({
         BUBBLE_SURFACE,
         'relative overflow-hidden',
         // 4px: `--radius` (10) minus 6, the corner under the sender's avatar.
-        tail && 'rounded-tr-[calc(var(--radius)-6px)]',
+        tail && 'rounded-tr-sm',
         fullWidth ? 'w-full' : 'w-fit',
       )}
     >
@@ -1192,6 +1174,8 @@ export function UserMessageBubble({
           <div
             ref={textRef}
             id={textId}
+            // What the person wrote: a session replay hides it even where it matches our labels.
+            data-replay-content=""
             className={cn(
               'max-w-full min-w-0',
               !quoted && BUBBLE_TEXT,
@@ -1221,7 +1205,7 @@ export function UserMessageBubble({
           aria-expanded={expanded}
           aria-controls={textId}
           onClick={onToggle}
-          className="text-muted-foreground hover:text-foreground hit-area-x-2  hit-area-r-20 hit-area-y-2 focus-visible:ring-ring mt-1.5 self-start rounded-sm text-xs font-medium transition-colors duration-(--duration-normal) focus-visible:ring-2 focus-visible:outline-none print:hidden"
+          className="text-muted-foreground hover:text-foreground hit-area-x-2  hit-area-r-20 hit-area-y-2 focus-visible:ring-ring mt-1.5 self-start rounded-md text-xs font-medium transition-colors duration-(--duration-normal) focus-visible:ring-2 focus-visible:outline-none print:hidden"
         >
           {expanded ? tI18nComplete.raw('text94ea9b1d33a0') : tI18nComplete.raw('textf5c9bd131486')}
         </button>
@@ -1264,7 +1248,13 @@ export function UserMessageActions({
   rewindDisabled,
   deliveryStatus,
   toolbar = false,
+  lead,
+  trail,
 }: {
+  /** In a row's toolbar: the host's actions before the row's own (the quick reactions). */
+  lead?: React.ReactNode;
+  /** In a row's toolbar: the host's actions after the row's own (copy the thread's link, More). */
+  trail?: React.ReactNode;
   /**
    * A message row (`TranscriptRowsContext`): the row's header shows the time,
    * so the buttons float in its toolbar and only the delivery status stays in
@@ -1294,7 +1284,7 @@ export function UserMessageActions({
   const hasMeta = timestamp !== null;
 
   // Nothing to say and nothing to do — don't leave an empty row behind.
-  if (!hasMeta && !copyText && !deliveryStatus) return null;
+  if (!hasMeta && !copyText && !deliveryStatus && !lead && !trail) return null;
 
   const buttons = copyText ? (
     <div className="flex shrink-0 items-center gap-0.5">
@@ -1303,14 +1293,14 @@ export function UserMessageActions({
           <Button
             type="button"
             variant="ghost"
-            size={toolbar ? 'icon-sm' : 'icon-xs'}
+            size="icon"
             // 24px visible, 40px target — grown with a pseudo-element so the
             // dense action row keeps its rhythm.
             className={toolbar ? undefined : 'hit-area-2'}
             aria-label={tI18nComplete.raw('text673d6a594efa')}
             onClick={() => onRewind?.(messageId as string, rewindPromptText ?? '')}
           >
-            <PencilSimpleIcon weight="regular" className={cn('text-foreground', toolbar ? 'size-3.5' : 'size-4')} />
+            <PencilSimpleIcon weight="regular" className="text-foreground size-4" />
           </Button>
         </Hint>
       )}
@@ -1318,8 +1308,8 @@ export function UserMessageActions({
       <CopyButton
         code={copyText}
         size={toolbar ? 'md' : 'sm'}
-        // In a row's toolbar every glyph is 14px (`size-3.5`), the channel row's too.
-        className={toolbar ? 'focus-visible:ring-ring focus-visible:ring-2 [&_svg]:size-3.5!' : undefined}
+        // In a row's toolbar every glyph is 16px, the channel row's too.
+        className={toolbar ? 'focus-visible:ring-ring focus-visible:ring-2' : undefined}
         hintSide="top"
         label={tI18nComplete.raw('texte21f935f11d7')}
       />
@@ -1330,7 +1320,13 @@ export function UserMessageActions({
     return (
       <>
         {deliveryStatus}
-        {buttons ? <RowToolbar>{buttons}</RowToolbar> : null}
+        {buttons || lead || trail ? (
+          <RowToolbar>
+            {lead}
+            {buttons}
+            {trail}
+          </RowToolbar>
+        ) : null}
       </>
     );
   }
@@ -1501,12 +1497,11 @@ export function UserMessageEditor({
         )}
       />
       <div className="flex items-center justify-end gap-2">
-        <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={onCancel}>
+        <Button type="button" variant="secondary" disabled={pending} onClick={onCancel}>
           {tI18nComplete.raw('text19766ed6ccb2')}
         </Button>
         <Button
           type="button"
-          size="sm"
           disabled={!canSend}
           onClick={() => canSend && onSend(draft, kept)}
         >
@@ -1559,7 +1554,10 @@ export function UserMessage({
   uploadStatus,
   pendingText,
   onOpenPastedContent,
+  rowActions,
 }: {
+  /** A channel thread's extra toolbar actions for this message, given its text (`TranscriptRows.messageActions`). */
+  rowActions?: (text: string) => { lead?: React.ReactNode; trail?: React.ReactNode } | undefined;
   /** The user message, as a session-log record. */
   message: SessionLogMessage;
   /** Who wrote this message, from the server's prompt record. */
@@ -1632,7 +1630,7 @@ export function UserMessage({
     () => parseProjectReferences(textAfterFiles),
     [textAfterFiles],
   );
-  const { cleanText: textAfterFileMentions, files: fileMentionRefs } = useMemo(
+  const { cleanText: textAfterFileMentions, files: fileMentionRefs, drives: driveMentionRefs } = useMemo(
     () => parseFileMentionReferences(textAfterProjects),
     [textAfterProjects],
   );
@@ -1750,6 +1748,15 @@ export function UserMessage({
   // scaffolds these prompts with ids and turn instructions the person never
   // typed, so the card shows only the platform, the sender, and their words.
   const channelMessageInfo = useMemo(() => parseChannelMessage(rawText), [rawText]);
+  // Its files: the `<file>` tags Kortix wrote after the sender's text, and nothing else. A tag the sender
+  // typed is text; the image block pi records for a tag repeats it, and names no path when the sender typed one.
+  const channelAttachments = useMemo(
+    () =>
+      channelMessageInfo
+        ? normalizeAttachments([], parseFileReferences(channelPromptTail(rawText, channelMessageInfo.platform)).files)
+        : [],
+    [channelMessageInfo, rawText],
+  );
 
   // Detect trigger_event in user message
   const triggerEventInfo = useMemo(() => parseTriggerEvent(rawText), [rawText]);
@@ -1757,10 +1764,16 @@ export function UserMessage({
   // A reminder fire: platform-written `[REMINDER …]` header + the reminder text.
   const reminderInfo = useMemo(() => parseReminderPrompt(rawText), [rawText]);
 
-  // A room message (flag `agent_rooms`): `[room <name> · #<seq> · from …]` or `[direct message · …]`.
-  const roomInfo = useMemo(() => parseRoomPrompt(rawText), [rawText]);
-  // A batched digest of room traffic: `[room <name> · #a–#b · N new messages]`.
-  const roomDigestInfo = useMemo(() => parseRoomDigest(rawText), [rawText]);
+  // A voice call's turn the voice answered itself (its note in the session: voice-turn.ts).
+  const voiceTurnInfo = useMemo(() => (message.origin === 'automation' || message.origin === 'steer' || message.origin === 'prompt' || !message.origin ? parseVoiceTurn(rawText) : null), [message.origin, rawText]);
+  // A message from another Kortix session (`send_message`): `[message from reviewer · session 3f2a1b9c · #m_1]`.
+  const peerInfo = useMemo(() => parsePeerMessagePrompt(rawText), [rawText]);
+  // Several notices in one prompt (`session-notice-batch.ts`), whatever the first one is: a peer
+  // idle notice first must not read as one peer message with the rest of the batch inside it.
+  const noticeBatch = useMemo(() => {
+    const batch = parseNoticeBatch(rawText);
+    return batch && batch.length > 1 ? batch : null;
+  }, [rawText]);
 
   // `messageCreatedAt`'s rule on the record's ISO time: a missing or non-positive time is no time.
   const createdAt = Date.parse(message.created_at);
@@ -1772,9 +1785,12 @@ export function UserMessage({
   // a read-only turn shows no controls. The row itself still renders, because
   // the timestamp is meta, not a control, and should not vanish with them.
   const rows = useContext(TranscriptRowsContext) !== null;
+  const extra = rows ? rowActions?.(copyText) : undefined;
   const actions = (
     <UserMessageActions
       toolbar={rows}
+      lead={extra?.lead}
+      trail={extra?.trail}
       timestamp={Number.isFinite(createdAt) && createdAt > 0 ? createdAt : null}
       copyText={copyText && onRewind ? copyText : undefined}
       messageId={message.message_id}
@@ -1833,6 +1849,7 @@ export function UserMessage({
   }, [effectiveCommandInfo, message.blocks]);
 
   const sessionTitles = useMemo(() => sessionRefs.map((s) => s.title), [sessionRefs]);
+  const driveNames = useMemo(() => driveMentionRefs.map((d) => d.name), [driveMentionRefs]);
 
   // Build highlighted text segments — see `../thread/mention-segments.ts`. The walk
   // used to live inline here and in `optimistic-turn.tsx`, and the two copies
@@ -1844,10 +1861,11 @@ export function UserMessage({
           text: bodyText,
           sourceRefs,
           sessionTitles,
+          driveNames,
           agentNames,
         }),
       ),
-    [bodyText, sourceRefs, sessionTitles, agentNames],
+    [bodyText, sourceRefs, sessionTitles, driveNames, agentNames],
   );
 
   /**
@@ -1886,7 +1904,7 @@ export function UserMessage({
   const shallowNavigate = useUiShallowNavigate();
 
   const openSessionMention = (raw: string) => {
-    // `/projects/<id>/sessions/<id>`, not `/sessions/<id>`. The latter is not a
+    // `/workspaces/<id>/sessions/<id>`, not `/sessions/<id>`. The latter is not a
     // route — the tab stays mounted so the click looks fine, but the URL it
     // writes into history 404s on reload or Back. See `session-href.ts`.
     // Direct session ID (ses_...) — navigate without title lookup
@@ -1946,6 +1964,9 @@ export function UserMessage({
         // Static: an agent is named, not navigable. Same surface,
         // no press affordance it cannot honour.
         <MentionChip key={seg.key} kind="agent" label={seg.text.replace(/^@/, '')} />
+      ) : seg.type === 'drive' ? (
+        // Static: the file itself is in the attachment strip.
+        <MentionChip key={seg.key} kind="drive" label={seg.text.replace(/^@/, '')} />
       ) : (
         <span key={seg.key}>{seg.text}</span>
       ),
@@ -1953,7 +1974,7 @@ export function UserMessage({
 
   const renderRunSegments = (runText: string) =>
     renderSegments(
-      keyMentionSegments(buildMentionSegments({ text: runText, sessionTitles, agentNames })),
+      keyMentionSegments(buildMentionSegments({ text: runText, sessionTitles, driveNames, agentNames })),
     );
 
   /** One text run of a quoted body. The run holding `COMMAND_SLOT` draws the
@@ -1983,26 +2004,37 @@ export function UserMessage({
         attachments={allAttachments}
         pending={editPending}
         onCancel={onEditCancel}
-        onSend={(text, kept) => onEditSend(message.message_id, text, kept)}
+        onSend={(text, kept) =>
+          onEditSend(
+            message.message_id,
+            // The inline editor holds plain text: the Drive refs of the chips and files it kept go again.
+            appendDriveRefs(text, keptDriveRefs(text, driveMentionRefs, kept.map((file) => file.filename))),
+            kept,
+          )
+        }
       />
     );
   }
 
   // Channel messages (Slack / Microsoft Teams / Telegram): a branded card with the sender
   if (channelMessageInfo) {
-    return <ChannelMessage info={channelMessageInfo} actions={actions} />;
+    return <ChannelMessage info={channelMessageInfo} attachments={channelAttachments} actions={actions} />;
+  }
+
+  if (voiceTurnInfo) {
+    return <VoiceTurnMessage info={voiceTurnInfo} actions={actions} />;
   }
 
   if (reminderInfo) {
     return <ReminderMessage info={reminderInfo} actions={actions} />;
   }
 
-  if (roomInfo) {
-    return <RoomMessage info={roomInfo} actions={actions} />;
+  if (noticeBatch) {
+    return <NoticeBatchGroup items={noticeBatch} actions={actions} />;
   }
 
-  if (roomDigestInfo) {
-    return <RoomDigestMessage info={roomDigestInfo} actions={actions} />;
+  if (peerInfo) {
+    return <PeerMessageRow info={peerInfo} actions={actions} />;
   }
 
   if (triggerEventInfo) {
@@ -2097,9 +2129,12 @@ export function UserMessage({
           the bubble used to render anyway — a padded surface with nothing in
           it, hanging under the attachments. The attachments ARE the message. */}
       {(bodyText || quotedPieces || effectiveCommandInfo) && (
-        <MessageSenderAbove sender={showAuthor && author?.kind === 'member' ? author : null}>
+        <MessageSenderAbove
+          sender={showAuthor && author?.kind === 'member' ? author : null}
+          reserve={showAuthor && !author}
+        >
           <UserMessageBubble
-            tail={showAuthor && author?.kind === 'member'}
+            tail={showAuthor && author?.kind !== 'session'}
             canExpand={canExpand}
             expanded={expanded}
             onToggle={() => setExpanded(!expanded)}

@@ -8,14 +8,24 @@ defaultProjectInstall: true
 
 Build fullstack web applications using an opinionated pre-wired template: Express + Vite + React + Tailwind CSS + shadcn/ui + Drizzle ORM.
 
+Load the `kortix-design` skill before you write UI. It owns every visual choice: tokens, type, color, states, motion, the slop sweep and the screenshot check. This skill owns the template and the build.
+
 ## Getting Started
 
-Copy the template into its own App folder (`apps/<name>/` by default; one
-folder per App), then install dependencies:
+Copy the template into its own App folder (one folder per App), then install
+dependencies in the build folder. `kortix apps source <name>` prints the source
+folder you edit; `kortix apps stage <name>` prints the folder you install and
+build in (the same folder, or a copy outside the checkout when the source is
+in the workspace's project folder). Run both from the checkout (`/workspace`):
+the stage folder holds no `kortix.yaml`. If either command fails, stop and
+report its message: never use `apps/<name>` in the checkout instead
+(`kortix-apps` skill, "Where the code lives").
 
 ```bash
-cp -r skills/webapp/template/ apps/<name>/
-cd apps/<name>
+SRC=$(kortix apps source <name>)
+mkdir -p "$SRC" && cp -r skills/webapp/template/. "$SRC"/
+BUILD=$(kortix apps stage <name>)      # after each edit in $SRC: BUILD=$(cd /workspace && kortix apps stage <name>)
+cd "$BUILD"
 npm install
 ```
 
@@ -164,6 +174,22 @@ If the subject gives no clear color signal and the user provided no direction af
     - The dynamic identifier can be any unique value (database ID, index, key) as long as it's unique within that group
   - Keep test IDs stable and descriptive of the element's purpose rather than its appearance or implementation details.
 
+## Components: shadcn/ui on Base UI
+
+The components in `client/src/components/ui/` are shadcn/ui on Base UI (`@base-ui/react`), not Radix. Their names, variants and look are shadcn's. Never install `@radix-ui/*`, `radix-ui`, `cmdk` or `vaul`. Do not run `npx shadcn add`: every component is already in the template, and the registry ships Tailwind v4 classes this v3 template cannot use. To add a component, write it on Base UI in the same style as the existing files.
+
+What differs from older shadcn examples:
+
+- **`render` replaces `asChild`.** Pass the element to render as `render`; its children stay where they are.
+  - `<DialogTrigger render={<Button variant="outline" />}>Edit</DialogTrigger>`
+  - `<SidebarMenuButton render={<Link href="/tasks" />}>Tasks</SidebarMenuButton>`
+  - `<Button render={<a href="/docs" />} nativeButton={false}>Docs</Button>`: a `Button` that renders a non-button element also needs `nativeButton={false}`.
+- **Menu items use `onClick`**, not `onSelect` (`DropdownMenuItem`, `ContextMenuItem`, `MenubarItem`). `CommandItem` keeps `onSelect`.
+- **`Accordion` and `ToggleGroup` take arrays.** `defaultValue={["item-1"]}`; add `multiple` to allow more than one open or pressed item.
+- **`Select`** shows the selected `SelectItem`'s text in `<SelectValue placeholder="…" />`. When the items are built outside the `<Select>` tree, pass `items={[{ value, label }]}` to `Select` as well.
+- **State styling uses Base UI attributes.** Write `data-[open]:`, `data-[checked]:`, `data-[active]:` (tabs), `data-[pressed]:` (toggles), `data-[highlighted]:` (menu rows), `data-[popup-open]:` (a trigger whose menu is open). There is no `data-[state=…]` on these components.
+- **Toasts:** `toast({ title, description, variant, action })` from `@/hooks/use-toast` works anywhere; `<Toaster />` in `App.tsx` renders them.
+
 ## Styling and Theming
 
 - Uses Tailwind CSS v3. Use `@tailwind base; @tailwind components; @tailwind utilities;` directives in CSS. Do NOT use `@import "tailwindcss"` or `@theme` syntax — those are v4 and will crash the dev server.
@@ -202,7 +228,7 @@ Read `skills/website-building/shared/12-playwright-interactive.md` for testing a
 Build the frontend and deploy the static output:
 
 ```bash
-cd apps/<name>
+BUILD=$(cd /workspace && kortix apps stage <name>) && cd "$BUILD"
 npm run build
 ```
 
@@ -221,12 +247,18 @@ Keep API paths and environment assumptions explicit so local verification works 
 **On Kortix (when `kortix apps ls` exits `0`):** deploy with the `kortix-apps`
 system skill (`kortix system-skills get kortix-apps`), only after the user asks
 to publish.
+Give the app its own icon first: draw `client/public/favicon.svg` and change
+the template's `/favicon.png` link in `client/index.html` to it (`kortix-apps`
+references/web-static.md, "Icon"). Kortix shows it beside the App's name.
 
-- Static-only app: `npm run build` in `apps/<name>`, then
-  `kortix apps deploy apps/<name>/dist/public --type static --spa`. No machine, no
-  compute cost.
+- Static-only app: `BUILD=$(cd /workspace && kortix apps stage <name>)`,
+  `(cd "$BUILD" && npm run build)`, then, from the checkout,
+  `kortix apps deploy "$BUILD/dist/public" --type static --spa`
+  (add `--manifest-app <name>` once `kortix.yaml` declares the App). Never run
+  `stage` between the build and the deploy: it replaces the build output.
+  No machine, no compute cost.
 - App with the Express backend: a server App. Add a Dockerfile that builds
-  the app, then deploy `apps/<name>` with `--type dockerfile --on-demand
+  the app, then deploy `"$(cd /workspace && kortix apps stage <name>)"` with `--type dockerfile --on-demand
   --command '["node","dist/index.cjs"]' --port 5000`. In-memory storage is lost whenever the App stops (an on-demand
   App stops after 5 idle minutes) and on every new deployment. Say so before
   you publish.

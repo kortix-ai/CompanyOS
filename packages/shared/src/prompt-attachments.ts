@@ -1,4 +1,5 @@
 export const MAX_PROMPT_UPLOAD_FILENAME_BYTES = 255 - 40;
+export const PROMPT_PARTS_MAX_BYTES = 12 * 1024 * 1024;
 export const MAX_PROMPT_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 export const MAX_PROMPT_ATTACHMENTS_BYTES = 100 * 1024 * 1024;
 export const MAX_PROMPT_ATTACHMENT_FILES = 20;
@@ -20,17 +21,17 @@ export interface PromptFileReference {
 /**
  * The attachment MIME types a model accepts INLINE, as base64 in the prompt.
  *
- * An allowlist, not `image/*`. OpenCode decodes every `image/` part as a
- * raster before it writes the message; a type it cannot decode throws
- * `ImageDecodeError` inside `prompt_async`, and OpenCode then persists NO
- * message — the prompt text and every sibling attachment vanish with it. The
- * inbox meanwhile records `delivered`, because `prompt_async` answers 204 for
- * *accepted*, not *processed*. One undecodable file therefore deletes the
- * whole turn, silently, on both ends.
+ * An allowlist, not `image/*`. OpenCode decoded every `image/` part as a
+ * raster before it wrote the message; a type it could not decode threw
+ * `ImageDecodeError` inside `prompt_async`, and OpenCode then persisted NO
+ * message — the prompt text and every sibling attachment vanished with it. The
+ * inbox meanwhile recorded `delivered`, because `prompt_async` answers 204 for
+ * *accepted*, not *processed*. One undecodable file deleted the whole turn,
+ * silently, on both ends.
  *
  * `image/svg+xml`, `image/bmp`, `image/x-icon`, `image/heic` and `image/heif`
- * are all in the composer's upload allowlist (`constants/upload-limits.ts`)
- * and none of them are decodable here. They are not "unsupported": everything
+ * are all accepted uploads (the upload type policy, `./upload-types`) and none
+ * of them are decodable here. They are not "unsupported": everything
  * outside this list is materialized into `/workspace/uploads/...` and handed
  * to the agent as a `<file>` reference, which for an SVG (XML text the agent
  * can read directly) is the better of the two paths anyway.

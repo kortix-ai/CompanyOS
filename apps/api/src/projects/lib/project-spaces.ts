@@ -1,7 +1,7 @@
 /**
  * Project spaces: channels (product word "Channel") and a member's DMs with one
  * agent, one table `kortix.project_spaces`. A thread is a `project_sessions` row
- * whose `space_id` points here. Behind the `project_channels` flag; the routes
+ * whose `space_id` points here. Behind the `chat` flag; the routes
  * live in `routes/project-spaces.ts`.
  *
  * Only `ensureDefaultSpace` ever sets `is_default`. Channel slugs are unique per
@@ -14,20 +14,23 @@
  * takes the caller's `SpaceAccess`, and a channel the caller may not see reads
  * as not found. A taken slug's 409 never names a hidden channel.
  */
-import type { PrivateChannelSummary, Space, SpaceCreateInput, SpaceUpdateInput } from '@kortix/api-contract';
-import { projectSessions, projectSpaceLinks, projectSpaceMembers, projectSpaces } from '@kortix/db';
+import { SPACE_TAB_KINDS, type PrivateChannelSummary, type Space, type SpaceCreateInput, type SpaceTab, type SpaceUpdateInput } from '@kortix/api-contract';
+import { projectSessions, projectSpaceLinks, projectSpaceMembers, projectSpaces, type ProjectSpaceTabRecord } from '@kortix/db';
 import { spaceSlug } from '@kortix/shared';
 import { type SQL, and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { probeLinkEmbeddable } from '../../apps/external';
+import { config } from '../../config';
 import { logger } from '../../lib/logger';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { db } from '../../shared/db';
 import { recordAuditEvent } from '../../shared/audit';
 import { loadProjectRosterIds } from './project-access-view';
 import { uniqueViolationConstraint } from '../../shared/postgres-errors';
-import { insertSpaceMembers, memberDisplayName, nonProjectMembers } from './project-space-members';
+import { insertSpaceMembers, isSpaceMember, memberDisplayName, nonProjectMembers } from './project-space-members';
 import { resolveUserIdentities } from './user-identity';
 import { bustSpaceAccess, canSeeSpace, type SpaceAccess } from '../../shared/space-access';
 import { normalizeString } from './serializers';
+import { errorMessage } from '../../shared/error-message';
 
 // Lazy: the drives service stays off the static import graph of every session
 // create, trigger and member offboard that reaches this module.
@@ -58,7 +61,13 @@ export const FIRST_PROMPT_MAX_CHARS = 500;
  * session-bound token) may edit every channel. `access` decides which private
  * channels exist for them.
  */
-export type SpaceViewer = { userId: string; manager: boolean; access: SpaceAccess };
+/**
+ * `overseesPrivate`: a manager who may act on a private channel they are not in
+ * (rename, archive, its people). Only with the account's session oversight
+ * (`hasAccountSessionOversight`, an owner's Security setting); without it such
+ * a channel does not exist for them, as for every other non-member.
+ */
+export type SpaceViewer = { userId: string; manager: boolean; overseesPrivate: boolean; access: SpaceAccess };
 
 /** A channel is edited by its creator or a project manager, the rule a channel link's delete follows. A DM is never edited. */
 function canEditSpace(row: SpaceRow, viewer: SpaceViewer): boolean {
@@ -79,10 +88,26 @@ export function serializeSpace(row: SpaceRow, viewer: SpaceViewer, isMember: boo
     created_at: row.createdAt.toISOString(),
     updated_at: row.updatedAt.toISOString(),
     can_edit: canEditSpace(row, viewer),
-    agents: row.agents,
+    // Deprecated: a channel no longer has agents (any agent can be called anyway). Always empty.
+    agents: [],
     is_member: row.kind === 'dm' || row.isDefault || isMember,
     visibility: row.visibility,
+    tabs: serializeTabs(row.tabs),
   };
+}
+
+/**
+ * The stored tabs as the contract shapes them. A row of a kind that no longer
+ * exists (`threads`, `memory`, before 2026-11-04) or without a ref is dropped
+ * here, on read: no migration rewrites the stored jsonb, and the next write
+ * stores the list without it.
+ */
+export function serializeTabs(tabs: SpaceRow['tabs'] | null | undefined): SpaceTab[] {
+  return (tabs ?? []).flatMap((tab): SpaceTab[] => {
+    if (!(SPACE_TAB_KINDS as readonly string[]).includes(tab.kind) || !tab.ref) return [];
+    const kind = tab.kind as SpaceTab['kind'];
+    return [{ id: tab.id, title: tab.title, kind, ref: tab.ref, ...(kind === 'link' ? { embeddable: tab.embeddable === true } : {}) }];
+  });
 }
 
 async function findDefaultSpace(projectId: string): Promise<SpaceRow | null> {
@@ -113,7 +138,7 @@ async function ensureDefaultSpaceCreated(projectId: string, accountId: string): 
  * The project's `#general`, created on first call. Idempotent under
  * concurrency. The call that creates it also files every session that is in
  * no space into it, so every path that needs `#general` (the toggle effect, a
- * channel list, a session create, a warm claim) converges a project whose
+ * channel list, a session create) converges a project whose
  * toggle effect failed before `#general` existed. No later call checks again.
  * It also makes `#general`'s Files folder, best effort and off the
  * caller's path (the Files tab makes it on open when this fails).
@@ -128,7 +153,7 @@ export async function ensureDefaultSpace(projectId: string, accountId: string): 
 }
 
 /**
- * The turn-on step of `project_channels`: `#general` (made if missing) and every
+ * The turn-on step of `chat`: `#general` (made if missing) and every
  * session in no space filed into it. `generalCreatedAt` tells a first turn-on
  * from a turn-on again (the caller compares it with the flag write's time).
  */
@@ -137,29 +162,6 @@ export async function turnOnChannels(projectId: string, accountId: string): Prom
   if (general.created) void spaceFolders().then((m) => m.makeChannelFolders(accountId, projectId, DEFAULT_SLUG));
   const filed = await assignUnassignedSessions(projectId, general.space.spaceId);
   return { generalCreatedAt: general.space.createdAt, filed };
-}
-
-/**
- * A warm session claimed while `project_channels` is on is a new `#general`
- * thread, as a create without `space_id` is (a warm session is created outside
- * any space). Returns the `#general` id (null while the flag is off), the
- * columns the claim sets (a space the row already has wins) and the metadata
- * that carries the first prompt.
- */
-export async function warmClaimFiling(
-  project: { projectId: string; accountId: string; metadata: unknown },
-  promptText: unknown,
-): Promise<{ defaultSpaceId: string | null; columns: { spaceId?: SQL }; metadata: { first_prompt?: string } }> {
-  if (!resolveFeatureFlag(project.metadata, 'project_channels')) {
-    return { defaultSpaceId: null, columns: {}, metadata: {} };
-  }
-  const { spaceId } = await ensureDefaultSpace(project.projectId, project.accountId);
-  const firstPrompt = normalizeString(promptText);
-  return {
-    defaultSpaceId: spaceId,
-    columns: { spaceId: sql`coalesce(${projectSessions.spaceId}, ${spaceId}::uuid)` },
-    metadata: firstPrompt ? { first_prompt: firstPrompt.slice(0, FIRST_PROMPT_MAX_CHARS) } : {},
-  };
 }
 
 /** Live channels the caller may see (default first, then oldest first), then the caller's DMs. */
@@ -227,7 +229,7 @@ export async function createChannel(
     return {
       error: {
         status: 400,
-        body: { error: 'Only members of the project can be added to a channel.', code: 'not_project_member' },
+        body: { error: 'Only members of the workspace can be added to a channel.', code: 'not_project_member' },
       },
     };
   }
@@ -252,7 +254,7 @@ export async function createChannel(
     // channel whose creator re-adds people from the Members tab. A private
     // channel with no member is visible to nobody, so it is deleted instead.
     try {
-      await insertSpaceMembers(row!.spaceId, [viewer.userId, ...(input.member_ids ?? [])], viewer.userId);
+      await insertSpaceMembers(projectId, row!.spaceId, [viewer.userId, ...(input.member_ids ?? [])], viewer.userId);
     } catch (error) {
       if (row!.visibility === 'private') await db.delete(projectSpaces).where(eq(projectSpaces.spaceId, row!.spaceId));
       throw error;
@@ -335,10 +337,14 @@ export async function listHiddenPrivateChannels(
   });
 }
 
-/** A channel's agents in order (the first is its default), or the project default when it lists none. */
-export function channelAgentNames(space: Pick<SpaceRow, 'agents'>, projectDefault: string | null): string[] {
-  const agents = space.agents ?? [];
-  return agents.length > 0 ? [...agents] : projectDefault ? [projectDefault] : [];
+/**
+ * The agents anyone who may post in a channel runs there without an agent
+ * grant: the project default only. A channel's legacy agent list (stored before
+ * channels dropped agents, 2026-11-28) is ignored: the API no longer shows or
+ * edits it, so it must not authorize a run.
+ */
+export function channelAgentNames(_space: Pick<SpaceRow, 'agents'>, projectDefault: string | null): string[] {
+  return projectDefault ? [projectDefault] : [];
 }
 
 /**
@@ -456,12 +462,12 @@ export async function updateChannel(
     .where(and(eq(projectSpaces.projectId, projectId), eq(projectSpaces.spaceId, spaceId)))
     .limit(1);
   // Another member's DM is not found, never "not editable". So is a private
-  // channel the caller may not see, except for a manager: they archive and
-  // rename it without reading it.
+  // channel the caller may not see, except for a manager under session
+  // oversight: they archive and rename it without reading it.
   if (!row || (row.kind === 'dm' && row.dmUserId !== userId)) return spaceNotFound();
   const hidden = !canSeeSpace(row, viewer.access);
-  if (hidden && !viewer.manager) return spaceNotFound();
-  if (hidden && (input.description !== undefined || input.agents !== undefined || input.visibility !== undefined)) {
+  if (hidden && !viewer.overseesPrivate) return spaceNotFound();
+  if (hidden && (input.description !== undefined || input.visibility !== undefined || input.agents !== undefined)) {
     return {
       error: {
         status: 403,
@@ -474,7 +480,7 @@ export async function updateChannel(
   }
   if (!canEditSpace(row, viewer)) {
     return {
-      error: { status: 403, body: { error: 'Only the channel’s creator or a project manager can edit it.', code: 'forbidden' } },
+      error: { status: 403, body: { error: 'Only the channel’s creator or a workspace manager can edit it.', code: 'forbidden' } },
     };
   }
   if (input.archived === true && row.isDefault) {
@@ -496,8 +502,7 @@ export async function updateChannel(
   }
   if (input.description !== undefined) patch.description = input.description || null;
   if (input.archived !== undefined) patch.archivedAt = input.archived ? (row.archivedAt ?? new Date()) : null;
-  // The route checked every name against the project's agents.
-  if (input.agents !== undefined) patch.agents = input.agents;
+  // `input.agents` is deprecated and ignored: released clients still send it.
   const converting = input.visibility === 'private' && row.visibility !== 'private';
   if (converting) patch.visibility = 'private';
   if (Object.keys(patch).length === 0) return { space: row };
@@ -510,7 +515,7 @@ export async function updateChannel(
       folderMoved = await (await spaceFolders()).moveChannelFolderVisibility(projectId, { spaceId, slug: row.slug }, 'private');
     } catch (error) {
       logger.warn(`[spaces] the folder of channel ${spaceId} did not move for its conversion to private`, {
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
       });
       return {
         error: {
@@ -524,7 +529,7 @@ export async function updateChannel(
     if (!folderMoved) return;
     await (await spaceFolders()).moveChannelFolderVisibility(projectId, { spaceId, slug: row.slug! }, 'public').catch((error) =>
       logger.error(`[spaces] the folder of channel ${spaceId} is in /Channels but the channel stayed public`, {
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
       }),
     );
   };
@@ -557,7 +562,7 @@ export async function updateChannel(
         resourceId: spaceId,
         metadata: { from: row.visibility, to: 'private' },
       }).catch((error: unknown) => {
-        logger.warn('[spaces] conversion audit write failed', { spaceId, error: error instanceof Error ? error.message : String(error) });
+        logger.warn('[spaces] conversion audit write failed', { spaceId, error: errorMessage(error) });
       });
     }
     const changes = converting ? { converted: true as const } : {};
@@ -587,6 +592,86 @@ function convertMembersSql(spaceId: string, actorId: string, roster: readonly st
      where people.user_id::text in (${inRoster})
     union select ${spaceId}::uuid, ${actorId}::uuid, ${actorId}::uuid
     on conflict do nothing`;
+}
+
+/**
+ * A live space of the project (a channel or any member's DM) by id; null when
+ * unknown or archived. The caller checks who may see and edit it.
+ */
+export async function findLiveSpace(projectId: string, spaceId: string): Promise<SpaceRow | null> {
+  const [row] = await db
+    .select()
+    .from(projectSpaces)
+    .where(and(eq(projectSpaces.projectId, projectId), eq(projectSpaces.spaceId, spaceId), isNull(projectSpaces.archivedAt)))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Who may replace a space's tabs. A person: a DM's owner, or a channel's
+ * editor (`canEditSpace`). A session-bound token (Kortix in a thread): a
+ * session filed in this space, or one working for a person in it (the DM's
+ * owner, or a member of the channel). `person`: the bound session's person,
+ * null for a session of no person. The caller already checked `canSeeSpace`.
+ */
+export async function mayEditSpaceTabs(
+  row: SpaceRow,
+  viewer: SpaceViewer,
+  person: string | null,
+): Promise<boolean> {
+  if (viewer.access.bound === null) return row.kind === 'dm' ? row.dmUserId === viewer.userId : canEditSpace(row, viewer);
+  if (viewer.access.boundSpaceId === row.spaceId) return true;
+  if (!person) return false;
+  if (row.kind === 'dm') return row.dmUserId === person;
+  return isSpaceMember(row, person);
+}
+
+/**
+ * Tabs as stored, for a channel or a Space (session group): a link tab's
+ * `embeddable` is kept from the stored tab with the same URL, else probed once
+ * (`probeLinkEmbeddable`, all new URLs at once, 5 s each). A value in the
+ * request is ignored.
+ */
+export async function storedSpaceTabs(
+  previous: ProjectSpaceTabRecord[] | null | undefined,
+  tabs: readonly SpaceTab[],
+  probe: (url: string) => Promise<boolean> = (url) => probeLinkEmbeddable(url, config.FRONTEND_URL),
+): Promise<ProjectSpaceTabRecord[]> {
+  const known = new Map(
+    (previous ?? []).filter((tab) => tab.kind === 'link' && typeof tab.embeddable === 'boolean').map((tab) => [tab.ref, tab.embeddable === true]),
+  );
+  const fresh = [...new Set(tabs.filter((tab) => tab.kind === 'link' && !known.has(tab.ref)).map((tab) => tab.ref))];
+  const probed = await Promise.all(fresh.map(async (url) => [url, await probe(url)] as const));
+  for (const [url, embeddable] of probed) known.set(url, embeddable);
+  return tabs.map((tab) => ({
+    id: tab.id,
+    title: tab.title,
+    kind: tab.kind,
+    ref: tab.ref,
+    ...(tab.kind === 'link' ? { embeddable: known.get(tab.ref) === true } : {}),
+  }));
+}
+
+/**
+ * Replace a space's tabs (the whole ordered list). A link tab's `embeddable`
+ * is the server's: kept from the stored tab with the same URL, else probed
+ * once (`probeLinkEmbeddable`, all new URLs at once, 5 s each). A value in
+ * the request is ignored. Returns the updated row, null when it is gone.
+ */
+export async function setSpaceTabs(
+  projectId: string,
+  space: Pick<SpaceRow, 'spaceId' | 'tabs'>,
+  tabs: readonly SpaceTab[],
+  probe: (url: string) => Promise<boolean> = (url) => probeLinkEmbeddable(url, config.FRONTEND_URL),
+): Promise<SpaceRow | null> {
+  const stored = await storedSpaceTabs(space.tabs, tabs, probe);
+  const spaceId = space.spaceId;
+  const [row] = await db
+    .update(projectSpaces)
+    .set({ tabs: stored, updatedAt: new Date() })
+    .where(and(eq(projectSpaces.projectId, projectId), eq(projectSpaces.spaceId, spaceId), isNull(projectSpaces.archivedAt)))
+    .returning();
+  return row ?? null;
 }
 
 /**

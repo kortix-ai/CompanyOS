@@ -17,6 +17,10 @@ import {
 } from '../lib/git';
 import { normalizeString, serializeProject } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
+import { rethrowDatabaseError } from '../../shared/database-errors';
+import { workspaceIdParam } from '../../shared/route-params';
+import { actorOf } from '../../middleware/actor';
+import { assertWorkspaceGitAllowed } from '../lib/workspace-git-access';
 
 export function registerProjectGitRoutes(): void {
   // POST /v1/projects/:projectId/git-token
@@ -27,20 +31,23 @@ export function registerProjectGitRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/git-token',
+      path: '/{workspaceId}/git-token',
+      operationId: 'git_token.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GITOPS_PUSH,
+      'x-kortix-exposure': 'local',
       tags: ['github'],
       summary: 'Mint a short-lived Git token for the project repository',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string() }),
+          params: z.object({ workspaceId: z.string() }),
         },
       responses: {
           200: json(z.any(), 'OK'),
           ...errors(404, 409, 503),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
     // This endpoint hands back a RAW git push credential. project.write is
@@ -56,9 +63,11 @@ export function registerProjectGitRoutes(): void {
       throw buildDenialError(
         PROJECT_ACTIONS.PROJECT_GITOPS_PUSH,
         'agent_human_only_action',
-        'An agent session cannot receive a raw git push credential. Push through the Kortix git origin (git_origin_url).',
+        'A raw git push credential is never handed to a session. Push through the Kortix git origin (git_origin_url).',
       );
     }
+    // Owner decision M1 (A4.5): in view mode a raw push credential is git, so it needs manage at the root.
+    await assertWorkspaceGitAllowed(await actorOf(c, loaded.row.accountId), loaded.row);
 
     const connection = await getProjectGitConnection(projectId);
     const remote = getProjectGitRemote(loaded.row, connection);
@@ -91,7 +100,7 @@ export function registerProjectGitRoutes(): void {
     const upstream = await resolveProjectUpstream(loaded.row, 'write');
     const credential = parseBasicAuthHeader(upstream?.headers.Authorization);
     if (!credential) {
-      return c.json({ error: 'Managed git is not configured / unavailable for this project' }, 503);
+      return c.json({ error: 'Managed git is not configured / unavailable for this workspace' }, 503);
     }
 
     return c.json({
@@ -119,11 +128,14 @@ export function registerProjectGitRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/git/connection',
+      path: '/{workspaceId}/git/connection',
+      operationId: 'git.connection.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['github'],
       summary: 'Get the project Git connection',
       ...auth,
-      request: { params: z.object({ projectId: z.string() }) },
+      request: { params: z.object({ workspaceId: z.string() }) },
       responses: {
         200: json(
           z.object({
@@ -138,8 +150,8 @@ export function registerProjectGitRoutes(): void {
         ...errors(404),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
 
@@ -161,12 +173,15 @@ export function registerProjectGitRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/git/collaborators',
+      path: '/{workspaceId}/git/collaborators',
+      operationId: 'git.collaborators.add',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE,
+      'x-kortix-exposure': 'agent',
       tags: ['github'],
       summary: 'Add a Git repository collaborator',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string() }),
+          params: z.object({ workspaceId: z.string() }),
           body: { content: { 'application/json': { schema: lenientBody({
               github_username: z.string().openapi({ description: 'GitHub login to invite.' }),
               permission: z.enum(['read', 'write']).optional().openapi({ description: 'read or write. Default write.' }),
@@ -177,14 +192,16 @@ export function registerProjectGitRoutes(): void {
           ...errors(400, 404, 409, 502),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
     // Inviting a git collaborator grants a human standing access to the repo —
     // membership-tier, not plain write. Gate on members.manage so a member (or a
     // scoped agent via the fold) can't add external collaborators.
     await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE);
+    // Owner decision M1 (A4.5): in view mode a collaborator reads the whole repository, so the inviter needs manage at the root.
+    await assertWorkspaceGitAllowed(await actorOf(c, loaded.row.accountId), loaded.row);
 
     const body = await readJsonObject(c);
     const username = normalizeString(body.github_username ?? body.username ?? body.login);
@@ -206,6 +223,7 @@ export function registerProjectGitRoutes(): void {
       const result = await backend.inviteCollaborator(ref, username, scope);
       return c.json(result);
     } catch (error) {
+      rethrowDatabaseError(error);
       return c.json({ error: (error as Error).message || 'Failed to invite collaborator' }, 502);
     }
   },

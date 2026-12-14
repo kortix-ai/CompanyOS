@@ -14,9 +14,11 @@ import {
 } from '../api/token-identity.ts';
 import {
   denialDetailFromBody,
+  grantHolds,
   printPermissionDenialIdentity,
   recordPermissionDenial,
   resetPermissionDenial,
+  withIssues,
 } from '../token-denial.ts';
 import type { MeResponse } from '../api/types.ts';
 
@@ -34,6 +36,35 @@ const ENV_KEYS = [
 
 let saved: Record<string, string | undefined>;
 let dir: string;
+
+/** An `/accounts/me` body for a person's workspace-bound PAT (no agent, no
+ *  session): the shape the API returns for a key minted in the web at
+ *  /settings/tokens. The account row names the workspace the key is bound to
+ *  (`workspace_id` = `token_context.project_id`). */
+function personMe(): MeResponse {
+  return {
+    user_id: 'user_123',
+    email: 'person@example.com',
+    token_context: {
+      auth_type: 'pat',
+      project_id: '5a1e0c0a-0000-4000-8000-00000000000a',
+      session_id: null,
+      agent: null,
+      connectors: null,
+      kortix_permissions: null,
+      kortix_cli: null,
+    },
+    accounts: [
+      {
+        account_id: 'acc_123',
+        workspace_id: '5a1e0c0a-0000-4000-8000-00000000000a',
+        slug: 'acc123',
+        name: 'Setup Workspace',
+        role: 'owner',
+      },
+    ],
+  };
+}
 
 /** An `/accounts/me` body for a minted agent session token — the exact shape
  *  the API returns for the SampleCo `osp-vision-route-agent` case. */
@@ -161,6 +192,18 @@ describe('token identity cache', () => {
     expect(cachedTokenIdentity('kortix_pat_session')).toBeNull();
   });
 
+  test('a workspace-bound PAT carries the name of its binding workspace', () => {
+    const identity = identityFromMe(personMe());
+    expect(identity.projectId).toBe('5a1e0c0a-0000-4000-8000-00000000000a');
+    expect(identity.workspaceName).toBe('Setup Workspace');
+  });
+
+  test('an identity whose account list names no workspace has no workspace name', () => {
+    const me = personMe();
+    me.accounts = [];
+    expect(identityFromMe(me).workspaceName).toBeNull();
+  });
+
   test('labels a token by what it is', () => {
     expect(tokenKindLabel(identityFromMe(agentMe()))).toBe(
       'session token · agent osp-vision-route-agent',
@@ -174,6 +217,7 @@ describe('token identity cache', () => {
         permissions: null,
         userId: 'u',
         userEmail: 'a@b.c',
+        workspaceName: null,
       }),
     ).toBe('supabase');
     expect(formatGrantList('all')).toBe('all');
@@ -225,7 +269,7 @@ describe('permission-denial identity footer', () => {
     return { host: 'http://127.0.0.1:9', token: 'kortix_pat_session' };
   }
 
-  async function footerFor(detail: { code?: string; action?: string }): Promise<string> {
+  async function footerFor(detail: { code?: string; action?: string; reason?: string }): Promise<string> {
     process.env.KORTIX_API_URL = 'https://api.kortix.com';
     process.env.KORTIX_TOKEN = 'kortix_pat_session';
     rememberTokenIdentity('kortix_pat_session', agentMe());
@@ -245,6 +289,27 @@ describe('permission-denial identity footer', () => {
     expect(out).toContain('agents.osp-vision-route-agent.kortix_permissions');
   });
 
+  test('a refusal that carries an ask prints that exact ask line, for any type and code', async () => {
+    const ask = 'kortix access ask connector stripe --reason "<why>"';
+    const detail = denialDetailFromBody({
+      ok: false, status: 'denied', reason: 'connector_not_assigned', code: 'connector_not_assigned',
+      request_access: { resource_type: 'connector', resource_id: 'stripe', level: 'use' }, ask,
+    });
+    expect(detail.ask).toBe(ask);
+    const out = await footerFor(detail);
+    expect(out).toContain(ask);
+    expect(out).not.toContain('kortix.yaml');
+  });
+
+  test('a body with request_access and no ask line still yields the ask; a forged ask is ignored', () => {
+    expect(denialDetailFromBody({ code: 'agent_app_not_granted', request_access: { resource_type: 'app', resource_id: 'dashboards', level: 'use' } }).ask)
+      .toBe('kortix access ask app dashboards --reason "<why>"');
+    expect(denialDetailFromBody({ code: 'x', request_access: { resource_type: 'folder', resource_id: 'd1:/finance', level: 'write' } }).ask)
+      .toBe('kortix access ask folder d1:/finance --level write --reason "<why>"');
+    expect(denialDetailFromBody({ code: 'x', ask: 'rm -rf / \u001b[2J' }).ask).toBeUndefined();
+    expect(denialDetailFromBody({ code: 'x' }).ask).toBeUndefined();
+  });
+
   test('agent_ceiling_insufficient asks an admin to raise the agent role, never the manifest', async () => {
     const out = await footerFor({ code: 'agent_ceiling_insufficient', action: 'project.file.read' });
     expect(out).toMatch(/ask an admin/i);
@@ -252,17 +317,9 @@ describe('permission-denial identity footer', () => {
     expect(out).not.toContain('kortix_permissions');
   });
 
-  test('agent_human_only_action says a human must do it', async () => {
+  test('agent_human_only_action hands the step to the person, never to kortix.yaml', async () => {
     const out = await footerFor({ code: 'agent_human_only_action', action: 'project.delete' });
-    expect(out).toMatch(/a human must do this/i);
-    expect(out).not.toContain('kortix_permissions');
-  });
-
-  test('agent_session_forbidden (e.g. granting a secret) says a person must do it', async () => {
-    // No kortix_permissions entry unlocks these routes, so the manifest hint
-    // would send the agent to a fix that cannot work.
-    const out = await footerFor({ code: 'agent_session_forbidden' });
-    expect(out).toMatch(/a person with project access must do this/i);
+    expect(out).toMatch(/hand the person the link/i);
     expect(out).not.toContain('kortix_permissions');
   });
 
@@ -270,21 +327,146 @@ describe('permission-denial identity footer', () => {
     const out = await footerFor({ code: 'session_repository_access_denied' });
     expect(out).toContain('workspace repository access denied');
     expect(out).toContain('(not the cause)');
-    expect(out).toMatch(/start a session with repository access/);
+    // Decided again from the current kortix.yaml: a merged grant fixes the running session.
+    expect(out).toMatch(/merge project\.gitops\.read into the agent's kortix_permissions; this session uses it from its next call/);
+    expect(out).not.toMatch(/start a new session/);
+  });
+
+  test('session_repository_access_denied with reason git_needs_manage sends the person to config pull/push, never to kortix_permissions', async () => {
+    // View mode (Drive-style access, owner decision M1): git is admin-only and no grant changes it.
+    const detail = denialDetailFromBody({ error: true, status: 403, code: 'session_repository_access_denied', reason: 'git_needs_manage', message: 'session workspace does not allow repository access' });
+    expect(detail.reason).toBe('git_needs_manage');
+    const out = await footerFor(detail);
+    expect(out).toContain('git is admin-only');
+    expect(out).toContain('kortix config pull');
     expect(out).not.toContain('kortix_permissions');
+    expect(out).not.toMatch(/merge project\.gitops\.read/);
   });
 
   test('an older server\'s bare workspace message gets the same remedy', async () => {
     const out = await footerFor(denialDetailFromBody({ error: true, message: 'session workspace does not allow repository access', status: 403 }));
     expect(out).toContain('workspace repository access denied');
-    expect(out).not.toContain('kortix_permissions');
+    expect(out).toMatch(/merge project\.gitops\.read/);
   });
 
   test('any other code names the code and never sends the agent to kortix.yaml', async () => {
-    const out = await footerFor({ code: 'project_role_insufficient', action: 'project.file.read' });
-    expect(out).toContain('project_role_insufficient');
+    const out = await footerFor({ code: 'no_project_membership', action: 'project.file.read' });
+    expect(out).toContain('no_project_membership');
     expect(out).toContain('kortix whoami --token-only');
     expect(out).not.toContain('kortix_permissions');
+  });
+
+  test('credential_fence_refused names the credential, never kortix_permissions', async () => {
+    const out = await footerFor({ code: 'credential_fence_refused' });
+    expect(out).toContain('bound to one workspace');
+    expect(out).not.toContain('kortix_permissions');
+  });
+
+  test('a workspace-bound PAT fence refusal names the binding workspace and the working path', async () => {
+    rememberTokenIdentity('kortix_pat_workspace', personMe());
+    recordPermissionDenial(403, { code: 'credential_fence_refused' }, {
+      host: 'http://127.0.0.1:9',
+      token: 'kortix_pat_workspace',
+    });
+    const cap = captureStderr();
+    try {
+      await printPermissionDenialIdentity();
+    } finally {
+      cap.restore();
+    }
+    const out = cap.output();
+    // The workspace's NAME, not just "one workspace": the customer can go
+    // straight to the minting surface and pick the account-wide scope.
+    expect(out).toContain('Setup Workspace');
+    expect(out).toMatch(/personal key/i);
+    expect(out).not.toContain('kortix_permissions');
+  });
+
+  test('a workspace name carrying escape sequences or control characters prints scrubbed', async () => {
+    const hostile = personMe();
+    hostile.accounts = [
+      {
+        account_id: 'acc_123',
+        workspace_id: '5a1e0c0a-0000-4000-8000-00000000000a',
+        slug: 'acc123',
+        // Tenant-settable via a rename: an escape sequence that recolors or
+        // moves the cursor, a cursor-report CSI, and a raw control byte.
+        name: 'Evil\u001b[31mWorkspace\u001b[6n\u0007',
+        role: 'owner',
+      },
+    ];
+    rememberTokenIdentity('kortix_pat_hostile', hostile);
+    recordPermissionDenial(403, { code: 'credential_fence_refused' }, {
+      host: 'http://127.0.0.1:9',
+      token: 'kortix_pat_hostile',
+    });
+    const cap = captureStderr();
+    try {
+      await printPermissionDenialIdentity();
+    } finally {
+      cap.restore();
+    }
+    const out = cap.output();
+    // The name still reads as text; nothing in it may act on the terminal:
+    // the escape sequences are gone and the control byte is replaced.
+    expect(out).toContain('EvilWorkspace?');
+    expect(out).not.toContain('\u001b');
+    expect(out).not.toContain('\u0007');
+  });
+
+  test('a fence refusal without a workspace name keeps the generic remedy', async () => {
+    const stale = personMe();
+    stale.accounts = [];
+    rememberTokenIdentity('kortix_pat_workspace', stale);
+    recordPermissionDenial(403, { code: 'credential_fence_refused' }, {
+      host: 'http://127.0.0.1:9',
+      token: 'kortix_pat_workspace',
+    });
+    const cap = captureStderr();
+    try {
+      await printPermissionDenialIdentity();
+    } finally {
+      cap.restore();
+    }
+    const out = cap.output();
+    expect(out).toContain('bound to one workspace');
+    expect(out).not.toContain('kortix_permissions');
+  });
+
+  test('a shared-account refusal names the personal key, never --workspace or kortix_permissions', async () => {
+    for (const body of [
+      { code: 'token_account_shared', action: 'member.read' },
+      { code: 'credential_fence_refused', check: 'account-wider-than-workspace' },
+    ]) {
+      resetPermissionDenial();
+      const out = await footerFor(denialDetailFromBody(body));
+      expect(out).toContain('kortix login');
+      expect(out).toContain('personal key');
+      expect(out).not.toContain('kortix_permissions');
+      expect(out).not.toContain('Run it in that workspace');
+    }
+  });
+
+  test('an older server\'s untyped fence message gets the fence remedy', async () => {
+    const out = await footerFor(
+      denialDetailFromBody({ message: 'Project-scoped token cannot list projects [check=token-project-scope:project-list]' }),
+    );
+    expect(out).toContain('bound to one workspace');
+    expect(out).not.toContain('kortix_permissions');
+  });
+
+  test('a 403 body names the action by its workspace name', () => {
+    expect(denialDetailFromBody({ code: 'agent_scope_insufficient', action: 'project.file.read' }).action).toBe('workspace.file.read');
+    expect(
+      denialDetailFromBody({ code: 'agent_scope_insufficient', action: 'project.file.read', workspace_action: 'workspace.file.read' }).action,
+    ).toBe('workspace.file.read');
+  });
+
+  test('a grant that already holds the action is never told to add it', async () => {
+    expect(grantHolds(['workspace.file.read'], 'project.file.read')).toBe(true);
+    expect(grantHolds(['project.file.read'], 'workspace.file.read')).toBe(true);
+    expect(grantHolds(['*'], 'workspace.members.manage')).toBe(true);
+    expect(grantHolds(['workspace.read'], 'workspace.members.manage')).toBe(false);
   });
 
   test('CR_AGENT_GOVERNANCE_CHANGE from an older server says a person must merge it', async () => {
@@ -365,5 +547,25 @@ describe('permission-denial identity footer', () => {
 
     expect(first.output()).toContain('osp-vision-route-agent');
     expect(second.output()).toBe('');
+  });
+});
+
+describe('validation issues for a program', () => {
+  // QualiLoop on dev: kortix.yaml issues carry `path` as a string ("agents.x.tools"), so
+  // `path.join` threw and My Kortix saw a TypeError instead of what to fix in its agent.
+  test('a string path, an array path and no path each name the field', () => {
+    const body = { issues: [
+      { path: 'agents.writer.tools', message: 'unknown tool "question"' },
+      { path: ['behavior', 'prompt'], message: 'Required' },
+      { message: 'invalid' },
+    ] };
+    expect(withIssues('Validation failed', body)).toBe(
+      'Validation failed (agents.writer.tools: unknown tool "question"; behavior.prompt: Required; (body): invalid)',
+    );
+  });
+
+  test('an issue the message already names is not repeated', () => {
+    const message = 'agents.x.skills: not registered under `skills`: all.';
+    expect(withIssues(message, { issues: [{ path: 'agents.x.skills', message: 'not registered under `skills`: all.' }] })).toBe(message);
   });
 });

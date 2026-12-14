@@ -5,6 +5,757 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (ask for access to one resource)
+- `requestAccess(workspaceId, { resourceType, resourceId, level?, reason? })`, `listGrantRequests`,
+  `decideGrantRequest` (`GrantRequest`, `GrantRequestDecision`, `GrantResourceType`, `GrantLevel`):
+  a person or an agent that lacks a resource asks for it; whoever could grant it decides, with their
+  own authority. `SessionAskKind` and `NeedsYouKind` gain `grant`; `SessionAsk.grant` carries the request.
+- `GrantResourceType` adds `skill`, `command`, `extension`, `tool` (an agent's lists) and `role` (a person
+  asks for the workspace role `manager`). A person also asks for a shared account (`connector`, its
+  connection id) and a shared `secret`.
+- `requestAccessOf(error)` (`RequestAccessInput`): the request a refused call names, ready for
+  `requestAccess`, or null when no grant fixes the refusal. Show "Request access" only when it is set.
+- React: `useGrantRequests(workspaceId)` (the open requests, plus `decide({ requestId, decision })`, which
+  refreshes the requests, the asks and Needs you) and `useRequestAccess(workspaceId)`. Query key
+  `qk.project.grantRequests(id)`.
+
+### Added (an agent calling an App is its own principal)
+- `KortixMember.agent` (`KortixMemberAgent`: `serviceAccountId`, `name`, `sessionId`, `onBehalfOf`,
+  `actsForPerson`): the agent behind a call, read from a sign-in token's `act` claim, the gate's
+  `/_kortix/viewer` answer or the signed viewer header. Absent on a person's own call. An agent's
+  `userId` is its service account; `onBehalfOf` records who asked. `actsForPerson` is true only for
+  My Kortix, a person's own assistant. A token from an older Kortix (`kind: "agent"`, no `act`)
+  reads as the agent.
+- `requireKortixMember(claims, { humanOnly: true })` refuses every agent call as `forbidden`.
+- `KortixAppViewer.agent` and `KortixGuardedViewer.agent` carry the same agent from the gate.
+- `KortixAppViewer.approval` and `KortixGuardedViewer.approval` (`KortixAppApproval`: `executionId`,
+  `approvedBy`): set on the run of an App connector action a person approved first.
+
+### Added (which of your own files a session sees; flag `path_access`)
+- `CreateProjectSessionInput.file_scope` (`string[] | null`): the paths of your own Files folder a
+  new session sees. A picked folder mounts, a picked file arrives as a copy whose saves go back to
+  Files. `[]`: none of your files; `null`: your whole folder; omitted: your saved default for the
+  agent, else your whole folder. Your `Memory` folder stays in every scope, `[]` included. The
+  session reads it back in `metadata.file_scope.paths`. With `path_access` off a list answers
+  400 `file_scope_unavailable` and `null` changes nothing.
+- `getAgentFileScope(projectId, agentName)` and `setAgentFileScope(projectId, agentName, paths)`
+  (`AgentFileScope`): your saved default per agent; `null` removes it. On the facade:
+  `kortix.project(id).agentFileScope.get(agent)` and `.set(agent, paths)`.
+- `useAgentFileScope(projectId, agentName, { enabled? })` and `useSetAgentFileScope(projectId,
+  agentName)` (`@kortix/sdk/react`): the read and the save of that default. The read sends no
+  request while `path_access` is off; a save answers the read at once
+  (`qk.project.agentFileScope`).
+
+### Added (the agent page with `path_access` on: Save or Suggest)
+- `isHeldWrite(error)`: true for a write the API held for a person (`status` 202, a suggestion,
+  nothing saved). A retry policy skips it (a second send joins the suggestion again), and an error
+  toast does not report it.
+- `agentConfigHeld(error)`: the suggestion an agent config save became (`ConfigChangeHeld`), or `null`.
+  `updateAgentConfig` now throws a held answer (HTTP 202, nothing saved) as an `ApiError` (`status`
+  202, `code` `agent_config_held`) instead of resolving it as saved. Before, a caller read it as a
+  saved block. With the flag off a held answer comes only from an agent session's save.
+- `AgentConfigResponse.access` (`AgentConfigAccess`): with `path_access` on, for a person, their level
+  on `/Agents/<name>.yaml` (`read`, `write`, `manage`) and the keys their save applies (`saves`).
+  A change of any other key at `write` is a suggestion a person with manage accepts. At `read`,
+  `saves` is empty: every change is a suggestion.
+- `AgentConfigResponse.suggestion` (`AgentConfigSuggestion`): the caller's own open suggestion that
+  holds the agent's file. `block` is then the suggestion's copy, and the next save joins it.
+- `setAgentConnectorAccess(..., { revoke: { allSlugs } })`: with `path_access` on, a save that leaves the
+  agent no account on the connector also drops the connector from its `connectors` list in the same
+  config version (`revoked: true` in the answer). Before, a removal took two saves and two versions.
+
+### Added (an agent's rules live in its file; flag `path_access`)
+- `connectorRulesHeld(error)`: the suggestion a connector rule change became (`ConfigChangeHeld`), or
+  `null`. With the config volume on, the API holds a rule change that needs a level the writer lacks
+  (HTTP 202, nothing saved). `setAgentConnectorAccess`, `setConnectorPolicies`,
+  `upsertConnectorPolicySet`, `renameConnectorPolicySet` and `deleteConnectorPolicySet` now throw that
+  answer as an `ApiError` (`status` 202, `code` `connector_rules_held`) instead of resolving it as
+  saved. The app-wide `onError` does not hear it. Before, a caller read a held answer as a saved one.
+- With `path_access` on, `setAgentConnectorAccess` writes the agent's file (`agents/<name>.yaml`)
+  and no longer answers 409 `agent_access_in_yaml` for every call: only when the account's name is
+  not unique on the connector. The policy set calls take the agent's own set, `@<agent>`, and write
+  it inline in the agent's file. The call keeps every account the caller does not see (another
+  member's private account the call does not name), with its rule set and default. When such an
+  account is the default and the call marks another, or the call would make it the default, the API
+  answers 409 `default_account_not_yours`. With `path_access` off the call keeps those accounts too,
+  with the same 409: before, it replaced every account of the agent on the connector.
+- `AgentConnectorAccessCell.has_hidden_default` (optional `boolean`): the cell's default account is one
+  the caller is not shown (another member's private account), so `accounts` lists no default. A
+  `setAgentConnectorAccess` call that marks a default then answers 409 `default_account_not_yours`:
+  send the shown accounts without a default mark. An API older than this field omits it.
+
+### Added (turn errors: a provider content filter)
+- `TURN_ERROR_CODES` and `TurnErrorCode` gain `content_filter`. The daemon writes it with a
+  `ContentFilterError` when the model provider's content filter stopped the reply. Such a turn is
+  never retried automatically. A `switch` over `TurnErrorCode` with an exhaustive check needs the
+  new case. A transcript served from the session log names it `ContentFilterError` too.
+
+### Added (stored general access of the config tree; flag `path_access`)
+- `FolderAccessView.general` (`FolderGeneralAccessRow[]`): a config path's stored general access,
+  one row for everyone in the workspace (`principalType: 'workspace'`) and one per role that gets
+  more (`principalType: 'role'`, `principalId` the role id), each with `grantId`, `path`, `level`,
+  `inherited` and `source` (`seed` | `manual`). `unshareFolder(driveId, grantId)` removes a row.
+- `shareFolder` takes `FolderShareInput`: `principalType` also `workspace` (no `principalId`) or
+  `role` (`principalId` a role id or key). New types `FolderGeneralAudience`,
+  `FolderGeneralAccessRow` and `FolderShareInput`.
+- `DRIVE_ACCESS_REFUSAL_CODES` gains `general_access_not_stored` (409) and
+  `general_role_top_folder_only` (400).
+- `FolderAccessView.generalAccess` is deprecated: with general access stored, the API derives it
+  from `general`. `useShareFolder` takes `FolderShareInput & { driveId }`.
+
+### Added (Drive-style access A6.9: accept the revision the reviewer read; flag `path_access`)
+- `getChangeRequestDiffWithRevision(workspaceId, crId, { change_request, head_ref })`, on the client
+  `kortix.workspace(id).changeRequests.diffWithRevision(crId)`, with the type
+  `ChangeRequestDiffWithRevision` (`{ diff, revision? }`): a change request's diff and the revision
+  to accept it at. It reads the change request before the diff (or takes the record the caller read
+  before), so the revision is never newer than the diff. Merge with `{ expected_revision: revision }`
+  only when `revision` is set: a git change request has none, and its merge body stays `{}`.
+- `isSuggestionReviewStale(err)`: true for a merge refused with 409 `suggestion_changed` or 400
+  `expected_revision_required`. Nothing merged: read the change request and its diff again.
+- React: `useChangeRequests(...).merge` reads the change requests again when a merge is refused that
+  way, so `useConfigSuggestions` serves the revision the suggestion is at now.
+
+### Changed (types widened: an agent's own rule set inline, and its accounts; flag `path_access`)
+- `AgentConfigBlock.policy_sets` values are a set name or the agent's own set written inline,
+  `AgentConfigInlinePolicySet` (`{ description?, policies }`; the server grants it as `@<agent>`).
+  Code that reads a value as a `string` stops compiling: check `typeof value === 'string'` first.
+- `AgentConfigBlock.accounts` (new, optional): connector slug → the accounts the agent runs as,
+  `AgentConfigAccount[]` (`{ account, owner?, policy_set?, default? }`; `policy_set: 'own'` names
+  the inline set). Send a read's `policy_sets` and `accounts` back unchanged to keep them; with
+  `path_access` on they are the agent's access, and a change needs `project.connector.write`.
+
+### Changed (breaking, types only: a derived Files grant has no id)
+- `FolderGrant.grantId` is `string | null`. `null` marks a grant Kortix derives on each request
+  and stores no row for: the caller's own level on `/Project` (it follows repository access), on
+  a Space's folder, a Bot's folder or an agent's own folder. It cannot be unshared, so do not pass
+  it to `unshareFolder`. The API omitted the key for such a grant before; it now sends `null`.
+  Code that passes `grant.grantId` to `unshareFolder` unchecked stops compiling: check it first.
+
+### Added (Bot task suggestions; flag `kortix_bot`)
+- `requestBotSuggestions(workspaceId, botId)`, on the client
+  `kortix.workspace(id).bots.tasks.requestSuggestions(botId)`, with the type
+  `BotSuggestionsRequestResponse` (`{ requested, apps }`): asks a Bot what it can do now from its
+  connected apps. `apps` names them; `requested: false` means the Bot holds none and nothing is
+  queued. `useRequestBotSuggestions` then takes its wait back.
+- `BotTaskView` gains `suggested` (`listBotTasks({ view: 'suggested' })`: the tasks a Bot
+  suggested that the caller has not started or dismissed). `BotTaskCounts` gains the optional
+  `suggested`. `updateBotTask` with `{ state: 'started' }` starts a suggestion and
+  `{ state: 'archived' }` dismisses it. `BotTaskUpdateInput.state` gains `suggested`: it undoes
+  a dismissal, and `useUpdateBotTask` puts the suggestion back in the suggested lists at once.
+- React: `useRequestBotSuggestions`, `useBotSuggestionsRequestedAt` and `BOT_SUGGESTIONS_WAIT_MS`.
+  `useBotTasks` takes `view: 'suggested'`; `useUpdateBotTask` moves a started suggestion to the
+  open lists at once.
+
+### Added (Bot tasks; flag `kortix_bot`)
+- `listBotTasks`, `getBotTask`, `createBotTask` and `updateBotTask`, on the client
+  `kortix.workspace(id).bots.tasks.{list, get, create, update}`, with the types `BotTask`,
+  `BotTaskDetail`, `BotTaskStatus`, `BotTaskState`, `BotTaskOrigin`, `BotTaskView`,
+  `BotTaskOutput`, `BotTaskReminder`, `BotTaskCounts`, `BotTaskListResponse`,
+  `BotTaskListOptions`, `BotTaskCreateInput` and `BotTaskUpdateInput`.
+- `NeedsYouKind` gains `task_ready`; `NeedsYouResponse.failed_sources` can name `tasks`.
+- React: `useBotTasks`, `useBotTaskCounts`, `useBotTask`, `prefetchBotTask`, `usePrefetchBotTask`,
+  `useCreateBotTask`, `useUpdateBotTask`, `useBotTaskReply`, `useBotTaskReplies` and
+  `useCreateSessionReminder`, with the types `BotTaskDraft` and `BotTaskReplyBubble`.
+
+### Added (Drive-style access A7.5: an agent's skills list at write; flag `path_access`)
+- `CONFIG_HOLD_REASON_CODES` and `CONFIG_SUGGESTION_REFUSAL_CODES` gain `skill_not_readable`: a
+  change that gives an agent a skill, a prompt file, a tool, an extension or a command is held when
+  the writer does not read its file, and an accept is refused (403, `action` `project.file.read`)
+  when the accepter does not.
+- `HeldConfigChangeRequirements.reads` (optional): the Files paths an accepter must read: a skill's
+  folder (`/Skills/<name>`, or `/Skills` for a list that gives an agent every skill), or the file of
+  a prompt, a tool, an extension or a command (`/Config/...`).
+
+### Added (Bots v1: Bots = Agents; flag `kortix_bot`)
+- `markBotRead`, `listAllBotRuns` and `getNeedsYou`, on the client
+  `kortix.workspace(id).bots.{read, allRuns}` and `kortix.workspace(id).needsYou({ bot })`, with the
+  types `NeedsYouItem`, `NeedsYouKind`, `NeedsYouResponse`, `NeedsYouOptions`, `BotCapability`,
+  `BotLastMessage` and the constant `BOT_CAPABILITIES`.
+- `Bot` gains the optional v1 fields (`color`, `builtin`, `personal`, `last_message`, `unread`,
+  `needs_you_count`, `working_count`, `sessions_count`, `drive_enabled`, `drive_path`,
+  `capabilities`, `capabilities_limited`, `model`). `BotCreateInput` takes `color` and `model`;
+  `BotUpdateInput` also takes `drive_enabled` and `capabilities`.
+- React: `useMarkBotRead(workspaceId)` (optimistic, rolls back on a refusal),
+  `useAllBotRuns(workspaceId)` (5 s while a run runs, else 60 s) and
+  `useNeedsYou(workspaceId, { bot })` (15 s).
+
+### Deprecated (Bots v1; non-breaking)
+- The v0 Bot routes with no v1 equivalent answer `410 bot_route_retired`: `archiveBot`,
+  `unarchiveBot`, `listBotInbox`, `resolveBotInboxItem`, `listBotChannels`, `addBotChannel`,
+  `removeBotChannel`, `listBotMembers`, `addBotMember`, `removeBotMember`,
+  `createBotImessagePairing`, `listBotImessageHandles`, `removeBotImessageHandle` and their hooks,
+  plus `useAddBotMemoryNote` (a v1 Bot keeps its memory in its Drive folder). Each stays exported,
+  unchanged, permanently.
+
+### Added (the git export of the config, Config Volume Plan P7.2)
+- `getConfigExport`, `runConfigExport` and `setConfigExportPaused`, on the client
+  `kortix.workspace(id).config.{export, exportNow, setExportPaused}`, and the hook
+  `useConfigExport(workspaceId)` (`run`, `setPaused`), with the types `ConfigExportState` and
+  `ConfigExportRunResult`. A paused export answers `runConfigExport` with 409
+  `config_export_paused`.
+
+### Added (config versions, Config Volume Plan P4.6)
+- A workspace that keeps its config on its config volume saves it as versions:
+  `saveConfigChange`, `listConfigVersions`, `getConfigVersion`, `restoreConfigVersion` and
+  `revertConfigVersion`, and on the client `kortix.workspace(id).config.{save, versions, version,
+  restore, revert}`. A write answers `ConfigChangeResult`, a union on `status`:
+  `ConfigChangeApplied` (200, the head `version`, `noop`) or `ConfigChangeHeld` (202: an agent
+  session's change waits as a change request, nothing saved). A refusal rejects with `ApiError`
+  whose `.details` is a `ConfigRefusal`. A workspace that keeps its config in git answers 409
+  `config_volume_off`, which reaches no `onError` handler.
+- React: `useConfigVersions(workspaceId, { limit })` pages the versions and returns `save`,
+  `restore` and `revert`; `useConfigVersion(workspaceId, versionId)` reads one version. Writes
+  never retry; an applied or failed write refreshes every read of the workspace, a `noop` nothing,
+  a held change the change requests. The `useChangeRequests` merge now refreshes every read of the
+  workspace too: a merged change changes the config.
+
+### Deprecated (Daytona was removed; non-breaking)
+- Platinum is the only sandbox provider (2026-12-06). Every name and union member stays, so
+  historical rows and older APIs still type-check.
+- The `'daytona'` members of `SandboxProviderName`, `AppHostingProvider` and
+  `ChangelogArtifact['target']` are marked `@deprecated`. The API refuses `'daytona'` as an
+  input and returns it only on historical sessions, sandboxes and Apps.
+- `SandboxTemplate.daytona_state` is marked `@deprecated`: read `provider_state`, which
+  carries the same value.
+- `SANDBOX_STATE_CHANGE_IN_PROGRESS_CODE` is marked `@deprecated`: the current API never
+  returns it. The SDK still treats it as an expected 409, for an older API.
+- The inline `'platinum' | 'daytona'` unions in the sandbox, session and template types now
+  name `SandboxProviderName`. The type is the same.
+- `createInstance` rejects with `Create a project session on platinum.` (the text no longer
+  names Daytona).
+
+### Added (App icons)
+- `App.icon_url` (optional, `string | null`): the image the App's own browser tab shows. A
+  static App's icon is the file its `index.html` links as `rel="icon"`, else its
+  `favicon.ico`, served by a signed URL that needs no bearer token (`<img src>`). An external
+  App's icon is its site's own. Null for a server App or an App with no icon.
+
+### Deprecated (the calendar was removed)
+- The workspace calendar was removed (2026-12-04). Every `/v1/workspaces/:id/calendar*` route
+  answers `410 ENDPOINT_RETIRED`. These names stay exported, marked `@deprecated`, and are
+  removed in the next major: `listWorkspaceCalendarItems`, `getWorkspaceCalendarItem`,
+  `createWorkspaceCalendarItem`, `updateWorkspaceCalendarItem`, `deleteWorkspaceCalendarItem`,
+  `addWorkspaceCalendarComment`, `listWorkspaceCalendarPeople`, the hooks
+  `useWorkspaceCalendarItems`, `useWorkspaceCalendarItem`, `useWorkspaceCalendarPeople`,
+  `useWorkspaceCalendarActions`, the `qk.project.calendar*` keys, and their types
+  (`CalendarItem`, `CalendarItemStatus`, `CalendarAuthor`, `CalendarParticipant`,
+  `CalendarParticipantInput`, `CalendarComment`, `CalendarPerson`, `CalendarPeople`,
+  `CalendarListQuery`, `CreateCalendarItemInput`, `UpdateCalendarItemInput`).
+- The `calendar` project flag is withdrawn. `FeatureFlagKey` keeps `'calendar'`, marked
+  `@deprecated`; `FEATURE_FLAG_KEYS` no longer lists it and the API no longer sends it.
+- The `mention` notification kind is retired with it: `INBOX_NOTIFICATION_KINDS` and
+  `DEFAULT_NOTIFICATION_PREFERENCES` no longer list it, and the API no longer sends a
+  `mention` row. `InboxNotificationKind` keeps `'mention'` and `InboxNotification` keeps
+  `calendar_item_id`, both marked `@deprecated`. `hiddenNotificationKinds` now returns only the
+  API's `hidden_kinds`: no kind is behind a flag.
+
+### Removed (Pipedream; breaking)
+Kortix no longer runs Pipedream connectors. The API serves no Pipedream catalogue,
+connect or webhook route, so these names are removed:
+- `listPipedreamApps`, `listPipedreamSections`, `PipedreamApp`, `PipedreamCatalogPage`,
+  `PipedreamCatalogQuery`, `PipedreamCategory`, `PipedreamSection`, and the facade
+  `project.connectors.pipedream.*`. Browse apps with `listDiscoverConnectors`
+  (`project.connectors.discover.list`).
+- `pipedreamConnect` and `pipedreamFinalize`: use `connectorConnect` and `connectorFinalize`
+  (same routes). The facade has them as `project.connectors.connect` and `.finalize`.
+- `pipedreamConnectConnection` and `pipedreamFinalizeConnection` are renamed to
+  `connectionConnect` and `connectionFinalize` (same routes; they serve every managed and MCP
+  account). The facade has them as `project.connectors.connections.connect` and `.finalize`.
+- `'pipedream'` is no longer a member of `AdminConnector['provider']`,
+  `ConnectorConnectProvider` or `ConnectorMove['provider']`.
+
+### Added (one open change request per agent session; additive)
+- `ChangeRequest.updated`: `true` in the answer of `openChangeRequest` when an agent session
+  opened again while its request from the same branch into the same base was open. The API
+  updates that request (the new title, and the new description when one is given) and answers
+  `200` instead of writing a second request (`201`). Project flag `change_request_lifecycle`
+  only; a person's create always writes a new request. Optional: absent on a new request and
+  on an older API.
+
+### Added (the store that answered a files listing or a history; additive)
+- `WorkspaceDirectoryListing.source`, `WorkspaceFileHistoryResponse.source` and
+  `WorkspaceCommitsResponse.source`: `'config_volume'` or `'git'`, the store the API read. A
+  workspace with the `config_volume` flag on is served from git until its volume holds a
+  version, so read `source`, not the flag. Optional: an older API does not send it.
+
+### Added (agent and group gateway budgets; additive)
+- `GatewayBudgetRow.scope` and `SetGatewayBudgetInput.scope` take `'agent'` and `'group'` next to
+  `'project'` and `'member'`. An agent budget caps every session that runs the agent
+  (`subject_agent_name`); a group budget caps the summed spend of one account group's members
+  (`subject_group_id`, read back with `subject_group_name`). Every applicable budget binds; the
+  gateway checks the narrowest first (agent, member, group, project).
+- `GatewayBudgetsResponse.groups`: the account groups a budget manager can cap, empty for anyone
+  else. The new fields are optional: an older API does not send them.
+
+### Added (feature flag `change_request_lifecycle`; additive)
+- `FeatureFlagKey` and `FEATURE_FLAG_KEYS` gain `change_request_lifecycle`: the change-request
+  rules for agent sessions. With it on, a request an agent session opens on its own branch is
+  refused at create when its `kortix.yaml` does not validate (`422 MANIFEST_INVALID`, with
+  `issues`) or when it conflicts with its base (`409 MERGE_CONFLICT`, with `conflicts`). No
+  request is written. A person's create does not change. Operator-only and off by default; the
+  API lists it only while it is on. `KortixProject.experimental.change_request_lifecycle`
+  carries it.
+
+### Added (feature flags `config_volume` and `change_request_automerge`; additive)
+- `FeatureFlagKey` and `FEATURE_FLAG_KEYS` gain `config_volume`: the workspace config on one
+  versioned Platinum volume. Operator-only and off by default; the API lists it only while it is
+  on. `KortixProject.experimental.config_volume` carries it.
+- `FeatureFlagKey` and `FEATURE_FLAG_KEYS` gain `change_request_automerge`: an agent's change
+  request merges by itself when the flag is on and the agent holds `project.config.automerge`.
+  Operator-only and off by default; the API lists it only while it is on.
+  `KortixProject.experimental.change_request_automerge` carries it.
+
+### Added (channel delivery health; additive)
+- `getChannelDeliveryHealth(projectId)` and `kortix.project(id).channels.health()`: `GET
+  /workspaces/{id}/channels/health`, one `ChannelDeliveryHealth` per channel install that has
+  received a message: `platform`, `workspace_id`, the open failure streak (`failing_since`,
+  `failure_count`) and the last failure (`last_failure_at`, `last_failure_code`,
+  `last_failure_message`) and success (`last_success_at`). A failed message starts no session.
+- `EmailInbox.delivery`: the same outcome for one inbox (`ChannelDeliveryOutcome`), `null` until
+  its first email. Optional: an older API does not send it.
+- `INBOX_NOTIFICATION_KINDS` and `DEFAULT_NOTIFICATION_PREFERENCES` list `channel_failed` (push
+  and email on) and `channel_recovered` (push on, email off): a channel stops turning its
+  messages into sessions, or works again. They go to the workspace managers and a private
+  inbox's owner.
+
+### Added (session statistics; additive)
+- `getSessionStats(messages)`: a transcript's message count, `getSessionCost`, the five
+  step-finish token counters (absent ones count as zero) and the latest message time
+  (`updated ?? completed ?? created`). `sumSessionStats(items)` sums many sessions;
+  `sumSessionTokens(tokens)` adds the five counters. Type `SessionStats`.
+- `useSessionStatsTotals(runtimeId, sessionIds, enabled?)` (`@kortix/sdk/react`): `{ totals,
+  loading }` of many sessions on one runtime. Each session's transcript comes from
+  `loadSessionExportMessages(sessionId)` (the runtime only); it polls every 60 s and is fresh for
+  30 s. Without a runtime id it reads nothing. Moved from the mobile project page.
+
+### Added (cost-export record analysis; additive)
+- `analyzeCostExport(result)`: reads a `fetchCostExportCsv` result once and returns it with
+  `rowCount` (data records, header excluded) and `capped` (the count reached `rowCap`, so the
+  export may be truncated). Same `Blob`; type `CostExportAnalysis`. `fetchCostExportCsv` and
+  `CostExportResult` are unchanged.
+- `countCsvDataRows(body)` and `isCostExportCapped(rowCount, rowCap)`, the two rules behind it,
+  moved from the web export button: quoted CR/LF and doubled quotes stay in one record, and a
+  missing or non-positive cap never counts as capped.
+
+### Changed (Network-Enforced Secrets need no flag)
+- The `secrets_egress` project flag ("Network-Enforced Secrets") graduated (2026-11-23): every
+  project can set a secret's exposure to enforced. The sandbox holds a handle, and Kortix
+  substitutes the real value only on the secret's approved hosts. `FeatureFlagKey` keeps
+  `secrets_egress`, marked `@deprecated`; `FEATURE_FLAG_KEYS` no longer lists it, and
+  `useFeatureFlag(projectId, 'secrets_egress')` reports `enabled: true`.
+  `KortixProject.experimental.secrets_egress` is optional now.
+
+### Changed (Kortix in Chrome needs no flag)
+- The `chrome` project flag ("Kortix in Chrome") graduated (2026-11-24): every project's sessions
+  can drive their owner's own Chrome wherever the platform serves Kortix in Chrome. No project
+  can turn it off; the deployment's `KORTIX_CHROME_ENABLED` is the only switch (off on a
+  self-hosted server). `FeatureFlagKey` keeps `chrome`, marked `@deprecated`;
+  `FEATURE_FLAG_KEYS` no longer lists it. The API still sends `experimental.chrome`: whether it
+  serves Kortix in Chrome. `useFeatureFlag(projectId, 'chrome')` and `useFeatureFlags` read that
+  value. `KortixProject.experimental.chrome` is optional now.
+
+### Changed (stateless sandboxes need no flag)
+- The `workspace_volume` project flag ("Stateless sandboxes") graduated (2026-11-23): every new
+  Platinum session keeps `/workspace` on its own volume, and a box stopped for an hour is
+  replaced on the next open. `FeatureFlagKey` keeps `workspace_volume`, marked `@deprecated`;
+  `FEATURE_FLAG_KEYS` no longer lists it. The API still sends
+  `experimental.workspace_volume`: whether new sessions get a volume (Platinum is configured and
+  the deployment did not set `KORTIX_WORKSPACE_VOLUMES=off`). `useFeatureFlag(projectId,
+  'workspace_volume')` and `useFeatureFlags` read that value. `KortixProject.experimental.workspace_volume`
+  is optional now.
+
+### Removed (breaking: the v1 transcript, session-log major P8.4)
+The API serves no `GET /v1/{workspaces|projects}/:id/sessions/:sid/transcript` and no
+`/v1/public/session-shares/**`. The session log (`kortix.session/2`, `GET …/log`) is every
+session's saved history. A release with this entry is a major. Each removed name and its
+replacement:
+
+| Removed | Replacement |
+|---|---|
+| `getSessionTranscript`, `getSessionTranscriptSync` | `getSessionLogPage(projectId, sessionId, query)` |
+| `session(p, s).transcript()`, `session(p, s).transcriptSync()` | `session(p, s).log(query)` |
+| types `SessionTranscript`, `SessionTranscriptMessage`, `SessionTranscriptToolCall`, `SessionTranscriptSource`, `SessionTranscriptSyncEnvelope`, `SessionTranscriptSyncMessage` | `SessionLogPage`, `SessionLogMessage`, `SessionLogBlock` |
+| `loadSessionTranscriptMessages` (`@kortix/sdk/react`) | `loadSessionExportMessages(sessionId, kortixSessionScope?)`: the session log first, else the runtime |
+| `isPaintableSavedCopy`, `savedCopyEmptyRoot` | None. The saved copy is a session-log page; `readSavedSessionCopy` returns `empty` |
+| `findActiveTranscriptShare`, `getPublicSessionShare`, `getPublicSessionShareMessages`, `PublicSessionShareError`, types `PublicSessionShareMeta`, `PublicSessionTranscript`, `PublicSessionTranscriptMessage`, `PublicSessionTranscriptToolCall` | None. The API removed public transcript sharing (KRTX-2358) |
+| `saveSessionToIDB`, `flushIDBWrites`, `loadSessionFromIDB`, `loadAllSessionIdsFromIDB`, `pruneIDBCache` (`@kortix/sdk/internal/idb-sync-cache`) | None. They stored nothing since the transcript mirror was retired |
+| `FeatureFlagKey` member `session_transcript_history` | None. The flag graduated; the session log replaced the mirror it gated |
+
+Changed shapes (same names):
+- `SessionOpenBundleTranscript` is `{ known: true; requested: false } | SessionOpenBundleUnknown`:
+  the pointer only. `getSessionOpenBundle` always sends `?transcript=0` and takes no `transcript`
+  option.
+- `SavedCopyStore.read` / `write` take and return a `SessionLogPage` (was a v1 envelope).
+  `keyFor` names `<namespace>.log:<user>:<project>/<session>`. `createSavedCopyStore` deletes the
+  v1 copy an older SDK kept under `<namespace>:` when that session is written or removed, and on
+  `clear()`; it never paints one.
+- `SavedSessionCopy` has no `envelope` field; `readSavedSessionCopy` takes no `sessionLog` input.
+- `useSessionSync`'s `mirror` option accepts only `null` (the host reads the saved history
+  itself). Omitting it reads the session log, as before. The hook paints no v1 copy from the
+  device.
+
+### Added (session work state; additive)
+- `ProjectSession.work_state` (`running | completed | failed | stopped | idle`) and the type
+  `SessionWorkState`: is the work done. `status` stays the row lifecycle and `runtime_status`
+  the computer; a finished child keeps `status: 'running'` until its computer stops.
+- `sessionWorkState(row)`: the server's `work_state`, else derived from `board_state`, else
+  from `working`.
+
+### Fixed (colleague state)
+- `useSessionChildren` puts each child's live fields (`working`, `board_state`, `work_state`,
+  `status`, …) on that child's cached `qk.project.session` row, so a colleague row reads the
+  same state as the agents line. Only rows already cached, only changed fields, never a newer row.
+- A `kortix.control.turn` frame now updates `board_state` (and `work_state`) with `working`
+  on the session's cached rows.
+
+### Changed (composer agent choice; additive)
+- `composerSelectableAgents` leaves out `memory-reflector` and `harness-reflector`, the
+  starter's cron-only agents, so the chat picker and the Tab cycle no longer offer them.
+  `isSelectableAgent` (trigger pickers, the Agents page) is unchanged, and a session bound to
+  one still resolves to it.
+- `useRuntimeLocal` / `useSessionModelSelection` take `rememberAgent?: boolean`. On, a new
+  composer (no `sessionId`) stores the agent picked for the route workspace and the next new
+  composer there starts on it, ahead of `defaultAgentName`. `resolveCurrentAgentName` takes
+  the matching optional `rememberedAgentName`. Off by default.
+- `InboxNotification.resolved?: boolean`: a `question` or `permission` row whose ask is
+  closed (answered, dismissed, decided or expired). Absent from an older API: read it as false.
+
+### Deprecated (the marketplace was removed)
+- The marketplace was removed (2026-11-20). Every `/v1/marketplace/*` route and
+  `POST /workspaces/:id/marketplace/install-session` answer `410 ENDPOINT_RETIRED`.
+  These names stay exported, marked `@deprecated`, and are removed in the next major:
+  `kortix.marketplace.*`, `listMarketplaceCatalogItems`, `getMarketplaceCatalogItem`,
+  `getMarketplaceCatalogItemFile`, `listMarketplaces`, `listFeaturedMarketplaces`,
+  `listMarketplaceSources`, `addMarketplaceSource`, `removeMarketplaceSource`,
+  `createMarketplaceInstallSession`, `listPublicMarketplaceItems`, `listPublicMarketplaces`,
+  `getPublicMarketplaceItem`, `getPublicMarketplaceItemFile`, and their types
+  (`MarketplaceCatalogItem`, `MarketplaceCatalogStatus`, `MarketplaceItemsResponse`,
+  `ListMarketplaceItemsOptions`, `MarketplaceEntry`, `MarketplacesResponse`,
+  `FeaturedMarketplacesResponse`, `MarketplaceItemFile`, `MarketplaceSource`,
+  `MarketplaceSourcesResponse`, `AddMarketplaceSourceInput`, `AddMarketplaceSourceResponse`,
+  `PublicMarketplaceQuery`).
+- The `marketplace` project flag is withdrawn. `FeatureFlagKey` keeps `'marketplace'`, marked
+  `@deprecated`; `FEATURE_FLAG_KEYS` no longer lists it and the API no longer sends it.
+- `source_item_id` (on `CreateProjectRepoInput` and `ProvisionProjectInput`) and
+  `marketplace_items` (on `ProvisionProjectInput`) are deprecated. The API answers `400` when
+  `source_item_id` is set and ignores `marketplace_items`.
+
+### Changed (provider keys need no flag)
+- The `pooled_provider_secrets` project flag graduated (2026-11-12): every project has named
+  provider keys with sharing, per-session key selection and named ChatGPT/Claude sign-ins.
+  `FeatureFlagKey` keeps `pooled_provider_secrets`, marked `@deprecated`; `FEATURE_FLAG_KEYS`
+  no longer lists it, and `useFeatureFlag(projectId, 'pooled_provider_secrets')` reports
+  `enabled: true`. `KortixProject.experimental.pooled_provider_secrets` is optional now.
+  Removed in the next major.
+
+### Added: the Workspace surface (additive; nothing removed)
+A workspace is one account and its one project, like a Slack workspace. `workspace_id` is the
+project id. New names:
+- Types `Workspace`, `WorkspaceSummary`, `WorkspaceRole` (`owner | admin | manager | member`),
+  `WorkspaceSettings`, `WorkspaceUpdateInput`, `WorkspaceMember`, `WorkspaceInvitation`,
+  `InviteWorkspaceMemberInput`, `CreateWorkspaceTokenInput`, `WorkspaceProjectList`,
+  `WorkspaceHandle`.
+- `listWorkspaces`, `getWorkspace`, `updateWorkspace`; members (`listWorkspaceMembers`,
+  `inviteWorkspaceMember`, `updateWorkspaceMemberRole`, `removeWorkspaceMember`,
+  `listWorkspaceInvites`, `cancelWorkspaceInvite`, `resendWorkspaceInvite`, `leaveWorkspace`);
+  tokens (`listWorkspaceTokens`, `createWorkspaceToken`, `revokeWorkspaceToken`); billing
+  (`getWorkspaceBillingState`); IAM (`listWorkspaceAssignments`, `createWorkspaceAssignment`,
+  `revokeWorkspaceAssignment`, `listWorkspaceRoles`, `listWorkspaceGroups`,
+  `probeWorkspacePermission`, `probeWorkspacePermissions`); `resolveWorkspaceAccountId`; pure
+  helpers `buildWorkspaceSummaries`, `compareWorkspacesByRecent`, `workspaceFromProject`,
+  `workspaceRole`.
+- Facade `kortix.workspaces.{list,get,update,create}` and `kortix.workspace(id)`.
+- `@kortix/sdk/react`: `useWorkspaces`, `useWorkspace`, `workspacesState`,
+  `workspaceQueryOptions`; key `qk.project.workspace(id)`.
+- Optional `workspace_id` on `KortixProject`, `ProjectSession`, `KortixAccount`,
+  `AccountDetail`, `MyAccountInvite`.
+- Every `Workspace*` function calls the canonical `/v1/workspaces/:workspaceId/*` route with
+  the workspace id: one request per call, no account lookup first. `getWorkspace` reads the
+  `workspace` settings block and the caller's `account_role` from `GET /v1/workspaces/:id`.
+  `getWorkspaceBillingState` passes the workspace id as `account_id`. These functions need an
+  API that serves `/v1/workspaces` (this release); the older `Project*`/`Account*` functions
+  keep calling `/v1/projects` and `/v1/accounts`, which stay permanently.
+
+### Deprecated (kept permanently)
+`updateProject`, `updateAccountName`, `listAccountMembers`, `inviteAccountMember`,
+`removeAccountMember`, `updateAccountMemberRole`, `listAccountInvites`, `cancelAccountInvite`,
+`resendAccountInvite`, `leaveAccount`, `listAccountTokens`, `createAccountToken` and
+`revokeAccountToken` name their workspace equivalent. They are never removed.
+
+### Changed (notifications are on for every project)
+- The `notification_center` project flag graduated (2026-11-06): every project has the
+  notification inbox, push, session watch and alerts. `FeatureFlagKey` keeps
+  `notification_center`, marked `@deprecated`; `FEATURE_FLAG_KEYS` no longer lists it, and
+  `useFeatureFlag(projectId, 'notification_center')` reports `enabled: true`.
+  `KortixProject.experimental.notification_center` is optional now, like `meta_agent`.
+  Removed in the next major.
+- `useSession({ presencePageExit })` defaults to `true`: a closing tab ends its presence lease
+  at once, so a notification that arrives a second later reaches the person. Pass `false` to
+  keep the lease until it expires.
+- `DEFAULT_NOTIFICATION_PREFERENCES`: email is off by default for `turn_done`, `turn_error`,
+  `question`, `permission`, `shared`, `automation_recovered` and `capture_device_recovered`;
+  a person turns it on per kind. `automation_failed`, `capture_device_down` and
+  `artifact_comment` keep email on.
+
+### Added (harness-neutral name)
+- `harnessVersion` on the runtime connection store (`useSandboxConnectionStore`,
+  `useRuntimeConnectionStore`): the session runtime's harness version from `/kortix/health`,
+  `null` until a probe answers. `openCodeVersion` holds the same value and is `@deprecated`.
+  Removed in the next major.
+
+### Changed (OpenCode leftovers)
+- The runtime query keys sit under `['runtime', …]`, not `['opencode', …]`. Build a key with
+  `runtimeKeys` and drop them all with `resetRuntimeQueries`: a hand-typed `['opencode', …]`
+  key no longer matches anything.
+- No daemon or API answers "opencode not ready" since OpenCode left the box (2026-10-30).
+  `RUNTIME_NOT_READY_MARKERS` lists `runtime_not_ready` and `sandbox runtime not ready` only,
+  and `isSandboxNotReadyError`, `isRuntimeNotReadyResponse` and `isRuntimeStartingError` no
+  longer match the OpenCode phrases. `useCreateRuntimeSession` retries the daemon's current
+  not-ready answer.
+- The model picks persist in `localStorage` under `kortix-model-store-v1`, not
+  `opencode-model-store-v1`. The store reads a value saved under the old key once, writes it
+  under the new key and removes the old key. `resetIdentityState` removes both keys.
+- The message-id clock exports (`WIRE_ID_TIME_SCALE`, `WIRE_ID_TIME_MASK`,
+  `WIRE_ID_CLOCK_TOLERANCE`, `WIRE_ID_BACKDATE_MS`, `wireIdClock`, `wireIdClockAt`,
+  `wireIdClockDelta`, `maxWireIdClock`, `isWireIdAheadOf`, `newestWireIdClock`,
+  `mintWireMessageIdAbove`, `MintWireMessageIdAboveInput`, `MintedWireMessageId`) are not
+  deprecated. Their `@deprecated` tag ("Removed with OpenCode support") was wrong: the pi
+  harness mints its reply ids with `mintWireMessageIdAbove` and apps/api places prompts with
+  the clock. They are the Kortix message id format and stay.
+- The API no longer sends `ProjectConfigSummary.open_code_raw` and
+  `ProjectConfigSummary.open_code_default_agent`. Both fields are optional now, so the type
+  says what arrives. `getProjectDetail`, `selectableProjectAgents`,
+  `projectConfigAgentsToRuntimeAgents` and `useSession().defaultAgent` read `default_agent`
+  only: they no longer fall back to `open_code_default_agent`.
+- The npm `description` no longer names OpenCode.
+
+### Deprecated (OpenCode-era fields and names)
+Each is removed in the next major.
+- `LEGACY_RUNTIME_AUTH_JSON_SECRET_NAME` (`OPENCODE_AUTH_JSON`): no sign-in writes the secret,
+  and the API no longer reads it, counts it as a ChatGPT login or deletes it on disconnect.
+  The SDK connection checks still count it.
+- `ProjectConfigSummary.open_code_raw` and `ProjectConfigSummary.open_code_default_agent`
+  (read `default_agent`): the API no longer sends them.
+- The `'opencode'` member of `ProjectConfigSummary.agent_discovery`: no API sends it. The API
+  sends `'declarative'` for every project, and `null` in a response filtered by the caller's
+  `project.agent.read` access.
+- `KortixMasterProject.opencode_id`: no daemon sends it.
+- `SessionHealthResponse.opencode` and `AgentConfigBlock.opencode` now name the major that
+  removes them.
+- `useRuntimeConfig`, `configKeys`, `useRuntimeSessionTodo`, `isShellMode` and
+  `getShellModePart` serve only a daemon built before 2026-10-30. Their tags said "Removed with
+  OpenCode support"; they now say "Removed in the next major."
+
+### Removed (breaking: the OpenCode-era surface, 0.15.0)
+Every session runs pi; OpenCode is gone from the box. This release removes the names that
+only served OpenCode and the aliases kept "until the next major". No first-party host imports
+any of them (`rg -w <name> apps packages -g '!packages/sdk/**'`). The public surface lost 25
+entry points, 152 value names and 241 type names, and gained none.
+- Subpaths: `./config`, `./auth`, `./api-client`, `./projects-client`, `./feature-flags`,
+  `./fresh-sessions`, `./instance-routes`, `./platform-client`, `./event-stream`, `./files`,
+  `./session`, `./session/url`, `./turns`, `./opencode-client`, `./opencode-errors` (import the
+  same names from the root); `./sync-store`, `./server-store`, `./sandbox-connection-store`,
+  `./opencode-pending-store`, `./idb-sync-cache` and `./internal/sync-store`,
+  `./internal/server-store`, `./internal/sandbox-connection-store`,
+  `./internal/opencode-pending-store` (no replacement; read session state with `useSession`);
+  `./message-queue` and its root names (`useSession().send`).
+- Every name that contains `OpenCode` (66 names: `useOpenCode*`, `opencodeKeys`,
+  `OpencodeClient`, `OpenCodeEvent`, `formatOpenCodeRuntimeError`, …). Use the `Runtime` name.
+  `src/no-opencode-surface.test.ts` fails when a public name says "opencode".
+- The OpenCode-only hooks and calls: the MCP hooks, `useShareSession`, `useUnshareSession`,
+  `useUpdatePart`, `useDeletePart`, `useRuntimeTools`, `useUpdateRuntimeSession`,
+  `useRuntimeSessionDiff`, `useInitSession`, `useSendRuntimeMessage`, `useRuntimeAgent`,
+  `useUpdateRuntimeConfig`, `clearConfigOverrides`, `getRuntimeProviderAuthMethods`,
+  `authorizeRuntimeProvider`, `completeRuntimeProviderOAuth`, `setRuntimeProviderApiKey`,
+  `getRuntimeConfig`, `updateRuntimeConfig`, `refreshRuntimeConfiguration`, `logRuntimeEvent`,
+  `RuntimeConfigIssue`, `RuntimeConfigInvalidError`, `getRuntimeConfigInvalidError`,
+  `isRuntimeConfigInvalidError`, `NoCompactionModelError`, `resolveHiddenAutoModel`,
+  `clearProjectProviderCache`. `formatRuntimeError` no longer reports OpenCode's config error.
+- The retired admin hooks (`use-admin-analytics`, `use-admin-feedback`, `use-system-status`,
+  `use-admin-billing`, the per-sandbox admin hooks and their types, `useAdminAccountSandboxes`,
+  `useAdminSetManagedModels`, `useAdminSetEnterpriseDemo`, `useAdminSetEnterpriseEntitled`) and
+  the tunnel permission and audit hooks (`useCreateTunnelConnection`, `useTunnelPermissions`, …).
+- The OpenCode-era field aliases. Each one had a neutral twin with the same value; only the
+  twin remains. `src/no-opencode-fields.test.ts` fails to typecheck while a listed type keeps one.
+  - `opencode_session_id` → `runtime_session_id` on `ProjectSession`, `SessionStartResult`,
+    `SessionTurn`, `SessionTranscript`, `SessionTranscriptSyncEnvelope`,
+    `PublicSessionTranscript`, `AuditEvent` and the session-open runtime `identity`;
+  - `opencode_sessions` → `runtime_sessions` on `ProjectSession`;
+  - `opencode_version` → `harness_version` on the session-open runtime `identity`;
+  - `opencode_model` → `model` on `CreateProjectSessionInput` and `SessionModelChangeResult`;
+  - `opencode_reload` → `runtime_reload` on `SessionReloadResult`;
+  - `opencodeModel` → `model` on `ChannelBinding` and `UpdateChannelBindingInput`.
+- `ProjectSession.metadata` keys. The API writes the session model under `model`,
+  `model_source`, `model_picked_at`, `model_restored`, `model_repointed_from` and
+  `model_fallback_{from,from_source,reason,at,until}`, and the runtime conversation list under
+  `runtime_sessions`; a migration renamed the `opencode_model*` and `opencode_sessions` keys of
+  every stored session. `sessionModelFallback`, `sessionPickStands` and `resolveComposerModel`
+  read the new keys.
+
+### Deprecated (project detail file list)
+- `ProjectDetail.files` and `ProjectDetail.file_count` are marked `@deprecated`. `files` holds
+  only the first 300 repository paths, so on a large repository it misses files. Use
+  `listProjectFiles(projectId, { path })` for the files of one folder. Both fields stay on the
+  wire and in the type until the next major.
+- `GET /projects/:id/detail` no longer sends `config.manifest`, the parsed `kortix.yaml`. It was
+  never part of `ProjectConfigSummary`. `config.manifest_raw` still carries the file's text.
+
+### Deprecated (warm sessions removed)
+- Warm sessions were removed from the platform. The API answers `410 ENDPOINT_RETIRED` to
+  `POST /projects/:id/sessions/warm` and `/warm/claim`, and sends `experimental.warm_sessions: false`
+  for every project.
+- `ensureWarmProjectSession` and `claimWarmProjectSession` (and the facade's
+  `sessions.ensureWarm` / `sessions.claimWarm`) now reject with `ENDPOINT_RETIRED` and send no
+  request. Create the session with `createProjectSession`.
+- `createWarmSessionPool` returns a pool that never holds a session and never calls its client:
+  `take` returns `null` and `prime` returns `false`, so a host always runs its ordinary create.
+- `'warm_sessions'` stays in the `FeatureFlagKey` union, marked `@deprecated`, and leaves
+  `FEATURE_FLAG_KEYS`. The warm-pool types stay, marked `@deprecated`. No exported name is
+  removed; all of them go in the next major.
+- The session-title refresh no longer waits for an in-flight `/start` before it refetches the
+  session lists.
+
+### Added (volume storage billing)
+- `ProjectCostRow.storage_cost` / `storage_gib_hours`, `CostSummaryTotals.storage_cost` /
+  `storage_gib_hours`, `CostSeriesPoint.storage_cost`: volume storage (Files folders and session
+  /workspace volumes) charged in the window, included in `total_cost`. Optional: absent from an
+  older API.
+- `usage_this_period.storage_usd` on the account state. Optional.
+- `ADMIN_OVERRIDE_KEYS` and `ADMIN_ENTITLEMENT_OVERRIDE_KEYS` add `'storageBilling'`: switch storage
+  charges off (or on) for one account. Additive.
+
+### Changed (session notifications)
+- `onNotify`: `question` and `permission` events carry `projectId` when the SDK knows the session's
+  project, and `task-complete` and `session-error` now carry it from the live stream too. Additive.
+- `useSessionStreamConnected` answers `false` on a `channels=control` connection, which serves the
+  queue only. The polls that stand down on it read again there, and a turn-end watch announces the
+  end of a turn from `GET …/turn`.
+
+### Added (built-in skills)
+- `getBuiltinSkill(name)` and the `BuiltinSkill` / `BuiltinSkillReference` types: one skill Kortix
+  ships (`GET /v1/skills/:name`), with its description, the full SKILL.md body, the feature flag
+  that gates it, and its reference files. A built-in skill is not a file in the project's repo.
+  `getBuiltinSkill(name, { full: true })` also inlines each reference file's `content`.
+
+### Added (project catalog, project mounts)
+- `getProjectCapabilities(projectId)` and the `ProjectCapabilities` type: every tool, skill and
+  extension any agent of the project can be given (`GET /projects/:id/capabilities`).
+- `listProjectMounts(driveId)`, `projectMountsQueryOptions` and `useProjectMounts`: the Files folders
+  every new session of the project mounts (`GET /drives/:driveId/mounts`).
+- `FeatureFlagView.wip`: the flag is work in progress and not recommended yet. Optional.
+
+### Added (agent mounts)
+- `listAgentMounts(driveId, agentName)`, `agentMountsQueryOptions` and `useAgentMounts`, with the
+  `AgentMount` and `AgentMountPlan` types: the Files folders a new session of an agent mounts, at
+  which `/drives/...` path, read-only or not, and through the agent's own grant or the project's
+  (`GET /drives/:driveId/agents/:agentName/mounts`).
+
+### Added (spaces)
+- Spaces are channels: `kortix.yaml` `spaces.<slug>` (label, description, order, `header`, `tabs`) and
+  `agents.<name>.space`. `ProjectConfigSummary.spaces`, each agent's `space`, and `AgentConfigBlock.space`.
+- Types `ProjectSpace`, `SpaceTab`, `SpaceTabType`, `SpaceBlock`, `SpaceHeaderItem`, `SpaceGroup` and
+  `ResourceBinding`; helpers `listSpaces`, `groupBySpace`, `bindingSpace`, `agentsInSpace`, `spaceTabs`,
+  `spaceTabKey`, `spaceHeader`, and the constants `PROJECT_WIDE_SPACE`, `DEFAULT_SPACE_TABS`,
+  `DEFAULT_SPACE_HEADER`.
+
+### Added (portrait image grids)
+- `ImageGenGrid.strip`: `true` when the run's first call asks for portrait images (taller than
+  wide). Every row of a strip is its tiles side by side, up to four, the rows as even as they split
+  (5 = 3+2, 7 = 4+3, 10 = 4+3+3), and `imageGenGrid(views).rows` follows that split. Before, a
+  portrait run took the bento rows: the large tile of a row of three was about 1.19 × the grid's
+  width tall, and a run of ten 9:16 images took about four screens.
+- `ImageGenView.error.limit`: `'turn'` or `'session'` when the tool's own image cap refused the
+  whole call before any request (`Image limit for this turn reached …`). `imageGenGrid` gives such
+  a call no slot, and a host draws nothing for it. Before, each refused prompt took a grid slot that
+  showed the refusal text.
+
+### Changed (no v1 transcript reads, P8.3)
+- No hook and no SDK read sends `GET …/transcript` any more. `useSession`, `useSessionSync`
+  (root, `savedChild`, turn end, older pages), `readSavedSessionCopy` and
+  `loadSessionExportMessages` read only the session log (`GET …/log`). A 404 with
+  `code: 'session_log_missing'` keeps the session on the log with nothing in it. A failed read (a
+  5xx, the network, a 404 without a code, an invalid page) keeps the copy on screen and re-reads
+  the page after 2 s, 10 s and 30 s, or after the API's `Retry-After` (at most 60 s). Without a log
+  in the store, `useSession().hasOlder` / `loadOlder` page the runtime. Before, a 404 without a
+  code or a failed read fell back to the v1 saved copy, and `useSessionSync` re-read the v1 copy
+  3 s after each turn end.
+- `readSavedSessionCopy` returns `envelope: null` always; `SavedSessionCopy.envelope` is
+  deprecated.
+- `loadSessionExportMessages` throws when the log answers no page and the runtime has no
+  messages, instead of reading the v1 copy.
+- The deprecated v1 reads (`getSessionTranscript`, `getSessionTranscriptSync`, `transcript`,
+  `transcriptSync`) stay exported for older code; nothing in the SDK calls them.
+
+### Added (channel access for any chat platform)
+- `listChannelUsers`, `allowChannelUser`, `removeChannelUser`, `dismissChannelAccessRequest` and
+  `getChannelUserPhoto`: the allowed users and access requests of a chat platform's bot, keyed by
+  `platform: ChannelAccessPlatform` (`'telegram'` today). They call the same routes as the Telegram
+  functions, which keep their signatures and error texts.
+- The types `ChannelAccessPlatform`, `ChannelUser`, `ChannelAccessRequest`, `ChannelUsers` and
+  `ChannelAccessList` (`allowed_user_ids?`, `access_request_count?`: what an edit returns).
+
+### Added (image generation card)
+- `imageGenView(call, live?)` and the `ImageGenView` / `ImageGenPhase` types: what an `image_gen`
+  card draws from its `ToolCallBlock`, for any image model and for one to four images per call.
+  The call: `phase` (`generating`, `ready`, `failed` or `stopped`), `action`, `prompts` (the
+  call's `prompts`, or a Phase 1 call's one `prompt`), `aspectRatio` (the requested ratio, the same in
+  every phase, for a layout of several images), `startedAt`, `model` and `provider` (from
+  the tool output once the call completed, else `null`), `error` (the whole call's failure).
+  `images` holds one frame per image: one per prompt while the call runs, then each image the call
+  made and each prompt that failed, in prompt order; empty when the whole call failed or stopped.
+  A frame has `prompt`, `phase` (`generating`, `ready` or `failed`), `aspectRatio` (`"<w> / <h>"`,
+  from the delivered size, else the requested `aspect_ratio` (`16:9` is `16 / 9`), else a legacy
+  requested `size`, else `1 / 1`), `imagePath` (a sandbox file: `.png`, `.jpg` or `.webp`),
+  `directUrl` (legacy outputs without a path, http(s) only) and `error`. An error has `message`,
+  `suggestion?`, `code?`, `retryAfterSeconds?` and `connectModel` (true for a trailing
+  `[image_model_unavailable]`, `[provider_not_connected]` or `[provider_reauth_required]` code).
+  Older one-image outputs (`{"path"}`, a Replicate URL, a bare path) render as one frame.
+  `live: false` reads an open call as `stopped`. The single-image fields of the unreleased branch
+  (`prompt`, `aspectRatio`, `imagePath`, `directUrl` on the view, `connectChatGpt`) never shipped.
+- `imageGenRetryDelay(seconds)`: `{ value, unit }` in seconds below 90 s, minutes below 90 min,
+  else hours. `formatImageGenElapsed(ms)`: `m:ss`.
+- `imagePathsShownByImageGen(blocks)`, `withoutImageGenDuplicates(items, paths)` and
+  `showDrawnByImageGen(call, paths)`: a `show` of an image that an `image_gen` card of the same
+  turn already drew (every image of a batch) is left out, and a `show` call whose every file is
+  such an image draws nothing.
+- A frame's `sha256?`: the lowercase hex digest of the saved file's bytes, when the `image_gen`
+  output names it (kortixd adds it; older outputs have none; a malformed value is dropped).
+- `imageDigestsShownByImageGen(blocks)`: the digests of every image the turn's `image_gen` calls
+  drew. `withoutImageGenDuplicates(items, paths, digests?)` and `showDrawnByImageGen(call, paths,
+  digests?)` take it as an optional third argument: a `show` of the same bytes at another path (a
+  Drive copy) is left out too. Items carry their digest as `sha256?`.
+- `showItemDigest(call, path)`: the `sha256` a `show` call's output gives the file at `path` (its
+  single `entry` or one of its `items`), with or without the `/workspace/` prefix.
+  `sessionLogShowGroupCall` items carry it as `sha256` too.
+- `imageGenGrid(views)` and the `ImageGenGrid` / `ImageGenGridTile` types: the one grid of a run of
+  `image_gen` calls. `tiles` are in call order (`image`, `call`, `first`); a call that failed or
+  stopped as a whole keeps one slot per prompt. `rows` is each row's tile count: up to four is one
+  bento, five and more are rows of three (or of four when that divides evenly) and one or two rows
+  of two (5 = 3+2, 6 = 3+3, 7 = 3+2+2, 8 = 4+4).
+- `sessionLogImageGenRuns(segments, { paths, digests })`: the runs of `image_gen` calls that draw
+  as one grid, by block id: standalone calls with no visible non-image deliverable between them.
+  The host draws the grid at `run[0]` and nothing for the others, live and settled alike.
+- `createImageCache({ maxEntries, maxBytes?, dispose? })` and the `ImageCache`, `ImageCacheEntry`,
+  `ImageCacheOptions` and `ImageCacheRef` types: a framework-free store of loaded images, by path
+  key and by sha256. A lookup with a sha256 finds only those bytes, never a path entry of other
+  bytes. `retain` holds an entry against eviction; past the bounds the least recently used entry
+  nothing holds is evicted and handed to `dispose`. `link`, `setSize`, `forget`, `clear` and
+  `subscribe` complete it.
+- Narration counts the images of one `image_gen` call: "Made 3 images" (the images it made, else
+  the prompts it asked for). `getToolInfo('image_gen', input).subtitle` is the first prompt.
+- `getToolPrimaryArg` reads an `image_gen` call as its first prompt (60 characters) and, for a batch,
+  how many more (`A fox in a shuttle (+2)`), never its arguments as JSON (a script card's call row).
+
+### Changed (image_gen is a deliverable)
+- `NO_GROUP_ACTIVITY_TOOLS`, and with it `STANDALONE_TOOLS`, include `image_gen`. An `image_gen`
+  call is a `standalone` segment, never folds into a burst, and `splitTurnWork` /
+  `splitSessionLogTurnWork` hoist it above the final text like `show`.
+
+### Deprecated (app form)
+- `getConnectorAppForm`, `submitConnectorAppForm`, `ConnectorAppFormInfo`, `ConnectorAppFormInput`
+  and `ConnectorAppFormResult`. The server removed `/connectors/app-form/:token`; every call
+  answers 404. The names stay exported until the next major.
+
 ### Added (connector policy sets)
 - `listConnectorPolicySets`, `upsertConnectorPolicySet`, `renameConnectorPolicySet`,
   `deleteConnectorPolicySet` and the `ConnectorPolicySet` type: named rule sets on one connector
@@ -34,6 +785,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `getPublicResponse` and the `PublicResponse` type: the anonymous read of a shared response
   (`GET /public/responses/:token`); `prompt` is null unless the sharer included it. Throws `HostBoundaryError` with `status` 404 or 410.
 
+### Changed (generative UI is always on)
+- `FeatureFlagKey` `'genui'` is deprecated and no longer a flag: absent from `FEATURE_FLAG_KEYS`
+  and from the feature-flag catalog. The API sends `experimental.genui: true` for every project,
+  and `useFeatureFlag(id, 'genui')` reports `true`. `KortixProject.experimental.genui` is optional
+  in the type.
+
 ### Changed (pi runs every new session; OpenCode is sunset)
 - `FeatureFlagKey` `'pi_harness'` is deprecated and no longer a flag: absent from `FEATURE_FLAG_KEYS`
   and from the feature-flag catalog. The API sends `experimental.pi_harness: true` for every
@@ -53,9 +810,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the feature-flag catalog. The API sends `experimental.session_log: true` for every project, so
   `useFeatureFlag(id, 'session_log')` reports `true` once the project detail loads, as before.
   `KortixProject.experimental.session_log` is optional in the type.
-- `GET …/sessions/:id/log` answers `503` `{ code: 'session_log_converting' }` with `Retry-After: 60`
-  for an old session whose history is still only in the v1 mirror and over the conversion size cap;
-  retry after the delay.
+- `GET …/sessions/:id/log` no longer answers `503` `{ code: 'session_log_converting' }`: the API
+  stopped converting the v1 mirror on a read (Session Log Plan P8.2, Release B2). A session with no
+  stored log answers `404` `{ code: 'session_log_missing' }`. A client that still retries a `503`
+  after `Retry-After` keeps working.
 
 ### Added (custom LLM providers)
 - `listCustomLlmProviders(projectId)`, `putCustomLlmProvider(projectId, providerId, input)` and
@@ -245,9 +1003,6 @@ members. 1 credit = $0.01.
   inline and which it downloads. The smallest fill the 1 MiB inline budget;
   only the rest download. Before, a host could only download every text of a
   turn over 1 MiB in all.
-- `hasRuntimeConfirmedMessage(sessionID, messageID)`
-  (`@kortix/sdk/internal/sync-store`): the store holds the message from a
-  runtime read or a live event, not only from a saved copy.
 
 ### Fixed (session-log follow-ups)
 - `useSessionSync` stops offering the saved copy's older pages once the
@@ -899,74 +1654,11 @@ members. 1 credit = $0.01.
 
 ### Removed in the next major
 
-The removal list for the next breaking release. No first-party host
-(`apps/*`, `packages/*` other than this one) imports any name or subpath
-below: check again with `rg -w <name> apps packages -g '!packages/sdk/**'`
-before the cut. Each name carries `@deprecated <replacement>. Removed in the
-next major.`, and `src/deprecated-exports.test.ts` fails when a tag is
-missing. Every other entry under **Deprecated** above that says "Removed in
-the next major" goes in the same release.
-
-Subpaths. For each, delete the `exports` and `publishConfig.exports` keys in
-`package.json`, its row in `SUBPATH_TIERS` (`src/index.isomorphic.test.ts`),
-its entry in `NOT_ROOT_REACHABLE` (`src/root-canonical.test.ts`) when it has
-one, and its file.
-
-| Subpath | Replacement | File |
-|---|---|---|
-| `./opencode-client`, `./config`, `./auth`, `./api-client`, `./projects-client`, `./feature-flags`, `./fresh-sessions`, `./instance-routes`, `./opencode-errors`, `./platform-client`, `./event-stream`, `./files`, `./session`, `./session/url`, `./turns` | `@kortix/sdk` (the same names) | `src/deprecated/<name>.ts` (`./session/url`: `session-url.ts`) |
-| `./idb-sync-cache` | `@kortix/sdk/internal/idb-sync-cache` | `src/deprecated/idb-sync-cache.ts` |
-| `./sync-store`, `./server-store`, `./sandbox-connection-store`, `./opencode-pending-store` | none; read session state with `useSession` | `src/deprecated/<name>.ts` |
-| `./internal/sync-store`, `./internal/server-store`, `./internal/sandbox-connection-store`, `./internal/opencode-pending-store` | none; read session state with `useSession` | `src/internal/<name>.ts` (the stores in `src/browser/stores/` stay) |
-| `./message-queue` | `useSession().send` (the server orders prompts) | `src/core/session/message-queue.ts` and its test |
-
-Names.
-
-| Name | Replacement | File |
-|---|---|---|
-| `claimNext`, `completeInFlight`, `createSessionQueue`, `editQueued`, `enqueue`, `failInFlight`, `removeQueued`, `reorderQueued`, `retryFailed`, `QueuedMessage`, `QueuedMessageInput`, `SessionQueue` (root re-export block in `src/index.ts`) | `useSession().send` | `src/core/session/message-queue.ts` |
-| every export (28 hooks, 34 types) | none: the API removed the route | `src/react/use-admin-analytics.ts` (whole file) |
-| every export (8 hooks, `useRefreshFeedbackData`, 10 types) | none: the API removed the route | `src/react/use-admin-feedback.ts` (whole file) |
-| every export (4 hooks, 5 types) | none: the API removed the route | `src/react/use-system-status.ts` (whole file) |
-| `useUserBillingSummary`, `useAdminUserTransactions`, `useAdjustCredits`, `useProcessRefund` | none: the API removed the route | `src/react/use-admin-billing.ts` (whole file) |
-| `useAdminSandboxDetail`, `useAdminSandboxHealth`, `useAdminSandboxHealthBatch`, `useAdminSandboxExec`, `useAdminSandboxAction`, `useAdminSandboxRepair`, `useDeleteAdminSandbox`, `fetchAdminSandboxProxyToken`, `AdminSandboxDetail`, `ProviderMachineDetail`, `AdminInstanceLayerStatus`, `AdminInstanceLayerAction`, `AdminInstanceLayerHealth`, `AdminSandboxHealth`, `AdminSandboxHealthBatchResponse`, `ExecResult`, `ProxyTokenResult` | none: the API removed the route | `src/react/use-admin-sandboxes.ts` (`useAdminSandboxes` stays) |
-| `useAdminAccountSandboxes`, `AdminAccountSandbox` | none: the API removed the route | `src/react/use-admin-accounts.ts` |
-| `useCreateTunnelConnection`, `useTunnelPermissions`, `useGrantTunnelPermission`, `useRevokeTunnelPermission`, `useTunnelPermissionRequests`, `useApprovePermissionRequest`, `useDenyPermissionRequest`, `useTunnelAuditLogs`, `TunnelPermission`, `TunnelPermissionRequest`, `TunnelAuditLog`, `AuditLogPage`, `TunnelConnectionCreateResponse` | device auth; a connector's `require_approval` policy | `src/react/use-tunnel.ts` |
-| `useRetiredQuery`, `useRetiredMutation` (not exported) | none: no caller remains | `src/react/retired-endpoint.ts` (whole file) |
-| `useOpenCodeRuntimeReady` | `useRuntimeReady` | `src/react/use-opencode-sessions/keys.ts` |
-| `useOpenCodeSessions`, `useOpenCodeSession`, `useCreateOpenCodeSession`, `useOpenCodeSessionTodo`, `useSummarizeOpenCodeSession` | `useRuntimeSessions`, `useRuntimeSession`, `useCreateRuntimeSession`, `useRuntimeSessionTodo`, `useSummarizeRuntimeSession` | `src/react/use-opencode-sessions/sessions.ts` |
-| `useUpdateRuntimeSession`, `useUpdateOpenCodeSession` | `updateProjectSession` (`name`) | `src/react/use-opencode-sessions/sessions.ts` |
-| `useRuntimeSessionDiff`, `useOpenCodeSessionDiff` | `useRuntimeVcsDiff` | `src/react/use-opencode-sessions/sessions.ts` |
-| `useInitSession` | `useExecuteRuntimeCommand` with `command: 'init'` | `src/react/use-opencode-sessions/sessions.ts` |
-| `useDeleteOpenCodeSession` | `deleteProjectSession` | `src/react/use-opencode-sessions/sessions.ts` |
-| `useOpenCodeMessages` | `useRuntimeMessages` | `src/react/use-opencode-sessions/messages.ts` |
-| `useSendRuntimeMessage`, `useSendOpenCodeMessage` | `useSession().send` | `src/react/use-opencode-sessions/messages.ts` |
-| `useAbortOpenCodeSession` | `useAbortRuntimeSession` | `src/react/use-opencode-sessions/messages.ts` |
-| `useOpenCodeAgents`, `useRuntimeAgent`, `useOpenCodeAgent` | `useRuntimeAgents` (select by `name`) | `src/react/use-opencode-sessions/agents.ts` |
-| `useRuntimeTools`, `useOpenCodeTools`, `useOpenCodeToolIds`, `useOpenCodeSkills` | none: OpenCode-only routes | `src/react/use-opencode-sessions/tools.ts` |
-| `useOpenCodeProjects` | none: OpenCode-only route | `src/react/use-opencode-sessions/projects.ts` |
-| `useOpenCodeCurrentProject`, `useOpenCodePathInfo` | `useRuntimeCurrentProject`, `useRuntimePathInfo` | `src/react/use-opencode-sessions/projects.ts` |
-| `useOpenCodeCommands`, `useExecuteOpenCodeCommand` | `useRuntimeCommands`, `useExecuteRuntimeCommand` | `src/react/use-opencode-sessions/commands.ts` |
-| `useOpenCodeProviders` | `useRuntimeProviders` | `src/react/use-opencode-sessions/providers.ts` |
-| `useShareSession`, `useUnshareSession` | none: OpenCode-only routes | `src/react/use-opencode-sessions/sharing.ts` (whole file) |
-| `useUpdatePart`, `useDeletePart` | none: OpenCode-only routes | `src/react/use-opencode-sessions/parts.ts` (whole file) |
-| `useOpenCodeVcsDiff` | `useRuntimeVcsDiff` | `src/react/use-opencode-sessions/vcs.ts` |
-
-Also in the same change: for a whole file, delete its `export *` line in
-`src/react/index.ts` or `src/react/use-opencode-sessions/index.ts`; delete the
-lists above from
-`src/deprecated-exports.test.ts`; re-record `src/public-surface.snapshot.json`
-and `src/public-type-surface.snapshot.json` and confirm the diff only removes
-these names; drop the `@kortix/sdk/internal/server-store` entry from
-`apps/web/eslint.config.mjs`; drop the `@kortix/sdk/turns` note from
-`apps/web/content/docs/sdk/reference.mdx`. `apps/web/scripts/split-tool-renderers.ts`
-writes `@kortix/sdk/internal/sync-store` and `useOpenCodeMessages` into the
-files it generates; it reads a `.bak` file that no longer exists, so nothing
-runs it. Comments in `apps/web` and `apps/api` still name `useOpenCodeAgents`,
-`useOpenCodeCommands`, `useOpenCodeMessages`, `useSummarizeOpenCodeSession`
-and `useOpenCodeRuntimeReady`; they compile either way.
-
-The 88 `V2Event*` type aliases are already gone (see **Removed** below).
+Done in **Removed (breaking: the OpenCode-era surface, 0.15.0)** at the top. Still deprecated,
+because a first-party host calls them: the kortix-master client and hooks (`apps/mobile`), the
+public transcript-share names (`findActiveTranscriptShare`, `apps/mobile`), the message-id clock
+helpers (`apps/api`, kortixd), `useRuntimeConfig` and `useRuntimeSessionTodo` (`packages/ui`,
+`apps/mobile`), and the shell-mode helpers (`packages/ui`).
 
 ### Fixed
 - A session stream's `question.asked`, `question.replied` and

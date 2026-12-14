@@ -4,7 +4,9 @@ import {
   bigint,
   boolean,
   check,
+  customType,
   date,
+  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -23,6 +25,34 @@ import {
 
 export const kortixSchema = pgSchema('kortix');
 
+// Immutable payload, mutable delivery receipt. Producers enqueue in their own transaction.
+export const salesEventOutbox = kortixSchema.table('sales_event_outbox', {
+  eventId: text('event_id').primaryKey(),
+  payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  attempts: integer('attempts').default(0).notNull(),
+  availableAt: timestamp('available_at', { withTimezone: true }).defaultNow().notNull(),
+  leaseToken: uuid('lease_token'),
+  deliveredAt: timestamp('delivered_at', { withTimezone: true }),
+  deadLetterAt: timestamp('dead_letter_at', { withTimezone: true }),
+  lastError: text('last_error'),
+}, (table) => [index('sales_event_outbox_due_idx').on(table.availableAt)
+  .where(sql`${table.deliveredAt} IS NULL AND ${table.deadLetterAt} IS NULL`)]);
+
+/**
+ * Lead and application submissions from the web forms (POST /v1/system/demo-request, called by
+ * apps/web /api/demo-request). Moved here from the Suna-era `public.contact_forms` (2026-11);
+ * `data` keeps the submission verbatim. The AFTER INSERT trigger `sales_demo_requested`
+ * (kortix.enqueue_demo_requested) writes the Sales outbox row in the same transaction.
+ */
+export const contactForms = kortixSchema
+  .table('contact_forms', {
+    id: uuid('id').defaultRandom().primaryKey(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    data: jsonb('data').$type<Record<string, unknown>>().default({}).notNull(),
+  })
+  .enableRLS();
+
 export const usedRefreshTokens = kortixSchema.table('used_refresh_tokens', {
   tokenHash: text('token_hash').primaryKey(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
@@ -36,10 +66,15 @@ export const sandboxStatusEnum = kortixSchema.enum('sandbox_status', [
   'error',
 ]);
 
+// `daytona` (removed 2026-12) and `e2b` (removed 2026-10) stay in the enum:
+// historical rows still carry them. New rows default to `platinum`.
+// `managed_pi`: a session whose runtime is a Platinum Managed PI session
+// (feature flag `managed_pi`), not a sandbox running kortixd.
 export const sandboxProviderEnum = kortixSchema.enum('sandbox_provider', [
   'daytona',
   'platinum',
   'e2b',
+  'managed_pi',
 ]);
 
 export const projectStatusEnum = kortixSchema.enum('project_status', ['active', 'archived']);
@@ -84,6 +119,8 @@ export const projectSecretConsumerEnum = kortixSchema.enum('project_secret_consu
   'git_proxy',
   'http_broker',
   'network',
+  // Website login for the sandbox browser (append only: the order is stored).
+  'browser',
 ]);
 
 export const projectSessionStatusEnum = kortixSchema.enum('project_session_status', [
@@ -192,6 +229,11 @@ export const accounts = kortixSchema.table(
   /** When set, PATs not used in this many days are auto-revoked on
    *  next validate. NULL = no idle gate. Units: days. */
   patIdleRevokeDays: integer('pat_idle_revoke_days'),
+  /** When true, a member may mint a workspace key with no expiry. False
+   *  (default): every new key expires, 90 days when the caller names none,
+   *  365 days at most (design.md §3.2 C4a). Not mirrored in
+   *  `kortix.workspaces` until Release 2. */
+  patAllowNoExpiry: boolean('pat_allow_no_expiry').default(false).notNull(),
   /** When true, account owners and admins can open EVERY session in the
    *  account, including members' private ones. Off by default; only an owner
    *  may change it (`PATCH /accounts/:id/iam/session-oversight`). Members see
@@ -209,10 +251,17 @@ export const accounts = kortixSchema.table(
    *  API owns every URL here (uploads go through
    *  `POST /accounts/:id/branding/assets/:kind`); clients never write one. */
   branding: jsonb('branding').default({}).notNull().$type<AccountBrandingRecord>(),
+  /** Data boundary: `'eu'` keeps the account's work inside the EU. Every
+   *  feature that would send its data to a service outside the EU is refused
+   *  (`apps/api/src/accounts/data-boundary.ts`). NULL = no boundary.
+   *  `PATCH /accounts/:id/data-boundary`. Not mirrored in `kortix.workspaces`
+   *  until Release 2. */
+  dataBoundary: text('data_boundary').$type<'eu'>(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
+    check('accounts_data_boundary_check', sql`${table.dataBoundary} IS NULL OR ${table.dataBoundary} = 'eu'`),
     // Serves GET /v1/admin/api/accounts (the admin console's default,
     // unfiltered accounts list): `ORDER BY created_at DESC LIMIT $page_size`.
     // Without this index `accounts` had only its primary key, so Postgres
@@ -300,6 +349,9 @@ export const accountMemberships = kortixSchema.table(
     isSuperAdmin: boolean('is_super_admin').default(false).notNull(),
     scimExternalId: text('scim_external_id'),
     joinedAt: timestamp('joined_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     // Composite primary key: the `INSERT ... ON CONFLICT (user_id, account_id)`
@@ -325,6 +377,9 @@ export const accountScimUsers = kortixSchema.table(
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     primaryKey({ columns: [table.accountId, table.scimId] }),
@@ -379,6 +434,9 @@ export const accountInvitations = kortixSchema.table(
     expiresAt: timestamp('expires_at', { withTimezone: true })
       .default(sql`now() + interval '14 days'`)
       .notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     index('idx_account_invitations_email').on(table.email),
@@ -403,6 +461,9 @@ export const accountGithubInstallations = kortixSchema.table(
     metadata: jsonb('metadata').default({}).$type<Record<string, unknown>>(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     index('idx_account_github_installations_account').on(table.accountId),
@@ -449,6 +510,9 @@ export const accountGithubUserTokens = kortixSchema.table(
     expiresAt: timestamp('expires_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     uniqueIndex('uniq_account_github_user_tokens_account_user').on(table.accountId, table.userId),
@@ -468,6 +532,9 @@ export const accountGithubInstallationStates = kortixSchema.table(
     consumedAt: timestamp('consumed_at', { withTimezone: true }),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     index('idx_account_github_installation_states_account').on(table.accountId),
@@ -518,8 +585,22 @@ export const projects = kortixSchema.table(
     lastOpenedAt: timestamp('last_opened_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces: true on the active projects of a legacy account that holds
+    // 2+ active projects (marked by 20261106153020000_workspaces_mark_and_name).
+    // Such an account is not one workspace yet; the split worker moves each
+    // extra project into its own account and clears the flag. A marked row is
+    // exempt from `uq_projects_workspace_account`. New rows are never marked.
+    splitPending: boolean('split_pending').default(false).notNull(),
   },
   (table) => [
+    // Workspaces 1:1: an account holds at most ONE active project that is not
+    // split-pending. Permanent. Built CONCURRENTLY by
+    // 20261106153030000_workspaces_one_per_account.concurrent.ts. A second
+    // active project answers 409 `workspace_has_project` in the API before it
+    // reaches this index (apps/api/src/workspaces/one-project.ts).
+    uniqueIndex('uq_projects_workspace_account')
+      .on(table.accountId)
+      .where(sql`${table.status} = 'active' AND NOT ${table.splitPending}`),
     index('idx_projects_account').on(table.accountId),
     index('idx_projects_status').on(table.status),
     index('idx_projects_updated').on(table.updatedAt),
@@ -534,6 +615,217 @@ export const projects = kortixSchema.table(
       .where(sql`${table.idempotencyKey} is not null`),
   ],
 );
+
+// ─── Workspaces ─────────────────────────────────────────────────────────────
+// ONE primitive, the workspace, with one public id, `workspace_id`
+// (.agents/skills/learnings/work/workspaces/design.md §0, §3.2 C1).
+
+/**
+ * The workspace table. Release 1 (EXPAND): DERIVED, never written by code.
+ * Triggers on `accounts`, `projects` and `account_deletion_requests` call
+ * `kortix.workspaces_reconcile_account(account_id)`, which writes the rows of
+ * `kortix.workspaces_expected(account_id)` (the one implementation of the
+ * live-row rule) and deletes the account's other rows. Built by
+ * 20261106153100000_workspaces_table.sql and filled by
+ * 20261106153140000_workspaces_reconcile.concurrent.ts. Release 2 makes it
+ * the source of truth.
+ *
+ * Rows: one per project row (any status), plus one project-less row
+ * (`workspace_id = account_id`) for an account with no live project row.
+ * Live-row rule per account, in order:
+ *   1. each active project row is live (`active`; `closing` while a deletion
+ *      request is open); a `split_pending` account has several;
+ *   2. else, while a deletion request is open, the most recently archived
+ *      project row is live (`closing`);
+ *   3. else the project-less row is live (`dormant`, or `closing`);
+ *   4. every other project row is a `tombstone` (`legacy_account_id` NULL,
+ *      `former_account_id` set).
+ * Code reads it through `apps/api/src/workspaces/surface.ts` only (lint rule
+ * `kortix-api/workspace-store-only`).
+ */
+export const workspaces = kortixSchema
+  .table(
+    'workspaces',
+    {
+      workspaceId: uuid('workspace_id').primaryKey().notNull(),
+      /** The old account id: the permanent lookup key. NULL only on a tombstone. */
+      legacyAccountId: uuid('legacy_account_id'),
+      /** Tombstones only: the account the archived project row belonged to. */
+      formerAccountId: uuid('former_account_id'),
+      /** = workspace_id when the workspace has a config repo (a project row), else NULL. */
+      projectId: uuid('project_id'),
+      /** active · dormant · closing · tombstone. */
+      lifecycle: text('lifecycle').notNull(),
+      splitPending: boolean('split_pending').default(false).notNull(),
+      name: varchar('name', { length: 255 }).notNull(),
+      // Config-repo columns, from the project row (NULL on a project-less row).
+      repoUrl: text('repo_url'),
+      defaultBranch: varchar('default_branch', { length: 255 }),
+      manifestPath: text('manifest_path'),
+      secretDefaultStrategy: projectSecretStrategyEnum('secret_default_strategy'),
+      metadata: jsonb('metadata').$type<Record<string, unknown>>(),
+      sandboxProviderGeneration: integer('sandbox_provider_generation'),
+      idempotencyKey: text('idempotency_key'),
+      lastOpenedAt: timestamp('last_opened_at', { withTimezone: true }),
+      projectStatus: projectStatusEnum('project_status'),
+      // Settings columns, from the account row.
+      setupCompleteAt: timestamp('setup_complete_at', { withTimezone: true }),
+      setupWizardStep: integer('setup_wizard_step').default(0).notNull(),
+      mfaRequired: boolean('mfa_required').default(false).notNull(),
+      sessionMaxLifetimeMinutes: integer('session_max_lifetime_minutes'),
+      sessionIdleTimeoutMinutes: integer('session_idle_timeout_minutes'),
+      patMaxLifetimeDays: integer('pat_max_lifetime_days'),
+      patRequireExpiry: boolean('pat_require_expiry').default(false).notNull(),
+      patIdleRevokeDays: integer('pat_idle_revoke_days'),
+      adminsSeeAllSessions: boolean('admins_see_all_sessions').default(false).notNull(),
+      automationsPausedAt: timestamp('automations_paused_at', { withTimezone: true }),
+      automationsPausedBy: uuid('automations_paused_by'),
+      branding: jsonb('branding').default({}).notNull().$type<AccountBrandingRecord>(),
+      /** The open account deletion request's `scheduled_for`, else NULL. */
+      deletionScheduledFor: timestamp('deletion_scheduled_for', { withTimezone: true }),
+      createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+      updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+      /** When the reconcile last wrote this row. */
+      syncedAt: timestamp('synced_at', { withTimezone: true }).defaultNow().notNull(),
+    },
+    (table) => [
+      // One live row per account, except a split_pending account (several).
+      // Release 2 makes it unconditional (design.md §4 step 1).
+      uniqueIndex('uq_workspaces_live_account')
+        .on(table.legacyAccountId)
+        .where(sql`${table.lifecycle} <> 'tombstone' AND NOT ${table.splitPending}`),
+      index('idx_workspaces_legacy_account').on(table.legacyAccountId),
+      index('idx_workspaces_former_account').on(table.formerAccountId),
+      check('workspaces_lifecycle_check', sql`${table.lifecycle} IN ('active', 'dormant', 'closing', 'tombstone')`),
+      check('workspaces_project_id_check', sql`${table.projectId} IS NULL OR ${table.projectId} = ${table.workspaceId}`),
+      check(
+        'workspaces_account_key_check',
+        sql`(${table.lifecycle} = 'tombstone' AND ${table.legacyAccountId} IS NULL AND ${table.formerAccountId} IS NOT NULL AND ${table.projectId} IS NOT NULL)
+          OR (${table.lifecycle} <> 'tombstone' AND ${table.legacyAccountId} IS NOT NULL AND ${table.formerAccountId} IS NULL)`,
+      ),
+      check('workspaces_active_has_project_check', sql`${table.lifecycle} <> 'active' OR ${table.projectId} IS NOT NULL`),
+      check('workspaces_dormant_has_no_project_check', sql`${table.lifecycle} <> 'dormant' OR ${table.projectId} IS NULL`),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * A person's own deletion request ("Delete my account", review finding 2):
+ * keyed by the person, never by an account. `POST /v1/account/request-deletion`
+ * writes it with a 14-day grace; the account-deletion worker runs the
+ * person's deletion plan (`planPersonDeletion`) when it is due. No foreign key:
+ * the row outlives the login as the deletion receipt.
+ */
+export const personDeletionRequests = kortixSchema
+  .table(
+    'person_deletion_requests',
+    {
+      userId: uuid('user_id').primaryKey().notNull(),
+      requestedAt: timestamp('requested_at', { withTimezone: true }).defaultNow().notNull(),
+      scheduledFor: timestamp('scheduled_for', { withTimezone: true }).notNull(),
+      /** pending · processing · completed · cancelled */
+      status: text('status').default('pending').notNull(),
+      completedAt: timestamp('completed_at', { withTimezone: true }),
+    },
+    (table) => [
+      index('idx_person_deletion_requests_due').on(table.status, table.scheduledFor),
+      check(
+        'person_deletion_requests_status_check',
+        sql`${table.status} IN ('pending', 'processing', 'completed', 'cancelled')`,
+      ),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * The account name each 1:1 workspace had before the name backfill
+ * (20261106153020000_workspaces_mark_and_name.concurrent.ts) set it to the
+ * project name. One row per renamed account; the first backfill wins
+ * (`ON CONFLICT DO NOTHING`), so `old_name` is always the original. No foreign
+ * key: the record outlives a deleted account.
+ *
+ * Roll back the names: follow the header of
+ * 20261106153020000_workspaces_mark_and_name.concurrent.ts. It disables the
+ * `accounts_name_sync` trigger first; a bare UPDATE of accounts.name would
+ * rename every 1:1 project to its old account name (review finding 28).
+ */
+export const workspaceNameBackups = kortixSchema
+  .table('workspace_name_backups', {
+    accountId: uuid('account_id').primaryKey().notNull(),
+    oldName: varchar('old_name', { length: 255 }).notNull(),
+    newName: varchar('new_name', { length: 255 }).notNull(),
+    backfilledAt: timestamp('backfilled_at', { withTimezone: true }).defaultNow().notNull(),
+  })
+  .enableRLS();
+
+/**
+ * The split ledger: one row per project the workspace split moves out of a
+ * legacy multi-project account into its own account. Same durable-runner
+ * shape as `legacy_sandbox_migrations`: `phase` is the step a resume
+ * continues from, `heartbeat_at` the lease that reclaims a stalled run,
+ * `copied_ids` every row the split copied (the reverse deletes exactly
+ * these). `mode` is `dry_run` (plan only) or `apply`.
+ */
+export const workspaceSplitRuns = kortixSchema
+  .table(
+    'workspace_split_runs',
+    {
+      runId: uuid('run_id').defaultRandom().primaryKey(),
+      projectId: uuid('project_id').notNull(),
+      fromAccountId: uuid('from_account_id').notNull(),
+      toAccountId: uuid('to_account_id'),
+      phase: varchar('phase', { length: 32 }).default('planned').notNull(),
+      mode: varchar('mode', { length: 16 }).default('dry_run').notNull(),
+      plan: jsonb('plan').default({}).$type<Record<string, unknown>>().notNull(),
+      copiedIds: jsonb('copied_ids').default({}).$type<Record<string, unknown>>().notNull(),
+      attempts: integer('attempts').default(0).notNull(),
+      heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
+      error: text('error'),
+      createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+      updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+      completedAt: timestamp('completed_at', { withTimezone: true }),
+    },
+    (table) => [
+      index('idx_workspace_split_runs_project').on(table.projectId),
+      index('idx_workspace_split_runs_from_account').on(table.fromAccountId),
+      index('idx_workspace_split_runs_phase_heartbeat').on(table.phase, table.heartbeatAt),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * The split's owner email outbox (Workspaces design.md §3.2 C9): one row per
+ * (source account, owner), keyed `workspace-split-email:<from>:<user>`. The
+ * split enqueues it when the account's last move is done (apply mode only);
+ * the leader tick delivers it under a lease, retries a failure with backoff,
+ * and takes back a `sending` row whose lease expired (a crash mid-send).
+ */
+export const workspaceSplitEmails = kortixSchema
+  .table(
+    'workspace_split_emails',
+    {
+      emailId: uuid('email_id').defaultRandom().primaryKey(),
+      idempotencyKey: text('idempotency_key').notNull(),
+      fromAccountId: uuid('from_account_id').notNull(),
+      userId: uuid('user_id').notNull(),
+      /** The account's first done run: the split this email reports. */
+      runId: uuid('run_id').notNull(),
+      state: varchar('state', { length: 16 }).default('pending').notNull(),
+      attempts: integer('attempts').default(0).notNull(),
+      nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).defaultNow().notNull(),
+      leaseUntil: timestamp('lease_until', { withTimezone: true }),
+      lastError: text('last_error'),
+      sentAt: timestamp('sent_at', { withTimezone: true }),
+      createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+      updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    },
+    (table) => [
+      uniqueIndex('workspace_split_emails_idempotency_key').on(table.idempotencyKey),
+      index('idx_workspace_split_emails_due').on(table.state, table.nextAttemptAt),
+      check('workspace_split_emails_state_check', sql`${table.state} IN ('pending', 'sending', 'sent', 'failed', 'skipped')`),
+    ],
+  )
+  .enableRLS();
 
 export const projectGitConnections = kortixSchema.table(
   'project_git_connections',
@@ -579,6 +871,8 @@ export const projectGitConnections = kortixSchema.table(
     uniqueIndex('idx_project_git_connections_project').on(table.projectId),
     index('idx_project_git_connections_provider_repo').on(table.provider, table.externalRepoId),
     index('idx_project_git_connections_status').on(table.status),
+    // NOT VALID (migration 20261106140140429_lifecycle_status_checks): every value a writer writes or a live row holds.
+    check('project_git_connections_status_check', sql`${table.status} in ('connected', 'error')`),
   ],
 );
 
@@ -639,6 +933,8 @@ export const projectSnapshotArchives = kortixSchema.table(
   (table) => [
     uniqueIndex('idx_project_snapshot_archives_project_sha').on(table.projectId, table.commitSha),
     index('idx_project_snapshot_archives_claim').on(table.status, table.nextAttemptAt),
+    // NOT VALID (migration 20261106140140429_lifecycle_status_checks): every value a writer writes or a live row holds.
+    check('project_snapshot_archives_status_check', sql`${table.status} in ('queued', 'building', 'ready', 'failed')`),
   ],
 );
 
@@ -701,6 +997,40 @@ export const configReleaseHeads = kortixSchema.table(
 );
 
 /**
+ * The project config summary of one ref at one commit: what `GET
+ * /projects/:id/detail` serves (agents, skills, commands, manifest health,
+ * the file paths). Built once when the ref moves, so a page view runs no git.
+ * Per-user filtering and the Kortix managed skills are applied at read time,
+ * never stored. A row whose `format` is not the API's current one is ignored
+ * and rebuilt. One row per `(project, ref)`.
+ */
+export const projectConfigSummaries = kortixSchema.table(
+  'project_config_summaries',
+  {
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    ref: varchar('ref', { length: 255 }).notNull(),
+    /** The commit every file of the summary was read at. */
+    sourceCommit: varchar('source_commit', { length: 64 }).notNull(),
+    /** `CONFIG_SUMMARY_FORMAT` of the API that built it. */
+    format: integer('format').notNull(),
+    /** The project's `manifest_path` the summary was built with. A row of another path is not served. */
+    manifestPath: text('manifest_path').notNull().default(''),
+    /** The repository-derived `ProjectConfigSummary`, before the Kortix managed skills. */
+    config: jsonb('config').$type<Record<string, unknown>>().notNull(),
+    /** File paths at `source_commit`; the first 50,000 when `files_complete` is false. */
+    files: jsonb('files').$type<string[]>().notNull(),
+    fileCount: integer('file_count').notNull(),
+    filesComplete: boolean('files_complete').notNull(),
+    /** When the build read the ref's tip. An older build never overwrites a newer one. */
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }).notNull(),
+    builtAt: timestamp('built_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.projectId, table.ref] })],
+).enableRLS();
+
+/**
  * The last time any API process asked a base ref's upstream for its tip, and
  * the tip it read. Every running box asks for its desired release every 60 s;
  * this row makes those asks share one upstream check per `(project, ref)` per
@@ -718,6 +1048,12 @@ export const baseTipChecks = kortixSchema.table(
     /** Null while the first check runs. */
     tip: varchar('tip', { length: 64 }),
     checkedAt: timestamp('checked_at', { withTimezone: true }).notNull(),
+    /**
+     * When the check that stored `tip` asked the upstream. A later claim moves
+     * `checked_at` while the old `tip` stays readable, so only this column says
+     * how old the stored tip is. Null until a check lands and after a base move.
+     */
+    provenAt: timestamp('proven_at', { withTimezone: true }),
   },
   (table) => [primaryKey({ columns: [table.projectId, table.ref] })],
 );
@@ -832,7 +1168,7 @@ export const secretGrantPrincipalEnum = kortixSchema.enum('secret_grant_principa
 /**
  * Usage scope. `runtime` secrets are injected into the sandbox env at session
  * boot (existing behavior). `connector` secrets are connector
- * credentials / Pipedream connection bindings — resolved SERVER-SIDE by the
+ * credentials and connection bindings — resolved SERVER-SIDE by the
  * gateway and NEVER injected into the sandbox.
  */
 export const projectSecretScopeEnum = kortixSchema.enum('project_secret_scope', [
@@ -1036,6 +1372,31 @@ export const accountSecretResources = kortixSchema.table('account_secret_resourc
    *  rejected, or a login that cannot be read). The account stays usable and
    *  in its pools; a successful refresh or a reconnect clears it. */
   needsReauthAt: timestamp('needs_reauth_at', { withTimezone: true }),
+  /** The plan usage of a subscription login (ChatGPT, Claude): windows, limit
+   *  state and when it was observed. The gateway writes it from each response's
+   *  headers; the usage route refreshes it from the provider. NULL until seen. */
+  usage: jsonb('usage'),
+  /** The last refresh from the provider's usage API: at most one call a minute per login. */
+  usageCheckedAt: timestamp('usage_checked_at', { withTimezone: true }),
+  /** Who the stored login signs in as, when the provider says: `{ email, plan }`.
+   *  Claude's profile API fills it on a usage refresh; a ChatGPT login carries it in its token. */
+  providerAccount: jsonb('provider_account'),
+  /** The last check of a provider API key against its provider, run when the
+   *  key is saved or rotated and on request: `verified`, `invalid` (the
+   *  provider refused it) or `unknown` (no clean answer). NULL: never checked.
+   *  A Claude login: `invalid` when Anthropic forbade it (403) on a model call;
+   *  the gateway skips it for 15 min after `verified_at`, and the next answer
+   *  Anthropic gives on it clears all three columns. */
+  verifyStatus: varchar('verify_status', { length: 16 }),
+  verifiedAt: timestamp('verified_at', { withTimezone: true }),
+  /** The provider's words for `invalid`, or why the check had no answer. */
+  verifyMessage: varchar('verify_message', { length: 500 }),
+  /** A person paused this account: the gateway skips it until someone resumes it. */
+  pausedAt: timestamp('paused_at', { withTimezone: true }),
+  pausedBy: uuid('paused_by'),
+  /** A subscription login stops serving while any open plan window is at or above
+   *  this share (1–99) and serves again when that window resets. NULL: no limit. */
+  usageLimitPercent: integer('usage_limit_percent'),
   createdBy: uuid('created_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -1047,6 +1408,8 @@ export const accountSecretResources = kortixSchema.table('account_secret_resourc
   // project delete cascades here by project_id, and that lookup otherwise seq-scans
   // the table (Supabase advisor: unindexed_foreign_keys).
   index('idx_account_secret_resources_project_id').on(table.projectId),
+  check('account_secret_resources_usage_limit_percent_check',
+    sql`${table.usageLimitPercent} IS NULL OR ${table.usageLimitPercent} BETWEEN 1 AND 99`),
 ]);
 
 /** A member's permission to use one account secret resource. */
@@ -1056,6 +1419,9 @@ export const accountSecretGrants = kortixSchema.table('account_secret_grants', {
   userId: uuid('user_id').notNull(),
   grantedBy: uuid('granted_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+  // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+  workspaceId: uuid('workspace_id'),
 }, (table) => [
   primaryKey({ columns: [table.secretId, table.userId] }),
   foreignKey({ columns: [table.userId, table.accountId], foreignColumns: [accountMemberships.userId, accountMemberships.accountId], name: 'account_secret_grants_member_fk' }).onDelete('cascade'),
@@ -1074,6 +1440,66 @@ export const sessionProviderSecretPools = kortixSchema.table('session_provider_s
 }, (table) => [
   primaryKey({ columns: [table.sessionId, table.providerId] }),
   foreignKey({ columns: [table.sessionId], foreignColumns: [projectSessions.sessionId], name: 'session_provider_pools_session_fk' }).onDelete('cascade'),
+]);
+
+/**
+ * The audit ledger of the move of LLM provider credentials from
+ * `project_secrets` (consumer `llm_gateway`) into `account_secret_resources`:
+ * one row per legacy secret the backfill (`apps/api/scripts/llm-credential-backfill.ts`)
+ * or a legacy write path looked at. `outcome` says what happened to it.
+ *
+ * A legacy secret with a `copied`, `already_present` or `superseded` row is
+ * never read again (`LLM_CREDENTIAL_MOVED_OUTCOMES`): its named account serves,
+ * and deleting that account in the Models panel does not bring the old value
+ * back. Any other outcome (or no row) keeps the legacy value readable.
+ *
+ * No FK on the two secret ids: the ledger outlives a deleted account or a
+ * deleted legacy row, so an audit can still say what moved where.
+ */
+export const llmCredentialBackfill = kortixSchema.table('llm_credential_backfill', {
+  legacySecretId: uuid('legacy_secret_id').primaryKey(),
+  projectId: uuid('project_id').notNull().references(() => projects.projectId, { onDelete: 'cascade' }),
+  /** Null only for `skipped_no_account`: the project has no account. */
+  accountId: uuid('account_id'),
+  name: varchar('name', { length: 64 }).notNull(),
+  /** copied | already_present | superseded | skipped_* | failed_* (see llm-credential-move.ts). */
+  outcome: varchar('outcome', { length: 32 }).notNull(),
+  accountSecretId: uuid('account_secret_id'),
+  /** The legacy row's `updated_at` when it was copied: a later legacy write re-copies it. */
+  legacyUpdatedAt: timestamp('legacy_updated_at', { withTimezone: true }).notNull(),
+  detail: text('detail'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_llm_credential_backfill_project').on(table.projectId),
+]);
+
+/**
+ * The audit ledger of the legacy credential moves that are not LLM keys
+ * (`apps/api/src/secrets/legacy-credential-backfill.ts`): one row per moved
+ * object and concept, with the columns it had before, so an operator can
+ * reverse one move by hand. `concept`:
+ *   - `connector_secret_strategy`: a connector secret stored with the
+ *     pre-2026-08-05 strategy `runtime`; it moves to `broker`.
+ *   - `connector_secret_consumer`: a connector-scope secret stamped consumer
+ *     `sandbox`; it moves to consumer `connector`, strategy `broker`.
+ *   - `external_connection`: a connection owned by the retired `external`
+ *     owner type; nobody can reach it, so it is revoked.
+ */
+export const legacyCredentialBackfill = kortixSchema.table('legacy_credential_backfill', {
+  concept: varchar('concept', { length: 48 }).notNull(),
+  objectId: uuid('object_id').notNull(),
+  projectId: uuid('project_id').notNull().references(() => projects.projectId, { onDelete: 'cascade' }),
+  /** `moved` (the object now has its canonical form) or `skipped_*`. */
+  outcome: varchar('outcome', { length: 32 }).notNull(),
+  /** The changed columns before the move. */
+  before: jsonb('before').notNull().default({}),
+  detail: text('detail'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.concept, table.objectId] }),
+  index('idx_legacy_credential_backfill_project').on(table.projectId),
 ]);
 
 /**
@@ -1103,6 +1529,26 @@ export const projectSessionOriginEnum = kortixSchema.enum('project_session_origi
 export const projectSpaceKindEnum = kortixSchema.enum('project_space_kind', ['channel', 'dm']);
 /** Who sees a channel: every project member, or only its members (`project_space_members`). */
 export const projectSpaceVisibilityEnum = kortixSchema.enum('project_space_visibility', ['public', 'private']);
+
+/**
+ * One stored tab of a space (`project_spaces.tabs`). The Chat tab is not
+ * stored: it is always first. `ref` names what the tab shows: a Drive file or
+ * folder path, an artifact id, an App slug or an https URL (`SpaceTabSchema`
+ * in `@kortix/api-contract` validates every write). `embeddable`: a link tab
+ * whose page the web app may frame, set by the API on write. Rows written
+ * before 2026-11-04 may hold `threads` or `memory`: the API drops those on
+ * read.
+ */
+/** A space's icon (`project_session_groups.icon`): an emoji XOR a catalogue glyph. */
+export type SessionGroupIconRecord = { emoji: string } | { glyph: { name: string; color: string } };
+
+export interface ProjectSpaceTabRecord {
+  id: string;
+  title: string;
+  kind: 'file' | 'folder' | 'artifact' | 'app' | 'link' | 'threads' | 'memory';
+  ref?: string;
+  embeddable?: boolean;
+}
 
 /**
  * A project space: a channel (product word "Channel") or a member's DM with one
@@ -1136,6 +1582,8 @@ export const projectSpaces = kortixSchema.table(
     agents: text('agents').array().default(sql`'{}'::text[]`).notNull(),
     /** `private`: only the channel's members see it and its threads. `#general` and DMs are always `public` (check below). */
     visibility: projectSpaceVisibilityEnum('visibility').default('public').notNull(),
+    /** The space's tabs after Chat, in order (at most 20). People who may edit the space and its threads' agents replace the list (`PUT /spaces/:spaceId/tabs`). */
+    tabs: jsonb('tabs').$type<ProjectSpaceTabRecord[]>().default(sql`'[]'::jsonb`).notNull(),
     createdBy: uuid('created_by'),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -1235,6 +1683,276 @@ export const projectSpaceMembers = kortixSchema.table(
   ],
 );
 
+/**
+ * A channel's agent changes, for the lines its timeline shows ("Kortix was
+ * added by <person>"). People's joins need no row here: `project_space_members`
+ * keeps `added_by` and `added_at`. Written by the agents PATCH
+ * (`projects/lib/project-space-activity.ts`); read by
+ * `GET /spaces/:spaceId/activity`. Best effort: a failed write is logged,
+ * never a failed PATCH.
+ */
+export const projectSpaceActivity = kortixSchema.table(
+  'project_space_activity',
+  {
+    activityId: uuid('activity_id').primaryKey().defaultRandom(),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => projectSpaces.spaceId, { onDelete: 'cascade' }),
+    /** `agent_added` or `agent_removed`. */
+    kind: text('kind').notNull(),
+    /** The agent's name in kortix.yaml. */
+    agentName: text('agent_name').notNull(),
+    /** Who changed the agent list. Null: not known. */
+    actorUserId: uuid('actor_user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check('project_space_activity_kind_check', sql`${table.kind} in ('agent_added', 'agent_removed')`),
+    // The timeline reads one channel's newest lines.
+    index('idx_project_space_activity_space').on(table.spaceId, table.createdAt.desc()),
+  ],
+);
+
+// ─── Space watcher (flag `spaces_proactive`) ────────────────────────────────
+// A space's proactive watcher: one hidden session per space that reads what
+// happened in the space (`project_space_events`) and decides to stay quiet,
+// post, start a thread or ask (apps/api/src/projects/lib/space-watch/). Only
+// the API reads these tables (RLS on, no policy).
+
+/**
+ * A space's watcher settings and wake state. One row per space that someone
+ * turned Proactive on for; no row means off. `cursor` is the last event the
+ * watcher was shown; `wakes_on_day` counts the wakes of `wake_day` (UTC) for
+ * the daily budget.
+ */
+export const projectSpaceWatchers = kortixSchema.table(
+  'project_space_watchers',
+  {
+    spaceId: uuid('space_id')
+      .primaryKey()
+      .references(() => projectSpaces.spaceId, { onDelete: 'cascade' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    enabled: boolean('enabled').default(false).notNull(),
+    /** A short brief at 09:00 in `brief_timezone`, on a day with events. */
+    dailyBrief: boolean('daily_brief').default(false).notNull(),
+    /** IANA zone of the daily brief, from the browser of the person who turned it on. */
+    briefTimezone: text('brief_timezone').default('UTC').notNull(),
+    /** The person the watcher works for: the space's creator (a DM: its owner), else who turned it on. */
+    ownerUserId: uuid('owner_user_id').notNull(),
+    /** The watcher's session; null until its first wake. Not filed in the space, so no thread list shows it. */
+    watcherSessionId: text('watcher_session_id'),
+    /** The newest `project_space_events.event_id` the watcher has been shown. */
+    cursor: bigint('cursor', { mode: 'number' }).default(0).notNull(),
+    lastWakeAt: timestamp('last_wake_at', { withTimezone: true }),
+    /** UTC day of `wakes_on_day`. */
+    wakeDay: date('wake_day', { mode: 'string' }),
+    wakesOnDay: integer('wakes_on_day').default(0).notNull(),
+    /** Local day (in `brief_timezone`) of the last daily brief. */
+    lastBriefOn: date('last_brief_on', { mode: 'string' }),
+    /** The watcher answer last carried out (its message id): a repeated turn-end report acts once. */
+    lastDecisionId: text('last_decision_id'),
+    updatedBy: uuid('updated_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    // The tick's scan: the enabled watchers only.
+    index('idx_project_space_watchers_enabled').on(table.spaceId).where(sql`${table.enabled}`),
+    // Serves the project_id FK: a project delete cascades without a scan.
+    index('idx_project_space_watchers_project').on(table.projectId),
+  ],
+).enableRLS();
+
+/**
+ * One line of a space's event feed: a thread's turn finished, an ask waits
+ * too long, someone joined. Written only while the space's watcher is on, at
+ * most `SPACE_EVENTS_KEEP` rows per space and none older than 14 days.
+ * `dedupe_key` makes a repeated report write nothing.
+ */
+export const projectSpaceEvents = kortixSchema.table(
+  'project_space_events',
+  {
+    eventId: bigint('event_id', { mode: 'number' }).primaryKey().generatedByDefaultAsIdentity(),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => projectSpaces.spaceId, { onDelete: 'cascade' }),
+    kind: text('kind').$type<'turn_finished' | 'ask_overdue' | 'member_joined' | 'agent_joined'>().notNull(),
+    /** The line as `events.md` shows it. */
+    line: text('line').notNull(),
+    /** Wakes the watcher at once instead of at the next debounce window. */
+    urgent: boolean('urgent').default(false).notNull(),
+    dedupeKey: text('dedupe_key').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check('project_space_events_kind_check', sql`${table.kind} in ('turn_finished', 'ask_overdue', 'member_joined', 'agent_joined')`),
+    uniqueIndex('uniq_project_space_events_dedupe').on(table.spaceId, table.dedupeKey),
+    index('idx_project_space_events_space').on(table.spaceId, table.eventId),
+    // The retention sweep: rows older than 14 days.
+    index('idx_project_space_events_created').on(table.createdAt),
+  ],
+).enableRLS();
+
+// ─── Goals (flag `goals`) ────────────────────────────────────────────────────
+// A goal is what a person wants plus a definition of done, worked by an owner
+// session until an independent verifier session passes every criterion
+// (apps/api/src/projects/goals/). The row is the lifecycle authority: GOAL.md in
+// the goal's Drive folder is the brief, log.md and evidence/ are artifacts, and
+// nothing written there changes state. Wire shape: @kortix/api-contract goals.ts.
+// Only the API reads these tables (RLS on, no policy).
+
+/** One entry of `project_goals.sessions`: every owner and verifier session the goal used, oldest first. */
+export interface ProjectGoalSessionRef {
+  id: string;
+  role: 'owner' | 'verifier';
+  since: string;
+}
+
+/** One entry of `project_goals.criteria`. `verified` is written only by a passed verification. */
+export interface ProjectGoalCriterion {
+  id: string;
+  text: string;
+  reported_met: boolean;
+  evidence: string | null;
+  verified: boolean;
+}
+
+/** `project_goals.verification`: the current (or last) verification attempt. */
+export interface ProjectGoalVerification {
+  attempt: number;
+  verifier_session_id: string;
+  criteria_revision: number;
+  started_at: string;
+  decided_at: string | null;
+  outcome: 'pending' | 'pass' | 'fail';
+  results: Array<{ criterion_id: string; result: 'pass' | 'fail' | 'inconclusive'; note: string }>;
+  evidence_hashes: Record<string, string>;
+}
+
+/**
+ * One goal. `revision` is the compare-and-set token of every lifecycle write;
+ * `generation` is the execution epoch (pause, stop, restart and an owner change
+ * bump it). `setup` holds the create steps already done, so a retried create or
+ * the reconciler finishes a partial one. `wake_day`/`wakes_today` count the
+ * admitted wakes of one UTC day against `max_wakes_per_day`.
+ */
+export const projectGoals = kortixSchema.table(
+  'project_goals',
+  {
+    /** Client-supplied on create: the idempotency key of `POST /goals`. */
+    goalId: uuid('goal_id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    accountId: uuid('account_id').notNull(),
+    revision: integer('revision').default(1).notNull(),
+    generation: integer('generation').default(1).notNull(),
+    title: text('title').notNull(),
+    /** The context the person wrote (the brief minus its first line); GOAL.md carries it. */
+    brief: text('brief').default('').notNull(),
+    state: text('state')
+      .$type<'draft' | 'active' | 'waiting_on_user' | 'verifying' | 'done' | 'stopped'>()
+      .default('draft')
+      .notNull(),
+    waitingOn: text('waiting_on'),
+    chaseAt: timestamp('chase_at', { withTimezone: true }),
+    summary: text('summary').default('').notNull(),
+    pausedAt: timestamp('paused_at', { withTimezone: true }),
+    pausedByUserId: uuid('paused_by_user_id'),
+    stoppedAt: timestamp('stopped_at', { withTimezone: true }),
+    stoppedByUserId: uuid('stopped_by_user_id'),
+    blockedReason: text('blocked_reason').$type<
+      'credits' | 'wake_cap' | 'session_cap' | 'owner_lost' | 'storage' | 'flag_off' | 'setup'
+    >(),
+    assignedUserId: uuid('assigned_user_id'),
+    createdByUserId: uuid('created_by_user_id').notNull(),
+    agent: text('agent'),
+    space: text('space'),
+    driveId: uuid('drive_id').notNull(),
+    /** The canonical Files path, `/Users/<handle>/Goals/<slug>`. */
+    folder: text('folder').notNull(),
+    /** The same folder as the owner's sandbox sees it, `/drives/me/Goals/<slug>`. */
+    boxFolder: text('box_folder').notNull(),
+    slug: text('slug').notNull(),
+    ownerSessionId: text('owner_session_id'),
+    verifierSessionId: text('verifier_session_id'),
+    sessions: jsonb('sessions').$type<ProjectGoalSessionRef[]>().default([]).notNull(),
+    criteriaRevision: integer('criteria_revision').default(0).notNull(),
+    criteria: jsonb('criteria').$type<ProjectGoalCriterion[]>().default([]).notNull(),
+    verification: jsonb('verification').$type<ProjectGoalVerification | null>(),
+    verificationAttempts: integer('verification_attempts').default(0).notNull(),
+    /** The session reminder (`project_trigger_runtime.slug`) the API keeps as the goal's heartbeat. */
+    heartbeatReminderId: text('heartbeat_reminder_id'),
+    heartbeatEvery: text('heartbeat_every').default('4h').notNull(),
+    nextWakeAt: timestamp('next_wake_at', { withTimezone: true }),
+    lastWakeAt: timestamp('last_wake_at', { withTimezone: true }),
+    maxWakesPerDay: integer('max_wakes_per_day').default(12).notNull(),
+    /** UTC day of `wakes_today`. */
+    wakeDay: date('wake_day', { mode: 'string' }),
+    wakesToday: integer('wakes_today').default(0).notNull(),
+    maxSessions: integer('max_sessions').default(10).notNull(),
+    /** Create checkpoints: step name → true once done (`projects/goals/setup.ts`). */
+    setup: jsonb('setup').$type<Record<string, unknown>>().default({}).notNull(),
+    provenance: text('provenance').$type<'api' | 'legacy_unverified'>().default('api').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check(
+      'project_goals_state_check',
+      sql`${table.state} in ('draft', 'active', 'waiting_on_user', 'verifying', 'done', 'stopped')`,
+    ),
+    check(
+      'project_goals_blocked_reason_check',
+      sql`${table.blockedReason} is null or ${table.blockedReason} in ('credits', 'wake_cap', 'session_cap', 'owner_lost', 'storage', 'flag_off', 'setup')`,
+    ),
+    check('project_goals_provenance_check', sql`${table.provenance} in ('api', 'legacy_unverified')`),
+    // One goal per folder: the legacy import and a create race resolve on it.
+    uniqueIndex('uniq_project_goals_folder').on(table.projectId, table.driveId, table.folder),
+    index('idx_project_goals_project_state').on(table.projectId, table.state),
+    index('idx_project_goals_owner_session').on(table.ownerSessionId),
+    index('idx_project_goals_verifier_session').on(table.verifierSessionId),
+    // The admission gate's lookup on every reminder fire.
+    index('idx_project_goals_heartbeat').on(table.heartbeatReminderId),
+    // The delivery guard's lookup: the goal a session works or worked for (`sessions @> [{id}]`).
+    index('idx_project_goals_sessions').using('gin', sql`${table.sessions} jsonb_path_ops`),
+  ],
+).enableRLS();
+
+/**
+ * The goal's audit trail: one row per lifecycle write, wake decision and
+ * verdict, written in the same transaction as the change. `dedupe_key` makes a
+ * repeated wake, answer or event write nothing.
+ */
+export const projectGoalEvents = kortixSchema.table(
+  'project_goal_events',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    goalId: uuid('goal_id')
+      .notNull()
+      .references(() => projectGoals.goalId, { onDelete: 'cascade' }),
+    projectId: uuid('project_id').notNull(),
+    at: timestamp('at', { withTimezone: true }).defaultNow().notNull(),
+    kind: text('kind').notNull(),
+    actorKind: text('actor_kind').$type<'user' | 'session' | 'platform'>().notNull(),
+    actorId: text('actor_id'),
+    fromState: text('from_state'),
+    toState: text('to_state'),
+    message: text('message').default('').notNull(),
+    data: jsonb('data').$type<Record<string, unknown>>().default({}).notNull(),
+    dedupeKey: text('dedupe_key'),
+  },
+  (table) => [
+    check('project_goal_events_actor_kind_check', sql`${table.actorKind} in ('user', 'session', 'platform')`),
+    uniqueIndex('uniq_project_goal_events_dedupe')
+      .on(table.goalId, table.dedupeKey)
+      .where(sql`${table.dedupeKey} is not null`),
+    index('idx_project_goal_events_goal_at').on(table.goalId, table.at.desc()),
+  ],
+).enableRLS();
+
 // ─── Memory ──────────────────────────────────────────────────────────────────
 // Memory is Markdown files in the project's Drive; the database holds only
 // what a thread's first turn was listed ("Used memory"). Only the API reads it
@@ -1292,6 +2010,78 @@ export const projectSessionInitiatorEnum = kortixSchema.enum('project_session_in
   'system',
 ]);
 
+/**
+ * A session group (product word "Space"): a named folder of a project's
+ * sessions, behind the `session_groups` flag. `private` (the default): only
+ * its creator and its members (`project_session_group_members`) see it, and
+ * they see every session in it whatever the session's own sharing. `project`:
+ * everyone in the project does. Account session oversight shows every group
+ * to owners and admins. The groups share one order (`position`, 0-based). A
+ * session is in at most one group (`project_sessions.group_id`); deleting a
+ * group leaves its sessions in none, back to their own sharing.
+ */
+export const projectSessionGroups = kortixSchema.table(
+  'project_session_groups',
+  {
+    groupId: uuid('group_id').defaultRandom().primaryKey(),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.accountId, { onDelete: 'cascade' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    /** Trimmed, 1–80 characters; unique in the project in any case. */
+    name: text('name').notNull(),
+    /** What the space is for, at most 2000 characters (the API checks it). Every session of the space reads it at turn start. */
+    description: text('description'),
+    /** What every session of the space must follow there, at most 8000 characters (check below). Members write it; every session of the space reads it at turn start. */
+    instructions: text('instructions'),
+    /** `private` | `project` (check below). */
+    visibility: text('visibility').default('private').notNull(),
+    /** The leader job (`worker/jobs/space-memory.ts`) files durable facts from the space's idle sessions into its memory. On by default; a manager turns it off. */
+    memoryAutoUpdate: boolean('memory_auto_update').default(true).notNull(),
+    /** When an update (the job or `POST …/memory/update`) last wrote a page into the space memory; null before the first. */
+    memoryUpdatedAt: timestamp('memory_updated_at', { withTimezone: true }),
+    /** A memory update of the space runs until this time (one at a time across every API process); null or past: none runs. */
+    memoryUpdateLeaseUntil: timestamp('memory_update_lease_until', { withTimezone: true }),
+    /** After a failed automatic update the job leaves the space alone until this time; a person's update ignores it. */
+    memoryUpdateRetryAt: timestamp('memory_update_retry_at', { withTimezone: true }),
+    /** The tabs after Sessions, in order (at most 20): a channel's tab shape (`ProjectSpaceTabRecord`, kinds file|folder|artifact|app|link). */
+    tabs: jsonb('tabs').$type<ProjectSpaceTabRecord[]>().default(sql`'[]'::jsonb`).notNull(),
+    /** `{ emoji }` or `{ glyph: { name, color } }` (the API checks it); null: clients draw the icon `suggestSpaceIcon` gives the name. */
+    icon: jsonb('icon').$type<SessionGroupIconRecord>(),
+    position: integer('position').notNull(),
+    createdBy: uuid('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check('project_session_groups_name_check', sql`char_length(${table.name}) between 1 and 80`),
+    check('project_session_groups_position_check', sql`${table.position} >= 0`),
+    check('project_session_groups_visibility_check', sql`${table.visibility} in ('private', 'project')`),
+    check('project_session_groups_instructions_check', sql`char_length(${table.instructions}) <= 8000`),
+    uniqueIndex('uniq_project_session_groups_name').on(table.projectId, sql`lower(${table.name})`),
+    index('idx_project_session_groups_project').on(table.projectId, table.position),
+  ],
+);
+
+/** The people a private session group (Space) is shared with; its creator is not listed. */
+export const projectSessionGroupMembers = kortixSchema.table(
+  'project_session_group_members',
+  {
+    groupId: uuid('group_id')
+      .notNull()
+      .references(() => projectSessionGroups.groupId, { onDelete: 'cascade' }),
+    userId: uuid('user_id').notNull(),
+    addedBy: uuid('added_by'),
+    addedAt: timestamp('added_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.groupId, table.userId] }),
+    index('idx_project_session_group_members_user').on(table.userId),
+  ],
+);
+
 export const projectSessions = kortixSchema.table(
   'project_sessions',
   {
@@ -1304,10 +2094,10 @@ export const projectSessions = kortixSchema.table(
       .references(() => projects.projectId, { onDelete: 'cascade' }),
     branchName: text('branch_name').notNull(),
     baseRef: text('base_ref').default('main').notNull(),
-    sandboxProvider: sandboxProviderEnum('sandbox_provider').default('daytona').notNull(),
+    sandboxProvider: sandboxProviderEnum('sandbox_provider').default('platinum').notNull(),
     sandboxId: text('sandbox_id'),
     sandboxUrl: text('sandbox_url'),
-    runtimeSessionId: text('opencode_session_id'),
+    runtimeSessionId: text('runtime_session_id'),
     agentName: text('agent_name').default('default').notNull(),
     status: projectSessionStatusEnum('status').default('queued').notNull(),
     error: text('error'),
@@ -1331,6 +2121,13 @@ export const projectSessions = kortixSchema.table(
     // The project space (channel or DM) this thread belongs to. null = no space
     // (every session created before channels, or while the flag is off).
     spaceId: uuid('space_id'),
+    // The session group it is filed in (`session_groups`). null = no group.
+    groupId: uuid('group_id'),
+    // When a person other than the creator could first reach the session: its
+    // sharing, a Space, or a session up its chain of starters. Set once by the
+    // API (drives/session-reach.ts), never cleared, never written by a client.
+    // Set: the session never mounts its creator's personal folders again.
+    reachedByOthersAt: timestamp('reached_by_others_at', { withTimezone: true }),
     // Backend-only per-session secrets allowlist (KaaB): a list of project-secret
     // IDENTIFIERS this session may receive. Set ONLY by a backend-origin caller
     // at create; immutable afterward. Semantics are pure NARROWING — the injected
@@ -1369,6 +2166,9 @@ export const projectSessions = kortixSchema.table(
     connectorBindingsInheritUnbound: boolean('connector_bindings_inherit_unbound')
       .default(false)
       .notNull(),
+    // `config_version`: the config volume version id (`vc_…`) a session created
+    // on a workspace served from its config volume reads its config at; absent
+    // for a session git serves (apps/api `SESSION_CONFIG_VERSION_KEY`).
     metadata: jsonb('metadata').default({}).$type<Record<string, unknown>>(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -1379,6 +2179,16 @@ export const projectSessions = kortixSchema.table(
       columns: [table.spaceId],
       foreignColumns: [projectSpaces.spaceId],
     }).onDelete('set null'),
+    foreignKey({
+      name: 'project_sessions_group_fk',
+      columns: [table.groupId],
+      foreignColumns: [projectSessionGroups.groupId],
+    }).onDelete('set null'),
+    // One group's sessions in the list order (updated_at desc); also serves the
+    // FK's ON DELETE SET NULL. Partial: sessions in no group are never listed by it.
+    index('idx_project_sessions_group')
+      .on(table.groupId, table.updatedAt.desc(), table.sessionId.desc())
+      .where(sql`${table.groupId} is not null`),
     // One space's threads in the list order (updated_at desc). Partial:
     // sessions outside a space are never listed by it.
     index('idx_project_sessions_space')
@@ -1428,6 +2238,22 @@ export const projectSessions = kortixSchema.table(
         table.createdAt.desc(),
       )
       .where(sql`(${table.metadata} ->> 'trigger_slug') is not null`),
+    // Agent-handle lookups (peer-messages `to` resolution, the team-tasks
+    // handle-taken check): without an expression index the planner filters
+    // every session of the project on the JSON extraction. Partial: only
+    // named agents carry a handle.
+    index('idx_project_sessions_project_agent_handle')
+      .on(table.projectId, sql`(${table.metadata} ->> 'agent_handle')`)
+      .where(sql`(${table.metadata} ->> 'agent_handle') is not null`),
+    // A session's multi-agent circle (peer-messages `circleOf`: lead,
+    // children, teammates) and the lead's teammate list filter on
+    // `metadata.team_lead` with NO project predicate, so the planner
+    // seq-scans the table. This is the only index that can serve the
+    // `team_lead IN (...)` arm of that OR. Partial: only teammates carry
+    // the key.
+    index('idx_project_sessions_team_lead')
+      .on(sql`(${table.metadata} ->> 'team_lead')`)
+      .where(sql`(${table.metadata} ->> 'team_lead') is not null`),
     uniqueIndex('idx_project_sessions_project_branch').on(table.projectId, table.branchName),
     uniqueIndex('idx_project_sessions_tenant_identity').on(
       table.accountId,
@@ -1436,8 +2262,8 @@ export const projectSessions = kortixSchema.table(
     ),
     // NOTE: `idx_project_sessions_one_available_warm` (one `available` warm
     // session per project+creator) USED to be declared here. It arbitrated a
-    // create race that no longer exists: a warm session is now an ordinary
-    // session and a duplicate costs one extra box. Dropped by
+    // create race that no longer exists (warm sessions were removed on
+    // 2026-11-03). Dropped by
     // migrations/20260813203000000_drop_one_available_warm_index.concurrent.ts.
     // NOTE: three more indexes exist, built CONCURRENTLY and listed in
     // scripts/schema-contract-sql-only.ts:
@@ -1794,8 +2620,8 @@ export const projectSessionPublicShares = kortixSchema.table(
 );
 
 /**
- * Runtime state for triggers defined in the project repo
- * (.opencode/triggers/<slug>.md). The repo holds the trigger config; this
+ * Runtime state for triggers declared in the project repo (the `triggers:`
+ * list of `kortix.yaml`). The repo holds the trigger config; this
  * row holds the cron scheduler's "last fired" state so we don't need to
  * write a git commit on every fire.
  */
@@ -1876,8 +2702,13 @@ export const projectTriggerRuntime = kortixSchema.table(
     autoPausedAt: timestamp('auto_paused_at', { withTimezone: true }),
     autoPausedReason: text('auto_paused_reason'),
     autoPauseResumedAt: timestamp('auto_pause_resumed_at', { withTimezone: true }),
+    // "Run just this one": set while this schedule fires although its project
+    // or account pauses every trigger. A person sets it (never an agent), with
+    // the right that lifts each pause in effect. Kept until the row is removed.
+    pauseExemptAt: timestamp('pause_exempt_at', { withTimezone: true }),
+    pauseExemptBy: uuid('pause_exempt_by'),
     // The channel or DM (`project_spaces`) this trigger's runs post to as
-    // threads (`project_channels` flag). Account-local like the access policy,
+    // threads (`chat` flag). Account-local like the access policy,
     // so not in the manifest. null = no space: the run lands in `#general`.
     spaceId: uuid('space_id'),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -2095,6 +2926,109 @@ export const projectMonitorEvents = kortixSchema.table(
 );
 
 /**
+ * The workspace event log (apps/api/src/events/): every
+ * occurrence in a workspace is appended here before anything reacts to it,
+ * and every handler reacts to a row. Append-only: a trigger refuses UPDATE.
+ *
+ * RANGE-partitioned by `recorded_at`, one partition per week, plus a DEFAULT
+ * partition (migration 20261203024151000_workspace_events). drizzle-kit has no
+ * syntax for that: this declares the parent's columns and indexes. A unique
+ * index on a partitioned table must contain the partition key, so the primary
+ * key carries `recorded_at`. `position` comes from one sequence: unique,
+ * rising, with gaps, for display. Readers that must not miss a row page on
+ * `(tx_id, position)` below the snapshot's xmin (apps/api/src/events/log.ts).
+ */
+const xid8 = customType<{ data: string; driverData: string }>({ dataType: () => 'xid8' });
+
+export const workspaceEvents = kortixSchema.table(
+  'workspace_events',
+  {
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    /** From `workspace_events_position_seq`: unique and rising, with gaps. For display; page on `txId`. */
+    position: bigint('position', { mode: 'number' }).default(sql`nextval('kortix.workspace_events_position_seq')`).notNull(),
+    /** The appending transaction (`pg_current_xact_id()`): the tail's order and its safe horizon. */
+    txId: xid8('tx_id').default(sql`pg_current_xact_id()`).notNull(),
+    eventId: uuid('event_id').default(sql`kortix.uuid_v7()`).notNull(),
+    /** `<domain>.<object>.<verb>`, past tense. */
+    type: text('type').notNull(),
+    /** Who produced it. Set by the server, never by a client. */
+    source: text('source').notNull(),
+    /** Routing key: a thread, a session, a goal, a change request. */
+    subject: text('subject'),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+    recordedAt: timestamp('recorded_at', { withTimezone: true }).defaultNow().notNull(),
+    data: jsonb('data').default({}).notNull().$type<Record<string, unknown>>(),
+    actorType: text('actor_type'),
+    actorId: text('actor_id'),
+    sessionId: text('session_id'),
+    /** The parent event. */
+    causedBy: uuid('caused_by'),
+    /** The first event of the chain (itself for a root). */
+    rootId: uuid('root_id').notNull(),
+    depth: integer('depth').default(0).notNull(),
+    /** Who may read it: NULL is the whole workspace. */
+    /** NULL: the whole workspace. Else the grants that may read it: `user:<id>`, `session:<id>`, `thread:<…>`, `runs`. */
+    audience: text('audience').array(),
+    dedupKey: text('dedup_key'),
+  },
+  (table) => [
+    primaryKey({ name: 'workspace_events_pkey', columns: [table.projectId, table.position, table.recordedAt] }),
+    index('idx_workspace_events_cursor').on(table.projectId, table.txId, table.position),
+    index('idx_workspace_events_type').on(table.projectId, sql`${table.type} text_pattern_ops`, table.position),
+    index('idx_workspace_events_subject').on(table.projectId, table.subject, table.position).where(sql`${table.subject} IS NOT NULL`),
+    index('idx_workspace_events_session').on(table.projectId, table.sessionId, table.position).where(sql`${table.sessionId} IS NOT NULL`),
+    index('idx_workspace_events_event_id').on(table.eventId),
+    index('idx_workspace_events_caused_by').on(table.causedBy).where(sql`${table.causedBy} IS NOT NULL`),
+    index('idx_workspace_events_root').on(table.rootId),
+    check('workspace_events_type_check', sql`char_length(${table.type}) between 3 and 200`),
+    check('workspace_events_source_check', sql`char_length(${table.source}) between 1 and 300`),
+    check('workspace_events_subject_check', sql`${table.subject} IS NULL OR char_length(${table.subject}) <= 512`),
+    check('workspace_events_depth_check', sql`${table.depth} >= 0`),
+  ],
+);
+
+/**
+ * A workspace's emits per UTC day: custom and App events counted, data bytes
+ * of every append. The API bumps it after the append commits, never inside it.
+ */
+export const workspaceEventUsage = kortixSchema.table(
+  'workspace_event_usage',
+  {
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    day: date('day').notNull(),
+    customCount: integer('custom_count').default(0).notNull(),
+    bytes: bigint('bytes', { mode: 'number' }).default(0).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ name: 'workspace_event_usage_pkey', columns: [table.projectId, table.day] })],
+);
+
+/**
+ * A source's own id → the event it produced, so a replay returns the stored
+ * event. Pruned after 30 days: an older replay records a new event.
+ */
+export const workspaceEventKeys = kortixSchema.table(
+  'workspace_event_keys',
+  {
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    dedupKey: text('dedup_key').notNull(),
+    eventId: uuid('event_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ name: 'workspace_event_keys_pkey', columns: [table.projectId, table.dedupKey] }),
+    index('idx_workspace_event_keys_created').on(table.createdAt),
+    check('workspace_event_keys_dedup_key_check', sql`char_length(${table.dedupKey}) between 1 and 512`),
+  ],
+);
+
+/**
  * The persistent per-project monitor box (spec D3) — one microVM that runs
  * every enabled monitor, modeled on `app_runtimes`: provider + external id,
  * a status CHECK, a wake lease, and a partial unique index that admits only
@@ -2149,6 +3083,23 @@ export const projectMonitorBoxes = kortixSchema.table(
 );
 
 /**
+ * Durable reservations serialize hard run caps across every firing replica.
+ * The R2a workspace twin is SQL-managed, like the other project FKs:
+ * project_trigger_admissions_project_id_workspaces_fk is NO ACTION,
+ * DEFERRABLE INITIALLY DEFERRED (not expressible in Drizzle), and NOT VALID.
+ */
+export const projectTriggerAdmissions = kortixSchema.table(
+  'project_trigger_admissions',
+  {
+    admissionId: uuid('admission_id').defaultRandom().primaryKey(),
+    projectId: uuid('project_id').notNull().references(() => projects.projectId, { onDelete: 'cascade' }),
+    slug: varchar('slug', { length: 128 }).notNull(),
+    admittedAt: timestamp('admitted_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_trigger_admissions_cap').on(table.projectId, table.slug, table.admittedAt)],
+).enableRLS();
+
+/**
  * Durable execution queue for materialized cron slots.
  *
  * A unique project/slug/revision/slot key prevents duplicate execution across
@@ -2190,6 +3141,12 @@ export const projectTriggerExecutions = kortixSchema.table(
     runEndedAt: timestamp('run_ended_at', { withTimezone: true }),
     // The `session_turns` row that closed this run. A turn closes one run only.
     runTurnToken: text('run_turn_token'),
+    // The workspace event this run reacts to (workspace_events.event_id). Every
+    // handler run since the events-first cutover has one; older rows do not.
+    eventId: uuid('event_id'),
+    // The fire's idempotency key when its source names one (a cron slot, a
+    // webhook delivery). Null: the key is `trigger:<source>:<project>:<slug>:<event_id>`.
+    fireKey: text('fire_key'),
   },
   (table) => [
     foreignKey({
@@ -2241,6 +3198,12 @@ export const projectTriggerExecutions = kortixSchema.table(
     index('idx_project_trigger_executions_open_run')
       .on(table.sessionId)
       .where(sql`${table.runStatus} = 'running'`),
+    index('idx_project_trigger_executions_event')
+      .on(table.projectId, table.eventId)
+      .where(sql`${table.eventId} is not null`),
+    // NOT VALID (migration 20261106140140429_lifecycle_status_checks): every value a writer writes or a live row holds.
+    check('project_trigger_executions_status_check', sql`${table.status} in ('queued', 'running', 'succeeded', 'skipped', 'dead_lettered', 'failed', 'rejected', 'requeued')`),
+    check('project_trigger_executions_run_status_check', sql`${table.runStatus} in ('running', 'succeeded', 'failed')`),
   ],
 );
 
@@ -2250,6 +3213,7 @@ export const sessionLifecycleCommands = kortixSchema.table(
     commandId: uuid('command_id').defaultRandom().primaryKey(),
     commandType: varchar('command_type', { length: 64 }).notNull(),
     source: varchar('source', { length: 64 }).notNull(),
+    artifactId: uuid('artifact_id'),
     status: sessionLifecycleCommandStatusEnum('status').default('queued').notNull(),
     projectId: uuid('project_id')
       .notNull()
@@ -2273,6 +3237,8 @@ export const sessionLifecycleCommands = kortixSchema.table(
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
+    foreignKey({ columns: [table.artifactId], foreignColumns: [artifacts.artifactId], name: 'session_lifecycle_commands_artifact_fk' }).onDelete('cascade'),
+    index('idx_session_lifecycle_commands_artifact').on(table.artifactId).where(sql`${table.artifactId} is not null`),
     uniqueIndex('idx_session_lifecycle_commands_idempotency').on(table.idempotencyKey),
     index('idx_session_lifecycle_commands_due').on(table.status, table.availableAt),
     index('idx_session_lifecycle_commands_project').on(table.projectId),
@@ -2302,19 +3268,27 @@ export const chatInstalls = kortixSchema.table(
   {
     installId: uuid('install_id').defaultRandom().primaryKey(),
     platform: varchar('platform', { length: 32 }).notNull(),
-    workspaceId: varchar('workspace_id', { length: 128 }).notNull(),
+    platformTeamId: varchar('workspace_id', { length: 128 }).notNull(),
     projectId: uuid('project_id')
       .notNull()
       .references(() => projects.projectId, { onDelete: 'cascade' }),
     connectedAt: timestamp('connected_at', { withTimezone: true }).defaultNow().notNull(),
+    /**
+     * A Slack install of the Kortix workspace's OWN Slack app (its own bot and
+     * token), written only by that install path. False: the shared Kortix
+     * app, whose one token per Slack workspace belongs to one Kortix
+     * workspace (channels/slack/link.ts). Never derived from a secret a
+     * workspace admin can write.
+     */
+    ownApp: boolean('own_app').default(false).notNull(),
   },
   (table) => [
     uniqueIndex('idx_chat_installs_workspace_project').on(
       table.platform,
-      table.workspaceId,
+      table.platformTeamId,
       table.projectId,
     ),
-    index('idx_chat_installs_workspace').on(table.platform, table.workspaceId),
+    index('idx_chat_installs_workspace').on(table.platform, table.platformTeamId),
     index('idx_chat_installs_project').on(table.projectId),
   ],
 );
@@ -2330,7 +3304,7 @@ export const chatChannelBindings = kortixSchema.table(
       onDelete: 'cascade',
     }),
     platform: varchar('platform', { length: 32 }).notNull(),
-    workspaceId: varchar('workspace_id', { length: 128 }).notNull(),
+    platformTeamId: varchar('workspace_id', { length: 128 }).notNull(),
     channelId: text('channel_id').notNull(),
     channelName: varchar('channel_name', { length: 256 }),
     channelType: varchar('channel_type', { length: 32 }),
@@ -2339,7 +3313,7 @@ export const chatChannelBindings = kortixSchema.table(
     // default. Sessions started from this channel inherit these so different
     // channels bound to the same project can run different agents/models.
     agentName: varchar('agent_name', { length: 128 }),
-    model: varchar('opencode_model', { length: 128 }),
+    model: varchar('model', { length: 128 }),
     // How Slack users may participate in sessions started from this channel.
     // Default is project-wide sharing: linked project members can join the
     // Slack thread. Teams can opt into owner approval or owner-only.
@@ -2351,17 +3325,49 @@ export const chatChannelBindings = kortixSchema.table(
   (table) => [
     uniqueIndex('idx_chat_channel_bindings_channel').on(
       table.platform,
-      table.workspaceId,
+      table.platformTeamId,
       table.channelId,
     ),
     index('idx_chat_channel_bindings_project').on(table.projectId),
   ],
 );
 
+// Delivery health of one channel install (a Slack team, an email inbox, a
+// Telegram bot…): the outcome of the last message it tried to turn into a
+// session turn. `failing_since` is the edge of a failure streak: the first
+// failure sets it with `WHERE failing_since IS NULL`, so replicas raise one
+// alert; the next success clears it (channels/core/delivery-health.ts). Only
+// the API reads it (RLS on, no policy).
+export const chatDeliveryHealth = kortixSchema.table(
+  'chat_delivery_health',
+  {
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    /** The install's platform id: a Slack team, an email inbox id, a bot id. */
+    platformTeamId: varchar('workspace_id', { length: 128 }).notNull(),
+    /** Start of the open failure streak; null while delivery works. */
+    failingSince: timestamp('failing_since', { withTimezone: true }),
+    /** Messages that failed in the open streak. */
+    failureCount: integer('failure_count').default(0).notNull(),
+    lastFailureAt: timestamp('last_failure_at', { withTimezone: true }),
+    /** The refusal's code (`CONNECTOR_NOT_ASSIGNED`, `no_model_available`…), when it had one. */
+    lastFailureCode: varchar('last_failure_code', { length: 128 }),
+    /** What went wrong, in words an admin can act on. At most 1,000 characters. */
+    lastFailureMessage: text('last_failure_message'),
+    lastSuccessAt: timestamp('last_success_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.platform, table.platformTeamId] }),
+  ],
+);
+
 // Thread → session mapping. First Slack/Telegram message in a thread spawns
 // a Kortix session and writes a row here. Follow-up messages in the same
 // thread look up the existing session and deliver the prompt as a follow-up
-// to opencode — same sandbox, same conversation, no fresh boot.
+// to the runtime — same sandbox, same conversation, no fresh boot.
 export const chatThreads = kortixSchema.table(
   'chat_threads',
   {
@@ -2370,7 +3376,7 @@ export const chatThreads = kortixSchema.table(
       .notNull()
       .references(() => projects.projectId, { onDelete: 'cascade' }),
     platform: varchar('platform', { length: 32 }).notNull(),
-    workspaceId: varchar('workspace_id', { length: 128 }).notNull(),
+    platformTeamId: varchar('workspace_id', { length: 128 }).notNull(),
     threadId: text('thread_id').notNull(),
     sessionId: text('session_id')
       .notNull()
@@ -2379,10 +3385,104 @@ export const chatThreads = kortixSchema.table(
     lastMessageAt: timestamp('last_message_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
-    uniqueIndex('idx_chat_threads_thread').on(table.platform, table.workspaceId, table.threadId),
+    uniqueIndex('idx_chat_threads_thread').on(table.platform, table.platformTeamId, table.threadId),
     index('idx_chat_threads_project').on(table.projectId),
     index('idx_chat_threads_session').on(table.sessionId),
   ],
+);
+
+// The phone channel (`kortix_phone`): every text message and call of a
+// workspace's numbers. A number is an account of the connector
+// (`connector_connections`, metadata `phone_number`). Rows are the
+// conversation history the agent reads and the source of the 1:1 usage
+// charge: `cost_usd` is what Telnyx billed, `charged_at` when the wallet took it.
+export const phoneMessages = kortixSchema.table(
+  'phone_messages',
+  {
+    messageId: uuid('message_id').defaultRandom().primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    connectionId: uuid('connection_id').notNull(),
+    /** Our number, E.164. */
+    number: varchar('number', { length: 20 }).notNull(),
+    /** The other party, E.164. */
+    counterpart: varchar('counterpart', { length: 20 }).notNull(),
+    direction: varchar('direction', { length: 8 }).notNull().$type<'inbound' | 'outbound'>(),
+    providerMessageId: text('provider_message_id').notNull(),
+    text: text('text').notNull().default(''),
+    media: jsonb('media').notNull().default([]).$type<Array<{ url: string; content_type: string | null; size: number | null }>>(),
+    status: varchar('status', { length: 32 }).notNull(),
+    error: text('error'),
+    parts: integer('parts'),
+    sessionId: text('session_id'),
+    costUsd: numeric('cost_usd', { precision: 14, scale: 6 }),
+    chargedAt: timestamp('charged_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_phone_messages_provider').on(table.providerMessageId),
+    index('idx_phone_messages_conversation').on(table.projectId, table.number, table.counterpart, table.createdAt),
+  ],
+);
+
+export const phoneCalls = kortixSchema.table(
+  'phone_calls',
+  {
+    callId: uuid('call_id').defaultRandom().primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    connectionId: uuid('connection_id').notNull(),
+    number: varchar('number', { length: 20 }).notNull(),
+    counterpart: varchar('counterpart', { length: 20 }).notNull(),
+    direction: varchar('direction', { length: 8 }).notNull().$type<'inbound' | 'outbound'>(),
+    /** agent: the session's voice talks; stream: audio to a client WebSocket; socket: a client connects to the call's audio_url; forward; voicemail. */
+    mode: varchar('mode', { length: 16 }).notNull(),
+    status: varchar('status', { length: 16 }).notNull(),
+    callControlId: text('call_control_id').notNull(),
+    callSessionId: text('call_session_id'),
+    callLegId: text('call_leg_id'),
+    sessionId: text('session_id'),
+    /**
+     * socket mode: the private `host:port` of the API replica that holds the
+     * call's Telnyx media stream. A client on another replica is proxied there.
+     * Null on a one-process deployment (local, self-host).
+     */
+    mediaHost: text('media_host'),
+    hangupCause: varchar('hangup_cause', { length: 64 }),
+    /** human, machine or not_sure, when answering-machine detection ran. */
+    answeredBy: varchar('answered_by', { length: 16 }),
+    recordings: jsonb('recordings').notNull().default([]).$type<Array<{ id: string; duration_ms: number | null; at: string }>>(),
+    transcript: jsonb('transcript').notNull().default([]).$type<Array<{ who: 'caller' | 'agent' | 'recording'; text: string; at: string }>>(),
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    costUsd: numeric('cost_usd', { precision: 14, scale: 6 }),
+    chargedAt: timestamp('charged_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_phone_calls_call_control').on(table.callControlId),
+    index('idx_phone_calls_project').on(table.projectId, table.number, table.createdAt),
+  ],
+);
+
+// One row per Telnyx detail record charged to a workspace: the 1:1 audit
+// trail of phone usage (`channels/phone/billing.ts`). The record id is the
+// wallet's idempotency key, so a record is charged once.
+export const phoneUsageCharges = kortixSchema.table(
+  'phone_usage_charges',
+  {
+    recordId: text('record_id').primaryKey(),
+    recordType: varchar('record_type', { length: 32 }).notNull(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    amountUsd: numeric('amount_usd', { precision: 14, scale: 6 }).notNull(),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+    chargedAt: timestamp('charged_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_phone_usage_charges_project').on(table.projectId, table.occurredAt)],
 );
 
 // Short-lived chat messages parked server-side until the sender acts: Slack
@@ -2396,7 +3496,7 @@ export const chatPendingAuthMessages = kortixSchema.table(
     projectId: uuid('project_id')
       .references(() => projects.projectId, { onDelete: 'cascade' }),
     platform: varchar('platform', { length: 32 }).default('slack').notNull(),
-    workspaceId: varchar('workspace_id', { length: 128 }).notNull(),
+    platformTeamId: varchar('workspace_id', { length: 128 }).notNull(),
     platformUserId: varchar('platform_user_id', { length: 128 }).notNull(),
     envelope: jsonb('envelope').notNull().$type<Record<string, unknown>>(),
     event: jsonb('event').notNull().$type<Record<string, unknown>>(),
@@ -2406,7 +3506,7 @@ export const chatPendingAuthMessages = kortixSchema.table(
   },
   (table) => [
     index('idx_chat_pending_auth_messages_lookup').on(
-      table.workspaceId,
+      table.platformTeamId,
       table.platformUserId,
       table.expiresAt,
     ),
@@ -2424,7 +3524,7 @@ export const chatThreadParticipants = kortixSchema.table(
   {
     participantId: uuid('participant_id').defaultRandom().primaryKey(),
     platform: varchar('platform', { length: 32 }).notNull(),
-    workspaceId: varchar('workspace_id', { length: 128 }).notNull(),
+    platformTeamId: varchar('workspace_id', { length: 128 }).notNull(),
     threadId: text('thread_id').notNull(),
     sessionId: text('session_id')
       .notNull()
@@ -2440,12 +3540,14 @@ export const chatThreadParticipants = kortixSchema.table(
   (table) => [
     uniqueIndex('idx_chat_thread_participants_thread_user').on(
       table.platform,
-      table.workspaceId,
+      table.platformTeamId,
       table.threadId,
       table.platformUserId,
     ),
     index('idx_chat_thread_participants_session').on(table.sessionId),
     index('idx_chat_thread_participants_user').on(table.userId),
+    // NOT VALID (migration 20261106140140429_lifecycle_status_checks): every value a writer writes or a live row holds.
+    check('chat_thread_participants_status_check', sql`${table.status} in ('pending', 'approved', 'denied')`),
   ],
 );
 
@@ -2462,7 +3564,7 @@ export const chatUserIdentities = kortixSchema.table(
   {
     identityId: uuid('identity_id').defaultRandom().primaryKey(),
     platform: varchar('platform', { length: 32 }).notNull(),
-    workspaceId: varchar('workspace_id', { length: 128 }).notNull(),
+    platformTeamId: varchar('workspace_id', { length: 128 }).notNull(),
     platformUserId: varchar('platform_user_id', { length: 128 }).notNull(),
     userId: uuid('user_id').notNull(),
     linkedAt: timestamp('linked_at', { withTimezone: true }).defaultNow().notNull(),
@@ -2477,7 +3579,7 @@ export const chatUserIdentities = kortixSchema.table(
   (table) => [
     uniqueIndex('idx_chat_user_identities_platform_user').on(
       table.platform,
-      table.workspaceId,
+      table.platformTeamId,
       table.platformUserId,
     ),
     index('idx_chat_user_identities_user').on(table.userId),
@@ -2648,7 +3750,7 @@ export const sessionSandboxes = kortixSchema.table(
     sessionId: text('session_id').notNull().unique('session_sandboxes_session_id_key'),
     accountId: uuid('account_id').notNull(),
     projectId: uuid('project_id').notNull(),
-    provider: sandboxProviderEnum('provider').default('daytona').notNull(),
+    provider: sandboxProviderEnum('provider').default('platinum').notNull(),
     externalId: text('external_id'),
     baseUrl: text('base_url'),
     status: sessionSandboxStatusEnum('status').default('provisioning').notNull(),
@@ -2751,9 +3853,9 @@ export const sessionTurns = kortixSchema.table(
     sandboxId: uuid('sandbox_id').notNull(),
     projectId: uuid('project_id').notNull(),
     accountId: uuid('account_id').notNull(),
-    // OpenCode root this turn runs in. Null until the daemon reports it.
-    runtimeSessionId: text('opencode_session_id'),
-    // Client-minted OpenCode user message id. Null for command turns.
+    // The runtime session this turn runs in. Null until the daemon reports it.
+    runtimeSessionId: text('runtime_session_id'),
+    // Client-minted user message id. Null for command turns.
     messageId: text('message_id'),
     state: varchar('state', { length: 16 }).default('delivering').notNull(),
     endReason: text('end_reason'),
@@ -2776,13 +3878,19 @@ export const sessionTurns = kortixSchema.table(
       'session_turns_end_reason_check',
       // Every value here is written by a real call site: 'completed' by a
       // daemon-confirmed end, 'failed' by a terminal model error, 'abandoned'
-      // by a delivery that never reached OpenCode, 'runtime_gone' by the stop
+      // by a delivery that never reached the runtime, 'runtime_gone' by the stop
       // writer and by the reaper's deadline expiry, 'unknown' by an observer
       // that proved the turn is over but could not say how. A value no caller
       // writes teaches a reader a distinction the data does not carry.
       sql`${table.endReason} IS NULL OR ${table.endReason} IN ('completed', 'runtime_gone', 'failed', 'abandoned', 'unknown')`,
     ),
     index('session_turns_session_idx').on(table.sessionId, table.startedAt.desc()),
+    index('session_turns_ended_time_idx')
+      .on(table.sessionId, table.endedAt.desc().nullsFirst(), table.startedAt.desc())
+      .where(sql`${table.state} = 'ended'`),
+    index('session_turns_message_time_idx')
+      .on(table.sessionId, table.startedAt.desc())
+      .where(sql`${table.messageId} is not null`),
     // The stop writer settles every unsettled row of one sandbox in the same
     // transaction that erases its lifecycle authority. PARTIAL, on the exact
     // predicate that query uses: terminal rows are retained forever, so an
@@ -2791,136 +3899,6 @@ export const sessionTurns = kortixSchema.table(
     index('session_turns_open_idx')
       .on(table.sandboxId)
       .where(sql`${table.state} <> 'ended'`),
-  ],
-);
-
-/**
- * Durable transcript mirror — the server-side copy of a session's message
- * envelope, so the control plane can answer "what was said in this session"
- * for a session whose sandbox is STOPPED.
- *
- * Why it exists. `buildSessionTranscriptDigest` proxies the box's OpenCode
- * endpoint, so it answers `unavailable` for every non-running session. Opening
- * a hibernated session therefore showed a full-screen "Connecting…" for the
- * whole wake (5-240 s) with an empty transcript, although every message
- * existed. The browser-side IndexedDB mirror that used to cover this was
- * deleted because its freshness test could not see a turn ENDING, so it painted
- * a stale thread as live. This mirror inverts that: the SERVER writes it
- * BECAUSE a turn ended (`turn-stream` kind `end`/`turn_end`, routes/turn-stream.ts), so
- * freshness is a property of the write, not a client-side guess.
- *
- * Identity is the whole point. Rows are keyed by the OpenCode message id — the
- * SAME id the live sync store sees when the box answers — so a client can
- * hydrate from the mirror with `source: 'cache'` and let the live read SETTLE
- * each message by id instead of duplicating it. A mirror without ids would
- * reproduce the ghost-message failure that got the last one deleted.
- *
- * Attachment BYTES are never stored: a file part is reduced to
- * `{filename, mime}`, exactly as the live digest does. That is the 2026-08-24
- * "7-19 MB transcript" incident's rule, and it is enforced by the writer.
- */
-export const sessionTranscriptMirrors = kortixSchema.table(
-  'session_transcript_mirrors',
-  {
-    // Deleting the session must delete its transcript copy: unlike
-    // `session_turns` (routing telemetry that deliberately outlives its
-    // session), every row here is USER CONTENT.
-    sessionId: text('session_id').primaryKey(),
-    projectId: uuid('project_id').notNull(),
-    accountId: uuid('account_id').notNull(),
-    // The OpenCode root the newest capture read. A re-pin (a restarted box
-    // adopting a different root) keeps the previous root's rows: they stay
-    // under their own `opencode_session_id`, and a root read serves this root.
-    runtimeSessionId: text('opencode_session_id'),
-    // TRUE only when a capture proved it had seen the session's FIRST message
-    // (the box returned fewer messages than the capture window). This is the
-    // single bit `complete` is derived from; it is never assumed. Retention
-    // pruning clears it, because pruning is exactly "the head is gone now".
-    headComplete: boolean('head_complete').default(false).notNull(),
-    // When the newest successful capture ran. The client reads it to know how
-    // far behind the mirror can be, and never to decide whether to render.
-    capturedAt: timestamp('captured_at', { withTimezone: true }).defaultNow().notNull(),
-    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-    // The message an OpenCode rewind (`POST /session/:id/revert`, seen by the
-    // sandbox proxy) points at. Set on the revert, cleared on `unrevert`.
-    // The ONLY licence a capture has to delete a stored row: a read that
-    // lacks this message deletes the rows from it onward that the read
-    // lacks, then clears it. Without it every read merges.
-    rewindMessageId: text('rewind_message_id'),
-  },
-  (table) => [
-    // Named explicitly: the drizzle-derived name
-    // (`..._session_id_project_sessions_session_id_fk`) exceeds Postgres's
-    // 63-byte identifier limit and would be silently truncated.
-    foreignKey({
-      columns: [table.sessionId],
-      foreignColumns: [projectSessions.sessionId],
-      name: 'session_transcript_mirrors_session_fk',
-    }).onDelete('cascade'),
-    index('session_transcript_mirrors_project_idx').on(table.projectId),
-  ],
-);
-
-/**
- * One mirrored message.
- *
- * `(session_id, message_id)` is the identity the live sync store settles
- * against — never a synthesized key.
- *
- * `info` is OpenCode's message envelope VERBATIM. That is deliberate and it is
- * the correction to the deleted client mirror: its freshness test read the
- * transcript's SHAPE (message count, part count, tail id), and the two things
- * that end a turn move none of them — `time.completed` stamped on the tail
- * message, and the `error` an abort stamps. A STOP appends no part at all, so a
- * stopped thread cold-painted as still running and every message under it
- * dimmed to "Queued". Storing `info` whole means the client reads the MESSAGE,
- * which is the acceptance criterion written into `use-session-sync.ts`.
- *
- * `parts` is the part array with the two unbounded fields removed: a tool
- * part's `state.input`/`state.output`, and a file part's `url` (base64 data
- * URLs are what made transcript bodies 7-19 MB). Everything a transcript needs
- * to render — text, reasoning, tool names and statuses, file names and types,
- * step boundaries — is kept.
- */
-export const sessionTranscriptMessages = kortixSchema.table(
-  'session_transcript_messages',
-  {
-    sessionId: text('session_id').notNull(),
-    // The OpenCode message id (`msg_...`), verbatim.
-    messageId: text('message_id').notNull(),
-    // `info.parentID` — the turn linkage OpenCode itself records (which user
-    // message a step was parented on). Null on messages that carry none.
-    parentMessageId: text('parent_message_id'),
-    runtimeSessionId: text('opencode_session_id'),
-    role: text('role').notNull(),
-    // Denormalized out of `info` so ordering and retention are index reads.
-    // Order is (message_created_at, message_id) — the order OpenCode's own
-    // `MessageV2.page()` uses, so the mirror and the live read never disagree
-    // about sequence.
-    messageCreatedAt: timestamp('message_created_at', { withTimezone: true }),
-    // The turn-ended bit, denormalized for the same reason. Never inferred.
-    messageCompletedAt: timestamp('message_completed_at', { withTimezone: true }),
-    info: jsonb('info').$type<Record<string, unknown>>().notNull(),
-    parts: jsonb('parts').default([]).$type<unknown[]>().notNull(),
-    capturedAt: timestamp('captured_at', { withTimezone: true }).defaultNow().notNull(),
-  },
-  (table) => [
-    primaryKey({
-      columns: [table.sessionId, table.messageId],
-      name: 'session_transcript_messages_pkey',
-    }),
-    // Named explicitly — see the sibling FK above for why.
-    foreignKey({
-      columns: [table.sessionId],
-      foreignColumns: [sessionTranscriptMirrors.sessionId],
-      name: 'session_transcript_messages_mirror_fk',
-    }).onDelete('cascade'),
-    index('session_transcript_messages_order_idx').on(
-      table.sessionId,
-      table.messageCreatedAt,
-      table.messageId,
-    ),
   ],
 );
 
@@ -2934,7 +3912,7 @@ export const sessionTranscriptMessages = kortixSchema.table(
  * Every table is read per session, so every index leads with `session_id`
  * (the policy is written out in the creating migration). Each table cascades
  * from `project_sessions`: a deleted session deletes its log. Only the service
- * role reads them (REVOKE + RLS with no policy, like the transcript mirror).
+ * role reads them (REVOKE + RLS with no policy).
  */
 export const sessionLogs = kortixSchema.table(
   'session_logs',
@@ -2955,7 +3933,7 @@ export const sessionLogs = kortixSchema.table(
     // When the daemon's journal first committed a batch for this session. Null:
     // no journal has written (an old daemon, a dump-dir daemon, or posts that
     // have not succeeded yet), so the API's transcript capture writes the log
-    // from the v1 mirror (P2.7). Set: the journal owns the rows; capture stops.
+    // from its read of the box (P8). Set: the journal owns the rows; capture stops.
     journalSeenAt: timestamp('journal_seen_at', { withTimezone: true }),
     // Row time. The session's own `created_at` lives in `record`.
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -3073,8 +4051,8 @@ export const sessionLogBlobs = kortixSchema.table(
 /**
  * One row per session whose content the retention purge (P2.8,
  * `apps/api/src/projects/session-log-purge.ts`) removed. It says WHEN the rows
- * went (`rows_purged_at`: the v2 `session_log*` rows and the v1
- * `session_transcript_*` rows) and when the session's `session-attachments`
+ * went (`rows_purged_at`: the `session_log*` rows and every other content
+ * row) and when the session's `session-attachments`
  * objects went (`objects_purged_at`, 7 days after the rows, null until then).
  * The row stays after both: it is the "done" marker that stops the purge from
  * selecting the session again. No content: ids, a reason and two timestamps.
@@ -3105,19 +4083,6 @@ export const sessionContentPurges = kortixSchema.table(
 );
 
 /**
- * The pass of the session-log backfill (P3.1, `apps/api/src/projects/session-log-backfill.ts`):
- * one row (`id` = 'pass') with the mode, the keyset cursor and the running totals as JSON, so a
- * new leader resumes the pass instead of starting over. `rev` fences a save: a tick saves only
- * over the rev it loaded. No content: counts, the mode and the cursor's (created_at, session_id).
- */
-export const sessionLogBackfillState = kortixSchema.table('session_log_backfill_state', {
-  id: text('id').primaryKey(),
-  state: jsonb('state').notNull(),
-  rev: integer('rev').notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-});
-
-/**
  * UNUSED since decision D6b (2026-10-14): an account closure, read from
  * `account_deletion_requests`, is the only subscription end, and that table keeps
  * its own date. P2.8 recorded here the first sight of a dead Stripe status; that
@@ -3140,7 +4105,7 @@ export const accountSubscriptionEnds = kortixSchema.table(
 );
 
 /**
- * The RUNTIME PROJECTION — the daemon's `/kortix/opencode/state` document,
+ * The RUNTIME PROJECTION — the daemon's `/kortix/runtime/state` document,
  * stored server-side so a session open answers "which agents, which commands,
  * what config, what is pending" from Postgres instead of from the box.
  *
@@ -3154,8 +4119,8 @@ export const accountSubscriptionEnds = kortixSchema.table(
  * IT IS A CACHE OF A FACT, NOT A FACT. One row per Kortix session, no history,
  * last write wins. Nothing may be *decided* from this row that the live
  * runtime would answer differently — which is why every identity the live read
- * would produce travels WITH the projection (`opencode_session_id`,
- * `opencode_version`, `agent_config_etag`) and the serving side refuses to
+ * would produce travels WITH the projection (`runtime_session_id`,
+ * `harness_version`, `agent_config_etag`) and the serving side refuses to
  * present a projection whose identity no longer matches. That is
  * `session-transcript-mirror.ts`'s ghost rule (a cached record whose id the
  * live read will not also produce is a ghost) applied to config state.
@@ -3175,21 +4140,21 @@ export const sessionRuntimeProjections = kortixSchema.table(
     // ── identity (the freshness check reads these, never the jsonb) ──────────
     /** The document format, `kortix.runtime.v1`. Null on a row a pre-W5 daemon wrote. */
     schema: text('schema'),
-    /** `opencode` or `pi`. Null on a row a pre-W5 daemon wrote. */
+    /** The harness id: `pi` (`opencode` on a row an OpenCode box wrote). Null on a row a pre-W5 daemon wrote. */
     harness: text('harness'),
-    runtimeSessionId: text('opencode_session_id'),
-    harnessVersion: text('opencode_version'),
+    runtimeSessionId: text('runtime_session_id'),
+    harnessVersion: text('harness_version'),
     agentConfigEtag: text('agent_config_etag'),
     daemonBuild: bigint('daemon_build', { mode: 'number' }),
     /** Daemon boot id. `seq` is meaningless outside it. */
     epoch: text('epoch'),
     /** Daemon stream watermark at capture — the client's starting cursor. */
     seq: bigint('seq', { mode: 'number' }),
-    /** OpenCode's OWN durable cursor per aggregate (`event_sequence.seq`). */
+    /** The runtime's own durable cursor per aggregate. pi sends null. */
     headSeq: jsonb('head_seq').$type<Record<string, number>>(),
     /** sha256 of the canonically serialized projection. A repeat push is a no-op. */
     projectionEtag: text('projection_etag').notNull(),
-    /** The `/kortix/opencode/state` document, verbatim. */
+    /** The `/kortix/runtime/state` document, verbatim. */
     projection: jsonb('projection').$type<Record<string, unknown>>().notNull(),
     /** Who wrote this row: the daemon pushed it, or the API pulled it through. */
     source: text('source').notNull(),
@@ -3241,6 +4206,9 @@ export const providerEvents = kortixSchema.table(
     sessionId: text('session_id'),
     accountId: uuid('account_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     index('idx_provider_events_provider').on(table.provider),
@@ -3259,7 +4227,7 @@ export const providerEvents = kortixSchema.table(
  * custom templates have project_id set.
  *
  * Templates are provider-agnostic: the `provider` column points at which
- * backend will build the image (`daytona` today; future adapters slot in).
+ * backend will build the image (`platinum`; old rows may say `daytona`).
  * `provider_state` is a cache of the live registry state for the UI — boot
  * still asks the provider directly, so cache drift is harmless.
  *
@@ -3288,14 +4256,20 @@ export const sandboxTemplates = kortixSchema.table(
     isShared: boolean('is_shared').default(false).notNull(),
     /** Where the template came from: 'platform' | 'toml' | 'ui'. */
     source: text('source').default('toml').notNull(),
-    /** 'daytona' (others to follow). */
-    provider: text('provider').default('daytona').notNull(),
+    /** The provider the template builds on: 'platinum'. Old rows may say 'daytona'. */
+    provider: text('provider').default('platinum').notNull(),
 
-    // ─── Image definition (exactly one of image / dockerfilePath) ──────────
+    // ─── Image definition (at most one of image / dockerfilePath / dockerfileInline) ──
     /** Public Docker image reference (e.g. python:3.12-slim). */
     image: text('image'),
     /** Repo-relative path to a Dockerfile. Mutually exclusive with `image`. */
     dockerfilePath: text('dockerfile_path'),
+    /**
+     * A Dockerfile's text, for an image defined outside the project repository
+     * (an eval task from a Harbor dataset). Built without a build context, as a
+     * repository Dockerfile is. Mutually exclusive with the two above.
+     */
+    dockerfileInline: text('dockerfile_inline'),
     /** Optional entrypoint override. */
     entrypoint: text('entrypoint'),
 
@@ -3350,12 +4324,12 @@ export const sandboxTemplates = kortixSchema.table(
 
 /**
  * Append-only log of every snapshot build attempt. NOT consulted on session
- * boot — boot is stateless (asks Daytona directly via the content-addressed
+ * boot — boot is stateless (asks the provider directly via the content-addressed
  * name). The log exists for UI: build history, the failure error string used
  * by "Fix with agent", and proactive pre-builds tracked by the dashboard.
  *
  * Status transitions: 'building' → 'ready' | 'failed'. Never updated after a
- * terminal state. Drift with Daytona is harmless because nothing reads it on
+ * terminal state. Drift with the provider is harmless because nothing reads it on
  * the hot path.
  */
 export const projectSnapshotBuilds = kortixSchema.table(
@@ -3390,7 +4364,7 @@ export const projectSnapshotBuilds = kortixSchema.table(
 );
 
 // Durable prepare → verify → activate record for switching a project's active
-// sandbox provider (primary use: Daytona → Platinum). One row per switch
+// sandbox provider (first used for Daytona → Platinum). One row per switch
 // request; survives API restarts (a worker resumes non-terminal rows). The
 // active provider (projects.metadata.default_sandbox_provider) is only flipped
 // once `snapshot_name` is built + verified on `target_provider`. `generation`
@@ -3483,7 +4457,7 @@ export const sandboxes = kortixSchema.table(
     name: varchar('name', { length: 255 }).notNull(),
     // Historical /instances audit rows may carry retired providers. Current
     // session runtimes use the strict sandbox_provider enum.
-    provider: text('provider').default('daytona').notNull(),
+    provider: text('provider').default('platinum').notNull(),
     externalId: text('external_id'),
     status: sandboxStatusEnum('status').default('provisioning').notNull(),
     baseUrl: text('base_url').notNull(),
@@ -3619,6 +4593,9 @@ export const kortixApiKeys = kortixSchema.table(
     expiresAt: timestamp('expires_at', { withTimezone: true }),
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     uniqueIndex('idx_kortix_api_keys_public_key').on(table.publicKey),
@@ -3638,6 +4615,16 @@ export const kortixApiKeys = kortixSchema.table(
  * so it's never re-declared. `permissions`/`connectors` are `"all"` (everything,
  * capped at the launching user) or an explicit list; `[]` = deny.
  */
+/** One account an agent may run a connector as, and the rule set for it. */
+export interface AgentConnectorAccessEntry {
+  slug: string;
+  /** Null for a connector with no account (Kortix, Kortix Toolbox). */
+  connectionId: string | null;
+  /** Null = the connector's base rules. */
+  policySet: string | null;
+  isDefault: boolean;
+}
+
 export interface AgentGrant {
   agent: string;
   /** Kortix permissions: the `project.*` IAM actions this agent may exercise
@@ -3667,6 +4654,21 @@ export interface AgentGrant {
    *  not define blocks that connector (`policy_set_missing`). Read through
    *  `agentPolicySet` (apps/api iam/agent-scope.ts). JSON only, no column. */
   policySets?: Record<string, string>;
+  /** Connector slug (canonical) → a digest of what the agent's block says of
+   *  its rules there beyond a set name: its own set written inline (the set
+   *  `@<agent>`) and its `accounts` list. ABSENT when the block has neither,
+   *  so every other grant is unchanged. Compared by the grant ceiling
+   *  (apps/api `changedPolicySet`): an edit of an inline rule or an account
+   *  is a rule-set change, as a set swap is. Never read at call time. */
+  policyDigests?: Record<string, string>;
+  /**
+   * The agent's access rows (`agent_connector_access`): per connector, the
+   * accounts it may run as, each with its rule set. Joined onto the grant
+   * when the grant is resolved, never authored in kortix.yaml. A connector
+   * listed here is granted whatever `connectors` says; its calls run only as
+   * these accounts. Read through apps/api `connectors/agent-access.ts`.
+   */
+  connectorAccess?: AgentConnectorAccessEntry[];
   /**
    * PROVENANCE — which manifest this grant was derived from. Stamped by the
    * resolver (`projects/lib/secret-grant.ts`) and read by the re-mint policy
@@ -3712,6 +4714,9 @@ export function readStoredAgentGrant(raw: StoredAgentGrant | null | undefined): 
   };
   return { ...rest, permissions: permissions ?? kortixCli ?? [] };
 }
+
+/** The JSON stored in `account_tokens.scopes`. */
+export type StoredKeyScopes = { preset: 'read' } | { permissions: string[] };
 
 export const accountTokens = kortixSchema.table(
   'account_tokens',
@@ -3771,6 +4776,20 @@ export const accountTokens = kortixSchema.table(
      *  (ON DELETE SET NULL) is added NOT VALID by the migration; auth.users is
      *  outside this Drizzle schema. */
     onBehalfOfUserId: uuid('on_behalf_of_user_id'),
+    /** A workspace key's scope inside its creator's role (design.md §3.2 C4a):
+     *  `{preset:'read'}` = every `*.read` action, `{permissions:[…]}` = a custom
+     *  list. NULL = the creator's whole role ('full'), as every key minted
+     *  before 2026-11-06. Read through `readKeyScopes` (apps/api iam/key-scope.ts). */
+    scopes: jsonb('scopes').$type<StoredKeyScopes>(),
+    /** A renewing expiry (the CLI device login): each use sets `expires_at` to
+     *  now + this many days. NULL = a fixed expiry. */
+    expiryRenewDays: integer('expiry_renew_days'),
+    /** The person who minted the key. A key that acts as an agent or a bot
+     *  stores the service account in `user_id` (it is the principal) and the
+     *  person here, so the list says who created it and the person leaving the
+     *  workspace does not revoke it. NULL = `user_id` minted it (every key
+     *  minted before 2026-11-07). */
+    createdBy: uuid('created_by'),
   },
   (table) => [
     uniqueIndex('idx_account_tokens_public_key').on(table.publicKey),
@@ -3822,6 +4841,9 @@ export const oauthClients = kortixSchema.table(
     // native app that cannot keep a secret) relies on PKCE alone.
     clientType: varchar('client_type', { length: 16 }).default('confidential').notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     index('idx_oauth_clients_account').on(table.accountId),
@@ -3903,11 +4925,21 @@ export const oauthAuthorizationCodes = kortixSchema.table(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     usedAt: timestamp('used_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
+    /** The workspace the consent bound this grant to (design.md §3.2 C4a); the
+     *  credential fence judges the token like a workspace key. NULL = unbound:
+     *  the token acts as the person in every workspace (every token issued
+     *  before 2026-11-06). */
+    boundWorkspaceId: uuid('bound_workspace_id'),
   },
   (table) => [
     uniqueIndex('idx_oauth_codes_code').on(table.code),
     index('idx_oauth_codes_client').on(table.clientId),
     index('idx_oauth_codes_expires').on(table.expiresAt),
+    // The reconcile fill's UPDATE ... WHERE account_id (workspaces M4; 20261106153050000 builds it CONCURRENTLY).
+    index('idx_oauth_authorization_codes_account_id').on(table.accountId),
   ],
 );
 
@@ -3925,11 +4957,25 @@ export const oauthAccessTokens = kortixSchema.table(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
+    /** The workspace the consent bound this grant to (design.md §3.2 C4a); the
+     *  credential fence judges the token like a workspace key. NULL = unbound:
+     *  the token acts as the person in every workspace (every token issued
+     *  before 2026-11-06). */
+    boundWorkspaceId: uuid('bound_workspace_id'),
+    /** The second factor the minting session passed: 'aal2', or NULL for none.
+     *  Set by the Apps gate for a viewer whose App cookie a browser session at
+     *  aal2 opened. The API honors it in `account_id` only. */
+    mfaAal: text('mfa_aal'),
   },
   (table) => [
     uniqueIndex('idx_oauth_access_token_hash').on(table.tokenHash),
     index('idx_oauth_access_tokens_client').on(table.clientId),
     index('idx_oauth_access_tokens_user').on(table.userId),
+    // The reconcile fill's UPDATE ... WHERE account_id (workspaces M4; 20261106153050000 builds it CONCURRENTLY).
+    index('idx_oauth_access_tokens_account_id').on(table.accountId),
   ],
 );
 
@@ -3949,10 +4995,21 @@ export const oauthRefreshTokens = kortixSchema.table(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    /** The workspace the consent bound this grant to (design.md §3.2 C4a); the
+     *  credential fence judges the token like a workspace key. NULL = unbound:
+     *  the token acts as the person in every workspace (every token issued
+     *  before 2026-11-06). */
+    boundWorkspaceId: uuid('bound_workspace_id'),
   },
   (table) => [
     uniqueIndex('idx_oauth_refresh_token_hash').on(table.tokenHash),
     index('idx_oauth_refresh_tokens_client').on(table.clientId),
+    // The password-change trigger revokes a person's live refresh tokens
+    // inside GoTrue's password write; rotation leaves every used row behind,
+    // so without this the revoke scans the whole table.
+    index('idx_oauth_refresh_tokens_user_live')
+      .on(table.userId)
+      .where(sql`${table.revokedAt} is null`),
   ],
 );
 
@@ -4080,7 +5137,7 @@ function auditEventColumns() {
     accountId: uuid('account_id'),
     projectId: uuid('project_id'),
     sessionId: text('session_id'),
-    runtimeSessionId: text('opencode_session_id'),
+    runtimeSessionId: text('runtime_session_id'),
     turnId: text('turn_id'),
     messageId: text('message_id'),
     toolCallId: text('tool_call_id'),
@@ -4326,7 +5383,46 @@ export const auditArchiveChunks = kortixSchema.table('audit_archive_chunks', {
   archivedAt: timestamp('archived_at', { withTimezone: true }),
   removedAt: timestamp('removed_at', { withTimezone: true }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  /**
+   * The legacy table's share of a week while it is `exporting`: `{ rows, sum, accounts }` (counts
+   * as decimal strings). Read once per week, not once per worker life: on prod a week's tally
+   * reads ~50M rows at the archive rate cap (~2 h 50 min). Cleared when the week is archived.
+   */
+  legacyTally: jsonb('legacy_tally').$type<{ rows: string; sum: string; accounts: Array<string | null> }>(),
 });
+
+/**
+ * One row per object the archive has uploaded and verified for a week that is still `exporting`:
+ * the export's progress. A restarted export continues after the last recorded part instead of at
+ * the start of the week, and the week's totals and manifest come from these rows. Deleted when the
+ * week is archived (the manifest in S3 then lists the same objects).
+ */
+export const auditArchiveParts = kortixSchema.table(
+  'audit_archive_parts',
+  {
+    objectKey: text('object_key').primaryKey(),
+    weekStart: date('week_start', { mode: 'string' }).notNull(),
+    accountId: uuid('account_id'),
+    part: integer('part').notNull(),
+    rowCount: integer('row_count').notNull(),
+    byteCount: bigint('byte_count', { mode: 'number' }).notNull(),
+    /** sha256 hex of the object bytes. */
+    sha256: varchar('sha256', { length: 64 }).notNull(),
+    /** Sum of the part's event-id checksums (up to 2^77, so numeric). */
+    checksumSum: numeric('checksum_sum').notNull(),
+    firstOccurredAt: text('first_occurred_at').notNull(),
+    lastOccurredAt: text('last_occurred_at').notNull(),
+    /** The keyset cursor a restart continues from: (last_occurred_at, last_event_id). */
+    lastEventId: uuid('last_event_id').notNull(),
+    /** The account's last part of the week: nothing of this account is left to export. */
+    accountDone: boolean('account_done').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('audit_archive_parts_week_idx').on(table.weekStart),
+    foreignKey({ name: 'audit_archive_parts_week_fk', columns: [table.weekStart], foreignColumns: [auditArchiveChunks.weekStart] }).onDelete('cascade'),
+  ],
+);
 
 /** Deprecated: nothing writes it since migration 20261001223552613 (the prepare trigger no
  *  longer allocates sequences). Kept for old rows; drop it in a later forward migration. */
@@ -4387,6 +5483,8 @@ export const usageEvents = kortixSchema.table(
       .on(table.requestId)
       .where(sql`${table.requestId} is not null`),
     index('idx_usage_events_account_time').on(table.accountId, table.createdAt),
+    // Account-agnostic time-range read of the ops overview (last 24h, all accounts).
+    index('idx_usage_events_created_at').on(table.createdAt),
     index('idx_usage_events_project_time').on(table.projectId, table.createdAt),
     index('idx_usage_events_session').on(table.sessionId),
     index('idx_usage_events_model').on(table.provider, table.model),
@@ -4397,6 +5495,28 @@ export const usageEvents = kortixSchema.table(
       .on(table.accountId, table.originRef, table.createdAt)
       .where(sql`${table.originRef} is not null`),
   ],
+);
+
+/**
+ * The first 2xx answer of an inference request that carried a client
+ * `Idempotency-Key`, shared by every gateway replica (KRTX-4612). The key is
+ * a sha256 over the credential, the wire operation, the client key and the
+ * body, so it neither exposes the credential nor matches across credentials.
+ * Rows live an hour and are deleted by the writes that follow; the gateway
+ * re-checks the caller's credential and budget before serving one.
+ */
+export const gatewayIdempotencyReplays = kortixSchema.table(
+  'gateway_idempotency_replays',
+  {
+    keyHash: varchar('key_hash', { length: 64 }).primaryKey(),
+    status: integer('status').notNull(),
+    statusText: text('status_text').notNull(),
+    headers: jsonb('headers').notNull().$type<[string, string][]>(),
+    body: text('body').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [index('idx_gateway_idempotency_replays_expires').on(table.expiresAt)],
 );
 
 // ─── Gateway (observability + control plane) ───────────────────────────────
@@ -4440,6 +5560,20 @@ export const gatewayRequestLogs = kortixSchema.table(
     request: jsonb('request').$type<Record<string, unknown>>(),
     response: jsonb('response').$type<Record<string, unknown>>(),
     metadata: jsonb('metadata').default({}).$type<Record<string, unknown>>(),
+    // KRTX-4023: the model that answered and the usage-was-estimated flag,
+    // promoted from `metadata` (`servedModel` / `usageEstimated` keys, kept
+    // in sync by the writer) into real columns so the dashboard aggregates
+    // reading them can scan the covering indexes index-only — a jsonb
+    // expression can join an index only as a btree key, and btree expression
+    // keys never serve index-only scans (verified on PG 17.6). Nullable: the
+    // backfill (20261108090000200) and the insert-time fill trigger
+    // (20261108090000100) lift the metadata keys for every writer version, so
+    // a NULL column means the row never carried the key, and the readers fall
+    // back to the requested/resolved columns (session-model-usage.ts
+    // servedModelSql) or to not-estimated (llm-value.ts) — exactly as a
+    // missing metadata key reads.
+    servedModel: text('served_model'),
+    usageEstimated: boolean('usage_estimated'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
@@ -4475,23 +5609,36 @@ export const gatewayRequestLogs = kortixSchema.table(
     // jsonb heap rows. Built CONCURRENTLY with INCLUDE (session_id,
     // project_id, provider, resolved_model, billing_mode, ok,
     // final_cost_precise, upstream_cost_precise, input_tokens,
-    // output_tokens, cached_tokens, cache_write_tokens) — not expressible in
-    // drizzle-orm 0.45's index builder; the schema contract checks relation
-    // + uniqueness only, so the declaration here (without INCLUDE) is enough
-    // to keep it in sync, the same pattern as
+    // output_tokens, cached_tokens, cache_write_tokens, actor_user_id) — not
+    // expressible in drizzle-orm 0.45's index builder; the schema contract
+    // checks relation + uniqueness only, so the declaration here (without
+    // INCLUDE) is enough to keep it in sync, the same pattern as
     // idx_gateway_logs_project_failed_time — by
-    // 20261008012757000_gateway_logs_account_time_covering.concurrent.ts.
+    // 20261008012757000_gateway_logs_account_time_covering.concurrent.ts,
+    // rebuilt with actor_user_id (the per-member cost series) by
+    // 20261204190000000..200 under the same name.
     index('idx_gateway_logs_account_time_covering').on(table.accountId, table.createdAt),
     // Covering index for the project-led gateway aggregates (gateway budgets
-    // memberRows/projectAgg + budgetSpends, gateway overview, gateway series):
-    // index-only scan by (project_id, created_at) that never touches the wide
-    // request/response jsonb heap rows. Built CONCURRENTLY with INCLUDE (ok,
-    // billing_mode, final_cost_precise, upstream_cost_precise, input_tokens,
-    // output_tokens, latency_ms, actor_user_id) — not expressible in
-    // drizzle-orm 0.45's index builder; the schema contract checks relation
-    // + uniqueness only, same pattern as idx_gateway_logs_account_time_covering
-    // — by 20261020080000000_gateway_logs_project_time_covering.concurrent.ts.
-    index('idx_gateway_logs_project_time_covering').on(table.projectId, table.createdAt),
+    // memberRows/projectAgg + budgetSpends, gateway overview, gateway series,
+    // gateway sources): index-only scan by (project_id, created_at) that never
+    // touches the wide request/response jsonb heap rows. Built CONCURRENTLY
+    // with INCLUDE (account_id, session_id, ok, provider, requested_model,
+    // resolved_model, served_model, usage_estimated, billing_mode,
+    // final_cost_precise, upstream_cost_precise, input_tokens, output_tokens,
+    // cached_tokens, cache_write_tokens, latency_ms, actor_user_id) — not
+    // expressible in drizzle-orm 0.45's index builder; the schema contract
+    // checks relation + uniqueness only, same pattern as
+    // idx_gateway_logs_account_time_covering — by
+    // 20261108090000300_gateway_logs_project_time_covering_v4.concurrent.ts
+    // (KRTX-4022: the value columns are what the usage-value aggregate of
+    // KRTX-3560 reads; KRTX-4449: session_id and account_id are what the
+    // sources aggregate's attribution join and CostScope predicate read;
+    // KRTX-4023: the promoted served_model/usage_estimated pair replaces the
+    // v3 `metadata` INCLUDE — a promoted column read cannot be served from a
+    // jsonb tuple, and dropping metadata takes its 2 KB/row out of the index
+    // — and requested_model is back for the breakdown's fallback arm;
+    // without them every window row is still heap-fetched).
+    index('idx_gateway_logs_project_time_covering_v4').on(table.projectId, table.createdAt),
   ],
 );
 
@@ -4522,9 +5669,17 @@ export const gatewayApiKeys = kortixSchema.table(
   ],
 );
 
+/**
+ * Who a gateway budget caps (KRTX-1843): the whole project, one member, every
+ * session of one agent (`subject_agent_name`), or the shared spend of one
+ * account group's members (`subject_group_id`). Every applicable budget binds;
+ * the gate checks them narrowest first (`apps/api/src/llm-gateway/budgets.ts`).
+ */
 export const gatewayBudgetScopeEnum = kortixSchema.enum('gateway_budget_scope', [
   'project',
   'member',
+  'agent',
+  'group',
 ]);
 export const gatewayBudgetPeriodEnum = kortixSchema.enum('gateway_budget_period', [
   'day',
@@ -4545,6 +5700,10 @@ export const gatewayBudgets = kortixSchema.table(
       .references(() => projects.projectId, { onDelete: 'cascade' }),
     scope: gatewayBudgetScopeEnum('scope').notNull(),
     subjectUserId: uuid('subject_user_id'),
+    /** scope 'agent': the agent whose sessions (`project_sessions.agent_name`) this budget caps. */
+    subjectAgentName: text('subject_agent_name'),
+    /** scope 'group': the account group whose members' summed spend this budget caps. */
+    subjectGroupId: uuid('subject_group_id').references(() => accountGroups.groupId, { onDelete: 'cascade' }),
     limitUsd: numeric('limit_usd', { precision: 12, scale: 4 }).notNull(),
     period: gatewayBudgetPeriodEnum('period').default('month').notNull(),
     action: gatewayBudgetActionEnum('action').default('block').notNull(),
@@ -4624,6 +5783,9 @@ export const billingCustomers = kortixSchema.table(
     email: text(),
     active: boolean(),
     provider: text(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [index('idx_kortix_billing_customers_account_id').on(table.accountId)],
 );
@@ -4656,6 +5818,9 @@ export const enterpriseContracts = kortixSchema.table(
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
     endedAt: timestamp('ended_at', { withTimezone: true, mode: 'string' }),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     index('idx_enterprise_contracts_account').on(table.accountId),
@@ -4730,6 +5895,15 @@ export const creditAccounts = kortixSchema.table(
     trialStartedAt: timestamp('trial_started_at', { withTimezone: true, mode: 'string' }),
     trialEndsAt: timestamp('trial_ends_at', { withTimezone: true, mode: 'string' }),
     isGrandfatheredFree: boolean('is_grandfathered_free').default(false),
+    // Workspaces (2026-11-05): the free signup grant and its monthly rotation
+    // belong to the first workspace a person creates. A further workspace starts
+    // on Free with 0 credits and this false. Every row that existed before is
+    // true (the default), so no account loses credits.
+    freeCreditsEligible: boolean('free_credits_eligible').default(true).notNull(),
+    // Workspaces M9 (design.md §3.2 C6): a workspace split off a paying account
+    // holds the keeper's plan comped, with no Stripe subscription, until this
+    // time. The billing rotation moves it to Free with eligibility after it.
+    compPlanUntil: timestamp('comp_plan_until', { withTimezone: true, mode: 'string' }),
     lastProcessedInvoiceId: varchar('last_processed_invoice_id', { length: 255 }),
     commitmentType: varchar('commitment_type', { length: 50 }),
     commitmentStartDate: timestamp('commitment_start_date', { withTimezone: true, mode: 'string' }),
@@ -4861,6 +6035,9 @@ export const creditAccounts = kortixSchema.table(
       .$type<Record<string, { value: boolean | number; expires_at?: string }>>()
       .default({})
       .notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     index('idx_credit_accounts_billing_model').on(table.billingModel),
@@ -4869,6 +6046,9 @@ export const creditAccounts = kortixSchema.table(
     // BitmapOr of two probes on this index. `tier` alone cannot help: 99.7% of
     // rows are `free`.
     index('idx_credit_accounts_tier_next_credit_grant').on(table.tier, table.nextCreditGrant),
+    // NOT VALID (migration 20261106140140429_lifecycle_status_checks): every value a writer writes or a live row holds.
+    check('credit_accounts_payment_status_check', sql`${table.paymentStatus} in ('active', 'cancelling', 'past_due', 'failed', 'deleted', 'pending')`),
+    check('credit_accounts_trial_status_check', sql`${table.trialStatus} in ('none', 'active', 'expired', 'converted', 'revoked', 'cancelled')`),
   ],
 );
 
@@ -4882,7 +6062,7 @@ export const creditAccounts = kortixSchema.table(
  * calls, so it earns no deadline extension and its box is parked on schedule —
  * correct, and the invariant that only a control-plane observation may extend a
  * box depends on it. What was wrong is that parking DESTROYED the question:
- * opencode restarts cold, so the user came back to a session that had silently
+ * the runtime restarts cold, so the user came back to a session that had silently
  * forgotten what it asked.
  *
  * Keeping the question here lets the box die on time and the conversation
@@ -4896,16 +6076,37 @@ export const sessionPendingQuestions = kortixSchema.table(
     projectId: uuid('project_id').notNull(),
     /** `project_sessions.session_id`. Text, matching that table's PK. */
     sessionId: text('session_id').notNull(),
-    /** opencode's `question.asked` request id — the dedupe key with sessionId. */
+    /** The runtime's question request id — the dedupe key with sessionId. */
     requestId: text('request_id').notNull(),
     /** The runtime session that asked; survives a runtime restart changing it. */
-    runtimeSessionId: text('opencode_session_id'),
+    runtimeSessionId: text('runtime_session_id'),
     /** RuntimeQuestion[] (`@kortix/api-contract/transcript`), as `/turn-question` coerced it. */
     questions: jsonb().notNull(),
     askedAt: timestamp('asked_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
     /** Null while the question is still open — the index keys on this. */
     answeredAt: timestamp('answered_at', { withTimezone: true, mode: 'string' }),
     answers: jsonb(),
+    /**
+     * A chat's answers so far while it shows the questions one at a time
+     * (`QuestionSteps`, api channels/core/questions.ts). Null: nothing picked.
+     * Written only by compare-and-set on its previous value.
+     */
+    chatSteps: jsonb('chat_steps'),
+    /**
+     * The runtime parks this ask instead of holding the turn (api
+     * projects/lib/session-asks.ts): it stays open past the turn end and past
+     * later prompts until a person answers or dismisses it, or `expires_at`.
+     * False: the old contract, closed with the turn (a workflow run approval).
+     */
+    parkable: boolean().default(false).notNull(),
+    /**
+     * The session a person sees for this ask: the nearest ancestor of a hidden
+     * worker (`spawned_by_session`), else the session itself. Review and the
+     * "Needs you" state key on it. Null on rows written before it existed.
+     */
+    surfaceSessionId: text('surface_session_id'),
+    /** A parkable ask closes as expired at this time. Null: never. */
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'string' }),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' })
       .defaultNow()
       .notNull(),
@@ -4928,6 +6129,207 @@ export const sessionPendingQuestions = kortixSchema.table(
   ],
 );
 
+/**
+ * A person's emoji reaction on one message of a channel thread (flag
+ * `channels`). `message_key` names the message inside the thread: `root` (the
+ * opening message), `reply:<message id>` (an agent reply) or
+ * `question:<pending question id>` (an agent question). A reaction on an open
+ * question can answer it (api projects/message-reactions/service.ts). Only
+ * the API reads this table (RLS on, no policy).
+ */
+export const sessionMessageReactions = kortixSchema.table(
+  'session_message_reactions',
+  {
+    reactionId: uuid('reaction_id').primaryKey().defaultRandom(),
+    accountId: uuid('account_id').notNull(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => projectSessions.sessionId, { onDelete: 'cascade' }),
+    messageKey: text('message_key').notNull(),
+    userId: uuid('user_id').notNull(),
+    emoji: text('emoji').notNull(),
+    /** The pending question this reaction answered or voted on. Null: a plain reaction. */
+    questionId: uuid('question_id'),
+    /** The option of `question_id` this reaction picked (an answer, or a vote toward a quorum). */
+    optionLabel: text('option_label'),
+    /** When the agent was told about it in a turn's context. Null: not told yet. */
+    contextDeliveredAt: timestamp('context_delivered_at', { withTimezone: true, mode: 'string' }),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    check('session_message_reactions_message_key_check', sql`char_length(${table.messageKey}) between 1 and 128`),
+    check('session_message_reactions_emoji_check', sql`char_length(${table.emoji}) between 1 and 32`),
+    // One reaction per person, message and emoji: a second add is a no-op.
+    uniqueIndex('session_message_reactions_uniq').on(table.sessionId, table.messageKey, table.userId, table.emoji),
+    // The feedback count reads one project's newest reactions.
+    index('idx_session_message_reactions_project').on(table.projectId, table.createdAt.desc()),
+  ],
+);
+
+/**
+ * A tool call the permission policy sent to a person (`ask`), kept beyond the
+ * sandbox (api projects/lib/pending-permissions.ts). The runtime parks the call
+ * instead of holding the turn; a person decides it later from Review or the
+ * session. An approval is consumed by the agent's re-run of the same call
+ * (`args_hash`), on any box of the session.
+ */
+export const sessionPendingPermissions = kortixSchema.table(
+  'session_pending_permissions',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    accountId: uuid('account_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+    /** `project_sessions.session_id` of the session whose call waits. */
+    sessionId: text('session_id').notNull(),
+    /** As `session_pending_questions.surface_session_id`. */
+    surfaceSessionId: text('surface_session_id'),
+    /** The runtime's `permission.asked` request id: the dedupe key with sessionId. */
+    requestId: text('request_id').notNull(),
+    runtimeSessionId: text('runtime_session_id'),
+    /** The tool the call runs (`bash`, `edit`, a hosted tool). */
+    tool: text().notNull(),
+    /** The capability an "always" reply grants (`toolCapability`). */
+    permission: text().notNull(),
+    /** What the call touches: the command or the path. */
+    patterns: jsonb().default([]).notNull(),
+    /** The call's arguments, size-capped by the relay. */
+    args: jsonb(),
+    /** sha256 of the call's tool and canonical arguments: matches the re-run. */
+    argsHash: text('args_hash').notNull(),
+    askedAt: timestamp('asked_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'string' }),
+    /** Null while open. */
+    decidedAt: timestamp('decided_at', { withTimezone: true, mode: 'string' }),
+    /** once | always | reject | expired | withdrawn. */
+    decision: text(),
+    decidedBy: uuid('decided_by'),
+    /** An approval the agent's re-run used, or the live call it released. */
+    consumedAt: timestamp('consumed_at', { withTimezone: true, mode: 'string' }),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('session_pending_permissions_session_request_uniq').on(table.sessionId, table.requestId),
+    index('session_pending_permissions_open_idx').on(table.projectId).where(sql`decided_at IS NULL`),
+    index('session_pending_permissions_approved_idx')
+      .on(table.sessionId, table.argsHash)
+      .where(sql`consumed_at IS NULL AND decision IN ('once', 'always')`),
+    foreignKey({
+      name: 'session_pending_permissions_session_fk',
+      columns: [table.sessionId],
+      foreignColumns: [projectSessions.sessionId],
+    }).onDelete('cascade'),
+  ],
+).enableRLS();
+
+/**
+ * Access My Kortix asked to hand a colleague: connectors and project secrets
+ * that My Kortix itself does not hold (api projects/lib/colleague-access.ts).
+ * A person allows or denies the exact list. My Kortix's next start of a
+ * colleague with the same list consumes an allow once, and the colleague it
+ * creates (`consumed_by_session_id`) runs with that list on every turn. Only
+ * the API writes this table: no box route inserts or decides a row.
+ */
+export const sessionColleagueAccess = kortixSchema.table(
+  'session_colleague_access',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    accountId: uuid('account_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+    /** The My Kortix session that asked. */
+    sessionId: text('session_id').notNull(),
+    /** As `session_pending_questions.surface_session_id`. */
+    surfaceSessionId: text('surface_session_id'),
+    /** The colleague's task, one line: what the card names. */
+    title: text().notNull(),
+    /** Canonical connector slugs, sorted. */
+    connectors: jsonb().default([]).notNull(),
+    /** Project secret identifiers, sorted. */
+    secrets: jsonb().default([]).notNull(),
+    /** sha256 of the sorted lists: the key a re-run matches. */
+    accessHash: text('access_hash').notNull(),
+    askedAt: timestamp('asked_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'string' }).notNull(),
+    /** Null while open. */
+    decidedAt: timestamp('decided_at', { withTimezone: true, mode: 'string' }),
+    /** allow | deny. */
+    decision: text(),
+    decidedBy: uuid('decided_by'),
+    /** The start that used an allow, and the colleague it created. */
+    consumedAt: timestamp('consumed_at', { withTimezone: true, mode: 'string' }),
+    consumedBySessionId: text('consumed_by_session_id'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('session_colleague_access_open_uniq').on(table.sessionId, table.accessHash).where(sql`decided_at IS NULL`),
+    index('session_colleague_access_project_open_idx').on(table.projectId).where(sql`decided_at IS NULL`),
+    uniqueIndex('session_colleague_access_colleague_uniq')
+      .on(table.consumedBySessionId)
+      .where(sql`consumed_by_session_id IS NOT NULL`),
+    foreignKey({
+      name: 'session_colleague_access_session_fk',
+      columns: [table.sessionId],
+      foreignColumns: [projectSessions.sessionId],
+    }).onDelete('cascade'),
+  ],
+).enableRLS();
+
+/**
+ * Access a person or an agent asked for: one resource at one level
+ * (api projects/lib/grant-requests.ts). Anyone who could grant it directly
+ * decides it; an allow writes the standing grant with that person's own
+ * authority (an agent's YAML, a path grant, a resource grant). An agent's
+ * request shows as an ask (`grant:<id>`) in Review and on its session, and
+ * the decision reaches the agent as a message. Only the API writes this table.
+ */
+export const accessGrantRequests = kortixSchema.table(
+  'access_grant_requests',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    accountId: uuid('account_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+    /** `agent` (a session or an agent key asked) or `user` (a person asked for themselves). */
+    requesterType: text('requester_type').notNull(),
+    /** The person who asked for themselves, or who prompted the agent (a record only). */
+    requesterUserId: uuid('requester_user_id'),
+    /** The agent that asked, by name, and its service account. */
+    agentName: text('agent_name'),
+    serviceAccountId: uuid('service_account_id'),
+    /** The session that asked, and the one a person opens for it. Null for a person's own request. */
+    sessionId: text('session_id'),
+    surfaceSessionId: text('surface_session_id'),
+    /** `app` | `connector` | `secret` | `permission` | `path` | `folder` | `agent`. */
+    resourceType: text('resource_type').notNull(),
+    /** The app slug, connector slug, secret name, workspace action, config path, Files path, or agent name. */
+    resourceId: text('resource_id').notNull(),
+    /** `use` | `read` | `write` | `manage`. */
+    level: text().notNull(),
+    reason: text(),
+    askedAt: timestamp('asked_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'string' }).notNull(),
+    /** Null while open. */
+    decidedAt: timestamp('decided_at', { withTimezone: true, mode: 'string' }),
+    /** allow | deny. */
+    decision: text(),
+    decidedBy: uuid('decided_by'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('access_grant_requests_open_uniq')
+      .on(table.projectId, table.requesterType, sql`coalesce(${table.agentName}, '')`, sql`coalesce(${table.requesterUserId}::text, '')`, table.resourceType, table.resourceId, table.level)
+      .where(sql`decided_at IS NULL`),
+    index('access_grant_requests_project_open_idx').on(table.projectId).where(sql`decided_at IS NULL`),
+    check('access_grant_requests_requester_check', sql`${table.requesterType} IN ('agent', 'user')`),
+    check('access_grant_requests_level_check', sql`${table.level} IN ('use', 'read', 'write', 'manage')`),
+    check('access_grant_requests_decision_check', sql`${table.decision} IS NULL OR ${table.decision} IN ('allow', 'deny')`),
+  ],
+).enableRLS();
+
 export const sandboxComputeSessions = kortixSchema.table(
   'sandbox_compute_sessions',
   {
@@ -4936,7 +6338,7 @@ export const sandboxComputeSessions = kortixSchema.table(
     sandboxId: uuid('sandbox_id').notNull(),
     sessionId: text('session_id'),
     actorUserId: uuid('actor_user_id'),
-    provider: sandboxProviderEnum('provider').default('daytona').notNull(),
+    provider: sandboxProviderEnum('provider').default('platinum').notNull(),
     cpuCores: integer('cpu_cores').notNull(),
     memoryGb: integer('memory_gb').notNull(),
     diskGb: integer('disk_gb').notNull(),
@@ -4960,6 +6362,9 @@ export const sandboxComputeSessions = kortixSchema.table(
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' })
       .defaultNow()
       .notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     check(
@@ -4968,7 +6373,9 @@ export const sandboxComputeSessions = kortixSchema.table(
       // `project_monitor_boxes.box_id`; it needs no dedicated join column.
       // 'backend' is retired (the convex App machine): the API no longer
       // writes it; the CHECK keeps old rows valid until a contract migration.
-      sql`${table.workloadType} IN ('session', 'app', 'monitor', 'backend')`,
+      // 'browser' = a Browser connector account's Platinum browser. Its
+      // `sandbox_id` IS `browser_account_runs.run_id`.
+      sql`${table.workloadType} IN ('session', 'app', 'monitor', 'backend', 'browser')`,
     ),
     index('idx_sandbox_compute_sessions_account_time').on(table.accountId, table.startedAt),
     index('idx_sandbox_compute_sessions_provider_time').on(table.provider, table.startedAt),
@@ -5063,6 +6470,18 @@ export const apps = kortixSchema.table(
     externalUrl: text('external_url'),
     /** The external site allows framing (its X-Frame-Options / CSP frame-ancestors, read when the URL was set). */
     externalFrameable: boolean('external_frameable').default(false).notNull(),
+    /**
+     * The external site's icon, an https URL: its page's `<link rel="icon">`,
+     * else `/favicon.ico` on its origin. Read when the URL was set
+     * (apps/external.ts). Null for every App Kortix runs.
+     */
+    externalIconUrl: text('external_icon_url'),
+    /**
+     * The gallery folder the App is filed in (the folders artifacts use).
+     * Grouping only: it never changes who may open the App. Null: the root.
+     * Not in kortix.yaml: a deploy never moves an App between folders.
+     */
+    galleryFolderId: uuid('gallery_folder_id').references((): AnyPgColumn => artifactFolders.folderId, { onDelete: 'set null' }),
     lastRequestAt: timestamp('last_request_at', { withTimezone: true }),
     createdBy: uuid('created_by'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -5091,8 +6510,129 @@ export const apps = kortixSchema.table(
       .where(sql`${table.deletedAt} IS NULL`),
     index('apps_account_idx').on(table.accountId),
     index('apps_route_key_idx').on(table.routeKey),
+    index('idx_apps_gallery_folder').on(table.galleryFolderId).where(sql`${table.galleryFolderId} is not null`),
   ],
 );
+
+/**
+ * A domain the App's owner connected (`app.acme.com`). One hostname serves one
+ * App, on every environment's edge at once, so `hostname` is unique.
+ *
+ * `status`:
+ *   pending     waiting for the TXT ownership record `_kortix.<hostname>`.
+ *   connecting  ownership proven: the edge holds the hostname, and waits for
+ *               its DNS to point at Kortix and its certificate.
+ *   active      serving over HTTPS.
+ *   failed      the edge refused the hostname, another App proved it first, or
+ *               the account could not pay; `last_error` says why.
+ *
+ * Billing: `charged_periods` 30-day periods charged so far; the next one is due
+ * at `next_charge_at` (null until the domain is first active).
+ */
+export const appDomains = kortixSchema.table(
+  'app_domains',
+  {
+    domainId: uuid('domain_id').defaultRandom().primaryKey().notNull(),
+    appId: uuid('app_id')
+      .notNull()
+      .references(() => apps.appId, { onDelete: 'cascade' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    accountId: uuid('account_id').notNull(),
+    hostname: varchar('hostname', { length: 253 }).notNull(),
+    status: varchar('status', { length: 16 }).$type<'pending' | 'connecting' | 'active' | 'failed'>().default('pending').notNull(),
+    verificationToken: text('verification_token').notNull(),
+    /** The edge's id for the hostname (a Cloudflare custom hostname), once attached. */
+    edgeHostnameId: text('edge_hostname_id'),
+    lastError: text('last_error'),
+    lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+    verifiedAt: timestamp('verified_at', { withTimezone: true }),
+    activatedAt: timestamp('activated_at', { withTimezone: true }),
+    chargedPeriods: integer('charged_periods').default(0).notNull(),
+    nextChargeAt: timestamp('next_charge_at', { withTimezone: true }),
+    // Set when the domain is removed: it stops serving and billing at once, and
+    // keeps its hostname until the worker has taken it off the edge and deleted it.
+    removedAt: timestamp('removed_at', { withTimezone: true }),
+    createdBy: uuid('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check('app_domains_status_check', sql`${table.status} IN ('pending', 'connecting', 'active', 'failed')`),
+    check('app_domains_charged_periods_check', sql`${table.chargedPeriods} >= 0`),
+    // A hostname is held only once its ownership is proven (`connecting`,
+    // `active`). A pending or failed claim holds nothing, so an unproven claim
+    // never locks the real owner out: the first App whose TXT record appears wins.
+    uniqueIndex('app_domains_hostname_held').on(table.hostname).where(sql`status IN ('connecting', 'active')`),
+    uniqueIndex('app_domains_app_hostname_unique').on(table.appId, table.hostname),
+    index('app_domains_hostname_idx').on(table.hostname),
+  ],
+);
+
+/**
+ * Each account's budget of edge operations for its custom domains (an attach,
+ * a status read or a detach, apps/api/src/apps/domain-edge-budget.ts). A token
+ * bucket: `tokens` left as of `refilled_at`. Every API process and the worker
+ * spend from the same row, because every account shares one Cloudflare token.
+ */
+/**
+ * Hostnames the edge may still hold after a cascade deleted their domain row
+ * (an account, workspace or App deleted outright). The trigger
+ * app_domains_queue_edge_release fills it; the worker takes each hostname off
+ * the edge unless another App holds it by then (apps/api/src/apps/domains.ts).
+ * A removal Kortix runs itself marks `removed_at` and detaches first, so it
+ * queues nothing.
+ */
+export const appDomainEdgeReleases = kortixSchema.table('app_domain_edge_releases', {
+  releaseId: uuid('release_id').defaultRandom().primaryKey(),
+  hostname: text('hostname').notNull(),
+  edgeHostnameId: text('edge_hostname_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+/**
+ * App and preview host names the self-host on-demand TLS gate approved
+ * (apps/api/src/edge/certificate-names.ts). New names spend a weekly budget
+ * per kind, for the deployment and for the account that owns the App or the
+ * sandbox, under the CA's weekly limit per registered domain. A name approved
+ * once renews without spending it. `kind` is `app` or `preview`.
+ */
+export const edgeCertificateNames = kortixSchema.table('edge_certificate_names', {
+  hostname: text('hostname').primaryKey(),
+  kind: text('kind').notNull(),
+  accountId: uuid('account_id').notNull(),
+  approvedAt: timestamp('approved_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('edge_certificate_names_kind_approved_at_idx').on(table.kind, table.approvedAt),
+  index('edge_certificate_names_account_idx').on(table.accountId, table.kind, table.approvedAt),
+  check('edge_certificate_names_kind_check', sql`${table.kind} in ('app', 'preview')`),
+]);
+
+/**
+ * Preview ports people opened (apps/api/src/sandbox-proxy/preview-ports-in-use.ts):
+ * the self-host on-demand TLS gate issues a preview certificate only for these.
+ * Shared by every API replica. `account_id` owns the sandbox and carries the
+ * weekly cap; `opener` (`user:<id>` or `account:<id>`) is for the record only.
+ */
+export const previewPortOpens = kortixSchema.table('preview_port_opens', {
+  sandboxLabel: text('sandbox_label').notNull(),
+  port: integer('port').notNull(),
+  accountId: uuid('account_id').notNull(),
+  opener: text('opener').notNull(),
+  firstOpenedAt: timestamp('first_opened_at', { withTimezone: true }).notNull(),
+  lastOpenedAt: timestamp('last_opened_at', { withTimezone: true }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.sandboxLabel, table.port] }),
+  index('preview_port_opens_account_idx').on(table.accountId, table.firstOpenedAt),
+  index('preview_port_opens_last_opened_at_idx').on(table.lastOpenedAt),
+]);
+
+export const appDomainEdgeBudgets = kortixSchema.table('app_domain_edge_budgets', {
+  accountId: uuid('account_id').primaryKey().references(() => accounts.accountId, { onDelete: 'cascade' }),
+  tokens: doublePrecision('tokens').notNull(),
+  refilledAt: timestamp('refilled_at', { withTimezone: true }).notNull(),
+});
 
 /** Member and group allow-list for an App with restricted access. */
 export const appAccessGrants = kortixSchema.table(
@@ -5254,6 +6794,13 @@ export const appDeployments = kortixSchema.table(
     buildSpec: jsonb('build_spec').default({}).notNull(),
     /** The resolved release config (`@kortix/shared/app-config` AppReleaseConfig). Null on a release from before it. */
     config: jsonb('config'),
+    /**
+     * A static release's icon: the site path of the file a browser shows in
+     * its tab (the `<link rel="icon">` of `index.html`, else `favicon.ico`).
+     * Set when the files are published (apps/site-icon.ts). Null: no icon, a
+     * server release, or a release published before the column.
+     */
+    iconPath: text('icon_path'),
     /** The deploy strategy this release ran with: rolling, immediate, bluegreen or canary. */
     strategy: varchar('strategy', { length: 16 }),
     /** The release command's outcome: null (none), running, succeeded or failed. */
@@ -5269,6 +6816,9 @@ export const appDeployments = kortixSchema.table(
     readyAt: timestamp('ready_at', { withTimezone: true }),
     failedAt: timestamp('failed_at', { withTimezone: true }),
     createdBy: uuid('created_by').notNull(),
+    sourceCommit: text('source_commit'),
+    sourceRef: text('source_ref'),
+    sourceForce: boolean('source_force').default(false).notNull(),
     sourceSessionId: text('source_session_id').references(() => projectSessions.sessionId, {
       onDelete: 'set null',
     }),
@@ -5342,6 +6892,9 @@ export const appSiteFiles = kortixSchema.table(
     sha256: varchar('sha256', { length: 64 }).notNull(),
     sizeBytes: bigint('size_bytes', { mode: 'number' }).notNull(),
     contentType: text('content_type').notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     primaryKey({ columns: [table.deploymentId, table.path] }),
@@ -5361,6 +6914,9 @@ export const appSiteBlobs = kortixSchema.table(
     sha256: varchar('sha256', { length: 64 }).notNull(),
     sizeBytes: bigint('size_bytes', { mode: 'number' }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     primaryKey({ columns: [table.accountId, table.sha256] }),
@@ -5400,6 +6956,9 @@ export const appVolumes = kortixSchema.table(
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     metadata: jsonb().default({}).notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     check('app_volumes_status_check', sql`${table.status} IN ('creating', 'ready', 'destroying', 'destroyed', 'error')`),
@@ -5410,6 +6969,8 @@ export const appVolumes = kortixSchema.table(
     uniqueIndex('app_volumes_machine_live_unique')
       .on(table.machineId)
       .where(sql`${table.deletedAt} IS NULL AND ${table.machineId} IS NOT NULL`),
+    // The reconcile fill's UPDATE ... WHERE account_id (workspaces M4; 20261106153050000 builds it CONCURRENTLY).
+    index('idx_app_volumes_account_id').on(table.accountId),
   ],
 );
 
@@ -5446,6 +7007,9 @@ export const appRuntimes = kortixSchema.table(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
     metadata: jsonb().default({}).notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     check(
@@ -5459,6 +7023,8 @@ export const appRuntimes = kortixSchema.table(
     uniqueIndex('app_runtimes_one_live_per_machine')
       .on(table.deploymentId, sql`coalesce(${table.machineId}, ${table.runtimeId})`)
       .where(sql`${table.status} IN ('provisioning', 'starting', 'running', 'stopping')`),
+    // The reconcile fill's UPDATE ... WHERE account_id (workspaces M4; 20261106153050000 builds it CONCURRENTLY).
+    index('idx_app_runtimes_account_id').on(table.accountId),
   ],
 );
 
@@ -5517,6 +7083,9 @@ export const yoloMemberTokens = kortixSchema.table(
       .notNull(),
     lastUsedAt: timestamp('last_used_at', { withTimezone: true, mode: 'string' }),
     revokedAt: timestamp('revoked_at', { withTimezone: true, mode: 'string' }),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     primaryKey({ columns: [table.userId, table.accountId] }),
@@ -5552,6 +7121,9 @@ export const creditLedger = kortixSchema.table(
     stripeEventId: varchar('stripe_event_id', { length: 255 }),
     idempotencyKey: text('idempotency_key'),
     processingSource: text('processing_source'),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     unique('kortix_unique_stripe_event').on(table.stripeEventId),
@@ -5580,7 +7152,22 @@ export const creditUsage = kortixSchema.table('credit_usage', {
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow(),
   subscriptionTier: text('subscription_tier'),
   metadata: jsonb().default({}),
+  // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+  // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+  workspaceId: uuid('workspace_id'),
 });
+
+/**
+ * One free credit grant per person (Workspaces, 2026-11-05). The row records
+ * which account got the person's free signup grant. It outlives that account
+ * (no foreign key), so deleting a workspace and creating another never grants
+ * twice. `user_id` is the auth user id.
+ */
+export const freeCreditClaims = kortixSchema.table('free_credit_claims', {
+  userId: uuid('user_id').primaryKey().notNull(),
+  accountId: uuid('account_id').notNull(),
+  claimedAt: timestamp('claimed_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+}).enableRLS();
 
 export const accountDeletionRequests = kortixSchema.table(
   'account_deletion_requests',
@@ -5598,6 +7185,9 @@ export const accountDeletionRequests = kortixSchema.table(
     isDeleted: boolean('is_deleted').default(false),
     /** Set while a worker holds the `processing` claim; a stale one is reclaimable. */
     processingStartedAt: timestamp('processing_started_at', { withTimezone: true, mode: 'string' }),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     // At most one pending deletion request per account. The application
@@ -5607,10 +7197,46 @@ export const accountDeletionRequests = kortixSchema.table(
     uniqueIndex('uniq_account_deletion_requests_pending')
       .on(table.accountId)
       .where(sql`${table.status} = 'pending'`),
+    // NOT VALID (migration 20261106140140429_lifecycle_status_checks): every value a writer writes or a live row holds.
+    check('account_deletion_requests_status_check', sql`${table.status} in ('pending', 'processing', 'completed', 'cancelled')`),
   ],
 );
 
-export const creditPurchases = kortixSchema.table('credit_purchases', {
+/**
+ * The retention backstop's evidence: one row per closed account, UTC day and
+ * mode the backstop decided about it (`billing/services/retention-erasure.ts`).
+ * Ids, dates and an outcome only, no personal data. No foreign key: the row
+ * outlives the account it proves erased.
+ */
+export const retentionErasures = kortixSchema.table(
+  'retention_erasures',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    accountId: uuid('account_id').notNull(),
+    requestId: uuid('request_id').notNull(),
+    /** When the customer asked to close the account. */
+    requestedAt: timestamp('requested_at', { withTimezone: true }),
+    /** The termination date: the request's `scheduled_for` (end of the 14-day grace). */
+    closedAt: timestamp('closed_at', { withTimezone: true }).notNull(),
+    runOn: date('run_on', { mode: 'string' }).notNull(),
+    mode: text('mode').notNull(),
+    outcome: text('outcome').notNull(),
+    /** The failed step's message, truncated; null unless `outcome = 'failed'`. */
+    error: text('error'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('retention_erasures_account_day_mode_key').on(table.accountId, table.runOn, table.mode),
+    index('retention_erasures_run_on_idx').on(table.runOn),
+    check('retention_erasures_mode_check', sql`${table.mode} IN ('dry_run', 'execute')`),
+    check(
+      'retention_erasures_outcome_check',
+      sql`${table.outcome} IN ('would_erase', 'erased', 'failed', 'skipped_live')`,
+    ),
+  ],
+);
+
+export const creditPurchases =kortixSchema.table('credit_purchases', {
   id: uuid().defaultRandom().primaryKey().notNull(),
   accountId: uuid('account_id').notNull(),
   amountDollars: numeric('amount_dollars', { precision: 10, scale: 2 }).notNull(),
@@ -5624,6 +7250,9 @@ export const creditPurchases = kortixSchema.table('credit_purchases', {
   provider: varchar('provider', { length: 50 }).default('stripe'),
   revenuecatTransactionId: varchar('revenuecat_transaction_id', { length: 255 }),
   revenuecatProductId: varchar('revenuecat_product_id', { length: 255 }),
+  // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+  // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+  workspaceId: uuid('workspace_id'),
 });
 
 // ─── Tunnel (Reverse-Tunnel to Local Machine) ──────────────────────────────
@@ -5715,6 +7344,10 @@ export const tunnelConnections = kortixSchema.table(
     relayOwnerStartedAt: timestamp('relay_owner_started_at', { withTimezone: true }),
     relayOwnerHeartbeatAt: timestamp('relay_owner_heartbeat_at', { withTimezone: true }),
     setupTokenHash: varchar('setup_token_hash', { length: 128 }),
+    /** The last use of the setup token: its pairing or rotation, a relay
+     *  handshake, a heartbeat, a computer link. 90 days after it the token
+     *  stops working (apps/api/src/tunnel/machine-credential.ts). */
+    setupTokenLastUsedAt: timestamp('setup_token_last_used_at', { withTimezone: true }).defaultNow().notNull(),
     lastHeartbeatAt: timestamp('last_heartbeat_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -6007,6 +7640,9 @@ export const accessRequests = kortixSchema.table(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
+  // One waitlist row per address: the request-access endpoint replays must be
+  // idempotent (KRTX-4699). Constraint, not a performance index.
+  (table) => [uniqueIndex('idx_access_requests_email').on(table.email)],
 );
 
 // ─── Change Requests ────────────────────────────────────────────────────────
@@ -6050,6 +7686,23 @@ export const changeRequests = kortixSchema.table(
     mergedAt: timestamp('merged_at', { withTimezone: true }),
     mergedBy: uuid('merged_by'),
     mergeCommitSha: text('merge_commit_sha'),
+    /** The commit on `base_ref` that undid this request's merge
+     *  (POST .../change-requests/:crId/revert). The status stays `merged`. */
+    revertedAt: timestamp('reverted_at', { withTimezone: true }),
+    revertedBy: uuid('reverted_by'),
+    revertCommitSha: text('revert_commit_sha'),
+    /** @deprecated `revert_pending_commit_shas` replaces it. During the
+     *  transition it is still read and written: new code writes the newest
+     *  stored commit here too and reads it with the list, so an API build that
+     *  knows only this column and the current build see each other's commit.
+     *  A later cleanup stops both and drops the column. */
+    revertPendingCommitSha: text('revert_pending_commit_sha'),
+    /** Every revert commit the service built for this request's merge, each
+     *  stored before its push (at most `REVERT_PENDING_MAX`, oldest dropped).
+     *  When a later revert finds one of them on `base_ref`, that push landed
+     *  and the record write after it failed: that revert records it. Null
+     *  once the record is written. */
+    revertPendingCommitShas: text('revert_pending_commit_shas').array(),
     closedAt: timestamp('closed_at', { withTimezone: true }),
     closedBy: uuid('closed_by'),
     metadata: jsonb('metadata').default({}).$type<Record<string, unknown>>(),
@@ -6199,6 +7852,9 @@ export const accountGroups = kortixSchema.table(
     createdBy: uuid('created_by'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     index('idx_account_groups_account').on(table.accountId),
@@ -6293,6 +7949,9 @@ export const iamRoles = kortixSchema.table(
     createdBy: uuid('created_by'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     index('idx_iam_roles_account').on(table.accountId),
@@ -6457,7 +8116,7 @@ export const permissions = kortixSchema.table(
  * new scopable object type is data, not a branch.
  */
 export const objectPolicies = kortixSchema.table('object_policies', {
-  /** 'agent' | 'skill' | 'secret' | 'app' | 'trigger' | 'connection'. */
+  /** 'agent' | 'skill' | 'secret' | 'app' | 'trigger' | 'connection' | 'folder' | 'config'. */
   objectType: varchar('object_type', { length: 16 }).primaryKey(),
   /** 'closed' | 'open' — what a member-tier caller gets when the object has NO
    *  grant rows at all. Manager tier always gets the open default. */
@@ -6496,7 +8155,10 @@ export const roleAssignments = kortixSchema.table(
      *  'pending' (uuid5 of the lower-cased invitee email) |
      *  'project' (everyone with access to the project: `principal_id` =
      *  `scope_id`, object grants only — see
-     *  `role_assignments_project_principal_shape_check`). */
+     *  `role_assignments_project_principal_shape_check`) |
+     *  'role' (whoever holds the role `principal_id` names: a config grant
+     *  on a project, Drive-style general access — see
+     *  `role_assignments_role_principal_shape_check`). */
     principalType: varchar('principal_type', { length: 16 }).notNull(),
     /** Untyped uuid — polymorphic across the four principal kinds, same choice
      *  the legacy iam_policies.principal_id made. */
@@ -6512,7 +8174,8 @@ export const roleAssignments = kortixSchema.table(
     scopeId: uuid('scope_id'),
     /** NULL = the whole scope. Otherwise the object TYPE this assignment is
      *  narrowed to ('agent' | 'skill' | 'secret' | 'app' | 'trigger' |
-     *  'connection'). */
+     *  'connection' | 'folder' (a Files folder) | 'config' (a config tree
+     *  path, Drive-style access)). */
     objectType: varchar('object_type', { length: 16 }),
     /** TEXT, not uuid: an agent name / skill slug from the git manifest, an
      *  uppercased secret identifier, or a `connector_connections.connection_id`. */
@@ -6520,9 +8183,11 @@ export const roleAssignments = kortixSchema.table(
     /** Optional auto-revoke. Filtered in SQL on every read. */
     expiresAt: timestamp('expires_at', { withTimezone: true }),
     grantedBy: uuid('granted_by'),
-    /** 'manual' | 'scim' | 'sso' | 'invite' | 'system' — who wrote the row.
-     *  SCIM and SSO JIT keep bypassing user-authz by design, but no longer
-     *  bypass the store or the audit event. */
+    /** 'manual' | 'scim' | 'sso' | 'invite' | 'system' | 'seed' — who wrote
+     *  the row. SCIM and SSO JIT keep bypassing user-authz by design, but no
+     *  longer bypass the store or the audit event. `seed`: a config grant the
+     *  `path_access` switch derived from an agent's live rule; a re-seed
+     *  rewrites only these. */
     source: varchar('source', { length: 16 }).default('manual').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -6583,6 +8248,9 @@ export const scimTokens = kortixSchema.table(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     expiresAt: timestamp('expires_at', { withTimezone: true }),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     index('idx_scim_tokens_account').on(table.accountId),
@@ -6620,6 +8288,9 @@ export const auditWebhooks = kortixSchema.table(
     createdBy: uuid('created_by'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     index('idx_audit_webhooks_account').on(table.accountId),
@@ -6714,6 +8385,9 @@ export const accountSsoProviders = kortixSchema.table(
     createdBy: uuid('created_by'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     // One SSO provider per account (v1 limitation; multi-IdP can come
@@ -6767,6 +8441,12 @@ export const serviceAccounts = kortixSchema.table(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     disabledAt: timestamp('disabled_at', { withTimezone: true }),
     disabledBy: uuid('disabled_by'),
+    /** False for a service account whose own `kortix_sa_` bearer was never
+     *  handed out: a bot created from Workspace settings › API keys (its
+     *  credentials are workspace keys in `account_tokens`). True for every
+     *  service account created before 2026-11-07 and from the service-account
+     *  route, whose bearer is the credential. */
+    bearerIssued: boolean('bearer_issued').default(true).notNull(),
   },
   (table) => [
     index('idx_service_accounts_account').on(table.accountId),
@@ -6812,6 +8492,9 @@ export const accountSessionActivity = kortixSchema.table(
     /** Captured at first sight for diagnostics ("which IP/UA was this?"). */
     ip: text('ip'),
     userAgent: text('user_agent'),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     primaryKey({ columns: [table.accountId, table.userId, table.sessionId] }),
@@ -6819,6 +8502,22 @@ export const accountSessionActivity = kortixSchema.table(
     index('idx_account_session_activity_user').on(table.accountId, table.userId),
   ],
 );
+
+/**
+ * When a person's password last changed. The `auth.users` trigger
+ * `revoke_login_credentials_on_password_change` writes it in the same
+ * transaction as the password write, and revokes the credentials that have a
+ * row there. A credential with no row (the App access cookie, the preview
+ * cookie, an open Chrome extension socket) is refused when it predates this
+ * time (apps/api/src/shared/password-change.ts).
+ */
+export const passwordChanges = kortixSchema.table(
+  'password_changes',
+  {
+    userId: uuid('user_id').primaryKey(),
+    changedAt: timestamp('changed_at', { withTimezone: true }).notNull(),
+  },
+).enableRLS();
 
 // Claim-value → IAM group mapping. A SAML user with claim "Engineers" in
 // their token gets added to whichever IAM group is mapped to that claim.
@@ -6843,6 +8542,9 @@ export const accountSsoGroupMappings = kortixSchema.table(
       .references(() => accountGroups.groupId, { onDelete: 'cascade' }),
     createdBy: uuid('created_by'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     // Same claim can only map to one group within an account (avoid
@@ -6860,8 +8562,12 @@ export const accountSsoGroupMappings = kortixSchema.table(
  * use the same connector and connection terms as the public product surface.
  * Connectors are DEFINED in kortix.yaml (`connectors`) and materialized here
  * on push (manifest = config source of truth, like triggers). Credentials are
- * project_secrets (scope handled by sharing above); the Pipedream connection
- * binding is also a project secret.
+ * project_secrets (scope handled by sharing above); a connection binding is
+ * also a project secret.
+ *
+ * `pipedream` is retired: no code writes it, and the API reads a leftover row
+ * as absent (`isRetiredProvider`). A later migration deletes the rows and drops
+ * the value once every running API is past the removal.
  */
 export const connectorProviderEnum = kortixSchema.enum('connector_provider', [
   'pipedream',
@@ -6881,8 +8587,10 @@ export const connectorProviderEnum = kortixSchema.enum('connector_provider', [
   // credential, with per-machine auth/scope enforced by the tunnel permission
   // layer.
   'computer',
-  // Native Shopify Admin API (GraphQL), authorized per store with Shopify OAuth.
-  'shopify',
+  // A workspace App that serves the connector contract (GET /kortix/connector):
+  // the App declares its actions and its events, and Kortix passes the
+  // account's credential to it per call.
+  'app',
 ]);
 
 export const connectorStatusEnum = kortixSchema.enum('connector_status', [
@@ -6910,6 +8618,8 @@ export const connectorCallStatusEnum = kortixSchema.enum('connector_call_status'
   'denied',
   'pending_approval',
   'expired',
+  // A person approved the gate; the held call runs on its own audit row.
+  'approved',
 ]);
 
 /**
@@ -6984,6 +8694,12 @@ export const connectors = kortixSchema.table(
       .notNull(),
     /** Hash over config+auth — skip catalog re-sync when unchanged. */
     manifestHash: varchar('manifest_hash', { length: 64 }),
+    /**
+     * The events this connector declares (`ConnectorEventType[]`), from its
+     * catalog at sync: an App connector's `GET /kortix/connector`. Null when
+     * its kind declares none here.
+     */
+    events: jsonb('events').$type<Record<string, unknown>[]>(),
     status: connectorStatusEnum('status').default('active').notNull(),
     lastError: text('last_error'),
     lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
@@ -7102,6 +8818,139 @@ export const connectorConnections = kortixSchema.table(
   ],
 );
 
+/**
+ * The Browser connector (apps/api/src/connectors/kortix-agent/browser/): one row
+ * per account of the `kortix_browser` connector. Each account is one Platinum
+ * saved profile (sealed): the cookies and site storage of one signed-in web
+ * identity, and the machine drawn from it. Its browsers leave through the
+ * managed residential proxy in `country`. Kortix keeps the sign-in page, the
+ * state, and the one-browser-at-a-time lease.
+ *
+ * `connection_id` goes NULL when the account row is deleted (a person removed
+ * it, the workspace or the Kortix account was deleted): the browser-accounts
+ * worker job then deletes the Platinum browser and profile, and this row. So no
+ * cascade strands a signed-in profile in Platinum.
+ */
+export const browserAccounts = kortixSchema.table(
+  'browser_accounts',
+  {
+    browserAccountId: uuid('browser_account_id').defaultRandom().primaryKey().notNull(),
+    connectionId: uuid('connection_id'),
+    accountId: uuid('account_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+    connectorId: uuid('connector_id').notNull(),
+    /** The site, as an https origin (`https://www.example.com`). */
+    siteOrigin: text('site_origin').notNull(),
+    /** The page a sign-in starts on. */
+    startUrl: text('start_url').notNull(),
+    /** ISO 3166-1 alpha-2: the managed proxy's exit country and the fingerprint's place. */
+    country: varchar('country', { length: 2 }).default('US').notNull(),
+    /**
+     * The account's other browser settings (connectors/kortix-agent/browser/settings.ts):
+     * proxy, display, OS, locale, timezone, region, timeouts. Applied at every open. A
+     * custom proxy's credentials are never in this column: they are `proxyCredentialsEnc`.
+     */
+    settings: jsonb('settings').default({}).$type<Record<string, unknown>>().notNull(),
+    /**
+     * The custom proxy's server and sign-in, sealed with the project secret envelope. Written
+     * only by the Browser account routes (which check the manage gate), read only when the
+     * account's own browser opens. It is not a project secret: no secrets route lists, writes
+     * or binds it, and no connector resolves it. Null: no custom proxy stored.
+     */
+    proxyCredentialsEnc: text('proxy_credentials_enc'),
+    /** `connecting` until the first sign-in is saved; `signed_out` when an agent reported the sign-in page. */
+    state: varchar('state', { length: 16 })
+      .$type<'connecting' | 'connected' | 'signed_out'>()
+      .default('connecting')
+      .notNull(),
+    stateReason: text('state_reason'),
+    /** Platinum saved profile (`bpf_…`). Never sent to a client. */
+    platinumProfileId: text('platinum_profile_id'),
+    /** The Platinum browser (`brw_…`) open on this account now, if any. */
+    platinumBrowserId: text('platinum_browser_id'),
+    /**
+     * The Idempotency-Key of a browser create Platinum has not answered yet (a
+     * cold start can take a minute). A retried connect or open sends it again
+     * and gets that same browser, never a second one.
+     */
+    pendingBrowserKey: text('pending_browser_key'),
+    /** `connect` (a person signs in) or `agent` (a session uses it). */
+    leaseKind: varchar('lease_kind', { length: 8 }).$type<'connect' | 'agent'>(),
+    /** `session:<id>` or `user:<id>`: who holds the open browser. */
+    leaseHolder: text('lease_holder'),
+    leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
+    lastSavedAt: timestamp('last_saved_at', { withTimezone: true }),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    createdBy: uuid('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.connectionId],
+      foreignColumns: [connectorConnections.connectionId],
+      name: 'browser_accounts_connection_fk',
+    }).onDelete('set null'),
+    check('browser_accounts_state_check', sql`${table.state} IN ('connecting', 'connected', 'signed_out')`),
+    check('browser_accounts_lease_kind_check', sql`${table.leaseKind} IS NULL OR ${table.leaseKind} IN ('connect', 'agent')`),
+    uniqueIndex('browser_accounts_connection_unique').on(table.connectionId),
+    index('browser_accounts_project_idx').on(table.projectId),
+    index('browser_accounts_lease_expiry_idx')
+      .on(table.leaseExpiresAt)
+      .where(sql`${table.leaseExpiresAt} IS NOT NULL`),
+  ],
+);
+
+/**
+ * One row per Platinum browser Kortix opened for a Browser account: the
+ * runtime row of the `browser` compute workload, as `app_runtimes` is for
+ * `app`. `run_id` IS that window's `sandbox_compute_sessions.sandbox_id`, so a
+ * browser is metered and billed like any sandbox (billing/services/
+ * compute-metering.ts). Open while `closed_at` is NULL. `platinum_sandbox_id`
+ * finds the run for Platinum's residential proxy charges
+ * (billing/services/residential-proxy-charges.ts).
+ *
+ * Purpose `session` is a session's own cloud browser (the `session_browser`
+ * flag, connectors/kortix-agent/browser/session.ts): no account, and the row is
+ * written before the create with `platinum_browser_id` NULL, so a create that
+ * outlives one launch is picked up by the next. One open `session` row per
+ * session.
+ */
+export const browserAccountRuns = kortixSchema.table(
+  'browser_account_runs',
+  {
+    runId: uuid('run_id').defaultRandom().primaryKey().notNull(),
+    /** NULL for a session's own browser (purpose `session`). */
+    browserAccountId: uuid('browser_account_id'),
+    accountId: uuid('account_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+    sessionId: text('session_id'),
+    userId: uuid('user_id'),
+    purpose: varchar('purpose', { length: 8 }).$type<'connect' | 'agent' | 'session'>().notNull(),
+    /** NULL only while a session browser's create is in flight. */
+    platinumBrowserId: text('platinum_browser_id'),
+    platinumSandboxId: text('platinum_sandbox_id'),
+    openedAt: timestamp('opened_at', { withTimezone: true }).defaultNow().notNull(),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    closeReason: varchar('close_reason', { length: 32 }),
+    /** Residential proxy bytes Platinum reported for the browser at close (an estimate; the bill reads Platinum's charges). */
+    proxyBytes: bigint('proxy_bytes', { mode: 'number' }),
+  },
+  (table) => [
+    check('browser_account_runs_purpose_check', sql`${table.purpose} IN ('connect', 'agent', 'session')`),
+    check(
+      'browser_account_runs_shape_check',
+      sql`(${table.purpose} = 'session') OR (${table.browserAccountId} IS NOT NULL AND ${table.platinumBrowserId} IS NOT NULL)`,
+    ),
+    index('browser_account_runs_account_idx').on(table.browserAccountId, table.openedAt),
+    uniqueIndex('browser_account_runs_browser_uniq').on(table.platinumBrowserId),
+    index('browser_account_runs_sandbox_idx').on(table.platinumSandboxId),
+    uniqueIndex('browser_account_runs_session_open_unique')
+      .on(table.sessionId)
+      .where(sql`${table.purpose} = 'session' AND ${table.closedAt} IS NULL`),
+  ],
+);
+
 export const projectSessionConnectorBindingSourceEnum = kortixSchema.enum(
   'project_session_connector_binding_source',
   ['request', 'default'],
@@ -7178,7 +9027,7 @@ export const connectionCredentials = kortixSchema.table(
     connectionId: uuid('connection_id'),
     /** NULL = shared project credential (the only mode written today). */
     userId: uuid('user_id'),
-    /** `secret` (api key / token) or `connection` (Pipedream account binding id). */
+    /** `secret` (api key / token) or `connection` (a provider account binding id). */
     kind: varchar('kind', { length: 32 }).default('secret').notNull(),
     valueEnc: text('value_enc').notNull(),
     createdBy: uuid('created_by'),
@@ -7383,6 +9232,59 @@ export const connectorPolicySets = kortixSchema.table(
 );
 
 /**
+ * What an agent may do on a connector: one row per account it may use, each
+ * with the rule set that governs calls made as that account. A connector
+ * with no account (Kortix, Kortix Toolbox) has one row with no account.
+ *
+ * An agent with rows for a connector uses only those accounts: a call names
+ * one, or runs as the default row. The rule set of the account the call runs
+ * as decides it (null = the connector's base rules). An agent with no rows
+ * for a connector keeps the kortix.yaml grant (`agents.<a>.connectors`,
+ * `policy_sets`) and the accounts' own sharing.
+ *
+ * SQL-managed: agent_connector_access_project_id_workspaces_fk is NO ACTION,
+ * DEFERRABLE INITIALLY DEFERRED (the R2a workspace twin).
+ */
+export const agentConnectorAccess = kortixSchema.table(
+  'agent_connector_access',
+  {
+    accessId: uuid('access_id').defaultRandom().primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    agentName: text('agent_name').notNull(),
+    connectorId: uuid('connector_id')
+      .notNull()
+      .references(() => connectors.connectorId, { onDelete: 'cascade' }),
+    connectionId: uuid('connection_id'),
+    /** A set the connector defines (`connector_policy_sets.name`); null = base rules. */
+    policySet: text('policy_set'),
+    isDefault: boolean('is_default').default(false).notNull(),
+    grantedBy: uuid('granted_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('agent_connector_access_account_uq')
+      .on(table.projectId, table.agentName, table.connectionId)
+      .where(sql`${table.connectionId} IS NOT NULL`),
+    uniqueIndex('agent_connector_access_no_account_uq')
+      .on(table.projectId, table.agentName, table.connectorId)
+      .where(sql`${table.connectionId} IS NULL`),
+    uniqueIndex('agent_connector_access_default_uq')
+      .on(table.projectId, table.agentName, table.connectorId)
+      .where(sql`${table.isDefault}`),
+    index('agent_connector_access_connector_idx').on(table.connectorId),
+    index('agent_connector_access_connection_idx').on(table.connectionId),
+    foreignKey({
+      columns: [table.connectionId],
+      foreignColumns: [connectorConnections.connectionId],
+      name: 'agent_connector_access_connection_fk',
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
  * Legacy authorization-policy storage.
  *
  * The runtime does not read or write this table. Connector policies
@@ -7531,6 +9433,62 @@ export const connectorCalls = kortixSchema.table(
     index('idx_connector_calls_connection').on(table.connectionId),
     index('idx_connector_calls_status').on(table.status),
     index('idx_connector_calls_account').on(table.accountId),
+  ],
+);
+
+/**
+ * The full input of a connector call held for approval, so Approve can run it
+ * once, as the original caller. One row per `pending_approval` gate.
+ *
+ * `input_enc` is ciphertext from `encryptProjectSecret(project_id, …)`. No API
+ * returns it, no log or export carries it, and every terminal state sets it to
+ * NULL. Only the redacted `outcome` leaves this table.
+ *
+ * `state`: `held` until a decision; Approve sets `queued` and `run_deadline`;
+ * the worker sets `dispatched` before the provider call, then one of `ok`,
+ * `error`, `refused` or `unknown`. Deny and expiry set `cancelled`.
+ */
+export const connectorHeldCalls = kortixSchema.table(
+  'connector_held_calls',
+  {
+    executionId: uuid('execution_id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    accountId: uuid('account_id').notNull(),
+    /** Encrypted held input; NULL once wiped. */
+    inputEnc: text('input_enc'),
+    state: text('state').notNull(),
+    dispatchedAt: timestamp('dispatched_at', { withTimezone: true }),
+    /** Set at approve: the run must start before this time. */
+    runDeadline: timestamp('run_deadline', { withTimezone: true }),
+    /** The `connector_calls` row of the real run. */
+    runExecutionId: uuid('run_execution_id'),
+    /** Redacted run result: status, reason, short message, output preview. */
+    outcome: jsonb('outcome').$type<Record<string, unknown> | null>(),
+    /** The chat approver and the card location, for the card update. */
+    chatDecider: jsonb('chat_decider').$type<Record<string, unknown> | null>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.executionId],
+      foreignColumns: [connectorCalls.executionId],
+      name: 'connector_held_calls_execution_fk',
+    }).onDelete('cascade'),
+    check(
+      'connector_held_calls_state_check',
+      sql`${table.state} in ('held', 'queued', 'dispatched', 'ok', 'error', 'refused', 'unknown', 'cancelled')`,
+    ),
+    index('idx_connector_held_calls_run_due')
+      .on(table.state, table.runDeadline)
+      .where(sql`${table.state} in ('queued', 'dispatched')`),
+    index('idx_connector_held_calls_project').on(table.projectId),
+    index('idx_connector_held_calls_input_age')
+      .on(table.createdAt)
+      .where(sql`${table.inputEnc} is not null`),
   ],
 );
 
@@ -7780,6 +9738,9 @@ export const auditReconciliationState = kortixSchema.table('audit_reconciliation
   accountId: uuid('account_id').primaryKey(),
   checkedAt: timestamp('checked_at', { withTimezone: true }).notNull(),
   fullScanAt: timestamp('full_scan_at', { withTimezone: true }).notNull(),
+  // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+  // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+  workspaceId: uuid('workspace_id'),
 });
 
 /**
@@ -7826,6 +9787,7 @@ export const jobQueue = kortixSchema.table(
     jobId: uuid('job_id').default(sql`kortix.uuid_v7()`).primaryKey(),
     queue: text('queue').notNull(),
     jobKey: text('job_key').notNull(),
+    artifactId: uuid('artifact_id'),
     payload: jsonb('payload').$type<Record<string, unknown>>().default({}).notNull(),
     status: text('status').default('queued').notNull(),
     runAt: timestamp('run_at', { withTimezone: true }).defaultNow().notNull(),
@@ -7833,12 +9795,18 @@ export const jobQueue = kortixSchema.table(
     maxAttempts: integer('max_attempts').default(8).notNull(),
     lockedUntil: timestamp('locked_until', { withTimezone: true }),
     lastError: text('last_error'),
+    /** With `order_seq`: jobs of the queue that share this key run one at a time, lowest seq first (job-queue.ts `claimJobs`). */
+    orderKey: text('order_key'),
+    orderSeq: bigint('order_seq', { mode: 'number' }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
+    foreignKey({ columns: [table.artifactId], foreignColumns: [artifacts.artifactId], name: 'job_queue_artifact_fk' }).onDelete('cascade'),
+    index('idx_job_queue_artifact').on(table.artifactId).where(sql`${table.artifactId} is not null`),
     uniqueIndex('idx_job_queue_key').on(table.queue, table.jobKey),
     index('idx_job_queue_due').on(table.queue, table.runAt).where(sql`${table.status} = 'queued'`),
+    index('idx_job_queue_order').on(table.queue, table.orderKey, table.orderSeq).where(sql`${table.status} = 'queued'`),
     index('idx_job_queue_finished').on(table.updatedAt).where(sql`${table.status} <> 'queued'`),
     check('job_queue_status', sql`${table.status} in ('queued', 'done', 'dead')`),
   ],
@@ -7861,7 +9829,7 @@ export const jobQueue = kortixSchema.table(
  * mirrored to `orgs/<account_id>/policy.json`. No row, or `enabled` false,
  * means Capture is off for the account: no sign-in, credentials or ingest.
  */
-export const captureWorkspaces = kortixSchema.table('capture_workspaces', {
+export const captureTenants = kortixSchema.table('capture_workspaces', {
   accountId: uuid('account_id')
     .primaryKey()
     .references(() => accounts.accountId, { onDelete: 'cascade' }),
@@ -7877,6 +9845,9 @@ export const captureWorkspaces = kortixSchema.table('capture_workspaces', {
   updatedBy: uuid('updated_by'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+  // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+  workspaceId: uuid('workspace_id'),
 });
 
 /** One pending RFC 8628 device authorization. Short-lived (15 min). */
@@ -7897,11 +9868,16 @@ export const captureDeviceGrants = kortixSchema.table(
     lastPolledAt: timestamp('last_polled_at', { withTimezone: true }),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     uniqueIndex('idx_capture_device_grants_user_code').on(table.userCode),
     uniqueIndex('idx_capture_device_grants_device_code').on(table.deviceCodeHash),
     index('idx_capture_device_grants_expires').on(table.expiresAt),
+    // The reconcile fill's UPDATE ... WHERE account_id (workspaces M4; 20261106153050000 builds it CONCURRENTLY).
+    index('idx_capture_device_grants_account_id').on(table.accountId),
     check(
       'capture_device_grants_status',
       sql`${table.status} in ('pending', 'approved', 'denied', 'consumed')`,
@@ -7944,6 +9920,9 @@ export const captureDevices = kortixSchema.table(
     enrollmentTokenId: uuid('enrollment_token_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     uniqueIndex('idx_capture_devices_identity').on(
@@ -7985,6 +9964,9 @@ export const captureEnrollmentTokens = kortixSchema.table(
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
     createdBy: uuid('created_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     uniqueIndex('idx_capture_enrollment_tokens_hash').on(table.tokenHash),
@@ -8023,6 +10005,9 @@ export const captureEnrollments = kortixSchema.table(
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     uniqueIndex('idx_capture_enrollments_identity').on(
@@ -8062,6 +10047,9 @@ export const timelineChunks = kortixSchema.table(
     /** That display: `{id, name, x, y, w, h, scale, main}` from the manifest. */
     display: jsonb('display').$type<Record<string, unknown>>(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     uniqueIndex('idx_timeline_chunks_manifest').on(table.manifestKey),
@@ -8104,6 +10092,9 @@ export const timelineFrames = kortixSchema.table(
     displayId: bigint('display_id', { mode: 'number' }),
     /** The display holding the focused window at that moment (the app track reads these). */
     focused: boolean('focused').default(true).notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     primaryKey({ name: 'timeline_frames_pkey', columns: [table.frameId, table.ts] }),
@@ -8134,6 +10125,9 @@ export const timelineActions = kortixSchema.table(
     target: jsonb('target').$type<Record<string, unknown>>(),
     /** Content-addressed asset name of the action screenshot, or null. */
     screenshot: text('screenshot'),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     primaryKey({ name: 'timeline_actions_pkey', columns: [table.actionId, table.ts] }),
@@ -8158,6 +10152,9 @@ export const timelineAudio = kortixSchema.table(
     deviceId: uuid('device_id').notNull(),
     userId: uuid('user_id'),
     text: text('text').notNull(),
+    // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+    // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+    workspaceId: uuid('workspace_id'),
   },
   (table) => [
     primaryKey({ name: 'timeline_audio_pkey', columns: [table.lineId, table.ts] }),
@@ -8175,6 +10172,23 @@ export const timelineAudio = kortixSchema.table(
 // `agent` and `company` are the earlier per-person / per-agent / per-account
 // drives; they are read only by the job that folds them into project drives
 // (apps/api/src/drives/fold.ts). Server-only: the API is the sole reader.
+
+/** `drives.platinum_volume_move`: one region move of a drive's volume. */
+export interface DriveVolumeMoveRecord {
+  /** The region the drive moves to (a Platinum region key). */
+  to: string;
+  /** The volume and region it moves from; null region = home. Kept until purged. */
+  from_name: string;
+  from_region: string | null;
+  /** The old volume's head when the copy was taken. */
+  from_head?: string | null;
+  started_at: string;
+  /** Set when the row points at the new volume: the fence is off. */
+  finished_at?: string;
+  /** Set when the old volume was deleted after the retention window. */
+  purged_at?: string;
+}
+
 export const drives = kortixSchema.table('drives', {
   driveId: uuid('drive_id').defaultRandom().primaryKey(),
   accountId: uuid('account_id')
@@ -8188,8 +10202,25 @@ export const drives = kortixSchema.table('drives', {
   isDefault: boolean('is_default').default(false).notNull(),
   platinumVolumeId: text('platinum_volume_id'),
   platinumVolumeName: text('platinum_volume_name').notNull().unique('drives_platinum_volume_name_key'),
+  /**
+   * The Platinum region the volume lives in; null = Platinum's home region.
+   * Set when the row is inserted, changed only by a region move. Every call
+   * about the volume goes to that region's control plane, and every box that
+   * mounts it runs there.
+   */
+  platinumVolumeRegion: text('platinum_volume_region'),
+  /**
+   * The drive's last region move (drives/region-move.ts), null if it never
+   * moved. While `finished_at` is unset the drive is fenced: storage refuses
+   * writes and no box mounts it.
+   */
+  platinumVolumeMove: jsonb('platinum_volume_move').$type<DriveVolumeMoveRecord>(),
   /** The volume head the conflict scanner last read; null until the first scan. */
   conflictScanHead: text('conflict_scan_head'),
+  /** The volume head the search index holds every file of; null until the first full pass (drives/search-index). */
+  indexHead: text('index_head'),
+  /** When the indexer last compared the volume head with `index_head`; null = due now. */
+  indexCheckedAt: timestamp('index_checked_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
@@ -8205,6 +10236,113 @@ export const drives = kortixSchema.table('drives', {
     .on(table.projectId)
     .where(sql`${table.kind} = 'project'`),
   check('drives_kind', sql`${table.kind} in ('personal', 'agent', 'company', 'project')`),
+]);
+
+/**
+ * A project admin opened a folder in another person's own folder
+ * (`/Users/<name>`): one row per (drive, own folder, admin, UTC day). The
+ * owner reads it ("Opened by admins"); each open also leaves an audit event
+ * (`drive.folder.admin_access`). Only the API reads it (RLS on, no policy).
+ */
+export const driveFolderAdminReads = kortixSchema.table(
+  'drive_folder_admin_reads',
+  {
+    driveId: uuid('drive_id')
+      .notNull()
+      .references(() => drives.driveId, { onDelete: 'cascade' }),
+    /** The person's own folder, `/Users/<name>`. */
+    folder: text('folder').notNull(),
+    adminUserId: uuid('admin_user_id').notNull(),
+    day: date('day', { mode: 'string' }).notNull(),
+    firstAt: timestamp('first_at', { withTimezone: true }).defaultNow().notNull(),
+    lastAt: timestamp('last_at', { withTimezone: true }).defaultNow().notNull(),
+    opens: integer('opens').default(1).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.driveId, table.folder, table.adminUserId, table.day] })],
+);
+
+// Storage Platinum bills Kortix for, one row per (control plane, meter,
+// resource, UTC day): what was metered, who owns it, and what Kortix charged.
+// Volumes, scratch disks and Worker storage come from Platinum's meter
+// (apps/api/src/billing/services/storage-charges.ts); the disk of a stopped or
+// archived box is metered by Kortix with Platinum's rule
+// (apps/api/src/billing/services/box-disk-charges.ts). A row with no account is
+// Kortix's own cost: a volume no Kortix account owns (another deployment's, a
+// deleted owner's, one Platinum no longer lists). The account and project are
+// set null when they are deleted, so the cost stays recorded as unattributed.
+export const storageCharges = kortixSchema.table('storage_charges', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  /** The Platinum control plane: 'home', or the region key of a regional one. */
+  feed: text('feed').notNull(),
+  /**
+   * Platinum's resource_kind ('volume', 'volume_snapshot', 'scratch',
+   * 'worker_storage'), or a box disk: 'box_disk' (a stopped box) or
+   * 'box_disk_archived' (an archived box).
+   */
+  resourceKind: text('resource_kind').notNull(),
+  /** Platinum's resource_id: a volume id (vol_…), or a box id (sbx_…) for a scratch disk or a box disk. */
+  resourceId: text('resource_id').notNull(),
+  usageDay: date('usage_day', { mode: 'string' }).notNull(),
+  accountId: uuid('account_id').references(() => accounts.accountId, { onDelete: 'set null' }),
+  projectId: uuid('project_id').references(() => projects.projectId, { onDelete: 'set null' }),
+  sessionId: text('session_id'),
+  driveId: uuid('drive_id'),
+  volumeName: text('volume_name'),
+  /** Why no account pays: 'not_kortix', 'volume_gone', 'owner_gone', 'unsupported_kind'. Null when attributed. */
+  unattributedReason: text('unattributed_reason'),
+  /** The storageBilling entitlement was off when this row last charged: nothing was taken. */
+  waived: boolean('waived').default(false).notNull(),
+  /** What was metered for the day so far: the larger of Platinum's receipt and the sum of its events. */
+  gibHours: numeric('gib_hours', { precision: 24, scale: 10 }).default('0').notNull(),
+  platinumMicros: bigint('platinum_micros', { mode: 'number' }).default(0).notNull(),
+  /** The sum of the `volume.storage` events applied to this row (GET /v1/billing/events). */
+  eventGibHours: numeric('event_gib_hours', { precision: 24, scale: 10 }).default('0').notNull(),
+  /** The ids of those events: each one is applied once. */
+  eventIds: text('event_ids').array().default(sql`'{}'::text[]`).notNull(),
+  /** A box disk row: the instant its GiB-hours are metered through. Null on every other row. */
+  meteredThrough: timestamp('metered_through', { withTimezone: true, mode: 'string' }),
+  /** What Kortix charged for the day so far: one ledger row per charge_seq. */
+  chargedGibHours: numeric('charged_gib_hours', { precision: 24, scale: 10 }).default('0').notNull(),
+  chargedUsd: numeric('charged_usd', { precision: 20, scale: 10 }).default('0').notNull(),
+  chargeSeq: integer('charge_seq').default(0).notNull(),
+  /** A charge written before its wallet call: replayed with the same key until it lands. */
+  pendingGibHours: numeric('pending_gib_hours', { precision: 24, scale: 10 }),
+  pendingUsd: numeric('pending_usd', { precision: 20, scale: 10 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex('storage_charges_resource_day').on(table.feed, table.resourceKind, table.resourceId, table.usageDay),
+  index('idx_storage_charges_account_day').on(table.accountId, table.usageDay),
+  index('idx_storage_charges_project_day').on(table.projectId, table.usageDay),
+  check(
+    'storage_charges_kind',
+    sql`${table.resourceKind} in ('volume', 'volume_snapshot', 'scratch', 'worker_storage', 'box_disk', 'box_disk_archived')`,
+  ),
+  check(
+    'storage_charges_reason',
+    sql`${table.unattributedReason} is null or ${table.unattributedReason} in ('not_kortix', 'volume_gone', 'owner_gone', 'unsupported_kind')`,
+  ),
+]);
+
+// Kortix's own compute cost for Platinum boxes this deployment does not own
+// (no session, App or monitor row names them): what Platinum charged per
+// (control plane, box, UTC day, meter), summed from its billing feed
+// (apps/api/src/billing/services/orphan-box-costs.ts). Nothing here is ever
+// charged to a customer.
+export const providerOrphanBoxCosts = kortixSchema.table('provider_orphan_box_costs', {
+  feed: text('feed').notNull(),
+  sandboxId: text('sandbox_id').notNull(),
+  usageDay: date('usage_day', { mode: 'string' }).notNull(),
+  /** `<event_type>/<size_class>`, e.g. 'sandbox.uptime/cpu'. */
+  meter: text('meter').notNull(),
+  quantity: numeric('quantity', { precision: 24, scale: 6 }).default('0').notNull(),
+  amountMicros: bigint('amount_micros', { mode: 'number' }).default(0).notNull(),
+  events: integer('events').default(0).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.feed, table.sandboxId, table.usageDay, table.meter] }),
+  index('idx_provider_orphan_box_costs_day').on(table.usageDay),
 ]);
 
 // Where a drive mounts, beyond its owner's own sessions. One row per subject:
@@ -8266,11 +10404,69 @@ export const driveConflicts = kortixSchema.table('drive_conflicts', {
     .where(sql`${table.resolvedAt} is null and ${table.dismissedAt} is null`),
 ]);
 
+/**
+ * A person's saved file scope per agent (Drive-style Access Plan A5.5,
+ * decision AD25): which of their own files (`/Users/<name>`) a new session of
+ * that agent sees when its create names no `file_scope`. Only that person
+ * reads and writes their rows (`/v1/workspaces/:id/agents/:agentName/file-scope`).
+ * `paths` are relative to their folder (apps/api drives/own-files.ts); `[]`
+ * is none of their files. No row: the whole folder.
+ */
+export const agentFileDefaults = kortixSchema.table('agent_file_defaults', {
+  projectId: uuid('project_id').notNull().references(() => projects.projectId, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull(),
+  agentName: text('agent_name').notNull(),
+  paths: jsonb('paths').$type<string[]>().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.projectId, table.userId, table.agentName] }),
+  check('agent_file_defaults_paths_array', sql`jsonb_typeof(${table.paths}) = 'array'`),
+]).enableRLS();
+
+/** A Postgres `tsvector`, read and written only by SQL (`drive_index_entries.search`). */
+const tsvector = customType<{ data: string }>({ dataType: () => 'tsvector' });
+
+/**
+ * The search index of a project's Files: one row per file or folder of the
+ * drive's volume at `drives.index_head` (drives/search-index). `body` is the
+ * extracted text of a text-like file, cut at 256 KiB (`INDEX_BODY_BYTES`);
+ * every other file has a name row only. `search` weights the name A, the path
+ * C and the body D, over the 'simple' configuration with every run of
+ * non-alphanumeric characters read as a space. Who may read a row is decided
+ * per request by the folder rules (drives/folders.ts), never stored here.
+ */
+export const driveIndexEntries = kortixSchema.table('drive_index_entries', {
+  driveId: uuid('drive_id')
+    .notNull()
+    .references(() => drives.driveId, { onDelete: 'cascade' }),
+  path: text('path').notNull(),
+  kind: text('kind').notNull(),
+  size: bigint('size', { mode: 'number' }).default(0).notNull(),
+  mtime: timestamp('mtime', { withTimezone: true }),
+  /** sha256 of the bytes read for `body`; null for a name-only row. */
+  contentHash: text('content_hash'),
+  name: text('name').notNull(),
+  body: text('body').default('').notNull(),
+  search: tsvector('search').generatedAlwaysAs(
+    sql`setweight(to_tsvector('simple'::regconfig, regexp_replace(name, '[^[:alnum:]]+', ' ', 'g')), 'A') || setweight(to_tsvector('simple'::regconfig, regexp_replace(path, '[^[:alnum:]]+', ' ', 'g')), 'C') || setweight(to_tsvector('simple'::regconfig, regexp_replace(body, '[^[:alnum:]]+', ' ', 'g')), 'D')`,
+  ),
+  indexedAt: timestamp('indexed_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.driveId, table.path] }),
+  index('idx_drive_index_entries_search').using('gin', table.search),
+  // `path=` scopes a search to a folder with a LIKE prefix, which the
+  // primary key (default collation) cannot serve.
+  index('idx_drive_index_entries_path_prefix').on(table.driveId, sql`${table.path} text_pattern_ops`),
+  check('drive_index_entries_kind', sql`${table.kind} in ('file', 'dir')`),
+]).enableRLS();
+
 // Platinum volumes whose owner row is gone (a drive, a session's state
 // volume), queued for deletion. A trigger fills it on every delete path,
 // cascades included; the API's scheduler leader drains it.
 export const platinumVolumeDeletions = kortixSchema.table('platinum_volume_deletions', {
   volumeName: text('volume_name').primaryKey(),
+  /** The Platinum region the volume lives in; null = the home region. */
+  region: text('region'),
   reason: text('reason').notNull(),
   attempts: integer('attempts').default(0).notNull(),
   lastError: text('last_error'),
@@ -8279,6 +10475,119 @@ export const platinumVolumeDeletions = kortixSchema.table('platinum_volume_delet
 }, (table) => [
   index('idx_platinum_volume_deletions_due').on(table.notBefore),
 ]);
+
+/**
+ * The config volume of a workspace: one Platinum block volume that holds the
+ * workspace's config, each save a version (apps/api/src/projects/config-volume).
+ * - `volume_id`: Platinum's volume id (`vol_…`); every call addresses it by id.
+ *   Unique: one volume belongs to one workspace.
+ * - `head_version_id`: the version the API serves; null until the first save.
+ *   Platinum's head is the truth it follows.
+ * - `region`: the Platinum region of the volume; null = the home region.
+ * A delete of the row on any path (the workspace, its account, a cascade)
+ * queues the volume in `platinum_volume_deletions` through the SQL trigger
+ * `config_volumes_queue_volume_deletion`. The R2a workspace twin is
+ * SQL-managed: config_volumes_project_id_workspaces_fk is NO ACTION,
+ * DEFERRABLE INITIALLY DEFERRED (not expressible in Drizzle).
+ */
+export const configVolumes = kortixSchema.table('config_volumes', {
+  projectId: uuid('project_id').primaryKey().references(() => projects.projectId, { onDelete: 'cascade' }),
+  volumeId: text('volume_id').notNull().unique('config_volumes_volume_id_key'),
+  headVersionId: text('head_version_id'),
+  region: text('region'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  /**
+   * The last valid version: what a head read serves while the head does not
+   * compile. It moves only to a version that is the head and whose compile
+   * record (`config_compiled.source`) derives valid: when a compile stores
+   * that version, when the head moves to it (the same UPDATE), and on a head
+   * read. A hint written with the code that ran then; a read derives it again.
+   * Null until a version is valid.
+   */
+  lastValidVersionId: text('last_valid_version_id'),
+}).enableRLS();
+
+/**
+ * The compile record of one config volume version (Config Volume Plan P3.3,
+ * apps/api/src/projects/config-volume/compiled.ts): every file and listing
+ * one compile read from the volume at that version. A version never changes,
+ * so its bytes never go stale; the compiled config is derived from `source`
+ * by the running code when a replica loads the row. `json`, not `jsonb`: it
+ * keeps the text as sent (key order, U+0000, lone surrogates); no query reads
+ * inside it. `created_at`: when the record was last stored; rows older than
+ * 7 days that are neither the head nor the last valid version are pruned.
+ * The R2a workspace twin is SQL-managed: config_compiled_project_id_workspaces_fk
+ * is NO ACTION, DEFERRABLE INITIALLY DEFERRED (not expressible in Drizzle).
+ */
+export const configCompiled = kortixSchema.table('config_compiled', {
+  projectId: uuid('project_id').notNull().references(() => projects.projectId, { onDelete: 'cascade' }),
+  versionId: text('version_id').notNull(),
+  source: json('source').$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.projectId, table.versionId] }),
+]).enableRLS();
+
+/**
+ * Which paths each config volume version changed, who made it and why
+ * (Config Volume Plan P3.3, apps/api/src/projects/config-volume/paths.ts).
+ * Postgres holds it because Platinum stores no author and no message in
+ * production yet. `author_*` is the save's `ConfigAuthor`, cleaned as the
+ * save cleans it: `author_id` is null for a `system` author. `created_at` is
+ * the version's time, given by the caller; every row of one version carries
+ * it. A version that changed no path has no row. Kept for the lifetime of
+ * the workspace; rows go with the project. The R2a workspace twin is
+ * SQL-managed: config_version_paths_project_id_workspaces_fk is NO ACTION,
+ * DEFERRABLE INITIALLY DEFERRED (not expressible in Drizzle).
+ */
+export const configVersionPaths = kortixSchema.table('config_version_paths', {
+  projectId: uuid('project_id').notNull().references(() => projects.projectId, { onDelete: 'cascade' }),
+  versionId: text('version_id').notNull(),
+  path: text('path').notNull(),
+  authorKind: text('author_kind').notNull(),
+  authorId: text('author_id'),
+  authorLabel: text('author_label').notNull(),
+  message: text('message').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.projectId, table.versionId, table.path] }),
+  // "The versions that changed this path", newest first: a backward scan of this plain index.
+  index('idx_config_version_paths_path').on(table.projectId, table.path, table.createdAt, table.versionId),
+  check('config_version_paths_author_kind_check', sql`${table.authorKind} IN ('person', 'agent', 'system')`),
+  check('config_version_paths_path_bytes_check', sql`octet_length(${table.path}) <= 1024`),
+]).enableRLS();
+
+/**
+ * The git export of a workspace's config volume (Config Volume Plan P7.1,
+ * apps/api/src/projects/config-git-export/): one row per project the export
+ * job looked at. Each version becomes one commit on the repository (managed:
+ * the default branch; the account's own: branch `kortix`). Git itself says
+ * what was exported (the `Kortix-Config-Version` trailer); this row is the
+ * status and the retry schedule. `last_error_code` is a class
+ * (`push_rejected`), never repository content or a remote's message.
+ */
+export const configGitExports = kortixSchema.table('config_git_exports', {
+  projectId: uuid('project_id').primaryKey().references(() => projects.projectId, { onDelete: 'cascade' }),
+  /** The newest version exported, as its commit's trailer names it. */
+  lastVersionId: text('last_version_id'),
+  /** The commit of {@link lastVersionId}. */
+  lastCommitSha: text('last_commit_sha'),
+  status: text('status').notNull(),
+  /** Failed runs in a row; 0 after a run that exported. */
+  attempts: integer('attempts').default(0).notNull(),
+  /** No run before this time; null: the next tick. */
+  nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
+  lastErrorCode: text('last_error_code'),
+  /** The volume head when the row turned `failed`: a new head retries it. */
+  failedHeadVersionId: text('failed_head_version_id'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  /** When a person paused the export (P7.2); null: it runs. The job never looks at a paused project. */
+  pausedAt: timestamp('paused_at', { withTimezone: true }),
+  /** The person who paused it. */
+  pausedBy: uuid('paused_by'),
+}, (table) => [
+  check('config_git_exports_status_check', sql`${table.status} IN ('ok', 'retrying', 'failed', 'skipped')`),
+]).enableRLS();
 
 // Session sandboxes whose folder access narrowed but whose mounts could not be
 // brought in line yet (a hot detach the provider refused or never answered).
@@ -8311,11 +10620,14 @@ export const notifications = kortixSchema.table('notifications', {
   // No FK: a soft-deleted session keeps its row; the read filter hides it.
   sessionId: text('session_id'),
   triggerSlug: text('trigger_slug'),
-  // A conversation message (`kind = 'message'`): the room it was posted in.
-  // No FK, like session_id: the read filter hides a row whose room is gone.
+  // Retired with Rooms (2026-11): no code reads room_id / room_thread_seq. Dropped by
+  // packages/db/migrations-pending/20261104040701000_drop_rooms.sql.pending.
   roomId: uuid('room_id'),
-  // A thread reply: the thread's root seq, so the link opens the thread.
   roomThreadSeq: bigint('room_thread_seq', { mode: 'number' }),
+  artifactId: uuid('artifact_id'),
+  artifactThreadId: uuid('artifact_thread_id'),
+  // A `mention` row's calendar item. The calendar was removed (2026-12-04) and `mention` rows are hidden: nothing writes or reads it.
+  calendarItemId: uuid('calendar_item_id'),
   kind: text('kind').notNull(),
   title: text('title').notNull(),
   body: text('body').default('').notNull(),
@@ -8329,6 +10641,8 @@ export const notifications = kortixSchema.table('notifications', {
 }, (table) => [
   foreignKey({ columns: [table.accountId], foreignColumns: [accounts.accountId], name: 'notifications_account_fk' }).onDelete('cascade'),
   foreignKey({ columns: [table.projectId], foreignColumns: [projects.projectId], name: 'notifications_project_fk' }).onDelete('cascade'),
+  foreignKey({ columns: [table.artifactId], foreignColumns: [artifacts.artifactId], name: 'notifications_artifact_fk' }).onDelete('cascade'),
+  foreignKey({ columns: [table.artifactThreadId], foreignColumns: [artifactCommentThreads.threadId], name: 'notifications_artifact_thread_fk' }).onDelete('cascade'),
   unique('notifications_user_dedupe').on(table.userId, table.dedupeKey),
   index('idx_notifications_user_id').on(table.userId, table.notificationId.desc()),
   index('idx_notifications_user_unread').on(table.userId).where(sql`${table.readAt} IS NULL`),
@@ -8337,8 +10651,10 @@ export const notifications = kortixSchema.table('notifications', {
   index('idx_notifications_digested').on(table.emailedAt, table.userId).where(sql`${table.emailDueAt} IS NOT NULL AND ${table.emailedAt} IS NOT NULL`),
   index('idx_notifications_account').on(table.accountId),
   index('idx_notifications_project').on(table.projectId),
+  index('idx_notifications_artifact').on(table.artifactId).where(sql`${table.artifactId} IS NOT NULL`),
+  index('idx_notifications_artifact_thread').on(table.artifactThreadId).where(sql`${table.artifactThreadId} IS NOT NULL`),
   index('idx_notifications_created').on(table.createdAt),
-  check('notifications_kind', sql`${table.kind} IN ('turn_done', 'turn_error', 'question', 'permission', 'shared', 'automation_failed', 'automation_recovered', 'capture_device_down', 'capture_device_recovered', 'message')`),
+  check('notifications_kind', sql`${table.kind} IN ('turn_done', 'turn_error', 'question', 'permission', 'shared', 'automation_failed', 'automation_recovered', 'capture_device_down', 'capture_device_recovered', 'mention', 'message', 'artifact_comment', 'channel_failed', 'channel_recovered')`), // 'message': retired with Rooms; old rows age out
 ]);
 
 /** One record per user: partial overrides of the default notification preferences. */
@@ -8386,6 +10702,9 @@ export const triggerWatchers = kortixSchema.table('trigger_watchers', {
 ]);
 
 /**
+ * Retired with Rooms (2026-11): no code reads it. Dropped by
+ * packages/db/migrations-pending/20261104040701000_drop_rooms.sql.pending.
+ *
  * A room: a named, durable chat room of a project (`dev`, `platinum/dev`) that
  * agent sessions and people post in; anyone with `project.room.read` can find
  * it. `last_seq` numbers the messages; a post takes the next value under the
@@ -8409,7 +10728,12 @@ export const rooms = kortixSchema.table('rooms', {
   check('rooms_name_check', sql`${table.name} ~ '^[a-z0-9][a-z0-9._/-]{0,63}$'`),
 ]);
 
-/** One message. `sender_kind`: `member` (a person) or `session` (an agent). */
+/**
+ * Retired with Rooms (2026-11): no code reads it. Dropped by
+ * packages/db/migrations-pending/20261104040701000_drop_rooms.sql.pending.
+ *
+ * One message. `sender_kind`: `member` (a person) or `session` (an agent).
+ */
 export const roomMessages = kortixSchema.table('room_messages', {
   messageId: uuid('message_id').defaultRandom().primaryKey(),
   roomId: uuid('room_id').notNull(),
@@ -8430,6 +10754,9 @@ export const roomMessages = kortixSchema.table('room_messages', {
 ]);
 
 /**
+ * Retired with Rooms (2026-11): no code reads it. Dropped by
+ * packages/db/migrations-pending/20261104040701000_drop_rooms.sql.pending.
+ *
  * A member of a room: an agent session or a person.
  *   session: a message addressed to it steers its turn; other traffic arrives
  *            as one digest at its turn boundary (a stopped session wakes),
@@ -8467,7 +10794,10 @@ export const roomMembers = kortixSchema.table('room_members', {
 ]);
 
 /**
- * A one-shot "tell me when this session goes idle" (flag `agent_rooms`).
+ * Retired with Rooms (2026-11): no code reads it. Dropped by
+ * packages/db/migrations-pending/20261104040701000_drop_rooms.sql.pending.
+ *
+ * A one-shot "tell me when this session goes idle" (the removed `agent_rooms` flag).
  * When the target session's turn ends, it posts one message in `room_id`
  * @-mentioning the watcher with the outcome, and the row is deleted. A row past
  * `expires_at` is dropped unanswered.
@@ -8494,6 +10824,87 @@ export const sessionIdleWatches = kortixSchema.table('session_idle_watches', {
     sql`(${table.watcherKind} = 'session' and ${table.watcherSessionId} is not null and ${table.watcherUserId} is null) or (${table.watcherKind} = 'person' and ${table.watcherUserId} is not null and ${table.watcherSessionId} is null)`,
   ),
 ]);
+
+/**
+ * Cross-session messages (`send_message`, `@kortix/api-contract/multi-agent`):
+ * one row per message one session sent another. A delivered message is also a
+ * durable `continue_session` row in `session_lifecycle_commands`; this row is
+ * the record both sides list, the rate and duplicate checks, the hold a
+ * receiver set to `hold` approves or denies, and the `notify_when_idle`
+ * watch (`idle_notice_until`). No `account_id`: the project
+ * names it. The retention purge deletes a session's rows with its content.
+ */
+export const sessionPeerMessages = kortixSchema.table('session_peer_messages', {
+  /** `m_` + 10 base62 characters: the `#m_…` the delivered text names. */
+  id: text('id').primaryKey(),
+  projectId: uuid('project_id').notNull(),
+  fromSessionId: text('from_session_id').notNull(),
+  fromHandle: text('from_handle').notNull(),
+  toSessionId: text('to_session_id').notNull(),
+  toHandle: text('to_handle').notNull(),
+  type: varchar('type', { length: 24 }).notNull(),
+  message: text('message').notNull(),
+  summary: text('summary'),
+  status: varchar('status', { length: 16 }).notNull(),
+  notifyWhenIdle: boolean('notify_when_idle').default(false).notNull(),
+  /** The person the delivered turn acts as: the one who passed the prompt check at send time. */
+  actorUserId: uuid('actor_user_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  /** A held message expires at this instant. Null for every other status. */
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  /**
+   * `notify_when_idle`: the receiver's next turn end owes the sender one idle
+   * notice until this instant. Cleared when the notice goes out. Null: none owed.
+   */
+  idleNoticeUntil: timestamp('idle_notice_until', { withTimezone: true }),
+}, (table) => [
+  foreignKey({ columns: [table.projectId], foreignColumns: [projects.projectId], name: 'session_peer_messages_project_fk' }).onDelete('cascade'),
+  foreignKey({ columns: [table.fromSessionId], foreignColumns: [projectSessions.sessionId], name: 'session_peer_messages_from_fk' }).onDelete('cascade'),
+  foreignKey({ columns: [table.toSessionId], foreignColumns: [projectSessions.sessionId], name: 'session_peer_messages_to_fk' }).onDelete('cascade'),
+  // The sender's rate and duplicate checks, and `direction=out`.
+  index('idx_session_peer_messages_from').on(table.fromSessionId, table.createdAt.desc()),
+  // `direction=in`.
+  index('idx_session_peer_messages_to').on(table.toSessionId, table.createdAt.desc()),
+  // The receiver's held count and the hold expiry.
+  index('idx_session_peer_messages_held').on(table.toSessionId, table.expiresAt).where(sql`${table.status} = 'held'`),
+  // The idle notices a receiver's turn end owes.
+  index('idx_session_peer_messages_idle_due').on(table.toSessionId).where(sql`${table.idleNoticeUntil} is not null`),
+  check('session_peer_messages_type_check', sql`${table.type} in ('message', 'shutdown_request', 'shutdown_response')`),
+  check('session_peer_messages_status_check', sql`${table.status} in ('delivered', 'held', 'refused', 'denied', 'expired', 'dropped')`),
+]).enableRLS();
+
+/**
+ * A team's shared task list (flag `agent_teams`): the tasks of one lead
+ * session, numbered `seq` from 1 per lead. A teammate claims a task with one
+ * compare-and-set UPDATE (pending, unowned, every `blocked_by` completed).
+ * No `account_id`: the project names it.
+ */
+export const sessionTasks = kortixSchema.table('session_tasks', {
+  taskId: uuid('task_id').defaultRandom().primaryKey(),
+  projectId: uuid('project_id').notNull(),
+  leadSessionId: text('lead_session_id').notNull(),
+  seq: integer('seq').notNull(),
+  subject: text('subject').notNull(),
+  description: text('description').default('').notNull(),
+  status: varchar('status', { length: 16 }).default('pending').notNull(),
+  ownerHandle: text('owner_handle'),
+  ownerSessionId: text('owner_session_id'),
+  /** Task numbers (`seq`) of the same lead this task waits for. */
+  blockedBy: integer('blocked_by').array().default(sql`'{}'::integer[]`).notNull(),
+  createdBySessionId: text('created_by_session_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  foreignKey({ columns: [table.projectId], foreignColumns: [projects.projectId], name: 'session_tasks_project_fk' }).onDelete('cascade'),
+  foreignKey({ columns: [table.leadSessionId], foreignColumns: [projectSessions.sessionId], name: 'session_tasks_lead_fk' }).onDelete('cascade'),
+  // One number per task in a team; serves the list by lead in seq order.
+  unique('session_tasks_lead_seq_key').on(table.leadSessionId, table.seq),
+  // "The tasks this teammate still owns" (the teammate notice).
+  index('idx_session_tasks_owner').on(table.ownerSessionId).where(sql`${table.ownerSessionId} is not null`),
+  check('session_tasks_status_check', sql`${table.status} in ('pending', 'in_progress', 'completed')`),
+  check('session_tasks_seq_check', sql`${table.seq} > 0`),
+]).enableRLS();
 
 /**
  * A browser's Web Push subscription. Bound to the sign-in that registered it:
@@ -8534,6 +10945,70 @@ export const feedback = kortixSchema.table('feedback', {
   check('feedback_kind', sql`${table.kind} in ('bug', 'idea', 'friction')`),
 ]);
 
+/**
+ * Kortix in Chrome: a person's own Chrome, connected to Kortix through the
+ * extension's control socket (apps/api/src/chrome). One row per browser
+ * profile. `last_seen_at` is the liveness clock: online means not revoked and
+ * seen in the last 75 s. Protocol: .agents/skills/kortix-chrome/references/protocol.md.
+ */
+export const chromeConnections = kortixSchema.table('chrome_connections', {
+  chromeId: uuid('chrome_id').defaultRandom().primaryKey(),
+  userId: uuid('user_id').notNull(),
+  accountId: uuid('account_id').notNull(),
+  name: varchar('name', { length: 255 }).notNull(),
+  brand: text('brand').notNull(),
+  os: text('os').notNull(),
+  profileLabel: text('profile_label'),
+  extensionVersion: text('extension_version'),
+  /** always | ask | off */
+  accessMode: text('access_mode').default('always').notNull(),
+  /** own | all */
+  tabScope: text('tab_scope').default('all').notNull(),
+  relayOwnerId: text('relay_owner_id'),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_chrome_connections_user').on(table.userId),
+  check('chrome_connections_access_mode', sql`${table.accessMode} in ('always', 'ask', 'off')`),
+  check('chrome_connections_tab_scope', sql`${table.tabScope} in ('own', 'all')`),
+]);
+
+/** A remembered consent decision. `session_id` null means the whole project. */
+export const chromeGrants = kortixSchema.table('chrome_grants', {
+  grantId: uuid('grant_id').defaultRandom().primaryKey(),
+  chromeId: uuid('chrome_id').notNull(),
+  projectId: text('project_id').notNull(),
+  sessionId: text('session_id'),
+  /** allow | deny */
+  decision: text('decision').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  foreignKey({ name: 'chrome_grants_chrome_fk', columns: [table.chromeId], foreignColumns: [chromeConnections.chromeId] }).onDelete('cascade'),
+  index('idx_chrome_grants_chrome').on(table.chromeId, table.sessionId),
+  check('chrome_grants_decision', sql`${table.decision} in ('allow', 'deny')`),
+]);
+
+/** One session's use of one browser. */
+export const chromeAttachments = kortixSchema.table('chrome_attachments', {
+  attachmentId: uuid('attachment_id').defaultRandom().primaryKey(),
+  chromeId: uuid('chrome_id').notNull(),
+  userId: uuid('user_id'),
+  projectId: text('project_id'),
+  sessionId: text('session_id').notNull(),
+  /** pending | granted | connected | denied | ended | failed */
+  status: text('status').notNull(),
+  endReason: text('end_reason'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  foreignKey({ name: 'chrome_attachments_chrome_fk', columns: [table.chromeId], foreignColumns: [chromeConnections.chromeId] }).onDelete('cascade'),
+  index('idx_chrome_attachments_chrome').on(table.chromeId, table.status),
+  index('idx_chrome_attachments_session').on(table.sessionId),
+  check('chrome_attachments_status', sql`${table.status} in ('pending', 'granted', 'connected', 'denied', 'ended', 'failed')`),
+]);
+
 /** CLI login grants contain no credential: only the device secret's hash and
  * the approving identity. Polling atomically consumes approval and mints a PAT. */
 export const cliDeviceGrants = kortixSchema.table('cli_device_grants', {
@@ -8544,7 +11019,14 @@ export const cliDeviceGrants = kortixSchema.table('cli_device_grants', {
   userId: uuid('user_id'),
   accountId: uuid('account_id'),
   status: text('status').notNull().default('pending'),
-});
+  // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+  // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+  workspaceId: uuid('workspace_id'),
+}, (table) => [
+  check('cli_device_grants_status_check', sql`${table.status} in ('pending', 'approved', 'denied', 'consumed')`),
+  // The reconcile fill's UPDATE ... WHERE account_id (workspaces M4; 20261106153050000 builds it CONCURRENTLY).
+  index('idx_cli_device_grants_account_id').on(table.accountId),
+]);
 
 /**
  * An artifact (flag `artifacts`): a path in the project's Files volume shared
@@ -8553,13 +11035,35 @@ export const cliDeviceGrants = kortixSchema.table('cli_device_grants', {
  * row only says that the path is shared, how, and with whom.
  *   entry       `index.md` / `index.html` in a folder `root`; a single file's
  *               name otherwise (then only that file is served)
- *   type        doc: the entry is Markdown; html: the entry is an HTML page
+ *   type        doc: the entry is Markdown; html: the entry is an HTML page;
+ *               file: the entry is a document Kortix opens in its file viewer
+ *               (.pptx, .xlsx, .csv, .pdf, .docx)
  *   visibility  private: the creator and `shared_with_user_ids`
+ *   edit_user_ids  people shared with who may also edit (private only),
+ *               while their granter (`edit_granted_by`) writes the path in Files
  *               project: every member who may read the project
  *               public:  anyone with the link
  */
+/** Gallery organization only. Folder membership never grants access to an artifact. */
+export const artifactFolders = kortixSchema.table('artifact_folders', {
+  folderId: uuid('folder_id').defaultRandom().primaryKey(),
+  projectId: uuid('project_id').notNull().references(() => projects.projectId, { onDelete: 'cascade' }),
+  /** The folder this one sits in; null at the gallery root. Same project, no cycles (the API checks both). */
+  parentFolderId: uuid('parent_folder_id').references((): AnyPgColumn => artifactFolders.folderId, { onDelete: 'set null' }),
+  name: text('name').notNull(),
+  icon: text('icon'),
+  iconGlyph: jsonb('icon_glyph').$type<{ name: string; color: string }>(),
+  createdByUserId: uuid('created_by_user_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_artifact_folders_project').on(table.projectId),
+  index('idx_artifact_folders_parent').on(table.parentFolderId).where(sql`${table.parentFolderId} is not null`),
+  check('artifact_folders_name_check', sql`char_length(btrim(${table.name})) between 1 and 100`),
+]).enableRLS();
+
 export const artifacts = kortixSchema.table('artifacts', {
   artifactId: uuid('artifact_id').defaultRandom().primaryKey(),
+  galleryFolderId: uuid('gallery_folder_id').references(() => artifactFolders.folderId, { onDelete: 'set null' }),
   projectId: uuid('project_id').notNull(),
   accountId: uuid('account_id').notNull(),
   driveId: uuid('drive_id').notNull(),
@@ -8569,18 +11073,1126 @@ export const artifacts = kortixSchema.table('artifacts', {
   title: text('title').notNull(),
   description: text('description'),
   type: varchar('type', { length: 16 }).notNull(),
+  /** What the artifact is for the gallery: slides, sheet, doc, pdf or page. Null: derived from type and entry (`resolveArtifactKind`). */
+  kind: varchar('kind', { length: 16 }),
   visibility: varchar('visibility', { length: 16 }).default('private').notNull(),
   sharedWithUserIds: uuid('shared_with_user_ids').array().default(sql`'{}'::uuid[]`).notNull(),
+  /** The people in `shared_with_user_ids` who may also edit its files through the artifact, whatever Files allows them. */
+  editUserIds: uuid('edit_user_ids').array().default(sql`'{}'::uuid[]`).notNull(),
+  /** Who granted each editor in `edit_user_ids` (editor id → granter id, lower case). The share holds only while its granter writes the path in Files. */
+  editGrantedBy: jsonb('edit_granted_by').$type<Record<string, string>>().default(sql`'{}'::jsonb`).notNull(),
   pinnedByUserIds: uuid('pinned_by_user_ids').array().default(sql`'{}'::uuid[]`).notNull(),
   createdByUserId: uuid('created_by_user_id').notNull(),
   createdBySessionId: text('created_by_session_id'),
+  /** Grouping only, never a grant: the space slug it is shown in. Null: through `agent`, else project-wide. */
+  space: text('space'),
+  /** Grouping only, never a grant: the owning agent (default: the publishing session's agent). */
+  agent: text('agent'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   foreignKey({ columns: [table.projectId], foreignColumns: [projects.projectId], name: 'artifacts_project_fk' }).onDelete('cascade'),
   foreignKey({ columns: [table.driveId], foreignColumns: [drives.driveId], name: 'artifacts_drive_fk' }).onDelete('cascade'),
+  index('idx_artifacts_gallery_folder').on(table.galleryFolderId).where(sql`${table.galleryFolderId} is not null`),
   index('idx_artifacts_project_updated').on(table.projectId, table.updatedAt),
   uniqueIndex('idx_artifacts_drive_path').on(table.driveId, table.root, table.entry),
-  check('artifacts_type_check', sql`${table.type} in ('doc', 'html')`),
+  check('artifacts_type_check', sql`${table.type} in ('doc', 'html', 'file', 'canvas')`),
+  check('artifacts_kind_check', sql`${table.kind} is null or ${table.kind} in ('slides', 'sheet', 'doc', 'pdf', 'page', 'canvas')`),
   check('artifacts_visibility_check', sql`${table.visibility} in ('private', 'project', 'public')`),
 ]);
+
+export const artifactCommentThreads = kortixSchema.table('artifact_comment_threads', {
+  threadId: uuid('thread_id').defaultRandom().primaryKey(),
+  artifactId: uuid('artifact_id').notNull().references(() => artifacts.artifactId, { onDelete: 'cascade' }),
+  projectId: uuid('project_id').notNull().references(() => projects.projectId, { onDelete: 'cascade' }),
+  anchor: jsonb('anchor').notNull().$type<Record<string, unknown>>(),
+  anchorVersion: text('anchor_version').notNull(),
+  createdByUserId: uuid('created_by_user_id'),
+  createdBySessionId: text('created_by_session_id'),
+  status: text('status').$type<'open' | 'resolved'>().default('open').notNull(),
+  resolvedByUserId: uuid('resolved_by_user_id'),
+  resolvedBySessionId: text('resolved_by_session_id'),
+  resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  agentState: text('agent_state').$type<'none' | 'pending' | 'sent' | 'paused'>().default('none').notNull(),
+  agentError: text('agent_error'),
+  sentSessionId: text('sent_session_id'),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_artifact_comment_threads_artifact_status_updated').on(table.artifactId, table.status, table.updatedAt),
+  index('idx_artifact_comment_threads_project').on(table.projectId),
+  check('artifact_comment_threads_author_check', sql`(${table.createdByUserId} is not null) <> (${table.createdBySessionId} is not null)`),
+  check('artifact_comment_threads_status_check', sql`${table.status} in ('open', 'resolved')`),
+  check('artifact_comment_threads_agent_state_check', sql`${table.agentState} in ('none', 'pending', 'sent', 'paused')`),
+]).enableRLS();
+
+export type ArtifactCommentMention =
+  | { kind: 'user'; user_id: string }
+  | { kind: 'session'; session_id: string; agent_name: string }
+  | { kind: 'agent'; agent_name: string };
+
+export const artifactComments = kortixSchema.table('artifact_comments', {
+  commentId: uuid('comment_id').defaultRandom().primaryKey(),
+  threadId: uuid('thread_id').notNull(),
+  authorUserId: uuid('author_user_id'),
+  authorSessionId: text('author_session_id'),
+  body: text('body').notNull(),
+  mentions: jsonb('mentions').default([]).notNull().$type<ArtifactCommentMention[]>(),
+  marks: jsonb('marks').default([]).notNull().$type<unknown[]>(),
+  screenshotKey: text('screenshot_key'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  editedAt: timestamp('edited_at', { withTimezone: true }),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+}, (table) => [
+  foreignKey({ name: 'artifact_comments_thread_fk', columns: [table.threadId], foreignColumns: [artifactCommentThreads.threadId] }).onDelete('cascade'),
+  index('idx_artifact_comments_thread_created').on(table.threadId, table.createdAt),
+  check('artifact_comments_author_check', sql`(${table.authorUserId} is not null) <> (${table.authorSessionId} is not null)`),
+  check('artifact_comments_body_check', sql`char_length(${table.body}) <= 10000 and (${table.deletedAt} is not null or char_length(${table.body}) >= 1)`),
+]).enableRLS();
+
+export const artifactCommentScreenshotObjects = kortixSchema.table('artifact_comment_screenshot_objects', {
+  objectKey: text('object_key').primaryKey(),
+  uploadConfirmed: boolean('upload_confirmed').notNull().default(false),
+  sizeBytes: integer('size_bytes'),
+  projectId: uuid('project_id').notNull(),
+  commentId: uuid('comment_id'),
+  state: text('state').notNull().default('uploading').$type<'uploading' | 'attached' | 'deleting'>(),
+  attempts: integer('attempts').notNull().default(0),
+  nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().default(sql`now() + interval '1 hour'`),
+  lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  leaseId: uuid('lease_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('idx_artifact_screenshot_project').on(table.projectId),
+  index('idx_artifact_screenshot_comment').on(table.commentId),
+  index('idx_artifact_screenshot_due').on(table.nextAttemptAt).where(sql`${table.state} <> 'attached'`),
+  foreignKey({ name: 'artifact_screenshot_comment_fk', columns: [table.commentId], foreignColumns: [artifactComments.commentId] }).onDelete('set null'),
+  check('artifact_screenshot_state_check', sql`${table.state} in ('uploading', 'attached', 'deleting')`),
+  check('artifact_screenshot_attempts_check', sql`${table.attempts} >= 0`),
+  check('artifact_screenshot_attached_check', sql`${table.state} <> 'attached' or ${table.commentId} is not null`),
+  check('artifact_screenshot_key_check', sql`${table.objectKey} ~ ('^' || ${table.projectId}::text || '/artifact-comments/[0-9a-f-]{36}[.](png|webp)$')`),
+]).enableRLS();
+
+export const artifactCommentWriteLimits = kortixSchema.table('artifact_comment_write_limits', {
+  artifactId: uuid('artifact_id').notNull(),
+  actorKey: text('actor_key').notNull(),
+  windowStartedAt: timestamp('window_started_at', { withTimezone: true }).defaultNow().notNull(),
+  writes: integer('writes').default(0).notNull(),
+}, (table) => [
+  foreignKey({ name: 'artifact_comment_write_limits_artifact_fk', columns: [table.artifactId], foreignColumns: [artifacts.artifactId] }).onDelete('cascade'),
+  primaryKey({ columns: [table.artifactId, table.actorKey] }),
+  check('artifact_comment_write_limits_writes_check', sql`${table.writes} >= 0`),
+]).enableRLS();
+
+export const artifactEvents = kortixSchema.table('artifact_events', {
+  eventId: uuid('event_id').defaultRandom().primaryKey(),
+  artifactId: uuid('artifact_id').notNull(),
+  projectId: uuid('project_id').notNull(),
+  type: text('type').notNull(),
+  actorUserId: uuid('actor_user_id'),
+  actorSessionId: text('actor_session_id'),
+  data: jsonb('data').default({}).notNull().$type<Record<string, unknown>>(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  foreignKey({ name: 'artifact_events_artifact_fk', columns: [table.artifactId], foreignColumns: [artifacts.artifactId] }).onDelete('cascade'),
+  foreignKey({ name: 'artifact_events_project_fk', columns: [table.projectId], foreignColumns: [projects.projectId] }).onDelete('cascade'),
+  index('idx_artifact_events_artifact_created').on(table.artifactId, table.createdAt.desc(), table.eventId.desc()),
+  index('idx_artifact_events_project').on(table.projectId),
+  check('artifact_events_actor_check', sql`${table.actorUserId} is null or ${table.actorSessionId} is null`),
+]).enableRLS();
+
+/** Raw bytes: postgres-js reads and writes a `bytea` as a Buffer. */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
+
+/**
+ * Live co-editing of a doc Artifact (KRTX-3670): one row per Artifact that has
+ * a shared Yjs document. The server keeps the Yjs bytes opaque. The Markdown
+ * file in Files stays the truth; one browser tab (the lease holder) writes it.
+ *   next_seq          the seq the next update gets
+ *   flushed_seq       every update with seq <= it is in the file
+ *   flushed_version   the entry version that flush produced (or the seed's)
+ *   flushed_markdown  the file text the doc was last made equal to
+ *   lease_*           the tab that writes the file: an opaque client id, its
+ *                     person, and when the lease ends (TTL 15 s)
+ *   epoch             new on every seed: a client that sees another epoch
+ *                     rebuilds its doc (a reset or the GC job deleted the state)
+ *   bytes_total       what the doc stores: each update row's bytes plus a
+ *                     fixed row cost, and a fixed cost per root and client
+ *                     index row (apps/api/src/artifacts/doc-rules.ts);
+ *                     capped (413 doc_too_large)
+ *   compaction_failed_at  the last compaction that threw or would pass the
+ *                     page limit; none again for 10 min
+ *   pending_writers   who pushed since the flush that last named them, with
+ *                     the seq of each one's last push
+ */
+export const artifactDocState = kortixSchema.table('artifact_doc_state', {
+  artifactId: uuid('artifact_id').primaryKey(),
+  epoch: uuid('epoch').defaultRandom().notNull(),
+  bytesTotal: bigint('bytes_total', { mode: 'number' }).default(0).notNull(),
+  /** Rows of `artifact_doc_roots` for this doc (capped; each charged to `bytes_total`). */
+  rootRows: integer('root_rows').default(0).notNull(),
+  /** Rows of `artifact_doc_clients` for this doc (capped; each charged to `bytes_total`). */
+  clientRows: integer('client_rows').default(0).notNull(),
+  compactionFailedAt: timestamp('compaction_failed_at', { withTimezone: true }),
+  /** A push found more rows than the compaction threshold: the worker compacts this doc (`doc-compaction.ts`). */
+  compactionRequestedAt: timestamp('compaction_requested_at', { withTimezone: true }),
+  /**
+   * Writers not yet named by a flush: user id → the seq of their LAST push (at
+   * most 200). A flush to S names the writers whose last seq is in (flushed_seq,
+   * S] and removes them (`settleWriters`): one audit row per person, once per push.
+   */
+  pendingWriters: jsonb('pending_writers').$type<Record<string, number>>().default(sql`'{}'::jsonb`).notNull(),
+  nextSeq: bigint('next_seq', { mode: 'number' }).default(1).notNull(),
+  flushedSeq: bigint('flushed_seq', { mode: 'number' }).default(0).notNull(),
+  flushedVersion: text('flushed_version'),
+  flushedMarkdown: text('flushed_markdown').notNull(),
+  leaseHolder: text('lease_holder'),
+  leaseUserId: uuid('lease_user_id'),
+  leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  foreignKey({ name: 'artifact_doc_state_artifact_fk', columns: [table.artifactId], foreignColumns: [artifacts.artifactId] }).onDelete('cascade'),
+  check('artifact_doc_state_seq_check', sql`${table.flushedSeq} >= 0 and ${table.flushedSeq} < ${table.nextSeq}`),
+  check('artifact_doc_state_lease_holder_check', sql`${table.leaseHolder} is null or char_length(${table.leaseHolder}) between 1 and 64`),
+  check('artifact_doc_state_pending_writers_check', sql`jsonb_typeof(${table.pendingWriters}) = 'object'`),
+  check('artifact_doc_state_index_rows_check', sql`${table.rootRows} >= 0 and ${table.clientRows} >= 0`),
+  // The target of `artifact_doc_updates`' (artifact_id, epoch) foreign key.
+  unique('artifact_doc_state_artifact_epoch_key').on(table.artifactId, table.epoch),
+]).enableRLS();
+
+/**
+ * The Yjs updates of a co-edited doc, one row per push, in `seq` order.
+ * Compaction merges the oldest rows into one row that keeps the highest of
+ * their seqs, so a client that asks for `seq > k` still gets every update it
+ * lacks. The column is `bytes`, not `update` (a reserved word in SQL).
+ * Every row names the epoch of the state it belongs to: a foreign key on
+ * (artifact_id, epoch) deletes it with that state, and a background write
+ * (compaction) filters on the epoch it planned against, so it can never reach
+ * the rows of a later epoch that reuses the same seqs.
+ */
+export const artifactDocUpdates = kortixSchema.table('artifact_doc_updates', {
+  artifactId: uuid('artifact_id').notNull(),
+  seq: bigint('seq', { mode: 'number' }).notNull(),
+  epoch: uuid('epoch').notNull(),
+  bytes: bytea('bytes').notNull(),
+  createdBy: uuid('created_by'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  /** Compaction found that no Yjs reader takes this row: it is kept and served, never merged again. */
+  quarantinedAt: timestamp('quarantined_at', { withTimezone: true }),
+  /** Structs a client integrates when it applies this row (the scan's count): a page and a compaction window count them. */
+  structs: integer('structs').default(0).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.artifactId, table.seq] }),
+  foreignKey({ name: 'artifact_doc_updates_artifact_fk', columns: [table.artifactId], foreignColumns: [artifacts.artifactId] }).onDelete('cascade'),
+  foreignKey({ name: 'artifact_doc_updates_epoch_fk', columns: [table.artifactId, table.epoch], foreignColumns: [artifactDocState.artifactId, artifactDocState.epoch] }).onDelete('cascade'),
+]).enableRLS();
+
+/**
+ * The root-level items of a co-edited doc: every item whose parent is the
+ * root fragment `default`, named in the item or taken from its origin or
+ * right origin (`apps/api/src/artifacts/doc-roots.ts`). Each is an XML
+ * element, so one ID is one clock. A push names an origin; the service looks
+ * it up here to know whether the new item lands at the root. Written in the
+ * transaction that stores the update; a reset or the GC job deletes the state
+ * row, and these rows with it.
+ */
+export const artifactDocRoots = kortixSchema.table('artifact_doc_roots', {
+  artifactId: uuid('artifact_id').notNull(),
+  client: bigint('client', { mode: 'number' }).notNull(),
+  clock: bigint('clock', { mode: 'number' }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.artifactId, table.client, table.clock] }),
+  foreignKey({ name: 'artifact_doc_roots_state_fk', columns: [table.artifactId], foreignColumns: [artifactDocState.artifactId] }).onDelete('cascade'),
+]).enableRLS();
+
+/**
+ * Per Yjs client of a co-edited doc, the clock after its last stored struct.
+ * An origin at a lower clock is a stored item; a push starts at or before it
+ * (a client's structs stay contiguous). Same lifetime as `artifact_doc_roots`.
+ */
+export const artifactDocClients = kortixSchema.table('artifact_doc_clients', {
+  artifactId: uuid('artifact_id').notNull(),
+  client: bigint('client', { mode: 'number' }).notNull(),
+  nextClock: bigint('next_clock', { mode: 'number' }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.artifactId, table.client] }),
+  foreignKey({ name: 'artifact_doc_clients_state_fk', columns: [table.artifactId], foreignColumns: [artifactDocState.artifactId] }).onDelete('cascade'),
+]).enableRLS();
+
+export const driveCommitAuthors = kortixSchema.table('drive_commit_authors', {
+  driveId: uuid('drive_id').notNull(),
+  commitId: text('commit_id').notNull(),
+  authorUserId: uuid('author_user_id'),
+  authorSessionId: text('author_session_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.driveId, table.commitId] }),
+  foreignKey({ name: 'drive_commit_authors_drive_fk', columns: [table.driveId], foreignColumns: [drives.driveId] }).onDelete('cascade'),
+  check('drive_commit_authors_author_check', sql`(${table.authorUserId} is not null) <> (${table.authorSessionId} is not null)`),
+]).enableRLS();
+
+export const sessionSandboxIdentities = kortixSchema.table('session_sandbox_identities', {
+  accountId: uuid('account_id').notNull(),
+  provider: text('provider').notNull(),
+  externalId: text('external_id').notNull(),
+  projectId: uuid('project_id').notNull(),
+  sessionId: text('session_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.accountId, table.provider, table.externalId] }),
+  foreignKey({ name: 'session_sandbox_identities_account_fk', columns: [table.accountId], foreignColumns: [accounts.accountId] }).onDelete('cascade'),
+  foreignKey({ name: 'session_sandbox_identities_project_fk', columns: [table.projectId], foreignColumns: [projects.projectId] }).onDelete('cascade'),
+  index('idx_session_sandbox_identities_project').on(table.projectId),
+]).enableRLS();
+
+/**
+ * A member's Claude subscription login, one per (account, user). The value is
+ * the long-lived token `claude setup-token` prints, encrypted with the account
+ * key. The API decrypts it only to deliver it to Claude Code in that same
+ * user's sessions (`KORTIX_CLAUDE_OAUTH_TOKEN`). The LLM gateway, the secret
+ * listings and the sandbox env sync never read this table.
+ */
+export const claudeSubscriptionLogins = kortixSchema.table('claude_subscription_logins', {
+  accountId: uuid('account_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  valueEnc: text('value_enc').notNull(),
+  /** `setup_token` (the login ran in Kortix) or `pasted` (the member pasted a token). */
+  source: text('source').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  // Workspaces R1 expand (design.md §3.3 M7): set by a BEFORE trigger from
+  // account_id (kortix.workspace_id_of_account). Nothing reads it before Release 2.
+  workspaceId: uuid('workspace_id'),
+}, (table) => [
+  primaryKey({ columns: [table.accountId, table.userId] }),
+  foreignKey({ name: 'claude_subscription_logins_member_fk', columns: [table.userId, table.accountId], foreignColumns: [accountMemberships.userId, accountMemberships.accountId] }).onDelete('cascade'),
+  check('claude_subscription_logins_source_check', sql`${table.source} in ('setup_token', 'pasted')`),
+]).enableRLS();
+
+/**
+ * One `claude setup-token` run. The replica that started it owns the process
+ * and polls this row: a complete call on any replica writes the pasted code
+ * here, and the owner feeds it to the process and records the outcome.
+ */
+export const claudeSubscriptionLoginFlows = kortixSchema.table('claude_subscription_login_flows', {
+  flowId: uuid('flow_id').defaultRandom().primaryKey(),
+  accountId: uuid('account_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  status: text('status').notNull().default('starting'),
+  authorizeUrl: text('authorize_url'),
+  /** The pasted code, encrypted; cleared when the owner reads it. */
+  codeEnc: text('code_enc'),
+  error: text('error'),
+  /** The project the sign-in adds a Claude account to. Null on a flow from before named accounts. */
+  projectId: uuid('project_id'),
+  /** The new account's label; null when the flow reconnects `resource_id`. */
+  resourceLabel: text('resource_label'),
+  /** The new account's id, minted at start so a repeated completion writes one row; or the account a reconnect refreshes. */
+  resourceId: uuid('resource_id'),
+  /** True when the flow refreshes the login of the existing account `resource_id`. */
+  reconnect: boolean('reconnect').notNull().default(false),
+  /** Who may use the new account (`{mode:'private'|'project'|'members', …}`); null = private. */
+  sharing: jsonb('sharing'),
+  /** The owner's last poll: a complete call fails fast when the owner stopped. */
+  ownerSeenAt: timestamp('owner_seen_at', { withTimezone: true }).defaultNow().notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  foreignKey({ name: 'claude_subscription_login_flows_member_fk', columns: [table.userId, table.accountId], foreignColumns: [accountMemberships.userId, accountMemberships.accountId] }).onDelete('cascade'),
+  index('idx_claude_subscription_login_flows_member').on(table.accountId, table.userId),
+  check('claude_subscription_login_flows_status_check', sql`${table.status} in ('starting', 'awaiting_code', 'exchanging', 'connected', 'failed')`),
+]).enableRLS();
+
+/**
+ * Who may create an account on a self-hosted instance by signing up. One row
+ * at most (`id` is always true). The API writes it at boot from
+ * KORTIX_SIGNUP_MODE and KORTIX_PLATFORM_ADMIN_EMAILS, and the auth service's
+ * before-user-created hook (`kortix.before_user_created_hook`) reads it. No row
+ * (Kortix cloud, or a self-host API that never booted) allows every sign-up.
+ *
+ * - `signup_mode`: `open` (anyone), `invite` (only an address with a pending
+ *   account invitation), or `closed` (nobody). An SSO sign-in is always allowed.
+ * - `reserved_emails`: the operator addresses. Nobody can claim one by signing
+ *   up; the CLI creates those accounts (`kortix self-host admin add`).
+ */
+export const selfHostSignupPolicy = kortixSchema.table('self_host_signup_policy', {
+  id: boolean('id').primaryKey().default(true),
+  signupMode: text('signup_mode').notNull(),
+  reservedEmails: text('reserved_emails').array().notNull().default(sql`'{}'::text[]`),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  check('self_host_signup_policy_singleton', sql`${table.id}`),
+  check('self_host_signup_policy_mode_check', sql`${table.signupMode} in ('open', 'invite', 'closed')`),
+]).enableRLS();
+
+// Credit codes: a code a person types (or opens as /redeem?code=…) to add
+// credits to an account's wallet, e.g. a campaign code worth $100. Staff
+// create them in the admin console (apps/api/src/admin/credit-codes.ts). The
+// grant goes through the wallet like every other credit
+// (apps/api/src/billing/services/credit-codes.ts).
+export const creditCodes = kortixSchema.table('credit_codes', {
+  codeId: uuid('code_id').defaultRandom().primaryKey(),
+  /** Upper-case, as typed with the case folded: `FRONTIER`. */
+  code: text('code').notNull(),
+  /** USD added to the non-expiring bucket per redemption (1 USD = 100 credits). */
+  amountUsd: numeric('amount_usd', { precision: 12, scale: 2 }).notNull(),
+  /** Null: no limit on the number of accounts. */
+  maxRedemptions: integer('max_redemptions'),
+  redemptionCount: integer('redemption_count').default(0).notNull(),
+  /** Null: never expires. */
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  /** False: switched off by staff; the code then reads as unknown. */
+  active: boolean('active').default(true).notNull(),
+  /** Staff note: what the code is for. Never shown to the customer. */
+  description: text('description'),
+  createdBy: uuid('created_by'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex('uniq_credit_codes_code').on(table.code),
+  check('credit_codes_amount_positive', sql`${table.amountUsd} > 0`),
+  check('credit_codes_max_redemptions_positive', sql`${table.maxRedemptions} IS NULL OR ${table.maxRedemptions} > 0`),
+  check('credit_codes_code_shape', sql`${table.code} ~ '^[A-Z0-9_-]{3,64}$'`),
+]).enableRLS();
+
+// One row per account that redeemed a code: an account redeems a code once.
+export const creditCodeRedemptions = kortixSchema.table('credit_code_redemptions', {
+  redemptionId: uuid('redemption_id').defaultRandom().primaryKey(),
+  codeId: uuid('code_id')
+    .notNull()
+    .references(() => creditCodes.codeId, { onDelete: 'cascade' }),
+  accountId: uuid('account_id')
+    .notNull()
+    .references(() => accounts.accountId, { onDelete: 'cascade' }),
+  /** The person who redeemed it for the account. */
+  redeemedBy: uuid('redeemed_by'),
+  amountUsd: numeric('amount_usd', { precision: 12, scale: 2 }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex('uniq_credit_code_redemptions_code_account').on(table.codeId, table.accountId),
+  index('idx_credit_code_redemptions_account').on(table.accountId),
+]).enableRLS();
+
+// ── Evals (`apps/api/src/projects/evals/`, flag `evals`) ─────────────────────
+// A job is a set of trials: tasks × agents × attempts, in Harbor's task format.
+// The job folder in the project's Files holds the content (config, results,
+// verifier output). These rows are its index and the runner's queue state.
+export const evalJobs = kortixSchema.table('eval_jobs', {
+  jobId: uuid('job_id').defaultRandom().primaryKey(),
+  projectId: uuid('project_id')
+    .notNull()
+    .references(() => projects.projectId, { onDelete: 'cascade' }),
+  accountId: uuid('account_id').notNull(),
+  /** The `evals:` suite of kortix.yaml the job ran; null for an ad-hoc config. */
+  suite: text('suite'),
+  jobName: text('job_name').notNull(),
+  status: text('status').$type<'queued' | 'running' | 'completed' | 'cancelled'>().default('queued').notNull(),
+  /** The commit the config and the tasks were read at. */
+  commitSha: text('commit_sha'),
+  ref: text('ref'),
+  /** The resolved job config (`EvalJobConfig` of @kortix/api-contract). */
+  config: jsonb('config').$type<Record<string, unknown>>().notNull(),
+  /** `EvalJobStats`, recomputed whenever a trial ends. */
+  stats: jsonb('stats').$type<Record<string, unknown>>().default({}).notNull(),
+  rerunOf: uuid('rerun_of'),
+  driveId: uuid('drive_id'),
+  /** Files path of the job folder, `/Evals/<job_name>`. */
+  folder: text('folder').notNull(),
+  createdBy: uuid('created_by'),
+  /**
+   * Who started the job, as the session create needs it: principal type,
+   * token kind and the session the token acts from. Trial sessions are
+   * created as this principal. Null on jobs from before the column.
+   */
+  startedBy: jsonb('started_by').$type<Record<string, unknown>>(),
+  /** `Idempotency-Key` of the POST that created the job, and a hash of its body. */
+  idempotencyKey: text('idempotency_key'),
+  requestHash: text('request_hash'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_eval_jobs_project_created').on(table.projectId, table.createdAt),
+  uniqueIndex('uniq_eval_jobs_project_name').on(table.projectId, table.jobName),
+  index('idx_eval_jobs_active').on(table.status).where(sql`${table.status} in ('queued', 'running')`),
+  check('eval_jobs_status_check', sql`${table.status} in ('queued', 'running', 'completed', 'cancelled')`),
+]).enableRLS();
+
+export const evalTrials = kortixSchema.table('eval_trials', {
+  trialId: uuid('trial_id').defaultRandom().primaryKey(),
+  jobId: uuid('job_id')
+    .notNull()
+    .references(() => evalJobs.jobId, { onDelete: 'cascade' }),
+  projectId: uuid('project_id').notNull(),
+  /** `<task>__<agent>__<attempt>`; a retry appends `__r<n>`. The trial's folder name. */
+  trialName: text('trial_name').notNull(),
+  taskName: text('task_name').notNull(),
+  /** Where the task is read from (`EvalTaskRef`): a repository path, or a git url and commit. */
+  taskRef: jsonb('task_ref').$type<Record<string, unknown>>().notNull(),
+  agent: text('agent').notNull(),
+  model: text('model'),
+  attempt: integer('attempt').notNull(),
+  retry: integer('retry').default(0).notNull(),
+  status: text('status')
+    .$type<'queued' | 'starting' | 'agent_running' | 'verifying' | 'completed' | 'errored' | 'cancelled'>()
+    .default('queued')
+    .notNull(),
+  sessionId: text('session_id'),
+  /** The verifier's reward: `{ reward: 1 }` or one number per key. */
+  rewards: jsonb('rewards').$type<Record<string, number>>(),
+  rewardValid: boolean('reward_valid').default(false).notNull(),
+  /** `EvalException`: the first error of the trial, with its policy. */
+  exception: jsonb('exception').$type<Record<string, unknown>>(),
+  /** The runner's working state for the current phase (deadlines, the in-sandbox job). Not part of the result. */
+  runState: jsonb('run_state').$type<Record<string, unknown>>().default({}).notNull(),
+  usage: jsonb('usage').$type<Record<string, number>>(),
+  environmentStartedAt: timestamp('environment_started_at', { withTimezone: true }),
+  environmentFinishedAt: timestamp('environment_finished_at', { withTimezone: true }),
+  agentStartedAt: timestamp('agent_started_at', { withTimezone: true }),
+  agentFinishedAt: timestamp('agent_finished_at', { withTimezone: true }),
+  verifierStartedAt: timestamp('verifier_started_at', { withTimezone: true }),
+  verifierFinishedAt: timestamp('verifier_finished_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_eval_trials_job').on(table.jobId, table.taskName, table.agent, table.attempt),
+  uniqueIndex('uniq_eval_trials_job_name').on(table.jobId, table.trialName),
+  index('idx_eval_trials_session').on(table.sessionId).where(sql`${table.sessionId} is not null`),
+  index('idx_eval_trials_project_created').on(table.projectId, table.createdAt),
+  check(
+    'eval_trials_status_check',
+    sql`${table.status} in ('queued', 'starting', 'agent_running', 'verifying', 'completed', 'errored', 'cancelled')`,
+  ),
+]).enableRLS();
+
+/**
+ * A workspace made for one eval trial (`[metadata.kortix] workspace = "fresh"`,
+ * apps/api/src/projects/evals/trial-workspace.ts). The row is written before
+ * the account exists and outlives it: the workspace switcher hides its account,
+ * the runner's sweep deletes the workspace once the trial ended, and the money
+ * moved for it (budget out of the payer, refund back) stays on record.
+ * No foreign keys: the trial account, its project and the job are deleted
+ * while this row stays.
+ */
+export const evalTrialWorkspaces = kortixSchema.table('eval_trial_workspaces', {
+  trialAccountId: uuid('trial_account_id').primaryKey(),
+  trialProjectId: uuid('trial_project_id').notNull(),
+  trialId: uuid('trial_id').notNull(),
+  jobId: uuid('job_id').notNull(),
+  /** The job's workspace: it pays for the trial and keeps its results. */
+  payerAccountId: uuid('payer_account_id').notNull(),
+  jobProjectId: uuid('job_project_id').notNull(),
+  /** The person the trial acts as: the owner of the trial workspace. */
+  ownerUserId: uuid('owner_user_id').notNull(),
+  budgetUsd: numeric('budget_usd', { precision: 12, scale: 4 }).default('0').notNull(),
+  fundedAt: timestamp('funded_at', { withTimezone: true }),
+  /** What went back to the payer (negative: the trial spent past its budget, and the payer paid the rest). */
+  refundUsd: numeric('refund_usd', { precision: 12, scale: 4 }),
+  settledAt: timestamp('settled_at', { withTimezone: true }),
+  /** The sweep deletes the workspace after this: late compute and model charges land first. */
+  cleanupAfter: timestamp('cleanup_after', { withTimezone: true }),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  lastError: text('last_error'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex('uniq_eval_trial_workspaces_trial').on(table.trialId),
+  index('idx_eval_trial_workspaces_live').on(table.cleanupAfter).where(sql`${table.deletedAt} is null`),
+]).enableRLS();
+
+// ─── Calendar (removed 2026-12-04) ──────────────────────────────────────────
+// A workspace's shared calendar: dated items, the people on them and comments.
+// The feature was removed and no code reads these tables. A follow-up migration
+// drops them one release after this one is live in prod (learnings 2026-10-28:
+// old API tasks still serve requests while a migration applies).
+
+export const calendarItems = kortixSchema.table('calendar_items', {
+  itemId: uuid('item_id').default(sql`kortix.uuid_v7()`).primaryKey(),
+  projectId: uuid('project_id')
+    .notNull()
+    .references(() => projects.projectId, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  notes: text('notes').default('').notNull(),
+  /** Null: the item has no date ("No date"). With `all_day`, UTC midnight of the date. */
+  startsAt: timestamp('starts_at', { withTimezone: true }),
+  allDay: boolean('all_day').default(false).notNull(),
+  status: text('status').$type<'open' | 'done'>().default('open').notNull(),
+  /** The end of a timed item; null for an all-day item, an item with no date, or a point in time. */
+  endsAt: timestamp('ends_at', { withTimezone: true }),
+  /** Who created it: a person, or an agent session (agent name plus session id). */
+  createdByUserId: uuid('created_by_user_id'),
+  createdByAgent: text('created_by_agent'),
+  /** No FK: a deleted session keeps its items; a reply then wakes nothing. */
+  createdBySessionId: text('created_by_session_id'),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_calendar_items_project_starts').on(table.projectId, table.startsAt),
+  check('calendar_items_status_check', sql`${table.status} in ('open', 'done')`),
+  check('calendar_items_ends_after_starts', sql`${table.endsAt} IS NULL OR (${table.startsAt} IS NOT NULL AND ${table.endsAt} > ${table.startsAt})`),
+]).enableRLS();
+
+/** The people on an item: persons and agents alike, each at most once. */
+export const calendarItemPeople = kortixSchema.table('calendar_item_people', {
+  itemId: uuid('item_id')
+    .notNull()
+    .references(() => calendarItems.itemId, { onDelete: 'cascade' }),
+  projectId: uuid('project_id').notNull(),
+  /** A person; null for an agent. */
+  userId: uuid('user_id'),
+  /** An agent by its kortix.yaml name; null for a person. */
+  agent: text('agent'),
+  addedAt: timestamp('added_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex('uniq_calendar_item_people_user').on(table.itemId, table.userId).where(sql`${table.userId} IS NOT NULL`),
+  uniqueIndex('uniq_calendar_item_people_agent').on(table.itemId, table.agent).where(sql`${table.agent} IS NOT NULL`),
+  index('idx_calendar_item_people_project_user').on(table.projectId, table.userId),
+  index('idx_calendar_item_people_project_agent').on(table.projectId, table.agent),
+  check('calendar_item_people_one_kind', sql`(${table.userId} IS NULL) <> (${table.agent} IS NULL)`),
+]).enableRLS();
+
+export const calendarComments = kortixSchema.table('calendar_comments', {
+  commentId: uuid('comment_id').default(sql`kortix.uuid_v7()`).primaryKey(),
+  itemId: uuid('item_id')
+    .notNull()
+    .references(() => calendarItems.itemId, { onDelete: 'cascade' }),
+  projectId: uuid('project_id').notNull(),
+  body: text('body').notNull(),
+  authorUserId: uuid('author_user_id'),
+  authorAgent: text('author_agent'),
+  authorSessionId: text('author_session_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_calendar_comments_item').on(table.itemId, table.commentId),
+]).enableRLS();
+
+// ─── Bots (flag `kortix_bot`) ───────────────────────────────────────────────
+// A Bot is the point of contact people chat with. It has one chat (one
+// session, `current_session_id`) that every person who can use it shares.
+// It runs on an Agent (`agent_name`, null = the project default), keeps
+// memory in Drive, and does work in child sessions. Wire contract:
+// @kortix/api-contract bots.ts. RLS is on with no policy: only the API (owner
+// role) reads these tables.
+
+export const bots = kortixSchema.table(
+  'bots',
+  {
+    botId: uuid('bot_id').primaryKey().defaultRandom(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description').default('').notNull(),
+    /** Standing instructions a person wrote. Learned memory lives in Drive. */
+    instructions: text('instructions').default('').notNull(),
+    /** The kortix.yaml agent the Bot runs on. Null: the project default agent. */
+    agentName: text('agent_name'),
+    ownerUserId: uuid('owner_user_id').notNull(),
+    /**
+     * `private`: the owner and the people and groups in `bot_members` use it.
+     * `workspace`: every workspace member does.
+     */
+    visibility: text('visibility').default('private').notNull(),
+    /**
+     * Connector slugs the Bot's sessions may not use (canonical). Empty: the
+     * Bot uses every connector its agent may. Applied as connector bindings on
+     * each Bot session (api projects/lib/bots/connectors.ts), never on the agent.
+     */
+    blockedConnectors: jsonb('blocked_connectors').$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
+    /**
+     * The one session the Bot's chat continues. Every person who can use the
+     * Bot shares it. Null until the first message creates it.
+     */
+    currentSessionId: text('current_session_id'),
+    /** +1 each time the API replaces a session that can no longer continue. */
+    generation: integer('generation').default(0).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+  },
+  (table) => [
+    check('bots_visibility_check', sql`${table.visibility} in ('private', 'workspace')`),
+    index('idx_bots_project').on(table.projectId, table.createdAt),
+    // "Is this session a Bot's chat" runs on every prompt (api bots/recorded.ts). A session is the chat of at most one Bot.
+    uniqueIndex('uniq_bots_current_session').on(table.currentSessionId).where(sql`${table.currentSessionId} IS NOT NULL`),
+  ],
+).enableRLS();
+
+/**
+ * The people and groups a private Bot is shared with. The owner never has a
+ * row. `member` rows carry a user id, `group` rows an IAM group id.
+ */
+export const botMembers = kortixSchema.table(
+  'bot_members',
+  {
+    botId: uuid('bot_id')
+      .notNull()
+      .references(() => bots.botId, { onDelete: 'cascade' }),
+    /** `member` (a user) or `group` (an IAM group). */
+    principalType: text('principal_type').notNull(),
+    principalId: uuid('principal_id').notNull(),
+    addedByUserId: uuid('added_by_user_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.botId, table.principalType, table.principalId] }),
+    check('bot_members_principal_type_check', sql`${table.principalType} in ('member', 'group')`),
+    index('idx_bot_members_principal').on(table.principalType, table.principalId),
+  ],
+).enableRLS();
+
+/** One session the Bot owns: who asked, what started it, where. */
+export const botRuns = kortixSchema.table(
+  'bot_runs',
+  {
+    runId: uuid('run_id').primaryKey().defaultRandom(),
+    botId: uuid('bot_id')
+      .notNull()
+      .references(() => bots.botId, { onDelete: 'cascade' }),
+    sessionId: text('session_id').notNull(),
+    parentSessionId: text('parent_session_id'),
+    /** `chat`, `channel`, `child` or `schedule`. */
+    trigger: text('trigger').notNull(),
+    /** The person whose request started the run; null for a schedule. */
+    requestedByUserId: uuid('requested_by_user_id'),
+    /** The channel (space) the run belongs to; null for a private chat. */
+    spaceId: uuid('space_id'),
+    title: text('title').default('').notNull(),
+    /** `running`, `done` or `failed`. */
+    status: text('status').default('running').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    /**
+     * The task's plan, as its session last wrote it (`PUT …/sessions/:id/plan`):
+     * `[{ title, status }]`, `status` `pending`, `in_progress` or `completed`. Empty until it writes one.
+     */
+    steps: jsonb('steps').$type<{ title: string; status: 'pending' | 'in_progress' | 'completed' }[]>().default(sql`'[]'::jsonb`).notNull(),
+  },
+  (table) => [
+    check('bot_runs_trigger_check', sql`${table.trigger} in ('chat', 'channel', 'child', 'schedule')`),
+    check('bot_runs_status_check', sql`${table.status} in ('running', 'done', 'failed')`),
+    uniqueIndex('uniq_bot_runs_session').on(table.sessionId),
+    index('idx_bot_runs_bot').on(table.botId, table.createdAt.desc()),
+    // The `bot-runs` sweep reads only running runs, oldest first (api bots/runs.ts `sweepStaleBotRuns`).
+    index('idx_bot_runs_running').on(table.createdAt).where(sql`${table.status} = 'running'`),
+  ],
+).enableRLS();
+
+/** "Needs you": what a Bot asks a person to decide, review, allow or read. */
+export const botInboxItems = kortixSchema.table(
+  'bot_inbox_items',
+  {
+    itemId: uuid('item_id').primaryKey().defaultRandom(),
+    botId: uuid('bot_id')
+      .notNull()
+      .references(() => bots.botId, { onDelete: 'cascade' }),
+    /** `decision`, `review`, `permission` or `report`. */
+    kind: text('kind').notNull(),
+    title: text('title').notNull(),
+    body: text('body').default('').notNull(),
+    options: jsonb('options').$type<string[]>().default([]).notNull(),
+    recommended: text('recommended'),
+    link: text('link'),
+    /** The session that raised it; the answer goes back there. */
+    sessionId: text('session_id').notNull(),
+    /** The person the item is for; null = anyone who can use the Bot. */
+    forUserId: uuid('for_user_id'),
+    spaceId: uuid('space_id'),
+    /** `open` or `resolved`. */
+    status: text('status').default('open').notNull(),
+    answer: text('answer'),
+    answeredByUserId: uuid('answered_by_user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  },
+  (table) => [
+    check('bot_inbox_items_kind_check', sql`${table.kind} in ('decision', 'review', 'permission', 'report')`),
+    check('bot_inbox_items_status_check', sql`${table.status} in ('open', 'resolved')`),
+    index('idx_bot_inbox_items_bot').on(table.botId, table.status, table.createdAt.desc()),
+  ],
+).enableRLS();
+
+/** A Bot's membership in a Channel (space). */
+export const botChannels = kortixSchema.table(
+  'bot_channels',
+  {
+    botId: uuid('bot_id')
+      .notNull()
+      .references(() => bots.botId, { onDelete: 'cascade' }),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => projectSpaces.spaceId, { onDelete: 'cascade' }),
+    addedByUserId: uuid('added_by_user_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.botId, table.spaceId] }),
+    index('idx_bot_channels_space').on(table.spaceId),
+  ],
+).enableRLS();
+
+/**
+ * The files of a held change (Config Volume Plan P4.4): an agent's config
+ * change that waits for a person, served as change request `cr_id`. One row
+ * per path. `content`: the file's bytes, null for a remove. `mode`: the mode
+ * the save sends (420 = 0o644, 493 = 0o755), null for a remove or when the
+ * store names none. `base`: the config version the write that set the row
+ * read; the merge checks the path against it. A held change holds at most
+ * 500 rows and 25 MiB of content (`CONFIG_CHANGE_MAX_PATHS`,
+ * `CONFIG_CHANGE_MAX_BYTES`). The rows are deleted when the request is merged
+ * or closed; the first base, message and author stay on the request
+ * (`metadata.held_change`, `description`).
+ */
+export const configHeldFiles = kortixSchema.table('config_held_files', {
+  crId: uuid('cr_id').notNull().references(() => changeRequests.crId, { onDelete: 'cascade' }),
+  path: text('path').notNull(),
+  content: bytea('content'),
+  mode: integer('mode'),
+  base: text('base').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.crId, table.path] }),
+  check('config_held_files_mode_check', sql`${table.mode} is null or ${table.mode} in (420, 493)`),
+  check('config_held_files_remove_check', sql`${table.content} is not null or ${table.mode} is null`),
+]).enableRLS();
+
+// ─── Bots over iMessage (flag `kortix_bot` + a configured provider). RLS on, no policy: only the API reads these. ───
+
+/**
+ * One phone number or Apple ID email paired to a Bot on one iMessage line.
+ * A handle talks to one Bot at a time; `switch` moves the row to another Bot.
+ */
+export const botHandles = kortixSchema.table(
+  'bot_handles',
+  {
+    /** `imessage`. */
+    platform: text('platform').notNull(),
+    /** The line the handle texts (api `imessageLineId()`). */
+    lineId: text('line_id').notNull(),
+    /** Normalized: E.164 (`+15551230001`) or a lowercase email. */
+    handle: text('handle').notNull(),
+    botId: uuid('bot_id')
+      .notNull()
+      .references(() => bots.botId, { onDelete: 'cascade' }),
+    /** The Kortix person the handle speaks as. No FK, like `bots.owner_user_id`. */
+    userId: uuid('user_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    lastMessageAt: timestamp('last_message_at', { withTimezone: true }),
+    /** Idempotency key of the newest unanswered iMessage prompt; the turn end answers it. */
+    pendingPromptKey: text('pending_prompt_key'),
+    /** The Bot chat session that prompt went to. */
+    pendingSessionId: text('pending_session_id'),
+    pendingSince: timestamp('pending_since', { withTimezone: true }),
+    /** When the line last sent the `switch` list; a digit selects only shortly after. */
+    switchOfferedAt: timestamp('switch_offered_at', { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.platform, table.lineId, table.handle] }),
+    check('bot_handles_platform_check', sql`${table.platform} in ('imessage')`),
+    index('idx_bot_handles_bot_user').on(table.botId, table.userId),
+    // The turn-end reply hook reads the handles waiting on one session.
+    index('idx_bot_handles_pending_session')
+      .on(table.pendingSessionId)
+      .where(sql`${table.pendingSessionId} IS NOT NULL`),
+  ],
+).enableRLS();
+
+/** A single-use code that pairs the handle that texts it to `(bot, user)`. Only the hash is stored. */
+export const botPairingCodes = kortixSchema.table(
+  'bot_pairing_codes',
+  {
+    /** sha256 hex of the uppercase code. */
+    codeHash: text('code_hash').primaryKey(),
+    botId: uuid('bot_id')
+      .notNull()
+      .references(() => bots.botId, { onDelete: 'cascade' }),
+    userId: uuid('user_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('idx_bot_pairing_codes_bot_user').on(table.botId, table.userId, table.createdAt),
+    // The `bot-imessage-cleanup` sweep deletes codes long past expiry.
+    index('idx_bot_pairing_codes_expiry').on(table.expiresAt),
+  ],
+).enableRLS();
+
+/** Per-handle counters shared by every API replica: wrong pairing codes and replies to unknown handles. */
+export const botHandleThrottle = kortixSchema.table(
+  'bot_handle_throttle',
+  {
+    platform: text('platform').notNull(),
+    lineId: text('line_id').notNull(),
+    handle: text('handle').notNull(),
+    /** `pair_fail` or `unknown_reply`. */
+    kind: text('kind').notNull(),
+    windowStartedAt: timestamp('window_started_at', { withTimezone: true }).notNull(),
+    count: integer('count').default(0).notNull(),
+    blockedUntil: timestamp('blocked_until', { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.platform, table.lineId, table.handle, table.kind] }),
+    check('bot_handle_throttle_kind_check', sql`${table.kind} in ('pair_fail', 'unknown_reply')`),
+    // The `bot-imessage-cleanup` sweep deletes rows whose window ended long ago.
+    index('idx_bot_handle_throttle_window').on(table.windowStartedAt),
+  ],
+).enableRLS();
+
+/**
+ * Bots v1 (flag `kortix_bot`): a Bot is a primary agent of kortix.yaml. This row
+ * holds what the platform keeps about one agent and an agent may never write
+ * itself (kortix.yaml is agent-writable): who created it as a Personal Bot,
+ * whether its own Drive folder `/Agents/<agent_name>` mounts, and which
+ * experimental capabilities it may use. A missing row means the defaults
+ * (no owner, Drive folder on, no capabilities).
+ *
+ * SQL-managed: agent_profiles_project_id_workspaces_fk is NO ACTION,
+ * DEFERRABLE INITIALLY DEFERRED (the R2a workspace twin).
+ */
+export const agentProfiles = kortixSchema.table(
+  'agent_profiles',
+  {
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    /** The agent's key in kortix.yaml `agents:`. */
+    agentName: text('agent_name').notNull(),
+    /** The person who created it as a Personal Bot. Null: a Team Bot or an agent made outside Bots. */
+    ownerUserId: uuid('owner_user_id'),
+    /** Mount `/Agents/<agent_name>` at `/drives/agent` in the agent's sessions. */
+    driveEnabled: boolean('drive_enabled').default(true).notNull(),
+    /**
+     * Experimental capabilities this agent may use, a subset of BOT_CAPABILITIES
+     * (api-contract bots.ts); a stored value outside it (an old `email` or `phone`) is ignored. Null: no per-agent limit, today's behavior (every
+     * capability whose workspace flag is on). A Bot created in the Bots area starts with `[]`.
+     */
+    capabilities: jsonb('capabilities').$type<string[]>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.agentName] }),
+    // "My Personal Bots" in the All bots page.
+    index('idx_agent_profiles_owner').on(table.projectId, table.ownerUserId).where(sql`${table.ownerUserId} IS NOT NULL`),
+  ],
+).enableRLS();
+
+/**
+ * Bots v1: a person's one-to-one chat with a Bot (a primary agent). One chat
+ * per (project, agent, person). The chat runs on one session at a time; the API
+ * replaces it when it can no longer continue (`generation` + 1, compare-and-set)
+ * and the older sessions stay readable as its history.
+ *
+ * SQL-managed: agent_chats_project_id_workspaces_fk is NO ACTION,
+ * DEFERRABLE INITIALLY DEFERRED (the R2a workspace twin).
+ */
+export const agentChats = kortixSchema.table(
+  'agent_chats',
+  {
+    chatId: uuid('chat_id').primaryKey().defaultRandom(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    agentName: text('agent_name').notNull(),
+    userId: uuid('user_id').notNull(),
+    /** The session the chat continues. Null until the first open creates it. */
+    currentSessionId: text('current_session_id'),
+    /** +1 each time the API replaces a session that can no longer continue. */
+    generation: integer('generation').default(0).notNull(),
+    /** When the person last read the chat; a newer Bot reply shows as unread. */
+    lastReadAt: timestamp('last_read_at', { withTimezone: true }),
+    /**
+     * The `seq` of the chat's newest stored message (`agent_chat_messages`); 0
+     * before the first. An insert takes the next one with
+     * `UPDATE ... SET last_message_seq = last_message_seq + 1 RETURNING` in the
+     * same transaction, so the row lock orders concurrent posts.
+     */
+    lastMessageSeq: bigint('last_message_seq', { mode: 'number' }).default(0).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uniq_agent_chats_person').on(table.projectId, table.agentName, table.userId),
+    // "Is this session a Bot chat" runs on session create, list and delivery. A session serves at most one chat.
+    uniqueIndex('uniq_agent_chats_current_session').on(table.currentSessionId).where(sql`${table.currentSessionId} IS NOT NULL`),
+  ],
+).enableRLS();
+
+/**
+ * Bots v1: one row per session a Bot chat owns: the chat's own sessions
+ * (`chat`) and the background work they start (`child`). The working sessions
+ * the Bots area lists under a Bot, with the task plan each one writes.
+ */
+export const agentChatRuns = kortixSchema.table(
+  'agent_chat_runs',
+  {
+    runId: uuid('run_id').primaryKey().defaultRandom(),
+    chatId: uuid('chat_id')
+      .notNull()
+      .references(() => agentChats.chatId, { onDelete: 'cascade' }),
+    sessionId: text('session_id').notNull(),
+    parentSessionId: text('parent_session_id'),
+    /** `chat` or `child`. */
+    trigger: text('trigger').notNull(),
+    requestedByUserId: uuid('requested_by_user_id'),
+    title: text('title').default('').notNull(),
+    /** `running`, `done` or `failed`. */
+    status: text('status').default('running').notNull(),
+    /** The task's plan, as its session last wrote it: `[{ title, status }]`. */
+    steps: jsonb('steps').$type<{ title: string; status: 'pending' | 'in_progress' | 'completed' }[]>().default(sql`'[]'::jsonb`).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    /** The last answer of the run's session (the subagent notice writes it), at most 2,000 characters. */
+    report: text('report'),
+    /** The files the report names: `[{ path, kind }]`. */
+    outputs: jsonb('outputs').$type<{ path: string; kind: string }[]>().default(sql`'[]'::jsonb`).notNull(),
+    /** Written by the plan write, the settle and the re-open. */
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check('agent_chat_runs_trigger_check', sql`${table.trigger} in ('chat', 'child')`),
+    check('agent_chat_runs_status_check', sql`${table.status} in ('running', 'done', 'failed')`),
+    uniqueIndex('uniq_agent_chat_runs_session').on(table.sessionId),
+    index('idx_agent_chat_runs_chat').on(table.chatId, table.createdAt.desc()),
+    // The sweep reads only running runs, oldest first.
+    index('idx_agent_chat_runs_running').on(table.createdAt).where(sql`${table.status} = 'running'`),
+  ],
+).enableRLS();
+
+/**
+ * Bots Tasks v1: one unit of Bot work a person sees, opens, replies to and
+ * closes. Private to the person of its chat. Only the stored states live here
+ * (`suggested`, `started`, `done`, `archived`); the status a person sees is
+ * derived on read (`deriveBotTaskStatus`) from the run, open asks and active
+ * reminders of `session_id`. `task_id` is generated by the client on create, so
+ * a retried create returns the same row.
+ */
+export const agentChatTasks = kortixSchema.table(
+  'agent_chat_tasks',
+  {
+    taskId: uuid('task_id').primaryKey(),
+    chatId: uuid('chat_id')
+      .notNull()
+      .references(() => agentChats.chatId, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    /** The person's full text when it is longer than the title. */
+    brief: text('brief').default('').notNull(),
+    /** `suggested`, `started`, `done` or `archived`. */
+    state: text('state').notNull(),
+    /** `person`, `bot` or `suggestion`. */
+    origin: text('origin').notNull(),
+    /** The task's child session, also its reply thread. Null for a suggestion. */
+    sessionId: text('session_id'),
+    runId: uuid('run_id').references(() => agentChatRuns.runId, { onDelete: 'set null' }),
+    /** The Bot session that started or suggested it. */
+    createdBySessionId: text('created_by_session_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    doneAt: timestamp('done_at', { withTimezone: true }),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+  },
+  (table) => [
+    check('agent_chat_tasks_state_check', sql`${table.state} in ('suggested', 'started', 'done', 'archived')`),
+    check('agent_chat_tasks_origin_check', sql`${table.origin} in ('person', 'bot', 'suggestion')`),
+    check('agent_chat_tasks_title_check', sql`char_length(${table.title}) <= 200`),
+    check('agent_chat_tasks_brief_check', sql`char_length(${table.brief}) <= 8000`),
+    index('idx_agent_chat_tasks_chat').on(table.chatId, table.updatedAt.desc()),
+    uniqueIndex('uniq_agent_chat_tasks_session').on(table.sessionId).where(sql`${table.sessionId} IS NOT NULL`),
+    index('idx_agent_chat_tasks_run').on(table.runId),
+  ],
+).enableRLS();
+
+/**
+ * Bots v1: the stored DM of one person's chat with a Bot, apart from the
+ * sessions that do the work. A `person` row is written when a prompt reaches
+ * the chat's session (idempotent on the prompt's own message id). An `agent`
+ * row is a post from `kortix board post` (`cli`) or the turn's last visible
+ * text the platform posts at turn end (`auto`). `seq` orders the chat, from 1,
+ * taken from `agent_chats.last_message_seq` in the insert's transaction.
+ */
+export const agentChatMessages = kortixSchema.table(
+  'agent_chat_messages',
+  {
+    messageId: uuid('message_id').primaryKey().defaultRandom(),
+    chatId: uuid('chat_id')
+      .notNull()
+      .references(() => agentChats.chatId, { onDelete: 'cascade' }),
+    seq: bigint('seq', { mode: 'number' }).notNull(),
+    /** `person` or `agent`. */
+    author: text('author').notNull(),
+    /** The person who wrote a `person` row. Null for an `agent` row. */
+    userId: uuid('user_id'),
+    /** The session the message reached (person) or came from (agent). */
+    sessionId: text('session_id'),
+    /** The chat run of that session, when it has one. */
+    runId: uuid('run_id'),
+    /** The task whose session posted it. */
+    taskId: uuid('task_id'),
+    text: text('text').notNull(),
+    /** Files the message carries: `[{ path, kind }]`. */
+    files: jsonb('files').$type<{ path: string; kind: string }[]>().default(sql`'[]'::jsonb`).notNull(),
+    /** `person` (a prompt), `cli` (`kortix board post`) or `auto` (the turn-end post). */
+    source: text('source').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check('agent_chat_messages_author_check', sql`${table.author} in ('person', 'agent')`),
+    check('agent_chat_messages_source_check', sql`${table.source} in ('person', 'cli', 'auto')`),
+    // The chat's order, the page read (`seq < before`, newest first) and the next-seq guard.
+    uniqueIndex('uniq_agent_chat_messages_seq').on(table.chatId, table.seq),
+    // A session's rows by session id, for the session-log purge.
+    index('idx_agent_chat_messages_session').on(table.sessionId).where(sql`${table.sessionId} IS NOT NULL`),
+  ],
+).enableRLS();
+
+/**
+ * How long a session took to start and a prompt took to answer, step by step
+ * (`apps/api/src/projects/speed/`). One row per boot (`kind = 'start'`, key
+ * `<sandbox_id>:<boot epoch ms>`) and one per prompt (`kind = 'prompt'`, key
+ * `<session_id>:<user message id>`). Several processes add their steps to the
+ * same row: the API, the box's turn-end and boot relays, and the browser that
+ * sent the prompt. Each step is a duration measured on one clock, never a
+ * difference of two machines' clocks. Timings and our own ids only: no prompt
+ * text, no names. Rows are deleted after 90 days (`worker/jobs/session-timings-retention.ts`).
+ */
+export const sessionTimings = kortixSchema.table(
+  'session_timings',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    /** `start` (a boot or a wake) | `prompt` (a person's or an agent's prompt). */
+    kind: text('kind').notNull(),
+    key: text('key').notNull(),
+    projectId: uuid('project_id').notNull(),
+    sessionId: text('session_id').notNull(),
+    /** Prompt: the user message id. Null for a start. */
+    messageId: text('message_id'),
+    /** When the API received the prompt, or when the boot began. */
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+    /** Step name → milliseconds. */
+    steps: jsonb('steps').$type<Record<string, number>>().default({}).notNull(),
+    /** What the steps depend on: model, provider, path (new | wake | running), source. */
+    facts: jsonb('facts').$type<Record<string, string | number | boolean | null>>().default({}).notNull(),
+    /** Prompt: the turn ended. Start: the API saw the runtime answer. */
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    /** The analytics event left (once per row). */
+    emittedAt: timestamp('emitted_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('session_timings_key_idx').on(table.key),
+    check('session_timings_kind_check', sql`${table.kind} in ('start', 'prompt')`),
+    index('session_timings_session_idx').on(table.sessionId, table.createdAt.desc()),
+    // The retention job deletes by age.
+    index('session_timings_created_idx').on(table.createdAt),
+    // The emit sweep reads completed rows that have not left yet.
+    index('session_timings_unemitted_idx').on(table.completedAt).where(sql`${table.emittedAt} is null`),
+  ],
+).enableRLS();

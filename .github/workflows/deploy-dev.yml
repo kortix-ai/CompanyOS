@@ -10,13 +10,18 @@ name: Deploy Dev
 # tag (see detect-changes). So dev tracks prod's version line automatically
 # and `dev` carries no release-version bump.
 #
-#   - API image   → kortix/kortix-api:dev-<sha8> + :dev-latest, deployed to dev
-#                   via ECS Fargate. dev-api.kortix.com
+#   - API image   → ${DEV_IMAGES}/api:dev-<sha8> + :dev-latest in our ECR,
+#                   deployed to dev via ECS Fargate. dev-api.kortix.com
 #                   is a Cloudflare Worker routing to the ECS service
 #                   (see infra/cloudflare/workers/api-router).
-#   - Frontend    → kortix/kortix-frontend:dev-<sha8> + :dev-latest, deployed to
+#   - Gateway     → ${DEV_IMAGES}/gateway:dev-<sha8> + :dev-latest, deployed to
+#                   the kortix-dev-euc1-gateway ECS Fargate service.
+#   - Frontend    → ${DEV_IMAGES}/frontend:dev-<sha8> + :dev-latest, deployed to
 #                   the dedicated kortix-dev-use2-web ECS Fargate service at
 #                   dev.kortix.com. Vercel is disabled for dev.
+#   - Docker Hub  → a copy of each image as kortix/kortix-<image>:dev-<sha8>,
+#                   :dev-latest and (after the deploy is verified) :dev, for
+#                   self-hosters. The copy jobs never block a deploy.
 #   - CLI         → 4 cross-compiled binaries published to the mutable
 #                   `dev-latest` GitHub prerelease (default API base dev-api),
 #                   plus the 4 `kortix-tui` binaries `kortix tui` downloads.
@@ -32,8 +37,10 @@ name: Deploy Dev
 on:
   # DEV deploys only on an explicit dispatch (since 2026-10-03: Actions minutes).
   # A push to `dev` does NOT deploy. Run `gh workflow run deploy-dev.yml -f
-  # surface=changed` (or `all`) to deploy dev HEAD. `changed` diffs against
-  # dev-api's live SHA, so one dispatch ships every merge since the last deploy.
+  # surface=changed` (or `all`) to deploy dev HEAD. `changed` diffs each surface
+  # against the commit that surface serves (its /health commit; the CLI's
+  # `dev-latest` tag), so one dispatch ships every merge since the last deploy
+  # and re-tries a surface whose last roll failed.
   # A dispatch that lands while a deploy runs waits for it; see `concurrency:`.
   workflow_dispatch:
     inputs:
@@ -51,12 +58,22 @@ on:
         type: boolean
         required: true
         default: false
+      allow_older:
+        description: >-
+          Deploy dev HEAD even when a dev surface serves a newer commit (only
+          when `dev` was moved back on purpose). Off: every job that changes
+          dev refuses a commit older than one dev serves, so a rerun of an old
+          run cannot roll dev back. Roll dev back with a revert
+          (kortix-rollback skill, section 8).
+        type: boolean
+        required: true
+        default: false
 
 # QUEUE, never cancel. GitHub keeps at most one running and one pending run in
 # this group, and a newer pending run replaces the older pending one. So the
 # in-flight deploy finishes, then the NEWEST waiting commit deploys. detect-
-# changes diffs against dev's LIVE SHA, so that run carries every surface the
-# replaced pending runs would have built. Worst case for a merge: the remainder
+# changes diffs each surface against the commit it serves, so that run carries
+# every surface the replaced pending runs would have built. Worst case for a merge: the remainder
 # of one deploy plus its own deploy (~2 x ~8 min).
 #
 # HISTORY: `true` from 2026-08-20 (d8847d39ba) to 2026-09-26. Measured
@@ -71,6 +88,18 @@ concurrency:
   group: deploy-dev
   cancel-in-progress: false
 
+# Dev images live in our ECR (infra/terraform/security-baseline/ecr-dev-images.tf),
+# not on Docker Hub. Until 2026-12-13 every build pushed
+# kortix/kortix-<image>:dev-<sha8> and :dev-latest to Docker Hub with the shared
+# CI account, and 5 of 6 failed dev deploys that day failed in that push on
+# `429 Too Many Requests`. The build jobs now push to ECR, dev ECS pulls from
+# ECR, and the docker-hub-copy-* jobs copy each image to the Docker Hub tags that
+# self-hosters track. A Docker Hub refusal there is a warning: no deploy or
+# verify job needs those jobs (tests/unit/image-build-speed-workflow.test.ts).
+# The registry is the one .github/actions/docker-hub-cache logs in to.
+env:
+  DEV_IMAGES: 935064898258.dkr.ecr.eu-central-1.amazonaws.com/kortix-dev
+
 jobs:
   # ── Detect what changed (so unrelated surfaces are skipped) ─────────────────
   detect-changes:
@@ -83,12 +112,13 @@ jobs:
       frontend: ${{ steps.outputs.outputs.frontend }}
       cli: ${{ steps.outputs.outputs.cli }}
       apps_router: ${{ steps.outputs.outputs.apps_router }}
+      preview_router: ${{ steps.outputs.outputs.preview_router }}
       terraform: ${{ steps.outputs.outputs.terraform }}
       version: ${{ steps.version.outputs.version }}
       sha8: ${{ steps.version.outputs.sha8 }}
       # The SHA dev ran before this run; announce-live names every pull request
       # merged since. Empty when unknown (fail-safe build of every surface).
-      base: ${{ steps.base.outputs.base }}
+      base: ${{ steps.announce.outputs.base }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -103,6 +133,14 @@ jobs:
       # `0.9.7-dev.<sha8>`. No VERSION-file bump on `dev` is needed. This was
       # its own job; computing it here removes one runner hand-off (~30 s) from
       # every surface's critical path.
+      - name: Refuse a commit older than dev serves
+        # `gh run rerun --failed` re-runs only the failed jobs, hours later,
+        # with this run's commit; the jobs that passed (this one included) do
+        # not run again. So every job that changes dev runs this check itself
+        # (.github/actions/refuse-older-commit, 2026-12-13 near miss).
+        uses: ./.github/actions/refuse-older-commit
+        with:
+          allow-older: ${{ inputs.allow_older }}
       - name: Derive dev version from the latest release tag
         id: version
         run: |
@@ -119,132 +157,171 @@ jobs:
           echo "version=${NEXT}-dev.${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"
           echo "sha8=${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"
           echo "Latest release: ${LATEST:-none} → dev ${NEXT}-dev.${GITHUB_SHA::8}"
-      - name: Resolve deploy base (what dev is actually running)
+      - name: Resolve deploy base per surface (what each surface serves)
         id: base
         # Runs for the change-diffing path: a dispatch with surface=changed. surface=all / surface=frontend force
         # their own set below and skip this.
         if: inputs.surface == 'changed'
         run: |
-          # THE FLAKY-SKIP FIX. The old filter diffed `github.event.before..sha`
-          # — the commits in THIS push only. But a superseded/cancelled deploy
-          # meant a surface changed by an earlier commit was never built, and its
-          # push's diff was gone — so it stranded on dev. Diff against the sha dev
-          # is actually running instead: every surface stale relative to the live
-          # deployment rebuilds, and a cancelled deploy is simply re-picked-up by
-          # the next run (which is what makes cancel-in-progress safe here).
-          set +e
-          deployed=$(curl -sf --max-time 8 https://dev-api.kortix.com/v1/health \
-            | python3 -c "import sys,json;print(json.load(sys.stdin).get('commit',''))" 2>/dev/null)
-          set -e
-          if [ -n "$deployed" ] && [ "$deployed" != "unknown" ] && git cat-file -e "${deployed}^{commit}" 2>/dev/null; then
-            echo "base=$deployed" >> "$GITHUB_OUTPUT"
-            echo "force_all=false" >> "$GITHUB_OUTPUT"
-            echo "Comparing changed surfaces against deployed dev SHA ${deployed}"
-          else
-            # Health down, or the deployed sha is not in history (force-push,
-            # shallow, first deploy). Fail SAFE: build every surface rather than
-            # risk skipping a stale one. A redundant build is cheap; a stranded
-            # surface is the bug this fix exists to kill.
-            echo "base=" >> "$GITHUB_OUTPUT"
-            echo "force_all=true" >> "$GITHUB_OUTPUT"
-            echo "Deployed SHA unavailable ('${deployed}') — building ALL surfaces (fail-safe)"
-          fi
-      - name: Path filter
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+          # Each surface diffs against the commit IT serves. Before 2026-11-06
+          # every surface diffed against the API's /health commit: when the API
+          # rolled and the web, gateway or CLI roll failed in the same run, the
+          # next run's base was already past that commit and the failed surface
+          # stayed stale until a later commit touched its paths again. A surface
+          # whose commit is unknown (health down, not in history) builds
+          # (fail-safe, scripts/ci/deploy-dev-changes.sh).
+          set -euo pipefail
+          read_commit() {
+            curl -sf --max-time 8 "$1" 2>/dev/null \
+              | python3 -c "import sys,json;print(json.load(sys.stdin).get('commit',''))" 2>/dev/null || true
+          }
+          api="$(read_commit https://dev-api.kortix.com/v1/health)"
+          gateway="$(read_commit https://gateway-dev.kortix.com/health/live)"
+          frontend="$(read_commit https://dev.kortix.com/api/health)"
+          # The CLI channel is the `dev-latest` tag (publish-dev-release), fetched
+          # with the tags in the version step.
+          cli="$(git rev-parse -q --verify 'refs/tags/dev-latest^{commit}' || true)"
+          {
+            echo "api=$api"
+            echo "gateway=$gateway"
+            echo "frontend=$frontend"
+            echo "cli=$cli"
+          } >> "$GITHUB_OUTPUT"
+          echo "Served commits: api=${api:-?} gateway=${gateway:-?} web=${frontend:-?} cli=${cli:-?}"
+      - name: Path filter (per-surface base)
         id: filter
-        with:
-          # For `changed`, compare against what dev runs (empty = action's default).
-          base: ${{ steps.base.outputs.base }}
-          filters: |
-            api:
-              - 'apps/api/**'
-              - 'apps/kortix-app-runtime/**'
-              - 'apps/kortix-sandbox-agent-server/**'
-              - 'apps/sandbox/**'
-              - 'apps/cli/**'          # baked into the API image (sandbox kortix CLI)
-              - 'packages/**'
-              - 'scripts/ci/cosign-sign-attest.sh'
-              - 'infra/scripts/ecs-deploy.sh'
-              - '.github/workflows/deploy-dev.yml'
-              - 'pnpm-lock.yaml'
-              - 'pnpm-workspace.yaml'
-              - 'VERSION'
-            gateway:
-              - 'apps/llm-gateway/**'
-              - 'packages/llm-gateway/**'
-              - 'packages/shared/**'
-              - 'infra/scripts/ecs-deploy.sh'
-              - '.github/workflows/deploy-dev.yml'
-              - 'pnpm-lock.yaml'
-              - 'pnpm-workspace.yaml'
-            frontend:
-              - 'apps/web/**'
-              - 'packages/**'
-              - 'infra/scripts/ecs-deploy.sh'
-              - 'infra/scripts/render-web-env.mjs'
-              - 'infra/scripts/sync-web-env.sh'
-              - 'infra/scripts/sync-web-dns.mjs'
-              - 'infra/terraform/environments/dev-us-east-2/**'
-              - 'infra/terraform/environments/dev-web-us-east-2/**'
-              - 'infra/terraform/modules/ecs-api/**'
-              - 'infra/terraform/security-baseline/iam-gha-ecs-deploy.tf'
-              - '.github/workflows/deploy-dev.yml'
-              - 'pnpm-lock.yaml'
-              - 'pnpm-workspace.yaml'
-              - 'VERSION'
-            cli:
-              - 'apps/cli/**'
-              # `kortix tui` downloads kortix-tui from this same release, so the
-              # TUI binaries are built and published by the CLI job.
-              - 'apps/tui/**'
-              - 'packages/starter/**'
-              - 'scripts/install.sh'
-              - 'pnpm-lock.yaml'
-              - 'pnpm-workspace.yaml'
-              - 'package.json'
-              - 'VERSION'
-            apps_router:
-              - 'infra/cloudflare/workers/apps-router/**'
-              - '.github/workflows/deploy-dev.yml'
-            # Every dev root this pipeline applies (see terraform-apply.yml).
-            terraform:
-              - 'infra/terraform/environments/dev-us-east-2/**'
-              - 'infra/terraform/environments/dev-web-us-east-2/**'
-              - 'infra/terraform/modules/**'
-              - '.github/workflows/terraform-apply.yml'
-              - '.github/workflows/deploy-dev.yml'
+        if: inputs.surface == 'changed'
+        env:
+          BASE_API: ${{ steps.base.outputs.api }}
+          BASE_GATEWAY: ${{ steps.base.outputs.gateway }}
+          BASE_FRONTEND: ${{ steps.base.outputs.frontend }}
+          BASE_CLI: ${{ steps.base.outputs.cli }}
+          # No /health of their own: they follow the API's commit, as before.
+          BASE_APPS_ROUTER: ${{ steps.base.outputs.api }}
+          BASE_PREVIEW_ROUTER: ${{ steps.base.outputs.api }}
+          BASE_TERRAFORM: ${{ steps.base.outputs.api }}
+          FILTERS: |
+              api:
+                - 'apps/api/**'
+                - 'apps/kortix-app-runtime/**'
+                - 'apps/kortix-sandbox-agent-server/**'
+                - 'apps/sandbox/**'
+                - 'apps/cli/**'          # baked into the API image (sandbox kortix CLI)
+                - 'packages/**'
+                - 'scripts/ci/cosign-sign-attest.sh'
+                - 'scripts/ci/lib/cosign-retry.sh'
+                - 'infra/scripts/ecs-deploy.sh'
+                - '.github/workflows/deploy-dev.yml'
+                - 'scripts/ci/deploy-dev-changes.sh'
+                - 'pnpm-lock.yaml'
+                - 'pnpm-workspace.yaml'
+                - 'VERSION'
+              gateway:
+                - 'apps/llm-gateway/**'
+                - 'packages/llm-gateway/**'
+                - 'packages/shared/**'
+                - 'infra/scripts/ecs-deploy.sh'
+                - '.github/workflows/deploy-dev.yml'
+                - 'scripts/ci/deploy-dev-changes.sh'
+                - 'pnpm-lock.yaml'
+                - 'pnpm-workspace.yaml'
+              frontend:
+                - 'apps/web/**'
+                - 'packages/**'
+                - 'infra/scripts/ecs-deploy.sh'
+                - 'infra/scripts/carry-web-static.sh'
+                - 'infra/scripts/render-web-env.mjs'
+                - 'infra/scripts/sync-web-env.sh'
+                - 'infra/scripts/lib/aws-secret.sh'
+                - 'infra/scripts/sync-web-dns.mjs'
+                - 'infra/terraform/environments/dev-eu-central-1/**'
+                - 'infra/terraform/environments/dev-web-us-east-2/**'
+                - 'infra/terraform/modules/ecs-api/**'
+                - 'infra/terraform/security-baseline/iam-gha-ecs-deploy.tf'
+                - '.github/workflows/deploy-dev.yml'
+                - 'scripts/ci/deploy-dev-changes.sh'
+                - 'pnpm-lock.yaml'
+                - 'pnpm-workspace.yaml'
+                - 'VERSION'
+              cli:
+                - 'apps/cli/**'
+                # `kortix tui` downloads kortix-tui from this same release, so the
+                # TUI binaries are built and published by the CLI job.
+                - 'apps/tui/**'
+                - 'packages/starter/**'
+                - 'scripts/install.sh'
+                - 'pnpm-lock.yaml'
+                - 'pnpm-workspace.yaml'
+                - 'package.json'
+                - 'VERSION'
+              apps_router:
+                - 'infra/cloudflare/workers/apps-router/**'
+                - '.github/workflows/deploy-dev.yml'
+                - 'scripts/ci/deploy-dev-changes.sh'
+              preview_router:
+                - 'infra/cloudflare/workers/preview-router/**'
+                - '.github/workflows/deploy-dev.yml'
+                - 'scripts/ci/deploy-dev-changes.sh'
+              # Every dev root this pipeline applies (see terraform-apply.yml).
+              terraform:
+                - 'infra/terraform/environments/dev-eu-central-1/**'
+                - 'infra/terraform/environments/dev-web-us-east-2/**'
+                - 'infra/terraform/modules/**'
+                - '.github/workflows/terraform-apply.yml'
+                - '.github/workflows/deploy-dev.yml'
+                - 'scripts/ci/deploy-dev-changes.sh'
+        run: |
+          set -euo pipefail
+          bash scripts/ci/deploy-dev-changes.sh | tee -a "$GITHUB_OUTPUT"
+      - name: Announce base (oldest commit among the surfaces this run builds)
+        id: announce
+        if: inputs.surface == 'changed'
+        env:
+          API: ${{ steps.filter.outputs.api == 'true' && steps.base.outputs.api || '' }}
+          GATEWAY: ${{ steps.filter.outputs.gateway == 'true' && steps.base.outputs.gateway || '' }}
+          FRONTEND: ${{ steps.filter.outputs.frontend == 'true' && steps.base.outputs.frontend || '' }}
+        run: |
+          # announce-live names every pull request merged since this commit.
+          # After a failed web roll the web still serves the older commit, so
+          # the pull request whose comment said "Not live on dev yet" is in
+          # this run's range again and gets its comment corrected. A surface
+          # this run does not build is not part of the range.
+          set -euo pipefail
+          oldest=""
+          for c in "$API" "$GATEWAY" "$FRONTEND"; do
+            [ -n "$c" ] && [ "$c" != unknown ] && git cat-file -e "${c}^{commit}" 2>/dev/null || continue
+            if [ -z "$oldest" ] || git merge-base --is-ancestor "$c" "$oldest"; then oldest="$c"; fi
+          done
+          echo "base=$oldest" >> "$GITHUB_OUTPUT"
+          echo "Announce base: ${oldest:-unknown (announce the head commit only)}"
       - name: Normalize outputs
         id: outputs
         run: |
           api="${{ steps.filter.outputs.api }}"
           apps_router="${{ steps.filter.outputs.apps_router }}"
+          preview_router="${{ steps.filter.outputs.preview_router }}"
           gateway="${{ steps.filter.outputs.gateway }}"
           frontend="${{ steps.filter.outputs.frontend }}"
           cli="${{ steps.filter.outputs.cli }}"
           terraform="${{ steps.filter.outputs.terraform }}"
-          if [ "${{ steps.base.outputs.force_all }}" = "true" ]; then
-            # Fail-safe from the base resolver: dev's running SHA was unknown, so
-            # build everything rather than skip a possibly-stale surface.
-            api=true; apps_router=true; gateway=true; frontend=true; cli=true; terraform=true
-          fi
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             case "${{ inputs.surface }}" in
               frontend)
-                api=false; apps_router=false; gateway=false
+                api=false; apps_router=false; preview_router=false; gateway=false
                 frontend=true; cli=false; terraform=false ;;
               all)
-                api=true; apps_router=true; gateway=true
+                api=true; apps_router=true; preview_router=true; gateway=true
                 frontend=true; cli=true; terraform=true ;;
               changed)
-                # Keep the path-filter outputs — they were diffed against the sha
-                # dev actually runs (the base step above), so only stale surfaces
-                # build. force_all already covered the "deployed sha unknown" case.
+                # Keep the path-filter outputs: each surface was diffed against
+                # the commit it serves, and an unknown commit already set it true.
                 : ;;
             esac
           fi
           {
             echo "api=$api"
             echo "apps_router=$apps_router"
+            echo "preview_router=$preview_router"
             echo "gateway=$gateway"
             echo "frontend=$frontend"
             echo "cli=$cli"
@@ -259,12 +336,50 @@ jobs:
             echo "- Frontend: ${{ steps.outputs.outputs.frontend }}"
             echo "- CLI: ${{ steps.outputs.outputs.cli }}"
             echo "- Apps router: ${{ steps.outputs.outputs.apps_router }}"
+            echo "- Preview router: ${{ steps.outputs.outputs.preview_router }}"
             echo "- Terraform (dev + dev-web): ${{ steps.outputs.outputs.terraform }}"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # ── Typecheck the tree the deploys boot ─────────────────────────────────────
+  # The three surfaces below run TS source under bun at task start
+  # (`CMD bun run src/index.ts`), and the web build sets `ignoreBuildErrors:
+  # true`: a bun image build resolves named exports only when a task starts.
+  # Two separately-green PRs can therefore disagree on a renamed export and
+  # crash-loop dev once both squashes land (2026-11-10: three Deploy Dev runs
+  # rolled back on a stale `deadCredentialLogDecision` import; KRTX-4672).
+  # tsgo on this exact tree catches that before any ECS service takes the roll.
+  # Runs beside the build jobs, so a healthy deploy gains no wall clock.
+  typecheck-deploy-tree:
+    name: Typecheck the deploy tree
+    needs: detect-changes
+    if: >-
+      ${{ always()
+        && github.ref == 'refs/heads/dev'
+        && (needs.detect-changes.outputs.api == 'true'
+          || needs.detect-changes.outputs.gateway == 'true'
+          || needs.detect-changes.outputs.frontend == 'true') }}
+    runs-on: ${{ vars.CI_RUNNER_L || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - name: Install workspace dependencies
+        run: |
+          corepack enable pnpm
+          pnpm install --frozen-lockfile
+        env:
+          npm_config_engine_strict: "false"
+      - name: Typecheck API
+        run: pnpm --filter kortix-api typecheck
+      - name: Typecheck gateway
+        run: pnpm --filter @kortix/llm-gateway-server typecheck
+      - name: Typecheck web
+        run: pnpm --filter Kortix-Computer-Frontend typecheck
+
   # ── Apply dev Terraform before any image rolls ──────────────────────────────
   # Infrastructure first, then the image that runs on it. Two roots, applied in
-  # order: environments/dev-us-east-2 (API + gateway) then dev-web-us-east-2
+  # order: environments/dev-eu-central-1 (API + gateway) then dev-web-us-east-2
   # (the frontend service). Both are skipped when nothing under the dev roots
   # changed, and both are skipped entirely until the repo variable
   # TF_APPLY_ROLE_ARN_DEV is set — so merging this before the IAM role exists
@@ -274,15 +389,18 @@ jobs:
   # The `github.ref` condition keeps the documented "manual branch run" of this
   # workflow working: terraform-apply.yml refuses any commit that is not on
   # `dev`, so on a branch dispatch these jobs would fail and block the image
-  # deploys. Skipping is the correct outcome there — a branch run deploys
-  # images, never infrastructure.
+  # deploys. Skipping is the correct outcome there — a branch run never applies
+  # infrastructure, never migrates the dev database and never rolls the dev
+  # API (migrate-db, deploy-api-ecs).
 
-  # environments/dev-us-east-2 is the API root. It plans `api_image`, so it waits for
+  # environments/dev-eu-central-1 is the API root. It plans `api_image`, so it waits for
   # build-api: the value must be an image that exists, and the freshly pushed
   # :dev-<sha8> tag is the one this run is about to roll onto ECS. build-api only
-  # pushes to Docker Hub, so infrastructure still converges before anything
-  # touches AWS. When no API changed, build-api is skipped and the root keeps
-  # its committed default (:dev-latest) — never a tag nobody published.
+  # pushes to the ECR repositories of security-baseline (ecr-dev-images.tf),
+  # which this root does not own, so infrastructure still converges before any
+  # dev service changes. When no API changed, build-api is skipped and the root
+  # plans the ECR :dev-latest — never a tag nobody published. `with:` cannot
+  # read `env`, so that fallback spells out DEV_IMAGES.
   terraform-dev-api:
     name: Apply dev API Terraform
     needs: [detect-changes, build-api]
@@ -297,14 +415,16 @@ jobs:
       id-token: write
     uses: ./.github/workflows/terraform-apply.yml
     with:
-      tf_root: infra/terraform/environments/dev-us-east-2
-      api_image: ${{ needs.build-api.outputs.image || 'kortix/kortix-api:dev-latest' }}
-      aws_region: us-east-2
+      tf_root: infra/terraform/environments/dev-eu-central-1
+      api_image: ${{ needs.build-api.outputs.image || '935064898258.dkr.ecr.eu-central-1.amazonaws.com/kortix-dev/api:dev-latest' }}
+      aws_region: eu-central-1
       role_arn: ${{ vars.TF_APPLY_ROLE_ARN_DEV }}
       github_environment: dev
       trusted_branch: dev
       cloudflare: true
       allow_deletes: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_deletes || false }}
+      # allow_older (an intentional dev rollback) turns the check off here.
+      refuse_older_commit: ${{ !inputs.allow_older }}
 
   terraform-dev:
     name: Apply dev web Terraform
@@ -327,6 +447,8 @@ jobs:
       trusted_branch: dev
       cloudflare: true
       allow_deletes: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_deletes || false }}
+      # allow_older (an intentional dev rollback) turns the check off here.
+      refuse_older_commit: ${{ !inputs.allow_older }}
 
   build-api:
     name: Build API image (amd64)
@@ -342,14 +464,15 @@ jobs:
       packages: read
       id-token: write # OIDC -> AWS Secrets Manager (.github/actions/aws-env)
     outputs:
-      image: kortix/kortix-api:dev-${{ needs.detect-changes.outputs.sha8 }}
+      image: ${{ env.DEV_IMAGES }}/api:dev-${{ needs.detect-changes.outputs.sha8 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { submodules: false }
+      - name: Refuse a commit older than dev serves
+        uses: ./.github/actions/refuse-older-commit
+        with:
+          allow-older: ${{ inputs.allow_older }}
       - run: git submodule sync --recursive && git submodule update --init --recursive --remote
-      - name: Set up Docker Buildx
-        # Layers come from the registry cache-from/cache-to on the build step.
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Check out the aws-env action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -357,25 +480,34 @@ jobs:
           path: .aws-env
           sparse-checkout: .github/actions
           persist-credentials: false
-      - name: Read credentials from AWS Secrets Manager
-        uses: ./.aws-env/.github/actions/aws-env
+      - name: Log in to ECR (dev images, base image cache, layer cache)
+        # One ECR login serves the push of the dev image (DEV_IMAGES), the base
+        # images (DOCKER_HUB: the ECR pull-through cache of Docker Hub) and the
+        # layer cache (BUILD_CACHE). require-login: the image goes to ECR, so a
+        # refused login fails here instead of falling back to Docker Hub. This
+        # job makes no Docker Hub request (.github/actions/docker-hub-cache).
+        uses: ./.aws-env/.github/actions/docker-hub-cache
         with:
-          keys: |
-            DOCKERHUB_USERNAME
-            DOCKERHUB_TOKEN
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+          require-login: 'true'
+      - name: Set up Docker Buildx
+        # Layers come from the ECR layer cache (BUILD_CACHE) on the build step.
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          username: ${{ env.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
-          password: ${{ env.DOCKERHUB_TOKEN || secrets.DOCKERHUB_TOKEN }}
+          driver-opts: image=${{ env.DOCKER_HUB }}/moby/buildkit:buildx-stable-1
       - name: Build and push (amd64)
         # DEV IS SINGLE-ARCH (amd64). dev ECS Fargate runs x86_64, so the arm64
         # half was pure emulation cost — a QEMU-emulated arm64 build took the API
         # image ~22 min, ~2/3 of the whole run, for an image dev never boots. This
         # restores the deliberate `1ca937570d` state ("dev single-arch, multi-arch
         # on prod only") that the `cb9d12a1b3` pipeline rewrite silently undid.
-        # deploy-prod.yml keeps amd64+arm64. Layer cache lives in the registry
-        # (`dev-buildcache`), so warm builds reuse layers instead of every
-        # build being cold.
+        # deploy-prod.yml keeps amd64+arm64. The layer cache lives in our ECR
+        # (`kortix-buildcache/api:dev`), so warm builds reuse layers instead of
+        # every build being cold. It moved off Docker Hub after its mode=max
+        # export (one request per layer, 143 layers) helped run the shared CI
+        # account into 429s (2026-12-13). BUILD_CACHE comes from the
+        # docker-hub-cache step and is empty without an ECR login: the build
+        # then runs without a cache. ignore-error: a refused cache export costs
+        # the next build its cache, never this build.
         # Bake the dev version (e.g. 0.9.7-dev.<sha8>) into the image so
         # /v1/health reports it. The immutable :dev-<sha8> tag (see `tags:`)
         # is the artifact's real identity.
@@ -385,19 +517,21 @@ jobs:
           file: apps/api/Dockerfile
           platforms: linux/amd64
           push: true
-          cache-from: type=registry,ref=kortix/kortix-api:dev-buildcache
-          cache-to: type=registry,ref=kortix/kortix-api:dev-buildcache,mode=max
+          cache-from: ${{ env.BUILD_CACHE && format('type=registry,ref={0}/api:dev', env.BUILD_CACHE) || '' }}
+          cache-to: ${{ env.BUILD_CACHE && format('type=registry,ref={0}/api:dev,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true', env.BUILD_CACHE) || '' }}
           build-args: |
+            DOCKER_HUB=${{ env.DOCKER_HUB }}
             SERVICE=apps/api
             KORTIX_VERSION=${{ needs.detect-changes.outputs.version }}
             KORTIX_COMMIT=${{ github.sha }}
-          # :dev-<sha8> is the artifact's immutable identity; every later job
-          # rolls and re-tags that one. Pushing it from this build (instead of
-          # re-tagging :dev-latest in a follow-up job) saves a runner hand-off
-          # and can never pick up another run's :dev-latest.
+          # :dev-<sha8> is the artifact's identity; every later job rolls and
+          # re-tags that one. Pushing it from this build (instead of re-tagging
+          # :dev-latest in a follow-up job) saves a runner hand-off and can
+          # never pick up another run's :dev-latest. Both tags go to ECR only;
+          # docker-hub-copy-api copies them to Docker Hub.
           tags: |
-            kortix/kortix-api:dev-latest
-            kortix/kortix-api:dev-${{ needs.detect-changes.outputs.sha8 }}
+            ${{ env.DEV_IMAGES }}/api:dev-latest
+            ${{ env.DEV_IMAGES }}/api:dev-${{ needs.detect-changes.outputs.sha8 }}
 
   supply-chain:
     name: Scan + SBOM + sign API image
@@ -411,19 +545,16 @@ jobs:
       attestations: write
       artifact-metadata: write
     env:
+      # The ECR image build-api pushed. Trivy, syft (SBOM), cosign and the
+      # provenance step read it with the ECR login below; the signature and
+      # the attestations go to ECR next to it.
       IMAGE: ${{ needs.build-api.outputs.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Trivy image scan (fail on fixable CRITICAL)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          scan-type: image
-          image-ref: ${{ env.IMAGE }}
-          scanners: vuln
-          severity: CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
-          format: table
+      - name: Install checksum-verified Trivy from GitHub Releases
+        run: |
+          bash infra/scripts/install-trivy.sh "$RUNNER_TEMP/trivy-bin"
+          echo "$RUNNER_TEMP/trivy-bin" >> "$GITHUB_PATH"
       - name: Check out the aws-env action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -431,17 +562,24 @@ jobs:
           path: .aws-env
           sparse-checkout: .github/actions
           persist-credentials: false
-      - name: Read credentials from AWS Secrets Manager
-        uses: ./.aws-env/.github/actions/aws-env
+      - name: Log in to ECR (the dev image)
+        uses: ./.aws-env/.github/actions/docker-hub-cache
         with:
-          keys: |
-            DOCKERHUB_USERNAME
-            DOCKERHUB_TOKEN
-      - uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567 # v3.3.0
+          require-login: 'true'
+      - name: Trivy image scan (fail on fixable CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          username: ${{ env.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
-          password: ${{ env.DOCKERHUB_TOKEN || secrets.DOCKERHUB_TOKEN }}
+          skip-setup-trivy: true
+          scan-type: image
+          image-ref: ${{ env.IMAGE }}
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.DOCKER_HUB }}/moby/buildkit:buildx-stable-1
       - name: Resolve image digest
         id: digest
         run: |
@@ -455,7 +593,8 @@ jobs:
           DIGEST="$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Manifest}}' | jq -r '.digest // empty')"
           case "$DIGEST" in sha256:*) ;; *) echo "::error::could not resolve digest for $IMAGE (got: ${DIGEST:-<empty>})"; exit 1 ;; esac
           echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
-          echo "ref=kortix/kortix-api@${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "repository=${IMAGE%:*}" >> "$GITHUB_OUTPUT"
+          echo "ref=${IMAGE%:*}@${DIGEST}" >> "$GITHUB_OUTPUT"
       - name: Generate SBOM
         uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
@@ -474,17 +613,33 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/ci/cosign-sign-attest.sh "$REF" sbom.spdx.json
-      - name: SLSA build provenance
+      - name: SLSA build provenance (ECR image)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.digest.outputs.repository }}
+          subject-digest: ${{ steps.digest.outputs.digest }}
+          push-to-registry: true
+      # docker-hub-copy-api copies this digest unchanged to
+      # kortix/kortix-api:dev-<sha8>. GitHub stores this attestation by digest,
+      # so `gh attestation verify oci://kortix/kortix-api:<tag>` finds it. It is
+      # not pushed to Docker Hub: no Docker Hub request in this job.
+      - name: SLSA build provenance (Docker Hub copy)
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: docker.io/kortix/kortix-api
           subject-digest: ${{ steps.digest.outputs.digest }}
-          push-to-registry: true
+          push-to-registry: false
 
+  # Dev's database and dev's API run only what is on `dev`. A dispatch from a
+  # branch (`--ref <branch>`) would apply the branch's migrations to the dev
+  # database: the next `dev` deploy rolls the code back, but the ledger keeps
+  # rows no `dev` file explains (drift), and checkOrder can then refuse every
+  # later deploy. So both jobs require ref `dev`; a branch run builds images
+  # and rolls only what has no database state.
   migrate-db:
     name: Apply DB migrations to dev
     needs: detect-changes
-    if: needs.detect-changes.outputs.api == 'true'
+    if: needs.detect-changes.outputs.api == 'true' && github.ref == 'refs/heads/dev'
     runs-on: ${{ vars.CI_RUNNER_M || 'ubuntu-24.04' }}
     timeout-minutes: 45
     # deploy-dev.yml has no workflow-level permissions (repo default: read).
@@ -496,6 +651,10 @@ jobs:
       id-token: write # OIDC -> AWS Secrets Manager (.github/actions/aws-env)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Refuse a commit older than dev serves
+        uses: ./.github/actions/refuse-older-commit
+        with:
+          allow-older: ${{ inputs.allow_older }}
       - name: Check out the aws-env action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -519,7 +678,7 @@ jobs:
   # ── Roll the freshly-built image onto the dev ECS Fargate service ───────────
   deploy-api-ecs:
     name: Deploy API to dev (ECS Fargate)
-    needs: [detect-changes, build-api, migrate-db, terraform-dev-api]
+    needs: [detect-changes, build-api, migrate-db, terraform-dev-api, typecheck-deploy-tree]
     # `always()` is required because terraform-dev-api is SKIPPED whenever no
     # dev Terraform changed — without it GitHub would skip this job too. Every
     # other upstream is still required to have succeeded. The web root
@@ -527,17 +686,21 @@ jobs:
     # deploy-web-ecs awaits it.
     if: >-
       ${{ always()
+        && github.ref == 'refs/heads/dev'
         && needs.detect-changes.outputs.api == 'true'
         && needs.build-api.result == 'success'
         && needs.migrate-db.result == 'success'
+        && needs.typecheck-deploy-tree.result == 'success'
         && (needs.terraform-dev-api.result == 'success' || needs.terraform-dev-api.result == 'skipped') }}
     runs-on: ${{ vars.CI_RUNNER_S || 'ubuntu-24.04' }}
-    timeout-minutes: 35
+    # Release gate (25 min cap) + worker roll (17 min cap) + API roll (15 min
+    # wait budget in ecs-deploy.sh) + overhead.
+    timeout-minutes: 60
     permissions:
       id-token: write # OIDC → ECS deploy role
       contents: read
     env:
-      AWS_REGION: us-east-2
+      AWS_REGION: eu-central-1
       ROLE: arn:aws:iam::935064898258:role/kortix-gha-ecs-deploy
       # Non-secret task environment. KORTIX_PREVIEW_BASE_DOMAIN is the wildcard
       # every sandbox preview origin sits under; it is declared, never derived
@@ -549,7 +712,7 @@ jobs:
       # surface=all dispatch can enable it after the rollout gates pass.
       #
       # KORTIX_PROJECT_SNAPSHOT_S3_BUCKET/REGION name the bucket Terraform owns
-      # in infra/terraform/environments/dev-us-east-2 (module.project_snapshots; the task
+      # in infra/terraform/environments/dev-eu-central-1 (module.project_snapshots; the task
       # role's grant comes with it). Naming the bucket turns on the PRODUCER
       # (the leader worker prepares snapshots). Removing the two keys (or an
       # unapplied Terraform) leaves the API on the Git path: the config
@@ -566,7 +729,7 @@ jobs:
       #
       # KORTIX_PROJECT_SNAPSHOT_S3_ACCELERATE presigns sandbox downloads for
       # <bucket>.s3-accelerate.amazonaws.com (transfer_acceleration = true on
-      # the bucket module in infra/terraform/environments/dev-us-east-2 keeps the endpoint
+      # the bucket module in infra/terraform/environments/dev-eu-central-1 keeps the endpoint
       # active). Measured OFF on 2026-09-16 (PR #7303): the accelerated endpoint
       # made the daemon's boot-time download close short on 14 of 20 Platinum
       # boots (0 of 30 plain), and each retry cost more than the ~300 ms the
@@ -574,29 +737,67 @@ jobs:
       # resumes a short body in place (PR #7399).
       #
       # KORTIX_CONFIG_ARCHIVE_S3_* points the API's ONE object store
-      # (apps/api/src/object-store/s3.ts) at the SAME bucket for config release
+      # (apps/api/src/object-store/s3.ts) at the bucket for config release
       # archives, under the `config-releases/` prefix
-      # (KORTIX_CONFIG_ARCHIVE_S3_PREFIX, default). Own keys, not the snapshot
-      # ones, so naming a config bucket never starts the snapshot producer.
-      # Credentials: the task role, which already holds PutObject/GetObject on
-      # the objects and ListBucket on the bucket.
+      # (KORTIX_CONFIG_ARCHIVE_S3_PREFIX, default). Bucket and region are not
+      # pinned here: a deploy keeps the running task's values, and an operator
+      # moves the archive to another store through the environment's secret.
+      # A bucket without an endpoint and key pair uses the task role.
       # KORTIX_CONFIG_ARCHIVE_RETAIN_PER_PROJECT=0 hands retention to the
       # bucket's lifecycle rule (expiration_days = 30 in
       # infra/terraform/modules/project-snapshots-bucket): that role has NO
       # s3:DeleteObject, and expiry is safe because the archive is a cache the
       # API rebuilds from its Git mirror.
+      #
+      # KORTIX_CHROME_ENABLED=true serves Kortix in Chrome (/v1/chrome/* and
+      # the extension socket) on dev. Staging and prod set it too, so the
+      # Chrome Web Store build works on kortix.com. Rollback: remove the key
+      # and redeploy.
+      #
+      # KORTIX_PLATINUM_US_REGION_DEFAULT=true makes `us` the region of every
+      # dev workspace that has made no choice: its new Files are created in
+      # KORTIX_PLATINUM_US_REGION, next to dev's API, database and S3, and its
+      # sessions run where its Files live (sandbox-region.ts
+      # resolveSessionPlacement). Staging and prod leave it unset. Rollback:
+      # remove the key and redeploy; Files already created in us-east stay
+      # there, and their sessions keep running there.
+      #
+      # KORTIX_WORKSPACE_VOLUMES=on: stateless sandboxes (each new session
+      # keeps /workspace on its own Platinum volume; a box stopped for
+      # KORTIX_SANDBOX_IDLE_DELETE_MINUTES is deleted). The code default is on
+      # since 2026-11-23; the key stays so a rollback to an older image, where
+      # unset meant off, keeps it on. Kill switch: set it to `off` and
+      # redeploy; sessions that already have a volume keep it.
+      #
+      # KORTIX_PLATINUM_RESIDENTIAL_PROXY=true honors a sandbox template's
+      # `residential_proxy` on dev and starts the worker that debits Platinum's
+      # residential charges from credits. Staging and prod leave it unset, so a
+      # template that asks for it fails the session closed there. Rollback:
+      # remove the key and redeploy.
+      #
+      # DB_POOL_MAX=4: dev's database pooler admits 50 session clients, and a
+      # roll of 2 API tasks beside 2 new ones plus the worker must fit with
+      # room for the migration job (apps/api/src/shared/database-capacity.ts,
+      # DEV_DB_POOL_MAX). Staging runs 4 too; the lock holders stay below it.
       KORTIX_ECS_ENV_OVERRIDES: >-
-        {"KORTIX_PREVIEW_BASE_DOMAIN":"p.kortix.com","KORTIX_PROJECT_SNAPSHOT_MODE":"prefer-s3","KORTIX_PROJECT_SNAPSHOT_S3_BUCKET":"kortix-dev-use2-project-snapshots","KORTIX_PROJECT_SNAPSHOT_S3_REGION":"us-east-2","KORTIX_PROJECT_SNAPSHOT_S3_ACCELERATE":"false","KORTIX_CAPTURE_S3_BUCKET":"kortix-dev-use2-capture-store","KORTIX_CAPTURE_S3_REGION":"us-east-2","KORTIX_CAPTURE_SQS_QUEUE_URL":"https://sqs.us-east-2.amazonaws.com/935064898258/kortix-dev-use2-capture-store-manifests","KORTIX_CAPTURE_STS_ROLE_ARN":"arn:aws:iam::935064898258:role/kortix-dev-use2-capture-store-device","AUDIT_ARCHIVE_BUCKET":"kortix-dev-use2-audit-archive","AUDIT_ARCHIVE_REGION":"us-east-2","KORTIX_CONFIG_ARCHIVE_S3_BUCKET":"kortix-dev-use2-project-snapshots","KORTIX_CONFIG_ARCHIVE_S3_REGION":"us-east-2","KORTIX_CONFIG_ARCHIVE_RETAIN_PER_PROJECT":"0","KORTIX_PLATINUM_US_REGION":"us-east","SESSION_LOG_RESTORE_DEFAULT_ENABLED":"true"}
+        {"KORTIX_PREVIEW_BASE_DOMAIN":"p.kortix.com","KORTIX_PROJECT_SNAPSHOT_MODE":"prefer-s3","KORTIX_PROJECT_SNAPSHOT_S3_BUCKET":"kortix-dev-euc1-project-snapshots","KORTIX_PROJECT_SNAPSHOT_S3_REGION":"eu-central-1","KORTIX_PROJECT_SNAPSHOT_S3_ACCELERATE":"false","KORTIX_CAPTURE_S3_BUCKET":"kortix-dev-euc1-capture-store","KORTIX_CAPTURE_S3_REGION":"eu-central-1","KORTIX_CAPTURE_SQS_QUEUE_URL":"https://sqs.eu-central-1.amazonaws.com/935064898258/kortix-dev-euc1-capture-store-manifests","KORTIX_CAPTURE_STS_ROLE_ARN":"arn:aws:iam::935064898258:role/kortix-dev-euc1-capture-store-device","AUDIT_ARCHIVE_BUCKET":"kortix-dev-euc1-audit-archive","AUDIT_ARCHIVE_REGION":"eu-central-1","KORTIX_CONFIG_ARCHIVE_RETAIN_PER_PROJECT":"0","KORTIX_PLATINUM_US_REGION":"us-east","KORTIX_PLATINUM_US_REGION_DEFAULT":"true","KORTIX_WORKSPACE_VOLUMES":"on","KORTIX_SHARED_DRIVES":"true","KORTIX_CHROME_ENABLED":"true","KORTIX_PLATINUM_RESIDENTIAL_PROXY":"true","DB_POOL_MAX":"4"}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Refuse a commit older than dev serves
+        uses: ./.github/actions/refuse-older-commit
+        with:
+          allow-older: ${{ inputs.allow_older }}
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ env.ROLE }}
           aws-region: ${{ env.AWS_REGION }}
-      # Release gate: build the Platinum platform default image THIS API version
-      # computes, and make it resident in KORTIX_PLATINUM_US_REGION, before the
-      # roll. Without it the new tasks start on a missing image: sessions boot
+      # Release gate: build the Platinum platform default image and the meta
+      # image (My Kortix sessions) THIS API version computes, and make both
+      # resident in KORTIX_PLATINUM_US_REGION, before the roll. Without the meta
+      # build, the first My Kortix session after a deploy waited 80-111 s for
+      # it (2026-10-30). Without the default build the new tasks start on a
+      # missing image: sessions boot
       # the previous one and repair its runtime in place, and the first US
       # session waits while Platinum copies the image from the EU (150-255 s on
       # 2026-10-02). The new image is built UNPUBLISHED, so the version still
@@ -608,10 +809,12 @@ jobs:
       # way ECS passes it. The image identity depends on that environment.
       #
       # Never blocks the roll. continue-on-error covers every failure mode in
-      # one place (secret read, image pull, build, copy, timeout); the script's
-      # own exit code still marks the step failed with a ::warning:: naming the
-      # cause, and the next sessions then behave exactly as before this gate.
-      - name: Build the next default sandbox image and make it resident in US
+      # one place (secret read, ECR login, image pull, build, copy, timeout);
+      # the script's own exit code still marks the step failed with a
+      # ::warning:: naming the cause, and the next sessions then behave exactly
+      # as before this gate. The API image lives in ECR, so Docker logs in to
+      # its registry with this job's role (`dev-images-push-pull`) first.
+      - name: Build the next default and meta sandbox images and make them resident in US
         continue-on-error: true
         timeout-minutes: 25
         env:
@@ -624,11 +827,15 @@ jobs:
           container="release-gate-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           trap 'docker rm -f "$container" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
           ECS_DEPLOY_RENDERED_ENV_FILE="$work/task-env.json" \
-            bash infra/scripts/ecs-deploy.sh dev-use2 "$API_IMAGE" --version "$KORTIX_VERSION_STAMP" --dry-run >/dev/null
+            bash infra/scripts/ecs-deploy.sh dev-euc1 "$API_IMAGE" --version "$KORTIX_VERSION_STAMP" --dry-run >/dev/null
           if [ ! -s "$work/task-env.json" ]; then
             echo "::warning title=Dev release gate::the dev ECS service is not active; skipping"
             exit 0
           fi
+          registry="${API_IMAGE%%/*}"
+          region="${registry#*.dkr.ecr.}"
+          aws ecr get-login-password --region "${region%%.*}" \
+            | docker login --username AWS --password-stdin "$registry" >/dev/null
           export GATE_WORK="$work"
           python3 - <<'PY'
           import json
@@ -663,11 +870,26 @@ jobs:
           docker run --rm --pull always --platform linux/amd64 \
             --name "$container" --env-file "$work/container.env" \
             "$API_IMAGE" bun scripts/prepare-platform-default-image.ts
+      # The worker (kortix-dev-euc1-worker) runs every scheduled job. It rolls
+      # BEFORE the API, with this job's KORTIX_ECS_ENV_OVERRIDES and the API's
+      # running environment, and always waits until the old worker stopped.
+      # The API roll below sets KORTIX_PROCESS_ROLE=web only when this worker
+      # runs the same image and is HEALTHY; otherwise `all`, and the API runs
+      # the jobs. A failed worker roll therefore never blocks the API: the job
+      # stays green and the next step annotates the run.
+      - name: Roll the dev worker service onto the freshly-built image
+        id: worker
+        continue-on-error: true
+        timeout-minutes: 17
+        run: bash infra/scripts/ecs-deploy.sh dev-euc1 "${{ needs.build-api.outputs.image }}" --service worker --version "${{ needs.detect-changes.outputs.version }}"
+      - name: Report a failed worker roll
+        if: steps.worker.outcome == 'failure'
+        run: echo "::error title=Worker deploy::the dev worker did not roll onto ${{ needs.build-api.outputs.image }}. The API rolls with KORTIX_PROCESS_ROLE=all and runs the scheduled jobs; read the step 'Roll the dev worker service onto the freshly-built image'."
       # --version stamps KORTIX_VERSION into the task-def so /v1/health reports
       # the computed dev version even if the image's baked string ever diverges
       # (retags, rebuilds) — same parity rule as staging/prod.
       - name: Roll the dev ECS service onto the freshly-built image
-        run: bash infra/scripts/ecs-deploy.sh dev-use2 "${{ needs.build-api.outputs.image }}" --version "${{ needs.detect-changes.outputs.version }}" --wait-for serving
+        run: bash infra/scripts/ecs-deploy.sh dev-euc1 "${{ needs.build-api.outputs.image }}" --version "${{ needs.detect-changes.outputs.version }}" --wait-for serving
 
   deploy-apps-router:
     name: Deploy Kortix Apps router
@@ -684,6 +906,10 @@ jobs:
       id-token: write # OIDC -> AWS Secrets Manager (.github/actions/aws-env)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Refuse a commit older than dev serves
+        uses: ./.github/actions/refuse-older-commit
+        with:
+          allow-older: ${{ inputs.allow_older }}
       - name: Check out the aws-env action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -722,12 +948,94 @@ jobs:
           printf '%s' "$PROD_EDGE_SECRET" | npx --yes wrangler@4.34.0 secret put PROD_EDGE_SECRET
           printf '%s' "$PREVIEW_EDGE_SECRET" | npx --yes wrangler@4.34.0 secret put PREVIEW_EDGE_SECRET
           npx --yes wrangler@4.34.0 secret list --format json | jq -e 'map(.name) | sort == ["DEV_EDGE_SECRET", "PREVIEW_EDGE_SECRET", "PROD_EDGE_SECRET", "STAGING_EDGE_SECRET"]'
+      # One script per environment serves the custom domains connected to Apps
+      # (wrangler.domains.toml). Its config lists no routes, so this deploy
+      # leaves the per-domain routes the API created. Each script holds only
+      # its own environment's signing secret.
+      - name: Deploy the custom-domain Workers
+        working-directory: infra/cloudflare/workers/apps-router
+        run: |
+          set -euo pipefail
+          for environment in dev staging prod preview; do
+            secret="$(tr '[:lower:]' '[:upper:]' <<<"$environment")_EDGE_SECRET"
+            npx --yes wrangler@4.34.0 deploy -c wrangler.domains.toml --env "$environment"
+            printf '%s' "${!secret}" | npx --yes wrangler@4.34.0 secret put "$secret" -c wrangler.domains.toml --env "$environment"
+            npx --yes wrangler@4.34.0 secret list -c wrangler.domains.toml --env "$environment" --format json \
+              | jq -e --arg secret "$secret" 'map(.name) == [$secret]'
+          done
 
-  # ── Move the self-host `:dev` channel tag onto the image that just deployed ─
-  # `kortix self-host init/update --tag dev` (or `--channel dev` once that
-  # lands) pulls `kortix/kortix-api:dev` — a MOVING tag self-hosters track for
-  # the current dev environment (may break at any time). Re-tag by digest ONLY
-  # (docker buildx imagetools create — zero rebuild).
+  # The sandbox preview Worker (kortix-preview-router, `*.p.kortix.com`) serves
+  # the previews of dev, staging and prod. Until 2026-12-05 no workflow
+  # deployed its code: configure-preview-edge.yml syncs its secrets and checks
+  # DNS and TLS only, so a merged Worker fix reached no preview. `wrangler
+  # deploy` keeps the edge secrets that workflow set.
+  deploy-preview-router:
+    name: Deploy sandbox preview router
+    needs: [detect-changes]
+    if: ${{ needs.detect-changes.outputs.preview_router == 'true' }}
+    runs-on: ${{ vars.CI_RUNNER_S || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      id-token: write # OIDC -> AWS Secrets Manager (.github/actions/aws-env)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Refuse a commit older than dev serves
+        uses: ./.github/actions/refuse-older-commit
+        with:
+          allow-older: ${{ inputs.allow_older }}
+      - name: Check out the aws-env action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .aws-env
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Read credentials from AWS Secrets Manager
+        uses: ./.aws-env/.github/actions/aws-env
+        with:
+          keys: |
+            CLOUDFLARE_API_TOKEN
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Deploy the Worker
+        working-directory: infra/cloudflare/workers/preview-router
+        run: |
+          set -euo pipefail
+          [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || { echo "::error::CLOUDFLARE_API_TOKEN is not configured."; exit 1; }
+          npx --yes wrangler@4.34.0 deploy
+      # Per environment: a path that starts with // or /\ names another host to
+      # a URL parser, so the Worker answers 400 before it builds the API
+      # request. A plain path reaches that environment's API, which refuses an
+      # anonymous visitor with 401 (503: no edge secret; 530: a dead origin).
+      - name: Prove every environment's previews reach their API and refuse a path that leaves the preview
+        run: |
+          set -euo pipefail
+          probe() {
+            local url="$1" want="$2" code=""
+            for attempt in $(seq 1 12); do
+              code="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 15 "$url" || true)"
+              [ "$code" = "$want" ] && break
+              sleep 5
+            done
+            echo "$url -> $code"
+            [ "$code" = "$want" ] || { echo "::error::$url answered $code, not $want."; return 1; }
+          }
+          for environment in dev staging prod; do
+            probe "https://${environment}-p3000-edgecheck.p.kortix.com//example.com/" 400
+            probe "https://${environment}-p3000-edgecheck.p.kortix.com/" 401
+          done
+
+  # ── Move the `:dev` tag onto the image that just deployed ──────────────────
+  # `:dev` names the build verified on dev; the ECR lifecycle policy keeps
+  # it. On Docker Hub,
+  # `kortix self-host init/update --version dev` pulls `kortix/kortix-api:dev`,
+  # a MOVING tag self-hosters track for the current dev environment (may break
+  # at any time). Re-tag by digest ONLY (docker buildx imagetools create, zero
+  # rebuild). The Docker Hub move never fails this job (docker-hub-copy action
+  # plus continue-on-error), and no job needs this one.
   promote-dev-channel-api:
     name: Move :dev → this build (API)
     needs: [detect-changes, build-api, deploy-api-ecs]
@@ -744,8 +1052,9 @@ jobs:
       contents: read
       packages: read
       id-token: write # OIDC -> AWS Secrets Manager (.github/actions/aws-env)
+    env:
+      IMAGE: ${{ needs.build-api.outputs.image }}
     steps:
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Check out the aws-env action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -759,17 +1068,75 @@ jobs:
           keys: |
             DOCKERHUB_USERNAME
             DOCKERHUB_TOKEN
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+      - name: Refuse a commit older than dev serves
+        uses: ./.aws-env/.github/actions/refuse-older-commit
         with:
-          username: ${{ env.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
-          password: ${{ env.DOCKERHUB_TOKEN || secrets.DOCKERHUB_TOKEN }}
-      - name: Re-tag ${{ needs.build-api.outputs.image }} → kortix/kortix-api:dev
+          allow-older: ${{ inputs.allow_older }}
+      - name: Log in to ECR (the dev image)
+        uses: ./.aws-env/.github/actions/docker-hub-cache
+        with:
+          require-login: 'true'
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.DOCKER_HUB }}/moby/buildkit:buildx-stable-1
+      - name: Move ${{ env.DEV_IMAGES }}/api:dev → this build (ECR)
         run: |
           set -euo pipefail
-          docker buildx imagetools create \
-            --tag kortix/kortix-api:dev \
-            "${{ needs.build-api.outputs.image }}"
-          echo "✓ kortix/kortix-api:dev → ${{ needs.build-api.outputs.image }}"
+          docker buildx imagetools create --tag "$DEV_IMAGES/api:dev" "$IMAGE"
+          echo "✓ $DEV_IMAGES/api:dev → $IMAGE"
+      - name: Move kortix/kortix-api:dev → this build (Docker Hub, never blocks)
+        continue-on-error: true
+        uses: ./.aws-env/.github/actions/docker-hub-copy
+        with:
+          source: ${{ env.IMAGE }}
+          tags: kortix/kortix-api:dev
+
+  # ── Copy the API image to Docker Hub for self-hosters (never blocks) ────────
+  # `kortix self-host init --version dev-<sha8>` and `:dev-latest` read Docker
+  # Hub. No job needs this one, and a Docker Hub refusal ends in a warning
+  # (.github/actions/docker-hub-copy: 4 attempts, 60/120/240 s apart).
+  docker-hub-copy-api:
+    name: Copy API image to Docker Hub (never blocks)
+    needs: [detect-changes, build-api]
+    if: needs.build-api.result == 'success'
+    continue-on-error: true
+    runs-on: ${{ vars.CI_RUNNER_S || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # OIDC -> AWS Secrets Manager and ECR
+    steps:
+      - name: Check out the aws-env action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .aws-env
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Read credentials from AWS Secrets Manager
+        uses: ./.aws-env/.github/actions/aws-env
+        with:
+          keys: |
+            DOCKERHUB_USERNAME
+            DOCKERHUB_TOKEN
+      - name: Refuse a commit older than dev serves
+        uses: ./.aws-env/.github/actions/refuse-older-commit
+        with:
+          allow-older: ${{ inputs.allow_older }}
+      - name: Log in to ECR (the dev image)
+        uses: ./.aws-env/.github/actions/docker-hub-cache
+        with:
+          require-login: 'true'
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.DOCKER_HUB }}/moby/buildkit:buildx-stable-1
+      - name: Copy to kortix/kortix-api:dev-${{ needs.detect-changes.outputs.sha8 }} and :dev-latest
+        uses: ./.aws-env/.github/actions/docker-hub-copy
+        with:
+          source: ${{ needs.build-api.outputs.image }}
+          tags: |
+            kortix/kortix-api:dev-${{ needs.detect-changes.outputs.sha8 }}
+            kortix/kortix-api:dev-latest
 
   # ── Build + push the multi-arch gateway image ───────────────────────────────
   # Standalone LLM gateway (apps/llm-gateway). Same dev-<sha8> versioning as the API.
@@ -785,13 +1152,16 @@ jobs:
       actions: read
       contents: read
       packages: read
-      id-token: write # OIDC -> AWS Secrets Manager (.github/actions/aws-env)
+      id-token: write # OIDC -> ECR (.github/actions/docker-hub-cache)
+    outputs:
+      image: ${{ env.DEV_IMAGES }}/gateway:dev-${{ needs.detect-changes.outputs.sha8 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { submodules: false }
-      - name: Set up Docker Buildx
-        # Layers come from the registry cache-from/cache-to on the build step.
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Refuse a commit older than dev serves
+        uses: ./.github/actions/refuse-older-commit
+        with:
+          allow-older: ${{ inputs.allow_older }}
       - name: Check out the aws-env action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -799,38 +1169,41 @@ jobs:
           path: .aws-env
           sparse-checkout: .github/actions
           persist-credentials: false
-      - name: Read credentials from AWS Secrets Manager
-        uses: ./.aws-env/.github/actions/aws-env
+      - name: Log in to ECR (dev images, base image cache, layer cache)
+        # See build-api: one ECR login, no Docker Hub request in this job.
+        uses: ./.aws-env/.github/actions/docker-hub-cache
         with:
-          keys: |
-            DOCKERHUB_USERNAME
-            DOCKERHUB_TOKEN
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+          require-login: 'true'
+      - name: Set up Docker Buildx
+        # Layers come from the ECR layer cache (BUILD_CACHE) on the build step.
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          username: ${{ env.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
-          password: ${{ env.DOCKERHUB_TOKEN || secrets.DOCKERHUB_TOKEN }}
+          driver-opts: image=${{ env.DOCKER_HUB }}/moby/buildkit:buildx-stable-1
       - name: Build and push (amd64)
-        # Single-arch amd64 for dev (see the API build for the full rationale).
+        # Single-arch amd64 for dev, layer cache and image in our ECR (see the
+        # API build for the full rationale).
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: apps/llm-gateway/Dockerfile
           platforms: linux/amd64
           push: true
-          cache-from: type=registry,ref=kortix/kortix-gateway:dev-buildcache
-          cache-to: type=registry,ref=kortix/kortix-gateway:dev-buildcache,mode=max
+          cache-from: ${{ env.BUILD_CACHE && format('type=registry,ref={0}/gateway:dev', env.BUILD_CACHE) || '' }}
+          cache-to: ${{ env.BUILD_CACHE && format('type=registry,ref={0}/gateway:dev,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true', env.BUILD_CACHE) || '' }}
           build-args: |
+            DOCKER_HUB=${{ env.DOCKER_HUB }}
             KORTIX_VERSION=${{ needs.detect-changes.outputs.version }}
             KORTIX_COMMIT=${{ github.sha }}
-          # :dev-<sha8> is the immutable tag deploy-gateway-ecs rolls; see
-          # build-api for why the build pushes it directly.
+          # :dev-<sha8> is the tag deploy-gateway-ecs rolls; see build-api for
+          # why the build pushes it directly. ECR only: docker-hub-copy-gateway
+          # copies both tags to Docker Hub.
           tags: |
-            kortix/kortix-gateway:dev-latest
-            kortix/kortix-gateway:dev-${{ needs.detect-changes.outputs.sha8 }}
+            ${{ env.DEV_IMAGES }}/gateway:dev-latest
+            ${{ env.DEV_IMAGES }}/gateway:dev-${{ needs.detect-changes.outputs.sha8 }}
 
   deploy-gateway-ecs:
     name: Deploy gateway to dev (ECS Fargate)
-    needs: [detect-changes, build-gateway, terraform-dev-api]
+    needs: [detect-changes, build-gateway, terraform-dev-api, typecheck-deploy-tree]
     # Waits for dev Terraform like deploy-api-ecs: a gateway task started before
     # the apply lacks the security group that reaches the API's private path
     # (#10463), so every private call from it timed out and fell back to the
@@ -840,6 +1213,7 @@ jobs:
       ${{ always()
         && needs.detect-changes.outputs.gateway == 'true'
         && needs.build-gateway.result == 'success'
+        && needs.typecheck-deploy-tree.result == 'success'
         && (needs.terraform-dev-api.result == 'success' || needs.terraform-dev-api.result == 'skipped') }}
     runs-on: ${{ vars.CI_RUNNER_S || 'ubuntu-24.04' }}
     timeout-minutes: 25
@@ -847,17 +1221,21 @@ jobs:
       id-token: write
       contents: read
     env:
-      AWS_REGION: us-east-2
+      AWS_REGION: eu-central-1
       ROLE: arn:aws:iam::935064898258:role/kortix-gha-ecs-deploy
-      # Gateway → API inside the VPC (Cloud Map name from the dev-us-east-2
+      # Gateway → API inside the VPC (Cloud Map name from the dev-eu-central-1
       # Terraform root). The gateway falls back to KORTIX_API_URL for a minute
       # whenever this URL does not answer, so a roll before the Terraform apply
       # is safe. Roll back by setting the value to "", not by deleting the key:
       # ecs-deploy.sh keeps every variable of the running task that this blob
       # does not name.
-      KORTIX_ECS_ENV_OVERRIDES: '{"KORTIX_API_INTERNAL_URL":"http://api.kortix-dev-use2.internal:8008"}'
+      KORTIX_ECS_ENV_OVERRIDES: '{"KORTIX_API_INTERNAL_URL":"http://api.kortix-dev-euc1.internal:8008"}'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Refuse a commit older than dev serves
+        uses: ./.github/actions/refuse-older-commit
+        with:
+          allow-older: ${{ inputs.allow_older }}
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
@@ -866,8 +1244,8 @@ jobs:
       - name: Roll the dev ECS gateway service onto the immutable image
         run: |
           bash infra/scripts/ecs-deploy.sh \
-            dev-use2 \
-            "kortix/kortix-gateway:dev-${GITHUB_SHA::8}" \
+            dev-euc1 \
+            "${{ needs.build-gateway.outputs.image }}" \
             --service gateway \
             --wait-for serving \
             --version "${{ needs.detect-changes.outputs.version }}"
@@ -875,7 +1253,12 @@ jobs:
   verify-gateway-dev-parity:
     name: Verify gateway dev commit parity
     needs: [detect-changes, deploy-gateway-ecs]
-    if: needs.detect-changes.outputs.gateway == 'true'
+    # `always()`: deploy-gateway-ecs runs after a skipped terraform-dev-api, and a
+    # plain `if:` inherits that skip, so the parity check and the gateway `:dev`
+    # promotion never ran when no dev Terraform changed.
+    if: ${{ always()
+      && needs.detect-changes.outputs.gateway == 'true'
+      && needs.deploy-gateway-ecs.result == 'success' }}
     runs-on: ${{ vars.CI_RUNNER_S || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
@@ -887,7 +1270,7 @@ jobs:
           set -euo pipefail
           endpoints=(
             "public|https://gateway-dev.kortix.com/health/live"
-            "ecs|https://gateway-dev-use2.kortix.com/health/live"
+            "ecs|https://gateway-dev-euc1.kortix.com/health/live"
           )
           for attempt in $(seq 1 40); do
             all_match=true
@@ -911,7 +1294,8 @@ jobs:
           echo "::error::Gateway dev commit parity failed for ${EXPECTED_COMMIT}."
           exit 1
 
-  # ── Move the self-host `:dev` channel tag onto the verified image ───────────
+  # ── Move the `:dev` tag onto the verified image ────────────────────────────
+  # ECR and Docker Hub, as promote-dev-channel-api does.
   promote-dev-channel-gateway:
     name: Move :dev → this build (gateway)
     needs: [detect-changes, build-gateway, verify-gateway-dev-parity]
@@ -928,8 +1312,9 @@ jobs:
       contents: read
       packages: read
       id-token: write # OIDC -> AWS Secrets Manager (.github/actions/aws-env)
+    env:
+      IMAGE: ${{ needs.build-gateway.outputs.image }}
     steps:
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Check out the aws-env action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -943,18 +1328,72 @@ jobs:
           keys: |
             DOCKERHUB_USERNAME
             DOCKERHUB_TOKEN
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+      - name: Refuse a commit older than dev serves
+        uses: ./.aws-env/.github/actions/refuse-older-commit
         with:
-          username: ${{ env.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
-          password: ${{ env.DOCKERHUB_TOKEN || secrets.DOCKERHUB_TOKEN }}
-      - name: Re-tag kortix/kortix-gateway:dev-${{ github.sha }} → :dev
+          allow-older: ${{ inputs.allow_older }}
+      - name: Log in to ECR (the dev image)
+        uses: ./.aws-env/.github/actions/docker-hub-cache
+        with:
+          require-login: 'true'
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.DOCKER_HUB }}/moby/buildkit:buildx-stable-1
+      - name: Move ${{ env.DEV_IMAGES }}/gateway:dev → this build (ECR)
         run: |
           set -euo pipefail
-          SHA8="${GITHUB_SHA::8}"
-          docker buildx imagetools create \
-            --tag kortix/kortix-gateway:dev \
-            "kortix/kortix-gateway:dev-${SHA8}"
-          echo "✓ kortix/kortix-gateway:dev → dev-${SHA8}"
+          docker buildx imagetools create --tag "$DEV_IMAGES/gateway:dev" "$IMAGE"
+          echo "✓ $DEV_IMAGES/gateway:dev → $IMAGE"
+      - name: Move kortix/kortix-gateway:dev → this build (Docker Hub, never blocks)
+        continue-on-error: true
+        uses: ./.aws-env/.github/actions/docker-hub-copy
+        with:
+          source: ${{ env.IMAGE }}
+          tags: kortix/kortix-gateway:dev
+
+  # ── Copy the gateway image to Docker Hub for self-hosters (never blocks) ────
+  docker-hub-copy-gateway:
+    name: Copy gateway image to Docker Hub (never blocks)
+    needs: [detect-changes, build-gateway]
+    if: needs.build-gateway.result == 'success'
+    continue-on-error: true
+    runs-on: ${{ vars.CI_RUNNER_S || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # OIDC -> AWS Secrets Manager and ECR
+    steps:
+      - name: Check out the aws-env action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .aws-env
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Read credentials from AWS Secrets Manager
+        uses: ./.aws-env/.github/actions/aws-env
+        with:
+          keys: |
+            DOCKERHUB_USERNAME
+            DOCKERHUB_TOKEN
+      - name: Refuse a commit older than dev serves
+        uses: ./.aws-env/.github/actions/refuse-older-commit
+        with:
+          allow-older: ${{ inputs.allow_older }}
+      - name: Log in to ECR (the dev image)
+        uses: ./.aws-env/.github/actions/docker-hub-cache
+        with:
+          require-login: 'true'
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.DOCKER_HUB }}/moby/buildkit:buildx-stable-1
+      - name: Copy to kortix/kortix-gateway:dev-${{ needs.detect-changes.outputs.sha8 }} and :dev-latest
+        uses: ./.aws-env/.github/actions/docker-hub-copy
+        with:
+          source: ${{ needs.build-gateway.outputs.image }}
+          tags: |
+            kortix/kortix-gateway:dev-${{ needs.detect-changes.outputs.sha8 }}
+            kortix/kortix-gateway:dev-latest
 
   # ── Build + push the multi-arch frontend image ──────────────────────────────
   # The same immutable image serves Dev ECS and the self-host distribution.
@@ -972,10 +1411,14 @@ jobs:
       packages: read
       id-token: write # OIDC -> AWS Secrets Manager (.github/actions/aws-env)
     outputs:
-      image: ${{ steps.tag.outputs.image }}
+      image: ${{ env.DEV_IMAGES }}/frontend:dev-${{ needs.detect-changes.outputs.sha8 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { submodules: false }
+      - name: Refuse a commit older than dev serves
+        uses: ./.github/actions/refuse-older-commit
+        with:
+          allow-older: ${{ inputs.allow_older }}
       - run: git submodule sync --recursive && git submodule update --init --recursive --remote
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
@@ -996,9 +1439,6 @@ jobs:
           NEXT_PUBLIC_KORTIX_VERSION: ${{ needs.detect-changes.outputs.version }}
           NEXT_PUBLIC_KORTIX_COMMIT: ${{ github.sha }}
           NEXT_OUTPUT: standalone
-      - name: Set up Docker Buildx
-        # Layers come from the registry cache-from/cache-to on the build step.
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Check out the aws-env action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1006,49 +1446,68 @@ jobs:
           path: .aws-env
           sparse-checkout: .github/actions
           persist-credentials: false
-      - name: Read credentials from AWS Secrets Manager
-        uses: ./.aws-env/.github/actions/aws-env
+      - name: Log in to ECR (dev images, base image cache, layer cache)
+        # See build-api: one ECR login, no Docker Hub request in this job.
+        uses: ./.aws-env/.github/actions/docker-hub-cache
         with:
-          keys: |
-            DOCKERHUB_USERNAME
-            DOCKERHUB_TOKEN
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+          require-login: 'true'
+      - name: Set up Docker Buildx
+        # Layers come from the ECR layer cache (BUILD_CACHE) on the build step.
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          username: ${{ env.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
-          password: ${{ env.DOCKERHUB_TOKEN || secrets.DOCKERHUB_TOKEN }}
+          driver-opts: image=${{ env.DOCKER_HUB }}/moby/buildkit:buildx-stable-1
+      - name: Carry earlier builds' static chunks
+        # A tab opened before this deploy still requests its own build's
+        # hashed chunks; without them its next lazy import fails with
+        # "Failed to load chunk". `:dev` is the build that serves now (it moves
+        # only after verify-web-dev), `:dev-latest` the last one built (a
+        # cancelled run can leave it unserved). Each carries its own earlier
+        # builds, so the image holds the newest 5 builds (~20 MB each). Both
+        # come from ECR; the first ECR build finds neither and carries nothing.
+        run: |
+          set -euo pipefail
+          images=()
+          seen=""
+          for ref in "$DEV_IMAGES/frontend:dev" "$DEV_IMAGES/frontend:dev-latest"; do
+            digest="$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest.Digest}}' 2>/dev/null || true)"
+            if [ -n "$digest" ] && [[ "$seen" != *"$digest"* ]]; then
+              images+=("$ref"); seen="$seen $digest"
+            fi
+          done
+          bash infra/scripts/carry-web-static.sh apps/web/.next/static 5 "${images[@]}"
       - name: Build and push (amd64)
-        # Single-arch amd64 for dev (see the API build for the full rationale).
+        # Single-arch amd64 for dev, layer cache in our ECR (see the API build
+        # for the full rationale).
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: apps/web/Dockerfile
           platforms: linux/amd64
+          build-args: |
+            DOCKER_HUB=${{ env.DOCKER_HUB }}
           push: true
-          cache-from: type=registry,ref=kortix/kortix-frontend:dev-buildcache
-          cache-to: type=registry,ref=kortix/kortix-frontend:dev-buildcache,mode=max
+          cache-from: ${{ env.BUILD_CACHE && format('type=registry,ref={0}/frontend:dev', env.BUILD_CACHE) || '' }}
+          cache-to: ${{ env.BUILD_CACHE && format('type=registry,ref={0}/frontend:dev,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true', env.BUILD_CACHE) || '' }}
+          # :dev-<sha8> is pushed by this build, like the API's. A retag that
+          # read :dev-latest back from Docker Hub 5 s after the push got the
+          # previous run's image (2026-11-03: dev-68fd3646 served 01:19 build
+          # output of d34d3283, and verify timed out on the commit). ECR only:
+          # docker-hub-copy-frontend copies both tags to Docker Hub.
           tags: |
-            kortix/kortix-frontend:dev-latest
-      - name: Retag :dev-latest → :dev-<sha8>
-        id: tag
-        run: |
-          set -euo pipefail
-          SHA8="${GITHUB_SHA::8}"
-          docker buildx imagetools create \
-            --tag "kortix/kortix-frontend:dev-${SHA8}" \
-            "kortix/kortix-frontend:dev-latest"
-          echo "image=kortix/kortix-frontend:dev-${SHA8}" >> "$GITHUB_OUTPUT"
-          echo "Pushed kortix/kortix-frontend:dev-${SHA8} + :dev-latest"
+            ${{ env.DEV_IMAGES }}/frontend:dev-latest
+            ${{ env.DEV_IMAGES }}/frontend:dev-${{ needs.detect-changes.outputs.sha8 }}
 
   deploy-web-ecs:
     name: Deploy frontend to dev (ECS Fargate)
-    needs: [detect-changes, build-frontend, terraform-dev-api, terraform-dev]
+    needs: [detect-changes, build-frontend, terraform-dev-api, terraform-dev, typecheck-deploy-tree]
     # Same soft dependency as deploy-api-ecs: environments/dev-web-us-east-2 owns the web
     # ALB, WAF association, and task roles this image runs behind, and
-    # environments/dev-us-east-2 must have converged before it.
+    # environments/dev-eu-central-1 must have converged before it.
     if: >-
       ${{ always()
         && needs.detect-changes.outputs.frontend == 'true'
         && needs.build-frontend.result == 'success'
+        && needs.typecheck-deploy-tree.result == 'success'
         && (needs.terraform-dev-api.result == 'success' || needs.terraform-dev-api.result == 'skipped')
         && (needs.terraform-dev.result == 'success' || needs.terraform-dev.result == 'skipped') }}
     runs-on: ${{ vars.CI_RUNNER_M || 'ubuntu-24.04' }}
@@ -1061,6 +1520,10 @@ jobs:
       ROLE: arn:aws:iam::935064898258:role/kortix-gha-ecs-deploy
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Refuse a commit older than dev serves
+        uses: ./.github/actions/refuse-older-commit
+        with:
+          allow-older: ${{ inputs.allow_older }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
       - name: Configure AWS credentials (OIDC)
@@ -1117,6 +1580,10 @@ jobs:
       ROLE: arn:aws:iam::935064898258:role/kortix-gha-ecs-deploy
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Refuse a commit older than dev serves
+        uses: ./.github/actions/refuse-older-commit
+        with:
+          allow-older: ${{ inputs.allow_older }}
       - name: Check out the aws-env action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1212,7 +1679,9 @@ jobs:
           echo "::error::Canonical Dev ECS verification failed for ${EXPECTED_COMMIT}."
           exit 1
 
-  # ── Move the self-host `:dev` channel tag onto the image that just built ────
+  # ── Move the `:dev` tag onto the verified image ────────────────────────────
+  # ECR (build-frontend carries the static files of `:dev` into the next
+  # build) and Docker Hub, as promote-dev-channel-api does.
   promote-dev-channel-frontend:
     name: Move :dev → this build (frontend)
     needs: [detect-changes, build-frontend, verify-web-dev]
@@ -1229,8 +1698,9 @@ jobs:
       contents: read
       packages: read
       id-token: write # OIDC -> AWS Secrets Manager (.github/actions/aws-env)
+    env:
+      IMAGE: ${{ needs.build-frontend.outputs.image }}
     steps:
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Check out the aws-env action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1244,18 +1714,72 @@ jobs:
           keys: |
             DOCKERHUB_USERNAME
             DOCKERHUB_TOKEN
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+      - name: Refuse a commit older than dev serves
+        uses: ./.aws-env/.github/actions/refuse-older-commit
         with:
-          username: ${{ env.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
-          password: ${{ env.DOCKERHUB_TOKEN || secrets.DOCKERHUB_TOKEN }}
-      - name: Re-tag kortix/kortix-frontend:dev-${{ github.sha }} → :dev
+          allow-older: ${{ inputs.allow_older }}
+      - name: Log in to ECR (the dev image)
+        uses: ./.aws-env/.github/actions/docker-hub-cache
+        with:
+          require-login: 'true'
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.DOCKER_HUB }}/moby/buildkit:buildx-stable-1
+      - name: Move ${{ env.DEV_IMAGES }}/frontend:dev → this build (ECR)
         run: |
           set -euo pipefail
-          SHA8="${GITHUB_SHA::8}"
-          docker buildx imagetools create \
-            --tag kortix/kortix-frontend:dev \
-            "kortix/kortix-frontend:dev-${SHA8}"
-          echo "✓ kortix/kortix-frontend:dev → dev-${SHA8}"
+          docker buildx imagetools create --tag "$DEV_IMAGES/frontend:dev" "$IMAGE"
+          echo "✓ $DEV_IMAGES/frontend:dev → $IMAGE"
+      - name: Move kortix/kortix-frontend:dev → this build (Docker Hub, never blocks)
+        continue-on-error: true
+        uses: ./.aws-env/.github/actions/docker-hub-copy
+        with:
+          source: ${{ env.IMAGE }}
+          tags: kortix/kortix-frontend:dev
+
+  # ── Copy the frontend image to Docker Hub for self-hosters (never blocks) ───
+  docker-hub-copy-frontend:
+    name: Copy frontend image to Docker Hub (never blocks)
+    needs: [detect-changes, build-frontend]
+    if: needs.build-frontend.result == 'success'
+    continue-on-error: true
+    runs-on: ${{ vars.CI_RUNNER_S || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # OIDC -> AWS Secrets Manager and ECR
+    steps:
+      - name: Check out the aws-env action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .aws-env
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Read credentials from AWS Secrets Manager
+        uses: ./.aws-env/.github/actions/aws-env
+        with:
+          keys: |
+            DOCKERHUB_USERNAME
+            DOCKERHUB_TOKEN
+      - name: Refuse a commit older than dev serves
+        uses: ./.aws-env/.github/actions/refuse-older-commit
+        with:
+          allow-older: ${{ inputs.allow_older }}
+      - name: Log in to ECR (the dev image)
+        uses: ./.aws-env/.github/actions/docker-hub-cache
+        with:
+          require-login: 'true'
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.DOCKER_HUB }}/moby/buildkit:buildx-stable-1
+      - name: Copy to kortix/kortix-frontend:dev-${{ needs.detect-changes.outputs.sha8 }} and :dev-latest
+        uses: ./.aws-env/.github/actions/docker-hub-copy
+        with:
+          source: ${{ needs.build-frontend.outputs.image }}
+          tags: |
+            kortix/kortix-frontend:dev-${{ needs.detect-changes.outputs.sha8 }}
+            kortix/kortix-frontend:dev-latest
 
   # NOTE (gap, out of scope for this PR): kortix/kortix-sandbox is NOT built or
   # pushed by ANY pipeline — dev, staging, or prod. It only exists as a LOCAL
@@ -1366,7 +1890,9 @@ jobs:
     name: Publish dev-latest prerelease
     needs: [detect-changes, build-cli]
     if: needs.detect-changes.outputs.cli == 'true' && needs.build-cli.result == 'success'
-    runs-on: ${{ vars.CI_RUNNER_M_2204 || 'ubuntu-22.04' }}
+    # GitHub-hosted: this job pulls hundreds of MB of build artifacts from
+    # GitHub's storage, which a sandbox runner pulled at ~0.4 MB/s.
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
@@ -1376,6 +1902,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - name: Refuse a commit older than dev serves
+        uses: ./.github/actions/refuse-older-commit
+        with:
+          allow-older: ${{ inputs.allow_older }}
 
       - name: Download CLI artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

@@ -6,13 +6,13 @@
 import type { SessionStartResult } from '@kortix/api-contract';
 import { sessionSandboxes } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
-import { type SandboxStatus, getProvider } from '../../platform/providers';
-import { type SandboxProviderName } from '../../config';
+import { type SandboxProvider, type SandboxStatus, tryGetProvider } from '../../platform/providers';
 import { db } from '../../shared/db';
 import { claimRetiredSandboxRow, isRetiredSandboxRow } from '../../platform/services/retired-sandbox-row';
 import { sandboxCallbackUnreachableReason } from '../lib/sessions';
 import { idleRetiredBoxRemoved } from '../reaping/idle-volume-retire';
 import { inspectSandboxRuntime } from '../runtime-inspection';
+import { onRemovedProvider, retireRemovedProviderRow } from '../session-lifecycle/removed-provider-row';
 import { createStartCallLog, withStartEnvelope, type StartCallLog } from '../session-lifecycle/start-envelope';
 import type {
   OpenSessionArgs,
@@ -27,11 +27,12 @@ import {
 } from './session-open-provision';
 import {
   judgeBootBudget,
-  observeOpenCodeReadiness,
+  observeRuntimeReadiness,
   stampUnreachableDiagnostics,
 } from './session-open-readiness';
 import { openNotRunningBox, openRemovedBox, syncRecoveredRunningRow } from './session-open-recovery';
 import { enforceAdmission, enforceRuntimeGuarantee } from './session-open-guarantee';
+import { holdBelowRuntimeFloor } from './runtime-floor';
 import {
   keepStoppedRefusesWake,
   liveStopClaimAtMs,
@@ -47,7 +48,7 @@ import {
 /**
  * THE authoritative session-open path — the single call the dashboard uses to
  * bring a session's runtime up. Idempotent: provisions a missing sandbox,
- * resumes a hibernated/idle one, and resolves the canonical OpenCode pin once the
+ * resumes a hibernated/idle one, and resolves the canonical runtime session pin once the
  * box is reachable. Returns ONE readiness payload the client polls until `ready`.
  */
 export async function openSession(args: OpenSessionArgs): Promise<SessionStartResult> {
@@ -58,7 +59,7 @@ export async function openSession(args: OpenSessionArgs): Promise<SessionStartRe
   const result = await runOpenSession(args, log);
   // A RETIRED model pin is repaired here, at the open — not only when the box
   // is provisioned. A resumed box never rebuilds its env, so the model baked
-  // into OpenCode's config at its ORIGINAL provision outlives every later
+  // into the runtime's config at its ORIGINAL provision outlives every later
   // lineup rotation and every turn on it dies. See
   // `lib/session-model-repair.ts` for the measurement.
   //
@@ -135,6 +136,13 @@ async function runOpenSession(
           )
           .limit(1);
 
+  // A row on a provider this deployment no longer runs (Daytona, E2B) has no
+  // live box. It becomes a retired row, which the branch below claims for a
+  // fresh box on the default provider. `row` may be absent from here on, as it
+  // may be from the read above: a concurrent open that claimed the row leaves
+  // none, and the no-row path below allocates.
+  if (row && onRemovedProvider(row)) row = (await retireRemovedProviderRow(row)) as typeof row;
+
   // A retired row (a restored session) has no box: waking is a fresh box from
   // the session branch. The claim is an atomic delete of the retired row, so
   // of concurrent polls exactly one allocates; the rest report provisioning.
@@ -161,7 +169,7 @@ async function runOpenSession(
       agent_name: visible.row.agentName ?? 'default',
       retriable: true,
       sandbox: null,
-      opencode_session_id: null,
+      runtime_session_id: null,
       reason: 'retired_row_wake',
     };
   }
@@ -203,7 +211,7 @@ async function runOpenSession(
       agent_name: visible.row.agentName ?? 'default',
       retriable: true,
       sandbox: null,
-      opencode_session_id: null,
+      runtime_session_id: null,
       reason: 'runtime_stopping',
     };
   }
@@ -240,7 +248,7 @@ async function runOpenSession(
   const observed = await observeProviderStatus(args, log, establishedRow, stoppedProviderStatus);
   const { provider, providerStatus } = observed;
 
-  const removed = await openRemovedBox(args, log, establishedRow, provider, providerStatus);
+  const removed = await openRemovedBox(args, log, establishedRow, providerStatus);
   if (removed) return removed;
 
   const notRunning = await openNotRunningBox(args, log, establishedRow, provider, providerStatus);
@@ -256,14 +264,14 @@ function keptStoppedAnswer(agentName: string | null): SessionStartResult {
     agent_name: agentName ?? 'default',
     retriable: false,
     sandbox: null,
-    opencode_session_id: null,
+    runtime_session_id: null,
     failure: null,
   };
 }
 
 /**
  * The provider-running tail of the open: sync the recovering row, stage the
- * OpenCode readiness, then judge the boot budget, the runtime guarantee and
+ * runtime readiness, then judge the boot budget, the runtime guarantee and
  * admission, in the original order, returning the first answer served.
  */
 async function stageRunningOpen(
@@ -274,8 +282,21 @@ async function stageRunningOpen(
   const synced = await syncRecoveredRunningRow(args, row);
   if ('stage' in synced) return synced;
 
-  const readiness = await observeOpenCodeReadiness(args, log, synced.row, synced.runningExternalId);
+  const readiness = await observeRuntimeReadiness(args, log, synced.row, synced.runningExternalId);
   await stampUnreachableDiagnostics(synced.row, readiness.ensured, synced.runningExternalId);
+
+  // A box below the runtime floor is held until it runs the current daemon, or
+  // refused (runtime-floor-policy.ts). Before every other check: none of them
+  // may read an old daemon's routes, and no serving answer may hand over a box
+  // that restarts onto its new daemon.
+  const held = await holdBelowRuntimeFloor(
+    args,
+    synced.row,
+    synced.runningExternalId,
+    readiness.capabilities,
+    readiness.booting,
+  );
+  if (held) return held;
 
   const parked = await judgeBootBudget(
     args,
@@ -312,7 +333,7 @@ async function stageRunningOpen(
     agent_name: args.visible.row.agentName ?? 'default',
     retriable: readiness.booting,
     sandbox: serializeSandboxRow(synced.row),
-    opencode_session_id: readiness.ensured.pin,
+    runtime_session_id: readiness.ensured.pin,
     runtime_url: sessionRuntimeUrlPath(synced.runningExternalId),
     reason: readiness.ensured.reason,
     ...(readiness.capabilities ? { capabilities: readiness.capabilities } : {}),
@@ -325,19 +346,21 @@ async function observeProviderStatus(
   log: StartCallLog,
   row: OpenSessionRowWithExternalId,
   stoppedProviderStatus: SandboxStatus | null,
-): Promise<{ provider: ReturnType<typeof getProvider>; providerStatus: SandboxStatus }> {
+): Promise<{ provider: SandboxProvider | null; providerStatus: SandboxStatus }> {
   const { loaded } = args;
   // Active + external_id. The provider may have idle-auto-stopped the box while
   // the row still reads 'active' (the row lies until the next health probe), so
   // confirm with a lightweight provider status check and wake it in place if
-  // needed. We deliberately do NOT do the heavy daemon round-trip (OpenCode pin
+  // needed. We deliberately do NOT do the heavy daemon round-trip (runtime pin
   // resolve) here — that would block this endpoint for ~8s on a still-booting box
-  // and it's polled every second. OpenCode readiness is the client health poll's
+  // and it's polled every second. Runtime readiness is the client health poll's
   // job; the canonical-pin hook resolves the root once the box reports healthy.
-  const provider = getProvider(row.provider as SandboxProviderName);
+  // A provider this deployment cannot construct (no API key) cannot be asked:
+  // `unknown`, never a throw out of /start.
+  const provider = tryGetProvider(row.provider);
   let providerStatus: SandboxStatus;
   try {
-    providerStatus = stoppedProviderStatus ?? (await provider.getStatus(row.externalId));
+    providerStatus = stoppedProviderStatus ?? (provider ? await provider.getStatus(row.externalId) : 'unknown');
   } catch {
     providerStatus = 'unknown';
   }

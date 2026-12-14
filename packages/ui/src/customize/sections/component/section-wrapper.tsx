@@ -25,13 +25,6 @@ type Props = {
    */
   fill?: boolean;
   /**
-   * Exposes the scrollable ancestor div (the one carrying `overflow-y-auto`)
-   * to callers that need to virtualize a list against it — e.g.
-   * `MarketplaceBrowser`'s `@tanstack/react-virtual` grid — without coupling
-   * to this component's internal class names.
-   */
-  scrollContainerRef?: React.Ref<HTMLDivElement>;
-  /**
    * Floating open/collapse control at the top-left of this section. Opt-in —
    * the project shell no longer mounts a mobile sheet opener, so pages that
    * sit under this wrapper without their own header toggle need this. Default
@@ -67,7 +60,7 @@ function SectionSidebarToggle() {
         onClick={sidebar.toggleSidebar}
         onPointerEnter={sidebar.state === 'collapsed' ? sidebar.peekEnter : undefined}
         onPointerLeave={sidebar.state === 'collapsed' ? sidebar.peekLeave : undefined}
-        className="hover:bg-sidebar-accent hover:text-sidebar-foreground absolute top-2 left-2 z-20 shrink-0 cursor-pointer items-center justify-center rounded-md transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.96]"
+        className="hover:bg-sidebar-accent hover:text-sidebar-foreground absolute top-2 left-2 z-20 shrink-0 cursor-pointer items-center justify-center transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.96]"
       >
         <PanelLeft className="cn-rtl-flip size-4" />
       </Button>
@@ -89,7 +82,6 @@ const CustomizeSectionWrapper = ({
   docs,
   className,
   fill,
-  scrollContainerRef,
   showSidebarToggleButton = false,
 }: Props) => {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
@@ -102,7 +94,7 @@ const CustomizeSectionWrapper = ({
     docs || action ? (
       <>
         {docs ? (
-          <Button variant="transparent" className="m-0 p-0" asChild>
+          <Button variant="ghost" className="m-0 p-0" asChild>
             <Link href={docs} target="_blank" rel="noopener noreferrer">
               {tI18nComplete.raw('textba24f124cec0')}
             </Link>
@@ -122,14 +114,14 @@ const CustomizeSectionWrapper = ({
         {showSidebarToggleButton ? <SectionSidebarToggle /> : null}
         <header
           className={cn(
-            'border-border/60 shrink-0 border-b px-4 py-2',
+            'border-border shrink-0 border-b px-4 py-2',
             // Clear the absolute toggle so the title does not sit under it.
             showToggle && 'pl-12',
           )}
         >
           {heading}
         </header>
-        <div ref={scrollContainerRef} className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden">
+        <div className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden">
           {children}
         </div>
       </div>
@@ -139,7 +131,7 @@ const CustomizeSectionWrapper = ({
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       {showSidebarToggleButton ? <SectionSidebarToggle /> : null}
-      <div ref={scrollContainerRef} className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto">
         {/* `max-w-2xl` is the settings panel's content column — the same
             container every tab in `features/workspace/settings/tabs/` uses, and
             the width the design system prescribes ("Container: mx-auto w-full

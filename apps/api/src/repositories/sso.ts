@@ -13,7 +13,7 @@ import { isUuid } from '../shared/validate';
 import { db } from '../shared/db';
 import { nonSsoIdentitySql, ssoProviderIdOf } from '../shared/auth-identity';
 import { selfHostOperatorAllowlist } from '../shared/self-host-operator';
-import { accountGroupNameRow, ssoGroupByNameRow } from '../iam/group-read';
+import { groupRow, ssoGroupByNameRow } from '../iam/group-read';
 import { invalidateIamCacheForAccount } from '../iam/cache-invalidation';
 
 export type SsoProvider = {
@@ -47,8 +47,8 @@ export type SsoGroupMapping = {
 // ─── Provider ─────────────────────────────────────────────────────────────
 
 /**
- * A personal account: its id is its owner's auth user id
- * (`bootstrapPersonalAccount`).
+ * A legacy personal account: its id is its owner's auth user id. Sign-up
+ * created one until Workspaces D3 (2026-11-05); new accounts never match.
  */
 export async function isPersonalAccount(accountId: string): Promise<boolean> {
   if (!isUuid(accountId)) return false;
@@ -173,7 +173,17 @@ export async function setSsoDomainVerified(accountId: string, verified: boolean)
   // (`authorize`, `sso_required`): drop their cached verdicts now, not after
   // the cache TTL. Break-glass depends on this.
   await invalidateIamCacheForAccount(accountId);
+  if (row) await followSsoEnforcement(row);
   return row ?? null;
+}
+
+/**
+ * Enforcement on refuses every credential of a member outside the IdP, a
+ * session credential included: the boxes that hold the project folder follow now.
+ */
+async function followSsoEnforcement(row: SsoProvider): Promise<void> {
+  if (!row.enforceSso || !isSsoDomainVerified(row)) return;
+  await import('../drives/service').then(({ followAccessChange }) => followAccessChange({ accountId: row.accountId }));
 }
 
 /**
@@ -261,6 +271,7 @@ export async function upsertSsoProvider(args: {
       .returning();
     // enforce_sso, the domain or the IdP may have changed: see setSsoDomainVerified.
     await invalidateIamCacheForAccount(args.accountId);
+    await followSsoEnforcement(row);
     return row;
   }
   const [row] = await db
@@ -322,7 +333,7 @@ export async function createSsoGroupMapping(args: {
 }): Promise<SsoGroupMapping | null> {
   // Verify group belongs to the account first — guard against pointing
   // a mapping at a group from a different tenant.
-  const [grp] = await accountGroupNameRow(args.accountId, args.groupId);
+  const [grp] = await groupRow(args.accountId, args.groupId);
   if (!grp) return null;
 
   const [row] = await db

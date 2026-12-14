@@ -1,9 +1,15 @@
 'use client';
 
 /**
- * The account hub's body — everything to the right of the settings sidebar at
- * `/accounts/<id>`: the section catalog's panes, their drill-downs, and the
- * mutations each one owns.
+ * The account panes of Workspace settings — People, Billing, Branding, API
+ * keys, and the account halves of General and Git repo — with their
+ * drill-downs and the mutations each one owns. `ProjectAdminDashboard` mounts
+ * it inside `EmbeddedAccountHubProvider`, which names the account (the
+ * workspace's) and the section. Workspaces ux.md section 4.
+ *
+ * History below: this was the account hub's body, the full-screen modal over
+ * a page (`?accountId=`). The modal is now only a router for old links
+ * (`account-hub-router.tsx`).
  *
  * **One body, two mounts.** This used to BE `features/accounts/hub/account-hub-content.tsx`.
  * It moved here on 2026-09-08 so the same component can render in two places:
@@ -21,7 +27,7 @@
  */
 
 import { useTranslations } from '@/i18n/use-translations';
-import { invalidatePermissionProbes, qk } from '@kortix/sdk/react';
+import { invalidatePermissionProbes, qk, useWorkspace } from '@kortix/sdk/react';
 import {
   ArrowSquareOutIcon as ExternalLink,
   GithubLogoIcon as Github,
@@ -34,36 +40,32 @@ import {
   ClockIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useUiRouter } from '@kortix/ui/providers/ui-provider';
-import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { useUiRouter, useUiSearchParams } from '@kortix/ui/providers/ui-provider';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ConnectingScreen } from '@/components/dashboard/connecting-screen';
 import { AccessHelp } from '@/components/iam/access-help';
-import { AccessProjectsTab } from '@/components/iam/access-projects-tab';
+import { WorkspaceAccessRequests } from '@/components/iam/workspace-access-requests';
+import { GrantRequestsSection } from '@kortix/ui/access';
+import { WorkspaceAccessSection } from '@/features/workspace/settings/workspace-access-section';
 import { AddGitHubAccountDialog } from '@kortix/ui/access/iam/add-github-account-dialog';
-import { ApiKeysSection } from '@/components/iam/api-keys-card';
+import { WorkspaceKeysSection } from '@kortix/ui/customize/settings/tabs/workspace-keys';
 import { AuditTab } from '@/components/iam/audit-tab';
 import { AuditWebhooksCard } from '@/components/iam/audit-webhooks-card';
 import { EnterpriseUpsell } from '@/components/iam/enterprise-upsell';
 import { GroupsTab } from '@/components/iam/groups-tab';
-import { IdentityIntro } from '@/components/iam/identity-intro';
-import { KeyRulesCard } from '@/components/iam/key-rules-card';
 import { ManagedGitNotice } from '@kortix/ui/access/iam/managed-git-notice';
 import { MemberAccessPanel } from '@/components/iam/member-access-panel';
-import { MfaRequiredCard } from '@/components/iam/mfa-required-card';
-import { SessionOversightCard } from '@kortix/ui/access/iam/session-oversight-card';
-import { AutomationsPauseCard } from '@/components/iam/automations-pause-card';
 import { OAuthAppsCard } from '@/components/iam/oauth-apps-card';
 import { RolesTab } from '@/components/iam/roles-tab';
 import { ScimCard } from '@/components/iam/scim-card';
-import { AccountSessionsPanel, SessionControlsCard } from '@/components/iam/session-controls-card';
 import { SsoCard } from '@/components/iam/sso-card';
 import { Badge } from '@kortix/ui/badge';
 import { Button } from '@kortix/ui/button';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
 import { EntityAvatar } from '@kortix/ui/entity-avatar';
 import Hint from '@kortix/ui/hint';
-import { InfoBanner } from '@kortix/ui/info-banner';
+import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertMedia as BannerAlertMedia } from '@kortix/ui/alert';
 import { InlineMeta } from '@kortix/ui/inline-meta';
 import { Input } from '@kortix/ui/input';
 import {
@@ -72,9 +74,9 @@ import {
   InputGroupSearchIcon,
   InputGroupSearchInput,
 } from '@kortix/ui/input-group';
-import { Label } from '@kortix/ui/label';
 import Loading from '@kortix/ui/loading';
-import { SettingsRowGroup } from '@kortix/ui/settings-row';
+import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
+import { SETTINGS_ROW_GROUP_CLASS, SettingsEmpty, SettingsRowGroup } from '@kortix/ui/settings-row';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@kortix/ui/select';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { errorToast, infoToast, successToast, warningToast } from '@kortix/ui/toast';
@@ -86,12 +88,10 @@ import { GlobalUpgradeModal } from '@/features/billing/global-upgrade-modal';
 import { useBrandingScope } from '@kortix/ui/internal/branding/branding-provider';
 import { Close } from '@kortix/ui/icons';
 import { Plus } from '@kortix/ui/internal/icons/plus';
-import { EmptyState } from '@kortix/ui/empty-state';
 import { ErrorState } from '@kortix/ui/error-state';
 import { useAuth } from '@/features/providers/auth-provider';
 import { ScimSetupWizard, SsoSetupWizard } from '@/features/sso-setup/setup-wizard';
 import {
-  ACCESS_ROW_CLASS,
   type AccessDialogPrincipal,
   type KebabItem,
   type RoleValue,
@@ -103,6 +103,9 @@ import {
   useAccountRoles,
 } from '@kortix/ui/access/access/index';
 import { AccessDialog } from '@kortix/ui/access';
+import { InvitePeopleDialog } from '@kortix/ui/access/access/invite-people-dialog';
+import { WorkspaceRoleDialog } from '@kortix/ui/access/access/workspace-role-dialog';
+import { memberWorkspaceRole } from '@kortix/ui/workspace/settings/use-leave-workspace';
 import { useAccountState } from '@kortix/ui/internal/billing/index';
 import { useSignedOutRedirect } from '@/lib/auth/use-signed-out-redirect';
 import { forgetPushedEntry, hubTarget, openAccountPanel } from '@kortix/ui/internal/stores/account-panel-store';
@@ -112,6 +115,7 @@ import {
   type AccountInvitation,
   type AccountMember,
   type AccountRole,
+  type WorkspaceRole,
   cancelAccountInvite,
   deleteGitHubInstallation,
   leaveAccount,
@@ -119,7 +123,6 @@ import {
   listGitHubInstallations,
   removeAccountMember,
   resendAccountInvite,
-  updateAccountName,
 } from '@kortix/sdk';
 import {
   MagnifyingGlassIcon as Search,
@@ -129,6 +132,7 @@ import {
 import { useAccountPanelId, useHubSearchParams } from '@kortix/ui/internal/account-hub/account-hub-location';
 import { AccountPane, AccountPaneSkeleton } from './account-pane';
 import { MemberTableHead, MemberTableRow, ROLE_TONE, memberHandle, type RoleTone } from './member-table';
+import { WorkspaceAgentRows } from './workspace-agent-rows';
 import { type AccountSection, localizedAccountPaneMeta, paneWidth } from '@kortix/ui/internal/account-hub/sections';
 import { useAccountDetail } from '@kortix/ui/internal/account-hub/use-account-detail';
 import { useAccountHubSection } from '@kortix/ui/internal/account-hub/use-account-hub-access';
@@ -161,9 +165,21 @@ async function copyInviteLink(url: string, copiedMessage: string, fallbackMessag
   }
 }
 
-export function AccountHubContent() {
+export function AccountHubContent({
+  companion = false,
+  title: titleOverride,
+  workspaceId,
+}: {
+  /** Drawn under a project pane in the same section: no title, no account name. */
+  companion?: boolean;
+  /** The section label, when the pane stands alone in a section a project pane would lead. */
+  title?: string;
+  /** The workspace whose Settings panel shows this pane. API keys mint keys bound to it. */
+  workspaceId?: string;
+} = {}) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const tAutomations = useTranslations('automationsPause');
+  const tSettings = useTranslations('workspaces.settings');
+  const tCosts = useTranslations('billing.costs');
   // `?accountId=` and the hub's own params, both off the URL the modal writes
   // onto the page it floats over. See `account-hub-location.tsx`.
   const accountId = useAccountPanelId();
@@ -185,7 +201,6 @@ export function AccountHubContent() {
     canReadPolicies,
     canReadAudit,
     canWriteAccount,
-    canDeleteAccount,
     canInviteMember,
     canRemoveMember,
     canUpdateMember,
@@ -238,13 +253,39 @@ export function AccountHubContent() {
   // the pane that opened it, so leaving the pane closes it.
   const hubSheet = useAccountHubSheet();
   const closeHubSheet = hubSheet.close;
+  const inviteOpenedRef = useRef(false);
+  const openInviteRef = useRef<((target: AccountDetail) => void) | null>(null);
+  const [inviteDialogTarget, setInviteDialogTarget] = useState<AccountDetail | null>(null);
+  // The page's own query (`?invite=1`), not the hub's mapped params.
+  const pageSearchParams = useUiSearchParams();
+  // The workspace's own name for the invite title; the account name is the
+  // fallback (they are kept equal on a 1:1 workspace).
+  const workspaceName = useWorkspace(workspaceId).data?.name;
   useEffect(() => {
     closeHubSheet();
+    setInviteDialogTarget(null);
+    inviteOpenedRef.current = false;
   }, [accountId, activeSection, closeHubSheet]);
+  // `?invite=1` (the workspace menu's and the palette's "Invite people")
+  // opens the invite form once Members has loaded. Declared after the effect
+  // above, so the form opens after a section change closed the sheet.
+  const wantsInvite = activeSection === 'members' && pageSearchParams?.get('invite') === '1';
+  const inviteTarget = accountQuery.data;
+  useEffect(() => {
+    if (!wantsInvite) {
+      inviteOpenedRef.current = false;
+      return;
+    }
+    if (inviteOpenedRef.current || !canInviteMember || !inviteTarget || !openInviteRef.current) return;
+    inviteOpenedRef.current = true;
+    openInviteRef.current(inviteTarget);
+    // `accountId` and `activeSection`: re-run after the effect above closed the sheet.
+  }, [wantsInvite, canInviteMember, inviteTarget, accountId, activeSection]);
 
   if (authLoading || !user) {
     return <ConnectingScreen overrideStage="auth" hideWorkspacePicker />;
   }
+
 
   const account = accountQuery.data;
   const members = membersQuery.data ?? [];
@@ -264,9 +305,22 @@ export function AccountHubContent() {
   // no `PANE_META` entry at all, for the same reason).
   const paneMeta =
     (activeSection === 'members' && selectedAccessMemberId) ||
-    (activeSection === 'identity' && activeSetup)
+    (activeSection === 'identity' && activeSetup) ||
+    // The audit log draws its own header: Export sits beside its title.
+    (activeSection === 'audit' && canReadAudit && auditEnabled)
       ? undefined
-      : localizedAccountPaneMeta(tI18nComplete)[activeSection];
+      : activeSection === 'roles'
+          ? { title: tSettings('sections.roles'), description: tSettings('rolesDescription') }
+          : activeSection === 'tokens'
+            ? { title: tSettings('sections.apiKeys'), description: tSettings('apiKeysDescription') }
+          : activeSection === 'transactions'
+            ? { title: localizedAccountPaneMeta(tI18nComplete).transactions?.title ?? '', description: undefined }
+          : activeSection === 'billing'
+            ? {
+                title: localizedAccountPaneMeta(tI18nComplete).billing?.title ?? '',
+                description: tCosts('planDescriptionAll'),
+              }
+          : localizedAccountPaneMeta(tI18nComplete)[activeSection];
   // `project` / `group` / `member` carry the open detail entity onto the URL
   // (`?tab=groups&group=<id>`) — omit one (or pass null) to drop the param,
   // e.g. switching tabs or backing out to the list. Every other tab switch
@@ -286,38 +340,51 @@ export function AccountHubContent() {
     );
   };
 
-  const openInvite = (target: AccountDetail) =>
-    hubSheet.open({
-      title: tI18nComplete.raw('text8693768c7e08'),
-      body: (
-        <AccessDialog
-          open
-          onOpenChange={(next) => {
-            if (!next) hubSheet.close();
-          }}
-          accountId={target.account_id}
-          accountName={target.name}
-          scope={{ kind: 'account' }}
-          mode={{ kind: 'grant' }}
-          rbacEnabled={rbacEnabled}
-          canManageRoles={canManageRoles}
-          onDone={() => {
-            // Membership, roles and invites all move verdicts; the probes are
-            // cached 5 minutes. Same set `MembersCard` busts after a change.
-            void invalidatePermissionProbes(queryClient, { accountId: target.account_id });
-            for (const key of ['account-members', 'account-invites', 'account']) {
-              void queryClient.invalidateQueries({ queryKey: [key, target.account_id] });
-            }
-          }}
-        />
-      ),
-    });
+  const invalidateAfterInvite = (accountIdToBust: string) => {
+    void invalidatePermissionProbes(queryClient, { accountId: accountIdToBust });
+    for (const key of ['account-members', 'account-invites', 'account']) {
+      void queryClient.invalidateQueries({ queryKey: [key, accountIdToBust] });
+    }
+  };
+  // Invites open as a centered modal, the same shell as the session and
+  // space invite dialogs, not in the hub's split sheet.
+  const openInvite = (target: AccountDetail) => setInviteDialogTarget(target);
+  const closeInvite = (next: boolean) => {
+    if (!next) setInviteDialogTarget(null);
+  };
+  const inviteDialog = !inviteDialogTarget ? null : workspaceId && inviteDialogTarget.project_count <= 1 ? (
+    // One workspace, one role: "Invite people to {workspace}" (finding 19).
+    <InvitePeopleDialog
+      open
+      onOpenChange={closeInvite}
+      workspaceId={workspaceId}
+      workspaceName={workspaceName ?? inviteDialogTarget.name}
+      canGrantAdmin={canUpdateMember}
+      onDone={() => invalidateAfterInvite(inviteDialogTarget.account_id)}
+    />
+  ) : (
+    // A legacy account that still holds several workspaces keeps the
+    // per-workspace grant form until the split runs.
+    <AccessDialog
+      open
+      onOpenChange={closeInvite}
+      accountId={inviteDialogTarget.account_id}
+      accountName={inviteDialogTarget.name}
+      scope={{ kind: 'account' }}
+      mode={{ kind: 'grant' }}
+      rbacEnabled={rbacEnabled}
+      canManageRoles={canManageRoles}
+      onDone={() => invalidateAfterInvite(inviteDialogTarget.account_id)}
+    />
+  );
+
+  openInviteRef.current = openInvite;
 
   return (
     <AccountPane
-      back={{ to: hubTarget(null), label: tI18nComplete.raw('text68d8e728a8ad') }}
-      title={paneMeta?.title}
-      description={paneMeta?.description}
+      companion={companion}
+      title={companion ? undefined : (titleOverride ?? paneMeta?.title)}
+      description={companion || titleOverride ? undefined : paneMeta?.description}
       /* A wizard is a full-width surface wherever it renders — it was a
          `width="full"` page of its own before it became a pane. */
       width={activeSetup && activeSection === 'identity' ? 'full' : paneWidth(activeSection)}
@@ -328,7 +395,7 @@ export function AccountHubContent() {
           title={tI18nComplete.raw('text25eea22ea61b')}
           description={(accountQuery.error as Error).message}
           action={
-            <Button variant="outline" size="sm" onClick={() => accountQuery.refetch()}>
+            <Button variant="outline" onClick={() => accountQuery.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -355,7 +422,7 @@ export function AccountHubContent() {
                   // it from `window.location` rather than from a hard-coded
                   // path is also what keeps the person on the page they opened
                   // the hub over.
-                  returnUrl={typeof window !== 'undefined' ? window.location.href : '/projects'}
+                  returnUrl={typeof window !== 'undefined' ? window.location.href : '/workspaces'}
                   isActive
                 />
                 {/* The plan picker's subscribe button starts checkout, and the
@@ -369,7 +436,7 @@ export function AccountHubContent() {
 
           {activeSection === 'transactions' && sectionVisible.transactions ? (
             <BillingAccountProvider accountId={account.account_id}>
-              <TransactionsTab />
+              <TransactionsTab workspaceId={workspaceId} accountId={account.account_id} />
             </BillingAccountProvider>
           ) : null}
 
@@ -391,7 +458,31 @@ export function AccountHubContent() {
                 onOpenGroup={(groupId) => navigate('groups', { group: groupId })}
               />
             ) : (
+              <>
+              {workspaceId ? (
+                <GrantRequestsSection
+                  className="mb-8"
+                  workspaceId={workspaceId}
+                  currentUserId={user.id}
+                  personEmail={(userId) => members.find((member) => member.user_id === userId)?.email}
+                  highlightId={pageSearchParams?.get('request')}
+                />
+              ) : null}
+              {workspaceId && account.project_count <= 1 ? (
+                <div className="mb-8">
+                  <WorkspaceAccessRequests
+                    workspaceId={workspaceId}
+                    canManage={canInviteMember}
+                    onDecided={() => {
+                      for (const key of ['account-members', 'account-invites']) {
+                        void queryClient.invalidateQueries({ queryKey: [key, account.account_id] });
+                      }
+                    }}
+                  />
+                </div>
+              ) : null}
               <MembersCard
+                workspaceId={account.project_count <= 1 ? workspaceId : undefined}
                 account={account}
                 members={members}
                 isLoading={membersQuery.isLoading}
@@ -412,12 +503,28 @@ export function AccountHubContent() {
                 onSelectMember={(id) => navigate('members', { member: id })}
                 onInvite={() => openInvite(account)}
               />
+              </>
             )
+          ) : null}
+
+          {/* A legacy account that still holds several workspaces
+              (split_pending): access is granted per workspace until the split
+              runs, so its per-workspace grants stay under the one roster. */}
+          {activeSection === 'members' && sectionVisible.members && !selectedAccessMemberId && account.project_count > 1 ? (
+            <div className="mt-10">
+              <WorkspaceAccessSection
+                accountId={account.account_id}
+                selectedProjectId={selectedAccessProjectId}
+                onSelectProject={(id) => navigate('members', { project: id })}
+                rbacEnabled={rbacEnabled}
+                canManageRoles={canManageRoles}
+              />
+            </div>
           ) : null}
 
           {activeSection === 'groups' && sectionVisible.groups ? (
             entitlementsLoading ? (
-              <Skeleton className="h-64 w-full rounded-md" />
+              <Skeleton className="h-64 w-full rounded-lg" />
             ) : (
               <GroupsTab
                 accountId={account.account_id}
@@ -436,21 +543,11 @@ export function AccountHubContent() {
             )
           ) : null}
 
-          {activeSection === 'access-projects' ? (
-            <AccessProjectsTab
-              accountId={account.account_id}
-              selectedProjectId={selectedAccessProjectId}
-              onSelectProject={(id) => navigate('access-projects', { project: id })}
-              rbacEnabled={rbacEnabled}
-              canManageRoles={canManageRoles}
-            />
-          ) : null}
-
           {activeSection === 'help' ? <AccessHelp accountId={account.account_id} /> : null}
 
           {activeSection === 'roles' && sectionVisible.roles ? (
             entitlementsLoading ? (
-              <Skeleton className="h-64 w-full rounded-md" />
+              <Skeleton className="h-64 w-full rounded-lg" />
             ) : (
               <RolesTab
                 accountId={account.account_id}
@@ -463,9 +560,13 @@ export function AccountHubContent() {
           {activeSection === 'audit' && canReadAudit ? (
             <div className="space-y-10">
               {entitlementsLoading ? (
-                <Skeleton className="h-64 w-full rounded-md" />
+                <Skeleton className="h-64 w-full rounded-lg" />
               ) : auditEnabled ? (
-                <AuditTab accountId={account.account_id} />
+                <AuditTab
+                  accountId={account.account_id}
+                  title={localizedAccountPaneMeta(tI18nComplete).audit?.title ?? ''}
+                  description={localizedAccountPaneMeta(tI18nComplete).audit?.description}
+                />
               ) : (
                 <EnterpriseUpsell feature="audit" accountId={account.account_id} />
               )}
@@ -492,23 +593,21 @@ export function AccountHubContent() {
             </div>
           ) : null}
 
-          {/* Tokens — the machine-access surface, and ONLY that since
-              2026-08-18: service account tokens first, the rules that govern
-              them second. A person's own API keys are not account
-              configuration and left for `/settings/tokens`
-              (`packages/ui/src/customize/settings/tabs/tokens-tab.tsx`);
-              `ApiKeysSection` carries the one line that points there. Both
-              components carry their own section headers, so the pane header
-              above is the only other chrome. */}
+          {/* API keys — ONE list of every key of the workspace (design.md
+              §3.2 C4b): a key acts as you, an agent or a bot, chosen on
+              "New key". Every member sees and manages their own keys; agent
+              and bot keys need `token.create`, which the list reports
+              (`can_manage_principals`). A person's personal keys (bound to no
+              workspace) stay in Preferences › Personal keys. */}
           {activeSection === 'tokens' && sectionVisible.tokens ? (
             <div className="space-y-10">
-              <ApiKeysSection accountId={account.account_id} canManage={canCreateToken === true} />
-              {/* OAuth apps — "Sign in with Kortix" clients. A client secret
-                  is a credential the account issues to a machine, so it
-                  sits with the other machine credentials and under the same
-                  `token.*` permissions. */}
-              <OAuthAppsCard accountId={account.account_id} canManage={canCreateToken === true} />
-              <KeyRulesCard accountId={account.account_id} canManage={canWriteAccount} />
+              <WorkspaceKeysSection workspaceId={workspaceId ?? account.account_id} accountId={account.account_id} heading={false} />
+              {canCreateToken === true ? (
+                // OAuth apps — "Sign in with Kortix" clients. A client secret
+                // is a credential the workspace issues to a machine, so it
+                // sits with the keys, under the same `token.*` permissions.
+                <OAuthAppsCard accountId={account.account_id} canManage />
+              ) : null}
             </div>
           ) : null}
 
@@ -533,14 +632,11 @@ export function AccountHubContent() {
           ) : null}
 
           {activeSection === 'identity' && canWriteAccount && !activeSetup ? (
-            <div className="space-y-3">
+            <div className="space-y-10">
               {entitlementsLoading ? (
-                <Skeleton className="h-40 w-full rounded-md" />
+                <Skeleton className="h-40 w-full rounded-lg" />
               ) : enterpriseIdentityEnabled ? (
                 <>
-                  {/* Onboarding copy only — self-hides once either surface
-                      is configured (see IdentityIntro). */}
-                  <IdentityIntro accountId={account.account_id} />
                   <SsoCard accountId={account.account_id} canManage={canWriteAccount} />
                   <ScimCard accountId={account.account_id} canManage={canWriteAccount} />
                 </>
@@ -550,13 +646,13 @@ export function AccountHubContent() {
             </div>
           ) : null}
 
-          {/* Branding — Enterprise. The pane exists for anyone with
-              account.write (rail rule); the entitlement decides whether it
-              is the editor or the upsell, mirroring the server's 402 on the
-              write routes. */}
-          {activeSection === 'branding' && canWriteAccount ? (
+          {/* Branding — Enterprise, self-host only. The pane exists for
+              anyone with account.write off the Kortix cloud (rail rule); the
+              entitlement decides whether it is the editor or the upsell,
+              mirroring the server's 402 on the write routes. */}
+          {activeSection === 'branding' && sectionVisible.branding ? (
             entitlementsLoading ? (
-              <Skeleton className="h-64 w-full rounded-md" />
+              <Skeleton className="h-64 w-full rounded-lg" />
             ) : brandingEnabled ? (
               <BrandingTab accountId={account.account_id} canManage={canWriteAccount} />
             ) : (
@@ -564,56 +660,10 @@ export function AccountHubContent() {
             )
           ) : null}
 
-          {activeSection === 'settings' && canWriteAccount ? (
-            <div className="space-y-10">
-              <SettingsGroup title={tI18nComplete.raw('textc910d474dcd7')}>
-                <GeneralCard
-                  account={account}
-                  queryClient={queryClient}
-                  canWrite={canWriteAccount}
-                />
-              </SettingsGroup>
-
-              {/* MFA and the session policy are one decision — how hard it
-                  is to hold a session here — so they share one bordered
-                  group. The "Advanced" disclosure that used to hide session
-                  lifetime + idle timeout is gone: as full cards they were
-                  genuinely too much, as two rows they cost two lines. See
-                  `components/iam/session-controls-card.tsx`. */}
-              <SettingsGroup
-                title={tI18nComplete.raw('text8f6fb4eb7f42')}
-                description={tI18nComplete.raw('textf9d52abc1fb8')}
-              >
-                <SettingsRowGroup>
-                  <MfaRequiredCard accountId={account.account_id} canManage={canWriteAccount} />
-                  <SessionControlsCard accountId={account.account_id} canManage={canWriteAccount} />
-                  {/* Who may open whose work. Owner-only toggle; the row
-                      reads `can_change` from the API and explains itself to
-                      everyone else. See `session-oversight-card.tsx`. */}
-                  <SessionOversightCard accountId={account.account_id} />
-                </SettingsRowGroup>
-                <AccountSessionsPanel accountId={account.account_id} canManage={canWriteAccount} />
-              </SettingsGroup>
-
-              {/* Pause all automations (KRTX-1721): one switch for every
-                  project's schedules, reminders, webhooks, app events and
-                  monitors. See `automations-pause-card.tsx`. */}
-              <SettingsGroup title={tAutomations('groupTitle')} description={tAutomations('groupDescription')}>
-                <SettingsRowGroup>
-                  <AutomationsPauseCard accountId={account.account_id} />
-                </SettingsRowGroup>
-              </SettingsGroup>
-
-              {canDeleteAccount ? (
-                <SettingsGroup title={tI18nComplete.raw('textfd8b8dae4421')}>
-                  <DangerZoneCard />
-                </SettingsGroup>
-              ) : null}
-            </div>
-          ) : null}
           {/* section-panes:end — source tests slice the panes up to here. */}
         </div>
       ) : null}
+      {inviteDialog}
     </AccountPane>
   );
 
@@ -675,57 +725,56 @@ function GitHubConnectionCard({
   const installUrl = installationsQuery.data?.install_url ?? null;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-0.5">
+    // A heading on the keyline, then one shared card: every connection is a
+    // row of the card, not a card of its own.
+    <section className="space-y-3">
+      <SettingsSubsectionHeader
+        title={
           <span className="flex items-center gap-1">
-            <p className="text-foreground text-sm font-medium">
-              {tI18nComplete.raw('texte95944e1c3c8')}
-            </p>
+            {tI18nComplete.raw('texte95944e1c3c8')}
             <Hint label={tI18nComplete.raw('text01c8d0fbaec6')}>
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
                 aria-label={tI18nComplete.raw('text83ce6bad47b6')}
-                className="text-muted-foreground hover:text-foreground size-5"
+                className="text-muted-foreground hover:text-foreground"
               >
-                <Info className="size-3.5" />
+                <Info />
               </Button>
             </Hint>
           </span>
-          <p className="text-muted-foreground text-xs">{tI18nComplete.raw('text5122d0f1db23')}</p>
-        </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          className="gap-1.5"
-          disabled={!canManage}
-          onClick={() => setAddOpen(true)}
-          title={canManage ? undefined : tI18nComplete.raw('text89a0e2d1b569')}
-        >
-          <Plus className="size-3.5" />
-          {tI18nComplete.raw('textee7ee5830f09')}
-        </Button>
-      </div>
+        }
+        description={tI18nComplete.raw('text5122d0f1db23')}
+        action={
+          <Button
+            type="button"
+            variant="secondary"
+            className="gap-1.5"
+            disabled={!canManage}
+            onClick={() => setAddOpen(true)}
+            title={canManage ? undefined : tI18nComplete.raw('text89a0e2d1b569')}
+          >
+            <Plus />
+            {tI18nComplete.raw('textee7ee5830f09')}
+          </Button>
+        }
+      />
 
       {installationsQuery.isLoading ? (
-        <div className="space-y-2">
-          <Skeleton className="h-[58px] w-full rounded-md" />
-        </div>
+        <Skeleton className="h-15 w-full rounded-xl" />
       ) : installationsQuery.isError ? (
-        <InfoBanner tone="warning" icon={Github} title={tI18nComplete.raw('textd3a118da5b46')}>
+        <BannerAlert variant="warning" ><BannerAlertMedia><Github /></BannerAlertMedia><BannerAlertTitle>{tI18nComplete.raw('textd3a118da5b46')}</BannerAlertTitle><BannerAlertDescription>
           {(installationsQuery.error as Error).message}
-        </InfoBanner>
+        </BannerAlertDescription></BannerAlert>
       ) : installations.length === 0 ? (
         // Quiet contained empty state — the toolbar above already carries the
         // single "Connect GitHub" CTA.
-        <div className="border-border text-muted-foreground rounded-md border border-dashed px-4 py-8 text-center text-sm">
-          {tI18nComplete.raw('text053689bf661f')}
-        </div>
+        <SettingsRowGroup>
+          <p className="text-muted-foreground px-4 py-3 text-sm">{tI18nComplete.raw('text053689bf661f')}</p>
+        </SettingsRowGroup>
       ) : (
-        <ul className="space-y-2">
+        <ul className={SETTINGS_ROW_GROUP_CLASS}>
           {installations.map((installation) => {
             const contents = installation.permissions?.contents;
             const contentsPermission =
@@ -742,7 +791,7 @@ function GitHubConnectionCard({
             return (
               <li
                 key={installationId || installation.owner_login || 'github'}
-                className={ACCESS_ROW_CLASS}
+                className="flex items-center gap-3 px-4 py-3"
               >
                 <EntityAvatar icon={Github} size="md" />
                 <div className="min-w-0 flex-1">
@@ -764,7 +813,7 @@ function GitHubConnectionCard({
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {installation.installation_url ? (
-                    <Button asChild variant="ghost" size="sm" className="gap-1.5">
+                    <Button asChild variant="ghost" className="gap-1.5">
                       <a
                         href={installation.installation_url}
                         target="_blank"
@@ -779,7 +828,6 @@ function GitHubConnectionCard({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
                       className="gap-1.5"
                       onClick={() =>
                         setDisconnectTarget({
@@ -830,142 +878,14 @@ function GitHubConnectionCard({
         }}
         isPending={disconnectMutation.isPending}
       />
-    </div>
-  );
-}
-
-// ============================== SETTINGS ==============================
-
-/**
- * Visual grouping for the Settings tab: a `Label` heading with an optional
- * one-line description over the group's panels — same dialect as the
- * customize settings view.
- */
-function SettingsGroup({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="space-y-4">
-      <div className="space-y-1">
-        <Label>{title}</Label>
-        {description ? <p className="text-muted-foreground text-xs">{description}</p> : null}
-      </div>
-      <div className="space-y-3">{children}</div>
     </section>
-  );
-}
-
-function GeneralCard({
-  account,
-  queryClient,
-  canWrite,
-}: {
-  account: AccountDetail;
-  queryClient: ReturnType<typeof useQueryClient>;
-  canWrite: boolean;
-}) {
-  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const [name, setName] = useState(account.name);
-
-  useEffect(() => {
-    setName(account.name);
-  }, [account.name]);
-
-  const renameMutation = useMutation({
-    mutationFn: (next: string) => updateAccountName(account.account_id, next),
-    onSuccess: (updated) => {
-      successToast(tI18nComplete.raw('textfb38fa39668b'));
-      queryClient.setQueryData(['account', account.account_id], updated);
-      // The account LIST renders this name in every switcher. `scope()` is
-      // the prefix that reaches the signed-in user's list slot from inside a
-      // mutation callback, which has no user id in hand.
-      queryClient.invalidateQueries({ queryKey: qk.accounts.scope() });
-    },
-    onError: (err: Error) => errorToast(err.message || tI18nComplete.raw('textf8b3ddaa27a4')),
-  });
-
-  const trimmed = name.trim();
-  const canSubmit = canWrite && trimmed.length > 0 && trimmed !== account.name;
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!canSubmit) return;
-    renameMutation.mutate(trimmed);
-  }
-
-  return (
-    <form onSubmit={handleSubmit} className="bg-popover rounded-md border">
-      <div className="space-y-1.5 px-4 py-5">
-        <Label htmlFor="account-name">{tI18nComplete.raw('texta704d8d4a818')}</Label>
-        <Input
-          id="account-name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          disabled={!canWrite || renameMutation.isPending}
-          maxLength={120}
-          className="max-w-md"
-          title={canWrite ? undefined : tI18nComplete.raw('textc7184af7d9c9')}
-        />
-        {!canWrite ? (
-          <p className="text-muted-foreground text-xs">{tI18nComplete.raw('textc7184af7d9c9')}</p>
-        ) : null}
-      </div>
-
-      <div className="border-border flex items-center justify-between border-t px-4 py-3">
-        <p className="text-muted-foreground text-xs">
-          {tI18nComplete.raw('textd70b9e24bca2')} {formatDate(account.created_at)}
-        </p>
-        <Button
-          type="submit"
-          size="sm"
-          disabled={!canSubmit || renameMutation.isPending}
-          className="gap-1.5"
-        >
-          {renameMutation.isPending ? <Loading className="size-4 shrink-0" /> : null}
-          {tI18nComplete.raw('text1509f561f241')}
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-function DangerZoneCard() {
-  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  return (
-    <div className="bg-popover rounded-md border px-4 py-3">
-      <div className="flex items-center justify-between gap-4">
-        <div className="min-w-0">
-          <p className="text-foreground text-sm font-medium">
-            {tI18nComplete.raw('texta2e20a335700')}
-          </p>
-          <p className="text-muted-foreground mt-0.5 text-xs">
-            {tI18nComplete.raw('textdc32ee18ad99')}
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled
-          title={tI18nComplete.raw('text4f7d64017689')}
-          className="shrink-0"
-        >
-          {tI18nComplete.raw('text4f7d64017689')}
-        </Button>
-      </div>
-    </div>
   );
 }
 
 // ============================== MEMBERS ==============================
 
-type MemberFilter = 'all' | AccountRole | 'invited';
-const MEMBER_FILTERS: readonly MemberFilter[] = ['all', 'owner', 'admin', 'member', 'invited'];
+type MemberFilter = 'all' | AccountRole | 'invited' | 'agents';
+const MEMBER_FILTERS: readonly MemberFilter[] = ['all', 'owner', 'admin', 'member', 'agents', 'invited'];
 /** "Owner" / "Admin" / "Member" — the short role names. */
 const ACCOUNT_ROLE_KEY: Record<AccountRole, string> = {
   owner: 'text4b1b8aa3608a',
@@ -989,6 +909,7 @@ function roleTone(value: RoleValue): RoleTone {
 // and its "Change role" confirm, and the `MEMBER_ROW` class copy.
 
 function MembersCard({
+  workspaceId,
   account,
   members,
   isLoading,
@@ -1009,6 +930,9 @@ function MembersCard({
   onSelectMember,
   onInvite,
 }: {
+  /** Set for a 1:1 workspace: one ladder role per person, changed through
+   *  `PATCH /v1/workspaces/:id/members/:userId`. */
+  workspaceId?: string;
   account: AccountDetail;
   members: AccountMember[];
   isLoading: boolean;
@@ -1042,6 +966,7 @@ function MembersCard({
   onInvite: () => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tWorkspaceRoles = useTranslations('workspaces.roles');
   // Set rather than scalar so multiple per-row mutations (remove + role
   // change on different rows) can fly in parallel without their spinners
   // hopping between rows. Helpers below add/remove on mutate/settle.
@@ -1098,6 +1023,11 @@ function MembersCard({
   });
   const roleValueFor = (member: AccountMember): RoleValue =>
     roleEditor.roleValueFor(member.user_id, member.account_role);
+  // The one ladder role (owner > admin > manager > member) the API serves on
+  // every member row. A custom role keeps its name.
+  const ladderRole = (member: AccountMember) => memberWorkspaceRole(member);
+  const [roleTarget, setRoleTarget] = useState<{ userId: string; label: string; role: WorkspaceRole } | null>(null);
+  const viewerIsOwner = members.some((m) => m.user_id === currentUserId && m.account_role === 'owner');
 
   const sorted = useMemo(() => {
     const rank: Record<AccountRole, number> = { owner: 0, admin: 1, member: 2 };
@@ -1113,7 +1043,7 @@ function MembersCard({
     const byRole =
       roleFilter === 'all'
         ? filtered
-        : roleFilter === 'invited'
+        : roleFilter === 'invited' || roleFilter === 'agents'
           ? []
           : filtered.filter((m) => m.account_role === roleFilter);
     return [...byRole].sort((a, b) => {
@@ -1301,23 +1231,37 @@ function MembersCard({
     value.kind === 'builtin' && value.role in ACCOUNT_ROLE_KEY
       ? tI18nComplete.raw(ACCOUNT_ROLE_KEY[value.role as AccountRole])
       : roleValueLabel('account', value, rolesQuery.data, tI18nComplete);
+  const tAgentRole = useTranslations('agentRole');
   const filterLabel: Record<MemberFilter, string> = {
     all: tI18nComplete.raw('texta52ace420f21'),
     owner: tI18nComplete.raw(ACCOUNT_ROLE_KEY.owner),
     admin: tI18nComplete.raw(ACCOUNT_ROLE_KEY.admin),
     member: tI18nComplete.raw(ACCOUNT_ROLE_KEY.member),
     invited: tI18nComplete.raw('text63b17becd812'),
+    agents: tAgentRole('filterAgents'),
   };
 
   return (
     <div className="space-y-3">
+      {workspaceId ? (
+        <WorkspaceRoleDialog
+          workspaceId={workspaceId}
+          target={roleTarget}
+          onOpenChange={(open) => {
+            if (!open) setRoleTarget(null);
+          }}
+          viewerIsOwner={viewerIsOwner}
+          canGrantAdmin={canUpdateRole}
+          onDone={() => invalidateMembers()}
+        />
+      ) : null}
       {isError ? (
         <ErrorState
           size="sm"
           title={tI18nComplete.raw('texte0447514873e')}
           description={error?.message}
           action={
-            <Button variant="outline" size="sm" onClick={onRetry}>
+            <Button variant="outline" onClick={onRetry}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -1327,7 +1271,7 @@ function MembersCard({
       {isLoading ? (
         <div className="space-y-1">
           {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-11 w-full rounded-lg" />
+            <Skeleton key={i} className="h-11 w-full rounded-xl" />
           ))}
         </div>
       ) : null}
@@ -1337,13 +1281,12 @@ function MembersCard({
           {/* The toolbar: search, a role filter, and Invite pushed right.
               Search filters invites and members alike. */}
           <div className="flex items-center gap-2">
-            {/* h-8 like the select and Invite beside it. */}
+            {/* One height across the row: search, role filter and Invite are all h-9. */}
             <InputGroupSearch className="w-full max-w-90">
               <InputGroupSearchIcon className="left-2.5">
                 <Search className="size-4" />
               </InputGroupSearchIcon>
               <InputGroupSearchInput
-                size="xs"
                 className="pl-8 text-sm"
                 placeholder={tI18nComplete.raw('text6497fc6f8400')}
                 value={search}
@@ -1365,7 +1308,7 @@ function MembersCard({
             </Select>
             <div className="ml-auto flex shrink-0 items-center gap-3">
             {canInvite ? (
-              <Button size="sm" className="shrink-0 gap-1.5" onClick={onInvite}>
+              <Button variant="secondary" className="shrink-0 gap-1.5" onClick={onInvite}>
                 <Plus className="size-3.5" />
                 {tI18nComplete.raw('text1fd9ae1607aa')}
               </Button>
@@ -1419,12 +1362,7 @@ function MembersCard({
           ) : null}
 
           {members.length === 0 ? (
-            <EmptyState
-              icon={Users}
-              size="sm"
-              title={tI18nComplete.raw('text669a52e9230b')}
-              description={tI18nComplete.raw('text9233263288f5')}
-            />
+            <SettingsEmpty>{tI18nComplete.raw('text669a52e9230b')}</SettingsEmpty>
           ) : (
             // `-ml-9`: the select gutter hangs outside the content edge.
             <div role="table" aria-label={tI18nComplete.raw('text1044a4c056d0')} className="-ml-2 sm:-ml-9">
@@ -1458,11 +1396,13 @@ function MembersCard({
                       label: tI18nComplete.raw('texta514a684676a'),
                       icon: <PencilSimple className="size-3.5" />,
                       onSelect: () =>
-                        roleEditor.openEdit({
-                          userId: member.user_id,
-                          label,
-                          accountRole: member.account_role,
-                        }),
+                        workspaceId && roleValueFor(member).kind === 'builtin'
+                          ? setRoleTarget({ userId: member.user_id, label, role: ladderRole(member) })
+                          : roleEditor.openEdit({
+                              userId: member.user_id,
+                              label,
+                              accountRole: member.account_role,
+                            }),
                     });
                   }
                   if (canReadMembers || isSelf) {
@@ -1537,13 +1477,32 @@ function MembersCard({
                           ) : null}
                         </>
                       }
-                      role={shortRoleLabel(roleValueFor(member))}
-                      roleTone={roleTone(roleValueFor(member))}
+                      role={
+                        workspaceId && roleValueFor(member).kind === 'builtin'
+                          ? tWorkspaceRoles(`${ladderRole(member)}.label`)
+                          : shortRoleLabel(roleValueFor(member))
+                      }
+                      roleTone={
+                        workspaceId && roleValueFor(member).kind === 'builtin'
+                          ? ROLE_TONE[ladderRole(member)]
+                          : roleTone(roleValueFor(member))
+                      }
                       kebab={kebab}
                       kebabLabel={tI18nComplete('text33da220b1a34', { value0: label })}
                     />
                   );
                 })}
+                {/* The agents, beside the people: the same role column. */}
+                {workspaceId && (roleFilter === 'all' || roleFilter === 'agents') ? (
+                  <WorkspaceAgentRows
+                    accountId={account.account_id}
+                    workspaceId={workspaceId}
+                    search={search}
+                    canManage={canUpdateRole}
+                    rbacEnabled={rbacEnabled}
+                    roles={rolesQuery.data}
+                  />
+                ) : null}
                 {showInvites ? (
                   <PendingInvitesSection
                     accountId={account.account_id}
@@ -1555,7 +1514,7 @@ function MembersCard({
             </div>
           )}
 
-          {members.length > 0 && sorted.length === 0 && roleFilter !== 'invited' ? (
+          {members.length > 0 && sorted.length === 0 && roleFilter !== 'invited' && roleFilter !== 'agents' ? (
             <p className="text-muted-foreground px-3 py-6 text-center text-xs">
               {tI18nComplete.raw('text4caa18882dc4')}
               {search.trim()}”.

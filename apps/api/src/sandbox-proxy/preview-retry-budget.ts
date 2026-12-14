@@ -3,7 +3,7 @@ import { classifyRuntimeRequest } from './runtime-request';
 
 // Total wall-clock budget for the preview proxy's auto-wake retry loop. Must
 // stay under the AWS ALB's 60s idle timeout: when every attempt hangs (a cold or
-// errored sandbox whose Daytona upstream never answers) the proxy has to return
+// errored sandbox whose upstream never answers) the proxy has to return
 // its own friendly portUnreachable page BEFORE the load balancer severs the idle
 // connection — otherwise the browser gets the LB/CDN's bare 502 (Cloudflare's
 // branded error page) instead. 50s leaves ~10s of headroom.
@@ -17,9 +17,22 @@ export const PROXY_ATTEMPT_TIMEOUT_MS = 15_000;
 // progressive for a genuinely cold-booting port. The last attempt ends inside
 // the budget and one delay can follow it, so the budget, the attempt floor and
 // the longest delay together must stay under the ALB idle cut.
-export const PROXY_RETRY_DELAYS_MS = [250, 1_000, 3_000] as const;
+const retryDelaysMs: number[] = [250, 1_000, 3_000];
 
-// OpenCode's synchronous send-message endpoint: the daemon holds the response
+/** The proxy's inter-attempt delays. `__setProxyRetryDelaysForTests` swaps the backing array. */
+export const PROXY_RETRY_DELAYS_MS: readonly number[] = retryDelaysMs;
+
+/** Test-only: swap the inter-attempt delays (pass 1–10 ms) so a give-up test does not sleep the real 4.25 s. */
+export function __setProxyRetryDelaysForTests(delays: readonly number[]): void {
+  retryDelaysMs.splice(0, retryDelaysMs.length, ...delays);
+}
+
+/** Test-only: restore the production delays. */
+export function __resetProxyRetryDelaysForTests(): void {
+  __setProxyRetryDelaysForTests([250, 1_000, 3_000]);
+}
+
+// The box's synchronous send-message endpoint: the daemon holds the response
 // open until the ENTIRE reasoning + tool-call turn finishes, then emits headers
 // + body together — there is no early flush. (`prompt_async` is the sibling
 // endpoint that returns immediately and streams progress over the

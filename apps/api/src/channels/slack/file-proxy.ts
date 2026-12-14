@@ -4,11 +4,15 @@
  * never holds it. Backs the in-sandbox `slack download` + `slack send --file`
  * once the token is pulled from the box (KORTIX-206 Phase C2).
  */
-import { dbChannelOwnership, gateChannelRead, type ChannelOwnership } from '../../connectors/channel-read-scope';
+import { gateChannelRead } from '../../connectors/channel-read-scope';
+import type { SlackReadDeps } from '../../connectors/slack-visibility';
+import { dbSlackReadDeps } from '../../connectors/slack-visibility-db';
 import { DOWNLOAD_TOO_LARGE, readCapped } from '../core/download';
 import { loadSlackTokenForProject } from '../install-store';
 import { getFileInfo } from '../slack-api';
 import { logger } from '../../lib/logger';
+import { normalizeJsonObject } from '../../shared/json';
+import { base64UploadHead, checkUploadType } from '../../shared/upload-type-policy';
 
 const SLACK_API = 'https://slack.com/api';
 // Only ever attach the bot token to Slack's FILE-serving hosts — `url` is
@@ -85,14 +89,16 @@ async function fetchSlackFile(url: string, token: string): Promise<{ ok: true; r
 
 /**
  * Fetch a Slack-hosted file with the project's bot token. SSRF-guarded, and
- * confined like a `file_info` read: one workspace token serves every project
- * connected to that workspace, so the file must be shared in a conversation
- * this project may read (connectors/channel-read-scope.ts).
+ * confined like a `file_info` read (connectors/slack-visibility.ts): only the
+ * Kortix workspace holding the Slack workspace downloads, and a file shared
+ * only in private conversations needs the person in one of them.
  */
 export async function downloadSlackFile(
   projectId: string,
   url: string,
-  ownership: ChannelOwnership = dbChannelOwnership,
+  /** The Kortix user the download is for: a file shared only in private conversations needs them in one. */
+  userId: string | null = null,
+  slack: SlackReadDeps = dbSlackReadDeps,
 ): Promise<{ ok: true; body: Uint8Array; contentType: string } | FileProxyError> {
   let parsed: URL;
   try {
@@ -108,15 +114,19 @@ export async function downloadSlackFile(
     return { ok: false, error: 'url must be a Slack file URL (url_private or url_private_download)', status: 400 };
   }
   const token = await loadSlackTokenForProject(projectId);
-  if (!token) return { ok: false, error: 'Slack not connected for this project', status: 404 };
+  if (!token) return { ok: false, error: 'Slack not connected for this workspace', status: 404 };
 
+  // The link first: a Kortix workspace that does not hold the Slack workspace
+  // learns nothing from Slack, not even whether the file exists.
+  const gate = await gateChannelRead(
+    { projectId, userId, platform: 'slack', actionPath: 'file_info', args: { file: fileId }, risk: 'read' },
+    undefined,
+    slack,
+  );
+  if (gate.refusal) return { ok: false, error: gate.refusal.message, status: 403 };
   const info = await getFileInfo(token, fileId);
   if (!info.ok) return { ok: false, error: `Slack file ${fileId}: ${info.error ?? 'not found'}`, status: 404 };
-  const gate = await gateChannelRead(
-    { projectId, platform: 'slack', actionPath: 'file_info', args: { file: fileId }, risk: 'read' },
-    ownership,
-  );
-  const answer = gate.refusal ? { refusal: gate.refusal } : await gate.answer(info);
+  const answer = await gate.answer(info);
   if ('refusal' in answer) return { ok: false, error: answer.refusal.message, status: 403 };
 
   const dl = await fetchSlackFile(parsed.href, token);
@@ -142,40 +152,100 @@ export async function downloadSlackFile(
   return { ok: true, body, contentType: dl.res.headers.get('content-type') ?? 'application/octet-stream' };
 }
 
-/** Upload a file to Slack (the 3-step external-upload flow), token server-side. */
-export async function uploadSlackFile(
-  projectId: string,
-  args: { channel: string; filename: string; contentBase64: string; comment?: string; threadTs?: string },
-): Promise<{ ok: true; files: unknown } | FileProxyError> {
-  if (!args.channel || !args.filename || !args.contentBase64) {
-    return { ok: false, error: 'channel, filename and content_base64 are required', status: 400 };
+/** At most this many files in one upload post. */
+const MAX_UPLOAD_FILES = 10;
+/** Decoded bytes of one upload post: four 20 MiB files, the factory Done reply's ceiling. */
+const MAX_UPLOAD_BYTES = 80 * 1024 * 1024;
+
+interface SlackUploadFile {
+  filename: string;
+  contentBase64: string;
+  /** Shown above the file in Slack; the filename when absent. */
+  title?: string;
+}
+
+type UploadError = { ok: false; error: string; status: 400 | 404 | 413 | 415 | 502; code?: string };
+
+/**
+ * The files of an upload body: `files: [{ filename, content_base64, title? }]`
+ * (1 to MAX_UPLOAD_FILES), else the single-file body `filename` + `content_base64`.
+ * Checked before any Slack call.
+ */
+export function readUploadFiles(body: Record<string, unknown>): { ok: true; files: SlackUploadFile[] } | UploadError {
+  const entries = body.files === undefined ? [body] : body.files;
+  if (!Array.isArray(entries) || entries.length === 0 || entries.length > MAX_UPLOAD_FILES) {
+    return { ok: false, error: `files must hold 1 to ${MAX_UPLOAD_FILES} files`, status: 400 };
   }
-  const token = await loadSlackTokenForProject(projectId);
-  if (!token) return { ok: false, error: 'Slack not connected for this project', status: 404 };
+  const files: SlackUploadFile[] = [];
+  let bytes = 0;
+  for (const entry of entries.map(normalizeJsonObject)) {
+    const filename = typeof entry.filename === 'string' ? entry.filename : '';
+    const content = entry.content_base64 ?? entry.contentBase64;
+    const contentBase64 = typeof content === 'string' ? content : '';
+    if (!filename || !contentBase64) {
+      return { ok: false, error: 'every file needs filename and content_base64', status: 400 };
+    }
+    bytes += Buffer.byteLength(contentBase64, 'base64');
+    files.push({ filename, contentBase64, ...(typeof entry.title === 'string' && entry.title ? { title: entry.title } : {}) });
+  }
+  if (bytes > MAX_UPLOAD_BYTES) {
+    return { ok: false, error: `the files are larger than ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB in total`, status: 413 };
+  }
+  // The shared upload type policy, before any Slack call.
+  for (const { filename, contentBase64 } of files) {
+    const typed = checkUploadType({ surface: 'channel_post', filename, head: base64UploadHead(contentBase64) });
+    if (!typed.ok) return { ok: false, error: typed.message, status: 415, code: typed.code };
+  }
+  return { ok: true, files };
+}
 
-  const bytes = Buffer.from(args.contentBase64, 'base64');
-
-  // 1. Reserve an upload URL (form-encoded — Slack's API for this method).
+/** Steps 1 and 2 of Slack's external upload for one file: reserve a URL, send the bytes. */
+async function sendSlackFileBytes(
+  token: string,
+  file: SlackUploadFile,
+): Promise<{ ok: true; posted: { id: string; title: string } } | UploadError> {
+  const bytes = Buffer.from(file.contentBase64, 'base64');
+  // Form-encoded: Slack's API for this method.
   const reserve = (await fetch(`${SLACK_API}/files.getUploadURLExternal`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ filename: args.filename, length: String(bytes.length) }),
+    body: new URLSearchParams({ filename: file.filename, length: String(bytes.length) }),
     signal: AbortSignal.timeout(15_000),
   }).then((r) => r.json())) as { ok?: boolean; error?: string; upload_url?: string; file_id?: string };
   if (!reserve.ok || !reserve.upload_url || !reserve.file_id) {
     return { ok: false, error: reserve.error ?? 'getUploadURLExternal failed', status: 502 };
   }
-
-  // 2. PUT the bytes to the reserved URL (no token — it's pre-signed).
+  // The reserved URL is pre-signed: no token.
   const put = await fetch(reserve.upload_url, { method: 'POST', body: bytes, signal: AbortSignal.timeout(60_000) });
   if (!put.ok) return { ok: false, error: `upload failed: HTTP ${put.status}`, status: 502 };
+  return { ok: true, posted: { id: reserve.file_id, title: file.title ?? file.filename } };
+}
 
-  // 3. Finalize → posts the file into the channel/thread.
+/**
+ * Post files to Slack as ONE message, token server-side: each file is reserved
+ * and uploaded, then one `files.completeUploadExternal` posts them all, in
+ * order, with their titles and `comment` as the message text.
+ */
+export async function uploadSlackFiles(
+  projectId: string,
+  args: { channel: string; files: SlackUploadFile[]; comment?: string; threadTs?: string },
+): Promise<{ ok: true; files: unknown } | UploadError> {
+  if (!args.channel) return { ok: false, error: 'channel is required', status: 400 };
+  const token = await loadSlackTokenForProject(projectId);
+  if (!token) return { ok: false, error: 'Slack not connected for this workspace', status: 404 };
+
+  const sent = await Promise.all(args.files.map((file) => sendSlackFileBytes(token, file)));
+  const posted: Array<{ id: string; title: string }> = [];
+  for (const result of sent) {
+    if (!result.ok) return result;
+    posted.push(result.posted);
+  }
+
   const complete = (await fetch(`${SLACK_API}/files.completeUploadExternal`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      files: [{ id: reserve.file_id, title: args.filename }],
+      files: posted,
       channel_id: args.channel,
       ...(args.comment ? { initial_comment: args.comment } : {}),
       ...(args.threadTs ? { thread_ts: args.threadTs } : {}),

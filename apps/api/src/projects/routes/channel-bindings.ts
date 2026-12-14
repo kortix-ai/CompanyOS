@@ -29,7 +29,6 @@ import { withTimeout } from "../../shared/with-timeout";
 import {
   isModelServableForAccount,
 } from "../../llm-gateway/resolution/default-model";
-import { resolveFeatureFlag } from "../../feature-flags/registry";
 import { usableProviderKeys } from "../../secrets/provider-key-selection";
 import {
   type ModelSource,
@@ -42,6 +41,8 @@ import { PROJECT_ACTIONS } from "../../iam";
 import { auth, errors, json } from "../../openapi";
 import { loadProjectForUser, assertProjectCapability } from "../lib/access";
 import { projectsApp } from "../lib/app";
+import { assertMayRunAgent } from "../lib/http-agent-access";
+import { workspaceIdParam } from '../../shared/route-params';
 
 /** The three Slack conversation-join policies (channels/slack/participants.ts). */
 const CONVERSATION_POLICIES = ["owner_approval", "owner_only", "project_open"] as const;
@@ -61,8 +62,6 @@ interface ModelResolutionCtx {
   projectId: string;
   modelDefaults: AccountModelDefaults;
   freeModelsOnly: boolean;
-  /** The project's `pooled_provider_secrets` flag. */
-  pooledEnabled: boolean;
 }
 
 /**
@@ -79,7 +78,6 @@ async function conversationCanRunUncached(input: {
   accountId: string;
   projectId: string;
   freeModelsOnly: boolean;
-  pooledEnabled: boolean;
   model: string;
 }): Promise<boolean> {
   const base = {
@@ -91,7 +89,6 @@ async function conversationCanRunUncached(input: {
     personalUserId: null,
   };
   if (await isModelServableForAccount(base)) return true;
-  if (!input.pooledEnabled) return false;
   const keys = await usableProviderKeys({
     accountId: input.accountId,
     projectId: input.projectId,
@@ -119,10 +116,9 @@ async function conversationCanRun(input: {
   accountId: string;
   projectId: string;
   freeModelsOnly: boolean;
-  pooledEnabled: boolean;
   model: string;
 }): Promise<boolean> {
-  const key = `channel-bindings:conversationCanRun:${input.accountId}:${input.projectId}:${input.userId}:${input.freeModelsOnly}:${input.pooledEnabled}:${input.model}`;
+  const key = `channel-bindings:conversationCanRun:${input.accountId}:${input.projectId}:${input.userId}:${input.freeModelsOnly}:${input.model}`;
   return requestMemo(key, () => conversationCanRunUncached(input));
 }
 
@@ -144,7 +140,6 @@ async function resolveBindingEffectiveModel(
       accountId: ctx.accountId,
       projectId: ctx.projectId,
       freeModelsOnly: ctx.freeModelsOnly,
-      pooledEnabled: ctx.pooledEnabled,
       model: explicitModel,
     });
     if (servable) return { model: toWireModel(explicitModel), source: "explicit" };
@@ -194,7 +189,7 @@ async function serializeBinding(
     projectDefault: projectDefaultAgent,
   });
   const effectiveModel = await resolveBindingEffectiveModel(
-    row.opencodeModel,
+    row.sessionModel,
     effectiveAgent.agent,
     modelCtx,
     oneToOneConversation(row),
@@ -212,7 +207,7 @@ async function serializeBinding(
     // is its own binding named `Team › Channel`; this tells them apart.
     threadTitle,
     agentName: row.agentName,
-    opencodeModel: row.opencodeModel,
+    model: row.sessionModel,
     conversationPolicy: row.conversationPolicy,
     installedAt: row.installedAt.toISOString(),
     effectiveAgent,
@@ -223,7 +218,7 @@ async function serializeBinding(
 const ChannelBindingPatchBody = z.object({
   // null resets the override to the project default; omit to leave unchanged.
   agentName: z.string().max(128).nullable().optional(),
-  opencodeModel: z.string().max(256).nullable().optional(),
+  model: z.string().max(256).nullable().optional(),
   conversationPolicy: z.enum(CONVERSATION_POLICIES).optional(),
 });
 
@@ -235,15 +230,18 @@ export function registerChannelBindingsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: "get",
-      path: "/{projectId}/channels/bindings",
+      path: "/{workspaceId}/channels/bindings",
+      operationId: "channels.bindings.list",
+      "x-kortix-action": PROJECT_ACTIONS.PROJECT_CONNECTOR_READ,
+      "x-kortix-exposure": "agent",
       tags: ["channels"],
       summary: "List channel bindings of a project",
       ...auth,
-      request: { params: z.object({ projectId: z.string() }) },
+      request: { params: z.object({ workspaceId: z.string() }) },
       responses: { 200: json(z.any(), "OK"), ...errors(404) },
     }),
-    async (c: any) => {
-      const projectId = c.req.param("projectId");
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, "read");
       if (!loaded) return c.json({ error: "Not found" }, 404);
       // Listing channel↔agent bindings exposes which connectors the project's
@@ -313,7 +311,6 @@ export function registerChannelBindingsRoutes(): void {
         projectId,
         modelDefaults,
         freeModelsOnly: !mayUseManagedModels,
-        pooledEnabled: resolveFeatureFlag(loaded.row.metadata, "pooled_provider_secrets"),
       };
       return c.json({
         projectDefaultAgent,
@@ -336,18 +333,21 @@ export function registerChannelBindingsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: "patch",
-      path: "/{projectId}/channels/bindings/{bindingId}",
+      path: "/{workspaceId}/channels/bindings/{bindingId}",
+      operationId: "channels.bindings.update",
+      "x-kortix-action": PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+      "x-kortix-exposure": "agent",
       tags: ["channels"],
       summary: "Update a channel binding",
       ...auth,
       request: {
-        params: z.object({ projectId: z.string(), bindingId: z.string() }),
+        params: z.object({ workspaceId: z.string(), bindingId: z.string() }),
         body: { content: { "application/json": { schema: ChannelBindingPatchBody } } },
       },
       responses: { 200: json(z.any(), "OK"), ...errors(400, 403, 404, 409) },
     }),
-    async (c: any) => {
-      const projectId = c.req.param("projectId");
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const bindingId = c.req.param("bindingId");
       // Floor 'read'; project.connector.write below is the real gate (was 'manage'
       // → project.write, which over-gated a custom connector.write-only role).
@@ -376,7 +376,7 @@ export function registerChannelBindingsRoutes(): void {
       const body = parsed.data;
       if (
         body.agentName === undefined &&
-        body.opencodeModel === undefined &&
+        body.model === undefined &&
         body.conversationPolicy === undefined
       ) {
         return c.json({ error: "No fields to update", code: "empty_patch" }, 400);
@@ -406,6 +406,8 @@ export function registerChannelBindingsRoutes(): void {
                 400,
               );
             }
+            // A channel's messages start the agent, so the caller must be one who may run it, as for a trigger.
+            await assertMayRunAgent(c, loaded.row.accountId, loaded.row.projectId, trimmed, PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE);
             nextAgent = trimmed;
           }
         }
@@ -424,10 +426,10 @@ export function registerChannelBindingsRoutes(): void {
         }
       }
 
-      if (body.opencodeModel !== undefined) {
+      if (body.model !== undefined) {
         let stored: string | null = null;
-        if (body.opencodeModel !== null) {
-          const trimmed = body.opencodeModel.trim();
+        if (body.model !== null) {
+          const trimmed = body.model.trim();
           if (!trimmed || /\s/.test(trimmed)) {
             return c.json(
               { error: `"${trimmed}" doesn't look like a model id`, code: "invalid_model" },
@@ -442,7 +444,6 @@ export function registerChannelBindingsRoutes(): void {
             accountId: loaded.row.accountId as string,
             projectId,
             freeModelsOnly,
-            pooledEnabled: resolveFeatureFlag(loaded.row.metadata, "pooled_provider_secrets"),
             model: trimmed,
           });
           if (!servable) {
@@ -474,7 +475,6 @@ export function registerChannelBindingsRoutes(): void {
         projectId,
         modelDefaults: await getAccountModelDefaults(accountId, projectId),
         freeModelsOnly: !(await accountMayUseManagedModels(accountId)),
-        pooledEnabled: resolveFeatureFlag(loaded.row.metadata, "pooled_provider_secrets"),
       };
       return c.json(await serializeBinding(updated, projectDefaultAgentOf(loaded.row.metadata), modelCtx));
     },

@@ -1,7 +1,8 @@
 # ECS Fargate release pipeline
 
-Kortix deploys the API, gateway, and frontend through GitHub Actions to Amazon
-ECS Fargate. Terraform owns the persistent networks, load balancers, services,
+Kortix deploys the API and gateway through GitHub Actions to Amazon ECS
+Fargate. The frontend runs on ECS Fargate for dev and on Vercel for staging and
+production. Terraform owns the persistent networks, load balancers, services,
 autoscaling policies, DNS records, IAM roles, and Secrets Manager resources.
 
 The filename remains `GITOPS.md` because existing links use it. Argo CD, EKS,
@@ -14,11 +15,14 @@ Helm, and Kubernetes are not part of the current deployment path. Commit
 | --- | --- | --- | --- | --- |
 | Preview | PR with `preview` label | one Platinum sandbox per PR | the same sandbox | Disabled |
 | Dev | `main` | `dev-api.kortix.com` | `dev.kortix.com` on ECS | Disabled |
-| Staging | `staging` | `staging-api.kortix.com` | `staging-fe-ecs.kortix.com` on ECS | `staging.kortix.com` |
-| Production | `prod` | `api.kortix.com` | `prod-fe-ecs.kortix.com` on ECS | `kortix.com` |
+| Staging | `staging` | `staging-api.kortix.com` | `staging.kortix.com` on Vercel | Active |
+| Production | `prod` | `api.kortix.com` | `kortix.com` on Vercel | Active |
 
-Dev is ECS-only. Previews run in a Platinum sandbox, not on ECS. Staging and production retain their parallel
-Vercel and `*-fe-ecs.kortix.com` paths.
+Dev is ECS-only. Previews run in a Platinum sandbox, not on ECS. Staging and
+production serve the frontend from Vercel only. Their parallel ECS frontends
+(`staging-fe-ecs.kortix.com`, `prod-fe-ecs.kortix.com`) served no users and were
+removed in 2026-11. The `kortix/kortix-frontend` image is still built for every
+release: self-host and dev run it.
 
 ## Deployment workflows
 
@@ -27,10 +31,10 @@ Vercel and `*-fe-ecs.kortix.com` paths.
 | `deploy-preview.yml` | Builds PR-specific API, gateway, and frontend images. It boots them in one Platinum sandbox per pull request (`tests/bin/sandbox-preview.ts`). It removes the sandbox after unlabel or close. |
 | `deploy-dev.yml` | Builds changed dev images, applies dev migrations, rolls the changed ECS services, publishes canonical frontend DNS, and verifies ECS. |
 | `build-staging.yml` | Builds immutable staging release-candidate images. |
-| `deploy-staging.yml` | Applies staging migrations, rolls staging ECS services, and verifies the staging targets. |
+| `deploy-staging.yml` | Applies staging migrations, rolls the staging API and gateway on ECS, deploys the staging frontend to Vercel, and verifies both. |
 | `promote.yml` | Opens a reviewed release PR from staging into `prod`. It does not deploy. |
-| `deploy-prod.yml` | Retags tested staging images, applies production migrations, rolls production ECS services, publishes the release, and verifies the live version. |
-| `rollback-prod.yml` | Rolls selected production ECS services to existing immutable release images. It can also promote the matching Vercel frontend deployment. |
+| `deploy-prod.yml` | Retags tested staging images, applies production migrations, rolls the production API and gateway on ECS, verifies the live version, then deploys the frontend to Vercel and publishes the release. |
+| `rollback-prod.yml` | Rolls the production API and gateway on ECS to existing immutable release images, and promotes the matching Vercel frontend deployment. |
 
 ## Preview lifecycle
 
@@ -58,31 +62,113 @@ retired by #6347 and deleted in 2026-09.
 
 Each permanent environment stores one JSON environment document in AWS Secrets
 Manager. `infra/scripts/ecs-deploy.sh` injects the document through
-`KORTIX_ENV_JSON`. The frontend uses a separate `kortix-<env>-web-env` secret.
+`KORTIX_ENV_JSON`. The dev ECS frontend uses a separate `kortix-dev-use2-web-env`
+secret. The Vercel frontends read their values from the Vercel project and the
+deploy job, not from a web secret.
+
+`KORTIX_PROCESS_ROLE` is never in that document. `ecs-deploy.sh` sets it on
+every API roll: `web` (the API runs no scheduled job) only when the
+`<prefix>-worker` service runs a revision `ecs-deploy.sh` registered, on the
+same image, with a HEALTHY task, else `all`. The worker copies the API task's
+environment at its own roll, without the role, and records the source in
+`KORTIX_WORKER_ENV_FROM`. `infra/terraform/modules/ecs-api/README.md` has the worker contract.
 
 Dev and staging use the same `WEB_PROTECTION_USERNAME` and
 `WEB_PROTECTION_PASSWORD` values. The password value is never committed in
 plaintext. It lives in dotenvx-encrypted environment files, GitHub Actions
-secrets, and AWS Secrets Manager.
+secrets, and AWS Secrets Manager. The release suite (`tests-release.yml`) reads
+the staging value from `kortix-staging-euw2-web-env`. No workflow writes that
+secret since the staging ECS frontend was removed, so keep it in place.
 
 ### Sandbox compute placement
 
-When available, a project's `us_region` flag places newly provisioned Platinum
-sandboxes in `KORTIX_PLATINUM_US_REGION`. API, database, and S3 archive regions
-do not override that compute preference. Disabling the flag uses the provider's
-home region; existing sandboxes retain their placement, including on restart.
+A workspace's region (`eu` or `us`: the `us_region` feature flag "US
+sandboxes", `GET|PATCH /v1/workspaces/:id/region`) places its
+Files and its new Platinum sandboxes. `us` is `KORTIX_PLATINUM_US_REGION`;
+unset, the deployment offers Europe alone and the flag is unavailable. API,
+database, and S3 archive regions do not follow it. The region changes only
+until the workspace has Files or sessions; existing sandboxes retain their
+placement, including on restart. `KORTIX_PLATINUM_US_REGION_DEFAULT=true` makes
+`us` the default of every workspace that has made no choice. Only dev sets it
+(`deploy-dev.yml`).
+
+### Config volume and change request flags
+
+The per-project flag `config_volume` (workspace config on one versioned Platinum
+volume instead of git) is operator-only and off by default. On, the API imports
+the workspace config into its volume, and a read without a version id goes to the
+volume once it holds a version (`apps/api/src/projects/config-source/index.ts`).
+New sessions read their config from it, and files and history answers name the
+store that served them (`source`). `KORTIX_CONFIG_VOLUMES=on` turns it on for
+every project that has made no choice. `KORTIX_CONFIG_VOLUMES=off` is the kill
+switch: the flag resolves off for every project, whatever is stored. Unset
+leaves it to each project. Any other value counts as unset. No deployment sets
+the variable.
+
+The per-project flag `change_request_automerge` is operator-only and off by default.
+It has no environment switch. On, a change request an agent session opens from
+its own branch merges by itself, at create and after each push through the Git
+proxy, when the agent holds `project.config.automerge`
+(`apps/api/src/projects/change-request-automerge.ts`).
+
+The per-project flag `change_request_lifecycle` is operator-only and off by default.
+It has no environment switch. On, a change request an agent session opens is
+refused at create when its `kortix.yaml` does not validate or it conflicts with
+its base branch. A session that opens again while a request it opened itself
+is open updates that request (`200`, `updated: true`). The worker job
+`change-request-expiry` closes a request a session opened itself after 7 days
+without activity; a person's request never expires
+(`apps/api/src/projects/change-request-lifecycle.ts`,
+`apps/api/src/projects/change-request-expiry.ts`).
+
+### Stateless sandboxes
+
+Stateless sandboxes are the default since 2026-11-23 (the `workspace_volume`
+flag graduated). Each new Platinum session keeps `/workspace` on its own
+volume, and a box stopped for `KORTIX_SANDBOX_IDLE_DELETE_MINUTES` (default 60)
+is deleted. `KORTIX_WORKSPACE_VOLUMES=off` is the kill switch: no new session
+gets a volume, and sessions that already have one keep it. Unset or `on`
+means on. Dev and prod still set `on`, so a rollback to an image from before
+the graduation (where unset meant off) keeps the same behavior.
+Dev and prod set `on` (`deploy-dev.yml`, `deploy-prod.yml`). Staging and
+self-host leave it unset. A session
+that already has a volume keeps it whatever the value is later.
+
+A project's Files (its drive) are a Platinum volume, and a box mounts only
+volumes of its own region (`409 volume_in_other_region` otherwise). So:
+
+- A drive is created in the region the workspace's region setting names then,
+  and records it in `kortix.drives.platinum_volume_region` (null = home). Every
+  Files call goes to that region's control plane.
+- With Files on, every new box of the project runs where its drive lives,
+  whatever the setting says now (`platform/services/sandbox-region.ts`
+  `resolveSessionPlacement`). The session's `/workspace` volume opens in the
+  same region. A session whose `/workspace` volume and drive are in different
+  regions boots without the Files and says why.
+- The region cannot change once Files exist (409 `workspace_region_locked`). Move them with the operator
+  script, which copies every file into a new volume `<name>-<region>` in the
+  target region, verifies each file's sha256, and swaps the drive row behind a
+  write fence (`apps/api/src/drives/region-move.ts`). A drive that a running box
+  mounts is skipped; run the command again later. The old volume is kept,
+  unchanged. Its commit history does not move.
+
+  ```sh
+  dotenvx run -f apps/api/.env.dev -- bun run apps/api/scripts/move-drives-region.ts move --env dev --to us-east          # plan
+  dotenvx run -f apps/api/.env.dev -- bun run apps/api/scripts/move-drives-region.ts move --env dev --to us-east --apply  # move
+  dotenvx run -f apps/api/.env.dev -- bun run apps/api/scripts/move-drives-region.ts purge --env dev --older-than-days 14 --apply
+  ```
+
+  `purge` deletes an old volume only when it did not change after the move and
+  no box mounts it; otherwise it keeps it and names it. Rollback of a move is a
+  move back (`--to home`) after the purge.
 
 A regional create can be refused with `409 template_not_resident`. Only
 `state=replicating` (a copy runs) is waited out. On `failed` (the copy failed;
 Platinum retries it on the next regional create after a 2-min cooldown) or
 `absent` (that control plane cannot copy), the box boots in the home region.
 The box row records `metadata.regionFallback` (`requested`, `state`, `at`), and
-the API logs `[platinum] region fallback: …` with the reason. A warm session box
-never falls back; it fails fast.
-
-Warm-session adoption requires provider-reported placement matching the current
-project flag. Server-owned placement intent only deduplicates in-flight warming;
-it is not proof that a sandbox is ready or in the requested region.
+the API logs `[platinum] region fallback: …` with the reason. A box that
+mounts the project's Files never falls back; it fails fast.
 
 ### Dev release gate: the default image exists before the roll
 
@@ -118,13 +204,16 @@ waits for the copy. Kortix staging and production workflows are unchanged.
 
 `rollback-prod.yml` validates that each requested release image exists. It then
 registers new task-definition revisions and rolls the selected ECS services.
+It rolls the API with `--process-role all` and never rolls the scheduled-job
+worker: once the API rollout is stable, `ecs-deploy.sh` scales the worker to 0.
+The next normal release rolls the worker again and switches the API to `web`.
 The workflow does not reverse database migrations. Forward-only migrations must
 remain compatible with the selected application version.
 
 Run the workflow with:
 
 ```bash
-gh workflow run rollback-prod.yml --repo kortix-ai/suna --ref dev \
+gh workflow run rollback-prod.yml --repo kortix-ai/CompanyOS --ref dev \
   -f version=vX.Y.Z \
   -f reason="<incident>" \
   -f confirm="ROLLBACK PROD"

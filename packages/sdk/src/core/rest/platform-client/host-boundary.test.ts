@@ -18,7 +18,13 @@ afterEach(() => {
 });
 
 const boundary = await import('./host-boundary');
-import type { OAuthConsentRequest, SecretSetupLinkInfo, SecretSetupLinkSubmitResult } from './host-boundary';
+import type {
+  OAuthConsentRequest,
+  PublicArtifact,
+  SecretSetupLinkInfo,
+  SecretSetupLinkLogin,
+  SecretSetupLinkSubmitResult,
+} from './host-boundary';
 
 describe('host boundary transport', () => {
   test('consent request carries whether the client registered itself and where approval redirects', async () => {
@@ -70,6 +76,42 @@ describe('host boundary transport', () => {
     expect(JSON.parse(String(requests[1]?.init?.body))).toEqual({ values: { API_KEY: 'value' }, only_requester: true });
   });
 
+  test('a website login link names its sites, and submit sends the login, not values', async () => {
+    responseFactory = () =>
+      Response.json({
+        kind: 'secret',
+        scope: 'browser',
+        project_name: 'P',
+        requester: { label: 'Requester' },
+        fields: [{ name: 'CRM_LOGIN', label: null, description: null, sites: ['app.example.test'] }],
+        expires_at: '2026-12-01T00:00:00.000Z',
+      });
+    const info: SecretSetupLinkInfo = await boundary.getSecretSetupLink('login-token', { backendUrl: 'https://api.example.test/v1' });
+    expect(info.scope).toBe('browser');
+    expect(info.fields[0]?.sites).toEqual(['app.example.test']);
+
+    responseFactory = () => Response.json({ ok: true, saved: ['CRM_LOGIN'] });
+    const login: SecretSetupLinkLogin = { username: 'ada@example.test', password: 'p"w' };
+    const result = await boundary.submitBrowserLoginSetupLink(
+      'login-token',
+      { CRM_LOGIN: login },
+      { backendUrl: 'https://api.example.test/v1' },
+      { only_requester: true },
+    );
+    expect(requests[1]?.url).toBe('https://api.example.test/v1/setup-links/secret/login-token');
+    expect(requests[1]?.init?.method).toBe('POST');
+    expect(JSON.parse(String(requests[1]?.init?.body))).toEqual({
+      logins: { CRM_LOGIN: { username: 'ada@example.test', password: 'p"w' } },
+      only_requester: true,
+    });
+    expect(result.saved).toEqual(['CRM_LOGIN']);
+
+    await boundary.submitBrowserLoginSetupLink('login-token', { CRM_LOGIN: login }, { backendUrl: 'https://api.example.test/v1' });
+    expect(JSON.parse(String(requests[2]?.init?.body))).toEqual({
+      logins: { CRM_LOGIN: { username: 'ada@example.test', password: 'p"w' } },
+    });
+  });
+
   test('secret submit from an older server carries no withheld names', async () => {
     responseFactory = () => Response.json({ ok: true, saved: ['API_KEY'] });
     const result = await boundary.submitSecretSetupLink(
@@ -106,6 +148,16 @@ describe('host boundary transport', () => {
     expect(headers.get('Authorization')).toBe('Bearer token-1');
     expect(headers.get('Content-Type')).toBe('application/json');
     expect(requests[0]?.init?.body).toBe(JSON.stringify({ request_id: 'req-1', approved: true }));
+  });
+
+  test('submitOAuthConsent binds the grant to the workspace the person picked', async () => {
+    await boundary.submitOAuthConsent(
+      { requestId: 'req-2', approved: true, workspaceId: '11111111-1111-4111-8111-111111111111' },
+      { backendUrl: 'https://api.example.test/v1', accessToken: 'token-1' },
+    );
+    expect(requests[0]?.init?.body).toBe(
+      JSON.stringify({ request_id: 'req-2', approved: true, workspace_id: '11111111-1111-4111-8111-111111111111' }),
+    );
   });
 
   test('setup-link and public-share reads stay anonymous', async () => {
@@ -165,8 +217,8 @@ describe('host boundary transport', () => {
   test('own-app connect form reads and submits anonymously', async () => {
     responseFactory = () =>
       Response.json({
-        app: 'shopify',
-        name: 'Shopify',
+        app: 'example',
+        name: 'Example',
         connector: 'Store',
         connected: false,
         connected_as: null,
@@ -175,15 +227,15 @@ describe('host boundary transport', () => {
     const info = await boundary.getConnectorAppForm('kaf_token', {
       backendUrl: 'https://api.example.test/v1',
     });
-    expect(info.name).toBe('Shopify');
+    expect(info.name).toBe('Example');
 
-    responseFactory = () => Response.json({ connected: true, connected_as: 'acme.myshopify.com' });
+    responseFactory = () => Response.json({ connected: true, connected_as: 'acme.example.test' });
     const result = await boundary.submitConnectorAppForm(
       'kaf_token',
       { store: 'acme', clientId: 'client-id', clientSecret: 'client-secret' },
       { backendUrl: 'https://api.example.test/v1' },
     );
-    expect(result.connected_as).toBe('acme.myshopify.com');
+    expect(result.connected_as).toBe('acme.example.test');
     expect(requests.map((request) => request.url)).toEqual([
       'https://api.example.test/v1/connectors/app-form/kaf_token',
       'https://api.example.test/v1/connectors/app-form/kaf_token',
@@ -197,49 +249,10 @@ describe('host boundary transport', () => {
     expect(requests[1]?.init?.headers).not.toHaveProperty('Authorization');
   });
 
-  test('native Shopify form: the OAuth fields, then the authorize URL to open', async () => {
-    responseFactory = () =>
-      Response.json({
-        app: 'shopify',
-        name: 'Shopify',
-        connector: 'Shopify',
-        flow: 'oauth',
-        connected: false,
-        connected_as: null,
-        expires_at: '2026-10-23T12:00:00.000Z',
-        shop: 'acme.myshopify.com',
-        shared_app: false,
-        scopes: ['read_orders'],
-        redirect_uri: 'https://api.example.test/v1/connectors/shopify/callback',
-        access: null,
-      });
-    const info = await boundary.getConnectorAppForm('kaf_token', { backendUrl: 'https://api.example.test/v1' });
-    const oauth: { flow: 'oauth' | 'client_credentials' | undefined; redirect: string | undefined; shared: boolean | undefined } = {
-      flow: info.flow,
-      redirect: info.redirect_uri,
-      shared: info.shared_app,
-    };
-    expect(oauth).toEqual({
-      flow: 'oauth',
-      redirect: 'https://api.example.test/v1/connectors/shopify/callback',
-      shared: false,
-    });
-
-    responseFactory = () => Response.json({ connected: false, authorize_url: 'https://acme.myshopify.com/admin/oauth/authorize?state=s' });
-    const result = await boundary.submitConnectorAppForm(
-      'kaf_token',
-      { store: 'acme', clientId: 'client-id', clientSecret: 'client-secret' },
-      { backendUrl: 'https://api.example.test/v1' },
-    );
-    const next: string | undefined = result.authorize_url;
-    expect(result.connected).toBe(false);
-    expect(next).toStartWith('https://acme.myshopify.com/admin/oauth/authorize');
-  });
-
   test("own-app connect form submit surfaces the provider's refusal", async () => {
     responseFactory = () =>
       Response.json(
-        { error: true, message: 'Shopify has no app with this Client ID.', code: 'shopify_refused' },
+        { error: true, message: 'The app has no client with this Client ID.', code: 'app_refused' },
         { status: 422 },
       );
     await expect(
@@ -248,7 +261,7 @@ describe('host boundary transport', () => {
         { store: 'acme', clientId: 'wrong', clientSecret: 'wrong' },
         { backendUrl: 'https://api.example.test/v1' },
       ),
-    ).rejects.toMatchObject({ status: 422, message: 'Shopify has no app with this Client ID.' });
+    ).rejects.toMatchObject({ status: 422, message: 'The app has no client with this Client ID.' });
   });
 
   test('connector setup-link finalize returns who the account was authorized as', async () => {
@@ -427,4 +440,64 @@ describe('public response share', () => {
       status: 410,
     });
   });
+});
+
+describe('instance branding', () => {
+  test('reads /access/branding without a token and returns the branding', async () => {
+    const branding = {
+      app_name: 'Acme',
+      logo_url: 'https://storage.example.test/branding/a/logo-1.svg',
+      icon_url: 'https://storage.example.test/branding/a/icon-1.png',
+      favicon_url: null,
+      logo_dark_url: null,
+      icon_dark_url: null,
+      favicon_dark_url: null,
+    };
+    responseFactory = () => Response.json({ branding });
+    const result = await boundary.getInstanceBranding({ backendUrl: 'https://api.example.test/v1' });
+
+    expect(requests[0]?.url).toBe('https://api.example.test/v1/access/branding');
+    expect(requests[0]?.init?.method).toBe('GET');
+    expect(new Headers(requests[0]?.init?.headers).has('Authorization')).toBe(false);
+    expect(result).toEqual({ branding });
+  });
+
+  test('an instance without branding answers null', async () => {
+    responseFactory = () => Response.json({ branding: null });
+    const result = await boundary.getInstanceBranding({ backendUrl: 'https://api.example.test' });
+
+    expect(requests[0]?.url).toBe('https://api.example.test/v1/access/branding');
+    expect(result.branding).toBeNull();
+  });
+});
+
+describe('public artifact', () => {
+  test('a public file artifact carries its kind, the entry file the viewer opens and its files', async () => {
+    responseFactory = () =>
+      Response.json({
+        artifact_id: 'a1', title: 'Pitch', description: null, type: 'file', kind: 'slides', entry: 'Pitch.pptx',
+        files: ['Pitch.pdf', 'Pitch.pptx'], updated_at: '2026-12-05T00:00:00.000Z', content_url: 'https://api.example.test/v1/artifacts/p/a1/',
+      });
+    const artifact: PublicArtifact = await boundary.getPublicArtifact('a1', { backendUrl: 'https://api.example.test/v1' });
+    expect(requests[0]?.url).toBe('https://api.example.test/v1/artifacts/meta/a1');
+    const type: 'doc' | 'html' | 'file' = artifact.type;
+    expect(type).toBe('file');
+    expect(artifact.kind).toBe('slides');
+    expect(artifact.entry).toBe('Pitch.pptx');
+    const files: string[] | undefined = artifact.files;
+    expect(files).toEqual(['Pitch.pdf', 'Pitch.pptx']);
+  });
+});
+
+test('avatar writes send raw bytes and bearer identity without a caller-selected path', async () => {
+  const opts = { backendUrl: 'https://api.example.test/v1', accessToken: 'test-session' };
+  const bytes = new Uint8Array([0, 255, 123]).buffer;
+  responseFactory = () => Response.json({ publicUrl: 'https://images.example.test/owned.png' });
+  expect(await boundary.uploadProfileAvatar(bytes, opts)).toEqual({ publicUrl: 'https://images.example.test/owned.png' });
+  expect(requests[0]?.url).toBe('https://api.example.test/v1/auth/avatar');
+  expect(requests[0]?.init?.body).toBe(bytes);
+  expect(new Headers(requests[0]?.init?.headers).get('authorization')).toBe('Bearer test-session');
+  responseFactory = () => Response.json({ error: 'failed' }, { status: 503 });
+  await expect(boundary.deleteProfileAvatar(opts)).rejects.toMatchObject({ status: 503 });
+  expect(requests[1]?.init?.method).toBe('DELETE');
 });

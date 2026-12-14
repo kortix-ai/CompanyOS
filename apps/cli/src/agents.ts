@@ -1,16 +1,10 @@
-import { existsSync, lstatSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import {
-  AGENTS_DIR,
-  LEGACY_OPENCODE_CONFIG_DIR,
-  OPENCODE_CONFIG_DIR,
-  SKILLS_DIR,
-} from '@kortix/manifest-schema/layout';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, relative, resolve } from 'node:path';
+import { AGENTS_DIR, SKILLS_DIR } from '@kortix/manifest-schema/layout';
 
-export type CodingAgent = 'opencode' | 'claude' | 'codex' | 'pi' | 'cursor';
+export type CodingAgent = 'claude' | 'codex' | 'pi' | 'cursor';
 
 export const SUPPORTED_AGENTS: readonly CodingAgent[] = [
-  'opencode',
   'claude',
   'codex',
   'pi',
@@ -31,21 +25,16 @@ export const DEFAULT_PRIMARY: CodingAgent = 'codex';
 export const CANONICAL_SKILL = `${SKILLS_DIR}/kortix-cli/SKILL.md`;
 
 /**
- * Native discovery paths each agent reads (the root project layout: `agents/`,
- * `skills/`, and OpenCode's own files in `harnesses/opencode/`):
+ * Native discovery paths each agent reads (the root project layout: `agents/`
+ * and `skills/`):
  *
- *   .opencode → harnesses/opencode   (OpenCode's config dir: plugins, tools, commands)
- *   .agents/skills → ../skills       (Codex, and OpenCode natively: the cross-tool
- *                                     `.agents/skills` location, recursive)
+ *   .agents/skills → ../skills       (Codex: the cross-tool `.agents/skills`
+ *                                     location, recursive)
  *   .claude/skills → ../skills
  *   .claude/agents → ../agents
- *   .claude/commands → ../harnesses/opencode/commands
  *   .pi/skills → ../skills
  *
- * Codex's documented project skills dir is `.agents/skills` (not `.codex/`), and
- * OpenCode reads `.agents/skills` too, so both choices wire it. A local OpenCode
- * does not load the project's `agents/`: OpenCode reads agents only from its
- * config dirs, and Kortix sessions receive them compiled from `kortix.yaml`.
+ * Codex's documented project skills dir is `.agents/skills` (not `.codex/`).
  * Claude Code, Codex and Pi keep their local configuration in real `.claude`,
  * `.agents` and `.pi` directories; the CLI links only the discovery
  * subdirectories into them. Pi also reads a root `AGENTS.md`. Cursor has no
@@ -53,7 +42,7 @@ export const CANONICAL_SKILL = `${SKILLS_DIR}/kortix-cli/SKILL.md`;
  *
  * Note: Claude Code scans `.claude/skills` only one level deep, so skills nested
  * under a grouping folder (e.g. `<skill>/SKILL.md`) are
- * NOT discovered locally by Claude. They still load in the OpenCode sandbox and
+ * NOT discovered locally by Claude. They still load in the Kortix sandbox and
  * for Codex, both of which discover skills recursively.
  */
 interface AgentLink {
@@ -61,50 +50,27 @@ interface AgentLink {
   target: string;
 }
 
-/** Where this checkout keeps its skills, agents and OpenCode files. */
-interface LocalLayout {
-  skills: string;
-  agents: string;
-  opencode: string;
-}
-
-/**
- * The root layout, unless the checkout is a legacy project: one with
- * `.kortix/opencode` and none of the root folders, whose links must point at
- * the legacy paths or they dangle.
- */
-function localLayout(repoRoot: string): LocalLayout {
-  const has = (path: string) => existsSync(resolve(repoRoot, path));
-  const legacy =
-    has(LEGACY_OPENCODE_CONFIG_DIR) && ![SKILLS_DIR, AGENTS_DIR, OPENCODE_CONFIG_DIR].some(has);
-  return legacy
-    ? {
-        skills: `${LEGACY_OPENCODE_CONFIG_DIR}/skills`,
-        agents: `${LEGACY_OPENCODE_CONFIG_DIR}/agents`,
-        opencode: LEGACY_OPENCODE_CONFIG_DIR,
-      }
-    : { skills: SKILLS_DIR, agents: AGENTS_DIR, opencode: OPENCODE_CONFIG_DIR };
-}
-
-function agentLinks(layout: LocalLayout, has: (path: string) => boolean): Partial<Record<CodingAgent, readonly AgentLink[]>> {
-  const sharedSkills: AgentLink = { path: '.agents/skills', target: `../${layout.skills}` };
-  // A kortix_version 3 project has no OpenCode config dir: link it only when it exists.
-  return {
-    opencode: [...(has(layout.opencode) ? [{ path: '.opencode', target: layout.opencode }] : []), sharedSkills],
-    claude: [
-      { path: '.claude/skills', target: `../${layout.skills}` },
-      { path: '.claude/agents', target: `../${layout.agents}` },
-      ...(has(`${layout.opencode}/commands`) ? [{ path: '.claude/commands', target: `../${layout.opencode}/commands` }] : []),
-    ],
-    codex: [sharedSkills],
-    pi: [{ path: '.pi/skills', target: `../${layout.skills}` }],
-  };
-}
+const AGENT_LINKS: Partial<Record<CodingAgent, readonly AgentLink[]>> = {
+  claude: [
+    { path: '.claude/skills', target: `../${SKILLS_DIR}` },
+    { path: '.claude/agents', target: `../${AGENTS_DIR}` },
+  ],
+  codex: [{ path: '.agents/skills', target: `../${SKILLS_DIR}` }],
+  pi: [{ path: '.pi/skills', target: `../${SKILLS_DIR}` }],
+};
 
 export interface WireAgentsInput {
   repoRoot: string;
   agents: readonly CodingAgent[];
   overwrite: boolean;
+  /**
+   * The skills `kortix.yaml` registers: name → path from the repository root.
+   * When the root has no `skills/` folder, each one is linked on its own, so a
+   * skill in another folder reaches the local tools too.
+   */
+  skills?: Record<string, string>;
+  /** The repository had an `AGENTS.md` of its own: keep it and add a Kortix section. */
+  keepAgentsMd?: boolean;
 }
 
 export interface WireAgentsResult {
@@ -114,40 +80,54 @@ export interface WireAgentsResult {
 
 /**
  * Wire each selected local coding tool to the starter's canonical skill source.
- * OpenCode, Claude Code, Codex, and Pi get native discovery links.
+ * Claude Code, Codex, and Pi get native discovery links.
  * Codex, Pi, and Cursor also get a root `AGENTS.md` pointer.
  */
 export function wireCodingAgents(input: WireAgentsInput): WireAgentsResult {
   const written: string[] = [];
   const skipped: string[] = [];
   let wantAgentsMd = false;
-  const layout = localLayout(input.repoRoot);
-  const links = agentLinks(layout, (path) => existsSync(resolve(input.repoRoot, path)));
-  // `.agents/skills` serves both OpenCode and Codex: wire it once.
-  const seen = new Set<string>();
+  const isDir = (path: string) => statSync(resolve(input.repoRoot, path), { throwIfNoEntry: false })?.isDirectory() === true;
+  // Skills registered outside the root `skills/` folder get one link each.
+  const registered = Object.entries(input.skills ?? {}).filter(([, path]) => isDir(path));
+  const perSkill = !isDir(SKILLS_DIR) && registered.length > 0;
+
+  const link = (path: string, target: string) => {
+    const abs = resolve(input.repoRoot, path);
+    try {
+      mkdirSync(dirname(abs), { recursive: true });
+    } catch (err) {
+      skipped.push(`${path} (parent unavailable: ${(err as Error).message})`);
+      return;
+    }
+    if (!handleExisting(abs, input.overwrite)) {
+      skipped.push(path);
+      return;
+    }
+    try {
+      symlinkSync(target, abs);
+      written.push(`${path} → ${target}`);
+    } catch (err) {
+      // Symlinks need elevated privileges on some platforms (e.g. Windows
+      // without Developer Mode). Never fail init over it — just note it.
+      skipped.push(`${path} (symlink unsupported: ${(err as Error).message})`);
+    }
+  };
 
   for (const agent of input.agents) {
-    for (const link of links[agent] ?? []) {
-      if (seen.has(link.path)) continue;
-      seen.add(link.path);
-      const abs = resolve(input.repoRoot, link.path);
-      try {
-        mkdirSync(dirname(abs), { recursive: true });
-      } catch (err) {
-        skipped.push(`${link.path} (parent unavailable: ${(err as Error).message})`);
-        continue;
-      }
-      if (!handleExisting(abs, input.overwrite)) {
-        skipped.push(link.path);
-      } else {
-        try {
-          symlinkSync(link.target, abs);
-          written.push(`${link.path} → ${link.target}`);
-        } catch (err) {
-          // Symlinks need elevated privileges on some platforms (e.g. Windows
-          // without Developer Mode). Never fail init over it — just note it.
-          skipped.push(`${link.path} (symlink unsupported: ${(err as Error).message})`);
+    for (const entry of AGENT_LINKS[agent] ?? []) {
+      const source = entry.target.replace(/^\.\.\//, '');
+      if (source === SKILLS_DIR && perSkill) {
+        // A dangling `skills` link from an earlier run would swallow the per-skill links.
+        dropDangling(resolve(input.repoRoot, entry.path));
+        for (const [name, path] of registered) {
+          link(`${entry.path}/${name}`, relative(resolve(input.repoRoot, entry.path), resolve(input.repoRoot, path)));
         }
+      } else if (isDir(source) || !input.keepAgentsMd) {
+        link(entry.path, entry.target);
+      } else {
+        // In a repository that already exists, a link to a folder it does not have would dangle: remove an old one.
+        dropDangling(resolve(input.repoRoot, entry.path));
       }
     }
     if (agent === 'codex' || agent === 'pi' || agent === 'cursor') wantAgentsMd = true;
@@ -156,8 +136,16 @@ export function wireCodingAgents(input: WireAgentsInput): WireAgentsResult {
   // AGENTS.md is loaded by Codex, Pi, and Cursor. Write it once.
   if (wantAgentsMd) {
     const abs = resolve(input.repoRoot, 'AGENTS.md');
-    if (handleExisting(abs, input.overwrite)) {
-      writeFileSync(abs, agentsPointer(layout, existsSync(resolve(input.repoRoot, layout.opencode))), 'utf8');
+    const current = existsSync(abs) && !lstatSync(abs).isDirectory() ? readFileSync(abs, 'utf8') : null;
+    if (current !== null && input.keepAgentsMd && current !== AGENTS_POINTER) {
+      // The file is the person's: never replace it. One marked section, written once.
+      if (current.includes(SECTION_START)) skipped.push('AGENTS.md');
+      else {
+        appendFileSync(abs, `${current.endsWith('\n') ? '' : '\n'}\n${AGENTS_SECTION}`, 'utf8');
+        written.push('AGENTS.md (Kortix section added, the rest kept)');
+      }
+    } else if (handleExisting(abs, input.overwrite)) {
+      writeFileSync(abs, AGENTS_POINTER, 'utf8');
       written.push('AGENTS.md');
     } else {
       skipped.push('AGENTS.md');
@@ -165,6 +153,11 @@ export function wireCodingAgents(input: WireAgentsInput): WireAgentsResult {
   }
 
   return { written, skipped };
+}
+
+/** Remove `abs` when it is a symlink whose target is gone. */
+function dropDangling(abs: string): void {
+  if (lstatSync(abs, { throwIfNoEntry: false })?.isSymbolicLink() && !existsSync(abs)) rmSync(abs, { force: true });
 }
 
 /** Return true if it's OK to (over)write at `abs`. */
@@ -185,20 +178,30 @@ function handleExisting(abs: string, overwrite: boolean): boolean {
   return false;
 }
 
-function agentsPointer(layout: LocalLayout, hasOpencodeDir: boolean): string {
-  return `# Kortix project
+const AGENTS_POINTER = `# Kortix workspace
 
-This repository is a [Kortix](https://kortix.ai) project. The manifest is
+This repository is a [Kortix](https://kortix.ai) workspace. The manifest is
 \`kortix.yaml\`: it registers the skills, tools, commands and extensions, and
-declares each agent. Agent prompts live in \`${layout.agents}/\`, skills in
-\`${layout.skills}/\`${hasOpencodeDir ? `, and OpenCode's own files in \`${layout.opencode}/\`` : ''}.
+declares each agent. Agent prompts live in \`${AGENTS_DIR}/\`, skills in
+\`${SKILLS_DIR}/\`.
 The skills are available through each wired tool's native discovery location.
 
 Whenever the user asks about Kortix — \`kortix.yaml\`, triggers, secrets, the
-sandbox image, sessions, connectors, or OpenCode,
-Claude Code, Codex, and Pi configuration — run \`kortix skills get kortix-cli\`
-first. It is the canonical reference.
+sandbox image, sessions, connectors, or Claude Code, Codex, and Pi
+configuration — run \`kortix skills get kortix-cli\` first. It is the
+canonical reference.
 
 For any other task, proceed normally.
 `;
-}
+
+const SECTION_START = '<!-- kortix:start -->';
+
+/** The section added to an `AGENTS.md` the repository already had. */
+const AGENTS_SECTION = `${SECTION_START}
+## Kortix
+
+\`kortix.yaml\` in this repository defines the agents, triggers, skills and
+connectors that run on Kortix. Whenever the task touches Kortix, run
+\`kortix skills get kortix-cli\` first: it is the canonical reference.
+<!-- kortix:end -->
+`;

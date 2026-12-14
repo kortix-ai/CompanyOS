@@ -4,7 +4,6 @@ import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { json, errors, auth } from '../../openapi';
 import { eq } from 'drizzle-orm';
-import { projects } from '@kortix/db';
 import { groupProjectGrants } from '../../iam/read-models';
 import { db } from '../../shared/db';
 import { ACCOUNT_ACTIONS, assertAuthorized } from '../../iam';
@@ -35,6 +34,8 @@ import {
 } from './app';
 import { auditIam, isUniqueViolation, requireEntitlement } from './http-helpers';
 import { readJsonObject } from '../../shared/http-body';
+import { accountIdParam } from '../../shared/route-params';
+import { projectsView } from '../../workspaces/rows';
 
 // Groups are an Enterprise-only construct (no free-tier group concept). The
 // `rbac` entitlement gates every route that CREATES or GROWS group state
@@ -83,7 +84,10 @@ export function registerIamGroupsRoutes(): void {
   iamRouter.openapi(
     createRoute({
       method: 'get',
-      path: '/{accountId}/iam/groups',
+      path: '/{workspaceId}/iam/groups',
+      operationId: 'iam.groups.list',
+      'x-kortix-action': ACCOUNT_ACTIONS.GROUP_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'List account groups',
       ...auth,
@@ -93,8 +97,8 @@ export function registerIamGroupsRoutes(): void {
         ...errors(401, 403),
       },
     }),
-    async (c: any) => {
-      const accountId = c.req.param('accountId');
+    async (c) => {
+      const accountId = accountIdParam(c);
       // `group.read` lists every group; a plain member lists the groups they
       // share access with (iam/directory-visibility.ts).
       const { groupIds, projectIds } = await visibleGroups(c, accountId);
@@ -128,7 +132,10 @@ export function registerIamGroupsRoutes(): void {
   iamRouter.openapi(
     createRoute({
       method: 'post',
-      path: '/{accountId}/iam/groups',
+      path: '/{workspaceId}/iam/groups',
+      operationId: 'iam.groups.create',
+      'x-kortix-action': ACCOUNT_ACTIONS.GROUP_CREATE,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'Create an account group',
       ...auth,
@@ -147,12 +154,12 @@ export function registerIamGroupsRoutes(): void {
         ...errors(400, 401, 403, 409),
       },
     }),
-    async (c: any) => {
-      const userId = c.get('userId') as string;
-      const accountId = c.req.param('accountId');
+    async (c) => {
+      const userId = c.get('userId');
+      const accountId = accountIdParam(c);
       await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.GROUP_CREATE);
       const denied = await requireEntitlement(c, accountId, 'rbac');
-      if (denied) return denied;
+      if (denied) return denied as never;
 
       const body = await readJsonObject(c);
       const name = typeof body.name === 'string' ? body.name.trim() : '';
@@ -194,7 +201,10 @@ export function registerIamGroupsRoutes(): void {
   iamRouter.openapi(
     createRoute({
       method: 'get',
-      path: '/{accountId}/iam/groups/{groupId}',
+      path: '/{workspaceId}/iam/groups/{groupId}',
+      operationId: 'iam.groups.get',
+      'x-kortix-action': ACCOUNT_ACTIONS.GROUP_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'Get a group',
       ...auth,
@@ -204,8 +214,8 @@ export function registerIamGroupsRoutes(): void {
         ...errors(401, 403, 404),
       },
     }),
-    async (c: any) => {
-      const accountId = c.req.param('accountId');
+    async (c) => {
+      const accountId = accountIdParam(c);
       const groupId = c.req.param('groupId');
       // A group the caller may not see reads as missing, not as forbidden.
       const { groupIds } = await visibleGroups(c, accountId);
@@ -229,7 +239,10 @@ export function registerIamGroupsRoutes(): void {
   iamRouter.openapi(
     createRoute({
       method: 'patch',
-      path: '/{accountId}/iam/groups/{groupId}',
+      path: '/{workspaceId}/iam/groups/{groupId}',
+      operationId: 'iam.groups.update',
+      'x-kortix-action': ACCOUNT_ACTIONS.GROUP_UPDATE,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'Update a group',
       ...auth,
@@ -248,12 +261,12 @@ export function registerIamGroupsRoutes(): void {
         ...errors(400, 401, 403, 404, 409),
       },
     }),
-    async (c: any) => {
-      const accountId = c.req.param('accountId');
+    async (c) => {
+      const accountId = accountIdParam(c);
       const groupId = c.req.param('groupId');
       await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.GROUP_UPDATE);
       const denied = await requireEntitlement(c, accountId, 'rbac');
-      if (denied) return denied;
+      if (denied) return denied as never;
 
       const body = await readJsonObject(c);
       const patch: { name?: string; description?: string | null } = {};
@@ -301,7 +314,10 @@ export function registerIamGroupsRoutes(): void {
   iamRouter.openapi(
     createRoute({
       method: 'delete',
-      path: '/{accountId}/iam/groups/{groupId}',
+      path: '/{workspaceId}/iam/groups/{groupId}',
+      operationId: 'iam.groups.delete',
+      'x-kortix-action': ACCOUNT_ACTIONS.GROUP_DELETE,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'Delete a group',
       ...auth,
@@ -311,8 +327,8 @@ export function registerIamGroupsRoutes(): void {
         ...errors(401, 403, 404),
       },
     }),
-    async (c: any) => {
-      const accountId = c.req.param('accountId');
+    async (c) => {
+      const accountId = accountIdParam(c);
       const groupId = c.req.param('groupId');
       await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.GROUP_DELETE);
       // No entitlement gate: deletion is cleanup, always allowed (see file header).
@@ -327,6 +343,8 @@ export function registerIamGroupsRoutes(): void {
 
       const ok = await deleteGroup(accountId, groupId);
       if (!ok) return c.json({ error: 'group not found' }, 404);
+      // Its members lost what it gave: their boxes' project folder follows now.
+      await import('../../drives/service').then(({ followAccessChange }) => followAccessChange({ accountId }));
 
       await auditIam(c, {
         accountId,
@@ -351,7 +369,10 @@ export function registerIamGroupsRoutes(): void {
   iamRouter.openapi(
     createRoute({
       method: 'get',
-      path: '/{accountId}/iam/groups/{groupId}/members',
+      path: '/{workspaceId}/iam/groups/{groupId}/members',
+      operationId: 'iam.groups.members.list',
+      'x-kortix-action': ACCOUNT_ACTIONS.GROUP_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'List group members',
       ...auth,
@@ -361,8 +382,8 @@ export function registerIamGroupsRoutes(): void {
         ...errors(401, 403, 404),
       },
     }),
-    async (c: any) => {
-      const accountId = c.req.param('accountId');
+    async (c) => {
+      const accountId = accountIdParam(c);
       const groupId = c.req.param('groupId');
       const { groupIds } = await visibleGroups(c, accountId);
       if (groupIds && !groupIds.has(groupId)) return c.json({ error: 'group not found' }, 404);
@@ -381,7 +402,10 @@ export function registerIamGroupsRoutes(): void {
   iamRouter.openapi(
     createRoute({
       method: 'post',
-      path: '/{accountId}/iam/groups/{groupId}/members',
+      path: '/{workspaceId}/iam/groups/{groupId}/members',
+      operationId: 'iam.groups.members.add',
+      'x-kortix-action': ACCOUNT_ACTIONS.GROUP_MEMBERS_MANAGE,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'Add members to a group',
       ...auth,
@@ -403,13 +427,13 @@ export function registerIamGroupsRoutes(): void {
         ...errors(400, 401, 403, 404, 409),
       },
     }),
-    async (c: any) => {
-      const userId = c.get('userId') as string;
-      const accountId = c.req.param('accountId');
+    async (c) => {
+      const userId = c.get('userId');
+      const accountId = accountIdParam(c);
       const groupId = c.req.param('groupId');
       await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.GROUP_MEMBERS_MANAGE);
       const denied = await requireEntitlement(c, accountId, 'rbac');
-      if (denied) return denied;
+      if (denied) return denied as never;
 
       const group = await getGroup(accountId, groupId);
       if (!group) return c.json({ error: 'group not found' }, 404);
@@ -447,20 +471,23 @@ export function registerIamGroupsRoutes(): void {
   iamRouter.openapi(
     createRoute({
       method: 'delete',
-      path: '/{accountId}/iam/groups/{groupId}/members/{userId}',
+      path: '/{workspaceId}/iam/groups/{groupId}/members/{userId}',
+      operationId: 'iam.groups.members.remove',
+      'x-kortix-action': ACCOUNT_ACTIONS.GROUP_MEMBERS_MANAGE,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'Remove a member from a group',
       ...auth,
       request: {
-        params: z.object({ accountId: z.string(), groupId: z.string(), userId: z.string() }),
+        params: z.object({ workspaceId: z.string(), groupId: z.string(), userId: z.string() }),
       },
       responses: {
         200: json(z.object({ removed: z.boolean() }), 'Removal result'),
         ...errors(401, 403, 404, 409),
       },
     }),
-    async (c: any) => {
-      const accountId = c.req.param('accountId');
+    async (c) => {
+      const accountId = accountIdParam(c);
       const groupId = c.req.param('groupId');
       const targetUserId = c.req.param('userId');
       await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.GROUP_MEMBERS_MANAGE);
@@ -478,6 +505,8 @@ export function registerIamGroupsRoutes(): void {
       // Revocation must take effect now, not after the cache TTL: drop the removed
       // user's cached decision so the group's grants stop applying immediately.
       invalidateIamCacheForUser(targetUserId);
+      // And their boxes' project folder follows now.
+      await import('../../drives/service').then(({ followAccessChange }) => followAccessChange({ accountId }));
 
       await auditIam(c, {
         accountId,
@@ -503,7 +532,10 @@ export function registerIamGroupsRoutes(): void {
   iamRouter.openapi(
     createRoute({
       method: 'get',
-      path: '/{accountId}/iam/groups/{groupId}/project-grants',
+      path: '/{workspaceId}/iam/groups/{groupId}/project-grants',
+      operationId: 'iam.groups.project_grants.list',
+      'x-kortix-action': ACCOUNT_ACTIONS.GROUP_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'List project grants for a group',
       ...auth,
@@ -513,8 +545,8 @@ export function registerIamGroupsRoutes(): void {
         ...errors(401, 403, 404),
       },
     }),
-    async (c: any) => {
-      const accountId = c.req.param('accountId');
+    async (c) => {
+      const accountId = accountIdParam(c);
       const groupId = c.req.param('groupId');
       const visible = await visibleGroups(c, accountId);
       if (visible.groupIds && !visible.groupIds.has(groupId)) {
@@ -532,9 +564,9 @@ export function registerIamGroupsRoutes(): void {
       const [assignments, projectRows] = await Promise.all([
         groupProjectGrants({ accountId, groupIds: [groupId] }),
         db
-          .select({ projectId: projects.projectId, name: projects.name })
-          .from(projects)
-          .where(eq(projects.accountId, accountId)),
+          .select({ projectId: projectsView.projectId, name: projectsView.name })
+          .from(projectsView)
+          .where(eq(projectsView.accountId, accountId)),
       ]);
       const projectById = new Map(projectRows.map((p) => [p.projectId, p] as const));
       const rows = assignments

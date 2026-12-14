@@ -38,12 +38,11 @@ export function FeatureGateScreen({
   const permission = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE);
   const [error, setError] = useState('');
   const enable = useMutation({
-    mutationFn: async (alsoDrive: boolean = false) => {
+    mutationFn: async () => {
       if (!projectId || internalOnly || permission.isLoading || permission.allowed !== true) {
         throw new Error('Feature activation is not permitted');
       }
-      const updated = await updateFeatureFlag(projectId, featureKey, true);
-      return alsoDrive ? updateFeatureFlag(projectId, 'drives', true) : updated;
+      return updateFeatureFlag(projectId, featureKey, true);
     },
     onSuccess: (updated) => {
       if (!projectId) return;
@@ -56,7 +55,7 @@ export function FeatureGateScreen({
     },
     onError: (cause: Error) => setError(cause.message),
   });
-  const channels = featureKey === 'project_channels';
+  const channels = featureKey === 'channels';
   const [confirming, setConfirming] = useState(false);
   const project = useQuery({
     queryKey: qk.project.summary(projectId ?? ''),
@@ -64,26 +63,24 @@ export function FeatureGateScreen({
     enabled: channels && !!projectId,
     ...contract('config'),
   });
-  const drive = project.data?.experimental_features?.find((f) => f.key === 'drives' && f.available);
 
   return (
-    <div className="bg-popover rounded-md border px-4 py-5">
+    <div className="bg-popover rounded-lg border px-4 py-5">
       {channels ? (
         <ChannelsSwitchDialog
           open={confirming}
           onOpenChange={setConfirming}
           turningOn
           projectName={project.data?.name ?? ''}
-          driveOff={!!drive && !drive.enabled && drive.operator_only !== true}
-          onConfirm={(alsoDrive) => {
+          onConfirm={() => {
             setConfirming(false);
-            enable.mutate(alsoDrive);
+            enable.mutate();
           }}
         />
       ) : null}
       <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-start gap-3">
-          <span className="bg-muted/50 flex size-9 shrink-0 items-center justify-center rounded-sm">
+          <span className="bg-muted/50 flex size-9 shrink-0 items-center justify-center rounded-md">
             <FlagIcon className="text-muted-foreground size-5" />
           </span>
           <div className="min-w-0 space-y-1">
@@ -103,21 +100,20 @@ export function FeatureGateScreen({
             {error}
           </p>
         ) : null}
-        {projectId && !internalOnly ? (
+        {projectId && !internalOnly && !permission.isLoading && permission.allowed === true ? (
           <div className="flex shrink-0 items-center gap-2">
             <Button
-              size="sm"
-              disabled={permission.isLoading || permission.allowed !== true || enable.isPending}
+              disabled={enable.isPending}
               onClick={() => {
                 setError('');
                 // Channels changes the sidebar for everyone: it asks first.
                 if (channels) setConfirming(true);
-                else enable.mutate(false);
+                else enable.mutate();
               }}
             >
               {enable.isPending ? t('enabling') : t('enable', { name: featureName })}
             </Button>
-            <Button asChild size="sm" variant="secondary" className="shrink-0">
+            <Button asChild variant="secondary" className="shrink-0">
               <UiLink href={projectSettingsSectionHref(projectId, 'feature-flags')}>
                 {tI18nComplete.raw('text20a2e59ba129')}
               </UiLink>

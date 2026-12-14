@@ -2,13 +2,13 @@ import { describe, expect, mock, test } from "bun:test";
 
 import type { QueryClient } from "@tanstack/react-query";
 
-import { prefetchArtifact, seedSavedText } from "./use-artifacts";
+import { prefetchArtifact, seedCreatedArtifact, seedSavedText } from "./use-artifacts";
 import { qk } from "./query-keys";
 
 function client(detail: unknown) {
   const fetchQuery = mock(async () => detail);
   const prefetchQuery = mock(async () => undefined);
-  return { queryClient: { fetchQuery, prefetchQuery } as unknown as QueryClient, fetchQuery, prefetchQuery };
+  return { queryClient: { fetchQuery, prefetchQuery, getQueryData: () => detail } as unknown as QueryClient, fetchQuery, prefetchQuery };
 }
 
 describe("prefetchArtifact", () => {
@@ -21,7 +21,7 @@ describe("prefetchArtifact", () => {
     expect(prefetchQuery).toHaveBeenCalledTimes(1);
     const text = (prefetchQuery.mock.calls[0] as unknown as [{ queryKey: unknown; staleTime: number }])[0];
     expect(text.queryKey).toEqual(qk.project.artifactText("p1", "a1", "v7"));
-    expect(text.staleTime).toBe(Infinity);
+    expect(text.staleTime).toBe(0);
   });
 
   test("a page: warms only the detail (its frame comes from the frame pool)", async () => {
@@ -50,5 +50,18 @@ describe("seedSavedText", () => {
     seedSavedText(queryClient, "p1", { artifact_id: "a1", type: "doc", entry: "index.md", entry_version: "v8" }, { files: { "media/x.png": { content_base64: "AA==" } } });
 
     expect(setQueryData).not.toHaveBeenCalled();
+  });
+});
+
+describe("seedCreatedArtifact", () => {
+  test("a new doc: its detail and its Markdown are in the cache, so the viewer opens it without a request", () => {
+    const setQueryData = mock(() => undefined);
+    const queryClient = { setQueryData } as unknown as QueryClient;
+    const created = { artifact_id: "a1", type: "doc", entry: "index.md", entry_version: "v1", version: { id: null } };
+
+    seedCreatedArtifact(queryClient, "p1", created as never, { files: { "index.md": { content: "# Untitled\n" } } });
+
+    expect(setQueryData).toHaveBeenCalledWith(qk.project.artifact("p1", "a1", "current"), created);
+    expect(setQueryData).toHaveBeenCalledWith(qk.project.artifactText("p1", "a1", "v1"), "# Untitled\n");
   });
 });

@@ -1,17 +1,25 @@
 // Sandbox templates + snapshot build log — template CRUD, snapshots, health.
 
 import { backendApi } from '../../http/api-client';
+import type { SandboxProviderName } from '../platform-client/types';
 import { unwrap } from './shared';
 
 // ─── Sandbox templates + snapshot build log ──────────────────────────────
 
-/** Lifecycle status of a single build attempt. */
+/**
+ * Lifecycle status of a single build attempt.
+ *
+ * @deprecated Use `WorkspaceSnapshotStatus`. Kept permanently.
+ */
 export type ProjectSnapshotStatus = 'building' | 'ready' | 'failed';
+
+/** The workspace name of {@link ProjectSnapshotStatus}: the same type. */
+export type WorkspaceSnapshotStatus = ProjectSnapshotStatus;
 
 /** Classified reason a snapshot build failed. */
 /** Mirrors apps/api/src/snapshots/error-classify.ts — keep in sync. */
 export type SnapshotErrorCategory =
-  /** Daytona org snapshot quota exhausted — infra, not repo-fixable. */
+  /** The provider's snapshot quota is exhausted — infra, not repo-fixable. */
   | 'quota'
   | 'dockerfile'
   /** A step in the Kortix-injected runtime layer failed — platform's fault, not the repo's. */
@@ -43,16 +51,28 @@ export interface SandboxTemplate {
   snapshot_name: string;
   content_hash: string;
   built_from_commit: string | null;
+  /**
+   * @deprecated Use `provider_state`: the API sends the same value in both
+   * fields. The name dates from the removed Daytona provider. Kept permanently.
+   */
   daytona_state: string;
+  /** The template image's state on its sandbox provider (`active`, `building`, `missing`, …). */
   provider_state: string;
   ready: boolean;
+  /**
+   * The template's residential IP (kortix.yaml `residential_proxy`, or the
+   * form's "Residential IP"): the sandbox's web traffic leaves through a
+   * residential IP address, in `country` when set. null = off. Absent from an
+   * API older than the field.
+   */
+  residential_proxy?: { country?: string } | null;
   /**
    * Fresh launch-readiness observations for this exact content-addressed image
    * on every supported provider. The legacy single state follows the project's
    * routing mode; this array preserves the independent provider truth.
    */
   provider_coverage?: Array<{
-    provider: 'platinum' | 'daytona';
+    provider: SandboxProviderName;
     available: boolean;
     snapshot_name: string;
     state: 'active' | 'building' | 'build_failed' | 'removing' | 'unknown' | 'missing' | null;
@@ -76,11 +96,12 @@ export interface SandboxTemplatesResponse {
   items: SandboxTemplate[];
   default_slug: string | null;
   provider_mode?: 'automatic' | 'pinned';
-  selected_provider?: 'platinum' | 'daytona' | null;
+  selected_provider?: SandboxProviderName | null;
   /** Whether the warm pool feature is enabled platform-wide. */
   warm_pool_available?: boolean;
 }
 
+/** @deprecated Use `WorkspaceSnapshotBuild`. Kept permanently. */
 export interface ProjectSnapshotBuild {
   build_id: string;
   /**
@@ -100,10 +121,13 @@ export interface ProjectSnapshotBuild {
   fixable_by_agent: boolean;
   source: 'session-start' | 'project-create' | 'cr-merge' | 'manual' | 'background' | 'startup' | null;
   /** Exact provider recorded for new builds; null/absent on historical rows. */
-  provider?: 'platinum' | 'daytona' | null;
+  provider?: SandboxProviderName | null;
   started_at: string;
   finished_at: string | null;
 }
+
+/** The workspace name of {@link ProjectSnapshotBuild}: the same type. */
+export type WorkspaceSnapshotBuild = ProjectSnapshotBuild;
 
 /**
  * Whether a session can boot from this project's sandbox right now, and if not
@@ -150,6 +174,7 @@ export interface SandboxRuntimeStatus {
   fix_with_agent_available: boolean;
 }
 
+/** @deprecated Use `WorkspaceSnapshotsResponse`. Kept permanently. */
 export interface ProjectSnapshotsResponse {
   templates: SandboxTemplate[];
   templates_error: string | null;
@@ -157,11 +182,15 @@ export interface ProjectSnapshotsResponse {
   /** Absent on a degraded/older API response — treat as "no alert". */
   status?: SandboxRuntimeStatus | null;
   provider_mode?: 'automatic' | 'pinned';
-  selected_provider?: 'platinum' | 'daytona' | null;
+  selected_provider?: SandboxProviderName | null;
   /** Whether the warm pool feature is enabled platform-wide (gates the per-row control). */
   warm_pool_available?: boolean;
 }
 
+/** The workspace name of {@link ProjectSnapshotsResponse}: the same type. */
+export type WorkspaceSnapshotsResponse = ProjectSnapshotsResponse;
+
+/** @deprecated Use `WorkspaceSandboxHealth`. Kept permanently. */
 export interface ProjectSandboxHealth {
   primary_slug: string | null;
   primary_template: SandboxTemplate | null;
@@ -176,16 +205,19 @@ export interface ProjectSandboxHealth {
   /** Absent on a degraded/older API response — treat as "no alert". */
   status?: SandboxRuntimeStatus | null;
   provider_mode?: 'automatic' | 'pinned';
-  selected_provider?: 'platinum' | 'daytona' | null;
+  selected_provider?: SandboxProviderName | null;
 }
+
+/** The workspace name of {@link ProjectSandboxHealth}: the same type. */
+export type WorkspaceSandboxHealth = ProjectSandboxHealth;
 
 export interface RebuildSnapshotResponse {
   status: 'started';
   slug: string;
   deleted_existing: boolean;
   snapshot_name: string;
-  providers?: Array<'platinum' | 'daytona'>;
-  failed_providers?: Array<'platinum' | 'daytona'>;
+  providers?: Array<SandboxProviderName>;
+  failed_providers?: Array<SandboxProviderName>;
 }
 
 /**
@@ -193,26 +225,28 @@ export interface RebuildSnapshotResponse {
  * NOT the legacy one-project-one-sandbox instances. The endpoint path keeps the
  * historical `/sandboxes` name; the function is named for what it returns.
  */
-export async function listProjectSandboxTemplates(projectId: string) {
-  return unwrap(
-    await backendApi.get<SandboxTemplatesResponse>(
-      `/projects/${projectId}/sandboxes`,
-    ),
-  );
+export async function listWorkspaceSandboxTemplates(projectId: string) {
+  return listWorkspaceSandboxes(projectId);
 }
 
-export async function listProjectSnapshots(projectId: string) {
+/** @deprecated Use `listWorkspaceSandboxTemplates`. Kept permanently. */
+export const listProjectSandboxTemplates = listWorkspaceSandboxTemplates;
+
+export async function listWorkspaceSnapshots(projectId: string) {
   return unwrap(
     await backendApi.get<ProjectSnapshotsResponse>(
-      `/projects/${projectId}/snapshots`,
+      `/workspaces/${projectId}/snapshots`,
     ),
   );
 }
 
-export async function getProjectSandboxHealth(projectId: string) {
+/** @deprecated Use `listWorkspaceSnapshots`. Kept permanently. */
+export const listProjectSnapshots = listWorkspaceSnapshots;
+
+export async function getWorkspaceSandboxHealth(projectId: string) {
   return unwrap(
     await backendApi.get<ProjectSandboxHealth>(
-      `/projects/${projectId}/sandbox-health`,
+      `/workspaces/${projectId}/sandbox-health`,
       {
         // Background poll used by alerts/settings. React Query owns retry/error
         // state; the global error handler would otherwise spam console.error
@@ -224,19 +258,25 @@ export async function getProjectSandboxHealth(projectId: string) {
   );
 }
 
-export async function rebuildProjectSnapshot(projectId: string, slug?: string) {
+/** @deprecated Use `getWorkspaceSandboxHealth`. Kept permanently. */
+export const getProjectSandboxHealth = getWorkspaceSandboxHealth;
+
+export async function rebuildWorkspaceSnapshot(projectId: string, slug?: string) {
   return unwrap(
     await backendApi.post<RebuildSnapshotResponse>(
-      `/projects/${projectId}/snapshots/rebuild`,
+      `/workspaces/${projectId}/snapshots/rebuild`,
       slug ? { slug } : {},
     ),
   );
 }
 
+/** @deprecated Use `rebuildWorkspaceSnapshot`. Kept permanently. */
+export const rebuildProjectSnapshot = rebuildWorkspaceSnapshot;
+
 export async function fixSandboxWithAgent(projectId: string) {
   return unwrap(
     await backendApi.post<{ session_id: string }>(
-      `/projects/${projectId}/snapshots/fix-with-agent`,
+      `/workspaces/${projectId}/snapshots/fix-with-agent`,
       {},
     ),
   );
@@ -253,6 +293,8 @@ export interface CreateSandboxTemplateInput {
   cpu?: number;
   memory_gb?: number;
   disk_gb?: number;
+  /** Residential IP: true, or a country (ISO 3166-1 alpha-2). Omitted = off. */
+  residential_proxy?: boolean | { country?: string } | null;
 }
 
 export interface UpdateSandboxTemplateInput {
@@ -263,6 +305,8 @@ export interface UpdateSandboxTemplateInput {
   cpu?: number | null;
   memory_gb?: number | null;
   disk_gb?: number | null;
+  /** Residential IP: true or a country turns it on; false or null turns it off. */
+  residential_proxy?: boolean | { country?: string } | null;
 }
 
 export async function createSandboxTemplate(
@@ -271,7 +315,7 @@ export async function createSandboxTemplate(
 ) {
   return unwrap(
     await backendApi.post<{ template_id: string; slug: string }>(
-      `/projects/${projectId}/sandbox-templates`,
+      `/workspaces/${projectId}/sandbox-templates`,
       input,
     ),
   );
@@ -284,7 +328,7 @@ export async function updateSandboxTemplate(
 ) {
   return unwrap(
     await backendApi.patch<{ template_id: string; slug: string }>(
-      `/projects/${projectId}/sandbox-templates/${templateId}`,
+      `/workspaces/${projectId}/sandbox-templates/${templateId}`,
       input,
     ),
   );
@@ -293,7 +337,7 @@ export async function updateSandboxTemplate(
 export async function deleteSandboxTemplate(projectId: string, templateId: string) {
   return unwrap(
     await backendApi.delete<null>(
-      `/projects/${projectId}/sandbox-templates/${templateId}`,
+      `/workspaces/${projectId}/sandbox-templates/${templateId}`,
     ),
   );
 }
@@ -304,16 +348,19 @@ export async function buildSandboxTemplate(projectId: string, templateId: string
       status: 'started';
       template_id: string;
       slug: string;
-      providers?: Array<'platinum' | 'daytona'>;
+      providers?: Array<SandboxProviderName>;
     }>(
-      `/projects/${projectId}/sandbox-templates/${templateId}/build`,
+      `/workspaces/${projectId}/sandbox-templates/${templateId}/build`,
       {},
     ),
   );
 }
 
-export async function listProjectSandboxes(projectId: string) {
+export async function listWorkspaceSandboxes(projectId: string) {
   return unwrap(
-    await backendApi.get<SandboxTemplatesResponse>(`/projects/${projectId}/sandboxes`),
+    await backendApi.get<SandboxTemplatesResponse>(`/workspaces/${projectId}/sandboxes`),
   );
 }
+
+/** @deprecated Use `listWorkspaceSandboxes`. Kept permanently. */
+export const listProjectSandboxes = listWorkspaceSandboxes;

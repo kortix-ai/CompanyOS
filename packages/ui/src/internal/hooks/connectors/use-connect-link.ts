@@ -1,17 +1,25 @@
 'use client';
 
-import type { ConnectorConnectResult, ConnectorFinalizeResult } from '@kortix/sdk';
+import {
+  CONNECT_LINK_POLL_INTERVAL_MS,
+  CONNECT_LINK_TIMEOUT_MS,
+  connectLinkUrl,
+  pollConnectLinkFinalize,
+  type ConnectorConnectResult,
+  type ConnectorFinalizeResult,
+} from '@kortix/sdk';
+
+/** The hosted page's URL. The rule lives in `@kortix/sdk`. */
+export { connectLinkUrl };
 
 export interface ConnectLinkFlowOptions {
+  abandon?: () => Promise<void>;
   openWindow?: () => Window | null;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   pollIntervalMs?: number;
   timeoutMs?: number;
 }
-
-const DEFAULT_POLL_INTERVAL_MS = 2_000;
-const DEFAULT_TIMEOUT_MS = 10 * 60_000;
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
@@ -54,15 +62,6 @@ function watchPopupClosed(popup: Window): { closed: Promise<never>; stop: () => 
   return { closed, stop: () => clearInterval(timer) };
 }
 
-function timeoutMessage(timeoutMs: number): string {
-  const minutes = Math.max(1, Math.ceil(timeoutMs / 60_000));
-  return `Authorization timed out after ${minutes} minute${minutes === 1 ? '' : 's'}. Try again.`;
-}
-
-export function connectLinkUrl(response: ConnectorConnectResult): string | null {
-  return response.connectUrl || response.redirectUrl || null;
-}
-
 /**
  * Open a blank popup synchronously, request a hosted Connect Link, and poll the
  * normalized finalize endpoint until the provider reports an active account.
@@ -86,10 +85,31 @@ export async function runConnectLinkFlow(
     // fail-closed because its hosted authorization page cannot be shown.
     const response = await start();
     if (response.connected) return { connected: true };
+    await options.abandon?.();
     throw new Error('Your browser blocked the connection popup. Allow popups and try again.');
   }
 
   const watcher = watchPopupClosed(popup);
+  let connected = false;
+  let abandoned = false;
+  let startSettled = false;
+  let cleanupStarted = false;
+  const abandon = async () => {
+    if (connected || cleanupStarted) return;
+    cleanupStarted = true;
+    await options.abandon?.();
+  };
+  const started = Promise.resolve().then(start).then(async (response) => {
+    startSettled = true;
+    connected = response.connected === true;
+    // Popup closure can beat the request that creates the account.
+    if (abandoned) await abandon();
+    return response;
+  }, async (error: unknown) => {
+    startSettled = true;
+    if (abandoned) await abandon();
+    throw error;
+  });
   try {
     // The hosted page does not need access to the Kortix tab through window.opener.
     // Setting this on the same-origin blank page prevents reverse-tabnabbing after
@@ -100,7 +120,7 @@ export async function runConnectLinkFlow(
       // Some browser WindowProxy implementations expose opener as read-only.
     }
 
-    const response = await Promise.race([start(), watcher.closed]);
+    const response = await Promise.race([started, watcher.closed]);
     if (response.connected) return { connected: true };
     const url = connectLinkUrl(response);
     if (!url) throw new Error('The connector did not return a Connect Link. Try again.');
@@ -110,23 +130,32 @@ export async function runConnectLinkFlow(
 
     popup.location.replace(url);
 
-    const sleep = options.sleep ?? defaultSleep;
-    const now = options.now ?? (() => Date.now());
-    const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
-    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    const deadline = now() + timeoutMs;
-
-    while (true) {
-      const result = await Promise.race([finalize(), watcher.closed]);
-      if (result.connected) return { connected: true };
-      if (popup.closed) {
-        throw new Error(POPUP_CLOSED_MESSAGE);
-      }
-
-      const remainingMs = deadline - now();
-      if (remainingMs <= 0) throw new Error(timeoutMessage(timeoutMs));
-      await sleep(Math.min(pollIntervalMs, remainingMs));
-    }
+    // The SDK's finalize poll (every 2 s, up to 10 min). A closed popup ends
+    // it: a pending finalize loses the race against `watcher.closed`, and a
+    // finished one that is not connected checks the popup before the next poll.
+    const result = await pollConnectLinkFinalize(
+      async () => {
+        const pending = finalize().then((result) => {
+          if (result.connected) connected = true;
+          return result;
+        });
+        const result = await Promise.race([pending, watcher.closed]);
+        if (!result.connected && popup.closed) throw new Error(POPUP_CLOSED_MESSAGE);
+        return result;
+      },
+      {
+        sleep: options.sleep ?? defaultSleep,
+        now: options.now,
+        pollIntervalMs: options.pollIntervalMs ?? CONNECT_LINK_POLL_INTERVAL_MS,
+        timeoutMs: options.timeoutMs ?? CONNECT_LINK_TIMEOUT_MS,
+      },
+    );
+    connected = true;
+    return result;
+  } catch (error) {
+    abandoned = true;
+    if (startSettled) await abandon();
+    throw error;
   } finally {
     watcher.stop();
     closePopupSafely(popup);

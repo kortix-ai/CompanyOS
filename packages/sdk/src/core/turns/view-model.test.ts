@@ -38,9 +38,9 @@ describe('toolViewModel — web-search / image-search', () => {
       output: JSON.stringify({
         query: 'kortix ai',
         success: true,
-        answer: 'Kortix is an open-source AI Operating System.',
+        answer: 'Kortix CompanyOS is an open-source operating system for a company.',
         results: [
-          { title: 'Kortix', url: 'https://kortix.ai', snippet: 'The open-source AI Operating System.' },
+          { title: 'Kortix', url: 'https://kortix.ai', snippet: 'The open-source CompanyOS.' },
         ],
       }),
       title: 'Web Search',
@@ -52,9 +52,9 @@ describe('toolViewModel — web-search / image-search', () => {
       kind: 'web-search',
       query: 'kortix ai',
       results: [
-        { title: 'Kortix', url: 'https://kortix.ai', snippet: 'The open-source AI Operating System.' },
+        { title: 'Kortix', url: 'https://kortix.ai', snippet: 'The open-source CompanyOS.' },
       ],
-      answer: 'Kortix is an open-source AI Operating System.',
+      answer: 'Kortix CompanyOS is an open-source operating system for a company.',
     });
   });
 
@@ -157,6 +157,20 @@ describe('shellExitCode', () => {
 });
 
 describe('toolViewModel — shell (bash)', () => {
+  test('reads the exit code pi records beside the output, where no tag carries one', () => {
+    // pi's failed command, as the session-log store normalizes it: completed, its
+    // output without the "Command exited" line, the code in the metadata (KRTX-3021).
+    const tool = classifyToolPart('bash', {
+      status: 'completed',
+      input: { command: 'make test' },
+      output: '2 failing',
+      title: 'Shell',
+      metadata: { exit: 3 },
+      time: { start: 0, end: 1 },
+    });
+    expect(toolViewModel(tool)).toEqual({ kind: 'shell', command: 'make test', stdout: '2 failing', exitCode: 3 });
+  });
+
   test('strips bash_metadata/system_info/exit_code tags and extracts exitCode', () => {
     const tool = classifyToolPart('bash', {
       status: 'completed',
@@ -320,6 +334,38 @@ describe('toolViewModel — task / todo / question', () => {
       description: 'Fix the flaky test',
       agent: 'general-purpose',
     });
+  });
+
+  test('an agent call carries what a row shows: name, child session, background or teammate, model, the result first line', () => {
+    const done = toolView({
+      name: 'agent',
+      title: 'Agent',
+      input: { description: 'Review the diff', name: 'reviewer', subagent_type: 'code-review' },
+      metadata: { sessionId: 'kses_child', model: 'kimi-k3', background: false },
+      output: 'task_id: kses_child (for resuming)\n\n<task_result>\n\nAll 3 tests pass.\nDetails follow.\n</task_result>',
+    });
+    expect(toolViewModel(done)).toEqual({
+      kind: 'task',
+      description: 'Review the diff',
+      agent: 'code-review',
+      name: 'reviewer',
+      sessionId: 'kses_child',
+      model: 'kimi-k3',
+      resultExcerpt: 'All 3 tests pass.',
+    });
+    const started = toolView({
+      name: 'agent',
+      title: 'Agent',
+      input: { description: 'Write the fix', team: true },
+      metadata: { sessionId: 'kses_mate', background: true, teammate: true },
+      output: 'task_id: kses_mate\n<task_started>running in the background</task_started>',
+    });
+    expect(toolViewModel(started)).toMatchObject({ kind: 'task', sessionId: 'kses_mate', background: true, teammate: true, started: true });
+    // pi reports the model as an object; `default` is no name a reader knows.
+    const objectModel = toolView({ name: 'agent', title: 'Agent', input: { description: 'x' }, metadata: { model: { providerID: 'kortix', modelID: 'kimi-k3' } } });
+    expect(toolViewModel(objectModel)).toMatchObject({ model: 'kimi-k3' });
+    const defaultModel = toolView({ name: 'agent', title: 'Agent', input: { description: 'x' }, metadata: { model: { providerID: 'kortix', modelID: 'default' } } });
+    expect((toolViewModel(defaultModel) as { model?: string }).model).toBeUndefined();
   });
 
   test('todowrite normalizes todos from input', () => {

@@ -18,6 +18,7 @@ let uploaded: Uint8Array | null = null;
 let appFields: Record<string, unknown> = {};
 /** Project secrets that already hold a value. */
 let configuredSecrets: string[] = [];
+let liveDeployment: Record<string, unknown> | null = null;
 /** Slugs of the Apps created during the test (one id serves them all). */
 let created: string[] = [];
 /** The deployments route answers 400 app_config_invalid with these issues. */
@@ -76,7 +77,7 @@ function deployment(overrides: Record<string, unknown> = {}) {
     status: 'ready',
     source_kind: 'bundle',
     hosting_type: 'sandbox',
-    hosting_provider: 'daytona',
+    hosting_provider: 'platinum',
     runtime_spec: {},
     build_spec: {},
     error_code: null,
@@ -123,7 +124,7 @@ function startServer(): string {
             : await req.json().catch(() => null);
       calls.push({ method: req.method, path, body });
 
-      if (path === `/v1/projects/${PROJECT}` && req.method === 'GET') {
+      if (path === `/v1/workspaces/${PROJECT}` && req.method === 'GET') {
         return Response.json({
           project_id: PROJECT,
           account_id: 'account_1',
@@ -138,15 +139,15 @@ function startServer(): string {
           updated_at: '2026-01-01T00:00:00.000Z',
         });
       }
-      if (path === `/v1/projects/${PROJECT}/apps` && req.method === 'GET') {
+      if (path === `/v1/workspaces/${PROJECT}/apps` && req.method === 'GET') {
         return Response.json({ apps: created.map((slug) => app({ slug, name: slug })) });
       }
-      if (path === `/v1/projects/${PROJECT}/apps` && req.method === 'POST') {
+      if (path === `/v1/workspaces/${PROJECT}/apps` && req.method === 'POST') {
         const input = body as { slug: string; name: string };
         created.push(input.slug);
         return Response.json(app({ slug: input.slug, name: input.name }));
       }
-      if (path === `/v1/projects/${PROJECT}/apps/artifacts` && req.method === 'POST') {
+      if (path === `/v1/workspaces/${PROJECT}/apps/artifacts` && req.method === 'POST') {
         const input = body as { kind: string; image?: string };
         if (input.kind === 'oci_image') {
           return Response.json({
@@ -167,28 +168,31 @@ function startServer(): string {
         return new Response(null, { status: 200 });
       }
       if (
-        path === `/v1/projects/${PROJECT}/apps/artifacts/art-1/finalize` &&
+        path === `/v1/workspaces/${PROJECT}/apps/artifacts/art-1/finalize` &&
         req.method === 'POST'
       ) {
         return Response.json(artifact('archive', null));
       }
-      if (path === `/v1/projects/${PROJECT}/apps/${APP_ID}/deployments` && req.method === 'POST') {
+      if (path === `/v1/workspaces/${PROJECT}/apps/${APP_ID}/deployments` && req.method === 'GET') {
+        return Response.json({ deployments: liveDeployment ? [liveDeployment] : [] });
+      }
+      if (path === `/v1/workspaces/${PROJECT}/apps/${APP_ID}/deployments` && req.method === 'POST') {
         if (configIssues) return Response.json({ error: 'The release config is invalid', code: 'app_config_invalid', issues: configIssues }, { status: 400 });
         return Response.json(deployment());
       }
-      if (path === `/v1/projects/${PROJECT}/apps/${APP_ID}` && req.method === 'GET') {
+      if (path === `/v1/workspaces/${PROJECT}/apps/${APP_ID}` && req.method === 'GET') {
         return Response.json(app());
       }
-      if (path === `/v1/projects/${PROJECT}/apps/${APP_ID}` && req.method === 'PATCH') {
+      if (path === `/v1/workspaces/${PROJECT}/apps/${APP_ID}` && req.method === 'PATCH') {
         return Response.json(app(body as Record<string, unknown>));
       }
-      if (path === `/v1/projects/${PROJECT}/apps/${APP_ID}/exec` && req.method === 'POST') {
+      if (path === `/v1/workspaces/${PROJECT}/apps/${APP_ID}/exec` && req.method === 'POST') {
         return Response.json({ exit_code: 0, stdout: 'Admin key:\nsynthetic-admin-key|0123\n', stderr: '', truncated: false });
       }
-      if (path === `/v1/projects/${PROJECT}/secrets` && req.method === 'GET') {
+      if (path === `/v1/workspaces/${PROJECT}/secrets` && req.method === 'GET') {
         return Response.json({ items: configuredSecrets.map((name) => ({ identifier: name, name, configured: true })), required: [], optional: [] });
       }
-      if (path === `/v1/projects/${PROJECT}/secrets` && req.method === 'POST') {
+      if (path === `/v1/workspaces/${PROJECT}/secrets` && req.method === 'POST') {
         return Response.json({ identifier: (body as { name: string }).name, name: (body as { name: string }).name, configured: true });
       }
       return Response.json({ error: 'not found' }, { status: 404 });
@@ -247,6 +251,7 @@ describe('kortix apps deploy (characterization)', () => {
     configuredSecrets = [];
     created = [];
     configIssues = null;
+    liveDeployment = null;
   });
 
   afterEach(() => {
@@ -256,13 +261,113 @@ describe('kortix apps deploy (characterization)', () => {
     process.env = { ...ORIGINAL_ENV };
   });
 
+  function git(...args: string[]): string {
+    const result = Bun.spawnSync(['git', ...args], { cwd: tmp, env: {
+      ...process.env, GIT_AUTHOR_NAME: 'Synthetic', GIT_COMMITTER_NAME: 'Synthetic',
+      GIT_AUTHOR_EMAIL: 'agent@example.test', GIT_COMMITTER_EMAIL: 'agent@example.test',
+    } });
+    if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+    return result.stdout.toString().trim();
+  }
+
+  async function gitDeploy(force = false) {
+    created = ['storefront'];
+    appFields = { active_deployment_id: 'dep-1' };
+    const config = writeConfig(startServer());
+    return runCli(['apps', 'deploy', '.', '--app', 'storefront', '--type', 'static',
+      '--project', PROJECT, '--no-wait', '--json', ...(force ? ['--force'] : [])], config);
+  }
+
+  function gitCheckout() {
+    git('init', '-b', 'feature');
+    writeFileSync(join(tmp, 'index.html'), 'synthetic site');
+    git('add', 'index.html');
+    git('commit', '-m', 'base');
+    return git('rev-parse', 'HEAD');
+  }
+
+  test('a divergent live commit refuses before any artifact upload and names its version and session', async () => {
+    gitCheckout();
+    git('checkout', '-b', 'other');
+    git('commit', '--allow-empty', '-m', 'live');
+    const live = git('rev-parse', 'HEAD');
+    git('checkout', 'feature');
+    liveDeployment = deployment({ source_commit: live, source_session_id: 'synthetic-session', version: 7 });
+    const result = await gitDeploy();
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain(live);
+    expect(result.stderr).toContain('synthetic-session');
+    expect(result.stderr).toContain('v7');
+    expect(result.stderr).toContain('merge it first, or pass --force');
+    expect(calls.some((c) => c.method === 'POST' && c.path.includes('/artifacts'))).toBe(false);
+    expect(uploaded).toBeNull();
+  });
+
+  test('a descendant records its commit and branch, warns for dirty files, and uploads', async () => {
+    const live = gitCheckout();
+    git('commit', '--allow-empty', '-m', 'descendant');
+    liveDeployment = deployment({ source_commit: live });
+    const result = await gitDeploy();
+    expect(result.code).toBe(0);
+    expect(deploymentCall()?.body).toMatchObject({ source_commit: git('rev-parse', 'HEAD'), source_ref: 'feature', source_force: false });
+    expect(result.stderr).toContain('dirty');
+    expect(uploaded).not.toBeNull();
+  });
+
+  test('--force records the override even when the live commit is divergent', async () => {
+    gitCheckout();
+    git('checkout', '-b', 'other');
+    git('commit', '--allow-empty', '-m', 'live');
+    liveDeployment = deployment({ source_commit: git('rev-parse', 'HEAD') });
+    git('checkout', 'feature');
+    const result = await gitDeploy(true);
+    expect(result.code).toBe(0);
+    expect(deploymentCall()?.body).toMatchObject({ source_force: true });
+    expect(uploaded).not.toBeNull();
+  });
+
+  test('an unknown live commit after fetch does not block deployment', async () => {
+    gitCheckout();
+    liveDeployment = deployment({ source_commit: 'a'.repeat(40) });
+    const result = await gitDeploy();
+    expect(result.code).toBe(0);
+    expect(uploaded).not.toBeNull();
+  });
+
+  test('show prints the source commit for every version', async () => {
+    created = ['storefront'];
+    liveDeployment = deployment({ source_commit: 'b'.repeat(40), source_ref: 'feature', source_force: true });
+    const result = await runCli(['apps', 'show', 'storefront', '--project', PROJECT], writeConfig(startServer()));
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('b'.repeat(40));
+    expect(result.stdout).toContain('feature');
+    expect(result.stdout).toContain('forced');
+  });
+
+  test('show neutralizes terminal escapes in a stored source ref', async () => {
+    created = ['storefront'];
+    liveDeployment = deployment({ source_commit: 'b'.repeat(40), source_ref: 'feat\x1b]52;c;cHduZWQ=\x07\x1b[2Kx\nv9  ready' });
+    const result = await runCli(['apps', 'show', 'storefront', '--project', PROJECT], writeConfig(startServer()));
+    expect(result.code).toBe(0);
+    expect(result.stdout).not.toContain('\x1b]52');
+    expect(result.stdout).not.toContain('\x1b[2K');
+    expect(result.stdout).toContain('(featx?v9  ready)');
+  });
+
+  test('a live deployment without provenance keeps the git checkout deploy working', async () => {
+    gitCheckout();
+    liveDeployment = deployment();
+    const result = await gitDeploy();
+    expect(result.code).toBe(0);
+    expect(uploaded).not.toBeNull();
+  });
+
   test('a manifest block seeds the App and deployment; an explicit flag wins over the manifest value', async () => {
     mkdirSync(join(tmp, 'web'), { recursive: true });
     writeFileSync(join(tmp, 'web', 'package.json'), '{"name":"web"}\n');
     writeFileSync(
       join(tmp, 'kortix.yaml'),
       [
-        'kortix_version: 2',
         'apps:',
         '  storefront:',
         '    path: web',
@@ -288,7 +393,7 @@ describe('kortix apps deploy (characterization)', () => {
     // No --manifest-app needed: a single apps block is the default. The App is
     // provisioned from the manifest's identity + resources.
     const create = calls.find(
-      (c) => c.method === 'POST' && c.path === `/v1/projects/${PROJECT}/apps`,
+      (c) => c.method === 'POST' && c.path === `/v1/workspaces/${PROJECT}/apps`,
     );
     expect(create?.body).toEqual({ slug: 'storefront', name: 'storefront', cpu: 2, memory_gb: 4, uses: ['db'] });
     // --output-dir wins over the manifest's output_dir; env and secrets pass through.
@@ -310,7 +415,6 @@ describe('kortix apps deploy (characterization)', () => {
     mkdirSync(join(tmp, 'db'), { recursive: true });
     writeFileSync(join(tmp, 'db', 'Dockerfile'), 'FROM busybox\n');
     writeFileSync(join(tmp, 'kortix.yaml'), [
-      'kortix_version: 2',
       'apps:',
       '  web:',
       '    path: apps/web/dist',
@@ -362,12 +466,16 @@ describe('kortix apps deploy (characterization)', () => {
   });
 
   test('launch --template convex: the dashboard is a tab of the backend, signed in by a secret the launch creates once', async () => {
-    writeFileSync(join(tmp, 'kortix.yaml'), 'kortix_version: 2\n');
+    writeFileSync(join(tmp, 'kortix.yaml'), 'kortix_version: 3\ndefault_agent: main\n');
     const config = writeConfig(startServer());
     const r = await runCli(['apps', 'launch', '--template', 'convex', '--name', 'crm-data', '--project', PROJECT], config);
     expect(r.stderr).not.toContain('✗');
     expect(r.code).toBe(0);
-    const yaml = Bun.YAML.parse(await Bun.file(join(tmp, 'kortix.yaml')).text()) as { apps: Record<string, Record<string, unknown>> };
+    // The write drops the obsolete key and keeps the rest of the file.
+    const text = await Bun.file(join(tmp, 'kortix.yaml')).text();
+    expect(text).not.toContain('kortix_version');
+    expect(text.startsWith('default_agent: main\n')).toBe(true);
+    const yaml = Bun.YAML.parse(text) as { apps: Record<string, Record<string, unknown>> };
     expect(yaml.apps['crm-data']!.display).toEqual({ preview: 'none' });
     expect(yaml.apps['crm-data-dashboard']!.display).toEqual({ parent: 'crm-data' });
     expect(yaml.apps['crm-data-dashboard']!.secrets).toEqual({ NEXT_PUBLIC_ADMIN_KEY: 'CRM_DATA_ADMIN_KEY' });
@@ -382,18 +490,20 @@ describe('kortix apps deploy (characterization)', () => {
   });
 
   test('launch without --name names the Convex App for what it is: backend, backend-dashboard, BACKEND_ADMIN_KEY', async () => {
-    writeFileSync(join(tmp, 'kortix.yaml'), 'kortix_version: 2\n');
+    // No kortix.yaml yet: launch starts one, with no kortix_version.
     const config = writeConfig(startServer());
     const r = await runCli(['apps', 'launch', '--template', 'convex', '--project', PROJECT], config);
     expect(r.code).toBe(0);
-    const yaml = Bun.YAML.parse(await Bun.file(join(tmp, 'kortix.yaml')).text()) as { apps: Record<string, Record<string, unknown>> };
+    const text = await Bun.file(join(tmp, 'kortix.yaml')).text();
+    expect(text.startsWith('apps:\n')).toBe(true);
+    const yaml = Bun.YAML.parse(text) as { apps: Record<string, Record<string, unknown>> };
     expect(Object.keys(yaml.apps)).toEqual(['backend', 'backend-dashboard']);
     expect(yaml.apps['backend-dashboard']!.secrets).toEqual({ NEXT_PUBLIC_ADMIN_KEY: 'BACKEND_ADMIN_KEY' });
     expect(yaml.apps['backend-dashboard']!.path).toBe('apps/backend/dashboard');
   });
 
   test('launch rewrites a secret an earlier App of the same name left, and keeps a file the user already has', async () => {
-    writeFileSync(join(tmp, 'kortix.yaml'), 'kortix_version: 2\n');
+    writeFileSync(join(tmp, 'kortix.yaml'), 'default_agent: main\n');
     mkdirSync(join(tmp, 'apps', 'crm-data', 'dashboard'), { recursive: true });
     writeFileSync(join(tmp, 'apps', 'crm-data', 'dashboard', 'start.js'), '// mine\n');
     configuredSecrets = ['CRM_DATA_ADMIN_KEY'];
@@ -413,16 +523,20 @@ describe('kortix apps deploy (characterization)', () => {
     const r = await runCli(['apps', 'deploy', 'site', '--project', PROJECT], config);
     expect(r.code).toBe(0);
     const create = calls.find(
-      (c) => c.method === 'POST' && c.path === `/v1/projects/${PROJECT}/apps`,
+      (c) => c.method === 'POST' && c.path === `/v1/workspaces/${PROJECT}/apps`,
     );
     expect(create?.body).toEqual({ slug: 'site', name: 'site' });
     const register = calls.find(
-      (c) => c.method === 'POST' && c.path === `/v1/projects/${PROJECT}/apps/artifacts`,
+      (c) => c.method === 'POST' && c.path === `/v1/workspaces/${PROJECT}/apps/artifacts`,
     );
-    expect(register?.body).toEqual({ kind: 'archive', media_type: 'application/gzip' });
-    // The directory went up as a gzip archive, not raw.
+    // The directory went up as a gzip archive, with its exact byte count declared.
     expect(uploaded?.[0]).toBe(0x1f);
     expect(uploaded?.[1]).toBe(0x8b);
+    expect(register?.body).toEqual({
+      kind: 'archive',
+      media_type: 'application/gzip',
+      size_bytes: uploaded?.byteLength,
+    });
     expect(deploymentCall()?.body).toEqual({ artifact_id: 'art-1', source: { kind: 'bundle' } });
     expect(r.stderr).toContain('Uploaded');
     expect(r.stdout).toContain('deployment ready');
@@ -474,7 +588,7 @@ describe('kortix apps deploy (characterization)', () => {
     );
     expect(r.code).toBe(0);
     const register = calls.find(
-      (c) => c.method === 'POST' && c.path === `/v1/projects/${PROJECT}/apps/artifacts`,
+      (c) => c.method === 'POST' && c.path === `/v1/workspaces/${PROJECT}/apps/artifacts`,
     );
     expect(register?.body).toEqual({ kind: 'oci_image', image: 'registry.example.test/app:7' });
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
@@ -499,19 +613,18 @@ describe('kortix apps deploy (characterization)', () => {
     expect(r.stderr).toContain('Dockerfile deployments require --command and --port');
   });
 
-  test('--manifest-app with a kortix.yaml that declares no kortix_version 2 or 3 is refused, never deployed as a static folder', async () => {
-    writeFileSync(join(tmp, 'kortix.yaml'), 'apps:\n  db:\n    type: oci_image\n    image: busybox:1.36\n');
+  test('--manifest-app with no kortix.yaml is refused, never deployed as a static folder', async () => {
     const config = writeConfig(startServer());
     const r = await runCli(['apps', 'deploy', '--manifest-app', 'db', '--project', PROJECT], config);
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain('kortix_version 2 or 3');
+    expect(r.stderr).toContain('--manifest-app db needs a kortix.yaml with an apps.db block');
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
   });
 
   test('a refused release config prints every issue with its path', async () => {
     writeFileSync(
       join(tmp, 'kortix.yaml'),
-      'kortix_version: 2\napps:\n  db:\n    type: oci_image\n    image: busybox:1.36\n    command: [sh]\n    http_service:\n      internal_port: 8080\n',
+      'apps:\n  db:\n    type: oci_image\n    image: busybox:1.36\n    command: [sh]\n    http_service:\n      internal_port: 8080\n',
     );
     configIssues = [{ path: 'http_service.internal_port', message: '8080 is reserved by the App supervisor.' }];
     const config = writeConfig(startServer());
@@ -524,7 +637,7 @@ describe('kortix apps deploy (characterization)', () => {
   test('--manifest-app names a missing block loudly', async () => {
     writeFileSync(
       join(tmp, 'kortix.yaml'),
-      'kortix_version: 2\napps:\n  storefront:\n    path: web\n    type: static\n',
+      'apps:\n  storefront:\n    path: web\n    type: static\n',
     );
     const config = writeConfig(startServer());
     const r = await runCli(
@@ -542,7 +655,7 @@ describe('kortix apps deploy (characterization)', () => {
     const config = writeConfig(startServer());
     const r = await runCli(['apps', 'deploy', '--budget', '20', 'site', '--project', PROJECT], config);
     expect(r.code).toBe(0);
-    const create = calls.find((c) => c.method === 'POST' && c.path === `/v1/projects/${PROJECT}/apps`);
+    const create = calls.find((c) => c.method === 'POST' && c.path === `/v1/workspaces/${PROJECT}/apps`);
     expect(create?.body).toEqual({ slug: 'site', name: 'site' });
     expect(r.stderr).toContain('--budget is ignored: Apps have no budget');
     expect(r.stdout).toContain('deployment ready');
@@ -590,12 +703,12 @@ describe('kortix apps deploy (characterization)', () => {
   });
 });
 
-describe('loadManifestApps reads kortix_version 3', () => {
-  test('a v3 manifest\'s apps blocks seed a deploy', async () => {
+describe('loadManifestApps', () => {
+  test('a manifest with no kortix_version seeds a deploy from its apps blocks', async () => {
     const { loadManifestApps } = await import('../commands/apps-deploy.ts');
-    const dir = mkdtempSync(join(tmpdir(), 'apps-v3-'));
+    const dir = mkdtempSync(join(tmpdir(), 'apps-manifest-'));
     try {
-      writeFileSync(join(dir, 'kortix.yaml'), 'kortix_version: 3\ndefault_agent: a\napps:\n  web:\n    path: web\nagents:\n  a: {}\n');
+      writeFileSync(join(dir, 'kortix.yaml'), 'default_agent: a\napps:\n  web:\n    path: web\nagents:\n  a: {}\n');
       expect(loadManifestApps(dir)?.blocks).toEqual({ web: { path: 'web' } });
     } finally {
       rmSync(dir, { recursive: true, force: true });

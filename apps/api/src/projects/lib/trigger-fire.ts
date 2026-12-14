@@ -1,5 +1,7 @@
-import { servableProjectCatalog } from '../../llm-gateway/models/servable-catalog';
-import { toOpencodeModelRef } from '../../llm-gateway/resolution/effective';
+import { logger } from '../../lib/logger';
+import { checkBillingAdmission } from '../../billing/services/billing-gate';
+import { agentPauseReason } from './agent-directory';
+import { toSessionModelRef } from '../../llm-gateway/resolution/effective';
 import type { PromptOverridesWire } from '../session-lifecycle/store';
 import { projectSessions, projectTriggerRuntime } from '@kortix/db';
 import { privateSpaceMemberIds } from '../../shared/space-access';
@@ -7,18 +9,29 @@ import { liveTriggerSpace, triggerRunSpace } from './trigger-space';
 import { and, desc, eq, ne, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
 import { createSession, drainSessionLifecycleQueue, enqueueContinueSessionCommand, resolveProjectAutomationActor } from '../session-lifecycle';
+import { enqueueUnlessNoticed } from '../session-notice-batch';
 import type { GitTriggerSpec } from '../triggers';
 import type { ProjectRow, RequestAuditContext } from './serializers';
-import { renderSessionKey } from './trigger-payload';
+import { renderSessionKey, triggerFilterMatches } from './trigger-payload';
 import { keepRunFailure } from '../trigger-execution-store';
 import { TRIGGER_REUSE_RETIRED_AT } from './trigger-run-outcome';
 import { disableSessionReminder, reminderPromptText } from './session-reminders';
+import { reopenAgentChatRun } from './agent-bots/runs';
+import { triggerTargetOf } from './runtime-triggers';
 import { accountMemberRow } from '../../iam/membership-read';
 import type { TriggerFireSource } from './trigger-webhook-auth';
 import { claimTriggerCreate, releaseTriggerCreate, triggerCreateKey } from './trigger-create-claim';
+import { triggerCapacityModel } from './trigger-capacity-runtime';
+import { triggerModelRefusal } from './trigger-model-gate';
+import { programAgentsOn } from '../agents/program';
+import { pauseTriggerOnAccountRefusal } from './trigger-setup-pause';
 import { alertTriggerAutoPaused, alertTriggerThrottled, clearTriggerAlert } from './trigger-alerts';
-import { autoPauseTrigger, readTriggerAutoPause, triggerAutoPauseReason, triggerRunCapVerdict } from './trigger-run-caps';
+import { autoPauseTrigger, readTriggerAutoPause, triggerAutoPauseReason, triggerRunCapVerdict, reserveTriggerRun } from './trigger-run-caps';
 import { triggerChecksOverlap, triggerOverlapReason } from './trigger-overlap';
+import { captureAccountProductEvent } from '../../iam/account-analytics';
+import { admitReminderFire, goalForSession, goalSuccessorAllowed, goalSuccessorMetadata } from '../goals/admission';
+import { GOAL_SESSION_SOURCE } from '../goals/effects';
+import { goalFileScopeFolder } from '../goals/rules';
 
 /**
  * Find a user we can attribute trigger-spawned sessions to. Git-backed
@@ -51,13 +64,13 @@ export async function resolveTriggerActor(project: ProjectRow): Promise<string |
 export const PRIVATE_CHANNEL_TRIGGER = {
   error:
     'A trigger from the project config cannot post into a private channel: anyone who edits the config would decide what runs there. ' +
-    'Move the trigger to a public channel, or set a reminder in the private thread.',
+    'Move the trigger to a public channel, or ask an agent in the private thread to set a loop.',
   errorCode: 'private_channel_trigger',
 } as const;
 
 /** A reminder into a private channel whose author is no longer in it. */
 export const REMINDER_AUTHOR_NOT_IN_CHANNEL = {
-  error: 'This reminder posts into a private channel, and the person who set it is no longer a member of that channel.',
+  error: 'This loop posts into a private channel, and the person who set it is no longer a member of that channel.',
   errorCode: 'reminder_author_not_in_channel',
 } as const;
 
@@ -249,7 +262,7 @@ export async function findKeyedTriggerSession(
  */
 /**
  * A trigger's `model` is a wire ref (`codex/gpt-5.6-luna`, `kortix/glm-5.2`).
- * A FRESH session bakes it into the session (`opencode_model`); a re-prompted
+ * A FRESH session bakes it into the session (`model`); a re-prompted
  * session must carry it on the prompt itself, or the prompt silently runs on
  * whatever default the session was created with — on prod that was a July
  * session pinned to a managed model the account can no longer use.
@@ -260,10 +273,37 @@ export async function findKeyedTriggerSession(
 export function triggerModelOverride(model: string | null | undefined): PromptOverridesWire | undefined {
   const trimmed = (model ?? '').trim();
   if (!trimmed) return undefined;
-  const ref = toOpencodeModelRef(trimmed);
+  const ref = toSessionModelRef(trimmed);
   const slash = ref.indexOf('/');
   if (slash <= 0 || slash === ref.length - 1) return undefined;
   return { model: { providerID: ref.slice(0, slash), modelID: ref.slice(slash + 1) } };
+}
+
+/** A trigger prompt the billing gate refused; the fire's result as it is. */
+type BillingRefusal = { status: 'failed'; error: string; errorCode: string; retryable: false };
+
+/** The code of a pinned fire whose session cannot take the prompt. */
+export const PINNED_SESSION_UNAVAILABLE = 'pinned_session_unavailable';
+
+/**
+ * A pinned trigger runs in its one session or not at all. Delivering to
+ * another session hid the outage: the run read as fired, `triggers info`
+ * still named the pin, and an unrelated session got the prompt. The run
+ * fails instead, and its error says what to do.
+ */
+export function pinnedSessionRefusal(
+  sessionId: string | null,
+  outcome: 'no-session' | 'failed' | 'private-channel' | 'not-in-channel',
+): BillingRefusal {
+  const tail = 'A pinned trigger delivers only to its own session, so no other session got this prompt.';
+  const error = !sessionId
+    ? `This trigger is pinned, but its session_id is not a session of this workspace. ${tail} Set session_id to a session of this workspace.`
+    : outcome === 'failed'
+      ? `Pinned session ${sessionId} has failed. ${tail} Start it again with \`kortix sessions restart ${sessionId}\` (its owner or an account owner or admin), or pin the trigger to another session.`
+      : outcome === 'no-session'
+        ? `Pinned session ${sessionId} does not exist in this workspace or was deleted. ${tail} Pin the trigger to another session.`
+        : `Pinned session ${sessionId} is in a private channel, and a trigger does not prompt a private channel's session. ${tail}`;
+  return { status: 'failed', error, errorCode: PINNED_SESSION_UNAVAILABLE, retryable: false };
 }
 
 async function enqueueTriggerPrompt(input: {
@@ -276,12 +316,15 @@ async function enqueueTriggerPrompt(input: {
   idempotencyKey?: string | null;
   /** The trigger's configured model; carried on the prompt for a re-prompted session. */
   model?: string | null;
+  capacityRouting?: { intendedModel: string; model: string; reason: string };
   /** `actor` is a person whose deferred prompt this is: the turn acts as them. */
   bindTurnIdentity?: boolean;
-}): Promise<'queued' | 'deduped' | 'no-session' | 'failed' | 'not-in-channel' | 'private-channel'> {
+  /** The platform notice this prompt carries: a session that already got it gets no second prompt. */
+  noticeKey?: string | null;
+}): Promise<'queued' | 'deduped' | 'no-session' | 'failed' | 'not-in-channel' | 'private-channel' | BillingRefusal> {
   // Scoped to the trigger's own project and account. A pinned `session_id` is
   // manifest text, so a session of any other project is "no session" here and
-  // the fire falls through to the trigger's own reuse/create path.
+  // the pinned fire fails (pinnedSessionRefusal).
   const [session] = await db
     .select({ status: projectSessions.status, metadata: projectSessions.metadata, spaceId: projectSessions.spaceId })
     .from(projectSessions)
@@ -308,7 +351,14 @@ async function enqueueTriggerPrompt(input: {
     actor = member;
   }
 
-  const { deduped } = await enqueueContinueSessionCommand({
+  // A prompt spends compute: the gate a person's prompt passes
+  // (routes/session-prompts.ts). A create gates inside createSession; a prompt
+  // into an existing session did not, so a drained account kept waking its
+  // box (prod 2026-11-02: a free account at -$28, one wake every 30 min).
+  const billing = await checkBillingAdmission(input.project.accountId);
+  if (!billing.ok) return { status: 'failed', error: billing.message, errorCode: billing.reason, retryable: false };
+
+  const enqueue = () => enqueueContinueSessionCommand({
     source: `trigger:${input.source}`,
     projectId: input.project.projectId,
     accountId: input.project.accountId,
@@ -316,14 +366,16 @@ async function enqueueTriggerPrompt(input: {
     actorUserId: actor,
     text: input.text,
     triggerSlug: input.triggerSlug,
+    ...(input.capacityRouting ? { capacityRouting: input.capacityRouting } : {}),
     // Same per-due-slot key the create path uses — a fire the sweep timed out
     // on but that actually enqueued isn't duplicated when the next tick retries.
     idempotencyKey: input.idempotencyKey ?? null,
     overrides: triggerModelOverride(input.model),
     ...(input.bindTurnIdentity ? { bindTurnIdentity: true } : {}),
   });
-  // The same delivery again: its prompt is already queued or delivered (KRTX-1735).
-  if (deduped) return 'deduped';
+  const queued = input.noticeKey ? await enqueueUnlessNoticed(input.sessionId, input.noticeKey, enqueue) : await enqueue();
+  // The same delivery again, or its notice: already queued or delivered (KRTX-1735, KRTX-5211).
+  if (queued === 'noticed' || queued.deduped) return 'deduped';
   // Fast path only — the 1 s lifecycle worker is the delivery guarantee. Targeted
   // when the fire has a key: an untargeted kick delivers whichever row is oldest.
   drainSessionLifecycleQueue(
@@ -333,12 +385,46 @@ async function enqueueTriggerPrompt(input: {
 }
 
 /**
- * Fire a git-backed trigger. Triggers are file-defined (kortix.yaml), so there
- * is no DB trigger/event row — the project_sessions row carries `trigger_slug`
- * in metadata so audits can still reconstruct the firing path.
+ * Fire a git-backed trigger. The project_sessions row carries `trigger_slug`
+ * in metadata so audits can reconstruct the firing path, and
+ * `caused_by_event_id` when the fire reacts to a workspace event.
+ *
+ * Every source (cron, webhook, manual, monitor, …) fires through here, so this
+ * is where `trigger_fired` is reported: one event per fire that started or
+ * queued a run, attributed to the account owner (a fire has no person).
  */
+export async function fireGitTrigger(
+  input: Parameters<typeof fireGitTriggerOnce>[0],
+): ReturnType<typeof fireGitTriggerOnce> {
+  const result = await fireGitTriggerOnce(input);
+  // No model or no credits: the account cannot run it, so the trigger pauses
+  // and resumes when the cause is gone (trigger-setup-pause.ts) instead of
+  // dead-lettering every slot.
+  if (result.status === 'failed' && result.errorCode) {
+    await pauseTriggerOnAccountRefusal({
+      projectId: input.project.projectId,
+      accountId: input.project.accountId,
+      slug: input.spec.slug,
+      errorCode: result.errorCode,
+      error: result.error,
+    });
+  }
+  if (result.status === 'fired' || result.status === 'queued') {
+    captureAccountProductEvent({
+      accountId: input.project.accountId,
+      event: 'trigger_fired',
+      properties: {
+        project_id: input.project.projectId,
+        fire_source: input.source,
+        status: result.status,
+        deduped: Boolean(result.deduped),
+      },
+    });
+  }
+  return result;
+}
 
-export async function fireGitTrigger(input: {
+async function fireGitTriggerOnce(input: {
   spec: GitTriggerSpec;
   project: ProjectRow;
   payload: Record<string, unknown>;
@@ -346,8 +432,17 @@ export async function fireGitTrigger(input: {
   source: TriggerFireSource;
   idempotencyKey?: string | null;
   request?: RequestAuditContext;
-  /** A person fired it (manual fire, replay): the run caps do not apply. */
+  /** Explicit manual fire bypasses soft caps only; hard caps always apply. */
   deliberate?: boolean;
+  capacityRouting?: { intendedModel: string; model: string; reason: string };
+  /** Authenticated session dispatcher; never supplied by the payload. */
+  callerSessionId?: string | null;
+  /** A session dispatcher that is not the new session's parent (a replay): it still cuts its file scope (session-lifecycle/file-scope.ts). */
+  fileScopeFromSessionId?: string | null;
+  /** The workspace event this fire reacts to (events/log.ts): a session it starts records it as its cause. */
+  causedByEventId?: string | null;
+  /** The platform notice the prompt carries into an existing session (enqueueTriggerPrompt). */
+  noticeKey?: string | null;
 }): Promise<{
   /** `skipped`: a run cap or an auto-pause (KRTX-1721) held it; `reason` says which. */
   status: 'fired' | 'queued' | 'failed' | 'skipped';
@@ -366,9 +461,20 @@ export async function fireGitTrigger(input: {
   retryable?: boolean;
 }> {
   const { spec, project, payload } = input;
+  if (!triggerFilterMatches(spec, payload)) return { status: 'skipped', reason: 'delivery did not match the trigger filter' };
+  if (spec.sessionMode === 'keyed' && !renderSessionKey(spec, payload)) {
+    return { status: 'skipped', reason: 'keyed trigger requires a non-empty session key' };
+  }
+  if (spec.hardRunCaps) {
+    const admission = await reserveTriggerRun({ projectId: project.projectId, slug: spec.slug, caps: spec, now: new Date() });
+    if (!admission.admitted) return { status: 'skipped', reason: admission.reason };
+  }
   // Run caps (KRTX-1721) bound what automation starts, before any session or
-  // prompt work. A person's fire is never held, but it counts toward the cap.
+  // prompt work. A person's fire bypasses soft caps, not hard reservations.
   if (!input.deliberate) {
+    // A paused agent (flag `channels`, lib/agent-directory.ts): its agent starts no automatic run.
+    const botPaused = agentPauseReason(project.metadata, spec.agent);
+    if (botPaused) return { status: 'skipped', reason: botPaused };
     const now = new Date();
     const { pausedReason, resumedAt } = await readTriggerAutoPause(project.projectId, spec.slug);
     if (pausedReason) return { status: 'skipped', reason: pausedReason };
@@ -384,14 +490,22 @@ export async function fireGitTrigger(input: {
       alertTriggerThrottled({ projectId: project.projectId, accountId: project.accountId, slug: spec.slug, reason: held.reason, now });
       return { status: 'skipped', reason: held.reason };
     }
-    // Overlap (KRTX-1721): a fresh run waits for the previous one to finish.
+    // Overlap (KRTX-1721): a run waits for the previous one to finish.
     if (triggerChecksOverlap(spec)) {
-      const overlap = await triggerOverlapReason({ projectId: project.projectId, slug: spec.slug, now });
+      const overlap = await triggerOverlapReason({
+        projectId: project.projectId,
+        slug: spec.slug,
+        now,
+        sessionMode: spec.sessionMode,
+        sessionKey: renderSessionKey(spec, payload),
+      });
       if (overlap) return { status: 'skipped', reason: overlap };
     }
   }
+  // Dispatch on the target (lib/runtime-triggers.ts), never on the slug or the source.
+  const target = triggerTargetOf(spec);
   // An App target is a call to the App, not a session: no actor, model or prompt.
-  if (spec.target?.app) return fireAppTarget(input, spec.target);
+  if (target.kind === 'app') return fireAppTarget(input, spec.target!);
   // The session's owning identity (created_by / billing / audit). Automated runs
   // never impersonate a picked human — the agent's declared scope governs access.
   // See resolveTriggerActor().
@@ -399,17 +513,28 @@ export async function fireGitTrigger(input: {
   if (!automation) {
     return { status: 'failed', error: 'No account owner available to own the session', retryable: false };
   }
+  // A session target wakes one existing session, whatever its source: a loop's
+  // schedule, a webhook, a connector or App event, a merged change request.
+  if (target.kind === 'session') return fireSessionReminder(input, automation);
   // A config trigger never runs into a private channel (PRIVATE_CHANNEL_TRIGGER).
-  const runSpace = spec.reminder ? null : triggerRunSpace(await liveTriggerSpace(project.projectId, spec.slug), spec.agent);
+  const runSpace = triggerRunSpace(await liveTriggerSpace(project.projectId, spec.slug), spec.agent);
   if (runSpace?.kind === 'channel' && runSpace.visibility === 'private') {
     return { status: 'failed', ...PRIVATE_CHANNEL_TRIGGER, retryable: false };
   }
   const actor = automation;
-
-  if (spec.reminder) return fireSessionReminder(input, actor);
+  // Keep the manifest model intact. Every fire, including keyed/reuse, resolves
+  // capacity again so the first fire after reset restores the intended model.
+  try {
+    const capacity = await triggerCapacityModel({ accountId: project.accountId, projectId: project.projectId, actor, model: spec.model, fallbacks: spec.capacityFallbackModels });
+    if (capacity.reason) logger.info('[triggers] capacity fallback', { slug: spec.slug, intendedModel: spec.model, model: capacity.model, reason: capacity.reason });
+    input = { ...input, spec: { ...spec, model: capacity.model }, ...(spec.capacityFallbackModels && spec.model && capacity.model ? { capacityRouting: { intendedModel: spec.model, model: capacity.model, reason: capacity.reason ?? 'claude-available' } } : {}) };
+  } catch (error) {
+    return { status: 'failed', error: error instanceof Error ? error.message : 'Trigger capacity unavailable', errorCode: 'capacity_unknown', retryable: true };
+  }
 
   const sessionKey = renderSessionKey(spec, payload);
   const queued = await queueExistingTriggerSession(input, actor, sessionKey);
+  if (queued && 'status' in queued) return queued;
   if (queued) {
     return { status: 'queued', sessionId: queued.sessionId, deduped: queued.deduped, reason: 'prompt queued for delivery' };
   }
@@ -427,6 +552,7 @@ export async function fireGitTrigger(input: {
     for (let attempt = 0; attempt < CREATE_WAIT_ATTEMPTS; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, CREATE_WAIT_POLL_MS));
       const joined = await queueExistingTriggerSession(input, actor, sessionKey);
+      if (joined && 'status' in joined) return joined;
       if (joined) {
         return { status: 'queued', sessionId: joined.sessionId, deduped: joined.deduped, reason: 'prompt queued for delivery' };
       }
@@ -500,6 +626,11 @@ async function fireSessionReminder(
 ): ReturnType<typeof fireGitTrigger> {
   const { spec, project } = input;
   const sessionId = spec.pinnedSessionId;
+  // A goal's heartbeat runs a turn only when the goal admits the wake
+  // (projects/goals/admission.ts): flag, state, pause, the daily wake cap,
+  // billing. Any other reminder passes untouched.
+  const gate = await admitReminderFire({ project, reminderId: spec.slug, idempotencyKey: input.idempotencyKey ?? null, source: input.source });
+  if (gate.goal && !gate.admitted) return { status: 'skipped', reason: `goal wake refused: ${gate.reason}` };
   const author = spec.reminder?.promptAuthorUserId;
   // A person's reminder runs as that person. Once they leave the account it
   // has no one to run as: it pauses instead of firing as someone who no longer
@@ -508,7 +639,7 @@ async function fireSessionReminder(
     await disableSessionReminder(project.projectId, spec.slug, new Date());
     return {
       status: 'failed',
-      error: "The reminder's author is no longer a member of this account, so the reminder is now paused",
+      error: "The loop's author is no longer a member of this account, so the loop is now paused",
       errorCode: 'reminder_author_left',
       retryable: false,
     };
@@ -516,13 +647,17 @@ async function fireSessionReminder(
   const runAs = author ?? (sessionId ? await memberSessionCreator(project, sessionId) : null) ?? actor;
   const outcome = sessionId
     ? await enqueueTriggerPrompt({
-        project, sessionId, actor: runAs, text: reminderPromptText(spec), source: 'reminder',
+        project, sessionId, actor: runAs, text: reminderPromptText(spec, input.renderedPrompt), source: 'reminder',
         triggerSlug: spec.slug, model: null,
         idempotencyKey: input.idempotencyKey ?? null,
+        noticeKey: input.noticeKey ?? null,
         bindTurnIdentity: !!author,
       })
     : 'no-session';
+  if (typeof outcome === 'object') return outcome;
   if (outcome === 'queued' || outcome === 'deduped') {
+    // A fire into a Bot task's session re-opens its run, and a done task (`kortix_bot`). Never throws.
+    if (outcome === 'queued') await reopenAgentChatRun(project.metadata, sessionId!);
     return { status: 'queued', sessionId: sessionId!, deduped: outcome === 'deduped', reason: 'prompt queued for delivery' };
   }
   if (outcome === 'not-in-channel') return { status: 'failed', ...REMINDER_AUTHOR_NOT_IN_CHANNEL, retryable: false };
@@ -532,7 +667,7 @@ async function fireSessionReminder(
   await disableSessionReminder(project.projectId, spec.slug, new Date());
   return {
     status: 'failed',
-    error: 'The reminder session is deleted or failed, so the reminder is now paused',
+    error: 'The loop\'s session is deleted or failed, so the loop is now paused',
     errorCode: 'reminder_session_gone',
     retryable: false,
   };
@@ -549,31 +684,58 @@ async function fireReminderSuccessor(
   failedSessionId: string,
 ): ReturnType<typeof fireGitTrigger> {
   const { spec, project } = input;
+  // A goal's owner failed: the successor becomes the goal's owner (adopted in
+  // its post-create step), within the goal's session cap.
+  const goal = await goalSuccessorAllowed(project.projectId, spec.slug);
+  if (!goal.allowed) {
+    await disableSessionReminder(project.projectId, spec.slug, new Date());
+    return {
+      status: 'failed',
+      error: "The goal's owner session failed and no successor session may start, so its heartbeat is paused",
+      errorCode: goal.goal?.blockedReason === 'owner_lost' ? 'goal_owner_lost' : 'goal_session_cap',
+      retryable: false,
+    };
+  }
+  // A person's pause or stop that landed after this fire was admitted wins: the successor's
+  // first turn is its initial prompt, which no delivery guard sees, so check right before it.
+  if (goal.goal) {
+    const now = await goalForSession(failedSessionId);
+    if (!now || now.pausedAt || now.state === 'done' || now.state === 'stopped') {
+      await disableSessionReminder(project.projectId, spec.slug, new Date());
+      return { status: 'failed', error: 'The goal was paused or stopped, so no successor starts', errorCode: 'goal_not_running', retryable: false };
+    }
+  }
+  const goalMetadata = goal.goal ? goalSuccessorMetadata(goal.goal) : {};
   const result = await createSession({
-    source: 'trigger:reminder',
+    // A goal's successor works in its creator's own folder, so it is that person's
+    // own private session (origin user), as the first owner is: a trigger origin
+    // mounts no Files (drives/service.ts isPersonalSession). `actor` is the goal's creator.
+    source: goal.goal ? GOAL_SESSION_SOURCE : 'trigger:reminder',
     project,
     userId: actor,
     requestingPrincipalType: 'human',
     callerSessionId: failedSessionId,
+    // A goal's successor is a session of that goal: it keeps the goal's folder (drives/own-files.ts withGoalFolder).
+    fileScopeGoalFolder: goal.goal ? goalFileScopeFolder(goal.goal) : null,
     request: input.request,
     queuePolicy: 'on_backpressure',
     idempotencyKey: input.idempotencyKey ?? null,
     body: {
       agent_name: spec.agent,
       initial_prompt:
-        `${reminderPromptText(spec)}\n\n` +
-        `This reminder belonged to session ${failedSessionId}, which failed. You continue its work: ` +
+        `${reminderPromptText(spec, input.renderedPrompt)}\n\n` +
+        `This loop belonged to session ${failedSessionId}, which failed. You continue its work: ` +
         'read what it kept in Files (/drives) before you act.',
       metadata: { reminder_successor_of: failedSessionId },
     },
-    metadata: { reminder_successor_of: failedSessionId, trigger_slug: spec.slug },
+    metadata: { reminder_successor_of: failedSessionId, trigger_slug: spec.slug, ...goalMetadata },
     postCreate: [{ type: 'repin_reminder', reminderId: spec.slug }, { type: 'adopt_chat_threads', fromSessionId: failedSessionId }],
   });
   const successorId = result.sessionId ?? result.row?.sessionId;
   if (result.error || (result.status !== 'queued' && result.status !== 'pending' && !successorId)) {
     return {
       status: 'failed',
-      error: String(result.error?.body.error ?? 'The reminder session failed and no successor session could start'),
+      error: String(result.error?.body.error ?? 'The loop\'s session failed and no successor session could start'),
       errorCode: 'reminder_successor_failed',
       retryable: result.retryable === true,
     };
@@ -591,37 +753,47 @@ async function queueExistingTriggerSession(
   input: Parameters<typeof fireGitTrigger>[0],
   actor: string,
   sessionKey: string | null,
-): Promise<{ sessionId: string; deduped: boolean } | null> {
+): Promise<{ sessionId: string; deduped: boolean } | BillingRefusal | null> {
   const { spec, project, renderedPrompt, source } = input;
-  // The session the prompt went to, or null when that session is unusable.
-  const queue = async (sessionId: string) => {
-    const outcome = await enqueueTriggerPrompt({
+  const enqueue = (sessionId: string) =>
+    enqueueTriggerPrompt({
       project, sessionId, actor, text: renderedPrompt, source,
       triggerSlug: spec.slug, model: spec.model,
+      ...(input.capacityRouting ? { capacityRouting: input.capacityRouting } : {}),
       idempotencyKey: input.idempotencyKey ?? null,
+      noticeKey: input.noticeKey ?? null,
     });
+  // The session the prompt went to, the billing refusal (it ends the fire: a
+  // fresh session would be refused the same way), or null when that session
+  // is unusable.
+  const queue = async (sessionId: string) => {
+    const outcome = await enqueue(sessionId);
+    if (typeof outcome === 'object') return outcome;
     return outcome === 'queued' || outcome === 'deduped' ? { sessionId, deduped: outcome === 'deduped' } : null;
   };
 
-  // Session pinning — when a trigger opts into `session_mode = "pinned"`, always
-  // re-prompt the EXACT session the user chose (`spec.pinnedSessionId`), not
-  // "whatever this trigger last created" (that's `reuse`). If the pinned session
-  // is gone/unresumable we degrade gracefully: fall through to the `reuse` block
-  // (the trigger's own last session), then to a brand-new session.
-  if (spec.sessionMode === 'pinned' && spec.pinnedSessionId) {
-    const pinned = await queue(spec.pinnedSessionId);
-    if (pinned) return pinned;
-    // outcome === 'no-session' | 'failed' → pinned session is gone/unusable;
-    // fall through to the reuse/create fallback below.
+  // `session_mode = "pinned"` re-prompts the EXACT session the user chose
+  // (`spec.pinnedSessionId`), and only that session. A pin that is missing,
+  // deleted, failed or in a private channel fails the fire with the reason
+  // (pinnedSessionRefusal). It never falls through to the trigger's last
+  // session or a new one: that is `reuse`. A null pin with mode `pinned` is a
+  // `session_id` outside this workspace, which the runtime catalog drops.
+  if (spec.sessionMode === 'pinned') {
+    if (!spec.pinnedSessionId) return pinnedSessionRefusal(null, 'no-session');
+    const outcome = await enqueue(spec.pinnedSessionId);
+    if (typeof outcome === 'object') return outcome;
+    if (outcome === 'queued' || outcome === 'deduped') {
+      return { sessionId: spec.pinnedSessionId, deduped: outcome === 'deduped' };
+    }
+    return pinnedSessionRefusal(spec.pinnedSessionId, outcome);
   }
 
   // Session reuse — when a trigger opts into `session_mode = "reuse"`, re-prompt
   // the canonical session this trigger already created (resuming its sandbox +
-  // opencode root) so ONE long-lived session accumulates context across fires,
+  // runtime root) so ONE long-lived session accumulates context across fires,
   // instead of minting a brand-new session every time. If no reusable session
   // exists yet, or the last one is gone/failed, we fall through to createSession
-  // below and that fresh session becomes the canonical one for next time. Also
-  // the graceful-degradation path for a `pinned` trigger whose pin is dead.
+  // below and that fresh session becomes the canonical one for next time.
   // Session keying — `session_mode = "keyed"` is `reuse` bucketed by a value
   // rendered from the payload, so one trigger drives one session PER chat /
   // customer / repo. A key that renders empty falls through to a fresh session
@@ -636,7 +808,7 @@ async function queueExistingTriggerSession(
     }
   }
 
-  if (spec.sessionMode === 'reuse' || spec.sessionMode === 'pinned') {
+  if (spec.sessionMode === 'reuse') {
     const reusable = await findReusableTriggerSession(project.projectId, spec.slug);
     if (reusable) {
       const queuedReuse = await queue(reusable.sessionId);
@@ -665,20 +837,12 @@ async function createGitTriggerSession(
   // the chat composer gates on: zero enabled models = nothing to run. Only
   // the fresh-create path gates — reminders and re-prompts of an existing
   // session keep their semantics.
-  const catalog = await servableProjectCatalog({
-    projectId: project.projectId,
-    accountId: project.accountId,
-    // The run executes as this actor (the account owner), so its personal
-    // keys count exactly as the gateway will count them for the session.
-    principalUserId: actor,
-  });
-  if (!Object.values(catalog.models).some((model) => model.enabled)) {
-    return {
-      status: 'failed',
-      error: 'No usable model for this account. Connect a provider key or upgrade the plan, then fire again.',
-      errorCode: 'no_usable_model',
-    };
-  }
+  // A program agent never calls a model (agents/program.ts).
+  const refusal =
+    spec.runsProgram && programAgentsOn(project.metadata)
+      ? null
+      : await triggerModelRefusal({ projectId: project.projectId, accountId: project.accountId, actor });
+  if (refusal) return { status: 'failed', error: refusal, errorCode: 'no_usable_model' };
   const sessionResult = await createSession({
     source: `trigger:${source}`,
     project,
@@ -687,6 +851,10 @@ async function createGitTriggerSession(
     // Fail closed until the post-create action resolves the trigger's current
     // account-local policy. Queued creates resolve it when the worker runs.
     visibility: 'private',
+    callerSessionId: input.callerSessionId,
+    // The file scope also follows a dispatcher that is not the parent, and the session that emitted the cause event.
+    fileScopeFromSessionId: input.fileScopeFromSessionId ?? null,
+    fileScopeCauseEventId: input.causedByEventId ?? null,
     request: input.request,
     queuePolicy: 'on_backpressure',
     idempotencyKey: input.idempotencyKey ?? null,
@@ -696,8 +864,9 @@ async function createGitTriggerSession(
       // A trigger-level model pins this run's session to that model, taking
       // precedence over the agent/account/platform default chain. Omitted
       // (null) leaves resolution to that chain — see GitTriggerSpec.model.
-      ...(spec.model ? { opencode_model: spec.model } : {}),
+      ...(spec.model ? { model: spec.model } : {}),
       metadata: {
+        ...(input.capacityRouting ? { trigger_capacity_routing: input.capacityRouting } : {}),
         trigger_source: source,
         trigger_kind: 'git',
         trigger_slug: spec.slug,
@@ -707,15 +876,19 @@ async function createGitTriggerSession(
         // Stamped so findKeyedTriggerSession can route the NEXT delivery for
         // this key back into this session.
         ...(sessionKey ? { trigger_session_key: sessionKey } : {}),
+        ...(input.causedByEventId ? { caused_by_event_id: input.causedByEventId } : {}),
       },
     },
     metadata: {
+      ...(input.capacityRouting ? { trigger_capacity_routing: input.capacityRouting } : {}),
       trigger_source: source,
       trigger_kind: 'git',
       trigger_slug: spec.slug,
       trigger_name: spec.name,
       trigger_type: spec.type,
       ...(sessionKey ? { trigger_session_key: sessionKey } : {}),
+      // The session's place in the event graph: the event that started it.
+      ...(input.causedByEventId ? { caused_by_event_id: input.causedByEventId } : {}),
       payload_summary: summarizeTriggerPayload(payload),
     },
     postCreate: [

@@ -8,13 +8,16 @@ import { requestAgentPrincipalReach } from './personal-resources';
  * The project and the connection the caller may mutate, or `null`. The
  * project load needs only `read`: `mayMutateConnection` is the gate. Callers
  * answer `null` with 404, so a caller cannot probe for connections they cannot
- * reach.
+ * reach. An agent session acting for a person gets the person's answer:
+ * the same capability decides for both.
  */
 export async function loadMutableConnection(c: Context, projectId: string, connectionId: string) {
   const loaded = await loadProjectForUser(c, projectId, 'read');
   if (!loaded) return null;
   const connection = await loadConnectionForMutation(projectId, connectionId, loaded.row.accountId);
   if (!connection) return null;
+  // Platform Git grants are managed only by the dedicated Git hosting surface.
+  if (connection.connectorAlias.startsWith('git-hosting-')) return null;
   const [mayManageSystemConnections, agentPrincipal] = await Promise.all([
     projectCapabilityAllowed(
       c,
@@ -31,7 +34,6 @@ export async function loadMutableConnection(c: Context, projectId: string, conne
     mayManageSystemConnections,
     agentPrincipal,
   };
-  return mayMutateConnection(connection, actor)
-    ? { loaded, connection, mayManageSystemConnections }
-    : null;
+  if (!mayMutateConnection(connection, actor)) return null;
+  return { loaded, connection, mayManageSystemConnections };
 }

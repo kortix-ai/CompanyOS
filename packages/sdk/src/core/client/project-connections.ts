@@ -22,11 +22,13 @@ export function projectConnections(projectId: string) {
     share: (...a: DropFirst<Parameters<typeof P.shareConnection>>) =>
       P.shareConnection(projectId, ...a),
     /** Add a machine the caller paired to this project as a `computer` account. */
-    addComputer: (...a: DropFirst<Parameters<typeof P.addComputerToProject>>) =>
-      P.addComputerToProject(projectId, ...a),
-    pipedreamConnect: (...a: DropFirst<Parameters<typeof P.pipedreamConnectConnection>>) =>
-      P.pipedreamConnectConnection(projectId, ...a),
-    pipedreamFinalize: (...a: DropFirst<Parameters<typeof P.pipedreamFinalizeConnection>>) =>
-      P.pipedreamFinalizeConnection(projectId, ...a),
+    addComputer: (...a: DropFirst<Parameters<typeof P.addComputerToWorkspace>>) =>
+      P.addComputerToWorkspace(projectId, ...a),
+    /** Start the hosted sign-in for one account. */
+    connect: (...a: DropFirst<Parameters<typeof P.connectionConnect>>) =>
+      P.connectionConnect(projectId, ...a),
+    /** Poll the hosted sign-in that `connect` started. */
+    finalize: (...a: DropFirst<Parameters<typeof P.connectionFinalize>>) =>
+      P.connectionFinalize(projectId, ...a),
   };
 }

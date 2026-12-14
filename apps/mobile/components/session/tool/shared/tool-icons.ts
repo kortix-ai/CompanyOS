@@ -15,9 +15,7 @@ import {
   FileTextIcon,
   FileXlsIcon,
   FileZipIcon,
-  FilesIcon,
   FolderIcon as Folder,
-  FolderOpenIcon,
   FolderPlusIcon as FolderPlus,
   GlobeIcon,
   ImageIcon,
@@ -30,16 +28,12 @@ import {
   PresentationIcon as Presentation,
   ReadCvLogoIcon,
   ScissorsIcon as Scissors,
-  StackIcon,
   TerminalIcon as Terminal,
-  TerminalWindowIcon,
   TextTIcon,
-  UsersThreeIcon,
   VideoIcon,
   WarningIcon,
   type AppIcon,
 } from '@/lib/icons';
-import type { ActivityIconKey } from '@/lib/session/activity';
 
 // ─── Tool icon resolver ──────────────────────────────────────────────────────
 
@@ -48,7 +42,7 @@ import type { ActivityIconKey } from '@/lib/session/activity';
  * (read) and `file-pen` (write/edit) use the glyphs apps/web's read and edit
  * renderers draw (`ReadCvLogo`, `PencilSimple`).
  */
-export const TOOL_ICON_MAP: Record<string, AppIcon> = {
+const TOOL_ICON_MAP: Record<string, AppIcon> = {
   terminal: Terminal,
   'file-pen': PencilSimpleIcon,
   search: Search,
@@ -70,19 +64,6 @@ export function getToolIconByName(iconName: string): AppIcon {
   return TOOL_ICON_MAP[iconName] ?? Cpu;
 }
 
-/** apps/web `turn/activity-step.tsx` `ICONS` — group rows and file-chip rows lead with these. */
-export const ACTIVITY_ICONS: Record<ActivityIconKey, AppIcon> = {
-  read: ReadCvLogoIcon,
-  edit: PencilSimpleIcon,
-  shell: TerminalWindowIcon,
-  search: Search,
-  list: FolderOpenIcon,
-  web: GlobeIcon,
-  delegate: UsersThreeIcon,
-  skill: FilesIcon,
-  generic: StackIcon,
-};
-
 // ─── Show tool icons ─────────────────────────────────────────────────────────
 
 /**
@@ -90,7 +71,7 @@ export const ACTIVITY_ICONS: Record<ActivityIconKey, AppIcon> = {
  * returns the `AppIcon` so the caller sizes and tints it (`<ToolIconSlot icon={…}
  * size color />`); `showFileTypeIcon` resolves the extension first, then the type.
  */
-export function showTypeIcon(type: string): AppIcon {
+function showTypeIcon(type: string): AppIcon {
   switch (type) {
     case 'image':
       return ImageIcon;

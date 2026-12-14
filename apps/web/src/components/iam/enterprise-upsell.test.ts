@@ -119,37 +119,16 @@ describe('account page rail groups every access surface under Access', () => {
     expect(NAV_GROUPS.map((group) => group.label)).not.toContain('Enterprise');
   });
 
-  test('identity is its own section, not buried in Settings', () => {
+  // The Settings pane (Security) folded into Workspace settings › General on
+  // 2026-12-04 (`workspace-security-sections.tsx`); Identity keeps its own pane.
+  test('identity is its own section', () => {
     expect(pageSource).toMatch(/activeSection === 'identity' && canWriteAccount/);
-    const settingsStart = pageSource.indexOf("activeSection === 'settings' && canWriteAccount");
-    expect(settingsStart).toBeGreaterThan(-1);
-    const settingsEnd = pageSource.indexOf('section-panes:end', settingsStart);
-    const settingsBody = pageSource.slice(settingsStart, settingsEnd);
-    // The connection cards (and the tokens-tab cards) still live only on
-    // their own sections — SsoCard/ScimCard never move into Settings.
-    for (const moved of ['SsoCard', 'ScimCard', 'PatPolicyCard']) {
-      expect(settingsBody).not.toContain(moved);
-    }
   });
 
   // The Enterprise row moved to Billing (2026-10-15): the demo, the license
   // and the plan are read and managed in one place.
   test('the Enterprise access row is not in Settings or Identity', () => {
     expect(pageSource).not.toContain('EnterpriseAccessRow');
-  });
-
-  /**
-   * `PatPolicyCard` + `ServiceAccountsCard` until 2026-08-12, when both were
-   * replaced by the components the settings panel's API keys tab mounts. The
-   * order flipped with them: the keys come first now, the rules that govern
-   * them second — the same fix made in `tabs/api-keys-tab.tsx`, for the same
-   * reason (a policy form is not what someone opening "Tokens" came for).
-   */
-  test('tokens section carries the keys list and then the key rules', () => {
-    expect(pageSource).toMatch(/activeSection === 'tokens' && sectionVisible.tokens/);
-    expect(pageSource).toMatch(
-      /activeSection === 'tokens'[\s\S]*?<ApiKeysSection[\s\S]*?<KeyRulesCard/,
-    );
   });
 
   test('audit webhooks live on the audit tab, gated on entitlement + write', () => {

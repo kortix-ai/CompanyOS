@@ -4,9 +4,6 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import {
-  agentConfigSectionKeys,
-  AGENT_MODE_LABEL,
-  AGENT_MODES,
   grantSummary,
   KORTIX_PERMISSIONS_CATALOG,
   PERMISSION_ACTION_LABEL,
@@ -46,20 +43,23 @@ describe('behaviorBlock', () => {
   test('a block without behavior stays without it', () => {
     expect(behaviorBlock({ secrets: 'all' } as never)).toEqual({ secrets: 'all' } as never);
   });
+
+  test('the draft keeps the inline own set and the accounts the save sends back', () => {
+    const served = {
+      policy_sets: { gmail: { policies: [{ match: 'send_*', action: 'block' }] }, slack: 'read_only' },
+      accounts: { gmail: [{ account: 'Inbox', policy_set: 'own', default: true }] },
+      opencode: { mode: 'primary' },
+    } as never;
+    expect(behaviorBlock(served)).toEqual({
+      policy_sets: { gmail: { policies: [{ match: 'send_*', action: 'block' }] }, slack: 'read_only' },
+      accounts: { gmail: [{ account: 'Inbox', policy_set: 'own', default: true }] },
+      behavior: { mode: 'primary' },
+    } as never);
+  });
 });
 
-describe('kortix_version 3 grants — subagents, commands, extensions', () => {
-  test('a v3 agent gets the three registry grant pages; a v1 or v2 agent does not', () => {
-    const v3 = agentConfigSectionKeys(3);
-    for (const key of ['subagents', 'commands', 'extensions'] as const) {
-      expect(v3).toContain(key);
-      expect(agentConfigSectionKeys(2)).not.toContain(key);
-      expect(agentConfigSectionKeys(1)).not.toContain(key);
-    }
-    expect(agentConfigSectionKeys(2)).toContain('skills');
-  });
-
-  test('a v3 block renders each grant through the shared grant section', () => {
+describe('registry grants — subagents, commands, extensions', () => {
+  test('a block renders each grant through the shared grant section', () => {
     expect(editorSource).toContain('<RegistryGrantSection');
     expect(accessFieldsSource).toContain('export function RegistryGrantSection');
     // Every grant page has its copy in the catalog (`agents.grants.<grant>`).
@@ -70,7 +70,6 @@ describe('kortix_version 3 grants — subagents, commands, extensions', () => {
   });
 
   const manifest = [
-    'kortix_version: 3',
     'default_agent: lead',
     'commands:',
     '  weekly-report:',
@@ -91,44 +90,21 @@ describe('kortix_version 3 grants — subagents, commands, extensions', () => {
     { name: 'off', mode: 'subagent', description: null, enabled: false },
   ];
 
-  test('options come from the manifest registries and the declared subagents', () => {
+  test('options come from the manifest registries', () => {
     const options = registryGrantOptions({ manifest_raw: manifest, agents }, 'lead');
     expect(options.commands.map((o) => [o.id, o.description])).toEqual([
       ['summarize', undefined],
       ['weekly-report', 'Write the weekly report.'],
     ]);
     expect(options.extensions.map((o) => o.id)).toEqual(['audit']);
-    // A subagent is a declared, enabled agent with mode subagent or all — never the agent itself.
-    expect(options.subagents.map((o) => [o.id, o.description])).toEqual([
-      ['helper', undefined],
-      ['researcher', 'Looks things up.'],
-    ]);
-    expect(registryGrantOptions({ manifest_raw: manifest, agents }, 'helper').subagents.map((o) => o.id)).toEqual([
-      'researcher',
-    ]);
+    // Which agents an agent calls is no grant: a rule on its Kortix page.
+    expect(Object.keys(options).sort()).toEqual(['commands', 'extensions']);
   });
 
   test('a manifest that does not parse yields empty registries, never a throw', () => {
     const options = registryGrantOptions({ manifest_raw: 'commands: [unclosed', agents: [] }, 'lead');
-    expect(options).toEqual({ subagents: [], commands: [], extensions: [] });
+    expect(options).toEqual({ commands: [], extensions: [] });
     expect(registryGrantOptions({ manifest_raw: null, agents: [] }, 'lead').commands).toEqual([]);
-  });
-});
-
-describe('agent environment editor', () => {
-  test('loads sandbox templates and exposes the Environment field', () => {
-    expect(editorSource).toContain('listProjectSandboxTemplates(projectId)');
-    // The project default is named, not just called "default": the hook hands
-    // the page `default_slug`, and the Workspace page resolves it to a name.
-    expect(editorSource).toContain('default_slug');
-    // A stale pin (a slug the project no longer declares) shows as itself
-    // instead of snapping to "Project default" and rewriting the manifest.
-    expect(accessFieldsSource).toContain('stalePin');
-    // The Environment control IS the shared sandbox menu the composer uses.
-    expect(accessFieldsSource).toContain('<SandboxTemplateMenu');
-    expect(accessFieldsSource).toContain("raw('text9e471951a1b4')");
-    expect(accessFieldsSource).toContain("set('sandbox'");
-    expect(accessFieldsSource).toContain("raw('texte8cb80e5c5cb')");
   });
 });
 
@@ -207,9 +183,9 @@ describe('stableStringify — the dirty check', () => {
     );
   });
 
-  test('disabled repository access remains distinct from an omitted or enabled policy', () => {
-    expect(stableStringify({ repository_access: false })).not.toBe(stableStringify({}));
-    expect(stableStringify({ repository_access: false })).not.toBe(stableStringify({ repository_access: true }));
+  test('an explicit false remains distinct from an omitted or true value', () => {
+    expect(stableStringify({ enabled: false })).not.toBe(stableStringify({}));
+    expect(stableStringify({ enabled: false })).not.toBe(stableStringify({ enabled: true }));
   });
 
   test('an undefined value reads the same as an absent key', () => {
@@ -245,19 +221,10 @@ describe('mode pickers use the shared component library', () => {
     expect(primitivesSource).not.toContain('FieldRow');
   });
 
-  test('the grant-mode field is built from Tabs', () => {
-    expect(grantFieldSource).toContain("from '../../../primitives/tabs'");
-    for (const mode of ['all', 'pick', 'none']) {
-      expect(grantFieldSource).toContain(`value: '${mode}'`);
-    }
-  });
-
-  test('Tabs stay scoped to grants; repository access uses a Switch and enums use Select', () => {
+  test('Tabs stay scoped to grants and enums use Select', () => {
     for (const source of sectionSources) {
       expect(source).not.toContain('@/components/ui/tabs');
-      expect(source).toContain(source === accessFieldsSource
-        ? "from '../../../primitives/switch'"
-        : "from '../../../primitives/select'");
+      if (source !== accessFieldsSource) expect(source).toContain("from '../../../primitives/select'");
     }
   });
 
@@ -274,9 +241,8 @@ describe('mode pickers use the shared component library', () => {
 });
 
 describe('display-name maps — Select renders the value verbatim', () => {
-  test('every mode and action has a non-empty capitalized label', () => {
+  test('every action has a non-empty capitalized label', () => {
     const cases: [readonly string[], Record<string, string>][] = [
-      [AGENT_MODES, AGENT_MODE_LABEL],
       [PERMISSION_ACTIONS, PERMISSION_ACTION_LABEL],
     ];
     for (const [values, labels] of cases) {
@@ -284,7 +250,9 @@ describe('display-name maps — Select renders the value verbatim', () => {
         const label = labels[value];
         expect(label).toBeString();
         expect(label!.length).toBeGreaterThan(0);
-        expect(label![0]).toBe(value[0]!.toUpperCase());
+        // Capitalized display text, never the raw value.
+        expect(label![0]).toBe(label![0]!.toUpperCase());
+        expect(label).not.toBe(value);
       }
     }
   });
@@ -302,21 +270,15 @@ describe('display-name maps — Select renders the value verbatim', () => {
 describe('KORTIX_PERMISSIONS_CATALOG — grantable action mirror', () => {
   const all = KORTIX_PERMISSIONS_CATALOG.flatMap((g) => g.actions);
 
-  test('only project-scoped actions appear (account-scoped admin never grantable)', () => {
-    for (const a of all) {
-      expect(a.startsWith('project.')).toBe(true);
-    }
-    expect(all).not.toContain('billing.read');
-    expect(all).not.toContain('member.invite');
-    expect(all).not.toContain('project.create');
-  });
-
-  // The three manager-tier project leaves are grantable again — reachable via
-  // a project's `manager` role, so an agent can carry them too.
-  test('the three manager-tier project leaves are present', () => {
-    expect(all).toContain('project.delete');
+  // Workspace administration is grantable (design.md §3.2 K1); HUMAN_ONLY
+  // actions (delete the workspace, mint credentials or gateway keys) never are.
+  test('workspace administration is offered; HUMAN_ONLY actions are not', () => {
+    expect(all).toContain('member.invite');
+    expect(all).toContain('billing.read');
     expect(all).toContain('project.members.manage');
-    expect(all).toContain('project.gateway.keys.manage');
+    expect(all).not.toContain('project.delete');
+    expect(all).not.toContain('project.credentials.issue');
+    expect(all).not.toContain('project.gateway.keys.manage');
   });
 
   test('full-array equality against the real GRANTABLE_KORTIX_PERMISSIONS (order-independent)', () => {

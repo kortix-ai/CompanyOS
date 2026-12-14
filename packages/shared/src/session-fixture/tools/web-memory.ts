@@ -3,9 +3,9 @@
  * fixture.
  *
  * Output shapes come from the tool sources and the parsers the renderers call:
- * - `web_search`, `scrape_webpage`, `image_search`: the starter tools in
- *   `packages/starter/src/embedded.generated.json`
- *   (`.kortix/opencode/tools/*.ts`), pretty-printed with `JSON.stringify(…, null, 2)`
+ * - `web_search`, `scrape_webpage`, `image_search`: the Kortix tools in
+ *   `apps/kortix-sandbox-agent-server/src/services/tools/kortix/*.ts`,
+ *   pretty-printed with `JSON.stringify(…, null, 2)`
  *   exactly as those tools return them.
  * - `webfetch`: the OpenCode built-in (markdown / html body as the output).
  * - image/video/presentation: `parseImageOutput`, `parseVideoOutput` (mobile),
@@ -585,7 +585,7 @@ export const WEB_MEMORY_TOOL_GROUP: FixtureToolGroup = {
       output: MEMORY_SEARCH_OUTPUT,
       error: 'Error: memory index is not ready. Retry in a few seconds.',
       durationMs: 380,
-      note: 'JSON shape: 3 hits across `ltm` and `obs`, with confidence and file chips. Title "Memory Search". Web parses with `lib/utils/memory-search-output.ts`; mobile with its port `lib/session/tools/projects-memory-search-output.ts`.',
+      note: 'JSON shape: 3 hits across `ltm` and `obs`, with confidence and file chips. Title "Memory Search". Web parses with `parseMemorySearchOutput` (`@kortix/shared/tool-output`); mobile with its port `lib/session/tools/projects-memory-search-output.ts`.',
     },
     {
       renderer: 'memory-search-tool.tsx',

@@ -1,5 +1,7 @@
+import { asLegacyWorkspaceRoute, renameWorkspaceRouteParams } from '@kortix/shared/workspace-routes';
 import type { UiTranslator } from '@/i18n/translator';
 import {
+  AUDIT_ROUTE_LABELS,
   auditFamilyDetail,
   auditLabelForAction,
   auditLabelForRoute,
@@ -72,7 +74,14 @@ interface RouteMatcher {
   specificity: number;
 }
 
-const HTTP_ROUTE_MATCHERS: RouteMatcher[] = AUDIT_HTTP_ROUTES.map((signature) => {
+// The manifest is the cloud route table; the catalog also names the routes
+// only some deployments mount (the self-hosted /v1/setup/* router).
+const HTTP_ROUTE_MATCHERS: RouteMatcher[] = [
+  ...new Set([
+    ...AUDIT_HTTP_ROUTES,
+    ...Object.keys(AUDIT_ROUTE_LABELS).filter((key) => !key.startsWith('ENTRY ')),
+  ]),
+].map((signature) => {
   const separator = signature.indexOf(' ');
   const method = signature.slice(0, separator);
   const path = signature.slice(separator + 1);
@@ -524,7 +533,14 @@ function matchHttpRoute(method: string, path: string): RouteMatcher | null {
   );
 }
 
-function routeArea(path: string): string {
+function routeArea(rawPath: string): string {
+  // Templates name the id `:workspaceId` since 2026-11-05 (`:projectId` /
+  // `:accountId` before), and `/v1/workspaces/…` is the canonical prefix of
+  // both `/v1/projects/…` and the account families: group by the legacy name.
+  const path = asLegacyWorkspaceRoute(renameWorkspaceRouteParams(rawPath)).replace(
+    /\/(accounts|projects)\/:workspaceId\//,
+    (_, kind: string) => `/${kind}/:${kind === 'accounts' ? 'accountId' : 'projectId'}/`,
+  );
   if (path.startsWith('/internal/gateway/')) return 'Gateway';
   if (path.startsWith('/scim/')) return 'SCIM';
   if (path === '/health' || path === '/health/live' || path === '/metrics') return 'System';
@@ -536,11 +552,10 @@ function routeArea(path: string): string {
   if (path.startsWith('/v1/billing/')) return 'Billing';
   if (path.startsWith('/v1/tunnel/')) return 'Computer';
   if (path.startsWith('/v1/admin/')) return 'Administration';
-  if (path.startsWith('/v1/marketplace/')) return 'Marketplace';
   if (path.startsWith('/v1/webhooks/')) return 'Webhooks';
   if (path.includes('/channels/')) return 'Channels';
   if (path.startsWith('/v1/router/') || path.startsWith('/v1/llm/')) return 'Models';
-  if (path.startsWith('/v1/projects')) return 'Projects';
+  if (path.startsWith('/v1/projects')) return 'Workspaces';
   if (path.startsWith('/v1/accounts') || path.startsWith('/v1/account')) return 'Accounts';
   return 'API';
 }

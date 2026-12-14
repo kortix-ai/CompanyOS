@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
+import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+// `act` needs the flag React 18+ expects (the same line apps/web act tests set).
+Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
 
 import type { GatewayBudgetRow, GatewayBudgetsResponse } from '@kortix/sdk';
 
@@ -13,11 +18,32 @@ import type { GatewayBudgetRow, GatewayBudgetsResponse } from '@kortix/sdk';
  */
 
 let data: GatewayBudgetsResponse;
+// The project's agents, from its config (`useVisibleAgents`).
+let agents: Array<{ name: string; title?: string }> = [];
+// Every budget write the panel sent.
+const writes: unknown[] = [];
 mock.module('@kortix/sdk/react', () => ({
   useGatewayBudgets: () => ({ data }),
-  useSetGatewayBudget: () => ({ mutate: () => {}, isPending: false }),
+  useVisibleAgents: () => agents,
+  useSetGatewayBudget: () => ({ mutate: (input: unknown) => writes.push(input), isPending: false }),
   useDeleteGatewayBudget: () => ({ mutate: () => {}, isPending: false }),
 }));
+// The dialog's shell renders through a portal, which the test renderer cannot
+// traverse; the shell is not the subject, so render it inline and keep the
+// segmented controls (the Tabs primitive) real.
+const host = (tag: string) =>
+  function Collaborator({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) {
+    return React.createElement(tag, props, children);
+  };
+mock.module(
+  '../../../../primitives/modal',
+  () =>
+    Object.fromEntries(
+      ['Modal', 'ModalBody', 'ModalContent', 'ModalDescription', 'ModalFooter', 'ModalHeader', 'ModalTitle'].map(
+        (name) => [name, host('div')],
+      ),
+    ),
+);
 
 const { GatewayBudgetSection, budgetLimitInput, budgetLimitUsd } = await import('./gateway-budgets');
 
@@ -107,7 +133,7 @@ describe('GatewayBudgetSection', () => {
     expect(out).toMatch(
       new RegExp(`alice@example\\.test — over limit · ${resets('Oct 14').source}`),
     );
-    expect(out).toMatch(new RegExp(`Project — 85% used · ${resets('Oct 19').source}`));
+    expect(out).toMatch(new RegExp(`Workspace — 85% used · ${resets('Oct 19').source}`));
     expect(out).toContain('8,500 of 10,000 credits this week · Warns at the limit, never blocks');
     expect(out).toContain('alice@example.test 600 120% of 500 credits');
   });
@@ -145,7 +171,7 @@ describe('GatewayBudgetSection', () => {
       const out = text();
       expect(out).toContain('6,000 of 5,000 credits this month · Blocks requests at the limit');
       expect(out).toContain('Budget exceeded');
-      expect(out).toContain('Project — over limit');
+      expect(out).toContain('Workspace — over limit');
     });
 
     test("a monthly member cap reads the member's month-to-date spend", () => {
@@ -203,5 +229,126 @@ describe('the budget dialog takes credits and sends USD', () => {
     expect(budgetLimitInput({ limit_usd: 20 })).toBe('2000');
     expect(budgetLimitInput({ limit_usd: 12.345 })).toBe('1235');
     expect(budgetLimitInput(null)).toBe('');
+  });
+});
+
+describe('the budget dialog’s segmented controls', () => {
+  test('Period and At limit are the design system’s tabs, named by their labels', async () => {
+    data = { project_spend: { requests: 0, cost: 0 }, budgets: [], members: [] };
+    let renderer: ReactTestRenderer | undefined;
+    await act(async () => {
+      renderer = create(<GatewayBudgetSection projectId="p1" canWrite />);
+    });
+    if (!renderer) throw new Error('Renderer was not created');
+    const setBudget = renderer.root
+      .findAllByType('button')
+      .find((node) => node.children.includes('Set budget'));
+    expect(setBudget).toBeDefined();
+    if (!setBudget) throw new Error('Missing button: Set budget');
+    await act(async () => setBudget.props.onClick());
+    // The two segmented controls render as real tabs: a named tablist whose
+    // triggers are the choices the dialog takes (KRTX-4630 keeps the old
+    // "comes from the design system" pin as a render assertion). `asChild`
+    // composition reports each element twice (composite + host); host nodes
+    // only.
+    const isHost = (node: { type: unknown }) => typeof node.type === 'string';
+    const lists = renderer.root
+      .findAll((node) => node.props.role === 'tablist')
+      .filter(isHost);
+    expect(lists.map((node) => node.props['aria-label'])).toEqual(['Period', 'At limit']);
+    const triggers = renderer.root
+      .findAll((node) => node.props.role === 'tab')
+      .filter(isHost);
+    expect(triggers.map((node) => node.props.children)).toEqual([
+      'Daily',
+      'Weekly',
+      'Monthly',
+      'Block',
+      'Warn only',
+    ]);
+  });
+});
+
+describe('agent and group caps (KRTX-1843)', () => {
+  const agentBudget = budget({
+    scope: 'agent',
+    subject_agent_name: 'researcher',
+    limit_usd: 5,
+    period: 'day',
+    spent_usd: 2,
+  });
+  const groupBudget = budget({
+    scope: 'group',
+    subject_group_id: 'g1',
+    subject_group_name: 'Design',
+    limit_usd: 50,
+    period: 'month',
+    spent_usd: 49,
+  });
+
+  test("every project agent and every account group gets a row: a capped one with its period's meter, the rest with no cap and no spend figure", () => {
+    agents = [{ name: 'researcher', title: 'Researcher' }, { name: 'writer' }];
+    data = {
+      project_spend: { requests: 0, cost: 0 },
+      budgets: [agentBudget, groupBudget],
+      members: [],
+      groups: [
+        { group_id: 'g1', name: 'Design' },
+        { group_id: 'g2', name: 'Sales' },
+      ],
+    };
+    const markup = renderToStaticMarkup(<GatewayBudgetSection projectId="p1" canWrite />);
+    const out = text();
+    expect(out).toContain('Agent caps Every session of the agent, in credits');
+    expect(out).toContain('Researcher 200 40% of 500 credits Edit cap Remove');
+    expect(out).toContain('writer — No cap Set cap');
+    expect(out).toContain('Group caps All members of the group together, in credits');
+    expect(out).toContain('Design 4,900 98% of 5,000 credits Edit cap Remove');
+    expect(out).toContain('Sales — No cap Set cap');
+    expect(markup).toContain('data-subject-row="researcher"');
+    expect(markup).toContain('data-subject-row="g2"');
+  });
+
+  test('an approaching group cap alerts with the group name, and the panel states how caps compose', () => {
+    agents = [];
+    data = { project_spend: { requests: 0, cost: 0 }, budgets: [groupBudget], members: [] };
+    const out = text();
+    expect(out).toContain('Approaching budget');
+    expect(out).toMatch(/Design — 98% used/);
+    expect(out).toContain(
+      'Every cap that applies to a request binds. The narrowest is checked first: agent, member, group, then the workspace.',
+    );
+  });
+
+  test('a project cap alone shows no agent, group or composition panel', () => {
+    agents = [];
+    data = { project_spend: { requests: 0, cost: 0 }, budgets: [budget({ spent_usd: 1 })], members: [] };
+    const markup = renderToStaticMarkup(<GatewayBudgetSection projectId="p1" canWrite />);
+    expect(markup).not.toContain('data-gateway-subject-caps');
+    expect(markup).not.toContain('data-gateway-cap-order');
+  });
+
+  test("Set cap on an agent opens the agent's dialog and saves an agent budget", async () => {
+    agents = [{ name: 'writer' }];
+    data = { project_spend: { requests: 0, cost: 0 }, budgets: [], members: [] };
+    writes.length = 0;
+    let renderer: ReactTestRenderer | undefined;
+    await act(async () => {
+      renderer = create(<GatewayBudgetSection projectId="p1" canWrite />);
+    });
+    if (!renderer) throw new Error('Renderer was not created');
+    const setCap = renderer.root.findAllByType('button').find((node) => node.children.includes('Set cap'));
+    if (!setCap) throw new Error('Missing button: Set cap');
+    await act(async () => setCap.props.onClick());
+    const dialog = renderer.root.findAll((node) => node.children.includes('Cap gateway spend for every session of the writer agent.'));
+    expect(dialog.length).toBeGreaterThan(0);
+    const input = renderer.root.findByType('input');
+    await act(async () => input.props.onChange({ target: { value: '300' } }));
+    const save = renderer.root.findAllByType('button').find((node) => node.children.includes('Save budget'));
+    if (!save) throw new Error('Missing button: Save budget');
+    await act(async () => save.props.onClick());
+    expect(writes).toEqual([
+      { scope: 'agent', subject_agent_name: 'writer', limit_usd: 3, period: 'month', action: 'block' },
+    ]);
   });
 });

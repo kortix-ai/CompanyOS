@@ -42,6 +42,14 @@ export function bindProjectAccessResources(projectId: string) {
         remove: (...a: DropFirst<Parameters<typeof P.deleteAppDeployment>>) =>
           P.deleteAppDeployment(projectId, ...a),
       },
+      /** The App's event log: what it posted and what came of each event. */
+      events: {
+        list: (...a: DropFirst<Parameters<typeof P.listAppEvents>>) => P.listAppEvents(projectId, ...a),
+        /** A test event on the real path; its id starts with `test-`. */
+        test: (...a: DropFirst<Parameters<typeof P.sendAppTestEvent>>) => P.sendAppTestEvent(projectId, ...a),
+        /** The URL and token the App posts with. Project admins only. */
+        credentials: (appId: string) => P.getAppEventCredentials(projectId, appId),
+      },
       start: (appId: string) => P.startApp(projectId, appId),
       stop: (appId: string) => P.stopApp(projectId, appId),
       rollback: (...a: DropFirst<Parameters<typeof P.rollbackApp>>) =>
@@ -68,6 +76,14 @@ export function bindProjectAccessResources(projectId: string) {
         snapshot: (...a: DropFirst<Parameters<typeof P.createAppVolumeSnapshot>>) => P.createAppVolumeSnapshot(projectId, ...a),
         restore: (...a: DropFirst<Parameters<typeof P.restoreAppVolume>>) => P.restoreAppVolume(projectId, ...a),
         fork: (...a: DropFirst<Parameters<typeof P.forkAppVolume>>) => P.forkAppVolume(projectId, ...a),
+      },
+      /** Custom domains (capability `custom_domains`): a TXT record proves ownership, a CNAME routes; each costs `credits_per_month` per 30 days. */
+      domains: {
+        list: (appId: string) => P.listAppDomains(projectId, appId),
+        add: (appId: string, hostname: string) => P.addAppDomain(projectId, appId, hostname),
+        get: (appId: string, domainId: string) => P.getAppDomain(projectId, appId, domainId),
+        verify: (appId: string, domainId: string) => P.verifyAppDomain(projectId, appId, domainId),
+        remove: (appId: string, domainId: string) => P.removeAppDomain(projectId, appId, domainId),
       },
     },
     /** Project-scoped CLI PATs (auto-minted at session-create as `KORTIX_TOKEN`; can also be minted by hand). */

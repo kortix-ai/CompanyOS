@@ -48,6 +48,11 @@ export interface PlanRecord {
     canPurchaseCredits: boolean;
     /** The BYOK platform fee applies (byok-fee.ts). Off on Enterprise. */
     byokFee: boolean;
+    /**
+     * Volume storage is charged (storage-charges.ts). On for every plan:
+     * storage is usage, like compute. Only an override switches it off.
+     */
+    storageBilling: boolean;
   };
   limits: {
     /**
@@ -83,32 +88,37 @@ export const PLAN_CATALOG: Record<string, PlanRecord> = {
     status: 'non_plan',
     shape: 'none',
     rank: 0,
-    entitlements: { ...NO_ENTERPRISE, managedModels: false, canPurchaseCredits: false, byokFee: true },
+    entitlements: { ...NO_ENTERPRISE, managedModels: false, canPurchaseCredits: false, byokFee: true, storageBilling: true },
     limits: { llmRateMultiplier: 0 },
     displayName: 'No Plan',
   },
 
-  // $5 (500 credits) a month and top-ups, for compute and the user's own
-  // provider keys or ChatGPT subscription. Never the Kortix-managed models:
-  // the gateway refuses them for every account without `managedModels`.
+  // $5 (500 credits) a month, for compute and the user's own provider keys or
+  // ChatGPT subscription. Never the Kortix-managed models: the gateway refuses
+  // them for every account without `managedModels`. No one-off top-ups: more
+  // credits come from the monthly Credits plan (`canPurchaseCredits` below).
   free: {
     key: 'free',
     family: 'free',
     status: 'current',
     shape: 'none',
     rank: 1,
-    entitlements: { ...NO_ENTERPRISE, managedModels: false, canPurchaseCredits: true, byokFee: true },
+    entitlements: { ...NO_ENTERPRISE, managedModels: false, canPurchaseCredits: false, byokFee: true, storageBilling: true },
     limits: { llmRateMultiplier: 0 },
     displayName: 'Free',
   },
 
+  // One-off top-ups are off here (Marko, 2026-11-09): the way to more credits
+  // is a higher monthly tier, so the subscription is the clear upgrade path.
+  // Licensed Enterprise keeps them, and `entitlement_overrides.canPurchaseCredits`
+  // turns them on for one account.
   credits: {
     key: 'credits',
     family: 'credits',
     status: 'current',
     shape: 'credits',
     rank: 2,
-    entitlements: { ...NO_ENTERPRISE, managedModels: true, canPurchaseCredits: true, byokFee: true },
+    entitlements: { ...NO_ENTERPRISE, managedModels: true, canPurchaseCredits: false, byokFee: true, storageBilling: true },
     limits: { llmRateMultiplier: 12 },
     displayName: 'Credits',
   },
@@ -129,6 +139,7 @@ export const PLAN_CATALOG: Record<string, PlanRecord> = {
       managedModels: true,
       canPurchaseCredits: true,
       byokFee: false,
+      storageBilling: true,
     },
     limits: { llmRateMultiplier: 12 },
     displayName: 'Enterprise',

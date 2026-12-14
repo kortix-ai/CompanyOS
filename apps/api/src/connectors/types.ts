@@ -49,37 +49,15 @@ export type ActionBinding =
       bodyMode: 'json' | 'raw' | 'urlencoded' | null;
     }
   | { kind: 'graphql'; operation: 'query' | 'mutation'; field: string }
-  // A GraphQL server that blocks introspection: the caller sends the document.
-  | { kind: 'graphql_document' }
   | { kind: 'mcp'; tool: string }
   | { kind: 'http'; method: string; path: string; bodyMediaType?: string }
   // Agent Computer Tunnel: relay one machine-bound RPC (`fs.read`,
   // `desktop.cua.click`, …). The gateway routes these through the shared tunnel
   // RPC core instead of executeCall.
   | { kind: 'tunnel'; method: string }
-  | { kind: 'pipedream'; app: string; actionKey: string }
   | { kind: 'composio'; toolkit: string; toolSlug: string }
-  // Native Shopify: one of the fixed actions in `shopify.ts`, run against the
-  // store of the selected account.
-  | { kind: 'shopify'; action: string }
-  // Generic Connect-Proxy request: hit ANY endpoint of a Pipedream-connected
-  // app's API. Pipedream injects the user's credential server-side, so this
-  // makes a pipedream connector behave like an openapi/http one — the agent
-  // supplies method + full URL + body and reaches the whole API surface.
-  | { kind: 'pipedream_proxy'; app: string };
-
-/** A Pipedream component/action (from the Connect API listActions). */
-export interface PipedreamActionLike {
-  key: string;
-  name: string;
-  description?: string;
-  params?: Array<{
-    name: string;
-    type: string;
-    required?: boolean;
-    description?: string;
-  }>;
-}
+  /** A workspace App connector's action: POST /kortix/actions/<action> on the App. */
+  | { kind: 'app'; action: string };
 
 /**
  * A tool returned by `@composio/core` 0.17 `session.tools()` with its default
@@ -96,7 +74,17 @@ export interface ComposioToolLike {
   };
 }
 
-/** A declared HTTP route (provider=http, from `.kortix/connectors/*.http.toml`). */
+/** The `inputSchema` of a hand-curated action, or `null` when it takes no input. */
+export function actionInputSchema(
+  properties: Record<string, unknown>,
+  required: readonly string[],
+): Record<string, unknown> | null {
+  return Object.keys(properties).length
+    ? { type: 'object', properties, ...(required.length ? { required } : {}) }
+    : null;
+}
+
+/** A declared HTTP route (provider=http, from the connector's routes spec: a `.yaml`/`.yml` or JSON file, or URL). */
 export interface HttpRouteSpec {
   /** Relative tool path, e.g. `users.get`. */
   name: string;

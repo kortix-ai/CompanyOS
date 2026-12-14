@@ -7,7 +7,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { readRuntimeFileWithRetry } from '../../../internal/files/runtime-file-read';
 import { readFileAsBlob } from '../../../internal/files/runtime-files';
 import { keepBlobIfUnchanged } from './blob-identity';
-import { sandboxWakingRefetchInterval } from '../../../internal/files/file-read-retry';
+import {
+  clearMissingFileRead,
+  imageWaitedOut,
+  imageWakingRefetchInterval,
+  missingFileReadError,
+  missingFileSuppressed,
+  missingFileReadEpoch,
+  noteMissingFileRead,
+  sandboxWakingRefetchInterval,
+} from '../../../internal/files/file-read-retry';
 import { useServerHealth } from './use-server-health';
 
 // ── Query keys ─────────────────────────────────────────────────────────────
@@ -39,12 +48,25 @@ export { binaryBlobKeys };
  * renders its bytes instead of waiting on a box that is not coming. A stored
  * copy is immutable, so it is never refetched and never polled.
  */
-export function useBinaryBlob(filePath: string | null): {
+export function useBinaryBlob(
+  filePath: string | null,
+  options?: {
+    /**
+     * An image tile's wait (R38): a runtime still starting is polled with a
+     * backoff and given up after about 2 min (`imageWakingRefetchInterval`),
+     * instead of the viewer's open-ended waking poll.
+     */
+    imageWait?: boolean;
+  },
+): {
   blobUrl: string | null;
   blob: Blob | null;
   isLoading: boolean;
   error: string | null;
+  /** The image wait gave up (`options.imageWait`): show it unavailable, with Try again. */
+  waitedOut: boolean;
 } {
+  const imageWait = !!options?.imageWait;
   const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
   // Asleep, not booting — the re-read below takes the slow lane.
   const { parked } = useServerHealth();
@@ -63,10 +85,18 @@ export function useBinaryBlob(filePath: string | null): {
         : binaryBlobKeys.file(serverUrl, filePath),
     queryFn: async ({ signal, queryKey }) => {
       if (stored) return fetchSessionAttachment(filePath!, signal);
+      // A path whose file is gone fails forever (404), and the event stream
+      // invalidates every open file query on each file write and turn end.
+      // A miss this fresh answers its refetches without a re-read; see the
+      // gate in internal/files/file-read-retry.
+      if (missingFileSuppressed(serverUrl, filePath)) throw missingFileReadError();
+      const startedAt = missingFileReadEpoch();
       const blob = await readRuntimeFileWithRetry(
         filePath!,
-        async () => {
-          const blob = await readFileAsBlob(filePath!);
+        // The signal ends a superseded read: each `file.edited` refetch cancels
+        // the last one, which otherwise downloaded on and kept a read slot.
+        async (readSignal) => {
+          const blob = await readFileAsBlob(filePath!, undefined, readSignal);
           if (blob.size === 0) {
             throw new Error(
               'File is empty (0 bytes). It may still be generating — try again in a moment.',
@@ -76,7 +106,11 @@ export function useBinaryBlob(filePath: string | null): {
         },
         undefined,
         signal,
-      );
+      ).catch((error) => {
+        noteMissingFileRead(serverUrl, filePath!, error, startedAt);
+        throw error;
+      });
+      clearMissingFileRead(serverUrl, filePath!);
       // The turn end refetches every open file; same bytes keep the same Blob,
       // so the viewer does not reload a file the agent never touched.
       return keepBlobIfUnchanged(queryClient.getQueryData<Blob>(queryKey), blob);
@@ -90,7 +124,11 @@ export function useBinaryBlob(filePath: string | null): {
     // fast cadence; a parked one is watched slowly. See the helper. A stored
     // copy has no box to wait for.
     refetchInterval: (query) =>
-      stored ? false : sandboxWakingRefetchInterval(query.state.error, parked),
+      stored
+        ? false
+        : imageWait
+          ? imageWakingRefetchInterval(query.state.error, query.state.errorUpdateCount)
+          : sandboxWakingRefetchInterval(query.state.error, parked),
   });
 
   const cachedBlob = query.data ?? null;
@@ -122,7 +160,8 @@ export function useBinaryBlob(filePath: string | null): {
       blob: cachedBlob,
       isLoading: query.isLoading,
       error: query.error?.message ?? null,
+      waitedOut: imageWait && imageWaitedOut(query.error, query.errorUpdateCount),
     }),
-    [blobUrl, cachedBlob, query.isLoading, query.error?.message],
+    [blobUrl, cachedBlob, query.isLoading, query.error, query.errorUpdateCount, imageWait],
   );
 }

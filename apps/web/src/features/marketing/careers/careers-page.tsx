@@ -1,7 +1,6 @@
 'use client';
 
 import { CopyRow, LinkRow } from '@/features/marketing/kit/copy-row';
-import { Disclosure } from '@/features/marketing/kit/disclosure';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
 import { Band, Block, Heading, PageFrame, PageHero } from '@/features/marketing/kit/page-frame';
 import { useTranslations } from '@/i18n/use-translations';
@@ -14,64 +13,38 @@ type CareersContent = ReturnType<typeof getLocalizedCareersContent>;
 
 /**
  * The board, in a band (after Linear's and Runway's open-roles lists on
- * Mobbin): one `Disclosure` row per opening with the role, its summary and the
- * two cities. `name` keeps one open at a time. Open, the bullets and the Apply
- * button sit under the summary. The role is a span, not a heading: a
- * `summary` may hold one heading alone or phrasing content, not both.
+ * Mobbin): one row per opening with the role and its full name, its location and
+ * Apply. No disclosure and no summary: each opening is one row on purpose.
  */
 function Board({
   hero,
   openings,
   apply,
-  locations,
   onApply,
-}: Pick<CareersContent, 'hero' | 'openings' | 'apply'> & { locations: string; onApply: () => void }): ReactNode {
+}: Pick<CareersContent, 'hero' | 'openings' | 'apply'> & { onApply: () => void }): ReactNode {
   return (
     <Band>
       <div className="px-6 lg:px-11">
-        {/* Column labels on the rows' grid; the empty cell stands in for the row's "+". */}
-        <div aria-hidden className="text-muted-foreground hidden gap-6 border-b py-4 text-sm lg:flex">
-          <span className="grid flex-1 grid-cols-12">
-            <span className="col-span-4 pr-8">{hero.roleLabel}</span>
-            <span className="col-span-6">{hero.summaryLabel}</span>
-          </span>
-          <span className="size-4 shrink-0" />
+        <div aria-hidden className="text-muted-foreground hidden grid-cols-12 border-b py-4 text-sm lg:grid">
+          <span className="col-span-6 pr-8">{hero.roleLabel}</span>
+          <span className="col-span-6">{hero.locationLabel}</span>
         </div>
-        <div className="divide-y">
+        <ul className="divide-y">
           {openings.map((opening) => (
-            <Disclosure
-              key={opening.id}
-              name="openings"
-              summary={
-                <span className="grid grid-cols-1 items-baseline gap-y-2 lg:grid-cols-12">
-                  <span className="text-xl font-medium tracking-tight text-balance lg:col-span-4 lg:pr-8">
-                    {opening.name}
-                  </span>
-                  <span className="text-muted-foreground max-w-xl text-sm text-pretty lg:col-span-6 lg:pr-8">
-                    {opening.summary}
-                  </span>
-                  <span className="text-muted-foreground text-sm lg:col-span-2 lg:text-right">{locations}</span>
-                </span>
-              }
-            >
-              <div className="pb-2 lg:grid lg:grid-cols-12 lg:pr-10">
-                <div className="max-w-xl lg:col-span-6 lg:col-start-5">
-                  <ul className="text-muted-foreground marker:text-muted-foreground list-disc space-y-2 pl-4 text-sm text-pretty">
-                    {opening.bullets.map((bullet) => (
-                      <li key={bullet}>{bullet}</li>
-                    ))}
-                  </ul>
-                  {'note' in opening ? (
-                    <p className="text-muted-foreground mt-6 text-sm text-pretty">{opening.note}</p>
-                  ) : null}
-                  <MarketingButton size="md" className="hit-area-y-1 mt-8" onClick={onApply}>
-                    {apply.cta}
-                  </MarketingButton>
-                </div>
-              </div>
-            </Disclosure>
+            <li key={opening.id} className="grid grid-cols-1 items-center gap-y-3 py-6 lg:grid-cols-12">
+              <span className="flex flex-col gap-1 lg:col-span-6 lg:pr-8">
+                <span className="text-xl font-medium tracking-tight">{opening.name}</span>
+                <span className="text-muted-foreground text-sm">{opening.full}</span>
+              </span>
+              <span className="flex items-center justify-between gap-4 lg:col-span-6">
+                <span className="text-foreground text-base">{opening.location}</span>
+                <MarketingButton size="md" variant="secondary" className="hit-area-y-1" onClick={onApply}>
+                  {apply.cta}
+                </MarketingButton>
+              </span>
+            </li>
           ))}
-        </div>
+        </ul>
       </div>
     </Band>
   );
@@ -85,12 +58,11 @@ const LINK_LABELS: Record<string, string> = { email: 'Email', x: 'X', linkedin: 
  * (`kit/page-frame.tsx`) like /security and /about: the hero, the openings in
  * a band, the bar as hairline cells, and how to apply. Applications go
  * through `ApplyModal` into the same lead pipeline as "Book your demo". The
- * accuracy gate (locations, no invented comp, the OpenCode distinction)
- * lives in `content.ts`.
+ * accuracy gate (locations, no invented comp) lives in `content.ts`.
  */
 export function CareersPage(): ReactNode {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const { LOCATIONS, hero, openings, bar, apply } = getLocalizedCareersContent(tI18nComplete);
+  const { hero, openings, bar, apply } = getLocalizedCareersContent(tI18nComplete);
   const [applyOpen, setApplyOpen] = useState(false);
   const openApply = () => setApplyOpen(true);
 
@@ -112,10 +84,10 @@ export function CareersPage(): ReactNode {
             </>
           }
         />
-        <Board hero={hero} openings={openings} apply={apply} locations={LOCATIONS} onApply={openApply} />
+        <Board hero={hero} openings={openings} apply={apply} onApply={openApply} />
       </section>
 
-      {/* The bar: seven cells, and the eighth is the way in. */}
+      {/* The bar: three cells, and the fourth is the way in. */}
       <Block id="what-we-look-for">
         <Heading title={bar.title} titleMuted={bar.titleMuted} sub={bar.lead} />
         <Band className="mt-12">

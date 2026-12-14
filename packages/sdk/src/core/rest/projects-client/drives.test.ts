@@ -5,6 +5,8 @@ import {
   deleteDriveFile,
   downloadDriveFile,
   getFolderAccess,
+  listAgentMounts,
+  listProjectMounts,
   getDriveFileUrl,
   listDriveFiles,
   listDriveVersions,
@@ -16,6 +18,7 @@ import {
   uploadDriveFile,
 } from './drives';
 
+const realFetch = globalThis.fetch;
 type Call = { url: string; method: string; headers: Record<string, string>; body: unknown };
 let calls: Call[] = [];
 let next: { status: number; body: BodyInit | null; type: string } = { status: 200, body: '{}', type: 'application/json' };
@@ -37,6 +40,13 @@ beforeEach(() => {
 
 configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
 const last = () => calls[calls.length - 1]!;
+function respondAlways(status: number, body: unknown) {
+  respond(status, body);
+  globalThis.fetch = mock(async (input: unknown, init: RequestInit = {}) => {
+    calls.push({ url: String(input instanceof Request ? input.url : input), method: init.method ?? 'GET', headers: {}, body: init.body });
+    return new Response(next.body, { status: next.status, headers: { 'content-type': next.type } });
+  }) as unknown as typeof fetch;
+}
 const D = '11111111-2222-4333-8444-555555555555';
 
 test('file operations encode the path in the query', async () => {
@@ -110,7 +120,7 @@ test('versions, restore and session drives', async () => {
 
   respond(200, { drives: [{ driveId: D, name: 'Users / ana', kind: 'project', mountPath: '/drives/me', readOnly: false, subdir: '/Users/ana', role: 'me' }] });
   const mounted = await listSessionDrives('p1', 's1');
-  expect(last().url).toBe('http://test.local/projects/p1/sessions/s1/drives');
+  expect(last().url).toBe('http://test.local/workspaces/p1/sessions/s1/drives');
   expect(mounted[0]!.mountPath).toBe('/drives/me');
 });
 
@@ -122,6 +132,25 @@ test('stopping a share reports the sessions it has not reached yet', async () =>
 
   respond(202, { pendingSessions: 2 });
   expect(await unshareFolder(D, 'g1')).toEqual({ pendingSessions: 2 });
+});
+
+test("an agent's mounts are the folders a new session of it mounts", async () => {
+  respond(200, {
+    mounts: [{ path: '/Company', mountPath: '/drives/Company', readOnly: false, via: 'project', level: 'write' }],
+    skipped: [],
+    slots: 8,
+  });
+  const plan = await listAgentMounts(D, 'research bot');
+  expect(last().method).toBe('GET');
+  expect(last().url).toBe(`http://test.local/drives/${D}/agents/research%20bot/mounts`);
+  expect(plan.mounts[0]!.mountPath).toBe('/drives/Company');
+  expect(plan.slots).toBe(8);
+});
+
+test('the project mounts are the folders every session mounts', async () => {
+  respond(200, { mounts: [], skipped: [], slots: 8 });
+  await listProjectMounts(D);
+  expect(last().url).toBe(`http://test.local/drives/${D}/mounts`);
 });
 
 // ── Upload progress over XHR ──
@@ -222,6 +251,117 @@ test('an XHR upload the server refuses throws an ApiError with its status and me
   }
 });
 
+// A drive write past the API's 25 s deadline answers 503, and a busy volume
+// 429: both are sent again. A file PUT overwrites, so a resend is safe.
+test('an XHR upload the server answers 503 is sent again; a refusal (409) is not', async () => {
+  // ponytail: real 0.5 s backoff; bun's fake timers also freeze the test's own timeout.
+  let n = 0;
+  const sent = installXhr((xhr) => {
+    xhr.status = n++ === 0 ? 503 : 200;
+    xhr.responseText = JSON.stringify(xhr.status === 200 ? { path: '/a/x', size: 1 } : { message: 'deadline' });
+    xhr.onload?.();
+  });
+  try {
+    const result = await uploadDriveFile(D, '/a/x', new Blob(['a']), { onProgress: () => undefined });
+    expect(result).toEqual({ path: '/a/x', size: 1 });
+    expect(sent).toHaveLength(2);
+  } finally {
+    delete (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest;
+  }
+});
+
+test('an upload over fetch the server answers 429 is sent again', async () => {
+  let n = 0;
+  globalThis.fetch = mock(async (input: unknown, init: RequestInit = {}) => {
+    calls.push({ url: String(input instanceof Request ? input.url : input), method: init.method ?? 'GET', headers: {}, body: init.body });
+    return n++ === 0
+      ? new Response(JSON.stringify({ message: 'busy', code: 'transfer_limit_exceeded' }), { status: 429, headers: { 'content-type': 'application/json' } })
+      : new Response(JSON.stringify({ path: '/a/x', size: 1 }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as unknown as typeof fetch;
+  expect(await uploadDriveFile(D, '/a/x', new Blob(['a']))).toEqual({ path: '/a/x', size: 1 });
+  expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2);
+});
+
+// A save with If-Match that timed out may have landed: a resend would answer
+// 409 file_changed for the user's own write. Only a 429 (never ran) is resent.
+test('a conditional save (ifMatch) is not resent after a 503, only after a 429', async () => {
+  respondAlways(503, { message: 'deadline' });
+  const error = await uploadDriveFile(D, '/a/x', new Blob(['a']), { ifMatch: 'v1' }).catch((e: unknown) => e);
+  expect((error as ApiError).status).toBe(503);
+  expect(calls).toHaveLength(1);
+
+  calls = [];
+  let n = 0;
+  globalThis.fetch = mock(async (input: unknown, init: RequestInit = {}) => {
+    calls.push({ url: String(input), method: init.method ?? 'GET', headers: {}, body: init.body });
+    return n++ === 0
+      ? new Response(JSON.stringify({ message: 'busy' }), { status: 429, headers: { 'content-type': 'application/json' } })
+      : new Response(JSON.stringify({ path: '/a/x', size: 1 }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as unknown as typeof fetch;
+  expect(await uploadDriveFile(D, '/a/x', new Blob(['a']), { ifMatch: 'v1' })).toEqual({ path: '/a/x', size: 1 });
+  expect(calls).toHaveLength(2);
+});
+
+test('an abort during the wait before a resend stops at once', async () => {
+  const controller = new AbortController();
+  globalThis.fetch = mock(async (input: unknown, init: RequestInit = {}) => {
+    calls.push({ url: String(input), method: init.method ?? 'GET', headers: {}, body: init.body });
+    // Abort once the SDK is in its 500 ms wait before the resend.
+    setTimeout(() => controller.abort(), 0);
+    return new Response(JSON.stringify({ message: 'deadline' }), { status: 503, headers: { 'content-type': 'application/json' } });
+  }) as unknown as typeof fetch;
+  let settled: unknown;
+  const pending = uploadDriveFile(D, '/a/x', new Blob(['a']), { signal: controller.signal }).catch((e: unknown) => (settled = e));
+  // From the request on (the Blob is read to bytes first, in turns of its own).
+  for (let turn = 0; turn < 50 && calls.length === 0; turn++) await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  // Two event-loop turns, not the 500 ms wait: no wall clock, so load cannot flake it.
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  expect((settled as ApiError | undefined)?.code).toBe('ABORTED');
+  expect(calls).toHaveLength(1);
+  await pending;
+});
+
+test('a resent upload reports only its final outcome to the app-wide error handler', async () => {
+  const reported: unknown[] = [];
+  configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok', onError: (e) => void reported.push(e) });
+  try {
+    let n = 0;
+    globalThis.fetch = mock(async () =>
+      n++ === 0
+        ? new Response(JSON.stringify({ message: 'busy', code: 'transfer_limit_exceeded' }), { status: 429, headers: { 'content-type': 'application/json' } })
+        : new Response(JSON.stringify({ path: '/a/x', size: 1 }), { status: 200, headers: { 'content-type': 'application/json' } }),
+    ) as unknown as typeof fetch;
+    await uploadDriveFile(D, '/a/x', new Blob(['a']));
+    expect(reported).toEqual([]);
+
+    respondAlways(403, { message: 'You cannot write here' });
+    const error = await uploadDriveFile(D, '/a/x', new Blob(['a'])).catch((e: unknown) => e);
+    expect((error as ApiError).status).toBe(403);
+    expect(reported).toEqual([error]);
+  } finally {
+    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok', onError: undefined });
+  }
+});
+
+test('a folder the server answers 503 for is asked for again; one that exists (409) is not', async () => {
+  let n = 0;
+  globalThis.fetch = mock(async (input: unknown, init: RequestInit = {}) => {
+    calls.push({ url: String(input instanceof Request ? input.url : input), method: init.method ?? 'GET', headers: {}, body: init.body });
+    const status = n++ === 0 ? 503 : 200;
+    return new Response(JSON.stringify(status === 200 ? { path: '/a/b' } : { message: 'deadline' }), { status, headers: { 'content-type': 'application/json' } });
+  }) as unknown as typeof fetch;
+  expect(await makeDriveFolder(D, '/a/b')).toEqual({ path: '/a/b' });
+  expect(calls).toHaveLength(2);
+
+  calls = [];
+  respondAlways(409, { message: 'exists' });
+  const error = await makeDriveFolder(D, '/a/b').catch((e: unknown) => e);
+  expect((error as ApiError).status).toBe(409);
+  expect(calls).toHaveLength(1);
+});
+
 test('without XMLHttpRequest, onProgress falls back to fetch and reports completion', async () => {
   respond(200, { path: '/x', size: 1 });
   const progress: Array<[number, number]> = [];
@@ -262,4 +402,168 @@ test('a refused folder write or sharing read leaves the error to the caller: no 
   } finally {
     configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok', onError: undefined });
   }
+});
+
+// Above the API's 64 MiB single-PUT cap, a file goes up in 1 MiB blocks:
+// plan (every block's sha256), only the blocks the store lacks, commit.
+const MiB = 1024 * 1024;
+const hex = async (b: Blob) =>
+  [...new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))].map((x) => x.toString(16).padStart(2, '0')).join('');
+
+/** A 64 MiB + 1.5 MiB file: 66 blocks, the last one half a block. */
+function bigFile(): Blob {
+  const bytes = new Uint8Array(64 * MiB + 1.5 * MiB);
+  for (let i = 0; i < bytes.length; i += 4096) bytes[i] = (i / 4096) % 251;
+  return new Blob([bytes]);
+}
+
+type BlockServer = { calls: Call[]; plan?: { path: string; size: number; blocks: string[] }; failBlock?: (n: number) => number | null };
+function installBlockServer(missing: (blocks: string[]) => string[], server: BlockServer = { calls: [] }): BlockServer {
+  let blockCalls = 0;
+  globalThis.fetch = mock(async (input: unknown, init: RequestInit = {}) => {
+    const url = String(input instanceof Request ? input.url : input);
+    const headers: Record<string, string> = {};
+    new Headers(init.headers).forEach((v, k) => (headers[k] = v));
+    server.calls.push({ url, method: init.method ?? 'GET', headers, body: init.body });
+    const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    if (url.endsWith('/files/upload')) {
+      server.plan = JSON.parse(String(init.body));
+      return json(200, { uploadId: 'up.1', missing: missing(server.plan!.blocks), expiresAt: '2030-01-01T00:00:00Z' });
+    }
+    if (url.includes('/blocks/')) {
+      const fail = server.failBlock?.(blockCalls++);
+      if (fail) return json(fail, { error: true, message: 'block refused' });
+      const sha = url.split('/blocks/')[1]!;
+      if ((await hex(new Blob([init.body as Uint8Array<ArrayBuffer>]))) !== sha) return json(400, { error: true, message: 'sha mismatch' });
+      return new Response(null, { status: 204 });
+    }
+    if (url.endsWith('/commit')) return json(200, { path: server.plan!.path, size: server.plan!.size });
+    return json(404, { error: true, message: 'no route' });
+  }) as unknown as typeof fetch;
+  return server;
+}
+
+test('a file above 64 MiB goes up in 1 MiB blocks: plan, only the missing blocks, commit', async () => {
+  const file = bigFile();
+  // The store already holds every second block.
+  const server = installBlockServer((blocks) => blocks.filter((_, i) => i % 2 === 0));
+  const progress: number[] = [];
+  const result = await uploadDriveFile(D, '/a/big.bin', file, { ifMatch: '"v1"', onProgress: (sent, total) => {
+    expect(total).toBe(file.size);
+    progress.push(sent);
+  } });
+
+  expect(result).toEqual({ path: '/a/big.bin', size: file.size });
+  const [plan, ...rest] = server.calls;
+  expect([plan!.method, plan!.url]).toEqual(['POST', `http://test.local/drives/${D}/files/upload`]);
+  expect(plan!.headers['if-match']).toBe('"v1"');
+  expect(server.plan!.path).toBe('/a/big.bin');
+  expect(server.plan!.size).toBe(file.size);
+  expect(server.plan!.blocks).toHaveLength(66);
+  expect(server.plan!.blocks[65]).toBe(await hex(file.slice(65 * MiB)));
+  const blocks = rest.filter((c) => c.url.includes('/blocks/'));
+  expect(blocks).toHaveLength(33);
+  expect(blocks.every((c) => c.method === 'PUT' && c.url.startsWith(`http://test.local/drives/${D}/files/upload/up.1/blocks/`))).toBe(true);
+  expect(new Set(blocks.map((c) => c.url)).size).toBe(33);
+  const commit = server.calls[server.calls.length - 1]!;
+  expect([commit.method, commit.url]).toEqual(['POST', `http://test.local/drives/${D}/files/upload/up.1/commit`]);
+  expect(progress[progress.length - 1]).toBe(file.size);
+  expect([...progress].sort((a, b) => a - b)).toEqual(progress);
+});
+
+test('the same input as bytes takes the block path too; at most 4 blocks are in flight', async () => {
+  const bytes = new Uint8Array(await bigFile().arrayBuffer());
+  let inFlight = 0;
+  let peak = 0;
+  const server = installBlockServer((blocks) => blocks);
+  const answer = globalThis.fetch;
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    inFlight++;
+    peak = Math.max(peak, inFlight);
+    await Promise.resolve();
+    try {
+      return await answer(input as Request, init);
+    } finally {
+      inFlight--;
+    }
+  }) as typeof fetch;
+  await uploadDriveFile(D, '/a/big.bin', bytes);
+  expect(server.calls.filter((c) => c.url.includes('/blocks/'))).toHaveLength(66);
+  expect(peak).toBeLessThanOrEqual(4);
+});
+
+test('a block that fails with 503 is sent again; a refused block (403) is not', async () => {
+  // ponytail: real 0.5 s backoff; bun's fake timers also freeze the test's own timeout.
+  const flaky = installBlockServer((blocks) => blocks.slice(0, 2), { calls: [], failBlock: (n) => (n === 0 ? 503 : null) });
+  await uploadDriveFile(D, '/a/big.bin', bigFile());
+  expect(flaky.calls.filter((c) => c.url.includes('/blocks/'))).toHaveLength(3);
+  expect(flaky.calls.some((c) => c.url.endsWith('/commit'))).toBe(true);
+
+  const refused = installBlockServer((blocks) => blocks.slice(0, 1), { calls: [], failBlock: () => 403 });
+  const error = await uploadDriveFile(D, '/a/big.bin', bigFile()).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(ApiError);
+  expect((error as ApiError).status).toBe(403);
+  expect(refused.calls.filter((c) => c.url.includes('/blocks/'))).toHaveLength(1);
+  expect(refused.calls.some((c) => c.url.endsWith('/commit'))).toBe(false);
+});
+
+test('an aborted block upload stops and throws an ABORTED ApiError', async () => {
+  const controller = new AbortController();
+  const server = installBlockServer((blocks) => {
+    controller.abort();
+    return blocks;
+  });
+  const error = await uploadDriveFile(D, '/a/big.bin', bigFile(), { signal: controller.signal }).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(ApiError);
+  expect((error as ApiError).code).toBe('ABORTED');
+  expect(server.calls.filter((c) => c.url.includes('/blocks/')).length).toBe(0);
+  expect(server.calls.some((c) => c.url.endsWith('/commit'))).toBe(false);
+});
+
+// Bun cannot send a slice of a file-backed Blob as a fetch body (the socket
+// closes): every block goes up as bytes. Over a real socket, from a real file.
+test('a file-backed Blob above 64 MiB uploads over a real socket', async () => {
+  const { openAsBlob } = await import('node:fs');
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const dir = await mkdtemp(join(tmpdir(), 'sdk-drive-upload-'));
+  const received = new Map<string, number>();
+  const server = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const url = new URL(req.url);
+      const body = new Uint8Array(await req.arrayBuffer());
+      if (url.pathname.endsWith('/files/upload')) {
+        const plan = JSON.parse(new TextDecoder().decode(body)) as { blocks: string[] };
+        return Response.json({ uploadId: 'up.1', missing: plan.blocks, expiresAt: null });
+      }
+      if (url.pathname.includes('/blocks/')) {
+        const sha = url.pathname.split('/blocks/')[1]!;
+        if ((await hex(new Blob([body]))) !== sha) return Response.json({ message: 'sha mismatch' }, { status: 400 });
+        received.set(sha, body.byteLength);
+        return new Response(null, { status: 204 });
+      }
+      return Response.json({ path: '/a/big.bin', size: 1 });
+    },
+  });
+  try {
+    globalThis.fetch = realFetch;
+    configureKortix({ backendUrl: server.url.origin, getToken: async () => 'tok' });
+    await writeFile(join(dir, 'big.bin'), new Uint8Array(await bigFile().arrayBuffer()));
+    await uploadDriveFile(D, '/a/big.bin', await openAsBlob(join(dir, 'big.bin')));
+    expect([...received.values()].reduce((a, b) => a + b, 0)).toBe(64 * MiB + 1.5 * MiB);
+  } finally {
+    server.stop(true);
+    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a single upload sends the Blob as bytes: a compiled Bun crashes on a file-backed Blob body', async () => {
+  respond(200, { path: '/a/x.txt', size: 3 });
+  await uploadDriveFile(D, '/a/x.txt', new Blob(['abc']));
+  const body = last().body;
+  expect(body).toBeInstanceOf(Uint8Array);
+  expect(new TextDecoder().decode(body as Uint8Array)).toBe('abc');
 });

@@ -12,19 +12,32 @@
  *
  * Errors are structured (path + severity + message + optional line/col) so
  * callers can render them however they want. The validator is pure: no I/O,
- * no DB calls, just `(rawToml: string | object) → ManifestValidationResult`.
+ * no DB calls, just `(raw YAML string | object) → ManifestValidationResult`.
+ *
+ * There is one manifest format and it has no version number: it changes only by
+ * adding optional keys whose defaults keep today's behavior. A breaking change
+ * is never made in place. `kortix_version: 3` is obsolete and ignored (warning);
+ * any other value is a retired format (error).
  */
 
 import { Cron } from 'croner';
+import { parseTriggerReaders } from './trigger-readers';
+export { parseTriggerReaders, type TriggerReaders } from './trigger-readers';
 import { normalizeTriggerList } from './trigger-shape';
-import { TomlError } from 'smol-toml';
-import { type ManifestFormat, parseManifestText } from './format';
+import { Document, isMap, isSeq, LineCounter, type Pair, type YAMLMap } from 'yaml';
+import { parseYamlDocument, TOO_LARGE, YAML_TEXT_MAX_CHARS, yamlTextValue, yamlValueTooLargeMessage } from './yaml-text';
+import { type AppliedFix, applyDeprecations, DEPRECATIONS } from './deprecations';
+import { MANIFEST_SYNTAX_ISSUE_PATH, yamlErrorSummary } from './format';
+import { legacyFormatMessage, legacyFormatOf } from './legacy';
+import { areValidConditions, isValidMatcher, MAX_CONDITIONS_PER_POLICY } from './policy-rules';
 import { parseConnectorHeaders } from './connector-headers';
-import { normalizeImportPath } from './imports';
+import { type ManifestSourceFile, normalizeImportPath } from './imports';
 import { appDisplayIssues, appReleaseConfigIssues, resolveAppReleaseConfig } from '@kortix/shared/app-config';
 import { appReleaseInputFromBlock } from './app-config';
-import { parseTriggerFilter } from './trigger-filter';
-import { validateManifestBodyV3 } from './index.v3';
+import { parseChangeRequestFilter, parseTriggerFilter } from './trigger-filter';
+import { validateManifestBody } from './index.v3';
+import { collectionLimitIssues } from './limits';
+export { normalizeEvalConfig, readEvalSuites, validateEvals, type EvalConfigIssue, type EvalSuiteDeclaration } from './evals';
 import { validateAgentPolicySetRefs, validateConnectorPolicySets } from './policy-sets';
 import {
   CHANNEL_PLATFORMS,
@@ -35,12 +48,18 @@ import {
   type ConnectorProvider,
   ENV_NAME_RE,
   GRANTABLE_KORTIX_PERMISSIONS,
-  SHOPIFY_SHOP_RE,
+  SECRET_NAME_RE,
+  isGrantableKortixPermission,
+  isKortixPermissionGroup,
+  isHumanOnlyKortixPermission,
   LEGACY_SANDBOX_KEYS,
   LEGACY_TOLERATED_KORTIX_PERMISSIONS,
+  RETIRED_KORTIX_PERMISSIONS,
   DEPRECATED_KORTIX_PERMISSION_ALIASES,
   reservedEnvNameReason,
   TRIGGER_MIN_MAX_LATENESS_SECONDS,
+  TRIGGER_MIN_EXPECT_EVENT_WITHIN_SECONDS,
+  TRIGGER_MAX_EXPECT_EVENT_WITHIN_SECONDS,
   DEFAULT_TRIGGER_MAX_RUNS_PER_HOUR,
   EVENT_FORBIDDEN_KEYS,
   RESERVED_SANDBOX_SLUG,
@@ -51,23 +70,11 @@ import {
   SLUG_RE,
   TRIGGER_TYPES,
   MONITOR_REMOVED_MESSAGE,
+  LOG_TRIGGER_GLOB_RE,
+  LOG_TRIGGER_MAX_PATTERNS,
   parseDurationSeconds,
 } from './constants';
-// The 7 below (v2-only enums/regex) are no longer consumed directly in this
-// file — validateAgentMdFrontmatter and friends moved to ./index.v2.ts, which
-// imports them itself — but are kept in the re-export block just below for
-// `@kortix/manifest-schema` backward compatibility.
-import {
-  rejectChannelsV2,
-  validateAgentsV2,
-  validateDefaultAgentV2,
-  validateHarnessesV2,
-  validateRuntimeV2,
-  validateToolsV2,
-  validateTriggerAgentRefsV2,
-  warnUnknownAgentTools,
-  type AppBlockV2,
-} from './index.v2';
+import { type AppBlockV2 } from './index.v2';
 
 /**
  * The shortest gap between two fires of a cron trigger (KRTX-1721). Every fire
@@ -78,8 +85,30 @@ export const CRON_MIN_INTERVAL_SECONDS = 60;
 /** Fires sampled for the shortest gap: enough for an irregular list such as `0,1 0 * * * *`. */
 const CRON_INTERVAL_SAMPLE = 32;
 
-/** Why `cron` fires more than once a minute, or null. `cron` must parse. */
+/** Answers of `cronIntervalError`, by timezone and cron. Bounded: cleared when full. */
+const cronIntervalAnswers = new Map<string, string | null>();
+const CRON_INTERVAL_ANSWERS_MAX = 1_000;
+
+/**
+ * Why `cron` fires more than once a minute, or null. `cron` must parse.
+ *
+ * Memoized by (timezone, cron). Sampling 32 fires costs about 3 ms per cron,
+ * and every manifest read validates every trigger: a project with 32 cron
+ * triggers paid about 90 ms per connector call after #11236 (prod v0.14.13).
+ * The answer depends only on the cron and the timezone: a DST change moves
+ * fires by an hour, never under a minute.
+ */
 export function cronIntervalError(cron: string, timezone = 'UTC'): string | null {
+  const key = `${timezone}\u0000${cron}`;
+  const known = cronIntervalAnswers.get(key);
+  if (known !== undefined) return known;
+  const answer = sampleCronInterval(cron, timezone);
+  if (cronIntervalAnswers.size >= CRON_INTERVAL_ANSWERS_MAX) cronIntervalAnswers.clear();
+  cronIntervalAnswers.set(key, answer);
+  return answer;
+}
+
+function sampleCronInterval(cron: string, timezone: string): string | null {
   const runs = new Cron(cron, { paused: true, timezone }).nextRuns(CRON_INTERVAL_SAMPLE);
   for (let i = 1; i < runs.length; i++) {
     if (runs[i]!.getTime() - runs[i - 1]!.getTime() < CRON_MIN_INTERVAL_SECONDS * 1000) {
@@ -92,48 +121,83 @@ export function cronIntervalError(cron: string, timezone = 'UTC'): string | null
 export {
   AGENTS_DIR,
   AGENT_FILE_PATTERN,
-  HARNESSES_DIR,
-  LEGACY_MEMORY_DIR,
-  LEGACY_OPENCODE_CONFIG_DIR,
   MEMORY_DIR,
-  OPENCODE_CONFIG_DIR,
   SKILLS_DIR,
   TOOL_FILE_PATTERN,
-  agentFileCandidates,
   defaultAgentFile,
-  legacyConfigDir,
-  manifestOpencodeConfigDir,
-  opencodeConfigDirCandidates,
-  piConfigDirCandidates,
   safeAgentFile,
   safeToolFile,
   safeRepoPath,
-  skillDirs,
 } from './layout';
 
 export {
-  type ManifestFormat,
-  type ManifestCandidate,
-  MANIFEST_FILENAME_TOML,
-  MANIFEST_FILENAME_YAML,
+  MANIFEST_FILENAME,
+  MANIFEST_DOCUMENT_OPTIONS,
+  MANIFEST_SYNTAX_ISSUE_PATH,
+  MANIFEST_YAML_OPTIONS,
+  ManifestSyntaxError,
+  isManifestSyntaxError,
+  yamlErrorSummary,
   manifestCandidatePaths,
-  manifestFormatForPath,
   parseManifestText,
   serializeManifestObject,
 } from './format';
 
 export { slugifySlug } from './slug';
 export {
+  type LegacyChange,
+  type LegacyConversion,
+  type LegacyRepo,
+  convertLegacyManifest,
+  convertLegacyManifestAsync,
+  legacyAgentPromptFiles,
+  legacyFormatMessage,
+  legacyFormatOf,
+  legacyOpencodeConfigDir,
+  parseJsonc,
+  parseLegacyToml,
+  renderManifest,
+  frontmatterBody,
+  splitFrontmatter,
+} from './legacy';
+export { MAX_YAML_ANCHORS, parseYamlDocument, parseYamlText, YAML_ALIAS_MESSAGE, YAML_TEXT_MAX_CHARS, yamlTextTooLargeMessage, yamlValueChars, yamlValueTooLargeMessage } from './yaml-text';
+export { collectionLimitIssues, MANIFEST_COLLECTION_LIMITS } from './limits';
+export { type AppliedFix, CANONICAL_REWRITES, type Deprecation, DEPRECATIONS, applyDeprecations, fixManifestText, rewriteManifestText } from './deprecations';
+export {
+  declaredEnvironments,
+  ENVIRONMENT_KEYS,
+  type EnvironmentRepoV3,
+  type EnvironmentStepV3,
+  type EnvironmentV3,
+  resolveAgentEnvironment,
+} from './environments';
+export {
+  type PolicyArgCondition,
+  FORBIDDEN_ARG_SEGMENTS,
+  MAX_CONDITIONS_PER_POLICY,
+  areValidConditions,
+  isRegexMatcher,
+  isValidMatcher,
+} from './policy-rules';
+export {
+  ACCOUNT_OWNER_ID_RE,
+  AGENT_ACCOUNT_KEYS,
+  AGENT_ACCOUNT_LABEL_MAX,
+  AGENT_OWN_POLICY_SET_PREFIX,
+  MAX_AGENT_ACCOUNTS_PER_CONNECTOR,
   MAX_POLICY_SETS_PER_CONNECTOR,
   MAX_RULES_PER_POLICY_SET,
+  OWN_POLICY_SET_REF,
   POLICY_SETS_UNSUPPORTED_PROVIDERS,
   POLICY_SET_NAME_RE,
   RESERVED_POLICY_SET_NAME,
+  agentOwnPolicySetName,
   policySetNameError,
 } from './policy-sets';
 export { normalizeTriggerEntry, normalizeTriggerList } from './trigger-shape';
 export {
   TRIGGER_FILTER_OPERATORS,
+  parseChangeRequestFilter,
   parseTriggerFilter,
   triggerFilterValueMatches,
   type TriggerFilter,
@@ -158,7 +222,6 @@ export {
   MAX_IMPORT_DEPTH,
   MAX_IMPORT_FILES,
   ManifestImportError,
-  ROOT_ONLY_KEYS,
   hasManifestImports,
   normalizeImportPath,
   resolveManifestImports,
@@ -196,12 +259,18 @@ export {
   type ConnectorProvider,
   ENV_NAME_RE,
   GRANTABLE_KORTIX_PERMISSIONS,
-  SHOPIFY_SHOP_RE,
+  GRANTABLE_KORTIX_WORKSPACE_PERMISSIONS,
+  KORTIX_PERMISSION_GROUPS,
+  isKortixPermissionGroup,
+  expandKortixPermissionGroup,
+  isGrantableKortixPermission,
+  isHumanOnlyKortixPermission,
   HEX_COLOR_RE_V2,
   PI_PACKAGE_NPM_RE,
   PI_PACKAGE_PATH_RE,
   LEGACY_SANDBOX_KEYS,
   LEGACY_TOLERATED_KORTIX_PERMISSIONS,
+  RETIRED_KORTIX_PERMISSIONS,
   DEPRECATED_KORTIX_PERMISSION_ALIASES,
   isReservedEnvName,
   NEVER_DELIVERED_ENV_NAMES,
@@ -213,6 +282,8 @@ export {
   RESERVED_SANDBOX_SLUG,
   RESERVED_SLUG_PROVIDERS,
   TRIGGER_MIN_MAX_LATENESS_SECONDS,
+  TRIGGER_MIN_EXPECT_EVENT_WITHIN_SECONDS,
+  TRIGGER_MAX_EXPECT_EVENT_WITHIN_SECONDS,
   DEFAULT_TRIGGER_MAX_RUNS_PER_HOUR,
   EVENT_FORBIDDEN_KEYS,
   DURATION_RE,
@@ -222,32 +293,62 @@ export {
   SANDBOX_DISK_BOUNDS,
   SANDBOX_MEMORY_BOUNDS,
   SLUG_RE,
+  SPACE_SLUG_RE,
   HARNESS_TOOL_NAMES,
   KORTIX_TOOL_NAMES,
+  DEFAULT_ON_KORTIX_TOOLS,
+  isDefaultOnKortixTool,
   KORTIX_TOOL_PREFIX,
   kortixToolRef,
   selectedKortixTools,
   TOOL_NAME_RE,
   TRIGGER_TYPES,
+  LOG_TRIGGER_GLOB_RE,
+  LOG_TRIGGER_MAX_PATTERNS,
   MONITOR_REMOVED_MESSAGE,
   V2_RUNTIME_VALUES,
-  WORKSPACE_MODES_V2,
   CODEMODE_VALUES,
+  CONTEXT_VALUES,
   EXTENSION_HARNESSES,
   KORTIX_SKILL_NAMES,
   KORTIX_SKILL_PREFIX,
-  OPENCODE_BUILTIN_AGENTS_V3,
+  RUNTIME_BUILTIN_AGENTS,
   REGISTRY_NAME_MAX,
   REGISTRY_NAME_RE,
+  RESERVED_AGENT_NAMES,
+  isReservedAgentName,
 } from './constants';
 
 export {
+  isCanonicalRepoPath,
+  NON_CANONICAL_PATH_SEVERITY,
+  type RepositoryPathVisit,
+  walkRepositoryPaths,
+} from './repo-paths';
+
+export {
+  AGENT_BLOCK_KEYS_V3,
+  AGENT_TITLE_MAX_LENGTH,
+  AGENT_RUN_TIMEOUT_DEFAULT_SECONDS,
+  AGENT_RUN_TIMEOUT_MAX_SECONDS,
+  type AgentAccountV3,
   type AgentBlockV3,
+  type AgentInlinePolicySetV3,
   type AgentToolsV3,
   type CodemodeV3,
   type CommandV3,
+  type ExcludableGrantSetV3,
+  excludedNamesV3,
   type ExtensionV3,
+  grantedNamesV3,
   type ManifestV3,
+  SPACE_HEADER_ITEMS,
+  SPACE_TAB_TYPES,
+  type SpaceBlockV3,
+  type SpaceHeaderItem,
+  type SpaceTabType,
+  type SpaceTabV3,
+  type SpaceV3,
 } from './index.v3';
 
 // Re-exported for backward compatibility — the v2 types + validators lived
@@ -258,44 +359,24 @@ export {
 // cycle that `constants.ts` had to break.
 export {
   type AgentModeV2,
-  type WorkspaceModeV2,
-  type AgentWorkspaceV2,
-  type ProjectRepositoryResult,
-  projectRepositoryDefault,
-  resolveProjectRepository,
   type RuntimeV2,
   type PermissionActionV2,
   type PermissionRuleV2,
   type PermissionConfigObjectV2,
   type PermissionConfigV2,
   type GrantSetV2,
-  type AgentToolsV2,
-  type AgentBlockV2,
   type AppBlockV2,
   type AppResourcesV2,
-  type ManifestV2,
-  type HarnessesV2,
   type PiPackageEntryV2,
-  resolveAgentTools,
+  EVERY_GRANT,
+  isEveryGrant,
+  normalizePermissionAction,
+  normalizePermissionConfig,
   resolveGrantSet,
+  TOOLS_SHAPE_ERROR,
   validatePermissionConfig,
   validateAgentMdFrontmatter,
 } from './index.v2';
-
-/**
- * Maximum manifest schema version this validator understands.
- *
- * v1 = `[[agents]]` array overlay, TOML or YAML, `[[channels]]` allowed.
- * v2 = `agents:` map — GOVERNANCE ONLY (connectors/secrets/skills/kortix_permissions/
- * workspace/enabled) plus `file`, the path of the agent's `.md`; agent behavior
- * (mode/model/temperature/top_p/steps/variant/color/hidden/permission/prompt)
- * lives entirely in that `.md` frontmatter + body, never in this manifest.
- * YAML-only, `[[channels]]` removed, deny-by-default grant sets. (decision
- * 2026-07-05: "one home per concern").
- * v3 = YAML-only agent behavior (model, prompt or prompt_file, permission)
- * compiled into the existing harness config channel; v1/v2 stay unchanged.
- */
-const KNOWN_SCHEMA_VERSION = 3;
 
 /**
  * True when `v` is a value the runtime's `coerceBool` recognizes for an
@@ -316,14 +397,116 @@ function isEnabledValue(v: unknown): boolean {
 export interface ManifestIssue {
   /** Dot-path to the offending value, e.g. `triggers[1].cron`. */
   path: string;
-  /** Human-readable message. */
+  /** Human-readable message: what is wrong and how to fix it. */
   message: string;
-  /** `error` blocks push/merge; `warning` is advisory. */
+  /**
+   * `error` blocks writing the file (`kortix validate`, `kortix ship`, the
+   * change-request merge gate, the editor). A running project never stops on
+   * one: `usableManifest` applies the file without the broken part. `warning`
+   * is advisory.
+   */
   severity: 'error' | 'warning';
-  /** Optional 1-indexed line within the original TOML text. */
+  /** A key the format does not have. A running project ignores it. */
+  unknownKey?: true;
+  /**
+   * A finding a save may not add, where a file that already holds it keeps
+   * working (Drive-style Access Plan A7.8): a reserved agent name, a
+   * repository path no reader opens as written. A running project applies the
+   * file as if it were not there (`usableManifest`), and a save is refused
+   * for it only when its base does not hold it too ({@link newManifestErrors}).
+   */
+  newOnly?: true;
+  /** A deprecated shape: the id of the rewrite (`DEPRECATIONS`) that `kortix validate --fix` applies. */
+  fix?: string;
+  /** Optional 1-indexed line within the original YAML text. */
   line?: number;
   /** Optional 1-indexed column. */
   column?: number;
+}
+
+/** Collections whose entries a running project turns off (`enabled: false`) on an error. */
+const OFF_COLLECTIONS = new Set(['agents', 'triggers']);
+/** Collections whose entries a running project drops on an error. */
+const DROP_COLLECTIONS = new Set(['connectors', 'apps', 'skills', 'tools', 'commands', 'extensions', 'spaces', 'environments']);
+/** Settings a running project resets to their default on an error. None of them grants access. */
+const RESET_KEYS = new Set(['project', 'default_agent', 'default_environment', 'runtime']);
+
+/**
+ * What a running project applies, given the validator's issues. A key the
+ * format does not have is ignored. An agent or trigger with an error is turned
+ * off; a connector, app, skill, tool, command, extension, space or
+ * environment with an error is dropped. Each of these only takes access away:
+ * an agent whose environment is dropped is turned off too, so a broken
+ * `network` never falls back to open internet. `project`, `default_agent`,
+ * `default_environment` and `runtime` fall back to their defaults. An
+ * error anywhere else (`env`, `approvals`, `policy`, `imports`, a
+ * retired format, …) returns `{}`: the project runs only the built-in agents
+ * the file turns on, so My Kortix (`builtin_agents.my_kortix: true`) can fix it. Pure: `raw` is not changed.
+ */
+export function usableManifest(raw: Record<string, unknown> | null, issues: readonly ManifestIssue[]): Record<string, unknown> {
+  // A legacy file is usable only once converted (`convertLegacyManifest`); unconverted it means nothing here.
+  if (!raw || legacyFormatOf(raw)) return {};
+  const out = structuredClone(raw);
+  const drop = new Map<string, Set<string>>();
+  for (const issue of issues) {
+    if (issue.severity !== 'error' || issue.unknownKey || issue.newOnly) continue;
+    const m = /^()([a-z_]+)(?:\.([^.[]+)|\[(\d+)\])?/.exec(issue.path);
+    const collection = m?.[2] ?? '';
+    const id = m?.[3] ?? m?.[4];
+    const container = out[collection];
+    const entry = id !== undefined && container && typeof container === 'object' ? (container as Record<string, unknown>)[id] : undefined;
+    if (OFF_COLLECTIONS.has(collection) && isTable(entry)) {
+      entry.enabled = false;
+    } else if (DROP_COLLECTIONS.has(collection) && entry !== undefined) {
+      if (!drop.has(collection)) drop.set(collection, new Set());
+      drop.get(collection)!.add(id!);
+    } else if (RESET_KEYS.has(collection)) {
+      delete out[m![2]!];
+    } else {
+      return {};
+    }
+  }
+  // An agent never runs in a looser environment than the one it names: one whose environment is dropped is off.
+  const droppedEnvironments = drop.get('environments');
+  if (droppedEnvironments && isTable(out.agents)) {
+    const fallback = typeof out.default_environment === 'string' ? out.default_environment.trim() : '';
+    for (const block of Object.values(out.agents)) {
+      if (!isTable(block)) continue;
+      const named = typeof block.environment === 'string' && block.environment.trim() ? block.environment.trim() : fallback;
+      if (named && droppedEnvironments.has(named)) block.enabled = false;
+    }
+  }
+  for (const [collection, ids] of drop) {
+    const holder = out;
+    const key = collection;
+    const value = holder[key];
+    holder[key] = Array.isArray(value)
+      ? value.filter((_, index) => !ids.has(String(index)))
+      : Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([name]) => !ids.has(name)));
+  }
+  return out;
+}
+
+/**
+ * The errors of `issues` (a save's validation) that refuse the save: every
+ * error, except a `newOnly` one its base's validation (`baseIssues`) holds
+ * too, by path and message, each counted once (list indexes ignored, as a
+ * reorder moves them). With no base (a new file, a base that does not
+ * read), every error refuses.
+ */
+export function newManifestErrors(issues: readonly ManifestIssue[], baseIssues: readonly ManifestIssue[] | null): ManifestIssue[] {
+  const key = (issue: ManifestIssue) => `${issue.path}\u0000${issue.message}`.replace(/\[\d+\]/g, '[]');
+  const standing = new Map<string, number>();
+  for (const issue of baseIssues ?? []) {
+    if (issue.severity === 'error' && issue.newOnly) standing.set(key(issue), (standing.get(key(issue)) ?? 0) + 1);
+  }
+  return issues.filter((issue) => {
+    if (issue.severity !== 'error') return false;
+    if (!issue.newOnly) return true;
+    const left = standing.get(key(issue)) ?? 0;
+    standing.set(key(issue), left - 1);
+    return left <= 0;
+  });
 }
 
 export interface ManifestValidationResult {
@@ -336,115 +519,116 @@ export interface ManifestValidationResult {
 }
 
 /**
- * Validate a manifest. Accepts either the raw manifest string (canonical input
- * for CLI / git pushes) or an already-parsed object. When given a string, pass
- * the `format` so it's parsed with the right parser — defaults to TOML for
- * backward compatibility; pass `'yaml'` for a `kortix.yaml`.
+ * The most issues, warnings included, one validation collects. Past it,
+ * validation stops and adds `MANIFEST_TOO_MANY_ISSUES_PATH`: the file is not
+ * applied (`usableManifest`). Each issue carries a message, so a file of
+ * 100,000 unknown keys took 1.2 s to validate without it. A file within
+ * `MANIFEST_COLLECTION_LIMITS` with a few deprecated shapes per entry stays
+ * far below it.
  */
-export function validateManifest(
-  input: string | Record<string, unknown>,
-  format: ManifestFormat = 'toml',
-): ManifestValidationResult {
-  const issues: ManifestIssue[] = [];
-  let parsed: Record<string, unknown> | null = null;
+export const MANIFEST_VALIDATION_ISSUE_MAX = 5000;
+/** The `path` of the issue a validation past `MANIFEST_VALIDATION_ISSUE_MAX` ends with. */
+export const MANIFEST_TOO_MANY_ISSUES_PATH = '<issues>';
 
+class TooManyIssues extends Error {}
+
+/** An issue list whose `push` throws `TooManyIssues` past `MANIFEST_VALIDATION_ISSUE_MAX`. */
+function boundedIssueList(): ManifestIssue[] {
+  const issues: ManifestIssue[] = [];
+  const push = issues.push.bind(issues);
+  issues.push = (...items: ManifestIssue[]) => {
+    if (issues.length + items.length > MANIFEST_VALIDATION_ISSUE_MAX) throw new TooManyIssues();
+    return push(...items);
+  };
+  return issues;
+}
+
+/**
+ * Validate a manifest: the raw kortix.yaml text (CLI, git pushes) or an
+ * already-parsed object.
+ */
+export function validateManifest(input: string | Record<string, unknown>): ManifestValidationResult {
+  const issues = boundedIssueList();
+  try {
+    return validateManifestInto(input, issues);
+  } catch (error) {
+    if (!(error instanceof TooManyIssues)) throw error;
+    const listed = [...issues];
+    if (typeof input === 'string') locateIssues(input, listed);
+    listed.push({
+      path: MANIFEST_TOO_MANY_ISSUES_PATH,
+      message: `kortix.yaml has more than ${MANIFEST_VALIDATION_ISSUE_MAX.toLocaleString('en-US')} problems; the first ${MANIFEST_VALIDATION_ISSUE_MAX.toLocaleString('en-US')} are listed. Nothing in the file runs until it has fewer.`,
+      severity: 'error',
+    });
+    return { valid: false, parsed: null, issues: listed };
+  }
+}
+
+function validateManifestInto(input: string | Record<string, unknown>, issues: ManifestIssue[]): ManifestValidationResult {
+  let doc: Document;
   if (typeof input === 'string') {
-    try {
-      parsed = parseManifestText(input, format);
-    } catch (err) {
-      // Both parsers expose a source position, in different shapes: TomlError
-      // carries flat line/column; the yaml package's YAMLParseError carries a
-      // `linePos` array of { line, col }.
-      const pos = err as {
-        line?: unknown;
-        column?: unknown;
-        linePos?: Array<{ line?: number; col?: number }>;
-      };
-      const line = typeof pos.line === 'number' ? pos.line : pos.linePos?.[0]?.line;
-      const column = typeof pos.column === 'number' ? pos.column : pos.linePos?.[0]?.col;
-      issues.push({
-        path: err instanceof TomlError ? '<toml>' : `<${format}>`,
-        message: `Syntax error: ${err instanceof Error ? err.message : String(err)}`,
-        severity: 'error',
-        line: typeof line === 'number' ? line : undefined,
-        column: typeof column === 'number' ? column : undefined,
-      });
-      return { valid: false, parsed: null, issues };
+    doc = parseYamlDocument(input, { aliases: false });
+    const error = doc.errors[0];
+    if (error) {
+      const pos = error.linePos?.[0];
+      issues.push({ path: MANIFEST_SYNTAX_ISSUE_PATH, message: `Syntax error: ${yamlErrorSummary(error.message)}.`, severity: 'error', line: pos?.line, column: pos?.col });
+      return { valid: false, parsed: null, issues: [...issues] };
     }
+  } else {
+    doc = new Document(input);
+  }
+  const asObject = (value: unknown): Record<string, unknown> =>
+    value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  let parsed: Record<string, unknown>;
+  if (typeof input === 'string') {
+    // An alias repeats what its anchor names: the value can be far larger than the text.
+    const read = yamlTextValue(doc);
+    if (read === TOO_LARGE) {
+      issues.push({ path: MANIFEST_SYNTAX_ISSUE_PATH, message: `Syntax error: ${yamlValueTooLargeMessage(YAML_TEXT_MAX_CHARS)}.`, severity: 'error' });
+      return { valid: false, parsed: null, issues: [...issues] };
+    }
+    parsed = asObject(read.value);
   } else {
     parsed = input;
   }
 
-  const version = validateRoot(parsed, format, issues);
-
-  if (version === 3) {
-    validateManifestBodyV3(parsed, format, issues);
-  } else if (version !== undefined && version >= 2) {
-    validateManifestBodyV2(parsed, format, issues);
-  } else {
-    validateManifestBodyV1(parsed, format, issues);
+  // A collection past its limit: nothing else is checked, and the file is not applied.
+  const overLimit = collectionLimitIssues(parsed);
+  if (overLimit.length > 0) {
+    issues.push(...overLimit);
+    if (typeof input === 'string') locateIssues(input, issues);
+    return { valid: false, parsed, issues: [...issues] };
   }
+
+  if (validateVersionKey(parsed.kortix_version, issues)) {
+    // Deprecated shapes are rewritten in memory: the body is checked, and `parsed` returned, in the latest shape.
+    const fixed = applyDeprecations(doc);
+    if (fixed.length > 0) {
+      const rewritten = yamlTextValue(doc);
+      if (rewritten === TOO_LARGE) {
+        issues.push({ path: MANIFEST_SYNTAX_ISSUE_PATH, message: `Syntax error: ${yamlValueTooLargeMessage(YAML_TEXT_MAX_CHARS)}.`, severity: 'error' });
+        return { valid: false, parsed: null, issues: [...issues] };
+      }
+      parsed = asObject(rewritten.value);
+      issues.push(...fixed.map(deprecationIssue));
+      // A rewrite builds collections from older keys: the limits hold for what it built too.
+      const overAfter = collectionLimitIssues(parsed);
+      if (overAfter.length > 0) {
+        issues.push(...overAfter);
+        if (typeof input === 'string') locateIssues(input, issues);
+        return { valid: false, parsed, issues: [...issues] };
+      }
+    }
+    validateManifestBody(parsed, issues);
+  }
+  if (typeof input === 'string') locateIssues(input, issues);
 
   return {
     valid: !issues.some((i) => i.severity === 'error'),
     parsed,
-    issues,
+    // A plain array: a caller may add its own issues.
+    issues: [...issues],
   };
-}
-
-/**
- * kortix_version 1 section validators — UNCHANGED from before v2 existed.
- * Byte-for-byte the same calls as always; v1 manifests must keep validating
- * identically no matter what v2 support is added alongside it.
- */
-function validateManifestBodyV1(
-  parsed: Record<string, unknown>,
-  format: ManifestFormat,
-  issues: ManifestIssue[],
-): void {
-  validateProject(parsed.project, 'project', issues);
-  validateEnv(parsed.env, 'env', issues);
-  validateOpenCode(parsed.opencode, 'opencode', issues);
-  validateSandbox(parsed.sandbox, 'sandbox', issues, format);
-  rejectLegacySandboxes(parsed.sandboxes, 'sandboxes', issues);
-  validateTriggers(parsed.triggers, 'triggers', issues, format);
-  validateConnectors(parsed.connectors, 'connectors', issues, 1, format);
-  validateAgents(parsed.agents, 'agents', issues, format);
-  validateChannels(parsed.channels, 'channels', issues, format);
-  rejectRetiredApps(parsed.apps, 'apps', issues);
-}
-
-/**
- * kortix_version 2 section validators. Every v1 top-level section keeps its
- * v1 shape/validation (project, env, opencode, sandbox, triggers, connectors);
- * `agents` becomes a name→block map (§2.2), `channels`
- * is removed (§2.5), and `default_agent` + `runtime` are new top-level keys
- * (§2.1/§2.3).
- */
-function validateManifestBodyV2(
-  parsed: Record<string, unknown>,
-  format: ManifestFormat,
-  issues: ManifestIssue[],
-): void {
-  validateImports(parsed.imports, 'imports', issues);
-  validateProject(parsed.project, 'project', issues);
-  validateEnv(parsed.env, 'env', issues);
-  validateOpenCode(parsed.opencode, 'opencode', issues);
-  validateOpenCode(parsed.pi, 'pi', issues);
-  validateSandbox(parsed.sandbox, 'sandbox', issues, format);
-  rejectLegacySandboxes(parsed.sandboxes, 'sandboxes', issues);
-  validateTriggers(parsed.triggers, 'triggers', issues, format);
-  validateConnectors(parsed.connectors, 'connectors', issues, 2, format);
-  validateAppsV2(parsed.apps, 'apps', issues);
-  rejectChannelsV2(parsed.channels, 'channels', issues);
-  validateRuntimeV2(parsed.runtime, 'runtime', issues);
-  validateHarnessesV2(parsed.harnesses, 'harnesses', issues);
-  validateToolsV2(parsed.tools, 'tools', issues);
-  const { names: agentNames, disabledNames } = validateAgentsV2(parsed.agents, 'agents', issues);
-  warnUnknownAgentTools(parsed.agents, parsed.tools, issues);
-  validateDefaultAgentV2(parsed.default_agent, 'default_agent', agentNames, disabledNames, issues);
-  validateTriggerAgentRefsV2(parsed.triggers, 'triggers', agentNames, issues);
-  validateAgentPolicySetRefs(parsed.agents, parsed.connectors, 'agents', issues);
 }
 
 /**
@@ -485,23 +669,15 @@ export function formatIssues(issues: ManifestIssue[], opts: { color?: boolean } 
     .join('\n');
 }
 
-/**
- * A format-appropriate "this section must be a list" hint. Legacy TOML uses
- * `[[key]]` table-arrays; YAML (every v2 manifest, and any v1 YAML) uses a
- * plain `key:` list — so a YAML author who malforms a section should never be
- * told to "use `[[triggers]]`". Defaults to TOML so v1 TOML messages stay
- * byte-for-byte identical.
- */
-function listSectionHint(key: string, format: ManifestFormat = 'toml'): string {
-  return format === 'yaml'
-    ? `\`${key}\` must be a list of entries — write it as a YAML \`${key}:\` list, not a map or scalar.`
-    : `\`${key}\` must be an array of tables — use \`[[${key}]]\`.`;
+/** "This section must be a list" hint. */
+function listSectionHint(key: string): string {
+  return `\`${key}\` must be a list of entries — write it as a YAML \`${key}:\` list, not a map or scalar.`;
 }
 
 // ─── Section validators ───────────────────────────────────────────────────
 
 /**
- * Validate a `connectors` / `kortix_permissions` grant value (array | "all" | "none").
+ * Validate a `connectors` / `kortix_permissions` grant value (array | "*" | "all" | "none").
  *
  * `version` only changes how a `kortix_permissions` entry from
  * `LEGACY_TOLERATED_KORTIX_PERMISSIONS` is treated (only reachable when
@@ -521,7 +697,6 @@ export function validateGrantList(
   label: string,
   issues: ManifestIssue[],
   checkAction: boolean,
-  version: 1 | 2 = 1,
 ): void {
   if (value === undefined || value === null) return;
   if (typeof value === 'string') {
@@ -530,7 +705,7 @@ export function validateGrantList(
     if (v !== '' && v !== 'all' && v !== '*' && v !== 'none') {
       issues.push({
         path: where,
-        message: `${label} string must be "all", "*" or "none" (or an array of names).`,
+        message: `${label} must be "*" (every name; alias all), "none", or a list of names.`,
         severity: 'error',
       });
     }
@@ -539,7 +714,7 @@ export function validateGrantList(
   if (!Array.isArray(value)) {
     issues.push({
       path: where,
-      message: `${label} must be an array of strings, "all", or "none".`,
+      message: `${label} must be "*" (every name; alias all), "none", or a list of names.`,
       severity: 'error',
     });
     return;
@@ -554,7 +729,8 @@ export function validateGrantList(
       return;
     }
     const s = item.trim();
-    if (checkAction && s !== '*' && !GRANTABLE_KORTIX_PERMISSIONS.includes(s)) {
+    // Either name is grantable: `project.session.start` or `workspace.session.start`.
+    if (checkAction && s !== '*' && !isGrantableKortixPermission(s) && !isKortixPermissionGroup(s)) {
       const renamedTo = DEPRECATED_KORTIX_PERMISSION_ALIASES[s];
       if (renamedTo) {
         // A RENAMED action, not a dead one: it still resolves to a real
@@ -568,19 +744,31 @@ export function validateGrantList(
           message: `"${s}" was renamed to "${renamedTo.join('", "')}" — the grant still applies, but update the manifest.`,
           severity: 'warning',
         });
+      } else if (RETIRED_KORTIX_PERMISSIONS.includes(s)) {
+        // Its feature is gone: the grant holds nothing, so a warning, never a failed parse.
+        issues.push({
+          path: `${where}[${k}]`,
+          message: `"${s}" belongs to a removed feature and grants nothing. Remove it from the manifest.`,
+          severity: 'warning',
+        });
+      } else if (isHumanOnlyKortixPermission(s)) {
+        // HUMAN_ONLY: no agent ever holds it. A warning, never a failed parse:
+        // a manifest that fails gives its agent an EMPTY grant.
+        issues.push({
+          path: `${where}[${k}]`,
+          message: `"${s}" is reserved for people (minting credentials or moving money): no agent ever holds it, so the entry grants nothing. Remove it from the manifest.`,
+          severity: 'warning',
+        });
       } else if (LEGACY_TOLERATED_KORTIX_PERMISSIONS.includes(s)) {
         issues.push({
           path: `${where}[${k}]`,
-          message:
-            version === 2
-              ? `"${s}" is a deprecated, no-op Kortix permission (removed from enforcement) and is not tolerated in kortix_version 2 — remove it from the manifest.`
-              : `"${s}" is a deprecated, no-op Kortix permission (removed from enforcement — granting or omitting it has no effect). Remove it from the manifest.`,
-          severity: version === 2 ? 'error' : 'warning',
+          message: `"${s}" is a retired Kortix permission (no longer enforced). Remove it from the manifest.`,
+          severity: 'error',
         });
       } else {
         issues.push({
           path: `${where}[${k}]`,
-          message: `"${s}" is not a grantable Kortix permission (allowed: project.*; account-scoped actions can never be granted to an agent).`,
+          message: `"${s}" is not a Kortix permission (allowed: a registered action or terminal group.* pattern, e.g. workspace.session.* or session.*; see kortix validate --scopes).`,
           severity: 'error',
         });
       }
@@ -588,165 +776,225 @@ export function validateGrantList(
   });
 }
 
+/** Validate an agent's project-permission grant (`kortix_permissions`). The old alias `kortix_cli` is a retired agent key. */
+export function validateKortixPermissionFields(entry: Record<string, unknown>, where: string, issues: ManifestIssue[]): void {
+  validateGrantList(entry.kortix_permissions, `${where}.kortix_permissions`, 'kortix_permissions', issues, true);
+}
+
+/** `agents.x[0].y` → ['agents', 'x', 0, 'y']. */
+function issuePathKeys(path: string): Array<string | number> {
+  return [...path.matchAll(/([^.[\]]+)|\[(\d+)\]/g)].map((m) => (m[2] !== undefined ? Number(m[2]) : m[1]!));
+}
+
 /**
- * Validate an agent's project-permission grant. `kortix_permissions` is the
- * canonical key. `kortix_cli` is its deprecated alias (the pre-rename name —
- * the list never had anything to do with the CLI): still accepted, always
- * flagged with a warning. Both keys on one agent must resolve to the same
- * grant; different values are an error because the parser could only honor
- * one of them silently.
+ * Give every issue without a position the 1-indexed line and column of its
+ * path in the YAML text: the key of a map entry, the item of a list, else the
+ * nearest existing parent.
  */
-export function validateKortixPermissionFields(
-  entry: Record<string, unknown>,
-  where: string,
-  issues: ManifestIssue[],
-  version: 1 | 2,
-): void {
-  const canonical = entry.kortix_permissions;
-  const legacy = entry.kortix_cli;
-  validateGrantList(canonical, `${where}.kortix_permissions`, 'kortix_permissions', issues, true, version);
-  validateGrantList(legacy, `${where}.kortix_cli`, 'kortix_cli', issues, true, version);
-  if (legacy === undefined || legacy === null) return;
-  const hasCanonical = canonical !== undefined && canonical !== null;
-  if (hasCanonical && !sameGrantValue(canonical, legacy)) {
-    issues.push({
-      path: `${where}.kortix_cli`,
-      message: 'kortix_cli is the deprecated alias of kortix_permissions and must match it when both are present — remove kortix_cli.',
-      severity: 'error',
-    });
+export function locateIssues(text: string, issues: ManifestIssue[]): void {
+  if (!issues.some((issue) => issue.line === undefined)) return;
+  const lineCounter = new LineCounter();
+  const doc = parseYamlDocument(text, { lineCounter });
+  // Each map's keys are indexed once, on first use: a file with thousands of
+  // agents, and an issue on each, looks each one up instead of scanning the map.
+  const indexed = new Map<YAMLMap, Map<unknown, Pair>>();
+  const pairOf = (map: YAMLMap, key: string | number): Pair | undefined => {
+    let index = indexed.get(map);
+    if (!index) {
+      index = new Map();
+      for (const item of map.items) {
+        const value = (item.key as { value?: unknown } | null)?.value;
+        if (!index.has(value)) index.set(value, item);
+      }
+      indexed.set(map, index);
+    }
+    return index.get(key);
+  };
+  const nodeAt = (keys: Array<string | number>): unknown => {
+    let node: unknown = doc.contents;
+    for (const key of keys) {
+      if (isMap(node)) node = pairOf(node, key)?.value;
+      else if (isSeq(node) && typeof key === 'number') node = node.items[key];
+      else return undefined;
+    }
+    return node;
+  };
+  const start = (keys: Array<string | number>): number | undefined => {
+    const parent = keys.length > 1 ? nodeAt(keys.slice(0, -1)) : doc.contents;
+    if (isMap(parent)) return (pairOf(parent, keys[keys.length - 1]!)?.key as { range?: [number, number, number] } | null)?.range?.[0];
+    return (nodeAt(keys) as { range?: [number, number, number] } | undefined)?.range?.[0];
+  };
+  for (const issue of issues) {
+    if (issue.line !== undefined) continue;
+    const keys = issuePathKeys(issue.path);
+    for (let n = keys.length; n > 0; n--) {
+      const offset = start(keys.slice(0, n));
+      if (offset === undefined) continue;
+      const pos = lineCounter.linePos(offset);
+      issue.line = pos.line;
+      issue.column = pos.col;
+      break;
+    }
+  }
+}
+
+/** ` Did you mean "tools"?` when one allowed key is at most 2 edits away, else ''. */
+export function didYouMean(key: string, allowed: readonly string[]): string {
+  const distance = (a: string, b: string): number => {
+    const row = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      let prev = row[0]!;
+      row[0] = i;
+      for (let j = 1; j <= b.length; j++) {
+        const next = Math.min(row[j]! + 1, row[j - 1]! + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+        prev = row[j]!;
+        row[j] = next;
+      }
+    }
+    return row[b.length]!;
+  };
+  const best = allowed.map((candidate) => [candidate, distance(key, candidate)] as const).sort((x, y) => x[1] - y[1])[0];
+  return best && best[1] <= 2 ? ` Did you mean "${best[0]}"?` : '';
+}
+
+/**
+ * Approval rules `{ match, action, conditions }` (the top-level `policies` and a
+ * connector's `policies`). A bad rule is an error: the runtime skips it, which
+ * could silently drop a `block`.
+ */
+function validatePolicyRules(node: unknown, path: string, issues: ManifestIssue[]): void {
+  if (node === undefined || node === null) return;
+  const error = (at: string, message: string): void => void issues.push({ path: at, message, severity: 'error' });
+  if (!Array.isArray(node)) return error(path, listSectionHint(path));
+  node.forEach((rule, index) => {
+    const at = `${path}[${index}]`;
+    if (!isTable(rule)) return error(at, 'must be a map: { match, action, conditions }.');
+    const match = typeof rule.match === 'string' ? rule.match.trim() : '';
+    if (!match) error(`${at}.match`, 'is required: a glob such as `github.*`, or a `/regex/flags`.');
+    else if (!isValidMatcher(match)) error(`${at}.match`, 'is not a valid matcher: the /regex/ does not compile, or it nests quantifiers such as `(a+)+`.');
+    const action = typeof rule.action === 'string' ? rule.action.trim().toLowerCase() : '';
+    if (!(CONNECTOR_POLICY_ACTIONS as readonly string[]).includes(action)) {
+      error(`${at}.action`, `must be one of: ${CONNECTOR_POLICY_ACTIONS.join(', ')} (got "${action || 'unset'}").`);
+    }
+    if (!areValidConditions(rule.conditions)) {
+      error(`${at}.conditions`, `must be a list of at most ${MAX_CONDITIONS_PER_POLICY} { arg, match, negate }: \`arg\` a dotted name (not __proto__, constructor or prototype), \`match\` a glob or /regex/, \`negate\` true or false.`);
+    }
+  });
+}
+
+/** `policy`: the decision for a connector call no rule matches. A bad `default_mode` would fall back to `allow_all`. */
+function validatePolicySettings(node: unknown, path: string, issues: ManifestIssue[]): void {
+  if (node === undefined || node === null) return;
+  if (!isTable(node)) {
+    issues.push({ path, message: '`policy` must be a map: { default_mode: risk | allow_all }.', severity: 'error' });
     return;
+  }
+  if (node.default_mode === undefined) return;
+  const mode = typeof node.default_mode === 'string' ? node.default_mode.trim().toLowerCase() : '';
+  if (mode !== 'risk' && mode !== 'allow_all') {
+    issues.push({ path: `${path}.default_mode`, message: `must be risk or allow_all (got "${mode || 'unset'}").`, severity: 'error' });
+  }
+}
+
+/** `approvals.ttl`: how long a held call waits. A bad value only means the 24 h default applies. */
+function validateApprovals(node: unknown, path: string, issues: ManifestIssue[]): void {
+  if (node === undefined || node === null) return;
+  const warn = (at: string, message: string): void => void issues.push({ path: at, message, severity: 'warning' });
+  if (!isTable(node)) return warn(path, '`approvals` must be a map: { ttl }. It is ignored.');
+  if (node.ttl !== undefined && !(typeof node.ttl === 'string' && /^\d+[mhd]$/.test(node.ttl.trim()))) {
+    warn(`${path}.ttl`, 'must be an integer and m, h or d, such as 30m, 4h or 7d. The 24h default applies.');
+  }
+}
+
+/** The warning for one rewritten deprecated shape. */
+function deprecationIssue({ id, path }: AppliedFix): ManifestIssue {
+  const summary = DEPRECATIONS.find((d) => d.id === id)?.summary ?? id;
+  return { path, message: `Deprecated: ${summary} \`kortix validate --fix\` rewrites it.`, severity: 'warning', fix: id };
+}
+
+/**
+ * One file's deprecation warnings, with that file's own line and column. A
+ * caller that validates a merged document (`imports:`) adds these per file:
+ * the merged document is already in the latest shape.
+ */
+export function deprecationIssues(text: string): ManifestIssue[] {
+  const doc = parseYamlDocument(text);
+  if (doc.errors.length > 0) return [];
+  const issues = applyDeprecations(doc).map(deprecationIssue);
+  locateIssues(text, issues);
+  return issues;
+}
+
+/** The directory of agent files, beside the root manifest: `agents/<name>.yaml` holds agent `<name>`. */
+export const AGENT_FILES_DIR = 'agents';
+
+/**
+ * One file per agent. An imported file at `agents/<name>.yaml` (or `.yml`),
+ * beside the root manifest, declares exactly one agent, keyed `<name>`, and
+ * no other key: the file is the whole agent, prompt and permission lines
+ * included, so it can be shared on its own. Warnings only: agents in the root
+ * manifest, and imported files outside `agents/`, stay valid. `files` is
+ * `ResolvedManifest.files` (the root first). Each issue carries the `file`
+ * that holds it, as `files` names it, and its line when that file's `text`
+ * was read.
+ */
+export function agentFileIssues(files: readonly ManifestSourceFile[]): Array<ManifestIssue & { file: string }> {
+  const [root, ...imported] = files;
+  if (!root) return [];
+  const dir = `${root.path.slice(0, root.path.lastIndexOf('/') + 1)}${AGENT_FILES_DIR}/`;
+  const out: Array<ManifestIssue & { file: string }> = [];
+  for (const file of imported) {
+    const match = file.path.startsWith(dir) ? /^([^/]+)(\.ya?ml)$/i.exec(file.path.slice(dir.length)) : null;
+    if (!match) continue;
+    const stem = match[1]!;
+    const ext = match[2]!;
+    const issues: ManifestIssue[] = [];
+    const lead = `${file.path} is an agent file: it holds one agent, keyed "${stem}".`;
+    const warn = (path: string, fix: string): void => void issues.push({ path, message: `${lead} ${fix}`, severity: 'warning' });
+    for (const key of Object.keys(file.raw)) {
+      if (key !== 'agents') warn(key, `Move \`${key}\` to ${root.path}.`);
+    }
+    const agents = isTable(file.raw.agents) ? Object.keys(file.raw.agents) : [];
+    const others = agents.filter((agent) => agent !== stem);
+    if (agents.length === 0) warn('agents', `Declare \`agents: { ${stem}: … }\` in it, or move the file out of ${dir}.`);
+    else if (others.length === 1 && agents.length === 1) warn(`agents.${others[0]}`, `Rename agent "${others[0]}" to "${stem}", or rename the file to ${dir}${others[0]}${ext}.`);
+    else for (const agent of others) warn(`agents.${agent}`, `Move agent "${agent}" to its own file, ${dir}${agent}${ext}.`);
+    if (file.text !== undefined) locateIssues(file.text, issues);
+    out.push(...issues.map((issue) => ({ ...issue, file: file.path })));
+  }
+  return out;
+}
+
+/** The current manifest reference, named in every retired-format error. */
+export const MANIFEST_DOCS_URL = 'https://kortix.com/docs/developers#kortixyaml-reference';
+
+/**
+ * `kortix_version` is obsolete. `3` is the deprecation `drop-kortix-version`.
+ * `1` and `2` are the legacy formats: one warning, and the body is left to the
+ * converter (`./legacy.ts`), which needs the files the manifest points at. Any
+ * other value is one error. Returns whether to validate the body.
+ */
+function validateVersionKey(value: unknown, issues: ManifestIssue[]): boolean {
+  // `3` is the deprecation `drop-kortix-version`.
+  if (value === undefined || value === null || value === 3) return true;
+  // A legacy format still works: a reader converts it with the files it points at (`./legacy.ts`).
+  const legacy = legacyFormatOf({ kortix_version: value });
+  if (legacy) {
+    issues.push({ path: 'kortix_version', message: legacyFormatMessage(legacy), severity: 'warning', fix: 'legacy-format' });
+    return false;
   }
   issues.push({
-    path: `${where}.kortix_cli`,
-    message: hasCanonical
-      ? 'kortix_cli is deprecated and duplicates kortix_permissions — remove kortix_cli.'
-      : 'kortix_cli is deprecated — rename it to kortix_permissions (same value).',
-    severity: 'warning',
+    path: 'kortix_version',
+    message: `\`kortix_version: ${JSON.stringify(value)}\` is not a format Kortix knows. kortix.yaml has no version: delete the line (${MANIFEST_DOCS_URL}).`,
+    severity: 'error',
   });
-}
-
-/** Grant-set equality: "all"/"none" case-insensitive, lists as trimmed sets. */
-function sameGrantValue(a: unknown, b: unknown): boolean {
-  const norm = (v: unknown): string => {
-    if (typeof v === 'string') {
-      const t = v.trim().toLowerCase();
-      return t === '' ? 'none' : t;
-    }
-    if (Array.isArray(v)) {
-      const items = v.map((x) => (typeof x === 'string' ? x.trim() : JSON.stringify(x)));
-      return JSON.stringify([...new Set(items)].sort());
-    }
-    return JSON.stringify(v);
-  };
-  return norm(a) === norm(b);
-}
-
-/** `[[agents]]` — the per-agent scoping overlay (name + connectors + kortix_permissions). */
-function validateAgents(node: unknown, path: string, issues: ManifestIssue[], format: ManifestFormat = 'toml'): void {
-  if (node == null) return;
-  if (!Array.isArray(node)) {
-    issues.push({
-      path,
-      message: listSectionHint('agents', format),
-      severity: 'error',
-    });
-    return;
-  }
-  const seen = new Set<string>();
-  node.forEach((entry, i) => {
-    const where = `${path}[${i}]`;
-    if (!isTable(entry)) {
-      issues.push({ path: where, message: 'must be a table.', severity: 'error' });
-      return;
-    }
-    const name = typeof entry.name === 'string' ? entry.name.trim() : '';
-    if (!name) {
-      issues.push({ path: `${where}.name`, message: 'name is required.', severity: 'error' });
-    } else if (!SLUG_RE.test(name)) {
-      issues.push({
-        path: `${where}.name`,
-        message: `"${name}" is not a valid agent name (lowercase letters, digits, dashes, underscores).`,
-        severity: 'error',
-      });
-    } else if (seen.has(name)) {
-      issues.push({
-        path: `${where}.name`,
-        message: `duplicate agent name "${name}".`,
-        severity: 'error',
-      });
-    } else {
-      seen.add(name);
-    }
-    validateGrantList(entry.connectors, `${where}.connectors`, 'connectors', issues, false);
-    validateKortixPermissionFields(entry, where, issues, 1);
-    // `env` (project-secret allowlist) shares the same array | "all" | "none"
-    // shape as connectors/kortix_permissions (runtime parseGrantSet, no per-entry
-    // action check). Omitted defaults to "all" at runtime (back-compat — a
-    // NEW dimension must not starve existing agents), so absence is not an
-    // error here either; validateGrantList already no-ops on undefined/null.
-    validateGrantList(entry.env, `${where}.env`, 'env', issues, false);
-    // `apps` (spec 2026-09-22 §2.5): App slugs an agent session may open when
-    // the App is restricted/private. Omitted = none.
-    validateGrantList(entry.apps, `${where}.apps`, 'apps', issues, false);
-  });
-}
-
-/**
- * Validate `kortix_version` and resolve which section-validator set applies.
- * Returns the parsed version number so the caller can dispatch to the v1 or
- * v2 body validators — `undefined` only when the field itself is missing or
- * not a valid positive integer (nothing sensible to dispatch on).
- */
-function validateRoot(
-  raw: Record<string, unknown>,
-  format: ManifestFormat,
-  issues: ManifestIssue[],
-): number | undefined {
-  const versionRaw = raw.kortix_version;
-  if (versionRaw == null) {
-    issues.push({
-      path: 'kortix_version',
-      message: 'kortix_version is required — add `kortix_version = 1` at the top.',
-      severity: 'error',
-    });
-    return undefined;
-  }
-  const version = typeof versionRaw === 'number' ? versionRaw : Number.NaN;
-  if (!Number.isFinite(version) || version < 1 || Math.floor(version) !== version) {
-    issues.push({
-      path: 'kortix_version',
-      message: `kortix_version must be a positive integer (got ${JSON.stringify(versionRaw)}).`,
-      severity: 'error',
-    });
-    return undefined;
-  }
-  if (version > KNOWN_SCHEMA_VERSION) {
-    issues.push({
-      path: 'kortix_version',
-      message: `Unsupported schema version ${version}. This tool understands up to v${KNOWN_SCHEMA_VERSION}; upgrade the CLI or pin the manifest.`,
-      severity: 'error',
-    });
-    return version;
-  }
-  // v2's nested permission trees, per-value secret scoping, and approval lists
-  // are genuinely awkward in TOML (spec §2.7) — TOML sunsets at v1. Point at
-  // the migration path rather than silently misparsing.
-  if (version >= 2 && format === 'toml') {
-    issues.push({
-      path: 'kortix_version',
-      message:
-        'kortix_version 2 and 3 manifests must be kortix.yaml (TOML only supports kortix_version 1). Rename the file to kortix.yaml, or run `kortix migrate --write` to convert it to a kortix_version 3 kortix.yaml.',
-      severity: 'error',
-    });
-    return version;
-  }
-  return version;
+  return false;
 }
 
 export function validateProject(node: unknown, path: string, issues: ManifestIssue[]): void {
   if (node == null) return; // optional
   if (!isTable(node)) {
-    issues.push({ path, message: '[project] must be a table.', severity: 'error' });
+    issues.push({ path, message: '`project` must be a map.', severity: 'error' });
     return;
   }
   expectStringOrAbsent(node.name, `${path}.name`, issues);
@@ -756,7 +1004,7 @@ export function validateProject(node: unknown, path: string, issues: ManifestIss
 export function validateEnv(node: unknown, path: string, issues: ManifestIssue[]): void {
   if (node == null) return;
   if (!isTable(node)) {
-    issues.push({ path, message: '[env] must be a table.', severity: 'error' });
+    issues.push({ path, message: '`env` must be a map.', severity: 'error' });
     return;
   }
   for (const key of ['required', 'optional'] as const) {
@@ -791,20 +1039,11 @@ export function validateEnv(node: unknown, path: string, issues: ManifestIssue[]
     if (!['required', 'optional'].includes(key)) {
       issues.push({
         path: `${path}.${key}`,
-        message: `Unknown [env] key "${key}". Expected one of: required, optional.`,
+        message: `Unknown \`env\` key "${key}". Expected one of: required, optional.`,
         severity: 'warning',
       });
     }
   }
-}
-
-function validateOpenCode(node: unknown, path: string, issues: ManifestIssue[]): void {
-  if (node == null) return;
-  if (!isTable(node)) {
-    issues.push({ path, message: '[opencode] must be a table.', severity: 'error' });
-    return;
-  }
-  expectRelativePathOrAbsent(node.config_dir, `${path}.config_dir`, issues);
 }
 
 /**
@@ -813,12 +1052,12 @@ function validateOpenCode(node: unknown, path: string, issues: ManifestIssue[]):
  * carries no direct image keys — those belonged to the removed singular
  * `[sandbox]` table, so any that linger are flagged as legacy.
  */
-export function validateSandbox(node: unknown, path: string, issues: ManifestIssue[], format: ManifestFormat = 'toml'): void {
+export function validateSandbox(node: unknown, path: string, issues: ManifestIssue[]): void {
   if (node == null) return;
   if (!isTable(node)) {
     issues.push({
       path,
-      message: '`[sandbox]` must be a table holding `[[sandbox.templates]]` entries.',
+      message: '`sandbox` must be a map holding a `sandbox.templates` list.',
       severity: 'error',
     });
     return;
@@ -831,11 +1070,11 @@ export function validateSandbox(node: unknown, path: string, issues: ManifestIss
   if (stray.length > 0) {
     issues.push({
       path,
-      message: `The singular \`[sandbox]\` table is no longer supported. Define each image under \`[[sandbox.templates]]\` (array of tables) with a named slug, and remove the \`${stray.join('`, `')}\` key${stray.length === 1 ? '' : 's'} from \`[sandbox]\`.`,
+      message: `Image keys set on \`sandbox\` itself (\`${stray.join('`, `')}\`) are not read next to \`sandbox.templates\`. Move them into a \`sandbox.templates\` entry with a slug.`,
       severity: 'error',
     });
   }
-  validateSandboxTemplates(node.templates, `${path}.templates`, issues, format);
+  validateSandboxTemplates(node.templates, `${path}.templates`, issues);
 
   // `default` selects which template EVERY session in the project boots
   // (UI, triggers, channels) without passing `sandbox_slug`. It must name a
@@ -862,7 +1101,7 @@ export function validateSandbox(node: unknown, path: string, issues: ManifestIss
       if (!slugs.includes(want)) {
         issues.push({
           path: `${path}.default`,
-          message: `\`default\` = "${want}" does not match any \`[[sandbox.templates]]\` slug (or the reserved "${RESERVED_SANDBOX_SLUG}").`,
+          message: `\`default\` = "${want}" does not match any \`sandbox.templates\` slug (or the reserved "${RESERVED_SANDBOX_SLUG}").`,
           severity: 'error',
         });
       }
@@ -870,13 +1109,13 @@ export function validateSandbox(node: unknown, path: string, issues: ManifestIss
   }
 }
 
-function validateSandboxTemplates(node: unknown, path: string, issues: ManifestIssue[], format: ManifestFormat = 'toml'): void {
+function validateSandboxTemplates(node: unknown, path: string, issues: ManifestIssue[]): void {
   if (node == null) return;
   if (!Array.isArray(node)) {
     issues.push({
       path,
       message:
-        listSectionHint('sandbox.templates', format),
+        listSectionHint('sandbox.templates'),
       severity: 'error',
     });
     return;
@@ -930,13 +1169,7 @@ function validateSandboxTemplates(node: unknown, path: string, issues: ManifestI
         severity: 'error',
       });
     }
-    if (!hasImage && !hasDockerfile) {
-      issues.push({
-        path: where,
-        message: 'set one of `image` or `dockerfile`.',
-        severity: 'error',
-      });
-    }
+    // Neither: the template builds the platform base image with its own size and settings.
     if (hasImage && typeof entry.image === 'string') {
       const img = entry.image.trim();
       if (img.endsWith(':latest')) {
@@ -969,6 +1202,7 @@ function validateSandboxTemplates(node: unknown, path: string, issues: ManifestI
         severity: 'error',
       });
     }
+    validateResidentialProxy(entry.residential_proxy, `${where}.residential_proxy`, issues);
     if (entry.gpu !== undefined) {
       issues.push({
         path: `${where}.gpu`,
@@ -979,22 +1213,38 @@ function validateSandboxTemplates(node: unknown, path: string, issues: ManifestI
   });
 }
 
-function rejectLegacySandboxes(node: unknown, path: string, issues: ManifestIssue[]): void {
-  if (node === undefined) return;
+/**
+ * `residential_proxy: true` or `residential_proxy: { country: us }` on a
+ * sandbox template. The deployment decides whether it can serve it, which the
+ * manifest cannot know: a template that asks for it always gets the warning
+ * that its sessions do not start where no residential IP is offered.
+ */
+export function validateResidentialProxy(value: unknown, path: string, issues: ManifestIssue[]): void {
+  if (value === undefined || value === false) return;
+  if (value !== true && !isTable(value)) {
+    issues.push({ path, message: '`residential_proxy` must be true, false, or a table with `country`.', severity: 'error' });
+    return;
+  }
+  if (isTable(value)) {
+    for (const key of Object.keys(value)) {
+      if (key !== 'country') {
+        issues.push({ path: `${path}.${key}`, message: 'unknown key; `residential_proxy` takes `country`.', severity: 'warning' });
+      }
+    }
+    const country = value.country;
+    if (country !== undefined && !(typeof country === 'string' && /^[A-Za-z]{2}$/.test(country.trim()))) {
+      issues.push({
+        path: `${path}.country`,
+        message: '`country` must be an ISO 3166-1 alpha-2 code, such as `us` or `de`.',
+        severity: 'error',
+      });
+    }
+  }
   issues.push({
     path,
     message:
-      '`[[sandboxes]]` has been renamed to `[[sandbox.templates]]`. The fields are unchanged — rename each `[[sandboxes]]` header to `[[sandbox.templates]]` and remove the old block.',
-    severity: 'error',
-  });
-}
-
-function rejectRetiredApps(node: unknown, path: string, issues: ManifestIssue[]): void {
-  if (node === undefined) return;
-  issues.push({
-    path,
-    message: 'The hosted `apps` manifest section has been removed. Delete this section.',
-    severity: 'error',
+      "Sessions of this template start only on a deployment that offers a residential IP address (Platinum with the residential proxy on). Elsewhere they fail to start; they never fall back to the sandbox's own address.",
+    severity: 'warning',
   });
 }
 
@@ -1199,8 +1449,15 @@ export function validateAppsV2(node: unknown, path: string, issues: ManifestIssu
   }
 }
 
+/** True when every event type names the same App (`app.<slug>.…`): the trigger hears that one App. */
+function hearsOneApp(events: unknown): boolean {
+  const types = Array.isArray(events) ? events : typeof events === 'string' ? [events] : [];
+  const apps = new Set(types.map((type) => (typeof type === 'string' ? /^app\.([a-z0-9_-]+)\./.exec(type)?.[1] ?? null : null)));
+  return types.length > 0 && apps.size === 1 && !apps.has(null);
+}
+
 /**
- * A duration-literal field on a monitor (`interval`, `expect_event_within`).
+ * A duration-literal field (`every`, `max_lateness`, an app trigger's `expect_event_within`).
  * Returns the parsed seconds, or null when the value is absent/rejected.
  */
 function validateMonitorDuration(
@@ -1251,6 +1508,41 @@ function validateMonitorDuration(
  * MUST stay in sync with `parseTriggerEntry`'s event branch (apps/api) and
  * `triggerSchema` in ./json-schema.ts.
  */
+/**
+ * `type: log` (`on: { event: <type glob> }`): a handler on the workspace event
+ * log. `events` is one or more type globs (`*` matches any characters);
+ * `event_source` and `event_subject` narrow it further.
+ */
+function validateLogTrigger(entry: Record<string, unknown>, where: string, issues: ManifestIssue[]): void {
+  const events = entry.events;
+  if (!Array.isArray(events) || events.length === 0) {
+    issues.push({ path: `${where}.on.event`, message: 'must name an event type, such as "email.message.received", or a list of them.', severity: 'error' });
+  } else if (events.length > LOG_TRIGGER_MAX_PATTERNS) {
+    issues.push({ path: `${where}.on.event`, message: `lists at most ${LOG_TRIGGER_MAX_PATTERNS} event types.`, severity: 'error' });
+  } else {
+    events.forEach((pattern, i) => {
+      if (typeof pattern !== 'string' || !LOG_TRIGGER_GLOB_RE.test(pattern.trim())) {
+        issues.push({
+          path: `${where}.on.event${events.length > 1 ? `[${i}]` : ''}`,
+          message: 'must be an event type or a glob such as "slack.*" or "*.message.received" (letters, digits, `.`, `_`, `-`, `*`).',
+          severity: 'error',
+        });
+      }
+    });
+  }
+  for (const [key, label] of [['event_source', 'source'], ['event_subject', 'subject']] as const) {
+    const value = entry[key];
+    if (value !== undefined && (typeof value !== 'string' || !LOG_TRIGGER_GLOB_RE.test(value.trim()))) {
+      issues.push({ path: `${where}.on.${label}`, message: `must be a ${label} or a glob such as "slack:*".`, severity: 'error' });
+    }
+  }
+  for (const key of EVENT_FORBIDDEN_KEYS) {
+    if (entry[key] !== undefined) {
+      issues.push({ path: `${where}.${key}`, message: 'is not valid on an event-log trigger: the log drives it.', severity: 'error' });
+    }
+  }
+}
+
 function validateEventTrigger(
   entry: Record<string, unknown>,
   where: string,
@@ -1349,8 +1641,8 @@ function validateTriggerTarget(entry: Record<string, unknown>, where: string, ty
   if (target.method !== undefined && target.method !== 'POST' && target.method !== 'GET') push('.method', 'must be POST or GET.');
 }
 
-const ON_KEYS = ['cron', 'timezone', 'every', 'at', 'webhook', 'event', 'connector', 'account', 'source', 'config', 'app'];
-const RUN_KEYS = ['agent', 'prompt', 'session', 'session_key', 'session_id', 'model', 'app', 'path', 'method', 'payload'];
+const ON_KEYS = ['cron', 'timezone', 'every', 'at', 'webhook', 'event', 'connector', 'account', 'source', 'config', 'app', 'subject'];
+const RUN_KEYS = ['agent', 'prompt', 'session', 'session_key', 'session_id', 'model', 'capacity_fallback_models', 'app', 'path', 'method', 'payload'];
 
 /** The raw `on:` / `run:` objects carry only known keys, and a trigger carries both or neither (trigger-shape.ts). */
 function validateOnRunShape(entry: Record<string, unknown>, where: string, issues: ManifestIssue[]): void {
@@ -1364,7 +1656,22 @@ function validateOnRunShape(entry: Record<string, unknown>, where: string, issue
   if (entry.type !== undefined) push('type', 'is implied by `on`; remove it.');
 }
 
-export function validateTriggers(rawNode: unknown, path: string, issues: ManifestIssue[], format: ManifestFormat = 'toml'): void {
+/** What the trigger checks need from the agents: who runs code instead of a model. */
+export interface TriggerAgentContext {
+  /** Agents with `run`: their trigger needs no prompt. */
+  programAgents: ReadonlySet<string>;
+  /** `default_agent`: the agent of a trigger that names none. */
+  defaultAgent?: string;
+}
+
+/** The longest static `run.payload` of an agent run, as JSON. Same cap as an App target's payload. */
+const TRIGGER_RUN_PAYLOAD_MAX_BYTES = 64 * 1024;
+
+export function isTriggerCapacityChain(model: unknown, chain: unknown): chain is string[] {
+  return typeof model === 'string' && ['claude-agent/opus', 'claude-agent/sonnet'].includes(model) && Array.isArray(chain) && ((chain.length === 1 && chain[0] === 'codex/gpt-6.1-sol') || (chain.length === 2 && chain[0] === 'claude-agent/sonnet' && chain[1] === 'codex/gpt-6.1-sol'));
+}
+
+export function validateTriggers(rawNode: unknown, path: string, issues: ManifestIssue[], agents?: TriggerAgentContext): void {
   if (rawNode == null) return;
   if (Array.isArray(rawNode)) rawNode.forEach((entry, i) => { if (isTable(entry)) validateOnRunShape(entry, `${path}[${i}]`, issues); });
   // One set of rules for both shapes: an `on:` / `run:` entry is checked as the flat fields it means.
@@ -1372,7 +1679,7 @@ export function validateTriggers(rawNode: unknown, path: string, issues: Manifes
   if (!Array.isArray(node)) {
     issues.push({
       path,
-      message: listSectionHint('triggers', format),
+      message: listSectionHint('triggers'),
       severity: 'error',
     });
     return;
@@ -1423,13 +1730,29 @@ export function validateTriggers(rawNode: unknown, path: string, issues: Manifes
         : typeof entry.prompt_template === 'string'
           ? entry.prompt_template
           : '';
-    // An App target receives the payload, not a prompt.
-    if (!promptRaw.trim() && entry.target === undefined) {
+    // An App target receives the payload, not a prompt; so does a program agent (its stdin is the payload).
+    const agentName = typeof entry.agent === 'string' && entry.agent.trim() ? entry.agent.trim() : agents?.defaultAgent;
+    const programTarget = !!agentName && !!agents?.programAgents.has(agentName);
+    if (entry.payload !== undefined && entry.target === undefined) {
+      if (!isTable(entry.payload)) {
+        issues.push({ path: `${where}.payload`, message: 'must be a table: static input merged under each fire\'s payload.', severity: 'error' });
+      } else if (JSON.stringify(entry.payload).length > TRIGGER_RUN_PAYLOAD_MAX_BYTES) {
+        issues.push({ path: `${where}.payload`, message: 'must be at most 64 KiB as JSON.', severity: 'error' });
+      }
+    }
+    if (!promptRaw.trim() && entry.target === undefined && !programTarget) {
       issues.push({
         path: `${where}.prompt`,
         message: 'prompt is required and may not be empty.',
         severity: 'error',
       });
+    }
+    if (entry.hard_run_caps !== undefined && typeof entry.hard_run_caps !== 'boolean') {
+      issues.push({ path: `${where}.hard_run_caps`, message: 'hard_run_caps must be a boolean.', severity: 'error' });
+    }
+    if (entry.session_readers !== undefined) {
+      const parsed = parseTriggerReaders(entry.session_readers);
+      if ('error' in parsed) issues.push({ path: `${where}.session_readers`, message: parsed.error, severity: 'error' });
     }
     // Run caps (KRTX-1721): any trigger type, a whole number of at least 1.
     for (const field of ['max_runs_per_hour', 'max_runs_per_day'] as const) {
@@ -1443,8 +1766,9 @@ export function validateTriggers(rawNode: unknown, path: string, issues: Manifes
       issues.push({ path: `${where}.overlap`, message: 'overlap must be "skip" or "allow".', severity: 'error' });
     }
     // The payload filter (KRTX-1721): a value (equals) or one operator per path.
+    // A change_request trigger's `filter.base` is the merge's target branch (parseChangeRequestFilter).
     if (entry.filter !== undefined) {
-      const parsed = parseTriggerFilter(entry.filter);
+      const parsed = type === 'change_request' ? parseChangeRequestFilter(entry.filter) : parseTriggerFilter(entry.filter);
       if ('error' in parsed) issues.push({ path: `${where}.filter`, message: `${parsed.error}.`, severity: 'error' });
     }
     // The misfire bound (KRTX-1743): cron only, a duration of at least 60s.
@@ -1453,6 +1777,18 @@ export function validateTriggers(rawNode: unknown, path: string, issues: Manifes
         validateMonitorDuration(entry.max_lateness, `${where}.max_lateness`, TRIGGER_MIN_MAX_LATENESS_SECONDS, issues);
       } else {
         issues.push({ path: `${where}.max_lateness`, message: 'max_lateness is only valid on a cron trigger.', severity: 'error' });
+      }
+    }
+    // The silence alert: a trigger that hears one App (an app trigger, or events that all name
+    // `app.<slug>.…`), a duration of at least 5m.
+    if (entry.expect_event_within !== undefined) {
+      if (type === 'app' || (type === 'log' && hearsOneApp(entry.events))) {
+        const seconds = validateMonitorDuration(entry.expect_event_within, `${where}.expect_event_within`, TRIGGER_MIN_EXPECT_EVENT_WITHIN_SECONDS, issues);
+        if (seconds !== null && seconds > TRIGGER_MAX_EXPECT_EVENT_WITHIN_SECONDS) {
+          issues.push({ path: `${where}.expect_event_within`, message: 'must be at most 30d.', severity: 'error' });
+        }
+      } else {
+        issues.push({ path: `${where}.expect_event_within`, message: 'expect_event_within is only valid on a trigger that hears one App (on: { event: "app.<slug>.*" }).', severity: 'error' });
       }
     }
     if (type === 'cron') {
@@ -1550,8 +1886,21 @@ export function validateTriggers(rawNode: unknown, path: string, issues: Manifes
       validateEventTrigger(entry, where, issues);
     } else if (type === 'app') {
       validateAppTrigger(entry, where, issues);
+    } else if (type === 'log') {
+      validateLogTrigger(entry, where, issues);
+    }
+    if (type && type !== 'log') {
+      for (const key of ['events', 'event_source', 'event_subject']) {
+        if (entry[key] !== undefined) {
+          issues.push({ path: `${where}.${key}`, message: `is only valid on an event-log trigger (\`on: { event }\`; type is "${type}").`, severity: 'error' });
+        }
+      }
     }
     validateTriggerTarget(entry, where, type, issues);
+    if (entry.capacity_fallback_models !== undefined) {
+      const chain = entry.capacity_fallback_models;
+      if (!isTriggerCapacityChain(entry.model, chain)) issues.push({path: `${where}.capacity_fallback_models`, message: 'requires explicit Claude model and Sonnet/Sol or Sol chain', severity: 'error'});
+    }
     if (entry.every !== undefined) {
       if (type !== 'cron') issues.push({ path: `${where}.every`, message: `is only valid on a cron trigger (type is "${type}").`, severity: 'error' });
       else validateMonitorDuration(entry.every, `${where}.every`, 60, issues);
@@ -1620,12 +1969,14 @@ export function validateTriggers(rawNode: unknown, path: string, issues: Manifes
   });
 }
 
-export function validateConnectors(node: unknown, path: string, issues: ManifestIssue[], version: 1 | 2 = 1, format: ManifestFormat = 'toml'): void {
+export { validatePolicyRules, validatePolicySettings, validateApprovals };
+
+export function validateConnectors(node: unknown, path: string, issues: ManifestIssue[]): void {
   if (node == null) return;
   if (!Array.isArray(node)) {
     issues.push({
       path,
-      message: listSectionHint('connectors', format),
+      message: listSectionHint('connectors'),
       severity: 'error',
     });
     return;
@@ -1693,10 +2044,12 @@ export function validateConnectors(node: unknown, path: string, issues: Manifest
         severity: 'error',
       });
     }
-    if ((provider === 'pipedream' || provider === 'composio') && typeof entry.app !== 'string') {
+    if ((provider === 'composio' || provider === 'app') && typeof entry.app !== 'string') {
       issues.push({
         path: `${where}.app`,
-        message: `${provider} connectors require \`app\`.`,
+        message: provider === 'app'
+          ? 'app connectors require `app`: the slug of the workspace App that serves GET /kortix/connector.'
+          : `${provider} connectors require \`app\`.`,
         severity: 'error',
       });
     }
@@ -1713,32 +2066,6 @@ export function validateConnectors(node: unknown, path: string, issues: Manifest
         message: 'graphql connectors require `endpoint`.',
         severity: 'error',
       });
-    }
-    if (provider === 'shopify') {
-      if (entry.shop !== undefined && !(typeof entry.shop === 'string' && SHOPIFY_SHOP_RE.test(entry.shop.trim().toLowerCase()))) {
-        issues.push({
-          path: `${where}.shop`,
-          message: 'shop must be the store\'s permanent host, `<name>.myshopify.com`.',
-          severity: 'error',
-        });
-      }
-      if (
-        entry.scopes !== undefined &&
-        !(Array.isArray(entry.scopes) && entry.scopes.every((scope) => typeof scope === 'string' && /^[a-z_]+$/.test(scope.trim())))
-      ) {
-        issues.push({
-          path: `${where}.scopes`,
-          message: 'scopes must be a list of Shopify access scopes, such as read_orders.',
-          severity: 'error',
-        });
-      }
-      if (entry.auth !== undefined && entry.auth !== null) {
-        issues.push({
-          path: `${where}.auth`,
-          message: 'shopify connectors authenticate through the store\'s OAuth sign-in — omit `auth`.',
-          severity: 'error',
-        });
-      }
     }
     if (
       provider === 'http' &&
@@ -1787,33 +2114,17 @@ export function validateConnectors(node: unknown, path: string, issues: Manifest
       const cm = typeof entry.credential === 'string' ? entry.credential.trim().toLowerCase() : '';
       if (cm === 'per_user') {
         // `per_user` (each member brings their own) was removed 2026-07-05.
-        // v1 tolerates it as a legacy value — it always resolves to `shared`
-        // at runtime and is never round-tripped back into git. v2 is a clean
-        // break: reject it outright, same as the removed CLI actions.
         issues.push({
           path: `${where}.credential`,
-          message:
-            version === 2
-              ? 'credential "per_user" is not supported in kortix_version 2 — connectors are always "shared"; remove this key.'
-              : 'credential "per_user" was removed — it is tolerated here for now and resolves to "shared", but should be removed from the manifest.',
-          severity: version === 2 ? 'error' : 'warning',
+          message: 'credential "per_user" was removed: connectors are always "shared". Remove this key.',
+          severity: 'error',
         });
       } else if (cm !== 'shared') {
-        // The runtime (apps/api's connectors.ts `parseConnectorEntry`)
-        // HARD-REJECTS any credential value that isn't "shared" or the
-        // tolerated legacy "per_user" — the whole `[[connectors]]` entry
-        // fails to parse there, it is not advisory. v2 mirrors that as a
-        // real error (same clean-break intent as the `per_user` branch
-        // above and every other v2 removed-field rejection). v1 keeps this
-        // a warning — consistent with this function's other v1-only soft
-        // checks (mcp `transport`, openapi `spec`) — so a hand-edited v1
-        // manifest is never hard-blocked by the CR-merge gate over a value
-        // the runtime would separately reject at sync time; the author
-        // still sees the warning either way.
+        // The runtime (apps/api connectors.ts `parseConnectorEntry`) rejects the whole entry.
         issues.push({
           path: `${where}.credential`,
-          message: `credential should be "shared" (got "${cm || 'unset'}"); the runtime rejects anything else.`,
-          severity: version === 2 ? 'error' : 'warning',
+          message: `credential must be "shared" (got "${cm || 'unset'}").`,
+          severity: 'error',
         });
       }
     }
@@ -1831,25 +2142,14 @@ export function validateConnectors(node: unknown, path: string, issues: Manifest
       }
     }
     if (entry.agent_scope !== undefined) {
-      // The connector-side agent gate was removed 2026-07 (wave-2 of the
-      // agent-first cut): connector access is now purely the agent's own `connectors`
-      // grant (`[[agents]].connectors` in v1, `agents.<name>.connectors` in
-      // v2). The runtime (apps/api's connectors.ts `parseConnectorEntry`) no
-      // longer reads `agent_scope` at all — it parses fine and is simply
-      // dropped, never round-tripped back into git (unit-connectors-parse
-      // "agent_scope is retired" test). Same clean-break pattern as the
-      // `credential: per_user` removal above: v1 tolerates the stray legacy
-      // key as a deprecation warning, v2 is a hard error.
+      // Removed 2026-07: connector access is the agent's own `connectors` grant.
       issues.push({
         path: `${where}.agent_scope`,
-        message:
-          version === 2
-            ? 'agent_scope is not supported in kortix_version 2 — connector access is set on the agent (`connectors` grant); remove this key.'
-            : 'agent_scope is no longer used — connector access is set on the agent (`connectors` grant), not on the connector. This key is ignored at runtime; remove it from the manifest.',
-        severity: version === 2 ? 'error' : 'warning',
+        message: 'agent_scope was removed: connector access is set on the agent (`connectors` grant). Remove this key.',
+        severity: 'error',
       });
     }
-    if ((provider === 'pipedream' || provider === 'composio') && entry.auth !== undefined) {
+    if (provider === 'composio' && entry.auth !== undefined) {
       issues.push({
         path: `${where}.auth`,
         message:
@@ -1886,11 +2186,13 @@ export function validateConnectors(node: unknown, path: string, issues: Manifest
             severity: 'error',
           });
         }
-        if (auth.secret !== undefined) {
+        // The platform's secret binding writes the NAME of a project secret
+        // here; its value lives in Secrets, never in this file. Same rule as
+        // the runtime parser.
+        if (auth.secret !== undefined && !(typeof auth.secret === 'string' && SECRET_NAME_RE.test(auth.secret))) {
           issues.push({
             path: `${where}.auth.secret`,
-            message:
-              'auth.secret is no longer supported; set connector credentials in the platform.',
+            message: 'auth.secret must be the name of a project secret (^[A-Z_][A-Z0-9_]{0,63}$); its value lives in Secrets.',
             severity: 'error',
           });
         }
@@ -1904,7 +2206,7 @@ export function validateConnectors(node: unknown, path: string, issues: Manifest
       const parsedHeaders = parseConnectorHeaders(entry.headers);
       if (!parsedHeaders.ok) {
         issues.push({ path: `${where}.headers`, message: `${parsedHeaders.error}.`, severity: 'error' });
-      } else if (provider === 'pipedream' || provider === 'composio' || provider === 'channel') {
+      } else if (provider === 'composio' || provider === 'channel' || provider === 'app') {
         issues.push({
           path: `${where}.headers`,
           message:
@@ -1913,110 +2215,10 @@ export function validateConnectors(node: unknown, path: string, issues: Manifest
         });
       }
     }
-    validateConnectorPolicySets(entry, where, issues, version);
-    // Optional [[connectors.policies]]
-    if (entry.policies !== undefined) {
-      const policies = entry.policies;
-      if (!Array.isArray(policies)) {
-        issues.push({
-          path: `${where}.policies`,
-          message: 'connectors.policies must be an array of tables.',
-          severity: 'error',
-        });
-      } else {
-        policies.forEach((p, j) => {
-          const pwhere = `${where}.policies[${j}]`;
-          if (!isTable(p)) {
-            issues.push({ path: pwhere, message: 'must be a table.', severity: 'error' });
-            return;
-          }
-          if (typeof p.match !== 'string' || !p.match.trim()) {
-            issues.push({
-              path: `${pwhere}.match`,
-              message: 'match glob is required.',
-              severity: 'error',
-            });
-          }
-          const action = typeof p.action === 'string' ? p.action.trim().toLowerCase() : '';
-          if (!(CONNECTOR_POLICY_ACTIONS as readonly string[]).includes(action)) {
-            issues.push({
-              path: `${pwhere}.action`,
-              message: `action must be one of: ${CONNECTOR_POLICY_ACTIONS.join(', ')} (got "${action || 'unset'}").`,
-              severity: 'error',
-            });
-          }
-        });
-      }
-    }
+    validateConnectorPolicySets(entry, where, issues);
+    validatePolicyRules(entry.policies, `${where}.policies`, issues);
   });
 }
-
-function validateChannels(node: unknown, path: string, issues: ManifestIssue[], format: ManifestFormat = 'toml'): void {
-  if (node == null) return;
-  if (!Array.isArray(node)) {
-    issues.push({
-      path,
-      message: listSectionHint('channels', format),
-      severity: 'error',
-    });
-    return;
-  }
-  const seenPlatforms = new Set<string>();
-  node.forEach((entry, i) => {
-    const where = `${path}[${i}]`;
-    if (!isTable(entry)) {
-      issues.push({ path: where, message: 'must be a table.', severity: 'error' });
-      return;
-    }
-    const platform = typeof entry.platform === 'string' ? entry.platform.trim() : '';
-    if (!platform) {
-      issues.push({
-        path: `${where}.platform`,
-        message: 'platform is required (e.g. "slack").',
-        severity: 'error',
-      });
-    } else if (seenPlatforms.has(platform)) {
-      issues.push({
-        path: `${where}.platform`,
-        message: `duplicate platform "${platform}" — one [[channels]] entry per platform per project.`,
-        severity: 'error',
-      });
-    } else {
-      seenPlatforms.add(platform);
-    }
-    if (entry.enabled !== undefined && !isEnabledValue(entry.enabled)) {
-      issues.push({
-        path: `${where}.enabled`,
-        message: 'enabled must be a boolean.',
-        severity: 'error',
-      });
-    }
-    if (entry.events !== undefined) {
-      if (!Array.isArray(entry.events)) {
-        issues.push({
-          path: `${where}.events`,
-          message: 'events must be an array of strings.',
-          severity: 'error',
-        });
-      } else {
-        entry.events.forEach((ev, j) => {
-          if (typeof ev !== 'string') {
-            issues.push({
-              path: `${where}.events[${j}]`,
-              message: 'must be a string.',
-              severity: 'error',
-            });
-          }
-        });
-      }
-    }
-  });
-}
-
-// ─── kortix_version 2 types + validators ──────────────────────────────────
-// Extracted to ./index.v2.ts (thermo-nuclear-review FIX 1) — re-exported
-// below for backward compatibility, and imported here for dispatch from
-// validateManifestBodyV2. See index.v2.ts's header for the cycle rationale.
 
 // ─── Primitive helpers ────────────────────────────────────────────────────
 
@@ -2044,7 +2246,7 @@ export function expectStringOrAbsent(value: unknown, path: string, issues: Manif
   }
 }
 
-function expectRelativePathOrAbsent(value: unknown, path: string, issues: ManifestIssue[]): void {
+export function expectRelativePathOrAbsent(value: unknown, path: string, issues: ManifestIssue[]): void {
   if (value === undefined || value === null) return;
   if (typeof value !== 'string') {
     issues.push({ path, message: 'must be a string path.', severity: 'error' });
@@ -2072,7 +2274,7 @@ function expectRelativePathOrAbsent(value: unknown, path: string, issues: Manife
   }
 }
 
-function expectBoundedIntOrAbsent(
+export function expectBoundedIntOrAbsent(
   value: unknown,
   path: string,
   bounds: { min: number; max: number },
@@ -2115,13 +2317,7 @@ function expectBoundedIntOrAbsent(
 export {
   type JsonSchemaFragment,
   KORTIX_SCHEMA_BASE_URL,
-  KORTIX_V1_JSON_SCHEMA,
-  KORTIX_V2_JSON_SCHEMA,
-  KORTIX_V3_JSON_SCHEMA,
   KORTIX_JSON_SCHEMA,
-  buildManifestV1Schema,
-  buildManifestV2Schema,
-  buildManifestV3Schema,
   buildManifestSchema,
   manifestJsonSchema,
 } from './json-schema';

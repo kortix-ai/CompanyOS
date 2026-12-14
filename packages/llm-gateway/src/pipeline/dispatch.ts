@@ -11,7 +11,8 @@ import { noteBedrockOpenAiRejectsReasoningEffort } from '../transports/ai-sdk/re
 import { resolveTransportKind } from '../transports/route-kind';
 import { MAX_RELAYED_RETRY_AFTER_SECONDS, clampRetryAfterSeconds, providerClientErrorBody } from './error-response';
 import { applyGenerationDefaults } from './generation-defaults';
-import { type CircuitBreakers, breakerKey, tripsBreaker, upstreamBreakers } from './circuit-breaker';
+import { type SubscriptionUsage, subscriptionUsageFromHeaders } from '../usage/subscription-usage';
+import { type CircuitBreakers, upstreamBreakers } from './circuit-breaker';
 import { publicUpstreamError, shownModel, shownProvider } from './public-identity';
 
 /**
@@ -70,6 +71,8 @@ export interface DispatchContext {
   /** Resolves a fallback model's candidates. Called only when the plan reaches that model. */
   resolveCandidates: (model: string) => Promise<UpstreamDescriptor[]>;
   notePoolRateLimit?: (secretId: string, seconds: number) => Promise<void>;
+  /** `GatewayHooks.notePoolUsage`, bound to the request's principal. */
+  notePoolUsage?: (secretId: string, usage: SubscriptionUsage) => Promise<void>;
   /** `GatewayHooks.refreshCredential`, bound to the request's principal. */
   refreshCredential?: (descriptor: UpstreamDescriptor) => Promise<UpstreamDescriptor | null>;
   /**
@@ -148,15 +151,35 @@ export function withUpstreamHeadersTimeout(
   };
 }
 
-/** The provider's own error, relayed with its status and a `retry-after` when it sent one. */
-export function rawProviderError(error: UpstreamHttpError): Response {
-  return new Response(providerClientErrorBody(error.status, error.body || JSON.stringify({ error: { message: error.message } })), {
+/** The provider's own error, relayed with its status and a `retry-after` when it sent one. `sentBytes` is the body's size, for `request_too_large`. */
+export function rawProviderError(error: UpstreamHttpError, sentBytes = 0): Response {
+  return new Response(providerClientErrorBody(error.status, error.body || JSON.stringify({ error: { message: error.message } }), sentBytes, error.provider), {
     status: error.status,
     headers: {
       'content-type': 'application/json',
       ...(error.headers?.['retry-after'] ? { 'retry-after': error.headers['retry-after'] } : {}),
     },
   });
+}
+
+/**
+ * The most output tokens a request on a customer's own provider key asks for.
+ * A provider reserves funds for the whole `max_tokens`: OpenRouter refuses a
+ * funded key a request it cannot afford ("requires more credits, or fewer
+ * max_tokens", HTTP 402), and pi asked for up to the model's whole context
+ * window. 32,000 is the ceiling OpenCode sent for every model
+ * (`OUTPUT_TOKEN_MAX`). An answer that reaches it ends with
+ * `finish_reason: length`, which the session shows as a cut-off answer.
+ */
+export const BYOK_MAX_OUTPUT_TOKENS = 32_000;
+
+const OUTPUT_TOKEN_FIELDS = ['max_tokens', 'max_completion_tokens', 'max_output_tokens'] as const;
+
+/** `body` with every output-token field above `cap` lowered to `cap`. */
+function capOutputTokens(body: Record<string, unknown>, cap: number): Record<string, unknown> {
+  const over = OUTPUT_TOKEN_FIELDS.filter((field) => typeof body[field] === 'number' && (body[field] as number) > cap);
+  if (!over.length) return body;
+  return { ...body, ...Object.fromEntries(over.map((field) => [field, cap])) };
 }
 
 /** Fallback models beyond this many are ignored. The API accepts at most 8 per chain. */
@@ -169,9 +192,20 @@ const MAX_FALLBACK_MODELS = 8;
 // 5xx, and every failure without an HTTP status (network, timeout).
 const LIMIT_STATUSES = new Set([402, 403, 404, 429]);
 
-// Cross-region inference profile prefixes to try, best first. `global.` serves
-// every commercial region; `us.` is the widest regional profile.
-const BEDROCK_PROFILE_PREFIXES = ['global.', 'us.'] as const;
+// Cross-region inference profile prefixes to try, best first, for the
+// endpoint's region. `global.` serves every commercial region and may route a
+// request to any of them; `eu.` stays inside EU regions. An `eu-*` endpoint
+// tries `eu.` first, so a bare id never leaves the EU on its own; under an EU
+// data boundary (`descriptor.dataBoundary`) it tries nothing else: the
+// customer chose an EU region, and the gateway never moves it out. Every other
+// endpoint keeps `global.` then `us.`, the widest regional profile: the
+// customer chose a region outside the EU, boundary or not.
+export function bedrockProfilePrefixes(descriptor: Pick<UpstreamDescriptor, 'region' | 'dataBoundary'>): readonly string[] {
+  if ((descriptor.region ?? '').trim().toLowerCase().startsWith('eu-')) {
+    return descriptor.dataBoundary === 'eu' ? ['eu.'] : ['eu.', 'global.'];
+  }
+  return ['global.', 'us.'];
+}
 
 interface Attempt {
   descriptor: UpstreamDescriptor;
@@ -194,11 +228,13 @@ function isBedrock(descriptor: UpstreamDescriptor): boolean {
 }
 
 // A Bedrock descriptor whose resolved id carries no profile prefix — the only
-// shape the inference-profile variant applies to.
+// shape the inference-profile variant applies to. An ARN or a path is never a
+// bare id: a profile prefix in front of it makes no valid id.
 function bedrockBareModelId(descriptor: UpstreamDescriptor): string | null {
   if (descriptor.kind !== 'bedrock') return null;
   const id = descriptor.resolvedModel;
-  if (!id || /^(global|us|eu|jp|apac|au|ca|sa|us-gov)\./.test(id)) return null;
+  if (!id || id.startsWith('arn:') || id.includes('/')) return null;
+  if (/^(global|us|eu|jp|apac|au|ca|sa|us-gov)\./.test(id)) return null;
   return id;
 }
 
@@ -322,6 +358,23 @@ function retryAfterOf(failure: Failure): string | null | undefined {
   return failure.error instanceof UpstreamHttpError ? failure.error.headers?.['retry-after'] : undefined;
 }
 
+/**
+ * A pooled subscription account's every response, 200 or 429, names its plan
+ * usage in headers. The transport may translate the response and drop them, so
+ * they are read here, at the fetch.
+ */
+function withUsageReport(
+  fetchImpl: FetchImpl, secretId: string | undefined, note: DispatchContext['notePoolUsage'],
+): FetchImpl {
+  if (!secretId || !note) return fetchImpl;
+  return async (input, init) => {
+    const response = await fetchImpl(input, init);
+    const usage = subscriptionUsageFromHeaders(response.headers);
+    if (usage) void note(secretId, usage).catch(() => undefined);
+    return response;
+  };
+}
+
 export async function dispatch(
   body: Record<string, unknown> | null,
   plan: DispatchPlan,
@@ -333,7 +386,8 @@ export async function dispatch(
   const fallbackModels = fallbackModelsOf(plan);
 
   const withDefaults = (source: Record<string, unknown>, attempt: Attempt): Record<string, unknown> => {
-    const next = applyGenerationDefaults({ ...source, model: attempt.model }, plan.defaultsFor?.(attempt.model));
+    const defaulted = applyGenerationDefaults({ ...source, model: attempt.model }, plan.defaultsFor?.(attempt.model));
+    const next = attempt.descriptor.billingMode === 'none' ? capOutputTokens(defaulted, BYOK_MAX_OUTPUT_TOKENS) : defaulted;
     if (!attempt.withoutEffort) return next;
     const { reasoning_effort: _dropped, ...stripped } = next;
     return stripped;
@@ -378,7 +432,7 @@ export async function dispatch(
     let payload: Record<string, unknown> | null = firstBody ?? withDefaults(retained!, attempt);
     firstBody = null;
     const fetchImpl = withUpstreamHeadersTimeout(
-      ctx.fetchImpl,
+      withUsageReport(ctx.fetchImpl, attempt.descriptor.poolSecretId, ctx.notePoolUsage),
       upstreamHeadersTimeoutMs(payload, attempt.descriptor, payload.stream === true),
     );
     try {
@@ -397,7 +451,7 @@ export async function dispatch(
     const secretId = failure.attempt.descriptor.poolSecretId;
     if (!secretId || failure.status !== 429) return;
     const seconds = (await usageLimitResetSeconds(failure)) ?? clampRetryAfterSeconds(retryAfterOf(failure)) ?? 30;
-    // OpenCode waits out a retry-after verbatim, so the client hears at most a minute.
+    // A client can wait out a retry-after verbatim (OpenCode did), so the client hears at most a minute.
     const clientSeconds = Math.min(seconds, MAX_RELAYED_RETRY_AFTER_SECONDS);
     earliestPoolRetryAt = Math.min(earliestPoolRetryAt, Date.now() + clientSeconds * 1000);
     if (!ctx.notePoolRateLimit) return;
@@ -456,7 +510,7 @@ export async function dispatch(
     if (!needsInferenceProfile(failure.error)) return null;
     const bareId = attempt.profile?.bareId ?? bedrockBareModelId(descriptor);
     const prefixIndex = attempt.profile ? attempt.profile.index + 1 : 0;
-    const prefix = BEDROCK_PROFILE_PREFIXES[prefixIndex];
+    const prefix = bedrockProfilePrefixes(descriptor)[prefixIndex];
     if (!bareId || !prefix) return null;
     return {
       ...attempt,
@@ -532,8 +586,8 @@ export async function dispatch(
   const breakers = ctx.breakers ?? upstreamBreakers;
   let attempt = first;
   for (;;) {
-    const key = breakerKey(attempt.descriptor, attempt.model);
-    if (!breakers.allow(key)) {
+    const circuit = breakers.attempt(attempt.descriptor, attempt.model);
+    if (!circuit.admitted) {
       // The circuit is open: skip this upstream without an attempt, as a
       // rate limit would (pool peers and fallback models take over). With
       // nothing else to try, it is tried anyway.
@@ -555,21 +609,19 @@ export async function dispatch(
         continue;
       }
     }
-    const result = await run(attempt);
-    if (result instanceof Response) {
-      breakers.success(key);
-      const { descriptor, model: servedModel } = attempt;
-      return { descriptor, model: servedModel, attempts, candidatesTried, attemptFailures, response: result };
-    }
-    if (result.error instanceof ClientAbortError || ctx.signal?.aborted) return finish(result);
-    if (tripsBreaker(result.status)) {
-      const state = breakers.failure(key, {
-        provider: attempt.descriptor.provider,
-        model: attempt.descriptor.resolvedModel ?? attempt.model,
-        reason: result.status === undefined ? 'network_error' : String(result.status),
-        publicListing: attempt.descriptor.billingMode !== 'none',
-      });
+    let result: Response | Failure;
+    try {
+      result = await run(attempt);
+      if (result instanceof Response) {
+        circuit.success();
+        const { descriptor, model: servedModel } = attempt;
+        return { descriptor, model: servedModel, attempts, candidatesTried, attemptFailures, response: result };
+      }
+      if (result.error instanceof ClientAbortError || ctx.signal?.aborted) return finish(result);
+      const state = circuit.failure(result.status);
       if (state === 'open') logger.warn(`[gateway] ${requestId}: ${attempt.descriptor.provider} circuit OPEN for ${attempt.descriptor.resolvedModel ?? attempt.model} (${result.status ?? 'network error'})`);
+    } finally {
+      circuit.release();
     }
     await notePoolRateLimit(result);
     const next = await nextAttempt(result);

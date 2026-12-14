@@ -14,7 +14,7 @@
  * selectors and the connector hook are stubbed — those are collaborators, not
  * the subject. The transport is the real SDK: `updateProjectTrigger` runs
  * against a `configureKortix` fetch override, so every payload below is the
- * body that would hit `PATCH /projects/:id/triggers/:slug`.
+ * body that would hit `PATCH /workspaces/:id/triggers/:slug`.
  */
 
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
@@ -59,10 +59,10 @@ const uiSheetMock = () => ({
 });
 mock.module('../../../primitives/sheet', uiSheetMock);
 mock.module('../../../primitives/sheet', uiSheetMock);
-const uiHintMock = () => ({ default: Passthrough });
+const uiHintMock = () => ({ default: Passthrough, Hint: Passthrough });
 mock.module('../../../primitives/hint', uiHintMock);
 mock.module('../../../primitives/hint', uiHintMock);
-// Radix Tabs schedules a requestAnimationFrame this DOM-less renderer lacks. The
+// `Tabs` needs a DOM this DOM-less renderer lacks. The
 // subject is the Settings tab, so only its content renders.
 const uiTabsMock = () => ({
   Tabs: Passthrough,
@@ -122,6 +122,9 @@ mock.module('@kortix/sdk/react', () => ({
   useVisibleAgents: () => [],
   useRuntimeProviders: () => ({ data: undefined }),
   useFeatureFlag: () => ({ enabled: false, isLoading: false }),
+  // The event log reads (the preview, the emitter health, the When field's seen types) answer empty.
+  useWorkspaceEvents: () => ({ data: { pages: [{ events: [] }] }, isLoading: false, isError: false }),
+  useWorkspaceEventTypes: () => ({ data: [] }),
   // A null project id keeps the real hooks idle; so do these.
   useProjectTriggerEventTypes: (projectId: string | null) => ({
     data: projectId ? catalog.types : undefined,
@@ -216,7 +219,7 @@ function patches() {
 function expectPatch(body: unknown) {
   expect(patches()).toEqual([
     {
-      url: 'http://api.test/v1/projects/proj-1/triggers/triage',
+      url: 'http://api.test/v1/workspaces/proj-1/triggers/triage',
       method: 'PATCH',
       body,
     },
@@ -742,13 +745,31 @@ describe('an auto-paused trigger', () => {
 
   test('shows the reason, offers Resume instead of Pause, and Resume sends { enabled: true }', async () => {
     const sheet = mountSheet({ enabled: true, auto_paused_at: '2026-10-19T12:00:00.000Z', auto_paused_reason: reason });
-    expect(JSON.stringify(sheet.renderer.toJSON())).toContain(reason);
+    const text = JSON.stringify(sheet.renderer.toJSON());
+    // The reason reads as a sentence: no `auto-paused:` code prefix, no code font.
+    expect(text).toContain('Ran at max_runs_per_hour 60 for 2 hours in a row');
+    expect(text).not.toContain('auto-paused:');
+    expect(text).not.toContain('font-mono');
     expect(sheet.buttonsWithin('Pause')).toHaveLength(0);
     const resume = sheet.buttonsWithin('Resume');
     expect(resume).toHaveLength(1);
     await act(async () => call(at(resume, 0).props, 'onClick'));
     await sheet.flush();
     expectPatch({ enabled: true });
+  });
+
+  test('a pause the account state caused says what ends it, and that it resumes by itself', () => {
+    const billing = mountSheet({ enabled: true, auto_paused_at: '2026-10-19T12:00:00.000Z', auto_paused_code: 'billing', auto_paused_reason: 'auto-paused: billing: The wallet is empty.' });
+    const billingText = JSON.stringify(billing.renderer.toJSON());
+    expect(billingText).toContain('Paused: out of credits');
+    expect(billingText).toContain('resumes by itself');
+    // The readable sentence only: the raw reason no longer repeats under it.
+    expect(billingText).not.toContain('The wallet is empty.');
+    expect(billingText).not.toContain('font-mono');
+    const model = mountSheet({ enabled: true, auto_paused_at: '2026-10-19T12:00:00.000Z', auto_paused_code: 'no_usable_model', auto_paused_reason: 'auto-paused: no usable model: none' });
+    const modelText = JSON.stringify(model.renderer.toJSON());
+    expect(modelText).toContain('Paused: no model to run on');
+    expect(modelText).not.toContain('auto-paused: no usable model');
   });
 
   test('a trigger that is not auto-paused shows no such notice', () => {
@@ -779,5 +800,26 @@ describe('header controls follow one leaf each', () => {
     expect(sheet.buttonsWithin('Pause')).toHaveLength(0);
     expect(sheet.renderer.root.findAll((n) => n.type === 'input' && n.props?.id === 'trigger-name')).toHaveLength(0);
     expect(JSON.stringify(sheet.renderer.toJSON())).toContain('Triage the inbox');
+  });
+});
+
+describe('a legacy App event trigger', () => {
+  const appTrigger: TriggerOverrides = {
+    type: 'app',
+    cron: null,
+    app: 'outreach',
+    filter: { 'event.name': 'reply.received', 'event.data.lead': 'x' },
+  };
+
+  test('reads as its event; a change to the Do fields keeps its type and its event filter', async () => {
+    const sheet = mountSheet(appTrigger);
+    expect(JSON.stringify(sheet.renderer.toJSON())).toContain('app.outreach.reply.received');
+    await sheet.openOptions();
+    const editor = at(sheet.renderer.root.findAll((n) => typeof n.type !== 'string' && Array.isArray(n.props?.rows)));
+    expect(editor.props.rows).toEqual([{ path: 'event.data.lead', operator: 'equals', value: 'x' }]);
+    await type(sheet.instruction(), 'Answer the reply');
+    await sheet.save();
+    await sheet.flush();
+    expectPatch({ prompt_template: 'Answer the reply' });
   });
 });

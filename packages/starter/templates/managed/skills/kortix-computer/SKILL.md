@@ -1,23 +1,74 @@
 ---
 name: kortix-computer
-description: How to reach a user's CONNECTED COMPUTER (their laptop, desktop, or server) from a Kortix session — read/write files, run shell commands, and drive the desktop (click/type/screenshot) on that machine. A connected computer is an ACCOUNT of the project's `computer` connector, called through the same `kortix connectors` path as every other connector, with `--account` picking the machine. Load this when the task is about acting ON a specific physical computer the user has connected ("on my laptop…", "read ~/Downloads on my machine", "run this on my desktop", "click the button on my screen"), or when the user asks how the agent reaches their computer. ALSO load it when the user mentions their own machine or its files and no computer may be connected yet ("my local files", "my Desktop", a path like `~/…`, `/Users/…`, "the repo on my laptop") — this sandbox cannot see their disk, and the skill says how to tell them to connect it. For files INSIDE this sandbox, use normal shell/fs — not this.
+description: "Load to act on or connect a user’s computer, access their local files, or distinguish what “my desktop” means."
 ---
 
 <skill name="kortix-computer">
 
+<which-desktop>
+Load `kortix-drives` for file destinations, persistence and mount access.
+A file the user keeps follows that routing, not the computer connector.
+A program is different:
+
+- “My laptop”, “my Mac”, or an explicit local path means their computer.
+- “Install it on my desktop”: list `computer` accounts first. With an online
+  computer, ask once whether they mean it or the session's Desktop panel.
+- No connected computer: install on the session desktop, open on display `:1`
+  (`/MACHINE.md`), and say it is in the Desktop panel, not on their machine;
+  offer to connect their computer.
+
+Software for their computer must match its platform (`status` → platform).
+A Linux package on your session desktop is not on their computer, and an
+installer file in `~/Desktop` is not installed anywhere.
+</which-desktop>
+
+<paths>
+**Paths on the person's computer.** In a private session of a person whose
+computer is connected, their own paths work in this sandbox as they are:
+`/Users/…` on a Mac, their home folder on Linux, and every path under
+`/computer/…` (`/computer/Users/ada/notes.md` is their `/Users/ada/notes.md`).
+A path they paste, type or drag into the terminal or the chat reads and
+writes their real file. Use normal shell and fs tools on it; no connector
+call is needed.
+
+1. Check once before you rely on it: `kortixd local status` (`--json` for the
+   fields). Exit `0`: linked; it prints the computer and what it allows.
+   Exit `69`: no computer now; it prints the reason.
+2. The link opens on demand when a path is used. Never retry in a loop. When
+   the status names a reason, tell the person its fix in one sentence:
+   - `not_private`: only their private sessions reach their computer; this
+     session is shared or a trigger started it.
+   - `no_computer`: connect the computer (below), then ask again.
+   - `computer_offline`: wake the computer or open Kortix on it.
+   - `agent_outdated`: update the Kortix app on the computer.
+   - `access_off`: turn access back on in Kortix (Settings → My computer).
+   - `no_file_access`: turn on Files for the computer (Settings → My
+     computer).
+3. Never read keys, logins or env files (`~/.ssh`, `~/.aws`, keychains,
+   `.env*`), even when the person gives the path. The computer refuses them
+   too, and a refused path says so.
+4. Writes change the person's real files. Confirm before you overwrite or
+   delete one. The computer refuses writes to files that run code.
+
+The person's own terminal in the session (`kortix sessions shell`) also sends
+the clipboard, `open <url>` and notifications to their computer when its
+Screen & keyboard switch is on. Your own tools keep this sandbox's desktop
+and browser.
+</paths>
+
 <overview>
-A member connects their own computer to Kortix (desktop app, or
-`npx @kortix/agent-tunnel connect`). Each connected computer is one
-**account** of the project's **`computer`** connector — exactly like one Gmail
+A member connects their own computer to Kortix (the desktop app, or
+`kortix computer connect`). Each connected computer is one
+**account** of the workspace's **`computer`** connector — exactly like one Gmail
 mailbox is one account of the Gmail connector. You reach it with the normal
 connector path (`kortix connectors accounts` → `show` → `call`); there is no
 token and no tunnel client in the sandbox. The live connection is the
 credential, resolved server-side.
 
 - A **private** computer (the default) follows its owner: it is an account in
-  every project they belong to, reachable only in their own private sessions.
-- A **shared** computer (shared with the project) is reachable by everyone in
-  the project, including unattended runs (triggers, schedules, Slack).
+  every workspace they belong to, reachable only in their own private sessions.
+- A **shared** computer (shared with the workspace) is reachable by everyone in
+  the workspace, including unattended runs (triggers, schedules, Slack).
 - The owner decides **on the computer** who may use it: *Ask each time* (a
   prompt on their screen, allowed for up to 24 hours; the default for a
   computer connected in the desktop app), *Always allowed* (the default for a
@@ -52,22 +103,24 @@ Tools on the `computer` connector:
 kortix connectors accounts computer
 ```
 
-The slug is `computer` in most projects. An older project may use another
+The slug is `computer` in most workspaces. An older workspace may use another
 slug for its computer connector; `kortix connectors ls` shows it.
 
 If there is no account, no computer is connected yet. This sandbox cannot see
 the user's disk, so never guess at a local path or pretend to read it. Say so
 in one line and tell the human how to connect it:
 
-- **In the Kortix desktop app:** click **"Connect this computer"** at the
-  bottom of the project sidebar. One click; macOS then asks for the
-  permissions it needs.
-- **In the browser:** click **"Connect your computer"** at the bottom of the
-  project sidebar, then install the desktop app or run the command it shows
-  (`npx @kortix/agent-tunnel@latest connect`) on that computer.
+- **In the Kortix desktop app:** Settings → My computer → **"Connect this
+  computer"**. One click; the "Your computer" dialog then asks macOS for the
+  permissions it needs (Desktop, Documents and Downloads first).
+- **In the browser:** Settings → My computer, then install the desktop app or
+  copy the command it shows and run it on that computer.
+- **In a terminal on that computer:** `kortix computer connect`.
+- **In a private session:** the computer button in the session header opens
+  the same "Connect your computer" dialog.
 
 Then ask them to tell you when it is connected, and continue from step 2.
-There is no feature flag to turn on, and nothing to set up per project. For a
+There is no feature flag to turn on, and nothing to set up per workspace. For a
 single file, uploading it into the chat is the faster path; offer both.
 
 **2. Check the machine before real work.** Read `online` and `access`.
@@ -120,10 +173,10 @@ Treat these as real outcomes; do not retry blind:
   Never loop-retry.
 - `computer_access_denied` — the owner chose Deny. Do not retry; the prompt is
   held back for 10 minutes. Ask them to allow it from the Kortix menu-bar icon
-  or the "Your computer" menu, then continue when they say so.
+  or Settings → My computer, then continue when they say so.
 - `computer_access_off` — the owner turned access off on the computer. Tell
-  them; only they can turn it back on ("Your computer" → Access in Kortix, or
-  `npx @kortix/agent-tunnel@latest access ask` on that computer). Do not retry.
+  them; only they can turn it back on (Settings → My computer → Access in
+  Kortix, or `kortix computer access ask` on that computer). Do not retry.
 - `computer_offline` — the machine is paired but not connected. Ask the human
   to wake it or resume access in the Kortix desktop app.
 - `computer_unpaired` — the account's machine was disconnected. The human must
@@ -141,7 +194,7 @@ Treat these as real outcomes; do not retry blind:
   call; do not ask for re-pairing.
 - `connector_not_connected` — no computer is reachable from this session.
   None is connected, or every connected computer is private to someone else
-  (an unattended run reaches only computers shared with the project). With
+  (an unattended run reaches only computers shared with the workspace). With
   `--account`, the error lists `available_accounts`. Say so; do not look for
   another way in.
 - `denied` — a connector policy or a grant blocks this call. Report the

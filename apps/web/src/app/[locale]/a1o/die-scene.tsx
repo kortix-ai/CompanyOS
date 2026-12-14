@@ -7,6 +7,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
+import { supportsWebGL2 } from '@kortix/ui/shader-safe';
+
 import { localizedA1oContent } from './content';
 
 /**
@@ -479,6 +481,7 @@ export default function DieScene({
   const dragging = useRef(false);
   const last = useRef({ x: 0, y: 0 });
   const dragged = useRef(false);
+  const contextLostCleanupRef = useRef<(() => void) | null>(null);
 
   const onPointerDown = (e: React.PointerEvent) => {
     dragging.current = true;
@@ -512,10 +515,17 @@ export default function DieScene({
     setReducedMotion(query.matches);
     const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
     query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
+    return () => {
+      query.removeEventListener('change', onChange);
+      contextLostCleanupRef.current?.();
+      contextLostCleanupRef.current = null;
+    };
   }, []);
 
-  if (!mounted) return <div className="h-full w-full" aria-hidden />;
+  // three renders through WebGL2 only, and R3F's <Canvas> constructs the
+  // renderer inside an async configure() it never awaits: without WebGL2 the
+  // throw escapes every error boundary as an unhandled rejection.
+  if (!mounted || !supportsWebGL2()) return <div className="h-full w-full" aria-hidden />;
 
   return (
     <Canvas
@@ -537,9 +547,15 @@ export default function DieScene({
       onCreated={({ gl, camera }) => {
         camera.lookAt(0, 0, 0);
         // A lost context otherwise leaves a permanently blank stage.
-        gl.domElement.addEventListener('webglcontextlost', (event) => {
+        contextLostCleanupRef.current?.();
+        const onContextLost = (event: Event) => {
           event.preventDefault();
-        });
+        };
+        const domElement = gl.domElement;
+        domElement.addEventListener('webglcontextlost', onContextLost);
+        contextLostCleanupRef.current = () => {
+          domElement.removeEventListener('webglcontextlost', onContextLost);
+        };
       }}
     >
       <ambientLight intensity={0.5} />

@@ -30,7 +30,7 @@ mock.module('@kortix/sdk', () => ({
 }));
 
 const { qk } = await import('@kortix/sdk/react');
-const { resolveSessionDriveFile, setSessionDriveFilesScope } = await import('./session-drive-files');
+const { blobToFileContent, resolveSessionDriveFile, setSessionDriveFilesScope } = await import('./session-drive-files');
 const { readFile, readFileAsBlob } = await import('./runtime-files');
 
 const mounts = [
@@ -80,5 +80,36 @@ describe('session drive files', () => {
     await readFile('/drives/unmounted/a.txt');
     expect(sandboxReads).toEqual(['/workspace/report.md', '/drives/unmounted/a.txt']);
     expect(driveReads).toHaveLength(2);
+  });
+
+  test("closing a scope opened over a session page restores the page's scope", async () => {
+    openSession();
+    // A review item from another session opens its files over the page.
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(qk.drives.session('p1', 's2'), {
+      drives: [{ driveId: 'review', mountPath: '/drives/me', subdir: '/' }],
+      personal: true,
+    });
+    const closeReview = setSessionDriveFilesScope({ projectId: 'p1', sessionId: 's2', queryClient });
+    await readFileAsBlob('/drives/me/a.gif');
+    closeReview();
+    await readFileAsBlob('/drives/me/b.gif');
+    expect(driveReads).toEqual([
+      { driveId: 'review', path: '/a.gif' },
+      { driveId: DRIVE, path: '/Users/ana/b.gif' },
+    ]);
+  });
+
+  test('a page over 2 MiB still reads as text, so the viewer renders it', async () => {
+    // A "self-contained" HTML clone inlines its images: 2.5 MB of markup.
+    const page = `<!doctype html><title>clone</title>${'<p>x</p>'.repeat(320_000)}`;
+    const content = await blobToFileContent(new Blob([page], { type: 'text/html' }));
+    expect(content.type).toBe('text');
+    expect(content.content.length).toBe(page.length);
+  });
+
+  test('bytes that are not text still come back as base64', async () => {
+    const content = await blobToFileContent(new Blob([GIF], { type: 'image/gif' }));
+    expect(content.type).toBe('binary');
   });
 });

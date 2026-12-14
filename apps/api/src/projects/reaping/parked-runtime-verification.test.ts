@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { sessionSandboxes } from '@kortix/db';
+import { MAX_IN_PLACE_RECOVERY_ATTEMPTS } from '../runtime-identity';
 import {
   decideParkedRuntime,
   decideRemovedParkedOutcome,
@@ -213,7 +214,12 @@ describe('decideRemovedParkedOutcome', () => {
     expect(outcome).toBe('recovery-in-flight');
   });
 
-  test('a provider throw is read as unavailable, not as a recovery', async () => {
+  // A THROWN probe is a failed round-trip, not a provider statement: the gate's
+  // own contract is that only an explicit `unavailable` answer authorizes the
+  // loss. Mapping the throw to `unavailable` turned one rate-limited or 5xx
+  // `/start` during a convergence pass into an irreversible "computer was
+  // lost" for a recoverable identity (2026-11-09, the governing error class).
+  test('a provider throw is not a verdict — the row waits for the next pass', async () => {
     const outcome = await decideRemovedParkedOutcome({
       externalId: 'sbx_test',
       recoverInPlace: async () => {
@@ -222,11 +228,79 @@ describe('decideRemovedParkedOutcome', () => {
       claim: async () => true,
       markRecovered: never,
     });
+    expect(outcome).toBe('recovery-in-flight');
+  });
+
+  // 2026-11-08..11: Platinum accepted every recovery of four `failed-start`
+  // boxes that could never boot, so the sweep restarted each one about 20
+  // times an hour for 3 days.
+  test('an identity whose accepted recoveries never booted is preserved as lost, with no further start', async () => {
+    const outcome = await decideRemovedParkedOutcome({
+      externalId: 'sbx_test',
+      priorAttempts: MAX_IN_PLACE_RECOVERY_ATTEMPTS,
+      recoverInPlace: never,
+      claim: async () => true,
+      markRecovered: never,
+    });
     expect(outcome).toBe('preserve-lost');
+  });
+
+  test('below the cap the provider is still asked', async () => {
+    const outcome = await decideRemovedParkedOutcome({
+      externalId: 'sbx_test',
+      priorAttempts: MAX_IN_PLACE_RECOVERY_ATTEMPTS - 1,
+      recoverInPlace: async () => 'recovering',
+      claim: async () => true,
+      markRecovered: async () => true,
+    });
+    expect(outcome).toBe('recovered');
+  });
+
+  test('a recovery another caller owns is not condemned at the cap', async () => {
+    const outcome = await decideRemovedParkedOutcome({
+      externalId: 'sbx_test',
+      priorAttempts: MAX_IN_PLACE_RECOVERY_ATTEMPTS,
+      recoverInPlace: never,
+      claim: async () => false,
+      markRecovered: never,
+    });
+    expect(outcome).toBe('recovery-in-flight');
   });
 });
 
 describe('recoverRemovedParkedRuntime', () => {
+  test.each([
+    { status: 'archived', metadata: {} },
+    { status: 'stopped', metadata: { kortixRemovalIntentAt: '2026-10-28T12:00:00Z' } },
+    { status: 'stopped', metadata: { providerRemovalPendingAt: '2026-10-28T12:00:00Z' } },
+  ] satisfies Array<Pick<typeof sessionSandboxes.$inferSelect, 'status' | 'metadata'>>)(
+    'does not recover a Kortix-initiated removal: %j',
+    async (removal) => {
+      const now = new Date('2026-10-28T12:00:00Z');
+      const row: typeof sessionSandboxes.$inferSelect = {
+        sandboxId: '00000000-0000-4000-8000-000000000001',
+        sessionId: 'ses_test',
+        accountId: '00000000-0000-4000-8000-000000000002',
+        projectId: '00000000-0000-4000-8000-000000000003',
+        provider: 'platinum',
+        externalId: 'sbx_test',
+        baseUrl: null,
+        config: {},
+        lastUsedAt: null,
+        activeSince: now,
+        deadlineAt: now,
+        createdAt: now,
+        updatedAt: now,
+        ...removal,
+      };
+
+      const result = await recoverRemovedParkedRuntime(row, 'sbx_test', now);
+
+      expect(result.outcome).toBe('preserve-lost');
+      expect(result.row).toBe(row);
+    },
+  );
+
   // The wake-maintenance reconcile reaches this helper with rows the preserve
   // path already condemned (`runtimeIdentityState: 'unavailable'`): the
   // cleanup-claim guard keeps such a row a candidate for the guard window. The

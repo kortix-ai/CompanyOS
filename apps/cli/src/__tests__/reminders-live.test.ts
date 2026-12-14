@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 const PROJECT = '11111111-1111-4111-8111-111111111111';
 const SESSION = '22222222-2222-4222-8222-222222222222';
-const BASE = `/v1/projects/${PROJECT}/sessions/${SESSION}/reminders`;
+const BASE = `/v1/workspaces/${PROJECT}/sessions/${SESSION}/reminders`;
 
 let tmp: string;
 let server: ReturnType<typeof Bun.serve> | null = null;
@@ -44,9 +44,13 @@ function startServer(): string {
       if (url.pathname === BASE && req.method === 'POST') {
         if ((body as { prompt?: string }).prompt === 'FLAG_OFF') {
           return Response.json(
-            { error: 'Reminders is not enabled for this project. Enable it in Settings → Feature flags.', code: 'feature_disabled', feature: 'reminders' },
+            { error: 'Loops is not enabled for this project. Enable it in Settings → Feature flags.', code: 'feature_disabled', feature: 'reminders' },
             { status: 403 },
           );
+        }
+        if ((body as { prompt?: string }).prompt === 'PAUSED') {
+          const scheduling = { paused: true, account_paused: false, project_paused: true, exempt: false, can_resume_account: false, can_resume_project: false, can_exempt: false };
+          return Response.json({ ...REMINDER, scheduling }, { status: 201 });
         }
         if ((body as { every?: string }).every === '1m') {
           return Response.json({ error: 'every must be at least 5m' }, { status: 400 });
@@ -55,7 +59,7 @@ function startServer(): string {
       }
       if (url.pathname === BASE && req.method === 'GET') return Response.json({ reminders: [REMINDER, DONE, NAMED] });
       if (url.pathname === `${BASE}/reminder.bad` && (req.method === 'PATCH' || req.method === 'DELETE')) {
-        return Response.json({ error: 'Reminder not found' }, { status: 404 });
+        return Response.json({ error: 'Loop not found' }, { status: 404 });
       }
       if (url.pathname === `${BASE}/${DONE.id}` && req.method === 'PATCH') return Response.json(DONE);
       if (url.pathname === `${BASE}/${REMINDER.id}` && req.method === 'PATCH') {
@@ -126,9 +130,25 @@ describe('kortix reminders — inside a session', () => {
         auth: 'Bearer kortix_pat_session_token',
       },
     ]);
-    expect(r.stdout).toContain('Reminder set reminder.0123456789ab');
+    expect(r.stdout).toContain('Loop set reminder.0123456789ab');
     expect(r.stdout).toContain('every 1h');
-    expect(r.stdout).toContain('kortix reminders rm reminder.0123456789ab');
+    expect(r.stdout).toContain('kortix loops rm reminder.0123456789ab');
+  }, 60_000);
+
+  test('a loop set while triggers are paused prints one warning; --json keeps stdout one document with `scheduling`', async () => {
+    const warning = 'Saved, but triggers are paused for this workspace: it will not run until someone resumes them.';
+    const text = await runCli(['loop', 'PAUSED', '--in', '30m']);
+    expect(text.code).toBe(0);
+    expect(text.stdout).toContain('Loop set reminder.0123456789ab');
+    expect(text.stdout.split(warning).length - 1).toBe(1);
+
+    const json = await runCli(['loop', 'PAUSED', '--in', '30m', '--json']);
+    expect(json.code).toBe(0);
+    expect(JSON.parse(json.stdout).scheduling).toMatchObject({ paused: true, project_paused: true, exempt: false });
+    expect(json.stderr).toContain(warning);
+
+    const running = await runCli(['loop', 'Did the email arrive?', '--in', '30m']);
+    expect(running.stdout + running.stderr).not.toContain(warning);
   }, 60_000);
 
   test('reminders add --cron --timezone --name --json maps every flag', async () => {
@@ -190,8 +210,8 @@ describe('kortix reminders — inside a session', () => {
   test('flag off: the server message plus the command that turns reminders on, exit 1', async () => {
     const r = await runCli(['remind', 'FLAG_OFF', '--in', '1h']);
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain('Reminders is not enabled for this project');
-    expect(r.stderr).toContain('kortix projects features enable reminders');
+    expect(r.stderr).toContain('Loops is not enabled for this project');
+    expect(r.stderr).toContain('kortix workspaces features enable reminders');
   }, 60_000);
 
   test('an env session absent from this project explains the mismatch, not a bare Not found', async () => {
@@ -204,7 +224,7 @@ describe('kortix reminders — inside a session', () => {
     expect(ls.stderr).toContain('from $KORTIX_SESSION_ID');
     expect(ls.stderr).toContain('Pass --session <id>');
     expect(ls.stderr).not.toContain('✗  Not found');
-    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([`GET /v1/projects/${PROJECT}/sessions/${FOREIGN}/reminders`]);
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([`GET /v1/workspaces/${PROJECT}/sessions/${FOREIGN}/reminders`]);
 
     const add = await runCli(['remind', 'x', '--in', '1h'], { KORTIX_SESSION_ID: FOREIGN });
     expect(add.code).toBe(1);
@@ -215,8 +235,25 @@ describe('kortix reminders — inside a session', () => {
   test('a 404 from a bad reminder id keeps the server text, not the session hint', async () => {
     const r = await runCli(['reminders', 'pause', 'reminder.bad']);
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain('Reminder not found');
+    expect(r.stderr).toContain('Loop not found');
     expect(r.stderr).not.toContain('$KORTIX_SESSION_ID');
+  }, 60_000);
+
+  test('a loop id is one encoded path segment: "/" and ".." in it never reach another endpoint (CWE-22)', async () => {
+    const id = 'reminder./../../../../secrets/STRIPE_KEY';
+    const encoded = `${BASE}/reminder.%2F..%2F..%2F..%2F..%2Fsecrets%2FSTRIPE_KEY`;
+    for (const sub of ['rm', 'pause', 'resume', 'run']) await runCli(['loops', sub, id]);
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([`DELETE ${encoded}`, `PATCH ${encoded}`, `PATCH ${encoded}`, `POST ${encoded}/run`]);
+    expect(calls.some((c) => c.path.includes('/secrets'))).toBe(false);
+
+    // A bare "." or "..": encoding leaves it as is, so the client refuses the path before any request.
+    calls = [];
+    for (const dots of ['..', '.']) {
+      const r = await runCli(['loops', 'rm', dots]);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain('a "." or ".." segment would send it to another endpoint');
+    }
+    expect(calls).toHaveLength(0);
   }, 60_000);
 
   test('no session anywhere and no prompt are usage errors (exit 2), with no request', async () => {

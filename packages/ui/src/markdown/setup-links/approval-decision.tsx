@@ -188,9 +188,9 @@ export function ApprovalDecisionView({
     // The shape of the screen that is coming, so the panel and the two
     // decisions do not jump in under a spinner.
     return (
-      <AuthFrame footerVariant="none">
+      <AuthFrame footerVariant="none" art={false}>
         <div role="status" aria-label={tI18nComplete.raw('textdc380888c4e2')}>
-          <div className="mb-10">
+          <div className="mb-8">
             <Skeleton className="hidden h-10 w-28 py-0 md:block" />
             <Skeleton className="h-8 w-3/4 py-0 md:mt-6" />
             <Skeleton className="mt-3 h-4 w-full py-0" />
@@ -210,7 +210,7 @@ export function ApprovalDecisionView({
 
   if (!details) {
     return (
-      <AuthFrame footerVariant="none">
+      <AuthFrame footerVariant="none" art={false}>
         <Rise>
           <StepHeader
             title={
@@ -230,8 +230,8 @@ export function ApprovalDecisionView({
   }
 
   return (
-    <AuthFrame footerVariant="none">
-      <div className="border-border overflow-hidden rounded-xl border">
+    <AuthFrame footerVariant="none" art={false}>
+      <div className="border-border overflow-hidden rounded-2xl border">
         <ApprovalDecisionPanel
           details={details}
           outcome={outcome}
@@ -347,7 +347,7 @@ function FactRow({
 /**
  * The approval itself, without the page frame: the standalone page wraps it in
  * a bordered card inside `AuthFrame`; the Review Center opens the same panel in
- * `ApprovalDecisionModal`, so a call reads and decides the same way on both.
+ * `ApprovalDecisionPane`, so a call reads and decides the same way on both.
  *
  * Top to bottom (Paper V01, sentence-first): the connector and action with the
  * time left; one plain sentence of what the agent wants; the agent's own
@@ -408,7 +408,8 @@ export function ApprovalDecisionPanel({
     {
       status: expired ? 'expired' : details.status,
       resolution:
-        !details.pending && details.status === 'ok'
+        // `approved`: Kortix runs the held call; `ok`: an approve the caller repeats.
+        !details.pending && (details.status === 'ok' || details.status === 'approved')
           ? 'approve'
           : !details.pending && details.status === 'denied'
             ? 'deny'
@@ -621,7 +622,7 @@ export function ApprovalDecisionPanel({
             reviewComplete={details.review_complete !== false}
             resolvedPreview={details.resolved_preview}
             resolvedError={details.resolved_error}
-            className="overflow-hidden rounded-lg border"
+            className="overflow-hidden rounded-xl border"
           />
         </div>
       ) : null}

@@ -1,22 +1,26 @@
 import { createHostedCheckout } from './hosted-checkout';
 import { getStripe } from '../../shared/stripe';
-import {
-  getCreditAccount,
-  updateCreditAccount,
-} from '../repositories/credit-accounts';
+import { getCreditAccount } from '../repositories/credit-accounts';
 import { getCustomerByAccountId, upsertCustomer, deleteCustomerByStripeId } from '../repositories/customers';
 import { BillingError, SubscriptionError } from '../../errors';
 import {
   PLAN_MAX_MONTHLY_USD,
   PLAN_MIN_MONTHLY_USD,
-  monthlyCreditsForSubscription,
+  monthlyUsdForSubscription,
+  planCreditsUsd,
   planForSubscription,
   resolveCreditsPriceId,
+  SIGNUP_TRIAL,
 } from './tiers';
 import { isDeadSubscriptionStatus } from './billing-state';
 import { applyStripeSync } from './account-write-owner';
 import { grantForPaidProrationInvoice } from './proration-grants';
+import { grantPaidPeriod } from './period-grant';
+import { withAccountLock } from './webhook-concurrency';
 import Stripe from 'stripe';
+import { createHash } from 'node:crypto';
+import { config } from '../../config';
+import { freeCreditClaimAccount } from './free-credit-claims';
 
 /**
  * True for Stripe's "No such <object>" (resource_missing): the id does not
@@ -90,6 +94,27 @@ export function parseMonthlyUsd(value: unknown): number {
   return n;
 }
 
+async function planChangeContext(accountId: string, priceId: string) {
+  const account = await getCreditAccount(accountId);
+  const stripe = getStripe();
+  const live = account?.stripeSubscriptionId
+    ? await stripe.subscriptions.retrieve(account.stripeSubscriptionId).catch(() => null)
+    : null;
+  const livePaid = live && !isDeadSubscriptionStatus(live.status) && planForSubscription(live) === 'credits'
+    ? live
+    : null;
+  const billedUsd = livePaid ? monthlyUsdForSubscription(livePaid) : 0;
+  const onCreditsPrice = livePaid?.items.data.length === 1 && livePaid.items.data[0].price?.id === priceId;
+  const inEffectUsd = onCreditsPrice ? inEffectMonthlyUsd(account, billedUsd) : billedUsd;
+  return { account, stripe, live, livePaid, billedUsd, onCreditsPrice, inEffectUsd };
+}
+
+function planChangeItems(livePaid: Stripe.Subscription, onCreditsPrice: boolean, priceId: string, quantity: number) {
+  return onCreditsPrice
+    ? [{ id: livePaid.items.data[0].id, quantity }]
+    : [...livePaid.items.data.map((item) => ({ id: item.id, deleted: true })), { price: priceId, quantity }];
+}
+
 /**
  * THE plan change: put the account on the credits plan at `monthlyUsd` a month.
  *
@@ -107,6 +132,9 @@ export function parseMonthlyUsd(value: unknown): number {
  * - Live subscription on any legacy price (per-seat, a tier, yearly) → replace
  *   its items with the credits price, prorated, so unused legacy time is
  *   credited by Stripe.
+ * - Live subscription in its trial → any amount converts it now
+ *   (`convertTrial`): the trial ends, the amount is charged in full and its
+ *   credits are granted. A pick never changes the plan inside the trial.
  */
 export async function setPlan(params: {
   accountId: string;
@@ -119,15 +147,7 @@ export async function setPlan(params: {
   const { accountId, email, monthlyUsd, successUrl, cancelUrl, locale } = params;
   const priceId = resolveCreditsPriceId();
   const quantity = monthlyUsd * 100;
-  const account = await getCreditAccount(accountId);
-  const stripe = getStripe();
-
-  const live = account?.stripeSubscriptionId
-    ? await stripe.subscriptions.retrieve(account.stripeSubscriptionId).catch(() => null)
-    : null;
-  const livePaid = live && !isDeadSubscriptionStatus(live.status) && planForSubscription(live) === 'credits'
-    ? live
-    : null;
+  const { account, stripe, live, livePaid, billedUsd, onCreditsPrice, inEffectUsd } = await planChangeContext(accountId, priceId);
 
   if (!livePaid) {
     const customerId = await getOrCreateStripeCustomer(accountId, email);
@@ -157,9 +177,10 @@ export async function setPlan(params: {
     throw new SubscriptionError('Your yearly commitment has not ended yet');
   }
 
-  const billedUsd = monthlyCreditsForSubscription(livePaid);
-  const onCreditsPrice = livePaid.items.data.length === 1 && livePaid.items.data[0].price?.id === priceId;
-  const inEffectUsd = onCreditsPrice ? inEffectMonthlyUsd(account, billedUsd) : billedUsd;
+  if (livePaid.status === 'trialing') {
+    return convertTrial({ accountId, stripe, livePaid, items: planChangeItems(livePaid, onCreditsPrice, priceId, quantity), monthlyUsd });
+  }
+
   const metadata = { ...livePaid.metadata, tier_key: 'credits', plan_key: 'credits' };
   const effectiveAt = new Date(livePaid.current_period_end * 1000).toISOString();
 
@@ -202,9 +223,7 @@ export async function setPlan(params: {
   }
 
   const updated = await stripe.subscriptions.update(livePaid.id, {
-    items: onCreditsPrice
-      ? [{ id: livePaid.items.data[0].id, quantity }]
-      : [...livePaid.items.data.map((item) => ({ id: item.id, deleted: true })), { price: priceId, quantity }],
+    items: planChangeItems(livePaid, onCreditsPrice, priceId, quantity),
     proration_behavior: 'always_invoice',
     // A raise applies ONLY if its charge succeeds; on a failed payment Stripe
     // keeps the old items and returns a `pending_update` instead of throwing.
@@ -238,7 +257,79 @@ export async function setPlan(params: {
     change: 'raised' as const,
     monthly_usd: monthlyUsd,
     charged_usd: (invoice.amount_paid ?? 0) / 100,
-    credits_added: grant.kind === 'raise' ? grant.netCents : 0,
+    credits_added: grant.kind === 'raise' ? Math.round(grant.credits * 100) : 0,
+  };
+}
+
+/**
+ * End a trial now on `monthlyUsd` a month (KRTX-5730). Stripe bills the whole
+ * first period at once and starts the monthly cycle today. The change applies
+ * only if that charge succeeds (`pending_if_incomplete`): a declined card
+ * leaves the trial as it was. The period grant is keyed on the invoice, so it
+ * converts and grants once.
+ */
+async function convertTrial(params: {
+  accountId: string;
+  stripe: Stripe;
+  livePaid: Stripe.Subscription;
+  items: Stripe.SubscriptionUpdateParams.Item[];
+  monthlyUsd: number;
+}) {
+  const { accountId, stripe, livePaid, items, monthlyUsd } = params;
+  // Still trialing. Once the payer confirms, `invoice.paid` grants the period
+  // and `customer.subscription.updated` writes the plan.
+  const pending = (invoice: Stripe.Invoice | null) => {
+    const paymentIntent = invoice && typeof invoice.payment_intent === 'object' ? invoice.payment_intent : null;
+    return { status: 'payment_pending' as const, monthly_usd: monthlyUsd, client_secret: paymentIntent?.client_secret ?? null };
+  };
+
+  // A conversion at this amount already waits for payment (a double click, a
+  // retry): its payment, never a new update, which would void the invoice
+  // being paid.
+  const latestInvoiceId = typeof livePaid.latest_invoice === 'string' ? livePaid.latest_invoice : livePaid.latest_invoice?.id;
+  if (livePaid.pending_update && latestInvoiceId) {
+    const open = await stripe.invoices.retrieve(latestInvoiceId, { expand: ['payment_intent'] });
+    const billed = (open.lines?.data ?? [])
+      .filter((line) => line.type === 'subscription' && !line.proration)
+      .map((line) => ({ price: line.price, quantity: line.quantity ?? 1 }));
+    if (open.status === 'open' && monthlyUsdForSubscription({ items: { data: billed } }) === monthlyUsd) return pending(open);
+  }
+
+  // Keyed on the invoice this attempt replaces: Stripe voids that invoice, and
+  // after an expiry or another amount the key is new, so a replay never hands
+  // back a voided payment.
+  const updated = await stripe.subscriptions.update(livePaid.id, {
+    items,
+    trial_end: 'now',
+    proration_behavior: 'none',
+    payment_behavior: 'pending_if_incomplete',
+    expand: ['latest_invoice.payment_intent'],
+  }, { idempotencyKey: `trial-convert:${livePaid.id}:${monthlyUsd}:${latestInvoiceId ?? 'none'}` });
+
+  const invoice = typeof updated.latest_invoice === 'object' ? updated.latest_invoice : null;
+  if (updated.pending_update || !invoice || invoice.status !== 'paid') return pending(invoice);
+
+  // Paid now. Mirror the plan for the UI; the webhooks converge on the same
+  // state and the same invoice-keyed grant.
+  await applyStripeSync(
+    accountId,
+    {
+      tier: 'credits',
+      planMonthlyUsd: String(monthlyUsd),
+      stripeSubscriptionStatus: updated.status,
+      billingCycleAnchor: new Date(updated.billing_cycle_anchor * 1000).toISOString(),
+      scheduledMonthlyUsd: null,
+      scheduledTierChangeDate: null,
+    },
+    { mode: 'update', reason: 'set-plan:trial-converted' },
+  );
+  await grantPaidPeriod(accountId, updated, invoice, updated.current_period_start, updated.items.data);
+  return {
+    status: 'updated' as const,
+    change: 'converted' as const,
+    monthly_usd: monthlyUsd,
+    charged_usd: (invoice.amount_paid ?? 0) / 100,
+    credits_added: Math.round(planCreditsUsd(monthlyUsd) * 100),
   };
 }
 
@@ -248,26 +339,108 @@ export async function setPlan(params: {
  * priced from Stripe's own proration preview, so coupons and the exact period
  * length count; `credits_now` sums the same proration lines the grant sums.
  */
+/**
+ * Whether `accountId` may start the signup trial: the trial is on, it is the
+ * workspace that holds `userId`'s free credits (`free_credit_claims`, so once
+ * per person), and it is on Free with no subscription ever (a cancelled trial
+ * leaves its subscription id, so it never trials twice).
+ */
+async function signupTrialEligible(accountId: string, userId: string): Promise<boolean> {
+  if (!config.KORTIX_SIGNUP_TRIAL_ENABLED) return false;
+  const [account, claimed] = await Promise.all([getCreditAccount(accountId), freeCreditClaimAccount(userId)]);
+  return claimed === accountId && account?.tier === 'free' && !account.stripeSubscriptionId;
+}
+
+/** The signup trial's terms, as the account state reports them (`signup_trial`). */
+export interface SignupTrialOffer {
+  days: number;
+  /** Trial credits (1 credit = $0.01). */
+  credits: number;
+  /** The plan the trial renews into, in USD a month. */
+  monthly_usd: number;
+}
+
+/**
+ * The trial `userId` may start on `accountId` now, or null. The account state
+ * reports it so a client offers the trial instead of a paid plan; the same
+ * check guards `startSignupTrial`.
+ */
+export async function signupTrialOffer(accountId: string, userId: string): Promise<SignupTrialOffer | null> {
+  if (!(await signupTrialEligible(accountId, userId))) return null;
+  return { days: SIGNUP_TRIAL.days, credits: Math.round(SIGNUP_TRIAL.creditsUsd * 100), monthly_usd: SIGNUP_TRIAL.monthlyUsd };
+}
+
+/**
+ * THE signup trial: hosted Checkout for the smallest plan with a
+ * `SIGNUP_TRIAL.days`-day trial. The card is required; nothing is charged
+ * until the trial ends, then Stripe bills the plan monthly until it is
+ * cancelled. The webhook grants the trial's own credits
+ * (`grantSignupTrial`). A retry from any page or locale gets the account's
+ * open trial Checkout, so it cannot open a second subscription. An
+ * ineligible account gets `unavailable`, never an error.
+ */
+export async function startSignupTrial(params: {
+  accountId: string;
+  userId: string;
+  email: string;
+  successUrl: string;
+  cancelUrl: string;
+  locale?: string;
+}) {
+  const { accountId, userId, email, successUrl, cancelUrl, locale } = params;
+  // The account lock (cross-replica) serializes eligibility, the open-session
+  // lookup and the create, so concurrent first requests open one Checkout.
+  return withAccountLock(accountId, async () => {
+    if (!(await signupTrialEligible(accountId, userId))) return { status: 'unavailable' as const };
+    const customerId = await getOrCreateStripeCustomer(accountId, email);
+    const stripe = getStripe();
+    // Stripe is the record of a subscription the webhook has not written yet
+    // (a trial Checkout completed a moment ago): that account never trials again.
+    const subscribed = await stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 1 });
+    if (subscribed.data.length > 0) return { status: 'unavailable' as const };
+    // One pending trial per account: an open trial Checkout is reused, whatever
+    // page or locale asks. Stripe expires an open session after 24 h, and an
+    // expired one can no longer start a subscription.
+    const open = await stripe.checkout.sessions.list({ customer: customerId, status: 'open', limit: 100 });
+    const pending = open.data.find((s) => s.metadata?.signup_trial === 'true' && s.metadata?.account_id === accountId);
+    if (pending?.url) return { status: 'checkout_created' as const, checkout_url: pending.url };
+    const metadata = { account_id: accountId, tier_key: 'credits', plan_key: 'credits', signup_trial: 'true' };
+    // Same request, same key: a retried create returns Stripe's first session.
+    const request = createHash('sha256').update(JSON.stringify([successUrl, cancelUrl, locale ?? ''])).digest('hex').slice(0, 16);
+    const session = await createHostedCheckout(stripe, {
+      customer: customerId,
+      mode: 'subscription',
+      line_items: [{ price: resolveCreditsPriceId(), quantity: SIGNUP_TRIAL.monthlyUsd * 100 }],
+      success_url: successUrl,
+      cancel_url: cancelUrl,
+      payment_method_collection: 'always',
+      subscription_data: { trial_period_days: SIGNUP_TRIAL.days, metadata },
+      metadata,
+      custom_text: {
+        submit: {
+          message: `No charge today. The trial includes ${Math.round(SIGNUP_TRIAL.creditsUsd * 100)} credits. After ${SIGNUP_TRIAL.days} days, $${SIGNUP_TRIAL.monthlyUsd} a month for ${Math.round(planCreditsUsd(SIGNUP_TRIAL.monthlyUsd) * 100).toLocaleString('en-US')} credits a month until you cancel. Upgrade or cancel anytime in Billing.`,
+        },
+      },
+      ...(locale ? { locale: locale as Stripe.Checkout.SessionCreateParams.Locale } : {}),
+    }, { returnToBilling: false, idempotencyKey: `signup-trial:${accountId}:${request}` });
+    return { status: 'checkout_created' as const, checkout_url: session.url };
+  });
+}
+
 export async function previewPlan(params: { accountId: string; monthlyUsd: number }) {
   const { accountId, monthlyUsd } = params;
   const priceId = resolveCreditsPriceId();
-  const account = await getCreditAccount(accountId);
-  const stripe = getStripe();
-  const live = account?.stripeSubscriptionId
-    ? await stripe.subscriptions.retrieve(account.stripeSubscriptionId).catch(() => null)
-    : null;
-  const livePaid = live && !isDeadSubscriptionStatus(live.status) && planForSubscription(live) === 'credits'
-    ? live
-    : null;
+  const { stripe, livePaid, billedUsd, onCreditsPrice, inEffectUsd } = await planChangeContext(accountId, priceId);
   if (!livePaid) {
     return { change: 'checkout' as const, monthly_usd: monthlyUsd, current_monthly_usd: null, due_now_usd: monthlyUsd, credits_now: monthlyUsd * 100, effective_at: null };
   }
 
-  const billedUsd = monthlyCreditsForSubscription(livePaid);
-  const onCreditsPrice = livePaid.items.data.length === 1 && livePaid.items.data[0].price?.id === priceId;
-  const inEffectUsd = onCreditsPrice ? inEffectMonthlyUsd(account, billedUsd) : billedUsd;
-  const renewsAt = new Date(livePaid.current_period_end * 1000).toISOString();
   const base = { monthly_usd: monthlyUsd, current_monthly_usd: inEffectUsd };
+  if (livePaid.status === 'trialing') {
+    return { ...base, change: 'converted' as const, due_now_usd: monthlyUsd, credits_now: Math.round(planCreditsUsd(monthlyUsd) * 100), effective_at: null };
+  }
+
+  const renewsAt = new Date(livePaid.current_period_end * 1000).toISOString();
 
   if (onCreditsPrice && monthlyUsd <= inEffectUsd) {
     const change = monthlyUsd < inEffectUsd ? 'scheduled' : billedUsd === inEffectUsd ? 'none' : 'kept';
@@ -277,9 +450,7 @@ export async function previewPlan(params: { accountId: string; monthlyUsd: numbe
   const upcoming = await stripe.invoices.retrieveUpcoming({
     customer: typeof livePaid.customer === 'string' ? livePaid.customer : livePaid.customer.id,
     subscription: livePaid.id,
-    subscription_items: onCreditsPrice
-      ? [{ id: livePaid.items.data[0].id, quantity: monthlyUsd * 100 }]
-      : [...livePaid.items.data.map((item) => ({ id: item.id, deleted: true })), { price: priceId, quantity: monthlyUsd * 100 }],
+    subscription_items: planChangeItems(livePaid, onCreditsPrice, priceId, monthlyUsd * 100),
     // No proration_date: Stripe's own "now" is the instant setPlan's update
     // will use (and follows a test clock).
     subscription_proration_behavior: 'always_invoice',
@@ -327,8 +498,15 @@ export async function createPortalSession(accountId: string, returnUrl: string, 
   return { portal_url: session.url };
 }
 
-export async function cancelSubscription(accountId: string, feedback?: string) {
+function assertApprovedSubscription(current: string | null | undefined, approved?: string): void {
+  if (approved !== undefined && current !== approved) {
+    throw new BillingError('The active subscription changed. Review the current subscription and request approval again.', 409);
+  }
+}
+
+export async function cancelSubscription(accountId: string, feedback?: string, approvedSubscriptionId?: string) {
   const account = await getCreditAccount(accountId);
+  assertApprovedSubscription(account?.stripeSubscriptionId, approvedSubscriptionId);
   if (!account?.stripeSubscriptionId) throw new SubscriptionError('No active subscription');
 
   if (account.commitmentType && account.commitmentEndDate) {
@@ -361,8 +539,9 @@ export async function cancelSubscription(accountId: string, feedback?: string) {
   };
 }
 
-export async function reactivateSubscription(accountId: string) {
+export async function reactivateSubscription(accountId: string, approvedSubscriptionId?: string) {
   const account = await getCreditAccount(accountId);
+  assertApprovedSubscription(account?.stripeSubscriptionId, approvedSubscriptionId);
   if (!account?.stripeSubscriptionId) throw new SubscriptionError('No subscription to reactivate');
 
   const stripe = getStripe();
@@ -412,10 +591,10 @@ export async function syncSubscription(accountId: string) {
     throw new BillingError('Subscription not found in the current Stripe account', 404);
   });
 
-  await updateCreditAccount(accountId, {
-    stripeSubscriptionStatus: subscription.status,
-    billingCycleAnchor: new Date(subscription.billing_cycle_anchor * 1000).toISOString(),
-  });
+  // The same write the customer.subscription.updated webhook makes, so the
+  // plan follows a portal change without waiting for that webhook.
+  const { syncSubscriptionState } = await import('./webhooks');
+  await withAccountLock(accountId, () => syncSubscriptionState(accountId, subscription));
 
   return { success: true, message: 'Subscription synced' };
 }

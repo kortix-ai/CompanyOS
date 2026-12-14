@@ -1,16 +1,26 @@
 /**
  * show: the Kortix tool that presents an existing output (a file, an image, a
- * URL, inline text) to the user. Kortix maintains this file. A project lists
- * it in kortix.yaml as `show: kortix:show`. `kortix tools eject show` copies
+ * URL, inline text) to the user. Kortix maintains this file, and every session
+ * loads it; an agent's `tools` grant decides whether that agent can call it.
+ * `kortix tools eject show` copies
  * it to `tools/show.ts` for the project to own and change; the copy runs
  * unchanged on every harness.
  *
  * The web UI renders a `show` call from its arguments (`type`, `path`, `url`,
  * `content`, `items`). A changed copy must keep those arguments. A relative
  * `path` resolves against the project checkout.
+ *
+ * An entry whose `path` is an image file (by extension) of at most 32 MiB
+ * gains `sha256`, the lowercase hex digest of its bytes, so a client can match
+ * it to the same picture it already holds (an image_gen result copied
+ * elsewhere). The files are hashed at the same time, streamed (symlinks
+ * followed); `show` waits for them at most 2 s in total, and a digest that is
+ * not ready by then (a slow or hung mount) is left out.
  */
-import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { createHash } from 'node:crypto'
+import { createReadStream, existsSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
+import { extname, resolve } from 'node:path'
 
 /** What a call receives (the project tool contract): `directory` is the project checkout. */
 interface ToolContext {
@@ -82,6 +92,7 @@ interface ShowEntry {
   theme?: ShowTheme
   language?: string
   metadata?: Record<string, unknown>
+  sha256?: string
 }
 
 function generateId(): string {
@@ -193,6 +204,51 @@ function validateAndBuildEntry(item: Record<string, unknown>, dir: string): stri
   }
 }
 
+// ── Image digests ──────────────────────────────────────────────────────────
+
+const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif', '.svg'])
+const MAX_HASH_BYTES = 32 * 1024 * 1024
+const HASH_TIMEOUT_MS = 2_000
+
+/** The sha256 of an image file of at most 32 MiB, streamed; undefined for anything else, a read error or the deadline. */
+async function imageSha256(path: string, signal: AbortSignal): Promise<string | undefined> {
+  if (!IMAGE_EXTENSIONS.has(extname(path).toLowerCase())) return undefined
+  try {
+    const info = await stat(path)
+    if (!info.isFile() || info.size > MAX_HASH_BYTES) return undefined
+    const hash = createHash('sha256')
+    let read = 0
+    // `end` is inclusive: a file that grew past the cap after stat reads one byte over and is skipped.
+    for await (const chunk of createReadStream(path, { end: MAX_HASH_BYTES, signal })) {
+      read += chunk.length
+      if (read > MAX_HASH_BYTES) return undefined
+      hash.update(chunk)
+    }
+    return hash.digest('hex')
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Add `sha256` to each image entry, all at once. Waits at most HASH_TIMEOUT_MS: `stat` takes no
+ * signal and an aborted stream waits for its in-flight read, so the work races the deadline and
+ * only digests ready before it are written. Late work settles on its own (imageSha256 never rejects).
+ */
+async function addImageDigests(entries: ShowEntry[]): Promise<void> {
+  const signal = AbortSignal.timeout(HASH_TIMEOUT_MS)
+  const digests = new Map<ShowEntry, string>()
+  const work = Promise.all(
+    entries.map(async (entry) => {
+      const sha256 = entry.path ? await imageSha256(entry.path, signal) : undefined
+      if (sha256 && !signal.aborted) digests.set(entry, sha256)
+    }),
+  )
+  const deadline = new Promise<void>((done) => (signal.aborted ? done() : signal.addEventListener('abort', () => done(), { once: true })))
+  await Promise.race([work, deadline])
+  for (const [entry, sha256] of digests) entry.sha256 = sha256
+}
+
 // ── Tool definition ────────────────────────────────────────────────────────
 
 const SERVE_EXAMPLE = '`nohup python3 -m http.server 3000 --directory /workspace/site >/tmp/site.log 2>&1 &`'
@@ -201,10 +257,15 @@ const showParameters = {
   type: 'object',
   properties: {
     action: { type: 'string', description: "Action: 'show' to present an item to the user." },
+    // "type unless items" is required by `validate` (run by the harness before the permission gate and
+    // execute), not by a top-level anyOf: provider tool APIs document top-level combinators as
+    // unsupported (Anthropic input_schema; OpenAI strict mode), not tested here. '' is in the enum
+    // because a model may fill the unused outer type beside 'items'; `validate` rejects it alone.
     type: {
       type: 'string',
+      enum: ['', ...TYPES],
       description:
-        "Type of item. Required for single-item 'show' (omit when using 'items'). " +
+        "Type of item. Required unless 'items' is given (each item then carries its own type). " +
         "Options: 'file' (any file on disk), 'image' (image file), 'url' (web link or localhost preview), " +
         "'text' (inline text), 'error' (error message), 'video' (video file), 'audio' (audio file), " +
         "'code' (syntax-highlighted code block), 'markdown' (rendered markdown), " +
@@ -226,7 +287,8 @@ const showParameters = {
       type: 'string',
       description:
         "URL to show. Required when type is 'url'. Use for localhost previews (e.g. 'http://localhost:3000') " +
-        'or external links. For standalone HTML files, first serve them via a web server, then pass the served URL here.',
+        'or external links. For standalone HTML files, first serve them via a web server, then pass the served URL here. ' +
+        'A localhost preview works only while the session is active.',
     },
     content: {
       type: 'string',
@@ -276,6 +338,27 @@ const showParameters = {
 
 const shown = (value: unknown) => JSON.stringify(value, null, 2)
 
+/** The `items` carousel, `null` for single-item mode, or why `items` is invalid. */
+function parsedItems(args: Record<string, unknown>): unknown[] | null | string {
+  if (!args.items) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(String(args.items))
+  } catch {
+    return "Invalid JSON in 'items' parameter. Must be a JSON array of objects."
+  }
+  // A model fills the unused optional `items` with "null" or "[]" beside a single item: that is single-item mode.
+  if (parsed === null || (Array.isArray(parsed) && parsed.length === 0)) return null
+  return Array.isArray(parsed) ? parsed : "'items' must be a non-empty JSON array."
+}
+
+/** Why a call is malformed before anything runs: invalid `items`, or a single item without a type. */
+function callError(args: Record<string, unknown>): string | undefined {
+  const items = parsedItems(args)
+  if (typeof items === 'string') return items
+  if (!items && !args.type) return `'type' is required. Use one of: ${TYPES.join(', ')}. A single item names its own type (type='url' for a link); several items go in 'items'.`
+}
+
 /** A relative `path` resolves against the project checkout (`context.directory`). */
 export default {
   description:
@@ -297,6 +380,8 @@ export default {
     `(e.g. ${SERVE_EXAMPLE}); for an app, run its dev server the same way ` +
     "(e.g. `npm run dev`). Then show(type='url', url='http://localhost:3000/'). The platform auto-detects " +
     'and proxies any localhost port — just use a plain http://localhost:PORT/ URL, no special path format needed.\n' +
+    'A server you start runs only while the session is active: it stops when the session goes idle, and its link ' +
+    'stops working until the server is started again. Say so when you share the link.\n' +
     'Variants (display hints): compact, full, gallery, detail — controls layout. ' +
     'Defaults are smart per type but can be overridden.\n' +
     'aspect_ratio: auto, 1:1, 16:9, 9:16, 4:3, 3:2, 21:9 — for visual content.\n' +
@@ -309,18 +394,12 @@ export default {
     "v1 and v2 of a design), make ONE show call with 'items' — not one show call per output. " +
     'Give each item its own title so the user can tell them apart while paging.',
   parameters: showParameters,
+  validate: callError,
   async execute(args: Record<string, any>, { directory: dir }: ToolContext): Promise<string> {
-    let parsed: unknown = null
-    if (args.items) {
-      try {
-        parsed = JSON.parse(args.items)
-      } catch {
-        throw new Error("Invalid JSON in 'items' parameter. Must be a JSON array of objects.")
-      }
-    }
-    // A model fills the unused optional `items` with "null" or "[]" beside a single item: that is single-item mode.
-    if (parsed !== null && !(Array.isArray(parsed) && parsed.length === 0)) {
-      if (!Array.isArray(parsed)) throw new Error("'items' must be a non-empty JSON array.")
+    const error = callError(args)
+    if (error) throw new Error(error)
+    const parsed = parsedItems(args)
+    if (Array.isArray(parsed)) {
       const entries: ShowEntry[] = []
       const errors: string[] = []
       parsed.forEach((item, i) => {
@@ -329,6 +408,7 @@ export default {
         else entries.push(result)
       })
       if (entries.length === 0) throw new Error(`All items failed validation:\n${errors.join('\n')}`)
+      await addImageDigests(entries)
       return shown({
         success: true,
         action: 'show',
@@ -342,6 +422,7 @@ export default {
     }
     const entry = validateAndBuildEntry(args, dir)
     if (typeof entry === 'string') throw new Error(entry)
+    await addImageDigests([entry])
     return shown({ success: true, action: 'show', entry, message: `Item '${args.title || args.type}' presented to user.` })
   },
 }

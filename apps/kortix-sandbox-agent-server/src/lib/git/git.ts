@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdir, rm, stat } from 'node:fs/promises'
+import { mkdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { Config } from '../config/config'
@@ -51,13 +51,13 @@ export function execGit(
  */
 export function runGit(
   args: string[],
-  opts: { cwd?: string; input?: string; timeoutMs?: number } = {},
+  opts: { cwd?: string; input?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {},
 ): Promise<ExecResult> {
   const timeoutMs = opts.timeoutMs ?? 10_000
   return new Promise((resolve, reject) => {
     const child = spawn('git', args, {
       cwd: opts.cwd,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+      env: { ...process.env, ...opts.env, GIT_TERMINAL_PROMPT: '0' },
       stdio: [opts.input !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'],
     })
     let stdout = ''
@@ -74,6 +74,11 @@ export function runGit(
     child.on('error', (e) => { if (timer) clearTimeout(timer); reject(e) })
     child.on('close', (code) => { if (timer) clearTimeout(timer); resolve({ code: code ?? 0, stdout, stderr }) })
     if (opts.input !== undefined) {
+      // git may exit before it reads stdin: `check-ignore` outside a git
+      // repository exits 128 at once. The write then fails with EPIPE, and on
+      // Bun 1.4 an unhandled pipe error exits the daemon. The exit code above
+      // already carries the result, so the pipe error is dropped.
+      child.stdin?.on('error', () => {})
       child.stdin?.end(opts.input)
     }
   })
@@ -270,7 +275,7 @@ export async function configureGitCredentialHelper(
 
 /**
  * Configure the SAME credential helper at the repo level (`--local`). The
- * global config only fires when git runs with HOME=<opencode home>; a shell
+ * global config only fires when git runs with HOME=<agent home>; a shell
  * with a different HOME (e.g. a root `bash` tool call defaulting to /root) would
  * miss it and `git push` would fall back to a username prompt and fail.
  * Repo-local config lives in `<repo>/.git/config` and is HOME-independent, so
@@ -427,6 +432,68 @@ type CommitPushResult = {
 }
 
 /**
+ * Materialize the repository INTO PLACE for the host-driven commit-push. Since
+ * #12136 a session boots with an empty /workspace, so the target can hold the
+ * agent's files with no `.git` at commit-push time. The boot path's own
+ * materialization lives in src/harness/shared/workspace-setup.ts (cloneRepo)
+ * and lib→harness is a banned import boundary (check-architecture.mjs); it
+ * also expects an EMPTY target, so this runs `git init` in place, points
+ * origin at the managed remote, fetches the base tip, and checks the session
+ * branch out from it — an ordinary checkout keeps untracked files, so nothing
+ * the session wrote is deleted. Private to this module: the boot path needs
+ * the full clone flow (retries, baked-checkout adoption), this needs only
+ * what a push requires.
+ */
+async function materializeRepoForCommitPush(cfg: Config, repoUrl: string, target: string): Promise<void> {
+  const base = cfg.defaultBranch
+  await mkdir(target, { recursive: true })
+  const init = await execGit(['-C', target, 'init'])
+  if (init.code !== 0) throw new Error(`git init failed: ${init.stderr || init.stdout}`)
+
+  // Idempotent across a half-finished earlier materialize: origin may exist.
+  const existingRemote = await execGit(['-C', target, 'remote', 'get-url', 'origin'])
+  const remote = existingRemote.code === 0
+    ? await execGit(['-C', target, 'remote', 'set-url', 'origin', repoUrl])
+    : await execGit(['-C', target, 'remote', 'add', 'origin', repoUrl])
+  if (remote.code !== 0) throw new Error(`git remote origin setup failed: ${remote.stderr || remote.stdout}`)
+
+  const credential = await resolveCloneCredential(cfg)
+  // Always fetch the base refspec: the workspace diff (vcsDiff) reads
+  // refs/remotes/origin/<base>, so a materialized repo must carry it. A
+  // resumed session may also have pushed the session branch already: fetch it
+  // too when it differs from the base, so the checkout starts at ITS tip (a
+  // checkout from the base tip would orphan those commits and the push would
+  // be rejected). A fresh session's branch has no remote ref — that is the
+  // ordinary state, so the miss falls through to the base tip (same tolerance
+  // as refreshRepo). Any other fetch failure is fatal.
+  const branch = cfg.branchName || base
+  const fetchArgs = (ref: string) => [
+    '-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=12',
+    '-C', target, 'fetch', '--depth', '1', '--no-tags', 'origin',
+    `+refs/heads/${ref}:refs/remotes/origin/${ref}`,
+  ]
+  const baseFetched = await gitWithAuth(credential, repoUrl, fetchArgs(base), { timeoutMs: 30_000 })
+  if (baseFetched.code !== 0) throw new Error(`git fetch failed: ${baseFetched.stderr || baseFetched.stdout}`)
+  let startPoint = `refs/remotes/origin/${base}`
+  if (branch !== base) {
+    const sessionFetched = await gitWithAuth(credential, repoUrl, fetchArgs(branch), { timeoutMs: 30_000 })
+    const missingSessionBranch =
+      sessionFetched.code !== 0 && /couldn't find remote ref|remote ref .* not found/i.test(sessionFetched.stderr)
+    if (sessionFetched.code !== 0 && !missingSessionBranch) {
+      throw new Error(`git fetch failed: ${sessionFetched.stderr || sessionFetched.stdout}`)
+    }
+    if (!missingSessionBranch) startPoint = `refs/remotes/origin/${branch}`
+  }
+  // Untracked files that collide with a checkout path fail the checkout and
+  // surface the git error — never overwritten, never forced.
+  const checkout = await execGit(['-C', target, 'checkout', '-B', branch, startPoint])
+  if (checkout.code !== 0) throw new Error(`git checkout failed: ${checkout.stderr || checkout.stdout}`)
+
+  await configureRepoGitIdentity(cfg, target)
+  logger.info('[git] materialized repo for commit-push', { target, base, branch, start: startPoint })
+}
+
+/**
  * Commit the workspace's pending changes and push the session branch to
  * origin — the host-driven equivalent of what an agent does before opening a
  * change request, so the dashboard could open one without routing through the
@@ -448,7 +515,18 @@ export async function commitAndPushWorkingTree(
   opts: { message?: string } = {},
 ): Promise<CommitPushResult> {
   const target = cfg.projectTarget
-  const before = await readRepoInfo(target)
+  let before = await readRepoInfo(target)
+  // A FAILED earlier materialize (a fetch failure, a checkout collision, a
+  // kill mid-run) leaves .git with an UNBORN head: readRepoInfo answers
+  // non-null with branch/commit null. Committing onto that would create a
+  // root commit holding only the agent files — a CR merged from it deletes
+  // every base file. Treat it as unmaterialized and re-materialize: every
+  // step of the fallback is idempotent. Without a configured remote there is
+  // nothing to materialize from, and the refusal below stands.
+  if (cfg.repoUrl && (!before || (!before.commit && !before.branch))) {
+    await materializeRepoForCommitPush(cfg, cfg.repoUrl, target)
+    before = await readRepoInfo(target)
+  }
   if (!before) throw new Error('project repo is not materialized')
 
   const branch = cfg.branchName || before.branch
@@ -500,12 +578,16 @@ export async function commitAndPushWorkingTree(
   }
 }
 
-export async function refreshRepo(cfg: Config): Promise<{ before: RepoInfo; after: RepoInfo }> {
+export async function refreshRepo(
+  cfg: Config,
+): Promise<{ before: RepoInfo | null; after: RepoInfo | null }> {
   const target = cfg.projectTarget
   const before = await readRepoInfo(target)
-  if (!before) {
-    throw new Error('project repo is not materialized')
-  }
+  // A fresh session boots with no checkout at all (/workspace is empty since
+  // #12136): there is nothing to fetch or pull, so the whole refresh is a
+  // no-op. Throwing here made `POST /kortix/refresh` answer 409 for exactly
+  // those sessions, and the Reload-config action silently did nothing.
+  if (!before) return { before: null, after: null }
 
   const cloneCredential = await resolveCloneCredential(cfg)
   if (cfg.repoUrl) {
@@ -541,9 +623,8 @@ export async function refreshRepo(cfg: Config): Promise<{ before: RepoInfo; afte
   // Verified live on dev against a freshly provisioned session:
   //   git fetch refresh failed: fatal: couldn't find remote ref refs/heads/<session-id>
   //
-  // There is nothing upstream to fast-forward from, so skip the pull and let
-  // the rest of the refresh — notably the config-dir sync, which reads the BASE
-  // ref, not this branch — carry on. Any other fetch failure is still fatal.
+  // There is nothing upstream to fast-forward from, so skip the pull. Any other
+  // fetch failure is still fatal.
   const missingRemoteBranch =
     fetched.code !== 0 && /couldn't find remote ref/i.test(fetched.stderr)
   if (fetched.code !== 0 && !missingRemoteBranch) {
@@ -568,208 +649,4 @@ export async function refreshRepo(cfg: Config): Promise<{ before: RepoInfo; afte
   if (!after) throw new Error('project repo disappeared after refresh')
 
   return { before, after }
-}
-
-/**
- * Sync the workspace to the LATEST base-branch tip. Used after restoring a
- * per-project warm snapshot: it cloned base during seed capture, so base may
- * have advanced since. Resets the current session branch to origin/<base> —
- * safe because a fresh session has no local work yet. No opencode restart
- * needed; opencode's file watcher picks up the changed files.
- */
-export async function syncWorkspaceToBase(
-  cfg: Config,
-  baseSha?: string,
-): Promise<{ before: RepoInfo; after: RepoInfo }> {
-  const target = cfg.projectTarget
-  const before = await readRepoInfo(target)
-  if (!before) throw new Error('project repo is not materialized')
-  if (baseSha && before.commit === baseSha) {
-    logger.info('[git] workspace already matches base', {
-      base: cfg.defaultBranch,
-      branch: before.branch,
-      commit: before.commit,
-    })
-    return { before, after: before }
-  }
-
-  const cloneCredential = await resolveCloneCredential(cfg)
-  const base = cfg.defaultBranch
-  const fetched = await gitWithAuth(cloneCredential, cfg.repoUrl, [
-    '-C', target, 'fetch', '--prune', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`,
-  ])
-  if (fetched.code !== 0) throw new Error(`git fetch base failed: ${fetched.stderr}`)
-
-  const branch = cfg.branchName || before.branch || base
-  const targetRef = baseSha ?? `refs/remotes/origin/${base}`
-  const reset = await gitWithAuth(cloneCredential, cfg.repoUrl, [
-    '-C', target, 'checkout', '-B', branch, targetRef,
-  ])
-  if (reset.code !== 0) throw new Error(`git reset to base failed: ${reset.stderr}`)
-
-  const after = await readRepoInfo(target)
-  if (!after) throw new Error('project repo disappeared after base sync')
-  logger.info('[git] synced workspace to latest base', { base, branch, before: before.commit, after: after.commit })
-  return { before, after }
-}
-
-/**
- * Every git call in the config-dir sync runs with pathspec magic OFF.
- *
- * `opencode.config_dir` is repo-controlled, it becomes a pathspec, and git
- * honours magic like `:(top)*` even after `--`. Without this, a manifest could
- * turn "sync the agent config directory" into `git checkout <base> -- ':(top)*'`
- * — a rewrite of the whole working tree. Verified against the real primitives:
- * the magic form rewrites files outside the directory, the literalized form
- * does not.
- *
- * `resolveOpencodeConfigDirRelative` also rejects non-literal values, so this is
- * the second of two independent guards. It is the one that holds even if a
- * future caller passes a path from somewhere else.
- */
-const LITERAL = { env: { GIT_LITERAL_PATHSPECS: '1' } } as const
-
-/** @deprecated OpenCode only. OpenCode is sunset: no new code. See harness/README.md "OpenCode sunset". */
-export interface ConfigDirSyncResult {
-  /** True only when files were actually replaced from the base ref. */
-  synced: boolean
-  /** Why nothing was replaced. Absent on success. */
-  skipped?:
-    | 'no tracked config dir'
-    | 'already matches base'
-    | 'local changes'
-    | 'local commits'
-    | 'not in base'
-    | 'fetch failed'
-    | 'checkout failed'
-  /** Files base changed that this session changed too. Left as they are. */
-  kept?: string[]
-}
-
-/**
- * Bring ONLY the opencode config directory up to the base ref.
- *
- * This is the operation `reload` actually needs, and the reason it exists is a
- * measured one: opencode is spawned with `OPENCODE_CONFIG_DIR` pointing INTO the
- * working tree, and the agent `.md` files there beat the compiled config we push
- * as JSON. So pushing the compiled config alone moves the etag and changes
- * nothing the agent reads — verified on dev, where the marker was present in
- * `~/.config/kortix-opencode.json` and absent from `/config` and `/agent`.
- *
- * Distinct from `syncWorkspaceToBase` in the one way that matters: that resets
- * the BRANCH (`git checkout -B <branch> <sha>`), which discards any commit the
- * session has made. This touches a single pathspec and never moves a ref, so
- * commits, other files, and the branch itself are untouched.
- *
- * It works file by file over what BASE changed since the session's branch left
- * it (`merge-base`), and refuses rather than overwrites: a file the session
- * edited — uncommitted, or committed on top of the fork — is its work, and a
- * button labelled "reload config" has no business discarding it. Such files are
- * reported in `kept`; every other base change is brought in. Files base did not
- * change are never looked at, which is what lets the platform's own writes into
- * the directory (OpenCode's plugin install, the managed-skill overlay) coexist
- * with the sync.
- *
- * Leaves the update UNSTAGED: `git checkout <sha> -- <path>` writes the index
- * too, so the index is reset afterwards. The result is a plain working-tree
- * modification, and its diff against base is empty by construction — so a change
- * request opened from this session carries nothing extra.
- * @deprecated OpenCode only. OpenCode is sunset: no new code. See harness/README.md "OpenCode sunset".
- */
-export async function syncConfigDirToBase(
-  cfg: Config,
-  relConfigDir: string | null,
-  baseSha?: string,
-): Promise<ConfigDirSyncResult> {
-  if (!relConfigDir) return { synced: false, skipped: 'no tracked config dir' }
-  const target = cfg.projectTarget
-  const base = cfg.defaultBranch
-  const cloneCredential = await resolveCloneCredential(cfg)
-
-  const fetched = await gitWithAuth(cloneCredential, cfg.repoUrl, [
-    '-C', target, 'fetch', '--prune', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`,
-  ])
-  if (fetched.code !== 0) {
-    logger.warn('[git] config-dir sync: fetch failed', { stderr: fetched.stderr })
-    return { synced: false, skipped: 'fetch failed' }
-  }
-  const ref = baseSha ?? `refs/remotes/origin/${base}`
-
-  // Only the files BASE changed since this session's branch left it are this
-  // sync's business. Everything else in the directory stays as it is — and the
-  // platform itself writes there: OpenCode's plugin install rewrites the tracked
-  // `package.json` and the managed-skill overlay rewrites `skills/kortix-*`, so a
-  // whole-directory "anything dirty?" guard refused on every live box (dev
-  // 2026-09-30: a fresh session with no edits of its own reported 'local
-  // changes').
-  const fork = await execGit(['-C', target, 'merge-base', 'HEAD', ref])
-  if (fork.code !== 0) return { synced: false, skipped: 'checkout failed' }
-  const changed = await execGit(
-    ['-C', target, 'diff', '--name-status', '--no-renames', fork.stdout.trim(), ref, '--', relConfigDir],
-    LITERAL,
-  )
-  if (changed.code !== 0) return { synced: false, skipped: 'checkout failed' }
-  const baseChanges = changed.stdout
-    .split('\n')
-    .map((line) => line.split('\t'))
-    .filter((parts): parts is [string, string] => parts.length === 2 && parts[1]!.length > 0)
-    .map(([status, file]) => ({ file, deleted: status === 'D' }))
-  if (baseChanges.length === 0) {
-    const inBase = await execGit(['-C', target, 'cat-file', '-e', `${ref}:${relConfigDir}`], LITERAL)
-    return { synced: false, skipped: inBase.code === 0 ? 'already matches base' : 'not in base' }
-  }
-
-  // Files this session committed on top of the fork: its own work, kept.
-  const committed = await execGit(
-    ['-C', target, 'diff', '--name-only', '--no-renames', fork.stdout.trim(), 'HEAD', '--', relConfigDir],
-    LITERAL,
-  )
-  const ownCommits = new Set(committed.stdout.split('\n').filter(Boolean))
-
-  const toCheckout: string[] = []
-  const toDelete: string[] = []
-  const kept: string[] = []
-  let keptByCommit = true
-  for (const { file, deleted } of baseChanges) {
-    // Already what base has: a previous reload brought it, or the session made
-    // the same change. Nothing to do and nothing to protect.
-    if ((await execGit(['-C', target, 'diff', '--quiet', ref, '--', file], LITERAL)).code === 0) continue
-    if (ownCommits.has(file)) {
-      kept.push(file)
-      continue
-    }
-    // Uncommitted work on this file, including an untracked file where base
-    // adds one.
-    const status = await execGit(['-C', target, 'status', '--porcelain', '--', file], LITERAL)
-    if (status.code !== 0 || status.stdout.trim().length > 0) {
-      kept.push(file)
-      keptByCommit = false
-      continue
-    }
-    ;(deleted ? toDelete : toCheckout).push(file)
-  }
-
-  if (toCheckout.length === 0 && toDelete.length === 0) {
-    if (kept.length === 0) return { synced: false, skipped: 'already matches base' }
-    return { synced: false, skipped: keptByCommit ? 'local commits' : 'local changes', kept }
-  }
-  if (toCheckout.length > 0) {
-    const checkout = await execGit(['-C', target, 'checkout', ref, '--', ...toCheckout], LITERAL)
-    if (checkout.code !== 0) {
-      logger.warn('[git] config-dir sync: checkout failed', { stderr: checkout.stderr })
-      return { synced: false, skipped: 'checkout failed' }
-    }
-    // Un-stage: leave a plain working-tree change, not a staged one.
-    await execGit(['-C', target, 'reset', '-q', '--', ...toCheckout], LITERAL)
-  }
-  // Base deleted these and the session never touched them: an unstaged deletion.
-  for (const file of toDelete) await rm(join(target, file), { force: true })
-
-  logger.info('[git] synced the runtime config dir to base', {
-    dir: relConfigDir,
-    ref,
-    updated: toCheckout.length + toDelete.length,
-    kept: kept.length,
-  })
-  return { synced: true, ...(kept.length > 0 ? { kept } : {}) }
 }

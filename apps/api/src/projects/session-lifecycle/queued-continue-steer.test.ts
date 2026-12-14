@@ -4,13 +4,22 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { SessionLifecycleCommandRow } from './store';
 
+// First, before any module binds it: the person rule stays real, only the name
+// read (auth.users) is faked.
+const realAuthors = await import('../lib/prompt-author');
+mock.module('../lib/prompt-author', () => ({
+  ...realAuthors,
+  promptAuthorName: async (userId: string | null) => (userId === 'user-1' ? 'Bruno Silva' : null),
+}));
 const realRuntimeClient = await import('./runtime-client');
 const realDeliver = await import('./deliver');
 const realStore = await import('./store');
 const realTransitions = await import('./command-transitions');
 const realPlacement = await import('./inbox-placement');
+const realAdmission = await import('./inbox-admission');
+const { mintWireMessageId } = await import('../wire-message-id');
 
-let awake: { externalId: string; opencodeSessionId: string; stage: string } | null = null;
+let awake: { externalId: string; runtimeSessionId: string; stage: string } | null = null;
 let answer: () => Promise<string> = async () => 'accepted';
 const posts: Array<{ key: string; opts: Record<string, unknown> }> = [];
 const forwarded: Array<{ wireMessageId: string; opts: unknown }> = [];
@@ -18,8 +27,22 @@ const fallbacks: string[] = [];
 const requeues: string[] = [];
 const failures: string[] = [];
 let remints = 0;
+/** The box lists `runtime.stable_message_id.v1` (pi). */
+let keepsIds = false;
+let tip: Array<{ id: string; role: string; parentID?: string }> = [];
 
 mock.module('./deliver', () => ({ ...realDeliver, awakeDeliveryTarget: async () => awake }));
+// The reach mark of a steer another session wrote reads the session rows: no database here.
+const realOnBehalfOf = await import('../lib/on-behalf-of');
+const marks: Array<{ sessionId: string; author: string | null; viaSessionIds?: readonly string[] }> = [];
+mock.module('../lib/on-behalf-of', () => ({
+  ...realOnBehalfOf,
+  markSessionReachedByTurn: async (input: { sessionId: string; author: string | null; viaSessionIds?: readonly string[] }) => {
+    marks.push(input);
+    return false;
+  },
+}));
+
 mock.module('./inbox-delivery-hold', () => ({
   InboxDeliveryPaused: class extends Error {},
   assertInboxDeliveryActive: async () => undefined,
@@ -31,7 +54,11 @@ mock.module('./runtime-client', () => ({
     posts.push({ key, opts });
     return answer();
   },
-  readInboxTranscriptState: async () => ({ newest: null, answered: false, read: true, tip: [] }),
+  readInboxTranscriptState: async () => ({ newest: null, answered: false, read: true, tip }),
+}));
+mock.module('./inbox-admission', () => ({
+  ...realAdmission,
+  sandboxKeepsMessageIds: async (externalId: string) => keepsIds && externalId === 'box-1',
 }));
 mock.module('./inbox-placement', () => ({
   ...realPlacement,
@@ -85,10 +112,12 @@ const payload = {
 const steer = () => deliverSteer(row, payload, payload.text, 'msg_turn1', new ProvisionTimeline('t', 'deliver'));
 
 beforeEach(() => {
-  awake = { externalId: 'box-1', opencodeSessionId: 'ses_1', stage: 'ready' };
+  awake = { externalId: 'box-1', runtimeSessionId: 'ses_1', stage: 'ready' };
   answer = async () => 'accepted';
-  for (const list of [posts, forwarded, fallbacks, requeues, failures]) list.length = 0;
+  for (const list of [posts, forwarded, fallbacks, requeues, failures, marks]) list.length = 0;
   remints = 0;
+  keepsIds = false;
+  tip = [];
 });
 
 describe('deliverSteer', () => {
@@ -101,6 +130,31 @@ describe('deliverSteer', () => {
     expect(remints).toBe(0);
   });
 
+  test('a person\'s steer names who wrote it; one another session sent names nobody (KRTX-5121)', async () => {
+    expect(await steer()).toBe('succeeded');
+    expect(posts[0]!.opts).toMatchObject({ steer: true, author: 'Bruno Silva' });
+    const fromAgent = { ...payload, authorSessionId: 'sess-other' };
+    expect(await deliverSteer(row, fromAgent, fromAgent.text, 'msg_turn1', new ProvisionTimeline('t', 'deliver'))).toBe('succeeded');
+    expect(posts[1]!.opts).not.toHaveProperty('author');
+    // Every steer reaches the reach mark before the box is asked (turn-reach.ts), as a queued prompt does:
+    // the person's own words for that person (the mark lands only when they are not the creator), and
+    // text another session wrote with its author sessions.
+    expect(marks).toEqual([
+      { sessionId: row.sessionId!, author: row.actorUserId, viaSessionIds: [] },
+      { sessionId: row.sessionId!, author: row.actorUserId, viaSessionIds: ['sess-other'] },
+    ]);
+    // A row of no prompt route (a trigger, a channel relay) has no person behind it either.
+    const automation = { text: 'nightly', delivery: 'steer' as const, wireMessageId: 'msg_auto1' };
+    expect(await deliverSteer(row, automation, automation.text, 'msg_turn1', new ProvisionTimeline('t', 'deliver'))).toBe('succeeded');
+    expect(posts[2]!.opts).not.toHaveProperty('author');
+  });
+
+  test('a Bot chat steer whose text carries the sender line sends no author: the model reads one sender format', async () => {
+    const stamped = { ...payload, text: '<kortix_sender id="user-1" name="Bruno Silva"/>\nhi', senderStamped: true };
+    expect(await deliverSteer(row, stamped, stamped.text, 'msg_turn1', new ProvisionTimeline('t', 'deliver'))).toBe('succeeded');
+    expect(posts[0]!.opts).not.toHaveProperty('author');
+  });
+
   test('an id its producer could not place is re-minted above the live transcript before the POST', async () => {
     // A server-minted id is dated 2 min back, and a row that waited behind the
     // turn holds an id the turn's own steps have since passed. Posted as is,
@@ -110,6 +164,33 @@ describe('deliverSteer', () => {
     expect(remints).toBe(1);
     expect(posts[0]!.opts).toMatchObject({ steer: true, wireMessageId: 'msg_reminted' });
     expect(forwarded).toEqual([{ wireMessageId: 'msg_reminted', opts: { steeredIntoMessageId: 'msg_turn1' } }]);
+  });
+
+  describe('on a runtime that keeps message ids', () => {
+    const now = Date.now();
+    const turnPrompt = mintWireMessageId({ nowMs: now - 10 * 60_000, random: () => 0.5 }).id;
+    const turnStep = mintWireMessageId({ nowMs: now - 30_000, random: () => 0.5 }).id;
+    const steerTyped = mintWireMessageId({ nowMs: now - 5 * 60_000, random: () => 0.5 }).id;
+
+    test('a steer that waited goes out under its own id, below the turn\'s newer steps', async () => {
+      keepsIds = true;
+      tip = [{ id: turnPrompt, role: 'user' }, { id: turnStep, role: 'assistant', parentID: turnPrompt }];
+      const waited = { ...payload, wireMessageId: steerTyped, remintOnDelivery: true };
+      expect(await deliverSteer(row, waited, waited.text, turnPrompt, new ProvisionTimeline('t', 'deliver'))).toBe('succeeded');
+      expect(remints).toBe(0);
+      expect(posts[0]!.opts).toMatchObject({ steer: true, wireMessageId: steerTyped });
+      expect(forwarded).toEqual([{ wireMessageId: steerTyped, opts: { steeredIntoMessageId: turnPrompt } }]);
+    });
+
+    test('a steer whose id sorts below the running turn\'s prompt is still re-minted', async () => {
+      keepsIds = true;
+      const minted = mintWireMessageId({ nowMs: now - 12 * 60_000, random: () => 0.5 }).id;
+      tip = [{ id: turnPrompt, role: 'user' }, { id: turnStep, role: 'assistant', parentID: turnPrompt }];
+      const server = { ...payload, wireMessageId: minted, remintOnDelivery: true };
+      expect(await deliverSteer(row, server, server.text, turnPrompt, new ProvisionTimeline('t', 'deliver'))).toBe('succeeded');
+      expect(remints).toBe(1);
+      expect(posts[0]!.opts).toMatchObject({ wireMessageId: 'msg_reminted' });
+    });
   });
 
   test('no awake box: nothing is posted, the row falls back turn_ended and is requeued', async () => {

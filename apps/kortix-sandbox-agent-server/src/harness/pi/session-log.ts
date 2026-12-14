@@ -26,6 +26,10 @@
  *   attachment: the model never saw it, so a restore must not present it.
  * - Reasoning is display only (C3); its signature stays in `ext.pi`.
  * - A call with no result, at rest, is closed (C2/F11) with pi-ai's own text.
+ * - A codemode script's nested call to a native-part tool (`show`, `image_gen`)
+ *   is a harness block `{ kind: 'nested_part', data: { parent_call_id, part },
+ *   model_visible: false }` after its parent's block: `part` is its v1 part
+ *   without ids, which `toV1` gives back, so a reload draws its card (1.2.0).
  * - An errored or aborted reply is out of context: pi-ai never replays one.
  *   A context edit with no replacement takes a message out of context
  *   (`failed_attempt` for a reply, `retracted` for a user message).
@@ -73,6 +77,13 @@
  * record then carries a higher seq than its streaming puts, and replaces
  * them (higher rev). A user message has no seq until pi appends its entry,
  * when its turn starts.
+ *
+ * The queued seq (`RUNTIME_LOG_CAPABILITY`). Until then an admitted prompt is in
+ * the log at a provisional seq above every real one: the last of n queued
+ * prompts at `Number.MAX_SAFE_INTEGER`, the one before it one lower, in run
+ * order. Only the box's own reads and the v2 stream carry it (`piQueued`,
+ * `piLive`); the journal never sends it, so apps/api stores only real seqs. Its
+ * turn-start record, at its real seq and a higher rev, replaces it.
  */
 import { createHash } from 'node:crypto'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
@@ -81,6 +92,7 @@ import {
   SESSION_LOG_MINOR,
   SESSION_LOG_SCHEMA,
   PI_CAPABILITIES,
+  liveMessageFromV1,
   type ExportCursor,
   type SessionLog,
   type SessionLogBlock,
@@ -94,10 +106,12 @@ import type { SessionLogChanges, SessionLogPort, SessionLogRestoreResult } from 
 import { logChanges } from '../shared/session-log-journal'
 import { isRestoreNote } from '../shared/session-log-boot'
 import type { BytesReader } from '../shared/session-log-restore'
+import { isHiddenNote } from './extensions/follow-through'
 import { restorePiSessionLog, type PiRestoreTarget } from './session-log-restore'
 import { assistantMessageError } from './turn-events'
 import { PI_HARNESS_VERSION } from './version'
 import { imageTagPaths } from './images'
+import type { PendingRecord } from './interactions'
 
 export interface PiChildSnapshot {
   id: string
@@ -140,16 +154,20 @@ export interface PiSessionSnapshot {
   reply: { id: string; timestamp: number } | null
   agent: string | null
   model: { provider: string; model: string } | null
+  /** The permission requests and questions waiting for an answer. Absent: none. */
+  pending?: { questions: PendingRecord[]; permissions: PendingRecord[] }
+  /** Admitted root prompts pi has not appended yet, in run order (the queued seq). Absent: none. */
+  queued?: string[]
 }
 
 export const PI_VERSION = PI_HARNESS_VERSION.split('@').pop() ?? PI_HARNESS_VERSION
-export const PI_ADAPTER_VERSION = '1.1.0'
+export const PI_ADAPTER_VERSION = '1.2.0'
 const PRODUCER = { harness: 'pi', harness_version: PI_VERSION, adapter_version: PI_ADAPTER_VERSION }
 const V = { schema: SESSION_LOG_SCHEMA, v: SESSION_LOG_MINOR } as const
 /** What pi-ai sends for a call whose result is missing. */
 export const PI_NO_RESULT = 'No result provided'
 const DIALECT: Record<string, string> = { 'openai-completions': 'openai-chat', 'openai-responses': 'openai-responses', 'anthropic-messages': 'anthropic-messages' }
-const KIND: Record<string, string> = { bash: 'shell', read: 'read', write: 'write', edit: 'edit', glob: 'glob', grep: 'grep', task: 'task', question: 'question', web_search: 'web_search', codemode: 'code' }
+const KIND: Record<string, string> = { bash: 'shell', read: 'read', write: 'write', edit: 'edit', glob: 'glob', grep: 'grep', agent: 'task', task: 'task', question: 'question', web_search: 'web_search', codemode: 'code' }
 const toolKind = (name: string) => KIND[name] ?? (name.includes('__') || name.startsWith('mcp_') ? 'mcp' : 'other')
 
 /**
@@ -213,6 +231,10 @@ const iso = (ms: unknown): string => new Date(typeof ms === 'number' && Number.i
 const isoOf = (value: unknown): string => (typeof value === 'string' ? value : iso(value))
 
 /** Takes v1 parts of one message in order, by type. */
+/** A compaction `details` of the context record: a reset with nothing summarized. */
+const isRecordReset = (details: unknown): details is { kind: 'record'; entries: number } =>
+  !!details && typeof details === 'object' && (details as { kind?: unknown }).kind === 'record' && typeof (details as { entries?: unknown }).entries === 'number'
+
 function partPool(v1: KortixMessage | undefined) {
   const parts = [...(v1?.parts ?? [])] as J[]
   return {
@@ -278,12 +300,15 @@ function deriveThread(input: {
   /** The thread's creation (ms): the time of a message pi-ai stamps 0 (its initial system message). */
   createdAt: number
   images: Map<string, string>
+  /** Derive only `entries[from..]`: a result and an edit follow what they belong to, so the tail alone holds those of its entries. */
+  from?: number
 }): Derived[] {
   const { threadId, entries } = input
+  const from = input.from ?? 0
   const v1 = new Map(input.transcript.map((m) => [m.info.id as string, m]))
   const results = new Map<string, J>()
   const edits = new Map<string, J[]>()
-  for (const e of entries) {
+  for (const e of entries.slice(from)) {
     if (e.type === 'message' && e.message?.role === 'toolResult') results.set(e.message.toolCallId, e)
     if (e.type === 'context_edit') edits.set(e.targetId, [...(edits.get(e.targetId) ?? []), e])
   }
@@ -291,11 +316,11 @@ function deriveThread(input: {
   const lastAssistant = entries.findLast((e) => e.type === 'message' && e.message?.role === 'assistant')
   const out: Derived[] = []
 
-  for (const e of entries) {
+  for (const e of entries.slice(from)) {
     const own = edits.get(e.id) ?? []
     const latest = own.at(-1)
     const replacement = own.findLast((x) => x.replacement !== null)?.replacement
-    const msg: J | undefined = e.type === 'message' ? e.message : e.type === 'custom_message' ? { role: 'custom', ...e } : undefined
+    const msg: J | undefined = e.type === 'message' ? e.message : e.type === 'custom_message' && !isHiddenNote(e) ? { role: 'custom', ...e } : undefined
 
     if (e.type === 'compaction') {
       const id = idOf(e)
@@ -311,6 +336,8 @@ function deriveThread(input: {
         first_kept_message_id: firstKept(entries, e, idOf),
         tokens_before: e.tokensBefore,
         ...(part ? { trigger: part.overflow ? 'overflow' : part.auto ? 'auto' : 'manual' } : {}),
+        // A reset onto the record (extensions/context-record.ts): nothing was summarized.
+        ...(isRecordReset(e.details) ? { mode: 'record' as const, entries: e.details.entries } : {}),
       }]
       m.ext = { pi: { version: PI_VERSION, native_id: e.id, data: { firstKeptEntryId: e.firstKeptEntryId, ...(e.details !== undefined ? { details: e.details } : {}), ...(e.fromHook ? { fromHook: true } : {}) } } }
       out.push({ message: m, native: [e, marker ?? null] })
@@ -325,9 +352,14 @@ function deriveThread(input: {
     const nativeParts: unknown[] = [e, ...own, row ?? null]
 
     if (msg.role === 'user' || msg.role === 'custom' || msg.role === 'system') {
-      const m = message(threadId, id, msg.role === 'system' ? 'system' : 'user', iso(msg.timestamp || input.createdAt))
+      // A custom message's time is its entry's, an ISO string (a message's own is epoch ms): read as a number it was
+      // 0, and every extension's message was dated 1970 (a voice call's turns showed "Worked for 29895800m").
+      const m = message(threadId, id, msg.role === 'system' ? 'system' : 'user', isoOf(msg.timestamp || input.createdAt))
       if (msg.role === 'system') m.kind = 'context'
       if (msg.role === 'custom') m.origin = 'automation'
+      // An extension's hidden note (`display: false`: the reply and
+      // goal guards' notes) is model context, never a bubble from the person: its text is synthetic.
+      const hiddenNote = msg.role === 'custom' && msg.display === false
       if (input.child && msg.role === 'user' && !out.some((x) => x.message.role === 'user')) m.origin = 'subagent'
       m.model = v1Model(row)
       if (typeof row?.info.agent === 'string') m.agent = row.info.agent
@@ -345,7 +377,7 @@ function deriveThread(input: {
           // prompt part stays synthetic, so the turn model reads the prompt
           // as an internal continuation and the transcript never renders it
           // as a user bubble.
-          m.blocks.push({ type: 'text', id: (part?.id as string | undefined) ?? `${id}-n${i}`, text: display, ...(modelText !== display ? { model_text: modelText } : {}), ...(part?.synthetic === true ? { synthetic: true } : {}) })
+          m.blocks.push({ type: 'text', id: (part?.id as string | undefined) ?? `${id}-n${i}`, text: display, ...(modelText !== display ? { model_text: modelText } : {}), ...(part?.synthetic === true || hiddenNote ? { synthetic: true } : {}) })
         } else if (c.type === 'image') {
           const part = pool.take('file', (p) => String(p.mime).startsWith('image/'))
           const block: J = { type: 'attachment', id: (part?.id as string | undefined) ?? `${id}-n${i}`, ...attachment(c, input.images), ...(part?.filename ? { name: part.filename } : {}) }
@@ -385,6 +417,8 @@ function deriveThread(input: {
     if (failure) {
       const data = failure.data as { message?: string } | undefined
       m.error = { code: failure.code ?? failure.name, message: data?.message ?? msg.errorMessage ?? '' }
+      // A safety stop is classified by pi's raw stop reason (turn-events.ts): a restore writes it back.
+      if (failure.code === 'content_filter') m.ext = { pi: { version: PI_VERSION, data: { rawStopReason: msg.rawStopReason } } }
     }
     if (msg.stopReason === 'error') m.status = 'error'
     if (msg.stopReason === 'aborted') m.status = 'aborted'
@@ -404,7 +438,8 @@ function deriveThread(input: {
         const signed = c.thinkingSignature || c.redacted
         m.blocks.push({ type: 'reasoning', id: blockId('reasoning', i), text: c.thinking ?? '', ...(c.redacted ? { redacted: true } : {}), ...(signed ? { ext: { pi: { version: PI_VERSION, data: { thinkingSignature: c.thinkingSignature } } } } : {}) })
       } else if (c.type === 'toolCall') {
-        const part = pool.take('tool', (p) => p.tool === c.name)
+        // By call id first: a script's nested call to a native-part tool has a part of its own (runtime.ts `onSessionEvent`) that a name match could take.
+        const part = pool.take('tool', (p) => p.callID === c.id) ?? pool.take('tool', (p) => p.tool === c.name)
         const block = toolCall(c, part, results.get(c.id), edits, `${id}-n${i}`, input.images)
         if (!block.result) {
           if (streaming) block.status = 'running'
@@ -416,6 +451,19 @@ function deriveThread(input: {
         m.blocks.push(block)
       }
     })
+    // A script's nested call to a native-part tool keeps the part the runtime published for it, after its parent (`toV1` gives it back).
+    for (const part of pool.rest('tool')) {
+      const parent = m.blocks.findLastIndex((b) => b.type === 'tool_call' && String(part.callID).startsWith(`${b.call_id}/`))
+      if (parent < 0) continue
+      let at = parent + 1
+      while (m.blocks[at]?.type === 'harness' && (m.blocks[at] as { kind: string }).kind === 'nested_part') at++
+      const { id, sessionID: _s, messageID: _m, ...rest } = part
+      // At rest, a nested call that never ended is closed like its parent (C2).
+      if (!streaming && (rest.state?.status === 'pending' || rest.state?.status === 'running')) {
+        rest.state = { status: 'error', input: rest.state.input ?? {}, error: PI_NO_RESULT, time: { start: rest.state.time?.start ?? 0, end: rest.state.time?.start ?? 0 } }
+      }
+      m.blocks.splice(at, 0, { type: 'harness', id, harness: 'pi', kind: 'nested_part', data: { parent_call_id: (m.blocks[parent] as ToolCallBlock).call_id, part: rest }, model_visible: false })
+    }
     if (open) {
       m.status = 'streaming'
       m.completed_at = null
@@ -438,7 +486,7 @@ function firstKept(entries: J[], c: J, idOf: (e: J) => string): string | null {
   const end = entries.indexOf(c)
   if (start < 0 || start >= end) return null
   for (const e of entries.slice(start, end)) {
-    if ((e.type === 'message' && e.message?.role !== 'toolResult') || e.type === 'custom_message' || e.type === 'compaction') return idOf(e)
+    if ((e.type === 'message' && e.message?.role !== 'toolResult') || (e.type === 'custom_message' && !isHiddenNote(e)) || e.type === 'compaction') return idOf(e)
   }
   return null
 }
@@ -481,20 +529,31 @@ function close(block: ToolCallBlock): void {
 }
 
 /** The whole session as a log, each message's native hash, and each image's base64 data by sha256. */
-export function piSessionLog(s: PiSessionSnapshot): { log: SessionLog; hashes: Map<string, string>; images: Map<string, string> } {
+export function piSessionLog(
+  s: PiSessionSnapshot,
+  /** False skips the per-message hashing: a read (`GET /kortix/runtime/log`) never uses
+   * the hashes — only the journal relay (`changes`) and a restore do — and digesting every
+   * entry's JSON on a long session costs hundreds of milliseconds per read (KRTX-4488:
+   * ~75% of a scaled-up export).
+   * `tail`: derive only the last `tail` entries of the root branch: a read of the newest page costs
+   * the page, not the session. Children are derived whole; a child whose spawning call is before the
+   * window has `spawned_by: null` there, so the caller widens the window then. */
+  opts: { hashes?: boolean; tail?: number } = {},
+): { log: SessionLog; hashes: Map<string, string>; images: Map<string, string> } {
   const created = s.header?.timestamp ?? iso(0)
+  const hashMessages = opts.hashes !== false
   const hashes = new Map<string, string>()
   const images = new Map<string, string>()
   const finish = (derived: Derived[]) =>
     derived.map(({ message, native }) => {
-      hashes.set(message.message_id, sha256(JSON.stringify([message.seq, native])))
+      if (hashMessages) hashes.set(message.message_id, sha256(JSON.stringify([message.seq, native])))
       return message
     })
   const all = s.entries as J[]
   const seqOf = rootSeqs(s)
   const branch = activeBranch(all, s.leafId)
   const store = codemodeStore(branch)
-  const rootMessages = finish(deriveThread({ threadId: s.rootId, entries: branch, ids: (e) => s.entryMessageIds[e.id], transcript: s.transcript, busy: s.busy, child: false, seqOf: (e) => seqOf(e.id), createdAt: Date.parse(created), images }))
+  const rootMessages = finish(deriveThread({ threadId: s.rootId, entries: branch, ids: (e) => s.entryMessageIds[e.id], transcript: s.transcript, busy: s.busy, child: false, seqOf: (e) => seqOf(e.id), createdAt: Date.parse(created), images, from: Math.max(0, branch.length - (opts.tail ?? branch.length)) }))
   const root: SessionLogThread = {
     ...V, thread_id: s.rootId, parent_thread_id: null, spawned_by: null, agent: s.agent, title: s.title, created_at: created, messages: rootMessages,
     ...(s.header ? { ext: { pi: { version: PI_VERSION, native_id: s.header.id, data: { cwd: s.header.cwd, header_version: s.header.version ?? null, ...(Object.keys(store).length ? { codemode_store: store } : {}) } } } } : {}),
@@ -508,7 +567,7 @@ export function piSessionLog(s: PiSessionSnapshot): { log: SessionLog; hashes: M
     ...V, session_id: s.sessionId, title: s.title, created_at: created, restore_grade: 'native',
     harness: { current: 'pi', history: [{ harness: 'pi', version: PI_VERSION, from_seq: 1, at: created }] },
     selection: { agent: s.agent, model: s.model },
-    todos: [], pending: { questions: [], permissions: [] },
+    todos: [], pending: s.pending ?? { questions: [], permissions: [] },
     threads: [root, ...children],
   }
   return { log, hashes, images }
@@ -543,15 +602,40 @@ function spawnedBy(messages: SessionLogMessage[], childId: string): SessionLogTh
   return null
 }
 
-/** A live message's seq (see the header) and pi timestamp; null for a message pi has not appended that is not the reply it streams. */
-export function piLive(s: PiSessionSnapshot, threadId: string, messageId: string): { seq: number; created_at: string } | null {
+/** A queued prompt's provisional seq and admission time (the queued seq, see the header); null for any other message. */
+function queuedSeq(s: PiSessionSnapshot, messageId: string): { seq: number; created_at: string } | null {
+  const queued = s.queued ?? []
+  const at = queued.indexOf(messageId)
+  if (at < 0) return null
+  const row = s.transcript.find((m) => m.info.id === messageId)
+  return { seq: Number.MAX_SAFE_INTEGER - (queued.length - 1 - at), created_at: iso(row?.info.time.created) }
+}
+
+/** The root's queued prompts as log records, at their queued seqs, in run order (see the header). */
+export function piQueued(s: PiSessionSnapshot): SessionLogMessage[] {
+  return (s.queued ?? []).flatMap((id) => {
+    const row = s.transcript.find((m) => m.info.id === id && m.info.sessionID === s.rootId)
+    const known = queuedSeq(s, id)
+    return row && known ? [liveMessageFromV1({ info: row.info, parts: row.parts }, known, 'pi')] : []
+  })
+}
+
+/** Native timestamps shared by snapshot and targeted live reads. */
+export function piEntryTime(entry: { type?: string; timestamp?: unknown; message?: { timestamp?: unknown } }): string {
+  return entry.type === 'compaction' ? isoOf(entry.timestamp) : iso(entry.type === 'message' ? entry.message?.timestamp : entry.timestamp)
+}
+
+/** A live message's seq (see the header) and pi timestamp; null for a message pi has not appended that is not the reply it streams or a queued prompt. */
+export function piLive(s: PiSessionSnapshot, threadId: string, messageId: string): { seq: number; created_at: string; queued?: true } | null {
   // As deriveThread times each record.
   const at = (m: J | undefined) => iso(m?.timestamp)
   if (threadId === s.rootId) {
     const seqOf = rootSeqs(s)
     const e = s.entries.find((x) => s.entryMessageIds[x.id] === messageId) as J | undefined
-    if (e) return { seq: seqOf(e.id), created_at: e.type === 'compaction' ? isoOf(e.timestamp) : at(e.type === 'message' ? e.message : e) }
-    return messageId === s.reply?.id ? { seq: seqOf(), created_at: at(s.reply) } : null
+    if (e) return { seq: seqOf(e.id), created_at: piEntryTime(e) }
+    if (messageId === s.reply?.id) return { seq: seqOf(), created_at: at(s.reply) }
+    const queued = queuedSeq(s, messageId)
+    return queued ? { ...queued, queued: true } : null
   }
   const child = s.children.find((c) => c.id === threadId)
   if (!child) return null
@@ -561,7 +645,7 @@ export function piLive(s: PiSessionSnapshot, threadId: string, messageId: string
 }
 
 /** The session-log port over a live pi runtime. `read` returns null while the runtime is down; `target` is where `restore` writes. */
-export function createPiSessionLogPort(read: () => PiSessionSnapshot | null, target?: PiRestoreTarget): SessionLogPort {
+export function createPiSessionLogPort(read: () => PiSessionSnapshot | null, target?: PiRestoreTarget, live?: SessionLogPort['live']): SessionLogPort {
   let lastSession: string | null = null
   /** The last export's images: the strings of the snapshot it read, replaced at each export. */
   let images = new Map<string, string>()
@@ -588,6 +672,7 @@ export function createPiSessionLogPort(read: () => PiSessionSnapshot | null, tar
       return s ? new Set(piSessionLog(s).log.threads.flatMap((t) => t.messages.map((m) => m.message_id))) : null
     },
     live(threadId: string, messageId: string) {
+      if (live) return live(threadId, messageId)
       const s = read()
       return s ? piLive(s, threadId, messageId) : null
     },

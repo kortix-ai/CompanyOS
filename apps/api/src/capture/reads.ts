@@ -10,8 +10,11 @@ import type * as C from '@kortix/api-contract';
 import { db } from '../shared/db';
 import { config } from '../config';
 import { classifyDevice, summarizeHealth } from './health';
+import { deviceDiagnostics, type DeviceDiagnostics } from './diagnostics';
+import { logger } from '../lib/logger';
 import { accountPrefix, isEncrypted, liveState, objectKey, parseDisplay, type CaptureDisplay, type Manifest } from './format';
 import { captureStoreForAccount } from './account-store';
+import { checkUploadType, type UploadRejected, UPLOAD_SNIFF_BYTES } from '../shared/upload-type-policy';
 
 export type Device = typeof captureDevices.$inferSelect;
 export type Chunk = typeof timelineChunks.$inferSelect;
@@ -113,7 +116,19 @@ export function deviceView(device: Device, now = Date.now(), latestVersion: stri
     /** The enrollment token the device enrolled with (an IT rollout); null when a person signed it in. */
     enrollment_token_id: device.enrollmentTokenId,
     created_at: device.createdAt.toISOString(),
+    /** Everything support needs in one typed object: OS, update state and reason, sync, policy, hardware. */
+    diagnostics: safeDiagnostics(device),
   };
+}
+
+/** One device's bad `status.json` leaves out its diagnostics, never the whole devices answer. */
+function safeDiagnostics(device: Device): DeviceDiagnostics | undefined {
+  try {
+    return deviceDiagnostics(device);
+  } catch (err) {
+    logger.warn('[capture] device diagnostics failed', { deviceId: device.deviceId, error: String(err) });
+    return undefined;
+  }
 }
 
 export function deviceDisplays(device: Device): CaptureDisplay[] {
@@ -473,8 +488,19 @@ export async function nearestScreenshot(accountId: string, who: Who, deviceId: s
   return row ? { name: String(row.name), ts: String(row.ts) } : null;
 }
 
-export async function assetUrl(accountId: string, deviceId: string, name: string) {
+/**
+ * A 5-minute signed GET of one asset, or the upload type refusal. The device
+ * writes assets straight to storage and no ingest reads them, so their bytes
+ * are checked here, before anyone opens one.
+ */
+export async function assetUrl(accountId: string, deviceId: string, name: string): Promise<{ url: string; expires_at: string } | UploadRejected> {
   const store = await captureStoreForAccount(accountId);
-  const signed = await store.presignDownload(`${accountPrefix(accountId)}/${deviceId}/assets/${name}`, MEDIA_TTL_SECONDS);
+  const key = `${accountPrefix(accountId)}/${deviceId}/assets/${name}`;
+  const head = await store.getHead(key, UPLOAD_SNIFF_BYTES);
+  if (head) {
+    const typed = checkUploadType({ surface: 'capture_image', filename: name, head });
+    if (!typed.ok) return typed;
+  }
+  const signed = await store.presignDownload(key, MEDIA_TTL_SECONDS);
   return { url: signed.url, expires_at: signed.expiresAt.toISOString() };
 }

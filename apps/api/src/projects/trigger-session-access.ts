@@ -1,3 +1,4 @@
+import { parseTriggerReaders } from '@kortix/manifest-schema';
 import type { TriggerSessionAccess } from '@kortix/api-contract';
 import { qualifiedColumn } from '../shared/sql-qualified-column';
 import {
@@ -10,9 +11,19 @@ import {
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { accountMembersAmong } from '../iam/membership-read';
-import { accountGroupsAmong } from '../iam/group-read';
+import { groupRows } from '../iam/group-read';
 import { resolveAgentRunAttribution } from './session-lifecycle/actor';
 import { triggerSessionAccessToVisibility } from './trigger-session-access-policy';
+
+/**
+ * The reach mark (drives/session-reach.ts) of a trigger session whose sharing
+ * this writes, set once: shared before the write (the SET reads the old row,
+ * so a share an API replica from before the mark wrote counts) or by it.
+ * Making it private keeps the mark.
+ */
+function markWhenShared(visibility: string) {
+  return sql`coalesce(${projectSessions.reachedByOthersAt}, case when ${projectSessions.visibility} <> 'private' or ${visibility !== 'private'} then now() end)`;
+}
 
 export {
   PRIVATE_TRIGGER_SESSION_ACCESS,
@@ -45,7 +56,7 @@ export async function validateTriggerSessionAccessPrincipals(
   if (access.mode !== 'members') return null;
   const [members, groups] = await Promise.all([
     access.memberIds.length ? accountMembersAmong(accountId, access.memberIds) : [],
-    access.groupIds.length ? accountGroupsAmong(accountId, access.groupIds) : [],
+    access.groupIds.length ? groupRows({ accountId, groupIds: access.groupIds }) : [],
   ]);
   const foundMembers = new Set(members.map((row) => row.userId));
   const foundGroups = new Set(groups.map((row) => row.groupId));
@@ -218,6 +229,7 @@ export async function setTriggerSessionAccess(input: {
         .update(projectSessions)
         .set({
           visibility: triggerSessionAccessToVisibility(input.access),
+          reachedByOthersAt: markWhenShared(triggerSessionAccessToVisibility(input.access)),
           updatedAt: new Date(),
         })
         .where(inArray(projectSessions.sessionId, sessionIds));
@@ -280,7 +292,7 @@ export async function applyTriggerSessionAccess(input: {
   if (!serviceAccountId) throw new Error('Trigger agent service account is unavailable');
   await db.transaction(async (tx) => {
     const [runtime] = await tx
-      .select({ sessionAccessMode: projectTriggerRuntime.sessionAccessMode })
+      .select({ sessionAccessMode: projectTriggerRuntime.sessionAccessMode, scheduleSpec: projectTriggerRuntime.scheduleSpec })
       .from(projectTriggerRuntime)
       .where(
         and(
@@ -323,11 +335,18 @@ export async function applyTriggerSessionAccess(input: {
           }
         : { mode, memberIds: [], groupIds: [] };
     const grants = grantsFor(access);
+    const stored = runtime?.scheduleSpec;
+    const readers = parseTriggerReaders(stored?.sessionReaders ?? stored?.defaultSessionReaders);
+    const readerMetadata = row.spaceKind !== 'dm' && 'readers' in readers
+      ? { trigger_session_readers: readers.readers }
+      : {};
     await tx
       .update(projectSessions)
       .set({
+        metadata: sql`${projectSessions.metadata} || ${JSON.stringify(readerMetadata)}::jsonb`,
         createdBy: serviceAccountId,
         visibility: triggerSessionAccessToVisibility(access),
+        reachedByOthersAt: markWhenShared(triggerSessionAccessToVisibility(access)),
         updatedAt: new Date(),
       })
       .where(eq(projectSessions.sessionId, input.sessionId));

@@ -59,9 +59,9 @@ describe('groupSteps', () => {
     expect(steps).toHaveLength(1);
   });
 
-  it('keeps a show whose state errored — a failure is real content', () => {
-    const steps = groupSteps([part('show', 'error', {})]);
-    expect(steps).toHaveLength(1);
+  it('drops a show whose state errored: a failed show presented nothing (2026-11-16)', () => {
+    expect(groupSteps([part('show', 'error', {})])).toHaveLength(0);
+    expect(groupSteps([part('bash', 'error', {})])).toHaveLength(1);
   });
 
   it('consecutive writes fold into one edit step', () => {
@@ -120,5 +120,18 @@ describe('error handling (W7)', () => {
     const steps = groupSteps([part('write', 'error', { filePath: 'budget.csv' })]);
     expect(steps[0].status).toBe('error');
     expect(steps[0].label).toBe("Couldn't write budget.csv");
+  });
+});
+
+describe('groupSteps — the empty memory read', () => {
+  // The Actions panel and the merged steps read `groupSteps`, so an empty
+  // memory read must drop here too, not only in `segmentTurn`.
+  it('drops an empty memory view, without splitting the run', () => {
+    const memory = part('memory', 'completed', { command: 'view', path: 'memory' });
+    (memory.state as { output?: string }).output =
+      "Here're the files and directories up to 2 levels deep in memory, excluding hidden items and node_modules:\n4K\tmemory";
+    const steps = groupSteps([part('read'), memory, part('read')]);
+    expect(steps).toHaveLength(1);
+    expect(steps[0].parts).toHaveLength(2);
   });
 });

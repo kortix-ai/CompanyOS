@@ -8,6 +8,7 @@ import {
   legacyKindPatch,
   notificationOpenMove,
   parsePushData,
+  presentedForSession,
   pushFromOtherBackend,
   serverPreferences,
   shouldPresentInForeground,
@@ -33,7 +34,7 @@ const ALERT_DATA = {
   projectId: 'proj-1',
   sessionId: null,
   triggerSlug: 'nightly-report',
-  url: '/projects/proj-1/customize/triggers?notification=note-2',
+  url: '/projects/proj-1/admin/triggers?notification=note-2',
 };
 
 describe('ANDROID_CHANNELS', () => {
@@ -65,6 +66,8 @@ describe('deliveryForKind', () => {
     expect(deliveryForKind('shared', true)).toEqual(attention);
     expect(deliveryForKind('turn_error', true)).toEqual(error);
     expect(deliveryForKind('automation_failed', true)).toEqual(error);
+    expect(deliveryForKind('channel_failed', true)).toEqual(error);
+    expect(deliveryForKind('channel_recovered', true)).toEqual(complete);
   });
 
   test('sound off → silent channel, no iOS sound, for every kind', () => {
@@ -185,6 +188,27 @@ describe('shouldPresentInForeground', () => {
   });
 });
 
+describe('presentedForSession', () => {
+  const entry = (identifier: string, data: unknown) => ({ request: { identifier, content: { data } } });
+  const presented = [
+    entry('n-1', DATA),
+    entry('n-2', { ...INBOX_DATA, sessionId: 'sess-2' }),
+    entry('n-3', INBOX_DATA),
+    entry('n-4', ALERT_DATA),
+    entry('n-5', undefined),
+  ];
+
+  test("returns only that session's entries", () => {
+    expect(presentedForSession(presented, 'sess-1')).toEqual(['n-1', 'n-3']);
+    expect(presentedForSession(presented, 'sess-2')).toEqual(['n-2']);
+  });
+
+  test('no session on screen, or none of its entries → nothing', () => {
+    expect(presentedForSession(presented, null)).toEqual([]);
+    expect(presentedForSession(presented, 'sess-9')).toEqual([]);
+  });
+});
+
 describe('notificationOpenMove', () => {
   const base = { signedIn: true, rootSegment: 'projects', currentProjectId: 'proj-1', targetProjectId: 'proj-1' };
 
@@ -269,7 +293,7 @@ describe('serverPreferences', () => {
     });
   });
 
-  test("posts this phone's per-kind switches as they are: a project with the flag off reads them alone", () => {
+  test("posts this phone's per-kind switches as they are", () => {
     expect(serverPreferences({ ...ALL_ON, enabled: false, onPermission: false })).toEqual({
       enabled: false,
       on_completion: true,

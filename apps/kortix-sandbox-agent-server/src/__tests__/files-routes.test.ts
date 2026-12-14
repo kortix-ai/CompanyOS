@@ -1,14 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
-import { RUNTIME_CAPABILITIES } from '@kortix/api-contract/runtime-relay'
 import { createHmac } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
-import type { OpenCodeConfig as Config } from '@/harness/open-code/config'
-import type { Opencode } from '@/harness/open-code/lifecycle'
-import { buildOpenCodeTestApp } from './helpers/open-code-harness'
+import type { Config } from '@/lib/config/config'
+import { buildDaemonApp } from '@/app/server'
+import { fakeHarness } from './helpers/daemon-test-app'
 import { KORTIX_USER_CONTEXT_HEADER } from '@/lib/kortix-api/kortix-user-context'
 
 const TEST_TOKEN = 'files-test-kortix-token'
@@ -20,41 +19,23 @@ let WORKSPACE: string
 function baseConfig(): Config {
   return {
     servicePort: 8000,
-    opencodeInternalPort: 4096,
-    opencodeStandbyPort: 4097,
     staticPort: 3211,
     workspace: WORKSPACE,
     projectTarget: WORKSPACE,
     defaultBranch: 'main',
-    branchFetchAttempts: 60,
-    branchFetchDelaySec: 0.25,
-    defaultOpencodeConfigDir: '/ephemeral/opencode',
-    autoClone: false,
     projectId: 'project-1',
     apiUrl: 'http://api.test/v1',
     repoUrl: undefined,
     branchName: undefined,
-    sessionFresh: false,
     baseSha: undefined,
     sandboxToken: TEST_TOKEN,
     gitUserName: 'Kortix Agent',
     gitUserEmail: 'agent@kortix.ai',
-    cloneFilter: '',
-    cloneDepth: 1,
   }
 }
 
-// opencode that always reports "ok" but points at a dead port — proves the
-// file write routes never touch opencode (they're handled by the daemon).
-function fakeOpencode(): Opencode {
-  return {
-    getState: () => 'ok',
-    getPid: () => 123,
-    getActivePort: () => 4096,
-    getInternalUrl: () => 'http://127.0.0.1:1',
-    restart: async () => {},
-  } as unknown as Opencode
-}
+// The file routes are the daemon's own: no test here may reach the harness.
+const buildApp = (cfg: Config) => buildDaemonApp(cfg, fakeHarness(), Date.now())
 
 function b64url(s: string): string {
   return Buffer.from(s).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -88,7 +69,7 @@ describe('daemon file write routes', () => {
 
   beforeAll(async () => {
     WORKSPACE = await fs.mkdtemp(path.join(os.tmpdir(), 'kortix-files-test-'))
-    const app = buildOpenCodeTestApp(baseConfig(), fakeOpencode(), Date.now())
+    const app = buildApp(baseConfig())
     server = Bun.serve({ port: 0, fetch: app.fetch })
     base = `http://127.0.0.1:${server.port}`
   })
@@ -103,52 +84,32 @@ describe('daemon file write routes', () => {
     'kortix',
     'kortix/refresh',
     'kortix/pty',
-    'kortix/opencode',
   ]) {
-    it(`unknown /${namespace} routes terminate before the OpenCode proxy`, async () => {
-      const upstream = Bun.serve({
-        port: 0,
-        fetch: () =>
-          new Response('<html>OpenCode</html>', { headers: { 'content-type': 'text/html' } }),
+    it(`unknown /${namespace} routes terminate before the harness proxy`, async () => {
+      const harness = fakeHarness({
+        proxy: {
+          blockedPorts: () => [],
+          readiness: async () => ({ ready: true }),
+          forward: async () => ({ status: 200, statusText: 'OK', headers: new Headers({ 'content-type': 'text/html' }), body: '<html>harness</html>' }),
+        },
       })
-      try {
-        const opencode = fakeOpencode()
-        opencode.getInternalUrl = () => `http://127.0.0.1:${upstream.port}`
-        const app = buildOpenCodeTestApp(baseConfig(), opencode, Date.now())
-        const response = await app.request(`http://daemon.test/${namespace}/missing/route`, {
-          method: 'POST',
-          headers: authHeaders(),
-        })
-        expect(response.status).toBe(404)
-        expect(response.headers.get('content-type')).toContain('application/json')
-        expect(await response.json()).toHaveProperty('error')
-      } finally {
-        upstream.stop(true)
-      }
+      const app = buildDaemonApp(baseConfig(), harness, Date.now())
+      const response = await app.request(`http://daemon.test/${namespace}/missing/route`, {
+        method: 'POST',
+        headers: authHeaders(),
+      })
+      expect(response.status).toBe(404)
+      expect(response.headers.get('content-type')).toContain('application/json')
+      expect(await response.json()).toHaveProperty('error')
     })
   }
 
-  it('health advertises file import, append and config releases while preserving existing health fields', async () => {
+  it('health advertises the host-owned file import and append', async () => {
     const response = await fetch(`${base}/kortix/health`)
     expect(response.status).toBe(200)
-    const body = (await response.json()) as Record<string, unknown>
-    expect(body).toMatchObject({
-      daemon: 'ok',
-      opencode: 'ok',
-      // The fake OpenCode reports no version, so steering (1.18.15 and later) is not listed.
-      capabilities: ['file.import', 'file.append', 'agent-config.env-gz.v1', 'runtime.turns.v1', 'runtime.retract.v1', 'config.release.v1', ...RUNTIME_CAPABILITIES.filter((capability) => capability !== 'session.steer')],
-    })
-    // The config block and the legacy config_dir_sha field.
-    expect(Object.keys(body.config as object).sort()).toEqual([
-      'desired_release_id',
-      'failed_release_id',
-      'fallback_reason',
-      'mode',
-      'proven',
-      'release_id',
-      'source',
-    ])
-    expect(body).toHaveProperty('config_dir_sha')
+    const body = (await response.json()) as { daemon: string; capabilities: string[] }
+    expect(body.daemon).toBe('ok')
+    expect(body.capabilities.slice(0, 2)).toEqual(['file.import', 'file.append'])
   })
 
   it('uploads a file via the `path` + `file` convention', async () => {
@@ -450,6 +411,31 @@ describe('daemon file write routes', () => {
     await expect(fs.stat(`${WORKSPACE}/gone.txt`)).rejects.toThrow()
   })
 
+  // A pi box's /workspace is not a git repository, so `git check-ignore --stdin`
+  // exits 128 before it reads the paths the list writes to it. On Bun 1.4 that
+  // write fails with EPIPE; with no listener on the pipe the daemon died, and
+  // the next call on the box got `502 upstream unreachable: Failed to connect`
+  // (release gate FILE-9: upload 200, read 200, list 200, delete 503).
+  it('lists a workspace that is not a git repository and keeps serving the next call', async () => {
+    const names = Array.from({ length: 1500 }, (_, i) => `listed-${String(i).padStart(4, '0')}.txt`)
+    await fs.mkdir(`${WORKSPACE}/plain-dir`)
+    await Promise.all(names.map((name) => fs.writeFile(`${WORKSPACE}/plain-dir/${name}`, 'x')))
+
+    const list = await fetch(`${base}/file?path=plain-dir`, { headers: authHeaders() })
+    expect(list.status).toBe(200)
+    const nodes = (await list.json()) as Array<{ name: string; ignored: boolean }>
+    expect(nodes).toHaveLength(names.length)
+    expect(nodes.every((node) => node.ignored === false)).toBe(true)
+
+    const del = await fetch(`${base}/file`, {
+      method: 'DELETE',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ path: 'plain-dir' }),
+    })
+    expect(del.status).toBe(200)
+    await expect(fs.stat(`${WORKSPACE}/plain-dir`)).rejects.toThrow()
+  })
+
   it('delete returns 404 for a missing path', async () => {
     const res = await fetch(`${base}/file`, {
       method: 'DELETE',
@@ -459,9 +445,9 @@ describe('daemon file write routes', () => {
     expect(res.status).toBe(404)
   })
 
-  it('GET /file/content is now daemon-served (404 for missing, not an opencode 502)', async () => {
-    // The daemon owns reads now — a missing file is a daemon 404, NOT a proxied
-    // 502/503 from the dead opencode upstream. Proves reads are intercepted.
+  it('GET /file/content is daemon-served (404 for missing, never proxied to the harness)', async () => {
+    // The daemon owns reads — a missing file is a daemon 404; the fake harness
+    // throws on any forward. Proves reads are intercepted.
     const res = await fetch(`${base}/file/content?path=does-not-exist.md`, { headers: authHeaders() })
     expect(res.status).toBe(404)
   })
@@ -482,6 +468,75 @@ describe('daemon file write routes', () => {
     const out = new Uint8Array(await res.arrayBuffer())
     expect(out.length).toBe(bytes.length)
     expect([...out]).toEqual([...bytes])
+  })
+
+  it('GET /file/raw serves exact ranges for playback and seeking', async () => {
+    await fs.writeFile(`${WORKSPACE}/range.mp4`, new Uint8Array([0x00, 0x11, 0x22, 0x33, 0x44, 0x55]))
+    const url = `${base}/file/raw?path=range.mp4`
+    for (const [range, contentRange, bytes] of [
+      ['bytes=0-1', 'bytes 0-1/6', [0x00, 0x11]],
+      ['bytes=3-', 'bytes 3-5/6', [0x33, 0x44, 0x55]],
+      ['bytes=-2', 'bytes 4-5/6', [0x44, 0x55]],
+      ['bytes=4-99', 'bytes 4-5/6', [0x44, 0x55]],
+    ] as const) {
+      const res = await fetch(url, { headers: authHeaders({ Range: range }) })
+      expect(res.status).toBe(206)
+      expect(res.headers.get('accept-ranges')).toBe('bytes')
+      expect(res.headers.get('content-range')).toBe(contentRange)
+      expect(res.headers.get('content-type')).toBe('video/mp4')
+      expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([...bytes])
+    }
+
+    const unsatisfiable = await fetch(url, { headers: authHeaders({ Range: 'bytes=6-' }) })
+    expect(unsatisfiable.status).toBe(416)
+    expect(unsatisfiable.headers.get('content-range')).toBe('bytes */6')
+    expect((await unsatisfiable.arrayBuffer()).byteLength).toBe(0)
+
+    const head = await fetch(url, { method: 'HEAD', headers: authHeaders({ Range: 'bytes=0-1' }) })
+    expect(head.status).toBe(200)
+    expect(head.headers.get('content-length')).toBe('6')
+    expect(head.headers.get('accept-ranges')).toBe('bytes')
+    expect(head.headers.get('content-range')).toBeNull()
+    const stat = await fs.stat(`${WORKSPACE}/range.mp4`)
+    expect(head.headers.get('last-modified')).toBe(stat.mtime.toUTCString())
+    expect(head.headers.get('etag')).toBe(`W/"${stat.ino}-${stat.size}-${stat.mtimeMs}"`)
+    // A same-size replacement within the same second is a new revision.
+    await fs.writeFile(`${WORKSPACE}/range.next`, new Uint8Array([9, 9, 9, 9, 9, 9]))
+    await fs.rename(`${WORKSPACE}/range.next`, `${WORKSPACE}/range.mp4`)
+    const replaced = await fetch(url, { method: 'HEAD', headers: authHeaders() })
+    expect(replaced.headers.get('content-length')).toBe('6')
+    expect(replaced.headers.get('etag')).not.toBe(head.headers.get('etag'))
+    await fs.writeFile(`${WORKSPACE}/range.mp4`, new Uint8Array([0x00, 0x11, 0x22, 0x33, 0x44, 0x55]))
+    expect((await head.arrayBuffer()).byteLength).toBe(0)
+
+    const inverted = await fetch(url, { headers: authHeaders({ Range: 'bytes=3-1' }) })
+    expect(inverted.status).toBe(200)
+    expect(inverted.headers.get('content-range')).toBeNull()
+    expect((await inverted.arrayBuffer()).byteLength).toBe(6)
+
+    const missing = await fetch(`${base}/file/raw?path=gone.mp4`, { headers: authHeaders({ Range: 'bytes=0-1' }) })
+    expect(missing.status).toBe(404)
+
+    const stale = await fetch(url, { headers: authHeaders({ Range: 'bytes=0-1', 'If-Range': '"stale"' }) })
+    expect(stale.status).toBe(200)
+    expect(stale.headers.get('content-range')).toBeNull()
+    expect((await stale.arrayBuffer()).byteLength).toBe(6)
+  })
+
+  it('GET /file/raw streams a multi-chunk file whole and a mid-file range exactly', async () => {
+    const bytes = crypto.getRandomValues(new Uint8Array(3 * 1024 * 1024 + 7))
+    await fs.writeFile(`${WORKSPACE}/big.mp4`, bytes)
+    const url = `${base}/file/raw?path=big.mp4`
+
+    const whole = await fetch(url, { headers: authHeaders() })
+    expect(whole.status).toBe(200)
+    expect(Buffer.from(await whole.arrayBuffer()).equals(Buffer.from(bytes))).toBe(true)
+
+    const start = 2 * 1024 * 1024 - 3
+    const mid = await fetch(url, { headers: authHeaders({ Range: `bytes=${start}-${start + 65535}` }) })
+    expect(mid.status).toBe(206)
+    expect(mid.headers.get('content-range')).toBe(`bytes ${start}-${start + 65535}/${bytes.length}`)
+    expect(Buffer.from(await mid.arrayBuffer()).equals(Buffer.from(bytes.subarray(start, start + 65536)))).toBe(true)
   })
 
   it('GET /file/raw resolves a workspace-relative path', async () => {
@@ -572,7 +627,7 @@ describe('daemon file read + list + status + find routes', () => {
     await fs.writeFile(`${WS}/ignored.txt`, 'do not track\n') // gitignored
 
     const cfg: Config = { ...baseConfig(), workspace: WS, projectTarget: WS }
-    const app = buildOpenCodeTestApp(cfg, fakeOpencode(), Date.now())
+    const app = buildApp(cfg)
     server = Bun.serve({ port: 0, fetch: app.fetch })
     base = `http://127.0.0.1:${server.port}`
   })

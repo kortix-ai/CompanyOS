@@ -1,20 +1,71 @@
 /**
  * The Kortix turn verbs on pi, answered in-process by the runtime: admit a
- * prompt, abort the run, read or retract a message, list the compiled agent set.
+ * prompt, abort the run, read or retract a message, list the compiled agent set,
+ * and the session-log actions (answer, compact, run a command, grants, log reads).
  */
-import { MESSAGE_READ_CODE, STEER_NO_ACTIVE_TURN_CODE } from '@kortix/api-contract/runtime-relay'
-import { stripInlineAttachmentBytes } from '../shared/inline-attachments'
+import { MESSAGE_READ_CODE, STEER_NO_ACTIVE_TURN_CODE, type RuntimeCommandInfo } from '@kortix/api-contract/runtime-relay'
+import type { SessionLogMessage } from '@kortix/api-contract/session-log'
 import type { HarnessTurnResponse, HarnessTurnService, RuntimePromptInput } from '../contract/turns'
-import { PromptRejected, parsePromptBody, type PiRuntime, type PromptInput } from './runtime'
+import { CommandNotEnabled, PromptRejected, parsePromptBody, type PiRuntime, type PromptInput } from './runtime'
+import { promptAuthorFrom } from './prompt-author'
+import { sessionLogView } from '../shared/session-log-journal'
+import { piQueued, piSessionLog } from './session-log'
 
 const answer = (status: number, body: unknown): HarnessTurnResponse => ({ status, body })
 const NOT_STARTED = answer(503, { error: 'pi runtime is not started' })
 const READ = answer(409, { code: MESSAGE_READ_CODE, error: 'a model call read this message' })
+const OK = answer(200, { ok: true })
+const NOT_ROOT = answer(404, { error: 'not the session root' })
 
-/** The runtime's prompt input, or the 400 that refuses the body. */
-function toPrompt(input: RuntimePromptInput): PromptInput | HarnessTurnResponse {
+/** The box's own session log, built from the runtime's store, and its queued prompts; null while the runtime is down.
+ * No per-message hashing: a log read never consumes the hash map, and on a long session
+ * digesting every entry's JSON costs more than the derivation it wraps (KRTX-4488). */
+function sessionLogOf(rt: PiRuntime, tail?: number) {
+  const snapshot = rt.sessionLogSnapshot()
+  return snapshot ? { ...piSessionLog(snapshot, { hashes: false, tail }), queued: piQueued(snapshot) } : null
+}
+
+/** Branch entries read per message of a newest page: a tool call, its result and a reply per turn, with room. */
+const ENTRIES_PER_MESSAGE = 4
+/** A tail that cannot prove the newest page: read the whole session instead. */
+const UNPROVEN = answer(0, null)
+
+/**
+ * The `mime` the log's own attachment records give this digest: an attachment
+ * block, or an attachment in a tool result's content. A tool call's input is
+ * the model's own JSON and never types the bytes.
+ */
+function mimeOf(log: { threads?: Array<{ messages?: Array<{ blocks?: unknown[] }> }> }, sha256: string): string | null {
+  const inItems = (items: unknown[]): string | null => {
+    for (const item of items) {
+      if (!item || typeof item !== 'object') continue
+      const block = item as Record<string, unknown>
+      if (block.type === 'attachment') {
+        if (block.sha256 === sha256 && typeof block.mime === 'string') return block.mime
+        continue
+      }
+      if (block.type !== 'tool_call' || !block.result || typeof block.result !== 'object') continue
+      const result = block.result as Record<string, unknown>
+      for (const list of [result.content, result.model_content]) {
+        const found = Array.isArray(list) ? inItems(list) : null
+        if (found) return found
+      }
+    }
+    return null
+  }
+  for (const thread of log.threads ?? []) {
+    for (const message of thread.messages ?? []) {
+      const found = inItems(message.blocks ?? [])
+      if (found) return found
+    }
+  }
+  return null
+}
+
+/** The runtime's prompt input, or the 400 that refuses the body. The boot claim admits through it too (boot.ts). */
+export function toPrompt(input: RuntimePromptInput): PromptInput | HarnessTurnResponse {
   try {
-    return parsePromptBody({
+    const prompt = parsePromptBody({
       ...(input.messageId ? { messageID: input.messageId } : {}),
       parts: input.parts,
       ...(input.agent ? { agent: input.agent } : {}),
@@ -22,7 +73,13 @@ function toPrompt(input: RuntimePromptInput): PromptInput | HarnessTurnResponse 
       ...(input.variant ? { variant: input.variant } : {}),
       ...(input.noReply ? { noReply: true } : {}),
       ...(input.system ? { system: input.system } : {}),
+      ...(input.threadFiles ? { thread_files: input.threadFiles } : {}),
+      ...(input.spaceAgents ? { space_agents: input.spaceAgents } : {}),
     })
+    // Read here, never by `parsePromptBody`: the `prompt_async` route parses its body with it, and
+    // apps/api's proxy drops a client's `author` on the Kortix prompt route only.
+    const author = promptAuthorFrom(input.author)
+    return author ? { ...prompt, author } : prompt
   } catch (err) {
     return answer(400, { error: err instanceof Error ? err.message : String(err) })
   }
@@ -79,31 +136,182 @@ export function createPiTurnService(runtime: () => PiRuntime | null): HarnessTur
       return answer(200, true)
     },
 
-    async readMessage(sessionId, messageId) {
-      const rt = runtime()
-      if (!rt) return NOT_STARTED
-      const message = transcriptOf(rt, sessionId)?.messageById(messageId)
-      if (!message) return answer(404, { error: 'unknown message' })
-      const ref = (id: string, partId: string) =>
-        `/kortix/part/${encodeURIComponent(sessionId)}/${encodeURIComponent(id)}/${encodeURIComponent(partId)}`
-      return answer(200, stripInlineAttachmentBytes(message, ref).value)
-    },
-
-    // pi removes only what no model call has read, so a removal is a retract.
-    async removeMessage(sessionId, messageId) {
-      const rt = runtime()
-      if (!rt) return NOT_STARTED
-      const outcome = retract(rt, sessionId, messageId)
-      if (outcome === 'retracted') return answer(200, true)
-      return outcome === 'read' ? READ : answer(404, { error: 'unknown message' })
-    },
-
     async retractMessage(sessionId, messageId) {
       const rt = runtime()
       if (!rt) return NOT_STARTED
       const outcome = retract(rt, sessionId, messageId)
       if (outcome === 'retracted') return answer(200, { retracted: true })
       return outcome === 'read' ? READ : answer(404, { error: 'unknown message' })
+    },
+
+    async replyPermission(requestId, body) {
+      const rt = runtime()
+      if (!rt) return NOT_STARTED
+      return rt.permissions.reply(requestId, body.reply) ? OK : answer(404, { error: 'no such permission request' })
+    },
+
+    async replyQuestion(requestId, answers) {
+      const rt = runtime()
+      if (!rt) return NOT_STARTED
+      return rt.questions.reply(requestId, answers) ? OK : answer(404, { error: 'no such question' })
+    },
+
+    async rejectQuestion(requestId) {
+      const rt = runtime()
+      if (!rt) return NOT_STARTED
+      return rt.questions.reject(requestId) ? OK : answer(404, { error: 'no such question' })
+    },
+
+    async parkAsks() {
+      const rt = runtime()
+      if (!rt) return answer(200, { parked: 0 })
+      return answer(200, { parked: rt.parkOpenAsks() })
+    },
+
+    async compact(sessionId) {
+      const rt = runtime()
+      if (!rt) return NOT_STARTED
+      if (sessionId !== rt.rootId) return NOT_ROOT
+      try {
+        rt.compact()
+      } catch (err) {
+        return answer(503, { error: err instanceof Error ? err.message : String(err) })
+      }
+      return answer(202, { ok: true })
+    },
+
+    async command(sessionId, body) {
+      const rt = runtime()
+      if (!rt) return NOT_STARTED
+      if (sessionId !== rt.rootId) return NOT_ROOT
+      let prompt: PromptInput
+      try {
+        prompt = rt.commandPrompt({
+          command: body.name,
+          arguments: body.arguments,
+          ...(body.agent ? { agent: body.agent } : {}),
+          ...(body.model ? { model: body.model } : {}),
+          ...(body.variant ? { variant: body.variant } : {}),
+          ...(body.message_id ? { messageID: body.message_id } : {}),
+        })
+      } catch (err) {
+        if (err instanceof CommandNotEnabled) return answer(403, { error: 'command_not_enabled', code: 'command_not_enabled', command: err.command, agent: err.agent })
+        return answer(400, { error: err instanceof Error ? err.message : String(err) })
+      }
+      try {
+        const admitted = rt.admit(prompt)
+        void admitted.done.catch(() => {})
+        return answer(202, { message_id: admitted.messageId })
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        if (err instanceof PromptRejected && message.includes('already admitted')) return answer(200, { deduplicated: true })
+        return answer(err instanceof PromptRejected ? 503 : 500, { error: message })
+      }
+    },
+
+    async setGrants(sessionId, grants) {
+      const rt = runtime()
+      if (!rt) return NOT_STARTED
+      if (sessionId !== rt.rootId) return NOT_ROOT
+      return answer(200, { grants: rt.setGrants(grants) })
+    },
+
+    async commands() {
+      const rt = runtime()
+      if (!rt) return NOT_STARTED
+      // A v3 command lists the agents it is enabled for; a pi prompt template has no such list.
+      const commands: RuntimeCommandInfo[] = rt.commandList().map((command) => ({
+        name: command.name,
+        description: command.description || null,
+        // A workflow command (`/deep-research`) lists as a template: a prompt the runtime expands.
+        source: command.source === 'skill' ? 'skill' : command.source === 'command' && command.agents ? 'command' : 'template',
+        ...(command.agents ? { agents: command.agents } : {}),
+      }))
+      return answer(200, { commands })
+    },
+
+    async pending() {
+      const rt = runtime()
+      return rt ? answer(200, rt.pendingNow()) : NOT_STARTED
+    },
+
+    async readLog({ threadId, afterSeq, beforeSeq, limit, includeContext = false }) {
+      const rt = runtime()
+      if (!rt) return NOT_STARTED
+      const id = threadId ?? rt.rootId
+      const page = (tail?: number): HarnessTurnResponse => {
+        const exported = sessionLogOf(rt, tail)
+        if (!exported) return NOT_STARTED
+        const { threads, ...session } = exported.log
+        const thread = threads.find((t) => t.thread_id === id)
+        if (!thread) return answer(404, { error: 'unknown thread' })
+        // As apps/api stores the log (its seqs, its session fields), then the queued prompts at the queued seq.
+        const view = sessionLogView()
+        const queued = id === rt.rootId ? exported.queued : []
+        const shown = includeContext ? thread.messages : thread.messages.filter((m) => m.kind !== 'context')
+        const ordered = [...shown.map((m) => view.message(m)), ...queued].sort((a, b) => a.seq - b.seq)
+        // A tail cannot prove the page when it is not longer than `limit` (`has_more` unknown) or a child's spawning call is before it.
+        if (tail !== undefined && (ordered.length <= limit || threads.some((t) => t.parent_thread_id !== null && t.spawned_by === null))) return UNPROVEN
+        let messages: SessionLogMessage[]
+        let hasMore: boolean
+        if (afterSeq !== null) {
+          const after = ordered.filter((m) => m.seq > afterSeq)
+          messages = after.slice(0, limit)
+          hasMore = after.length > limit
+        } else {
+          const before = beforeSeq === null ? ordered : ordered.filter((m) => m.seq < beforeSeq)
+          messages = before.slice(-limit)
+          hasMore = before.length > limit
+        }
+        return answer(200, {
+          session: view.session(session),
+          generation: view.generation,
+          threads: threads.map(({ messages: _messages, ...head }) => head),
+          thread_id: id,
+          messages,
+          has_more: hasMore,
+        })
+      }
+      // The newest page of the root derives only the branch's tail: the read grew with the whole session (KRTX-4488).
+      const newestOfRoot = id === rt.rootId && afterSeq === null && beforeSeq === null
+      const tailed = newestOfRoot ? page(limit * ENTRIES_PER_MESSAGE) : UNPROVEN
+      return tailed === UNPROVEN ? page() : tailed
+    },
+
+    async readLogMessage(messageId) {
+      const rt = runtime()
+      if (!rt) return NOT_STARTED
+      const exported = sessionLogOf(rt)
+      if (!exported) return NOT_STARTED
+      for (const thread of exported.log.threads) {
+        const message = thread.messages.find((m) => m.message_id === messageId)
+        if (message) return answer(200, sessionLogView().message(message))
+      }
+      const queued = exported.queued.find((m) => m.message_id === messageId)
+      return queued ? answer(200, queued) : answer(404, { error: 'unknown message' })
+    },
+
+    async readBlob(sha256) {
+      const rt = runtime()
+      const exported = rt ? sessionLogOf(rt) : null
+      const data = exported?.images.get(sha256)
+      if (data === undefined) return null
+      return { bytes: Buffer.from(data, 'base64'), mime: mimeOf(exported!.log, sha256) ?? 'application/octet-stream' }
+    },
+
+    async workflows() {
+      const rt = runtime()
+      if (!rt) return NOT_STARTED
+      // A run saved as running whose runner ended heals before it is listed.
+      await rt.refreshWorkflows()
+      return answer(200, { runs: rt.workflowList() })
+    },
+
+    async controlWorkflow(runId, body) {
+      const rt = runtime()
+      if (!rt) return NOT_STARTED
+      const result = rt.controlWorkflow(runId, body)
+      return answer(result.status, result.body)
     },
 
     async agents() {

@@ -41,6 +41,7 @@ export function DriveCreateDialog({
   location,
   isTaken,
   askAudience = false,
+  folderIsDrive = false,
   onCreate,
   onClose,
 }: {
@@ -50,6 +51,8 @@ export function DriveCreateDialog({
   isTaken: (name: string) => boolean;
   /** Ask who can open the new folder (a Drive team folder). */
   askAudience?: boolean;
+  /** The new folder is a drive (Files' top level): the title reads "New drive". */
+  folderIsDrive?: boolean;
   onCreate: (kind: DriveCreateKind, name: string, audience?: FolderAudienceMode) => void;
   onClose: () => void;
 }) {
@@ -57,13 +60,13 @@ export function DriveCreateDialog({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const id = useId();
   const [name, setName] = useState('');
-  const [audience, setAudience] = useState<FolderAudienceMode>('everyone');
+  const [audience, setAudience] = useState<FolderAudienceMode>('restricted');
   // The last kind keeps the title through the exit animation.
   const [shownKind, setShownKind] = useState<DriveCreateKind>('folder');
   if (kind && kind !== shownKind) setShownKind(kind);
   const close = () => {
     setName('');
-    setAudience('everyone');
+    setAudience('restricted');
     onClose();
   };
 
@@ -82,9 +85,11 @@ export function DriveCreateDialog({
           <ModalTitle>
             {shownKind === 'file'
               ? t('newFile')
-              : askAudience
-                ? t('newTeamFolder')
-                : t('newFolder')}
+              : folderIsDrive
+                ? t('newDrive')
+                : askAudience
+                  ? t('newTeamFolder')
+                  : t('newFolder')}
           </ModalTitle>
           <ModalDescription className="flex min-w-0 flex-wrap items-center gap-1 [&_svg]:size-3.5 [&_svg]:shrink-0">
             {location.icon}
@@ -113,7 +118,7 @@ export function DriveCreateDialog({
             <Field>
               {/* The title already says what the field is; the label stays for screen readers. */}
               <FieldLabel htmlFor={`${id}-name`} className="sr-only">
-                {shownKind === 'folder' ? t('folderNameLabel') : t('fileNameLabel')}
+                {shownKind === 'file' ? t('fileNameLabel') : folderIsDrive ? t('driveNameLabel') : t('folderNameLabel')}
               </FieldLabel>
               <Input
                 id={`${id}-name`}
@@ -121,7 +126,9 @@ export function DriveCreateDialog({
                 spellCheck={false}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                placeholder={shownKind === 'folder' ? t('untitledFolder') : t('untitledFile')}
+                placeholder={
+                  shownKind === 'file' ? t('untitledFile') : folderIsDrive ? t('driveNameLabel') : t('untitledFolder')
+                }
                 aria-invalid={error ? true : undefined}
                 autoFocus
               />
@@ -139,14 +146,6 @@ export function DriveCreateDialog({
                   onValueChange={(mode) => setAudience(mode as FolderAudienceMode)}
                   className="space-y-2"
                 >
-                  <RadioGroupItem
-                    value="everyone"
-                    id={`${id}-everyone`}
-                    label={t('everyoneInProject')}
-                    description={t('audienceEveryoneDescription')}
-                    size="lg"
-                    variant="outline"
-                  />
                   <RadioGroupItem
                     value="restricted"
                     id={`${id}-restricted`}
@@ -168,7 +167,7 @@ export function DriveCreateDialog({
             ) : null}
           </ModalBody>
           <ModalFooter>
-            <Button type="button" variant="outline-ghost" onClick={close}>
+            <Button type="button" variant="outline" onClick={close}>
               {tI18nComplete.raw('text19766ed6ccb2')}
             </Button>
             <Button type="submit" disabled={!canSubmit}>

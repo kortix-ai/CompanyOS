@@ -38,7 +38,7 @@ processes:
   <app> <machine>` acts on one. Destroying a machine keeps its volume, and its
   group runs one machine fewer.
 - `kortix apps exec <app> [--machine <id>] -- <command…>` runs one command in a
-  running machine (project admins; audited) and returns its output and exit code.
+  running machine (workspace admins; audited) and returns its output and exit code.
 
 Every machine gets this environment, besides the release's `env` and `secrets`:
 
@@ -76,7 +76,7 @@ services:
   `<env>-<slug>-<route key>--<name>` (local: `<route key>--<name>.apps.localhost`).
   `app.services[].url` has each URL.
 - `access` gates the service's host. `public`: no gate. `app`: the App's access
-  policy. `admins`: the App's policy, then project admins (`project.app.admin`)
+  policy. `admins`: the App's policy, then workspace admins (`workspace.app.admin`)
   only.
 - The proxy spreads requests over the group's running machines. With
   `auto_stop_machines: stop`, an idle machine stops and the next request, a
@@ -148,9 +148,10 @@ display:
   does not exist stays a card. The tab label is the App's name without the
   `<parent>-` prefix (`backend-dashboard` → Dashboard).
 - An App with `preview: none` opens on its first tab.
-- `display` lives in the App's `kortix.yaml` block: a push applies it on
-  sync, no deploy needed. `--listed` / `--unlisted` on `deploy` or `set`, and
-  Settings → "Show on Apps page", write it to `apps.<slug>.display` first.
+- `display` lives in the App's `kortix.yaml` block: a `kortix config push`
+  that lands applies it on sync, no deploy needed. `--listed` / `--unlisted`
+  on `deploy` or `set`, and Settings → "Show on Apps page", write it to
+  `apps.<slug>.display` first.
   `kortix apps show` prints it on the `shown` row.
 
 ## Templates
@@ -160,11 +161,14 @@ App's blocks into `kortix.yaml`, writes the files its Apps build from, and
 deploys them. Templates are data: pinned images, config and files, nothing the
 platform runs specially.
 
-- **Files:** paths from the project root (for example
-  `apps/<name>/dashboard/Dockerfile`). A file that already exists is yours:
-  `launch` keeps it.
+- **Files:** paths from the repository root (for example
+  `apps/<name>/dashboard/Dockerfile`). With the project folder mounted in the
+  session, `launch` writes each `apps/<name>/…` file to `Apps/<name>/…` there
+  and prints the real path (`kortix apps source <name>`); with the project
+  folder live and not mounted it stops with the reason; `kortix.yaml` keeps
+  `path: apps/<name>`. A file that already exists is yours: `launch` keeps it.
 - **Secrets:** right after the named App deploys, `launch` runs a command on
-  its machine and writes the last line it prints to a project secret. Every
+  its machine and writes the last line it prints to a workspace secret. Every
   launch rewrites it: the value belongs to the App just launched, and one left
   by an earlier App of the same name is stale. The value is never printed.
 

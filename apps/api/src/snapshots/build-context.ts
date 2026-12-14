@@ -1,15 +1,10 @@
 /**
  * Shared build-context staging for sandbox snapshots.
  *
- * Both providers build the SAME image: the user's Dockerfile + the Kortix
- * runtime layer (agent binary + CLI + entrypoint + slack-cli +
- * opencode/agent-browser). Daytona ships this context to its build service via
- * `Image.fromDockerfile(ctx)`; Platinum ships it to `POST /v1/templates/
- * from-build`. Staging the context here — once — guarantees the produced image
- * is byte-identical across providers and keeps the artifact paths in one place.
- *
- * Extracted verbatim from the Daytona adapter (no behaviour change); see
- * snapshots/providers/daytona.ts (Daytona) + snapshots/providers/platinum.ts.
+ * The image is the user's Dockerfile + the Kortix runtime layer (agent binary
+ * + CLI + entrypoint + slack-cli + agent-browser). Platinum ships this context
+ * to `POST /v1/templates/from-build` (snapshots/providers/platinum.ts).
+ * Staging the context here keeps the artifact paths in one place.
  */
 
 import { createHash } from 'node:crypto';
@@ -35,15 +30,14 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { createGzip } from 'node:zlib';
-import { AGENT_BROWSER_VERSION, OPENCODE_VERSION } from '@kortix/shared';
-import { buildMetaSandboxDockerfile } from '@kortix/shared/sandbox';
-import { gatewayModelCatalog } from '../llm-gateway/models/catalog-models';
+import { AGENT_BROWSER_VERSION } from '@kortix/shared';
+import { buildMyKortixSandboxDockerfile } from '@kortix/shared/sandbox';
 import { managedSkillOverlayFiles } from '../runtime-assets/managed-skills';
 import { appCaddyBinaryPath, appdBinaryPath } from '../apps/runtime-artifacts';
 import { buildStarterFiles, DEFAULT_STARTER_TEMPLATE_ID } from '../projects/starter';
 import { assertCliArtifactAttested } from './cli-artifact-attestation';
 import { buildLayeredDockerfile } from './dockerfile-layer';
-import { stageOpencodeConfigTree } from './opencode-config-stage';
+import { traceGitCall } from '../lib/git-trace';
 
 const execFileAsyncBC = promisify(execFile);
 
@@ -64,15 +58,6 @@ const entrypointSrcPath = () => process.env.KORTIX_SNAPSHOT_ENTRYPOINT_PATH
   || resolve(REPO_ROOT, 'apps/sandbox/entrypoint.sh');
 const slackCliSrcPath = () => process.env.KORTIX_SNAPSHOT_SLACK_CLI_PATH
   || resolve(REPO_ROOT, 'apps/sandbox/slack-cli');
-/** @deprecated OpenCode only. OpenCode is sunset: no new code. See apps/kortix-sandbox-agent-server/src/harness/README.md "OpenCode sunset". */
-// Canonical starter OpenCode config dir (pty plugin + standard tools).
-// Staged into the context so the layer can warm a real opencode project
-// instance at build time (see dockerfile-layer.ts `opencodeConfigPath`).
-const opencodeConfigSrcPath = () => process.env.KORTIX_SNAPSHOT_OPENCODE_CONFIG_PATH
-  || resolve(REPO_ROOT, 'packages/starter/templates/base/harnesses/opencode');
-/** @deprecated OpenCode only. OpenCode is sunset: no new code. See apps/kortix-sandbox-agent-server/src/harness/README.md "OpenCode sunset". */
-const opencodeWarmupSrcPath = () => process.env.KORTIX_SNAPSHOT_OPENCODE_WARMUP_PATH
-  || resolve(REPO_ROOT, 'apps/sandbox/opencode-warmup.sh');
 const machineDocSrcPath = () => process.env.KORTIX_SNAPSHOT_MACHINE_DOC_PATH
   || resolve(REPO_ROOT, 'apps/sandbox/MACHINE.md');
 
@@ -194,96 +179,30 @@ async function stageManagedSkills(outDir: string): Promise<void> {
 }
 
 
-export async function stageMetaBuildContext(): Promise<StagedContext> {
-  const agentPath = agentBinPath();
-  const cliPath = cliBinPath();
-  const entrypointPath = entrypointSrcPath();
-  await assertExists(agentPath, 'KORTIX_SNAPSHOT_AGENT_BIN_PATH');
-  await assertExists(cliPath, 'KORTIX_SNAPSHOT_CLI_BIN_PATH');
-  await assertExists(entrypointPath, 'KORTIX_SNAPSHOT_ENTRYPOINT_PATH');
-
-  const contextDir = await mkdtemp(join(tmpdir(), 'kortix-meta-snap-'));
-  await gzipFile(agentPath, join(contextDir, 'kortix-agent.gz'));
-  await gzipFile(cliPath, join(contextDir, 'kortix.gz'));
-  await copyFile(entrypointPath, join(contextDir, 'kortix-entrypoint'));
-  await stageManagedSkills(join(contextDir, 'managed-skills'));
-  await writeFileFs(
-    join(contextDir, 'kortix-llm-catalog.json'),
-    JSON.stringify({ models: gatewayModelCatalog('shared-seed') }),
-  );
-
-  const dockerfileName = 'Dockerfile';
-  const composedPath = join(contextDir, dockerfileName);
-  await writeFileFs(
-    composedPath,
-    buildMetaSandboxDockerfile({
-      agentBinaryPath: 'kortix-agent.gz',
-      cliBinaryPath: 'kortix.gz',
-      entrypointScriptPath: 'kortix-entrypoint',
-      catalogPath: 'kortix-llm-catalog.json',
-      managedSkillsPath: 'managed-skills',
-    }),
-  );
-  return { contextDir, composedPath, dockerfileName };
-}
-
-export type RuntimeBuildProfile = 'standard' | 'meta' | 'app';
-
-/** Select one runtime renderer for every provider adapter. */
-export async function stageRuntimeBuildContext(input: {
-  snapshotName: string;
-  userDockerfile: string;
-  runtimeProfile?: RuntimeBuildProfile;
-  appContext?: { sourceDir?: string; runtimeSpec: Record<string, unknown> };
-  isShared?: boolean;
-  containerRuntime?: boolean;
-}): Promise<StagedContext> {
-  switch (input.runtimeProfile) {
-    case 'app':
-      if (!input.appContext) throw new Error('app runtime profile requires appContext');
-      return stageAppBuildContext(input.snapshotName, input.userDockerfile, input.appContext);
-    case 'meta':
-      return stageMetaBuildContext();
-    default:
-      return stageBuildContext(
-        input.snapshotName,
-        input.userDockerfile,
-        input.isShared,
-        input.containerRuntime,
-      );
-  }
-}
-
-
 /**
- * Stage a build context for `snapshotName` from the user's Dockerfile. Returns
- * the temp dir + composed Dockerfile path. The CALLER is responsible for
- * removing contextDir when done.
- *
- * `isSharedDefault` is the caller's `BuildableTemplate.isShared` — it tells the
- * layer whether /workspace is the platform's to wipe after the opencode warm-up
- * or the user's to leave alone (see `KortixToolchainLayerOpts.isSharedDefault`).
+ * Build-context names of the Kortix defaults' staged artifacts
+ * (`kortixDefaultsTail` in @kortix/shared/sandbox defaults.ts). Every image
+ * stages them through `stageDefaultArtifacts`, so a project agent's image and
+ * My Kortix's carry the same bytes.
  */
-export async function stageBuildContext(
-  snapshotName: string,
-  userDockerfile: string,
-  isSharedDefault?: boolean,
-  containerRuntime?: boolean,
-): Promise<StagedContext> {
+const DEFAULT_ARTIFACTS = {
+  agentBinaryPath: 'kortix-agent.gz',
+  cliBinaryPath: 'kortix.gz',
+  entrypointScriptPath: 'kortix-entrypoint',
+  machineDocPath: 'MACHINE.md',
+  slackCliPath: 'kortix-slack-cli',
+  managedSkillsPath: 'managed-skills',
+} as const;
+
+/** Refuse to stage the defaults from missing or stale build outputs. */
+async function assertDefaultArtifactsReady(): Promise<void> {
   const AGENT_BIN_PATH = agentBinPath();
   const CLI_BIN_PATH = cliBinPath();
-  const CLI_ATTESTATION_PATH = cliAttestationPath();
-  const ENTRYPOINT_PATH = entrypointSrcPath();
-  const SLACK_CLI_SRC_PATH = slackCliSrcPath();
-  const OPENCODE_CONFIG_SRC_PATH = opencodeConfigSrcPath();
-  const OPENCODE_WARMUP_SRC_PATH = opencodeWarmupSrcPath();
-  const MACHINE_DOC_SRC_PATH = machineDocSrcPath();
   await assertExists(AGENT_BIN_PATH, 'KORTIX_SNAPSHOT_AGENT_BIN_PATH');
   await assertExists(CLI_BIN_PATH, 'KORTIX_SNAPSHOT_CLI_BIN_PATH');
-  await assertExists(ENTRYPOINT_PATH, 'KORTIX_SNAPSHOT_ENTRYPOINT_PATH');
-  await assertExistsDir(SLACK_CLI_SRC_PATH, 'KORTIX_SNAPSHOT_SLACK_CLI_PATH');
-  await assertExists(OPENCODE_WARMUP_SRC_PATH, 'KORTIX_SNAPSHOT_OPENCODE_WARMUP_PATH');
-  await assertExists(MACHINE_DOC_SRC_PATH, 'KORTIX_SNAPSHOT_MACHINE_DOC_PATH');
+  await assertExists(entrypointSrcPath(), 'KORTIX_SNAPSHOT_ENTRYPOINT_PATH');
+  await assertExistsDir(slackCliSrcPath(), 'KORTIX_SNAPSHOT_SLACK_CLI_PATH');
+  await assertExists(machineDocSrcPath(), 'KORTIX_SNAPSHOT_MACHINE_DOC_PATH');
   // Fingerprint/artifact skew guard: the snapshot identity hashes the agent
   // SOURCE (templates.ts AGENT_SRC_DIR), but the image bakes this prebuilt
   // dist binary — an edited src/ with a stale dist/ ships old code under a
@@ -308,70 +227,87 @@ export async function stageBuildContext(
   await assertCliArtifactAttested({
     cliRoot: resolve(REPO_ROOT, 'apps/cli'),
     binaryPath: CLI_BIN_PATH,
-    attestationPath: CLI_ATTESTATION_PATH,
+    attestationPath: cliAttestationPath(),
   });
+}
 
+/** Copy the defaults' artifacts into `contextDir` under `DEFAULT_ARTIFACTS` names. */
+async function stageDefaultArtifacts(contextDir: string): Promise<void> {
+  await gzipFile(agentBinPath(), join(contextDir, DEFAULT_ARTIFACTS.agentBinaryPath));
+  await gzipFile(cliBinPath(), join(contextDir, DEFAULT_ARTIFACTS.cliBinaryPath));
+  await copyFile(entrypointSrcPath(), join(contextDir, DEFAULT_ARTIFACTS.entrypointScriptPath));
+  await copyFile(machineDocSrcPath(), join(contextDir, DEFAULT_ARTIFACTS.machineDocPath));
+  await cp(slackCliSrcPath(), join(contextDir, DEFAULT_ARTIFACTS.slackCliPath), { recursive: true });
+  // Canonical scaffold repo baked at /opt/kortix/scaffold.git. Built from the
+  // DEFAULT starter with the SAME pinned commit metadata the project seeder
+  // uses (git-backends/seed.ts), so its root SHA equals every seeded project's
+  // root — the daemon then materializes a project repo as local-clone +
+  // delta-fetch instead of a full clone over the (slow) git path. Non-matching
+  // repos (imported, other starters) share no ancestor and transparently fall
+  // back to a full fetch through the same code.
+  await stageScaffoldRepo(contextDir);
+  // The managed `kortix-*` skill overlay. Without it a box downloads the whole
+  // overlay on its first reconcile. `kortix-starter` is a snapshot-fingerprint
+  // input, so a skill edit mints a new snapshot and the bake stays current.
+  await stageManagedSkills(join(contextDir, DEFAULT_ARTIFACTS.managedSkillsPath));
+}
+
+/** My Kortix's image: the Kortix defaults and its guide (my-kortix-dockerfile.ts). */
+export async function stageMyKortixBuildContext(): Promise<StagedContext> {
+  await assertDefaultArtifactsReady();
+  const contextDir = await mkdtemp(join(tmpdir(), 'kortix-meta-snap-'));
+  return removeStagedContextOnFailure(contextDir, async () => {
+    await stageDefaultArtifacts(contextDir);
+    const dockerfileName = 'Dockerfile';
+    const composedPath = join(contextDir, dockerfileName);
+    await writeComposedDockerfile(composedPath, buildMyKortixSandboxDockerfile(DEFAULT_ARTIFACTS));
+    await assertContextComplete(contextDir, dockerfileName);
+    return { contextDir, composedPath, dockerfileName };
+  });
+}
+
+export type RuntimeBuildProfile = 'standard' | 'mykortix' | 'app';
+
+/** Select one runtime renderer for every provider adapter. */
+export async function stageRuntimeBuildContext(input: {
+  snapshotName: string;
+  userDockerfile: string;
+  runtimeProfile?: RuntimeBuildProfile;
+  appContext?: { sourceDir?: string; runtimeSpec: Record<string, unknown> };
+  containerRuntime?: boolean;
+}): Promise<StagedContext> {
+  switch (input.runtimeProfile) {
+    case 'app':
+      if (!input.appContext) throw new Error('app runtime profile requires appContext');
+      return stageAppBuildContext(input.snapshotName, input.userDockerfile, input.appContext);
+    case 'mykortix':
+      return stageMyKortixBuildContext();
+    default:
+      return stageBuildContext(input.snapshotName, input.userDockerfile, input.containerRuntime);
+  }
+}
+
+
+/**
+ * Stage a build context for `snapshotName` from the user's Dockerfile. Returns
+ * the temp dir + composed Dockerfile path. The CALLER is responsible for
+ * removing contextDir when done.
+ */
+export async function stageBuildContext(
+  snapshotName: string,
+  userDockerfile: string,
+  containerRuntime?: boolean,
+): Promise<StagedContext> {
+  await assertDefaultArtifactsReady();
   const contextDir = await mkdtemp(join(tmpdir(), 'kortix-snap-'));
   return removeStagedContextOnFailure(contextDir, async () => {
-    await gzipFile(AGENT_BIN_PATH, join(contextDir, 'kortix-agent.gz'));
-    await gzipFile(CLI_BIN_PATH, join(contextDir, 'kortix.gz'));
-    await copyFile(ENTRYPOINT_PATH, join(contextDir, 'kortix-entrypoint'));
-    await copyFile(OPENCODE_WARMUP_SRC_PATH, join(contextDir, 'kortix-opencode-warmup'));
-    await copyFile(MACHINE_DOC_SRC_PATH, join(contextDir, 'MACHINE.md'));
-    await cp(SLACK_CLI_SRC_PATH, join(contextDir, 'kortix-slack-cli'), { recursive: true });
-    // Stage the starter opencode config for the build-time instance warm-up.
-    // Best effort: if it's missing, skip the warm-up (the build still succeeds and
-    // sessions just pay the first-instance cost at runtime as before).
-    let opencodeConfigPath: string | undefined;
-    if (await isDir(OPENCODE_CONFIG_SRC_PATH)) {
-      opencodeConfigPath = 'kortix-opencode-config';
-      await stageOpencodeConfigTree(OPENCODE_CONFIG_SRC_PATH, join(contextDir, opencodeConfigPath));
-    }
-
-    // Bake the FULL gateway model catalog into the image. The no-restart warm seed
-    // has no sandbox token / projectId to fetch the catalog at PARK, so without this
-    // its opencode picker would fall back to the daemon's minimal (~11) set. Computed
-    // server-side at build time → full picker, no token, no runtime fetch. The shared
-    // seed's captureEnv (builder.ts) points KORTIX_LLM_CATALOG_FILE at the COPY target.
-    await writeFileFs(
-      join(contextDir, 'kortix-llm-catalog.json'),
-      JSON.stringify({ models: gatewayModelCatalog('shared-seed') }),
-    );
-
-    // Canonical scaffold repo baked at /opt/kortix/scaffold.git. Built from the
-    // DEFAULT starter with the SAME pinned commit metadata the project seeder
-    // uses (git-backends/seed.ts), so its root SHA equals every seeded project's
-    // root — the daemon then materializes a project repo as local-clone +
-    // delta-fetch instead of a full clone over the (slow) git path. Non-matching
-    // repos (imported, other starters) share no ancestor and transparently fall
-    // back to a full fetch through the same code.
-    await stageScaffoldRepo(contextDir);
-
-    // The managed `kortix-*` skill overlay, baked like every other artifact.
-    // Only the meta image used to carry it, so an ordinary session sandbox —
-    // dev, prod and preview alike — booted with nothing at
-    // /opt/kortix/managed-skills and downloaded the whole overlay on its first
-    // reconcile. `kortix-starter` is already a snapshot-fingerprint input
-    // (templates.ts NON_AGENT_RUNTIME_ARTIFACTS), so a skill edit mints a new
-    // snapshot and the bake stays current.
-    await stageManagedSkills(join(contextDir, 'managed-skills'));
-
+    await stageDefaultArtifacts(contextDir);
     const dockerfileName = '.kortix-snapshot.Dockerfile';
     const composedPath = join(contextDir, dockerfileName);
     const composed = buildLayeredDockerfile({
       userDockerfile,
-      opencodeVersion: OPENCODE_VERSION,
       agentBrowserVersion: AGENT_BROWSER_VERSION,
-      agentBinaryPath: 'kortix-agent.gz',
-      cliBinaryPath: 'kortix.gz',
-      entrypointScriptPath: 'kortix-entrypoint',
-      machineDocPath: 'MACHINE.md',
-      slackCliPath: 'kortix-slack-cli',
-      opencodeConfigPath,
-      opencodeWarmupScriptPath: 'kortix-opencode-warmup',
-      catalogPath: 'kortix-llm-catalog.json',
-      managedSkillsPath: 'managed-skills',
-      isSharedDefault,
+      ...DEFAULT_ARTIFACTS,
       containerRuntime,
     });
 
@@ -381,8 +317,7 @@ export async function stageBuildContext(
     // binary / the composed Dockerfile reaches the provider as a confusing remote
     // "Path does not exist", and the auto-build can't tell it's a staging miss to
     // recover from. Assert at the source so a miss is caught here AND is retryable
-    // (the daytona adapter re-stages on "staging incomplete").
-    // It was declared and never called, so it guarded nothing.
+    // (the adapter re-stages on "staging incomplete").
     await assertContextComplete(contextDir, dockerfileName);
     console.info(`[snapshots] ${snapshotName}: build context staged at ${contextDir}`);
     return { contextDir, composedPath, dockerfileName };
@@ -391,15 +326,14 @@ export async function stageBuildContext(
 
 
 // ── Buildah-portability guard ──────────────────────────────────────────────
-// The SAME composed context ships to BOTH providers. Daytona builds with
-// BuildKit (supports `# syntax=docker/dockerfile:1.7` + RUN heredocs); Platinum
-// builds with podman/buildah's classic imagebuilder, which supports NEITHER — it
+// Platinum builds with podman/buildah's classic imagebuilder, which supports
+// neither BuildKit's `# syntax=docker/dockerfile:1.7` nor RUN heredocs — it
 // parses a heredoc body's first line (e.g. `import importlib`) as a Dockerfile
 // instruction and aborts EVERY build ("Unknown instruction: IMPORT"), failing
 // all Platinum sessions. This exact regression (a `<<'PY'` python verify added
-// 2026-06-27) took dev down for hours because Daytona silently tolerated it.
-// Reject it at the SOURCE with a clear error instead of an opaque remote build
-// failure minutes later — and keep the Dockerfile portable to both builders.
+// 2026-06-27) took dev down for hours because BuildKit (Daytona's builder, since
+// removed) silently tolerated it. Reject it at the SOURCE with a clear error
+// instead of an opaque remote build failure minutes later.
 async function guardBuildahPortable(composed: string): Promise<void> {
   const heredocLine = composed
     .split('\n')
@@ -409,7 +343,7 @@ async function guardBuildahPortable(composed: string): Promise<void> {
       `composed Dockerfile is not buildah-portable — it contains a RUN heredoc Platinum's ` +
         `builder cannot parse: "${heredocLine.trim().slice(0, 120)}". Use a single-line ` +
         `equivalent (e.g. \`python3 -c '...'\`). Heredocs and BuildKit-only \`# syntax\` ` +
-        `directives work on Daytona but silently break every Platinum template build.`,
+        `directives work under BuildKit but silently break every Platinum template build.`,
     );
   }
 }
@@ -435,15 +369,7 @@ async function assertContextComplete(
   const required = [
     'scaffold.git',
     'kortix-agent.gz',
-    'kortix-opencode-warmup',
     'MACHINE.md',
-    // The baked model catalog is what keeps `opencode serve` off the network at
-    // boot: the daemon reads /opt/kortix/llm-catalog.json instead of fetching
-    // the gateway's ~400KB /models. If it silently fails to stage, the image
-    // still builds and every session on it pays a synchronous cross-region
-    // fetch that gates opencode's port bind. That is invisible in build logs and
-    // shows up only as "boot got slower", so assert it here.
-    'kortix-llm-catalog.json',
     // The managed skill overlay. A miss here is the defect this guard exists
     // for: the image still builds, and every box on it silently downloads the
     // overlay on its first reconcile instead of booting with it.
@@ -558,14 +484,6 @@ async function assertExists(path: string, envVarHint: string): Promise<void> {
   }
 }
 
-async function isDir(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 async function assertExistsDir(path: string, envVarHint: string): Promise<void> {
   if (!isAbsolute(path)) {
     throw new Error(`${envVarHint} must be an absolute path (got "${path}")`);
@@ -624,7 +542,10 @@ async function stageScaffoldRepo(contextDir: string): Promise<void> {
     GIT_COMMITTER_NAME: 'Kortix', GIT_COMMITTER_EMAIL: 'noreply@kortix.ai',
     GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z',
   };
-  const g = (args: string[], cwd: string) => execFileAsyncBC('git', args, { cwd, env, timeout: 60_000 });
+  const g = (args: string[], cwd: string) => {
+    traceGitCall(args, cwd);
+    return execFileAsyncBC('git', args, { cwd, env, timeout: 60_000 });
+  };
   await g(['init', '-b', 'main'], work);
   await g(['config', 'user.name', 'Kortix'], work);
   await g(['config', 'user.email', 'noreply@kortix.ai'], work);

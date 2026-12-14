@@ -26,14 +26,14 @@ import { cn } from '../../../internal/lib/utils';
  * second tinted panel would add a border and no contrast. `panel` is the
  * agent page's configuration pane (Marko, 2026-09-03: "visually show the
  * member list separate from Access"): each section is its own
- * `bg-popover rounded-md border` card with a divided header, so two sections
+ * `bg-popover rounded-lg border` card with a divided header, so two sections
  * on one tab read as two things, not one list with two headings.
  *
  * A context, not a prop, because the sections are composed by a shell that
  * does not own their props — the shell sets the style once for everything
  * under it.
  */
-export type EditorSectionStyle = 'flat' | 'panel';
+export type EditorSectionStyle = 'flat' | 'panel' | 'tab';
 const EditorSectionStyleContext = createContext<EditorSectionStyle>('flat');
 export function EditorSectionStyleProvider({
   value,
@@ -78,9 +78,9 @@ export function EditorSection({
   children: ReactNode;
 }) {
   const style = useContext(EditorSectionStyleContext);
-  if (style === 'panel') {
+  if (style === 'panel' || style === 'tab') {
     return (
-      <section className={lead ? 'space-y-6' : 'space-y-3'}>
+      <section className={lead ? (style === 'tab' ? 'space-y-5' : 'space-y-6') : 'space-y-3'}>
         {lead ? (
           // Headings stand alone (Jay, 2026-10-20): a sentence under every
           // title made the page read as prose.
@@ -105,7 +105,7 @@ export function EditorSection({
         </div>
         {trailing ? <div className="shrink-0">{trailing}</div> : null}
       </div>
-      <div className="divide-border/60 divide-y">{children}</div>
+      <div className="divide-border divide-y">{children}</div>
     </section>
   );
 }
@@ -119,7 +119,7 @@ export function EditorList({ className, ...props }: React.ComponentProps<'ul'>) 
   return (
     <ul
       className={cn(
-        'bg-popover divide-border divide-y overflow-hidden rounded-md border',
+        'bg-popover divide-border divide-y overflow-hidden rounded-lg border',
         className,
       )}
       {...props}
@@ -149,11 +149,12 @@ export function SettingRow({
     <div
       className={cn(
         'flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-6',
-        style === 'panel' ? 'px-4 py-3' : 'py-3.5',
+        style === 'flat' ? 'py-3.5' : 'px-4 py-3',
       )}
     >
       <SettingLabel label={label} help={help} />
-      <div className="w-full shrink-0 sm:w-52">{children}</div>
+      {/* The control sits at the row's right edge. */}
+      <div className="flex w-full shrink-0 sm:w-52 sm:justify-end">{children}</div>
     </div>
   );
 }
@@ -173,7 +174,7 @@ export function SettingBlock({
 }) {
   const style = useContext(EditorSectionStyleContext);
   return (
-    <div className={cn('space-y-2.5', style === 'panel' ? 'px-4 py-3' : 'py-3.5')}>
+    <div className={cn('space-y-2.5', style === 'flat' ? 'py-3.5' : 'px-4 py-3')}>
       <SettingLabel label={label} help={help} />
       {children}
     </div>

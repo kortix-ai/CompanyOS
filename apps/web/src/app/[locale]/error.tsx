@@ -15,7 +15,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 /**
- * Transient "the sandbox/opencode runtime URL isn't pinned yet" throw. It fires
+ * Transient "the sandbox runtime URL isn't pinned yet" throw. It fires
  * during provisioning and — critically — for a beat on every SESSION SWITCH,
  * before the new session's runtime URL resolves, and it ALWAYS self-heals within
  * a second or two. `SandboxLoadingBoundary` catches it inside the session
@@ -132,10 +132,10 @@ export default function Error({
         </div>
 
         <div className="flex items-center gap-2">
-          <Button asChild size="sm">
+          <Button asChild>
             <Link href="/">{tI18nHardcoded.raw('i18nComplete.text3a78695388b3')}</Link>
           </Button>
-          <Button onClick={handleReset} size="sm" variant="secondary">
+          <Button onClick={handleReset} variant="secondary">
             {tI18nHardcoded.raw('autoAppErrorJsxTextTryAgain3351b1d3')}
           </Button>
         </div>

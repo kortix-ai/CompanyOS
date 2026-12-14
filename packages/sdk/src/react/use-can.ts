@@ -23,11 +23,11 @@
  * path that changes an assignment, it calls that function. No exceptions.
  */
 
-import { useQuery, type QueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
   getProject,
   probeEffectivePermission,
-  probeEffectivePermissions,
+  type PermissionProbeResult,
   validateToken,
   type PermissionProbeInput,
   type ResourceType,
@@ -104,6 +104,37 @@ export const permissionProbeBatchKey = (
     probes.map((p) => `${p.action}|${p.resourceType ?? ''}|${p.resourceId ?? ''}`).join(','),
   ] as const;
 
+/**
+ * Answer a list of probes, in order, one probe at a time through its
+ * single-probe cache entry (`permissionProbeKey`). An answer already cached and
+ * fresh is reused; a probe already in flight is shared; every other probe goes
+ * through the coalescer (`probeEffectivePermission`), so gates that mount
+ * together send ONE `effective:batch`. A workspace home sent 6 to 12 batches
+ * on its first load before this. `invalidatePermissionProbes` marks the
+ * entries stale, so a permission change still reaches the next read.
+ */
+function probeThroughCache(
+  queryClient: QueryClient,
+  accountId: string,
+  userId: string,
+  probes: readonly PermissionProbeInput[],
+): Promise<PermissionProbeResult[]> {
+  return Promise.all(
+    probes.map((probe) =>
+      queryClient.fetchQuery({
+        queryKey: permissionProbeKey(
+          accountId,
+          userId,
+          probe.action,
+          probe.resourceType ? { resourceType: probe.resourceType, resourceId: probe.resourceId } : undefined,
+        ),
+        queryFn: () => probeEffectivePermission(accountId, userId, probe),
+        staleTime: PROBE_STALE_MS,
+      }),
+    ),
+  );
+}
+
 /** Identity of the calling principal, for hosts that do not inject one. */
 const identityKey = ['iam-identity', 'me'] as const;
 
@@ -135,12 +166,49 @@ function useOwningAccountId(
   return projectId ? (accountIdHint ?? data?.account_id) : undefined;
 }
 
-const pending = (): CanResult => ({
+const PENDING_RESULT: CanResult = Object.freeze({
   allowed: false,
   reason: null,
   isLoading: true,
   isError: false,
 });
+
+const EMPTY_DATA_RESULTS: Record<string, CanResult> = {
+  '00': Object.freeze({ allowed: false, reason: null, isLoading: false, isError: false }),
+  '10': PENDING_RESULT,
+  '01': Object.freeze({ allowed: false, reason: null, isLoading: false, isError: true }),
+  '11': Object.freeze({ allowed: false, reason: null, isLoading: true, isError: true }),
+};
+
+const pending = (): CanResult => PENDING_RESULT;
+
+const canResultByData = new WeakMap<
+  PermissionProbeResult,
+  { isLoading: boolean; isError: boolean; result: CanResult }
+>();
+
+const cansMapByData = new WeakMap<
+  PermissionProbeResult[],
+  { actionsKey: string; isLoading: boolean; isError: boolean; map: Record<string, CanResult> }
+>();
+
+const permsByData = new WeakMap<
+  PermissionProbeResult[],
+  { count: number; isLoading: boolean; isError: boolean; results: CanResult[] }
+>();
+
+const MAX_FALLBACK_CACHE = 64;
+const cansFallbackCache = new Map<string, Record<string, CanResult>>();
+const permsFallbackCache = new Map<string, CanResult[]>();
+
+function cacheFallback<V>(map: Map<string, V>, key: string, value: V): V {
+  if (map.size >= MAX_FALLBACK_CACHE) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, value);
+  return value;
+}
 
 /** Everything a target resolves to: the account to ask, and the probe target. */
 function useResolvedTarget(target: CanTarget) {
@@ -175,11 +243,46 @@ export function useCan(target: CanTarget, action: string, options?: CanOptions):
   });
 
   if (!enabled) return pending();
-  return {
-    allowed: query.data?.allowed === true,
-    reason: query.data?.reason ?? null,
+  const hit = query.data;
+  if (!hit) {
+    return EMPTY_DATA_RESULTS[`${query.isLoading ? 1 : 0}${query.isError ? 1 : 0}`]!;
+  }
+  const cached = canResultByData.get(hit);
+  if (cached && cached.isLoading === query.isLoading && cached.isError === query.isError) {
+    return cached.result;
+  }
+  const result: CanResult = {
+    allowed: hit.allowed === true,
+    reason: hit.reason ?? null,
     isLoading: query.isLoading,
     isError: query.isError,
+  };
+  canResultByData.set(hit, { isLoading: query.isLoading, isError: query.isError, result });
+  return result;
+}
+
+function batchStaleTime(
+  queryClient: QueryClient,
+  accountId: string | undefined,
+  userId: string | undefined,
+  probes: readonly PermissionProbeInput[],
+) {
+  return (q: { state: { dataUpdatedAt: number } }) => {
+    if (!accountId || !userId || q.state.dataUpdatedAt === 0) return PROBE_STALE_MS;
+    let oldest = q.state.dataUpdatedAt;
+    for (const probe of probes) {
+      const entry = queryClient.getQueryState(
+        permissionProbeKey(
+          accountId,
+          userId,
+          probe.action,
+          probe.resourceType ? { resourceType: probe.resourceType, resourceId: probe.resourceId } : undefined,
+        ),
+      );
+      if (!entry || entry.isInvalidated || entry.dataUpdatedAt === 0) return 0;
+      if (entry.dataUpdatedAt < oldest) oldest = entry.dataUpdatedAt;
+    }
+    return Math.max(0, PROBE_STALE_MS - (q.state.dataUpdatedAt - oldest));
   };
 }
 
@@ -202,27 +305,46 @@ export function useCans(
   );
   const enabled = resolved && !!userId && probes.length > 0;
 
+  const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: permissionProbeBatchKey(accountId, userId, probes),
-    queryFn: () => probeEffectivePermissions(accountId as string, userId as string, probes),
+    queryFn: () => probeThroughCache(queryClient, accountId as string, userId as string, probes),
     enabled,
-    staleTime: PROBE_STALE_MS,
+    // Up to PROBE_STALE_MS (5 min), bounded by the oldest underlying single-probe
+    // entry so a batch never keeps a verdict past its single-probe freshness window.
+    staleTime: batchStaleTime(queryClient, accountId, userId, probes),
   });
 
+  const actionsKey = actions.join('\0');
+  const data = query.data;
+  const isLoading = query.isLoading;
+  const isError = query.isError;
+  if (!enabled || !data) {
+    const fallbackKey = `${enabled ? 1 : 0}|${isLoading ? 1 : 0}|${isError ? 1 : 0}|${actionsKey}`;
+    const cached = cansFallbackCache.get(fallbackKey);
+    if (cached) return cached;
+    const entry = !enabled
+      ? pending()
+      : EMPTY_DATA_RESULTS[`${isLoading ? 1 : 0}${isError ? 1 : 0}`]!;
+    const map: Record<string, CanResult> = {};
+    for (let i = 0; i < actions.length; i++) map[actions[i]!] = entry;
+    return cacheFallback(cansFallbackCache, fallbackKey, map);
+  }
+  const cached = cansMapByData.get(data);
+  if (cached && cached.actionsKey === actionsKey && cached.isLoading === isLoading && cached.isError === isError) {
+    return cached.map;
+  }
   const map: Record<string, CanResult> = {};
-  actions.forEach((action, i) => {
-    if (!enabled) {
-      map[action] = pending();
-      return;
-    }
-    const hit = query.data?.[i];
-    map[action] = {
+  for (let i = 0; i < actions.length; i++) {
+    const hit = data[i];
+    map[actions[i]!] = {
       allowed: hit?.allowed === true,
       reason: hit?.reason ?? null,
-      isLoading: query.isLoading,
-      isError: query.isError,
+      isLoading,
+      isError,
     };
-  });
+  }
+  cansMapByData.set(data, { actionsKey, isLoading, isError, map });
   return map;
 }
 
@@ -240,24 +362,43 @@ export function usePermissionsFor(
   probes: PermissionProbeInput[],
 ): CanResult[] {
   const enabled = !!accountId && !!memberUserId && probes.length > 0;
+  const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: permissionProbeBatchKey(accountId, memberUserId, probes),
-    queryFn: () =>
-      probeEffectivePermissions(accountId as string, memberUserId as string, probes),
+    queryFn: () => probeThroughCache(queryClient, accountId as string, memberUserId as string, probes),
     enabled,
-    staleTime: PROBE_STALE_MS,
+    staleTime: batchStaleTime(queryClient, accountId, memberUserId, probes),
   });
 
-  return probes.map((_, i) => {
-    if (!enabled) return pending();
-    const hit = query.data?.[i];
+  const count = probes.length;
+  const data = query.data;
+  const isLoading = query.isLoading;
+  const isError = query.isError;
+  if (!enabled || !data) {
+    const fallbackKey = `${enabled ? 1 : 0}|${isLoading ? 1 : 0}|${isError ? 1 : 0}|${count}`;
+    const cached = permsFallbackCache.get(fallbackKey);
+    if (cached) return cached;
+    const entry = !enabled
+      ? pending()
+      : EMPTY_DATA_RESULTS[`${isLoading ? 1 : 0}${isError ? 1 : 0}`]!;
+    const results = Array.from({ length: count }, () => entry);
+    return cacheFallback(permsFallbackCache, fallbackKey, results);
+  }
+  const cached = permsByData.get(data);
+  if (cached && cached.count === count && cached.isLoading === isLoading && cached.isError === isError) {
+    return cached.results;
+  }
+  const results = probes.map((_, i) => {
+    const hit = data[i];
     return {
       allowed: hit?.allowed === true,
       reason: hit?.reason ?? null,
-      isLoading: query.isLoading,
-      isError: query.isError,
+      isLoading,
+      isError,
     };
   });
+  permsByData.set(data, { count, isLoading, isError, results });
+  return results;
 }
 
 /**

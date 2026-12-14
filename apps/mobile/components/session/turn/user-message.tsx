@@ -25,14 +25,17 @@ import { ParticipantAvatar } from '../ParticipantAvatar';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { SlackIcon } from '@/components/icons/slack-icon';
 import { TeamsIcon } from '@/components/icons/teams-icon';
+import { DiscordIcon } from '@/components/icons/discord-icon';
 import { TelegramIcon } from '@/components/icons/telegram-icon';
 import {
   AlarmIcon,
   ChatCircleIcon,
   CheckIcon,
   CopyIcon,
+  EnvelopeIcon,
   LightningIcon,
   PencilIcon,
+  PhoneIcon,
   TextTIcon,
   DownloadSimpleIcon,
 } from '@/lib/icons';
@@ -40,12 +43,16 @@ import { MOTION, THEME, withAlpha } from '@/lib/utils/theme';
 import type { Command } from '@/lib/session/runtime-data';
 import type { SessionLogTurn } from '@kortix/sdk';
 import { recordTimeMs } from '@/lib/session/turn-meta';
-import { type ChannelPlatform, parseChannelMessage } from '@kortix/shared';
-import { parseReminderPrompt, parseRoomDigest, parseRoomPrompt, parseTriggerEvent, type ChannelMessageInfo } from '@kortix/shared';
+import { type ChannelPlatform, channelPromptTail, isChannelFileLabel, parseChannelMessage } from '@kortix/shared';
+import { parsePeerMessagePrompt, parseReminderPrompt, parseTriggerEvent, type ChannelMessageInfo } from '@kortix/shared';
+import { agentNoticeOf } from '@/lib/session/agent-notice';
+import { AgentNotice } from './agent-notice';
+import { PeerMessage } from './peer-message';
 import { KortixLogo } from '@/components/kortix/KortixLogo';
 import { SourcePill } from './source-pill';
 import { CopyContentButton, KortixBottomSheetModal } from '@/components/kortix/sheet';
-import { BottomSheetScrollView, type BottomSheetModal } from '@gorhom/bottom-sheet';
+import type { BottomSheetModal } from '@gorhom/bottom-sheet';
+import { SheetScrollView } from '@/components/kortix/sheet-parts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { detectCommandFromText } from '@/lib/session/detect-command';
 import { formatMegabytes } from '@kortix/sdk/react';
@@ -57,8 +64,11 @@ import {
   planAttachmentGrid,
 } from '@/lib/session/attachment-tile';
 import {
+  channelPlaceLabel,
   commandMessageText,
+  messageAttachments,
   parseUserMessageBlocks,
+  parseUserMessageText,
   type MessageAttachment,
   queuedPromptStatusLabel,
   quoteMarginBottom,
@@ -67,6 +77,7 @@ import {
   webSpace,
   type QueuedPromptState,
 } from '@/lib/session/user-message';
+import mobileType from '@/lib/ui/type-scale.json';
 import { openPastedText } from '@/stores/pasted-text-store';
 import { MentionChip } from '../mention-chip';
 import { AttachmentOverflowTile, AttachmentRemoveButton, AttachmentTile } from '../attachment-tile';
@@ -87,18 +98,16 @@ import { NativeContextMenu, type NativeContextMenuAction } from '@/modules/korti
 
 // ─── Values (web → rendered px) ──────────────────────────────────────────────
 
-/** Web is `text-[0.9rem] leading-[22px]` (14.4/22); mobile is smaller, 13/19 (Jay, 2026-10-07). Same in `SessionConnecting` and `mention-chip`. */
-const BUBBLE_TEXT_STYLE = { fontFamily: 'Roobert-Medium', fontSize: 13, lineHeight: 19 } as const;
-/** The full-message sheet reads a whole long prompt: a step larger than the bubble (Jay, 2026-10-07). */
-/** The full-message sheet opens full screen (Jay, 2026-10-07). A module constant: gorhom wants a stable array. */
+/** Shared by the sent/pending bubble, its full-message sheet and the editor. */
+const BUBBLE_TEXT_STYLE = { fontFamily: 'Roobert-Regular', ...mobileType.conversation } as const;
+/** The full-message sheet opens full screen. Gorhom needs a stable array. */
 const FULL_SCREEN = ['100%'];
-const SHEET_TEXT_STYLE = { fontFamily: 'Roobert-Medium', fontSize: 15, lineHeight: 23 } as const;
 /** 12pt on every side (Jay, 2026-10-20), not web's `px-3.5 py-2.5`. */
 const BUBBLE_PADDING_X = 12;
 const BUBBLE_PADDING_Y = 12;
 /**
  * 20pt, rounder than web's `rounded-lg` (Jay, 2026-10-20): a one-line bubble
- * (19pt line + 2 × 12pt padding = 43pt) reads as a near pill, as in Messages
+ * (26pt line + 2 × 12pt padding = 50pt) reads as a pill, as in Messages
  * and the Claude app. The edit card shares it.
  */
 const BUBBLE_RADIUS = 20;
@@ -117,23 +126,33 @@ const META_TEXT_STYLE = { fontSize: 13, lineHeight: 16 } as const;
 // A channel card's mark and label, as web draws them (`channel-brand.tsx`). The
 // label colors are the platforms' fixed brand colors, never the app theme. Slack
 // has no hue to tint with: its mark is four colors and its name reads like
-// Slack's wordmark, in the text color.
+// Slack's wordmark, in the text color. Email is no brand: its envelope and its
+// label take the text color too.
 const TELEGRAM_BRAND_COLOR = 'hsl(198.7 91.9% 56.3%)'; // hex-allowlist: Telegram blue, web CHANNEL_BRAND_COLOR.Telegram hsl(198.7 91.9% 56.3%)
 const CHANNEL_LABEL_COLOR: Record<ChannelPlatform, string | undefined> = {
   Slack: undefined,
   Teams: '#5B5FC7', // hex-allowlist: Microsoft Teams purple #5B5FC7, web CHANNEL_BRAND_COLOR.Teams
   Telegram: TELEGRAM_BRAND_COLOR,
+  Email: undefined,
+  Discord: '#5865F2', // hex-allowlist: Discord blurple #5865F2, web CHANNEL_BRAND_COLOR.Discord
+  Phone: undefined,
 };
 const CHANNEL_LABEL: Record<ChannelPlatform, string> = {
   Slack: 'Slack',
   Teams: 'Microsoft Teams',
   Telegram: 'Telegram',
+  Email: 'Email',
+  Discord: 'Discord',
+  Phone: 'Phone',
 };
 
-function ChannelMark({ platform, size }: { platform: ChannelPlatform; size: number }) {
+/** `className` colors only the glyphs with no brand: Email's envelope, and the neutral chat glyph of a platform this build does not know. */
+function ChannelMark({ platform, size, className }: { platform: ChannelPlatform; size: number; className?: string }) {
   if (platform === 'Teams') return <TeamsIcon size={size} />;
   if (platform === 'Slack') return <SlackIcon size={size} />;
-  return <TelegramIcon size={size} />;
+  if (platform === 'Telegram') return <TelegramIcon size={size} />;
+  if (platform === 'Discord') return <DiscordIcon size={size} />;
+  return <Icon as={platform === 'Email' ? EnvelopeIcon : platform === 'Phone' ? PhoneIcon : ChatCircleIcon} size={size} className={className} />;
 }
 
 /** `isDark` is passed down from SessionTurn. */
@@ -185,14 +204,14 @@ export interface SessionSourceAuthor {
   agent?: string;
 }
 
-/** Slack / Teams / Telegram: mark · platform · sender; the sheet names the channel and sender. */
+/** Slack / Teams / Telegram / Email: mark · platform · sender; the sheet names the channel (an email's subject) and sender. */
 function ChannelSourcePill({ info }: { info: ChannelMessageInfo }) {
   const platform = CHANNEL_LABEL[info.platform];
   // A Teams conversation id names nothing a person reads: no channel row.
   const channel = info.platform === 'Teams' ? null : info.context;
   return (
     <SourcePill
-      mark={<ChannelMark platform={info.platform} size={12} />}
+      mark={<ChannelMark platform={info.platform} size={12} className="text-muted-foreground" />}
       sheetMark={<ChannelMark platform={info.platform} size={22} />}
       source={platform}
       sourceColor={CHANNEL_LABEL_COLOR[info.platform]}
@@ -200,7 +219,7 @@ function ChannelSourcePill({ info }: { info: ChannelMessageInfo }) {
       title={info.userName}
       subtitle={channel ? `${platform} · ${channel}` : platform}
       rows={[
-        { label: 'Channel', value: channel },
+        { label: channelPlaceLabel(info.platform), value: channel },
         { label: 'From', value: info.userName },
       ]}
     />
@@ -226,7 +245,7 @@ function ChannelMessageText({ text }: { text: string }) {
         return isMention ? (
           <MentionChip key={key} kind="agent" label={part.slice(1)} />
         ) : (
-          <Text key={key}>{part}</Text>
+          <Text key={key} style={BUBBLE_TEXT_STYLE}>{part}</Text>
         );
       })}
     </Text>
@@ -354,13 +373,41 @@ function UserMessageImpl({
   // Both parsers are linear in the prompt: a channel or a webhook chooses this
   // text, and a regex version of each froze the JS thread on a crafted prompt.
   const channelMessageInfo = useMemo(() => parseChannelMessage(rawText), [rawText]);
+  // Its files: the `<file>` tags Kortix wrote after the sender's text, and nothing else. A tag the sender
+  // typed is text; the image block pi records for a tag repeats it, and names no path when the sender typed one.
+  const channelAttachments = useMemo(
+    () =>
+      channelMessageInfo
+        ? messageAttachments([], parseUserMessageText(channelPromptTail(rawText, channelMessageInfo.platform)))
+        : [],
+    [channelMessageInfo, rawText],
+  );
   const triggerEventInfo = useMemo(() => parseTriggerEvent(rawText), [rawText]);
   // A reminder fire: platform-written `[REMINDER …]` header + the reminder text.
   const reminderInfo = useMemo(() => parseReminderPrompt(rawText), [rawText]);
-  // A message from a room or a direct conversation: `[room dev · #2 · from …]` + the text.
-  const roomInfo = useMemo(() => parseRoomPrompt(rawText), [rawText]);
-  // Room traffic batched into one turn: `[room dev · #a–#b · N new messages]`.
-  const roomDigestInfo = useMemo(() => parseRoomDigest(rawText), [rawText]);
+  // A background sub-agent's or a workflow run's end, delivered as a prompt: nobody typed it.
+  // The API delivers it as harness context (`synthetic`), which `rawText` leaves out, so it is
+  // read from every text block, as `peerInfo` below and web `useTurnUserContent` do.
+  const agentNotice = useMemo(() => {
+    for (const block of message.blocks) {
+      if (block.type !== 'text') continue;
+      const notice = agentNoticeOf(block.text);
+      if (notice) return notice;
+    }
+    return agentNoticeOf(rawText);
+  }, [message.blocks, rawText]);
+  // A message from another Kortix session (`send_message`): `[message from reviewer · session 3f2a1b9c · #m_1]`.
+  // The API delivers it as harness context (`synthetic`), which `rawText` leaves out, so it is read from
+  // every text block (web `useTurnUserContent`).
+  const peerInfo = useMemo(() => {
+    if (agentNotice) return undefined;
+    for (const block of message.blocks) {
+      if (block.type !== 'text') continue;
+      const info = parsePeerMessagePrompt(block.text);
+      if (info) return info;
+    }
+    return undefined;
+  }, [agentNotice, message.blocks]);
 
   // Queued dim: `duration-slow transition-opacity` + `opacity-50`.
   const dim = useSharedValue(queueState ? 0.5 : 1);
@@ -380,7 +427,7 @@ function UserMessageImpl({
   // under the bubble; only a queued status line (or Select text's Done)
   // stays there. The bubble's own long press opens it through the trigger's
   // ref: the bubble is already a Pressable (tap expands a long message).
-  const canEdit = !!onEditStart && !rewindDisabled && !channelMessageInfo && !triggerEventInfo && !reminderInfo && !roomInfo && !roomDigestInfo;
+  const canEdit = !!onEditStart && !rewindDisabled && !channelMessageInfo && !triggerEventInfo && !reminderInfo;
   const menuRef = useRef<TriggerRef>(null);
   // Select text: the bubble's text becomes selectable in place until Done.
   const [selecting, setSelecting] = useState(false);
@@ -435,13 +482,19 @@ function UserMessageImpl({
     );
   }
 
+  // An agent's finish: a quiet line and its report, not a bubble (web `SubagentNoticeRow`).
+  if (agentNotice) return <AgentNotice prompt={agentNotice} onOpenSession={onSessionMention} />;
+  if (peerInfo) return <PeerMessage info={peerInfo} />;
+
   // A prompt a person did not type here (Slack / Teams / Telegram, a reminder,
-  // a trigger): the source pill over the same bubble a typed message uses,
-  // web's `ChannelMessage` / `PlatformPromptMessage`. Long press keeps Copy.
-  const platformMessage = (pill: React.ReactNode, body: React.ReactNode, fullText?: string) => (
+  // a trigger): the source pill over the files a channel sender sent and the
+  // same bubble a typed message uses, web's `ChannelMessage` /
+  // `PlatformPromptMessage`. Long press keeps Copy.
+  const platformMessage = (pill: React.ReactNode, body: React.ReactNode, fullText?: string, files?: MessageAttachment[]) => (
     <Reanimated.View className="px-4" style={dimStyle}>
       <View className="items-end self-end" style={{ maxWidth: '80%', gap: webSpace(1.5) }}>
         {pill}
+        {files?.length ? <MessageAttachments attachments={files} onOpenPath={onFileMention} /> : null}
         {body ? (
           <MessageMenu {...menuProps}>
             <View className="items-end">
@@ -459,50 +512,11 @@ function UserMessageImpl({
   if (channelMessageInfo) {
     return platformMessage(
       <ChannelSourcePill info={channelMessageInfo} />,
-      channelMessageInfo.messageText ? <ChannelMessageText text={channelMessageInfo.messageText} /> : null,
+      channelMessageInfo.messageText && !(channelAttachments.length > 0 && isChannelFileLabel(channelMessageInfo.messageText))
+        ? <ChannelMessageText text={channelMessageInfo.messageText} />
+        : null,
       channelMessageInfo.messageText,
-    );
-  }
-
-  if (roomInfo) {
-    const source = roomInfo.room;
-    const sender = roomInfo.senderKind === 'session' ? `Agent ${roomInfo.sender}` : roomInfo.sender;
-    return platformMessage(
-      <SourcePill
-        mark={<Icon as={ChatCircleIcon} size={12} className="text-muted-foreground" />}
-        sheetMark={<Icon as={ChatCircleIcon} size={22} className="text-foreground" />}
-        source={source}
-        sender={sender}
-        title={source}
-        subtitle={sender}
-        rows={[
-          { label: 'Message', value: `#${roomInfo.seq}` },
-          ...(roomInfo.replyTo ? [{ label: 'Reply to', value: `#${roomInfo.replyTo}` }] : []),
-        ]}
-      />,
-      roomInfo.text ? <Text style={BUBBLE_TEXT_STYLE}>{roomInfo.text}</Text> : null,
-      roomInfo.text,
-    );
-  }
-
-  if (roomDigestInfo) {
-    const range = roomDigestInfo.fromSeq === roomDigestInfo.toSeq ? `#${roomDigestInfo.toSeq}` : `#${roomDigestInfo.fromSeq}–#${roomDigestInfo.toSeq}`;
-    const count = `${roomDigestInfo.count} new message${roomDigestInfo.count === 1 ? '' : 's'}`;
-    const lines = roomDigestInfo.lines.map((line) => `#${line.seq} ${line.sender}: ${line.text}`);
-    if (roomDigestInfo.more) lines.push(`… and ${roomDigestInfo.more} more`);
-    const body = lines.join('\n');
-    return platformMessage(
-      <SourcePill
-        mark={<Icon as={ChatCircleIcon} size={12} className="text-muted-foreground" />}
-        sheetMark={<Icon as={ChatCircleIcon} size={22} className="text-foreground" />}
-        source={roomDigestInfo.room}
-        sender={count}
-        title={roomDigestInfo.room}
-        subtitle={count}
-        rows={[{ label: 'Messages', value: range }]}
-      />,
-      <Text style={BUBBLE_TEXT_STYLE}>{body}</Text>,
-      body,
+      channelAttachments,
     );
   }
 
@@ -512,9 +526,9 @@ function UserMessageImpl({
       <SourcePill
         mark={<Icon as={AlarmIcon} size={12} className="text-muted-foreground" />}
         sheetMark={<Icon as={AlarmIcon} size={22} className="text-foreground" />}
-        source="Reminder"
+        source="Loop"
         sender={kind}
-        title="Reminder"
+        title="Loop"
         subtitle={kind}
         rows={[{ label: 'ID', value: reminderInfo.id }]}
       />,
@@ -721,12 +735,9 @@ function MessageMenu({
 function SelectableMessageText({
   text,
   isDark,
-  textStyle = BUBBLE_TEXT_STYLE,
 }: {
   text: string;
   isDark: boolean;
-  /** The bubble's size by default; the full-message sheet passes its own. */
-  textStyle?: typeof BUBBLE_TEXT_STYLE | typeof SHEET_TEXT_STYLE;
 }) {
   if (Platform.OS === 'ios') {
     return (
@@ -735,12 +746,12 @@ function SelectableMessageText({
         editable={false}
         multiline
         scrollEnabled={false}
-        style={[textStyle, { color: paletteFor(isDark).foreground, padding: 0 }]}
+        style={[BUBBLE_TEXT_STYLE, { color: paletteFor(isDark).foreground, padding: 0 }]}
       />
     );
   }
   return (
-    <Text selectable style={textStyle}>
+    <Text selectable style={BUBBLE_TEXT_STYLE}>
       {text}
     </Text>
   );
@@ -751,8 +762,8 @@ function SelectableMessageText({
 /**
  * A typed prompt's words in the bubble. `SessionConnecting` renders the first
  * prompt through this too, so the bubble keeps one type from the project home
- * send to the live thread: a copy of the text style flashed a smaller size
- * (the segments' `Text` overrides `BUBBLE_TEXT_STYLE`).
+ * send to the live thread. Apply the role to each plain span too: the shared
+ * `Text` primitive's default font size would otherwise override its parent.
  */
 export function MessageBody({
   text,
@@ -816,7 +827,7 @@ export function MessageBody({
         if (seg.type === 'agent') {
           return <MentionChip key={key} kind="agent" label={label} />;
         }
-        return <Text key={key}>{seg.text}</Text>;
+        return <Text key={key} style={BUBBLE_TEXT_STYLE}>{seg.text}</Text>;
       })}
     </Text>
   );
@@ -970,11 +981,11 @@ function FullMessageSheet({
       enableDynamicSizing={false}
       enablePanDownToClose
     >
-      <BottomSheetScrollView
+      <SheetScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Math.max(insets.bottom, 16) + 16 }}
       >
-        <SelectableMessageText text={text} isDark={isDark} textStyle={SHEET_TEXT_STYLE} />
-      </BottomSheetScrollView>
+        <SelectableMessageText text={text} isDark={isDark} />
+      </SheetScrollView>
     </KortixBottomSheetModal>
   );
 }

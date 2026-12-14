@@ -1,13 +1,10 @@
 'use client';
 
-import { useWrapperMode } from '@/app/providers';
 import { CallSnippet } from '@/components/dev/call-snippet';
-import { Button } from '@kortix/ui/button';
 import Loading from '@kortix/ui/loading';
 import { kortix } from '@/lib/kortix';
 import { qk } from '@/lib/query-keys';
 import { useQuery } from '@tanstack/react-query';
-import Link from 'next/link';
 import { ShieldCheckIcon, UserCheckIcon } from '@phosphor-icons/react';
 
 function useApplicationUser() {
@@ -22,29 +19,6 @@ function useApplicationUser() {
   });
 }
 
-/** Backend (wrapper) mode only: in direct mode there is no application user and no local ownership. */
-export function ApplicationUserBadge({ projectId }: { projectId: string }) {
-  if (!useWrapperMode()) return null;
-  return <ApplicationUserStrip projectId={projectId} />;
-}
-
-function ApplicationUserStrip({ projectId }: { projectId: string }) {
-  const user = useApplicationUser();
-  return (
-    <div className="flex shrink-0 items-center gap-2 border-b border-border px-5 py-1.5 text-xs text-muted-foreground">
-      <UserCheckIcon className="size-3.5 shrink-0" />
-      <span className="min-w-0 flex-1 truncate">
-        Application user{' '}
-        <span className="font-mono">{user.data?.userId ?? '…'}</span> — local
-        project ownership controls access.
-      </span>
-      <Button asChild size="xs" variant="ghost">
-        <Link href={`/projects/${projectId}/sessions`}>Access</Link>
-      </Button>
-    </div>
-  );
-}
-
 export function ProjectAccessPanel({ projectId }: { projectId: string }) {
   const user = useApplicationUser();
   const sessions = useQuery({
@@ -55,7 +29,7 @@ export function ProjectAccessPanel({ projectId }: { projectId: string }) {
 
   return (
     <div className="space-y-3">
-      <div className="rounded-md border border-border bg-card px-3 py-2.5">
+      <div className="rounded-lg border border-border bg-card px-3 py-2.5">
         <div className="flex items-center gap-2">
           <UserCheckIcon className="size-4 shrink-0 text-brand" />
           <span className="text-sm font-medium">Application identity</span>
@@ -72,7 +46,7 @@ export function ProjectAccessPanel({ projectId }: { projectId: string }) {
         </p>
       </div>
 
-      <div className="rounded-md border border-border bg-card px-3 py-2.5">
+      <div className="rounded-lg border border-border bg-card px-3 py-2.5">
         <div className="flex items-center gap-2">
           <ShieldCheckIcon className="size-4 shrink-0 text-brand" />
           <span className="text-sm font-medium">

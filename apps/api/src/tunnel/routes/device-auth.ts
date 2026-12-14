@@ -30,6 +30,7 @@ import { config } from '../../config';
 import type { AppEnv } from '../../types';
 import { makeOpenApiApp, json, errors } from '../../openapi';
 import { getTunnelReadContext, requireUserCredential } from './auth';
+import { noWorkspaceError } from '../../shared/no-workspace';
 import { isValidCapability } from '../core/scope-validator';
 import { ensureComputerConnector } from '../../connectors/sync';
 import { attachComputerConnection } from '../../connectors/computers';
@@ -94,6 +95,9 @@ export function createDeviceAuthPublicRouter() {
     createRoute({
       method: 'post',
       path: '/',
+      operationId: 'tunnel.device_auth.create',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'local',
       tags: ['tunnel'],
       summary: 'Create a device-auth request (public; CLI device-code flow)',
       request: {
@@ -196,6 +200,9 @@ export function createDeviceAuthPublicRouter() {
     createRoute({
       method: 'get',
       path: '/{code}/status',
+      operationId: 'tunnel.device_auth.poll',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'local',
       tags: ['tunnel'],
       summary: 'Poll a device-auth request for approval (public)',
       request: { params: z.object({ code: z.string() }) },
@@ -288,6 +295,9 @@ function registerDeviceAuthInfoRoute(router: OpenAPIHono<AppEnv>): void {
     createRoute({
       method: 'get',
       path: '/{code}/info',
+      operationId: 'tunnel.device_auth.get',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'human',
       tags: ['tunnel'],
       summary: 'Fetch device-auth request details (approval page)',
       security: [{ bearerAuth: [] }],
@@ -367,6 +377,9 @@ function registerDeviceAuthApproveRoute(router: OpenAPIHono<AppEnv>): void {
     createRoute({
       method: 'post',
       path: '/{code}/approve',
+      operationId: 'tunnel.device_auth.approve',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_CONNECTIONS_MANAGE,
+      'x-kortix-exposure': 'human',
       tags: ['tunnel'],
       summary: 'Approve a device-auth request (pairs the machine to the caller)',
       description:
@@ -432,7 +445,7 @@ function registerDeviceAuthApproveRoute(router: OpenAPIHono<AppEnv>): void {
       const share = parseConnectorConnectOwner(body.share);
       if (!share) return c.json({ error: "share must be 'me' or 'project'" }, 400);
       if (share === 'project' && !projectId) {
-        return c.json({ error: 'project_id is required to share a computer with a project' }, 400);
+        return c.json({ error: 'project_id is required to share a computer with a workspace' }, 400);
       }
       if (projectId !== null && !isUuid(projectId)) {
         return c.json({ error: 'project_id must be a UUID' }, 400);
@@ -467,6 +480,8 @@ function registerDeviceAuthApproveRoute(router: OpenAPIHono<AppEnv>): void {
       const userId = (loaded?.userId ?? context?.userId) as string;
       const accountId = (loaded?.row.accountId ?? context?.accountId) as string;
       if (!userId) return c.json({ error: 'A user credential is required' }, 403);
+      // A person with no workspace has no account to pair a machine into.
+      if (!accountId) throw noWorkspaceError();
       if (
         loaded &&
         share === 'project' &&
@@ -480,7 +495,7 @@ function registerDeviceAuthApproveRoute(router: OpenAPIHono<AppEnv>): void {
       ) {
         return c.json(
           {
-            error: 'Sharing a computer with the project requires permission to manage its connections',
+            error: 'Sharing a computer with the workspace requires permission to manage its connections',
             code: 'FORBIDDEN',
           },
           403,
@@ -537,7 +552,7 @@ function registerDeviceAuthApproveRoute(router: OpenAPIHono<AppEnv>): void {
         if (registered) {
           await tx
             .update(tunnelConnections)
-            .set({ name, capabilities, setupTokenHash, updatedAt: new Date() })
+            .set({ name, capabilities, setupTokenHash, setupTokenLastUsedAt: new Date(), updatedAt: new Date() })
             .where(eq(tunnelConnections.tunnelId, registered.tunnelId));
           await tx.delete(tunnelPermissions).where(eq(tunnelPermissions.tunnelId, registered.tunnelId));
         }
@@ -552,6 +567,7 @@ function registerDeviceAuthApproveRoute(router: OpenAPIHono<AppEnv>): void {
                 capabilities,
                 status: 'offline',
                 setupTokenHash,
+                setupTokenLastUsedAt: new Date(),
                 machineInfo: row.machineId ? { machineId: row.machineId } : {},
               })
               .returning();
@@ -616,6 +632,9 @@ function registerDeviceAuthDenyRoute(router: OpenAPIHono<AppEnv>): void {
     createRoute({
       method: 'post',
       path: '/{code}/deny',
+      operationId: 'tunnel.device_auth.deny',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'human',
       tags: ['tunnel'],
       summary: 'Deny a pending device-auth request',
       security: [{ bearerAuth: [] }],

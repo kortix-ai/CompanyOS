@@ -7,8 +7,8 @@
 import { homedir } from 'node:os'
 import type { ProjectEnvStore } from '@/services/sandbox-env/project-env'
 import type { HarnessDefinition, HarnessService, HarnessStartupOptions } from '../harness'
-import { isRepoMaterialized } from '@/services/workspace-provider/checkout'
 import { runtimeAssetsActivity } from '@/services/runtime-assets/runtime-assets'
+import { compiledAgentConfigFromEnv } from '@/services/config-provider/compiled-agent-config'
 import { createPiAssetsService, registerPiSkillReload } from './assets'
 import { startPiBackground } from './background'
 import type { PiBootState } from './boot-state'
@@ -19,7 +19,7 @@ import { createPiDiagnosticsService } from './diagnostics'
 import { createPiQueryService } from './queries'
 import { registerRuntimeStateReader, scheduleRuntimeProjectionPush } from '../shared/projection-relay'
 import { stopSessionLogJournal } from '../shared/session-log-journal'
-import { PiRuntime, type PiRuntimeHooks } from './runtime'
+import { PiRuntime, parseCompiledAgentConfig, type PiRuntimeHooks } from './runtime'
 import { createPiSurface } from './surface'
 import { createPiTurnService } from './turns'
 
@@ -72,10 +72,14 @@ export function createPiHarnessService(
         options.onStartupMark?.('pi-ready')
       },
       async stop() {
-        // The journal reads the runtime: its last flush runs before the runtime stops.
-        await stopSessionLogJournal()
-        started = false
-        await runtime.stop()
+        // Abort/abandonment can produce final records. Flush after finalization,
+        // while pi still exposes its transcript, and close the journal on errors too.
+        try {
+          await runtime.stop(stopSessionLogJournal)
+        } finally {
+          await stopSessionLogJournal()
+          started = false
+        }
       },
       async restart() {
         await runtime.restart()
@@ -85,23 +89,21 @@ export function createPiHarnessService(
     },
     proxy: {
       blockedPorts: () => [],
-      async readiness({ cfg: current, bootState }) {
+      async readiness({ bootState }) {
         const state: PiBootState = bootState
         const notReady = (reason: string, body: Record<string, unknown>) => ({
           ready: false as const,
           phase: [state.timeline.at(-1)?.label ?? 'boot', `pi=${runtime.getState()}`, runtimeAssetsActivity() ?? '', reason].filter(Boolean).join('|'),
           details: { error: 'sandbox runtime not ready', ...body },
         })
-        if (state.repoMaterializationError) {
-          return notReady('repo_materialization_failed', { reason: 'repo_materialization_failed', message: state.repoMaterializationError })
-        }
-        if (current.autoClone && !(await isRepoMaterialized(current.projectTarget))) return notReady('repo_not_materialized', { reason: 'repo_not_materialized' })
-        if (state.workspaceReady === false) return notReady('workspace_not_ready', { reason: 'workspace_not_ready' })
         if (state.initialRuntimeSessionError) {
           return notReady('initial_session_failed', { reason: 'initial_runtime_session_failed', message: state.initialRuntimeSessionError })
         }
         if (state.initialRuntimeSessionRequired && !state.initialRuntimeSessionId) {
           return notReady('initial_session_pending', { reason: 'initial_runtime_session_pending' })
+        }
+        if (state.runtimeStartError && runtime.getState() !== 'ok') {
+          return notReady('runtime_start_failed', { reason: 'runtime_start_failed', message: state.runtimeStartError })
         }
         if (runtime.getState() !== 'ok' || !started) return notReady('pi_not_ready', { reason: 'pi_not_ready', runtime: runtime.getState() })
         return { ready: true }
@@ -124,10 +126,10 @@ export const piDefinition: HarnessDefinition = {
     isInternalVariable: (name) => name.startsWith('KORTIX_PI_'),
     protectedPathSegments: [],
   },
-  resolveSkillDirectories: async (cfg) => resolvePiSkillDirectories(cfg),
+  resolveSkillDirectories: async (cfg) =>
+    resolvePiSkillDirectories(parseCompiledAgentConfig(compiledAgentConfigFromEnv(process.env))?.skills, cfg.projectTarget || cfg.workspace || '/workspace'),
   loadConfig: loadPiEnvironment,
   createBootState: (): PiBootState => ({
-    repoMaterializationError: null,
     timeline: [],
     initialRuntimeSessionRequired: (process.env.KORTIX_BOOTSTRAP_RUNTIME_SESSION ?? '').trim() === '1',
     initialRuntimeSessionId: null,

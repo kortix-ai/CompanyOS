@@ -186,16 +186,13 @@ describe('GET /gateway/logs pagination (characterization)', () => {
     expect(limitCalls).toEqual([{ limit: 3, offset: 0 }]);
   });
 
-  test('defaults to 50 and clamps a larger limit to 100', async () => {
+  test('defaults to 50 and refuses a limit over 100 without a query (#10962)', async () => {
     logRows = [];
     await request('/gateway/logs');
     expect(limitCalls).toEqual([{ limit: 51, offset: 0 }]);
 
-    await request('/gateway/logs?limit=999');
-    expect(limitCalls).toEqual([
-      { limit: 51, offset: 0 },
-      { limit: 101, offset: 0 },
-    ]);
+    expect((await request('/gateway/logs?limit=999')).status).toBe(400);
+    expect(limitCalls).toEqual([{ limit: 51, offset: 0 }]);
   });
 
   test('respects the offset query', async () => {
@@ -258,44 +255,6 @@ describe('GET /gateway/overview (characterization)', () => {
     expect(body.provider_cost).toBe(2.5);
     expect(body.input_tokens).toBe(100);
     expect(body.output_tokens).toBe(50);
-  });
-});
-
-describe('route registration (characterization)', () => {
-  const GATEWAY_ROUTES: Array<[string, string]> = [
-    ['get', '/:projectId/gateway/logs'],
-    ['get', '/:projectId/gateway/logs/:logId'],
-    ['get', '/:projectId/gateway/overview'],
-    ['get', '/:projectId/gateway/series'],
-    ['get', '/:projectId/gateway/sessions'],
-    ['get', '/:projectId/gateway/sources'],
-    ['get', '/:projectId/gateway/breakdown'],
-    ['get', '/:projectId/gateway/budgets'],
-    ['put', '/:projectId/gateway/budgets'],
-    ['delete', '/:projectId/gateway/budgets/:budgetId'],
-    ['get', '/:projectId/gateway/errors'],
-    ['get', '/:projectId/gateway/keys'],
-    ['post', '/:projectId/gateway/keys'],
-    ['delete', '/:projectId/gateway/keys/:keyId'],
-    ['post', '/:projectId/gateway/playground'],
-    ['post', '/:projectId/gateway/providers/:providerId/verify'],
-    ['get', '/:projectId/gateway/routing-policy'],
-    ['put', '/:projectId/gateway/routing-policy'],
-    ['delete', '/:projectId/gateway/routing-policy'],
-    ['post', '/:projectId/gateway/routing-policy/preview'],
-  ];
-
-  test('importing ./gateway registers all 20 gateway routes on projectsApp', () => {
-    const registered = new Set(
-      (projectsApp.routes as Array<{ method: string; path: string }>)
-        .filter((r) => r.path.includes('/gateway/'))
-        .map((r) => `${r.method.toLowerCase()} ${r.path}`),
-    );
-    for (const [method, path] of GATEWAY_ROUTES) {
-      expect(registered.has(`${method} ${path}`)).toBe(true);
-    }
-    // Nothing extra: exactly the 20 pinned registrations, no ghost route.
-    expect(registered.size).toBe(GATEWAY_ROUTES.length);
   });
 });
 

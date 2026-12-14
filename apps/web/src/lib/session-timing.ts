@@ -4,7 +4,7 @@
  * Measures the wall-clock a user actually feels: from clicking "New session"
  * to the chat being usable. The session-create flow spans a route push and
  * several independent readiness gates (sandbox row → active → server switch →
- * runtime healthy → opencode session → chat mounted), each on its own poll —
+ * runtime healthy → runtime session → chat mounted), each on its own poll —
  * so dead time hides between them. This records a monotonic mark at every gate
  * and prints a grouped breakdown, alongside the backend (host) timeline that
  * rides in the sandbox row metadata.
@@ -22,7 +22,6 @@ interface SessionTiming {
 }
 
 const timings = new Map<string, SessionTiming>();
-let pendingClickAt: number | null = null;
 
 function enabled(): boolean {
   if (typeof window === 'undefined') return false;
@@ -31,22 +30,6 @@ function enabled(): boolean {
     return window.localStorage.getItem('kortix_session_timing') === '1';
   } catch {
     return false;
-  }
-}
-
-/** Call the instant the user clicks "New session" (before the id is known). */
-export function markSessionClick(): void {
-  if (!enabled()) return;
-  pendingClickAt = performance.now();
-}
-
-/** Start a timeline for a session, backdating to the click if we have it. */
-export function beginSessionTiming(sessionId: string): void {
-  if (!enabled()) return;
-  const start = pendingClickAt ?? performance.now();
-  pendingClickAt = null;
-  if (!timings.has(sessionId)) {
-    timings.set(sessionId, { start, entries: [], finished: false });
   }
 }
 

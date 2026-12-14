@@ -16,7 +16,7 @@ function render(input: {
 } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   if (input.session) client.setQueryData(qk.project.session('project', 'session'), { session_id: 'session', ...input.session });
-  client.setQueryData(['provider-pool-project', 'project'], { project: { account_id: 'account' } });
+  client.setQueryData(qk.project.summary('project'), { account_id: 'account' });
   client.setQueryData(['account-secret-resources', 'account', 'project'], { secrets: input.resources ?? [] });
   const listKey = ['session-provider-secret-pools', 'project', 'session'];
   const singleKey = ['session-provider-secret-pool', 'project', 'session', 'anthropic'];
@@ -46,7 +46,7 @@ const key = (id: string) => ({ secret_id: id, provider_id: 'anthropic', consumer
 
 test('an empty configured pool remains recoverable after every resource is deleted', () => {
   const html = render();
-  expect(html).toContain('Reset to project default');
+  expect(html).toContain('Reset to workspace default');
   expect(html).toContain('This provider is disabled for this session.');
 });
 
@@ -59,7 +59,7 @@ test('failed pool reads show recovery instead of an editable default', () => {
 
 test('pre-create selection retains a provider whose grant disappeared', () => {
   const html = render({ selection: { anthropic: ['removed'] } });
-  expect(html).toContain('Reset to project default');
+  expect(html).toContain('Reset to workspace default');
   expect(html).toContain('1 selected key is unavailable');
 });
 
@@ -70,19 +70,25 @@ test('the selection limit is visible before the API rejects an eleventh key', ()
   expect(html).toMatch(/data-state="unchecked"[^>]*disabled/);
 });
 
+test('a paused key says so in the session picker, so the person knows the gateway skips it', () => {
+  const html = render({ resources: [{ ...key('Paused key'), paused_at: '2026-12-03T01:00:00.000Z' }, key('Working key')] });
+  expect(html).toMatch(/Paused key<\/span><span[^>]*>Paused<\/span>/);
+  expect(html).not.toMatch(/Working key<\/span><span[^>]*>Paused/);
+});
+
 test('read-only viewers can switch providers while selection controls stay locked', () => {
   const html = render({ resources: [key('Primary'), { ...key('Other'), provider_id: 'openai' }], canEdit: false });
   const select = html.match(/<button[^>]*role="combobox"[^>]*>/)?.[0];
   expect(select).toBeDefined();
   expect(select).not.toContain('disabled=');
   expect(html).toMatch(/role="checkbox"[^>]*disabled/);
-  expect(html).toContain('Only the session owner or a project manager');
-  expect(html).not.toContain('Reset to project default');
+  expect(html).toContain('Only the session owner or a workspace manager');
+  expect(html).not.toContain('Reset to workspace default');
 });
 
 test('saving prevents navigation away from the pending selection', () => {
   const html = render({ resources: [key('Primary')], saving: true });
-  expect(html).not.toContain('href="/projects/project/customize/models"');
+  expect(html).not.toContain('href="/workspaces/project/admin/models"');
   expect(html).toMatch(/<button[^>]*disabled[^>]*>Manage provider keys<\/button>/);
 });
 
@@ -110,7 +116,7 @@ describe('a session offers only keys it can use when it runs', () => {
     const html = render({ resources: [team, mine], session: { visibility: 'project', created_by: 'me' } });
     expect(html).toContain('Team key');
     expect(html).not.toContain('My key');
-    expect(html).toContain('This session is shared with the project, so only keys shared with the whole project work here.');
+    expect(html).toContain('This session is shared with the workspace, so only keys shared with the whole workspace work here.');
   });
 
   test('a private session offers its creator`s own keys too, without the note', () => {
@@ -151,7 +157,7 @@ describe('a session offers only keys it can use when it runs', () => {
   test('a shared session never promises the person`s own ChatGPT connection', () => {
     const chatgpt = { ...team, provider_id: 'codex', label: 'Team ChatGPT' };
     const shared = render({ resources: [chatgpt], session: { visibility: 'project', created_by: 'me' }, providerId: 'codex' });
-    expect(shared).toContain('Using the project default');
+    expect(shared).toContain('Using the workspace default');
     expect(shared).not.toContain('Using your default ChatGPT connection');
     const own = render({ resources: [chatgpt], session: { visibility: 'private', created_by: 'me' }, providerId: 'codex' });
     expect(own).toContain('Using your default ChatGPT connection');

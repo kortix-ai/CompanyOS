@@ -93,6 +93,38 @@ export class CircuitBreakers {
     this.opts = { ...DEFAULT_BREAKER_OPTIONS, ...opts };
   }
 
+  /** The breakers' clock; pass its reading to `success()` as `admittedAt`. */
+  now(): number {
+    return this.opts.now();
+  }
+
+  attempt(descriptor: UpstreamDescriptor, model: string) {
+    const key = breakerKey(descriptor, model);
+    const admitted = this.allow(key);
+    // Every attempt reports exactly one outcome to its circuit: success,
+    // failure, or release (no verdict). A half-open probe that ends with no
+    // verdict would otherwise refuse every later caller. Only an admitted
+    // attempt can hold the probe, so only it releases one.
+    const admittedAt = this.now();
+    let reported = false;
+    return {
+      admitted,
+      success: () => { this.success(key, admittedAt); reported = true; },
+      failure: (status: number | undefined) => {
+        if (!tripsBreaker(status)) return;
+        const state = this.failure(key, {
+          provider: descriptor.provider,
+          model: descriptor.resolvedModel ?? model,
+          reason: status === undefined ? 'network_error' : String(status),
+          publicListing: descriptor.billingMode !== 'none',
+        });
+        reported = true;
+        return state;
+      },
+      release: () => { if (!reported && admitted) this.release(key); },
+    };
+  }
+
   /**
    * Whether this attempt may reach the upstream now. An open circuit whose
    * cooldown has passed lets exactly one caller through as the probe.
@@ -111,9 +143,18 @@ export class CircuitBreakers {
     return false;
   }
 
-  success(key: string): void {
+  /**
+   * The upstream answered 2xx. `admittedAt` is when the request started: a
+   * request admitted before the circuit opened answers about the old
+   * upstream, so its success is recorded but does not close the circuit.
+   */
+  success(key: string, admittedAt: number = this.opts.now()): void {
     const circuit = this.circuits.get(key);
     if (!circuit) return;
+    if (circuit.state === 'open' && admittedAt < circuit.openedAt) {
+      this.record(circuit, false);
+      return;
+    }
     if (circuit.state !== 'closed') {
       circuit.state = 'closed';
       circuit.cooldownMs = this.opts.cooldownMs;
@@ -121,6 +162,18 @@ export class CircuitBreakers {
     }
     circuit.consecutive = 0;
     this.record(circuit, false);
+  }
+
+  /**
+   * The attempt ended with no verdict on the upstream: the client aborted, the
+   * upstream refused the request itself (400, 401, 403, 404, 413, 422), or the
+   * attempt threw before it reached the upstream. A probe in that state is
+   * released, so the next caller probes. Every attempt that `allow()` admitted
+   * ends in exactly one of `success`, `failure` or `release`.
+   */
+  release(key: string): void {
+    const circuit = this.circuits.get(key);
+    if (circuit?.state === 'half_open') circuit.probing = false;
   }
 
   failure(key: string, meta: { provider: string; model: string; reason: string; publicListing: boolean }): CircuitState {

@@ -5,6 +5,7 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import * as triggers from '../lib/config-convergence-triggers';
 import { commitMultipleFilesToBranch } from './branches';
 import {
   classifyGitError,
@@ -144,7 +145,7 @@ async function makeFixture(): Promise<{
   await git(['init', '--initial-branch=main', seed]);
   await git(['-C', seed, 'config', 'user.name', 'Kortix Test']);
   await git(['-C', seed, 'config', 'user.email', 'test@kortix.invalid']);
-  await writeFile(join(seed, 'kortix.yaml'), 'kortix_version: 2\nconnectors: []\n');
+  await writeFile(join(seed, 'kortix.yaml'), 'connectors: []\n');
   await git(['-C', seed, 'add', 'kortix.yaml']);
   await git(['-C', seed, 'commit', '-m', 'seed manifest']);
   await git(['init', '--bare', remote]);
@@ -202,14 +203,14 @@ describe('commit push — transient retry', () => {
         files: [
           {
             path: 'kortix.yaml',
-            content: 'kortix_version: 2\nconnectors:\n  - slug: retry\n    provider: http\n',
+            content: 'connectors:\n  - slug: retry\n    provider: http\n',
           },
         ],
         message: 'add connector retry',
         expectedFileRevision: {
           path: 'kortix.yaml',
           sha: revision,
-          candidatePaths: ['kortix.yaml', 'kortix.yml', 'kortix.toml'],
+          candidatePaths: ['kortix.yaml', 'kortix.yml'],
         },
       });
 
@@ -239,12 +240,12 @@ describe('commit push — transient retry', () => {
 
       await expect(
         commitMultipleFilesToBranch(project, {
-          files: [{ path: 'kortix.yaml', content: 'kortix_version: 2\nconnectors: []\n' }],
+          files: [{ path: 'kortix.yaml', content: 'connectors: []\n' }],
           message: 'permanent failure',
           expectedFileRevision: {
             path: 'kortix.yaml',
             sha: revision,
-            candidatePaths: ['kortix.yaml', 'kortix.yml', 'kortix.toml'],
+            candidatePaths: ['kortix.yaml', 'kortix.yml'],
           },
         }),
       ).rejects.toThrow(/Authentication failed/);
@@ -254,6 +255,36 @@ describe('commit push — transient retry', () => {
         .then((text) => text.trim().split('\n').length);
       expect(attempts).toBe(1);
     } finally {
+      if (previousCacheDir === undefined) delete process.env.KORTIX_GIT_CACHE_DIR;
+      else process.env.KORTIX_GIT_CACHE_DIR = previousCacheDir;
+    }
+  });
+
+  test('a push that landed but reported a transient failure still announces the moved branch', async () => {
+    const { remote, project } = await makeFixture();
+    const previousCacheDir = process.env.KORTIX_GIT_CACHE_DIR;
+    const notify = spyOn(triggers, 'notifyBaseBranchMoved').mockImplementation(() => {});
+
+    try {
+      const repoPath = await refreshMirror(project, true);
+      // Every attempt delivers the commit, then fails like GitHub's RPC 404.
+      await installPrePushHook(
+        repoPath,
+        `#!/bin/sh\nwhile read _ sha ref _; do git --git-dir="${repoPath}" push --no-verify origin "$sha:$ref" >/dev/null 2>&1; done\necho "error: RPC failed; HTTP 404 curl 22 The requested URL returned error: 404" >&2\nexit 1\n`,
+      );
+      const revision = await git(['--git-dir', remote, 'rev-parse', 'refs/heads/main:kortix.yaml']);
+
+      const result = await commitMultipleFilesToBranch(project, {
+        files: [{ path: 'kortix.yaml', content: 'connectors:\n  - slug: landed\n    provider: http\n' }],
+        message: 'add connector landed',
+        expectedFileRevision: { path: 'kortix.yaml', sha: revision, candidatePaths: ['kortix.yaml', 'kortix.yml'] },
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(await git(['--git-dir', remote, 'rev-parse', 'refs/heads/main'])).toBe(result.commitSha);
+      expect(notify).toHaveBeenCalledWith(project.projectId, 'main', 'api-write');
+    } finally {
+      notify.mockRestore();
       if (previousCacheDir === undefined) delete process.env.KORTIX_GIT_CACHE_DIR;
       else process.env.KORTIX_GIT_CACHE_DIR = previousCacheDir;
     }

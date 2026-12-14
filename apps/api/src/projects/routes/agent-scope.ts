@@ -1,54 +1,73 @@
 // Agent-scope CRUD — the dashboard surface for the inheritance PYRAMID's first
 // step: bind specific secrets, connectors and Kortix Apps to a specific agent.
-// Writes the `[[agents]].env` / `.connectors` / `.apps` allowlists straight into
-// the manifest (same git round-trip the connector/policy editors use), so a
+// Writes the `agents.<name>.secrets` / `.connectors` / `.apps` allowlists straight
+// into the manifest (same git round-trip the connector/policy editors use), so a
 // non-technical admin never hand-edits config. The agent's declared scope is what members assigned
 // to it (Members → Resource access) inherit.
-//
-// NOTE: `applyAgentScope` (agents.ts) operates on the `[[agents]]` array shape
-// — a legacy v1 kortix.toml manifest. A v2 kortix.yaml's `agents:` map isn't
-// an array, so `manifest.raw.agents` here reads as `[]` and this route 404s
-// with "agent not found" for v2 projects (see below).
 //
 // Manager-gated: an agent's scope decides what flows to everyone who inherits
 // it, so it's a governance control, not an editor convenience.
 //
-// `kortix_permissions` is intentionally NOT editable here — granting Kortix permissions
-// is a sharper escalation; it stays a manifest change.
+// `kortix_permissions` is not editable through /scope: granting Kortix
+// permissions is the sharper escalation. The one-item route below adds one
+// only for a writer who holds that permission.
 //
 // Second route in this file: POST /:projectId/secrets/:identifier/grant, the
 // single-secret widening the secrets page calls. Same authz and manifest
 // round-trip; see its own comment for why it is not just a /scope call.
 
 import { createRoute, z } from '@hono/zod-openapi';
+import type { Context } from 'hono';
+import { HUMAN_ONLY_ACTIONS } from '../../iam/agent-principal';
+import type { AppEnv } from '../../types';
 import { projectSecrets } from '@kortix/db';
 import { GrantSecretToAgentInputSchema, GrantSecretToAgentResultSchema } from '@kortix/api-contract';
 import { and, eq, isNull, or } from 'drizzle-orm';
-import { auth, errors, json } from '../../openapi';
-import { applyAgentScope, extractAgents, grantsByAgent } from '../agents';
+import { auth, boundedIssues, errors, json } from '../../openapi';
+import { extractAgents, grantsByAgent } from '../agents';
+import { builtinAgentWriteRefusal, enabledBuiltinAgentKey, projectBuiltinAgents } from '../lib/my-kortix-agent';
 import { extractConnectors } from '../connectors';
 import { canonicalConnectorAlias } from '../../shared/connector-alias';
-import { policySetNameError } from '@kortix/manifest-schema';
+import { isEveryGrant, policySetNameError } from '@kortix/manifest-schema';
 import {
   applyAgentScopeV2,
   grantSecretToAgentV2,
+  widenAgentGrantV2,
   normalizeRequiredConnectorAliases,
 } from '../lib/agent-config-v2';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
-import { PROJECT_ACTIONS } from '../../iam';
-import { assertNoGrantEscalation, changedPolicySet } from '../../iam/agent-grant-ceiling';
+import { agentConfigNotShared, agentConfigUnread } from '../lib/agent-config-access';
+import { hiddenResourcesForWrite } from '../lib/project-resources';
+import { PROJECT_ACTIONS, authorize } from '../../iam';
+import { actorOf } from '../../iam/actor';
+import { changedPolicySet } from '../../iam/agent-grant-ceiling';
+import { assertNoGrantEscalation } from '../../middleware/agent-grant-ceiling';
 import { isBorrowedSessionPrincipal } from '../../iam/agent-scope';
 import { db } from '../../shared/db';
 import { isValidIdentifier } from '../secrets';
-import { commitManifest, loadManifestForEdit } from '../lib/triggers';
+import { commitManifest, loadManifestForEdit, manifestReadRefusal } from '../lib/triggers';
+import { heldOnDenial, isVolumeVersion } from '../lib/config-save';
+import { rethrowConfigVolumeUnavailable } from '../config-source';
 import { propagateProjectSecretsToActiveSandboxes } from '../lib/sandbox-env-sync';
 import { eagerlyProvisionAgentIdentities, type AgentIdentity } from '../../accounts/iam/custom-roles';
 import { listAgentServiceAccounts } from '../../repositories/service-accounts';
+import { rethrowDatabaseError } from '../../shared/database-errors';
+import { workspaceIdParam } from '../../shared/route-params';
+import { requestConfigWriter } from '../../middleware/config-writer';
+import { HELD_CHANGE_DESCRIPTION } from '../lib/held-change-response';
+import { AGENT_FILE_WRITE_OPERATION_ACTION, agentTreePath } from '../../iam/path-access';
+import { assertConfigWriteGate } from '../lib/config-write-gate';
 
 // `'all'` = every item the launcher can see; a list = an explicit allowlist;
 // `[]` = none. Mirrors the AgentSpec GrantSet.
-const GrantSetSchema = z.union([z.literal('all'), z.array(z.string().min(1).max(200)).max(500)]);
+// `"*"` (kortix.yaml's spelling) is accepted as `all`; the write emits `"*"`.
+const AgentGrantBody = z.object({
+  kind: z.enum(['apps', 'connectors', 'secrets', 'kortix_permissions', 'skills', 'commands', 'extensions', 'tools']),
+  item: z.string().trim().min(1).max(200),
+});
+
+const GrantSetSchema = z.union([z.literal('all'), z.literal('*').transform(() => 'all' as const), z.array(z.string().min(1).max(200)).max(500)]);
 
 const AgentScopeBody = z.object({
   env: GrantSetSchema.optional(),
@@ -84,25 +103,49 @@ function pushGrantChange(projectId: string): void {
   });
 }
 
+/**
+ * True when the caller's agent scope hides `agentName` from a write: an agent IAM closes to the caller that the
+ * head config or `manifest`, the manifest the write applies to, declares (`hiddenResourcesForWrite`).
+ */
+async function agentHiddenFrom(
+  c: Context<AppEnv>,
+  loaded: NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>,
+  projectId: string,
+  agentName: string,
+  manifest: { raw: Record<string, unknown> },
+): Promise<boolean> {
+  const hidden = await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row }, manifest);
+  return hidden?.agent(agentName) ?? false;
+}
+
+/** The 404 body for an agent the manifest does not declare, as `applyAgentScopeV2` words it. */
+function agentNotFoundBody(manifest: { path?: string | null }, agentName: string) {
+  return { error: `No agent "${agentName}" declared in ${manifest.path || 'kortix.yaml'}`, code: 'agent_not_found' as const };
+}
+
 export function registerAgentScopeRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'put',
-      path: '/{projectId}/agents/{agentName}/scope',
+      path: '/{workspaceId}/agents/{agentName}/scope',
+      operationId: 'agents.scope.set',
+      'x-kortix-action': AGENT_FILE_WRITE_OPERATION_ACTION,
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Set which secrets and connectors an agent may use',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string(), agentName: z.string() }),
+        params: z.object({ workspaceId: z.string(), agentName: z.string() }),
         body: { content: { 'application/json': { schema: AgentScopeBody } } },
       },
       responses: {
         200: json(z.any(), 'Updated agent scope'),
-        ...errors(400, 403, 404, 409, 502),
+        202: json(z.any(), `${HELD_CHANGE_DESCRIPTION}. The body: \`held\`, \`change_request\` and \`message\`.`),
+        ...errors(400, 403, 404, 409, 422, 502, 503),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const agentName = c.req.param('agentName');
       // Floor 'read' (membership); the real gate is project.agent.write below.
       // Scoping an agent edits its `[[agents]]` manifest entry (binding its
@@ -111,27 +154,22 @@ export function registerAgentScopeRoutes(): void {
       // 'manage' → project.write, so unchecking agent.write did nothing here.
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      await assertProjectCapability(
-        c,
-        loaded.userId,
-        loaded.row.accountId,
-        projectId,
-        PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
-      );
+      // With `path_access` on: read on the agent's file; the save decides (config-write-gate.ts).
+      await assertConfigWriteGate(c, loaded, 'agent', () => [agentTreePath(agentName)]);
 
       const parsed = AgentScopeBody.safeParse(await c.req.json().catch(() => null));
       if (!parsed.success) return c.json({ error: 'Invalid body', code: 'invalid_body' }, 400);
       const { env, connectors, connectors_required, connectors_personal, apps, policy_sets } = parsed.data;
+      let writer = requestConfigWriter(c, loaded.row.accountId);
       if (policy_sets !== undefined) {
         // Choosing a set changes which rules gate the agent's calls: the same
         // trust as editing the rules (`resolveAdmin` on the connector routes).
-        await assertProjectCapability(
-          c,
-          loaded.userId,
-          loaded.row.accountId,
-          projectId,
-          PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
-        );
+        // On the config volume an agent this refuses is held for a person, as
+        // the write path's own check 3 holds it (`heldOnDenial`); a person
+        // keeps the 403.
+        ({ writer } = await heldOnDenial(writer, loaded.row, () =>
+          assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE),
+        ));
         for (const [slug, name] of Object.entries(policy_sets)) {
           const problem = name === null || name === 'base' ? null : policySetNameError(name);
           if (problem) return c.json({ error: `policy_sets.${slug}: ${problem}`, code: 'invalid_policy_set_name' }, 400);
@@ -163,26 +201,33 @@ export function registerAgentScopeRoutes(): void {
 
       let manifest;
       try {
-        manifest = await loadManifestForEdit(loaded.row);
+        // Through the open held change of the writer's session, when it has one: its next edit carries both.
+        manifest = await loadManifestForEdit(loaded.row, undefined, { heldFor: writer });
       } catch (e) {
+        rethrowDatabaseError(e);
+        rethrowConfigVolumeUnavailable(e);
+        const readRefused = manifestReadRefusal(e);
+        if (readRefused) return c.json(readRefused.body, readRefused.status);
         return c.json(
           { error: (e as Error).message || 'failed to read manifest', code: 'manifest_read' },
           400,
         );
       }
-      // Read before the edit below mutates `manifest.raw` (v1 in place).
+      const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
+      if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
+      // A declared agent outside the caller's agent scope is not read or written: it answers as an undeclared one.
+      if (await agentHiddenFrom(c, loaded, projectId, agentName, manifest)) return c.json(agentNotFoundBody(manifest, agentName), 404);
+      if (await agentConfigUnread({ actor: loaded.actor, projectId, row: loaded.row }, agentName, manifest)) return c.json(agentConfigNotShared(agentName), 403);
+      // Read before the edit below replaces `manifest.raw`.
       const grantsBefore = grantsByAgent(extractAgents(manifest));
 
       // The agent must already be declared — this route SCOPES an existing agent,
-      // it doesn't create the roster entry (that's the fuller /config editor). v1
-      // stores agents as a `[[agents]]` array; v2 (kortix.yaml) as an `agents:`
-      // map. The v1-only path treated a v2 map as an empty array, so EVERY scope
-      // edit on a YAML project 404'd "agent not found" — branch on the schema.
+      // it doesn't create the roster entry (that's the fuller /config editor).
       // Every set this request assigns must exist on a connector the agent is
       // granted after this edit. Checked before the edit: the schema check in
       // applyAgentScopeV2 would report an unknown set as a generic
       // invalid_scope.
-      if (manifest.schemaVersion >= 2 && policy_sets !== undefined) {
+      if (policy_sets !== undefined) {
         const agents = manifest.raw.agents;
         const block =
           agents && typeof agents === 'object' && !Array.isArray(agents) && Object.hasOwn(agents, agentName)
@@ -194,51 +239,19 @@ export function registerAgentScopeRoutes(): void {
           if (refusal) return c.json(refusal, 400);
         }
       }
-      if (manifest.schemaVersion >= 2) {
-        const applied = applyAgentScopeV2(manifest, agentName, {
-          env,
-          connectors,
-          connectorsRequired,
-          apps,
-          policySets: policy_sets,
-        });
-        if (!applied.ok) {
-          return applied.notFound
-            ? c.json({ error: applied.error, code: 'agent_not_found' }, 404)
-            : c.json({ error: applied.error, code: 'invalid_scope', issues: applied.issues }, 400);
-        }
-        manifest.raw = applied.raw;
-      } else {
-        const current = Array.isArray(manifest.raw.agents)
-          ? (manifest.raw.agents as Record<string, unknown>[])
-          : [];
-        if (connectorsRequired !== undefined) {
-          return c.json(
-            {
-              error: 'connectors_required requires a v2 (kortix.yaml) manifest',
-              code: 'unsupported_in_v1',
-            },
-            400,
-          );
-        }
-        // v1 `[[agents]]` has no `apps` key — `applyAgentScope` would drop it
-        // silently and answer 200 with a grant that was never written.
-        if (apps !== undefined) {
-          return c.json(
-            { error: 'apps requires a v2 (kortix.yaml) manifest', code: 'unsupported_in_v1' },
-            400,
-          );
-        }
-        if (policy_sets !== undefined) {
-          return c.json(
-            { error: 'policy_sets requires a v2 (kortix.yaml) manifest', code: 'unsupported_in_v1' },
-            400,
-          );
-        }
-        const applied = applyAgentScope(current, agentName, { env, connectors }, manifest.path);
-        if (!applied.ok) return c.json({ error: applied.error, code: 'agent_not_found' }, 404);
-        manifest.raw.agents = applied.agents;
+      const applied = applyAgentScopeV2(manifest, agentName, {
+        env,
+        connectors,
+        connectorsRequired,
+        apps,
+        policySets: policy_sets,
+      });
+      if (!applied.ok) {
+        return applied.notFound
+          ? c.json({ error: applied.error, code: 'agent_not_found' }, 404)
+          : c.json({ error: applied.error, code: 'invalid_scope', ...boundedIssues(applied.issues) }, 400);
       }
+      manifest.raw = applied.raw;
 
       // Shape-validate through the real parser before committing — a malformed
       // grant set is a clean 400, never a broken manifest.
@@ -246,9 +259,15 @@ export function registerAgentScopeRoutes(): void {
       const problem = check.errors.find((e) => e.name === agentName);
       if (problem) return c.json({ error: problem.error, code: 'invalid_scope' }, 400);
       const grantsAfter = grantsByAgent(check);
+      // The two checks below run here on git. On the config volume the write
+      // path runs each for every writer (check 3: a policy set change needs
+      // `project.connector.write`; check 4: the grant ceiling), with the same
+      // 403 for a person, and holds an agent's change that fails one for a
+      // person (202, Config Volume Plan P4.4).
+      const checkedByStore = isVolumeVersion(manifest.commit);
       // Any change to the agent's sets is a rule edit, whatever key carried it.
       const grantAfter = grantsAfter.get(agentName);
-      if (policy_sets === undefined && grantAfter && changedPolicySet(grantsBefore.get(agentName), grantAfter) !== null) {
+      if (!checkedByStore && policy_sets === undefined && grantAfter && changedPolicySet(grantsBefore.get(agentName), grantAfter) !== null) {
         await assertProjectCapability(
           c,
           loaded.userId,
@@ -258,15 +277,16 @@ export function registerAgentScopeRoutes(): void {
         );
       }
       // An agent grants only what it holds (iam/agent-grant-ceiling.ts).
-      await assertNoGrantEscalation(c, projectId, grantsBefore, grantsAfter);
+      if (!checkedByStore) await assertNoGrantEscalation(c, projectId, grantsBefore, grantsAfter);
 
       const committed = await commitManifest(
         loaded.row,
         manifest,
         `chore: scope agent ${agentName} (secrets/connectors/apps/policy sets)`,
+        writer,
       );
       if ('error' in committed) {
-        return c.json({ error: committed.error }, committed.status as 400 | 409 | 502);
+        return c.json(committed.body ?? { error: committed.error }, committed.status as 400 | 404 | 409 | 422 | 502 | 503);
       }
       // Pushed now for a person and a governed agent. A session that borrows a
       // human's authority may not force a re-push (POST /secrets/sync refuses it,
@@ -283,6 +303,97 @@ export function registerAgentScopeRoutes(): void {
         connectors_required: spec?.connectorsRequired ?? [],
         policy_sets: { ...(spec?.policySets ?? {}) },
       });
+    },
+  );
+
+  // POST /:projectId/agents/:agentName/grants
+  //
+  // Add ONE item to one of an agent's grant lists: an App, a connector, a
+  // secret, a Kortix permission, a skill, a command, an extension or a tool. The write an approved access request runs
+  // as the person who approves it (../lib/grant-requests.ts), and a direct
+  // "give this agent X" for anyone who may. Only widens. Same gates as /scope:
+  // project.agent.write, the agent file's write gate, the grant ceiling for an
+  // agent writer. A Kortix permission is the sharper grant: the writer must
+  // hold that permission themselves (nobody grants what they lack).
+  projectsApp.openapi(
+    createRoute({
+      method: 'post',
+      path: '/{workspaceId}/agents/{agentName}/grants',
+      operationId: 'agents.grants.add',
+      'x-kortix-action': AGENT_FILE_WRITE_OPERATION_ACTION,
+      'x-kortix-exposure': 'agent',
+      tags: ['projects'],
+      summary: 'Give an agent one App, connector, secret, Kortix permission, skill, command, extension or tool',
+      description:
+        'Adds `item` to the agent\'s `kind` list in its YAML (`apps`, `connectors`, `secrets`, `kortix_permissions`, `skills`, `commands`, `extensions` or `tools`). ' +
+        'An omitted `tools` list already means every tool. A people-only permission is refused (409 `agent_human_only_action`). ' +
+        'A list that is `all` or already holds the item is unchanged (`already_granted: true`). Needs project.agent.write; ' +
+        'a Kortix permission also needs the writer to hold that permission. An agent\'s change may be held for a person (202).',
+      ...auth,
+      request: {
+        params: z.object({ workspaceId: z.string(), agentName: z.string() }),
+        body: { content: { 'application/json': { schema: AgentGrantBody } } },
+      },
+      responses: {
+        200: json(z.object({ ok: z.literal(true), agent: z.string(), kind: z.string(), item: z.string(), already_granted: z.boolean() }), 'Granted'),
+        202: json(z.any(), `${HELD_CHANGE_DESCRIPTION}. The body: \`held\`, \`change_request\` and \`message\`.`),
+        ...errors(400, 403, 404, 409, 422, 502, 503),
+      },
+    }),
+    async (c) => {
+      const projectId = workspaceIdParam(c);
+      const agentName = c.req.param('agentName');
+      const loaded = await loadProjectForUser(c, projectId, 'read');
+      if (!loaded) return c.json({ error: 'Not found' }, 404);
+      await assertConfigWriteGate(c, loaded, 'agent', () => [agentTreePath(agentName)]);
+      const parsed = AgentGrantBody.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) return c.json({ error: 'Invalid body', code: 'invalid_body' }, 400);
+      const { kind } = parsed.data;
+      const item = kind === 'connectors' ? canonicalConnectorAlias(parsed.data.item) : parsed.data.item;
+      if (kind === 'kortix_permissions' && HUMAN_ONLY_ACTIONS.has(item)) {
+        return c.json({ error: `${item} is for people only: no agent holds it. Do it yourself, or hand the person the link.`, code: 'agent_human_only_action', action: item }, 409);
+      }
+      if (kind === 'kortix_permissions') {
+        const own = await authorize(await actorOf(c, loaded.row.accountId), item, { type: 'project', id: projectId });
+        if (!own.allowed) {
+          return c.json({ error: `You do not hold ${item} yourself, so you cannot give it to an agent.`, code: 'grant_exceeds_own_access', action: item }, 403);
+        }
+      }
+      const writer = requestConfigWriter(c, loaded.row.accountId);
+      let manifest;
+      try {
+        manifest = await loadManifestForEdit(loaded.row, undefined, { heldFor: writer });
+      } catch (e) {
+        rethrowDatabaseError(e);
+        rethrowConfigVolumeUnavailable(e);
+        const readRefused = manifestReadRefusal(e);
+        if (readRefused) return c.json(readRefused.body, readRefused.status);
+        return c.json({ error: (e as Error).message || 'failed to read manifest', code: 'manifest_read' }, 400);
+      }
+      const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
+      if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
+      if (await agentHiddenFrom(c, loaded, projectId, agentName, manifest)) return c.json(agentNotFoundBody(manifest, agentName), 404);
+      if (await agentConfigUnread({ actor: loaded.actor, projectId, row: loaded.row }, agentName, manifest)) return c.json(agentConfigNotShared(agentName), 403);
+      const grantsBefore = grantsByAgent(extractAgents(manifest));
+      const applied = widenAgentGrantV2(manifest, agentName, kind, item);
+      if (!applied.ok) {
+        return applied.notFound
+          ? c.json({ error: applied.error, code: 'agent_not_found' }, 404)
+          : c.json({ error: applied.error, code: 'invalid_scope', ...boundedIssues(applied.issues) }, 400);
+      }
+      if (applied.alreadyGranted) return c.json({ ok: true as const, agent: agentName, kind, item, already_granted: true }, 200);
+      manifest.raw = applied.raw;
+      const check = extractAgents(manifest);
+      const problem = check.errors.find((e) => e.name === agentName);
+      if (problem) return c.json({ error: problem.error, code: 'invalid_scope' }, 400);
+      if (!isVolumeVersion(manifest.commit)) await assertNoGrantEscalation(c, projectId, grantsBefore, grantsByAgent(check));
+      const committed = await commitManifest(loaded.row, manifest, `chore: give agent ${agentName} ${kind} ${item}`, writer);
+      // A change held for a person answers 202 with its body here.
+      if ('error' in committed) {
+        return c.json(committed.body ?? { error: committed.error }, committed.status as 202 | 400 | 404 | 409 | 422 | 502 | 503);
+      }
+      if (!isBorrowedSessionPrincipal(c)) pushGrantChange(projectId);
+      return c.json({ ok: true as const, agent: agentName, kind, item, already_granted: false }, 200);
     },
   );
 
@@ -305,21 +416,25 @@ export function registerAgentScopeRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/secrets/{identifier}/grant',
+      path: '/{workspaceId}/secrets/{identifier}/grant',
+      operationId: 'secrets.grant',
+      'x-kortix-action': AGENT_FILE_WRITE_OPERATION_ACTION,
+      'x-kortix-exposure': 'agent',
       tags: ['secrets'],
       summary: 'Grant a secret to an agent',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string(), identifier: z.string() }),
+        params: z.object({ workspaceId: z.string(), identifier: z.string() }),
         body: { content: { 'application/json': { schema: GrantSecretToAgentInputSchema } } },
       },
       responses: {
         200: json(GrantSecretToAgentResultSchema, 'Secret granted to the agent'),
-        ...errors(400, 403, 404, 409, 502),
+        202: json(z.any(), `${HELD_CHANGE_DESCRIPTION}. The body: \`held\`, \`change_request\` and \`message\`.`),
+        ...errors(400, 403, 404, 409, 422, 502, 503),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const identifierParam = c.req.param('identifier')?.trim();
       if (!identifierParam || !isValidIdentifier(identifierParam)) {
         return c.json({ error: 'Invalid secret identifier', code: 'invalid_identifier' }, 400);
@@ -332,13 +447,8 @@ export function registerAgentScopeRoutes(): void {
       // the precise leaf — this writes the agent's `[[agents]]`/`agents:` entry.
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      await assertProjectCapability(
-        c,
-        loaded.userId,
-        loaded.row.accountId,
-        projectId,
-        PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
-      );
+      // With `path_access` on: read on the agent's file; the save decides (config-write-gate.ts).
+      await assertConfigWriteGate(c, loaded, 'agent', () => [agentTreePath(agentName)]);
       // BOTH leaves, because this route straddles two boundaries. Writing the
       // agent entry is `project.agent.write`, but deciding what to write means
       // reading secret metadata, and the secrets list itself is gated on
@@ -354,17 +464,8 @@ export function registerAgentScopeRoutes(): void {
         projectId,
         PROJECT_ACTIONS.PROJECT_SECRET_READ,
       );
-      // Belt over the central agent-grant fold, which is not enough here: that
-      // fold passes an agent session whose grant is NULL (an ungoverned project —
-      // `agentMayPerform(null)` is true), and an ungoverned project is exactly the
-      // case this route serves. A session that borrows a human's authority must
-      // never widen its own secret grant. A governed agent's permissions decide.
-      if (isBorrowedSessionPrincipal(c)) {
-        return c.json(
-          { error: 'Agent sessions cannot grant a secret to an agent', code: 'agent_session_forbidden' },
-          403,
-        );
-      }
+      // No third check: a session that acts for a person gets the person's
+      // answer (their role ∩ the agent's grant), exactly as above.
 
       // Scoped to the rows this caller can actually see (shared, plus their own
       // override) — the same slice `loadSecretViewsForUser` builds the secrets
@@ -401,10 +502,15 @@ export function registerAgentScopeRoutes(): void {
         );
       }
 
+      const writer = requestConfigWriter(c, loaded.row.accountId);
       let manifest;
       try {
-        manifest = await loadManifestForEdit(loaded.row);
+        manifest = await loadManifestForEdit(loaded.row, undefined, { heldFor: writer });
       } catch (e) {
+        rethrowDatabaseError(e);
+        rethrowConfigVolumeUnavailable(e);
+        const readRefused = manifestReadRefusal(e);
+        if (readRefused) return c.json(readRefused.body, readRefused.status);
         return c.json(
           { error: (e as Error).message || 'failed to read manifest', code: 'manifest_read' },
           400,
@@ -424,11 +530,12 @@ export function registerAgentScopeRoutes(): void {
           .where(eq(projectSecrets.projectId, projectId))
       ).map((row) => row.identifier);
 
+      // A declared agent outside the caller's agent scope is not written: the scope route's undeclared-agent answer.
+      if (await agentHiddenFrom(c, loaded, projectId, agentName, manifest)) return c.json(agentNotFoundBody(manifest, agentName), 404);
+      if (await agentConfigUnread({ actor: loaded.actor, projectId, row: loaded.row }, agentName, manifest)) return c.json(agentConfigNotShared(agentName), 403);
       const applied = grantSecretToAgentV2(manifest, agentName, identifier, projectIdentifiers);
       if (!applied.ok) {
-        return applied.unsupportedV1
-          ? c.json({ error: applied.error, code: 'manifest_v1_unsupported' }, 400)
-          : c.json({ error: applied.error, code: 'invalid_grant', issues: applied.issues }, 400);
+        return c.json({ error: applied.error, code: 'invalid_grant', ...boundedIssues(applied.issues) }, 400);
       }
       if (applied.alreadyGranted) {
         return c.json({
@@ -439,22 +546,27 @@ export function registerAgentScopeRoutes(): void {
         });
       }
       // An agent grants only what it holds: a governed agent cannot hand itself
-      // (or another agent) a secret outside its own `secrets:` list.
-      await assertNoGrantEscalation(
-        c,
-        projectId,
-        grantsByAgent(extractAgents(manifest)),
-        grantsByAgent(extractAgents({ ...manifest, raw: applied.raw })),
-      );
+      // (or another agent) a secret outside its own `secrets:` list. Here on
+      // git; on the config volume the write path runs it (check 4) and holds
+      // an agent's escalation for a person (202, Config Volume Plan P4.4).
+      if (!isVolumeVersion(manifest.commit)) {
+        await assertNoGrantEscalation(
+          c,
+          projectId,
+          grantsByAgent(extractAgents(manifest)),
+          grantsByAgent(extractAgents({ ...manifest, raw: applied.raw })),
+        );
+      }
       manifest.raw = applied.raw;
 
       const committed = await commitManifest(
         loaded.row,
         manifest,
         `chore(agents): grant ${identifier} to ${agentName}`,
+        writer,
       );
       if ('error' in committed) {
-        return c.json({ error: committed.error }, committed.status as 400 | 409 | 502);
+        return c.json(committed.body ?? { error: committed.error }, committed.status as 400 | 404 | 409 | 422 | 502 | 503);
       }
       pushGrantChange(projectId);
 
@@ -476,11 +588,14 @@ export function registerAgentScopeRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/agent-identities',
+      path: '/{workspaceId}/agent-identities',
+      operationId: 'agent_identities.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['agents'],
       summary: "List this project's agent identities (service accounts)",
       ...auth,
-      request: { params: z.object({ projectId: z.string() }) },
+      request: { params: z.object({ workspaceId: z.string() }) },
       responses: {
         200: json(
           z.object({
@@ -498,8 +613,8 @@ export function registerAgentScopeRoutes(): void {
         ...errors(404),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       const byKey = new Map<string, AgentIdentity>();
@@ -532,7 +647,7 @@ function policySetAssignmentError(
   granted: unknown,
   requested: Record<string, string | null>,
 ): { error: string; code: string } | null {
-  const grantsAll = granted === 'all' || (Array.isArray(granted) && granted.includes('*'));
+  const grantsAll = isEveryGrant(granted);
   const grantedSlugs = new Set(
     (Array.isArray(granted) ? granted : [])
       .filter((slug): slug is string => typeof slug === 'string')

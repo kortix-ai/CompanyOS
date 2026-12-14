@@ -19,6 +19,7 @@ import {
 import type { SessionLogPage } from "../../core/session-log/source";
 import {
 	EMPTY_SESSION_LOG_STATE,
+	applyLogDelta,
 	applySessionLogEvent,
 	applySessionLogPage,
 	type SessionLogEventInput,
@@ -1311,26 +1312,14 @@ function withoutLoggedSends(s: SyncState, log: SessionLogState): Pick<SyncState,
 	return { messages, parts };
 }
 
-function hasStreamingTextBlock(
-	state: SessionLogState,
-	threadId: string,
-	messageId: string,
-	blockId: string,
-): boolean {
-	const list = state.messages[threadId];
-	if (!list) return false;
-	for (let i = list.length - 1; i >= 0; i--) {
-		const m = list[i]!;
-		if (m.message_id === messageId) {
-			if (m.status !== "streaming") return false;
-			for (let j = m.blocks.length - 1; j >= 0; j--) {
-				const b = m.blocks[j]!;
-				if (b.id === blockId) return b.type === "text" || b.type === "reasoning";
-			}
-			return false;
-		}
-	}
-	return false;
+function sameLogBlock(wire: SessionLogEventInput[]): wire is (SessionLogEventInput & { properties: { delta: string } })[] {
+	const first = wire[0]?.properties as Record<string, unknown> | null;
+	if (!first) return false;
+	return wire.every((frame) => {
+		const p = frame.properties as Record<string, unknown> | null;
+		return frame.type === "log.block.delta" && typeof p?.delta === "string" &&
+			p.thread_id === first.thread_id && p.message_id === first.message_id && p.block_id === first.block_id;
+	});
 }
 
 /**
@@ -1341,78 +1330,34 @@ function hasStreamingTextBlock(
 function applySessionLogFrame(sessionId: string, event: SessionLogEventInput): void {
 	const state = useSyncStore.getState();
 	const current = state.sessionLogs[sessionId] ?? EMPTY_SESSION_LOG_STATE;
-	let next = current;
+	// The stream combines consecutive deltas for one block. Deduplicate their
+	// wire ids in order, then copy the transcript only once for the whole run.
+	const wire = event.type === "log.block.delta" ? (event as { coalesced?: SessionLogEventInput[] }).coalesced : undefined;
 	let delta: { thread_id: string } | undefined;
-	if (event.type === "log.block.delta") {
-		// A coalesced `log.block.delta` (`core/stream/event-attempt.ts`) lists the wire frames it
-		// replaced: each is deduped by its own id before applying, consecutive matching
-		// `(thread_id, message_id, block_id)` runs coalesce into one string, and each run applies once.
-		const wire = (event as { coalesced?: SessionLogEventInput[] }).coalesced ?? [event];
-		let hasRun = false;
-		let runThread = "";
-		let runMessage = "";
-		let runBlock = "";
-		let runDelta = "";
-		const flushRun = () => {
-			if (!hasRun) return;
-			hasRun = false;
-			const applied = applySessionLogEvent(next, {
-				type: "log.block.delta",
-				properties: {
-					thread_id: runThread,
-					message_id: runMessage,
-					block_id: runBlock,
-					delta: runDelta,
-				},
-			});
-			if (applied !== next) {
-				next = applied;
-				delta = { thread_id: runThread };
+	let next = current;
+	if (wire && wire.length > 1 && sameLogBlock(wire)) {
+		next = applyLogDelta(current, wire[0]?.properties, (thread, message, block) => {
+			const key = `${message}:${block}:log`;
+			let text: string | undefined;
+			for (const frame of wire) {
+				if (frame.id && !takeDeltaEventId(thread, key, frame.id)) continue;
+				text = (text ?? "") + frame.properties.delta;
 			}
-			runDelta = "";
-		};
-		for (const frame of wire) {
-			if (frame.type !== "log.block.delta") {
-				flushRun();
-				next = applySessionLogEvent(next, frame);
-				continue;
-			}
-			const p = frame.properties as
-				| { thread_id?: unknown; message_id?: unknown; block_id?: unknown; delta?: unknown }
-				| null
-				| undefined;
-			if (
-				!p ||
-				typeof p.thread_id !== "string" ||
-				typeof p.message_id !== "string" ||
-				typeof p.block_id !== "string" ||
-				typeof p.delta !== "string"
-			) {
-				continue;
-			}
-			if (!hasStreamingTextBlock(next, p.thread_id, p.message_id, p.block_id)) continue;
-			if (frame.id && !takeDeltaEventId(p.thread_id, `${p.message_id}:${p.block_id}:log`, frame.id)) {
-				continue;
-			}
-			if (
-				hasRun &&
-				(p.thread_id !== runThread || p.message_id !== runMessage || p.block_id !== runBlock)
-			) {
-				flushRun();
-			}
-			if (!hasRun) {
-				hasRun = true;
-				runThread = p.thread_id;
-				runMessage = p.message_id;
-				runBlock = p.block_id;
-				runDelta = p.delta;
-			} else {
-				runDelta += p.delta;
-			}
-		}
-		flushRun();
+			delta = { thread_id: thread };
+			return text;
+		});
 	} else {
-		next = applySessionLogEvent(current, event);
+		// Single frames and any non-uniform input retain per-frame semantics.
+		for (const frame of wire ?? [event]) {
+			const applied = applySessionLogEvent(next, frame);
+			if (applied === next) continue;
+			if (frame.type === "log.block.delta") {
+				const p = frame.properties as { thread_id: string; message_id: string; block_id: string };
+				if (frame.id && !takeDeltaEventId(p.thread_id, `${p.message_id}:${p.block_id}:log`, frame.id)) continue;
+				delta = p;
+			}
+			next = applied;
+		}
 	}
 	if (next === current) return;
 	useSyncStore.setState((s) => {

@@ -240,19 +240,28 @@ export async function filterConfigResourcesForUser(
     const registered = Object.keys((config.manifest?.skills as Record<string, unknown> | undefined) ?? {});
     const kortix = kortixSkillsBesides(registered.map((name) => ({ name }))).map((s) => s.name);
     const usableKortix = new Set(await filterAccessibleObjects(ctx.actor, ctx.projectId, 'skill', kortix));
-    return {
-      ...config,
+    const rootClosed = hidden.file(root);
+    // Every key by name, no spread: a key added to the summary does not compile until it has its rule here.
+    const seen: { [K in keyof Required<ProjectConfigSummary>]: ProjectConfigSummary[K] } = {
+      is_kortix_repo: config.is_kortix_repo,
+      signals: config.signals,
+      agent_discovery: config.agent_discovery,
+      builtin_agents: config.builtin_agents,
+      // Server-side only: `GET detail` leaves it out.
+      legacy_opencode_dir: config.legacy_opencode_dir,
       agents: (config.agents ?? []).filter((a) => !hidden.agent(a.name)).map((a) => (hidden.agentConfig(a.name) ? runnableOnly(a) : a)),
       skills: (config.skills ?? []).filter((s) => usableKortix.has(s.name) || !hidden.skill(skillId(s))),
       commands: (config.commands ?? []).filter((command) => !hidden.entry(entryFile(command.path))),
       default_agent: defaultAgentSeen(config.default_agent, hidden),
       // The merged document holds every imported file's text: none of it goes to a caller some file is closed to.
       manifest: {},
-      // The root manifest is a config file like any other.
-      ...(hidden.file(root)
-        ? { manifest_raw: null, env: { required: [], optional: [] }, manifest_health: manifestHealthWithout('restricted') }
-        : { manifest_health: healthSeen(config, root, hidden) }),
+      // The root manifest is a config file like any other. Only it declares `env` and `spaces`.
+      manifest_raw: rootClosed ? null : config.manifest_raw,
+      env: rootClosed ? { required: [], optional: [] } : config.env,
+      spaces: rootClosed ? config.spaces?.map(spaceNameOnly) : config.spaces,
+      manifest_health: rootClosed ? manifestHealthWithout('restricted') : healthSeen(config, root, hidden),
     };
+    return seen;
   }
   const [agents, skills] = await Promise.all([
     filterAccessibleObjects(ctx.actor, ctx.projectId, 'agent', (config.agents ?? []).map((a) => a.name)),
@@ -275,6 +284,15 @@ export async function filterConfigResourcesForUser(
 function runnableOnly(agent: ProjectConfigSummary['agents'][number]): ProjectConfigSummary['agents'][number] {
   const { scope: _scope, run: _run, ...rest } = agent;
   return { ...rest, path: '' };
+}
+
+/**
+ * A space for a caller who does not read `kortix.yaml`: what the sidebar and
+ * the space's page need to name it. Never its tabs (paths, links, text) or
+ * its header: the page shows the default ones.
+ */
+function spaceNameOnly({ name, label, description, order }: NonNullable<ProjectConfigSummary['spaces']>[number]): NonNullable<ProjectConfigSummary['spaces']>[number] {
+  return { name, label, description, order };
 }
 
 /** The workspace's default agent, or null when its name is hidden from the caller (`ReadScope.agent`). */

@@ -17,7 +17,7 @@
  *   What the server derives from the merged manifest follows the same levels
  *   (AD66): its issues, a broken import's text and the default agent's name.
  *   The grant picker and the secrets list say nothing of what such an agent
- *   is given (AD64).
+ *   is given, and no connector view names its own rule set (AD64).
  * - A workspace switched on later keeps what its roles read: the same person
  *   reads the manifest, the skills and the agent's configuration.
  * - An agent's session reads what its own agent can do and, without the edit
@@ -40,6 +40,7 @@ const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 const { loadProjectRow } = await import('../projects/surface');
 const { seedPathAccess } = await import('../projects/path-access-seed');
+const { syncProjectConnectors } = await import('../connectors/sync');
 const { eq, sql } = await import('drizzle-orm');
 const { configVolumes, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
@@ -263,6 +264,68 @@ describe('a workspace that started closed (AD55)', () => {
     await storeGrant(w, 'config', '/Agents/reader.yaml', { type: 'user', id: person.userId }, 'read');
     expect(await seen(manager)).toEqual({ agents: ['drafter', 'reader'], declares: { reader }, holders: ['reader'], blocked: null });
     expect(await seen(w)).toEqual({ agents: ['drafter', 'reader'], declares: { reader, drafter: { secrets: ['SYNTHETIC_TOKEN'], connectors: [] } }, holders: ['drafter', 'reader'], blocked: null });
+  });
+
+  test("an agent's own rule set (`@<agent>`) is lines of its file: no connector view names it or says its rules, for a disabled agent too; a share of the file opens it", async () => {
+    const own = (name: string, more = '') => FILES[`agents/${name}.yaml`]!.replace('tools: "*"', `tools: "*"${more}\n    policy_sets:\n      ${CRM}:\n        description: Synthetic ${name} set.\n        policies:\n          - match: synthetic_${name}_*\n            action: block`);
+    const { w } = await closedWorkspace({
+      ...FILES,
+      'kortix.yaml': FILES['kortix.yaml']!.replace('    url: http://127.0.0.1:9/mcp\n', '    url: http://127.0.0.1:9/mcp\n    policy_sets:\n      shared:\n        policies: []\n'),
+      'agents/reader.yaml': own('reader'),
+      'agents/drafter.yaml': own('drafter'),
+      'agents/retired.yaml': own('drafter', '\n    enabled: false').replaceAll('drafter', 'retired'),
+    });
+    await syncProjectConnectors(w.projectId, w.accountId);
+    const person = await personWithId(w, { projectRole: 'manager' }, 'sets-manager');
+    const manager = fx.as(w, person.bearer);
+    const seen = async (who: Workspace) => {
+      const [sets, tab, view] = [await access(who, `/connectors/${CRM}/policy-sets`), await access(who, `/connectors/${CRM}/access`), await access(who, '/access')];
+      expect([sets.status, tab.status, view.status]).toEqual([200, 200, 200]);
+      const inView = (view.body.connectors as Array<{ slug: string; policy_sets: string[] }>).find((row) => row.slug === CRM)!.policy_sets;
+      expect(tab.body.policy_sets).toEqual(inView);
+      const listed = (sets.body.sets as Array<{ name: string }>).map((set) => set.name).sort();
+      expect(inView).toEqual(listed);
+      return { listed, text: JSON.stringify([sets.body, tab.body, view.body]) };
+    };
+    const rules = async (who: Workspace, agent: string) => {
+      const r = await access(who, `/connectors/${CRM}/policies?policy_set=@${agent}`);
+      return [r.status, (r.body.policies as Array<{ match: string }> | undefined)?.map((rule) => rule.match) ?? r.body.code];
+    };
+    const closed = await seen(manager);
+    expect(closed.listed).toEqual(['shared']);
+    expect(closed.text).not.toMatch(/drafter|reader|retired/);
+    // `reader` and `drafter` name who may run them: to this manager they do not exist. `retired` names nobody.
+    expect([await rules(manager, 'reader'), await rules(manager, 'drafter'), await rules(manager, 'retired')]).toEqual([[404, 'agent_not_found'], [404, 'agent_not_found'], [403, 'agent_config_not_shared']]);
+
+    await storeGrant(w, 'config', '/Agents/reader.yaml', { type: 'user', id: person.userId }, 'read');
+    const shared = await seen(manager);
+    expect(shared.listed).toEqual(['@reader', 'shared']);
+    expect(shared.text).not.toMatch(/drafter|retired/);
+    expect(await rules(manager, 'reader')).toEqual([200, ['synthetic_reader_*']]);
+
+    expect((await seen(w)).listed).toEqual(['@drafter', '@reader', '@retired', 'shared']);
+    expect(await rules(w, 'retired')).toEqual([200, ['synthetic_retired_*']]);
+  });
+
+  test("a sync answer names no agent whose own rule set does not apply: whoever edits connectors reads it", async () => {
+    const twice = FILES['agents/drafter.yaml']!.replace('tools: "*"', 'tools: "*"\n    policy_sets:\n      email: { policies: [] }\n      kortix_email: { policies: [] }');
+    const { w, as } = await closedWorkspace({ ...FILES, 'agents/drafter.yaml': twice });
+    const errors = async (who: Workspace) => ((await call(who, 'POST', `/v1/connectors/projects/${w.projectId}/connectors/sync`)).body.errors as Array<{ slug: string; error: string }>).filter((row) => row.slug === 'kortix_email');
+    const [seen] = await errors(as);
+    expect(seen!.error).toContain("An agent's own rule set on this connector does not apply");
+    expect(JSON.stringify(await errors(as))).not.toContain('drafter');
+  });
+
+  test('a space of a closed kortix.yaml keeps its name in the sidebar, without its tabs, for a role that reads no files too; a share of /Config opens them', async () => {
+    const { w, runner, as } = await closedWorkspace({ ...FILES, 'kortix.yaml': `${FILES['kortix.yaml']!}spaces:\n  launch:\n    label: Launch\n    description: Synthetic space.\n    order: 1\n    header: [agents]\n    tabs:\n      - type: link\n        label: Synthetic plan\n        url: https://synthetic.example.test/plan\n      - type: board\n        blocks:\n          - type: text\n            text: Synthetic closed text.\n` });
+    const noFiles = fx.as(w, (await personWithId(w, { actions: READS.filter((action) => action !== 'project.file.read') }, 'spaces-no-files')).bearer);
+    const spaces = async (who: Workspace) => ((await detail(who)).config as unknown as { spaces: Array<Record<string, unknown>> }).spaces;
+    const named = { name: 'launch', label: 'Launch', description: 'Synthetic space.', order: 1 };
+    expect([await spaces(as), await spaces(noFiles)]).toEqual([[named], [named]]);
+    const [whole] = await spaces(w);
+    expect(whole).toMatchObject({ ...named, header: ['agents'], tabs: [{ type: 'link', url: 'https://synthetic.example.test/plan' }, { type: 'board', blocks: [{ type: 'text', text: 'Synthetic closed text.' }] }] });
+    await storeGrant(w, 'config', '/Config', { type: 'user', id: runner.userId }, 'read');
+    expect(await spaces(as)).toEqual([whole!]);
   });
 
   test('a closed agent file that breaks the import: the reader of /Config learns that an import is broken, not which file or its text', async () => {

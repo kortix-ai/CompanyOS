@@ -5,6 +5,7 @@
  */
 import type { Context } from 'hono';
 import { actorOf } from '../iam/actor';
+import { agentOfOwnSet } from './agent-own-rules';
 import { agentConfigNotShared, agentSeenBy, loadProjectRow, unreadAgentConfigs } from '../projects/surface';
 
 /** Whether the caller may not read agent `name`'s file. */
@@ -19,6 +20,12 @@ export const readableRows = <V extends { agents: ReadonlyArray<{ agent: string }
   ...view,
   agents: view.agents.filter((row) => !unread(row.agent)),
 });
+
+/** Whether set `name` is the own set of an agent `unread` names (`@<agent>`): its name, description and rules are lines of that agent's file. */
+export function unreadOwnSet(name: string, unread: UnreadAgent): boolean {
+  const agent = agentOfOwnSet(name);
+  return agent !== null && unread(agent);
+}
 
 /** The body of a 409 `policy_set_in_use` for set `name`, its users the caller may not read counted, not named. */
 export function policySetInUseBody(body: Record<string, unknown>, name: string, unread: UnreadAgent): Record<string, unknown> {

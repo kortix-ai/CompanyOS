@@ -98,6 +98,9 @@ import {
 import type { HttpRouteSpec, NormalizedAction } from './types';
 import { projectsView, updateProjectRows, updateProjectRowsReturning } from '../workspaces/rows';
 
+/** What a sync says of an agent's own rule set that does not apply, with `path_access` on. The workspace's config issues name the agent to who reads its file. */
+const OWN_SET_WITHHELD = "An agent's own rule set on this connector does not apply, and that agent is blocked on it. The workspace's config issues show which agent and why.";
+
 export interface SyncResult {
   synced: number;
   errors: Array<{ slug: string; error: string }>;
@@ -657,7 +660,9 @@ async function syncProjectConnectorsFenced(
   // Each agent's own set, inline in its block (AD41), is stored beside the connector's sets as `@<agent>`.
   if (manifest) {
     const own = extractAgentOwnPolicySets(manifest);
-    errors.push(...own.errors.map((e) => ({ slug: e.slug, error: e.error })));
+    // Whoever edits connectors reads this answer. With `path_access` on, that set is lines of a file they may not read.
+    const named = !resolveFeatureFlag(row.metadata, 'path_access');
+    errors.push(...own.errors.map((e) => ({ slug: e.slug, error: named ? e.error : OWN_SET_WITHHELD })));
     declaredSpecs = withAgentOwnPolicySets(declaredSpecs, own.sets);
   }
   const specs = [...declaredSpecs, ...channelSpecs, ...computerSpecs];

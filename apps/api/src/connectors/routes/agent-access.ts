@@ -19,7 +19,7 @@ import { assertAgentFileManager } from '../http-principal';
 import { manifestAgentGrantsOf } from '../manifest-policies';
 import { isRequestAgentName } from '../request-names';
 import type { ConnectorRouterDeps } from '../router';
-import { readableRows, unreadAgentRefusal, unreadAgentsOf } from '../unread-agents';
+import { readableRows, unreadAgentRefusal, unreadAgentsOf, unreadOwnSet } from '../unread-agents';
 import { OpaqueSchema, ProjectParam, ProjectSlugParam } from './shared';
 
 const AgentParam = z.object({ workspaceId: z.string(), agentName: z.string() });
@@ -53,7 +53,12 @@ async function readableAccessView(c: Context, projectId: string, admin: { accoun
     agentAccessView(projectId, admin.accountId, admin.userId),
     unreadAgentsOf(c, projectId, admin),
   ]);
-  return view && readableRows(view, unread);
+  return (
+    view && {
+      ...readableRows(view, unread),
+      connectors: view.connectors.map((row) => ({ ...row, policy_sets: row.policy_sets.filter((set) => !unreadOwnSet(set, unread)) })),
+    }
+  );
 }
 
 export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRouterDeps): void {

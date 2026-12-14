@@ -25,8 +25,7 @@ import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { agentOfOwnSet, deleteAgentOwnPolicySet, setAgentOwnPolicies, upsertAgentOwnPolicySet } from '../agent-own-rules';
 import { assertAgentFileManager } from '../http-principal';
 import { loadRow } from '../manifest-mutation';
-import { manifestAgentGrantsOf } from '../manifest-policies';
-import { policySetInUseBody, readableRows, unreadAgentRefusal, unreadAgentsOf } from '../unread-agents';
+import { policySetInUseBody, readableRows, unreadAgentRefusal, unreadAgentsOf, unreadOwnSet } from '../unread-agents';
 
 export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: ConnectorRouterDeps): void {
   // ── Admin: re-materialize from kortix.yaml ───────────────────────────────
@@ -445,8 +444,9 @@ async function ownSetOf(
   const gate = await assertAgentFileManager(c, projectId, agent);
   if (!gate) return { refused: { status: 403, body: { error: 'forbidden' } } };
   if (gate.level === 'none') return { refused: { status: 404, body: { error: `No agent "${agent}" in kortix.yaml.`, code: 'agent_not_found' } } };
-  // Its rules are lines of its file: a role that may write agents does not show one that is not shared with the caller.
-  const refused = (await manifestAgentGrantsOf(projectId))?.grants?.has(agent) ? await unreadAgentRefusal(c, projectId, gate, agent) : null;
+  // Its rules are lines of its file: a role that may write agents does not show one that is not shared with the
+  // caller, a disabled agent's included.
+  const refused = await unreadAgentRefusal(c, projectId, gate, agent);
   if (refused) return { refused };
   return { agent, set: agentOwnPolicySetName(agent) };
 }
@@ -494,7 +494,8 @@ function registerConnectorPolicySetRoutes(app: OpenAPIHono, deps: ConnectorRoute
       if (!deps.listConnectorPolicySets) return featureNotSupportedResponse(c, 'connector_policy_sets');
       const [result, unread] = await Promise.all([deps.listConnectorPolicySets(projectId, slug), unreadAgentsOf(c, projectId, admin)]);
       if (!result) return c.json({ error: 'connector not found', code: 'connector_not_found' }, 404);
-      return c.json({ ...result, sets: result.sets.map((set) => ({ ...set, agents: set.agents.filter((agent) => !unread(agent)) })) });
+      const sets = result.sets.filter((set) => !unreadOwnSet(set.name, unread));
+      return c.json({ ...result, sets: sets.map((set) => ({ ...set, agents: set.agents.filter((agent) => !unread(agent)) })) });
     },
   );
 

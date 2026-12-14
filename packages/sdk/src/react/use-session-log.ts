@@ -43,7 +43,10 @@ const withSource = (log: SessionLog, source: 'v1' | 'v2') => {
  */
 function useV1SessionLog(session: SessionMessagesSource, threadId: string | null | undefined, enabled: boolean, options?: SessionMessagesOptions): SessionLog | null {
   const native = enabled ? threadId || session.runtimeSessionId || session.opencodeSessionId || null : null;
-  const rows = useSessionMessages({ ...session, runtimeSessionId: native, opencodeSessionId: null }, options);
+  const rows = useSessionMessages(
+    enabled ? { ...session, runtimeSessionId: native, opencodeSessionId: null } : { projectId: '', sessionId: '', runtimeSessionId: null, opencodeSessionId: null },
+    { throttleMs: enabled ? options?.throttleMs : 0 },
+  );
   return useMemo(() => (native && rows.length ? sessionLogOfV1Rows(session.sessionId, native, rows) : null), [session.sessionId, native, rows]);
 }
 
@@ -149,9 +152,14 @@ export function useSessionLogThread(
     const id = thread.thread_id;
     const owner = resolveSessionCacheOwnerScope('none', `${session.projectId}/${session.sessionId}`);
     if (sessionCacheOwnerScopesConflict(getSessionCacheOwnership(id), owner)) return thread;
-    // Join local v1 rows directly; projecting a log back to v1 can resolve the wrong thread.
-    const rows = state.buildSessionMessages(id, state.messages[id], state.parts);
-    return sessionLogThreadWithV1Rows(log, thread, rows, (messageId) => state.optimisticEchoOf(id, messageId), (fragmentId) => state.isFragment(id, fragmentId));
+    // The v1 rows the log lacks (an optimistic send) show until the log's put replaces them.
+    return sessionLogThreadWithV1Rows(
+      log,
+      thread,
+      state.buildSessionMessages(id, state.messages[id], state.parts),
+      (messageId) => state.optimisticEchoOf(id, messageId),
+      (fragmentId) => state.isFragment(id, fragmentId),
+    );
   };
   // Unpaced: a plain store subscription. Paced: the selector is constant, and the paced
   // value delivers the thread on its own schedule, as `useSessionMessages` paces the v1 rows.

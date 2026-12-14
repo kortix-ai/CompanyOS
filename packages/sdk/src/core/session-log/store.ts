@@ -151,6 +151,13 @@ function applyMessage(state: SessionLogState, p: unknown): SessionLogState {
   return { ...state, messages: without(state, p.message_id), revs: { ...state.revs, [p.message_id]: p.rev } };
 }
 
+// Consecutive text/reasoning edits of the last assistant message preserve
+// grouping. An opaque key lets turn readers share work even if they skipped
+// frames. No list points back to an older snapshot. A put or page creates a
+// new list without a key, as does a delta anywhere else in the thread.
+const tailStreams = new WeakMap<SessionLogMessage[], object>();
+export const tailStreamOf = (messages: SessionLogMessage[]) => tailStreams.get(messages);
+
 /** Resolve a run's text only after finding a live target. A missed target must
  * leave the wire ids available for replay once the message arrives. */
 export function applyLogDelta(
@@ -179,6 +186,9 @@ export function applyLogDelta(
   blocks[index] = { ...block, text: block.text + text };
   const next = list.slice();
   next[at] = { ...message, blocks };
+  if (at === list.length - 1 && message.role === 'assistant' && message.kind === 'turn' && !message.error) {
+    tailStreams.set(next, tailStreams.get(list) ?? {});
+  }
   return { ...state, messages: { ...state.messages, [p.thread_id]: next } };
 }
 

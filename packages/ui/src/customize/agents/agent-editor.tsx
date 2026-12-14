@@ -151,6 +151,16 @@ import {
 
 type Agent = ProjectConfigSummary['agents'][number];
 
+const conjunctionListFormatters = new Map<string, Intl.ListFormat>();
+function getConjunctionListFormat(locale: string): Intl.ListFormat {
+  let formatter = conjunctionListFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.ListFormat(locale, { type: 'conjunction' });
+    conjunctionListFormatters.set(locale, formatter);
+  }
+  return formatter;
+}
+
 export type AgentEditorHost = 'page' | 'dialog';
 export type AgentEditorMode = 'config' | 'bot' | 'read';
 
@@ -525,7 +535,7 @@ export function AgentEditor({
     return rulesDraft && !changed.includes('rules') ? [...changed, 'rules' as const] : changed;
   }, [editor.draft, editor.baseline, rulesDraft]);
   const rowLabel = (row: AgentEditorRow) => t(`nav.rows.${row}`);
-  const changed = new Intl.ListFormat(locale, { type: 'conjunction' }).format(dirtyRows.map(rowLabel));
+  const changed = getConjunctionListFormat(locale).format(dirtyRows.map(rowLabel));
 
   // ── Nav meta: values the editor already holds ──────────────────────────
   const identityActive = bot ? identityKinds(bot, capabilities.available).filter((kind) => identityOn(bot, kind)) : [];
@@ -978,9 +988,10 @@ function AgentEditorNav({
   const navLabel = botWords ? t('botLabel') : t('label');
   const tTabs = useTranslations('agentEditor.tabs');
   const inPage = useInPageNavigate();
+  const rowSet = new Set(rows);
   const groups = AGENT_EDITOR_GROUPS.map((group) => ({
     key: group.key,
-    rows: (group.rows as readonly AgentEditorRow[]).filter((row) => rows.includes(row)),
+    rows: (group.rows as readonly AgentEditorRow[]).filter((row) => rowSet.has(row)),
   })).filter((group) => group.rows.length > 0);
 
   const item = (row: AgentEditorRow, pill: boolean) => {

@@ -2744,9 +2744,6 @@ const catalog = {
     "componentsSessionDiffDialog": {
       "line32JsxTextFileChanges": "File Changes"
     },
-    "componentsSessionSandboxImage": {
-      "line96JsxTextImageUnavailable": "Image unavailable"
-    },
     "featuresSessionComposerTokenProgress": {
       "titleHealthy": "Conversation space",
       "titleWarning": "Getting full",
@@ -2985,11 +2982,6 @@ const catalog = {
       "searchContentsPlaceholder": "Search file contents...",
       "typeToSearchContents": "Type to search file contents...",
       "noMatchingLines": "No matching lines"
-    },
-    "featuresProjectFilesComponentsFileTreeItem": {
-      "line229JsxTextAFileOrFolderWithThatNameAlready": "A file or folder with that name already exists",
-      "line322JsxTextCheckpointHistory": "Checkpoint history",
-      "line352JsxTextCopyPath": "Copy path"
     },
     "featuresProjectFilesComponentsOpenChangeRequestDialog": {
       "line226JsxTextOpenChangeRequest": "Propose changes",

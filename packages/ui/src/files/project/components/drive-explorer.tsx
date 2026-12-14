@@ -56,7 +56,6 @@ import { useFileExplorerSource } from '../explorer-source';
 import { buildGitStatusMap } from '../hooks';
 import {
   forEachLimit,
-  inFlightPaths,
   MAX_UPLOAD_BYTES,
   partitionUploadBatch,
   resolveUploadTarget,
@@ -307,10 +306,29 @@ export function DriveExplorer({
   const [isDragOverPage, setIsDragOverPage] = useState(false);
   // Project-wide, so a batch keeps going (and its tray keeps reporting) after
   // this folder view unmounts. The tray itself is in the project shell.
-  const uploads = useDriveUploads((s) => s.uploads);
+  // Select only the joined in-flight path key so XHR progress `sent` ticks
+  // never re-render the explorer.
+  const inFlightUploadKey = useDriveUploads((s) => {
+    let key = '';
+    for (const u of s.uploads) {
+      if (u.status !== 'queued' && u.status !== 'uploading') continue;
+      const path = u.targetPath ? `${u.targetPath.replace(/\/+$/, '')}/${u.file.name}` : u.file.name;
+      key += key ? `\u0000${path}` : path;
+    }
+    return key;
+  });
   // Cards and rows still on their way up (an upload, or a New file not yet
   // created) show a spinner and defer their preview until the server has them.
-  const uploadingPaths = useMemo(() => inFlightPaths(uploads, pending), [uploads, pending]);
+  const uploadingPaths = useMemo(() => {
+    const paths = new Set<string>();
+    if (inFlightUploadKey) {
+      for (const path of inFlightUploadKey.split('\u0000')) paths.add(path);
+    }
+    for (const p of pending) {
+      if (p.node.type === 'file' && !('seen' in p)) paths.add(p.node.path);
+    }
+    return paths;
+  }, [inFlightUploadKey, pending]);
   const dragPageCounter = useRef(0);
 
   const [createKind, setCreateKind] = useState<DriveCreateKind | null>(null);

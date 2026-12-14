@@ -1034,7 +1034,8 @@ function TextSection({ reads, ids, write, style, each, theme }: SectionCtx) {
                 const model = (typeof src === 'string' ? null : src)?.element(id) ?? deck.element(id);
                 const old = model ? [...model.classList].filter((c) => c.startsWith('ts-')) : [];
                 const add = name ? [`ts-${name}`] : [];
-                return setElementClass(src, id, add, old.filter((c) => !add.includes(c)));
+                const addSet = new Set(add);
+                return setElementClass(src, id, add, old.filter((c) => !addSet.has(c)));
               }),
             'text-style',
           )

@@ -10,7 +10,6 @@
 import {
   getAgentConfig,
   getAgentConnectorAccess,
-  getConnectorAccessView,
   listConnectorAccess,
   setAgentConnectorAccess,
   setAgentScope,
@@ -41,15 +40,6 @@ export function useAgentConnectorAccess(projectId: string, agentName: string) {
 export function useHiddenDefaultConnectors(projectId: string, agentName: string) {
   const cells = useAgentConnectorAccess(projectId, agentName).data?.connectors;
   return useMemo(() => (cells ?? []).filter((cell) => cell.has_hidden_default === true), [cells]);
-}
-
-/** Every connector × every agent, in one request: the Connectors table reads it. */
-export function useConnectorAccessView(projectId: string) {
-  return useQuery({
-    queryKey: [...accessKey(projectId), 'view'],
-    queryFn: () => getConnectorAccessView(projectId),
-    retry: false,
-  });
 }
 
 export function useConnectorAccess(projectId: string, slug: string) {

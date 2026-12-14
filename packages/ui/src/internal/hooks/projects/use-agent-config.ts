@@ -14,7 +14,6 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tansta
 import {
   type AgentConfigBlock,
   type AgentConfigResponse,
-  getAgentCapabilities,
   getAgentConfig,
   getProjectCapabilities,
   updateAgentConfig,
@@ -105,16 +104,6 @@ export function useProjectCapabilities(projectId: string, enabled = true) {
     queryKey: [...qk.project.scope(projectId), 'capabilities'] as const,
     queryFn: () => getProjectCapabilities(projectId),
     enabled: enabled && !!projectId,
-    ...contract('config'),
-  });
-}
-
-/** Every tool, skill and extension the agent can have (`getAgentCapabilities`). The grants stay in the draft. */
-export function useAgentCapabilities(projectId: string, agentName: string, enabled = true) {
-  return useQuery({
-    queryKey: agentCapabilitiesQueryKey(projectId, agentName),
-    queryFn: () => getAgentCapabilities(projectId, agentName),
-    enabled: enabled && !!projectId && !!agentName,
     ...contract('config'),
   });
 }

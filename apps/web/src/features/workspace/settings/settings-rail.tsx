@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useContext, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { memo, useCallback, useContext, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowLeftIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { QueryClientContext } from '@tanstack/react-query';
 import {
@@ -274,6 +274,7 @@ function RailNav({
   organizationCopy,
   chrome,
   onPick,
+  onPrefetchTab,
   className,
   autoFocusSearch = false,
 }: {
@@ -283,6 +284,7 @@ function RailNav({
   organizationCopy: AccountMembershipsCopy;
   chrome: SettingsRailChromeCopy;
   onPick?: () => void;
+  onPrefetchTab?: (tab: SettingsTab) => void;
   className?: string;
   /** Desktop: opening Preferences puts the cursor in the search field, as
    *  Workspace settings does. Not on a phone: the keyboard covers the list. */
@@ -297,7 +299,14 @@ function RailNav({
   );
   const navRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const prefetchTab = usePrefetchSettingsTab();
+  const prefetchTabData = usePrefetchSettingsTab();
+  const prefetchTab = useCallback(
+    (tab: SettingsTab) => {
+      prefetchTabData(tab);
+      onPrefetchTab?.(tab);
+    },
+    [prefetchTabData, onPrefetchTab],
+  );
   const needle = query.trim().toLocaleLowerCase();
 
   const shownGroups = useMemo(
@@ -492,7 +501,7 @@ function IdentityHeader({ identity }: { identity: ProfileIdentity | undefined })
   );
 }
 
-export function SettingsRail({
+export const SettingsRail = memo(function SettingsRail({
   isMobile,
   mobilePane,
   railProps,
@@ -554,4 +563,4 @@ export function SettingsRail({
       <RailNav {...railProps} autoFocusSearch />
     </aside>
   );
-}
+});

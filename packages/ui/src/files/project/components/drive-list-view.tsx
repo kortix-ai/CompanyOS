@@ -1,5 +1,6 @@
 'use client';
 
+import { memo, useCallback, useState } from 'react';
 import { Badge } from '../../../primitives/badge';
 import { Button } from '../../../primitives/button';
 import type { DroppedEntry } from '../drop-tree';
@@ -68,8 +69,8 @@ function ChalkBadge({ label }: { label: string }) {
 }
 interface ListRowProps {
   node: FileNode;
-  onClick: () => void;
-  onDoubleClick?: () => void;
+  onClick: (node: FileNode) => void;
+  onDoubleClick?: (node: FileNode) => void;
   onDownload?: (node: FileNode) => void;
   onRename?: (node: FileNode, newName: string) => void;
   onDelete?: (node: FileNode) => void;
@@ -92,7 +93,7 @@ interface ListRowProps {
   drive?: boolean;
 }
 
-function ListRow({
+const ListRow = memo(function ListRow({
   node,
   onClick,
   onDoubleClick,
@@ -113,6 +114,8 @@ function ListRow({
 }: ListRowProps) {
   const tHardcodedUi = useTranslations('hardcodedUi');
   const tDrives = useTranslations('drives');
+  const [contextOpen, setContextOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const isDir = node.type === 'directory';
   const {
     isDragOver, isDragging, isRenaming, setIsRenaming, renameName, setRenameName,
@@ -145,9 +148,12 @@ function ListRow({
     'featuresProjectFilesComponentsDriveGridView.line402JsxTextCheckpointHistory',
   );
 
+  const open = useCallback(() => onClick(node), [onClick, node]);
+  const openDouble = useCallback(() => onDoubleClick?.(node), [onDoubleClick, node]);
+
   const folderMenuProps = {
     node,
-    onClick,
+    onClick: open,
     onDownload,
     onShare,
     onCopy,
@@ -160,10 +166,10 @@ function ListRow({
     copyPathLabel,
   };
 
-  const { selection, selected, selectMode, onClick: onItemClick } = useItemSelection(node, onClick);
+  const { selection, selected, selectMode, onClick: onItemClick } = useItemSelection(node, open);
   const fileMenuProps = {
     node,
-    onClick,
+    onClick: open,
     onDownload,
     onHistory,
     onShare,
@@ -177,7 +183,7 @@ function ListRow({
   };
 
   return (
-    <ContextMenu>
+    <ContextMenu onOpenChange={setContextOpen}>
       <ContextMenuTrigger asChild>
         <TableRow
           draggable={!isRenaming}
@@ -189,9 +195,9 @@ function ListRow({
           onDrop={handleDrop}
           onClick={isRenaming ? undefined : onItemClick}
           data-drive-item={node.path}
-          onDoubleClick={isRenaming ? undefined : ownClicks(onDoubleClick)}
+          onDoubleClick={isRenaming || !onDoubleClick ? undefined : ownClicks(openDouble)}
           className={cn(
-            'group cursor-pointer select-none',
+            'group cursor-pointer select-none [content-visibility:auto] [contain-intrinsic-size:auto_48px]',
             isCut && 'opacity-60',
             // Copied, cut or selected: the focus border drawn inside the row (a
             // table row takes no border), its soft 15% as the row's fill.
@@ -264,7 +270,7 @@ function ListRow({
           <TableCell>
             {!isRenaming && (
               <div className="flex justify-end">
-                <DropdownMenu>
+                <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
                   <DropdownMenuTrigger asChild>
                     <Button
                       onClick={(e) => e.stopPropagation()}
@@ -276,50 +282,54 @@ function ListRow({
                       <MoreVertical className="text-muted-foreground size-3.5" />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    {isDir ? (
-                      <FolderDriveMenuItems
-                        Item={DropdownMenuItem}
-                        Separator={DropdownMenuSeparator}
-                        {...folderMenuProps}
-                      />
-                    ) : (
-                      <FileDriveMenuItems
-                        Item={DropdownMenuItem}
-                        Separator={DropdownMenuSeparator}
-                        {...fileMenuProps}
-                      />
-                    )}
-                  </DropdownMenuContent>
+                  {menuOpen ? (
+                    <DropdownMenuContent align="end">
+                      {isDir ? (
+                        <FolderDriveMenuItems
+                          Item={DropdownMenuItem}
+                          Separator={DropdownMenuSeparator}
+                          {...folderMenuProps}
+                        />
+                      ) : (
+                        <FileDriveMenuItems
+                          Item={DropdownMenuItem}
+                          Separator={DropdownMenuSeparator}
+                          {...fileMenuProps}
+                        />
+                      )}
+                    </DropdownMenuContent>
+                  ) : null}
                 </DropdownMenu>
               </div>
             )}
           </TableCell>
         </TableRow>
       </ContextMenuTrigger>
-      <ContextMenuContent className="w-48">
-        {selection?.selectionMenu(node, ContextMenuItem, ContextMenuSeparator) ?? (
-        <>
-        <SelectMenuItem selection={selection} node={node} Item={ContextMenuItem} Separator={ContextMenuSeparator} />
-        {isDir ? (
-          <FolderDriveMenuItems
-            Item={ContextMenuItem}
-            Separator={ContextMenuSeparator}
-            {...folderMenuProps}
-          />
-        ) : (
-          <FileDriveMenuItems
-            Item={ContextMenuItem}
-            Separator={ContextMenuSeparator}
-            {...fileMenuProps}
-          />
-        )}
-        </>
-        )}
-      </ContextMenuContent>
+      {contextOpen ? (
+        <ContextMenuContent className="w-48">
+          {selection?.selectionMenu(node, ContextMenuItem, ContextMenuSeparator) ?? (
+          <>
+          <SelectMenuItem selection={selection} node={node} Item={ContextMenuItem} Separator={ContextMenuSeparator} />
+          {isDir ? (
+            <FolderDriveMenuItems
+              Item={ContextMenuItem}
+              Separator={ContextMenuSeparator}
+              {...folderMenuProps}
+            />
+          ) : (
+            <FileDriveMenuItems
+              Item={ContextMenuItem}
+              Separator={ContextMenuSeparator}
+              {...fileMenuProps}
+            />
+          )}
+          </>
+          )}
+        </ContextMenuContent>
+      ) : null}
     </ContextMenu>
   );
-}
+});
 
 interface DriveListViewProps extends DriveListingProps {
   /**
@@ -416,7 +426,7 @@ export function DriveListView(props: DriveListViewProps) {
               key={node.path}
               node={node}
               drive={i < drives.length}
-              onClick={() => onNavigateToDir(node)}
+              onClick={onNavigateToDir}
               onDownload={onDownloadDir}
               onShare={shareOf(node)}
               isDownloadingItem={isDirDownloading(node.path)}
@@ -435,8 +445,8 @@ export function DriveListView(props: DriveListViewProps) {
             <ListRow
               key={node.path}
               node={node}
-              onClick={() => onPreviewFile(node)}
-              onDoubleClick={() => onOpenFile(node)}
+              onClick={onPreviewFile}
+              onDoubleClick={onOpenFile}
               onDownload={onDownload}
               onRename={onRename}
               onDelete={onDelete}

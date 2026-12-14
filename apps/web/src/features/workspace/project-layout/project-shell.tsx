@@ -1,11 +1,11 @@
 'use client';
 
-import { CommandPaletteBoundary } from '@/features/workspace/command-palette-boundary';
+import { CommandPaletteHost } from '@/features/workspace/command-palette-boundary';
 import { DriveUploadTray } from '@kortix/ui/files/project/components/drive-upload-tray';
 import { VoiceCallCard } from '@kortix/ui/session/voice/voice-call-card';
 import { AppPreviewPoolLoader, usePreviewPoolProject } from '@/features/apps/app-preview-pool-loader';
 import { ArtifactFramePreloader } from '@/features/artifacts/artifact-frame-preloader';
-import { previewPoolAllowed } from './preview-pool-route';
+import { isPreviewPoolSurface } from './preview-pool-route';
 import { ProjectShellSidebar } from './project-shell-sidebar';
 import { useTranslations } from '@/i18n/use-translations';
 import { useQuery } from '@tanstack/react-query';
@@ -59,12 +59,6 @@ const DesktopTabStrip = lazy(() =>
   })),
 );
 
-const CommandPalette = lazy(() =>
-  import('@/features/workspace/command-palette').then((mod) => ({
-    default: mod.CommandPalette,
-  })),
-);
-
 const PresentationViewerWrapper = lazy(() =>
   import('@kortix/ui/files/renderers/presentation/presentation-viewer-store').then((mod) => ({
     default: mod.PresentationViewerWrapper,
@@ -88,10 +82,56 @@ function readSidebarOpenCookie(): boolean | undefined {
   return parseSidebarStateCookie(document.cookie);
 }
 
-export function ProjectShell({ projectId, initialSidebarOpen, children }: ProjectShellProps) {
-  const resolvedSidebarOpen = initialSidebarOpen ?? readSidebarOpenCookie();
+/** Isolated sibling so `useSearchParams()` (`?customize=` redirect) does not re-render `ProjectShell` on every route change. */
+function LegacyCustomizeRedirect({
+  projectId,
+  projectAccountId,
+}: {
+  projectId: string;
+  projectAccountId: string | undefined;
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  // The project's owning account, falling back to the app-wide selected one
+  // — the same resolution every account-scoped surface uses. Feeds the
+  // `?customize=` redirect below, which can name an account-scoped section.
+  const shellAccountId = useSettingsAccountId(projectAccountId);
+
+  useEffect(() => {
+    const raw = searchParams.get('customize');
+    if (!raw) return;
+    if (isAccountGraduatedSection(raw) && !shellAccountId) return;
+    const redirect = legacySectionRedirect(projectId, raw, shellAccountId);
+    if (redirect) {
+      router.replace(redirect);
+      return;
+    }
+
+    const next = new URLSearchParams(searchParams.toString());
+    next.delete('customize');
+    const query = next.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
+  }, [projectId, router, searchParams, shellAccountId]);
+
+  return null;
+}
+
+/** Isolated sibling so `useParams()` (`openTab`) does not re-render `ProjectShell` on every route change. */
+function ActiveSessionTabTracker({ projectId }: { projectId: string }) {
+  const params = useParams<{ sessionId?: string }>();
+  const activeSessionId = params?.sessionId ?? null;
+  const openTab = useProjectSessionTabsStore((s) => s.openTab);
+
+  useLayoutEffect(() => {
+    if (activeSessionId) openTab(projectId, activeSessionId);
+  }, [projectId, activeSessionId, openTab]);
+
+  return null;
+}
+
+export function ProjectShell({ projectId, initialSidebarOpen, children }: ProjectShellProps) {
+  const [resolvedSidebarOpen] = useState(() => initialSidebarOpen ?? readSidebarOpenCookie());
+  const router = useRouter();
   const { user, isLoading: authLoading, bootstrapError } = useAuth();
 
   // Warms the config cache for the capability pages; nothing in the shell waits on it.
@@ -113,8 +153,8 @@ export function ProjectShell({ projectId, initialSidebarOpen, children }: Projec
   const projectAccountId = projectRow?.account_id ?? projectDetail?.project?.account_id;
 
   useGatewayCatalogSync(projectId);
-  // Fill every Customize tab's cache on the first idle slot, so opening
-  // Customize renders from memory instead of waiting on the API.
+  // Fill every Customize tab's cache after boot settles (or on Customize intent),
+  // so opening Customize renders from memory without contending with cold load.
   useCustomizePrefetch(projectId);
   // GET needs-input is polled by the session lists (`useSessionNeedsYouCounts`), once per project.
 
@@ -133,60 +173,9 @@ export function ProjectShell({ projectId, initialSidebarOpen, children }: Projec
     writeLastProjectId(user?.id, projectId);
   }, [projectRow, projectRowError, projectRowStale, projectId, user?.id]);
 
-  // The project's owning account, falling back to the app-wide selected one
-  // — the same resolution every account-scoped surface uses. Feeds the
-  // `?customize=` redirect below, which can name an account-scoped section.
-  const shellAccountId = useSettingsAccountId(projectAccountId);
   // An open project brands as ITS account (Enterprise branding), even when the
   // switcher's selected account is another one. Clears on unmount.
   useBrandingScope(projectAccountId);
-
-  useEffect(() => {
-    // Old bookmarks/links carry `?customize=<legacy-section-id>`. Files,
-    // Connectors, Skills, and Commands graduated out of the overlay into
-    // their own pages; every other legacy id resolves through
-    // `legacySectionRedirect` to its `/settings/<tab>` route, which itself
-    // opens the Settings overlay via the store and bounces back here — see
-    // that route's header comment. An unrecognized id just drops the stale
-    // query param.
-    const raw = searchParams.get('customize');
-    if (!raw) return;
-    // Organization, Billing, Usage, Groups, Roles, Identity, Audit log and
-    // API keys resolve to `/accounts/<accountId>`, so they need the id this
-    // shell already holds. Hold the redirect until it resolves rather than
-    // dropping the param — the detail query is in flight for the first few
-    // hundred ms of a cold load, and firing early would silently discard the
-    // destination the link named. Unlike the deep-link routes, this shell has
-    // something to render meanwhile, so waiting costs nothing.
-    if (isAccountGraduatedSection(raw) && !shellAccountId) return;
-    const redirect = legacySectionRedirect(projectId, raw, shellAccountId);
-    if (redirect) {
-      router.replace(redirect);
-      return;
-    }
-
-    const next = new URLSearchParams(searchParams.toString());
-    next.delete('customize');
-    const query = next.toString();
-    // `history.replaceState`, not `router.replace`: this branch only drops a
-    // stale query key the shell already ignores, so there is no server data to
-    // fetch. Dropping a param changes the router cache key, so `router.replace`
-    // would miss the segment cache and run a cold RSC fetch for nothing — on
-    // the component every `/workspaces/*` page mounts. Next patches
-    // `replaceState` and updates its own canonical URL, so `useSearchParams`
-    // still reports the stripped URL. Same mechanism as `openTabAndNavigate` in
-    // `packages/ui/src/internal/stores/tab-store.ts`.
-    //
-    // The path comes from `window.location.pathname`, never a hardcoded
-    // `/workspaces/<id>`. This shell is mounted by
-    // `app/(app)/workspaces/[id]/layout.tsx`, so the effect runs on EVERY route
-    // beneath it, and rewriting the address bar to the project root while
-    // `/workspaces/<id>/files` is still the rendered view desyncs the two: the
-    // sidebar's active-row test stops matching, Back leaves for somewhere the
-    // user never was, and a reload lands on a different screen. Only the query
-    // key is being dropped here — the path must not move.
-    window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
-  }, [projectId, router, searchParams, shellAccountId]);
 
   useEffect(() => {
     try {
@@ -227,15 +216,6 @@ export function ProjectShell({ projectId, initialSidebarOpen, children }: Projec
   }, [projectId, router]);
   useProjectShellShortcuts({ projectId, onNewSession: channels ? openDefaultChannel : handleNewSession });
 
-  const params = useParams<{ sessionId?: string }>();
-  const activeSessionId = params?.sessionId ?? null;
-
-  const openTab = useProjectSessionTabsStore((s) => s.openTab);
-
-  useLayoutEffect(() => {
-    if (activeSessionId) openTab(projectId, activeSessionId);
-  }, [projectId, activeSessionId, openTab]);
-
   if (bootstrapError) return <ProjectPendingScreen />;
 
   if (authLoading || !user) {
@@ -253,6 +233,8 @@ export function ProjectShell({ projectId, initialSidebarOpen, children }: Projec
       accountId={projectAccountId ?? null}
       resolved={!!projectAccountId}
     >
+      <LegacyCustomizeRedirect projectId={projectId} projectAccountId={projectAccountId} />
+      <ActiveSessionTabTracker projectId={projectId} />
       <AppProviders
         showSidebar
         showGlobalUserSettingsModal={false}
@@ -260,9 +242,7 @@ export function ProjectShell({ projectId, initialSidebarOpen, children }: Projec
         sidebarContent={<ProjectShellSidebar projectId={projectId} />}
       >
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          <CommandPaletteBoundary>
-            <CommandPalette />
-          </CommandPaletteBoundary>
+          <CommandPaletteHost />
 
           <ProjectSheelLayout projectId={projectId}>{children}</ProjectSheelLayout>
         </div>
@@ -294,20 +274,17 @@ export function ProjectShell({ projectId, initialSidebarOpen, children }: Projec
 }
 
 /**
- * The background preview pool, started by the first project route that is not
- * a settings page (`previewPoolAllowed`) and kept mounted after that, so a move
- * into settings keeps the warm frames and a move back loads nothing again.
+ * The background preview pool, started only once the user visits `/apps` or
+ * `/artifacts` (`isPreviewPoolSurface`) — never on workspace home or session
+ * boot — and kept mounted after that while inside the same project so warm
+ * frames survive returning from another tab.
  */
 function PreviewPool({ projectId }: { projectId: string }) {
   usePreviewPoolProject(projectId);
-  const allowed = previewPoolAllowed(usePathname());
-  // Started per project. A project switch normally remounts the shell, but
-  // if a shell is ever reused, any project change resets the latch (a
-  // settings page included): the old project's frames are gone
-  // (`usePreviewPoolProject`).
-  const [pool, setPool] = useState({ projectId, started: allowed });
-  if (pool.projectId !== projectId || (allowed && !pool.started)) {
-    setPool({ projectId, started: allowed });
+  const onSurface = isPreviewPoolSurface(usePathname());
+  const [pool, setPool] = useState({ projectId, started: onSurface });
+  if (pool.projectId !== projectId || (onSurface && !pool.started)) {
+    setPool({ projectId, started: onSurface });
   }
   if (pool.projectId !== projectId || !pool.started) return null;
   return (

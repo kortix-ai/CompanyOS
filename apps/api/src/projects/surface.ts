@@ -161,6 +161,14 @@ export async function refuseMovedAgentAccess(
   return refuse(...args);
 }
 
+// The other one: the head is still the version the switch checked (A4.9).
+export async function refuseMovedConfigHead(
+  ...args: Parameters<typeof import('./agent-split').refuseMovedConfigHead>
+): ReturnType<typeof import('./agent-split').refuseMovedConfigHead> {
+  const { refuseMovedConfigHead: refuse } = await import('./agent-split');
+  return refuse(...args);
+}
+
 // Then each agent's live config rule becomes config grants (Drive-style Access Plan A2.3; consumed by
 // feature-flags/write.ts, whose refusal the two `features` routes answer with `agentSplitHttpAnswer`, and the operator script).
 export async function seedPathAccess(

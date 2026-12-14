@@ -282,7 +282,7 @@ import {
 } from '../config-volume/index';
 import { storeCompiledVersion, versionReaderOf, type ReadBounds } from '../config-volume/compiled';
 import { CONFIG_PATH_MAX_BYTES, recordVersionPaths } from '../config-volume/paths';
-import { compileFromReader, emptyRecord, listKey, recordedFile, type CompileRecord, type CompiledVersion, type VersionReader } from '../config-volume/record';
+import { CONFIG_COMPILE_MAX_READ_BYTES, boundedFileReader, compileFromReader, emptyRecord, listKey, readBudget, recordedFile, type CompileRecord, type CompiledVersion, type VersionReader } from '../config-volume/record';
 import { normalizeTreePath } from '../git/mirror';
 import type { GitBackedProject } from '../git/types';
 import { withProjectGitAuth } from '../lib/git';
@@ -290,8 +290,9 @@ import { notifyConfigVersionSaved } from '../lib/config-convergence-triggers';
 import { resolveUserIdentities } from '../lib/user-identity';
 import { scanFilePatches, type SecretScan } from '../secret-scan';
 import { ungivablePrivateAccounts, type PrivateAccountEntry } from './account-owner';
-import { configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, misspelledReferences, promptFileAgents } from './config-paths';
+import { CANONICAL_SPELLING_RULE, configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, misspelledReferences, promptFileAgents } from './config-paths';
 import { clearedTreePaths, type ConfigCreator, keepConfigGrantsInLine } from './config-grant-upkeep';
+import { NESTED_CHECK_TOO_LARGE_CODE, NestedCheckTooLargeError, nestedContentDeclarations, nestedFilesOf, nestedReadRefusal, type NestedFiles } from './nested-references';
 import { pathWithinFolder } from '../../drives/folders';
 import { gitCommitFiles, gitRefReader, lazyGitProject } from './git';
 import { configVolumeFlag, configWriterFor, type ConfigStoreProject } from './index';
@@ -666,7 +667,7 @@ async function checkAt(
   const pathRefusal =
     configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ??
     (await folderRefusal(planned, on)) ??
-    (principal ? (agentFileRefusal(planned, atBase, rootOf(before, compiled, manifestPath)) ?? contentDeclarationRefusal(before, compiled)) : null);
+    (principal ? (agentFileRefusal(planned, atBase, rootOf(before, compiled, manifestPath)) ?? (await contentDeclarationRefusal(before, compiled, planned, on))) : null);
   // Checks 2 to 5, and the caller's `check`: what a person decides when the change is held.
   const other = (refused: ConfigChangeRefused | null): PersonRefusal | null => (refused ? { refused, access: false, holdable: false } : null);
   const otherRefusal = async (): Promise<PersonRefusal | null> =>
@@ -1210,7 +1211,18 @@ function configPathRefusal(
  *   walk of `manifestReferences`: imports, the `prompt_file` of agents and
  *   commands, skills, tools, `dockerfile`s, connector `spec`s, extension pi
  *   sources, eval suite files, a legacy OpenCode folder) newly reads content,
- *   at the path a file read opens for it (`memory//x` opens `memory/x`).
+ *   at the path a file read opens for it (`memory//x` opens `memory/x`). The
+ *   text of a command the config runs is not read (decision AD54,
+ *   config-paths.ts `contentDeclarations`): it runs in a box under that
+ *   box's own view.
+ * - Nested (A4.9): no file the manifest names newly points at content
+ *   (`nestedContentDeclarations`: an eval suite's `config` file's tasks and
+ *   datasets, a Postman spec's files, the imports of tool and pi package
+ *   modules). Read on every change (A4.9 round 6): the walk parses any file
+ *   but a JSON file or a symlink an import reaches (`tools/notes.md` too),
+ *   and a removed JSON file changes what an import resolves to (`./data`
+ *   takes `data.json` before `data/index.ts`), so no written or removed
+ *   path is safe to skip.
  * - Spelling: no walked key, and no declared import, newly holds a value not
  *   written as every reader opens it (`misspelledReferences`: `memory//x`,
  *   `./x`, `x/./y`, a leading or trailing `/`, `..`, `\`, `%2F`, `?`, `#`).
@@ -1220,19 +1232,20 @@ function configPathRefusal(
  * of a path another key declares already (a second agent, a command) is new,
  * and so is a declaration of content rewritten in another spelling. Only a
  * pair `before` does not hold refuses: a head written before these rules
- * saves its other changes. Content is never config: the switch refuses an
- * agent prompt declared before it with the same code (agent-split.ts), and
- * the read scope hides it by the agent's or the skill's name before the
- * content rule (`SCOPE_HIDES_BEFORE_CONTENT`). Each side's merged manifest,
- * read whether or not it validates (check 6 refuses an invalid one; the root
- * file alone when its imports do not resolve); one that does not read
- * declares nothing. 400 `config_path_invalid` naming the content path each
- * new content pair opens and each new misspelled value as written; null when
- * there is none.
+ * saves its other changes. Content is never config: the switch refuses a
+ * head that declares content with the same code (agent-split.ts
+ * `refuseContentDeclarations`), and the read scope hides it by the agent's
+ * or the skill's name before the content rule (`SCOPE_HIDES_BEFORE_CONTENT`).
+ * Each side's merged manifest, read whether or not it validates (check 6
+ * refuses an invalid one; the root file alone when its imports do not
+ * resolve); one that does not read declares nothing. 400
+ * `config_path_invalid` naming the content path each new content pair opens
+ * and each new misspelled value as written; null when there is none.
  */
-function contentDeclarationRefusal(before: CompiledVersion, after: CompiledVersion): ConfigChangeRefused | null {
-  const pairs = (compiled: CompiledVersion) => {
-    const raw = parsedManifest(compiled);
+async function contentDeclarationRefusal(before: CompiledVersion, after: CompiledVersion, planned: PlannedChange, on: VersionView): Promise<ConfigChangeRefused | null> {
+  const rawBefore = parsedManifest(before);
+  const rawAfter = parsedManifest(after);
+  const pairs = (compiled: CompiledVersion, raw: Record<string, unknown> | null) => {
     if (!raw || typeof raw !== 'object') return { content: [], misspelled: [] };
     const imports = compiled.manifest?.imports?.files.map((f) => f.path) ?? [];
     return {
@@ -1240,24 +1253,71 @@ function contentDeclarationRefusal(before: CompiledVersion, after: CompiledVersi
       misspelled: misspelledReferences(raw).map(({ key, value }) => ({ pair: `${key}\u0000${value}`, path: value })),
     };
   };
-  const had = pairs(before);
-  const now = pairs(after);
+  const had = pairs(before, rawBefore);
+  const now = pairs(after, rawAfter);
   const added = (was: Array<{ pair: string }>, is: Array<{ pair: string; path: string }>) => {
     const old = new Set(was.map(({ pair }) => pair));
     return is.flatMap(({ pair, path }) => (old.has(pair) ? [] : [path]));
   };
-  const content = added(had.content, now.content);
+  const nested = await newNestedDeclarations(rawBefore, rawAfter, planned, on);
+  // A check that could not read all it must fails closed (A4.9 rounds 2 and 3): the first file it did not check is named.
+  if (nested.unchecked) {
+    return refused(400, NESTED_CHECK_TOO_LARGE_CODE, `${nested.unchecked.message} Nothing was saved. Load fewer or smaller files from the tools, pi packages, eval configs and Postman specs, then save again.`, {
+      paths: [nested.unchecked.module],
+    });
+  }
+  const content = [...added(had.content, now.content), ...nested.content];
   const misspelled = added(had.misspelled, now.misspelled);
   if (!content.length && !misspelled.length) return null;
   const why = [
     ...(content.length
-      ? ['A config change may not name workspace content (memory/, apps/<name>/) as config: not as an import, a prompt_file, a skill, a tool, a dockerfile, a connector spec, an extension or an eval suite. A new key may not read content that another key reads either: workspace content is never config.']
+      ? ['A config change may not name workspace content (memory/, apps/<name>/, the Drive) as config: not as an import, a prompt_file, a skill, a tool, a dockerfile, a connector spec, an extension or an eval suite, and not inside a file the config names (an eval job file, a spec file, a module import). A new key may not read content that another key reads either: workspace content is never config.']
       : []),
     ...(misspelled.length
-      ? ['A config change writes each repository path as every reader opens it: from the repository root, with no empty, "." or ".." segment, no leading or trailing "/" (a folder import may end in one), no "\\", no percent-encoded byte, no "?" or "#", and no space around it.']
+      ? [`A config change writes each repository path as every reader opens it: ${CANONICAL_SPELLING_RULE}.`]
       : []),
   ];
   return refused(400, 'config_path_invalid', why.join(' '), { paths: [...new Set([...content, ...misspelled])].sort() });
+}
+
+/**
+ * The content paths of the nested declarations (`nestedContentDeclarations`)
+ * the version after the change makes and the one before does not. Every
+ * change walks the version after it (A4.9 round 6: see
+ * `contentDeclarationRefusal`); the version before is walked only when the
+ * one after names content, to keep the pairs it held. Each walk reads
+ * within the compile's read bounds. `unchecked`: the walk of the version
+ * after the change passes one of its bounds (`NestedCheckTooLargeError`:
+ * modules, a module's bytes, a file's bytes, the bytes read in all), and the
+ * change is refused, whatever it writes. The version before is compared by
+ * what the walk found up to the bound: a change that brings a version under
+ * the bounds saves.
+ */
+async function newNestedDeclarations(
+  rawBefore: Record<string, unknown> | null,
+  rawAfter: Record<string, unknown> | null,
+  planned: PlannedChange,
+  on: VersionView,
+): Promise<{ content: string[]; unchecked: NestedCheckTooLargeError | null }> {
+  const none = { content: [], unchecked: null };
+  if (!rawAfter || typeof rawAfter !== 'object') return none;
+  // Each walk reads within the compile's read bounds (config-volume/record.ts `boundedFileReader`), and fails closed past them.
+  const filesOf = (reader: VersionReader): NestedFiles => nestedFilesOf(boundedFileReader(reader, readBudget(CONFIG_COMPILE_MAX_READ_BYTES), nestedReadRefusal));
+  const walk = async (raw: Record<string, unknown>, files: NestedFiles) => {
+    try {
+      return { found: await nestedContentDeclarations(raw, files), unchecked: null };
+    } catch (err) {
+      if (err instanceof NestedCheckTooLargeError) return { found: err.found, unchecked: err };
+      throw err;
+    }
+  };
+  // The version after the change through its own overlay: the reads stay out of the record the save stores.
+  const after = await walk(rawAfter, filesOf(overlay(on.reader, on.record, planned).reader));
+  if (after.unchecked) return { content: [], unchecked: after.unchecked };
+  if (!after.found.length) return none;
+  const pairOf = ({ key, value, path }: { key: string; value: string; path: string }) => `${key}\u0000${value}\u0000${path}`;
+  const had = new Set((rawBefore && typeof rawBefore === 'object' ? (await walk(rawBefore, filesOf(on.reader))).found : []).map(pairOf));
+  return { content: after.found.filter((ref) => !had.has(pairOf(ref))).map(({ path }) => path), unchecked: null };
 }
 
 /**

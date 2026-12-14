@@ -29,7 +29,7 @@ import { ascendingId } from "./sync-store/ascending-id";
 import { Binary } from "./sync-store/binary";
 import { DELTA_EVENT_TAIL_LIMIT } from "./sync-store/delta-event-window";
 import { reconcileHydratedParts } from "./sync-store/reconcile-parts";
-import { keepUnchanged } from "./sync-store/keep-unchanged";
+import { keepUnchanged, sameValue } from "./sync-store/keep-unchanged";
 import type {
 	FileDiff,
 	MessageError,
@@ -1311,6 +1311,28 @@ function withoutLoggedSends(s: SyncState, log: SessionLogState): Pick<SyncState,
 	return { messages, parts };
 }
 
+function hasStreamingTextBlock(
+	state: SessionLogState,
+	threadId: string,
+	messageId: string,
+	blockId: string,
+): boolean {
+	const list = state.messages[threadId];
+	if (!list) return false;
+	for (let i = list.length - 1; i >= 0; i--) {
+		const m = list[i]!;
+		if (m.message_id === messageId) {
+			if (m.status !== "streaming") return false;
+			for (let j = m.blocks.length - 1; j >= 0; j--) {
+				const b = m.blocks[j]!;
+				if (b.id === blockId) return b.type === "text" || b.type === "reasoning";
+			}
+			return false;
+		}
+	}
+	return false;
+}
+
 /**
  * One `log.*` frame into `sessionId`'s log. `log.block.delta` shares the v1
  * delta path's duplicate-delivery check (keyed by thread, the runtime session
@@ -1319,21 +1341,78 @@ function withoutLoggedSends(s: SyncState, log: SessionLogState): Pick<SyncState,
 function applySessionLogFrame(sessionId: string, event: SessionLogEventInput): void {
 	const state = useSyncStore.getState();
 	const current = state.sessionLogs[sessionId] ?? EMPTY_SESSION_LOG_STATE;
-	// A coalesced `log.block.delta` (`core/stream/event-attempt.ts`) lists the wire frames it
-	// replaced: each one is applied and deduped by its own id, as if it came alone, and the
-	// run lands in one store update.
-	const wire = event.type === "log.block.delta" ? ((event as { coalesced?: SessionLogEventInput[] }).coalesced ?? [event]) : [event];
 	let next = current;
 	let delta: { thread_id: string } | undefined;
-	for (const frame of wire) {
-		const applied = applySessionLogEvent(next, frame);
-		if (applied === next) continue;
-		if (frame.type === "log.block.delta") {
-			const p = frame.properties as { thread_id: string; message_id: string; block_id: string };
-			if (frame.id && !takeDeltaEventId(p.thread_id, `${p.message_id}:${p.block_id}:log`, frame.id)) continue;
-			delta = p;
+	if (event.type === "log.block.delta") {
+		// A coalesced `log.block.delta` (`core/stream/event-attempt.ts`) lists the wire frames it
+		// replaced: each is deduped by its own id before applying, consecutive matching
+		// `(thread_id, message_id, block_id)` runs coalesce into one string, and each run applies once.
+		const wire = (event as { coalesced?: SessionLogEventInput[] }).coalesced ?? [event];
+		let hasRun = false;
+		let runThread = "";
+		let runMessage = "";
+		let runBlock = "";
+		let runDelta = "";
+		const flushRun = () => {
+			if (!hasRun) return;
+			hasRun = false;
+			const applied = applySessionLogEvent(next, {
+				type: "log.block.delta",
+				properties: {
+					thread_id: runThread,
+					message_id: runMessage,
+					block_id: runBlock,
+					delta: runDelta,
+				},
+			});
+			if (applied !== next) {
+				next = applied;
+				delta = { thread_id: runThread };
+			}
+			runDelta = "";
+		};
+		for (const frame of wire) {
+			if (frame.type !== "log.block.delta") {
+				flushRun();
+				next = applySessionLogEvent(next, frame);
+				continue;
+			}
+			const p = frame.properties as
+				| { thread_id?: unknown; message_id?: unknown; block_id?: unknown; delta?: unknown }
+				| null
+				| undefined;
+			if (
+				!p ||
+				typeof p.thread_id !== "string" ||
+				typeof p.message_id !== "string" ||
+				typeof p.block_id !== "string" ||
+				typeof p.delta !== "string"
+			) {
+				continue;
+			}
+			if (!hasStreamingTextBlock(next, p.thread_id, p.message_id, p.block_id)) continue;
+			if (frame.id && !takeDeltaEventId(p.thread_id, `${p.message_id}:${p.block_id}:log`, frame.id)) {
+				continue;
+			}
+			if (
+				hasRun &&
+				(p.thread_id !== runThread || p.message_id !== runMessage || p.block_id !== runBlock)
+			) {
+				flushRun();
+			}
+			if (!hasRun) {
+				hasRun = true;
+				runThread = p.thread_id;
+				runMessage = p.message_id;
+				runBlock = p.block_id;
+				runDelta = p.delta;
+			} else {
+				runDelta += p.delta;
+			}
 		}
-		next = applied;
+		flushRun();
+	} else {
+		next = applySessionLogEvent(current, event);
 	}
 	if (next === current) return;
 	useSyncStore.setState((s) => {
@@ -1562,6 +1641,13 @@ export const useSyncStore = create<SyncState>()((set, get) => ({
 						next[result.index] = prev;
 						return { parts: { ...s.parts, [messageID]: next } };
 					}
+				}
+				if (!bridgeCleared && sameValue(prev, part)) {
+					if (partSessionID) sessionScratch.get(partSessionID)?.fragments.delete(part.id);
+					if (partSessionID && isTextLikePart(part)) {
+						setDeltaOffset(partSessionID, `${messageID}:${part.id}:text`, part.text.length);
+					}
+					return s;
 				}
 			}
 			// The stream's own frame: its next delta continues this text.
@@ -2438,9 +2524,25 @@ export const useSyncStore = create<SyncState>()((set, get) => ({
 			// A re-read of unchanged content keeps the store's objects, so the
 			// rows over them are reused and nothing redraws.
 			const kept = keepUnchanged(s.messages[sessionID], merged, s.parts, newParts);
+			const messagesChanged = kept !== s.messages[sessionID];
+			let partsChanged = false;
+			const prevPartKeys = Object.keys(s.parts);
+			const nextPartKeys = Object.keys(newParts);
+			if (prevPartKeys.length !== nextPartKeys.length) {
+				partsChanged = true;
+			} else {
+				for (let i = 0; i < nextPartKeys.length; i++) {
+					const k = nextPartKeys[i]!;
+					if (newParts[k] !== s.parts[k]) {
+						partsChanged = true;
+						break;
+					}
+				}
+			}
+			if (!messagesChanged && !partsChanged) return s;
 			return {
-				messages: kept === s.messages[sessionID] ? s.messages : { ...s.messages, [sessionID]: kept },
-				parts: newParts,
+				...(messagesChanged ? { messages: { ...s.messages, [sessionID]: kept } } : null),
+				...(partsChanged ? { parts: newParts } : null),
 			};
 		});
 		// Outside the updater: `noteSessionActivity` runs its own set(), and the

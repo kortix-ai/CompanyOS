@@ -105,16 +105,6 @@ function without(state: SessionLogState, id: string): Record<string, SessionLogM
   return { ...state.messages, [thread]: state.messages[thread]!.filter((m) => m.message_id !== id) };
 }
 
-/** The store holds `message`'s id as a streaming record (a live put the final put has not replaced yet). */
-function heldStreaming(state: SessionLogState, message: SessionLogMessage): boolean {
-  return state.messages[message.thread_id]?.some((m) => m.message_id === message.message_id && m.status === 'streaming') ?? false;
-}
-
-/** The store holds `message`'s id at a queued prompt's provisional seq. */
-function heldQueued(state: SessionLogState, message: SessionLogMessage): boolean {
-  return state.messages[message.thread_id]?.some((m) => m.message_id === message.message_id && m.seq >= SESSION_LOG_QUEUED_SEQ_FLOOR) ?? false;
-}
-
 /** The store holds `message`'s id as a finished record (any status but `streaming`). */
 function heldFinished(state: SessionLogState, message: SessionLogMessage): boolean {
   return state.messages[message.thread_id]?.some((m) => m.message_id === message.message_id && m.status !== 'streaming') ?? false;
@@ -134,12 +124,6 @@ function sameValue(a: unknown, b: unknown): boolean {
   if (ka.length !== Object.keys(b).length) return false;
   for (const k of ka) if (!sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])) return false;
   return true;
-}
-
-/** The held copy of `message`, when the page's copy is equal to it. */
-function heldEqual(messages: Record<string, SessionLogMessage[]>, message: SessionLogMessage): boolean {
-  const held = messages[message.thread_id]?.find((m) => m.message_id === message.message_id);
-  return !!held && sameValue(held, normalizeShellExits(message));
 }
 
 /**
@@ -174,11 +158,24 @@ function applyMessage(state: SessionLogState, p: unknown): SessionLogState {
 function applyDelta(state: SessionLogState, p: unknown): SessionLogState {
   if (!isObj(p) || typeof p.delta !== 'string' || typeof p.thread_id !== 'string') return state;
   const list = state.messages[p.thread_id];
-  const at = list?.findIndex((m) => m.message_id === p.message_id) ?? -1;
-  if (!list || at < 0) return state;
+  if (!list) return state;
+  let at = -1;
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (list[i]!.message_id === p.message_id) {
+      at = i;
+      break;
+    }
+  }
+  if (at < 0) return state;
   const message = list[at]!;
-  const index = message.blocks.findIndex((b) => b.id === p.block_id);
-  const block = message.blocks[index];
+  let index = -1;
+  for (let i = message.blocks.length - 1; i >= 0; i--) {
+    if (message.blocks[i]!.id === p.block_id) {
+      index = i;
+      break;
+    }
+  }
+  const block = index >= 0 ? message.blocks[index] : undefined;
   if (!block || (block.type !== 'text' && block.type !== 'reasoning')) return state;
   // Deltas extend a streaming record only (kortixd puts one before the first delta). A finished
   // record (its final put, or a page) already holds its whole text: a delta sent before its end and
@@ -287,24 +284,64 @@ export function applySessionLogPage(state: SessionLogState, page: SessionLogPage
     const settled = held.filter((m) => !vouched(m) || kept.has(m.message_id) || revs[m.message_id] !== undefined);
     if (settled.length !== held.length) messages = { ...messages, [thread]: settled };
   }
-  for (const message of page.messages) {
-    if (!isSessionLogMessage(message)) continue;
-    // A finished record replaces a held streaming one even though the stream put it (F-012): the
-    // final record follows every streaming put of its message, and a stream that lost that final
-    // put held the reply's partial text forever. Its rev stays, so a late streaming put cannot win.
-    const finishesStreaming = message.status !== 'streaming' && heldStreaming(state, message);
-    // A queued seq is no position: a page that holds the prompt at a real seq places it even
-    // though the stream put it, as the frame that puts it again at that seq would have (a lost
-    // frame left it below every newer reply). Its rev stays, so a late queued put cannot win.
-    const leavesQueue = message.seq < SESSION_LOG_QUEUED_SEQ_FLOOR && heldQueued(state, message);
-    if (state.revs[message.message_id] !== undefined && !finishesStreaming && !leavesQueue) continue;
-    // A page's streaming copy is older than a finished record held (a lagging page read mid-turn),
-    // as a streaming put is (`applyMessage`).
-    if (message.status === 'streaming' && heldFinished(state, message)) continue;
-    // A page read again (a poll) carries the same records: the held objects stay, so a host
-    // that memoizes on them does not re-render the whole transcript on every read (KRTX-5238).
-    if (heldEqual(messages, message)) continue;
-    messages = put(messages, message);
+  if (page.messages.length > 0) {
+    const origByThread = new Map<string, Map<string, SessionLogMessage>>();
+    const origHeld = (tid: string, mid: string): SessionLogMessage | undefined => {
+      let map = origByThread.get(tid);
+      if (!map) {
+        map = new Map();
+        const origList = state.messages[tid];
+        if (origList) for (let i = 0; i < origList.length; i++) map.set(origList[i]!.message_id, origList[i]!);
+        origByThread.set(tid, map);
+      }
+      return map.get(mid);
+    };
+    const workingByThread = new Map<string, Map<string, SessionLogMessage>>();
+    const workingOf = (tid: string): Map<string, SessionLogMessage> => {
+      let map = workingByThread.get(tid);
+      if (!map) {
+        map = new Map();
+        const curList = messages[tid];
+        if (curList) for (let i = 0; i < curList.length; i++) map.set(curList[i]!.message_id, curList[i]!);
+        workingByThread.set(tid, map);
+      }
+      return map;
+    };
+    const dirtyThreads = new Set<string>();
+    for (const message of page.messages) {
+      if (!isSessionLogMessage(message)) continue;
+      const orig = origHeld(message.thread_id, message.message_id);
+      // A finished record replaces a held streaming one even though the stream put it (F-012): the
+      // final record follows every streaming put of its message, and a stream that lost that final
+      // put held the reply's partial text forever. Its rev stays, so a late streaming put cannot win.
+      const finishesStreaming = message.status !== 'streaming' && orig?.status === 'streaming';
+      // A queued seq is no position: a page that holds the prompt at a real seq places it even
+      // though the stream put it, as the frame that puts it again at that seq would have (a lost
+      // frame left it below every newer reply). Its rev stays, so a late queued put cannot win.
+      const leavesQueue =
+        message.seq < SESSION_LOG_QUEUED_SEQ_FLOOR && orig !== undefined && orig.seq >= SESSION_LOG_QUEUED_SEQ_FLOOR;
+      if (state.revs[message.message_id] !== undefined && !finishesStreaming && !leavesQueue) continue;
+      // A page's streaming copy is older than a finished record held (a lagging page read mid-turn),
+      // as a streaming put is (`applyMessage`).
+      if (message.status === 'streaming' && orig !== undefined && orig.status !== 'streaming') continue;
+      const normalized = normalizeShellExits(message);
+      const working = workingOf(normalized.thread_id);
+      const currentHeld = working.get(normalized.message_id);
+      // A page read again (a poll) carries the same records: the held objects stay, so a host
+      // that memoizes on them does not re-render the whole transcript on every read (KRTX-5238).
+      if (currentHeld && sameValue(currentHeld, normalized)) continue;
+      if (currentHeld) working.delete(normalized.message_id);
+      working.set(normalized.message_id, normalized);
+      dirtyThreads.add(normalized.thread_id);
+    }
+    if (dirtyThreads.size > 0) {
+      messages = { ...messages };
+      for (const tid of dirtyThreads) {
+        const list = [...workingByThread.get(tid)!.values()];
+        list.sort((a, b) => a.seq - b.seq);
+        messages[tid] = list;
+      }
+    }
   }
   let threads = state.threads;
   for (const head of page.threads) {

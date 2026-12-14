@@ -82,7 +82,7 @@ function ledgerRow(overrides: {
 function render(node: unknown): string {
   if (node == null) return '';
   if (Array.isArray(node)) return node.map(render).join('');
-  if (typeof node === 'string') return node;
+  if (typeof node === 'string') return node === SESSION_ID ? `$${JSON.stringify(node)}` : node;
   if (typeof node !== 'object') return String(node);
   const n = node as Record<string, unknown>;
   if ('encoder' in n && 'value' in n) return `$${JSON.stringify(n.value)}`;
@@ -231,7 +231,6 @@ const databaseMock = {
       },
     }),
   }),
-
 };
 
 let loadedProject: { row: { accountId: string; projectId: string }; userId: string } | null = {

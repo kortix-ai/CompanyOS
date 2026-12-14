@@ -170,8 +170,13 @@ export class OAuth2TokenRequestError extends Error {
     // the same way, so a stripped character never hides a sent value.
     const printable = (value: string) => value.replace(/[^\x20\x21\x23-\x5B\x5D-\x7E]/g, '');
     const text = printable(payload.error_description);
+    // Each value as sent and as the form body carried it (`a b/c` is `a+b%2Fc`).
     // Longest first: a value that contains another is cut out whole.
-    const values = sent.map(printable).filter(Boolean).sort((a, b) => b.length - a.length);
+    const values = sent
+      .flatMap((value) => [value, new URLSearchParams({ value }).toString().slice('value='.length)])
+      .map(printable)
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length);
     // One pass over at most 200 kept characters: a `[redacted]` is never
     // scanned again, and a 1 MiB reason costs what a short one does.
     let description = '';

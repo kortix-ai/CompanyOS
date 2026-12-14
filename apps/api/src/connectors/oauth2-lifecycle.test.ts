@@ -257,6 +257,21 @@ describe('generic OAuth2 lifecycle protocol', () => {
       description: `[redacted] [redacted] [redacted] ${'x'.repeat(167)}`,
     });
   });
+
+  test('also cuts a credential the way the form body carried it', async () => {
+    const failure = await exchangeOAuth2AuthorizationCode(
+      { ...PUBLIC_APP, token_endpoint_auth_method: 'client_secret_post', client_secret: 'se cret/+=' },
+      { code: 'co/de+1=', callbackUrl: 'https://api.kortix.test/cb', pkceVerifier: 'verifier-123' },
+      {
+        fetchImpl: async (_url, init) =>
+          Response.json({ error: 'invalid_grant', error_description: `got ${String(init?.body)}` }, { status: 400 }),
+      },
+    ).catch((error: unknown) => error);
+    expect(failure).toMatchObject({
+      description:
+        'got grant_type=authorization_code&code=[redacted]&redirect_uri=[redacted]&code_verifier=[redacted]&client_id=[redacted]&client_secret=[redacted]',
+    });
+  });
 });
 
 describe('RFC 8707 resource indicator', () => {

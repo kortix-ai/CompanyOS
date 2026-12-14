@@ -223,13 +223,13 @@ describe('generic OAuth2 lifecycle protocol', () => {
   test('keeps the provider reason for the log, without the credentials the request sent', async () => {
     const failure = await exchangeOAuth2AuthorizationCode(
       { ...PUBLIC_APP, token_endpoint_auth_method: 'client_secret_basic', client_secret: 'client-secret-123' },
-      { code: 'code-abc123', callbackUrl: 'https://api.kortix.test/v1/connectors/oauth2/callback', pkceVerifier: 'verifier-xyz789' },
+      { code: 'code-abc123', callbackUrl: 'https://api.kortix.test/v1/connectors/oauth2/callback', pkceVerifier: 'code-abc123-verifier' },
       {
         fetchImpl: async () =>
           Response.json(
             {
               error: 'invalid_grant',
-              error_description: 'Grant not found for code-abc123 (verifier-xyz789, client-secret-123)\n"x"',
+              error_description: 'Grant not found for code-abc123 (code-abc123-verifier, client-secret-123)\n"x"',
             },
             { status: 400 },
           ),

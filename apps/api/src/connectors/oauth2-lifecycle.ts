@@ -166,10 +166,10 @@ export class OAuth2TokenRequestError extends Error {
   constructor(status: number, payload: Record<string, unknown>, sent: readonly string[]) {
     super(`OAuth2 token request failed (${status}): ${safeError(payload)}`);
     if (typeof payload.error_description !== 'string') return;
-    const redacted = sent.reduce(
-      (text, value) => (value ? text.split(value).join('[redacted]') : text),
-      payload.error_description,
-    );
+    // Longest first: a value that contains another is cut out whole.
+    const redacted = [...sent]
+      .sort((a, b) => b.length - a.length)
+      .reduce((text, value) => (value ? text.split(value).join('[redacted]') : text), payload.error_description);
     // RFC 6749 §5.2: printable ASCII without `"` and `\`.
     this.description = redacted.replace(/[^\x20\x21\x23-\x5B\x5D-\x7E]/g, '').slice(0, 200) || undefined;
   }

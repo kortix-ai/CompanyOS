@@ -2539,14 +2539,6 @@ const catalog = {
       "hr_recruiting": "People and hiring",
       "other": "Something else"
     },
-    "model": {
-      "title": "Connect a model",
-      "description": "Agents need a model to run. Use your ChatGPT or Claude subscription, or any provider with your own key.",
-      "ready": "{count, plural, one {# model ready} other {# models ready}}",
-      "addKey": "Add provider key",
-      "readFailed": "The model list could not be read.",
-      "trialDescription": "Optional. Your free trial includes credits for Kortix models. Connect ChatGPT, Claude or your own key to use those instead."
-    },
     "chat": {
       "title": "Add Kortix to {channel}",
       "description": "Mention Kortix in any channel to hand it a task.",

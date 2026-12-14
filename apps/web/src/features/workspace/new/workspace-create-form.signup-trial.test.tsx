@@ -182,15 +182,15 @@ beforeEach(() => {
 test('nothing is created until the first answer; the workspace then opens once both questions are done', async () => {
   const renderer = (await mountFirst())!;
   expect(heading(renderer)).toBe('How did you hear about Kortix?');
-  // This question, then the wizard's five steps with no chat app named on /signup.
-  expect(bar(renderer)).toBe('Step 1 of 6');
+  // This question, then the wizard's four steps with no chat app named on /signup.
+  expect(bar(renderer)).toBe('Step 1 of 5');
   expect(creates()).toEqual([]);
 
   await press(renderer, 'YouTube');
   // The create has run and ended behind the second question: the person stays on it.
   expect(creates()).toHaveLength(1);
   expect(heading(renderer)).toBe('What will you use Kortix for?');
-  expect(bar(renderer)).toBe('Step 2 of 6');
+  expect(bar(renderer)).toBe('Step 2 of 5');
   expect(replaced).toEqual([]);
 
   await press(renderer, 'Sales');
@@ -216,12 +216,23 @@ test('questions done before the create ends: the person waits on the create, and
   await press(renderer, 'Skip for now');
   expect(creates()).toHaveLength(1);
   expect(replaced).toEqual([]);
+  // The same screen waits, with the server's steps: no form, no page between.
+  expect(heading(renderer)).toBe('Creating your workspace');
+  expect(bar(renderer)).toBe('Step 3 of 5');
+  const progress = renderer.root.findByProps({ role: 'status' });
+  const running = progress.findByProps({ 'aria-current': 'step' });
+  expect(running.findAllByType('span').at(-1)?.children.join('')).toBe('Creating repository');
   finishCreate();
   await settle();
   expect(replaced).toEqual(['/workspaces/proj-new']);
   // Nothing to save, and the wizard starts past the question: skipped is not asked twice.
   expect(requests.some((request) => request.path.endsWith('/onboarding'))).toBe(false);
-  expect(JSON.parse(storage.get('kortix:onboarding-draft:proj-new')!)).toEqual({ step: 'model' });
+  // The step and its bar are kept, for the screen that stands until the wizard is up.
+  expect(JSON.parse(storage.get('kortix:onboarding-draft:proj-new')!)).toEqual({
+    step: 'apps',
+    bar: { current: 2, total: 5, asked: 1, signOut: true },
+  });
+  expect(heading(renderer)).toBe('Creating your workspace');
   await act(async () => renderer.unmount());
 });
 

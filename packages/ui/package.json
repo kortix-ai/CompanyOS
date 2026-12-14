@@ -547,6 +547,7 @@
     "./workspace/home/first-chat": "./src/workspace/home/first-chat.tsx",
     "./workspace/home/mobile-app-promo": "./src/workspace/home/mobile-app-promo.tsx",
     "./workspace/home/onboarding-art": "./src/workspace/home/onboarding-art.tsx",
+    "./workspace/home/onboarding-cover": "./src/workspace/home/onboarding-cover.tsx",
     "./workspace/home/onboarding-draft": "./src/workspace/home/onboarding-draft.ts",
     "./workspace/home/onboarding-frame": "./src/workspace/home/onboarding-frame.tsx",
     "./workspace/home/onboarding-options": "./src/workspace/home/onboarding-options.tsx",
@@ -2669,6 +2670,10 @@
       "./workspace/home/onboarding-art": {
         "types": "./dist/workspace/home/onboarding-art.d.ts",
         "import": "./dist/workspace/home/onboarding-art.js"
+      },
+      "./workspace/home/onboarding-cover": {
+        "types": "./dist/workspace/home/onboarding-cover.d.ts",
+        "import": "./dist/workspace/home/onboarding-cover.js"
       },
       "./workspace/home/onboarding-draft": {
         "types": "./dist/workspace/home/onboarding-draft.d.ts",

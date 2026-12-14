@@ -38,6 +38,36 @@ describe('applySessionLogPage', () => {
     expect(state.messages[CHILD]).toBeUndefined();
   });
 
+  test('earlier sequences can still overlap by id or name a tombstoned message', () => {
+    const [a, b, c] = rootMessages();
+    if (!a || !b || !c) throw new Error('incomplete fixture');
+    const held = { ...a, seq: c.seq + 1 };
+    const state = applySessionLogPage(EMPTY_SESSION_LOG_STATE, page([held]));
+    const moved = applySessionLogPage(state, page([a, b]), held.seq);
+    expect(moved.messages[ROOT]).toEqual([a, b]);
+    const removed = applySessionLogEvent(state, ev('log.message', { message_id: b.message_id, rev: 1 }));
+    expect(ids(applySessionLogPage(removed, page([b, c]), held.seq))).toEqual([c.message_id, a.message_id]);
+  });
+
+  test('a gap reset still rejects a late streaming copy of a previously finished id', () => {
+    const [, reply] = rootMessages();
+    if (!reply) throw new Error('incomplete fixture');
+    const state = applySessionLogPage(EMPTY_SESSION_LOG_STATE, page([reply]));
+    const incoming: SessionLogMessage = { ...reply, seq: reply.seq + 10, status: 'streaming' };
+    const reset = applySessionLogPage(state, { ...page([incoming]), has_more: true });
+    expect(ids(reset)).toEqual([]);
+  });
+
+  test('a page retains insertion order on ties, replaces repeated ids and skips invalid messages', () => {
+    const [a, b, c, d] = rootMessages();
+    if (!a || !b || !c || !d) throw new Error('incomplete fixture');
+    const changed = { ...a, seq: b.seq };
+    const incoming = [a, b, { ...c, seq: b.seq }, { ...d, seq: 1.5 }, changed];
+    const result = applySessionLogPage(EMPTY_SESSION_LOG_STATE, page(incoming));
+    expect(ids(result)).toEqual([b.message_id, c.message_id, a.message_id]);
+    expect(result.messages[ROOT]?.at(-1)).toBe(changed);
+  });
+
   test('the same page read again keeps every message, the thread and the log as the same objects', () => {
     // A poll reads the newest page every few seconds. A new object for an unchanged message
     // re-rendered every turn of the transcript on every read (KRTX-5238).

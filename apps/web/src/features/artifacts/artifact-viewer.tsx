@@ -93,7 +93,7 @@ import {
   printArtifact,
   type ArtifactDownloadFormat,
 } from '@kortix/ui/artifacts';
-import { VISIBILITY_ICON, libraryHref, relativeTime } from './artifact-meta';
+import { VISIBILITY_ICON, artifactHref, libraryHref, relativeTime } from './artifact-meta';
 import dynamic from 'next/dynamic';
 import { AskAgentSheet, type AskRequest } from './ask-agent-sheet';
 import type { DocSaveStatus } from './doc-editor';
@@ -508,10 +508,32 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
     // Unique across mounts: ask-agent-sheet remembers sent ids for the page's life.
     setAskRequest({ id: Date.now() + Math.random(), text });
   };
-  // A PowerPoint file: Kortix rebuilds it as a deck the editor opens (the kortix-slides skill).
-  const canMakeEditable = editorsOn && isFile && !!artifact && /\.pptx$/i.test(artifact.entry) && canAsk;
-  const makeEditable = () => {
+  // A PowerPoint or Word file becomes a deck or a doc the editors open: converted here in the
+  // browser into a new artifact beside it. A .ppt, or a .pptx the converter cannot read, goes to
+  // Kortix, which rebuilds it in a session (the kortix-slides skill).
+  const canMakeEditable = editorsOn && isFile && !!artifact && /\.(pptx?|docx)$/i.test(artifact.entry) && canAsk;
+  const [makingEditable, setMakingEditable] = useState(false);
+  const askRebuild = () => {
     if (artifact) askKortix(t('makeEditablePrompt', { path: `${artifact.path.replace(/\/+$/, '')}/${artifact.entry}`, title: artifact.title }));
+  };
+  const makeEditable = async () => {
+    if (!artifact || makingEditable) return;
+    const ext = /\.([a-z]+)$/i.exec(artifact.entry)?.[1]?.toLowerCase() ?? '';
+    if (ext === 'ppt') return askRebuild();
+    setMakingEditable(true);
+    try {
+      const { prepareImport } = await import('./import/import-artifact');
+      const blob = await readArtifactFile(projectId, artifact.artifact_id, artifact.version.id ? { version: artifact.version.id } : {});
+      // Named after the artifact, so the copy keeps its title.
+      const prepared = await prepareImport({ type: 'file', file: new File([blob], `${artifact.title}.${ext}`) });
+      const made = await mutations.create.mutateAsync({ ...prepared.input, folder_id: artifact.folder_id ?? undefined });
+      router.push(artifactHref(projectId, made.artifact_id));
+    } catch {
+      if (ext === 'pptx') askRebuild();
+      else errorToast(t('makeEditableFailed'));
+    } finally {
+      setMakingEditable(false);
+    }
   };
   /** Asks whose turn the deck follows: each resolves with the answer's words when its turn ends. */
   const turns = useRef(new Map<number, (reply: string | null) => void>());
@@ -693,7 +715,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
           </DropdownMenuItem>
         ) : null}
         {canMakeEditable && compact ? (
-          <DropdownMenuItem onSelect={makeEditable}>
+          <DropdownMenuItem onSelect={() => void makeEditable()} disabled={makingEditable}>
             <PencilSimpleLineIcon /> {t('makeEditable')}
           </DropdownMenuItem>
         ) : null}
@@ -965,8 +987,14 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
               ) : null}
               {canMakeEditable && !compact ? (
                 <Hint label={t('makeEditableHint')} side="bottom">
-                  <Button variant="secondary" onClick={makeEditable}>
-                    <PencilSimpleLineIcon className="size-3.5" aria-hidden /> {t('makeEditable')}
+                  <Button
+                    variant="secondary"
+                    onClick={() => void makeEditable()}
+                    disabled={makingEditable}
+                    aria-busy={makingEditable || undefined}
+                    data-testid="artifact-make-editable"
+                  >
+                    {makingEditable ? <Loading /> : <PencilSimpleLineIcon className="size-3.5" aria-hidden />} {t('makeEditable')}
                   </Button>
                 </Hint>
               ) : null}

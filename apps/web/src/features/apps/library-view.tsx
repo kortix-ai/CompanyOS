@@ -54,6 +54,7 @@ import {
   MagnifyingGlassIcon,
   PlusIcon,
   SquaresFourIcon,
+  UploadSimpleIcon,
 } from '@phosphor-icons/react';
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -63,6 +64,7 @@ import { AppArtifactCard, AppRow, ArtifactCard, ArtifactRow, CreatingCard } from
 import { folderChildren, folderPath } from '@/features/artifacts/artifact-folder-tree';
 import type { FolderPreviewItem } from '@/features/artifacts/artifact-folders';
 import { artifactHref } from '@/features/artifacts/artifact-meta';
+import { ImportDialog } from '@/features/artifacts/import/import-dialog';
 import { useTranslations } from '@/i18n/use-translations';
 
 import { BackgroundApps, useBackgroundOpen } from './app-background-list';
@@ -243,6 +245,9 @@ export function LibraryView({
     [allFolders, currentFolder],
   );
   const [creatingFolder, setCreatingFolder] = useState(false);
+  // Import: open from Create, or with the file someone drops on the page.
+  const [importing, setImporting] = useState<{ file: File | null } | null>(null);
+  const [fileOver, setFileOver] = useState(false);
 
   const [pickedTab, setTab] = useState<LibraryTab>('all');
   const [pickedScope, setScope] = useState<ArtifactListScope>('all');
@@ -538,6 +543,8 @@ export function LibraryView({
   const onSheet = canFile && editorsOn ? newSheet : undefined;
   const onCanvas = canFile && canvasOn ? newCanvas : undefined;
   const onDeck = canFile && editorsOn ? () => void newDeck() : undefined;
+  // Import makes a doc, a sheet or a deck: it shows where those editors do.
+  const onImport = canFile && editorsOn ? () => setImporting({ file: null }) : undefined;
   // The sidebar's Create → Slides lands here as `?create=deck`: make the deck once, in its place.
   // Where it cannot run (no write, no artifacts, the editors off), the parameter just goes away.
   const createParam = searchParams.get('create');
@@ -568,6 +575,7 @@ export function LibraryView({
     onSheet,
     onCanvas,
     onDeck,
+    onImport,
     onFolder: canFile ? () => setCreatingFolder(true) : undefined,
     sessionHref,
     sessionKinds,
@@ -606,8 +614,47 @@ export function LibraryView({
   }, [showFolders, shownFolders, allFolders, artifactsDenied, artifacts.data]);
 
   return (
-    <div role="region" aria-label={pageTitle} hidden={hidden} className="relative flex h-svh flex-col overflow-hidden">
+    <div
+      role="region"
+      aria-label={pageTitle}
+      hidden={hidden}
+      className="relative flex h-svh flex-col overflow-hidden"
+      // A file dragged in from the desktop imports here; a card or folder drag is not a file.
+      onDragOver={(e) => {
+        if (!onImport || !e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        setFileOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFileOver(false);
+      }}
+      onDrop={(e) => {
+        if (!onImport || !e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        setFileOver(false);
+        const file = e.dataTransfer.files?.[0];
+        if (file) setImporting({ file });
+      }}
+    >
       {creatingFolder ? <ArtifactFolderEditor projectId={projectId} parent={currentFolder ?? null} onClose={() => setCreatingFolder(false)} /> : null}
+      {onImport ? (
+        <ImportDialog
+          projectId={projectId}
+          folderId={folderId}
+          open={!!importing}
+          initialFile={importing?.file ?? null}
+          onOpenChange={(open) => !open && setImporting(null)}
+        />
+      ) : null}
+      {fileOver ? (
+        <div
+          aria-hidden
+          className="border-ring bg-background/80 pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed"
+        >
+          <span className="text-sm font-medium">{t('import.dropTitle')}</span>
+        </div>
+      ) : null}
       {folderId ? (
         <ProjectPageHeader
           // In a folder the header is its path: Artifacts › parents › the folder (the h1), then its menu.
@@ -967,7 +1014,7 @@ const SCOPE_TABS: ArtifactListScope[] = ['all', 'mine', 'shared'];
 
 /**
  * Create: a blank doc, sheet or deck (Slides) where you are, an App (it starts a session on
- * `/apps/new`), or a folder where you are. Only what the viewer may make is listed; with
+ * `/apps/new`), an import (a Google link or a file), or a folder where you are. Only what the viewer may make is listed; with
  * nothing, there is no button.
  */
 function CreateMenu({
@@ -976,6 +1023,7 @@ function CreateMenu({
   onSheet,
   onCanvas,
   onDeck,
+  onImport,
   onFolder,
   sessionHref,
   sessionKinds,
@@ -985,12 +1033,15 @@ function CreateMenu({
   onSheet?: () => void;
   onCanvas?: () => void;
   onDeck?: () => void;
+  /** A Google link or a file, made into a doc, a sheet or a deck. */
+  onImport?: () => void;
   onFolder?: () => void;
   sessionHref?: string;
   /** What a session may make here: Slides only where artifacts list. */
   sessionKinds: readonly (typeof SESSION_KINDS)[number][];
 }) {
   const tApps = useTranslations('appsList');
+  const tImport = useTranslations('artifacts.import');
   const router = useRouter();
   if (!onDoc && !onFolder && !sessionHref) return null;
   const DocGlyph = KIND_GLYPH.doc;
@@ -1036,12 +1087,19 @@ function CreateMenu({
               );
             })
           : null}
-        {onFolder ? (
+        {onImport || onFolder ? (
           <>
             {onDoc || sessionHref ? <DropdownMenuSeparator /> : null}
-            <DropdownMenuItem onSelect={onFolder}>
-              <FolderPlusIcon /> {tApps('kind.folder')}
-            </DropdownMenuItem>
+            {onImport ? (
+              <DropdownMenuItem onSelect={onImport} disabled={pending} data-testid="library-import">
+                <UploadSimpleIcon /> {tImport('menu')}
+              </DropdownMenuItem>
+            ) : null}
+            {onFolder ? (
+              <DropdownMenuItem onSelect={onFolder}>
+                <FolderPlusIcon /> {tApps('kind.folder')}
+              </DropdownMenuItem>
+            ) : null}
           </>
         ) : null}
       </DropdownMenuContent>

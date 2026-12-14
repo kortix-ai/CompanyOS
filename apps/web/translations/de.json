@@ -26669,7 +26669,8 @@
       "totals": "Summe {sum} · Mittelwert {average} · Anzahl {count}",
       "count": "Anzahl {count}",
       "googleLink": "Google-Sheets-Link",
-      "googleHint": "Kortix holt die Tabelle über Ihre Google-Verbindung.",
+      "googleHint": "Freigegebene Tabellen laden sofort. Private nutzen deine Google-Verbindung.",
+      "googleFailed": "Über diesen Link kam keine Arbeitsmappe. Prüfe ihn und versuche es erneut.",
       "googlePrompt": "Importiere die Google-Tabelle unter {url} in dieses Tabellen-Artefakt. Behalte jedes Blatt mit seinen Werten, Formeln und Formatierungen.",
       "importAction": "Importieren",
       "cancel": "Abbrechen",
@@ -27115,7 +27116,8 @@
       }
     },
     "makeEditable": "Bearbeitbar machen",
-    "makeEditableHint": "Kortix baut diese Datei als bearbeitbare Präsentation neu auf",
+    "makeEditableHint": "Erstellt daneben eine bearbeitbare Kopie",
+    "makeEditableFailed": "Diese Datei konnte nicht bearbeitbar gemacht werden.",
     "makeEditablePrompt": "Verwende den Skill kortix-slides, um die PowerPoint-Datei unter {path} als bearbeitbare Kortix-Präsentation neu aufzubauen. Lies jede Folie und erstelle ihren Text, ihre Bilder, Tabellen, Diagramme und Sprechernotizen im Format kortix-deck neu. Veröffentliche sie dann als neues Folien-Artefakt mit dem Titel „{title}“. Lass die Originaldatei unverändert. Baue sie in einem neuen Ordner unter decks/ auf und veröffentliche diesen Ordner ohne --id, damit ein neues Artefakt entsteht.",
     "delete": "Löschen",
     "deleteTitle": "„{name}“ löschen?",
@@ -27133,7 +27135,58 @@
     "addPeople": "Personen nach Name oder E-Mail hinzufügen",
     "noPeopleMatch": "Niemand in diesem Workspace passt.",
     "removePerson": "{name} entfernen",
-    "appLinkHint": "Öffnet sich in Kortix für Personen mit Zugriff."
+    "appLinkHint": "Öffnet sich in Kortix für Personen mit Zugriff.",
+    "import": {
+      "menu": "Importieren…",
+      "title": "Importieren",
+      "description": "Ein Google-Dokument, eine Tabelle, Präsentation oder eine Datei übernehmen.",
+      "linkLabel": "Google-Link",
+      "dropHint": "Datei hier ablegen oder",
+      "chooseFile": "auswählen",
+      "formats": "PowerPoint, Word, Excel, CSV, Markdown, HTML, Text, ODT, RTF",
+      "removeFile": "Datei entfernen",
+      "action": "Importieren",
+      "downloading": "Wird geladen…",
+      "converting": "Wird umgewandelt…",
+      "saving": "Wird gespeichert…",
+      "cancel": "Abbrechen",
+      "partial": "{count, plural, one {# Diagramm wurde} other {# Diagramme wurden}} ausgelassen.",
+      "dropTitle": "Zum Importieren ablegen",
+      "error": {
+        "private": {
+          "title": "Diese Datei ist nicht freigegeben",
+          "hint": "Stelle in Google den allgemeinen Zugriff auf „Jeder mit dem Link“ oder verbinde Google Drive mit diesem Projekt."
+        },
+        "unsupported": {
+          "title": "Dieser Dateityp kann nicht importiert werden",
+          "hint": "Importiere eine PowerPoint-, Word-, Excel-, CSV-, Markdown-, HTML-, Text-, ODT- oder RTF-Datei."
+        },
+        "invalid": {
+          "title": "Diese Datei konnte nicht gelesen werden",
+          "hint": "Sie ist vielleicht beschädigt. Öffne sie in ihrer App und speichere sie erneut."
+        },
+        "too_large": {
+          "title": "Diese Datei ist zu groß",
+          "hint": "Importe sind bis 16 MB pro Datei und 30 MB insgesamt möglich. Entferne große Bilder und versuche es erneut."
+        },
+        "empty": {
+          "title": "Diese Datei ist leer",
+          "hint": "Sie enthält nichts zum Importieren."
+        },
+        "legacy": {
+          "title": "Das ist ein älteres Dateiformat",
+          "hint": "Öffne sie in ihrer App, speichere sie als {format} und importiere diese Datei."
+        },
+        "network": {
+          "title": "Du bist offline",
+          "hint": "Prüfe deine Verbindung und versuche es erneut."
+        },
+        "save": {
+          "title": "Der Import konnte nicht gespeichert werden",
+          "hint": "Es wurde nichts erstellt. Versuche es erneut."
+        }
+      }
+    }
   },
   "emailConnect": {
     "homeTitle": "Wo das Postfach liegt",

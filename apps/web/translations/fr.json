@@ -26669,7 +26669,8 @@
       "totals": "Somme {sum} · Moyenne {average} · Nombre {count}",
       "count": "Nombre {count}",
       "googleLink": "Lien Google Sheets",
-      "googleHint": "Kortix importe la feuille via votre connexion Google.",
+      "googleHint": "Les feuilles partagées se chargent tout de suite. Les privées passent par votre connexion Google.",
+      "googleFailed": "Ce lien n’a pas donné de classeur. Vérifiez-le, puis réessayez.",
       "googlePrompt": "Importe la feuille Google Sheets située à {url} dans cet artefact de feuille. Garde chaque onglet avec ses valeurs, formules et mise en forme.",
       "importAction": "Importer",
       "cancel": "Annuler",
@@ -27115,7 +27116,8 @@
       }
     },
     "makeEditable": "Rendre modifiable",
-    "makeEditableHint": "Kortix reconstruit ce fichier en une présentation modifiable",
+    "makeEditableHint": "Crée une copie modifiable à côté de ce fichier",
+    "makeEditableFailed": "Ce fichier n’a pas pu être rendu modifiable.",
     "makeEditablePrompt": "Utilise la skill kortix-slides pour reconstruire le fichier PowerPoint situé à {path} en une présentation Kortix modifiable. Lis chaque diapositive et recrée son texte, ses images, ses tableaux, ses graphiques et ses notes du présentateur au format kortix-deck. Publie-la ensuite comme nouvel artefact de diapositives intitulé « {title} ». Ne modifie pas le fichier d’origine. Construis-la dans un nouveau dossier sous decks/ et publie ce dossier sans --id, pour créer un nouvel artefact.",
     "delete": "Supprimer",
     "deleteTitle": "Supprimer « {name} » ?",
@@ -27133,7 +27135,58 @@
     "addPeople": "Ajouter des personnes par nom ou e-mail",
     "noPeopleMatch": "Personne dans cet espace de travail ne correspond.",
     "removePerson": "Retirer {name}",
-    "appLinkHint": "S’ouvre dans Kortix pour les personnes ayant accès."
+    "appLinkHint": "S’ouvre dans Kortix pour les personnes ayant accès.",
+    "import": {
+      "menu": "Importer…",
+      "title": "Importer",
+      "description": "Importez un document, une feuille ou des slides Google, ou un fichier.",
+      "linkLabel": "Lien Google",
+      "dropHint": "Déposez un fichier ici ou",
+      "chooseFile": "choisissez-en un",
+      "formats": "PowerPoint, Word, Excel, CSV, Markdown, HTML, texte, ODT, RTF",
+      "removeFile": "Retirer le fichier",
+      "action": "Importer",
+      "downloading": "Téléchargement…",
+      "converting": "Conversion…",
+      "saving": "Enregistrement…",
+      "cancel": "Annuler",
+      "partial": "{count, plural, one {# graphique ou diagramme a été omis} other {# graphiques ou diagrammes ont été omis}}.",
+      "dropTitle": "Déposez pour importer",
+      "error": {
+        "private": {
+          "title": "Ce fichier n’est pas partagé",
+          "hint": "Dans Google, réglez l’accès général sur « Tous les utilisateurs disposant du lien », ou connectez Google Drive à ce projet."
+        },
+        "unsupported": {
+          "title": "Ce type de fichier ne peut pas être importé",
+          "hint": "Importez un fichier PowerPoint, Word, Excel, CSV, Markdown, HTML, texte, ODT ou RTF."
+        },
+        "invalid": {
+          "title": "Ce fichier n’a pas pu être lu",
+          "hint": "Il est peut-être endommagé. Ouvrez-le dans son application et enregistrez-le à nouveau."
+        },
+        "too_large": {
+          "title": "Ce fichier est trop volumineux",
+          "hint": "Les imports vont jusqu’à 16 Mo par fichier et 30 Mo au total. Retirez les grandes images, puis réessayez."
+        },
+        "empty": {
+          "title": "Ce fichier est vide",
+          "hint": "Il ne contient rien à importer."
+        },
+        "legacy": {
+          "title": "C’est un ancien format de fichier",
+          "hint": "Ouvrez-le dans son application, enregistrez-le en {format}, puis importez ce fichier."
+        },
+        "network": {
+          "title": "Vous êtes hors ligne",
+          "hint": "Vérifiez votre connexion, puis réessayez."
+        },
+        "save": {
+          "title": "L’import n’a pas pu être enregistré",
+          "hint": "Rien n’a été créé. Réessayez."
+        }
+      }
+    }
   },
   "emailConnect": {
     "homeTitle": "Où se trouve la boîte",

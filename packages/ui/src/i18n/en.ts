@@ -9836,7 +9836,8 @@ const catalog = {
       "totals": "Sum {sum} · Average {average} · Count {count}",
       "count": "Count {count}",
       "googleLink": "Google Sheets link",
-      "googleHint": "Kortix brings the sheet in through your Google connection.",
+      "googleHint": "Shared sheets load at once. Private ones use your Google connection.",
+      "googleFailed": "This link did not give a workbook. Check it and try again.",
       "googlePrompt": "Import the Google Sheet at {url} into this sheet artifact. Keep every tab with its values, formulas and formatting.",
       "importAction": "Import",
       "cancel": "Cancel",
@@ -10282,7 +10283,8 @@ const catalog = {
       }
     },
     "makeEditable": "Make editable",
-    "makeEditableHint": "Kortix rebuilds this file as a deck you can edit",
+    "makeEditableHint": "Makes an editable copy beside this file",
+    "makeEditableFailed": "This file could not be made editable.",
     "makeEditablePrompt": "Use the kortix-slides skill to rebuild the PowerPoint file at {path} as an editable Kortix deck. Read every slide and recreate its text, images, tables, charts and speaker notes in the kortix-deck format, then publish it as a new slides artifact titled “{title}”. Keep the original file unchanged. Build it in a new folder under decks/ and publish that folder without --id, so it becomes a new artifact.",
     "delete": "Delete",
     "deleteTitle": "Delete “{name}”?",
@@ -10300,7 +10302,58 @@ const catalog = {
     "addPeople": "Add people by name or email",
     "noPeopleMatch": "No one in this workspace matches.",
     "removePerson": "Remove {name}",
-    "appLinkHint": "Opens in Kortix for people with access."
+    "appLinkHint": "Opens in Kortix for people with access.",
+    "import": {
+      "menu": "Import…",
+      "title": "Import",
+      "description": "Bring in a Google Doc, Sheet or Slides deck, or a file.",
+      "linkLabel": "Google link",
+      "dropHint": "Drop a file here or",
+      "chooseFile": "choose one",
+      "formats": "PowerPoint, Word, Excel, CSV, Markdown, HTML, text, ODT, RTF",
+      "removeFile": "Remove file",
+      "action": "Import",
+      "downloading": "Downloading…",
+      "converting": "Converting…",
+      "saving": "Saving…",
+      "cancel": "Cancel",
+      "partial": "{count, plural, one {# chart or diagram was} other {# charts or diagrams were}} left out.",
+      "dropTitle": "Drop to import",
+      "error": {
+        "private": {
+          "title": "This file is not shared",
+          "hint": "In Google, set General access to “Anyone with the link”, or connect Google Drive to this project."
+        },
+        "unsupported": {
+          "title": "This file type can’t be imported",
+          "hint": "Import a PowerPoint, Word, Excel, CSV, Markdown, HTML, text, ODT or RTF file."
+        },
+        "invalid": {
+          "title": "This file could not be read",
+          "hint": "It may be damaged, or not the type its name says. Open it in its app and save it again."
+        },
+        "too_large": {
+          "title": "This file is too large",
+          "hint": "Imports go up to 16 MB per file and 30 MB in all. Remove large pictures, then try again."
+        },
+        "empty": {
+          "title": "This file is empty",
+          "hint": "There is nothing in it to import."
+        },
+        "legacy": {
+          "title": "This is an older file format",
+          "hint": "Open it in its app, save it as {format}, then import that file."
+        },
+        "network": {
+          "title": "You are offline",
+          "hint": "Check your connection, then try again."
+        },
+        "save": {
+          "title": "The import could not be saved",
+          "hint": "Nothing was created. Try again."
+        }
+      }
+    }
   },
   "emailConnect": {
     "homeTitle": "Where the inbox lives",

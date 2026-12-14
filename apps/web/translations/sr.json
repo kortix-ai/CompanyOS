@@ -26669,7 +26669,8 @@
       "totals": "Zbir {sum} · Prosek {average} · Broj {count}",
       "count": "Broj {count}",
       "googleLink": "Link za Google Sheets",
-      "googleHint": "Kortix uvozi tabelu preko vaše Google veze.",
+      "googleHint": "Deljene tabele se učitavaju odmah. Privatne koriste vašu Google vezu.",
+      "googleFailed": "Ovaj link nije dao radnu svesku. Proverite ga i pokušajte ponovo.",
       "googlePrompt": "Uvezi Google tabelu sa adrese {url} u ovaj artefakt tabele. Zadrži svaki list sa vrednostima, formulama i formatiranjem.",
       "importAction": "Uvezi",
       "cancel": "Otkaži",
@@ -27115,7 +27116,8 @@
       }
     },
     "makeEditable": "Омогући уређивање",
-    "makeEditableHint": "Kortix поново гради ову датотеку као презентацију коју можете да уређујете",
+    "makeEditableHint": "Pravi izmenljivu kopiju pored ove datoteke",
+    "makeEditableFailed": "Ova datoteka nije mogla da postane izmenljiva.",
     "makeEditablePrompt": "Користи вештину kortix-slides да поново изградиш PowerPoint датотеку на путањи {path} као Kortix презентацију која може да се уређује. Прочитај сваки слајд и поново направи његов текст, слике, табеле, графиконе и белешке говорника у формату kortix-deck, а затим је објави као нови артефакт са слајдовима под насловом „{title}“. Не мењај оригиналну датотеку. Napravi je u novoj fascikli unutar decks/ i objavi tu fasciklu bez --id, da postane novi artefakt.",
     "delete": "Обриши",
     "deleteTitle": "Избрисати „{name}“?",
@@ -27133,7 +27135,58 @@
     "addPeople": "Dodajte osobe po imenu ili e-pošti",
     "noPeopleMatch": "Niko u ovom radnom prostoru se ne poklapa.",
     "removePerson": "Ukloni {name}",
-    "appLinkHint": "Otvara se u Kortixu za osobe sa pristupom."
+    "appLinkHint": "Otvara se u Kortixu za osobe sa pristupom.",
+    "import": {
+      "menu": "Uvezi…",
+      "title": "Uvezi",
+      "description": "Unesite Google dokument, tabelu, prezentaciju ili datoteku.",
+      "linkLabel": "Google link",
+      "dropHint": "Prevucite datoteku ovde ili",
+      "chooseFile": "izaberite je",
+      "formats": "PowerPoint, Word, Excel, CSV, Markdown, HTML, tekst, ODT, RTF",
+      "removeFile": "Ukloni datoteku",
+      "action": "Uvezi",
+      "downloading": "Preuzimanje…",
+      "converting": "Pretvaranje…",
+      "saving": "Čuvanje…",
+      "cancel": "Otkaži",
+      "partial": "{count, plural, one {# grafikon ili dijagram je izostavljen} few {# grafikona ili dijagrama su izostavljena} other {# grafikona ili dijagrama je izostavljeno}}.",
+      "dropTitle": "Otpustite za uvoz",
+      "error": {
+        "private": {
+          "title": "Ova datoteka nije deljena",
+          "hint": "U Google-u podesite opšti pristup na „Svako ko ima link“ ili povežite Google Drive sa ovim projektom."
+        },
+        "unsupported": {
+          "title": "Ovaj tip datoteke ne može da se uveze",
+          "hint": "Uvezite PowerPoint, Word, Excel, CSV, Markdown, HTML, tekst, ODT ili RTF datoteku."
+        },
+        "invalid": {
+          "title": "Datoteka nije mogla da se pročita",
+          "hint": "Možda je oštećena. Otvorite je u njenoj aplikaciji i sačuvajte ponovo."
+        },
+        "too_large": {
+          "title": "Datoteka je prevelika",
+          "hint": "Uvoz ide do 16 MB po datoteci i 30 MB ukupno. Uklonite velike slike i pokušajte ponovo."
+        },
+        "empty": {
+          "title": "Datoteka je prazna",
+          "hint": "U njoj nema ničega za uvoz."
+        },
+        "legacy": {
+          "title": "Ovo je stariji format datoteke",
+          "hint": "Otvorite je u njenoj aplikaciji, sačuvajte kao {format}, pa uvezite tu datoteku."
+        },
+        "network": {
+          "title": "Niste na mreži",
+          "hint": "Proverite vezu i pokušajte ponovo."
+        },
+        "save": {
+          "title": "Uvoz nije mogao da se sačuva",
+          "hint": "Ništa nije napravljeno. Pokušajte ponovo."
+        }
+      }
+    }
   },
   "emailConnect": {
     "homeTitle": "Gde je sanduče",

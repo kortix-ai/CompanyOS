@@ -217,6 +217,29 @@ describe('generic OAuth2 lifecycle protocol', () => {
       }),
     ).rejects.toThrow('OAuth2 token request failed (400): invalid_grant');
   });
+
+  // KRTX-5149: one `invalid_grant` covers an expired code, a client mismatch and
+  // a PKCE mismatch. The provider's reason tells them apart, for the log only.
+  test('keeps the provider reason for the log, without the credentials the request sent', async () => {
+    const failure = await exchangeOAuth2AuthorizationCode(
+      { ...PUBLIC_APP, token_endpoint_auth_method: 'client_secret_basic', client_secret: 'client-secret-123' },
+      { code: 'code-abc123', callbackUrl: 'https://api.kortix.test/v1/connectors/oauth2/callback', pkceVerifier: 'verifier-xyz789' },
+      {
+        fetchImpl: async () =>
+          Response.json(
+            {
+              error: 'invalid_grant',
+              error_description: 'Grant not found for code-abc123 (verifier-xyz789, client-secret-123)\n"x"',
+            },
+            { status: 400 },
+          ),
+      },
+    ).catch((error: unknown) => error);
+    expect(failure).toMatchObject({
+      message: 'OAuth2 token request failed (400): invalid_grant',
+      description: 'Grant not found for [redacted] ([redacted], [redacted])x',
+    });
+  });
 });
 
 describe('RFC 8707 resource indicator', () => {

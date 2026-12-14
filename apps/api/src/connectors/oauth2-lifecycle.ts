@@ -153,6 +153,28 @@ export function safeError(payload: Record<string, unknown>): string {
     : 'provider_error';
 }
 
+/**
+ * A token request the provider refused. The message names only the RFC 6749
+ * error code: callers match it and show it. `description` is the provider's
+ * `error_description`, for the log only: one `invalid_grant` covers an expired
+ * code, a client mismatch and a PKCE mismatch. Every credential the request
+ * sent is cut out of it first, because a provider can echo one back.
+ */
+export class OAuth2TokenRequestError extends Error {
+  readonly description?: string;
+
+  constructor(status: number, payload: Record<string, unknown>, sent: readonly string[]) {
+    super(`OAuth2 token request failed (${status}): ${safeError(payload)}`);
+    if (typeof payload.error_description !== 'string') return;
+    const redacted = sent.reduce(
+      (text, value) => (value ? text.split(value).join('[redacted]') : text),
+      payload.error_description,
+    );
+    // RFC 6749 §5.2: printable ASCII without `"` and `\`.
+    this.description = redacted.replace(/[^\x20\x21\x23-\x5B\x5D-\x7E]/g, '').slice(0, 200) || undefined;
+  }
+}
+
 function endpoint(application: OAuth2ApplicationInput, key: keyof OAuth2ApplicationInput): string {
   const value = application[key];
   if (typeof value !== 'string' || !value.startsWith('https://')) {
@@ -211,7 +233,8 @@ async function tokenRequest(
   );
   const payload = await boundedJson(response);
   if (!response.ok) {
-    throw new Error(`OAuth2 token request failed (${response.status}): ${safeError(payload)}`);
+    const sent = [...body].filter(([key]) => key !== 'grant_type' && key !== 'scope').map(([, value]) => value);
+    throw new OAuth2TokenRequestError(response.status, payload, [...sent, application.client_secret ?? '']);
   }
   return tokenSet(payload, application, runtime.now?.() ?? Date.now(), priorRefreshToken);
 }

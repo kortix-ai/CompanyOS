@@ -97,8 +97,8 @@ async function check(config: Settings, request: ReturnType<typeof client>) {
     request('write file', `${volumePath}/files/content?${q(path)}&overwrite=${Boolean(ifMatch)}`, expected, {
       method: 'PUT', body, headers: { 'Content-Type': 'application/octet-stream', ...(ifMatch ? { 'If-Match': ifMatch } : {}) },
     });
-  const exec = async (command: string) => {
-    const res = await request('guest exec', `${sandboxPath}/exec`, [200], jsonPost({ cmd: ['sh', '-ec', command], timeout_ms: 10_000 }));
+  const exec = async (command: string, timeout = 10_000) => {
+    const res = await request('guest exec', `${sandboxPath}/exec`, [200], jsonPost({ cmd: ['sh', '-ec', command], timeout_ms: timeout }), timeout + 5_000);
     const { result } = await json<{ result?: { exit_code?: number; stdout?: string } }>(res);
     assert(result?.exit_code === 0, 'guest command failed');
     return result?.stdout ?? '';
@@ -205,18 +205,21 @@ async function check(config: Settings, request: ReturnType<typeof client>) {
       assert(await textIs(await read(file), 'guest-edit'), 'stale save overwrote guest bytes');
     });
     await step('rename and delete do not resurrect a path held open by the guest', async () => {
-      // A guest process retains writable descriptors but waits for an API-created marker before writing.
-      // The marker makes the overlap deterministic without asking the provider to sleep or sync first.
-      await exec(`(exec 3<>/workspace/scratch/from-api.txt 4<>/workspace/scratch/from-guest.txt
+      // The provider may tear down the command's process group when exec returns.
+      // Keep that exec in flight while the API moves and unlinks its open files.
+      const guest = exec(`exec 3<>/workspace/scratch/from-api.txt 4<>/workspace/scratch/from-guest.txt
         printf ready > /workspace/race-ready
-        i=0; while [ ! -f /workspace/race-release ] && [ "$i" -lt 300 ]; do i=$((i + 1)); sleep 0.1; done
-        [ -f /workspace/race-release ]; printf guest-late >&3; printf unlinked >&4
-        printf done > /workspace/race-done) </dev/null >/dev/null 2>&1 &`);
-      await until('guest holds source and delete descriptors', async () => textIs(await read('/race-ready', [200, 404]), 'ready'));
-      await (await request('rename', `${volumePath}/files/move`, [200, 201, 204], jsonPost({ src: '/scratch/from-api.txt', dst: '/scratch/renamed.txt', overwrite: false }))).body?.cancel();
-      await (await request('delete', `${volumePath}/files?${q('/scratch/from-guest.txt')}&recursive=false`, [200, 204], { method: 'DELETE' })).body?.cancel();
-      await (await write('/race-release', 'go')).body?.cancel();
-      await until('guest finished writes through held descriptors', async () => textIs(await read('/race-done', [200, 404]), 'done'));
+        i=0; while [ ! -f /workspace/race-release ] && [ "$i" -lt 600 ]; do i=$((i + 1)); sleep 0.1; done
+        [ -f /workspace/race-release ]; printf guest-late >&3; printf unlinked >&4`, 65_000);
+      const api = async () => {
+        await until('guest holds source and delete descriptors', async () => textIs(await read('/race-ready', [200, 404]), 'ready'));
+        await (await request('rename', `${volumePath}/files/move`, [200, 201, 204], jsonPost({ src: '/scratch/from-api.txt', dst: '/scratch/renamed.txt', overwrite: false }))).body?.cancel();
+        await (await request('delete', `${volumePath}/files?${q('/scratch/from-guest.txt')}&recursive=false`, [200, 204], { method: 'DELETE' })).body?.cancel();
+        await (await write('/race-release', 'go')).body?.cancel();
+      };
+      const [guestResult, apiResult] = await Promise.allSettled([guest, api()]);
+      if (apiResult.status === 'rejected') throw apiResult.reason;
+      if (guestResult.status === 'rejected') throw guestResult.reason;
       assert(await textIs(await read('/scratch/renamed.txt'), 'guest-late'), 'renamed file lost the guest write');
       await (await read('/scratch/from-api.txt', [404])).body?.cancel();
       await (await read('/scratch/from-guest.txt', [404])).body?.cancel();

@@ -1,4 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const script = new URL('./e2e-workspace-volume.ts', import.meta.url).pathname;
 const flags = { CONFIRM: 'synthetic', TOKEN: 'synthetic-key', ORG_ID: 'test-org', TEMPLATE: 'test-template', REGION: 'eu-west' };
@@ -91,6 +96,110 @@ describe('Workspace Volume provider gate', () => {
       expect(calls).toEqual(['GET /v1/me', 'POST /v1/volumes']);
     } finally {
       await api.stop(true);
+    }
+  });
+
+  test('keeps the guest exec alive across API rename and unlink', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'workspace-volume-exec-'));
+    const version = new Map<string, string>();
+    let generation = 0;
+    let name = '';
+    let state = 'running';
+    let raceExecStarted = false;
+    let raceExecActive = false;
+    let releaseWhileActive = false;
+    const removed = new Set<string>();
+    const volume = '/v1/volumes/vol_fixture';
+    const sandbox = '/v1/sandboxes/sbx_fixture';
+    const api = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: async (req) => {
+      const { pathname, searchParams } = new URL(req.url);
+      const item = searchParams.get('path') ?? '';
+      try {
+        switch (pathname) {
+          case '/v1/me': return Response.json({ orgId: flags.ORG_ID });
+          case '/v1/volumes': {
+            name = (await req.json()).name;
+            return Response.json({ name, id: 'vol_fixture', type: 'sharedfs', region: flags.REGION }, { status: 201 });
+          }
+          case '/v1/sandboxes': return Response.json({ name, id: 'sbx_fixture', region: flags.REGION, expires_at: new Date(Date.now() + 900_000).toISOString(), state });
+          case volume:
+          case sandbox: {
+            if (req.method === 'DELETE') {
+              removed.add(pathname);
+              return new Response(null, { status: 204 });
+            }
+            if (removed.has(pathname)) return new Response(null, { status: 404 });
+            return Response.json({ state, volume_mounts: [{ volume_id: 'vol_fixture', mount_path: '/workspace', state: 'mounted' }] });
+          }
+          case `${sandbox}/stop`: state = 'stopped'; return new Response();
+          case `${sandbox}/start`: state = 'running'; return new Response();
+          case `${sandbox}/exec`: {
+            const { cmd }: { cmd: [string, string, string] } = await req.json();
+            const race = cmd[2].includes('/workspace/race-ready');
+            if (race) raceExecStarted = raceExecActive = true;
+            // Mirror a provider that terminates the whole exec group when its command returns.
+            const command = cmd[2].replace('grep -q " /workspace " /proc/self/mountinfo;', '').replaceAll('/workspace', root);
+            const child = spawn(cmd[0], [cmd[1], command], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+            const exited = once(child, 'exit');
+            const done = once(child, 'close');
+            const stdout: Buffer[] = [];
+            child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
+            const [exitCode] = await exited;
+            if (child.pid !== undefined) {
+              try { process.kill(-child.pid, 'SIGKILL'); } catch { /* the process group already exited */ }
+            }
+            await done;
+            if (race) raceExecActive = false;
+            return Response.json({ result: { exit_code: exitCode ?? 1, stdout: Buffer.concat(stdout).toString() } });
+          }
+          case `${volume}/files/folder`: await mkdir(join(root, (await req.json()).path)); return new Response();
+          case `${volume}/files/move`: {
+            if (!raceExecActive) return new Response(null, { status: 409 });
+            const { src, dst } = await req.json();
+            await rename(join(root, src), join(root, dst));
+            return new Response();
+          }
+          case `${volume}/files`:
+            if (req.method === 'DELETE') {
+              await unlink(join(root, item));
+              return new Response();
+            }
+            return searchParams.has('cursor')
+              ? Response.json({ entries: [{ path: '/scratch/from-guest.txt' }] })
+              : Response.json({ entries: [{ path: '/scratch/from-api.txt' }], next_cursor: 'second' });
+          case `${volume}/files/content`: {
+            const path = join(root, item);
+            if (req.method === 'PUT') {
+              const match = req.headers.get('if-match');
+              if (match && (match !== version.get(item) || await readFile(path, 'utf8') === 'guest-edit')) return new Response(null, { status: 412 });
+              if (match && match !== version.get(item)) return new Response(null, { status: 412 });
+              version.set(item, `"v${++generation}"`);
+              if (item === '/race-release') releaseWhileActive = raceExecActive;
+              await writeFile(path, await req.text());
+              return new Response(null, { status: 201 });
+            }
+            if (item === '/race-ready' && raceExecStarted && !raceExecActive) return new Response(null, { status: 409 });
+            const bytes = await readFile(path, 'utf8');
+            if (req.headers.has('range')) return new Response(bytes.slice(0, 5), { status: 206, headers: { 'content-range': `bytes 0-4/${bytes.length}` } });
+            return new Response(bytes, { headers: { etag: version.get(item) ?? '"guest"' } });
+          }
+          default: return new Response(null, { status: 500 });
+        }
+      } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return new Response(null, { status: 404 });
+        throw error;
+      }
+    } });
+    try {
+      const [exit, output, error] = await run({ ORIGIN: api.url.origin });
+      expect(error).toBe('');
+      expect(exit).toBe(0);
+      expect(releaseWhileActive).toBe(true);
+      expect(output).toContain('PASS rename and delete do not resurrect a path held open by the guest');
+      expect(output).toContain('CLEANUP sandbox and volume absent');
+    } finally {
+      await api.stop(true);
+      await rm(root, { force: true, recursive: true });
     }
   });
 

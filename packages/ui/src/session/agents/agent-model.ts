@@ -85,7 +85,11 @@ export function isActive(state: AgentRowState): boolean {
  * the agent apart (`agent_name`), never in the title.
  */
 export function subagentTitle(name: string): string {
-  return name.replace(/\s*\(@[^)]*\)\s*$/, '').trim();
+  const title = name.trim();
+  if (!title.endsWith(')')) return title;
+  // The suffix starts after the previous `)`. Plain index reads: a title is free text of any length.
+  const at = title.indexOf('(@', title.lastIndexOf(')', title.length - 2) + 1);
+  return at < 0 ? title : title.slice(0, at).trim();
 }
 
 export function agentRowOf(session: ProjectSession): AgentRow {

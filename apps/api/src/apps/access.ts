@@ -184,8 +184,11 @@ export async function appAccessibleToAgentSession(
     sessionId: principal.sessionId,
   });
   const verdict = await authorize(actor, PROJECT_ACTIONS.PROJECT_APP_READ, { type: 'project', id: app.projectId });
+  // Only the agent's own service account made it. A session that acts as its
+  // person does not open every App that person made.
+  const acting = actingPrincipal(actor);
   return agentAppAccessDecision({
-    madeByAgent: !!app.createdBy && actingPrincipal(actor).id === app.createdBy,
+    madeByAgent: acting.type === 'service_account' && acting.id === app.createdBy,
     mode,
     slug: app.slug,
     grant: principal.agentGrant,

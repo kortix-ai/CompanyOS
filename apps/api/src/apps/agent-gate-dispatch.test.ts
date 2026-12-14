@@ -63,7 +63,9 @@ mock.module('../repositories/service-accounts', () => ({
 /** Every `authorize` call, and the verdict it returns for `project.app.read`. */
 const authorizeCalls: Array<{ action: string; project?: string; tokenId?: string; sessionId?: string | null }> = [];
 let appReadAllowed = true;
+const realActor: typeof import('../iam/actor') = require('../iam/actor');
 mock.module('../iam/actor', () => ({
+  ...realActor,
   actorForUser: (userId: string, accountId: string) => ({ userId, accountId, credential: { kind: 'jwt' }, ctx: {} }),
   actorForToken: async (userId: string, accountId: string, tokenId?: string | null, opts: { sessionId?: string | null } = {}) => ({
     userId,
@@ -165,6 +167,12 @@ describe('flag ON — restricted App', () => {
     await expectRefused(await open({ authorization: 'Bearer kortix_pat_bystander' }));
     await expectRefused(await open({ 'x-kortix-app-authorization': 'Bearer kortix_pat_bystander' }));
     expect(humanCalls).toEqual([]);
+  });
+
+  test('a session that acts as its person does not open an App because that person made it', async () => {
+    // The actor here is the person (no service account), and the person made the App.
+    await expectRefused(await open({ authorization: 'Bearer kortix_pat_bystander' }, { createdBy: HUMAN }));
+    await expectRefused(await open({ authorization: 'Bearer kortix_pat_bystander' }, { createdBy: HUMAN, accessMode: 'private' }));
   });
 
   test('a listed agent without project.app.read → 401', async () => {
@@ -316,13 +324,19 @@ describe('/_kortix/viewer for an agent session', () => {
     expect(await res.json()).toMatchObject({ user_id: 'session:sess-r', email: null, role: null, agent: { session_id: 'sess-r' } });
   });
 
-  test('flag ON: an unlisted agent gets no viewer identity', async () => {
+  test('flag ON: an unlisted agent gets no viewer identity, only the request to make', async () => {
+    minted = [];
     const res = await appViewerEndpointResponse(
       new Request(viewerUrl, { headers: { authorization: 'Bearer kortix_pat_bystander' } }),
       new URL(viewerUrl),
       { ...app(), viewerTokenScope: 'api' },
     );
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(403);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ code: 'agent_app_not_granted', request_access: { resource_type: 'app', resource_id: SLUG } });
+    expect(body).not.toHaveProperty('user_id');
+    expect(body).not.toHaveProperty('access_token');
+    expect(minted).toEqual([]);
   });
 });
 

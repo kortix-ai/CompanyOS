@@ -27154,7 +27154,7 @@
       "error": {
         "private": {
           "title": "Ova datoteka nije deljena",
-          "hint": "U Google-u podesite opšti pristup na „Svako ko ima link“ ili povežite Google Drive sa ovim projektom."
+          "hint": "U Google-u podesite opšti pristup na „Svako ko ima link“ ili povežite Google Drive sa ovim radnim prostorom."
         },
         "unsupported": {
           "title": "Ovaj tip datoteke ne može da se uveze",

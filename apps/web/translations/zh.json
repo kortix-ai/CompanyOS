@@ -27149,12 +27149,12 @@
       "converting": "正在转换…",
       "saving": "正在保存…",
       "cancel": "取消",
-      "partial": "有 {count} 个图表或示意图未导入。",
+      "partial": "有 {count, plural, other {# 个}}图表或示意图未导入。",
       "dropTitle": "松开即可导入",
       "error": {
         "private": {
           "title": "此文件未共享",
-          "hint": "请在 Google 中将常规访问权限设为“知道链接的任何人”，或将 Google 云端硬盘连接到此项目。"
+          "hint": "请在 Google 中将常规访问权限设为“知道链接的任何人”，或将 Google 云端硬盘连接到此工作区。"
         },
         "unsupported": {
           "title": "无法导入此类型的文件",

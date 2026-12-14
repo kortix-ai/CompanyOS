@@ -27154,7 +27154,7 @@
       "error": {
         "private": {
           "title": "Diese Datei ist nicht freigegeben",
-          "hint": "Stelle in Google den allgemeinen Zugriff auf „Jeder mit dem Link“ oder verbinde Google Drive mit diesem Projekt."
+          "hint": "Stelle in Google den allgemeinen Zugriff auf „Jeder mit dem Link“ oder verbinde Google Drive mit diesem Workspace."
         },
         "unsupported": {
           "title": "Dieser Dateityp kann nicht importiert werden",

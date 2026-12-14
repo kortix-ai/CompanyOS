@@ -171,6 +171,13 @@ function mount(onSend: ComponentProps<typeof ProjectHome>['onSend'], onboarding 
   );
 }
 
+/** The first chat and the wizard load lazily: the first render starts the import, the second shows it. */
+async function mountLoaded(...args: Parameters<typeof mount>) {
+  mount(...args);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  mount(...args);
+}
+
 afterEach(() => {
   firstChatRequested = true;
   firstChatPending = false;
@@ -229,9 +236,9 @@ test('a project without a first chat opens on the usual home and hero composer',
   expect(composer.slashMenuPlacement).toBe('below');
 });
 
-test('a pending first chat docks the composer under the welcome', () => {
+test('a pending first chat docks the composer under the welcome', async () => {
   firstChatPending = true;
-  mount(mock(async () => {}));
+  await mountLoaded(mock(async () => {}));
 
   expect(firstChat).toBeDefined();
   expect(composer.placeholder).toBe('firstChat.placeholder');
@@ -265,10 +272,10 @@ test('a failed first-chat send still reaches the composer as a rejection', async
 // Onboarding (Kortix web passes `onboarding`): a project that is not onboarded
 // opens on the setup wizard. Nothing is sent and nothing is stamped while it is
 // open; the wizard owns the stamp and waits for it.
-test('a project that is not onboarded opens on the setup wizard, with no kickoff and no redirect', () => {
+test('a project that is not onboarded opens on the setup wizard, with no kickoff and no redirect', async () => {
   onboardedAt = null;
   firstChatRequested = false;
-  mount(mock(async () => {}), true);
+  await mountLoaded(mock(async () => {}), true);
 
   expect(wizard).toBeDefined();
   expect(wizard!.projectId).toBe('project-1');

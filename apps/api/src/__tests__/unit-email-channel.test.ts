@@ -763,15 +763,13 @@ describe("handleEmailEvent", () => {
           token: expect.any(String),
         },
       },
-      // A shared inbox: no person sent it, so the session becomes the agent's.
-      { type: "attribute_run_to_agent" },
       expect.objectContaining({
         type: "deliver_prompt",
         source: "email",
         userId: "user-1",
       }),
     ]);
-    const prompt: string = createCalls[0].postCreate.find((a: { type: string }) => a.type === 'deliver_prompt').text;
+    const prompt: string = createCalls[0].postCreate[1].text;
     // The channel envelope: the header and the body, then Kortix's lines.
     expect(prompt).toStartWith(`${EMAIL_HEAD}\n\n── Email instructions\n`);
     expect(prompt).toContain(
@@ -871,7 +869,7 @@ describe("handleEmailEvent", () => {
     expect(createCalls).toHaveLength(1);
     expect(createCalls[0].idempotencyKey).toBe("email:create:inb-1:thr-1:eml-1");
     // Nothing comes before the header: the revival is a note after the delimiter.
-    const prompt: string = createCalls[0].postCreate.find((a: { type: string }) => a.type === 'deliver_prompt').text;
+    const prompt: string = createCalls[0].postCreate[1].text;
     expect(prompt).toStartWith(`${EMAIL_HEAD}\n\n── Email instructions\n`);
     expect(prompt).toEndWith(
       "\n- NOTE: This conversation had an earlier session that ended. You do not have its history.",

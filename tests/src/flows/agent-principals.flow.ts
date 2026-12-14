@@ -2057,6 +2057,7 @@ flow(
       'GET /v1/workspaces/:projectId/access',
       'GET /v1/workspaces/:projectId/agents/:agentName/config',
       'POST /v1/workspaces/:projectId/apps/:appId/token',
+      'POST /v1/workspaces/:projectId/agents/:agentName/grants',
       'DELETE /v1/workspaces/:projectId/apps/:appId',
     ],
   },
@@ -2135,7 +2136,7 @@ flow(
         if (!config.text().includes('agp20-skill')) throw new Error(`outreach config does not list the skill: ${config.text()}`);
       });
       await ctx.step('the agent builds an App while the member drives it: the agent made it, the member is on its list, and the agent opens it', async () => {
-        await world.writeManifest(manifest({ outreach: { kortix_permissions: ['project.app.read', 'project.app.write'], skills: [] } }, 'skills:\n  agp20-skill: skills/agp20-skill\n'));
+        await world.writeManifest(manifest({ outreach: { kortix_permissions: ['project.app.read', 'project.app.write', 'project.app.admin'], skills: [] } }, 'skills:\n  agp20-skill: skills/agp20-skill\n'));
         const builder = await world.mintAgentSession({ agent: 'outreach', launcher: asker });
         const built = `${slug}-own`;
         const created = await builder.client.post('/v1/workspaces/:projectId/apps', { slug: built, name: built }, { params });
@@ -2150,6 +2151,18 @@ flow(
         } finally {
           await world.owner.del('/v1/workspaces/:projectId/apps/:appId', { params: { ...params, appId: ownId } }).catch(() => {});
         }
+      });
+      await ctx.step("an App in the agent's grant opens for it but is not its to manage: token 200; its policy, a change and a delete → 404", async () => {
+        (await world.owner.post('/v1/workspaces/:projectId/agents/:agentName/grants', { kind: 'apps', item: slug }, { params: { ...params, agentName: 'outreach' } }))
+          .status(200);
+        await world.adoptManifestHead();
+        const agent = await world.mintAgentSession({ agent: 'outreach', launcher: asker });
+        const app = { params: { ...params, appId } };
+        (await agent.client.post('/v1/workspaces/:projectId/apps/:appId/token', {}, app)).status(200);
+        (await agent.client.get('/v1/workspaces/:projectId/apps/:appId/access', app)).status(404);
+        (await agent.client.patch('/v1/workspaces/:projectId/apps/:appId/access', { mode: 'public' }, app)).status(404);
+        (await agent.client.del('/v1/workspaces/:projectId/apps/:appId', app)).status(404);
+        (await world.owner.get('/v1/workspaces/:projectId/apps/:appId/access', app)).status(200).body().has('$.mode', 'restricted');
       });
       await ctx.step('an agent asking for a role or to call another agent → 400 grant_request_unsupported', async () => {
         for (const resource_type of ['role', 'agent']) {

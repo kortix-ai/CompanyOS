@@ -444,7 +444,7 @@ export function registerAppsRoutes(): void {
       const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId);
       if (loaded instanceof Response) return loaded;
-      const row = await visibleApp(projectId, appId, loaded);
+      const row = await visibleApp(projectId, appId, loaded, 'open');
       if (!row) return c.json({ error: 'Not found' }, 404);
       const project = loaded.row;
       if (!project.defaultBranch) return c.json({ agents: [] });
@@ -481,7 +481,7 @@ export function registerAppsRoutes(): void {
       const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId);
       if (loaded instanceof Response) return loaded;
-      const row = await visibleApp(projectId, appId, loaded);
+      const row = await visibleApp(projectId, appId, loaded, 'open');
       if (!row) return c.json({ error: 'Not found' }, 404);
       // An external App opens in a new tab when its site refuses a frame, so
       // its URL is handed out whether or not it can be previewed.
@@ -741,7 +741,7 @@ export function registerAppsRoutes(): void {
       const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId);
       if (loaded instanceof Response) return loaded;
-      const row = await visibleApp(projectId, appId, loaded);
+      const row = await visibleApp(projectId, appId, loaded, 'open');
       return row ? c.json(await appJson(row, loaded.userId)) : c.json({ error: 'Not found' }, 404);
     },
   );

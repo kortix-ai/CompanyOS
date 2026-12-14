@@ -364,8 +364,6 @@ export async function routeChannelMessage(
           threadId: target.threadId,
           createClaim: { key: keys.createClaim, token: claim.toISOString() },
         },
-        // No person sent it: the session is the agent's, not the owner's who stood in.
-        ...(plan.userId ? [] : [{ type: 'attribute_run_to_agent' as const }]),
         { type: 'deliver_prompt', source: target.platform, ...first, userId },
       ],
     });

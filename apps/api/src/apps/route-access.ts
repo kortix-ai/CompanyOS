@@ -99,11 +99,19 @@ export async function scopedApp(projectId: string, appId: string) {
  * 404, never 403 — a member must not learn that a teammate's private App
  * exists from the status code.
  */
-export async function visibleApp(projectId: string, appId: string, viewer: string | AppViewer) {
+export async function visibleApp(projectId: string, appId: string, viewer: string | AppViewer, use: AppUse = 'manage') {
   const row = await scopedApp(projectId, appId);
   if (!row) return null;
-  return (await appVisibleToViewer(row, viewer)) ? row : null;
+  return (await appVisibleToViewer(row, viewer, use)) ? row : null;
 }
+
+/**
+ * What a route does with the App. `open`: show it, sign in to it, mint its
+ * token, read its events. `manage`: change its policy, name, deployments,
+ * domains or credentials, or delete it. An agent's `apps` grant opens an
+ * App; only the App policy for the agent itself lets it manage one.
+ */
+export type AppUse = 'open' | 'manage';
 
 /** The caller of an App route: its user and the request's actor. */
 export type AppViewer = { userId: string; actor?: Actor | null };
@@ -120,10 +128,13 @@ export type AppViewer = { userId: string; actor?: Actor | null };
 export async function appVisibleToViewer(
   row: Parameters<typeof appVisibleToUser>[0] & { slug?: string | null },
   viewer: string | AppViewer,
+  use: AppUse = 'manage',
 ): Promise<boolean> {
   if (typeof viewer === 'string') return appVisibleToUser(row, viewer);
   const agent = actingAgentOf(viewer.actor);
   if (!agent) return appVisibleToUser(row, viewer.userId);
+  // Managing: the App policy for the agent itself (its own Apps, the project's). Never its grant, never its person's view.
+  if (use === 'manage') return appVisibleToUser(row, agent.serviceAccountId);
   if (agent.grant && agentMayOpenApp(agent.grant, row.slug)) return true;
   if (await appVisibleToUser(row, agent.serviceAccountId)) return true;
   if (viewer.userId === agent.serviceAccountId || !(await appVisibleToUser(row, viewer.userId))) return false;

@@ -108,12 +108,6 @@ export type SessionLifecyclePostCreateAction =
       triggerSlug: string;
     }
   | {
-      /** A run nobody drives (a shared inbox, a shared number, Telegram,
-       *  Discord): the session is the agent's, never the owner stand-in's that
-       *  launched it. Rewrites `created_by` to the agent's service account. */
-      type: 'attribute_run_to_agent';
-    }
-  | {
       /** Move a session reminder to the new session (its session failed). */
       type: 'repin_reminder';
       reminderId: string;

@@ -21,13 +21,21 @@ const PROJECT = crypto.randomUUID();
 const OWNER = crypto.randomUUID();
 const SA = crypto.randomUUID();
 const MY_KORTIX_SA = crypto.randomUUID();
+/** An account member with no project role: launches a session, administers nothing. */
+const MEMBER = crypto.randomUUID();
 
 async function raw(text: string): Promise<void> {
   await db.execute(sql.raw(text));
 }
 
-async function seedToken(input: { userId: string; serviceAccountId: string; grant: object | null }): Promise<string> {
+async function seedToken(input: { userId: string; serviceAccountId: string; grant: object | null; launchedBy?: string }): Promise<string> {
   const tokenId = crypto.randomUUID();
+  if (input.launchedBy) {
+    await raw(
+      `insert into kortix.project_sessions (session_id, account_id, project_id, branch_name, created_by, visibility, origin)
+       values ('sess-${tokenId}','${ACCOUNT}','${PROJECT}','sess-${tokenId}','${input.launchedBy}','private','user')`,
+    );
+  }
   const grant = input.grant ? `'${JSON.stringify(input.grant)}'::jsonb` : 'null';
   await raw(
     `insert into kortix.account_tokens
@@ -42,6 +50,8 @@ beforeAll(async () => {
   await raw(`insert into auth.users (id, email) values ('${OWNER}', 'owner-${OWNER}@example.test')`);
   await raw(`insert into kortix.accounts (account_id, name) values ('${ACCOUNT}','unattended-agent')`);
   await insertIntoView(db, accountMembers, { userId: OWNER, accountId: ACCOUNT, accountRole: 'owner' });
+  await raw(`insert into auth.users (id, email) values ('${MEMBER}', 'member-${MEMBER}@example.test')`);
+  await insertIntoView(db, accountMembers, { userId: MEMBER, accountId: ACCOUNT, accountRole: 'member' });
   await raw(
     `insert into kortix.projects (project_id, account_id, name, repo_url)
      values ('${PROJECT}','${ACCOUNT}','p','https://example.invalid/p.git')`,
@@ -55,7 +65,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await raw(`delete from kortix.accounts where account_id = '${ACCOUNT}'`);
-  await raw(`delete from auth.users where id = '${OWNER}'`);
+  await raw(`delete from auth.users where id in ('${OWNER}', '${MEMBER}')`);
 });
 
 describe('a session token that names its own agent', () => {
@@ -86,5 +96,23 @@ describe('a session token that names its own agent', () => {
     const tokenId = await seedToken({ userId: OWNER, serviceAccountId: SA, grant: null });
     const actor = await actorForToken(OWNER, ACCOUNT, tokenId);
     expect(actingPrincipal(actor)).toEqual({ type: 'user', id: OWNER });
+  });
+
+  test("an ungoverned agent or My Kortix never exceeds the person who launched the session", async () => {
+    const manage = (actor: Awaited<ReturnType<typeof actorForToken>>) =>
+      authorize(actor, 'project.members.manage', { type: 'project', id: PROJECT }).then((v) => v.allowed);
+    // Launched by the owner: the default ceiling holds the action.
+    const byOwner = await seedToken({ userId: SA, serviceAccountId: SA, grant: null, launchedBy: OWNER });
+    expect(await manage(await actorForToken(SA, ACCOUNT, byOwner))).toBe(true);
+    // Launched by a member who may not manage members: neither may the agent.
+    const byMember = await seedToken({ userId: SA, serviceAccountId: SA, grant: null, launchedBy: MEMBER });
+    expect(await manage(await actorForToken(SA, ACCOUNT, byMember))).toBe(false);
+    const myKortix = await seedToken({
+      userId: MY_KORTIX_SA,
+      serviceAccountId: MY_KORTIX_SA,
+      grant: { agent: 'mykortix', permissions: 'all', connectors: 'all' },
+      launchedBy: MEMBER,
+    });
+    expect(await manage(await actorForToken(MY_KORTIX_SA, ACCOUNT, myKortix))).toBe(false);
   });
 });

@@ -315,8 +315,8 @@ describe('a received email: stored before the ack, then run', () => {
     expect(created).toHaveLength(1);
     expect(created[0]!.idempotencyKey).toBe(`email:create:${INBOX}:${INBOX}-t1:eml-${INBOX}-1`);
     // The channel envelope: nothing before the header, and a first email is no revival.
-    expect(created[0]!.postCreate.find((a: { type: string }) => a.type === 'deliver_prompt').text).toStartWith(`${HEAD}\n\n── Email instructions\n`);
-    expect(created[0]!.postCreate.find((a: { type: string }) => a.type === 'deliver_prompt').text).not.toContain(REVIVED_NOTE);
+    expect(created[0]!.postCreate[1].text).toStartWith(`${HEAD}\n\n── Email instructions\n`);
+    expect(created[0]!.postCreate[1].text).not.toContain(REVIVED_NOTE);
     const [thread] = await db.select().from(chatThreads).where(and(eq(chatThreads.platformTeamId, INBOX), eq(chatThreads.threadId, `${INBOX}-t1`)));
     expect(thread?.projectId).toBe(project.project_id);
     expect(await db.select().from(chatEventDedup).where(eq(chatEventDedup.eventId, `email:threadcreate:${INBOX}:${INBOX}-t1`))).toHaveLength(0);
@@ -500,8 +500,8 @@ describe('a received email: stored before the ack, then run', () => {
       await runEmail(INBOX, 11, 'm1');
       expect(delivered).toHaveLength(0);
       expect(created).toHaveLength(1);
-      expect(created[0]!.postCreate.find((a: { type: string }) => a.type === 'deliver_prompt').text).toStartWith(`${HEAD}\n\n── Email instructions\n`);
-    expect(created[0]!.postCreate.find((a: { type: string }) => a.type === 'deliver_prompt').text).toContain(REVIVED_NOTE);
+      expect(created[0]!.postCreate[1].text).toStartWith(`${HEAD}\n\n── Email instructions\n`);
+    expect(created[0]!.postCreate[1].text).toContain(REVIVED_NOTE);
       const thread = await threadOf(INBOX, 'm1');
       expect(thread?.projectId).toBe(project.project_id);
       expect(thread?.sessionId).not.toBe(old);
@@ -545,8 +545,8 @@ describe('a received email: stored before the ack, then run', () => {
     await runEmail(READDED, 1, 'r1');
     expect(delivered).toHaveLength(0);
     expect(created).toHaveLength(1);
-    expect(created[0]!.postCreate.find((a: { type: string }) => a.type === 'deliver_prompt').text).toStartWith(`${HEAD}\n\n── Email instructions\n`);
-    expect(created[0]!.postCreate.find((a: { type: string }) => a.type === 'deliver_prompt').text).toContain(REVIVED_NOTE);
+    expect(created[0]!.postCreate[1].text).toStartWith(`${HEAD}\n\n── Email instructions\n`);
+    expect(created[0]!.postCreate[1].text).toContain(REVIVED_NOTE);
     const second = (await loadEmailInboxAccountForInbox(project.project_id, READDED))!;
     expect(second.connectionId).not.toBe(first.connectionId);
     expect(created[0]!.body.connector_bindings).toEqual({ email: { connection_id: second.connectionId } });

@@ -683,13 +683,10 @@ export async function createOrJoinTeamsConversationSession(input: {
       tenantId && conversationId && activity.id
         ? `teams:create:${tenantId}:${conversationId}:${activity.id}`
         : claimKey,
-    postCreate: [
-      ...(tenantId && conversationId
-        ? [{ type: 'bind_chat_thread' as const, platform: 'teams', workspaceId: tenantId, threadId: conversationId }]
-        : []),
-      // No linked identity: the owner only stood in, and the session is the agent's.
-      ...(config.TEAMS_REQUIRE_USER_IDENTITY ? [] : [{ type: 'attribute_run_to_agent' as const }]),
-    ],
+    postCreate:
+      tenantId && conversationId
+        ? [{ type: 'bind_chat_thread', platform: 'teams', workspaceId: tenantId, threadId: conversationId }]
+        : undefined,
     // As Slack: an owner-only or approval conversation's session is not
     // visible to the whole project on the web either. Its owner and each
     // approved joiner hold a session grant (participants.ts).

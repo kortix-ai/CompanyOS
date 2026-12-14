@@ -112,7 +112,7 @@ export function registerAppEventLogRoutes(): void {
       const query = c.req.valid('query');
       const loaded = await authorizedProject(c, projectId, 'deploy');
       if (loaded instanceof Response) return loaded;
-      const app = await visibleApp(projectId, appId, loaded);
+      const app = await visibleApp(projectId, appId, loaded, 'open');
       if (!app) return c.json({ error: 'Not found' }, 404);
       const limit = query.limit === undefined ? DEFAULT_LIMIT : Number(query.limit);
       if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {

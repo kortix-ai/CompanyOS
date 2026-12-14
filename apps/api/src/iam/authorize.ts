@@ -61,6 +61,7 @@ import type { WorkspaceRole } from './roles';
 import {
   actingPrincipal,
   actingTokenBinding,
+  actorForUser,
   isAgentSessionToken,
   type Actor,
   type PrincipalRef,
@@ -331,6 +332,12 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
     const bound = actor.credential.activated;
     const roles = bound && (target || scope === 'account') ? await loadSystemRoles() : null;
     const systemRole = roles && target ? effectiveProjectRole(roles, rec, target, facts.soleProjectId) : null;
+    // An ungoverned agent (no grant) and My Kortix, a person's own assistant,
+    // never exceed the person who launched the session: the default ceiling
+    // holds every grantable action, a member's role does not. A run Kortix
+    // launched (a trigger, a channel) names no person.
+    const launcher = !grant || isMyKortixAgentName(grant.agent) ? await sessionLauncherOf(binding.sessionId) : null;
+    const launcherAllows = launcher ? (await authorize(actorForUser(launcher, actor.accountId), action, obj)).allowed : true;
     const verdict = agentPrincipalDecision({
       action,
       scope,
@@ -344,7 +351,7 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
           ? scope === 'account'
             ? rec.accountRoleActions.has(a) || customRoleAllows(rec, scope, a, obj)
             : (systemRole !== null && systemRole.actions.has(a)) || customRoleAllows(rec, scope, a, obj)
-          : AGENT_DEFAULT_CEILING.has(a),
+          : AGENT_DEFAULT_CEILING.has(a) && launcherAllows,
     });
     return verdict.allowed ? allow('role') : deny(verdict.reason);
   }
@@ -1223,6 +1230,24 @@ interface ObjectGrantPrincipal {
  */
 function projectAccountMatches(projectId: string) {
   return sql`${qualifiedColumn(roleAssignments.accountId)} = (select p.account_id from kortix.projects p where p.project_id = ${projectId}::uuid)`;
+}
+
+/**
+ * The person who launched a session, or null: a session Kortix launched
+ * (a trigger or a channel run, recorded as its agent's service account) or
+ * no session. Raw SQL: suites stub `@kortix/db` with explicit export lists.
+ */
+async function sessionLauncherOf(sessionId: string | null | undefined): Promise<string | null> {
+  if (!sessionId) return null;
+  const result = await db.execute<{ created_by: string | null }>(sql`
+    select s.created_by from kortix.project_sessions s
+     where s.session_id = ${sessionId}
+       and s.created_by is not null
+       and not exists (select 1 from kortix.service_accounts sa where sa.service_account_id = s.created_by)
+     limit 1
+  `);
+  const rows = (result as unknown as { rows?: Array<{ created_by: string | null }> }).rows ?? (result as unknown as Array<{ created_by: string | null }>);
+  return rows[0]?.created_by ?? null;
 }
 
 const loadObjectGrants = ttlMemo({

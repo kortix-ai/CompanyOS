@@ -4248,6 +4248,7 @@
     "progress": "ステップ {current}/{total}",
     "continue": "続ける",
     "skip": "今はスキップ",
+    "skipSetup": "セットアップをスキップ",
     "tryAgain": "再試行",
     "connected": "接続済み",
     "profile": {

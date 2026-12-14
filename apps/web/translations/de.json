@@ -4248,6 +4248,7 @@
     "progress": "Schritt {current} von {total}",
     "continue": "Weiter",
     "skip": "Vorerst überspringen",
+    "skipSetup": "Einrichtung überspringen",
     "tryAgain": "Erneut versuchen",
     "connected": "Verbunden",
     "profile": {

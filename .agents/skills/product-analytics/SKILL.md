@@ -43,7 +43,7 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
    only (decision 2026-11-04: data minimization). The CLAUDE.md PII rule
    applies to PostHog too.
 2. **Every event name is in a closed list.** Web: `PANEL_EVENTS`,
-   `JOURNEY_EVENTS`, `PERFORMANCE_EVENTS` or `BILLING_EVENTS` in `track.ts`. API: the `ProductEvent` union. Never call
+   `JOURNEY_EVENTS`, `PERFORMANCE_EVENTS`, `BILLING_EVENTS` or `ONBOARDING_EVENTS` in `track.ts`. API: the `ProductEvent` union. Never call
    `posthog.capture` directly.
 3. **A business fact is an API event.** Sign-up, project, session, message,
    checkout and payment events fire on the server after the database write. The
@@ -198,6 +198,8 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
 | `demo_requested` | web | the demo form was stored (`/api/demo-request` 2xx; `features/contact/demo-qualifier-modal.tsx`). Browser only: an ad blocker drops some, so `kortix.contact_forms` holds the count and this event splits it by campaign | `source` (the button: `story-<slug>-end`, `stories-bar`, `pricing`), `qualified`, `location` |
 | `demo_booked` | web | a call was booked in the demo form's Cal.com calendar. Browser only, as above | `source`, `location` |
 | panel events (`panel_opened`, …) | web (`@kortix/ui`) | session panel and conversation UI | `source`, `kind`, `count` |
+| `onboarding_step_viewed` | web (`@kortix/ui`) | a step of a new workspace's setup wizard settled on screen, once per step and wizard (`workspace-onboarding-wizard.tsx`); a model step the model read passes over sends nothing | `step` (profile, model, chat, apps, connect, invite), `position`, `total` |
+| `onboarding_setup_skipped` | web (`@kortix/ui`) | "Skip setup" stamped the workspace onboarded before the last step (KRTX-5545); a refused stamp sends nothing. The first chat then waits for the person to send | `step`, `position`, `total` |
 | `user_signed_up` | API | a new person's first `GET /v1/accounts` with no workspace (`accounts/core/signup-event.ts`) | `method` (email, google, github, apple), `invited` (an invitation to the email was open at sign-up), `source` (since 2026-11-30); sets the person property `signup_kind` (`invited`, `self_serve`) once |
 | `account_created` | API | an account, owner membership and owner role were persisted (`accounts/core/create-account.ts`); fixed event uuid per account, not signup or invited join | `account_id` |
 | `user_logged_in` | API | a CLI device login or a headless sign-in (not a token refresh) | `method` |

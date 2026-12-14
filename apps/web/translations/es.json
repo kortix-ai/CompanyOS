@@ -4248,6 +4248,7 @@
     "progress": "Paso {current} de {total}",
     "continue": "Continuar",
     "skip": "Omitir por ahora",
+    "skipSetup": "Omitir configuración",
     "tryAgain": "Reintentar",
     "connected": "Conectado",
     "profile": {

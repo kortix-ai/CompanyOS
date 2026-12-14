@@ -119,11 +119,29 @@ export const BILLING_EVENTS = [
   'billing_modal_clicked',
 ] as const;
 
+/**
+ * The setup wizard of a new workspace (`@kortix/ui` workspace-onboarding-wizard), reported
+ * through setUiTelemetry. Properties: `step` (profile | model | chat | apps | connect |
+ * invite), `position` and `total` (1-based step counts). Never an answer, an app or an email.
+ */
+export const ONBOARDING_EVENTS = [
+  /** A step settled on screen, once per step and wizard. A step the wizard passes over sends nothing. */
+  'onboarding_step_viewed',
+  /** "Skip setup" stamped the workspace onboarded from `step`; a refused stamp sends nothing. */
+  'onboarding_setup_skipped',
+] as const;
+
 export type PanelEvent = (typeof PANEL_EVENTS)[number];
+export type OnboardingEvent = (typeof ONBOARDING_EVENTS)[number];
 export type JourneyEvent = (typeof JOURNEY_EVENTS)[number];
 export type PerformanceEvent = (typeof PERFORMANCE_EVENTS)[number];
 export type BillingEvent = (typeof BILLING_EVENTS)[number];
-export type AnalyticsEvent = PanelEvent | JourneyEvent | PerformanceEvent | BillingEvent;
+export type AnalyticsEvent =
+  | PanelEvent
+  | OnboardingEvent
+  | JourneyEvent
+  | PerformanceEvent
+  | BillingEvent;
 
 export function track(
   event: AnalyticsEvent,

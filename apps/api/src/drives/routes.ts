@@ -9,6 +9,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { ConfigChangeHeldResultSchema } from '@kortix/api-contract';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
+import { resolveFeatureFlag } from '../feature-flags/registry';
 import { combinedAuth } from '../middleware/auth';
 import { callerKortixSessionId } from '../middleware/caller-session';
 import { gateConfigTreeWrite } from '../middleware/agent-operation-gate';
@@ -17,6 +18,7 @@ import { claimRequestAnswer, requestDeadlineSignal } from '../middleware/request
 import { isHumanCaller } from '../connectors/share';
 import { actorFor } from '../middleware/actor';
 import { usableDriveAgents } from './agent-drives';
+import { adminRuleReaches } from './caller-grants';
 import { agentOwnFolder } from './agent-folder';
 import { featureDisabledBody } from '../feature-flags/gate';
 import { pathAccessSwitch } from '../feature-flags/registry';
@@ -388,13 +390,15 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
   const human = isHumanCaller({ credentialKind: actor?.credential.kind, boundSessionId: bound });
   // The project folder follows the rights the repository routes ask of this credential.
   const projectRights = (action: ProjectFolderRight) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action);
+  // A session that acts as its agent has no admin reach while `path_access` is on (AD12).
+  const adminRule = adminRuleReaches({ actor: actor ?? null, bound, pathAccess: resolveFeatureFlag(project.row.metadata, 'path_access') });
   return {
     drive,
     project,
     ...(await driveSubjectFor(
       drive,
       userId,
-      (action) => mayUseProject(c, projectId, action),
+      async (action) => (action === 'session' || adminRule) && mayUseProject(c, projectId, action),
       bound,
       human,
       () => usableDriveAgents(actor ?? null, projectId),

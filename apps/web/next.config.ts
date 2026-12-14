@@ -1018,6 +1018,19 @@ const nextConfig = (): NextConfig => ({
         destination: '/',
         permanent: true,
       },
+      // Root pages that were removed without a redirect. Google still ranked
+      // them on 2026-12-14, so each one goes to its blog post, or home.
+      {
+        source: '/open-source-ai-management-system',
+        destination: '/blog/open-source-ai-management-system',
+        permanent: true,
+      },
+      {
+        source: '/open-source-ai-agent-platform',
+        destination: '/blog/open-source-ai-agent-platform',
+        permanent: true,
+      },
+      { source: '/ai-operating-system', destination: '/', permanent: true },
       // The blog is its own app now (see the /blog rewrite below) and is
       // English-only, so the localized copies this app used to serve
       // (/de/blog, /ja/blog/<slug>, …) and the old Markdown mirrors

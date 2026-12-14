@@ -263,12 +263,28 @@ describe('Esc', () => {
 });
 
 describe('sidebar toggle and the Links panel', () => {
-  test('Alt+B toggles the sidebar from a list region and from the composer', () => {
-    for (const focus of ['sidebar', 'transcript', 'composer', 'screen'] as Focus[]) {
+  test('Alt+B toggles the sidebar from a list region', () => {
+    for (const focus of ['sidebar', 'transcript', 'screen'] as Focus[]) {
       expect(globalKeyAction(key('b', { meta: true }), state({ focus }))).toEqual({
         kind: 'toggle-sidebar',
       });
     }
+  });
+
+  test('Option+←/→ (ESC b / ESC f) in the composer move by word, never the sidebar or files', () => {
+    const composer = state({ focus: 'composer' });
+    expect(globalKeyAction(key('b', { meta: true, sequence: '\x1bb' }), composer)).toBeNull();
+    expect(globalKeyAction(key('f', { meta: true, sequence: '\x1bf' }), composer)).toBeNull();
+    expect(globalKeyAction(key('b', { option: true, meta: true }), composer)).toBeNull();
+  });
+
+  test('the Mac Option character still reaches the sidebar and files from the composer', () => {
+    const composer = state({ focus: 'composer' });
+    expect(globalKeyAction(key('∫', { sequence: '∫' }), composer)).toEqual({ kind: 'toggle-sidebar' });
+    expect(globalKeyAction(key('ƒ', { sequence: 'ƒ' }), composer)).toEqual({
+      kind: 'route',
+      route: 'files',
+    });
   });
 
   test('Alt+B inside the terminal is readline backward-word, not ours', () => {

@@ -250,7 +250,9 @@ export const KEYMAP: readonly Binding[] = [
     id: 'panel.sidebar',
     scope: 'global',
     chords: [chord('b', { alt: true })],
-    description: 'Show or hide the sidebar. Same as /sidebar; the choice is remembered.',
+    description:
+      'Show or hide the sidebar. Same as /sidebar; the choice is remembered. In the input, Alt+B is ' +
+      'Option+←: move one word back.',
   },
   {
     id: 'panel.info',
@@ -288,7 +290,7 @@ export const KEYMAP: readonly Binding[] = [
     id: 'screen.files',
     scope: 'global',
     chords: [chord('f', { alt: true })],
-    description: 'Open the files screen.',
+    description: 'Open the files screen. In the input, Alt+F is Option+→: move one word forward.',
   },
   {
     id: 'screen.review',

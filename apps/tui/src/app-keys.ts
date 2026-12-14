@@ -27,7 +27,7 @@ import {
   isReservedWhileTerminalFocused,
   matchesTerminalBinding,
 } from './features/terminal/keys.ts';
-import { matchesBinding } from './keymap.ts';
+import { altPressed, macOptionKey, matchesBinding } from './keymap.ts';
 
 /** The screens the app routes between. Overlays are separate state. */
 export type Route =
@@ -120,6 +120,20 @@ export function globalKeyBlocked(focus: Focus): boolean {
 }
 
 /**
+ * True for the readline word motions a text input owns: `ESC b` and `ESC f`.
+ *
+ * macOS terminals send Option+← and Option+→ as exactly these bytes
+ * (Terminal.app, iTerm2's natural text editing, Ghostty's default keybinds),
+ * so inside the composer Alt+B and Alt+F move by word, as in every shell.
+ * The Option CHARACTER (`∫`, `ƒ`) a stock Mac types for Option+B / Option+F
+ * is a different key and still toggles the sidebar and opens the files screen.
+ */
+export function isTextWordMotion(key: KeyEvent): boolean {
+  if (key.ctrl || macOptionKey(key) !== null || !altPressed(key)) return false;
+  return key.name === 'b' || key.name === 'f';
+}
+
+/**
  * The action for `key`, or null when the app leaves the key alone.
  *
  * A non-null result also means "call `key.preventDefault()`", with one
@@ -176,6 +190,8 @@ export function globalKeyAction(key: KeyEvent, state: AppKeyState): AppKeyAction
   if (matchesBinding(key, 'links')) return { kind: 'overlay', overlay: 'links' };
   // Nothing below this line is reserved, so the terminal keeps the rest.
   if (terminalFocused) return null;
+  // Option+← / Option+→ in the composer move the cursor by word.
+  if (state.focus === 'composer' && isTextWordMotion(key)) return null;
 
   if (matchesBinding(key, 'panel.sidebar')) return { kind: 'toggle-sidebar' };
   if (matchesBinding(key, 'panel.info')) return { kind: 'toggle-info' };

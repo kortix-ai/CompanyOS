@@ -147,6 +147,16 @@ const DECK_EXPORT_ICON: Record<DeckExportFormat | 'htmlZip', typeof FilePdfIcon>
 /** Saves closer than this show as one row of the history: an editing burst. */
 const BURST_MS = 5 * 60_000;
 
+const SHORT_TIME_FORMATS = new Map<string, Intl.DateTimeFormat>();
+function getShortTimeFormat(locale: string): Intl.DateTimeFormat {
+  let formatter = SHORT_TIME_FORMATS.get(locale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, { timeStyle: 'short' });
+    SHORT_TIME_FORMATS.set(locale, formatter);
+  }
+  return formatter;
+}
+
 type HistoryRow = ArtifactVersion & { saves: number };
 
 /** History rows by calendar day, newest first: "Today", "Yesterday", then the date. */
@@ -605,9 +615,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                   aria-current={viewing || undefined}
                 >
                   <span className="tabular-nums">
-                    {new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(
-                      new Date(v.created_at),
-                    )}
+                    {getShortTimeFormat(locale).format(new Date(v.created_at))}
                   </span>
                   {v.saves > 1 ? (
                     <span className="text-muted-foreground text-xs tabular-nums">

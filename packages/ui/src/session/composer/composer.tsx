@@ -64,7 +64,7 @@ import { resolveProgramAgent } from './agent-selector';
 import { useComposerDropZone } from './composer-drop-zone';
 import type { DraftScope, StoredDraft, StoredUpload } from './draft/composer-draft';
 import { finishedDraftUploads, keepUnsentUploadFile, restoreDraftUploads, sentDraftUpload } from './draft/draft-uploads';
-import { useComposerDraft } from './draft/use-composer-draft';
+import { useComposerDraft, type DraftDocInput } from './draft/use-composer-draft';
 import { commandBlocker, sendBlocker, sendBlockerMessage } from './send-blockers';
 import {
   ComposerAboveCard,
@@ -131,7 +131,7 @@ import { useLatestRef } from './hooks/use-latest-ref';
 import { controlToOpenFor, hostSlashActions, localizedSlashActions, slashActionShown, type SlashAction } from './menus/slash-actions';
 import type { SlashFile } from './menus/slash-files';
 import { promptHistoryEntries, stepPromptHistory } from './prompt-history';
-import { SUGGESTION_MENU_ATTR } from './esc-to-stop';
+import { subscribeSuggestionListbox } from './menus/suggestion-aria';
 import { QuoteList } from './quote-list';
 import { createSubmitLatch } from './submit-latch';
 import type { AttachedFile, TrackedMention } from './types';
@@ -282,6 +282,10 @@ export interface SessionChatInputProps {
   selectedVariant?: string | null;
   onVariantChange?: (variant: string | null | undefined) => void;
   messages?: SessionLogMessage[];
+  /** Precomputed prompt history entries so hosts can omit raw streaming `messages`. */
+  promptHistory?: readonly string[];
+  /** Precomputed context usage snapshot so hosts can omit raw streaming `messages`. */
+  contextUsage?: ContextUsage;
   sessionId?: string;
   projectId?: string;
   /**
@@ -647,6 +651,8 @@ function ComposerImpl(props: SessionChatInputProps) {
   selectedVariant = null,
   onVariantChange,
   messages,
+  promptHistory: promptHistoryProp,
+  contextUsage: contextUsageProp,
   sessionId,
   projectId,
   draftScope = null,
@@ -947,9 +953,12 @@ function ComposerImpl(props: SessionChatInputProps) {
   const [historyIndex, setHistoryIndex] = useState<number | null>(null);
   const historyIndexRef = useRef<number | null>(null);
   const applyingHistoryRef = useRef(false);
-  const historyEntries = useMemo(() => promptHistoryEntries(messages), [messages]);
+  const historyEntries = useMemo(
+    () => promptHistoryProp ?? promptHistoryEntries(messages),
+    [promptHistoryProp, messages],
+  );
   const handleEditorDocChange = useCallback(
-    (doc: JSONContent, isEmpty: boolean) => {
+    (doc: DraftDocInput, isEmpty: boolean) => {
       pasteUndoRef.current = [];
       if (!applyingHistoryRef.current && historyIndexRef.current !== null) {
         historyIndexRef.current = null;
@@ -1205,10 +1214,13 @@ function ComposerImpl(props: SessionChatInputProps) {
       })),
     [lockForQuestionRef, pickDriveFileRef, removeAttachedFileRef],
   );
-  const handleDocChangeWithDrive = useCallback(
-    (doc: JSONContent, isEmpty: boolean) => {
-      handleEditorDocChange(doc, isEmpty);
-      driveChipSync().onDoc(doc, applyingHistoryRef.current);
+  const handleDocChangeWithDriveLazy = useCallback(
+    (getDoc: () => JSONContent, isEmpty: boolean, hasDriveChip: boolean) => {
+      handleEditorDocChange(getDoc, isEmpty);
+      // Skip JSON serialization on normal typing when no drive chips exist or were tracked.
+      if (hasDriveChip || driveChipSyncRef.current !== null) {
+        driveChipSync().onDoc(getDoc(), applyingHistoryRef.current);
+      }
     },
     [driveChipSync, handleEditorDocChange],
   );
@@ -1356,79 +1368,40 @@ function ComposerImpl(props: SessionChatInputProps) {
     return () => editorElement.removeEventListener('keydown', onKeyDown);
   }, [editorElement, cycleAgent]);
 
+  // Wire aria-controls + aria-activedescendant directly from the open suggestion
+  // menu's lightweight pub-sub (`menus/suggestion-aria.ts`) while the editor has
+  // focus — zero `document.body` MutationObserver or `querySelectorAll` scans.
   useEffect(() => {
     if (!editorElement) return;
 
-    const isSuggestionListbox = (el: Element): el is HTMLElement => {
-      if (!(el instanceof HTMLElement)) return false;
-      if (el.getAttribute('role') !== 'listbox') return false;
-      return el.hasAttribute(SUGGESTION_MENU_ATTR);
-    };
+    let unsubscribe: (() => void) | null = null;
 
-    let attached: HTMLElement | null = null;
-    let attrObserver: MutationObserver | null = null;
-    let bodyObserver: MutationObserver | null = null;
-
-    const sync = () => {
-      if (!attached) return;
-      if (!attached.id) {
-        const suffix = attached.getAttribute(SUGGESTION_MENU_ATTR) === 'mention' ? 'mention' : 'slash';
-        attached.id = `composer-suggestions-${suffix}`;
-      }
-      editorElement.setAttribute('aria-controls', attached.id);
-      const activeId = attached.getAttribute('aria-activedescendant');
-      if (activeId) editorElement.setAttribute('aria-activedescendant', activeId);
-      else editorElement.removeAttribute('aria-activedescendant');
-    };
-
-    const detachListbox = () => {
-      attrObserver?.disconnect();
-      attrObserver = null;
-      attached = null;
+    const clearAria = () => {
       editorElement.removeAttribute('aria-controls');
       editorElement.removeAttribute('aria-activedescendant');
     };
 
-    const attachListbox = (el: HTMLElement) => {
-      attached = el;
-      attrObserver = new MutationObserver(sync);
-      attrObserver.observe(el, { attributes: true, attributeFilter: ['aria-activedescendant'] });
-      sync();
+    const startSync = () => {
+      if (unsubscribe) return;
+      unsubscribe = subscribeSuggestionListbox((state) => {
+        if (!state) {
+          clearAria();
+          return;
+        }
+        editorElement.setAttribute('aria-controls', state.id);
+        if (state.activeId) editorElement.setAttribute('aria-activedescendant', state.activeId);
+        else editorElement.removeAttribute('aria-activedescendant');
+      });
     };
 
-    const findListbox = (): HTMLElement | null => {
-      const candidates = document.body.querySelectorAll<HTMLElement>('[role="listbox"]');
-      for (const el of candidates) {
-        if (isSuggestionListbox(el)) return el;
-      }
-      return null;
+    const stopSync = () => {
+      unsubscribe?.();
+      unsubscribe = null;
+      clearAria();
     };
 
-    const reconcile = () => {
-      const found = findListbox();
-      if (found && found !== attached) {
-        detachListbox();
-        attachListbox(found);
-      } else if (!found && attached) {
-        detachListbox();
-      }
-    };
-
-    const startObserving = () => {
-      if (bodyObserver) return;
-      reconcile(); // initial sync — no waiting for the first future mutation
-      bodyObserver = new MutationObserver(reconcile);
-      bodyObserver.observe(document.body, { childList: true, subtree: true });
-    };
-
-    const stopObserving = () => {
-      bodyObserver?.disconnect();
-      bodyObserver = null;
-      detachListbox();
-    };
-
-    const onFocusIn = () => startObserving();
-    const onFocusOut = () => stopObserving();
+    const onFocusIn = () => startSync();
+    const onFocusOut = () => stopSync();
 
     editorElement.addEventListener('focusin', onFocusIn);
     editorElement.addEventListener('focusout', onFocusOut);
@@ -1437,13 +1410,13 @@ function ComposerImpl(props: SessionChatInputProps) {
       document.activeElement === editorElement ||
       editorElement.contains(document.activeElement)
     ) {
-      startObserving();
+      startSync();
     }
 
     return () => {
       editorElement.removeEventListener('focusin', onFocusIn);
       editorElement.removeEventListener('focusout', onFocusOut);
-      stopObserving();
+      stopSync();
     };
   }, [editorElement]);
 
@@ -1752,8 +1725,8 @@ function ComposerImpl(props: SessionChatInputProps) {
    * token would ripple through `slashActions` into the memoized editor.
    */
   const rawContextUsage = useMemo(
-    () => getContextUsage(messages, models, availableSelectedModel),
-    [messages, models, availableSelectedModel],
+    () => contextUsageProp ?? getContextUsage(messages, models, availableSelectedModel),
+    [contextUsageProp, messages, models, availableSelectedModel],
   );
   const contextUsage = useMemo<ContextUsage>(
     () => ({
@@ -2434,7 +2407,8 @@ function ComposerImpl(props: SessionChatInputProps) {
     historyPosition:
       historyIndex === null ? null : { index: historyIndex + 1, total: historyEntries.length },
     setIsEmpty,
-    handleDocChange: handleDocChangeWithDrive,
+    handleDocChangeLazy: handleDocChangeWithDriveLazy,
+    contextUsage: contextUsageProp ?? (messages !== undefined ? contextUsage : undefined),
     allSessions,
     slashActions,
     handleSelectAction,

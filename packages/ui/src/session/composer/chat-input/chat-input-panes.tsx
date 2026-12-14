@@ -309,6 +309,7 @@ export function ProviderKeysPane({ providerKeys }: { providerKeys: ProviderKeys 
       ) : (
         providers.map((providerId) => {
           const chosen = selection[providerId] ?? [];
+          const chosenSet = new Set(chosen);
           const providerKeyList = keys.filter((key) => key.provider_id === providerId);
           return (
             <div
@@ -319,7 +320,7 @@ export function ProviderKeysPane({ providerKeys }: { providerKeys: ProviderKeys 
             >
               <GroupLabel>{providerLabel(providerId)}</GroupLabel>
               {providerKeyList.map((key) => {
-                const checked = chosen.includes(key.secret_id);
+                const checked = chosenSet.has(key.secret_id);
                 const atLimit = !checked && chosen.length >= MAX_KEYS_PER_PROVIDER;
                 return (
                   <ChoiceRow

@@ -592,9 +592,9 @@ function installedOf(
   installed: readonly string[] | undefined,
   connectors: readonly AdminConnector[],
 ): AdminConnector[] {
-  const slugs = installed ?? entry.connector.installed ?? [];
+  const slugSet = new Set(installed ?? entry.connector.installed ?? []);
   return connectors.filter(
-    (connector) => connector.provider === entry.connector.kind && slugs.includes(connector.slug),
+    (connector) => connector.provider === entry.connector.kind && slugSet.has(connector.slug),
   );
 }
 

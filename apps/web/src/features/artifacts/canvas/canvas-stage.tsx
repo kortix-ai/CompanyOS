@@ -598,10 +598,17 @@ export function CanvasStage({
     const ext = (file.type.split('/')[1] ?? 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg');
     const path = `media/${Date.now().toString(36)}.${ext}`;
     const dims = await new Promise<{ w: number; h: number }>((resolve) => {
+      const objectUrl = URL.createObjectURL(file);
       const img = new Image();
-      img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
-      img.onerror = () => resolve({ w: 320, h: 240 });
-      img.src = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve({ w: img.naturalWidth, h: img.naturalHeight });
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve({ w: 320, h: 240 });
+      };
+      img.src = objectUrl;
     });
     const scale = Math.min(1, 640 / Math.max(dims.w, dims.h));
     await writeFiles({ [path]: { content_base64: btoa(bin) } });

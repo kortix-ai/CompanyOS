@@ -160,6 +160,7 @@ export function SessionsTabView({
   const tRecovery = useTranslations('settings.sessions.recovery');
   const translatedCopy = useSessionCopy();
   const copy = copyOverride ?? translatedCopy;
+  const hiddenKindSet = new Set(hiddenKinds);
   return (
     <div className="mx-auto w-full max-w-2xl space-y-8">
       <SettingsTabHeader tab="sessions" />
@@ -274,7 +275,7 @@ export function SessionsTabView({
               <span className={CHANNEL_COLUMN}>{copy.push}</span>
               {emailAvailable && <span className={CHANNEL_COLUMN}>{copy.email}</span>}
             </div>
-            {INBOX_NOTIFICATION_KINDS.filter((kind) => !hiddenKinds.includes(kind)).map((kind) => {
+            {INBOX_NOTIFICATION_KINDS.filter((kind) => !hiddenKindSet.has(kind)).map((kind) => {
               const label = copy.kinds[kind].label;
               const channelCell = (channel: NotificationChannel) => (
                 <span className={CHANNEL_COLUMN}>

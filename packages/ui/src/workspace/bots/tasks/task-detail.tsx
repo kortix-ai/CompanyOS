@@ -344,6 +344,16 @@ function ScheduledWord({ task }: { task: Pick<BotTask, 'next_at' | 'status'> }) 
   );
 }
 
+const updatedRtfFormatters = new Map<string, Intl.RelativeTimeFormat>();
+function getUpdatedRtf(locale: string): Intl.RelativeTimeFormat {
+  let formatter = updatedRtfFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+    updatedRtfFormatters.set(locale, formatter);
+  }
+  return formatter;
+}
+
 /** "Updated 9m ago", in the locale's words, moving once a minute. */
 function UpdatedAgo({ at }: { at: string }) {
   const t = useTranslations('botTasks.detail');
@@ -354,7 +364,7 @@ function UpdatedAgo({ at }: { at: string }) {
     return () => clearInterval(timer);
   }, []);
   const minutes = Math.round((Date.parse(at) - now) / 60_000);
-  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+  const rtf = getUpdatedRtf(locale);
   const ago =
     Math.abs(minutes) < 60
       ? rtf.format(Math.min(0, minutes), 'minute')

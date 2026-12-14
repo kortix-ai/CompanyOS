@@ -53,6 +53,58 @@ describe('applySessionLogPage', () => {
     expect(selectSessionLog(again)).toBe(selectSessionLog(first));
   });
 
+  test('a full older page preserves the loaded tail and an unchanged poll keeps the state', () => {
+    const [sample] = rootMessages();
+    if (!sample) throw new Error('Empty fixture');
+    const all = Array.from({ length: 600 }, (_, i) => ({ ...sample, seq: i + 1, message_id: `msg_${i}` }));
+    const newest = { ...page(all.slice(100)), has_more: true };
+    const first = applySessionLogPage(EMPTY_SESSION_LOG_STATE, newest);
+    const older = page(all.slice(0, 100));
+    const next = applySessionLogPage(first, older, 101);
+    expect(ids(next)).toEqual(all.map((m) => m.message_id));
+    expect(next.messages[ROOT]?.[100]).toBe(first.messages[ROOT]?.[0]);
+    expect(first.messages[ROOT]).toHaveLength(500);
+    expect(applySessionLogPage(next, structuredClone(newest))).toBe(next);
+  });
+
+  test('loading history and polling scan the loaded tail a bounded number of times', () => {
+    const [sample] = rootMessages();
+    if (!sample) throw new Error('Empty fixture');
+    let reads = 0;
+    const tail = Array.from({ length: 500 }, (_, i) => ({
+      ...sample, seq: i + 101,
+      get message_id() {
+        reads++;
+        return `msg_tail_${i}`;
+      },
+    }));
+    const first = applySessionLogPage(EMPTY_SESSION_LOG_STATE, page(tail));
+    const older = page(Array.from({ length: 100 }, (_, i) => ({ ...sample, seq: i + 1, message_id: `msg_old_${i}` })));
+    const poll = { ...page(structuredClone(tail.slice(-40))), has_more: true };
+    // Count id reads instead of timing a shared CI machine. A scan per incoming
+    // record costs at least 40 passes. Leave room for validation and settlement.
+    reads = 0;
+    const next = applySessionLogPage(first, older, 101);
+    expect(next.messages[ROOT]).toHaveLength(600);
+    expect(reads).toBeLessThan(8 * tail.length);
+    reads = 0;
+    expect(applySessionLogPage(next, poll)).toBe(next);
+    expect(reads).toBeLessThan(8 * tail.length);
+  });
+
+  test('repeated ids move behind equal-seq peers only when their value changes', () => {
+    const [sample] = rootMessages();
+    if (!sample) throw new Error('Empty fixture');
+    const make = (id: string) => ({ ...sample, message_id: id, seq: 1 });
+    const a = make('msg_a');
+    const b = make('msg_b');
+    const c = make('msg_c');
+    const changed = { ...a, completed_at: '2099-01-01T00:00:00.000Z' };
+    const state = applySessionLogPage(EMPTY_SESSION_LOG_STATE, page([a, b, c, changed, { ...b }]));
+    expect(ids(state)).toEqual(['msg_b', 'msg_c', 'msg_a']);
+    expect(state.messages[ROOT]?.[2]).toBe(changed);
+  });
+
   test('a page with one changed message replaces only that message', () => {
     const first = loaded();
     const changed = rootMessages();
@@ -456,6 +508,23 @@ describe('applySessionLogEvent', () => {
     expect(state.messages[ROOT]!.find((m) => m.message_id === reply!.message_id)).toEqual(reply!);
     // A late delta for a block the final record no longer has changes nothing.
     expect(applySessionLogEvent(state, ev('log.block.delta', { thread_id: ROOT, message_id: reply!.message_id, block_id: 'b_gone', delta: 'x' }))).toBe(state);
+  });
+
+  test('a delta finds its streaming reply before a queued prompt', () => {
+    const [user, reply] = rootMessages();
+    if (!user || !reply) throw new Error('Missing fixture turn');
+    const streaming: SessionLogMessage = {
+      ...reply, status: 'streaming', completed_at: null, finish: null,
+      blocks: [{ type: 'text', id: 'b0', text: 'Hel' }],
+    };
+    const queued = { ...user, seq: Number.MAX_SAFE_INTEGER };
+    const state = applySessionLogPage(EMPTY_SESSION_LOG_STATE, page([streaming, queued]));
+    const next = applySessionLogEvent(state, ev('log.block.delta', {
+      thread_id: ROOT, message_id: reply.message_id, block_id: 'b0', delta: 'lo',
+    }));
+    expect(next.messages[ROOT]?.[0]?.blocks[0]).toMatchObject({ text: 'Hello' });
+    expect(next.messages[ROOT]?.[1]).toBe(queued);
+    expect(state.messages[ROOT]?.[0]?.blocks[0]).toMatchObject({ text: 'Hel' });
   });
 
   test('F-012: a streaming record whose final put was lost yields to the finished record of a page read at the turn end', () => {

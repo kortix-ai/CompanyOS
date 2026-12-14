@@ -35,10 +35,10 @@ type SyncSnapshot = ReturnType<typeof useSyncStore.getState>;
  * (v2) holds this runtime session's thread, its records read through `toV1`,
  * merged with what only the v1 store holds (`core/session-log/v1-view.ts`).
  */
-export function selectSessionRows(state: SyncSnapshot, sessionId: string): MessageWithParts[] {
+export function selectSessionRows(state: SyncSnapshot, sessionId: string, logs = state.sessionLogs): MessageWithParts[] {
   const rows = state.buildSessionMessages(sessionId, state.messages[sessionId], state.parts);
   return sessionLogRowsFor(
-    state.sessionLogs,
+    logs,
     sessionId,
     rows,
     (id) => state.optimisticEchoOf(sessionId, id),

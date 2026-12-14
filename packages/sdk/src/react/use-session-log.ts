@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { startSessionLogSync } from '../core/session-log/sync-controller';
+import { getSessionCacheOwnership, resolveSessionCacheOwnerScope, sessionCacheOwnerScopesConflict } from '../browser/session-sync/session-cache-ownership';
 import { onTabVisible } from '../browser/session-sync/visibility';
 import { useSyncStore } from '../browser/stores/sync-store';
 import { openSessionStream, type SessionControlStreamOptions } from '../core/session/control-stream';
-import { isV1Thread, sessionLogOfV1Rows, sessionLogThreadWithV1Rows } from '../core/session-log/v1-view';
+import { sessionLogOfV1Rows, sessionLogThreadWithV1Rows } from '../core/session-log/v1-view';
 import { sessionLogThreadWithPrompts } from '../core/session-log/prompts-view';
 import type { SessionPrompt, SessionSentPrompt } from '../core/rest/projects-client/sessions';
 import {
@@ -143,11 +144,15 @@ export function useSessionLogThread(
     const log = state.sessionLogs[session.sessionId];
     if (!log) return undefined;
     const thread = selectSessionLogThread(log, threadId);
-    // No v1 rows to join: do not project a native thread to v1 just to filter it back out.
-    if (!thread || (!isV1Thread(thread) && !state.messages[thread.thread_id]?.length)) return thread;
-    // Keep converted/optimistic compatibility, but never project another session's equal thread id.
-    const rows = selectSessionRows({ ...state, sessionLogs: { [session.sessionId]: log } }, thread.thread_id);
-    return sessionLogThreadWithV1Rows(log, thread, rows, (id) => state.optimisticEchoOf(thread.thread_id, id));
+    // Without local rows, selectSessionRows would convert the entire log to v1
+    // just for the merge to discard every converted row as already held.
+    if (!thread || !state.messages[thread.thread_id]?.length) return thread;
+    const id = thread.thread_id;
+    const owner = resolveSessionCacheOwnerScope('none', `${session.projectId}/${session.sessionId}`);
+    if (sessionCacheOwnerScopesConflict(getSessionCacheOwnership(id), owner)) return thread;
+    // The compatibility join must not resolve this thread id against another session's log.
+    const rows = selectSessionRows(state, id, { [session.sessionId]: log });
+    return sessionLogThreadWithV1Rows(log, thread, rows, (messageId) => state.optimisticEchoOf(id, messageId));
   };
   // Unpaced: a plain store subscription. Paced: the selector is constant, and the paced
   // value delivers the thread on its own schedule, as `useSessionMessages` paces the v1 rows.

@@ -400,6 +400,8 @@ export const accountInvitations = kortixSchema.table(
       .references(() => accounts.accountId, { onDelete: 'cascade' }),
     email: varchar('email', { length: 255 }).notNull(),
     invitedBy: uuid('invited_by'),
+    /** Project route that created this invitation; NULL for account/legacy invitations. */
+    createdForProjectId: uuid('created_for_project_id'),
     initialRole: accountRoleEnum('initial_role').default('member').notNull(),
     /** Optional list of project grants to apply when the invite is
      *  accepted. Lets a project admin invite a non-Kortix user "into

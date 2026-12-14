@@ -1,12 +1,14 @@
 /** Project invites: invite by email and manage pending invites. */
 import { buildInviteUrl, isInviteEmailConfigured, sendAccountInviteEmail, sendProjectAddedEmail } from '../../accounts/email';
 import { logger } from '../../lib/logger';
-import { PROJECT_ACTIONS } from '../../iam';
+import { ACCOUNT_ACTIONS, PROJECT_ACTIONS } from '../../iam';
+import { actorOf } from '../../iam/actor';
+import { assertAuthorized } from '../../iam/authorize';
 import { resolveAccountIdentityByEmail } from '../../iam/account-identity';
 import { assignPendingProjectRole, revokePendingAssignments } from '../../iam/assignments';
 import { normalizeProjectRole, parseAssignableProjectRole, PROJECT_ROLE_INPUT_ERROR } from '../../iam/roles';
 import { auth, errors, json, lenientBody } from '../../openapi';
-import { db } from '../../shared/db';
+import { db, withDbTransaction } from '../../shared/db';
 import { isAccountManager } from '../access';
 import { createRoute, z } from '@hono/zod-openapi';
 import { accountInvitations } from '@kortix/db';
@@ -23,6 +25,12 @@ import { projectsApp } from '../lib/app';
 import { readJsonObject } from '../../shared/http-body';
 import { workspaceIdParam } from '../../shared/route-params';
 import { accountsView } from '../../workspaces/rows';
+
+function isProjectOnlyInvitation(invite: Pick<typeof accountInvitations.$inferSelect, 'createdForProjectId' | 'initialRole' | 'bootstrapGrants'>, projectId: string): boolean {
+  // Both callers have already established that a grant for this project exists.
+  return invite.createdForProjectId === projectId && invite.initialRole === 'member'
+    && (invite.bootstrapGrants ?? []).every(grant => 'project_id' in grant && grant.project_id === projectId);
+}
 
 export function registerProjectInvitesRoutes(): void {
   // PUT /v1/projects/:projectId/access/:userId
@@ -129,6 +137,7 @@ export function registerProjectInvitesRoutes(): void {
             accountId: loaded.row.accountId,
             email,
             invitedBy: loaded.userId,
+            createdForProjectId: projectId,
             initialRole: 'member',
             bootstrapGrants: [bootstrap],
           })
@@ -325,13 +334,8 @@ export function registerProjectInvitesRoutes(): void {
   );
 
   // DELETE /v1/projects/:projectId/access/pending-invites/:inviteId
-  // Removes this project's bootstrap_grant from a pending invitation. If
-  // that was the only grant AND the invitation is the auto-created
-  // "member" variety (always how project /access/invite creates them), the
-  // whole invitation row goes away — the user simply isn't being invited
-  // anywhere anymore. If the inviter had set a higher initial_role
-  // (admin/owner) or other project grants remain, we keep the invitation
-  // and just strip this project from it.
+  // Removes this project's grant. Only an invitation created for this
+  // project alone can be cancelled here; account invitations stay intact.
 
   projectsApp.openapi(
     createRoute({
@@ -358,51 +362,45 @@ export function registerProjectInvitesRoutes(): void {
     if (!loaded) return c.json({ error: 'Not found' }, 404);
     await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE);
 
-    const [invite] = await db
-      .select({
-        inviteId: accountInvitations.inviteId,
-        accountId: accountInvitations.accountId,
-        email: accountInvitations.email,
-        initialRole: accountInvitations.initialRole,
-        acceptedAt: accountInvitations.acceptedAt,
-        bootstrapGrants: accountInvitations.bootstrapGrants,
-      })
-      .from(accountInvitations)
-      .where(eq(accountInvitations.inviteId, inviteId))
-      .limit(1);
+    return withDbTransaction(async () => {
+      const [invite] = await db
+        .select({
+          inviteId: accountInvitations.inviteId,
+          email: accountInvitations.email,
+          initialRole: accountInvitations.initialRole,
+          createdForProjectId: accountInvitations.createdForProjectId,
+          acceptedAt: accountInvitations.acceptedAt,
+          bootstrapGrants: accountInvitations.bootstrapGrants,
+        })
+        .from(accountInvitations)
+        .where(and(
+          eq(accountInvitations.inviteId, inviteId),
+          eq(accountInvitations.accountId, loaded.row.accountId),
+          sql`${accountInvitations.bootstrapGrants} @> ${JSON.stringify([{ project_id: projectId }])}::jsonb`,
+        ))
+        .for('update')
+        .limit(1);
 
-    if (!invite || invite.accountId !== loaded.row.accountId) {
-      return c.json({ error: 'Invitation not found' }, 404);
-    }
-    if (invite.acceptedAt) {
-      return c.json({ error: 'Invitation has already been accepted' }, 409);
-    }
+      if (!invite) {
+        return c.json({ error: 'Invitation not found' }, 404);
+      }
+      if (invite.acceptedAt) {
+        return c.json({ error: 'Invitation has already been accepted' }, 409);
+      }
 
-    const inviteEmail = invite.email;
-    const remaining = (invite.bootstrapGrants ?? []).filter(
-      (g) => !('project_id' in g) || g.project_id !== projectId,
-    );
-
-    // Auto-cancel the whole invitation if (a) nothing else is being
-    // granted AND (b) the original invite was for a plain member (which
-    // is the only role our project invite endpoint creates). Anything
-    // higher-tier must have been set deliberately at the account level
-    // and shouldn't be silently dropped.
-    if (remaining.length === 0 && invite.initialRole === 'member') {
-      await db
-        .delete(accountInvitations)
-        .where(eq(accountInvitations.inviteId, inviteId));
-      await revokePendingAssignments(loaded.row.accountId, inviteEmail);
-      return c.json({ ok: true, invitation_cancelled: true });
-    }
-
-    await db
-      .update(accountInvitations)
-      .set({ bootstrapGrants: remaining })
-      .where(eq(accountInvitations.inviteId, inviteId));
-    await revokePendingAssignments(loaded.row.accountId, inviteEmail, projectId);
-
-    return c.json({ ok: true, invitation_cancelled: false });
+      const cancel = isProjectOnlyInvitation(invite, projectId);
+      if (cancel) {
+        await db.delete(accountInvitations).where(eq(accountInvitations.inviteId, inviteId));
+      } else {
+        const remaining = (invite.bootstrapGrants ?? []).filter(
+          (grant) => !('project_id' in grant) || grant.project_id !== projectId,
+        );
+        await db.update(accountInvitations).set({ bootstrapGrants: remaining })
+          .where(eq(accountInvitations.inviteId, inviteId));
+      }
+      await revokePendingAssignments(loaded.row.accountId, invite.email, projectId);
+      return c.json({ ok: true, invitation_cancelled: cancel });
+    });
   },
   );
 
@@ -426,7 +424,7 @@ export function registerProjectInvitesRoutes(): void {
         },
       responses: {
           200: json(z.any(), 'OK'),
-          ...errors(404, 409),
+          ...errors(403, 404, 409),
       },
     }),
     async (c) => {
@@ -436,36 +434,46 @@ export function registerProjectInvitesRoutes(): void {
     if (!loaded) return c.json({ error: 'Not found' }, 404);
     await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE);
 
-    const [invite] = await db
-      .select({
-        inviteId: accountInvitations.inviteId,
-        accountId: accountInvitations.accountId,
-        email: accountInvitations.email,
-        acceptedAt: accountInvitations.acceptedAt,
-        bootstrapGrants: accountInvitations.bootstrapGrants,
-      })
-      .from(accountInvitations)
-      .where(eq(accountInvitations.inviteId, inviteId))
-      .limit(1);
+    const renewed = await withDbTransaction(async () => {
+      const [invite] = await db
+        .select({
+          inviteId: accountInvitations.inviteId,
+          email: accountInvitations.email,
+          initialRole: accountInvitations.initialRole,
+          createdForProjectId: accountInvitations.createdForProjectId,
+          acceptedAt: accountInvitations.acceptedAt,
+          bootstrapGrants: accountInvitations.bootstrapGrants,
+        })
+        .from(accountInvitations)
+        .where(and(eq(accountInvitations.inviteId, inviteId), eq(accountInvitations.accountId, loaded.row.accountId)))
+        .for('update')
+        .limit(1);
 
-    if (!invite || invite.accountId !== loaded.row.accountId) {
-      return c.json({ error: 'Invitation not found' }, 404);
-    }
-    if (invite.acceptedAt) {
-      return c.json({ error: 'Invitation has already been accepted' }, 409);
-    }
-    const grant = (invite.bootstrapGrants ?? []).find(
-      (g) => 'project_id' in g && g.project_id === projectId,
-    );
-    if (!grant || !('project_id' in grant)) {
-      return c.json({ error: 'Invitation does not target this workspace' }, 404);
-    }
+      if (!invite) {
+        return c.json({ error: 'Invitation not found' }, 404);
+      }
+      if (invite.acceptedAt) {
+        return c.json({ error: 'Invitation has already been accepted' }, 409);
+      }
+      const grant = (invite.bootstrapGrants ?? []).find(
+        (g) => 'project_id' in g && g.project_id === projectId,
+      );
+      if (!grant || !('project_id' in grant)) {
+        return c.json({ error: 'Invitation does not target this workspace' }, 404);
+      }
 
-    const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
-    await db
-      .update(accountInvitations)
-      .set({ expiresAt })
-      .where(eq(accountInvitations.inviteId, inviteId));
+      if (!isProjectOnlyInvitation(invite, projectId)) {
+        await assertAuthorized(await actorOf(c, loaded.row.accountId), ACCOUNT_ACTIONS.MEMBER_INVITE);
+      }
+      const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+      await db
+        .update(accountInvitations)
+        .set({ expiresAt })
+        .where(eq(accountInvitations.inviteId, inviteId));
+      return { invite, grant, expiresAt };
+    });
+    if (renewed instanceof Response) return renewed;
+    const { invite, grant, expiresAt } = renewed;
 
     const callerEmail = (c.get('userEmail') as string | undefined) ?? null;
     const [accountRow] = await db

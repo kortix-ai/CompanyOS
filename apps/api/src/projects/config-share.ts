@@ -208,6 +208,18 @@ export async function shareableTrees(actor: Actor, projectId: string, trees: rea
 }
 
 /**
+ * Whether `actor` shares as a workspace owner or admin (AD18): a person or a
+ * service account with that role, never an agent or a session. A renamed
+ * agent's Files shares move only then (config-grant-upkeep.ts).
+ */
+export async function sharesAsOwner(actor: Actor, projectId: string): Promise<boolean> {
+  const { kind } = await loadConfigPrincipal(actor, projectId);
+  if (kind !== 'person' && kind !== 'service_account') return false;
+  const role = await workspaceRoleFor(actor, projectId);
+  return role === 'owner' || role === 'admin';
+}
+
+/**
  * Whether level tree path `at` belongs to an agent or a skill the read scope
  * closes: `/Agents/<name>.yaml` (or `.yml`) of a closed agent name, and
  * `/Skills/<slug>` or a path below it of a closed skill slug. A top folder

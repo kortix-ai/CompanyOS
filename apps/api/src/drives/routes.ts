@@ -1591,6 +1591,18 @@ drivesApp.openapi(
   },
 );
 
+/**
+ * The stored grants at `path` and below, for a move or a delete, which takes
+ * them along. With `path_access` on a session's caller holds only the grants
+ * that reach a session (AD12): the shares with people are read here, so a
+ * session that may only write a folder does not move or delete one a person
+ * shared with another.
+ */
+async function grantsUnder(c: DriveContext, caller: Caller, path: string): Promise<FolderGrant[]> {
+  const stored = caller.subject.pathAccess && callerKortixSessionId(c) ? await listFolderGrants(caller.drive, { people: true }) : caller.grants;
+  return stored.filter((g) => g.grantId && pathWithinFolder(g.path, path));
+}
+
 // POST /v1/drives/:driveId/files/move
 drivesApp.openapi(
   createRoute({
@@ -1644,9 +1656,10 @@ drivesApp.openapi(
       if (stat.type !== 'dir') fail(400, 'Put files in a folder');
     }
     // Moving a shared folder changes who can reach it: only someone who may change its sharing.
-    if (caller.grants.some((g) => g.source !== 'system' && pathWithinFolder(g.path, from))) need(caller, from, 'manage');
+    const shared = await grantsUnder(c, caller, from);
+    if (shared.some((g) => g.source !== 'system')) need(caller, from, 'manage');
     // Its sharing moves with it, and no stored grant lands in the project folder. Read only for a destination in it.
-    if (caller.grants.some((g) => g.grantId && pathWithinFolder(g.path, from)) && (await projectFolderOwnsPath(caller.drive.projectId!, to))) {
+    if (shared.length > 0 && (await projectFolderOwnsPath(caller.drive.projectId!, to))) {
       fail(
         409,
         `${from} is shared, and nothing in ${PROJECT_FOLDER_DIR} is shared: who reaches it follows repository access. Stop sharing ${from} first, or move it elsewhere.`,
@@ -1694,7 +1707,7 @@ drivesApp.openapi(
     }
     if (structural(path, caller)) fail(400, 'This folder cannot be deleted');
     need(caller, path, 'write');
-    const shared = caller.grants.filter((g) => g.grantId && pathWithinFolder(g.path, path));
+    const shared = await grantsUnder(c, caller, path);
     if (shared.some((g) => g.source !== 'system')) need(caller, path, 'manage');
     await withStorage(() =>
       readDriveVolume(
@@ -1739,6 +1752,16 @@ async function refuseSessionShare(c: DriveContext, caller: Caller): Promise<NonN
     fail(403, 'A session cannot change who has access to a folder. Ask a project admin to change it in Drive.', 'session_cannot_share');
   }
   return actor;
+}
+
+/**
+ * {@link refuseSessionShare} for a Files folder and its agents, with
+ * `path_access` on (AD57: sharing is a person's). A session holds `manage` on
+ * its person's own folder, so without this an agent could give another agent
+ * that folder. Flag off: a person's own session shares, as before.
+ */
+async function refuseSessionFileShare(c: DriveContext, caller: Caller): Promise<void> {
+  if (caller.subject.pathAccess) await refuseSessionShare(c, caller);
 }
 
 /**
@@ -2152,6 +2175,7 @@ drivesApp.openapi(
       );
     }
     need(caller, path, 'manage');
+    await refuseSessionFileShare(c, caller);
     const { drive } = caller;
     if (!(await sharedDrivesOn(drive.projectId!))) return c.json(featureDisabledBody('shared_drives'), 403);
     const name = (body.principalId ?? '').trim();
@@ -2215,6 +2239,7 @@ drivesApp.openapi(
       fail(400, 'A person always has their own folder');
     }
     need(caller, grant.path, 'manage');
+    await refuseSessionFileShare(c, caller);
     await removeFolderGrant(caller.drive, grantId);
     const pendingSessions = await enforceProjectMounts(caller.drive);
     // 202: the grant is gone, but a running session still mounts the folder

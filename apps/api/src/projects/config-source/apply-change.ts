@@ -2181,6 +2181,10 @@ async function keepGrantsAfterSave(
         opts.system || actor.credential.kind === 'sandbox'
           ? null
           : async (trees) => (await import('../config-share')).shareableTrees(actor, project.projectId, trees),
+      sharesAllFiles:
+        opts.system || actor.credential.kind === 'sandbox'
+          ? null
+          : async () => (await import('../config-share')).sharesAsOwner(actor, project.projectId),
     });
     // An earlier save's upkeep failed: every stale grant goes now, after this save's own upkeep (so a rename in it
     // still moves its grants), and the mark is cleared.

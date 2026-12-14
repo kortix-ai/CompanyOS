@@ -40,6 +40,7 @@ import { ProvisionTimeline } from '../../platform/services/provision-timeline';
 import { provisionSessionSandbox } from '../../platform/services/session-sandbox';
 import { resolveSessionPlacement } from '../../platform/services/sandbox-region';
 import {
+  forkWorkspaceVolume,
   recordedWorkspaceVolume,
   startWorkspaceVolume,
   WORKSPACE_VOLUME_SESSION_KEY,
@@ -49,6 +50,7 @@ import {
 
 
 import { db } from '../../shared/db';
+import { logger } from '../../lib/logger';
 import { notifySessionProvisioningFailed } from '../../shared/session-failure-notifier';
 import { DEFAULT_SANDBOX_SLUG, resolveTemplate } from '../../snapshots/builder';
 import {
@@ -149,7 +151,7 @@ import type { AnalyticsSource } from '../../middleware/analytics-source';
 import { markSessionReachedAtCreate } from '../../drives/session-reach';
 /** Every status a failed create answers with. Routes that create a session
  *  declare these, so the published spec lists them. */
-export const SESSION_CREATE_ERROR_STATUSES = [400, 402, 403, 404, 409, 429, 500, 503] as const;
+export const SESSION_CREATE_ERROR_STATUSES = [400, 402, 403, 404, 409, 415, 429, 500, 503] as const;
 export type SessionCreateErrorStatus = (typeof SESSION_CREATE_ERROR_STATUSES)[number];
 
 /** A status from an HTTPException thrown inside the create, narrowed to the
@@ -1320,8 +1322,24 @@ async function resolveSessionSandboxPlacement(params: {
   }
   // The agent's environment network. My Kortix runs on its own sandbox with open internet.
   const network = platformMetaAgent ? null : networkFromLoadedAgents(agentName, loadedAgents);
+  const euBoundary = await accountDataBoundary(project.accountId);
+  // Managed PI (flag `managed_pi`, experimental): the session's runtime is a
+  // Platinum Managed PI session. Chosen here once per session, locked (it has
+  // no box to fail over), for every agent of the workspace; never for an
+  // explicit provider, an account under the EU data boundary, or an agent whose
+  // environment declares a network policy (Managed PI cannot enforce one: that
+  // session takes the normal path, which enforces it or refuses).
+  if (
+    !euBoundary &&
+    !network &&
+    !normalizeString(body.provider) &&
+    resolveFeatureFlag(project.metadata, 'managed_pi') &&
+    config.isManagedPiAvailable()
+  ) {
+    return { sandboxSlug, providerLocked: true, providerName: 'managed_pi', network: null };
+  }
   // EU data boundary: Platinum (EU) only, locked so no failover leaves the EU.
-  if (await accountDataBoundary(project.accountId)) {
+  if (euBoundary) {
     const eu = euBoundarySessionProvider(picked, (p) => config.isProviderEnabled(p as SandboxProviderName));
     if ('refused' in eu) return { error: { status: 403, body: { ...dataBoundaryRefusal('sandbox_provider') } } };
     return { sandboxSlug, providerLocked: true, providerName: eu.provider, network };
@@ -1454,6 +1472,11 @@ function resolveSessionIdentity(params: {
         authorSessionId: input.callerSessionId ?? null,
       })
     : null;
+  if (pendingPromptConversion?.code) {
+    // The upload type policy refused a file of the first prompt.
+    const { error: message, code } = pendingPromptConversion;
+    return { error: { status: 415, body: { error: message, message, code } } };
+  }
   if (pendingPromptConversion?.error) {
     return {
       error: {
@@ -1606,7 +1629,7 @@ function buildSessionCreateMetadata(params: {
     ...(input.callerSessionId ? { spawned_by_session: input.callerSessionId } : {}),
     ...(sessionSource && sessionSource !== invocationSource ? { source: sessionSource } : {}),
     repository_access: repositoryAccess,
-    // View mode decided it (OQ3): a repository route's gate decides a stored `true` again (session-repository-access.ts).
+    // View mode decided it (M1): a repository route's gate decides a stored `true` again (session-repository-access.ts).
     ...(repositoryAccessByView ? { [REPOSITORY_ACCESS_BY_VIEW]: true } : {}),
     repository_generation: repositoryGeneration(project.metadata as Record<string, unknown>),
     // Rollback compatibility: older API replicas must also enforce this restriction.
@@ -1874,6 +1897,8 @@ async function provisionCreatedSession(params: {
   sessionModel: string | null;
   platformMetaAgent: boolean;
   repositoryAccess: boolean;
+  /** View mode decided `repositoryAccess` (M1): the box's `repos_skipped` says why. */
+  repositoryAccessByView: boolean;
   providerName: SandboxProviderName;
   providerLocked: boolean;
   initialTurn: ReturnType<typeof prepareInitialSandboxTurn> | null;
@@ -1892,6 +1917,7 @@ async function provisionCreatedSession(params: {
     sessionModel,
     platformMetaAgent,
     repositoryAccess,
+    repositoryAccessByView,
     providerName,
     providerLocked,
     initialTurn,
@@ -1924,6 +1950,7 @@ async function provisionCreatedSession(params: {
       projectMetadata: project.metadata,
       configPin: configVersion,
       repositoryAccess,
+      repositoryAccessByView,
     })
       .then((envVars) => {
         tl.mark('env-vars');
@@ -2123,13 +2150,12 @@ export async function createProjectSession(rawInput: {
     if (err instanceof DataBoundaryError) return { error: { status: err.status, body: { ...err.body } } };
     throw err;
   }
-  const workspaceVolume = startWorkspaceVolume({
+  const forkSource = await forkSourceWorkspaceVolume(projectId, accountId, body.fork_from_session_id);
+  let workspaceVolume = forkSource ? null : startWorkspaceVolume({
     sessionId: identity.sessionId,
     location: sandboxRegion.location,
     // Flag `platinum_cache`: the volume starts as the project's newest saved workspace.
     cacheNamespace: resolveFeatureFlag(project.metadata, 'platinum_cache') ? workspaceCacheNamespace(projectId) : undefined,
-    // A fork's /workspace starts as a copy of its source's.
-    forkFrom: await forkSourceWorkspaceVolume(projectId, accountId, body.fork_from_session_id),
   });
   const requestedSpace = await resolveRequestedSessionSpace(input);
   if (requestedSpace.error) return { error: requestedSpace.error };
@@ -2294,6 +2320,21 @@ export async function createProjectSession(rawInput: {
     if (!config.SESSION_LOG_RESTORE_ENABLED || !config.SESSION_LOG_INGEST_ENABLED) {
       return { error: { status: 503, body: { error: 'Session log restore is off' } } };
     }
+    if (forkSource && providerName !== 'platinum') {
+      return { error: { status: 409, body: {
+        code: 'workspace_provider_mismatch', error: 'The selected sandbox provider cannot mount the source workspace.',
+      } } };
+    }
+    if (forkSource) {
+      try {
+        workspaceVolume = await forkWorkspaceVolume(identity.sessionId, forkSource);
+      } catch (err) {
+        logger.warn('[workspace] could not verify the forked workspace', { sessionId: identity.sessionId, error: String(err) });
+        return { error: { status: 503, body: {
+          code: 'workspace_copy_failed', error: 'Could not copy the workspace. Your original session is unchanged. Please retry.', retry: true,
+        } } };
+      }
+    }
     // The source's journal is its complete history, checked under the journal lock during the copy.
   }
 
@@ -2327,6 +2368,8 @@ export async function createProjectSession(rawInput: {
           bootClaimUntil: new Date(Date.now() + BOOT_CLAIM_WINDOW_MS),
         })
       : identity.pendingPromptConversion;
+  // View mode in full (flag, seed, served volume); off or unseeded: no query.
+  const repositoryAccessByView = await repositoryAccessDecidedByView({ projectId, manifestPath: project.manifestPath, metadata: project.metadata });
   const { initiator, metadata } = buildSessionCreateMetadata({
     input,
     projectId,
@@ -2345,8 +2388,7 @@ export async function createProjectSession(rawInput: {
     sessionModelSource,
     parentSession,
     repositoryAccess,
-    // View mode in full (flag, seed, served volume); off or unseeded: no query.
-    repositoryAccessByView: await repositoryAccessDecidedByView({ projectId, manifestPath: project.manifestPath, metadata: project.metadata }),
+    repositoryAccessByView,
     sandboxSlug,
     filed: requestedSpace.filed,
     configVersion,
@@ -2580,6 +2622,7 @@ export async function createProjectSession(rawInput: {
     sessionModel,
     platformMetaAgent,
     repositoryAccess,
+    repositoryAccessByView,
     providerName,
     providerLocked,
     initialTurn,

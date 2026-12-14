@@ -104,7 +104,8 @@ export function resolveAgentLocation(
   if (!tab || !tabs.includes(tab)) tab = tabs[0] ?? 'overview';
   if (tab !== 'access' && tab !== 'runtime') return { tab, view: null };
   const own = (tab === 'access' ? ACCESS_VIEWS : RUNTIME_VIEWS) as readonly AgentConfigSectionKey[];
-  const available = own.filter((key) => views.includes(key));
+  const viewSet = new Set(views);
+  const available = own.filter((key) => viewSet.has(key));
   return { tab, view: view && available.includes(view) ? view : (available[0] ?? null) };
 }
 
@@ -157,6 +158,8 @@ export const YAML_KEY_ROW = {
   connectors: 'connectors',
   connectors_required: 'connectors',
   policy_sets: 'connectors',
+  // Not applied yet (AD42): the accounts an agent runs as, in YAML.
+  accounts: 'connectors',
   secrets: 'secrets',
   apps: 'apps',
   kortix_permissions: 'actions',
@@ -347,15 +350,15 @@ export function agentEditorHref(pathname: string, row: AgentEditorRow, focus?: A
  * lacks, so no key is ever invisible.
  */
 export const YAML_KEY_EDITOR_ROW = {
-  title: 'general',
-  description: 'general',
+  title: EDITOR_LOCATION_OF.general.row,
+  description: EDITOR_LOCATION_OF.general.row,
   enabled: 'general',
   hidden: 'general',
   mode: 'general',
   primary: 'general',
   space: 'general',
   color: 'general',
-  prompt: 'instructions',
+  prompt: EDITOR_LOCATION_OF.instructions.row,
   prompt_file: 'instructions',
   model: 'model',
   variant: 'model',
@@ -368,6 +371,7 @@ export const YAML_KEY_EDITOR_ROW = {
   connectors: 'connections',
   connectors_required: 'connections',
   policy_sets: 'connections',
+  accounts: 'connections',
   apps: 'apps',
   secrets: 'secrets',
   // Deprecated: which agents this one calls is a rule in its Rules row.

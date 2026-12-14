@@ -23,7 +23,7 @@ import type { ProjectRow } from './serializers';
 import { isUuid } from '../../shared/validate';
 
 type Args = Record<string, unknown>;
-type Resolver = (args: Args, project: () => Promise<ProjectRow | null>) => Promise<string[]>;
+type Resolver = (args: Args, project: () => Promise<ProjectRow | null>, userId: string | null) => Promise<string[]>;
 
 const named = (value: unknown): string[] => (typeof value === 'string' && value.trim() ? [value.trim()] : []);
 
@@ -311,11 +311,11 @@ async function phoneNumberAgents(args: Args, project: () => Promise<ProjectRow |
   return channelAgents(account ? account.agentName : undefined, args.agent_name, project);
 }
 
-async function defaultInboxAgents(_args: Args, project: () => Promise<ProjectRow | null>): Promise<string[]> {
+async function defaultInboxAgents(_args: Args, project: () => Promise<ProjectRow | null>, userId: string | null): Promise<string[]> {
   const row = await project();
-  if (!row) return ['*'];
-  const { loadDefaultEmailInboxAccount } = await import('../../channels/email/installs');
-  const account = await loadDefaultEmailInboxAccount(row.projectId);
+  if (!row || !userId) return ['*'];
+  const { loadDefaultVisibleEmailInboxAccount } = await import('../../channels/email/installs');
+  const account = await loadDefaultVisibleEmailInboxAccount(row.projectId, userId);
   return account ? triggerAgent(account.agentName ?? undefined, project) : [];
 }
 
@@ -358,6 +358,8 @@ async function folderGrantAgent(args: Args, project: () => Promise<ProjectRow | 
 const RESOLVERS: Record<string, Resolver> = {
   'agents.config.set': async (args) => named(args.agentName),
   'agents.scope.set': async (args) => named(args.agentName),
+  // One App, connector, secret or Kortix permission onto the agent's list.
+  'agents.grants.add': async (args) => named(args.agentName),
   'agent_directory.pause.set': async (args) => named(args.name),
   'secrets.grant': async (args) => named(args.agent),
   'triggers.create': async (args, project) => triggerAgent(await draftAgent(args), project),
@@ -549,6 +551,7 @@ export async function agentBoundaryTargets(
   operationId: string,
   args: Args,
   projectId: string | null,
+  userId: string | null = null,
 ): Promise<{ kind: AgentBoundaryKind; targets: string[] } | null> {
   const kind = agentBoundaryKind(operationId);
   if (!kind || !projectId) return null;
@@ -558,5 +561,5 @@ export async function agentBoundaryTargets(
     loaded ??= import('./project-access').then(({ loadProjectRow }) => loadProjectRow(projectId) as Promise<ProjectRow | null>);
     return loaded;
   };
-  return { kind, targets: await resolve(args, project) };
+  return { kind, targets: await resolve(args, project, userId) };
 }

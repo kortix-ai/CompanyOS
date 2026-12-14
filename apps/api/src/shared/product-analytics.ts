@@ -45,7 +45,8 @@ export type ProductEvent =
   /**
    * A new person reached Kortix for the first time (accounts/core/signup-event.ts). `method`: auth provider,
    * `invited`: an invitation to their email was open at sign-up. Sets the person property `signup_kind`
-   * (invited | self_serve) once.
+   * (invited | self_serve) once. Where they came from, when known, on the event and once on the person:
+   * `signup_source` (utm_source, else the referring host, else direct), `signup_referrer`, `signup_landing_path`, `signup_utm_*`.
    */
   | 'user_signed_up'
   /** An account and its owner were persisted. Once per account, not per signup or invited join. */
@@ -119,7 +120,7 @@ export type ProductEvent =
   | 'feature_flag_toggled'
   // Bot tasks (flag `kortix_bot`, projects/lib/agent-bots/tasks.ts). Ids and kinds only: never a title, a step,
   // reply text or a Bot slug. Every one carries `task_id` and `bot_kind`: my_kortix | custom.
-  /** A task was created. `origin`: person (quick add) | bot (a background child the Bot started from its chat). */
+  /** A task was created. `origin`: person (quick add) | bot (a background child the Bot started from its chat) | suggestion (the person started a suggested task). */
   | 'bot_task_created'
   /** A task's session was created and its first turn queued. `path`: new, `wait_ms` (task created → session created). */
   | 'bot_task_started'

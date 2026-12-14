@@ -18,15 +18,17 @@
  * release's and the box env's); the archive route serves a box only its own
  * view's tree (403 across views, 404 for a person); the descriptor route
  * refuses a person; a flag-on session gets no published head; any change
- * of a session's agent is refused (`default` both ways); a narrowed view
- * loses the clone at the next Git request; the manifest issues of a view
+ * of a session's agent is refused (`default` both ways); no session gets
+ * the repository in view mode (owner decision M1): the Git proxy refuses it
+ * with `git_needs_manage`, and a repository route decides a stored `true`
+ * again; the manifest issues of a view
  * name no other agent; a session with no view keeps the workspace's runtime
  * parts and no agent's; the owner of a workspace with no agents reads by
  * `project.file.read`; a root in a folder (`config/kortix.yaml`) opens no
  * `config/skills/**` file to an agent without read on `/Skills`; a view
  * holds no config file the raw read route refuses the same agent session
- * (an agent IAM refuses the files keeps `/Agents` alone, Q3), and a clone
- * needs read on `/Project`; and with the flag off, or on but unseeded, the
+ * (an agent IAM refuses the files keeps `/Agents` alone, Q3); and with the
+ * flag off, or on but unseeded, the
  * release ids are the ones of today.
  * Every id, name and file is synthetic.
  */
@@ -50,7 +52,7 @@ const { resolveDesiredRelease } = await import('../config-releases/desired');
 const { loadAgentRosterAtCommit } = await import('../config-releases/agent-roster');
 const { servedConfigVolumeHead } = await import('../projects/lib/config-volume-head');
 const { MemoryConfigReleaseLedger } = await import('../config-releases/__tests__/fakes');
-const { viewAgentSwitchRefusal, loadConfigView, sessionViewsKey, viewOf, viewReaderAt, viewReadsWholeConfig } = await import('../config-releases/view');
+const { viewAgentSwitchRefusal, loadConfigView, sessionViewsKey, viewOf, viewReaderAt } = await import('../config-releases/view');
 const pathAccessModule = await import('../iam/path-access');
 const { authorizeGitProxy, __resetGitProxyAuthzMemoForTests } = await import('../projects/lib/git');
 const { agentConfigEtag, manifestPiPackages, manifestWorkspaceSetup, resolveSelectedAgentConfigForSession } = await import('../projects/lib/compile-agent-config');
@@ -60,8 +62,8 @@ const { configArchiveKey } = await import('../config-releases/store');
 const rosterModule = await import('../projects/agents/parse');
 const { loadProjectAgents } = rosterModule;
 const { resolveAgentGrant } = await import('../projects/agents');
-const { repositoryAccessDecidedByView, repositoryAccessFor } = await import('../projects/lib/session-repository-access');
-const { sessionWorkspaceAllowsRepositoryAccess, SESSION_REPOSITORY_ACCESS_DENIED_MESSAGE } = await import('../projects/lib/session-workspace-access');
+const { refreshSessionRepositoryAccess, repositoryAccessDecidedByView, repositoryAccessFor } = await import('../projects/lib/session-repository-access');
+const { sessionWorkspaceAllowsRepositoryAccess } = await import('../projects/lib/session-workspace-access');
 const { pushSessionAgentConfigToSandbox, sessionPushGovernance } = await import('../projects/lib/sandbox-session-push');
 const { buildSessionSandboxEnvVars } = await import('../projects/lib/session-sandbox-env-build');
 const { latestAgentConfigEtag, reloadDetail } = await import('../projects/lib/session-reload');
@@ -407,18 +409,12 @@ describe('path_access on, seeded: each session gets its own view', () => {
     expect(((await asPerson.json()) as { error: string }).error).toContain('GET /config');
   });
 
-  test('a prompt that switches agent is refused (OQ2); a clone needs the whole config tree (OQ3)', async () => {
+  test('a prompt that switches agent is refused (OQ2)', async () => {
     expect(await viewAgentSwitchRefusal(w.project, 'alpha', 'beta', 'turn')).toMatchObject({ code: 'agent_switch_needs_new_session' });
     // A `default`-bound session that names a concrete agent changes agent; `default` asks for its own.
     expect(await viewAgentSwitchRefusal(w.project, 'default', 'alpha', 'turn')).toMatchObject({ code: 'agent_switch_needs_new_session' });
     expect(await viewAgentSwitchRefusal(w.project, 'alpha', 'default', 'turn')).toBeNull();
     expect(await viewAgentSwitchRefusal(w.project, 'alpha', 'alpha', 'turn')).toBeNull();
-    const alpha = (await loadConfigView(w.project, 'view:alpha', w.person))!;
-    expect(viewReadsWholeConfig(alpha, 'kortix.yaml')).toBe(false);
-    await grant(w, w.sa.alpha, '/Agents', 'read');
-    await grant(w, w.sa.alpha, '/Skills', 'read');
-    await grant(w, w.sa.alpha, '/Config', 'read');
-    expect(viewReadsWholeConfig((await loadConfigView(w.project, 'view:alpha', w.person))!, 'kortix.yaml')).toBe(true);
   });
 });
 
@@ -427,7 +423,7 @@ const jsonRequest = (method: string, path: string, token: string, body: unknown)
 const storedAgent = async (sessionId: string) =>
   (await db.select({ agentName: projectSessions.agentName }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)))[0]?.agentName;
 
-describe("path_access on: a session keeps its agent (OQ2); the clone (OQ3); the push and the reload carry the release's config (G1)", () => {
+describe("path_access on: a session keeps its agent (OQ2); no session gets the repository (M1); the push and the reload carry the release's config (G1)", () => {
   let w: W;
   /** Re-point and owner-check spies: a call is a session moved onto another agent. */
   const spies = () => {
@@ -484,7 +480,7 @@ describe("path_access on: a session keeps its agent (OQ2); the clone (OQ3); the 
     expect([bound.variant, bound.view]).toEqual(['none', null]);
   });
 
-  test('session create: repository access (the clone) only for an agent that reads the whole config tree (OQ3)', async () => {
+  test('session create: no repository access in view mode, whatever the view reads (M1); the rule of today with the flag off', async () => {
     const loadedAgents = await loadProjectAgents(w.project, { rethrowReadErrors: true });
     const decide = (agentName: string, flagRule = true) =>
       repositoryAccessFor({
@@ -495,22 +491,19 @@ describe("path_access on: a session keeps its agent (OQ2); the clone (OQ3); the 
         projectId: w.projectId,
         ...(flagRule ? { project: { projectId: w.projectId, manifestPath: w.project.manifestPath, metadata: ON } } : {}),
       });
-    // `alpha` reads /Agents, /Skills and /Config; `beta` reads /Config alone.
-    expect(await decide('alpha')).toBe(true);
-    expect(await decide('beta')).toBe(false);
-    // A session bound to `default` gets no view (`none`, `viewSessionAgent`), though the default (`alpha`) reads it
-    // all: no clone. With the flag off it follows the default's rule.
-    expect([(await viewDesired(w, 'default')).variant, await decide('default'), await decide('default', false)]).toEqual(['none', false, true]);
+    // `alpha` reads /Agents, /Skills and /Config; `beta` reads /Config alone; a `default` session gets no view (`none`).
+    expect((await viewDesired(w, 'default')).variant).toBe('none');
+    expect([await decide('alpha'), await decide('beta'), await decide('default')]).toEqual([false, false, false]);
     // The rule as with the flag off: the agent's `workspace.gitops.read` and the person's file read.
-    expect(await decide('beta', false)).toBe(true);
-    // The clone gate (the git proxy and the repository routes) decides a stored `false` again by the same rule.
+    expect([await decide('alpha', false), await decide('beta', false), await decide('default', false)]).toEqual([true, true, true]);
+    // The repository routes' gate decides a stored `false` again by the same rule: still `false`.
     const sessions = [w.alpha.sessionId, w.beta.sessionId];
     await db.update(projectSessions).set({ metadata: { repository_access: false } }).where(inArray(projectSessions.sessionId, sessions));
     const gate = (sessionId: string) => sessionWorkspaceAllowsRepositoryAccess({ sessionId, accountId: w.accountId, projectId: w.projectId });
-    expect([await gate(w.alpha.sessionId), await gate(w.beta.sessionId)]).toEqual([true, false]);
+    expect([await gate(w.alpha.sessionId), await gate(w.beta.sessionId)]).toEqual([false, false]);
     const stored = await db.select({ sessionId: projectSessions.sessionId, metadata: projectSessions.metadata }).from(projectSessions).where(inArray(projectSessions.sessionId, sessions));
     const access = Object.fromEntries(stored.map((row) => [row.sessionId, (row.metadata as { repository_access?: unknown }).repository_access]));
-    expect([access[w.alpha.sessionId], access[w.beta.sessionId]]).toEqual([true, false]);
+    expect([access[w.alpha.sessionId], access[w.beta.sessionId]]).toEqual([false, false]);
   });
 
   test("the push and the reload carry the release's compiled config: one etag per view (gap G1)", async () => {
@@ -532,56 +525,47 @@ describe("path_access on: a session keeps its agent (OQ2); the clone (OQ3); the 
     expect(alpha.descriptor.compiled_governance_etag).not.toBe(beta.descriptor.compiled_governance_etag);
   });
 
-  test('a re-decision that fails in view mode fails closed for that request: 403, nothing stored; the next good read restores access (OQ3)', async () => {
+  test('M1: the Git proxy refuses a session 403 git_needs_manage before any roster read; a repository route decides a stored `true` again with no read', async () => {
     const metadataOf = async (sessionId: string) =>
-      (await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)))[0]?.metadata;
-    const fresh = () => (__resetGitProxyAuthzMemoForTests(), clearAuthorizeCaches());
-    const git = () => authorizeGitProxy(w.alpha.token, w.projectId, 'read');
-    const gate = () => sessionWorkspaceAllowsRepositoryAccess({ sessionId: w.alpha.sessionId, accountId: w.accountId, projectId: w.projectId });
-    const STORED = { repository_access: true, repository_access_view: true };
-    await db.update(projectSessions).set({ metadata: STORED }).where(eq(projectSessions.sessionId, w.alpha.sessionId));
-    fresh();
-    expect([(await git()).ok, await gate()]).toEqual([true, true]);
-    // The roster read throws (a synthetic fault): the Git proxy and a repository route refuse; the stored value stays.
-    const roster = spyOn(rosterModule, 'loadProjectAgents').mockImplementation(async () => {
-      throw new Error('synthetic roster read fault');
-    });
+      ((await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)))[0]?.metadata ?? {}) as Record<string, unknown>;
+    // Sessions created before the flip: a stored `true`; `beta` holds the marker a refresh in view mode writes.
+    await db.update(projectSessions).set({ metadata: { repository_access: true } }).where(eq(projectSessions.sessionId, w.alpha.sessionId));
+    await db.update(projectSessions).set({ metadata: { repository_access: true, repository_access_view: true } }).where(eq(projectSessions.sessionId, w.beta.sessionId));
+    __resetGitProxyAuthzMemoForTests();
+    clearAuthorizeCaches();
+    const roster = spyOn(rosterModule, 'loadProjectAgents');
     try {
-      fresh();
-      const refused = await git();
-      expect([refused.ok, refused.ok ? null : refused.status, refused.ok ? null : refused.message.startsWith(SESSION_REPOSITORY_ACCESS_DENIED_MESSAGE)]).toEqual([false, 403, true]);
-      expect(await gate()).toBe(false);
-      expect(roster).toHaveBeenCalled();
+      const refused = await authorizeGitProxy(w.alpha.token, w.projectId, 'read');
+      expect(refused.ok ? null : [refused.status, refused.code]).toEqual([403, 'git_needs_manage']);
+      expect(refused.ok ? '' : refused.message).toContain('kortix config pull');
+      // The proxy stores nothing: the refresh points change the stored value.
+      expect(await metadataOf(w.alpha.sessionId)).toEqual({ repository_access: true });
+      const gate = (sessionId: string) => sessionWorkspaceAllowsRepositoryAccess({ sessionId, accountId: w.accountId, projectId: w.projectId });
+      expect(await gate(w.beta.sessionId)).toBe(false);
+      expect(roster).not.toHaveBeenCalled();
     } finally {
       roster.mockRestore();
     }
-    expect(await metadataOf(w.alpha.sessionId)).toEqual(STORED);
-    // The fault clears: the next request is let through again.
-    fresh();
-    expect([(await git()).ok, await gate()]).toEqual([true, true]);
-    expect(await metadataOf(w.alpha.sessionId)).toEqual(STORED);
+    expect(await metadataOf(w.beta.sessionId)).toMatchObject({ repository_access: false, repository_access_view: true });
   });
 
-  test('a narrowed view loses the clone: the next Git request is refused, and a repository route refuses a session view mode decided (OQ3)', async () => {
-    const access = async (sessionId: string) =>
-      ((await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)))[0]?.metadata ?? {}) as Record<string, unknown>;
-    const fresh = () => (__resetGitProxyAuthzMemoForTests(), clearAuthorizeCaches());
-    await db.update(projectSessions).set({ metadata: { repository_access: true } }).where(eq(projectSessions.sessionId, w.alpha.sessionId));
-    fresh();
-    expect((await authorizeGitProxy(w.alpha.token, w.projectId, 'read')).ok).toBe(true);
-    // A share narrows `alpha`: no read on /Skills. No manifest moved.
-    await db.execute(sql`
-      delete from kortix.role_assignments
-       where scope_id = ${w.projectId} and object_type = 'config' and principal_id = ${w.sa.alpha} and object_id = '/Skills'`);
-    fresh();
-    const refused = await authorizeGitProxy(w.alpha.token, w.projectId, 'read');
-    expect([refused.ok, refused.ok ? null : refused.status]).toEqual([false, 403]);
-    expect(await access(w.alpha.sessionId)).toMatchObject({ repository_access: false, repository_access_view: true });
-    // A repository route reads no project row: the session's marker makes its gate decide a stored `true` again.
-    await db.update(projectSessions).set({ metadata: { repository_access: true, repository_access_view: true } }).where(eq(projectSessions.sessionId, w.beta.sessionId));
-    const gate = (sessionId: string) => sessionWorkspaceAllowsRepositoryAccess({ sessionId, accountId: w.accountId, projectId: w.projectId });
-    expect(await gate(w.beta.sessionId)).toBe(false);
-    expect(await access(w.beta.sessionId)).toMatchObject({ repository_access: false, repository_access_view: true });
+  test('a gate that cannot tell view mode for a stored `true` fails closed for that request and stores nothing', async () => {
+    const STORED = { repository_access: true, repository_access_view: true };
+    let persisted = 0;
+    const decided = await refreshSessionRepositoryAccess(
+      { sessionId: w.alpha.sessionId, projectId: w.projectId, accountId: w.accountId, agentName: 'alpha', createdBy: w.person, metadata: STORED },
+      { only: 'grant' },
+      {
+        loadAgents: async () => null,
+        loadProject: async () => {
+          throw new Error('synthetic project read fault');
+        },
+        isServiceAccount: async () => false,
+        launcherMayRead: async () => true,
+        persist: async () => void persisted++,
+      },
+    );
+    expect([decided, persisted]).toEqual([false, 0]);
   });
 });
 
@@ -742,18 +726,13 @@ describe('view mode: a view holds no config file the raw read routes refuse the 
     }
   });
 
-  test('a clone needs read on /Project too: alpha reads the whole config tree by its grants but IAM refuses it the files, so no clone; beta with the same grants clones', async () => {
+  test('M1: no clone in view mode, whatever the agent reads: alpha (the whole config tree by its grants) and beta, a service account launching', async () => {
     const loadedAgents = await loadProjectAgents(w.project, { rethrowReadErrors: true });
-    // A service account launches: the launcher half of the rule asks nothing, so the view alone decides.
-    const decide = (agentName: 'alpha' | 'beta') =>
-      repositoryAccessFor({ agentName, loadedAgents, launcher: { kind: 'service_account' }, accountId: w.accountId, projectId: w.projectId, project: { projectId: w.projectId, manifestPath: w.project.manifestPath, metadata: ON } });
-    for (const root of ['/Agents', '/Skills', '/Config']) await grant(w, w.sa.beta, root, 'read');
-    try {
-      expect([await decide('alpha'), await decide('beta')]).toEqual([false, true]);
-    } finally {
-      await dropGrants(w, w.sa.beta);
-      for (const path of ['/Agents/beta.yaml', '/Config/prompts', '/Skills/research']) await grant(w, w.sa.beta, path, 'read');
-    }
+    // A service account launches: the launcher half of the rule asks nothing.
+    const decide = (agentName: 'alpha' | 'beta', metadata: Record<string, unknown>) =>
+      repositoryAccessFor({ agentName, loadedAgents, launcher: { kind: 'service_account' }, accountId: w.accountId, projectId: w.projectId, project: { projectId: w.projectId, manifestPath: w.project.manifestPath, metadata } });
+    expect([await decide('alpha', ON), await decide('beta', ON)]).toEqual([false, false]);
+    expect([await decide('alpha', OFF), await decide('beta', OFF)]).toEqual([true, true]);
   });
 });
 
@@ -956,7 +935,7 @@ describe('seeded, but its config volume no longer serves it: today (item 2)', ()
     const fresh = () => (__resetGitProxyAuthzMemoForTests(), clearAuthorizeCaches());
     const metadataOf = async (sessionId: string) =>
       (await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)))[0]?.metadata;
-    // `alpha` holds no config grant: in view mode it would lose the clone.
+    // In view mode no session clones (M1).
     const STORED = { repository_access: true, repository_access_view: true };
     await db.update(projectSessions).set({ metadata: STORED }).where(inArray(projectSessions.sessionId, [ns.alpha.sessionId, served.alpha.sessionId]));
     const roster = spyOn(rosterModule, 'loadProjectAgents');
@@ -974,7 +953,7 @@ describe('seeded, but its config volume no longer serves it: today (item 2)', ()
       expect(await sessionWorkspaceAllowsRepositoryAccess({ sessionId: ns.alpha.sessionId, accountId: ns.accountId, projectId: ns.projectId })).toBe(true);
       expect(await sessionViewsKey(unseeded, 'alpha', ns.person)).toBeNull();
       expect([roster.mock.calls.length, grants.mock.calls.length]).toEqual([0, 0]);
-      // The control: a served workspace re-decides the same session and reads the views.
+      // The control: a served workspace refuses the same session (M1), and its turn gate reads the views.
       fresh();
       expect((await authorizeGitProxy(served.alpha.token, served.projectId, 'read')).ok).toBe(false);
       expect(await sessionViewsKey(served.project, 'alpha', served.person)).not.toBeNull();

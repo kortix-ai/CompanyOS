@@ -260,7 +260,7 @@ describe('list and get derive the status', () => {
     expect(res.status).toBe(200);
     expect(res.body.tasks.map((task: { task_id: string }) => task.task_id)).toEqual([TASK]);
     expect(res.body.tasks[0]).toMatchObject({ status: 'working', session_id: taskSession, steps: [], current_step: null });
-    expect(res.body.counts).toEqual({ needs_you: 0, ready: 0, working: 1, scheduled: 0 });
+    expect(res.body.counts).toEqual({ needs_you: 0, ready: 0, working: 1, scheduled: 0, suggested: 0 });
     expect((await req('GET', '/bot-tasks?bot=other', A)).body.tasks).toEqual([]);
     expect((await req('GET', '/bot-tasks?view=bad', A)).status).toBe(400);
   });
@@ -295,7 +295,7 @@ describe('list and get derive the status', () => {
     await finishAgentChatRun(taskSession, 'done');
     const list = await req('GET', '/bot-tasks', A);
     expect(list.body.tasks[0]).toMatchObject({ status: 'ready_for_review', summary: 'The total is 1,200.' });
-    expect(list.body.counts).toEqual({ needs_you: 0, ready: 1, working: 0, scheduled: 0 });
+    expect(list.body.counts).toEqual({ needs_you: 0, ready: 1, working: 0, scheduled: 0, suggested: 0 });
     const detail = await req('GET', `/bot-tasks/${TASK}`, A);
     expect(detail.body).toMatchObject({ report: 'The total is 1,200. Two invoices had no date.', outputs: [{ path: '/drives/me/total.csv', kind: 'file' }], reminders: [], open_ask_ids: [] });
   });
@@ -375,7 +375,7 @@ describe('update', () => {
 
   test('archive closes it', async () => {
     expect((await req('PATCH', `/bot-tasks/${TASK}`, A, { state: 'archived' })).body).toMatchObject({ status: 'archived', archived_at: expect.any(String) });
-    expect((await req('GET', '/bot-tasks', A)).body.counts).toEqual({ needs_you: 0, ready: 0, working: 0, scheduled: 0 });
+    expect((await req('GET', '/bot-tasks', A)).body.counts).toEqual({ needs_you: 0, ready: 0, working: 0, scheduled: 0, suggested: 0 });
   });
 });
 
@@ -400,5 +400,50 @@ describe('access', () => {
   test('a create body with an attachment or no title is 400 bot_invalid', async () => {
     expect((await req('POST', '/bots/ledger/tasks', A, { task_id: crypto.randomUUID(), title: '' })).body).toMatchObject({ code: 'bot_invalid' });
     expect((await req('POST', '/bots/ledger/tasks', A, { task_id: crypto.randomUUID(), title: 'x', attachment_ids: ['a'] })).status).toBe(400);
+  });
+});
+
+describe('a chat reminder that fired', () => {
+  test('lists under Done with its fire time; one still waiting does not', async () => {
+    const now = new Date();
+    const firedAt = new Date(now.getTime() - 60_000);
+    const [fired, waiting] = [newReminderId(), newReminderId()];
+    for (const [id, firstFireAt] of [
+      [fired, firedAt],
+      [waiting, new Date(now.getTime() + 60 * 60_000)],
+    ] as const) {
+      const spec = reminderSpec({
+        id,
+        sessionId: chatSession,
+        agent: 'ledger',
+        draft: { prompt: 'Sales update: time for it now.', name: null, everySeconds: null, cron: null, timezone: 'UTC', firstFireAt },
+        now,
+      });
+      await insertSessionReminder({ projectId: PROJECT, spec, createdBy: A, firstFireAt, now });
+    }
+    const [row] = await db
+      .select()
+      .from(projectTriggerRuntime)
+      .where(and(eq(projectTriggerRuntime.projectId, PROJECT), eq(projectTriggerRuntime.sessionId, chatSession)))
+      .orderBy(projectTriggerRuntime.nextFireAt)
+      .limit(1);
+    await db
+      .update(projectTriggerRuntime)
+      .set({ lastFiredAt: firedAt, lastScheduledFor: firedAt, nextFireAt: null })
+      .where(and(eq(projectTriggerRuntime.projectId, PROJECT), eq(projectTriggerRuntime.slug, row!.slug)));
+    const done = await req('GET', '/bot-tasks?view=done', A);
+    const reminders = done.body.tasks.filter((task: { kind: string }) => task.kind === 'reminder');
+    expect(reminders).toHaveLength(1);
+    expect(reminders[0]).toMatchObject({
+      task_id: row!.slug,
+      bot_id: 'ledger',
+      title: 'Sales update: time for it now.',
+      status: 'done',
+      state: 'done',
+      done_at: firedAt.toISOString(),
+      next_at: null,
+    });
+    // The other person sees none of it.
+    expect((await req('GET', '/bot-tasks?view=done', B)).body.tasks.filter((task: { kind: string }) => task.kind === 'reminder')).toEqual([]);
   });
 });

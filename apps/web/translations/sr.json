@@ -1392,6 +1392,10 @@
           "name": "Keš radnog prostora",
           "description": "Nove sesije počinju sa /workspace vraćenim iz sačuvanog keša ovog radnog prostora na Platinumu: pripremljen checkout sa node_modules i pnpm skladištem, za oko sekundu umesto minuta pripreme. Administrator radnog prostora čuva pripremljenu sesiju kao keš. Isključeno, svaka sesija počinje sa praznim /workspace."
         },
+        "managed_pi": {
+          "name": "Managed PI",
+          "description": "Nove sesije ovog radnog prostora rade na Platinumovim upravljanim PI agentima umesto na Kortix daemonu u sandboxu. Kortix ga uključuje, jedan radni prostor po jedan."
+        },
         "sidebar_rail": {
           "name": "Трака са иконама",
           "description": "На рачунару, фиксна трака са иконама стоји поред бочне траке: Почетна, Претрага и Још на врху; Помоћ, Прилагоди и прекидач панела на дну. Још приказује све остале странице, а чиода на реду ставља ту страницу на траку. Када је панел скупљен, прелазак мишем преко Почетне, Простора или Прилагоди приказује панел са тим списком."
@@ -1411,6 +1415,10 @@
         "artifact_feature_flag": {
           "name": "Uređivači artefakata",
           "description": "Dokumenti, tabele i slajdovi otvaraju se kao uređivači, sa četom pored, a Napravi pravi prazan dokument ili tabelu. Isključeno, otvaraju se samo za čitanje."
+        },
+        "canvas": {
+          "name": "Platno",
+          "description": "Uređujte HTML radne površine, lepljive beleške, oblike i zadatke na beskonačnom platnu. Agenti mogu da ga ažuriraju komandom kortix canvas."
         },
         "change_request_lifecycle": {
           "name": "Životni ciklus zahteva za izmenu",
@@ -1441,8 +1449,8 @@
           "description": "Agenti dobijaju telefonske brojeve na Telnyx-u: šalju SMS poruke, upućuju pozive i razgovaraju uživo, a ljudi do njih dolaze porukom ili pozivom. U izradi."
         },
         "kortix_bot": {
-          "name": "Агенти",
-          "description": "Страница Агенти испод Почетне на бочној траци. Свака особа приватно ћаска са агентом. Агент ради у позадини, пита када вам треба и доноси резултат."
+          "name": "Kortix Bot",
+          "description": "Страница Ботови испод Почетне на бочној траци. Свака особа приватно ћаска са ботом. Бот ради у позадини, пита када вам треба и доноси резултат."
         },
         "library": {
           "name": "Library",
@@ -1794,7 +1802,7 @@
       "loadError": "Ova lista nije mogla da se učita",
       "searchGoals": "Pretraži ciljeve",
       "noMatches": "Nema rezultata",
-      "bot": "Агенти"
+      "bot": "Ботови"
     },
     "customize": "Прилагоди",
     "sessions": "Сесије",
@@ -2469,7 +2477,8 @@
       "revertTitle": "Поништити захтев за измену #{number}?",
       "revertDescription": "Нови комит на {branch} враћа оно што је овај захтев за измену спојио. Каснији комитови остају.",
       "revertedToast": "Захтев за измену #{number} је поништен",
-      "revertFailed": "Захтев за измену није могуће поништити."
+      "revertFailed": "Захтев за измену није могуће поништити.",
+      "suggestionChanged": "Овај предлог се променио: прегледај га поново пре него што га прихватиш."
     }
   },
   "agents": {
@@ -2726,7 +2735,8 @@
       "scheduledFrom": "→ {amount}/мес од {date}",
       "compedUntil": "Без наплате до {date}, затим Free",
       "compedNote": "Овај радни простор задржава без наплате план радног простора из ког је издвојен до {date}. Затим прелази на Free са месечним бесплатним кредитима.",
-      "trialEnds": "Бесплатни пробни период · прва наплата {date}"
+      "trialEnds": "Бесплатни пробни период · прва наплата {date}",
+      "trialCredits": "{trial} пробних кредита, затим {credits} кредита / месец"
     },
     "topup": {
       "minimum": "Минимална допуна је {amount}.",
@@ -2820,7 +2830,9 @@
         "raiseAction": "Плати {due} и надогради",
         "cutSummary": "Без наплате и без повраћаја. План и кредити остају до {date}; од тада плаћате {amount} / месечно.",
         "cutAction": "Смањи план {date}",
-        "subscribeSummary": "Данас плаћате {amount}. {credits} кредита се додаје одмах, а затим сваког месеца."
+        "subscribeSummary": "Данас плаћате {amount}. {credits} кредита се додаје одмах, а затим сваког месеца.",
+        "convertAction": "Надогради сада · плати {amount}",
+        "convertSummary": "Бесплатни пробни период се завршава одмах. Данас плаћате {amount} и {credits} кредита се додаје одмах, а затим {amount} / месец од данас."
       },
       "modal": {
         "title": "Изаберите свој ниво кредита",
@@ -2845,6 +2857,7 @@
         "addLine": "Dodaj kredite da bi tvoji agenti nastavili da rade.",
         "raiseLine": "Povećaj plan da bi tvoji agenti nastavili da rade.",
         "subscribeLine": "Pretplati se da bi tvoji agenti nastavili da rade.",
+        "convertLine": "Надогради сада да би твоји агенти наставили да раде.",
         "switchToMonthly": "Više voliš mesečne kredite? Promeni plan",
         "autoTopupRetired": "Automatska dopuna više ne važi za ovaj plan."
       },
@@ -2872,6 +2885,13 @@
         },
         "once": "jednom",
         "onceLabel": "Jednokratni iznos kredita"
+      },
+      "exit": {
+        "title": "Napustiti bez pretplate?",
+        "description": "Možete se vratiti ovom planu kada budete spremni.",
+        "continue": "Nastavi pretplatu",
+        "leave": "Napusti bez pretplate",
+        "contact": "Kontaktiraj tim (otvara novu karticu)"
       }
     },
     "popular": "Популарно",
@@ -3728,6 +3748,17 @@
       "notStarted": "Nije pokrenut",
       "notStartedSentence": "Kortix nije mogao da pokrene ovog kolegu. Ništa nije pokrenuto.",
       "policyBlocked": "Блокирано правилима овог радног простора. Замоли администратора радног простора да то дозволи."
+    },
+    "web": {
+      "searched": "Pretražio veb",
+      "searching": "Pretražuje veb",
+      "read": "Pročitao",
+      "reading": "Čita",
+      "fetched": "Preuzeo",
+      "fetching": "Preuzima",
+      "results": "Rezultati",
+      "searches": "{count, plural, one {# pretraga} few {# pretrage} other {# pretraga}}",
+      "pages": "{count, plural, one {# stranica} few {# stranice} other {# stranica}}"
     }
   },
   "agentRunLimit": {
@@ -4224,6 +4255,7 @@
     "progress": "Корак {current} од {total}",
     "continue": "Настави",
     "skip": "Прескочи за сада",
+    "skipSetup": "Прескочи подешавање",
     "tryAgain": "Покушај поново",
     "connected": "Повезано",
     "profile": {
@@ -4240,13 +4272,6 @@
       "finance_ops": "Финансије и операције",
       "hr_recruiting": "Људи и запошљавање",
       "other": "Нешто друго"
-    },
-    "model": {
-      "title": "Повежи модел",
-      "description": "Агентима је потребан модел да би радили. Користи своју ChatGPT или Claude претплату, или било ког провајдера са својим кључем.",
-      "ready": "{count, plural, one {# модел спреман} few {# модела спремна} other {# модела спремно}}",
-      "addKey": "Додај кључ провајдера",
-      "readFailed": "Листа модела није могла да се прочита."
     },
     "chat": {
       "title": "Додај Kortix у {channel}",
@@ -4294,12 +4319,19 @@
       "invalid": "Nije e-adresa: {value}",
       "empty": "Unesite bar jednu e-adresu.",
       "already": "Ove e-adrese su već pozvane.",
-      "failed": "{email}: {reason}"
+      "failed": "{email}: {reason}",
+      "trialDescription": "Članovi tima dele agente, veštine i memoriju ovog workspace-a. Svako dobija e-poruku kada počne tvoj besplatni probni period.",
+      "heldMeta": "Dobija e-poruku kada počne probni period",
+      "added": "Dodato"
     },
     "finish": {
       "cta": "Отвори радни простор",
-      "failed": "Подешавање није могло да се заврши. {reason}"
-    }
+      "failed": "Подешавање није могло да се заврши. {reason}",
+      "startTrial": "Покрени бесплатни пробни период",
+      "trialNote": "Потребна је картица. Данас без наплате.",
+      "checkoutFailed": "Плаћање за пробни период није могло да се отвори. Покушај поново."
+    },
+    "signOut": "Одјави"
   },
   "firstChat": {
     "title": "Твоје прво ћаскање са Kortix-ом",
@@ -9216,7 +9248,9 @@
       "line869JsxTextUncommittedChanges": "Промењено у овој сесији",
       "line915JsxTextInvalidJson": "Неважећи JSON",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "Предложи",
+      "suggestTitle": "Пошаљи као предлог (⌘С)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "Сервер није доступан",
@@ -10901,6 +10935,7 @@
       "billingRequired": "Ваш план или кредити тренутно не дозвољавају отпремање.",
       "budgetExceeded": "Превише непослатих отпремања. Неискоришћена отпремања истичу у року од 24 сата.",
       "tooLarge": "Ова датотека је већа од 50 MiB.",
+      "fileType": "Ова датотека је програм или њен садржај не одговара називу.",
       "expired": "Ово отпремање је истекло. Уклоните га и поново приложите датотеку.",
       "checkConnection": "Проверите везу, па покушајте поново.",
       "driveFileUnavailable": "{name} није могуће приложити из Drive-а. Можда је премештен или више немате приступ.",
@@ -21836,7 +21871,11 @@
       "textae145ed161d9": "Kortix API",
       "text5e2b8e96503d": "Региструј се",
       "text13264d868d92": "Региструј се, повежи алат и гледај како прва капија за одобрење зауставља агента усред рада. Хостуј га сам ако више волиш да све живи у твом окружењу.",
-      "text78b4910d7a6a": "Нови радни простор почиње бесплатним 7-дневним пробним периодом: 500 кредита и управљани модели. Потребна је картица, а ништа се не наплаћује до краја пробног периода. Затим пробни период прелази на план Credits док га не откажеш. Плаћени планови су кредити: изабери месечни износ, чланови су бесплатни и неограничени, а један фонд покрива цео радни простор. Уз самостално хостовање ти водиш инфраструктуру и плаћаш своје рачунање и моделе."
+      "text78b4910d7a6a": "Нови радни простор почиње бесплатним 7-дневним пробним периодом: 500 кредита и управљани модели. Потребна је картица, а ништа се не наплаћује до краја пробног периода. Затим пробни период прелази на план Credits док га не откажеш. Плаћени планови су кредити: изабери месечни износ, чланови су бесплатни и неограничени, а један фонд покрива цео радни простор. Уз самостално хостовање ти водиш инфраструктуру и плаћаш своје рачунање и моделе.",
+      "fileScopeInvalid": "Није могуће користити изабране фајлове. Изабери фајлове у својој фасцикли.",
+      "fileScopeUnavailable": "Избор твојих фајлова је искључен у овом радном простору. Освежи и пошаљи поново.",
+      "requestAccess": "Zatraži pristup",
+      "requestAccessSent": "Zatraženo — odlučuje osoba koja može da ga odobri"
     },
     "publicShareConfirm": {
       "title": "Направити јавни линк?",
@@ -23224,7 +23263,8 @@
     "toolsAgentSharedSet": "{agent} користи скуп правила \"{set}\". Измене важе за сваког агента на њему.",
     "toolsSummaryOutsideRole": "{count} ван његове улоге",
     "toolsGroupOutsideRole": "{count} ван његове улоге",
-    "toolsNotInRoleShort": "Ван улоге"
+    "toolsNotInRoleShort": "Ван улоге",
+    "toolsAgentRulesInYaml": "Правила агента {agent} овде су подешена у {file}. Измени ту датотеку да би их променио."
   },
   "connectMcp": {
     "title": "Povežite Kortix preko MCP-a",
@@ -23984,7 +24024,62 @@
     "emptyWorkspaces": "{count, plural, one {# радни простор нема} few {# радна простора немају} other {# радних простора нема}} датотеке",
     "storageMoreWorkspaces": "{count, plural, one {Још # радни простор} few {Још # радна простора} other {Још # радних простора}}",
     "storageWorkspaceLimit": "Сваки радни простор има до {limit}",
-    "storageShowFewer": "Прикажи мање"
+    "storageShowFewer": "Прикажи мање",
+    "folderShare": {
+      "description": "Изаберите ко може да отвори ову фасциклу. Особе и тимови је отварају у Датотекама. Свака сесија изабраног агента је монтира.",
+      "configDescription": "Изаберите ко може да прегледа, уређује или дели овај део подешавања радног простора. Измена особе која може само да прегледа чека преглед.",
+      "audienceAdminsDescription": "Менаџери радног простора могу да је отворе. Нико други је не добија док га не додате.",
+      "audienceSpecific": "Одређене особе",
+      "audienceSpecificDescription": "Особе, тимови и агенти које изаберете могу да је отворе, као и менаџери радног простора. Свака сесија изабраног агента је монтира.",
+      "audienceSpecificPeopleDescription": "Особе и тимови које изаберете могу да је отворе, као и менаџери радног простора.",
+      "peopleWithAccess": "Особе са приступом",
+      "addPeopleAgents": "Додај особе, тимове или агенте",
+      "addPeople": "Додај особе или тимове",
+      "resultSpecific": "{count, plural, one {Менаџери радног простора и # изабрана ставка могу да отворе ову фасциклу.} few {Менаџери радног простора и # изабране ставке могу да отворе ову фасциклу.} other {Менаџери радног простора и # изабраних ставки могу да отворе ову фасциклу.}}",
+      "viewOnly": "Само неко ко може ово да дели може да промени ко има приступ.",
+      "noAccess": "Без приступа",
+      "everyone": "Сви у радном простору",
+      "everyoneAgentsMeta": "Само агенти које свака особа сме да користи",
+      "roleMeta": "Сви са овом улогом",
+      "generalTitle": "Општи приступ",
+      "addRole": "Додај улогу",
+      "generalNotStored": "Овај радни простор још не чува општи приступ, па он прати улоге и овде не може да се мења.",
+      "agentEditWarning": "Ко може да уређује дефиницију агента може да промени шта агент ради са сопственим приступом. Дајте уређивање само особама које смеју да користе цео тај приступ.",
+      "titleRestricted": "Само особе са приступом",
+      "titleEveryone": "Сви: {level}",
+      "titleShared": "Дељено са: {names}",
+      "panelConfigDescription": "Особе, тимови и агенти са приступом стижу до овога и свега у њему. Сви у радном простору добијају ниво општег приступа.",
+      "panelDescription": "Особе, тимови и агенти са приступом добијају ову фасциклу и све у њој.",
+      "agentsLevel": {
+        "read": "Може да прегледа агенте које користи",
+        "write": "Може да уређује агенте које користи",
+        "manage": "Може да дели агенте које користи"
+      },
+      "titleAgentUsers": "Сви који смеју да користе {agent}: {level}"
+    },
+    "refusal": {
+      "share_needs_manage": "Само неко ко може ово да дели може да промени ко има приступ.",
+      "level_insufficient": "Ваш приступ овде не дозвољава ову измену.",
+      "principal_not_accepted": "Ово не може да се дели са том врстом члана.",
+      "session_cannot_share": "Сесија не може да мења ко има приступ. Промените то овде, у Датотекама.",
+      "key_scope_insufficient": "Ваш приступни кључ не дозвољава да се овде мења ко има приступ.",
+      "grantee_not_in_workspace": "Та особа није у овом радном простору. Прво је додајте у радни простор, па поделите.",
+      "config_path_follows_agent": "Приступ овој датотеци прати дефиницију њеног агента. Уместо тога поделите датотеку агента у /Agents.",
+      "project_folder_not_shareable": "/Project прати приступ репозиторијуму и овде не може да се дели.",
+      "project_folder_follows_repository": "/Project прати приступ репозиторијуму. Поделите га са агентом или промените приступ особе репозиторијуму.",
+      "agent_view_follows_release": "Приказ овог агента прати његову објављену верзију. Уместо тога промените агента.",
+      "files_reserved_name_taken": "Фасцикла на врху већ користи резервисано име: {folders}. Преименујте је, па покушајте поново.",
+      "files_move_crosses_config": "Ништа се не премешта између Датотека и подешавања радног простора.",
+      "config_tree_folder_needs_file": "Фасцикла подешавања радног простора се појављује када садржи датотеку. Сачувајте датотеку у њој.",
+      "config_tree_block_upload": "Датотека подешавања радног простора се чува цела. Отворите је и сачувајте уместо отпремања.",
+      "general_access_not_stored": "Овај радни простор још не чува општи приступ. Замолите власника радног простора да искључи и поново укључи приступ по путањи.",
+      "general_role_top_folder_only": "Приступ улоге се подешава само на /Agents, /Skills или /Config."
+    },
+    "suggestion": {
+      "sent": "Послато као предлог",
+      "request": "Захтев за промену #{number} чека преглед.",
+      "open": "Отвори"
+    }
   },
   "genui": {
     "showData": "Прикажи податке",
@@ -25648,6 +25743,8 @@
       "saveAndLeave": "Save and leave",
       "loadError": "Није могуће учитати агенте овог радног простора.",
       "configLoadError": "Could not load the settings of {name}.",
+      "configNotSharedTitle": "Можете да користите агента {name}, али не и да видите његова подешавања",
+      "configNotSharedBody": "Замолите администратора радног простора да подели подешавања са вама у Датотекама.",
       "details": "Details",
       "notFoundTitle": "Овај агент не постоји",
       "notFoundHeader": "Agent not found",
@@ -25822,7 +25919,11 @@
       "summaryExcept": "{all} except {list}",
       "spaceHelp": "Канал у ком овај агент ради: идентификатор као engineering или sales. Празно: цео радни простор.",
       "spacePlaceholder": "нпр. engineering",
-      "railAbilities": "Способности"
+      "railAbilities": "Способности",
+      "suggestChanges": "Предложи измене",
+      "suggestNote": "{changed}. Особа са управљањем овим агентом их прихвата.",
+      "accessSuggestNote": "Измене приступа су предлози. Особа са управљањем овим агентом их прихвата.",
+      "suggestionOpen": "Предлог #{number} отворен"
     },
     "myKortix": {
       "allowed": "Дозвољено",
@@ -25926,7 +26027,8 @@
         "reach": "Домет",
         "work": "Рад",
         "boundary": "Границе",
-        "build": "Izgradnja"
+        "build": "Izgradnja",
+        "bot": "Bot"
       },
       "rows": {
         "general": "Опште",
@@ -25948,7 +26050,8 @@
         "commands": "Komande",
         "workspace": "Radni prostor",
         "advanced": "Напредно"
-      }
+      },
+      "botLabel": "Podešavanja bota"
     },
     "meta": {
       "default": "Подразумевано",
@@ -25985,7 +26088,10 @@
       "instructionsTitle": "Упутства",
       "noInstructions": "Још нема упутстава",
       "instructionsUnavailable": "Датотека са упутствима није могла да се прочита. Покушајте поново касније.",
-      "usesTitle": "Шта може да користи"
+      "usesTitle": "Шта може да користи",
+      "botPersonal": "Lični bot",
+      "botTeam": "Timski bot",
+      "botDefault": "Podrazumevani bot"
     },
     "people": {
       "manage": "Управљај приступом",
@@ -26002,7 +26108,11 @@
       "ownedHint": "Ви сте власник агента {name}. Сви којима је додељен могу да га користе, свако у свом ћаскању.",
       "grantsTitle": "Ко може да га користи",
       "grantsHint": "Особе којима је {name} додељен могу да га користе, свака у свом ћаскању.",
-      "grantsCount": "Додељено: {count, plural, =0 {још никоме} one {# особи или групи} few {# особе или групе} other {# особа или група}}. Свако добија своје ћаскање са {name}."
+      "grantsCount": "Додељено: {count, plural, =0 {још никоме} one {# особи или групи} few {# особе или групе} other {# особа или група}}. Свако добија своје ћаскање са {name}.",
+      "botTeamTitle": "Timski bot",
+      "botShareDescription": "Svi u radnom prostoru mogu da koriste {name}, svako u svom četu. Postaje timski bot.",
+      "botShared": "{name} je sada timski bot",
+      "botShareFailed": "Bot nije mogao da se podeli"
     },
     "identity": {
       "failed": "Није могуће променити подешавање",
@@ -26346,7 +26456,8 @@
           "saved": "Sačuvano",
           "saving": "Čuvanje…",
           "unsaved": "Nije sačuvano",
-          "error": "Nije sačuvano"
+          "error": "Nije sačuvano",
+          "theirs": "Zadržana je izmena agenta. Opozovi za svoju"
         },
         "done": "Gotovo",
         "loadFailed": "Ovu tablu nije moguće otvoriti",
@@ -28696,7 +28807,13 @@
     "artifactSlides": "Слајдови",
     "artifactPdf": "PDF",
     "artifactCanvas": "Platno",
-    "artifactUpdated": "Ažurirano {date}"
+    "artifactUpdated": "Ažurirano {date}",
+    "cardPullRequest": "Pull request",
+    "cardIssue": "Issue",
+    "cardCommit": "Commit",
+    "cardLinearIssue": "Linear issue",
+    "cardGithubUser": "GitHub nalog",
+    "cardGithubRepo": "Repozitorijum"
   },
   "subscriptionUsage": {
     "fiveHour": "5 sati",
@@ -29420,7 +29537,7 @@
       "members": "Članovi",
       "review": "Pregled",
       "setup": "Završi podešavanje",
-      "bots": "Агенти"
+      "bots": "Ботови"
     },
     "sections": {
       "agents": "Agenti",
@@ -29933,16 +30050,16 @@
     "trigger": "Окидач"
   },
   "botPage": {
-    "title": "Агенти",
-    "description": "Агент ради у позадини и доноси вам резултат.",
-    "newBot": "Нови агент",
+    "title": "Ботови",
+    "description": "Бот ради у позадини и доноси вам резултат.",
+    "newBot": "Нови бот",
     "pickDescription": "Ваш приватни чет са њим отвара се овде.",
-    "loadFailed": "Није могуће учитати агенте",
-    "botLoadFailed": "Није могуће учитати овог агента",
-    "botLoadFailedDescription": "Агент наставља да ради у позадини.",
-    "notFoundTitle": "Овај агент више не постоји",
+    "loadFailed": "Није могуће учитати ботове",
+    "botLoadFailed": "Није могуће учитати овог бота",
+    "botLoadFailedDescription": "Бот наставља да ради у позадини.",
+    "notFoundTitle": "Овај бот више не постоји",
     "notFoundDescription": "Уклоњен је, или не можете да га користите.",
-    "backToBots": "Назад на агенте",
+    "backToBots": "Назад на ботове",
     "tryAgain": "Покушајте поново",
     "archivedGroup": "Архивирани",
     "status": {
@@ -29951,30 +30068,30 @@
       "archived": "Архивиран"
     },
     "create": {
-      "title": "Нови агент",
-      "description": "Агент ради у позадини и доноси вам резултат.",
+      "title": "Нови бот",
+      "description": "Бот ради у позадини и доноси вам резултат.",
       "nameLabel": "Назив",
       "namePlaceholder": "Белешке о издању",
       "nameRequired": "Назив је обавезан",
       "instructionsLabel": "Упутства",
-      "instructionsPlaceholder": "Оставите празно и агент ће из имена закључити свој посао",
+      "instructionsPlaceholder": "Оставите празно и бот ће из имена закључити свој посао",
       "visibilityLabel": "Ко може да га користи",
       "visibilityPrivate": "Само ја",
       "visibilityWorkspace": "Сви у радном простору",
-      "submit": "Направи агента",
+      "submit": "Направи бота",
       "cancel": "Откажи",
-      "created": "Агент је направљен",
-      "failed": "Није могуће направити агента. Покушајте поново.",
+      "created": "Бот је направљен",
+      "failed": "Није могуће направити бота. Покушајте поново.",
       "descriptionLabel": "Опис",
       "descriptionPlaceholder": "Један ред о томе шта ради",
-      "pickTitle": "Шта ваш агент треба да ради?",
+      "pickTitle": "Шта ваш бот треба да ради?",
       "pickDescription": "Почните од шаблона или од нуле. Све можете да измените у следећем кораку.",
       "searchPlaceholder": "Претражи шаблоне",
       "clearSearch": "Обриши претрагу",
       "templatesLabel": "Шаблони",
       "scratchName": "Почни од нуле",
       "scratchTagline": "Име је довољно за почетак",
-      "scratchDescription": "Празан агент. Дајте му име и додајте упутства сада или касније.",
+      "scratchDescription": "Празан бот. Дајте му име и додајте упутства сада или касније.",
       "previewInstructions": "Упутства",
       "noMatch": "Ниједан шаблон не одговара претрази",
       "continue": "Настави",
@@ -29986,14 +30103,14 @@
         "operations": "Операције"
       },
       "showAll": "Прикажи све шаблоне",
-      "customTitle": "Ваш сопствени агент"
+      "customTitle": "Твој сопствени бот"
     },
     "chat": {
       "privateHint": "Приватни чет. Само га ви видите.",
       "placeholder": "Порука за {name}",
       "openFailed": "Није могуће отворити чет",
-      "openFailedDescription": "Агент задржава свој рад и меморију.",
-      "startFailed": "Није могуће покренути агента",
+      "openFailedDescription": "Бот задржава свој рад и меморију.",
+      "startFailed": "Bot nije mogao da se pokrene",
       "newMessages": "Nove poruke",
       "earlier": "Prikaži ranije poruke",
       "today": "Danas {time}",
@@ -30022,7 +30139,7 @@
       "notSent": "Nije poslato",
       "retry": "Pokušaj ponovo",
       "reattachToRetry": "Ponovo priloži fajl da pokušaš ponovo",
-      "noAccessLine": "Више не можете да ћаскате са овим агентом.",
+      "noAccessLine": "Više ne možeš da ćaskaš sa ovim botom.",
       "sendFailed": "Poruka nije poslata",
       "reply": "Одговори",
       "replyingTo": "Одговор за {name}",
@@ -30033,28 +30150,26 @@
       "waitsElsewhere": "{count, plural, one {# zahtev čeka van ovog četa} few {# zahteva čekaju van ovog četa} other {# zahteva čeka van ovog četa}}",
       "openAsk": "Otvori",
       "votedWaiting": "{count, plural, one {Glasali ste o # pitanju · čeka se na ostale} few {Glasali ste o # pitanja · čeka se na ostale} other {Glasali ste o # pitanja · čeka se na ostale}}",
-      "reminder": "Подсетник · {time}",
-      "reminderRecurring": "Понављајући подсетник · {time}",
+      "reminder": "Подсетник",
+      "reminderRecurring": "Понављајући подсетник",
       "remindMe": "Подсети ме",
       "remindIn1Hour": "За 1 сат",
       "remindLaterToday": "Касније данас",
       "remindTomorrow": "Сутра",
       "remindPrompt": "Подсети ме на: {text}",
       "reminderSet": "Подсетник постављен за {time}",
-      "reminderFailed": "Подсетник није постављен",
-      "postedCaption": "{name} · објавио {age}",
-      "postWriting": "{name} · пише"
+      "reminderFailed": "Подсетник није постављен"
     },
     "panel": {
       "label": "Детаљи за {name}",
-      "title": "Detalji",
       "close": "Zatvori",
       "unsaved": "Nesačuvane izmene",
       "discard": "Odbaci",
       "save": "Sačuvaj",
       "browser": "Pregledač",
       "files": "Datoteke",
-      "terminal": "Terminal"
+      "terminal": "Terminal",
+      "more": "Алати и фасцикла"
     },
     "tabs": {
       "work": "Задаци",
@@ -30172,27 +30287,27 @@
     },
     "startFromTemplate": "Или почните од шаблона",
     "sidebar": {
-      "search": "Претражи агенте",
-      "noMatch": "Ниједан агент се не поклапа",
-      "empty": "Још нема агената",
-      "loadFailed": "Није могуће учитати агенте",
+      "search": "Pretraži botove",
+      "noMatch": "Nijedan bot se ne poklapa",
+      "empty": "Još nema botova",
+      "loadFailed": "Није могуће учитати ботове",
       "archived": "Arhivirani",
-      "allBots": "Сви агенти",
-      "showBots": "Прикажи агенте",
-      "hideBots": "Сакриј агенте",
+      "allBots": "Svi botovi",
+      "showBots": "Prikaži botove",
+      "hideBots": "Sakrij botove",
       "showArchived": "Prikaži arhivirane"
     },
     "home": {
       "templates": "Počni od šablona",
-      "loadFailed": "Није могуће учитати агенте",
-      "loadFailedDescription": "Агенти настављају да раде у позадини.",
+      "loadFailed": "Није могуће учитати ботове",
+      "loadFailedDescription": "Botovi nastavljaju da rade u pozadini.",
       "groups": {
         "needsYou": "Čeka te",
         "working": "Radi",
         "idle": "Neaktivan",
         "archived": "Arhivirani"
       },
-      "search": "Претражи агенте"
+      "search": "Pretraži botove"
     },
     "header": {
       "settings": "Podešavanja",
@@ -30206,8 +30321,8 @@
       "empty": "Nema povezanih aplikacija u ovom radnom prostoru",
       "connect": "Poveži aplikacije",
       "loadFailed": "Aplikacije nisu učitane",
-      "lockedNote": "Aplikacije koje agent {agent} ne sme da koristi ostaju isključene.",
-      "editAgent": "Uredi agenta"
+      "lockedNote": "Aplikacije koje bot {agent} ne sme da koristi ostaju isključene.",
+      "editAgent": "Uredi bota"
     },
     "details": {
       "nameLabel": "Ime",
@@ -30225,7 +30340,7 @@
       "navPeople": "Ljudi",
       "navChannels": "Kanali",
       "groupBehavior": "Ponašanje",
-      "navAgent": "Agent",
+      "navAgent": "Bot",
       "navApps": "Aplikacije",
       "navMemory": "Memorija",
       "instructions": "Uputstva",
@@ -30264,14 +30379,14 @@
     },
     "viewTemplates": "Погледај шаблоне",
     "templates": {
-      "title": "Шаблони агената",
-      "fact": "{count, plural, one {# шаблон} few {# шаблона} other {# шаблона}}. Сваки попуњава име, опис и упутства новог агента.",
+      "title": "Шаблони ботова",
+      "fact": "{count, plural, one {# шаблон} few {# шаблона} other {# шаблона}}. Сваки попуњава име, опис и упутства новог бота.",
       "categories": "Категорије",
       "all": "Сви",
       "featured": "Издвојено",
       "allTemplates": "Сви шаблони",
       "create": "Користи шаблон",
-      "createFrom": "Направи агента од шаблона {name}"
+      "createFrom": "Направи бот од шаблона {name}"
     },
     "tasks": {
       "app": "Aplikacija uživo",
@@ -30286,9 +30401,7 @@
       },
       "open": "Отвори задатак {title}, {status}",
       "planning": "Планирање корака…",
-      "earlierSteps": "{count, plural, one {# ранији корак} few {# ранија корака} other {# ранијих корака}}",
-      "stepOf": "Корак {current} од {total}",
-      "openWorkingSession": "Отвори радну сесију"
+      "earlierSteps": "{count, plural, one {# ранији корак} few {# ранија корака} other {# ранијих корака}}"
     }
   },
   "botTasks": {
@@ -30297,6 +30410,7 @@
     "tabsLabel": "Приказ задатака",
     "tabs": {
       "all": "Сви",
+      "suggested": "Предложени",
       "scheduled": "Заказани"
     },
     "groups": {
@@ -30305,6 +30419,7 @@
       "ready": "Спремно за преглед",
       "working": "У раду",
       "scheduled": "Заказани",
+      "suggested": "Predloženo",
       "done": "Урађени"
     },
     "status": {
@@ -30326,28 +30441,47 @@
       "markDone": "Означи „{title}” као урађено",
       "more": "Још радњи за „{title}”",
       "open": "Отвори",
-      "waiting": "Чека ваш одговор"
+      "waiting": "Чека ваш одговор",
+      "cancelReminder": "Cancel reminder",
+      "cancelReminderOf": "Cancel the reminder “{title}”"
     },
     "add": {
       "label": "Додај задатак",
       "placeholder": "Додајте задатак и {bot} почиње одмах",
-      "yourBot": "ваш агент",
-      "botPicker": "Изабери агента",
-      "botPicked": "Агент: {bot}. Изабери другог",
-      "botSearch": "Претражи агенте"
+      "yourBot": "ваш бот",
+      "botPicker": "Изабери бота",
+      "botPicked": "Бот: {bot}. Изабери другог",
+      "botSearch": "Претражи ботове"
     },
     "filter": {
-      "label": "Прикажи задатке једног агента",
-      "all": "Сви агенти"
+      "label": "Прикажи задатке једног бота",
+      "all": "Сви ботови"
     },
     "empty": {
       "title": "Још нема задатака",
-      "description": "Задаци које ваши агенти преузму приказују се овде.",
-      "action": "Додај задатак"
+      "description": "Додајте задатак изнад или почните од предлога.",
+      "viewSuggestions": "Прикажи предлоге",
+      "nothingOpen": "Nothing open."
     },
     "emptyScheduled": {
       "title": "Ништа није заказано",
       "description": "Задаци са временом и подсетници приказују се овде."
+    },
+    "suggested": {
+      "ask": "Предложи задатке",
+      "askBot": "Предложи још задатака",
+      "looking": "{bot} тражи задатке…",
+      "lookingIn": "{bot} pregleda {apps}…",
+      "emptyTitle": "Још нема предлога",
+      "emptyDescription": "Затражите од {bot} да потражи посао у повезаним апликацијама.",
+      "noneTitle": "Тренутно нема предлога",
+      "noneDescription": "{bot} каже зашто у ћаскању.",
+      "noAppsTitle": "Nijedna aplikacija nije povezana",
+      "noAppsDescription": "Povežite aplikaciju da bi {bot} našao posao za vas.",
+      "connect": "Poveži aplikaciju",
+      "start": "Покрени",
+      "startTask": "Покрени „{title}”",
+      "dismiss": "Одбаци „{title}”"
     },
     "loadFailed": "Задаци се нису учитали",
     "loadFailedDescription": "Проверите везу, па покушајте поново.",
@@ -30361,7 +30495,6 @@
       "markDone": "Означи као урађено",
       "rename": "Преименуј",
       "renameLabel": "Наслов задатка",
-      "openSession": "Отвори сесију",
       "reopen": "Поново отвори",
       "archive": "Архивирај",
       "remindMe": "Подсети ме",
@@ -30380,7 +30513,8 @@
       "select": "Изаберите задатак да видите његов рад.",
       "notFound": "Овог задатка нема овде",
       "notFoundDescription": "Архивиран је или припада неком другом.",
-      "loadFailed": "Овај задатак се није учитао"
+      "loadFailed": "Овај задатак се није учитао",
+      "startTask": "Pokreni zadatak"
     },
     "toast": {
       "done": "Означено као урађено",
@@ -30395,7 +30529,15 @@
       "reopenFailed": "Задатак није поново отворен",
       "replyFailed": "Одговор није послат",
       "reminderSet": "Подсетник за {time}",
-      "reminderFailed": "Подсетник није постављен"
+      "reminderFailed": "Подсетник није постављен",
+      "started": "Задатак је покренут",
+      "startFailed": "Задатак није покренут",
+      "dismissFailed": "Предлог није одбачен",
+      "dismissed": "Предлог је одбачен",
+      "suggestFailed": "Захтев није стигао до {bot}",
+      "suggestLimit": "Прво покрените или одбаците неки предлог",
+      "reminderCancelled": "Reminder cancelled",
+      "reminderNotCancelled": "Otkazivanje podsetnika nije uspelo. Pokušajte ponovo."
     }
   },
   "gitHosting": {
@@ -30494,6 +30636,7 @@
     "tryAgain": "Покушај поново",
     "heldTitle": "Чека особу",
     "heldDescription": "Измене агента које особа мора да одобри.",
+    "suggestionsDescription": "Измене које чекају да их особа прихвати.",
     "heldReview": "Прегледај",
     "heldAutomerge": "Агент не сме сам да примени измене конфигурације.",
     "historyTitle": "Све верзије",
@@ -30530,7 +30673,22 @@
     "fileRestoredToast": "Датотека враћена",
     "restoredToast": "Верзија враћена",
     "revertFailed": "Верзија није могла да се поништи",
-    "restoreFailed": "Верзија није могла да се врати"
+    "restoreFailed": "Верзија није могла да се врати",
+    "suggestionBy": "Предложио/ла {author}",
+    "suggestionNeeds": "За прихватање је потребно {level} на {paths}",
+    "acceptSuggestion": "Прихвати предлог",
+    "rejectSuggestion": "Одбиј предлог",
+    "acceptedToast": "Предлог прихваћен",
+    "rejectedToast": "Предлог одбијен",
+    "acceptFailed": "Предлог није прихваћен",
+    "rejectFailed": "Предлог није одбијен",
+    "suggestionChanged": "Овај предлог се променио након што сте га отворили. Ништа није прихваћено. Прегледајте нову верзију испод, па је прихватите.",
+    "historyOf": "Историја за {path}",
+    "fileHistory": "Историја фајла",
+    "showAllVersions": "Прикажи све верзије",
+    "historyErrorTitle": "Историја фајла није учитана",
+    "historyEmptyTitle": "Нема верзија овог фајла",
+    "historyEmptyDescription": "Верзије које мењају {path} појављују се овде."
   },
   "connectorEvents": {
     "intro": "Događaji koje ovaj konektor emituje. Okidač može da pokrene agenta ili aplikaciju na bilo kom od njih.",
@@ -30554,7 +30712,18 @@
     "setupTitle": "Podešavamo tvoj radni prostor",
     "setupDescription": "Tvoja probna verzija od 7 dana je počela. Ovo traje nekoliko sekundi.",
     "setupFailedTitle": "Tvoj radni prostor još nije spreman",
-    "setupFailedDescription": "Tvoja probna verzija je aktivna i ništa nije izgubljeno. Pokušaj ponovo da završiš podešavanje."
+    "setupFailedDescription": "Tvoja probna verzija je aktivna i ništa nije izgubljeno. Pokušaj ponovo da završiš podešavanje.",
+    "invitesFailed": "Неке позивнице нису послате: {emails}. Позови их поново у подешавањима."
+  },
+  "signupQuestions": {
+    "heardFrom": {
+      "title": "Одакле знаш за Kortix?",
+      "google_search": "Google претрага",
+      "ai_assistant": "AI асистент",
+      "friend_or_colleague": "Пријатељ или колега",
+      "other": "На другом месту"
+    },
+    "creating": "Креирамо твој радни простор"
   },
   "connectorRulesDraft": {
     "unsaved": "Није сачувано",
@@ -30761,7 +30930,10 @@
     "giveAccess": "Дај приступ",
     "connectorAccessDescription": "Ко може да користи сваки {connector} налог и шта сваки агент сме да ради с њим.",
     "accountNoAgents": "Ниједан агент још не користи овај налог",
-    "giveAgentNoneAccount": "Сваки агент већ користи {account}."
+    "giveAgentNoneAccount": "Сваки агент већ користи {account}.",
+    "declaredTitle": "Подешено у {file}",
+    "declaredOwnRules": "{count, plural, one {Сопствена правила · # правило} few {Сопствена правила · # правила} other {Сопствена правила · # правила}}",
+    "runsAsHidden": "Подразумевано ради као налог другог члана"
   },
   "agentChannels": {
     "title": "Kanali",
@@ -30786,17 +30958,17 @@
       "untitledTask": "Задатак без наслова"
     },
     "home": {
-      "title": "Сви агенти",
-      "tabs": "Групе агената",
+      "title": "Сви ботови",
+      "tabs": "Групе ботова",
       "personal": "Лични",
       "team": "Тим",
-      "createBot": "Нови агент",
+      "createBot": "Нови бот",
       "needsYou": "Чека те",
       "sessions": "Задаци",
-      "emptyPersonalTitle": "Још нема личних агената",
-      "emptyPersonalDescription": "Направите агента ког само ви можете да користите.",
-      "emptyTeamTitle": "Још нема тимских агената",
-      "emptyTeamDescription": "Агенти подељени са радним простором појављују се овде.",
+      "emptyPersonalTitle": "Још нема личних ботова",
+      "emptyPersonalDescription": "Направи бот који само ти можеш да користиш.",
+      "emptyTeamTitle": "Још нема тимских ботова",
+      "emptyTeamDescription": "Ботови подељени са радним простором појављују се овде.",
       "activityLoadFailed": "Активност агената није учитана",
       "tasksNeedYou": "{count, plural, one {# задатак те чека} few {# задатка те чекају} other {# задатака те чека}}",
       "openTasks": "Отвори задатке"
@@ -30809,7 +30981,7 @@
     "page": {
       "files": {
         "tab": "Фасцикла",
-        "label": "Датотеке агента",
+        "label": "Fajlovi bota",
         "off": "Фасцикла бота {name} је искључена. Укључи је у његовим подешавањима.",
         "loadFailed": "Fajlovi nisu učitani",
         "empty": "{name} još nije sačuvao nijedan fajl.",
@@ -30887,6 +31059,73 @@
         "allNote": "Aplikacije povezane kasnije su uključene i za {name}.",
         "listNote": "Aplikacije povezane kasnije ostaju isključene za {name} dok ih ne uključiš."
       }
+    }
+  },
+  "fileScope": {
+    "label": "Твоји фајлови",
+    "all": "Сви твоји фајлови",
+    "none": "Ниједан твој фајл",
+    "choose": "Изабери фајлове…",
+    "picked": "Изабрано: {count}",
+    "chipAll": "Твоји фајлови: сви",
+    "chipNone": "Твоји фајлови: ниједан",
+    "chipPicked": "Твоји фајлови: изабрано {count}",
+    "pickerTitle": "Изабери своје фајлове",
+    "pickerSessionDescription": "Ова сесија види само оно што изабереш. Memory увек остаје.",
+    "pickerAgentDescription": "Сесије које покрећеш са {agent} виде само оно што изабереш. Memory увек остаје.",
+    "pickerRoot": "Твоји фајлови",
+    "pickerPath": "Путања фасцикле",
+    "pickerEmpty": "Ова фасцикла је празна",
+    "pickerLoadError": "Није могуће учитати твоје фајлове",
+    "pickerLimit": "Можеш да изабереш до {max} фајлова и фасцикли",
+    "insidePicked": "Све овде иде уз своју фасциклу",
+    "memoryAlways": "Увек укључено",
+    "pick": "Изабери {name}",
+    "open": "Отвори {name}",
+    "useFiles": "Користи ове фајлове",
+    "saveDefault": "Сачувај подразумевано",
+    "cancel": "Откажи",
+    "retry": "Покушај поново",
+    "sectionTitle": "Твоје сесије",
+    "rowHelp": "Твоје подразумевано за сесије које покрећеш. Memory увек остаје.",
+    "savedToast": "Подразумевано сачувано"
+  },
+  "grantRequests": {
+    "title": "{count, plural, one {# zahtev za pristup} few {# zahteva za pristup} other {# zahteva za pristup}}",
+    "rowTitle": "{who} traži {resource}",
+    "resource": "{type} {id}",
+    "resourceLevel": "{type} {id} ({level})",
+    "member": "Član",
+    "you": "Ti",
+    "approve": "Odobri",
+    "deny": "Odbij",
+    "waiting": "Čeka odluku",
+    "askedAgo": "Traženo {time}",
+    "held": "Odobreno. Izmena čeka pregled.",
+    "failed": "Odluka nije poslata.",
+    "types": {
+      "app": "Aplikacija",
+      "connector": "Konektor",
+      "secret": "Tajna",
+      "permission": "Dozvola",
+      "folder": "Folder",
+      "agent": "Agent",
+      "skill": "Veština",
+      "command": "Komanda",
+      "extension": "Ekstenzija",
+      "tool": "Alat",
+      "role": "Uloga"
+    },
+    "levels": {
+      "read": "čitanje",
+      "write": "pisanje",
+      "manage": "upravljanje"
+    },
+    "request": {
+      "button": "Zatraži pristup",
+      "reason": "Razlog (opciono)",
+      "sent": "Zatraženo — odlučuje osoba koja može da ga odobri",
+      "failed": "Zahtev nije poslat."
     }
   }
 }

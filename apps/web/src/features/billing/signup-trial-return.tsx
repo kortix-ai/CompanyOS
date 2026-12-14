@@ -1,10 +1,12 @@
 'use client';
 
-import { listWorkspaces, setWorkspaceOnboardingComplete } from '@kortix/sdk';
+import { listWorkspaces } from '@kortix/sdk';
 import { qk } from '@kortix/sdk/react';
 import { uiRoutes } from '@kortix/ui';
 import { Button } from '@kortix/ui/button';
 import { invalidateAccountState } from '@kortix/ui/internal/billing/index';
+import { useComposerPrefillStore } from '@kortix/ui/internal/stores/composer-prefill-store';
+import { firstChatHref, useFirstChatStore } from '@kortix/ui/internal/stores/first-chat-store';
 import { KortixLogo } from '@kortix/ui/kortix-logo';
 import Loading from '@kortix/ui/loading';
 import { errorToast, infoToast, successToast } from '@kortix/ui/toast';
@@ -14,6 +16,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { refreshModelAvailability, stripParam } from '@/features/billing/billing-return';
 import { useAuth } from '@/features/providers/auth-provider';
+import { forgetOnboardingDraft, sendHeldInvites } from '@kortix/ui/workspace/home/onboarding-draft';
+import { forgetSignupChannel } from '@kortix/ui/workspace/home/workspace-onboarding-steps';
 import { useTranslations } from '@/i18n/use-translations';
 import { fireConfetti } from '@/lib/confetti';
 import {
@@ -31,22 +35,27 @@ type Screen = 'setting_up' | 'pending' | 'failed' | 'offer' | null;
  * Back from the signup trial's Checkout, on `/workspaces/<id>` (KRTX-5516).
  *
  * `?signup_trial=<account>`: confetti, and "Setting up your workspace" over
- * the page. Once the server has the trial, the workspace gets its repository
- * (`readySignupTrialWorkspace`: a first workspace has none until the card is
- * in) and opens on its home, ready for a first prompt. Nothing is sent for
- * the person. `ProjectAccessBoundary` holds its pending frame while the
+ * the page. Once the server has the trial, the workspace is ready
+ * (`readySignupTrialWorkspace`) and the teammates named in the setup are
+ * invited. On its first visit it opens on its first chat, which starts the
+ * onboarding by itself (KRTX-5732); a workspace already onboarded (a reopened
+ * Checkout return, the left-Checkout path below) opens on its home, and
+ * nothing is sent. `ProjectAccessBoundary` holds its pending frame while the
  * marker is in the URL; the marker goes only once the workspace is ready, so
  * a reload tries again. A trial that has not arrived or a setup that failed
  * shows Try again in place: the person is never left on a bare loader.
  *
  * `?signup_trial_canceled=<account>`: the Checkout was left, nothing started.
- * A workspace that exists (an older create made it before the Checkout)
- * opens, and a toast offers the trial again. A first workspace with no
- * repository is hidden until it pays, so the offer stays on screen instead.
+ * A workspace still in its setup shows that setup again, on the step that
+ * opened the Checkout, and a toast says nothing was charged. One already
+ * onboarded opens on its home, and the toast offers the trial again. A first
+ * workspace with no repository (a Checkout opened before 2026-12-14) is hidden
+ * until it pays, so the offer stays on screen instead.
  * Mount once, app-wide, inside Suspense (it reads search params).
  */
 export function SignupTrialReturnWatcher() {
   const t = useTranslations('signupTrial');
+  const tFirstChat = useTranslations('firstChat');
   const tCommon = useTranslations('hardcodedUi.i18nComplete');
   const { signOut } = useAuth();
   const searchParams = useSearchParams();
@@ -69,20 +78,43 @@ export function SignupTrialReturnWatcher() {
         setScreen('pending');
         return;
       }
-      const projectId = await readySignupTrialWorkspace(account);
-      if (!projectId) {
+      const ready = await readySignupTrialWorkspace(account);
+      if (!ready) {
         setScreen('failed');
         return;
       }
+      const { projectId, firstVisit } = ready;
+      void sendHeldInvites(projectId).then((refused) => {
+        if (refused.length > 0) errorToast(t('invitesFailed', { emails: refused.join(', ') }));
+      });
+      forgetOnboardingDraft(projectId);
+      forgetSignupChannel();
       invalidateAccountState(queryClient, true, true, account);
       void refreshModelAvailability(queryClient);
       await queryClient.invalidateQueries({ queryKey: qk.project.summary(projectId) });
       successToast(t('startedTitle'), { description: t('startedDescription') });
-      if (projectId !== route) router.replace(uiRoutes().project(encodeURIComponent(projectId)));
-      else stripParam(SIGNUP_TRIAL_PARAM);
-      setScreen(null);
+      if (!firstVisit) {
+        setScreen(null);
+        if (projectId !== route) router.replace(uiRoutes().project(encodeURIComponent(projectId)));
+        else stripParam(SIGNUP_TRIAL_PARAM);
+        return;
+      }
+      // The workspace's first visit starts the onboarding (KRTX-5732): the
+      // first chat opens with the kickoff queued, and its composer sends it
+      // once a model can run it (`'when-ready'`; with no model it waits under
+      // the Connect rows). The first chat's address carries no trial marker,
+      // so the marker goes too, and this screen with it: lifted any earlier,
+      // the usual home shows until the first chat's address is in. On the
+      // workspace already open that address needs no page load.
+      useFirstChatStore.getState().start(projectId);
+      const firstChat = firstChatHref(projectId);
+      if (projectId === route) {
+        const { pathname, origin } = window.location;
+        window.history.replaceState(null, '', pathname + new URL(firstChat, origin).search);
+      } else router.replace(firstChat);
+      useComposerPrefillStore.getState().setPrefill(projectId, tFirstChat('kickoff'), { submit: 'when-ready' });
     },
-    [queryClient, router, t],
+    [queryClient, router, t, tFirstChat],
   );
 
   const finishCanceled = useCallback(
@@ -92,12 +124,13 @@ export function SignupTrialReturnWatcher() {
         setScreen('offer');
         return;
       }
-      if (!workspace.metadata?.onboarding_completed_at) {
-        await setWorkspaceOnboardingComplete(workspace.project_id, true).catch(() => undefined);
-      }
       await queryClient.invalidateQueries({ queryKey: qk.project.summary(workspace.project_id) });
       if (workspace.project_id !== routeId) router.replace(uiRoutes().project(encodeURIComponent(workspace.project_id)));
       else stripParam(SIGNUP_TRIAL_CANCELED_PARAM);
+      if (!workspace.metadata?.onboarding_completed_at) {
+        infoToast(t('canceledTitle'), { description: t('canceledDescription') });
+        return;
+      }
       infoToast(t('canceledTitle'), {
         description: t('canceledDescription'),
         duration: Infinity,

@@ -282,12 +282,16 @@ export const qk = {
     needsInput: (id: string) => [...qk.project.scope(id), 'needs-input'] as const,
     /** `listSessionAsks` — every open ask (question, permission ask, connector approval) the viewer may decide. */
     asks: (id: string) => [...qk.project.scope(id), 'asks'] as const,
+    /** `listGrantRequests` — the open access requests the caller asked or may decide. */
+    grantRequests: (id: string) => [...qk.project.scope(id), 'grant-requests'] as const,
     /** Invalidation prefix for every `useMessageReactions` list. Never pass this as a `queryKey`. */
     reactionsScope: (id: string) => [...qk.project.scope(id), 'reactions'] as const,
     /** `listMessageReactions` — the reactions on one set of threads, keyed by the sorted set. */
     reactions: (id: string, sessionIds: readonly string[]) => [...qk.project.reactionsScope(id), [...sessionIds].sort().join(',')] as const,
     /** `getAgentFeedback` — 👍/👎 on one agent's replies. */
     agentFeedback: (id: string, agentName: string) => [...qk.project.scope(id), 'agent-feedback', agentName] as const,
+    /** `getAgentFileScope` — the viewer's own saved file scope for one agent (flag `path_access`). */
+    agentFileScope: (id: string, agentName: string) => [...qk.project.scope(id), 'agent-file-scope', agentName] as const,
 
     /** `getReviewSummary` — the needs-you counts the always-mounted badges poll. */
     reviewSummary: (id: string) => [...qk.project.scope(id), 'review-summary'] as const,
@@ -783,6 +787,12 @@ export const qk = {
     botTask: (id: string, taskId: string) => [...qk.project.bots(id), 'task', taskId] as const,
     /** The caller's replies to one task this page sent and the transcript may not hold yet. Written by `useBotTaskReply` only; never fetched. */
     botTaskReplies: (id: string, taskId: string) => [...qk.project.bots(id), 'task-replies', taskId] as const,
+    /** A suggestion this page dismissed, kept so its Undo puts it back at once. Written by `useUpdateBotTask` only; never fetched. */
+    botDismissedSuggestion: (id: string, taskId: string) => [...qk.project.bots(id), 'dismissed-suggestion', taskId] as const,
+    /** Every request for suggestions this page sent, one entry per Bot. Not under `botTaskLists`. */
+    botSuggestionsRequests: (id: string) => [...qk.project.bots(id), 'suggestions-request'] as const,
+    /** When this page last asked one Bot for suggestions (ms since the epoch). Written by `useRequestBotSuggestions` only; never fetched. */
+    botSuggestionsRequest: (id: string, botId: string) => [...qk.project.botSuggestionsRequests(id), botId] as const,
     /** `getNeedsYou` — the workspace feed; with a Bot slug, that Bot's items (under the unfiltered key). */
     needsYou: (id: string, bot?: string) =>
       bot ? ([...qk.project.bots(id), 'needs-you', bot] as const) : ([...qk.project.bots(id), 'needs-you'] as const),

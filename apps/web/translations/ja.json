@@ -1392,6 +1392,10 @@
           "name": "ワークスペースキャッシュ",
           "description": "新しいセッションは、Platinum に保存されたこのワークスペースのワークスペースキャッシュから /workspace を復元して始まります。node_modules と pnpm ストアを含む準備済みのチェックアウトが、数分のセットアップではなく約 1 秒で用意されます。ワークスペース管理者が準備済みのセッションをキャッシュとして保存します。オフの場合、各セッションは空の /workspace で始まります。"
         },
+        "managed_pi": {
+          "name": "Managed PI",
+          "description": "このワークスペースの新しいセッションは、サンドボックス内の Kortix デーモンではなく、Platinum のマネージド PI エージェントで実行されます。Kortix がワークスペースごとに有効にします。"
+        },
         "sidebar_rail": {
           "name": "サイドバーのアイコンレール",
           "description": "デスクトップでは、サイドバーの横に固定のアイコンレールが表示されます。上部にホーム、検索、その他、下部にヘルプ、カスタマイズ、パネルの切り替えがあります。その他には他のすべてのページが並び、行のピンでそのページをレールに追加できます。パネルを折りたたんだ状態でホーム、スペース、カスタマイズにカーソルを合わせると、その一覧のパネルが表示されます。"
@@ -1411,6 +1415,10 @@
         "artifact_feature_flag": {
           "name": "アーティファクトエディター",
           "description": "ドキュメント、シート、スライドがエディターで開き、横にチャットが表示されます。作成で空のドキュメントやシートを作れます。オフでは読み取り専用で開きます。"
+        },
+        "canvas": {
+          "name": "キャンバス",
+          "description": "無限のキャンバスで HTML アートボード、付箋、図形、タスクを編集できます。エージェントは kortix canvas で内容を更新できます。"
         },
         "change_request_lifecycle": {
           "name": "変更リクエストのライフサイクル",
@@ -1441,8 +1449,8 @@
           "description": "エージェントが Telnyx の電話番号を持ち、SMS の送信、通話、ライブでの会話ができます。人は SMS または電話でエージェントに連絡できます。開発中です。"
         },
         "kortix_bot": {
-          "name": "エージェント",
-          "description": "サイドバーのレールでホームの下にあるエージェントのページ。各自がエージェントとプライベートにチャットします。エージェントはバックグラウンドで動き、必要なときに質問し、結果を届けます。"
+          "name": "Kortix Bot",
+          "description": "サイドバーのレールでホームの下にあるボットのページ。各自がボットとプライベートにチャットします。ボットはバックグラウンドで動き、必要なときに質問し、結果を届けます。"
         },
         "library": {
           "name": "Library",
@@ -1794,7 +1802,7 @@
       "loadError": "このリストを読み込めませんでした",
       "searchGoals": "目標を検索",
       "noMatches": "一致するものはありません",
-      "bot": "エージェント"
+      "bot": "ボット"
     },
     "customize": "カスタマイズ",
     "sessions": "セッション",
@@ -2469,7 +2477,8 @@
       "revertTitle": "変更リクエスト #{number} を取り消しますか？",
       "revertDescription": "{branch} に新しいコミットを追加し、この変更リクエストでマージした内容を取り消します。後のコミットは残ります。",
       "revertedToast": "変更リクエスト #{number} を取り消しました",
-      "revertFailed": "変更リクエストを取り消せませんでした。"
+      "revertFailed": "変更リクエストを取り消せませんでした。",
+      "suggestionChanged": "この提案は変更されました。承認する前にもう一度確認してください。"
     }
   },
   "agents": {
@@ -2726,7 +2735,8 @@
       "scheduledFrom": "→ {date} から {amount}/月",
       "compedUntil": "{date} まで無料、その後は Free",
       "compedNote": "このワークスペースは、分割元のワークスペースのプランを {date} まで無料で引き継ぎます。その後、毎月の無料クレジット付きの Free に移ります。",
-      "trialEnds": "無料トライアル · 初回請求 {date}"
+      "trialEnds": "無料トライアル · 初回請求 {date}",
+      "trialCredits": "トライアル {trial} クレジット、その後は月 {credits} クレジット"
     },
     "topup": {
       "minimum": "最低チャージ額は {amount} です。",
@@ -2820,7 +2830,9 @@
         "raiseAction": "{due}を支払ってアップグレード",
         "cutSummary": "請求も返金もありません。{date}まではプランとクレジットがそのまま残り、その後は{amount} / 月です。",
         "cutAction": "{date}にダウングレード",
-        "subscribeSummary": "本日{amount}をお支払いいただきます。{credits}クレジットがすぐに追加され、以後毎月追加されます。"
+        "subscribeSummary": "本日{amount}をお支払いいただきます。{credits}クレジットがすぐに追加され、以後毎月追加されます。",
+        "convertAction": "今すぐアップグレード · {amount}を支払う",
+        "convertSummary": "無料トライアルを今すぐ終了します。本日{amount}をお支払いいただくと{credits}クレジットがすぐに追加され、以後は本日から毎月{amount}です。"
       },
       "modal": {
         "title": "クレジットのティアを選択",
@@ -2845,6 +2857,7 @@
         "addLine": "クレジットを追加して、エージェントの実行を続けましょう。",
         "raiseLine": "プランを上げて、エージェントの実行を続けましょう。",
         "subscribeLine": "サブスクライブして、エージェントの実行を続けましょう。",
+        "convertLine": "今すぐアップグレードして、エージェントの実行を続けましょう。",
         "switchToMonthly": "月額クレジットをご希望ですか？プランを変更",
         "autoTopupRetired": "このプランでは自動チャージは適用されなくなりました。"
       },
@@ -2872,6 +2885,13 @@
         },
         "once": "1回",
         "onceLabel": "1回分のクレジット額"
+      },
+      "exit": {
+        "title": "登録せずに閉じますか？",
+        "description": "準備ができたら、いつでもこのプランに戻れます。",
+        "continue": "登録を続ける",
+        "leave": "登録せずに閉じる",
+        "contact": "チームに連絡（新しいタブで開く）"
       }
     },
     "popular": "人気",
@@ -3728,6 +3748,17 @@
       "notStarted": "開始されませんでした",
       "notStartedSentence": "Kortix はこの同僚を開始できませんでした。何も実行されていません。",
       "policyBlocked": "このワークスペースのポリシーでブロックされています。ワークスペース管理者に許可を依頼してください。"
+    },
+    "web": {
+      "searched": "ウェブを検索しました",
+      "searching": "ウェブを検索中",
+      "read": "読み込みました",
+      "reading": "読み込み中",
+      "fetched": "取得しました",
+      "fetching": "取得中",
+      "results": "結果",
+      "searches": "{count, plural, other {# 件の検索}}",
+      "pages": "{count, plural, other {# ページ}}"
     }
   },
   "agentRunLimit": {
@@ -4224,6 +4255,7 @@
     "progress": "ステップ {current}/{total}",
     "continue": "続ける",
     "skip": "今はスキップ",
+    "skipSetup": "セットアップをスキップ",
     "tryAgain": "再試行",
     "connected": "接続済み",
     "profile": {
@@ -4240,13 +4272,6 @@
       "finance_ops": "財務とオペレーション",
       "hr_recruiting": "人事と採用",
       "other": "その他"
-    },
-    "model": {
-      "title": "モデルを接続",
-      "description": "エージェントの実行にはモデルが必要です。ChatGPT や Claude のサブスクリプション、または自分のキーで任意のプロバイダーを使えます。",
-      "ready": "{count, plural, other {# 個のモデルが利用可能}}",
-      "addKey": "プロバイダーキーを追加",
-      "readFailed": "モデル一覧を読み込めませんでした。"
     },
     "chat": {
       "title": "Kortix を {channel} に追加",
@@ -4294,12 +4319,19 @@
       "invalid": "メールアドレスではありません: {value}",
       "empty": "メールアドレスを1件以上入力してください。",
       "already": "これらのメールアドレスは招待済みです。",
-      "failed": "{email}: {reason}"
+      "failed": "{email}: {reason}",
+      "trialDescription": "メンバーはこのワークスペースのエージェント、スキル、メモリを共有します。無料トライアルが始まると、各メンバーにメールが届きます。",
+      "heldMeta": "トライアル開始後にメールが届きます",
+      "added": "追加済み"
     },
     "finish": {
       "cta": "ワークスペースを開く",
-      "failed": "セットアップを完了できませんでした。{reason}"
-    }
+      "failed": "セットアップを完了できませんでした。{reason}",
+      "startTrial": "無料トライアルを開始",
+      "trialNote": "カードが必要です。本日の請求はありません。",
+      "checkoutFailed": "トライアルの決済ページを開けませんでした。もう一度お試しください。"
+    },
+    "signOut": "サインアウト"
   },
   "firstChat": {
     "title": "Kortix との最初のチャット",
@@ -9216,7 +9248,9 @@
       "line869JsxTextUncommittedChanges": "このセッションで変更されました",
       "line915JsxTextInvalidJson": "無効な JSON",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "提案する",
+      "suggestTitle": "提案として送信 (⌘S)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "サーバーに到達できません",
@@ -10901,6 +10935,7 @@
       "billingRequired": "現在のプランまたはクレジットではアップロードできません。",
       "budgetExceeded": "未送信のアップロードが多すぎます。未使用のアップロードは24時間以内に期限切れになります。",
       "tooLarge": "このファイルは50 MiBを超えています。",
+      "fileType": "このファイルはプログラムであるか、内容がファイル名と一致しません。",
       "expired": "このアップロードは期限切れです。削除して、ファイルをもう一度添付してください。",
       "checkConnection": "接続を確認してから、再試行してください。",
       "driveFileUnavailable": "{name} をドライブから添付できませんでした。移動されたか、開く権限がなくなった可能性があります。",
@@ -21836,7 +21871,11 @@
       "textae145ed161d9": "Kortix API",
       "text5e2b8e96503d": "登録",
       "text13264d868d92": "登録してツールを接続し、最初の承認ゲートが実行中のエージェントを止める様子をご覧ください。すべてを自分の環境で動かしたい場合はセルフホストできます。",
-      "text78b4910d7a6a": "新しいワークスペースは 7 日間の無料トライアルで始まります：500 クレジットとマネージドモデル。カードが必要ですが、トライアル終了までは請求されません。その後は、キャンセルするまでトライアルが Credits プランになります。有料プランはクレジット制です。月額を選び、メンバーは無料で無制限、1 つのプールでワークスペース全体をカバーします。セルフホストでは、インフラを自分で運用し、コンピュートとモデルの費用を自分で支払います。"
+      "text78b4910d7a6a": "新しいワークスペースは 7 日間の無料トライアルで始まります：500 クレジットとマネージドモデル。カードが必要ですが、トライアル終了までは請求されません。その後は、キャンセルするまでトライアルが Credits プランになります。有料プランはクレジット制です。月額を選び、メンバーは無料で無制限、1 つのプールでワークスペース全体をカバーします。セルフホストでは、インフラを自分で運用し、コンピュートとモデルの費用を自分で支払います。",
+      "fileScopeInvalid": "選んだファイルを使えませんでした。自分のフォルダー内のファイルを選んでください。",
+      "fileScopeUnavailable": "このワークスペースではファイルの選択がオフです。再読み込みしてもう一度送信してください。",
+      "requestAccess": "アクセスをリクエスト",
+      "requestAccessSent": "リクエスト済み — 付与できる人が決定します"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",
@@ -23224,7 +23263,8 @@
     "toolsAgentSharedSet": "{agent} はルールセット「{set}」を使っています。変更はそれを使うすべてのエージェントに適用されます。",
     "toolsSummaryOutsideRole": "ロール外 {count}",
     "toolsGroupOutsideRole": "ロール外 {count}",
-    "toolsNotInRoleShort": "ロール外"
+    "toolsNotInRoleShort": "ロール外",
+    "toolsAgentRulesInYaml": "ここでの {agent} のルールは {file} で設定されています。変更するにはそのファイルを編集してください。"
   },
   "connectMcp": {
     "title": "MCP で Kortix に接続",
@@ -23984,7 +24024,62 @@
     "emptyWorkspaces": "ファイルのないワークスペース {count, plural, other {# 件}}",
     "storageMoreWorkspaces": "他 {count, plural, other {# 件のワークスペース}}",
     "storageWorkspaceLimit": "各ワークスペースの上限は {limit} です",
-    "storageShowFewer": "表示を減らす"
+    "storageShowFewer": "表示を減らす",
+    "folderShare": {
+      "description": "このフォルダーを開ける人を選びます。ユーザーとチームはファイルで開きます。選んだエージェントのすべてのセッションがマウントします。",
+      "configDescription": "ワークスペース設定のこの部分を閲覧、編集、共有できる人を選びます。閲覧のみの人による変更はレビュー待ちになります。",
+      "audienceAdminsDescription": "ワークスペースのマネージャーが開けます。追加するまで他の人は使えません。",
+      "audienceSpecific": "特定のユーザー",
+      "audienceSpecificDescription": "選んだユーザー、チーム、エージェントとワークスペースのマネージャーが開けます。選んだエージェントのすべてのセッションがマウントします。",
+      "audienceSpecificPeopleDescription": "選んだユーザーとチーム、ワークスペースのマネージャーが開けます。",
+      "peopleWithAccess": "アクセス権のあるユーザー",
+      "addPeopleAgents": "ユーザー、チーム、エージェントを追加",
+      "addPeople": "ユーザーまたはチームを追加",
+      "resultSpecific": "{count, plural, other {ワークスペースのマネージャーと選んだ # 件がこのフォルダーを開けます。}}",
+      "viewOnly": "アクセス権を変更できるのは、これを共有できる人だけです。",
+      "noAccess": "アクセス権なし",
+      "everyone": "ワークスペースの全員",
+      "everyoneAgentsMeta": "各ユーザーが使えるエージェントのみ",
+      "roleMeta": "このロールを持つ全員",
+      "generalTitle": "一般アクセス",
+      "addRole": "ロールを追加",
+      "generalNotStored": "このワークスペースは一般アクセスをまだ保存していないため、ロールに従い、ここでは変更できません。",
+      "agentEditWarning": "エージェントの定義を編集できる人は、そのエージェントが自分のアクセス権で行うことを変更できます。編集権限は、そのアクセス権をすべて使える人にだけ与えてください。",
+      "titleRestricted": "アクセス権のあるユーザーのみ",
+      "titleEveryone": "全員: {level}",
+      "titleShared": "{names} と共有中",
+      "panelConfigDescription": "アクセス権のあるユーザー、チーム、エージェントは、これとその中のすべてにアクセスできます。ワークスペースの全員には一般アクセスのレベルが適用されます。",
+      "panelDescription": "アクセス権のあるユーザー、チーム、エージェントは、このフォルダーとその中のすべてを使えます。",
+      "agentsLevel": {
+        "read": "使用するエージェントを閲覧可",
+        "write": "使用するエージェントを編集可",
+        "manage": "使用するエージェントを共有可"
+      },
+      "titleAgentUsers": "{agent} を使えるすべての人: {level}"
+    },
+    "refusal": {
+      "share_needs_manage": "アクセス権を変更できるのは、これを共有できる人だけです。",
+      "level_insufficient": "ここでのアクセス権では、この変更はできません。",
+      "principal_not_accepted": "この種類のメンバーとは共有できません。",
+      "session_cannot_share": "セッションはアクセス権を変更できません。ここ、ファイルで変更してください。",
+      "key_scope_insufficient": "このアクセスキーでは、ここでのアクセス権を変更できません。",
+      "grantee_not_in_workspace": "このユーザーはこのワークスペースにいません。先にワークスペースに追加してから共有してください。",
+      "config_path_follows_agent": "このファイルへのアクセス権はエージェントの定義に従います。代わりに /Agents のエージェントのファイルを共有してください。",
+      "project_folder_not_shareable": "/Project はリポジトリのアクセス権に従うため、ここでは共有できません。",
+      "project_folder_follows_repository": "/Project はリポジトリのアクセス権に従います。エージェントと共有するか、そのユーザーのリポジトリのアクセス権を変更してください。",
+      "agent_view_follows_release": "このエージェントのビューは公開済みバージョンに従います。代わりにエージェントを変更してください。",
+      "files_reserved_name_taken": "最上位のフォルダーがすでに予約名を使っています: {folders}。名前を変更してから、もう一度お試しください。",
+      "files_move_crosses_config": "ファイルとワークスペース設定の間では移動できません。",
+      "config_tree_folder_needs_file": "ワークスペース設定のフォルダーは、ファイルを含むと表示されます。その中にファイルを保存してください。",
+      "config_tree_block_upload": "ワークスペース設定のファイルは全体で保存されます。アップロードせずに、開いて保存してください。",
+      "general_access_not_stored": "このワークスペースは一般アクセスをまだ保存していません。ワークスペースのオーナーに、パスアクセスをオフにしてから再びオンにするよう依頼してください。",
+      "general_role_top_folder_only": "ロールのアクセス権は /Agents、/Skills、/Config でのみ設定できます。"
+    },
+    "suggestion": {
+      "sent": "提案として送信しました",
+      "request": "変更リクエスト #{number} はレビュー待ちです。",
+      "open": "開く"
+    }
   },
   "genui": {
     "showData": "データを表示",
@@ -25648,6 +25743,8 @@
       "saveAndLeave": "Save and leave",
       "loadError": "このワークスペースのエージェントを読み込めませんでした。",
       "configLoadError": "Could not load the settings of {name}.",
+      "configNotSharedTitle": "{name} は使えますが、設定は表示できません",
+      "configNotSharedBody": "ワークスペースの管理者に、ファイルで設定を共有するよう依頼してください。",
       "details": "Details",
       "notFoundTitle": "このエージェントは存在しません",
       "notFoundHeader": "Agent not found",
@@ -25822,7 +25919,11 @@
       "summaryExcept": "{all} except {list}",
       "spaceHelp": "このエージェントが作業するチャンネル。engineeringやsalesなどの識別子を指定します。空欄の場合はワークスペース全体です。",
       "spacePlaceholder": "例: engineering",
-      "railAbilities": "機能"
+      "railAbilities": "機能",
+      "suggestChanges": "変更を提案",
+      "suggestNote": "{changed}。このエージェントの管理権限を持つ人が承認します。",
+      "accessSuggestNote": "アクセスの変更は提案になります。このエージェントの管理権限を持つ人が承認します。",
+      "suggestionOpen": "提案 #{number} が未処理"
     },
     "myKortix": {
       "allowed": "許可",
@@ -25926,7 +26027,8 @@
         "reach": "利用範囲",
         "work": "作業",
         "boundary": "境界",
-        "build": "構成"
+        "build": "構成",
+        "bot": "ボット"
       },
       "rows": {
         "general": "一般",
@@ -25948,7 +26050,8 @@
         "commands": "コマンド",
         "workspace": "ワークスペース",
         "advanced": "詳細設定"
-      }
+      },
+      "botLabel": "ボットの設定"
     },
     "meta": {
       "default": "デフォルト",
@@ -25985,7 +26088,10 @@
       "instructionsTitle": "指示",
       "noInstructions": "指示はまだありません",
       "instructionsUnavailable": "指示ファイルを読み込めませんでした。しばらくしてからもう一度お試しください。",
-      "usesTitle": "使えるもの"
+      "usesTitle": "使えるもの",
+      "botPersonal": "個人のボット",
+      "botTeam": "チームのボット",
+      "botDefault": "デフォルトのボット"
     },
     "people": {
       "manage": "アクセスを管理",
@@ -26002,7 +26108,11 @@
       "ownedHint": "{name} の所有者はあなたです。{name} へのアクセス権がある人は、それぞれのチャットで使えます。",
       "grantsTitle": "使える人",
       "grantsHint": "{name} へのアクセス権がある人は、それぞれ自分のチャットで使えます。",
-      "grantsCount": "許可先: {count, plural, =0 {まだいません} other {# 人またはグループ}}。それぞれが {name} との自分のチャットを持ちます。"
+      "grantsCount": "許可先: {count, plural, =0 {まだいません} other {# 人またはグループ}}。それぞれが {name} との自分のチャットを持ちます。",
+      "botTeamTitle": "チームのボット",
+      "botShareDescription": "ワークスペースの全員が、それぞれのチャットで {name} を使えます。チームのボットになります。",
+      "botShared": "{name} はチームのボットになりました",
+      "botShareFailed": "ボットを共有できませんでした"
     },
     "identity": {
       "failed": "設定を変更できませんでした",
@@ -26346,7 +26456,8 @@
           "saved": "保存済み",
           "saving": "保存中…",
           "unsaved": "未保存",
-          "error": "保存されていません"
+          "error": "保存されていません",
+          "theirs": "エージェントの変更を保持しました。元に戻すとあなたの変更に戻ります"
         },
         "done": "完了",
         "loadFailed": "このボードを開けませんでした",
@@ -28696,7 +28807,13 @@
     "artifactSlides": "スライド",
     "artifactPdf": "PDF",
     "artifactCanvas": "キャンバス",
-    "artifactUpdated": "更新日: {date}"
+    "artifactUpdated": "更新日: {date}",
+    "cardPullRequest": "プルリクエスト",
+    "cardIssue": "Issue",
+    "cardCommit": "コミット",
+    "cardLinearIssue": "Linear の課題",
+    "cardGithubUser": "GitHub アカウント",
+    "cardGithubRepo": "リポジトリ"
   },
   "subscriptionUsage": {
     "fiveHour": "5時間",
@@ -29420,7 +29537,7 @@
       "members": "メンバー",
       "review": "レビュー",
       "setup": "セットアップを完了する",
-      "bots": "エージェント"
+      "bots": "ボット"
     },
     "sections": {
       "agents": "エージェント",
@@ -29933,16 +30050,16 @@
     "trigger": "トリガー"
   },
   "botPage": {
-    "title": "エージェント",
-    "description": "エージェントはバックグラウンドで動き、結果を届けます。",
-    "newBot": "新しいエージェント",
+    "title": "ボット",
+    "description": "ボットはバックグラウンドで動き、結果を届けます。",
+    "newBot": "新しいボット",
     "pickDescription": "ボットとのプライベートチャットがここに開きます。",
-    "loadFailed": "エージェントを読み込めませんでした",
-    "botLoadFailed": "このエージェントを読み込めませんでした",
-    "botLoadFailedDescription": "エージェントはバックグラウンドで動き続けます。",
-    "notFoundTitle": "このエージェントはありません",
+    "loadFailed": "ボットを読み込めませんでした",
+    "botLoadFailed": "このボットを読み込めませんでした",
+    "botLoadFailedDescription": "ボットはバックグラウンドで動き続けます。",
+    "notFoundTitle": "このボットはありません",
     "notFoundDescription": "削除されたか、使用する権限がありません。",
-    "backToBots": "エージェント一覧に戻る",
+    "backToBots": "ボット一覧に戻る",
     "tryAgain": "再試行",
     "archivedGroup": "アーカイブ済み",
     "status": {
@@ -29951,30 +30068,30 @@
       "archived": "アーカイブ済み"
     },
     "create": {
-      "title": "新しいエージェント",
-      "description": "エージェントはバックグラウンドで動き、結果を届けます。",
+      "title": "新しいボット",
+      "description": "ボットはバックグラウンドで動き、結果を届けます。",
       "nameLabel": "名前",
       "namePlaceholder": "リリースノート",
       "nameRequired": "名前は必須です",
       "instructionsLabel": "指示",
-      "instructionsPlaceholder": "空欄にすると、エージェントは名前から自分の仕事を判断します",
+      "instructionsPlaceholder": "空欄にすると、ボットは名前から自分の仕事を判断します",
       "visibilityLabel": "使用できる人",
       "visibilityPrivate": "自分のみ",
       "visibilityWorkspace": "ワークスペースの全員",
-      "submit": "エージェントを作成",
+      "submit": "ボットを作成",
       "cancel": "キャンセル",
-      "created": "エージェントを作成しました",
-      "failed": "エージェントを作成できませんでした。再試行してください。",
+      "created": "ボットを作成しました",
+      "failed": "ボットを作成できませんでした。再試行してください。",
       "descriptionLabel": "説明",
       "descriptionPlaceholder": "何をするかを 1 行で",
-      "pickTitle": "エージェントに何をさせますか？",
+      "pickTitle": "ボットに何をさせますか？",
       "pickDescription": "テンプレートから始めるか、ゼロから始めます。次のステップですべて編集できます。",
       "searchPlaceholder": "テンプレートを検索",
       "clearSearch": "検索をクリア",
       "templatesLabel": "テンプレート",
       "scratchName": "ゼロから始める",
       "scratchTagline": "名前だけで始められます",
-      "scratchDescription": "空のエージェントです。名前を付け、指示は今でも後でも追加できます。",
+      "scratchDescription": "空のボットです。名前を付け、指示は今でも後でも追加できます。",
       "previewInstructions": "指示",
       "noMatch": "検索に一致するテンプレートはありません",
       "continue": "続行",
@@ -29986,14 +30103,14 @@
         "operations": "オペレーション"
       },
       "showAll": "すべてのテンプレートを表示",
-      "customTitle": "自分だけのエージェント"
+      "customTitle": "自分だけのボット"
     },
     "chat": {
       "privateHint": "プライベートチャット。あなただけが見られます。",
       "placeholder": "{name} にメッセージ",
       "openFailed": "チャットを開けませんでした",
-      "openFailedDescription": "エージェントの作業とメモリは保持されます。",
-      "startFailed": "エージェントを起動できませんでした",
+      "openFailedDescription": "ボットの作業とメモリは保持されます。",
+      "startFailed": "ボットを起動できませんでした",
       "newMessages": "新しいメッセージ",
       "earlier": "以前のメッセージを表示",
       "today": "今日 {time}",
@@ -30022,7 +30139,7 @@
       "notSent": "未送信",
       "retry": "再送信",
       "reattachToRetry": "再送信するにはファイルをもう一度添付してください",
-      "noAccessLine": "このエージェントとはもうチャットできません。",
+      "noAccessLine": "このボットとはもうチャットできません。",
       "sendFailed": "メッセージを送信できませんでした",
       "reply": "返信",
       "replyingTo": "{name} に返信",
@@ -30033,28 +30150,26 @@
       "waitsElsewhere": "{count, plural, other {#件のリクエストがこのチャットの外で待っています}}",
       "openAsk": "開く",
       "votedWaiting": "{count, plural, other {#件の質問に投票済み · 他のメンバーを待っています}}",
-      "reminder": "リマインダー · {time}",
-      "reminderRecurring": "繰り返しリマインダー · {time}",
+      "reminder": "リマインダー",
+      "reminderRecurring": "繰り返しリマインダー",
       "remindMe": "リマインド",
       "remindIn1Hour": "1時間後",
       "remindLaterToday": "今日のあとで",
       "remindTomorrow": "明日",
       "remindPrompt": "リマインド: {text}",
       "reminderSet": "{time} にリマインダーを設定しました",
-      "reminderFailed": "リマインダーを設定できませんでした",
-      "postedCaption": "{name} · {age}に投稿",
-      "postWriting": "{name} · 入力中"
+      "reminderFailed": "リマインダーを設定できませんでした"
     },
     "panel": {
       "label": "{name} の詳細",
-      "title": "詳細",
       "close": "閉じる",
       "unsaved": "未保存の変更",
       "discard": "破棄",
       "save": "保存",
       "browser": "ブラウザ",
       "files": "ファイル",
-      "terminal": "ターミナル"
+      "terminal": "ターミナル",
+      "more": "ツールとフォルダー"
     },
     "tabs": {
       "work": "タスク",
@@ -30172,27 +30287,27 @@
     },
     "startFromTemplate": "またはテンプレートから始める",
     "sidebar": {
-      "search": "エージェントを検索",
-      "noMatch": "一致するエージェントはありません",
-      "empty": "エージェントはまだありません",
-      "loadFailed": "エージェントを読み込めませんでした",
+      "search": "ボットを検索",
+      "noMatch": "一致するボットはありません",
+      "empty": "ボットはまだありません",
+      "loadFailed": "ボットを読み込めませんでした",
       "archived": "アーカイブ済み",
-      "allBots": "すべてのエージェント",
-      "showBots": "エージェントを表示",
-      "hideBots": "エージェントを非表示",
+      "allBots": "すべてのボット",
+      "showBots": "ボットを表示",
+      "hideBots": "ボットを非表示",
       "showArchived": "アーカイブ済みを表示"
     },
     "home": {
       "templates": "テンプレートから始める",
-      "loadFailed": "エージェントを読み込めませんでした",
-      "loadFailedDescription": "エージェントはバックグラウンドで作業を続けます。",
+      "loadFailed": "ボットを読み込めませんでした",
+      "loadFailedDescription": "ボットはバックグラウンドで作業を続けます。",
       "groups": {
         "needsYou": "対応待ち",
         "working": "作業中",
         "idle": "待機中",
         "archived": "アーカイブ済み"
       },
-      "search": "エージェントを検索"
+      "search": "ボットを検索"
     },
     "header": {
       "settings": "設定",
@@ -30206,8 +30321,8 @@
       "empty": "このワークスペースに接続されたアプリはありません",
       "connect": "アプリを接続",
       "loadFailed": "アプリを読み込めませんでした",
-      "lockedNote": "エージェント {agent} が使えないアプリはオフのままです。",
-      "editAgent": "エージェントを編集"
+      "lockedNote": "ボット {agent} が使えないアプリはオフのままです。",
+      "editAgent": "ボットを編集"
     },
     "details": {
       "nameLabel": "名前",
@@ -30225,7 +30340,7 @@
       "navPeople": "メンバー",
       "navChannels": "チャンネル",
       "groupBehavior": "動作",
-      "navAgent": "エージェント",
+      "navAgent": "ボット",
       "navApps": "アプリ",
       "navMemory": "メモリ",
       "instructions": "指示",
@@ -30264,14 +30379,14 @@
     },
     "viewTemplates": "テンプレートを見る",
     "templates": {
-      "title": "エージェントのテンプレート",
-      "fact": "{count, plural, other {# 件のテンプレート}}。新しいエージェントの名前、説明、指示を入力します。",
+      "title": "ボットのテンプレート",
+      "fact": "{count, plural, other {# 件のテンプレート}}。新しいボットの名前、説明、指示を入力します。",
       "categories": "カテゴリ",
       "all": "すべて",
       "featured": "おすすめ",
       "allTemplates": "すべてのテンプレート",
       "create": "テンプレートを使う",
-      "createFrom": "{name} からエージェントを作成"
+      "createFrom": "{name} からボットを作成"
     },
     "tasks": {
       "app": "ライブアプリ",
@@ -30286,9 +30401,7 @@
       },
       "open": "タスク「{title}」を開く、{status}",
       "planning": "手順を計画しています…",
-      "earlierSteps": "{count, plural, one {以前のステップ#件} other {以前のステップ#件}}",
-      "stepOf": "ステップ {current} / {total}",
-      "openWorkingSession": "作業セッションを開く"
+      "earlierSteps": "{count, plural, other {以前のステップ#件}}"
     }
   },
   "botTasks": {
@@ -30297,6 +30410,7 @@
     "tabsLabel": "タスクの表示",
     "tabs": {
       "all": "すべて",
+      "suggested": "提案",
       "scheduled": "予定"
     },
     "groups": {
@@ -30305,6 +30419,7 @@
       "ready": "レビュー待ち",
       "working": "作業中",
       "scheduled": "予定",
+      "suggested": "提案",
       "done": "完了"
     },
     "status": {
@@ -30326,28 +30441,47 @@
       "markDone": "「{title}」を完了にする",
       "more": "「{title}」のその他の操作",
       "open": "開く",
-      "waiting": "あなたの回答を待っています"
+      "waiting": "あなたの回答を待っています",
+      "cancelReminder": "Cancel reminder",
+      "cancelReminderOf": "Cancel the reminder “{title}”"
     },
     "add": {
       "label": "タスクを追加",
       "placeholder": "タスクを追加すると{bot}がすぐに始めます",
-      "yourBot": "あなたのエージェント",
-      "botPicker": "エージェントを選ぶ",
-      "botPicked": "エージェント: {bot}。別のエージェントを選ぶ",
-      "botSearch": "エージェントを検索"
+      "yourBot": "あなたのボット",
+      "botPicker": "ボットを選ぶ",
+      "botPicked": "ボット: {bot}。別のボットを選ぶ",
+      "botSearch": "ボットを検索"
     },
     "filter": {
-      "label": "1つのエージェントのタスクを表示",
-      "all": "すべてのエージェント"
+      "label": "1つのボットのタスクを表示",
+      "all": "すべてのボット"
     },
     "empty": {
       "title": "タスクはまだありません",
-      "description": "エージェントが引き受けたタスクがここに表示されます。",
-      "action": "タスクを追加"
+      "description": "上でタスクを追加するか、提案から始めましょう。",
+      "viewSuggestions": "提案を見る",
+      "nothingOpen": "Nothing open."
     },
     "emptyScheduled": {
       "title": "予定はありません",
       "description": "時刻付きのタスクとリマインダーがここに表示されます。"
+    },
+    "suggested": {
+      "ask": "タスクを提案",
+      "askBot": "タスクをさらに提案",
+      "looking": "{bot}がタスクを探しています…",
+      "lookingIn": "{bot} が {apps} を確認しています…",
+      "emptyTitle": "提案はまだありません",
+      "emptyDescription": "{bot}に、接続済みのアプリで仕事を探すよう頼みます。",
+      "noneTitle": "今は提案がありません",
+      "noneDescription": "{bot}がチャットで理由を伝えます。",
+      "noAppsTitle": "接続済みのアプリはありません",
+      "noAppsDescription": "アプリを接続すると、{bot} が作業を見つけます。",
+      "connect": "アプリを接続",
+      "start": "開始",
+      "startTask": "「{title}」を開始",
+      "dismiss": "「{title}」を閉じる"
     },
     "loadFailed": "タスクを読み込めませんでした",
     "loadFailedDescription": "接続を確認して、もう一度お試しください。",
@@ -30361,7 +30495,6 @@
       "markDone": "完了にする",
       "rename": "名前を変更",
       "renameLabel": "タスクのタイトル",
-      "openSession": "セッションを開く",
       "reopen": "再開",
       "archive": "アーカイブ",
       "remindMe": "リマインド",
@@ -30380,7 +30513,8 @@
       "select": "タスクを選ぶと作業内容が表示されます。",
       "notFound": "このタスクはありません",
       "notFoundDescription": "アーカイブされたか、別の人のタスクです。",
-      "loadFailed": "このタスクを読み込めませんでした"
+      "loadFailed": "このタスクを読み込めませんでした",
+      "startTask": "タスクを開始"
     },
     "toast": {
       "done": "完了にしました",
@@ -30395,7 +30529,15 @@
       "reopenFailed": "タスクを再開できませんでした",
       "replyFailed": "返信を送信できませんでした",
       "reminderSet": "{time}にリマインドします",
-      "reminderFailed": "リマインダーを設定できませんでした"
+      "reminderFailed": "リマインダーを設定できませんでした",
+      "started": "タスクを開始しました",
+      "startFailed": "タスクを開始できませんでした",
+      "dismissFailed": "提案を閉じられませんでした",
+      "dismissed": "提案を閉じました",
+      "suggestFailed": "依頼が{bot}に届きませんでした",
+      "suggestLimit": "先に提案を開始するか閉じてください",
+      "reminderCancelled": "Reminder cancelled",
+      "reminderNotCancelled": "リマインダーをキャンセルできませんでした。もう一度お試しください。"
     }
   },
   "gitHosting": {
@@ -30494,6 +30636,7 @@
     "tryAgain": "再試行",
     "heldTitle": "人の承認待ち",
     "heldDescription": "人が承認する必要があるエージェントの変更です。",
+    "suggestionsDescription": "人による承認を待っている変更です。",
     "heldReview": "確認",
     "heldAutomerge": "このエージェントは設定の変更を自分で適用できません。",
     "historyTitle": "すべてのバージョン",
@@ -30530,7 +30673,22 @@
     "fileRestoredToast": "ファイルを復元しました",
     "restoredToast": "バージョンを復元しました",
     "revertFailed": "バージョンを取り消せませんでした",
-    "restoreFailed": "バージョンを復元できませんでした"
+    "restoreFailed": "バージョンを復元できませんでした",
+    "suggestionBy": "{author} による提案",
+    "suggestionNeeds": "承認には {paths} の {level} が必要です",
+    "acceptSuggestion": "提案を承認",
+    "rejectSuggestion": "提案を却下",
+    "acceptedToast": "提案を承認しました",
+    "rejectedToast": "提案を却下しました",
+    "acceptFailed": "提案を承認できませんでした",
+    "rejectFailed": "提案を却下できませんでした",
+    "suggestionChanged": "この提案は開いた後に変更されました。何も承認されていません。下の新しいバージョンを確認してから承認してください。",
+    "historyOf": "{path} の履歴",
+    "fileHistory": "ファイル履歴",
+    "showAllVersions": "すべてのバージョンを表示",
+    "historyErrorTitle": "ファイル履歴を読み込めませんでした",
+    "historyEmptyTitle": "このファイルのバージョンはありません",
+    "historyEmptyDescription": "{path} を変更したバージョンがここに表示されます。"
   },
   "connectorEvents": {
     "intro": "このコネクタが発行するイベントです。トリガーはそのどれでもエージェントやアプリを実行できます。",
@@ -30554,7 +30712,18 @@
     "setupTitle": "ワークスペースを準備しています",
     "setupDescription": "7日間の無料トライアルが始まりました。数秒で完了します。",
     "setupFailedTitle": "ワークスペースの準備がまだ完了していません",
-    "setupFailedDescription": "トライアルは有効で、失われたものはありません。もう一度試して設定を完了してください。"
+    "setupFailedDescription": "トライアルは有効で、失われたものはありません。もう一度試して設定を完了してください。",
+    "invitesFailed": "一部の招待を送信できませんでした: {emails}。設定からもう一度招待してください。"
+  },
+  "signupQuestions": {
+    "heardFrom": {
+      "title": "Kortix をどこで知りましたか？",
+      "google_search": "Google 検索",
+      "ai_assistant": "AIアシスタント",
+      "friend_or_colleague": "友人・同僚",
+      "other": "その他"
+    },
+    "creating": "ワークスペースを作成しています"
   },
   "connectorRulesDraft": {
     "unsaved": "未保存",
@@ -30761,7 +30930,10 @@
     "giveAccess": "アクセスを付与",
     "connectorAccessDescription": "{connector} の各アカウントを使える人と、各エージェントがそのアカウントでできること。",
     "accountNoAgents": "このアカウントを使うエージェントはまだいません",
-    "giveAgentNoneAccount": "すべてのエージェントが既に {account} を使っています。"
+    "giveAgentNoneAccount": "すべてのエージェントが既に {account} を使っています。",
+    "declaredTitle": "{file} で設定",
+    "declaredOwnRules": "{count, plural, other {独自ルール · # 件}}",
+    "runsAsHidden": "既定では別のメンバーのアカウントで実行されます"
   },
   "agentChannels": {
     "title": "チャネル",
@@ -30786,17 +30958,17 @@
       "untitledTask": "無題のタスク"
     },
     "home": {
-      "title": "すべてのエージェント",
-      "tabs": "エージェントのグループ",
+      "title": "すべてのボット",
+      "tabs": "ボットのグループ",
       "personal": "個人",
       "team": "チーム",
-      "createBot": "新しいエージェント",
+      "createBot": "新しいボット",
       "needsYou": "対応待ち",
       "sessions": "タスク",
-      "emptyPersonalTitle": "個人用エージェントはまだありません",
-      "emptyPersonalDescription": "自分だけが使えるエージェントを作成します。",
-      "emptyTeamTitle": "チームのエージェントはまだありません",
-      "emptyTeamDescription": "ワークスペースで共有されたエージェントがここに表示されます。",
+      "emptyPersonalTitle": "個人用ボットはまだありません",
+      "emptyPersonalDescription": "自分だけが使えるボットを作成します。",
+      "emptyTeamTitle": "チームのボットはまだありません",
+      "emptyTeamDescription": "ワークスペースで共有されたボットがここに表示されます。",
       "activityLoadFailed": "エージェントのアクティビティを読み込めませんでした",
       "tasksNeedYou": "{count, plural, other {# 件のタスクが対応待ち}}",
       "openTasks": "タスクを開く"
@@ -30809,7 +30981,7 @@
     "page": {
       "files": {
         "tab": "フォルダー",
-        "label": "エージェントのファイル",
+        "label": "ボットのファイル",
         "off": "{name} のフォルダーはオフです。設定でオンにしてください。",
         "loadFailed": "ファイルを読み込めませんでした",
         "empty": "{name} はまだファイルを保存していません。",
@@ -30887,6 +31059,73 @@
         "allNote": "後で接続したアプリも {name} でオンになります。",
         "listNote": "後で接続したアプリは、オンにするまで {name} ではオフのままです。"
       }
+    }
+  },
+  "fileScope": {
+    "label": "あなたのファイル",
+    "all": "すべてのファイル",
+    "none": "ファイルなし",
+    "choose": "ファイルを選択…",
+    "picked": "{count} 件を選択",
+    "chipAll": "あなたのファイル: すべて",
+    "chipNone": "あなたのファイル: なし",
+    "chipPicked": "あなたのファイル: {count} 件を選択",
+    "pickerTitle": "ファイルを選択",
+    "pickerSessionDescription": "このセッションには選んだものだけが見えます。Memory は常に含まれます。",
+    "pickerAgentDescription": "{agent} で開始するセッションには選んだものだけが見えます。Memory は常に含まれます。",
+    "pickerRoot": "あなたのファイル",
+    "pickerPath": "フォルダーのパス",
+    "pickerEmpty": "このフォルダーは空です",
+    "pickerLoadError": "ファイルを読み込めませんでした",
+    "pickerLimit": "選択できるのはファイルとフォルダー合わせて {max} 件までです",
+    "insidePicked": "ここにあるものはすべてフォルダーごと含まれます",
+    "memoryAlways": "常に含まれます",
+    "pick": "{name} を選択",
+    "open": "{name} を開く",
+    "useFiles": "これらのファイルを使う",
+    "saveDefault": "デフォルトを保存",
+    "cancel": "キャンセル",
+    "retry": "もう一度",
+    "sectionTitle": "あなたのセッション",
+    "rowHelp": "あなたが開始するセッションの自分用デフォルトです。Memory は常に含まれます。",
+    "savedToast": "デフォルトを保存しました"
+  },
+  "grantRequests": {
+    "title": "{count, plural, other {# 件のアクセスリクエスト}}",
+    "rowTitle": "{who} が {resource} をリクエスト",
+    "resource": "{type} {id}",
+    "resourceLevel": "{type} {id}（{level}）",
+    "member": "メンバー",
+    "you": "あなた",
+    "approve": "承認",
+    "deny": "拒否",
+    "waiting": "決定待ち",
+    "askedAgo": "{time}にリクエスト",
+    "held": "承認しました。変更はレビュー待ちです。",
+    "failed": "決定を送信できませんでした。",
+    "types": {
+      "app": "アプリ",
+      "connector": "コネクタ",
+      "secret": "シークレット",
+      "permission": "権限",
+      "folder": "フォルダ",
+      "agent": "エージェント",
+      "skill": "スキル",
+      "command": "コマンド",
+      "extension": "拡張機能",
+      "tool": "ツール",
+      "role": "ロール"
+    },
+    "levels": {
+      "read": "読み取り",
+      "write": "書き込み",
+      "manage": "管理"
+    },
+    "request": {
+      "button": "アクセスをリクエスト",
+      "reason": "理由（任意）",
+      "sent": "リクエスト済み — 付与できる人が決定します",
+      "failed": "リクエストを送信できませんでした。"
     }
   }
 }

@@ -799,8 +799,12 @@ describe('applyImpersonation', () => {
       // A Bot task add starts a session as the person; a task change closes or renames their work.
       await expectDenied({ header: GRANT, path: `${prefix}/bots/b1/tasks`, method: 'POST' });
       await expectDenied({ header: GRANT, path: `${prefix}/bot-tasks/t1`, method: 'PATCH' });
+      // Asking a Bot for suggestions sends it a message as the person.
+      await expectDenied({ header: GRANT, path: `${prefix}/bots/b1/suggestions`, method: 'POST' });
       // A post to a Bot chat's DM speaks to the person as their agent.
       await expectDenied({ header: GRANT, path: `${prefix}/sessions/s1/chat-messages`, method: 'POST' });
+      // A suggestion is the agent's own word to the person, as a post is.
+      await expectDenied({ header: GRANT, path: `${prefix}/sessions/s1/chat-suggestions`, method: 'POST' });
       // Every git write, the same on both spellings.
       for (const leaf of ['git/collaborators', 'git/providers/github/connect', 'git/providers/github/repositories', 'git/migrate']) {
         await expectDenied({ header: GRANT, path: `${prefix}/${leaf}`, method: 'POST' });

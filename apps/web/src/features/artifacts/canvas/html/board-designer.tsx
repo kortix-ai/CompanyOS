@@ -45,7 +45,9 @@ import {
   byTid,
   duplicate,
   editable,
+  elements,
   kindOf,
+  mergeSources,
   move,
   moveTo,
   parseSource,
@@ -62,6 +64,10 @@ import {
 
 const SAVE_MS = 700;
 const HISTORY = 100;
+/** How long the pointer rests on something under the toolbar before the toolbar moves aside. */
+const DODGE_MS = 300;
+
+type Step = { html: string; sel: number | null };
 type Info = Extract<BridgeIn, { type: 'info' }>;
 
 /** The text styles the toolbar offers: a size and a weight, nothing more to learn. */
@@ -79,6 +85,22 @@ const COLORS = ['#1d1d1b', '#6b6b66', '#ffffff', '#d9483b', '#d97706', '#2f9e44'
 const FILLS = ['', '#ffffff', '#f3f3f1', '#fde68a', '#fecaca', '#bbf7d0', '#bfdbfe', '#ddd6fe', '#1d1d1b'];
 
 /** The text style closest to an element's computed size. */
+/**
+ * The selected element in a new version of the page: the same element (same
+ * source) nearest its old place, else whatever now has its index, if the same tag.
+ */
+function follow(doc: Document, tid: number | null, html: string): number | null {
+  const el = tid === null ? null : byTid(doc, tid);
+  if (!el || tid === null) return null;
+  const all = elements(parseSource(html).doc);
+  let best: number | null = null;
+  all.forEach((other, i) => {
+    if (other.outerHTML === el.outerHTML && (best === null || Math.abs(i - tid) < Math.abs(best - tid))) best = i;
+  });
+  if (best !== null) return best;
+  return all[tid]?.tagName === el.tagName ? tid : null;
+}
+
 function styleNameOf(px: number): TextStyle {
   if (px >= 44) return 'title';
   if (px >= 26) return 'heading';
@@ -93,6 +115,7 @@ export function BoardDesigner({
   host,
   fileUrl,
   writeFiles,
+  readFile,
   onExit,
   camera,
   finishRef,
@@ -104,6 +127,8 @@ export function BoardDesigner({
   host: HTMLElement | null;
   fileUrl: (file: string) => string;
   writeFiles: (files: Record<string, string>) => Promise<void>;
+  /** The file's text as saved (never through the frame URL, whose HTML the edge may add to). */
+  readFile: (file: string) => Promise<string>;
   onExit: () => void;
   /** The canvas camera: the toolbar follows the selection when it moves. */
   camera: { x: number; y: number; z: number };
@@ -119,11 +144,20 @@ export function BoardDesigner({
   const [rev, setRev] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const [info, setInfo] = useState<Info | null>(null);
-  const [status, setStatus] = useState<'saved' | 'saving' | 'unsaved' | 'error'>('saved');
+  const [status, setStatus] = useState<'saved' | 'saving' | 'unsaved' | 'error' | 'theirs'>('saved');
   const [codeOpen, setCodeOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const past = useRef<string[]>([]);
-  const future = useRef<string[]>([]);
+  /** The toolbar sits on the other side of the selection (it moved out of the pointer's way). */
+  const [flippedFor, setFlippedFor] = useState<number | null>(null);
+  const flipped = flippedFor !== null && flippedFor === selected;
+  const bar = useRef<HTMLDivElement | null>(null);
+  const dodge = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Undo and redo steps: the page's source and what was selected then. */
+  const past = useRef<Step[]>([]);
+  const future = useRef<Step[]>([]);
+  const selectedNow = useRef<number | null>(null);
+  /** The source as last loaded or saved: a save with nothing changed writes nothing. */
+  const savedText = useRef<string | null>(null);
   const lastPush = useRef<{ key: string; at: number } | null>(null);
   const pendingSelect = useRef<number | null>(null);
   const codeDraft = useRef<string | null>(null);
@@ -146,11 +180,11 @@ export function BoardDesigner({
   // ── Load the file ───────────────────────────────────────────────────────
   useEffect(() => {
     let live = true;
-    void fetch(fileUrl(file), { cache: 'no-store' })
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+    void readFile(file)
       .then((html) => {
         if (!live) return;
         src.current = parseSource(html);
+        savedText.current = html;
         draw(null);
         setRev((n) => n + 1);
       })
@@ -163,19 +197,102 @@ export function BoardDesigner({
   }, [file]);
 
 
-  // ── Save ────────────────────────────────────────────────────────────────
+  // ── Save, and someone else's writes (an agent) ─────────────────────────
+  // Each save reads the file first. When someone else wrote it since this
+  // editor loaded or saved it, this editor's changes are made again on top of
+  // theirs (undo steps too), so neither is lost. When both changed the same
+  // words or tag, theirs stays and this editor's version is one undo away.
+  // Nothing is redrawn while words are being typed: that waits for the commit.
+  const url = fileUrl(file);
+  const typing = !!(info && info.tid === selected && info.editing);
+  const typingNow = useRef(typing);
+  typingNow.current = typing;
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const saveNow = useCallback(async () => {
+  const saving = useRef<Promise<void> | null>(null);
+  const saveAgain = useRef(false);
+  const saveLater = useRef<() => void>(() => {});
+  const adopt = useCallback((theirs: string, ours: string, merged: string | null) => {
+    const s = src.current;
+    const base = savedText.current;
+    if (!s || base === null) return;
+    const rebase = (steps: Step[]) => steps.flatMap((step) => {
+      const html = mergeSources(base, step.html, theirs);
+      return html === null ? [] : [{ html, sel: step.sel }];
+    });
+    past.current = rebase(past.current);
+    future.current = rebase(future.current);
+    lastPush.current = null;
+    const keep = follow(s.doc, selectedNow.current, merged ?? theirs);
+    if (merged === null) past.current.push({ html: ours, sel: selectedNow.current });
+    src.current = parseSource(merged ?? theirs);
+    savedText.current = theirs;
+    draw(keep);
+    setSelected(keep);
+    if (keep === null) setInfo(null);
+    setRev((n) => n + 1);
+  }, [draw]);
+  const saveNow = useCallback((): Promise<void> => {
     if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
-    if (!src.current) return;
-    setStatus('saving');
-    try {
-      await writeFiles({ [file]: serializeSource(src.current) });
-      setStatus((s) => (s === 'saving' ? 'saved' : s));
-    } catch {
-      setStatus('error');
+    if (saving.current) {
+      saveAgain.current = true;
+      return saving.current;
     }
-  }, [file, writeFiles]);
+    const run = (async () => {
+      let theirs: string | null = null;
+      try {
+        theirs = await readFile(file);
+      } catch {
+        // Offline: the write below reports it.
+      }
+      const s = src.current;
+      if (!s || savedText.current === null) return;
+      const ours = serializeSource(s);
+      if (theirs !== null && theirs !== savedText.current && serializeSource(parseSource(theirs)) !== ours) {
+        if (typingNow.current) {
+          saveTimer.current = setTimeout(() => saveLater.current(), SAVE_MS);
+          return;
+        }
+        const merged = mergeSources(savedText.current, ours, theirs);
+        adopt(theirs, ours, merged);
+        if (merged === null) {
+          setStatus('theirs');
+          return;
+        }
+      } else if (theirs !== null && theirs !== savedText.current) savedText.current = theirs;
+      const text = serializeSource(src.current!);
+      if (text === savedText.current || (theirs !== null && text === serializeSource(parseSource(savedText.current)))) {
+        setStatus((st) => (st === 'unsaved' || st === 'saving' ? 'saved' : st));
+        return;
+      }
+      setStatus('saving');
+      try {
+        await writeFiles({ [file]: text });
+        savedText.current = text;
+        setStatus((st) => (st === 'saving' ? 'saved' : st));
+      } catch {
+        setStatus('error');
+      }
+    })().finally(() => {
+      saving.current = null;
+      if (saveAgain.current) {
+        saveAgain.current = false;
+        saveLater.current();
+      }
+    });
+    saving.current = run;
+    return run;
+  }, [file, writeFiles, readFile, adopt]);
+  useEffect(() => {
+    saveLater.current = () => void saveNow();
+  }, [saveNow]);
+  // A new version of the file (an agent's, or this editor's own save): read it
+  // now, or when the words being typed are committed.
+  const seenUrl = useRef(url);
+  useEffect(() => {
+    if (url === seenUrl.current || typing || saveTimer.current) return;
+    seenUrl.current = url;
+    void saveNow();
+  }, [url, typing, saveNow]);
   const saveSoon = useCallback(() => {
     setStatus('unsaved');
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -202,7 +319,7 @@ export function BoardDesigner({
     }
     const now = Date.now();
     if (!(lastPush.current && lastPush.current.key === key && now - lastPush.current.at < 1000)) {
-      past.current.push(before);
+      past.current.push({ html: before, sel: selectedNow.current });
       if (past.current.length > HISTORY) past.current.shift();
     }
     lastPush.current = { key, at: now };
@@ -216,24 +333,28 @@ export function BoardDesigner({
 
   const restore = useCallback((html: string, keep: number | null) => {
     src.current = parseSource(html);
-    draw(keep !== null && byTid(src.current.doc, keep) ? keep : null);
+    const next = keep !== null && byTid(src.current.doc, keep) ? keep : null;
+    draw(next);
+    // The toolbar acts on the restored selection, not the index the undone change left behind.
+    setSelected(next);
+    if (next === null) setInfo(null);
     setRev((n) => n + 1);
     saveSoon();
   }, [draw, saveSoon]);
   const undo = useCallback(() => {
     const prev = past.current.pop();
     if (prev === undefined || !src.current) return;
-    future.current.push(serializeSource(src.current));
+    future.current.push({ html: serializeSource(src.current), sel: selectedNow.current });
     lastPush.current = null;
-    restore(prev, selected);
-  }, [restore, selected]);
+    restore(prev.html, prev.sel);
+  }, [restore]);
   const redo = useCallback(() => {
     const next = future.current.pop();
     if (next === undefined || !src.current) return;
-    past.current.push(serializeSource(src.current));
+    past.current.push({ html: serializeSource(src.current), sel: selectedNow.current });
     lastPush.current = null;
-    restore(next, selected);
-  }, [restore, selected]);
+    restore(next.html, next.sel);
+  }, [restore]);
 
   const select = useCallback((tid: number | null) => {
     setSelected(tid);
@@ -336,11 +457,30 @@ export function BoardDesigner({
       return select(parentOf(selected));
     }
   };
+  // The toolbar covers what is just above the selection. Resting the pointer
+  // on something it covers moves it to the other side, so that can be clicked.
+  const dodgeFor = (m: Extract<BridgeIn, { type: 'hover' }>) => {
+    if (dodge.current) clearTimeout(dodge.current);
+    dodge.current = null;
+    const f = frame.current;
+    const b = bar.current?.getBoundingClientRect();
+    if (!f || !b || !m.rect || m.tid === null || m.around || m.tid === selectedNow.current || !f.offsetWidth) return;
+    const fr = f.getBoundingClientRect();
+    const k = fr.width / f.offsetWidth;
+    const left = fr.left + m.rect.x * k;
+    const top = fr.top + m.rect.y * k;
+    if (left < b.right && b.left < left + m.rect.w * k && top < b.bottom && b.top < top + m.rect.h * k) {
+      const on = selectedNow.current;
+      dodge.current = setTimeout(() => setFlippedFor((v) => (v === on ? null : on)), DODGE_MS);
+    }
+  };
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       const m = e.data as (BridgeIn & { kx?: string }) | null;
       if (!m || m.kx !== channel || e.source !== frame.current?.contentWindow) return;
       switch (m.type) {
+        case 'hover':
+          return dodgeFor(m);
         case 'ready':
           if (pendingSelect.current !== null) post({ type: 'select', tid: pendingSelect.current });
           return;
@@ -397,6 +537,7 @@ export function BoardDesigner({
 
   // ── What the toolbar shows ──────────────────────────────────────────────
   void rev;
+  selectedNow.current = selected;
   const doc = src.current?.doc ?? null;
   const el = doc && selected !== null ? byTid(doc, selected) : null;
   const inline = el ? styleOf(el) : {};
@@ -438,7 +579,9 @@ export function BoardDesigner({
     const x = fr.left - stage.left + (info.rect.x + info.rect.w / 2) * scale;
     const top = fr.top - stage.top + info.rect.y * scale;
     const bottom = fr.top - stage.top + (info.rect.y + info.rect.h) * scale;
-    const above = top > 64;
+    const roomAbove = top > 64;
+    const roomBelow = bottom + 64 < stage.height;
+    const above = flipped ? !roomAbove || !roomBelow : roomAbove;
     return { left: Math.min(Math.max(x, 200), stage.width - 200), top: above ? top - 10 : bottom + 10, above };
   })();
 
@@ -486,7 +629,8 @@ export function BoardDesigner({
       )
     : null;
 
-  const dark = 'bg-[#1d1d1b] text-white';
+  // The edge keeps the pill and toolbar visible on the dark theme's canvas.
+  const dark = 'bg-[#1d1d1b] text-white ring-1 ring-white/15';
   const tool = 'h-8 min-w-8 rounded-md px-1.5 text-white hover:bg-white/10 aria-pressed:bg-white/20 flex items-center justify-center gap-1 text-[13px]';
 
   return (
@@ -514,6 +658,7 @@ export function BoardDesigner({
       {/* The selection's toolbar, as in Claude's canvas. */}
       {el && place && !dragging ? (
         <div
+          ref={bar}
           className={`cv-ui absolute z-30 flex items-center gap-0.5 rounded-xl p-1 shadow-xl ${dark}`}
           style={{ left: place.left, top: place.top, transform: `translate(-50%, ${place.above ? '-100%' : '0'})` }}
           onPointerDown={(e) => e.stopPropagation()}
@@ -615,7 +760,7 @@ export function BoardDesigner({
         open={codeOpen}
         onOpenChange={(open) => {
           if (!open && codeDraft.current !== null && src.current && codeDraft.current !== serializeSource(src.current)) {
-            past.current.push(serializeSource(src.current));
+            past.current.push({ html: serializeSource(src.current), sel: selectedNow.current });
             future.current = [];
             restore(codeDraft.current, null);
             setSelected(null);
@@ -644,7 +789,7 @@ export function BoardDesigner({
           <div className="flex justify-end">
             <Button onClick={() => {
               if (codeDraft.current !== null && src.current && codeDraft.current !== serializeSource(src.current)) {
-                past.current.push(serializeSource(src.current));
+                past.current.push({ html: serializeSource(src.current), sel: selectedNow.current });
                 future.current = [];
                 restore(codeDraft.current, null);
                 setSelected(null);

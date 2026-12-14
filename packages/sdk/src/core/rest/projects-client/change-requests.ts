@@ -434,10 +434,11 @@ export interface HeldConfigChangeRequirements {
   agents: string[];
   skills: string[];
   /**
-   * The skill folders an accepter must read (`/Skills/<name>`, or `/Skills`
-   * for a list that gives an agent every skill): the suggestion adds those
-   * skills to an agent's list (AD39). Absent from an API before 2026-12-11,
-   * and when it adds none.
+   * The Files paths an accepter must read, because the suggestion gives them
+   * to an agent (AD39): a skill's folder (`/Skills/<name>`, or `/Skills` for a
+   * list that gives an agent every skill), or the file of a prompt, a tool,
+   * an extension or a command (`/Config/...`). Absent from an API before
+   * 2026-12-11, and when it gives none.
    */
   reads?: string[];
 }
@@ -563,9 +564,9 @@ export async function listConfigSuggestions(
  * - `removal_needs_manage` (403): it removes what another person, team or
  *   agent holds a grant on, and the accepter lacks manage there (AD37);
  *   `action` as above.
- * - `skill_not_readable` (403): it adds a skill to an agent's list, and the
- *   accepter does not read that skill (AD39, `requires.reads`); `action` is
- *   `project.file.read`.
+ * - `skill_not_readable` (403): it gives an agent a skill, a prompt file, a
+ *   tool, an extension or a command, and the accepter does not read its file
+ *   (AD39, `requires.reads`); `action` is `project.file.read`.
  * - `CR_HELD_NEEDS_PERSON` (403): only a person accepts it; a session, a
  *   service account or a bot key never does.
  * - `suggestion_changed` (409): a write joined it since the revision the
@@ -630,4 +631,69 @@ export function configSuggestionRefusal(error: unknown): ConfigSuggestionRefusal
     ...(conflicts ? { conflicts } : {}),
     message: typeof e.message === 'string' ? e.message : '',
   };
+}
+
+// ---------------------------------------------------------------------------
+// Accepting what the reviewer read. With `path_access` on, a merge of a held
+// change names the revision the reviewer read (`expected_revision`). That
+// revision must be the one paired with the diff on screen, never one read
+// again at the click: a write that joined the suggestion after the review
+// would otherwise merge unseen. A revision read before the diff is never newer
+// than the diff, so a merge with it accepts exactly what the diff shows, or
+// answers 409 `suggestion_changed`.
+// ---------------------------------------------------------------------------
+
+/** A change request's diff and the revision it pairs ({@link getChangeRequestDiffWithRevision}). */
+export interface ChangeRequestDiffWithRevision {
+  diff: ChangeRequestDiffResponse;
+  /**
+   * The held change's revision, read before `diff`: the diff shows it or a
+   * later one. Send it as `mergeChangeRequest`'s `expected_revision`: the
+   * merge accepts what the diff shows, or answers 409 `suggestion_changed`
+   * and merges nothing. Absent for a change request with no revision (a git
+   * change request; a held change with `path_access` off): its merge names
+   * none, and the request body stays `{}`.
+   */
+  revision?: number;
+}
+
+/**
+ * A change request's diff, paired with the revision a reviewer accepts it at.
+ * The change request is read first, then the diff, so the revision is never
+ * newer than the diff.
+ *
+ * - `change_request`: a record the caller read before this call (a cached
+ *   detail or list row). No read is made: its revision is paired.
+ * - `head_ref`: the change request's `head_ref`, when the caller holds no
+ *   record. A git change request (no `held:` prefix) has no revision: only
+ *   the diff is read. An empty `head_ref` is unknown: the record is read.
+ * - Neither: the change request is read, then the diff.
+ */
+export async function getChangeRequestDiffWithRevision(
+  projectId: string,
+  crId: string,
+  options?: {
+    change_request?: Pick<ChangeRequest, 'head_ref' | 'origin_session_id' | 'metadata'>;
+    head_ref?: string;
+  },
+): Promise<ChangeRequestDiffWithRevision> {
+  const known = options?.change_request;
+  const git = !known && !!options?.head_ref && !options.head_ref.startsWith(HELD_HEAD_REF_PREFIX);
+  const record = known ?? (git ? null : (await getChangeRequest(projectId, crId)).change_request);
+  const diff = await getChangeRequestDiff(projectId, crId);
+  const revision = record ? heldConfigChangeOf(record)?.revision : undefined;
+  return revision === undefined ? { diff } : { diff, revision };
+}
+
+/**
+ * True when a refused merge means the held change is not the one the
+ * reviewer read: 409 `suggestion_changed` (a write joined it after the
+ * revision the merge named) or 400 `expected_revision_required` (the merge
+ * named none, and `path_access` is on). Nothing was merged. Read the change
+ * request and its diff again ({@link getChangeRequestDiffWithRevision}) and
+ * let the person review it again before another accept.
+ */
+export function isSuggestionReviewStale(error: unknown): boolean {
+  const code = configSuggestionRefusal(error)?.code;
+  return code === 'suggestion_changed' || code === 'expected_revision_required';
 }

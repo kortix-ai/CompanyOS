@@ -30,8 +30,9 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { config } from '../config';
+import { withStorageWrite } from './storage-drain';
 import { ObjectStore } from './s3';
-import { storagePublicBase } from '../shared/storage-public-base';
+import { bucketCredentials, storagePublicBase } from '../shared/storage-public-base';
 
 /** A failed call, in Supabase Storage's error shape. */
 export interface BucketError {
@@ -79,10 +80,8 @@ export interface BucketStorage {
    *
    * `createOnly` (S3; Supabase ignores it and keeps its own `upsert` rule):
    * the URL also signs `If-None-Match: *`, so its first successful PUT is its
-   * last; the client must send the returned headers. With `upsert: true` the
-   * object already at `path` is removed first, so a re-sign of an unfinished
-   * upload can write again. Only a caller that knows the upload is unfinished
-   * may ask for that.
+   * last. Even a re-sign must preserve the existing object. Completion can
+   * finalize it between the caller checking the row and signing the URL.
    */
   createSignedUploadUrl(
     path: string,
@@ -213,7 +212,8 @@ export function createS3Bucket(
             Key: key,
             Body: body,
             ContentType: opts.contentType ?? 'application/octet-stream',
-            ...(opts.cacheControl ? { CacheControl: `max-age=${opts.cacheControl}` } : {}),
+            // A CDN minimum TTL can turn max-age=0 into hours of freshness after deletion.
+            ...(opts.cacheControl ? { CacheControl: opts.cacheControl === '0' ? 'no-store' : `max-age=${opts.cacheControl}` } : {}),
             ...(conditional ? { IfNoneMatch: '*' } : {}),
           }),
           signal(),
@@ -300,12 +300,6 @@ export function createS3Bucket(
     createSignedUploadUrl: (path, opts = {}) =>
       attempt<SignedUpload>(async () => {
         const key = safeObjectKey(path);
-        if (opts.createOnly && opts.upsert) {
-          await store.client().send(
-            new DeleteObjectsCommand({ Bucket: store.bucket, Delete: { Objects: [{ Key: key }], Quiet: true } }),
-            signal(),
-          );
-        }
         // Sign If-None-Match only where the endpoint enforces it; elsewhere the
         // key must be free when the URL is handed out.
         const conditional = opts.createOnly === true && store.publishOnce() === 'if-none-match';
@@ -367,8 +361,12 @@ export function __resetStorageStoresForTests(): void {
 /** The object store behind Storage bucket `bucket` on the S3 backend. */
 export function s3StoreFor(bucket: string): ObjectStore {
   const name = s3BucketName(bucket);
-  let store = s3Stores.get(name);
+  // Two logical buckets can map to the same physical name. Never share their signer.
+  const cacheKey = JSON.stringify([bucket, name]);
+  let store = s3Stores.get(cacheKey);
   if (!store) {
+    const scoped = config.KORTIX_STORAGE_S3_BUCKET_CREDENTIALS?.trim();
+    const credentials = scoped ? bucketCredentials(scoped, bucket) : undefined;
     store = new ObjectStore(() => ({
       name: `storage ${bucket}`,
       bucket: name,
@@ -376,12 +374,13 @@ export function s3StoreFor(bucket: string): ObjectStore {
       endpoint: config.KORTIX_STORAGE_S3_ENDPOINT,
       publicEndpoint: config.KORTIX_STORAGE_S3_PUBLIC_ENDPOINT,
       forcePathStyle: config.KORTIX_STORAGE_S3_FORCE_PATH_STYLE,
+      credentials,
       accessKeyId: config.KORTIX_STORAGE_S3_ACCESS_KEY_ID,
       secretAccessKey: config.KORTIX_STORAGE_S3_SECRET_ACCESS_KEY,
       // Browsers PUT to presigned URLs: a URL must not carry a checksum of no body.
       checksumsWhenRequired: true,
     }));
-    s3Stores.set(name, store);
+    s3Stores.set(cacheKey, store);
   }
   return store;
 }
@@ -410,6 +409,17 @@ export function bucketStorage(
   supabase: () => BucketStorage,
   options: { timeoutMs?: number } = {},
 ): BucketStorage {
-  if (storageBackend() !== 's3') return supabase();
-  return createS3Bucket(s3StoreFor(bucket), { timeoutMs: options.timeoutMs, publicBase: publicBase() });
+  const store = storageBackend() === 's3'
+    ? createS3Bucket(s3StoreFor(bucket), { timeoutMs: options.timeoutMs, publicBase: publicBase() })
+    : supabase();
+  if (config.KORTIX_STORAGE_DRAIN !== 'enabled') return store;
+  return {
+    upload: (...args) => withStorageWrite(() => store.upload(...args)),
+    remove: (...args) => withStorageWrite(() => store.remove(...args)),
+    createSignedUploadUrl: (...args) => withStorageWrite(() => store.createSignedUploadUrl(...args), true),
+    download: (...args) => store.download(...args),
+    list: (...args) => store.list(...args),
+    createSignedUrl: (...args) => store.createSignedUrl(...args),
+    getPublicUrl: (...args) => store.getPublicUrl(...args),
+  };
 }

@@ -9,6 +9,8 @@
  * plan, and never configures a Bot.
  *
  * Bot tasks (`/bot-tasks`, `/bots/:botId/tasks`): projects/lib/agent-bots/tasks.ts.
+ * Suggestions (`/bots/:botId/suggestions`, `/sessions/:sessionId/chat-suggestions`): a Bot
+ * proposes tasks and the person starts or dismisses them: projects/lib/agent-bots/suggestions.ts.
  *
  * The DM of a chat (`BOT_MESSAGE_ROUTES`): the person reads it with
  * `GET /bots/:botId/messages`; the chat session and its runs post to it and
@@ -35,6 +37,9 @@ import {
   BotRunPlanBodySchema,
   BotRunSchema,
   BotSchema,
+  BotSuggestionCreateInputSchema,
+  BotSuggestionCreateResponseSchema,
+  BotSuggestionsRequestResponseSchema,
   BotTaskCreateInputSchema,
   BotTaskDetailSchema,
   BotTaskListResponseSchema,
@@ -63,6 +68,11 @@ import type { ProjectRow } from '../lib/serializers';
 import * as bots from '../lib/agent-bots/service';
 import * as botTasks from '../lib/agent-bots/tasks';
 import * as botMessages from '../lib/agent-bots/messages';
+import * as botSuggestions from '../lib/agent-bots/suggestions';
+import * as botReminders from '../lib/agent-bots/reminders';
+import { serializeSessionReminder } from '../lib/session-reminders';
+import { triggerSchedulingState } from '../lib/http-trigger-scheduling';
+import { readJsonObject } from '../../shared/http-body';
 import { botKindOf } from '../lib/agent-bots/task-events';
 import { visibleAskSessionIds } from '../lib/ask-visibility';
 import { needsYouCallerOf } from '../lib/http-needs-you-caller';
@@ -424,7 +434,7 @@ const BOT_SLUG_MAX = 64;
 /**
  * Bot tasks (`BOT_TASK_ROUTES`): the caller's tasks, derived status on every read. Errors:
  * `404 bot_task_not_found` (no such task, or another person's), `409 bot_task_limit` (`retry_at`),
- * `409 bot_task_exists`, `400 bot_invalid`, `404 bot_not_found`, `403 bot_forbidden`.
+ * `409 bot_task_exists`, `409 bot_suggestion_limit`, `400 bot_invalid`, `404 bot_not_found`, `403 bot_forbidden`.
  */
 function registerBotTaskRoutes(): void {
   projectsApp.openapi(
@@ -438,15 +448,16 @@ function registerBotTaskRoutes(): void {
       summary: "List the caller's Bot tasks",
       description:
         "The caller's tasks with every Bot they may use, newest update first, at most 200, each with its derived `status`. `view=open` (default): " +
-        'every task not done or archived. `view=scheduled`: the open tasks with an active reminder, and the active reminders the Bot chat sessions ' +
-        'hold themselves (`kind: reminder`). `view=done`: tasks marked done in the last 30 days. `counts` covers the 200 open tasks updated last. A Bot chat ' +
+        'every started task not done or archived. `view=scheduled`: the open tasks with an active reminder, and the active reminders the Bot chat sessions ' +
+        'hold themselves (`kind: reminder`). `view=done`: tasks marked done in the last 30 days. `view=suggested`: the tasks a Bot suggested that the ' +
+        'caller has not started or dismissed. `counts` covers the 200 open tasks updated last, and `counts.suggested` the suggestions. A Bot chat ' +
         'session reads its own chat only. Flag `kortix_bot`.',
       ...auth,
       request: {
         params: projectParams,
         query: z.object({
           bot: queryText('Only the tasks of this Bot (an agent slug).'),
-          view: queryText('open (default), scheduled or done.'),
+          view: queryText('open (default), scheduled, done or suggested.'),
           limit: queryText(`At most this many tasks, 1-${BOT_TASK_LIMITS.list_max}. Default ${BOT_TASK_LIMITS.list_max}.`),
         }),
       },
@@ -457,7 +468,7 @@ function registerBotTaskRoutes(): void {
       const rawLimit = c.req.query('limit');
       const limit = rawLimit === undefined || rawLimit === '' ? BOT_TASK_LIMITS.list_max : Number(rawLimit);
       const rawBot = c.req.query('bot')?.trim() || null;
-      if (!view.success) return c.json({ error: 'view is open, scheduled or done.', code: 'bot_invalid' }, 400);
+      if (!view.success) return c.json({ error: 'view is open, scheduled, done or suggested.', code: 'bot_invalid' }, 400);
       if (!Number.isInteger(limit) || limit < 1 || limit > BOT_TASK_LIMITS.list_max) {
         return c.json({ error: `limit is a whole number from 1 to ${BOT_TASK_LIMITS.list_max}.`, code: 'bot_invalid' }, 400);
       }
@@ -520,18 +531,56 @@ function registerBotTaskRoutes(): void {
       'x-kortix-action': 'project.read',
       'x-kortix-exposure': 'human',
       tags: ['bots'],
-      summary: 'Rename, close or re-open a Bot task',
+      summary: 'Rename, close or re-open a Bot task, or start or dismiss a suggestion',
       description:
         'The task owner only (a person). `title` renames it. `state: done` (Mark as done) and `archived` close it and switch off the active ' +
-        "reminders of its session; `started` re-opens it without a new turn. `404 bot_task_not_found` for another person's task. Flag `kortix_bot`.",
+        'reminders of its session; `started` re-opens it without a new turn. On a suggestion (`state: suggested`): `started` starts it in its own ' +
+        "session, a background child of the caller's chat with the Bot (`409 bot_task_limit` with `retry_at` when the chat started too many " +
+        'sessions: it stays a suggestion); `archived` dismisses it; `done` is `400 bot_invalid`. `state: suggested` undoes a dismissal: only a ' +
+        'dismissed suggestion that was never started returns to the suggestions (`400 bot_invalid` for any other task, ' +
+        '`409 bot_suggestion_limit` when the chat is full). ' +
+        "`404 bot_task_not_found` for another person's task. Flag `kortix_bot`.",
       ...auth,
       request: { params: taskParams, body: { content: { 'application/json': { schema: lenientBody(BotTaskUpdateInputSchema.shape) } } } },
-      responses: { 200: json(BotTaskSchema, 'The task'), ...BOT_ERRORS },
+      responses: { 200: json(BotTaskSchema, 'The task'), ...BOT_ERRORS, ...errors(409, 503) },
     }),
     handler(async (c, scope) => {
       const body = await parseBody(c, BotTaskUpdateInputSchema);
       if (body instanceof Response) return body;
-      return c.json(await botTasks.updateBotTask(scope.project, scope.actor, param(c, 'taskId'), body), 200);
+      // Starting a suggestion creates a session that acts as the person: their own credential only (`person`).
+      return c.json(await botTasks.updateBotTask(scope.project, scope.actor, param(c, 'taskId'), body, { person: scope.person }), 200);
+    }, 'content'),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'post',
+      path: '/{workspaceId}/bots/{botId}/suggestions',
+      operationId: 'bots.suggestions.request',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'human',
+      tags: ['bots'],
+      summary: 'Ask a Bot what it can do now',
+      description:
+        "Needs `use`; a person only. Queues one hidden message into the caller's chat with the Bot (created when needed). The message names " +
+        'the connected apps the Bot holds (`apps`); the Bot reads what is open there and records up to 3 suggestions, which ' +
+        '`GET /bot-tasks?view=suggested` then lists. With no connected app, nothing is queued: `200` and `requested: false`. At most one ' +
+        'request per chat session and minute: a repeat in that minute queues nothing and answers the same. `409 bot_suggestion_limit` when the ' +
+        `chat already holds ${BOT_TASK_LIMITS.suggestions_max} suggestions. Flag \`kortix_bot\`.`,
+      ...auth,
+      request: { params: botParams },
+      responses: {
+        200: json(BotSuggestionsRequestResponseSchema, 'No connected app: nothing is queued'),
+        202: json(BotSuggestionsRequestResponseSchema, 'The request is queued'),
+        ...BOT_ERRORS,
+        ...errors(409, 503),
+      },
+    }),
+    handler(async (c, scope) => {
+      // A person's own credential only: the message is sent to the Bot as the person.
+      if (!scope.person) return c.json({ error: 'Only a person asks an agent for suggestions.', code: 'bot_forbidden' }, 403);
+      const answer = await botSuggestions.requestBotSuggestions(scope.project, scope.actor, param(c, 'botId'));
+      return c.json(answer, answer.requested ? 202 : 200);
     }, 'content'),
   );
 }
@@ -622,6 +671,41 @@ function registerBotMessageRoutes(): void {
 
   projectsApp.openapi(
     createRoute({
+      method: 'post',
+      path: '/{workspaceId}/sessions/{sessionId}/chat-suggestions',
+      operationId: 'sessions.chatSuggestions.create',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
+      tags: ['bots'],
+      summary: 'Suggest a task to the person',
+      description:
+        '`kortix board suggest`: the chat session, or a task session of that chat, records a task the agent can do for the person. The person ' +
+        'sees it in their tasks and starts or dismisses it; nothing runs until they start it. `suggestion_id` (generated by the caller) makes a ' +
+        'retry return the same suggestion. A title the chat already holds as a suggested or started task returns that task (`200`, ' +
+        `\`created: false\`). \`409 bot_suggestion_limit\` when the chat holds ${BOT_TASK_LIMITS.suggestions_max} suggestions. Only the session's own ` +
+        'token: `403 bot_forbidden` for any other caller, `404 bot_not_found` when the session is not an agent chat or one of its tasks. Flag `kortix_bot`.',
+      ...auth,
+      request: {
+        params: sessionParams,
+        body: { content: { 'application/json': { schema: lenientBody(BotSuggestionCreateInputSchema.shape) } }, required: true },
+      },
+      responses: {
+        201: json(BotSuggestionCreateResponseSchema, 'The new suggestion'),
+        200: json(BotSuggestionCreateResponseSchema, 'The task the chat already held'),
+        ...BOT_ERRORS,
+        ...errors(409),
+      },
+    }),
+    handler(async (c, scope) => {
+      const body = await parseBody(c, BotSuggestionCreateInputSchema);
+      if (body instanceof Response) return body;
+      const recorded = await botSuggestions.recordBotSuggestion(scope.project, scope.actor, param(c, 'sessionId'), body);
+      return c.json({ task: recorded.task, created: recorded.created }, recorded.created ? 201 : 200);
+    }, 'read'),
+  );
+
+  projectsApp.openapi(
+    createRoute({
       method: 'get',
       path: '/{workspaceId}/sessions/{sessionId}/chat-messages',
       operationId: 'sessions.chatMessages.list',
@@ -645,10 +729,121 @@ function registerBotMessageRoutes(): void {
   );
 }
 
+const reminderParams = sessionParams.extend({ reminderId: z.string().min(1).max(128) });
+/** A reminder as the session reminder routes serialize it, with `scheduling`. */
+const BotReminderSchema = z.record(z.string(), z.any());
+const BOT_REMINDER_ERRORS = errors(400, 403, 404, 409);
+const BOT_REMINDER_ACCESS =
+  "Only the session's own token: `403 bot_forbidden` for any other caller, `404 bot_not_found` when the session is not an agent chat or one of its tasks. " +
+  'Flags `kortix_bot` and `reminders`.';
+
+/** A reminder row as a response: with whether it fires on its own now (`scheduling`), so a paused workspace is told at once. */
+async function botReminderBody(c: BotContextC, scope: Scope, row: Parameters<typeof serializeSessionReminder>[0]) {
+  return { ...serializeSessionReminder(row), scheduling: await triggerSchedulingState(c, { userId: scope.actor.userId, row: scope.project }, row, 'session') };
+}
+
+/**
+ * A Bot's own reminders (lib/agent-bots/reminders.ts): the chat session, or a
+ * task session of that chat, sets, lists and cancels reminders on its own
+ * session. `project.read`, as the chat post: the session is checked in the
+ * service, so a Bot whose `kortix_permissions` list leaves out
+ * `workspace.session.start` still reminds its own chat.
+ */
+function registerBotReminderRoutes(): void {
+  projectsApp.openapi(
+    createRoute({
+      method: 'post',
+      path: '/{workspaceId}/sessions/{sessionId}/chat-reminders',
+      operationId: 'sessions.chatReminders.create',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
+      tags: ['bots'],
+      summary: "Set a reminder on an agent's own chat",
+      description:
+        '`kortix board remind`: the chat session, or a task session of that chat, sets a reminder on its own session. At the time it fires, that session runs again with `prompt`. ' +
+        'Give `in` or `at` for one fire, `every` or `cron` to repeat. The answer carries `scheduling`: `paused` means it does not fire until a person resumes triggers. ' +
+        '`409 bot_reminder_limit` at the cap. ' +
+        BOT_REMINDER_ACCESS,
+      ...auth,
+      request: {
+        params: sessionParams,
+        body: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: lenientBody({
+                prompt: z.string().openapi({ description: 'What the session does when the reminder fires.' }),
+                in: z.string().optional().openapi({ description: 'Fire once after this long: 30s, 10m, 2h, 1d.' }),
+                at: z.string().optional().openapi({ description: 'Fire once at this ISO-8601 instant.' }),
+                every: z.string().optional().openapi({ description: 'Repeat on this period. A minimum applies.' }),
+                cron: z.string().optional().openapi({ description: 'Repeat on a cron expression.' }),
+                timezone: z.string().optional().openapi({ description: 'IANA timezone of `cron`. Default UTC.' }),
+              }),
+            },
+          },
+        },
+      },
+      responses: { 201: json(BotReminderSchema, 'The reminder'), ...BOT_REMINDER_ERRORS },
+    }),
+    handler(async (c, scope) => {
+      const off = requireFeatureFlag(c, scope.project.metadata, 'reminders');
+      if (off) return off;
+      const body = await readJsonObject(c);
+      const row = await botReminders.createAgentChatReminder(scope.project, scope.actor, param(c, 'sessionId'), body);
+      return c.json(await botReminderBody(c, scope, row), 201);
+    }, 'read'),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/sessions/{sessionId}/chat-reminders',
+      operationId: 'sessions.chatReminders.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
+      tags: ['bots'],
+      summary: "List the reminders on an agent's own chat",
+      description: '`kortix board reminders`: the reminders on the calling session, oldest first. ' + BOT_REMINDER_ACCESS,
+      ...auth,
+      request: { params: sessionParams },
+      responses: { 200: json(z.object({ reminders: z.array(BotReminderSchema) }), 'The reminders'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => {
+      const off = requireFeatureFlag(c, scope.project.metadata, 'reminders');
+      if (off) return off;
+      const rows = await botReminders.listAgentChatReminders(scope.project, scope.actor, param(c, 'sessionId'));
+      return c.json({ reminders: rows.map(serializeSessionReminder) }, 200);
+    }, 'read'),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'delete',
+      path: '/{workspaceId}/sessions/{sessionId}/chat-reminders/{reminderId}',
+      operationId: 'sessions.chatReminders.delete',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
+      tags: ['bots'],
+      summary: "Cancel a reminder on an agent's own chat",
+      description: '`kortix board remind cancel`: removes one reminder of the calling session. `404 bot_reminder_not_found` for any other id. ' + BOT_REMINDER_ACCESS,
+      ...auth,
+      request: { params: reminderParams },
+      responses: { 200: json(z.object({ ok: z.boolean() }), 'Cancelled'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => {
+      const off = requireFeatureFlag(c, scope.project.metadata, 'reminders');
+      if (off) return off;
+      await botReminders.deleteAgentChatReminder(scope.project, scope.actor, param(c, 'sessionId'), param(c, 'reminderId'));
+      return c.json({ ok: true }, 200);
+    }, 'read'),
+  );
+}
+
 export function registerBotRoutes(): void {
   registerBotReadRoutes();
   registerBotWriteRoutes();
   registerBotTaskRoutes();
   registerBotMessageRoutes();
+  registerBotReminderRoutes();
   registerRetiredBotRoutes();
 }

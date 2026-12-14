@@ -12,6 +12,7 @@ import {
   parseBucketMap,
   publicObjectUrl,
   s3BucketName,
+  s3StoreFor,
   safeObjectKey,
   storageBackend,
 } from './bucket-storage';
@@ -28,6 +29,7 @@ const SETTINGS = [
   'KORTIX_STORAGE_S3_ACCESS_KEY_ID',
   'KORTIX_STORAGE_S3_SECRET_ACCESS_KEY',
   'KORTIX_STORAGE_S3_BUCKETS',
+  'KORTIX_STORAGE_S3_BUCKET_CREDENTIALS',
   'SUPABASE_URL',
   'SUPABASE_SERVICE_ROLE_KEY',
 ] as const;
@@ -53,6 +55,7 @@ function useS3(extra: Partial<Record<(typeof SETTINGS)[number], unknown>> = {}) 
     KORTIX_STORAGE_S3_ACCESS_KEY_ID: 'synthetic-access-key',
     KORTIX_STORAGE_S3_SECRET_ACCESS_KEY: 'synthetic-secret-key',
     KORTIX_STORAGE_S3_BUCKETS: '',
+    KORTIX_STORAGE_S3_BUCKET_CREDENTIALS: '',
     ...extra,
   });
 }
@@ -97,6 +100,39 @@ describe('backend selection', () => {
     settings.KORTIX_STORAGE_BACKEND = value;
     expect(storageBackend()).toBe('supabase');
     expect(bucketStorage('staged-files', () => supabaseBucket)).toBe(supabaseBucket);
+  });
+
+  test('scoped keys sign both API and browser requests by logical bucket and fail closed', async () => {
+    const pairs = Object.fromEntries(
+      ['avatars', 'branding', 'staged-files', 'app-artifacts', 'session-attachments', 'app-sites'].map((name) => [
+        name, { accessKeyId: 'test-' + name, secretAccessKey: 'synthetic-secret-' + name },
+      ]),
+    );
+    useS3({
+      KORTIX_STORAGE_S3_BUCKET_CREDENTIALS: JSON.stringify(pairs),
+      KORTIX_STORAGE_S3_ACCESS_KEY_ID: '',
+      KORTIX_STORAGE_S3_SECRET_ACCESS_KEY: '',
+      KORTIX_STORAGE_S3_PUBLIC_ENDPOINT: 'https://public.example.test',
+      KORTIX_STORAGE_S3_BUCKETS: 'avatars=external-avatars,branding=external-branding',
+    });
+    expect(storageBackendProblem(settings)).toBeNull();
+    for (const name of ['avatars', 'branding']) {
+      const store = s3StoreFor(name);
+      for (const client of [store.client(), store.presignClient()]) {
+        const url = new URL(await getSignedUrl(client, new PutObjectCommand({ Bucket: store.bucket, Key: 'logo' })));
+        expect(url.pathname).toBe('/external-' + name + '/logo');
+        expect(url.searchParams.get('X-Amz-Credential')?.split('/')[0]).toBe('test-' + name);
+      }
+    }
+    expect(() => s3StoreFor('external-avatars').client()).toThrow('credential');
+    for (const value of ['{', 'null', '{}', JSON.stringify({ ...pairs, avatars: { accessKeyId: 'incomplete' } })]) {
+      const problem = storageBackendProblem({ ...settings, KORTIX_STORAGE_S3_BUCKET_CREDENTIALS: value });
+      expect(problem?.var).toBe('KORTIX_STORAGE_S3_BUCKET_CREDENTIALS');
+      expect(problem?.message).not.toContain('synthetic-secret');
+    }
+    expect(storageBackendProblem({ ...settings, KORTIX_STORAGE_S3_ACCESS_KEY_ID: 'shared' })?.var).toBe(
+      'KORTIX_STORAGE_S3_BUCKET_CREDENTIALS',
+    );
   });
 
   test('s3 builds the bucket on the object store and never touches Supabase', () => {
@@ -212,7 +248,7 @@ describe('signed upload URL', () => {
     expect(data!.headers).toEqual({ 'content-type': 'image/png' });
   });
 
-  test('create-only signs If-None-Match: a second PUT to the same URL is refused, a re-sign writes again', async () => {
+  test('create-only preserves the first upload across re-signs and replay', async () => {
     const server = fakeS3();
     try {
       useS3({ KORTIX_STORAGE_S3_ENDPOINT: server.url, KORTIX_STORAGE_S3_PUBLIC_ENDPOINT: '' });
@@ -240,11 +276,11 @@ describe('signed upload URL', () => {
       expect((await put(first, new TextEncoder().encode('longer body'))).status).toBe(403);
       expect(new TextDecoder().decode(server.objects.get(`/staged-files/${path}`))).toBe('first');
 
-      // A re-sign of an unfinished upload clears the stale object, then writes once.
+      // Completion may have recorded the first object's digest while the re-sign waited.
       const again = (await sign(true)).data!;
-      expect((await put(again, new TextEncoder().encode('again'))).status).toBe(200);
       expect((await put(again, new TextEncoder().encode('again'))).status).toBe(412);
-      expect(new TextDecoder().decode(server.objects.get(`/staged-files/${path}`))).toBe('again');
+      expect((await put(first, body)).status).toBe(412);
+      expect(new TextDecoder().decode(server.objects.get(`/staged-files/${path}`))).toBe('first');
     } finally {
       server.stop();
     }
@@ -281,6 +317,8 @@ describe('Supabase answer shapes', () => {
     await bucket.upload('p/s/a', new Uint8Array([1]), { upsert: true, cacheControl: '3600' });
     expect(sent[1]!.input.IfNoneMatch).toBeUndefined();
     expect(sent[1]!.input.CacheControl).toBe('max-age=3600');
+    await bucket.upload('p/s/a', new Uint8Array([2]), { upsert: true, cacheControl: '0' });
+    expect(sent[2]!.input.CacheControl).toBe('no-store');
   });
 
   test('an endpoint that ignores If-None-Match is read first, and an existing object answers 409', async () => {

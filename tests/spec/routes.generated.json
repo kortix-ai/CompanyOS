@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2073,
-  "aliases": 827,
+  "count": 2105,
+  "aliases": 838,
   "routes": [
     {
       "method": "GET",
@@ -106,6 +106,46 @@
     {
       "method": "POST",
       "path": "/internal/gateway/usage"
+    },
+    {
+      "method": "ALL",
+      "path": "/internal/managed-pi/:externalId/*"
+    },
+    {
+      "method": "POST",
+      "path": "/internal/managed-pi/:externalId/kortix/abort"
+    },
+    {
+      "method": "GET",
+      "path": "/internal/managed-pi/:externalId/kortix/health"
+    },
+    {
+      "method": "GET",
+      "path": "/internal/managed-pi/:externalId/kortix/runtime/agents"
+    },
+    {
+      "method": "GET",
+      "path": "/internal/managed-pi/:externalId/kortix/runtime/events"
+    },
+    {
+      "method": "GET",
+      "path": "/internal/managed-pi/:externalId/kortix/runtime/log"
+    },
+    {
+      "method": "GET",
+      "path": "/internal/managed-pi/:externalId/kortix/runtime/log/messages/:messageId"
+    },
+    {
+      "method": "GET",
+      "path": "/internal/managed-pi/:externalId/kortix/runtime/pending"
+    },
+    {
+      "method": "POST",
+      "path": "/internal/managed-pi/:externalId/kortix/runtime/sessions/:root/abort"
+    },
+    {
+      "method": "POST",
+      "path": "/internal/managed-pi/:externalId/kortix/runtime/sessions/:root/prompt"
     },
     {
       "method": "GET",
@@ -2629,6 +2669,21 @@
       "aliasOf": "/v1/workspaces/:workspaceId/agents/:agentName/feedback"
     },
     {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/agents/:agentName/file-scope",
+      "aliasOf": "/v1/workspaces/:workspaceId/agents/:agentName/file-scope"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/:workspaceId/agents/:agentName/file-scope",
+      "aliasOf": "/v1/workspaces/:workspaceId/agents/:agentName/file-scope"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/agents/:agentName/grants",
+      "aliasOf": "/v1/workspaces/:workspaceId/agents/:agentName/grants"
+    },
+    {
       "method": "PUT",
       "path": "/v1/projects/:workspaceId/agents/:agentName/scope",
       "aliasOf": "/v1/workspaces/:workspaceId/agents/:agentName/scope"
@@ -3227,6 +3282,11 @@
       "method": "GET",
       "path": "/v1/projects/:workspaceId/bots/:botId/runs",
       "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/runs"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/bots/:botId/suggestions",
+      "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/suggestions"
     },
     {
       "method": "POST",
@@ -4400,6 +4460,21 @@
     },
     {
       "method": "GET",
+      "path": "/v1/projects/:workspaceId/grant-requests",
+      "aliasOf": "/v1/workspaces/:workspaceId/grant-requests"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/grant-requests",
+      "aliasOf": "/v1/workspaces/:workspaceId/grant-requests"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/grant-requests/:requestId/decide",
+      "aliasOf": "/v1/workspaces/:workspaceId/grant-requests/:requestId/decide"
+    },
+    {
+      "method": "GET",
       "path": "/v1/projects/:workspaceId/group-grants",
       "aliasOf": "/v1/workspaces/:workspaceId/group-grants"
     },
@@ -4917,6 +4992,26 @@
       "method": "POST",
       "path": "/v1/projects/:workspaceId/sessions/:sessionId/chat-messages",
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-messages"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/chat-reminders",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-reminders"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/chat-reminders",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-reminders"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/chat-reminders/:reminderId",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-reminders/:reminderId"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/chat-suggestions",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-suggestions"
     },
     {
       "method": "POST",
@@ -6175,6 +6270,18 @@
       "path": "/v1/workspaces/:workspaceId/agents/:agentName/feedback"
     },
     {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/agents/:agentName/file-scope"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/:workspaceId/agents/:agentName/file-scope"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/agents/:agentName/grants"
+    },
+    {
       "method": "PUT",
       "path": "/v1/workspaces/:workspaceId/agents/:agentName/scope"
     },
@@ -6637,6 +6744,10 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/bots/:botId/runs"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/bots/:botId/suggestions"
     },
     {
       "method": "POST",
@@ -7700,6 +7811,18 @@
     },
     {
       "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/grant-requests"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/grant-requests"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/grant-requests/:requestId/decide"
+    },
+    {
+      "method": "GET",
       "path": "/v1/workspaces/:workspaceId/group-grants"
     },
     {
@@ -8473,6 +8596,22 @@
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-messages"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-reminders"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-reminders"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-reminders/:reminderId"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-suggestions"
     },
     {
       "method": "POST",

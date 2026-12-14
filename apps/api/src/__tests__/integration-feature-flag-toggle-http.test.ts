@@ -315,6 +315,7 @@ describe('operator-only flags: config_volume, change_request_automerge and chang
   const saved = { platinumKey: config.PLATINUM_API_KEY, configVolumes: config.KORTIX_CONFIG_VOLUMES, pathAccess: config.KORTIX_PATH_ACCESS };
   let switchImport: { mockRestore(): void } | undefined;
   let agentSplit: { mockRestore(): void } | undefined;
+  let configHead: { mockRestore(): void } | undefined;
   let seed: { mockRestore(): void } | undefined;
   beforeAll(async () => {
     config.PLATINUM_API_KEY = 'pt_synthetic_feature_flag_toggle';
@@ -323,9 +324,12 @@ describe('operator-only flags: config_volume, change_request_automerge and chang
     const configImport = await import('../projects/config-volume/import');
     switchImport = spyOn(configImport, 'importConfigForSwitch').mockResolvedValue(null);
     const split = await import('../projects/agent-split');
-    agentSplit = spyOn(split, 'splitAgentsForPathAccess').mockResolvedValue({ status: 'unchanged', agents: 0 });
+    const { NO_AGENT_ACCESS_HASH } = await import('../projects/agent-split-access-rows');
+    agentSplit = spyOn(split, 'splitAgentsForPathAccess').mockResolvedValue({ status: 'unchanged', versionId: 'synthetic', agents: 0, access: { moved: 0, skipped: 0, inlined: 0, hash: NO_AGENT_ACCESS_HASH } });
+    // This project has no config volume row: the guard has its own test (integration-path-access-general-content).
+    configHead = spyOn(split, 'refuseMovedConfigHead').mockResolvedValue(undefined);
     const seeding = await import('../projects/path-access-seed');
-    seed = spyOn(seeding, 'seedPathAccess').mockResolvedValue({ version: 'synthetic', agents: 0, inserted: 0, updated: 0, deleted: 0, kept: 0, pruned: 0, seededAt: '2026-11-01T00:00:00.000Z', reseed: false, applied: true });
+    seed = spyOn(seeding, 'seedPathAccess').mockResolvedValue({ version: 'synthetic', agents: 0, inserted: 0, updated: 0, deleted: 0, kept: 0, pruned: 0, seededAt: '2026-11-01T00:00:00.000Z', reseed: false, applied: true, general: { inserted: 0, updated: 0, deleted: 0, kept: 0, written: false } });
   });
   afterAll(() => {
     config.PLATINUM_API_KEY = saved.platinumKey;
@@ -333,6 +337,7 @@ describe('operator-only flags: config_volume, change_request_automerge and chang
     config.KORTIX_PATH_ACCESS = saved.pathAccess;
     switchImport?.mockRestore();
     agentSplit?.mockRestore();
+    configHead?.mockRestore();
     seed?.mockRestore();
   });
 

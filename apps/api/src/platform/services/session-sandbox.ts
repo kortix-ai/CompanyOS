@@ -15,7 +15,7 @@ import { type EnvironmentNetwork, parseResidentialProxy } from '@kortix/shared/s
 
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { projectSessions, sessionSandboxes } from '@kortix/db';
-import { isMyKortixAgentName, isMyKortixSandboxSlug, MY_KORTIX_SANDBOX_SLUG } from '@kortix/shared';
+import { isMyKortixAgentName, isMyKortixSandboxSlug, MY_KORTIX_AGENT_NAME, MY_KORTIX_SANDBOX_SLUG } from '@kortix/shared';
 import type { SessionDriveMounts } from '../../drives/service';
 import { db } from '../../shared/db';
 import {
@@ -204,13 +204,15 @@ export async function mintSessionToken(opts: {
   gitProject: GitBackedProject & { metadata?: unknown };
 }): Promise<string> {
   const platformMetaAgent = isMyKortixAgentName(opts.agentName);
+  // Who asked: the person driving the session, or null for an unattended run.
+  const onBehalfOfPromise = resolveSessionOnBehalfOf({ accountId: opts.accountId, sessionId: opts.sandboxId, userId: opts.userId });
   // The reserved coordinator uses a platform-owned full project grant. It acts
-  // as the launching user and never resolves through a project-declared agent
-  // or standing service account.
+  // as its person while that person drives it, and has no service account
+  // then. A run nobody drives acts as My Kortix's own service account.
   // A My Kortix colleague also holds the connectors and secrets a person allowed it.
   const [agentGrant, serviceAccountId] = platformMetaAgent
-    ? [
-        await myKortixSessionGrant(opts.sandboxId, {
+    ? await Promise.all([
+        myKortixSessionGrant(opts.sandboxId, {
           projectId: opts.projectId,
           repoUrl: opts.gitProject.repoUrl,
           defaultBranch: opts.gitProject.defaultBranch,
@@ -218,14 +220,13 @@ export async function mintSessionToken(opts: {
           // The row's `metadata` when the caller put it on the git project: no flag query.
           ...(opts.gitProject.metadata === undefined ? {} : { metadata: opts.gitProject.metadata }),
         }),
-        null,
-      ]
+        onBehalfOfPromise.then((person) => (person ? null : myKortixServiceAccount(opts))),
+      ])
     : await Promise.all([
         // Resolve the per-session grant AND the agent's standing-identity
         // service account in parallel. Grant resolution must throw on failure.
-        // The SA resolution is FAIL-SAFE: on error
-        // we mint without a service_account_id, which is the legacy behavior
-        // (authorize as the user ∩ grant). It never widens authority.
+        // A failed ensure mints without a service account; `sessionTokenUserId`
+        // then refuses a run nobody drives, and a governed grant refuses below.
         resolveAgentGrant(opts.agentName, opts.gitProject),
         ensureAgentServiceAccount({
           accountId: opts.accountId,
@@ -239,13 +240,13 @@ export async function mintSessionToken(opts: {
           return null;
         }),
       ]);
-  // Agents as principals (spec 2026-09-22 §2.1): with the project flag on, a
-  // governed agent authorizes AS its service account. A token without one would
-  // fall back to the launcher — for an unattended run, the account OWNER — so
-  // under the flag a missing service account stops provisioning instead.
+  // Agents as principals (spec 2026-09-22 §2.1): a governed agent authorizes
+  // AS its service account. A token without one would fall back to the
+  // launcher — for an unattended run, the account OWNER — so a missing
+  // service account stops provisioning instead.
   const [agentPrincipal, onBehalfOfUserId] = await Promise.all([
     agentPrincipalModeFor(opts.projectId, agentGrant),
-    resolveSessionOnBehalfOf({ accountId: opts.accountId, sessionId: opts.sandboxId, userId: opts.userId }),
+    onBehalfOfPromise,
   ]);
   if (agentPrincipal && !serviceAccountId) {
     throw new Error(
@@ -255,7 +256,7 @@ export async function mintSessionToken(opts: {
   }
   const tok = await createAccountToken({
     accountId: opts.accountId,
-    userId: opts.userId,
+    userId: sessionTokenUserId({ onBehalfOfUserId, serviceAccountId, agentName: opts.agentName }),
     projectId: opts.projectId,
     // session_id == sandbox_id by construction. This is the sandbox's one
     // Kortix credential. Every API surface derives its narrower authority from
@@ -267,6 +268,46 @@ export async function mintSessionToken(opts: {
     onBehalfOfUserId,
   });
   return tok.secretKey;
+}
+
+/** My Kortix's own service account in the project, for a run nobody drives. Null when it cannot be ensured. */
+function myKortixServiceAccount(opts: { accountId: string; projectId: string }): Promise<string | null> {
+  return ensureAgentServiceAccount({
+    accountId: opts.accountId,
+    projectId: opts.projectId,
+    agentName: MY_KORTIX_AGENT_NAME,
+    displayName: 'My Kortix',
+  }).catch((err: unknown) => {
+    logger.warn('[session-sandbox] failed to ensure the My Kortix service account', {
+      projectId: opts.projectId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return null;
+  });
+}
+
+/**
+ * The user a session token names. Every principal acts as itself: when a
+ * person drives the session (`on_behalf_of`) the token names them, and when
+ * nobody does (a trigger, a schedule, a channel sender who is not a Kortix
+ * person, a private session another person prompted) it names the agent's
+ * own service account. The launcher is never a fallback: on an unattended run
+ * it is only the workspace owner standing in, and every check that reads the
+ * token's user (authorization, artifacts, session reach, personal accounts)
+ * would see the owner. A run nobody drives whose agent has no service account
+ * is refused.
+ */
+export function sessionTokenUserId(input: {
+  onBehalfOfUserId: string | null;
+  serviceAccountId: string | null;
+  agentName: string;
+}): string {
+  if (input.onBehalfOfUserId) return input.onBehalfOfUserId;
+  if (input.serviceAccountId) return input.serviceAccountId;
+  throw new Error(
+    `agent "${input.agentName}" has no service account and no person drives the session; ` +
+      'refusing to mint a session credential that would act as the launcher',
+  );
 }
 
 /**
@@ -658,7 +699,10 @@ export async function provisionSessionSandbox(opts: {
   // Cold-only: every session boots from its Dockerfile snapshot (the shared
   // default or a per-project template), resolved by ensureSandboxImage. No warm
   // / stateful-snapshot fast path.
-  state.firstImagePromise = (async () => {
+  // A Managed PI session has no image and no box of its own here: Platinum
+  // runs its sandbox (managedPiAttempt).
+  const managedPi = state.providerName === 'managed_pi';
+  state.firstImagePromise = managedPi ? null : (async () => {
     const gitProject = await resolveGitProject();
     // Parallel branch: note() keeps the main path's deltas truthful. These two
     // marks split what used to show up as one opaque `image-cached` wait.
@@ -674,10 +718,12 @@ export async function provisionSessionSandbox(opts: {
   // The /workspace volume opens in parallel with row+tokens and the env build:
   // it needs only the session row, which exists before provisioning starts.
   // The first attempt awaits it (prepareAttemptVolumes).
-  state.workspaceVolumePromise = import('./workspace-volume').then(({ resolveWorkspaceVolume }) =>
-    resolveWorkspaceVolume(sandboxId),
-  );
-  state.workspaceVolumePromise.catch(() => {});
+  if (!managedPi) {
+    state.workspaceVolumePromise = import('./workspace-volume').then(({ resolveWorkspaceVolume }) =>
+      resolveWorkspaceVolume(sandboxId),
+    );
+    state.workspaceVolumePromise.catch(() => {});
+  }
 
   // Sandbox-row insert + tokens + credit lookup all run in parallel. None of
   // them depend on the others — `sandboxId` is known up front, so even the
@@ -952,6 +998,11 @@ async function prepareAttemptVolumes(ctx: SessionProvisionContext, state: Sessio
     }
   }
   providerCreateInput.volumes = state.driveMounts?.volumes;
+  // The person's picked single files arrive as copies, which the box's daemon syncs (drives/own-files.ts).
+  if (state.driveMounts?.copies) {
+    const { DRIVE_COPIES_ENV, DRIVE_SYNC_ENV } = await import('../../drives/sync');
+    providerCreateInput.envVars = { ...(providerCreateInput.envVars ?? {}), [DRIVE_SYNC_ENV]: '1', [DRIVE_COPIES_ENV]: '1' };
+  }
   // The Files folders are optional: a box Platinum refuses one of them for
   // boots without it and attaches it later. /workspace stays required.
   const folders = Object.keys(state.driveMounts?.volumes ?? {});
@@ -1004,6 +1055,8 @@ async function recordAttemptBoot(
       : { driveMountsSkipped: providerName === 'platinum' ? unmounted : [] };
   // A synced box: its daemon copies the drives in and keeps them in sync.
   const driveSyncMeta = providerName !== 'platinum' && mountedDrives.length ? { driveSync: true } : {};
+  // A Platinum box holds the person's picked single files as copies (drives/own-files.ts). A synced box never does (`syncedBoxMayHold`).
+  const copies = providerName === 'platinum' && driveMounts?.copies ? { driveCopies: driveMounts.copies } : {};
   return {
     mountedDrives,
     droppedFolders: dropped.length,
@@ -1011,6 +1064,7 @@ async function recordAttemptBoot(
       driveMounts: mountedDrives,
       ...driveAdmission,
       ...driveSyncMeta,
+      ...copies,
     },
   };
 }
@@ -1443,6 +1497,7 @@ async function runProvisionAttempt(
   ctx: SessionProvisionContext,
   state: SessionProvisionState,
 ): Promise<'done' | 'retry'> {
+  if (state.providerName === 'managed_pi') return managedPiAttempt(ctx, state);
   const { opts, sandbox, tl } = ctx;
   const branch = opts.baseRef || opts.gitProject.defaultBranch;
   // The template's `residential_proxy` (residential-proxy.ts), read before the
@@ -1498,6 +1553,39 @@ async function runProvisionAttempt(
   const boot = await recordAttemptBoot(ctx, state, result);
   const timeline = tl.summary();
 
+  if (await settleSandboxStoppedDuringCreate(ctx, state, result, attempts, timeline, boot)) return 'done';
+  await activateProvisionedSandbox(ctx, state, { result, attempts, timeline, firstStage, branch, boot });
+  return 'done';
+}
+
+/**
+ * One attempt of a Managed PI session (flag `managed_pi`): no image, no
+ * volumes, no network policy — Platinum builds and runs the session's sandbox.
+ * The provider creates the Managed PI session; activation is the same as a box's.
+ */
+async function managedPiAttempt(ctx: SessionProvisionContext, state: SessionProvisionState): Promise<'done' | 'retry'> {
+  const { opts, tl } = ctx;
+  // Managed PI enforces no network policy: a restricted environment or a residential IP
+  // is refused here (fail closed), as on any provider that cannot serve it.
+  await resolveSessionNetwork(opts.network, state.providerName);
+  await resolveSessionResidentialProxy(parseResidentialProxy(opts.network?.residential_proxy, ctx.slug), state.providerName);
+  const branch = opts.baseRef || opts.gitProject.defaultBranch;
+  const image: EnsureSandboxImageResult = {
+    snapshotName: 'managed-pi',
+    slug: ctx.slug,
+    contentHash: 'managed-pi',
+    built: false,
+    isDefault: true,
+  };
+  state.imageInfo = { snapshotName: image.snapshotName, slug: image.slug, contentHash: image.contentHash, isDefault: true };
+  const firstStage = state.provider.provisioning.stages[0];
+  const created = await createAttemptSandbox(ctx, state, image, firstStage);
+  if (!created) return 'retry';
+  const { result, attempts } = created;
+  state.bgExternalId = result.externalId;
+  tl.mark(`provider-create:${attempts}x`);
+  const boot = await recordAttemptBoot(ctx, state, result);
+  const timeline = tl.summary();
   if (await settleSandboxStoppedDuringCreate(ctx, state, result, attempts, timeline, boot)) return 'done';
   await activateProvisionedSandbox(ctx, state, { result, attempts, timeline, firstStage, branch, boot });
   return 'done';

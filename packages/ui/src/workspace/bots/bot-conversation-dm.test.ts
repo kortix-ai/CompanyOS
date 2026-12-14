@@ -1,10 +1,10 @@
 import { botLiveReply, SESSION_LOG_MINOR, SESSION_LOG_SCHEMA, type BotMessage, type BotRun, type SessionLogBlock, type SessionLogMessage } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
-import { reminderPromptText, stampBotSender } from '@kortix/shared';
+import { BOT_HANDOFF_CLOSE, BOT_HANDOFF_OPEN, reminderPromptText, stampBotSender } from '@kortix/shared';
 
-import { beforeDm, dmConversation, dmItem, dmKey, dmPersonText, liveKey, type DmConversationInput } from './bot-conversation-dm';
-import { failedTurnPrompt, learnSendIds, runDuration, runStepOf, type ConversationItem } from './bot-conversation-items';
+import { beforeDm, dmConversation, dmItem, dmKey, dmPersonText, legacyEnd, liveKey, type DmConversationInput } from './bot-conversation-dm';
+import { failedTurnPrompt, learnSendIds, type ConversationItem } from './bot-conversation-items';
 
 const CHAT = 'kses_chat';
 const OLD = 'kses_old';
@@ -94,6 +94,19 @@ describe('dmConversation: the chat drawn from its stored DM', () => {
     const { items, cutoff } = dmConversation(input({ messages, thread }));
     expect(cutoff).toBe(messages[0]!.created_at);
     expect(shape(items)).toEqual(['person:Old question', 'bot:Old answer', 'person:Draft the weekly update', 'bot:Here is the draft.']);
+  });
+
+  test('the answer to a hidden request opens the DM: what the Bot wrote while it worked on it is not history', () => {
+    const request = user('m1', `${BOT_HANDOFF_OPEN}\nThe person asked what you can do for them now.\n${BOT_HANDOFF_CLOSE}`, 10);
+    const turn = message('m2', 'assistant', [text('m2:a', 'Checking what is connected.'), text('m2:b', 'Nothing is connected yet.')], 12);
+    const messages = [stored('agent', 'Nothing is connected yet.', 30)];
+    const thread = [user('m0', 'Old question', 0), reply('m0b', 'Old answer', 5), request, turn];
+    expect(legacyEnd(messages, thread)).toBe(at(10));
+    expect(shape(dmConversation(input({ messages, thread })).items)).toEqual(['person:Old question', 'bot:Old answer', 'bot:Nothing is connected yet.']);
+    // A prompt the person typed stays history when the DM begins with the Bot's post.
+    expect(legacyEnd(messages, [user('m1', 'Old question', 10), turn])).toBe(messages[0]!.created_at);
+    expect(legacyEnd([], thread)).toBeNull();
+    expect(legacyEnd([stored('person', 'Hello', 40)], thread)).toBe(at(40));
   });
 
   test('a box clock up to 2 s behind the API still puts the stored turn in the DM, never twice', () => {
@@ -246,22 +259,5 @@ describe('dmConversation: sends before their row lands', () => {
     const ask = stored('person', 'Draft it', 100);
     const row = dmConversation(input({ messages: [ask], unsent: ask.message_id })).items[0];
     expect(row).toMatchObject({ kind: 'person', key: dmKey(ask.message_id), unsent: null });
-  });
-});
-
-describe('the work card: step and duration', () => {
-  test('the step is the first not completed, of the plan; all done reads the last; no plan reads null', () => {
-    const step = (status: 'pending' | 'in_progress' | 'completed') => ({ title: 'x', status });
-    expect(runStepOf({ steps: [step('completed'), step('in_progress'), step('pending')] })).toEqual({ current: 2, total: 3 });
-    expect(runStepOf({ steps: [step('completed'), step('completed')] })).toEqual({ current: 2, total: 2 });
-    expect(runStepOf({ steps: [] })).toBeNull();
-    expect(runStepOf({})).toBeNull();
-  });
-
-  test('a running run counts to now, a finished one to its end, in narrow units', () => {
-    expect(runDuration({ created_at: at(0), finished_at: null }, T0 + 42_000)).toBe('42s');
-    expect(runDuration({ created_at: at(0), finished_at: at(300) }, T0 + 9_000_000)).toBe('5m');
-    expect(runDuration({ created_at: at(0), finished_at: null }, T0 + 2 * 3_600_000 + 60_000)).toBe('2h');
-    expect(runDuration({ created_at: 'not a time', finished_at: null }, T0)).toBe('');
   });
 });

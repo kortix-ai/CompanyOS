@@ -34,6 +34,7 @@ import { agentDisplayName } from '../../internal/components/agent-mark';
 import { useAgentConnectorAccess } from '../access/use-connector-access';
 import { toArray } from '../shared/utils';
 import { ConnectorTools, type RulesDraftHost } from '../connectors/detail/connector-tools';
+import { ruleSetsForAgent } from '../connectors/tools/policy-sets';
 import { EditorSection, SettingBlock, SettingRow } from '../sections/view/agent-editor-primitives';
 
 /** Actions every agent with Kortix on holds, whatever its role (`agent-principal.ts`). */
@@ -188,7 +189,7 @@ export function AgentKortixView({
           name: agentName,
           label: agentLabel,
           ruleSet: kortixCell.policy_set,
-          ruleSets: kortixCell.policy_sets,
+          ruleSets: ruleSetsForAgent(kortixCell.policy_sets, agentName),
           outsideRole,
           roleLabel,
           otherAgents,

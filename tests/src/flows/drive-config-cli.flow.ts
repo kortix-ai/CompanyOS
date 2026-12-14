@@ -4,11 +4,12 @@
  * config and turns `config_volume` on; `path_access` stays off at first.
  * OWNER's `kortix drive share /Agents/scout.yaml --user <email>` is refused in
  * one plain sentence (exit 1). With `path_access` on the same command shares
- * it, and `kortix drive access` prints the person grant and the role rule.
- * The member holds only the project role `member`: by the role rule they
- * read `/Agents` and cannot open `/Config`; OWNER shares
+ * it, and `kortix drive access` prints the person grant and the general
+ * access the switch stored (A2.12): everyone in the workspace reads `/Agents`.
+ * The member holds only the project role `member`: by that general access
+ * they read `/Agents` and cannot open `/Config`; OWNER shares
  * `/Config/kortix.yaml` with them at read, and `kortix drive access` there
- * says nobody else opens it (`others: none`). The member, who reads the file,
+ * lists no general access row for everyone. The member, who reads the file,
  * runs `kortix drive put` on it: held as a
  * suggestion (exit 3, its change request). OWNER's `kortix cr ls
  * --suggestions` lists it. The member's `kortix config push` of that file again
@@ -133,21 +134,23 @@ flow(
         check(r.exitCode === 0 && r.stdout.includes(`Shared ${path} with ${email} (read)`), 'the share', r.all);
       });
 
-      await ctx.step(`OWNER's kortix drive access ${path} → exit 0: the role rule as general access, and the person grant with the email`, async () => {
+      const lines = (out: string) => out.split('\n').map((line) => line.trim());
+      await ctx.step(`OWNER's kortix drive access ${path} → exit 0: the stored general access (everyone reads /Agents), and the person grant with the email`, async () => {
         const r = await ownerCli.run(['drive', 'access', path, ...at]);
         check(r.exitCode === 0, 'exit 0', r.all);
-        check(r.stdout.includes('General access: who holds project.agent.write manages it; everyone else in the workspace reads it.'), 'general access', r.all);
+        check(r.stdout.includes('General access (workspace owners and admins manage every config path):'), 'the general access header', r.all);
+        check(lines(r.stdout).some((line) => /^everyone\s+Everyone in the workspace\s+read\s+\S+ \(from \/Agents\)$/.test(line)), 'everyone reads it, from /Agents', r.all);
         check(r.stdout.split('\n').some((line) => line.trim().startsWith('person') && line.includes(email) && /\bread\b/.test(line)), 'the person grant at read', r.all);
       });
 
       const rootPath = '/Config/kortix.yaml';
-      await ctx.step(`OWNER's kortix drive share ${rootPath} --user <email> → exit 0; kortix drive access ${rootPath} → general access says nobody else opens it (others: none), and the person grant`, async () => {
+      await ctx.step(`OWNER's kortix drive share ${rootPath} --user <email> → exit 0; kortix drive access ${rootPath} → no general access row for everyone, and the person grant`, async () => {
         const shared = await ownerCli.run(['drive', 'share', rootPath, '--user', email, ...at]);
         check(shared.exitCode === 0 && shared.stdout.includes(`Shared ${rootPath} with ${email} (read)`), 'the share', shared.all);
         const r = await ownerCli.run(['drive', 'access', rootPath, ...at]);
         check(r.exitCode === 0, 'exit 0', r.all);
-        check(r.stdout.includes("; nobody else in the workspace can open it without a grant or a role that reads the workspace's files."), 'general access: others none', r.all);
-        check(!r.stdout.includes('everyone else in the workspace reads it'), 'never that everyone reads it', r.all);
+        check(r.stdout.includes('General access (workspace owners and admins manage every config path):'), 'the general access header', r.all);
+        check(!lines(r.stdout).some((line) => line.startsWith('everyone')), 'no row for everyone in the workspace', r.all);
         check(r.stdout.split('\n').some((line) => line.trim().startsWith('person') && line.includes(email) && /\bread\b/.test(line)), 'the person grant at read', r.all);
         // The member reads the config through the level now (PR6e): wait out the 15 s cache.
         await waitForStatus(() => ctx.client.as(member).get(VERSIONS, { params: { projectId: project.id }, query: { limit: 1 } }), 200);

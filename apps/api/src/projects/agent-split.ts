@@ -33,7 +33,7 @@
  * A tree already in the layout saves nothing. Turning the flag off moves
  * nothing back: both layouts are valid manifests.
  */
-import { ManifestImportError, ManifestSyntaxError, isTable, parseManifestText, safeAgentFile } from '@kortix/manifest-schema';
+import { ManifestImportError, ManifestSyntaxError, isManifestSyntaxError, isTable, parseManifestText, safeAgentFile } from '@kortix/manifest-schema';
 import { agentFileDeclarationIssue, treePath } from '../iam/path-access';
 import { logger } from '../lib/logger';
 import { mapWithConcurrency } from '../shared/map-with-concurrency';
@@ -228,8 +228,10 @@ export async function planAccessMoveDryRun(project: ProjectRow): Promise<AccessM
  * `misspelledReferences` names (A4.9 round 6: a value written otherwise than
  * every reader opens it may open another path for one of them; the release
  * builder opened `memory#x` as `memory/` before that round). A head that
- * holds none switches. A manifest that does not read declares nothing here: the
- * split then refuses it with its own code. A head whose tools and pi
+ * holds none switches. A manifest that does not parse, or whose imports do not
+ * resolve, declares nothing here: the split then refuses it with its own code.
+ * Any other failed read of it (a read deadline, storage that does not answer)
+ * throws, and the flag stays off (A4.9 round 10). A head whose tools and pi
  * packages need more than the nested check reads (its module bound, or the
  * compile's read bounds) throws 400 `config_path_check_too_large` with
  * `paths` (the first file not checked). A listing or a read of the head
@@ -243,8 +245,9 @@ async function refuseContentDeclarations(reader: ConfigRefReader): Promise<void>
     manifest = await reader.readManifestFile();
     const parsed = manifest ? parseManifestText(manifest.content) : null;
     raw = isTable(parsed) ? parsed : null;
-  } catch {
-    return;
+  } catch (err) {
+    if (err instanceof ManifestImportError || isManifestSyntaxError(err)) return;
+    throw err;
   }
   if (!manifest || !raw) return;
   // The head's files within the compile's read bounds: past one, the check fails closed (A4.9 round 3).

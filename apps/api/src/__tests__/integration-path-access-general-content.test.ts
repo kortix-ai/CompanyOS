@@ -454,6 +454,35 @@ describe('the switch refuses only a real declaration of content, naming each pat
     expect([again.status, again.body.code, again.body.paths, await stored()]).toEqual([400, 'config_path_invalid', ['memory/skills/vault'], null]);
   });
 
+  test('the check cannot read the manifest in time, and the next read of it answers: 503 config_volume_unavailable, nothing saved, the flag stays off; on again refuses the declaration', async () => {
+    const w = await beforeSwitch({ ...CONFIG, ...CONTENT, 'kortix.yaml': section(CONFIG['kortix.yaml']!, 'skills', '  vault: memory/skills/vault\n') });
+    const before = fx.headOf(w);
+    const source = await import('../projects/config-source');
+    const { ConfigReadDeadlineError } = await import('../projects/config-source/volume');
+    const readerAt = source.configReaderAt;
+    let late = 0;
+    const slow = spyOn(source, 'configReaderAt').mockImplementation(async (...args) => {
+      const reader = await readerAt(...args);
+      const read = reader.readManifestFile.bind(reader);
+      return Object.assign(Object.create(reader), {
+        readManifestFile: async (...asked: Parameters<typeof read>) => {
+          // The check's read alone, once: the split reads with `strictRef`.
+          if (!asked[0]?.strictRef && late++ === 0) throw new ConfigReadDeadlineError(w.projectId, before, 30_000);
+          return read(...asked);
+        },
+      });
+    });
+    const stored = async () => ((await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, w.projectId)))[0]!.metadata as { experimental?: Record<string, unknown> }).experimental?.path_access ?? null;
+    try {
+      const r = await world.operatorPut(w.projectId, 'path_access', true);
+      expect([r.status, r.body.code, late, fx.headOf(w), await stored()]).toEqual([503, 'config_volume_unavailable', 1, before, null]);
+    } finally {
+      slow.mockRestore();
+    }
+    const again = await world.operatorPut(w.projectId, 'path_access', true);
+    expect([again.status, again.body.code, again.body.paths]).toEqual([400, 'config_path_invalid', ['memory/skills/vault']]);
+  });
+
   test('a head with workspace content on its volume that no field names, and fields that name config paths: the switch passes (200)', async () => {
     const root = section(section(CONFIG['kortix.yaml']!, 'tools', '  lookup: tools/lookup.ts\n'), 'evals', '  nightly:\n    config: evals/job.yaml\n');
     const w = await beforeSwitch({

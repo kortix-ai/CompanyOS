@@ -275,6 +275,10 @@ const CLOUDWATCH_SAFE_FIELDS = [
   // makes the herd shape (many concurrent reads to one box, KRTX-471) one
   // query instead of a hand rebuild from completion timestamps.
   'sandbox_inflight',
+  // Retry-loop entries (including ingress resolution) and the last failure
+  // category. No provider bodies, error messages or identifiers.
+  'proxy_attempts',
+  'proxy_last_failure',
   // What the box said about itself on a proxied turn-verb answer
   // (forward/daemon-timing.ts): the daemon's own handler wall and the peak
   // event-loop slip it sampled. Aggregate-only. They split a slow upstream

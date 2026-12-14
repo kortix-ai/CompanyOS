@@ -299,7 +299,7 @@ function ProjectAccessForUser({ projectId, children }: ProjectAccessBoundaryProp
   const errorState = query.isError ? gateStateForError(query.error) : null;
   const state = resolveGateState(access.waiting ? gateStateForRequestResult(access.waiting) : null, errorState);
 
-  const metadata = query.data ? query.data.metadata : null;
+  const metadata = query.data?.metadata ?? null;
   const mayNeedTrialSettle =
     errorState === 'notFound' ||
     (metadata !== null && (workspaceSeedPending(metadata) || !metadata.onboarding_completed_at));

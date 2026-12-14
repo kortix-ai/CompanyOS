@@ -476,7 +476,7 @@ export { isContentPath } from './config-source/config-paths';
 export { buildResourceDenier, skillId } from './lib/project-resources';
 // The agents whose configuration a caller may not read (consumed by the connector access views).
 export { agentConfigNotShared, agentSeenBy } from './lib/agent-config-access';
-export { unreadAgentConfigs } from './lib/project-resources';
+export { unreadAgentConfigs, unreadConfigOf } from './lib/project-resources';
 export { declaredResourcesAt, type DeclaredResources } from './lib/resource-config-at';
 // The workspace-level part of a manifest, for a session that compiles no agent (consumed by config-releases/view-governance).
 export { observeWorkspaceManifest } from './lib/compile-agent-config';

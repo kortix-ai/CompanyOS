@@ -254,16 +254,17 @@ describe('a workspace that started closed (AD55)', () => {
     const seen = async (who: Workspace) => {
       const [picker, secrets] = [await get(who, '/resource-grants'), await get(who, '/secrets')];
       expect([picker.status, secrets.status]).toEqual([200, 200]);
-      const agents = (picker.body.resources as { agents: Array<{ id: string; declares?: unknown }> }).agents;
+      const { agents, skills } = picker.body.resources as { agents: Array<{ id: string; declares?: unknown }>; skills: Array<{ id: string }> };
       const item = (secrets.body.items as Array<{ identifier: string; agents: string[] | null; delivery_blocked_reason: unknown }>).find((row) => row.identifier === 'SYNTHETIC_TOKEN')!;
-      return { agents: agents.map((a) => a.id).sort(), declares: Object.fromEntries(agents.filter((a) => a.declares).map((a) => [a.id, a.declares])), holders: item.agents, blocked: item.delivery_blocked_reason };
+      return { agents: agents.map((a) => a.id).sort(), skills: skills.map((s) => s.id).filter((id) => ['triage', 'vault'].includes(id)).sort(), declares: Object.fromEntries(agents.filter((a) => a.declares).map((a) => [a.id, a.declares])), holders: item.agents, blocked: item.delivery_blocked_reason };
     };
     const reader = { secrets: ['SYNTHETIC_TOKEN'], connectors: [CRM] };
     // The names stay: a manager gives people access to an agent by its name. Unknown holders are null, never "none".
-    expect(await seen(manager)).toEqual({ agents: ['drafter', 'reader'], declares: {}, holders: null, blocked: null });
+    expect(await seen(manager)).toEqual({ agents: ['drafter', 'reader'], skills: [], declares: {}, holders: null, blocked: null });
+    await storeGrant(w, 'config', '/Skills/triage', { type: 'user', id: person.userId }, 'read');
     await storeGrant(w, 'config', '/Agents/reader.yaml', { type: 'user', id: person.userId }, 'read');
-    expect(await seen(manager)).toEqual({ agents: ['drafter', 'reader'], declares: { reader }, holders: ['reader'], blocked: null });
-    expect(await seen(w)).toEqual({ agents: ['drafter', 'reader'], declares: { reader, drafter: { secrets: ['SYNTHETIC_TOKEN'], connectors: [] } }, holders: ['drafter', 'reader'], blocked: null });
+    expect(await seen(manager)).toEqual({ agents: ['drafter', 'reader'], skills: ['triage'], declares: { reader }, holders: ['reader'], blocked: null });
+    expect(await seen(w)).toEqual({ agents: ['drafter', 'reader'], skills: ['triage', 'vault'], declares: { reader, drafter: { secrets: ['SYNTHETIC_TOKEN'], connectors: [] } }, holders: ['drafter', 'reader'], blocked: null });
   });
 
   test("an agent's own rule set (`@<agent>`) is lines of its file: no connector view names it or says its rules, for a disabled agent too; a share of the file opens it", async () => {
@@ -307,13 +308,30 @@ describe('a workspace that started closed (AD55)', () => {
     expect(await rules(w, 'retired')).toEqual([200, ['synthetic_retired_*']]);
   });
 
-  test("a sync answer names no agent whose own rule set does not apply: whoever edits connectors reads it", async () => {
-    const twice = FILES['agents/drafter.yaml']!.replace('tools: "*"', 'tools: "*"\n    policy_sets:\n      email: { policies: [] }\n      kortix_email: { policies: [] }');
-    const { w, as } = await closedWorkspace({ ...FILES, 'agents/drafter.yaml': twice });
-    const errors = async (who: Workspace) => ((await call(who, 'POST', `/v1/connectors/projects/${w.projectId}/connectors/sync`)).body.errors as Array<{ slug: string; error: string }>).filter((row) => row.slug === 'kortix_email');
-    const [seen] = await errors(as);
-    expect(seen!.error).toContain("An agent's own rule set on this connector does not apply");
-    expect(JSON.stringify(await errors(as))).not.toContain('drafter');
+  test("a sync answers no error of a file closed to the caller: whoever edits connectors learns that one is there; a share of the file opens its errors", async () => {
+    const { w, runner, as } = await closedWorkspace({
+      ...FILES,
+      'kortix.yaml': `${FILES['kortix.yaml']!}  - slug: synthetic-root-broken\n    provider: synthetic-nonsense\n`,
+      'agents/drafter.yaml': `${FILES['agents/drafter.yaml']!.replace('tools: "*"', 'tools: "*"\n    policy_sets:\n      email: { policies: [] }\n      kortix_email: { policies: [] }')}connectors:\n  - slug: synthetic-hidden\n    provider: synthetic-nonsense\n`,
+    });
+    const me = { type: 'user' as const, id: runner.userId };
+    const errors = async (who: Workspace) => {
+      const r = await call(who, 'POST', `/v1/connectors/projects/${w.projectId}/connectors/sync`);
+      expect(r.status).toBe(200);
+      const rows = r.body.errors as Array<{ slug: string; error: string }>;
+      for (const row of rows) expect(Object.keys(row).sort()).toEqual(['error', 'slug']);
+      return { slugs: rows.map((row) => row.slug).filter((slug) => slug !== CRM).sort(), text: JSON.stringify(rows) };
+    };
+    const closed = await errors(as);
+    expect(closed.slugs).toEqual(['(config)']);
+    expect(closed.text).toContain('is not shared with you');
+    expect(closed.text).not.toMatch(/drafter|synthetic-hidden|synthetic-root-broken|synthetic-nonsense/);
+    await storeGrant(w, 'config', '/Config', me, 'read');
+    expect((await errors(as)).slugs).toEqual(['(config)', 'synthetic-root-broken']);
+    await storeGrant(w, 'config', '/Agents/drafter.yaml', me, 'read');
+    const whole = ['kortix_email', 'synthetic-hidden', 'synthetic-root-broken'];
+    expect((await errors(as)).slugs).toEqual(whole);
+    expect((await errors(w)).slugs).toEqual(whole);
   });
 
   test('a space of a closed kortix.yaml keeps its name in the sidebar, without its tabs, for a role that reads no files too; a share of /Config opens them', async () => {
@@ -370,6 +388,19 @@ describe('a workspace switched on later keeps what its roles read (AD11, AD38)',
     expect(catalogOf(await get(as, '/capabilities'))).toEqual({ skills: ['triage', 'vault'], tools: ['ledger'] });
 
     expect((await detail(fx.as(w, noFiles.bearer))).own).toEqual({ agents: [], skills: ['triage', 'vault'], commands: ['report'], manifest: false });
+  });
+
+  test('a person took the general access on /Config and /Skills away: who read them by role lists no command, tool or skill of theirs; a role that never read them keeps the names', async () => {
+    const { w, as } = await withRunner(await workspaceAt('off', FILES));
+    const noFiles = fx.as(w, (await personWithId(w, { actions: READS.filter((action) => action !== 'project.file.read') }, 'names-only')).bearer);
+    expect(await world.operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
+    await db.execute(sql`
+      delete from kortix.role_assignments
+       where object_type = 'config' and object_id in ('/Config', '/Skills') and scope_id::text = ${w.projectId} and principal_type not in ('user', 'service_account', 'group')`);
+    clearAuthorizeCaches();
+    expect((await detail(as)).own).toEqual({ agents: ['reader'], skills: [], commands: [], manifest: false });
+    expect(catalogOf(await get(as, '/capabilities'))).toEqual({ skills: [], tools: [] });
+    expect((await detail(noFiles)).own).toEqual({ agents: [], skills: ['triage', 'vault'], commands: ['report'], manifest: false });
   });
 
   test("an agent's session reads what its own agent can do, never another agent's (AD56), until that file is shared with it", async () => {

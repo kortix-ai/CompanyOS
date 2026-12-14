@@ -25,6 +25,8 @@ import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { agentOfOwnSet, deleteAgentOwnPolicySet, setAgentOwnPolicies, upsertAgentOwnPolicySet } from '../agent-own-rules';
 import { assertAgentFileManager } from '../http-principal';
 import { loadRow } from '../manifest-mutation';
+import { actorOf } from '../../iam/actor';
+import { readableSync } from '../readable-sync';
 import { policySetInUseBody, readableRows, unreadAgentRefusal, unreadAgentsOf, unreadOwnSet } from '../unread-agents';
 
 export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: ConnectorRouterDeps): void {
@@ -50,7 +52,7 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       const result = await deps.syncConnectors(projectId, admin.accountId);
-      return c.json(result);
+      return c.json(await readableSync(result, projectId, () => actorOf(c, admin.accountId)));
     },
   );
 

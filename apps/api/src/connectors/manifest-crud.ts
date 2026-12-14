@@ -24,6 +24,7 @@ import { db, withDbTransaction } from '../shared/db';
 import { featureDisabledBody } from '../feature-flags/gate';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { defaultConnectionIdForConnector, upsertCredential, upsertOAuth2Credential } from './credentials';
+import { readableSync } from './readable-sync';
 import { rematerializeCatalogAfterCredentialUpdate, syncProjectConnectors } from './sync';
 import {
   type CrudResult,
@@ -233,7 +234,7 @@ export async function upsertConnectorInManifest(
   await options.beforeSync?.();
 
   const sync = await syncProjectConnectors(projectId, accountId, { onlySlugs: new Set([draft.slug]) });
-  return { ok: true, sync };
+  return { ok: true, sync: await readableSync(sync, projectId, async () => (await options.writer?.())?.actor) };
 }
 
 async function upsertConnectorInManifestWithRetry(

@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { projectsView } from '../workspaces/rows';
+import { readableSync } from './readable-sync';
 import { syncProjectConnectors, type SyncResult } from './sync';
 import { commitManifest, loadManifestForEdit } from '../projects/lib/triggers';
 import { manifestReadRefusal, rethrowConfigVolumeUnavailable, routeRefusalOf, type ConfigWriterRef } from '../projects/surface';
@@ -150,5 +151,5 @@ export async function mutateProjectConnectorManifest(
   const result = await mutateManifestWithRetry(row, operation, mutate, writer, savedVersion);
   if (!result.ok) return result;
   const sync = await syncProjectConnectors(projectId, accountId, onlySlug ? { onlySlugs: new Set([onlySlug]) } : {});
-  return { ok: true, sync };
+  return { ok: true, sync: await readableSync(sync, projectId, async () => (await writer?.())?.actor) };
 }

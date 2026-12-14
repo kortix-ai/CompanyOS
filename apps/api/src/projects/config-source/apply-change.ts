@@ -265,6 +265,7 @@ import { boundedIssues } from '../../openapi';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { grantNewlyHolds } from '../agents/automerge-grant';
 import { grantsOfManifestText, unreadManifestGrants } from '../agents/grants';
+import { agentFilePath } from '../agent-files';
 import { bytesOutsideSectionsChanged, ownFileAgents, requiredManifestActions } from '../change-request-policy';
 import {
   CONFIG_FILE_MAX_BYTES,
@@ -676,12 +677,12 @@ async function checkAt(
   const facts = principal ? { ...(await principal()), root } : null;
   const closed = facts ? closedPathRefusal(ownPathsOf(planned, sectionOnlyFiles(before, compiled, root, planned, atBase, opts.callerText ? facts : null)), facts) : null;
   if (closed) return { denied: closed, needsPerson: null, accessOnly: false, record: after.record, before, compiled };
-  // Check 1, with its folder check; with `path_access` on, each agent file declares its own agent only, and no key
-  // names workspace content as config (AD49).
+  // Check 1, with its folder check; with `path_access` on, each agent file declares its own agent only, no agent is
+  // declared anywhere else, and no key names workspace content as config (AD49).
   const pathRefusal =
     configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ??
     (await folderRefusal(planned, on)) ??
-    (principal ? (agentFileRefusal(planned, atBase, root) ?? (await contentDeclarationRefusal(before, compiled, planned, on))) : null);
+    (principal ? (agentFileRefusal(planned, atBase, root) ?? (await contentDeclarationRefusal(before, compiled, planned, on)) ?? misplacedAgentRefusal(before, compiled, root)) : null);
   // Checks 2 to 5, and the caller's `check`: what a person decides when the change is held.
   const other = (refused: ConfigChangeRefused | null): PersonRefusal | null => (refused ? { refused, access: false, holdable: false } : null);
   const otherRefusal = async (): Promise<PersonRefusal | null> =>
@@ -1790,6 +1791,33 @@ function agentFileRefusal(planned: PlannedChange, atBase: Map<string, FileState 
   for (const [path, text] of sides) {
     const issue = agentFileDeclarationIssue(treePath(path, root), text);
     if (issue) return refused(422, 'config_agent_file_invalid', `${issue} Nothing was saved.`, { paths: [path] });
+  }
+  return null;
+}
+
+/** The agents a side declares outside their own file, each with the file it is in. */
+function misplacedAgents(side: CompiledVersion, root: string): Map<string, string> {
+  const agents = parsedManifest(side)?.agents;
+  const names = agents && typeof agents === 'object' && !Array.isArray(agents) ? Object.keys(agents) : [];
+  const origins = side.manifest?.imports?.origins.agents ?? {};
+  const own = ownFileAgents(origins, root);
+  return new Map(names.filter((name) => !own.has(name)).map((name) => [name, Object.hasOwn(origins, name) ? origins[name]! : root]));
+}
+
+/**
+ * Flag on (AD14, AD67): 422 `config_agent_file_invalid` when the change
+ * declares an agent anywhere but in its own file (the root manifest, another
+ * imported file). Who reads, changes and deletes an agent is who has access
+ * to `/Agents/<name>.yaml`: a block elsewhere would take the level of a file
+ * it is not in. Turning the flag on moved every agent into its file
+ * (`splitAgentsForPathAccess`), so none is there before such a change; a
+ * config that holds one already is not refused for it.
+ */
+function misplacedAgentRefusal(before: CompiledVersion, after: CompiledVersion, root: string): ConfigChangeRefused | null {
+  const was = misplacedAgents(before, root);
+  for (const [name, file] of misplacedAgents(after, root)) {
+    if (was.get(name) === file) continue;
+    return refused(422, 'config_agent_file_invalid', `Agent "${name}" is declared in ${file}. Each agent has its own file: declare it in ${agentFilePath(root, name)}. Nothing was saved.`, { paths: [file] });
   }
   return null;
 }

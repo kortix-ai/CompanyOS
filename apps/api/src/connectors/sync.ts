@@ -98,13 +98,17 @@ import {
 import type { HttpRouteSpec, NormalizedAction } from './types';
 import { projectsView, updateProjectRows, updateProjectRowsReturning } from '../workspaces/rows';
 
-/** What a sync says of an agent's own rule set that does not apply, with `path_access` on. The workspace's config issues name the agent to who reads its file. */
-const OWN_SET_WITHHELD = "An agent's own rule set on this connector does not apply, and that agent is blocked on it. The workspace's config issues show which agent and why.";
-
 export interface SyncResult {
   synced: number;
-  errors: Array<{ slug: string; error: string }>;
+  /**
+   * `file`: the config file an entry that does not parse is in, for the
+   * answer to a person (`readableSync`, which leaves it out).
+   */
+  errors: Array<{ slug: string; error: string; file?: string }>;
 }
+
+/** A parse error of an entry, with its file (`path` is `<file>#<entry>`). */
+const entryError = (e: { slug: string; path: string; error: string }): SyncResult['errors'][number] => ({ slug: e.slug, error: e.error, file: e.path.replace(/#.*$/s, '') });
 
 export function shouldReuseConnectorCatalog(input: {
   force: boolean;
@@ -629,18 +633,18 @@ async function syncProjectConnectorsFenced(
     // A kortix.yaml edit that turns on a trigger the account has no model for
     // pauses it with the reason; one that brings a model resumes it.
     await gateTriggerSetup({ projectId, accountId, specs: triggers.specs });
-    errors.push(...triggers.errors.map((e) => ({ slug: e.slug, error: e.error })));
+    errors.push(...triggers.errors.map(entryError));
   }
   if (manifest) {
     const parsed = extractConnectors(manifest);
     declaredSpecs = parsed.specs;
-    errors.push(...parsed.errors.map((e) => ({ slug: e.slug, error: e.error })));
+    errors.push(...parsed.errors.map(entryError));
   }
   if (manifest && !opts.materializeOnly) {
     // Project-level policies + settings — separate scope, reconciled (cheap).
     const projectPoliciesParsed = extractProjectPolicies(manifest);
     for (const e of projectPoliciesParsed.errors) {
-      errors.push({ slug: '(policies)', error: e.error });
+      errors.push({ slug: '(policies)', error: e.error, file: manifest.path });
     }
     await reconcileProjectPolicies(projectId, projectPoliciesParsed, fence);
   }
@@ -660,9 +664,7 @@ async function syncProjectConnectorsFenced(
   // Each agent's own set, inline in its block (AD41), is stored beside the connector's sets as `@<agent>`.
   if (manifest) {
     const own = extractAgentOwnPolicySets(manifest);
-    // Whoever edits connectors reads this answer. With `path_access` on, that set is lines of a file they may not read.
-    const named = !resolveFeatureFlag(row.metadata, 'path_access');
-    errors.push(...own.errors.map((e) => ({ slug: e.slug, error: named ? e.error : OWN_SET_WITHHELD })));
+    errors.push(...own.errors.map(entryError));
     declaredSpecs = withAgentOwnPolicySets(declaredSpecs, own.sets);
   }
   const specs = [...declaredSpecs, ...channelSpecs, ...computerSpecs];

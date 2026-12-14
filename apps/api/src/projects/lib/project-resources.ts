@@ -18,6 +18,7 @@ import {
   CONFIG_TREE,
   type ConfigAccessFacts,
   configPrincipalKind,
+  fileReadRefusal,
   generalAccessOf,
   generalAccessOn,
   generalReadsEveryTop,
@@ -236,10 +237,7 @@ export async function filterConfigResourcesForUser(
     const hidden = await hiddenResourcesForRequest(ctx);
     if (!hidden) return config;
     const root = ctx.row.manifestPath ?? MANIFEST_FILENAME;
-    // A Kortix skill the workspace does not register is no file of it: no level hides it.
-    const registered = Object.keys((config.manifest?.skills as Record<string, unknown> | undefined) ?? {});
-    const kortix = kortixSkillsBesides(registered.map((name) => ({ name }))).map((s) => s.name);
-    const usableKortix = new Set(await filterAccessibleObjects(ctx.actor, ctx.projectId, 'skill', kortix));
+    const usableKortix = new Set(await filterAccessibleObjects(ctx.actor, ctx.projectId, 'skill', unregisteredKortixSkills(config)));
     const rootClosed = hidden.file(root);
     // Every key by name, no spread: a key added to the summary does not compile until it has its rule here.
     const seen: { [K in keyof Required<ProjectConfigSummary>]: ProjectConfigSummary[K] } = {
@@ -274,6 +272,12 @@ export async function filterConfigResourcesForUser(
     agents: (config.agents ?? []).filter((a) => okAgents.has(a.name)),
     skills: (config.skills ?? []).filter((s) => okSkills.has(skillId(s))),
   };
+}
+
+/** The Kortix skills the workspace does not register: no file of it, so no level hides one. */
+export function unregisteredKortixSkills(config: ProjectConfigSummary): string[] {
+  const registered = Object.keys((config.manifest?.skills as Record<string, unknown> | undefined) ?? {});
+  return kortixSkillsBesides(registered.map((name) => ({ name }))).map((s) => s.name);
 }
 
 /**
@@ -313,10 +317,10 @@ const IMPORT_ERROR_WITHHELD = 'An import of the manifest does not resolve. A wor
 function healthSeen(config: ProjectConfigSummary, root: string, hidden: ReadScope): ManifestHealth {
   const health = config.manifest_health;
   if (!health.path || health.issues.length === 0) return health;
-  const closedFile = closedAgentFile(root, hidden.agentConfig);
+  const closedFile = closedConfigFile(root, hidden);
   const own = validateManifest(config.manifest_raw ?? '').issues;
   const kept = health.issues.flatMap((issue) => {
-    if (issue.file) return closedFile(issue.file) || hidden.file(issue.file) ? [] : [issue];
+    if (issue.file) return closedFile(issue.file) ? [] : [issue];
     const [section, name] = issue.path.split('.');
     if (section === 'agents' && name && !hidden.agentConfig(name)) return [issue];
     // A syntax error's message ends with what the workspace runs until it is fixed.
@@ -324,6 +328,12 @@ function healthSeen(config: ProjectConfigSummary, root: string, hidden: ReadScop
     return issue.path === MANIFEST_IMPORTS_KEY ? [{ ...issue, message: IMPORT_ERROR_WITHHELD }] : [];
   });
   return manifestHealthOf(health.path, kept);
+}
+
+/** Whether `hidden` closes config file `path` to the caller: an agent's file by its agent, any other by its level. */
+function closedConfigFile(root: string, hidden: Pick<ReadScope, 'agentConfig' | 'file'>): (path: string) => boolean {
+  const closedAgent = closedAgentFile(root, hidden.agentConfig);
+  return (path) => closedAgent(path) || hidden.file(path);
 }
 
 /** The file of a command: its prompt file, or the manifest that holds it (`<manifest>#commands.<name>`, git/config.ts). */
@@ -956,8 +966,9 @@ export interface ReadScope extends HiddenResources {
   file: (path: string) => boolean;
   /**
    * An entry of the config's lists (a command, a tool) whose file is at level
-   * none, in a workspace that started closed (AD55). In one switched on later,
-   * people keep the names their role lists today (AD11, AD38).
+   * none. In a workspace switched on later, a caller whose role never read
+   * config files keeps the names it lists today (AD11, AD38); one whose role
+   * did is at none because a person took the access away, and loses them.
    */
   entry: (path: string) => boolean;
 }
@@ -989,7 +1000,7 @@ export async function hiddenResourcesForRequest(ctx: ResourceAccessContext): Pro
   const agent = (name: string) => !rules.agent.usable(name) && closed(agentFilePath(access.root, name));
   // Where the levels alone decide a read, what IAM lets the caller use is read by its level too, as in the Files tree.
   const file = levelsDecideReads(access, rules.need) ? scopeTest(() => false, { access, need: rules.need }) : () => false;
-  const entry = pathAccessStartedClosed(ctx.row.metadata) ? file : () => false;
+  const entry = pathAccessStartedClosed(ctx.row.metadata) || (await roleReadsFiles(ctx, access, rules.need)) ? file : () => false;
   return {
     agent,
     skill: (slug) => (rules.skill.usable(slug) ? entry(`skills/${slug}`) : closed(`skills/${slug}`)),
@@ -999,18 +1010,42 @@ export async function hiddenResourcesForRequest(ctx: ResourceAccessContext): Pro
   };
 }
 
+/** Whether the caller's role or grant reads config files (`project.file.read`), whatever their level: asked only where the levels decide the read. */
+async function roleReadsFiles(ctx: ResourceAccessContext, access: ConfigAccessFacts, need: ScopeNeed | undefined): Promise<boolean> {
+  if (!levelsDecideReads(access, need) || access.fileRead === false) return false;
+  return (await fileReadRefusal(ctx.actor, ctx.projectId)) === null;
+}
+
+/** What `actor` may not read of the config, for an answer that says something of it without reading a file ({@link unreadConfigOf}). */
+export interface UnreadConfig {
+  /** An agent whose file they do not read: what it is given stays out of the answer. */
+  agent: (name: string) => boolean;
+  /** A skill whose folder is hidden from them, by its slug. */
+  skill: (slug: string) => boolean;
+  /** A config file they do not read (the root manifest, an agent's file, an imported one). */
+  file: (path: string) => boolean;
+}
+
 /**
- * The agents whose configuration `actor` may not read in `projectId`, for a
- * view that shows what agents are given without reading a file (the connector
- * access views, the grant picker, the secrets list). `loaded`: the project row
- * the request holds. Null: nothing is hidden, with no query past the row while
- * `path_access` is off.
+ * What `actor` may not read of the config of `projectId`. `loaded`: the
+ * project row the request holds. Null: nothing is hidden, with no query past
+ * the row while `path_access` is off.
  */
-export async function unreadAgentConfigs(actor: Actor, projectId: string, loaded?: ResourceAccessContext['row']): Promise<((name: string) => boolean) | null> {
+export async function unreadConfigOf(actor: Actor, projectId: string, loaded?: ResourceAccessContext['row']): Promise<UnreadConfig | null> {
   const row = loaded ?? (await loadProjectRow(projectId));
   if (!row || !resolveFeatureFlag(row.metadata, 'path_access')) return null;
   const scope = await hiddenResourcesForRequest({ actor, projectId, row });
-  return scope && ((name) => !isMyKortixAgentName(name) && scope.agentConfig(name));
+  if (!scope) return null;
+  return {
+    agent: (name) => !isMyKortixAgentName(name) && scope.agentConfig(name),
+    skill: scope.skill,
+    file: closedConfigFile(row.manifestPath ?? MANIFEST_FILENAME, scope),
+  };
+}
+
+/** The agents of {@link unreadConfigOf} alone, for a view of what agents are given (the connector views, the secrets list). */
+export async function unreadAgentConfigs(actor: Actor, projectId: string, loaded?: ResourceAccessContext['row']): Promise<UnreadConfig['agent'] | null> {
+  return (await unreadConfigOf(actor, projectId, loaded))?.agent ?? null;
 }
 
 /**

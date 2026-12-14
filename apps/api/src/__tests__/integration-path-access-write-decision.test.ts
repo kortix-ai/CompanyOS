@@ -625,6 +625,22 @@ describe('security review 7a: with path_access on, an agent file declares exactl
     const owner = await call(w, 'POST', `/v1/projects/${w.projectId}/config/changes`, { base: fx.headOf(w), message: 'synthetic: flag off', files: [{ path: 'agents/odd.yaml', content: odd.replace('Declared in', 'Edited in') }], removes: [] });
     expect(owner.status).toBe(200);
   });
+
+  test("an agent declared anywhere but in its own file (the root, another imported file): 422, also for the owner; in its own file: saved; flag off: saved as today", async () => {
+    const w = await workspace();
+    const root = fx.fileAtHead(w, 'kortix.yaml')!;
+    const inRoot = [{ path: 'kortix.yaml', content: `${root.trimEnd()}\n${agentFile('inlined', 'Declared in the root.')}` }];
+    const head = fx.headOf(w);
+    const refused = await change(w, w.token, inRoot);
+    expect([refused.status, refused.body.code, refused.body.error]).toEqual([422, 'config_agent_file_invalid', 'Agent "inlined" is declared in kortix.yaml. Each agent has its own file: declare it in agents/inlined.yaml. Nothing was saved.']);
+    const imported = await change(w, w.token, [{ path: 'team.yaml', content: agentFile('teammate', 'Declared in a team file.') }, { path: 'kortix.yaml', content: root.replace('imports:\n', 'imports:\n  - team.yaml\n') }]);
+    expect([imported.status, imported.body.code]).toEqual([422, 'config_agent_file_invalid']);
+    expect(fx.headOf(w)).toBe(head);
+    expect((await change(w, w.token, [{ path: 'agents/inlined.yaml', content: agentFile('inlined', 'In its own file.') }])).status).toBe(200);
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true, change_request_automerge: true } } }).where(eq(projects.projectId, w.projectId));
+    const off = [{ path: 'kortix.yaml', content: `${root.trimEnd()}\n${agentFile('offside', 'Declared in the root.')}` }];
+    expect((await call(w, 'POST', `/v1/projects/${w.projectId}/config/changes`, { base: fx.headOf(w), message: 'synthetic: flag off', files: off, removes: [] })).status).toBe(200);
+  });
 });
 
 describe('security review 7b: a token scope refusal is never a suggestion', () => {

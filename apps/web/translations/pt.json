@@ -27140,13 +27140,9 @@
     "removePerson": "Remover {name}",
     "appLinkHint": "Abre no Kortix para quem tem acesso.",
     "import": {
-      "menu": "Importar…",
       "title": "Importar",
       "description": "Traga um documento, planilha ou apresentação do Google, ou um arquivo.",
       "linkLabel": "Link do Google",
-      "dropHint": "Solte um arquivo ou",
-      "chooseFile": "escolha um",
-      "formats": "PowerPoint, Word, Excel, CSV, Markdown, HTML, texto, ODT, RTF",
       "removeFile": "Remover arquivo",
       "action": "Importar",
       "downloading": "Baixando…",
@@ -27189,7 +27185,6 @@
           "hint": "Nada foi criado. Tente de novo."
         }
       },
-      "or": "ou",
       "becomes": {
         "doc": "Abre como documento editável",
         "sheet": "Abre como planilha editável",
@@ -27201,15 +27196,10 @@
         "sheet": "Google Sheets",
         "slides": "Google Slides"
       },
-      "computer": "Do seu computador",
-      "formatsShort": "PPTX, DOCX, XLSX, CSV e mais",
-      "back": "Voltar",
-      "fromGoogle": "Do Google",
       "pasteTitle": "Traga seu trabalho para o Kortix",
       "pasteHint": "Cole um link do Google Docs, Planilhas ou Apresentações, ou solte um arquivo aqui.",
       "pastePlaceholder": "Cole um link do Google",
       "browse": "Procurar",
-      "dropStage": "Solte um arquivo aqui",
       "steps": {
         "download": "Baixar do Google",
         "read": "Ler o arquivo",

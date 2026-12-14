@@ -27140,13 +27140,9 @@
     "removePerson": "Ukloni {name}",
     "appLinkHint": "Otvara se u Kortixu za osobe sa pristupom.",
     "import": {
-      "menu": "Uvezi…",
       "title": "Uvezi",
       "description": "Unesite Google dokument, tabelu, prezentaciju ili datoteku.",
       "linkLabel": "Google link",
-      "dropHint": "Prevucite datoteku ili",
-      "chooseFile": "izaberite je",
-      "formats": "PowerPoint, Word, Excel, CSV, Markdown, HTML, tekst, ODT, RTF",
       "removeFile": "Ukloni datoteku",
       "action": "Uvezi",
       "downloading": "Preuzimanje…",
@@ -27189,7 +27185,6 @@
           "hint": "Ništa nije napravljeno. Pokušajte ponovo."
         }
       },
-      "or": "ili",
       "becomes": {
         "doc": "Otvara se kao dokument za uređivanje",
         "sheet": "Otvara se kao tabela za uređivanje",
@@ -27201,15 +27196,10 @@
         "sheet": "Google Sheets",
         "slides": "Google Slides"
       },
-      "computer": "Sa vašeg računara",
-      "formatsShort": "PPTX, DOCX, XLSX, CSV i drugo",
-      "back": "Nazad",
-      "fromGoogle": "Iz Google-a",
       "pasteTitle": "Prenesite svoj rad u Kortix",
       "pasteHint": "Nalepite link za Google dokumente, tabele ili prezentacije ili prevucite datoteku ovde.",
       "pastePlaceholder": "Nalepite Google link",
       "browse": "Pregledaj",
-      "dropStage": "Prevucite datoteku ovde",
       "steps": {
         "download": "Preuzmi iz Google-a",
         "read": "Pročitaj datoteku",

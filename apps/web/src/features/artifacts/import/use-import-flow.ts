@@ -43,7 +43,8 @@ export function useImportFlow({
   const t = useTranslations('artifacts.import');
   const router = useRouter();
   const { create } = useArtifactMutations(projectId);
-  const fileInput = useRef<HTMLInputElement>(null);
+  // The hidden file input, held in state (not a ref) so the flow stays plain data in render.
+  const [fileInput, bindFileInput] = useState<HTMLInputElement | null>(null);
   const [link, setLinkState] = useState('');
   const [file, setFile] = useState<File | null>(initialFile);
   const [dragging, setDragging] = useState(false);
@@ -90,7 +91,7 @@ export function useImportFlow({
     if (next && !formatOfFile(next.name, next.type)) setFailure({ code: 'unsupported' });
   };
 
-  const openPicker = () => fileInput.current?.click();
+  const openPicker = () => fileInput?.click();
 
   const cancel = () => {
     run.current++;
@@ -140,15 +141,19 @@ export function useImportFlow({
 
   /** Drop handlers for any element that takes a file or a dragged link. */
   const dropTarget = {
+    // Each handler stops the event: the library page under the dialog has its own drop target.
     onDragOver: (e: DragEvent) => {
       e.preventDefault();
+      e.stopPropagation();
       if (!pending) setDragging(true);
     },
     onDragLeave: (e: DragEvent) => {
+      e.stopPropagation();
       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
     },
     onDrop: (e: DragEvent) => {
       e.preventDefault();
+      e.stopPropagation();
       setDragging(false);
       if (pending) return;
       const dropped = e.dataTransfer.files?.[0];
@@ -160,7 +165,7 @@ export function useImportFlow({
 
   return {
     t,
-    fileInput,
+    bindFileInput,
     link,
     setLink,
     file,

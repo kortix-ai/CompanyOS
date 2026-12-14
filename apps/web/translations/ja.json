@@ -27140,13 +27140,9 @@
     "removePerson": "{name} を削除",
     "appLinkHint": "アクセス権のあるユーザーは Kortix で開けます。",
     "import": {
-      "menu": "インポート…",
       "title": "インポート",
       "description": "Google ドキュメント、スプレッドシート、スライド、またはファイルを取り込みます。",
       "linkLabel": "Google のリンク",
-      "dropHint": "ファイルをドロップするか",
-      "chooseFile": "ファイルを選択",
-      "formats": "PowerPoint、Word、Excel、CSV、Markdown、HTML、テキスト、ODT、RTF",
       "removeFile": "ファイルを外す",
       "action": "インポート",
       "downloading": "ダウンロード中…",
@@ -27189,7 +27185,6 @@
           "hint": "何も作成されていません。もう一度お試しください。"
         }
       },
-      "or": "または",
       "becomes": {
         "doc": "編集できるドキュメントとして開きます",
         "sheet": "編集できるシートとして開きます",
@@ -27201,15 +27196,10 @@
         "sheet": "Google Sheets",
         "slides": "Google Slides"
       },
-      "computer": "コンピューターから",
-      "formatsShort": "PPTX、DOCX、XLSX、CSV など",
-      "back": "戻る",
-      "fromGoogle": "Google から",
       "pasteTitle": "作業を Kortix に取り込む",
       "pasteHint": "Google ドキュメント、スプレッドシート、スライドのリンクを貼り付けるか、ここにファイルをドロップします。",
       "pastePlaceholder": "Google のリンクを貼り付け",
       "browse": "参照",
-      "dropStage": "ここにファイルをドロップ",
       "steps": {
         "download": "Google からダウンロード",
         "read": "ファイルを読み込む",

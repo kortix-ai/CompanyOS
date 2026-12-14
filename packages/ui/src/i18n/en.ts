@@ -10307,13 +10307,9 @@ const catalog = {
     "removePerson": "Remove {name}",
     "appLinkHint": "Opens in Kortix for people with access.",
     "import": {
-      "menu": "Import…",
       "title": "Import",
       "description": "Bring in a Google Doc, Sheet or Slides deck, or a file.",
       "linkLabel": "Google link",
-      "dropHint": "Drop a file or",
-      "chooseFile": "choose one",
-      "formats": "PowerPoint, Word, Excel, CSV, Markdown, HTML, text, ODT, RTF",
       "removeFile": "Remove file",
       "action": "Import",
       "downloading": "Downloading…",
@@ -10356,7 +10352,6 @@ const catalog = {
           "hint": "Nothing was created. Try again."
         }
       },
-      "or": "or",
       "becomes": {
         "doc": "Opens as an editable doc",
         "sheet": "Opens as an editable sheet",
@@ -10368,15 +10363,10 @@ const catalog = {
         "sheet": "Google Sheets",
         "slides": "Google Slides"
       },
-      "computer": "From your computer",
-      "formatsShort": "PPTX, DOCX, XLSX, CSV and more",
-      "back": "Back",
-      "fromGoogle": "From Google",
       "pasteTitle": "Bring your work into Kortix",
       "pasteHint": "Paste a Google Docs, Sheets or Slides link, or drop a file anywhere here.",
       "pastePlaceholder": "Paste a Google link",
       "browse": "Browse",
-      "dropStage": "Drop a file here",
       "steps": {
         "download": "Download from Google",
         "read": "Read the file",

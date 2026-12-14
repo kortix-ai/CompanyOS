@@ -1239,7 +1239,8 @@ function runHtml(
     strike && strike !== 'noStrike' ? 'line-through' : '',
   ].filter(Boolean);
   if (decorations.length) css.push(`text-decoration:${decorations.join(' ')}`);
-  if (caps === 'all') css.push('text-transform:uppercase'); // audit:allow the imported text style (all caps), not UI
+  if (caps === 'all')
+    css.push('text-transform:uppercase'); // audit:allow the imported text style (all caps), not UI
   else if (caps === 'small') css.push('font-variant:small-caps');
   if (baseline) css.push(`vertical-align:${baseline > 0 ? 'super' : 'sub'}`, 'font-size:0.7em');
   if (spc) css.push(`letter-spacing:${round((spc / 100) * ctx.pxPerPt)}px`);

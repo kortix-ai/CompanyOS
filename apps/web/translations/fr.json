@@ -4272,14 +4272,6 @@
       "hr_recruiting": "RH et recrutement",
       "other": "Autre chose"
     },
-    "model": {
-      "title": "Connecter un modèle",
-      "description": "Les agents ont besoin d'un modèle pour fonctionner. Utilisez votre abonnement ChatGPT ou Claude, ou n'importe quel fournisseur avec votre propre clé.",
-      "ready": "{count, plural, one {# modèle prêt} other {# modèles prêts}}",
-      "addKey": "Ajouter une clé de fournisseur",
-      "readFailed": "La liste des modèles n'a pas pu être lue.",
-      "trialDescription": "Facultatif. Votre essai gratuit comprend des crédits pour les modèles Kortix. Connectez ChatGPT, Claude ou votre propre clé pour les utiliser à la place."
-    },
     "chat": {
       "title": "Ajoutez Kortix à {channel}",
       "description": "Mentionnez Kortix dans n'importe quel canal pour lui confier une tâche.",
@@ -10942,6 +10934,7 @@
       "billingRequired": "Votre forfait ou vos crédits ne permettent pas de téléverser pour le moment.",
       "budgetExceeded": "Trop de téléversements non envoyés. Les téléversements inutilisés expirent sous 24 heures.",
       "tooLarge": "Ce fichier dépasse 50 Mio.",
+      "fileType": "Ce fichier est un programme ou son contenu ne correspond pas à son nom.",
       "expired": "Ce téléversement a expiré. Supprimez-le, puis joignez de nouveau le fichier.",
       "checkConnection": "Vérifiez votre connexion, puis réessayez.",
       "driveFileUnavailable": "Impossible de joindre {name} depuis Drive. Le fichier a peut-être été déplacé, ou vous ne pouvez plus l’ouvrir.",
@@ -30715,7 +30708,8 @@
       "ai_assistant": "Assistant IA",
       "friend_or_colleague": "Ami ou collègue",
       "other": "Ailleurs"
-    }
+    },
+    "creating": "Création de votre espace de travail"
   },
   "connectorRulesDraft": {
     "unsaved": "Non enregistré",

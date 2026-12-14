@@ -13,6 +13,7 @@ import {
 import { callerKortixSessionId } from "../../middleware/caller-session";
 import { sessionAttachmentStore } from "../lib/session-attachments";
 import { isUuid } from '../../shared/validate';
+import { assertUploadType, UPLOAD_SNIFF_BYTES } from '../../shared/upload-type-policy';
 
 const path = "/{workspaceId}/sessions/{sessionId}/attachments";
 const params = z.object({
@@ -63,7 +64,7 @@ export function registerSessionAttachmentsRoutes(): void {
       },
       responses: {
         201: json(attachmentSchema, "Saved attachment"),
-        ...errors(400, 403, 404, 409, 413, 503),
+        ...errors(400, 403, 404, 409, 413, 415, 503),
       },
     }),
     async (c) => {
@@ -101,20 +102,26 @@ export function registerSessionAttachmentsRoutes(): void {
       if (file.size > MAX_SESSION_ATTACHMENT_BYTES)
         return c.json({ error: "Attachments must be 50 MiB or smaller." }, 413);
       const filename = file.name.trim() || "File";
-      const mime = (file.type || "application/octet-stream")
-        .split(";")[0]!
-        .trim()
-        .toLowerCase();
-      if (filename.length > 1024 || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime)) {
+      if (filename.length > 1024) {
         return c.json({ error: "Invalid attachment filename or MIME type" }, 400);
       }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      // The shared upload type policy: 415 for a program, a type off the
+      // allowlist, or bytes that contradict the name. The stored type is the
+      // one the policy accepted, never the client's Content-Type.
+      const { mime } = assertUploadType({
+        surface: 'session_attachment',
+        filename,
+        mime: file.type,
+        head: bytes.subarray(0, UPLOAD_SNIFF_BYTES),
+      });
       const scope = { projectId, sessionId, attachmentId };
       try {
         const saved = await sessionAttachmentStore().put({
           ...scope,
           filename,
           mime,
-          bytes: new Uint8Array(await file.arrayBuffer()),
+          bytes,
         });
         const current = await loadVisibleSession(
           loaded,

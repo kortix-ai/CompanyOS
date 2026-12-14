@@ -42,7 +42,8 @@ export {
 
 // A config volume at one version (consumed by config-releases: the release of a volume version).
 export { VOLUME_VERSION_ID } from './config-source/volume';
-export { findConfigVolume, isVersionNotInVolume, readConfigFileBytes, readConfigHead, readConfigTree } from './config-volume';
+// `whileIndexPending`: a read right after a commit, again while storage builds its file index.
+export { findConfigVolume, isVersionNotInVolume, readConfigFileBytes, readConfigHead, readConfigTree, whileIndexPending } from './config-volume';
 
 // Git-proxy public API (consumed by ../git-proxy).
 export {

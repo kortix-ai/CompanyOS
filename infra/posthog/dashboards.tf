@@ -1656,8 +1656,29 @@ locals {
           query = {
             kind = "DataTableNode"
             source = {
-              kind  = "HogQLQuery"
-              query = "SELECT answer, count() AS people, countIf(trial) AS started_trial, round(100 * countIf(trial) / count(), 1) AS pct FROM (SELECT person_id, argMaxIf(properties.answer, timestamp, event = 'signup_question_answered' AND properties.question = 'heard_from') AS answer, countIf(event = 'signup_question_answered' AND properties.question = 'heard_from') > 0 AS answered, countIf(event = 'subscription_activated') > 0 AS trial FROM events WHERE event IN ('signup_question_answered', 'subscription_activated') AND properties.environment = 'production' AND timestamp >= now() - INTERVAL 90 DAY GROUP BY person_id) WHERE answered GROUP BY answer ORDER BY people DESC"
+              kind    = "HogQLQuery"
+              filters = { filterTestAccounts = true, dateRange = local.last_90d }
+              query   = <<-SQL
+                SELECT
+                  answer,
+                  count() AS people,
+                  countIf(trial) AS started_trial,
+                  round(100 * started_trial / people, 1) AS pct
+                FROM (
+                  SELECT
+                    person_id,
+                    argMaxIf(toString(properties.answer), timestamp, event = 'signup_question_answered') AS answer,
+                    countIf(event = 'signup_question_answered') > 0 AS answered,
+                    countIf(event = 'subscription_activated') > 0 AS trial
+                  FROM events
+                  WHERE {filters}
+                    AND (event = 'subscription_activated' OR (event = 'signup_question_answered' AND properties.question = 'heard_from'))
+                  GROUP BY person_id
+                )
+                WHERE answered
+                GROUP BY answer
+                ORDER BY people DESC
+              SQL
             }
           }
         },

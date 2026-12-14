@@ -186,13 +186,15 @@ export function readUploadFiles(body: Record<string, unknown>): { ok: true; file
       return { ok: false, error: 'every file needs filename and content_base64', status: 400 };
     }
     bytes += Buffer.byteLength(contentBase64, 'base64');
-    // The shared upload type policy, before any Slack call.
-    const typed = checkUploadType({ surface: 'channel_post', filename, head: base64UploadHead(contentBase64) });
-    if (!typed.ok) return { ok: false, error: typed.message, status: 415, code: typed.code };
     files.push({ filename, contentBase64, ...(typeof entry.title === 'string' && entry.title ? { title: entry.title } : {}) });
   }
   if (bytes > MAX_UPLOAD_BYTES) {
     return { ok: false, error: `the files are larger than ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB in total`, status: 413 };
+  }
+  // The shared upload type policy, before any Slack call.
+  for (const { filename, contentBase64 } of files) {
+    const typed = checkUploadType({ surface: 'channel_post', filename, head: base64UploadHead(contentBase64) });
+    if (!typed.ok) return { ok: false, error: typed.message, status: 415, code: typed.code };
   }
   return { ok: true, files };
 }

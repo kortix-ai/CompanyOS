@@ -160,7 +160,9 @@ async function levelOpensGate(
 /**
  * Whether `actor` is a person whose stored access opens nothing at config path `path`: the save refuses their change of
  * it, whatever the config holds there (`closedPathRefusal`). A route asks it before an answer that tells whether the
- * path exists. False with `path_access` off, with no query.
+ * path exists. An agent session never gets that far: a path closes to an agent only in view mode, where every session is
+ * refused the repository first (`assertAgentSessionWorkspaceAllowsRepository`, M1). False with `path_access` off, with no
+ * query.
  */
 export async function closedToPerson(actor: Actor, row: ProjectRow, path: string): Promise<boolean> {
   if (!resolveFeatureFlag(row.metadata, 'path_access') || !actsAsPerson(actor)) return false;

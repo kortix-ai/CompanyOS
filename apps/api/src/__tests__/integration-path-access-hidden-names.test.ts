@@ -22,7 +22,8 @@
  *   text they send is refused, equal or not; a form that edits the section
  *   works as before.
  * - The forms that edit an agent or a skill answer a person its file is not
- *   shared with the same refusal, also for an edit that changes nothing.
+ *   shared with the same refusal, also for an edit that changes nothing. An
+ *   agent session gets no answer there: in view mode it has no repository.
  * - The connector views that name agents, and the refusal of a policy set's
  *   delete, leave out an agent whose file is not shared with the reader.
  * - A service account with `project.gitops.merge` does not merge an agent's
@@ -63,8 +64,8 @@ const FILES: Record<string, string> = {
 };
 const READS = ['project.read', 'project.file.read', 'project.gitops.read', 'project.agent.read', 'project.skill.read'];
 
-async function closedWorkspace() {
-  const w = await workspaceAt('unseeded', FILES);
+async function closedWorkspace(files: Record<string, string> = FILES) {
+  const w = await workspaceAt('unseeded', files);
   await seedPathAccess((await loadProjectRow(w.projectId))!, { general: 'none' });
   clearAuthorizeCaches();
   return w;
@@ -344,6 +345,25 @@ describe('the forms that edit an agent or a skill, for a person its file is not 
       await storeGrant(w, 'config', '/Skills/vault', { type: 'user', id: person.userId }, level);
       expect((await create('vault')).slice(0, 2)).toEqual([409, 'skill_exists']);
     }
+  });
+
+  test('a new skill or agent, by an agent session: refused before any name is read, taken or free', async () => {
+    const files = { ...FILES, 'agents/drafter.yaml': agentFile('drafter', LISTS.drafter!, 'Drafts things.') };
+    // Its list and its stored metadata both allow the repository: view mode alone refuses it (M1).
+    const sessionOn = async (w: Workspace) => (await fx.agentSession(w, w.owner, [...READS, 'project.agent.write', 'project.file.write', 'project.skill.write'], 'reader', { repository_access: true })).bearer;
+    const newSkill = (as: Workspace, name: string) => call(as, 'POST', `/v1/projects/${as.projectId}/skills`, { name, description: 'Synthetic.', body: 'Synthetic.' });
+    const w = await closedWorkspace(files);
+    const head = fx.headOf(w);
+    const as = await sessionOn(w);
+    const answers = [];
+    for (const name of ['vault', 'unknown']) answers.push(await newSkill(as, name));
+    for (const name of ['drafter', 'nobody']) answers.push(await call(as, 'PUT', `/v1/projects/${w.projectId}/agents/${name}/config`, { behavior: { description: 'Synthetic.' } }));
+    for (const r of answers) expect([r.status, r.body]).toEqual([403, answers[0]!.body]);
+    expect(answers[0]!.body.code).toBe('session_repository_access_denied');
+    expect(fx.headOf(w)).toBe(head);
+    // Flag off, the same session reaches the name check, as before.
+    const off = await newSkill(await sessionOn(await workspaceAt('off', files)), 'vault');
+    expect([off.status, off.body.code]).toEqual([409, 'skill_exists']);
   });
 });
 

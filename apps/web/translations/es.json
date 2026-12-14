@@ -27195,6 +27195,26 @@
         "sheet": "Se abre como hoja editable",
         "slides": "Se abre como presentación editable",
         "file": "Se abre como archivo para ver"
+      },
+      "apps": {
+        "doc": "Google Docs",
+        "sheet": "Google Sheets",
+        "slides": "Google Slides"
+      },
+      "computer": "Desde tu equipo",
+      "formatsShort": "PPTX, DOCX, XLSX, CSV y más",
+      "back": "Atrás",
+      "fromGoogle": "Desde Google",
+      "pasteTitle": "Trae tu trabajo a Kortix",
+      "pasteHint": "Pega un enlace de Documentos, Hojas de cálculo o Presentaciones de Google, o suelta un archivo aquí.",
+      "pastePlaceholder": "Pega un enlace de Google",
+      "browse": "Explorar",
+      "dropStage": "Suelta un archivo aquí",
+      "steps": {
+        "download": "Descargar de Google",
+        "read": "Leer el archivo",
+        "convert": "Convertir",
+        "save": "Guardar en Kortix"
       }
     }
   },

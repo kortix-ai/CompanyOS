@@ -27195,6 +27195,26 @@
         "sheet": "Otvara se kao tabela za uređivanje",
         "slides": "Otvara se kao prezentacija za uređivanje",
         "file": "Otvara se kao datoteka za pregled"
+      },
+      "apps": {
+        "doc": "Google Docs",
+        "sheet": "Google Sheets",
+        "slides": "Google Slides"
+      },
+      "computer": "Sa vašeg računara",
+      "formatsShort": "PPTX, DOCX, XLSX, CSV i drugo",
+      "back": "Nazad",
+      "fromGoogle": "Iz Google-a",
+      "pasteTitle": "Prenesite svoj rad u Kortix",
+      "pasteHint": "Nalepite link za Google dokumente, tabele ili prezentacije ili prevucite datoteku ovde.",
+      "pastePlaceholder": "Nalepite Google link",
+      "browse": "Pregledaj",
+      "dropStage": "Prevucite datoteku ovde",
+      "steps": {
+        "download": "Preuzmi iz Google-a",
+        "read": "Pročitaj datoteku",
+        "convert": "Pretvori",
+        "save": "Sačuvaj u Kortix"
       }
     }
   },

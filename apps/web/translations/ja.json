@@ -27195,6 +27195,26 @@
         "sheet": "編集できるシートとして開きます",
         "slides": "編集できるスライドとして開きます",
         "file": "閲覧用のファイルとして開きます"
+      },
+      "apps": {
+        "doc": "Google Docs",
+        "sheet": "Google Sheets",
+        "slides": "Google Slides"
+      },
+      "computer": "コンピューターから",
+      "formatsShort": "PPTX、DOCX、XLSX、CSV など",
+      "back": "戻る",
+      "fromGoogle": "Google から",
+      "pasteTitle": "作業を Kortix に取り込む",
+      "pasteHint": "Google ドキュメント、スプレッドシート、スライドのリンクを貼り付けるか、ここにファイルをドロップします。",
+      "pastePlaceholder": "Google のリンクを貼り付け",
+      "browse": "参照",
+      "dropStage": "ここにファイルをドロップ",
+      "steps": {
+        "download": "Google からダウンロード",
+        "read": "ファイルを読み込む",
+        "convert": "変換",
+        "save": "Kortix に保存"
       }
     }
   },

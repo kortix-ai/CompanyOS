@@ -27195,6 +27195,26 @@
         "sheet": "将作为可编辑表格打开",
         "slides": "将作为可编辑演示文稿打开",
         "file": "将作为可查看的文件打开"
+      },
+      "apps": {
+        "doc": "Google Docs",
+        "sheet": "Google Sheets",
+        "slides": "Google Slides"
+      },
+      "computer": "从你的电脑",
+      "formatsShort": "PPTX、DOCX、XLSX、CSV 等",
+      "back": "返回",
+      "fromGoogle": "来自 Google",
+      "pasteTitle": "把你的工作带进 Kortix",
+      "pasteHint": "粘贴 Google 文档、表格或幻灯片链接，或将文件拖放到这里。",
+      "pastePlaceholder": "粘贴 Google 链接",
+      "browse": "浏览",
+      "dropStage": "将文件拖放到这里",
+      "steps": {
+        "download": "从 Google 下载",
+        "read": "读取文件",
+        "convert": "转换",
+        "save": "保存到 Kortix"
       }
     }
   },

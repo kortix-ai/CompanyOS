@@ -27195,6 +27195,26 @@
         "sheet": "Wird eine bearbeitbare Tabelle",
         "slides": "Wird eine bearbeitbare Präsentation",
         "file": "Wird eine Datei zum Ansehen"
+      },
+      "apps": {
+        "doc": "Google Docs",
+        "sheet": "Google Sheets",
+        "slides": "Google Slides"
+      },
+      "computer": "Von deinem Computer",
+      "formatsShort": "PPTX, DOCX, XLSX, CSV und mehr",
+      "back": "Zurück",
+      "fromGoogle": "Aus Google",
+      "pasteTitle": "Bring deine Arbeit zu Kortix",
+      "pasteHint": "Füge einen Link zu Google Docs, Tabellen oder Präsentationen ein oder lege hier eine Datei ab.",
+      "pastePlaceholder": "Google-Link einfügen",
+      "browse": "Durchsuchen",
+      "dropStage": "Datei hier ablegen",
+      "steps": {
+        "download": "Aus Google laden",
+        "read": "Datei lesen",
+        "convert": "Umwandeln",
+        "save": "In Kortix speichern"
       }
     }
   },

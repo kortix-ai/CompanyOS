@@ -27185,17 +27185,6 @@
           "hint": "何も作成されていません。もう一度お試しください。"
         }
       },
-      "becomes": {
-        "doc": "編集できるドキュメントとして開きます",
-        "sheet": "編集できるシートとして開きます",
-        "slides": "編集できるスライドとして開きます",
-        "file": "閲覧用のファイルとして開きます"
-      },
-      "apps": {
-        "doc": "Google Docs",
-        "sheet": "Google Sheets",
-        "slides": "Google Slides"
-      },
       "pasteTitle": "作業を Kortix に取り込む",
       "pasteHint": "Google ドキュメント、スプレッドシート、スライドのリンクを貼り付けるか、ここにファイルをドロップします。",
       "pastePlaceholder": "Google のリンクを貼り付け",

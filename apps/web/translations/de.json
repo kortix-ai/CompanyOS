@@ -27185,17 +27185,6 @@
           "hint": "Es wurde nichts erstellt. Versuche es erneut."
         }
       },
-      "becomes": {
-        "doc": "Wird ein bearbeitbares Dokument",
-        "sheet": "Wird eine bearbeitbare Tabelle",
-        "slides": "Wird eine bearbeitbare Präsentation",
-        "file": "Wird eine Datei zum Ansehen"
-      },
-      "apps": {
-        "doc": "Google Docs",
-        "sheet": "Google Sheets",
-        "slides": "Google Slides"
-      },
       "pasteTitle": "Bring deine Arbeit zu Kortix",
       "pasteHint": "Füge einen Link zu Google Docs, Tabellen oder Präsentationen ein oder lege hier eine Datei ab.",
       "pastePlaceholder": "Google-Link einfügen",

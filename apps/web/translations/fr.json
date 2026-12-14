@@ -27185,17 +27185,6 @@
           "hint": "Rien n’a été créé. Réessayez."
         }
       },
-      "becomes": {
-        "doc": "S’ouvre en document modifiable",
-        "sheet": "S’ouvre en feuille modifiable",
-        "slides": "S’ouvre en présentation modifiable",
-        "file": "S’ouvre en fichier à consulter"
-      },
-      "apps": {
-        "doc": "Google Docs",
-        "sheet": "Google Sheets",
-        "slides": "Google Slides"
-      },
       "pasteTitle": "Importez votre travail dans Kortix",
       "pasteHint": "Collez un lien Google Docs, Sheets ou Slides, ou déposez un fichier ici.",
       "pastePlaceholder": "Collez un lien Google",

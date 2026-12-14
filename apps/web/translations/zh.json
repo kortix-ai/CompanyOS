@@ -27185,17 +27185,6 @@
           "hint": "未创建任何内容。请重试。"
         }
       },
-      "becomes": {
-        "doc": "将作为可编辑文档打开",
-        "sheet": "将作为可编辑表格打开",
-        "slides": "将作为可编辑演示文稿打开",
-        "file": "将作为可查看的文件打开"
-      },
-      "apps": {
-        "doc": "Google Docs",
-        "sheet": "Google Sheets",
-        "slides": "Google Slides"
-      },
       "pasteTitle": "把你的工作带进 Kortix",
       "pasteHint": "粘贴 Google 文档、表格或幻灯片链接，或将文件拖放到这里。",
       "pastePlaceholder": "粘贴 Google 链接",

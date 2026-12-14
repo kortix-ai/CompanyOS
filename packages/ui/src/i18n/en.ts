@@ -10352,17 +10352,6 @@ const catalog = {
           "hint": "Nothing was created. Try again."
         }
       },
-      "becomes": {
-        "doc": "Opens as an editable doc",
-        "sheet": "Opens as an editable sheet",
-        "slides": "Opens as an editable deck",
-        "file": "Opens as a file you can view"
-      },
-      "apps": {
-        "doc": "Google Docs",
-        "sheet": "Google Sheets",
-        "slides": "Google Slides"
-      },
       "pasteTitle": "Bring your work into Kortix",
       "pasteHint": "Paste a Google Docs, Sheets or Slides link, or drop a file anywhere here.",
       "pastePlaceholder": "Paste a Google link",

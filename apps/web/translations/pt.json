@@ -27185,17 +27185,6 @@
           "hint": "Nada foi criado. Tente de novo."
         }
       },
-      "becomes": {
-        "doc": "Abre como documento editável",
-        "sheet": "Abre como planilha editável",
-        "slides": "Abre como apresentação editável",
-        "file": "Abre como arquivo para visualizar"
-      },
-      "apps": {
-        "doc": "Google Docs",
-        "sheet": "Google Sheets",
-        "slides": "Google Slides"
-      },
       "pasteTitle": "Traga seu trabalho para o Kortix",
       "pasteHint": "Cole um link do Google Docs, Planilhas ou Apresentações, ou solte um arquivo aqui.",
       "pastePlaceholder": "Cole um link do Google",

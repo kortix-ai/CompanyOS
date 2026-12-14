@@ -384,6 +384,8 @@ export function AgentEditor({
   const drivesOn = useFeatureFlag(projectId, 'drives').enabled;
   const spacesOn = useSpacesEnabled(projectId);
   const programAgentsOn = useFeatureFlag(projectId, 'program_agents').enabled;
+  // With `kortix_bot` on every agent is a Bot: the editor says Bot, not agent.
+  const botWords = useFeatureFlag(projectId, 'kortix_bot').enabled;
   const capabilities = useAvailableCapabilities(projectId);
   const canManageMembers = useCanManageMembers(projectId);
   const counts = useAgentUseCounts(projectId, agent.name, config);
@@ -546,14 +548,18 @@ export function AgentEditor({
   };
 
   const metaLine = [
-    bot ? (bot.personal && bot.visibility !== 'workspace' ? t('general.personal') : t('general.team')) : null,
+    bot
+      ? bot.personal && bot.visibility !== 'workspace'
+        ? t(botWords ? 'general.botPersonal' : 'general.personal')
+        : t(botWords ? 'general.botTeam' : 'general.team')
+      : null,
     bot?.personal ? t('general.ownedByYou') : null,
     isPrimaryAgent(draft.behavior ?? {})
       ? counts.peopleCount !== undefined && bot?.visibility !== 'workspace'
         ? t('general.inSidebarFor', { count: counts.peopleCount })
         : t('general.inSidebar')
       : null,
-    config.default_agent === agent.name ? t('general.defaultAgent') : null,
+    config.default_agent === agent.name ? t(botWords ? 'general.botDefault' : 'general.defaultAgent') : null,
     draft.enabled === false ? t('general.off') : null,
   ]
     .filter(Boolean)
@@ -853,6 +859,7 @@ export function AgentEditor({
       label={rowLabel}
       hrefOf={(row) => agentEditorHref(pathname, row)}
       onSelect={host === 'dialog' ? (row) => go(row) : undefined}
+      botWords={botWords}
       heading={
         host === 'dialog' ? (
           <div className="flex h-8 min-w-0 items-center gap-2 px-2.5">
@@ -952,6 +959,7 @@ function AgentEditorNav({
   hrefOf,
   onSelect,
   heading,
+  botWords = false,
 }: {
   host: AgentEditorHost;
   rows: readonly AgentEditorRow[];
@@ -962,8 +970,12 @@ function AgentEditorNav({
   hrefOf: (row: AgentEditorRow) => string;
   onSelect?: (row: AgentEditorRow) => void;
   heading?: ReactNode;
+  /** `kortix_bot` is on: the nav says Bot, not agent. */
+  botWords?: boolean;
 }) {
   const t = useTranslations('agentSettings.nav');
+  const groupLabel = (key: string) => (botWords && key === 'agent' ? t('groups.bot') : t(`groups.${key}`));
+  const navLabel = botWords ? t('botLabel') : t('label');
   const tTabs = useTranslations('agentEditor.tabs');
   const inPage = useInPageNavigate();
   const groups = AGENT_EDITOR_GROUPS.map((group) => ({
@@ -1023,7 +1035,7 @@ function AgentEditorNav({
 
   return (
     <>
-      <nav aria-label={t('label')} className="shrink-0 border-b md:hidden">
+      <nav aria-label={navLabel} className="shrink-0 border-b md:hidden">
         {heading ? <div className="px-2 pt-3">{heading}</div> : null}
         <FadedScrollArea orientation="horizontal" fadeColor="from-background">
           <div className="flex w-max items-center gap-1 px-2 py-2">{groups.flatMap((group) => group.rows.map((row) => item(row, true)))}</div>
@@ -1034,14 +1046,14 @@ function AgentEditorNav({
         style={host === 'page' ? { width: SETTINGS_SIDEBAR_WIDTH_PX } : undefined}
       >
         <nav
-          aria-label={t('label')}
+          aria-label={navLabel}
           className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pt-3 pb-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {heading}
           {groups.map((group) => (
-            <div key={group.key} role="group" aria-label={t(`groups.${group.key}`)}>
+            <div key={group.key} role="group" aria-label={groupLabel(group.key)}>
               {(
-                <div className="text-muted-foreground flex h-7 items-center px-2.5 text-xs font-medium">{t(`groups.${group.key}`)}</div>
+                <div className="text-muted-foreground flex h-7 items-center px-2.5 text-xs font-medium">{groupLabel(group.key)}</div>
               )}
               <div className="flex flex-col gap-px">{group.rows.map((row) => item(row, false))}</div>
             </div>

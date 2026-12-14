@@ -2171,10 +2171,10 @@ export function SessionChat({
   // resolved), and the row's fall is the last change a pull makes above the
   // reader. The release runs in that commit's layout effect, before paint. A
   // new pull, a session switch and unmount end the hold too.
-  const releaseOlderAnchorRef = useRef<(() => void) | null>(null);
+  const olderAnchorRef = useRef<ReturnType<typeof holdTurnScrollAnchor> | null>(null);
   const releaseOlderAnchor = useCallback(() => {
-    releaseOlderAnchorRef.current?.();
-    releaseOlderAnchorRef.current = null;
+    olderAnchorRef.current?.release();
+    olderAnchorRef.current = null;
   }, []);
   useLayoutEffect(() => {
     if (!showOlderLoading) releaseOlderAnchor();
@@ -2184,9 +2184,9 @@ export function SessionChat({
     const node = scrollRef.current;
     const content = contentRef.current;
     releaseOlderAnchor();
-    const release =
+    const hold =
       node && content ? holdTurnScrollAnchor(node, content, captureTurnScrollAnchor(node)) : null;
-    releaseOlderAnchorRef.current = release;
+    olderAnchorRef.current = hold;
     try {
       await loadOlder();
       setOlderPullFailed(false);
@@ -2197,7 +2197,7 @@ export function SessionChat({
     // A pull that settled before its row ever rendered has no fall to end the
     // hold: end it once the page has had ample time to land.
     window.setTimeout(() => {
-      if (releaseOlderAnchorRef.current === release) releaseOlderAnchor();
+      if (olderAnchorRef.current === hold) releaseOlderAnchor();
     }, 2 * OLDER_LOADING_MIN_MS);
   }, [loadOlder, scrollRef, contentRef, releaseOlderAnchor]);
   // The side panel loads the rest of the session's history through this same anchored pull
@@ -2612,6 +2612,12 @@ export function SessionChat({
       turn.assistant.every((reply) => failurePredatesModelChange(reply.completed_at, modelErrorReset.atMs))
       ? { ...turn, error: null } : turn);
   }, [freshSendTurnId, turnThread, turnOptions, projectedTurns, modelErrorReset, sessionId]);
+  // A panel pull can already be in flight when the reader scrolls. Correct
+  // the prepend in its commit, before any resize observer measures the new
+  // list. The hold still watches subsequent changes in row height.
+  useLayoutEffect(() => {
+    if (turns.length) olderAnchorRef.current?.apply();
+  }, [turns.length]);
   // P5.6: a switch `harness.history` records, drawn before the turn it lands on.
   const harnessSwitches = useMemo(
     () => sessionLogHarnessSwitches(sessionRecord?.harness?.history, turns),

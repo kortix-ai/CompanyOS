@@ -143,8 +143,11 @@ export function useSessionLogThread(
     const log = state.sessionLogs[session.sessionId];
     if (!log) return undefined;
     const thread = selectSessionLogThread(log, threadId);
+    // Without local rows, selectSessionRows would convert the entire log to v1
+    // just for the merge to discard every converted row as already held.
+    if (!thread || !state.messages[thread.thread_id]?.length) return thread;
     // The v1 rows the log lacks (an optimistic send) show until the log's put replaces them.
-    return thread && sessionLogThreadWithV1Rows(log, thread, selectSessionRows(state, thread.thread_id), (id) => state.optimisticEchoOf(thread.thread_id, id));
+    return sessionLogThreadWithV1Rows(log, thread, selectSessionRows(state, thread.thread_id), (id) => state.optimisticEchoOf(thread.thread_id, id));
   };
   // Unpaced: a plain store subscription. Paced: the selector is constant, and the paced
   // value delivers the thread on its own schedule, as `useSessionMessages` paces the v1 rows.

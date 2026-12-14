@@ -74,6 +74,33 @@ test('a converted alias never shows an orphan legacy fragment', () => {
   ]);
 });
 
+test('an equal complete snapshot restores a delta-only legacy part without another store event', () => {
+  seed();
+  const root = fixture.threads[0];
+  if (!root) throw new Error('missing root');
+  const sessionID = root.thread_id;
+  const messageID = 'snapshot-reply';
+  const partID = 'snapshot-text';
+  const store = useSyncStore.getState();
+  store.upsertMessage(sessionID, {
+    id: messageID, sessionID, role: 'assistant', time: { created: 2_000_000_000_001 },
+    agent: 'build', mode: 'build', modelID: 'm', providerID: 'p', path: { cwd: '/', root: '/' },
+    cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+  });
+  mount();
+  act(() => store.applyEvent({
+    id: 'snapshot-delta', type: 'message.part.delta',
+    properties: { sessionID, messageID, partID, field: 'text', delta: 'complete text' },
+  }));
+  const reply = () => shown?.messages.find((message) => message.message_id === messageID);
+  expect(reply()).toBeUndefined();
+  act(() => store.applyEvent({
+    id: 'snapshot-full', type: 'message.part.updated',
+    properties: { sessionID, time: 0, part: { id: partID, sessionID, messageID, type: 'text', text: 'complete text' } },
+  }));
+  expect(reply()?.blocks).toContainEqual({ id: partID, type: 'text', text: 'complete text' });
+});
+
 test('does not join legacy rows owned by a different session', () => {
   seed();
   const root = fixture.threads[0];

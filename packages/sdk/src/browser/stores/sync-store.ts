@@ -1587,8 +1587,8 @@ export const useSyncStore = create<SyncState>()((set, get) => ({
 						return { parts: { ...s.parts, [messageID]: next } };
 					}
 				}
-				if (!bridgeCleared && sameValue(prev, part)) {
-					if (partSessionID) sessionScratch.get(partSessionID)?.fragments.delete(part.id);
+				// Clearing a fragment changes what the transcript can render, even when the bytes match.
+				if (!bridgeCleared && !sessionScratch.get(partSessionID)?.fragments.has(part.id) && sameValue(prev, part)) {
 					if (partSessionID && isTextLikePart(part)) {
 						setDeltaOffset(partSessionID, `${messageID}:${part.id}:text`, part.text.length);
 					}

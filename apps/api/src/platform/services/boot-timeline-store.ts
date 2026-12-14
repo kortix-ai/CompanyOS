@@ -1,11 +1,10 @@
-import { providerEvents } from '@kortix/db';
-import { db } from '../../shared/db';
 import { logger } from '../../lib/logger';
+import { recordProviderEvent } from './provider-events';
 
 export type BootTimelineMark = { label: string; atMs: number };
 
 export type BootTimelineInput = {
-  /** Sandbox provider the session booted on ('daytona' | 'platinum' | ...) —
+  /** Sandbox provider the session booted on ('platinum'; old rows may say 'daytona') —
    *  resolved by the caller (routes/boot-timeline.ts) from session_sandboxes,
    *  since the in-guest daemon posting this doesn't know its own provider. */
   provider: string;
@@ -40,16 +39,13 @@ export function recordBootTimeline(input: BootTimelineInput): void {
     boot_ms: totalMs,
     marks: Object.fromEntries(input.timeline.map((m) => [m.label, m.atMs])),
   });
-  void db
-    .insert(providerEvents)
-    .values({
-      provider: input.provider,
-      kind: 'boot',
-      outcome: 'ok',
-      totalMs,
-      marks: input.timeline,
-      sessionId: input.sessionId,
-      accountId: input.accountId ?? null,
-    })
-    .catch((err) => console.warn('[boot-timeline-store] insert failed (ignored):', err?.message ?? err));
+  recordProviderEvent({
+    provider: input.provider,
+    kind: 'boot',
+    outcome: 'ok',
+    totalMs,
+    marks: input.timeline,
+    sessionId: input.sessionId,
+    accountId: input.accountId ?? null,
+  });
 }

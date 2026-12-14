@@ -1,4 +1,7 @@
+'use client';
+
 import Link from '@/components/site-link';
+import { TopicTabs } from '@/features/marketing/kit/topic-tabs';
 
 import { useTranslations } from '@/i18n/use-translations';
 
@@ -6,7 +9,7 @@ import { ArrowRightIcon, CheckIcon, XIcon } from '@phosphor-icons/react/dist/ssr
 import type { ReactNode } from 'react';
 
 import { localizeMarketingContent as localizeModel, type TopicId } from './model';
-import { Terminal, Window } from './parts';
+import { Terminal, Window } from '@/features/marketing/kit/window';
 
 /*
  * One focused visual per topic tab. Each fits the tab's panel at 390 px: one
@@ -14,7 +17,7 @@ import { Terminal, Window } from './parts';
  */
 
 const caption = 'text-muted-foreground font-mono text-xs tracking-wide uppercase';
-const card = 'bg-background flex flex-col divide-y rounded-lg border';
+const card = 'bg-background flex flex-col divide-y rounded-xl border';
 
 /** Mono name on the left, plain note on the right; stacks below sm. */
 function Row({ k, v }: { k: string; v: string }) {
@@ -101,7 +104,7 @@ function EnterprisePanel() {
   return (
     <div className="flex flex-col gap-6">
       <Window title={tMarketing('texte6a39a255b29')}>
-        <Terminal lines={enterpriseLines} className="p-4" />
+        <Terminal lines={enterpriseLines} className="p-4" wrap />
       </Window>
       <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {enterpriseFeatures.map((item) => (
@@ -113,7 +116,7 @@ function EnterprisePanel() {
       </ul>
       <Link
         href="/enterprise"
-        className="text-foreground outline-ring flex w-fit items-center gap-1.5 rounded-sm text-sm font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+        className="text-foreground outline-ring flex w-fit items-center gap-1.5 rounded-md text-sm font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
       >
         {tMarketing('textd562671b412d')}
         <ArrowRightIcon className="size-4" aria-hidden />
@@ -150,10 +153,25 @@ export const TOPIC_PANELS: Record<TopicId, () => ReactNode> = {
     const { updateLines } = localizeModel(tMarketing);
     return (
       <Window title={tMarketing('texte6a39a255b29')}>
-        <Terminal lines={updateLines} className="p-4" />
+        <Terminal lines={updateLines} className="p-4" wrap />
       </Window>
     );
   },
   enterprise: () => <EnterprisePanel />,
   needs: () => <NeedsPanel />,
 };
+
+/** The how-it-works tabs, one per topic. */
+export function SelfHostedTopics() {
+  const tMarketing = useTranslations('hardcodedUi.i18nComplete');
+  const { topics } = localizeModel(tMarketing);
+
+  return (
+    <TopicTabs
+      topics={topics}
+      panels={TOPIC_PANELS}
+      label={tMarketing('textf4ab7bdc99b2')}
+      idPrefix="selfhost"
+    />
+  );
+}

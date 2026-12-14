@@ -1,10 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { runtimeSupports } from '@kortix/sdk';
 
-import {
-  LEGACY_PALETTE_HIDDEN,
-  paletteRowPermitted,
-} from '@/features/workspace/command-palette-visibility';
+import { paletteRowPermitted } from '@/features/workspace/command-palette-visibility';
 import { menuRegistry } from '@/lib/menu-registry';
 
 describe('session maintenance command palette actions', () => {
@@ -14,7 +11,6 @@ describe('session maintenance command palette actions', () => {
 
       expect(item?.showIn).toContain('commandPalette');
       expect(item?.requiresSession).toBe(true);
-      expect(LEGACY_PALETTE_HIDDEN.has(id)).toBe(false);
     }
   });
 });
@@ -42,22 +38,22 @@ describe('paletteRowPermitted', () => {
   const byId = (id: string) => menuRegistry.find((entry) => entry.id === id)!;
   const member = {
     accountSections: { members: true, transactions: true, 'access-projects': true, help: true },
-    rows: { 'proj-customize': false, 'proj-files': false, 'proj-apps': false, 'proj-invite': false },
+    rows: { 'proj-customize': false, 'proj-files': false, 'proj-apps': false, 'proj-members': false },
   };
 
   test('a plain member sees no account section they cannot open', () => {
     const accountRows = menuRegistry.filter((e) => e.kind === 'account' && e.accountTab);
     expect(accountRows.length).toBeGreaterThan(0);
     const offered = accountRows.filter((e) => paletteRowPermitted(e, member)).map((e) => e.accountTab);
-    expect(offered.sort()).toEqual(['access-projects', 'help', 'members', 'transactions']);
+    expect(offered.sort()).toEqual(['access-projects', 'help', 'transactions']);
   });
 
   test('project rows follow the sidebar verdicts, and ungated rows stay', () => {
-    for (const id of ['proj-customize', 'proj-files', 'proj-apps', 'proj-invite']) {
+    for (const id of ['proj-customize', 'proj-files', 'proj-apps', 'proj-members']) {
       expect(paletteRowPermitted(byId(id), member)).toBe(false);
       expect(paletteRowPermitted(byId(id), { ...member, rows: { [id]: true } })).toBe(true);
     }
     expect(paletteRowPermitted(byId('proj-sessions'), member)).toBe(true);
-    expect(paletteRowPermitted(byId('nav-accounts'), member)).toBe(true);
+    expect(paletteRowPermitted(byId('nav-workspace-settings'), member)).toBe(true);
   });
 });

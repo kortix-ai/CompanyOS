@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
@@ -18,6 +19,7 @@ import {
   writeOfficialSupabaseDockerAssets,
   writeSupabaseVendorAssets,
 } from '../compose-assets.ts';
+import { servicesForKeys } from '../secrets-registry.ts';
 
 describe('Kortix Capture store', () => {
   type Rendered = { services: Record<string, { image?: string; ports?: string[]; environment?: Record<string, string>; depends_on?: Record<string, { condition?: string }>; volumes?: string[]; mem_limit?: string }>; volumes: Record<string, unknown> };
@@ -86,6 +88,90 @@ describe('Kortix Capture store', () => {
     // The surrounding site blocks survive byte-adjacent.
     expect(caddyfile).toContain('@llm path /v1/llm*');
     expect(caddyfile).toContain('header Strict-Transport-Security "max-age=2592000"');
+  });
+});
+
+describe('project snapshots in the bundled store', () => {
+  type Rendered = { services: Record<string, { environment?: Record<string, string> }> };
+  const apiEnv = (options = {}) => (parse(renderFullDockerCompose('kortix-test', options)) as Rendered).services['kortix-api']!.environment!;
+
+  test('the API keeps snapshots in their own bucket of the bundled MinIO, creates it, and prefers them over Git', () => {
+    expect(apiEnv()).toMatchObject({
+      // An operator rolls back with KORTIX_PROJECT_SNAPSHOT_MODE=git in .env.
+      KORTIX_PROJECT_SNAPSHOT_MODE: '${KORTIX_PROJECT_SNAPSHOT_MODE:-prefer-s3}',
+      KORTIX_PROJECT_SNAPSHOT_S3_BUCKET: 'kortix-project-snapshots',
+      KORTIX_PROJECT_SNAPSHOT_S3_ENDPOINT: 'http://capture-store:9000',
+      // A sandbox downloads its presigned URL on the origin it calls the API on.
+      KORTIX_PROJECT_SNAPSHOT_S3_PUBLIC_ENDPOINT: '${KORTIX_URL}',
+      KORTIX_PROJECT_SNAPSHOT_S3_FORCE_PATH_STYLE: 'true',
+      KORTIX_PROJECT_SNAPSHOT_S3_CREATE_BUCKET: 'true',
+      KORTIX_PROJECT_SNAPSHOT_S3_ACCESS_KEY_ID: '${CAPTURE_STORE_ROOT_USER}',
+      KORTIX_PROJECT_SNAPSHOT_S3_SECRET_ACCESS_KEY: '${CAPTURE_STORE_ROOT_PASSWORD}',
+    });
+    expect(apiEnv().KORTIX_PROJECT_SNAPSHOT_S3_BUCKET).not.toBe(apiEnv().KORTIX_CAPTURE_S3_BUCKET);
+  });
+
+  test('without a domain the API forwards the snapshot prefix; with a domain Caddy does, and the API does not', () => {
+    expect(apiEnv().KORTIX_PROJECT_SNAPSHOT_S3_PROXY_TARGET).toBe('http://capture-store:9000');
+    expect(apiEnv({ tunnelConfigured: true }).KORTIX_PROJECT_SNAPSHOT_S3_PROXY_TARGET).toBe('http://capture-store:9000');
+    expect(apiEnv({ domainConfigured: true })).not.toHaveProperty('KORTIX_PROJECT_SNAPSHOT_S3_PROXY_TARGET');
+    expect(renderCaddyfile()).toContain('@snapshots path /kortix-project-snapshots /kortix-project-snapshots/*');
+  });
+
+  test('an external capture store leaves no bundled MinIO, so .env alone decides the snapshot store', () => {
+    const env = apiEnv({ captureStoreExternal: true });
+    expect(Object.keys(env).filter((key) => key.startsWith('KORTIX_PROJECT_SNAPSHOT_'))).toEqual([]);
+    const caddyfile = renderCaddyfile({ captureStoreExternal: true });
+    expect(caddyfile).not.toContain('@snapshots');
+    expect(caddyfile).not.toContain('kortix-project-snapshots');
+  });
+
+  test('config archives share the snapshot bucket of the bundled MinIO, never Supabase Storage', () => {
+    const env = apiEnv();
+    expect(env).toMatchObject({
+      KORTIX_CONFIG_ARCHIVE_S3_BUCKET: env.KORTIX_PROJECT_SNAPSHOT_S3_BUCKET,
+      KORTIX_CONFIG_ARCHIVE_S3_ENDPOINT: env.KORTIX_PROJECT_SNAPSHOT_S3_ENDPOINT,
+      KORTIX_CONFIG_ARCHIVE_S3_REGION: env.KORTIX_PROJECT_SNAPSHOT_S3_REGION,
+      KORTIX_CONFIG_ARCHIVE_S3_FORCE_PATH_STYLE: 'true',
+      KORTIX_CONFIG_ARCHIVE_S3_ACCESS_KEY_ID: '${CAPTURE_STORE_ROOT_USER}',
+      KORTIX_CONFIG_ARCHIVE_S3_SECRET_ACCESS_KEY: '${CAPTURE_STORE_ROOT_PASSWORD}',
+      // The bucket's 30-day expiry rule owns retention, as on prod.
+      KORTIX_CONFIG_ARCHIVE_RETAIN_PER_PROJECT: '${KORTIX_CONFIG_ARCHIVE_RETAIN_PER_PROJECT:-0}',
+    });
+    // Storage verifies the signed host against STORAGE_PUBLIC_URL, not supabase-kong.
+    expect(JSON.stringify(env)).not.toContain('/storage/v1/s3');
+    expect(env).not.toHaveProperty('KORTIX_CONFIG_ARCHIVE_S3_PREFIX');
+  });
+
+  test('an external capture store moves config archives to the operator’s snapshot store', () => {
+    const env = apiEnv({ captureStoreExternal: true });
+    expect(env).toMatchObject({
+      KORTIX_CONFIG_ARCHIVE_S3_BUCKET: '${KORTIX_PROJECT_SNAPSHOT_S3_BUCKET:-}',
+      KORTIX_CONFIG_ARCHIVE_S3_REGION: '${KORTIX_PROJECT_SNAPSHOT_S3_REGION:-}',
+      KORTIX_CONFIG_ARCHIVE_S3_ENDPOINT: '${KORTIX_PROJECT_SNAPSHOT_S3_ENDPOINT:-}',
+      KORTIX_CONFIG_ARCHIVE_S3_FORCE_PATH_STYLE: '${KORTIX_PROJECT_SNAPSHOT_S3_FORCE_PATH_STYLE:-false}',
+      KORTIX_CONFIG_ARCHIVE_S3_ACCESS_KEY_ID: '${KORTIX_PROJECT_SNAPSHOT_S3_ACCESS_KEY_ID:-}',
+      KORTIX_CONFIG_ARCHIVE_S3_SECRET_ACCESS_KEY: '${KORTIX_PROJECT_SNAPSHOT_S3_SECRET_ACCESS_KEY:-}',
+      KORTIX_CONFIG_ARCHIVE_RETAIN_PER_PROJECT: '${KORTIX_CONFIG_ARCHIVE_RETAIN_PER_PROJECT:-0}',
+    });
+    expect(JSON.stringify(env)).not.toContain('capture-store');
+  });
+});
+
+describe('a domain change restarts every service that reads a URL derived from it', () => {
+  type Rendered = { services: Record<string, { environment?: Record<string, string> }> };
+  const DERIVED = /\$\{(SUPABASE_PUBLIC_URL|API_EXTERNAL_URL|SITE_URL|PUBLIC_URL)\}/;
+
+  test('KORTIX_DOMAIN covers each service whose environment reads SUPABASE_PUBLIC_URL, API_EXTERNAL_URL, SITE_URL or PUBLIC_URL', () => {
+    const { services } = parse(renderFullDockerCompose('kortix-test', { domainConfigured: true })) as Rendered;
+    const readers = Object.entries(services)
+      .filter(([, service]) => Object.values(service.environment ?? {}).some((value) => DERIVED.test(String(value))))
+      .map(([name]) => name)
+      .sort();
+    // Storage keeps STORAGE_PUBLIC_URL until it is recreated: a stale one fails every S3 signature.
+    expect(readers).toEqual(expect.arrayContaining(['supabase-auth', 'supabase-storage', 'supabase-studio', 'supabase-functions', 'frontend']));
+    const restarted = servicesForKeys(['KORTIX_DOMAIN']);
+    expect(readers.filter((name) => !restarted.includes(name))).toEqual([]);
   });
 });
 
@@ -804,6 +890,29 @@ describe('full self-host Docker distribution', () => {
     expect(fn).toContain('wait_healthy');
     expect(fn).toContain('(go)');
     expect(fn).toContain('(no-go)');
+  });
+
+  test('updater.sh: a stateful recreate that comes back healthy reports success, and one that does not reports failure', () => {
+    // Runs the real functions in sh with Docker stubbed. POSIX sh has no
+    // locals: wait_healthy's own all_ok once leaked into this function's result
+    // and turned every healthy recreate into a "degraded" run.
+    const script = kortixRuntimeAssets['updater.sh'];
+    const pick = (name: string, next: string) => script.slice(script.indexOf(`${name}()`), script.indexOf(`${next}()`));
+    const functions = `${pick('wait_healthy', 'remove_containers')}\n${pick('reconcile_stateful_services', 'check_drift').replace(/\n# [^\n]*$/gm, '')}`;
+    const run = (health: string) =>
+      spawnSync('sh', ['-c', `
+        ROLLOUT_TIMEOUT=5; HEALTH_POLL_S=0
+        COMPOSE=compose_stub
+        compose_stub() { [ "$1" = config ] && printf 'caddy\\nsupabase-db\\n'; return 0; }
+        log() { :; }
+        service_up_to_date() { [ "$1" != caddy ]; }
+        running_container_ids() { echo "id-$1"; }
+        container_health() { echo ${health}; }
+        ${functions}
+        reconcile_stateful_services
+      `]).status;
+    expect(run('healthy')).toBe(0);
+    expect(run('unhealthy')).toBe(1);
   });
 
   test('updater.sh: a post-swap crash-loop is watched for and stamped, with a one-line rollback hint', () => {

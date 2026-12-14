@@ -11,7 +11,7 @@
  * gets the builder's output alone.
  *
  * Decisions beyond the plain mapping:
- * - Threads. `thread_id` is the runtime session id (`opencode_session_id`), as the OpenCode
+ * - Threads. `thread_id` is the runtime session id (`runtime_session_id`), as the OpenCode
  *   adapter exports it. A runtime session other than the root is a child thread when a tool
  *   call names it (`state.metadata.sessionId`, else any mention in the call's state: the
  *   capture's `childSessionIdOf` rules all put the id there). `spawned_by` is that call.
@@ -71,7 +71,7 @@
  * - Output never aliases input: `fromV1` and `toV1` clone their input.
  */
 import type { KortixFilePart, KortixMessageInfo, KortixPart } from '../transcript';
-import { KORTIX_TRANSCRIPT_SCHEMA, isTurnErrorCode } from '../transcript';
+import { KORTIX_TRANSCRIPT_SCHEMA, isTurnErrorCode, type TurnErrorCode } from '../transcript';
 import {
   SESSION_LOG_MINOR,
   SESSION_LOG_SCHEMA,
@@ -92,7 +92,7 @@ import {
 
 /** One `session_transcript_messages` row. The other columns are derived from `info` by the capture. */
 export type V1Row = { runtime_session_id: string | null; info: KortixMessageInfo; parts: KortixPart[] };
-/** One session's v1 mirror. `root_id` is `session_transcript_mirrors.opencode_session_id`. */
+/** One session's v1 mirror. `root_id` is `session_transcript_mirrors.runtime_session_id`. */
 export type V1Transcript = { session_id: string; root_id: string | null; rows: V1Row[] };
 /** A stored attachment object: `ref` names it, `bytes` is its size. */
 export type V1Attachment = { ref: string; bytes: number; sha256?: string };
@@ -251,6 +251,7 @@ function partOf(b: SessionLogBlock, c: Ctx): unknown {
     case 'compaction': return {
       ...base, type: 'compaction', auto: b.trigger === 'auto' || b.trigger === 'overflow',
       ...(b.trigger === 'overflow' && { overflow: true }), ...(b.first_kept_message_id !== null && { tail_start_id: b.first_kept_message_id }),
+      ...(b.mode === 'record' && { mode: 'record' as const }), ...(b.tokens_before !== undefined && { tokens_before: b.tokens_before }), ...(b.entries !== undefined && { entries: b.entries }),
     };
     case 'harness':
       if (b.kind === 'nested_part') return isObj(b.data) && isObj(b.data.part) && b.data.part.type === 'tool' ? { ...b.data.part, ...base } : undefined;
@@ -260,10 +261,13 @@ function partOf(b: SessionLogBlock, c: Ctx): unknown {
   }
 }
 
+/** The v1 class of a `TurnErrorCode` that has exactly one; any other code is an `UnknownError`. */
+const CLASS_V1: Partial<Record<TurnErrorCode, string>> = { aborted: 'MessageAbortedError', content_filter: 'ContentFilterError' };
+
 /** A v1 error from a v2 one: a `TurnErrorCode` goes to `code` (the class name to `name`), any other code is the class name. */
 function errorV1(e: { code: string; message: string }): J {
   if (!isTurnErrorCode(e.code)) return { name: e.code, data: { message: e.message } };
-  return { name: e.code === 'aborted' ? 'MessageAbortedError' : 'UnknownError', code: e.code, data: { message: e.message } };
+  return { name: CLASS_V1[e.code] ?? 'UnknownError', code: e.code, data: { message: e.message } };
 }
 
 function assistantInfo(m: SessionLogMessage, c: Ctx, over: J = {}): J {
@@ -435,7 +439,10 @@ function blockOf(p: unknown, id: string, marker: unknown, summary: string | null
     case 'compaction': {
       if (p !== marker) return harness('compaction');
       const trigger = p.overflow === true ? 'overflow' : p.auto === true ? 'auto' : 'manual';
-      return { type: 'compaction', id, summary, first_kept_message_id: str(p.tail_start_id) ?? null, trigger };
+      return {
+        type: 'compaction', id, summary, first_kept_message_id: str(p.tail_start_id) ?? null, trigger,
+        ...(p.mode === 'record' && { mode: 'record' as const }), ...(typeof p.tokens_before === 'number' && { tokens_before: p.tokens_before }), ...(typeof p.entries === 'number' && { entries: p.entries }),
+      };
     }
     case 'subtask':
       return harness('subtask', true);

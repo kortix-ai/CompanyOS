@@ -16,6 +16,9 @@ services:
       KORTIX_PUBLIC_CONNECTORS_ENABLED: ${KORTIX_PUBLIC_CONNECTORS_ENABLED}
       KORTIX_PUBLIC_RESTRICT_ACCOUNT_CREATION: ${KORTIX_PUBLIC_RESTRICT_ACCOUNT_CREATION}
       KORTIX_PUBLIC_APP_URL: ${PUBLIC_URL}
+      # Extra domains this instance serves in full. A page requested on one
+      # gets runtime URLs on that domain (apps/web lib/domain-alias-env.ts).
+      KORTIX_DOMAIN_ALIASES: ${KORTIX_DOMAIN_ALIASES:-}
       KORTIX_PUBLIC_AUTH_METHODS: ${KORTIX_PUBLIC_AUTH_METHODS}
       KORTIX_PUBLIC_DISABLE_LANDING_PAGE: ${KORTIX_PUBLIC_DISABLE_LANDING_PAGE}
       SUPABASE_URL: ${SUPABASE_PUBLIC_URL}
@@ -27,7 +30,7 @@ services:
       kortix-api:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -62,9 +65,6 @@ services:
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@supabase-db:5432/postgres
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
       ALLOWED_SANDBOX_PROVIDERS: ${ALLOWED_SANDBOX_PROVIDERS}
-      DAYTONA_API_KEY: ${DAYTONA_API_KEY}
-      DAYTONA_SERVER_URL: ${DAYTONA_SERVER_URL}
-      DAYTONA_TARGET: ${DAYTONA_TARGET}
       # The PUBLIC origin cloud sandboxes call back to — never the
       # internal Docker hostname, which a remote cloud VM can never resolve or
       # reach. Set per reachability mode by the CLI (see reachabilityMode() in
@@ -86,20 +86,25 @@ services:
       # regardless of what `kortix self-host configure`/`env set` writes —
       # exactly the bug this fixes (billing used to be hard-pinned "false"
       # here no matter what .env said).
-      # Config archives go through the API's
-      # one object store, pointed at Supabase Storage's S3 PROTOCOL endpoint
-      # with the key pair the `storage` service already holds — no new secret,
-      # and no drift when `kortix self-host env rotate` regenerates the pair.
-      # The bucket is created by database migration, never at runtime.
-      # The endpoint is the INTERNAL kong host, so the archive route streams
-      # the bytes through this API instead of redirecting a sandbox at a
-      # hostname it cannot resolve.
-      KORTIX_CONFIG_ARCHIVE_S3_BUCKET: kortix-config-releases
-      KORTIX_CONFIG_ARCHIVE_S3_REGION: local
-      KORTIX_CONFIG_ARCHIVE_S3_ENDPOINT: http://supabase-kong:8000/storage/v1/s3
+      # Config archives (the config release cache) share the project snapshot
+      # bucket of the bundled MinIO, under the `config-releases/` prefix (the
+      # API default of KORTIX_CONFIG_ARCHIVE_S3_PREFIX), as prod shares its
+      # snapshot bucket. Not Supabase Storage's S3 endpoint: Storage verifies a
+      # signature against the host of its STORAGE_PUBLIC_URL, and this API
+      # signs for supabase-kong:8000, so every request there answered 403
+      # SignatureDoesNotMatch. MinIO verifies the host the request is sent to.
+      # The API creates the bucket with a 30-day expiry rule (project
+      # snapshots), which owns retention: 0 = the API never deletes, as on prod.
+      # The endpoint is internal, so the archive route streams the bytes
+      # through this API. External mode points these keys at the operator's
+      # snapshot store instead (renderFullDockerCompose() in compose-assets.ts).
+      KORTIX_CONFIG_ARCHIVE_S3_BUCKET: kortix-project-snapshots
+      KORTIX_CONFIG_ARCHIVE_S3_REGION: us-east-1
+      KORTIX_CONFIG_ARCHIVE_S3_ENDPOINT: http://capture-store:9000
       KORTIX_CONFIG_ARCHIVE_S3_FORCE_PATH_STYLE: "true"
-      KORTIX_CONFIG_ARCHIVE_S3_ACCESS_KEY_ID: ${S3_PROTOCOL_ACCESS_KEY_ID}
-      KORTIX_CONFIG_ARCHIVE_S3_SECRET_ACCESS_KEY: ${S3_PROTOCOL_ACCESS_KEY_SECRET}
+      KORTIX_CONFIG_ARCHIVE_S3_ACCESS_KEY_ID: ${CAPTURE_STORE_ROOT_USER}
+      KORTIX_CONFIG_ARCHIVE_S3_SECRET_ACCESS_KEY: ${CAPTURE_STORE_ROOT_PASSWORD}
+      KORTIX_CONFIG_ARCHIVE_RETAIN_PER_PROJECT: ${KORTIX_CONFIG_ARCHIVE_RETAIN_PER_PROJECT:-0}
       # Kortix Capture. Devices upload to the bundled S3-compatible store
       # (`capture-store` below) with short-lived credentials this API issues
       # through the store's STS (POST /v1/capture/credentials), each scoped to
@@ -123,6 +128,28 @@ services:
       KORTIX_CAPTURE_STS_ENDPOINT: http://capture-store:9000
       # No bucket events without SQS: the index reader finds new items by polling.
       KORTIX_CAPTURE_INDEX_POLL_SECONDS: "30"
+      # Project snapshots: a prebuilt copy of the project at each commit of the
+      # base branch, so a new sandbox downloads one archive instead of cloning
+      # the repository over Git (and a repository over the 32 MiB config
+      # archive cap still gets its config without Git). They live in their own
+      # bucket in the same bundled MinIO, which the API creates with a 30-day
+      # expiry rule. A sandbox downloads a presigned URL on the API origin:
+      # Caddy, or the API's own passthrough, serves /kortix-project-snapshots/*,
+      # the same way as /kortix-capture/*. `prefer-s3` falls back to Git on any
+      # failure. KORTIX_PROJECT_SNAPSHOT_MODE=git in .env turns the checkout
+      # back to Git; the config release still uses a snapshot when one exists,
+      # verified file by file against the commit, and falls back to Git too.
+      # PROXY_TARGET is removed in domain mode — see renderFullDockerCompose().
+      KORTIX_PROJECT_SNAPSHOT_MODE: ${KORTIX_PROJECT_SNAPSHOT_MODE:-prefer-s3}
+      KORTIX_PROJECT_SNAPSHOT_S3_BUCKET: kortix-project-snapshots
+      KORTIX_PROJECT_SNAPSHOT_S3_REGION: us-east-1
+      KORTIX_PROJECT_SNAPSHOT_S3_ENDPOINT: http://capture-store:9000
+      KORTIX_PROJECT_SNAPSHOT_S3_PUBLIC_ENDPOINT: ${KORTIX_URL}
+      KORTIX_PROJECT_SNAPSHOT_S3_PROXY_TARGET: http://capture-store:9000
+      KORTIX_PROJECT_SNAPSHOT_S3_FORCE_PATH_STYLE: "true"
+      KORTIX_PROJECT_SNAPSHOT_S3_CREATE_BUCKET: "true"
+      KORTIX_PROJECT_SNAPSHOT_S3_ACCESS_KEY_ID: ${CAPTURE_STORE_ROOT_USER}
+      KORTIX_PROJECT_SNAPSHOT_S3_SECRET_ACCESS_KEY: ${CAPTURE_STORE_ROOT_PASSWORD}
       LLM_GATEWAY_PROXY_TARGET: http://llm-gateway:8090
       # KORTIX_LLM_BASE_URL must use the public Caddy route. The proxy target
       # above is internal control-plane wiring. Without this explicit override,
@@ -150,7 +177,8 @@ services:
 
   # Kortix Capture's object store: MinIO, because it implements STS AssumeRole
   # with a session policy, which the API uses to hand each device credentials
-  # that reach only that device's folder. No port is published: the API and
+  # that reach only that device's folder. The project snapshots use a second
+  # bucket in it (see the project snapshot block of kortix-api above). No port is published: the API and
   # Caddy reach it over the Compose network, and devices reach it through them
   # on the API origin (see the Capture block of kortix-api above).
   #

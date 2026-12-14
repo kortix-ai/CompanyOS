@@ -13,8 +13,13 @@ const LABEL: Record<NativeConnectorApp, string> = {
   slack: 'Slack',
   teams: 'Microsoft Teams',
   telegram: 'Telegram',
+  discord: 'Discord',
   email: 'Email',
+  phone: 'Phone',
   computer: 'Computer',
+  vault: 'Kortix Vault',
+  payments: 'Kortix Agentic Payments',
+  browser: 'Browser',
 };
 
 /**

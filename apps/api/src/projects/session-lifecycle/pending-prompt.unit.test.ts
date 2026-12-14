@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { convertPendingPromptToInboxRow } from './pending-prompt';
+import { bootClaimHoldEligible, convertPendingPromptToInboxRow } from './pending-prompt';
 
 const BASE = {
   projectId: 'proj-1',
@@ -11,22 +11,6 @@ const BASE = {
 };
 
 describe('convertPendingPromptToInboxRow', () => {
-  test('Artifact pending-first prompts retain the source, artifact FK and trusted delivery reference', () => {
-    const reference = { job_id: 'job-one', target_key: 'artifact-comments:thread:comment' };
-    const result = convertPendingPromptToInboxRow({ ...BASE, source: 'system:artifact-comment', artifactId: 'artifact-one',
-      artifactCommentDelivery: reference, pendingPrompt: { text: 'Current comment text.', agent: 'reviewer' } });
-    expect(result.error).toBeNull();
-    expect(result.rowValues).toMatchObject({ source: 'system:artifact-comment', artifactId: 'artifact-one',
-      idempotencyKey: 'prompt:sess-1:pending-first', payload: { artifactCommentDelivery: reference } });
-    expect(result.metadataPicks).toEqual({ agent: 'reviewer' });
-  });
-
-  test('Artifact prompts cannot fall back to an unguarded first prompt when their delivery reference is missing', () => {
-    const result = convertPendingPromptToInboxRow({ ...BASE, source: 'system:artifact-comment', artifactId: 'artifact-one', pendingPrompt: { text: 'Feedback.' } });
-    expect(result.rowValues).toBeNull();
-    expect(result.error).toBe('Artifact comment delivery context is required');
-  });
-
   test('a text prompt becomes one durable row plus metadata picks without the text', () => {
     const result = convertPendingPromptToInboxRow({
       ...BASE,
@@ -68,7 +52,7 @@ describe('convertPendingPromptToInboxRow', () => {
         text: 'Look at this screenshot.',
         parts: [
           { type: 'text', text: 'Look at this screenshot.' },
-          { type: 'file', mime: 'image/png', url: 'data:image/png;base64,AAAA', filename: 's.png' },
+          { type: 'file', mime: 'image/png', url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC', filename: 's.png' },
         ],
       },
     });
@@ -96,5 +80,42 @@ describe('convertPendingPromptToInboxRow', () => {
     });
     expect(result.rowValues).toBeNull();
     expect(result.error).toContain('1..');
+    expect(result.code).toBeUndefined();
+  });
+
+  test('a file the upload type policy refuses carries its code, for a 415', () => {
+    const page = Buffer.from('<!doctype html>').toString('base64');
+    const result = convertPendingPromptToInboxRow({
+      ...BASE,
+      pendingPrompt: { parts: [{ type: 'file', mime: 'image/png', url: `data:image/png;base64,${page}`, filename: 's.png' }] },
+    });
+    expect(result).toMatchObject({ rowValues: null, code: 'upload_content_mismatch' });
+  });
+});
+
+describe('bootClaimHoldEligible: only a prompt the boot claim delivers as the drain would', () => {
+  const row = (pendingPrompt: Record<string, unknown>) =>
+    convertPendingPromptToInboxRow({ ...BASE, pendingPrompt: { agent: null, model: null, variant: null, ...pendingPrompt } }).rowValues;
+  const ctx = { agentName: 'default', sessionModel: 'kortix/claude-sonnet-4-5', spaceId: null, forked: false, callerSessionId: null };
+  const sonnet = { providerID: 'kortix', modelID: 'claude-sonnet-4-5' };
+
+  test('a text prompt with the picks the box boots with is held', () => {
+    expect(bootClaimHoldEligible({ ...ctx, rowValues: row({ text: 'hi' }) })).toBe(true);
+    expect(bootClaimHoldEligible({ ...ctx, rowValues: row({ text: 'hi', agent: 'default', model: sonnet, variant: 'high' }) })).toBe(true);
+  });
+
+  test('anything the proxy step or the drain handles goes as before', () => {
+    const file = { type: 'file', mime: 'image/png', url: 'https://example.test/a.png', filename: 'a.png' };
+    const withFile = row({ text: 'hi', parts: [{ type: 'text', text: 'hi' }, file] });
+    expect((withFile?.payload as { parts?: unknown[] } | undefined)?.parts).toHaveLength(2);
+    expect(bootClaimHoldEligible({ ...ctx, rowValues: withFile })).toBe(false);
+    expect(bootClaimHoldEligible({ ...ctx, rowValues: row({ text: 'hi', agent: 'researcher' }) })).toBe(false);
+    expect(bootClaimHoldEligible({ ...ctx, rowValues: row({ text: 'hi', model: { providerID: 'kortix', modelID: 'gpt-5' } }) })).toBe(false);
+    expect(bootClaimHoldEligible({ ...ctx, rowValues: row({ text: 'hi', directory: '/workspace/app' }) })).toBe(false);
+    expect(bootClaimHoldEligible({ ...ctx, sessionModel: 'claude-agent/claude-opus-4-1', rowValues: row({ text: 'hi' }) })).toBe(false);
+    expect(bootClaimHoldEligible({ ...ctx, spaceId: 'space-1', rowValues: row({ text: 'hi' }) })).toBe(false);
+    expect(bootClaimHoldEligible({ ...ctx, forked: true, rowValues: row({ text: 'hi' }) })).toBe(false);
+    expect(bootClaimHoldEligible({ ...ctx, callerSessionId: 'sess-parent', rowValues: row({ text: 'hi' }) })).toBe(false);
+    expect(bootClaimHoldEligible({ ...ctx, rowValues: null })).toBe(false);
   });
 });

@@ -4,13 +4,26 @@ import {
   addEmailDomain,
   addEmailInbox,
   listEmailInboxes,
+  getChannelDeliveryHealth,
   removeEmailInbox,
   updateEmailInbox,
+  addPhoneNumber,
+  listPhoneNumbers,
+  removePhoneNumber,
+  searchAvailablePhoneNumbers,
+  updatePhoneNumber,
+  type AvailablePhoneNumber,
+  type PhoneNumber,
   connectEmail,
   listEmailDomains,
   verifyEmailDomain,
   completeSlackInstall,
   completeTeamsInstall,
+  completeDiscordInstall,
+  disconnectDiscord,
+  getDiscordInstallation,
+  getDiscordMode,
+  setDiscordAllowedUsers,
   connectSlack,
   allowChannelUser,
   dismissChannelAccessRequest,
@@ -37,6 +50,7 @@ import {
   disconnectSlack,
   getEmailInstallation,
   getEmailMode,
+  type EmailMode,
   getSlackChannelFile,
   getSlackInstallation,
   getSlackManifest,
@@ -48,6 +62,7 @@ import {
   type ChannelBinding,
   type EmailInbox,
   type ChannelAccessPlatform,
+  type ChannelDeliveryHealth,
 } from './channels';
 import type { DiscoverKortixApp } from './connectors';
 import type { CHANNELS, ChannelPlatformId } from '../../../../../shared/src/channel-descriptors';
@@ -82,7 +97,7 @@ const last = () => calls[calls.length - 1];
 test('getSlackInstallation hits the installation endpoint and returns null on failure', async () => {
   nextResponse = { status: 404, body: { message: 'not found' } };
   const result = await getSlackInstallation('P1');
-  expect(last().url).toContain('/projects/P1/channels/slack/installation');
+  expect(last().url).toContain('/workspaces/P1/channels/slack/installation');
   expect(result).toBeNull();
 });
 
@@ -92,7 +107,7 @@ test('connectSlack posts bot token + signing secret', async () => {
     body: { workspaceId: 'W1', workspaceName: 'Acme', botUserId: 'B1', installedAt: '2026-01-01' },
   };
   const result = await connectSlack('P1', { bot_token: 'xoxb', signing_secret: 'sig' });
-  expect(last().url).toContain('/projects/P1/channels/slack/connect');
+  expect(last().url).toContain('/workspaces/P1/channels/slack/connect');
   expect(last().method).toBe('POST');
   expect(last().body).toEqual({ bot_token: 'xoxb', signing_secret: 'sig' });
   expect(result.workspaceId).toBe('W1');
@@ -151,7 +166,7 @@ test('getSlackManifest hits the webhooks manifest route (not /projects)', async 
 test('disconnectSlack deletes the installation and throws on failure', async () => {
   nextResponse = { status: 200, body: { ok: true } };
   await disconnectSlack('P1');
-  expect(last().url).toContain('/projects/P1/channels/slack/installation');
+  expect(last().url).toContain('/workspaces/P1/channels/slack/installation');
   expect(last().method).toBe('DELETE');
 
   nextResponse = { status: 500, body: { message: 'boom' } };
@@ -162,7 +177,7 @@ test('getEmailInstallation forwards an optional connector_slug query param', asy
   nextResponse = { status: 200, body: null };
   await getEmailInstallation('P1', 'custom_inbox');
   expect(last().url).toContain(
-    '/projects/P1/channels/email/installation?connector_slug=custom_inbox',
+    '/workspaces/P1/channels/email/installation?connector_slug=custom_inbox',
   );
 });
 
@@ -170,6 +185,26 @@ test('getEmailMode falls back to a safe default on failure', async () => {
   nextResponse = { status: 500, body: {} };
   const result = await getEmailMode('P1');
   expect(result).toEqual({ provider: 'resend', managed_available: false });
+});
+
+test('getEmailMode returns what a managed inbox costs, and null where it is free', async () => {
+  nextResponse = {
+    status: 200,
+    body: {
+      provider: 'resend',
+      enabled: true,
+      managed_available: true,
+      managed_domain: 'kortixmail.com',
+      managed_suffix: '.dev',
+      managed_price: { inbox_monthly_usd: 1, email_usd: 0.0009 },
+    },
+  };
+  const priced: EmailMode = await getEmailMode('P1');
+  expect(priced.managed_price?.inbox_monthly_usd).toBe(1);
+  expect(priced.managed_price?.email_usd).toBe(0.0009);
+
+  nextResponse = { status: 200, body: { provider: 'resend', managed_available: true, managed_price: null } };
+  expect((await getEmailMode('P1')).managed_price).toBeNull();
 });
 
 test('connectEmail posts the connect payload', async () => {
@@ -192,7 +227,7 @@ test('connectEmail posts the connect payload', async () => {
     },
   };
   const installation = await connectEmail('P1', { email: 'a@b.com' });
-  expect(last().url).toContain('/projects/P1/channels/email/connect');
+  expect(last().url).toContain('/workspaces/P1/channels/email/connect');
   expect(last().body).toEqual({ email: 'a@b.com' });
   expect(installation.connectionId).toBe('connection-email-1');
 });
@@ -256,7 +291,7 @@ test('disconnectEmail throws with the server error message on failure', async ()
 test('getSlackChannelFile GETs the file proxy with the url query param', async () => {
   nextResponse = { status: 200, body: { data: 'bytes' } };
   await getSlackChannelFile('P1', 'https://files.slack.com/x/y.pdf');
-  expect(last().url).toContain('/projects/P1/channels/slack/file?url=');
+  expect(last().url).toContain('/workspaces/P1/channels/slack/file?url=');
   expect(last().url).toContain(encodeURIComponent('https://files.slack.com/x/y.pdf'));
   expect(last().method).toBe('GET');
 });
@@ -269,7 +304,7 @@ test('uploadSlackChannelFile posts channel/filename/content_base64 to the upload
     contentBase64: 'YWJj',
     comment: 'here you go',
   });
-  expect(last().url).toContain('/projects/P1/channels/slack/file/upload');
+  expect(last().url).toContain('/workspaces/P1/channels/slack/file/upload');
   expect(last().method).toBe('POST');
   expect(last().body).toMatchObject({
     channel: 'C1',
@@ -322,7 +357,7 @@ test('listChannelBindings hits the bindings collection', async () => {
           channelName: null,
           channelType: null,
           agentName: null,
-          opencodeModel: null,
+          model: null,
           conversationPolicy: 'project_open',
           installedAt: '2026-01-01',
           effectiveAgent: { agent: 'support', source: 'project' },
@@ -331,7 +366,7 @@ test('listChannelBindings hits the bindings collection', async () => {
     },
   };
   const result = await listChannelBindings('P1');
-  expect(last().url).toContain('/projects/P1/channels/bindings');
+  expect(last().url).toContain('/workspaces/P1/channels/bindings');
   expect(last().method).toBe('GET');
   expect(result.projectDefaultAgent).toBe('support');
   expect(result.bindings).toHaveLength(1);
@@ -351,7 +386,7 @@ test('listChannelBindings carries whether Slack still has the conversation', asy
     channelType: null,
     channelUnavailable: true,
     agentName: null,
-    opencodeModel: null,
+    model: null,
     conversationPolicy: 'project_open',
     installedAt: '2026-01-01',
     effectiveAgent: { agent: 'support', source: 'project' },
@@ -376,7 +411,7 @@ test('listChannelBindings carries a Teams channel thread\'s title', async () => 
     channelType: 'channel',
     threadTitle: 'Deploy review',
     agentName: null,
-    opencodeModel: null,
+    model: null,
     conversationPolicy: 'project_open',
     installedAt: '2026-01-01',
     effectiveAgent: { agent: 'support', source: 'project' },
@@ -400,7 +435,7 @@ test('updateChannelBinding PATCHes the binding by id', async () => {
       channelName: null,
       channelType: null,
       agentName: 'billing',
-      opencodeModel: null,
+      model: null,
       conversationPolicy: 'owner_only',
       installedAt: '2026-01-01',
       effectiveAgent: { agent: 'billing', source: 'explicit' },
@@ -410,7 +445,7 @@ test('updateChannelBinding PATCHes the binding by id', async () => {
     agentName: 'billing',
     conversationPolicy: 'owner_only',
   });
-  expect(last().url).toContain('/projects/P1/channels/bindings/b1');
+  expect(last().url).toContain('/workspaces/P1/channels/bindings/b1');
   expect(last().method).toBe('PATCH');
   expect(last().body).toEqual({ agentName: 'billing', conversationPolicy: 'owner_only' });
   expect(result.agentName).toBe('billing');
@@ -422,12 +457,12 @@ test('updateChannelBinding PATCHes the binding by id', async () => {
 });
 
 test('completeSlackInstall posts the OAuth code and state and returns where to land', async () => {
-  nextResponse = { status: 200, body: { redirect_url: 'https://app.test/projects/P1?success=1' } };
+  nextResponse = { status: 200, body: { redirect_url: 'https://app.test/workspaces/P1?success=1' } };
   const result = await completeSlackInstall('P1', { code: 'c1', state: 's1' });
-  expect(last().url).toContain('/projects/P1/channels/slack/oauth/complete');
+  expect(last().url).toContain('/workspaces/P1/channels/slack/oauth/complete');
   expect(last().method).toBe('POST');
   expect(last().body).toEqual({ code: 'c1', state: 's1' });
-  expect(result).toEqual({ redirect_url: 'https://app.test/projects/P1?success=1' });
+  expect(result).toEqual({ redirect_url: 'https://app.test/workspaces/P1?success=1' });
 });
 
 test('completeTeamsInstall surfaces the refusal code when another user started the install', async () => {
@@ -436,7 +471,7 @@ test('completeTeamsInstall surfaces the refusal code when another user started t
     body: { error: 'This install was started by another Kortix account.', code: 'CHANNEL_INSTALL_STATE_MISMATCH' },
   };
   const error = await completeTeamsInstall('P1', { code: 'c2', state: 's2' }).catch((e: unknown) => e);
-  expect(last().url).toContain('/projects/P1/channels/teams/oauth/complete');
+  expect(last().url).toContain('/workspaces/P1/channels/teams/oauth/complete');
   expect(last().body).toEqual({ code: 'c2', state: 's2' });
   expect((error as { code?: string }).code).toBe('CHANNEL_INSTALL_STATE_MISMATCH');
   expect((error as { status?: number }).status).toBe(403);
@@ -446,7 +481,7 @@ test('getTelegramInstallation reads the installation and returns null when there
   nextResponse = { status: 200, body: { bot_id: '123', username: 'kortix_bot', allowed_user_ids: ['42'] } };
   expect(await getTelegramInstallation('P1')).toEqual({ bot_id: '123', username: 'kortix_bot', allowed_user_ids: ['42'] });
   expect(last()).toMatchObject({ method: 'GET' });
-  expect(last().url).toContain('/projects/P1/channels/telegram/installation');
+  expect(last().url).toContain('/workspaces/P1/channels/telegram/installation');
 
   nextResponse = { status: 200, body: null };
   expect(await getTelegramInstallation('P1')).toBeNull();
@@ -458,7 +493,7 @@ test('connectTelegram posts the bot token and allowed user ids', async () => {
   nextResponse = { status: 200, body: { bot_id: '123', username: 'kortix_bot', allowed_user_ids: ['42'] } };
   const result = await connectTelegram('P1', { bot_token: '123:abc', allowed_user_ids: ['42'] });
   expect(last()).toMatchObject({ method: 'POST', body: { bot_token: '123:abc', allowed_user_ids: ['42'] } });
-  expect(last().url).toContain('/projects/P1/channels/telegram/connect');
+  expect(last().url).toContain('/workspaces/P1/channels/telegram/connect');
   expect(result.bot_id).toBe('123');
 });
 
@@ -471,7 +506,7 @@ test('setTelegramAllowedUsers replaces the allowed list', async () => {
   nextResponse = { status: 200, body: { bot_id: '123', username: null, allowed_user_ids: ['1', '2'] } };
   const result = await setTelegramAllowedUsers('P1', ['1', '2']);
   expect(last()).toMatchObject({ method: 'PUT', body: { user_ids: ['1', '2'] } });
-  expect(last().url).toContain('/projects/P1/channels/telegram/allowed-users');
+  expect(last().url).toContain('/workspaces/P1/channels/telegram/allowed-users');
   expect(result.allowed_user_ids).toEqual(['1', '2']);
 });
 
@@ -479,7 +514,7 @@ test('disconnectTelegram deletes the installation', async () => {
   nextResponse = { status: 200, body: { ok: true } };
   await disconnectTelegram('P1');
   expect(last()).toMatchObject({ method: 'DELETE' });
-  expect(last().url).toMatch(/\/projects\/P1\/channels\/telegram$/);
+  expect(last().url).toMatch(/\/workspaces\/P1\/channels\/telegram$/);
 });
 
 const telegramInstall = { bot_id: '123', username: 'kortix_bot', allowed_user_ids: ['42'], access_request_count: 1 };
@@ -508,7 +543,7 @@ test('listTelegramUsers reads the allowed users and the access requests', async 
   };
   nextResponse = { status: 200, body: users };
   expect(await listTelegramUsers('P/1')).toEqual(users);
-  expect(last()).toMatchObject({ method: 'GET', url: 'http://test.local/projects/P%2F1/channels/telegram/users' });
+  expect(last()).toMatchObject({ method: 'GET', url: 'http://test.local/workspaces/P%2F1/channels/telegram/users' });
 });
 
 test('listTelegramUsers throws the API error message', async () => {
@@ -521,7 +556,7 @@ test('allowTelegramUser posts one user id and returns the installation', async (
   const result = await allowTelegramUser('P1', '77');
   expect(last()).toMatchObject({
     method: 'POST',
-    url: 'http://test.local/projects/P1/channels/telegram/allowed-users',
+    url: 'http://test.local/workspaces/P1/channels/telegram/allowed-users',
     body: { user_id: '77' },
   });
   expect(result.allowed_user_ids).toEqual(['42', '77']);
@@ -538,7 +573,7 @@ test('removeTelegramUser deletes one allowed user id and returns the installatio
   const result = await removeTelegramUser('P1', '42');
   expect(last()).toMatchObject({
     method: 'DELETE',
-    url: 'http://test.local/projects/P1/channels/telegram/allowed-users/42',
+    url: 'http://test.local/workspaces/P1/channels/telegram/allowed-users/42',
   });
   expect(result.allowed_user_ids).toEqual([]);
 });
@@ -548,7 +583,7 @@ test('dismissTelegramAccessRequest deletes one access request and returns the in
   const result = await dismissTelegramAccessRequest('P1', '77');
   expect(last()).toMatchObject({
     method: 'DELETE',
-    url: 'http://test.local/projects/P1/channels/telegram/access-requests/77',
+    url: 'http://test.local/workspaces/P1/channels/telegram/access-requests/77',
   });
   expect(result.access_request_count).toBe(0);
 });
@@ -572,14 +607,14 @@ describe('getTelegramUserPhoto', () => {
     expect(calls).toHaveLength(1);
     expect(last()).toMatchObject({
       method: 'GET',
-      url: `http://test.local/projects/P1/channels/telegram/users/42/photo?v=${encodeURIComponent('AQAD+x/y')}`,
+      url: `http://test.local/workspaces/P1/channels/telegram/users/42/photo?v=${encodeURIComponent('AQAD+x/y')}`,
     });
     expect(calls.some((c) => c.url.includes('telegram.org'))).toBe(false);
   });
 
   test('omits the version query when none is given', async () => {
     await getTelegramUserPhoto('P1', '42');
-    expect(last().url).toBe('http://test.local/projects/P1/channels/telegram/users/42/photo');
+    expect(last().url).toBe('http://test.local/workspaces/P1/channels/telegram/users/42/photo');
   });
 
   test('returns null when the user has no photo (404)', async () => {
@@ -629,7 +664,7 @@ test('listChannelUsers reads the same route as listTelegramUsers', async () => {
   const generic = last();
   await listTelegramUsers('P/1');
   expect(generic).toEqual(last());
-  expect(generic).toMatchObject({ method: 'GET', url: 'http://test.local/projects/P%2F1/channels/telegram/users' });
+  expect(generic).toMatchObject({ method: 'GET', url: 'http://test.local/workspaces/P%2F1/channels/telegram/users' });
 });
 
 test('listChannelUsers throws the API error message', async () => {
@@ -642,7 +677,7 @@ test('allowChannelUser posts one user id and returns the access list', async () 
   const result: ChannelAccessList = await allowChannelUser('P1', 'telegram', '77');
   expect(last()).toMatchObject({
     method: 'POST',
-    url: 'http://test.local/projects/P1/channels/telegram/allowed-users',
+    url: 'http://test.local/workspaces/P1/channels/telegram/allowed-users',
     body: { user_id: '77' },
   });
   expect(result).toMatchObject({ allowed_user_ids: ['42', '77'], access_request_count: 0 });
@@ -658,7 +693,7 @@ test('removeChannelUser deletes one allowed user id', async () => {
   expect((await removeChannelUser('P1', 'telegram', '4/2')).allowed_user_ids).toEqual([]);
   expect(last()).toMatchObject({
     method: 'DELETE',
-    url: 'http://test.local/projects/P1/channels/telegram/allowed-users/4%2F2',
+    url: 'http://test.local/workspaces/P1/channels/telegram/allowed-users/4%2F2',
     body: undefined,
   });
 });
@@ -668,7 +703,7 @@ test('dismissChannelAccessRequest deletes one access request', async () => {
   expect((await dismissChannelAccessRequest('P1', 'telegram', '77')).access_request_count).toBe(0);
   expect(last()).toMatchObject({
     method: 'DELETE',
-    url: 'http://test.local/projects/P1/channels/telegram/access-requests/77',
+    url: 'http://test.local/workspaces/P1/channels/telegram/access-requests/77',
     body: undefined,
   });
 });
@@ -698,10 +733,10 @@ describe('getChannelUserPhoto', () => {
     expect(generic).toEqual(last());
     expect(generic).toMatchObject({
       method: 'GET',
-      url: `http://test.local/projects/P1/channels/telegram/users/42/photo?v=${encodeURIComponent('AQAD+x/y')}`,
+      url: `http://test.local/workspaces/P1/channels/telegram/users/42/photo?v=${encodeURIComponent('AQAD+x/y')}`,
     });
     await getChannelUserPhoto('P1', 'telegram', '42');
-    expect(last().url).toBe('http://test.local/projects/P1/channels/telegram/users/42/photo');
+    expect(last().url).toBe('http://test.local/workspaces/P1/channels/telegram/users/42/photo');
   });
 
   test('returns null when the user has no photo (404) and throws on other errors', async () => {
@@ -733,7 +768,7 @@ test('listEmailDomains posts the key in the body, never in the URL', async () =>
     },
   };
   const list = await listEmailDomains('P1', { apiKey: 're_secret' });
-  expect(last().url).toMatch(/\/projects\/P1\/channels\/email\/domains$/);
+  expect(last().url).toMatch(/\/workspaces\/P1\/channels\/email\/domains$/);
   expect(last().url).not.toContain('re_secret');
   expect(last().method).toBe('POST');
   expect(last().body).toEqual({ api_key: 're_secret' });
@@ -760,13 +795,13 @@ test('addEmailDomain and verifyEmailDomain post to their routes and return the d
   };
   nextResponse = { status: 200, body: { domain, setup: null } };
   const added = await addEmailDomain('P1', { apiKey: 're_secret', domain: 'mail.example.com' });
-  expect(last().url).toContain('/projects/P1/channels/email/domains/add');
+  expect(last().url).toContain('/workspaces/P1/channels/email/domains/add');
   expect(last().body).toEqual({ api_key: 're_secret', domain: 'mail.example.com' });
   expect(added.domain.records[0]?.type).toBe('TXT');
 
   nextResponse = { status: 200, body: { domain: { ...domain, status: 'VERIFIED', verified: true }, setup: null } };
   const checked = await verifyEmailDomain('P1', { apiKey: 're_secret', domainId: 'd1' });
-  expect(last().url).toContain('/projects/P1/channels/email/domains/verify');
+  expect(last().url).toContain('/workspaces/P1/channels/email/domains/verify');
   expect(last().body).toEqual({ api_key: 're_secret', domain_id: 'd1' });
   expect(checked.domain.verified).toBe(true);
 });
@@ -792,21 +827,74 @@ const INBOX: EmailInbox = {
   sender_policy: { mode: 'allow_all', allowed_emails: [], allowed_domains: [], allowed_regex: null },
   agent_name: null,
   created_at: '2026-10-24T00:00:00.000Z',
+  delivery: null,
 };
 
 test('listEmailInboxes reads the accounts of the email connector', async () => {
   nextResponse = { status: 200, body: { inboxes: [INBOX] } };
   const inboxes = await listEmailInboxes('P1');
   expect(last()).toMatchObject({ method: 'GET' });
-  expect(last().url).toMatch(/\/projects\/P1\/channels\/email\/inboxes$/);
+  expect(last().url).toMatch(/\/workspaces\/P1\/channels\/email\/inboxes$/);
   expect(inboxes).toEqual([INBOX]);
+});
+
+test('listEmailInboxes carries each inbox\'s delivery outcome and open failure streak', async () => {
+  const failing: EmailInbox = {
+    ...INBOX,
+    connection_id: 'c2',
+    delivery: {
+      failing_since: '2026-12-01T10:00:00.000Z',
+      failure_count: 3,
+      last_failure_at: '2026-12-01T10:05:00.000Z',
+      last_failure_code: 'no_model',
+      last_failure_message: 'No model is configured for this workspace.',
+      last_success_at: '2026-11-30T09:00:00.000Z',
+    },
+  };
+  nextResponse = { status: 200, body: { inboxes: [INBOX, failing] } };
+  const [quiet, broken] = await listEmailInboxes('P1');
+  expect(quiet?.delivery).toBeNull();
+  expect(broken?.delivery?.failing_since).toBe('2026-12-01T10:00:00.000Z');
+  expect(broken?.delivery?.failure_count).toBe(3);
+  expect(broken?.delivery?.last_failure_message).toBe('No model is configured for this workspace.');
+});
+
+describe('getChannelDeliveryHealth', () => {
+  const SLACK: ChannelDeliveryHealth = {
+    platform: 'slack',
+    workspace_id: 'T0SYNTH',
+    failing_since: '2026-12-01T10:00:00.000Z',
+    failure_count: 2,
+    last_failure_at: '2026-12-01T10:02:00.000Z',
+    last_failure_code: 'billing',
+    last_failure_message: 'The workspace has no credits left.',
+    last_success_at: null,
+  };
+
+  test('GETs the workspace channel health route and returns its channels', async () => {
+    nextResponse = { status: 200, body: { channels: [SLACK] } };
+    const channels = await getChannelDeliveryHealth('P 1');
+    expect(last()).toMatchObject({ method: 'GET' });
+    expect(last().url).toMatch(/\/workspaces\/P%201\/channels\/health$/);
+    expect(channels).toEqual([SLACK]);
+  });
+
+  test('a body without channels reads as none', async () => {
+    nextResponse = { status: 200, body: {} };
+    expect(await getChannelDeliveryHealth('P1')).toEqual([]);
+  });
+
+  test('a refused read surfaces the server error', async () => {
+    nextResponse = { status: 404, body: { error: 'Not found' } };
+    await expect(getChannelDeliveryHealth('P1')).rejects.toThrow();
+  });
 });
 
 test('addEmailInbox posts the inbox with who may use it; the key travels in the body', async () => {
   nextResponse = { status: 201, body: { ...INBOX, owner_type: 'member', owner_id: 'u1' } };
   const inbox = await addEmailInbox('P1', { username: 'support', share: 'me', api_key: 're_secret', domain: 'mail.example.com' });
   expect(last()).toMatchObject({ method: 'POST' });
-  expect(last().url).toMatch(/\/projects\/P1\/channels\/email\/inboxes$/);
+  expect(last().url).toMatch(/\/workspaces\/P1\/channels\/email\/inboxes$/);
   expect(last().url).not.toContain('re_secret');
   expect(last().body).toEqual({ username: 'support', share: 'me', api_key: 're_secret', domain: 'mail.example.com' });
   expect(inbox.owner_type).toBe('member');
@@ -816,7 +904,7 @@ test('updateEmailInbox patches one inbox by its connection id', async () => {
   nextResponse = { status: 200, body: { ...INBOX, agent_name: 'support' } };
   const inbox = await updateEmailInbox('P1', 'c1', { agent_name: 'support' });
   expect(last()).toMatchObject({ method: 'PATCH', body: { agent_name: 'support' } });
-  expect(last().url).toMatch(/\/projects\/P1\/channels\/email\/inboxes\/c1$/);
+  expect(last().url).toMatch(/\/workspaces\/P1\/channels\/email\/inboxes\/c1$/);
   expect(inbox.agent_name).toBe('support');
 });
 
@@ -824,13 +912,193 @@ test('removeEmailInbox deletes one inbox and says whether Resend deleted it too'
   nextResponse = { status: 200, body: { status: 'deleted', inbox_deleted: true } };
   const result = await removeEmailInbox('P1', 'c1');
   expect(last()).toMatchObject({ method: 'DELETE' });
-  expect(last().url).toMatch(/\/projects\/P1\/channels\/email\/inboxes\/c1$/);
+  expect(last().url).toMatch(/\/workspaces\/P1\/channels\/email\/inboxes\/c1$/);
   expect(result).toEqual({ status: 'deleted', inbox_deleted: true });
 });
 
 test('a refused add surfaces the server error', async () => {
   nextResponse = { status: 400, body: { error: 'Connect your own Resend API key.', code: 'email_key_required' } };
   await expect(addEmailInbox('P1', { username: 'support' })).rejects.toThrow();
+});
+
+// ── Phone numbers: the accounts of the phone connector ──────────────────────
+
+const NUMBER: PhoneNumber = {
+  connection_id: 'c1',
+  phone_number: '+15550100001',
+  label: 'Support line',
+  country: 'US',
+  type: 'local',
+  share: 'project',
+  is_default: true,
+  agent_name: null,
+  sender_policy: { mode: 'allow_all', allowed_numbers: [] },
+  inbound_calls: 'agent',
+  forward_to: null,
+  outbound: 'replies_only',
+  greeting: null,
+  created_at: '2026-12-02T00:00:00.000Z',
+};
+
+describe('phone numbers', () => {
+  test('listPhoneNumbers reads the numbers with whether the channel is on and a carrier exists', async () => {
+    nextResponse = { status: 200, body: { numbers: [NUMBER], enabled: true, available: true } };
+    const list = await listPhoneNumbers('P 1');
+    expect(last()).toMatchObject({ method: 'GET' });
+    expect(last().url).toMatch(/\/workspaces\/P%201\/channels\/phone\/numbers$/);
+    expect(list).toEqual({ numbers: [NUMBER], enabled: true, available: true });
+  });
+
+  test('listPhoneNumbers reports the flag off as enabled false with no numbers', async () => {
+    nextResponse = { status: 200, body: { numbers: [], enabled: false, available: true } };
+    expect(await listPhoneNumbers('P1')).toEqual({ numbers: [], enabled: false, available: true });
+  });
+
+  test('listPhoneNumbers reads a body without fields as no numbers, channel off', async () => {
+    nextResponse = { status: 200, body: {} };
+    expect(await listPhoneNumbers('P1')).toEqual({ numbers: [], enabled: false, available: false });
+  });
+
+  test('searchAvailablePhoneNumbers sends only the filters it is given and returns the numbers', async () => {
+    const found: AvailablePhoneNumber = { phone_number: '+15550100002', region: 'San Francisco, CA', features: ['sms', 'voice'] };
+    nextResponse = { status: 200, body: { numbers: [found] } };
+    const numbers = await searchAvailablePhoneNumbers('P1', { country: 'US', type: 'local', area_code: '415' });
+    expect(last()).toMatchObject({ method: 'GET' });
+    const url = new URL(last().url);
+    expect(url.pathname).toBe('/workspaces/P1/channels/phone/available');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ country: 'US', type: 'local', area_code: '415' });
+    expect(numbers).toEqual([found]);
+
+    await searchAvailablePhoneNumbers('P1');
+    expect(new URL(last().url).search).toBe('');
+  });
+
+  test('searchAvailablePhoneNumbers sends contains and limit as text', async () => {
+    nextResponse = { status: 200, body: { numbers: [] } };
+    expect(await searchAvailablePhoneNumbers('P1', { type: 'toll_free', contains: '777', limit: 5 })).toEqual([]);
+    expect(Object.fromEntries(new URL(last().url).searchParams)).toEqual({ type: 'toll_free', contains: '777', limit: '5' });
+  });
+
+  test('addPhoneNumber posts the chosen number, who it is for and its agent', async () => {
+    nextResponse = { status: 201, body: { ...NUMBER, share: 'me', agent_name: 'support' } };
+    const added = await addPhoneNumber('P1', { phone_number: '+15550100001', share: 'me', label: 'Support line', agent_name: 'support' });
+    expect(last()).toMatchObject({
+      method: 'POST',
+      body: { phone_number: '+15550100001', share: 'me', label: 'Support line', agent_name: 'support' },
+    });
+    expect(last().url).toMatch(/\/workspaces\/P1\/channels\/phone\/numbers$/);
+    expect(added.share).toBe('me');
+  });
+
+  test('updatePhoneNumber patches one number by its connection id', async () => {
+    nextResponse = { status: 200, body: { ...NUMBER, inbound_calls: 'forward', forward_to: '+15550100009' } };
+    const updated = await updatePhoneNumber('P1', 'c/1', { inbound_calls: 'forward', forward_to: '+15550100009' });
+    expect(last()).toMatchObject({ method: 'PATCH', body: { inbound_calls: 'forward', forward_to: '+15550100009' } });
+    expect(last().url).toMatch(/\/workspaces\/P1\/channels\/phone\/numbers\/c%2F1$/);
+    expect(updated.forward_to).toBe('+15550100009');
+  });
+
+  test('updatePhoneNumber sets a number to hand its calls to a client at the audio_url (socket)', async () => {
+    nextResponse = { status: 200, body: { ...NUMBER, inbound_calls: 'socket' } };
+    const updated = await updatePhoneNumber('P1', 'c1', { inbound_calls: 'socket' });
+    expect(last()).toMatchObject({ method: 'PATCH', body: { inbound_calls: 'socket' } });
+    expect(updated.inbound_calls).toBe('socket');
+  });
+
+  test('updatePhoneNumber sends who may reach it and who it may contact first', async () => {
+    nextResponse = { status: 200, body: NUMBER };
+    await updatePhoneNumber('P1', 'c1', {
+      sender_policy: { mode: 'restricted', allowed_numbers: ['+15550100003'] },
+      outbound: 'any',
+      greeting: null,
+    });
+    expect(last().body).toEqual({
+      sender_policy: { mode: 'restricted', allowed_numbers: ['+15550100003'] },
+      outbound: 'any',
+      greeting: null,
+    });
+  });
+
+  test('removePhoneNumber deletes one number', async () => {
+    nextResponse = { status: 200, body: { ok: true } };
+    expect(await removePhoneNumber('P1', 'c1')).toEqual({ ok: true });
+    expect(last()).toMatchObject({ method: 'DELETE' });
+    expect(last().url).toMatch(/\/workspaces\/P1\/channels\/phone\/numbers\/c1$/);
+  });
+
+  test('a refused buy surfaces the server error', async () => {
+    nextResponse = { status: 402, body: { error: 'The workspace has no credits left.', code: 'insufficient_credits' } };
+    await expect(addPhoneNumber('P1', { area_code: '415' })).rejects.toThrow('The workspace has no credits left.');
+  });
+
+  test('the flag off refuses a search', async () => {
+    nextResponse = { status: 403, body: { error: 'This feature is off.', code: 'feature_disabled' } };
+    await expect(searchAvailablePhoneNumbers('P1')).rejects.toThrow();
+  });
+});
+
+test('getDiscordMode returns the Add to Discord link, and unavailable on failure', async () => {
+  nextResponse = { status: 200, body: { available: true, install_url: 'https://discord.com/oauth2/authorize?x=1' } };
+  expect(await getDiscordMode('P1')).toEqual({ available: true, install_url: 'https://discord.com/oauth2/authorize?x=1' });
+  expect(last().url).toContain('/workspaces/P1/channels/discord/mode');
+  expect(last().method).toBe('GET');
+
+  nextResponse = { status: 500, body: {} };
+  expect(await getDiscordMode('P1')).toEqual({ available: false, install_url: null });
+});
+
+test('getDiscordInstallation reads the server install, and null when none', async () => {
+  nextResponse = {
+    status: 200,
+    body: { guild_id: '123456789012345678', guild_name: 'Team', allowed_user_ids: ['223456789012345678'], access_request_count: 1 },
+  };
+  const install = await getDiscordInstallation('P1');
+  expect(last().url).toContain('/workspaces/P1/channels/discord/installation');
+  expect(install?.guild_name).toBe('Team');
+  expect(install?.allowed_user_ids).toEqual(['223456789012345678']);
+
+  nextResponse = { status: 404, body: { error: 'Discord is not connected' } };
+  expect(await getDiscordInstallation('P1')).toBeNull();
+});
+
+test('completeDiscordInstall posts the code and state, and surfaces a refusal', async () => {
+  nextResponse = { status: 200, body: { redirect_url: 'https://kortix.test/workspaces/P1?success=1' } };
+  const done = await completeDiscordInstall('P1', { code: 'c0de', state: 'st' });
+  expect(last().url).toContain('/workspaces/P1/channels/discord/oauth/complete');
+  expect(last().method).toBe('POST');
+  expect(last().body).toEqual({ code: 'c0de', state: 'st' });
+  expect(done.redirect_url).toBe('https://kortix.test/workspaces/P1?success=1');
+
+  nextResponse = { status: 403, body: { error: 'This install was started by someone else.', code: 'CHANNEL_INSTALL_STATE_MISMATCH' } };
+  await expect(completeDiscordInstall('P1', { code: 'c0de', state: 'st' })).rejects.toThrow();
+});
+
+test('setDiscordAllowedUsers replaces the allowed list', async () => {
+  nextResponse = { status: 200, body: { guild_id: '123456789012345678', guild_name: null, allowed_user_ids: ['223456789012345678'], access_request_count: 0 } };
+  await setDiscordAllowedUsers('P1', ['223456789012345678']);
+  expect(last().url).toContain('/workspaces/P1/channels/discord/allowed-users');
+  expect(last().method).toBe('PUT');
+  expect(last().body).toEqual({ user_ids: ['223456789012345678'] });
+});
+
+test('disconnectDiscord deletes the install, and throws on a refusal', async () => {
+  nextResponse = { status: 200, body: { ok: true } };
+  await disconnectDiscord('P1');
+  expect(last().url).toMatch(/\/workspaces\/P1\/channels\/discord$/);
+  expect(last().method).toBe('DELETE');
+
+  nextResponse = { status: 403, body: { error: 'forbidden' } };
+  await expect(disconnectDiscord('P1')).rejects.toThrow();
+});
+
+test('the access routes take the Discord platform', async () => {
+  nextResponse = { status: 200, body: { allowed: [], requests: [] } };
+  await listChannelUsers('P1', 'discord');
+  expect(last().url).toContain('/workspaces/P1/channels/discord/users');
+  nextResponse = { status: 200, body: { allowed_user_ids: ['223456789012345678'], access_request_count: 0 } };
+  await allowChannelUser('P1', 'discord', '223456789012345678');
+  expect(last().url).toContain('/workspaces/P1/channels/discord/allowed-users');
+  expect(last().body).toEqual({ user_id: '223456789012345678' });
 });
 
 // The published unions stay literal; the private channel descriptor in

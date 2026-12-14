@@ -1,3 +1,4 @@
+import { asLegacyWorkspaceRoute } from '@kortix/shared/workspace-routes';
 import { Context, Next } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validateSecretKey } from '../repositories/api-keys';
@@ -17,7 +18,10 @@ import { auditLoginFail, auditLoginSuccess } from './auth-audit';
 // shared/dead-credential-log.ts so the session gate can throw it without
 // pulling this module's whole import graph; re-exported here so every
 // existing importer keeps working.
-import { deadCredential401 } from '../shared/dead-credential-log';
+import {
+  INVALID_OR_EXPIRED_TOKEN_MESSAGE,
+  deadCredential401,
+} from '../shared/dead-credential-log';
 export { deadCredential401 } from '../shared/dead-credential-log';
 import { requestClientKey } from './client-ip';
 import { isOAuthAccessToken } from '../oauth/access-token';
@@ -27,9 +31,12 @@ import { beginStage } from '../lib/server-timing';
 import { presentedKortixToken, withTokenAttemptBudget } from './token-attempt-budget';
 
 import { serviceAccountPrincipal, patPrincipal, jwtPrincipal } from './auth-principal';
+import { gateAgentOperation } from './agent-operation-gate';
+import { resolveInProcessCaller } from './auth-in-process';
 import { applyOAuthAccessTokenPrincipal } from './auth-oauth';
 import { enforceTokenProjectScope } from './auth-scope';
 import { bearerToken } from '../shared/bearer-token';
+import { authUnavailable503 } from '../shared/auth-unavailable';
 export { clearSsoSyncMemo } from './auth-sso';
 export { combinedAuth } from './auth-combined';
 
@@ -86,6 +93,7 @@ async function resolveApiKeyAuth(c: Context, next: Next) {
 
   const result = await validateSecretKey(token);
 
+  if (result.unavailable) throw authUnavailable503();
   if (!result.isValid) {
     console.warn(
       `[apiKeyAuth] Token validation failed: ${result.error} | tokenPrefix="${token.slice(0, 20)}..." | path=${c.req.path} | ip=${requestClientKey(c)}`,
@@ -146,6 +154,7 @@ export async function supabaseAuth(c: Context, next: Next) {
 }
 
 async function resolveSupabaseAuth(c: Context, next: Next) {
+  if (await resolveInProcessCaller(c, next)) return;
   const authHeader = c.req.header('Authorization');
 
   // Same distinction as resolveApiKeyAuth (KRTX-2168).
@@ -173,7 +182,7 @@ async function resolveSupabaseAuth(c: Context, next: Next) {
     await applyOAuthAccessTokenPrincipal(c, token);
     return next();
   }
-  if (isKortixToken(token) && sandboxTokenPathAllowed(c.req.path)) return resolveSandboxToken(c, next, token);
+  if (isKortixToken(token) && sandboxTokenPathAllowed(asLegacyWorkspaceRoute(c.req.path))) return resolveSandboxToken(c, next, token);
   return resolveJwt(c, next, token);
 }
 
@@ -204,6 +213,7 @@ async function resolvePat(c: Context, next: Next, token: string) {
   // CLI Personal Access Token — same identity as the user who minted it.
   {
     const result = await validateAccountToken(token);
+    if (result.unavailable) throw authUnavailable503();
     if (!result.isValid || !result.userId) {
       auditLoginFail({ c, reason: result.error ?? 'invalid_pat', authType: 'pat' });
       // A credential that can never come back gets the typed 401 so the
@@ -219,6 +229,8 @@ async function resolvePat(c: Context, next: Next, token: string) {
       });
     }
     patPrincipal(c, result);
+    const asked = await gateAgentOperation(c);
+    if (asked) return asked;
     await next();
     return;
   }
@@ -229,7 +241,7 @@ function sandboxTokenPathAllowed(path: string) {
   return (
     path.endsWith('/turn-stream') ||
     path.endsWith('/turn-question') ||
-    // The daemon relays OpenCode `permission.asked` so apps/api can push the
+    // The daemon relays the runtime's `permission.asked` so apps/api can push the
     // session creator. The handler re-checks sandbox, project, and session.
     /^\/v1\/projects\/[^/]+\/turn-permission$/.test(path) ||
     // The seed daemon fetches the org model catalog at PARK with its sandbox
@@ -242,11 +254,15 @@ function sandboxTokenPathAllowed(path: string) {
     // telemetry about the caller's OWN boot, and the handler re-checks that the
     // token's sandboxId matches the session it claims to be reporting for.
     path.endsWith('/boot-timeline') ||
-    // The runtime relay sends redacted OpenCode lifecycle events for its own
+    // The daemon pins its own sandbox's egress address once per IP family at
+    // boot. The handler writes only the token's own sandbox row, at most one
+    // address per family, and the second only within two minutes of a boot.
+    path === '/v1/platform/egress-pin' ||
+    // The runtime relay sends redacted runtime lifecycle events for its own
     // session. The handler re-checks sandbox, account, project, and session.
     path.endsWith('/audit/events') ||
     // The daemon pushes its OWN session's runtime projection (the
-    // `/kortix/opencode/state` document) so the control plane can serve it
+    // `/kortix/runtime/state` document) so the control plane can serve it
     // without a sandbox hop. Write-only, about the caller's own session, and
     // the handler re-checks the token's sandbox against `session_sandboxes`
     // (sandbox id -> session -> account) before it stores anything.
@@ -261,6 +277,7 @@ function sandboxTokenPathAllowed(path: string) {
 async function resolveSandboxToken(c: Context, next: Next, token: string) {
   {
     const result = await validateSecretKey(token);
+    if (result.unavailable) throw authUnavailable503();
     if (!result.isValid) {
       throw new HTTPException(401, { message: result.error || 'Invalid Kortix token' });
     }
@@ -296,7 +313,7 @@ async function resolveJwt(c: Context, next: Next, token: string) {
   if (!isInconclusiveVerifyFailure(local.reason)) {
     // Token is definitively invalid (bad signature, expired, malformed)
     auditLoginFail({ c, reason: `jwt_${local.reason}`, authType: 'jwt' });
-    throw new HTTPException(401, { message: 'Invalid or expired token' });
+    throw new HTTPException(401, { message: INVALID_OR_EXPIRED_TOKEN_MESSAGE });
   }
 
   try {
@@ -312,7 +329,7 @@ async function resolveJwt(c: Context, next: Next, token: string) {
         reason: error?.message ?? 'jwt_network_invalid',
         authType: 'jwt',
       });
-      throw new HTTPException(401, { message: 'Invalid or expired token' });
+      throw new HTTPException(401, { message: INVALID_OR_EXPIRED_TOKEN_MESSAGE });
     }
 
     const payload = decodeSupabaseJwtPayload(token);

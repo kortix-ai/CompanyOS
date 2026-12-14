@@ -12,7 +12,7 @@ import { Fragment, Suspense, useState, type ReactNode } from 'react';
 
 import { TERMS_LAST_UPDATED, TERMS_OF_SERVICE } from './terms-of-service';
 
-const LEGAL_LAST_UPDATED = 'September 29, 2026';
+const LEGAL_LAST_UPDATED = 'December 14, 2026';
 
 type LegalTab = 'imprint' | 'terms' | 'privacy';
 
@@ -193,6 +193,9 @@ const PRIVACY_TITLES = {
   'information-use': 'How we use it and our legal bases',
   cookies: 'Cookies and analytics',
   'information-sharing': 'Who we share it with',
+  'google-user-data': 'Google user data',
+  'chrome-extension': 'Kortix in Chrome',
+  'text-messages': 'Text messages',
   'international-transfers': 'International transfers',
   retention: 'How long we keep it',
   'information-protection': 'How we protect it',
@@ -296,12 +299,44 @@ function PrivacyPolicy() {
 
       <Section id="cookies" title={PRIVACY_TITLES['cookies']}>
         <P>
-          We use cookies that the Services need to work, such as the sign-in session. On our
-          marketing website we also use analytics (PostHog, Vercel Analytics) and, through Google
-          Tag Manager, advertising and measurement tags. A cookie banner asks for your consent
-          before we set non-essential cookies where the law requires consent, and you can change
-          your choice there at any time. We do not load advertising tags on signed-in pages of the
-          Services.
+          We use cookies that the Services need to work, such as the sign-in session. We use
+          PostHog, hosted in the European Union, for product analytics on our website and in the
+          Services: which pages and features are used, and which campaign brought a visitor to us.
+          PostHog stores an identifier in your browser only after you accept analytics in the cookie
+          banner. When you create an account, we save with it the website or campaign that brought
+          you to us, unless you rejected analytics. It receives a random account identifier, never your name or email address, and
+          never your prompts, messages, files or other project content. PostHog also records a share
+          of visits as session replays: which pages you open, where you click and how far you scroll.
+          When you are signed in, and on sign-in pages, a replay hides everything you type, image
+          sources, embedded content and all text except the labels of our own interface, such as
+          button and menu names. It shows how you use a page, not what you or your workspace wrote.
+          We use replays to find the places where the product is hard to use, and PostHog deletes
+          them after 30 days. If you reject analytics in the cookie banner, we do not record your
+          visits. Our mobile apps send PostHog which screens you open, when the app opens and when
+          you sign in, with the same random account identifier. The apps keep no analytics
+          identifier on your device and record no session replays. On our marketing website we also use Vercel Analytics and, through Google Tag
+          Manager, advertising and measurement tags. A cookie banner asks for your consent before we
+          set non-essential cookies where the law requires consent, and you can change your choice
+          there at any time. We do not load advertising tags on signed-in pages of the Services.
+        </P>
+        <P>
+          On our marketing website we also use RB2B, a service of Retention.com in the United
+          States, to learn which companies visit us. For a visitor in the United States, RB2B can
+          also tell us a business profile: name, job title, company and LinkedIn profile, matched
+          from RB2B&apos;s own data. RB2B receives your IP address, the address and title of the
+          page you open, the page that sent you there and the identifiers in its cookies. In the
+          United States it loads unless you turn off advertising cookies in the cookie banner;
+          everywhere else it loads only after you accept them. It never loads on signed-in pages
+          of the Services. You can also opt out with RB2B at{' '}
+          <a
+            href="https://app.retention.com/optout"
+            className={LINK}
+            target="_blank"
+            rel="noreferrer"
+          >
+            app.retention.com/optout
+          </a>
+          .
         </P>
       </Section>
 
@@ -324,9 +359,237 @@ function PrivacyPolicy() {
         <P>We do not sell personal information.</P>
       </Section>
 
+      <Section id="google-user-data" title={PRIVACY_TITLES['google-user-data']}>
+        <P>
+          When you connect Gmail, Google Calendar, Google Drive, Google Docs, or Google Sheets, you
+          sign in to Google and grant Kortix access to some of your Google data (&quot;Google user
+          data&quot;). This section states how Kortix accesses, uses, stores, shares, and deletes
+          it. The rest of this policy also applies.
+        </P>
+        <P>
+          When you sign in to Kortix with Google, Kortix receives only your name, email address, and
+          profile picture. We use them for your Kortix account, as described in the rest of this
+          policy. Signing in gives Kortix no access to your Gmail, Calendar, Drive, Docs, or Sheets.
+          Connecting one of them is a separate step with its own Google consent screen.
+        </P>
+        <P>
+          Kortix&apos;s use and transfer to any other app of information received from Google APIs
+          will adhere to the{' '}
+          <a
+            href="https://developers.google.com/terms/api-services-user-data-policy"
+            className={LINK}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Google API Services User Data Policy
+          </a>
+          , including the Limited Use requirements.
+        </P>
+        <Clause lead="What we access">
+          <Bullets>
+            <li>
+              Gmail: messages, threads, drafts, labels, attachments, filters, and send-as addresses
+              with their signatures, and your Google contacts, so that an agent can read, search,
+              write, send, label, and organize email for you.
+            </li>
+            <li>
+              Google Calendar: calendars and events, so that an agent can list, create, change, and
+              delete events and find free time.
+            </li>
+            <li>
+              Google Drive: files, folders, comments, and sharing settings, so that an agent can
+              search, read, upload, export, move, share, and organize files.
+            </li>
+            <li>
+              Google Docs and Google Sheets: documents and spreadsheets, so that an agent can read,
+              create, and edit them.
+            </li>
+            <li>
+              Your Google account email address and name, to show which account a connection uses.
+            </li>
+          </Bullets>
+        </Clause>
+        <Clause lead="How we use it">
+          <Bullets>
+            <li>
+              Only to provide the features you use. An agent reads or changes your Google data when
+              you ask it to, or when an automation you set up runs (for example, a trigger that
+              checks Gmail for new messages that match your filter).
+            </li>
+            <li>
+              We do not use Google user data for advertising, we do not sell it, and we do not use it
+              to determine credit-worthiness or for lending.
+            </li>
+            <li>
+              We never use Google user data to develop, improve, or train generalized or
+              non-personalized AI or machine-learning models.
+            </li>
+            <li>
+              We do not create aggregated or anonymized data sets from Google user data, and we do
+              not use it for any purpose other than the features above.
+            </li>
+          </Bullets>
+        </Clause>
+        <Clause lead="How we store and protect it">
+          <Bullets>
+            <li>
+              Your Google access and refresh tokens are encrypted at rest. Only Kortix servers use
+              them, and only to call Google APIs. Agent sandboxes never receive them.
+            </li>
+            <li>
+              Google user data is encrypted in transit (TLS) between Google, Kortix, and the AI
+              model provider.
+            </li>
+            <li>
+              Google data that an agent reads becomes part of that session&apos;s conversation and
+              of any files the agent writes in your project. We store it like other customer
+              content, as described in &quot;How long we keep it&quot; and &quot;How we protect
+              it&quot;.
+            </li>
+          </Bullets>
+        </Clause>
+        <Clause lead="Who we share it with">
+          <Bullets>
+            <li>
+              The AI model provider of the model that runs a session receives the Google data that
+              the agent reads in that session, only to generate the agent&apos;s reply.
+              Kortix-managed models run with zero data retention: the provider does not store the
+              data and does not use it to train AI models. They run at the providers on our{' '}
+              <Link href="/legal/subprocessors" className={LINK}>
+                subprocessors page
+              </Link>
+              . A model that you connect with your own API key or account runs at that provider,
+              because you chose it, under your agreement with it. Choose a provider plan or setting
+              that does not train on your data.
+            </li>
+            <li>Third-party services that you instruct an agent to send it to.</li>
+            <li>
+              Otherwise only to comply with the law, to protect people and the Services, or as part
+              of a merger, acquisition, or sale of assets, with notice to you.
+            </li>
+          </Bullets>
+        </Clause>
+        <Clause lead="Who can read it">
+          <P>
+            Kortix staff do not read your Google user data, except with your explicit consent for
+            specific data (for example, when you ask support to look at a session), when it is
+            necessary for security purposes such as investigating abuse, to comply with the law, or
+            when the data is aggregated and anonymized for internal operations.
+          </P>
+        </Clause>
+        <Clause lead="How to remove access and delete it">
+          <Bullets>
+            <li>
+              Disconnect the connector in Kortix. We revoke the token at Google and delete it from
+              our systems at once. You can also remove Kortix&apos;s access at{' '}
+              <a
+                href="https://myaccount.google.com/connections"
+                className={LINK}
+                target="_blank"
+                rel="noreferrer"
+              >
+                myaccount.google.com/connections
+              </a>
+              .
+            </li>
+            <li>
+              Delete a session to delete the Google data that its agent read. You can restore a
+              deleted session for 30 days. Then we delete its content, and it leaves our backups
+              within about 35 more days. Files that an agent wrote stay in your project until you
+              delete them.
+            </li>
+            <li>
+              To ask us to delete your Google user data, email <MailLink address={PRIVACY_EMAIL} />.
+            </li>
+          </Bullets>
+        </Clause>
+      </Section>
+
+      <Section id="chrome-extension" title={PRIVACY_TITLES['chrome-extension']}>
+        <P>
+          Kortix in Chrome is our extension for Chrome and other Chromium browsers. It connects your
+          browser to your Kortix account, so that your sessions can open pages, read them, and act
+          on them as you, while you watch. It uses data only to provide this feature.
+        </P>
+        <Clause lead="What it keeps in your browser">
+          <Bullets>
+            <li>
+              The sign-in tokens for your Kortix account, the server address, and the settings you
+              choose: the browser name, the access mode, and which tabs a session can reach.
+            </li>
+          </Bullets>
+          <P>Signing out or removing the extension deletes them.</P>
+        </Clause>
+        <Clause lead="What it sends to Kortix">
+          <Bullets>
+            <li>
+              When you connect it: the browser name, browser brand, operating system, and extension
+              version, so that you can recognize the browser in Kortix. While it is connected:
+              whether the browser is online.
+            </li>
+            <li>
+              When a session uses the browser: the content of the pages the session reaches,
+              including their addresses, titles, text, screenshots and network requests, and the
+              actions the session takes there. When you allow all tabs, a session can also list the
+              address and title of each open tab. You choose whether a session reaches all your tabs
+              or only the tabs it opens, and whether it must ask first. Each tab a session uses is in
+              a tab group named after the session, and you can stop the session at any time.
+            </li>
+            <li>
+              When you send a message from its side panel: the text of the page you attach, and a
+              screenshot of the visible tab if you choose to add one.
+            </li>
+          </Bullets>
+        </Clause>
+        <P>
+          We handle this data as customer content: we use it to run the session you started, keep it
+          with that session, and delete it as described under How long we keep it. The extension does
+          not read a page unless a session or you ask it to, and it contains no analytics or
+          advertising code.
+        </P>
+        <P>
+          The use of information received from Kortix in Chrome adheres to the Chrome Web Store User
+          Data Policy, including the Limited Use requirements. We do not sell this data, use it for
+          advertising, use it to determine creditworthiness or for lending, or use it to train
+          general-purpose AI models. We share it only with the service providers that run your
+          session, such as the AI model provider you choose, and as described under Who we share it
+          with.
+        </P>
+      </Section>
+
+      <Section id="text-messages" title={PRIVACY_TITLES['text-messages']}>
+        <P>
+          A workspace can give its agents a phone number. People who text or call that number, and
+          people the agent texts or calls, exchange messages and calls with the workspace&apos;s agent.
+          Our carrier delivers them.
+        </P>
+        <Clause lead="Consent">
+          <P>
+            A person opts in by texting or calling the number first. The agent then replies inside
+            that conversation. Message frequency varies with the conversation. Message and data rates
+            may apply. Reply STOP to stop receiving texts and HELP for help; the carrier confirms
+            either one.
+          </P>
+        </Clause>
+        <Clause lead="What we keep">
+          <P>
+            The phone numbers, the texts, call recordings and transcripts, and delivery status, in
+            the workspace, for as long as the workspace keeps them.
+          </P>
+        </Clause>
+        <Clause lead="What we never share">
+          <P>
+            No mobile information will be shared with third parties or affiliates for marketing or
+            promotional purposes. Text messaging originator opt-in data and consent will not be
+            shared with any third parties, excluding aggregators and providers of the text message
+            services.
+          </P>
+        </Clause>
+      </Section>
+
       <Section id="international-transfers" title={PRIVACY_TITLES['international-transfers']}>
         <P>
-          We host the Services mainly in the United Kingdom and the European Union. We and our
+          We host the Services mainly in the European Union (Germany). We and our
           service providers also process personal information in the United States and other
           countries. When we transfer personal information from the European Economic Area, the
           United Kingdom, or Switzerland to a country without an adequacy decision, we use the
@@ -562,24 +825,50 @@ function LegalContent() {
     window.history.replaceState(null, '', `${pathname}?${params.toString()}`);
   };
 
-  const documents: Record<LegalTab, { label: string; heading: string; updated: string | null; contents: string[][]; body: ReactNode }> = {
+  const documents: Record<
+    LegalTab,
+    {
+      label: string;
+      heading: string;
+      updated: string | null;
+      contents: string[][];
+      body: ReactNode;
+    }
+  > = {
     imprint: {
-      label: t.raw('i18nComplete.textd198ed30d09b'), heading: 'Imprint', updated: null,
+      label: t.raw('i18nComplete.textd198ed30d09b'),
+      heading: 'Imprint',
+      updated: null,
       contents: [
-          ['company-information', t.raw('appLegalPage.line97JsxTextCompanyInformation')],
-          ['imprint-contact', t.raw('i18nComplete.text2b5c3d26721a')],
-          ['responsible-for-content', t.raw('appLegalPage.line136JsxTextResponsibleForContent')],
-          ['disclaimer', t.raw('i18nComplete.text129c678fce59')],
-        ],
-      body: <Imprint /> },
-    terms: { label: t.raw('i18nComplete.text4afa55bf7aec'), heading: t.raw('i18nComplete.text4afa55bf7aec'), updated: TERMS_LAST_UPDATED,
-      contents: TERMS.sections.map((section) => [section.id, section.title]), body: <TermsOfService /> },
-    privacy: { label: t.raw('appLegalPage.line79JsxTextPrivacyPolicy'), heading: t.raw('appLegalPage.line1531JsxTextPrivacyPolicy'), updated: LEGAL_LAST_UPDATED,
-      contents: Object.entries(PRIVACY_TITLES), body: <PrivacyPolicy /> },
+        ['company-information', t.raw('appLegalPage.line97JsxTextCompanyInformation')],
+        ['imprint-contact', t.raw('i18nComplete.text2b5c3d26721a')],
+        ['responsible-for-content', t.raw('appLegalPage.line136JsxTextResponsibleForContent')],
+        ['disclaimer', t.raw('i18nComplete.text129c678fce59')],
+      ],
+      body: <Imprint />,
+    },
+    terms: {
+      label: t.raw('i18nComplete.text4afa55bf7aec'),
+      heading: t.raw('i18nComplete.text4afa55bf7aec'),
+      updated: TERMS_LAST_UPDATED,
+      contents: TERMS.sections.map((section) => [section.id, section.title]),
+      body: <TermsOfService />,
+    },
+    privacy: {
+      label: t.raw('appLegalPage.line79JsxTextPrivacyPolicy'),
+      heading: t.raw('appLegalPage.line1531JsxTextPrivacyPolicy'),
+      updated: LEGAL_LAST_UPDATED,
+      contents: Object.entries(PRIVACY_TITLES),
+      body: <PrivacyPolicy />,
+    },
   };
   const selected = documents[activeTab];
   const tabs: LegalTab[] = ['imprint', 'terms', 'privacy'];
-  const toc: TocItem[] = selected.contents.map(([id, title]) => ({ title, url: `#${id}`, depth: 2 }));
+  const toc: TocItem[] = selected.contents.map(([id, title]) => ({
+    title,
+    url: `#${id}`,
+    depth: 2,
+  }));
 
   return (
     <PageFrame>
@@ -622,8 +911,7 @@ function LegalContent() {
                 </h2>
                 {selected.updated === null ? null : (
                   <p className="text-muted-foreground mt-2 text-sm tabular-nums">
-                    {t.raw('appLegalPage.line1534JsxTextLastUpdated')}{' '}
-                    {selected.updated}
+                    {t.raw('appLegalPage.line1534JsxTextLastUpdated')} {selected.updated}
                   </p>
                 )}
               </div>

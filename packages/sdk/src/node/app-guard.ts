@@ -27,8 +27,10 @@
  */
 
 import { stripTrailingSlashes } from '../platform/strings';
-import { readAppViewer } from './app-viewer';
+import { readAppViewer, type KortixAppApproval } from './app-viewer';
+import type { KortixMemberAgent } from '../core/auth/kortix-member';
 import type { KortixAuth } from './auth';
+import { withWorkspaceRouteFallback } from '../core/http/workspace-routes';
 
 /** The viewer, identical in shape no matter which route proved them. */
 export interface KortixGuardedViewer {
@@ -49,6 +51,10 @@ export interface KortixGuardedViewer {
   source: 'app-gate' | 'kortix-sign-in';
   /** A Kortix token that acts AS this viewer, when one is available. */
   token: string | null;
+  /** The agent making the request, from the gate. Absent on a person's own request. */
+  agent?: KortixMemberAgent;
+  /** The approval behind an App action's run, from the gate. */
+  approval?: KortixAppApproval;
 }
 
 export type KortixAppGuardResult =
@@ -115,8 +121,9 @@ export function createKortixAppGuard(options: KortixAppGuardOptions = {}): Korti
   const resolveSecret = () => options.secret ?? env('KORTIX_APP_VIEWER_SECRET');
   const ttl = options.groupCacheTtlMs ?? 60_000;
   const now = options.now ?? (() => Date.now());
-  const fetchImpl =
-    options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
+  const fetchImpl = withWorkspaceRouteFallback(
+    options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init)),
+  );
   const cache = new Map<string, CacheEntry>();
 
   /**
@@ -177,6 +184,8 @@ export function createKortixAppGuard(options: KortixAppGuardOptions = {}): Korti
         accountId: gated.accountId,
         source: 'app-gate',
         token: gated.token,
+        ...(gated.agent ? { agent: gated.agent } : {}),
+        ...(gated.approval ? { approval: gated.approval } : {}),
       };
     }
 

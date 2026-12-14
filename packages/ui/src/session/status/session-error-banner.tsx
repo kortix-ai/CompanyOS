@@ -6,11 +6,15 @@ import { formatUsdAsCredits, parseBalanceUsd } from '@kortix/shared';
 import { type ComponentProps, type ReactNode } from 'react';
 import { chatGptConnectionAction } from '../models/chatgpt-connection-action';
 import { ChatGptConnectionSlot } from '../models/chatgpt-connection-button';
+import { ClaudeConnectionSlot, claudeConnectionAction } from '../models/claude-connection-slot';
 import { AskOwnerForCreditsButton } from '../models/ask-owner-for-credits-button';
+import { providerKeyFix } from '../models/provider-key-action';
+import { ProviderKeySlot } from '../models/provider-key-slot';
+import { PROVIDER_LABELS } from '../../internal/lib/provider-branding';
 
 import { Button } from '../../primitives/button';
-import { ChainOfThoughtStep } from '../../primitives/chain-of-thought';
-import { DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
+import { Callout, CalloutTitle } from '../../primitives/callout';
+import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
 import {
   Item,
   ItemActions,
@@ -37,7 +41,6 @@ import {
   CaretRightIcon,
   CreditCardIcon,
   LightningIcon,
-  WarningCircleIcon,
   type Icon,
 } from '@phosphor-icons/react';
 
@@ -71,7 +74,7 @@ function StatusTile({
   children: ReactNode;
 }) {
   return (
-    <ItemMedia className={cn('size-8 rounded-sm', TONE_TILE[tone], className)}>
+    <ItemMedia className={cn('size-8 rounded-md', TONE_TILE[tone], className)}>
       {children}
     </ItemMedia>
   );
@@ -171,7 +174,7 @@ function UsageLimitCard({ errorText, className }: { errorText: string; className
         <ItemTitle className="w-full text-pretty wrap-anywhere">{errorText}</ItemTitle>
       </ItemContent>
       <ItemActions className={ROW_ACTIONS}>
-        <Button asChild size="sm" className="active:scale-[0.96]">
+        <Button asChild className="active:scale-[0.96]">
           <HubLink to={billingTo}>
             <LightningIcon className="size-3.5 shrink-0" />
             {tI18nComplete.raw('text39b7ec1e8402')}
@@ -224,13 +227,13 @@ function InsufficientCreditsCard({
       </ItemContent>
       {mayManageBilling ? (
         <ItemActions className={ROW_ACTIONS}>
-          <Button asChild size="sm" className="active:scale-[0.96]">
+          <Button asChild className="active:scale-[0.96]">
             <HubLink to={billingTo}>
               <LightningIcon className="size-3.5 shrink-0" />
               {tHardcodedUi.raw('componentsSessionSessionErrorBanner.line74JsxTextEnableAutoTopUp')}
             </HubLink>
           </Button>
-          <Button asChild variant="outline" size="sm" className="active:scale-[0.96]">
+          <Button asChild variant="outline" className="active:scale-[0.96]">
             <HubLink to={billingTo}>
               {tHardcodedUi.raw('componentsSessionSessionErrorBanner.line82JsxTextBuyCredits')}
             </HubLink>
@@ -258,7 +261,7 @@ function InsufficientCreditsCard({
 
 type TurnErrorGatewayDetails = Pick<
   GatewayErrorDetails,
-  'provider' | 'code' | 'suggestion' | 'requestId' | 'attemptFailures' | 'requestedModel' | 'resolvedModel'
+  'provider' | 'code' | 'suggestion' | 'requestId' | 'attemptFailures' | 'requestedModel' | 'resolvedModel' | 'upstreamStatus'
 >;
 
 function failureTarget(failure: NonNullable<GatewayErrorDetails['attemptFailures']>[number]) {
@@ -373,12 +376,12 @@ export function describeTurnErrorRow({
   gateway?: TurnErrorGatewayDetails;
   raw?: string;
 }): { kind: 'billing-card' | 'checkpoint'; expandable: boolean } {
-  if (isInsufficientCreditsError(text) || isUsageLimitError(text)) {
+  if (!providerKeyFix(gateway) && (isInsufficientCreditsError(text) || isUsageLimitError(text))) {
     return { kind: 'billing-card', expandable: false };
   }
   const hasMeta = Boolean(gateway?.provider || gateway?.code || gateway?.requestId);
   const hasAttempts = Boolean(gateway?.attemptFailures?.length);
-  return { kind: 'checkpoint', expandable: hasMeta || hasAttempts || Boolean(raw) };
+  return { kind: 'checkpoint', expandable: hasMeta || hasAttempts || Boolean(raw?.trim() && raw.trim().toLowerCase() !== 'unknown') };
 }
 
 /**
@@ -411,9 +414,8 @@ export function actionableSuggestion(
 }
 
 /**
- * A failed turn, as a checkpoint row in the activity lane — the same lane,
- * glyph slot, type and caret as "Thought for 1s", through the same
- * `ChainOfThoughtStep` disclosure. Closed, it says what happened. Open, it
+ * A failed turn, as a destructive `Callout` in the activity lane: a red left
+ * rule, no glyph, no fill. Closed, it says what happened. Open, it
  * holds the diagnostics support needs: provider, code and request id, the
  * attempt chain, and the provider's raw text. The gateway's suggestion is what
  * the reader acts on, so it stays visible under the row, closed or open.
@@ -444,54 +446,51 @@ function TurnErrorCheckpoint({
     modelOptions,
   );
   const failures = gateway?.attemptFailures ?? [];
-  const canOpen = describeTurnErrorRow({ text, gateway, raw }).expandable;
+  const detail = raw?.trim().toLowerCase() === 'unknown' ? undefined : raw;
+  const canOpen = describeTurnErrorRow({ text, gateway, raw: detail }).expandable;
 
   const row = (
-    <div className="flex w-full items-center gap-3 text-left text-sm">
-      <WarningCircleIcon className="text-kortix-red size-4 flex-none" />
-      <span className="text-foreground flex-none font-medium">
-        {tI18nComplete.raw('text1a4f630ac1b6')}
-      </span>
-      <span
+    <div className="w-full text-left">
+      <div className="flex items-center gap-1.5">
+        <CalloutTitle>{tI18nComplete.raw('text1a4f630ac1b6')}</CalloutTitle>
+        {canOpen ? (
+          <CaretRightIcon
+            className={cn(
+              'text-muted-foreground size-3.5 flex-none',
+              'transition-transform group-data-[state=open]/step:rotate-90',
+            )}
+          />
+        ) : null}
+      </div>
+      <p
         className={cn(
-          'text-muted-foreground min-w-0 wrap-anywhere',
+          'text-muted-foreground mt-0.5 wrap-anywhere',
           canOpen && 'group-hover/trigger:text-foreground duration-fast transition-colors',
         )}
       >
         {text}
-      </span>
-      {canOpen ? (
-        <CaretRightIcon
-          className={cn(
-            'text-muted-foreground size-3.5 flex-none',
-            'transition-transform group-data-[state=open]/step:rotate-90',
-          )}
-        />
-      ) : null}
+      </p>
     </div>
   );
 
   const hint = suggestion ? (
-    <p className="text-muted-foreground mt-1 pl-7 text-xs text-pretty wrap-anywhere">
-      {suggestion}
-    </p>
+    <p className="text-muted-foreground mt-1 text-xs text-pretty wrap-anywhere">{suggestion}</p>
   ) : null;
 
   if (!canOpen) {
     return (
-      <div role="alert" className={className}>
+      <Callout variant="destructive" className={className}>
         {row}
         {hint}
         {action}
-      </div>
+      </Callout>
     );
   }
 
   return (
-    <div role="alert" className={className}>
-      <ChainOfThoughtStep defaultOpen={defaultOpen}>
-        {/* Trigger + content are ONE child: the step's rail holds slot 0 and
-            `Disclosure` renders exactly two slots (see activity-burst.tsx). */}
+    <Callout variant="destructive" className={className}>
+      <Disclosure defaultOpen={defaultOpen} className="group/step">
+        {/* Trigger + content are ONE child: `Disclosure` renders exactly two slots. */}
         <>
           <DisclosureTrigger>
             <div className="group/trigger cursor-pointer">{row}</div>
@@ -499,21 +498,21 @@ function TurnErrorCheckpoint({
           {hint}
           {action}
           <DisclosureContent>
-            <div className="mt-3 flex flex-col gap-2 pl-7">
+            <div className="mt-3 flex flex-col gap-2">
               <GatewayMetaLine details={gateway} />
               {failures.length > 0 ? (
                 <FailureList failures={failures} className="text-muted-foreground list-decimal space-y-1 pl-4 text-xs wrap-anywhere" />
               ) : null}
-              {raw ? (
-                <pre className="bg-muted text-muted-foreground max-h-40 overflow-auto rounded-md px-3 py-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
-                  {raw}
+              {detail ? (
+                <pre className="bg-muted text-muted-foreground max-h-40 overflow-auto rounded-lg px-3 py-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
+                  {detail}
                 </pre>
               ) : null}
             </div>
           </DisclosureContent>
         </>
-      </ChainOfThoughtStep>
-    </div>
+      </Disclosure>
+    </Callout>
   );
 }
 
@@ -582,6 +581,7 @@ export function TurnErrorDisplay({
   modelOptions,
   className,
 }: TurnErrorDisplayProps) {
+  const tKeys = useTranslations('pooledSecrets');
   const text = error ? error.message : errorText;
   if (!text) return null;
   // `error.gateway` (send-failure path) wins over the `errorDetails` prop
@@ -614,30 +614,43 @@ export function TurnErrorDisplay({
     return <InsufficientCreditsCard errorText={text} className={className} />;
   }
 
+  // A provider key the person fixes in Models (none, refused, expired, or a
+  // provider account with no funds). Decided before the credits sniff: an
+  // OpenRouter "Insufficient credits" is the provider's account, not Kortix
+  // credits, and the Kortix top-up card would not fix it.
+  const providerFix = providerKeyFix(gateway);
+
   // Insufficient credits → actionable card with buy/auto-topup buttons.
   // Also covers turn-level errors passed as plain `errorText`, which never
   // go through `classifySendError`.
-  if (isInsufficientCreditsError(text)) {
+  if (!providerFix && isInsufficientCreditsError(text)) {
     return <InsufficientCreditsCard errorText={text} className={className} />;
   }
 
   // Free-tier / subscription / budget limit → actionable upgrade card
-  if (isUsageLimitError(text)) {
+  if (!providerFix && isUsageLimitError(text)) {
     return <UsageLimitCard errorText={text} className={className} />;
   }
 
   // A member's own ChatGPT login expired or is missing: the fix is theirs to
   // make, so the row carries it instead of leaving a dead end mid-session.
   const chatGpt = chatGptConnectionAction(gateway);
+  // The same for the member's own Claude subscription (Claude models run on it).
+  const claude = chatGpt ? null : claudeConnectionAction(text);
 
-  // Real errors → a checkpoint row in the activity lane, not a boxed alert.
+  // A refused key reads as the key, not the provider's own words ("User not
+  // found."); those stay in the fold.
+  const keyRejected = providerFix?.code === 'provider_key_rejected';
+
+  // Real errors → a destructive callout in the activity lane, not a filled alert.
   return (
     <TurnErrorCheckpoint
-      text={text}
+      text={keyRejected ? tKeys('keyRejected', { provider: PROVIDER_LABELS[providerFix.providerId] ?? providerFix.providerId }) : text}
       gateway={gateway}
-      raw={errorRaw}
+      raw={keyRejected ? (errorRaw ?? text) : errorRaw}
       defaultOpen={defaultDetailsOpen}
-      action={chatGpt ? <ChatGptConnectionSlot action={chatGpt} /> : undefined}
+      action={chatGpt ? <ChatGptConnectionSlot action={chatGpt} /> : claude ? <ClaudeConnectionSlot action={claude} />
+        : providerFix ? <ProviderKeySlot providerId={providerFix.providerId} /> : undefined}
       modelOptions={modelOptions}
       className={className}
     />

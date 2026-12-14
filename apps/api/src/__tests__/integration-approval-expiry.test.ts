@@ -34,7 +34,7 @@ mock.module('../shared/jwt-verify', () => ({
 }));
 
 const { app } = await import('../index');
-const { runApprovalExpiryTick } = await import('../workers/approval-expiry-worker');
+const { runApprovalExpiryTick } = await import('../worker/jobs/approval-expiry');
 const { makeDbGatewayDeps } = await import('../connectors/db-deps-gateway');
 
 let seeded: SeededProject;
@@ -49,7 +49,7 @@ const asOwner = async (): Promise<ApprovalCaller> => ({
   callerCredentialKind: 'jwt',
   callerSessionId: null,
 });
-const FULL_VIEW = { where: () => undefined, allows: async () => true };
+const FULL_VIEW = { where: () => undefined, allows: async () => true, refsWhere: () => undefined, refsVisible: async () => true };
 const authed = (path: string, init: RequestInit = {}) =>
   app.request(path, {
     ...init,

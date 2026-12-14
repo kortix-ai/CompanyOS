@@ -1,6 +1,6 @@
 /**
  * Channel connectors — the chat platforms of `@kortix/shared/channel-descriptors`
- * (Slack, Teams, Email, Telegram) as first-class connectors. Unlike the
+ * (Slack, Teams, Email, Telegram, Discord) as first-class connectors. Unlike the
  * spec-driven providers, a channel's catalog is a FIXED, hand-curated set of
  * actions (the platform's stable API surface), and its credential is the
  * platform's existing install token, resolved server-side from the
@@ -11,14 +11,16 @@
  */
 import { CHANNELS, type ChannelPlatformId, channelConnectorSlug, isChannelPlatform } from '@kortix/shared/channel-descriptors';
 import { config } from '../config';
+import { PHONE_ACTION_ORIGIN } from './phone-host';
 import type { ConnectorAuth } from './call';
 import type { ActionBinding, NormalizedAction, Risk } from './types';
+import { actionInputSchema } from './types';
 
 /**
  * Reserved, platform-owned connector slug for the built-in Slack channel.
  *
  * Do NOT use the public `slack` slug here: projects are allowed to add their
- * own `[[connectors]] slug = "slack"` (for example a Pipedream Slack connector).
+ * own `[[connectors]] slug = "slack"` (for example a Composio Slack connector).
  * The in-sandbox `slack` CLI needs a deterministic namespace that cannot be
  * shadowed by those user-defined connectors, otherwise read commands such as
  * `slack thread` resolve against the wrong catalog and fail with
@@ -28,6 +30,8 @@ export const SLACK_CHANNEL_CONNECTOR_SLUG = channelConnectorSlug('slack');
 export const TEAMS_CHANNEL_CONNECTOR_SLUG = channelConnectorSlug('teams');
 export const EMAIL_CHANNEL_CONNECTOR_SLUG = channelConnectorSlug('email');
 export const TELEGRAM_CHANNEL_CONNECTOR_SLUG = channelConnectorSlug('telegram');
+export const DISCORD_CHANNEL_CONNECTOR_SLUG = channelConnectorSlug('discord');
+export const PHONE_CHANNEL_CONNECTOR_SLUG = channelConnectorSlug('phone');
 
 export function channelDefaultSlug(platform: string): string {
   return isChannelPlatform(platform) ? channelConnectorSlug(platform) : platform;
@@ -39,6 +43,8 @@ export function channelDefaultSlug(platform: string): string {
 export function channelAuth(platform: string): ConnectorAuth {
   // Telegram's Bot API takes the token as the first path segment: /bot<token>/<method>.
   if (platform === 'telegram') return { type: 'custom', in: 'path', name: null, prefix: 'bot' };
+  // A Discord bot token goes as `Authorization: Bot <token>`.
+  if (platform === 'discord') return { type: 'custom', in: 'header', name: 'Authorization', prefix: 'Bot ' };
   return { type: 'bearer', in: 'header', name: null, prefix: null };
 }
 
@@ -48,10 +54,13 @@ export function channelAuth(platform: string): ConnectorAuth {
 
 /** Per-platform API base, read at call time from `config` where it is configurable. */
 const API_BASE: Record<ChannelPlatformId, () => string> = {
-  slack: () => 'https://slack.com/api',
+  slack: () => config.SLACK_API_URL,
   teams: () => 'https://graph.microsoft.com/v1.0',
   email: () => config.RESEND_API_URL,
   telegram: () => config.TELEGRAM_API_URL,
+  discord: () => config.DISCORD_API_URL,
+  // Served in-process (channels/phone/actions.ts); the name never resolves.
+  phone: () => PHONE_ACTION_ORIGIN,
 };
 
 /** Per-platform API base — the connector's baseUrl, where http bindings resolve. */
@@ -70,8 +79,8 @@ interface ChannelActionDef {
   path: string;
   /** Platform API path/method tail. */
   method: string;
-  /** HTTP verb — POST methods send a JSON body; GET methods send a query string. */
-  verb: 'GET' | 'POST';
+  /** HTTP verb — POST, PUT and PATCH send a JSON body; GET methods send a query string. */
+  verb: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   name: string;
   description: string;
   risk: Risk;
@@ -208,10 +217,14 @@ const SLACK_ACTIONS: ChannelActionDef[] = [
     verb: 'GET',
     name: 'Get channel history',
     description:
-      'Fetch recent messages from a channel. Provide `channel`; optional `limit` (default 20).',
+      'Fetch channel history. Provide `channel`; optional `limit` (default 20), `cursor` for the next page, and `oldest`/`latest` timestamp bounds.',
     risk: 'read',
     properties: {
       channel: { type: 'string', description: 'Channel ID to read.' },
+      cursor: { type: 'string', description: 'Pagination cursor from response_metadata.next_cursor.' },
+      oldest: { type: 'string', description: 'Only messages after this Slack timestamp.' },
+      latest: { type: 'string', description: 'Only messages before this Slack timestamp.' },
+      inclusive: { type: 'boolean', description: 'Include messages at oldest or latest (default false).' },
       limit: { type: 'number', description: 'Max messages to return (default 20).' },
     },
     required: ['channel'],
@@ -271,7 +284,8 @@ const SLACK_ACTIONS: ChannelActionDef[] = [
     method: 'conversations.join',
     verb: 'POST',
     name: 'Join channel',
-    description: 'Join a public channel so the bot can post in it. Requires `channel`.',
+    description:
+      'Join a public channel so the bot can post in it. Requires `channel`. Not needed to read: a read of a public channel the bot is not in joins it by itself. A private channel needs a person to invite the bot.',
     risk: 'write',
     properties: {
       channel: { type: 'string', description: 'Channel ID to join.' },
@@ -505,13 +519,7 @@ function toAction(def: ChannelActionDef): NormalizedAction {
       ...(def.method.includes(`{${key}}`) ? { 'x-in': 'path' } : {}),
     };
   }
-  const inputSchema = Object.keys(def.properties).length
-    ? {
-        type: 'object',
-        properties,
-        ...(def.required.length ? { required: def.required } : {}),
-      }
-    : null;
+  const inputSchema = actionInputSchema(properties, def.required);
   return {
     path: def.path,
     name: def.name,
@@ -733,11 +741,460 @@ const TELEGRAM_ACTIONS: ChannelActionDef[] = [
   },
 ];
 
+const DISCORD_CHANNEL_ID = {
+  type: 'string',
+  description: 'The channel id: the thread or DM of the conversation (its Reply line names it), or a channel of this project\'s server.',
+} as const;
+const DISCORD_MESSAGE_ID = { type: 'string', description: 'The message id (a snowflake).' } as const;
+const DISCORD_COMPONENTS = {
+  type: 'array',
+  description: 'Optional action rows of buttons, for example [{"type":1,"components":[{"type":2,"style":5,"label":"Open","url":"https://…"}]}]. Link buttons only: a custom_id button press reaches no one.',
+} as const;
+// Pings: a user named in the content, never @everyone, @here or a role.
+const DISCORD_MENTIONS = { allowed_mentions: { parse: ['users'] } };
+
+/**
+ * The Discord catalog: the REST routes a conversation needs, through the Kortix
+ * Discord application's bot. Every call names one `channel_id`, and the gateway
+ * runs it only in this project's conversations (channel-discord-scope.ts).
+ */
+const DISCORD_ACTIONS: ChannelActionDef[] = [
+  {
+    path: 'send_message',
+    method: 'channels/{channel_id}/messages',
+    verb: 'POST',
+    name: 'Send message',
+    description:
+      `Send a message to a Discord channel, thread or DM, at most ${CHANNELS.discord.messageChars} characters; split longer answers. ` +
+      'Discord renders Markdown. Set `message_reference.message_id` to reply to a message of the same channel.',
+    risk: 'write',
+    properties: {
+      channel_id: DISCORD_CHANNEL_ID,
+      content: { type: 'string', description: `Message text, 1-${CHANNELS.discord.messageChars} characters.` },
+      message_reference: { type: 'object', description: 'Optional `{ "message_id": "<id>" }` of a message in the same channel to reply to.' },
+      components: DISCORD_COMPONENTS,
+    },
+    required: ['channel_id'],
+    defaults: DISCORD_MENTIONS,
+  },
+  {
+    path: 'edit_message',
+    method: 'channels/{channel_id}/messages/{message_id}',
+    verb: 'PATCH',
+    name: 'Edit message',
+    description: 'Replace the content of a message the bot sent. Requires `channel_id`, `message_id` and `content`.',
+    risk: 'write',
+    properties: {
+      channel_id: DISCORD_CHANNEL_ID,
+      message_id: DISCORD_MESSAGE_ID,
+      content: { type: 'string', description: `New text, 1-${CHANNELS.discord.messageChars} characters.` },
+      components: DISCORD_COMPONENTS,
+    },
+    required: ['channel_id', 'message_id'],
+    defaults: DISCORD_MENTIONS,
+  },
+  {
+    path: 'delete_message',
+    method: 'channels/{channel_id}/messages/{message_id}',
+    verb: 'DELETE',
+    name: 'Delete message',
+    description: 'Delete a message the bot sent.',
+    risk: 'destructive',
+    properties: { channel_id: DISCORD_CHANNEL_ID, message_id: DISCORD_MESSAGE_ID },
+    required: ['channel_id', 'message_id'],
+  },
+  {
+    path: 'add_reaction',
+    method: 'channels/{channel_id}/messages/{message_id}/reactions/{emoji}/@me',
+    verb: 'PUT',
+    name: 'Add reaction',
+    description: 'React to a message with an emoji: a Unicode emoji such as 👍, or a custom emoji as `name:id`.',
+    risk: 'write',
+    properties: {
+      channel_id: DISCORD_CHANNEL_ID,
+      message_id: DISCORD_MESSAGE_ID,
+      emoji: { type: 'string', description: 'A Unicode emoji, or `name:id` for a custom one.' },
+    },
+    required: ['channel_id', 'message_id', 'emoji'],
+  },
+  {
+    path: 'trigger_typing',
+    method: 'channels/{channel_id}/typing',
+    verb: 'POST',
+    name: 'Show typing',
+    description: 'Show "typing…" in a channel for about 10 seconds while you work on an answer.',
+    risk: 'read',
+    properties: { channel_id: DISCORD_CHANNEL_ID },
+    required: ['channel_id'],
+  },
+  {
+    path: 'get_messages',
+    method: 'channels/{channel_id}/messages',
+    verb: 'GET',
+    name: 'Get messages',
+    description:
+      'Read messages of a conversation, newest first: up to `limit` (1-100, default 50). Give at most one of `before`, `after` or `around`. ' +
+      'In a direct message, read with `after` (the tool says from which id): `after` returns the messages right after it, so page forward for the newest. ' +
+      "Discord sends a message's text and files only when the app may read them: always in a direct message, in a message that mentions the app and in the app's own; " +
+      "in a server without the Message Content intent, other people's messages come back without text or files.",
+    risk: 'read',
+    properties: {
+      channel_id: DISCORD_CHANNEL_ID,
+      limit: { type: 'integer', description: 'How many messages, 1-100.' },
+      before: { type: 'string', description: 'Optional message id: only messages before it.' },
+      after: { type: 'string', description: 'Optional message id: only messages after it.' },
+      around: { type: 'string', description: 'Optional message id: messages around it.' },
+    },
+    required: ['channel_id'],
+  },
+  {
+    path: 'get_channel',
+    method: 'channels/{channel_id}',
+    verb: 'GET',
+    name: 'Get channel',
+    description: 'Fetch a channel or thread: its type, name and parent channel.',
+    risk: 'read',
+    properties: { channel_id: DISCORD_CHANNEL_ID },
+    required: ['channel_id'],
+  },
+];
+
+
+const PHONE_NUMBER = { type: 'string', description: 'A phone number in E.164 form, like +14155550123.' } as const;
+const PHONE_CALL_ID = { type: 'string', description: 'The call id that place_call, list_calls or get_conversation returned.' } as const;
+
+/**
+ * The phone number's catalog: everything a person does with a phone. Kortix
+ * fills in the number these act on (the session's number account); actions
+ * run in the API (channels/phone/actions.ts) on Telnyx.
+ */
+const PHONE_ACTIONS: ChannelActionDef[] = [
+  {
+    path: 'get_number',
+    method: 'number',
+    verb: 'GET',
+    name: 'Get number',
+    description: 'This phone number and how it behaves: who it answers, what an incoming call does, whether it may text or call first.',
+    risk: 'read',
+    properties: {},
+    required: [],
+  },
+  {
+    path: 'send_message',
+    method: 'messages',
+    verb: 'POST',
+    name: 'Send text message',
+    description:
+      'Text a person from this number: SMS, or MMS with media_urls. Up to 1,600 characters. A number on "replies only" texts only people who texted or called it first.',
+    risk: 'write',
+    properties: {
+      to: PHONE_NUMBER,
+      text: { type: 'string', description: 'The message. Plain text, no Markdown.' },
+      media_urls: { type: 'array', description: 'Optional https URLs of images or files to send as MMS (up to 10).', items: { type: 'string' } },
+    },
+    required: ['to'],
+  },
+  {
+    path: 'get_message',
+    method: 'messages/{message_id}',
+    verb: 'GET',
+    name: 'Get text message',
+    description: 'One text message of this number, with its delivery status.',
+    risk: 'read',
+    properties: { message_id: { type: 'string', description: 'The message id (Kortix or Telnyx).' } },
+    required: ['message_id'],
+  },
+  {
+    path: 'wait_for_message',
+    method: 'messages/wait',
+    verb: 'GET',
+    name: 'Wait for text message',
+    description:
+      'Wait up to timeout_secs (at most 60) for a text to arrive: a verification code, a reply. Returns the message and the one-time codes in it, or null.',
+    risk: 'read',
+    properties: {
+      from: { type: 'string', description: 'Only a text from this number (E.164).' },
+      contains: { type: 'string', description: 'Only a text that contains these words (case-insensitive).' },
+      since: { type: 'string', description: 'Only a text after this ISO time. Default: 5 seconds ago.' },
+      timeout_secs: { type: 'number', description: 'How long to wait, 1 to 60. Default 30.' },
+    },
+    required: [],
+  },
+  {
+    path: 'list_conversations',
+    method: 'conversations',
+    verb: 'GET',
+    name: 'List conversations',
+    description: 'Everyone this number texted with, the most recent first, with the last message of each.',
+    risk: 'read',
+    properties: { limit: { type: 'number', description: 'At most this many, up to 100. Default 20.' } },
+    required: [],
+  },
+  {
+    path: 'get_conversation',
+    method: 'conversations/{counterpart}',
+    verb: 'GET',
+    name: 'Get conversation',
+    description: 'The texts between this number and one person, oldest first, and the recent calls between them.',
+    risk: 'read',
+    properties: {
+      counterpart: PHONE_NUMBER,
+      limit: { type: 'number', description: 'At most this many messages, up to 200. Default 30.' },
+      before: { type: 'string', description: 'Only messages before this ISO time: page back.' },
+    },
+    required: ['counterpart'],
+  },
+  {
+    path: 'place_call',
+    method: 'calls',
+    verb: 'POST',
+    name: 'Place call',
+    description:
+      'Call a person from this number. mode "agent" (default): your call voice talks with them live and the call shows in this session. ' +
+      '"stream": Kortix connects the call audio (PCM16LE, 16 kHz) to a WebSocket server you run in this sandbox on stream_port. ' +
+      '"socket": the result has audio_url, a WebSocket URL with the call audio that you, or any client you give it to, connect to; ' +
+      'audio before a client connects is dropped, one client at a time, and a client may reconnect while the call lives. ' +
+      '"plain": you drive the call with say, play_audio, send_dtmf, transfer and hangup.',
+    risk: 'write',
+    properties: {
+      to: PHONE_NUMBER,
+      mode: { type: 'string', enum: ['agent', 'stream', 'socket', 'plain'], description: 'Who talks on the call. Default agent.' },
+      stream_port: { type: 'number', description: 'stream mode: the sandbox port of your WebSocket server. Default 8090.' },
+      stream_path: { type: 'string', description: 'stream mode: the path of your WebSocket server. Default /.' },
+      detect_machine: { type: 'boolean', description: 'Tell a person from voicemail; get_call shows answered_by.' },
+      timeout_secs: { type: 'number', description: 'How long it rings, up to 120. Default 30.' },
+      voice: {
+        type: 'object',
+        description:
+          'agent mode: how your call voice sounds on this call, over the number\'s settings (get_number shows them). Only the fields you pass change.',
+        properties: {
+          language: { type: 'string', description: 'The language the call starts in: en, de, fr, es, pt-BR.' },
+          voice: { type: 'string', description: 'A voice id, like Ashley or Dennis.' },
+          name: { type: 'string', description: 'What the assistant calls itself, up to 32 characters.' },
+          style: { type: 'string', description: 'How it talks: persona and instructions for this call, up to 600 characters.' },
+          greeting: { type: 'string', description: 'Its first line, said right after it says it is an AI voice assistant. Up to 300 characters.' },
+          model: { type: 'string', description: 'The agent model of the call, like kortix/anthropic/claude-haiku-5.5.' },
+        },
+      },
+    },
+    required: ['to'],
+  },
+  {
+    path: 'list_calls',
+    method: 'calls',
+    verb: 'GET',
+    name: 'List calls',
+    description: 'Calls of this number, the newest first.',
+    risk: 'read',
+    properties: {
+      counterpart: { type: 'string', description: 'Only calls with this number (E.164).' },
+      limit: { type: 'number', description: 'At most this many, up to 100. Default 20.' },
+    },
+    required: [],
+  },
+  {
+    path: 'get_call',
+    method: 'calls/{call_id}',
+    verb: 'GET',
+    name: 'Get call',
+    description: 'One call: its status, who answered, its transcript lines and recordings. A live socket call also has a new audio_url.',
+    risk: 'read',
+    properties: { call_id: PHONE_CALL_ID },
+    required: ['call_id'],
+  },
+  {
+    path: 'hangup',
+    method: 'calls/{call_id}/hangup',
+    verb: 'POST',
+    name: 'Hang up',
+    description: 'End a live call.',
+    risk: 'write',
+    properties: { call_id: PHONE_CALL_ID },
+    required: ['call_id'],
+  },
+  {
+    path: 'send_dtmf',
+    method: 'calls/{call_id}/dtmf',
+    verb: 'POST',
+    name: 'Press keys',
+    description: 'Press phone keys on a live call, to move through a menu or enter a code: 0-9, *, #, and w for a half-second pause.',
+    risk: 'write',
+    properties: { call_id: PHONE_CALL_ID, digits: { type: 'string', description: 'The keys, like "1w2#".' } },
+    required: ['call_id', 'digits'],
+  },
+  {
+    path: 'say',
+    method: 'calls/{call_id}/say',
+    verb: 'POST',
+    name: 'Say',
+    description: 'Speak text on a live call in a synthetic voice.',
+    risk: 'write',
+    properties: {
+      call_id: PHONE_CALL_ID,
+      text: { type: 'string', description: 'What to say, up to 3,000 characters.' },
+      voice: { type: 'string', description: 'female or male. Default female.' },
+      language: { type: 'string', description: 'A language tag, like en-US or de-DE. Default en-US.' },
+    },
+    required: ['call_id', 'text'],
+  },
+  {
+    path: 'play_audio',
+    method: 'calls/{call_id}/play',
+    verb: 'POST',
+    name: 'Play audio',
+    description: 'Play an mp3 or wav file on a live call.',
+    risk: 'write',
+    properties: {
+      call_id: PHONE_CALL_ID,
+      audio_url: { type: 'string', description: 'An https URL of the audio file.' },
+      loop: { type: 'number', description: 'How many times, up to 10. Default 1.' },
+    },
+    required: ['call_id', 'audio_url'],
+  },
+  {
+    path: 'transfer',
+    method: 'calls/{call_id}/transfer',
+    verb: 'POST',
+    name: 'Transfer call',
+    description: 'Hand a live call to another number: the person is connected there and this number leaves the call.',
+    risk: 'write',
+    properties: { call_id: PHONE_CALL_ID, to: PHONE_NUMBER },
+    required: ['call_id', 'to'],
+  },
+  {
+    path: 'bridge_calls',
+    method: 'calls/{call_id}/bridge',
+    verb: 'POST',
+    name: 'Connect two calls',
+    description: 'Connect two live calls of this number so the two people talk to each other.',
+    risk: 'write',
+    properties: { call_id: PHONE_CALL_ID, other_call_id: PHONE_CALL_ID },
+    required: ['call_id', 'other_call_id'],
+  },
+  {
+    path: 'record',
+    method: 'calls/{call_id}/record',
+    verb: 'POST',
+    name: 'Record call',
+    description: 'Start or stop recording a live call, with a transcript. Tell the other person: recording a call can need their consent.',
+    risk: 'write',
+    properties: { call_id: PHONE_CALL_ID, action: { type: 'string', enum: ['start', 'stop'], description: 'Default start.' } },
+    required: ['call_id'],
+  },
+  {
+    path: 'list_voicemails',
+    method: 'voicemails',
+    verb: 'GET',
+    name: 'List voicemails',
+    description: 'Voicemails left on this number, with their transcripts and recordings.',
+    risk: 'read',
+    properties: { limit: { type: 'number', description: 'At most this many, up to 100. Default 20.' } },
+    required: [],
+  },
+  {
+    path: 'get_recording',
+    method: 'recordings/{recording_id}',
+    verb: 'GET',
+    name: 'Get recording',
+    description: 'A short-lived download URL of a call or voicemail recording of this number.',
+    risk: 'read',
+    properties: { recording_id: { type: 'string', description: 'The recording id from get_call or list_voicemails.' } },
+    required: ['recording_id'],
+  },
+];
+
+/**
+ * An event type a connector emits into the workspace event log, for the
+ * catalog and the trigger "When" picker. Field names follow
+ * `KORTIX_EVENT_CATALOG` in `@kortix/sdk`.
+ */
+export type { ConnectorEventType } from './connector-events';
+import type { ConnectorEventType } from './connector-events';
+
+const PHONE_SUBJECT = 'phone:<number>:<counterpart>';
+
+/** What a workspace phone number records in the event log (channels/core/channel-event.ts, channels/phone/events.ts). */
+export const PHONE_EVENTS: readonly ConnectorEventType[] = [
+  {
+    type: 'phone.message.received',
+    title: 'Text received',
+    description: 'A text to a workspace phone number from a sender the number admits.',
+    subject: PHONE_SUBJECT,
+    data: {
+      text: { type: 'string', description: 'The text, e.g. "Can we move to 3pm?"' },
+      sender: { type: 'string', description: "The sender's number in E.164, e.g. +15555550123." },
+      workspace_id: { type: 'string', description: 'The workspace number that received it, in E.164.' },
+      thread_id: { type: 'string', description: "The conversation: the sender's number." },
+      message_id: { type: 'string', description: "The carrier's message id." },
+    },
+  },
+  {
+    type: 'phone.message.failed',
+    title: 'Text not delivered',
+    description: 'A text a workspace phone number sent that the carrier did not deliver, with the reason.',
+    subject: PHONE_SUBJECT,
+    data: {
+      number: { type: 'string', description: 'The workspace number that sent it, in E.164.' },
+      to: { type: 'string', description: 'The recipient, in E.164, e.g. +15555550123.' },
+      message_id: { type: 'string', description: "The carrier's message id." },
+      error: { type: 'string', description: 'Why it was not delivered, in plain words.' },
+      codes: { type: 'array', description: "The carrier's error codes, e.g. [\"40010\"] (no approved US texting registration)." },
+    },
+  },
+  {
+    type: 'phone.call.incoming',
+    title: 'Incoming call',
+    description: "A call to a workspace phone number, answered as the number's call setting says (agent voice, stream, socket, forward, voicemail or reject).",
+    subject: PHONE_SUBJECT,
+    data: {
+      text: { type: 'string', description: 'A line for the session, e.g. "Incoming phone call from +15555550123."' },
+      sender: { type: 'string', description: "The caller's number in E.164." },
+      workspace_id: { type: 'string', description: 'The workspace number called, in E.164.' },
+      thread_id: { type: 'string', description: "The conversation: the caller's number." },
+      message_id: { type: 'string', description: 'call-<carrier call control id>.' },
+    },
+  },
+  {
+    type: 'phone.call.ended',
+    title: 'Call ended',
+    description: 'A call of a workspace phone number ended, with its length, transcript and recordings.',
+    subject: PHONE_SUBJECT,
+    data: {
+      call_id: { type: 'string', description: 'The call id get_call takes.' },
+      number: { type: 'string', description: 'The workspace number, in E.164.' },
+      counterpart: { type: 'string', description: 'The other side, in E.164.' },
+      direction: { type: 'string', description: 'inbound or outbound.' },
+      mode: { type: 'string', description: 'agent, stream, socket, forward, voicemail or plain.' },
+      answered: { type: 'boolean', description: 'Whether the call was answered.' },
+      duration_secs: { type: 'number', description: 'Seconds from answer to hang-up; null when not answered.' },
+      hangup_cause: { type: 'string', description: "The carrier's reason, e.g. normal_clearing, user_busy, timeout." },
+      answered_by: { type: 'string', description: 'human, machine or not_sure, when machine detection ran.' },
+      transcript: { type: 'array', description: 'The lines of the call: [{ who, text, at }].' },
+      recordings: { type: 'array', description: 'Recording ids get_recording takes.' },
+    },
+  },
+  {
+    type: 'phone.voicemail.received',
+    title: 'Voicemail received',
+    description: 'A voicemail left on a workspace phone number, with its transcript.',
+    subject: PHONE_SUBJECT,
+    data: {
+      text: { type: 'string', description: "The voicemail's transcript." },
+      sender: { type: 'string', description: "The caller's number in E.164." },
+      workspace_id: { type: 'string', description: 'The workspace number, in E.164.' },
+      thread_id: { type: 'string', description: "The conversation: the caller's number." },
+      voicemail: { type: 'object', description: '{ duration_ms, recording_id, call_id }.' },
+    },
+  },
+];
+
 const CHANNEL_ACTIONS: Record<ChannelPlatformId, ChannelActionDef[]> = {
   slack: SLACK_ACTIONS,
   teams: TEAMS_ACTIONS,
   email: EMAIL_ACTIONS,
   telegram: TELEGRAM_ACTIONS,
+  discord: DISCORD_ACTIONS,
+  phone: PHONE_ACTIONS,
 };
 
 /**

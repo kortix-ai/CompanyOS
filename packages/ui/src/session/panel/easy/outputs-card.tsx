@@ -20,6 +20,7 @@ import Loading from '../../../primitives/loading';
 import { readRuntimeFileWithRetry } from '../../../internal/files/runtime-file-read';
 import { downloadFilesAsZip, readFileAsBlob } from '../../../internal/files/runtime-files';
 import { getFileIcon } from '../../../files/project/components/file-icon';
+import { KIND_GLYPH } from '../../../primitives/kind-glyphs';
 import { ObjectUrlCache } from '../../../internal/lib/object-url-cache';
 import { track } from '../../../lib/telemetry';
 import { cn } from '../../../lib/utils';
@@ -35,7 +36,7 @@ import { useEffect, useState } from 'react';
 import type { OutputItem } from '../shared/derive-panels';
 import { deliverableKindLabel, isScaffoldingOutput } from '../shared/output-priority';
 import { groupOutputsByKind, outputKey } from './easy-panel-logic';
-import { PanelCard } from './panel-card';
+import { PANEL_ROW, PANEL_ROW_ICON, PanelCard } from './panel-card';
 import { Download } from '../../../internal/icons/download';
 
 const KIND_ICON = {
@@ -92,56 +93,35 @@ function ImageThumb({ path, callID, name }: { path: string; callID: string; name
     // `size-4`, like every other leading glyph in this list — the fallback
     // stands where the thumbnail will, so it must not be a smaller mark.
     const Ico = KIND_ICON.image;
-    return <Ico className="text-muted-foreground size-4" />;
+    return <Ico />;
   }
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
       src={src}
       alt={name}
-      className="size-7 rounded-sm object-cover outline outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10"
+      className="outline-foreground/10 size-5 rounded-xs object-cover outline outline-1 -outline-offset-1"
     />
   );
 }
 
 /**
- * A file gets its real per-extension glyph (the `.md` tile, the `.png` tile) —
- * the same one the files explorer uses, so an output looks like the thing the
- * user will open. A running app and generated media have no filename to key off,
- * so they keep their kind icon — except an image with a path, which gets a real
- * thumbnail (W13): the icon says "picture," the thumb shows which one.
+ * A file gets its real per-extension glyph, the same one the files explorer
+ * uses, in meta ink. An image with a path shows its real pixels instead: the
+ * glyph says "picture", the thumbnail shows which one.
  */
 function OutputIcon({ output }: { output: OutputItem }) {
-  const tile = 'flex size-7 shrink-0 items-center justify-center rounded-sm';
-  /** A quiet ground under the glyph, the same treatment the Context card's
-   *  `FileList` tiles carry. Without it the leading mark floats and the list
-   *  loses the left edge the eye reads down. A real thumbnail is its own
-   *  anchor and fills the whole tile, so it stays bare — a ground under a
-   *  transparent PNG would read as a backing colour the image doesn't have. */
-  const groundedTile = `${tile} bg-muted/70`;
-
-  if (output.kind === 'file') {
-    return (
-      <span className={groundedTile}>
-        {getFileIcon(output.name, { className: 'size-4', variant: 'monochrome' })}
-      </span>
-    );
-  }
-
   if (output.kind === 'image' && output.path) {
-    return (
-      <span className={tile}>
-        <ImageThumb path={output.path} callID={output.callID} name={output.name} />
-      </span>
-    );
+    return <ImageThumb path={output.path} callID={output.callID} name={output.name} />;
   }
-
+  if (output.kind === 'file') return getFileIcon(output.name, { variant: 'monochrome' });
+  // An artifact this session published: its kind's colour glyph, as in the library and chat links.
+  if (output.kind === 'artifact' && output.artifactKind) {
+    const Glyph = KIND_GLYPH[output.artifactKind];
+    return <Glyph />;
+  }
   const Ico = KIND_ICON[output.kind];
-  return (
-    <span className={groundedTile}>
-      <Ico className="text-muted-foreground size-4" />
-    </span>
-  );
+  return <Ico />;
 }
 
 /** An output leads somewhere only if there's something to open: a file has a
@@ -164,6 +144,18 @@ function isOpenable(output: OutputItem): boolean {
  */
 const VISIBLE_LIMIT = 8;
 
+/**
+ * Rows the folded list draws: the first deliverables (or the first outputs,
+ * when there is no deliverable) plus the "N more" row. `OutputsCard` sizes its
+ * floor from this, so the floor never asks for rows the list does not have.
+ */
+function foldedRowCount(outputs: OutputItem[]): number {
+  const deliverables = outputs.filter((o) => !isScaffoldingOutput(o));
+  const base = deliverables.length > 0 ? deliverables : outputs;
+  const shown = Math.min(base.length, VISIBLE_LIMIT);
+  return shown + (outputs.length > shown ? 1 : 0);
+}
+
 /** One tappable row — split out of `OutputRows` so the grouped and flat
  *  branches render the identical row markup instead of two copies drifting
  *  apart. */
@@ -174,29 +166,26 @@ function OutputRow({
   output: OutputItem;
   onOpenOutput: (output: OutputItem) => void;
 }) {
+  const t = useTranslations('sessionUi.panel');
   return (
-    <li className="flex items-center">
+    <li className="flex">
       <button
         type="button"
         disabled={!isOpenable(output)}
         onClick={() => isOpenable(output) && onOpenOutput(output)}
-        // `py-2` puts the row at ~44px — a real touch target — and the
-        // transition/press pair is the one the Context card's rows use,
-        // so the two cards sharing this panel move identically.
-        className="hover:bg-accent -mx-0.5 flex w-full items-center gap-2.5 rounded-sm px-1 py-2 text-left transition-[background-color,transform] active:scale-[0.98] disabled:cursor-default"
+        title={`${output.title ?? output.name} · ${deliverableKindLabel(output)}`}
+        className={PANEL_ROW}
       >
-        <OutputIcon output={output} />
-        <span className="text-foreground min-w-0 flex-1 truncate text-sm">
-          {output.title ?? output.name}
+        <span className={PANEL_ROW_ICON}>
+          <OutputIcon output={output} />
         </span>
-        {output.fresh && (
-          <span className="text-kortix-green shrink-0 text-xs font-medium">
-            {output.fresh === 'new' ? 'New' : 'Updated'}
-          </span>
+        <span className="text-foreground min-w-0 flex-1 truncate">{output.title ?? output.name}</span>
+        {output.fresh === 'new' && (
+          <span className="text-muted-foreground shrink-0 text-xs">{t('outputNew')}</span>
         )}
-        <span className="text-muted-foreground shrink-0 text-xs">
-          {deliverableKindLabel(output)}
-        </span>
+        {output.fresh === 'updated' && (
+          <span className="text-muted-foreground shrink-0 text-xs">{t('outputUpdated')}</span>
+        )}
       </button>
     </li>
   );
@@ -249,8 +238,8 @@ export function OutputRows({
             <div key={group.kind}>
               <p
                 className={cn(
-                  'text-muted-foreground px-1 pb-1 text-xs font-medium',
-                  i > 0 && 'pt-2',
+                  'text-muted-foreground px-3 pb-1 text-xs',
+                  i > 0 && 'pt-3',
                 )}
               >
                 {group.label}
@@ -272,17 +261,14 @@ export function OutputRows({
       )}
 
       {hidden > 0 && !showAll && (
+        <div className="flex">
         <button
           type="button"
           onClick={() => setShowAll(true)}
-          // Same rhythm and press feedback as the rows above it. `color` rides
-          // along in the transition list because this row also lightens its
-          // label on hover — `transition-colors` would have swept in
-          // border-color and fill with it.
-          className="text-muted-foreground hover:text-foreground hover:bg-accent -mx-0.5 mt-0.5 flex w-full cursor-pointer items-center gap-2.5 rounded-sm px-1 py-2 text-left text-sm transition-[background-color,color,transform] active:scale-[0.98]"
+          className={cn(PANEL_ROW, 'text-muted-foreground hover:text-foreground cursor-pointer')}
         >
-          <span className="flex size-7 shrink-0 items-center justify-center">
-            <ChevronDown className="size-3.5" />
+          <span className={PANEL_ROW_ICON}>
+            <ChevronDown className="size-3.5!" />
           </span>
           {/* Say what they are, not just how many — "8 more" is a mystery box;
               "8 more files" is a decision the user can make without clicking.
@@ -295,6 +281,7 @@ export function OutputRows({
             {hidden} {tI18nComplete.raw('text187897ce0afc')} {hiddenNoun}
           </span>
         </button>
+        </div>
       )}
     </FadedScrollArea>
   );
@@ -341,7 +328,7 @@ function DownloadAllAction({ outputs }: { outputs: OutputItem[] }) {
         disabled={busy}
         aria-label={tI18nComplete.raw('textf7917eced9c2')}
         aria-busy={busy}
-        className="size-7 active:scale-[0.96] disabled:opacity-100"
+        className="active:scale-[0.96] disabled:opacity-100"
       >
         {busy ? (
           <Loading className="text-muted-foreground size-3.5 motion-reduce:animate-none" />
@@ -355,27 +342,24 @@ function DownloadAllAction({ outputs }: { outputs: OutputItem[] }) {
 
 export function OutputsCard({
   outputs,
-  defaultExpanded,
   onOpenOutput,
   fill = true,
 }: {
   outputs: OutputItem[];
   fill?: boolean;
-  /** Auto-expands when a run finishes with something to show — the payoff moment. */
-  defaultExpanded: boolean;
   onOpenOutput: (output: OutputItem) => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  if (outputs.length === 0) return null;
   return (
     <PanelCard
       title={tI18nComplete.raw('texte7ce99764a2d')}
-      count={outputs.length}
-      isEmpty={outputs.length === 0}
-      defaultExpanded={defaultExpanded}
-      emptyArt={<OutputsArt />}
-      emptyText={tI18nComplete.raw('textd5f2ad00f99b')}
-      contentClassName={cn('flex min-h-0 flex-col px-2 py-2', !fill && 'max-h-40 overflow-y-auto')}
+      isEmpty={false}
+      contentClassName={cn('flex min-h-0 flex-col pb-2', !fill && 'max-h-40 overflow-y-auto')}
       fill={fill}
+      // Title plus up to 3 rows stay on screen however long Context grows; the
+      // column scrolls for the rest.
+      minRows={Math.min(foldedRowCount(outputs), 3)}
       headerAction={<DownloadAllAction outputs={outputs} />}
     >
       <OutputRows outputs={outputs} onOpenOutput={onOpenOutput} />
@@ -383,23 +367,3 @@ export function OutputsCard({
   );
 }
 
-/**
- * Soft placeholder art — a stacked-document glyph, matching the reference.
- *
- * Full-alpha `border-border` and `bg-muted/50` for the same reason
- * `ContextArt` (context-card.tsx) carries them: on dark, `--border` at 60%
- * and `--muted` at 30% both resolve to within ~0.03 L of `--card`, which left
- * the frame invisible in exactly the state whose whole job is to be seen.
- */
-function OutputsArt() {
-  return (
-    <div
-      aria-hidden
-      className="border-border bg-muted/50 flex h-16 w-20 items-end justify-center gap-1 rounded-md border p-3"
-    >
-      <span className="bg-muted-foreground/30 h-4 w-1.5 rounded-sm" />
-      <span className="bg-muted-foreground/30 h-7 w-1.5 rounded-sm" />
-      <span className="bg-muted-foreground/30 h-5 w-1.5 rounded-sm" />
-    </div>
-  );
-}

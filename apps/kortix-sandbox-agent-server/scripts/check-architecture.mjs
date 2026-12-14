@@ -44,8 +44,8 @@ const cases = [
 
   // services/<name>/ — own folder and the shared layer; never another service
   // (every pair is generated below)
-  ['service to own folder', 'src/services/workspace-provider/workspace-provider.ts', "import './types';", true],
-  ['service to lib', 'src/services/workspace-provider/workspace-provider.ts', "import '@/lib/git/git';", true],
+  ['service to own folder', 'src/services/config-provider/obtain.ts', "import './release';", true],
+  ['service to lib', 'src/services/config-provider/obtain.ts', "import '@/lib/git/git';", true],
   ['service to types', 'src/services/runtime-assets/runtime-truth.ts', "import type { ConfigReleaseReport } from '@/types/config-release';", true],
   ['config-provider to the project snapshot', 'src/services/config-provider/obtain.ts', "import '@/lib/project-snapshot/archive';", true],
   ['runtime-assets to the release-store lock', 'src/services/runtime-assets/runtime-assets.ts', "import '@/lib/release-store-lock';", true],
@@ -60,6 +60,12 @@ const cases = [
   ['another service to the shared relay contract', 'src/services/llm-proxy/llm-proxy.ts', "import '@kortix/api-contract/secret-relay';", false],
   ['config-provider to the compiled agent config env codec', 'src/services/config-provider/compiled-agent-config.ts', "import '@kortix/api-contract/compiled-agent-config-env';", true],
   ['another service to the compiled agent config env codec', 'src/services/llm-proxy/llm-proxy.ts', "import '@kortix/api-contract/compiled-agent-config-env';", false],
+  ['sandbox env to the env value codec', 'src/services/sandbox-env/project-env.ts', "import '@kortix/api-contract/secret-env-value';", true],
+  ['sandbox env to another contract', 'src/services/sandbox-env/project-env.ts', "import '@kortix/api-contract/secret-relay';", false],
+  ['another service to the env value codec', 'src/services/llm-proxy/llm-proxy.ts', "import '@kortix/api-contract/secret-env-value';", false],
+  ['chrome to its WebSocket contract', 'src/services/chrome/chrome-bridge.ts', "import '@kortix/api-contract/websocket-auth';", true],
+  ['chrome to another contract', 'src/services/chrome/chrome-bridge.ts', "import '@kortix/api-contract/secret-relay';", false],
+  ['another service to the WebSocket contract', 'src/services/llm-proxy/llm-proxy.ts', "import '@kortix/api-contract/websocket-auth';", false],
   ['harness shared code to the daemon wire contract', 'src/harness/shared/turn-relay.ts', "import type { TurnStreamRelayBody } from '@kortix/api-contract/runtime-relay';", true],
   ['harness contract to the daemon wire contract', 'src/harness/contract/diagnostics.ts', "import type { HarnessHealth } from '@kortix/api-contract/runtime-relay';", true],
   ['a route to the daemon wire contract', 'src/routes/kortix/health.ts', "import { RUNTIME_CAPABILITIES } from '@kortix/api-contract/runtime-relay';", true],
@@ -71,12 +77,15 @@ const cases = [
   ['adapter to own nested folder', 'src/harness/pi/runtime.ts', "import './extensions/host';", true],
   ['adapter to the contract', 'src/harness/pi/boot.ts', "import type { SandboxBootState } from '../contract/boot-state';", true],
   ['adapter to shared', 'src/harness/pi/boot.ts', "import '../shared/on-boot';", true],
-  ['adapter to a service', 'src/harness/pi/boot.ts', "import '@/services/workspace-provider/workspace-provider';", true],
+  ['adapter to a service', 'src/harness/pi/boot.ts', "import '@/services/egress-shim';", true],
   ['adapter to types', 'src/harness/pi/boot.ts', "import type { InitialTurnClaim } from '@/types/control-plane';", true],
   ['adapter to app', 'src/harness/pi/boot.ts', "import '@/app/server';", false],
   ['adapter to a route', 'src/harness/pi/boot.ts', "import '@/routes/kortix/health';", false],
   ['adapter to hono', 'src/harness/pi/boot.ts', "import { Hono } from 'hono';", false],
   ['pi to pi packages', 'src/harness/pi/runtime.ts', "import '@earendil-works/pi-agent-core';", true],
+  ['pi to the Claude Agent SDK', 'src/harness/pi/claude/session.ts', "import { query } from '@anthropic-ai/claude-agent-sdk';", true],
+  ['pi to the MCP SDK', 'src/harness/pi/claude/server.ts', "import { Server } from '@modelcontextprotocol/sdk/server/index.js';", true],
+  ['a service to the Claude Agent SDK', 'src/services/tools/host.ts', "import { query } from '@anthropic-ai/claude-agent-sdk';", false],
   ['pi to bun:sqlite', 'src/harness/pi/runtime.ts', "import { Database } from 'bun:sqlite';", false],
   ['resolver to an adapter', 'src/harness/harness.ts', "import './pi/service';", true],
   ['contract to an adapter', 'src/harness/contract/control.ts', "import '../pi/boot';", false],
@@ -85,7 +94,7 @@ const cases = [
   ['shared to the message-id codec', 'src/harness/shared/session-log-boot.ts', "import { mintWireMessageId } from '@kortix/sdk/wire-message-id';", true],
   ['route to the message-id codec', 'src/routes/kortix/health.ts', "import { wireIdClock } from '@kortix/sdk/wire-message-id';", false],
   ['pi to the peer-message envelope', 'src/harness/pi/runtime.ts', "import { parsePeerMessagePrompt } from '@kortix/shared/peer-message-prompt';", true],
-  ['service to the room envelope', 'src/services/tools/host.ts', "import { parseRoomPrompt } from '@kortix/shared/room-prompt';", false],
+  ['service to the peer-message envelope', 'src/services/tools/host.ts', "import { parsePeerMessagePrompt } from '@kortix/shared/peer-message-prompt';", false],
 
   // routes/ — controllers
   ['route to SSRF guard', 'src/routes/proxy/web-proxy.ts', "import '@kortix/shared/ssrf-guard';", true],
@@ -160,8 +169,8 @@ test('architecture: a file outside every layer is rejected', async () => {
 // src/, relative inside one (kortixd/import-style).
 const styleCases = [
   ['relative inside one folder', 'src/harness/pi/boot.ts', "import '../shared/on-boot';", null],
-  ['@/ across folders', 'src/harness/pi/boot.ts', "import '@/services/workspace-provider/workspace-provider';", null],
-  ['relative across folders', 'src/harness/pi/boot.ts', "import '../../services/workspace-provider/workspace-provider';", 'useAlias'],
+  ['@/ across folders', 'src/harness/pi/boot.ts', "import '@/services/egress-shim';", null],
+  ['relative across folders', 'src/harness/pi/boot.ts', "import '../../services/egress-shim';", 'useAlias'],
   ['@/ inside one folder', 'src/harness/pi/boot.ts', "import '@/harness/shared/on-boot';", 'useRelative'],
   ['main.ts is its own folder', 'src/main.ts', "import './app/server';", 'useAlias'],
   ['a type-only import across folders', 'src/lib/log/logger.ts', "import type { InitialTurnClaim } from '../../types/control-plane';", 'useAlias'],

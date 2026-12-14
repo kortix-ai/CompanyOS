@@ -2,10 +2,22 @@
 // on an App's `capabilities`.
 
 import { backendApi } from '../../http/api-client';
+import { appendQuery } from '../../http/url';
 import { unwrap } from './shared';
+import { appsPath, appPath } from './apps-paths';
 
-/** Platinum is the reference App host. Daytona is a legacy fallback. */
-export type AppHostingProvider = 'platinum' | 'daytona';
+/**
+ * The App host. Platinum is the only host. `'daytona'` stays in the union
+ * because an App deployed before the removal can still report it.
+ */
+export type AppHostingProvider =
+  | 'platinum'
+  /**
+   * @deprecated Daytona was removed (2026-12-06). The API refuses it as a
+   * deploy input and returns it only on historical Apps. Use `'platinum'`.
+   * Kept permanently.
+   */
+  | 'daytona';
 export type AppDesiredState = 'running' | 'stopped';
 export type AppAccessMode = 'private' | 'project' | 'restricted' | 'public' | 'password';
 export type AppArtifactKind = 'archive' | 'oci_image';
@@ -22,6 +34,7 @@ export type AppSourceKind = 'static' | 'bundle' | 'dockerfile' | 'oci_image';
  * - `sleep`: a server that stops when idle (`start` / `stop`).
  * - `static`: served from storage, no runtime.
  * - `member_tokens`: Kortix sign-in tokens for the App ({@link createAppToken}).
+ * - `custom_domains`: answers on domains its owner connects (`listAppDomains`).
  */
 export type AppCapability =
   | 'deployments'
@@ -34,7 +47,8 @@ export type AppCapability =
   | 'scale'
   | 'exec'
   | 'volumes'
-  | 'snapshots';
+  | 'snapshots'
+  | 'custom_domains';
 
 /* ─── The release config (kortix.yaml `apps.<name>`) ─── */
 
@@ -154,12 +168,26 @@ export interface App {
   /** Where the App is reached: its Kortix host, or `external_url` for an external App. */
   url: string;
   /**
+   * The App's icon: the image its own browser tab shows. A static App's is the
+   * file its `index.html` links as `rel="icon"`, else its `favicon.ico`, served
+   * by a signed URL valid for at least 24 h; an external App's is its site's
+   * own icon. Load it with a plain `<img src>`: it needs no bearer token. Null:
+   * a server App, or an App with no icon. Optional for wire compatibility.
+   */
+  icon_url?: string | null;
+  /**
    * Set: the App is hosted elsewhere at this https URL. Kortix lists and frames
    * it and never deploys it. Its `capabilities` are `['preview']` when the site
    * allows framing, else `[]` (open it in a new tab). Optional for wire
    * compatibility with a server that predates it.
    */
   external_url?: string | null;
+  /**
+   * The custom domains that serve the App over HTTPS now (`app.acme.com`);
+   * `listAppDomains` lists them all, with their state. Optional for wire
+   * compatibility with a server that predates it.
+   */
+  custom_domains?: string[];
   access_mode: AppAccessMode;
   access_revision: number;
   desired_state: AppDesiredState;
@@ -219,6 +247,13 @@ export interface App {
   labels?: string[];
   /** Where Kortix shows the App. Optional for wire compatibility; absent means the defaults. */
   display?: AppDisplay;
+  /**
+   * The gallery folder the App is filed in (`listArtifactFolders`): the same
+   * folders artifacts use. `null`: the gallery root. Grouping only: it never
+   * changes who may open the App, and it is not in `kortix.yaml`. Optional for
+   * wire compatibility with a server that predates it.
+   */
+  folder_id?: string | null;
   /** Machines per process group; a group not listed runs one. Optional for wire compatibility. */
   scale?: Record<string, number>;
   /** The active release's services and their URLs. Optional for wire compatibility. */
@@ -280,6 +315,12 @@ export interface UpdateAppInput {
   display?: AppDisplay;
   /** Moves an external App to another https URL (`409 app_not_external` for an App Kortix runs). */
   external_url?: string;
+  /**
+   * Files the App in a gallery folder; `null` moves it to the root. Needs
+   * `project.app.write`, like any App update. `404 folder_not_found` for a
+   * folder of another workspace. Alone it does not change `updated_at`.
+   */
+  folder_id?: string | null;
 }
 
 /**
@@ -326,12 +367,13 @@ export interface AppArtifact {
 }
 
 export type RegisterAppArtifactInput =
-  | { kind: 'archive'; media_type?: string }
+  | { kind: 'archive'; media_type?: string; size_bytes?: number }
   | { kind: 'oci_image'; image: string };
 
 export interface RegisterAppArtifactResponse {
   artifact: AppArtifact;
-  upload: { url: string; max_bytes: number } | null;
+  /** `headers`: send exactly these with the PUT when present (the URL signs them). */
+  upload: { url: string; max_bytes: number; headers?: Record<string, string> } | null;
 }
 
 export interface FinalizeAppArtifactInput {
@@ -385,6 +427,11 @@ export type AppSource =
 export type CreateAppDeploymentInput = CreateAppBuildInput;
 
 export interface CreateAppBuildInput {
+  /** Deploying checkout HEAD; absent for sources outside Git. */
+  source_commit?: string;
+  source_ref?: string | null;
+  /** Explicit bypass of the CLI live-commit ancestry guard. */
+  source_force?: boolean;
   artifact_id: string;
   source: AppSource;
   /** Optional infrastructure preference. Omit it to use the server policy. */
@@ -402,6 +449,9 @@ export interface CreateAppBuildInput {
 }
 
 export interface AppDeployment {
+  source_commit?: string | null;
+  source_ref?: string | null;
+  source_force?: boolean;
   deployment_id: string;
   app_id: string;
   /** `null` for a historic record made without an artifact. */
@@ -474,7 +524,7 @@ export interface AppLogsOptions {
 /** The project's Apps the caller may open (a project manager: every App). */
 export async function listApps(projectId: string): Promise<App[]> {
   const data = unwrap(
-    await backendApi.get<{ apps: App[] }>(`/projects/${projectId}/apps`),
+    await backendApi.get<{ apps: App[] }>(appsPath(projectId)),
     'Failed to list Apps',
   );
   return data.apps;
@@ -482,14 +532,14 @@ export async function listApps(projectId: string): Promise<App[]> {
 
 export async function createApp(projectId: string, input: CreateAppInput): Promise<App> {
   return unwrap(
-    await backendApi.post<App>(`/projects/${projectId}/apps`, input),
+    await backendApi.post<App>(appsPath(projectId), input),
     'Failed to create App',
   );
 }
 
 export async function getApp(projectId: string, appId: string): Promise<App> {
   return unwrap(
-    await backendApi.get<App>(`/projects/${projectId}/apps/${appId}`),
+    await backendApi.get<App>(appPath(projectId, appId)),
     'Failed to load App',
   );
 }
@@ -500,7 +550,7 @@ export async function updateApp(
   input: UpdateAppInput,
 ): Promise<App> {
   return unwrap(
-    await backendApi.patch<App>(`/projects/${projectId}/apps/${appId}`, input),
+    await backendApi.patch<App>(appPath(projectId, appId), input),
     'Failed to update App',
   );
 }
@@ -516,13 +566,17 @@ export interface AppImageRelease {
   pending: number;
 }
 
-/** Deletes the App, its runtimes, and every deployment image it built. */
+/**
+ * Deletes the App, its runtimes, and every deployment image it built. The
+ * project's triggers that name the App (its work triggers, the schedule that
+ * calls it) go with it: `triggers_removed` lists them.
+ */
 export async function deleteApp(
   projectId: string,
   appId: string,
-): Promise<{ ok: boolean; images?: AppImageRelease }> {
+): Promise<{ ok: boolean; images?: AppImageRelease; triggers_removed?: string[] }> {
   return unwrap(
-    await backendApi.delete<{ ok: boolean; images?: AppImageRelease }>(`/projects/${projectId}/apps/${appId}`),
+    await backendApi.delete<{ ok: boolean; images?: AppImageRelease; triggers_removed?: string[] }>(appPath(projectId, appId)),
     'Failed to delete App',
   );
 }
@@ -541,7 +595,7 @@ export interface AppToken {
  */
 export async function createAppToken(projectId: string, appId: string): Promise<AppToken> {
   return unwrap(
-    await backendApi.post<AppToken>(`/projects/${projectId}/apps/${appId}/token`, {}),
+    await backendApi.post<AppToken>(`${appPath(projectId, appId)}/token`, {}),
     'Failed to mint an App token',
   );
 }
@@ -563,7 +617,7 @@ export async function getAppAuthEnv(projectId: string, appId: string): Promise<A
   const app = await getApp(projectId, appId);
   if (!app.auth) throw new Error('This server does not report sign-in values for Apps.');
   const keySet = unwrap(
-    await backendApi.get<unknown>(`/projects/${projectId}/jwks.json`),
+    await backendApi.get<unknown>(`/workspaces/${projectId}/jwks.json`),
     'Failed to read the project key set',
   );
   const bytes = new TextEncoder().encode(JSON.stringify(keySet));
@@ -578,7 +632,7 @@ export async function getAppAuthEnv(projectId: string, appId: string): Promise<A
 
 export async function getAppAccess(projectId: string, appId: string): Promise<AppAccessConfig> {
   return unwrap(
-    await backendApi.get<AppAccessConfig>(`/projects/${projectId}/apps/${appId}/access`),
+    await backendApi.get<AppAccessConfig>(`${appPath(projectId, appId)}/access`),
     'Failed to load App access policy',
   );
 }
@@ -599,7 +653,7 @@ export interface AppAgentAccess {
 /** The agents whose `apps:` grant names this App (or is `all`). */
 export async function listAppAgents(projectId: string, appId: string): Promise<AppAgentAccess[]> {
   return unwrap(
-    await backendApi.get<{ agents: AppAgentAccess[] }>(`/projects/${projectId}/apps/${appId}/agents`),
+    await backendApi.get<{ agents: AppAgentAccess[] }>(`${appPath(projectId, appId)}/agents`),
     'Failed to load the agents with access to this App',
   ).agents;
 }
@@ -610,14 +664,14 @@ export async function updateAppAccess(
   input: UpdateAppAccessInput,
 ): Promise<AppAccessConfig> {
   return unwrap(
-    await backendApi.patch<AppAccessConfig>(`/projects/${projectId}/apps/${appId}/access`, input),
+    await backendApi.patch<AppAccessConfig>(`${appPath(projectId, appId)}/access`, input),
     'Failed to update App access policy',
   );
 }
 
 export async function createAppAccessSession(projectId: string, appId: string): Promise<AppAccessSession> {
   return unwrap(
-    await backendApi.post<AppAccessSession>(`/projects/${projectId}/apps/${appId}/access-session`, {}),
+    await backendApi.post<AppAccessSession>(`${appPath(projectId, appId)}/access-session`, {}),
     'Failed to create App access session',
   );
 }
@@ -627,7 +681,7 @@ export async function registerAppArtifact(
   input: RegisterAppArtifactInput,
 ): Promise<RegisterAppArtifactResponse> {
   return unwrap(
-    await backendApi.post<RegisterAppArtifactResponse>(`/projects/${projectId}/apps/artifacts`, input),
+    await backendApi.post<RegisterAppArtifactResponse>(`${appsPath(projectId)}/artifacts`, input),
     'Failed to register App artifact',
   );
 }
@@ -639,7 +693,7 @@ export async function finalizeAppArtifact(
 ): Promise<AppArtifact> {
   return unwrap(
     await backendApi.post<AppArtifact>(
-      `/projects/${projectId}/apps/artifacts/${artifactId}/finalize`,
+      `${appsPath(projectId)}/artifacts/${artifactId}/finalize`,
       input,
     ),
     'Failed to finalize App artifact',
@@ -672,7 +726,11 @@ export async function uploadAppArtifactArchive(
 ): Promise<AppArtifact> {
   const bytes = await archiveBytes(input);
   const mediaType = options.mediaType ?? 'application/gzip';
-  const registered = await registerAppArtifact(projectId, { kind: 'archive', media_type: mediaType });
+  const registered = await registerAppArtifact(projectId, {
+    kind: 'archive',
+    media_type: mediaType,
+    size_bytes: bytes.byteLength,
+  });
   if (!registered.upload) throw new Error('App artifact registration did not return an upload URL');
   if (bytes.byteLength > registered.upload.max_bytes) {
     throw new Error(`App artifact exceeds ${registered.upload.max_bytes} bytes`);
@@ -683,7 +741,7 @@ export async function uploadAppArtifactArchive(
     method: 'PUT',
     body: new Blob([Uint8Array.from(bytes).buffer], { type: mediaType }),
     signal: options.signal,
-    headers: {
+    headers: registered.upload.headers ?? {
       'content-type': mediaType,
       'x-upsert': 'false',
     },
@@ -706,7 +764,7 @@ export async function createAppDeployment(
   input: CreateAppDeploymentInput,
 ): Promise<AppDeployment> {
   return unwrap(
-    await backendApi.post<AppDeployment>(`/projects/${projectId}/apps/${appId}/deployments`, input),
+    await backendApi.post<AppDeployment>(`${appPath(projectId, appId)}/deployments`, input),
     'Failed to create App deployment',
   );
 }
@@ -714,7 +772,7 @@ export async function createAppDeployment(
 export async function listAppDeployments(projectId: string, appId: string): Promise<AppDeployment[]> {
   const data = unwrap(
     await backendApi.get<{ deployments: AppDeployment[] }>(
-      `/projects/${projectId}/apps/${appId}/deployments`,
+      `${appPath(projectId, appId)}/deployments`,
     ),
     'Failed to list App deployments',
   );
@@ -728,7 +786,7 @@ export async function getAppDeployment(
 ): Promise<AppDeploymentDetail> {
   return unwrap(
     await backendApi.get<AppDeploymentDetail>(
-      `/projects/${projectId}/apps/${appId}/deployments/${deploymentId}`,
+      `${appPath(projectId, appId)}/deployments/${deploymentId}`,
     ),
     'Failed to load App deployment',
   );
@@ -740,28 +798,155 @@ export async function getAppDeploymentLogs(
   deploymentId: string,
   options: AppLogsOptions = {},
 ): Promise<AppLogsResponse> {
-  const query = new URLSearchParams();
-  if (options.after !== undefined) query.set('after', String(options.after));
-  if (options.limit !== undefined) query.set('limit', String(options.limit));
-  const suffix = query.size ? `?${query.toString()}` : '';
+  // after/limit are numbers: string them so a value of 0 is not read as "unset".
+  const suffix = appendQuery({
+    after: options.after === undefined ? undefined : String(options.after),
+    limit: options.limit === undefined ? undefined : String(options.limit),
+  });
   return unwrap(
     await backendApi.get<AppLogsResponse>(
-      `/projects/${projectId}/apps/${appId}/deployments/${deploymentId}/logs${suffix}`,
+      `${appPath(projectId, appId)}/deployments/${deploymentId}/logs${suffix}`,
     ),
     'Failed to load App logs',
   );
 }
 
+/** What came of one App event on one trigger. `unmatched`: no enabled trigger listened. */
+export type AppEventStatus = 'pending' | 'fired' | 'skipped' | 'suppressed' | 'failed' | 'unmatched';
+
+/** One row of an App's event log: one event as one trigger saw it, or an unmatched event. */
+export interface AppEvent {
+  /** The log row's id. */
+  log_id: string;
+  name: string | null;
+  /** The App's own id for the event. The same id fires a trigger once. */
+  id: string | null;
+  data: Record<string, unknown> | null;
+  /** The event was over 8 KiB: `data` is null and `raw` holds its head. */
+  truncated: boolean;
+  raw: string | null;
+  /** Sent through the test route by a person or agent, not by the App. */
+  test: boolean;
+  /** The trigger this row belongs to; null when no trigger listened. */
+  trigger: string | null;
+  status: AppEventStatus;
+  /** Why it was skipped, suppressed, failed or unmatched. */
+  reason: string | null;
+  /** The session the event started or continued. */
+  session_id: string | null;
+  attempts: number;
+  emitted_at: string;
+  received_at: string;
+  fired_at: string | null;
+}
+
+export interface AppEventList {
+  events: AppEvent[];
+  /** Pass as `cursor` for the next, older page; null on the last page. */
+  next_cursor: string | null;
+}
+
+export interface ListAppEventsOptions {
+  /** 1-200, default 50. */
+  limit?: number;
+  cursor?: string;
+  status?: AppEventStatus;
+  /** One trigger slug. */
+  trigger?: string;
+  /** One event id, as the App sent it (a test event's starts with `test-`). */
+  id?: string;
+}
+
+/**
+ * The App's event log, newest first: what the App posted in the last 30 days
+ * and what came of each event. Needs project.app.deploy.
+ */
+export async function listAppEvents(
+  projectId: string,
+  appId: string,
+  options: ListAppEventsOptions = {},
+): Promise<AppEventList> {
+  // limit is a number: string it so 0 is not read as "unset".
+  const suffix = appendQuery({
+    limit: options.limit === undefined ? undefined : String(options.limit),
+    cursor: options.cursor,
+    status: options.status,
+    trigger: options.trigger,
+    id: options.id,
+  });
+  return unwrap(
+    await backendApi.get<AppEventList>(`${appPath(projectId, appId)}/events${suffix}`),
+    'Failed to load App events',
+  );
+}
+
+/** One App event: what an App posts, and what a test sends. */
+export interface AppEventInput {
+  /** 1-128 letters, digits and `. _ : / -`, starting with a letter or digit. */
+  name: string;
+  data?: Record<string, unknown>;
+  /** The same id fires a trigger once. */
+  id?: string;
+}
+
+/** What Kortix did with the events: how many triggers matched, and per event. */
+export interface AppEventIngestResult {
+  triggers: number;
+  accepted: number;
+  deduped: number;
+  suppressed: number;
+  /** Events no enabled trigger listens to; `hint` says what to do. */
+  unmatched: number;
+  hint?: string;
+}
+
+export interface AppTestEventResult extends AppEventIngestResult {
+  /** The test ids (each starts with `test-`), in the order sent. Look them up with `listAppEvents({ id })`. */
+  ids: string[];
+}
+
+/**
+ * Send events as if the App posted them, through the same log, limits and
+ * triggers, to prove the wiring. Every id starts with `test-`, so a real event
+ * with the same id still fires later. `trigger`: only that trigger gets them,
+ * so testing one automation starts no other. Needs project.app.deploy.
+ */
+export async function sendAppTestEvent(
+  projectId: string,
+  appId: string,
+  input: (AppEventInput | { events: AppEventInput[] }) & { trigger?: string },
+): Promise<AppTestEventResult> {
+  return unwrap(
+    await backendApi.post<AppTestEventResult>(`${appPath(projectId, appId)}/events/test`, input),
+    'Failed to send the test event',
+  );
+}
+
+export interface AppEventCredentials {
+  /** `KORTIX_APP_EVENTS_URL`: where the App posts. */
+  url: string;
+  /** `KORTIX_APP_TOKEN`: a secret that posts events as this App. */
+  token: string;
+}
+
+/** The URL and token an App posts events with, for code that runs outside the App. Needs project.app.admin. */
+export async function getAppEventCredentials(projectId: string, appId: string): Promise<AppEventCredentials> {
+  return unwrap(
+    await backendApi.get<AppEventCredentials>(`${appPath(projectId, appId)}/events/credentials`),
+    'Failed to read the App event credentials',
+  );
+}
+
 export async function startApp(projectId: string, appId: string): Promise<App> {
   return unwrap(
-    await backendApi.post<App>(`/projects/${projectId}/apps/${appId}/start`, {}),
+    await backendApi.post<App>(`${appPath(projectId, appId)}/start`, {}),
     'Failed to start App',
   );
 }
 
 export async function stopApp(projectId: string, appId: string): Promise<App> {
   return unwrap(
-    await backendApi.post<App>(`/projects/${projectId}/apps/${appId}/stop`, {}),
+    await backendApi.post<App>(`${appPath(projectId, appId)}/stop`, {}),
     'Failed to stop App',
   );
 }
@@ -791,7 +976,7 @@ export async function deleteAppDeployment(
 ): Promise<DeleteAppDeploymentResult> {
   return unwrap(
     await backendApi.delete<DeleteAppDeploymentResult>(
-      `/projects/${projectId}/apps/${appId}/deployments/${deploymentId}`,
+      `${appPath(projectId, appId)}/deployments/${deploymentId}`,
     ),
     'Failed to delete App deployment',
   );
@@ -803,7 +988,7 @@ export async function rollbackApp(
   deploymentId: string,
 ): Promise<AppRollback> {
   return unwrap(
-    await backendApi.post<AppRollback>(`/projects/${projectId}/apps/${appId}/rollback`, {
+    await backendApi.post<AppRollback>(`${appPath(projectId, appId)}/rollback`, {
       deployment_id: deploymentId,
     }),
     'Failed to roll back App',

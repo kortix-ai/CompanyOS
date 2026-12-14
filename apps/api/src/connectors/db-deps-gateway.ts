@@ -1,4 +1,5 @@
 /** DB-backed GatewayDeps for one principal (makeDbGatewayDeps) and the approval carry-over reads it uses. */
+import { callPolicySetOf } from './principal-access';
 import {
   accountTokens,
   connectionCredentials,
@@ -8,12 +9,16 @@ import {
   connectorCalls,
   connectorHeldCalls,
   connectorProjectSettings,
+  projectSessions,
 } from '@kortix/db';
 import { appAuthorizationForConnectorCall } from '../apps/connector-assertion';
+import { appConnectorActionPath } from './app-connector';
 import { and, desc, eq, gt, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { resolveEmailApiKey } from '../channels/resend-email-api';
 import { bindSlackThreadToSession } from '../channels/slack/binding';
+import { closeTurnAnsweredInThread, openTurnFooter } from '../channels/slack/turn';
 import { slackUserNames } from '../channels/slack/labels';
+import { slackAgentPersona } from '../channels/slack/persona';
 import {
   emailOwnKeyForAccount,
   emailOwnKeyForInbox,
@@ -23,7 +28,9 @@ import {
   loadTeamsBotCredentials,
   loadTeamsTenantForProject,
   loadTelegramBotToken,
+  loadDiscordInstall,
 } from '../channels/install-store';
+import { discordConfigured } from '../channels/discord/api';
 import { approvalPageUrl } from '../setup-links/token';
 import { config } from '../config';
 import { logger } from '../lib/logger';
@@ -34,25 +41,39 @@ import {
 } from '../projects/secrets';
 import {
   canonicalConnectorAlias,
+  listEntitledConnectorConnections,
   resolveSessionConnectorConnectionOutcome,
 } from '../projects/lib/session-connector-bindings';
 import { db } from '../shared/db';
+import { getImpersonationContext } from '../shared/impersonation';
 import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { executeComputerCall } from '../tunnel/core/rpc-core';
 import { APPROVAL_RERUN_WINDOW_MS, DEFAULT_APPROVAL_TTL_SECONDS, approvalNotExpired } from './approval-expiry';
 import { connectorAttachmentStore } from './attachments';
 import { gateChannelRead } from './channel-read-scope';
 import { gateChannelWrite } from './channel-write-scope';
-import { resolveCredentialValue, resolveConnectionCredentialValue } from './credentials';
+import {
+  connectionIdsWithCredentials,
+  connectionSignedIn,
+  resolveCredentialValue,
+  resolveConnectionCredentialValue,
+} from './credentials';
+import { recordFinishedComposioAuthorization } from './db-deps-connect';
 import { connectorEgressFetch } from './egress';
+import { KORTIX_CALLER_SESSION_HEADER, kortixAgentServiceForUrl } from './kortix-agent/host';
+import { KORTIX_CALLER_HEADER, signCaller } from '../shared/in-process-caller';
+import { mintBrowserCallToken } from './kortix-agent/browser/call-token';
+import { enforcedSessionTrust } from '../iam/enforced-session-trust';
 import { CredentialNotSharedError } from './gateway';
 import type { ExecutionRecord, GatewayAction, GatewayConnector, GatewayDeps, HeldApprovalVerdict } from './gateway';
 import { HELD_RUN_CEILING_MS, sealHeldInput } from './held-call-store';
 import { graphToken } from '../channels/teams-auth';
-import { runPipedreamAction, runPipedreamProxy } from './pipedream';
 import type { ConnectorPrincipal } from './router-contract';
+import { closestActionPaths } from './action-suggest';
 import { COMPUTER_SLUG, withComputerCatalog } from './computers';
 import { ensureProjectComputer } from './sync';
+import { isUuid } from '../shared/validate';
+import { unannotatedActionRisk } from './action-risk';
 import type { ActionBinding, Risk } from './types';
 import {
   type ConnectorRow,
@@ -62,13 +83,14 @@ import {
   composioConnectedAccountId,
   composioConnectionIsNoAuth,
   headersOf,
-  isUuid,
   loadConnectorPoliciesFor,
   loadConnectorPolicySetFor,
   loadDefaultModeFor,
   loadProjectPoliciesFor,
   resolveActiveConnectorConnection,
 } from './db-deps-rows';
+import { isRetiredProvider } from './retired-provider';
+import { accountDataBoundary, dataBoundaryRefusal } from '../accounts/data-boundary';
 
 /**
  * The call path reads connector/project policies and the project's default
@@ -289,7 +311,11 @@ async function channelToken(
     const account = await loadDefaultEmailInboxAccount(projectId);
     return account ? resolveEmailApiKey(await emailOwnKeyForAccount(account)) : null;
   }
+  // A phone call carries its token from the gateway's phone context (gateway.ts), for the account it resolved.
+  if (platform === 'phone') return null;
   if (platform === 'telegram') return loadTelegramBotToken(projectId);
+  // The Kortix Discord application's token, for a project with a server installed.
+  if (platform === 'discord') return (await loadDiscordInstall(projectId)) && discordConfigured() ? config.DISCORD_BOT_TOKEN : null;
   return null;
 }
 
@@ -305,7 +331,8 @@ export function toGatewayConnector(
     label?: string;
     ownerType?: ConnectionOwnerType;
   } | null,
-): GatewayConnector {
+): GatewayConnector | null {
+  if (isRetiredProvider(row.providerType)) return null;
   const { auth, hasAuth: configuredHasAuth } = authOf(row);
   const hasAuth = row.providerType === 'composio'
     ? !composioConnectionIsNoAuth(connection?.metadata)
@@ -320,6 +347,7 @@ export function toGatewayConnector(
     connectionOwnerType: connection?.ownerType ?? null,
     slug: row.slug,
     provider: row.providerType,
+    app: row.providerType === 'app' ? String((row.config as { app?: unknown }).app ?? '') || null : null,
     platform: channelPlatform(row.config),
     baseUrl: baseUrlOf(row),
     auth,
@@ -424,11 +452,44 @@ async function holdCallInput(
   }
 }
 
+/**
+ * Whether an agent's call has no person behind it: the request's on-behalf-of
+ * user (middleware/agent-operation-gate.ts reads the same), else the agent
+ * principal's. Neither known: unattended, the stricter default for `@call`.
+ */
+export function unattendedCaller(principal: Pick<ConnectorPrincipal, 'agentGrant' | 'agentPrincipal' | 'requestOnBehalfOfUserId'>): boolean {
+  if (!principal.agentGrant?.agent) return false;
+  if (principal.requestOnBehalfOfUserId !== undefined) return principal.requestOnBehalfOfUserId === null;
+  if (principal.agentPrincipal) return principal.agentPrincipal.onBehalfOfUserId === null;
+  return true;
+}
+
 export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
   return {
     attachmentStore: connectorAttachmentStore,
     // Spec 2026-09-22 §2.5: an agent session calling a same-project Kortix App.
     appAuthorizationFor: (input) => appAuthorizationForConnectorCall(input),
+    // An App connector's action, run by the App with the account's credential for this call.
+    callAppAction: async (input) => {
+      // Lazy: the App runtime loads only when an App connector's action runs.
+      const [{ callAppTarget }, { appActionCallerHeaders }] = await Promise.all([
+        import('../apps/app-call'),
+        import('../apps/action-caller'),
+      ]);
+      // The App learns who called: the person, the agent beside them, and the
+      // approval when this is the run of a held call (apps/action-caller.ts).
+      const headers = await appActionCallerHeaders({
+        projectId: input.projectId, app: input.app, userId: principal.userId, tokenId: principal.tokenId ?? null,
+        approval: input.approval ?? null,
+      });
+      const answer = await callAppTarget({
+        projectId: input.projectId, app: input.app, method: 'POST', path: appConnectorActionPath(input.action),
+        payload: { input: input.args, account: input.account }, headers, readJson: true,
+      });
+      return { status: answer.status ?? 502, ok: answer.ok, data: answer.json ?? (answer.ok ? {} : { error: answer.error }) };
+    },
+    connectorDataBoundaryRefusal: async (accountId) =>
+      (await accountDataBoundary(accountId)) ? dataBoundaryRefusal('connectors').error : null,
     loadConnectorBySlug: async (projectId, slug) => {
       if (canonicalConnectorAlias(slug) === COMPUTER_SLUG) {
         await ensureProjectComputer(projectId, principal.userId);
@@ -442,6 +503,7 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
       const connection = await resolveActiveConnectorConnection(principal, row);
       if (!connection) return null;
       const connector = toGatewayConnector(row, connection);
+      if (!connector) return null;
       if (row.providerType === 'computer') {
         const [machine] = await db
           .select({ tunnelId: connectorConnections.tunnelId })
@@ -451,6 +513,15 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
         connector.connectionTunnelId = machine?.tunnelId ?? null;
       }
       return connector;
+    },
+    loadAccountlessConnector: async (projectId, slug) => {
+      const [row] = await db
+        .select()
+        .from(connectors)
+        .where(and(eq(connectors.projectId, projectId), eq(connectors.slug, slug)))
+        .limit(1);
+      // The /call route checked the caller may use the connector (principalMayUseConnector) before the gateway ran.
+      return row ? toGatewayConnector(row, null) : null;
     },
     selectComputerAccount: async (projectId, slug, selector) => {
       const [row] = await db
@@ -541,6 +612,69 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
           .limit(1);
         if (unpaired) return 'computer_unpaired';
       }
+      // A signed-in account exists that this caller cannot reach (another
+      // member's, a shared one narrowed away from this agent, or one this
+      // session may not enter). A sign-in would only add a duplicate account:
+      // its owner shares it instead. A channel's credential is its install, so
+      // it is never "not shared".
+      if (row.providerType !== 'channel') {
+        const named = principal.requestedConnectorAccount?.trim().toLowerCase();
+        const live = await db
+          .select({
+            connectionId: connectorConnections.connectionId,
+            label: connectorConnections.label,
+            metadata: connectorConnections.metadata,
+            ownerType: connectorConnections.ownerType,
+          })
+          .from(connectorConnections)
+          .where(
+            and(
+              eq(connectorConnections.connectorId, row.connectorId),
+              eq(connectorConnections.status, 'active'),
+              or(eq(connectorConnections.ownerType, 'project'), eq(connectorConnections.ownerType, 'member')),
+            ),
+          );
+        const candidates = named
+          ? live.filter(
+              (connection) =>
+                connection.connectionId.toLowerCase() === named ||
+                connection.label.trim().toLowerCase() === named,
+            )
+          : live;
+        if (candidates.length > 0) {
+          const credentialed = await connectionIdsWithCredentials(candidates.map((connection) => connection.connectionId));
+          const signedIn = candidates.filter((connection) =>
+            connectionSignedIn(connection.metadata ?? {}, credentialed.has(connection.connectionId)),
+          );
+          if (signedIn.length > 0) {
+            // Reachable under the owner/audience and visibility rules, so only
+            // the session's own connector scope left it out: that is a session
+            // started without it, not an unshared account.
+            const [session] = principal.sessionId
+              ? await db
+                  .select({ visibility: projectSessions.visibility })
+                  .from(projectSessions)
+                  .where(eq(projectSessions.sessionId, principal.sessionId))
+                  .limit(1)
+              : [];
+            const reachable = await listEntitledConnectorConnections({
+              accountId: principal.accountId,
+              projectId,
+              alias: slug,
+              actingUserId: principal.userId,
+              visibility: session?.visibility ?? (principal.agentPrincipal ? 'project' : 'private'),
+              agentPrincipal: principal.agentPrincipal ?? null,
+            });
+            const reachableIds = new Set(reachable.map((connection) => connection.connectionId));
+            if (!signedIn.some((connection) => reachableIds.has(connection.connectionId))) {
+              // One shared account names the ask; several leave the caller to name one. A member's own account is
+              // never named: no request reaches it (`grantRequestTargetError`), and its id is that member's alone.
+              const only = signedIn.length === 1 ? signedIn[0]! : null;
+              return only?.ownerType === 'project' ? { reason: 'connector_not_shared' as const, connectionId: only.connectionId } : 'connector_not_shared';
+            }
+          }
+        }
+      }
       return 'connector_not_connected';
     },
     loadAction: async (connectorId, relPath, providerType) => {
@@ -562,9 +696,44 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
         path: a.path,
         relPath: a.path,
         inputSchema: a.inputSchema ?? null,
-        risk: a.risk as Risk,
+        // Composio stores a fallback `write`; the reviewed
+        // classifier decides for it (action-risk.ts).
+        risk: unannotatedActionRisk(providerType, {
+          path: a.path,
+          description: a.description,
+          risk: a.risk as Risk,
+        }),
         binding: a.binding as unknown as ActionBinding,
       } satisfies GatewayAction;
+    },
+    suggestActions: async (connectorId, relPath, providerType) => {
+      const paths =
+        providerType === 'computer'
+          ? withComputerCatalog(connectorId, 'computer', []).map((row) => row.path)
+          : (
+              await db
+                .select({ path: connectorActions.path })
+                .from(connectorActions)
+                .where(eq(connectorActions.connectorId, connectorId))
+            ).map((row) => row.path);
+      return closestActionPaths(relPath, paths);
+    },
+    completeComposioAuthorization: async ({ projectId, connector }) => {
+      if (!connector.connectionId) return null;
+      try {
+        return await recordFinishedComposioAuthorization({
+          projectId,
+          slug: connector.slug,
+          connectionId: connector.connectionId,
+          metadata: connector.connectionMetadata ?? {},
+        });
+      } catch (error) {
+        logger.warn('[composio] recording a finished sign-in failed; the call answers needs_auth', {
+          connectionId: connector.connectionId,
+          error: error instanceof Error ? error.message.split('\n')[0] : String(error),
+        });
+        return null;
+      }
     },
     resolveCredential: async (connector, userId) => {
       // Channel connectors resolve to their platform install token (server-side);
@@ -599,6 +768,20 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
           connectionId: connector.connectionId,
         });
         if (credential !== null) return credential;
+        // A Kortix agent-identity account mints its credential on first use (kortix-agent/provision.ts).
+        if (connector.provider === 'mcp') {
+          const [row] = await db
+            .select({ projectId: connectors.projectId, config: connectors.config })
+            .from(connectors)
+            .where(eq(connectors.connectorId, connector.connectorId))
+            .limit(1);
+          const service = row ? kortixAgentServiceForUrl(String((row.config as { url?: unknown } | null)?.url ?? '')) : null;
+          // A Browser account is signed in only by its person (kortix-agent/browser/accounts.ts).
+          if (row && service && service !== 'browser') {
+            const { ensureKortixAgentAccount } = await import('./kortix-agent/provision');
+            return ensureKortixAgentAccount({ projectId: row.projectId, connectorId: connector.connectorId, connectionId: connector.connectionId, service });
+          }
+        }
         if (!connector.connectionIsDefault) return null;
       }
       const storedCredential =
@@ -631,6 +814,8 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
     // for inbox, thread, or message identifiers. A future channel-owned binding
     // may provide this context; until then callers must pass explicit action args.
     bindSlackThread: (input) => bindSlackThreadToSession(input),
+    slackReplyPosted: (input) => closeTurnAnsweredInThread(input),
+    slackTurnFooter: (input) => openTurnFooter(input),
     // ponytail: 25 distinct authors per read; a longer thread keeps ids past it.
     nameSlackUsers: async ({ projectId, token, userIds }) =>
       slackUserNames(
@@ -641,6 +826,7 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
       ),
     gateChannelRead: (input) => gateChannelRead(input),
     gateChannelWrite: (input) => gateChannelWrite(input),
+    slackAuthor: (input) => slackAgentPersona(input),
     loadEmailSessionContext: async () => null,
     // No selected account: the project's default inbox.
     loadEmailConnectorContext: async (projectId) => {
@@ -649,10 +835,28 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
     },
     resolveEmailCredentialForInbox: async (projectId, inboxId) =>
       resolveEmailApiKey(await emailOwnKeyForInbox(projectId, inboxId)),
+    // Only the account the gateway resolved for this caller (its session binding, `--account`,
+    // the agent's allowlist, the default): never another number of the workspace.
+    phoneActionToken: async (projectId, connectionId, sessionId) => {
+      if (!connectionId) return null;
+      const { loadPhoneNumberAccount } = await import('../channels/phone/numbers');
+      const { mintPhoneActionToken } = await import('../channels/phone/actions');
+      const account = await loadPhoneNumberAccount(projectId, connectionId).catch(() => null);
+      return account ? mintPhoneActionToken({ p: projectId, c: account.connectionId, s: sessionId }) : null;
+    },
+    browserCallToken: (input) => mintBrowserCallToken({ ...input, actingAs: getImpersonationContext() !== null }),
     loadPolicies: loadConnectorPoliciesFor,
     loadPolicySet: loadConnectorPolicySetFor,
+    policySetForAccount: (slug, connectionId) => callPolicySetOf(principal, slug, connectionId),
     loadProjectPolicies: loadProjectPoliciesFor,
     loadDefaultMode: loadDefaultModeFor,
+    // Untrusted rules apply only where the workspace turned `untrusted_sessions` on.
+    sessionTrust: (sessionId) => enforcedSessionTrust(principal.projectId, sessionId),
+    callerAgent: principal.agentGrant?.agent ?? null,
+    // No person behind the call, as the HTTP gate reads it (the request's on-behalf-of user):
+    // a call it cannot place counts as unattended, the stricter default.
+    callerUnattended: unattendedCaller(principal),
+    boundaryTargets: async (operationId, args) => (await import('../projects/surface')).agentBoundaryTargets(operationId, args, principal.projectId, principal.userId),
     // The link expires with the approval it points at (`expires_at`). A failed
     // read still mints the link, with the default 24 h token.
     mintApprovalLink: async ({ projectId, executionId, sessionId }) => {
@@ -688,16 +892,30 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
     isPendingApprovalExecution: isPendingApprovalExecution,
     verifyHeldApproval,
     findOpenHeldExecution,
-    executePipedream: ({ projectId, connectorSlug, app, actionKey, args, accountId, userId }) =>
-      runPipedreamAction(projectId, connectorSlug, app, actionKey, args, accountId, userId),
-    executePipedreamProxy: ({ projectId, connectorSlug, args, accountId, userId }) =>
-      runPipedreamProxy(projectId, connectorSlug, args, accountId, userId),
     // Computer connectors relay to the resolved account's machine through the
     // shared tunnel RPC core (wire permission → relay → audit).
     executeComputerCall,
     // Every connector request resolves and checks its target, on each
-    // redirect hop too. See egress.ts.
-    fetchImpl: connectorEgressFetch,
+    // redirect hop too. See egress.ts. Kortix's own in-process servers also
+    // learn the calling session and the signed caller (kortix-agent/host.ts),
+    // set last so no declared header can name another session or caller.
+    fetchImpl: (url, init) =>
+      connectorEgressFetch(
+        url,
+        kortixAgentServiceForUrl(url)
+          ? {
+              ...init,
+              headers: {
+                ...init.headers,
+                [KORTIX_CALLER_SESSION_HEADER]: principal.sessionId ?? '',
+                // The caller the `kortix` connector acts as, signed: no configured header can forge it.
+                [KORTIX_CALLER_HEADER]: principal.tokenId
+                  ? signCaller({ tokenId: principal.tokenId, sessionId: principal.sessionId, approvedExecutionId: principal.approvedExecutionId ?? null })
+                  : '',
+              },
+            }
+          : init,
+      ),
     markCredentialRejected: async (connectionId, rejected) => {
       await db
         .update(connectorConnections)
@@ -717,5 +935,6 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
       return row?.kind ?? null;
     },
     enforcePolicies: true,
+    requestedAccount: principal.requestedConnectorAccount ?? null,
   };
 }

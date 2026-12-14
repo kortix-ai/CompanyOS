@@ -13,9 +13,10 @@
  * composer: the desktop Quick Entry bar (`components/desktop/desktop-quick-entry.tsx`)
  * and the Kortix in Chrome side panel (`features/chrome/panel/chrome-panel-home.tsx`).
  * A URL (`?q=`) never
- * sends, because anyone can write a link. The onboarding hand-off that used to
- * auto-send its kickoff prompt now opens the first chat instead
- * (`first-chat-store.ts`).
+ * sends, because anyone can write a link. The signup trial's return, on the
+ * workspace's first visit, queues the onboarding kickoff with
+ * `submit: 'when-ready'` for the first chat it opens
+ * (`apps/web/src/features/billing/signup-trial-return.tsx`).
  */
 
 import type { AttachedFile } from '../../session/composer/types';
@@ -35,6 +36,13 @@ interface ComposerPrefill {
   files?: AttachedFile[];
   /** The agent, model and effort to select before it lands (desktop Quick Entry). */
   options?: SessionPromptOverrides;
+  /**
+   * Restore the saved draft first, then append this text to its end. Only
+   * keys typed before the home composer existed are stored this way
+   * (`apps/web/src/components/projects/use-home-typing-buffer.ts`). See
+   * `Composer` `prefill.restoreDraft`.
+   */
+  restoreDraft?: boolean;
 }
 
 type PrefillExtras = Omit<ComposerPrefill, 'text'>;
@@ -55,9 +63,13 @@ export const useComposerPrefillStore = create<ComposerPrefillState>((set, get) =
         ...s.prefillByProject,
         [projectId]: {
           text: prompt,
-          ...(extras?.submit ? { submit: true } : {}),
+          // The value as given: `'when-ready'` must reach the composer, which
+          // waits for Send to be possible. Collapsed to `true` it sent while
+          // models and entitlements still loaded.
+          ...(extras?.submit ? { submit: extras.submit } : {}),
           ...(extras?.files?.length ? { files: extras.files } : {}),
           ...(extras?.options ? { options: extras.options } : {}),
+          ...(extras?.restoreDraft ? { restoreDraft: true } : {}),
         },
       },
     })),

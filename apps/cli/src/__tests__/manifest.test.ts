@@ -57,6 +57,15 @@ describe('validateManifestFile', () => {
     ]);
   });
 
+  test('a legacy file (kortix_version) with a YAML syntax error is a <yaml> error at its line, with the bare-* hint', () => {
+    const file = join(dir, 'kortix.yaml');
+    writeFileSync(file, 'kortix_version: 3\nagents:\n  main:\n    tools: *\n');
+    const result = validateManifestFile(file);
+    expect(result.parsed).toBeNull();
+    expect(result.issues[0]).toMatchObject({ path: '<yaml>', severity: 'error', file, line: 4 });
+    expect(result.issues[0]!.message).toContain('Quote it: `tools: "*"`');
+  });
+
   test('a YAML syntax error has no parsed document and keeps its position', () => {
     const file = join(dir, 'kortix.yaml');
     writeFileSync(file, 'project:\n  name: [x\n');
@@ -187,13 +196,6 @@ describe('manifest-edit — YAML (Document-AST editing, comment-preserving)', ()
     expect(text).toContain('# keep this comment');
   });
 
-  test('appendArrayBlock auto-creates a nested dotted section (sandbox.templates)', async () => {
-    const { appendArrayBlock, arrayEntryExists } = await import('../manifest-edit');
-    writeFileSync(join(dir, 'kortix.yaml'), FIXTURE);
-    appendArrayBlock('sandbox.templates', { slug: 'gpu', image: 'kortix/gpu:latest' }, dir);
-    expect(arrayEntryExists('sandbox.templates', 'slug', 'gpu', dir)).toBe(true);
-  });
-
   // `kortix connectors add` on a starter manifest re-indented every section
   // comment and re-flowed lists, because a missing section went through a
   // whole-document re-serialization.
@@ -246,15 +248,6 @@ describe('manifest-edit — YAML (Document-AST editing, comment-preserving)', ()
     const text = readFileSync(manifestFile(dir), 'utf8');
     expect(text).toBe(STARTER.replace('    type: cron\n', '    type: cron\n  - slug: weekly\n    type: cron\n'));
     expect(arrayEntryExists('triggers', 'slug', 'weekly', dir)).toBe(true);
-  });
-
-  test('appendArrayBlock under an existing parent map never duplicates the parent key', async () => {
-    const { appendArrayBlock, arrayEntryExists, manifestFile } = await import('../manifest-edit');
-    const { readFileSync } = await import('node:fs');
-    writeFileSync(join(dir, 'kortix.yaml'), 'sandbox:\n  default: python\n');
-    appendArrayBlock('sandbox.templates', { slug: 'gpu', image: 'kortix/gpu:latest' }, dir);
-    expect(readFileSync(manifestFile(dir), 'utf8').match(/^sandbox:/gm)?.length).toBe(1);
-    expect(arrayEntryExists('sandbox.templates', 'slug', 'gpu', dir)).toBe(true);
   });
 
   test('every write drops the obsolete kortix_version line and keeps every other byte', async () => {

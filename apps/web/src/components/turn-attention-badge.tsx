@@ -4,23 +4,29 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useMemo } from 'react';
 
 import { useTranslations } from '@/i18n/use-translations';
-import { setDesktopBadgeCount } from '@kortix/ui/internal/lib/desktop';
+import { isDesktop, setDesktopBadgeCount } from '@kortix/ui/internal/lib/desktop';
 import {
   createTurnCompleteGate,
   onTurnComplete,
   type TurnCompleteMsg,
 } from '@kortix/ui/internal/lib/turn-broadcast';
-import { isTabHidden, isViewingSession, notifyTaskCompleteFor } from '@kortix/ui/internal/lib/web-notifications';
+import {
+  dismissStaleNotificationToasts,
+  isTabHidden,
+  isViewingSession,
+  notifyTaskCompleteFor,
+} from '@kortix/ui/internal/lib/web-notifications';
 import { useTabStore } from '@kortix/ui/internal/stores/tab-store';
 import { useTurnAttentionStore } from '@kortix/ui/internal/stores/turn-attention-store';
 
 /**
  * Favicon badge for unseen finished turns.
  * A turn that completes while the customer is on another browser tab leaves
- * three signals: the in-app toast (8 s), the optional sound, and this badge —
- * the only one that survives past the toast, so the dot is what a returning
- * user still sees in the tab strip. In the desktop app the same count goes on
- * the Dock / taskbar icon (`setDesktopBadgeCount`). It is a favicon mutation rather than a
+ * up to three signals: the in-app toast (8 s), the optional sound, and this
+ * badge. The session on screen gets no toast. Another project gets neither toast
+ * nor sound. The badge is the only signal that survives past the toast, so the
+ * dot is what a returning user still sees in the tab strip. In the desktop app
+ * the same count goes on the Dock / taskbar icon (`setDesktopBadgeCount`). It is a favicon mutation rather than a
  * title prefix on purpose: the tab title already has two owners (the route
  * metadata writer and the session-rename sync, see features/session/
  * session-tab-title-sync.tsx) and a third writer would fight them.
@@ -166,8 +172,10 @@ export function TurnAttentionBadge() {
   useEffect(() => onTurnComplete(receiveTurnComplete), [receiveTurnComplete]);
 
   // Viewing a session clears it: active tab, route, or returning to the tab.
+  // A toast that no longer qualifies leaves with the page it was raised on.
   useEffect(() => {
     markViewedSeen();
+    dismissStaleNotificationToasts();
   }, [unseen, activeTabId, pathname]);
 
   useEffect(() => {
@@ -190,7 +198,9 @@ export function TurnAttentionBadge() {
   }, [unseen.length]);
 
   // Paint (or restore) the favicon badge on empty↔non-empty transitions.
+  // Skip inside the desktop app: the Electron window has no browser tab favicon.
   useEffect(() => {
+    if (isDesktop()) return;
     if (!hasUnseen) {
       restoreFavicon();
       return;

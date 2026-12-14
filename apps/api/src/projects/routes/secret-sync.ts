@@ -15,6 +15,7 @@ import {
 import { reconcileStoredSessionAgentGrant } from '../lib/session-token-grant';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
+import { workspaceIdParam } from '../../shared/route-params';
 
 export function registerSecretSyncRoutes(): void {
   // POST /v1/projects/:projectId/secrets/sync
@@ -24,11 +25,14 @@ export function registerSecretSyncRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/secrets/sync',
+      path: '/{workspaceId}/secrets/sync',
+      operationId: 'secrets.sync',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SECRET_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['secrets'],
       summary: 'Re-push project secrets to active sandboxes',
       ...auth,
-      request: { params: z.object({ projectId: z.string() }) },
+      request: { params: z.object({ workspaceId: z.string() }) },
       responses: {
         200: json(
           z.object({
@@ -56,8 +60,8 @@ export function registerSecretSyncRoutes(): void {
         ...errors(403, 404),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       // An agent session pulls ITS OWN session: re-push this sandbox's env from
@@ -72,7 +76,8 @@ export function registerSecretSyncRoutes(): void {
         const sessionId = c.get('sessionId') as string | undefined;
         if (!sessionId) {
           return c.json(
-            { error: 'Only a session can sync its own secrets', code: 'agent_human_only_action' },
+            // A session token with no session: the pull needs the session it refreshes.
+            { error: 'Only a session can sync its own secrets: call this from inside the session.', code: 'session_required' },
             403,
           );
         }

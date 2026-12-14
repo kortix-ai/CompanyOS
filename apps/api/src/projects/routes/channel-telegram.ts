@@ -42,11 +42,14 @@ export function registerChannelTelegramRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/channels/telegram/installation',
+      path: '/{workspaceId}/channels/telegram/installation',
+      operationId: 'channels.telegram.installation.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Get the Telegram bot installation',
       ...auth,
-      request: { params: z.object({ projectId: z.string() }) },
+      request: { params: z.object({ workspaceId: z.string() }) },
       responses: { 200: json(z.any(), 'OK'), ...errors(403, 404) },
     }),
     async (c: Context<AppEnv>) => {
@@ -61,12 +64,15 @@ export function registerChannelTelegramRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/channels/telegram/connect',
+      path: '/{workspaceId}/channels/telegram/connect',
+      operationId: 'channels.telegram.connect',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Connect a Telegram bot',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         // `{ bot_token, allowed_user_ids? }`, validated in the handler so every refusal carries a `code`.
         body: { content: { 'application/json': { schema: AnyObject } } },
       },
@@ -128,12 +134,15 @@ export function registerChannelTelegramRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'put',
-      path: '/{projectId}/channels/telegram/allowed-users',
+      path: '/{workspaceId}/channels/telegram/allowed-users',
+      operationId: 'channels.telegram.allowed_users.set',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Set the Telegram users allowed to talk to the bot',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         // `{ user_ids: string[] }`, validated in the handler so every refusal carries a `code`.
         body: { content: { 'application/json': { schema: AnyObject } } },
       },
@@ -155,11 +164,14 @@ export function registerChannelTelegramRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'delete',
-      path: '/{projectId}/channels/telegram',
+      path: '/{workspaceId}/channels/telegram',
+      operationId: 'channels.telegram.disconnect',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Disconnect the Telegram bot',
       ...auth,
-      request: { params: z.object({ projectId: z.string() }) },
+      request: { params: z.object({ workspaceId: z.string() }) },
       responses: { 200: json(z.object({ ok: z.boolean() }), 'OK'), ...errors(403, 404) },
     }),
     async (c: Context<AppEnv>) => {

@@ -11,6 +11,7 @@ import type { ApiResponse, ErrorContext } from './api-client';
 import {
   ApiError,
   FEATURE_DISABLED_CODE,
+  NO_WORKSPACE_CODE,
   REPOSITORY_DISCONNECTED_CODE,
   RequestTooLargeError,
   parseBillingError,
@@ -121,11 +122,28 @@ async function readErrorBody(
   return { message, data };
 }
 
+/**
+ * Whether the request layer reports this failed write to `onError`: an HTTP
+ * failure that is not an expected response (`handleErrorResponse`), or a
+ * dropped connection. Never a timeout, a signed-out caller or an abort
+ * (`request.ts`). For a write the SDK sends again with `showErrors: false`,
+ * which reports its final failure itself.
+ */
+export function isReportedWriteFailure(error: ApiError): boolean {
+  if (error.code === 'TIMEOUT' || error.code === 'NO_SESSION' || error.code === 'ABORTED' || error.name === 'AbortError') {
+    return false;
+  }
+  if (error.status === undefined) return true;
+  return !isExpectedResponse(error.status, error.data, error.message);
+}
+
 function isExpectedResponse(status: number, data: any, message: string): boolean {
   return (
     isRequestDeadlineResponse(status, data, message) ||
     isGitMirrorUnavailableResponse(status, data, message) ||
     isConnectorsProviderUnavailableResponse(status, data) ||
+    // Cost queries own the retry; a busy permit is not a global error toast.
+    (status === 429 && data?.code === 'cost_read_busy') ||
     // Flag gates are expected disabled states; callers still receive the ApiError.
     (status === 403 && data?.code === FEATURE_DISABLED_CODE) ||
     (status === 501 && data?.code === FEATURE_NOT_SUPPORTED_CODE) ||
@@ -135,11 +153,38 @@ function isExpectedResponse(status: number, data: any, message: string): boolean
         data?.code === SANDBOX_STATE_CHANGE_IN_PROGRESS_CODE ||
         // A stale save: the editor that sent it shows the conflict.
         data?.code === 'version_conflict' ||
+        // A goal write on a stale revision: the goal page refreshes and says what changed.
+        data?.error === 'goal_conflict' ||
         // A state a GitHub owner fixes, not a defect: the host shows the fix.
-        data?.code === REPOSITORY_DISCONNECTED_CODE)) ||
+        data?.code === REPOSITORY_DISCONNECTED_CODE ||
+        // No workspace yet: the host shows "Create a workspace or join one".
+        data?.code === NO_WORKSPACE_CODE ||
+        // A workspace that keeps its config in git: the config version views show that state.
+        data?.code === 'config_volume_off')) ||
     (status === 503 &&
-      (data?.code === ANALYTICS_UNAVAILABLE_CODE || data?.code === ACCOUNTS_LIST_UNAVAILABLE_CODE))
+      (data?.code === ANALYTICS_UNAVAILABLE_CODE ||
+        data?.code === ACCOUNTS_LIST_UNAVAILABLE_CODE ||
+        // A sign-in provider (OpenAI, OpenCode) is down: the sign-in dialog shows it.
+        data?.code === 'provider_auth_unavailable'))
   );
+}
+
+/** A read that answers 404 found nothing to show: the surface that asked
+ *  renders that state (a folder that is gone, a feature the platform does not
+ *  offer, a deleted session). Reporting it made the host toast "Not found" on
+ *  every background poll. A write that answers 404 is a failed action and
+ *  still reports. Callers receive the `ApiError` in both cases. */
+function isReadNotFound(status: number, method: string | undefined): boolean {
+  const m = (method ?? 'GET').toUpperCase();
+  return status === 404 && (m === 'GET' || m === 'HEAD');
+}
+
+/** A host without DOM events (React Native) gets nothing here; it uses `onAccessRemedy`. */
+function dispatchWindowEvent(type: 'kortix:mfa-required' | 'kortix:sso-required'): void {
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
+  try {
+    window.dispatchEvent(new CustomEvent(type));
+  } catch {}
 }
 
 export async function handleErrorResponse<T>(
@@ -147,6 +192,7 @@ export async function handleErrorResponse<T>(
   signal: AbortSignal,
   showErrors: boolean,
   errorContext?: ErrorContext,
+  method?: string,
 ): Promise<ApiResponse<T>> {
   const { message, data } = await readErrorBody(response, signal);
   let error: ApiError | Error = new ApiError(message, {
@@ -172,15 +218,16 @@ export async function handleErrorResponse<T>(
     try {
       platformConfig().onAccessRemedy?.(remedyCode);
     } catch {}
-    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-      try {
-        window.dispatchEvent(
-          new CustomEvent(
-            remedyCode === 'account_mfa_required' ? 'kortix:mfa-required' : 'kortix:sso-required',
-          ),
-        );
-      } catch {}
-    }
+    dispatchWindowEvent(
+      remedyCode === 'account_mfa_required' ? 'kortix:mfa-required' : 'kortix:sso-required',
+    );
+  }
+  // A platform-admin route refused a session that did not pass TOTP (aal1, or
+  // a token that cannot carry a second factor). The same step-up dialog fixes
+  // it. Browser event only: `onAccessRemedy`'s code type is public, and the
+  // admin surfaces run only in the web app.
+  if (response.status === 403 && data?.code === 'admin_mfa_required') {
+    dispatchWindowEvent('kortix:mfa-required');
   }
   if (response.status === 431) {
     error = new RequestTooLargeError(431, {
@@ -189,7 +236,11 @@ export async function handleErrorResponse<T>(
         'Try uploading files one at a time, or reduce the number of files attached to your message.',
     });
   }
-  if (showErrors && !isExpectedResponse(response.status, data, message)) {
+  if (
+    showErrors &&
+    !isExpectedResponse(response.status, data, message) &&
+    !isReadNotFound(response.status, method)
+  ) {
     platformConfig().onError?.(error, errorContext);
   }
   return { error, success: false };

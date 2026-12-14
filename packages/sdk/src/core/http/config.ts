@@ -1,7 +1,7 @@
 import type { RuntimeEventTransport } from '../runtime/runtime-rest-client';
 
 /**
- * Per-flag overrides for `@kortix/sdk/feature-flags`. A host that isn't Next.js
+ * Per-flag overrides for the SDK's client feature flags (`feature-flags.ts`). A host that isn't Next.js
  * (no `NEXT_PUBLIC_*` build-time env, e.g. React Native, a bare browser bundle,
  * or a CLI) has no other way to flip these — `configureKortix({ featureFlags })`
  * is the portable seam. Omitted flags fall back to the legacy `NEXT_PUBLIC_*`
@@ -72,7 +72,9 @@ export interface KortixPlatformConfig {
    * response of the REST client (`backendApi`), including `showErrors: false`
    * calls; the runtime proxy and the event stream do not call it. A browser also gets the
    * `kortix:sso-required` / `kortix:mfa-required` window event; a host without
-   * DOM events (React Native) uses this instead. No-op by default.
+   * DOM events (React Native) uses this instead. A platform-admin route's
+   * `admin_mfa_required` (this browser session did not pass TOTP) raises only
+   * the `kortix:mfa-required` window event, never this callback. No-op by default.
    */
   onAccessRemedy?: (code: 'sso_required' | 'account_mfa_required') => void;
   /** Default sandbox id for local/single-sandbox hosts (was `getEnv().SANDBOX_ID`). */
@@ -85,7 +87,7 @@ export interface KortixPlatformConfig {
   onToast?: (level: 'info' | 'success' | 'error' | 'warning', message: string, options?: unknown) => void;
   /** OS/web-notification sink — the host renders it. */
   onNotify?: (event: { kind: string; sessionId: string; [key: string]: unknown }) => void;
-  /** Explicit per-flag overrides for `@kortix/sdk/feature-flags` (portable path). */
+  /** Explicit per-flag overrides for the client feature flags (portable path). */
   featureFlags?: KortixFeatureFlagOverrides;
 }
 

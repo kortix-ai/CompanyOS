@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { PRICING_PLANS } from '@/features/billing/pricing-plans';
+import { SETUP_PROMPT } from '@kortix/shared/setup-guide';
 import { CANONICAL_ORIGIN, siteMetadata } from '@kortix/ui/internal/lib/site-metadata';
 
 // The blog is not listed here: it is its own app (kortix-ai/marketing), served
@@ -47,37 +48,6 @@ function loadContentTimestamps(): Record<string, string> {
   return contentTimestamps!;
 }
 
-export const STATIC_PUBLIC_ROUTES = [
-  '/',
-  '/a1o',
-  '/about',
-  '/careers',
-  '/changelog',
-  '/changelog/releases',
-  '/contact',
-  '/developers',
-  '/docs',
-  '/download',
-  '/enterprise',
-  '/legal',
-  '/marketplace',
-  '/pricing',
-  '/security',
-  '/self-hosted',
-  '/services',
-  '/case-studies',
-  '/framework',
-  '/multiplayer',
-  '/sovereign',
-  '/compliance',
-  '/use-cases',
-  '/white-label',
-  '/desktop',
-  '/mobile',
-  '/slack',
-  '/teams',
-] as const;
-
 const MARKETING_RECORDS: PublicContentRecord[] = [
   {
     kind: 'marketing',
@@ -112,18 +82,10 @@ const MARKETING_RECORDS: PublicContentRecord[] = [
   },
   {
     kind: 'marketing',
-    slug: 'marketplace',
-    title: 'Marketplace: agents, skills and project templates',
-    description:
-      'Browse skills, agents, and commands from every source. Add them to a Kortix project in one click.',
-    htmlPath: '/marketplace',
-  },
-  {
-    kind: 'marketing',
     slug: 'developers',
     title: 'Developers: CLI, SDK and API for AI agents',
     description:
-      'Build with Kortix from the terminal: drive projects, sessions, and agents through the CLI and SDK, wire triggers and connectors, and land every change through a reviewed change request.',
+      'Build with Kortix from the terminal: drive workspaces, sessions, and agents through the CLI and SDK, wire triggers and connectors, and land every change through a reviewed change request.',
     htmlPath: '/developers',
     markdownPath: '/markdown/developers.md',
   },
@@ -132,7 +94,7 @@ const MARKETING_RECORDS: PublicContentRecord[] = [
     slug: 'careers',
     title: 'Careers',
     description:
-      'Open positions at Kortix — FDE, GTM and MTS. Belgrade, Serbia and San Francisco. We hire for prolonged ownership.',
+      'Open positions at Kortix — FDE, GTM and MTS. Belgrade, Serbia and the US. We hire for prolonged ownership.',
     htmlPath: '/careers',
   },
   {
@@ -208,7 +170,7 @@ const MARKETING_RECORDS: PublicContentRecord[] = [
     slug: 'case-studies',
     title: 'Case studies',
     description:
-      'What runs on Kortix today: a science agent at City University of Hong Kong, an AI-run hedge fund desk, a cloud company built by agents, Kortix itself and more.',
+      'What runs on CompanyOS: a science agent at City University of Hong Kong, and agents that write software, research candidates, match invoices and evaluate every deal.',
     htmlPath: '/case-studies',
   },
   {
@@ -257,7 +219,7 @@ const MARKETING_RECORDS: PublicContentRecord[] = [
     slug: 'white-label',
     title: 'White-label: your AI product on Platinum.dev compute',
     description:
-      'Fork Kortix, put your brand on it, and sell it as your own product. The license is free. The one requirement is that your compute runs on Platinum.dev.',
+      'Fork Kortix, put your brand on it, and sell it as your own product. The license is free. It requires that your compute runs on Platinum.dev.',
     htmlPath: '/white-label',
     markdownPath: '/markdown/white-label.md',
   },
@@ -402,6 +364,7 @@ const MDX_BLOCK_TAGS = new Set([
   'Callout',
   'Card',
   'ExampleRun',
+  'Expandable',
   'Fact',
   'Step',
   'Tab',
@@ -455,6 +418,15 @@ function renderCopyBlock(attrs: Record<string, string>): string {
   return `${title}\`\`\`${attrs.lang ?? ''}\n${(attrs.code ?? '').trim()}\n\`\`\``;
 }
 
+/**
+ * `<SetupPrompt />` (blume-components/SetupPrompt.astro): the general-purpose
+ * setup prompt from @kortix/shared, as a fenced block, so an agent reading the
+ * Markdown twin gets the same words the page shows.
+ */
+function renderSetupPrompt(): string {
+  return `\`\`\`text\n${SETUP_PROMPT}\n\`\`\``;
+}
+
 function renderToolNeed(attrs: Record<string, string>): string {
   return `- **${attrs.name || 'Tool'}**${attrs.tag ? ` (${attrs.tag})` : ''}`;
 }
@@ -491,6 +463,7 @@ function renderMdxTagLine(line: string, stack: MdxRenderContext[]): string | nul
     if (tag === 'Stat') return `- **${attrs.value || 'Stat'}:** ${attrs.label || ''}`.trimEnd();
     if (tag === 'Card') return renderCard(attrs);
     if (tag === 'CopyBlock') return renderCopyBlock(attrs);
+    if (tag === 'SetupPrompt') return renderSetupPrompt();
     if (tag === 'ToolNeed') return renderToolNeed(attrs);
     return undefined;
   }
@@ -515,9 +488,9 @@ function renderMdxTagLine(line: string, stack: MdxRenderContext[]): string | nul
     stack.push({ tag });
     return attrs.title ? `### ${attrs.title}` : null;
   }
-  // A tab or an accordion item shows one of several panels. Markdown shows
-  // every panel in order, each under its label.
-  if (tag === 'Tab' || tag === 'AccordionItem') {
+  // A tab, an accordion item or an expandable shows one panel at a time.
+  // Markdown shows every panel in order, each under its label.
+  if (tag === 'Tab' || tag === 'AccordionItem' || tag === 'Expandable') {
     stack.push({ tag });
     return attrs.title ? `**${attrs.title}**` : null;
   }
@@ -698,7 +671,7 @@ function renderMarketingMarkdown(record: PublicContentRecord): string {
     `- [Documentation](${CANONICAL_ORIGIN}/docs)`,
     `- [Blog](${CANONICAL_ORIGIN}/blog)`,
     `- [Use cases](${CANONICAL_ORIGIN}/use-cases)`,
-    `- [GitHub](https://github.com/kortix-ai/suna)`,
+    `- [GitHub](https://github.com/kortix-ai/CompanyOS)`,
   ];
 
   if (record.slug === 'pricing' || record.slug === 'enterprise') {

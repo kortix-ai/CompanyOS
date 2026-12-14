@@ -3,6 +3,8 @@ import * as sessionLogContract from '@kortix/api-contract/session-log';
 import type { V1Row } from '@kortix/api-contract/session-log';
 import { Client } from 'pg';
 import type { Env } from '../core/env';
+import { lockProjectFirst } from './token-binding-lock';
+import { dbSsl } from "./db-ssl";
 
 // Playwright loads the package as CommonJS, where its re-exported names sit on `default`;
 // Bun reads them from the namespace.
@@ -14,11 +16,6 @@ type SavedMessage = {
   parts: Array<Record<string, unknown>>;
 };
 
-/**
- * A stopped session with saved history in its session log, written the way a box's daemon
- * writes it: `fromV1` of the rows under producer `opencode`, posted to `POST …/log/journal` with
- * a session sandbox credential minted for the call (`journalSessionLog`).
- */
 /**
  * The default prompt and reply a seeded transcript stores when the caller does
  * not bring its own: one user message and one assistant reply, ids fixed so a
@@ -74,6 +71,11 @@ function defaultSavedMessages(root: string, created: number): SavedMessage[] {
   ];
 }
 
+/**
+ * A stopped session with saved history in its session log, written the way a box's daemon
+ * writes it: `fromV1` of the rows under producer `opencode`, posted to `POST …/log/journal` with
+ * a session sandbox credential minted for the call (`journalSessionLog`).
+ */
 export async function seedSessionTranscript(
   env: Env,
   input: {
@@ -84,7 +86,7 @@ export async function seedSessionTranscript(
     /**
      * The saved transcript to write, in place of the default prompt and reply.
      * A message is stored under its own `info.sessionID` when it names one, so
-     * a sub-agent's messages land in their own OpenCode session, as a capture
+     * a sub-agent's messages land in their own runtime session, as a capture
      * stores them. `defaults` is the default prompt and reply.
      */
     messages?: (root: string, defaults: SavedMessage[]) => SavedMessage[];
@@ -100,13 +102,13 @@ export async function seedSessionTranscript(
   const root = `ses_${input.sessionId.replaceAll('-', '')}`;
   const defaults = defaultSavedMessages(root, Date.now() - 60_000);
   const messages = input.messages?.(root, defaults) ?? defaults;
-  const db = new Client({ connectionString: env.databaseUrl });
+  const db = new Client({ connectionString: env.databaseUrl, ssl: dbSsl(env.databaseUrl) });
   // A dropped connection must fail the next query, not crash the runner.
   db.on('error', () => {});
   await db.connect();
   try {
     await db.query(
-      "UPDATE kortix.project_sessions SET status = 'stopped', opencode_session_id = $2, sandbox_id = $1, sandbox_url = 'http://127.0.0.1:1' WHERE session_id = $1",
+      "UPDATE kortix.project_sessions SET status = 'stopped', runtime_session_id = $2, sandbox_id = $1, sandbox_url = 'http://127.0.0.1:1' WHERE session_id = $1",
       [input.sessionId, root],
     );
     if (input.bearer) await journalSessionLog(env, { ...input, bearer: input.bearer, root, messages });
@@ -146,11 +148,11 @@ export async function journalSessionLog(
   });
   if (minted.status !== 201) throw new Error(`POST /accounts/tokens answered ${minted.status}: ${await minted.text()}`);
   const credential = (await minted.json()) as { token_id: string; secret_key: string };
-  const db = new Client({ connectionString: env.databaseUrl! });
+  const db = new Client({ connectionString: env.databaseUrl!, ssl: dbSsl(env.databaseUrl) });
   db.on('error', () => {});
   await db.connect();
   // The credential a box holds: bound to the project and the session, live while its sandbox row is active.
-  await db.query('UPDATE kortix.account_tokens SET project_id = $2, session_id = $3 WHERE token_id = $1', [
+  await db.query(lockProjectFirst('UPDATE kortix.account_tokens SET project_id = $2, session_id = $3 WHERE token_id = $1'), [
     credential.token_id,
     input.projectId,
     input.sessionId,

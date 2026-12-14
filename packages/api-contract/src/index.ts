@@ -17,9 +17,16 @@
  */
 import { z } from 'zod';
 import { SessionLogPageSchema } from './session-log/wire';
-import { SessionAttentionSchema, SessionBoardStateSchema, SessionInboundSchema } from './multi-agent';
+import { SessionAttentionSchema, SessionBoardStateSchema, SessionInboundSchema, SessionWorkStateSchema } from './multi-agent';
+import { SESSION_PROMPT_REASONS } from './wire-values';
 
 export * from './memory';
+export * from './goals';
+export * from './bots';
+export * from './needs-you';
+export * from './evals';
+export * from './config-change';
+export * from './wire-values';
 
 /** Loose JSON object — jsonb metadata/config columns surfaced as-is. */
 export const JsonObjectSchema = z.record(z.string(), z.unknown());
@@ -53,28 +60,49 @@ export type OkResponse = z.infer<typeof OkResponseSchema>;
  * Code-level names are the FeatureFlag* family.
  */
 export const FeatureFlagMapSchema = z.object({
-  marketplace: z.boolean(),
-  meta_agent: z.boolean(),
   reminders: z.boolean(),
-  warm_sessions: z.boolean(),
-  secrets_egress: z.boolean(),
-  pooled_provider_secrets: z.boolean(),
   us_region: z.boolean(),
   event_triggers: z.boolean(),
-  notification_center: z.boolean(),
-  volumes: z.boolean(),
-  drives: z.boolean(),
-  session_log_restore: z.boolean(),
-  project_channels: z.boolean(),
-  agent_rooms: z.boolean(),
+  channels: z.boolean(),
+  chat: z.boolean(),
+  shared_drives: z.boolean(),
   goals: z.boolean(),
-  workspace_volume: z.boolean(),
-  artifacts: z.boolean(),
-  artifact_comments: z.boolean(),
   email_channel: z.boolean(),
+  phone_channel: z.boolean(),
   session_groups: z.boolean(),
-  chrome: z.boolean(),
   agent_teams: z.boolean(),
+  voice_call: z.boolean(),
+  chat_input: z.boolean(),
+  chat_front: z.boolean(),
+  spaces_proactive: z.boolean(),
+  program_agents: z.boolean(),
+  evals: z.boolean(),
+  desktop_tabs: z.boolean(),
+  review_swipe: z.boolean(),
+  platinum_cache: z.boolean(),
+  managed_pi: z.boolean(),
+  sidebar_rail: z.boolean(),
+  kortix_bot: z.boolean(),
+  agent_rail: z.boolean(),
+  config_volume: z.boolean(),
+  change_request_automerge: z.boolean(),
+  change_request_lifecycle: z.boolean(),
+  /** Drive-style access: read, write or manage on single files and folders of config and Files. Operator-only, needs `config_volume`. */
+  path_access: z.boolean(),
+  /** Kortix Vault: a per-agent password manager (logins, passwords, 2FA keys, recovery codes, notes). Off by default. */
+  agent_vault: z.boolean(),
+  /** Kortix Agentic Payments: payment cards for agents with limits and a ledger. Work in progress, off by default. */
+  agent_payments: z.boolean(),
+  /** Platinum browser: agents browse in a Platinum browser a person can watch and take over, through the Browser connector (a fresh browser, or a saved website account). Work in progress, off by default. */
+  platinum_browser: z.boolean(),
+  /** Library: Apps and artifacts in one page at /apps. Client-only, off by default. */
+  library: z.boolean(),
+  /** Untrusted sessions: a session that read a message from outside the workspace asks a person before every write. Off by default. */
+  untrusted_sessions: z.boolean(),
+  /** Artifact editors: docs, sheets and slides open as editors, and Create makes them. Off: they open read-only. Off by default. */
+  artifact_feature_flag: z.boolean(),
+  /** Canvas: the canvas artifact type, its editor, its ops API, `kortix canvas` and the kortix-canvas skill. Off by default. */
+  canvas: z.boolean(),
 });
 export type FeatureFlagMap = z.infer<typeof FeatureFlagMapSchema>;
 
@@ -96,6 +124,8 @@ export const FeatureFlagViewSchema = z.object({
   available: z.boolean(),
   enabled: z.boolean(),
   overridden: z.boolean(),
+  /** What the flag resolves to without the project's choice: the state a reset returns it to. Absent on servers older than this field. */
+  default_enabled: z.boolean().optional(),
   /** Internal-only flag, listed only while on. Only a platform operator can change it. */
   operator_only: z.boolean().optional(),
   /** Work in progress: not recommended yet. Absent on servers older than this field. */
@@ -140,12 +170,24 @@ export const PROJECT_ROLES = ['manager', 'member'] as const;
 export const ProjectRoleSchema = z.enum(PROJECT_ROLES);
 export type ProjectRole = z.infer<typeof ProjectRoleSchema>;
 
-/** Every sandbox provider the current platform can select or emit. */
-// Platinum is the reference provider; Daytona is a legacy fallback (removal
-// scheduled). E2B support is discontinued.
-export const SANDBOX_PROVIDERS = ['platinum', 'daytona'] as const;
+/**
+ * Every sandbox provider a request may select. Platinum is the only one:
+ * Daytona was removed in 2026-12 and E2B in 2026-10.
+ */
+export const SANDBOX_PROVIDERS = ['platinum'] as const;
 export const SandboxProviderSchema = z.enum(SANDBOX_PROVIDERS);
 export type SandboxProvider = z.infer<typeof SandboxProviderSchema>;
+
+/**
+ * Every sandbox provider a response may name. A row stored before Daytona's
+ * removal still names `daytona`.
+ *
+ * `daytona` is deprecated: it appears only on historical rows, and no request
+ * may select it. A session that names it opens on Platinum.
+ */
+export const STORED_SANDBOX_PROVIDERS = ['platinum', 'daytona'] as const;
+export const StoredSandboxProviderSchema = z.enum(STORED_SANDBOX_PROVIDERS);
+export type StoredSandboxProvider = z.infer<typeof StoredSandboxProviderSchema>;
 
 /**
  * The dashboard's three sharing options, as emitted on sessions
@@ -165,6 +207,8 @@ export type SharingIntent = z.infer<typeof SharingIntentSchema>;
 /** A project as serialized by `serializeProject`. */
 export const ProjectSchema = z.object({
   project_id: z.string(),
+  /** The workspace id. Equal to `project_id` (a workspace is its project); sent since 2026-11-05. */
+  workspace_id: z.string().optional(),
   account_id: z.string(),
   name: z.string(),
   repo_url: z.string(),
@@ -195,6 +239,8 @@ export const ProjectSchema = z.object({
     llm_gateway: z.literal(true).optional(),
     /** Not a flag (the session log is every session's saved history); always `true` for older SDK, CLI and mobile clients. */
     session_log: z.literal(true).optional(),
+    /** Not a flag since 2026-11-05 (every box restores from the session log when its store is behind); always `true` from this server. A server before then sent `false` for a project an operator turned off. */
+    session_log_restore: z.boolean().optional(),
     /** Not a flag (every new session runs pi; OpenCode is sunset); always `true` for older SDK, CLI and mobile clients. */
     pi_harness: z.literal(true).optional(),
     /** Not a flag (generative UI is always on); always `true` for older SDK, web and mobile clients, which render blocks only while it is on. */
@@ -203,11 +249,37 @@ export const ProjectSchema = z.object({
     connectors_v2: z.literal(true).optional(),
     /** Not a flag (integrations.sh is part of the one catalog); always `true` for older SDK and hosts. */
     connectors_api_discover: z.literal(true).optional(),
+    /** Not a flag since 2026-11-02 (My Kortix follows kortix.yaml `builtin_agents.my_kortix` alone); always `true` for older SDK and hosts. */
+    meta_agent: z.literal(true).optional(),
+    /** Not a flag since 2026-11-06 (notifications are on for every project; email is opt-in per kind); always `true` for older SDK, web, CLI and mobile clients. */
+    notification_center: z.literal(true).optional(),
+    /** Not a flag since 2026-11-12 (named provider keys, sharing and session key selection are on for every project); always `true` for older SDK, web, CLI and terminal UI clients. */
+    pooled_provider_secrets: z.literal(true).optional(),
+    /** Not a flag since 2026-11-23 (every project can set a secret's exposure to enforced: a handle in the sandbox, the value substituted only on approved hosts); always `true` for older SDK, web and CLI clients. */
+    secrets_egress: z.literal(true).optional(),
+    /** Not a flag since 2026-12-07 (the desktop title-bar toolbar is on for every project); always `true` for older SDK and web clients. */
+    desktop_toolbar: z.literal(true).optional(),
+    /** Not a flag since 2026-11-03 (warm sessions were removed); always `false` for older SDK, web and mobile clients, which pre-create a session only while it is true. */
+    warm_sessions: z.literal(false).optional(),
+    /** Not a flag since 2026-11-02 (every project has a Drive); `true` wherever the platform stores a Drive (Platinum), for older SDK, CLI and hosts. */
+    volumes: z.boolean().optional(),
+    /** Not a flag since 2026-11-06 (every project has Artifacts); `true` wherever the platform stores a Drive (Platinum), for older SDK, CLI, TUI and hosts. */
+    artifacts: z.boolean().optional(),
+    /** Not a flag since 2026-11-06 (artifact comments were removed); always `false` for older SDK, web, TUI and mobile clients, which show comments only while it is true. */
+    artifact_comments: z.literal(false).optional(),
+    /** Not a flag since 2026-11-02 (every project has a Drive); `true` wherever the platform stores a Drive (Platinum), for older SDK, CLI and hosts. */
+    drives: z.boolean().optional(),
+    /** Not a flag since 2026-11-23 (stateless sandboxes: every new Platinum session keeps /workspace on its own volume); `true` wherever new sessions get that volume (Platinum, and the deployment did not set `KORTIX_WORKSPACE_VOLUMES=off`), for older SDK, web and CLI clients. */
+    workspace_volume: z.boolean().optional(),
+    /** Not a flag since 2026-11-24 (Kortix in Chrome is on for every project); `true` wherever the API serves /v1/chrome (`KORTIX_CHROME_ENABLED`), for older SDK, web and CLI clients. */
+    chrome: z.boolean().optional(),
+    /** @deprecated Merged into `chat` (2026-11); equal to `chat`, for released TUI, mobile and CLI builds that show Channels only while it is true. */
+    project_channels: z.boolean().optional(),
   }),
   experimental_features: z.array(FeatureFlagViewSchema),
   /** Per-project provider pin, surfaced only while still usable. */
-  default_sandbox_provider: SandboxProviderSchema.nullable(),
-  available_sandbox_providers: z.array(SandboxProviderSchema),
+  default_sandbox_provider: StoredSandboxProviderSchema.nullable(),
+  available_sandbox_providers: z.array(StoredSandboxProviderSchema),
   /** Per-project default reasoning effort (a models.dev effort label such as
    *  `low`/`high`/`xhigh`), or null for automatic. Delivery injects it as the
    *  prompt's `variant` whenever the prompt carries none; re-validated on read
@@ -282,11 +354,18 @@ export const SessionRuntimeContextSchema = z
   });
 export type SessionRuntimeContext = z.infer<typeof SessionRuntimeContextSchema>;
 
+/**
+ * A connector slug: the manifest's rule (`SLUG_RE` in @kortix/manifest-schema).
+ * The web names a connector after its app, so a slug may start with a digit
+ * (`21st-mcp-…`); every schema that takes a connector slug uses this.
+ */
+export const CONNECTOR_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,127}$/;
+
 export const SESSION_CONNECTOR_BINDINGS_MAX_KEYS = 64;
 const SessionConnectorBindingAliasSchema = z
   .string()
   .regex(
-    /^[a-z][a-z0-9_-]{0,127}$/,
+    CONNECTOR_SLUG_RE,
     'connector binding aliases must be lower-case connector slugs',
   );
 
@@ -434,7 +513,7 @@ export const SessionScopeSchema = z
     connector_bindings_inherit_unbound: z.boolean(),
     /**
      * True when the new secrets scope was pushed to the live sandbox and
-     * OpenCode was restarted to pick it up — the change is in effect NOW.
+     * the runtime reloaded it — the change is in effect NOW.
      * False when there was no active sandbox to push to (the change is stored
      * and applies at the next boot), or when `secrets` was not part of this
      * request. Mirrors the model route's `applied_live`.
@@ -464,7 +543,7 @@ export type SessionScope = z.infer<typeof SessionScopeSchema>;
 export const RequiredConnectorConnectionSchema = z
   .object({
     id: z.string().uuid(),
-    slug: z.string().regex(/^[a-z][a-z0-9_-]{0,127}$/),
+    slug: z.string().regex(CONNECTOR_SLUG_RE),
     name: z.string().min(1),
     authorization_strategy: ConnectorAuthorizationStrategySchema,
   })
@@ -611,7 +690,7 @@ export type RenameConnectionInput = z.infer<typeof RenameConnectionInputSchema>;
 
 export const ReconcileConnectionInputSchema = z
   .object({
-    connector_alias: z.string().regex(/^[a-z][a-z0-9_-]{0,127}$/),
+    connector_alias: z.string().regex(CONNECTOR_SLUG_RE),
     // `project` = a project-shared connection (several are allowed per connector,
     // distinguished by label); it takes no owner_id. Every other owner type
     // requires one. Creating a project connection needs the connections-manage
@@ -650,7 +729,7 @@ const OAuth2AdditionalTokenParametersSchema = z
     if (entries.length > 32) {
       ctx.addIssue({
         code: z.ZodIssueCode.too_big,
-        type: 'array',
+        origin: 'array',
         maximum: 32,
         inclusive: true,
         message: 'at most 32 additional token parameters are allowed',
@@ -718,16 +797,24 @@ const OAuth2HttpsUrlSchema = z
   .url()
   .refine((value) => value.startsWith('https://'), 'OAuth2 endpoints must use https');
 
+/** A sign-in's return page: https, http on loopback, or the Kortix app's
+ *  `kortix:` scheme (mobile and desktop). The API also checks the origin.
+ *  The refine runs after a failed `.url()` check too, so it must not throw. */
 const OAuth2RedirectUrlSchema = z
   .string()
   .url()
   .refine((value) => {
-    const url = new URL(value);
-    return (
-      url.protocol === 'https:' ||
-      (url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1'))
-    );
-  }, 'redirect URI must use https except on loopback');
+    try {
+      const url = new URL(value);
+      return (
+        url.protocol === 'https:' ||
+        url.protocol === 'kortix:' ||
+        (url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1'))
+      );
+    } catch {
+      return false;
+    }
+  }, 'redirect URI must use https (or kortix:) except on loopback');
 
 export const OAuth2TokenEndpointAuthMethodSchema = z.enum([
   'none',
@@ -751,8 +838,8 @@ const OAuth2ApplicationFields = {
   scopes: z.array(z.string().trim().min(1).max(2048)).max(64).optional(),
   resource: z.string().trim().min(1).max(4096).optional(),
   audience: z.string().trim().min(1).max(4096).optional(),
-  authorization_params: z.record(z.string().max(4096)).optional(),
-  token_params: z.record(z.string().max(4096)).optional(),
+  authorization_params: z.record(z.string(), z.string().max(4096)).optional(),
+  token_params: z.record(z.string(), z.string().max(4096)).optional(),
   // RFC 7591/7592: present when Kortix registered this client dynamically.
   registration_client_uri: OAuth2HttpsUrlSchema.optional(),
   registration_access_token: z.string().min(1).max(65536).optional(),
@@ -833,6 +920,13 @@ export const OAuth2ResourceDiscoverySchema = z
     /** Kortix signs in with its own OAuth client: a catalogue app whose server
      *  has no dynamic registration. Register without `registration_endpoint`. */
     kortix_client: z.boolean().optional(),
+    /** Kortix signs in with its Client ID Metadata Document URL as the
+     *  client_id: the server reads CIMD and publishes no registration
+     *  endpoint (tldraw). Register without `registration_endpoint`. */
+    client_id_metadata_document: z.boolean().optional(),
+    /** The server publishes a registration endpoint but registers only
+     *  clients its vendor approved (Figma): why Kortix cannot sign in there. */
+    registration_refused: z.string().optional(),
     token_endpoint_auth_methods_supported: z.array(z.string()).optional(),
     code_challenge_methods_supported: z.array(z.string()).optional(),
     scopes: z.array(z.string()),
@@ -843,8 +937,9 @@ export type OAuth2ResourceDiscovery = z.infer<typeof OAuth2ResourceDiscoverySche
 
 /** Register Kortix as a client (RFC 7591) and save the issued client as the
  * connection's OAuth2 application. Endpoint fields come from discovery.
- * Without `registration_endpoint` the server uses Kortix's own OAuth client,
- * which only a catalogue app with `kortix_client` discovery has. */
+ * Without `registration_endpoint` the server uses Kortix's own OAuth client
+ * (a catalogue app with `kortix_client` discovery), else Kortix's Client ID
+ * Metadata Document (`client_id_metadata_document` discovery). */
 export const OAuth2ClientRegistrationInputSchema = z
   .object({
     registration_endpoint: OAuth2HttpsUrlSchema.optional(),
@@ -950,7 +1045,7 @@ export const PendingSessionPromptSchema = z
     variant: z.string().min(1).nullable().optional(),
     attachment_names: z.array(z.string().min(1).max(512)).max(50).optional(),
     /**
-     * Full prompt parts, in OpenCode's own wire shape. Lets the first prompt
+     * Full prompt parts, in the runtime's prompt-part wire shape. Lets the first prompt
      * carry attachments as `data:` URLs — the session's sandbox does not exist
      * yet, so there is nowhere to upload into. The API converts the whole
      * pending prompt into a durable inbox row at create; the inbox's own
@@ -1007,6 +1102,32 @@ export const SessionMetadataInputSchema = JsonObjectSchema.refine(
 /** The context the CLI's worker contract rides in, and its schema cap. */
 export const SESSION_INITIAL_CONTEXT_MAX_CHARS = 8_192;
 
+/** The most paths one file scope names (`file_scope`, Drive-style Access Plan A5.5). */
+export const FILE_SCOPE_MAX_PATHS = 100;
+
+/**
+ * Which of the person's own files (their folder `/Users/<name>`) a session's
+ * agent sees, with `path_access` on (decisions AD24, AD25): paths relative to
+ * that folder, a folder covering what is in it. `[]`: none of them. The
+ * folder's `Memory` stays in every scope (AD25 clarification).
+ */
+export const FileScopeSchema = z.array(z.string().min(1).max(1024)).max(FILE_SCOPE_MAX_PATHS);
+
+/**
+ * A person's saved file scope for one agent: what a new session of that agent
+ * sees of their own folder when its create names no `file_scope`. `null`: no
+ * default saved, the whole folder.
+ */
+export const AgentFileScopeSchema = z.object({
+  agent_name: z.string(),
+  file_scope: FileScopeSchema.nullable(),
+  updated_at: z.string().nullable(),
+});
+export type AgentFileScope = z.infer<typeof AgentFileScopeSchema>;
+
+/** `PUT …/agents/:agentName/file-scope`: a list saves it, `null` removes it. */
+export const AgentFileScopeInputSchema = z.object({ file_scope: FileScopeSchema.nullable() }).strict();
+
 /** Authoritative public body for POST /v1/projects/:projectId/sessions. */
 export const SessionCreateInputSchema = z
   .object({
@@ -1018,10 +1139,11 @@ export const SessionCreateInputSchema = z
     sandbox_slug: z.string().min(1).optional(),
     initial_prompt: z.string().optional(),
     /**
-     * Harness context that rides beside `initial_prompt` and is delivered to
-     * the model as a synthetic (model-only) message part — e.g. the CLI's
-     * worker contract. The transcript keeps showing the caller's own words:
-     * every renderer already hides synthetic text parts.
+     * Harness context that rides beside `initial_prompt` — e.g. the CLI's
+     * worker contract. pi appends it to the first user message
+     * (kortixd `harness/pi/boot.ts`), so the transcript shows it after the
+     * caller's words. It is never a system prompt: an inline agent's
+     * instructions ride in `runtime_context` `kortix.agent.instructions`.
      */
     initial_context: z.string().min(1).max(SESSION_INITIAL_CONTEXT_MAX_CHARS).optional(),
     pending_prompt: PendingSessionPromptSchema.optional(),
@@ -1033,18 +1155,37 @@ export const SessionCreateInputSchema = z
     // rendered envelope (channel scaffolding, a coordinator's session
     // contract, a --with-file manifest) rather than the user's own words.
     title_source: z.string().optional(),
-    /** The session's `provider/model` pin. Wins over `opencode_model`. */
+    /** The session's `provider/model` pin. Wins over `model`. */
     model: z.string().min(1).optional(),
-    /** @deprecated The pre-W4 name of `model`. */
-    opencode_model: z.string().min(1).optional(),
     name: z.string().optional(),
     labels: SessionLabelsSchema.optional(),
     /**
      * The space (channel or the caller's own DM) the session belongs to.
-     * Read only while the project's `project_channels` flag is on; ignored
+     * Read only while the project's `chat` flag is on; ignored
      * otherwise. Absent: the parent session's space, else `#general`.
+     * `null` on a person's own create (no fork or parent): no space, as with
+     * the flag off; a session in no space is not a thread.
      */
-    space_id: z.string().uuid().optional(),
+    space_id: z.string().uuid().nullable().optional(),
+    /**
+     * The space (session group, product word "Space") a person's own
+     * top-level session is filed in. Read only while the project's
+     * `session_groups` flag is on. Absent: a fork keeps its source's space,
+     * anything else is in none. A session another session starts is never
+     * filed; it belongs to its parent's space. An unknown id: 404
+     * `group_not_found`.
+     */
+    group_id: z.string().uuid().nullable().optional(),
+    /**
+     * Which of the launcher's own files the session's agent sees
+     * ({@link FileScopeSchema}). Read only while the workspace's
+     * `path_access` flag is on; with it off, a list answers 400
+     * `file_scope_unavailable` and `null` changes nothing. Absent: the person's saved default for the
+     * session's agent (`GET …/agents/:agentName/file-scope`), else the whole
+     * folder. `null`: the whole folder, whatever the default says. `[]`: none.
+     * It applies only while the session is the person's own private session.
+     */
+    file_scope: FileScopeSchema.nullable().optional(),
     session_id: z
       .string()
       .regex(
@@ -1082,6 +1223,28 @@ export const SessionCreateInputSchema = z
     // means inject zero project secrets. Backend origin required — a non-backend
     // caller supplying it is rejected 403 (canOverride 'secrets').
     secrets: SessionSecretsAllowlistSchema.optional(),
+    /**
+     * Connectors (slugs) and project secrets (identifiers) My Kortix hands one
+     * colleague: an inline child that runs as My Kortix. Only a My Kortix
+     * session starting a colleague sends it. A person allows the exact list
+     * first; until then the create answers 409
+     * `COLLEAGUE_ACCESS_APPROVAL_REQUIRED` with the ask id, and no session exists.
+     */
+    colleague_access: z
+      .object({
+        connectors: z.array(z.string().min(1).max(128)).max(20).optional(),
+        secrets: z.array(z.string().min(1).max(128)).max(20).optional(),
+      })
+      .strict()
+      .optional(),
+    /**
+     * @deprecated The pre-W5 name of `model`. `kortix sessions new --model` in
+     * CLI v0.13.0–v0.14.19 sends `model` and `opencode_model` with the same
+     * value. This object is `.strict()`, so dropping the key (#11848) turned
+     * every such create into a 400. `model` wins; this is read only when
+     * `model` is absent.
+     */
+    opencode_model: z.string().min(1).optional(),
     // Deprecated camelCase compatibility accepted by the pre-contract route.
     // New SDK/API consumers use the snake_case fields above.
     baseRef: z.string().min(1).optional(),
@@ -1089,7 +1252,6 @@ export const SessionCreateInputSchema = z
     sandboxSlug: z.string().min(1).optional(),
     initialPrompt: z.string().optional(),
     initialContext: z.string().min(1).max(SESSION_INITIAL_CONTEXT_MAX_CHARS).optional(),
-    opencodeModel: z.string().min(1).optional(),
     sessionId: z
       .string()
       .regex(
@@ -1115,8 +1277,8 @@ export const SessionUpdateInputSchema = z.object({
 export type SessionUpdateInput = z.input<typeof SessionUpdateInputSchema>;
 
 /** A project session as serialized by `serializeSession`. */
-/** One conversation of a session's runtime, as the snapshot writer stores it
- *  (`apps/api/src/projects/opencode-session-snapshot.ts`). Times are epoch ms. */
+/** One conversation of a session's runtime, as the snapshot stores it
+ *  (`apps/api/src/projects/lib/runtime-session-snapshot.ts`). Times are epoch ms. */
 export const RuntimeSessionSnapshotSchema = z.object({
   id: z.string(),
   fork_source_id: z.string().optional(),
@@ -1147,6 +1309,8 @@ export const SessionWorkingSchema = z.object({
 export type SessionWorking = z.infer<typeof SessionWorkingSchema>;
 
 export const ProjectSessionSchema = z.object({
+  /** The workspace id: the same value as `project_id`. Optional: older servers omit it. */
+  workspace_id: z.string().optional(),
   /** Durable conversation selection, falling back to the creation pin before a log exists. */
   model: z.string().nullable().optional(),
   /** Work activity, independent of the computer lifecycle status. Older servers may omit it. */
@@ -1157,6 +1321,13 @@ export const ProjectSessionSchema = z.object({
    * older servers omit them.
    */
   board_state: SessionBoardStateSchema.optional(),
+  /**
+   * Is the work done: `running` (a live turn, or waiting for its person),
+   * `completed`, `failed`, `stopped` or `idle`. Read this to wait for a
+   * session. `status` is the stored row lifecycle and `runtime_status` the
+   * computer; neither says the work is done. Older servers omit it.
+   */
+  work_state: SessionWorkStateSchema.optional(),
   /** What the session waits for from its person: `question`, `approval`, or null. */
   attention: SessionAttentionSchema.optional(),
   /** The newest turn start, turn end or accepted prompt (ISO), or null. */
@@ -1174,26 +1345,23 @@ export const ProjectSessionSchema = z.object({
   project_id: z.string(),
   branch_name: z.string(),
   base_ref: z.string(),
-  sandbox_provider: SandboxProviderSchema,
+  sandbox_provider: StoredSandboxProviderSchema,
   sandbox_id: z.string().nullable(),
   sandbox_url: z.string().nullable(),
-  /** The session's root conversation in its runtime (OpenCode or pi). */
+  /** The session's root conversation in its runtime. */
   runtime_session_id: z.string().nullable(),
-  /** @deprecated The pre-W4 name of `runtime_session_id`. Same value. */
-  opencode_session_id: z.string().nullable(),
   /** Resolved display name: the user-set override, else the auto title. */
   name: z.string().nullable(),
   /** The user-set override alone, so clients can tell it apart from the auto title. */
   custom_name: z.string().nullable(),
   labels: z.array(z.string()),
   agent_name: z.string(),
+  /** The stored row lifecycle (`running` from start until the computer stops), not whether the work is done: read `work_state`. */
   status: SessionStatusSchema,
   error: z.string().nullable(),
   metadata: JsonObjectSchema,
   /** The runtime's conversation tree snapshot; `[]` for a caller who cannot open the session. */
   runtime_sessions: z.array(RuntimeSessionSnapshotSchema),
-  /** @deprecated The pre-W4 name of `runtime_sessions`. Same value. */
-  opencode_sessions: z.array(RuntimeSessionSnapshotSchema),
   created_by: z.string().nullable(),
   owner_email: z.string().nullable(),
   owner_name: z.string().nullable().optional(),
@@ -1208,7 +1376,7 @@ export const ProjectSessionSchema = z.object({
   space_id: z.string().uuid().nullable(),
   /** The session group it is filed in (`session_groups`); null for a session in no group. */
   group_id: z.string().uuid().nullable(),
-  /** The first 500 characters of the first prompt; stored for sessions created while `project_channels` is on, else null. */
+  /** The first 500 characters of the first prompt; stored for sessions created while `chat` is on, else null. */
   first_prompt: z.string().nullable(),
   /** Who started the run this session belongs to (a child carries its parent's). Derived, never client-set. */
   initiator: z
@@ -1225,6 +1393,8 @@ export const ProjectSessionSchema = z.object({
    * every other read.
    */
   reply_count: z.number().int().nullable(),
+  /** A space's thread list: the agent of a child session (a router's hidden worker) working now, else null. Absent elsewhere. */
+  active_child_agent: z.string().nullable().optional(),
   /** List with `parent=root` only: the session's non-deleted children. */
   child_count: z.number().int().optional(),
   /** List with `parent=root&q=` only: the session matched itself, or only a child matched. */
@@ -1240,6 +1410,7 @@ export const ProjectSessionSchema = z.object({
   /** May publish one assistant response through a public link: a human owner or project manager who can read it. Single-session reads only. */
   can_publish_response: z.boolean().optional(),
   can_access: z.boolean().optional(),
+  /** The computer's state. `active` while the box runs, which outlives a finished turn by up to ~10 min. */
   runtime_status: z
     .enum(['provisioning', 'active', 'stopped', 'error', 'archived'])
     .nullable()
@@ -1269,45 +1440,77 @@ export const SessionDeleteResultSchema = z.object({
 });
 export type SessionDeleteResult = z.infer<typeof SessionDeleteResultSchema>;
 
-export const WarmProjectSessionWorkspaceRefreshSchema = z.object({
-  status: z.enum(['skipped', 'unchanged', 'updated', 'failed']),
-  before_sha: z.string().nullable().optional(),
-  after_sha: z.string().nullable().optional(),
-  error: z.string().optional(),
-});
-export type WarmProjectSessionWorkspaceRefresh = z.infer<
-  typeof WarmProjectSessionWorkspaceRefreshSchema
->;
 
-export const WarmProjectSessionResultSchema = z.object({
-  session: ProjectSessionSchema,
-  reused: z.boolean(),
-  workspace_refresh: WarmProjectSessionWorkspaceRefreshSchema,
-});
-export type WarmProjectSessionResult = z.infer<typeof WarmProjectSessionResultSchema>;
-
-export const ClaimWarmProjectSessionInputSchema = z
-  .object({
-    session_id: z
-      .string()
-      .regex(
-        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
-        'session_id must be an RFC 4122 v4 UUID',
-      ),
-    agent_name: z.string().min(1).optional(),
-    sandbox_slug: z.string().min(1).optional(),
-    pending_prompt: PendingSessionPromptSchema.optional(),
-  })
-  .strict();
-export type ClaimWarmProjectSessionInput = z.infer<typeof ClaimWarmProjectSessionInputSchema>;
 
 /**
  * A project space: a channel (product word "Channel") or the caller's DM with
- * one agent. `/projects/:id/spaces`, behind the `project_channels` flag.
+ * one agent. `/projects/:id/spaces`, behind the `chat` flag.
  */
 export const SPACE_KINDS = ['channel', 'dm'] as const;
 /** Who sees a channel: every project member (`public`) or only its members (`private`). */
 export const SPACE_VISIBILITIES = ['public', 'private'] as const;
+/**
+ * What a stored space tab shows. Chat is not a kind: it is always the first
+ * tab and is never stored. `threads` and `memory` were kinds before
+ * 2026-11-04; a stored row with one is dropped on read (no migration).
+ */
+export const SPACE_TAB_KINDS = ['file', 'folder', 'artifact', 'app', 'link'] as const;
+/** At most this many stored tabs per space (Chat not counted). */
+export const SPACE_TABS_MAX = 20;
+export const SPACE_TAB_TITLE_MAX = 60;
+
+/**
+ * One stored tab of a space, after Chat. `ref` (required): a Drive file path
+ * (`file`, any file: an `.html` page renders as the page), a Drive folder
+ * path (`folder`), an artifact id (`artifact`), an App slug (`app`) or an
+ * https URL (`link`). `embeddable`: `link` only, set by the server on every
+ * write (it fetches the URL once); a value sent in a request is ignored.
+ */
+export const SpaceTabSchema = z
+  .object({
+    /** Stable: the client's `?tab=` key. 1–64 of `A-Za-z0-9_-`. */
+    id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    title: z.string().trim().min(1).max(SPACE_TAB_TITLE_MAX),
+    kind: z.enum(SPACE_TAB_KINDS),
+    ref: z.string().trim().min(1).max(2_048),
+    /**
+     * A `link` tab: the page lets the web app frame it (no `X-Frame-Options`
+     * DENY/SAMEORIGIN, a `frame-ancestors` that allows it) and the server
+     * reached it. False: the tab shows a link card instead of a frame.
+     */
+    embeddable: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((tab, ctx) => {
+    if (tab.kind === 'link' && !/^https:\/\/[^\s]+$/i.test(tab.ref)) {
+      ctx.addIssue({ code: 'custom', path: ['ref'], message: 'A link tab needs an https URL.' });
+    }
+    if ((tab.kind === 'file' || tab.kind === 'folder') && !tab.ref.startsWith('/')) {
+      ctx.addIssue({ code: 'custom', path: ['ref'], message: `A ${tab.kind} tab needs a Drive path that starts with "/".` });
+    }
+  });
+export type SpaceTab = z.infer<typeof SpaceTabSchema>;
+
+/**
+ * `PUT /projects/:id/spaces/:spaceId/tabs`: the whole ordered list, replacing
+ * the stored one (add, remove, rename and reorder in one call). Ids are unique.
+ */
+export const SpaceTabsInputSchema = z
+  .object({
+    tabs: z
+      .array(SpaceTabSchema)
+      .max(SPACE_TABS_MAX)
+      .superRefine((tabs, ctx) => {
+        const seen = new Set<string>();
+        tabs.forEach((tab, index) => {
+          if (seen.has(tab.id)) ctx.addIssue({ code: 'custom', path: [index, 'id'], message: `Tab id "${tab.id}" is in the list twice.` });
+          seen.add(tab.id);
+        });
+      }),
+  })
+  .strict();
+export type SpaceTabsInput = z.infer<typeof SpaceTabsInputSchema>;
+
 export const SpaceSchema = z
   .object({
     space_id: z.string(),
@@ -1324,9 +1527,9 @@ export const SpaceSchema = z
     /** The caller may rename, describe, archive and unarchive it: the channel's creator or a project manager. False for a DM. */
     can_edit: z.boolean(),
     /**
-     * The channel's agents, in order: the first is the channel's default for a
-     * new thread. Empty: no agent list, a new thread starts on the project's
-     * default. Always empty for a DM.
+     * @deprecated A channel has no agents (2026-11-28): any agent can be called
+     * from it. Always `[]`; kept for released clients. Removed with the
+     * `project_spaces.agents` column.
      */
     agents: z.array(z.string()),
     /**
@@ -1341,6 +1544,8 @@ export const SpaceSchema = z
      * always `public`.
      */
     visibility: z.enum(SPACE_VISIBILITIES),
+    /** The tabs after Chat, in order. Chat is always first and never listed. */
+    tabs: z.array(SpaceTabSchema),
   })
   .strict();
 export type Space = z.infer<typeof SpaceSchema>;
@@ -1390,7 +1595,34 @@ export const SpaceMembersAddInputSchema = z
   .strict();
 export type SpaceMembersAddInput = z.infer<typeof SpaceMembersAddInputSchema>;
 
-/** At most this many agents in one channel's agent list. */
+/**
+ * One line of a channel's activity, drawn in its timeline between messages.
+ * - `member_joined`: a person joined (they added themself).
+ * - `member_added`: `actor` added a person.
+ * - `agent_added` / `agent_removed`: legacy, `actor` changed the channel's agents before channels dropped agents (2026-11-28). No new ones.
+ */
+export const SpaceActivitySchema = z
+  .object({
+    /** Stable across reads: `member:<user_id>` or the agent change's id. */
+    id: z.string(),
+    kind: z.enum(['member_joined', 'member_added', 'agent_added', 'agent_removed']),
+    /** Who it is about. A person: `id` is their user id, `name` their display name. An agent: `id` and `name` are its name in kortix.yaml. */
+    subject: z.object({ kind: z.enum(['person', 'agent']), id: z.string(), name: z.string() }).strict(),
+    /** Who did it; null for a join and when it is not known. */
+    actor: z.object({ user_id: z.string(), name: z.string() }).strict().nullable(),
+    at: z.string(),
+  })
+  .strict();
+export type SpaceActivity = z.infer<typeof SpaceActivitySchema>;
+
+/** `GET /projects/:id/spaces/:spaceId/activity`: newest first, at most {@link SPACE_ACTIVITY_LIMIT}. */
+export const SpaceActivityListSchema = z.object({ activity: z.array(SpaceActivitySchema) }).strict();
+export type SpaceActivityList = z.infer<typeof SpaceActivityListSchema>;
+
+/** At most this many lines in one activity read. */
+export const SPACE_ACTIVITY_LIMIT = 200;
+
+/** @deprecated At most this many names in the ignored `agents` of a space update (see {@link SpaceUpdateInputSchema}). */
 export const SPACE_AGENTS_MAX = 50;
 
 /**
@@ -1485,8 +1717,8 @@ export const SpaceUpdateInputSchema = z
     /** `true` archives the channel; `false` unarchives it. */
     archived: z.boolean().optional(),
     /**
-     * Replaces the channel's agent list, in order: the first is the default.
-     * Every name must be an agent of the project, each once. `[]` clears it.
+     * @deprecated A channel has no agents (2026-11-28). Accepted for released
+     * clients and ignored: nothing is stored or returned.
      */
     agents: z.array(z.string().trim().min(1).max(200)).max(SPACE_AGENTS_MAX).optional(),
     /**
@@ -1501,6 +1733,41 @@ export type SpaceUpdateInput = z.infer<typeof SpaceUpdateInputSchema>;
 
 export const SpaceDmInputSchema = z.object({ agent_name: z.string().trim().min(1).max(200) }).strict();
 export type SpaceDmInput = z.infer<typeof SpaceDmInputSchema>;
+
+/**
+ * An agent directory entry (flag `channels`): an agent of the workspace a
+ * person can message. An entry is an agent from kortix.yaml, not a new record. `chat_space_id` is the
+ * caller's own chat with it (their DM space), null until they first open it
+ * (`POST /spaces/dm`).
+ */
+export const AgentDirectoryEntrySchema = z
+  .object({
+    /** The agent name in kortix.yaml. */
+    name: z.string(),
+    /** The name a person reads. My Kortix for the built-in agent, else the agent name. */
+    display_name: z.string(),
+    /** The agent's model (`provider/model`), or null for the project default. */
+    model: z.string().nullable(),
+    /** `active`: it answers. `paused`: messages reach it, but no schedule or event starts it. `off`: kortix.yaml disables it or its block has an error. */
+    status: z.enum(['active', 'paused', 'off']),
+    /** The project's `default_agent`. */
+    is_default: z.boolean(),
+    /** My Kortix, the built-in agent. */
+    builtin: z.boolean(),
+    chat_space_id: z.string().nullable(),
+  })
+  .strict();
+export type AgentDirectoryEntry = z.infer<typeof AgentDirectoryEntrySchema>;
+
+export const AgentDirectorySchema = z.object({ agents: z.array(AgentDirectoryEntrySchema) }).strict();
+
+export const AgentPauseInputSchema = z.object({ paused: z.boolean() }).strict();
+export type AgentPauseInput = z.infer<typeof AgentPauseInputSchema>;
+
+/** The agent after a pause or resume, and how many of its running tasks the pause stopped (0 on resume). */
+export const AgentPauseResultSchema = z.object({ agent: AgentDirectoryEntrySchema, stopped_sessions: z.number().int().nonnegative() }).strict();
+export type AgentPauseResult = z.infer<typeof AgentPauseResultSchema>;
+export type AgentDirectory = z.infer<typeof AgentDirectorySchema>;
 
 /** A link pinned to a channel: `/projects/:id/spaces/:spaceId/links`. */
 export const SpaceLinkSchema = z
@@ -1564,24 +1831,100 @@ export const SpaceLinkCreateInputSchema = z
 export type SpaceLinkCreateInput = z.infer<typeof SpaceLinkCreateInputSchema>;
 
 /**
- * A session group: a named folder of the project's sessions in the sidebar
- * (`/projects/:id/session-groups`, behind the `session_groups` flag). Every
- * project member sees the same groups in the same order. A session is in at
- * most one group (`ProjectSession.group_id`).
+ * A session group (product word "Space"): a named folder of the project's
+ * sessions (`/projects/:id/session-groups`, behind the `session_groups` flag).
+ * Every project member sees the same groups in the same order. A session is
+ * in at most one group (`ProjectSession.group_id`). Every session of a group
+ * is told the group's name, description and instructions at turn start,
+ * mounts the group's Files folder, and reads and writes the group's memory
+ * (memory layer key = `group_id`, folder `/Spaces/<group_id>/Memory`).
  */
 export const SESSION_GROUP_NAME_MAX = 80;
+/** The longest group description. */
+export const SESSION_GROUP_DESCRIPTION_MAX = 2000;
+/** The longest group instructions: what every session of the group must follow there. */
+export const SESSION_GROUP_INSTRUCTIONS_MAX = 8000;
+/** Who sees a group: its creator and members (`private`, the default) or the whole project. */
+export const SESSION_GROUP_VISIBILITIES = ['private', 'project'] as const;
+/** The most people one group is shared with by name. */
+export const SESSION_GROUP_MEMBERS_MAX = 200;
 /** The most groups one project may have. */
 export const SESSION_GROUPS_MAX = 50;
+
+/**
+ * A space's icon: an emoji XOR a glyph from the project glyph catalogue
+ * (`@kortix/shared` `PROJECT_GLYPH_GROUPS`, a preset colour or `#rrggbb`).
+ * The API refuses anything else with 400 `invalid_icon`.
+ */
+export const SessionGroupIconSchema = z.union([
+  z.object({ emoji: z.string().min(1).max(64) }).strict(),
+  z.object({ glyph: z.object({ name: z.string().min(1).max(64), color: z.string().min(1).max(16) }).strict() }).strict(),
+]);
+export type SessionGroupIcon = z.infer<typeof SessionGroupIconSchema>;
+
+/** One person who sees a private group: its creator or a member, with their profile. */
+export const SessionGroupPersonSchema = z
+  .object({
+    user_id: z.string(),
+    /** The profile's display name; null when they set none. */
+    name: z.string().nullable(),
+    email: z.string().nullable(),
+    avatar_url: z.string().nullable(),
+    /** The group's creator. */
+    is_creator: z.boolean(),
+    /** Their role in the workspace; null when they are no longer in it. */
+    workspace_role: z.enum(['owner', 'admin', 'member']).nullable(),
+    /** When they were added to the group; null for its creator. */
+    added_at: z.string().nullable(),
+  })
+  .strict();
+export type SessionGroupPerson = z.infer<typeof SessionGroupPersonSchema>;
 
 export const SessionGroupSchema = z
   .object({
     group_id: z.string(),
     name: z.string(),
+    /** What the group is for; null when none was given. */
+    description: z.string().nullable(),
+    /**
+     * What every session of the group must follow while it works there, in
+     * its members' words (at most `SESSION_GROUP_INSTRUCTIONS_MAX`); null when
+     * none were given. Each session reads them at turn start, below its
+     * system and safety instructions.
+     */
+    instructions: z.string().nullable(),
+    /**
+     * Kortix files durable facts (decisions, people, workstreams, playbooks)
+     * from the group's idle sessions into its memory on its own. On by
+     * default; only whoever manages the group turns it off.
+     */
+    memory_auto_update: z.boolean(),
+    /** When an update last wrote a page into the group's memory; null before the first. */
+    memory_updated_at: z.string().nullable(),
+    /** The group's icon. Null on a group created before icons: clients draw `suggestSpaceIcon(name)`. */
+    icon: SessionGroupIconSchema.nullable(),
+    /**
+     * `private`: its creator and `member_ids` see it and every session in it.
+     * `project`: everyone in the project does. New groups are `private`.
+     */
+    visibility: z.enum(SESSION_GROUP_VISIBILITIES),
+    /** The people a `private` group is shared with (its creator not listed). */
+    member_ids: z.array(z.string()),
+    /** Its creator, then `member_ids`, each with a profile: every viewer of the group can read it. */
+    people: z.array(SessionGroupPersonSchema),
+    /** The tabs after Sessions, in order: a channel's tab shape (`SpaceTabSchema`). */
+    tabs: z.array(SpaceTabSchema),
+    /** The caller may change its sharing and delete it: its creator, or an owner or admin under account session oversight. */
+    can_manage: z.boolean(),
     /** 0-based place in the project's order; the list is sorted by it. */
     position: z.number().int().nonnegative(),
     created_by: z.string().nullable(),
     created_at: z.string(),
     updated_at: z.string(),
+    /** List only: the group's top-level sessions the caller can open (soft-deleted ones excluded). */
+    session_count: z.number().int().nonnegative().optional(),
+    /** List only: when the newest of those sessions last changed; null with none. */
+    last_activity_at: z.string().nullable().optional(),
   })
   .strict();
 export type SessionGroup = z.infer<typeof SessionGroupSchema>;
@@ -1590,13 +1933,60 @@ export const SessionGroupListSchema = z.object({ groups: z.array(SessionGroupSch
 export type SessionGroupList = z.infer<typeof SessionGroupListSchema>;
 
 const SessionGroupNameSchema = z.string().trim().min(1).max(SESSION_GROUP_NAME_MAX);
+/** Trimmed; empty or null clears it. */
+const SessionGroupDescriptionSchema = z.string().trim().max(SESSION_GROUP_DESCRIPTION_MAX).nullable();
+/** Trimmed; empty or null clears them. */
+const SessionGroupInstructionsSchema = z.string().trim().max(SESSION_GROUP_INSTRUCTIONS_MAX).nullable();
 
-/** A new group goes last in the order. A name another group of the project has (any case) is refused. */
-export const SessionGroupCreateInputSchema = z.object({ name: SessionGroupNameSchema }).strict();
+/**
+ * A new group goes last in the order. A name another group of the project has (any case) is refused.
+ * Without `icon`, the group gets the icon `suggestSpaceIcon(name)` gives.
+ */
+export const SessionGroupCreateInputSchema = z
+  .object({
+    name: SessionGroupNameSchema,
+    description: SessionGroupDescriptionSchema.optional(),
+    instructions: SessionGroupInstructionsSchema.optional(),
+    icon: SessionGroupIconSchema.optional(),
+  })
+  .strict();
 export type SessionGroupCreateInput = z.infer<typeof SessionGroupCreateInputSchema>;
 
-export const SessionGroupUpdateInputSchema = z.object({ name: SessionGroupNameSchema }).strict();
+/** Rename a group, change its description, its instructions, its icon, or any of them. `icon: null` takes the icon off. */
+export const SessionGroupUpdateInputSchema = z
+  .object({
+    name: SessionGroupNameSchema.optional(),
+    description: SessionGroupDescriptionSchema.optional(),
+    instructions: SessionGroupInstructionsSchema.optional(),
+    /** Turn automatic memory updates on or off. Whoever manages the group only. */
+    memory_auto_update: z.boolean().optional(),
+    icon: SessionGroupIconSchema.nullable().optional(),
+  })
+  .strict()
+  .refine(
+    (input) =>
+      input.name !== undefined ||
+      input.description !== undefined ||
+      input.instructions !== undefined ||
+      input.memory_auto_update !== undefined ||
+      input.icon !== undefined,
+    'Give name, description, instructions, memory_auto_update, icon, or any of them',
+  );
 export type SessionGroupUpdateInput = z.infer<typeof SessionGroupUpdateInputSchema>;
+
+/**
+ * `POST …/session-groups/:id/memory/update`: what one memory update did.
+ * `sessions` = the sessions whose new messages it read (their sync mark moved);
+ * `updated_pages` = the pages it created or changed.
+ */
+export const SessionGroupMemoryUpdateResultSchema = z
+  .object({
+    updated_pages: z.number().int().nonnegative(),
+    sessions: z.number().int().nonnegative(),
+    memory_updated_at: z.string().nullable(),
+  })
+  .strict();
+export type SessionGroupMemoryUpdateResult = z.infer<typeof SessionGroupMemoryUpdateResultSchema>;
 
 /** The project's groups in their new order: every group id, each once. */
 export const SessionGroupOrderInputSchema = z
@@ -1610,6 +2000,25 @@ export const SessionGroupOrderInputSchema = z
 export type SessionGroupOrderInput = z.infer<typeof SessionGroupOrderInputSchema>;
 
 /** File a session into a group of its project, or take it out of its group (`null`). */
+/**
+ * `PUT /projects/:id/session-groups/:groupId/sharing`: who sees the group,
+ * replacing what was there. `private` with no `member_ids` is "Only me";
+ * `private` with ids is "Specific people"; `project` is "Everyone in this
+ * workspace" (ids are then ignored and cleared). Its creator and owners or
+ * admins under account session oversight only (`can_manage`).
+ */
+export const SessionGroupSharingInputSchema = z
+  .object({
+    visibility: z.enum(SESSION_GROUP_VISIBILITIES),
+    member_ids: z
+      .array(z.string().uuid())
+      .max(SESSION_GROUP_MEMBERS_MAX)
+      .refine((ids) => new Set(ids).size === ids.length, 'member_ids must name each person once')
+      .default([]),
+  })
+  .strict();
+export type SessionGroupSharingInput = z.infer<typeof SessionGroupSharingInputSchema>;
+
 export const SessionGroupAssignInputSchema = z.object({ group_id: z.string().uuid().nullable() }).strict();
 export type SessionGroupAssignInput = z.infer<typeof SessionGroupAssignInputSchema>;
 
@@ -1634,7 +2043,7 @@ export const ProjectSessionSandboxSchema = z.object({
   session_id: z.string(),
   project_id: z.string(),
   account_id: z.string(),
-  provider: SandboxProviderSchema,
+  provider: StoredSandboxProviderSchema,
   external_id: z.string().nullable(),
   base_url: z.string().nullable(),
   status: SessionSandboxStatusSchema,
@@ -1694,7 +2103,7 @@ export const SessionStartFailureSchema = z
       // (host, header), or a policy the boundary cannot enforce. Never retryable.
       'invalid-secret-boundary-policy',
       // The PROJECT's custom sandbox image is over the provider's snapshot
-      // ceiling (Daytona caps at 10 GB). Permanent until the image is slimmed,
+      // ceiling. Permanent until the image is slimmed,
       // so never retryable.
       'snapshot-too-large',
       // Kortix Drive: the session's drives did not mount (storage down, or a
@@ -1776,6 +2185,43 @@ export const SessionStartObservationSchema = z
   .strict();
 export type SessionStartObservation = z.infer<typeof SessionStartObservationSchema>;
 
+/**
+ * Where a provisioning session is in getting its sandbox image. A session
+ * waits on its image only in the states below, and each one says so, so a
+ * client never shows a long bare "provisioning".
+ *
+ * - `resolving`: the server is choosing the image (seconds).
+ * - `serving_last_ready`: the wanted image is not ready; the session boots the
+ *   last ready image of its template (`image`) and the new one builds behind it.
+ * - `waiting_for_build`: no image of this template was ever ready; the session
+ *   waits for a build another request started.
+ * - `building`: no image of this template was ever ready; this request builds it.
+ * - `copying_to_region`: the image is ready and being copied to the session's region.
+ * - `waiting_for_provider`: the provider refused the create while it finishes
+ *   the image (building or replicating); the server retries.
+ */
+export const SESSION_START_IMAGE_STATES = [
+  'resolving',
+  'serving_last_ready',
+  'waiting_for_build',
+  'building',
+  'copying_to_region',
+  'waiting_for_provider',
+] as const;
+export const SessionStartImageStateSchema = z.enum(SESSION_START_IMAGE_STATES);
+export type SessionStartImageState = z.infer<typeof SessionStartImageStateSchema>;
+
+export const SessionStartImageStepSchema = z
+  .object({
+    state: SessionStartImageStateSchema,
+    /** The image this step is about, when known (a provider snapshot name). */
+    image: z.string().nullable(),
+    /** When this step began. */
+    since: z.string(),
+  })
+  .strict();
+export type SessionStartImageStep = z.infer<typeof SessionStartImageStepSchema>;
+
 export const SessionStartBootSchema = z
   .object({
     phase: SessionStartBootPhaseSchema,
@@ -1783,6 +2229,12 @@ export const SessionStartBootSchema = z
     since: z.string().nullable(),
     /** Is a provider operation running for this session right now? */
     actively_starting: z.boolean(),
+    /**
+     * The image step. Present only while `phase` is `provisioning`: null
+     * until provisioning reaches the image, then the step it waits on.
+     * Absent in every other phase, and from an API older than this field.
+     */
+    image: SessionStartImageStepSchema.nullable().optional(),
   })
   .strict();
 export type SessionStartBoot = z.infer<typeof SessionStartBootSchema>;
@@ -1801,15 +2253,13 @@ export const SessionStartResultSchema = z.object({
   /** Serialized session_sandboxes row, or null while none is usable. */
   sandbox: ProjectSessionSandboxSchema.nullable(),
   /** Canonical runtime root pin, resolved server-side once the box is up. */
-  runtime_session_id: z.string().nullable().optional(),
-  /** @deprecated The pre-W4 name of `runtime_session_id`. Same value. */
-  opencode_session_id: z.string().nullable(),
+  runtime_session_id: z.string().nullable(),
   /** Stable terminal failure. Raw provider text remains in sandbox metadata. */
   failure: SessionStartFailureSchema.nullable().optional(),
-  /** Server-selected OpenCode REST transport. */
+  /** Server-selected runtime REST transport. */
   runtime_transport: z.literal('rest').optional(),
   /**
-   * Relative proxy path for this session's OpenCode runtime (port 8000),
+   * Relative proxy path for this session's runtime (the daemon, port 8000),
    * composed by the client against its configured backend URL. The server owns
    * the proxy scheme; absent until the box has an external_id.
    */
@@ -1879,10 +2329,11 @@ export const TriggerFilterValueSchema = z.union([z.string(), TriggerFilterCondit
 export type TriggerFilterValue = z.infer<typeof TriggerFilterValueSchema>;
 
 export const TriggerSchema = z.object({
+  session_readers: z.object({ humans: z.enum(['none', 'members']), agents: z.array(z.string()) }).optional(),
   slug: z.string(),
   path: z.string(),
   name: z.string(),
-  type: z.enum(['cron', 'webhook', 'monitor', 'event', 'app', 'change_request']),
+  type: z.enum(['cron', 'webhook', 'monitor', 'event', 'app', 'change_request', 'log']),
   agent: z.string(),
   /** Wire-form model (`provider/model`) or null for "Default". */
   model: z.string().nullable(),
@@ -1897,10 +2348,18 @@ export const TriggerSchema = z.object({
   mode: z.enum(['poll', 'stream']).nullable(),
   /** For mode=poll only — the poll period, in whole seconds. */
   interval_seconds: z.number().nullable(),
-  /** For type=monitor only — the silence watchdog, in whole seconds. */
+  /** For type=app only — the silence alert (`expect_event_within`), in whole seconds. Null otherwise. */
   expect_event_within_seconds: z.number().nullable(),
+  /** For type=app only — when its App last posted to it (a deduplicated post and a heartbeat count). */
+  last_event_at: z.string().nullable().optional(),
+  /** Set while the App has been silent past `expect_event_within`: when the silence alert started. */
+  silent_since: z.string().nullable().optional(),
+  /** Set while the always-on App it names is down past its restart budget: when that alert started. */
+  crashed_since: z.string().nullable().optional(),
   /** For type=app only — the slug of the App whose emitted events fire the trigger. */
   app: z.string().nullable().optional(),
+  /** For type=log only: the events of the workspace event log that fire it (globs, `*` matches any characters). */
+  log: z.object({ types: z.array(z.string()), source: z.string().nullable(), subject: z.string().nullable() }).nullable().optional(),
   /** A fire calls this App (method path) instead of running an agent. Null: an agent run. */
   target: z.object({ app: z.string(), path: z.string(), method: z.enum(['POST', 'GET']), payload: z.record(z.string(), z.unknown()).optional() }).nullable().optional(),
   /** For type=cron with `every` — the fixed period in whole seconds; null otherwise. */
@@ -1951,6 +2410,7 @@ export const TriggerSchema = z.object({
    * Runs the trigger may start in any 60 minutes. Null when unset: the default,
    * 60, applies. A fire past it is a skipped run with reason `throttled: …`.
    */
+  hard_run_caps: z.boolean().optional(),
   max_runs_per_hour: z.number().int().nullable().optional(),
   /** Runs the trigger may start in a UTC day. Null when unset: no daily cap. */
   max_runs_per_day: z.number().int().nullable().optional(),
@@ -1963,17 +2423,20 @@ export const TriggerSchema = z.object({
   auto_paused_at: z.string().nullable().optional(),
   /** Why it paused, e.g. `auto-paused: ran at max_runs_per_hour 60 for 2 hours in a row`. */
   auto_paused_reason: z.string().nullable().optional(),
+  // A pause that ends by itself once the account can run the trigger (trigger-setup-pause.ts).
+  auto_paused_code: z.enum(['billing', 'no_usable_model']).nullable().optional(),
   /**
-   * Fresh session mode only (KRTX-1721): `skip` holds a fire while the
-   * trigger's previous run is still active. Null when unset: `skip` for a
-   * cron trigger, `allow` otherwise. Absent on older servers.
+   * (KRTX-1721) `skip` holds a fire while the trigger's previous run is still
+   * active; in reuse, pinned and keyed mode, while its previous prompt still
+   * waits in the session queue. Null when unset: `skip` for a cron trigger,
+   * `allow` otherwise. Absent on older servers.
    */
   overlap: z.enum(['skip', 'allow']).nullable().optional(),
   /** Account-local policy for sessions this trigger creates. */
   session_access: TriggerSessionAccessSchema,
   /**
    * The channel or DM its runs post to as threads; null = none (`#general`).
-   * Present only while the project's `project_channels` flag is on.
+   * Present only while the project's `chat` flag is on.
    */
   space_id: z.string().nullable().optional(),
   last_fired_at: z.string().nullable(),
@@ -1997,9 +2460,51 @@ export const TriggerListSchema = z.object({
   triggers_paused: z.boolean(),
   /** The account's Pause all triggers: true stops every project's triggers. Older servers omit it. */
   account_automations_paused: z.boolean().optional(),
+  /** A new webhook trigger's address is `<webhook_base_url>/<slug>`, built from the server's public URL. */
+  webhook_base_url: z.string().optional(),
   errors: z.array(z.object({ slug: z.string(), path: z.string(), error: z.string() })),
 });
 export type TriggerList = z.infer<typeof TriggerListSchema>;
+
+/**
+ * Whether a schedule fires on its own right now, and what the caller may do
+ * about it. Two switches stop every automatic fire: the account's Pause all
+ * triggers (`account_paused`, lifted with `account.write`) and the project's
+ * own pause (`project_paused`, lifted with `project.trigger.update`). Clients
+ * name both "this workspace". A schedule a person exempted ("Run just this
+ * one") fires through both.
+ *
+ * The `can_*` fields are the caller's: an agent's session credential reads
+ * false for each, since only a person resumes or exempts.
+ *
+ * Returned as `scheduling` by `POST …/sessions/{sid}/reminders`,
+ * `POST …/triggers/runtime`, their single-row `GET` and their `PATCH`.
+ */
+export const SchedulingStateSchema = z.object({
+  /** True when this trigger will NOT fire on its own: a switch is on and it is not exempt. */
+  paused: z.boolean(),
+  /** The account's Pause all triggers is on. */
+  account_paused: z.boolean(),
+  /** The project's own pause (the Triggers page switch) is on. */
+  project_paused: z.boolean(),
+  /** A person let this trigger run while paused (`pause_exempt`). Kept until it is removed or a pause is turned on again. */
+  exempt: z.boolean(),
+  /** The caller may turn the account switch off (`account.write`). */
+  can_resume_account: z.boolean(),
+  /** The caller may turn the project switch off (`project.trigger.update`). */
+  can_resume_project: z.boolean(),
+  /** The caller may set `pause_exempt` on this trigger: a person with the right for each switch that is on; schedules only. */
+  can_exempt: z.boolean(),
+});
+export type SchedulingState = z.infer<typeof SchedulingStateSchema>;
+
+/**
+ * `GET /v1/workspaces/{workspaceId}/triggers/scheduling-state`: the same
+ * state for the workspace, with no trigger (`paused` = either switch is on;
+ * `can_exempt` = the caller holds the right for each switch that is on).
+ */
+export const WorkspaceSchedulingStateSchema = SchedulingStateSchema.omit({ exempt: true });
+export type WorkspaceSchedulingState = z.infer<typeof WorkspaceSchedulingStateSchema>;
 
 /**
  * One run of a trigger (KRTX-1743): one fire from any source, its outcome, and
@@ -2010,7 +2515,7 @@ export type TriggerList = z.infer<typeof TriggerListSchema>;
 export const TriggerRunSchema = z.object({
   run_id: z.string(),
   slug: z.string(),
-  source: z.enum(['cron', 'webhook', 'manual', 'monitor', 'reminder', 'event', 'app', 'change_request']),
+  source: z.enum(['cron', 'webhook', 'manual', 'monitor', 'reminder', 'event', 'app', 'change_request', 'log']),
   /** The fire's outcome. `fired` = a session was started or prompted. */
   status: z.enum(['queued', 'running', 'fired', 'failed', 'skipped', 'rejected']),
   /** The agent turn's outcome; null when the run started no turn. */
@@ -2023,6 +2528,8 @@ export const TriggerRunSchema = z.object({
   command_id: z.string().nullable(),
   /** The run this one replayed, or null. */
   replay_of: z.string().nullable(),
+  /** The workspace event this run reacted to (null for a run from before the event log). */
+  event_id: z.string().nullable().optional(),
   /** False for a webhook delivery refused before its signature verified. */
   payload_verified: z.boolean(),
   payload: z.record(z.string(), z.unknown()),
@@ -2042,6 +2549,11 @@ export const TriggerRunListSchema = z.object({
   runs: z.array(TriggerRunSchema),
   /** Pass as `cursor` for the next page; null on the last page. A page can hold fewer than `limit` runs. */
   next_cursor: z.string().nullable(),
+  /**
+   * Runs this page read and left out because their session is not one the
+   * caller may open. An empty `runs` with `hidden_count > 0` means runs exist.
+   */
+  hidden_count: z.number().int().optional(),
 });
 export type TriggerRunList = z.infer<typeof TriggerRunListSchema>;
 
@@ -2073,91 +2585,10 @@ export const TriggerReplayRequestSchema = z.object({
 });
 export type TriggerReplayRequest = z.infer<typeof TriggerReplayRequestSchema>;
 
-// ─── Session reads: transcript, turn, prompt queue, snapshot ────────────────
+// ─── Session reads: turn, prompt queue, snapshot ────────────────────────────
 // The wire shapes of the routes a session view reads on every open. apps/api
 // builds them through these types; the SDK's own interfaces are checked
 // against them by `packages/sdk/src/contract-drift.test.ts`.
-
-/** Which source answered a transcript read. `none` is the only value that
- *  accompanies `available: false`; `live` and `mirror` are never merged. */
-export const SessionTranscriptSourceSchema = z.enum(['live', 'mirror', 'none']);
-export type SessionTranscriptSource = z.infer<typeof SessionTranscriptSourceSchema>;
-
-export const SessionTranscriptToolCallSchema = z.object({
-  tool: z.string(),
-  status: z.string().nullable(),
-  /** `detail=full` only: the arguments as JSON, cut to the read's `chars` bound. */
-  input: z.string().optional(),
-  /** `detail=full` only: what the call returned (or its error), cut the same way. */
-  output: z.string().optional(),
-});
-export type SessionTranscriptToolCall = z.infer<typeof SessionTranscriptToolCallSchema>;
-
-/** One compact transcript row: text and tool names, no tool payloads. */
-export const SessionTranscriptMessageSchema = z.object({
-  /** The runtime message id, verbatim. */
-  id: z.string().nullable(),
-  /** Which user message a step was parented on. */
-  parent_id: z.string().nullable(),
-  role: z.string(),
-  created: z.string().nullable(),
-  completed: z.string().nullable(),
-  text: z.string(),
-  tools: z.array(SessionTranscriptToolCallSchema),
-  files: z.array(z.object({ filename: z.string().nullable(), mime: z.string().nullable() })),
-  reasoning_omitted: z.boolean(),
-  error: z.object({ name: z.string().optional(), message: z.string().optional() }).nullable(),
-});
-export type SessionTranscriptMessage = z.infer<typeof SessionTranscriptMessageSchema>;
-
-const SessionTranscriptHeadShape = {
-  available: z.boolean(),
-  /** Why this is not a live read. */
-  reason: z.string().nullable(),
-  source: SessionTranscriptSourceSchema,
-  /** The window contains the session's FIRST message. */
-  complete: z.boolean(),
-  /** When the mirror was last written. Null for a live read. */
-  captured_at: z.string().nullable(),
-  runtime_session_id: z.string().nullable(),
-  /** @deprecated The pre-W4 name of `runtime_session_id`. Same value. */
-  opencode_session_id: z.string().nullable(),
-  /** Messages in THIS window. */
-  message_count: z.number(),
-};
-
-/** `GET .../transcript` (default `shape=compact`). */
-export const SessionTranscriptSchema = z.object({
-  ...SessionTranscriptHeadShape,
-  messages: z.array(SessionTranscriptMessageSchema),
-});
-export type SessionTranscript = z.infer<typeof SessionTranscriptSchema>;
-
-/** One mirrored message: the runtime's envelope verbatim, parts 1:1 minus
- *  attachment bytes. Its inner shape is `kortix.transcript.v1`
- *  (`@kortix/api-contract/transcript`). */
-export const SessionTranscriptSyncMessageSchema = z.object({
-  info: JsonObjectSchema,
-  parts: z.array(JsonObjectSchema),
-});
-export type SessionTranscriptSyncMessage = z.infer<typeof SessionTranscriptSyncMessageSchema>;
-
-/** `GET .../transcript?shape=sync`: the durable mirror, one window. */
-export const SessionTranscriptSyncEnvelopeSchema = z.object({
-  ...SessionTranscriptHeadShape,
-  /** Messages the mirror holds for this session, across every window. */
-  total: z.number(),
-  /** Pass as `before` to read the window older than this one. */
-  next_cursor: z.string().nullable(),
-  messages: z.array(SessionTranscriptSyncMessageSchema),
-});
-export type SessionTranscriptSyncEnvelope = z.infer<typeof SessionTranscriptSyncEnvelopeSchema>;
-
-/** Either shape of `GET .../transcript`, chosen by `?shape=`. */
-export const SessionTranscriptReadSchema = z.union([
-  SessionTranscriptSchema,
-  SessionTranscriptSyncEnvelopeSchema,
-]);
 
 /** `delivering`: minted, not yet confirmed by the runtime. `active`: accepted. */
 export const SessionTurnStateSchema = z.enum(['delivering', 'active']);
@@ -2169,8 +2600,6 @@ export const SessionTurnSchema = z.object({
   state: SessionTurnStateSchema,
   message_id: z.string().nullable(),
   runtime_session_id: z.string().nullable(),
-  /** @deprecated The pre-W4 name of `runtime_session_id`. Same value. */
-  opencode_session_id: z.string().nullable(),
   started_at: z.string().nullable(),
   accepted_at: z.string().nullable(),
 });
@@ -2221,25 +2650,24 @@ export const SessionPromptPlacementSchema = z.enum(['transcript', 'composer']);
 export type SessionPromptPlacement = z.infer<typeof SessionPromptPlacementSchema>;
 
 /**
- * How a prompt reaches a session whose turn is running.
- * - `steer`: the running turn reads it at its next step boundary; the turn
- *   does not stop. Needs the runtime capability `session.steer` and the
- *   turn's own prompter; otherwise the row falls back to `queue`.
- * - `queue` (Queue List): waits for the turn to end, then runs as its own turn.
- * - `interrupt` (Quick Queue, "Stop and send"): ends the turn after the
- *   running tool, then runs as its own turn.
- * With no turn running, all three start a turn. `placement` is derived:
- * `interrupt` is `transcript`, the other two are `composer`.
+ * How a prompt reaches a session whose turn is running. There is one mode:
+ * `steer`. The running turn reads the prompt at its next step, after the
+ * running tool call returns; the turn does not stop. With no turn running, the
+ * prompt starts a turn. The API serves `steer` for every row.
+ *
+ * `queue` and `interrupt` are accepted from older clients and delivered as
+ * `steer`. @deprecated values, removed in the next major.
  */
 export const SessionPromptDeliverySchema = z.enum(['steer', 'queue', 'interrupt']);
 export type SessionPromptDelivery = z.infer<typeof SessionPromptDeliverySchema>;
 
 /**
- * Why a `steer` row was delivered as `queue` instead:
+ * Why a prompt did not steer the running turn and waits for the next turn:
  * - `unsupported`: the session's runtime does not list `session.steer`
- *   (OpenCode 1.18.14 or earlier, or an older daemon).
- * - `not_prompter`: the running turn belongs to another member.
+ *   (an older daemon).
  * - `turn_ended`: the turn ended before the message reached it.
+ * - `not_prompter`: @deprecated, never written since 2026-11-04 (anyone who
+ *   may send to the session steers it); old rows may still carry it.
  */
 export const SessionPromptSteerFallbackSchema = z.enum(['unsupported', 'not_prompter', 'turn_ended']);
 export type SessionPromptSteerFallback = z.infer<typeof SessionPromptSteerFallbackSchema>;
@@ -2253,7 +2681,7 @@ export const SessionPromptSchema = z.object({
   placement: SessionPromptPlacementSchema,
   /** Absent from an API built before steering: read it as `placement` implies. */
   delivery: SessionPromptDeliverySchema.optional(),
-  /** Set when a `steer` row fell back to `queue`; `delivery` then reads `queue`. */
+  /** Set when a prompt could not steer the running turn and waits for the next one. */
   steer_fallback: SessionPromptSteerFallbackSchema.nullable().optional(),
   /** Full accepted text. `text` is the capped preview. */
   full_text: z.string(),
@@ -2265,8 +2693,8 @@ export const SessionPromptSchema = z.object({
   wire_message_id: z.string(),
   client_sent_at_ms: z.number().nullable(),
   state: SessionPromptStateSchema,
-  /** Why admission waits: `turn_active`, `older_prompt_pending` or `held`. */
-  reason: z.string().nullable(),
+  /** Why the row is in its state (`SESSION_PROMPT_REASONS`). `held` is not live work. */
+  reason: z.enum(SESSION_PROMPT_REASONS).nullable(),
   text: z.string(),
   attempts: z.number(),
   /** Automatic re-attempts a runtime-unreachable park has spent. */
@@ -2276,6 +2704,8 @@ export const SessionPromptSchema = z.object({
   attachments: z.array(z.object({ filename: z.string(), mime: z.string() })),
   /** Posted without a turn: no agent answers it. */
   no_reply: z.boolean(),
+  /** Harness context (an auto-recovery continuation), not a person's prompt: a transcript never draws it as a user message. */
+  synthetic: z.boolean().optional(),
   /** The member who sent it. The prompt runs as this member, so only they
    *  edit, send now or retry it; they or a session manager remove it. Null
    *  for a prompt with no recorded sender. Absent from older servers. */
@@ -2286,8 +2716,51 @@ export const SessionPromptSchema = z.object({
 export type SessionPrompt = z.infer<typeof SessionPromptSchema>;
 
 /** `GET .../prompts`. `observed_at` is the server clock BEFORE the read. */
+/**
+ * A prompt the runtime accepted that the session log does not hold yet, or the session's
+ * `initial_prompt`. It left the inbox (`prompts`) at delivery; the log holds it once the box
+ * journals it (pi: every 5 s while a turn runs). Until then this is the only durable record
+ * a client can draw it from. `message_id` is the id the log will hold it under. It leaves the
+ * list as soon as the log holds that id (a tombstone counts as held).
+ */
+export const SessionSentPromptSchema = z.object({
+  /** The placed message id: the id the log holds (or will hold) the prompt under. */
+  message_id: z.string(),
+  /** The id the prompt was sent under (a client's optimistic message) when the server re-minted it; else null. */
+  wire_message_id: z.string().nullable(),
+  /** The id the client named the send with (the inbox row's `client_message_id`); null for an `initial_prompt`. Absent from an older API. */
+  client_message_id: z.string().nullable().optional(),
+  /** The inbox row; null for the `initial_prompt` of a session create. */
+  prompt_id: z.string().nullable(),
+  text: z.string(),
+  attachments: z.array(z.object({ filename: z.string(), mime: z.string() })),
+  author_user_id: z.string().nullable(),
+  created_at: z.string(),
+});
+export type SessionSentPrompt = z.infer<typeof SessionSentPromptSchema>;
+
+/**
+ * The ids of a prompt sent under a `client_message_id`, for a short grace (2 min) after its
+ * delivery, whether or not the log holds it yet. The server can re-mint a prompt's id at
+ * delivery; this pairs the client's id with the id the log holds. Ids only: a client never
+ * draws a message from it.
+ */
+export const SessionSentPairSchema = z.object({
+  /** The id the client named the send with. */
+  client_message_id: z.string(),
+  /** The placed message id: the id the log holds (or will hold) the prompt under. */
+  message_id: z.string(),
+  /** The id the prompt was sent under when the server re-minted it; else null. */
+  wire_message_id: z.string().nullable(),
+});
+export type SessionSentPair = z.infer<typeof SessionSentPairSchema>;
+
 export const SessionPromptListSchema = z.object({
   prompts: z.array(SessionPromptSchema),
+  /** Accepted prompts the session log does not hold yet, oldest first. An older API omits it. */
+  sent: z.array(SessionSentPromptSchema).optional(),
+  /** Id pairings of the sends delivered in the last 2 min, held by the log or not. An older API omits it. */
+  paired: z.array(SessionSentPairSchema).optional(),
   observed_at: z.string(),
 });
 export type SessionPromptList = z.infer<typeof SessionPromptListSchema>;
@@ -2338,10 +2811,6 @@ export const RuntimeProjectionIdentitySchema = z.object({
   harness: z.string().nullable(),
   runtime_session_id: z.string().nullable(),
   harness_version: z.string().nullable(),
-  /** @deprecated The pre-W5 name of `runtime_session_id`. */
-  opencode_session_id: z.string().nullable(),
-  /** @deprecated The pre-W5 name of `harness_version`. */
-  opencode_version: z.string().nullable(),
   daemon_build: z.number().nullable(),
   agent_config_etag: z.string().nullable(),
   head_seq: z.record(z.string(), z.number()).nullable(),
@@ -2363,14 +2832,9 @@ export const SessionSnapshotSchema = z.object({
     z.object({ known: z.literal(true), prompts: z.array(SessionPromptSchema), held: z.boolean() }),
     SessionSnapshotUnknownSchema,
   ]),
-  transcript: z.union([
-    z.object({ known: z.literal(true), requested: z.literal(false) }),
-    SessionTranscriptSyncEnvelopeSchema.extend({
-      known: z.literal(true),
-      requested: z.literal(true),
-    }),
-    SessionSnapshotUnknownSchema,
-  ]),
+  /** Pointer only since session-log plan P8.3 (the v1 window is gone): the saved
+   *  history is `log`, the first page of `GET …/log`. Kept so an older client still parses. */
+  transcript: z.object({ known: z.literal(true), requested: z.literal(false) }),
   config: z.object({
     known: z.literal(true),
     base_ref: z.string().nullable(),
@@ -2464,6 +2928,75 @@ export const ChangeRequestSchema = z.object({
   metadata: JsonObjectSchema,
   created_at: z.string(),
   updated_at: z.string(),
+  /** `auto`: the request merged by itself (auto-merge), and `merged_by` is
+   *  the agent's id. Absent otherwise: a person merged it, another request's
+   *  merge carried it, or it is not merged. `manual` is reserved. */
+  merge_mode: z.enum(['manual', 'auto']).optional(),
+  /** What auto-merge decided, when it ran: the project flag
+   *  `change_request_automerge` is on and an agent session opened the
+   *  request from its own branch. `held` keeps it open; `code` and `reason`
+   *  say why, and `retryable` whether the next push checks it again.
+   *  `checking` while a run holds it. Absent when auto-merge never ran for
+   *  the request, and the internal `metadata` keys of auto-merge are never
+   *  served. */
+  auto_merge: z
+    .object({
+      /** `merged`: it merged by itself. `held`: it stays open; `code` and
+       *  `reason` say why. `checking`: an automatic run holds it right now;
+       *  `code` and `reason` are null and `retryable` is absent. */
+      status: z.enum(['merged', 'held', 'checking']),
+      /** `CR_AUTOMERGE_NOT_PERMITTED`, `CR_AUTOMERGE_AGENT_UNGOVERNED`,
+       *  `CR_AUTOMERGE_FOREIGN_PUSH` (the branch moved outside the session's
+       *  own pushes through Kortix: a person decides), `CR_AUTOMERGE_DAILY_LIMIT`,
+       *  `CR_AUTOMERGE_FAILED`, or the merge route's own refusal code
+       *  (`CR_SECRET_DETECTED`, `MANIFEST_INVALID`, `MERGE_CONFLICT`, a
+       *  permission denial's code, …). Null when merged, except
+       *  `CR_LATER_HEAD_NOT_MERGED`: the request merged at an earlier head,
+       *  and `head_commit_sha` names the later head, which is not on the base. */
+      code: z.string().nullable(),
+      /** The cause, one sentence; each client frames it. Null when merged or checking. */
+      reason: z.string().nullable(),
+      /** The agent that opened the request. */
+      agent: z.string().nullable(),
+      /** The head commit a held check read. Null when merged (the request's
+       *  own `head_commit_sha` is the commit that landed), and when the hold
+       *  came before any head was checked: the permission check, a push by
+       *  someone else, the daily limit, a branch tip past the commit the
+       *  check was for. */
+      head_commit_sha: z.string().nullable(),
+      /** `held`: when that check ended. `merged`: stamped right before the
+       *  merge ran. `checking`: no check has ended yet, so it is the time of
+       *  this read, and it changes on every read. */
+      checked_at: z.string(),
+      /** True on a transient hold (`CR_HEAD_NOT_PUSHED`, `CR_HEAD_MOVED`,
+       *  `CR_GOVERNANCE_UNVERIFIED`, `MANIFEST_UNREADABLE`, `CR_MERGE_FAILED`,
+       *  `git_mirror_unavailable`, `CR_AUTOMERGE_FAILED`): the next push to
+       *  the branch checks it again. `git_mirror_unavailable`: the merge
+       *  pushed and git did not answer whether it landed; the run checks it
+       *  again 1 to 3 s later, up to 3 checks in all, and a check that finds
+       *  it on the base records the merge. False when it needs a person.
+       *  Absent on older records. */
+      retryable: z.boolean().optional(),
+    })
+    .optional(),
+  /** The commit that undid this request's merge on `base_ref`
+   *  (`POST .../change-requests/:crId/revert`). The request keeps
+   *  `status: 'merged'`. Absent when it was not reverted. A revert of one
+   *  merge records itself on every request that merge carried. */
+  revert: z
+    .object({
+      commit_sha: z.string(),
+      /** The user who reverted it. */
+      reverted_by: z.string(),
+      reverted_at: z.string(),
+    })
+    .optional(),
+  /** Only in the answer of `POST /v1/projects/:id/change-requests`: `true`
+   *  when an agent session opened again while its request from the same
+   *  branch into the same base was open, and that request took the new
+   *  title (`200`, project flag `change_request_lifecycle`). Absent when the
+   *  create wrote a new request (`201`) and on every other read. */
+  updated: z.boolean().optional(),
 });
 export type ChangeRequest = z.infer<typeof ChangeRequestSchema>;
 
@@ -2495,6 +3028,9 @@ export type AccountBranding = z.infer<typeof AccountBrandingSchema>;
  *  plan no longer allows it; create and rename omit it. */
 export const AccountSummarySchema = z.object({
   account_id: z.string(),
+  /** The workspace this account key belongs to: its one active project. Null for an
+   *  account with no project, or a legacy account with several (not split yet). Sent since 2026-11-05. */
+  workspace_id: z.string().nullable().optional(),
   name: z.string(),
   slug: z.string(),
   created_at: z.string(),
@@ -2527,6 +3063,9 @@ export const SecretConsumerSchema = z.enum([
   'git_proxy',
   'http_broker',
   'network',
+  // A website login: `{ username, password }` that the sandbox browser fills
+  // through `POST /projects/:id/browser-logins/resolve`. Never in the env.
+  'browser',
 ]);
 export type SecretConsumer = z.infer<typeof SecretConsumerSchema>;
 
@@ -2547,12 +3086,35 @@ export const SecretDeliveryBlockedReasonSchema = z.enum(['no_agent_grant']);
 export type SecretDeliveryBlockedReason = z.infer<typeof SecretDeliveryBlockedReasonSchema>;
 
 /**
+ * Why the calling session does NOT receive this secret, on `GET /secrets` read
+ * by a session's agent token. The same decision the session's env sync makes
+ * (`resolveSecretDelivery`). Null or absent: delivered, or not read from a session.
+ *
+ *   'agent_grant_unscoped' — the agent's grant is `secrets: all`, and an
+ *     egress or broker secret reaches only an agent that names it. My Kortix
+ *     is the exception: it receives every secret its person can use.
+ *   'agent_grant_excludes' — the agent's grant list does not name it.
+ *   'denied'               — the secret's delivery is off.
+ */
+export const SecretWithheldReasonSchema = z.enum(['agent_grant_unscoped', 'agent_grant_excludes', 'denied']);
+export type SecretWithheldReason = z.infer<typeof SecretWithheldReasonSchema>;
+
+/**
  * Can the server decrypt the stored value? `undecryptable`: the server's
  * encryption key (`API_KEY_SECRET`) changed after the value was written, or the
  * stored row is damaged. The value is lost; a person must enter it again.
  */
 export const SecretValueStatusSchema = z.enum(['ok', 'undecryptable']);
 export type SecretValueStatus = z.infer<typeof SecretValueStatusSchema>;
+
+/**
+ * Why the sandbox environment cannot carry a stored value, so no sandbox
+ * receives it (`@kortix/api-contract/secret-env-value`). `contains_nul`: the
+ * value has a NUL byte. `too_large`: `NAME=VALUE` is over the 128 KiB Linux
+ * limit for one env var. A person enters a new value or deletes the secret.
+ */
+export const SecretValueIssueSchema = z.enum(['contains_nul', 'too_large']);
+export type SecretValueIssue = z.infer<typeof SecretValueIssueSchema>;
 
 export const SecretInjectionSlotSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('header'), name: z.string(), template: z.string().optional() }),
@@ -2622,6 +3184,8 @@ export const SecretSchema = z.object({
   /** The env var KEY injected into the sandbox. Not unique. */
   name: z.string(),
   project_id: z.string(),
+  /** The workspace id: the same value as `project_id`. Optional: older servers omit it. */
+  workspace_id: z.string().optional(),
   secret_id: z.string().nullable(),
   created_by: z.string().nullable(),
   created_at: z.string().nullable(),
@@ -2636,7 +3200,12 @@ export const SecretSchema = z.object({
   /** The caller's private override (value omitted), or null. `status`: can the
    *  server decrypt it? While `active`, it is the value the caller's sessions read. */
   mine: z
-    .object({ active: z.boolean(), updated_at: z.string(), status: SecretValueStatusSchema.optional() })
+    .object({
+      active: z.boolean(),
+      updated_at: z.string(),
+      status: SecretValueStatusSchema.optional(),
+      value_issue: SecretValueIssueSchema.nullable().optional(),
+    })
     .nullable(),
   /** Which value actually gets injected into the caller's sessions. */
   effective_source: z.enum(['mine', 'shared', 'none']),
@@ -2649,6 +3218,8 @@ export const SecretSchema = z.object({
    *  any agent may actually receive the secret. See
    *  `SecretDeliveryBlockedReasonSchema` for the tri-state rule. */
   delivery_blocked_reason: SecretDeliveryBlockedReasonSchema.nullable().optional(),
+  /** Why the calling session does not receive this secret. See `SecretWithheldReasonSchema`. */
+  withheld_reason: SecretWithheldReasonSchema.nullable().optional(),
   /** Manifest agent grants; null means the roster could not be loaded. */
   agents: z.union([z.array(z.string()), z.literal('all')]).nullable().optional(),
   network_boundary_available: z.boolean().optional(),
@@ -2666,6 +3237,10 @@ export const SecretSchema = z.object({
    *  (`configured: false`). `mine.status` reports the caller's override. Never
    *  carries the value. */
   status: SecretValueStatusSchema.optional(),
+  /** Why no sandbox receives the shared value, for a secret delivered as an
+   *  env var. Null when it is deliverable. `mine.value_issue` reports the
+   *  caller's override. Never carries the value. */
+  value_issue: SecretValueIssueSchema.nullable().optional(),
 });
 export type Secret = z.infer<typeof SecretSchema>;
 

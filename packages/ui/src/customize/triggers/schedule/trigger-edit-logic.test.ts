@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import type { ProjectTrigger, ProjectTriggerEventType } from '@kortix/sdk';
 
+import { testUiTranslator as t } from '../../../test-utils/intl';
+import { autoName, validate } from './trigger-composer-logic';
 import { draftFromTrigger, triggerPatch } from './trigger-edit-logic';
 
 function trigger(overrides: Partial<ProjectTrigger> = {}): ProjectTrigger {
@@ -247,33 +249,139 @@ describe('triggerPatch: an app event', () => {
   });
 });
 
-describe('an App event trigger', () => {
+describe('a legacy App or merge trigger', () => {
   const appTrigger = (filter: ProjectTrigger['filter'] = { 'event.name': 'reply.received' }) =>
     trigger({ type: 'app', cron: null, app: 'outreach', filter });
+  const mergeTrigger = () =>
+    trigger({ type: 'change_request', cron: null, filter: { base: 'main', 'change_request.title': { prefix: ['fix'] } } });
 
-  test('loads into the App event block: the App, the event name, and only the other conditions', () => {
+  test('loads as its event; the filter entries that name the event leave the conditions', () => {
     const base = saved(appTrigger({ 'event.name': 'reply.received', 'event.data.lead': { exists: true } }));
-    expect(base).toMatchObject({ kind: 'app', kortixApp: 'outreach', appEvent: 'reply.received' });
+    expect(base).toMatchObject({ kind: 'log', logTypes: 'app.outreach.reply.received' });
     expect(base.conditions).toEqual([{ path: 'event.data.lead', operator: 'exists', value: '' }]);
+    expect(saved(appTrigger(null)).logTypes).toBe('app.outreach.*');
+    const merge = saved(mergeTrigger());
+    expect(merge.logTypes).toBe('change_request.merged');
+    expect(merge.conditions.map((row) => row.path)).toEqual(['change_request.title']);
+  });
+
+  test('a change to the Do fields keeps its type and its event filter', () => {
+    const base = saved(appTrigger());
+    expect(triggerPatch(base, { ...base })).toEqual({});
+    expect(triggerPatch(base, { ...base, instruction: 'x', agent: 'support' })).toEqual({ prompt_template: 'x', agent: 'support' });
+    const merge = saved(mergeTrigger());
+    const rows = [...merge.conditions, { path: 'change_request.author', operator: 'equals' as const, value: 'bot' }];
+    // A new condition keeps the branch: the filter still names the merge it listens to.
+    expect(triggerPatch(merge, { ...merge, conditions: rows })).toEqual({
+      filter: { 'change_request.title': { prefix: ['fix'] }, 'change_request.author': 'bot', base: 'main' },
+    });
+  });
+
+  test('a new event writes an Event trigger: type log, the types, and the filter without the old event entries', () => {
+    const base = saved(appTrigger({ 'event.name': 'reply.received', 'event.data.lead': 'x' }));
+    expect(triggerPatch(base, { ...base, logTypes: 'app.outreach.*' })).toEqual({
+      type: 'log',
+      events: ['app.outreach.*'],
+      filter: { 'event.data.lead': 'x' },
+    });
+    const merge = saved(mergeTrigger());
+    expect(triggerPatch(merge, { ...merge, logSubject: 'cr-*' })).toEqual({
+      type: 'log',
+      events: ['change_request.merged'],
+      event_subject: 'cr-*',
+      filter: { 'change_request.title': { prefix: ['fix'] } },
+    });
+  });
+});
+
+describe('every: a fixed period round-trips unchanged', () => {
+  const hourly = () => trigger({ cron: null, every_seconds: 3600 });
+
+  test('reads back as the period, not the daily-at-09:00 default', () => {
+    const draft = saved(hourly());
+    expect(draft.every).toBe('1h');
+    expect(autoName(draft, t)).toBe('Every hour');
+  });
+
+  test('an untouched period trigger patches nothing', () => {
+    const base = saved(hourly());
     expect(triggerPatch(base, { ...base })).toEqual({});
   });
 
-  test('no event.name loads as any event', () => {
-    expect(saved(appTrigger(null))).toMatchObject({ kortixApp: 'outreach', appEvent: '', conditions: [] });
+  test('a new period sends only every, clearing cron and run_at', () => {
+    const base = saved(hourly());
+    expect(triggerPatch(base, { ...base, every: '30m' })).toEqual({ every: '30m', cron: null, run_at: null });
   });
 
-  test('a new event name sends the whole filter; clearing it drops event.name', () => {
-    const base = saved(appTrigger({ 'event.name': 'reply.received', 'event.data.lead': 'x' }));
-    expect(triggerPatch(base, { ...base, appEvent: ' reply.bounced ' })).toEqual({
-      filter: { 'event.data.lead': 'x', 'event.name': 'reply.bounced' },
+  test('switching to a calendar schedule clears every', () => {
+    const base = saved(hourly());
+    expect(triggerPatch(base, { ...base, every: null })).toEqual({
+      cron: '0 0 9 * * *',
+      run_at: null,
+      timezone: 'UTC',
+      every: null,
     });
-    expect(triggerPatch(base, { ...base, appEvent: '' })).toEqual({ filter: { 'event.data.lead': 'x' } });
-    const only = saved(appTrigger());
-    expect(triggerPatch(only, { ...only, appEvent: '*' })).toEqual({ filter: null });
   });
 
-  test('another App sends its slug', () => {
-    const base = saved(appTrigger());
-    expect(triggerPatch(base, { ...base, kortixApp: 'billing' })).toEqual({ app: 'billing' });
+  test('a cron trigger never sends every', () => {
+    const base = saved(trigger());
+    expect(base.every).toBeNull();
+    expect(triggerPatch(base, { ...base, cron: '0 0 10 * * *' })).toEqual({
+      cron: '0 0 10 * * *',
+      run_at: null,
+      timezone: 'UTC',
+    });
+  });
+
+  test('a period under one minute or not a period blocks Save', () => {
+    const base = saved(hourly());
+    const ctx = { name: 'n', configFields: [], app: null, edit: true };
+    expect(validate({ ...base, every: '30s' }, ctx, t).map((p) => p.block)).toEqual(['when']);
+    expect(validate({ ...base, every: 'hourly' }, ctx, t).map((p) => p.block)).toEqual(['when']);
+    expect(validate(base, ctx, t)).toEqual([]);
+  });
+});
+
+describe('App target: a trigger that calls an App edits without a prompt', () => {
+  const appTarget = () =>
+    trigger({
+      prompt_template: '',
+      target: { app: 'poller', path: '/tick', method: 'POST', payload: { source: 'cron' } },
+    });
+  const ctx = { name: 'n', configFields: [], app: null, edit: true };
+
+  test('reads back as an App call with its path, method and fixed body', () => {
+    const draft = saved(appTarget());
+    expect(draft.thenKind).toBe('app');
+    expect(draft).toMatchObject({ targetApp: 'poller', targetPath: '/tick', targetMethod: 'POST' });
+    expect(validate(draft, ctx, t)).toEqual([]);
+  });
+
+  test('a rename saves without inventing a prompt or touching the target', () => {
+    const base = saved(appTarget());
+    expect(triggerPatch(base, { ...base, nameOverride: 'Poll' })).toEqual({ name: 'Poll' });
+  });
+
+  test('a new path sends the whole target and keeps the fixed body', () => {
+    const base = saved(appTarget());
+    expect(triggerPatch(base, { ...base, targetPath: '/poll', targetMethod: 'GET' })).toEqual({
+      target: { app: 'poller', path: '/poll', method: 'GET', payload: { source: 'cron' } },
+    });
+  });
+
+  test('back to an agent run clears the target and needs an instruction', () => {
+    const base = saved(appTarget());
+    const agent = { ...base, thenKind: 'agent' as const };
+    expect(validate(agent, ctx, t).map((p) => p.block)).toEqual(['then']);
+    expect(triggerPatch(base, { ...agent, instruction: 'Do it' })).toEqual({
+      prompt_template: 'Do it',
+      target: null,
+    });
+  });
+
+  test('an App call with no App or a bad path blocks Save', () => {
+    const base = saved(appTarget());
+    expect(validate({ ...base, targetApp: null }, ctx, t).map((p) => p.block)).toEqual(['then']);
+    expect(validate({ ...base, targetPath: 'tick' }, ctx, t).map((p) => p.block)).toEqual(['then']);
   });
 });

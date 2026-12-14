@@ -8,9 +8,11 @@
  */
 
 import { retiredEndpointError } from '../../http/api/errors';
+import type { AccountBranding } from '../projects-client/accounts';
 import { auditFilterQuery } from '../projects-client/audit-filter';
 import { platformApiBase } from './shared';
 import { getBackendUrl } from '../../session/server-store/url-helpers';
+import { withWorkspaceRouteFallback } from '../../http/workspace-routes';
 
 export interface HostRequestOptions {
   /** Kortix API base URL. Both `https://host` and `https://host/v1` are valid. */
@@ -71,7 +73,7 @@ async function requestJson<T>(
   init?: { method?: string; body?: unknown },
 ): Promise<T> {
   const json = init?.body !== undefined;
-  const response = await fetch(`${platformApiBase(options.backendUrl)}${path}`, {
+  const response = await withWorkspaceRouteFallback(fetch)(`${platformApiBase(options.backendUrl)}${path}`, {
     method: init?.method ?? 'GET',
     headers: requestHeaders(options, json),
     ...(json ? { body: JSON.stringify(init.body) } : {}),
@@ -86,6 +88,7 @@ async function requestJson<T>(
   return body as T;
 }
 
+/** @deprecated The marketplace was removed (2026-11-20); the API answers `410 ENDPOINT_RETIRED`. Removed in the next major. */
 export interface PublicMarketplaceQuery {
   query?: string;
   type?: string;
@@ -105,6 +108,7 @@ function marketplaceQuery(input?: PublicMarketplaceQuery): string {
   return query ? `?${query}` : '';
 }
 
+/** @deprecated The marketplace was removed (2026-11-20); the API answers `410 ENDPOINT_RETIRED`. Removed in the next major. */
 export function listPublicMarketplaceItems<
   T = {
     items: unknown[];
@@ -118,6 +122,7 @@ export function listPublicMarketplaceItems<
   return requestJson<T>(`/marketplace/items${marketplaceQuery(query)}`, options);
 }
 
+/** @deprecated The marketplace was removed (2026-11-20); the API answers `410 ENDPOINT_RETIRED`. Removed in the next major. */
 export function listPublicMarketplaces<
   T = {
     marketplaces: unknown[];
@@ -129,6 +134,7 @@ export function listPublicMarketplaces<
   return requestJson<T>('/marketplace/marketplaces', options);
 }
 
+/** @deprecated The marketplace was removed (2026-11-20); the API answers `410 ENDPOINT_RETIRED`. Removed in the next major. */
 export function getPublicMarketplaceItem<T = Record<string, unknown>>(
   id: string,
   options: HostRequestOptions,
@@ -136,6 +142,7 @@ export function getPublicMarketplaceItem<T = Record<string, unknown>>(
   return requestJson<T>(`/marketplace/items/${encodeURIComponent(id)}`, options);
 }
 
+/** @deprecated The marketplace was removed (2026-11-20); the API answers `410 ENDPOINT_RETIRED`. Removed in the next major. */
 export function getPublicMarketplaceItemFile<T = Record<string, unknown>>(
   id: string,
   path: string,
@@ -155,6 +162,18 @@ export function checkAccessEmail<T = Record<string, unknown>>(
     method: 'POST',
     body: { email },
   });
+}
+
+/**
+ * The branding of the whole instance, for pages that show before anyone signs
+ * in (the sign-in page, the browser tab) and for an account with no branding
+ * of its own. Public: no token. `branding` is `null` on every instance
+ * without one, which includes the Kortix cloud.
+ */
+export function getInstanceBranding(
+  options: HostRequestOptions,
+): Promise<{ branding: AccountBranding | null }> {
+  return requestJson('/access/branding', options);
 }
 
 export function submitAccessRequest(
@@ -184,6 +203,8 @@ export interface OAuthConsentRequest {
   self_registered?: boolean;
   /** Where approval sends the browser: the redirect host, or a native app's scheme (`cursor:`). */
   redirect_to?: string;
+  /** True when the consent names the workspace the app gets (`workspaceId` on submit). Absent on older APIs. */
+  asks_workspace?: boolean;
 }
 
 export function getOAuthConsentRequest(
@@ -193,13 +214,23 @@ export function getOAuthConsentRequest(
   return requestJson(`/oauth/authorize/consent/${encodeURIComponent(requestId)}`, options);
 }
 
+/**
+ * Approve or deny a pending OAuth request. `workspaceId` binds the grant: the
+ * issued token reaches that workspace only, like a workspace key. Without it
+ * the token acts as the person in every workspace and may create workspaces
+ * (the consent screen's All my workspaces choice).
+ */
 export function submitOAuthConsent(
-  input: { requestId: string; approved: boolean },
+  input: { requestId: string; approved: boolean; workspaceId?: string },
   options: HostRequestOptions,
 ): Promise<{ redirect_uri?: string }> {
   return requestJson('/oauth/authorize/consent', options, {
     method: 'POST',
-    body: { request_id: input.requestId, approved: input.approved },
+    body: {
+      request_id: input.requestId,
+      approved: input.approved,
+      ...(input.workspaceId ? { workspace_id: input.workspaceId } : {}),
+    },
   });
 }
 
@@ -281,7 +312,7 @@ export function startConnectorSetupLink(
 }
 
 /**
- * Persist the connection the hosted Pipedream page just made, and tell the
+ * Persist the connection the hosted sign-in page just made, and tell the
  * session that asked for it. The hosted page cannot call back into us, so the
  * client that opened it polls this until `connected` is true. Idempotent: a
  * repeat call on an already-connected connector returns `true` without
@@ -343,13 +374,16 @@ export function submitConnectorAppForm(
 }
 
 export interface SecretSetupLinkInfo {
-  /** Signed delivery scope. Absent on older servers. */
-  scope?: 'runtime' | 'connector';
+  /** Signed delivery scope. Absent on older servers. `browser` asks for a
+   *  website login: submit it with `submitBrowserLoginSetupLink`. */
+  scope?: 'runtime' | 'connector' | 'browser';
   project_name: string;
   fields: Array<{
     name: string;
     label: string | null;
     description: string | null;
+    /** `browser` scope: the hosts the login may be typed on. */
+    sites?: string[];
   }>;
   expires_at: string;
   /** The person whose session asked for the values, when that is a member of
@@ -393,6 +427,29 @@ export interface SecretSetupLinkSubmitResult {
    * a person must widen the grant before the agent can read it.
    */
   withheld?: SecretSetupLinkWithheld[];
+}
+
+/** A website login typed into a `browser` setup link. */
+export interface SecretSetupLinkLogin {
+  username: string;
+  password: string;
+}
+
+/**
+ * Submit the website logins a `browser` setup link asks for, keyed by login
+ * name. The sandbox browser types them; the agent never sees them.
+ */
+export function submitBrowserLoginSetupLink(
+  token: string,
+  logins: Record<string, SecretSetupLinkLogin>,
+  options: HostRequestOptions,
+  /** `only_requester`: only the person who asked may use the logins. */
+  audience?: { only_requester?: boolean },
+): Promise<SecretSetupLinkSubmitResult> {
+  return requestJson(`/setup-links/secret/${encodeURIComponent(token)}`, options, {
+    method: 'POST',
+    body: { logins, ...(audience?.only_requester ? { only_requester: true } : {}) },
+  });
 }
 
 export function submitSecretSetupLink(
@@ -449,9 +506,16 @@ export interface PublicArtifact {
   artifact_id: string;
   title: string;
   description: string | null;
-  type: 'doc' | 'html';
+  /** `file`: a document (.pptx, .xlsx, .csv, .pdf, .docx) to open in a file viewer, not to frame. */
+  type: 'doc' | 'html' | 'file';
+  /** What it is (`slides`, `sheet`, `doc`, `pdf`, `page`). Older servers omit it. */
+  kind?: 'slides' | 'sheet' | 'doc' | 'pdf' | 'page';
+  /** The entry file's name in `content_url` (a file artifact's document). Older servers omit it. */
+  entry?: string;
+  /** The names at the top of the artifact's folder (a deck and its PDF copy, a doc's Markdown); a folder ends in `/`. Older servers omit it. */
+  files?: string[];
   updated_at: string;
-  /** The page itself, served as a CSP sandbox: embed it in an iframe. */
+  /** The page itself, served as a CSP sandbox: embed it in an iframe. A file artifact's files sit under it. */
   content_url: string;
 }
 
@@ -473,7 +537,7 @@ export function startSessionWithToken(
   options: HostRequestOptions,
 ): Promise<unknown> {
   return requestJson(
-    `/projects/${encodeURIComponent(projectId)}/sessions/${encodeURIComponent(sessionId)}/start`,
+    `/workspaces/${encodeURIComponent(projectId)}/sessions/${encodeURIComponent(sessionId)}/start`,
     options,
     { method: 'POST', body: {} },
   );
@@ -520,7 +584,7 @@ export async function downloadAccountAudit(
   query: Parameters<typeof auditFilterQuery>[0] & { format: 'csv' | 'jsonl' },
   options: HostRequestOptions,
 ): Promise<AccountAuditExport> {
-  const response = await fetch(
+  const response = await withWorkspaceRouteFallback(fetch)(
     `${platformApiBase(options.backendUrl)}/accounts/${encodeURIComponent(accountId)}/audit/export?${auditFilterQuery(query)}`,
     {
       headers: requestHeaders(options, false),
@@ -570,4 +634,26 @@ export async function getPublicTemplate<T>(
   _signal?: AbortSignal,
 ): Promise<T> {
   throw retiredEndpointError('getPublicTemplate');
+}
+
+/** The API derives the destination from the signed-in user's identity. */
+export async function uploadProfileAvatar(
+  bytes: ArrayBuffer,
+  options: HostRequestOptions,
+): Promise<{ publicUrl: string }> {
+  const headers = requestHeaders(options, false);
+  headers.set('Content-Type', 'application/octet-stream');
+  const response = await fetch(`${platformApiBase(options.backendUrl)}/auth/avatar`, {
+    method: 'PUT', headers, body: bytes, signal: options.signal,
+  });
+  const body = await parseResponseBody(response);
+  if (!response.ok) throw new HostBoundaryError(errorMessage(response, body), response.status, body);
+  if (!body || typeof body !== 'object' || !('publicUrl' in body) || typeof body.publicUrl !== 'string') {
+    throw new HostBoundaryError('Missing avatar URL', response.status, body);
+  }
+  return { publicUrl: body.publicUrl };
+}
+
+export function deleteProfileAvatar(options: HostRequestOptions): Promise<{ ok: boolean }> {
+  return requestJson('/auth/avatar', options, { method: 'DELETE' });
 }

@@ -1,11 +1,9 @@
 name: Tests
 
-# The contract lanes: six lanes (core-flows, core-db,
-# packages-api|cli|kortixd|rest) on GitHub-hosted runners (free on this public
-# repo). Each lane is the unchanged root command `pnpm test -- <args>`. The two
-# `core-*` lanes split the core run (`--core-group=flows|db`); the `packages-*`
-# lanes run package quality. No browser journey runs here: they run once, in
-# the release suite, against deployed staging (tests-release.yml).
+# The contract lanes run on the `CI_RUNNER_L` runner pool. `core-flows`
+# runs REST/CLI flows, `core-db` and its sibling shards cover database
+# suites, and `packages-*` cover package quality. No browser journey runs here:
+# they run once, in the release suite against staging (tests-release.yml).
 #
 # One gate (testing reset, 2026-10-16). These lanes run:
 #   1. inside the release suite on the pull request into `prod` (workflow_call
@@ -14,6 +12,8 @@ name: Tests
 #   3. once when someone adds the `test` label to a pull request into `dev`
 #   4. on `workflow_dispatch`
 #
+# The isolated authorization fixture also runs independently on normal PR
+# updates into `dev`. It does not activate the full contract matrix.
 # A push to `dev` and the pull request into `staging` run nothing.
 #
 # `trunk-report` comments on the commit when the nightly run is red and its
@@ -61,23 +61,68 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The core run in two halves on two runners since 2026-10-16. On one
-          # 4 vCPU runner the flows (450 s) and the DB suites (385 s) shared the
-          # CPU and the lane took 11-12 min (run 38932470058). `core-flows`
-          # runs the REST/CLI flows; `core-db` runs the DB suites, the runner
-          # unit tests, route coverage, the worktree tests and the SDK.
-          # Neither runs package quality: the `packages-*` lanes do.
+          # 913 DB suites on one runner reached the 40-minute lane cap
+          # (48913055510). Use the existing sorted DB suite partitioner with
+          # two workers per runner. Keep unit, coverage, worktree and SDK once.
           - lane: core-flows
             mode: core
             args: --core-group=flows
           - lane: core-db
             mode: core
             args: --core-group=db
-          # Package quality in four slices on four runners since 2026-10-16.
-          # In one 4 vCPU lane the API, CLI and kortixd suites plus three
-          # `tsc` shared the CPU: 18.5 min, the CLI suite 7.7 min of it
-          # against 1.4 min alone (run 38777589705). `rest` holds the
-          # repo-wide checks and every other package.
+            db_shard: '1/12'
+          - lane: core-db-2
+            mode: core
+            args: --db-only
+            db_shard: '2/12'
+          - lane: core-db-3
+            mode: core
+            args: --db-only
+            db_shard: '3/12'
+          - lane: core-db-4
+            mode: core
+            args: --db-only
+            db_shard: '4/12'
+          - lane: core-db-5
+            mode: core
+            args: --db-only
+            db_shard: '5/12'
+          - lane: core-db-6
+            mode: core
+            args: --db-only
+            db_shard: '6/12'
+          - lane: core-db-7
+            mode: core
+            args: --db-only
+            db_shard: '7/12'
+          - lane: core-db-8
+            mode: core
+            args: --db-only
+            db_shard: '8/12'
+          - lane: core-db-9
+            mode: core
+            args: --db-only
+            db_shard: '9/12'
+          - lane: core-db-10
+            mode: core
+            args: --db-only
+            db_shard: '10/12'
+          - lane: core-db-11
+            mode: core
+            args: --db-only
+            db_shard: '11/12'
+          - lane: core-db-12
+            mode: core
+            args: --db-only
+            db_shard: '12/12'
+          # Package quality in five slices on five runners. Four since
+          # 2026-10-16: in one 4 vCPU lane the API, CLI and kortixd suites plus
+          # three `tsc` shared the CPU: 18.5 min, the CLI suite 7.7 min of it
+          # against 1.4 min alone (run 38777589705). `publish` since
+          # 2026-11-03: the npm packages' typecheck, lint, build, pack and
+          # install smokes ran in `rest` before its tests, 9.4 of its 16.9 min,
+          # and `rest` was the slowest lane (run 41627896638). `rest` holds the
+          # repo-wide checks and the tests of every other package.
           - lane: packages-api
             mode: packages
             args: --packages-only --package-group=api
@@ -87,6 +132,9 @@ jobs:
           - lane: packages-kortixd
             mode: packages
             args: --packages-only --package-group=kortixd
+          - lane: packages-publish
+            mode: packages
+            args: --packages-only --package-group=publish
           - lane: packages-rest
             mode: packages
             args: --packages-only --package-group=rest
@@ -95,7 +143,17 @@ jobs:
       TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       TEST_LANE: ${{ matrix.lane }}
       TEST_ARGS: ${{ matrix.args }}
+      TEST_DB_SHARD: ${{ matrix.db_shard }}
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/ms-playwright
+      # The supabase CLI pulls storage-api from public.ecr.aws by default, and
+      # ECR Public's data quota is shared per runner IP: the core lane died
+      # twice on release gates 42696873451 and 42716922285 ("error from
+      # registry: Data limit exceeded" → supabase_rest_kortix-local 503, no
+      # shard signal) while the same lane's ghcr.io pulls answered. GHCR hosts
+      # the same official mirrors; pin every supabase image pull to it.
+      # Vulcan bakes these images into the repo's warm runner template from
+      # .github/vulcan-images.txt: update that list with the Supabase CLI.
+      SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -106,7 +164,7 @@ jobs:
           node-version: 22
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.4
       # No node_modules cache: measured 2026-10-16 (runs
       # 38936414571 cold, 38937437360 warm), restoring the 1.33 GB node_modules
       # archive took 24-44 s plus a 4 s install, against a 41-49 s cold install.
@@ -117,6 +175,53 @@ jobs:
           pnpm install --frozen-lockfile
         env:
           npm_config_engine_strict: "false"
+      - name: Install git 2.45 or later
+        # The API image ships git 2.47. Partial project stores need
+        # GIT_NO_LAZY_FETCH (git 2.45+); on older git the API keeps whole
+        # clones, so the partial-store tests and every flow that reads a
+        # project would test the fallback, not what prod runs. ubuntu-24.04
+        # ships 2.43 (2026-11-03: 20 partial-store tests red in packages-api).
+        run: |
+          git_ok() { git --version | awk '{ split($3, v, "."); exit !(v[1] > 2 || (v[1] == 2 && v[2] >= 45)) }'; }
+          if git_ok; then
+            git --version
+            exit 0
+          fi
+          if ! command -v add-apt-repository >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends software-properties-common
+          fi
+          # Launchpad occasionally answers an add-apt-repository with its own
+          # HTTP 500 (OOPS ids) (release train 2026-11-09, run 42722612383), and
+          # its API can stop answering: on 2026-11-11 (release gate 43053256296)
+          # every lane timed out three times, ~2.5 min each, and ran on git 2.43.
+          # Each attempt gets 60 s; without the PPA, git is built from source.
+          for attempt in 1 2; do
+            if sudo timeout 60 add-apt-repository -y ppa:git-core/ppa; then
+              sudo apt-get update -qq
+              sudo apt-get install -y -qq --no-install-recommends git
+              break
+            fi
+            sleep 10
+          done
+          if ! git_ok; then
+            # The API image's git line, from GitHub's source archive (63 s in an ubuntu:24.04 container).
+            sudo rm -f /etc/apt/sources.list.d/git-core-ubuntu-ppa-*
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends build-essential ca-certificates curl libcurl4-openssl-dev libexpat1-dev libpcre2-dev libssl-dev zlib1g-dev
+            src="$(mktemp -d)"
+            curl -fsSL --retry 3 https://github.com/git/git/archive/refs/tags/v2.47.3.tar.gz | tar -xz -C "$src" --strip-components=1
+            # USE_LIBPCRE: tests run `git grep -P` (docker-rm-removes-volumes.test.ts).
+            opts=(prefix=/usr/local USE_LIBPCRE=YesPlease NO_TCLTK=1 NO_GETTEXT=1 NO_PERL=1 NO_PYTHON=1)
+            make -C "$src" -j"$(nproc)" "${opts[@]}" all >/dev/null
+            sudo make -C "$src" "${opts[@]}" install >/dev/null
+            # Later steps and every process they start find this git before /usr/bin/git.
+            echo /usr/local/bin >> "$GITHUB_PATH"
+            export PATH="/usr/local/bin:$PATH"
+            hash -r
+          fi
+          git --version
+          git_ok || { echo "::error::$(git --version) is below 2.45 after the PPA and the source build"; exit 1; }
       - name: Install ripgrep
         # The sandbox agent's glob/grep tools (kortix-sandbox-agent-server)
         # shell out to rg. The sandbox image ships it; GitHub's runner image
@@ -125,15 +230,15 @@ jobs:
         if: matrix.mode == 'packages'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ripgrep
       - name: Restore Chromium
-        # packages-rest also runs apps/web's layout test that launches Chromium.
-        # The core lanes run no package quality, so they need no Chromium.
-        if: matrix.lane == 'packages-rest'
+        # packages-rest runs apps/web's layout test and core-db the runner unit
+        # tests (tests/unit/evals-artifact-roles.test.ts): both launch Chromium.
+        if: matrix.lane == 'packages-rest' || matrix.lane == 'core-db'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Chromium
-        if: matrix.lane == 'packages-rest'
+        if: matrix.lane == 'packages-rest' || matrix.lane == 'core-db'
         run: pnpm --dir tests exec playwright install --with-deps chromium
       - name: Free the local Supabase ports
         # Blacksmith runners are reused, and a job that ended without stopping
@@ -197,6 +302,16 @@ jobs:
               docker ps -a --filter "publish=$port" --format '{{.ID}} {{.Image}} {{.Status}} {{.Ports}}' || true
             fi
           done
+      - name: Wait for the warm template's Docker images
+        # Vulcan loads the images of .github/vulcan-images.txt in the
+        # background when a job starts. `supabase start` would otherwise pull
+        # any image whose load has not finished from ghcr.io. The helper
+        # exits at once when nothing is loading; other runners skip the step.
+        if: startsWith(matrix.lane, 'core-')
+        run: |
+          if [ -x /opt/vulcan/bin/wait-warm-images ]; then
+            /opt/vulcan/bin/wait-warm-images 120
+          fi
       - name: Run the root test lane
         run: |
           set -euo pipefail
@@ -205,7 +320,11 @@ jobs:
           if [[ "$TEST_LANE" == packages-* ]]; then
             export KORTIX_PACKAGE_SKIP_SDK_TESTS=1
           fi
-          echo "[ci] lane=$TEST_LANE sha=$TEST_SHA command=pnpm test -- $TEST_ARGS"
+          if [[ -n "$TEST_DB_SHARD" ]]; then
+            export KORTIX_DB_SUITE_SHARD="$TEST_DB_SHARD"
+            export KORTIX_DB_SUITE_WORKERS=2
+          fi
+          echo "[ci] lane=$TEST_LANE sha=$TEST_SHA db_shard=${TEST_DB_SHARD:-none} command=pnpm test -- $TEST_ARGS"
           # shellcheck disable=SC2086 # TEST_ARGS is a matrix literal, split on purpose
           if [[ -n "$TEST_ARGS" ]]; then pnpm test -- $TEST_ARGS; else pnpm test; fi
       - name: Stop the local Supabase stack
@@ -239,6 +358,78 @@ jobs:
             !tests/test-results/deployment-bypass-state.json
           if-no-files-found: warn
           retention-days: 14
+
+  authorization-fixture:
+    name: Authorization HTTP shard ${{ matrix.shard }}/4
+    if: github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.action != 'labeled' && !github.event.pull_request.draft
+    # Executes PR-head code. Do not route it onto a configurable runner pool.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+      KORTIX_DB_SUITE_SHARD: ${{ matrix.shard }}/4
+      KORTIX_DB_SUITE_WORKERS: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+      - name: Install workspace dependencies
+        run: corepack enable pnpm && pnpm install --frozen-lockfile
+        env:
+          npm_config_engine_strict: 'false'
+      - name: Run the isolated authorization fixture
+        run: pnpm test -- --db-only integration-authorization-http-matrix
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: authorization-http-matrix-${{ matrix.shard }}
+          path: tests/test-results/authorization-http-matrix.json
+          if-no-files-found: error
+
+  authorization-report:
+    name: Authorization HTTP fixture
+    needs: authorization-fixture
+    if: ${{ !cancelled() && needs.authorization-fixture.result != 'skipped' }}
+    # The report also runs a script from the PR head.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: authorization-http-matrix-*
+          path: authorization-shards
+      - name: Combine the exact-head authorization reports
+        if: always()
+        run: bun tests/bin/authorization-http-artifact.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: authorization-http-matrix
+          path: tests/test-results/authorization-http-matrix.json
+          if-no-files-found: error
+      - name: Require every authorization shard to pass
+        if: always()
+        env:
+          SHARD_RESULT: ${{ needs.authorization-fixture.result }}
+        run: test "$SHARD_RESULT" = success
 
   trunk-report:
     name: trunk verdict
@@ -294,7 +485,7 @@ jobs:
           {
             echo "## \`dev\` @ \`${SHA:0:8}\`: failure"
             echo
-            echo "Contract lanes (\`core-flows\`, \`core-db\`, \`packages-*\`)."
+            echo "Contract lanes (\`core-flows\`, \`core-db*\`, \`packages-*\`)."
             if [ -n "$failed" ]; then
               echo
               echo "Failing lanes: \`$failed\`"

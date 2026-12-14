@@ -1,6 +1,6 @@
 /**
- * Types matching the OpenCode server REST API responses.
- * See: https://opencode.ai/docs/server/#files
+ * Types matching the sandbox daemon's file REST API responses (the
+ * OpenCode-shaped `/file` routes kortixd serves).
  */
 
 /** GET /file?path=<path> response item */
@@ -71,6 +71,8 @@ export interface GitCommit {
   author: string;
   /** Commit author email */
   authorEmail: string;
+  /** Who saved a config volume version: a person, an agent, or Kortix itself. Absent on a git commit. */
+  authorKind?: 'person' | 'agent' | 'system';
   /** Commit date as ISO string */
   date: string;
   /** Commit date as unix timestamp (ms) */

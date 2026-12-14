@@ -25,6 +25,7 @@ import { FormEvent, useMemo, useState } from 'react';
 
 import { EnterpriseUpsell } from '@/components/iam/enterprise-upsell';
 import { GroupAccessPanel } from '@/components/iam/group-access-panel';
+import { SettingsPageHeader, useSettingsPageTitle } from '@kortix/ui/settings-section-header';
 import { Badge } from '@kortix/ui/badge';
 import { Button } from '@kortix/ui/button';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
@@ -50,7 +51,7 @@ import {
 } from '@kortix/ui/modal';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { errorToast, successToast } from '@kortix/ui/toast';
-import { EmptyState } from '@kortix/ui/empty-state';
+import { SettingsEmpty } from '@kortix/ui/settings-row';
 import { ErrorState } from '@kortix/ui/error-state';
 import { AccessRow } from '@kortix/ui/access';
 import { RBAC_UPSELL_MESSAGE, pluralize } from '@kortix/ui/access/access/index';
@@ -58,7 +59,7 @@ import { type AccountGroup, createGroup, deleteGroup, listGroups } from '@/lib/i
 
 /** A Linear list row: flat on the page, a hover fill, no border or card.
  *  Overrides `AccessRow`'s card dialect through its `className`. */
-const FLAT_ROW_CLASS = 'hover:bg-hover rounded-md border-0 bg-transparent px-3 py-2';
+const FLAT_ROW_CLASS = 'hover:bg-hover rounded-lg border-0 bg-transparent px-3 py-2';
 
 interface GroupsTabProps {
   accountId: string;
@@ -149,6 +150,8 @@ function GroupsList({
   onSelectGroup: (id: string) => void;
 }) {
   const tHardcodedUi = useTranslations('hardcodedUi');
+  // Inside Workspace settings the h1 is the rail row's label.
+  const settingsTitle = useSettingsPageTitle();
   const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -193,14 +196,14 @@ function GroupsList({
   const createAction =
     canCreate && settled && !upsellOnly ? (
       rbacEnabled ? (
-        <Button onClick={() => setCreateOpen(true)} size="sm" variant="secondary" className="gap-1.5">
+        <Button onClick={() => setCreateOpen(true)} variant="secondary" className="gap-1.5">
           <PlusIcon className="size-4" />
           {tHardcodedUi.raw('i18nComplete.texte3c4877576de')}
         </Button>
       ) : (
         <Hint label={RBAC_UPSELL_MESSAGE} side="top" className="max-w-xs">
           <span className="inline-flex">
-            <Button size="sm" variant="secondary" className="gap-1.5" disabled>
+            <Button variant="secondary" className="gap-1.5" disabled>
               <PlusIcon className="size-4" />
               {tHardcodedUi.raw('i18nComplete.texte3c4877576de')}
             </Button>
@@ -215,19 +218,13 @@ function GroupsList({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-0.5">
-          <h1 className="text-foreground text-2xl font-medium tracking-tight text-balance">
-            {tHardcodedUi.raw('i18nComplete.text39bbb719fa2b')}
-          </h1>
-          <p className="text-muted-foreground text-xs">
-            {tHardcodedUi.raw(
-              'autoComponentsIamGroupsTabJsxAttrDescriptionBundleMembersTogether2839aadc',
-            )}
-          </p>
-        </div>
-        {createAction}
-      </div>
+      <SettingsPageHeader
+        title={settingsTitle ?? tHardcodedUi.raw('i18nComplete.text39bbb719fa2b')}
+        description={tHardcodedUi.raw(
+          'autoComponentsIamGroupsTabJsxAttrDescriptionBundleMembersTogether2839aadc',
+        )}
+        action={createAction ?? undefined}
+      />
 
       {upsellOnly ? <EnterpriseUpsell feature="groups" accountId={accountId} /> : null}
 
@@ -252,7 +249,7 @@ function GroupsList({
           title={tHardcodedUi.raw('i18nComplete.textab76ead329cc')}
           description={(groupsQuery.error as Error)?.message}
           action={
-            <Button variant="outline" size="sm" onClick={() => groupsQuery.refetch()}>
+            <Button variant="outline" onClick={() => groupsQuery.refetch()}>
               {tHardcodedUi.raw('i18nComplete.text942087cc2d41')}
             </Button>
           }
@@ -262,23 +259,17 @@ function GroupsList({
       {groupsQuery.isLoading && (
         <div className="space-y-1">
           {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-11 w-full rounded-md" />
+            <Skeleton key={i} className="h-11 w-full rounded-lg" />
           ))}
         </div>
       )}
 
       {settled && !upsellOnly && filtered.length === 0 && (
-        <EmptyState
-          size="sm"
-          title={
-            search
-              ? tHardcodedUi.raw('i18nComplete.text912c257cf5b2')
-              : tHardcodedUi.raw('i18nComplete.text07514d065adb')
-          }
-          description={
-            !search && canCreate ? tHardcodedUi.raw('i18nComplete.texte268202ba9f5') : undefined
-          }
-        />
+        <SettingsEmpty>
+          {search
+            ? tHardcodedUi.raw('i18nComplete.text912c257cf5b2')
+            : tHardcodedUi.raw('i18nComplete.text07514d065adb')}
+        </SettingsEmpty>
       )}
 
       {settled && filtered.length > 0 && (
@@ -301,7 +292,6 @@ function GroupsList({
                   </Badge>
                 ) : null
               }
-              metaParts={[g.description || null].filter(Boolean)}
               trailing={
                 <span className="tabular-nums">
                   {[
@@ -414,7 +404,7 @@ function CreateGroupDialog({
         onOpenChange(next);
       }}
     >
-      <ModalContent className="sm:max-w-md">
+      <ModalContent className="lg:max-w-md">
         <ModalHeader>
           <ModalTitle>{tHardcodedUi.raw('i18nComplete.texte3c4877576de')}</ModalTitle>
           <ModalDescription>
@@ -460,8 +450,7 @@ function CreateGroupDialog({
           <ModalFooter className="sm:justify-between">
             <Button
               type="button"
-              variant="outline-ghost"
-              size="sm"
+              variant="outline"
               onClick={() => onOpenChange(false)}
               disabled={createMutation.isPending}
             >
@@ -469,7 +458,6 @@ function CreateGroupDialog({
             </Button>
             <Button
               type="submit"
-              size="sm"
               disabled={!name.trim() || createMutation.isPending}
               className="gap-1.5"
             >

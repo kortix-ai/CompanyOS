@@ -21,7 +21,7 @@ let client: InstanceType<typeof import('@tanstack/react-query').QueryClient> | u
 const projectId = '00000000-0000-4000-8000-000000000001';
 const artifactA = '00000000-0000-4000-8000-000000000002';
 const artifactB = '00000000-0000-4000-8000-000000000003';
-const artifactUrl = (id: string) => `https://example.test/projects/${projectId}/artifacts/${id}`;
+const artifactUrl = (id: string) => `https://example.test/workspaces/${projectId}/artifacts/${id}`;
 
 beforeAll(async () => {
   const win = new Window({ url: 'https://example.test/', width: 720, height: 480 });
@@ -96,12 +96,34 @@ async function mount(booting = false) {
   await m.act(async () => root!.render(drawer('session-a', booting)));
 }
 
+
+/** The modal's close control, by its accessible name (`aria-label` or screen-reader text). */
+function closeButton(): HTMLButtonElement {
+  const button = [...document.querySelectorAll('button')].find(
+    (b) => b.getAttribute('aria-label') === 'Close' || b.textContent?.trim() === 'Close',
+  );
+  if (!button) throw new Error('no Close button');
+  return button as HTMLButtonElement;
+}
+
 test('720px Artifact intent renders the registered Viewer while its session is booting', async () => {
   await mount(true);
   await m.act(async () => m.open('browser', 'chat', { url: artifactUrl(artifactA), title: 'Owned A' }));
   expect(m.store.getState().mobileToolTarget?.url).toBe(artifactUrl(artifactA));
   expect(document.querySelector(`[data-host-artifact="${artifactA}"]`)).not.toBeNull();
   expect(m.store.getState().pendingQuickView).toBeNull();
+});
+
+test('an Artifact in the drawer draws only its own header: no Browser title row, no second close', async () => {
+  await mount();
+  await m.act(async () => m.open('browser', 'chat', { url: artifactUrl(artifactA) }));
+  const visibleBrowserTitle = [...document.querySelectorAll('h2, [data-slot=modal-title], [data-slot=dialog-title]')].find(
+    (e) => e.textContent?.trim() === 'Browser' && !e.classList.contains('sr-only'),
+  );
+  expect(visibleBrowserTitle).toBeUndefined();
+  expect([...document.querySelectorAll('button')].some((b) => b.getAttribute('aria-label') === 'Close' || b.textContent?.trim() === 'Close')).toBe(false);
+  await m.act(async () => ([...document.querySelectorAll('button')].find((b) => b.textContent === 'Close owned Artifact') as HTMLButtonElement).click());
+  expect(m.store.getState().mobileToolView).toBeNull();
 });
 
 test('actual drawer target replacement drops A draft, and close or session switch clears its target', async () => {
@@ -113,7 +135,7 @@ test('actual drawer target replacement drops A draft, and close or session switc
   await m.act(async () => m.open('browser', 'chat', { url: artifactUrl(artifactB) }));
   expect(document.querySelector(`[data-host-artifact="${artifactA}"]`)).toBeNull();
   expect((document.querySelector('input[aria-label="Owned draft"]') as HTMLInputElement).value).toBe('');
-  await m.act(async () => (document.querySelector('button[aria-label="Close"]') as HTMLButtonElement).click());
+  await m.act(async () => ([...document.querySelectorAll('button')].find((b) => b.textContent === 'Close owned Artifact') as HTMLButtonElement).click());
   expect(m.store.getState().mobileToolView).toBeNull();
   expect(m.store.getState().mobileToolTarget).toBeNull();
   await m.act(async () => m.open('browser', 'chat', { url: artifactUrl(artifactA) }));

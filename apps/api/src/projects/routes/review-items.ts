@@ -7,7 +7,6 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { relayReviewCard } from '../../channels/turn-relay';
 import { PROJECT_ACTIONS } from '../../iam';
-import { assertAgentScope } from '../../iam/agent-scope';
 import { auth, errors, json, lenientBody, queryText } from '../../openapi';
 import { isUuid } from '../../shared/validate';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
@@ -39,6 +38,7 @@ import {
   reviewSummary,
   serializeReviewItem,
 } from '../review-items';
+import { workspaceIdParam } from '../../shared/route-params';
 
 const KINDS = ['change', 'approval', 'output', 'decision', 'batch'] as const;
 const RISKS = ['none', 'low', 'medium', 'high'] as const;
@@ -49,14 +49,17 @@ export function registerReviewItemsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/review/summary',
+      path: '/{workspaceId}/review/summary',
+      operationId: 'review.summary.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_REVIEW_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['review'],
       summary: 'Count the review items that need you',
       description:
         'How many review items wait on the caller (the Needs you segment of `GET /review/items`), in total and by originating session. Counts only: the always-mounted badges poll this, not the list.',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
       },
       responses: {
         200: json(
@@ -70,7 +73,7 @@ export function registerReviewItemsRoutes(): void {
       },
     }),
     async (c) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertProjectCapability(
@@ -95,14 +98,17 @@ export function registerReviewItemsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/review/items',
+      path: '/{workspaceId}/review/items',
+      operationId: 'review.items.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_REVIEW_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['review'],
       summary: 'List review items (approvals and change requests)',
       description:
         'One page of the inbox: Needs you, then Waiting, then Done, newest first within each. Pass `next_cursor` back as `cursor` for the next page; `null` means the last page. A walk is not a snapshot: an item whose status changes between two pages can come back on a later page or be missed.',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         query: z
           .object({
             segment: queryText('`needs_you`, `waiting` or `done`. Default: all three. Anything else is a 400.'),
@@ -123,8 +129,8 @@ export function registerReviewItemsRoutes(): void {
         ...errors(400, 403, 404),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertProjectCapability(
@@ -176,20 +182,23 @@ export function registerReviewItemsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/review/items/{reviewItemId}',
+      path: '/{workspaceId}/review/items/{reviewItemId}',
+      operationId: 'review.items.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_REVIEW_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['review'],
       summary: 'Get a review item',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string(), reviewItemId: z.string() }),
+        params: z.object({ workspaceId: z.string(), reviewItemId: z.string() }),
       },
       responses: {
         200: json(z.object({ review_item: AnyObject }), 'Review item'),
         ...errors(400, 403, 404),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertProjectCapability(
@@ -218,12 +227,15 @@ export function registerReviewItemsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/review/items',
+      path: '/{workspaceId}/review/items',
+      operationId: 'review.items.submit',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_REVIEW_SUBMIT,
+      'x-kortix-exposure': 'agent',
       tags: ['review'],
       summary: 'Create a review item',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         body: { content: { 'application/json': { schema: lenientBody({
             kind: z.enum(['output', 'decision', 'batch']).openapi({ description: 'Review item kind.' }),
             title: z.string().openapi({ description: 'Title.' }),
@@ -239,8 +251,8 @@ export function registerReviewItemsRoutes(): void {
         ...errors(400, 403, 404),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const body = await readJsonObject(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -253,8 +265,6 @@ export function registerReviewItemsRoutes(): void {
         projectId,
         PROJECT_ACTIONS.PROJECT_REVIEW_SUBMIT,
       );
-      // Agent-side gate: submitting a reviewable is the agent's intended path.
-      assertAgentScope(c, 'project.review.submit');
 
       const kind = normalizeString(body.kind);
       if (!isSubmittableKind(kind)) {
@@ -315,12 +325,15 @@ export function registerReviewItemsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/review/items/{reviewItemId}/act',
+      path: '/{workspaceId}/review/items/{reviewItemId}/act',
+      operationId: 'review.items.act',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_REVIEW_ACT,
+      'x-kortix-exposure': 'agent',
       tags: ['review'],
       summary: 'Approve, reject or act on a review item',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string(), reviewItemId: z.string() }),
+        params: z.object({ workspaceId: z.string(), reviewItemId: z.string() }),
         body: { content: { 'application/json': { schema: lenientBody({
             verdict: z.enum(['approve', 'reject', 'changes', 'answer', 'dismiss']).openapi({ description: 'Decision on the item.' }),
             feedback: z.string().optional().openapi({ description: 'Comment or answer text.' }),
@@ -331,8 +344,8 @@ export function registerReviewItemsRoutes(): void {
         ...errors(400, 403, 404, 409),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const reviewItemId = c.req.param('reviewItemId');
       const body = await readJsonObject(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
@@ -365,7 +378,8 @@ export function registerReviewItemsRoutes(): void {
         feedback: normalizeString(body.feedback),
         actingUserId: loaded.userId,
       });
-      if (!row) return c.json({ error: 'Review item not found' }, 404);
+      // Null after the read above: another reviewer decided it first.
+      if (!row) return c.json({ error: 'Review item is already decided' }, 409);
       return c.json(serializeReviewItem(row));
     },
   );
@@ -374,12 +388,15 @@ export function registerReviewItemsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/review/bulk',
+      path: '/{workspaceId}/review/bulk',
+      operationId: 'review.items.bulk_act',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_REVIEW_ACT,
+      'x-kortix-exposure': 'agent',
       tags: ['review'],
       summary: 'Act on several review items at once',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         body: { content: { 'application/json': { schema: lenientBody({
             ids: z.array(z.string()).openapi({ description: 'Review item ids (native, call:<execution_id>), at most 50. review_item_ids is accepted as an alias.' }),
             verdict: z.enum(['approve', 'reject', 'changes', 'answer', 'dismiss']).openapi({ description: 'Decision applied to every item.' }),
@@ -399,8 +416,8 @@ export function registerReviewItemsRoutes(): void {
         ...errors(400, 403, 404),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const body = await readJsonObject(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);

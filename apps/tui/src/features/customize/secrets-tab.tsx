@@ -19,7 +19,7 @@ import { useCallback, useMemo, useState } from 'react';
 
 import { relativeAge } from '../../lib/relative-time.ts';
 import { theme } from '../../theme.ts';
-import { List, type ListItem, Spinner, layoutRow } from '../../ui/index.ts';
+import { List, type ListItem, Spinner, layoutRow, useScreenAction } from '../../ui/index.ts';
 import type { CustomizeTabProps } from './customize-screen.tsx';
 import { matchesCustomizeBinding } from './keys.ts';
 import { errorText } from './use-project-detail.ts';
@@ -206,7 +206,7 @@ export function SecretsTabView({
         <text fg={theme.fg}>New secret — name</text>
         <text fg={theme.faint}>The env var key, e.g. STRIPE_API_KEY.</text>
         <box flexDirection="row" width={width}>
-          <text fg={theme.accent}>{'▌'}</text>
+          <text fg={theme.brand}>{'▌'}</text>
           <input
             focused
             flexGrow={1}
@@ -230,7 +230,7 @@ export function SecretsTabView({
         <text fg={theme.fg}>{layoutRow('New secret — value', draftName.trim(), bodyWidth)}</text>
         <text fg={theme.faint}>The value is masked and is never printed.</text>
         <text fg={theme.fg}>
-          <span fg={theme.accent}>{'▌'}</span>
+          <span fg={theme.brand}>{'▌'}</span>
           {draftValue ? '•'.repeat(draftValue.length) : ''}
         </text>
         <text fg={theme.faint}>Enter save · Esc cancel</text>
@@ -262,7 +262,7 @@ export function SecretsTabView({
         onSelectedChange={setCursorId}
         maxRows={Math.max(height - (confirming ? 4 : 1) - (busyMessage ? 1 : 0), 1)}
         width={width}
-        emptyText="No secrets in this project yet."
+        emptyText="No secrets in this workspace yet."
       />
       {busyMessage ? <text fg={theme.faint}>{busyMessage}</text> : null}
       <text fg={theme.faint}>{hints}</text>
@@ -280,31 +280,21 @@ export function SecretsTab({
   onInputActive,
 }: CustomizeTabProps) {
   const query = useProjectSecrets(projectId);
-  const [busy, setBusy] = useState<string | null>(null);
+  const { busy, run } = useScreenAction(onToast);
   const rows = useMemo(() => (query.data ? secretRows(query.data) : []), [query.data]);
 
   const create = useCallback(
     (input: { name: string; value: string }) => {
-      setBusy('saving…');
-      void query.upsert
-        .mutateAsync(input)
-        .then(() => onToast?.(`${input.name} saved.`))
-        .catch((error: unknown) => onToast?.(errorText(error), 'error'))
-        .finally(() => setBusy(null));
+      run('saving…', () => query.upsert.mutateAsync(input), `${input.name} saved.`);
     },
-    [query.upsert, onToast],
+    [run, query.upsert],
   );
 
   const remove = useCallback(
     (identifier: string) => {
-      setBusy('deleting…');
-      void query.remove
-        .mutateAsync(identifier)
-        .then(() => onToast?.(`${identifier} deleted.`))
-        .catch((error: unknown) => onToast?.(errorText(error), 'error'))
-        .finally(() => setBusy(null));
+      run('deleting…', () => query.remove.mutateAsync(identifier), `${identifier} deleted.`);
     },
-    [query.remove, onToast],
+    [run, query.remove],
   );
 
   return (

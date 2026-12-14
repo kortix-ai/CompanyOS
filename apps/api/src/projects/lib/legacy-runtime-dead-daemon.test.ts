@@ -6,6 +6,7 @@ import {
   type LegacyBootstrapDeps,
   REQUIRED_RUNTIME_CAPABILITIES,
   bootstrapLegacyRuntime,
+  toolReliefCommand,
 } from './legacy-runtime-bootstrap';
 
 /**
@@ -36,7 +37,7 @@ const MANIFEST: ExpectedRunningAssets = {
 /** A fully converged daemon under #7859's contract: capabilities present, `running` matching the manifest sha-to-sha, nothing pending, nothing pinned. */
 const CURRENT_HEALTH = {
   daemon: 'ok',
-  opencode: 'ok',
+  harness: { id: 'pi', version: null, state: 'ok', ready: true, error: null, session: { id: null, required: false }, turn: null, details: {} },
   capabilities: [...REQUIRED_RUNTIME_CAPABILITIES],
   uptime_s: 600,
   runtime: {
@@ -84,6 +85,9 @@ function deadDaemonDeps(
       // (exit 7). That probe is not the relaunch, so it is not counted in execs.
       if (cmd.join(' ').includes('127.0.0.1:8000/kortix/health')) {
         return { exitCode: 7, stdout: '', stderr: 'Failed to connect to 127.0.0.1 port 8000' };
+      }
+      if (cmd.join('\n') === toolReliefCommand().join('\n')) {
+        return { exitCode: 0, stdout: '{"relief":1,"groups":0,"processes":0}\n', stderr: '' };
       }
       calls.execs.push(cmd);
       return {

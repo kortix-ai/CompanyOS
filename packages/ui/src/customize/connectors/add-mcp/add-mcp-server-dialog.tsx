@@ -20,6 +20,8 @@ import {
   ModalTitle,
 } from '../../../primitives/modal';
 import { errorToast, successToast, warningToast } from '../../../primitives/toast';
+import { useProjectAgentIdentities } from '../../../access/access/agent-principals';
+import { useAddForAgent } from '../add-for-agent';
 import { connectorHref } from '../connector-routes';
 import { AudienceFields } from '../../sections/add-account-fields';
 import { isAuthChallenge } from '../../sections/connector-connection-form';
@@ -32,7 +34,7 @@ import { PROJECT_ACTIONS } from '../../../internal/lib/project-actions';
 import { useProjectCan } from '../../../internal/lib/use-project-can';
 
 import type { McpServerApp } from '../install/mcp-first';
-import { addMcpServer, mcpAppIdentity, mcpServerIdentity } from './add-mcp-server';
+import { addMcpServer, mcpAppIdentity, mcpServerIdentity, type AddMcpStage } from './add-mcp-server';
 import { sdkAddMcpServerDeps } from './add-mcp-server-deps';
 
 type Audience = Pick<NewAccountDraft, 'audience' | 'picked'>;
@@ -72,6 +74,7 @@ export function AddMcpServerDialog({
   const tSharing = useTranslations('accessSharing');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const router = useUiRouter();
+  const forAgent = useAddForAgent();
   const id = useId();
   const accountId = useProjectAccountId(projectId);
   const canManageConnections =
@@ -88,7 +91,18 @@ export function AddMcpServerDialog({
     : tSharing('visibilityEveryone');
 
   const [url, setUrl] = useState(app?.url ?? initial?.url ?? '');
-  const [audience, setAudience] = useState<Audience>({ audience: 'private', picked: NO_PICKS });
+  // Opened for an agent: the account is shared with that agent alone, as Add
+  // account does there. A choice the user makes replaces it.
+  const identities = useProjectAgentIdentities(projectId, forAgent !== null);
+  const agentId = forAgent ? identities.data?.find((a) => a.agent_name === forAgent.agentName)?.service_account_id : undefined;
+  const preset: Audience | null =
+    agentId && canManageConnections ? { audience: 'members', picked: { ...NO_PICKS, agentIds: [agentId] } } : null;
+  const [chosen, setAudience] = useState<Audience | null>(null);
+  const audience: Audience = chosen ?? preset ?? { audience: 'private', picked: NO_PICKS };
+  // The phase running while Connect is pending: a slow server can stretch the
+  // serial phases to minutes, and the wait must say what it is waiting on
+  // (KRTX-4640).
+  const [stage, setStage] = useState<AddMcpStage | null>(null);
   // The catalogue app's own server, unchanged: named after the app, and its
   // sign-in is known to be one click (`mcpServerFor`).
   const appServer = app !== null && url.trim() === app.url;
@@ -113,9 +127,10 @@ export function AddMcpServerDialog({
           audience: audience.audience,
           grantees: newAccountGrantees(audience.picked),
           takenSlugs,
-          returnUrl: (slug) => `${window.location.origin}${connectorHref(projectId, slug)}`,
+          // Opened for an agent: the sign-in comes back to the agent's page.
+          returnUrl: (slug) => `${window.location.origin}${forAgent ? forAgent.href(slug) : connectorHref(projectId, slug)}`,
         },
-        sdkAddMcpServerDeps(accountId),
+        { ...sdkAddMcpServerDeps(accountId), onStage: setStage },
       ),
     onSuccess: (result) => {
       onAdded();
@@ -135,6 +150,10 @@ export function AddMcpServerDialog({
       // A server that refused the probe and has no one-click sign-in asks
       // for its credential there.
       const needsCredential = result.syncError !== null && isAuthChallenge(result.syncError);
+      if (forAgent && !needsCredential) {
+        forAgent.turnOn(result.slug);
+        return;
+      }
       router.push(
         connectorHref(
           projectId,
@@ -163,7 +182,8 @@ export function AddMcpServerDialog({
     if (!next) {
       setUrl(app?.url ?? '');
       setNameEdit(null);
-      setAudience({ audience: 'private', picked: NO_PICKS });
+      setAudience(null);
+      setStage(null);
     }
   };
 
@@ -235,13 +255,17 @@ export function AddMcpServerDialog({
               shareRequiresLabel={tSharing('shareRequiresManage')}
               disabled={add.isPending}
             />
+            {add.isPending && stage ? (
+              <FieldDescription role="status" aria-live="polite">
+                {t(stage === 'connector' ? 'addMcpStageConnector' : stage === 'account' ? 'addMcpStageAccount' : 'addMcpStageSignIn')}
+              </FieldDescription>
+            ) : null}
           </ModalBody>
           <ModalFooter className="sm:justify-between">
             {app && nameEdit === null ? (
               <Button
                 type="button"
-                variant="text"
-                size="sm"
+                variant="link"
                 className="px-0"
                 onClick={() => setNameEdit(identity?.name ?? app.name)}
                 disabled={add.isPending}
@@ -251,7 +275,7 @@ export function AddMcpServerDialog({
             ) : null}
             <Button
               type="button"
-              variant="outline-ghost"
+              variant="outline"
               className={app && nameEdit === null ? 'sm:ml-auto' : undefined}
               onClick={() => close(false)}
               disabled={add.isPending}

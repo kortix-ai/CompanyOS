@@ -14,8 +14,13 @@ mock.module('@tanstack/react-query', () => ({
     invalidateQueries: (opts: { queryKey: unknown[] }) => {
       invalidated.push(opts.queryKey);
     },
+    getQueryData: (key: unknown[]) => cache.get(JSON.stringify(key)),
     setQueryData: (key: unknown[], update: (old: unknown) => unknown) => {
       cache.set(JSON.stringify(key), update(cache.get(JSON.stringify(key))));
+    },
+    setQueriesData: (filters: { queryKey: unknown[] }, update: (old: unknown) => unknown) => {
+      const prefix = JSON.stringify(filters.queryKey).slice(0, -1);
+      for (const [key, value] of cache) if (key.startsWith(prefix)) cache.set(key, update(value));
     },
   }),
 }));
@@ -70,24 +75,40 @@ describe('multi-agent hooks', () => {
     expect((useTeammates('p1', 's1', { enabled: false }) as any).enabled).toBe(false);
   });
 
-  test('every read polls at most every 5 s while the page is visible', () => {
+  test('every read polls every 5 s while the session works or when the caller says nothing, every 30 s while idle', () => {
+    for (const options of [{ live: true }, {}]) {
+      for (const hook of [
+        useReachableAgents('p1', 's1', 'mine', options),
+        usePeerMessages('p1', 's1', 'in', options),
+        useTeamTasks('p1', 's1', options),
+        useSessionWorkflows('p1', 's1', options),
+        useTeammates('p1', 's1', options),
+      ] as any[]) {
+        expect(interval(hook)).toBe(5_000);
+        expect(hook.refetchIntervalInBackground).toBe(false);
+      }
+    }
+    const idle = { live: false };
     for (const hook of [
-      useReachableAgents('p1', 's1'),
-      usePeerMessages('p1', 's1', 'in'),
-      useTeamTasks('p1', 's1'),
-      useSessionWorkflows('p1', 's1'),
-      useTeammates('p1', 's1'),
+      useReachableAgents('p1', 's1', 'mine', idle),
+      usePeerMessages('p1', 's1', 'in', idle),
+      useTeamTasks('p1', 's1', idle),
+      useSessionWorkflows('p1', 's1', idle),
+      useTeammates('p1', 's1', idle),
     ] as any[]) {
-      expect(interval(hook)).toBeLessThanOrEqual(5_000);
-      expect(interval(hook)).toBeGreaterThan(0);
+      expect(interval(hook)).toBe(30_000);
       expect(hook.refetchIntervalInBackground).toBe(false);
     }
   });
 
-  test('workflow runs poll faster while one runs', () => {
-    const hook = useSessionWorkflows('p1', 's1') as any;
-    expect(interval(hook, [{ status: 'running' }])).toBe(2_000);
-    expect(interval(hook, [{ status: 'done' }])).toBe(5_000);
+  test('workflow runs poll every 2 s while one runs, even in an idle session', () => {
+    expect(interval(useSessionWorkflows('p1', 's1', { live: false }) as any, [{ status: 'running' }])).toBe(2_000);
+    // Every run ended: the read stops (finding 14), unless the session works and can start a new run.
+    expect(interval(useSessionWorkflows('p1', 's1', { live: false }) as any, [{ status: 'done' }])).toBe(false);
+    expect(interval(useSessionWorkflows('p1', 's1') as any, [{ status: 'done' }])).toBe(false);
+    expect(interval(useSessionWorkflows('p1', 's1', { live: true }) as any, [{ status: 'done' }])).toBe(5_000);
+    // No run yet: the read keeps polling to find the first one.
+    expect(interval(useSessionWorkflows('p1', 's1', { live: false }) as any, [])).toBe(30_000);
   });
 
   test('approve and deny refresh the session agents reads', () => {
@@ -127,7 +148,7 @@ describe('multi-agent hooks', () => {
     const { configureKortix } = await import('../core/http/config');
     configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
     expect(await (useTeammates('p1', 's1') as any).queryFn()).toEqual([]);
-    expect(calls[0]).toBe('http://test.local/projects/p1/sessions?limit=50&team_lead=s1');
+    expect(calls[0]).toBe('http://test.local/workspaces/p1/sessions?limit=50&team_lead=s1');
   });
 });
 
@@ -139,5 +160,64 @@ describe('useSessionChildren', () => {
     const live = useSessionChildren('p1', 's1', { refetchInterval: 5_000 }) as any;
     expect(live.refetchInterval).toBe(5_000);
     expect(live.refetchIntervalInBackground).toBe(false);
+  });
+});
+
+describe('useSessionChildren keeps the parent row in the session list current', () => {
+  const session = (session_id: string, child_count?: number) => ({ session_id, child_count });
+  const listKey = (filters: Record<string, unknown>) =>
+    JSON.stringify(qk.project.sessionsPaged('p1', 'visible', filters));
+  const pageOf = (items: unknown[]) => ({ pages: [{ items, next_cursor: null }], pageParams: [null] });
+  const childCountIn = (key: string, sessionId: string) =>
+    ((cache.get(key) as any).pages[0].items as Array<{ session_id: string; child_count?: number }>).find(
+      (row) => row.session_id === sessionId,
+    )?.child_count;
+
+  async function readChildren(count: number, q?: string) {
+    globalThis.fetch = mock(async () =>
+      new Response(JSON.stringify(Array.from({ length: count }, (_, i) => session(`c${i}`))), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    ) as unknown as typeof fetch;
+    const { configureKortix } = await import('../core/http/config');
+    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
+    const { useSessionChildren } = await import('./use-project-sessions');
+    await (useSessionChildren('p1', 's1', q ? { q } : undefined) as any).queryFn({ pageParam: null });
+  }
+
+  // A spawned session showed in the sidebar only after a reload: the sidebar
+  // opens a row's children only when the row's `child_count` is above 0, and
+  // that list did not refresh when a child was created.
+  test('a child the parent row does not count yet raises its child_count in every list', async () => {
+    const roots = listKey({ parent: 'root' });
+    const pinned = listKey({ parent: 'root', view: 'pinned' });
+    cache.set(roots, pageOf([session('s1', 0), session('s2', 0)]));
+    cache.set(pinned, pageOf([session('s1')]));
+
+    await readChildren(2);
+
+    expect(childCountIn(roots, 's1')).toBe(2);
+    expect(childCountIn(pinned, 's1')).toBe(2);
+    expect(childCountIn(roots, 's2')).toBe(0);
+  });
+
+  test('never lowers a count: the parent counts children this viewer cannot list', async () => {
+    const roots = listKey({ parent: 'root' });
+    const before = pageOf([session('s1', 5)]);
+    cache.set(roots, before);
+
+    await readChildren(2);
+
+    expect(cache.get(roots)).toBe(before);
+  });
+
+  test('a search over the children says nothing about how many there are', async () => {
+    const roots = listKey({ parent: 'root' });
+    cache.set(roots, pageOf([session('s1', 0)]));
+
+    await readChildren(1, 'website');
+
+    expect(childCountIn(roots, 's1')).toBe(0);
   });
 });

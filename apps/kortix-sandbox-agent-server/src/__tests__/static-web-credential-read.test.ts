@@ -6,7 +6,8 @@
  * where the daemon writes:
  *
  *   ~/.config/kortix-opencode.json          the session's LLM gateway key and,
- *                                           on Daytona, its connector PAT
+ *                                           on the removed Daytona provider,
+ *                                           its connector PAT
  *   ~/.local/share/opencode/auth.json       the account's Codex/OpenCode
  *                                           subscription credential
  *
@@ -50,7 +51,7 @@ async function get(path: string): Promise<{ status: number; body: string }> {
 }
 
 describe('the credential files are not readable', () => {
-  // The real paths, from opencode.ts. Written for whatever user the daemon runs
+  // The real paths a box OpenCode booted before the sunset still holds. Written for whatever user the daemon runs
   // as, so the test asserts on the ROUTE being refused rather than on a file it
   // would have to create in a real home directory.
   const CREDENTIAL_PATHS = [

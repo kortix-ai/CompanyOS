@@ -201,6 +201,7 @@ function webRootAndDark(): string {
   }
   lines.push(decl('radius', vs.radius.base));
   lines.push(decl('tracking-normal', vs.typography.tracking.normal));
+  for (const k of ['normal', 'medium', 'semibold', 'bold'] as const) lines.push(decl(`font-weight-${k}`, String(vs.typography.weight_values[k])));
   lines.push(decl('spacing', vs.spacing.web_base));
   for (const [k, v] of Object.entries<any>(vs.motion.duration)) lines.push(decl(`duration-${k}`, `${v.ms}ms`));
   for (const [k, v] of Object.entries<any>(vs.motion.easing))
@@ -248,6 +249,9 @@ function webTheme(): string {
   L.push(`/* ${vs.color.glyph.rule} */`);
   for (const fam of ['fill', 'ring'])
     for (const [k, v] of Object.entries<any>(vs.color.glyph[fam])) L.push(pair(`glyph-${fam}-${k}`, v));
+  // The solid values live on :root in theme.css (glyph-tint.ts reads them at runtime); @theme only aliases them.
+  L.push(`/* ${vs.color.glyph.solid_rule} */`);
+  for (const k of Object.keys(vs.color.glyph.ring)) L.push(`--color-glyph-solid-${k}: var(--glyph-solid-${k});`);
   L.push('/* Motion. Tailwind 4 reads duration utilities from --transition-duration-*. */');
   for (const [k, v] of Object.entries<any>(vs.motion.duration))
     L.push(`--transition-duration-${k}: var(--duration-${k}, ${v.ms}ms);`);
@@ -356,7 +360,7 @@ function kitTokens(): string {
   shared.push(`  --tracking-tight: ${pt.tracking_tight};`);
   for (const k of ['tight', 'snug', 'relaxed']) shared.push(`  --leading-${k}: ${pt[`leading_${k}`]};`);
   shared.push(`  --radius: ${vs.radius.base};`);
-  for (const k of ['sm', 'md', 'lg', 'xl', '2xl']) shared.push(`  --radius-${k}: ${vs.radius.web[k].value};`);
+  for (const k of ['xs', 'sm', 'md', 'lg', 'xl', '2xl', '3xl', '4xl', '5xl']) shared.push(`  --radius-${k}: ${vs.radius.web[k].value};`);
   shared.push(`  --spacing: ${vs.spacing.web_base};`);
   for (const [k, v] of Object.entries<any>(vs.typography.scale)) {
     shared.push(`  --text-${k}: ${v.size};`, `  --text-${k}-line-height: ${v.line_height};`);

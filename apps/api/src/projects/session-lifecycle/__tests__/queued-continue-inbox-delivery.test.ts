@@ -7,7 +7,7 @@
 //     drain must deliver it instead of dead-lettering it as "missing text".
 //  2. A prompt posted during a live turn must be re-minted before it goes out.
 //     The running turn has written messages with HIGHER ids than the client id,
-//     and OpenCode reads a lower id as already answered — the turn silently
+//     and an OpenCode box reads a lower id as already answered — the turn silently
 //     never runs.
 //  3. A redelivery must prove the prompt is still unanswered. A `delivering`
 //     record is only evidence that the ACCEPTANCE write failed; if the
@@ -52,7 +52,7 @@ const NEWER_TRANSCRIPT_ID = mintWireMessageId({ nowMs: NOW_MS - 60_000, random: 
  * `WIRE_ID_BACKDATE_MS` and so the case where the mint is LIFTED above the
  * transcript rather than merely clocked past it.
  */
-const OPENCODE_MINTED_ID = `msg_${(((BigInt(NOW_MS - 40_000) * BigInt(0x1000)) & BigInt(0xffffffffffff)).toString(16).padStart(12, '0'))}AbCdEfGhIjKlMn`;
+const RUNTIME_MINTED_ID = `msg_${(((BigInt(NOW_MS - 40_000) * BigInt(0x1000)) & BigInt(0xffffffffffff)).toString(16).padStart(12, '0'))}AbCdEfGhIjKlMn`;
 
 let completeDuringRequeue = false;
 let deliveryStarts: string[] = [];
@@ -62,15 +62,14 @@ let unlandedRequeues: Array<{ commandId: string; reason: string }> = [];
 let unlandedBudgetLeft = 2;
 let sessionRow: Record<string, unknown> | null = null;
 /** The session's one box, as the turn-authority read sees it. Null = no box. */
-let boxRow: { status: string; metadata: Record<string, unknown> | null } | null = null;
+let boxRow: { status: string; metadata: Record<string, unknown> | null; externalId?: string } | null = null;
+/** What the box's `/kortix/health` lists in `capabilities`; null = the read fails (503). */
+let healthCapabilities: string[] | null = [];
 /** The newest id the inbox's OWN rows say this session has already delivered,
  *  as `readDeliveredWireIdFloor` reads it back. Null = nothing delivered yet. */
 let deliveredFloor: bigint | null = null;
 let transcript: Array<Record<string, unknown>> = [];
 let capturedBodies: Array<Record<string, unknown>> = [];
-let quickQueueControlRequests: Array<{ url: string; method: string; body: Record<string, unknown> }> = [];
-/** When set, the daemon never answers the interrupt arm — the wedged-box case. */
-let quickQueueArmFails = false;
 let capturedKeys: string[] = [];
 /** The source each prompt POST asked the proxy to record on its turn. */
 let capturedSources: Array<string | undefined> = [];
@@ -127,13 +126,26 @@ let postDelayMs = 0;
 const simulatedInFlightCommands = new Set<string>();
 
 let pauseAfterPosts: number | null = null;
+// The reach mark and the drop of the creator's folders read and write the
+// session row (integration-session-turn-reach covers them on a real
+// database); this file's `db` fake serves the drain only.
+const realOnBehalfOf = await import('../../lib/on-behalf-of');
+mock.module('../../lib/on-behalf-of', () => ({
+  ...realOnBehalfOf,
+  markSessionReachedByTurn: async () => false,
+  dropCreatorFoldersOfMarkedSession: async () => undefined,
+}));
+const realConfig = await import('../../../config');
 mock.module('../../../config', () => ({
+  ...realConfig,
   config: { KORTIX_URL: 'https://api.test' },
   SANDBOX_VERSION: 'test',
-  KNOWN_PROVIDERS: ['platinum', 'daytona'],
+  KNOWN_PROVIDERS: ['platinum'],
 }));
 
 mock.module('../../../shared/db', () => ({
+  withDbTransaction: async <T>(action: () => Promise<T>) => action(),
+  afterDbCommit: (action: () => void) => action(),
   hasDatabase: () => true,
   db: {
     select: (projection?: Record<string, unknown>) => ({
@@ -202,8 +214,8 @@ mock.module('../../session-open', () => ({
     if (delay) await delay;
     return {
       stage: 'ready',
-      sandbox: { external_id: EXTERNAL_ID, provider: 'daytona' },
-      opencode_session_id: OC_SESSION_ID,
+      sandbox: { external_id: EXTERNAL_ID, provider: 'platinum' },
+      runtime_session_id: OC_SESSION_ID,
     };
   },
 }));
@@ -361,16 +373,15 @@ mock.module('../store', () => ({
   },
 }));
 
-mock.module('../../opencode-mapping', () => ({
-  sandboxOpencodeEndpoint: async () => ({ url: 'https://sandbox.test', headers: {} }),
+mock.module('../../runtime-session-mapping', () => ({
+  sandboxRuntimeEndpoint: async () => ({ url: 'https://sandbox.test', headers: {} }),
 }));
 
 // The proxy converges the box before every delivery. The wake path pushes an
-// `opencodeEnv` override itself (deliver.ts): it reads the service key and
+// `runtimeEnv` override itself (deliver.ts): it reads the service key and
 // ingress and calls `syncSandboxEnvForPrompt`; this file records whether it ran.
 let serviceKeyAvailable = true;
 let envSyncCalls = 0;
-const ENV_OVERRIDE = { KORTIX_TEST_OVERRIDE: '1' };
 mock.module('../../../platform/service-key', () => ({
   serviceKeyForExternalId: async () => (serviceKeyAvailable ? 'svc-key-1' : null),
 }));
@@ -444,6 +455,7 @@ mock.module('../inbox-admission', () => ({
   },
 }));
 
+const { __resetRuntimeCapabilitiesMemo } = await import('../runtime-fetch');
 const { drainSessionLifecycleQueue } = await import('../drain');
 const { executeQueuedContinue } = await import('../queued-continue');
 const { continueSession } = await import('../continue-session');
@@ -513,18 +525,18 @@ beforeEach(() => {
     projectId: PROJECT_ID,
     status: 'running',
     metadata: {},
-    sandboxProvider: 'daytona',
+    sandboxProvider: 'platinum',
     baseRef: 'main',
     agentName: 'agent',
-    opencodeSessionId: OC_SESSION_ID,
+    runtimeSessionId: OC_SESSION_ID,
     sandboxUrl: `https://sandbox.test/p/${EXTERNAL_ID}/8000/`,
   };
   boxRow = null;
+  healthCapabilities = [];
+  __resetRuntimeCapabilitiesMemo();
   deliveredFloor = null;
   transcript = [];
   capturedBodies = [];
-  quickQueueControlRequests = [];
-  quickQueueArmFails = false;
   capturedKeys = [];
   capturedSources = [];
   seenKeys.clear();
@@ -558,35 +570,60 @@ beforeEach(() => {
   simulatedInFlightCommands.clear();
   globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
     const href = String(url);
-    if (href.endsWith('/kortix/abort/after-tool')) {
-      quickQueueControlRequests.push({
-        url: href,
-        method: init?.method ?? 'GET',
-        body: JSON.parse(String(init?.body)) as Record<string, unknown>,
-      });
-      if (quickQueueArmFails) return new Response(null, { status: 503 });
-      return Response.json({ armed: true }, { status: 202 });
-    }
     // The delivery's LANDING PROOF reads back the id it just posted
     // (`prompt-landing-proof.ts`). A real runtime holds any message it
     // accepted, so the harness answers for every id this session actually
     // posted; only ids never posted 404, which is what lets a test assert a
     // silently-dropped delivery.
-    const one = /\/kortix\/runtime\/messages\/[^/?]+\/([^/?]+)$/.exec(href);
+    const one = /\/kortix\/runtime\/log\/messages\/([^/?]+)$/.exec(href);
     if (one) {
       const requestedId = decodeURIComponent(one[1]!);
       landingReads.push(requestedId);
       const posted = capturedBodies.some((sent) => sent.message_id === requestedId);
       const dropped = runtimeDropsFirstDelivery && requestedId === (capturedBodies[0]?.message_id as string);
       return posted && !dropped
-        ? Response.json({ info: { id: requestedId }, parts: [] })
+        ? Response.json({ message_id: requestedId, role: 'user', status: 'complete', blocks: [] })
         : Response.json({ error: 'message not found' }, { status: 404 });
     }
-    // The re-mint and the answered check read the message list.
-    if (href.includes('/kortix/runtime/messages/')) return Response.json({ messages: transcript, has_more: false });
+    // The re-mint and the answered check read the box's log page.
+    if (href.includes('/kortix/runtime/log')) return Response.json(asLogPage({ messages: transcript, has_more: false }));
+    if (href.endsWith('/kortix/health')) {
+      return healthCapabilities ? Response.json({ capabilities: healthCapabilities }) : new Response(null, { status: 503 });
+    }
     return Response.json({ id: OC_SESSION_ID });
   }) as typeof fetch;
 });
+
+/**
+ * The box's session-log page for message summaries written as `{ info, parts }`:
+ * `parentID` is the prompt a reply answers, an assistant without
+ * `time.completed` still streams, and each part id becomes a block id.
+ */
+function asLogPage(body: { messages: Array<Record<string, unknown>>; has_more?: boolean }) {
+  const iso = (ms: unknown) => (typeof ms === 'number' ? new Date(ms).toISOString() : null);
+  return {
+    thread_id: OC_SESSION_ID,
+    has_more: body.has_more ?? false,
+    messages: body.messages.map((entry, i) => {
+      const info = (entry.info ?? {}) as Record<string, unknown>;
+      const parts = (entry.parts ?? []) as Array<{ id?: string }>;
+      const time = (info.time ?? {}) as { created?: number; completed?: number };
+      const streaming = info.role === 'assistant' && time.completed === undefined;
+      return {
+        message_id: info.id,
+        thread_id: OC_SESSION_ID,
+        seq: i + 1,
+        role: info.role,
+        kind: 'turn',
+        reply_to: typeof info.parentID === 'string' ? info.parentID : null,
+        status: streaming ? 'streaming' : 'complete',
+        created_at: iso(time.created),
+        completed_at: streaming ? null : iso(time.completed ?? time.created),
+        blocks: parts.flatMap((part) => (typeof part.id === 'string' ? [{ type: 'text', id: part.id, text: '' }] : [])),
+      };
+    }),
+  };
+}
 
 describe('executeQueuedContinue — what actually goes on the wire', () => {
   test('delivery outcomes write the matching terminal command status and return it', async () => {
@@ -594,8 +631,6 @@ describe('executeQueuedContinue — what actually goes on the wire', () => {
       { delivery: 'delivered', setup: () => {}, result: 'succeeded', write: 'succeeded', reason: null, retryable: null },
       { delivery: 'unreachable', setup: () => { sessionRow!.status = 'failed'; }, result: 'queued', write: 'parked', reason: "the session's machine could not be reached", retryable: null },
       { delivery: 'not-landed', setup: () => { runtimeDropsFirstDelivery = true; }, result: 'queued', write: 'requeued', reason: 'prompt accepted by the runtime but never became a message', retryable: null },
-      // An override the box cannot be given (no service key) waits for the next attempt.
-      { delivery: 'pending', setup: () => { serviceKeyAvailable = false; }, result: 'queued', write: 'failed', reason: 'the session was not ready in time', retryable: true },
       { delivery: 'no-session', setup: () => { sessionRow = null; }, result: 'failed', write: 'failed', reason: 'that session no longer exists', retryable: false },
       { delivery: 'failed', setup: () => { promptResponsePlan = ['permanent-refusal']; }, result: 'failed', write: 'failed', reason: 'The runtime rejected this prompt.', retryable: false },
     ] as const;
@@ -604,7 +639,6 @@ describe('executeQueuedContinue — what actually goes on the wire', () => {
       expect(await executeQueuedContinue(baseRow({ payload: {
         text: scenario.delivery === 'not-landed' ? OVER_EDGE_TEXT : 'say hi',
         ...(scenario.delivery === 'not-landed' ? { wireMessageId: SUBMITTED_WIRE_ID } : {}),
-        ...(scenario.delivery === 'pending' ? { opencodeEnv: ENV_OVERRIDE } : {}),
       } }))).toBe(scenario.result);
       expect({
         succeeded: succeededCalls.length,
@@ -620,7 +654,7 @@ describe('executeQueuedContinue — what actually goes on the wire', () => {
       parkedCalls = [];
       unlandedRequeues = [];
       failedCalls = [];
-      sessionRow = { accountId: ACCOUNT_ID, projectId: PROJECT_ID, status: 'running', metadata: {}, opencodeSessionId: OC_SESSION_ID };
+      sessionRow = { accountId: ACCOUNT_ID, projectId: PROJECT_ID, status: 'running', metadata: {}, runtimeSessionId: OC_SESSION_ID };
       serviceKeyAvailable = true;
       runtimeDropsFirstDelivery = false;
       capturedBodies = [];
@@ -640,15 +674,6 @@ describe('executeQueuedContinue — what actually goes on the wire', () => {
     expect(capturedBodies[0]!.no_reply).toBe(true);
     expect(forwardedCalls[0]!.noReply).toBe(true);
   });
-  // The proxy never sees an `opencodeEnv` override, so a box that cannot be
-  // given it would run the prompt without it. It waits instead.
-  test('an env override onto a box whose service key cannot be read is not delivered blind — the prompt stays queued', async () => {
-    serviceKeyAvailable = false;
-    expect(await executeQueuedContinue(baseRow({ payload: { text: 'say hi', opencodeEnv: ENV_OVERRIDE } }))).toBe('queued');
-    expect(envSyncCalls).toBe(0);
-    expect(capturedBodies).toHaveLength(0);
-  });
-
   test('an ordinary prompt onto a woken box leaves the env push to the proxy', async () => {
     expect(await executeQueuedContinue(baseRow())).toBe('succeeded');
     expect(envSyncCalls).toBe(0);
@@ -659,7 +684,7 @@ describe('executeQueuedContinue — what actually goes on the wire', () => {
     const liveTurn = {
       status: 'active',
       metadata: { activeTurns: {
-        't-1': { token: 't-1', state: 'active', opencodeSessionId: OC_SESSION_ID,
+        't-1': { token: 't-1', state: 'active', runtimeSessionId: OC_SESSION_ID,
           messageId: 'msg_other', startedAtMs: NOW_MS - 30_000 },
       } },
     };
@@ -680,65 +705,6 @@ describe('executeQueuedContinue — what actually goes on the wire', () => {
 
   // Every Quick Queue row below is an owner's send (`mayStopAnyTurn`): only a
   // sender who may stop the running turn arms its interrupt (inbox-admission.test.ts).
-  test('Quick Queue arms the active turn boundary after its head is durably queued', async () => {
-    boxRow = {
-      status: 'active',
-      metadata: { activeTurns: {
-        't-1': { token: 't-1', state: 'active', opencodeSessionId: OC_SESSION_ID,
-          messageId: 'msg_other', startedAtMs: NOW_MS - 30_000 },
-      } },
-    };
-    const row = baseRow({ payload: { ...baseRow().payload, placement: 'transcript', mayStopAnyTurn: true } });
-    expect(await executeQueuedContinue(row)).toBe('queued');
-    expect(requeues).toHaveLength(1);
-    expect(quickQueueControlRequests).toEqual([{
-      url: 'https://sandbox.test/kortix/abort/after-tool',
-      method: 'POST',
-      // W3 name and the pre-W3 name, for a daemon built before W3.
-      body: { prompt_id: 'cmd-1', runtime_session_id: OC_SESSION_ID, opencode_session_id: OC_SESSION_ID,
-        turn_message_id: 'msg_other' },
-    }]);
-    expect(capturedBodies).toHaveLength(0);
-  });
-
-  test('a runtime that will not serve the interrupt parks the row on the unreachable ladder, not the 2 s order backoff', async () => {
-    boxRow = {
-      status: 'active',
-      metadata: { activeTurns: {
-        't-1': { token: 't-1', state: 'active', opencodeSessionId: OC_SESSION_ID,
-          messageId: 'msg_other', startedAtMs: NOW_MS - 30_000 },
-      } },
-    };
-    quickQueueArmFails = true;
-    const row = baseRow({ payload: { ...baseRow().payload, placement: 'transcript', mayStopAnyTurn: true } });
-    expect(await executeQueuedContinue(row)).toBe('queued');
-    expect(quickQueueControlRequests).toHaveLength(1);
-    expect(parkedCalls).toEqual([{ commandId: 'cmd-1', reason: "the session's machine could not be reached" }]);
-    expect(requeues).toHaveLength(0);
-    expect(failedCalls).toHaveLength(0);
-    expect(capturedBodies).toHaveLength(0);
-  });
-
-  test('after the unreachable budget the interrupted row fails honestly instead of waiting for ever', async () => {
-    boxRow = {
-      status: 'active',
-      metadata: { activeTurns: {
-        't-1': { token: 't-1', state: 'active', opencodeSessionId: OC_SESSION_ID,
-          messageId: 'msg_other', startedAtMs: NOW_MS - 30_000 },
-      } },
-    };
-    quickQueueArmFails = true;
-    parkBudgetLeft = false;
-    const row = baseRow({ payload: { ...baseRow().payload, placement: 'transcript', mayStopAnyTurn: true } });
-    expect(await executeQueuedContinue(row)).toBe('failed');
-    expect(parkedCalls).toHaveLength(1);
-    expect(failedCalls.at(-1)).toMatchObject({
-      message: "the session's machine could not be reached after 3 attempts",
-      options: { retryable: false },
-    });
-    expect(requeues).toHaveLength(0);
-  });
-
   test('Stop during a transient delivery failure prevents another POST', async () => {
     promptResponsePlan = ['failed'];
     pauseAfterPosts = 1;
@@ -1006,8 +972,8 @@ describe('executeQueuedContinue — what actually goes on the wire', () => {
 
   test('a prompt that WAITED is re-minted above the transcript before it is sent', async () => {
     // The running turn wrote messages while this prompt sat in the inbox. The
-    // id the client minted at submit time now sorts BELOW them, and OpenCode
-    // reads that as already answered — the turn would never run.
+    // id the client minted at submit time now sorts BELOW them, and an OpenCode
+    // box reads that as already answered — the turn would never run.
     transcript = [
       { info: { id: SUBMITTED_WIRE_ID, role: 'user' } },
       { info: { id: NEWER_TRANSCRIPT_ID, role: 'assistant', parentID: 'msg_other' } },
@@ -1033,7 +999,7 @@ describe('executeQueuedContinue — what actually goes on the wire', () => {
     // re-mint decision. The marker that survives lives in the PAYLOAD, which is
     // merged rather than replaced. Without this, "send now" on a prompt that
     // queued behind another prompt delivers the id minted when the user
-    // pressed Enter, and OpenCode reads it as already answered.
+    // pressed Enter, and an OpenCode box reads it as already answered.
     transcript = [
       { info: { id: SUBMITTED_WIRE_ID, role: 'user' } },
       { info: { id: NEWER_TRANSCRIPT_ID, role: 'assistant', parentID: 'msg_other' } },
@@ -1228,7 +1194,7 @@ describe('executeQueuedContinue — what actually goes on the wire', () => {
           't-1': {
             token: 't-1',
             state: 'active',
-            opencodeSessionId: OC_SESSION_ID,
+            runtimeSessionId: OC_SESSION_ID,
             messageId: 'msg_other',
             startedAtMs: NOW_MS - 30_000,
           },
@@ -1273,7 +1239,7 @@ describe('executeQueuedContinue — what actually goes on the wire', () => {
     //
     // The floor the inbox keeps itself is what separates them: the first
     // prompt's delivered id is on its row before the second one mints.
-    const running = OPENCODE_MINTED_ID;
+    const running = RUNTIME_MINTED_ID;
     const firstDelivered = wireIdTime(running)! + BigInt(1);
     deliveredFloor = firstDelivered;
     transcript = [
@@ -1291,13 +1257,13 @@ describe('executeQueuedContinue — what actually goes on the wire', () => {
   });
 
   // `kortix sessions send` ≤ 2026-09 minted the HIGH 12 hex digits of the id
-  // clock: ~40 days ahead of every id OpenCode writes. POST stamps such a row
+  // clock: ~40 days ahead of every id a box writes. POST stamps such a row
   // `remintOnDelivery`; the drain must then place it against the transcript and
   // must never let the far-future value act as a floor.
   const CLI_HIGH_BITS_ID = `msg_${((BigInt(NOW_MS) * BigInt(0x1000)) >> BigInt(8)).toString(16).slice(0, 12)}SyntheticCli03`;
 
   test('a far-future CLI id goes out re-placed just above the transcript, not ~40 days ahead', async () => {
-    transcript = [{ info: { id: OPENCODE_MINTED_ID, role: 'assistant', parentID: 'msg_other' } }];
+    transcript = [{ info: { id: RUNTIME_MINTED_ID, role: 'assistant', parentID: 'msg_other' } }];
 
     const outcome = await executeQueuedContinue(
       baseRow({
@@ -1309,12 +1275,12 @@ describe('executeQueuedContinue — what actually goes on the wire', () => {
     const sent = capturedBodies[0].message_id as string;
     expect(sent).not.toBe(CLI_HIGH_BITS_ID);
     expect(isWireIdAheadOf(sent, NOW_MS)).toBe(false);
-    expect(wireIdTime(sent)!).toBeGreaterThan(wireIdTime(OPENCODE_MINTED_ID)!);
+    expect(wireIdTime(sent)!).toBeGreaterThan(wireIdTime(RUNTIME_MINTED_ID)!);
   });
 
   test('a far-future id on an earlier row does not veto the lift above the transcript', async () => {
     deliveredFloor = wireIdTime(CLI_HIGH_BITS_ID);
-    transcript = [{ info: { id: OPENCODE_MINTED_ID, role: 'assistant', parentID: 'msg_other' } }];
+    transcript = [{ info: { id: RUNTIME_MINTED_ID, role: 'assistant', parentID: 'msg_other' } }];
 
     const outcome = await executeQueuedContinue(
       baseRow({ result: { admission_reason: 'older_prompt_pending' } }),
@@ -1323,7 +1289,7 @@ describe('executeQueuedContinue — what actually goes on the wire', () => {
     expect(outcome).toBe('succeeded');
     const sent = capturedBodies[0].message_id as string;
     expect(isWireIdAheadOf(sent, NOW_MS)).toBe(false);
-    expect(wireIdTime(sent)!).toBeGreaterThan(wireIdTime(OPENCODE_MINTED_ID)!);
+    expect(wireIdTime(sent)!).toBeGreaterThan(wireIdTime(RUNTIME_MINTED_ID)!);
   });
 
   test('a STOPPED box holds no turn, so an idle send still keeps its id', async () => {
@@ -1334,7 +1300,7 @@ describe('executeQueuedContinue — what actually goes on the wire', () => {
       status: 'stopped',
       metadata: {
         activeTurns: {
-          't-1': { token: 't-1', state: 'active', opencodeSessionId: OC_SESSION_ID },
+          't-1': { token: 't-1', state: 'active', runtimeSessionId: OC_SESSION_ID },
         },
       },
     };
@@ -1356,6 +1322,92 @@ describe('executeQueuedContinue — what actually goes on the wire', () => {
     expect(sent).not.toBe(SUBMITTED_WIRE_ID);
     expect(wireIdTime(sent)!).toBeGreaterThan(wireIdTime(SUBMITTED_WIRE_ID)!);
   });
+});
+
+// pi keeps a prompt's `message_id`, orders by position and answers a known id
+// as a duplicate (`runtime.stable_message_id.v1` in `/kortix/health`). On such
+// a box the drain sends the id the prompt already has: the one the inbox lists
+// and the session log will hold. Without the capability, the re-mint above.
+describe('executeQueuedContinue — a runtime that keeps message ids', () => {
+  const STABLE = 'runtime.stable_message_id.v1';
+  const stableBox = () => {
+    boxRow = { status: 'active', metadata: { activeTurns: {} }, externalId: EXTERNAL_ID };
+    healthCapabilities = ['runtime.turns.v1', 'session.steer', STABLE];
+  };
+  /** The turn the prompt waited behind: its prompt, sent before this one, then an answer written after the client minted. */
+  const TURN_PROMPT_ID = mintWireMessageId({ nowMs: NOW_MS - 20 * 60_000, random: () => 0.5 }).id;
+  const turnItWaitedBehind = () => [
+    { info: { id: TURN_PROMPT_ID, role: 'user' } },
+    { info: { id: NEWER_TRANSCRIPT_ID, role: 'assistant', parentID: TURN_PROMPT_ID } },
+  ];
+
+  test('a prompt that WAITED goes out under its own id: no re-mint, no placement repair', async () => {
+    stableBox();
+    transcript = turnItWaitedBehind();
+    const outcome = await executeQueuedContinue(baseRow({ result: { admission_reason: 'turn_active' } }));
+    expect(outcome).toBe('succeeded');
+    // One POST: the strand proof would read the older id as stranded and re-send it.
+    expect(capturedBodies.map((body) => body.message_id)).toEqual([SUBMITTED_WIRE_ID]);
+    expect(persistedWireIds()).toEqual([]);
+    expect(forwardedCalls).toEqual([{ commandId: 'cmd-1', sessionId: SESSION_ID, wireMessageId: SUBMITTED_WIRE_ID }]);
+  });
+
+  test('a released Stop batch row keeps its own id', async () => {
+    stableBox();
+    transcript = turnItWaitedBehind();
+    const outcome = await executeQueuedContinue(baseRow({
+      payload: { ...baseRow().payload, releasedBatchId: 'b1', releasedFromHold: true },
+    }));
+    expect(outcome).toBe('succeeded');
+    expect(capturedBodies.map((body) => body.message_id)).toEqual([SUBMITTED_WIRE_ID]);
+  });
+
+  test('a redelivery the runtime never held re-sends the same id', async () => {
+    stableBox();
+    transcript = turnItWaitedBehind();
+    const outcome = await executeQueuedContinue(baseRow({ payload: { ...baseRow().payload, redeliveries: 1 } }));
+    expect(outcome).toBe('succeeded');
+    expect(capturedBodies.map((body) => body.message_id)).toEqual([SUBMITTED_WIRE_ID]);
+    expect(persistedWireIds()).toEqual([]);
+  });
+
+  test('a redelivery the runtime still holds unanswered goes out under a fresh id: a repeat would be deduplicated and never run', async () => {
+    stableBox();
+    transcript = [...turnItWaitedBehind(), { info: { id: SUBMITTED_WIRE_ID, role: 'user' } }];
+    const outcome = await executeQueuedContinue(baseRow({ payload: { ...baseRow().payload, redeliveries: 1 } }));
+    expect(outcome).toBe('succeeded');
+    const sent = capturedBodies[0]!.message_id as string;
+    expect(sent).not.toBe(SUBMITTED_WIRE_ID);
+    expect(persistedWireIds()).toEqual([sent]);
+  });
+
+  test('an id that sorts below an earlier user message is re-minted: the web orders turns by user message id', async () => {
+    stableBox();
+    // A prompt the user sent after this server-minted id, already answered.
+    const later = mintWireMessageId({ nowMs: NOW_MS - 5 * 60_000, random: () => 0.5 }).id;
+    transcript = [
+      { info: { id: later, role: 'user' } },
+      { info: { id: NEWER_TRANSCRIPT_ID, role: 'assistant', parentID: later } },
+    ];
+    const outcome = await executeQueuedContinue(baseRow({ payload: { ...baseRow().payload, remintOnDelivery: true } }));
+    expect(outcome).toBe('succeeded');
+    const sent = capturedBodies[0]!.message_id as string;
+    expect(sent).not.toBe(SUBMITTED_WIRE_ID);
+    expect(wireIdTime(sent)!).toBeGreaterThan(wireIdTime(NEWER_TRANSCRIPT_ID)!);
+  });
+
+  for (const [name, capabilities] of [['does not list it', ['runtime.turns.v1', 'session.steer']], ['cannot be read', null]] as const) {
+    test(`a box whose capability list ${name} re-mints a prompt that waited, as before`, async () => {
+      boxRow = { status: 'active', metadata: { activeTurns: {} }, externalId: EXTERNAL_ID };
+      healthCapabilities = capabilities === null ? null : [...capabilities];
+      transcript = turnItWaitedBehind();
+      const outcome = await executeQueuedContinue(baseRow({ result: { admission_reason: 'turn_active' } }));
+      expect(outcome).toBe('succeeded');
+      const sent = capturedBodies[0]!.message_id as string;
+      expect(sent).not.toBe(SUBMITTED_WIRE_ID);
+      expect(wireIdTime(sent)!).toBeGreaterThan(wireIdTime(NEWER_TRANSCRIPT_ID)!);
+    });
+  }
 });
 
 describe('drainSessionLifecycleQueue — one lane per session', () => {
@@ -1503,14 +1555,14 @@ describe('drainSessionLifecycleQueue — one lane per session', () => {
       'queue-c',
     ]);
     // A queue that no Stop released keeps one prompt per turn: nothing on the
-    // wire asks OpenCode to hold its reply.
+    // wire asks the runtime to hold its reply.
     expect(capturedBodies.every((body) => !('no_reply' in body))).toBe(true);
     expect(forwardedCalls.every((call) => !('noReply' in call))).toBe(true);
   });
 
   // KRTX-683. Stop held A and B; C is a message sent while stopped, and
   // sending it released the hold, which stamped all three with one
-  // `releasedBatchId`. The owner's contract: OpenCode gets A, B and C as three
+  // `releasedBatchId`. The owner's contract: the runtime gets A, B and C as three
   // SEPARATE user messages, in the order the user sent them, answered in ONE
   // turn. So A and B go out `noReply` (persisted, no loop) and only C starts
   // the turn — one POST at a time, each next one re-minted after the last
@@ -1518,7 +1570,7 @@ describe('drainSessionLifecycleQueue — one lane per session', () => {
   const releasedRow = (
     name: 'a' | 'b' | 'c' | 'd',
     clientSentAtMs: number,
-    extra: { releasedBatchId?: string; result?: Record<string, unknown>; opencodeEnv?: Record<string, string> } = {},
+    extra: { releasedBatchId?: string; result?: Record<string, unknown>; runtimeEnv?: Record<string, string> } = {},
   ) =>
     baseRow({
       commandId: `cmd-${name}`,
@@ -1534,7 +1586,7 @@ describe('drainSessionLifecycleQueue — one lane per session', () => {
         // No `remintOnDelivery`: a batch row re-mints at delivery because it
         // is a batch row (`placeQueuedContinue`), even the send that never waited.
         ...(extra.releasedBatchId ? { releasedBatchId: extra.releasedBatchId } : {}),
-        ...(extra.opencodeEnv ? { opencodeEnv: extra.opencodeEnv } : {}),
+        ...(extra.runtimeEnv ? { runtimeEnv: extra.runtimeEnv } : {}),
       },
     });
   /** What a row looks like when the chain's wake claims it after the lane put
@@ -1704,43 +1756,12 @@ describe('drainSessionLifecycleQueue — one lane per session', () => {
     expect(promotionCalls).toEqual([]);
   });
 
-  test('a released batch stops at the prompt that failed and never posts past it', async () => {
-    const a = releasedRow('a', NOW_MS - 9 * 60_000, { releasedBatchId: 'b1' });
-    const b = releasedRow('b', NOW_MS - 8 * 60_000, { releasedBatchId: 'b1' });
-    const c = releasedRow('c', NOW_MS - 7 * 60_000, { releasedBatchId: 'b1' });
-    targetedClaims.set('queue-c', [c]);
-    siblingSweeps = [[a, b], [releasedRow('c', NOW_MS - 7 * 60_000, { releasedBatchId: 'b1', ...waited })]];
-    promotionResults = ['queue-b'];
-    // B carries an env override, which the wake path must push itself.
-    targetedClaims.set('queue-b', [releasedRow('b', NOW_MS - 8 * 60_000, { releasedBatchId: 'b1', opencodeEnv: ENV_OVERRIDE, ...waited })]);
-    releasedPending = [a, b, c];
-    // The box stops answering between A and B: B's delivery ends retryable.
-    onPromotion = () => {
-      serviceKeyAvailable = false;
-    };
-
-    await drainSessionLifecycleQueue({ idempotencyKey: 'queue-c', coalesce: false });
-    await settle(2);
-    await Bun.sleep(100);
-
-    expect(capturedBodies).toHaveLength(1);
-    expect(capturedBodies[0].no_reply).toBe(true);
-    expect(failedCalls).toEqual([
-      expect.objectContaining({ commandId: 'cmd-b', options: expect.objectContaining({ retryable: true }) }),
-    ]);
-    // C was put back twice (once per lane) and never reached the wire.
-    expect(requeues.filter((r) => r.commandId === 'cmd-c').map((r) => r.reason)).toEqual([
-      'older_prompt_pending',
-      'older_prompt_pending',
-    ]);
-    expect(promotionCalls).toEqual([SESSION_ID]);
-  });
 });
 
 
 test('a turn ending during admission requeue immediately wakes the head again', async () => {
   boxRow = { status: 'active', metadata: { activeTurns: {
-    't-1': { token: 't-1', state: 'active', opencodeSessionId: OC_SESSION_ID,
+    't-1': { token: 't-1', state: 'active', runtimeSessionId: OC_SESSION_ID,
       messageId: 'msg_other', startedAtMs: NOW_MS - 30_000 },
   } } };
   completeDuringRequeue = true;
@@ -1756,7 +1777,7 @@ test('a turn ending during admission requeue immediately wakes the head again', 
 
 test('a refused claim never announces delivery', async () => {
   boxRow = { status: 'active', metadata: { activeTurns: {
-    't-1': { token: 't-1', state: 'active', opencodeSessionId: OC_SESSION_ID,
+    't-1': { token: 't-1', state: 'active', runtimeSessionId: OC_SESSION_ID,
       messageId: 'msg_other', startedAtMs: NOW_MS - 30_000 },
   } } };
   expect(await executeQueuedContinue(baseRow())).toBe('queued');

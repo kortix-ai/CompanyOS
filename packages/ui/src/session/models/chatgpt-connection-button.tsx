@@ -6,7 +6,6 @@ import { cn } from '../../lib/utils';
 import { useSessionIds } from '../../providers/session-ids';
 import { useUiComponents, useUiViewerId } from '../../providers/ui-provider';
 import {
-  useFeatureFlag,
   useModelAccess,
   useProjectSession,
   useSessionProviderSecretPools,
@@ -22,7 +21,7 @@ import { sessionPersonalUser } from '../overrides/provider-pool-draft';
  */
 export function ChatGptConnectionSlot({
   action,
-  className = 'mt-2 pl-7',
+  className = 'mt-2',
 }: {
   action: ChatGptConnectionAction;
   /** The wrapper's placement in the host row. */
@@ -36,8 +35,7 @@ export function ChatGptConnectionSlot({
 }
 
 /**
- * Opens the ChatGPT accounts dialog, which exists only with pooled provider
- * secrets and the LLM gateway on. Shown only where connecting or
+ * Opens the ChatGPT accounts dialog. Shown only where connecting or
  * reconnecting an account can fix this session (`chatGptActionApplies`).
  */
 function ChatGptConnectionButton({
@@ -53,17 +51,14 @@ function ChatGptConnectionButton({
 }) {
   const t = useTranslations('pooledSecrets');
   const viewerId = useUiViewerId();
-  const pooled = useFeatureFlag(projectId, 'pooled_provider_secrets');
-  const enabled = pooled.enabled;
-  const access = useModelAccess(enabled ? projectId : null);
-  const session = useProjectSession(projectId, sessionId, { enabled });
-  const pools = useSessionProviderSecretPools(enabled ? projectId : null, sessionId);
+  const access = useModelAccess(projectId);
+  const session = useProjectSession(projectId, sessionId);
+  const pools = useSessionProviderSecretPools(projectId, sessionId);
   const [open, setOpen] = useState(false);
   const { ProviderAccountsModal } = useUiComponents();
 
   const applies =
     !!ProviderAccountsModal &&
-    enabled &&
     !(access.data?.disabledProviders ?? []).includes('codex') &&
     chatGptActionApplies({
       action,
@@ -77,7 +72,7 @@ function ChatGptConnectionButton({
 
   return (
     <div className={cn(className)}>
-      <Button size="sm" className="active:scale-[0.96]" onClick={() => setOpen(true)}>
+      <Button className="active:scale-[0.96]" onClick={() => setOpen(true)}>
         {t(action === 'reconnect' ? 'reconnectChatGpt' : 'connectChatGpt')}
       </Button>
       <ProviderAccountsModal projectId={projectId} providerId="codex" open={open} onOpenChange={setOpen} />

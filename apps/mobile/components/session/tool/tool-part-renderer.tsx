@@ -14,10 +14,11 @@
  * Mobile rows use the registered tool renderer, or a raw-output fallback.
  */
 
-import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { memo, useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
-import { getToolInfo, partOutcome, sessionLogOpenCall, stripAnsi, type ToolCallBlock } from '@kortix/sdk';
+import { getChildSessionId, getToolInfo, kortixPlatformTool, parseKortixToolResult, parseWorkflowRun, partOutcome, sessionLogOpenCall, pausedScheduledTriggers, stripAnsi, toolCallScheduledTriggers, toolKind, type ToolCallBlock } from '@kortix/sdk';
 import { Text } from '@/components/ui/text';
+import { hasPlatformCardBody, PlatformCardBody } from './tools/platform-card-body';
 import type { PermissionRequest } from '@/lib/session/types';
 import { usePendingPermissions } from '@/lib/session/session-store';
 import { getDiffStats } from '@/lib/session/diff-utils';
@@ -29,7 +30,6 @@ import {
 } from '@/lib/session/activity';
 import { disclosureKey } from '@/lib/session/disclosure-store';
 import { webSpace } from '@/lib/session/user-message';
-import { useTabStore } from '@/stores/tab-store';
 import {
   BasicTool,
   RawOutputBlock,
@@ -42,9 +42,11 @@ import {
 } from './shared/infrastructure';
 import { TURN_SPACE, TURN_TYPE, useTurnPalette } from './shared/styles';
 import { getToolIconByName } from './shared/tool-icons';
-import { partError, partInput, partRawOutput, partStatus } from '@/lib/session/tool-part-accessors';
+import { partError, partInput, partMetadata, partRawOutput, partStatus } from '@/lib/session/tool-part-accessors';
 import { ToolError } from './tool-error';
 import { ToolRegistry } from './shared/registry';
+import { ConnectorHandoffContext } from './shared/connector-handoff-context';
+import { SchedulingPauseRow } from './tools/scheduling-pause-row';
 export type PermissionReply = 'once' | 'always' | 'reject';
 
 // ─── Permission prompt ───────────────────────────────────────────────────────
@@ -171,27 +173,45 @@ function ToolPartRendererImpl({
     return getDiffStats(input.oldString, input.newString);
   }, [call.name, input.oldString, input.newString]);
 
-  // Project tools open the project instead of expanding.
-  const projectTarget = useMemo(() => {
-    const normalized = call.name.replace(/^oc-/, '').replace(/-/g, '_');
-    if (normalized !== 'project_select' && normalized !== 'project_create') return null;
-    if (call.status !== 'complete') return null;
-    const output = partRawOutput(call);
-    const idMatch = output.match(/proj-[a-z0-9-]+/);
-    const projectId = idMatch ? idMatch[0] : (input.name as string) || (input.project as string) || '';
-    if (!projectId) return null;
-    return { projectId };
-  }, [call, input]);
-
-  const openProject = useCallback(() => {
-    if (!projectTarget) return;
-    useTabStore.getState().navigateToPage(`page:project:${projectTarget.projectId}`);
-  }, [projectTarget]);
+  // A My Kortix platform tool answers with one JSON card. The person reads its title and
+  // subtitle; the JSON and the error message are the model's and never render (as on web).
+  const platformCard = useMemo(() => {
+    if (!kortixPlatformTool(call.name)) return null;
+    const status = partStatus(call);
+    if (status !== 'completed' && status !== 'error') return null;
+    return parseKortixToolResult(status === 'error' ? (partError(call) ?? '') : partRawOutput(call), call.name)?.card ?? null;
+  }, [call]);
 
   if (call.name === 'todoread') return null;
 
-  // The image card draws its own failure and a stop in place of the image.
-  if (partStatus(call) === 'error' && call.name !== 'image_gen') {
+  if (platformCard) {
+    const body = hasPlatformCardBody(platformCard);
+    // A sign-in or save link is the card's action: the row opens itself, as on web.
+    const attention = platformCard.links.some((link) => link.external);
+    return (
+      <RowAmbient running={false} stale={false} turnLive={turnLive} outcome={outcome} durationMs={durationMs} permission={permission} onPermissionReply={onPermissionReply}>
+        <BasicTool
+          disclosureId={rowKey}
+          icon={getToolIconByName(info.icon)}
+          trigger={{ title: platformCard.title, subtitle: platformCard.subtitle }}
+          defaultOpen={defaultOpen || attention}
+          forceOpen={forceOpen}
+          locked={forceOpen}
+        >
+          {body ? <PlatformCardBody card={platformCard} /> : null}
+        </BasicTool>
+      </RowAmbient>
+    );
+  }
+
+  // The image card draws its own failure and a stop in place of the image. As on web
+  // (`drawsOwnError`), an agent call with a child session keeps its row (Open, why it did not
+  // finish), and a failed workflow keeps its agents' rows.
+  const drawsOwnError =
+    call.name === 'image_gen' ||
+    (toolKind(call.name) === 'task' && Boolean(getChildSessionId(call))) ||
+    (call.name === 'workflow' && parseWorkflowRun(partMetadata(call)) !== null);
+  if (partStatus(call) === 'error' && !drawsOwnError) {
     const { display, server } = toolDisplayName(call.name);
     return (
       <RowAmbient running={false} stale={false} turnLive={turnLive} outcome={outcome} durationMs={durationMs}>
@@ -239,7 +259,6 @@ function ToolPartRendererImpl({
         defaultOpen={defaultOpen}
         forceOpen={forceOpen}
         locked={forceOpen}
-        onPress={projectTarget ? openProject : undefined}
       >
         {body}
       </BasicTool>
@@ -247,9 +266,34 @@ function ToolPartRendererImpl({
   );
 }
 
+/**
+ * The paused-scheduling notice under a call that armed a schedule while the
+ * workspace pauses its triggers (`SchedulingPauseRow`). It sits under every
+ * row shape: the platform card (`kortix_schedules`), a registered renderer and
+ * the bash row (`kortix loop`, `kortix triggers add`). Detection reads the
+ * call's result, never the prompt.
+ */
+function SchedulingPauseNotices({ call }: { call: ToolCallBlock }) {
+  const projectId = React.useContext(ConnectorHandoffContext)?.projectId ?? null;
+  const triggers = useMemo(() => toolCallScheduledTriggers(call), [call]);
+  // Only a call that reported a row held by a pause mounts the row (and reads anything).
+  if (!projectId || pausedScheduledTriggers(triggers).length === 0) return null;
+  return (
+    <View style={{ marginTop: webSpace(2) }}>
+      <SchedulingPauseRow projectId={projectId} triggers={triggers} />
+    </View>
+  );
+}
+
 /** A block that is not a tool call (a harness block a host mistyped) renders nothing: the row must never throw. */
 function ToolPartRendererGuard(props: ToolPartRendererProps) {
-  return props.call?.type === 'tool_call' ? <ToolPartRendererImpl {...props} /> : null;
+  if (props.call?.type !== 'tool_call') return null;
+  return (
+    <>
+      <ToolPartRendererImpl {...props} />
+      <SchedulingPauseNotices call={props.call} />
+    </>
+  );
 }
 
 /** Default shallow compare: calls are replaced, not mutated, when they change. */

@@ -2,10 +2,7 @@
 // coordinator's grant from here, and `projects/git/config.ts` imports that —
 // which `e2e-project-session-branch-git` loads in a `bun --eval` subprocess and
 // parses stdout from. Pulling `feature-flags/registry` (and through it the
-// config module, which banners on stdout) into that chain breaks it. The
-// legacy per-project switch is read at each call site with the canonical
-// `resolveFeatureFlag(metadata, 'meta_agent')` and passed to
-// `resolveBuiltinAgents` below as the fallback.
+// config module, which banners on stdout) into that chain breaks it.
 //
 // My Kortix is the platform's built-in agent, slug `mykortix` (`meta` until
 // 2026-10-30: every read still accepts it, `isMyKortixAgentName`). Session
@@ -23,14 +20,13 @@ import {
 } from '@kortix/shared';
 import type { AgentGrant } from '@kortix/db';
 // Pure constants, no side effects: safe in the `bun --eval` chain above.
-import { KORTIX_PLATFORM_TOOL_NAMES } from '@kortix/api-contract/kortix-tool-card';
 import { KORTIX_TOOL_NAMES } from '@kortix/manifest-schema';
 import { MY_KORTIX_PROMPT } from './my-kortix-prompt';
 import type { ProjectConfigSummary } from '../git/types';
 
 /** My Kortix's one-line description, the same in the agent list and the compiled config. */
 export const MY_KORTIX_DESCRIPTION =
-  'The one agent you talk to. It routes each task to the agent made for it and runs it, with your permissions.';
+  'The one agent you talk to. It does the work itself, with your permissions, and brings in other agents for work that runs in parallel.';
 
 /**
  * The `builtin_agents` values a manifest sets explicitly. Only booleans count;
@@ -50,15 +46,21 @@ export function declaredBuiltinAgents(
 }
 
 /**
- * Which built-in agents this project runs. Per key: the manifest's boolean
- * (the repository is the source of truth), else the legacy per-project
- * `meta_agent` switch the caller resolved, else on.
+ * Which built-in agents this project runs. Per key: on only when the manifest
+ * sets it to `true` (the repository is the source of truth). Anything else is
+ * off: absent, `false`, a non-boolean, a missing or broken file.
  */
 export function resolveBuiltinAgents(
   declared: Partial<Record<BuiltinAgentKey, boolean>>,
-  legacyMetaAgent: boolean,
 ): Record<BuiltinAgentKey, boolean> {
-  return { my_kortix: declared.my_kortix ?? legacyMetaAgent };
+  return { my_kortix: declared.my_kortix === true };
+}
+
+/** {@link resolveBuiltinAgents} for a raw kortix.yaml manifest: what every API surface reads. */
+export function projectBuiltinAgents(
+  manifest: Record<string, unknown> | null | undefined,
+): Record<BuiltinAgentKey, boolean> {
+  return resolveBuiltinAgents(declaredBuiltinAgents(manifest));
 }
 
 /**
@@ -97,30 +99,37 @@ export function builtinAgentConfigView(key: BuiltinAgentKey, defaultAgent: strin
 /** The refusal for a write that targets a built-in agent's configuration. */
 export function builtinAgentWriteRefusal(key: BuiltinAgentKey) {
   return {
-    error: `${BUILTIN_AGENTS[key].displayName} is built in: Kortix maintains its prompt, tools and model. To remove it from this project, set \`builtin_agents: { ${key}: false }\` in kortix.yaml.`,
+    error: `${BUILTIN_AGENTS[key].displayName} is built in: Kortix maintains its prompt, tools and model. To remove it from this workspace, delete \`builtin_agents.${key}\` from kortix.yaml or set it to false.`,
     code: 'builtin_agent_managed' as const,
   };
 }
 
+/**
+ * The config of a project that runs My Kortix: My Kortix listed first.
+ * `default_agent` stays the manifest's; with none, My Kortix is the default.
+ */
 export function addMyKortixAgent(config: ProjectConfigSummary): ProjectConfigSummary {
+  const defaultAgent = config.default_agent ?? MY_KORTIX_AGENT_NAME;
   return {
     ...config,
-    default_agent: MY_KORTIX_AGENT_NAME,
-    open_code_default_agent: MY_KORTIX_AGENT_NAME,
+    default_agent: defaultAgent,
     agents: [
       {
         name: MY_KORTIX_AGENT_NAME,
         // Built in: no file in the project. Its instructions are MY_KORTIX_PROMPT, served in the compiled config.
         path: '',
         description: MY_KORTIX_DESCRIPTION,
+        primary: true,
         mode: 'primary',
-        source: 'opencode',
+        // Turned on by `builtin_agents.my_kortix` in kortix.yaml.
+        source: 'kortix.yaml',
         platform: true,
         enabled: true,
         sandbox: MY_KORTIX_SANDBOX_SLUG,
+        // The person's own reach caps each (`myKortixAgentGrant`).
         scope: {
-          env: [],
-          connectors: [],
+          env: 'all',
+          connectors: 'all',
           kortix_permissions: 'all',
           // Deprecated wire alias of kortix_permissions (pre-rename clients).
           kortix_cli: 'all',
@@ -134,12 +143,11 @@ export function addMyKortixAgent(config: ProjectConfigSummary): ProjectConfigSum
 export { MY_KORTIX_PROMPT } from './my-kortix-prompt';
 
 /**
- * The tools My Kortix loads beyond the harness built-ins: every Kortix tool
- * plus the platform tools (`apps/kortix-sandbox-agent-server/src/services/tools/platform/`),
- * which load only when a compiled config names them here.
+ * My Kortix's compiled config: an agent like any other, whose definition the platform supplies.
+ * It runs on the same harness with the same tools; the platform is the `kortix` CLI through bash.
+ * `kortix_tools` names the Kortix tools every agent gets. Its memory of the person is the CLI too
+ * (`kortix memory.me.agent.*`); the index reaches each turn (apps/api memory/my-memory.ts).
  */
-export const MY_KORTIX_TOOLS: readonly string[] = [...KORTIX_TOOL_NAMES, ...KORTIX_PLATFORM_TOOL_NAMES];
-
 export function buildMyKortixConfig(): string {
   return JSON.stringify({
     agent: {
@@ -149,23 +157,23 @@ export function buildMyKortixConfig(): string {
         prompt: MY_KORTIX_PROMPT,
       },
     },
-    kortix_tools: MY_KORTIX_TOOLS,
+    kortix_tools: [...KORTIX_TOOL_NAMES],
   });
 }
-
 /**
- * The platform coordinator can manage every surface inside its bound project.
- *
- * The project-bound PAT and the launching user's IAM role remain the outer
- * authorization boundaries. Project secrets and connectors stay unavailable
- * because the coordinator delegates project work to specialized sessions.
+ * My Kortix acts for its person with exactly their rights (AGENT = HUMAN,
+ * 2026-11-10): every permission, every connector and every secret, each capped
+ * by the person. The launching user's IAM role caps the permissions; the
+ * person's reach caps the accounts (their private ones, and shared ones whose
+ * audience holds them) and the secret values. It calls Slack or Gmail itself:
+ * no colleague is needed to post or edit a message.
  */
 export function myKortixAgentGrant(): AgentGrant {
   return {
     agent: MY_KORTIX_AGENT_NAME,
     permissions: 'all',
-    connectors: [],
-    env: [],
+    connectors: 'all',
+    env: 'all',
   };
 }
 

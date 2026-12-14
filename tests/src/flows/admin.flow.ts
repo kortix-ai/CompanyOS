@@ -2,7 +2,9 @@
  * Platform admin console API (apps/api/src/admin/index.ts, mounted at
  * /v1/admin) + the admin-only maintenance write. Every route is guarded by
  * supabaseAuth + a platform-role check (admin/super_admin):
- *   ANON → 401, authed non-admin (the e2e OWNER) → 403.
+ *   ANON → 401, authed non-admin (the e2e OWNER) → 403, a platform admin
+ *   whose session did not pass TOTP (aal1, a PAT) → 403 admin_mfa_required
+ *   (ADM-27). The run-scoped admin (`env.adminToken`) holds an aal2 session.
  * Those boundaries are asserted ALWAYS (real calls against the live API).
  *
  * The 200 happy paths need a real platform-admin principal, which the suite
@@ -13,11 +15,14 @@
  * exception to the auth model: the access-sweep cron is internal-cron-authed,
  * not requireAdmin. Maps to ADM-*.
  */
+import { deepStrictEqual } from "node:assert";
+import { mintAccountToken } from "../core/client";
 import { flow } from "../core/flow";
 import type { Principal } from "../core/types";
 import { withDb } from "../fixtures/chat";
 import { createDatabaseSession } from "../fixtures/database-project";
-import { adminDeleteUser, ssoFixtureToken } from "../fixtures/supabase";
+import { PASSWORD } from "../fixtures/principals";
+import { adminDeleteUser, passwordGrant, ssoFixtureToken, totpStepUpSession } from "../fixtures/supabase";
 
 // A syntactically-valid but non-existent account id for boundary probes (auth
 // fails before the id is ever resolved, so any uuid works).
@@ -187,7 +192,7 @@ flow("ADM-7", { domain: "admin", routes: ["GET /v1/admin/api/provider-analytics"
       const r = await ctx.client
         .withBearer(ctx.env.adminToken!, "ADMIN_TOKEN")
         .get("/v1/admin/api/provider-analytics", { query: { days: "7" } });
-      r.status(200).body().exists("$.totals").exists("$.providers");
+      r.status(200).body().exists("$.totals").exists("$.providers").exists("$.wakes").exists("$.totals.wakes");
     });
   }
 });
@@ -292,11 +297,9 @@ flow("ADM-10", { domain: "admin", routes: ["GET /v1/admin/api/sandboxes"] }, asy
   }
 });
 
-// ADM-11 — DESTRUCTIVE route (migrates a real session's sandbox to another
-// provider). We NEVER run a real migration here. Boundaries only, plus — once
-// authed as admin — an unknown sessionId with a genuinely-allowed target
-// provider, which the handler 404s on ("sandbox not found") BEFORE any
-// migration side-effect (it looks the sandbox row up first).
+// ADM-11 never allocates a cloud sandbox. Deployed targets exercise only
+// boundaries; the loopback local profile also proves refusal preserves a
+// synthetic legacy placeholder and an established runtime.
 flow(
   "ADM-11",
   { domain: "admin", routes: ["POST /v1/admin/api/sandboxes/:sessionId/migrate"] },
@@ -342,6 +345,62 @@ flow(
         );
         r.status(404);
       });
+    }
+    if (ctx.env.target === "local") {
+      const operator = await ctx.fixtures.user({ label: "MIGRATION-ADMIN", secondFactor: true });
+      const project = await ctx.fixtures.project({ name: ctx.fixtures.name("migration-preflight") });
+      const { accountId, userId } = ctx.P.OWNER;
+      const operatorEmail = operator.email;
+      if (!accountId || !userId || !operatorEmail) throw new Error("Migration fixtures need an owner and an operator email");
+      const sessionId = await createDatabaseSession(ctx.env, { projectId: project.id, accountId, userId });
+      const params = { sessionId };
+      const path = "/v1/admin/api/sandboxes/:sessionId/migrate";
+      const target = { targetProvider: "platinum" };
+      const admin = ctx.client.as(operator);
+      const snapshot = () => withDb(ctx, async (db) => ({
+        sandboxes: (await db.query("SELECT * FROM kortix.session_sandboxes WHERE session_id = $1", [sessionId])).rows,
+        sessions: (await db.query("SELECT * FROM kortix.project_sessions WHERE session_id = $1", [sessionId])).rows,
+        events: (await db.query("SELECT * FROM kortix.provider_events WHERE session_id = $1", [sessionId])).rows,
+      }));
+      try {
+        await withDb(ctx, async (db) => {
+          await db.query("INSERT INTO kortix.platform_user_roles (account_id, role) VALUES ($1, 'admin')", [operator.userId]);
+          await db.query("UPDATE kortix.project_sessions SET status = 'stopped', sandbox_provider = 'daytona' WHERE session_id = $1", [sessionId]);
+          await db.query(`INSERT INTO kortix.session_sandboxes
+            (sandbox_id, session_id, account_id, project_id, provider, status, config, metadata)
+            VALUES ($1::uuid, $1, $2::uuid, $3::uuid, 'daytona', 'stopped', '{}', '{"fixture":"migration-preflight"}')`,
+            [sessionId, accountId, project.id]);
+        });
+        await ctx.step("a platform admin without MFA cannot migrate the local placeholder", async () => {
+          const before = await snapshot();
+          const aal1 = ctx.client.withBearer(await passwordGrant(ctx.env, operatorEmail, PASSWORD), "MIGRATION-AAL1");
+          (await aal1.post(path, target, { params })).status(403).body().has("$.code", "admin_mfa_required");
+          deepStrictEqual(await snapshot(), before);
+        });
+        await ctx.step("an AAL2 admin gets 503 on repeated migrations with a loopback callback; placeholder, session and events remain identical", async () => {
+          const before = await snapshot();
+          deepStrictEqual(before.sandboxes.length, 1);
+          (await admin.post(path, { targetProvider: "e2b" }, { params })).status(400);
+          deepStrictEqual(await snapshot(), before);
+          for (let attempt = 0; attempt < 2; attempt++) {
+            (await admin.post(path, target, { params })).status(503).body().has("$.code", "KORTIX_URL_UNREACHABLE");
+            deepStrictEqual(await snapshot(), before);
+          }
+        });
+        await ctx.step("an AAL2 admin cannot replace a materialized runtime, even with an unusable callback", async () => {
+          await withDb(ctx, (db) => db.query("UPDATE kortix.session_sandboxes SET external_id = 'synthetic-established-runtime' WHERE session_id = $1", [sessionId]));
+          const before = await snapshot();
+          (await admin.post(path, target, { params })).status(409).body().has("$.code", "SESSION_RUNTIME_IDENTITY_IMMUTABLE");
+          deepStrictEqual(await snapshot(), before);
+        });
+      } finally {
+        await withDb(ctx, async (db) => {
+          await db.query(`UPDATE kortix.project_sessions SET metadata = metadata || '{"deletedAt":"2026-01-01T00:00:00Z"}'::jsonb WHERE session_id = $1`, [sessionId]);
+          await db.query("DELETE FROM kortix.session_sandboxes WHERE session_id = $1", [sessionId]);
+          await db.query("DELETE FROM kortix.project_sessions WHERE session_id = $1", [sessionId]);
+          await db.query("DELETE FROM kortix.platform_user_roles WHERE account_id = $1", [operator.userId]);
+        });
+      }
     }
   },
 );
@@ -1135,6 +1194,9 @@ flow(
       "POST /v1/admin/api/impersonate",
       "DELETE /v1/admin/api/impersonate/:grantId",
       "GET /v1/admin/api/impersonate/active",
+      "PATCH /v1/accounts/:accountId",
+      "PATCH /v1/accounts/:accountId/automations",
+      "GET /v1/accounts/:accountId/automations",
       "POST /v1/accounts/:accountId/members",
       "POST /v1/account/request-deletion",
       "POST /v1/account/cancel-deletion",
@@ -1165,7 +1227,8 @@ flow(
     if (!ctx.env.capabilities.admin) return;
 
     const admin = ctx.client.withBearer(ctx.env.adminToken!, "ADMIN_TOKEN");
-    const victim = await ctx.fixtures.team({ name: ctx.fixtures.name("imp1-victim") });
+    const victimName = ctx.fixtures.name("imp1-victim");
+    const victim = await ctx.fixtures.team({ name: victimName });
     let grantId = "";
 
     await ctx.step("a grant on a nonexistent account → 404, not a dangling row", async () => {
@@ -1212,20 +1275,35 @@ flow(
       }
     });
 
-    const renamed = ctx.fixtures.name("imp1-renamed");
-    await ctx.step("acting-as, a customer-visible WRITE lands on the target", async () => {
+    await ctx.step("acting-as, a customer-visible WRITE lands on the target: pausing its automations → 200 paused", async () => {
       const r = await admin.patch(
-        "/v1/accounts/:accountId",
-        { name: renamed },
+        "/v1/accounts/:accountId/automations",
+        { paused: true },
         { params: { accountId: victim.id }, ...acting() },
       );
-      r.status(200);
+      r.status(200).body().has("$.paused", true);
     });
-    await ctx.step("the write is visible on the target account, read back as ADMIN", async () => {
-      const r = await admin.get("/v1/admin/api/accounts", {
+    await ctx.step("the write is visible on the target account, read back by its OWNER outside the grant", async () => {
+      const r = await ctx.client
+        .as(ctx.P.OWNER)
+        .get("/v1/accounts/:accountId/automations", { params: { accountId: victim.id } });
+      r.status(200).body().has("$.paused", true);
+    });
+
+    // The account rename also renames the account's one workspace in its
+    // config, and act-as never writes the config (the config-write rule in
+    // shared/impersonation.ts): refused before the handler, the name stays.
+    await ctx.step("acting-as CANNOT rename the account (a config write) → 403; the name is unchanged, read back as ADMIN", async () => {
+      const r = await admin.patch(
+        "/v1/accounts/:accountId",
+        { name: ctx.fixtures.name("imp1-renamed") },
+        { params: { accountId: victim.id }, ...acting() },
+      );
+      r.status(403).body().has("$.code", "impersonation_invalid");
+      const read = await admin.get("/v1/admin/api/accounts", {
         query: { accountId: victim.id, limit: "1" },
       });
-      r.status(200).body().has("$.accounts[0].name", renamed);
+      read.status(200).body().has("$.accounts[0].name", victimName);
     });
 
     await ctx.step("acting-as CANNOT reach the admin console (no nesting)", async () => {
@@ -1368,7 +1446,7 @@ flow(
   "ADM-25",
   {
     domain: "admin",
-    routes: ["GET /v1/admin/api/impersonate/active", "GET /v1/projects/git/backend/repositories"],
+    routes: ["GET /v1/admin/api/impersonate/active", "GET /v1/workspaces/git/backend/repositories"],
   },
   async (ctx) => {
     await ctx.step("ANON → 401", async () => {
@@ -1391,11 +1469,11 @@ flow(
 
     let operator!: Principal;
     await ctx.step("a password identity with the allowlisted email is platform admin and the operator", async () => {
-      operator = await ctx.fixtures.userWithEmail(allowlisted, { label: "ALLOWLISTED" });
+      operator = await ctx.fixtures.userWithEmail(allowlisted, { label: "ALLOWLISTED", secondFactor: true });
       const admin = await ctx.client.as(operator).get("/v1/admin/api/impersonate/active");
       admin.status(200).body().exists("$.grants");
       // Past the operator gate: no git backend (409) or the backend's own answer, never 403.
-      const backend = await ctx.client.as(operator).get("/v1/projects/git/backend/repositories");
+      const backend = await ctx.client.as(operator).get("/v1/workspaces/git/backend/repositories");
       if (backend.statusCode === 403) {
         throw new Error(`the allowlisted password identity is not the operator: ${backend.text()}`);
       }
@@ -1407,7 +1485,7 @@ flow(
         "SSO-ALLOWLISTED",
       );
       (await sso.get("/v1/admin/api/impersonate/active")).status(403);
-      (await sso.get("/v1/projects/git/backend/repositories"))
+      (await sso.get("/v1/workspaces/git/backend/repositories"))
         .status(403)
         .body()
         .has("$.error", "The instance git backend is only browsable by a self-host operator");
@@ -1426,10 +1504,10 @@ flow(
     routes: [
       "POST /v1/admin/api/impersonate",
       "DELETE /v1/admin/api/impersonate/:grantId",
-      "GET /v1/projects/:projectId",
-      "GET /v1/projects/:projectId/sessions",
-      "GET /v1/projects/:projectId/sessions/:sessionId",
-      "GET /v1/projects/:projectId/apps",
+      "GET /v1/workspaces/:projectId",
+      "GET /v1/workspaces/:projectId/sessions",
+      "GET /v1/workspaces/:projectId/sessions/:sessionId",
+      "GET /v1/workspaces/:projectId/apps",
       "GET /v1/accounts/:accountId",
     ],
   },
@@ -1447,16 +1525,16 @@ flow(
     });
     let grantId = "";
 
-    await ctx.step("without a grant the admin cannot read the project → 403", async () => {
-      const r = await admin.get("/v1/projects/:projectId", { params: { projectId } });
-      r.status(403);
+    await ctx.step("without a grant the admin cannot read the workspace → 403 workspace_access_denied", async () => {
+      const r = await admin.get("/v1/workspaces/:projectId", { params: { projectId } });
+      r.status(403).body().has("$.code", "workspace_access_denied");
     });
-    await ctx.step("the retired x-kortix-admin-bypass header opens nothing → 403", async () => {
-      const r = await admin.get("/v1/projects/:projectId", {
+    await ctx.step("the retired x-kortix-admin-bypass header opens nothing → 403 workspace_access_denied", async () => {
+      const r = await admin.get("/v1/workspaces/:projectId", {
         params: { projectId },
         headers: { "x-kortix-admin-bypass": "1" },
       });
-      r.status(403);
+      r.status(403).body().has("$.code", "workspace_access_denied");
     });
     await ctx.step("a malformed project id → 400, an unknown one → 404", async () => {
       (await admin.post("/v1/admin/api/impersonate", { project_id: "not-a-uuid" })).status(400);
@@ -1471,14 +1549,14 @@ flow(
     const asActing = () => ({ headers: { "x-kortix-impersonate": grantId } });
 
     await ctx.step("acting-as, the project, its apps and its account read → 200", async () => {
-      (await admin.get("/v1/projects/:projectId", { params: { projectId }, ...asActing() })).status(200);
-      (await admin.get("/v1/projects/:projectId/apps", { params: { projectId }, ...asActing() })).status(200);
+      (await admin.get("/v1/workspaces/:projectId", { params: { projectId }, ...asActing() })).status(200);
+      (await admin.get("/v1/workspaces/:projectId/apps", { params: { projectId }, ...asActing() })).status(200);
       (await admin.get("/v1/accounts/:accountId", { params: { accountId: victim.id }, ...asActing() })).status(200);
     });
     // `scope=project` is the manager inventory the Sessions page reads; an
     // owner with session oversight sees members' private sessions there too.
     await ctx.step("acting-as, the project session inventory includes the owner's PRIVATE session", async () => {
-      const r = await admin.get("/v1/projects/:projectId/sessions", {
+      const r = await admin.get("/v1/workspaces/:projectId/sessions", {
         params: { projectId },
         query: { scope: "project" },
         ...asActing(),
@@ -1488,19 +1566,256 @@ flow(
       if (!ids.includes(sessionId)) throw new Error(`private session ${sessionId} missing from ${JSON.stringify(ids)}`);
     });
     await ctx.step("acting-as, the private session opens by id → 200", async () => {
-      const r = await admin.get("/v1/projects/:projectId/sessions/:sessionId", {
+      const r = await admin.get("/v1/workspaces/:projectId/sessions/:sessionId", {
         params: { projectId, sessionId },
         ...asActing(),
       });
       r.status(200).body().has("$.session_id", sessionId);
     });
-    await ctx.step("without the header, the same admin still sees nothing → 403", async () => {
-      (await admin.get("/v1/projects/:projectId/sessions", { params: { projectId } })).status(403);
+    await ctx.step("without the header, the same admin still sees nothing → 403 workspace_access_denied", async () => {
+      (await admin.get("/v1/workspaces/:projectId/sessions", { params: { projectId } })).status(403).body().has("$.code", "workspace_access_denied");
     });
     await ctx.step("revoked, the grant opens nothing on the next request → 403", async () => {
       (await admin.del("/v1/admin/api/impersonate/:grantId", { params: { grantId } })).status(200);
-      const r = await admin.get("/v1/projects/:projectId", { params: { projectId }, ...asActing() });
+      const r = await admin.get("/v1/workspaces/:projectId", { params: { projectId }, ...asActing() });
       r.status(403).body().has("$.code", "impersonation_invalid");
     });
+  },
+);
+
+// ADM-26 — instance admins are granted by user id, so an SSO user can be one.
+// The server-config allowlist never matches an SSO identity (ADM-25); a
+// granted role is the one way an SSO user reaches the admin console and, where
+// KORTIX_RESTRICT_ACCOUNT_CREATION is on, creates workspaces. The test stack
+// runs with billing on, as Kortix cloud does, so only a super admin adds or
+// removes admins there; a self-host lets every admin do it (proven in
+// apps/api/src/admin/instance-admins.integration.test.ts).
+flow(
+  "ADM-26",
+  {
+    domain: "admin",
+    routes: [
+      "GET /v1/admin/api/instance-admins",
+      "GET /v1/admin/api/instance-admins/candidates",
+      "PUT /v1/admin/api/instance-admins/:userId",
+      "DELETE /v1/admin/api/instance-admins/:userId",
+    ],
+  },
+  async (ctx) => {
+    await ctx.step("ANON → 401", async () => {
+      (await ctx.client.as(ctx.P.ANON).get("/v1/admin/api/instance-admins")).status(401);
+    });
+    await ctx.step("non-admin OWNER → 403 on every instance-admin route", async () => {
+      const owner = ctx.client.as(ctx.P.OWNER);
+      (await owner.get("/v1/admin/api/instance-admins")).status(403);
+      (await owner.get("/v1/admin/api/instance-admins/candidates", { query: { q: "e2e" } })).status(403);
+      (await owner.put("/v1/admin/api/instance-admins/:userId", undefined, { params: { userId: NOPE } })).status(403);
+      (await owner.del("/v1/admin/api/instance-admins/:userId", { params: { userId: NOPE } })).status(403);
+    });
+    if (!ctx.env.capabilities.database) return;
+
+    // Admin routes need a session that passed TOTP (`admin_mfa_required`, ADM-27).
+    const superAdmin = await ctx.fixtures.user({ label: "SUPER-ADMIN", noAccount: true, secondFactor: true });
+    const plainAdmin = await ctx.fixtures.user({ label: "PLAIN-ADMIN", noAccount: true, secondFactor: true });
+    const member = await ctx.fixtures.user({ label: "SSO-MEMBER", noAccount: true });
+    const roles = [superAdmin.userId!, plainAdmin.userId!];
+    await ctx.step("seed one super admin and one admin", async () => {
+      await withDb(ctx, (db) =>
+        db.query(
+          `INSERT INTO kortix.platform_user_roles (account_id, role) VALUES ($1, 'super_admin'), ($2, 'admin')`,
+          roles,
+        ),
+      );
+    });
+    try {
+      const sa = ctx.client.as(superAdmin);
+      let sso!: ReturnType<typeof ctx.client.withBearer>;
+      await ctx.step("the member signs in through an IdP and passes a TOTP factor", async () => {
+        const firstFactor = await ssoFixtureToken(ctx.env, member, crypto.randomUUID(), []);
+        sso = ctx.client.withBearer((await totpStepUpSession(ctx.env, firstFactor)).accessToken, "SSO-MEMBER");
+        (await sso.get("/v1/user-roles")).status(200).body().has("$.isAdmin", false);
+        (await sso.get("/v1/admin/api/instance-admins")).status(403);
+      });
+
+      await ctx.step("the picker finds the SSO member by part of the email; one character → 400", async () => {
+        const r = await sa.get("/v1/admin/api/instance-admins/candidates", { query: { q: member.email!.split("@")[0]!.slice(-12) } });
+        r.status(200);
+        const found = r.json<{ users: Array<{ user_id: string; sso: boolean; email_trusted: boolean; is_admin: boolean }> }>().users;
+        const row = found.find((u) => u.user_id === member.userId);
+        // The fixture IdP never proved its domain: the email is only asserted.
+        if (!row || row.sso !== true || row.email_trusted !== false || row.is_admin !== false) {
+          throw new Error(`picker row for the SSO member is wrong: ${JSON.stringify(row ?? found)}`);
+        }
+        (await sa.get("/v1/admin/api/instance-admins/candidates", { query: { q: "a" } })).status(400);
+      });
+
+      await ctx.step("a plain admin on a billing deployment cannot add admins → can_manage false, 403", async () => {
+        const plain = ctx.client.as(plainAdmin);
+        (await plain.get("/v1/admin/api/instance-admins")).status(200).body().has("$.can_manage", false);
+        (await plain.put("/v1/admin/api/instance-admins/:userId", undefined, { params: { userId: member.userId! } }))
+          .status(403)
+          .body()
+          .has("$.code", "instance_admin_manage_denied");
+      });
+
+      await ctx.step("an IdP-asserted email is never granted in one call → 409 instance_admin_email_unverified", async () => {
+        (await sa.put("/v1/admin/api/instance-admins/:userId", undefined, { params: { userId: member.userId! } }))
+          .status(409)
+          .body()
+          .has("$.code", "instance_admin_email_unverified");
+        (await sso.get("/v1/user-roles")).status(200).body().has("$.isAdmin", false);
+      });
+
+      await ctx.step("the super admin confirms (allow_unverified_email) → 200; the member is an admin", async () => {
+        (await sa.put(
+          "/v1/admin/api/instance-admins/:userId",
+          { allow_unverified_email: true },
+          { params: { userId: member.userId! } },
+        ))
+          .status(200)
+          .body()
+          .has("$.ok", true);
+        (await sso.get("/v1/user-roles")).status(200).body().has("$.isAdmin", true);
+        const list = await sso.get("/v1/admin/api/instance-admins");
+        list.status(200).body().has("$.can_manage", false).exists("$.workspace_creation");
+        const row = list.json<{ admins: Array<Record<string, unknown>> }>().admins.find((a) => a.user_id === member.userId);
+        if (
+          !row ||
+          row.sso !== true ||
+          row.email_trusted !== false ||
+          row.granted !== true ||
+          row.from_config !== false ||
+          row.granted_by_email !== superAdmin.email
+        ) {
+          throw new Error(`list row for the granted SSO member is wrong: ${JSON.stringify(row)}`);
+        }
+      });
+
+      await ctx.step("an unknown or malformed user id → 404 user_not_found", async () => {
+        (await sa.put("/v1/admin/api/instance-admins/:userId", undefined, { params: { userId: NOPE } }))
+          .status(404)
+          .body()
+          .has("$.code", "user_not_found");
+        (await sa.put("/v1/admin/api/instance-admins/:userId", undefined, { params: { userId: "not-a-uuid" } })).status(404);
+      });
+
+      await ctx.step("the super admin cannot remove themselves → 409 instance_admin_self", async () => {
+        (await sa.del("/v1/admin/api/instance-admins/:userId", { params: { userId: superAdmin.userId! } }))
+          .status(409)
+          .body()
+          .has("$.code", "instance_admin_self");
+      });
+
+      await ctx.step("the super admin revokes the member → 200; the member is out; again → 404", async () => {
+        (await sa.del("/v1/admin/api/instance-admins/:userId", { params: { userId: member.userId! } })).status(200);
+        (await sso.get("/v1/user-roles")).status(200).body().has("$.isAdmin", false);
+        (await sso.get("/v1/admin/api/instance-admins")).status(403);
+        (await sa.del("/v1/admin/api/instance-admins/:userId", { params: { userId: member.userId! } }))
+          .status(404)
+          .body()
+          .has("$.code", "instance_admin_not_found");
+      });
+    } finally {
+      await withDb(ctx, (db) =>
+        db.query(`DELETE FROM kortix.platform_user_roles WHERE account_id = ANY($1::uuid[])`, [
+          [...roles, member.userId!],
+        ]),
+      );
+    }
+  },
+);
+
+// ADM-27 — CASA ASVS 3.3.1: every platform-admin action needs a session that
+// passed a second factor in this sign-in (`aal2`). One person, one platform
+// role, three credentials: the TOTP-verified browser session, a fresh password
+// sign-in of the same person (aal1), and that person's PAT. Only the first is
+// an admin; the other two answer the coded 403 the web app's step-up keys on.
+// The non-admin OWNER keeps the plain 403 with no code.
+flow(
+  "ADM-27",
+  {
+    domain: "admin",
+    requires: ["database"],
+    routes: [
+      "GET /v1/admin/api/accounts",
+      "PUT /v1/system/maintenance",
+      "POST /v1/admin/api/impersonate",
+      "DELETE /v1/admin/api/impersonate/:grantId",
+      "GET /v1/accounts",
+      "POST /v1/accounts/tokens",
+    ],
+  },
+  async (ctx) => {
+    const admin = await ctx.fixtures.user({ label: "MFA-ADMIN", secondFactor: true });
+    await withDb(ctx, (db) =>
+      db.query(`INSERT INTO kortix.platform_user_roles (account_id, role) VALUES ($1, 'admin')`, [admin.userId]),
+    );
+    try {
+      const aal2 = ctx.client.as(admin);
+      const aal1 = ctx.client.withBearer(await passwordGrant(ctx.env, admin.email!, PASSWORD), "MFA-ADMIN-AAL1");
+      const pat = ctx.client.withBearer((await mintAccountToken(aal2, ctx.fixtures.name("adm27-pat"))).secret_key, "MFA-ADMIN-PAT");
+      const victim = await ctx.fixtures.team({ name: ctx.fixtures.name("adm27-victim") });
+
+      await ctx.step("the non-admin OWNER → 403 without the MFA code (unchanged)", async () => {
+        const r = await ctx.client.as(ctx.P.OWNER).get("/v1/admin/api/accounts", { query: { limit: "1" } });
+        r.status(403);
+        if (r.json<{ code?: string }>()?.code === "admin_mfa_required") {
+          throw new Error(`a non-admin must not get the admin step-up code: ${r.text()}`);
+        }
+      });
+
+      await ctx.step("the admin at aal1 (password only) → 403 admin_mfa_required on the console and the maintenance write", async () => {
+        (await aal1.get("/v1/admin/api/accounts", { query: { limit: "1" } }))
+          .status(403)
+          .body()
+          .has("$.code", "admin_mfa_required");
+        (await aal1.put("/v1/system/maintenance", { level: "none" }))
+          .status(403)
+          .body()
+          .has("$.code", "admin_mfa_required");
+      });
+
+      await ctx.step("the admin's PAT → 403 admin_mfa_required: a token carries no second factor", async () => {
+        (await pat.get("/v1/admin/api/accounts", { query: { limit: "1" } }))
+          .status(403)
+          .body()
+          .has("$.code", "admin_mfa_required");
+      });
+
+      await ctx.step("the admin at aal2 (TOTP verified) → 200", async () => {
+        (await aal2.get("/v1/admin/api/accounts", { query: { limit: "1" } })).status(200).body().exists("$.accounts");
+      });
+
+      let grantId = "";
+      await ctx.step("act-as: aal1 cannot mint a grant → 403 admin_mfa_required; aal2 mints one → 200", async () => {
+        (await aal1.post("/v1/admin/api/impersonate", { account_id: victim.id, reason: "ke2e ADM-27" }))
+          .status(403)
+          .body()
+          .has("$.code", "admin_mfa_required");
+        const r = await aal2.post("/v1/admin/api/impersonate", { account_id: victim.id, reason: "ke2e ADM-27" });
+        r.status(200).body().has("$.account_id", victim.id);
+        grantId = r.json<{ grant_id: string }>().grant_id;
+      });
+
+      const acting = () => ({ headers: { "x-kortix-impersonate": grantId } });
+      await ctx.step("act-as with the aal2 grant: aal1 → 403 admin_mfa_required, the PAT → 403 impersonation_invalid, aal2 → the target account", async () => {
+        (await aal1.get("/v1/accounts", acting())).status(403).body().has("$.code", "admin_mfa_required");
+        (await pat.get("/v1/accounts", acting())).status(403).body().has("$.code", "impersonation_invalid");
+        const r = await aal2.get("/v1/accounts", acting());
+        r.status(200);
+        const ids = r.json<Array<{ account_id: string }>>().map((a) => a.account_id);
+        if (ids.length !== 1 || ids[0] !== victim.id) throw new Error(`act-as should see only ${victim.id}, got ${JSON.stringify(ids)}`);
+      });
+
+      await ctx.step("aal1 cannot revoke; aal2 revokes → 200", async () => {
+        (await aal1.del("/v1/admin/api/impersonate/:grantId", { params: { grantId } }))
+          .status(403)
+          .body()
+          .has("$.code", "admin_mfa_required");
+        (await aal2.del("/v1/admin/api/impersonate/:grantId", { params: { grantId } })).status(200);
+      });
+    } finally {
+      await withDb(ctx, (db) => db.query(`DELETE FROM kortix.platform_user_roles WHERE account_id = $1`, [admin.userId]));
+    }
   },
 );

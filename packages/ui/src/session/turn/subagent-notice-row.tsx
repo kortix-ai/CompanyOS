@@ -1,113 +1,89 @@
 'use client';
 
 import { useProjectSession } from '@kortix/sdk/react';
-import { ArrowSquareOutIcon, CaretRightIcon, StopCircleIcon } from '@phosphor-icons/react';
-import { useId, useState } from 'react';
+import { workflowResultMarkdown } from '../tool/tools/workflow-result-text';
+import { createContext, useContext, useState } from 'react';
 import { useTranslations } from '../../i18n';
-import { cn } from '../../lib/utils';
-import { UnifiedMarkdown } from '../../markdown/unified-markdown';
-import { Button } from '../../primitives/button';
-import { Hint } from '../../primitives/hint';
+import { agentDisplayName } from '../../internal/components/agent-mark';
 import { useSessionIds } from '../../providers/session-ids';
 import { SubagentDialog } from '../agents/subagent-view';
-import type { SubagentNotice } from './subagent-notice';
+import { AgentRowScope, AgentStatus, AgentTrigger } from '../agents/agent-surface';
+import { BasicTool } from '../tool/shared/infrastructure';
+import { firstLine, type SubagentNotice } from './subagent-notice';
 
-/**
- * A background subagent (or a background workflow run) this session started
- * has ended, or a teammate of its agent team went idle, and the API delivered its notice as a prompt. It is not something
- * the person typed, and its report is often long, so it draws as one compact
- * row: "✅ post writer finished · <first line of the result>". The row opens in
- * place to the whole result; "Open session" opens the child's own session.
- *
- * The status emoji is a label (brand D31: ✅ done, ⚠️ a problem). A stop is
- * not a problem, so it takes a neutral glyph instead.
- */
-export function SubagentNoticeRow({ notice }: { notice: SubagentNotice }) {
+/** A workflow's report arrives wrapped in `<workflow_result>`: the person reads what is inside. */
+const RESULT_TAG = /<\/?workflow_?result>/gi;
+
+export function readableReport(text: string): string {
+  // A JSON result reads as its document (a JSON object of prose), never as the JSON source.
+  return workflowResultMarkdown(text).replace(RESULT_TAG, '').trim();
+}
+
+/** A run's own name carries " (workflow)"; the line names the run, the glyph says what it is. */
+export const WORKFLOW_SUFFIX = /\s*\(workflow\)\s*$/i;
+
+export const NOTICE_GLYPH: Record<SubagentNotice['status'], 'done' | 'failed' | 'stopped'> = {
+  completed: 'done',
+  failed: 'failed',
+  stopped: 'stopped',
+};
+
+/** A first line that only says it is done repeats the state word. */
+const ONLY_DONE = /^(done|finished|completed?|all done|ok(ay)?)[.!]*$/i;
+/** A sandbox path in a one-line summary reads as its file name: `/workspace/out/review.md` → `review.md`. */
+const SANDBOX_PATH = /\/workspace\/(?:[\w.-]+\/)*([\w.-]+)/g;
+
+/** This session's agents by session id → the handle their parent gave them, from the list the
+ *  chat already reads (`useSessionChildren`). A report names its agent from its first frame: read
+ *  only from its own session row, it said "My Kortix" until that row loaded, then the handle. */
+export const AgentHandlesContext = createContext<ReadonlyMap<string, string>>(new Map());
+
+/** Who the notice is from: the handle its parent gave it, else the kind of agent, else the task. */
+function useNoticeName(notice: SubagentNotice): { name: string; face: string } {
   const t = useTranslations('multiAgent.notice');
   const ids = useSessionIds();
-  const [open, setOpen] = useState(false);
+  const known = useContext(AgentHandlesContext).get(notice.sessionId);
+  const child = useProjectSession(ids.projectId, notice.sessionId, { enabled: !!ids.projectId && !known });
+  const handle = known || child.data?.agent_handle?.trim() || notice.handle;
+  const name = (handle || (notice.agent ? agentDisplayName(notice.agent) : '') || notice.title || t('fallbackName')).replace(WORKFLOW_SUFFIX, '');
+  return { name, face: handle || notice.agent || 'general' };
+}
+
+/**
+ * A background sub-agent or workflow run this session started has ended, and
+ * the API delivered its notice as a prompt. Nobody typed it, so it is never a
+ * bubble: it is one agent row, the same row as the call that started it.
+ *
+ *   [face] pricing-scout  Three of five competitors raised prices…   ✓ Finished  >
+ *
+ * A click opens the agent's session beside the chat, in the side panel, where its
+ * report is the last reply; without a panel, in the agent dialog.
+ */
+export function SubagentNoticeRow({ notice }: { notice: SubagentNotice; defaultOpen?: boolean }) {
+  const t = useTranslations('multiAgent.notice');
+  const { name, face } = useNoticeName(notice);
   const [viewing, setViewing] = useState(false);
-  const bodyId = useId();
-  // The name its parent gave it (`agent({ name })`) reads best: "writer finished".
-  const child = useProjectSession(ids.projectId, notice.sessionId, { enabled: !!ids.projectId });
-  const name = child.data?.agent_handle || notice.handle || notice.title || notice.agent || t('fallbackName');
-  const headline = t(notice.status, { name });
-  const expandable = notice.result.trim().length > 0 && notice.result.trim() !== notice.excerpt;
-  const mark =
-    notice.status === 'completed' ? (
-      <span aria-hidden className="shrink-0">
-        ✅
-      </span>
-    ) : notice.status === 'failed' ? (
-      <span aria-hidden className="shrink-0">
-        ⚠️
-      </span>
-    ) : (
-      <StopCircleIcon aria-hidden className="size-3.5 shrink-0" />
-    );
-  const line = (
-    <>
-      {mark}
-      <span className="text-foreground shrink-0 font-medium">{headline}</span>
-      {notice.excerpt && (
-        <>
-          <span aria-hidden className="shrink-0">
-            ·
-          </span>
-          <span className="min-w-0 truncate" title={notice.excerpt}>
-            {notice.excerpt}
-          </span>
-        </>
-      )}
-    </>
-  );
+  const failed = notice.status === 'failed';
+  const result = readableReport(notice.result);
+  const first = firstLine(result)?.replace(SANDBOX_PATH, '$1');
+  const subtitle = notice.ownedTasks
+    ? t('ownsTasks', { tasks: notice.ownedTasks })
+    : failed
+      ? (notice.title ?? undefined)
+      : first && !ONLY_DONE.test(first)
+        ? first
+        : (notice.title ?? undefined);
+
   return (
-    <div
-      data-testid="subagent-notice"
-      data-notice-status={notice.status}
-      data-child-session={notice.sessionId}
-      className="flex min-w-0 flex-col gap-1"
-    >
-      <div className="text-muted-foreground flex min-w-0 items-center gap-1 text-xs">
-        {expandable ? (
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={bodyId}
-            onClick={() => setOpen((value) => !value)}
-            className="hover:text-foreground duration-fast flex min-w-0 flex-1 items-center gap-1.5 text-left transition-colors"
-          >
-            {line}
-            <CaretRightIcon aria-hidden className={cn('size-3 shrink-0', open && 'rotate-90')} />
-            <span className="sr-only">{open ? t('collapse') : t('expand')}</span>
-          </button>
-        ) : (
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">{line}</div>
-        )}
-        <Hint label={t('openSession')}>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t('openSession')}
-            onClick={() => setViewing(true)}
-            className="text-muted-foreground hover:text-foreground shrink-0"
-          >
-            <ArrowSquareOutIcon className="size-3.5 shrink-0" />
-          </Button>
-        </Hint>
-      </div>
-      {notice.ownedTasks && (
-        <p className="text-muted-foreground ml-5 min-w-0 truncate text-xs" title={notice.ownedTasks}>
-          {t('ownsTasks', { tasks: notice.ownedTasks })}
-        </p>
-      )}
-      {expandable && open && (
-        <div id={bodyId} className="text-muted-foreground border-border ml-1.5 border-l pl-3 text-sm">
-          <UnifiedMarkdown content={notice.result} trust="agent" isStreaming={false} />
-        </div>
-      )}
-      <SubagentDialog open={viewing} onOpenChange={setViewing} sessionId={notice.sessionId} title={name} />
+    <div data-testid="subagent-notice" data-notice-status={notice.status} data-child-session={notice.sessionId} className="min-w-0">
+      <AgentRowScope>
+        <BasicTool
+          trigger={<AgentTrigger handle={face} title={name} subtitle={subtitle} sessionId={notice.sessionId} />}
+          triggerAction={<AgentStatus status={NOTICE_GLYPH[notice.status]} label={t(`state.${notice.status}`)} opens />}
+          onClick={() => setViewing(true)}
+        />
+      </AgentRowScope>
+      <SubagentDialog open={viewing} onOpenChange={setViewing} sessionId={notice.sessionId} title={name} handle={face} task={subtitle} failure={failed ? result || t('failedSentence') : undefined} />
     </div>
   );
 }

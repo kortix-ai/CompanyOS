@@ -4,6 +4,7 @@ import type { HarnessDiagnosticsContext, HarnessDiagnosticsService } from '@/har
 import { readHostHealth } from '@/harness/shared/host-health'
 import { COMPILED_AGENT_CONFIG_GZ_CAPABILITY } from '@kortix/api-contract/compiled-agent-config-env'
 import { MACHINE_DESKTOP_CAPABILITY } from '@kortix/api-contract/runtime-relay'
+import { TERMINAL_RESUME_CAPABILITY } from '@kortix/api-contract/terminal'
 
 /**
  * `GET /kortix/health`: the host facts, the selected harness's closed `harness`
@@ -38,8 +39,7 @@ export function createHealthRouter(
       // The runtime-assets record names the release on disk when the adapter cannot tell.
       version: report.harness.version ?? (running.harness === report.harness.id ? running.harness_version : null),
     }
-    const repoError = context.bootState.repoMaterializationError
-    const runtimeReady = host.repo_ready && !repoError && harness.ready
+    const runtimeReady = harness.ready
     return c.json({
       daemon: 'ok',
       // Host-owned `/file` routes, the compiled agent config's gzip env form and
@@ -48,14 +48,16 @@ export function createHealthRouter(
       capabilities: [
         'file.import',
         'file.append',
+        // The terminal WebSocket speaks protocol v2: byte offsets and exact resume.
+        TERMINAL_RESUME_CAPABILITY,
         COMPILED_AGENT_CONFIG_GZ_CAPABILITY,
         ...machineCapabilities,
         ...controlCapabilities,
         ...runtimeCapabilities,
       ],
-      status: runtimeReady ? 'ok' : repoError || harness.error ? 'error' : harness.state,
+      status: runtimeReady ? 'ok' : harness.error ? 'error' : harness.state,
       runtimeReady,
-      boot_error: repoError ?? harness.error,
+      boot_error: harness.error,
       ...host,
       harness,
       ...(report.config ? { config: report.config } : {}),

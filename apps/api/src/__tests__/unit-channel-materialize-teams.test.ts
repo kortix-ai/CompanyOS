@@ -9,7 +9,10 @@ import { beforeEach, describe, expect, mock, test } from 'bun:test';
 let projectMetadata: unknown = {};
 let hasTeamsInstall = true;
 
+// Spread the real module: modules this test loads read its other exports (withDbTransaction).
+const realDb = await import('../shared/db');
 mock.module('../shared/db', () => ({
+  ...realDb,
   db: {
     select: () => ({
       from: () => ({
@@ -21,13 +24,17 @@ mock.module('../shared/db', () => ({
   },
 }));
 
+// Spread the real module: modules this test loads read its other exports (loadEmailInboxAccountForInbox).
+const realInstallStore = await import('../channels/install-store');
 mock.module('../channels/install-store', () => ({
+  ...realInstallStore,
   loadSlackBotIdForProject: async () => null,
   ensureSlackBotId: async () => null,
   loadSlackInstall: async () => null,
   loadTeamsInstall: async () => (hasTeamsInstall ? { tenantId: 'tenant-1' } : null),
   hasEmailInboxes: async () => false,
   loadTelegramInstall: async () => null,
+  loadDiscordInstall: async () => null,
 }));
 
 const { synthesizeChannelConnectors } = await import('../connectors/channel-materialize');

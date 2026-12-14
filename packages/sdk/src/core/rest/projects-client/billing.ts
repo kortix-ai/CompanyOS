@@ -90,10 +90,23 @@ export interface AccountState {
     total: number;
     daily: number;
     monthly: number;
-    /** Next scheduled reset of the expiring credit bucket. */
+    /** Next scheduled reset of the expiring credit bucket. Null on a
+     *  workspace that gets no free credits (see `free_grant`). */
     expires_at?: string | null;
     extra: number;
     can_run: boolean;
+    /**
+     * The Free plan's monthly credits go to a person's first workspace only.
+     * `eligible: false` marks a further workspace: Free with 0 credits,
+     * `tier.monthly_credits` 0 and no reset date. `claimed_workspace_id` is
+     * the workspace that holds the caller's free credits; the API sets it
+     * only on a workspace that is not eligible, and only when the caller is a
+     * member of the workspace that holds them. `here: true` marks the
+     * caller's first workspace created while the card-backed signup trial was
+     * on: it gets no Free credits, its credits come from the trial
+     * (`signup_trial`). Absent on older APIs.
+     */
+    free_grant?: { eligible: boolean; claimed_workspace_id: string | null; here?: boolean };
     /** Lifetime rollups derived from credit_ledger, server-side. Present once
      *  the API is updated; absent on older responses. */
     lifetime_granted?: number;
@@ -108,6 +121,14 @@ export interface AccountState {
       seconds_until_refresh?: number;
     } | null;
   };
+  /**
+   * The card-backed signup trial the caller may start on this account now
+   * ({@link startSignupTrial}): its length, its credits (1 credit = $0.01) and
+   * the monthly plan it renews into. Null when the caller may not start one
+   * (the trial is off, not their first workspace, ever subscribed, or no
+   * billing.write). Absent on older APIs.
+   */
+  signup_trial?: { days: number; credits: number; monthly_usd: number } | null;
   /** Present once the API is updated; absent → derive client-side. */
   billing_state?: BillingState;
   /** True when a Stripe subscription is currently providing service (distinct
@@ -304,6 +325,8 @@ export interface AccountState {
   /** Usage in the current billing period. Present for every account. */
   usage_this_period?: {
     compute_usd: number;
+    /** Volume storage: Files folders and session /workspace volumes. Absent from an older API. */
+    storage_usd?: number;
     llm_usd: number;
     total_usd: number;
     period_start: string | null;
@@ -314,6 +337,13 @@ export interface AccountState {
     ttl_seconds?: number;
     local_mode?: boolean;
   };
+  /**
+   * The plan is comped, with no Stripe subscription, until `until`: a
+   * workspace split off a paid account keeps that plan to the end of the
+   * account's current period, then moves to Free with free credits. Null when
+   * there is no comp. Absent on older APIs.
+   */
+  plan_comp?: { until: string; source: 'workspace_split' } | null;
 }
 
 export function getDefaultAccountState(): AccountState {
@@ -850,6 +880,38 @@ export async function purchaseCredits(input: PurchaseCreditsInput): Promise<Purc
   );
 }
 
+export interface RedeemCreditCodeInput {
+  /** As the person typed it; the API ignores case and surrounding spaces. */
+  code: string;
+  accountId?: string;
+}
+
+/** USD, like every billing amount: 1 USD = 100 credits. */
+export interface RedeemCreditCodeResult {
+  code: string;
+  amount_usd: number;
+  /** The account's balance after the grant. */
+  balance: number;
+}
+
+/**
+ * Redeem a credit code for an account (`billing.write`). Adds the code's
+ * amount to the non-expiring credits, once per account. A refusal throws an
+ * `ApiError` whose `code` is `credit_code_invalid`, `credit_code_expired`,
+ * `credit_code_exhausted` or `credit_code_already_redeemed`, and whose
+ * message is the sentence to show.
+ */
+export async function redeemCreditCode(input: RedeemCreditCodeInput): Promise<RedeemCreditCodeResult> {
+  return unwrap(
+    await backendApi.post<RedeemCreditCodeResult>(
+      '/billing/redeem-code',
+      { code: input.code, account_id: input.accountId },
+      { showErrors: false },
+    ),
+    'Failed to redeem the code',
+  );
+}
+
 export interface AutoTopupSettings {
   enabled: boolean;
   threshold: number;
@@ -966,15 +1028,18 @@ export interface SetBillingPlanParams {
  * - `kept`: a scheduled lower amount was cancelled.
  * - `none`: the amount equals the one in effect.
  * - `checkout`: no paid subscription yet (preview only).
+ * - `converted`: the subscription was in its trial. The trial ends now, the
+ *   amount is charged in full and its credits are added at once.
  */
-export type PlanChange = 'raised' | 'scheduled' | 'kept' | 'none' | 'checkout';
+export type PlanChange = 'raised' | 'scheduled' | 'kept' | 'none' | 'checkout' | 'converted';
 
 /**
  * Result of {@link setBillingPlan}.
  * - `checkout_created`: no paid subscription yet. Redirect to `checkout_url`.
  * - `updated` / `unchanged`: an existing subscription changed in place;
  *   `change` says how (optional: absent on an older API).
- * - `payment_pending`: the raise needs payment confirmation with `client_secret`.
+ * - `payment_pending`: the raise or trial conversion needs payment
+ *   confirmation with `client_secret`.
  */
 export type SetBillingPlanResult =
   | { status: 'checkout_created'; checkout_url: string; monthly_usd: number }
@@ -984,9 +1049,9 @@ export type SetBillingPlanResult =
       change?: PlanChange;
       /** `scheduled`: when the lower amount takes effect (the next renewal). */
       effective_at?: string;
-      /** `raised`: USD charged now. */
+      /** `raised` / `converted`: USD charged now. */
       charged_usd?: number;
-      /** `raised`: credits added now (1 credit = $0.01). */
+      /** `raised` / `converted`: credits added now (1 credit = $0.01). */
       credits_added?: number;
     }
   | { status: 'payment_pending'; monthly_usd: number; client_secret: string };
@@ -998,7 +1063,7 @@ export interface PlanChangePreview {
   monthly_usd: number;
   /** The amount in effect this period. Null without a paid subscription. */
   current_monthly_usd: number | null;
-  /** USD due now: the prorated raise, or the first month at checkout. */
+  /** USD due now: the prorated raise, the first month at checkout, or the whole amount of a trial conversion. */
   due_now_usd: number;
   /** Credits added now (1 credit = $0.01). */
   credits_now: number;
@@ -1035,6 +1100,81 @@ export async function setBillingPlan(params: SetBillingPlanParams): Promise<SetB
     }),
     'Failed to set billing plan',
   );
+}
+
+export interface StartSignupTrialParams {
+  /** The workspace's account: the person's first workspace. */
+  accountId: string;
+  /** Where Checkout returns after the card is confirmed. */
+  successUrl: string;
+  /** Where Checkout returns when the person leaves it. */
+  cancelUrl: string;
+  locale?: string;
+}
+
+/**
+ * Result of {@link startSignupTrial}: a Checkout to send the person to, or
+ * `unavailable` (the trial is off, or this workspace may not start it).
+ */
+export type StartSignupTrialResult =
+  | { status: 'checkout_created'; checkout_url: string }
+  | { status: 'unavailable' };
+
+/**
+ * Start the signup trial: `POST /billing/trial`. A card-backed trial of the
+ * smallest plan for a person's first workspace; nothing is charged until the
+ * trial ends. The same request from the same page returns the same Checkout.
+ */
+export async function startSignupTrial(params: StartSignupTrialParams): Promise<StartSignupTrialResult> {
+  return unwrap(
+    await backendApi.post<StartSignupTrialResult>('/billing/trial', {
+      account_id: params.accountId,
+      success_url: params.successUrl,
+      cancel_url: params.cancelUrl,
+      locale: params.locale,
+    }),
+    'Failed to start the trial',
+  );
+}
+
+export interface StartTrialWorkspaceParams {
+  /** The new workspace's name. A first workspace started before keeps its own name. */
+  name: string;
+  /** Checkout return after the card. `{WORKSPACE_ID}` and `{ACCOUNT_ID}` are filled in by the server. */
+  successUrl: string;
+  /** Checkout return when the person leaves it. Same placeholders. */
+  cancelUrl: string;
+  locale?: string;
+}
+
+/**
+ * Result of {@link startTrialWorkspace}: the Checkout and the workspace it
+ * pays for, or `unavailable` (the trial is off, or the person's first
+ * workspace already has a project or pays: create one with `createWorkspace`).
+ */
+export type StartTrialWorkspaceResult =
+  | { status: 'checkout_created'; checkout_url: string; workspaceId: string; accountId: string }
+  | { status: 'unavailable' };
+
+/**
+ * Start a person's first workspace on the signup trial:
+ * `POST /workspaces/trial`. The server creates the workspace without a
+ * repository and opens its trial Checkout. The repository comes once the
+ * trial pays, with `setupWorkspace(workspaceId)`. A second call reuses the
+ * same workspace while it has no repository and no payment.
+ */
+export async function startTrialWorkspace(params: StartTrialWorkspaceParams): Promise<StartTrialWorkspaceResult> {
+  const served = unwrap(
+    await backendApi.post<{ status: 'checkout_created' | 'unavailable'; checkout_url?: string; workspace_id?: string; account_id?: string }>(
+      '/workspaces/trial',
+      { name: params.name, success_url: params.successUrl, cancel_url: params.cancelUrl, locale: params.locale },
+    ),
+    'Failed to start the trial',
+  );
+  if (served.status !== 'checkout_created' || !served.checkout_url || !served.workspace_id || !served.account_id) {
+    return { status: 'unavailable' };
+  }
+  return { status: 'checkout_created', checkout_url: served.checkout_url, workspaceId: served.workspace_id, accountId: served.account_id };
 }
 
 export interface AcceptEnterpriseOfferParams {

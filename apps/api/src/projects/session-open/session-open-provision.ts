@@ -6,6 +6,7 @@
  */
 import type { SessionStartResult } from '@kortix/api-contract';
 import { projectSessions, sessionSandboxes } from '@kortix/db';
+import { isMyKortixAgentName } from '@kortix/shared';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { type SandboxProviderName, config } from '../../config';
 import { type SandboxStatus, getProvider } from '../../platform/providers';
@@ -14,16 +15,17 @@ import { logger } from '../../lib/logger';
 import { exponentialBackoffMs } from '../../shared/backoff';
 import { endComputeSession } from '../../billing/services/compute-metering';
 import { classifySandboxProvisioningFailure } from '../../platform/services/sandbox-provisioning-error';
+import { accountDataBoundary } from '../../accounts/data-boundary';
 import { withProjectGitAuth } from '../lib/git';
+import { EU_BOUNDARY_SANDBOX_PROVIDER } from '../lib/provider-precedence';
 import { type ProjectRow } from '../lib/serializers';
 import { allocateSessionRuntime } from '../lib/session-runtime-allocator';
+import { refreshSessionRepositoryVerdict } from '../lib/session-repository-access';
 import {
   projectImageAllowedForSession,
-  repositoryAccessFromSessionMetadata,
   sandboxSlugFromSessionMetadata,
 } from '../lib/session-sandbox-metadata';
 import { buildSessionSandboxEnvVars, sandboxCallbackUnreachableReason } from '../lib/sessions';
-import { legacyRehydrateSpec, rehydrateSessionChat } from '../legacy-migration-rehydrate';
 import { prepareInitialSandboxTurn } from '../session-turn-ledger';
 import { transitionSession } from '../session-lifecycle/status-transitions';
 import type { StartCallLog } from '../session-lifecycle/start-envelope';
@@ -58,21 +60,73 @@ export async function allocateRuntimeOnOpen(
     /** `null`: no box ever ran a turn, so the initial prompt is still owed. */
     runtimeSessionId?: string | null;
     metadata?: Record<string, unknown> | null;
+    /** `project_sessions.created_by`: the launcher half of repository access. */
+    createdBy?: string | null;
   },
   projectId: string,
   sessionId: string,
   /** Extra keys for the new sandbox row (an ephemeral wake carries its create attempt). */
   extraRuntimeMetadata?: Record<string, unknown>,
 ): Promise<void> {
-  const providerName = session.sandboxProvider as SandboxProviderName;
-  if (!(config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(providerName)) return;
+  // A Managed PI session stays on Managed PI while it can run here.
+  const allowedProviders = [
+    ...(config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]),
+    ...(config.isManagedPiAvailable() ? ['managed_pi'] : []),
+  ] as readonly string[];
+  let providerName = session.sandboxProvider as SandboxProviderName;
+  if (
+    providerName !== EU_BOUNDARY_SANDBOX_PROVIDER &&
+    allowedProviders.includes(EU_BOUNDARY_SANDBOX_PROVIDER) &&
+    (await accountDataBoundary(loaded.row.accountId))
+  ) {
+    // Inside the EU data boundary a box starts only on Platinum in the EU. The
+    // provider the session stored is its old box's (a session from before the
+    // switch, or one restored from Recently deleted), not a choice made now:
+    // the new box starts on Platinum, and the session records it. A request
+    // that names another provider is still refused (session-create.ts).
+    providerName = EU_BOUNDARY_SANDBOX_PROVIDER;
+    await db.update(projectSessions).set({ sandboxProvider: providerName }).where(eq(projectSessions.sessionId, sessionId));
+  }
+  if (!allowedProviders.includes(providerName)) {
+    // A provider this deployment no longer runs (Daytona, E2B) or does not
+    // enable. The session's old box went with it, so the session is not tied
+    // to it: as in the EU branch, the new box starts on the default provider
+    // and the session records it. The box restores the conversation from the
+    // session log at boot.
+    const fallback = config.getDefaultProvider();
+    if (!allowedProviders.includes(fallback)) return;
+    logger.info('[start] session moves from a provider this deployment does not run', {
+      sessionId,
+      from: providerName,
+      to: fallback,
+    });
+    providerName = fallback;
+    await db.update(projectSessions).set({ sandboxProvider: providerName }).where(eq(projectSessions.sessionId, sessionId));
+  }
   if (sandboxCallbackUnreachableReason()) return;
   await transitionSession('provision', sessionId, { error: null });
-  const opencodeModel =
-    typeof session.metadata?.opencode_model === 'string' ? session.metadata.opencode_model : null;
+  // A new box takes its env and image from the agent's grant of NOW, both ways.
+  // View mode is decided first from the row this request read: in view mode no roster read decides (M1).
+  const { access: repositoryAccess, byView: repositoryAccessByView } = await refreshSessionRepositoryVerdict(
+    {
+      sessionId,
+      projectId,
+      accountId: loaded.row.accountId,
+      agentName: session.agentName,
+      createdBy: session.createdBy ?? null,
+      metadata: session.metadata,
+    },
+    { project: loaded.row },
+  );
+  const sessionModel =
+    typeof session.metadata?.model === 'string' ? session.metadata.model : null;
   const runtimeMetadata = { opened_at: new Date().toISOString(), ...(extraRuntimeMetadata ?? {}) };
-  const sessionMetadata = { ...(session.metadata ?? {}), ...runtimeMetadata };
-  const rehydrate = legacyRehydrateSpec(session.metadata, loaded.row.metadata, loaded.row.projectId);
+  const sessionMetadata = {
+    ...(session.metadata ?? {}),
+    repository_access: repositoryAccess,
+    workspace_mode: repositoryAccess ? 'branch' : 'runtime',
+    ...runtimeMetadata,
+  };
   // The daemon claims the initial prompt only from a `delivering` turn on the
   // sandbox row. A box that replaces one that never ran carries it again, or
   // the session boots idle with no message (same rule as a restart).
@@ -90,10 +144,7 @@ export async function allocateRuntimeOnOpen(
     providerName,
     baseRef: session.baseRef ?? loaded.row.defaultBranch,
     agentName: session.agentName ?? 'default',
-    allowProjectImage: projectImageAllowedForSession(
-      session.agentName,
-      repositoryAccessFromSessionMetadata(session.metadata),
-    ),
+    allowProjectImage: projectImageAllowedForSession(session.agentName, repositoryAccess),
     sandboxSlug: sandboxSlugFromSessionMetadata(session.metadata),
     runtimeMetadata,
     sessionMetadata,
@@ -107,22 +158,16 @@ export async function allocateRuntimeOnOpen(
         repoUrl: loaded.row.repoUrl,
         baseRef: session.baseRef ?? loaded.row.defaultBranch,
         agentName: session.agentName ?? 'default',
-        opencodeModel,
+        sessionModel,
         defaultBranch: loaded.row.defaultBranch,
         manifestPath: loaded.row.manifestPath,
-        repositoryAccess: repositoryAccessFromSessionMetadata(session.metadata),
-        restoreSessionBranch: true,
+        projectMetadata: loaded.row.metadata,
+        // A reopened My Kortix session keeps its runtime and config, as a restart does.
+        platformMetaAgent: isMyKortixAgentName(session.agentName ?? ''),
+        repositoryAccess,
+        repositoryAccessByView,
       }),
     resolveGitProject: async () => withProjectGitAuth(loaded.row),
-    beforeActive: rehydrate
-      ? (externalId) =>
-          rehydrateSessionChat({
-            sessionId,
-            externalId,
-            provider: providerName,
-            spec: rehydrate,
-          })
-      : undefined,
   });
 }
 
@@ -161,7 +206,7 @@ export async function preserveEstablishedRuntimeOnOpen(
       agent_name: visible.row.agentName ?? 'default',
       retriable: true,
       sandbox: null,
-      opencode_session_id: null,
+      runtime_session_id: null,
       reason,
     };
   }
@@ -190,7 +235,7 @@ export async function preserveEstablishedRuntimeOnOpen(
       agent_name: visible.row.agentName ?? 'default',
       retriable: true,
       sandbox: serializeSandboxRow(parked ?? row),
-      opencode_session_id: null,
+      runtime_session_id: null,
       runtime_url: sessionRuntimeUrlPath(row.externalId),
       reason,
     };
@@ -201,7 +246,7 @@ export async function preserveEstablishedRuntimeOnOpen(
     agent_name: visible.row.agentName ?? 'default',
     retriable: false,
     sandbox: preserved ? serializeSandboxRow(preserved) : serializeSandboxRow(row),
-    opencode_session_id: null,
+    runtime_session_id: null,
     runtime_url: sessionRuntimeUrlPath(row.externalId),
     reason: RUNTIME_IDENTITY_UNAVAILABLE,
   };
@@ -317,7 +362,7 @@ export async function replaceRefusedRuntimeOnOpen(
       agent_name: visible.row.agentName ?? 'default',
       retriable: false,
       sandbox: serializeSandboxRow(row),
-      opencode_session_id: null,
+      runtime_session_id: null,
       runtime_url: row.externalId ? sessionRuntimeUrlPath(row.externalId) : undefined,
       reason: 'runtime_admission_replace_exhausted',
       failure: {
@@ -346,7 +391,7 @@ export async function replaceRefusedRuntimeOnOpen(
       agent_name: visible.row.agentName ?? 'default',
       retriable: true,
       sandbox: serializeSandboxRow(row),
-      opencode_session_id: null,
+      runtime_session_id: null,
       runtime_url: row.externalId ? sessionRuntimeUrlPath(row.externalId) : undefined,
       reason,
     };
@@ -358,7 +403,7 @@ export async function replaceRefusedRuntimeOnOpen(
     agent_name: visible.row.agentName ?? 'default',
     retriable: true,
     sandbox: null,
-    opencode_session_id: null,
+    runtime_session_id: null,
     reason,
   };
 }
@@ -430,7 +475,7 @@ export async function retryTransientProvisionFailure(
   const canAllocate =
     deps.canAllocate ??
     (() =>
-      (config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(visible.row.sandboxProvider) &&
+      config.runsProvider(visible.row.sandboxProvider) &&
       !sandboxCallbackUnreachableReason());
   const metadata = sandboxMetadata(row);
   const failure = sessionStartFailureFromSandbox(row);
@@ -450,7 +495,7 @@ export async function retryTransientProvisionFailure(
       agent_name: visible.row.agentName ?? 'default',
       retriable: false,
       sandbox: serializeSandboxRow(row),
-      opencode_session_id: null,
+      runtime_session_id: null,
       reason: 'provider_transient_retries_exhausted',
       failure: {
         category,
@@ -474,7 +519,7 @@ export async function retryTransientProvisionFailure(
       agent_name: visible.row.agentName ?? 'default',
       retriable: true,
       sandbox: serializeSandboxRow(row),
-      opencode_session_id: null,
+      runtime_session_id: null,
       reason: 'provider_transient_retry_wait',
       failure: {
         category,
@@ -498,7 +543,7 @@ export async function retryTransientProvisionFailure(
     agent_name: visible.row.agentName ?? 'default',
     retriable: true,
     sandbox: null,
-    opencode_session_id: null,
+    runtime_session_id: null,
     reason: 'provider_transient_retry',
   };
 }
@@ -533,7 +578,7 @@ export async function openUnusableRow(
         agent_name: visible.row.agentName ?? 'default',
         retriable: false,
         sandbox: row?.status === 'error' ? serializeSandboxRow(row) : null,
-        opencode_session_id: null,
+        runtime_session_id: null,
         failure: row ? sessionStartFailureFromSandbox(row) : null,
       };
     }
@@ -560,7 +605,7 @@ export async function openUnusableRow(
       agent_name: visible.row.agentName ?? 'default',
       retriable: true,
       sandbox: null,
-      opencode_session_id: null,
+      runtime_session_id: null,
     };
   }
   return null;
@@ -607,7 +652,7 @@ export function openRecoveryClaimAnswer(
       agent_name: visible.row.agentName ?? 'default',
       retriable: true,
       sandbox: serializeSandboxRow(row),
-      opencode_session_id: visible.row.runtimeSessionId,
+      runtime_session_id: visible.row.runtimeSessionId,
       runtime_url: sessionRuntimeUrlPath(row.externalId),
       reason: 'runtime_recovery_in_progress',
     };
@@ -631,7 +676,7 @@ export function openProvisioningRowAnswer(
       agent_name: visible.row.agentName ?? 'default',
       retriable: true,
       sandbox: serializeSandboxRow(row),
-      opencode_session_id: null,
+      runtime_session_id: null,
     };
   }
   return null;

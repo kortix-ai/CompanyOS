@@ -15,7 +15,7 @@ import { useSpacesEnabled } from '../../internal/lib/space-scope';
  * still stored as active) is `ALL_SPACES`. `PROJECT_WIDE_SPACE` selects
  * the project-wide items. Choosing one makes it the active space and drops
  * the param, so the sidebar, the home and the page agree. With the spaces
- * flag off (`project_channels`) it is always `ALL_SPACES`.
+ * flag off (`chat`) it is always `ALL_SPACES`.
  */
 export function useSpaceFilter(projectId: string): [string, (value: string) => void] {
   const [active, setActive] = useActiveSpace(projectId);
@@ -35,8 +35,12 @@ export function useSpaceFilter(projectId: string): [string, (value: string) => v
   const onChange = (next: string) => {
     // Project-wide is a filter of this page, not a space to make active.
     setActive(next === ALL_SPACES || next === PROJECT_WIDE_SPACE ? null : next);
-    if (next === PROJECT_WIDE_SPACE) router.replace(`${pathname}?space=${PROJECT_WIDE_SPACE}`);
-    else if (param) router.replace(pathname);
+    // Only `?space=` changes: the open folder (`?folder=`) and the rest stay.
+    const params = new URLSearchParams(searchParams.toString());
+    if (next === PROJECT_WIDE_SPACE) params.set('space', PROJECT_WIDE_SPACE);
+    else if (param) params.delete('space');
+    else return;
+    router.replace(params.size ? `${pathname}?${params}` : pathname);
   };
   return [value, onChange];
 }

@@ -86,7 +86,12 @@ function WithOneThread({
   children: (metrics: MetricsById) => ReactNode;
 }) {
   const thread = useSessionLogThread(source, id);
-  const metrics = useMemo(() => (thread ? threadMetrics(thread, pricingLookup) : null), [thread, pricingLookup]);
+  // A sub-agent's thread starts with its prompt, so a thread the log names with no message yet
+  // has not been read (or its read failed): not loaded, never a false "0 messages".
+  const metrics = useMemo(
+    () => (thread && thread.messages.length > 0 ? threadMetrics(thread, pricingLookup) : null),
+    [thread, pricingLookup],
+  );
   const next = useMemo(() => ({ ...acc, [id]: metrics }), [acc, id, metrics]);
   return (
     <WithThreadMetrics source={source} ids={rest} pricingLookup={pricingLookup} acc={next}>
@@ -160,12 +165,12 @@ function SubSessionTreeNode({
   const hasChildren = children.length > 0;
 
   return (
-    <div className={cn('flex flex-col', depth > 0 && 'border-border/30 ml-4 border-l pl-3')}>
+    <div className={cn('flex flex-col', depth > 0 && 'border-border ml-4 border-l pl-3')}>
       <button
         ref={rowRef}
         onClick={() => hasChildren && setExpanded(!expanded)}
         className={cn(
-          'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs',
+          'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs',
           hasChildren && 'hover:bg-muted/40 cursor-pointer',
           !hasChildren && 'cursor-default',
         )}
@@ -283,14 +288,14 @@ export function SubSessionSection({ source, session, allSessions, pricingLookup,
                     {t('subAgentsLoaded', { loaded, total: descendantIds.length })}
                   </p>
                   {!allRequested && (
-                    <Button variant="outline" size="xs" onClick={loadAll}>
+                    <Button variant="outline" onClick={loadAll}>
                       {t('loadAll')}
                     </Button>
                   )}
                 </div>
               )}
             </div>
-            <div className="bg-popover rounded-md border">
+            <div className="bg-popover rounded-lg border">
               <div className="grid grid-cols-3 gap-4 px-4 py-4">
                 <Stat label={t.raw('combinedMessages')} value={totals.messages.all.toLocaleString()} />
                 <Stat label={t.raw('tokensIn')} value={fmt.number(totals.tokens.input)} />

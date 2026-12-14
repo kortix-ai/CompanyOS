@@ -5,12 +5,12 @@
  */
 import { sessionSandboxes } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
+import { logger } from '../../lib/logger';
 import { getProvider, type ProviderName } from '../../platform/providers';
 import { SANDBOX_SERVICE_PORT } from './sandbox-env-transport';
 import { readFileSync } from 'node:fs';
-import { RUNTIME_VERSIONS as runtimeVersions } from '@kortix/shared/runtime-versions';
 import { runtimeAssetsManifest, runtimeEntrypointPath, type RuntimeAssetsManifest } from '../../runtime-assets/manifest';
-import { projectSessions, projects } from '@kortix/db';
+import { projectSessions } from '@kortix/db';
 import { sql } from 'drizzle-orm';
 import { createAccountToken, revokeAccountToken } from '../../repositories/account-tokens';
 import { mintSessionToken } from '../../platform/services/session-sandbox';
@@ -21,6 +21,9 @@ import { mergeMetadata } from '../reaping/sandbox-state-sync';
 import {
   bootstrapLegacyRuntime,
   bootstrapWouldSkip,
+  decideDeadDaemonOnEdgeRefusal,
+  DEAD_DAEMON_REPAIR_REQUESTED_KEY,
+  LEGACY_CHECK_METADATA_KEY,
   updatesItself,
   classifyDaemonHealth,
   describeLegacyBootstrapRetry,
@@ -31,6 +34,7 @@ import {
   type LegacyBootstrapRetrySummary,
   type RuntimeClassification,
 } from './legacy-runtime-bootstrap';
+import { projectsView } from '../../workspaces/rows';
 
 const HEALTH_TIMEOUT_MS = 8_000;
 
@@ -45,7 +49,7 @@ export interface LegacyBootstrapRow {
 }
 
 /** Kill switch + scope, read per call so a `kubectl set env` takes effect without a rebuild. */
-export function legacyRuntimeBootstrapEnabled(): boolean {
+function legacyRuntimeBootstrapEnabled(): boolean {
   const raw = (process.env.LEGACY_RUNTIME_BOOTSTRAP ?? 'on').trim().toLowerCase();
   return !['0', 'false', 'off', 'no'].includes(raw);
 }
@@ -100,16 +104,16 @@ async function mintReplacementServiceKey(row: LegacyBootstrapRow): Promise<strin
   if (!session?.createdBy) return null;
   const [project] = await db
     .select({
-      projectId: projects.projectId,
-      repoUrl: projects.repoUrl,
-      defaultBranch: projects.defaultBranch,
-      manifestPath: projects.manifestPath,
+      projectId: projectsView.projectId,
+      repoUrl: projectsView.repoUrl,
+      defaultBranch: projectsView.defaultBranch,
+      manifestPath: projectsView.manifestPath,
     })
-    .from(projects)
-    .where(eq(projects.projectId, session.projectId))
+    .from(projectsView)
+    .where(eq(projectsView.projectId, session.projectId))
     .limit(1);
   if (!project) return null;
-  return mintSessionToken({
+  const secret = await mintSessionToken({
     accountId: session.accountId,
     userId: session.createdBy,
     projectId: session.projectId,
@@ -117,6 +121,15 @@ async function mintReplacementServiceKey(row: LegacyBootstrapRow): Promise<strin
     agentName: session.agentName ?? 'default',
     gitProject: { ...project, gitAuthToken: null },
   });
+  // The new token is live from here, whether the box takes it or not, and
+  // counts for the level at which the box mounts the project folder
+  // `/Project`: the lowest level of the session's live tokens
+  // (drives/project-folder.ts). A box above it is brought in line now.
+  // Loaded here, as session-sandbox.ts loads it: the drive service must not
+  // load with the session modules. `followAccessChange` never throws.
+  const { followAccessChange } = await import('../../drives/service');
+  await followAccessChange({ sessionId: row.sessionId });
+  return secret;
 }
 
 async function commitReplacementServiceKey(
@@ -151,10 +164,12 @@ async function probeDaemonWithServiceKey(row: LegacyBootstrapRow, serviceKey: st
     const metadata = (sb?.metadata ?? null) as Record<string, unknown> | null;
     const userId = typeof metadata?.provisionedBy === 'string' ? (metadata.provisionedBy as string) : null;
     if (!userId) return false;
-    // An authenticated daemon route: it answers only a request signed with the key the box holds.
+    // An authenticated daemon route that answers whatever the harness state: it answers only a
+    // request signed with the key the box holds. The repair installed the current daemon.
     const { url, headers } = await resolveSandboxIngress(row.externalId, { port: SANDBOX_SERVICE_PORT, transport: 'http' });
     const probeHeaders = await buildSandboxUpstreamHeaders({ sandboxId: row.sandboxId, userId, serviceKey, providerHeaders: headers });
-    const res = await fetch(`${url.replace(/\/$/, '')}/kortix/runtime/state`, { headers: probeHeaders, signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) });
+    const res = await fetch(`${url.replace(/\/$/, '')}/kortix/diag?tail=1`, { headers: probeHeaders, signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) });
+    await res.body?.cancel().catch(() => {});
     return res.ok;
   } catch {
     return false;
@@ -270,7 +285,6 @@ export function buildLegacyBootstrapDeps(row: LegacyBootstrapRow): LegacyBootstr
         return null;
       }
     },
-    pnpmVersion: () => (typeof (runtimeVersions as { pnpm?: unknown }).pnpm === 'string' ? ((runtimeVersions as { pnpm: string }).pnpm) : null),
     rotateKortixToken: () => mintReplacementServiceKey(row),
     commitKortixToken: (secret, rotatedOnBox) => commitReplacementServiceKey(row, secret, rotatedOnBox),
     exec: async (command, timeoutMs) => {
@@ -384,7 +398,18 @@ export function scheduleLegacyRuntimeBootstrap(
 ): boolean {
   if (!legacyRuntimeBootstrapEnabled()) return false;
   if (!row.externalId) return false;
-  if (inFlight.has(row.sandboxId) || inFlight.size >= MAX_IN_FLIGHT) return false;
+  if (inFlight.has(row.sandboxId) || inFlight.size >= MAX_IN_FLIGHT) {
+    // A refused repair is exactly the "requested a relaunch, nothing happened"
+    // case; say why or the box is unexplainable from logs (KRTX-4754). The
+    // callers' own request gates (a 4-minute dead-daemon budget, the edge
+    // refusal's metadata window) bound this line's rate.
+    logger.info(
+      `[legacy-bootstrap] repair refused for ${row.sandboxId}: ${
+        inFlight.has(row.sandboxId) ? 'a repair is already in flight' : `${MAX_IN_FLIGHT} repairs in flight on this replica`
+      }`,
+    );
+    return false;
+  }
   inFlight.add(row.sandboxId);
   void runner(row, reason)
     .catch((err) =>
@@ -397,9 +422,59 @@ export function scheduleLegacyRuntimeBootstrap(
   return true;
 }
 
-export type OpenRuntimeGuaranteeAction = 'proceed' | 'defer_turn_running' | 'repairing' | 'exhausted' | 'blocked';
+/**
+ * The provider edge refused a daemon-port request on a running box: ask for the
+ * dead-daemon relaunch now instead of at the next `/start` or reaper tick.
+ * Fire-and-forget for the proxy (it never waits on a repair); returns whether
+ * a relaunch was scheduled. `scheduleRepair` is overridable for tests only.
+ */
+export async function repairDeadDaemonOnEdgeRefusal(
+  sandboxId: string,
+  scheduleRepair: typeof scheduleLegacyRuntimeBootstrap = scheduleLegacyRuntimeBootstrap,
+): Promise<boolean> {
+  const [row] = await db
+    .select({
+      sandboxId: sessionSandboxes.sandboxId,
+      sessionId: sessionSandboxes.sessionId,
+      accountId: sessionSandboxes.accountId,
+      projectId: sessionSandboxes.projectId,
+      provider: sessionSandboxes.provider,
+      externalId: sessionSandboxes.externalId,
+      metadata: sessionSandboxes.metadata,
+      status: sessionSandboxes.status,
+    })
+    .from(sessionSandboxes)
+    .where(eq(sessionSandboxes.sandboxId, sandboxId))
+    .limit(1);
+  if (!row?.externalId || row.status !== 'active') return false;
+  const metadata = (row.metadata ?? null) as Record<string, unknown> | null;
+  if (decideDeadDaemonOnEdgeRefusal({ provider: row.provider, metadata, nowMs: Date.now() }) === 'skip') return false;
+  // A `current` verdict from hours ago says nothing about a daemon the edge just
+  // found refusing; with it the repair's 6 h recent-check gate skips this box.
+  const { [LEGACY_CHECK_METADATA_KEY]: _staleCheck, ...freshMetadata } = metadata ?? {};
+  const scheduled = scheduleRepair(
+    { ...row, externalId: row.externalId, metadata: freshMetadata },
+    'proxy-edge-refused-daemon',
+  );
+  if (!scheduled) return false;
+  await db
+    .update(sessionSandboxes)
+    .set({
+      metadata: sql`coalesce(${sessionSandboxes.metadata}, '{}'::jsonb) || ${JSON.stringify({
+        [DEAD_DAEMON_REPAIR_REQUESTED_KEY]: new Date().toISOString(),
+      })}::jsonb`,
+    })
+    .where(eq(sessionSandboxes.sandboxId, sandboxId));
+  logger.warn('[proxy] daemon port refused on a running box; relaunching', {
+    sandbox_id: sandboxId,
+    external_id: row.externalId,
+  });
+  return true;
+}
 
-export interface OpenRuntimeGuaranteeOutcome {
+type OpenRuntimeGuaranteeAction = 'proceed' | 'defer_turn_running' | 'repairing' | 'exhausted' | 'blocked';
+
+interface OpenRuntimeGuaranteeOutcome {
   action: OpenRuntimeGuaranteeAction;
   /** Null only when the guarantee is disabled or the health probe itself failed (fail-open — see `guaranteeCurrentRuntimeOnOpen`). */
   classification: RuntimeClassification | null;

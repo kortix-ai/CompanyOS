@@ -14,8 +14,8 @@
  */
 
 import { parse as parseToml } from 'smol-toml';
-import { parse as parseYaml } from 'yaml';
-import { KORTIX_TOOL_NAMES, kortixToolRef, REGISTRY_NAME_RE, selectedKortixTools } from './constants';
+import { parseYamlText, YAML_TEXT_MAX_CHARS, yamlTextTooLargeMessage } from './yaml-text';
+import { EVERY_GRANT, EVERY_GRANT_KEYS, isEveryGrant, KORTIX_TOOL_NAMES, kortixToolRef, REGISTRY_NAME_RE, selectedKortixTools } from './constants';
 import { fixManifestText } from './deprecations';
 import { parseManifestText, serializeManifestObject } from './format';
 import { AGENTS_DIR, safeAgentFile, safeRepoPath, SKILLS_DIR } from './layout';
@@ -52,12 +52,29 @@ export interface LegacyConversion {
 
 const LEGACY_OPENCODE_CONFIG_DIR = '.kortix/opencode';
 const OPENCODE_CONFIG_DIR = 'harnesses/opencode';
-const BEHAVIOR_KEYS = ['description', 'mode', 'model', 'variant', 'temperature', 'top_p', 'steps', 'options', 'color', 'hidden'];
-const KEEP_KEYS = ['enabled', 'connectors', 'connectors_required', 'secrets', 'apps', 'kortix_permissions', 'workspace', 'sandbox', 'network_egress'];
+/** The folders of an OpenCode config folder that hold agent prompts, one `<name>.md` per agent. */
+const OPENCODE_AGENT_FOLDERS = ['agents', 'agent'];
+
+/**
+ * Every file a legacy OpenCode folder can hold the prompt of the agent `name`
+ * in: `agents/<name>.md` and `agent/<name>.md` in the default folders
+ * (`harnesses/opencode`, `.kortix/opencode`) and in the folder the manifest
+ * names (`opencode.config_dir`, `configDir`). A conversion reads an agent's
+ * prompt from one of them, from `agents/<name>.md`, or from the file its block
+ * names (`file:`). `--fix` deletes only the files it moves: the others stay in
+ * the repository with the agent's text.
+ */
+export function legacyAgentPromptFiles(name: string, configDir?: string | null): string[] {
+  const dirs = new Set([OPENCODE_CONFIG_DIR, LEGACY_OPENCODE_CONFIG_DIR, ...(configDir ? [configDir] : [])]);
+  return [...dirs].flatMap((dir) => OPENCODE_AGENT_FOLDERS.map((folder) => `${dir}/${folder}/${name}.md`));
+}
+
+const BEHAVIOR_KEYS = ['primary', 'description', 'mode', 'model', 'variant', 'temperature', 'top_p', 'steps', 'options', 'color', 'hidden'];
+const KEEP_KEYS = ['enabled', 'connectors', 'connectors_required', 'secrets', 'apps', 'kortix_permissions', 'sandbox', 'network_egress'];
 /** The agent block keys the conversion reads; every other key is kept as written. */
-const CONVERTED_BLOCK_KEYS = new Set([...KEEP_KEYS, 'file', 'harnesses', 'repository_access', 'disable', 'kortix_cli', 'connectors_personal', 'skills', 'tools']);
+const CONVERTED_BLOCK_KEYS = new Set([...KEEP_KEYS, 'file', 'harnesses', 'repository_access', 'workspace', 'disable', 'kortix_cli', 'connectors_personal', 'skills', 'tools']);
 const TOP_LEVEL_ORDER = ['project', 'default_agent', 'runtime', 'imports', 'env', 'sandbox', 'skills', 'tools', 'commands', 'extensions', 'connectors', 'apps', 'policy', 'policies', 'approvals', 'agents', 'triggers'];
-const AGENT_ORDER = [...BEHAVIOR_KEYS, 'prompt_file', 'permission', 'enabled', 'tools', 'skills', 'subagents', 'commands', 'extensions', 'codemode', 'connectors', 'connectors_required', 'secrets', 'apps', 'kortix_permissions', 'workspace', 'sandbox', 'network_egress'];
+const AGENT_ORDER = [...BEHAVIOR_KEYS, 'prompt_file', 'permission', 'enabled', 'tools', 'skills', 'commands', 'extensions', 'codemode', 'connectors', 'connectors_required', 'secrets', 'apps', 'kortix_permissions', 'sandbox', 'network_egress'];
 const SCHEMA_LINE = '# yaml-language-server: $schema=https://kortix.com/schema/kortix.schema.json';
 
 const table = (value: unknown): Table | null => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Table) : null);
@@ -74,9 +91,27 @@ export function legacyFormatOf(raw: unknown): 1 | 2 | null {
   return version === 1 || version === '1' ? 1 : version === 2 || version === '2' ? 2 : null;
 }
 
-/** Parse a `kortix.toml`. Throws the TOML syntax error. */
+/**
+ * Parse a `kortix.toml`. Throws the TOML syntax error, and for text past
+ * `YAML_TEXT_MAX_CHARS` (the bound of every manifest read) throws before it
+ * parses anything.
+ */
 export function parseLegacyToml(text: string): Table {
+  if (text.length > YAML_TEXT_MAX_CHARS) throw new Error(yamlTextTooLargeMessage(YAML_TEXT_MAX_CHARS));
   return table(parseToml(text)) ?? {};
+}
+
+/** A Markdown file's frontmatter block (`---` lines) and the text after it. */
+const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/;
+
+/**
+ * The text after a Markdown file's frontmatter, without parsing the
+ * frontmatter: the body `splitFrontmatter` returns. A file without
+ * frontmatter is all body.
+ */
+export function frontmatterBody(text: string): string {
+  const match = FRONTMATTER_RE.exec(text);
+  return match ? match[2]!.replace(/^\s*\n/, '') : text;
 }
 
 /**
@@ -85,17 +120,17 @@ export function parseLegacyToml(text: string): Table {
  * `loose` says so.
  */
 export function splitFrontmatter(text: string): { frontmatter: Table; body: string; loose?: true } {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/.exec(text);
+  const match = FRONTMATTER_RE.exec(text);
   if (!match) return { frontmatter: {}, body: text };
   const body = match[2]!.replace(/^\s*\n/, '');
   try {
-    return { frontmatter: table(parseYaml(match[1]!)) ?? {}, body };
+    return { frontmatter: table(parseYamlText(match[1]!)) ?? {}, body };
   } catch {
     const frontmatter: Table = {};
     for (const line of match[1]!.split(/\r?\n/)) {
-      const pair = /^([A-Za-z_][\w-]*):[ \t]*(.*?)[ \t]*$/.exec(line);
-      if (!pair || pair[2] === '') continue;
-      const value = pair[2]!.replace(/^(['"])(.*)\1$/, '$2');
+      const pair = /^([A-Za-z_][\w-]*):(.*)$/.exec(line);
+      if (!pair || pair[2]?.trim() === '') continue;
+      const value = pair[2]!.trim().replace(/^(['"])(.*)\1$/, '$2');
       frontmatter[pair[1]!] = /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : value === 'true' ? true : value === 'false' ? false : value;
     }
     return { frontmatter, body, loose: true };
@@ -105,26 +140,43 @@ export function splitFrontmatter(text: string): { frontmatter: Table; body: stri
 /** JSON with `//` and block comments and trailing commas, as OpenCode reads it. */
 export function parseJsonc(text: string): unknown {
   let out = '';
+  const commas: number[] = [];
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i]!;
     if (ch === '"') {
-      const end = /"(?:[^"\\]|\\.)*"/y;
-      end.lastIndex = i;
-      const string = end.exec(text)?.[0] ?? ch;
-      out += string;
-      i += string.length - 1;
+      let end = i + 1;
+      while (end < text.length) {
+        if (text[end] === '\\') end += 2;
+        else if (text[end++] === '"') break;
+      }
+      out += text.slice(i, end);
+      i = end - 1;
     } else if (text.startsWith('//', i)) {
       i = text.indexOf('\n', i) === -1 ? text.length : text.indexOf('\n', i) - 1;
     } else if (text.startsWith('/*', i)) {
       i = text.indexOf('*/', i) === -1 ? text.length : text.indexOf('*/', i) + 1;
+    } else if (ch === ',') {
+      commas.push(out.length);
+      out += ch;
     } else out += ch;
   }
-  return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'));
+  const chunks: string[] = [];
+  let cursor = 0;
+  for (const position of commas) {
+    let next = position + 1;
+    while (next < out.length && /\s/.test(out[next]!)) next += 1;
+    if (out[next] === '}' || out[next] === ']') {
+      chunks.push(out.slice(cursor, position));
+      cursor = position + 1;
+    }
+  }
+  chunks.push(out.slice(cursor));
+  return JSON.parse(chunks.join(''));
 }
 
 /** A registry name from a file or package name: `audit.ts` → `audit`, `@a/pi-web` → `pi-web`. */
 function registryName(raw: string, taken: Set<string>): string {
-  const base = raw.split('/').pop()!.replace(/\.[cm]?[jt]s$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'extension';
+  const base = raw.split('/').pop()!.replace(/\.[cm]?[jt]s$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').split('-').filter(Boolean).join('-') || 'extension';
   let name = base;
   for (let n = 2; taken.has(name) || !REGISTRY_NAME_RE.test(name); n += 1) name = `${base}-${n}`;
   taken.add(name);
@@ -159,24 +211,24 @@ function toolsGrant(value: unknown, removed: string[]): unknown {
   return { exclude: [...exclude, ...removed.filter((name) => !exclude.includes(name))] };
 }
 
-/** `permission.task` as a `subagents` grant: undefined (none) when it denies every agent. */
-function subagentsGrant(task: unknown): unknown {
-  if (task === undefined || task === 'allow' || task === 'ask') return 'all';
-  if (task === 'deny') return undefined;
-  const rules = table(task);
-  if (!rules) return 'all';
-  const named = Object.entries(rules).filter(([name, action]) => name !== '*' && action !== 'deny').map(([name]) => name);
-  if (rules['*'] !== undefined && rules['*'] !== 'deny') return 'all';
-  return named.length > 0 ? named : undefined;
+/**
+ * v2 `workspace` / `repository_access` set to give the repository. Explicit only:
+ * v2 also cloned when the key was omitted, but an imported file is read through the
+ * `agent-workspace` rewrite before this converter sees it, which deletes an explicit
+ * `false` — so "omitted" can no longer be told from "false", and granting on it
+ * would widen an agent that opted out. Fail closed: omitted grants nothing.
+ */
+function v2ClonedRepository(block: Table): boolean {
+  if (typeof block.repository_access === 'boolean') return block.repository_access;
+  if (typeof block.workspace === 'string') return block.workspace === 'branch';
+  return table(block.workspace)?.project_repository === true;
 }
 
-/** v2 `workspace` / `repository_access`, where an omitted value cloned the repository. */
-function projectRepository(block: Table): boolean | undefined {
-  if (typeof block.repository_access === 'boolean') return block.repository_access;
-  if (block.workspace === 'read') return undefined;
-  if (typeof block.workspace === 'string') return block.workspace === 'branch';
-  const value = table(block.workspace)?.project_repository;
-  return typeof value === 'boolean' ? value : true;
+/** A `kortix_permissions` grant that also holds `workspace.gitops.read`. */
+function withRepositoryRead(grant: unknown): unknown {
+  if (typeof grant === 'string' && isEveryGrant(grant)) return grant;
+  const list = Array.isArray(grant) ? grant : [];
+  return list.some((entry) => entry === 'workspace.gitops.read' || entry === 'project.gitops.read') ? list : [...list, 'workspace.gitops.read'];
 }
 
 /** A manifest object as YAML. The root file carries the schema line. */
@@ -212,19 +264,28 @@ function tree(repo: LegacyRepo) {
   return { exists, list, read };
 }
 
+/**
+ * The OpenCode folder a legacy manifest names (`opencode.config_dir`), as a
+ * repository path; null when it names none or the value is not a safe path.
+ * The conversion reads its agents, commands, skills and `opencode.json[c]`.
+ */
+export function legacyOpencodeConfigDir(raw: unknown): string | null {
+  return safeRepoPath(table(table(raw)?.opencode)?.config_dir) ?? null;
+}
+
 /** v1 `[[agents]]` (and the agents its OpenCode folder defines) in the v2 shape the conversion reads. */
 function v1AsV2(raw: Table, repo: ReturnType<typeof tree>): Table {
-  const dir = safeRepoPath(table(raw.opencode)?.config_dir) ?? LEGACY_OPENCODE_CONFIG_DIR;
+  const dir = legacyOpencodeConfigDir(raw) ?? LEGACY_OPENCODE_CONFIG_DIR;
   const agents: Record<string, Table> = {};
   for (const entry of repo.list(`${dir}/agents`)) if (!entry.dir && entry.name.endsWith('.md')) agents[entry.name.slice(0, -3)] = {};
   for (const entry of list(raw.agents)) {
     const { name, env, ...grants } = (table(entry) ?? {}) as Table;
     if (typeof name === 'string') agents[name] = { ...grants, ...(env === undefined ? {} : { secrets: env }) };
   }
-  // A grant v1 omitted meant `all`.
+  // A grant v1 omitted meant every name.
   for (const block of Object.values(agents)) {
-    if (block.kortix_permissions === undefined && block.kortix_cli === undefined) block.kortix_permissions = 'all';
-    for (const key of ['connectors', 'secrets', 'skills']) block[key] ??= 'all';
+    if (block.kortix_permissions === undefined && block.kortix_cli === undefined) block.kortix_permissions = EVERY_GRANT;
+    for (const key of ['connectors', 'secrets', 'skills']) block[key] ??= EVERY_GRANT;
   }
   const jsonc = ['opencode.jsonc', 'opencode.json'].map((name) => `${dir}/${name}`).find(repo.exists);
   const jsoncText = jsonc ? repo.read(jsonc) : null;
@@ -238,43 +299,42 @@ function v1AsV2(raw: Table, repo: ReturnType<typeof tree>): Table {
   return { ...raw, agents, default_agent: raw.default_agent ?? defaultAgent };
 }
 
-/**
- * Convert a legacy manifest (`from` 1 or 2) and the files it points at into
- * the latest shape. `manifestPath` is the file it was read from
- * (`kortix.yaml` or `kortix.toml`); the result is written to `kortix.yaml`
- * beside it, and a `kortix.toml` is deleted.
- */
-export function convertLegacyManifest(input: Table, from: 1 | 2, manifestPath: string, repo: LegacyRepo): LegacyConversion {
-  const fs = tree(repo);
-  const raw = from === 1 ? v1AsV2(input, fs) : input;
-  const changes: LegacyChange[] = [];
-  const overlay: Record<string, string> = {};
-  const dropped: string[] = [];
-  const rewrite = (path: string, content: string, note: string) => {
-    changes.push({ path, action: 'rewrite', note, content });
-    overlay[path] = content;
-  };
-  const harnesses = table(raw.harnesses) ?? {};
-  const explicitDir = safeRepoPath(table(raw.opencode)?.config_dir);
+/** What a conversion collects as its sections run: the file changes, the content later reads see, and what was not carried over. */
+interface Conversion {
+  fs: ReturnType<typeof tree>;
+  changes: LegacyChange[];
+  overlay: Record<string, string>;
+  dropped: string[];
+  rewrite: (path: string, content: string, note: string) => void;
+}
+
+/** Where the OpenCode config lives, and where the legacy folder (explicit or default) is. */
+function resolveOpencodeDirs(raw: Table, fs: ReturnType<typeof tree>) {
+  const explicitDir = legacyOpencodeConfigDir(raw);
   const dirCandidates = explicitDir ? [explicitDir] : [OPENCODE_CONFIG_DIR, LEGACY_OPENCODE_CONFIG_DIR];
   const opencodeDir = dirCandidates.find(fs.exists) ?? dirCandidates[0]!;
   const legacyDir = explicitDir ?? LEGACY_OPENCODE_CONFIG_DIR;
+  return { opencodeDir, legacyDir };
+}
 
-  // v2 also ran agents that only the OpenCode folder declared, with no skill restriction.
+/** v2 also ran agents that only the OpenCode folder declared, with no skill restriction. */
+function collectFolderAgents(raw: Table, opencodeDir: string, ctx: Conversion) {
   const agents: Table = { ...(table(raw.agents) ?? {}) };
   const folderAgents = new Map<string, string>();
-  for (const sub of ['agents', 'agent']) {
-    for (const entry of fs.list(`${opencodeDir}/${sub}`)) {
+  for (const sub of OPENCODE_AGENT_FOLDERS) {
+    for (const entry of ctx.fs.list(`${opencodeDir}/${sub}`)) {
       const name = entry.name.replace(/\.md$/, '');
       if (entry.dir || !entry.name.endsWith('.md') || agents[name] !== undefined) continue;
-      agents[name] = { skills: 'all' };
+      agents[name] = { skills: EVERY_GRANT };
       folderAgents.set(name, `${opencodeDir}/${sub}/${entry.name}`);
     }
   }
-  const names = Object.keys(agents);
-  const defaultAgent = typeof raw.default_agent === 'string' ? raw.default_agent : names[0];
+  return { agents, folderAgents };
+}
 
-  // opencode.json[c]: its `permission` moves onto every agent that sets none.
+/** opencode.json[c]: its `permission` moves onto every agent that sets none. */
+function readOpencodeConfig(opencodeDir: string, ctx: Conversion): unknown {
+  const { fs, changes, dropped } = ctx;
   let projectPermission: unknown;
   for (const name of ['opencode.jsonc', 'opencode.json']) {
     const path = `${opencodeDir}/${name}`;
@@ -291,8 +351,12 @@ export function convertLegacyManifest(input: Table, from: 1 | 2, manifestPath: s
     if (lost.length > 0) dropped.push(`${path}: ${lost.join(', ')} (no project-wide harness config any more)`);
     changes.push({ path, action: 'delete', note: 'permission copied onto each agent that sets none' });
   }
+  return projectPermission;
+}
 
-  // Skills: every folder with a SKILL.md; Kortix skills are always there.
+/** Skills: every folder with a SKILL.md; Kortix skills are always there. */
+function collectSkills(legacyDir: string, ctx: Conversion): Table {
+  const { fs, dropped } = ctx;
   const skills: Table = {};
   for (const dir of [SKILLS_DIR, `${legacyDir}/skills`]) {
     for (const entry of fs.list(dir)) {
@@ -302,8 +366,12 @@ export function convertLegacyManifest(input: Table, from: 1 | 2, manifestPath: s
       else dropped.push(`${dir}/${name}: "${name}" is not a valid skill name (lowercase words joined by "-")`);
     }
   }
+  return skills;
+}
 
-  // Commands: each enabled on its frontmatter's agent, else the default agent.
+/** Commands: each enabled on its frontmatter's agent, else the default agent. */
+function collectCommands(opencodeDir: string, agents: Table, defaultAgent: string | undefined, ctx: Conversion) {
+  const { fs, changes, dropped, rewrite } = ctx;
   const commands: Table = {};
   const commandsOf = new Map<string, string[]>();
   for (const sub of ['commands', 'command']) {
@@ -323,8 +391,12 @@ export function convertLegacyManifest(input: Table, from: 1 | 2, manifestPath: s
       if (target !== path) changes.push({ path, action: 'delete', note: `moved to ${target}` });
     }
   }
+  return { commands, commandsOf };
+}
 
-  // Extensions: pi packages. OpenCode plugins did nothing once every session ran pi: reported, not carried over.
+/** Extensions: pi packages. OpenCode plugins did nothing once every session ran pi: reported, not carried over. */
+function collectExtensions(opencodeDir: string, harnesses: Table, agents: Table, names: string[], ctx: Conversion) {
+  const { fs, dropped } = ctx;
   const extensions: Table = {};
   const extensionsOf = new Map<string, string[]>(names.map((name) => [name, []]));
   const taken = new Set<string>();
@@ -353,71 +425,92 @@ export function convertLegacyManifest(input: Table, from: 1 | 2, manifestPath: s
     }
   }
   if (fs.exists('harnesses/pi') || fs.exists('.kortix/pi')) dropped.push('harnesses/pi (or .kortix/pi): no pi config folder is read; register a pi extension under `extensions` with `pi: <repo path>`');
+  return { extensions, extensionsOf };
+}
 
-  // Tools: project modules stay; the Kortix tools v2 left out become a per-agent exclude.
+/** Tools: project modules stay; the Kortix tools v2 left out become a per-agent exclude. */
+function collectTools(raw: Table) {
   const toolMap = table(raw.tools);
   const tools = toolMap ? Object.fromEntries(Object.entries(toolMap).filter(([, value]) => kortixToolRef(value) === null)) : {};
   const removedTools = toolMap ? KORTIX_TOOL_NAMES.filter((name) => !selectedKortixTools(toolMap).includes(name)) : [];
+  return { tools, removedTools };
+}
 
-  // Agents.
-  const codemodeTop = table(harnesses.pi)?.codemode;
-  const nextAgents: Table = {};
-  for (const name of names) {
-    const block = table(agents[name]) ?? {};
-    const next: Table = {};
-    const folderPath = folderAgents.get(name);
-    const explicitFile = block.file !== undefined ? safeAgentFile(block.file) : undefined;
-    const candidates = explicitFile !== undefined ? (explicitFile ? [explicitFile] : []) : [`${AGENTS_DIR}/${name}.md`, `${legacyDir}/agents/${name}.md`];
-    const mdPath = folderPath ?? candidates.find(fs.exists);
-    let frontmatter: Table = {};
-    if (mdPath) {
-      const split = splitFrontmatter(fs.read(mdPath));
-      frontmatter = split.frontmatter;
-      if (split.loose) dropped.push(`${mdPath}: the frontmatter is not valid YAML; its single-line keys were read, any nested key was not`);
-      const moved = Object.keys(frontmatter).filter((key) => key !== 'name');
-      const target = folderPath && !fs.exists(`${AGENTS_DIR}/${name}.md`) ? `${AGENTS_DIR}/${name}.md` : mdPath;
-      next.prompt_file = target;
-      rewrite(target, split.body, `${folderPath ? 'declared from the OpenCode folder; ' : ''}frontmatter → agents.${name}${moved.length ? ` (${moved.join(', ')})` : ''}`);
-      if (target !== mdPath) changes.push({ path: mdPath, action: 'delete', note: `moved to ${target}` });
-    }
-    for (const key of BEHAVIOR_KEYS) if (frontmatter[key] !== undefined) next[key] = frontmatter[key];
-    const permission = frontmatter.permission ?? projectPermission;
-    const permissionTable = table(permission);
-    next.permission = permissionTable ? Object.fromEntries(Object.entries(permissionTable).filter(([key]) => key !== 'skill' && key !== 'task')) : permission;
-    if (permissionTable && Object.keys(next.permission as Table).length === 0) next.permission = undefined;
-    if (next.permission === 'allow') next.permission = undefined;
-    next.subagents = subagentsGrant(permissionTable?.task);
-    for (const key of KEEP_KEYS) if (block[key] !== undefined) next[key] = block[key];
-    if (frontmatter.disable === true || block.disable === true) next.enabled = false;
-    if (block.kortix_cli !== undefined && next.kortix_permissions === undefined) next.kortix_permissions = block.kortix_cli;
-    if (block.connectors_personal !== undefined && next.connectors_required === undefined) next.connectors_required = block.connectors_personal;
-    // v2 cloned the repository when the key was omitted; the latest shape does not: pin the v2 value.
-    const repository = projectRepository(block);
-    next.workspace = repository === undefined ? undefined : { project_repository: repository };
-    const skillGrant = block.skills;
-    next.skills = Array.isArray(skillGrant) ? skillGrant.filter((skill) => typeof skill === 'string' && (skill.startsWith('kortix-') || skills[skill] !== undefined)) : skillGrant;
-    if (Array.isArray(skillGrant) && (next.skills as unknown[]).length !== skillGrant.length) {
-      dropped.push(`agents.${name}.skills: ${skillGrant.filter((skill) => !(next.skills as unknown[]).includes(skill)).join(', ')} (no such skill folder)`);
-    }
-    next.tools = toolsGrant(block.tools ?? frontmatter.tools, removedTools) ?? 'all';
-    if (commandsOf.get(name)?.length) next.commands = commandsOf.get(name);
-    if (extensionsOf.get(name)?.length) next.extensions = extensionsOf.get(name);
-    const codemode = table(table(block.harnesses)?.pi)?.codemode ?? codemodeTop;
-    if (codemode !== undefined) next.codemode = codemode;
-    // A key the conversion does not read is kept as written: a typo is reported at its line, and a deprecated shape converts below.
-    for (const [key, value] of Object.entries(block)) {
-      if (CONVERTED_BLOCK_KEYS.has(key) || next[key] !== undefined || value === undefined) continue;
-      if (key === 'prompt' && next.prompt_file !== undefined) {
-        dropped.push(`agents.${name}.prompt: ${next.prompt_file as string} is this agent's prompt`);
-        continue;
-      }
-      next[key] = value;
-    }
-    const lostKeys = Object.keys(frontmatter).filter((key) => ![...BEHAVIOR_KEYS, 'permission', 'disable', 'tools', 'name'].includes(key));
-    if (lostKeys.length > 0) dropped.push(`${mdPath}: ${lostKeys.join(', ')} (not an agent key)`);
-    nextAgents[name] = ordered(next, AGENT_ORDER);
+/** What the sections before the agents collected, as one agent's conversion reads it. */
+interface AgentParts {
+  folderAgents: Map<string, string>;
+  legacyDir: string;
+  projectPermission: unknown;
+  skills: Table;
+  removedTools: string[];
+  commandsOf: Map<string, string[]>;
+  extensionsOf: Map<string, string[]>;
+  codemodeTop: unknown;
+}
+
+/** One agent: its block and its prompt file's frontmatter in the latest shape. */
+function convertAgentBlock(name: string, block: Table, parts: AgentParts, ctx: Conversion): Table {
+  const { fs, changes, dropped, rewrite } = ctx;
+  const { folderAgents, legacyDir, projectPermission, skills, removedTools, commandsOf, extensionsOf, codemodeTop } = parts;
+  const next: Table = {};
+  const folderPath = folderAgents.get(name);
+  const explicitFile = block.file !== undefined ? safeAgentFile(block.file) : undefined;
+  const candidates = explicitFile !== undefined ? (explicitFile ? [explicitFile] : []) : [`${AGENTS_DIR}/${name}.md`, `${legacyDir}/agents/${name}.md`];
+  const mdPath = folderPath ?? candidates.find(fs.exists);
+  let frontmatter: Table = {};
+  if (mdPath) {
+    const split = splitFrontmatter(fs.read(mdPath));
+    frontmatter = split.frontmatter;
+    if (split.loose) dropped.push(`${mdPath}: the frontmatter is not valid YAML; its single-line keys were read, any nested key was not`);
+    const moved = Object.keys(frontmatter).filter((key) => key !== 'name');
+    const target = folderPath && !fs.exists(`${AGENTS_DIR}/${name}.md`) ? `${AGENTS_DIR}/${name}.md` : mdPath;
+    next.prompt_file = target;
+    rewrite(target, split.body, `${folderPath ? 'declared from the OpenCode folder; ' : ''}frontmatter → agents.${name}${moved.length ? ` (${moved.join(', ')})` : ''}`);
+    if (target !== mdPath) changes.push({ path: mdPath, action: 'delete', note: `moved to ${target}` });
   }
+  for (const key of BEHAVIOR_KEYS) if (frontmatter[key] !== undefined) next[key] = frontmatter[key];
+  const permission = frontmatter.permission ?? projectPermission;
+  const permissionTable = table(permission);
+  next.permission = permissionTable ? Object.fromEntries(Object.entries(permissionTable).filter(([key]) => key !== 'skill' && key !== 'task')) : permission;
+  if (permissionTable && Object.keys(next.permission as Table).length === 0) next.permission = undefined;
+  if (next.permission === 'allow') next.permission = undefined;
+  for (const key of KEEP_KEYS) if (block[key] !== undefined) next[key] = block[key];
+  if (frontmatter.disable === true || block.disable === true) next.enabled = false;
+  if (block.kortix_cli !== undefined && next.kortix_permissions === undefined) next.kortix_permissions = block.kortix_cli;
+  if (block.connectors_personal !== undefined && next.connectors_required === undefined) next.connectors_required = block.connectors_personal;
+  // The latest shape never clones: an agent v2 gave the repository clones on demand,
+  // which needs `workspace.gitops.read`.
+  if (v2ClonedRepository(block)) next.kortix_permissions = withRepositoryRead(next.kortix_permissions);
+  const skillGrant = block.skills;
+  next.skills = Array.isArray(skillGrant) ? skillGrant.filter((skill) => typeof skill === 'string' && (skill.startsWith('kortix-') || skills[skill] !== undefined)) : skillGrant;
+  if (Array.isArray(skillGrant) && (next.skills as unknown[]).length !== skillGrant.length) {
+    dropped.push(`agents.${name}.skills: ${skillGrant.filter((skill) => !(next.skills as unknown[]).includes(skill)).join(', ')} (no such skill folder)`);
+  }
+  next.tools = toolsGrant(block.tools ?? frontmatter.tools, removedTools) ?? EVERY_GRANT;
+  // The latest shape spells "every name" `"*"`: an `all` the old file wrote is written as `"*"`.
+  for (const key of EVERY_GRANT_KEYS) if (typeof next[key] === 'string' && isEveryGrant(next[key])) next[key] = EVERY_GRANT;
+  if (commandsOf.get(name)?.length) next.commands = commandsOf.get(name);
+  if (extensionsOf.get(name)?.length) next.extensions = extensionsOf.get(name);
+  const codemode = table(table(block.harnesses)?.pi)?.codemode ?? codemodeTop;
+  if (codemode !== undefined) next.codemode = codemode;
+  // A key the conversion does not read is kept as written: a typo is reported at its line, and a deprecated shape converts below.
+  for (const [key, value] of Object.entries(block)) {
+    if (CONVERTED_BLOCK_KEYS.has(key) || next[key] !== undefined || value === undefined) continue;
+    if (key === 'prompt' && next.prompt_file !== undefined) {
+      dropped.push(`agents.${name}.prompt: ${next.prompt_file as string} is this agent's prompt`);
+      continue;
+    }
+    next[key] = value;
+  }
+  const lostKeys = Object.keys(frontmatter).filter((key) => ![...BEHAVIOR_KEYS, 'permission', 'disable', 'tools', 'name'].includes(key));
+  if (lostKeys.length > 0) dropped.push(`${mdPath}: ${lostKeys.join(', ')} (not an agent key)`);
+  return ordered(next, AGENT_ORDER);
+}
 
+/** The top-level manifest: what the sections collected, in key order, rendered; the changes get its file first. */
+function assembleManifest(raw: Table, from: 1 | 2, manifestPath: string, collected: { skills: Table; tools: Table; commands: Table; extensions: Table; agents: Table }, ctx: Conversion): LegacyConversion {
+  const { changes, overlay, dropped } = ctx;
+  const { skills, tools, commands, extensions, agents: nextAgents } = collected;
   // `runtime` is a harness name that selects nothing; a table there (the one-day `[runtime]` control plane) never ran.
   const runtime = typeof raw.runtime === 'string' ? raw.runtime : undefined;
   if (raw.runtime !== undefined && runtime === undefined) dropped.push('runtime: not a harness name; every session runs pi');
@@ -440,10 +533,47 @@ export function convertLegacyManifest(input: Table, from: 1 | 2, manifestPath: s
   );
   const target = manifestPath.replace(/\.(toml|ya?ml)$/i, '.yaml');
   // A deprecated shape the file kept (an agent's `env`, `runtime`) is rewritten like any other file's.
-  const content = fixManifestText(renderManifest(next)).text;
+  const content = fixManifestText(renderManifest(next), { canonical: true }).text;
   changes.unshift({ path: target, action: 'rewrite', note: `the kortix_version ${from} manifest in the current shape`, content });
   if (target !== manifestPath) changes.push({ path: manifestPath, action: 'delete', note: `replaced by ${target}` });
   return { from, raw: parseManifestText(content), changes, overlay, dropped };
+}
+
+/**
+ * Convert a legacy manifest (`from` 1 or 2) and the files it points at into
+ * the latest shape. `manifestPath` is the file it was read from
+ * (`kortix.yaml` or `kortix.toml`); the result is written to `kortix.yaml`
+ * beside it, and a `kortix.toml` is deleted.
+ */
+export function convertLegacyManifest(input: Table, from: 1 | 2, manifestPath: string, repo: LegacyRepo): LegacyConversion {
+  const fs = tree(repo);
+  const raw = from === 1 ? v1AsV2(input, fs) : input;
+  const changes: LegacyChange[] = [];
+  const overlay: Record<string, string> = {};
+  const ctx: Conversion = {
+    fs,
+    changes,
+    overlay,
+    dropped: [],
+    rewrite: (path, content, note) => {
+      changes.push({ path, action: 'rewrite', note, content });
+      overlay[path] = content;
+    },
+  };
+  const harnesses = table(raw.harnesses) ?? {};
+  const { opencodeDir, legacyDir } = resolveOpencodeDirs(raw, fs);
+  const { agents, folderAgents } = collectFolderAgents(raw, opencodeDir, ctx);
+  const names = Object.keys(agents);
+  const defaultAgent = typeof raw.default_agent === 'string' ? raw.default_agent : names[0];
+  const projectPermission = readOpencodeConfig(opencodeDir, ctx);
+  const skills = collectSkills(legacyDir, ctx);
+  const { commands, commandsOf } = collectCommands(opencodeDir, agents, defaultAgent, ctx);
+  const { extensions, extensionsOf } = collectExtensions(opencodeDir, harnesses, agents, names, ctx);
+  const { tools, removedTools } = collectTools(raw);
+  const parts: AgentParts = { folderAgents, legacyDir, projectPermission, skills, removedTools, commandsOf, extensionsOf, codemodeTop: table(harnesses.pi)?.codemode };
+  const nextAgents: Table = {};
+  for (const name of names) nextAgents[name] = convertAgentBlock(name, table(agents[name]) ?? {}, parts, ctx);
+  return assembleManifest(raw, from, manifestPath, { skills, tools, commands, extensions, agents: nextAgents }, ctx);
 }
 
 /** Thrown by the reader `convertLegacyManifestAsync` gives the conversion when a file is not loaded yet. */

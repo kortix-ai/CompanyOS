@@ -1,5 +1,6 @@
 /** Admin reads and writes on one connector: secret binding, policies, config, and the computer-connector profile writes. */
 import {
+  agentConnectorAccess,
   connectorConnections,
   connectorActions,
   connectorPolicySets,
@@ -13,7 +14,8 @@ import type { ChannelPlatform } from '../projects/connectors';
 import { db } from '../shared/db';
 import { validateConnectorSecretBinding } from './connector-secret-binding';
 import { commitConnectorAuthSecret } from './manifest-auth-secret';
-import { credentialExists } from './credentials';
+import type { ConfigWriterRef } from '../projects/surface';
+import { credentialExists, ensureDefaultConnection } from './credentials';
 import {
   getConnectorConfigFromManifest,
   getConnectorPoliciesFromManifest,
@@ -25,12 +27,18 @@ import {
   type EffectiveResolveResult,
   type Policy,
   type PolicyAction,
+  type Risk,
   resolveEffectiveRule,
   selectPoliciesForRead,
 } from './policy';
 import { type PolicyArgCondition, isValidMatcher } from '@kortix/manifest-schema';
 import { COMPUTER_SLUG, withComputerCatalog } from './computers';
+import { unannotatedActionRisk } from './action-risk';
 import { likelyToolRisk } from './policy-templates';
+import { alwaysAsks, decideKortixOperation, KORTIX_CONNECTOR_SLUG } from '../iam/kortix-rules';
+import { operationById } from '../shared/operation-registry';
+import { ensurePlatformConnectors, isPlatformConnectorSlug } from './kortix-agent/ensure';
+import { readableSync } from './readable-sync';
 import {
   ensureComputerConnector,
   rematerializeCatalogAfterCredentialUpdate,
@@ -47,14 +55,20 @@ import {
   loadDefaultModeFor,
   loadProjectPoliciesFor,
 } from './db-deps-rows';
+import { isRetiredProvider } from './retired-provider';
 
-/** Which policy scope decided an action — surfaced so the editor can say so. */
-type EffectiveSource = EffectiveResolveResult['source'];
+/**
+ * Which policy scope decided an action — surfaced so the editor can say so.
+ * `always_ask`: a `kortix` operation an agent always needs a person for
+ * (iam/kortix-rules.ts); a rule can block it, never allow it.
+ */
+type EffectiveSource = EffectiveResolveResult['source'] | 'always_ask';
 
 export async function setConnectorSecretBinding(
   projectId: string,
   slug: string,
   secretIdentifier: string | null,
+  writer?: ConfigWriterRef,
 ) {
   const [connector] = await db
     .select()
@@ -64,8 +78,8 @@ export async function setConnectorSecretBinding(
   if (!connector) return { ok: false as const, error: 'connector not found', status: 404 };
 
   if (secretIdentifier === null) {
-    const declared = await commitConnectorAuthSecret(projectId, slug, null);
-    if (!declared.ok) return { ok: false as const, error: declared.error, status: declared.status as 404 | 409 };
+    const declared = await commitConnectorAuthSecret(projectId, slug, null, writer);
+    if (!declared.ok) return { ok: false as const, error: declared.error, status: declared.status as 400 | 404 | 409 | 422 | 502 | 503, ...(declared.body ? { body: declared.body } : {}) };
     await db
       .update(connectors)
       .set({ authSecret: null, updatedAt: new Date() })
@@ -98,12 +112,31 @@ export async function setConnectorSecretBinding(
 
   // kortix.yaml owns connectors[].auth.secret: commit it first, so a later
   // sync applies the same value and the file never disagrees with the row.
-  const declared = await commitConnectorAuthSecret(projectId, slug, secretIdentifier);
-  if (!declared.ok) return { ok: false as const, error: declared.error, status: declared.status as 404 | 409 };
+  const declared = await commitConnectorAuthSecret(projectId, slug, secretIdentifier, writer);
+  if (!declared.ok) return { ok: false as const, error: declared.error, status: declared.status as 400 | 404 | 409 | 422 | 502 | 503, ...(declared.body ? { body: declared.body } : {}) };
   await db
     .update(connectors)
     .set({ authSecret: secretIdentifier, updatedAt: new Date() })
     .where(eq(connectors.connectorId, connector.connectorId));
+  // The bound key is the workspace's shared account. Sync seeds no project
+  // account for a keyed connector (KRTX-2317), and a call reads a connector's
+  // bound key only through the PINNED project account (db-deps-gateway
+  // `resolveCredential`). Without both, the list read the connector as
+  // connected while every call answered `connector_not_connected` or
+  // `needs_auth`. A project account someone already pinned stays the default.
+  const sharedAccountId = await ensureDefaultConnection({ projectId, connectorId: connector.connectorId });
+  await db
+    .update(connectorConnections)
+    .set({ isDefault: true, updatedAt: new Date() })
+    .where(
+      and(
+        eq(connectorConnections.connectionId, sharedAccountId),
+        eq(connectorConnections.ownerType, 'project'),
+        sql`not exists (select 1 from kortix.connector_connections pinned
+              where pinned.connector_id = ${connector.connectorId}
+                and pinned.owner_type = 'project' and pinned.is_default)`,
+      ),
+    );
   // Same as storing a credential: an MCP connector re-lists its tools with it now.
   const sync = await rematerializeCatalogAfterCredentialUpdate({
     projectId,
@@ -112,7 +145,7 @@ export async function setConnectorSecretBinding(
     ownerType: 'project',
     isDefault: true,
   });
-  return { ok: true as const, ...(sync ? { sync } : {}) };
+  return { ok: true as const, ...(sync ? { sync: await readableSync(sync, projectId, async () => (await writer?.())?.actor) } : {}) };
 }
 
 /**
@@ -144,6 +177,8 @@ export async function getConnectorPolicies(
         likely_risk?: 'read' | 'write' | 'unknown';
         /** The rule that decided; absent when the default did. */
         rule?: ApiRule;
+        /** A `kortix` operation an agent always needs a person for: Allow is not a choice. */
+        always_asks?: boolean;
       }>;
       /** Marked sensitive: every tool no rule decides needs approval. */
       sensitive?: boolean;
@@ -153,18 +188,25 @@ export async function getConnectorPolicies(
   | { error: string; code: 'policy_set_not_found' }
   | null
 > {
-  const [fromManifest, [row]] = await Promise.all([
-    getConnectorPoliciesFromManifest(projectId, slug, policySet),
-    db
-      .select({
-        connectorId: connectors.connectorId,
-        config: connectors.config,
-        providerType: connectors.providerType,
-      })
-      .from(connectors)
-      .where(and(eq(connectors.projectId, projectId), eq(connectors.slug, slug)))
-      .limit(1),
-  ]);
+  const readRow = async () =>
+    (
+      await db
+        .select({
+          connectorId: connectors.connectorId,
+          config: connectors.config,
+          providerType: connectors.providerType,
+        })
+        .from(connectors)
+        .where(and(eq(connectors.projectId, projectId), eq(connectors.slug, slug)))
+        .limit(1)
+    )[0];
+  let [fromManifest, row] = await Promise.all([getConnectorPoliciesFromManifest(projectId, slug, policySet), readRow()]);
+  // A platform connector (`kortix`, `kortix_toolbox`) is in every project, but a
+  // project whose connectors never synced has no row for it yet.
+  if (!fromManifest && !row && isPlatformConnectorSlug(slug)) {
+    await ensurePlatformConnectors(projectId, [slug]);
+    row = await readRow();
+  }
   if (!fromManifest && !row) return null;
 
   const materializedBase = row ? (await loadConnectorPoliciesFor(row.connectorId)).map(apiRule) : null;
@@ -209,39 +251,16 @@ export async function getConnectorPolicies(
       .select()
       .from(connectorActions)
       .where(eq(connectorActions.connectorId, row.connectorId))
-      .then((stored) => withComputerCatalog(row.connectorId, row.providerType, stored)),
+      .then((stored) =>
+        withComputerCatalog(row.connectorId, row.providerType, stored).map((a) => ({
+          ...a,
+          // The risk the gateway enforces (action-risk.ts).
+          risk: unannotatedActionRisk(row.providerType, { path: a.path, description: a.description, risk: a.risk as Risk }),
+        })),
+      ),
   ]);
   const sensitive = (row.config as { sensitive?: unknown } | null)?.sensitive === true;
-  const effective = actions.map((a) => {
-    const resolved = resolveEffectiveRule({
-      fullPath: `${slug}.${a.path}`,
-      relPath: a.path,
-      projectPolicies,
-      setPolicies: setRules ? setRules.map(enginePolicy) : undefined,
-      connectorPolicies: base.map(enginePolicy),
-      risk: a.risk,
-      defaultMode,
-      sensitive,
-    });
-    // `risk`: the stored risk the default decided on. `rule`: the rule that
-    // decided, when one did (`conditions`: it decides only for matching args).
-    return {
-      path: a.path,
-      action: resolved.action,
-      source: resolved.source,
-      risk: a.risk,
-      likely_risk: likelyToolRisk(row.providerType, a.path, a.risk),
-      ...(resolved.rule
-        ? {
-            rule: {
-              match: resolved.rule.match,
-              action: resolved.rule.action,
-              ...(resolved.rule.conditions?.length ? { conditions: resolved.rule.conditions } : {}),
-            },
-          }
-        : {}),
-    };
-  });
+  const effective = projectEffectivePolicies(slug, row.providerType, actions, projectPolicies, base, setRules, defaultMode, sensitive);
   return {
     policies,
     ...setView,
@@ -269,6 +288,73 @@ export async function policySetsUnsupportedFor(projectId: string, slug: string) 
   if (row?.providerType !== 'channel' && row?.providerType !== 'computer') return null;
   const error = `${row.providerType} connectors cannot carry policy sets`;
   return { ok: false as const, error, status: 400, body: { error, code: 'policy_sets_unsupported' } };
+}
+function projectEffectivePolicies(
+  slug: string, providerType: string, actions: Array<{ path: string; risk: Risk }>, projectPolicies: Policy[],
+  base: ApiRule[], setRules: ApiRule[] | null, defaultMode: DefaultMode, sensitive: boolean,
+) {
+  const setPolicies = setRules ? setRules.map(enginePolicy) : undefined;
+  const connectorPolicies = base.map(enginePolicy);
+  if (slug === KORTIX_CONNECTOR_SLUG) return kortixEffectivePolicies(actions, projectPolicies, setPolicies, connectorPolicies);
+  return actions.map((a) => {
+    const resolved = resolveEffectiveRule({
+      fullPath: `${slug}.${a.path}`,
+      relPath: a.path,
+      projectPolicies,
+      setPolicies,
+      connectorPolicies,
+      risk: a.risk,
+      defaultMode,
+      sensitive,
+    });
+    // `risk`: the stored risk the default decided on. `rule`: the rule that
+    // decided, when one did (`conditions`: it decides only for matching args).
+    return {
+      path: a.path,
+      action: resolved.action,
+      source: resolved.source,
+      risk: a.risk,
+      likely_risk: likelyToolRisk(providerType, a.path, a.risk),
+      ...(resolved.rule
+        ? {
+            rule: {
+              match: resolved.rule.match,
+              action: resolved.rule.action,
+              ...(resolved.rule.conditions?.length ? { conditions: resolved.rule.conditions } : {}),
+            },
+          }
+        : {}),
+    };
+  });
+}
+/**
+ * The `kortix` connector's tools, decided by the one function the API's agent
+ * gate and the gateway use (`decideKortixOperation`), so the editor shows what
+ * an agent's call meets: a people-only operation always asks (`always_asks`).
+ */
+function kortixEffectivePolicies(
+  actions: Array<{ path: string; risk: Risk }>, projectPolicies: Policy[], setPolicies: Policy[] | undefined, connectorPolicies: Policy[],
+) {
+  return actions.flatMap((a) => {
+    const operation = operationById(a.path)?.operation;
+    if (!operation) return [];
+    const decision = decideKortixOperation({ operation, grant: null, projectPolicies, setPolicies, connectorPolicies });
+    const source: EffectiveSource =
+      decision.source === 'always_ask' || decision.source === 'project' || decision.source === 'policy_set' || decision.source === 'connector'
+        ? decision.source
+        : 'allow_all';
+    return [{
+      path: a.path,
+      action: decision.action,
+      source,
+      risk: a.risk,
+      likely_risk: operation.method === 'GET' ? ('read' as const) : ('write' as const),
+      ...(alwaysAsks(operation) ? { always_asks: true } : {}),
+      ...(decision.rule
+        ? { rule: { match: decision.rule.match, action: decision.rule.action, ...(decision.rule.conditions?.length ? { conditions: decision.rule.conditions } : {}) } }
+        : {}),
+    }];
+  });
 }
 
 /** A rule as the policy API answers it: conditions kept when present. */
@@ -307,8 +393,19 @@ export async function listConnectorPolicySets(
       .limit(1),
   ]);
   if (!fromManifest && !row) return null;
-  const agentsOf = (name: string) =>
-    fromManifest && Object.hasOwn(fromManifest.agents, name) ? fromManifest.agents[name]! : [];
+  // Who uses a set: kortix.yaml's `agents.<a>.policy_sets`, and every agent
+  // whose access rows (`agent_connector_access`) run under it.
+  const accessUsers = row
+    ? await db
+        .selectDistinct({ agent: agentConnectorAccess.agentName, set: agentConnectorAccess.policySet })
+        .from(agentConnectorAccess)
+        .where(and(eq(agentConnectorAccess.connectorId, row.connectorId), isNotNull(agentConnectorAccess.policySet)))
+    : [];
+  const agentsOf = (name: string) => {
+    const listed = fromManifest && Object.hasOwn(fromManifest.agents, name) ? fromManifest.agents[name]! : [];
+    const viaAccess = accessUsers.filter((u) => u.set === name).map((u) => u.agent);
+    return [...new Set([...listed, ...viaAccess])].sort((a, b) => a.localeCompare(b));
+  };
   if (row) {
     const stored = await db
       .select()
@@ -345,7 +442,7 @@ export async function getConnectorConfig(
     .from(connectors)
     .where(and(eq(connectors.projectId, projectId), eq(connectors.slug, slug)))
     .limit(1);
-  if (!row) return null;
+  if (!row || isRetiredProvider(row.providerType)) return null;
   const cfg = (row.config ?? {}) as Record<string, any>;
   const { auth } = authOf(row);
   return {

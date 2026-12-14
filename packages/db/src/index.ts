@@ -1,12 +1,15 @@
 // Main exports
 export { createDb, connectRetry, instrumentSql, type Database, type DbHooks } from './client';
-export { requiresTls } from './tls';
+export { requiresTls, supabaseTls, verifiedSupabaseUrl } from './tls';
+export { SUPABASE_ROOT_CAS } from './supabase-ca';
 export * as schema from './schema';
 
 // Re-export frequently used schemas and types for convenience
 export {
   // Schema namespace
   kortixSchema,
+  contactForms,
+  salesEventOutbox,
   usedRefreshTokens,
   cliDeviceGrants,
   // Enums
@@ -31,11 +34,19 @@ export {
   accountRoleEnum,
   accountsRelations,
   accountGithubInstallationsRelations,
+  // Workspaces (one account + its one active project)
+  workspaces,
+  workspaceNameBackups,
+  personDeletionRequests,
+  workspaceSplitRuns,
+  workspaceSplitEmails,
   auditEvents,
   auditEventsAll,
   auditArchiveChunks,
+  auditArchiveParts,
   auditSessionSequences,
   usageEvents,
+  gatewayIdempotencyReplays,
   gatewayRequestLogs,
   gatewayApiKeys,
   gatewayBudgets,
@@ -50,6 +61,7 @@ export {
   configReleases,
   configReleaseFailures,
   configReleaseHeads,
+  projectConfigSummaries,
   baseTipChecks,
   projectMembers,
   projectAccessRequests,
@@ -59,6 +71,8 @@ export {
   accountSecretResources,
   accountSecretGrants,
   sessionProviderSecretPools,
+  llmCredentialBackfill,
+  legacyCredentialBackfill,
   projectSessionSecretHandles,
   projectSecretHandleStatusEnum,
   projectSecretConsumerEnum,
@@ -70,13 +84,21 @@ export {
   projectTriggerEventPolls,
   projectTriggerSessionAccessGrants,
   projectTriggerExecutions,
+  projectTriggerAdmissions,
   projectMonitorEvents,
+  workspaceEvents,
+  workspaceEventUsage,
+  workspaceEventKeys,
   projectMonitorBoxes,
   sessionLifecycleCommands,
   chatChannelBindings,
+  chatDeliveryHealth,
   chatInstalls,
   chatPendingAuthMessages,
   chatThreads,
+  phoneCalls,
+  phoneMessages,
+  phoneUsageCharges,
   chatThreadParticipants,
   chatTurnStreams,
   voiceCallTurns,
@@ -87,9 +109,34 @@ export {
   chatUserIdentities,
   projectSessions,
   projectSessionGroups,
+  projectSessionGroupMembers,
   projectSpaces,
   projectSpaceLinks,
   projectSpaceMembers,
+  projectSpaceActivity,
+  bots,
+  botMembers,
+  botRuns,
+  botInboxItems,
+  botChannels,
+  botHandles,
+  botPairingCodes,
+  botHandleThrottle,
+  agentProfiles,
+  agentChats,
+  agentChatRuns,
+  agentChatTasks,
+  agentChatMessages,
+  projectSpaceWatchers,
+  projectSpaceEvents,
+  projectGoals,
+  evalJobs,
+  evalTrials,
+  evalTrialWorkspaces,
+  calendarItems,
+  calendarItemPeople,
+  calendarComments,
+  projectGoalEvents,
   projectSpaceKindEnum,
   projectSpaceVisibilityEnum,
   // Memory ("Used memory" records)
@@ -143,15 +190,29 @@ export {
   creditLedger,
   creditUsage,
   accountDeletionRequests,
+  freeCreditClaims,
+  retentionErasures,
   creditPurchases,
   // Mobile push notification device tokens
   pushDeviceTokens,
   // Drives (shared folders backed by Platinum volumes)
   drives,
+  driveFolderAdminReads,
   driveGrants,
+  storageCharges,
+  providerOrphanBoxCosts,
   platinumVolumeDeletions,
+  // The config volume of a workspace (Config Volume Plan)
+  configVolumes,
+  configCompiled,
+  configVersionPaths,
+  configGitExports,
+  // The files of a held config change, one row per path (P4.4)
+  configHeldFiles,
   driveMountRevocations,
   driveConflicts,
+  agentFileDefaults,
+  driveIndexEntries,
   // Notification inbox, preferences, watchers, Web Push (KRTX-1742)
   notifications,
   notificationPreferences,
@@ -166,15 +227,23 @@ export {
   // Cross-session messages and agent-team tasks (@kortix/api-contract/multi-agent)
   sessionPeerMessages,
   sessionTasks,
+  sessionTimings,
   // Artifacts: published HTML pages (flag artifacts)
+  artifactFolders,
   artifacts,
   artifactCommentThreads,
   artifactComments,
   artifactCommentScreenshotObjects,
   artifactCommentWriteLimits,
   artifactEvents,
+  artifactDocState,
+  artifactDocUpdates,
+  artifactDocRoots,
+  artifactDocClients,
   driveCommitAuthors,
   sessionSandboxIdentities,
+  claudeSubscriptionLogins,
+  claudeSubscriptionLoginFlows,
   // Product feedback (POST /v1/feedback)
   feedback,
   // Kortix in Chrome (apps/api/src/chrome)
@@ -185,6 +254,11 @@ export {
   sandboxComputeSessions,
   apps,
   appAccessGrants,
+  appDomains,
+  appDomainEdgeBudgets,
+  appDomainEdgeReleases,
+  edgeCertificateNames,
+  previewPortOpens,
   appLinks,
   appConvexInstances,
   projectSigningKeys,
@@ -197,6 +271,10 @@ export {
   appSiteBlobs,
   appDeploymentEvents,
   sessionPendingQuestions,
+  sessionMessageReactions,
+  sessionPendingPermissions,
+  sessionColleagueAccess,
+  accessGrantRequests,
   yoloMemberTokens,
   stripeWebhookEventsProcessed,
   // Tunnel
@@ -276,6 +354,7 @@ export {
   accountSsoGroupMappings,
   // Session policy
   accountSessionActivity,
+  passwordChanges,
   // Service accounts
   serviceAccounts,
   // Connector (connectors)
@@ -290,6 +369,9 @@ export {
   projectSessionConnectorBindingSourceEnum,
   connectors,
   connectorConnections,
+  // Kortix Web Accounts (apps/api/src/connectors/kortix-agent/browser)
+  browserAccounts,
+  browserAccountRuns,
   projectSessionConnectorBindings,
   connectionCredentials,
   connectionOAuthApplications,
@@ -298,6 +380,7 @@ export {
   connectionPolicies,
   connectorPolicies,
   connectorPolicySets,
+  agentConnectorAccess,
   connectorProjectPolicies,
   connectorProjectSettings,
   connectorSyncFences,
@@ -310,7 +393,7 @@ export {
   captureDevices,
   captureEnrollmentTokens,
   captureEnrollments,
-  captureWorkspaces,
+  captureTenants,
   timelineChunks,
   timelineFrames,
   timelineActions,
@@ -322,11 +405,16 @@ export {
   connectorPoliciesRelations,
   connectorProjectPoliciesRelations,
   connectorProjectSettingsRelations,
+  selfHostSignupPolicy,
+  creditCodes,
+  creditCodeRedemptions,
 } from './schema/kortix';
-export type { AgentGrant, StoredAgentGrant, ArtifactCommentMention } from './schema/kortix';
+export type { AgentConnectorAccessEntry, AgentGrant, StoredAgentGrant, StoredKeyScopes, ArtifactCommentMention } from './schema/kortix';
 export { readStoredAgentGrant } from './schema/kortix';
 export type { AccountBrandingRecord, DriveVolumeMoveRecord } from './schema/kortix';
 export type { MemoryThreadLoadLayer } from './schema/kortix';
+export type { ProjectSpaceTabRecord } from './schema/kortix';
+export type { ProjectGoalCriterion, ProjectGoalSessionRef, ProjectGoalVerification } from './schema/kortix';
 export type { SecretEgressPolicy, SecretEgressRule, SecretInjectionSlot } from './schema/kortix';
 
 export type {
@@ -337,8 +425,6 @@ export type {
   TunnelPermissionScope,
 } from './schema/kortix';
 
-// Public tables
-export { apiKeys } from './schema/public';
 
 export type {
   Account,
@@ -363,9 +449,7 @@ export type {
   NewSandbox,
   SessionSandbox,
   NewSessionSandbox,
-  ApiKey,
   CreditAccount,
-  NewApiKey,
   SandboxSelect,
   KortixApiKey,
   NewKortixApiKey,

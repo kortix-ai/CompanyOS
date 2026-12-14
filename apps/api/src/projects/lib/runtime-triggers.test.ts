@@ -79,8 +79,8 @@ describe('changeRequestMatches', () => {
 
 describe('parseRuntimeTriggerBody', () => {
   test('a target is required: session or agent, not both', () => {
-    expect(parseRuntimeTriggerBody({ prompt: 'x', source: { type: 'webhook', secret_env: 'S' } }, NOW)).toEqual({ error: 'target is required: { session_id } or { agent }' });
-    expect(parseRuntimeTriggerBody({ prompt: 'x', source: { type: 'webhook', secret_env: 'S' }, target: { session_id: SESSION, agent: 'a' } }, NOW)).toEqual({ error: 'target takes session_id or agent, not both' });
+    expect(parseRuntimeTriggerBody({ prompt: 'x', source: { type: 'webhook', secret_env: 'S' } }, NOW)).toEqual({ error: 'target is required: { session_id }, { agent } or { app, path?, method? }' });
+    expect(parseRuntimeTriggerBody({ prompt: 'x', source: { type: 'webhook', secret_env: 'S' }, target: { session_id: SESSION, agent: 'a' } }, NOW)).toEqual({ error: 'target takes one of session_id, agent or app' });
   });
 
   test('schedule into a session parses with the loop rules (5 min floor)', () => {
@@ -97,7 +97,7 @@ describe('parseRuntimeTriggerBody', () => {
 
   test('an unknown source type is refused', () => {
     expect(parseRuntimeTriggerBody({ prompt: 'x', source: { type: 'email' }, target: { agent: 'a' } }, NOW)).toEqual({
-      error: 'source.type must be one of schedule, webhook, event, app, change_request',
+      error: 'source.type must be one of schedule, webhook, event, app, change_request, log',
     });
   });
 });
@@ -120,6 +120,19 @@ describe('runtimeTriggerSpec', () => {
     if ('error' in built) throw new Error(built.error);
     expect(built).toMatchObject({ type: 'change_request', agent: 'writer', sessionMode: 'fresh', changeRequest: { crId: null, base: 'main' } });
     expect(built.reminder).toBeUndefined();
+  });
+
+  test('an App event into a session keeps expect_event_within: the watcher\'s silence alert reaches the chat\'s owner', () => {
+    const body = parsed({ prompt: 'Status changed', source: { type: 'app', app: 'github-status', expect_event_within: '1h' }, target: { session_id: SESSION } });
+    const built = runtimeTriggerSpec({ id: 'trigger.0123456789ab', body, agent: 'kortix', now: NOW });
+    if ('error' in built) throw new Error(built.error);
+    expect(built).toMatchObject({ type: 'app', app: 'github-status', expectEventWithinSeconds: 3600, sessionMode: 'pinned', pinnedSessionId: SESSION });
+    const tooShort = parsed({ prompt: 'x', source: { type: 'app', app: 'github-status', expect_event_within: '1m' }, target: { session_id: SESSION } });
+    expect(runtimeTriggerSpec({ id: 'trigger.0123456789ab', body: tooShort, agent: 'kortix', now: NOW })).toEqual({ error: 'expect_event_within must be at least 300s (got "1m")' });
+    const none = parsed({ prompt: 'x', source: { type: 'app', app: 'github-status' }, target: { session_id: SESSION } });
+    const plain = runtimeTriggerSpec({ id: 'trigger.0123456789ab', body: none, agent: 'kortix', now: NOW });
+    if ('error' in plain) throw new Error(plain.error);
+    expect(plain.expectEventWithinSeconds).toBeUndefined();
   });
 
   test('a schedule into a session is the loop spec, under the trigger id', () => {

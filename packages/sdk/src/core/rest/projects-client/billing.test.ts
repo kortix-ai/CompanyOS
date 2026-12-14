@@ -20,11 +20,14 @@ import {
   getBillingTierConfigurations,
   getDefaultAccountState,
   setBillingPlan,
+  startSignupTrial,
+  startTrialWorkspace,
   previewBillingPlan,
   type PlanChangePreview,
   acceptEnterpriseOffer,
   contactEnterpriseSales,
   purchaseCredits,
+  redeemCreditCode,
   reactivateSubscription,
   requestTopUp,
   resolvedPlan,
@@ -177,6 +180,57 @@ test('setBillingPlan posts monthly_usd to /billing/plan and returns the checkout
   });
 });
 
+test('startSignupTrial posts the return URLs to /billing/trial and returns checkout_created or unavailable', async () => {
+  nextResponse = { status: 200, body: { status: 'checkout_created', checkout_url: 'https://checkout.stripe.test/t' } };
+  const result = await startSignupTrial({
+    accountId: 'acc-1',
+    successUrl: 'https://example.com/w/p1?signup_trial=acc-1',
+    cancelUrl: 'https://example.com/w/p1?signup_trial_canceled=acc-1',
+    locale: 'de',
+  });
+  expect(last().url).toContain('/billing/trial');
+  expect(last().method).toBe('POST');
+  expect(last().body).toEqual({
+    account_id: 'acc-1',
+    success_url: 'https://example.com/w/p1?signup_trial=acc-1',
+    cancel_url: 'https://example.com/w/p1?signup_trial_canceled=acc-1',
+    locale: 'de',
+  });
+  expect(result).toEqual({ status: 'checkout_created', checkout_url: 'https://checkout.stripe.test/t' });
+
+  nextResponse = { status: 200, body: { status: 'unavailable' } };
+  expect(await startSignupTrial({ accountId: 'acc-1', successUrl: 'https://e.test/s', cancelUrl: 'https://e.test/c' })).toEqual({
+    status: 'unavailable',
+  });
+});
+
+test('startTrialWorkspace posts the name and return URLs to /workspaces/trial and returns the new workspace or unavailable', async () => {
+  nextResponse = {
+    status: 200,
+    body: { status: 'checkout_created', checkout_url: 'https://checkout.stripe.test/t', workspace_id: 'ws-1', account_id: 'acc-1' },
+  };
+  const result = await startTrialWorkspace({
+    name: 'Rapid Lantern',
+    successUrl: 'https://example.com/workspaces/{WORKSPACE_ID}?signup_trial={ACCOUNT_ID}',
+    cancelUrl: 'https://example.com/workspaces/{WORKSPACE_ID}?signup_trial_canceled={ACCOUNT_ID}',
+    locale: 'de',
+  });
+  expect(last().url).toContain('/workspaces/trial');
+  expect(last().method).toBe('POST');
+  expect(last().body).toEqual({
+    name: 'Rapid Lantern',
+    success_url: 'https://example.com/workspaces/{WORKSPACE_ID}?signup_trial={ACCOUNT_ID}',
+    cancel_url: 'https://example.com/workspaces/{WORKSPACE_ID}?signup_trial_canceled={ACCOUNT_ID}',
+    locale: 'de',
+  });
+  expect(result).toEqual({ status: 'checkout_created', checkout_url: 'https://checkout.stripe.test/t', workspaceId: 'ws-1', accountId: 'acc-1' });
+
+  nextResponse = { status: 200, body: { status: 'unavailable' } };
+  expect(await startTrialWorkspace({ name: 'W', successUrl: 'https://e.test/s', cancelUrl: 'https://e.test/c' })).toEqual({
+    status: 'unavailable',
+  });
+});
+
 test('setBillingPlan returns the updated, unchanged and payment_pending variants unchanged', async () => {
   const input = { monthlyUsd: 500, successUrl: 'https://e.test/s', cancelUrl: 'https://e.test/c' };
   for (const body of [
@@ -291,6 +345,25 @@ test('purchaseCredits posts amount + urls to purchase-credits', async () => {
   expect(last().url).toContain('/billing/purchase-credits');
   expect(last().body).toMatchObject({ amount: 20 });
   expect(result.checkout_url).toContain('stripe.com');
+});
+
+test('redeemCreditCode posts the code + account to redeem-code and returns the grant', async () => {
+  nextResponse = { status: 200, body: { code: 'FRONTIER', amount_usd: 100, balance: 105 } };
+  const result = await redeemCreditCode({ code: 'frontier', accountId: 'acc-1' });
+  expect(last().url).toContain('/billing/redeem-code');
+  expect(last().method).toBe('POST');
+  expect(last().body).toEqual({ code: 'frontier', account_id: 'acc-1' });
+  expect(result).toEqual({ code: 'FRONTIER', amount_usd: 100, balance: 105 });
+});
+
+test('redeemCreditCode throws an ApiError that carries the refusal code and message', async () => {
+  nextResponse = {
+    status: 409,
+    body: { error: 'This account has already redeemed this code.', code: 'credit_code_already_redeemed' },
+  };
+  const error = await redeemCreditCode({ code: 'FRONTIER', accountId: 'acc-1' }).catch((e) => e);
+  expect(error.message).toBe('This account has already redeemed this code.');
+  expect(error.code).toBe('credit_code_already_redeemed');
 });
 
 test('getAutoTopupSettings GETs and configureAutoTopup POSTs auto-topup', async () => {
@@ -522,4 +595,21 @@ test('contactEnterpriseSales posts the account and an optional note, and returns
   expect(last().url).toContain('/billing/enterprise/contact');
   expect(last().method).toBe('POST');
   expect(last().body).toEqual({ account_id: 'acc-1', note: 'SSO for 40 people' });
+});
+
+test('getAccountState types the free-grant and split-off comp fields (Workspaces C6)', async () => {
+  nextResponse = {
+    status: 200,
+    body: {
+      credits: { total: 0, free_grant: { eligible: false, claimed_workspace_id: '11111111-1111-4111-8111-111111111111' } },
+      tier: { name: 'free', monthly_credits: 0 },
+      plan_comp: { until: '2026-12-01T00:00:00.000Z', source: 'workspace_split' },
+    },
+  };
+  const state = await getAccountState({ accountId: 'acct-2' });
+  const grant: { eligible: boolean; claimed_workspace_id: string | null } | undefined = state.credits.free_grant;
+  const comp: { until: string; source: 'workspace_split' } | null | undefined = state.plan_comp;
+  expect(grant).toEqual({ eligible: false, claimed_workspace_id: '11111111-1111-4111-8111-111111111111' });
+  expect(comp).toEqual({ until: '2026-12-01T00:00:00.000Z', source: 'workspace_split' });
+  expect(last()?.url).toContain('account_id=acct-2');
 });

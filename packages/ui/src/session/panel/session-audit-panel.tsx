@@ -33,6 +33,7 @@ import {
   useSessionAudit,
   useSessionAuditTimeline,
 } from './session-audit-shared';
+import { ModelSwitchEvent } from './model-switch-event';
 import { credentialVia } from './audit/audit-credential-label';
 import { useTranslations } from '../../i18n';
 import type { AuditEvent, SessionAuditAction } from '@kortix/sdk';
@@ -128,7 +129,6 @@ export function SessionAuditPanel({
             description={tI18nComplete.raw('textb4415e2f9e92')}
             action={
               <Button
-                size="sm"
                 variant="outline"
                 onClick={() => {
                   void approvalQuery.refetch();
@@ -196,7 +196,7 @@ export function SessionAuditPanel({
                     {events.length}
                   </Badge>
                 </div>
-                <ul className="bg-popover overflow-hidden rounded-md border">
+                <ul className="bg-popover overflow-hidden rounded-lg border">
                   {events.map((event, index) => (
                     <li key={event.event_id} className="border-border border-b last:border-b-0">
                       <button
@@ -233,6 +233,7 @@ export function SessionAuditPanel({
                               {event.outcome ?? 'recorded'}
                             </Badge>
                           </div>
+                          {event.action === 'session.model.changed' ? <ModelSwitchEvent summary={event.input_summary} /> : null}
                           <p className="text-muted-foreground mt-0.5 truncate text-xs">
                             {credentialVia(event, (key) => tI18nComplete.raw(key) as string) ??
                               event.authoritative_source ??
@@ -250,7 +251,6 @@ export function SessionAuditPanel({
                 {timelineQuery.hasNextPage ? (
                   <div className="flex justify-center pt-1">
                     <Button
-                      size="sm"
                       variant="outline"
                       disabled={timelineQuery.isFetchingNextPage}
                       onClick={() => void timelineQuery.fetchNextPage()}
@@ -268,7 +268,7 @@ export function SessionAuditPanel({
                 <h3 className="text-muted-foreground text-xs font-medium">
                   {tI18nComplete.raw('text0e7696009337')}
                 </h3>
-                <ul className="bg-popover overflow-hidden rounded-md border">
+                <ul className="bg-popover overflow-hidden rounded-lg border">
                   {history.map((action) => (
                     <li
                       key={action.execution_id}
@@ -359,7 +359,7 @@ export function SessionAuditPanel({
           <ModalBody className="max-h-[70vh] space-y-4 overflow-y-auto">
             {selectedEvent ? (
               <>
-                <div className="bg-popover grid rounded-md border sm:grid-cols-2">
+                <div className="bg-popover grid rounded-lg border sm:grid-cols-2">
                   {[
                     ['Action', selectedEvent.action],
                     ['Phase', selectedEvent.phase],
@@ -370,7 +370,7 @@ export function SessionAuditPanel({
                         selectedEvent.source,
                     ],
                     [tI18nComplete.raw('text3045abafb173'), selectedEvent.event_id],
-                    [tI18nComplete.raw('text92fbc8484002'), selectedEvent.runtime_session_id ?? selectedEvent.opencode_session_id],
+                    [tI18nComplete.raw('text92fbc8484002'), selectedEvent.runtime_session_id],
                     [tI18nComplete.raw('text11d5959da5d3'), selectedEvent.message_id],
                     [tI18nComplete.raw('textfce8323af972'), selectedEvent.tool_call_id],
                     [tI18nComplete.raw('texte8c80b20c2f7'), selectedEvent.execution_id],
@@ -409,7 +409,7 @@ export function SessionAuditPanel({
 
 function AuditSummary({ label, value }: { label: string; value: unknown }) {
   return (
-    <div className="bg-popover overflow-hidden rounded-md border">
+    <div className="bg-popover overflow-hidden rounded-lg border">
       <div className="border-border border-b px-3 py-2">
         <p className="text-muted-foreground text-xs font-medium">{label}</p>
       </div>

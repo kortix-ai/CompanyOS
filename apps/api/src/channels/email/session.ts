@@ -1,9 +1,4 @@
-import {
-  chatChannelBindings,
-  chatEventDedup,
-  chatInstalls,
-  projects,
-} from '@kortix/db';
+import { chatChannelBindings, chatEventDedup, chatInstalls } from '@kortix/db';
 import type { ChannelEnvelope } from '@kortix/shared';
 import { CHANNELS } from '@kortix/shared/channel-descriptors';
 import { and, eq } from 'drizzle-orm';
@@ -22,6 +17,7 @@ import {
 } from '../resend-email-api';
 import { type ChannelPort, type ChannelSessionPlan, type ChannelTarget, routeChannelMessage } from '../core/conversation';
 import { connectorReply } from '../core/prompt';
+import { recordChannelFailure } from '../core/delivery-health';
 import {
   type EmailSenderPolicy,
   emailOwnKeyForAccount,
@@ -31,6 +27,7 @@ import {
 } from '../install-store';
 import { matchesEmailSenderRegex } from './sender-policy-regex';
 import type { InboundEmail, ResendInboxEmailReceivedEvent } from './types';
+import { projectsView } from '../../workspaces/rows';
 
 export function resetEmailChannelForTest() {
   threadEmailLoader = getResendThreadEmail;
@@ -40,7 +37,7 @@ export async function resolveProjectForEmailInbox(inboxId: string): Promise<stri
   const [row] = await db
     .select({ projectId: chatInstalls.projectId })
     .from(chatInstalls)
-    .where(and(eq(chatInstalls.platform, 'email'), eq(chatInstalls.workspaceId, inboxId)))
+    .where(and(eq(chatInstalls.platform, 'email'), eq(chatInstalls.platformTeamId, inboxId)))
     .limit(1);
   return row?.projectId ?? null;
 }
@@ -48,9 +45,9 @@ export async function resolveProjectForEmailInbox(inboxId: string): Promise<stri
 /** Whether the project has the email channel (`email_channel`); off, its inboxes' mail is ignored. */
 export async function emailChannelOnForProject(projectId: string): Promise<boolean> {
   const [row] = await db
-    .select({ metadata: projects.metadata })
-    .from(projects)
-    .where(eq(projects.projectId, projectId))
+    .select({ metadata: projectsView.metadata })
+    .from(projectsView)
+    .where(eq(projectsView.projectId, projectId))
     .limit(1);
   return Boolean(row) && resolveFeatureFlag(row!.metadata, 'email_channel');
 }
@@ -134,9 +131,31 @@ export async function handleEmailEvent(event: IntegrationEvent, run: { finalAtte
   const apiKey = resolveEmailApiKey(await emailOwnKeyForAccount(account));
   if (!apiKey) {
     logger.error('[email-webhook] no Resend key for inbox', { projectId, inboxId });
+    await recordChannelFailure({
+      projectId,
+      platform: 'email',
+      workspaceId: inboxId,
+      code: 'email_key_missing',
+      message: 'The inbox has no Resend API key, so its email could not be read. Add the key to the inbox again.',
+    });
     return;
   }
-  const full = await threadEmailLoader({ apiKey, inboxId, threadId, emailId });
+  let full: Awaited<ReturnType<typeof threadEmailLoader>>;
+  try {
+    full = await threadEmailLoader({ apiKey, inboxId, threadId, emailId });
+  } catch (err) {
+    // The last attempt gives the email up: the inbox's owners see why.
+    if (run.finalAttempt) {
+      await recordChannelFailure({
+        projectId,
+        platform: 'email',
+        workspaceId: inboxId,
+        code: 'email_body_unreadable',
+        message: `An email could not be read from Resend after 8 attempts: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
+    throw err;
+  }
   // The sender controls every field. One U+0000 in the subject or the body
   // fails the session's jsonb writes on every attempt, so the email dead-letters.
   const email: InboundEmail = jsonbSafeValue({
@@ -157,6 +176,9 @@ export async function handleEmailEvent(event: IntegrationEvent, run: { finalAtte
     emailPort,
     {
       target: { platform: 'email', workspaceId: inboxId, threadId, projectId, messageId: emailId },
+      // An email proves no sender: Resend's inbox API gives no SPF, DKIM or DMARC
+      // result, and a From header is forged in one line. The session is untrusted.
+      senderTrust: 'untrusted',
       // One lifecycle key per message, never per thread: the lifecycle keeps a
       // key forever, so under the thread's key a failed first start (dead-lettered)
       // answered every later reply in the thread with the same failure.
@@ -253,7 +275,15 @@ function dropTags(html: string): string {
  */
 const emailPort: ChannelPort = {
   async notify(target, notice) {
-    if (notice.kind === 'create_failed' && notice.error.body.code === 'project_archived') await replyNotAccepting(target);
+    if (notice.kind !== 'create_failed') return;
+    if (notice.error.body.code === 'project_archived') {
+      await replyNotAccepting(target);
+      return;
+    }
+    // The webhook acknowledged storage, not execution. Retain a refusal on the
+    // durable inbox rather than marking an email with no session as done. Do
+    // not send status mail to an untrusted sender or persist manifest details.
+    throw new Error(`Email session creation failed: ${notice.error.body.code ?? notice.error.status}`);
   },
   async prepareFollowUp(target, thread) {
     const inboxId = target.workspaceId;
@@ -289,6 +319,13 @@ const emailPort: ChannelPort = {
       sessionId: thread.sessionId,
       inboxId,
     });
+    await recordChannelFailure({
+      projectId: target.projectId,
+      platform: 'email',
+      workspaceId: inboxId,
+      code: 'email_thread_unbound',
+      message: "A reply could not reach its thread's session: the session is not bound to this inbox's account.",
+    });
     return 'refuse';
   },
 };
@@ -302,8 +339,8 @@ async function planEmailSession(projectId: string, email: InboundEmail): Promise
   const { inboxId, threadId } = email;
   const [project] = await db
     .select()
-    .from(projects)
-    .where(eq(projects.projectId, projectId))
+    .from(projectsView)
+    .where(eq(projectsView.projectId, projectId))
     .limit(1);
   if (!project) return null;
 
@@ -313,14 +350,14 @@ async function planEmailSession(projectId: string, email: InboundEmail): Promise
   const [selection] = await db
     .select({
       agentName: chatChannelBindings.agentName,
-      opencodeModel: chatChannelBindings.model,
+      sessionModel: chatChannelBindings.model,
     })
     .from(chatChannelBindings)
     .where(
       and(
         eq(chatChannelBindings.projectId, projectId),
         eq(chatChannelBindings.platform, 'email'),
-        eq(chatChannelBindings.workspaceId, inboxId),
+        eq(chatChannelBindings.platformTeamId, inboxId),
       ),
     )
     .limit(1);
@@ -331,6 +368,13 @@ async function planEmailSession(projectId: string, email: InboundEmail): Promise
   const account = await loadEmailInboxAccountForInbox(projectId, inboxId);
   if (!account) {
     logger.error('[email-webhook] no active inbox account', { projectId, inboxId });
+    await recordChannelFailure({
+      projectId,
+      platform: 'email',
+      workspaceId: inboxId,
+      code: 'email_account_missing',
+      message: 'The inbox has no active account, so its email could not start a session. Remove the inbox and add it again.',
+    });
     return null;
   }
   const privateInbox = account.ownerType === 'member' && Boolean(account.ownerId);
@@ -340,7 +384,7 @@ async function planEmailSession(projectId: string, email: InboundEmail): Promise
     visibility: privateInbox ? 'private' : 'project',
     body: {
       agent_name: selection?.agentName || 'default',
-      ...(selection?.opencodeModel ? { opencode_model: selection.opencodeModel } : {}),
+      ...(selection?.sessionModel ? { model: selection.sessionModel } : {}),
       connector_bindings: {
         email: { connection_id: account.connectionId },
       },
@@ -411,8 +455,8 @@ async function replyNotAccepting(target: ChannelTarget): Promise<void> {
 /**
  * The email as one channel message (`channelPromptText`): the subject is where it
  * was sent, the body is the text. The agent works the inbox with the
- * `kortix connectors` CLI, which every harness's shell has: the MCP face exists
- * only in OpenCode's config, so a prompt that named MCP tools left a pi session
+ * `kortix connectors` CLI, which every harness's shell has: pi serves no MCP
+ * servers, so a prompt that named MCP tools left a pi session
  * unable to read or answer. Every value the sender wrote is quoted in the notes.
  */
 /**
@@ -441,7 +485,7 @@ function emailEnvelope(email: InboundEmail): ChannelEnvelope {
       ...email.attachments.map(
         (a) => `Attachment ${quoted(a.filename ?? a.id)} (${a.size ?? 'unknown'} bytes, attachment_id ${a.id}).`,
       ),
-      'You are operating an email inbox assigned to this Kortix project.',
+      'You are operating an email inbox assigned to this Kortix workspace.',
       'Use the `kortix connectors` CLI in the shell. Connector actions are not direct tools.',
       `Read the current thread, every email with its body: ${connectorReply('email', 'get_thread', { thread_id: email.threadId })}.`,
       'Start a new outbound email with `kortix connectors call email.send_message` and args containing `to`, `subject`, and `text` or `html`.',

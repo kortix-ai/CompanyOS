@@ -44,7 +44,7 @@ describe('Platinum CI worker plan', () => {
   // cut preview hosts to 8 GB and left the templates at 16 GB, so every NEW
   // preview host failed on 2026-09-28 (a running host is reused and hid it).
   test('the templates never ask for more RAM than a preview host gets', () => {
-    expect(buildPlatinumTemplateSpec({ lockHash, repository: 'kortix-ai/suna', cacheSha: sha }).default_ram_mb)
+    expect(buildPlatinumTemplateSpec({ lockHash, repository: 'kortix-ai/CompanyOS', cacheSha: sha }).default_ram_mb)
       .toBeLessThanOrEqual(PREVIEW_HOST_RAM_MB);
     expect(buildPlatinumWarmTemplateRequest(lockHash).default_ram_mb).toBeLessThanOrEqual(PREVIEW_HOST_RAM_MB);
   });
@@ -55,7 +55,7 @@ describe('Platinum CI worker plan', () => {
     expect(platinumBaseTemplateName(lockHash)).toBe('kortix-ci-v13-bbbbbbbbbbbbbbbb-base');
     const spec = buildPlatinumTemplateSpec({
       lockHash,
-      repository: 'kortix-ai/suna',
+      repository: 'kortix-ai/CompanyOS',
       cacheSha: sha,
     });
 
@@ -74,7 +74,7 @@ describe('Platinum CI worker plan', () => {
     expect(JSON.stringify(spec.steps)).toContain('playwright install --with-deps chromium');
     expect(JSON.stringify(spec.steps)).toContain('git init /workspace/suna');
     expect(spec.entrypoint).toContain(
-      "timeout 2400 sh -c 'until pnpm exec supabase start --ignore-health-check; do sleep 30; done'",
+      "timeout 2400 sh -c 'until pnpm exec supabase start --ignore-health-check -x postgrest; do sleep 30; done'",
     );
     expect(spec.entrypoint).not.toContain('docker pull postgres:16-alpine');
     expect(spec.entrypoint).toContain('supabase stop --no-backup');
@@ -109,12 +109,12 @@ describe('Platinum CI worker plan', () => {
     expect(command).toContain('docker compose version');
   });
 
-  test('lists sandboxes in the home region, so a page past row 10000 is not refused', () => {
+  test('lists sandboxes in the home region with no total, so a page past row 10000 is not refused and no page counts the org', () => {
     // Without `regions`, Platinum merges every region and rejects any page that
-    // ends above row 10000 (`pagination_limit`, HTTP 400).
-    expect(platinumSandboxListPath(100, 10_100)).toBe(
-      '/v1/sandboxes?paginated=true&limit=100&regions=local&offset=10100',
-    );
+    // ends above row 10000 (`pagination_limit`, HTTP 400). `paginated=true` made
+    // Platinum count the whole org (~18,000 rows) for every page (2026-12-07).
+    expect(platinumSandboxListPath(200, 10_200)).toBe('/v1/sandboxes?limit=200&regions=local&offset=10200');
+    expect(platinumSandboxListPath(200, 0, 'running')).toBe('/v1/sandboxes?limit=200&regions=local&offset=0&state=running');
   });
 
   test('reuses the exact ready or building content-addressed template', () => {

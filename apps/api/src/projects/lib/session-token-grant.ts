@@ -38,22 +38,34 @@
  * session, including the Slack channel the agent answers on, until an
  * unrelated prompt re-minted the row. The project had 59 such denials in the
  * week before the incident.
+ *
+ * ── The session's box follows every written grant (Config Volume Plan P6.1) ──
+ *
+ * The stored grant also decides the level at which the session's box mounts
+ * the project folder `/Project` (drives/project-folder.ts). Each write re-plans
+ * the box before the prompt is forwarded or the gateway call goes on
+ * (`remintSessionAgentGrant`). A `skip` or a `keep` writes nothing and
+ * re-plans nothing.
  */
 
-import { type AgentGrant, accountTokens, readStoredAgentGrant, projectSessions, projects } from '@kortix/db';
+import { type AgentGrant, accountTokens, readStoredAgentGrant, projectSessions } from '@kortix/db';
 import { isMyKortixAgentName } from '@kortix/shared';
 import { and, eq, isNull } from 'drizzle-orm';
-import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
+import { loadGitProjectRow } from './project-git-row';
 import { DEFAULT_AGENT_SENTINEL, grantFromLoadedAgents, isLaunchableAgentName, loadProjectAgents, type LoadedAgents } from '../agents';
 import { type MirrorRefresh, existingProjectMirrorPath, runGitCapture } from '../git/mirror';
+import { VOLUME_VERSION_ID } from '../config-source/volume';
 import {
   agentGrantDiffers,
   isAgentLaunchableForProject,
   resolveSessionAgentGrant,
   withGrantProvenance,
 } from './secret-grant';
-import { resolveBuiltinAgents } from './my-kortix-agent';
+import { errorMessage } from '../../shared/error-message';
+import { readColleagueAccess, withColleagueAccess } from './colleague-access';
+import { markTiming } from '../../lib/server-timing';
 
 /** The re-mint could not be written. The caller must FAIL the prompt: letting it
  *  through would run the new agent against the previous agent's grant, which is
@@ -67,7 +79,7 @@ export class SessionGrantRemintError extends Error {
   ) {
     super(
       `could not re-mint the agent grant for session '${sessionId}': ${
-        cause instanceof Error ? cause.message : String(cause)
+        errorMessage(cause)
       }`,
       { cause },
     );
@@ -76,7 +88,9 @@ export class SessionGrantRemintError extends Error {
 }
 
 /**
- * Rewrite the grant on every LIVE token belonging to this session.
+ * Rewrite the grant on every LIVE token belonging to this session, then bring
+ * the session's box in line with it. The only write of `agent_grant` on a
+ * session's tokens: the prompt path and the gateway reconcile both end here.
  *
  * Scoped to active, unrevoked rows: a revoked token must stay dead, and
  * rewriting its grant would quietly resurrect a credential the operator killed.
@@ -86,26 +100,67 @@ export class SessionGrantRemintError extends Error {
  * decided the grant changed. Returns how many rows were rewritten; zero is not
  * an error (a session whose token already expired has nothing to re-scope, and
  * its next call 401s anyway).
+ *
+ * The stored grant decides the level at which the session's box mounts the
+ * project folder `/Project` (drives/project-folder.ts, rule 1), so a written
+ * grant re-plans the box before this returns (`followWrittenGrant`): the
+ * caller forwards no prompt and runs no gateway call while the box holds
+ * `/Project` above the level the new grant gives.
  */
 export async function remintSessionAgentGrant(
-  sessionId: string,
+  input: { projectId: string; sessionId: string },
   grant: AgentGrant | null,
 ): Promise<number> {
+  let rows: Array<{ tokenId: string }>;
   try {
-    const rows = await db
+    rows = await db
       .update(accountTokens)
       .set({ agentGrant: grant })
       .where(
         and(
-          eq(accountTokens.sessionId, sessionId),
+          eq(accountTokens.sessionId, input.sessionId),
           eq(accountTokens.status, 'active'),
           isNull(accountTokens.revokedAt),
         ),
       )
       .returning({ tokenId: accountTokens.tokenId });
-    return rows.length;
   } catch (err) {
-    throw new SessionGrantRemintError(sessionId, err);
+    throw new SessionGrantRemintError(input.sessionId, err);
+  }
+  if (rows.length) await followWrittenGrant(input, rows.map((row) => row.tokenId));
+  return rows.length;
+}
+
+/**
+ * The session's box follows a grant {@link remintSessionAgentGrant} just
+ * wrote, both ways (`followRepositoryAccess`, drives/service.ts): `/Project`
+ * turns read-only or goes when the new grant lands no change on the default
+ * branch, and turns read-write again when it does, as a new box would mount
+ * it. The caller waits for it.
+ *
+ * The rewritten tokens' cached bindings go first. The level's authorization
+ * checks read the grant through them (`loadTokenBinding`, iam/actor.ts), so a
+ * binding cached before the write would plan the box from the old grant. This
+ * replica only: the box is planned here.
+ *
+ * With `config_volume` off or no project folder made: one read of the project
+ * row, and no box read, mount plan or provider call. Never throws: a box that
+ * is not brought in line is recorded as a pending revocation, which the API
+ * fences and the drive worker retries (`enforceDriveMounts`); a failed read
+ * is logged.
+ */
+async function followWrittenGrant(input: { projectId: string; sessionId: string }, tokenIds: readonly string[]): Promise<void> {
+  try {
+    // Loaded here: the IAM actor and the drive service must not load with this module.
+    const [{ loadTokenBinding }, { followRepositoryAccess }] = await Promise.all([import('../../iam/actor'), import('../../drives/service')]);
+    for (const tokenId of tokenIds) loadTokenBinding.invalidate(tokenId);
+    await followRepositoryAccess(input.sessionId, input.projectId);
+  } catch (error) {
+    logger.error('[session-token-grant] the session box did not follow the written grant; its next mount pass brings it in line', {
+      session_id: input.sessionId,
+      project_id: input.projectId,
+      error: errorMessage(error),
+    });
   }
 }
 
@@ -192,12 +247,17 @@ export function remintDecisionFor(
  * Is `older` an ancestor of `newer` in this project's mirror? Answers `false`
  * when either commit is unknown to the mirror or the mirror is absent, so an
  * unanswerable question never blocks a genuine change.
+ *
+ * Answers `false` with no git call when either id is a config volume version
+ * id (`vc_…`): a grant read from the config volume carries one, and the
+ * volume's head is in Postgres, so its read is never stale.
  */
 async function isAncestorInMirror(
   projectId: string,
   older: string,
   newer: string,
 ): Promise<boolean> {
+  if (VOLUME_VERSION_ID.test(older) || VOLUME_VERSION_ID.test(newer)) return false;
   const repoPath = existingProjectMirrorPath({
     projectId,
     repoUrl: '',
@@ -250,23 +310,17 @@ async function loadStoredSessionGrant(sessionId: string): Promise<AgentGrant | n
 }
 
 /**
- * Does this project run My Kortix? kortix.yaml `builtin_agents.my_kortix`
- * first, then the legacy `meta_agent` switch, as session create resolves it.
- * A failed read answers `true`: the grant re-mint fails closed on its own.
+ * Does this project run My Kortix? kortix.yaml `builtin_agents.my_kortix: true`,
+ * as session create resolves it; anything the file says or lacks is off.
+ * A file that cannot be read or parsed is no answer and answers `true`: a
+ * running session is not refused on a git failure, and the grant re-mint keeps
+ * its last known good grant or fails closed on its own. A new session reads
+ * such a file as off (session create).
  */
 async function myKortixEnabled(projectId: string): Promise<boolean> {
   try {
-    const [project] = await db
-      .select({
-        repoUrl: projects.repoUrl,
-        defaultBranch: projects.defaultBranch,
-        manifestPath: projects.manifestPath,
-        metadata: projects.metadata,
-      })
-      .from(projects)
-      .where(eq(projects.projectId, projectId))
-      .limit(1);
-    if (!project) return true;
+    const project = await loadGitProjectRow(projectId);
+    if (!project) return false;
     const loaded = project.defaultBranch
       ? await loadProjectAgents(
           {
@@ -274,44 +328,37 @@ async function myKortixEnabled(projectId: string): Promise<boolean> {
             repoUrl: project.repoUrl ?? '',
             defaultBranch: project.defaultBranch,
             manifestPath: project.manifestPath,
+            metadata: project.metadata,
           },
-          { forceRefresh: 'tip-proof' },
+          { forceRefresh: 'tip-proof', rethrowReadErrors: true },
         )
       : null;
-    return resolveBuiltinAgents(loaded?.builtinAgents ?? {}, resolveFeatureFlag(project.metadata, 'meta_agent')).my_kortix;
+    return loaded?.builtinAgents?.my_kortix === true;
   } catch {
     return true;
   }
 }
 
-async function loadGitProjectRow(projectId: string) {
-  const [project] = await db
-    .select({
-      repoUrl: projects.repoUrl,
-      defaultBranch: projects.defaultBranch,
-      manifestPath: projects.manifestPath,
-    })
-    .from(projects)
-    .where(eq(projects.projectId, projectId))
-    .limit(1);
-  return project;
-}
-
 /**
  * Is `agentName` an agent this session's project declares? FAIL CLOSED: a read
  * that throws answers `false`, and the caller falls back to the session agent.
+ * `onProject` receives the project row this check read, for a later check of
+ * the same request (the proxy's agent-switch refusal) with no second read.
  */
 export async function agentLaunchableInProject(
   projectId: string,
   agentName: string,
+  onProject?: (project: Awaited<ReturnType<typeof loadGitProjectRow>>) => void,
 ): Promise<boolean> {
   try {
     const project = await loadGitProjectRow(projectId);
+    onProject?.(project);
     return await isAgentLaunchableForProject({
       projectId,
       repoUrl: project?.repoUrl ?? '',
       defaultBranch: project?.defaultBranch,
       manifestPath: project?.manifestPath,
+      metadata: project?.metadata,
       agentName,
     });
   } catch {
@@ -334,7 +381,9 @@ async function resolveCurrentGrant(input: {
       repoUrl: project?.repoUrl ?? '',
       defaultBranch: project?.defaultBranch,
       manifestPath: project?.manifestPath,
+      metadata: project?.metadata,
       sessionAgent: input.sessionAgent,
+      sessionId: input.sessionId,
       requestedAgent: input.runningAgent,
       forceRefresh: input.forceRefresh,
     });
@@ -400,7 +449,7 @@ async function applyResolvedGrant(
     });
   }
   if (decision.action === 'write') {
-    await remintSessionAgentGrant(input.sessionId, decision.grant);
+    await remintSessionAgentGrant(input, decision.grant);
   }
   return decision;
 }
@@ -561,6 +610,7 @@ export async function reconcileStoredSessionAgentGrant(input: {
   let loaded: LoadedAgents | null = null;
   let manifestError: unknown = null;
   if (!rowError && project?.defaultBranch) {
+    markTiming('manifest');
     try {
       loaded = await loadProjectAgents(
         {
@@ -569,26 +619,26 @@ export async function reconcileStoredSessionAgentGrant(input: {
           defaultBranch: project.defaultBranch,
           manifestPath: project.manifestPath,
           gitAuthToken: null,
+          metadata: project.metadata,
         },
         // Runs on EVERY connector call: the tip proof bounds the remote reads
         // to one per refresh interval, and a manifest commit handled by another
-        // replica drops it (see `MirrorRefresh`).
-        { rethrowReadErrors: true, forceRefresh: 'tip-proof' },
+        // replica drops it (see `MirrorRefresh`). The roster of a commit is kept
+        // (`memoByCommit`): this function only reads it.
+        { rethrowReadErrors: true, forceRefresh: 'tip-proof', memoByCommit: true },
       );
     } catch (err) {
       manifestError = err;
     }
+    markTiming('manifest-end');
   }
   // Self-heal INC-2026-09-15: a stored agent the project does not declare is not
   // an identity to keep serving. Fall back to the session's own agent below.
   // Only a READ manifest can prove non-declaration; an unreadable one goes to
   // the keep-stored path below untouched.
+  let undeclaredStoredAgent = '';
   if (runningAgent && loaded && !isLaunchableAgentName(runningAgent, loaded)) {
-    console.error('[session-token-grant] stored session grant names an undeclared agent; healing to the session agent', {
-      sessionId: input.sessionId,
-      projectId: input.projectId,
-      storedAgent: runningAgent,
-    });
+    undeclaredStoredAgent = runningAgent;
     runningAgent = '';
   }
   if (!runningAgent && !rowError) {
@@ -608,6 +658,16 @@ export async function reconcileStoredSessionAgentGrant(input: {
       throw new SessionGrantRemintError(input.sessionId, err);
     }
   }
+  // Heal only when it changes the agent. A session CREATED with an agent the
+  // manifest no longer declares stores that same agent on every call: nothing
+  // is healed, and an error line per connector call is noise, not a signal.
+  if (undeclaredStoredAgent && runningAgent !== undeclaredStoredAgent) {
+    console.error('[session-token-grant] stored session grant names an undeclared agent; healing to the session agent', {
+      sessionId: input.sessionId,
+      projectId: input.projectId,
+      storedAgent: undeclaredStoredAgent,
+    });
+  }
 
   // This path refreshes connector and CLI authorization only. Secret delivery
   // already ran at prompt time, so resolve this agent against itself — from the
@@ -625,7 +685,7 @@ export async function reconcileStoredSessionAgentGrant(input: {
       sessionId: input.sessionId,
       projectId: input.projectId,
       reason: 'manifest_unreadable' satisfies RemintKeepReason,
-      error: unreadableError instanceof Error ? unreadableError.message : String(unreadableError),
+      error: errorMessage(unreadableError),
       stored: describeGrant(stored),
     });
     return stored;
@@ -634,7 +694,12 @@ export async function reconcileStoredSessionAgentGrant(input: {
     // No git context: no per-agent governance, the unrestricted grant.
     running = null;
   } else if (loaded) {
-    running = withGrantProvenance(grantFromLoadedAgents(runningAgent, loaded), loaded);
+    // A copy: the roster is shared by every call at this commit (`memoByCommit`), and the grant goes on to be written and returned.
+    running = withGrantProvenance(structuredClone(grantFromLoadedAgents(runningAgent, loaded)), loaded);
+    // A My Kortix colleague also holds the list a person allowed it (colleague-access.ts).
+    if (running && isMyKortixAgentName(runningAgent)) {
+      running = withColleagueAccess(running, await readColleagueAccess(input.sessionId));
+    }
   } else {
     // Unreachable with `rethrowReadErrors: true` (a failed read throws, and a
     // successful one returns agents); if it ever happens, serve the stored
@@ -656,7 +721,7 @@ export async function reconcileStoredSessionAgentGrant(input: {
     console.error('[session-token-grant] could not apply the resolved session grant; serving the stored grant', {
       sessionId: input.sessionId,
       projectId: input.projectId,
-      error: err instanceof Error ? err.message : String(err),
+      error: errorMessage(err),
       stored: describeGrant(stored),
       resolved: describeGrant(running),
     });

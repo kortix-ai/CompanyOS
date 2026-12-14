@@ -12,7 +12,7 @@ afterEach(async () => {
   cleanup = undefined;
 });
 
-test('frame claims expose the actual iframe without reclaiming when callback identity changes', async () => {
+test('a claimed frame loads the page and sends only the app origin as referrer', async () => {
   const page = new Window({ url: 'https://app.example.test' });
   const saved = new Map<string, PropertyDescriptor | undefined>();
   for (const key of [
@@ -34,8 +34,6 @@ test('frame claims expose the actual iframe without reclaiming when callback ide
   const mount = page.document.createElement('div');
   page.document.body.append(mount);
   const root = createRoot(mount as unknown as Element);
-  const first: Array<HTMLIFrameElement | null> = [];
-  const second: Array<HTMLIFrameElement | null> = [];
   cleanup = async () => {
     await act(async () => root.unmount());
     pruneFrames(new Set());
@@ -46,27 +44,18 @@ test('frame claims expose the actual iframe without reclaiming when callback ide
     }
   };
   const props = {
-    frameKey: 'artifact:callback-test:immutable:annotate',
+    frameKey: 'artifact:referrer-test:immutable',
     src: 'https://content.example.test/page',
     title: 'Page',
   };
-  await act(async () =>
-    root.render(
-      createElement(ArtifactFrame, { ...props, onFrame: (frame) => first.push(frame) }),
-    ),
-  );
-  expect(first).toHaveLength(1);
-  expect(first[0]?.tagName).toBe('IFRAME');
-  expect(first[0]?.src).toBe(props.src);
-  await act(async () =>
-    root.render(
-      createElement(ArtifactFrame, { ...props, onFrame: (frame) => second.push(frame) }),
-    ),
-  );
-  expect(first).toHaveLength(1);
-  expect(second).toHaveLength(0);
-  await act(async () => root.render(null));
-  expect(second).toEqual([null]);
+  await act(async () => root.render(createElement(ArtifactFrame, props)));
+  const frames = mount.querySelectorAll('iframe');
+  expect(frames).toHaveLength(1);
+  const frame = frames[0] as unknown as HTMLIFrameElement;
+  expect(frame.dataset.frameKey).toBe(props.frameKey);
+  expect(frame.src).toBe(props.src);
+  // The page learns its host's origin, never the path with project ids.
+  expect(frame.referrerPolicy).toBe('strict-origin');
 });
 
 test('changing an immutable frame key publishes and focuses the new claim before deferred old-frame parking', async () => {
@@ -100,13 +89,11 @@ test('changing an immutable frame key publishes and focuses the new claim before
       else Reflect.deleteProperty(globalThis, key);
     }
   };
-  const oldKey = 'artifact:version-transition:current:annotate';
-  const newKey = 'artifact:version-transition:historical:annotate';
-  const exposed: Array<HTMLIFrameElement | null> = [];
-  const props = {
-    title: 'Versioned page',
-    onFrame: (frame: HTMLIFrameElement | null) => exposed.push(frame),
-  };
+  const oldKey = 'artifact:version-transition:current';
+  const newKey = 'artifact:version-transition:historical';
+  const frameOf = (key: string) =>
+    page.document.querySelector(`iframe[data-frame-key="${key}"]`) as unknown as HTMLIFrameElement;
+  const props = { title: 'Versioned page' };
   await act(async () =>
     root.render(
       createElement(ArtifactFrame, {
@@ -116,7 +103,7 @@ test('changing an immutable frame key publishes and focuses the new claim before
       }),
     ),
   );
-  const oldFrame = exposed.at(-1)!;
+  const oldFrame = frameOf(oldKey);
   await act(async () =>
     root.render(
       createElement(ArtifactFrame, {
@@ -126,7 +113,7 @@ test('changing an immutable frame key publishes and focuses the new claim before
       }),
     ),
   );
-  const newFrame = exposed.at(-1)!;
+  const newFrame = frameOf(newKey);
   expect(newFrame.dataset.frameKey).toBe(newKey);
   expect(newFrame !== oldFrame).toBe(true);
   expect(newFrame.src).toBe('https://content.example.test/historical');
@@ -135,4 +122,36 @@ test('changing an immutable frame key publishes and focuses the new claim before
   );
   expect(oldFrame.closest('[data-testid="app-preview-parking"]')).not.toBeNull();
   expect((page.document.activeElement as unknown as Element | null) === newFrame).toBe(true);
+});
+
+test('a saved revision keeps the loaded document visible until its successor loads', async () => {
+  const page = new Window({ url: 'https://app.example.test' });
+  const saved = new Map<string, PropertyDescriptor | undefined>();
+  for (const key of ['window', 'document', 'navigator', 'Element', 'HTMLElement', 'HTMLIFrameElement', 'Event']) {
+    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: Reflect.get(page, key) });
+  }
+  const { createRoot } = await import('react-dom/client');
+  const root = createRoot(document.body.appendChild(document.createElement('div')));
+  cleanup = async () => {
+    await act(async () => root.unmount());
+    pruneFrames(new Set(), undefined, true);
+    await page.happyDOM.close();
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  };
+  const render = (frameKey: string) => root.render(createElement(ArtifactFrame, {frameKey, src: `https://content.example.test/${frameKey}`, title: 'Saved page'}));
+  await act(async () => render('artifact:saved:first'));
+  const old = document.querySelector('iframe');
+  if (!old) throw new Error('missing initial frame');
+  await act(async () => old.dispatchEvent(new Event('load')));
+  await act(async () => render('artifact:saved:second'));
+  expect(document.querySelector('iframe')).toBe(old);
+  const next = document.querySelector('iframe[data-frame-key="artifact:saved:second"]');
+  if (!next) throw new Error('missing pending revision');
+  expect(next.closest('[data-testid="app-preview-parking"]')).not.toBeNull();
+  await act(async () => next.dispatchEvent(new Event('load')));
+  expect(document.querySelector('iframe') === next).toBe(true);
 });

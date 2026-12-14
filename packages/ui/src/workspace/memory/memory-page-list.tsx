@@ -3,7 +3,7 @@
 import type { ProjectMemoryPageSummary, ProjectMemoryPageType } from '@kortix/sdk';
 import { useProjectMemoryPages, useProjectMemorySearch } from '@kortix/sdk/react';
 import { CaretRightIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
-import { useReducedMotion } from 'motion/react';
+import { useReducedMotion } from '../../internal/hooks/use-reduced-motion';
 import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -29,11 +29,6 @@ export function sortMemoryPages(pages: readonly ProjectMemoryPageSummary[]): Pro
 
 /** The list's groups, in this order. Empty groups are not shown. */
 const MEMORY_GROUP_ORDER: readonly ProjectMemoryPageType[] = [
-  // My Kortix memory: about the person, how they like the work, their work, where things are.
-  'user',
-  'feedback',
-  'project',
-  'reference',
   'other',
   'people',
   'decisions',
@@ -94,7 +89,7 @@ function useCollapsedGroups(
 }
 
 const ROW =
-  'focus-visible:ring-ring flex h-8 w-full shrink-0 items-center gap-2 rounded-md px-2 text-left text-sm outline-none focus-visible:ring-2';
+  'focus-visible:ring-ring flex h-8 w-full shrink-0 items-center gap-2 rounded-lg px-2 text-left text-sm outline-none focus-visible:ring-2';
 
 /**
  * The Memory tab's middle column: "5 pages" with a search button (it turns
@@ -160,7 +155,7 @@ export function MemoryPageList({
           <MagnifyingGlassIcon />
         </InputGroupSearchIcon>
         <InputGroupSearchInput
-          size="xs"
+          size="sm"
           autoFocus
           placeholder={t('search')}
           aria-label={t('search')}
@@ -182,7 +177,7 @@ export function MemoryPageList({
       <p className="text-muted-foreground text-xs tabular-nums">{t('pageCount', { count: pages.length })}</p>
       <Button
         variant="ghost"
-        size="icon-xs"
+        size="icon"
         aria-label={t('search')}
         className="text-muted-foreground hover:text-foreground"
         onClick={() => setSearchOpen(true)}
@@ -191,6 +186,8 @@ export function MemoryPageList({
       </Button>
     </div>
   );
+
+  const collapsedSet = new Set(collapsed);
 
   return (
     <nav aria-label={t('pagesLabel')} className={cn('flex w-72 shrink-0 flex-col border-r px-3.5 pt-5 pb-4', className)}>
@@ -218,7 +215,7 @@ export function MemoryPageList({
             <MemoryPageGroup
               key={group.type}
               label={t(`group.${group.type}`)}
-              open={!collapsed.includes(group.type)}
+              open={!collapsedSet.has(group.type)}
               onToggle={() => toggle(group.type)}
             >
               {group.pages.map((page) => (
@@ -246,14 +243,14 @@ export function MemoryPageList({
           ) : null}
         </div>
       )}
-      {layerKey === 'company' || layerKey === 'mykortix' ? null : <CompanyMemoryLink projectId={projectId} />}
+      {layerKey === 'company' ? null : <CompanyMemoryLink projectId={projectId} />}
     </nav>
   );
 }
 
 /**
  * One type's pages under a ghost header row: the muted label on the page
- * titles' text edge (same `h-8 px-2 rounded-md` box as the rows), the caret
+ * titles' text edge (same `h-8 px-2 rounded-lg` box as the rows), the caret
  * at the far right, pointing down while open. Hover fills it with
  * `bg-secondary`. Height and opacity fold in 200ms ease-out; with reduced
  * motion the height snaps and only the fade stays.
@@ -280,8 +277,7 @@ function MemoryPageGroup({
       <DisclosureTrigger>
         <Button
           variant="ghost"
-          size="sm"
-          className="text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-ring duration-fast h-8 w-full justify-between gap-2 px-2 text-left text-xs font-normal transition-colors focus-visible:ring-2 has-[>svg]:px-2"
+          className="text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-ring duration-fast w-full justify-between gap-2 px-2 text-left text-xs font-normal transition-colors focus-visible:ring-2 has-[>svg]:px-2"
         >
           <span className="min-w-0 truncate">{label}</span>
           <CaretRightIcon
@@ -307,7 +303,7 @@ export function CompanyMemoryLink({ projectId }: { projectId: string }) {
     <UiLink
       href={href}
       title={t('companyLinkHint')}
-      className="text-muted-foreground hover:text-foreground focus-visible:ring-ring mt-3 shrink-0 truncate rounded-md px-2 text-xs tabular-nums outline-none transition-colors duration-fast focus-visible:ring-2"
+      className="text-muted-foreground hover:text-foreground focus-visible:ring-ring mt-3 shrink-0 truncate rounded-lg px-2 text-xs tabular-nums outline-none transition-colors duration-fast focus-visible:ring-2"
     >
       {t('companyLink', { count: company.data.length })}
     </UiLink>
@@ -341,7 +337,7 @@ function SearchResults({
         size="sm"
         title={t('searchError')}
         action={
-          <Button variant="outline" size="sm" onClick={() => search.refetch()}>
+          <Button variant="outline" onClick={() => search.refetch()}>
             {t('retry')}
           </Button>
         }
@@ -365,7 +361,7 @@ function SearchResults({
               aria-current={hit.page_id === selectedId ? 'page' : undefined}
               onClick={() => onSelect(hit.page_id)}
               className={cn(
-                'focus-visible:ring-ring flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-sm outline-none focus-visible:ring-2',
+                'focus-visible:ring-ring flex w-full flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left text-sm outline-none focus-visible:ring-2',
                 hit.page_id === selectedId ? 'bg-active' : 'hover:bg-hover',
               )}
             >

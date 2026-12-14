@@ -19,7 +19,7 @@ import { getEnv } from '@/lib/env-config';
 import { CopyBlock } from '../copy-block';
 
 /** `<api origin>/v1/accounts/<accountId>/capture`. */
-export function captureApiBase(backendUrl: string | undefined, accountId: string): string {
+function captureApiBase(backendUrl: string | undefined, accountId: string): string {
   const base = (backendUrl || 'https://api.kortix.com/v1').replace(/\/+$/, '');
   return `${base.endsWith('/v1') ? base : `${base}/v1`}/accounts/${accountId}/capture`;
 }
@@ -108,13 +108,13 @@ export function CaptureApiModal({
           </p>
         </ModalBody>
         <ModalFooter className="sm:justify-between">
-          <Button asChild variant="ghost" size="sm" className="gap-1.5">
+          <Button asChild variant="ghost" className="gap-1.5">
             <Link href="/docs/capture#kortix-capture-api" target="_blank" rel="noopener noreferrer">
               {t('docs')}
               <ArrowSquareOutIcon className="size-3.5 shrink-0" />
             </Link>
           </Button>
-          <Button size="sm" onClick={() => onOpenChange(false)}>
+          <Button onClick={() => onOpenChange(false)}>
             {t('done')}
           </Button>
         </ModalFooter>

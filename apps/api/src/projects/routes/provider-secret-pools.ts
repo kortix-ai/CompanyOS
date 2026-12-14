@@ -3,12 +3,11 @@ import { sessionProviderSecretPools } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
 import { auth, errors, json } from '../../openapi';
 import { db } from '../../shared/db';
-import { requireFeatureFlag } from '../../feature-flags/gate';
 import { PROJECT_ACTIONS } from '../../iam';
 import { agentMayUseEnv } from '../../iam/agent-scope';
 import { memberMayReadProject } from '../../secrets/account-resource';
 import { MAX_KEYS_PER_PROVIDER, mayUseProviderKeys, providerEnvVarOf } from '../../secrets/provider-key-selection';
-import { loadProjectForUser, loadVisibleSession, assertProjectCapability } from '../lib/access';
+import { loadProjectForUser, loadVisibleSession, assertProjectCapability, projectCapabilityAllowed } from '../lib/access';
 import { mayChangeSessionModel } from '../lib/session-model-change';
 import { resolveSessionAgentGrant } from '../lib/secret-grant';
 import { DEFAULT_AGENT_SENTINEL } from '../agents';
@@ -16,7 +15,7 @@ import { projectsApp } from '../lib/app';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { resolveSessionPersonalOwner } from '../lib/personal-resources';
 
-const Params = z.object({ projectId: z.string().uuid(), sessionId: z.string().uuid(), providerId: z.string().min(1).max(100) });
+const Params = z.object({ workspaceId: z.string().uuid(), sessionId: z.string().uuid(), providerId: z.string().min(1).max(100) });
 const Pool = z.object({ provider_id: z.string(), configured: z.boolean(), secret_ids: z.array(z.string()) });
 const PersonalKeysReason = z.enum(['shared', 'prompted_by_another_member', 'no_person']);
 type PersonalKeysReason = z.infer<typeof PersonalKeysReason>;
@@ -67,11 +66,11 @@ export async function validateProviderSecretPool(input: {
   accountId: string; projectId: string; repoUrl: string; defaultBranch: string | null;
   manifestPath: string | null; agentName: string; userId: string;
   providerId: string; ids: string[];
-}): Promise<{ status: 400 | 403 | 409; error: string } | null> {
+}): Promise<{ status: 400 | 403 | 409; error: string; code: string } | null> {
   const envVar = providerEnvVarOf(input.providerId);
-  if (!envVar) return { status: 400, error: 'Unknown provider' };
+  if (!envVar) return { status: 400, error: 'Unknown provider', code: 'provider_unknown' };
   if (input.ids.length > MAX_KEYS_PER_PROVIDER || new Set(input.ids).size !== input.ids.length) {
-    return { status: 400, error: 'Invalid or duplicate secret id' };
+    return { status: 400, error: 'Invalid or duplicate secret id', code: 'invalid_secret_ids' };
   }
   if (!input.ids.length) return null;
   let grant;
@@ -82,19 +81,26 @@ export async function validateProviderSecretPool(input: {
       forceRefresh: true,
     });
   } catch {
-    return { status: 409, error: 'Agent grant unavailable' };
+    return { status: 409, error: 'Agent grant unavailable', code: 'agent_grant_unavailable' };
   }
-  if (!agentMayUseEnv(grant, envVar)) return { status: 403, error: 'Agent cannot use this provider secret' };
+  // The session's agent decides which key names it receives. The caller is the
+  // person picking keys for it, so the body names the agent and the key name.
+  if (!agentMayUseEnv(grant, envVar)) {
+    return { status: 403, error: `Agent "${input.agentName}" is not granted the secret ${envVar}. A person who manages the agent adds it to the agent's secrets.`, code: 'agent_secret_not_granted' };
+  }
   const usable = await mayUseProviderKeys({
     accountId: input.accountId, projectId: input.projectId, providerId: input.providerId, ids: input.ids,
     grantUserId: input.userId,
   });
-  return usable ? null : { status: 403, error: 'Secret unavailable or not granted' };
+  return usable ? null : { status: 403, error: 'Secret unavailable or not granted', code: 'provider_secret_not_usable' };
 }
 
 export function registerProviderSecretPoolsRoutes(): void {
   projectsApp.openapi(createRoute({
-    method: 'get', path: '/{projectId}/sessions/{sessionId}/provider-secret-pools',
+    method: 'get', path: '/{workspaceId}/sessions/{sessionId}/provider-secret-pools',
+    operationId: 'sessions.provider_secret_pools.list',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['sessions'], summary: 'List configured session provider secret pools', ...auth,
     request: { params: Params.omit({ providerId: true }) },
     responses: { 200: json(z.object({
@@ -104,16 +110,14 @@ export function registerProviderSecretPoolsRoutes(): void {
       personal_user_id: z.string().nullable(),
       personal_keys_reason: PersonalKeysReason.nullable(),
     }), 'Configured session pools'), ...errors(403, 404) },
-  }), async (c: any) => {
-    const { projectId, sessionId } = c.req.param();
+  }), async (c) => {
+    const { workspaceId: projectId, sessionId } = c.req.param();
     if (callerKortixSessionId(c) && callerKortixSessionId(c) !== sessionId) return c.json({ error: 'Not found' }, 404);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
     await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SESSION_READ);
     const visible = await loadVisibleSession(loaded, sessionId, callerKortixSessionId(c), callerKortixSessionId(c));
     if (!visible) return c.json({ error: 'Not found' }, 404);
-    const gate = requireFeatureFlag(c, loaded.row.metadata, 'pooled_provider_secrets');
-    if (gate) return gate;
     const ownerId = visible.ownerIsMachine ? null : visible.row.createdBy;
     const [rows, personalUserId] = await Promise.all([
       db.select({ provider_id: sessionProviderSecretPools.providerId, secret_ids: sessionProviderSecretPools.secretIds })
@@ -122,49 +126,64 @@ export function registerProviderSecretPoolsRoutes(): void {
         ? resolveSessionPersonalOwner({ projectId, accountId: loaded.row.accountId, sessionId, legacyUserId: ownerId }).catch(() => null)
         : Promise.resolve(null),
     ]);
+    const canEdit = mayChangeSessionModel(visible) && !visible.ownerIsMachine
+      && (ownerId === loaded.userId
+        || await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SECRET_READ));
     return c.json({
       pools: rows.map(({ provider_id, secret_ids }) => ({ provider_id, secret_ids, configured: true })),
-      can_edit: mayChangeSessionModel(visible) && !visible.ownerIsMachine,
+      can_edit: canEdit,
       personal_user_id: personalUserId,
       personal_keys_reason: personalUserId ? null : personalKeysReason(visible.row),
     });
   });
 
   projectsApp.openapi(createRoute({
-    method: 'get', path: '/{projectId}/sessions/{sessionId}/provider-secret-pools/{providerId}',
+    method: 'get', path: '/{workspaceId}/sessions/{sessionId}/provider-secret-pools/{providerId}',
+    operationId: 'sessions.provider_secret_pools.get',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['sessions'], summary: 'Read the selected provider secret pool', ...auth,
     request: { params: Params }, responses: { 200: json(Pool, 'Session pool'), ...errors(403, 404) },
-  }), async (c: any) => {
-    const { projectId, sessionId, providerId } = c.req.param();
+  }), async (c) => {
+    const { workspaceId: projectId, sessionId, providerId } = c.req.param();
     if (callerKortixSessionId(c) && callerKortixSessionId(c) !== sessionId) return c.json({ error: 'Not found' }, 404);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
     await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SESSION_READ);
     const visible = await loadVisibleSession(loaded, sessionId, callerKortixSessionId(c), callerKortixSessionId(c));
     if (!visible) return c.json({ error: 'Not found' }, 404);
-    const gate = requireFeatureFlag(c, loaded.row.metadata, 'pooled_provider_secrets');
-    if (gate) return gate;
     const [pool] = await db.select({ ids: sessionProviderSecretPools.secretIds }).from(sessionProviderSecretPools)
       .where(and(eq(sessionProviderSecretPools.sessionId, sessionId), eq(sessionProviderSecretPools.providerId, providerId))).limit(1);
     return c.json({ provider_id: providerId, configured: Boolean(pool), secret_ids: pool?.ids ?? [] });
   });
 
   projectsApp.openapi(createRoute({
-    method: 'put', path: '/{projectId}/sessions/{sessionId}/provider-secret-pools/{providerId}',
+    method: 'put', path: '/{workspaceId}/sessions/{sessionId}/provider-secret-pools/{providerId}',
+    operationId: 'sessions.provider_secret_pools.set',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_STOP,
+    'x-kortix-exposure': 'agent',
     tags: ['sessions'], summary: 'Replace one session provider secret pool', ...auth,
     request: { params: Params, body: { content: { 'application/json': { schema: Input } } } },
     responses: { 200: json(Pool, 'Session pool'), ...errors(400, 403, 404, 409) },
-  }), async (c: any) => {
-    const { projectId, sessionId, providerId } = c.req.param();
+  }), async (c) => {
+    const { workspaceId: projectId, sessionId, providerId } = c.req.param();
     if (callerKortixSessionId(c) && callerKortixSessionId(c) !== sessionId) return c.json({ error: 'Not found' }, 404);
     const loaded = await loadProjectForUser(c, projectId, 'session');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
     await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SESSION_STOP);
     const visible = await loadVisibleSession(loaded, sessionId, callerKortixSessionId(c), callerKortixSessionId(c));
     if (!visible) return c.json({ error: 'Not found' }, 404);
-    if (!mayChangeSessionModel(visible)) return c.json({ error: 'Only the session owner or a project manager can select provider secrets' }, 403);
-    const gate = requireFeatureFlag(c, loaded.row.metadata, 'pooled_provider_secrets');
-    if (gate) return gate;
+    // Session control and secret visibility are separate leaves. The session's
+    // own person chooses among the keys they may use (validateProviderSecretPool
+    // checks each id as the caller): a member picks their own ChatGPT or Claude account (SEC-POOL-2,
+    // SEC-POOL-6). Anyone else who manages the session also needs
+    // project.secret.read. After the session read, so a session the caller
+    // cannot see stays a 404.
+    const ownsSession = !visible.ownerIsMachine && visible.row.createdBy === loaded.userId;
+    if (!ownsSession) {
+      await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SECRET_READ);
+    }
+    if (!mayChangeSessionModel(visible)) return c.json({ error: 'Only the session owner or a workspace manager can select provider secrets' }, 403);
     const parsed = Input.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: 'Invalid secret ids' }, 400);
     const ids = parsed.data.secret_ids;
@@ -181,7 +200,7 @@ export function registerProviderSecretPoolsRoutes(): void {
       agentName: visible.row.agentName ?? DEFAULT_AGENT_SENTINEL, userId: loaded.userId,
       providerId, ids,
     });
-    if (invalid) return c.json({ error: invalid.error }, invalid.status);
+    if (invalid) return c.json({ error: invalid.error, code: invalid.code }, invalid.status);
     if (ids.length) {
       // The caller may use these keys; may the session? The gateway serves its
       // selection as its owner, with the member grants of its personal user
@@ -194,7 +213,7 @@ export function registerProviderSecretPoolsRoutes(): void {
       // the refusal names that cause, and mayUseProviderKeys checks only keys.
       if (!(await memberMayReadProject(loaded.row.accountId, projectId, ownerId))) {
         return c.json({
-          error: 'The session owner can no longer read this project, so the session cannot use provider secrets',
+          error: 'The session owner can no longer read this workspace, so the session cannot use provider secrets',
           code: 'SESSION_OWNER_NO_PROJECT_ACCESS',
         }, 403);
       }

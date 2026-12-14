@@ -46,13 +46,10 @@ import { CapabilityPageShell } from '../shared/capability-page-shell';
 export function AgentDrivesSection({
   projectId,
   agentName,
-  repositoryAccess = true,
 }: {
   projectId: string;
   /** Absent: the project's mounts (Project admin). */
   agentName?: string;
-  /** Whether sessions of the agent get the project repository at /workspace. Agent mode only. */
-  repositoryAccess?: boolean;
 }) {
   const t = useTranslations('agentMounts');
   const drive = useProjectDrive(projectId);
@@ -60,7 +57,6 @@ export function AgentDrivesSection({
   const agentPlan = useAgentMounts(agentName ? driveId : null, agentName ?? '');
   const projectPlan = useProjectMounts(agentName ? null : driveId);
   const plan = agentName ? agentPlan : projectPlan;
-  const showRepository = !!agentName && repositoryAccess;
   const root = useFolderAccess(driveId, '/');
   // Mounting needs `manage` on the folder; someone who holds it at the top holds it below.
   const canMount = root.data?.access === 'manage';
@@ -72,7 +68,7 @@ export function AgentDrivesSection({
       <EditorList>
         {[0, 1].map((i) => (
           <li key={i} className="flex min-h-12 items-center gap-3 px-4 py-2">
-            <Skeleton className="h-4 w-48 rounded-sm" />
+            <Skeleton className="h-4 w-48 rounded-md" />
           </li>
         ))}
       </EditorList>
@@ -81,31 +77,24 @@ export function AgentDrivesSection({
     body = (
       <ErrorState
         size="sm"
-        title={t('loadError')}
+        title={agentName ? t('loadError') : t('projectLoadError')}
         action={
-          <Button variant="outline" size="sm" onClick={() => void plan.refetch()}>
+          <Button variant="outline" onClick={() => void plan.refetch()}>
             {t('retry')}
           </Button>
         }
       />
     );
-  } else if (plan.data.mounts.length === 0 && !showRepository) {
+  } else if (plan.data.mounts.length === 0 && agentName) {
+    body = <p className="text-muted-foreground text-sm">{t('emptyDescription')}</p>;
+  } else if (plan.data.mounts.length === 0) {
     body = (
-      <EmptyState media={<EmptyArt icon={HardDrivesIcon} />} title={t('emptyTitle')} description={t('emptyDescription')} />
+      <EmptyState media={<EmptyArt icon={HardDrivesIcon} />} title={t('emptyTitle')} description={agentName ? t('emptyDescription') : t('projectEmptyDescription')} />
     );
   } else {
     body = (
       <div className="space-y-3">
         <EditorList>
-          {showRepository ? (
-            <li className="flex min-h-12 items-center gap-3 px-4 py-2">
-              <span className="min-w-0 flex-1">
-                <span className="text-foreground block truncate font-mono text-sm">/workspace</span>
-                <span className="text-muted-foreground block truncate text-xs">{t('repository')}</span>
-              </span>
-              <span className="text-muted-foreground shrink-0 text-xs">{t('readWrite')}</span>
-            </li>
-          ) : null}
           {plan.data.mounts.map((mount) => (
             <MountRow key={mount.path} driveId={driveId} agentName={agentName} mount={mount} />
           ))}
@@ -126,12 +115,12 @@ export function AgentDrivesSection({
       action={
         <>
           {canMount && driveId ? (
-            <Button variant="secondary" size="sm" className="gap-1.5" onClick={() => setPicking(true)}>
-              <PlusIcon className="size-3.5 shrink-0" />
+            <Button variant="secondary" onClick={() => setPicking(true)}>
+              <PlusIcon />
               {t('mount')}
             </Button>
           ) : null}
-          <ManageButton href={(id) => uiRoutes().drive(id)} />
+          {agentName ? null : <ManageButton href={(id) => uiRoutes().drive(id)} />}
         </>
       }
     >
@@ -191,7 +180,7 @@ function MountRow({ driveId, agentName, mount }: { driveId: string; agentName?: 
       {canChange ? (
         <>
           <Select value={levelValue(mount.level)} onValueChange={(v) => void setLevel(v as FolderLevel)} disabled={pending}>
-            <SelectTrigger size="sm" className="w-36 shrink-0" aria-label={t('levelFor', { path: mount.path })}>
+            <SelectTrigger className="w-36 shrink-0" aria-label={t('levelFor', { path: mount.path })}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end">
@@ -202,7 +191,7 @@ function MountRow({ driveId, agentName, mount }: { driveId: string; agentName?: 
           <Hint label={t('unmountLabel', { path: mount.path })}>
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               aria-label={t('unmountLabel', { path: mount.path })}
               onClick={() => setConfirming(true)}
               disabled={pending}
@@ -276,7 +265,7 @@ function FolderPicker({
         </ModalHeader>
         <ModalBody className="space-y-3">
           <nav aria-label={t('pickerPath')} className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
-            <button type="button" className="text-muted-foreground hover:text-foreground rounded-sm" onClick={() => setPath('/')}>
+            <button type="button" className="text-muted-foreground hover:text-foreground rounded-md" onClick={() => setPath('/')}>
               {t('pickerRoot')}
             </button>
             {crumbs.map((name, i) => (
@@ -295,7 +284,7 @@ function FolderPicker({
           <EditorList className="max-h-72 overflow-y-auto">
             {folder.isLoading ? (
               <li className="flex min-h-10 items-center px-4 py-2">
-                <Skeleton className="h-4 w-40 rounded-sm" />
+                <Skeleton className="h-4 w-40 rounded-md" />
               </li>
             ) : dirs.length === 0 ? (
               <li className="text-muted-foreground px-4 py-3 text-sm">{t('pickerEmpty')}</li>
@@ -322,7 +311,7 @@ function FolderPicker({
         </ModalBody>
         <ModalFooter className="flex items-center justify-between gap-2">
           <Select value={level} onValueChange={(v) => setLevel(v as 'read' | 'write')}>
-            <SelectTrigger size="sm" className="w-36 shrink-0" aria-label={t('levelFor', { path })}>
+            <SelectTrigger className="w-36 shrink-0" aria-label={t('levelFor', { path })}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

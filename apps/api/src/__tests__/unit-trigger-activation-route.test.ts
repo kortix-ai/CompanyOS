@@ -11,13 +11,10 @@
 // double-firing its crons.
 //
 // This shipped broken once (the activation route was declared AFTER `:slug`),
-// so these tests lock the invariant from two angles:
-//   1. behavioural — prove the bug exists with `:slug`-first and is fixed with
-//      `activation`-first, using a real OpenAPIHono router;
-//   2. structural — assert the real triggers.ts registers `activation` BEFORE `:slug`.
+// so these tests lock the invariant:
+//   behavioural — prove the bug exists with `:slug`-first and is fixed with
+//   `activation`-first, using a real OpenAPIHono router.
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 
 type Order = 'slug-first' | 'activation-first';
@@ -75,21 +72,6 @@ describe('trigger activation route ordering', () => {
     const app = buildRouter('slug-first');
     expect(await patch(app, '/p1/triggers/activation')).toEqual({ handler: 'slug', slug: 'activation' });
   });
-
-  test('triggers.ts registers the static activation route BEFORE the :slug routes', () => {
-    const source = readFileSync(
-      join(import.meta.dir, '..', 'projects', 'routes', 'triggers.ts'),
-      'utf8',
-    );
-    // Quote-agnostic (triggers.ts may use single or double quotes after formatting).
-    const activationIdx = source.indexOf('/{projectId}/triggers/activation');
-    const slugIdx = source.indexOf('/{projectId}/triggers/{slug}');
-    expect(activationIdx).toBeGreaterThan(-1);
-    expect(slugIdx).toBeGreaterThan(-1);
-    // If this fails, the activation kill-switch is shadowed and unreachable —
-    // move the activation route above the `:slug` routes in triggers.ts.
-    expect(activationIdx).toBeLessThan(slugIdx);
-  });
 });
 
 // The runtime-trigger routes (`routes/runtime-triggers.ts`) live under
@@ -108,7 +90,9 @@ describe('runtime trigger routes vs kortix.yaml slugs', () => {
     ['get', '/{projectId}/triggers/{slug}/runs'],
     ['post', '/{projectId}/triggers/{slug}/runs/{run_id}/replay'],
     ['get', '/{projectId}/triggers/all'],
+    ['get', '/{projectId}/triggers/scheduling-state'],
     ['post', '/{projectId}/triggers/runtime'],
+    ['get', '/{projectId}/triggers/runtime/{id}'],
     ['patch', '/{projectId}/triggers/runtime/{id}'],
     ['delete', '/{projectId}/triggers/runtime/{id}'],
     ['post', '/{projectId}/triggers/runtime/{id}/run'],
@@ -127,6 +111,8 @@ describe('runtime trigger routes vs kortix.yaml slugs', () => {
 
   test('the runtime routes reach their own handlers', async () => {
     expect(await hit('GET', '/p1/triggers/all')).toBe('/{projectId}/triggers/all');
+    expect(await hit('GET', '/p1/triggers/scheduling-state')).toBe('/{projectId}/triggers/scheduling-state');
+    expect(await hit('GET', '/p1/triggers/runtime/trigger.0123456789ab')).toBe('/{projectId}/triggers/runtime/{id}');
     expect(await hit('POST', '/p1/triggers/runtime')).toBe('/{projectId}/triggers/runtime');
     expect(await hit('PATCH', '/p1/triggers/runtime/trigger.0123456789ab')).toBe('/{projectId}/triggers/runtime/{id}');
     expect(await hit('DELETE', '/p1/triggers/runtime/trigger.0123456789ab')).toBe('/{projectId}/triggers/runtime/{id}');

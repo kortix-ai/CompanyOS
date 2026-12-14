@@ -13,6 +13,9 @@
  * selection for the whole app"), and the one a new person is most likely to
  * open Preferences for.
  *
+ * Reduce motion (2026-11-14) sits between them: it also changes the app
+ * everywhere, and it is a per-device setting like the keyboard modifier.
+ *
  * `PreferencesTabView` is the pure, props-only half. Its localized copy is a
  * required prop, so the view cannot render user-facing fallback text from the
  * source file. It renders under `renderToStaticMarkup` with no Zustand store
@@ -22,7 +25,6 @@
  * tab is the active one.
  */
 
-import { Label } from '@kortix/ui/label';
 import { RadioGroup, RadioGroupItem } from '@kortix/ui/radio-group';
 import {
   Select,
@@ -31,7 +33,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@kortix/ui/select';
-import { Separator } from '@kortix/ui/separator';
+import { SettingsRow, SettingsRowGroup } from '@kortix/ui/settings-row';
+import { Switch } from '@kortix/ui/switch';
 import { SettingsSectionHeader } from '@kortix/ui/settings-section-header';
 import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
 import { useLanguage } from '@/hooks/use-language';
@@ -42,8 +45,9 @@ import {
   setDesktopQuickEntryShortcut,
   type DesktopQuickEntryShortcut,
 } from '@kortix/ui/internal/lib/desktop';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useUserPreferencesStore, type TabSwitchModifier } from '@kortix/ui/internal/stores/user-preferences-store';
+import { useReduceMotionSetting } from '@kortix/ui/internal/hooks/use-reduced-motion';
 import { useTranslations } from '@/i18n/use-translations';
 import { SETTINGS_SHORTCUT_KEY } from '../settings-shortcut';
 
@@ -52,6 +56,8 @@ export interface PreferencesCopy {
   description: string;
   languageTitle: string;
   languageDescription: string;
+  motionTitle: string;
+  motionDescription: string;
   keyboardTitle: string;
   keyboardDescription: string;
   modifierKey: string;
@@ -76,7 +82,7 @@ export interface PreferencesCopy {
 }
 
 /** The desktop app's Quick Entry shortcut: the same choices as File ▸ Quick Entry Shortcut. */
-export interface QuickEntryShortcutSetting {
+interface QuickEntryShortcutSetting {
   copy: { title: string; description: string; off: string; inUse: string };
   state: DesktopQuickEntryShortcut;
   onChange: (shortcut: string | null) => void;
@@ -120,12 +126,16 @@ function shortcutList(
   ];
 }
 
-export interface PreferencesTabViewProps {
+interface PreferencesTabViewProps {
   copy: PreferencesCopy;
   // Language
   locale?: Locale;
   availableLocales?: readonly Locale[];
   onLocaleChange?: (locale: Locale) => void;
+
+  // Motion
+  reduceMotion?: boolean;
+  onReduceMotionChange?: (reduce: boolean) => void;
 
   // Keyboard shortcuts
   keyboardModifier?: TabSwitchModifier;
@@ -141,6 +151,8 @@ export function PreferencesTabView({
   locale = 'en',
   availableLocales = locales,
   onLocaleChange = () => {},
+  reduceMotion = false,
+  onReduceMotionChange = () => {},
   keyboardModifier = 'ctrl',
   onKeyboardModifierChange = () => {},
   modifierLabel = 'Ctrl',
@@ -152,99 +164,104 @@ export function PreferencesTabView({
     <div className="mx-auto w-full max-w-2xl space-y-8">
       <SettingsSectionHeader title={copy.title} description={copy.description} className="pb-1" />
 
-      {/* Language */}
-      <section className="flex flex-col items-start justify-between gap-4 md:flex-row md:gap-10">
-        <SettingsSubsectionHeader
-          title={copy.languageTitle}
-          description={copy.languageDescription}
-        />
-        <Select value={locale} onValueChange={(value) => onLocaleChange(value as Locale)}>
-          <SelectTrigger id="preferences-language" aria-label={copy.languageTitle} className="w-48">
-            <SelectValue>{localeNames[locale] ?? locale}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {availableLocales.map((l) => (
-              <SelectItem key={l} value={l}>
-                {localeNames[l]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </section>
+      {/* One card of rows: the control beside each label. */}
+      <SettingsRowGroup>
+        <SettingsRow label={copy.languageTitle} description={copy.languageDescription}>
+          <Select value={locale} onValueChange={(value) => onLocaleChange(value as Locale)}>
+            <SelectTrigger id="preferences-language" aria-label={copy.languageTitle} className="w-48">
+              <SelectValue>{localeNames[locale] ?? locale}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {availableLocales.map((l) => (
+                <SelectItem key={l} value={l}>
+                  {localeNames[l]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </SettingsRow>
+        <SettingsRow label={copy.motionTitle} description={copy.motionDescription}>
+          <Switch
+            id="preferences-reduce-motion"
+            checked={reduceMotion}
+            onCheckedChange={onReduceMotionChange}
+            aria-label={copy.motionTitle}
+          />
+        </SettingsRow>
+      </SettingsRowGroup>
 
-      <Separator />
-
-      {/* Keyboard shortcuts */}
+      {/* Keyboard shortcuts: a section label over the settings card, then the list. */}
       <section className="space-y-3">
         <SettingsSubsectionHeader
           title={copy.keyboardTitle}
           description={copy.keyboardDescription}
         />
-        {quickEntry ? (
-          <div className="flex items-start justify-between gap-4">
-            <div className="space-y-1">
-              <Label htmlFor="preferences-quick-entry" className="text-xs">
-                {quickEntry.copy.title}
-              </Label>
-              <p className="text-muted-foreground text-xs">{quickEntry.copy.description}</p>
-              {quickEntry.state.inUse ? (
-                <p className="text-destructive text-xs">{quickEntry.copy.inUse}</p>
-              ) : null}
-            </div>
-            <Select
-              value={quickEntry.state.shortcut ?? QUICK_ENTRY_OFF}
-              onValueChange={(value) => quickEntry.onChange(value === QUICK_ENTRY_OFF ? null : value)}
+        <SettingsRowGroup>
+          {quickEntry ? (
+            <SettingsRow
+              label={quickEntry.copy.title}
+              description={
+                quickEntry.state.inUse ? (
+                  <span className="text-destructive">{quickEntry.copy.inUse}</span>
+                ) : (
+                  quickEntry.copy.description
+                )
+              }
             >
-              <SelectTrigger
-                id="preferences-quick-entry"
-                aria-label={quickEntry.copy.title}
-                className="w-56 shrink-0"
+              <Select
+                value={quickEntry.state.shortcut ?? QUICK_ENTRY_OFF}
+                onValueChange={(value) => quickEntry.onChange(value === QUICK_ENTRY_OFF ? null : value)}
               >
-                <SelectValue>
-                  {quickEntry.state.choices.find((choice) => choice.value === quickEntry.state.shortcut)
-                    ?.label ?? quickEntry.copy.off}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {quickEntry.state.choices.map((choice) => (
-                  <SelectItem key={choice.value} value={choice.value}>
-                    {choice.label}
-                  </SelectItem>
-                ))}
-                <SelectItem value={QUICK_ENTRY_OFF}>{quickEntry.copy.off}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        ) : null}
+                <SelectTrigger
+                  id="preferences-quick-entry"
+                  aria-label={quickEntry.copy.title}
+                  className="w-48 shrink-0"
+                >
+                  <SelectValue>
+                    {quickEntry.state.choices.find((choice) => choice.value === quickEntry.state.shortcut)
+                      ?.label ?? quickEntry.copy.off}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {quickEntry.state.choices.map((choice) => (
+                    <SelectItem key={choice.value} value={choice.value}>
+                      {choice.label}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value={QUICK_ENTRY_OFF}>{quickEntry.copy.off}</SelectItem>
+                </SelectContent>
+              </Select>
+            </SettingsRow>
+          ) : null}
+          <SettingsRow label={copy.modifierKey}>
+            <RadioGroup
+              value={keyboardModifier}
+              onValueChange={(value) => onKeyboardModifierChange(value as TabSwitchModifier)}
+              aria-label={copy.modifierKey}
+              className="grid w-fit grid-cols-2 items-center gap-2"
+            >
+              {MODIFIER_OPTIONS.map((mod) => (
+                <RadioGroupItem
+                  key={mod.value}
+                  value={mod.value}
+                  id={`pref-mod-${mod.value}`}
+                  label={mod.label}
+                />
+              ))}
+            </RadioGroup>
+          </SettingsRow>
+        </SettingsRowGroup>
 
-        <div className="space-y-2">
-          <Label className="text-xs">{copy.modifierKey}</Label>
-          <RadioGroup
-            value={keyboardModifier}
-            onValueChange={(value) => onKeyboardModifierChange(value as TabSwitchModifier)}
-            className="grid w-fit grid-cols-2 items-center gap-2"
-          >
-            {MODIFIER_OPTIONS.map((mod) => (
-              <RadioGroupItem
-                key={mod.value}
-                value={mod.value}
-                id={`pref-mod-${mod.value}`}
-                label={mod.label}
-              />
-            ))}
-          </RadioGroup>
-        </div>
-
-        <div className="divide-y rounded-md border">
+        <SettingsRowGroup>
           {shortcuts.map((s) => (
-            <div key={s.label} className="flex items-center justify-between px-3 py-2.5">
+            <div key={s.label} className="flex items-center justify-between gap-4 px-4 py-3">
               <span className="text-foreground text-sm">{s.label}</span>
-              <kbd className="bg-muted text-muted-foreground inline-flex h-6 items-center rounded-sm border px-2 font-mono text-xs whitespace-nowrap">
+              <kbd className="bg-muted text-muted-foreground inline-flex h-6 items-center rounded-md border px-2 font-mono text-xs whitespace-nowrap">
                 {s.keys}
               </kbd>
             </div>
           ))}
-        </div>
+        </SettingsRowGroup>
       </section>
     </div>
   );
@@ -258,6 +275,8 @@ export function PreferencesTab() {
   const keyboardModifier = useUserPreferencesStore((s) => s.preferences.keyboard.tabSwitchModifier);
   const setKeyboardPreferences = useUserPreferencesStore((s) => s.setKeyboardPreferences);
   const modifierLabel = useUserPreferencesStore((s) => s.getModifierLabel());
+  const reduceMotion = useReduceMotionSetting();
+  const setReduceMotion = useUserPreferencesStore((s) => s.setReduceMotion);
 
   // `useLanguage` reads the signed-in user (via `useAuth`) for its persisted
   // locale, so this container only ever runs this read while mounted, i.e.
@@ -278,33 +297,58 @@ export function PreferencesTab() {
     };
   }, []);
 
-  const copy: PreferencesCopy = {
-    title: t('title'),
-    description: t('description'),
-    languageTitle: t('languageTitle'),
-    languageDescription: t('languageDescription'),
-    keyboardTitle: t('keyboardTitle'),
-    keyboardDescription: t('keyboardDescription'),
-    modifierKey: t('modifierKey'),
-    shortcuts: {
-      newTab: t('shortcuts.newTab'),
-      closeActiveTab: t('shortcuts.closeActiveTab'),
-      reopenClosedTab: t('shortcuts.reopenClosedTab'),
-      nextTab: t('shortcuts.nextTab'),
-      previousTab: t('shortcuts.previousTab'),
-      nextTabAlt: t('shortcuts.nextTabAlt'),
-      previousTabAlt: t('shortcuts.previousTabAlt'),
-      switchToTabRange: t('shortcuts.switchToTabRange'),
-      switchToLastTab: t('shortcuts.switchToLastTab'),
-      newSession: t('shortcuts.newSession'),
-      commandPalette: t('shortcuts.commandPalette'),
-      switchWorkspace: t('shortcuts.switchWorkspace'),
-      settings: t('shortcuts.settings'),
-      toggleLeftSidebar: t('shortcuts.toggleLeftSidebar'),
-      toggleRightSidebar: t('shortcuts.toggleRightSidebar'),
-      toggleSessionActionPanel: t('shortcuts.toggleSessionActionPanel'),
-    },
-  };
+  const copy = useMemo<PreferencesCopy>(
+    () => ({
+      title: t('title'),
+      description: t('description'),
+      languageTitle: t('languageTitle'),
+      languageDescription: t('languageDescription'),
+      motionTitle: t('motionTitle'),
+      motionDescription: t('motionDescription'),
+      keyboardTitle: t('keyboardTitle'),
+      keyboardDescription: t('keyboardDescription'),
+      modifierKey: t('modifierKey'),
+      shortcuts: {
+        newTab: t('shortcuts.newTab'),
+        closeActiveTab: t('shortcuts.closeActiveTab'),
+        reopenClosedTab: t('shortcuts.reopenClosedTab'),
+        nextTab: t('shortcuts.nextTab'),
+        previousTab: t('shortcuts.previousTab'),
+        nextTabAlt: t('shortcuts.nextTabAlt'),
+        previousTabAlt: t('shortcuts.previousTabAlt'),
+        switchToTabRange: t('shortcuts.switchToTabRange'),
+        switchToLastTab: t('shortcuts.switchToLastTab'),
+        newSession: t('shortcuts.newSession'),
+        commandPalette: t('shortcuts.commandPalette'),
+        switchWorkspace: t('shortcuts.switchWorkspace'),
+        settings: t('shortcuts.settings'),
+        toggleLeftSidebar: t('shortcuts.toggleLeftSidebar'),
+        toggleRightSidebar: t('shortcuts.toggleRightSidebar'),
+        toggleSessionActionPanel: t('shortcuts.toggleSessionActionPanel'),
+      },
+    }),
+    [t],
+  );
+
+  const quickEntry = useMemo<QuickEntryShortcutSetting | null>(
+    () =>
+      quickEntryState
+        ? {
+            copy: {
+              title: t('quickEntryTitle'),
+              description: t('quickEntryDescription'),
+              off: t('quickEntryOff'),
+              inUse: t('quickEntryInUse'),
+            },
+            state: quickEntryState,
+            onChange: (shortcut) =>
+              void setDesktopQuickEntryShortcut(shortcut).then((state) => {
+                if (state) setQuickEntryState(state);
+              }),
+          }
+        : null,
+    [quickEntryState, t],
+  );
 
   return (
     <PreferencesTabView
@@ -312,28 +356,14 @@ export function PreferencesTab() {
       locale={locale}
       availableLocales={availableLanguages}
       onLocaleChange={(next) => void setLanguage(next)}
+      reduceMotion={reduceMotion}
+      onReduceMotionChange={setReduceMotion}
       keyboardModifier={keyboardModifier}
       onKeyboardModifierChange={(modifier) =>
         setKeyboardPreferences({ tabSwitchModifier: modifier, closeTabModifier: modifier })
       }
       modifierLabel={modifierLabel}
-      quickEntry={
-        quickEntryState
-          ? {
-              copy: {
-                title: t('quickEntryTitle'),
-                description: t('quickEntryDescription'),
-                off: t('quickEntryOff'),
-                inUse: t('quickEntryInUse'),
-              },
-              state: quickEntryState,
-              onChange: (shortcut) =>
-                void setDesktopQuickEntryShortcut(shortcut).then((state) => {
-                  if (state) setQuickEntryState(state);
-                }),
-            }
-          : null
-      }
+      quickEntry={quickEntry}
     />
   );
 }

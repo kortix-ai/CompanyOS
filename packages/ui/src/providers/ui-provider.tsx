@@ -44,6 +44,8 @@ export interface UiStrings {
   cancel: string;
   /** Screen-reader label of the Dialog and Sheet close button. */
   close: string;
+  /** A phone menu sheet's Back, from a submenu to its parent. */
+  back: string;
   /** CommandDialog screen-reader title. */
   commandPaletteTitle: string;
   /** CommandDialog screen-reader description. */
@@ -54,6 +56,7 @@ export const defaultUiStrings: UiStrings = {
   confirm: 'Confirm',
   cancel: 'Cancel',
   close: 'Close',
+  back: 'Back',
   commandPaletteTitle: 'Command Palette',
   commandPaletteDescription: 'Search for a command to run...',
 };
@@ -212,6 +215,8 @@ export const defaultUiNavigation: UiNavigation = {
 
 /** Values the host knows and the UI reads. Every field has a default. */
 export interface UiHostConfig {
+  /** Same-origin route prefix for authenticated stored audio/video (no token in the URL). */
+  sessionAttachmentMediaPath?: string;
   /**
    * The backend serves the hosted app-connector catalog ("Easy connect").
    * False hides that catalog; custom connectors stay. Default: true.
@@ -393,6 +398,16 @@ export type UpdateUiViewerMetadata = (patch: Record<string, unknown>) => Promise
  */
 export interface UiHostComponents {
   /**
+   * An agent's Kortix Apps (the editor's Apps row) with its grant. Without it,
+   * the agent editor dialog links to the full page for Apps.
+   */
+  AgentAppsView?: React.ComponentType<{
+    projectId: string;
+    agentName: string;
+    grant: import('../customize/shared/agent-resource-scope').AgentGrant;
+    needsAppRead: boolean;
+  }>;
+  /**
    * Lists, connects and removes the viewer's own accounts for one pooled
    * provider in a project. Without it, the "connect your account" controls are hidden.
    */
@@ -422,6 +437,8 @@ export interface UiHostComponents {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     defaultTab?: 'providers' | 'models';
+    /** Opens the Providers tab with this provider's row already expanded. */
+    defaultProviderId?: string;
     /** False or missing: read only. */
     canWrite?: boolean;
   }>;
@@ -429,7 +446,15 @@ export interface UiHostComponents {
    * The full artifact viewer (doc editor, history, share, PDF export) for a
    * session panel. Without it, the panel shows the artifact's page read-only.
    */
-  ArtifactViewer?: React.ComponentType<{ projectId: string; artifactId: string; onClose: () => void }>;
+  ArtifactViewer?: React.ComponentType<{
+    projectId: string;
+    artifactId: string;
+    onClose: () => void;
+    /** The session whose panel shows it: in the session that made it, the panel has no Chat of its own. */
+    sessionId?: string;
+    /** The panel can fill the window (desktop): the expand control does that instead of leaving the session. */
+    expandable?: boolean;
+  }>;
   /** The decorative background of an empty session. Without it, the plain surface. */
   Wallpaper?: React.ComponentType;
   /**
@@ -437,14 +462,7 @@ export interface UiHostComponents {
    * (apps/web: its mobile app). Without it, nothing is shown.
    */
   HomeAnnouncement?: React.ComponentType;
-  /**
-   * One room's conversation (flag `agent_rooms`): its messages and a composer,
-   * by room NAME. A room that does not exist yet shows an empty state, and the
-   * first post creates it with `emptyTopic`. A space page renders its own room
-   * (the room named like the space's slug) through it, `fill` in its room
-   * tab: no frame, no header, the container's full height. Without it, a link
-   * to the rooms page.
-   */
+  /** @deprecated Rooms were removed (2026-11); ignored. Removed in the next major. */
   RoomPanel?: React.ComponentType<{
     projectId: string;
     roomName: string;

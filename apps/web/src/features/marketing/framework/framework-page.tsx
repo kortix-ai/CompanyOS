@@ -15,7 +15,7 @@ import {
 import type { ComponentType, ReactNode } from 'react';
 
 import { FrameworkHero } from './framework-hero';
-import { FrameworkTabs } from './framework-tabs';
+import { FrameworkTabs } from './framework-panels';
 import { localizeMarketingContent as localizeModel } from './model';
 
 /**
@@ -91,7 +91,7 @@ function Box({
   return (
     <div
       className={cn(
-        'bg-background flex min-w-0 flex-col gap-2 rounded-lg border p-5 lg:p-6',
+        'bg-background flex min-w-0 flex-col gap-2 rounded-xl border p-5 lg:p-6',
         dashed && 'border-dashed',
         strong && 'border-foreground',
       )}
@@ -126,7 +126,7 @@ function Architecture() {
                 {a.clients.chips.map((chip) => (
                   <li
                     key={chip}
-                    className="bg-muted text-foreground rounded-md px-2.5 py-1 text-sm"
+                    className="bg-muted text-foreground rounded-lg px-2.5 py-1 text-sm"
                   >
                     {chip}
                   </li>

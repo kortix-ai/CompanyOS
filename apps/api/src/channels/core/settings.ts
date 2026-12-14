@@ -8,6 +8,7 @@ import {
   setChannelAgent,
   setChannelConversationPolicy,
 } from '../slack/selection';
+import { userMayLaunchProjectAgent } from '../scoped-agents';
 import { type ChatUser, resolveProjectChatActor } from './identity';
 
 export { currentChannelSelection, setChannelAgent, setChannelModel, type ChannelSelection } from '../slack/selection';
@@ -36,7 +37,8 @@ export { currentChannelSelection, setChannelAgent, setChannelModel, type Channel
 /** A channel as settings see it: `oneToOne` for a DM or personal chat with the bot. */
 export type SettingsChannel = ChannelCtx & { oneToOne?: boolean };
 
-export type SettingsRefusal = 'unlinked' | 'forbidden' | 'no_binding';
+/** `other_workspace`: the channel's settings belong to another Kortix workspace (its own Slack app here). */
+export type SettingsRefusal = 'unlinked' | 'forbidden' | 'no_binding' | 'other_workspace';
 
 export type SettingsChange<Ok extends object = object, Reason extends string = never> =
   | ({ ok: true } & Ok)
@@ -49,19 +51,37 @@ export async function authorizeChannelSettings(
   opts: { oneToOne?: boolean } = {},
 ): Promise<{ ok: true; userId: string } | { ok: false; reason: 'unlinked' | 'forbidden' }> {
   const action = opts.oneToOne ? PROJECT_ACTIONS.PROJECT_SESSION_START : PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE;
-  const actor = await resolveProjectChatActor(user, projectId, action);
+  let actor = await resolveProjectChatActor(user, projectId, action);
+  // An unlinked Slack person whose confirmed email is a member's is linked
+  // here, with no `/kortix login` (slack/auto-link.ts).
+  if ('reason' in actor && actor.reason === 'unlinked' && user.platform === 'slack') {
+    const { linkSlackPersonByEmail } = await import('../slack/auto-link');
+    if (await linkSlackPersonByEmail(user, projectId)) actor = await resolveProjectChatActor(user, projectId, action);
+  }
   if ('userId' in actor) return { ok: true, userId: actor.userId };
   return { ok: false, reason: actor.reason === 'unlinked' ? 'unlinked' : 'forbidden' };
 }
 
-/** May `user` change a setting of `channel`, given the project it is bound to? */
-export async function authorizeChannelChange(user: ChatUser, channel: SettingsChannel): Promise<SettingsChange> {
+/** May `user` change a setting of `channel`, given the project it is bound to? `userId`: the Kortix user they act as. */
+export async function authorizeChannelChange(
+  user: ChatUser,
+  channel: SettingsChannel,
+): Promise<SettingsChange<{ userId: string; projectId: string }>> {
   const selection = await currentChannelSelection(channel);
   if (!selection) return { ok: false, reason: 'no_binding' };
-  return authorizeChannelSettings(user, selection.projectId, channel);
+  // One settings row per channel: a workspace changes only its own row, never
+  // the row of another workspace that runs its own Slack app in this channel.
+  if (selection.foreignRow) return { ok: false, reason: 'other_workspace' };
+  const auth = await authorizeChannelSettings(user, selection.projectId, channel);
+  return auth.ok ? { ok: true, userId: auth.userId, projectId: selection.projectId } : auth;
 }
 
-/** Pin the channel agent. `null`, '' and `default` reset it to the project default. */
+/**
+ * Pin the channel agent. `null`, '' and `default` reset it to the project default. The person must
+ * be one who may run the agent, the question `PATCH channels/bindings/:id` asks. An agent they may
+ * not run answers as an undeclared one (`unknown_agent`): each surface says it in its own words, and
+ * the reply tells nothing about an agent IAM closes to them.
+ */
 export async function changeChannelAgent(
   user: ChatUser,
   channel: SettingsChannel,
@@ -71,6 +91,7 @@ export async function changeChannelAgent(
   if (!auth.ok) return auth;
   const name = requested?.trim() ?? '';
   const agent = name && name.toLowerCase() !== 'default' ? name : null;
+  if (agent !== null && !(await userMayLaunchProjectAgent(auth.projectId, auth.userId, agent))) return { ok: false, reason: 'unknown_agent' };
   const result = await setChannelAgent(channel, agent);
   if (!result.ok) return { ok: false, reason: result.reason };
   return { ok: true, agent };
@@ -108,7 +129,7 @@ export async function switchChannelProject(
     .where(
       and(
         eq(chatInstalls.platform, platform),
-        eq(chatInstalls.workspaceId, channel.teamId),
+        eq(chatInstalls.platformTeamId, channel.teamId),
         eq(chatInstalls.projectId, projectId),
       ),
     )
@@ -116,9 +137,9 @@ export async function switchChannelProject(
   if (!install) return { ok: false, reason: 'not_installed' };
   await db
     .insert(chatChannelBindings)
-    .values({ platform, workspaceId: channel.teamId, channelId: channel.channelId, projectId, pickerTs: null })
+    .values({ platform, platformTeamId: channel.teamId, channelId: channel.channelId, projectId, pickerTs: null })
     .onConflictDoUpdate({
-      target: [chatChannelBindings.platform, chatChannelBindings.workspaceId, chatChannelBindings.channelId],
+      target: [chatChannelBindings.platform, chatChannelBindings.platformTeamId, chatChannelBindings.channelId],
       set: { projectId, pickerTs: null },
     });
   return { ok: true };
@@ -126,10 +147,12 @@ export async function switchChannelProject(
 
 /**
  * Give a chat a settings row in `projectId`, for a platform whose admitted senders change settings
- * with no Kortix login (Telegram's allowed users). False: the platform has no install of this
- * workspace in the project. A row of this project stays as it is; a row another project left (a
- * bot reused across projects) is taken over with its agent and model cleared. `lookupName` runs
- * only for a row this call writes and a `name` that is null; it never throws.
+ * with no Kortix login (Telegram's and Discord's allowed users). 'not_installed': the platform has
+ * no install of this workspace in the project. A row of this project stays as it is. A row another
+ * project left (a Telegram bot reused across projects) is taken over with its agent and model
+ * cleared; with `keepsOtherProjects` (Discord, where `/connect` moves a channel) it stays, and the
+ * answer is 'held'. `lookupName` runs only for a row this call writes and a `name` that is null;
+ * it never throws.
  */
 // ponytail: a reconnect with another bot between the check and the write leaves at most one row on
 // the old bot id, which no read keys on. Upgrade: one INSERT … SELECT … WHERE EXISTS.
@@ -137,25 +160,34 @@ export async function ensureChatBinding(
   settings: SettingsChannel,
   projectId: string,
   label: { name: string | null; type: string | null; lookupName?: () => Promise<string | null> },
-): Promise<boolean> {
+  opts: { keepsOtherProjects?: boolean } = {},
+): Promise<'bound' | 'not_installed' | 'held'> {
   const platform = settings.platform ?? 'slack';
   const [install] = await db
     .select({ id: chatInstalls.installId })
     .from(chatInstalls)
-    .where(and(eq(chatInstalls.platform, platform), eq(chatInstalls.workspaceId, settings.teamId), eq(chatInstalls.projectId, projectId)))
+    .where(and(eq(chatInstalls.platform, platform), eq(chatInstalls.platformTeamId, settings.teamId), eq(chatInstalls.projectId, projectId)))
     .limit(1);
-  if (!install) return false;
-  const name =
-    label.name ?? (label.lookupName && (await currentChannelSelection(settings))?.projectId !== projectId ? await label.lookupName() : null);
+  if (!install) return 'not_installed';
+  const current = await currentChannelSelection(settings);
+  if (opts.keepsOtherProjects && current && current.projectId !== projectId) return 'held';
+  const name = label.name ?? (label.lookupName && current?.projectId !== projectId ? await label.lookupName() : null);
+  const values = { platform, platformTeamId: settings.teamId, channelId: settings.channelId, projectId, channelName: name, channelType: label.type };
+  const target = [chatChannelBindings.platform, chatChannelBindings.platformTeamId, chatChannelBindings.channelId];
+  if (opts.keepsOtherProjects) {
+    // A row another project wrote since the read stays; the read back says whose it is.
+    await db.insert(chatChannelBindings).values(values).onConflictDoNothing({ target });
+    return (await currentChannelSelection(settings))?.projectId === projectId ? 'bound' : 'held';
+  }
   await db
     .insert(chatChannelBindings)
-    .values({ platform, workspaceId: settings.teamId, channelId: settings.channelId, projectId, channelName: name, channelType: label.type })
+    .values(values)
     .onConflictDoUpdate({
-      target: [chatChannelBindings.platform, chatChannelBindings.workspaceId, chatChannelBindings.channelId],
+      target,
       set: { projectId, agentName: null, model: null, channelName: name, channelType: label.type },
       setWhere: sql`${chatChannelBindings.projectId} IS DISTINCT FROM ${projectId}`,
     });
-  return true;
+  return 'bound';
 }
 
 /** Remove the channel's binding. An unbound channel is already done. */
@@ -170,7 +202,7 @@ export async function unbindChannel(user: ChatUser, channel: SettingsChannel): P
     .where(
       and(
         eq(chatChannelBindings.platform, channel.platform ?? 'slack'),
-        eq(chatChannelBindings.workspaceId, channel.teamId),
+        eq(chatChannelBindings.platformTeamId, channel.teamId),
         eq(chatChannelBindings.channelId, channel.channelId),
       ),
     );

@@ -18,7 +18,7 @@ import { GithubLogoIcon as Github } from '@phosphor-icons/react';
 
 /**
  * "Add a GitHub account" — the ONE dialog for linking a GitHub personal
- * account or organization to a Kortix account. The account Git tab and `/new`
+ * account or organization to a Kortix account. The account Git tab and `/workspaces/new`
  * both open it, so the two surfaces can never drift into two different
  * stories about how a connection is made.
  *
@@ -112,8 +112,7 @@ export function AddGitHubAccountDialog({
             </span>
             <Button
               type="button"
-              variant="transparent"
-              size="sm"
+              variant="ghost"
               className="h-auto p-0"
               onClick={handleLinkExisting}
             >
@@ -122,7 +121,7 @@ export function AddGitHubAccountDialog({
           </div>
         </ModalBody>
         <ModalFooter className="pb-5">
-          <Button type="button" variant="outline-ghost" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             {tI18nComplete.raw('text19766ed6ccb2')}
           </Button>
         </ModalFooter>

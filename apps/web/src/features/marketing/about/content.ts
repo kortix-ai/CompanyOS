@@ -21,8 +21,8 @@
  *    **ChatGPT Work** (two words). There is no "Claude Work" and no
  *    "ChatGPT Cowork". Claim nothing about their limits or concurrency.
  *  - Never name a licence — "open source" and stop. Never claim a certification.
- *  - NEVER claim blanket "microVM isolation": true for Platinum, not for
- *    Daytona, the legacy fallback. Write "its own isolated machine".
+ *  - NEVER claim blanket "microVM isolation" (claims.md, Isolation and
+ *    network). Write "its own isolated machine".
  *  - NEVER write that a secret is "never visible to the model". A granted
  *    runtime secret is a real env value in the session. CONNECTOR credentials
  *    are the ones brokered server-side that never enter the machine.
@@ -43,9 +43,9 @@ export const hero = {
   ctaPrimary: 'We are hiring',
   ctaPrimaryHref: '/careers',
   ctaSecondary: 'Read the code',
-  ctaSecondaryHref: 'https://github.com/kortix-ai/suna',
+  ctaSecondaryHref: 'https://github.com/kortix-ai/CompanyOS',
   imageAlt: 'The Kortix team',
-  starsCaption: 'stars on kortix-ai/suna',
+  starsCaption: 'stars on kortix-ai/CompanyOS',
 } as const;
 
 /**
@@ -133,11 +133,11 @@ export const future = {
    is the hiring call instead of the old thesis line. */
 export const closing = {
   title: 'Help us build it.',
-  titleMuted: 'We are hiring in Belgrade and San Francisco.',
+  titleMuted: 'We are hiring in Belgrade and the US.',
   ctaPrimary: 'See open positions',
   ctaPrimaryHref: '/careers',
   ctaSecondary: 'Read the code',
-  ctaSecondaryHref: 'https://github.com/kortix-ai/suna',
+  ctaSecondaryHref: 'https://github.com/kortix-ai/CompanyOS',
 } as const;
 
 export function getLocalizedAboutContent(tI18nComplete: UiTranslator) {

@@ -296,7 +296,7 @@ export function SessionTerminalPanel({
         title={tI18nHardcoded.raw('i18nComplete.text5c1fff90cce6')}
         description={tI18nHardcoded.raw('i18nComplete.texta06dbdcd0f3d')}
         action={
-          <Button variant="outline" size="sm" onClick={retryAfterFailure}>
+          <Button variant="outline" onClick={retryAfterFailure}>
             {tI18nHardcoded.raw('i18nComplete.text942087cc2d41')}
           </Button>
         }
@@ -306,8 +306,8 @@ export function SessionTerminalPanel({
   } else if (panelState === 'empty') {
     content = (
       <div className="flex h-full w-full flex-col items-center justify-center gap-3">
-        <Terminal className="text-muted-foreground/30 size-8" />
-        <Button variant="outline" size="sm" onClick={ensurePty} className="gap-1.5">
+        <Terminal className="text-muted-foreground size-8" />
+        <Button variant="outline" onClick={ensurePty} className="gap-1.5">
           <Plus className="size-3.5" />
           {tI18nHardcoded.raw('autoFeaturesSessionSessionTerminalPanelJsxTextNewTerminaleeb6bbb9')}
         </Button>

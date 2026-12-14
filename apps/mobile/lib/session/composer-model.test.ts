@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { isModelUnavailable, sessionModelRef, selectComposerModel } from './composer-model';
+import { agentRunsProgram, isModelUnavailable, sessionModelRef, selectComposerModel } from './composer-model';
 
 describe('composer model pick', () => {
   test('picking the default clears the pick; any other model pins it', () => {
@@ -9,7 +9,7 @@ describe('composer model pick', () => {
     expect(selectComposerModel('kortix/gpt-5', null)).toBe('kortix/gpt-5');
   });
 
-  test('opencode_model: the bare gateway wire id', () => {
+  test('model: the bare gateway wire id', () => {
     expect(sessionModelRef({ providerID: 'kortix', modelID: 'anthropic/claude-sonnet-5' })).toBe('anthropic/claude-sonnet-5');
     expect(sessionModelRef({ providerID: 'kortix', modelID: 'kimi-k3' })).toBe('kimi-k3');
   });
@@ -18,6 +18,14 @@ describe('composer model pick', () => {
 describe('model availability (KRTX-251)', () => {
   test('the catalog loaded and offers no model: unavailable', () => {
     expect(isModelUnavailable({ loading: false, modelCount: 0 })).toBe(true);
+  });
+
+  test('a program agent is never blocked: it runs its command, not a model', () => {
+    expect(isModelUnavailable({ loading: false, modelCount: 0, programAgent: true })).toBe(false);
+    const config = { agents: [{ name: 'runner', run: 'echo program-ran' }, { name: 'writer' }] };
+    expect(agentRunsProgram(config, 'runner')).toBe(true);
+    expect(agentRunsProgram(config, 'writer')).toBe(false);
+    expect(agentRunsProgram(config, null)).toBe(false);
   });
 
   test('the catalog is still loading: not unavailable, the send is not blocked', () => {

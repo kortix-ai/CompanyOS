@@ -18,6 +18,7 @@ import {
   describeBase,
   describeSource,
   describeState,
+  templateHeaderLabels,
 } from './sandbox-tab';
 
 /**
@@ -100,7 +101,7 @@ describe('sandbox template provider coverage presentation', () => {
     });
   });
 
-  test('shows Platinum readiness only: a deprecated provider is never offered', () => {
+  test('shows Platinum readiness only: Daytona coverage from an older API is never offered', () => {
     const html = renderProviderPresentation({
       coverage: [
         coverageEntry({ provider: 'daytona', status: 'ready' }),
@@ -184,7 +185,6 @@ describe('SandboxTabView', () => {
         }}
       />,
     );
-    expect(out).toContain('Свака сесија почиње у');
     expect(out).toContain('Још нема шаблона.');
     expect(out).not.toContain('Every session starts');
   });
@@ -227,7 +227,7 @@ describe('SandboxTabView', () => {
     // Pinned to the live lead sentence, not a stale one — a `not.toContain` on
     // copy the component no longer renders passes for the wrong reason and can
     // never fail again. Assert the positive case too so the pairing is real.
-    const lead = 'Every session starts from a sandbox template';
+    const lead = 'Add one below or declare it as';
     expect(renderToStaticMarkup(<SandboxTabView isEmpty={false} />)).toContain(lead);
     expect(renderToStaticMarkup(<SandboxTabView isLoading />)).not.toContain(lead);
   });
@@ -419,5 +419,44 @@ describe('template card readability', () => {
     // Overflow is contained to the cell and recoverable via the native title.
     expect(out).toContain('truncate');
     expect(out).toContain('title="a/very/long/image:tag"');
+  });
+});
+
+/** Visible text only: tags and attribute values (aria-label) removed. */
+const visibleText = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+
+describe('one status vocabulary on the sandbox page', () => {
+  test('the session runtime chip reads "Ready": the provider is in its tooltip, not on the chip', () => {
+    const html = renderProviderPresentation({
+      coverage: [coverageEntry({ provider: 'platinum', status: 'ready' })],
+    });
+    const text = visibleText(html);
+    expect(text).toContain('Ready');
+    expect(text).not.toMatch(/platinum/i);
+    // Sentence case, the StatusBadge chip — not the uppercase mono Badge.
+    expect(html).toContain('data-slot="status-badge"');
+    expect(html).not.toContain('uppercase');
+    // Screen readers still hear which provider is ready.
+    expect(html).toContain('aria-label="Platinum: Ready"');
+  });
+
+  test('the header names a template once when its slug is its name', () => {
+    expect(templateHeaderLabels({ name: 'Default', slug: 'default', is_default: true }, 1)).toEqual({
+      showSlug: false,
+      showDefaultBadge: false,
+    });
+    expect(templateHeaderLabels({ name: 'Data Science', slug: 'data-science', is_default: false }, 2))
+      .toMatchObject({ showSlug: false });
+  });
+
+  test('the header shows the slug when it differs, and Default only beside another template', () => {
+    expect(templateHeaderLabels({ name: 'Default sandbox', slug: 'default', is_default: true }, 2)).toEqual({
+      showSlug: true,
+      showDefaultBadge: true,
+    });
+    expect(templateHeaderLabels({ name: 'GPU', slug: 'ml-gpu', is_default: false }, 2)).toEqual({
+      showSlug: true,
+      showDefaultBadge: false,
+    });
   });
 });

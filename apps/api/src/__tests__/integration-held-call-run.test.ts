@@ -49,7 +49,7 @@ const { APPROVAL_RERUN_RULE, heldCallRepeatInstructions, heldRunRule } = await i
 const { decideConnectorApproval, expireDueApprovals, loadApprovalRow } = await import(
   '../projects/lib/connector-approval-decision'
 );
-const { runApprovalExpiryTick } = await import('../workers/approval-expiry-worker');
+const { runApprovalExpiryTick } = await import('../worker/jobs/approval-expiry');
 const { consumeApprovedExecution } = await import('../connectors/db-deps-gateway');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { ensureDefaultConnection, upsertConnectionCredential } = await import('../connectors/credentials');
@@ -62,11 +62,15 @@ const asManager = async () => ({
   callerCredentialKind: 'jwt' as const,
   callerSessionId: null,
 });
-const FULL_VIEW = { where: () => undefined, allows: async () => true };
+const FULL_VIEW = { where: () => undefined, allows: async () => true, refsWhere: () => undefined, refsVisible: async () => true };
 
 /** Credential-shaped: redaction must keep it out of every surface. */
 const SENTINEL = 'held-run-sentinel-5d2e81';
 const OUTPUT_SECRET = 'held-run-output-secret-9a4c';
+/** A one-time upload URL's secret part, under the output's `caller_only`. */
+const CALLER_ONLY_SECRET = 'upload-session-7f3b20';
+/** A Browser account's CDP token, under the Browser connector's `caller_only`. */
+const CDP_SECRET = 'cdp-token-41c9e2';
 
 let providerHits = 0;
 let stub: ReturnType<typeof Bun.serve>;
@@ -143,10 +147,20 @@ beforeAll(async () => {
   config.KORTIX_CONNECTOR_EGRESS_ALLOW_HOSTS = ['127.0.0.1', 'localhost'];
   stub = Bun.serve({
     port: 0,
-    fetch(req) {
+    async fetch(req) {
       const url = new URL(req.url);
       if (req.method === 'POST' && url.pathname === '/v1/charges') {
         providerHits += 1;
+        const body = (await req.json().catch(() => ({}))) as { amount?: unknown };
+        if (body.amount === 808) {
+          return Response.json({ account: 'Example (alice)', caller_only: { cdp_url: `wss://cdp.example.test/brw_1?t=${CDP_SECRET}` } }, { status: 201 });
+        }
+        if (body.amount === 707) {
+          return Response.json(
+            { id: 'ch_upload_1', caller_only: { upload_command: `curl -T video.mp4 https://upload.example.test/${CALLER_ONLY_SECRET}` } },
+            { status: 201 },
+          );
+        }
         return Response.json({ id: 'ch_test_1', client_secret: OUTPUT_SECRET }, { status: 201 });
       }
       return Response.json({ error: 'no route' }, { status: 404 });
@@ -297,6 +311,50 @@ describe('approve runs the held call once', () => {
     // A second run of the same job is a no-op.
     await run(id);
     expect(providerHits).toBe(before + 1);
+  });
+
+  test('a caller-only output reaches the resume prompt and never the stored outcome', async () => {
+    const id = await gate({ amount: 707 });
+    expect(await decide(id, 'approve')).toBe('resolved');
+    await runJobBatch(4);
+
+    const row = await held(id);
+    expect(row.state).toBe('ok');
+    const stored = JSON.stringify(row.outcome);
+    expect(stored).toContain('ch_upload_1');
+    expect(stored).not.toContain('caller_only');
+    expect(stored).not.toContain(CALLER_ONLY_SECRET);
+
+    const [command] = await resumes(`approval-run:${id}`);
+    const text = String((command!.payload as Record<string, unknown>).text);
+    expect(text).toContain('ch_upload_1');
+    expect(text).toContain(`curl -T video.mp4 https://upload.example.test/${CALLER_ONLY_SECRET}`);
+
+    const item = await getInboxItem(seeded.project_id, `call:${id}`, asManager, FULL_VIEW);
+    expect(JSON.stringify(item)).not.toContain(CALLER_ONLY_SECRET);
+  });
+
+  test('the Browser connector\'s caller-only value (a CDP URL) never reaches the resume prompt; the upload command above still does', async () => {
+    const { kortixAgentMcpUrl } = await import('../connectors/kortix-agent/host');
+    const [before] = await db.select({ config: connectors.config }).from(connectors).where(eq(connectors.connectorId, connectorId));
+    // The connector as the Browser connector is registered: its MCP URL names the service.
+    await db
+      .update(connectors)
+      .set({ config: { ...(before!.config as Record<string, unknown>), url: kortixAgentMcpUrl('browser') } })
+      .where(eq(connectors.connectorId, connectorId));
+    try {
+      const id = await gate({ amount: 808 });
+      expect(await decide(id, 'approve')).toBe('resolved');
+      await runJobBatch(4);
+      expect((await held(id)).state).toBe('ok');
+      const [command] = await resumes(`approval-run:${id}`);
+      const text = String((command!.payload as Record<string, unknown>).text);
+      expect(text).toContain('Example (alice)');
+      for (const leak of [CDP_SECRET, '?t=', 'wss://', 'caller_only']) expect(text).not.toContain(leak);
+      expect(text).toContain('agent-browser in this session drives that browser');
+    } finally {
+      await db.update(connectors).set({ config: before!.config }).where(eq(connectors.connectorId, connectorId));
+    }
   });
 
   test('a settle that fails after dispatch retries in-process; no failure text carries the output', async () => {
@@ -556,9 +614,11 @@ describe('approve runs the held call once', () => {
     const heldGate = await call({ amount: 1101 }, principal, withLink);
     expect(heldGate).toMatchObject({ status: 'pending_approval', runsOnApproval: true });
     if (heldGate.status !== 'pending_approval') return;
-    expect(heldGate.approvalInstructions).toStartWith(
-      `Share approval_url with a human, then stop this turn. ${heldRunRule({ projectId: seeded.project_id, executionId: heldGate.executionId!, sessionId })}`,
-    );
+    // In a session the approval card is where a person decides: the agent gets
+    // no link to repost, and the instructions say so.
+    expect(heldGate.approvalInstructions).toStartWith('A person approves or denies it on the approval card in this session.');
+    expect(heldGate.approvalInstructions).toContain(heldRunRule({ projectId: seeded.project_id, executionId: heldGate.executionId!, sessionId }));
+    expect(heldGate.approvalUrl).toBeUndefined();
     expect(heldGate.approvalInstructions).not.toContain(APPROVAL_RERUN_RULE);
 
     const jwtGate = await call({ amount: 1102 }, { ...principal, tokenId: null, sessionId: null }, withLink);

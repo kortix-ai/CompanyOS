@@ -100,7 +100,6 @@ export const MEGA_MENUS: MegaMenu[] = [
         title: 'Get Kortix',
         links: [
           { label: 'Download', href: '/download' },
-          { label: 'Marketplace', href: '/marketplace' },
         ],
       },
       {
@@ -127,7 +126,7 @@ type MegaMenuPanelProps = {
   stars?: string | null;
 };
 
-const REPO = 'kortix-ai/suna';
+const REPO = 'kortix-ai/CompanyOS';
 const REPO_URL = `https://github.com/${REPO}`;
 
 /**
@@ -142,7 +141,7 @@ function OpenSourceCard({ stars, onNavigate }: { stars?: string | null; onNaviga
       target="_blank"
       rel="noopener noreferrer"
       onClick={onNavigate}
-      className="group/repo bg-foreground text-background outline-ring flex flex-col justify-between gap-8 rounded-lg p-5 focus-visible:outline-2 focus-visible:outline-offset-2"
+      className="group/repo bg-foreground text-background outline-ring flex flex-col justify-between gap-8 rounded-xl p-5 focus-visible:outline-2 focus-visible:outline-offset-2"
     >
       <Github className="size-8 shrink-0" />
       <span className="flex flex-col">
@@ -200,7 +199,7 @@ export function MegaMenuPanel({ menu, open, ref, onNavigate, onKeyDown, stars }:
                     href={link.href}
                     onClick={onNavigate}
                     {...(link.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-                    className="text-foreground hover:text-ring outline-ring flex w-full items-center gap-1.5 rounded-sm py-1.5 text-base transition-colors duration-moderate focus-visible:outline-2"
+                    className="text-foreground hover:text-ring outline-ring flex w-full items-center gap-1.5 rounded-md py-1.5 text-base transition-colors duration-moderate focus-visible:outline-2"
                   >
                     {link.label}
                     {link.external && <ArrowUpRightIcon className="size-3.5" />}

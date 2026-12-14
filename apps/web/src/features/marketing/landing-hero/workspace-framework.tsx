@@ -80,8 +80,11 @@ const STEP_MS = 7500;
  * step, then `kortix ship` prints. One Arcadia project throughout. Nothing plays or advances until 60% of the player is in view.
  * Pause, or opening a file in the framework view, holds the step. Reduced
  * motion: no auto-advance, no timeline, every scene in its final state.
+ *
+ * `mode` pins the player to one mode (0 Workspace, 1 Framework): it opens there
+ * and loops that mode's steps. A talk slide uses it; the homepage plays both.
  */
-export function WorkspaceFramework() {
+export function WorkspaceFramework({ mode: pinned }: { mode?: number } = {}) {
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
   const { MODES } = localizeUiCatalog(
     { MODES: sourceMODES },
@@ -91,7 +94,7 @@ export function WorkspaceFramework() {
 
   const stepAt = (index: number) => MODES[ORDER[index].mode].steps[ORDER[index].step];
 
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(() => (pinned === undefined ? 0 : firstOf(pinned)));
   // A layer remounts each time it becomes the shown one, so its scene starts over.
   const [entries, setEntries] = useState<Record<Layer, number>>({ session: 0, framework: 0 });
   const [paused, setPaused] = useState(false);
@@ -124,13 +127,24 @@ export function WorkspaceFramework() {
   useEffect(() => {
     const el = bar.current;
     if (!el || reduced) return;
-    const fill = el.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], {
-      duration: STEP_MS,
-      easing: 'linear',
-      fill: 'forwards',
-    });
+    let fill: Animation;
+    try {
+      fill = el.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], {
+        duration: STEP_MS,
+        easing: 'linear',
+        fill: 'forwards',
+      });
+    } catch (error) {
+      // A patched or synthetic DOM can throw here (`TypeError: Illegal
+      // invocation`, KRTX-4513), and one throw out of this mount effect
+      // blanked the whole home page into the error boundary. The timeline is
+      // an enhancement: degrade to no auto-advance; the walkthrough stays usable.
+      console.warn('[marketing] hero timeline unavailable; auto-advance disabled', error);
+      return;
+    }
     fill.pause();
-    fill.onfinish = () => go((index + 1) % TOTAL);
+    const next = (index + 1) % TOTAL;
+    fill.onfinish = () => go(pinned === undefined || ORDER[next].mode === pinned ? next : firstOf(pinned));
     timer.current = fill;
     return () => fill.cancel();
     // `go` reads `current`, which `index` already pins.
@@ -151,7 +165,7 @@ export function WorkspaceFramework() {
       <div
         role="group"
         aria-label={tMarketing('textdcc839a4015c')}
-        className="bg-muted flex items-center rounded-md p-0.5"
+        className="bg-muted flex items-center rounded-lg p-0.5"
       >
         {MODES.map((m, i) => (
           <button
@@ -159,7 +173,7 @@ export function WorkspaceFramework() {
             type="button"
             aria-pressed={mode === i}
             onClick={() => go(firstOf(i))}
-            className="text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground outline-ring duration-moderate flex h-7 items-center rounded-sm px-3 text-xs font-medium transition-colors focus-visible:outline-2"
+            className="text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground outline-ring duration-moderate flex h-7 items-center rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-2"
           >
             {m.label}
           </button>
@@ -168,7 +182,7 @@ export function WorkspaceFramework() {
 
       <div
         ref={root}
-        className="bg-background/20 ring-border w-full rounded-2xl p-1.5 ring-1 sm:p-2"
+        className="bg-background/20 ring-border w-full rounded-3xl p-1.5 ring-1 sm:p-2"
         role="region"
         aria-roledescription="walkthrough"
         aria-label={tMarketing('text94a8aad616b5', {
@@ -176,7 +190,7 @@ export function WorkspaceFramework() {
           step: current.label,
         })}
       >
-        <div className="bg-background overflow-hidden rounded-xl border">
+        <div className="bg-background overflow-hidden rounded-2xl border">
           {/* The stage: every layer stays mounted, the shown one fades in. */}
           <div className="relative w-full" style={{ aspectRatio: `${W} / ${H}` }}>
             {LAYERS.map((layer) => {

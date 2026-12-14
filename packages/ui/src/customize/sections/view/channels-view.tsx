@@ -11,7 +11,7 @@ import { useLocalizedUiCatalog } from '../../../i18n/ui-catalog/use-localized-ui
  *
  * This exports `ChannelsSection`: the channels CONTENT and nothing else — no
  * heading, no column, no scroll container. Its one mount is the Channels scope
- * of `/projects/<id>/connectors` (`connectors-page.tsx`), which owns the
+ * of `/workspaces/<id>/connectors` (`connectors-page.tsx`), which owns the
  * `CapabilityPageShell` around it.
  *
  * Channels was briefly its own top-level Customize tab and rendered its own
@@ -20,8 +20,8 @@ import { useLocalizedUiCatalog } from '../../../i18n/ui-catalog/use-localized-ui
  * same job as a person wiring up any other outside tool, and asking them to
  * know that one lives under "Channels" and the other under "Connectors" is
  * asking them to know our table layout. The two are still different backend
- * resources — `/projects/{id}/channels/*` (inbound: installations, chat
- * identity, per-channel bindings) versus `/projects/{id}/connectors/*`
+ * resources — `/workspaces/{id}/channels/*` (inbound: installations, chat
+ * identity, per-channel bindings) versus `/workspaces/{id}/connectors/*`
  * (outbound: tool and OAuth access) — and nothing here merges them. Only the
  * navigation merged.
  *
@@ -75,7 +75,7 @@ import { useLocalizedUiCatalog } from '../../../i18n/ui-catalog/use-localized-ui
 import { Badge } from '../../../primitives/badge';
 import { Button } from '../../../primitives/button';
 import { Field, FieldDescription, FieldGroup, FieldTitle } from '../../../primitives/field';
-import { InfoBanner } from '../../../primitives/info-banner';
+import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertMedia as BannerAlertMedia } from '../../../primitives/alert';
 import {
   InputGroupSearch,
   InputGroupSearchClear,
@@ -99,7 +99,7 @@ import {
   SelectValue,
 } from '../../../primitives/select';
 import { Skeleton } from '../../../primitives/skeleton';
-import { Tabs, TabsListCompact, TabsTriggerCompact } from '../../../primitives/tabs';
+import { Tabs, TabsList, TabsTrigger } from '../../../primitives/tabs';
 import Loading from '../../../primitives/loading';
 import { errorToast, infoToast, successToast, warningToast } from '../../../primitives/toast';
 import { ModelSelector } from '../../../session/models/model-selector';
@@ -110,9 +110,11 @@ import {
 } from '../component/channel-row';
 import { TeamsChannelMock, TeamsConnectCard } from '../component/teams-connect-card';
 import { TelegramChannelRow } from '../component/telegram-channel-row';
+import { DiscordChannelRow } from '../component/discord-channel-row';
 import { SlackChannelMock, SlackConnectCard } from '../component/slack-connect-card';
 import { ChannelHeroLayoutProvider } from '../component/channel-hero-frame';
 import { EmailHero } from '../../connectors/detail/email-inboxes';
+import { PhoneHero } from '../../connectors/detail/phone-numbers';
 import { ChannelBrandMark } from '../../../session/turn/channel-brand';
 import {
   type ChannelModelKey,
@@ -160,6 +162,12 @@ import {
 import { UiLink as Link, useUiPathname, useUiRouter, useUiSearchParams } from '../../../providers/ui-provider';
 import { useEffect, useMemo, useState } from 'react';
 import { useTunnelConnections } from '@kortix/sdk/react';
+import {
+  platformFailure,
+  useChannelDeliveryHealth,
+  useChannelFailure,
+  type ChannelDeliveryHealth,
+} from '../../../internal/hooks/channels/use-channel-delivery-health';
 import { ComputerHero } from '../../connectors/detail/computer-app-page';
 import { FeatureGateScreen } from '../../shared/feature-gate-screen';
 import {
@@ -188,7 +196,10 @@ export function ChannelsSection({ projectId, platform }: { projectId: string; pl
   // no surface, and its inboxes are never read (EmailHero is not mounted).
   const emailFlag = useFeatureFlag(projectId, 'email_channel');
   const emailEnabled = emailFlag.enabled;
-  const loading = loadingInstall || loadingMode || emailFlag.isLoading;
+  // Phone numbers (Telnyx) are experimental behind `phone_channel`, like email.
+  const phoneFlag = useFeatureFlag(projectId, 'phone_channel');
+  const phoneEnabled = phoneFlag.enabled;
+  const loading = loadingInstall || loadingMode || emailFlag.isLoading || phoneFlag.isLoading;
   const tPages = useTranslations('connectorPages');
   const oauthInstallUrl = mode?.oauth_available ? mode.install_url : null;
   const canWrite =
@@ -206,9 +217,14 @@ export function ChannelsSection({ projectId, platform }: { projectId: string; pl
 
   // Every channel draws as a hero, connected or not: its own page shows one
   // platform, the Channels tab every platform, one under the other.
+  // A failing channel comes first: its alert links here, and the reason must be in view.
+  const health = useChannelDeliveryHealth(projectId).data;
   const platforms: ChannelPlatform[] = platform
     ? [platform]
-    : CHANNEL_PLATFORM_IDS.filter((pf) => pf !== 'email' || emailEnabled);
+    : failingFirst(
+        CHANNEL_PLATFORM_IDS.filter((pf) => (pf !== 'email' || emailEnabled) && (pf !== 'phone' || phoneEnabled)),
+        health,
+      );
   // The Kortix tab also holds the computer, where this deployment can pair one
   // (the machine list answers 503 where computers are off).
   const computersEnabled = useTunnelConnections({ refetchInterval: false }).isSuccess;
@@ -250,8 +266,21 @@ export function ChannelsSection({ projectId, platform }: { projectId: string; pl
       case 'email':
         // Each inbox is an account on `kortix_email`: the hero counts them, Manage lists them.
         return <EmailHero projectId={projectId} canWrite={canWrite} />;
+      case 'phone':
+        // Each number is an account on `kortix_phone`: the hero counts them, Manage lists them.
+        return <PhoneHero projectId={projectId} canWrite={canWrite} />;
       case 'telegram':
         return <TelegramChannelRow projectId={projectId} canWrite={canWrite} />;
+      case 'discord': {
+        const count = channelCounts.get('discord') ?? 0;
+        return (
+          <DiscordChannelRow
+            projectId={projectId}
+            canWrite={canWrite}
+            channelsAction={count > 0 ? <ChannelsButton count={count} onOpen={() => openChannels('discord')} /> : null}
+          />
+        );
+      }
       default: {
         // A new channel id fails here until it has a hero.
         const _exhaustive: never = pf;
@@ -271,6 +300,17 @@ export function ChannelsSection({ projectId, platform }: { projectId: string; pl
     );
   }
 
+  // The Phone page with the flag off: the standard flag-off screen, with its enable action.
+  if (platform === 'phone' && !phoneFlag.isLoading && !phoneEnabled) {
+    return (
+      <FeatureGateScreen
+        featureKey="phone_channel"
+        featureName={tPages('phoneGateName')}
+        description={tPages('phoneGateDescription')}
+      />
+    );
+  }
+
   return (
     /* Full width of the Connectors shell: the heroes are split cards whose
        chat preview needs the room. No heading and no scroll container here;
@@ -278,7 +318,7 @@ export function ChannelsSection({ projectId, platform }: { projectId: string; pl
     <ChannelHeroLayoutProvider>
       <div className="w-full space-y-6">
         {loading
-          ? platforms.map((pf) => <Skeleton key={pf} className="h-72 w-full rounded-lg" />)
+          ? platforms.map((pf) => <Skeleton key={pf} className="h-72 w-full rounded-xl" />)
           : platforms.map((pf) => (
               <div key={pf} className="space-y-4">
                 {hero(pf)}
@@ -315,6 +355,7 @@ function SlackChannelRow({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tPages = useTranslations('connectorPages');
   const disconnect = useDisconnectSlack();
+  const failure = useChannelFailure(projectId, 'slack');
 
   return (
     <ChannelRow
@@ -322,6 +363,7 @@ function SlackChannelRow({
       name="Slack"
       connected
       detail={installation.workspaceName ?? installation.workspaceId}
+      failure={failure}
       pitch={tI18nComplete.raw('text9bd1c37ed121')}
       hero={{
         title: tI18nComplete.raw('text89e9e20668f3'),
@@ -354,7 +396,7 @@ function SlackChannelRow({
 function ChannelsButton({ count, onOpen }: { count: number; onOpen: () => void }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   return (
-    <Button size="sm" variant="secondary" className="gap-1" onClick={onOpen}>
+    <Button variant="secondary" className="gap-1" onClick={onOpen}>
       {tI18nComplete('text5dae52a3f448', { count })}
       <CaretRightIcon className="size-3.5 shrink-0" />
     </Button>
@@ -374,11 +416,11 @@ function SlackFollowUp({ projectId }: { projectId: string }) {
   const bindings = (bindingsQuery.data?.bindings ?? []).filter((b) => b.platform === 'slack');
 
   return bindings.length === 0 && !bindingsQuery.isLoading ? (
-    <InfoBanner tone="neutral" icon={AtIcon} title={tI18nComplete.raw('textd63af8edd3d6')}>
+    <BannerAlert variant="default" ><BannerAlertMedia><AtIcon /></BannerAlertMedia><BannerAlertTitle>{tI18nComplete.raw('textd63af8edd3d6')}</BannerAlertTitle><BannerAlertDescription>
       {tI18nComplete.raw('text1fd9ae1607aa')}{' '}
       <span className="text-foreground font-medium">{tI18nComplete.raw('text476b90bdc143')}</span>{' '}
       {tI18nComplete.raw('textb81b729b4538')}
-    </InfoBanner>
+    </BannerAlertDescription></BannerAlert>
   ) : null;
 }
 
@@ -442,7 +484,7 @@ function ChannelBindingsDialog({
   const needle = query.trim().toLowerCase();
   const visible = needle
     ? inTab.filter(({ binding, name, scope }) =>
-        [name, scope, binding.agentName ?? '', binding.opencodeModel ?? '']
+        [name, scope, binding.agentName ?? '', binding.model ?? '']
           .join(' ')
           .toLowerCase()
           .includes(needle),
@@ -479,14 +521,14 @@ function ChannelBindingsDialog({
                   setQuery('');
                 }}
               >
-                <TabsListCompact>
+                <TabsList type="secondary" size="sm" className="justify-start">
                   {tabs.map((t) => (
-                    <TabsTriggerCompact key={t.platform} value={t.platform} className="gap-1.5">
+                    <TabsTrigger key={t.platform} value={t.platform} className="gap-1.5 text-xs">
                       {isChannelPlatform(t.platform) ? CHANNELS[t.platform].label : t.platform}
                       <span className="text-muted-foreground tabular-nums">{t.count}</span>
-                    </TabsTriggerCompact>
+                    </TabsTrigger>
                   ))}
-                </TabsListCompact>
+                </TabsList>
               </Tabs>
             ) : null}
             {inTab.length >= BINDING_SEARCH_MIN ? (
@@ -498,15 +540,14 @@ function ChannelBindingsDialog({
                   placeholder={tI18nComplete.raw('text49c266baaaa7')}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  size="sm"
                 />
                 <InputGroupSearchClear onClick={() => setQuery('')} />
               </InputGroupSearch>
             ) : null}
             {bindingsQuery.isLoading ? (
               <div className="space-y-2">
-                <Skeleton className="h-12 rounded-md" />
-                <Skeleton className="h-12 rounded-md" />
+                <Skeleton className="h-12 rounded-lg" />
+                <Skeleton className="h-12 rounded-lg" />
               </div>
             ) : visible.length === 0 ? (
               <p className="text-muted-foreground px-3 py-6 text-center text-xs">
@@ -535,7 +576,7 @@ function ChannelBindingsDialog({
             )}
           </ModalBody>
           <ModalFooter className="pt-2 pb-5">
-            <Button type="button" variant="outline-ghost" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               {tI18nComplete.raw('text11a6767d5674')}
             </Button>
           </ModalFooter>
@@ -554,10 +595,10 @@ function BindingOverrides({
   policies: Array<{ value: ChannelBinding['conversationPolicy']; label: string }>;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const modelUnavailable = binding.opencodeModel !== null && binding.effectiveModel.source !== 'explicit';
+  const modelUnavailable = binding.model !== null && binding.effectiveModel.source !== 'explicit';
   const overrides = [
     binding.agentName,
-    binding.opencodeModel ? stripGatewayNamespace(binding.opencodeModel) : null,
+    binding.model ? stripGatewayNamespace(binding.model) : null,
     binding.conversationPolicy === 'project_open'
       ? null
       : (policies.find((p) => p.value === binding.conversationPolicy)?.label ?? binding.conversationPolicy),
@@ -583,7 +624,7 @@ const BINDING_SEARCH_MIN = 7;
 
 const CONVERSATION_POLICIES: Array<{ value: ChannelBinding['conversationPolicy']; label: string }> =
   [
-    { value: 'project_open', label: 'Project members can join' },
+    { value: 'project_open', label: 'Workspace members can join' },
     { value: 'owner_only', label: 'Owner only' },
     { value: 'owner_approval', label: 'Owner approval' },
   ];
@@ -600,7 +641,7 @@ function policyDescription(
 
 /** Label for the synthetic agent-picker entry meaning "inherit the project's default agent". */
 function agentDefaultLabel(projectDefaultAgent: string | null): string {
-  return projectDefaultAgent ? `Project default (${projectDefaultAgent})` : 'Project default';
+  return projectDefaultAgent ? `Project default (${projectDefaultAgent})` : 'Workspace default';
 }
 
 /** Bare model id → the compact form callers below already assume (`kortix/x` → `x`). */
@@ -615,14 +656,14 @@ function stripGatewayNamespace(model: string): string {
  * `effectiveModel.source` surfaces as something other than `'explicit'`.
  */
 function describeEffectiveModel(binding: ChannelBinding): string {
-  if (binding.opencodeModel) {
-    const label = stripGatewayNamespace(binding.opencodeModel);
+  if (binding.model) {
+    const label = stripGatewayNamespace(binding.model);
     return binding.effectiveModel.source === 'explicit'
       ? label
       : `${label} (unavailable — using default)`;
   }
   const resolved = binding.effectiveModel.model;
-  return resolved ? `Project default (${stripGatewayNamespace(resolved)})` : 'Project default';
+  return resolved ? `Project default (${stripGatewayNamespace(resolved)})` : 'Workspace default';
 }
 
 function BindingBrandMark({ platform }: { platform: string }) {
@@ -694,8 +735,8 @@ function ChannelSettingsModalContent({
     () => flattenModels(providers, { providerMode: modelProviderMode(providers) }),
     [providers],
   );
-  const boundModel: ChannelModelKey = binding.opencodeModel
-    ? modelRefToKey(binding.opencodeModel)
+  const boundModel: ChannelModelKey = binding.model
+    ? modelRefToKey(binding.model)
     : null;
 
   const [agentDraft, setAgentDraft] = useState<string | null | undefined>(undefined);
@@ -739,7 +780,7 @@ function ChannelSettingsModalContent({
         {/* The header and footer take 153px: the whole form fits from 720px tall,
             and the footer stays on screen at the 720 × 480 desktop minimum. */}
         <ModalBody className="max-h-[calc(100dvh-15rem)] space-y-5 overflow-y-auto pt-4">
-          <div className="bg-popover flex min-w-0 items-center gap-3 rounded-md border px-3 py-2.5">
+          <div className="bg-popover flex min-w-0 items-center gap-3 rounded-lg border px-3 py-2.5">
             <BindingBrandMark platform={binding.platform} />
             <div className="min-w-0">
               <p className="truncate text-sm font-medium" title={binding.channelId}>
@@ -781,41 +822,45 @@ function ChannelSettingsModalContent({
                 {/* What the unset or refused pin runs instead, when it is known. */}
                 {modelDraft === undefined &&
                 binding.effectiveModel.source !== 'explicit' &&
-                (binding.opencodeModel || binding.effectiveModel.model)
+                (binding.model || binding.effectiveModel.model)
                   ? `${describeEffectiveModel(binding)}. `
                   : null}
                 {tI18nComplete.raw('text9116af1ce384')}
               </FieldDescription>
             </Field>
 
-            <Field data-disabled={!canWrite}>
-              <FieldTitle>{tI18nComplete.raw('textb1ca871c6696')}</FieldTitle>
-              <Select
-                value={policy}
-                onValueChange={(v) => setPolicyDraft(v as ChannelBinding['conversationPolicy'])}
-                disabled={!canWrite}
-              >
-                <SelectTrigger className="h-9 w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {conversationPolicies.map((p) => (
-                    <SelectItem key={p.value} value={p.value}>
-                      {p.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FieldDescription className="text-xs">
-                {policyDescription(policy, tI18nComplete)}
-              </FieldDescription>
-            </Field>
+            {/* Who may join a session is Slack's and Teams' (linked members). Discord and
+                Telegram admit the project's allowed users only: no policy to pick. */}
+            {binding.platform === 'slack' || binding.platform === 'teams' ? (
+              <Field data-disabled={!canWrite}>
+                <FieldTitle>{tI18nComplete.raw('textb1ca871c6696')}</FieldTitle>
+                <Select
+                  value={policy}
+                  onValueChange={(v) => setPolicyDraft(v as ChannelBinding['conversationPolicy'])}
+                  disabled={!canWrite}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {conversationPolicies.map((p) => (
+                      <SelectItem key={p.value} value={p.value}>
+                        {p.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FieldDescription className="text-xs">
+                  {policyDescription(policy, tI18nComplete)}
+                </FieldDescription>
+              </Field>
+            ) : null}
           </FieldGroup>
         </ModalBody>
         <ModalFooter className="pt-2 pb-5 sm:justify-between">
           {/* The way out is back to the list, for every member; unsaved
               picks are dropped. */}
-          <Button type="button" variant="outline-ghost" className="gap-1" onClick={onBack}>
+          <Button type="button" variant="outline" className="gap-1" onClick={onBack}>
             <CaretLeftIcon className="size-3.5 shrink-0" />
             {tI18nComplete.raw('text76900f1bfd16')}
           </Button>
@@ -846,6 +891,15 @@ function bindingScope(binding: ChannelBinding, tI18nComplete: UiTranslator): str
     return bindingScopeLabel(binding.channelType, tI18nComplete);
   }
   if (binding.platform === 'slack') return slackScopeLabel(binding, tI18nComplete);
+  // Discord and Telegram: the conversation's kind, not the server or bot id every row shares.
+  if (binding.platform === 'discord') {
+    return tI18nComplete.raw(binding.channelType === 'dm' ? 'textcd3e16057d09' : 'textce4683e7013a');
+  }
+  if (binding.platform === 'telegram') {
+    if (binding.channelType === 'private') return tI18nComplete.raw('textcd3e16057d09');
+    if (binding.channelType === 'group' || binding.channelType === 'supergroup') return tI18nComplete.raw('text28c7d3f8b75d');
+    if (binding.channelType === 'channel') return tI18nComplete.raw('textce4683e7013a');
+  }
   return binding.workspaceId;
 }
 
@@ -1011,11 +1065,11 @@ function TeamsAppUpdateNotice({
 }) {
   const latest = install.latestAppVersion ?? '';
   return (
-    <InfoBanner tone="warning" title={tI18nComplete.raw('text80043b03898d')}>
+    <BannerAlert variant="warning" ><BannerAlertTitle>{tI18nComplete.raw('text80043b03898d')}</BannerAlertTitle><BannerAlertDescription>
       {install.appVersion
         ? tI18nComplete('textdf757dbe33eb', { value0: install.appVersion, value1: latest })
         : tI18nComplete('textcd2c4b26eedd', { value0: latest })}
-    </InfoBanner>
+    </BannerAlertDescription></BannerAlert>
   );
 }
 
@@ -1035,6 +1089,7 @@ function TeamsChannelRow({
   const { data: install } = useTeamsInstall(projectId);
   const { data: mode } = useTeamsMode(projectId);
   const disconnect = useDisconnectTeams();
+  const failure = useChannelFailure(projectId, 'teams');
 
   const connected = Boolean(install);
   const installUrl = mode?.orgConsentUrl ?? null;
@@ -1066,6 +1121,7 @@ function TeamsChannelRow({
       name="Microsoft Teams"
       connected={connected}
       detail={detail}
+      failure={failure}
       pitch={tI18nComplete.raw('text9225e456b795')}
       hero={{
         title: tI18nComplete.raw('textc1bd5ca19f5f'),
@@ -1081,14 +1137,14 @@ function TeamsChannelRow({
           {!canWrite ? null : connected ? (
           <>
             {deepLinkUrl ? (
-              <Button size="sm" variant="secondary" asChild>
+              <Button variant="secondary" asChild>
                 <Link href={deepLinkUrl} target="_blank" rel="noopener noreferrer">
                   {tI18nComplete.raw('text1fece1858ee9')}
                 </Link>
               </Button>
             ) : null}
             {retryUrl ? (
-              <Button size="sm" variant="secondary" asChild>
+              <Button variant="secondary" asChild>
                 <Link href={retryUrl} target="_blank" rel="noopener noreferrer">
                   {retryLabel}
                 </Link>
@@ -1119,3 +1175,16 @@ function TeamsChannelRow({
   );
 }
 
+/** The platforms in their usual order, the ones with an open failure streak first. */
+export function failingFirst(
+  platforms: readonly ChannelPlatform[],
+  health: readonly ChannelDeliveryHealth[] | undefined,
+): ChannelPlatform[] {
+  const failing: ChannelPlatform[] = [];
+  const rest: ChannelPlatform[] = [];
+  for (const pf of platforms) {
+    if (platformFailure(health, pf)) failing.push(pf);
+    else rest.push(pf);
+  }
+  return [...failing, ...rest];
+}

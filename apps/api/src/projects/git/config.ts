@@ -5,12 +5,17 @@
 // register is never listed.
 
 import {
+  agentFileIssues,
   legacyFormatMessage,
   locateIssues,
   ManifestImportError,
   type ManifestIssue,
+  MANIFEST_IMPORTS_KEY,
+  MANIFEST_SYNTAX_ISSUE_PATH,
+  isManifestSyntaxError,
   manifestCandidatePaths,
   parseManifestText,
+  parseYamlText,
   SKILLS_DIR,
   SPACE_HEADER_ITEMS,
   SPACE_TAB_TYPES,
@@ -21,17 +26,19 @@ import {
   validateManifest,
 } from '@kortix/manifest-schema';
 import { type LoadedAgents, extractAgents } from '../agents';
-import { parse as parseYaml } from 'yaml';
 import { listManagedSkills } from '../../skills/catalog';
 import { runtimeManifest } from '../manifest-io';
 import { type FileManifestIssue, type ManifestHealth, manifestHealthOf, manifestHealthWithout } from '../lib/manifest-health';
-import { listRepoFiles, readManifestFromRepo, readRepoFile } from './files';
+import { configReaderAt, rethrowConfigVolumeUnavailable, type ConfigManifestFile, type ConfigRefReader, type ConfigStoreProject } from '../config-source';
+import { isRepoFileNotFoundError, ManifestRefNotFoundError } from './files';
 import type { GitBackedProject, ProjectConfigSummary, ProjectFileEntry } from './types';
 
-async function optionalFile(project: GitBackedProject, filePath: string) {
+/** A strict read (a saved summary build) rethrows every error except "not in this version". */
+async function optionalFile(reader: ConfigRefReader, filePath: string, strict = false) {
   try {
-    return await readRepoFile(project, filePath, project.defaultBranch);
-  } catch {
+    return await reader.readFile(filePath);
+  } catch (err) {
+    if (strict && !isRepoFileNotFoundError(err)) throw err;
     return null;
   }
 }
@@ -71,7 +78,7 @@ function parseFrontmatter(raw: string | null): Record<string, string> {
   const end = raw.indexOf('\n---', 3);
   if (end === -1) return {};
   try {
-    const parsed: unknown = parseYaml(raw.slice(3, end));
+    const parsed: unknown = parseYamlText(raw.slice(3, end));
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       const meta: Record<string, string> = {};
       for (const [key, value] of Object.entries(parsed)) {
@@ -110,7 +117,7 @@ function frontmatterScalar(value: string): string {
   return trimmed;
 }
 
-type NativeAgentSummary = Omit<ProjectConfigSummary['agents'][number], 'source' | 'enabled'>;
+type NativeAgentSummary = Omit<ProjectConfigSummary['agents'][number], 'source' | 'enabled' | 'primary'>;
 
 export function resolveConfigAgents(
   nativeAgents: NativeAgentSummary[],
@@ -118,17 +125,6 @@ export function resolveConfigAgents(
   /** The declared agent's prompt file, when it has one. */
   resolveFile: (spec: LoadedAgents['specs'][number]) => string | undefined = () => undefined,
 ): Pick<ProjectConfigSummary, 'agent_discovery' | 'agents'> {
-  if (loadedAgents.specs.length === 0 && loadedAgents.errors.length === 0) {
-    return {
-      agent_discovery: 'opencode',
-      agents: nativeAgents.map((agent) => ({
-        ...agent,
-        source: 'opencode' as const,
-        enabled: true,
-      })),
-    };
-  }
-
   const nativeByName = new Map(nativeAgents.map((agent) => [agent.name, agent]));
   const nativeByPath = new Map(nativeAgents.map((agent) => [agent.path, agent]));
   return {
@@ -144,10 +140,12 @@ export function resolveConfigAgents(
         return {
           name: spec.name,
           path: file ?? native?.path ?? spec.path,
+          title: native?.title ?? null,
           description: native?.description ?? null,
-          mode: native?.mode ?? null,
-          ...(native?.hidden === true ? { hidden: true } : {}),
+          primary: spec.primary === true,
+          mode: spec.primary ? 'primary' : (native?.mode ?? null),
           model: native?.model ?? null,
+          ...(native?.run ? { run: native.run } : {}),
           space: native?.space ?? null,
           source: 'kortix.yaml' as const,
           enabled: spec.enabled,
@@ -177,14 +175,12 @@ export function resolveConfigAgents(
 export function disconnectedProjectConfig(): ProjectConfigSummary {
   return {
     is_kortix_repo: false,
-    signals: { manifest: false, openCodeConfig: false, openCodeAgent: false },
+    signals: { manifest: false, declaredAgents: false },
     manifest_raw: null,
     manifest: {},
     manifest_health: manifestHealthWithout('repository_disconnected'),
     env: { required: [], optional: [] },
-    open_code_raw: null,
     default_agent: null,
-    open_code_default_agent: null,
     agent_discovery: 'declarative',
     agents: [],
     skills: [],
@@ -192,28 +188,45 @@ export function disconnectedProjectConfig(): ProjectConfigSummary {
   };
 }
 
-type ManifestRead = Awaited<ReturnType<typeof readManifestFromRepo>>;
+type ManifestRead = ConfigManifestFile | null;
+
+/** The path of the error a legacy manifest that does not convert reports (`manifest_health`). */
+export const LEGACY_SYNTAX_ISSUE_PATH = '<toml>';
 
 /**
- * The manifest at the default branch, imports resolved the way the runtime
+ * The manifest at the reader's version, imports resolved the way the runtime
  * resolves them. A broken `imports:` degrades to the root file alone and
- * becomes an `imports` error: the summary must not report "no manifest" (the
- * UI would offer to create one). `failed`: the repository read itself failed.
+ * becomes an error at `imports` (`MANIFEST_IMPORTS_KEY`): the summary must not
+ * report "no manifest" (the UI would offer to create one). The read is strict
+ * (`strictRef`): a failed listing of the manifest candidates, or a config
+ * volume version the volume does not know, is a failed read, never "no
+ * manifest". A git ref that does not resolve (a branch nobody pushed yet)
+ * reads as no manifest, and `refMissing` says why: the summary's
+ * `signals.refResolved` is false, and the agent and skill scope cannot decide
+ * from it. A strict read throws there instead.
+ * `failed`: the store read itself failed.
  */
 async function readProjectManifest(
-  project: GitBackedProject,
-): Promise<{ found: ManifestRead; importError: ManifestIssue | null; failed: boolean }> {
-  const candidates = manifestCandidatePaths(project.manifestPath);
+  reader: ConfigRefReader,
+  strict = false,
+): Promise<{ found: ManifestRead; importError: ManifestIssue | null; failed: boolean; refMissing: boolean }> {
   let importError: ManifestIssue | null = null;
+  let refMissing = false;
   try {
-    const found = await readManifestFromRepo(project, candidates, project.defaultBranch).catch((err) => {
+    const found = await reader.readManifestFile({ strictRef: true }).catch((err) => {
+      if (err instanceof ManifestRefNotFoundError && !strict) {
+        refMissing = true;
+        return null;
+      }
       if (!(err instanceof ManifestImportError)) throw err;
-      importError = { path: 'imports', message: err.message, severity: 'error' };
-      return readManifestFromRepo(project, candidates, project.defaultBranch, { resolveImports: false });
+      importError = { path: MANIFEST_IMPORTS_KEY, message: err.message, severity: 'error' };
+      return reader.readManifestFile({ strictRef: true, resolveImports: false });
     });
-    return { found, importError, failed: false };
-  } catch {
-    return { found: null, importError: null, failed: true };
+    return { found, importError, failed: false, refMissing };
+  } catch (err) {
+    // A saved summary must never record a failed read, or a ref that does not resolve, as the commit's config.
+    if (strict) throw err;
+    return { found: null, importError: null, failed: true, refMissing: false };
   }
 }
 
@@ -246,7 +259,7 @@ function projectManifestHealth(
         fix: 'legacy-format',
         ...(versionLine >= 0 ? { line: versionLine + 1, column: 1 } : {}),
       },
-      ...(legacy.error ? [{ path: '<toml>', message: `Syntax error: ${legacy.error}. Only My Kortix runs until it is fixed.`, severity: 'error' as const }] : []),
+      ...(legacy.error ? [{ path: LEGACY_SYNTAX_ISSUE_PATH, message: `Syntax error: ${legacy.error}. No agent runs until it is fixed.`, severity: 'error' as const }] : []),
       ...legacy.dropped.map((note) => ({ path: 'kortix_version', message: `Not carried over: ${note}`, severity: 'warning' as const, fix: 'legacy-format', ...(versionLine >= 0 ? { line: versionLine + 1, column: 1 } : {}) })),
       ...converted,
     ];
@@ -266,8 +279,10 @@ function projectManifestHealth(
     const text = file.path === found.path ? found.content : file.text;
     return text ? deprecationIssues(text).map((issue) => (file.path === found.path ? issue : { ...issue, file: file.path })) : [];
   });
+  // One file per agent: `agents/<name>.yaml` holds agent `<name>` only (a warning).
+  const agentFiles = agentFileIssues(found.imports.files);
   const { issues } = validateManifest(found.imports.raw);
-  return manifestHealthOf(found.path, [...(read.importError ? [read.importError] : []), ...issues, ...deprecated, ...tomlNote]);
+  return manifestHealthOf(found.path, [...(read.importError ? [read.importError] : []), ...issues, ...deprecated, ...agentFiles, ...tomlNote]);
 }
 
 function manifestMap(value: unknown): Record<string, unknown> {
@@ -329,22 +344,131 @@ function spacesFromManifest(manifest: Record<string, unknown>): NonNullable<Proj
     );
 }
 
+/**
+ * The syntax-error issue, with what the project runs until the file is fixed:
+ * the last commit's file that parses, or (none) only My Kortix.
+ */
+function withSyntaxErrorConsequence(health: ManifestHealth, lastGoodCommit: string | null): ManifestHealth {
+  const consequence = lastGoodCommit
+    ? ` Kortix keeps running this file as of commit ${lastGoodCommit.slice(0, 7)}, the last version that parses, until it is fixed. Edits from Kortix are refused until then.`
+    : ' No earlier version parses, so only My Kortix runs until it is fixed.';
+  return {
+    ...health,
+    issues: health.issues.map((issue) =>
+      issue.path === MANIFEST_SYNTAX_ISSUE_PATH ? { ...issue, message: `${issue.message.trimEnd()}${consequence}` } : issue,
+    ),
+  };
+}
+
+/**
+ * Every project skill's description, from its SKILL.md frontmatter at `ref`.
+ * A skill whose folder has no readable SKILL.md reads as null. A config volume
+ * outage throws (`ConfigVolumeUnavailableError`): the caller answers 503.
+ *
+ * One batched fetch for every SKILL.md first (`prefetchRepoFiles`): on a cold
+ * partial store each per-file read is its own fetch from the host, and
+ * fetches into one store run one at a time — a project with many skills paid
+ * one fetch per skill and 503'd the 25 s request deadline (KRTX-4739; the
+ * same cold-store 503 `loadProjectConfig` fixed on 2026-11-03).
+ */
+export async function readProjectSkillDescriptions(
+  project: ConfigStoreProject,
+  skills: unknown,
+  ref = project.defaultBranch,
+  reader?: ConfigRefReader,
+): Promise<Record<string, string | null>> {
+  const folders = skills && typeof skills === 'object' && !Array.isArray(skills) ? Object.entries(skills) : [];
+  const at = reader ?? (await configReaderAt(project, ref, { gitAuth: 'none' }));
+  await at.prefetchFiles(folders.map(([, folder]) => `${String(folder)}/SKILL.md`));
+  return Object.fromEntries(
+    await Promise.all(
+      folders.map(async ([name, folder]) => {
+        // A SKILL.md that cannot be read has no description, unless the config volume is down: that throws (503).
+        const text = await at.readFile(`${String(folder)}/SKILL.md`).catch((err: unknown) => {
+          rethrowConfigVolumeUnavailable(err);
+          return null;
+        });
+        return [name, text ? (parseFrontmatter(text).description ?? null) : null] as const;
+      }),
+    ),
+  );
+}
+
+/**
+ * The project config summary at `ref` (the default branch), with the Kortix
+ * skills. `files` must be the listing at `ref`. A workspace served from its
+ * config volume reads the volume head (`configReaderAt`). A caller that
+ * listed `files` with a reader passes it, so both are read at one version.
+ */
 export async function loadProjectConfig(
-  project: GitBackedProject,
+  project: ConfigStoreProject,
   files?: ProjectFileEntry[],
+  ref = project.defaultBranch,
+  reader?: ConfigRefReader,
 ): Promise<ProjectConfigSummary> {
-  const [repoFiles, read] = await Promise.all([
-    files ?? listRepoFiles(project, project.defaultBranch),
-    readProjectManifest(project),
-  ]);
+  return withKortixSkills(await loadRepoConfigSummary(project, files, ref, reader ? { reader } : {}));
+}
+
+/** The prompt file kortix.yaml names for agent `name` (`prompt_file`), or null. */
+export function declaredPromptFile(manifest: Record<string, unknown>, name: string): string | null {
+  const block = manifestMap(manifestMap(manifest.agents)[name]);
+  return manifestText(block.prompt_file);
+}
+
+/** The skills kortix.yaml declares: each name and the SKILL.md in its folder. */
+export function declaredSkillFiles(manifest: Record<string, unknown>): Array<{ name: string; path: string }> {
+  return Object.entries(manifestMap(manifest.skills)).map(([name, folder]) => ({ name, path: `${String(folder)}/SKILL.md` }));
+}
+
+/**
+ * The config summary of the repository alone, at `ref` (a commit pins every
+ * read to it): `loadProjectConfig` without the Kortix skills, which change
+ * with the API, not with the repository. The saved summaries
+ * (`projects/config-summary/`) store this. `files` must be the listing at the
+ * same version. The store is `configReaderAt(project, ref)`, or `opts.reader`.
+ * Git reads with the project as given (`gitAuth: 'none'`), as the git readers
+ * did before the config seam.
+ */
+export async function loadRepoConfigSummary(
+  project: ConfigStoreProject,
+  files?: ProjectFileEntry[],
+  ref = project.defaultBranch,
+  opts: { strict?: boolean; reader?: ConfigRefReader } = {},
+): Promise<ProjectConfigSummary> {
+  // `strict`: a saved summary is kept until the next commit, so a read that
+  // failed (a fetch timeout, a byte limit) throws instead of reading as
+  // "no manifest" or "no description". The build fails and keeps the last row.
+  const strict = opts.strict === true;
+  const reader = opts.reader ?? (await configReaderAt(project, ref, { gitAuth: 'none' }));
+  const [repoFiles, read] = await Promise.all([files ?? reader.listFiles(), readProjectManifest(reader, strict)]);
   const repoPaths = new Set(repoFiles.map((file) => file.path));
-  const health = projectManifestHealth(read, repoPaths, project.manifestPath);
+  let health = projectManifestHealth(read, repoPaths, project.manifestPath);
   const { found } = read;
   let manifest: Record<string, unknown> = {};
+  let source: string | null = found && !found.imports ? found.content : null;
+  let imports = found?.imports;
+  let opencodeDir = found?.legacy?.opencodeDir;
   try {
-    if (found) manifest = found.imports?.raw ?? parseManifestText(found.content);
-  } catch {
-    // A YAML syntax error: `manifest_health` names it.
+    // A legacy file reads as its conversion (`content`), as the runtime runs
+    // it: its `imports.raw` is the merged document before the conversion.
+    if (found) manifest = found.imports && !found.legacy ? found.imports.raw : parseManifestText(found.content);
+  } catch (err) {
+    // Not YAML: the project runs the last commit's file that is
+    // (`readManifest`), and with none only My Kortix. `manifest_health` names
+    // the error and says which of the two applies.
+    if (!isManifestSyntaxError(err)) throw err;
+    const lastGood = strict
+      ? await reader.readServedManifest({ rethrowReadErrors: true })
+      : await reader.readServedManifest().catch(() => null);
+    if (lastGood?.fallback) {
+      manifest = lastGood.raw;
+      source = lastGood.imports ? null : (lastGood.source ?? null);
+      imports = lastGood.imports;
+      opencodeDir = lastGood.legacy?.opencodeDir;
+    } else {
+      source = null;
+    }
+    health = withSyntaxErrorConsequence(health, lastGood?.fallback?.commit ?? null);
   }
   // The roster a running project applies: an agent with an error is listed off.
   const loadedAgents = extractAgents(
@@ -352,8 +476,8 @@ export async function loadProjectConfig(
       raw: manifest,
       path: found?.path ?? project.manifestPath,
       // The import origins: an agent declared in an imported file is attributed to that file.
-      imports: found?.imports,
-      source: found && !found.imports ? found.content : null,
+      imports,
+      source,
     }),
   );
 
@@ -365,48 +489,55 @@ export async function loadProjectConfig(
     const block = map(blocks[spec.name]);
     return {
       name: spec.name,
-      path: text(block.prompt_file) ?? spec.path,
+      path: declaredPromptFile(manifest, spec.name) ?? spec.path,
+      title: text(block.title)?.trim() ?? null,
       description: text(block.description),
       mode: text(block.mode),
-      ...(block.hidden === true ? { hidden: true } : {}),
       model: text(block.model),
+      run: text(block.run),
       space: text(block.space),
     };
   });
-  const { agents } = resolveConfigAgents(natives, loadedAgents, (spec) => text(map(blocks[spec.name]).prompt_file) ?? undefined);
+  const { agents } = resolveConfigAgents(natives, loadedAgents, (spec) => declaredPromptFile(manifest, spec.name) ?? undefined);
 
+  const skillEntries = declaredSkillFiles(manifest);
+  // One fetch for every SKILL.md, not one per skill (`prefetchRepoFiles`).
+  await reader.prefetchFiles(skillEntries.map(({ path }) => path).filter((path) => repoPaths.has(path)));
   const projectSkills = await Promise.all(
-    Object.entries(map(manifest.skills)).map(async ([name, folder]) => {
-      const path = `${String(folder)}/SKILL.md`;
-      const meta = repoPaths.has(path) ? parseFrontmatter(await optionalFile(project, path)) : {};
+    skillEntries.map(async ({ name, path }) => {
+      const meta = repoPaths.has(path) ? parseFrontmatter(await optionalFile(reader, path, strict)) : {};
       return { name, path, description: meta.description || null };
     }),
   );
 
   const manifestPath = found?.path ?? project.manifestPath ?? 'kortix.yaml';
+  const commandFiles = imports?.origins.commands;
   const commands = Object.entries(map(manifest.commands))
-    .map(([name, entry]) => ({
-      name,
-      path: text(map(entry).prompt_file) ?? `${manifestPath}#commands.${name}`,
-      description: text(map(entry).description),
-    }))
+    .map(([name, entry]) => {
+      const declaredIn = commandFiles && Object.hasOwn(commandFiles, name) ? commandFiles[name]! : manifestPath;
+      return {
+        name,
+        path: text(map(entry).prompt_file) ?? `${declaredIn}#commands.${name}`,
+        description: text(map(entry).description),
+        ...(commandFiles ? { declared_in: declaredIn } : {}),
+      };
+    })
     .sort((a, b) => a.name.localeCompare(b.name));
 
   return {
     is_kortix_repo: Boolean(found),
-    signals: { manifest: Boolean(found), openCodeConfig: false, openCodeAgent: loadedAgents.specs.length > 0 },
+    signals: { manifest: Boolean(found), declaredAgents: loadedAgents.specs.length > 0, refResolved: !read.refMissing },
     // The root file's own text. `manifest`/`env`/agents come from the merged
     // document when the root declares `imports:`.
     manifest_raw: found?.rootContent ?? null,
     manifest,
     manifest_health: health,
+    ...(opencodeDir ? { legacy_opencode_dir: opencodeDir } : {}),
     env: envRequirements(manifest),
-    open_code_raw: null,
     default_agent: loadedAgents.defaultAgent ?? null,
-    open_code_default_agent: loadedAgents.defaultAgent ?? null,
     agent_discovery: 'declarative',
     agents,
-    skills: withKortixSkills(projectSkills),
+    skills: projectSkills,
     commands,
     spaces: spacesFromManifest(manifest),
   };
@@ -417,14 +548,22 @@ export async function loadProjectConfig(
  * into every session, so every project lists them. A repo copy of the same name
  * (the scaffold's `kortix-cli`) is listed once.
  */
-function withKortixSkills(skills: ProjectConfigSummary['skills']): ProjectConfigSummary['skills'] {
+export function withKortixSkills(config: ProjectConfigSummary): ProjectConfigSummary {
+  return { ...config, skills: withKortixSkillList(config.skills) };
+}
+
+function withKortixSkillList(skills: ProjectConfigSummary['skills']): ProjectConfigSummary['skills'] {
+  return [...skills, ...kortixSkillsBesides(skills)].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The Kortix skills that `skills` does not name, each at `skills/<name>/SKILL.md`: what {@link withKortixSkills} adds. */
+export function kortixSkillsBesides(skills: ReadonlyArray<{ name: string }>): ProjectConfigSummary['skills'] {
   const names = new Set(skills.map((skill) => skill.name));
-  const kortixSkills = listManagedSkills()
+  return listManagedSkills()
     .filter((skill) => !names.has(skill.name))
     .map((skill) => ({
       name: skill.name,
       path: `${SKILLS_DIR}/${skill.name}/SKILL.md`,
       description: skill.description || null,
     }));
-  return [...skills, ...kortixSkills].sort((a, b) => a.name.localeCompare(b.name));
 }

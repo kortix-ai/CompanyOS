@@ -10,19 +10,24 @@
  * the API response does not wait for them. Every effect is retried once and
  * failures are logged at error level with the flag + project; the reconcilers
  * they call are themselves idempotent. The connector and event-subscription
- * ones re-run on their periodic sweeps. The `project_channels` backfill re-runs
+ * ones re-run on their periodic sweeps. The `chat` backfill re-runs
  * only from the call that creates `#general` (`ensureDefaultSpace`: a channel
- * list, a session create or a warm claim): a failure after `#general` exists is
+ * list or a session create): a failure after `#general` exists is
  * not retried until the flag is toggled again.
  */
 import type { FeatureFlagKey } from '@kortix/api-contract';
-import { reconcileChannelConnectors } from '../connectors/sync';
+import { reconcileChannelConnectors, syncProjectConnectors } from '../connectors/sync';
+import { projectFolderMade } from '../drives/project-folder';
+import { enforceDriveMounts } from '../drives/service';
 import { refreshRunningThreadNotes } from '../drives/space-folders';
 import {
+  makeConfigExportDue,
+  notifyConfigSourceSwitched,
+  notifyConfigViewChanged,
   reconcileEventSubscriptionsFromCatalog,
+  recordChangeRequestLifecycleOn,
   recordChannelsReenabled,
   releaseProjectEventSubscriptions,
-  retireWarmProjectSessions,
   turnOnChannels,
 } from '../projects/surface';
 import { resolveFeatureFlag } from './registry';
@@ -46,12 +51,61 @@ const reconcileProjectChannels: ToggleEffect = async ({ projectId }) => {
 };
 
 /**
+ * A write after which `path_access` resolves on, while it resolved off
+ * before: the first access sync (Drive-style Access Plan A1.5). The switch
+ * moved each agent's access rows into its file (write.ts); from now on the
+ * connector sync writes the rows from the agents' YAML. Either of the two
+ * flags that decide `path_access` can be that write.
+ */
+async function syncAccessWhenPathAccessTurnsOn({ projectId, accountId, metadata, previousMetadata }: FeatureFlagToggleContext): Promise<void> {
+  if (previousMetadata === undefined || resolveFeatureFlag(previousMetadata, 'path_access') || !resolveFeatureFlag(metadata, 'path_access')) return;
+  await syncProjectConnectors(projectId, accountId);
+}
+
+/**
  * Effects by flag. A channel-backed flag (email_channel) re-runs
  * channel-connector materialization so the connector row appears or
  * disappears with the flag instead of waiting for the next periodic sweep.
  */
 const TOGGLE_EFFECTS: Partial<Record<FeatureFlagKey, ToggleEffect>> = {
   email_channel: reconcileProjectChannels,
+  phone_channel: reconcileProjectChannels,
+  // On or off: three effects, each on its own condition; none skips another.
+  // 1. The workspace's config is now served from the other store (its config volume, or git).
+  //    Republish the default branch's config release at once and converge every running session,
+  //    so no new box boots the other kind for up to 20 days (Config Volume Plan P3.6). A write that
+  //    leaves the effective state as it was (on again, or a clear to the same default) republishes nothing.
+  // 2. The project folder mounts only while the flag is on (drives/project-folder.ts): running
+  //    sessions gain or lose it now, stopped ones never come back with it. Every write runs it once
+  //    the import made the folder: a box that lost the mount gets it back.
+  // 3. On: the git export is due at once, so the first commit lands within a tick, not after a
+  //    skip's wait (projects/config-git-export). Off waits for the export before the write (write.ts).
+  // The republish goes first and the mount follow second: neither throws, so both always run.
+  config_volume: async (ctx) => {
+    const { projectId, metadata, previousMetadata } = ctx;
+    const unchanged = previousMetadata !== undefined && resolveFeatureFlag(previousMetadata, 'config_volume') === resolveFeatureFlag(metadata, 'config_volume');
+    if (!unchanged) notifyConfigSourceSwitched(projectId, 'feature-flag:config_volume');
+    if (projectFolderMade(metadata)) await enforceDriveMounts({ projectId });
+    if (!unchanged && resolveFeatureFlag(metadata, 'config_volume')) await makeConfigExportDue(projectId);
+    // 4. A stored `path_access` on that this write made resolve on: the first access sync.
+    await syncAccessWhenPathAccessTurnsOn(ctx);
+  },
+  // On or off (Drive-style Access Plan A5.2): the switch seeds each agent's grants before its write
+  // (write.ts `splitBeforePathAccessOn`), and a session's box moves between its agent's view and
+  // today's release. Every running session converges now, whatever the mode after the write; a write
+  // that leaves the effective state as it was moves nothing.
+  // On (off before): the first access sync writes the access rows from the agents' YAML.
+  path_access: async (ctx) => {
+    const { projectId, metadata, previousMetadata } = ctx;
+    const unchanged = previousMetadata !== undefined && resolveFeatureFlag(previousMetadata, 'path_access') === resolveFeatureFlag(metadata, 'path_access');
+    if (!unchanged) notifyConfigViewChanged(projectId, 'feature-flag:path_access', { switched: true });
+    await syncAccessWhenPathAccessTurnsOn(ctx);
+  },
+  // Bots v1: a primary agent's session mounts its own folder at /drives/agent only while the
+  // flag is on (drives/agent-folder.ts). Running sessions gain or lose it now, not at next boot.
+  kortix_bot: async ({ projectId }) => {
+    await enforceDriveMounts({ projectId });
+  },
   // Off: drop every provider instance so no delivery outlives the switch.
   // On: existing triggers go live without a re-save.
   event_triggers: async ({ projectId, accountId, metadata }) => {
@@ -63,14 +117,22 @@ const TOGGLE_EFFECTS: Partial<Record<FeatureFlagKey, ToggleEffect>> = {
   // project's members (no intro on a second turn-on) and record the `#general` line with the count.
   // A `#general` made after the write (a channel list in the window before this effect) is a first on.
   // Both: running threads' /drives/README.md gains or drops its channel section (that never throws).
-  project_channels: async ({ projectId, accountId, metadata, previousMetadata, writtenAt }) => {
-    if (resolveFeatureFlag(metadata, 'project_channels')) {
+  chat: async ({ projectId, accountId, metadata, previousMetadata, writtenAt }) => {
+    if (resolveFeatureFlag(metadata, 'chat')) {
       const { generalCreatedAt, filed } = await turnOnChannels(projectId, accountId);
-      if (writtenAt && generalCreatedAt < writtenAt && !resolveFeatureFlag(previousMetadata, 'project_channels')) {
+      if (writtenAt && generalCreatedAt < writtenAt && !resolveFeatureFlag(previousMetadata, 'chat')) {
         await recordChannelsReenabled({ accountId, projectId }, filed, writtenAt);
       }
     }
     await refreshRunningThreadNotes(projectId);
+  },
+  // Off to on: record the time. The 7-day expiry counts idle time from no earlier than it, so
+  // turning the flag on closes no backlog at once (projects/change-request-expiry.ts). On again
+  // (on before the write) keeps the first time. Off: the time stays; the next on replaces it.
+  change_request_lifecycle: async ({ projectId, metadata, previousMetadata, writtenAt }) => {
+    if (!resolveFeatureFlag(metadata, 'change_request_lifecycle')) return;
+    if (previousMetadata !== undefined && resolveFeatureFlag(previousMetadata, 'change_request_lifecycle')) return;
+    await recordChangeRequestLifecycleOn(projectId, writtenAt ?? new Date());
   },
 };
 
@@ -94,13 +156,8 @@ export async function toggleEffectsSettled(): Promise<void> {
 }
 
 async function runWithRetry(ctx: FeatureFlagToggleContext): Promise<void> {
-  // Every flag reaches the box as boot-only env (KORTIX_FEATURE_FLAGS): a warm box
-  // from before the change must not be adopted, or its skills and CLI keep the old flag.
-  const own = TOGGLE_EFFECTS[ctx.key];
-  const effect: ToggleEffect = async (c) => {
-    await retireWarmProjectSessions(c.projectId);
-    if (own) await own(c);
-  };
+  const effect = TOGGLE_EFFECTS[ctx.key];
+  if (!effect) return;
   try {
     await effect(ctx);
     return;
@@ -111,7 +168,7 @@ async function runWithRetry(ctx: FeatureFlagToggleContext): Promise<void> {
     } catch (second) {
       console.error(
         `[feature-flags] toggle effect failed twice for '${ctx.key}' on project ${ctx.projectId}; ` +
-          'not retried here: connectors and event subscriptions converge on their periodic sweeps; project_channels converges only if #general did not exist yet (the call that creates it files unassigned sessions), else on the next toggle',
+          'not retried here: connectors and event subscriptions converge on their periodic sweeps; chat converges only if #general did not exist yet (the call that creates it files unassigned sessions), else on the next toggle',
         second instanceof Error ? second.message : second,
         first instanceof Error ? `(first attempt: ${first.message})` : '',
       );

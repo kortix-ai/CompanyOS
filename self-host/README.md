@@ -22,7 +22,7 @@ for real use) running Linux, and a domain you control.
 2. **Run the bootstrap command** on the box (as root, or a user with sudo):
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/kortix-ai/suna/dev/scripts/kortix-selfhost-up.sh \
+   curl -fsSL https://raw.githubusercontent.com/kortix-ai/CompanyOS/dev/scripts/kortix-selfhost-up.sh \
      | bash -s -- --domain kortix.example.com --email ops@example.com
    ```
 
@@ -81,8 +81,9 @@ for real use) running Linux, and a domain you control.
    [Unconfirmed email addresses](https://kortix.com/docs/host#unconfirmed-email-addresses).
    Then:
    - **Settings → Git** — connect a GitHub App (or PAT) so the platform can
-     create project repos. This one dashboard flow replaces the old
-     env-var-only managed-git setup.
+     create workspace repos. This one dashboard flow replaces the old
+     env-var-only managed-git setup. Optional with config volumes on: see
+     [Workspaces without git](#workspaces-without-git).
    - **Settings → Model** — connect your own model key (BYOK: Anthropic,
      OpenAI, OpenRouter, etc.).
 
@@ -93,8 +94,8 @@ against it like you would against Kortix Cloud:
 kortix hosts use selfhost   # already registered + pointed at your instance by `init`/`start`
 kortix login
 kortix whoami
-kortix projects ls
-cd your-project && kortix ship
+kortix workspaces ls
+cd your-workspace && kortix ship
 ```
 
 ## 2. Want something more robust on AWS? There's a Terraform for that
@@ -233,6 +234,52 @@ nothing more. The API image must be a release that includes the store
 passthrough and bucket creation. Until the compose file is re-rendered,
 devices get `503 capture_credentials_unavailable` and keep recording locally.
 
+### Project snapshots: the same store makes new sessions start fast
+
+The same `capture-store` holds a second bucket, `kortix-project-snapshots`.
+After each push or merge to a project's base branch, the API builds one archive
+of that commit and stores it there. A new session's agents and skills come
+from that one archive. A session never clones the repository at boot. A
+repository over the 32 MiB config archive limit gets this too. Without it, such
+a repository's config comes over Git on every new session.
+
+- **Same origin.** A sandbox downloads a presigned URL on the API origin,
+  `https://api.<your domain>/kortix-project-snapshots/…`. Caddy routes the
+  prefix to the store in domain mode; the API forwards it otherwise. The store
+  checks every signature.
+- **Data.** The API creates the bucket with a 30-day expiry rule. Each archive
+  is about the size of the repository's files, compressed. An expired archive
+  is built again on the next session that needs it.
+- **Failure.** Any download or verification failure falls back to Git, so a
+  session never fails because of a snapshot.
+- **External Capture store.** `KORTIX_CAPTURE_STORE=external` removes the
+  on-box MinIO, so it also removes the snapshot wiring: new sessions read their
+  config over Git again. To keep snapshots, give them a bucket of your own (on AWS):
+  1. Create a private bucket in the server's region with a 30-day expiry rule.
+     The API does not create it in this mode.
+  2. Grant the server's identity `s3:PutObject` and `s3:GetObject` on
+     `<bucket>/*`, and `s3:ListBucket` on `<bucket>` (a missing archive then
+     answers `404`, not `403`). On EC2 that is the instance role: the API uses
+     the default AWS credential chain when
+     `KORTIX_PROJECT_SNAPSHOT_S3_ACCESS_KEY_ID` is unset.
+  3. Set two keys. This rolls `kortix-api`:
+     `kortix self-host env set KORTIX_PROJECT_SNAPSHOT_S3_BUCKET=<bucket>
+     KORTIX_PROJECT_SNAPSHOT_S3_REGION=<region>`
+
+  Sandboxes download over presigned AWS URLs, so the bucket stays private and
+  needs no Caddy route. `kortix-api` reads the keys from `.env` through
+  `env_file`, so they survive `kortix self-host update`. The API log prints
+  `[project-snapshot] ready` once the first archive is built, after the next
+  push to the base branch or the next new session.
+- **Upgrading.** `kortix self-host update` with a CLI that knows the bucket
+  adds the wiring, recreates `kortix-api` once, and reloads Caddy when the
+  Caddyfile changed.
+- **Check it.** With the bundled store,
+  `curl -s https://api.<your domain>/kortix-project-snapshots/` answers MinIO's
+  S3 XML error (`AccessDenied`), never the API's JSON `404`. With either store,
+  a new session's daemon log shows `[boot-config] release materialized` with
+  `"transport":"snapshot"`.
+
 ## 4. Day-2 operations
 
 All of these run on the box itself (SSH, or `aws ssm start-session --target
@@ -261,6 +308,85 @@ kortix self-host uninstall         # stop + permanently delete this instance's d
    handles "volume has an existing filesystem" on boot, so it mounts as-is and
    `kortix self-host` reconciles against the restored state.
 4. `kortix self-host start` to bring the stack back up.
+
+**Scheduled jobs.** The API runs its scheduled jobs (cron triggers, project
+maintenance, retention, billing rotations and the rest) in the same
+`kortix-api` container that serves requests. You do not configure anything
+for this. If you run the API image on your own orchestration with more than
+one API process, you can move the jobs into their own process, which is what
+Kortix Cloud does:
+
+- web processes: the image's default command (`bun run src/index.ts`) with
+  `KORTIX_PROCESS_ROLE=web`. They serve requests and never run a scheduled job.
+- one worker process: the same image and the same environment, with the
+  command `bun run src/worker.ts` and no `KORTIX_PROCESS_ROLE`. It needs no
+  inbound traffic; its health check is `GET /health/ready` on `PORT`.
+
+Start the worker before you set `web` on the API processes, and keep at least
+one worker or one process without the `web` role running. With no such
+process, no scheduled job runs. The `kortix self-host` install runs one
+container and does not support this split.
+
+**Stateless sandboxes.** Each new session keeps `/workspace` on its own
+Platinum volume (`kws-<session_id>`). A sandbox stopped for an hour
+(`KORTIX_SANDBOX_IDLE_DELETE_MINUTES`, default 60) is deleted, and the next
+open starts a new sandbox on the same files and conversation. Programs that
+ran in the old sandbox are not running, and the agent is told so. My Kortix
+sessions get no volume.
+
+Every session therefore holds one volume of your Platinum organization until
+its content is purged. A Platinum free-tier organization holds 3 volumes, and
+a session whose volume cannot be created does not start. Use a paid Platinum
+plan (no volume-count limit), or turn stateless sandboxes off:
+
+```sh
+kortix self-host env set KORTIX_WORKSPACE_VOLUMES=off
+```
+
+With `off`, new sessions keep their files on the sandbox disk and their
+sandboxes are never deleted for idleness. Sessions that already have a volume
+keep it.
+
+### Workspaces without git
+
+With config volumes on, the GitHub App and managed git are optional:
+
+```sh
+kortix self-host env set KORTIX_CONFIG_VOLUMES=on
+```
+
+On an instance with no managed git (nothing connected under **Settings →
+Git**), a new workspace then gets no repository. Its config (`kortix.yaml`,
+`agents/`, `skills/`) lives on its own Platinum volume (`kc-<…>`). The
+starter's config files are the first version, saved by `Kortix` with the
+message `Create the workspace from the <template> starter`. Sessions read
+their config from the volume, and every config change saves a new version.
+Until Platinum checks the base version of a save (`base_id`), every config
+save through the API answers 503 `base_unsupported` and saves nothing. This
+includes the merge of an agent's held change. A save that Kortix makes in the
+background, such as the `connectors` entry of a new channel, is skipped; the
+channel works without it. The create is not affected. With managed git
+connected, a new workspace gets a repository as before.
+
+Git features need a repository. In a workspace without one, the workspace's
+git clone URL and change requests opened from a git branch do not work. `kortix ship` in a folder with
+no `origin` remote, and a create that names a `provider`, answer 503
+`Managed git provider "github" is not configured on this server`, as without
+config volumes.
+
+Each workspace holds one config volume. It counts toward the volume limit of
+your Platinum organization, with Drive, App and session volumes. A Platinum
+free-tier organization holds 3 volumes, and every paid tier has no volume
+count. Source: the `free` tier's `volMaxCount: 3` in `VOL_TIER_DEFAULTS`,
+`apps/api/src/config.ts` of the Platinum repository at commit `6c5340c4e3`.
+`pt vol limits` shows your organization's `max_volumes` and what it uses. A
+create over the limit answers 403 `quota_exceeded` with the numbers and makes
+no workspace.
+
+Keep `KORTIX_CONFIG_VOLUMES=on` while a workspace without a repository
+exists. Unset, existing workspaces stay on their volumes, but a new workspace
+needs managed git again. `off` is the kill switch: every workspace reads its
+config from git, and a workspace without a repository then has no config.
 
 ## 5. Run a specific version or your own build
 

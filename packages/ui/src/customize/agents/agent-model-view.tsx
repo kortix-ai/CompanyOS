@@ -31,6 +31,8 @@ type SetRuntime = <K extends keyof RuntimeAgentConfig>(key: K, value: RuntimeAge
 
 /** The select's value for "no variant": the model decides. */
 const AUTO = '__auto__';
+/** Duration syntax the program timeout field parses (`parseDurationSeconds`), not copy. */
+const TIMEOUT_EXAMPLE = '30m';
 
 /** A slider that can be unset: `—` and no Reset while it follows the default. */
 function SliderField({
@@ -118,7 +120,7 @@ function ProviderOptions({
       <Textarea
         aria-label={tTabs('providerOptions')}
         value={text}
-        placeholder='{ "reasoning": "high" }'
+        placeholder={JSON.stringify({ reasoning: 'high' })}
         className="min-h-20 font-mono text-xs"
         aria-invalid={invalid || undefined}
         onChange={(e) => commit(e.target.value)}
@@ -128,7 +130,80 @@ function ProviderOptions({
   );
 }
 
-export function AgentModelView({ oc, setOc, footer }: { oc: RuntimeAgentConfig; setOc: SetRuntime; footer?: ReactNode }) {
+/** A program agent's command (`run`): what each turn runs in place of a model. */
+export interface AgentProgram {
+  command: string;
+  onChange: (command: string) => void;
+  /** `timeout`, a duration (`30m`); undefined follows the default. */
+  timeout: string | undefined;
+  onTimeoutChange: (timeout: string | undefined) => void;
+}
+
+function ProgramView({ program, footer }: { program: AgentProgram; footer?: ReactNode }) {
+  const t = useI18nTranslations('agentEditor.modelView');
+  return (
+    <EditorSectionStyleProvider value="panel">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
+        <EditorSection title={t('programTitle')} lead>
+          <SettingBlock label={t('programCommand')} help={t('programHelp')}>
+            <Input
+              aria-label={t('programCommand')}
+              value={program.command}
+              spellCheck={false}
+              className="font-mono text-xs"
+              onChange={(e) => program.onChange(e.target.value)}
+            />
+          </SettingBlock>
+          <SettingRow label={t('programTimeout')} help={t('programTimeoutHelp')}>
+            <Input
+              aria-label={t('programTimeout')}
+              value={program.timeout ?? ''}
+              placeholder={TIMEOUT_EXAMPLE}
+              spellCheck={false}
+              className="font-mono text-xs"
+              onChange={(e) => program.onTimeoutChange(e.target.value.trim() || undefined)}
+            />
+          </SettingRow>
+        </EditorSection>
+        {footer}
+      </div>
+    </EditorSectionStyleProvider>
+  );
+}
+
+export function AgentModelView({
+  oc,
+  setOc,
+  footer,
+  program,
+  pinOnly,
+}: {
+  oc: RuntimeAgentConfig;
+  setOc: SetRuntime;
+  footer?: ReactNode;
+  /** Set for a program agent: the view shows its command instead of the model. */
+  program?: AgentProgram;
+  /**
+   * Only the model pin: the one model setting a Personal agent's owner may
+   * change without `project.agent.write` (it saves through the Bot API).
+   */
+  pinOnly?: boolean;
+}) {
+  if (program) return <ProgramView program={program} />;
+  return <ModelView oc={oc} setOc={setOc} footer={footer} pinOnly={pinOnly} />;
+}
+
+function ModelView({
+  oc,
+  setOc,
+  footer,
+  pinOnly = false,
+}: {
+  oc: RuntimeAgentConfig;
+  setOc: SetRuntime;
+  footer?: ReactNode;
+  pinOnly?: boolean;
+}) {
   const t = useI18nTranslations('agentEditor.modelView');
   const tTabs = useI18nTranslations('agentEditor.tabs');
   const { data: providers } = useRuntimeProviders();
@@ -174,81 +249,86 @@ export function AgentModelView({ oc, setOc, footer }: { oc: RuntimeAgentConfig; 
               />
             </div>
           </SettingRow>
-          <SettingRow
-            label={t('thinkingEffort')}
-            help={variants.length > 0 ? (oc.variant ? t('effortSetHelp') : t('effortAutoHelp')) : t('effortNoVariantsHelp')}
-          >
-            {variants.length > 0 ? (
-              <Select
-                value={oc.variant && variants.includes(oc.variant) ? oc.variant : AUTO}
-                onValueChange={(v) => setOc('variant', v === AUTO ? undefined : v)}
-              >
-                <SelectTrigger aria-label={t('thinkingEffort')} size="sm" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={AUTO}>{t('auto')}</SelectItem>
-                  {variants.map((v) => (
-                    <SelectItem key={v} value={v} className="capitalize">
-                      {v}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <Input
-                aria-label={t('thinkingEffort')}
-                value={oc.variant ?? ''}
-                placeholder={t('auto')}
-                className="h-8"
-                onChange={(e) => setOc('variant', e.target.value || undefined)}
-              />
-            )}
-          </SettingRow>
+          {pinOnly ? null : (
+            <SettingRow
+              label={t('thinkingEffort')}
+              help={variants.length > 0 ? (oc.variant ? t('effortSetHelp') : t('effortAutoHelp')) : t('effortNoVariantsHelp')}
+            >
+              {variants.length > 0 ? (
+                <Select
+                  value={oc.variant && variants.includes(oc.variant) ? oc.variant : AUTO}
+                  onValueChange={(v) => setOc('variant', v === AUTO ? undefined : v)}
+                >
+                  <SelectTrigger aria-label={t('thinkingEffort')} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={AUTO}>{t('auto')}</SelectItem>
+                    {variants.map((v) => (
+                      <SelectItem key={v} value={v} className="capitalize">
+                        {v}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Input
+                  aria-label={t('thinkingEffort')}
+                  value={oc.variant ?? ''}
+                  placeholder={t('auto')}
+                  onChange={(e) => setOc('variant', e.target.value || undefined)}
+                />
+              )}
+            </SettingRow>
+          )}
         </EditorSection>
 
-        <EditorSection title={t('samplingTitle')}>
-          <SliderField
-            label={t('temperature')}
-            help={`${t('temperatureMin')} · ${t('temperatureMax')}`}
-            value={oc.temperature}
-            fallback={0}
-            min={0}
-            max={2}
-            step={0.05}
-            onChange={(v) => setOc('temperature', v)}
-          />
-          <SliderField
-            label={t('topP')}
-            help={t('topPHelp')}
-            value={oc.top_p}
-            fallback={1}
-            min={0}
-            max={1}
-            step={0.01}
-            onChange={(v) => setOc('top_p', v)}
-          />
-          <SettingRow label={t('stepLimit')} help={t('stepLimitHelp')}>
-            <div className="relative">
-              <Input
-                aria-label={t('stepLimit')}
-                type="number"
-                min={1}
-                value={oc.steps ?? ''}
-                placeholder={t('noLimit')}
-                className="h-8 pr-12 tabular-nums"
-                onChange={(e) => setOc('steps', e.target.value ? Math.max(1, Number(e.target.value)) : undefined)}
+        {pinOnly ? null : (
+          <>
+            <EditorSection title={t('samplingTitle')}>
+              <SliderField
+                label={t('temperature')}
+                help={`${t('temperatureMin')} · ${t('temperatureMax')}`}
+                value={oc.temperature}
+                fallback={0}
+                min={0}
+                max={2}
+                step={0.05}
+                onChange={(v) => setOc('temperature', v)}
               />
-              <span className="text-muted-foreground pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-xs">
-                {t('steps')}
-              </span>
-            </div>
-          </SettingRow>
-        </EditorSection>
+              <SliderField
+                label={t('topP')}
+                help={t('topPHelp')}
+                value={oc.top_p}
+                fallback={1}
+                min={0}
+                max={1}
+                step={0.01}
+                onChange={(v) => setOc('top_p', v)}
+              />
+              <SettingRow label={t('stepLimit')} help={t('stepLimitHelp')}>
+                <div className="relative">
+                  <Input
+                    aria-label={t('stepLimit')}
+                    type="number"
+                    min={1}
+                    value={oc.steps ?? ''}
+                    placeholder={t('noLimit')}
+                    className="pr-12 tabular-nums"
+                    onChange={(e) => setOc('steps', e.target.value ? Math.max(1, Number(e.target.value)) : undefined)}
+                  />
+                  <span className="text-muted-foreground pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-xs">
+                    {t('steps')}
+                  </span>
+                </div>
+              </SettingRow>
+            </EditorSection>
 
-        <EditorSection title={tTabs('providerOptions')}>
-          <ProviderOptions value={oc.options} onChange={(next) => setOc('options', next)} />
-        </EditorSection>
+            <EditorSection title={tTabs('providerOptions')}>
+              <ProviderOptions value={oc.options} onChange={(next) => setOc('options', next)} />
+            </EditorSection>
+          </>
+        )}
         {footer}
       </div>
     </EditorSectionStyleProvider>

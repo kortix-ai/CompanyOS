@@ -181,7 +181,7 @@ export function MermaidDiagram({ source, fileName, onShowSource, className }: Me
   if (state.status === 'empty') {
     return (
       <Centered className={className}>
-        <Diagram className="text-muted-foreground/60 size-5" />
+        <Diagram className="text-muted-foreground size-5" />
         <span>{t.raw('textde340d411411')}</span>
       </Centered>
     );
@@ -191,18 +191,18 @@ export function MermaidDiagram({ source, fileName, onShowSource, className }: Me
     const { message, line } = state.error;
     return (
       <Centered className={className} role="alert">
-        <Warning className="text-muted-foreground/60 size-5" />
+        <Warning className="text-muted-foreground size-5" />
         <span className="text-foreground font-medium">{t.raw('textc53147a0d05b')}</span>
         {line !== null && (
           <span className="text-muted-foreground text-xs tabular-nums">
             {t('text751dfdcf3878', { value0: line })}
           </span>
         )}
-        <pre className="bg-muted/50 text-muted-foreground max-h-48 w-full max-w-lg overflow-auto rounded-md p-3 text-left font-mono text-xs whitespace-pre-wrap">
+        <pre className="bg-muted/50 text-muted-foreground max-h-48 w-full max-w-lg overflow-auto rounded-lg p-3 text-left font-mono text-xs whitespace-pre-wrap">
           {message}
         </pre>
         {onShowSource && (
-          <Button variant="outline" size="sm" className="gap-1.5" onClick={onShowSource}>
+          <Button variant="outline" className="gap-1.5" onClick={onShowSource}>
             <Code className="size-3.5" />
             {t.raw('text6ee818aa2de3')}
           </Button>
@@ -230,7 +230,7 @@ export function MermaidDiagram({ source, fileName, onShowSource, className }: Me
           >
             <Button
               variant="outline"
-              size="icon-sm"
+              size="icon"
               onClick={copySource}
               aria-label={t.raw('text9ea1fed5d2c1')}
             >
@@ -240,7 +240,7 @@ export function MermaidDiagram({ source, fileName, onShowSource, className }: Me
           <Hint label={t.raw('text91aec62280a3')} side="bottom">
             <Button
               variant="outline"
-              size="icon-sm"
+              size="icon"
               onClick={downloadSvg}
               aria-label={t.raw('text91aec62280a3')}
             >

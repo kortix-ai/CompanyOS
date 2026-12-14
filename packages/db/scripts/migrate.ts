@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 /**
  * Thin adapter around node-pg-migrate's programmatic `runner()`.
@@ -25,8 +26,10 @@ import { join } from 'node:path';
  * from apps/api/.env so secrets never go through the shell).
  */
 import { runner } from 'node-pg-migrate';
-import pg from 'pg';
-import { requiresTls } from '../src/tls';
+import { LEDGER_TABLE, ledgerExists } from './migration-ledger';
+import { SUPABASE_ROOT_CAS } from '../src/supabase-ca';
+import { requiresTls, verifiedSupabaseUrl } from '../src/tls';
+import { withClient } from '../src/with-client';
 import { repairLocalAuditV2Ledger } from './local-audit-v2-ledger-repair';
 import { repairEarlyAppliedMigrations } from './early-applied-migration-repair';
 import { dropLocalInvalidIndexes } from './local-invalid-index-repair';
@@ -34,7 +37,6 @@ import {
   migrationLedgerRepairConnectorName,
   repairMigrationLedger,
 } from './migration-ledger-repair';
-import { repairLocalWarmSessionIndex } from './local-warm-session-index-repair';
 import { withMigrationRetry } from './migration-retry';
 import { materializeMigrationRuntimeDirectory } from './migration-runtime-overrides';
 import { readMigrationStatus } from './migration-status';
@@ -106,29 +108,22 @@ const fmtUrl = (u: string) => {
  * fake records the baseline, this never fires again.
  */
 async function autoBaselineIfNeeded(base: Record<string, unknown>, databaseUrl: string): Promise<void> {
-  const client = new pg.Client({ connectionString: databaseUrl });
-  await client.connect();
-  try {
+  await withClient(databaseUrl, async (client) => {
     const { rows: [schema] } = await client.query<{ exists: boolean }>(
       "select to_regclass('kortix.accounts') is not null as exists",
     );
     if (!schema?.exists) return; // fresh DB → let `up` run the baseline for real
 
-    const { rows: [tbl] } = await client.query<{ exists: boolean }>(
-      "select to_regclass('kortix_migrations.pgmigrations') is not null as exists",
-    );
-    if (tbl?.exists) {
+    if (await ledgerExists(client)) {
       const { rows: [{ n }] } = await client.query<{ n: number }>(
-        'select count(*)::int as n from kortix_migrations.pgmigrations',
+        `select count(*)::int as n from ${LEDGER_TABLE}`,
       );
       if (n > 0) return; // already tracked (baseline recorded) → normal `up`
     }
 
     console.log('[migrate] existing managed schema with an empty migration ledger → faking the baseline (mark-applied, not run).');
     await runner({ ...(base as any), direction: 'up', count: 1, fake: true });
-  } finally {
-    await client.end();
-  }
+  });
 }
 
 /**
@@ -140,8 +135,12 @@ async function autoBaselineIfNeeded(base: Record<string, unknown>, databaseUrl: 
  * `relation "basejump.account_user" does not exist`.
  *
  * Deployed cloud/dev databases already have these objects (provided by the
- * platform / historical migrations now archived), so this is gated on basejump
- * being ABSENT — it is a no-op on every provisioned DB and idempotent on re-run.
+ * platform / historical migrations now archived), so this is gated on a FRESH
+ * database: basejump ABSENT and the managed schema (`kortix.accounts`) ABSENT.
+ * It is a no-op on every provisioned DB and idempotent on re-run. The second
+ * check matters since the legacy schemas are dropped
+ * (20261112124223964_drop_legacy_suna_schemas): a migrated database without
+ * basejump must not get the bootstrap again.
  *
  * Sequencing: the bootstrap installs a trigger ON auth.users (welcome email),
  * so it must run AFTER Supabase Auth (GoTrue) has created the auth schema. We
@@ -149,9 +148,7 @@ async function autoBaselineIfNeeded(base: Record<string, unknown>, databaseUrl: 
  * express "GoTrue has finished its own migrations".
  */
 async function selfHostBootstrapIfFresh(databaseUrl: string): Promise<void> {
-  const client = new pg.Client({ connectionString: databaseUrl });
-  await client.connect();
-  try {
+  await withClient(databaseUrl, async (client) => {
     const deadline = Date.now() + 120_000;
     for (;;) {
       const { rows: [r] } = await client.query<{ ok: boolean }>(
@@ -164,11 +161,11 @@ async function selfHostBootstrapIfFresh(databaseUrl: string): Promise<void> {
       await new Promise((res) => setTimeout(res, 2000));
     }
 
-    const { rows: [bj] } = await client.query<{ ok: boolean }>(
-      "select to_regclass('basejump.account_user') is not null as ok",
+    const { rows: [present] } = await client.query<{ basejump: boolean; managed: boolean }>(
+      "select to_regclass('basejump.account_user') is not null as basejump, to_regclass('kortix.accounts') is not null as managed",
     );
-    if (bj?.ok) {
-      console.log('[migrate] basejump prerequisites already present — skipping bootstrap.');
+    if (present?.basejump || present?.managed) {
+      console.log('[migrate] prerequisites already present (basejump stub or managed schema) — skipping bootstrap.');
       return;
     }
 
@@ -205,17 +202,23 @@ async function selfHostBootstrapIfFresh(databaseUrl: string): Promise<void> {
       }
     }
     console.log(`[migrate] bootstrap complete (${applied} statements applied, ${skippedStorage} storage statements skipped).`);
-  } finally {
-    await client.end();
-  }
+  });
+}
+
+/** The pinned Supabase roots as a PEM file, because pg reads `sslrootcert` from disk. */
+function writeSupabaseCaFile(): string {
+  const file = join(mkdtempSync(join(tmpdir(), 'kortix-supabase-ca-')), 'root.pem');
+  writeFileSync(file, SUPABASE_ROOT_CAS.join(''));
+  return file;
 }
 
 async function main() {
   const [cmd = 'up', ...rest] = process.argv.slice(2);
-  // pg connects in plaintext unless the URL asks for TLS. `no-verify`: Supabase
-  // certificates chain to Supabase's own CA, which Node does not trust.
+  // pg connects in plaintext unless the URL asks for TLS. Supabase certificates
+  // chain to Supabase's own root CAs, which Node does not trust: pin them, so
+  // the runner checks the server it writes the schema to (CASA 4.1.2).
   const resolvedUrl = resolveUrl(rest);
-  const databaseUrl = requiresTls(resolvedUrl) ? `${resolvedUrl}${resolvedUrl.includes('?') ? '&' : '?'}sslmode=no-verify` : resolvedUrl;
+  const databaseUrl = requiresTls(resolvedUrl) ? verifiedSupabaseUrl(resolvedUrl, writeSupabaseCaFile()) : resolvedUrl;
   const checkOrder = migrationCheckOrder(cmd, databaseUrl, process.env.KORTIX_PREVIEW_MIGRATION);
   const countArg = rest.find((a) => a.startsWith('--count='))?.slice('--count='.length);
   const runtimeMigrations = materializeMigrationRuntimeDirectory(MIGRATIONS_DIR);
@@ -288,12 +291,6 @@ async function main() {
         return;
       case 'local-up': {
         await autoBaselineIfNeeded(base, databaseUrl);
-        const warmIndexRepair = await repairLocalWarmSessionIndex(databaseUrl);
-        if (warmIndexRepair.repaired) {
-          console.warn(
-            `[migrate] repaired local warm-session index; discarded ${warmIndexRepair.discardedDuplicates} duplicate row(s).`,
-          );
-        }
         if (await repairLocalAuditV2Ledger(databaseUrl, MIGRATIONS_DIR)) {
           console.warn('[migrate] recorded the complete untracked local audit-v2 schema.');
         }

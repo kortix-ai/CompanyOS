@@ -10,7 +10,7 @@ import type { SessionPromptDelivery, SessionPromptSteerFallback } from '@kortix/
  * derives that key from the command id. A row that goes back on the queue after
  * it has ALREADY BEEN POSTED — a redelivery, a released Stop, "send now" on a
  * stop-paused row — would re-POST under the same key and be answered
- * `200 {"deduplicated": true}`, which `postPrompt` reads as delivered. OpenCode
+ * `200 {"deduplicated": true}`, which `postPrompt` reads as delivered. The runtime
  * never receives the message and the row is force-closed ten minutes later with
  * nothing logged but "no proof it was consumed".
  *
@@ -51,7 +51,7 @@ export function withRemintedWireId(id: string): SQL {
     coalesce(${sessionLifecycleCommands.payload}->'redeliveredMessageIds', '[]'::jsonb) || ${JSON.stringify([id])}::jsonb)`;
 }
 
-/** One part of a prompt body, in OpenCode's own `/prompt_async` shape. */
+/** One part of a prompt body, as the box's OpenCode-shaped `/prompt_async` route takes it. */
 export interface PromptPartWire {
   type: 'text' | 'file' | 'agent';
   text?: string;
@@ -93,8 +93,8 @@ export interface QueuedContinueSessionPayload {
    *  dead-letter alert so "which automation lost its prompt" is answerable
    *  from the log line alone. */
   triggerSlug?: string | null;
-  /** Allow-listed env applied before delivery (email turns on connector MCP). */
-  opencodeEnv?: Record<string, string | null>;
+  /** Durable audit, independent of mutable delivery state in result. */
+  capacityRouting?: { intendedModel: string; model: string; reason: string };
   /**
    * Written by `deliverThroughQueue` for a producer that used to call
    * `continueSession` directly (a channel reply, a question answer). Two things
@@ -111,11 +111,11 @@ export interface QueuedContinueSessionPayload {
    *  what makes `prompt:<sessionId>:<clientMessageId>` a real idempotency key. */
   clientMessageId?: string;
   /**
-   * The CLIENT-minted OpenCode wire id, used VERBATIM on first delivery.
+   * The CLIENT-minted wire id, used VERBATIM on first delivery.
    *
    * The client mints it because the client is the process holding the
-   * transcript: OpenCode decides "has this prompt already been answered?" by id
-   * order, so an id has to be placed above everything already on record. The
+   * transcript: an OpenCode box decides "has this prompt already been answered?"
+   * by id order, so an id has to be placed above everything already on record. The
    * control plane mints one only on redelivery, where it re-reads the
    * transcript first (see `wire-message-id.ts`).
    */
@@ -165,7 +165,7 @@ export interface QueuedContinueSessionPayload {
   /** The turn token this prompt continues. Its delivery marks that turn
    *  resumed in the ledger (`markTurnResumed`). */
   resumesTurn?: string;
-  /** How many times this row has already been POSTed to OpenCode. Suffixes the
+  /** How many times this row has already been POSTed to the runtime. Suffixes the
    *  delivery's idempotency key — see `withNextDeliveryAttempt`. */
   deliveryAttempt?: number;
   /**
@@ -188,29 +188,50 @@ export interface QueuedContinueSessionPayload {
   clientSentAtMs?: number;
   placement?: 'transcript' | 'composer';
   /**
-   * How the prompt reaches a running turn (`SessionPromptDelivery`). Absent on
-   * rows from before steering: `placement` implies it. `placement` is stored
-   * beside it, derived (`interrupt` → `transcript`, else `composer`), so an
-   * older API task treats a `steer` row as a Queue List row.
+   * Written as `steer` for every new row. Admission does not read it: every
+   * row steers a running turn (`inbox-admission.ts`). Older rows may carry
+   * `queue` or `interrupt`; they are delivered the same way.
    */
   delivery?: SessionPromptDelivery;
-  /** Why a `steer` row went out as `queue` instead. Written once, with `delivery: 'queue'`. */
+  /** Why the row did not steer a running turn (`recordSteerFallback`). */
   steerFallback?: SessionPromptSteerFallback;
+  /** The turn whose runtime refused this row's steer (`turn_ended`). The row
+   *  starts the next turn instead of re-steering into this one. */
+  steerRefusedTurn?: string;
   parts?: PromptPartWire[];
   overrides?: PromptOverridesWire;
   /** The row's `actor_user_id` is the person who sent it — see
    *  `ContinueSessionCommand.bindTurnIdentity`. Absent on older rows, which
    *  keep the token's identity. */
   bindTurnIdentity?: boolean;
+  /** The row's `actor_user_id` is a person whose answer, decision or note
+   *  this is (a follow-up from `deliverThroughQueue`). The drain re-checks
+   *  that they may run the agent the delivery runs, as it does for a
+   *  `bindTurnIdentity` prompt. Absent on rows queued before the check. */
+  checkSenderAgent?: boolean;
   /** The Kortix session whose agent sent this prompt. Absent when a person
    *  sent it. Set by the server from the caller's credential, never the body. */
   authorSessionId?: string;
-  /** The sender was the session owner or a project manager when they sent
-   *  this, so as a Quick Queue row it may end ANY running turn. Without it the
-   *  row ends only a turn its own sender prompted (`turn-stop-authority.ts`).
-   *  Absent on rows from before the rule. */
-  mayStopAnyTurn?: boolean;
-  /** Deliver as OpenCode `noReply`: the message joins the transcript and no
+  /** A notice batch (session-notice-batch.ts): every session whose notice it
+   *  carries. `authorSessionId` names only the first notice's. */
+  noticeAuthorSessionIds?: string[];
+  /** Deliver as `noReply`: the message joins the transcript and no
    *  turn starts. The first message of a conversation with people. */
   noReply?: boolean;
+  /**
+   * In memory only, never enqueued: the drain stamped a Bot chat sender line
+   * on `text` and `parts` (`lib/bots/sender.ts`). Delivery then sends no
+   * `author`, so the model reads one sender format, not `[From: ..]` as well.
+   */
+  senderStamped?: boolean;
+  /**
+   * The boot hold (`boot-claim.ts`): until this instant the session's box may
+   * claim this prompt at boot, and the row's `available_at` is this instant, so
+   * no drain takes it before. Written only on a composer's first prompt
+   * (`bootClaimHold`). ONE-SHOT: the box's claim, the drain's claim
+   * (`claimDueLifecycleCommands`) and the release (`releaseBootHold`) each
+   * remove it in the same statement that takes the row. Whoever removes it
+   * from a `queued` row delivers it, and nothing can put it back.
+   */
+  bootClaimUntil?: string;
 }

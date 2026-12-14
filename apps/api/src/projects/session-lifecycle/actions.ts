@@ -8,10 +8,6 @@ import { isMyKortixAgentName } from '@kortix/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import { revokeSessionConnectorTokens } from '../../repositories/account-tokens';
 import { revokeAllPublicSharesForSession } from '../../shared/session-public-shares';
-import {
-  legacyRehydrateSpec,
-  rehydrateSessionChat,
-} from '../legacy-migration-rehydrate';
 import { withProjectGitAuth } from '../lib/git';
 import { scheduleSessionConfigConvergence } from '../lib/session-config-convergence';
 import { refreshResumedSandboxRuntimeAssets } from '../lib/sandbox-runtime-refresh';
@@ -19,8 +15,8 @@ import { allocateSessionRuntime } from '../lib/session-runtime-allocator';
 import {
   projectImageAllowedForSession,
   sandboxSlugFromSessionMetadata,
-  repositoryAccessFromSessionMetadata,
 } from '../lib/session-sandbox-metadata';
+import { refreshSessionRepositoryVerdict } from '../lib/session-repository-access';
 import {
   buildSessionSandboxEnvVars,
   sandboxCallbackDeadTunnelReason,
@@ -39,11 +35,11 @@ import {
   RUNTIME_IDENTITY_UNAVAILABLE,
 } from '../runtime-identity';
 import { inspectSandboxRuntime } from '../runtime-inspection';
-import { WARM_SESSION_METADATA_KEY } from '../lib/warm-sessions';
 import { prepareInitialSandboxTurn } from '../session-turn-ledger';
 import { sessionRestoreUntil } from '../session-log-purge';
 import { claimInPlaceRestart } from './runtime-restart-claim';
 import { DELETED_DURING_CREATE_KEY } from './restore-session';
+import { onRemovedProvider, retireRemovedProviderRow } from './removed-provider-row';
 import { transitionSandbox, transitionSession } from './status-transitions';
 import {
   DELETED_SESSION_CLEARED_KEYS,
@@ -54,10 +50,6 @@ import {
   RUNTIME_RESTART_LEASE_MS,
   restartClaimIsActive,
 } from './runtime-restart-fence';
-
-/** Warm (pre-created, never prompted) and not tombstoned. See ../lib/warm-sessions.ts. */
-const UNCLAIMED_WARM_SESSION = sql`${projectSessions.metadata}->>${WARM_SESSION_METADATA_KEY}::text = 'true'
-  AND coalesce(${projectSessions.metadata}->>'deletedAt', '') = ''`;
 
 /** The in-place restart claim. The restart finalize and failure writes drop it. */
 const RESTART_CLAIM_KEYS = [
@@ -72,10 +64,8 @@ export async function deleteSession(input: {
   sessionId: string;
   accountId: string;
   userId: string;
-  /** Delete only a still-warm, untombstoned session: the tombstone CAS loses to a claim. */
-  warmOnly?: boolean;
 }): Promise<{ ok: true; restore_until: string } | { error: string; status: number }> {
-  const { projectId, sessionId, accountId, userId, warmOnly } = input;
+  const { projectId, sessionId, accountId, userId } = input;
   const [sandbox] = await db
     .select()
     .from(sessionSandboxes)
@@ -91,12 +81,8 @@ export async function deleteSession(input: {
   // Release the session's prompt attachments before the tombstone, so a failed
   // release fails a delete that can still be retried. The cleanup sweep then
   // removes each unreferenced object before its metadata.
-  // A warm session holds no prompt yet. Skipped there, because a claim that wins
-  // the race below inserts its prompt first, and this release would drop it.
-  if (!warmOnly) {
-    const { releasePromptAttachmentsForSession } = await import('../prompt-attachments');
-    await releasePromptAttachmentsForSession({ sessionId, projectId, accountId });
-  }
+  const { releasePromptAttachmentsForSession } = await import('../prompt-attachments');
+  await releasePromptAttachmentsForSession({ sessionId, projectId, accountId });
 
   const deletedAt = new Date();
   // Merged in SQL: the tombstone must not write back a metadata object read
@@ -108,7 +94,6 @@ export async function deleteSession(input: {
     guard: and(
       eq(projectSessions.projectId, projectId),
       eq(projectSessions.accountId, accountId),
-      warmOnly ? UNCLAIMED_WARM_SESSION : undefined,
     ),
   });
 
@@ -129,7 +114,7 @@ export async function deleteSession(input: {
   if (sandbox) {
     const removable =
       !!sandbox.externalId &&
-      (config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(sandbox.provider);
+      config.canRemoveOnProvider(sandbox.provider);
     // One statement, merged in SQL, from the row the UPDATE locks:
     //   - strip every lifecycle fence (restart, wake, recovery, turn
     //     authority), so a detached restart or recovery that is still running
@@ -211,33 +196,6 @@ export async function deleteSession(input: {
   return { ok: true, restore_until: sessionRestoreUntil(tombstone.deletedAt)!.toISOString() };
 }
 
-/**
- * Delete every unclaimed warm session of a project, all users. A warm box boots
- * with the project's env of that moment (KORTIX_FEATURE_FLAGS is boot-only), so a flag
- * change must not let a box provisioned before it be adopted. Deleting also
- * removes the box, so it stops billing.
- *
- * The tombstone keeps the `warm` marker, so the row stays out of every list, and
- * both adoption CASes (claim, `/start`) refuse a tombstoned row. A claim that
- * commits first keeps its session and the old value.
- */
-export async function retireWarmProjectSessions(projectId: string): Promise<void> {
-  const rows = await db
-    .select({ sessionId: projectSessions.sessionId, accountId: projectSessions.accountId })
-    .from(projectSessions)
-    .where(and(eq(projectSessions.projectId, projectId), UNCLAIMED_WARM_SESSION));
-  for (const row of rows) {
-    await deleteSession({
-      projectId,
-      sessionId: row.sessionId,
-      accountId: row.accountId,
-      // No user deleted it. The tombstone is hidden from every list anyway.
-      userId: 'system',
-      warmOnly: true,
-    });
-  }
-}
-
 type RestartSessionInput = {
   loaded: {
     row: {
@@ -256,6 +214,8 @@ type RestartSessionInput = {
     agentName: string | null;
     runtimeSessionId: string | null;
     metadata?: Record<string, unknown> | null;
+    /** `project_sessions.created_by`: the launcher half of repository access. */
+    createdBy?: string | null;
   };
   projectId: string;
   sessionId: string;
@@ -265,12 +225,20 @@ export async function restartSession(
   input: RestartSessionInput,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const { session, sessionId } = input;
-  const providerName = session.sandboxProvider as SandboxProviderName;
-  if (
-    !(config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(
-      providerName,
-    )
-  ) {
+  // A Managed PI session (flag `managed_pi`) restarts on Managed PI while it can run here.
+  const allowedProviders = [
+    ...(config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]),
+    ...(config.isManagedPiAvailable() ? ['managed_pi'] : []),
+  ] as readonly string[];
+  // A session on a provider this deployment no longer runs (Daytona, E2B)
+  // restarts on a fresh box on the default provider, as its open does
+  // (`allocateRuntimeOnOpen`).
+  const providerName = (
+    allowedProviders.includes(session.sandboxProvider)
+      ? session.sandboxProvider
+      : config.getDefaultProvider()
+  ) as SandboxProviderName;
+  if (!allowedProviders.includes(providerName)) {
     return {
       status: 400,
       body: { error: `Restart is not supported for provider ${providerName}` },
@@ -287,17 +255,21 @@ export async function restartSession(
     };
   }
 
-  const [existingSandbox] = await db
+  const [loadedSandbox] = await db
     .select()
     .from(sessionSandboxes)
     .where(eq(sessionSandboxes.sandboxId, sessionId))
     .limit(1);
+  // A row on a removed provider has no live box: it gives the box up (its
+  // external id goes), and the branch below replaces it with a fresh one.
+  const existingSandbox =
+    loadedSandbox && onRemovedProvider(loadedSandbox)
+      ? await retireRemovedProviderRow(loadedSandbox)
+      : loadedSandbox;
 
   if (
     existingSandbox?.externalId &&
-    (config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(
-      existingSandbox.provider,
-    )
+    allowedProviders.includes(existingSandbox.provider)
   ) {
     return restartInPlace(input, existingSandbox, existingSandbox.externalId);
   }
@@ -318,6 +290,12 @@ export async function restartSession(
     );
   }
 
+  if (providerName !== session.sandboxProvider) {
+    await db
+      .update(projectSessions)
+      .set({ sandboxProvider: providerName })
+      .where(eq(projectSessions.sessionId, sessionId));
+  }
   await provisionReplacementRuntime(input, providerName);
   return {
     status: 202,
@@ -336,19 +314,27 @@ async function provisionReplacementRuntime(
       ? (session.metadata.initial_prompt as string)
       : null;
   const initialTurn = initialPrompt ? prepareInitialSandboxTurn() : null;
-  const opencodeModel =
-    typeof session.metadata?.opencode_model === 'string'
-      ? (session.metadata.opencode_model as string)
+  const sessionModel =
+    typeof session.metadata?.model === 'string'
+      ? (session.metadata.model as string)
       : null;
 
   await transitionSession('provision', sessionId, { error: null, sandboxUrl: null });
+  // A new box takes its env and image from the agent's grant of NOW, both ways.
+  // View mode is decided first from the row this request read: in view mode no roster read decides (M1).
+  const { access: repositoryAccess, byView: repositoryAccessByView } = await refreshSessionRepositoryVerdict(
+    {
+      sessionId,
+      projectId,
+      accountId: loaded.row.accountId,
+      agentName: session.agentName,
+      createdBy: session.createdBy ?? null,
+      metadata: session.metadata,
+    },
+    { project: loaded.row },
+  );
 
   const runtimeMetadata = { restarted_at: new Date().toISOString() };
-  const rehydrate = legacyRehydrateSpec(
-    session.metadata,
-    loaded.row.metadata,
-    loaded.row.projectId,
-  );
   allocateSessionRuntime({
     sessionId,
     accountId: loaded.row.accountId,
@@ -358,14 +344,16 @@ async function provisionReplacementRuntime(
     providerName,
     baseRef: session.baseRef ?? loaded.row.defaultBranch,
     agentName: session.agentName ?? 'default',
-    allowProjectImage: projectImageAllowedForSession(
-      session.agentName,
-      repositoryAccessFromSessionMetadata(session.metadata),
-    ),
+    allowProjectImage: projectImageAllowedForSession(session.agentName, repositoryAccess),
     sandboxSlug: sandboxSlugFromSessionMetadata(session.metadata),
     runtimeMetadata,
     initialTurn,
-    sessionMetadata: { ...(session.metadata ?? {}), ...runtimeMetadata },
+    sessionMetadata: {
+      ...(session.metadata ?? {}),
+      repository_access: repositoryAccess,
+      workspace_mode: repositoryAccess ? 'branch' : 'runtime',
+      ...runtimeMetadata,
+    },
     buildEnvVars: () =>
       buildSessionSandboxEnvVars({
         accountId: loaded.row.accountId,
@@ -375,26 +363,16 @@ async function provisionReplacementRuntime(
         repoUrl: loaded.row.repoUrl,
         baseRef: session.baseRef ?? loaded.row.defaultBranch,
         agentName: session.agentName ?? 'default',
-        opencodeModel,
+        sessionModel,
         defaultBranch: loaded.row.defaultBranch,
         manifestPath: loaded.row.manifestPath,
-        // A restarted My Kortix session must keep its runtime: without this
-        // the rebuilt env loses KORTIX_PROJECT_AUTO_CLONE=0 and My Kortix's
-        // config, so the daemon clones the project into its empty workspace.
+        projectMetadata: loaded.row.metadata,
+        // A restarted My Kortix session must keep its runtime and config.
         platformMetaAgent: isMyKortixAgentName(session.agentName ?? ''),
-        repositoryAccess: repositoryAccessFromSessionMetadata(session.metadata),
-        restoreSessionBranch: true,
+        repositoryAccess,
+        repositoryAccessByView,
       }),
     resolveGitProject: async () => withProjectGitAuth(loaded.row as any),
-    beforeActive: rehydrate
-      ? (externalId) =>
-          rehydrateSessionChat({
-            sessionId,
-            externalId,
-            provider: providerName,
-            spec: rehydrate,
-          })
-      : undefined,
   });
 }
 
@@ -585,7 +563,10 @@ async function runRestartInPlace(restart: InPlaceRestart): Promise<void> {
 async function restartProviderBox(restart: InPlaceRestart): Promise<void> {
   const { loaded, projectId, sessionId, existingSandbox, externalId, provider, restartId } = restart;
   if (!(await ownsRestart(restart, 'before_stop'))) return;
-  await provider.stop(externalId).catch(() => {});
+  // A restart is a reboot: the stop keeps only the disk, so the start below
+  // cold-boots. A memory resume brought back the very state a restart is for
+  // (prod 2026-11-28: two wake-ladder restarts resumed 40 runaway processes).
+  await provider.stop(externalId, { discardMemory: true }).catch(() => {});
   if (!(await ownsRestart(restart, 'after_stop'))) return;
   invalidateSandbox(externalId);
   await db
@@ -601,8 +582,8 @@ async function restartProviderBox(restart: InPlaceRestart): Promise<void> {
       ),
     );
   await provider.start(externalId, {
-    // A restore from cold storage runs inside start() and can outlast
-    // the restart lease; keep it, fenced to this restart.
+    // A restore from cold storage, or a wait for host capacity, runs inside
+    // start() and can outlast the restart lease; keep it, fenced to this restart.
     onProgress: async () => {
       const leaseExpiresAt = new Date(Date.now() + RUNTIME_RESTART_LEASE_MS);
       await db
@@ -715,9 +696,9 @@ async function restartProviderBox(restart: InPlaceRestart): Promise<void> {
   // beats one parked because a git read failed.
   //
   // This used to push the compiled config alone. That moved the etag and
-  // left the agent unchanged, because opencode reads the agent `.md` files
+  // left the agent unchanged, because OpenCode read the agent `.md` files
   // from the working tree and a restart never touched them. The
-  // convergence syncs those files first, and skips the second opencode
+  // convergence syncs those files first, and skips the second runtime
   // restart entirely when the box is already current.
   //
   // A restart resumes the SAME VM, so the daemon's boot-time reconcile
@@ -733,7 +714,7 @@ async function restartProviderBox(restart: InPlaceRestart): Promise<void> {
   // now also fetches the live managed-model lineup and rewrites the
   // overlay file (see `convergeManagedModelCatalog`, `allowRestart:
   // false`), and config convergence right below is what actually
-  // RESPAWNS opencode. Racing the two left a real dev box restarting
+  // RESPAWNS the runtime. Racing the two left a real dev box restarting
   // straight back onto its stale managed lineup 2026-09-26: the config
   // convergence's respawn read whatever catalog file was on disk at THAT
   // instant, and the runtime-asset refresh's write had not landed yet.

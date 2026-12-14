@@ -1,7 +1,9 @@
+import { useTranslations } from '../../../i18n';
+
 import type { SpaceGroup } from '@kortix/sdk';
 
 import { CountBadge } from '../../../primitives/count-badge';
-import { Tabs, TabsListCompact, TabsTriggerCompact } from '../../../primitives/tabs';
+import { Tabs, TabsList, TabsTrigger } from '../../../primitives/tabs';
 
 /** The sentinel filter value that shows every space (grouped). */
 export const ALL_SPACES = 'all';
@@ -21,21 +23,25 @@ export function CatalogSpaceTabs<T>({
   value: string;
   onValueChange: (value: string) => void;
 }) {
+  const t = useTranslations('spaces');
   // Only worth a filter when the project actually splits into spaces.
   const hasRealSplit = groups.some((g) => !g.isDefault);
   if (!hasRealSplit) return null;
 
   return (
     <Tabs value={value} onValueChange={onValueChange}>
-      <TabsListCompact aria-label="Filter by space">
-        <TabsTriggerCompact value={ALL_SPACES}>All</TabsTriggerCompact>
+      {/* The Triggers page's filter tabs: secondary, sm, text-xs triggers. */}
+      <TabsList type="secondary" size="sm" className="justify-start" aria-label={t('filter')}>
+        <TabsTrigger value={ALL_SPACES} className="text-xs">
+          {t('all')}
+        </TabsTrigger>
         {groups.map((group) => (
-          <TabsTriggerCompact key={group.name} value={group.name}>
+          <TabsTrigger key={group.name} value={group.name} className="text-xs">
             {group.label}
             <CountBadge count={group.items.length} tone="neutral" />
-          </TabsTriggerCompact>
+          </TabsTrigger>
         ))}
-      </TabsListCompact>
+      </TabsList>
     </Tabs>
   );
 }

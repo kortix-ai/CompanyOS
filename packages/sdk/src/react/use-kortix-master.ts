@@ -25,7 +25,7 @@
  * is already a host-agnostic part of this SDK — apps/web's
  * `@/stores/server-store` is already just a re-export of it. Hooks here use
  * it directly, exactly like the existing `./use-runtime-reconnect` and
- * `./use-opencode-events` SDK hooks do.
+ * `./use-runtime-events` SDK hooks do.
  *
  * Query keys below are copied VERBATIM from the pre-migration web hooks
  * (array literal contents, ordering, and types unchanged) — this is a hard
@@ -140,9 +140,8 @@ import type {
   SystemReloadMode,
 } from '../core/runtime/client';
 
-// Re-export the request/response types unchanged — hosts that today import
-// them from `@kortix/sdk/opencode-client` (via the web hook files) keep that
-// path working; hosts consuming this module directly get the same names.
+// Re-export the request/response types unchanged, so a host reads the hooks
+// and their types from one module.
 export type {
   CredentialItem,
   CredentialWithValue,
@@ -353,7 +352,7 @@ export function useKortixProjectForSession(
 
 /**
  * Fetch sessions linked to a specific project.
- * Returns OpenCode session objects enriched with title, time, etc.
+ * Returns runtime session objects enriched with title, time, etc.
  *
  * @deprecated Part of the kortix-master client. The sandbox daemon serves none of its routes: every call answers 404. Removed in the next major.
  */
@@ -364,7 +363,7 @@ export function useKortixProjectSessions(
 ) {
   const serverUrl = useServerStore((s) => s.getActiveServerUrl());
   // `listKortixProjectSessions` itself returns `unknown[]` (its enriched
-  // OpenCode-session shape isn't schema-typed at the source) — mirror that
+  // runtime-session shape isn't schema-typed at the source) — mirror that
   // here rather than lying about the element shape with `any`.
   return useQuery<unknown[]>({
     queryKey: ['kortix', 'projects', projectId, 'sessions', identity.userId ?? 'anonymous', serverUrl],
@@ -960,6 +959,28 @@ export interface ProjectNotification {
 }
 
 /**
+ * The notification `ev` raises for `handle`, or null. Self-produced events and
+ * malformed assignment payloads raise none. One classifier per call: the
+ * mention regex is built once for the handle.
+ */
+function notificationClassifier(handle: string): (ev: TicketEvent) => 'assigned' | 'mention' | null {
+  const h = handle.toLowerCase();
+  const mentionRe = new RegExp(`(^|\\s)@${h.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}\\b`, 'i');
+  return (ev) => {
+    // Skip events the user themselves initiated (actor_type=user,actor_id=handle).
+    if (ev.actor_type === 'user' && (ev.actor_id ?? '').toLowerCase() === h) return null;
+    if (ev.type === 'assigned') {
+      try {
+        const p = ev.payload_json ? JSON.parse(ev.payload_json) : null;
+        if (p?.assignee_type === 'user' && (p.assignee_id ?? '').toLowerCase() === h) return 'assigned';
+      } catch {}
+      return null;
+    }
+    return ev.type === 'comment' && ev.message && mentionRe.test(ev.message) ? 'mention' : null;
+  };
+}
+
+/**
  * Count events that are meaningful for the current human:
  *   - they were assigned to this user (user.assignee_id === handle)
  *   - they were @-mentioned in a comment body (message contains `@handle`)
@@ -983,25 +1004,12 @@ export function computeUnread(
   let latest: string | null = null;
   let total = 0;
   if (!events) return { total, byTicket, latestAt: null };
-  const h = handle.toLowerCase();
-  const mentionRe = new RegExp(`(^|\\s)@${h.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}\\b`, 'i');
+  const classify = notificationClassifier(handle);
 
   for (const ev of events) {
     if (sinceIso && ev.created_at <= sinceIso) continue;
     if (!latest || ev.created_at > latest) latest = ev.created_at;
-    // Skip events the user themselves initiated (actor_type=user,actor_id=handle).
-    if (ev.actor_type === 'user' && (ev.actor_id ?? '').toLowerCase() === h) continue;
-
-    let hit = false;
-    if (ev.type === 'assigned') {
-      try {
-        const p = ev.payload_json ? JSON.parse(ev.payload_json) : null;
-        if (p?.assignee_type === 'user' && (p.assignee_id ?? '').toLowerCase() === h) hit = true;
-      } catch {}
-    } else if (ev.type === 'comment' && ev.message && mentionRe.test(ev.message)) {
-      hit = true;
-    }
-    if (!hit) continue;
+    if (!classify(ev)) continue;
 
     total++;
     byTicket.set(ev.ticket_id, (byTicket.get(ev.ticket_id) ?? 0) + 1);
@@ -1025,21 +1033,14 @@ export function computeNotifications(
   sinceIso: string | null,
 ): ProjectNotification[] {
   if (!events) return [];
-  const h = handle.toLowerCase();
-  const mentionRe = new RegExp(`(^|\\s)@${h.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}\\b`, 'i');
+  const classify = notificationClassifier(handle);
   const out: ProjectNotification[] = [];
   for (const ev of events) {
     if (sinceIso && ev.created_at <= sinceIso) continue;
-    if (ev.actor_type === 'user' && (ev.actor_id ?? '').toLowerCase() === h) continue;
-
-    if (ev.type === 'assigned') {
-      try {
-        const p = ev.payload_json ? JSON.parse(ev.payload_json) : null;
-        if (p?.assignee_type === 'user' && (p.assignee_id ?? '').toLowerCase() === h) {
-          out.push({ event: ev, ticket_id: ev.ticket_id, kind: 'assigned' });
-        }
-      } catch {}
-    } else if (ev.type === 'comment' && ev.message && mentionRe.test(ev.message)) {
+    const kind = classify(ev);
+    if (kind === 'assigned') {
+      out.push({ event: ev, ticket_id: ev.ticket_id, kind: 'assigned' });
+    } else if (kind === 'mention') {
       out.push({ event: ev, ticket_id: ev.ticket_id, kind: 'mention', relatedComment: ev });
     }
   }
@@ -1351,7 +1352,7 @@ export function useRegisterSandboxService() {
   });
 }
 
-// Reload already has a home in the SDK (`systemReload` in `../opencode/client`,
+// Reload already has a home in the SDK (`systemReload` in `../core/runtime/client`,
 // backing `POST /kortix/services/system/reload`) — reused directly rather
 // than duplicated here. It resolves the active runtime URL itself (the same
 // zustand state `getActiveServerUrl()` above reads).

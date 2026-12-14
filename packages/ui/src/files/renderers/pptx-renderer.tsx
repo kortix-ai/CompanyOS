@@ -2,8 +2,8 @@
 
 import { WarningIcon as AlertTriangle } from '@phosphor-icons/react';
 import { useTranslations } from '../../i18n';
-import { PowerPointViewer, type ViewerTheme } from 'pptx-react-viewer';
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { PowerPointViewer, type PowerPointViewerHandle, type ViewerMode, type ViewerTheme } from 'pptx-react-viewer';
+import { useCallback, useEffect, useState, type Ref } from 'react';
 import { I18nextProvider } from 'react-i18next';
 
 import { Button } from '../../primitives/button';
@@ -14,6 +14,7 @@ import { cn } from '../../lib/utils';
 import { getPptxI18n } from './pptx-i18n';
 import './pptx-viewer.css';
 import { Download } from '../../internal/icons/download';
+import { useStageFitScale } from './shared/use-stage-fit-scale';
 
 interface PptxRendererProps {
   content?: string | null;
@@ -32,6 +33,10 @@ interface PptxRendererProps {
   onDownload?: () => void;
   isDownloading?: boolean;
   onFullScreen?: () => void;
+  /** The viewer's API (go to a slide, switch to present mode), once the deck is parsed. */
+  viewerRef?: Ref<PowerPointViewerHandle>;
+  /** The viewer's mode changed (preview, present). */
+  onModeChange?: (mode: ViewerMode) => void;
 }
 
 /**
@@ -80,28 +85,10 @@ const PPTX_DESKTOP_STAGE_WIDTH = 1040;
 
 /**
  * Scales the fixed-width desktop stage down to fit a narrower viewport, never
- * up. Uses a callback ref (rather than a plain `useRef`) so the observer
- * attaches exactly when the viewport element mounts — it doesn't exist yet on
- * first render, since the viewer only appears once the file bytes finish
- * loading.
+ * up — one call into the shared fit-scale hook (the presentation slide's
+ * iframe is the other consumer, with upscale allowed).
  */
-function usePptxStageScale(): [(node: HTMLDivElement | null) => void, number] {
-  const [node, setNode] = useState<HTMLDivElement | null>(null);
-  const [scale, setScale] = useState(1);
-
-  useLayoutEffect(() => {
-    if (!node || typeof ResizeObserver === 'undefined') return;
-
-    const observer = new ResizeObserver((entries) => {
-      const width = entries[0]?.contentRect.width ?? node.clientWidth;
-      setScale(Math.min(1, width / PPTX_DESKTOP_STAGE_WIDTH));
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [node]);
-
-  return [setNode, scale];
-}
+const usePptxStageScale = () => useStageFitScale(PPTX_DESKTOP_STAGE_WIDTH, undefined, { allowUpscale: false });
 
 /**
  * PptxRenderer — renders `.pptx`/`.ppt` decks inline with pptx-react-viewer,
@@ -116,6 +103,8 @@ export function PptxRenderer({
   className,
   onDownload,
   isDownloading,
+  viewerRef,
+  onModeChange,
 }: PptxRendererProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
@@ -187,7 +176,7 @@ export function PptxRenderer({
           <AlertTriangle className="text-muted-foreground h-4 w-4" />
         </div>
         <p className="text-muted-foreground text-sm">{tI18nComplete.raw('textc6902b467e2d')}</p>
-        <Button size="sm" variant="outline" onClick={handleDownload} disabled={busy}>
+        <Button variant="outline" onClick={handleDownload} disabled={busy}>
           {busy ? <KortixLoader size="small" /> : <Download className="mr-2 h-4 w-4" />}
           {tI18nComplete.raw('texteaef0b00e1d6')}
         </Button>
@@ -216,11 +205,15 @@ export function PptxRenderer({
         className="h-full flex-none"
         style={{
           width: stageScale < 1 ? PPTX_DESKTOP_STAGE_WIDTH : '100%',
+          // Taller by the same factor, so the scaled stage still fills the pane's height.
+          height: stageScale < 1 ? `${100 / stageScale}%` : undefined,
           transform: stageScale < 1 ? `scale(${stageScale})` : undefined,
         }}
       >
         <I18nextProvider i18n={getPptxI18n()}>
           <PowerPointViewer
+            ref={viewerRef}
+            onModeChange={onModeChange}
             content={bytes}
             fileName={fileName}
             canEdit={false}

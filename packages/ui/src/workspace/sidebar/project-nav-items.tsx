@@ -1,22 +1,30 @@
 'use client';
 
-import { ProjectAppsNavItem } from './footer/project-apps-nav';
+import { ProjectAppsNavItem, ProjectArtifactsNavItem } from './footer/project-apps-nav';
+import { ProjectBotsNavItem } from './footer/project-bots-nav';
 import { ProjectGoalsNavItem } from './footer/project-goals-nav';
-import { ProjectArtifactsNavItem } from './footer/project-artifacts-nav';
-import { ProjectRoomsNavItem } from './footer/project-rooms-nav';
+import { ProjectMemoryNavItem } from './footer/project-memory-nav';
 import { ProjectFilesNavItem } from './footer/project-files-nav';
+import { ProjectReviewNavItem } from './footer/project-review-nav';
+import { ProjectTasksNavItem } from './footer/project-tasks-nav';
+import { PinnableRow, type PinnablePage } from './rail-pins';
 import {
   CustomizeGlyph,
   useCapabilityAccess,
 } from '../../internal/layout/project-settings-nav';
-import { isProjectAdminPath, ProjectCapabilityNav, useOpenNewAgent } from '../../internal/layout/project-capability-nav';
-import { capabilityTabHref } from '../../internal/lib/capability-tab-routes';
+import { isProjectAdminPath, useOpenNewAgent } from '../../internal/layout/project-capability-nav';
+import { NAV_ROW_ACTION_CLASS } from '../../internal/layout/project-nav-row';
+import { useDrawerViewport } from '../../primitives/drawer';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { useProjectCan } from '../../internal/lib/use-project-can';
 import { Button } from '../../primitives/button';
-import { ButtonGroup } from '../../primitives/button-group';
 import Hint from '../../primitives/hint';
-import { cn } from '../../lib/utils';
+import { SidebarMenuButton, SidebarMenuItem, useSidebar } from '../../primitives/sidebar';
+import { useIsMobile } from '../../internal/hooks';
+import { useTranslations } from '../../i18n';
+import { DotsThreeOutlineIcon, PlusIcon, StackSimpleIcon } from '@phosphor-icons/react';
+import { useFeatureFlag } from '@kortix/sdk/react';
+import { memo, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,20 +32,42 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
-import { SidebarMenuButton, SidebarMenuItem, useSidebar } from '../../primitives/sidebar';
 import { SidebarGlyph } from '../../icons/sidebar-toggle';
 import { useNavRowMeta } from './nav-row-meta';
-import { useIsMobile } from '../../internal/hooks';
-import { useTranslations } from '../../i18n';
 import {
   SIDEBAR_NAV_DEFAULTS,
   openCustomizeSidebar,
   useSidebarNavStore,
   type SidebarNavEntry,
 } from '../../internal/stores/sidebar-nav-store';
-import { CaretRightIcon, DotsThreeOutlineIcon, ListIcon, PlusIcon } from '@phosphor-icons/react';
 import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
-import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
+import { adminPath, uiRoutes } from '../../lib/routes';
+import { ProjectNavRow } from '../../internal/layout/project-nav-row';
+import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
+
+/**
+ * The nav rows under New session, in one fixed order. Each row applies its
+ * own flag and permission gate and renders nothing when the project does not
+ * offer it. Spaces are the channel sidebar under the `chat` flag
+ * (project-spaces-nav.tsx).
+ *
+ * `review` is first: it is the one row that counts what waits on you (change
+ * requests, agent questions, approvals), as Review is first in the Spaces
+ * list and a top row of the mobile drawer.
+ *
+ * `apps` is the Apps row. With the `library` flag on it is the one Library of
+ * Apps and artifacts; off, `artifacts` is its own row.
+ *
+ * `memory` (`config_volume`) is not pinnable. It is the only entry to
+ * workspace memory when `chat` is off.
+ *
+ * `bots` (`kortix_bot`) is last: a section, the Bots row and one row per Bot
+ * (`ProjectBotsNavItem`), right above the session list. Last, so its rows
+ * never push the fixed rows down. The icon rail (`sidebar_rail`) draws its own
+ * Bots button, so its More menu leaves it out.
+ */
+/** The customizable rows, Bots, Tasks (`ProjectBotNavItems`) and Agent templates (the rail's More, `kortix_bot`). */
+type NavRowId = SidebarNavEntry['id'] | 'bots' | 'tasks' | 'botTemplates';
 
 const subscribeNoop = () => () => {};
 
@@ -45,88 +75,126 @@ const subscribeNoop = () => () => {};
 const HOVER_CLOSE_DELAY_MS = 150;
 
 /**
- * The customizable nav rows under New session, in the order and with the
- * visibility chosen in "Customize sidebar" (`customize-sidebar-modal.tsx`).
- * Each row still applies its own flag and permission gate. More (rows set to
- * "Show in More", plus Customize sidebar) is last. Spaces are the channel
- * sidebar under the `project_channels` flag (project-spaces-nav.tsx).
- *
- * The layout lives in localStorage, which the server cannot read. The first
- * client render therefore uses the defaults, the same as the server HTML, and
- * the saved layout applies right after hydration.
+ * The rows in the order and visibility chosen in "Customize sidebar"
+ * (`customize-sidebar-modal.tsx`), then Bots. The layout lives in
+ * localStorage, which the server cannot read: the first client render uses the
+ * defaults, the same as the server HTML, and the saved layout applies right
+ * after hydration.
  */
-export function ProjectNavItems({ projectId }: { projectId: string }) {
+function useNavRows(): { shown: NavRowId[]; layout: readonly SidebarNavEntry[] } {
   const saved = useSidebarNavStore((s) => s.items);
   const hydrated = useSyncExternalStore(subscribeNoop, () => true, () => false);
-  const items = hydrated ? saved : SIDEBAR_NAV_DEFAULTS;
-  return (
-    <>
-      {items.map((entry) => (
-        <NavItem key={entry.id} entry={entry} projectId={projectId} />
-      ))}
-      <MoreNavItem projectId={projectId} items={items} />
-    </>
-  );
+  const layout = hydrated ? saved : SIDEBAR_NAV_DEFAULTS;
+  return { shown: [...layout.filter((e) => e.visibility !== 'never').map((e) => e.id), 'bots'], layout };
 }
 
-/**
- * The last nav row. Its menu holds every row set to "Show in More", so hiding
- * a row never makes its page unreachable, and then the one pointer path into
- * "Customize sidebar". Absent when the project offers the caller no row.
- */
-function MoreNavItem({
+/** `review={false}`: the host shows the Review row elsewhere (`chat` on: first in `ProjectSpacesNav`). */
+export const ProjectNavItems = memo(function ProjectNavItems({
   projectId,
-  items,
+  review = true,
+  bots = true,
+  customize = true,
+  pin,
+  counts = true,
 }: {
   projectId: string;
-  items: readonly SidebarNavEntry[];
+  review?: boolean;
+  /** False: the host shows the Bots row elsewhere (`chat` on: first in `ProjectSpacesNav`; the icon rail: its own button). */
+  bots?: boolean;
+  /** False: Customize has its own control (the icon rail's, `sidebar_rail`). */
+  customize?: boolean;
+  /** The rail's More menu: each row gets a pin button that shows the page on the rail. */
+  pin?: { pins: readonly PinnablePage[]; toggle: (id: PinnablePage) => void };
+  /** False (the rail's More menu): no count badges. */
+  counts?: boolean;
 }) {
+  const { shown, layout } = useNavRows();
+  // The rail's More menu (`pin`) lists every row; the plain sidebar follows the layout.
+  // The rail's More also lists Agent templates (the row draws nothing with `kortix_bot` off).
+  const rows: NavRowId[] = pin ? [...SIDEBAR_NAV_DEFAULTS.map((e) => e.id), 'bots', 'botTemplates'] : shown;
+  return (
+    <>
+      {rows.filter((id) => (review || id !== 'review') && (customize || id !== 'customize') && (bots && !pin ? true : id !== 'bots')).map((id) =>
+        pin && id !== 'customize' && id !== 'bots' && id !== 'memory' && id !== 'artifacts' && id !== 'botTemplates' && id !== 'tasks' ? (
+          <PinnableRow key={id} pinned={pin.pins.includes(id)} onToggle={() => pin.toggle(id)}>
+            <NavItem id={id} projectId={projectId} counts={counts} />
+          </PinnableRow>
+        ) : (
+          <NavItem key={id} id={id} projectId={projectId} counts={counts} />
+        ),
+      )}
+      {pin ? null : <MoreNavItem projectId={projectId} layout={layout} />}
+    </>
+  );
+});
+
+/**
+ * The last nav row. Its menu holds every row moved under More, so hiding a row
+ * never makes its page unreachable, then "Customize sidebar". Absent when the
+ * project offers the caller no row.
+ */
+function MoreNavItem({ projectId, layout }: { projectId: string; layout: readonly SidebarNavEntry[] }) {
   const t = useTranslations('sidebar');
   const meta = useNavRowMeta(projectId);
   const isMobile = useIsMobile();
+  // Below 768px the menu opens as a modal drawer: a click opens it.
+  // Hover-to-open would open the modal drawer, whose overlay fires pointerleave
+  // on this row and closes it again.
+  const sheet = useDrawerViewport();
   const { setOpenMobile } = useSidebar();
   const [open, setOpen] = useState(false);
+  const menuMounted = useMountAfterOpen(open);
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const hidden = items.filter((e) => e.visibility === 'never' && meta[e.id]);
+  const hidden = layout.filter((e) => e.visibility === 'never' && meta[e.id]);
+  // The Agent template library (`kortix_bot`): in More, where the host serves the page.
+  const botFlag = useFeatureFlag(projectId, 'kortix_bot');
+  const templatesHref = botFlag.enabled ? (uiRoutes().botTemplates?.(projectId) ?? null) : null;
 
   const closeSheet = () => {
     if (isMobile) setOpenMobile(false);
   };
 
-  // A mouse opens the menu on hover. Touch and keyboard keep the click and
-  // Enter/Space toggle from Radix.
+  // A mouse opens the menu on hover. Touch and keyboard keep the click and Enter/Space toggle.
+  // The menu was opened with the mouse: its close leaves focus where it is.
+  const byPointer = useRef(false);
   const cancelClose = () => clearTimeout(closeTimer.current);
   const hoverOpen = (e: PointerEvent) => {
-    if (e.pointerType !== 'mouse') return;
+    if (e.pointerType === 'mouse') byPointer.current = true;
+    if (e.pointerType !== 'mouse' || sheet) return;
     cancelClose();
     setOpen(true);
   };
   const hoverClose = (e: PointerEvent) => {
-    if (e.pointerType !== 'mouse') return;
+    if (e.pointerType !== 'mouse' || sheet) return;
     cancelClose();
     closeTimer.current = setTimeout(() => setOpen(false), HOVER_CLOSE_DELAY_MS);
   };
   useEffect(() => cancelClose, []);
 
-  // No row this project offers the caller: nothing to arrange and nothing
-  // hidden to reach, so the row would open a menu with nothing in it.
   if (Object.keys(meta).length === 0) return null;
 
   return (
     <SidebarMenuItem>
-      {/* Non-modal: a modal menu sets pointer-events: none on the body, which
-          fires pointerleave on the row and closes the menu it just opened. */}
-      <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
+      {/* Non-modal: a modal menu blocks pointer events on the body, which fires
+          pointerleave on the row and closes the menu it just opened. */}
+      <DropdownMenu
+        open={open}
+        onOpenChange={(next) => {
+          // A click, Enter or Space: the close returns focus to More, as a keyboard needs.
+          if (next) byPointer.current = false;
+          setOpen(next);
+        }}
+        modal={false}
+      >
         <DropdownMenuTrigger asChild>
           <SidebarMenuButton
             tooltip={t('more')}
             className="group/menu-button text-sidebar-foreground relative"
             onPointerEnter={hoverOpen}
             onPointerLeave={hoverClose}
-            // Hover already opened it: stop the Radix pointerdown toggle from
-            // closing the menu when the mouse then clicks the row.
+            // Hover already opened it: the click must not toggle it shut.
             onPointerDown={(e) => {
-              if (e.pointerType === 'mouse' && open) e.preventDefault();
+              if (e.pointerType === 'mouse' && open && !sheet) e.preventDefault();
             }}
           >
             <span className="shrink-0">
@@ -135,68 +203,89 @@ function MoreNavItem({
             <span className="truncate">{t('more')}</span>
           </SidebarMenuButton>
         </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="start"
-          side="right"
-          sideOffset={8}
-          className="w-[15rem]"
-          onPointerEnter={hoverOpen}
-          onPointerLeave={hoverClose}
-        >
-          {hidden.map((entry) => {
-            const row = meta[entry.id]!;
-            return (
-              <DropdownMenuItem key={entry.id} asChild size="sm">
-                <Link href={row.href} prefetch={false} onClick={closeSheet}>
-                  {row.icon}
-                  {row.label}
+        {menuMounted && (
+          <DropdownMenuContent
+            align="start"
+            side="right"
+            sideOffset={8}
+            className="w-[15rem]"
+            // A mouse opened it: closing must not move focus back to More, or More keeps a focus ring.
+            onCloseAutoFocus={(e) => {
+              if (byPointer.current) e.preventDefault();
+            }}
+            onPointerEnter={hoverOpen}
+            onPointerLeave={hoverClose}
+          >
+            {hidden.map((entry) => {
+              const row = meta[entry.id]!;
+              return (
+                <DropdownMenuItem key={entry.id} asChild>
+                  <Link href={row.href} prefetch={false} onClick={closeSheet}>
+                    {row.icon}
+                    {row.label}
+                  </Link>
+                </DropdownMenuItem>
+              );
+            })}
+            {templatesHref ? (
+              <DropdownMenuItem asChild>
+                <Link href={templatesHref} prefetch={false} onClick={closeSheet}>
+                  <StackSimpleIcon />
+                  {t('botTemplates')}
                 </Link>
               </DropdownMenuItem>
-            );
-          })}
-          {hidden.length > 0 ? <DropdownMenuSeparator /> : null}
-          {/* Opens a modal from a menu: let the menu close and return focus
-              first, the same deferral as the workspace menu rows. */}
-          <DropdownMenuItem
-            size="sm"
-            onSelect={() => {
-              setOpen(false);
-              requestAnimationFrame(openCustomizeSidebar);
-            }}
-          >
-            <SidebarGlyph />
-            {t('customizeSidebar')}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
+            ) : null}
+            {hidden.length > 0 || templatesHref ? <DropdownMenuSeparator /> : null}
+            {/* Opens a modal from a menu: let the menu close and return focus first. */}
+            <DropdownMenuItem
+              onClick={() => {
+                setOpen(false);
+                requestAnimationFrame(openCustomizeSidebar);
+              }}
+            >
+              <SidebarGlyph />
+              {t('customizeSidebar')}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        )}
       </DropdownMenu>
     </SidebarMenuItem>
   );
 }
 
 /**
- * Customize, for the people who may configure the project. Most configuring
- * happens by asking an agent in a session, so this stays one disclosure: the
- * row toggles the project's agents, Review, Models and Settings
- * (`ProjectCapabilityNav`). On hover, its right edge holds
- * + (New agent) and All agents. Open by itself on an agent or Customize page;
- * a click overrides that until you cross between those contexts. Absent when
- * the caller may open no capability page (same gate as the tab bar).
+ * Review, for the people who decide: the caller may read Review and act on
+ * it (approve a change request, answer an agent). The Customize access rule's
+ * `review` tab, the rule the mobile drawer's Review row applies too.
+ */
+function ReviewNavEntry({ projectId, counts }: { projectId: string; counts: boolean }) {
+  const access = useCapabilityAccess(projectId);
+  if (!access.settled || !access.tabs.includes('review')) return null;
+  return <ProjectReviewNavItem projectId={projectId} bare={!counts} />;
+}
+
+/**
+ * Customize, for the people who may configure the project: one link into
+ * Workspace settings, on Agents when the caller may read them (Customize is
+ * agent-centric). Since 2026-11-08 Customize IS that panel, so there is no
+ * disclosure here: the panel's rail lists Agents, Models, Skills and the
+ * rest. Review is its own row (`ReviewNavEntry`). On hover, the row's right
+ * edge holds + (New agent). Absent when the caller may open no capability page.
  */
 function CustomizeNavEntry({ projectId }: { projectId: string }) {
   const t = useTranslations('sidebar');
   const tTabs = useTranslations('agentEditor.tabs');
+  const tBot = useTranslations('botPage');
+  // With `kortix_bot` on every agent is a Bot: the + says New Bot.
+  const botWords = useFeatureFlag(projectId, 'kortix_bot').enabled;
   const pathname = useUiPathname();
   const access = useCapabilityAccess(projectId);
   const canCreate = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE).allowed === true;
   const openNewAgent = useOpenNewAgent();
   const isMobile = useIsMobile();
   const { setOpenMobile } = useSidebar();
-  // `includes` tolerates the locale prefix the host may not strip.
-  const onCustomizePage = !!pathname && (pathname.includes('/customize') || isProjectAdminPath(pathname));
-  const [override, setOverride] = useState<boolean | null>(null);
-  useEffect(() => setOverride(null), [onCustomizePage]);
-  const open = override ?? onCustomizePage;
 
+  const newLabel = botWords ? tBot('newBot') : tTabs('newAgent');
   if (!access.settled || access.tabs.length === 0) return null;
   const hasAgents = access.tabs.includes('agent');
   const close = () => {
@@ -204,74 +293,103 @@ function CustomizeNavEntry({ projectId }: { projectId: string }) {
   };
 
   return (
-    <>
-      <SidebarMenuItem className="group/customize">
-        <SidebarMenuButton
-          onClick={() => setOverride(!open)}
-          aria-expanded={open}
-          // The caret is the Sessions header's: 12px (beats the button's
-          // `[&_svg]:size-4!`), shown on hover, turned when open.
-          className="group/menu-button text-sidebar-foreground pr-14 [&>svg:last-child]:size-3!"
+    <SidebarMenuItem className="group/nav-row">
+      <SidebarMenuButton asChild isActive={isProjectAdminPath(pathname)} className="text-sidebar-foreground pr-8">
+        {/* Prefetched: the sidebar swaps to the panel's rail on the click,
+            and the page should be there when the swap lands. */}
+        {/* `data-kx-settings-entry`: the desktop tab strip sends this link to
+            the settings tab you were last in (apps/web desktop-tabs-gate.tsx). */}
+        <Link
+          href={hasAgents ? adminPath(projectId, 'agents') : adminPath(projectId)}
+          prefetch
+          onClick={close}
+          data-kx-settings-entry=""
         >
           <span className="shrink-0">
             <CustomizeGlyph />
           </span>
           <span className="truncate">{t('customize')}</span>
-          <CaretRightIcon
-            aria-hidden
-            className={cn(
-              'text-muted-foreground duration-normal size-3 shrink-0 opacity-0 transition-transform ease-out group-focus-within/customize:opacity-100 group-hover/customize:opacity-100',
-              open && 'rotate-90',
-            )}
-          />
-        </SidebarMenuButton>
-        {hasAgents ? (
-          <ButtonGroup className="absolute top-1/2 right-1 -translate-y-1/2 opacity-100 transition-opacity group-focus-within/customize:opacity-100 group-hover/customize:opacity-100 md:opacity-0">
-            {canCreate && openNewAgent ? (
-              <Hint side="top" label={tTabs('newAgent')}>
-                <Button
-                  variant="secondary"
-                  size="icon-xs"
-                  type="button"
-                  aria-label={tTabs('newAgent')}
-                  onClick={() => {
-                    close();
-                    openNewAgent();
-                  }}
-                >
-                  <PlusIcon className="size-4" />
-                </Button>
-              </Hint>
-            ) : null}
-            <Hint side="top" label={tTabs('allAgents')}>
-              <Button variant="secondary" size="icon-xs" asChild>
-                <Link href={capabilityTabHref(projectId, 'agent')} prefetch={false} aria-label={tTabs('allAgents')} onClick={close}>
-                  <ListIcon className="size-4" />
-                </Link>
-              </Button>
-            </Hint>
-          </ButtonGroup>
-        ) : null}
-      </SidebarMenuItem>
-      {open ? <ProjectCapabilityNav projectId={projectId} /> : null}
-    </>
+        </Link>
+      </SidebarMenuButton>
+      {hasAgents && canCreate && openNewAgent ? (
+        <Hint side="top" label={newLabel}>
+          <Button
+            variant="secondary"
+            size="icon-xs"
+            type="button"
+            aria-label={newLabel}
+            className={NAV_ROW_ACTION_CLASS}
+            onClick={() => {
+              close();
+              openNewAgent();
+            }}
+          >
+            <PlusIcon />
+          </Button>
+        </Hint>
+      ) : null}
+    </SidebarMenuItem>
   );
 }
 
-function NavItem({ entry, projectId }: { entry: SidebarNavEntry; projectId: string }) {
-  if (entry.visibility === 'never') return null;
-  switch (entry.id) {
+function NavItem({ id, projectId, counts }: { id: NavRowId; projectId: string; counts: boolean }) {
+  switch (id) {
+    case 'tasks':
+      return <ProjectTasksNavItem projectId={projectId} bare={!counts} />;
+    case 'botTemplates':
+      return <ProjectBotTemplatesNavItem projectId={projectId} />;
+    case 'bots':
+      return <ProjectBotsNavItem projectId={projectId} />;
+    case 'review':
+      return <ReviewNavEntry projectId={projectId} counts={counts} />;
     case 'customize':
       return <CustomizeNavEntry projectId={projectId} />;
     case 'apps':
-      return <ProjectAppsNavItem projectId={projectId} />;
+      return (
+        <>
+          <ProjectAppsNavItem projectId={projectId} />
+        </>
+      );
+    case 'artifacts':
+      // Its own row, so moving Apps into More never hides it.
+      return <ProjectArtifactsNavItem projectId={projectId} />;
     case 'files':
-      return <ProjectFilesNavItem projectId={projectId} />;
-    case 'rooms':
-      return <ProjectRoomsNavItem projectId={projectId} />;
+      // Only Review shows a count in the sidebar.
+      return <ProjectFilesNavItem projectId={projectId} showCount={false} />;
     case 'goals':
       return <ProjectGoalsNavItem projectId={projectId} />;
-    case 'artifacts':
-      return <ProjectArtifactsNavItem projectId={projectId} />;
+    case 'memory':
+      return <ProjectMemoryNavItem projectId={projectId} />;
   }
+}
+
+/**
+ * The nav rows with `kortix_bot` on: Tasks first, then the same rows as with
+ * the flag off. Their order and visibility come from "Customize sidebar", and
+ * the last row is More (the rows moved under it, Agent templates, then
+ * "Customize sidebar"). The Bots block is not here: the host draws it after
+ * these rows, before Pinned and Sessions.
+ */
+export const ProjectBotNavItems = memo(function ProjectBotNavItems({ projectId }: { projectId: string }) {
+  return (
+    <>
+      <NavItem id="tasks" projectId={projectId} counts />
+      <ProjectNavItems projectId={projectId} bots={false} />
+    </>
+  );
+});
+
+/** Agent templates (`kortix_bot`), a row of the rail's More. Nothing while the flag is off or the host serves no template page. */
+function ProjectBotTemplatesNavItem({ projectId }: { projectId: string }) {
+  const t = useTranslations('sidebar');
+  const pathname = useUiPathname();
+  const flag = useFeatureFlag(projectId, 'kortix_bot');
+  const href = flag.enabled ? (uiRoutes().botTemplates?.(projectId) ?? null) : null;
+  if (!href) return null;
+  return (
+    <ProjectNavRow active={pathname === href} label={t('botTemplates')} href={href} prefetch>
+      <StackSimpleIcon />
+      <span className="min-w-0 flex-1 truncate">{t('botTemplates')}</span>
+    </ProjectNavRow>
+  );
 }

@@ -5,7 +5,7 @@
 
 import type { WebNotificationType } from '../lib/web-notifications';
 import type { InboxNotification } from '@kortix/sdk';
-import { pushTypeOf } from '@kortix/shared/notification-kinds';
+import { type NotificationKindName, pushTypeOf } from '@kortix/shared/notification-kinds';
 
 /** The query key a notification link carries so the opened page marks it read. */
 export const NOTIFICATION_PARAM = 'notification';
@@ -46,33 +46,45 @@ export function newArrivals(
 }
 
 /**
- * How new rows reach a person who is looking at this window: a toast for each
- * (at most `MAX_ARRIVAL_ALERTS`), or, when `os` (the window is in the
- * background, browser notifications are on and granted, and this renderer has
- * no Web Push), an OS notification instead. A row about the session on screen
- * is skipped. So is a finished turn the live stream already announced
- * (`unseen`); a later question, permission request or error in that session
- * is not.
+ * How new rows reach a person, at most `MAX_ARRIVAL_ALERTS` per poll. A finished
+ * turn the live stream already announced (`unseen`) is dropped on both paths; a
+ * later question, permission request or error in that session is not.
+ *
+ * When `os` (the window is in the background, browser notifications are on and
+ * granted, and this renderer has no Web Push), every other row goes to the OS
+ * path: `sendWebNotification` applies the channel policy to it.
+ *
+ * Otherwise each row toasts, except a row of any kind about the session on
+ * screen, and a row about a project other than the one on screen.
+ * `showInAppNotification` applies no policy, so both filters live here. They
+ * run before the cap, so a row that never toasts takes no slot from a row that
+ * does.
  */
 export function planArrivals(
   fresh: readonly InboxNotification[],
-  context: { onScreen: (sessionId: string) => boolean; unseen: readonly string[]; os: boolean },
+  context: {
+    onScreen: (sessionId: string) => boolean;
+    otherProject: (projectId: string | null) => boolean;
+    unseen: readonly string[];
+    os: boolean;
+  },
 ): { toast: InboxNotification[]; os: InboxNotification[] } {
   const unseen = new Set(context.unseen);
-  const announce = fresh
-    .filter(
-      (row) =>
-        !row.session_id ||
-        (!context.onScreen(row.session_id) &&
-          !(row.kind === 'turn_done' && unseen.has(row.session_id))),
-    )
-    .slice(0, MAX_ARRIVAL_ALERTS);
-  return context.os ? { toast: [], os: announce } : { toast: announce, os: [] };
+  const announce = fresh.filter(
+    (row) => !(row.session_id && row.kind === 'turn_done' && unseen.has(row.session_id)),
+  );
+  if (context.os) return { toast: [], os: announce.slice(0, MAX_ARRIVAL_ALERTS) };
+  const toast = announce.filter(
+    (row) =>
+      !(row.session_id && context.onScreen(row.session_id)) && !context.otherProject(row.project_id),
+  );
+  return { toast: toast.slice(0, MAX_ARRIVAL_ALERTS), os: [] };
 }
 
 /** The in-page notification type: the push `type` of the kind. */
 export function webNotificationType(row: InboxNotification): WebNotificationType {
-  return pushTypeOf(row.kind) as WebNotificationType;
+  // A retired `message` row never reaches the client (the API hides it): the live kinds only.
+  return pushTypeOf(row.kind as NotificationKindName) as WebNotificationType;
 }
 
 /**
@@ -82,18 +94,17 @@ export function webNotificationType(row: InboxNotification): WebNotificationType
  */
 export function notificationTag(row: InboxNotification): string {
   const subject = row.session_id ?? (row.trigger_slug ? `${row.project_id}:${row.trigger_slug}` : row.id);
-  return `${pushTypeOf(row.kind)}:${subject}`;
+  return `${pushTypeOf(row.kind as NotificationKindName)}:${subject}`;
 }
 
 /**
  * Where a row's open action goes, named by the page its `url` opens: its
- * conversation (a message), its session, the Reminders page (a reminder
- * alert), or the Triggers page.
+ * session, the workspace's channels (a channel health alert), the Reminders
+ * page (a reminder alert), or the Triggers page.
  */
-export function rowDestination(row: InboxNotification): 'artifact' | 'room' | 'session' | 'reminders' | 'triggers' {
-  if (row.artifact_id) return 'artifact';
-  if (row.room_id) return 'room';
+export function rowDestination(row: InboxNotification): 'session' | 'channels' | 'reminders' | 'triggers' {
   if (row.session_id) return 'session';
+  if (row.kind === 'channel_failed' || row.kind === 'channel_recovered') return 'channels';
   const path = new URL(row.url, 'http://kortix.invalid').pathname;
   // `/admin/loops` since 2026-10-28; a row stored before carries `/reminders`.
   return path.endsWith('/admin/loops') || path.endsWith('/reminders') ? 'reminders' : 'triggers';
@@ -137,7 +148,7 @@ export function sessionUnreadRowId(
   return rows?.find((row) => !row.read && row.session_id === sessionId)?.id ?? null;
 }
 
-/** The bell's tabs. `needs` holds the kinds that wait on the person: an answer, an approval, a failure to look at. */
+/** The Inbox page's tabs. `needs` holds the kinds that wait on the person: an answer, an approval, a failure to look at. */
 export type NotificationTab = 'all' | 'needs' | 'done';
 
 const NEEDS_YOU_KINDS: ReadonlySet<InboxNotification['kind']> = new Set([
@@ -146,7 +157,18 @@ const NEEDS_YOU_KINDS: ReadonlySet<InboxNotification['kind']> = new Set([
   'turn_error',
   'automation_failed',
   'capture_device_down',
+  // A channel's messages start no session until someone fixes the cause.
+  'channel_failed',
 ]);
+
+/**
+ * Whether a row waits on the person: a Needs you kind, unless it is an ask a
+ * person already closed (`resolved`: answered, dismissed, decided or expired).
+ * A resolved ask is in no tab but All.
+ */
+function waitsOnPerson(row: InboxNotification): boolean {
+  return NEEDS_YOU_KINDS.has(row.kind) && row.resolved !== true;
+}
 
 /**
  * The rows a tab shows: unread first, so an untouched row never sits between
@@ -154,7 +176,11 @@ const NEEDS_YOU_KINDS: ReadonlySet<InboxNotification['kind']> = new Set([
  */
 export function tabRows(rows: readonly InboxNotification[], tab: NotificationTab): InboxNotification[] {
   const shown =
-    tab === 'all' ? [...rows] : rows.filter((row) => NEEDS_YOU_KINDS.has(row.kind) === (tab === 'needs'));
+    tab === 'all'
+      ? [...rows]
+      : tab === 'needs'
+        ? rows.filter(waitsOnPerson)
+        : rows.filter((row) => !NEEDS_YOU_KINDS.has(row.kind));
   return shown.sort((a, b) => Number(a.read) - Number(b.read));
 }
 

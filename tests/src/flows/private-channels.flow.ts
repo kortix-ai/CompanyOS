@@ -15,14 +15,17 @@
  */
 import { randomUUID } from 'node:crypto';
 import { PrivateChannelListSchema, SpaceListSchema, SpaceMemberListSchema, SpaceSchema } from '@kortix/api-contract';
-import { flow } from '../core/flow';
+import { flow, flowMeta } from '../core/flow';
+import { waitForStatus } from '../core/poll';
 import type { Client } from '../core/client';
-import type { FlowContext, FlowMeta, Principal } from '../core/types';
-import { AgentPrincipalsWorld } from '../fixtures/agent-principals';
+import type { FlowContext, Principal } from '../core/types';
+import { type AgentPrincipalsWorld, hasStorage, openWorld } from '../fixtures/agent-principals';
+import type { Space } from '../fixtures/space';
 
 const R = {
   list: 'GET /v1/projects/:projectId/spaces',
   privateList: 'GET /v1/projects/:projectId/spaces/private',
+  oversight: 'PATCH /v1/accounts/:workspaceId/iam/session-oversight',
   create: 'POST /v1/projects/:projectId/spaces',
   update: 'PATCH /v1/projects/:projectId/spaces/:spaceId',
   links: 'GET /v1/projects/:projectId/spaces/:spaceId/links',
@@ -46,34 +49,24 @@ const R = {
   triggers: 'GET /v1/projects/:projectId/triggers',
   createTrigger: 'POST /v1/projects/:projectId/triggers',
 } as const;
-const SPACES = '/v1/projects/:projectId/spaces';
-const SPACE = '/v1/projects/:projectId/spaces/:spaceId';
-const LINKS = '/v1/projects/:projectId/spaces/:spaceId/links';
-const APPS = '/v1/projects/:projectId/spaces/:spaceId/apps';
-const MEMBERS = '/v1/projects/:projectId/spaces/:spaceId/members';
-const MEMBER = '/v1/projects/:projectId/spaces/:spaceId/members/:userId';
-const JOIN = '/v1/projects/:projectId/spaces/:spaceId/join';
-const SESSIONS = '/v1/projects/:projectId/sessions';
-const LAYER = '/v1/projects/:projectId/memory/layers/:layerKey';
-const PAGES = '/v1/projects/:projectId/memory/layers/:layerKey/pages';
-const NOTES = '/v1/projects/:projectId/memory/layers/:layerKey/notes';
-const SEARCH = '/v1/projects/:projectId/memory/search';
+const SPACES = '/v1/workspaces/:projectId/spaces';
+const SPACE = '/v1/workspaces/:projectId/spaces/:spaceId';
+const LINKS = '/v1/workspaces/:projectId/spaces/:spaceId/links';
+const APPS = '/v1/workspaces/:projectId/spaces/:spaceId/apps';
+const MEMBERS = '/v1/workspaces/:projectId/spaces/:spaceId/members';
+const MEMBER = '/v1/workspaces/:projectId/spaces/:spaceId/members/:userId';
+const JOIN = '/v1/workspaces/:projectId/spaces/:spaceId/join';
+const SESSIONS = '/v1/workspaces/:projectId/sessions';
+const LAYER = '/v1/workspaces/:projectId/memory/layers/:layerKey';
+const PAGES = '/v1/workspaces/:projectId/memory/layers/:layerKey/pages';
+const NOTES = '/v1/workspaces/:projectId/memory/layers/:layerKey/notes';
+const PRIVATE_LIST = '/v1/workspaces/:projectId/spaces/private';
+const SEARCH = '/v1/workspaces/:projectId/memory/search';
 const DRIVES = '/v1/drives';
 const FILES = '/v1/drives/:driveId/files';
-const TRIGGERS = '/v1/projects/:projectId/triggers';
-const MANIFEST =
-  'project:\n  name: ke2e-private-channels\ndefault_agent: kortix\nagents:\n  kortix:\n    kortix_permissions: all\n';
+const TRIGGERS = '/v1/workspaces/:projectId/triggers';
 
-type Space = { space_id: string; slug: string | null; is_default: boolean; visibility?: 'public' | 'private'; is_member?: boolean };
 type MemberList = { members: { user_id: string }[]; can_add: boolean };
-
-const meta = (routes: string[], extra: Partial<FlowMeta> = {}): FlowMeta => ({
-  domain: 'spaces',
-  requires: ['database'],
-  timeoutMs: 180_000,
-  routes,
-  ...extra,
-});
 
 /**
  * A project with Channels on and four people: the owner (account owner,
@@ -81,13 +74,8 @@ const meta = (routes: string[], extra: Partial<FlowMeta> = {}): FlowMeta => ({
  * alice creates), BOB (a project member outside P) and a project MANAGER
  * outside P. Skips when the target refuses private channels.
  */
-async function openWorld(ctx: FlowContext, opts: { manifest?: boolean; volumes?: boolean } = {}) {
-  const team = await ctx.fixtures.team();
-  const project = await team.project({ managedGit: true });
-  const world = await AgentPrincipalsWorld.open(ctx, { accountId: team.id, projectId: project.id });
-  if (opts.manifest) await world.writeManifest(MANIFEST, 'ke2e: private channels agent');
-  if (opts.volumes) await world.setFeature('volumes', true);
-  await world.setFeature('project_channels', true);
+async function openPrivateChannel(ctx: FlowContext, opts: { manifest?: boolean } = {}) {
+  const { team, project, world } = await openWorld(ctx, { manifest: opts.manifest ? 'private-channels' : undefined, features: ['channels'] });
   const people: Record<'alice' | 'carol' | 'bob' | 'manager', Principal> = {
     alice: await team.addMember('member'),
     carol: await team.addMember('member'),
@@ -122,35 +110,20 @@ async function thread(world: AgentPrincipalsWorld, spaceId: string, userId: stri
   return sessionId;
 }
 
-/**
- * The target has drive storage: a folder made and removed in the owner's own
- * folder lands. Without it the write answers 503 `drive_storage_unavailable`,
- * asserted here. A read cannot tell: a drive with no volume yet reads as empty.
- */
-async function hasStorage(ctx: FlowContext, world: AgentPrincipalsWorld): Promise<boolean> {
-  const drive = (await world.owner.get(DRIVES, { query: { projectId: world.projectId } }))
-    .status(200)
-    .json<{ drives: { driveId: string; personalFolder: string }[] }>().drives[0]!;
-  const path = `${drive.personalFolder}/.storage-probe-${randomUUID().slice(0, 8)}`;
-  const made = await world.owner.post('/v1/drives/:driveId/files/mkdir', { path }, { params: { driveId: drive.driveId } });
-  if (made.statusCode === 503) {
-    await ctx.step('no drive storage on this target: a Files write → 503 drive_storage_unavailable', async () => {
-      made.body().has('$.code', 'drive_storage_unavailable');
-    });
-    return false;
-  }
-  made.status([200, 201]);
-  (await world.owner.del(FILES, { params: { driveId: drive.driveId }, query: { path } })).status([200, 204]);
-  return true;
+/** `hasStorage`, and without storage the step that records the 503 `drive_storage_unavailable` it asserted. */
+async function storageOrStep(ctx: FlowContext, world: AgentPrincipalsWorld): Promise<boolean> {
+  const storage = await hasStorage(world);
+  if (!storage) await ctx.step('no drive storage on this target: a Files write → 503 drive_storage_unavailable', async () => {});
+  return storage;
 }
 
 const ids = (list: MemberList) => list.members.map((m) => m.user_id).sort();
 
 flow(
   'SPACE-24',
-  meta([R.list, R.privateList, R.create, R.links, R.apps, R.members, R.join, R.addMembers, R.features]),
+  flowMeta('spaces', [R.list, R.privateList, R.oversight, R.create, R.links, R.apps, R.members, R.join, R.addMembers, R.features], { timeoutMs: 180_000 }),
   async (ctx) => {
-    const { world, people, as, params, p, spaceParams } = await openWorld(ctx);
+    const { team, world, people, as, params, p, spaceParams } = await openPrivateChannel(ctx);
     try {
       await ctx.step('alice creates a private channel with carol: both list it with visibility private; the creator and carol are its members', async () => {
         for (const who of [people.alice, people.carol]) {
@@ -187,19 +160,36 @@ flow(
         if (rows.length !== 0) throw new Error('bob became a member');
       });
 
-      await ctx.step('the manager outside P finds it in GET /spaces/private (name and member count, no content); bob → 403 forbidden', async () => {
-        const r = (await as(people.manager).get('/v1/projects/:projectId/spaces/private', { params })).status(200);
+      await ctx.step('without session oversight the manager outside P gets an empty GET /spaces/private and 404 on its people; alice and bob → 403 forbidden', async () => {
+        const r = (await as(people.manager).get(PRIVATE_LIST, { params })).status(200);
         r.body().schema(PrivateChannelListSchema);
-        const found = r.json<{ channels: { space_id: string; slug: string; member_count: number }[] }>().channels.find((c) => c.space_id === p.space_id);
-        if (found?.slug !== p.slug || found.member_count !== 2) throw new Error(`P in /spaces/private: ${JSON.stringify(found)}`);
-        (await as(people.alice).get('/v1/projects/:projectId/spaces/private', { params })).status(403).body().has('$.code', 'forbidden');
-        (await as(people.bob).get('/v1/projects/:projectId/spaces/private', { params })).status(403).body().has('$.code', 'forbidden');
+        if (r.json<{ channels: unknown[] }>().channels.length !== 0) throw new Error(`manager lists ${JSON.stringify(r.json())}`);
+        (await as(people.manager).get(MEMBERS, { params: spaceParams })).status(404).body().has('$.code', 'space_not_found');
+        (await as(people.alice).get(PRIVATE_LIST, { params })).status(403).body().has('$.code', 'forbidden');
+        (await as(people.bob).get(PRIVATE_LIST, { params })).status(403).body().has('$.code', 'forbidden');
       });
 
-      // Owner decision 2026-10-26: a manager adds people (never themself), so a channel its last member left is not stuck.
-      await ctx.step('the manager outside P lists its people and may add others (can_add true) but cannot read its links (404)', async () => {
-        (await as(people.manager).get(MEMBERS, { params: spaceParams })).status(200).body().has('$.can_add', true);
-        (await as(people.manager).get(LINKS, { params: spaceParams })).status(404).body().has('$.code', 'space_not_found');
+      // Owner decision 2026-10-26: a channel its last member left is not stuck. Since 2026-12-04 the owner's
+      // session oversight (Security) is what lets an admin outside P reach it.
+      await ctx.step('with session oversight on, the owner outside P finds it in GET /spaces/private (name, member_count 2) and lists its people (can_add true) but not its links (404); off again → empty', async () => {
+        const owner = ctx.client.as(ctx.P.OWNER);
+        const oversight = (enabled: boolean) =>
+          owner.patch('/v1/accounts/:workspaceId/iam/session-oversight', { enabled }, { params: { workspaceId: team.id } });
+        (await oversight(true)).status(200).body().has('$.enabled', true);
+        try {
+          await waitForStatus(() => owner.get(MEMBERS, { params: spaceParams }), 200);
+          const found = (await owner.get(PRIVATE_LIST, { params })).status(200).json<{ channels: { space_id: string; slug: string; member_count: number }[] }>()
+            .channels.find((c) => c.space_id === p.space_id);
+          if (found?.slug !== p.slug || found.member_count !== 2) throw new Error(`P in /spaces/private: ${JSON.stringify(found)}`);
+          (await owner.get(MEMBERS, { params: spaceParams })).status(200).body().has('$.can_add', true);
+          (await owner.get(LINKS, { params: spaceParams })).status(404).body().has('$.code', 'space_not_found');
+        } finally {
+          (await oversight(false)).status(200).body().has('$.enabled', false);
+        }
+        await waitForStatus(() => owner.get(MEMBERS, { params: spaceParams }), 404);
+        if ((await owner.get(PRIVATE_LIST, { params })).status(200).json<{ channels: unknown[] }>().channels.length !== 0) {
+          throw new Error('the owner still lists P with oversight off');
+        }
       });
 
       await ctx.step('bob creating a channel with P’s name → 409 slug_taken with no space_id, archived or can_edit', async () => {
@@ -214,8 +204,8 @@ flow(
   },
 );
 
-flow('SPACE-25', meta([R.create, R.sessions, R.removeMember, R.join, R.list, R.features]), async (ctx) => {
-  const { world, people, as, params, p, spaceParams } = await openWorld(ctx);
+flow('SPACE-25', flowMeta('spaces', [R.create, R.sessions, R.removeMember, R.join, R.list, R.features], { timeoutMs: 180_000 }), async (ctx) => {
+  const { world, people, as, params, p, spaceParams } = await openPrivateChannel(ctx);
   try {
     const word = `zebracorn${randomUUID().slice(0, 6)}`;
     const threadId = await thread(world, p.space_id, people.alice.userId!, `${word} acquisition plan`);
@@ -245,11 +235,11 @@ flow('SPACE-25', meta([R.create, R.sessions, R.removeMember, R.join, R.list, R.f
 
 flow(
   'SPACE-26',
-  meta([R.create, R.layer, R.createPage, R.pages, R.search, R.note, R.features, R.drives, R.mkdir, R.removeFile]),
+  flowMeta('spaces', [R.create, R.layer, R.createPage, R.pages, R.search, R.note, R.features, R.drives, R.mkdir, R.removeFile], { timeoutMs: 180_000 }),
   async (ctx) => {
-    const { world, people, as, params, p } = await openWorld(ctx, { volumes: true });
+    const { world, people, as, params, p } = await openPrivateChannel(ctx);
     try {
-      if (!(await hasStorage(ctx, world))) return;
+      if (!(await storageOrStep(ctx, world))) return;
       const word = `quokka${randomUUID().slice(0, 6)}`;
       const layerParams = { ...params, layerKey: p.space_id };
 
@@ -283,11 +273,11 @@ flow(
   },
 );
 
-flow('SPACE-27', meta([R.create, R.drives, R.files, R.features, R.mkdir, R.removeFile]), async (ctx) => {
-  const { world, people, as, params, p } = await openWorld(ctx, { volumes: true });
+flow('SPACE-27', flowMeta('spaces', [R.create, R.drives, R.files, R.features, R.mkdir, R.removeFile], { timeoutMs: 180_000 }), async (ctx) => {
+  const { world, people, as, params, p } = await openPrivateChannel(ctx);
   try {
     // Without storage every path reads as an empty folder: only the access checks hold.
-    const storage = await hasStorage(ctx, world);
+    const storage = await storageOrStep(ctx, world);
     // Named by the channel's id, listed under its name.
     const folder = `/Channels/${p.space_id}`;
     const driveOf = async (who: Principal) =>
@@ -316,8 +306,8 @@ flow('SPACE-27', meta([R.create, R.drives, R.files, R.features, R.mkdir, R.remov
   }
 });
 
-flow('SPACE-28', meta([R.create, R.update, R.addLink, R.members, R.list, R.features]), async (ctx) => {
-  const { world, people, as, params } = await openWorld(ctx);
+flow('SPACE-28', flowMeta('spaces', [R.create, R.update, R.addLink, R.members, R.list, R.features], { timeoutMs: 180_000 }), async (ctx) => {
+  const { world, people, as, params } = await openPrivateChannel(ctx);
   try {
     const ops = (await as(people.bob).post(SPACES, { name: `ops-${randomUUID().slice(0, 6)}` }, { params })).status(201).json<Space>();
     const opsParams = { ...params, spaceId: ops.space_id };
@@ -350,8 +340,8 @@ flow('SPACE-28', meta([R.create, R.update, R.addLink, R.members, R.list, R.featu
   }
 });
 
-flow('SPACE-29', meta([R.create, R.createTrigger, R.features]), async (ctx) => {
-  const { team, world, people, as, params, p } = await openWorld(ctx, { manifest: true });
+flow('SPACE-29', flowMeta('spaces', [R.create, R.createTrigger, R.features], { timeoutMs: 180_000 }), async (ctx) => {
+  const { team, world, people, as, params, p } = await openPrivateChannel(ctx, { manifest: true });
   try {
     // Creating a trigger needs `project.trigger.manage`: a project manager inside P and one outside it.
     for (const who of [people.alice, people.bob]) await team.grantProjectRole(params.projectId, who.userId!, 'manager');

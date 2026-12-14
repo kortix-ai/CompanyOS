@@ -43,6 +43,18 @@ export function trim(s: string, max: number): string {
   return s.length <= max ? s : `${s.slice(0, max - 1)}…`;
 }
 
+/** The SCOPE column of a key row. */
+export function scopeLabel(row: {
+  scope?: string;
+  workspace_permissions?: string[] | null;
+}): string {
+  if (row.scope === 'custom') return `custom (${row.workspace_permissions?.length ?? 0})`;
+  return row.scope ?? 'full';
+}
+
+/** An ISO instant as `YYYY-MM-DD HH:MM UTC`; a missing one renders as an em dash. */
+export const formatUtcInstant = (iso: string | null) => (iso ? `${iso.slice(0, 16).replace('T', ' ')} UTC` : '—');
+
 /** Render a USD PRICE (plan, top-up amount); a non-finite value renders as an em dash. */
 export function money(value: unknown): string {
   const n = Number(value);
@@ -62,6 +74,11 @@ export function creditAmount(value: unknown): string {
 export function credits(value: unknown): string {
   const amount = creditAmount(value);
   return amount === '—' ? amount : `${amount} credits`;
+}
+
+/** An issue's severity as `kortix validate` prints it: `error` in red, `warning` in yellow. */
+export function severityLabel(severity: 'error' | 'warning'): string {
+  return severity === 'error' ? `${C.red}error${C.reset}` : `${C.yellow}warning${C.reset}`;
 }
 
 /** Status helpers. */

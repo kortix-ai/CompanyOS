@@ -18,12 +18,19 @@ import type { Context } from 'hono';
 import {
   PUBLIC_SHARE_OWNER_ONLY_ERROR,
   TURN_SHARE_AGENT_ERROR,
-  TURN_SHARE_AGENT_REVOKE_ERROR,
   TURN_SHARE_OWNER_OR_MANAGER_ERROR,
   isHumanCaller,
   mayPublishTurn,
 } from '../../connectors/share';
-import { callerHasManagerStanding, loadSessionForSharing, loadVisibleSession, sessionIsTombstoned } from './access';
+import {
+  OVERSIGHT_CHAT_ONLY_ERROR,
+  callerHasManagerStanding,
+  loadSessionForSharing,
+  loadVisibleSession,
+  readableSession,
+  readsThroughOversightOnly,
+  sessionIsTombstoned,
+} from './access';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 
 type LoadedProject = Parameters<typeof loadVisibleSession>[0];
@@ -36,19 +43,20 @@ type SharingSession = NonNullable<Awaited<ReturnType<typeof loadSessionForSharin
  * compute. The session owner and a project manager qualify. A session-bound
  * credential also qualifies for its OWN session, and never for another one.
  */
-export type SessionNeed = 'read' | 'lifecycle';
+type SessionNeed = 'read' | 'lifecycle';
 
 /**
  * `list` and `revoke` are manager-tier: revoking only removes access.
  * `mint` is owner-governed (see `mayManageSessionSharing`): a public link is
  * unauthenticated, so it is never a way around the visibility gate.
  */
-export type SessionShareNeed = 'list' | 'mint' | 'revoke';
+type SessionShareNeed = 'list' | 'mint' | 'revoke';
 
-export interface SessionAccessDenial {
+interface SessionAccessDenial {
   ok: false;
   status: 403 | 404;
   error: string;
+  code?: 'session_read_only';
 }
 
 const NOT_FOUND: SessionAccessDenial = { ok: false, status: 404, error: 'Not found' };
@@ -60,13 +68,18 @@ export async function guardSession(
   need: SessionNeed,
 ): Promise<{ ok: true; session: VisibleSession } | SessionAccessDenial> {
   const binding = callerKortixSessionId(c);
-  const session = await loadVisibleSession(loaded, sessionId, binding, binding);
-  if (!session || sessionIsTombstoned(session.row)) return NOT_FOUND;
+  const session = await readableSession(loaded, sessionId, binding);
+  if (!session) {
+    // Oversight reads the chat only: none of these routes opens to it.
+    return (await readsThroughOversightOnly(loaded, sessionId, binding, binding))
+      ? { ok: false, status: 403, error: OVERSIGHT_CHAT_ONLY_ERROR, code: 'session_read_only' }
+      : NOT_FOUND;
+  }
   if (need === 'lifecycle' && !session.canManageLifecycle && binding !== sessionId) {
     return {
       ok: false,
       status: 403,
-      error: 'Only the session owner or a project manager can manage this session',
+      error: 'Only the session owner or a workspace manager can manage this session',
     };
   }
   return { ok: true, session };
@@ -136,9 +149,10 @@ export async function guardTurnPublish(
 }
 
 /**
- * May the caller turn off a response link (DELETE)? A human who is the owner
- * or a project manager. No read check: revoking only removes access, so a
- * manager can end a link on a session they cannot open.
+ * May the caller turn off a response link (DELETE)? The owner or a project
+ * manager, or an agent session acting for one: turning a link off only
+ * removes access. No read check: a manager can end a link on a session they
+ * cannot open.
  */
 export async function guardTurnRevoke(
   c: Context,
@@ -147,11 +161,10 @@ export async function guardTurnRevoke(
 ): Promise<{ ok: true } | SessionAccessDenial> {
   const guard = await guardSessionSharing(c, loaded, sessionId, 'revoke');
   if (!guard.ok) return guard;
-  if (!requestIsHuman(c, loaded)) return { ok: false, status: 403, error: TURN_SHARE_AGENT_REVOKE_ERROR };
   return { ok: true };
 }
 
 /** Send a guard denial as the route's JSON error response. */
-export function sessionAccessDenied(c: Context, denial: SessionAccessDenial): Response {
-  return c.json({ error: denial.error }, denial.status);
+export function sessionAccessDenied(c: Context, denial: SessionAccessDenial) {
+  return c.json(denial.code ? { error: denial.error, code: denial.code } : { error: denial.error }, denial.status);
 }

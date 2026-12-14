@@ -20,7 +20,17 @@ let navPills: any[] = [];
 // The IAM leaves the caller holds; null = every leaf (a project manager).
 let held: string[] | null = null;
 let appCount = 0;
+// The project stores a Drive (`useFeatureFlag(id, 'artifacts')`).
+let artifactsAvailable = false;
 let paged: Record<string, any> = {};
+/** The options of each list's latest read, by its starter or view. */
+const pagedOptions: Record<string, any> = {};
+// iOS with the native context menu: `useSessionContextMenu` answers a menu.
+let nativeMenuOn = false;
+const nativeActions = [{ id: 'rename', title: 'Rename', section: 0 }];
+// The same actions as named screen-reader actions (`useSessionContextMenu`).
+const a11yActions = [{ name: 'rename', label: 'Rename' }];
+const ranA11y: string[] = [];
 const VirtualList = (props: any) => {
   // A virtualised list renders each cell as a PureComponent: a cell re-renders
   // only when its item or `renderItem` changes.
@@ -63,13 +73,16 @@ const fakes: Record<string, Record<string, unknown>> = {
     useAccounts: () => ({ data: [] }),
     // The Pinned query is keyed by its view, the three sections by their
     // starter. A test that sets no Pinned page gets an empty one.
-    useProjectSessionsPaged: (_: string, options: { startedBy?: string; view?: string }) =>
-      paged[options.view ?? options.startedBy ?? ''] ?? page([]),
+    useProjectSessionsPaged: (_: string, options: { startedBy?: string; view?: string }) => {
+      pagedOptions[options.view ?? options.startedBy ?? ''] = options;
+      return paged[options.view ?? options.startedBy ?? ''] ?? page([]);
+    },
   },
   '@kortix/sdk/react': {
     useCans: (_: unknown, actions: string[]) =>
       Object.fromEntries(actions.map((a) => [a, { allowed: held === null || held.includes(a), isLoading: false }])),
     useProjectApps: () => ({ data: Array.from({ length: appCount }) }),
+    useFeatureFlag: (_: string, key: string) => ({ enabled: key === 'artifacts' && artifactsAvailable, isLoading: false }),
   },
   '@/contexts': { useAuthContext: () => ({ user: { id: 'me' } }) },
   '@/hooks/useProfileEditor': { useProfileEditor: () => profile },
@@ -80,8 +93,23 @@ const fakes: Record<string, Record<string, unknown>> = {
     THEME: { light: { mutedForeground: 'm', foreground: 'f', chromeBackground: 'c' }, dark: { mutedForeground: 'm', foreground: 'f', chromeBackground: 'c' } },
     withAlpha: (color: string) => color,
   },
-  '@/lib/ui/font-scale': { BUTTON_LABEL_MAX_FONT_SCALE: { sm: 1, lg: 1 } },
+  '@/lib/ui/font-scale': { BUTTON_LABEL_MAX_FONT_SCALE: { sm: 1, lg: 1 }, maxFontScaleForBox: () => 1 },
   '@/lib/haptics': { haptics: { tap() {}, selection() {} } },
+  '@/modules/kortix-context-menu': { NativeContextMenu: host('NativeContextMenu') },
+  '@/components/session/use-session-actions': {
+    useSessionContextMenu: () =>
+      nativeMenuOn
+        ? {
+            actions: nativeActions,
+            onPressAction() {},
+            accessibilityActions: a11yActions,
+            runAccessibilityAction: (name: string) => {
+              ranA11y.push(name);
+              return true;
+            },
+          }
+        : null,
+  },
 };
 const profile = { avatarUrl: null, displayName: 'Me' };
 const real = new Set([
@@ -126,7 +154,8 @@ const page = (sessions: any[]) => ({
   isError: false,
   hasNextPage: false,
   isFetchingNextPage: false,
-  fetchNextPage: async () => {},
+  // react-query's answer: the query after the read (here, no more pages).
+  fetchNextPage: async () => ({ data: { pages: [] }, hasNextPage: false, isError: false }),
   refetch: async () => {},
 });
 const at = new Date().toISOString();
@@ -139,6 +168,8 @@ beforeEach(() => {
   navPills = [];
   held = null;
   appCount = 0;
+  artifactsAvailable = false;
+  nativeMenuOn = false;
   // `p-1` is expanded below: its children block shows.
   paged = {
     me: page([row('s-1'), row('s-2'), row('p-1', { child_count: 2 })]),
@@ -152,20 +183,75 @@ afterEach(async () => {
   tree = undefined;
 });
 
+// Every call the drawer makes, in order: `close`, then the navigation.
+const calls: string[] = [];
 const navigated: unknown[][] = [];
 const handlers = {
-  onNewSession() {},
-  onOpenProjectSession() {},
+  onNewSession() {
+    calls.push('new-session');
+  },
+  onOpenProjectSession(session: { session_id: string }) {
+    calls.push(`session:${session.session_id}`);
+  },
   onOpenSubsession() {},
   onNavigateRoute(...args: unknown[]) {
     navigated.push(args);
+    calls.push(`route:${String(args[0])}`);
+  },
+  onOpenPage(pageId: string) {
+    calls.push(`page:${pageId}`);
   },
   onSessionActions() {},
   onOpenSwitcher() {},
-  onClose() {},
+  onClose() {
+    calls.push('close');
+  },
 };
 
 describe('ProjectLeftDrawer renders', () => {
+  test('iOS: the native context menu owns a row long press; elsewhere the row opens the sheet', async () => {
+    const props = { projectId: 'proj', ...handlers, open: true };
+    const rowFor = (id: string) =>
+      tree.root.find((node: any) => node.type === 'Pressable' && String(node.props.accessibilityLabel).startsWith(`${id}, `));
+    await act(async () => {
+      tree = create(React.createElement(Drawer.ProjectLeftDrawer, props));
+    });
+    expect(typeof rowFor('s-1').props.onLongPress).toBe('function');
+    expect(tree.root.findAll((node: any) => node.type === 'NativeContextMenu')).toHaveLength(0);
+    await act(async () => tree.unmount());
+
+    nativeMenuOn = true;
+    await act(async () => {
+      tree = create(React.createElement(Drawer.ProjectLeftDrawer, props));
+    });
+    expect(rowFor('s-1').props.onLongPress).toBeUndefined();
+    // The tap still opens the session (its navigation waits a frame).
+    const realRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = ((callback: () => void) => {
+      callback();
+      return 0;
+    }) as typeof requestAnimationFrame;
+    calls.length = 0;
+    try {
+      await act(async () => rowFor('s-1').props.onPress());
+    } finally {
+      globalThis.requestAnimationFrame = realRaf;
+    }
+    expect(calls).toContain('session:s-1');
+    const menus = tree.root.findAll((node: any) => node.type === 'NativeContextMenu');
+    expect(menus.length).toBeGreaterThan(0);
+    expect(menus[0].props.actions).toBe(nativeActions);
+    expect(menus[0].props.previewCornerRadius).toBe(12);
+    // VoiceOver cannot long-press the menu open: its actions are the row's
+    // named actions, and a double tap (`activate`) still opens the session.
+    const s1 = rowFor('s-1');
+    expect(s1.props.accessibilityActions).toEqual([{ name: 'activate' }, ...a11yActions]);
+    expect(s1.props.accessibilityHint).toBeUndefined();
+    ranA11y.length = 0;
+    await act(async () => s1.props.onAccessibilityAction({ nativeEvent: { actionName: 'rename' } }));
+    expect(ranA11y).toEqual(['rename']);
+  });
+
   test('opening and closing re-renders no session row and no Previous chats', async () => {
     const { useSessionTreeStore, parentKey, sectionKey } = await import('@/stores/session-tree-store');
     useSessionTreeStore.getState().setChoice(parentKey('proj', 'p-1'), true);
@@ -186,6 +272,37 @@ describe('ProjectLeftDrawer renders', () => {
     await act(async () => tree.update(React.createElement(Drawer.ProjectLeftDrawer, { ...props, open: false })));
     expect(renders.mark).toBe(before.mark);
     expect(childrenProps.at(-1).showLoader).toBe(false);
+  });
+
+  test('the open starts the slide first: the poll and the side reads switch on one frame later', async () => {
+    const frames: Array<() => void> = [];
+    const realRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = ((callback: () => void) => {
+      frames.push(callback);
+      return frames.length;
+    }) as typeof requestAnimationFrame;
+    try {
+      const props = { projectId: 'proj', ...handlers, open: false };
+      await act(async () => {
+        tree = create(React.createElement(Drawer.ProjectLeftDrawer, props));
+      });
+      expect(pagedOptions.me.poll).toBe(false);
+      expect(pagedOptions.others.enabled).toBe(false);
+      await act(async () => tree.update(React.createElement(Drawer.ProjectLeftDrawer, { ...props, open: true })));
+      // The opening commit only starts the slide: the queries do not change yet.
+      expect(pagedOptions.me.poll).toBe(false);
+      expect(pagedOptions.others.enabled).toBe(false);
+      await act(async () => frames.splice(0).forEach((frame) => frame()));
+      expect(pagedOptions.me.poll).toBe(true);
+      expect(pagedOptions.others.enabled).toBe(true);
+      expect(pagedOptions.automated.enabled).toBe(true);
+      // A close stops the poll in the closing commit; the side reads stay loaded.
+      await act(async () => tree.update(React.createElement(Drawer.ProjectLeftDrawer, { ...props, open: false })));
+      expect(pagedOptions.me.poll).toBe(false);
+      expect(pagedOptions.others.enabled).toBe(true);
+    } finally {
+      globalThis.requestAnimationFrame = realRaf;
+    }
   });
 
   test('a new session on screen re-renders only the rows it touches', async () => {
@@ -212,7 +329,7 @@ describe('ProjectLeftDrawer renders', () => {
       { id: 'rt-root', parent_id: null, updated_at: 100 },
       ...Array.from({ length: 8 }, (_, index) => ({ id: `child-${index}`, parent_id: 'rt-root', title: `Child ${index}`, updated_at: 90 - index })),
     ];
-    paged.me = page([row('s-9', { opencode_session_id: 'rt-root', runtime_session_id: 'rt-root', runtime_sessions: runtime })]);
+    paged.me = page([row('s-9', { runtime_session_id: 'rt-root', runtime_sessions: runtime })]);
     await act(async () => {
       tree = create(
         React.createElement(Drawer.ProjectLeftDrawer, {
@@ -231,14 +348,14 @@ describe('ProjectLeftDrawer renders', () => {
     expect(selected[0]).toStartWith('Child 6, sub-session of ');
   });
 
-  test('the nav pills are Search, Files, Review and Apps: Notifications is the home bell', async () => {
+  test('the nav pills are Search, Files, Library and Review: Notifications is the home bell', async () => {
     await act(async () => {
       tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
     });
-    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Search', 'Files', 'Review', 'Apps']);
+    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Search', 'Files', 'library.title', 'Review']);
   });
 
-  test('a plain member sees neither Review nor Apps; an existing App brings Apps back', async () => {
+  test('a plain member sees neither Review nor Library; an existing App brings Library back', async () => {
     held = ['project.review.read'];
     await act(async () => {
       tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
@@ -250,9 +367,115 @@ describe('ProjectLeftDrawer renders', () => {
       tree.unmount();
       tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
     });
-    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Search', 'Files', 'Apps']);
+    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Search', 'Files', 'library.title']);
   });
 
+  test('Library follows Files when the project stores a Drive and the caller may read artifacts', async () => {
+    artifactsAvailable = true;
+    await act(async () => {
+      tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
+    });
+    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Search', 'Files', 'library.title', 'Review']);
+  });
+
+  test('no Drive, or no read leaf, and no App hides Library', async () => {
+    held = ['project.review.read'];
+    artifactsAvailable = true;
+    await act(async () => {
+      tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
+    });
+    expect(navPills.map((props) => props.label)).not.toContain('library.title');
+    held = ['project.artifact.read'];
+    artifactsAvailable = false;
+    navPills = [];
+    await act(async () => {
+      tree.unmount();
+      tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
+    });
+    expect(navPills.map((props) => props.label)).not.toContain('library.title');
+  });
+
+});
+
+// The drawer library starts its close in a layout effect of the commit that
+// sets `open` to false. A navigation in the same tick put the new page's mount
+// into that commit, and the drawer stayed open until the page had rendered.
+// The navigation now waits one frame: the close commits alone first.
+describe('ProjectLeftDrawer closes before it navigates', () => {
+  let frames: Array<() => void> = [];
+  let realRaf: typeof requestAnimationFrame;
+  beforeEach(() => {
+    calls.length = 0;
+    navigated.length = 0;
+    frames = [];
+    realRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = ((callback: () => void) => {
+      frames.push(callback);
+      return frames.length;
+    }) as typeof requestAnimationFrame;
+  });
+  afterEach(() => {
+    globalThis.requestAnimationFrame = realRaf;
+  });
+  const flushFrame = () => {
+    const pending = frames;
+    frames = [];
+    for (const callback of pending) callback();
+  };
+  const press = async (label: string) => {
+    const pill = navPills.filter((props) => props.label === label).at(-1);
+    if (!pill) throw new Error(`no ${label} pill`);
+    await act(async () => pill.onPress());
+  };
+  const mount = async () => {
+    artifactsAvailable = true;
+    await act(async () => {
+      tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
+    });
+  };
+
+  test.each([
+    ['Files', 'route:files'],
+    ['library.title', 'route:artifacts'],
+    ['Search', 'route:sessions'],
+    ['Review', 'page:page:review'],
+  ])('%s: the close lands in a frame of its own, the navigation in the next', async (label, move) => {
+    await mount();
+    await press(label);
+    expect(calls).toEqual(['close']);
+    flushFrame();
+    expect(calls).toEqual(['close', move]);
+  });
+
+  test('a second tap before the drawer has closed navigates once', async () => {
+    await mount();
+    await press('Files');
+    await press('Review');
+    flushFrame();
+    expect(calls).toEqual(['close', 'route:files']);
+  });
+
+  const sessionRow = (id: string) =>
+    tree.root.find(
+      (node: any) => node.type === 'Pressable' && String(node.props.accessibilityLabel).startsWith(`${id}, `)
+    );
+
+  test('a session row closes first and opens on the next frame', async () => {
+    await mount();
+    await act(async () => sessionRow('s-1').props.onPress());
+    expect(calls).toEqual(['close']);
+    flushFrame();
+    expect(calls).toEqual(['close', 'session:s-1']);
+  });
+
+  test('mixed taps before the drawer has closed open only the first: a row, a pill, another row', async () => {
+    await mount();
+    await act(async () => sessionRow('s-1').props.onPress());
+    await press('Files');
+    await act(async () => sessionRow('s-2').props.onPress());
+    flushFrame();
+    expect(calls).toEqual(['close', 'session:s-1']);
+  });
 });
 
 // KRTX-1727: the server drops rows the viewer may not see after a bounded
@@ -271,10 +494,50 @@ describe('ProjectLeftDrawer past page one', () => {
     });
   };
 
-  test('Shared stays while it has a next page, even with no row yet', async () => {
+  test('Shared with no row has no header, also with a next page', async () => {
     paged.others = { ...page([]), hasNextPage: true };
     await mount();
-    expect(header('Shared')).toHaveLength(1);
+    expect(header('Shared')).toHaveLength(0);
+    expect(buttons('Show more')).toHaveLength(0);
+  });
+
+  test('Automated shows its header only while it has a row', async () => {
+    paged.automated = { ...page([]), hasNextPage: true };
+    await mount();
+    expect(header('Automated')).toHaveLength(0);
+    await act(async () => tree.unmount());
+    paged.automated = page([row('a-1', { initiator: { type: 'trigger', id: 't', label: 'nightly' } })]);
+    await mount();
+    expect(header('Automated')).toHaveLength(1);
+  });
+
+  // The reported bug: Pinned showed its header and a Show more over no row,
+  // and the press loaded pages whose rows the section drops.
+  test('Pinned with no shown row has no header and no Show more, also with a next page', async () => {
+    paged.pinned = { ...page([row('x-1')]), hasNextPage: true };
+    await mount();
+    expect(tree.root.findAll((node: any) => node.type === 'Pressable' && String(node.props.accessibilityLabel).startsWith('sessions.pinnedSection'))).toHaveLength(0);
+    expect(buttons('Show more')).toHaveLength(0);
+  });
+
+  test('a Pinned Show more reads past pages it does not show until a pinned row arrives', async () => {
+    const answers = [
+      { rows: [row('x-2')], next: true },
+      { rows: [row('pin-2', { pinned_at: at, archived_at: null })], next: true },
+      { rows: [row('pin-3', { pinned_at: at, archived_at: null })], next: false },
+    ];
+    let reads = 0;
+    const pages: any[] = [{ items: [row('pin-1', { pinned_at: at, archived_at: null })], next_cursor: 'c' }];
+    const fetchNextPage = async () => {
+      const answer = answers[reads++]!;
+      pages.push({ items: answer.rows, next_cursor: answer.next ? 'c' : null });
+      return { data: { pages: [...pages] }, hasNextPage: answer.next, isError: false };
+    };
+    paged.pinned = { ...page([row('pin-1', { pinned_at: at, archived_at: null })]), hasNextPage: true, fetchNextPage };
+    await mount();
+    expect(buttons('Show more')).toHaveLength(1);
+    await act(async () => buttons('Show more')[0].props.onPress());
+    expect(reads).toBe(2);
   });
 
   test('Shared with no row and no next page has no header', async () => {
@@ -310,10 +573,96 @@ describe('ProjectLeftDrawer past page one', () => {
     expect(tree.root.findAll((node: any) => node.type === 'Loader').length).toBeGreaterThan(0);
   });
 
-  test('Shared between two scan pages: its row reads Loading…, not Show more', async () => {
+  test('a Shared Show more reads past a page of rows an earlier section already shows', async () => {
+    const answers = [
+      { rows: [row('s-1')], next: true },
+      { rows: [row('o-2')], next: true },
+      { rows: [row('o-3')], next: false },
+    ];
+    let reads = 0;
+    const pages: any[] = [{ items: [row('o-1')], next_cursor: 'c' }];
+    const fetchNextPage = async () => {
+      const answer = answers[reads++]!;
+      pages.push({ items: answer.rows, next_cursor: answer.next ? 'c' : null });
+      return { data: { pages: [...pages] }, hasNextPage: answer.next, isError: false };
+    };
     const { useSessionTreeStore, sectionKey } = await import('@/stores/session-tree-store');
     useSessionTreeStore.getState().setChoice(sectionKey('proj', 'shared'), true);
-    paged.others = { ...page([]), hasNextPage: true, isScanning: true, isFetchingNextPage: false };
+    paged.others = { ...page([row('o-1')]), hasNextPage: true, fetchNextPage };
+    await mount();
+    await act(async () => buttons('Show more')[0].props.onPress());
+    expect(reads).toBe(2);
+  });
+
+  test('Shared whose loaded rows all show earlier reads its next page on its own', async () => {
+    let reads = 0;
+    const fetchNextPage = async () => {
+      reads++;
+      return { data: { pages: [{ items: [row('s-1')], next_cursor: 'c' }, { items: [row('o-9')], next_cursor: null }] }, hasNextPage: false, isError: false };
+    };
+    paged.others = { ...page([row('s-1')]), hasNextPage: true, fetchNextPage };
+    await mount();
+    expect(reads).toBe(1);
+  });
+
+  test('no own row: the flower waits while Shared reads past empty pages', async () => {
+    paged = { me: page([]), others: { ...page([]), hasNextPage: true, isScanning: true }, automated: page([]), pinned: page([]) };
+    await mount();
+    expect(emptyFlower()).toHaveLength(0);
+    // The scan ends with no row: the flower shows.
+    await act(async () => tree.unmount());
+    paged.others = page([]);
+    await mount();
+    expect(emptyFlower()).toHaveLength(1);
+    // A scan paused offline does not hold it.
+    await act(async () => tree.unmount());
+    paged.others = { ...page([]), hasNextPage: true, isScanning: true, fetchStatus: 'paused' };
+    await mount();
+    expect(emptyFlower()).toHaveLength(1);
+  });
+
+  test('no own row: an Automated first read paused offline does not hold the flower', async () => {
+    paged = { me: page([]), others: page([]), automated: { ...page([]), isPending: true, fetchStatus: 'paused' }, pinned: page([]) };
+    await mount();
+    expect(emptyFlower()).toHaveLength(1);
+  });
+
+  test('no own row: the flower waits for Automated to answer, then gives way to its header', async () => {
+    paged = { me: page([]), others: page([]), automated: { ...page([]), isPending: true }, pinned: page([]) };
+    await mount();
+    expect(emptyFlower()).toHaveLength(0);
+    await act(async () => tree.unmount());
+    paged.automated = page([row('a-1')]);
+    await mount();
+    expect(emptyFlower()).toHaveLength(0);
+    expect(header('Automated')).toHaveLength(1);
+  });
+
+  test('a second Show more press while a read runs starts no second read', async () => {
+    let reads = 0;
+    let release: () => void = () => {};
+    const fetchNextPage = () => {
+      reads++;
+      return new Promise<any>((resolve) => {
+        release = () => resolve({ data: { pages: [{ items: [row('o-1'), row('o-2')], next_cursor: null }] }, hasNextPage: false, isError: false });
+      });
+    };
+    const { useSessionTreeStore, sectionKey } = await import('@/stores/session-tree-store');
+    useSessionTreeStore.getState().setChoice(sectionKey('proj', 'shared'), true);
+    paged.others = { ...page([row('o-1')]), hasNextPage: true, fetchNextPage };
+    await mount();
+    const press = buttons('Show more')[0].props.onPress;
+    await act(async () => press());
+    expect(buttons('Loading…')).toHaveLength(1);
+    await act(async () => press());
+    expect(reads).toBe(1);
+    await act(async () => release());
+  });
+
+  test('Shared while its next page loads: its row reads Loading…, not Show more', async () => {
+    const { useSessionTreeStore, sectionKey } = await import('@/stores/session-tree-store');
+    useSessionTreeStore.getState().setChoice(sectionKey('proj', 'shared'), true);
+    paged.others = { ...page([row('o-1')]), hasNextPage: true, isFetchingNextPage: true };
     await mount();
     expect(buttons('Show more')).toHaveLength(0);
     expect(buttons('Loading…')).toHaveLength(1);
@@ -335,15 +684,15 @@ describe('ProjectLeftDrawer past page one', () => {
     expect(emptyFlower()).toHaveLength(0);
   });
 
-  test('no own row and no own next page, but Shared has one: no empty flower, no error', async () => {
+  test('no row anywhere, and only Shared has a next page: the empty flower, no Shared header, no error', async () => {
     paged = {
       me: page([]),
       others: { ...page([]), hasNextPage: true },
       automated: page([]),
     };
     await mount();
-    expect(emptyFlower()).toHaveLength(0);
-    expect(header('Shared')).toHaveLength(1);
+    expect(emptyFlower()).toHaveLength(1);
+    expect(header('Shared')).toHaveLength(0);
     expect(buttons('Try again')).toHaveLength(0);
   });
 

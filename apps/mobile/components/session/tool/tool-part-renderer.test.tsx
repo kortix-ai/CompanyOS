@@ -76,13 +76,16 @@ mock.module('./shared/infrastructure', () => ({
   ),
   RawOutputBlock: ({ output }: { output: string }) => <text>{`RAW·${output}`}</text>,
 }));
+/** The sign-in button prints its href so a test can assert the link it opens. */
+const opened: string[] = [];
+mock.module('@/lib/utils/open-link', () => ({ openExternalLink: (url: string) => void opened.push(url) }));
+mock.module('@/components/ui/button', () => ({
+  Button: ({ children, onPress }: { children?: React.ReactNode; onPress?: () => void }) => React.createElement('view', { onPress }, children),
+}));
 mock.module('./shared/styles', () => ({
   TURN_SPACE: { gap1_5: 6, gap2: 8 },
   TURN_TYPE: { xs: {} },
   useTurnPalette: () => PALETTE,
-}));
-mock.module('./shared/surface', () => ({
-  ToolCardFrame: ({ children }: { children?: React.ReactNode }) => <view>{children}</view>,
 }));
 mock.module('./shared/tool-icons', () => ({ getToolIconByName: () => null }));
 mock.module('./tool-error', () => ({
@@ -92,6 +95,12 @@ mock.module('./generic-tool', () => ({
   GenericExpandedContent: () => <text>LEGACY-GENERIC-BODY</text>,
 }));
 mock.module('./tools/register', () => ({}));
+/** The paused-scheduling notice: a marker naming the project and the rows it was mounted for. */
+mock.module('./tools/scheduling-pause-row', () => ({
+  SchedulingPauseRow: ({ projectId, triggers }: { projectId: string; triggers: { id: string }[] }) => (
+    <text>{`PAUSE-NOTICE:${projectId}:${triggers.map((trigger) => trigger.id).join(',')}`}</text>
+  ),
+}));
 
 // The legacy bodies `ToolPartRenderer` still imports. Markers, so a dispatch
 // regression that reaches the legacy switch shows up as a rendered marker.
@@ -231,6 +240,54 @@ describe('ToolPartRenderer dispatch', () => {
     expect(texts().some((t) => t.startsWith('REGISTERED-'))).toBe(false);
   });
 
+  test('a My Kortix platform call renders its card title, never the JSON or the model message', async () => {
+    const message = 'Missing `text`: send this call from codemode. Call again with it, e.g. {"action":"follow_up"}';
+    const result = JSON.stringify({
+      ok: false,
+      tool: 'kortix_schedules',
+      action: 'follow_up',
+      card: { title: 'What should the follow-up check?', subtitle: message, status: 'error' },
+      error: { kind: 'invalid', message },
+    });
+    for (const state of [{ status: 'error', error: result }, { status: 'completed', output: result }]) {
+      await renderPart({ type: 'tool', id: 'part-k', callID: 'call-k', tool: 'kortix_schedules', state: { input: { action: 'follow_up' }, ...state } });
+      expect(texts()).toEqual(['The agent left out a required detail']);
+    }
+  });
+
+  test('a platform card with a sign-in link renders the link as a button that opens it', async () => {
+    const result = JSON.stringify({
+      ok: true,
+      tool: 'kortix_connectors',
+      action: 'connect',
+      card: { title: 'Sign in to github', subtitle: 'Only you will use this sign-in.', status: 'needs_you', links: [{ label: 'Sign in', href: 'https://auth.example.com/connect/abc' }] },
+      data: { url: 'https://auth.example.com/connect/abc' },
+    });
+    await renderPart({ type: 'tool', id: 'part-l', callID: 'call-l', tool: 'kortix_connectors', state: { status: 'completed', input: { action: 'connect' }, output: result } });
+    expect(texts()).toEqual(['Sign in to github · Only you will use this sign-in.', 'Sign in']);
+    const button = tree!.root.findAll((node) => node.type === 'view' && typeof node.props.onPress === 'function')[0]!;
+    await act(async () => button.props.onPress());
+    expect(opened).toEqual(['https://auth.example.com/connect/abc']);
+  });
+
+  test('a platform card shows its rows and changes; in-app links and data stay hidden', async () => {
+    const result = JSON.stringify({
+      ok: true,
+      tool: 'kortix_agents',
+      action: 'update',
+      card: {
+        title: 'Updated Researcher',
+        status: 'done',
+        rows: [{ title: 'Researcher', detail: 'Finds sources', badge: 'active' }],
+        changes: [{ field: 'model', before: 'a', after: 'b' }],
+        links: [{ label: 'Agents', href: '/workspaces/p-1/customize/agents' }],
+      },
+      data: { model_only: 'never shown' },
+    });
+    await renderPart({ type: 'tool', id: 'part-r', callID: 'call-r', tool: 'kortix_agents', state: { status: 'completed', input: { action: 'update' }, output: result } });
+    expect(texts()).toEqual(['Updated Researcher', 'Researcher', '  Finds sources · active', 'model', '  a → b']);
+  });
+
   test('a failed image_gen call renders the image card, which draws its own failure', async () => {
     await renderPart({
       type: 'tool',
@@ -346,5 +403,61 @@ describe('a codemode script\'s nested image_gen call on v2 (a pi nested_part blo
   test('a block that is not a tool call (no state) renders nothing and never throws', async () => {
     await renderCall(nestedImage as unknown as ToolCallBlock);
     expect(tree!.toJSON()).toBeNull();
+  });
+});
+
+describe('ToolPartRenderer paused-scheduling notice', () => {
+  const PAUSED = {
+    paused: true,
+    account_paused: true,
+    project_paused: false,
+    exempt: false,
+    can_resume_account: true,
+    can_resume_project: false,
+    can_exempt: true,
+  };
+  const followUp = (scheduling: unknown) =>
+    JSON.stringify({
+      ok: true,
+      tool: 'kortix_schedules',
+      action: 'follow_up',
+      card: { title: 'Follow-up set: in 3h', status: 'needs_you' },
+      data: { id: 'reminder.0123456789ab', scheduling, trigger_ref: { kind: 'reminder', id: 'reminder.0123456789ab' } },
+    });
+  const part = (output: string) => ({
+    type: 'tool',
+    id: 'part-s',
+    callID: 'call-s',
+    tool: 'kortix_schedules',
+    state: { status: 'completed', input: { action: 'follow_up' }, output },
+  });
+
+  async function renderInProject(output: string) {
+    const { ConnectorHandoffContext } = await import('./shared/connector-handoff-context');
+    const Renderer = ToolPartRenderer as unknown as React.ComponentType<Record<string, unknown>>;
+    await act(async () => {
+      tree = create(
+        <ConnectorHandoffContext.Provider value={{ projectId: 'proj-1', requestConnect: () => {} }}>
+          <Renderer call={blockOf(part(output))} />
+        </ConnectorHandoffContext.Provider>,
+      );
+    });
+  }
+
+  test('a schedule the tool stored paused gets the notice under its card', async () => {
+    await renderInProject(followUp(PAUSED));
+    expect(texts()).toEqual(['Follow-up set: in 3h', 'PAUSE-NOTICE:proj-1:reminder.0123456789ab']);
+  });
+
+  test('a schedule that fires, or one already exempt, gets no notice', async () => {
+    await renderInProject(followUp({ ...PAUSED, paused: false, account_paused: false }));
+    expect(texts().some((t) => t.startsWith('PAUSE-NOTICE'))).toBe(false);
+    await renderInProject(followUp({ ...PAUSED, paused: false, exempt: true }));
+    expect(texts().some((t) => t.startsWith('PAUSE-NOTICE'))).toBe(false);
+  });
+
+  test('outside a project (no handoff context) the notice renders nothing', async () => {
+    await renderPart(part(followUp(PAUSED)));
+    expect(texts().some((t) => t.startsWith('PAUSE-NOTICE'))).toBe(false);
   });
 });

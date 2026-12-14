@@ -19,7 +19,7 @@ import * as Sentry from '@sentry/nextjs';
 import NextImage from 'next/image';
 import NextLink from 'next/link';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { forwardRef, useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
+import { forwardRef, useMemo, useSyncExternalStore, type ComponentProps, type ComponentType, type ReactNode } from 'react';
 
 import { WallpaperBackground } from '@/components/ui/wallpaper-background';
 import { useBranding } from '@kortix/ui/internal/branding/branding-provider';
@@ -32,17 +32,17 @@ import { isStaticSitePath } from '@/lib/navigation/static-site-path';
 import { isInExtensionPanel } from '@/lib/supabase/panel-cookies';
 import { getEnv } from '@/lib/env-config';
 import { isSilentTimeoutMessage } from '@kortix/ui/internal/lib/timeout-toast-policy';
-import { track, type PanelEvent } from '@/lib/track';
+import { track, type PanelEvent, type SetupEvent } from '@/lib/track';
 
 // Request-deadline noise never reaches a toast. Set at module load, before the first errorToast.
 setSilentErrorToastFilter(isSilentTimeoutMessage);
 
 // Package telemetry goes to posthog (`lib/track`) and Sentry. A transient
 // "runtime not ready" crash is an expected state, never a Sentry event.
-// `track` accepts only PanelEvent names: a misspelled event fails tsc.
+// `track` accepts only PanelEvent and SetupEvent names: a misspelled event fails tsc.
 declare module '@kortix/ui/lib/telemetry' {
   interface UiTelemetryRegister {
-    event: PanelEvent;
+    event: PanelEvent | SetupEvent;
   }
 }
 
@@ -115,6 +115,15 @@ function outsideExtensionPanel(Component: ComponentType): ComponentType {
 // root bundle stays small. The wallpaper is static: it paints on first frame.
 const components: UiHostComponents = {
   Wallpaper: WallpaperBackground,
+  // An agent's Apps inside the chat's agent settings dialog: loaded on first open only.
+  AgentAppsView: lazyClient(() =>
+    import('@/features/apps/apps-view').then(
+      ({ AppsView }) =>
+        function AgentAppsView({ projectId, agentName, grant, needsAppRead }: ComponentProps<NonNullable<UiHostComponents['AgentAppsView']>>) {
+          return <AppsView projectId={projectId} surface={{ kind: 'agent', agentName }} grant={grant} needsAppRead={needsAppRead} />;
+        },
+    ),
+  ),
   // The Artifacts viewer, in a session's side panel: loaded on first open only.
   ArtifactViewer: lazyClient(() =>
     import('@/features/artifacts/artifact-viewer').then((m) => m.ArtifactViewer),
@@ -136,10 +145,6 @@ const components: UiHostComponents = {
       (m) => m.ShareSessionModal,
     ),
   ),
-  // A space home's room (flag `agent_rooms`), from the Rooms feature.
-  RoomPanel: lazyClient(() =>
-    import('@/features/workspace/rooms/space-room-panel').then((m) => m.SpaceRoomPanel),
-  ),
   // The whole Customize → Models surface: loaded on first open only.
   ProjectProviderModal: lazyClient(() =>
     import('@kortix/ui/customize/sections/llm-provider/llm-provider-modal').then(
@@ -150,7 +155,7 @@ const components: UiHostComponents = {
 
 const one = (value: string | string[] | undefined) => (typeof value === 'string' ? value : undefined);
 
-/** The session UI reads its ids from `/projects/[id]/sessions/[sessionId]`. */
+/** The session UI reads its ids from `/workspaces/[id]/sessions/[sessionId]`. */
 function RouteSessionIds({ children }: { children: ReactNode }) {
   const params = useParams<{ id?: string; sessionId?: string }>();
   return (
@@ -174,6 +179,7 @@ export function KortixUiProvider({ children }: { children: ReactNode }) {
       confirm: common('confirm'),
       cancel: common('cancel'),
       close: common('close'),
+      back: common('back'),
       commandPaletteTitle: palette('title'),
       commandPaletteDescription: palette('description'),
     }),
@@ -188,6 +194,7 @@ export function KortixUiProvider({ children }: { children: ReactNode }) {
       // apps/web mounts the command palette (⌘K) and the settings shortcut (⌘,).
       commandPaletteShortcut: true,
       // apps/web/public/provider-icons holds the provider logos.
+      sessionAttachmentMediaPath: '/api/session-attachment-media',
       providerIconBaseUrl: '/provider-icons',
       settingsShortcut: true,
     }),

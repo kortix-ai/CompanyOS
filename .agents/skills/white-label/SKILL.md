@@ -9,7 +9,7 @@ The license is `WHITE-LABEL-LICENSE.md` at the repository root. Read its summary
 first. The agreement there is the binding text. Do not paraphrase it as legal
 advice.
 
-The one requirement: the partner uses Platinum as its exclusive compute provider,
+The core requirement: the partner uses Platinum as its exclusive compute provider,
 for every service Platinum offers (sandboxes today; volumes, runners, AI compute,
 and inference when Platinum offers them and Kortix uses them).
 
@@ -61,6 +61,16 @@ the instance. Set the product name and upload the logo, the symbol, and the
 favicon (each with a dark variant). `packages/ui/src/primitives/kortix-logo.tsx`
 and the browser-tab title use these values after the account loads.
 
+The same branding is the instance branding, with no extra setting. With
+`ENTERPRISE_LICENSE_AVAILABLE=true`, the oldest account that set branding
+brands the sign-in page ("Welcome to <product name>", its logo, tab title and
+favicon) and every account that has none of its own. Team accounts count, and
+so does the personal account of an operator in `KORTIX_PLATFORM_ADMIN_EMAILS`
+(never an SSO identity). Any other personal account never counts. `GET /v1/access/branding` (public) serves it, from
+`apps/api/src/accounts/instance-branding.ts`. The web server reads it once per
+30 s (`apps/web/src/lib/instance-branding-server.ts`). Without the license
+(the Kortix cloud) it is always `null`.
+
 **B. Source rebrand of `apps/web`.** For what path A does not cover:
 
 | What | Where |
@@ -103,8 +113,8 @@ id map.
 
 ## 4. Stay compliant
 
-- Never configure Daytona (the legacy fallback) or any other sandbox provider
-  for a white-label instance. Platinum is the only one.
+- Never configure a sandbox provider other than Platinum for a white-label
+  instance. Platinum is the only one.
 - When Kortix gives notice of a new Platinum service that the instance uses, move
   that work to Platinum within 90 days.
 - Keep every copyright and license notice in the source code. The UI does not

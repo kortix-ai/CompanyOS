@@ -5,6 +5,8 @@ import type { DropFirst } from './binding-types';
 export function bindProjectPlatformSecurity(projectId: string) {
   return {
     channels: {
+      /** Each channel install's last delivery outcome and open failure streak. */
+      health: () => P.getChannelDeliveryHealth(projectId),
       slack: {
         installation: () => P.getSlackInstallation(projectId),
         connect: (input: Parameters<typeof P.connectSlack>[1]) => P.connectSlack(projectId, input),
@@ -40,6 +42,21 @@ export function bindProjectPlatformSecurity(projectId: string) {
         userPhoto: (...a: DropFirst<Parameters<typeof P.getTelegramUserPhoto>>) =>
           P.getTelegramUserPhoto(projectId, ...a),
       },
+      discord: {
+        /** Whether this deployment has the Kortix Discord application, and the "Add to Discord" link. */
+        mode: () => P.getDiscordMode(projectId),
+        installation: () => P.getDiscordInstallation(projectId),
+        /** Finish an "Add to Discord" install as the signed-in user (web completion page). */
+        completeInstall: (input: Parameters<typeof P.completeDiscordInstall>[1]) => P.completeDiscordInstall(projectId, input),
+        /** Replace the whole allowed list. Prefer `allowUser` / `removeUser` for one person. */
+        setAllowedUsers: (userIds: string[]) => P.setDiscordAllowedUsers(projectId, userIds),
+        disconnect: () => P.disconnectDiscord(projectId),
+        /** The allowed users and the people who asked for access, with their Discord names. */
+        users: () => P.listChannelUsers(projectId, 'discord'),
+        allowUser: (userId: string) => P.allowChannelUser(projectId, 'discord', userId),
+        removeUser: (userId: string) => P.removeChannelUser(projectId, 'discord', userId),
+        dismissAccessRequest: (userId: string) => P.dismissChannelAccessRequest(projectId, 'discord', userId),
+      },
       email: {
         installation: (connectorSlug?: string | null) =>
           P.getEmailInstallation(projectId, connectorSlug),
@@ -60,6 +77,17 @@ export function bindProjectPlatformSecurity(projectId: string) {
           add: (input: Parameters<typeof P.addEmailInbox>[1]) => P.addEmailInbox(projectId, input),
           update: (...a: DropFirst<Parameters<typeof P.updateEmailInbox>>) => P.updateEmailInbox(projectId, ...a),
           remove: (connectionId: string) => P.removeEmailInbox(projectId, connectionId),
+        },
+      },
+      phone: {
+        /** Numbers for sale on the server's carrier account. */
+        available: (input?: Parameters<typeof P.searchAvailablePhoneNumbers>[1]) => P.searchAvailablePhoneNumbers(projectId, input),
+        /** The numbers: accounts of the phone connector. */
+        numbers: {
+          list: () => P.listPhoneNumbers(projectId),
+          add: (input: Parameters<typeof P.addPhoneNumber>[1]) => P.addPhoneNumber(projectId, input),
+          update: (...a: DropFirst<Parameters<typeof P.updatePhoneNumber>>) => P.updatePhoneNumber(projectId, ...a),
+          remove: (connectionId: string) => P.removePhoneNumber(projectId, connectionId),
         },
       },
     },

@@ -1,14 +1,14 @@
 // Which agents does kortix.yaml grant one App? Split from ./routes.ts so the
 // read can be tested against a real repository without the route stack.
 
-import type { GitBackedProject } from '../projects/git/types';
-import { readManifest } from '../projects/triggers';
+import { isEveryGrant } from '@kortix/manifest-schema';
+import { configSourceFor, type ConfigStoreProject } from '../projects/surface';
 
 export type AppAgentGrant = { agent_name: string; grant: 'all' | 'listed'; path: string };
 
 /**
  * The agents whose `kortix.yaml` grant `agents.<name>.apps` names one App:
- * `apps: all`, or a list that contains the App's slug. Read-only — the
+ * `apps: "*"` (or `all`, or a list holding `"*"`), or a list that contains the App's slug. Read-only — the
  * manifest on the default branch is the source of truth, so this route
  * reports the declaration and never writes it. It does not decide access:
  * the App gate (`./access.ts`, `./public-proxy.ts`) also requires
@@ -26,7 +26,7 @@ export function agentsGrantingApp(
     if (!block || typeof block !== 'object') continue;
     const grant = (block as Record<string, unknown>).apps;
     const path = `${origins?.[name] ?? manifestPath}#agents.${name}`;
-    if (grant === 'all') out.push({ agent_name: name, grant: 'all', path });
+    if (isEveryGrant(grant)) out.push({ agent_name: name, grant: 'all', path });
     else if (Array.isArray(grant) && grant.some((slug) => typeof slug === 'string' && slug.toLowerCase() === appSlug)) {
       out.push({ agent_name: name, grant: 'listed', path });
     }
@@ -45,13 +45,17 @@ export function agentsGrantingApp(
  * gate AGP-9, v0.13.31). `forceRefresh` proves the default branch current with
  * one `ls-remote` and fetches only when it moved.
  *
+ * A workspace served from its config volume reads the volume head
+ * (`configSourceFor`): never stale, so `forceRefresh` is a git-only option.
+ * Git reads with the project as given (`gitAuth: 'none'`), as before.
+ *
  * Throws when the manifest cannot be read; the route answers 503.
  */
 export async function readAgentsGrantingApp(
-  project: GitBackedProject,
+  project: ConfigStoreProject,
   appSlug: string,
 ): Promise<AppAgentGrant[]> {
-  const manifest = await readManifest(project, { rethrowReadErrors: true, forceRefresh: true });
+  const manifest = await configSourceFor(project, { gitAuth: 'none' }).readManifest({ rethrowReadErrors: true, forceRefresh: true });
   if (!manifest) return [];
   return agentsGrantingApp(manifest.raw.agents, appSlug, manifest.path, manifest.imports?.origins.agents);
 }

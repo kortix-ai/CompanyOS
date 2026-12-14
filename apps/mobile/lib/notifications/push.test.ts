@@ -8,33 +8,14 @@ import {
   legacyKindPatch,
   notificationOpenMove,
   parsePushData,
+  presentedForSession,
   pushFromOtherBackend,
   serverPreferences,
   shouldPresentInForeground,
-  artifactNotificationPath,
 } from './push';
 
 /** The payload of a server from before the inbox (KRTX-1742). */
 const DATA = { type: 'completion', projectId: 'proj-1', sessionId: 'sess-1' };
-const ARTIFACT_PROJECT = '11111111-1111-4111-8111-111111111111';
-const ARTIFACT_ID = '22222222-2222-4222-8222-222222222222';
-const ARTIFACT_PATH = `/projects/${ARTIFACT_PROJECT}/artifacts/${ARTIFACT_ID}`;
-const ARTIFACT_DATA = { kind: 'artifact_comment', projectId: ARTIFACT_PROJECT, url: ARTIFACT_PATH };
-
-test('Artifact push parsing adds its web path without routing through a native session', () => {
-  expect(parsePushData({ ...ARTIFACT_DATA, sessionId: 'legacy-session' })).toEqual({ kind: 'artifact_comment', projectId: ARTIFACT_PROJECT, sessionId: null, notificationId: null, artifactPath: ARTIFACT_PATH });
-  expect(deliveryForKind('artifact_comment', true)).toEqual({ channelId: 'session-attention', iosSound: 'kortix_attention.wav' });
-});
-
-test('Artifact push links reject external origins, other projects, redirects, traversal, and malformed query values', () => {
-  const thread = '33333333-3333-4333-8333-333333333333';
-  const path = `${ARTIFACT_PATH}?thread=${thread}`;
-  expect(artifactNotificationPath(path, ARTIFACT_PROJECT)).toBe(path);
-  for (const bad of [`https://evil.example.test${path}`, `//evil.example.test${path}`, `/projects/${thread}/artifacts/${ARTIFACT_ID}`, `${ARTIFACT_PATH}?redirect=https://evil.example.test`, `${ARTIFACT_PATH}?thread=invalid`, `${path}&thread=${thread}`, `${ARTIFACT_PATH}#other`, `/projects/${ARTIFACT_PROJECT}/artifacts/../artifacts/${ARTIFACT_ID}`]) {
-    expect(artifactNotificationPath(bad, ARTIFACT_PROJECT)).toBeNull();
-    expect(parsePushData({ ...ARTIFACT_DATA, url: bad })).toBeNull();
-  }
-});
 /** The payload of a server with the inbox: `type` keeps the old name for installed apps. */
 const INBOX_DATA = {
   notificationId: 'note-1',
@@ -85,6 +66,8 @@ describe('deliveryForKind', () => {
     expect(deliveryForKind('shared', true)).toEqual(attention);
     expect(deliveryForKind('turn_error', true)).toEqual(error);
     expect(deliveryForKind('automation_failed', true)).toEqual(error);
+    expect(deliveryForKind('channel_failed', true)).toEqual(error);
+    expect(deliveryForKind('channel_recovered', true)).toEqual(complete);
   });
 
   test('sound off → silent channel, no iOS sound, for every kind', () => {
@@ -117,7 +100,7 @@ describe('parsePushData', () => {
 
   test('accepts every inbox kind', () => {
     for (const kind of INBOX_NOTIFICATION_KINDS) {
-      expect(parsePushData(kind === 'artifact_comment' ? ARTIFACT_DATA : { ...INBOX_DATA, kind, type: kind })?.kind).toBe(kind);
+      expect(parsePushData({ ...INBOX_DATA, kind, type: kind })?.kind).toBe(kind);
     }
   });
 
@@ -205,6 +188,27 @@ describe('shouldPresentInForeground', () => {
   });
 });
 
+describe('presentedForSession', () => {
+  const entry = (identifier: string, data: unknown) => ({ request: { identifier, content: { data } } });
+  const presented = [
+    entry('n-1', DATA),
+    entry('n-2', { ...INBOX_DATA, sessionId: 'sess-2' }),
+    entry('n-3', INBOX_DATA),
+    entry('n-4', ALERT_DATA),
+    entry('n-5', undefined),
+  ];
+
+  test("returns only that session's entries", () => {
+    expect(presentedForSession(presented, 'sess-1')).toEqual(['n-1', 'n-3']);
+    expect(presentedForSession(presented, 'sess-2')).toEqual(['n-2']);
+  });
+
+  test('no session on screen, or none of its entries → nothing', () => {
+    expect(presentedForSession(presented, null)).toEqual([]);
+    expect(presentedForSession(presented, 'sess-9')).toEqual([]);
+  });
+});
+
 describe('notificationOpenMove', () => {
   const base = { signedIn: true, rootSegment: 'projects', currentProjectId: 'proj-1', targetProjectId: 'proj-1' };
 
@@ -289,7 +293,7 @@ describe('serverPreferences', () => {
     });
   });
 
-  test("posts this phone's per-kind switches as they are: a project with the flag off reads them alone", () => {
+  test("posts this phone's per-kind switches as they are", () => {
     expect(serverPreferences({ ...ALL_ON, enabled: false, onPermission: false })).toEqual({
       enabled: false,
       on_completion: true,

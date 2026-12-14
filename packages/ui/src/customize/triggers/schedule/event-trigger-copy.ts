@@ -74,7 +74,7 @@ export function describeEventTitle(
   names?: ReadonlyMap<string, string>,
   appName?: string,
 ): string {
-  if (!event) return 'App event';
+  if (!event) return 'Connector event';
   const known = names?.get(event.type);
   if (known) return known;
   const prefix = `${(event.app ?? '').toLowerCase()}_`;
@@ -94,7 +94,7 @@ export function describeEventTitle(
  * Display names of the event source adapters: the one place a source id becomes a name.
  * `mcp` is Kortix checking the connected MCP server itself, so it names no adapter.
  */
-const EVENT_SOURCE_NAMES: Record<string, string | null> = { composio: 'Composio', mcp: null };
+const EVENT_SOURCE_NAMES: Record<string, string | null> = { composio: 'Composio', mcp: null, channel: null };
 
 /** `composio` -> `Composio`; null when the event names no source, or Kortix runs it itself. */
 export function eventSourceName(event: {

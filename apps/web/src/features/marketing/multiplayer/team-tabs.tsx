@@ -11,7 +11,9 @@ import {
   MinusIcon,
   PresentationIcon,
 } from '@phosphor-icons/react/dist/ssr';
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+
+import { TopicTabs } from '@/features/marketing/kit/topic-tabs';
 
 import { localizeMarketingContent as localizeModel } from './model';
 import { ApprovalCard, Chain, Initials, Prompt, Reply, StepRow, Verdict } from './session-parts';
@@ -29,7 +31,7 @@ function SharePanel() {
   const { shareOptions } = localizeModel(tMarketing);
 
   return (
-    <div className="bg-background flex flex-col rounded-lg border">
+    <div className="bg-background flex flex-col rounded-xl border">
       <ul className="flex flex-col divide-y">
         {shareOptions.map((option) => {
           const on = option.id === 'restricted';
@@ -52,7 +54,7 @@ function SharePanel() {
                     {[tMarketing('text682761f025aa'), 'Finance'].map((who) => (
                       <li
                         key={who}
-                        className="bg-muted text-foreground rounded-md px-2.5 py-1 text-sm"
+                        className="bg-muted text-foreground rounded-lg px-2.5 py-1 text-sm"
                       >
                         {who}
                       </li>
@@ -76,7 +78,7 @@ function TogetherPanel() {
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
 
   return (
-    <div className="bg-background flex flex-col gap-4 rounded-lg border p-4">
+    <div className="bg-background flex flex-col gap-4 rounded-xl border p-4">
       <Prompt author="Member 1">{tMarketing('text5c33e31b8f6e')}</Prompt>
       <Chain>
         <StepRow icon={PresentationIcon} verb="Building" object="q3-board-pack.pptx" running />
@@ -99,7 +101,7 @@ function ChannelsPanel() {
   ];
   return (
     <div className="flex flex-col gap-4">
-      <div className="bg-background flex flex-col rounded-lg border">
+      <div className="bg-background flex flex-col rounded-xl border">
         <p className="text-foreground flex items-center gap-1.5 border-b px-4 py-3 text-sm font-medium">
           <HashIcon className="size-4" aria-hidden />
           {tMarketing('texteab762a03fd9')}
@@ -112,7 +114,7 @@ function ChannelsPanel() {
             <li key={i} className="flex items-start gap-2.5">
               <Initials
                 label={r.who}
-                className={cn('mt-0.5 rounded-md ring-0', r.app && 'bg-muted text-foreground')}
+                className={cn('mt-0.5 rounded-lg ring-0', r.app && 'bg-muted text-foreground')}
               />
               <div className="flex min-w-0 flex-col">
                 <span className="text-foreground text-sm font-medium">
@@ -131,7 +133,7 @@ function ChannelsPanel() {
       </div>
       <div className="flex flex-col gap-2">
         <span className={caption}>{tMarketing('textb1ca871c6696')}</span>
-        <ul className="bg-background flex flex-col divide-y rounded-lg border">
+        <ul className="bg-background flex flex-col divide-y rounded-xl border">
           {joinPolicies.map((p) => (
             <li key={p.k} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2.5">
               <span className="text-foreground text-sm font-medium">{p.k}</span>
@@ -151,7 +153,7 @@ function Ladder({ title, rungs }: { title: string; rungs: readonly string[] }) {
       <ol className="flex flex-wrap items-center gap-1.5">
         {rungs.map((rung, i) => (
           <li key={rung} className="flex items-center gap-1.5">
-            <span className="bg-background text-foreground rounded-md border px-3 py-1.5 text-sm">
+            <span className="bg-background text-foreground rounded-lg border px-3 py-1.5 text-sm">
               {rung}
             </span>
             {i < rungs.length - 1 ? (
@@ -174,7 +176,7 @@ function AccessPanel() {
         <Ladder title={tMarketing('textad8cbd037148')} rungs={roles.account} />
         <Ladder title={tMarketing('text93cdb5341490')} rungs={roles.project} />
       </div>
-      <div className="bg-background flex flex-col rounded-lg border">
+      <div className="bg-background flex flex-col rounded-xl border">
         <div className="flex items-center gap-2.5 border-b p-4">
           <Initials label="M2" />
           <div className="flex min-w-0 flex-col">
@@ -195,7 +197,7 @@ function AccessPanel() {
                 <span
                   aria-hidden
                   className={cn(
-                    'flex size-4 items-center justify-center rounded-sm border',
+                    'flex size-4 items-center justify-center rounded-md border',
                     a.on && 'bg-foreground text-background border-foreground',
                   )}
                 >
@@ -256,7 +258,7 @@ function ReachList({
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
 
   return (
-    <div className="bg-background flex flex-col gap-3 rounded-lg border p-4">
+    <div className="bg-background flex flex-col gap-3 rounded-xl border p-4">
       <span className="text-foreground text-base font-medium">{title}</span>
       <ul className="flex flex-col gap-2">
         {items.map((item) => (
@@ -304,88 +306,12 @@ export function TeamTabs() {
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
   const { tabs } = localizeModel(tMarketing);
 
-  const [selected, setSelected] = useState(0);
-  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const items = tabs.items;
-
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
-    if (!step) return;
-    event.preventDefault();
-    const next = (selected + step + items.length) % items.length;
-    setSelected(next);
-    tabRefs.current[next]?.focus();
-  };
-
-  const tab = items[selected];
-
-  const Panel = PANELS[tab.id];
   return (
-    <section id="how-it-works" className="scroll-mt-16 py-14 lg:py-20">
-      <div className="kx-rail-fade relative border-y px-4 lg:px-17">
-        <div className="grid grid-cols-1 lg:grid-cols-2">
-          <div className="px-4 py-12 lg:px-11 lg:py-16 lg:pr-12">
-            <h2 className="text-foreground text-xl font-medium tracking-tight text-balance md:text-2xl lg:text-3xl">
-              {tabs.title}
-              <span className="text-muted-foreground block">{tabs.titleMuted}</span>
-            </h2>
-
-            <div
-              role="tablist"
-              aria-label={tMarketing('text935c8dbad7ad')}
-              aria-orientation="vertical"
-              onKeyDown={onKeyDown}
-              className="mt-10 flex flex-col gap-6"
-            >
-              {items.map((item, i) => (
-                <button
-                  key={item.id}
-                  ref={(el) => {
-                    tabRefs.current[i] = el;
-                  }}
-                  type="button"
-                  role="tab"
-                  id={`team-tab-${item.id}`}
-                  aria-controls="team-panel"
-                  aria-selected={i === selected}
-                  tabIndex={i === selected ? 0 : -1}
-                  onClick={() => setSelected(i)}
-                  className="outline-ring duration-moderate w-full rounded-sm text-left opacity-50 transition-opacity ease-out hover:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-4 aria-selected:opacity-100"
-                >
-                  <h3 className="text-foreground text-base font-medium text-pretty">
-                    {item.title}
-                  </h3>
-                  <p className="text-muted-foreground mt-1 text-sm text-balance">
-                    {item.description}
-                  </p>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div
-            role="tabpanel"
-            id="team-panel"
-            aria-labelledby={`team-tab-${tab.id}`}
-            className="bg-card flex items-center justify-center border-t p-6 sm:p-8 lg:border-t-0 lg:border-l lg:p-12"
-          >
-            <div
-              key={tab.id}
-              className="animate-in fade-in duration-slower flex w-full max-w-xl min-w-0 flex-col gap-8 ease-out"
-            >
-              <div className="flex flex-col gap-3">
-                <h3 className="text-foreground text-xl font-medium tracking-tight">{tab.title}</h3>
-                {tab.body.map((line) => (
-                  <p key={line} className="text-muted-foreground text-base text-pretty">
-                    {line}
-                  </p>
-                ))}
-              </div>
-              {Panel ? <Panel /> : null}
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
+    <TopicTabs
+      topics={{ title: tabs.title, titleMuted: tabs.titleMuted, tabs: tabs.items }}
+      panels={PANELS}
+      label={tMarketing('text935c8dbad7ad')}
+      idPrefix="team"
+    />
   );
 }

@@ -2,27 +2,27 @@
 // and `kortix.account_memberships` (the table). Every membership read outside
 // iam/ goes through here, so one module decides who is in an account.
 //
-// Each function returns the query its caller ran inline, unexecuted and
-// verbatim: the caller awaits it where it awaited the inline query, so every
-// request sends the same statements in the same order. Two functions that
-// differ only in predicate order stay two, because the order is in the SQL.
-import { accountMembers, accountMemberships, accounts, iamRoles, roleAssignments } from '@kortix/db';
+// One reader per table and projection family (KRTX-4587): a caller that
+// needs one field reads it off the full row, it does not add a new export.
+import { accountMembers, accountMemberships, iamRoles, roleAssignments } from '@kortix/db';
 import { type SQL, and, asc, count, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { isUuid } from '../shared/validate';
+import { accountsView } from '../workspaces/rows';
+import { accountScopedNoJoin } from './workspace-scope';
 
 /** The accounts a user belongs to, with the fields the account switcher shows. */
 export function userAccountRows(userId: string) {
   return db
     .select({
       accountId: accountMembers.accountId,
-      name: accounts.name,
-      createdAt: accounts.createdAt,
-      updatedAt: accounts.updatedAt,
-      branding: accounts.branding,
+      name: accountsView.name,
+      createdAt: accountsView.createdAt,
+      updatedAt: accountsView.updatedAt,
+      branding: accountsView.branding,
     })
     .from(accountMembers)
-    .innerJoin(accounts, eq(accountMembers.accountId, accounts.accountId))
+    .innerJoin(accountsView, eq(accountMembers.accountId, accountsView.accountId))
     .where(eq(accountMembers.userId, userId));
 }
 
@@ -31,11 +31,14 @@ export function userAccountNameRows(userId: string) {
   return db
     .select({
       accountId: accountMembers.accountId,
-      name: accounts.name,
+      name: accountsView.name,
     })
     .from(accountMembers)
-    .innerJoin(accounts, eq(accountMembers.accountId, accounts.accountId))
-    .where(eq(accountMembers.userId, userId));
+    .innerJoin(accountsView, eq(accountMembers.accountId, accountsView.accountId))
+    .where(eq(accountMembers.userId, userId))
+    // A fixed order: without it two reads of /v1/me may list the same
+    // accounts in a different order (WS-ROUTE-3 saw it under load).
+    .orderBy(asc(accountMembers.joinedAt), asc(accountMembers.accountId));
 }
 
 /**
@@ -64,42 +67,87 @@ export function countAccountMembers(accountId: string) {
     .where(eq(accountMembers.accountId, accountId));
 }
 
-/** `{ userId }` when the user is in the account (account predicate first). */
+/**
+ * The people of one workspace (project) of a split account, counted in one
+ * query: account owners and admins, plus every account member with an
+ * unexpired `project_members` row on the project (any role, custom roles
+ * included) or an unexpired `project_group_grants` row for a group they are
+ * in. Each person counts once. A count, not an access check: it does not
+ * read role permissions as `workspaceRoleFor` does.
+ */
+export function countWorkspaceMembers(accountId: string, projectId: string) {
+  return db.execute<{ n: number }>(sql`
+    select count(distinct am.user_id)::int as n
+      from kortix.account_members am
+     where am.account_id = ${accountId}::uuid
+       and (
+         am.account_role in ('owner', 'admin')
+         or exists (
+           select 1 from kortix.project_members pm
+            where pm.project_id = ${projectId}::uuid and pm.user_id = am.user_id
+              and (pm.expires_at is null or pm.expires_at > now()))
+         or exists (
+           select 1 from kortix.project_group_grants pg
+             join kortix.group_members gm on gm.group_id = pg.group_id
+            where pg.project_id = ${projectId}::uuid and gm.user_id = am.user_id
+              and (pg.expires_at is null or pg.expires_at > now()))
+       )`);
+}
+
+/**
+ * The users of `userIds` who reach the workspace, by the rule the engine
+ * reads (iam/authorize.ts `effectiveProjectRole`): account owners and admins;
+ * every account member when `projectId` is the account's one workspace
+ * (membership is access, design.md §3.2 C3: `addWorkspaceMember` writes no
+ * project row for them); and account members with an unexpired role on the
+ * project (a system role or a custom one), directly or through a team they
+ * are in. Wider than {@link countWorkspaceMembers}, which counts system roles
+ * only: a custom project role reaches the workspace too. The one read model
+ * of "reaches the workspace" for config grants: the config share route
+ * refuses any other person, and the `path_access` switch and the reconcile
+ * prune their grants.
+ */
+export async function workspaceMembersAmong(accountId: string, projectId: string, userIds: readonly string[]): Promise<Array<{ user_id: string }>> {
+  if (userIds.length === 0) return [];
+  // Read lazily: the workspace facts reach workspaces/, which reads this module.
+  const { workspaceFactsOf } = await import('./workspace-facts');
+  const sole = (await workspaceFactsOf(accountId)).soleProjectId === projectId;
+  return [
+    ...(await db.execute<{ user_id: string }>(sql`
+    select am.user_id::text as user_id
+      from kortix.account_members am
+     where am.account_id = ${accountId}::uuid
+       and am.user_id in (${sql.join(userIds.map((id) => sql`${id}::uuid`), sql`, `)})
+       and (
+         am.account_role in ('owner', 'admin')
+         or ${sole ? sql`am.account_role = 'member'` : sql`false`}
+         or exists (
+           select 1 from kortix.role_assignments ra
+            where ra.account_id = am.account_id
+              and ra.scope_type in ('project', 'workspace') and ra.scope_id = ${projectId}::uuid
+              and ra.object_type is null
+              and (ra.expires_at is null or ra.expires_at > now())
+              and (
+                (ra.principal_type = 'user' and ra.principal_id = am.user_id)
+                or (ra.principal_type = 'group' and exists (
+                  select 1 from kortix.group_members gm where gm.group_id = ra.principal_id and gm.user_id = am.user_id))
+              ))
+       )`)),
+  ];
+}
+
+/** The full `account_members` row when the user is in the account. */
 export function accountMemberRow(accountId: string, userId: string) {
-  return db.select({ userId: accountMembers.userId }).from(accountMembers)
-    .where(and(eq(accountMembers.accountId, accountId), eq(accountMembers.userId, userId))).limit(1);
-}
-
-/** `{ userId }` when the user is in the account (user predicate first). */
-export function userAccountMemberRow(userId: string, accountId: string) {
-  return db
-    .select({ userId: accountMembers.userId })
-    .from(accountMembers)
-    .where(and(eq(accountMembers.userId, userId), eq(accountMembers.accountId, accountId)))
-    .limit(1);
-}
-
-/** `{ accountRole }` when the user is in the account. */
-export function accountMemberRoleRow(accountId: string, userId: string) {
-  return db
-    .select({ accountRole: accountMembers.accountRole })
-    .from(accountMembers)
-    .where(and(eq(accountMembers.accountId, accountId), eq(accountMembers.userId, userId)))
-    .limit(1);
-}
-
-/** `{ accountId }` when the user is in the account. */
-export function userAccountMembershipRow(userId: string, accountId: string) {
   // A malformed account id (a slug, a truncated id, a stray path segment) is
   // never a membership, and letting it reach the uuid-typed `account_members`
   // predicate dies as SQLSTATE 22P02 → an opaque 500 (Better Stack pattern
   // 97669531, KRTX-211). A non-uuid is exactly a miss: resolve to no rows
   // without a DB read, so the caller's existing miss branch answers.
-  if (!isUuid(accountId)) return Promise.resolve([] as { accountId: string }[]);
+  if (!isUuid(accountId)) return Promise.resolve([]);
   return db
-    .select({ accountId: accountMembers.accountId })
+    .select()
     .from(accountMembers)
-    .where(and(eq(accountMembers.userId, userId), eq(accountMembers.accountId, accountId)))
+    .where(and(eq(accountMembers.accountId, accountId), eq(accountMembers.userId, userId)))
     .limit(1);
 }
 
@@ -112,18 +160,18 @@ export function anyAccountMembershipOf(userId: string) {
     .limit(1);
 }
 
-/** Every member's user id. */
-export function accountMemberUserIds(accountId: string) {
-  return db
-    .select({ userId: accountMembers.userId })
-    .from(accountMembers)
-    .where(eq(accountMembers.accountId, accountId));
-}
-
 /** The users of `userIds` that are members of the account. */
 export function accountMembersAmong(accountId: string, userIds: string[]) {
   return db
     .select({ userId: accountMembers.userId })
+    .from(accountMembers)
+    .where(and(eq(accountMembers.accountId, accountId), inArray(accountMembers.userId, userIds)));
+}
+
+/** Each listed member's account role: the people rows of a session group. */
+export function accountMemberRolesAmong(accountId: string, userIds: string[]) {
+  return db
+    .select({ userId: accountMembers.userId, accountRole: accountMembers.accountRole })
     .from(accountMembers)
     .where(and(eq(accountMembers.accountId, accountId), inArray(accountMembers.userId, userIds)));
 }
@@ -254,7 +302,7 @@ export function accountOwnersByJoinDate(accountIds: string[]) {
         eq(roleAssignments.accountId, accountMembers.accountId),
         eq(roleAssignments.principalType, 'user'),
         eq(roleAssignments.principalId, accountMembers.userId),
-        eq(roleAssignments.scopeType, 'account'),
+        accountScopedNoJoin(),
       ),
     )
     .innerJoin(
@@ -294,26 +342,12 @@ export async function superAdminAccountIds(userId: string, accountIds: readonly 
   return new Set(rows.map((row) => row.accountId));
 }
 
-/** The member's `is_super_admin` flag, from the membership table. */
-export function membershipSuperAdminRow(accountId: string, userId: string) {
+/** The full `account_memberships` row when the membership table has the user in the account. */
+export function membershipRow(accountId: string, userId: string) {
   return db
-    .select({ isSuperAdmin: accountMemberships.isSuperAdmin })
+    .select()
     .from(accountMemberships)
-    .where(
-      and(
-        eq(accountMemberships.accountId, accountId),
-        eq(accountMemberships.userId, userId),
-      ),
-    )
-    .limit(1);
-}
-
-/** `{ userId }` when the membership table has the user in the account. */
-export function membershipRow(userId: string, accountId: string) {
-  return db
-    .select({ userId: accountMemberships.userId })
-    .from(accountMemberships)
-    .where(and(eq(accountMemberships.userId, userId), eq(accountMemberships.accountId, accountId)))
+    .where(and(eq(accountMemberships.accountId, accountId), eq(accountMemberships.userId, userId)))
     .limit(1);
 }
 
@@ -374,12 +408,6 @@ export function accountPrimaryOwnerEmailSql(accountIdColumn: SQL) {
 export function accountMemberCountSql(accountIdColumn: SQL) {
   return sql<number>`(
       SELECT count(*)::int FROM kortix.account_members am WHERE am.account_id = ${accountIdColumn})`;
-}
-
-/** SQL predicate: a member of the account in `accountIdColumn` has an email ILIKE `pattern`. */
-export function accountHasMemberEmailLikeSql(accountIdColumn: SQL, pattern: string): SQL {
-  return sql`EXISTS (SELECT 1 FROM auth.users au INNER JOIN kortix.account_members am ON am.user_id = au.id
-                      WHERE am.account_id = ${accountIdColumn} AND au.email ILIKE ${pattern})`;
 }
 
 /**

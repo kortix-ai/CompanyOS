@@ -106,7 +106,7 @@ afterEach(() => {
 })
 
 function dial(ticket: string, ctx = userContext()): Peer {
-  return new Peer(`ws://127.0.0.1:${host.port}${KORTIX_CHROME_BRIDGE_PATH}?ticket=${ticket}`, { 'X-Kortix-User-Context': ctx })
+  return new Peer(`ws://127.0.0.1:${host.port}${KORTIX_CHROME_BRIDGE_PATH}`, { 'X-Kortix-User-Context': ctx, 'X-Kortix-Daemon-Ticket': ticket })
 }
 
 /** attach() and an extension that dials as soon as the API has the ticket. */
@@ -182,16 +182,26 @@ describe('browser bridge', () => {
     while (attachBodies.length === 0) await Bun.sleep(5)
     const ticket = String(attachBodies[0]!.ticket)
 
-    const wrong = await fetch(`http://127.0.0.1:${host.port}${KORTIX_CHROME_BRIDGE_PATH}?ticket=nope`, {
-      headers: { upgrade: 'websocket', 'X-Kortix-User-Context': userContext() },
+    const wrong = await fetch(`http://127.0.0.1:${host.port}${KORTIX_CHROME_BRIDGE_PATH}`, {
+      headers: { upgrade: 'websocket', 'X-Kortix-User-Context': userContext(), 'X-Kortix-Daemon-Ticket': 'nope' },
     })
     expect(wrong.status).toBe(403)
+    // CASA ADA 2.1.1: a ticket or a user context in the URL is never read.
+    const inUrl = await fetch(`http://127.0.0.1:${host.port}${KORTIX_CHROME_BRIDGE_PATH}?ticket=${ticket}`, {
+      headers: { upgrade: 'websocket', 'X-Kortix-User-Context': userContext() },
+    })
+    expect(inUrl.status).toBe(403)
+    const contextInUrl = await fetch(
+      `http://127.0.0.1:${host.port}${KORTIX_CHROME_BRIDGE_PATH}?__kortix_user_context=${encodeURIComponent(userContext())}`,
+      { headers: { upgrade: 'websocket', 'X-Kortix-Daemon-Ticket': ticket } },
+    )
+    expect(contextInUrl.status).toBe(401)
     const missing = await fetch(`http://127.0.0.1:${host.port}${KORTIX_CHROME_BRIDGE_PATH}`, {
       headers: { upgrade: 'websocket', 'X-Kortix-User-Context': userContext() },
     })
     expect(missing.status).toBe(403)
-    const forged = await fetch(`http://127.0.0.1:${host.port}${KORTIX_CHROME_BRIDGE_PATH}?ticket=${ticket}`, {
-      headers: { upgrade: 'websocket', 'X-Kortix-User-Context': userContext('other-secret') },
+    const forged = await fetch(`http://127.0.0.1:${host.port}${KORTIX_CHROME_BRIDGE_PATH}`, {
+      headers: { upgrade: 'websocket', 'X-Kortix-User-Context': userContext('other-secret'), 'X-Kortix-Daemon-Ticket': ticket },
     })
     expect(forged.status).toBe(401)
 
@@ -234,6 +244,54 @@ describe('browser bridge', () => {
     expect(releaseBodies).toEqual([{ attachmentId: 'att-1' }])
     expect((await ext.closed).code).toBe(1000)
     expect(bridge.status().attached).toBe(false)
+  })
+
+  test('an attach that times out leaves an overlapping attach and its bridge alone', async () => {
+    const ids: string[] = []
+    const overlapping = createChromeBridge({
+      fetchImpl: (async (url: string, init: RequestInit) => {
+        if (!String(url).endsWith('/chrome/attach')) return new Response(null, { status: 204 })
+        ids.push(String(JSON.parse(String(init.body)).ticket))
+        return Response.json({ attachmentId: `att-${ids.length}`, chrome: BROWSER })
+      }) as unknown as typeof fetch,
+      cdpPort: 0,
+      dialTimeoutMs: 200,
+      relay: () => ({ apiRoot: 'http://api.test/v1', token: TOKEN }),
+    })
+    const server = Bun.serve<BridgeWsData>({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch(req, srv) {
+        const prep = overlapping.prepareUpgrade(req, TOKEN)
+        if (!prep.ok) return prep.response
+        return srv.upgrade(req, { data: { chromeBridge: true } }) ? undefined : new Response('x', { status: 500 })
+      },
+      websocket: overlapping.bridgeSocket,
+    })
+    try {
+      const first = overlapping.attach({ ask: false })
+      await Bun.sleep(120)
+      const second = overlapping.attach({ ask: false })
+      // The first attach's dial window ends while the second one waits.
+      expect((await first).status).toBe(502)
+      const ext = new Peer(`ws://127.0.0.1:${server.port}${KORTIX_CHROME_BRIDGE_PATH}`, {
+        'X-Kortix-User-Context': userContext(),
+        'X-Kortix-Daemon-Ticket': String(ids[1]),
+      })
+      await ext.opened
+      ext.send({ hello: { chrome: BROWSER, tabScope: 'own' } })
+      const result = await second
+      expect(result.status).toBe(200)
+      expect(result.body).toMatchObject({ attachmentId: 'att-2' })
+      await Bun.sleep(150)
+      // The second attach's own window has passed: the bridge it set up is still open.
+      expect(ext.ws.readyState).toBe(WebSocket.OPEN)
+      expect(overlapping.status().attached).toBe(true)
+      ext.ws.close()
+    } finally {
+      overlapping.stop()
+      server.stop(true)
+    }
   })
 
   test('routes require the sandbox bearer', async () => {

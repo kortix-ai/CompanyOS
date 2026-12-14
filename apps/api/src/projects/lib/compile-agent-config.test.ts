@@ -29,7 +29,12 @@ let transientFailurePaths = new Set<string>();
 // So the stubs below are deliberately broader than this file needs: they keep
 // the barrel's shape intact for whoever loads next. Add to them rather than
 // letting a sibling suite break.
+// Spread the real barrel: the compile also loads `config-source`, whose git
+// store imports `listRepoFiles`, `prefetchRepoFiles` and `readRepoFileBytes`
+// from it. The overrides below replace only what this file drives.
+const realGit = await import('../git');
 mock.module('../git', () => ({
+  ...realGit,
   readManifestFromRepo: async (_project: unknown, _candidates: unknown, ref: string) => {
     refsRead.push(ref);
     return manifestFile;
@@ -46,6 +51,8 @@ mock.module('../git', () => ({
   // for a declared agent with no .md, so the predicate recognises exactly that
   // and treats anything else as a real failure — which is the distinction the
   // compiler now depends on.
+  // The last commit whose manifest parses (#11641); null: no fallback needed here.
+  findLastGoodManifestCommit: async () => null,
   isRepoFileNotFoundError: (err: unknown) =>
     /no such file/.test(String((err as Error)?.message ?? '')),
   // Unused here; present so the barrel keeps its shape for other modules.
@@ -54,16 +61,25 @@ mock.module('../git', () => ({
   invalidateProjectMirror: () => {},
 }));
 
+// The batched prompt-file fetch comes from `../git/files`, not the barrel
+// above. Real, it ran git against the fixture project: three resolver tests
+// waited ~5 s each. Spread the real module so its other exports stay.
+const realFiles = await import('../git/files');
+mock.module('../git/files', () => ({ ...realFiles, prefetchRepoFiles: async () => undefined }));
+
 const {
   CompileAgentConfigError,
-  OpencodeAgentConfigSchema,
+  PromptFilesTooLargeError,
+  AgentBehaviorConfigSchema,
   compileAgentConfig,
   compileSelectedAgentConfig,
   manifestPiCodemode,
+  manifestWorkspaceSetup,
   manifestPiPackageLists,
   manifestPiPackages,
   resolveCompiledAgentConfigForSession,
   resolveSelectedAgentConfigForSession,
+  __resetCompiledAtCommitForTests,
 } = await import('./compile-agent-config');
 type CompiledAgents = ReturnType<typeof compileAgentConfig>;
 
@@ -83,9 +99,9 @@ function parseYaml(raw: string): Record<string, unknown> {
   return parseManifestText(raw);
 }
 
-describe('OpencodeAgentConfigSchema (the agent editor\'s behavior half)', () => {
+describe('AgentBehaviorConfigSchema (the agent editor\'s behavior half)', () => {
   test('every field but `prompt` is an agent block key, so a save never writes a key the manifest refuses', () => {
-    const schemaKeys = Object.keys(OpencodeAgentConfigSchema.shape);
+    const schemaKeys = Object.keys(AgentBehaviorConfigSchema.shape);
     expect(schemaKeys).toContain('prompt');
     expect(schemaKeys.filter((key) => key !== 'prompt' && !(AGENT_BLOCK_KEYS_V3 as readonly string[]).includes(key))).toEqual([]);
   });
@@ -118,6 +134,14 @@ describe('a broken part of kortix.yaml is turned off, never fatal', () => {
     // A path outside the repository is never read.
     const escaped = compileAgentConfig({ default_agent: 'w', agents: { w: { prompt_file: '../secret.md' } } }, { '../secret.md': 'wrong' });
     expect(escaped.agent.w).toEqual({ disable: true });
+  });
+
+  test('a prompt_file that opens with frontmatter (a Claude Code agent) compiles to its body', () => {
+    const set = compileAgentConfig(
+      { default_agent: 'planner', agents: { planner: { prompt_file: '.claude/agents/planner.md' } } },
+      { '.claude/agents/planner.md': '---\nname: planner\ntools: Read, Grep\nmodel: opus\n---\nYou plan changes.\n' },
+    );
+    expect(set.agent.planner?.prompt).toBe('You plan changes.\n');
   });
 
   test('warnings never reach the session: only errors, at most 50', () => {
@@ -193,6 +217,24 @@ describe('resolveCompiledAgentConfigForSession', () => {
     } finally {
       transientFailurePaths = new Set();
     }
+  });
+});
+
+describe('maxPromptChars: the prompt text one compile reads in all', () => {
+  const agents = Array.from({ length: 40 }, (_, at) => `a${at}`);
+  const manifest = `default_agent: a0\nagents:\n${agents.map((name) => `  ${name}:\n    prompt_file: agents/${name}.md\n    tools: all\n`).join('')}`;
+
+  test('past the bound the compile fails and stops reading; at the bound every prompt compiles', async () => {
+    manifestFile = { path: 'kortix.yaml', content: manifest };
+    mdFileContent = Object.fromEntries(agents.map((name) => [`agents/${name}.md`, 'x'.repeat(100)]));
+    readRepoFileCalls = [];
+    await expect(resolveCompiledAgentConfigForSession(PROJECT, 'main', { maxPromptChars: 450 })).rejects.toBeInstanceOf(PromptFilesTooLargeError);
+    // The 5th file passes 450 characters: 8 reads run at once, and the 4 that ended first took one more each. No other starts.
+    expect(readRepoFileCalls.length).toBe(12);
+    await expect(resolveSelectedAgentConfigForSession(PROJECT, 'a0', 'main', { maxPromptChars: 450 })).rejects.toBeInstanceOf(PromptFilesTooLargeError);
+
+    const parsed = JSON.parse((await resolveCompiledAgentConfigForSession(PROJECT, 'main', { maxPromptChars: 4_000 }))!) as CompiledAgents;
+    expect(agents.every((name) => parsed.agent[name]!.prompt === 'x'.repeat(100))).toBe(true);
   });
 });
 
@@ -288,6 +330,27 @@ agents:
   });
 });
 
+describe('a program agent (`run`)', () => {
+  test('compiles its command, trimmed, and no prompt; the default model stays a model agent\'s', () => {
+    const manifest = parseYaml(`default_agent: janitor\nagents:\n  janitor:\n    run: "  pnpm tsx agents/janitor.ts  "\n    workspace:\n      setup: [pnpm install]\n  writer:\n    model: test/model\n    prompt: Be brief.\n`);
+    const compiled = compileAgentConfig(manifest, {});
+    expect(compiled.agent.janitor?.run).toBe('pnpm tsx agents/janitor.ts');
+    // A daemon older than program agents runs a model instead: it gets no tool and one line to say.
+    expect(compiled.agent.janitor?.tools).toEqual({ '*': false });
+    expect(compiled.agent.janitor?.prompt).toContain('cannot run program agents yet');
+    expect(compiled.agent.janitor?.disable).toBeUndefined();
+    expect(compiled.agent.writer?.run).toBeUndefined();
+    expect(compiled.model).toBeUndefined();
+  });
+
+  test('timeout compiles to seconds; omitted, it is the 30 min default', () => {
+    const manifest = parseYaml(`agents:\n  slow:\n    run: node s.js\n    timeout: 2h\n  quick:\n    run: node q.js\n`);
+    const compiled = compileAgentConfig(manifest, {});
+    expect(compiled.agent.slow?.timeout).toBe(7200);
+    expect(compiled.agent.quick?.timeout).toBe(1800);
+  });
+});
+
 // Prod 2026-10-14: a project whose declared agents held ~270 KB of prompts never
 // booted (one env string over 128 KiB). A project declares them in kortix.yaml.
 describe('a compiled config over 128 KiB', () => {
@@ -312,9 +375,10 @@ describe('a compiled config over 128 KiB', () => {
     const delivered = JSON.parse(readCompiledAgentConfigEnv(env)!);
     // The set also compiles OpenCode's build/plan/general/explore as `disable: true` entries.
     expect(Object.keys(delivered.agent).filter((name) => !delivered.agent[name].disable)).toHaveLength(17);
-    expect(delivered.agent['worker-14']).toMatchObject({ mode: 'subagent', model: 'kortix/test-model', variant: 'high', prompt: prose(14) });
-    // `permission: allow` compiles to explicit rules; the omitted skills and subagents grants deny skill and task.
-    expect(delivered.agent['worker-14'].permission).toMatchObject({ bash: 'allow', edit: 'allow', skill: 'deny', task: 'deny' });
+    expect(delivered.agent['worker-14']).toMatchObject({ mode: 'all', model: 'kortix/test-model', variant: 'high', prompt: prose(14) });
+    // `permission: allow` compiles to explicit rules; the omitted skills grant denies skill. No `task` rule: calls are the API's.
+    expect(delivered.agent['worker-14'].permission).toMatchObject({ bash: 'allow', edit: 'allow', skill: 'deny' });
+    expect(delivered.agent['worker-14'].permission.task).not.toBe('deny');
   });
 });
 
@@ -335,6 +399,31 @@ describe('agent tools', () => {
     expect(config.agent.researcher!.tools).toEqual({ '*': false, read: true, web_search: true, lookup_order: true });
     expect(config.agent.no_shell!.tools).toEqual({ bash: false, edit: false });
     expect(config.agent.unset!.tools).toBeUndefined();
+  });
+
+  test('"*", ["*"] and ALL compile exactly like `all`: every tool; `permission: all` / "*" is allow', () => {
+    const yaml = (tools: string, permission: string) =>
+      `default_agent: a\nskills:\n  review: skills/review\nagents:\n  a:\n    prompt: x\n    permission: ${permission}\n    tools: ${tools}\n    skills: ${tools}\n`;
+    const reference = compileAgentConfig(parseManifestText(yaml('all', 'allow'))).agent.a!;
+    expect(reference.tools).toBeUndefined();
+    for (const [tools, permission] of [['"*"', 'all'], ['["*"]', '"*"'], ['ALL', 'ALL'], ['[bash, "*"]', 'allow']] as const) {
+      const text = yaml(tools, permission);
+      expect(validateManifest(text).issues.filter((issue) => issue.severity === 'error')).toEqual([]);
+      expect(compileAgentConfig(parseManifestText(text)).agent.a).toEqual(reference);
+    }
+    // An omitted `tools` reads as `tools: "*"` (the tools-explicit rewrite) and compiles the same.
+    const omitted = parseManifestText('default_agent: a\nagents:\n  a:\n    prompt: x\n');
+    expect((omitted.agents as Record<string, { tools?: unknown }>).a!.tools).toBe('*');
+    expect(compileAgentConfig(omitted).agent.a!.tools).toBeUndefined();
+  });
+
+  test('a per-tool rule and a pattern action of all / "*" compile to allow', () => {
+    const permission = compileAgentConfig(
+      parseManifestText('default_agent: a\nagents:\n  a:\n    prompt: x\n    tools: "*"\n    permission:\n      bash: all\n      edit:\n        "*": "*"\n        "secret/*": deny\n'),
+    ).agent.a!.permission as Record<string, unknown>;
+    expect(permission.bash).toBe('allow');
+    expect(permission.edit).toEqual({ '*': 'allow', 'secret/*': 'deny' });
+    expect(JSON.stringify(permission)).not.toMatch(/"all"|:"\*"/);
   });
 
   test("an agent's exclude turns image_gen off for that agent only", () => {
@@ -374,7 +463,7 @@ describe('compileAgentConfig — a denied bash/edit also denies the tools that d
 
   test('bash: deny and edit: deny deny pty_* and memory', () => {
     const permission = compileNoEdit({ edit: 'deny', bash: 'deny' });
-    expect(permission).toMatchObject({ edit: 'deny', bash: 'deny', task: 'deny', memory: 'deny' });
+    expect(permission).toMatchObject({ edit: 'deny', bash: 'deny', memory: 'deny' });
     for (const tool of ['pty_spawn', 'pty_write', 'pty_read', 'pty_kill', 'pty_list']) {
       expect(permission[tool]).toBe('deny');
     }
@@ -420,7 +509,6 @@ agents:
     mode: primary
     prompt: Lead.
     skills: all
-    subagents: all
     commands: [weekly, summarize]
     extensions: all
     codemode: only
@@ -451,7 +539,8 @@ agents:
     expect(set.project_tools).toEqual({ lookup_order: 'tools/lookup_order.ts' });
     expect(set.kortix_tools).toBeUndefined();
     expect(set.extensions).toEqual({
-      audit: { opencode: 'extensions/audit.opencode.ts', pi: 'extensions/audit.pi.ts' },
+      // The deprecated `opencode` module is not compiled: no session loads it.
+      audit: { pi: 'extensions/audit.pi.ts' },
       web: { pi: 'npm:pi-web-access@0.30.0' },
       adapter: { pi: { source: 'extensions/adapter', extensions: ['*.ts'] } },
     });
@@ -464,7 +553,7 @@ agents:
     });
   });
 
-  test('permission defaults to allow, and the skills and subagents grants own skill and task', () => {
+  test('permission defaults to allow, the skills grant owns skill, and no grant compiles a task rule', () => {
     const { lead, researcher, quiet } = compile().agent;
     const allSkills = Object.fromEntries([...KORTIX_SKILL_NAMES, 'pdf', 'triage'].map((name) => [name, 'allow']));
     expect(lead!.permission).toMatchObject({
@@ -472,11 +561,30 @@ agents:
       bash: 'allow',
       external_directory: 'allow',
       skill: { ...allSkills, '*': 'deny' },
-      task: { researcher: 'allow', quiet: 'allow', '*': 'deny' },
     });
-    expect(researcher!.permission).toEqual({ edit: 'deny', memory: 'deny', skill: { triage: 'allow', 'kortix-system': 'allow', '*': 'deny' }, task: 'deny' });
+    // `task` keeps the agent's own permission: which agents it calls is the API's `@call` rule.
+    expect((lead!.permission as Record<string, unknown>).task).toBe('allow');
+    expect(researcher!.permission).toMatchObject({ edit: 'deny', memory: 'deny', skill: { triage: 'allow', 'kortix-system': 'allow', '*': 'deny' } });
+    expect((researcher!.permission as Record<string, unknown>).task).not.toBe('deny');
     expect((quiet!.permission as Record<string, unknown>).bash).toBe('deny');
     expect((quiet!.permission as Record<string, unknown>).skill).toBe('deny');
+  });
+
+  test('mode restricts nothing: a subagent can be the default; a deprecated subagents line compiles no task rule', () => {
+    const set = compileAgentConfig({
+      default_agent: 'helper',
+      agents: { lead: { mode: 'primary', prompt: 'Lead.' }, helper: { mode: 'subagent', prompt: 'Help.', subagents: ['lead'] } },
+    })!;
+    expect(set.default_agent).toBe('helper');
+    expect((set.agent.helper!.permission as Record<string, unknown>).task).toBe('allow');
+  });
+
+  test('the compiled `mode` is visibility only: `primary` for `primary: true` or `mode: primary`, `all` otherwise; `hidden` is dropped', () => {
+    const set = compileAgentConfig({
+      agents: { a: { primary: true, prompt: 'A.' }, b: { mode: 'primary', prompt: 'B.' }, c: { mode: 'subagent', hidden: true, prompt: 'C.' }, d: { prompt: 'D.' } },
+    })!;
+    expect(['a', 'b', 'c', 'd'].map((name) => set.agent[name]!.mode)).toEqual(['primary', 'primary', 'all', 'all']);
+    expect(set.agent.c).not.toHaveProperty('hidden');
   });
 
   test('extensions and codemode compile per agent', () => {
@@ -495,12 +603,12 @@ agents:
     expect(declared.agent.general!.prompt).toBe('Quiet.');
   });
 
-  test('a selected agent keeps its subagents and only the commands they run', () => {
+  test('a selected agent compiles alone, with only the commands it runs: another agent it calls has its own session', () => {
     const selected = compileSelectedAgentConfig(parseYaml(MANIFEST), 'researcher', FILES);
     expect(Object.keys(selected.agent).filter((name) => !selected.agent[name]!.disable).sort()).toEqual(['researcher']);
     expect(selected.commands).toEqual({ summarize: { template: 'Summarize $ARGUMENTS.', agents: ['researcher'] } });
-    const lead = compileSelectedAgentConfig(parseYaml(MANIFEST), 'lead', FILES);
-    expect(Object.keys(lead.agent).filter((name) => !lead.agent[name]!.disable).sort()).toEqual(['lead', 'quiet', 'researcher']);
+    const lead = compileSelectedAgentConfig(parseYaml(MANIFEST.replace('    skills: all\n', '    skills: all\n    subagents: [researcher, quiet]\n')), 'lead', FILES);
+    expect(Object.keys(lead.agent).filter((name) => !lead.agent[name]!.disable).sort()).toEqual(['lead']);
   });
 
   test('skills { exclude } allows every skill but the named ones, including skills added later', () => {
@@ -558,12 +666,34 @@ describe('the session resolvers read every prompt file at the session ref', () =
   });
 });
 
+describe('a compile at a commit compiled before', () => {
+  test('neither parses nor validates kortix.yaml again (KRTX-5222)', async () => {
+    __resetCompiledAtCommitForTests();
+    const commit = 'c'.repeat(40);
+    manifestFile = { path: 'kortix.yaml', content: 'default_agent: lead\nagents:\n  lead:\n    prompt: Lead.\n    tools: all\n', commit } as typeof manifestFile;
+    mdFileContent = {};
+    const seen: Array<Record<string, unknown>> = [];
+    const onManifest = (raw: Record<string, unknown>) => seen.push(raw);
+    const full = await resolveCompiledAgentConfigForSession(PROJECT, 'main', { onManifest });
+    const selected = await resolveSelectedAgentConfigForSession(PROJECT, 'lead', 'main', { onManifest });
+    // One commit holds one file: text that no longer parses shows that nothing parses it.
+    manifestFile = { ...manifestFile!, content: 'agents: [unclosed' };
+    expect(await resolveCompiledAgentConfigForSession(PROJECT, 'main', { onManifest })).toBe(full);
+    expect(await resolveSelectedAgentConfigForSession(PROJECT, 'lead', 'main', { onManifest })).toBe(selected);
+    expect(JSON.parse(full!).agent.lead.prompt).toBe('Lead.');
+    // The session still learns the manifest: the object the first compile applied.
+    expect(seen).toHaveLength(4);
+    expect(seen[2]).toBe(seen[0]);
+    expect(seen[3]).toBe(seen[1]);
+    __resetCompiledAtCommitForTests();
+  });
+});
+
 describe('allowlist rules put * first: OpenCode applies the last matching rule', () => {
   // `{ worker: allow, '*': deny }` resolves every name to deny on OpenCode, which then drops the tool.
-  test('subagents and skills allowlists start with *', () => {
-    const set = compileAgentConfig({ default_agent: 'lead', skills: { probe: 'skills/probe' }, agents: { lead: { mode: 'primary', prompt: 'x', skills: ['probe'], subagents: ['worker'] }, worker: { mode: 'subagent', prompt: 'y' } } });
+  test('skills allowlists start with *', () => {
+    const set = compileAgentConfig({ default_agent: 'lead', skills: { probe: 'skills/probe' }, agents: { lead: { mode: 'primary', prompt: 'x', skills: ['probe'] }, worker: { mode: 'subagent', prompt: 'y' } } });
     const permission = set.agent.lead!.permission as Record<string, Record<string, string>>;
-    expect(Object.entries(permission.task!)).toEqual([['*', 'deny'], ['worker', 'allow']]);
     expect(Object.entries(permission.skill!)).toEqual([['*', 'deny'], ['probe', 'allow']]);
   });
 });
@@ -573,7 +703,7 @@ describe('allowlist rules put * first: OpenCode applies the last matching rule',
  * (key, pattern) rule in key order, the LAST match wins. `toEqual` ignores key
  * order, so only an evaluation like this one sees the order bug.
  */
-function openCodeAction(permission: unknown, name: string, subject: string): string | undefined {
+function permissionAction(permission: unknown, name: string, subject: string): string | undefined {
   const glob = (value: string, pattern: string) => new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.').replace(/ \.\*$/, '( .*)?')}$`, 's').test(value);
   const block = typeof permission === 'string' ? { '*': permission } : (permission as Record<string, unknown>);
   const rules = Object.entries(block).flatMap(([key, rule]) =>
@@ -588,16 +718,16 @@ describe('compileAgentConfig — the most specific rule wins on OpenCode, whatev
   test('a skills list allows each listed skill and denies the rest (the prod failure shape)', () => {
     const set = wire(compileAgentConfig({ default_agent: 'a', skills: { 'aie-os': 'skills/aie-os', probe: 'skills/probe' }, agents: { a: { prompt: 'x', skills: ['aie-os', 'probe'] } } }));
     const permission = set.agent.a!.permission;
-    expect(openCodeAction(permission, 'skill', 'aie-os')).toBe('allow');
-    expect(openCodeAction(permission, 'skill', 'probe')).toBe('allow');
-    expect(openCodeAction(permission, 'skill', 'other')).toBe('deny');
+    expect(permissionAction(permission, 'skill', 'aie-os')).toBe('allow');
+    expect(permissionAction(permission, 'skill', 'probe')).toBe('allow');
+    expect(permissionAction(permission, 'skill', 'other')).toBe('deny');
   });
 
   test('a bash map with `*` last keeps its specific rule', () => {
     const set = wire(compileAgentConfig({ default_agent: 'a', agents: { a: { prompt: 'x', permission: { bash: { 'git push *': 'ask', '*': 'allow' } } } } }));
     const permission = set.agent.a!.permission;
-    expect(openCodeAction(permission, 'bash', 'git push origin main')).toBe('ask');
-    expect(openCodeAction(permission, 'bash', 'ls')).toBe('allow');
+    expect(permissionAction(permission, 'bash', 'git push origin main')).toBe('ask');
+    expect(permissionAction(permission, 'bash', 'ls')).toBe('allow');
   });
 
   test('a tool key outranks a `*` written after it', () => {
@@ -605,8 +735,42 @@ describe('compileAgentConfig — the most specific rule wins on OpenCode, whatev
       compileAgentConfig(parseYaml('default_agent: a\nagents:\n  a:\n    prompt: Hi.\n    permission:\n      bash: ask\n      edit:\n        "*.env": deny\n        "*": allow\n      "*": allow\n')),
     );
     const permission = set.agent.a!.permission;
-    expect(openCodeAction(permission, 'bash', 'ls')).toBe('ask');
-    expect(openCodeAction(permission, 'edit', 'apps/api/.env')).toBe('deny');
-    expect(openCodeAction(permission, 'read', 'x')).toBe('allow');
+    expect(permissionAction(permission, 'bash', 'ls')).toBe('ask');
+    expect(permissionAction(permission, 'edit', 'apps/api/.env')).toBe('deny');
+    expect(permissionAction(permission, 'read', 'x')).toBe('allow');
+  });
+});
+
+describe('manifestWorkspaceSetup', () => {
+  const raw = parseManifestText([
+    'default_agent: dev',
+    'agents:',
+    '  dev:',
+    '    prompt: hi',
+    '    workspace:',
+    '      repos:',
+    '        - {}',
+    '        - path: /workspace/web/',
+    '          sparse: [apps/web]',
+    '      setup: [pnpm install, { run: pnpm build, cwd: apps/web }]',
+    '  plain:',
+    '    prompt: hi',
+    '  machine-only:',
+    '    prompt: hi',
+    '    workspace: { sandbox: default }',
+    '',
+  ].join('\n'));
+  test('normalizes the declared clones and setup; a repo path defaults to /workspace', () => {
+    expect(manifestWorkspaceSetup(raw, 'dev')).toEqual({
+      repos: [{ path: '/workspace' }, { path: '/workspace/web', sparse: ['apps/web'] }],
+      setup: [{ run: 'pnpm install' }, { run: 'pnpm build', cwd: 'apps/web' }],
+    });
+    // `default` is "no agent chosen": the manifest's default_agent answers.
+    expect(manifestWorkspaceSetup(raw, 'default')).toEqual(manifestWorkspaceSetup(raw, 'dev'));
+  });
+  test('an agent that declares no clone and no setup prepares nothing', () => {
+    expect(manifestWorkspaceSetup(raw, 'plain')).toBeNull();
+    expect(manifestWorkspaceSetup(raw, 'machine-only')).toBeNull();
+    expect(manifestWorkspaceSetup(null, 'dev')).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-// `POST /session/:id/command` is opencode's BLOCKING slash-command endpoint: it
+// `POST /session/:id/command` is the box's BLOCKING slash-command endpoint: it
 // creates a user message and runs a full agent turn, exactly like a prompt does.
 // It therefore needs the same PRE-PROMPT project-env sync a prompt gets, and for
 // the same reasons — the grant that scopes which secrets the box may read is
@@ -43,7 +43,7 @@ const RECORD = {
   sessionId: 'sess-1',
   externalId: 'ext-1',
   agentName: 'default',
-  provider: 'daytona',
+  provider: 'platinum',
 };
 
 function jsonHeaders(): Headers {
@@ -54,9 +54,9 @@ function encode(value: unknown): ArrayBuffer {
   return new TextEncoder().encode(JSON.stringify(value)).buffer as ArrayBuffer;
 }
 
-// The real shape of an opencode slash-command body: `{command, arguments, agent,
-// model, variant}` — NOT `{parts}`. See SessionCommandData in
-// @opencode-ai/sdk/dist/v2/gen/types.gen.d.ts.
+// The real shape of a slash-command body: `{command, arguments, agent,
+// model, variant}` — NOT `{parts}` (OpenCode's `SessionCommandData`; pi
+// serves the same shape).
 const COMMAND_BODY = encode({
   command: 'webapp',
   arguments: 'build a landing page',
@@ -155,8 +155,8 @@ describe('isTurnStartEnvSync', () => {
 
   // THE HOLE THIS CLOSES. `shouldSyncProjectEnvBeforeProxy` answered `port !== 8000
   // ⇒ false` on the CLIENT-addressed port and never stripped the in-box
-  // `/proxy/<n>/` prefix. Daytona's `routeIngress` is a pass-through, so a prompt
-  // addressed at :4096 kept `port === 4096` and skipped the secret refresh and the
+  // `/proxy/<n>/` prefix. A pass-through `routeIngress` (Daytona's, since removed)
+  // let a prompt addressed at :4096 keep `port === 4096` and skip the secret refresh and the
   // grant re-mint while still getting the config convergence, which keys on
   // `isTurnStartRequest`. Both OpenCode halves count: a verified reload swaps
   // which one is live.
@@ -170,22 +170,25 @@ describe('isTurnStartEnvSync', () => {
 
 describe('the /command body sub-steps', () => {
   test('the requested agent is read from a command body just like a prompt body', () => {
-    expect(requestedPromptAgent(COMMAND_BODY, jsonHeaders())).toBe('writer');
-    expect(requestedPromptAgent(encode({ command: 'webapp', arguments: 'x' }), jsonHeaders())).toBe(
-      null,
-    );
+    expect(requestedPromptAgent(COMMAND_BODY)).toBe('writer');
+    expect(requestedPromptAgent(encode({ command: 'webapp', arguments: 'x' }))).toBe(null);
   });
 
   test("the legacy 'default' sentinel is stripped and the rest of the command survives", () => {
-    const rewritten = bodyWithoutPromptAgent(
-      encode({ command: 'webapp', arguments: 'go', agent: 'default', variant: 'v2' }),
-      jsonHeaders(),
-    );
+    const rewritten = bodyWithoutPromptAgent(encode({ command: 'webapp', arguments: 'go', agent: 'default', variant: 'v2' }));
     const parsed = JSON.parse(new TextDecoder().decode(rewritten));
     expect('agent' in parsed).toBe(false);
     expect(parsed).toEqual({ command: 'webapp', arguments: 'go', variant: 'v2' });
   });
 
+  // The readers take no content type: the runtime parses the body as JSON
+  // whatever the header says (integration-preview-agent-authz.test.ts sends one
+  // as text/plain through the gate).
+  test('a body that is not JSON names no agent and goes on unchanged', () => {
+    const notJson = new TextEncoder().encode('agent=writer').buffer as ArrayBuffer;
+    expect(requestedPromptAgent(notJson)).toBeNull();
+    expect(bodyWithoutPromptAgent(notJson)).toBe(notJson);
+  });
 });
 
 describe('runPrePromptEnvSync — a /command body', () => {
@@ -193,7 +196,7 @@ describe('runPrePromptEnvSync — a /command body', () => {
     const rec = recorder();
     expect(await runSync(rec, COMMAND_BODY)).toBe(null);
     expect(rec.envSync).toEqual([
-      { requestedAgent: 'writer', sessionId: 'sess-1', providerName: 'daytona' },
+      { requestedAgent: 'writer', sessionId: 'sess-1', providerName: 'platinum' },
     ]);
   });
 
@@ -285,8 +288,8 @@ describe('runPrePromptEnvSync — refusals and retries', () => {
 // one are proven at the HTTP route in __tests__/e2e-preview-proxy.test.ts.
 
 describe('requestedPromptManagedModelId', () => {
-  // /session/:id/message + /prompt_async — verified against @opencode-ai/sdk's
-  // generated `SessionPromptData`: a NESTED `model: {providerID, modelID}`.
+  // /session/:id/message + /prompt_async — OpenCode's `SessionPromptData`
+  // shape, which pi serves too: a NESTED `model: {providerID, modelID}`.
   // This is the shape the server-side prompt queue relay
   // (`session-lifecycle/runtime-client.ts`) sends, and what the overwhelming
   // majority of real turn-start bodies use.

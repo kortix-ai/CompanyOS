@@ -40,7 +40,7 @@ globals.ResizeObserver = win.ResizeObserver;
 
 let authUser: { id: string } | null = null;
 let pathname = '/';
-const stars: number | null = 4321;
+let stars: number | null = 4321;
 
 const translate = Object.assign((key: string) => key, { raw: (key: string) => key });
 mock.module('@/i18n/use-translations', () => ({ useTranslations: () => translate }));
@@ -101,6 +101,7 @@ afterEach(async () => {
   container = undefined;
   authUser = null;
   pathname = '/';
+  stars = 4321;
 });
 
 /** Open the drawer at mobile width and return its root element. */
@@ -135,6 +136,20 @@ test('the bar renders the brand, the desktop nav and a GitHub stars chip', async
   expect(html).toContain('4,321');
   // The desktop navigation renders every top-level site link.
   expect(html).toContain('href="/pricing"');
+});
+
+test('the GitHub link shows at every width, with or without a star count', async () => {
+  await mountNavbar();
+  const link = () => header()!.querySelector('[data-github-link]');
+  expect(link()!.getAttribute('href')).toBe('https://github.com/kortix-ai/CompanyOS');
+  // No breakpoint hides it: it is the bar's one always-on social proof.
+  expect(link()!.className.split(' ').some((c) => c === 'hidden' || c.endsWith(':hidden'))).toBe(false);
+  expect(link()!.textContent).toContain('4,321');
+
+  stars = null;
+  await act(async () => root!.render(React.createElement(Navbar)));
+  expect(link()).not.toBeNull();
+  expect(link()!.textContent).toBe('GitHub');
 });
 
 test('the mobile drawer locks body scroll while open and unlocks on close', async () => {
@@ -252,13 +267,18 @@ test('closing the drawer clears a pending navigation so no row stays marked', as
 test('a signed-in visitor sees the projects button; a signed-out one sees Get Started', async () => {
   authUser = { id: 'synthetic-user' };
   await mountNavbar();
-  expect(container!.innerHTML).toContain('href="/projects/start"');
+  expect(container!.innerHTML).toContain('href="/workspaces/start"');
 
   root?.unmount();
   container?.remove();
   authUser = null;
   await mountNavbar();
-  expect(container!.innerHTML).toContain('href="/auth"');
+  // Sign in goes straight to /auth; Get started opens the /signup explanation first.
+  const links = [...header()!.querySelectorAll<HTMLAnchorElement>('a')];
+  const signIn = links.filter((a) => a.getAttribute('href') === '/auth');
+  const getStarted = links.filter((a) => a.textContent === 'componentsHomeNavbar.line312JsxTextGetStarted');
+  expect(signIn).toHaveLength(1);
+  expect(getStarted.map((a) => a.getAttribute('href'))).toEqual(['/signup']);
 });
 
 test('mobile tap targets: the brand links span the 64px bar and the menu toggles are 44px ghost buttons', async () => {
@@ -294,7 +314,7 @@ test('mobile tap targets: the Get started CTA extends its hit area to the 44px f
   // visitor sees, so its tap target extends through the shared hit-area
   // pseudo-element instead (36px box + 3*spacing each side ≈ 58px).
   await mountNavbar();
-  const cta = [...header()!.querySelectorAll<HTMLAnchorElement>('a[href="/auth"]')].find(
+  const cta = [...header()!.querySelectorAll<HTMLAnchorElement>('a[href="/signup"]')].find(
     (a) => a.textContent === 'componentsHomeNavbar.line312JsxTextGetStarted',
   );
   expect(cta).toBeDefined();

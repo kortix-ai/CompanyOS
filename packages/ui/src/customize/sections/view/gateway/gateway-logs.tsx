@@ -1,15 +1,17 @@
 'use client';
 
 import {
+  ArrowSquareOutIcon,
   CaretDownIcon as ChevronDown,
   CaretUpIcon as ChevronUp,
+  FunnelSimpleIcon,
   MagnifyingGlassIcon as Search,
   XIcon,
   ScrollIcon as ScrollText,
 } from '@phosphor-icons/react';
 import { useLocale, useTranslations } from '../../../../i18n';
 import { useLocalizedUiCatalog } from '../../../../i18n/ui-catalog/use-localized-ui-catalog';
-import { Fragment, forwardRef, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, forwardRef, memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { HighlightedCode } from '../../../../markdown/code/code-block';
 import { Badge } from '../../../../primitives/badge';
@@ -31,10 +33,25 @@ import {
   SplitSheetTitle,
 } from '../../../../primitives/split-sheet';
 import { useModelsPageSheet } from '../../models-page-sheet';
-import { Tabs, TabsContent, TabsListCompact, TabsTriggerCompact } from '../../../../primitives/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../../primitives/tabs';
 import { EmptyState } from '../../../../primitives/empty-state';
-import { useGatewayLog, useGatewayLogs } from '@kortix/sdk/react';
-import type { GatewayLogRow } from '@kortix/sdk';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '../../../../primitives/dropdown-menu';
+import { CountBadge } from '../../../../primitives/count-badge';
+import { UiLink as Link, useUiRouter } from '../../../../providers/ui-provider';
+import { projectSessionMessageHref } from '../../../../internal/lib/navigation/session-href';
+import { useGatewayLog, useGatewayLogFacets, useGatewayLogs } from '@kortix/sdk/react';
+import type { GatewayLogFilters, GatewayLogRow } from '@kortix/sdk';
 import { cn } from '../../../../internal/lib/utils';
 import { formatUsdAsCredits } from '@kortix/shared';
 
@@ -49,8 +66,8 @@ import { CopyButton, displayModel } from './_shared';
  *    stamps `role="tablist"`/`role="tab"` but never sets `aria-selected`, has no
  *    roving tabindex, and controls no panel. Assistive tech saw three unselected
  *    tabs; keyboard users got no arrow-key movement. It is also not the house
- *    filter control. Replaced with the sanctioned `Tabs`/`TabsListCompact` pair
- *    (Radix — real `aria-selected`, real roving tabindex), same as the analytics
+ *    filter control. Replaced with the sanctioned `Tabs`/`TabsList` pair
+ *    (real `aria-selected`, real roving tabindex), same as the analytics
  *    range picker.
  * 2. The header read `Live · {logs.length}`, which looked like a total but was
  *    the page size. `All` and `Success` both showed `100` (the server caps a
@@ -75,6 +92,43 @@ const EMPTY_COPY: Record<LogFilter, string> = {
   err: 'No failed requests',
 };
 
+let clockFmt: Intl.DateTimeFormat | undefined;
+let shortClockFmt: Intl.DateTimeFormat | undefined;
+let fullTimeFmt: Intl.DateTimeFormat | undefined;
+let dayFmt: Intl.DateTimeFormat | undefined;
+
+function getClockFmt() {
+  return (clockFmt ??= new Intl.DateTimeFormat(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }));
+}
+
+function getShortClockFmt() {
+  return (shortClockFmt ??= new Intl.DateTimeFormat(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+  }));
+}
+
+function getFullTimeFmt() {
+  return (fullTimeFmt ??= new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }));
+}
+
+function getDayFmt() {
+  return (dayFmt ??= new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+  }));
+}
+
 /**
  * Clock time only — the DATE is not on the row.
  *
@@ -86,34 +140,29 @@ const EMPTY_COPY: Record<LogFilter, string> = {
  * dense list scannable: what repeats becomes a heading, what varies stays.
  */
 function fmtClock(iso: string) {
-  return new Date(iso).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
+  return getClockFmt().format(new Date(iso));
 }
 
 /** Full date + time. The DETAIL pane shows one request, so the date costs
  *  nothing there and answering "when exactly" is the point of the field. */
 function fmtTime(iso: string) {
-  return new Date(iso).toLocaleString([], {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
+  return getFullTimeFmt().format(new Date(iso));
 }
 
-function fmtDay(iso: string) {
+function fmtDay(iso: string, todayKey?: string, yesterdayKey?: string) {
   const d = new Date(iso);
+  const dKey = d.toDateString();
+  if (todayKey && yesterdayKey) {
+    if (dKey === todayKey) return 'Today';
+    if (dKey === yesterdayKey) return 'Yesterday';
+    return getDayFmt().format(d);
+  }
   const today = new Date();
-  const isToday = d.toDateString() === today.toDateString();
-  if (isToday) return 'Today';
+  if (dKey === today.toDateString()) return 'Today';
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
-  if (d.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  return d.toLocaleDateString([], { month: 'short', day: 'numeric', year: undefined });
+  if (dKey === yesterday.toDateString()) return 'Yesterday';
+  return getDayFmt().format(d);
 }
 
 export function sameDay(a: string, b: string): boolean {
@@ -151,16 +200,113 @@ export function logMeta(parts: (string | null | undefined | false)[]): string {
   return parts.filter((p): p is string => typeof p === 'string' && p.length > 0).join(' · ');
 }
 
-/** Search over the LOADED rows: model, provider and error code. */
+/**
+ * The search, applied to the LOADED rows while the server answers the same
+ * query: a model, provider or error code containing the text, or a request,
+ * session or message id equal to it. The route (`q`) matches the same way, so
+ * the list does not jump when the server's page lands.
+ */
 export function matchesLogQuery(
-  row: Pick<GatewayLogRow, 'requested_model' | 'resolved_model' | 'provider' | 'error_code'>,
+  row: Pick<GatewayLogRow, 'requested_model' | 'resolved_model' | 'provider' | 'error_code'> &
+    Partial<Pick<GatewayLogRow, 'request_id' | 'session_id' | 'message_id' | 'turn_id'>>,
   query: string,
 ): boolean {
-  const q = query.trim().toLowerCase();
+  const raw = query.trim();
+  const q = raw.toLowerCase();
   if (!q) return true;
+  if ([row.request_id, row.session_id, row.message_id, row.turn_id].includes(raw)) return true;
   return [row.requested_model, row.resolved_model, row.provider, row.error_code].some(
     (v) => typeof v === 'string' && v.toLowerCase().includes(q),
   );
+}
+
+/** The time filter: a window ending now. */
+export type LogWindow = 'any' | '15m' | '1h' | '24h' | '7d';
+
+const WINDOW_MS: Record<Exclude<LogWindow, 'any'>, number> = {
+  '15m': 15 * 60_000,
+  '1h': 60 * 60_000,
+  '24h': 24 * 60 * 60_000,
+  '7d': 7 * 24 * 60 * 60_000,
+};
+
+/** The filters the menu sets; each one is applied by the server, over every request. */
+export interface LogFilterState {
+  window: LogWindow;
+  /** Fixed when the window is picked, so the query key does not move every render. */
+  since?: string;
+  sessionId?: string;
+  /** The title the session had when it was picked, for the chip. */
+  sessionTitle?: string | null;
+  model?: string;
+  provider?: string;
+  errorCode?: string;
+}
+
+/**
+ * Every key, set to nothing: the menu merges a change into the current state,
+ * so "Clear filters" has to name each filter to clear it.
+ */
+export const NO_LOG_FILTERS: Required<Pick<LogFilterState, 'window'>> & LogFilterState = {
+  window: 'any',
+  since: undefined,
+  sessionId: undefined,
+  sessionTitle: undefined,
+  model: undefined,
+  provider: undefined,
+  errorCode: undefined,
+};
+
+/** The menu's merge: a change applied over the current filters. */
+export function mergeLogFilters(prev: LogFilterState, next: Partial<LogFilterState>): LogFilterState {
+  return { ...prev, ...next };
+}
+
+/** The window as a `since` time, measured from `now`. */
+export function windowSince(window: LogWindow, now: number = Date.now()): string | undefined {
+  return window === 'any' ? undefined : new Date(now - WINDOW_MS[window]).toISOString();
+}
+
+/** The menu state as the server filters `useGatewayLogs` takes. */
+export function serverLogFilters(
+  filter: LogFilter,
+  state: LogFilterState,
+  query: string,
+): GatewayLogFilters {
+  return {
+    ...(filter === 'all' ? {} : { ok: filter === 'ok' }),
+    sessionId: state.sessionId,
+    model: state.model,
+    provider: state.provider,
+    errorCode: state.errorCode,
+    since: state.since,
+    q: query.trim() || undefined,
+  };
+}
+
+/** True when any menu filter is set. */
+export function hasLogFilters(state: LogFilterState): boolean {
+  return state.window !== 'any' || !!(state.sessionId || state.model || state.provider || state.errorCode);
+}
+
+/**
+ * Where a request's session link lands: the exact message when kortixd named
+ * it, else the turn, else the turn that was running when the request started
+ * (`at`: the log is written when the request ENDS, `latency_ms` later).
+ * Null for a request from outside a session.
+ */
+export function logSessionHref(
+  projectId: string,
+  row: Pick<GatewayLogRow, 'session_id' | 'message_id' | 'turn_id' | 'thread_id' | 'created_at' | 'latency_ms'>,
+): string | null {
+  if (!row.session_id) return null;
+  const end = new Date(row.created_at).getTime();
+  const at = Number.isFinite(end) ? end - Math.max(0, row.latency_ms || 0) : null;
+  return projectSessionMessageHref(projectId, row.session_id, {
+    messageId: row.message_id ?? row.turn_id ?? null,
+    at,
+    threadId: row.thread_id ?? null,
+  });
 }
 
 /** Median latency of the given rows, in ms. `null` when there are none. */
@@ -257,8 +403,8 @@ export function inLogRange(row: Pick<GatewayLogRow, 'created_at'>, range: LogTim
 
 /** "10:58 – 11:03 pm" — the bucket's clock range. */
 export function fmtRange(range: LogTimeRange): string {
-  const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  return `${clock(range.start)} – ${clock(range.end)}`;
+  const fmt = getShortClockFmt();
+  return `${fmt.format(range.start)} – ${fmt.format(range.end)}`;
 }
 
 /**
@@ -324,6 +470,7 @@ function StatusBadge({
  */
 const LANE = {
   // "12:55:01 am" at text-xs is ~76px; w-22 holds it on one line.
+  session: 'w-40 shrink-0 truncate @max-2xl/logs:hidden',
   time: 'w-22 shrink-0 text-right whitespace-nowrap',
   latency: 'w-14 shrink-0 text-right whitespace-nowrap @max-sm/logs:hidden',
   tokens: 'w-16 shrink-0 text-right whitespace-nowrap @max-md/logs:hidden',
@@ -333,10 +480,12 @@ const LANE = {
 /** The numeric columns, named once at the top instead of per row. */
 function LogListHeader() {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const t = useTranslations('gatewayLogs');
   return (
     <div className="text-muted-foreground border-border flex h-8 shrink-0 items-center gap-3 border-b px-3 text-xs">
       <span className="w-2 shrink-0" />
       <span className="min-w-0 flex-1">{tI18nComplete.raw('text59f03d642b41')}</span>
+      <span className={LANE.session}>{t('sessionColumn')}</span>
       <span className={LANE.time}>{tI18nComplete.raw('text33b93476cf59')}</span>
       <span className={LANE.latency}>{tI18nComplete.raw('texte0e7d293043c')}</span>
       <span className={LANE.tokens}>{tI18nComplete.raw('texta039dfb9628b')}</span>
@@ -346,58 +495,113 @@ function LogListHeader() {
 }
 
 /** The date, once per run of rows that share it — see `fmtClock`. */
-function DayDivider({ iso }: { iso: string }) {
+function DayDivider({ label }: { label: string }) {
   return (
-    <div className="text-muted-foreground px-3 pt-3.5 pb-1.5 text-xs font-medium">{fmtDay(iso)}</div>
+    <div className="text-muted-foreground px-3 pt-3.5 pb-1.5 text-xs font-medium">{label}</div>
   );
 }
 
-const LogRow = forwardRef<
-  HTMLButtonElement,
-  { row: GatewayLogRow; focused: boolean; selected: boolean; onClick: () => void; onHover: () => void }
->(function LogRow({ row, focused, selected, onClick, onHover }, ref) {
-  // A failed call that never reached a model has no tokens and no cost; a dash
-  // says "nothing" instead of a 0 that reads like a measurement.
-  const empty = !row.ok && row.input_tokens + row.output_tokens === 0;
-  const locale = useLocale();
+/**
+ * The session a request came from, as a link to the message it produced.
+ * Plain text for a request with no session (a gateway key, a personal token).
+ */
+function SessionLink({
+  projectId,
+  row,
+  className,
+}: {
+  projectId: string;
+  row: GatewayLogRow;
+  className?: string;
+}) {
+  const t = useTranslations('gatewayLogs');
+  const href = logSessionHref(projectId, row);
+  if (!href) return <span className={cn('text-muted-foreground truncate', className)}>—</span>;
+  const title = row.session_title?.trim() || t('untitledSession');
   return (
-    <button
-      ref={ref}
-      type="button"
-      onClick={onClick}
-      onMouseMove={onHover}
-      aria-current={selected ? 'true' : undefined}
+    <Link
+      href={href}
+      title={t('openInSession')}
+      onClick={(e) => e.stopPropagation()}
       className={cn(
-        'flex h-10 w-full shrink-0 scroll-mt-10 items-center gap-3 rounded-md px-3 text-left text-xs',
-        'transition-[background-color] duration-(--duration-normal)',
-        selected ? 'bg-muted' : focused ? 'bg-muted/60' : 'hover:bg-muted/60',
+        'text-foreground hover:text-foreground truncate underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none',
+        className,
       )}
     >
-      <StatusMark ok={row.ok} status={row.status} />
-      <span className="flex min-w-0 flex-1 items-baseline gap-2">
-        <span className="text-foreground truncate font-medium">{logTitle(row)}</span>
-        {row.provider ? (
-          <span className="text-muted-foreground shrink-0 truncate font-mono">{row.provider}</span>
-        ) : null}
-        {!row.ok ? (
-          <span className="text-destructive truncate font-mono">
-            {logMeta([row.status ? `${row.status}` : null, row.error_code])}
-          </span>
-        ) : null}
-      </span>
-      <span className={cn(LANE.time, 'text-muted-foreground tabular-nums')}>{fmtClock(row.created_at)}</span>
-      <span className={cn(LANE.latency, 'text-foreground tabular-nums')}>{fmtLatency(row.latency_ms)}</span>
-      <span className={cn(LANE.tokens, 'tabular-nums', empty ? 'text-muted-foreground' : 'text-foreground')}>
-        {empty ? '—' : (row.input_tokens + row.output_tokens).toLocaleString()}
-      </span>
-      <span className={cn(LANE.cost, 'tabular-nums', empty ? 'text-muted-foreground' : 'text-foreground')}>
-        {/* What the request cost YOU — the full caller-facing total, not just
-            the Kortix-billed slice (`kortix_cost`, 0 on a plain BYOK call). */}
-        {empty ? '—' : formatUsdAsCredits(row.total_cost, { locale })}
-      </span>
-    </button>
+      {title}
+    </Link>
   );
-});
+}
+
+/**
+ * One request. The row is a stretched button (open the detail) under a real
+ * link to the session, so the session is one click from the list, opens in a
+ * new tab with a modifier, and the markup never nests a link in a button.
+ */
+const LogRow = memo(
+  forwardRef<
+    HTMLDivElement,
+    {
+      projectId: string;
+      row: GatewayLogRow;
+      index: number;
+      clockLabel: string;
+      timeLabel: string;
+      focused: boolean;
+      selected: boolean;
+      onSelect: (index: number, logId: string) => void;
+    }
+  >(function LogRow({ projectId, row, index, clockLabel, timeLabel, focused, selected, onSelect }, ref) {
+    // A failed call that never reached a model has no tokens and no cost; a dash
+    // says "nothing" instead of a 0 that reads like a measurement.
+    const empty = !row.ok && row.input_tokens + row.output_tokens === 0;
+    const locale = useLocale();
+    return (
+      <div
+        ref={ref}
+        data-slot="log-row"
+        className={cn(
+          'relative flex h-10 w-full shrink-0 scroll-mt-10 items-center gap-3 rounded-lg px-3 text-left text-xs',
+          'transition-[background-color] duration-(--duration-normal) [content-visibility:auto] [contain-intrinsic-size:auto_40px]',
+          selected ? 'bg-muted' : focused ? 'bg-muted/60' : 'hover:bg-muted/60',
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => onSelect(index, row.log_id)}
+          aria-current={selected ? 'true' : undefined}
+          aria-label={`${logTitle(row)} · ${timeLabel}`}
+          className="focus-visible:ring-ring absolute inset-0 rounded-lg focus-visible:ring-2 focus-visible:outline-none"
+        />
+        <StatusMark ok={row.ok} status={row.status} />
+        <span className="pointer-events-none flex min-w-0 flex-1 items-baseline gap-2">
+          <span className="text-foreground truncate font-medium">{logTitle(row)}</span>
+          {row.provider ? (
+            <span className="text-muted-foreground shrink-0 truncate font-mono">{row.provider}</span>
+          ) : null}
+          {!row.ok ? (
+            <span className="text-destructive truncate font-mono">
+              {logMeta([row.status ? `${row.status}` : null, row.error_code])}
+            </span>
+          ) : null}
+        </span>
+        <span className={cn(LANE.session, 'relative')}>
+          <SessionLink projectId={projectId} row={row} />
+        </span>
+        <span className={cn(LANE.time, 'text-muted-foreground pointer-events-none tabular-nums')}>{clockLabel}</span>
+        <span className={cn(LANE.latency, 'text-foreground pointer-events-none tabular-nums')}>{fmtLatency(row.latency_ms)}</span>
+        <span className={cn(LANE.tokens, 'pointer-events-none tabular-nums', empty ? 'text-muted-foreground' : 'text-foreground')}>
+          {empty ? '—' : (row.input_tokens + row.output_tokens).toLocaleString()}
+        </span>
+        <span className={cn(LANE.cost, 'pointer-events-none tabular-nums', empty ? 'text-muted-foreground' : 'text-foreground')}>
+          {/* What the request cost YOU — the full caller-facing total, not just
+              the Kortix-billed slice (`kortix_cost`, 0 on a plain BYOK call). */}
+          {empty ? '—' : formatUsdAsCredits(row.total_cost, { locale })}
+        </span>
+      </div>
+    );
+  }),
+);
 
 /**
  * Who charged for this request, in the caller's own terms.
@@ -470,14 +674,20 @@ function StatCell({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-/** A stored body, pretty-printed, with Copy. Highlighting is unbounded: this
- *  viewer exists to show exactly what was sent and received. */
+/** Above 50 KB, skip syntax highlighting so megabyte trace payloads render instantly. */
+const MAX_HIGHLIGHT_CHARS = 50_000;
+
+/** A stored body, pretty-printed, with Copy. */
 function PayloadCode({ value }: { value: unknown }) {
   const { text, language } = useMemo(() => formatPayload(value), [value]);
   return (
     <div className="relative">
-      <pre className="bg-muted text-foreground max-h-96 overflow-auto rounded-md px-3.5 py-3 pr-12 font-mono text-xs leading-normal [&_code]:text-xs">
-        <HighlightedCode code={text} language={language} unbounded />
+      <pre className="bg-muted text-foreground max-h-96 overflow-auto rounded-lg px-3.5 py-3 pr-12 font-mono text-xs leading-normal [&_code]:text-xs">
+        {text.length > MAX_HIGHLIGHT_CHARS ? (
+          <code>{text}</code>
+        ) : (
+          <HighlightedCode code={text} language={language} unbounded />
+        )}
       </pre>
       <div className="absolute top-2 right-2">
         <CopyButton text={text} />
@@ -487,9 +697,13 @@ function PayloadCode({ value }: { value: unknown }) {
 }
 
 function hasPayload(value: unknown): boolean {
-  if (value == null) return false;
-  const { text } = formatPayload(value);
-  return text !== '' && text !== 'null';
+  if (value == null || value === '' || value === 'null') return false;
+  if (typeof value === 'object') {
+    if (Array.isArray(value)) return value.length > 0;
+    for (const _ in value as Record<string, unknown>) return true;
+    return false;
+  }
+  return true;
 }
 
 function NavButton({
@@ -510,11 +724,83 @@ function NavButton({
         onClick={onClick}
         disabled={disabled}
         aria-label={label}
-        className="text-muted-foreground hover:bg-muted hover:text-foreground flex size-6 items-center justify-center rounded-md transition-[background-color,color] duration-(--duration-normal) disabled:pointer-events-none disabled:opacity-30"
+        className="text-muted-foreground hover:bg-muted hover:text-foreground flex size-6 items-center justify-center rounded-lg transition-[background-color,color] duration-(--duration-normal) disabled:pointer-events-none disabled:opacity-30"
       >
         <Icon className="size-3.5" />
       </button>
     </Hint>
+  );
+}
+
+/**
+ * Where the request came from, first in the pane: the session and the exact
+ * message, one click away. A request with no session (a gateway key, a
+ * personal token) says so instead of showing an empty link.
+ */
+function LogSessionBlock({
+  projectId,
+  row,
+  onFilterSession,
+}: {
+  projectId: string;
+  row: GatewayLogRow;
+  onFilterSession: (sessionId: string, title: string | null) => void;
+}) {
+  const t = useTranslations('gatewayLogs');
+  const href = logSessionHref(projectId, row);
+  if (!row.session_id || !href) {
+    return (
+      <div className="ring-border text-muted-foreground rounded-lg px-3.5 py-3 text-xs ring-1">
+        {row.key_id ? t('fromGatewayKey') : t('noSession')}
+      </div>
+    );
+  }
+  const title = row.session_title?.trim() || t('untitledSession');
+  return (
+    <div className="ring-border flex flex-col gap-2.5 rounded-lg px-3.5 py-3 ring-1" data-slot="log-session">
+      <div className="flex min-w-0 items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="text-muted-foreground text-xs">{t('sessionColumn')}</span>
+          <span className="text-foreground truncate text-sm font-medium">{title}</span>
+        </div>
+        <Button asChild variant="secondary" className="shrink-0 gap-1.5">
+          <Link href={href}>
+            {row.message_id || row.turn_id ? t('openMessage') : t('openInSession')}
+            <ArrowSquareOutIcon className="size-3.5" />
+          </Link>
+        </Button>
+      </div>
+      <div className="divide-border flex flex-col divide-y">
+        {row.message_id ? <IdField label={t('messageLabel')} value={row.message_id} /> : null}
+        {row.turn_id && row.turn_id !== row.message_id ? <IdField label={t('turnLabel')} value={row.turn_id} /> : null}
+        {row.thread_id ? <IdField label={t('threadLabel')} value={row.thread_id} /> : null}
+        <IdField label={t('sessionIdLabel')} value={row.session_id} />
+      </div>
+      {!row.message_id && !row.turn_id ? (
+        <p className="text-muted-foreground text-xs">{t('byTimeHint')}</p>
+      ) : null}
+      <Button
+        variant="ghost"
+        className="text-muted-foreground -ml-2 self-start gap-1.5"
+        onClick={() => onFilterSession(row.session_id!, row.session_title ?? null)}
+      >
+        <FunnelSimpleIcon className="size-3.5" />
+        {t('onlyThisSession')}
+      </Button>
+    </div>
+  );
+}
+
+/** An id with Copy, monospaced, one line. */
+function IdField({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center justify-between gap-4 py-1.5 text-xs">
+      <span className="text-muted-foreground shrink-0">{label}</span>
+      <span className="flex min-w-0 items-center gap-1">
+        <span className="text-foreground truncate font-mono">{value}</span>
+        <CopyButton text={value} className="size-5 shrink-0" />
+      </span>
+    </div>
   );
 }
 
@@ -530,6 +816,7 @@ function GatewayLogDetail({
   total,
   onPrev,
   onNext,
+  onFilterSession,
 }: {
   projectId: string;
   logId: string;
@@ -537,6 +824,8 @@ function GatewayLogDetail({
   total: number;
   onPrev: () => void;
   onNext: () => void;
+  /** Narrow the list to this request's session. */
+  onFilterSession: (sessionId: string, title: string | null) => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const t = useTranslations('gatewayLogs');
@@ -594,13 +883,13 @@ function GatewayLogDetail({
       <SplitSheetBody className="flex flex-col gap-6 px-6 pt-5 pb-6">
         {isLoading || !data ? (
           <div className="space-y-3">
-            <Skeleton className="h-16 rounded-md" />
-            <Skeleton className="h-40 rounded-md" />
+            <Skeleton className="h-16 rounded-lg" />
+            <Skeleton className="h-40 rounded-lg" />
           </div>
         ) : (
           <>
             {data.error_message && (
-              <div className="bg-destructive/10 flex flex-col gap-1 rounded-md px-3.5 py-3">
+              <div className="bg-destructive/10 flex flex-col gap-1 rounded-lg px-3.5 py-3">
                 {data.error_code ? (
                   <div className="text-destructive font-mono text-xs">{data.error_code}</div>
                 ) : null}
@@ -610,10 +899,12 @@ function GatewayLogDetail({
               </div>
             )}
 
+            <LogSessionBlock projectId={projectId} row={data} onFilterSession={onFilterSession} />
+
             {/* Money cells show only what the CALLER paid. A BYOK request that
                 also carries a Kortix platform fee is the only case with two
                 payees, and only that case gets the fourth cell. */}
-            <div className="ring-border divide-border flex divide-x rounded-md ring-1">
+            <div className="ring-border divide-border flex divide-x rounded-lg ring-1">
               <StatCell label={tI18nComplete.raw('texte0e7d293043c')} value={fmtLatency(data.latency_ms)} />
               <StatCell
                 label={tI18nComplete.raw('texta039dfb9628b')}
@@ -676,13 +967,13 @@ function GatewayLogDetail({
 
             {payloads.length > 0 ? (
               <Tabs defaultValue={payloads[0].key} className="gap-2">
-                <TabsListCompact className="self-start">
+                <TabsList size="xs" className="self-start">
                   {payloads.map((p) => (
-                    <TabsTriggerCompact key={p.key} value={p.key}>
+                    <TabsTrigger key={p.key} value={p.key}>
                       {p.label}
-                    </TabsTriggerCompact>
+                    </TabsTrigger>
                   ))}
-                </TabsListCompact>
+                </TabsList>
                 {payloads.map((p) => (
                   <TabsContent key={p.key} value={p.key}>
                     <PayloadCode value={p.value} />
@@ -776,7 +1067,7 @@ export function LogHistogram({
     <section
       aria-label={t('histogram')}
       data-slot="log-histogram"
-      className="bg-surface ring-border flex flex-col gap-2 rounded-lg px-4 pt-3.5 pb-2.5 ring-1"
+      className="bg-surface ring-border flex flex-col gap-2 rounded-xl px-4 pt-3.5 pb-2.5 ring-1"
     >
       <div className="flex items-baseline gap-5 tabular-nums">
         <span className="flex items-baseline gap-1.5">
@@ -827,19 +1118,207 @@ export function LogHistogram({
       <div className="text-muted-foreground flex justify-between text-xs tabular-nums" aria-hidden>
         {tickAt.map((i) => (
           <span key={i}>
-            {new Date(buckets[i].start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            {getShortClockFmt().format(buckets[i].start)}
           </span>
         ))}
         <span>
-          {live
-            ? t('now')
-            : new Date(buckets[buckets.length - 1].end).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
+          {live ? t('now') : getShortClockFmt().format(buckets[buckets.length - 1].end)}
         </span>
       </div>
     </section>
+  );
+}
+
+const WINDOWS: LogWindow[] = ['any', '15m', '1h', '24h', '7d'];
+const WINDOW_LABEL = {
+  any: 'windowAny',
+  '15m': 'window15m',
+  '1h': 'window1h',
+  '24h': 'window24h',
+  '7d': 'window7d',
+} as const satisfies Record<LogWindow, string>;
+
+/** One facet: a radio list of the values used in the window, the most-used first. */
+function FacetSub({
+  label,
+  value,
+  options,
+  onChange,
+  empty,
+}: {
+  label: string;
+  value: string | undefined;
+  options: { value: string; label: string; count: number; mono?: boolean }[];
+  onChange: (value: string | undefined) => void;
+  empty: string;
+}) {
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>
+        <span className="flex-1">{label}</span>
+        {value ? <span className="bg-foreground size-1.5 rounded-full" aria-hidden /> : null}
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className="max-h-80 w-72 overflow-y-auto">
+        {options.length === 0 ? (
+          <DropdownMenuItem disabled>{empty}</DropdownMenuItem>
+        ) : (
+          <DropdownMenuRadioGroup value={value ?? ''} onValueChange={(next) => onChange(next === value ? undefined : next)}>
+            {options.map((option) => (
+              <DropdownMenuRadioItem key={option.value} value={option.value} onSelect={(e) => e.preventDefault()}>
+                <span className={cn('min-w-0 flex-1 truncate', option.mono && 'font-mono')}>{option.label}</span>
+                <CountBadge count={option.count} className="ml-auto" />
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        )}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+/**
+ * Time, session, model, provider and error code. Every option is a value the
+ * project actually used in the window (`GET …/gateway/logs/facets`), with its
+ * request count, so no pick leads to an empty list by guesswork.
+ */
+function LogFilterMenu({
+  projectId,
+  value,
+  onChange,
+}: {
+  projectId: string;
+  value: LogFilterState;
+  onChange: (next: Partial<LogFilterState>) => void;
+}) {
+  const t = useTranslations('gatewayLogs');
+  const [open, setOpen] = useState(false);
+  const facetHours = value.window === '7d' ? 168 : 24;
+  const { data: facets } = useGatewayLogFacets(open ? projectId : undefined, facetHours);
+  const empty = facetHours === 168 ? t('facetEmptyWeek') : t('facetEmptyDay');
+  const active = [value.window !== 'any', value.sessionId, value.model, value.provider, value.errorCode].filter(Boolean).length;
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" className="shrink-0 gap-1.5" data-slot="log-filter-menu">
+          <FunnelSimpleIcon className="size-3.5" />
+          {t('filter')}
+          {active > 0 ? <CountBadge count={active} /> : null}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-52">
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <span className="flex-1">{t('filterTime')}</span>
+            {value.window !== 'any' ? <span className="bg-foreground size-1.5 rounded-full" aria-hidden /> : null}
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="w-48">
+            <DropdownMenuRadioGroup
+              value={value.window}
+              onValueChange={(next) => {
+                const picked = next as LogWindow;
+                onChange({ window: picked, since: windowSince(picked) });
+              }}
+            >
+              {WINDOWS.map((w) => (
+                <DropdownMenuRadioItem key={w} value={w}>
+                  {t(WINDOW_LABEL[w])}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSeparator />
+        <FacetSub
+          label={t('sessionColumn')}
+          value={value.sessionId}
+          empty={empty}
+          options={(facets?.sessions ?? []).map((session) => ({
+            value: session.session_id,
+            label: session.title?.trim() || t('untitledSession'),
+            count: session.count,
+          }))}
+          onChange={(sessionId) =>
+            onChange({
+              sessionId,
+              sessionTitle: facets?.sessions.find((session) => session.session_id === sessionId)?.title ?? null,
+            })
+          }
+        />
+        <FacetSub
+          label={t('filterModel')}
+          value={value.model}
+          empty={empty}
+          options={(facets?.models ?? []).map((m) => ({ value: m.value, label: displayModel(m.value), count: m.count }))}
+          onChange={(model) => onChange({ model })}
+        />
+        <FacetSub
+          label={t('filterProvider')}
+          value={value.provider}
+          empty={empty}
+          options={(facets?.providers ?? []).map((p) => ({ value: p.value, label: p.value, count: p.count, mono: true }))}
+          onChange={(provider) => onChange({ provider })}
+        />
+        <FacetSub
+          label={t('filterError')}
+          value={value.errorCode}
+          empty={empty}
+          options={(facets?.error_codes ?? []).map((e) => ({ value: e.value, label: e.value, count: e.count, mono: true }))}
+          onChange={(errorCode) => onChange({ errorCode })}
+        />
+        {active > 0 ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => onChange(NO_LOG_FILTERS)}>{t('clearFilters')}</DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** The active filters, each removable on its own. */
+function LogFilterChips({
+  value,
+  onChange,
+  onClear,
+}: {
+  value: LogFilterState;
+  onChange: (next: Partial<LogFilterState>) => void;
+  onClear: () => void;
+}) {
+  const t = useTranslations('gatewayLogs');
+  const chips: { key: string; label: string; clear: Partial<LogFilterState> }[] = [];
+  if (value.window !== 'any') chips.push({ key: 'window', label: t(WINDOW_LABEL[value.window]), clear: { window: 'any', since: undefined } });
+  if (value.sessionId) {
+    chips.push({
+      key: 'session',
+      label: `${t('sessionColumn')}: ${value.sessionTitle?.trim() || t('untitledSession')}`,
+      clear: { sessionId: undefined, sessionTitle: undefined },
+    });
+  }
+  if (value.model) chips.push({ key: 'model', label: `${t('filterModel')}: ${displayModel(value.model)}`, clear: { model: undefined } });
+  if (value.provider) chips.push({ key: 'provider', label: `${t('filterProvider')}: ${value.provider}`, clear: { provider: undefined } });
+  if (value.errorCode) chips.push({ key: 'error', label: `${t('filterError')}: ${value.errorCode}`, clear: { errorCode: undefined } });
+  return (
+    <div className="-mt-2 flex flex-wrap items-center gap-1.5" data-slot="log-filter-chips">
+      {chips.map((chip) => (
+        <Button
+          key={chip.key}
+          variant="secondary"
+          className="max-w-80 gap-1.5"
+          onClick={() => onChange(chip.clear)}
+          aria-label={`${chip.label} ×`}
+        >
+          <span className="truncate">{chip.label}</span>
+          <XIcon className="size-3.5 shrink-0" />
+        </Button>
+      ))}
+      {chips.length > 1 ? (
+        <Button variant="ghost" className="text-muted-foreground" onClick={onClear}>
+          {t('clearFilters')}
+        </Button>
+      ) : null}
+    </div>
   );
 }
 
@@ -849,37 +1328,91 @@ export function GatewayLogs({ projectId }: { projectId: string }) {
   const [selectedLogId, setSelectedLogId] = useState<string | null>(null);
   const [filter, setFilter] = useState<LogFilter>('all');
   const [focused, setFocused] = useState(0);
-  const { data, isLoading, hasNextPage, isFetchingNextPage, fetchNextPage } = useGatewayLogs(
+  const [kbNav, setKbNav] = useState(false);
+  const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
+  // The server search waits for a pause in typing; the loaded rows narrow at once.
+  const [serverQuery, setServerQuery] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setServerQuery(query), 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const [menuFilters, setMenuFilters] = useState<LogFilterState>(NO_LOG_FILTERS);
+  const { data, isLoading, isFetching, hasNextPage, isFetchingNextPage, fetchNextPage } = useGatewayLogs(
     projectId,
-    filter === 'all' ? undefined : { ok: filter === 'ok' },
+    serverLogFilters(filter, menuFilters, serverQuery),
   );
   const t = useTranslations('gatewayLogs');
-  const [query, setQuery] = useState('');
   const [range, setRange] = useState<LogTimeRange | null>(null);
+  const updateFilters = (next: Partial<LogFilterState>) => {
+    setMenuFilters((prev) => mergeLogFilters(prev, next));
+    // A new filter is a new list: the cursor, the open request and a bar's range go with the old one.
+    setFocused(0);
+    setKbNav(false);
+    setSelectedLogId(null);
+    setRange(null);
+  };
   const allLogs = useMemo(() => data?.pages.flatMap((p) => p.logs) ?? [], [data]);
   // The histogram draws the search matches; the list also honours a bar's range.
   const searched = useMemo(
-    () => allLogs.filter((row) => matchesLogQuery(row, query)),
-    [allLogs, query],
+    () => allLogs.filter((row) => matchesLogQuery(row, deferredQuery)),
+    [allLogs, deferredQuery],
   );
   const logs = useMemo(() => searched.filter((row) => inLogRange(row, range)), [searched, range]);
+  const logRows = useMemo(() => {
+    const today = new Date();
+    const todayKey = today.toDateString();
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    const yesterdayKey = yesterday.toDateString();
+    let prevDayKey: string | null = null;
+    return logs.map((row) => {
+      const date = new Date(row.created_at);
+      const dayKey = date.toDateString();
+      const showDayDivider = prevDayKey !== dayKey;
+      prevDayKey = dayKey;
+      return {
+        row,
+        clockLabel: getClockFmt().format(date),
+        timeLabel: getFullTimeFmt().format(date),
+        dayLabel: showDayDivider ? fmtDay(row.created_at, todayKey, yesterdayKey) : null,
+      };
+    });
+  }, [logs]);
   // Polling is on only while the newest page is the only page — see the hook.
   const isLive = (data?.pages.length ?? 1) <= 1;
+  const filtered = hasLogFilters(menuFilters);
 
   // Clamp on read rather than in an effect: the live list shrinks under the
   // cursor whenever a page drops rows, and an effect would render once with an
   // out-of-range index before correcting it.
   const focusedIndex = Math.min(focused, Math.max(0, logs.length - 1));
 
-  const focusedRowRef = useRef<HTMLButtonElement>(null);
+  const focusedRowRef = useRef<HTMLDivElement>(null);
+  const scrollOnFocusRef = useRef(false);
   useEffect(() => {
+    if (!scrollOnFocusRef.current) return;
+    scrollOnFocusRef.current = false;
     focusedRowRef.current?.scrollIntoView({ block: 'nearest' });
   }, [focusedIndex]);
+
+  const handleSelectRow = useCallback((index: number, logId: string) => {
+    setKbNav(false);
+    setFocused(index);
+    setSelectedLogId(logId);
+  }, []);
 
   // One global key handler reading the latest state through refs — full keyboard
   // control: ↑/↓ or j/k to move, ↵ to open, ↑/↓ to step through an open entry,
   // Esc/← to go back.
   const state = useRef({ logs, selectedLogId, focused: focusedIndex });
+  const router = useUiRouter();
+  const projectIdRef = useRef(projectId);
+  const openHrefRef = useRef((href: string) => router.push(href));
+  useEffect(() => {
+    projectIdRef.current = projectId;
+    openHrefRef.current = (href: string) => router.push(href);
+  });
   useEffect(() => {
     state.current = { logs, selectedLogId, focused: focusedIndex };
   });
@@ -906,6 +1439,16 @@ export function GatewayLogs({ projectId }: { projectId: string }) {
       const down = e.key === 'ArrowDown' || e.key === 'j';
       const up = e.key === 'ArrowUp' || e.key === 'k';
 
+      if (e.key === 'o') {
+        const row = sel ? ls.find((l) => l.log_id === sel) : ls[fi];
+        const href = row ? logSessionHref(projectIdRef.current, row) : null;
+        if (href) {
+          e.preventDefault();
+          openHrefRef.current(href);
+        }
+        return;
+      }
+
       if (sel) {
         const idx = ls.findIndex((l) => l.log_id === sel);
         if (e.key === 'Escape' || e.key === 'ArrowLeft' || e.key === 'h') {
@@ -913,10 +1456,14 @@ export function GatewayLogs({ projectId }: { projectId: string }) {
           setSelectedLogId(null);
         } else if (down && idx < ls.length - 1) {
           e.preventDefault();
+          scrollOnFocusRef.current = true;
+          setKbNav(true);
           setSelectedLogId(ls[idx + 1].log_id);
           setFocused(idx + 1);
         } else if (up && idx > 0) {
           e.preventDefault();
+          scrollOnFocusRef.current = true;
+          setKbNav(true);
           setSelectedLogId(ls[idx - 1].log_id);
           setFocused(idx - 1);
         }
@@ -925,9 +1472,13 @@ export function GatewayLogs({ projectId }: { projectId: string }) {
 
       if (down) {
         e.preventDefault();
+        scrollOnFocusRef.current = true;
+        setKbNav(true);
         setFocused((i) => Math.min(ls.length - 1, i + 1));
       } else if (up) {
         e.preventDefault();
+        scrollOnFocusRef.current = true;
+        setKbNav(true);
         setFocused((i) => Math.max(0, i - 1));
       } else if (e.key === 'Enter') {
         e.preventDefault();
@@ -942,6 +1493,7 @@ export function GatewayLogs({ projectId }: { projectId: string }) {
   const selectedIndex = selectedLogId ? logs.findIndex((l) => l.log_id === selectedLogId) : -1;
   const step = (to: number) => {
     if (to < 0 || to >= logs.length) return;
+    scrollOnFocusRef.current = true;
     setSelectedLogId(logs[to].log_id);
     setFocused(to);
   };
@@ -963,10 +1515,10 @@ export function GatewayLogs({ projectId }: { projectId: string }) {
                   setFocused(0);
                 }}
               >
-                {/* h-8: the same height as the search field beside it (size xs). */}
-                <TabsListCompact aria-label={tI18nComplete.raw('text2dda16fbd512')} className="h-8">
+                {/* `sm` (29px): the height of the search field (`xs`) and the buttons (`sm`) beside it. */}
+                <TabsList size="sm" aria-label={tI18nComplete.raw('text2dda16fbd512')}>
                   {filters.map((f) => (
-                    <TabsTriggerCompact key={f.key} value={f.key} className="gap-1.5">
+                    <TabsTrigger key={f.key} value={f.key} className="gap-1.5">
                       {f.label}
                       {/* Counts describe the LOADED window — the route returns
                           pages, never totals — and a tab whose rows are not
@@ -976,11 +1528,13 @@ export function GatewayLogs({ projectId }: { projectId: string }) {
                           {counts[f.key]!.toLocaleString()}
                         </span>
                       ) : null}
-                    </TabsTriggerCompact>
+                    </TabsTrigger>
                   ))}
-                </TabsListCompact>
+                </TabsList>
               </Tabs>
             </div>
+            {/* Beside the outcome tabs, so its submenus open toward the page, never flipped against the window edge. */}
+            <LogFilterMenu projectId={projectId} value={menuFilters} onChange={updateFilters} />
             <InputGroupSearch className="min-w-0 flex-1">
               <InputGroupSearchIcon>
                 <Search />
@@ -992,15 +1546,14 @@ export function GatewayLogs({ projectId }: { projectId: string }) {
                   setQuery(e.target.value);
                   setFocused(0);
                 }}
-                size="xs"
+                size="sm"
               />
               <InputGroupSearchClear onClick={() => setQuery('')} />
             </InputGroupSearch>
             {range ? (
               <Button
                 variant="secondary"
-                size="sm"
-                className="h-8 shrink-0 gap-1.5 tabular-nums"
+                className="shrink-0 gap-1.5 tabular-nums"
                 onClick={() => setRange(null)}
                 aria-label={`${fmtRange(range)} ×`}
               >
@@ -1015,6 +1568,10 @@ export function GatewayLogs({ projectId }: { projectId: string }) {
               </span>
             )}
           </div>
+
+          {filtered ? (
+            <LogFilterChips value={menuFilters} onChange={updateFilters} onClear={() => updateFilters(NO_LOG_FILTERS)} />
+          ) : null}
 
           {searched.length > 0 ? (
             <LogHistogram
@@ -1031,8 +1588,12 @@ export function GatewayLogs({ projectId }: { projectId: string }) {
             {isLoading && logs.length === 0 ? (
               <div className="flex flex-col gap-1">
                 {Array.from({ length: 8 }).map((_, i) => (
-                  <Skeleton key={i} className="h-10 rounded-md" />
+                  <Skeleton key={i} className="h-10 rounded-lg" />
                 ))}
+              </div>
+            ) : logs.length === 0 && (query.trim() || range) && isFetching ? (
+              <div className="flex justify-center py-6">
+                <Loading className="size-4" />
               </div>
             ) : logs.length === 0 && (query.trim() || range) ? (
               <EmptyState
@@ -1040,6 +1601,8 @@ export function GatewayLogs({ projectId }: { projectId: string }) {
                 size="sm"
                 title={t('noMatch', { query: query.trim() || (range ? fmtRange(range) : '') })}
               />
+            ) : logs.length === 0 && filtered ? (
+              <EmptyState icon={ScrollText} size="sm" title={t('noFilterMatch')} />
             ) : logs.length === 0 ? (
               <EmptyState
                 icon={ScrollText}
@@ -1050,22 +1613,20 @@ export function GatewayLogs({ projectId }: { projectId: string }) {
             ) : (
               <>
                 <LogListHeader />
-                {logs.map((row, i) => (
+                {logRows.map(({ row, clockLabel, timeLabel, dayLabel }, i) => (
                   <Fragment key={row.log_id}>
                     {/* The date, once, above the run of rows it covers. */}
-                    {(i === 0 || !sameDay(logs[i - 1].created_at, row.created_at)) && (
-                      <DayDivider iso={row.created_at} />
-                    )}
+                    {dayLabel !== null && <DayDivider label={dayLabel} />}
                     <LogRow
                       ref={i === focusedIndex ? focusedRowRef : undefined}
+                      projectId={projectId}
                       row={row}
-                      focused={i === focusedIndex}
+                      index={i}
+                      clockLabel={clockLabel}
+                      timeLabel={timeLabel}
+                      focused={kbNav && i === focusedIndex}
                       selected={row.log_id === selectedLogId}
-                      onHover={() => setFocused(i)}
-                      onClick={() => {
-                        setFocused(i);
-                        setSelectedLogId(row.log_id);
-                      }}
+                      onSelect={handleSelectRow}
                     />
                   </Fragment>
                 ))}
@@ -1073,7 +1634,6 @@ export function GatewayLogs({ projectId }: { projectId: string }) {
                   <div className="flex justify-center px-4 py-3">
                     <Button
                       variant="outline"
-                      size="sm"
                       className="gap-1.5"
                       disabled={isFetchingNextPage}
                       onClick={() => void fetchNextPage()}
@@ -1096,6 +1656,7 @@ export function GatewayLogs({ projectId }: { projectId: string }) {
             total={logs.length}
             onPrev={() => step(selectedIndex - 1)}
             onNext={() => step(selectedIndex + 1)}
+            onFilterSession={(sessionId, title) => updateFilters({ sessionId, sessionTitle: title })}
           />
         ) : null,
       )}

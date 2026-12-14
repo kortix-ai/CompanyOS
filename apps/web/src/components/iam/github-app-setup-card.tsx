@@ -59,7 +59,7 @@ import { Badge } from '@kortix/ui/badge';
 import { Button } from '@kortix/ui/button';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
 import { Disclosure, DisclosureContent } from '@kortix/ui/disclosure';
-import { InfoBanner } from '@kortix/ui/info-banner';
+import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertMedia as BannerAlertMedia } from '@kortix/ui/alert';
 import { Input } from '@kortix/ui/input';
 import { Label } from '@kortix/ui/label';
 import Loading from '@kortix/ui/loading';
@@ -315,7 +315,7 @@ export function GitHubAppSetupCard() {
           <Skeleton className="h-4 w-32" />
           <Skeleton className="h-3 w-72" />
         </div>
-        <Skeleton className="h-44 w-full rounded-md" />
+        <Skeleton className="h-44 w-full rounded-lg" />
       </div>
     );
   }
@@ -329,13 +329,13 @@ export function GitHubAppSetupCard() {
     return (
       <div className="space-y-4">
         <CardHeading />
-        <div className="bg-popover rounded-md border px-4 py-5">
+        <div className="bg-popover rounded-lg border px-4 py-5">
           <ErrorState
             size="sm"
             title={tI18nComplete.raw('text4d37c559e4b7')}
             description={err?.message || undefined}
             action={
-              <Button variant="outline" size="sm" onClick={() => statusQuery.refetch()}>
+              <Button variant="outline" onClick={() => statusQuery.refetch()}>
                 {tI18nComplete.raw('text942087cc2d41')}
               </Button>
             }
@@ -384,7 +384,6 @@ export function GitHubAppSetupCard() {
             <Button
               type="button"
               variant="outline"
-              size="sm"
               className="shrink-0"
               disabled={anyPending}
               onClick={() => setReconfiguring(false)}
@@ -398,13 +397,9 @@ export function GitHubAppSetupCard() {
       {showSetup ? (
         <div className="space-y-3">
           {reconfiguring ? (
-            <InfoBanner
-              tone="warning"
-              icon={WarningIcon}
-              title={tI18nComplete.raw('text8f0059a35e90')}
-            >
+            <BannerAlert variant="warning" ><BannerAlertMedia><WarningIcon /></BannerAlertMedia><BannerAlertTitle>{tI18nComplete.raw('text8f0059a35e90')}</BannerAlertTitle><BannerAlertDescription>
               {tI18nComplete.raw('text4795dc5fb288')}
-            </InfoBanner>
+            </BannerAlertDescription></BannerAlert>
           ) : null}
 
           {/* One bordered group; the rows are its hairline-divided children, so
@@ -415,7 +410,7 @@ export function GitHubAppSetupCard() {
             value={method}
             onValueChange={(value) => setMethod(value as SetupMethod)}
             aria-label={tI18nComplete.raw('text0a53eddc090c')}
-            className="bg-popover divide-border gap-0 divide-y overflow-hidden rounded-md border"
+            className="bg-popover divide-border gap-0 divide-y overflow-hidden rounded-lg border"
           >
             {setupMethods.map((entry) => (
               // Controlled with no `onOpenChange` on purpose: the radio owns
@@ -470,7 +465,6 @@ export function GitHubAppSetupCard() {
                       </div>
                       <Button
                         type="button"
-                        size="sm"
                         className="gap-1.5"
                         disabled={startMutation.isPending}
                         onClick={() => startMutation.mutate()}
@@ -582,7 +576,6 @@ export function GitHubAppSetupCard() {
                       </div>
                       <Button
                         type="button"
-                        size="sm"
                         className="gap-1.5"
                         disabled={
                           appMutation.isPending ||
@@ -682,7 +675,6 @@ export function GitHubAppSetupCard() {
                         </div>
                         <Button
                           type="button"
-                          size="sm"
                           className="gap-1.5"
                           disabled={patMutation.isPending || !patToken.trim() || !patOwner.trim()}
                           onClick={() => patMutation.mutate()}
@@ -705,12 +697,12 @@ export function GitHubAppSetupCard() {
           </RadioGroup>
         </div>
       ) : (
-        <div className="bg-popover overflow-hidden rounded-md border">
+        <div className="bg-popover overflow-hidden rounded-lg border">
           {/* Identity: who owns the repositories Kortix is about to create. */}
           <div className="flex items-start gap-3 px-4 py-4">
             <span
               aria-hidden
-              className="bg-muted/40 text-foreground flex size-9 shrink-0 items-center justify-center rounded-sm border"
+              className="bg-muted/40 text-foreground flex size-9 shrink-0 items-center justify-center rounded-md border"
             >
               <Github className="size-5" />
             </span>
@@ -802,7 +794,6 @@ export function GitHubAppSetupCard() {
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
                   onClick={() => setReconfiguring(true)}
                 >
                   {tI18nComplete.raw('text7458d4f300eb')}
@@ -810,7 +801,6 @@ export function GitHubAppSetupCard() {
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
                   className="text-destructive hover:text-destructive"
                   onClick={() => setConfirmDisconnectOpen(true)}
                 >

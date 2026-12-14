@@ -1,5 +1,8 @@
 import { revokeAppViewerTokens } from './viewer';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { actingWriterId } from '../iam/acting-writer';
+import { getRequestOnBehalfOf } from '../middleware/on-behalf-of';
+import { accessSessionSubject } from './access-session-subject';
 import { BINDING_AGENT_RE, SPACE_SLUG_RE } from '@kortix/shared/app-config';
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
@@ -21,9 +24,12 @@ import { inspectDatabaseError, rethrowDatabaseError } from '../shared/database-e
 import {
   AppArtifactStorageRefusedError,
   AppArtifactStorageUnavailableError,
+  checkUploadedAppArtifact,
   createAppArtifactUploadUrl,
+  AppArtifactTooLargeError,
   MAX_ARCHIVE_BYTES,
 } from './artifacts';
+import { uploadTypeErrorResponse } from '../shared/upload-type-policy';
 import { APP_RUNTIME_VERSION, triggerAppDeploymentWorker } from './deployment-worker';
 import { AppHostingProvider } from './hosting';
 import { deploymentEventsAsLogs } from './logs';
@@ -42,29 +48,35 @@ import {
 } from './limits';
 import { callerKortixSessionId } from '../middleware/caller-session';
 import { projectsApp } from '../projects/lib/app';
+import { clearAppCrashAlerts, dropRetiredAppTriggers, HELD_CHANGE_RESPONSE, heldBodyOf, projectCapabilityAllowed, rethrowConfigVolumeUnavailable, runtimeTriggersNamingApp, unreadAgentConfigs } from '../projects/surface';
+import { PROJECT_ACTIONS } from '../iam';
 import { logger } from '../lib/logger';
 import { readAgentsGrantingApp } from './agent-grants';
 import {
-  appAccessibleToUser,
   appAccessSessionUrl,
   persistAppAccessPolicy,
   serializeAppAccessPolicy,
   validateAppAccessPrincipals,
 } from './access';
-import { authorizedProject, capabilityRefusal, visibleApp } from './route-access';
+import { secretMappingRefusal, authorizedProject, capabilityRefusal, visibleApp } from './route-access';
 import { AppObject, appJson, appsJson } from './serialize';
 import { accessibleApps } from './space-apps';
 import { commitAppFields, commitAppRemoval, manifestFieldsOf } from './app-manifest';
-import { probeFrameable } from './external';
+import { probeExternalSite } from './external';
+import { lockGalleryFolder } from '../artifacts/folders';
 import { UnknownLinkedAppError, resolveAppLinks, writeAppLinks } from './links';
 import { registerAppCapabilityRoutes } from './capability-routes';
+import { registerAppEventLogRoutes } from './event-log-routes';
+import { registerAppDomainRoutes } from './domain-routes';
 import { registerAppFleetRoutes } from './fleet-routes';
-import {
-  DEPRECATED_PROVIDER_CODE,
-  DEPRECATED_PROVIDER_ERROR,
-  isDeprecatedProvider,
-} from '../platform/providers/deprecated';
+import { captureProductEvent } from '../shared/product-analytics';
+import { analyticsSource } from '../middleware/analytics-source';
+import { requestConfigWriter } from '../middleware/config-writer';
+import { workspaceIdParam } from '../shared/route-params';
+import { transitionAppRuntime } from './runtime-status';
 
+/** The PATCH named a gallery folder that is not in the App's project. */
+const FOLDER_NOT_FOUND = Symbol('folder_not_found');
 /** The machine bounds an App shares with a session sandbox. Stated here so the
  *  published OpenAPI schema carries the real ceiling instead of a number the
  *  runtime would refuse. */
@@ -110,10 +122,15 @@ const DisplaySchema = z.object({
   space: z.string().regex(SPACE_SLUG_RE, 'a space slug').nullable().optional(),
   agent: z.string().regex(BINDING_AGENT_RE, 'an agent name').nullable().optional(),
 }).strict();
-/** An external App's site: https only, no credentials in the URL. */
+/** An external App's site: https only, no credentials in the URL. The refine
+ *  runs after a failed .url() check too, so it must not throw. */
 const ExternalUrlSchema = z.string().url().max(2048).refine((value) => {
-  const url = new URL(value);
-  return url.protocol === 'https:' && !url.username && !url.password;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password;
+  } catch {
+    return false;
+  }
 }, 'an https URL without credentials');
 
 /** The create/PATCH warning for a site that refuses to be framed. */
@@ -241,6 +258,9 @@ function serializeDeployment(row: typeof appDeployments.$inferSelect) {
     ready_at: row.readyAt?.toISOString() ?? null,
     failed_at: row.failedAt?.toISOString() ?? null,
     created_by: row.createdBy,
+    source_commit: row.sourceCommit,
+    source_ref: row.sourceRef,
+    source_force: row.sourceForce,
     source_session_id: row.sourceSessionId,
     actor_type: row.actorType,
     created_at: row.createdAt.toISOString(),
@@ -295,17 +315,22 @@ async function linkOrRefuse(c: Context<AppEnv>, app: typeof apps.$inferSelect, u
 
 export function registerAppsRoutes(): void {
   registerAppCapabilityRoutes();
+  registerAppDomainRoutes();
+  registerAppEventLogRoutes();
   registerAppFleetRoutes();
   projectsApp.openapi(
     createRoute({
-      method: 'get', path: '/{projectId}/apps', tags: ['apps'], summary: 'List Apps', ...auth,
+      method: 'get', path: '/{workspaceId}/apps', tags: ['apps'], summary: 'List Apps', ...auth,
+      operationId: 'apps.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_READ,
+      'x-kortix-exposure': 'agent',
       description: 'Only the Apps the caller may open under each App\'s access policy (a project manager: every App). ' +
         'An App left out answers 404 on GET, the same as a missing one.',
-      request: { params: z.object({ projectId: z.string().uuid() }) },
+      request: { params: z.object({ workspaceId: z.string().uuid() }) },
       responses: { 200: json(z.object({ apps: z.array(AppObject) }), 'Apps'), ...errors(403, 404) },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const loaded = await authorizedProject(c, projectId);
       if (loaded instanceof Response) return loaded;
       const rows = await db.select().from(apps)
@@ -313,31 +338,37 @@ export function registerAppsRoutes(): void {
         .orderBy(desc(apps.createdAt));
       // Only the Apps the caller may see AND open: no card that is listed and
       // then refuses to open. An App left out answers 404 on GET, never 403.
-      const accessible = await accessibleApps(rows, loaded.userId);
+      const accessible = await accessibleApps(rows, loaded);
       return c.json({ apps: await appsJson(accessible.rows, loaded.userId, accessible.openable) });
     },
   );
 
   projectsApp.openapi(
     createRoute({
-      method: 'get', path: '/{projectId}/apps/{appId}/access', tags: ['apps'], summary: 'Get App access policy', ...auth,
-      request: { params: z.object({ projectId: z.string().uuid(), appId: z.string().uuid() }) },
+      method: 'get', path: '/{workspaceId}/apps/{appId}/access', tags: ['apps'], summary: 'Get App access policy', ...auth,
+      operationId: 'apps.access.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_WRITE,
+      'x-kortix-exposure': 'agent',
+      request: { params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid() }) },
       responses: { 200: json(AppAccessSchema, 'App access policy'), ...errors(403, 404) },
     }),
     async (c: any) => {
-      const { projectId, appId } = c.req.param();
+      const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'write');
       if (loaded instanceof Response) return loaded;
-      const row = await visibleApp(projectId, appId, loaded.userId);
+      const row = await visibleApp(projectId, appId, loaded);
       return row ? c.json(await serializeAppAccessPolicy(row)) : c.json({ error: 'Not found' }, 404);
     },
   );
 
   projectsApp.openapi(
     createRoute({
-      method: 'patch', path: '/{projectId}/apps/{appId}/access', tags: ['apps'], summary: 'Update App access policy', ...auth,
+      method: 'patch', path: '/{workspaceId}/apps/{appId}/access', tags: ['apps'], summary: 'Update App access policy', ...auth,
+      operationId: 'apps.access.update',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_WRITE,
+      'x-kortix-exposure': 'agent',
       request: {
-        params: z.object({ projectId: z.string().uuid(), appId: z.string().uuid() }),
+        params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid() }),
         body: { content: { 'application/json': { schema: z.object({
           mode: z.enum(['private', 'project', 'restricted', 'public', 'password']),
           member_ids: z.array(z.string().uuid()).max(100).optional(),
@@ -349,10 +380,10 @@ export function registerAppsRoutes(): void {
       responses: { 200: json(AppAccessSchema, 'App access policy'), ...errors(400, 403, 404) },
     }),
     async (c: any) => {
-      const { projectId, appId } = c.req.param();
+      const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'write');
       if (loaded instanceof Response) return loaded;
-      const current = await visibleApp(projectId, appId, loaded.userId);
+      const current = await visibleApp(projectId, appId, loaded);
       if (!current) return c.json({ error: 'Not found' }, 404);
       const body = c.req.valid('json');
       if (body.mode === 'password' && !body.password && !current.accessPasswordHash) {
@@ -395,8 +426,11 @@ export function registerAppsRoutes(): void {
 
   projectsApp.openapi(
     createRoute({
-      method: 'get', path: '/{projectId}/apps/{appId}/agents', tags: ['apps'], summary: 'List the agents granted this App in kortix.yaml', ...auth,
-      request: { params: z.object({ projectId: z.string().uuid(), appId: z.string().uuid() }) },
+      method: 'get', path: '/{workspaceId}/apps/{appId}/agents', tags: ['apps'], summary: 'List the agents granted this App in kortix.yaml', ...auth,
+      operationId: 'apps.agents.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_READ,
+      'x-kortix-exposure': 'agent',
+      request: { params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid() }) },
       responses: {
         200: json(z.object({ agents: z.array(z.object({
           agent_name: z.string(),
@@ -407,10 +441,10 @@ export function registerAppsRoutes(): void {
       },
     }),
     async (c: any) => {
-      const { projectId, appId } = c.req.param();
+      const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId);
       if (loaded instanceof Response) return loaded;
-      const row = await visibleApp(projectId, appId, loaded.userId);
+      const row = await visibleApp(projectId, appId, loaded, 'open');
       if (!row) return c.json({ error: 'Not found' }, 404);
       const project = loaded.row;
       if (!project.defaultBranch) return c.json({ agents: [] });
@@ -421,10 +455,16 @@ export function registerAppsRoutes(): void {
           defaultBranch: project.defaultBranch,
           manifestPath: project.manifestPath ?? 'kortix.yaml',
           gitAuthToken: null,
+          // The `config_volume` flag without a query (`configVolumeFlag`).
+          metadata: project.metadata,
         }, row.slug);
-        return c.json({ agents });
+        // What an agent is granted is a line of its file: one the caller may not read is left out.
+        const unread = await unreadAgentConfigs(loaded.actor, projectId, loaded.row);
+        return c.json({ agents: unread ? agents.filter((agent) => !unread(agent.agent_name)) : agents });
       } catch (error) {
         rethrowDatabaseError(error);
+        // A config volume outage: the one 503 every config read answers (http-errors.ts).
+        rethrowConfigVolumeUnavailable(error);
         return c.json({ error: `kortix.yaml could not be read: ${(error as Error).message}` }, 503);
       }
     },
@@ -432,23 +472,26 @@ export function registerAppsRoutes(): void {
 
   projectsApp.openapi(
     createRoute({
-      method: 'post', path: '/{projectId}/apps/{appId}/access-session', tags: ['apps'], summary: 'Create an App browser access session', ...auth,
-      request: { params: z.object({ projectId: z.string().uuid(), appId: z.string().uuid() }) },
+      method: 'post', path: '/{workspaceId}/apps/{appId}/access-session', tags: ['apps'], summary: 'Create an App browser access session', ...auth,
+      operationId: 'apps.access_sessions.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_READ,
+      'x-kortix-exposure': 'agent',
+      request: { params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid() }) },
       responses: { 200: json(z.object({ url: z.string().url(), expires_at: z.string() }), 'App access session'), ...errors(403, 404) },
     }),
     async (c: any) => {
-      const { projectId, appId } = c.req.param();
+      const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId);
       if (loaded instanceof Response) return loaded;
-      const row = await visibleApp(projectId, appId, loaded.userId);
+      const row = await visibleApp(projectId, appId, loaded, 'open');
       if (!row) return c.json({ error: 'Not found' }, 404);
       // An external App opens in a new tab when its site refuses a frame, so
       // its URL is handed out whether or not it can be previewed.
       const refusal = row.externalUrl ? null : capabilityRefusal(c, 'preview');
       if (refusal) return refusal;
-      if (row.accessMode !== 'public' && row.accessMode !== 'password' && !(await appAccessibleToUser(row, loaded.userId))) {
-        return c.json({ error: 'App access denied' }, 403);
-      }
+      // The link names the caller, and that caller decides: an agent by its own access.
+      const subject = await accessSessionSubject(c, row, loaded);
+      if (subject instanceof Response) return subject;
       // Hosted elsewhere: its own site signs people in. Kortix only decides who sees it.
       if (row.externalUrl) {
         return c.json({ url: row.externalUrl, expires_at: new Date(Date.now() + 24 * 3_600_000).toISOString() });
@@ -466,20 +509,31 @@ export function registerAppsRoutes(): void {
       // now carries who you are, while the bare URL underneath stays shareable
       // with someone who has no Kortix account at all. The gate does not GATE a
       // public App either way; this only decides whether it can greet you.
-      const session = appAccessSessionUrl(appPublicUrl(row), row, loaded.userId);
+      // Only a browser session at aal2 marks the link. A PAT or an agent
+      // session token skips the MFA gate without a second factor, so the
+      // viewer token it leads to must not count as one.
+      const aal = c.get('authType') === 'supabase' && c.get('mfaAal') === 'aal2' ? 'aal2' : undefined;
+      if (!subject.subjectUserId) {
+        return c.json({ url: appPublicUrl(row), expires_at: new Date(Date.now() + 5 * 60_000).toISOString() });
+      }
+      const session = appAccessSessionUrl(appPublicUrl(row), row, subject.subjectUserId, new Date(), aal,
+        c.get('authType') === 'supabase' ? 'browser' : 'access_link', subject.actingTokenId);
       return c.json({ url: session.url, expires_at: session.expiresAt.toISOString() });
     },
   );
 
   projectsApp.openapi(
     createRoute({
-      method: 'post', path: '/{projectId}/apps', tags: ['apps'], summary: 'Create an App', ...auth,
+      method: 'post', path: '/{workspaceId}/apps', tags: ['apps'], summary: 'Create an App', ...auth,
+      operationId: 'apps.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_WRITE,
+      'x-kortix-exposure': 'agent',
       description: 'Account credits pay for App compute: there is no per-App budget. `external_url` (https) creates an ' +
         'external App: Kortix lists and frames that site and never deploys it. It runs no compute and does not count ' +
         'toward the App limit. A site that refuses framing (X-Frame-Options, CSP frame-ancestors) gets ' +
         '`capabilities: []` and a warning: Kortix opens it in a new tab.',
       request: {
-        params: z.object({ projectId: z.string().uuid() }),
+        params: z.object({ workspaceId: z.string().uuid() }),
         body: { content: { 'application/json': { schema: z.object({
           slug: z.string().min(1).max(63), name: z.string().min(1).max(200),
           cpu: CpuSchema.optional(),
@@ -491,10 +545,10 @@ export function registerAppsRoutes(): void {
           external_url: ExternalUrlSchema.optional(),
         }) } } },
       },
-      responses: { 201: json(AppObject, 'App'), ...errors(400, 402, 403, 404, 409) },
+      responses: { 201: json(AppObject, 'App'), ...HELD_CHANGE_RESPONSE, ...errors(400, 402, 403, 404, 409, 422, 502, 503) },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const loaded = await authorizedProject(c, projectId, 'write');
       if (loaded instanceof Response) return loaded;
       const body = c.req.valid('json');
@@ -512,7 +566,8 @@ export function registerAppsRoutes(): void {
           throw error;
         }
       }
-      const externalFrameable = externalUrl ? await probeFrameable(externalUrl, config.FRONTEND_URL) : false;
+      const externalSite = externalUrl ? await probeExternalSite(externalUrl, config.FRONTEND_URL) : null;
+      const externalFrameable = externalSite?.frameable ?? false;
       // kortix.yaml owns the declarable fields: what the request sets explicitly
       // is committed to apps.<slug> before the row exists. An external App is
       // declared listed, so the file says it is on the Apps page.
@@ -535,22 +590,33 @@ export function registerAppsRoutes(): void {
         ...manifestFieldsOf({ cpu: body.cpu, memory_gb: body.memory_gb, disk_gb: body.disk_gb, always_on: body.always_on }),
         ...(body.uses.length ? { uses: body.uses } : {}),
         ...(externalUrl ? { display: { listed: true } } : {}),
-      });
-      if (!declared.ok) return c.json({ error: declared.error, code: declared.code ?? 'manifest_write_failed' }, declared.status);
+      }, requestConfigWriter(c, loaded.row.accountId));
+      if (!declared.ok) {
+        // An agent's change waits for a person (202): no App row is made until it merges.
+        const held = heldBodyOf(declared);
+        if (held) return c.json(held, 202);
+        return c.json({ ...declared.body, error: declared.error, code: declared.code ?? 'manifest_write_failed' }, declared.status);
+      }
       let row: typeof apps.$inferSelect;
       try {
         const alwaysOn = body.always_on ?? config.KORTIX_APPS_DEFAULT_ALWAYS_ON;
         [row] = (await db.insert(apps).values({
           accountId: loaded.row.accountId, projectId, slug, name: body.name.trim(),
-          routeKey: randomBytes(8).toString('hex'), createdBy: loaded.userId,
+          routeKey: randomBytes(8).toString('hex'), createdBy: actingWriterId(loaded),
           cpuCores: machine.cpu, memoryGb: machine.memoryGb, diskGb: machine.diskGb,
           idleTimeoutSeconds: body.idle_timeout_seconds,
           alwaysOn,
           externalUrl,
           externalFrameable,
+          externalIconUrl: externalSite?.iconUrl ?? null,
           // An external App exists to be shown: it is on the Apps page from the start.
           ...(externalUrl ? { display: { listed: true } } : {}),
         }).returning()) as [typeof apps.$inferSelect];
+        // An agent builds an App for the person driving it: that person opens it from the start.
+        const person = getRequestOnBehalfOf(c) ?? loaded.userId;
+        if (row.createdBy !== person) {
+          row = await persistAppAccessPolicy(row, { mode: 'restricted', memberIds: [person], groupIds: [] });
+        }
       } catch (error) {
         // Drizzle wraps the postgres.js error, so the SQLSTATE lives on
         // error.cause.code, NOT error.code — reading error.code left this branch
@@ -573,18 +639,21 @@ export function registerAppsRoutes(): void {
   // Static artifact routes are registered before /apps/{appId}.
   projectsApp.openapi(
     createRoute({
-      method: 'post', path: '/{projectId}/apps/artifacts', tags: ['apps'], summary: 'Register an App artifact', ...auth,
+      method: 'post', path: '/{workspaceId}/apps/artifacts', tags: ['apps'], summary: 'Register an App artifact', ...auth,
+      operationId: 'apps.artifacts.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_DEPLOY,
+      'x-kortix-exposure': 'agent',
       request: {
-        params: z.object({ projectId: z.string().uuid() }),
+        params: z.object({ workspaceId: z.string().uuid() }),
         body: { content: { 'application/json': { schema: z.discriminatedUnion('kind', [
-          z.object({ kind: z.literal('archive'), media_type: z.string().optional() }),
+          z.object({ kind: z.literal('archive'), media_type: z.string().optional(), size_bytes: z.number().int().positive().optional() }),
           z.object({ kind: z.literal('oci_image'), image: z.string().min(1).max(512) }),
         ]) } } },
       },
-      responses: { 201: json(z.object({ artifact: ArtifactObject, upload: z.object({ url: z.string(), max_bytes: z.number() }).nullable() }), 'Artifact'), ...errors(400, 403, 404, 500, 503) },
+      responses: { 201: json(z.object({ artifact: ArtifactObject, upload: z.object({ url: z.string(), max_bytes: z.number(), headers: z.record(z.string(), z.string()).optional() }).nullable() }), 'Artifact'), ...errors(400, 403, 404, 413, 500, 503) },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const loaded = await authorizedProject(c, projectId, 'deploy');
       if (loaded instanceof Response) return loaded;
       const body = c.req.valid('json');
@@ -592,17 +661,18 @@ export function registerAppsRoutes(): void {
       if (body.kind === 'oci_image') {
         const [artifact] = await db.insert(appArtifacts).values({
           artifactId, accountId: loaded.row.accountId, projectId, kind: body.kind,
-          status: 'ready', imageReference: body.image, createdBy: loaded.userId,
+          status: 'ready', imageReference: body.image, createdBy: actingWriterId(loaded),
         }).returning();
         return c.json({ artifact: serializeArtifact(artifact!), upload: null }, 201);
       }
       let upload: Awaited<ReturnType<typeof createAppArtifactUploadUrl>>;
       try {
-        upload = await createAppArtifactUploadUrl(loaded.row.accountId, projectId, artifactId);
+        upload = await createAppArtifactUploadUrl(loaded.row.accountId, projectId, artifactId, body.media_type ?? 'application/gzip', body.size_bytes);
       } catch (error) {
         // The Storage status and message go to the log either way (KRTX-2981).
         const cause = (error as { cause?: { status?: unknown; statusCode?: unknown; message?: unknown } }).cause;
         const detail = { status: cause?.status ?? null, statusCode: cause?.statusCode ?? null, message: cause?.message ?? null };
+        if (error instanceof AppArtifactTooLargeError) return c.json({ error: error.message }, 413);
         if (error instanceof AppArtifactStorageRefusedError) {
           logger.error('[apps] artifact storage refused the upload', detail);
           return c.json({ error: error.message }, 500);
@@ -616,26 +686,39 @@ export function registerAppsRoutes(): void {
       const [artifact] = await db.insert(appArtifacts).values({
         artifactId, accountId: loaded.row.accountId, projectId, kind: body.kind,
         status: 'uploading', objectPath: upload.objectPath,
-        mediaType: body.media_type ?? 'application/gzip', createdBy: loaded.userId,
+        mediaType: body.media_type ?? 'application/gzip', createdBy: actingWriterId(loaded),
       }).returning();
-      return c.json({ artifact: serializeArtifact(artifact!), upload: { url: upload.uploadUrl, max_bytes: upload.maxBytes } }, 201);
+      return c.json({ artifact: serializeArtifact(artifact!), upload: { url: upload.uploadUrl, max_bytes: upload.maxBytes, ...(upload.headers ? { headers: upload.headers } : {}) } }, 201);
     },
   );
 
   projectsApp.openapi(
     createRoute({
-      method: 'post', path: '/{projectId}/apps/artifacts/{artifactId}/finalize', tags: ['apps'], summary: 'Finalize an uploaded artifact', ...auth,
+      method: 'post', path: '/{workspaceId}/apps/artifacts/{artifactId}/finalize', tags: ['apps'], summary: 'Finalize an uploaded artifact', ...auth,
+      operationId: 'apps.artifacts.finalize',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_DEPLOY,
+      'x-kortix-exposure': 'agent',
       request: {
-        params: z.object({ projectId: z.string().uuid(), artifactId: z.string().uuid() }),
+        params: z.object({ workspaceId: z.string().uuid(), artifactId: z.string().uuid() }),
         body: { content: { 'application/json': { schema: z.object({ sha256: z.string().regex(/^[a-f0-9]{64}$/), size_bytes: z.number().int().positive().max(MAX_ARCHIVE_BYTES) }) } } },
       },
-      responses: { 200: json(ArtifactObject, 'Artifact'), ...errors(400, 403, 404, 409) },
+      responses: { 200: json(ArtifactObject, 'Artifact'), ...errors(400, 403, 404, 409, 415, 503) },
     }),
     async (c: any) => {
-      const { projectId, artifactId } = c.req.param();
+      const { workspaceId: projectId, artifactId } = c.req.param();
       const gate = await authorizedProject(c, projectId, 'deploy');
       if (gate instanceof Response) return gate;
       const body = c.req.valid('json');
+      // The shared upload type policy: the uploaded bytes must be a gzip archive.
+      let typed: Awaited<ReturnType<typeof checkUploadedAppArtifact>>;
+      try {
+        typed = await checkUploadedAppArtifact(projectId, artifactId);
+      } catch (error) {
+        if (!(error instanceof AppArtifactStorageUnavailableError)) throw error;
+        return c.json({ error: 'App artifact storage is temporarily unavailable', code: 'artifact_storage_unavailable' }, 503);
+      }
+      if (typed === 'missing') return c.json({ error: 'The archive has not been uploaded. Upload it, then finalize.', code: 'artifact_not_uploaded' }, 409);
+      if (typed && !typed.ok) return uploadTypeErrorResponse(typed);
       const [artifact] = await db.update(appArtifacts).set({
         status: 'uploaded', sha256: body.sha256, sizeBytes: body.size_bytes, updatedAt: new Date(),
       }).where(and(
@@ -649,26 +732,32 @@ export function registerAppsRoutes(): void {
 
   projectsApp.openapi(
     createRoute({
-      method: 'get', path: '/{projectId}/apps/{appId}', tags: ['apps'], summary: 'Get an App', ...auth,
-      request: { params: z.object({ projectId: z.string().uuid(), appId: z.string().uuid() }) },
+      method: 'get', path: '/{workspaceId}/apps/{appId}', tags: ['apps'], summary: 'Get an App', ...auth,
+      operationId: 'apps.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_READ,
+      'x-kortix-exposure': 'agent',
+      request: { params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid() }) },
       responses: { 200: json(AppObject, 'App'), ...errors(403, 404) },
     }),
     async (c: any) => {
-      const { projectId, appId } = c.req.param();
+      const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId);
       if (loaded instanceof Response) return loaded;
-      const row = await visibleApp(projectId, appId, loaded.userId);
+      const row = await visibleApp(projectId, appId, loaded, 'open');
       return row ? c.json(await appJson(row, loaded.userId)) : c.json({ error: 'Not found' }, 404);
     },
   );
 
   projectsApp.openapi(
     createRoute({
-      method: 'patch', path: '/{projectId}/apps/{appId}', tags: ['apps'], summary: 'Update an App', ...auth,
+      method: 'patch', path: '/{workspaceId}/apps/{appId}', tags: ['apps'], summary: 'Update an App', ...auth,
+      operationId: 'apps.update',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_WRITE,
+      'x-kortix-exposure': 'agent',
       description:
-        '`external_url` moves an external App to another https URL (409 for an App Kortix runs). `display` replaces where Kortix shows the App (`listed`, `preview`: live | none, `parent`: the App whose detail shows it as a tab, `space` and `agent`: where it is grouped); presentation only, never a grant. `uses` replaces the Apps (by slug) this App uses; each must be a live App of the project the caller can see (400 `app_not_found` otherwise, the same for a missing App and a hidden one). A refused PATCH changes nothing. ',
+        '`external_url` moves an external App to another https URL (409 for an App Kortix runs). `folder_id` files the App in a gallery folder (`GET /artifacts/folders`; null: the root; 404 `folder_not_found` for a folder of another workspace); grouping only, it is not in kortix.yaml and does not change `updated_at`. `display` replaces where Kortix shows the App (`listed`, `preview`: live | none, `parent`: the App whose detail shows it as a tab, `space` and `agent`: where it is grouped); presentation only, never a grant. `uses` replaces the Apps (by slug) this App uses; each must be a live App of the project the caller can see (400 `app_not_found` otherwise, the same for a missing App and a hidden one). A refused PATCH changes nothing. ',
       request: {
-        params: z.object({ projectId: z.string().uuid(), appId: z.string().uuid() }),
+        params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid() }),
         body: { content: { 'application/json': { schema: z.object({
           name: z.string().min(1).max(200).optional(), cpu: CpuSchema.optional(),
           memory_gb: MemorySchema.optional(), disk_gb: DiskSchema.optional(),
@@ -677,15 +766,16 @@ export function registerAppsRoutes(): void {
           labels: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,30}$/)).max(10).optional(),
           display: DisplaySchema.optional(),
           external_url: ExternalUrlSchema.optional(),
+          folder_id: z.string().uuid().nullable().optional(),
         }) } } },
       },
-      responses: { 200: json(AppObject, 'App'), ...errors(400, 402, 403, 404, 409, 502, 503) },
+      responses: { 200: json(AppObject, 'App'), ...HELD_CHANGE_RESPONSE, ...errors(400, 402, 403, 404, 409, 422, 502, 503) },
     }),
     async (c: any) => {
-      const { projectId, appId } = c.req.param();
+      const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'write');
       if (loaded instanceof Response) return loaded;
-      const current = await visibleApp(projectId, appId, loaded.userId);
+      const current = await visibleApp(projectId, appId, loaded);
       if (!current) {
         return c.json({ error: 'Not found' }, 404);
       }
@@ -693,9 +783,10 @@ export function registerAppsRoutes(): void {
       if (body.external_url !== undefined && !current.externalUrl) {
         return c.json({ error: 'Only an external App has an external_url. Create a new App with external_url instead.', code: 'app_not_external' }, 409);
       }
-      const externalFrameable = body.external_url !== undefined
-        ? await probeFrameable(body.external_url, config.FRONTEND_URL)
+      const externalSite = body.external_url !== undefined
+        ? await probeExternalSite(body.external_url, config.FRONTEND_URL)
         : undefined;
+      const externalFrameable = externalSite?.frameable;
       const nextMachine = {
         cpuCores: body.cpu ?? current.cpuCores,
         memoryGb: body.memory_gb ?? current.memoryGb,
@@ -712,15 +803,28 @@ export function registerAppsRoutes(): void {
       const sizeChanged = nextMachine.cpuCores !== current.cpuCores || nextMachine.memoryGb !== current.memoryGb
         || nextMachine.diskGb !== current.diskGb;
       // Every refusal comes before any write: the links resolve (400), the
-      // resize claims its operation (402/409), then one transaction writes the
-      // links and the row, so a refused PATCH changes nothing.
+      // folder exists (404), the resize claims its operation (402/409), then one
+      // transaction writes the links and the row, so a refused PATCH changes nothing.
       const links = body.uses === undefined ? undefined : await resolveLinksOrRefuse(c, current, body.uses, loaded.userId);
       if (links instanceof Response) return links;
+      if (body.folder_id && !(await lockGalleryFolder(db, projectId, body.folder_id))) {
+        return c.json({ error: 'Folder not found', code: 'folder_not_found' }, 404);
+      }
       // kortix.yaml owns these fields: commit them to apps.<slug> first; a
       // refused commit writes nothing, so the row never disagrees with the file.
-      const declared = await commitAppFields(projectId, current.slug, manifestFieldsOf(body));
-      if (!declared.ok) return c.json({ error: declared.error, code: declared.code ?? 'manifest_write_failed' }, declared.status);
+      const declared = await commitAppFields(projectId, current.slug, manifestFieldsOf(body), requestConfigWriter(c, loaded.row.accountId));
+      if (!declared.ok) {
+        // An agent's change waits for a person (202): nothing in this request is written.
+        const held = heldBodyOf(declared);
+        if (held) return c.json(held, 202);
+        return c.json({ ...declared.body, error: declared.error, code: declared.code ?? 'manifest_write_failed' }, declared.status);
+      }
+      // Filing an App in a folder is grouping only: alone it is not an update
+      // (the gallery sorts by updated_at), as for an artifact.
+      const touched = body.folder_id === undefined
+        || Object.entries(body).some(([key, value]) => key !== 'folder_id' && value !== undefined);
       const [row] = await db.transaction(async (tx) => {
+        if (body.folder_id && !(await lockGalleryFolder(tx, projectId, body.folder_id))) return [FOLDER_NOT_FOUND] as const;
         if (links) await writeAppLinks(tx, appId, links);
         return tx.update(apps).set({
           ...(body.name !== undefined ? { name: body.name.trim() } : {}),
@@ -731,10 +835,12 @@ export function registerAppsRoutes(): void {
           ...(body.always_on !== undefined ? { alwaysOn: body.always_on } : {}),
           ...(body.labels !== undefined ? { labels: [...new Set(body.labels as string[])] } : {}),
           ...(body.display !== undefined ? { display: body.display } : {}),
-          ...(body.external_url !== undefined ? { externalUrl: body.external_url, externalFrameable } : {}),
-          updatedAt: new Date(),
+          ...(body.external_url !== undefined ? { externalUrl: body.external_url, externalFrameable, externalIconUrl: externalSite?.iconUrl ?? null } : {}),
+          ...(body.folder_id !== undefined ? { galleryFolderId: body.folder_id } : {}),
+          ...(touched ? { updatedAt: new Date() } : {}),
         }).where(and(eq(apps.appId, appId), eq(apps.projectId, projectId), isNull(apps.deletedAt))).returning();
       });
+      if (row === FOLDER_NOT_FOUND) return c.json({ error: 'Folder not found', code: 'folder_not_found' }, 404);
       if (!row) return c.json({ error: 'Not found' }, 404);
       const warnings = body.external_url !== undefined ? framingWarnings(body.external_url, externalFrameable!) : [];
       return c.json({ ...(await appJson(row, loaded.userId)), warnings });
@@ -743,38 +849,62 @@ export function registerAppsRoutes(): void {
 
   projectsApp.openapi(
     createRoute({
-      method: 'delete', path: '/{projectId}/apps/{appId}', tags: ['apps'], summary: 'Delete an App', ...auth,
+      method: 'delete', path: '/{workspaceId}/apps/{appId}', tags: ['apps'], summary: 'Delete an App', ...auth,
+      operationId: 'apps.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_ADMIN,
+      'x-kortix-exposure': 'agent',
       description:
         'The App stops serving at once; its machines and images go. An App with volumes needs `project.app.admin`: ' +
-        'each volume keeps a final snapshot for 7 days, then Kortix purges it.',
+        'each volume keeps a final snapshot for 7 days, then Kortix purges it. The project triggers that name the App ' +
+        '(its work triggers, the schedule that calls it) go with it, listed in `triggers_removed`; that needs ' +
+        '`project.trigger.delete` (403 `app_triggers_need_delete` without it). A session trigger on the App stays with its session.',
       request: {
-        params: z.object({ projectId: z.string().uuid(), appId: z.string().uuid() }),
+        params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid() }),
       },
       responses: {
-        200: json(z.object({ ok: z.boolean(), images: ImageReleaseObject }), 'Deleted'),
-        ...errors(400, 403, 404, 409, 502),
+        200: json(z.object({ ok: z.boolean(), images: ImageReleaseObject, triggers_removed: z.array(z.string()) }), 'Deleted'),
+        ...HELD_CHANGE_RESPONSE,
+        ...errors(400, 403, 404, 409, 422, 502, 503),
       },
     }),
     async (c: any) => {
-      const { projectId, appId } = c.req.param();
+      const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'write');
       if (loaded instanceof Response) return loaded;
-      const row = await visibleApp(projectId, appId, loaded.userId);
+      const row = await visibleApp(projectId, appId, loaded);
       if (!row) return c.json({ error: 'Not found' }, 404);
       // Deleting an App destroys its volumes: the same power as `volumes destroy`.
       if ((await listAppVolumes(appId)).length > 0) {
         const admin = await authorizedProject(c, projectId, 'admin');
         if (admin instanceof Response) return admin;
       }
-      // kortix.yaml owns the App's block: remove it (and references to it) first,
-      // or the next `kortix apps deploy` would recreate the App from it.
-      const undeclared = await commitAppRemoval(projectId, row.slug);
-      if (!undeclared.ok) return c.json({ error: undeclared.error, code: undeclared.code ?? 'manifest_write_failed' }, undeclared.status);
+      // The triggers that name the App go with it: without the App they fail on
+      // every fire or raise a silence alert nothing can clear. Removing them is
+      // a trigger delete, so it takes the same permission.
+      const mayRemoveTriggers = await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_TRIGGER_DELETE);
+      const runtimeTriggers = await runtimeTriggersNamingApp(projectId, row.slug);
+      if (runtimeTriggers.length > 0 && !mayRemoveTriggers) {
+        return c.json({
+          error: `Deleting ${row.slug} also removes the triggers that name it (${runtimeTriggers.join(', ')}); you need permission to delete triggers.`,
+          code: 'app_triggers_need_delete',
+        }, 403);
+      }
+      // kortix.yaml owns the App's block: remove it (and references to it, and
+      // its triggers) first, or the next `kortix apps deploy` would recreate it.
+      const undeclared = await commitAppRemoval(projectId, row.slug, { mayRemoveTriggers }, requestConfigWriter(c, loaded.row.accountId));
+      if (!undeclared.ok) {
+        // An agent's change waits for a person (202): the App stays until it merges.
+        const held = heldBodyOf(undeclared);
+        if (held) return c.json(held, 202);
+        return c.json({ ...undeclared.body, error: undeclared.error, code: undeclared.code ?? 'manifest_write_failed' }, undeclared.status);
+      }
+      const triggersRemoved = [...new Set([...undeclared.removedTriggers, ...runtimeTriggers])].sort();
       // Delete first, tear down second. A deleted App stops routing and leaves
       // the idle reaper at once; if this request dies mid-teardown, project
       // maintenance (`reclaimAppDeploymentImages`) removes what it left behind.
       await db.update(apps).set({ deletedAt: new Date(), desiredState: 'stopped', activeDeploymentId: null, updatedAt: new Date() })
         .where(eq(apps.appId, appId));
+      await dropRetiredAppTriggers(projectId, triggersRemoved);
       const deployments = await db
         .select({
           deploymentId: appDeployments.deploymentId,
@@ -815,25 +945,32 @@ export function registerAppsRoutes(): void {
         deployment.status !== 'deleted' && !IN_PROGRESS_DEPLOYMENT_STATUSES.includes(deployment.status));
       const released = await releaseDeploymentImages(finished);
       const images = { released: released.released, pending: released.pending + building.length };
-      return c.json({ ok: true, images });
+      return c.json({ ok: true, images, triggers_removed: triggersRemoved });
     },
   );
 
   projectsApp.openapi(
     createRoute({
-      method: 'post', path: '/{projectId}/apps/{appId}/deployments', tags: ['apps'], summary: 'Deploy an App', ...auth,
+      method: 'post', path: '/{workspaceId}/apps/{appId}/deployments', tags: ['apps'], summary: 'Deploy an App', ...auth,
+      operationId: 'apps.deployments.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_DEPLOY,
+      'x-kortix-exposure': 'agent',
       description:
         'Queue a release of an uploaded artifact (`artifact_id` + `source`); answers 202. `config` is the release ' +
         'config (processes, http_service, services, mounts, vm, deploy; the shorthands port, ' +
         'command, readiness_path, always_on and resources map onto it). Without it the release runs one `app` ' +
         'process group on the source port, sized like the App. An invalid config answers 400 `app_config_invalid` ' +
-        'with `issues: [{path, message}]`; a mount on a provider without volumes answers 400 `app_volumes_unsupported`.',
+        'with `issues: [{path, message}]`; a mount on a provider without volumes answers 400 `app_volumes_unsupported`. ' +
+        '`secrets` also needs project.secret.read, and an agent session maps only the secrets its grant gives it (403).',
       request: {
-        params: z.object({ projectId: z.string().uuid(), appId: z.string().uuid() }),
+        params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid() }),
         body: { content: { 'application/json': { schema: z.object({
           artifact_id: z.string().uuid().optional(),
           source: SourceSchema,
-          provider: z.enum(['platinum', 'daytona']).optional(),
+          source_commit: z.string().regex(/^[0-9a-f]{40}$|^[0-9a-f]{64}$/).optional(),
+          source_ref: z.string().min(1).max(1024).regex(/^[^\p{Cc}\p{Cf}]+$/u).nullable().optional(),
+          source_force: z.boolean().optional(),
+          provider: z.enum(['platinum']).optional(),
           environment: EnvironmentSchema.optional(),
           secrets: SecretMappingsSchema.optional(),
           config: ReleaseConfigSchema.optional(),
@@ -845,18 +982,17 @@ export function registerAppsRoutes(): void {
       },
     }),
     async (c: any) => {
-      const { projectId, appId } = c.req.param();
+      const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'deploy');
       if (loaded instanceof Response) return loaded;
-      const app = await visibleApp(projectId, appId, loaded.userId);
+      const app = await visibleApp(projectId, appId, loaded);
       if (!app) return c.json({ error: 'Not found' }, 404);
       const refusal = capabilityRefusal(c, 'deployments', null, app);
       if (refusal) return refusal;
       const body = c.req.valid('json');
-      if (isDeprecatedProvider(body.provider)) {
-        return c.json({ error: DEPRECATED_PROVIDER_ERROR, code: DEPRECATED_PROVIDER_CODE }, 400);
-      }
       if (!body.artifact_id) return c.json({ error: 'artifact_id is required' }, 400);
+      const secretRefusal = await secretMappingRefusal(c, loaded, projectId, body.secrets);
+      if (secretRefusal) return secretRefusal;
       const [artifact] = await db.select().from(appArtifacts).where(and(
         eq(appArtifacts.artifactId, body.artifact_id), eq(appArtifacts.projectId, projectId),
       )).limit(1);
@@ -897,8 +1033,11 @@ export function registerAppsRoutes(): void {
         const [row] = await tx.insert(appDeployments).values({
           appId, artifactId: artifact.artifactId, version, status: 'queued',
           sourceKind: source.kind, hostingProvider,
-          createdBy: loaded.userId,
+          createdBy: actingWriterId(loaded),
           sourceSessionId: callerKortixSessionId(c),
+          sourceCommit: body.source_commit,
+          sourceRef: body.source_ref,
+          sourceForce: body.source_force ?? false,
           actorType: appDeploymentActorType(c),
           runtimeVersion: APP_RUNTIME_VERSION,
           buildSpec: {
@@ -913,21 +1052,39 @@ export function registerAppsRoutes(): void {
         return row!;
       });
       triggerAppDeploymentWorker();
+      // Agents deploy most apps: the event counts every deploy, attributed to the
+      // session owner, and `actor_type` says who asked (human, agent, …).
+      captureProductEvent({
+        userId: loaded.userId,
+        accountId: loaded.row.accountId,
+        event: 'app_deployed',
+        dedupeKey: deployment.deploymentId,
+        properties: {
+          project_id: projectId,
+          app_kind: source.kind,
+          hosting_provider: hostingProvider ?? null,
+          actor_type: deployment.actorType ?? null,
+          source: analyticsSource(c),
+        },
+      });
       return c.json(serializeDeployment(deployment), 202);
     },
   );
 
   projectsApp.openapi(
     createRoute({
-      method: 'get', path: '/{projectId}/apps/{appId}/deployments', tags: ['apps'], summary: 'List App deployments', ...auth,
-      request: { params: z.object({ projectId: z.string().uuid(), appId: z.string().uuid() }) },
+      method: 'get', path: '/{workspaceId}/apps/{appId}/deployments', tags: ['apps'], summary: 'List App deployments', ...auth,
+      operationId: 'apps.deployments.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_DEPLOY,
+      'x-kortix-exposure': 'agent',
+      request: { params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid() }) },
       responses: { 200: json(z.object({ deployments: z.array(DeploymentObject) }), 'Deployments'), ...errors(403, 404) },
     }),
     async (c: any) => {
-      const { projectId, appId } = c.req.param();
+      const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'deploy');
       if (loaded instanceof Response) return loaded;
-      if (!(await visibleApp(projectId, appId, loaded.userId))) {
+      if (!(await visibleApp(projectId, appId, loaded))) {
         return c.json({ error: 'Not found' }, 404);
       }
       const rows = await db.select().from(appDeployments)
@@ -939,15 +1096,18 @@ export function registerAppsRoutes(): void {
 
   projectsApp.openapi(
     createRoute({
-      method: 'get', path: '/{projectId}/apps/{appId}/deployments/{deploymentId}', tags: ['apps'], summary: 'Get App deployment', ...auth,
-      request: { params: z.object({ projectId: z.string().uuid(), appId: z.string().uuid(), deploymentId: z.string().uuid() }) },
+      method: 'get', path: '/{workspaceId}/apps/{appId}/deployments/{deploymentId}', tags: ['apps'], summary: 'Get App deployment', ...auth,
+      operationId: 'apps.deployments.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_DEPLOY,
+      'x-kortix-exposure': 'agent',
+      request: { params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid(), deploymentId: z.string().uuid() }) },
       responses: { 200: json(z.object({ deployment: DeploymentObject, events: z.array(z.object({}).passthrough()) }), 'Deployment'), ...errors(403, 404) },
     }),
     async (c: any) => {
-      const { projectId, appId, deploymentId } = c.req.param();
+      const { workspaceId: projectId, appId, deploymentId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'deploy');
       if (loaded instanceof Response) return loaded;
-      if (!(await visibleApp(projectId, appId, loaded.userId))) {
+      if (!(await visibleApp(projectId, appId, loaded))) {
         return c.json({ error: 'Not found' }, 404);
       }
       const [deployment] = await db.select().from(appDeployments).where(and(
@@ -966,15 +1126,18 @@ export function registerAppsRoutes(): void {
 
   projectsApp.openapi(
     createRoute({
-      method: 'get', path: '/{projectId}/apps/{appId}/deployments/{deploymentId}/logs', tags: ['apps'], summary: 'Get App runtime logs', ...auth,
-      request: { params: z.object({ projectId: z.string().uuid(), appId: z.string().uuid(), deploymentId: z.string().uuid() }), query: z.object({ after: z.string().optional(), limit: z.string().optional() }) },
+      method: 'get', path: '/{workspaceId}/apps/{appId}/deployments/{deploymentId}/logs', tags: ['apps'], summary: 'Get App runtime logs', ...auth,
+      operationId: 'apps.deployments.logs.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_DEPLOY,
+      'x-kortix-exposure': 'agent',
+      request: { params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid(), deploymentId: z.string().uuid() }), query: z.object({ after: z.string().optional(), limit: z.string().optional() }) },
       responses: { 200: json(z.object({}).passthrough(), 'Logs'), ...errors(403, 404, 409, 503) },
     }),
     async (c: any) => {
-      const { projectId, appId, deploymentId } = c.req.param();
+      const { workspaceId: projectId, appId, deploymentId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'deploy');
       if (loaded instanceof Response) return loaded;
-      if (!(await visibleApp(projectId, appId, loaded.userId))) {
+      if (!(await visibleApp(projectId, appId, loaded))) {
         return c.json({ error: 'Not found' }, 404);
       }
       const [deployment] = await db.select().from(appDeployments).where(and(
@@ -1016,8 +1179,11 @@ export function registerAppsRoutes(): void {
 
   projectsApp.openapi(
     createRoute({
-      method: 'delete', path: '/{projectId}/apps/{appId}/deployments/{deploymentId}', tags: ['apps'], summary: 'Delete an App deployment', ...auth,
-      request: { params: z.object({ projectId: z.string().uuid(), appId: z.string().uuid(), deploymentId: z.string().uuid() }) },
+      method: 'delete', path: '/{workspaceId}/apps/{appId}/deployments/{deploymentId}', tags: ['apps'], summary: 'Delete an App deployment', ...auth,
+      operationId: 'apps.deployments.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_WRITE,
+      'x-kortix-exposure': 'agent',
+      request: { params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid(), deploymentId: z.string().uuid() }) },
       responses: {
         200: json(z.object({
           ok: z.boolean(),
@@ -1028,10 +1194,10 @@ export function registerAppsRoutes(): void {
       },
     }),
     async (c: any) => {
-      const { projectId, appId, deploymentId } = c.req.param();
+      const { workspaceId: projectId, appId, deploymentId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'write');
       if (loaded instanceof Response) return loaded;
-      if (!(await visibleApp(projectId, appId, loaded.userId))) {
+      if (!(await visibleApp(projectId, appId, loaded))) {
         return c.json({ error: 'Not found' }, 404);
       }
       const decision = await db.transaction(async (tx) => {
@@ -1108,15 +1274,18 @@ export function registerAppsRoutes(): void {
   for (const action of ['start', 'stop'] as const) {
     projectsApp.openapi(
       createRoute({
-        method: 'post', path: `/{projectId}/apps/{appId}/${action}`, tags: ['apps'], summary: `${action} an App`, ...auth,
-        request: { params: z.object({ projectId: z.string().uuid(), appId: z.string().uuid() }) },
+        method: 'post', path: `/{workspaceId}/apps/{appId}/${action}`, tags: ['apps'], summary: `${action} an App`, ...auth,
+        operationId: `apps.${action}`,
+        'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_DEPLOY,
+        'x-kortix-exposure': 'agent',
+        request: { params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid() }) },
         responses: { 200: json(AppObject, 'App'), ...errors(402, 403, 404, 409, 429, 503) },
       }),
       async (c: any) => {
-        const { projectId, appId } = c.req.param();
+        const { workspaceId: projectId, appId } = c.req.param();
         const loaded = await authorizedProject(c, projectId, 'deploy');
         if (loaded instanceof Response) return loaded;
-        const app = await visibleApp(projectId, appId, loaded.userId);
+        const app = await visibleApp(projectId, appId, loaded);
         if (!app) return c.json({ error: 'Not found' }, 404);
         if (!app.activeDeploymentId) return c.json({ error: 'App has no active deployment' }, 409);
         const [active] = await db.select({ hostingType: appDeployments.hostingType }).from(appDeployments)
@@ -1139,17 +1308,18 @@ export function registerAppsRoutes(): void {
           if (runtime) {
             await new AppHostingProvider().stop(runtime.provider as SandboxProviderName, runtime.externalId);
             const now = new Date();
-            await db.update(appRuntimes).set({
-              status: 'stopped',
+            await transitionAppRuntime('stop', eq(appRuntimes.runtimeId, runtime.runtimeId), {
               stoppedAt: now,
               activityLeaseUntil: null,
               idleDeadlineAt: null,
               wakeLeaseOwner: null,
               wakeLeaseUntil: null,
               updatedAt: now,
-            }).where(eq(appRuntimes.runtimeId, runtime.runtimeId));
+            });
             await pauseComputeSession(runtime.runtimeId, now);
           }
+          // Stopped on purpose: keep-alive no longer checks it, so its crash streaks end here.
+          await clearAppCrashAlerts({ projectId, appSlug: app.slug, running: false }).catch(() => 0);
         } else {
           const loaded = await loadPublicApp(app.routeKey);
           if (!loaded) return c.json({ error: 'Active deployment has no runtime' }, 409);
@@ -1177,19 +1347,22 @@ export function registerAppsRoutes(): void {
 
   projectsApp.openapi(
     createRoute({
-      method: 'post', path: '/{projectId}/apps/{appId}/rollback', tags: ['apps'], summary: 'Roll back an App', ...auth,
+      method: 'post', path: '/{workspaceId}/apps/{appId}/rollback', tags: ['apps'], summary: 'Roll back an App', ...auth,
+      operationId: 'apps.rollback',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_DEPLOY,
+      'x-kortix-exposure': 'agent',
       description:
         'Roll back to an earlier release: a NEW release (the next version) from that release\'s artifact and ' +
         'config, rolled out on its strategy like any deploy. Volumes keep their data. Answers 202 ' +
         'with the App and the queued release in `deployment`.',
-      request: { params: z.object({ projectId: z.string().uuid(), appId: z.string().uuid() }), body: { content: { 'application/json': { schema: z.object({ deployment_id: z.string().uuid() }) } } } },
+      request: { params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid() }), body: { content: { 'application/json': { schema: z.object({ deployment_id: z.string().uuid() }) } } } },
       responses: { 202: json(AppObject, 'App'), ...errors(403, 404, 409) },
     }),
     async (c: any) => {
-      const { projectId, appId } = c.req.param();
+      const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'deploy');
       if (loaded instanceof Response) return loaded;
-      const app = await visibleApp(projectId, appId, loaded.userId);
+      const app = await visibleApp(projectId, appId, loaded);
       if (!app) return c.json({ error: 'Not found' }, 404);
       const refusal = capabilityRefusal(c, 'rollback', null, app);
       if (refusal) return refusal;
@@ -1212,10 +1385,13 @@ export function registerAppsRoutes(): void {
           status: 'queued',
           sourceKind: target.sourceKind,
           hostingProvider: target.hostingProvider,
-          createdBy: loaded.userId,
+          createdBy: actingWriterId(loaded),
           sourceSessionId: callerKortixSessionId(c),
           actorType: appDeploymentActorType(c),
           runtimeVersion: APP_RUNTIME_VERSION,
+          sourceCommit: target.sourceCommit,
+          sourceRef: target.sourceRef,
+          sourceForce: target.sourceForce,
           buildSpec: target.buildSpec,
           runtimeSpec: {},
           config: target.config,

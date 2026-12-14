@@ -70,6 +70,12 @@
  * Ids go to debug logs only; the info line carries counts.
  */
 import {
+  accessGrantRequests,
+  agentChatMessages,
+  agentChatRuns,
+  agentChatTasks,
+  botInboxItems,
+  botRuns,
   chatTurnStreams,
   connectorCalls,
   connectorHeldCalls,
@@ -84,7 +90,10 @@ import {
   sessionLogMessages,
   sessionLogs,
   sessionLogThreads,
+  sessionPendingPermissions,
+  sessionColleagueAccess,
   sessionPendingQuestions,
+  sessionMessageReactions,
   sessionPeerMessages,
   sessionTasks,
   sessionRuntimeProjections,
@@ -147,9 +156,11 @@ const CLOSING = sql`
 /**
  * A closing account that still acts as a live customer: a paid tier whose payment is
  * not cancelled, or any session created, or any turn started, after the close. The
- * backstop leaves it for a person, like the account-deletion worker does.
+ * backstop leaves it for a person, like the account-deletion worker does. The
+ * account retention backstop (`billing/services/retention-erasure.ts`) reads `LIVE`
+ * too, so the two backstops skip the same accounts.
  */
-const LIVE = (k: string) => sql.raw(`(
+export const LIVE = (k: string) => sql.raw(`(
   exists (select 1 from kortix.credit_accounts c
     where c.account_id = ${k}.account_id and coalesce(c.tier, 'free') <> 'free'
       and coalesce(c.payment_status, '') not in ('canceled', 'cancelled', 'deleted'))
@@ -229,7 +240,8 @@ async function unshelledSessions(limit: number): Promise<DueSession[]> {
  * Every content row of one session, then its done marker, in one transaction.
  *
  * Content is the conversation (the session log), and everything else that copies it: model
- * requests and responses, prompt commands, voice turns, questions and answers, runtime
+ * requests and responses, prompt commands, voice turns, questions and answers, the Bot chat DM
+ * messages it sent or received, its Bot task's title, brief, plan and report, runtime
  * projections and contexts, Slack stream state, notifications, share links, held connector
  * call inputs and outcomes, and connector result summaries. A row that usage, billing or
  * audit counts (`gateway_request_logs`, `session_lifecycle_commands`, `connector_calls`,
@@ -242,12 +254,28 @@ async function purgeRows(row: DueSession, now: Date): Promise<void> {
   const inProject = (t: { projectId: PgColumn; sessionId: PgColumn }) =>
     and(eq(t.projectId, row.project_id), sql`${t.sessionId}::text = ${id}`);
   await db.transaction(async (tx) => {
+    await tx.delete(botInboxItems).where(eq(botInboxItems.sessionId, id));
+    await tx.update(botRuns).set({ title: '' }).where(eq(botRuns.sessionId, id));
+    // A Bot task (Bots v1): its title and plan steps are session content; ids, status and times stay.
+    await tx.update(agentChatRuns).set({ title: '', steps: [], report: null, outputs: [] }).where(eq(agentChatRuns.sessionId, id));
+    // The task whose thread this session is: its title and brief copy the person's words; ids, state and times stay.
+    await tx.update(agentChatTasks).set({ title: '', brief: '' }).where(eq(agentChatTasks.sessionId, id));
     await tx.delete(sessionLogMessages).where(eq(sessionLogMessages.sessionId, id));
     await tx.delete(sessionLogThreads).where(eq(sessionLogThreads.sessionId, id));
     await tx.delete(sessionLogBlobs).where(eq(sessionLogBlobs.sessionId, id));
     await tx.delete(sessionLogs).where(eq(sessionLogs.sessionId, id));
+    // A Bot chat's DM messages this session sent or received: words, gone with the log (Bots v1).
+    await tx.delete(agentChatMessages).where(eq(agentChatMessages.sessionId, id));
     await tx.delete(voiceCallTurns).where(eq(voiceCallTurns.sessionId, id));
     await tx.delete(sessionPendingQuestions).where(eq(sessionPendingQuestions.sessionId, id));
+    // A reaction can carry the option a person chose on a question: gone with the questions.
+    await tx.delete(sessionMessageReactions).where(eq(sessionMessageReactions.sessionId, id));
+    // A permission ask carries the tool call's arguments: content, gone with the questions.
+    await tx.delete(sessionPendingPermissions).where(eq(sessionPendingPermissions.sessionId, id));
+    // A colleague access ask names the colleague's task: gone with the asks.
+    await tx.delete(sessionColleagueAccess).where(eq(sessionColleagueAccess.sessionId, id));
+    // An access request the session made names what it asked for and why: gone with the asks.
+    await tx.delete(accessGrantRequests).where(eq(accessGrantRequests.sessionId, id));
     // Cross-session messages it sent or received, and its team's task list: words, gone with the rest.
     await tx.delete(sessionPeerMessages).where(or(eq(sessionPeerMessages.fromSessionId, id), eq(sessionPeerMessages.toSessionId, id)));
     await tx.delete(sessionTasks).where(eq(sessionTasks.leadSessionId, id));

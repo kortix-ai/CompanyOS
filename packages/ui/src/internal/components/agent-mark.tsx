@@ -4,7 +4,7 @@ import type { CSSProperties } from 'react';
 
 import { cn } from '../lib/utils';
 import { Hint } from '../../primitives/hint';
-import { isMyKortixAgentName, MY_KORTIX_DISPLAY_NAME } from '@kortix/shared';
+import { agentDisplayName } from '@kortix/shared';
 import { pixelMark } from '../lib/pixel-mark';
 
 /** Mark size → tile size. The mark is a multiple of 7, so each pixel lands on
@@ -21,10 +21,11 @@ export type AgentMarkSize = keyof typeof TILE;
 export function agentMarkVars(slug: string): CSSProperties {
   const { tone } = pixelMark(slug);
   // The Kortix tile (My Kortix, the starter `kortix` agent) follows the Kortix
-  // tile rule: the page surface with a hairline, never an inverted black tile
-  // (decisions.md #8421). `agentMarkTileClass` adds the hairline.
+  // tile rule: the page surface, never an inverted black tile (decisions.md
+  // #8421). No hairline around it.
   if (tone.name === 'brand') {
-    return { '--mark-tile': 'var(--background)', '--mark-ink': 'var(--foreground)' } as CSSProperties;
+    // No tile: the Kortix and My Kortix marks sit on the surface, with no box or edge.
+    return { '--mark-tile': 'transparent', '--mark-ink': 'var(--foreground)' } as CSSProperties;
   }
   return {
     '--mark-tile': `light-dark(${tone.tile}, ${tone.tileDark})`,
@@ -32,26 +33,40 @@ export function agentMarkVars(slug: string): CSSProperties {
   } as CSSProperties;
 }
 
-/** The tile's boundary: a hairline on the Kortix tile, none on a tinted one. */
-export function agentMarkTileClass(slug: string): string | undefined {
-  return pixelMark(slug).tone.name === 'brand' ? 'ring-1 ring-inset ring-border' : undefined;
+/**
+ * The tile's boundary. None on any tile: the Kortix and My Kortix tiles drew
+ * a hairline ring, and the mark reads on its own without one.
+ */
+export function agentMarkTileClass(_slug: string): string | undefined {
+  return undefined;
+}
+
+/** The first row that holds a pixel and how many rows down to the last one. Paths are `Mx yhNv1h-Nz` runs. */
+function inkedRows(path: string, dither: string | null | undefined, height: number): [number, number] {
+  const ys = [...`${path}${dither ?? ''}`.matchAll(/M\d+ (\d+)/g)].map((match) => Number(match[1]));
+  if (ys.length === 0) return [0, height];
+  const top = Math.min(...ys);
+  return [top, Math.max(...ys) + 1 - top];
 }
 
 /** The bare pixel figure, painted with `--mark-ink` from an ancestor. A 7 × 7
  *  mark fills `size`; a wider reserved grid (My Kortix's 12 × 10 symbol) keeps
  *  whole-pixel cells, `floor(size / 12)` px each. */
-export function AgentMarkGlyph({ slug, size }: { slug: string; size: AgentMarkSize }) {
+export function AgentMarkGlyph({ slug, size, trim = false }: { slug: string; size: AgentMarkSize; trim?: boolean }) {
   const mark = pixelMark(slug);
   const cell = mark.width === 7 ? size / 7 : Math.max(1, Math.floor(size / 12));
+  // `trim`: only the rows that hold pixels, so a mark with an empty bottom row
+  // centres on what is drawn, not on its reserved grid.
+  const [top, rows] = trim ? inkedRows(mark.path, mark.ditherPath, mark.height) : [0, mark.height];
   return (
     <svg
       aria-hidden
       width={mark.width * cell}
-      height={mark.height * cell}
-      viewBox={`0 0 ${mark.width} ${mark.height}`}
+      height={rows * cell}
+      viewBox={`0 ${top} ${mark.width} ${rows}`}
       // Inline, so a host's `[&_svg]:size-4` default (menu rows) cannot rescale
       // the pixel grid off whole device pixels.
-      style={{ width: mark.width * cell, height: mark.height * cell }}
+      style={{ width: mark.width * cell, height: rows * cell }}
       shapeRendering="crispEdges"
       className="shrink-0"
     >
@@ -73,6 +88,7 @@ export function AgentMark({
   tile = TILE[size],
   label,
   className,
+  hint = true,
 }: {
   slug: string;
   size?: AgentMarkSize;
@@ -81,6 +97,8 @@ export function AgentMark({
   /** The hover hint. Defaults to the agent's display name. */
   label?: string;
   className?: string;
+  /** False: the control around the mark names the agent itself (the agent rail), so the mark has no hint of its own. */
+  hint?: boolean;
 }) {
   // A mark is a face, not a name: the hover hint says whose face it is.
   const mark = (
@@ -90,7 +108,7 @@ export function AgentMark({
       style={{ ...agentMarkVars(slug), width: tile, height: tile }}
       className={cn(
         'inline-flex shrink-0 items-center justify-center bg-(--mark-tile)',
-        size >= 28 ? 'rounded-md' : 'rounded-sm',
+        size >= 28 ? 'rounded-lg' : 'rounded-md',
         agentMarkTileClass(slug),
         className,
       )}
@@ -98,6 +116,7 @@ export function AgentMark({
       <AgentMarkGlyph slug={slug} size={size} />
     </span>
   );
+  if (!hint) return mark;
   return (
     <Hint side="top" sideOffset={6} alignOffset={0} label={label ?? agentDisplayName(slug)}>
       {mark}
@@ -105,14 +124,4 @@ export function AgentMark({
   );
 }
 
-/**
- * An agent's name as a person reads it: My Kortix for the built-in agent,
- * otherwise the manifest key in sentence case with its separators as spaces
- * (`session-reviewer` → "Session reviewer"). One helper, so the sidebar, the
- * agent page, the index and the hover hint name an agent the same way.
- */
-export function agentDisplayName(slug: string): string {
-  if (isMyKortixAgentName(slug)) return MY_KORTIX_DISPLAY_NAME;
-  const words = slug.replace(/[-_]+/g, ' ').trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
+export { agentDisplayName } from '@kortix/shared';

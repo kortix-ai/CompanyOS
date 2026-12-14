@@ -52,7 +52,12 @@ const FIXTURES: Fixture[] = [
   {
     name: 'connector missing required slug',
     valid: false,
-    input: 'connectors:\n  - provider: pipedream\n    app: github\n',
+    input: 'connectors:\n  - provider: composio\n    app: github\n',
+  },
+  {
+    name: 'a Pipedream connector is deprecated: it validates, and readers drop it',
+    valid: true,
+    input: 'connectors:\n  - slug: gmail\n    provider: pipedream\n    app: gmail\n',
   },
   {
     name: 'connector unknown provider',
@@ -60,9 +65,9 @@ const FIXTURES: Fixture[] = [
     input: 'connectors:\n  - slug: x\n    provider: made-up\n',
   },
   {
-    name: 'pipedream connector missing app',
+    name: 'composio connector missing app',
     valid: false,
-    input: 'connectors:\n  - slug: gh\n    provider: pipedream\n',
+    input: 'connectors:\n  - slug: gh\n    provider: composio\n',
   },
   {
     name: 'sandbox template with neither image nor dockerfile (the platform base image)',
@@ -124,7 +129,7 @@ const FIXTURES: Fixture[] = [
   {
     name: 'agent block kortix_permissions non-grantable action',
     valid: false,
-    input: 'agents:\n  w:\n    kortix_permissions:\n      - billing.read\n',
+    input: 'agents:\n  w:\n    kortix_permissions:\n      - billing.not_an_action\n',
   },
 
   // ─── shared sections: path traversal ───────────────────────────────────
@@ -136,10 +141,22 @@ const FIXTURES: Fixture[] = [
 
   // ─── shared sections: connectors.auth ──────────────────────────────────
   {
-    name: 'connectors.auth.secret is forbidden outright (credentials live in the platform)',
-    valid: false,
+    name: 'connectors.auth.secret names a project secret (the value lives in the platform)',
+    valid: true,
     input:
       'connectors:\n  - slug: x\n    provider: openapi\n    spec: https://x/y.json\n    auth:\n      type: bearer\n      secret: TOK\n',
+  },
+  {
+    name: 'connectors.auth.secret that is not a project-secret name is rejected',
+    valid: false,
+    input:
+      'connectors:\n  - slug: x\n    provider: openapi\n    spec: https://x/y.json\n    auth:\n      type: bearer\n      secret: not-a-name\n',
+  },
+  {
+    name: 'connectors.auth.secret with surrounding whitespace is not an exact project-secret name',
+    valid: false,
+    input:
+      'connectors:\n  - slug: x\n    provider: openapi\n    spec: https://x/y.json\n    auth:\n      type: bearer\n      secret: " TOK "\n',
   },
   {
     name: 'connectors.auth.type must be one of the known enum values',
@@ -189,7 +206,7 @@ const FIXTURES: Fixture[] = [
     name: 'reserved slug "computer" rejects a mismatched (otherwise-valid) provider — regression guard for the computer-slug accept bug',
     valid: false,
     input:
-      'connectors:\n  - slug: computer\n    provider: pipedream\n    app: x\n',
+      'connectors:\n  - slug: computer\n    provider: composio\n    app: x\n',
   },
   {
     name: 'provider="computer" is always rejected (synth-only, never hand-authored)',
@@ -288,6 +305,21 @@ const FIXTURES: Fixture[] = [
     name: 'app: event key on app is rejected',
     valid: false,
     input: 'triggers:\n  - slug: t\n    type: app\n    app: bank-replies\n    event: X\n    prompt: go\n',
+  },
+  {
+    name: 'app: expect_event_within on an app trigger is valid',
+    valid: true,
+    input: 'triggers:\n  - slug: t\n    type: app\n    app: bank-replies\n    expect_event_within: 30m\n    prompt: go\n',
+  },
+  {
+    name: 'app: expect_event_within in the on/run shape is valid',
+    valid: true,
+    input: 'triggers:\n  - slug: t\n    on: { event: reply.received, app: bank-replies }\n    run: { prompt: go }\n    expect_event_within: 2h\n',
+  },
+  {
+    name: 'app: expect_event_within on a cron trigger is rejected',
+    valid: false,
+    input: 'triggers:\n  - slug: t\n    type: cron\n    cron: \"0 0 9 * * *\"\n    expect_event_within: 1h\n    prompt: go\n',
   },
   {
     name: 'app: app key on a cron trigger is rejected',
@@ -399,11 +431,6 @@ const FIXTURES: Fixture[] = [
     name: 'on/run: type with on is rejected',
     valid: false,
     input: 'triggers:\n  - slug: t\n    type: cron\n    on: { every: 5m }\n    run: { prompt: go }\n',
-  },
-  {
-    name: 'on/run: run needs a prompt or an app',
-    valid: false,
-    input: 'triggers:\n  - slug: t\n    on: { every: 5m }\n    run: { agent: default }\n',
   },
   {
     name: 'on/run: a webhook needs its secret',
@@ -653,43 +680,43 @@ const FIXTURES: Fixture[] = [
     name: 'connector credential per_user rejected outright',
     valid: false,
     input:
-      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    provider: pipedream\n    app: gmail\n    credential: per_user\n',
+      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    provider: composio\n    app: gmail\n    credential: per_user\n',
   },
   {
     name: 'connector credential shared accepted',
     valid: true,
     input:
-      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    provider: pipedream\n    app: gmail\n    credential: shared\n',
+      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    provider: composio\n    app: gmail\n    credential: shared\n',
   },
   {
     name: 'connector project authorization strategy accepted',
     valid: true,
     input:
-      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail-shared\n    name: Shared Gmail\n    provider: pipedream\n    app: gmail\n    authorization_strategy: project\n',
+      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail-shared\n    name: Shared Gmail\n    provider: composio\n    app: gmail\n    authorization_strategy: project\n',
   },
   {
     name: 'connector user authorization strategy accepted',
     valid: true,
     input:
-      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail-personal\n    name: Personal Gmail\n    provider: pipedream\n    app: gmail\n    authorization_strategy: user\n',
+      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail-personal\n    name: Personal Gmail\n    provider: composio\n    app: gmail\n    authorization_strategy: user\n',
   },
   {
     name: 'connector both authorization strategy rejected',
     valid: false,
     input:
-      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    provider: pipedream\n    app: gmail\n    authorization_strategy: both\n',
+      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    provider: composio\n    app: gmail\n    authorization_strategy: both\n',
   },
   {
     name: 'connector blank name rejected',
     valid: false,
     input:
-      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    name: ""\n    provider: pipedream\n    app: gmail\n',
+      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    name: ""\n    provider: composio\n    app: gmail\n',
   },
   {
     name: 'connector agent_scope rejected outright',
     valid: false,
     input:
-      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    provider: pipedream\n    app: gmail\n    agent_scope: [support]\n',
+      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    provider: composio\n    app: gmail\n    agent_scope: [support]\n',
   },
   {
     name: '[[channels]] rejected outright',
@@ -719,9 +746,19 @@ const FIXTURES: Fixture[] = [
       'default_agent: w\nagents:\n  "Not Valid":\n    workspace: runtime\n  w: {}\n',
   },
   {
+    name: 'a reserved agent name (constructor, a JavaScript object key) is rejected',
+    valid: false,
+    input: 'default_agent: w\nagents:\n  constructor:\n    tools: "*"\n  w:\n    tools: "*"\n',
+  },
+  {
+    name: 'a reserved agent name (prototype) is rejected',
+    valid: false,
+    input: 'default_agent: w\nagents:\n  prototype:\n    tools: "*"\n  w:\n    tools: "*"\n',
+  },
+  {
     name: 'kortix_permissions rejects a non-grantable action',
     valid: false,
-    input: 'default_agent: w\nagents:\n  w:\n    kortix_permissions: [billing.read]\n',
+    input: 'default_agent: w\nagents:\n  w:\n    kortix_permissions: [billing.not_an_action]\n',
   },
   {
     name: 'kortix_permissions accepts the wildcard',
@@ -737,19 +774,11 @@ const FIXTURES: Fixture[] = [
   {
     name: 'deprecated kortix_cli alias still rejects a non-grantable action',
     valid: false,
-    input: 'default_agent: w\nagents:\n  w:\n    kortix_cli: [billing.read]\n',
+    input: 'default_agent: w\nagents:\n  w:\n    kortix_cli: [billing.not_an_action]\n',
   },
-  { name: 'workspace.project_repository false', valid: true, input: 'default_agent: a\nagents:\n  a:\n    workspace:\n      project_repository: false\n' },
-  { name: 'workspace.project_repository true', valid: true, input: 'default_agent: a\nagents:\n  a:\n    workspace:\n      project_repository: true\n' },
-  { name: 'empty workspace map', valid: true, input: 'default_agent: a\nagents:\n  a:\n    workspace: {}\n' },
-  { name: 'workspace.project_repository "false"', valid: false, input: 'default_agent: a\nagents:\n  a:\n    workspace:\n      project_repository: "false"\n' },
-  { name: 'unknown workspace key', valid: false, input: 'default_agent: a\nagents:\n  a:\n    workspace:\n      project_repo: false\n' },
-  { name: 'workspace list', valid: false, input: 'default_agent: a\nagents:\n  a:\n    workspace: [project_repository]\n' },
-  {
-    name: 'unknown workspace value rejected',
-    valid: false,
-    input: 'default_agent: w\nagents:\n  w:\n    workspace: everywhere\n',
-  },
+  // `workspace` is obsolete: every old shape is accepted and ignored (deprecation `agent-workspace`).
+  { name: 'obsolete workspace map accepted', valid: true, input: 'default_agent: a\nagents:\n  a:\n    workspace:\n      project_repository: true\n' },
+  { name: 'obsolete workspace string accepted', valid: true, input: 'default_agent: w\nagents:\n  w:\n    workspace: everywhere\n' },
   {
     name: 'declarative agent egress policy accepted (not enforced)',
     valid: true,
@@ -945,12 +974,12 @@ const FIXTURES: Fixture[] = [
   {
     name: 'agent file rejected',
     valid: false,
-    input: swapV3('    mode: primary\n', '    mode: primary\n    file: agents/a.md\n'),
+    input: swapV3('    primary: true\n', '    primary: true\n    file: agents/a.md\n'),
   },
   {
     name: 'agent harnesses rejected',
     valid: false,
-    input: swapV3('    mode: primary\n', '    mode: primary\n    harnesses: {}\n'),
+    input: swapV3('    primary: true\n', '    primary: true\n    harnesses: {}\n'),
   },
   {
     name: 'permission.skill rejected',
@@ -1074,6 +1103,24 @@ for (const image of ['', '   ', '\t\n', '\u00a0', 'python:3.12']) {
   for (const [name, fields, valid] of cases) {
     FIXTURES.push({ name: `trigger ${name}`, valid, input: JSON.stringify({ ...base, triggers: [{ slug: 'tick', type: 'cron', cron: '0 9 * * *', prompt: 'Go', ...fields }] }) });
   }
+}
+// "*" is the canonical "every" value on every grant; `all` stays its alias; both mean allow as a permission action.
+{
+  const PERMISSION = '    permission:\n      bash:\n        "*": allow\n        "git push *": ask\n      external_directory: deny\n';
+  const cases: Array<[string, string, string, boolean]> = [
+    ['tools "*"', '    tools: all\n', '    tools: "*"\n', true],
+    ['tools ["*"]', '    tools: all\n', '    tools: ["*"]\n', true],
+    ['tools ALL', '    tools: all\n', '    tools: ALL\n', true],
+    ['tools everything', '    tools: all\n', '    tools: everything\n', false],
+    ['skills "*"', '    skills: all\n', '    skills: "*"\n', true],
+    ['connectors ["*"]', '    connectors: all\n', '    connectors: ["*"]\n', true],
+    ['permission "*"', PERMISSION, '    permission: "*"\n', true],
+    ['permission all', PERMISSION, '    permission: all\n', true],
+    ['permission rule all', PERMISSION, '    permission:\n      bash: all\n      edit: "*"\n', true],
+    ['permission pattern all', PERMISSION, '    permission:\n      bash:\n        "*": all\n', true],
+    ['permission maybe', PERMISSION, '    permission: maybe\n', false],
+  ];
+  for (const [name, from, to, valid] of cases) FIXTURES.push({ name: `every-grant: ${name}`, valid, input: swapV3(from, to) });
 }
 describe('JSON Schema vs. imperative validator — accept/reject conformance', () => {
   for (const fixture of FIXTURES) {
@@ -1263,6 +1310,16 @@ describe('Known divergence: cross-field rules only the imperative validator enfo
     const yaml = 'default_agent: ghost\nagents:\n  w: {}\n';
     expect(validateManifest(yaml).valid).toBe(false);
     expect(validateCombined(parseYaml(yaml))).toBe(true);
+  });
+
+  // `prompt` may be omitted when the trigger's agent is a program agent (`run`): which agents have `run` is another section.
+  test('a run with no prompt and no app: imperative rejects for a model agent, accepts for a program agent; schema accepts both', () => {
+    const model = 'triggers:\n  - slug: t\n    on: { every: 5m }\n    run: { agent: default }\n';
+    const program = 'agents:\n  j:\n    run: node j.js\ntriggers:\n  - slug: t\n    on: { every: 5m }\n    run: { agent: j }\n';
+    expect(validateManifest(model).valid).toBe(false);
+    expect(validateCombined(parseYaml(model))).toBe(true);
+    expect(validateManifest(program).valid).toBe(true);
+    expect(validateCombined(parseYaml(program))).toBe(true);
   });
 
   test("a trigger's agent naming an undeclared agent: imperative rejects, schema accepts", () => {

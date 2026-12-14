@@ -186,7 +186,9 @@ export function DitherIcon({
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('webgl', { antialias: false });
-    if (!canvas || !ctx) return;
+    // Same stub-context guard as DitherField (KRTX-4536): a truthy non-WebGL
+    // context must degrade to an empty canvas, not throw in the effect.
+    if (!canvas || !ctx || typeof ctx.createProgram !== 'function') return;
     const compile = (type: number, source: string) => {
       const shader = ctx.createShader(type)!;
       ctx.shaderSource(shader, source);
@@ -290,7 +292,7 @@ export function DitherIcon({
     <span
       ref={wrap}
       data-lit="false"
-      className={'group/dither relative inline-flex shrink-0 items-center justify-center' + (tile ? ' overflow-hidden rounded-md' : '')}
+      className={'group/dither relative inline-flex shrink-0 items-center justify-center' + (tile ? ' overflow-hidden rounded-lg' : '')}
       style={{ width: size, height: size }}
     >
       <canvas

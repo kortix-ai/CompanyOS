@@ -13,7 +13,7 @@
 # exfiltration: secret values, parameter decryption, and KMS decrypt. Plan does
 # not need them — no drift-matrix root reads a secret at plan time. The one
 # exception is the two regional state keys: state objects are encrypted with
-# them (terraform-state-euw2.tf, terraform-state-use2.tf), so the role may
+# them (terraform-state-euw2.tf, terraform-state-use2.tf, terraform-state-euc1.tf), so the role may
 # decrypt with those two keys, and only through S3.
 #
 # The job runs with -lock=false, so it writes no lock object.
@@ -29,7 +29,7 @@ resource "aws_iam_role" "gha_tf_plan" {
         Federated = data.aws_iam_openid_connect_provider.github_actions.arn
       }
       Action = "sts:AssumeRoleWithWebIdentity"
-      # Pinned to the default branch, NOT repo:kortix-ai/suna:* — tests.yml runs
+      # Pinned to the default branch, NOT repo:kortix-ai/CompanyOS:* — tests.yml runs
       # on pull_request with id-token: write and executes PR-controlled code, so
       # a wildcard subject would let any pull request mint a token and assume
       # this account-wide read role. Drift runs on schedule and manual dispatch,
@@ -37,7 +37,7 @@ resource "aws_iam_role" "gha_tf_plan" {
       Condition = {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = "repo:kortix-ai/suna:ref:refs/heads/dev"
+          "token.actions.githubusercontent.com:sub" = [for repo in local.github_repos : "repo:${repo}:ref:refs/heads/dev"]
         }
       }
     }]
@@ -100,7 +100,7 @@ resource "aws_iam_role_policy" "gha_tf_plan_read_state" {
       Resource = local.terraform_state_key_arns
       Condition = {
         StringEquals = {
-          "kms:ViaService" = ["s3.eu-west-2.amazonaws.com", "s3.us-east-2.amazonaws.com"]
+          "kms:ViaService" = ["s3.eu-west-2.amazonaws.com", "s3.us-east-2.amazonaws.com", "s3.eu-central-1.amazonaws.com"]
         }
       }
     }]
@@ -111,6 +111,7 @@ locals {
   terraform_state_key_arns = [
     aws_kms_key.terraform_state_euw2.arn,
     aws_kms_key.terraform_state_use2.arn,
+    aws_kms_key.terraform_state_euc1.arn,
   ]
 }
 

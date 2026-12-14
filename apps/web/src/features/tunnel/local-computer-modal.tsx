@@ -16,7 +16,7 @@ import { useState, type ReactNode } from 'react';
 import { Badge } from '@kortix/ui/badge';
 import { Button } from '@kortix/ui/button';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
-import { InfoBanner } from '@kortix/ui/info-banner';
+import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertMedia as BannerAlertMedia } from '@kortix/ui/alert';
 import { Label } from '@kortix/ui/label';
 import Loading from '@kortix/ui/loading';
 import {
@@ -30,7 +30,7 @@ import {
 } from '@kortix/ui/modal';
 import { SettingsRow, SettingsRowGroup } from '@kortix/ui/settings-row';
 import { Switch } from '@kortix/ui/switch';
-import { Tabs, TabsListCompact, TabsTriggerCompact } from '@kortix/ui/tabs';
+import { Tabs, TabsList, TabsTrigger } from '@kortix/ui/tabs';
 import { errorToast, successToast } from '@kortix/ui/toast';
 import { connectorHref } from '@kortix/ui/customize/connectors/connector-routes';
 import { SolidCheckIcon } from '@kortix/ui/internal/icons/solid-check-icon';
@@ -57,6 +57,8 @@ import { relativeTime } from '@kortix/ui/internal/lib/relative-time';
 import { cn } from '@kortix/ui';
 import {
   ComputerCapabilities,
+  ComputerConnectedNote,
+  connectedJustNow,
   computerDisplayName,
   ComputerGlyph,
   ComputerStateDot,
@@ -137,6 +139,9 @@ function LocalComputerContent({ projectId, onClose }: { projectId: string; onClo
   const access = useComputerAccess(machine, readAt);
   const grants = useComputerGrants();
   const { user } = useAuth();
+  // Opened right after this desktop connected in one click: the dialog is the
+  // connect flow's confirmation, with the macOS setup as its next step.
+  const [welcome] = useState(() => connectedJustNow());
 
   // Any account of this machine in the project, shared or private, names the
   // connector; an older project may use another slug than `computer`.
@@ -215,7 +220,7 @@ function LocalComputerContent({ projectId, onClose }: { projectId: string; onClo
         />
         <ModalBody className="space-y-5">
           {reconnect ? (
-            <InfoBanner tone="warning" icon={WarningIcon} title={t('needsReconnectHint')} />
+            <BannerAlert variant="warning" ><BannerAlertMedia><WarningIcon /></BannerAlertMedia><BannerAlertTitle>{t('needsReconnectHint')}</BannerAlertTitle></BannerAlert>
           ) : null}
           <section className="space-y-2">
             <ComputerCapabilities />
@@ -257,7 +262,11 @@ function LocalComputerContent({ projectId, onClose }: { projectId: string; onClo
         }
       />
       <ModalBody className="min-h-0 space-y-6 overflow-y-auto">
+        {welcome ? (
+          <p className="text-sm text-pretty">{t('ready.description', { name })}</p>
+        ) : null}
         <ComputerSetup machine={machine} />
+        {welcome ? <ComputerConnectedNote name={name} machine={machine} /> : null}
         {access.current?.pendingRequest && !access.current.pendingRequest.change ? (
           <AccessRequestBanner
             capability={access.current.pendingRequest.capability}
@@ -308,7 +317,6 @@ function LocalComputerContent({ projectId, onClose }: { projectId: string; onClo
       <ModalFooter className="border-t py-3 sm:justify-between">
         <div className="flex w-full items-center gap-1 sm:w-auto">
           <Button
-            size="sm"
             variant="ghost"
             className="gap-1.5"
             onClick={() =>
@@ -318,14 +326,13 @@ function LocalComputerContent({ projectId, onClose }: { projectId: string; onClo
             <ScrollIcon className="size-3.5 shrink-0" />
             {t('showLogs')}
           </Button>
-          <Button size="sm" variant="ghost" asChild>
+          <Button variant="ghost" asChild>
             <Link href={connectorHref(projectId, manageSlug)} onClick={onClose}>
               {t('manageInProject')}
             </Link>
           </Button>
         </div>
         <Button
-          size="sm"
           variant="ghost"
           className="text-kortix-red hover:bg-kortix-red/15 hover:text-kortix-red w-full sm:w-auto"
           onClick={() => setConfirmDisconnect(true)}
@@ -489,13 +496,12 @@ function RemoteComputerContent({
         ) : null}
       </ModalBody>
       <ModalFooter className="border-t py-3 sm:justify-between">
-        <Button size="sm" variant="ghost" asChild>
+        <Button variant="ghost" asChild>
           <Link href={connectorHref(projectId, connectorAlias)} onClick={onClose}>
             {t('manageInProject')}
           </Link>
         </Button>
         <Button
-          size="sm"
           variant="ghost"
           className="text-kortix-red hover:bg-kortix-red/15 hover:text-kortix-red w-full sm:w-auto"
           onClick={() => setConfirmDisconnect(true)}
@@ -597,8 +603,10 @@ function ComputerSetup({ machine }: { machine: TunnelConnection | undefined }) {
   const grants = useComputerGrants();
   const [asked, setAsked] = useState(false);
   const missing = setupMissing(grants.data?.missing, machine);
+  const missingSet = new Set(missing);
+  const rawMissingSet = new Set(grants.data?.missing ?? []);
   // macOS gives the app a grant the agent process lacks: the agent predates it.
-  const agentBehind = missing.some((step) => step !== 'files' && !grants.data?.missing?.includes(step));
+  const agentBehind = missing.some((step) => step !== 'files' && !rawMissingSet.has(step));
   const request = useMutation({
     retry: false,
     mutationFn: () => desktopComputerRequestGrants({ restartAgent: agentBehind }),
@@ -609,13 +617,14 @@ function ComputerSetup({ machine }: { machine: TunnelConnection | undefined }) {
   // The steps shown: every one that was missing while this dialog was open, so
   // a step that turns green stays in view. Adjusted during render.
   const [steps, setSteps] = useState<readonly SetupStep[]>([]);
-  const added = missing.filter((step) => !steps.includes(step));
+  const stepSet = new Set(steps);
+  const added = missing.filter((step) => !stepSet.has(step));
   if (added.length > 0) setSteps([...steps, ...added]);
   if (steps.length === 0) return null;
   const done = missing.length === 0;
 
   return (
-    <section className="space-y-3 rounded-md border p-4">
+    <section className="space-y-3 rounded-lg border p-4">
       <div className="space-y-1">
         <p className="text-sm font-medium">{done ? t('setup.doneTitle') : t('setup.title')}</p>
         <p className="text-muted-foreground text-xs text-pretty">
@@ -623,11 +632,11 @@ function ComputerSetup({ machine }: { machine: TunnelConnection | undefined }) {
         </p>
       </div>
       <ul className="divide-border divide-y">
-        {SETUP_STEPS.filter(({ key }) => steps.includes(key)).map(({ key, icon: StepIcon }) => {
-          const allowed = !missing.includes(key);
+        {SETUP_STEPS.filter(({ key }) => stepSet.has(key)).map(({ key, icon: StepIcon }) => {
+          const allowed = !missingSet.has(key);
           return (
             <li key={key} className="flex items-center gap-3 py-2.5">
-              <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-sm">
+              <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md">
                 <StepIcon className="size-4" />
               </span>
               <div className="min-w-0 flex-1 space-y-0.5">
@@ -709,17 +718,12 @@ type AccessUpdate = ReturnType<typeof useComputerAccess>['update'];
 function AccessRequestBanner({ capability, update }: { capability: string; update: AccessUpdate }) {
   const t = useTranslations('computers');
   return (
-    <InfoBanner
-      tone="info"
-      icon={HandPalmIcon}
-      title={t(
+    <BannerAlert variant="default" ><BannerAlertMedia><HandPalmIcon /></BannerAlertMedia><BannerAlertTitle>{t(
         `access.request.${REQUEST_CAPABILITIES.includes(capability) ? capability : 'other'}`,
-      )}
-    >
+      )}</BannerAlertTitle><BannerAlertDescription>
       <div className="space-y-2.5">
         <p>{t('access.requestHint')}</p>
         <Button
-          size="sm"
           variant="outline"
           disabled={update.isPending}
           onClick={() => update.mutate({ deny: true })}
@@ -727,7 +731,7 @@ function AccessRequestBanner({ capability, update }: { capability: string; updat
           {t('access.deny')}
         </Button>
       </div>
-    </InfoBanner>
+    </BannerAlertDescription></BannerAlert>
   );
 }
 
@@ -764,17 +768,17 @@ function AccessSection({
           }}
           className="w-fit"
         >
-          <TabsListCompact aria-label={t('access.title')}>
+          <TabsList size="xs" aria-label={t('access.title')}>
             {ACCESS_MODES.map((mode) => (
-              <TabsTriggerCompact
+              <TabsTrigger
                 key={mode}
                 value={mode}
                 disabled={update.isPending || unavailable !== null}
               >
                 {t(`access.${mode}`)}
-              </TabsTriggerCompact>
+              </TabsTrigger>
             ))}
-          </TabsListCompact>
+          </TabsList>
         </Tabs>
       </div>
       <p className="text-muted-foreground flex min-h-7 flex-wrap items-center gap-x-2 text-xs">
@@ -784,7 +788,6 @@ function AccessSection({
               {t('access.allowedUntil', { time: clock(grant) })}
             </span>
             <Button
-              size="xs"
               variant="ghost"
               disabled={update.isPending || unavailable !== null}
               onClick={() => update.mutate({ revoke: true })}

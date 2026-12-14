@@ -1,8 +1,10 @@
 import {
+  ClockCounterClockwiseIcon as History,
   ShippingContainerIcon as Container,
   FlaskIcon as Flask,
   GitBranchIcon as GitBranch,
   GearSixIcon as Settings,
+  WarningIcon as Warning,
   type Icon,
 } from '@phosphor-icons/react';
 
@@ -14,7 +16,7 @@ import type { UiTranslator } from '../../i18n';
 import type { CustomizeSection } from '../../internal/lib/project-actions';
 
 /**
- * The project-configuration sections of `/projects/[id]/config` — the
+ * The project-configuration sections of `/workspaces/[id]/config` — the
  * "Settings" tab of the Customize bar.
  *
  * These six sections used to be part of the `Workspace` and `Agent` groups of
@@ -50,7 +52,7 @@ import type { CustomizeSection } from '../../internal/lib/project-actions';
  * at the key below that replaced it.
  */
 export type ProjectSettingsSectionKey =
-  'general' | 'git' | 'sandbox' | 'review' | 'feature-flags';
+  'general' | 'danger-zone' | 'git' | 'versions' | 'sandbox' | 'review' | 'feature-flags';
 
 /**
  * **One flat list, no headings.** The sub-nav used to carry the rail's three
@@ -86,6 +88,14 @@ const STATIC_SECTIONS: readonly ProjectSettingsSection[] = [
     icon: Settings,
     gate: 'settings',
   },
+  // Leave and Delete workspace, out of General (2026-11-07, Marko): its own
+  // rail row in Workspace settings, under the same gate as General.
+  {
+    key: 'danger-zone',
+    label: 'Danger zone',
+    icon: Warning,
+    gate: 'settings',
+  },
   // Its own section since 2026-09-03 (Marko): the repository, its status,
   // the base branch, the manifest file and who can reach the repo are one
   // subject, and they were a long tail under General.
@@ -95,6 +105,16 @@ const STATIC_SECTIONS: readonly ProjectSettingsSection[] = [
     icon: GitBranch,
     description: 'The repository this workspace runs from, and who can reach it.',
     gate: 'settings',
+  },
+  // Config Volume Plan P5.1: every change to a config served from its
+  // config volume, as a version a person can read, restore or revert. The
+  // rail shows it only while the workspace's `config_volume` flag is on.
+  {
+    key: 'versions',
+    label: 'Versions',
+    icon: History,
+    description: 'Every change to the config: who made it, why, and the files it changed.',
+    gate: 'versions',
   },
   {
     key: 'sandbox',
@@ -106,7 +126,7 @@ const STATIC_SECTIONS: readonly ProjectSettingsSection[] = [
     // built a machine from it.
     description:
       'The recipe for the machine a session runs on, and the record of every time Kortix prepared one.',
-    docsHref: '/docs/work/runtime',
+    docsHref: '/docs/developers#environments',
     gate: 'sandbox',
   },
 ];
@@ -171,8 +191,3 @@ export function projectSettingsSectionHref(
 }
 
 /** The copy for one section, independent of any flag — used by pane headings. */
-export function projectSettingsSection(
-  key: ProjectSettingsSectionKey,
-): ProjectSettingsSection | undefined {
-  return ALL_PROJECT_SETTINGS_SECTIONS.find((s) => s.key === key);
-}

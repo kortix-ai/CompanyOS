@@ -4,7 +4,8 @@ import type { ReactNode } from 'react';
 import { Hint } from './hint';
 import { emojiTint } from './emoji-tint';
 import { glyphFace } from './glyph-face';
-import { glyphForeground, glyphTint } from './glyph-tint';
+import { glyphForeground, glyphStyle, glyphTint } from './glyph-tint';
+import { FULL_BLEED_BORDER, useFullBleedGlyph } from './kortix-glyphs';
 import type { Icon } from './kortix-icons';
 import { cn } from '../lib/utils';
 import { chalkColors } from '@kortix/shared';
@@ -30,11 +31,11 @@ import { type Icon as IconType } from '@phosphor-icons/react';
  * that an emoji stops being readable in an 18px square anyway.
  */
 const SIZE_MAP = {
-  xs: { box: 'size-5 rounded-sm text-xs', icon: 'size-3', emoji: 'text-xs' },
-  sm: { box: 'size-6 rounded-sm text-xs', icon: 'size-3.5', emoji: 'text-sm' },
-  md: { box: 'size-8 rounded-md text-xs', icon: 'size-4', emoji: 'text-base' },
-  lg: { box: 'size-10 rounded-md text-sm', icon: 'size-5', emoji: 'text-xl' },
-  xl: { box: 'size-14 rounded-md text-base', icon: 'size-7', emoji: 'text-3xl' },
+  xs: { box: 'size-5 rounded-md text-xs', icon: 'size-3', emoji: 'text-xs' },
+  sm: { box: 'size-6 rounded-md text-xs', icon: 'size-3.5', emoji: 'text-sm' },
+  md: { box: 'size-8 rounded-lg text-xs', icon: 'size-4', emoji: 'text-base' },
+  lg: { box: 'size-10 rounded-lg text-sm', icon: 'size-5', emoji: 'text-xl' },
+  xl: { box: 'size-14 rounded-lg text-base', icon: 'size-7', emoji: 'text-3xl' },
 } as const;
 
 export type EntityAvatarSize = keyof typeof SIZE_MAP;
@@ -102,6 +103,8 @@ export function EntityAvatar({
   const initial = (label?.trim()?.charAt(0) || '?').toUpperCase();
   const chalk = chalkColors(`${label?.trim()}` || initial);
   const resolvedGlyph = resolveGlyph(glyph);
+  // An Enterprise brand icon fills the whole tile, edge to edge.
+  const fullBleed = useFullBleedGlyph(resolvedGlyph ? glyph?.name : undefined);
 
   const tile = (
     <span
@@ -113,21 +116,22 @@ export function EntityAvatar({
       // emoji tile drops the style entirely and rebuilds itself from its own
       // tint tokens. See the class list.
       style={
-        resolvedGlyph || emoji
+        resolvedGlyph
+          ? glyphStyle(resolvedGlyph.color)
+          : emoji
           ? undefined
           : {
               backgroundColor: chalk.background,
               color: chalk.foreground,
-              borderColor: chalk.border,
             }
       }
       className={cn(
-        'inline-flex shrink-0 items-center justify-center border font-semibold',
+        'inline-flex shrink-0 items-center justify-center font-semibold',
         sizes.box,
+        fullBleed && FULL_BLEED_BORDER,
         // After `sizes.box`, so tailwind-merge resolves `sizes.emoji` over the
-        // initial's text size — and so `border-0` resolves over the base
-        // `border`, which is what stops a neutral hairline being drawn OUTSIDE
-        // the coloured inset ring.
+        // initial's text size. No tile carries a border: the initial tile is
+        // its chalk fill alone, and the tints below are fill-only too.
         //
         // `emojiTint()` is the picker's hovered-cell treatment (a pale
         // `--color-emoji-fill-*` under a 1px `--color-emoji-ring-*` inset ring)
@@ -159,7 +163,8 @@ export function EntityAvatar({
         // sized like the plain `icon` prop below, not like a text-rendered
         // emoji grapheme.
         <resolvedGlyph.GlyphComponent
-          className={cn(sizes.icon, glyphForeground(resolvedGlyph.color))}
+          weight="fill"
+          className={cn(fullBleed ? 'size-full' : sizes.icon, glyphForeground(resolvedGlyph.color))}
         />
       ) : emoji ? (
         // The tile always sits beside the name it belongs to, so the glyph is

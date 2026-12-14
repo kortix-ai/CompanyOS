@@ -1,20 +1,31 @@
+import { isTriggerCapacityChain } from '@kortix/manifest-schema';
 import { BoundedMap } from '../shared/bounded-map';
 import {
   EVENT_FORBIDDEN_KEYS,
+  LOG_TRIGGER_GLOB_RE,
+  LOG_TRIGGER_MAX_PATTERNS,
   TRIGGER_MIN_MAX_LATENESS_SECONDS,
+  TRIGGER_MIN_EXPECT_EVENT_WITHIN_SECONDS,
+  TRIGGER_MAX_EXPECT_EVENT_WITHIN_SECONDS,
   formatDurationSeconds,
   normalizeTriggerList,
+  parseTriggerReaders,
   parseChangeRequestFilter,
   parseDurationSeconds,
   parseTriggerFilter,
 } from '@kortix/manifest-schema';
+import { triggerEntryEnabled } from './events/capability-events';
+import { listenedApp } from './lib/app-event-types';
 import { isPlainObject } from '../shared/json';
-import type { GitBackedProject } from './git';
-import { MANIFEST_FILENAME, readManifest, runtimeManifest } from './manifest-io';
+import { agentRunCommand } from './agents/program';
+import { MANIFEST_FILENAME, runtimeManifest } from './manifest-io';
+import type { ConfigStoreProject } from './config-source';
+import { readAccessManifest } from './lib/config-volume-head';
 import { validateTriggerCron, validateTriggerTimezone } from './trigger-schedule';
 import {
   GIT_TRIGGER_SESSION_MODES,
   type GitTriggerEventFields,
+  type GitTriggerLogFields,
   type GitTriggerParseError,
   type GitTriggerSessionMode,
   type GitTriggerSpec,
@@ -129,7 +140,7 @@ export function parseTargetField(
   if (payload !== undefined && (!isPlainObject(payload) || JSON.stringify(payload).length > 64 * 1024)) {
     return { error: 'target.payload must be an object of at most 64 KiB' };
   }
-  if (typeof app !== 'string' || !APP_SLUG_RE.test(app.trim())) return { error: 'target.app must be the slug of an App in this project' };
+  if (typeof app !== 'string' || !APP_SLUG_RE.test(app.trim())) return { error: 'target.app must be the slug of an App in this workspace' };
   if (typeof path !== 'string' || !path.startsWith('/') || /[\r\n]/.test(path) || path.length > 2048) return { error: 'target.path must be an HTTP path starting with /' };
   if (method !== 'POST' && method !== 'GET') return { error: 'target.method must be POST or GET' };
   return { target: { app: app.trim(), path, method, ...(payload ? { payload: payload as Record<string, unknown> } : {}) } };
@@ -152,14 +163,35 @@ export function parseMaxLateness(
 }
 
 /**
+ * The silence alert (`expect_event_within`) of a trigger that hears one App:
+ * an app trigger, or an Event trigger whose event types all name that App
+ * (`app.<slug>.…`). Absent → `{}`, so a spec without it keeps its shape and
+ * schedule revision. Mirrors `@kortix/manifest-schema`: 5m to 30d.
+ */
+export function parseExpectEventWithin(
+  row: Record<string, unknown>,
+  type: GitTriggerType,
+): { expectEventWithinSeconds?: number } | { error: string } {
+  const raw = row.expect_event_within;
+  if (raw === undefined || raw === null) return {};
+  const events = Array.isArray(row.events) ? row.events.map(String) : typeof row.events === 'string' ? [row.events] : [];
+  const hearsOneApp = type === 'app' || (type === 'log' && listenedApp({ app: null, log: { types: events, source: null, subject: null } }) !== null);
+  if (!hearsOneApp) return { error: 'expect_event_within is only valid on a trigger that hears one App (events "app.<slug>.…")' };
+  const parsed = parseMonitorDuration(raw, 'expect_event_within', TRIGGER_MIN_EXPECT_EVENT_WITHIN_SECONDS);
+  if ('error' in parsed) return parsed;
+  if (parsed.seconds > TRIGGER_MAX_EXPECT_EVENT_WITHIN_SECONDS) return { error: 'expect_event_within must be at most 30d' };
+  return { expectEventWithinSeconds: parsed.seconds };
+}
+
+/**
  * A trigger's run caps (KRTX-1721): `max_runs_per_hour` and `max_runs_per_day`,
  * any type. Absent → omitted, so a spec without them keeps its shape and
  * schedule revision. Mirrors `@kortix/manifest-schema`: a whole number ≥ 1.
  */
 export function parseRunCaps(
   row: Record<string, unknown>,
-): { maxRunsPerHour?: number; maxRunsPerDay?: number } | { error: string } {
-  const caps: { maxRunsPerHour?: number; maxRunsPerDay?: number } = {};
+): { maxRunsPerHour?: number; maxRunsPerDay?: number; hardRunCaps?: boolean } | { error: string } {
+  const caps: { maxRunsPerHour?: number; maxRunsPerDay?: number; hardRunCaps?: boolean } = {};
   for (const [field, key] of [['max_runs_per_hour', 'maxRunsPerHour'], ['max_runs_per_day', 'maxRunsPerDay']] as const) {
     const raw = row[field];
     if (raw === undefined || raw === null) continue;
@@ -168,13 +200,17 @@ export function parseRunCaps(
     }
     caps[key] = raw;
   }
+  if (row.hard_run_caps !== undefined) {
+    if (typeof row.hard_run_caps !== 'boolean') return { error: 'hard_run_caps must be a boolean' };
+    caps.hardRunCaps = row.hard_run_caps;
+  }
   return caps;
 }
 
 /**
  * A trigger's `overlap` (KRTX-1721): `skip` or `allow`. Absent → omitted, and
- * the default applies (`skip` for cron, `allow` otherwise). It acts on fresh
- * session mode only (`lib/trigger-overlap.ts`).
+ * the default applies (`skip` for cron, `allow` otherwise). It acts on every
+ * session mode (`lib/trigger-overlap.ts`).
  */
 export function parseOverlap(row: Record<string, unknown>): { overlap?: 'skip' | 'allow' } | { error: string } {
   const raw = row.overlap;
@@ -210,6 +246,19 @@ function parseMonitorDuration(
  * entry. Never throws — bad entries land in `errors` with a slug + reason
  * so the UI can render them alongside the good ones.
  */
+/** Who runs code instead of a model (`agents.<name>.run`), and the agent of a trigger that names none. */
+interface ProgramAgents {
+  names: ReadonlySet<string>;
+  defaultAgent: string | null;
+}
+
+function programAgentsOf(manifest: ParsedManifest): ProgramAgents {
+  const agents = isPlainObject(manifest.raw.agents) ? (manifest.raw.agents as Record<string, unknown>) : {};
+  const names = new Set(Object.entries(agents).flatMap(([name, block]) => (agentRunCommand(block) ? [name] : [])));
+  const raw = manifest.raw.default_agent;
+  return { names, defaultAgent: typeof raw === 'string' && raw.trim() ? raw.trim() : null };
+}
+
 export function extractTriggers(manifest: ParsedManifest): LoadedTriggers {
   const filename = manifest.path || MANIFEST_FILENAME;
   // `on:` / `run:` entries read as the flat fields they mean (@kortix/manifest-schema).
@@ -230,6 +279,8 @@ export function extractTriggers(manifest: ParsedManifest): LoadedTriggers {
     };
   }
 
+  const sharedReaders = manifest.raw.trigger_session_readers === undefined ? null : parseTriggerReaders(manifest.raw.trigger_session_readers);
+  if (sharedReaders && 'error' in sharedReaders) return { specs: [], errors: [{ slug: '(top-level)', path: filename, error: sharedReaders.error }] };
   const specs: GitTriggerSpec[] = [];
   const errors: GitTriggerParseError[] = [];
   const seenSlugs = new Set<string>();
@@ -240,7 +291,7 @@ export function extractTriggers(manifest: ParsedManifest): LoadedTriggers {
     const slug = (entry as { slug?: unknown } | null)?.slug;
     const declaredIn =
       (typeof slug === 'string' ? manifest.imports?.origins.triggers[slug] : undefined) ?? filename;
-    const result = parseTriggerEntry(entry, index, declaredIn);
+    const result = parseTriggerEntry(entry, index, declaredIn, programAgentsOf(manifest));
     if (!result.ok) {
       errors.push(result.error);
       return;
@@ -254,7 +305,7 @@ export function extractTriggers(manifest: ParsedManifest): LoadedTriggers {
       return;
     }
     seenSlugs.add(result.spec.slug);
-    specs.push(result.spec);
+    specs.push({ ...result.spec, ...(sharedReaders && 'readers' in sharedReaders ? { defaultSessionReaders: sharedReaders.readers } : {}) });
   });
 
   specs.sort((a, b) => a.slug.localeCompare(b.slug));
@@ -267,14 +318,19 @@ export function extractTriggers(manifest: ParsedManifest): LoadedTriggers {
  * applies (`runtimeManifest`: a trigger with a validation error is off).
  * Returns empty arrays + a single top-level error when the manifest fails to
  * parse — never throws.
+ *
+ * The manifest comes from the project's config store (`configSourceFor`): the
+ * config volume for a workspace served from it, git otherwise. A `ProjectRow`
+ * without git auth resolves the auth only when git serves the read.
  */
 export async function loadProjectTriggers(
-  project: GitBackedProject,
+  project: ConfigStoreProject,
   opts?: { forceRefresh?: boolean },
 ): Promise<LoadedTriggers> {
   let manifest: ParsedManifest | null;
   try {
-    manifest = await readManifest(project, { forceRefresh: opts?.forceRefresh });
+    // A config volume version without a manifest throws: no trigger is declared, never the blank manifest's.
+    manifest = await readAccessManifest(project, { forceRefresh: opts?.forceRefresh });
   } catch (err) {
     // The manifest failed to parse before we learned which candidate file it
     // actually was (.yaml/.yml) — fall back to the project's configured
@@ -307,7 +363,7 @@ const lastForcedTriggerRefreshAt = new BoundedMap<string, number>(5_000);
  * replica commits it. Refresh once before returning a definitive miss.
  */
 export async function findProjectTriggerBySlug(
-  project: GitBackedProject,
+  project: ConfigStoreProject,
   slug: string,
 ): Promise<GitTriggerSpec | null> {
   const cached = await loadProjectTriggers(project);
@@ -337,10 +393,13 @@ export function triggerSpecToFlatEntry(spec: GitTriggerSpec): Record<string, unk
     type: spec.type,
     agent: spec.agent,
   };
+  if (spec.sessionReaders) entry.session_readers = spec.sessionReaders;
   // Only emit model when set so manifests on the "Default" path stay byte-stable.
   if (spec.model) entry.model = spec.model;
+  if (spec.capacityFallbackModels) entry.capacity_fallback_models = spec.capacityFallbackModels;
   entry.enabled = spec.enabled;
   // Only when set, like model: an uncapped manifest stays byte-stable.
+  if (spec.hardRunCaps) entry.hard_run_caps = true;
   if (spec.maxRunsPerHour) entry.max_runs_per_hour = spec.maxRunsPerHour;
   if (spec.maxRunsPerDay) entry.max_runs_per_day = spec.maxRunsPerDay;
   if (spec.overlap) entry.overlap = spec.overlap;
@@ -387,11 +446,18 @@ export function triggerSpecToFlatEntry(spec: GitTriggerSpec): Record<string, unk
     if (Object.keys(spec.event.config).length > 0) entry.config = spec.event.config;
   } else if (spec.type === 'app' && spec.app) {
     entry.app = spec.app;
+  } else if (spec.type === 'log' && spec.log) {
+    entry.events = spec.log.types;
+    if (spec.log.source) entry.event_source = spec.log.source;
+    if (spec.log.subject) entry.event_subject = spec.log.subject;
   } else if (spec.secretEnv) {
     entry.secret_env = spec.secretEnv;
   }
+  // An app trigger's silence alert; written outside the type branch so an edit of any type that holds it keeps it.
+  if (spec.expectEventWithinSeconds) entry.expect_event_within = formatDurationSeconds(spec.expectEventWithinSeconds);
   if (spec.target) entry.target = spec.target;
   if (spec.promptTemplate) entry.prompt = spec.promptTemplate;
+  if (spec.runPayload) entry.payload = spec.runPayload;
   return entry;
 }
 
@@ -416,6 +482,13 @@ export function triggerSpecToOnRunEntry(spec: GitTriggerSpec): Record<string, un
       ...(spec.event.source ? { source: spec.event.source } : {}),
       ...(Object.keys(spec.event.config).length > 0 ? { config: spec.event.config } : {}),
     };
+  } else if (spec.type === 'log' && spec.log) {
+    // Any workspace event: one type or glob, or a list; source and subject narrow it.
+    on = {
+      event: spec.log.types.length === 1 ? spec.log.types[0] : spec.log.types,
+      ...(spec.log.source ? { source: spec.log.source } : {}),
+      ...(spec.log.subject ? { subject: spec.log.subject } : {}),
+    };
   } else {
     const name = typeof filter['event.name'] === 'string' ? (filter['event.name'] as string) : '*';
     delete filter['event.name'];
@@ -431,23 +504,29 @@ export function triggerSpecToOnRunEntry(spec: GitTriggerSpec): Record<string, un
       }
     : {
         ...(spec.agent !== 'default' ? { agent: spec.agent } : {}),
-        prompt: spec.promptTemplate,
+        // An omitted prompt (a program agent's payload input) stays omitted.
+        ...(spec.promptTemplate ? { prompt: spec.promptTemplate } : {}),
+        ...(spec.runPayload ? { payload: spec.runPayload } : {}),
         ...(spec.sessionMode !== 'fresh' && !keyedByKey ? { session: spec.sessionMode } : {}),
         ...(spec.sessionMode === 'pinned' && spec.pinnedSessionId ? { session_id: spec.pinnedSessionId } : {}),
         ...(keyedByKey ? { session_key: spec.sessionKey } : {}),
         ...(spec.model ? { model: spec.model } : {}),
+        ...(spec.capacityFallbackModels ? { capacity_fallback_models: spec.capacityFallbackModels } : {}),
       };
   return {
     slug: spec.slug,
+    ...(spec.sessionReaders ? { session_readers: spec.sessionReaders } : {}),
     ...(spec.name !== spec.slug ? { name: spec.name } : {}),
     on,
     run,
     ...(spec.enabled ? {} : { enabled: false }),
     ...(Object.keys(filter).length > 0 ? { filter } : {}),
+    ...(spec.hardRunCaps ? { hard_run_caps: true } : {}),
     ...(spec.maxRunsPerHour ? { max_runs_per_hour: spec.maxRunsPerHour } : {}),
     ...(spec.maxRunsPerDay ? { max_runs_per_day: spec.maxRunsPerDay } : {}),
     ...(spec.overlap ? { overlap: spec.overlap } : {}),
     ...(spec.maxLatenessSeconds ? { max_lateness: formatDurationSeconds(spec.maxLatenessSeconds) } : {}),
+    ...(spec.expectEventWithinSeconds ? { expect_event_within: formatDurationSeconds(spec.expectEventWithinSeconds) } : {}),
   };
 }
 
@@ -460,10 +539,31 @@ interface ParseErr {
   error: GitTriggerParseError;
 }
 
+/** `type: log`: the type globs and the optional source and subject globs (`on: { event, source, subject }`). */
+export function parseLogFields(row: Record<string, unknown>): GitTriggerLogFields | { error: string } {
+  const raw = Array.isArray(row.events) ? row.events : typeof row.events === 'string' ? [row.events] : [];
+  const types = raw.map((value) => (typeof value === 'string' ? value.trim() : '')).filter(Boolean);
+  if (types.length === 0) return { error: 'an event-log trigger must name an event type in `on.event`, e.g. "email.message.received"' };
+  if (types.length > LOG_TRIGGER_MAX_PATTERNS) return { error: `an event-log trigger lists at most ${LOG_TRIGGER_MAX_PATTERNS} event types` };
+  const bad = types.find((type) => !LOG_TRIGGER_GLOB_RE.test(type));
+  if (bad) return { error: `"${bad}" is not an event type or glob (letters, digits, \`.\`, \`_\`, \`-\`, \`*\`)` };
+  const glob = (value: unknown, label: string): string | null | { error: string } => {
+    if (value === undefined || value === null || value === '') return null;
+    if (typeof value !== 'string' || !LOG_TRIGGER_GLOB_RE.test(value.trim())) return { error: `on.${label} must be a ${label} or a glob` };
+    return value.trim();
+  };
+  const source = glob(row.event_source, 'source');
+  if (source && typeof source === 'object') return source;
+  const subject = glob(row.event_subject, 'subject');
+  if (subject && typeof subject === 'object') return subject;
+  return { types, source: source as string | null, subject: subject as string | null };
+}
+
 function parseTriggerEntry(
   entry: unknown,
   index: number,
   filename: string = MANIFEST_FILENAME,
+  programAgents: ProgramAgents = { names: new Set(), defaultAgent: null },
 ): ParseOk | ParseErr {
   const err = (slug: string, message: string): ParseErr =>
     makeTriggerError(slug, message, filename);
@@ -489,16 +589,21 @@ function parseTriggerEntry(
     typeRaw !== 'webhook' &&
     typeRaw !== 'event' &&
     typeRaw !== 'app' &&
-    typeRaw !== 'change_request'
+    typeRaw !== 'change_request' &&
+    typeRaw !== 'log'
   ) {
     return err(
       slug,
-      `type must be "cron", "webhook", "event", "app", or "change_request" (got "${typeRaw || 'unset'}")`,
+      `type must be "cron", "webhook", "event", "app", "change_request", or "log" (got "${typeRaw || 'unset'}")`,
     );
   }
   const type = typeRaw as GitTriggerType;
   const lateness = parseMaxLateness(row, type);
   if ('error' in lateness) return err(slug, lateness.error);
+  const silence = parseExpectEventWithin(row, type);
+  if ('error' in silence) return err(slug, silence.error);
+  const readers = row.session_readers === undefined ? null : parseTriggerReaders(row.session_readers);
+  if (readers && 'error' in readers) return err(slug, readers.error);
   const caps = parseRunCaps(row);
   if ('error' in caps) return err(slug, caps.error);
   const overlap = parseOverlap(row);
@@ -522,8 +627,18 @@ function parseTriggerEntry(
         : '';
   const parsedTarget = parseTargetField(row, type);
   if ('error' in parsedTarget) return err(slug, parsedTarget.error);
-  // An App target receives the payload, not a prompt.
-  if (!prompt.trim() && !parsedTarget.target) {
+  // An agent run's `payload`: static input merged under each fire's payload.
+  let runPayload: Record<string, unknown> | undefined;
+  if (row.payload !== undefined && row.payload !== null && !parsedTarget.target) {
+    if (!isPlainObject(row.payload) || JSON.stringify(row.payload).length > 64 * 1024) {
+      return err(slug, 'payload must be an object of at most 64 KiB');
+    }
+    runPayload = row.payload as Record<string, unknown>;
+  }
+  // An App target receives the payload, not a prompt; so does a program agent (its input is the payload).
+  const namedAgent = typeof row.agent === 'string' && row.agent.trim() ? row.agent.trim() : typeof row.agent_name === 'string' && row.agent_name.trim() ? row.agent_name.trim() : 'default';
+  const runsProgram = programAgents.names.has(namedAgent === 'default' ? (programAgents.defaultAgent ?? '') : namedAgent);
+  if (!prompt.trim() && !parsedTarget.target && !runsProgram) {
     return err(slug, 'prompt is required and may not be empty');
   }
 
@@ -535,7 +650,10 @@ function parseTriggerEntry(
         ? row.agent_name.trim()
         : 'default';
   const model = typeof row.model === 'string' && row.model.trim() ? row.model.trim() : null;
-  const enabled = coerceBool(row.enabled, true);
+  const capacityFallbackModels = row.capacity_fallback_models;
+  if (capacityFallbackModels !== undefined && !isTriggerCapacityChain(model, capacityFallbackModels)) return err(slug, 'capacity_fallback_models requires explicit Claude model and Sonnet/Sol or Sol chain');
+  // The merge gate reads `enabled` by the same rule (`triggerEntryEnabled`).
+  const enabled = triggerEntryEnabled(row.enabled);
 
   const sessionModeRaw =
     typeof row.session_mode === 'string'
@@ -610,8 +728,12 @@ function parseTriggerEntry(
     name,
     agent,
     model,
+    ...(capacityFallbackModels ? { capacityFallbackModels: [...capacityFallbackModels] } : {}),
+    ...(runsProgram ? { runsProgram: true as const } : {}),
     enabled,
     promptTemplate: prompt,
+    ...(readers && 'readers' in readers ? { sessionReaders: readers.readers } : {}),
+    ...(runPayload ? { runPayload } : {}),
     ...parsedTarget,
     sessionMode,
     pinnedSessionId,
@@ -649,6 +771,26 @@ function parseTriggerEntry(
         timezone: 'UTC',
         secretEnv: null,
         app: parsed.app,
+        ...silence,
+      },
+    };
+  }
+
+  if (type === 'log') {
+    const log = parseLogFields(row);
+    if ('error' in log) return err(slug, log.error);
+    return {
+      ok: true,
+      spec: {
+        ...base,
+        type: 'log',
+        cron: null,
+        runAt: null,
+        timezone: 'UTC',
+        secretEnv: null,
+        log,
+        // An Event trigger on one App's events keeps the App's silence alert.
+        ...silence,
       },
     };
   }
@@ -766,17 +908,6 @@ function parseTriggerEntry(
       secretEnv,
     },
   };
-}
-
-function coerceBool(value: unknown, fallback: boolean): boolean {
-  if (typeof value === 'boolean') return value;
-  if (typeof value === 'number') return value !== 0;
-  if (typeof value === 'string') {
-    const v = value.trim().toLowerCase();
-    if (v === 'true' || v === '1' || v === 'yes' || v === 'on') return true;
-    if (v === 'false' || v === '0' || v === 'no' || v === 'off') return false;
-  }
-  return fallback;
 }
 
 function makeTriggerError(

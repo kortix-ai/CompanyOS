@@ -101,16 +101,29 @@ mock.module('../../shared/pg-broadcast', () => ({
     }),
 }));
 
+const realAccessRecheck = await import('../../shared/stream-access-recheck');
+let revokeStream: () => void = () => {};
+let accessStops = 0;
+mock.module('../../shared/stream-access-recheck', () => ({
+  ...realAccessRecheck,
+  recheckStreamAccess: (_check: () => Promise<boolean>, onRevoked: () => void) => {
+    revokeStream = onRevoked;
+    return () => { accessStops += 1; };
+  },
+}));
+
 let presenceRenewals: Array<{ userId: string; sessionId: string; tabId: string; extendDeadline: boolean }> = [];
 let presenceExpiries: Array<{ userId: string; sessionId: string; tabId: string; wroteUntil: Date }> = [];
 const LEASE_WRITTEN_UNTIL = new Date('2026-10-09T12:01:30.000Z');
 /** What a renewal stored: the lease's new expiry, or null when the tab has no lease. */
 let renewResult: Date | null = LEASE_WRITTEN_UNTIL;
+let pendingRenewal: Promise<Date | null> | null = null;
+let reconcilerReleases = 0;
 mock.module('../lib/session-presence', () => ({
   PRESENCE_RENEW_MS: 30_000,
   renewSessionPresence: async (userId: string, sessionId: string, tabId: string, opts: { extendDeadline: boolean }) => {
     presenceRenewals.push({ userId, sessionId, tabId, extendDeadline: opts.extendDeadline });
-    return renewResult;
+    return pendingRenewal ?? renewResult;
   },
   expireSessionPresence: async (userId: string, sessionId: string, tabId: string, wroteUntil: Date) => {
     presenceExpiries.push({ userId, sessionId, tabId, wroteUntil });
@@ -151,7 +164,7 @@ mock.module('../lib/session-runtime-projection', () => ({
   readRuntimeLeg: async () => ({ known: false, reason: 'no_projection' }),
 }));
 
-const { runtimeStreamTimings } = await import('./session-stream');
+const { runtimeStreamTimings } = await import('../lib/session-event-stream');
 const controlEvents = await import('../lib/session-control-events');
 const { publishControlEvent, CONTROL_EPOCH, __resetControlEventsForTests } = controlEvents;
 
@@ -174,7 +187,7 @@ mock.module('../lib/session-control-reconciler', () => ({
     noteRuntimeReachability: (reachable: boolean, reason: string | null) => {
       reachability.push({ reachable, reason });
     },
-    release: () => {},
+    release: () => { reconcilerReleases += 1; },
     };
   },
   publishRuntimeStateFrame: () => null,
@@ -287,6 +300,9 @@ beforeEach(() => {
   presenceRenewals = [];
   presenceExpiries = [];
   renewResult = LEASE_WRITTEN_UNTIL;
+  pendingRenewal = null;
+  reconcilerReleases = 0;
+  accessStops = 0;
   mayStartSession = true;
   healthReads = 0;
   nextHealth = () => ({
@@ -408,7 +424,7 @@ describe('box down — the stream still serves', () => {
     const frames = await readFrames(response, 3);
 
     const status = frames.find((frame) => frame.event === 'kortix.runtime.status');
-    expect(status?.data).toMatchObject({ state: 'down', reason: 'no_sandbox' });
+    expect(status?.data).toMatchObject({ state: 'down', reason: 'no_sandbox', parked: true });
 
     const queue = frames.find((frame) => frame.event === 'kortix.control.queue');
     expect(queue?.data).toMatchObject({ channel: 'control', cseq: 1 });
@@ -422,7 +438,7 @@ describe('box down — the stream still serves', () => {
     const frames = await readFrames(response, 2);
     expect(
       frames.find((frame) => frame.event === 'kortix.runtime.status')?.data,
-    ).toMatchObject({ state: 'down', reason: 'sandbox_stopped' });
+    ).toMatchObject({ state: 'down', reason: 'sandbox_stopped', parked: true });
     expect(attachCalls).toHaveLength(0);
   });
 
@@ -465,7 +481,7 @@ describe('box down — the stream still serves', () => {
     expect(response.status).toBe(200);
     expect(
       frames.find((frame) => frame.event === 'kortix.runtime.status')?.data,
-    ).toMatchObject({ state: 'down', reason: 'daemon_503' });
+    ).toMatchObject({ state: 'down', reason: 'daemon_503', parked: false });
   });
 
   test('a control-plane read failure degrades to a reason, not to a dead stream', async () => {
@@ -474,7 +490,7 @@ describe('box down — the stream still serves', () => {
     const frames = await readFrames(response, 2);
     expect(
       frames.find((frame) => frame.event === 'kortix.runtime.status')?.data,
-    ).toMatchObject({ state: 'down', reason: 'control_plane_unavailable' });
+    ).toMatchObject({ state: 'down', reason: 'control_plane_unavailable', parked: false });
   });
 });
 
@@ -500,7 +516,7 @@ describe('runtime channel: forwarded verbatim, never renumbered', () => {
     expect(status!.data.seq).toBe(2016);
     expect(status!.data.channel).toBe('runtime');
     expect(status!.data.epoch).toBe('bmtaokkdb0piayh');
-    // `payload` is OpenCode's `properties` verbatim — an existing reducer must
+    // `payload` is the runtime event's `properties` verbatim — an existing reducer must
     // keep working without a translation layer.
     expect(status!.data.payload).toEqual({ sessionID: 'ses_abc', status: { type: 'busy' } });
     // No control cursor leaked onto a runtime frame.
@@ -789,6 +805,19 @@ describe('R5.1: a production-grade stream', () => {
   });
 });
 
+describe('a client that never reads is cut, not buffered forever', () => {
+  test('past the max backlog the stream errors with slow consumer', async () => {
+    const filler = 'x'.repeat(1_000_000);
+    reconcilerSnapshot = Array.from({ length: 10 }, (_, i) =>
+      publishControlEvent(SESSION_ID, 'kortix.control.queue', { prompts: [], filler, i }),
+    );
+    const response = await openStream('?channels=control');
+    const reader = response.body!.getReader();
+    await Bun.sleep(100);
+    await expect(reader.read()).rejects.toThrow('slow consumer');
+  });
+});
+
 describe('R5.2: a runtime turn end reaches the reconciler at once', () => {
   test('a LIVE kortix.turn frame is reported; a replayed one is not', async () => {
     daemonAttach = async () => ({
@@ -799,7 +828,7 @@ describe('R5.2: a runtime turn end reaches the reconciler at once', () => {
           // The daemon had already sequenced 5 frames when this stream attached.
           'event: kortix.hello\ndata: {"type":"kortix.hello","epoch":"ep-turn","head_seq":5,"first_seq":1,"since":3,"at":1}\n\n',
           // Replay: an old turn end. It must not end a newer turn.
-          'event: kortix.turn\nid: 4\ndata: {"seq":4,"type":"kortix.turn","at":2,"payload":{"opencode_session_id":"ses_root","verdict":"idle"},"session":"ses_root"}\n\n',
+          'event: kortix.turn\nid: 4\ndata: {"seq":4,"type":"kortix.turn","at":2,"payload":{"runtime_session_id":"ses_root","verdict":"idle"},"session":"ses_root"}\n\n',
           // Live: pi names `runtime_session_id`.
           'event: kortix.turn\nid: 6\ndata: {"seq":6,"type":"kortix.turn","at":3,"payload":{"runtime_session_id":"ses_root","verdict":"idle"},"session":"ses_root"}\n\n',
         ],
@@ -881,11 +910,9 @@ describe('R5.3: a visible tab keeps its presence through the stream, not a 30 s 
     expect(presenceExpiries).toEqual([]);
   });
 
-  const FLAG_ON = { experimental: { notification_center: true } };
-
   // KRTX-1742: a closed tab's lease held back the phone and Web Push for up to 90 s.
   test('the stream ending expires that tab lease at once; an open stream expires nothing', async () => {
-    loadedProject = { ...loadedProject!, row: { ...loadedProject!.row, metadata: FLAG_ON }, actor: { credential: { kind: 'jwt' } } } as never;
+    loadedProject = { ...loadedProject!, actor: { credential: { kind: 'jwt' } } } as never;
     sandboxRow = { externalId: 'box-1', status: 'stopped' };
     const response = await openStream(`?tab_id=${TAB}`);
     const reader = response.body!.getReader();
@@ -902,7 +929,7 @@ describe('R5.3: a visible tab keeps its presence through the stream, not a 30 s 
   // KRTX-1742 review: a stream that never wrote the lease expired the one a
   // newer stream of the same tab had just renewed.
   test('a stream that renewed no lease expires nothing when it ends', async () => {
-    loadedProject = { ...loadedProject!, row: { ...loadedProject!.row, metadata: FLAG_ON }, actor: { credential: { kind: 'jwt' } } } as never;
+    loadedProject = { ...loadedProject!, actor: { credential: { kind: 'jwt' } } } as never;
     sandboxRow = { externalId: 'box-1', status: 'stopped' };
     renewResult = null;
     const response = await openStream(`?tab_id=${TAB}`);
@@ -915,20 +942,18 @@ describe('R5.3: a visible tab keeps its presence through the stream, not a 30 s 
     expect(presenceExpiries).toEqual([]);
   });
 
-  // The notification_center flag off (the default): the lease lives to its
-  // expiry after the stream ends, as before KRTX-1742.
-  test('with the notification_center flag off, the stream ending expires nothing', async () => {
-    for (const metadata of [{}, { experimental: { notification_center: false } }]) {
-      loadedProject = { ...loadedProject!, row: { ...loadedProject!.row, metadata }, actor: { credential: { kind: 'jwt' } } } as never;
-      sandboxRow = { externalId: 'box-1', status: 'stopped' };
-      const response = await openStream(`?tab_id=${TAB}`);
-      const reader = response.body!.getReader();
-      await reader.read();
-      await reader.cancel();
-    }
-    await Bun.sleep(50);
-    expect(presenceRenewals).toHaveLength(2);
-    expect(presenceExpiries).toEqual([]);
+  // The flag graduated on 2026-11-06: a stored override changes nothing.
+  test('with a stored notification_center: false override, the stream ending still expires the tab lease', async () => {
+    const metadata = { experimental: { notification_center: false } };
+    loadedProject = { ...loadedProject!, row: { ...loadedProject!.row, metadata }, actor: { credential: { kind: 'jwt' } } } as never;
+    sandboxRow = { externalId: 'box-1', status: 'stopped' };
+    const response = await openStream(`?tab_id=${TAB}`);
+    const reader = response.body!.getReader();
+    await reader.read();
+    await reader.cancel();
+    for (let i = 0; i < 20 && presenceExpiries.length === 0; i++) await Bun.sleep(5);
+    expect(presenceRenewals).toHaveLength(1);
+    expect(presenceExpiries).toEqual([{ userId: USER_ID, sessionId: SESSION_ID, tabId: TAB, wroteUntil: LEASE_WRITTEN_UNTIL }]);
   });
 });
 
@@ -1039,3 +1064,39 @@ describe('P4.4: schema=v2', () => {
   });
 });
 
+
+
+describe('writer lifetime characterization', () => {
+  test('overflow then cancellation releases the reconciler once and ignores later publications', async () => {
+    const response = await openStream('?channels=control');
+    const reader = response.body!.getReader();
+    await reader.read();
+    await Promise.resolve();
+    const filler = 'x'.repeat(1_000_000);
+    for (let i = 0; i < 10; i++) {
+      publishControlEvent(SESSION_ID, 'kortix.control.queue', { prompts: [], filler, i });
+    }
+    await expect(reader.read()).rejects.toThrow('slow consumer');
+    await reader.cancel().catch(() => {});
+    revokeStream();
+    publishControlEvent(SESSION_ID, 'kortix.control.queue', { prompts: [] });
+    expect(reconcilerReleases).toBe(1);
+    expect(accessStops).toBe(1);
+  });
+
+  test('a renewal completing after cancellation retains the existing no-expiry behavior', async () => {
+    if (loadedProject) Object.assign(loadedProject, { actor: { credential: { kind: 'jwt' } } });
+    let finish: (value: Date) => void = () => {};
+    pendingRenewal = new Promise((resolve) => { finish = resolve; });
+    const response = await openStream('?channels=control&tab_id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    const reader = response.body!.getReader();
+    await reader.read();
+    expect(presenceRenewals).toHaveLength(1);
+    await reader.cancel();
+    finish(LEASE_WRITTEN_UNTIL);
+    await pendingRenewal;
+    await Promise.resolve();
+    expect(presenceExpiries).toEqual([]);
+    expect(reconcilerReleases).toBe(1);
+  });
+});

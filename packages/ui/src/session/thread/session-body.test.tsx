@@ -37,7 +37,7 @@ describe('SessionBodyRow', () => {
         <span>thread</span>
       </SessionBodyRow>,
     );
-    expect(markup).toContain('class="flex min-h-0 flex-1 overflow-hidden"');
+    expect(markup).toContain('class="@container/session-body flex min-h-0 flex-1 overflow-hidden"');
     expect(markup).toContain('class="relative flex min-w-0 flex-1 flex-col"');
     expect(markup).toContain('<span>thread</span>');
   });
@@ -73,8 +73,9 @@ describe('the transcript column has ONE definition', () => {
     // edge. Equal gutters on both sides keep it on the row's exact center.
     // A compact thread (a side column) tightens the conversation only: its gutters
     // match the composer's px-4, so messages line up with the input card's edges.
+    // A phone (below md) takes the composer's px-4 too.
     expect(SESSION_TRANSCRIPT_CLASS).toBe(
-      'mx-auto w-full max-w-3xl min-w-0 px-7 pt-6 group-data-[density=compact]/thread:px-4 group-data-[density=compact]/thread:pt-4',
+      'mx-auto w-full max-w-3xl min-w-0 px-4 pt-6 md:px-7 group-data-[density=compact]/thread:px-4 md:group-data-[density=compact]/thread:px-4 group-data-[density=compact]/thread:pt-4',
     );
     expect(COMPOSER_SHELL_CLASS).toBe('relative z-10 mx-auto w-full max-w-210 shrink-0 px-4');
   });
@@ -120,6 +121,7 @@ describe('the composer behind the overlay does not steal focus from the shell', 
   test('SessionChat defers composer autofocus while the shell is on top', () => {
     // `useComposerFocus` reads visibility from `offsetParent`, which does not
     // notice an opaque layer on top, so the host passes `deferComposerFocus`.
-    expect(chatSource).toContain('autoFocus={deferComposerFocus ? false : undefined}');
+    // A host may also turn autofocus off (`composerAutoFocus`); deferring always wins.
+    expect(chatSource).toMatch(/autoFocus=\{deferComposerFocus(?: \|\| !?\w+)? \? false : undefined\}/);
   });
 });

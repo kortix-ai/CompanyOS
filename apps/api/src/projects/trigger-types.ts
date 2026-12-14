@@ -1,4 +1,4 @@
-import type { ResolvedManifest, TriggerFilter } from '@kortix/manifest-schema';
+import type { TriggerReaders, ResolvedManifest, TriggerFilter } from '@kortix/manifest-schema';
 
 /**
  * The source of a trigger (a kortix.yaml trigger or a loop). `change_request` fires
@@ -6,7 +6,20 @@ import type { ResolvedManifest, TriggerFilter } from '@kortix/manifest-schema';
  * trigger (`filter.base` names the branch) and a runtime trigger
  * (`lib/runtime-triggers.ts`) can both have it.
  */
-export type GitTriggerType = 'cron' | 'webhook' | 'event' | 'app' | 'change_request';
+export type GitTriggerType = 'cron' | 'webhook' | 'event' | 'app' | 'change_request' | 'log';
+
+/**
+ * For type=log only (`on: { event }`): which events of the
+ * workspace event log fire it. Each field is a glob, `*` matching any characters.
+ */
+export interface GitTriggerLogFields {
+  /** Event type globs; any one matches. */
+  types: string[];
+  /** Source glob, or null for any source. */
+  source: string | null;
+  /** Subject glob, or null for any subject. */
+  subject: string | null;
+}
 
 
 /** For type=event only — which app event on which connector fires the trigger. */
@@ -24,6 +37,10 @@ export interface GitTriggerEventFields {
 }
 
 export interface GitTriggerSpec {
+  /** Explicit per-trigger override. Absent: inherit the shared default. */
+  sessionReaders?: TriggerReaders;
+  /** Resolved shared default; never serialized as an explicit override. */
+  defaultSessionReaders?: TriggerReaders;
   /** URL-safe slug — unique per project. */
   slug: string;
   /**
@@ -43,10 +60,23 @@ export interface GitTriggerSpec {
    * run. Catalog-availability is validated at the route layer, not here.
    */
   model: string | null;
+  /** Explicit exhaustion-only fallback chain; never a generic retry policy. */
+  capacityFallbackModels?: string[];
+  /** The agent runs a program (`agents.<name>.run`), so with `program_agents` on its fire needs no model (agents/program.ts). */
+  runsProgram?: true;
   /** When false, the scheduler / webhook receiver skip this entry. */
   enabled: boolean;
-  /** Mustache-style prompt template — the body sent to the agent on each fire. */
+  /**
+   * Mustache-style prompt template — the body sent to the agent on each fire.
+   * Empty for a program agent's trigger that omits `prompt`: the input is then
+   * the payload itself, as JSON (lib/trigger-payload.ts `renderTriggerInput`).
+   */
   promptTemplate: string;
+  /**
+   * An agent run's static `run.payload`: merged under each fire's payload, so
+   * the prompt template and a program agent's stdin carry it. Omitted when unset.
+   */
+  runPayload?: Record<string, unknown>;
   /** For type=cron only. 6-field croner expression. Null for one-off (`runAt`) schedules. */
   cron: string | null;
   /**
@@ -64,16 +94,25 @@ export interface GitTriggerSpec {
    */
   maxLatenessSeconds?: number;
   /**
+   * For type=app only (`expect_event_within`): the silence alert. No event for
+   * this many seconds tells the trigger's watchers once; the next event
+   * clears it (lib/app-trigger-silence.ts). Omitted when unset.
+   */
+  expectEventWithinSeconds?: number;
+  /**
    * Any trigger type (`max_runs_per_hour`, KRTX-1721): runs started in any 60
    * minutes. A fire past it is recorded as a throttled, skipped run. Omitted
    * when unset: the platform default (60) applies.
    */
   maxRunsPerHour?: number;
+  /** Include manual fires in atomically reserved run caps. */
+  hardRunCaps?: boolean;
   /** Any trigger type (`max_runs_per_day`): runs started in a UTC day. Omitted when unset: no daily cap. */
   maxRunsPerDay?: number;
   /**
-   * `overlap` (KRTX-1721), fresh session mode only: `skip` holds a fire while
-   * the trigger's previous run is still active (`lib/trigger-overlap.ts`).
+   * `overlap` (KRTX-1721): `skip` holds a fire while the trigger's previous run
+   * is still active, or (reuse, pinned, keyed) while its previous prompt still
+   * waits in that session's queue (`lib/trigger-overlap.ts`).
    * Omitted when unset: `skip` for a cron trigger, `allow` for the others.
    */
   overlap?: 'skip' | 'allow';
@@ -86,6 +125,8 @@ export interface GitTriggerSpec {
   event?: GitTriggerEventFields | null;
   /** For type=app only: the slug of the App whose emitted events fire this trigger. Absent for every other type. */
   app?: string | null;
+  /** For type=log only: the events of the workspace event log that fire it. Absent for every other type. */
+  log?: GitTriggerLogFields | null;
   /**
    * For type=change_request only: which merges fire it. `crId` = one change
    * request, `base` = any request merged into that branch. Both null: every
@@ -109,7 +150,7 @@ export interface GitTriggerSpec {
    * - `'fresh'` (default): every fire mints a brand-new session (new sandbox +
    *   new ephemeral branch) — the historical behavior.
    * - `'reuse'`: re-prompt the most recent session this trigger created
-   *   (resuming its sandbox + opencode root) so ONE long-lived session
+   *   (resuming its sandbox + runtime root) so ONE long-lived session
    *   accumulates context across fires. If no reusable session exists yet (or
    *   the last one is dead/failed), a fresh one is created and becomes the
    *   canonical session going forward. Primarily meant for recurring cron
@@ -159,6 +200,8 @@ export interface GitTriggerSpec {
    * its old name: stored rows carry it in `schedule_spec`.
    */
   reminder?: SessionReminderFields | null;
+  /** A runtime handler an agent built: the session that created it. */
+  createdBySession?: string | null;
 }
 
 export interface SessionReminderFields {
@@ -228,7 +271,52 @@ export interface ParsedManifest {
    * first write saves that shape (`manifestWrites`): the manifest, and the
    * prompt files from `overlay`.
    */
-  legacy?: { from: 1 | 2; overlay: Record<string, string>; dropped: string[]; deletes: string[]; error?: string };
+  legacy?: { from: 1 | 2; overlay: Record<string, string>; dropped: string[]; deletes: string[]; opencodeDir?: string; error?: string };
+  /**
+   * Set when the file on the default branch is not YAML: this manifest is the
+   * last commit's file that is, which the project runs until the file is
+   * fixed. A write refuses it (`manifestWrites`): an edit of this text would
+   * revert every change since `commit`.
+   */
+  fallback?: ManifestFallback;
+  /**
+   * Set when an agent session read this manifest through its open held
+   * config change (Config Volume Plan P4.4, `projects/held-changes.ts`): the
+   * held files laid over the head `commit`. The save joins that held change.
+   */
+  held?: HeldRead;
+  /**
+   * Set when the write saves each agent in its own file (flag `path_access`
+   * on, config volume; `loadManifestForEdit`): an agent the edit adds goes to
+   * `agents/<name>.yaml`, a removed agent's emptied file is removed
+   * (`manifestWrites`, projects/agent-files.ts), and a prompt is written inline.
+   */
+  agentFiles?: boolean;
+}
+
+/**
+ * The held copy a write was built on (P4.4): change request `crId`, and the
+ * sha256 of each held file the read used (null for a held remove). The hold
+ * replaces those files only while they still hold these bytes.
+ */
+export interface HeldRead {
+  crId: string;
+  files: Record<string, string | null>;
+  /** The change request's number and revision, for a read that names the suggestion (the agent page, A7.7). */
+  number?: number;
+  revision?: number;
+}
+
+/** Where a last-good manifest came from, and why (`ParsedManifest.fallback`). */
+export interface ManifestFallback {
+  /** The syntax error of the file on the default branch. */
+  error: string;
+  line?: number;
+  column?: number;
+  /** The default-branch commit whose file is not YAML. */
+  brokenCommit: string;
+  /** The commit this manifest was read at. */
+  commit: string;
 }
 
 /** Result of `loadProjectTriggers` — same shape callers got pre-refactor. */

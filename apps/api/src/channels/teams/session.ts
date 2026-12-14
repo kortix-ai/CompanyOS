@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm';
-import { chatEventDedup, chatThreads, projectSessions, projects } from '@kortix/db';
+import { chatEventDedup, chatThreads, projectSessions } from '@kortix/db';
 import { db } from '../../shared/db';
 import { config } from '../../config';
 import {
@@ -56,6 +56,7 @@ import {
 } from './types';
 import { describeTeamsConversation, isPersonalChat, stripTeamsMentions, teamsMessageText } from './util';
 import { ensureTeamsThreadParticipant, normalizeConversationPolicy, rememberTeamsThreadOwner } from './participants';
+import { projectsView } from '../../workspaces/rows';
 
 const defaultTeamsSessionLifecycle = {
   deliverFollowUp: deliverThroughQueue,
@@ -149,6 +150,11 @@ function conversationThread(tenantId: string, conversationId: string): ChatThrea
   return { platform: 'teams', workspaceId: tenantId, threadId: conversationId };
 }
 
+/** As `slackSenderTrust`: a linked member with TEAMS_REQUIRE_USER_IDENTITY, else untrusted. */
+export function teamsSenderTrust(): 'principal' | 'untrusted' {
+  return config.TEAMS_REQUIRE_USER_IDENTITY ? 'principal' : 'untrusted';
+}
+
 export async function deliverTeamsFollowUpToSession(input: {
   sessionId: string;
   text: string;
@@ -160,6 +166,7 @@ export async function deliverTeamsFollowUpToSession(input: {
 }) {
   return teamsSessionLifecycle.deliverFollowUp({
     source: 'teams',
+    senderTrust: teamsSenderTrust(),
     idempotencyKey: input.idempotencyKey,
     sessionId: input.sessionId,
     text: input.text,
@@ -176,7 +183,7 @@ function projectDefaultAgentOf(metadata: unknown): string | null {
 
 /** The model this session is pinned to, as `createProjectSession` recorded it. */
 function sessionModelOf(metadata: Record<string, unknown> | null | undefined): string | null {
-  const value = metadata?.opencode_model;
+  const value = metadata?.model;
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
@@ -296,11 +303,15 @@ export interface TeamsFollowUp {
   userId: string;
   /** The message reports an already-authorized decision: see createOrJoinTeamsConversationSession. */
   authorizedResume?: boolean;
+  /** Runs once the join policy admits the sender: the message becomes an event then, never on a refusal. */
+  onAdmitted?: (userId: string, projectId: string) => Promise<unknown>;
 }
 
 async function deliverFollowUp(input: TeamsFollowUp): Promise<'done' | 'revive'> {
   const admitted = await admitTeamsFollowUp(input);
-  return 'refusal' in admitted ? 'done' : deliverAdmittedFollowUp(input, admitted.selection);
+  if ('refusal' in admitted) return 'done';
+  await input.onAdmitted?.(input.userId, input.projectId);
+  return deliverAdmittedFollowUp(input, admitted.selection);
 }
 
 /**
@@ -399,7 +410,7 @@ export async function deliverAdmittedFollowUp(
     userId,
     scope: await teamsTurnScope(input.project, activity, userId),
     session: { sessionId, ownerUserId: input.sessionOwnerId, pinnedModel: currentModel },
-    chosenModel: selection?.opencodeModel,
+    chosenModel: selection?.sessionModel,
     hasImage,
   });
   // Nothing reachable can read the image. Say so in the prompt rather than
@@ -454,6 +465,8 @@ export async function createOrJoinTeamsConversationSession(input: {
   tenantId: string;
   conversationId: string;
   activity: TeamsActivity;
+  /** Runs once the sender is admitted (linked member, project access, join policy): the message becomes an event then. */
+  onAdmitted?: (userId: string, projectId: string) => Promise<unknown>;
   /**
    * Set by the per-project (BYO) webhook: its activities may reach only its
    * own project, so a conversation another project's session owns is refused.
@@ -478,8 +491,8 @@ export async function createOrJoinTeamsConversationSession(input: {
 
   let [project] = await db
     .select()
-    .from(projects)
-    .where(eq(projects.projectId, projectId))
+    .from(projectsView)
+    .where(eq(projectsView.projectId, projectId))
     .limit(1);
   if (!project) return;
 
@@ -499,7 +512,7 @@ export async function createOrJoinTeamsConversationSession(input: {
   const authorizedResume = Boolean(input.authorizedResume) && route.kind === 'here';
   if (route.kind === 'thread_project') {
     projectId = route.projectId;
-    [project] = await db.select().from(projects).where(eq(projects.projectId, projectId)).limit(1);
+    [project] = await db.select().from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
     if (!project) return;
   }
 
@@ -554,6 +567,7 @@ export async function createOrJoinTeamsConversationSession(input: {
         activity,
         userId,
         authorizedResume,
+        onAdmitted: input.onAdmitted,
       });
       if (next === 'done') return;
       revived = true;
@@ -594,6 +608,7 @@ export async function createOrJoinTeamsConversationSession(input: {
         activity,
         userId,
         authorizedResume,
+        onAdmitted: input.onAdmitted,
       });
     } else {
       console.warn('[teams-webhook] lost thread-create claim but winner never published a session', {
@@ -614,11 +629,13 @@ export async function createOrJoinTeamsConversationSession(input: {
   // of the conversation's agent cannot start a session on it from Teams.
   if (!(await userMayLaunchAgent({ projectId, accountId: project.accountId }, userId, selection?.agentName))) {
     if (claimKey) await releaseThreadCreate(claimKey);
-    const refusal = `You don't have access to the \`${selection?.agentName}\` agent in this project. Ask a project manager to grant it, or pick another agent with /agents.`;
+    const refusal = `You don't have access to the \`${selection?.agentName}\` agent in this Kortix workspace. Ask a workspace manager to grant it, or pick another agent with /agents.`;
     if (handle) await finalizeTurn(handle, { error: refusal });
     else if (shared) await tellSender(activity, tenantId, conversationId, projectId, refusal);
     return;
   }
+  // Admitted to start the conversation's session: the message becomes an event now, in the workspace it starts in.
+  await input.onAdmitted?.(userId, projectId);
   handle = await liveCard();
 
   // A conversation that OPENS with an image has to start on a model that can
@@ -630,7 +647,7 @@ export async function createOrJoinTeamsConversationSession(input: {
     accountId: project.accountId,
     userId,
     scope: await teamsTurnScope(project, activity, userId),
-    chosenModel: selection?.opencodeModel,
+    chosenModel: selection?.sessionModel,
     agentName: selection?.agentName || projectDefaultAgentOf(project.metadata),
     hasImage: teamsMessageHasImage(activity),
   });
@@ -646,14 +663,13 @@ export async function createOrJoinTeamsConversationSession(input: {
     body: {
       base_ref: project.defaultBranch,
       agent_name: selection?.agentName || 'default',
-      ...(createModel ? { opencode_model: createModel } : {}),
+      ...(createModel ? { model: createModel } : {}),
       ...(start.pools ? { provider_secret_pools: start.pools } : {}),
       initial_prompt: renderAgentPrompt(activity, revived),
       // Title from the user's actual words — without the `<at>…</at>` mention
       // markup Teams wraps around the bot's name in channels.
       title_source: activity.text ? stripTeamsMentions(activity.text) || null : null,
     },
-    queuePolicy: 'on_backpressure',
     // One key per inbound message, never per conversation. The lifecycle
     // keeps a key forever (a unique index, no retention) and a chat is one
     // conversation for life, so under the conversation's key its FIRST
@@ -681,6 +697,7 @@ export async function createOrJoinTeamsConversationSession(input: {
         : 'restricted',
     metadata: {
       source: 'teams',
+      ...(teamsSenderTrust() === 'untrusted' ? { trust: 'untrusted', trust_reason: 'teams' } : {}),
       teams: {
         tenant_id: tenantId,
         conversation_id: conversationId,
@@ -734,8 +751,11 @@ export async function createOrJoinTeamsConversationSession(input: {
     return;
   }
 
+  // The create runs inline, so it ends `created` or `failed`. `queued` and
+  // `pending` come only from an earlier delivery of this same message, whose
+  // create still runs or waits for a retry under the same idempotency key.
   if (result.status === 'queued' || result.status === 'pending') {
-    if (handle) await finalizeTurn(handle, { answer: queuedMessage() });
+    if (handle) await finalizeTurn(handle, { answer: CREATE_IN_FLIGHT_MESSAGE });
     return;
   }
 
@@ -762,9 +782,8 @@ function startError(status: number | undefined, body: unknown): string {
   return startErrorMessage(status, body, TEAMS_START_ERROR_COMMANDS);
 }
 
-function queuedMessage(): string {
-  return "I've queued your task behind the sessions already starting in this project, and I'll reply right here the moment it begins.";
-}
+const CREATE_IN_FLIGHT_MESSAGE =
+  'Kortix is still starting a session for this message. The agent replies here when it is ready.';
 
 async function claimThreadCreate(key: string): Promise<boolean> {
   try {
@@ -802,7 +821,7 @@ async function waitForConversationSession(
       .where(
         and(
           eq(chatThreads.platform, 'teams'),
-          eq(chatThreads.workspaceId, tenantId),
+          eq(chatThreads.platformTeamId, tenantId),
           eq(chatThreads.threadId, conversationId),
           eq(chatThreads.projectId, projectId),
         ),
@@ -818,9 +837,9 @@ const TURN_INSTRUCTIONS = [
   'How to work:',
   '- First, load the `kortix-teams` skill via the `skill` tool for the canonical reference on posting in Teams (step/send semantics, Adaptive Cards, tone).',
   '- The `teams` CLI needs no token in your sandbox — every command runs through the Kortix Connector (the bot credential is resolved server-side).',
-  '- As you go, post a short progress checkpoint before each major step:',
+  '- Show progress with `teams step`, never with messages. A step edits one live message in place:',
   '    teams step "Reading the incident logs"',
-  '  Keep them human and brief — a few per task — and post one right before anything slow so the conversation always shows fresh progress.',
+  '  3-6 per task, at real phase changes and before anything slow. Not one per command.',
   '- Attach inline context with `--detail`, and surface a finished step result with `--output`:',
   '    teams step "Drafting summary" --output "Found 3 incidents, 1 P0"',
   // The `question` tool renders a real Adaptive Card — one-tap buttons for a
@@ -836,6 +855,9 @@ const TURN_INSTRUCTIONS = [
   '- Need to ask the user something with DISCRETE choices? Use the built-in `question` tool. It renders a real Adaptive Card — one tap per option for a single question, a form with a picker per question for several, a multi-select when you pass `multiple`, and a text box when you pass no options. It returns at once: END your turn, and the answer arrives as a NEW turn with full context.',
   '- Use `teams send` for a question only when it is genuinely open-ended prose with nothing to pick from. A numbered list of choices in a message is the wrong shape — the user cannot tap it.',
   '- Deliver the final answer with `teams send` (text, or an Adaptive Card via --card-file). One `teams send` per turn — it finalizes the live message.',
+  '- Write like a busy senior teammate. Lead with the answer in 1-2 sentences; most replies are 1-3 short sentences or a short list. No preamble, recap or sign-off.',
+  '- Post when you have a result, hit a failure, or need a decision. Never post "still working", "checking X", "nothing new" or a restatement of an earlier message. Ask a question once.',
+  '- Keep your machinery out of the conversation: no talk of sessions, workers, subagents, pauses, ownership or tool calls unless the person asked.',
   '- Put a link the user should open (connect an app, open a PR, review a draft) alone on its own line as `[Short action](url)` — Teams renders it as a button.',
 ].join('\n');
 

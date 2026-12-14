@@ -1,11 +1,12 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, ftruncateSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { parseDocument, stringify as stringifyYaml } from 'yaml';
-import { fixManifestText, legacyFormatOf, manifestCandidatePaths, parseManifestText } from '@kortix/manifest-schema';
+import { MANIFEST_DOCUMENT_OPTIONS, MANIFEST_YAML_OPTIONS, fixManifestText, legacyFormatOf, manifestCandidatePaths, parseManifestText } from '@kortix/manifest-schema';
 import { resolveLocalManifestImports } from './manifest-imports.ts';
 import { legacyWriteRefusal } from './manifest-legacy.ts';
 
 type YamlDocument = ReturnType<typeof parseDocument>;
+
 type YamlComments = { commentBefore?: string | null; comment?: string | null };
 
 /**
@@ -17,6 +18,8 @@ type YamlComments = { commentBefore?: string | null; comment?: string | null };
  * Edits are text surgery or go through the `yaml` package's Document API
  * (mutating the parsed AST in place), which preserves comments natively.
  * Every write saves the latest shape, comments kept (`writeManifest` → `fixManifestText`).
+ * A multi-line string is written as a literal block, never folded
+ * (`MANIFEST_YAML_OPTIONS`, `MANIFEST_DOCUMENT_OPTIONS`).
  */
 
 /** Resolve the on-disk manifest (kortix.yaml, else kortix.yml), or the
@@ -33,9 +36,20 @@ function resolveManifest(cwd: string = process.cwd()): { path: string; exists: b
 
 /** Write a manifest file (the root or an imported one). A legacy format is converted first, by `kortix validate --fix`. */
 function writeManifest(file: string, text: string): void {
-  const from = existsSync(file) ? legacyFormatOf(parseManifestText(readFileSync(file, 'utf8'))) : null;
-  if (from) throw new Error(legacyWriteRefusal(basename(file), from));
-  writeFileSync(file, fixManifestText(text).text, 'utf8');
+  const fd = openSync(file, constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
+  try {
+    const from = legacyFormatOf(parseManifestText(readFileSync(fd, 'utf8')));
+    if (from) throw new Error(legacyWriteRefusal(basename(file), from));
+    const content = fixManifestText(text).text;
+    ftruncateSync(fd, 0);
+    // readFileSync advanced the descriptor; positional writes start at zero.
+    const bytes = Buffer.from(content);
+    for (let offset = 0; offset < bytes.length;) {
+      offset += writeSync(fd, bytes, offset, bytes.length - offset, offset);
+    }
+  } finally {
+    closeSync(fd);
+  }
 }
 
 export function manifestFile(cwd: string = process.cwd()): string {
@@ -127,14 +141,6 @@ export function readArrayEntry(
 // Against the `yaml` package's Document AST — comments are attached to nodes,
 // so mutating the AST in place and re-stringifying preserves them.
 
-function readYamlDocument(cwd?: string): YamlDocument {
-  return parseDocument(readManifestText(cwd));
-}
-
-function writeYamlDocument(doc: YamlDocument, cwd?: string): void {
-  writeManifestText(doc.toString(), cwd);
-}
-
 interface YamlSeqLike {
   items: unknown[];
 }
@@ -174,7 +180,7 @@ function findYamlArrayIndex(doc: YamlDocument, path: string[], field: string, va
 
 /** Append an entry built from `fields` (insertion order) to the `section` list. */
 export function appendArrayBlock(section: string, fields: Record<string, unknown>, cwd?: string): void {
-  const doc = readYamlDocument(cwd);
+  const doc = parseDocument(readManifestText(cwd));
   const path = section.split('.');
   const existing = doc.getIn(path, true) as
     | { items?: Array<{ range?: [number, number, number] }>; range?: [number, number, number] }
@@ -211,7 +217,7 @@ export function appendArrayBlock(section: string, fields: Record<string, unknown
     entry[k] = v;
   }
   doc.addIn(path, doc.createNode(entry));
-  writeYamlDocument(doc, cwd);
+  writeManifestText(doc.toString(MANIFEST_DOCUMENT_OPTIONS), cwd);
 }
 
 /** Remove the `section` list entry whose `field` equals `value`. Returns false if not found. */
@@ -225,7 +231,7 @@ export function removeArrayBlock(section: string, field: string, value: string, 
   const range = seq.items?.[idx]?.range;
   if (!range) {
     doc.deleteIn([...path, idx]);
-    writeManifest(file, doc.toString());
+    writeManifest(file, doc.toString(MANIFEST_DOCUMENT_OPTIONS));
     return true;
   }
   const text = readFileSync(file, 'utf8');
@@ -242,7 +248,7 @@ export function removeArrayBlock(section: string, field: string, value: string, 
   }
   let end = range[2];
   if (end < text.length && text[end] === '\n') end += 1;
-  writeManifest(file, `${text.slice(0, start)}${text.slice(end)}`);
+  spliceRange(file, text, [start, end], '');
   return true;
 }
 
@@ -267,19 +273,27 @@ export function setScalarInArrayBlock(
     | { range?: [number, number, number] }
     | undefined;
   if (valueNode?.range) {
-    const text = readFileSync(file, 'utf8');
-    const [start, end] = valueNode.range;
-    writeManifest(file, `${text.slice(0, start)}${renderYamlScalar(value)}${text.slice(end)}`);
+    replaceScalarNode(file, readFileSync(file, 'utf8'), valueNode.range, value);
   } else {
     doc.setIn([...path, idx, key], value);
-    writeManifest(file, doc.toString());
+    writeManifest(file, doc.toString(MANIFEST_DOCUMENT_OPTIONS));
   }
   return true;
 }
 
 function renderYamlScalar(value: string | number | boolean): string {
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  return stringifyYaml(value).trimEnd();
+  return stringifyYaml(value, MANIFEST_YAML_OPTIONS).trimEnd();
+}
+
+/** Write `file` with `text[start, end)` replaced by `replacement`. */
+function spliceRange(file: string, text: string, [start, end]: [number, number], replacement: string): void {
+  writeManifest(file, `${text.slice(0, start)}${replacement}${text.slice(end)}`);
+}
+
+/** Replace the scalar at `range` (a YAML node's range) with `value`. */
+function replaceScalarNode(file: string, text: string, range: [number, number, number], value: string | number | boolean): void {
+  spliceRange(file, text, [range[0], range[1]], renderYamlScalar(value));
 }
 
 /** Set `key: value` inside a top-level map (e.g. `policy`), in place. Creates the map if absent. */
@@ -289,15 +303,14 @@ export function setTableScalar(
   value: string | number | boolean,
   cwd?: string,
 ): void {
-  const doc = readYamlDocument(cwd);
+  const doc = parseDocument(readManifestText(cwd));
   const path = table.split('.');
   const text = readManifestText(cwd);
   const currentValue = doc.getIn([...path, key], true) as
     | { range?: [number, number, number] }
     | undefined;
   if (currentValue?.range) {
-    const [start, end] = currentValue.range;
-    writeManifestText(`${text.slice(0, start)}${renderYamlScalar(value)}${text.slice(end)}`, cwd);
+    replaceScalarNode(manifestFile(cwd), text, currentValue.range, value);
     return;
   }
   const currentMap = doc.getIn(path, true) as
@@ -330,13 +343,14 @@ export function setTableScalar(
   }
   ensureYamlMapPath(doc, path);
   doc.setIn([...path, key], value);
-  writeYamlDocument(doc, cwd);
+  writeManifestText(doc.toString(MANIFEST_DOCUMENT_OPTIONS), cwd);
 }
 
 function renderYamlSequenceItem(fields: Record<string, unknown>, indent: string): string {
-  const lines = stringifyYaml(fields).trimEnd().split('\n');
+  const lines = stringifyYaml(fields, MANIFEST_YAML_OPTIONS).trimEnd().split('\n');
+  // A blank line is a blank line of a block scalar: it stays empty, no trailing spaces.
   return lines
-    .map((line, index) => `${indent}${index === 0 ? '- ' : '  '}${line}\n`)
+    .map((line, index) => (line === '' ? '\n' : `${indent}${index === 0 ? '- ' : '  '}${line}\n`))
     .join('');
 }
 
@@ -375,7 +389,7 @@ export function setYamlMapEntry(
     const lineEnd = text.indexOf('\n', end) === -1 ? text.length : text.indexOf('\n', end);
     // Only a comment (or nothing) may follow the value on its line.
     const rest = /^[ \t]*(#.*)?$/.test(text.slice(end, lineEnd)) ? lineEnd : end;
-    writeManifest(file, `${text.slice(0, start)}${renderYamlScalar(value)}${suffix}${text.slice(rest)}`);
+    spliceRange(file, text, [start, rest], `${renderYamlScalar(value)}${suffix}`);
     return 'replaced';
   }
   const node = doc.get(map, true) as
@@ -405,10 +419,70 @@ export function setYamlMapEntry(
     fresh.comment = old?.comment;
     if (comment) fresh.get(key, true).comment = ` ${comment}`;
     doc.set(map, fresh);
-    writeManifest(file, doc.toString());
+    writeManifest(file, doc.toString(MANIFEST_DOCUMENT_OPTIONS));
     return 'added';
   }
   const separator = text.length === 0 || text.endsWith('\n\n') ? '' : text.endsWith('\n') ? '\n' : '\n\n';
   writeManifest(file, `${text}${separator}${map}:\n  ${line}\n`);
   return 'created';
+}
+
+/**
+ * Add `path` to the root manifest's `imports:` list, comments kept. Returns
+ * `present` when the list already names it.
+ */
+export function addManifestImport(file: string, path: string): 'added' | 'present' {
+  const doc = parseDocument(readFileSync(file, 'utf8'));
+  const current = doc.get('imports');
+  const listed = current && typeof current === 'object' && 'items' in current
+    ? (current as { items: Array<{ value?: unknown } | unknown> }).items.map((item) =>
+        item && typeof item === 'object' && 'value' in item ? String((item as { value: unknown }).value) : String(item))
+    : [];
+  if (listed.some((entry) => entry.replace(/\/$/, '') === path.replace(/\/$/, ''))) return 'present';
+  if (listed.length > 0) doc.addIn(['imports'], path);
+  else doc.set('imports', [path]);
+  writeManifest(file, doc.toString(MANIFEST_DOCUMENT_OPTIONS));
+  return 'added';
+}
+
+/** True when the root manifest declares `environments.<name>` (an older `sandbox.templates` file counts: it reads as environments). */
+export function environmentExists(name: string, cwd?: string): boolean {
+  const environments = parseManifestText(readManifestText(cwd)).environments;
+  return Boolean(environments && typeof environments === 'object' && !Array.isArray(environments) && name in environments);
+}
+
+/**
+ * Create, change or delete `environments.<name>` in the root manifest, comments
+ * kept. An older `sandbox.templates` file is rewritten to `environments` first
+ * (the `environments` deprecation), so the edit lands on the current shape.
+ * `fields`: a value of `undefined` deletes that key; `null` for the whole
+ * argument deletes the environment. Returns what changed.
+ */
+export function editEnvironment(
+  name: string,
+  fields: Record<string, unknown> | null,
+  cwd?: string,
+): 'created' | 'updated' | 'removed' | 'absent' {
+  const file = manifestFile(cwd);
+  const doc = parseDocument(fixManifestText(readManifestText(cwd)).text);
+  const current = doc.getIn(['environments', name], true);
+  const exists = doc.hasIn(['environments', name]);
+  if (fields === null) {
+    if (!exists) return 'absent';
+    doc.deleteIn(['environments', name]);
+    writeManifest(file, doc.toString(MANIFEST_DOCUMENT_OPTIONS));
+    return 'removed';
+  }
+  if (!exists || !current || typeof current !== 'object' || !('set' in current)) {
+    const values = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+    if (!doc.has('environments')) doc.set('environments', doc.createNode({}));
+    doc.setIn(['environments', name], doc.createNode(values));
+  } else {
+    for (const [key, value] of Object.entries(fields)) {
+      if (value === undefined) doc.deleteIn(['environments', name, key]);
+      else doc.setIn(['environments', name, key], doc.createNode(value));
+    }
+  }
+  writeManifest(file, doc.toString(MANIFEST_DOCUMENT_OPTIONS));
+  return exists ? 'updated' : 'created';
 }

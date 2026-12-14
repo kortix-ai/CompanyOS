@@ -2,7 +2,7 @@ export interface Command {
   name: string;
   args?: string;
   blurb: string;
-  /** The project feature flag the command exists behind (see feature-flags.ts). */
+  /** The workspace feature flag the command exists behind (see feature-flags.ts). */
   featureFlag?: string;
 }
 
@@ -17,11 +17,13 @@ export interface CommandTier {
   sections: readonly CommandSection[];
 }
 
-// The help layout leads with the navigable hierarchy — Host › Account ›
-// Project › Session, top-down, each with its `use` selection verb — then the
-// feature bands that operate ON the linked project, then the CLI tool itself.
-// You sign into a HOST, pick an ACCOUNT within it, pick a PROJECT within that,
-// and open SESSIONS in the project. Order + membership here IS the layout.
+// The help layout leads with the navigable hierarchy — Host › Workspace ›
+// Session, top-down, each with its `use` selection verb — then the feature
+// bands that operate ON the linked workspace, then the CLI tool itself. You
+// sign into a HOST, pick a WORKSPACE within it, and open SESSIONS in the
+// workspace. A workspace is one company's Kortix: its people, billing, agents
+// and config repo (one account + its project on the wire). `projects` and
+// `accounts` stay routed for scripts. Order + membership here IS the layout.
 export const TIERS: readonly CommandTier[] = [
   // Deliberately the first band on the screen. An agent in any harness that
   // holds only this binary and a token has to be able to find, unprompted, the
@@ -39,12 +41,17 @@ export const TIERS: readonly CommandTier[] = [
             args: '[get <name>]',
             blurb: 'Learn how to drive Kortix — the platform docs, served live by your host',
           },
+          {
+            name: 'ops',
+            args: '[words…] | describe <id>',
+            blurb: 'Every Kortix API operation by id; run one as `kortix <id> --param value [--body JSON]`',
+          },
         ],
       },
     ],
   },
   {
-    label: 'Where you are  (host › account › project › session)',
+    label: 'Where you are  (host › workspace › session)',
     sections: [
       {
         title: 'Sign in — per host',
@@ -56,10 +63,10 @@ export const TIERS: readonly CommandTier[] = [
           },
           { name: 'login', blurb: 'Sign in to the active host (shortcut for `hosts login`)' },
           { name: 'logout', blurb: 'Sign out of the active host (shortcut for `hosts logout`)' },
-          { name: 'whoami', blurb: 'Inspect the active host — signed-in user + account' },
+          { name: 'whoami', blurb: 'Inspect the active host — signed-in user + workspace' },
           {
             name: 'token',
-            blurb: 'Inspect the active token context (project/session/agent grants)',
+            blurb: 'Inspect the active token context (workspace/session/agent grants)',
           },
           {
             name: 'self-host',
@@ -69,17 +76,17 @@ export const TIERS: readonly CommandTier[] = [
         ],
       },
       {
-        title: 'Account — within the host',
+        title: 'Workspace — within the host',
         commands: [
           {
-            name: 'accounts',
+            name: 'workspaces',
             args: '<subcommand>',
-            blurb: 'Switch the active account (use / ls / current)',
+            blurb: 'Create, list, switch, link, open, rename and configure workspaces',
           },
           {
             name: 'members',
             args: '<subcommand>',
-            blurb: 'Invite, remove and re-role the people in the account',
+            blurb: 'Invite, remove and re-role the people in the workspace',
           },
           {
             name: 'groups',
@@ -87,62 +94,52 @@ export const TIERS: readonly CommandTier[] = [
             blurb: 'Group people so a role follows a team, not a person',
           },
           {
+            name: 'keys',
+            args: '<subcommand>',
+            blurb: 'API keys that act as you, an agent or a bot',
+          },
+          {
             name: 'tokens',
             args: '<subcommand>',
-            blurb: 'Mint and revoke API keys + service accounts for this account',
+            blurb: 'Older key commands: personal keys, service accounts, connected apps',
           },
           {
             name: 'billing',
             args: '<subcommand>',
-            blurb: 'Read plan, credits, transactions and per-project/session costs',
+            blurb: 'Read plan, credits, transactions and per-session costs',
           },
-        ],
-      },
-      {
-        title: 'Project — within the account',
-        commands: [
           {
             name: 'init',
-            args: '[project-name]',
-            blurb: 'Start a new Kortix project (a fresh standalone directory)',
-          },
-          {
-            name: 'projects',
-            args: '<subcommand>',
-            blurb: 'List, link, use, open, rename and configure projects (features, cli-tokens)',
+            args: '[name]',
+            blurb: "Scaffold a workspace's config repo in a fresh directory",
           },
         ],
       },
       {
-        title: 'Session — within the project',
+        title: 'Session — within the workspace',
         commands: [
           {
             name: 'sessions',
             args: '<subcommand>',
-            blurb: 'Run, share, queue, inspect, stop and delete project sessions',
+            blurb: 'Run, share, queue, inspect, stop and delete workspace sessions',
           },
           {
             name: 'chat',
             args: '[session-id]',
             blurb: "Talk to a session's agent (REPL or --prompt)",
           },
+          // kortix board post|history (chat.ts). kortix chat post|send|history routes to the same code.
           {
-            name: 'rooms',
-            args: '<subcommand>',
-            blurb: 'Chat rooms where sessions and people talk (join, send, read, next)',
-            featureFlag: 'agent_rooms',
+            name: 'board',
+            args: 'post | history | remind | suggest',
+            blurb: "An agent's chat with a person: post to it from the agent's session, read it, set a reminder on it, suggest a task",
+            featureFlag: 'kortix_bot',
           },
           {
             name: 'tasks',
             args: '[<lead>] <subcommand>',
             blurb: "An agent team's shared task list: ls, add, claim, done, update, rm",
             featureFlag: 'agent_teams',
-          },
-          {
-            name: 'peers',
-            args: '',
-            blurb: 'Sessions and people you can @-mention in a room, with session status',
-            featureFlag: 'agent_rooms',
           },
           {
             name: 'tui',
@@ -154,17 +151,20 @@ export const TIERS: readonly CommandTier[] = [
     ],
   },
   {
-    label: 'The linked project',
+    label: 'The linked workspace',
     sections: [
       {
         title: 'Author & ship',
         commands: [
-          { name: 'ship', blurb: 'Create the cloud project (first run) + push your code' },
-          { name: 'validate', blurb: "Statically validate this project's kortix.yaml" },
+          { name: 'plan', args: '[--json]', blurb: 'Read this repository: stack, env names and classes, integrations, Kortix state (read-only)' },
+          { name: 'onboard', args: '--yes [--json]', blurb: "Make kortix.yaml real: ship, secrets, webhooks, Slack, connectors, images, doctor" },
+          { name: 'templates', args: '<ls|show|add|onboard|doctor>', blurb: 'Add a hand-approved set of agents and triggers to this repository' },
+          { name: 'ship', blurb: 'Create the cloud workspace (first run) + push your code' },
+          { name: 'validate', blurb: "Statically validate this workspace's kortix.yaml" },
           {
             name: 'doctor',
-            args: '[--no-session]',
-            blurb: 'End-to-end health check: auth, project, session, agent reply',
+            args: '[--no-session|--loops [--fix]]',
+            blurb: 'End-to-end health check: auth, workspace, session, agent reply',
           },
           { name: 'schema', args: '[--url]', blurb: 'Print the canonical kortix.yaml JSON Schema' },
         ],
@@ -180,12 +180,12 @@ export const TIERS: readonly CommandTier[] = [
           {
             name: 'tools',
             args: '<subcommand>',
-            blurb: "List the project's tools (ls); copy a Kortix tool to change it (eject)",
+            blurb: "List the workspace's tools (ls); copy a Kortix tool to change it (eject)",
           },
           {
             name: 'models',
             args: '<subcommand>',
-            blurb: 'Choose which models this project offers, and its default model',
+            blurb: 'Choose which models this workspace offers, and its default model',
           },
           {
             name: 'gateway',
@@ -200,17 +200,17 @@ export const TIERS: readonly CommandTier[] = [
           {
             name: 'secrets',
             args: '<subcommand>',
-            blurb: 'Manage project secrets (project-scoped)',
+            blurb: 'Manage workspace secrets',
           },
           {
             name: 'providers',
             args: '<subcommand>',
-            blurb: 'Connect LLM providers (API key or OAuth) for this project',
+            blurb: 'Connect LLM providers (API key or OAuth) for this workspace',
           },
           {
             name: 'env',
             args: '<subcommand>',
-            blurb: 'Pull/push project secrets as a dotenv file',
+            blurb: 'Pull/push workspace secrets as a dotenv file',
           },
           {
             name: 'channels',
@@ -227,11 +227,6 @@ export const TIERS: readonly CommandTier[] = [
             args: '<subcommand>',
             blurb: 'Deploy Apps (sites and servers) with stable Kortix URLs',
           },
-          {
-            name: 'marketplace',
-            args: '<subcommand>',
-            blurb: 'Search, show, install, and uninstall project marketplace skills',
-          },
         ],
       },
       {
@@ -245,18 +240,29 @@ export const TIERS: readonly CommandTier[] = [
           {
             name: 'drive',
             args: '<subcommand>',
-            blurb: "The project's Files: list, read, upload, move, delete, share folders",
+            blurb: "The workspace's Files: list, read, upload, move, delete, share folders",
           },
+          {
+            name: 'search',
+            args: '<query>',
+            blurb: "Search the workspace's Files by name and text, beyond your session's mounts",
+          },
+          { name: 'config', args: '<subcommand>', blurb: 'Pull, edit and push the config (kortix.yaml, agents, skills) as files' },
           { name: 'cr', args: '<subcommand>', blurb: 'Open, review, merge change requests' },
           {
             name: 'review',
             args: '<subcommand>',
-            blurb: "The project's review inbox: approve, reject, request changes",
+            blurb: "The workspace's review inbox: approve, reject, request changes",
           },
           {
             name: 'triggers',
             args: '<subcommand>',
             blurb: 'kortix.yaml and runtime triggers: a source (schedule, webhook, event, App, CR merged) plus a target (agent or session)',
+          },
+          {
+            name: 'events',
+            args: '<subcommand>',
+            blurb: 'The workspace event log: every occurrence in order. ls, show, emit a custom event, tail, types, and watch (emit an event when a command ends or a check passes)',
           },
           {
             name: 'loops',
@@ -270,16 +276,50 @@ export const TIERS: readonly CommandTier[] = [
             featureFlag: 'chrome',
           },
           {
+            name: 'computer',
+            args: '<subcommand>',
+            blurb: 'Connect your own computer, so your private sessions open its files (status, connect, access, disconnect)',
+          },
+          {
+            name: 'browser',
+            args: 'status',
+            blurb: "This session's Agent browser: where agent-browser runs, and why the last launch went there",
+            featureFlag: 'platinum_browser',
+          },
+          {
             name: 'goals',
             args: '<subcommand>',
-            blurb: 'Work a goal until a verifier confirms it done: new, verify, verdict, handover, ls (in a session)',
+            blurb: 'Work a goal through the Goals API until a verifier passes every criterion: transition, progress, verify, verdict, handover, check, ls, status',
             featureFlag: 'goals',
+          },
+          {
+            name: 'bots',
+            args: 'tasks <subcommand>',
+            blurb: 'Your tasks with your agents: tasks ls, add, done, archive',
+            featureFlag: 'kortix_bot',
+          },
+          {
+            name: 'evals',
+            args: '<subcommand>',
+            blurb: 'Run agents on Harbor-format tasks and score them: init, suites, tasks, run, jobs, show, compare, rerun, cancel',
+            featureFlag: 'evals',
           },
           {
             name: 'artifacts',
             args: '<subcommand>',
-            blurb: 'Share and review docs and pages: publish, comments, reply, activity',
-            featureFlag: 'artifacts',
+            blurb: 'Share docs and pages: publish, ls, share, versions, pull',
+          },
+          {
+            name: 'canvas',
+            args: '<subcommand>',
+            blurb: 'Read and change a canvas with ops, and claim its tasks: get, new, ops, board, sticky, image, connect, move, rm, task',
+            featureFlag: 'canvas',
+          },
+          {
+            name: 'spaces',
+            args: '<subcommand>',
+            blurb: 'Post into a space and configure it for its person: post (main chat or a thread, @mentions), rename, describe, tabs, agents, members',
+            featureFlag: 'chat',
           },
           {
             name: 'capture',
@@ -309,7 +349,7 @@ export const TIERS: readonly CommandTier[] = [
           {
             name: 'audit',
             args: '<subcommand>',
-            blurb: 'Read the account audit trail (who did what, when)',
+            blurb: 'Read the workspace audit trail (who did what, when)',
           },
           {
             name: 'grants',

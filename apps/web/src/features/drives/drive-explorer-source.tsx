@@ -11,38 +11,72 @@
  */
 
 import type { FileNode } from '@kortix/ui/internal/files/types';
-import type { FileContentResult, FileSource } from '@kortix/ui/file-viewer';
+import { FILE_SAVE_SUGGESTED, type FileContentResult, type FileSource } from '@kortix/ui/file-viewer';
 import type { ExplorerQueryResult, FileExplorerSource } from '@kortix/ui/files';
-import { saveDriveFile } from '@kortix/ui/files';
+import { saveDriveFile, useDriveLimitMessage, useFolderAccess } from '@kortix/ui/files';
+import { useHeldWriteToast } from '@kortix/ui/internal/lib/held-write-toast';
 import { blobToFileContent, typedDriveBlob } from '@kortix/ui/internal/files/session-drive-files';
 import {
+  type ConfigChangeHeld,
+  type DriveEntry,
   deleteDriveFile,
+  driveWriteHeld,
   downloadDriveFile,
   listDriveFolder,
   makeDriveFolder,
   moveDriveFile,
   readDriveFile,
-  shareFolder,
   uploadDriveFile,
 } from '@kortix/sdk';
-import { qk } from '@kortix/sdk/react';
+import { changeRequestsKey, driveFolderQueryOptions, qk, useFeatureFlag, useWorkspaceSearch } from '@kortix/sdk/react';
+import { useTranslations } from '@/i18n/use-translations';
+import { isConfigTreePath } from './folder-audience';
+import { useFilesStore } from '@kortix/ui/internal/stores/files-store';
 import { ScopedCache } from '@kortix/ui/internal/lib/storage/managed-storage';
-import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-const DriveFilesContext = createContext<{ driveId: string; userId?: string } | null>(null);
+const DriveFilesContext = createContext<{
+  driveId: string;
+  projectId?: string;
+  userId?: string;
+  personalFolder: string | null;
+  /** Files shows the workspace config (see {@link useConfigTreeInFiles}). */
+  configTree: boolean;
+} | null>(null);
+
+/**
+ * Files shows the workspace config as `/Agents`, `/Skills` and `/Config`:
+ * `path_access` is on and the config volume serves the workspace (AD36).
+ * Both flags are read off the project row the page already loads; a missing
+ * row reads as off.
+ */
+export function useConfigTreeInFiles(projectId: string | null | undefined): boolean {
+  const pathAccess = useFeatureFlag(projectId, 'path_access').enabled;
+  const configVolume = useFeatureFlag(projectId, 'config_volume').enabled;
+  return pathAccess && configVolume;
+}
 
 /** `userId` turns on the saved listings below; they are kept per person. */
 export function DriveFilesProvider({
   driveId,
+  projectId,
   userId,
+  personalFolder,
   children,
 }: {
   driveId: string;
+  projectId?: string;
   userId?: string;
+  /** The caller's own folder, listed with "(You)". */
+  personalFolder?: string | null;
   children: ReactNode;
 }) {
-  const value = useMemo(() => ({ driveId, userId }), [driveId, userId]);
+  const configTree = useConfigTreeInFiles(projectId);
+  const value = useMemo(
+    () => ({ driveId, projectId, userId, personalFolder: personalFolder ?? null, configTree }),
+    [driveId, projectId, userId, personalFolder, configTree],
+  );
   return <DriveFilesContext.Provider value={value}>{children}</DriveFilesContext.Provider>;
 }
 
@@ -70,11 +104,96 @@ const MAX_CACHED_ENTRIES = 1_000;
 
 /** `Users/ana` or `/Users/ana/` -> `/Users/ana`; the root is `/`. */
 export function toDrivePath(p: string | null | undefined): string {
-  const trimmed = (p ?? '').replace(/^\/+|\/+$/g, '');
+  // A loop, not `/^\/+|\/+$/`: that regex backtracks quadratically on a long run of `/`.
+  const raw = p ?? '';
+  let start = 0;
+  let end = raw.length;
+  while (start < end && raw[start] === '/') start += 1;
+  while (end > start && raw[end - 1] === '/') end -= 1;
+  const trimmed = raw.slice(start, end);
   return trimmed ? `/${trimmed}` : '/';
 }
 
 const fromDrivePath = (p: string) => p.replace(/^\/+/, '');
+
+/**
+ * Top-level folders that only hold drives: a person's (`/Users/<name>`), an
+ * agent's, a space's, a bot's, a private channel's. Users stays as a folder;
+ * the other holders give way to the drives they hold (`useHeldDrives`).
+ */
+const HOLDERS: readonly string[] = ['/Users', '/Agents', '/Spaces', '/Bots', '/Channels'];
+
+/**
+ * The config tree's top folders while Files shows the workspace config
+ * (`configTree`, AD36): plain folders, never a drive and never a holder.
+ * `/Agents` lists the agents' `<name>.yaml` beside the Bots' folders.
+ */
+export const CONFIG_TREE_FOLDERS: readonly string[] = ['/Agents', '/Skills', '/Config'];
+
+const isHolder = (e: DriveEntry, configTree = false) =>
+  e.type === 'dir' && e.path !== '/Users' && HOLDERS.includes(e.path) && !(configTree && CONFIG_TREE_FOLDERS.includes(e.path));
+
+/** `/Users/ana` for any path inside a held drive (`/Users/ana/notes`), else null. */
+export function heldDriveOf(path: string): string | null {
+  const parts = toDrivePath(path).split('/').filter(Boolean);
+  return parts.length >= 2 && HOLDERS.includes(`/${parts[0]}`) ? `/${parts[0]}/${parts[1]}` : null;
+}
+
+/**
+ * A folder that is a drive of its own: every top-level folder but the
+ * holders (Company and each shared Drive), and each drive a holder holds.
+ * Each mounts in a session on its own, under /drives. Everything inside one
+ * is a folder. A shared Drive deeper in the tree is known only from the
+ * caller's `Drive.sharedWithMe` (see `driveFolderTest`).
+ */
+function isDriveAt(path: string, configTree = false): boolean {
+  const p = toDrivePath(path);
+  if (configTree && CONFIG_TREE_FOLDERS.includes(p)) return false;
+  if (p.split('/').filter(Boolean).length === 1) return !HOLDERS.includes(p);
+  return heldDriveOf(p) === p;
+}
+
+/**
+ * The top of Drive lists folders and named drives. Non-Users holders in the
+ * listing of `/` give way to the drives they hold; with `configTree`,
+ * `/Agents` stays a folder (AD36).
+ * `entries` is undefined until `top` and every holder have listed.
+ */
+export function useHeldDrives(
+  driveId: string,
+  top: readonly DriveEntry[] | undefined,
+  configTree = false,
+): { entries: DriveEntry[] | undefined; error: unknown; retry: () => Promise<unknown> } {
+  const holders = (top ?? []).filter((e) => isHolder(e, configTree)).map((e) => e.path);
+  const held = useQueries({ queries: holders.map((h) => driveFolderQueryOptions(driveId, h)) });
+  const error = held.find((q) => q.error)?.error ?? null;
+  const retry = () => Promise.all(held.filter((q) => q.isError).map((q) => q.refetch()));
+  const entries = top && !held.some((q) => !q.data)
+    ? [...top.filter((e) => !isHolder(e, configTree)), ...held.flatMap((q) => q.data?.entries ?? [])]
+    : undefined;
+  return { entries, error, retry };
+}
+
+/** The storage handle is a secondary label only when display names collide. */
+export function distinguishPeople(entries: readonly DriveEntry[]): DriveEntry[] {
+  const counts = new Map<string, number>();
+  for (const entry of entries) counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1);
+  return entries.map((entry) => {
+    const handle = entry.path.split('/').pop();
+    return (counts.get(entry.name) ?? 0) > 1 && handle
+      ? { ...entry, name: `${entry.name} (${handle})` }
+      : entry;
+  });
+}
+
+/** {@link isDriveAt}, plus the shared Drives the caller reaches wherever they sit. */
+export function driveFolderTest(
+  sharedWithMe: ReadonlyArray<{ path: string }> | undefined,
+  configTree = false,
+): (path: string) => boolean {
+  const shared = new Set((sharedWithMe ?? []).map((f) => f.path));
+  return (path) => isDriveAt(path, configTree) || shared.has(toDrivePath(path));
+}
 
 const idle = <T,>(): ExplorerQueryResult<T> => ({
   data: undefined,
@@ -84,14 +203,12 @@ const idle = <T,>(): ExplorerQueryResult<T> => ({
 });
 
 function useDriveFileList(dirPath: string): ExplorerQueryResult<FileNode[]> {
-  const { driveId, userId } = useDriveFilesContext();
+  const { driveId, userId, personalFolder, configTree } = useDriveFilesContext();
+  const t = useTranslations('drives');
   const path = toDrivePath(dirPath);
   const scope = userId ? `${userId}:${driveId}:${path}` : null;
   const query = useQuery({
-    queryKey: qk.drives.files(driveId, path),
-    queryFn: () => listDriveFolder(driveId, path),
-    refetchInterval: (q) => (q.state.status === 'error' ? false : 10_000),
-    staleTime: 2_000,
+    ...driveFolderQueryOptions(driveId, path),
     // The saved listing paints first; updatedAt 0 marks it stale, so the
     // request still runs on mount.
     initialData: () => (scope ? folderCache.get(scope) : undefined),
@@ -101,24 +218,46 @@ function useDriveFileList(dirPath: string): ExplorerQueryResult<FileNode[]> {
     if (!scope || !query.data || query.dataUpdatedAt === 0) return;
     if (query.data.entries.length <= MAX_CACHED_ENTRIES) folderCache.set(scope, query.data);
   }, [scope, query.data, query.dataUpdatedAt]);
+  const held = useHeldDrives(driveId, path === '/' ? query.data?.entries : undefined, configTree);
+  const listed = path === '/' ? held.entries : query.data?.entries;
+  const entries = useMemo(() => path === '/Users' && listed ? distinguishPeople(listed) : listed, [path, listed]);
   const data = useMemo<FileNode[] | undefined>(
     () =>
-      query.data?.entries
-        .filter((e) => e.type !== 'symlink')
-        // `/Users` only holds people's own folders, each reached as My files
-        // or Shared with me: at the top it is a folder nobody can use.
-        .filter((e) => e.path !== '/Users')
+      entries
+        ?.filter((e) => e.type !== 'symlink')
         .map((e) => ({
-          name: e.name,
+          name: e.path === '/Users' ? t('users') : e.path === personalFolder ? t('treeYou', { name: e.name }) : e.name,
           path: fromDrivePath(e.path),
           absolute: e.path,
           type: e.type === 'dir' ? 'directory' : 'file',
           ignored: false,
         })),
-    [query.data],
+    [entries, personalFolder, t],
   );
-  return { data, isLoading: query.isLoading, isFetching: query.isFetching, error: query.error, refetch: query.refetch };
+  return {
+    data,
+    isLoading: query.isLoading || (!!query.data && !entries && !held.error),
+    isFetching: query.isFetching,
+    error: query.error ?? held.error,
+    refetch: () => Promise.all([query.refetch(), held.retry()]),
+  };
 }
+
+/** Search this Drive folder and its descendants; Repo uses its own ref search. */
+export const useDriveFileSearch: FileExplorerSource['useFileSearch'] = (query, options) => {
+  const { projectId } = useDriveFilesContext();
+  const path = toDrivePath(useFilesStore((state) => state.currentPath));
+  const search = useWorkspaceSearch(
+    projectId,
+    { q: query, path: path === '/' ? undefined : path, limit: options?.limit },
+    { enabled: options?.enabled },
+  );
+  return {
+    data: search.isPlaceholderData ? undefined : search.data?.hits.map((hit) => `${hit.path}${hit.kind === 'dir' ? '/' : ''}`),
+    isLoading: search.isFetching,
+    error: search.error,
+  };
+};
 
 const blobKey = (driveId: string, filePath: string) => [...qk.drives.drive(driveId), 'blob', filePath] as const;
 
@@ -206,10 +345,36 @@ function useDriveUpload(driveId: string) {
   };
 }
 
+/**
+ * With the config tree in Files, a save the API holds (202 `drive_write_held`)
+ * is a suggestion, never a failure: the held toast every surface shows
+ * ("Sent as a suggestion", the change request it became, and a link to it).
+ */
+function useAnnounceSuggestion(projectId: string | undefined): (held: ConfigChangeHeld) => void {
+  const heldToast = useHeldWriteToast();
+  const queryClient = useQueryClient();
+  return useCallback(
+    (held: ConfigChangeHeld) => {
+      heldToast.announce(held);
+      // The suggestion is a new change request (`useConfigSuggestions`).
+      if (projectId) void queryClient.invalidateQueries({ queryKey: changeRequestsKey(projectId) });
+    },
+    [heldToast, queryClient, projectId],
+  );
+}
+
 function useDriveFileViewerSource(): FileSource {
-  const driveId = useDriveId();
+  const { driveId, projectId, configTree } = useDriveFilesContext();
   const upload = useDriveUpload(driveId);
   const queryClient = useQueryClient();
+  // With the config tree in Files, a config file opens in the editor: Save writes it at edit, and the API
+  // holds a save at view as a suggestion (202 `drive_write_held`). Every other file previews as before.
+  const selected = useFilesStore((s) => s.selectedFilePath);
+  const editConfig = configTree && !!selected && isConfigTreePath(toDrivePath(selected));
+  // The caller's level on that file, from the access read the share panel shows: at view, Save reads "Suggest".
+  const access = useFolderAccess(driveId, editConfig ? toDrivePath(selected) : '', editConfig);
+  const suggests = editConfig && access.data?.access === 'read';
+  const announce = useAnnounceSuggestion(projectId);
   return useMemo<FileSource>(
     () => ({
       id: 'project-drive',
@@ -218,9 +383,20 @@ function useDriveFileViewerSource(): FileSource {
       useBinaryBlob: useDriveBinaryBlob,
       download: (filePath, fileName) => saveDriveFile(driveId, toDrivePath(filePath), fileName),
       upload: (file, targetPath) => upload(file, targetPath),
-      save: (filePath, file) => saveDriveEdit(queryClient, driveId, filePath, file),
+      save: async (filePath, file) => {
+        try {
+          await saveDriveEdit(queryClient, driveId, filePath, file);
+        } catch (error) {
+          const held = configTree ? driveWriteHeld(error) : null;
+          if (!held) throw error;
+          announce(held);
+          return FILE_SAVE_SUGGESTED;
+        }
+      },
+      ...(editConfig ? { editablePreview: true } : {}),
+      ...(suggests ? { suggests: true } : {}),
     }),
-    [driveId, upload, queryClient],
+    [driveId, upload, queryClient, editConfig, configTree, suggests, announce],
   );
 }
 
@@ -246,6 +422,8 @@ function useDriveMutation<TArgs>(
           queryClient.invalidateQueries({ queryKey: qk.drives.files(driveId, folder), exact: true }),
         ),
         queryClient.invalidateQueries({ queryKey: qk.drives.versions(driveId), refetchType: 'none' }),
+        // What the Files hold changed: the storage meter and the folder warnings read it again.
+        queryClient.invalidateQueries({ queryKey: qk.drives.usage(driveId), exact: true }),
       ]),
     // A create, move or delete is not idempotent: retrying one the server
     // already applied answers "already exists" / "not found" for a success.
@@ -275,6 +453,7 @@ export const driveExplorerSource: FileExplorerSource = {
     // The API refuses to rename, move or delete these (`structural` in
     // apps/api/src/drives/routes.ts): never offer it.
     fixedAt: (path) => /^\/(Company|Users(\/[^/]+)?)$/.test(toDrivePath(path)),
+    driveAt: (path) => isDriveAt(path),
   },
   useFileViewerSource: useDriveFileViewerSource,
   useFileList: useDriveFileList,
@@ -287,6 +466,7 @@ export const driveExplorerSource: FileExplorerSource = {
   useFileCommitDiff: () => idle(),
   useFileUpload: () => {
     const queryClient = useQueryClient();
+    const limitMessage = useDriveLimitMessage();
     return useDriveMutation<{
       file: File | Blob;
       targetPath?: string;
@@ -304,7 +484,9 @@ export const driveExplorerSource: FileExplorerSource = {
         return result;
       } catch (err) {
         queryClient.removeQueries({ queryKey: key, exact: true });
-        throw err;
+        // A refused limit reads in the reader's language, with its numbers.
+        const message = limitMessage(err, name, file.size);
+        throw message ? new Error(message) : err;
       }
       },
       ({ targetPath }) => [toDrivePath(targetPath)],
@@ -372,7 +554,9 @@ export const driveExplorerSource: FileExplorerSource = {
   useFileMkdir: () => {
     const queryClient = useQueryClient();
     return useDriveMutation<{ dirPath: string; everyone?: boolean }>(
-      async (driveId, { dirPath, everyone }) => {
+      // `everyone` is ignored: nothing is shared with the whole project. A new
+      // folder inherits its parent's agents; an admin adds more in Share.
+      async (driveId, { dirPath }) => {
         const path = toDrivePath(dirPath);
         // A new folder is empty: its card reads 0 at once and never lists a
         // folder the server has not made yet. Access is its parent's, which
@@ -382,11 +566,7 @@ export const driveExplorerSource: FileExplorerSource = {
           const parent = queryClient.getQueryData<FolderListing>(qk.drives.files(driveId, parentOf(path)));
           queryClient.setQueryData<FolderListing>(key, { entries: [], access: parent?.access ?? 'write' });
         }
-        const made = await makeDriveFolder(driveId, path);
-        // A team folder says who can open it when it is made. Should the share
-        // fail, the folder stays admins-only, which its badge shows.
-        if (everyone) await shareFolder(driveId, { path, principalType: 'project', level: 'write' });
-        return made;
+        return makeDriveFolder(driveId, path);
       },
       ({ dirPath }) => [parentOf(toDrivePath(dirPath))],
     );

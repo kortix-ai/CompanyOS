@@ -1,6 +1,6 @@
 'use client';
 
-import { createSessionPrompt, mintWireMessageId } from '@kortix/sdk';
+import { createSessionPrompt, mintWireMessageId, type SessionPromptPart } from '@kortix/sdk';
 import { useMutation } from '@tanstack/react-query';
 
 /**
@@ -11,16 +11,28 @@ import { useMutation } from '@tanstack/react-query';
  */
 export function useSteerSession(projectId: string | undefined, options: { onSent?: () => void; onError?: (error: unknown) => void } = {}) {
   return useMutation({
-    mutationFn: async ({ sessionId, text }: { sessionId: string; text: string }) => {
+    mutationFn: async ({
+      sessionId,
+      text,
+      files = [],
+      ids,
+    }: {
+      sessionId: string;
+      text: string;
+      files?: SessionPromptPart[];
+      /** The host's own names for the send, so it can match the delivered message. Omitted: minted here. */
+      ids?: { clientMessageId: string; messageId: string };
+    }) => {
       if (!projectId) throw new Error('No project');
       // Minted with no transcript to place it against: the server places it at delivery.
-      const messageId = mintWireMessageId();
+      const messageId = ids?.messageId ?? mintWireMessageId();
       return createSessionPrompt(projectId, sessionId, {
-        clientMessageId: messageId,
+        clientMessageId: ids?.clientMessageId ?? messageId,
         messageId,
         remintOnDelivery: true,
         delivery: 'steer',
-        parts: [{ type: 'text', text }],
+        // Images first, then the words, as the composer orders a prompt's parts.
+        parts: [...files, ...(text ? [{ type: 'text' as const, text }] : [])],
         clientSentAtMs: Date.now(),
       });
     },

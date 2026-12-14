@@ -10,23 +10,21 @@ import {
   markCommandFailed,
   markCommandSucceeded,
   requeueForAdmission,
-  MAX_RUNTIME_UNREACHABLE_RETRIES,
-  parkPromptForUnreachableRuntime,
   type QueuedContinueSessionPayload,
 } from './store';
-import { admitInboxPrompt, boundaryWaitDecision, hasLaterReleasedSibling, sessionHoldsLiveTurn, type BoundaryTurnIdentity, type BoundaryWait } from './inbox-admission';
-import { abortRuntimeTurn } from './abort-runtime-turn';
-import { markTurnResumed, markTurnStopRequested } from '../session-turn-ledger';
-import { openUserAbove } from './forwarded-placement';
+import { admitInboxPrompt, hasLaterReleasedSibling, sessionHoldsLiveTurn, sessionKeepsMessageIds } from './inbox-admission';
+import { markTurnResumed } from '../session-turn-ledger';
+import { keepsWireIdOnStableRuntime, openUserAbove } from './forwarded-placement';
 import { type InterruptedTurn, findInterruptedTurn, interruptedTurnContinuationParts, interruptedTurnContinuationText } from './redelivery';
-import { armQuickQueueInterrupt, readInboxTranscriptState } from './runtime-client';
-import { DELIVERY_FAILURE_COPY } from './types';
+import { readInboxTranscriptState } from './runtime-client';
 import {
   remintWireMessageId,
 } from './inbox-placement';
-import { deliverQueuedContinue, deliverSteer, refreshArtifactCommentQueuedPrompt } from './queued-continue-delivery';
+import { deliverQueuedContinue, deliverSteer } from './queued-continue-delivery';
+import { pinnedSenderOverrides } from './delivery-agent-grant';
 import { PromptDeliveryRefused } from './prompt-delivery-refusal';
 import { drainSessionLifecycleQueue } from './drain';
+import { botSenderPrefix, stampBotPrompt } from '../lib/bots/sender';
 
 const ANSWER_CHECK_RETRY_BASE_MS = 5_000;
 const MAX_ANSWER_CHECK_FAILURES = 3;
@@ -46,36 +44,8 @@ async function admitQueuedContinue(row: SessionLifecycleCommandRow, tl: Provisio
     return 'failed';
   }
   if (admission.admit) return admission.steerInto ? { steerInto: admission.steerInto } : 'admitted';
-  // Arm BEFORE the requeue: the arm's result picks the requeue's clock. A
-  // runtime that will not serve the interrupt cannot end the turn this row
-  // waits behind — re-arming it every 2 s is the unreachable-ladder's
-  // condition (one wedged session warned on that loop 1.8k times in 82 min,
-  // 2026-09-28), so the ladder paces the retries and then dead-letters the row
-  // with the same honest failure a delivery into a dead runtime gets.
-  if (admission.interruptAtBoundary &&
-      !(await armQuickQueueInterrupt(row, admission.interruptAtBoundary))) {
-    const parked = await parkPromptForUnreachableRuntime(row, DELIVERY_FAILURE_COPY.unreachable, { sessionId: row.sessionId });
-    if (parked.parked) return 'queued';
-    await markCommandFailed(row, `${DELIVERY_FAILURE_COPY.unreachable} after ${MAX_RUNTIME_UNREACHABLE_RETRIES} attempts`,
-      { retryable: false, attempts: row.attempts, sessionId: row.sessionId });
-    return 'failed';
-  }
-  // THE BOUNDARY FALLBACK. The interrupt above is a handshake the API cannot
-  // verify — a turn entry the relay never closed, an arm the daemon answers
-  // and never fires, a skipped arm — and each failure mode leaves the head row
-  // waiting out the WHOLE run in silence (prod 2026-10-06: three queued
-  // messages behind a ~30-minute run). If the SAME turn is still live after
-  // QUEUE_BOUNDARY_FALLBACK_MS, the control plane ends the turn itself, the
-  // terminal relay promotes this row, and the queue dispatches.
-  let boundaryWait: BoundaryWait | null = null;
-  if (admission.reason === 'turn_active' && admission.interruptAtBoundary) {
-    const decision = boundaryWaitDecision(row.result, admission.interruptAtBoundary, Date.now());
-    boundaryWait = decision.wait;
-    if (decision.abort) await endTurnForQueuedPrompt(row, admission.interruptAtBoundary);
-  }
   try {
-    await requeueForAdmission(row, admission.reason, new Date(Date.now() + admission.retryAfterMs),
-      boundaryWait ? { boundary_wait: boundaryWait } : undefined);
+    await requeueForAdmission(row, admission.reason, new Date(Date.now() + admission.retryAfterMs));
   } catch (err) {
     await markCommandFailed(row, `admission requeue failed: ${err instanceof Error ? err.message : String(err)}`, {
       retryable: true, attempts: row.attempts, sessionId: row.sessionId,
@@ -84,34 +54,6 @@ async function admitQueuedContinue(row: SessionLifecycleCommandRow, tl: Provisio
   }
   if (admission.reason === 'turn_active') await wakeAfterAdmission(row);
   return 'queued';
-}
-
-/**
- * End the live turn a queued prompt has waited out past its boundary window.
- *
- * The stamp goes down BEFORE the abort: the ledger keeps a stop request only
- * over an abort, and without it the turn closes on a bare "Aborted" frame
- * that reads as a failure nobody asked for. Same stamp and same abort the
- * daemon's own boundary interrupt and the Stop button use.
- */
-async function endTurnForQueuedPrompt(row: SessionLifecycleCommandRow, turn: BoundaryTurnIdentity): Promise<void> {
-  if (!row.sessionId) return;
-  try {
-    await markTurnStopRequested(row.sessionId, 'QueueInterrupt', {
-      opencodeSessionId: turn.opencodeSessionId,
-      messageId: turn.messageId,
-    });
-  } catch (err) {
-    logger.warn('[session-lifecycle] could not stamp the queue boundary interrupt', {
-      sessionId: row.sessionId, commandId: row.commandId,
-      error: err instanceof Error ? err.message : String(err),
-    });
-  }
-  const aborted = await abortRuntimeTurn(row.sessionId);
-  logger.info('[session-lifecycle] queued prompt ended the turn its boundary interrupt never ended', {
-    sessionId: row.sessionId, commandId: row.commandId, aborted,
-    runtimeSessionId: turn.opencodeSessionId,
-  });
 }
 
 async function wakeAfterAdmission(row: SessionLifecycleCommandRow): Promise<void> {
@@ -128,10 +70,57 @@ async function wakeAfterAdmission(row: SessionLifecycleCommandRow): Promise<void
   }
 }
 
+/**
+ * The prompt with its Bot chat sender line (`lib/bots/sender.ts`). Only a
+ * person's own prompt is stamped: a `noReply` notice or an agent session's
+ * message has no person. A `/` command is never stamped (`stampBotPrompt`).
+ * A stamped prompt is delivered without `author`. A failed read sends the
+ * prompt unstamped, with `author` as before.
+ */
+async function stampBotChatSender(row: SessionLifecycleCommandRow, payload: QueuedContinueSessionPayload,
+  text: string): Promise<{ payload: QueuedContinueSessionPayload; text: string }> {
+  const person = payload.noReply === true || payload.authorSessionId ? null : row.actorUserId;
+  if (!person) return { payload, text };
+  try {
+    const sender = await botSenderPrefix(row.sessionId!, person);
+    if (!sender) return { payload, text };
+    const stamped = stampBotPrompt(text, payload.parts, sender);
+    if (!stamped) return { payload, text };
+    return {
+      payload: { ...payload, text: stamped.text, ...(stamped.parts ? { parts: stamped.parts } : {}), senderStamped: true },
+      text: stamped.text,
+    };
+  } catch (error) {
+    logger.warn('[session-lifecycle] bot sender read failed; sending unstamped', {
+      sessionId: row.sessionId, commandId: row.commandId, error,
+    });
+    return { payload, text };
+  }
+}
+
+/**
+ * `pinnedSenderOverrides` for a claimed row: the payload to deliver, with the
+ * approved agent pinned. A refusal fails the row for good, a failed read retries it.
+ */
+async function senderAgentGrant(row: SessionLifecycleCommandRow,
+  payload: QueuedContinueSessionPayload): Promise<QueuedContinueSessionPayload | 'queued' | 'failed'> {
+  try {
+    const own = payload.overrides ?? undefined;
+    const overrides = await pinnedSenderOverrides(row, own);
+    return overrides === own ? payload : { ...payload, ...(overrides ? { overrides } : {}) };
+  } catch (error) {
+    const refused = error instanceof PromptDeliveryRefused;
+    await markCommandFailed(row, error instanceof Error ? error.message : String(error), {
+      retryable: !refused, attempts: row.attempts, sessionId: row.sessionId,
+    });
+    return refused ? 'failed' : 'queued';
+  }
+}
+
 export async function executeQueuedContinue(
   row: SessionLifecycleCommandRow,
 ): Promise<'succeeded' | 'queued' | 'failed'> {
-  const payload = row.payload as unknown as QueuedContinueSessionPayload;
+  let payload = row.payload as unknown as QueuedContinueSessionPayload;
   let text = typeof payload.text === 'string' ? payload.text : '';
   const hasBody = !!text || (payload.parts?.length ?? 0) > 0;
   if (!row.sessionId || !hasBody) {
@@ -141,19 +130,15 @@ export async function executeQueuedContinue(
     });
     return 'failed';
   }
-  if (row.source === 'system:artifact-comment') {
-    try {
-      text = (await refreshArtifactCommentQueuedPrompt(row)).text;
-      payload.text = text;
-      payload.parts = undefined;
-    } catch (error) {
-      const retryable = !(error instanceof PromptDeliveryRefused);
-      await markCommandFailed(row, error instanceof Error ? error.message : 'Artifact comment delivery validation failed', {
-        retryable, attempts: row.attempts, sessionId: row.sessionId,
-      });
-      return retryable ? 'queued' : 'failed';
-    }
-  }
+  // A person's prompt runs only while its sender may still run the agent the
+  // delivery will run: checked here, before admission, placement or the open
+  // can wake a box (`delivery-agent-grant.ts`).
+  const grant = await senderAgentGrant(row, payload);
+  if (typeof grant === 'string') return grant;
+  payload = grant;
+  // A Bot chat is shared by its members (D6): each person's prompt names its
+  // sender, and the stamped body is what both deliveries post and the log keeps.
+  ({ payload, text } = await stampBotChatSender(row, payload, text));
   const tl = new ProvisionTimeline(row.commandId, 'deliver');
   const admitted = await admitQueuedContinue(row, tl);
   if (typeof admitted === 'object') return deliverSteer(row, payload, text, admitted.steerInto, tl);
@@ -220,7 +205,13 @@ export async function executeQueuedContinue(
   return outcome;
 }
 
-type WirePlacement = { wireMessageId: string | undefined; underPlaced: boolean; resume?: InterruptedTurn };
+type WirePlacement = {
+  wireMessageId: string | undefined;
+  underPlaced: boolean;
+  resume?: InterruptedTurn;
+  /** The runtime keeps message ids and orders by position: no strand to prove or repair. */
+  stableIds?: boolean;
+};
 type Placement = { outcome: 'succeeded' | 'queued' | 'failed' } | (WirePlacement & { placedIntoLiveTurn: boolean });
 
 async function checkTranscript(row: SessionLifecycleCommandRow,
@@ -272,7 +263,9 @@ async function placeQueuedContinue(row: SessionLifecycleCommandRow, payload: Que
       typeof (row.result as { admission_reason?: unknown } | null)?.admission_reason === 'string';
   const redeliveries = Number(payload.redeliveries ?? 0);
   const deliveryAttempt = Number(payload.deliveryAttempt ?? 0);
-  // Every batch row takes a fresh id above the sibling posted before it.
+  // Each of these reads the transcript before the POST (the answered check).
+  // On a runtime that orders by id, every one takes a fresh id: a batch row
+  // above the sibling posted before it. A runtime that keeps ids keeps it.
   const remintKnown = deliveryAttempt > 0 || redeliveries > 0 || waited || batch;
   let turnLive = false;
   if (payload.wireMessageId && !remintKnown) {
@@ -289,7 +282,11 @@ async function placeQueuedContinue(row: SessionLifecycleCommandRow, payload: Que
   }
   const placement = await inspectWirePlacement(row, payload, tl, remintKnown, turnLive, deliveryAttempt, redeliveries);
   if ('outcome' in placement) return placement;
-  return { ...placement, placedIntoLiveTurn: !!placement.wireMessageId && (turnLive || remintKnown) };
+  // The live-placement proof and its repair (`repairPlacement`) exist for a
+  // runtime that orders by id. On one that keeps ids, a kept id sorts below the
+  // turn it waited behind by design, and the strand check would read that as
+  // stranded and re-mint it.
+  return { ...placement, placedIntoLiveTurn: !placement.stableIds && !!placement.wireMessageId && (turnLive || remintKnown) };
 }
 
 async function inspectWirePlacement(row: SessionLifecycleCommandRow, payload: QueuedContinueSessionPayload,
@@ -306,18 +303,38 @@ async function inspectWirePlacement(row: SessionLifecycleCommandRow, payload: Qu
       payload.redeliveredMessageId,
       ...(payload.redeliveredMessageIds ?? []),
     ].filter((id): id is string => typeof id === 'string' && id.length > 0);
-    const transcript = await readInboxTranscriptState(row, deliveredIds, {
-      full: deliveryAttempt > 0 || redeliveries > 0,
-    });
+    const [transcript, stableIds] = await Promise.all([
+      readInboxTranscriptState(row, deliveredIds, {
+        full: deliveryAttempt > 0 || redeliveries > 0,
+      }),
+      sessionKeepsMessageIds(row.sessionId, row.actorUserId),
+    ]);
     tl.mark('transcript-read');
     const checked = await checkTranscript(row, transcript, deliveryAttempt, redeliveries, deliveredIds);
     if (typeof checked === 'string') return { outcome: checked };
     resume = checked?.resume;
+    // A runtime that keeps message ids (pi) gets the prompt under the id it
+    // already has: the client's, the one the inbox lists and the log will
+    // hold. That covers a prompt that waited, a released Stop batch row and a
+    // redelivery. Re-minted anyway: a continuation (a new message, and the
+    // original id is known to the runtime), an unreadable transcript, and an
+    // id `keepsWireIdOnStableRuntime` refuses.
+    if (
+      stableIds &&
+      !resume &&
+      transcript.read &&
+      transcript.tip &&
+      keepsWireIdOnStableRuntime(transcript.tip, payload.wireMessageId)
+    ) {
+      tl.mark('kept');
+      return { wireMessageId: payload.wireMessageId, underPlaced: false, stableIds };
+    }
     // A released Stop batch row never stays under: the open user message
     // above it is the sibling posted `noReply` just before it (KRTX-683), and
     // OpenCode orders by id — kept, the batch renders out of order with its
     // first prompt under the answer. Re-minting puts each row above the last.
     if (
+      !stableIds &&
       deliveryAttempt === 0 &&
       redeliveries === 0 &&
       !payload.releasedBatchId &&
@@ -333,6 +350,7 @@ async function inspectWirePlacement(row: SessionLifecycleCommandRow, payload: Qu
       wireMessageId = await remintWireMessageId(row, payload, transcript);
       tl.mark('remint');
     }
+    return { wireMessageId, underPlaced, stableIds, ...(resume ? { resume } : {}) };
   }
   return { wireMessageId, underPlaced, ...(resume ? { resume } : {}) };
 }

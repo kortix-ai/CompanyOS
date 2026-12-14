@@ -15,7 +15,7 @@
 import { useMemo } from 'react';
 import type { ClassifiedPart, TurnError } from '../../core/turns';
 import { classifyTurn } from '../../core/turns';
-import type { MessageWithParts } from '../use-opencode-sessions';
+import type { MessageWithParts } from '../use-runtime-sessions';
 
 export interface TurnView {
   /** The original message this view was classified from — kept around so a
@@ -27,6 +27,11 @@ export interface TurnView {
   isEmpty: boolean;
 }
 
+const turnViewCache = new WeakMap<
+  MessageWithParts,
+  { info: MessageWithParts['info']; parts: MessageWithParts['parts']; view: TurnView }
+>();
+
 /**
  * Classify every message in a session's message list into a `TurnView`.
  * One `TurnView` per message (NOT per user/assistant turn-group — pair with
@@ -37,8 +42,14 @@ export function useChatTurns(messages: readonly MessageWithParts[]): TurnView[] 
   return useMemo(
     () =>
       messages.map((message) => {
+        const cached = turnViewCache.get(message);
+        if (cached && cached.info === message.info && cached.parts === message.parts) {
+          return cached.view;
+        }
         const { parts, error, isEmpty } = classifyTurn(message);
-        return { message, parts, error, isEmpty };
+        const view: TurnView = { message, parts, error, isEmpty };
+        turnViewCache.set(message, { info: message.info, parts: message.parts, view });
+        return view;
       }),
     [messages],
   );

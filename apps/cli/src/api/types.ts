@@ -3,6 +3,8 @@
 
 export interface AccountMembership {
   account_id: string;
+  /** The account's one workspace (null: none, or several older projects). */
+  workspace_id?: string | null;
   slug: string;
   name: string;
   role: string;
@@ -14,6 +16,8 @@ export interface MeResponse {
   token_context?: {
     auth_type: string | null;
     project_id: string | null;
+    /** The workspace a bound credential is bound to (= `project_id`). */
+    workspace_id?: string | null;
     session_id: string | null;
     agent: string | null;
     connectors: string[] | 'all' | null;
@@ -42,6 +46,14 @@ export interface ProjectSummary {
   updated_at: string;
   /** Web dashboard URL for this project (server-provided; not the API host). */
   dashboard_url?: string;
+  /** The workspace's feature flags, on or off (`experimental` of the project the API serializes). */
+  experimental?: Partial<Record<string, boolean>>;
+  /** `GET /v1/workspaces` (2026-11-06 and later): the workspace id (= project_id). */
+  workspace_id?: string;
+  /** `GET /v1/workspaces`: the caller's workspace role. */
+  role?: string | null;
+  /** `GET /v1/workspaces`: active, setup_required (pays, no project yet) or deleting. */
+  state?: 'active' | 'setup_required' | 'deleting';
 }
 
 // ── Custom LLM providers (`GET /projects/:id/custom-providers`) ───────────
@@ -88,6 +100,8 @@ export interface ProjectSecret {
     | 'git_proxy'
     | 'http_broker'
     | 'network'
+    /** A website login the sandbox browser types (`kortix secrets logins`). */
+    | 'browser'
     | null;
   /** Whether the selected delivery path is usable. */
   delivery_status?: 'available' | 'unavailable' | 'disabled';
@@ -104,10 +118,21 @@ export interface ProjectSecret {
   }>;
   /** False when the value is shared with specific people and the caller is not one of them. */
   usable?: boolean;
+  /** Read from a session: why that session does not receive this secret
+   *  (`agent_grant_unscoped`: an egress or broker secret needs a grant that names it). */
+  withheld_reason?: 'agent_grant_unscoped' | 'agent_grant_excludes' | 'denied' | null;
   /** Can the server decrypt the shared value? Absent when none is set, and on older servers. */
   status?: 'ok' | 'undecryptable';
+  /** Why no sandbox receives the shared value: a NUL byte, or over the 128 KiB
+   *  limit for one env var. Absent on older servers. */
+  value_issue?: 'contains_nul' | 'too_large' | null;
   /** The caller's own override; `status` says whether the server can decrypt it. */
-  mine?: { active: boolean; updated_at: string; status?: 'ok' | 'undecryptable' } | null;
+  mine?: {
+    active: boolean;
+    updated_at: string;
+    status?: 'ok' | 'undecryptable';
+    value_issue?: 'contains_nul' | 'too_large' | null;
+  } | null;
 }
 
 export interface ProjectSecretsResponse {
@@ -174,11 +199,8 @@ export interface ProjectSession {
   sandbox_provider: string;
   sandbox_id: string;
   sandbox_url: string | null;
-  /** Served by a W4 API; read it before `opencode_session_id`. */
   runtime_session_id?: string | null;
-  /** @deprecated The pre-W4 name of `runtime_session_id`. */
-  opencode_session_id: string | null;
-  /** The runtime's conversation tree (a W4 API); older APIs only have `metadata.opencode_sessions`. */
+  /** The runtime's conversation tree. */
   runtime_sessions?: unknown[];
   /** Resolved display name: user-set custom_name, else the auto runtime title. */
   name: string | null;
@@ -320,6 +342,8 @@ export interface ProjectTrigger {
   name: string;
   type: 'cron' | 'webhook' | 'event' | 'app';
   agent: string;
+  /** Model for the trigger's runs (`provider/model` or a managed id); null = the workspace default. Absent on older APIs. */
+  model?: string | null;
   enabled: boolean;
   cron: string | null;
   /** One-off run instant (ISO); exclusive with cron. */
@@ -337,15 +361,19 @@ export interface ProjectTrigger {
   prompt_template: string;
   /** 'fresh' (default) mints a new session per fire; 'reuse' re-prompts one persistent session. */
   session_mode: 'fresh' | 'reuse';
+  /** App triggers: the silence alert window in seconds; null when unset. Older servers send null for every type. */
+  expect_event_within_seconds?: number | null;
   /** Runs it may start in any 60 minutes; null = unset (the default, 60). Older servers omit it. */
   max_runs_per_hour?: number | null;
   /** Runs it may start in a UTC day; null = no daily cap. Older servers omit it. */
   max_runs_per_day?: number | null;
-  /** Fresh session mode only (KRTX-1721). Null when unset: skip for cron, allow otherwise. */
+  /** Overlap (KRTX-1721), every session mode. Null when unset: skip for cron, allow otherwise. */
   overlap?: 'skip' | 'allow' | null;
   /** Set while the trigger paused itself after a sustained run-limit breach (KRTX-1721). */
   auto_paused_at?: string | null;
   auto_paused_reason?: string | null;
+  /** `billing` or `no_usable_model`: the pause ends by itself once the account can run it. */
+  auto_paused_code?: 'billing' | 'no_usable_model' | null;
   last_fired_at: string | null;
   /** `queued`, `fired`, or `failed` (the prompt was not delivered, or its run ended with an error). */
   last_status?: string | null;
@@ -412,6 +440,8 @@ export interface TriggerRun {
 export interface TriggerRunList {
   runs: TriggerRun[];
   next_cursor: string | null;
+  /** Runs left out because the caller may not open their session. An older API omits it. */
+  hidden_count?: number;
 }
 
 // ── Change Requests ───────────────────────────────────────────────────────
@@ -437,6 +467,29 @@ export interface ChangeRequest {
   merge_commit_sha: string | null;
   closed_at: string | null;
   closed_by: string | null;
+  /** `'auto'` when the request merged by itself. Absent on an older API. */
+  merge_mode?: 'manual' | 'auto';
+  /** What auto-merge did with a request an agent session opened. Absent when it
+   *  did not run (flag off, a person opened it) and on an older API. */
+  auto_merge?: {
+    /** `checking`: a check of the request is running now; `code` and `reason` are null. */
+    status: 'merged' | 'held' | 'checking';
+    code: string | null;
+    reason: string | null;
+    /** A hold that is checked again on the next push, not a hold for a person. */
+    retryable?: boolean;
+  };
+  /** Only in the create answer: `true` (HTTP 200) when the session's open
+   *  request from the same branch into the same base took the new title
+   *  instead of a second request being written. Absent on an older API. */
+  updated?: boolean;
+  /** The commit that undid this request's merge on its base branch. The request
+   *  keeps `status: 'merged'`. Absent when it was not reverted, and on an older API. */
+  revert?: {
+    commit_sha: string;
+    reverted_by: string;
+    reverted_at: string;
+  };
   metadata: Record<string, unknown>;
   created_at: string;
   updated_at: string;
@@ -473,6 +526,8 @@ export interface ChangeRequestDiffResponse {
   additions: number;
   deletions: number;
   patch: string;
+  /** True when the server could not produce the patch text (over its diff size limit): `patch` is '' and `files` lists what changed. */
+  patch_truncated?: boolean;
 }
 
 export interface ChangeRequestMergePreview {
@@ -495,4 +550,19 @@ export interface ChangeRequestMergeResponse {
   };
   /** Other open requests on the same base whose commits this merge carried; each is now merged. */
   also_merged?: Array<{ cr_id: string; number: number }>;
+}
+
+export interface ChangeRequestRevertResponse {
+  /** The request, still `merged`, with its `revert` record. */
+  change_request: ChangeRequest;
+  revert: {
+    /** The new commit on the base branch that undoes the merge. */
+    commit_sha: string;
+    /** The merge commit it undoes. */
+    merge_commit_sha: string;
+    base_sha_before: string;
+    base_sha_after: string;
+  };
+  /** Other requests the same merge carried; the revert undid them too. */
+  also_reverted?: Array<{ cr_id: string; number: number }>;
 }

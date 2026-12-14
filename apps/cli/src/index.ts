@@ -4,60 +4,6 @@ import { printBanner } from './banner.ts';
 import { liftLeadingGlobalFlags } from './command-argv.ts';
 import { type Command, commandFeatureFlag, TIERS } from './command-table.ts';
 import { enabledFeatureFlags, featureOffMessage, featureShown } from './feature-flags.ts';
-import { runAccess } from './commands/access.ts';
-import { runAccounts } from './commands/accounts.ts';
-import { runAgents } from './commands/agents.ts';
-import { runApps } from './commands/apps.ts';
-import { runAudit } from './commands/audit.ts';
-import { runBilling } from './commands/billing.ts';
-import { runCapture } from './commands/capture.ts';
-import { runChannels } from './commands/channels.ts';
-import { runConnectors } from './commands/connectors.ts';
-import { runCr } from './commands/cr.ts';
-import { runDoctor } from './commands/doctor.ts';
-import { runEnv } from './commands/env.ts';
-import { runFeedback } from './commands/feedback.ts';
-import { runDrive } from './commands/drive.ts';
-import { runFiles } from './commands/files.ts';
-import { runGateway } from './commands/gateway.ts';
-import { runGitCredential } from './commands/git-credential.ts';
-import { runGrants } from './commands/grants.ts';
-import { runGroups } from './commands/groups.ts';
-import { runHosts } from './commands/hosts.ts';
-import { runInit } from './commands/init.ts';
-import { runLogin } from './commands/login.ts';
-import { runLogout } from './commands/logout.ts';
-import { runMarketplace } from './commands/marketplace.ts';
-import { runMembers } from './commands/members.ts';
-import { runModels } from './commands/models.ts';
-import { runPermissions } from './commands/permissions.ts';
-import { runProjects } from './commands/projects.ts';
-import { runProviders } from './commands/providers.ts';
-import { runRegistry } from './commands/registry.ts';
-import { runReminders } from './commands/reminders.ts';
-import { runGoals } from './commands/goals.ts';
-import { runTasks } from './commands/tasks.ts';
-import { runArtifacts } from './commands/artifacts.ts';
-import { runReview } from './commands/review.ts';
-import { runRoles } from './commands/roles.ts';
-import { runSandboxes } from './commands/sandboxes.ts';
-import { runSchema } from './commands/schema.ts';
-import { runSecrets } from './commands/secrets.ts';
-import { runSelfHost } from './commands/self-host.ts';
-import { runSessionsChat } from './commands/sessions-chat.ts';
-import { runSessions } from './commands/sessions.ts';
-import { runShip } from './commands/ship.ts';
-import { runSystemSkills } from './commands/system-skills.ts';
-import { runTokens } from './commands/tokens.ts';
-import { runTools } from './commands/tools.ts';
-import { runTriggers } from './commands/triggers.ts';
-import { runChrome } from './commands/chrome.ts';
-import { runPeers, runRooms } from './commands/rooms.ts';
-import { runTui } from './commands/tui.ts';
-import { runUninstall } from './commands/uninstall.ts';
-import { runUpdate } from './commands/update.ts';
-import { runValidate } from './commands/validate.ts';
-import { runToken, runWhoami } from './commands/whoami.ts';
 import { renderContext, renderHostNotice } from './host-notice.ts';
 import { confirm } from './prompts.ts';
 import { C, header, pad, rule, visibleWidth } from './style.ts';
@@ -69,11 +15,13 @@ import {
   resolveUpdateStatus,
   snoozeUpdate,
 } from './update-check.ts';
+import { resolveCliVersion } from './cli-version.ts';
 
 // CI bakes the real version via --define process.env.KORTIX_CLI_VERSION (the
-// unified X.Y.Z on release, X.Y.Z-dev.<sha> on dev). This fallback only applies
-// to a bare `bun run src/index.ts` during local dev.
-const VERSION = process.env.KORTIX_CLI_VERSION ?? 'dev';
+// unified X.Y.Z on release, X.Y.Z-dev.<sha> on dev). The `dev` fallback only
+// applies to a bare `bun run src/index.ts` during local dev. In a session, the
+// release the API serves replaces a staging stamp of the same commit.
+const VERSION = resolveCliVersion(process.env.KORTIX_CLI_VERSION ?? 'dev', process.env);
 
 /** A faded, labeled divider that bands a tier above its (bold) section titles. */
 function tierBand(label: string): string {
@@ -113,13 +61,17 @@ function renderHelp(flags: Set<string> | null): string {
     `  ${C.dim}Run${C.reset} ${C.cyan}kortix <subcommand> --help${C.reset} ${C.dim}for command-specific options.${C.reset}`,
   );
   lines.push(
-    '  --debug  Print resolved host, account and credential source to stderr (also KORTIX_DEBUG=1).',
+    '  --debug  Print resolved host, workspace and credential source to stderr (also KORTIX_DEBUG=1).',
   );
   lines.push('');
   lines.push('  Inside a Kortix sandbox, plain commands use the delegated session identity,');
   lines.push('  not stored host credentials. KORTIX_DISABLE_SANDBOX_ENV_FILE=1 disables the');
   lines.push('  sandbox env-file fallback. To use stored credentials, also unset exported KORTIX_TOKEN,');
   lines.push('  KORTIX_API_URL, KORTIX_FRONTEND_URL and KORTIX_PROJECT_ID for that invocation.');
+  lines.push('');
+  lines.push(
+    `  ${C.dim}Older names still work: projects → workspaces, --project → --workspace, KORTIX_PROJECT_ID → KORTIX_WORKSPACE_ID.${C.reset}`,
+  );
   lines.push('');
   return lines.join('\n');
 }
@@ -128,7 +80,7 @@ function printVersion(): void {
   process.stdout.write(`${header('Kortix CLI', VERSION)}\n`);
 }
 
-// The landing screen: ASCII banner → host/account/project context → update
+// The landing screen: ASCII banner → host/workspace context → update
 // notice → the grouped command list. `kortix`, `kortix help`, and
 // `kortix --help` all render EXACTLY this, so there's no "which one shows the
 // banner/context" surprise. The one difference is that BARE `kortix` may stop
@@ -136,7 +88,7 @@ function printVersion(): void {
 // request stays a pure, non-blocking render.
 async function printLanding(opts: { offerUpdate: boolean; argv?: readonly string[] }): Promise<void> {
   printBanner();
-  // Always surface what host/account/project commands will act on.
+  // Always surface what host/workspace commands will act on.
   process.stdout.write(`${renderContext()}\n`);
   if (opts.offerUpdate) {
     if (await offerInteractiveUpdate()) return; // binary replaced — this help is stale
@@ -194,7 +146,7 @@ async function offerInteractiveUpdate(): Promise<boolean> {
   }
 
   process.stdout.write('\n');
-  if ((await runUpdate([])) !== 0) return false;
+  if ((await (await import('./commands/update.ts')).runUpdate([])) !== 0) return false;
   process.stdout.write(
     `  ${C.dim}Run ${C.reset}${C.cyan}kortix${C.reset}${C.dim} again to pick it up.${C.reset}\n\n`,
   );
@@ -204,9 +156,8 @@ async function offerInteractiveUpdate(): Promise<boolean> {
 /**
  * argv[0] → handler for every routed command. Aliases point at the same
  * handler (`deploy`→ship, `t`→tui, `perms`→permissions,
- * `session`→sessions); the token-only, remind and
- * skills adapters keep their extra arguments; `registry` keeps its stderr
- * warning. `help`, `version`, `git-credential` and bare `kortix` stay
+ * `session`→sessions, `workspace`/`projects`/`project`→workspaces); the token-only, remind and
+ * skills adapters keep their extra arguments. `help`, `version`, `git-credential` and bare `kortix` stay
  * special-cased in main() — they are landing-screen or protocol verbs, not
  * subcommand dispatch.
  *
@@ -218,79 +169,99 @@ async function offerInteractiveUpdate(): Promise<boolean> {
 type RootCommandHandler = (argv: string[], invoked: string) => number | Promise<number>;
 
 const COMMAND_HANDLERS: Record<string, RootCommandHandler> = {
-  init: (rest) => runInit(rest),
-  ship: (rest) => runShip(rest),
-  deploy: (rest) => runShip(rest),
-  validate: (rest) => runValidate(rest),
-  schema: (rest) => runSchema(rest),
-  'self-host': (rest) => runSelfHost(rest),
-  login: (rest) => runLogin(rest),
-  logout: (rest) => runLogout(rest),
-  whoami: (rest) => runWhoami(rest),
-  doctor: (rest) => runDoctor(rest),
-  token: (rest) => runToken(rest),
-  hosts: (rest) => runHosts(rest),
-  accounts: (rest) => runAccounts(rest),
-  members: (rest) => runMembers(rest),
-  groups: (rest) => runGroups(rest),
-  tokens: (rest) => runTokens(rest),
-  billing: (rest) => runBilling(rest),
-  projects: (rest) => runProjects(rest),
-  sessions: (rest) => runSessions(rest),
-  session: (rest) => runSessions(rest),
-  chat: (rest) => runSessionsChat(rest),
-  tui: (rest) => runTui(rest),
-  t: (rest) => runTui(rest),
-  files: (rest) => runFiles(rest),
-  drive: (rest) => runDrive(rest),
-  cr: (rest) => runCr(rest),
-  review: (rest) => runReview(rest),
+  init: (rest) => import('./commands/init.ts').then((m) => m.runInit(rest)),
+  ship: (rest) => import('./commands/ship.ts').then((m) => m.runShip(rest)),
+  deploy: (rest) => import('./commands/ship.ts').then((m) => m.runShip(rest)),
+  validate: (rest) => import('./commands/validate.ts').then((m) => m.runValidate(rest)),
+  schema: (rest) => import('./commands/schema.ts').then((m) => m.runSchema(rest)),
+  templates: (rest) => import('./commands/templates.ts').then((m) => m.runTemplates(rest)),
+  plan: (rest) => import('./commands/plan.ts').then((m) => m.runPlan(rest)),
+  onboard: (rest) => import('./commands/onboard.ts').then((m) => m.runOnboard(rest)),
+  'self-host': (rest) => import('./commands/self-host.ts').then((m) => m.runSelfHost(rest)),
+  login: (rest) => import('./commands/login.ts').then((m) => m.runLogin(rest)),
+  logout: (rest) => import('./commands/logout.ts').then((m) => m.runLogout(rest)),
+  whoami: (rest) => import('./commands/whoami.ts').then((m) => m.runWhoami(rest)),
+  doctor: (rest) => import('./commands/doctor.ts').then((m) => m.runDoctor(rest)),
+  token: (rest) => import('./commands/whoami.ts').then((m) => m.runToken(rest)),
+  hosts: (rest) => import('./commands/hosts.ts').then((m) => m.runHosts(rest)),
+  accounts: (rest) => import('./commands/accounts.ts').then((m) => m.runAccounts(rest)),
+  members: (rest) => import('./commands/members.ts').then((m) => m.runMembers(rest)),
+  groups: (rest) => import('./commands/groups.ts').then((m) => m.runGroups(rest)),
+  tokens: (rest) => import('./commands/tokens.ts').then((m) => m.runTokens(rest)),
+  billing: (rest) => import('./commands/billing.ts').then((m) => m.runBilling(rest)),
+  workspaces: (rest) => import('./commands/projects.ts').then((m) => m.runProjects(rest)),
+  workspace: (rest) => import('./commands/projects.ts').then((m) => m.runProjects(rest)),
+  // Older names of `workspaces`, kept working for scripts. Not listed in help.
+  projects: (rest) => import('./commands/projects.ts').then((m) => m.runProjects(rest, { olderName: true })),
+  project: (rest) => import('./commands/projects.ts').then((m) => m.runProjects(rest, { olderName: true })),
+  sessions: (rest) => import('./commands/sessions.ts').then((m) => m.runSessions(rest)),
+  session: (rest) => import('./commands/sessions.ts').then((m) => m.runSessions(rest)),
+  // `kortix board post|history` is an agent's chat with a person (chat.ts). `kortix chat post|send|history` is the same command;
+  // any other first argument to `chat` is the session REPL.
+  board: (rest) => import('./commands/chat.ts').then((m) => m.runChat(rest)),
+  chat: (rest) =>
+    rest[0] === 'post' || rest[0] === 'send' || rest[0] === 'history'
+      ? import('./commands/chat.ts').then((m) => m.runChat(rest))
+      : import('./commands/sessions-chat.ts').then((m) => m.runSessionsChat(rest)),
+  tui: (rest) => import('./commands/tui.ts').then((m) => m.runTui(rest)),
+  t: (rest) => import('./commands/tui.ts').then((m) => m.runTui(rest)),
+  files: (rest) => import('./commands/files.ts').then((m) => m.runFiles(rest)),
+  drive: (rest) => import('./commands/drive.ts').then((m) => m.runDrive(rest)),
+  search: (rest) => import('./commands/search.ts').then((m) => m.runSearch(rest)),
+  cr: (rest) => import('./commands/cr.ts').then((m) => m.runCr(rest)),
+  config: (rest) => import('./commands/config.ts').then((m) => m.runConfig(rest)),
+  review: (rest) => import('./commands/review.ts').then((m) => m.runReview(rest)),
   // Hidden alias, not in the command table: the name `automations` had before Triggers won. Its `add` was runtime.
-  automations: (rest) => runTriggers(rest[0] === 'add' || rest[0] === 'create' ? [...rest, '--runtime'] : rest),
-  triggers: (rest) => runTriggers(rest),
-  loops: (rest) => runReminders(rest),
-  reminders: (rest) => runReminders(rest),
-  chrome: (rest) => runChrome(rest),
-  goals: (rest) => runGoals(rest),
-  artifacts: (rest) => runArtifacts(rest),
-  capture: (rest) => runCapture(rest),
-  loop: (rest) => runReminders(rest, true),
-  remind: (rest) => runReminders(rest, true),
-  connectors: (rest) => runConnectors(rest),
-  secrets: (rest) => runSecrets(rest),
-  providers: (rest) => runProviders(rest),
-  env: (rest) => runEnv(rest),
-  gateway: (rest) => runGateway(rest),
-  apps: (rest) => runApps(rest),
-  channels: (rest) => runChannels(rest),
-  sandboxes: (rest) => runSandboxes(rest),
-  marketplace: (rest) => runMarketplace(rest),
-  'system-skills': (rest, invoked) => runSystemSkills(rest, invoked),
-  skills: (rest, invoked) => runSystemSkills(rest, invoked),
-  registry: (rest) => {
-    process.stderr.write(
-      `${C.yellow}developer command:${C.reset} registry is an internal marketplace authoring format; use ${C.cyan}kortix marketplace${C.reset} for normal install/search.\n`,
-    );
-    return runRegistry(rest);
-  },
-  agents: (rest) => runAgents(rest),
-  tools: (rest) => runTools(rest),
-  models: (rest) => runModels(rest),
-  access: (rest) => runAccess(rest),
-  roles: (rest) => runRoles(rest),
-  permissions: (rest) => runPermissions(rest),
-  perms: (rest) => runPermissions(rest),
-  audit: (rest) => runAudit(rest),
-  feedback: (rest) => runFeedback(rest),
-  grants: (rest) => runGrants(rest),
-  update: (rest) => runUpdate(rest),
-  uninstall: (rest) => runUninstall(rest),
-  rooms: (rest) => runRooms(rest),
-  peers: (rest) => runPeers(rest),
-  tasks: (rest) => runTasks(rest),
+  automations: (rest) => import('./commands/triggers.ts').then((m) => m.runTriggers(rest[0] === 'add' || rest[0] === 'create' ? [...rest, '--runtime'] : rest)),
+  triggers: (rest) => import('./commands/triggers.ts').then((m) => m.runTriggers(rest)),
+  events: (rest) => import('./commands/events.ts').then((m) => m.runEvents(rest)),
+  loops: (rest) => import('./commands/reminders.ts').then((m) => m.runReminders(rest)),
+  reminders: (rest) => import('./commands/reminders.ts').then((m) => m.runReminders(rest)),
+  chrome: (rest) => import('./commands/chrome.ts').then((m) => m.runChrome(rest)),
+  computer: (rest) => import('./commands/computer.ts').then((m) => m.runComputer(rest)),
+  browser: (rest) => import('./commands/browser-provider.ts').then((m) => m.runBrowser(rest)),
+  goals: (rest) => import('./commands/goals.ts').then((m) => m.runGoals(rest)),
+  bots: (rest) => import('./commands/bots.ts').then((m) => m.runBots(rest)),
+  evals: (rest) => import('./commands/evals.ts').then((m) => m.runEvals(rest)),
+  artifacts: (rest) => import('./commands/artifacts.ts').then((m) => m.runArtifacts(rest)),
+  canvas: (rest) => import('./commands/canvas.ts').then((m) => m.runCanvas(rest)),
+  capture: (rest) => import('./commands/capture.ts').then((m) => m.runCapture(rest)),
+  spaces: (rest) => import('./commands/spaces.ts').then((m) => m.runSpaces(rest)),
+  loop: (rest) => import('./commands/reminders.ts').then((m) => m.runReminders(rest, true)),
+  remind: (rest) => import('./commands/reminders.ts').then((m) => m.runReminders(rest, true)),
+  connectors: (rest) => import('./commands/connectors.ts').then((m) => m.runConnectors(rest)),
+  secrets: (rest) => import('./commands/secrets.ts').then((m) => m.runSecrets(rest)),
+  ops: (rest) => import('./commands/operations.ts').then((m) => m.runOps(rest)),
+  providers: (rest) => import('./commands/providers.ts').then((m) => m.runProviders(rest)),
+  env: (rest) => import('./commands/env.ts').then((m) => m.runEnv(rest)),
+  gateway: (rest) => import('./commands/gateway.ts').then((m) => m.runGateway(rest)),
+  apps: (rest) => import('./commands/apps.ts').then((m) => m.runApps(rest)),
+  channels: (rest) => import('./commands/channels.ts').then((m) => m.runChannels(rest)),
+  sandboxes: (rest) => import('./commands/sandboxes.ts').then((m) => m.runSandboxes(rest)),
+  'system-skills': (rest, invoked) => import('./commands/system-skills.ts').then((m) => m.runSystemSkills(rest, invoked)),
+  skills: (rest, invoked) => import('./commands/system-skills.ts').then((m) => m.runSystemSkills(rest, invoked)),
+  agents: (rest) => import('./commands/agents.ts').then((m) => m.runAgents(rest)),
+  tools: (rest) => import('./commands/tools.ts').then((m) => m.runTools(rest)),
+  models: (rest) => import('./commands/models.ts').then((m) => m.runModels(rest)),
+  access: (rest) => import('./commands/access.ts').then((m) => m.runAccess(rest)),
+  roles: (rest) => import('./commands/roles.ts').then((m) => m.runRoles(rest)),
+  permissions: (rest) => import('./commands/permissions.ts').then((m) => m.runPermissions(rest)),
+  perms: (rest) => import('./commands/permissions.ts').then((m) => m.runPermissions(rest)),
+  audit: (rest) => import('./commands/audit.ts').then((m) => m.runAudit(rest)),
+  feedback: (rest) => import('./commands/feedback.ts').then((m) => m.runFeedback(rest)),
+  grants: (rest) => import('./commands/grants.ts').then((m) => m.runGrants(rest)),
+  update: (rest) => import('./commands/update.ts').then((m) => m.runUpdate(rest)),
+  uninstall: (rest) => import('./commands/uninstall.ts').then((m) => m.runUninstall(rest)),
+  tasks: (rest) => import('./commands/tasks.ts').then((m) => m.runTasks(rest)),
+  // Last: a newer command never wins an edit-distance tie over an older one
+  // (`kortix les` still suggests `files`).
+  keys: (rest) => import('./commands/keys.ts').then((m) => m.runKeys(rest)),
 };
 
 async function main(rawArgv: string[]): Promise<number> {
+  // A compiled binary names itself for the processes it starts: the TUI runs
+  // the computer agent through it (`kortix __computer-agent`).
+  if (/^(\/\$bunfs\/|B:[\\/]~BUN)/.test(process.argv[1] ?? '')) process.env.KORTIX_BIN = process.execPath;
   let argv = rawArgv;
   const separator = argv.indexOf('--');
   const options = separator < 0 ? argv : argv.slice(0, separator);
@@ -321,6 +292,34 @@ async function main(rawArgv: string[]): Promise<number> {
   if (argv[0] === '--version' || argv[0] === '-v') {
     printVersion();
     return 0;
+  }
+  // The computer agent (`@kortix/agent-tunnel`) runs inside this binary, so a
+  // computer connects with no desktop app and no Node: `kortix computer`, the
+  // TUI's /computer and the background service all run it this way.
+  if (argv[0] === '__computer-agent') {
+    const { runEmbeddedAgent } = await import('@kortix/agent-tunnel/embed');
+    await runEmbeddedAgent(argv.slice(1), {
+      command: process.execPath,
+      args: ['__computer-agent'],
+      version: VERSION,
+      name: 'kortix computer',
+    });
+    // The agent owns the process from here: a command exits when it is done,
+    // and the service keeps running.
+    return 0;
+  }
+  // The dev channel updates itself (dev-update.ts): the hidden worker command,
+  // then, for every other command, a due check started in the background.
+  if (argv[0] === '__dev-update') {
+    const { runDevUpdate } = await import('./dev-update.ts');
+    const result = await runDevUpdate({ version: VERSION }).catch(() => null);
+    return result ? 0 : 1;
+  }
+  if (argv[0] !== 'update' && argv[0] !== 'uninstall') {
+    const { maybeStartDevUpdate, takeDevUpdateNotice } = await import('./dev-update.ts');
+    const notice = isMachineOutput(argv) || !process.stderr.isTTY ? null : takeDevUpdateNotice();
+    if (notice) process.stderr.write(`${C.dim}${notice}${C.reset}\n`);
+    maybeStartDevUpdate(VERSION);
   }
   // Bare `kortix` and explicit help are the same landing screen. Only the bare
   // form offers to update: `kortix --help` is what people (and scripts) reach
@@ -381,7 +380,7 @@ async function main(rawArgv: string[]): Promise<number> {
   // Machine-only Git credential-helper protocol. It must never print the
   // human host/update notices that would corrupt key=value output on stdout.
   if (argv[0] === 'git-credential') {
-    return runGitCredential(argv.slice(1));
+    return (await import('./commands/git-credential.ts')).runGitCredential(argv.slice(1));
   }
   const connectorMachineCommand =
     argv[0] === 'connectors' &&
@@ -389,7 +388,9 @@ async function main(rawArgv: string[]): Promise<number> {
       (argv[1] === 'show' && (argv[2] ?? '').includes('.')) ||
       ((argv[1] === 'ls' || argv[1] === 'list') &&
         argv.some((arg) => arg === '--session' || arg.startsWith('--session='))));
-  if (!connectorMachineCommand && !isMachineOutput(argv)) {
+  // An operation id (`secrets.set`) is a command generated from the API's own routes; it always answers JSON.
+  const operation = argv[0].includes('.') ? (await import('./commands/operations.ts')).operationNamed(argv[0]) : null;
+  if (!connectorMachineCommand && !operation && !isMachineOutput(argv)) {
     printActiveHostNotice(argv);
     await printUpdateNoticeForCommand(argv[0]);
   }
@@ -399,7 +400,7 @@ async function main(rawArgv: string[]): Promise<number> {
   if (argv[0].startsWith('-')) {
     const lines = [
       `${C.red}kortix:${C.reset} unknown option \`${argv[0]}\` in command position`,
-      '       Global flags (--host <name>, --project <id>) work before the command too.',
+      '       Global flags (--host <name>, --workspace <id>) work before the command too.',
       `       Run ${C.cyan}kortix --help${C.reset} for the command list.`,
     ];
     process.stderr.write(`${lines.join('\n')}\n`);
@@ -425,6 +426,7 @@ async function main(rawArgv: string[]): Promise<number> {
     }
     return handler(argv.slice(1), argv[0]);
   }
+  if (operation) return (await import('./commands/operations.ts')).runOperation(operation, argv.slice(1));
   // Anything else is an unknown command. This must NEVER fall through to a
   // project scaffold — `kortix <new-project-name>` used to, which turned
   // every mistyped subcommand into a freshly scaffolded directory in cwd.
@@ -433,7 +435,7 @@ async function main(rawArgv: string[]): Promise<number> {
   const lines = [`${C.red}kortix:${C.reset} unknown command \`${argv[0]}\``];
   if (suggestion) lines.push(`       Did you mean ${C.cyan}kortix ${suggestion}${C.reset}?`);
   lines.push(
-    `       Run ${C.cyan}kortix --help${C.reset} for the full list, or ${C.cyan}kortix init <name>${C.reset} to start a new project.`,
+    `       Run ${C.cyan}kortix --help${C.reset} for the full list, or ${C.cyan}kortix workspaces create <name>${C.reset} to create a workspace.`,
   );
   process.stderr.write(`${lines.join('\n')}\n`);
   return 2;
@@ -538,7 +540,8 @@ main(argvForInvocation(process.argv0 ?? '', process.argv.slice(2)))
   // once, after the command's own output, and only when something was refused.
   .then(async (code) => {
     await printPermissionDenialIdentity();
-    return code;
+    // A call held for a person's approval exits 3.
+    return (await import('./command-helpers.ts')).exitCodeFor(code);
   })
   .then((code) => finish(code))
   .catch(async (err: unknown) => {

@@ -10,13 +10,31 @@
  *     transcript's activity burst, reduced to what a terminal row can carry).
  *  2. Turn an SDK `DiffLine[]` into the single unified-diff string OpenTUI's
  *     `<diff>` renderable parses.
- *  3. The small text rules a terminal needs: tail N lines, truncate to N
+ *  3. The small text rules a terminal needs: head N lines, truncate to N
  *     columns, relative time.
  *
  * `formatElapsed` is NOT redeclared here — `lib/transcript-view.ts` owns it.
+ * `clip` lives in `lib/text.ts` and is re-exported here for the transcript
+ * cards; the relative-time ladders live in `lib/relative-time.ts`.
  */
 
-import type { ClassifiedPart, ClassifiedToolPart, DiffLine, SessionLogMessage, SessionLogTurn } from '@kortix/sdk';
+import {
+  type ClassifiedPart,
+  type ClassifiedToolPart,
+  type DiffLine,
+  type SessionLogMessage,
+  type SessionLogTurn,
+  type ToolView,
+  normalizeActivityToolName,
+  parseKortixToolResult,
+  toolKind,
+} from '@kortix/sdk';
+
+/** `show` and `show_user`, named as the SDK's `groupShowSegments` names them. */
+export function isShowTool(name: string): boolean {
+  const bare = normalizeActivityToolName(name);
+  return bare === 'show' || bare === 'show_user';
+}
 
 // ============================================================================
 // Rows
@@ -82,7 +100,9 @@ export function collapseToolRuns(parts: readonly ClassifiedPart[]): TurnRow[] {
   };
 
   for (const part of visible) {
-    if (part.kind === 'tool') {
+    // A `show` is the agent handing something over: its own card, never folded
+    // into "Completed N steps" (the web keeps it standalone too).
+    if (part.kind === 'tool' && !isShowTool(part.tool.name)) {
       run.push(part);
       continue;
     }
@@ -93,11 +113,41 @@ export function collapseToolRuns(parts: readonly ClassifiedPart[]): TurnRow[] {
   return rows;
 }
 
-/** Row keys the reader can expand or collapse, in document order. */
-export function toggleableKeys(rows: readonly TurnRow[]): string[] {
-  return rows
-    .filter((row) => row.kind === 'steps' || row.part.kind === 'reasoning')
-    .map((row) => row.key);
+/** `keys` with `key` flipped: the expanded set after the reader toggles a row. */
+export function toggleKey(keys: ReadonlySet<string>, key: string): ReadonlySet<string> {
+  const next = new Set(keys);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  return next;
+}
+
+/**
+ * A shell call draws as one closed row the reader opens, not as its command and
+ * output. A shell call that answers with a Kortix card (`kortix … --json`) draws
+ * that card instead, so it is no row. `ToolCard` and `toggleableKeys` both ask
+ * this, so the cursor never lands on a row that does not open.
+ */
+export function isShellRow(tool: ToolView): boolean {
+  if (toolKind(tool.name) !== 'bash') return false;
+  return !(
+    tool.status === 'done' && parseKortixToolResult(tool.outputText ?? tool.output, tool.name)
+  );
+}
+
+/**
+ * Row keys the reader can expand or collapse, in document order: steps runs,
+ * reasoning, and shell calls. The calls of a run are rows only while the run is
+ * open in `expanded`; closed, they are not on screen.
+ */
+export function toggleableKeys(rows: readonly TurnRow[], expanded: ReadonlySet<string>): string[] {
+  return rows.flatMap((row) => {
+    if (row.kind === 'steps') {
+      const calls = expanded.has(row.key) ? row.tools.filter((part) => isShellRow(part.tool)) : [];
+      return [row.key, ...calls.map((part) => part.id)];
+    }
+    if (row.part.kind === 'reasoning') return [row.key];
+    return row.part.kind === 'tool' && isShellRow(row.part.tool) ? [row.key] : [];
+  });
 }
 
 // ============================================================================
@@ -163,14 +213,6 @@ export function stepsLabel(summary: StepsSummary): string {
 // Text rules
 // ============================================================================
 
-/** The last `max` lines of `text`, and how many were dropped above them. */
-export function tailLines(text: string, max: number): { lines: string[]; hidden: number } {
-  const all = text.replace(/\s+$/, '').split('\n');
-  if (max <= 0) return { lines: [], hidden: all.length };
-  if (all.length <= max) return { lines: all, hidden: 0 };
-  return { lines: all.slice(all.length - max), hidden: all.length - max };
-}
-
 /** The first `max` lines of `text`, and how many were dropped below them. */
 export function headLines(text: string, max: number): { lines: string[]; hidden: number } {
   const all = text.replace(/\s+$/, '').split('\n');
@@ -179,24 +221,9 @@ export function headLines(text: string, max: number): { lines: string[]; hidden:
   return { lines: all.slice(0, max), hidden: all.length - max };
 }
 
-/** Clip one line to `width` columns, with an ellipsis when it was clipped. */
-export function clip(text: string, width: number): string {
-  if (width <= 0) return '';
-  if (text.length <= width) return text;
-  return `${text.slice(0, Math.max(width - 1, 0))}…`;
-}
-
-/** `now`, `12s`, `4m`, `3h`, `2d` — the age a turn header prints. */
-export function formatRelativeTime(then: number, now: number = Date.now()): string {
-  const seconds = Math.max(Math.floor((now - then) / 1000), 0);
-  if (seconds < 5) return 'now';
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
-}
+// `clip` moved verbatim to `lib/text.ts`, the relative-time ladders to
+// `lib/relative-time.ts`; the transcript cards keep importing `clip` from here.
+export { clip } from './text.ts';
 
 // ============================================================================
 // Unified diff

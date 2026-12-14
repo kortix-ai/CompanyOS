@@ -37,6 +37,7 @@ for (const key of [
   'KeyboardEvent',
   'MouseEvent',
   'PointerEvent',
+  'MouseEvent',
 ]) {
   globals[key] = Reflect.get(win, key);
 }
@@ -45,14 +46,14 @@ for (const key of [
 let search = '';
 mock.module('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(search),
-  usePathname: () => '/projects/p/review',
+  usePathname: () => '/workspaces/p/review',
   useRouter: () => ({ push() {}, replace() {}, prefetch() {} }),
 }));
 const realUiProvider = { ...(await import('@kortix/ui/providers/ui-provider')) };
 mock.module('@kortix/ui/providers/ui-provider', () => ({
   ...realUiProvider,
   useUiSearchParams: () => new URLSearchParams(search),
-  useUiPathname: () => '/projects/p/review',
+  useUiPathname: () => '/workspaces/p/review',
   useUiRouter: () => ({ push() {}, replace() {}, prefetch() {}, back() {} }),
 }));
 
@@ -62,6 +63,7 @@ const { PROJECT_ACTIONS, reviewVerdictAllowed } = await import('@kortix/sdk');
 const messages = (await import('../../../translations/en.json')).default;
 const { MOCK_ITEMS } = await import('@kortix/ui/workspace/review/mock-data');
 const { ReviewCenter } = await import('@kortix/ui/workspace/review/review-center');
+const { isSuggestionItem } = await import('@kortix/ui/workspace/review/map');
 type ReviewItem = (typeof MOCK_ITEMS)[number];
 
 const mockItem = (id: string) => MOCK_ITEMS.find((item) => item.id === id)!;
@@ -196,13 +198,16 @@ describe('selecting rows', () => {
     expect(text()).not.toContain('selected');
   });
 
-  test('the row menu Select enters select mode on that row (touch and Tab path)', () => {
+  test('the row menu Select enters select mode on that row (touch and Tab path)', async () => {
     mount([call(1), call(2)]);
     const trigger = document.querySelector<HTMLButtonElement>(
       'button[aria-label="More actions for Send report 2"]',
     )!;
-    act(() => {
+    await act(async () => {
+      // A real tap: pointerdown, mousedown, then click. A touch press opens the menu on click.
       trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+      trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }));
     });
     const item = [...document.querySelectorAll('[role="menuitem"]')].find((el) =>
       el.textContent?.startsWith('Select'),
@@ -293,6 +298,51 @@ describe('bulk Approve', () => {
     expect(text()).not.toContain(OUTPUT.title);
     expect(text()).toContain('Send report 2');
     expect(text()).toContain('1 selected');
+  });
+});
+
+describe("a person's suggestion (Drive-style Access Plan A6.10)", () => {
+  // A suggestion is accepted at the revision on screen (A6.9): one at a time, from its own page.
+  const change = mockItem('rv-change-1');
+  const suggestion = {
+    ...change,
+    id: 'cr:5a1e0c0a-0000-4000-8000-0000000a6100',
+    title: "Edit scout's prompt",
+    detail: { ...change.detail, advanced: { ...(change.detail as { advanced: object }).advanced, headRef: 'held:person' } },
+  } as ReviewItem;
+
+  test('never joins a bulk accept: no checkbox, a range and Select all skip it, Approve sends only the other ids', async () => {
+    expect(isSuggestionItem(suggestion)).toBe(true);
+    mount([call(1), suggestion, call(2)]);
+    expect(document.querySelector(`button[role="checkbox"][aria-label="Select ${suggestion.title}"]`)).toBeNull();
+    click(rowCheckbox('Send report 1'));
+    click(option('Send report 2'), { shiftKey: true });
+    expect(text()).toContain('2 selected');
+    expect(option(suggestion.title).getAttribute('aria-selected')).toBe('false');
+    click(option('Send report 2'));
+    expect(text()).toContain('1 selected');
+    click(barButton('Select all')!);
+    expect(text()).toContain('2 selected');
+    expect(option(suggestion.title).getAttribute('aria-selected')).toBe('false');
+    click(barButton('Approve')!);
+    const dialog = document.querySelector('[role="alertdialog"]')!;
+    expect(dialog.textContent).not.toContain(suggestion.title);
+    click([...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Approve 2')!);
+    await flush();
+    expect(bulkCalls).toEqual(['approve call:e1,call:e2']);
+    expect(text()).toContain(suggestion.title);
+  });
+
+  test('a, with it open, keeps it open: it is never accepted from the list', () => {
+    search = `id=${suggestion.id}`;
+    mount([call(1), suggestion]);
+    // Its row and its open page both name it.
+    const shown = () => text().split(suggestion.title).length - 1;
+    expect(shown()).toBe(2);
+    press('a');
+    expect(bulkCalls).toEqual([]);
+    expect(opened).toEqual([]);
+    expect(shown()).toBe(2);
   });
 });
 

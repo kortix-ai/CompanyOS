@@ -1,21 +1,39 @@
 'use client';
 
-import { Command as CommandPrimitive } from 'cmdk';
-import { useUiStrings } from '../providers/ui-provider';
 import * as React from 'react';
+import { useUiStrings } from '../providers/ui-provider';
 
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from './dialog';
-import { Popover, PopoverContent, PopoverTrigger } from './popover';
-import { cn } from '../lib/utils';
+  CommandEmptyCore,
+  CommandGroupCore,
+  CommandInputCore,
+  CommandItemCore,
+  CommandListCore,
+  CommandRoot,
+  CommandSeparatorCore,
+  useCommandSelect,
+  useCommandState,
+} from './command-core';
 
+import { cn } from '../lib/utils';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './dialog';
+import { Drawer, DrawerMenuContent, DrawerTrigger, useDrawerViewport } from './drawer';
+import { Popover, PopoverContent, PopoverTrigger } from './popover';
+
+/** The headless cmdk-compatible parts (`./command-core`), named as cmdk names them. */
+const CommandPrimitive = Object.assign(CommandRoot, {
+  Input: CommandInputCore,
+  List: CommandListCore,
+  Empty: CommandEmptyCore,
+  Group: CommandGroupCore,
+  Separator: CommandSeparatorCore,
+  Item: CommandItemCore,
+});
+
+// The group pads every side by the same step (`p-1`). A row pads `px-1.5`
+// across and `py-1` down, so a text row lands at the 28px (md) control height.
 const CMDK_SHARED_CLASSES = [
-  '[&_[cmdk-group]]:px-1.5',
+  '[&_[cmdk-group]]:px-1',
   '[&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0',
 ].join(' ');
 
@@ -23,7 +41,7 @@ const CMDK_SHARED_CLASSES = [
  * `data-nav` records which input moved the highlight last: `pointer` or
  * `keyboard`. `CommandItem` reads it to pick ONE highlight source.
  *
- * cmdk 0.2.1 selects a row on every `pointermove` through its store, so
+ * The command core (cmdk 0.2.1) selects a row on every `pointermove` through its store, so
  * `data-selected` moves only after React re-renders the whole list. In the ⌘K
  * palette that re-render trails the cursor: the row you left stays lit until
  * it lands, which reads as a hover transition. In pointer mode the row paints
@@ -46,7 +64,7 @@ function Command({
     <CommandPrimitive
       data-slot="command"
       className={cn(
-        'bg-popover text-popover-foreground flex h-full w-full flex-col overflow-hidden rounded-md',
+        'bg-popover text-popover-foreground flex h-full w-full flex-col overflow-hidden rounded-lg',
         className,
       )}
       onKeyDown={(event) => {
@@ -70,12 +88,15 @@ function CommandDialog({
   children,
   className,
   showCloseButton = true,
+  shouldFilter,
   ...props
 }: React.ComponentProps<typeof Dialog> & {
   title?: string;
   description?: string;
   className?: string;
   showCloseButton?: boolean;
+  /** `false`: the host filters and orders its rows; the core neither hides nor re-sorts them. */
+  shouldFilter?: boolean;
 }) {
   const strings = useUiStrings();
 
@@ -89,10 +110,10 @@ function CommandDialog({
         // `data-[state=closed]:animate-none!` on the panel AND the overlay: the
         // palette closes on the frame you dismiss it, with no exit animation.
         // `DialogContent` and `DialogOverlay` both play a 200ms `animate-out`
-        // (fade, plus a zoom to 95% on the panel), and Radix Presence keeps the
-        // node mounted until `animationend` — so Escape, a selected command,
+        // (fade, plus a zoom to 95% on the panel), and the dialog keeps the
+        // node mounted until the animation ends — so Escape, a selected command,
         // or an outside click left the palette on screen for 200ms after it
-        // was done. With `animation-name: none`, Presence unmounts at once.
+        // was done. With `animation-name: none`, it unmounts at once.
         // `!` because tailwind-merge does not know `animate-out` (it comes from
         // tw-animate-css) and keeps both classes; without it, the winner would
         // be whichever utility Tailwind happens to emit last.
@@ -102,7 +123,7 @@ function CommandDialog({
         // day, almost always from the keyboard — read as late and as growing
         // out of the page. The palette now paints complete on the first frame.
         className={cn(
-          'p-0 shadow-[0_0_50px_0] shadow-black/10 data-[state=open]:animate-none! data-[state=closed]:animate-none! border',
+          'border p-0 shadow-[0_0_50px_0] shadow-black/10 data-[state=closed]:animate-none! data-[state=open]:animate-none!',
           className,
         )}
         hideCloseButton={!showCloseButton}
@@ -112,7 +133,8 @@ function CommandDialog({
             the first — the list is a ring, so the far end is one key away. */}
         <Command
           loop
-          className="[&_[cmdk-group-heading]]:text-muted-foreground bg-popover **:data-[slot=command-input-wrapper]:h-12 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12"
+          shouldFilter={shouldFilter}
+          className="[&_[cmdk-group-heading]]:text-muted-foreground bg-popover **:data-[slot=command-input-wrapper]:h-12 [&_[cmdk-group-heading]]:px-1.5 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-1 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12"
         >
           {children}
         </Command>
@@ -146,7 +168,7 @@ function CommandInput({
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
-          'placeholder:text-muted-foreground flex h-10 w-full rounded-md bg-transparent py-3 text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50',
+          'placeholder:text-muted-foreground flex h-10 w-full rounded-lg bg-transparent py-3 text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50',
           compact ? 'h-11' : 'h-10',
           className,
         )}
@@ -185,7 +207,7 @@ function CommandGroup({
     <CommandPrimitive.Group
       data-slot="command-group"
       className={cn(
-        'text-foreground [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group-heading]]:text-foreground overflow-hidden p-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[length:var(--text-xs,0.8125rem)] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:tracking-normal',
+        'text-foreground [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group-heading]]:text-foreground overflow-hidden p-1 [&_[cmdk-group-heading]]:px-1.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[length:var(--text-xs,0.8125rem)] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:tracking-normal',
         className,
       )}
       {...props}
@@ -200,7 +222,7 @@ function CommandSeparator({
   return (
     <CommandPrimitive.Separator
       data-slot="command-separator"
-      className={cn('bg-border -mx-1 h-px', className)}
+      className={cn('border-border -mx-1 border-t', className)}
       {...props}
     />
   );
@@ -236,7 +258,7 @@ function CommandItem({ className, ...props }: React.ComponentProps<typeof Comman
         // read too dark next to the sidebar rows.
         'hover:bg-hover hover:text-foreground transition-none',
         '[&:not([data-nav=pointer]_*)]:data-[selected=true]:bg-hover [&:not([data-nav=pointer]_*)]:data-[selected=true]:text-foreground',
-        "[&_svg:not([class*='text-'])]:text-muted-foreground relative flex items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "[&_svg:not([class*='text-'])]:text-muted-foreground relative flex items-center gap-2 rounded-lg px-1.5 py-1 text-sm outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
@@ -269,6 +291,14 @@ function CommandFooter({ className, children, ...props }: React.ComponentProps<'
   );
 }
 
+/**
+ * True inside a picker that opens as a bottom drawer: below 768px
+ * (`useDrawerViewport`), the same width where every dropdown becomes a drawer.
+ * Set by the root, which mounts with the trigger, so an opening picker never
+ * paints one frame as a popover.
+ */
+const CommandSheetContext = React.createContext(false);
+
 function CommandPopover({
   open,
   onOpenChange,
@@ -280,10 +310,19 @@ function CommandPopover({
   children: React.ReactNode;
   modal?: boolean;
 }) {
+  const sheet = useDrawerViewport();
   return (
-    <Popover open={open} onOpenChange={onOpenChange} modal={modal}>
-      {children}
-    </Popover>
+    <CommandSheetContext.Provider value={sheet}>
+      {sheet ? (
+        <Drawer open={open} onOpenChange={onOpenChange}>
+          {children}
+        </Drawer>
+      ) : (
+        <Popover open={open} onOpenChange={onOpenChange} modal={modal}>
+          {children}
+        </Popover>
+      )}
+    </CommandSheetContext.Provider>
   );
 }
 
@@ -291,12 +330,29 @@ const CommandPopoverTrigger = React.forwardRef<
   React.ElementRef<typeof PopoverTrigger>,
   Omit<React.ComponentPropsWithoutRef<typeof PopoverTrigger>, 'asChild'>
 >(function CommandPopoverTrigger({ children, ...props }, ref) {
+  const sheet = React.useContext(CommandSheetContext);
+  if (sheet) {
+    return (
+      <DrawerTrigger ref={ref} asChild {...props}>
+        {children}
+      </DrawerTrigger>
+    );
+  }
   return (
     <PopoverTrigger ref={ref} asChild {...props}>
       {children}
     </PopoverTrigger>
   );
 });
+
+/** The picker's row density, the same in the popover and the drawer. */
+const COMMAND_POPOVER_DENSITY = [
+  '[&_[data-slot=command-input-wrapper]]:h-9 [&_[data-slot=command-input-wrapper]]:gap-2 [&_[data-slot=command-input-wrapper]]:px-3',
+  '[&_[data-slot=command-input]]:h-9 [&_[data-slot=command-input]]:text-sm',
+  '[&_[data-slot=command-list]]:py-0',
+  '[&_[data-slot=command-group]]:py-1',
+  '[&_[cmdk-group-heading]]:!px-1.5 [&_[cmdk-group-heading]]:!pt-2 [&_[cmdk-group-heading]]:!pb-1 [&_[cmdk-group-heading]]:!text-xs [&_[cmdk-group-heading]]:!tracking-[0.12em]',
+].join(' ');
 
 function CommandPopoverContent({
   children,
@@ -316,25 +372,49 @@ function CommandPopoverContent({
   /** The item value highlighted when the list opens (cmdk `defaultValue`). */
   defaultValue?: string;
 }) {
+  const sheet = React.useContext(CommandSheetContext);
+  if (sheet) {
+    // One surface: the menu drawer's colour, with the list straight on it.
+    return (
+      <DrawerMenuContent
+        bare
+        // A tap leaves focus where it is: focusing the search field would raise
+        // the phone keyboard over the list. A keyboard open focuses as usual.
+        initialFocus={(openType) => openType !== 'touch'}
+        className={cn(COMMAND_POPOVER_DENSITY, className)}
+      >
+        <Command
+          shouldFilter={shouldFilter}
+          defaultValue={defaultValue}
+          className={cn(
+            CMDK_SHARED_CLASSES,
+            'min-h-0 flex-1 overflow-y-auto rounded-none bg-transparent pb-[env(safe-area-inset-bottom)]',
+          )}
+        >
+          {children}
+        </Command>
+      </DrawerMenuContent>
+    );
+  }
   return (
     <PopoverContent
       side={side}
       align={align}
       sideOffset={sideOffset}
       className={cn(
-        'bg-sidebar text-sidebar-foreground hover:text-foreground relative w-[300px] overflow-hidden rounded-lg border p-0 shadow-xs ease-out',
+        'bg-sidebar text-sidebar-foreground hover:text-foreground relative w-[300px] overflow-hidden rounded-xl border p-0 shadow-xs ease-out',
         'border-border',
-        'data-[state=closed]:duration-[140ms] data-[state=open]:duration-[180ms]',
+        'data-[state=closed]:duration-normal data-[state=open]:duration-moderate',
         'data-[state=open]:zoom-in-[0.97] data-[state=closed]:zoom-out-[0.97]',
-        '[&_[data-slot=command-input-wrapper]]:h-9 [&_[data-slot=command-input-wrapper]]:gap-2 [&_[data-slot=command-input-wrapper]]:px-3',
-        '[&_[data-slot=command-input]]:h-9 [&_[data-slot=command-input]]:text-sm',
-        '[&_[data-slot=command-list]]:py-0',
-        '[&_[data-slot=command-group]]:py-1',
-        '[&_[cmdk-group-heading]]:!px-2 [&_[cmdk-group-heading]]:!pt-2 [&_[cmdk-group-heading]]:!pb-1 [&_[cmdk-group-heading]]:!text-xs [&_[cmdk-group-heading]]:!tracking-[0.12em]',
+        COMMAND_POPOVER_DENSITY,
         className,
       )}
     >
-      <Command shouldFilter={shouldFilter} defaultValue={defaultValue} className={CMDK_SHARED_CLASSES}>
+      <Command
+        shouldFilter={shouldFilter}
+        defaultValue={defaultValue}
+        className={CMDK_SHARED_CLASSES}
+      >
         {children}
       </Command>
     </PopoverContent>
@@ -355,4 +435,6 @@ export {
   CommandPopoverTrigger,
   CommandSeparator,
   CommandShortcut,
+  useCommandSelect,
+  useCommandState,
 };

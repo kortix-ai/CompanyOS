@@ -1,10 +1,14 @@
+import { isClaudeAgentModelRef } from './claude-agent';
+import { resolveClaudeCredentials } from '../../claude-subscription/accounts';
 import { getProjectGatewayResolution, type getProjectModelAccess } from '../../repositories/project-model-access';
 import {
   resolveDefaultCodexAccountSecret,
   resolveProjectSharedProviderSecrets,
   resolveSessionProviderSecrets,
 } from '../../secrets/account-resource';
+import { accountsHeldError } from '../../secrets/accounts-held-error';
 import { modelAccessAllows, modelAccessProvider } from '../model-access';
+import { isRestrictedManagedModelId } from '../restricted-models';
 import { toWireModel } from './effective';
 import {
   type AuthedPrincipal,
@@ -14,10 +18,8 @@ import {
 import { accountMayUseManagedModels, getCachedAccountTier } from '../../billing/services/entitlements';
 import { isPaidTier } from '../../billing/services/tiers';
 import { config } from '../../config';
-import {
-  getProjectSecretValueForConsumer,
-  resolveProjectSecretsForConsumer,
-} from '../../projects/secrets';
+import { firstGatewayKeyValue, type GatewayKeyScope, resolveGatewayKeyValues } from '../credentials/gateway-keys';
+import { BEDROCK_PROVIDER_ID, BEDROCK_REGION_NAME } from '../../secrets/llm-credential-names';
 import { CodexRefreshError, resolveCodexAccountCredential, resolveCodexCredential } from '../credentials/codex';
 import { opencodeInferenceBaseUrl, parseOpencodeLogin, resolveOpencodeLogin } from '../credentials/opencode-console';
 import { capabilitiesForModel } from '../models/catalog-models';
@@ -27,6 +29,7 @@ import {
   canonicalManagedModelId,
   getRuntimeManagedModel,
   isKnownManagedModelId,
+  isManagedAudioModelId,
   managedLineup,
   isRetiredManagedModelId,
 } from '../models/managed-models';
@@ -40,6 +43,7 @@ import {
   stripBedrockInferenceProfilePrefix,
 } from './descriptors';
 import { isAwsRegion } from './aws-region';
+import { accountDataBoundary } from '../../accounts/data-boundary-core';
 
 // Bedrock is the one native-transport BYOK provider whose credential is
 // multi-field (see packages/ui/src/internal/lib/llm-providers.ts's env-vars-per-provider
@@ -50,7 +54,7 @@ import { isAwsRegion } from './aws-region';
 // are collected by the dashboard's connect form too, but unused until the
 // SigV4 signing path lands (see transports/bedrock/request.ts's
 // TODO(bedrock-sigv4)); only the bearer token + region are read here today.
-const BEDROCK_REGION_ENV_VAR = 'AWS_REGION';
+const BEDROCK_REGION_ENV_VAR = BEDROCK_REGION_NAME;
 
 const PLAN_UPGRADE_SUGGESTION =
   'Your plan includes no Kortix-managed models. Upgrade to Credits, or connect your own provider key or ChatGPT account. List connected models with /v1/llm/v1/models?scope=picker in your project.';
@@ -72,7 +76,6 @@ type Context = {
   principal: AuthedPrincipal;
   effectiveModel: string;
   personalUserId: string | null;
-  pooledEnabled: boolean;
   options?: ResolutionOptions;
 };
 
@@ -80,8 +83,7 @@ async function selectedPool(context: Context, providerId: string, name: string) 
   const { principal, options, personalUserId } = context;
   if (!principal.projectId) return null;
   const prospectiveIds = options?.providerSecretPools?.[providerId];
-  if ((prospectiveIds === undefined && !principal.sessionId) || !principal.userId ||
-    !context.pooledEnabled) return null;
+  if ((prospectiveIds === undefined && !principal.sessionId) || !principal.userId) return null;
   return resolveSessionProviderSecrets({
     accountId: principal.accountId, projectId: principal.projectId,
     ...(prospectiveIds !== undefined ? { secretIds: prospectiveIds } : { sessionId: principal.sessionId! }),
@@ -167,6 +169,7 @@ async function codexSharedCandidates(context: Context): Promise<UpstreamDescript
     accountId: principal.accountId, projectId: principal.projectId!,
     userId: principal.userId, grantUserId: principal.keyId ? null : personalUserId,
     providerId: 'codex', name: 'CODEX_AUTH_JSON',
+    sessionId: principal.sessionId, probe: context.options?.probe,
   });
   if (shared.secrets.length) {
     const { candidates, failed } = await codexAccountCandidates(context, shared.secrets);
@@ -178,8 +181,18 @@ async function codexSharedCandidates(context: Context): Promise<UpstreamDescript
         ? 'The member who connected it must reconnect it, then retry.'
         : 'The members who connected them must reconnect them, then retry.');
   }
+  const held = accountsHeldError('All ChatGPT connections shared with this project', shared);
+  if (held) return held;
   if (shared.coolingDown) return chatGptAccountsResting('All ChatGPT connections shared with this project',
     shared.retryAfterSeconds, 'Retry after the cooldown, or connect another ChatGPT account.');
+  // A gateway API key is a workspace key: anyone who manages the workspace
+  // lists and revokes it, and it outlives its creator's session. So it never
+  // spends a member's private ChatGPT plan (see the doc above). A person's own
+  // token (a personal access token) acts as that person and does. Say so,
+  // instead of "Connect Codex" to someone whose account is connected.
+  if (principal.keyId && (shared.withheld ?? 0) > 0) return new GatewayResolutionError('provider_not_connected',
+    "This workspace's ChatGPT accounts are private to the members who connected them, and a gateway API key uses only ChatGPT accounts shared with everyone in the workspace.",
+    'Share a ChatGPT account with everyone in the workspace in Models, or call the gateway with your personal access token scoped to this workspace to use your own account.');
   return null;
 }
 
@@ -205,17 +218,17 @@ async function codexFallback(context: Context, sharedFailure: GatewayResolutionE
 }
 
 async function resolveCodexCandidates(context: Context): Promise<UpstreamDescriptor[]> {
-  const { principal, effectiveModel, personalUserId, pooledEnabled } = context;
+  const { principal, effectiveModel, personalUserId } = context;
   if (!principal.projectId) throw new GatewayResolutionError('provider_not_connected',
     'Connect Codex to use this model.', 'Connect your ChatGPT/Codex account in project settings, then retry.');
   const pool = await selectedPool(context, 'codex', 'CODEX_AUTH_JSON');
   if (pool?.configured) {
-    if (!pool.secrets.length) throw pool.coolingDown
+    if (!pool.secrets.length) throw accountsHeldError('All selected ChatGPT connections', pool) ?? (pool.coolingDown
       ? chatGptAccountsResting('All selected ChatGPT connections', pool.retryAfterSeconds,
         'Select a granted ChatGPT connection in session settings.')
       : new GatewayResolutionError('provider_not_connected',
         'No usable ChatGPT connection is selected for this session.',
-        'Select a granted ChatGPT connection in session settings.');
+        'Select a granted ChatGPT connection in session settings.'));
     const { candidates, failed } = await codexAccountCandidates(context, pool.secrets);
     if (candidates.length) return candidates;
     if (!failed.length) {
@@ -225,15 +238,20 @@ async function resolveCodexCandidates(context: Context): Promise<UpstreamDescrip
     throw new GatewayResolutionError('provider_reauth_required', accountsNeedReconnection(failed, 'selected'),
       `Reconnect ${failed.length === 1 ? 'it' : 'them'} in your ChatGPT accounts, or select another granted connection in session settings.`);
   }
-  if (pooledEnabled && personalUserId && !principal.keyId) {
+  // Named ChatGPT accounts: every sign-in writes them, and the backfill moved
+  // the legacy logins there.
+  if (personalUserId && !principal.keyId) {
     const personal = await resolveDefaultCodexAccountSecret(principal.accountId, principal.projectId, personalUserId);
     if (personal) {
         // Resting after a rate or usage limit: a shared account may serve,
       // else the routed model is unavailable and the project's chain takes
       // over, instead of every request being refused by ChatGPT again.
-      if (personal.restingSeconds) {
+      // Paused, or at the usage limit set on it: the same, with the person's own words.
+      if (personal.restingSeconds || personal.heldBy) {
         const shared = await codexSharedCandidates(context);
         if (Array.isArray(shared)) return shared;
+        const held = accountsHeldError('Your ChatGPT connections', { heldBy: personal.heldBy, retryAfterSeconds: personal.restingSeconds });
+        if (held) throw held;
         throw chatGptAccountsResting('Your ChatGPT connections', personal.restingSeconds,
           'Retry after the cooldown, or connect another ChatGPT account.');
       }
@@ -255,7 +273,7 @@ async function resolveCodexCandidates(context: Context): Promise<UpstreamDescrip
         'Reconnect it in your ChatGPT accounts, then retry.');
     }
   }
-  const shared = pooledEnabled ? await codexSharedCandidates(context) : null;
+  const shared = await codexSharedCandidates(context);
   if (Array.isArray(shared)) return shared;
   return codexFallback(context, shared);
 }
@@ -298,11 +316,13 @@ async function byokDescriptors(context: Context, provider: string,
   const { principal, effectiveModel } = context;
   const resolvedModelId = effectiveModel.slice(provider.length + 1);
   const capabilities = capabilitiesForModel(provider, resolvedModelId);
+  // The region is a setting next to the key: a named `AWS_REGION` row of
+  // provider `amazon-bedrock` (the backfill moved the legacy secret there),
+  // else the legacy secret. It applies to every Bedrock key of the project.
   const bedrockRegion = byok.kind === 'bedrock'
-    ? (await getProjectSecretValueForConsumer({
-        projectId: principal.projectId!, accountId: principal.accountId,
-        sessionId: principal.sessionId, actorUserId: principal.userId,
-        name: BEDROCK_REGION_ENV_VAR, consumer: 'llm_gateway',
+    ? (await firstGatewayKeyValue({
+        ...keyScope(context), providerId: BEDROCK_PROVIDER_ID, name: BEDROCK_REGION_ENV_VAR,
+        sessionId: principal.sessionId,
       }))?.trim() || undefined
     : undefined;
   if (bedrockRegion && !isAwsRegion(bedrockRegion)) throw new GatewayResolutionError(
@@ -322,6 +342,7 @@ async function byokDescriptors(context: Context, provider: string,
       provider, kind: byok.kind, npm: byok.npm, baseUrl,
       ...(headers ? { headers } : {}),
       ...(bedrockRegion ? { region: bedrockRegion } : {}),
+      ...(principal.dataBoundary ? { dataBoundary: principal.dataBoundary } : {}),
       apiKey: value, credentialRef: identifier,
       ...(pooled ? { poolSecretId: identifier } : {}),
       billingMode: 'none', markup: 0, resolvedModel: invokeModelId,
@@ -352,27 +373,77 @@ async function byokDescriptors(context: Context, provider: string,
   return descriptors;
 }
 
+/** Account keys as BYOK keys. A key this API cannot decrypt is skipped, as if it were absent. */
+function readableAccountKeys(secrets: Array<{ secretId: string; value: string | null }>) {
+  return secrets.flatMap((secret) => secret.value === null ? [] : [{ identifier: secret.secretId, secretId: secret.secretId, value: secret.value }]);
+}
+
+/** The scope of a request's own key reads (no session selection). */
+function keyScope(context: Context): GatewayKeyScope {
+  const { principal } = context;
+  return {
+    accountId: principal.accountId, projectId: principal.projectId!, userId: principal.userId,
+    // A gateway API key acts for no member: only keys shared with the whole workspace.
+    grantUserId: principal.keyId ? null : context.personalUserId,
+    // The legacy BYOK read never counted a personal override (only ChatGPT logins had one).
+    legacyPersonalUserId: null,
+  };
+}
+
+/**
+ * A provider's keys for a request. A session's selection is final. With no
+ * selection, the one key reader (`credentials/gateway-keys.ts`) serves: the
+ * named keys this principal may use, else a legacy key the backfill has not
+ * moved yet. Dispatch fails over only between keys of one store, so a hidden
+ * legacy key never serves ahead of a key the person can see.
+ */
 async function resolveByokCandidates(context: Context, provider: string,
-  byok: NonNullable<ReturnType<typeof resolveCatalogUpstream>>): Promise<UpstreamDescriptor[]> {
+  byok: NonNullable<ReturnType<typeof resolveCatalogUpstream>>): Promise<UpstreamDescriptor[] | ByokMiss> {
   const { principal } = context;
   const pool = await selectedPool(context, provider, byok.envVar);
-  const keys = pool?.configured
-    // A pooled key this API cannot decrypt is skipped, as if it were not selected.
-    ? pool.secrets.flatMap((secret) => secret.value === null ? [] : [{ identifier: secret.secretId, secretId: secret.secretId, value: secret.value }])
-    : await resolveProjectSecretsForConsumer({
-        projectId: principal.projectId!, accountId: principal.accountId,
-        sessionId: principal.sessionId, actorUserId: principal.userId,
-        name: byok.envVar, consumer: 'llm_gateway',
-      });
-  if (pool?.configured && !keys.length) throw new GatewayResolutionError(
-    pool.coolingDown ? 'provider_pool_rate_limited' : 'provider_not_connected',
-    pool.coolingDown ? `All selected ${provider} keys are cooling down after rate limits.` :
-      `No usable ${provider} key is selected for this session.`,
-    pool.coolingDown ? 'Retry after the provider cooldown, or select another granted key.' :
-      'Select a granted key in session settings.', pool.retryAfterSeconds);
+  if (pool?.configured) {
+    const keys = readableAccountKeys(pool.secrets);
+    if (!keys.length) throw accountsHeldError(`All selected ${provider} keys`, pool) ?? new GatewayResolutionError(
+      pool.coolingDown ? 'provider_pool_rate_limited' : 'provider_not_connected',
+      pool.coolingDown ? `All selected ${provider} keys are cooling down after rate limits.` :
+        `No usable ${provider} key is selected for this session.`,
+      pool.coolingDown ? 'Retry after the provider cooldown, or select another granted key.' :
+        'Select a granted key in session settings.', pool.retryAfterSeconds);
+    return byokDescriptors(context, provider, byok, keys, true);
+  }
+  const shared = await resolveGatewayKeyValues({
+    ...keyScope(context), providerId: provider, name: byok.envVar,
+    sessionId: principal.sessionId, probe: context.options?.probe,
+  });
   // Never append a Kortix-managed fallback to BYOK keys: a failed BYOK key must
   // fail as BYOK, not silently become a Kortix credit charge.
-  return keys.length ? byokDescriptors(context, provider, byok, keys, !!pool?.configured) : [];
+  if (shared.keys.length) return byokDescriptors(context, provider, byok, shared.keys, shared.store === 'named');
+  const held = accountsHeldError(`All ${provider} keys this request may use`, shared);
+  if (held) throw held;
+  if (shared.coolingDown) throw new GatewayResolutionError('provider_pool_rate_limited',
+    `All ${provider} keys this request may use are cooling down after rate limits.`,
+    'Retry after the provider cooldown, or add another key in Models.', shared.retryAfterSeconds);
+  return { withheld: shared?.withheld ?? 0 };
+}
+
+/** No key serves: how many keys of the provider exist in the workspace that this principal may not use. */
+type ByokMiss = { withheld: number };
+
+/**
+ * No key of a known provider serves this request. A workspace key the
+ * principal may not use is named, so "not connected" never contradicts the
+ * Models panel that lists it.
+ */
+function byokNotConnected(principal: AuthedPrincipal, provider: string, withheld: number): GatewayResolutionError {
+  if (withheld > 0 && principal.keyId) return new GatewayResolutionError('provider_not_connected',
+    `This workspace's ${provider} keys are private to the members who added them, and a gateway API key uses only keys shared with everyone in the workspace.`,
+    `Share a ${provider} key with everyone in the workspace in Models, then retry.`);
+  if (withheld > 0) return new GatewayResolutionError('provider_not_connected',
+    `This workspace's ${provider} keys are private to the members who added them, and this request may not use them.`,
+    `Ask the member who added one to share it with everyone in the workspace, or add your own ${provider} key in Models.`);
+  return new GatewayResolutionError(
+    'provider_not_connected', `No ${provider} API key is connected for this project.`,
+    `Add a ${provider} API key in project settings, then retry.`);
 }
 
 /** A project's own OpenAI-compatible endpoint (custom-providers.ts). Its key is optional. */
@@ -382,13 +453,12 @@ async function resolveCustomCandidates(context: Context, provider: CustomLlmProv
   if (!provider.models.some((model) => model.id === modelId)) throw new GatewayResolutionError(
     'model_not_found', `"${effectiveModel}" is not a model of the custom provider ${provider.name}.`,
     'Add the model to the provider in Models → Custom, or choose another model.');
-  // Like a project BYOK key: no pool, no agent-grant check.
-  const [key] = await resolveProjectSecretsForConsumer({
-    projectId: principal.projectId!, accountId: principal.accountId,
-    sessionId: principal.sessionId, actorUserId: principal.userId,
-    name: customProviderSecretName(provider.id), consumer: 'llm_gateway',
+  // Like a BYOK key with no session selection; the first usable key serves.
+  const { keys: [key] } = await resolveGatewayKeyValues({
+    ...keyScope(context), providerId: provider.id, name: customProviderSecretName(provider.id),
+    sessionId: principal.sessionId, probe: context.options?.probe,
   });
-  return [customProviderDescriptor(provider, modelId, key ? { value: key.value, secretId: key.secretId ?? key.identifier } : null)];
+  return [customProviderDescriptor(provider, modelId, key ? { value: key.value, secretId: key.secretId } : null)];
 }
 
 /**
@@ -396,11 +466,19 @@ async function resolveCustomCandidates(context: Context, provider: CustomLlmProv
  * getRuntimeManagedModel() matches only when KORTIX_MANAGED_PROVIDER_ENABLED is
  * on, so a self-host falls through to "model not available on this deployment".
  * An empty result (no transport credential configured) falls through the same way.
+ * A managed audio model (the gateway's `/audio/*` routes) takes the same gates.
  */
 async function resolveManagedCandidates(principal: AuthedPrincipal, effectiveModel: string,
-  access: Awaited<ReturnType<typeof getProjectModelAccess>>): Promise<UpstreamDescriptor[]> {
-  const managed = getRuntimeManagedModel(effectiveModel);
+  access: Awaited<ReturnType<typeof getProjectModelAccess>>, restrictedModels: readonly string[]): Promise<UpstreamDescriptor[]> {
+  const managed = getRuntimeManagedModel(effectiveModel)
+    ?? (isManagedAudioModelId(effectiveModel) ? { id: effectiveModel } : undefined);
   if (!managed || !config.KORTIX_MANAGED_PROVIDER_ENABLED) return [];
+  // Restricted (restricted-models.ts): a project an operator did not turn it on
+  // for is answered as for a model that does not exist, before any plan gate.
+  if (isRestrictedManagedModelId(effectiveModel) && !restrictedModels.includes(effectiveModel)) {
+    throw new GatewayResolutionError('model_not_found', `"${effectiveModel}" is not a recognized model.`,
+      'Check the model id, or choose a different model.');
+  }
   if (access.disabledProviders.includes('kortix')) throw new GatewayResolutionError('provider_disabled',
     'Kortix Managed Models are disabled for this project.',
     'Choose a model from an enabled provider, or enable Kortix Managed Models in Models.');
@@ -433,6 +511,19 @@ function noManagedModelsError(model: string, tierIsPaid: boolean): GatewayResolu
 }
 
 /**
+ * The principal with its account's data boundary. Authentication attaches it
+ * (hooks.ts withResolvedTier); a principal built anywhere else (the
+ * playground, the routing preview, a key check) has none, and an unread
+ * boundary must never read as "none". The boundary refuses no model: it goes
+ * on a Bedrock descriptor, so an `eu-*` key never falls back to a `global.`
+ * profile (dispatch.ts bedrockProfilePrefixes).
+ */
+async function withDataBoundary(principal: AuthedPrincipal): Promise<AuthedPrincipal> {
+  if (principal.dataBoundary !== undefined) return principal;
+  return { ...principal, dataBoundary: await accountDataBoundary(principal.accountId) };
+}
+
+/**
  * `resolveCandidates` throws a `GatewayResolutionError` (never returns an
  * empty array) whenever it can pin down WHY there's no upstream — the
  * generic-return-[] shape can't carry a reason, and handler.ts's dispatch
@@ -443,10 +534,11 @@ function noManagedModelsError(model: string, tierIsPaid: boolean): GatewayResolu
  * fits-all "No upstream configured for model X".
  */
 export async function resolveCandidates(
-  principal: AuthedPrincipal,
+  caller: AuthedPrincipal,
   model: string,
   options?: { providerSecretPools?: Record<string, string[]>; probe?: boolean },
 ): Promise<UpstreamDescriptor[]> {
+  const principal = await withDataBoundary(caller);
   const effectiveModel = toWireModel(model);
   // Whose PERSONAL keys apply (spec 2026-09-22 §2.3): absent = the token user
   // (legacy); null = none (agent-principal session with no on-behalf-of human).
@@ -454,7 +546,6 @@ export async function resolveCandidates(
   // Avoid a second projects-row query on every resolution (KRTX-586).
   const resolution = principal.projectId ? await getProjectGatewayResolution(principal.projectId) : null;
   const access = resolution?.access ?? { disabledProviders: [], disabledModels: [] };
-  const pooledEnabled = resolution?.pooledEnabled ?? false;
   if (!modelAccessAllows(access, effectiveModel)) {
     const providerDisabled = access.disabledProviders.includes(modelAccessProvider(effectiveModel));
     throw new GatewayResolutionError(
@@ -464,7 +555,7 @@ export async function resolveCandidates(
     );
   }
   const provider = effectiveModel.includes('/') ? effectiveModel.split('/')[0] : '';
-  const context = { principal, effectiveModel, personalUserId, pooledEnabled, options };
+  const context = { principal, effectiveModel, personalUserId, options };
   if (provider === 'codex') {
     if (isRefusedCodexModelId(effectiveModel.slice('codex/'.length))) {
       throw new GatewayResolutionError(
@@ -482,18 +573,21 @@ export async function resolveCandidates(
   if (custom) return resolveCustomCandidates(context, custom);
 
   const byok = resolveCatalogUpstream(provider, provider ? effectiveModel.slice(provider.length + 1) : undefined);
+  let byokMiss: ByokMiss | null = null;
   if (byok && principal.projectId) {
-    const candidates = await resolveByokCandidates(context, provider, byok);
-    if (candidates.length) return candidates;
+    const resolved = await resolveByokCandidates(context, provider, byok);
+    if (Array.isArray(resolved)) {
+      if (resolved.length) return resolved;
+    } else {
+      byokMiss = resolved;
+    }
   }
-  const candidates = await resolveManagedCandidates(principal, effectiveModel, access);
+  const candidates = await resolveManagedCandidates(principal, effectiveModel, access, resolution?.restrictedModels ?? []);
   if (candidates.length) return candidates;
 
   // A BYOK-recognized provider with no usable key wins over the generic
   // "model not found" — the model IS real, we just can't reach it right now.
-  if (byok && principal.projectId) throw new GatewayResolutionError(
-    'provider_not_connected', `No ${provider} API key is connected for this project.`,
-    `Add a ${provider} API key in project settings, then retry.`);
+  if (byok && principal.projectId) throw byokNotConnected(principal, provider, byokMiss?.withheld ?? 0);
 
   // The model id is a known managed-model id (in the lineup, or retired) but
   // didn't resolve above. Two distinct
@@ -533,6 +627,31 @@ export async function resolveCandidates(
     );
   }
 
+  // Chat completion callers (including the sessionless playground) cannot run
+  // Claude Code. Reaching this resolver says nothing about a runtime's age.
+  if (isClaudeAgentModelRef(effectiveModel)) {
+    // pi sends a Claude step here when every Claude account of the session is at
+    // its limit (harness/pi/claude/provider.ts). A resting pool starts the
+    // project's Routing chain with its own rest, so the session's fallback holds
+    // until the plan resets. Any other refusal stays `model_not_found` below,
+    // which starts the chain too. So does a short per-minute 429 on an account
+    // with room: the fallback serves that step and the revert moves the session
+    // back at its next check.
+    if (principal.projectId && principal.sessionId) {
+      await resolveClaudeCredentials({
+        accountId: principal.accountId, projectId: principal.projectId, userId: principal.userId,
+        sessionId: principal.sessionId, keyId: principal.keyId, personalUserId,
+      }, { probe: true }).catch((err: unknown) => {
+        // A resting pool starts the chain with its own reason; another typed refusal falls through.
+        if (!(err instanceof GatewayResolutionError) || err.code === 'provider_pool_rate_limited') throw err;
+      });
+    }
+    throw new GatewayResolutionError(
+      'model_not_found',
+      `"${effectiveModel}" runs through Claude Code inside sessions only. Test it by starting a session with this model; the gateway playground and chat completions cannot execute it.`,
+      'Start a session with this model, or choose a gateway-compatible model for this request.',
+    );
+  }
   throw new GatewayResolutionError(
     'model_not_found',
     `"${effectiveModel}" is not a recognized model.`,

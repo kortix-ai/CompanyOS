@@ -40,7 +40,7 @@ import { useLocalizedUiCatalog } from '../../../i18n/ui-catalog/use-localized-ui
  */
 
 import { Button } from '../../../primitives/button';
-import { InfoBanner } from '../../../primitives/info-banner';
+import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription} from '../../../primitives/alert';
 import { Input } from '../../../primitives/input';
 import { Label } from '../../../primitives/label';
 import Loading from '../../../primitives/loading';
@@ -69,7 +69,7 @@ const SLACK_NEW_APP_URL = 'https://api.slack.com/apps?new_app=1';
 /** Ordered so `step` doubles as the `Stepper` value (1-indexed). */
 const STEPS = [
   { step: 1, title: 'Create the app in Slack' },
-  { step: 2, title: 'Install it to your workspace' },
+  { step: 2, title: 'Install it to your Slack workspace' },
   { step: 3, title: 'Paste two values back here' },
 ] as const;
 
@@ -188,7 +188,7 @@ export function SlackByoWizard({
         <>
           {/* [secondary] … [the step's one action]. */}
             {step === 1 ? (
-              <Button size="sm" variant="outline" className="gap-1.5" asChild>
+              <Button variant="outline" className="gap-1.5" asChild>
                 <Link href={SLACK_NEW_APP_URL} target="_blank" rel="noopener noreferrer">
                   {tI18nComplete.raw('text4ddf02a36df5')}
                   <ExternalLinkIcon className="size-3.5 shrink-0" />
@@ -197,7 +197,6 @@ export function SlackByoWizard({
             ) : (
               <Button
                 type="button"
-                size="sm"
                 variant="ghost"
                 onClick={() => setStep(step === 3 ? 2 : 1)}
               >
@@ -206,19 +205,18 @@ export function SlackByoWizard({
             )}
 
             {step === 1 ? (
-              <Button type="button" size="sm" onClick={() => setStep(2)}>
+              <Button type="button" onClick={() => setStep(2)}>
                 {tI18nComplete.raw('textbf16dc964c99')}
               </Button>
             ) : null}
             {step === 2 ? (
-              <Button type="button" size="sm" onClick={() => setStep(3)}>
+              <Button type="button" onClick={() => setStep(3)}>
                 {tI18nComplete.raw('texta695ac413d60')}
               </Button>
             ) : null}
             {step === 3 ? (
               <Button
                 type="button"
-                size="sm"
                 onClick={submit}
                 disabled={connect.isPending || !credentialsFilled}
               >
@@ -393,9 +391,9 @@ function StepCredentials({
       </Alert>
 
       {error ? (
-        <InfoBanner tone="destructive" title={tI18nComplete.raw('text8630b4dd33f2')}>
+        <BannerAlert variant="destructive" ><BannerAlertTitle>{tI18nComplete.raw('text8630b4dd33f2')}</BannerAlertTitle><BannerAlertDescription>
           {error}
-        </InfoBanner>
+        </BannerAlertDescription></BannerAlert>
       ) : null}
     </>
   );

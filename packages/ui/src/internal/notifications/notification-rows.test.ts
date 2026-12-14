@@ -30,7 +30,7 @@ function row(overrides: Partial<InboxNotification> = {}): InboxNotification {
     session_id: 'ses-b',
     trigger_slug: null,
     actor_user_id: null,
-    url: `/projects/p1/sessions/ses-b?notification=n${next}`,
+    url: `/workspaces/p1/sessions/ses-b?notification=n${next}`,
     read: false,
     created_at: '2026-10-09T10:00:00.000Z',
     ...overrides,
@@ -39,14 +39,14 @@ function row(overrides: Partial<InboxNotification> = {}): InboxNotification {
 
 describe('withoutNotificationParam', () => {
   test('drops only the notification key', () => {
-    expect(withoutNotificationParam('/projects/p1/sessions/s?notification=n1')).toBe(
-      '/projects/p1/sessions/s',
+    expect(withoutNotificationParam('/workspaces/p1/sessions/s?notification=n1')).toBe(
+      '/workspaces/p1/sessions/s',
     );
-    expect(withoutNotificationParam('/projects/p1?a=1&notification=n1&b=2#top')).toBe(
-      '/projects/p1?a=1&b=2#top',
+    expect(withoutNotificationParam('/workspaces/p1?a=1&notification=n1&b=2#top')).toBe(
+      '/workspaces/p1?a=1&b=2#top',
     );
-    expect(withoutNotificationParam('/projects/p1/admin/triggers')).toBe(
-      '/projects/p1/admin/triggers',
+    expect(withoutNotificationParam('/workspaces/p1/admin/triggers')).toBe(
+      '/workspaces/p1/admin/triggers',
     );
   });
 });
@@ -78,7 +78,14 @@ describe('newArrivals', () => {
 });
 
 describe('planArrivals', () => {
-  const context = { onScreen: () => false, unseen: [] as string[], os: false };
+  const context = {
+    onScreen: () => false,
+    otherProject: () => false,
+    unseen: [] as string[],
+    os: false,
+  };
+  // `p1` is the project on screen. A row without a project belongs to none.
+  const otherProject = (projectId: string | null) => projectId !== null && projectId !== 'p1';
 
   test('toasts at most three rows per poll', () => {
     const fresh = [row(), row(), row(), row(), row()];
@@ -92,9 +99,9 @@ describe('planArrivals', () => {
     const announced = row({ session_id: 'ses-done', kind: 'turn_done' });
     const other = row({ session_id: 'ses-other' });
     const plan = planArrivals([onScreen, announced, other], {
+      ...context,
       onScreen: (sessionId) => sessionId === 'ses-open',
       unseen: ['ses-done'],
-      os: false,
     });
     expect(plan.toast).toEqual([other]);
   });
@@ -116,6 +123,68 @@ describe('planArrivals', () => {
   test('a renderer without Web Push in the background raises OS notifications instead', () => {
     const fresh = [row(), row()];
     expect(planArrivals(fresh, { ...context, os: true })).toEqual({ toast: [], os: fresh });
+  });
+
+  test('a row of another project does not toast', () => {
+    const elsewhere = row({ project_id: 'p2' });
+    const here = row({ project_id: 'p1' });
+    const plan = planArrivals([elsewhere, here], { ...context, otherProject });
+    expect(plan).toEqual({ toast: [here], os: [] });
+  });
+
+  test('rows of another project do not use up the cap', () => {
+    const elsewhere = [row({ project_id: 'p2' }), row({ project_id: 'p2' }), row({ project_id: 'p2' })];
+    const here = row({ project_id: 'p1' });
+    const plan = planArrivals([...elsewhere, here], { ...context, otherProject });
+    expect(plan.toast).toEqual([here]);
+  });
+
+  test('rows of the session on screen do not use up the cap', () => {
+    const open = [
+      row({ session_id: 'ses-open' }),
+      row({ session_id: 'ses-open' }),
+      row({ session_id: 'ses-open' }),
+    ];
+    const other = row({ session_id: 'ses-other' });
+    const plan = planArrivals([...open, other], {
+      ...context,
+      onScreen: (sessionId) => sessionId === 'ses-open',
+    });
+    expect(plan.toast).toEqual([other]);
+  });
+
+  test('the os path keeps a row of another project and a row of the session on screen', () => {
+    const elsewhere = row({ project_id: 'p2' });
+    const open = row({ session_id: 'ses-open' });
+    const plan = planArrivals([elsewhere, open], {
+      ...context,
+      otherProject,
+      onScreen: (sessionId) => sessionId === 'ses-open',
+      os: true,
+    });
+    expect(plan).toEqual({ toast: [], os: [elsewhere, open] });
+  });
+
+  test('the os path drops an unseen finished turn and caps the rest', () => {
+    const done = row({ session_id: 'ses-a', kind: 'turn_done' });
+    const fresh = [row(), row(), row(), row()];
+    const plan = planArrivals([done, ...fresh], { ...context, unseen: ['ses-a'], os: true });
+    expect(plan.os).toEqual(fresh.slice(0, MAX_ARRIVAL_ALERTS));
+  });
+
+  test('an automation alert of another project does not toast', () => {
+    const alert = row({
+      kind: 'automation_failed',
+      project_id: 'p2',
+      session_id: null,
+      trigger_slug: 'nightly',
+    });
+    expect(planArrivals([alert], { ...context, otherProject }).toast).toEqual([]);
+  });
+
+  test('a row without a project is not another project', () => {
+    const bare = row({ project_id: null, session_id: null });
+    expect(planArrivals([bare], { ...context, otherProject }).toast).toEqual([bare]);
   });
 });
 
@@ -148,15 +217,19 @@ describe('tags and types', () => {
     expect(rowDestination(row({ session_id: 'ses-b' }))).toBe('session');
     const alert = { kind: 'automation_failed', session_id: null } as const;
     expect(
-      rowDestination(row({ ...alert, trigger_slug: 'reminder.0a1b2c3d4e5f', url: '/projects/p1/admin/loops?notification=n1' })),
+      rowDestination(row({ ...alert, trigger_slug: 'reminder.0a1b2c3d4e5f', url: '/workspaces/p1/admin/loops?notification=n1' })),
     ).toBe('reminders');
     // A row stored before 2026-10-28 carries the old path.
     expect(
-      rowDestination(row({ ...alert, trigger_slug: 'reminder.0a1b2c3d4e5f', url: '/projects/p1/reminders?notification=n1' })),
+      rowDestination(row({ ...alert, trigger_slug: 'reminder.0a1b2c3d4e5f', url: '/workspaces/p1/reminders?notification=n1' })),
     ).toBe('reminders');
     expect(
-      rowDestination(row({ ...alert, trigger_slug: 'nightly', url: '/projects/p1/admin/triggers?notification=n1' })),
+      rowDestination(row({ ...alert, trigger_slug: 'nightly', url: '/workspaces/p1/admin/triggers?notification=n1' })),
     ).toBe('triggers');
+    // A channel health alert opens the workspace's channels, whatever its stored path.
+    for (const kind of ['channel_failed', 'channel_recovered'] as const) {
+      expect(rowDestination(row({ kind, session_id: null, url: '/workspaces/p1/admin/connectors?notification=n1' }))).toBe('channels');
+    }
   });
 
   test('the badge clamps at 99+', () => {
@@ -164,17 +237,11 @@ describe('tags and types', () => {
     expect(badgeCount(99)).toBe('99');
     expect(badgeCount(100)).toBe('99+');
   });
-
-  test('an Artifact comment opens its Artifact and keeps the thread query when marking read', () => {
-    const notification = row({ kind: 'artifact_comment', artifact_id: 'a1', artifact_thread_id: 't1', session_id: null, url: '/projects/p1/artifacts/a1?thread=t1&notification=n1' });
-    expect(rowDestination(notification)).toBe('artifact');
-    expect(withoutNotificationParam(notification.url)).toBe('/projects/p1/artifacts/a1?thread=t1');
-  });
 });
 
 describe('openedNotificationId', () => {
   const id = '0192f0c4-0000-7000-8000-000000000009';
-  const message = { type: 'kortix:notification-open', url: `https://app.example.test/projects/p1/sessions/s?notification=${id}` };
+  const message = { type: 'kortix:notification-open', url: `https://app.example.test/workspaces/p1/sessions/s?notification=${id}` };
 
   test('reads the id from the service worker message', () => {
     expect(openedNotificationId(message)).toBe(id);
@@ -182,8 +249,8 @@ describe('openedNotificationId', () => {
 
   test('ignores another message, a url without an id, and a non-uuid id', () => {
     expect(openedNotificationId({ ...message, type: 'other' })).toBeNull();
-    expect(openedNotificationId({ ...message, url: 'https://app.example.test/projects/p1' })).toBeNull();
-    expect(openedNotificationId({ ...message, url: '/projects/p1?notification=n1' })).toBeNull();
+    expect(openedNotificationId({ ...message, url: 'https://app.example.test/workspaces/p1' })).toBeNull();
+    expect(openedNotificationId({ ...message, url: '/workspaces/p1?notification=n1' })).toBeNull();
     expect(openedNotificationId({ type: message.type })).toBeNull();
     expect(openedNotificationId(null)).toBeNull();
   });
@@ -243,5 +310,30 @@ describe('tabRows', () => {
   test('a tab counts only its unread rows', () => {
     expect(tabUnreadCount(rows, 'needs')).toBe(1);
     expect(tabUnreadCount(rows, 'done')).toBe(2);
+  });
+  test('Needs you leaves out an answered question or a decided permission; All keeps it', () => {
+    const answered = row({ kind: 'question', resolved: true, title: 'answered' });
+    const decided = row({ kind: 'permission', resolved: true, title: 'decided' });
+    const open = row({ kind: 'question', resolved: false, title: 'open' });
+    const legacy = row({ kind: 'permission', title: 'older API, no field' });
+    const failed = row({ kind: 'turn_error', title: 'failed' });
+    const all = [answered, decided, open, legacy, failed];
+    expect(tabRows(all, 'needs').map((r) => r.title)).toEqual(['open', 'older API, no field', 'failed']);
+    expect(tabRows(all, 'done').map((r) => r.title)).toEqual([]);
+    expect(tabRows(all, 'all')).toHaveLength(5);
+    expect(tabUnreadCount(all, 'needs')).toBe(3);
+  });
+
+  test('a read turn_error, automation_failed or channel_failed stays in Needs you', () => {
+    const failed = row({ kind: 'turn_error', read: true });
+    const automation = row({ kind: 'automation_failed', read: true });
+    const channel = row({ kind: 'channel_failed', read: true, session_id: null });
+    expect(tabRows([failed, automation, channel], 'needs')).toHaveLength(3);
+  });
+
+  test('a channel that works again is Done, not Needs you', () => {
+    const recovered = row({ kind: 'channel_recovered', session_id: null });
+    expect(tabRows([recovered], 'needs')).toHaveLength(0);
+    expect(tabRows([recovered], 'done')).toHaveLength(1);
   });
 });

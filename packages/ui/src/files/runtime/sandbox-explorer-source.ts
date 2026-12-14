@@ -20,7 +20,7 @@ import {
 
 /**
  * Live-sandbox explorer source: writable, searchable, health-gated. Reads the
- * active sandbox's OpenCode server (via the server store), so it is a module
+ * active sandbox's daemon (via the server store), so it is a module
  * constant — no provider needed beyond the explorer's own store.
  */
 export const sandboxExplorerSource: FileExplorerSource = {
@@ -35,10 +35,14 @@ export const sandboxExplorerSource: FileExplorerSource = {
    * from the mirror would just move the forever-spinner into the preview modal:
    * the daemon answers the same readiness 503, and `use-file-content` re-reads
    * on a timer that a parked box never satisfies.
+   *
+   * The mirror source runs every render but sends its requests (the served
+   * check's root listing at the session branch) only while it is the one in
+   * use: the box parked.
    */
   useFileViewerSource: () => {
     const { parked } = useServerHealth();
-    const mirror = useMirrorFileSource();
+    const mirror = useMirrorFileSource({ enabled: parked });
     return parked ? mirror : workspaceFileSource;
   },
   /**

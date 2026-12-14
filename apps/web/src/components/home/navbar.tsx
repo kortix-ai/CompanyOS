@@ -50,6 +50,8 @@ import {
 } from 'react';
 
 const CTA_LINK = '/auth';
+/** "Get started" opens the explanation before the account; "Sign in" goes straight to /auth. */
+const GET_STARTED_LINK = '/signup';
 
 /** The bar turns solid once the page has scrolled this far. */
 const SOLID_AFTER_PX = 20;
@@ -75,15 +77,15 @@ const USE_CASES_ENABLED = process.env.NEXT_PUBLIC_USE_CASES_ENABLED !== 'false';
 
 /** Bar text link: ink at rest, muted on hover (Buio). */
 const BAR_LINK =
-  'text-foreground hover:text-muted-foreground outline-ring flex h-full items-center rounded-sm text-sm transition-colors duration-moderate focus-visible:outline-2';
+  'text-foreground hover:text-muted-foreground outline-ring flex h-full items-center rounded-md text-sm transition-colors duration-moderate focus-visible:outline-2';
 
 /** Nav trigger or link: a quiet row that turns into a muted pill while its menu is open. */
 const NAV_ITEM =
-  'text-foreground hover:text-muted-foreground outline-ring flex h-8 items-center rounded-md px-3 text-sm transition-colors duration-moderate focus-visible:outline-2';
+  'text-foreground hover:text-muted-foreground outline-ring flex h-8 items-center rounded-lg px-3 text-sm transition-colors duration-moderate focus-visible:outline-2';
 
 /** Drawer row: one link per line, the full width, 44px tall to tap. */
 const DRAWER_ROW =
-  'text-foreground hover:text-muted-foreground outline-ring flex min-h-11 w-full items-center gap-2 rounded-sm text-left text-base transition-colors duration-moderate focus-visible:outline-2';
+  'text-foreground hover:text-muted-foreground outline-ring flex min-h-11 w-full items-center gap-2 rounded-md text-left text-base transition-colors duration-moderate focus-visible:outline-2';
 
 const firstLink = (panel: HTMLElement | null | undefined) =>
   panel?.querySelector<HTMLElement>('a[href]') ?? null;
@@ -208,12 +210,14 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
     return () => query.removeEventListener('change', onChange);
   }, [setMenu]);
 
-  // A committed navigation closes the menu (Next keeps this component mounted).
+  // A committed navigation closes the menu and the drawer (Next keeps this
+  // component mounted). The drawer's site switcher links carry no pending row.
   const [menuPathname, setMenuPathname] = useState(pathname);
   if (menuPathname !== pathname) {
     setMenuPathname(pathname);
     setOpenMenu(null);
     setInstant(true);
+    setIsDrawerOpen(false);
   }
 
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
@@ -406,7 +410,9 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
         ? `/brandkit/Logo/Brandmark/SVG/Brandmark ${color}.svg`
         : `/brandkit/Logo/Logomark/SVG/Logomark ${color}.svg`;
     try {
-      const svg = await (await fetch(path)).text();
+      const response = await fetch(path);
+      if (!response.ok) throw new Error(`Brand SVG fetch failed: ${response.status}`);
+      const svg = await response.text();
       await navigator.clipboard.writeText(svg);
       successToast(tHardcodedUi.raw('i18nComplete.textc46a054cc5d2'));
     } catch {
@@ -460,7 +466,7 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
             // Below `lg` the bar is always in its scrolled state (background,
             // blur, hairline): the compact bar has no menus to separate it from
             // the page, so it needs its own surface and edge from the start.
-            'max-lg:border-border max-lg:bg-background/90 duration-slow relative w-full border-b border-transparent transition-[background-color,backdrop-filter,border-color] ease-out max-lg:backdrop-blur-md',
+            'max-lg:border-border max-lg:bg-background/90 duration-slow relative w-full border-b border-transparent transition-[background-color,border-color] ease-out max-lg:backdrop-blur-md',
             solid && 'bg-background/90 backdrop-blur-md',
             (scrolled || solidAtTop) && 'border-border',
             overBand && 'dark',
@@ -473,7 +479,7 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
                   href="/"
                   aria-label={homeLabel}
                   onPointerEnter={closeOnEnter}
-                  className="text-foreground outline-ring flex h-16 w-fit shrink-0 items-center rounded-sm focus-visible:outline-2"
+                  className="text-foreground outline-ring flex h-16 w-fit shrink-0 items-center rounded-md focus-visible:outline-2"
                 >
                   <KortixLogo size={15} variant="logomark" />
                 </Link>
@@ -510,9 +516,11 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
               </ContextMenuContent>
             </ContextMenu>
 
-            {/* The CompanyOS / Services switcher: centred in the bar on desktop,
-                after the logo on smaller screens. */}
-            <SiteSwitcher className="mr-auto ml-4 lg:absolute lg:left-1/2 lg:m-0 lg:-translate-x-1/2" />
+            {/* The CompanyOS / Services switcher: centred in the bar from xl,
+                after the logo below it. Centred at lg (1024 px), it covers
+                "Pricing". Below sm (640 px) it moves into the drawer, so the
+                GitHub link and the CTA keep their room in the bar. */}
+            <SiteSwitcher className="ml-4 hidden sm:mr-auto sm:flex lg:mr-0 xl:absolute xl:left-1/2 xl:m-0 xl:-translate-x-1/2" />
 
             {/* The links sit right after the logo; `mr-auto` pushes the actions to the end. */}
             <nav className="hidden items-center gap-1 lg:mr-auto lg:ml-8 lg:flex">
@@ -555,20 +563,22 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
               ))}
             </nav>
 
-            <div className="flex items-center justify-end gap-1" onPointerEnter={closeOnEnter}>
-              {/* `stars`, not `formattedStars`: the formatter returns an en dash
-                  for a missing count. No number, no chip. */}
-              {stars !== null && !starsLoading && (
-                <Link
-                  href="https://github.com/kortix-ai/suna"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={cn(BAR_LINK, 'mr-4 hidden gap-2 xl:flex')}
-                >
-                  <Github className="size-4" />
+            <div className="ml-auto flex items-center justify-end gap-1" onPointerEnter={closeOnEnter}>
+              {/* The GitHub link shows at every width, phones included. The
+                  count joins it once it loads. `stars`, not `formattedStars`:
+                  the formatter returns an en dash for a missing count. */}
+              <Link
+                href="https://github.com/kortix-ai/CompanyOS"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-github-link=""
+                className={cn(BAR_LINK, 'hit-area-y-3 mr-2 gap-1.5 lg:mr-4 lg:gap-2')}
+              >
+                <Github className="size-4 shrink-0" />
+                {stars !== null && !starsLoading && (
                   <span className="tabular-nums">{formattedStars}</span>
-                </Link>
-              )}
+                )}
+              </Link>
               {user ? (
                 <MarketingButton asChild className="hit-area-y-3">
                   <Link href={projectsHref} prefetch>
@@ -580,8 +590,8 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
                   <MarketingButton variant="secondary" asChild className="hidden lg:inline-flex">
                     <Link href={CTA_LINK}>{signInLabel}</Link>
                   </MarketingButton>
-                  <MarketingButton asChild className="hit-area-y-3">
-                    <Link href={CTA_LINK} onClick={trackCtaSignup}>
+                  <MarketingButton variant="primary" asChild className="hit-area-y-3">
+                    <Link href={GET_STARTED_LINK} onClick={trackCtaSignup}>
                       {getStartedLabel}
                     </Link>
                   </MarketingButton>
@@ -595,7 +605,7 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
                   'componentsHomeNavbar.line322JsxAttrAriaLabelOpenMenu',
                 )}
                 aria-expanded={isDrawerOpen}
-                className="text-foreground outline-ring -mr-3 flex size-12 items-center justify-center rounded-md focus-visible:outline-2 lg:hidden"
+                className="text-foreground outline-ring -mr-3 flex size-12 items-center justify-center rounded-lg focus-visible:outline-2 lg:hidden"
               >
                 <Menu className="size-5" />
               </button>
@@ -643,7 +653,6 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
           aria-modal="true"
           aria-label={tHardcodedUi.raw('componentsHomeNavbar.line322JsxAttrAriaLabelOpenMenu')}
           onKeyDown={onDrawerKeyDown}
-          data-lenis-prevent
           className="bg-background fixed inset-0 z-50 flex flex-col lg:hidden"
         >
           <div
@@ -658,12 +667,13 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
               <KortixLogo size={15} variant="logomark" />
               {isPending('/') && <Loading variant="spokes" />}
             </Link>
+            <SiteSwitcher className="mr-auto ml-4 sm:hidden" />
             <button
               ref={drawerCloseRef}
               type="button"
               onClick={() => setIsDrawerOpen(false)}
               aria-label={tHardcodedUi.raw('componentsHomeNavbar.line348JsxAttrAriaLabelCloseMenu')}
-              className="text-foreground outline-ring -mr-3 flex size-12 items-center justify-center rounded-md focus-visible:outline-2"
+              className="text-foreground outline-ring -mr-3 flex size-12 items-center justify-center rounded-lg focus-visible:outline-2"
             >
               <X className="size-5" />
             </button>
@@ -750,10 +760,10 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
                 </MarketingButton>
                 <MarketingButton size="md" asChild>
                   <Link
-                    href={CTA_LINK}
+                    href={GET_STARTED_LINK}
                     onClick={(e) => {
                       trackCtaSignup();
-                      handleDrawerNavClick(CTA_LINK)(e);
+                      handleDrawerNavClick(GET_STARTED_LINK)(e);
                     }}
                   >
                     {getStartedLabel}

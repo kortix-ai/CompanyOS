@@ -11,6 +11,7 @@
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { Server, ServerWebSocket } from 'bun'
+import { KORTIX_DAEMON_TICKET_HEADER } from '@kortix/api-contract/websocket-auth'
 import { KORTIX_USER_CONTEXT_HEADER, verifyKortixUserContext } from '@/lib/kortix-api/kortix-user-context'
 import { sandboxRelayContext } from '@/lib/kortix-api/relay-context'
 import { logger } from '@/lib/log/logger'
@@ -47,8 +48,6 @@ export const NO_CHROME_REASON = 'No browser attached. Run: kortix chrome use'
 const DIAL_TIMEOUT_MS = 30_000
 const PING_MS = 20_000
 const STALE_MS = 60_000
-
-const USER_CONTEXT_QUERY_PARAM = '__kortix_user_context'
 
 export interface BridgeWsData {
   chromeBridge: true
@@ -108,7 +107,11 @@ export function createChromeBridge(opts: BridgeOptions = {}) {
   let bridge: ServerWebSocket<BridgeWsData> | null = null
   let lastFrameAt = 0
   let pinger: ReturnType<typeof setInterval> | null = null
-  let waiter: ((ok: boolean) => void) | null = null
+  /** Every attach() waiting for the dial: overlapping attaches each wait, and each timeout removes only its own. */
+  const waiters = new Set<(ok: boolean) => void>()
+  const settleWaiters = (ok: boolean) => {
+    for (const settle of [...waiters]) settle(ok)
+  }
   // The extension may dial before the API answers /chrome/attach (it dials as
   // soon as consent is granted), so the hello can land before attach() waits.
   let helloSeen = false
@@ -216,15 +219,13 @@ export function createChromeBridge(opts: BridgeOptions = {}) {
   function waitForDial(): Promise<boolean> {
     if (helloSeen) return Promise.resolve(true)
     return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        waiter = null
-        resolve(false)
-      }, dialTimeoutMs)
-      waiter = (ok) => {
+      const settle = (ok: boolean) => {
         clearTimeout(timer)
-        waiter = null
+        waiters.delete(settle)
         resolve(ok)
       }
+      const timer = setTimeout(() => settle(false), dialTimeoutMs)
+      waiters.add(settle)
     })
   }
 
@@ -265,7 +266,8 @@ export function createChromeBridge(opts: BridgeOptions = {}) {
     attachmentId = id
     const dialed = await waitForDial()
     if (!dialed || attachmentId !== id) {
-      if (attachmentId === id) {
+      // A later attach owns the ticket and the bridge now: leave both to it.
+      if (attachmentId === id && ticket === myTicket) {
         reset(true, 'dial timeout')
         await callApi('/chrome/release', { attachmentId: id }).catch(() => null)
       }
@@ -294,15 +296,17 @@ export function createChromeBridge(opts: BridgeOptions = {}) {
     return { attached: bridge !== null, chrome, clients: clients.size, cdpPort: cdpServer?.port ?? CDP_PORT }
   }
 
-  /** Validate a bridge dial: signed user context plus the current ticket. */
+  /**
+   * Validate a bridge dial: signed user context plus the current ticket, both
+   * in headers, never the URL (CASA ADA 2.1.1). The API moves the extension's
+   * `kortix.daemon-ticket.<ticket>` subprotocol into the ticket header.
+   */
   function prepareUpgrade(req: Request, sandboxToken: string | undefined): { ok: true } | { ok: false; response: Response } {
     const deny = (status: number, body: Json) => ({ ok: false as const, response: Response.json(body, { status }) })
     if (!sandboxToken) return deny(503, { error: 'daemon not configured', detail: 'KORTIX_TOKEN unset' })
-    const url = new URL(req.url)
-    const header = req.headers.get(KORTIX_USER_CONTEXT_HEADER) ?? url.searchParams.get(USER_CONTEXT_QUERY_PARAM)
-    const auth = verifyKortixUserContext(header, sandboxToken)
+    const auth = verifyKortixUserContext(req.headers.get(KORTIX_USER_CONTEXT_HEADER), sandboxToken)
     if (!auth.ok) return deny(401, { error: 'unauthorized', reason: auth.reason })
-    const presented = url.searchParams.get('ticket')
+    const presented = req.headers.get(KORTIX_DAEMON_TICKET_HEADER)
     if (!ticket || !presented || !safeEqual(presented, ticket)) {
       return deny(403, { error: 'invalid or expired browser ticket', code: 'chrome_bad_ticket' })
     }
@@ -344,7 +348,7 @@ export function createChromeBridge(opts: BridgeOptions = {}) {
         const hello = frame.hello as Json
         if (hello.chrome && typeof hello.chrome === 'object') chrome = hello.chrome as Json
         helloSeen = true
-        waiter?.(true)
+        settleWaiters(true)
         return
       }
       if (frame.ping) return sendBridge({ pong: 1 })
@@ -362,7 +366,7 @@ export function createChromeBridge(opts: BridgeOptions = {}) {
     close(ws: ServerWebSocket<BridgeWsData>) {
       if (ws !== bridge) return
       reset(false, 'Browser disconnected')
-      waiter?.(false)
+      settleWaiters(false)
     },
   }
 

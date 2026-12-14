@@ -14,7 +14,7 @@
  *                                    settle a job; failure backs off exponentially
  *                                    and marks the job `dead` after max_attempts
  *
- * `startJobWorker()` (workers/job-queue-worker.ts) runs on every replica: SKIP LOCKED spreads the work, and a
+ * `startJobWorker()` (replica/job-queue.ts) runs on every replica: SKIP LOCKED spreads the work, and a
  * restart loses nothing because a claim is only a timestamp. Handlers must be
  * idempotent: a job runs at least once. A job holds one of its replica's slots
  * while it runs, so a slow job never stops another queue; a run that outlives
@@ -52,14 +52,14 @@ export interface JobOrder {
   seq: number;
 }
 
-/** Insert a job unless `(queue, key)` exists. True when this call inserted it. */
+/** Insert a job unless `(queue, key)` exists. True when this call inserted it. `executor`: a transaction, so the job commits with the state change that produced it. */
 export async function enqueueJob(
   queue: string,
   key: string,
   payload: Record<string, unknown> = {},
-  opts: { runAt?: Date; maxAttempts?: number; order?: JobOrder } = {},
+  opts: { runAt?: Date; maxAttempts?: number; order?: JobOrder; executor?: Pick<typeof db, 'insert'> } = {},
 ): Promise<boolean> {
-  const inserted = await db
+  const inserted = await (opts.executor ?? db)
     .insert(jobQueue)
     .values({
       queue,

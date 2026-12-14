@@ -4,28 +4,24 @@ import { useTranslations } from '@/i18n/use-translations';
 
 import {
   BellIcon as BellSolid,
-  CheckCircleIcon as CheckCircleSolid,
-  WarningIcon as DangerTriangleSolid,
   EyeSlashIcon as EyeOffSolid,
-  QuestionIcon as QuestionCircleSolid,
-  ShieldCheckIcon as ShieldCheckSolid,
   SpeakerHighIcon as Volume2,
   type Icon as PhosphorIcon,
 } from '@phosphor-icons/react';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 
 import { Button } from '@kortix/ui/button';
 import { Field, FieldContent, FieldDescription, FieldTitle } from '@kortix/ui/field';
 import Hint from '@kortix/ui/hint';
 import { RadioGroup, RadioGroupItem } from '@kortix/ui/radio-group';
 import { Separator } from '@kortix/ui/separator';
+import { SettingsEmpty, SettingsRowGroup } from '@kortix/ui/settings-row';
 import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { Slider } from '@kortix/ui/slider';
 import { Switch } from '@kortix/ui/switch';
 import { NotificationToggle } from '@/features/accounts/settings/notifications-tab';
 import { ErrorState } from '@kortix/ui/error-state';
-import { useNotificationCenter, useNotificationInboxEnabled } from '@kortix/ui/internal/hooks/use-notification-center';
 import { webPushSupported } from '@kortix/ui/internal/notifications/web-push';
 import { useAuth } from '@/features/providers/auth-provider';
 import { isDesktop } from '@kortix/ui/internal/lib/desktop';
@@ -39,16 +35,18 @@ import {
 } from '@kortix/ui/internal/stores/web-notification-store';
 import {
   DEFAULT_NOTIFICATION_PREFERENCES as DEFAULT_KIND_PREFERENCES,
+  hiddenNotificationKinds,
   INBOX_NOTIFICATION_KINDS,
   type InboxNotificationKind,
   type NotificationPreferences,
 } from '@kortix/sdk';
 import { useNotificationPreferences } from '@kortix/sdk/react';
 import { SettingsTabHeader } from '@kortix/ui/customize/settings/settings-tab-header';
+import { useCachedWorkspaceSummaries } from '@kortix/ui/workspace/sidebar/use-workspace-list';
 
 const SOUND_PACKS: { id: SoundPack }[] = [
   { id: 'off' },
-  { id: 'opencode' },
+  { id: 'classic' },
   { id: 'kortix' },
 ];
 
@@ -60,7 +58,6 @@ const SOUND_EVENTS: { id: SoundEvent }[] = [
 ];
 
 type NotificationPrefKey = Exclude<keyof WebNotificationPreferences, 'enabled'>;
-type NotificationTypeKey = 'onCompletion' | 'onError' | 'onQuestion' | 'onPermission';
 type NotificationBehaviorKey = 'onlyWhenHidden' | 'playSound';
 /** Where "Enable notifications" can reach: Web Push, the desktop app, or open tabs only. */
 type NotificationReach = 'push' | 'desktop' | 'browser';
@@ -74,28 +71,6 @@ interface LabelDescription {
   label: string;
   description: string;
 }
-
-const NOTIFICATION_TYPE_TOGGLES: {
-  key: NotificationTypeKey;
-  icon: PhosphorIcon;
-}[] = [
-  {
-    key: 'onCompletion',
-    icon: CheckCircleSolid,
-  },
-  {
-    key: 'onError',
-    icon: DangerTriangleSolid,
-  },
-  {
-    key: 'onQuestion',
-    icon: QuestionCircleSolid,
-  },
-  {
-    key: 'onPermission',
-    icon: ShieldCheckSolid,
-  },
-];
 
 const NOTIFICATION_BEHAVIOR_TOGGLES: {
   key: NotificationBehaviorKey;
@@ -113,15 +88,11 @@ const NOTIFICATION_BEHAVIOR_TOGGLES: {
 
 const DEFAULT_NOTIFICATION_PREFERENCES: WebNotificationPreferences = {
   enabled: false,
-  onCompletion: true,
-  onError: true,
-  onQuestion: true,
-  onPermission: true,
   onlyWhenHidden: true,
   playSound: false,
 };
 
-export interface SessionsTabViewProps {
+interface SessionsTabViewProps {
   // Sounds
   soundPack?: SoundPack;
   onSoundPackChange?: (pack: SoundPack) => void;
@@ -144,10 +115,6 @@ export interface SessionsTabViewProps {
   ) => void;
   onSendTestNotification?: () => void;
 
-  /** The `notification_center` flag. Off: the four per-browser kind switches; on: the server record. */
-  notificationCenter?: boolean;
-  /** The inbox can also be enabled by Artifact comments. */
-  notificationInbox?: boolean;
   // Notification types (the person's server record)
   notificationKinds?: NotificationPreferences['kinds'];
   /** False when the deployment sends no email: the Email column is hidden. */
@@ -182,8 +149,6 @@ export function SessionsTabView({
   onToggleNotificationsEnabled = () => {},
   onNotificationPreferenceChange = () => {},
   onSendTestNotification = () => {},
-  notificationCenter = false,
-  notificationInbox = notificationCenter,
   notificationKinds = DEFAULT_KIND_PREFERENCES,
   emailAvailable = true,
   hiddenKinds = [],
@@ -195,6 +160,7 @@ export function SessionsTabView({
   const tRecovery = useTranslations('settings.sessions.recovery');
   const translatedCopy = useSessionCopy();
   const copy = copyOverride ?? translatedCopy;
+  const hiddenKindSet = new Set(hiddenKinds);
   return (
     <div className="mx-auto w-full max-w-2xl space-y-8">
       <SettingsTabHeader tab="sessions" />
@@ -210,29 +176,23 @@ export function SessionsTabView({
           description={copy.notificationsDescription}
         />
         {!notificationsSupported ? (
-          <div className="rounded-md border p-4">
-            <p className="text-muted-foreground text-sm">{copy.unsupported}</p>
-          </div>
+          <SettingsEmpty>{copy.unsupported}</SettingsEmpty>
         ) : (
           <div className="space-y-6">
-            <div className="rounded-md border">
+            <SettingsRowGroup>
               <NotificationToggle
                 icon={BellSolid}
                 label={copy.enableNotifications}
                 description={
                   notificationPermission === 'denied'
                     ? copy.permissionDenied
-                    : notificationCenter
-                      ? copy.enableDescription[notificationReach]
-                      : notificationPermission === 'granted'
-                        ? copy.permissionGranted
-                        : copy.permissionDefault
+                    : copy.enableDescription[notificationReach]
                 }
                 enabled={notificationPreferences.enabled}
                 onToggle={onToggleNotificationsEnabled}
                 idPrefix="pref-notif-"
               />
-            </div>
+            </SettingsRowGroup>
 
             {notificationPermission === 'denied' && (
               <div className="space-y-3">
@@ -246,7 +206,7 @@ export function SessionsTabView({
                   <p className="mt-2">{tRecovery('afterChange')}</p>
                 </details>
                 <p className="text-muted-foreground text-xs">{tRecovery('fallback')}</p>
-                <Button variant="outline" size="sm" onClick={onEnableCompletionSound}>
+                <Button variant="outline" onClick={onEnableCompletionSound}>
                   {tRecovery('enableSound')}
                 </Button>
               </div>
@@ -254,32 +214,11 @@ export function SessionsTabView({
 
             {notificationPreferences.enabled && (
               <>
-                {!notificationCenter && (
-                  <div className="flex flex-col space-y-3">
-                    <p className="text-muted-foreground text-sm font-medium">
-                      {copy.notificationTypes}
-                    </p>
-                    <div className="divide-y rounded-md border">
-                      {NOTIFICATION_TYPE_TOGGLES.map((toggle) => (
-                        <NotificationToggle
-                          key={toggle.key}
-                          icon={toggle.icon}
-                          label={copy.notificationTypesCopy[toggle.key].label}
-                          description={copy.notificationTypesCopy[toggle.key].description}
-                          enabled={notificationPreferences[toggle.key] as boolean}
-                          onToggle={(v) => onNotificationPreferenceChange(toggle.key, v)}
-                          idPrefix="pref-notif-"
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
-
                 <div className="flex flex-col space-y-3">
                   <p className="text-muted-foreground text-sm font-medium">
                     {copy.behavior}
                   </p>
-                  <div className="divide-y rounded-md border">
+                  <SettingsRowGroup>
                     {NOTIFICATION_BEHAVIOR_TOGGLES.map((toggle) => (
                       <NotificationToggle
                         key={toggle.key}
@@ -291,10 +230,10 @@ export function SessionsTabView({
                         idPrefix="pref-notif-"
                       />
                     ))}
-                  </div>
+                  </SettingsRowGroup>
                 </div>
 
-                <Button onClick={onSendTestNotification} variant="outline" size="sm">
+                <Button onClick={onSendTestNotification} variant="outline">
                   {copy.sendTestNotification}
                 </Button>
               </>
@@ -303,84 +242,80 @@ export function SessionsTabView({
         )}
       </section>
 
-      {notificationInbox && (
-        <>
-          <Separator />
+      <Separator />
 
-          {/* The person's record, not this browser's: visible whether or not this
-              browser shows notifications, because it also decides what the phone
-              and the email digest get. */}
-          <section className="space-y-3">
-            <SettingsSubsectionHeader
-              title={copy.notificationTypes}
-              description={copy.notificationTypesDescription}
-            />
-            {notificationKindsState === 'error' ? (
-              <ErrorState
-                size="sm"
-                title={copy.preferencesLoadError}
-                action={
-                  <Button variant="outline" size="sm" onClick={onRetryNotificationKinds}>
-                    {copy.retry}
-                  </Button>
-                }
-              />
-            ) : (
-              // A list, not a `Table`: a table earns the pane the wide tier
-              // (tab-content-width.test.ts). Each switch carries the kind and the
-              // channel in its name, so the column labels are visual only.
-              <div className="divide-y rounded-md border">
-                <div
-                  aria-hidden
-                  className="text-muted-foreground flex items-center gap-4 px-4 py-2 text-xs"
-                >
-                  <span className="flex-1" />
-                  <span className={CHANNEL_COLUMN}>{copy.push}</span>
-                  {emailAvailable && <span className={CHANNEL_COLUMN}>{copy.email}</span>}
-                </div>
-                {INBOX_NOTIFICATION_KINDS.filter((kind) => !hiddenKinds.includes(kind)).map((kind) => {
-                  const label = copy.kinds[kind].label;
-                  const channelCell = (channel: NotificationChannel) => (
-                    <span className={CHANNEL_COLUMN}>
-                      {notificationKindsState === 'loading' ? (
-                        <Skeleton className="mx-auto h-5 w-9 rounded-full py-0" />
-                      ) : (
-                        <Switch
-                          aria-label={copy.channelSwitch(
-                            label,
-                            channel === 'push' ? copy.push : copy.email,
-                          )}
-                          checked={notificationKinds[kind][channel]}
-                          onCheckedChange={(value) =>
-                            onNotificationKindChange(kind, channel, value)
-                          }
-                        />
+      {/* The person's record, not this browser's: visible whether or not this
+          browser shows notifications, because it also decides what the phone
+          and the email digest get. */}
+      <section className="space-y-3">
+        <SettingsSubsectionHeader
+          title={copy.notificationTypes}
+          description={copy.notificationTypesDescription}
+        />
+        {notificationKindsState === 'error' ? (
+          <ErrorState
+            size="sm"
+            title={copy.preferencesLoadError}
+            action={
+              <Button variant="outline" onClick={onRetryNotificationKinds}>
+                {copy.retry}
+              </Button>
+            }
+          />
+        ) : (
+          // A list, not a `Table`: a table earns the pane the wide tier
+          // (tab-content-width.test.ts). Each switch carries the kind and the
+          // channel in its name, so the column labels are visual only.
+          <SettingsRowGroup>
+            <div
+              aria-hidden
+              className="text-muted-foreground flex items-center gap-4 px-4 py-2 text-xs"
+            >
+              <span className="flex-1" />
+              <span className={CHANNEL_COLUMN}>{copy.push}</span>
+              {emailAvailable && <span className={CHANNEL_COLUMN}>{copy.email}</span>}
+            </div>
+            {INBOX_NOTIFICATION_KINDS.filter((kind) => !hiddenKindSet.has(kind)).map((kind) => {
+              const label = copy.kinds[kind].label;
+              const channelCell = (channel: NotificationChannel) => (
+                <span className={CHANNEL_COLUMN}>
+                  {notificationKindsState === 'loading' ? (
+                    <Skeleton className="mx-auto h-5 w-9 rounded-full py-0" />
+                  ) : (
+                    <Switch
+                      aria-label={copy.channelSwitch(
+                        label,
+                        channel === 'push' ? copy.push : copy.email,
                       )}
-                    </span>
-                  );
-                  return (
-                    <div key={kind} className="flex items-center gap-4 px-4 py-3">
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <p className="text-sm font-medium">{label}</p>
-                        <p className="text-muted-foreground text-xs text-pretty">
-                          {copy.kinds[kind].description}
-                        </p>
-                      </div>
-                      {channelCell('push')}
-                      {emailAvailable &&
-                        (NEVER_EMAILED.includes(kind) ? (
-                          <span aria-hidden className={CHANNEL_COLUMN} />
-                        ) : (
-                          channelCell('email')
-                        ))}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-        </>
-      )}
+                      checked={notificationKinds[kind][channel]}
+                      onCheckedChange={(value) =>
+                        onNotificationKindChange(kind, channel, value)
+                      }
+                    />
+                  )}
+                </span>
+              );
+              return (
+                <div key={kind} className="flex items-center gap-4 px-4 py-3">
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <p className="text-sm font-medium">{label}</p>
+                    <p className="text-muted-foreground text-xs text-pretty">
+                      {copy.kinds[kind].description}
+                    </p>
+                  </div>
+                  {channelCell('push')}
+                  {emailAvailable &&
+                    (NEVER_EMAILED.includes(kind) ? (
+                      <span aria-hidden className={CHANNEL_COLUMN} />
+                    ) : (
+                      channelCell('email')
+                    ))}
+                </div>
+              );
+            })}
+          </SettingsRowGroup>
+        )}
+      </section>
 
       <Separator />
 
@@ -390,7 +325,8 @@ export function SessionsTabView({
         <RadioGroup
           value={soundPack}
           onValueChange={(value) => onSoundPackChange(value as SoundPack)}
-          className="space-y-2"
+          // The keyline: each option pads 16px, so the group hangs 16px.
+          className="space-y-2 sm:-mx-4"
         >
           {SOUND_PACKS.map((pack) => (
             <RadioGroupItem
@@ -407,7 +343,7 @@ export function SessionsTabView({
 
         {soundPack !== 'off' && (
           <>
-            <div className="flex items-center gap-3 px-1">
+            <div className="flex items-center gap-3">
               <Volume2 className="text-muted-foreground size-4 shrink-0" />
               <Slider
                 min={0}
@@ -422,11 +358,11 @@ export function SessionsTabView({
               </span>
             </div>
 
-            <div className="divide-y rounded-md border">
+            <SettingsRowGroup>
               {SOUND_EVENTS.map((event) => {
                 const enabled = soundEvents[event.id] !== false;
                 return (
-                  <Field key={event.id} orientation="horizontal" className="group px-3.5 py-2.5">
+                  <Field key={event.id} orientation="horizontal" className="group px-4 py-3">
                     <FieldContent className="gap-0">
                       <FieldTitle>
                         <label htmlFor={`pref-sound-event-${event.id}`}>
@@ -456,7 +392,7 @@ export function SessionsTabView({
                   </Field>
                 );
               })}
-            </div>
+            </SettingsRowGroup>
           </>
         )}
       </section>
@@ -471,9 +407,9 @@ function notificationReach(): NotificationReach {
 }
 
 /** Container: owns every store hook and renders `SessionsTabView`. Only ever
- *  mounted while this tab is active. `projectId` is absent on the standalone
- *  `/settings` route: the flag then reads any cached project. */
-export function SessionsTab({ projectId }: { projectId?: string }) {
+ *  mounted while this tab is active. The same on every route: notifications
+ *  are the person's, not a project's. */
+export function SessionsTab() {
   const t = useTranslations('settings.sessions');
   const soundPreferences = useSoundStore((s) => s.preferences);
   const setSoundPack = useSoundStore((s) => s.setPack);
@@ -490,12 +426,14 @@ export function SessionsTab({ projectId }: { projectId?: string }) {
   }, [syncNotificationPermission]);
 
   const { user } = useAuth();
-  const notificationCenter = useNotificationCenter(projectId);
-  const notificationInbox = useNotificationInboxEnabled(projectId);
-  const kindPreferences = useNotificationPreferences({
-    userId: user?.id,
-    enabled: notificationInbox,
-  });
+  const kindPreferences = useNotificationPreferences({ userId: user?.id });
+  // A kind behind a feature flag hides while the flag is off in every workspace, read from the
+  // workspace list the settings rail already loads: no request of its own.
+  const workspaces = useCachedWorkspaceSummaries();
+  const hiddenKinds = useMemo(
+    () => hiddenNotificationKinds(kindPreferences.data, workspaces),
+    [kindPreferences.data, workspaces],
+  );
 
   const handleSendTestNotification = () => {
     sendWebNotification(
@@ -519,7 +457,7 @@ export function SessionsTab({ projectId }: { projectId?: string }) {
       onSoundEventToggle={setSoundEventEnabled}
       onSoundPreview={previewSound}
       onEnableCompletionSound={() => {
-        if (soundPreferences.pack === 'off') setSoundPack('opencode');
+        if (soundPreferences.pack === 'off') setSoundPack('classic');
         if (soundPreferences.volume <= 0) setSoundVolume(0.5);
         setSoundEventEnabled('completion', true);
         setNotificationPreference('playSound', true);
@@ -532,13 +470,9 @@ export function SessionsTab({ projectId }: { projectId?: string }) {
       onToggleNotificationsEnabled={() => void toggleNotificationsEnabled()}
       onNotificationPreferenceChange={setNotificationPreference}
       onSendTestNotification={handleSendTestNotification}
-      notificationCenter={notificationCenter}
-      notificationInbox={notificationInbox}
       notificationKinds={kindPreferences.data?.kinds}
       emailAvailable={kindPreferences.data?.email_available ?? true}
-      // Room messages exist only with a project's `agent_rooms` flag on: an API
-      // that does not say so hides the row rather than show a dead switch.
-      hiddenKinds={kindPreferences.data?.hidden_kinds ?? ['message']}
+      hiddenKinds={hiddenKinds}
       notificationKindsState={
         kindPreferences.data ? 'ready' : kindPreferences.isError ? 'error' : 'loading'
       }
@@ -555,103 +489,84 @@ function useSessionCopy() {
   const t = useTranslations('settings.sessions');
   const browserCopy = useTranslations('hardcodedUi.i18nComplete');
   const tNotifications = useTranslations('notifications');
-  const kindCopy = (kind: InboxNotificationKind): LabelDescription => ({
-    label: tNotifications(`kind.${kind}`),
-    description: tNotifications(`kindDescription.${kind}`),
-  });
-  const copy = {
-    notifications: browserCopy('text7761b572aba8'),
-    notificationsDescription: t('notificationsDescription'),
-    unsupported: t('unsupported'),
-    enableNotifications: t('enableNotifications'),
-    enableDescription: {
-      push: t('enableDescriptionPush'),
-      desktop: t('enableDescriptionDesktop'),
-      browser: t('enableDescriptionBrowser'),
-    },
-    permissionGranted: t('permissionGranted'),
-    permissionDenied: t('permissionDenied'),
-    permissionDefault: t('permissionDefault'),
-    notificationTypes: t('notificationTypes'),
-    notificationTypesDescription: t('notificationTypesDescription'),
-    notificationTypesCopy: {
-      onCompletion: {
-        label: t('types.onCompletion.label'),
-        description: t('types.onCompletion.description'),
+  return useMemo(() => {
+    const kindCopy = (kind: InboxNotificationKind): LabelDescription => ({
+      label: tNotifications(`kind.${kind}`),
+      description: tNotifications(`kindDescription.${kind}`),
+    });
+    return {
+      notifications: browserCopy('text7761b572aba8'),
+      notificationsDescription: t('notificationsDescription'),
+      unsupported: t('unsupported'),
+      enableNotifications: t('enableNotifications'),
+      enableDescription: {
+        push: t('enableDescriptionPush'),
+        desktop: t('enableDescriptionDesktop'),
+        browser: t('enableDescriptionBrowser'),
       },
-      onError: {
-        label: t('types.onError.label'),
-        description: t('types.onError.description'),
+      permissionDenied: t('permissionDenied'),
+      notificationTypes: t('notificationTypes'),
+      notificationTypesDescription: t('notificationTypesDescription'),
+      kinds: Object.fromEntries(
+        INBOX_NOTIFICATION_KINDS.map((kind: InboxNotificationKind) => [kind, kindCopy(kind)]),
+      ) as Record<InboxNotificationKind, LabelDescription>,
+      push: t('push'),
+      email: t('email'),
+      // `kind` and `channel` arrive as the already-localized labels the switch
+      // row renders next to, not the raw enum values.
+      channelSwitch: (kind: string, channel: string) => t('channelSwitch', { kind, channel }),
+      preferencesLoadError: t('preferencesLoadError'),
+      retry: t('retry'),
+      behavior: t('behavior'),
+      sendTestNotification: t('sendTestNotification'),
+      notificationBehaviorCopy: {
+        onlyWhenHidden: {
+          label: t('notificationBehavior.onlyWhenHidden.label'),
+          description: t('notificationBehavior.onlyWhenHidden.description'),
+        },
+        playSound: {
+          label: t('notificationBehavior.playSound.label'),
+          description: t('notificationBehavior.playSound.description'),
+        },
       },
-      onQuestion: {
-        label: t('types.onQuestion.label'),
-        description: t('types.onQuestion.description'),
+      sounds: t('sounds'),
+      soundsDescription: t('soundsDescription'),
+      soundPacks: {
+        off: {
+          label: t('soundPacks.off.label'),
+          description: t('soundPacks.off.description'),
+        },
+        classic: {
+          label: t('soundPacks.classic.label'),
+          description: t('soundPacks.classic.description'),
+        },
+        kortix: {
+          label: t('soundPacks.kortix.label'),
+          description: t('soundPacks.kortix.description'),
+        },
       },
-      onPermission: {
-        label: t('types.onPermission.label'),
-        description: t('types.onPermission.description'),
+      volume: t('volume'),
+      preview: t('preview'),
+      soundEvents: {
+        completion: {
+          label: t('soundEvents.completion.label'),
+          description: t('soundEvents.completion.description'),
+        },
+        error: {
+          label: t('soundEvents.error.label'),
+          description: t('soundEvents.error.description'),
+        },
+        notification: {
+          label: t('soundEvents.notification.label'),
+          description: t('soundEvents.notification.description'),
+        },
+        send: {
+          label: t('soundEvents.send.label'),
+          description: t('soundEvents.send.description'),
+        },
       },
-    },
-    kinds: Object.fromEntries(
-      INBOX_NOTIFICATION_KINDS.map((kind: InboxNotificationKind) => [kind, kindCopy(kind)]),
-    ) as Record<InboxNotificationKind, LabelDescription>,
-    push: t('push'),
-    email: t('email'),
-    // `kind` and `channel` arrive as the already-localized labels the switch
-    // row renders next to, not the raw enum values.
-    channelSwitch: (kind: string, channel: string) => t('channelSwitch', { kind, channel }),
-    preferencesLoadError: t('preferencesLoadError'),
-    retry: t('retry'),
-    behavior: t('behavior'),
-    sendTestNotification: t('sendTestNotification'),
-    notificationBehaviorCopy: {
-      onlyWhenHidden: {
-        label: t('notificationBehavior.onlyWhenHidden.label'),
-        description: t('notificationBehavior.onlyWhenHidden.description'),
-      },
-      playSound: {
-        label: t('notificationBehavior.playSound.label'),
-        description: t('notificationBehavior.playSound.description'),
-      },
-    },
-    sounds: t('sounds'),
-    soundsDescription: t('soundsDescription'),
-    soundPacks: {
-      off: {
-        label: t('soundPacks.off.label'),
-        description: t('soundPacks.off.description'),
-      },
-      opencode: {
-        label: t('soundPacks.opencode.label'),
-        description: t('soundPacks.opencode.description'),
-      },
-      kortix: {
-        label: t('soundPacks.kortix.label'),
-        description: t('soundPacks.kortix.description'),
-      },
-    },
-    volume: t('volume'),
-    preview: t('preview'),
-    soundEvents: {
-      completion: {
-        label: t('soundEvents.completion.label'),
-        description: t('soundEvents.completion.description'),
-      },
-      error: {
-        label: t('soundEvents.error.label'),
-        description: t('soundEvents.error.description'),
-      },
-      notification: {
-        label: t('soundEvents.notification.label'),
-        description: t('soundEvents.notification.description'),
-      },
-      send: {
-        label: t('soundEvents.send.label'),
-        description: t('soundEvents.send.description'),
-      },
-    },
-    testNotificationTitle: t('testNotificationTitle'),
-    testNotificationBody: t('testNotificationBody'),
-  };
-  return copy;
+      testNotificationTitle: t('testNotificationTitle'),
+      testNotificationBody: t('testNotificationBody'),
+    };
+  }, [t, browserCopy, tNotifications]);
 }

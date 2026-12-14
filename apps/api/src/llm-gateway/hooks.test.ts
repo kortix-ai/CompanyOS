@@ -1,9 +1,13 @@
-import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { tierGrantsAllModels } from '../billing/services/tiers';
 let accountTier = 'credits';
+// A test sets it to make the account's tier read fail.
+let tierFails = false;
 let billingCalls = 0;
 let budgetCalls = 0;
 let budgetActions: Array<string | undefined> = [];
+// What the block budget check answers; a test sets an exhausted budget.
+let budgetVerdict: { exceeded: boolean; message?: string; reservationId?: string } = { exceeded: false };
 
 // authorizeRequest() is the standalone/out-of-process gateway's combined
 // auth+billing+budget RPC (backs POST /internal/gateway/authorize). Before the
@@ -33,9 +37,15 @@ mock.module('../config', () => ({
   ),
 }));
 
+// The account's EU data boundary: none, without a database read.
+const boundaryCore = await import('../accounts/data-boundary-core');
+mock.module('../accounts/data-boundary-core', () => ({ ...boundaryCore, accountDataBoundary: async () => null }));
 mock.module('../billing/services/entitlements', () => ({
   accountHasEntitlement: async () => false,
-  getCachedAccountTier: async () => accountTier,
+  getCachedAccountTier: async () => {
+    if (tierFails) throw new Error('tier read failed');
+    return accountTier;
+  },
   // Mirrors the real resolver's tier-derived default (no operator override in
   // these fixtures). Uses the REAL tiers helper so 'none' vs managed-model
   // tier semantics can't drift from production.
@@ -81,6 +91,9 @@ mock.module('../repositories/account-tokens', () => ({
 
 // The order of the trace row write and the budget checks, per test.
 let calls: string[] = [];
+let budgetReleases = 0;
+// The arguments of the last budget release.
+let lastRelease: unknown[] = [];
 
 // Settlement stops at the usage write, after it names the row's route.
 mock.module('../shared/usage-events', () => ({
@@ -105,9 +118,12 @@ mock.module('./budgets', () => ({
     budgetCalls += 1;
     budgetActions.push(action);
     calls.push(`checkBudget ${action ?? 'block'}`);
-    return { exceeded: false };
+    return action === 'warn' ? { exceeded: false } : budgetVerdict;
   },
-  releaseBudgetReservation: () => {},
+  releaseBudgetReservation: (...args: unknown[]) => {
+    budgetReleases += 1;
+    lastRelease = args;
+  },
 }));
 
 // A minimal stand-in for the real `BillingGateError` (HTTPException + `.reason`)
@@ -134,6 +150,14 @@ mock.module('../billing/services/billing-gate', () => ({
 const { authorizeRequest, assertLlmBillingActive, authenticatePrincipal, recordGatewayUsage, persistGatewayTrace } =
   await import('./hooks');
 const { BillingGateError } = await import('../billing/services/billing-gate');
+// Billing admission must not need routing or candidate resolution.
+mock.module('./routing', () => ({
+  resolveGatewayRoute: async () => { throw new Error('routing is not used by billing admission'); },
+}));
+mock.module('./resolution/resolve-candidates', () => ({
+  resolveCandidates: async () => { throw new Error('resolution is not used by billing admission'); },
+}));
+const { billingVerdict } = await import('./admit');
 
 describe('authorizeRequest — billing 402 carries the real reason, not a hardcoded constant', () => {
   beforeEach(() => {
@@ -141,6 +165,7 @@ describe('authorizeRequest — billing 402 carries the real reason, not a hardco
     billingCalls = 0;
     budgetCalls = 0;
     billingThrow = null;
+    budgetVerdict = { exceeded: false };
   });
 
   test.each([
@@ -156,13 +181,12 @@ describe('authorizeRequest — billing 402 carries the real reason, not a hardco
     if (!result.ok) expect(result.errorCode).toBe(reason);
   });
 
-  test('a non-BillingGateError billing failure falls back to subscription_required (unknown reason, not a crash)', async () => {
+  // prod 2026-11-12: a stalled control plane answered funded accounts "subscription_required".
+  test('a non-BillingGateError billing failure is no verdict: it propagates (route 5xx, gateway 503), never a 402', async () => {
     billingThrow = () => {
       throw new Error('some other billing failure');
     };
-    const result = await authorizeRequest('good');
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errorCode).toBe('subscription_required');
+    await expect(authorizeRequest('good')).rejects.toThrow('some other billing failure');
   });
 
   // `none` and `free` are the plans without managed models.
@@ -200,6 +224,82 @@ describe('authorizeRequest — billing 402 carries the real reason, not a hardco
     expect(result.ok).toBe(true);
     expect(billingCalls).toBe(0);
     if (result.ok) expect(result.principal.billingHold).toBeUndefined();
+  });
+});
+
+// KRTX-1843: how the gateway budgets compose with the account's credits. Both
+// bind: budget headroom never admits a request the credit gate refuses, and
+// funded credits never admit a request an exhausted budget refuses.
+describe('authorizeRequest — budgets and the credit gate both bind (KRTX-1843)', () => {
+  beforeEach(() => {
+    accountTier = 'credits';
+    billingCalls = 0;
+    budgetCalls = 0;
+    billingThrow = null;
+    budgetVerdict = { exceeded: false };
+  });
+  afterEach(() => {
+    budgetVerdict = { exceeded: false };
+  });
+
+  test('out of credits refuses with the credit reason, whatever budget headroom is left', async () => {
+    billingThrow = () => {
+      throw new BillingGateError('insufficient_credits', 0, 'Out of credits. Top up to continue.', 'acct-1');
+    };
+    const result = await authorizeRequest('good');
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errorCode).toBe('insufficient_credits');
+  });
+
+  test('an exhausted budget refuses a funded account, naming the budget', async () => {
+    budgetVerdict = { exceeded: true, message: "The Design group's gateway budget is exhausted." };
+    const result = await authorizeRequest('good');
+    expect(billingCalls).toBe(1);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.status).toBe(402);
+      expect(result.errorCode).toBe('budget_exceeded');
+      expect(result.message).toBe("The Design group's gateway budget is exhausted.");
+    }
+  });
+
+  test("an admitted request's principal carries its budget entry, and its settlement releases that entry", async () => {
+    budgetVerdict = { exceeded: false, reservationId: 'entry-1' };
+    const result = await authorizeRequest('good', { deferBilling: true });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.principal.budgetReservationId).toBe('entry-1');
+    const event = { accountId: 'acct-1', actorUserId: 'user-1', projectId: 'proj-1', sessionId: 'session-1', provider: 'openai', model: 'm', promptTokens: 1, completionTokens: 1, cachedTokens: 0, cacheWriteTokens: 0, upstreamCost: 0, finalCost: 0, billingMode: 'none' as const, streaming: false, requestId: 'req-entry', budgetReservationId: 'entry-1' };
+    await recordGatewayUsage(event).catch(() => {});
+    expect(lastRelease).toEqual(['proj-1', 'user-1', 'session-1', 'entry-1']);
+  });
+
+  test('a zero-hold refusal event releases its budget entry and writes no usage row', async () => {
+    calls = [];
+    const event = { accountId: 'acct-1', actorUserId: 'user-1', projectId: 'proj-1', sessionId: 'session-1', provider: '', model: 'unknown', promptTokens: 0, completionTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, upstreamCost: 0, finalCost: 0, billingMode: 'none' as const, streaming: false, requestId: 'req-refused', billingHoldUsd: 0, budgetReservationId: 'entry-2' };
+    await recordGatewayUsage(event);
+    expect(lastRelease).toEqual(['proj-1', 'user-1', 'session-1', 'entry-2']);
+    expect(calls.filter((call) => call.startsWith('usage row'))).toEqual([]);
+  });
+
+  test('a new gateway whose tier read fails releases the budget entry its parallel check took', async () => {
+    budgetVerdict = { exceeded: false, reservationId: 'entry-3' };
+    lastRelease = [];
+    tierFails = true;
+    try {
+      await expect(authorizeRequest('good', { deferBilling: true })).rejects.toThrow('tier read failed');
+    } finally {
+      tierFails = false;
+    }
+    await Promise.resolve();
+    expect(lastRelease).toEqual(['proj-1', 'user-1', undefined, 'entry-3']);
+  });
+
+  test('a new gateway refuses an exhausted budget before the deferred credit hold', async () => {
+    budgetVerdict = { exceeded: true, message: "The researcher agent's gateway budget is exhausted." };
+    const result = await authorizeRequest('good', { deferBilling: true });
+    expect(billingCalls).toBe(0);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errorCode).toBe('budget_exceeded');
   });
 });
 
@@ -334,6 +434,22 @@ describe('assertLlmBillingActive — the wallet floor follows the credits reques
     expect(billingCalls).toBe(0);
   });
 
+  test.each(['none', 'free'])('billing RPC preserves the %s plan refusal without a wallet hold', async (tier) => {
+    accountTier = tier;
+
+    expect(await billingVerdict('acct-1')).toEqual({
+      active: false,
+      reason: 'plan_upgrade_required',
+      message: 'Kortix-managed models require a paid plan.',
+    });
+    expect(billingCalls).toBe(0);
+  });
+
+  test('billing RPC returns the wallet hold for an entitled account', async () => {
+    expect(await billingVerdict('acct-1')).toEqual({ active: true, holdUsd: 0.01 });
+    expect(billingCalls).toBe(1);
+  });
+
   test('a Kortix-billed request still gates when the account is entitled', async () => {
     await assertLlmBillingActive('acct-1', { creditsRequest: true });
 
@@ -461,4 +577,13 @@ describe('the usage row names the gateway route that served the request', () => 
     await persistGatewayTrace({ ...trace, metadata: { operation: 'images.generations' } });
     expect(calls).toEqual(['trace row']);
   });
+});
+
+ test('Claude subscription usage does not release a paid request budget reservation', async () => {
+  budgetReleases = 0;
+  const event = { accountId: 'acct-1', actorUserId: 'user-1', projectId: 'proj-1', provider: 'claude-agent', model: 'claude-agent/opus', promptTokens: 11, completionTokens: 53, cachedTokens: 0, cacheWriteTokens: 0, upstreamCost: 0, finalCost: 0, billingMode: 'none' as const, streaming: false, requestId: 'synthetic-claude' };
+  await recordGatewayUsage(event).catch(() => {});
+  expect(budgetReleases).toBe(0);
+  await recordGatewayUsage({ ...event, provider: 'openai' }).catch(() => {});
+  expect(budgetReleases).toBe(1);
 });

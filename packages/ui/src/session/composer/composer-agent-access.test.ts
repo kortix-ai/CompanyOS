@@ -2,6 +2,7 @@ import type { Agent } from '@kortix/sdk/react';
 import { describe, expect, test } from 'bun:test';
 
 import {
+  chatStartAgent,
   composerSelectableAgents,
   NO_AGENT_ACCESS_HINT,
   NO_AGENT_ACCESS_LABEL,
@@ -45,14 +46,21 @@ describe('resolveComposerAgent — zero accessible agents', () => {
     expect(resolved.disabled).toBe(true);
   });
 
-  test('a roster of nothing but subagents is an empty roster', () => {
-    // Subagents are dispatched BY an agent and never offered in the picker, so
-    // holding one is not "you have an agent to run".
+  test('a roster of nothing but disabled agents is an empty roster', () => {
+    const resolved = resolveComposerAgent({
+      agents: [agent('reviewer', { enabled: false } as Partial<Agent>)],
+    });
+
+    expect(resolved).toEqual({ selected: null, disabled: true, reason: 'no_access' });
+  });
+
+  test('an agent with mode subagent or hidden is still an agent to run (2026-12-02)', () => {
     const resolved = resolveComposerAgent({
       agents: [agent('reviewer', { mode: 'subagent' }), agent('ghost', { hidden: true })],
     });
 
-    expect(resolved).toEqual({ selected: null, disabled: true, reason: 'no_access' });
+    expect(resolved.disabled).toBe(false);
+    expect(resolved.selected).toBe('reviewer');
   });
 
   test('the refusal copy is fixed, so the picker and the send button say the same thing', () => {
@@ -84,17 +92,13 @@ describe('resolveComposerAgent — the default is not accessible', () => {
     expect(resolved.disabled).toBe(false);
   });
 
-  test('the first grant skips hidden agents and subagents', () => {
+  test('the first grant skips disabled agents only', () => {
     const resolved = resolveComposerAgent({
-      agents: [
-        agent('ghost', { hidden: true }),
-        agent('reviewer', { mode: 'subagent' }),
-        agent('support'),
-      ],
+      agents: [agent('off', { enabled: false } as Partial<Agent>), agent('reviewer', { mode: 'subagent' }), agent('support')],
       defaultAgent: 'kortix',
     });
 
-    expect(resolved.selected).toBe('support');
+    expect(resolved.selected).toBe('reviewer');
   });
 });
 
@@ -146,14 +150,15 @@ describe('resolveComposerAgent — the roster has not loaded', () => {
 });
 
 describe('composerSelectableAgents', () => {
-  test('keeps only visible primary agents', () => {
+  test('keeps every enabled agent: mode and hidden restrict nothing', () => {
     const kept = composerSelectableAgents([
       agent('kortix'),
       agent('ghost', { hidden: true }),
       agent('reviewer', { mode: 'subagent' }),
+      agent('off', { enabled: false } as Partial<Agent>),
     ]);
 
-    expect(kept.map((a) => a.name)).toEqual(['kortix']);
+    expect(kept.map((a) => a.name)).toEqual(['kortix', 'ghost', 'reviewer']);
   });
 
   test('a missing roster is not a crash', () => {
@@ -252,5 +257,28 @@ describe('withChannelAgents — a channel member posts with the channel’s agen
     expect(withChannelAgents(undefined, ['legal'])).toBeUndefined();
     const roster = [agent('kortix')];
     expect(withChannelAgents(roster, [])).toBe(roster);
+  });
+});
+
+describe('chatStartAgent — the agent a new chat starts on (audit finding 01)', () => {
+  test('My Kortix on: a new chat starts on My Kortix, whatever kortix.yaml default_agent says', () => {
+    expect(chatStartAgent({ default_agent: 'kortix', builtin_agents: { my_kortix: true } })).toBe('mykortix');
+  });
+
+  test('My Kortix off: kortix.yaml default_agent stays the start agent', () => {
+    expect(chatStartAgent({ default_agent: 'kortix', builtin_agents: { my_kortix: false } })).toBe('kortix');
+    expect(chatStartAgent({ default_agent: 'kortix' })).toBe('kortix');
+  });
+
+  test('no config yet: no start agent', () => {
+    expect(chatStartAgent(null)).toBeNull();
+    expect(chatStartAgent(undefined)).toBeNull();
+  });
+});
+
+describe('composerSelectableAgents — schedule-only agents', () => {
+  test('the picker leaves out the starter reflector agents; the rest keep their order', () => {
+    const roster = [agent('mykortix'), agent('kortix'), agent('memory-reflector'), agent('harness-reflector')];
+    expect(composerSelectableAgents(roster).map((a) => a.name)).toEqual(['mykortix', 'kortix']);
   });
 });

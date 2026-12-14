@@ -1,11 +1,14 @@
+'use client';
+
 import { CodePanel } from '@/features/marketing/code-panel';
+import { TopicTabs } from '@/features/marketing/kit/topic-tabs';
 
 import { useTranslations } from '@/i18n/use-translations';
 
 import type { ReactNode } from 'react';
 
 import { localizeMarketingContent as localizeContent, type TopicId } from './content';
-import { Terminal, Window } from './parts';
+import { Terminal, Window } from '@/features/marketing/kit/window';
 
 /*
  * One focused visual per topic tab. Each fits the tab's panel at 390 px: one
@@ -19,7 +22,7 @@ function WherePanel() {
   const { whereRows } = localizeContent(tMarketing);
 
   return (
-    <table className="bg-background w-full table-fixed border-separate border-spacing-0 rounded-lg border text-left text-sm">
+    <table className="bg-background w-full table-fixed border-separate border-spacing-0 rounded-xl border text-left text-sm">
       <caption className="sr-only">{tMarketing('text2ec67e173f1e')}</caption>
       <thead>
         <tr>
@@ -57,7 +60,7 @@ function UpdatesPanel() {
   const { updateTracks } = localizeContent(tMarketing);
 
   return (
-    <ul className="bg-background flex flex-col divide-y rounded-lg border">
+    <ul className="bg-background flex flex-col divide-y rounded-xl border">
       {updateTracks.map((track) => (
         <li key={track.k} className="flex flex-col gap-1 p-4">
           <div className="flex items-center gap-2">
@@ -78,7 +81,7 @@ function ModelsPanel() {
   return (
     <div className="flex flex-col gap-3">
       <span className={caption}>{tMarketing('text0661a8cc9ef3')}</span>
-      <ol className="bg-background flex flex-col divide-y rounded-lg border">
+      <ol className="bg-background flex flex-col divide-y rounded-xl border">
         {modelOrder.map((item, i) => (
           <li key={item} className="flex items-center gap-4 px-4 py-3">
             <span className="text-muted-foreground w-4 shrink-0 font-mono text-xs tabular-nums">
@@ -122,3 +125,11 @@ export const TOPIC_PANELS: Record<TopicId, () => ReactNode> = {
     return <CodePanel title={secretsYaml.title} lines={secretsYaml.lines} lang="yaml" />;
   },
 };
+
+/** The how-it-works tabs, one per topic. */
+export function SovereignTopics() {
+  const tMarketing = useTranslations('hardcodedUi.i18nComplete');
+  const { topics } = localizeContent(tMarketing);
+
+  return <TopicTabs topics={topics} panels={TOPIC_PANELS} label={tMarketing('text20c0a1a03b2b')} />;
+}

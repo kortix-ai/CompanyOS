@@ -27,7 +27,7 @@ export function MemoryAll({
   onSelect,
   className,
 }: {
-  kind: 'company' | 'channel' | 'dm' | 'mykortix';
+  kind: 'company' | 'channel' | 'dm';
   /** "#marketing" or the DM's agent. */
   place: string;
   /** Sorted by `sortMemoryPages`. */
@@ -44,12 +44,12 @@ export function MemoryAll({
           <h2 className="text-2xl leading-tight font-semibold tracking-tight">{t('all.title')}</h2>
           <p className="text-muted-foreground text-xs leading-snug tabular-nums">{t('pageCount', { count: pages.length })}</p>
         </header>
-        <p className="text-muted-foreground mt-6 flex items-center gap-2.5 rounded-md border px-3 py-2 text-xs">
-          <span className="bg-muted text-foreground flex size-6 shrink-0 items-center justify-center rounded-sm">
+        <p className="text-muted-foreground mt-6 flex items-center gap-2.5 rounded-lg border px-3 py-2 text-xs">
+          <span className="bg-muted text-foreground flex size-6 shrink-0 items-center justify-center rounded-md">
             <SunDimIcon aria-hidden className="size-3.5" />
           </span>
           <span className="min-w-0 text-pretty">
-            {t(kind === 'mykortix' ? 'all.explainMyKortix' : kind === 'company' ? 'all.explainCompany' : kind === 'dm' ? 'all.explainDm' : 'all.explainChannel', { place })}
+            {t(kind === 'company' ? 'all.explainCompany' : kind === 'dm' ? 'all.explainDm' : 'all.explainChannel', { place })}
           </span>
         </p>
         {groupMemoryPages(pages).map((group) => (
@@ -61,7 +61,7 @@ export function MemoryAll({
                   <button
                     type="button"
                     onClick={() => onSelect(page.page_id)}
-                    className="hover:bg-secondary focus-visible:ring-ring duration-fast flex w-full flex-col gap-1 rounded-md border px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2"
+                    className="hover:bg-secondary focus-visible:ring-ring duration-fast flex w-full flex-col gap-1 rounded-lg border px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2"
                   >
                     <span className="text-foreground line-clamp-2 text-sm font-medium text-pretty [overflow-wrap:anywhere]">
                       {page.title}
@@ -94,12 +94,12 @@ export function MemoryAllSkeleton({ className }: { className?: string }) {
           <Line line="text-2xl leading-tight" className="h-5 w-16" />
           <Line line="text-xs leading-snug" className="h-2.5 w-14" />
         </div>
-        <Skeleton className="mt-6 h-11 w-full rounded-md py-0" />
+        <Skeleton className="mt-6 h-11 w-full rounded-lg py-0" />
         <div className="mt-8 flex flex-col gap-2">
-          <Skeleton className="h-2.5 w-12 rounded-sm py-0" />
+          <Skeleton className="h-2.5 w-12 rounded-md py-0" />
           <div className={GRID}>
             {[0, 1, 2].map((index) => (
-              <Skeleton key={index} className="h-32 rounded-md py-0" />
+              <Skeleton key={index} className="h-32 rounded-lg py-0" />
             ))}
           </div>
         </div>

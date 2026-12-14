@@ -54,6 +54,8 @@ export function bindCommerce() {
     /** One-off credit purchases + recurring auto-topup configuration. */
     credits: {
       purchase: (input: Parameters<typeof P.purchaseCredits>[0]) => P.purchaseCredits(input),
+      /** Redeem a credit code (e.g. a campaign code) for an account. */
+      redeem: (input: Parameters<typeof P.redeemCreditCode>[0]) => P.redeemCreditCode(input),
       autoTopupSettings: (accountId?: string) => P.getAutoTopupSettings(accountId),
       configureAutoTopup: (input: Parameters<typeof P.configureAutoTopup>[0]) =>
         P.configureAutoTopup(input),
@@ -72,6 +74,6 @@ export function bindCommerce() {
     revoke: P.revokeSandboxShare,
   };
 
-  /** Deployment-wide flag: is the easy-connect (Pipedream) provider configured? Not project-scoped. */
+  /** Deployment-wide flag: is a hosted sign-in (easy-connect) provider configured? Not project-scoped. */
   return { billing, sandboxShares };
 }

@@ -19,14 +19,11 @@ const nativeAgents = [
 ];
 
 describe('project config agent discovery', () => {
-  test('no agents: keeps legacy OpenCode discovery', () => {
+  test('no agents: an empty declarative roster', () => {
     const result = resolveConfigAgents(nativeAgents, { specs: [], errors: [] });
 
-    expect(result.agent_discovery).toBe('opencode');
-    expect(result.agents).toEqual([
-      { ...nativeAgents[0], source: 'opencode', enabled: true },
-      { ...nativeAgents[1], source: 'opencode', enabled: true },
-    ]);
+    expect(result.agent_discovery).toBe('declarative');
+    expect(result.agents).toEqual([]);
   });
 
   test('agents: lists every registered agent, a disabled one with enabled: false', () => {
@@ -37,6 +34,7 @@ describe('project config agent discovery', () => {
           name: 'kortix',
           path: 'kortix.yaml#agents.kortix',
           enabled: true,
+          primary: true,
           connectors: 'all',
           permissions: 'all',
           env: 'all',
@@ -74,12 +72,14 @@ describe('project config agent discovery', () => {
         name: 'kortix',
         path: 'agents/kortix.md',
         description: 'Default Kortix agent',
+        primary: true,
         mode: 'primary',
         // The roster carries the agent's model since #7083 — `null` here
         // because neither the spec nor the native summary names one, and the
         // resolver reads `native?.model ?? null`.
         model: null,
         space: null,
+        title: null,
         source: 'kortix.yaml',
         enabled: true,
         sandbox: null,
@@ -89,9 +89,12 @@ describe('project config agent discovery', () => {
         name: 'triage',
         path: 'agents/release-bot.md',
         description: 'Ships releases',
+        // `mode` is the declared value for a client that predates `primary`; it restricts nothing.
+        primary: false,
         mode: 'subagent',
         model: null,
         space: null,
+        title: null,
         source: 'kortix.yaml',
         enabled: true,
         sandbox: null,
@@ -101,9 +104,11 @@ describe('project config agent discovery', () => {
         name: 'disabled',
         path: 'kortix.yaml#agents.disabled',
         description: null,
+        primary: false,
         mode: null,
         model: null,
         space: null,
+        title: null,
         source: 'kortix.yaml',
         enabled: false,
         sandbox: null,

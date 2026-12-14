@@ -1,6 +1,6 @@
 'use client';
-import { connectorConnectionQueryKeys } from '../../sections/connector-connection-form';
-import { invalidateConnections } from '../invalidate-connections';
+import { isBuiltInConnector } from '@kortix/shared/built-in-connectors';
+import { connectorConnectionQueryKeys, invalidateConnections } from '../../../internal/hooks/connectors/invalidate-connections';
 import {
   ConnectorNoticeRow,
   NOTICE_BODY,
@@ -9,11 +9,19 @@ import {
 } from './connector-notice-view';
 import { DetailPageShell, DETAIL_PAGE_COLUMN as PAGE_COLUMN } from './detail-page-shell';
 
-import { getProjectDetail, listConnectors, syncConnectors, type AdminConnector } from '@kortix/sdk';
+import {
+  connectorAccountNeedsSignIn,
+  connectorAccountSignInStarted,
+  getProjectDetail,
+  listConnectors,
+  syncConnectors,
+  type AdminConnector,
+} from '@kortix/sdk';
 import { contract, FRESHNESS, qk, useProjectAccountId } from '@kortix/sdk/react';
 import { CaretLeftIcon, PlugIcon, PlusIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { UiLink as Link, useUiPathname, useUiRouter, useUiSearchParams } from '../../../providers/ui-provider';
+import { agentGrantHref } from '../add-for-agent';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { Badge } from '../../../primitives/badge';
@@ -40,19 +48,21 @@ import { useProjectCan } from '../../../internal/lib/use-project-can';
 import { isManagedConnectorProvider } from '../provider-label';
 import { ConnectorDetailTabs } from './connector-detail-tabs';
 import { ConnectorMoveRow, useConnectorMove } from './connector-move-row';
-import { connectorNotice, noticeButton, noticeTarget } from './connector-notice';
+import { accountNeverSignedIn, connectorNotice, noticeButton, noticeTarget } from './connector-notice';
 import { connectHandoff, connectorPageState } from './connector-page-state';
-import { connectorRunsOver, connectorStatusTone } from './connector-status';
+import { connectorRunsOver, connectorTone } from './connector-status';
 import { CONNECTOR_TAB_LABEL_KEY, connectorTabs, type ConnectorTab } from './connector-tabs';
+import { connectorAppSlug, useConnectorDeclaredEvents } from './connector-events';
 import { useConnectorEventTriggers } from './connector-triggers';
 import { ProviderInfo, providerName } from './provider-info';
 import { ConnectorStatusBadge } from './status-badge';
 import { useConnectorDetail } from './use-connector-detail';
+import { useMcpOAuthSignIn } from './use-mcp-oauth-sign-in';
 
 /** The column `CapabilityPageShell` gives the list page beside this one. */
 
 /**
- * `/projects/<id>/admin/connectors/<app>/<connector>` — one connector, as
+ * `/workspaces/<id>/admin/connectors/<app>/<connector>` — one connector, as
  * a page: its accounts, its tools, its settings.
  *
  * `appSegment` is navigation context only. It decides where Back goes: the
@@ -117,14 +127,14 @@ export function ConnectorPage({
       // Grouped, in the loaded page's order: back link, name, the status card,
       // the tab row, the tab body. One block per group, no line per field.
       <DetailPageShell busy>
-        <Skeleton className="h-4 w-24 rounded-sm py-0" />
+        <Skeleton className="h-4 w-24 rounded-md py-0" />
         <div className="flex items-center gap-3">
-          <Skeleton className="size-10 shrink-0 rounded-md py-0" />
-          <Skeleton className="h-6 w-40 rounded-sm py-0" />
+          <Skeleton className="size-10 shrink-0 rounded-lg py-0" />
+          <Skeleton className="h-6 w-40 rounded-md py-0" />
         </div>
-        <Skeleton className="h-36 w-full rounded-md py-0" />
-        <Skeleton className="h-10 w-96 max-w-full rounded-lg py-0" />
-        <Skeleton className="h-48 w-full rounded-md py-0" />
+        <Skeleton className="h-36 w-full rounded-lg py-0" />
+        <Skeleton className="h-10 w-96 max-w-full rounded-xl py-0" />
+        <Skeleton className="h-48 w-full rounded-lg py-0" />
       </DetailPageShell>
     );
   }
@@ -141,7 +151,7 @@ export function ConnectorPage({
               : tI18nComplete.raw('textd8eda34a089a')
           }
           action={
-            <Button variant="outline" size="sm" onClick={() => void connectorsQuery.refetch()}>
+            <Button variant="outline" onClick={() => void connectorsQuery.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -159,7 +169,7 @@ export function ConnectorPage({
           title={t('notFoundTitle')}
           description={t('notFoundDescription')}
           action={
-            <Button asChild size="sm" variant="secondary">
+            <Button asChild variant="secondary">
               <Link href={connectorsHref(projectId)}>{t('backToConnectors')}</Link>
             </Button>
           }
@@ -192,7 +202,7 @@ function ConnectorPageBody({
     <ConnectorDetailView
       {...props}
       back={
-        <Button asChild variant="text" size="sm" className="-ml-1 w-fit px-0 has-[>svg]:px-0">
+        <Button asChild variant="link" className="-ml-1 w-fit px-0 has-[>svg]:px-0">
           <Link href={backHref}>
             <CaretLeftIcon className="size-3.5 shrink-0" />
             {tI18nComplete.raw('textc3d2e79ebdd0')}
@@ -249,8 +259,11 @@ export function ConnectorDetailView({
   app = null,
 }: ConnectorDetailViewProps) {
   const t = useTranslations('connectorPages');
+  const tEvents = useTranslations('connectorEvents');
+  const tTable = useTranslations('connectorTable');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tSharing = useTranslations('accessSharing');
+  const tSignIn = useTranslations('connectSignIn');
   const search = useUiSearchParams();
   const router = useUiRouter();
   const pathname = useUiPathname();
@@ -287,7 +300,12 @@ export function ConnectorDetailView({
 
   // The tab is in the URL, so a link opens the right one.
   const eventTriggers = useConnectorEventTriggers(projectId, connector);
-  const tabs = connectorTabs(connector, { canWrite, hasEvents: eventTriggers.hasEvents });
+  const declaredEvents = useConnectorDeclaredEvents(projectId, connector);
+  const tabs = connectorTabs(connector, {
+    canWrite,
+    hasEvents: eventTriggers.hasEvents,
+    declaresEvents: declaredEvents.events.length > 0,
+  });
   const [localTab, setLocalTab] = useState<ConnectorTab>('accounts');
   const requestedTab = urlState ? search?.get('tab') : localTab;
   const tab = tabs.find((value) => value === requestedTab) ?? tabs[0] ?? 'accounts';
@@ -394,6 +412,18 @@ export function ConnectorDetailView({
     ? tSharing('everyone', { project: projectName })
     : tSharing('visibilityEveryone');
 
+  // The account the banner's button fixes (see `noticeTarget`).
+  const target = noticeTarget(accounts);
+  const targetAccount = target && target !== 'add' ? target : null;
+  // An MCP server with one-click OAuth signs in like a managed app: its
+  // accounts say "Sign in", never "credential". Any account answers for it.
+  const oauthMcp = useMcpOAuthSignIn(
+    projectId,
+    connector,
+    (targetAccount ?? accounts.find((account) => account.authorized === false) ?? null)
+      ?.connection_id ?? null,
+  );
+  const signsIn = isManagedProvider || oauthMcp;
   // One banner says what is wrong and carries the button that fixes it.
   const notice = connectorNotice({
     provider: connector.provider,
@@ -405,6 +435,9 @@ export function ConnectorDetailView({
     managed: isManagedProvider,
     accountCount: accounts.length,
     accountsLoaded: connectionsQuery.isSuccess,
+    signsIn,
+    neverSignedIn: targetAccount ? accountNeverSignedIn(targetAccount) : true,
+    toolCount: connector.actions.length,
   });
   // Re-read the connector's tools. The list refetch that follows shows the
   // new status, or the same error with its reason.
@@ -434,12 +467,13 @@ export function ConnectorDetailView({
   // The banner's button fixes one of the caller's own accounts. With none it
   // opens "Add account" ("Only you" preselected), never the project's shared
   // account: a shared account is signed in from its own row.
-  // A Pipedream connector that can move: the move is the fix. A new Pipedream
-  // account would only have to sign in again after the move.
+  // A Composio connector that can move to its MCP server: the move is the fix.
+  // A new Composio account would only have to sign in again after the move.
   const move = useConnectorMove(projectId, connector);
-  const fix = move?.to ? null : noticeButton(notice, noticeTarget(accounts), isManagedProvider);
+  const fix = move?.to ? null : noticeButton(notice, target, isManagedProvider);
   const runFix = () => {
-    if (fix?.run === 'add') requestAdd();
+    if (fix?.run === 'settings') setTab('settings');
+    else if (fix?.run === 'add') requestAdd();
     else if (fix?.run === 'sign_in' && fix.account) signIn.mutate(fix.account);
     else if (fix?.account) reconnectAccount(fix.account);
   };
@@ -449,10 +483,14 @@ export function ConnectorDetailView({
   const connectAccount = (account: (typeof accounts)[number]) =>
     isManagedProvider ? reconnectAccount(account) : signIn.mutate(account);
 
-  const tone = connectorStatusTone(
+  const tone = connectorTone(
     connector,
     connectionsQuery.isSuccess ? accounts.length : undefined,
   );
+  // An App connector (`provider: app`) runs on one of the workspace's Apps: it reads "App connector · <app slug>".
+  const appConnector = connector.provider === 'app';
+  const appSlug = appConnector ? connectorAppSlug(connector) : null;
+  const builtIn = isBuiltInConnector(connector.slug);
   const providerManagedBy = isManagedConnectorProvider(connector.provider)
     ? connectorRunsOver(connector.provider)
     : null;
@@ -467,24 +505,37 @@ export function ConnectorDetailView({
       label: t('stripStatus'),
       value: <ConnectorStatusBadge tone={tone} />,
     },
-    {
-      key: 'provider',
-      // Who holds the login and who runs the actions; the info button explains it.
-      label: t('infoRunsThrough'),
-      labelAddon: <ProviderInfo appName={displayName} managedBy={providerManagedBy} />,
-      value: providerName(displayName, providerManagedBy),
-    },
-    ...(isManagedConnectorProvider(connector.provider)
+    appConnector
+      ? {
+          key: 'provider',
+          label: t('infoRunsThrough'),
+          value: appSlug ? tEvents('appConnectorWith', { app: appSlug }) : tEvents('appConnector'),
+        }
+      : {
+          key: 'provider',
+          // Who holds the login and who runs the actions; the info button explains it.
+          label: t('infoRunsThrough'),
+          labelAddon: <ProviderInfo appName={displayName} managedBy={providerManagedBy} />,
+          value: providerName(displayName, providerManagedBy),
+        },
+    ...(isManagedConnectorProvider(connector.provider) || appConnector || builtIn
       ? []
       : [{ key: 'runs', label: t('infoRunsOver'), value: connectorRunsOver(connector.provider) }]),
   ];
   // The Accounts tab's own query; a channel has none, and the cell waits for it.
-  if (!isChannel && connectionsQuery.isSuccess)
-    stripCells.push({ key: 'accounts', label: t('stripAccounts'), value: String(accounts.length) });
+  // It counts accounts an agent can use: a row whose sign-in never finished is
+  // listed in the tab, not counted here.
+  // A built-in connector acts as its caller: it has no accounts to count.
+  if (!isChannel && !builtIn && connectionsQuery.isSuccess)
+    stripCells.push({
+      key: 'accounts',
+      label: t('stripAccounts'),
+      value: tTable('accountCount', { count: accounts.filter((account) => !connectorAccountNeedsSignIn(account, connector)).length }),
+    });
   stripCells.push({
     key: 'tools',
     label: t('stripTools'),
-    value: String(connector.actions.length),
+    value: tTable('toolCount', { count: connector.actions.length }),
   });
 
   const closeCredential = (open: boolean) => {
@@ -492,12 +543,12 @@ export function ConnectorDetailView({
   };
 
   const addAccountControl = isComputer ? (
-    <Button size="sm" className="gap-1.5" onClick={() => setComputerOpen(true)}>
+    <Button className="gap-1.5" onClick={() => setComputerOpen(true)}>
       <PlusIcon className="size-4 shrink-0" />
       {tI18nComplete.raw('text1a2303ede074')}
     </Button>
   ) : (
-    <Button size="sm" className="gap-1.5" onClick={requestAdd} disabled={connectPending}>
+    <Button className="gap-1.5" onClick={requestAdd} disabled={connectPending}>
       <PlusIcon className="size-4 shrink-0" />
       {tSharing('addAccount')}
     </Button>
@@ -512,22 +563,35 @@ export function ConnectorDetailView({
           <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 items-center gap-3">
               <ConnectorLogo source={installedConnectorLogoSource(connector)} size="lg" />
-              {wrapTitle(
-                <h1
-                  ref={headingRef}
-                  tabIndex={-1}
-                  className="text-foreground min-w-0 text-xl font-medium text-balance wrap-break-word"
-                >
-                  {displayName}
-                </h1>,
-              )}
+              <div className="min-w-0 space-y-1">
+                {wrapTitle(
+                  <h1
+                    ref={headingRef}
+                    tabIndex={-1}
+                    className="text-foreground min-w-0 text-xl font-medium text-balance wrap-break-word"
+                  >
+                    {displayName}
+                  </h1>,
+                )}
+                {/* One line of facts in place of a stats strip: state, who runs it, accounts, tools. */}
+                <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-testid="connector-meta">
+                  {stripCells.map((cell, index) => (
+                    <span key={cell.key} className="inline-flex items-center gap-1.5">
+                      {index > 0 ? <span aria-hidden="true">·</span> : null}
+                      <span className="sr-only">{cell.label}: </span>
+                      {cell.value}
+                      {cell.labelAddon}
+                    </span>
+                  ))}
+                </p>
+              </div>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               {/* A computer is paired, not installed: it has no notice, so its
                   connect control stays in the header. */}
               {isComputer && headerCta === 'connect' ? addAccountControl : null}
               {connected ? (
-                <Button size="sm" variant="outline" onClick={() => startPrivateSession()}>
+                <Button variant="outline" onClick={() => startPrivateSession()}>
                   {t('newSession')}
                 </Button>
               ) : null}
@@ -535,22 +599,9 @@ export function ConnectorDetailView({
             </div>
           </header>
 
-          {/* The strip and its notice are one card: the notice is the strip's
-              bottom row, not a second panel below it. */}
-          <div className="bg-popover divide-border divide-y overflow-hidden rounded-md border">
-            <dl className="divide-border flex divide-x">
-              {stripCells.map((cell) => (
-                <div key={cell.key} className="min-w-0 flex-1 space-y-0.5 px-4 py-2.5">
-                  <dt className="text-muted-foreground flex h-4 items-center justify-between gap-2 text-xs">
-                    <span className="truncate">{cell.label}</span>
-                    {cell.labelAddon}
-                  </dt>
-                  <dd className="text-foreground flex min-w-0 items-center gap-1.5 truncate text-sm font-medium">
-                    {cell.value}
-                  </dd>
-                </div>
-              ))}
-            </dl>
+          {/* The notice and a pending move, when there is one; nothing otherwise. */}
+          <div className="bg-popover divide-border divide-y overflow-hidden rounded-lg border empty:hidden">
+            {urlState ? <ForAgentRow projectId={projectId} slug={connector.slug} ready={accounts.length > 0} /> : null}
 
             {/* The Accounts tab has its own Add account; one call to action, not two. */}
             {notice.kind !== 'none' && !(notice.kind === 'no_account' && tab === 'accounts') ? (
@@ -573,7 +624,6 @@ export function ConnectorDetailView({
               >
                 {notice.kind === 'error' && canWrite ? (
                   <Button
-                    size="sm"
                     variant="ghost"
                     className="gap-1.5"
                     onClick={() => retry.mutate()}
@@ -585,21 +635,32 @@ export function ConnectorDetailView({
                 ) : null}
                 {fix?.kind === 'add_account' ? (
                   addAccountControl
+                ) : fix?.kind === 'add_routes' ? (
+                  // The routes spec is on the Settings tab, which only writers see.
+                  canWrite ? (
+                    <Button variant="secondary" onClick={runFix}>
+                      {t('noticeAddRoutesAction')}
+                    </Button>
+                  ) : null
                 ) : fix?.kind === 'sign_in' ? (
                   <Button
-                    size="sm"
                     className="gap-1.5"
                     onClick={runFix}
-                    disabled={signIn.isPending}
+                    disabled={signIn.isPending || connectPending}
                   >
-                    {signIn.isPending ? <SessionDotMatrix size={14} className="shrink-0" /> : null}
-                    {t('noticeSignInAction')}
+                    {signIn.isPending || connectPending ? (
+                      <SessionDotMatrix size={14} className="shrink-0" />
+                    ) : null}
+                    {/* A sign-in someone started and nobody finished (an agent's link, a closed window). */}
+                    {fix.account && connectorAccountSignInStarted(fix.account)
+                      ? tSignIn('finishSignIn')
+                      : t('noticeSignInAction')}
                   </Button>
                 ) : fix ? (
                   // Fix it here: credential entry for a direct account, the
                   // provider window for a managed one, or "Add account" for
                   // a caller with no account of their own.
-                  <Button size="sm" className="gap-1.5" onClick={runFix} disabled={connectPending}>
+                  <Button className="gap-1.5" onClick={runFix} disabled={connectPending}>
                     {connectPending ? <Loading className="size-4 shrink-0" /> : null}
                     {fix.kind === 'connect'
                       ? t('connectAccount')
@@ -632,6 +693,10 @@ export function ConnectorDetailView({
                     <Badge variant="secondary" size="sm">
                       {eventTriggers.rows.length}
                     </Badge>
+                  ) : value === 'events' ? (
+                    <Badge variant="secondary" size="sm">
+                      {declaredEvents.events.length}
+                    </Badge>
                   ) : null}
                 </TabsTrigger>
               ))}
@@ -652,6 +717,7 @@ export function ConnectorDetailView({
                 onRemoved: onLeave,
                 onSetCredential: setCredentialTarget,
                 onConnect: needsSignIn ? connectAccount : undefined,
+                signsIn,
                 showAccountInfo: true,
               }}
               settings={{
@@ -705,3 +771,17 @@ export function ConnectorDetailView({
  * failure as a quiet log line, and the buttons that fix it. No icon tile; the
  * Status badge above already carries the color.
  */
+
+/** `?for=<agent>`: added from that agent's page. Once it has an account, go back and turn it on there. */
+function ForAgentRow({ projectId, slug, ready }: { projectId: string; slug: string; ready: boolean }) {
+  const t = useTranslations('agentAccess');
+  const agent = useUiSearchParams()?.get('for') ?? null;
+  if (!agent) return null;
+  return (
+    <ConnectorNoticeRow title={t(ready ? 'forAgentReady' : 'forAgentNeedsAccount', { agent })} detail={null}>
+      <Button asChild variant={ready ? 'default' : 'secondary'}>
+        <Link href={agentGrantHref(projectId, agent, slug)}>{t('backToAgent', { agent })}</Link>
+      </Button>
+    </ConnectorNoticeRow>
+  );
+}

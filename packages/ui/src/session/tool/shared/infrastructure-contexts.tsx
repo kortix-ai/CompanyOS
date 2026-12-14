@@ -109,6 +109,9 @@ export const InTranscriptTurnContext = createContext(false);
 
 export const ToolDurationContext = createContext<number | undefined>(undefined);
 
+/** When the call started (ISO), for rows that show a time. */
+export const ToolStartedAtContext = createContext<string | undefined>(undefined);
+
 /**
  * True in a read-only session view (the sub-session modal): a tool card shows
  * what happened and offers no fix (connect a model, reconnect ChatGPT).
@@ -133,6 +136,14 @@ const MEMORY_LOOKUP_TOOL_NAMES = new Set([
   'oc-mem-search',
 ]);
 
+/**
+ * A failed `show` presented nothing, so no surface draws it (2026-11-16). Of failed
+ * calls, `isInvisibleActivityPart` names only that one: every other failure stays.
+ */
+export function isUnpresentedFailure(call: ToolCallBlock): boolean {
+  return call.status === 'error' && isInvisibleActivityPart(call);
+}
+
 export function shouldShowToolPartInActionsPanel(call: ToolCallBlock): boolean {
   if (MEMORY_LOOKUP_TOOL_NAMES.has(call.name)) return false;
   // A `show` that handed nothing over, or a read of an empty memory folder,
@@ -149,3 +160,10 @@ export function shouldShowToolPartInActionsPanel(call: ToolCallBlock): boolean {
 export const ToolActivateContext = createContext<((callID: string) => void) | null>(null);
 
 export const BoundActivateContext = createContext<(() => void) | null>(null);
+
+/**
+ * Opens an agent's session in the side panel, where the chat has one. Null in a
+ * read-only transcript, the agent's own panel and the marketing demo: there the
+ * agent row opens the agent dialog instead.
+ */
+export const AgentActivateContext = createContext<((agent: { sessionId: string; title: string; handle: string; task?: string; failure?: string }) => void) | null>(null);

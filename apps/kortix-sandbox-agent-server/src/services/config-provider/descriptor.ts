@@ -15,6 +15,8 @@ const HEX64 = /^[0-9a-f]{64}$/
 /** A Git object ID: SHA-1 (40 hex) or SHA-256 (64 hex). */
 const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const ETAG = /^[0-9a-f]{16}$/
+/** A config volume version id: `vc_` and 26 Crockford base32 characters (apps/api `VOLUME_VERSION_ID`). */
+export const VOLUME_VERSION_ID = /^vc_[0-9A-HJKMNP-TV-Z]{26}$/
 const FILE_MODES = ['100644', '100755', '120000'] as const
 
 /**
@@ -62,6 +64,17 @@ const SnapshotRef = z.object({
 /** What this daemon asks the API for. A v3 tree release may come with no archive. */
 export const ACCEPTED_FORMATS = ['config-release-v3'] as const
 
+/**
+ * Declared in the descriptor request (`capabilities`): this daemon reads the
+ * descriptor's `view` and cuts the releases kept on its disk when the view
+ * changes (`purgeToView`, boot-config.ts). An API with path access on reads it
+ * to tell a daemon that purges from one that keeps hidden files on disk.
+ */
+export const CONFIG_VIEW_CAPABILITY = 'config.view.v1'
+
+/** A view key: the sha256 the API computes over the session view's inputs (64 hex). */
+export const VIEW_KEY = /^[0-9a-f]{64}$/
+
 const DescriptorSchema = z
   .object({
     /**
@@ -72,7 +85,23 @@ const DescriptorSchema = z
     format: z.enum(['config-release-v2', 'config-release-v3']),
     release_id: z.string().regex(HEX64).nullable(),
     mode: z.literal('follow-base'),
+    /**
+     * The commit the release was built from. A release built from a config
+     * volume version carries a stand-in here, not a git object: daemons that
+     * predate `source_version` require a git object id. Plan task P9 removes it.
+     */
     source_commit: z.string().regex(OBJECT_ID).nullable(),
+    /**
+     * Set only on a release built from a config volume version: that
+     * version's id. Every file was read at it. Such a release has one remote
+     * source, its archive (`obtainRelease`): no project snapshot, no git.
+     * Absent from an API that predates config volumes, and from a git release.
+     */
+    source_version: z
+      .string()
+      .regex(VOLUME_VERSION_ID, 'source_version must be a config volume version id')
+      .nullish()
+      .transform((value) => value ?? null),
     config_tree_id: z.string().regex(OBJECT_ID).nullable(),
     archive: z
       .object({
@@ -100,6 +129,18 @@ const DescriptorSchema = z
       .transform((value) => value ?? null),
     reason: z.string().nullable(),
     snapshot: SnapshotRef.nullish().transform((value) => value ?? null),
+    /**
+     * The session's view under path access: `key` names the set of config
+     * paths this session may read. Only an API with path access on sends it.
+     * When the key changes, the daemon deletes every file the new release
+     * does not list from each release kept on this box. Absent from every API
+     * before path access and whenever the flag is off: the daemon then does
+     * exactly what it did before. Kept absent, not null, so a descriptor
+     * without it parses to the same object as before.
+     */
+    view: z
+      .object({ key: z.string().regex(VIEW_KEY, 'view.key must be 64 hex characters') })
+      .nullish(),
   })
   .superRefine((value, ctx) => {
     const issue = (message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, message })
@@ -108,8 +149,8 @@ const DescriptorSchema = z
       if (value.files === null) issue('an archive needs its files')
       if (value.config_tree_id === null) issue('an archive needs its config_tree_id')
       if (value.source_commit === null) issue('an archive needs its source_commit')
-      if (!/^\/v1\/projects\/[^/?#]+\/config-archives\/[0-9a-f]+(?:\?[^#]*)?$/.test(value.archive.url)) {
-        issue('archive.url must be an API path under /v1/projects/<id>/config-archives/')
+      if (!/^\/v1\/(?:projects|workspaces)\/[^/?#]+\/config-archives\/[0-9a-f]+(?:\?[^#]*)?$/.test(value.archive.url)) {
+        issue('archive.url must be an API path under /v1/workspaces/<id>/config-archives/ (or /v1/projects/…)')
       }
     }
     if (value.files !== null) {

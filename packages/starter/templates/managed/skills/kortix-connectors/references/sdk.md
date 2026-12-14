@@ -1,8 +1,6 @@
 # Connector SDK reference
 
-Use `@kortix/sdk` for durable TypeScript workflows that call external systems
-through the Kortix Connector gateway. The gateway keeps provider credentials
-server-side and enforces connection access and policy.
+Durable TypeScript workflows use `@kortix/sdk`; the gateway holds provider credentials and enforces access/policy.
 
 ## Client setup
 
@@ -18,9 +16,9 @@ const connectors = process.env.KORTIX_PROJECT_ID
   : kortix.connectors;
 ```
 
-`backendUrl` must include the `/v1` prefix. Use the project handle when a
-project id is available. Use `kortix.connectors` only when a session-scoped
-token supplies the project context.
+`backendUrl` must include the `/v1` prefix. Use the workspace handle when a
+workspace id is available. Use `kortix.connectors` only when a session-scoped
+token supplies the workspace context.
 
 ## Methods
 
@@ -36,7 +34,7 @@ token supplies the project context.
   Call this whenever the workflow needs to know which/how many accounts are
   connected; never infer it from a single call's result.
 - `call(tool, args, { account })` invokes one Connector action. A connector
-  can hold several accounts (the project's shared one, plus each member's
+  can hold several accounts (the workspace's shared one, plus each member's
   own); omit `account` to use the default, or pass a label/id from
   `accounts()`, or the selector words `me` / `project`. The result's
   `account` field says which one actually ran — read it back rather than
@@ -45,9 +43,8 @@ token supplies the project context.
   request and result, but `args` and `output` come from the file
   `kortix connectors types --out <file>.d.ts` writes. A missing or unknown
   argument is a compile error. Without the file, or for an action not in it,
-  `args` is any object and `output` is `unknown`. Managed Composio and
-  Pipedream connectors publish no output schema: their `output` stays
-  `unknown`.
+  `args` is any object and `output` is `unknown`. Managed Composio
+  connectors publish no output schema: their `output` stays `unknown`.
 - `uploadAttachment(content, input)` uploads an attachment for a later call.
 
 ## One connector: `connector(slug)`
@@ -69,14 +66,16 @@ for await (const page of crm.paginate('list_deals', { limit: 100 }, {
 `run` returns `output` and throws for everything else:
 
 - `ConnectorApprovalPendingError` (HTTP 202): `approvalUrl`, `executionId`.
-  Show the link to the human. Do not repeat the call. With a project-scoped
+  Show the link to the human. Do not repeat the call. With a workspace-scoped
   token, Approve runs the call once: the session resumes with the result, or
   a script reads `GET /v1/projects/:id/review/items/call:<executionId>` until
   `detail.run.state` is final. With any other token (no `runs_on_approval` in
   the 202 body), repeat the identical call within 15 minutes after approval:
   it runs once.
 - `ConnectorCallError` (extends `ApiError`): `status`, `code` (the machine
-  reason: `connector_not_connected`, `account_required`, `upstream_timeout`,
+  reason: `connector_not_connected`, `connector_not_shared` (an account
+  exists but is not shared with the caller: its owner shares it, never sign
+  in again), `account_required`, `upstream_timeout`,
   `upstream_429`, `upstream_error` for a failure inside a 2xx, …), `reason`,
   `connectUrl`, `availableAccounts`, `upstreamStatus`, `retryAfterSeconds`,
   `binding`, `hint`.
@@ -100,7 +99,7 @@ Fields of the result beside `data` (the raw upstream answer):
   `data.result`, MCP `structuredContent ?? content`, GraphQL `data.data`,
   otherwise `data`. The API sends `output` only when it differs from `data`;
   the SDK fills it in, so `result.output` is always set on a 200.
-- `binding`: `openapi`, `http`, `mcp`, `graphql`, `composio`, `pipedream`, …
+- `binding`: `openapi`, `http`, `mcp`, `graphql`, `composio`, …
 - `upstream_status`: the upstream HTTP status, or `null`.
 - `upstream_error`: set when the upstream reported a failure inside a 2xx (an
   MCP `isError` result, GraphQL `errors` with no data). The same answer has
@@ -131,19 +130,10 @@ kortix connectors show kortix_email.reply_message
 kortix connectors types --out kortix-connectors.d.ts   # types for callAction
 ```
 
-Then save the workflow as TypeScript:
+Save as TypeScript, using Client setup above:
 
 ```ts
-import { createKortix } from '@kortix/sdk';
-
-const kortix = createKortix({
-  backendUrl: process.env.KORTIX_API_URL!,
-  getToken: async () => process.env.KORTIX_TOKEN ?? null,
-});
-const connectors = process.env.KORTIX_PROJECT_ID
-  ? kortix.project(process.env.KORTIX_PROJECT_ID).connectors
-  : kortix.connectors;
-
+// Reuse the client and connectors from Client setup.
 // Inbox addresses are accounts of `kortix_email`; Kortix fills in `inbox_id`.
 const inbox = { account: 'support@example.com' };
 const threads = await connectors.call<{ data: Array<{ id: string }> }>(
@@ -191,7 +181,7 @@ const deals = await kortix.project(projectId).connector('crm').run('list_deals',
 
 The call runs as the viewer: shared accounts they may use and their own
 private accounts. With `--viewer identity` it answers `403
-viewer_api_disabled`. The viewer token reaches every project the viewer can
+viewer_api_disabled`. The viewer token reaches every workspace the viewer can
 read: always pass the App's own `projectId`.
 
 **App, server.** One client per request, never a stored token:
@@ -207,7 +197,7 @@ credential for App or backend code. A person creates a service account:
 
 ```sh
 kortix tokens service-accounts new crm-sync --description "Convex CRM sync"   # bearer prints once
-kortix access grant --service-account <id> --role member --project <project-id>
+kortix access grant --service-account <id> --role member --workspace <workspace-id>
 npx convex env set KORTIX_API_URL https://api.kortix.com/v1
 npx convex env set KORTIX_PROJECT_ID <project-id>
 npx convex env set KORTIX_API_KEY <kortix_sa_…>
@@ -239,18 +229,18 @@ export const syncDeals = internalAction({
 - Use a `'use node'` action. The SDK is not verified in the default Convex
   runtime.
 - The service account reaches only shared accounts nobody narrowed. A
-  private or narrowed account answers `403 connector_not_connected`.
-- Without a project role, every call answers `403`.
+  private or narrowed account answers `403 connector_not_shared`.
+- Without a workspace role, every call answers `403`.
 - Anyone with the deployment admin key reads the bearer from the Convex env.
 - `kortix tokens service-accounts disable <id>` revokes it: calls answer `401`.
 
-For a server App job, store the bearer as a project secret and map it in
+For a server App job, store the bearer as a workspace secret and map it in
 `kortix.yaml` (`apps.<slug>.secrets: { CRM_SYNC_TOKEN: <secret-name> }`).
 Names that start with `KORTIX_` are reserved and fail validation.
 
 **External program or CI.** A personal access token acts as its owner,
-private accounts included. Bind it to one project:
-`kortix tokens new crm-export --project <project-id> --expires 90d`.
+private accounts included. Bind it to one workspace:
+`kortix tokens new crm-export --workspace <workspace-id> --expires 90d`.
 
 ## Safety rules
 

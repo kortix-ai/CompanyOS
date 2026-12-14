@@ -43,7 +43,7 @@ describe('validation issues in a response', () => {
   });
 
   test('a union over an array branch nests each element error in ONE issue; the body stays small', async () => {
-    // Zod puts a failing branch's whole issue list in `unionErrors` of one
+    // Zod puts a failing branch's whole issue list in `errors` of one
     // invalid_union issue, so a count cap alone kept every element error.
     const Event = z.object({ name: z.string() });
     const res = await post(Event.or(z.object({ events: z.array(Event) })), { events: Array(5000).fill({}) });
@@ -53,7 +53,7 @@ describe('validation issues in a response', () => {
     expect(res.status).toBe(400);
     expect(body.issue_count).toBe(1);
     expect(body.issues[0].code).toBe('invalid_union');
-    expect(body.issues[0].unionErrors).toBeUndefined();
+    expect(body.issues[0].errors).toBeUndefined();
     expect(body.issues[0].union_errors[1].issue_count).toBe(5000);
     expect(text.length).toBeLessThan(20_000);
   });
@@ -61,5 +61,21 @@ describe('validation issues in a response', () => {
   test('a short list stays whole, with its count', () => {
     expect(boundedIssues(['a', 'b'])).toEqual({ issues: ['a', 'b'], issue_count: 2 });
     expect(boundedIssues(undefined)).toEqual({ issues: [], issue_count: 0 });
+  });
+
+  test('errors come before warnings: 25 warnings ahead of 1 error answer the error inside the first 20', () => {
+    const warnings = Array.from({ length: 25 }, (_, i) => ({ path: `agents.a${i}`, message: 'unused', severity: 'warning' }));
+    const error = { path: 'agents.worker.model', message: 'Expected string', severity: 'error' };
+    const bounded = boundedIssues([...warnings, error]);
+    expect(bounded.issue_count).toBe(26);
+    expect(bounded.issues).toHaveLength(RESPONSE_ISSUE_LIMIT);
+    expect(bounded.issues[0]).toEqual(error);
+    // The warnings keep their own order behind it.
+    expect(bounded.issues.slice(1)).toEqual(warnings.slice(0, RESPONSE_ISSUE_LIMIT - 1));
+  });
+
+  test('issues without a severity keep their order', () => {
+    const issues = [{ path: ['b'] }, { path: ['a'], severity: 'error' }, { path: ['c'] }];
+    expect(boundedIssues(issues).issues).toEqual(issues);
   });
 });

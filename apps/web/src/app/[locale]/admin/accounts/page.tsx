@@ -6,6 +6,7 @@ import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
 import { useLocale, useTranslations as useI18nTranslations } from '@/i18n/use-translations';
 import { ACCOUNT_PANEL_PARAM } from '@kortix/ui/internal/stores/account-panel-store';
 import { creditsToDollars, dollarsToCredits, formatUsdAsCredits } from '@kortix/shared';
+import { CREDIT_ACCOUNT_PAYMENT_STATUSES, type CreditAccountPaymentStatus } from '@kortix/sdk';
 import {
   ArrowDownRightIcon as ArrowDownRight,
   ArrowUpRightIcon as ArrowUpRight,
@@ -65,7 +66,7 @@ import {
 } from '@kortix/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@kortix/ui/tabs';
 import { errorToast, successToast } from '@kortix/ui/toast';
-import { CreditTransactionsTable } from '@/features/billing/transactions-table';
+import { CreditActivityFeed } from '@/features/billing/credit-activity-feed';
 import { EmptyState } from '@kortix/ui/empty-state';
 import {
   useAdminAccount,
@@ -138,14 +139,18 @@ const TIER_LABELS: Record<string, string> = Object.fromEntries(
   TIER_OPTIONS.map((t) => [t.value, t.label]),
 );
 
-const PAYMENT_STATUS_OPTIONS: { value: string; label: string }[] = [
-  { value: 'active', label: 'Active' },
-  { value: 'past_due', label: 'Past due' },
-  { value: 'canceled', label: 'Canceled' },
-  { value: 'unpaid', label: 'Unpaid' },
-  { value: 'incomplete', label: 'Incomplete' },
-  { value: 'trialing', label: 'Trialing' },
-];
+/** One label per `credit_accounts.payment_status` value the API stores (`CREDIT_ACCOUNT_PAYMENT_STATUSES`). */
+const PAYMENT_STATUS_LABELS: Record<CreditAccountPaymentStatus, string> = {
+  active: 'Active',
+  cancelling: 'Cancelling',
+  past_due: 'Past due',
+  failed: 'Failed',
+  deleted: 'Deleted',
+};
+
+const PAYMENT_STATUS_OPTIONS: { value: CreditAccountPaymentStatus; label: string }[] = CREDIT_ACCOUNT_PAYMENT_STATUSES.map(
+  (value) => ({ value, label: PAYMENT_STATUS_LABELS[value] }),
+);
 
 /** A held USD amount (balance, bucket) in credits: `86,815` (1 credit = $0.01). */
 function formatCredits(value: string | number | null | undefined, locale?: string) {
@@ -216,7 +221,7 @@ function ServiceFavicon({ domain, className }: { domain: string; className?: str
       aria-hidden
       width={14}
       height={14}
-      className={cn('h-3.5 w-3.5 shrink-0 rounded-sm', className)}
+      className={cn('h-3.5 w-3.5 shrink-0 rounded-md', className)}
     />
   );
 }
@@ -374,21 +379,17 @@ function LiveSubscriptionLine({ accountId }: { accountId: string }) {
   );
 }
 
+const PAYMENT_STATUS_BADGES: Record<CreditAccountPaymentStatus, React.ComponentProps<typeof Badge>['variant']> = {
+  active: 'success',
+  cancelling: 'warning',
+  past_due: 'warning',
+  failed: 'destructive',
+  deleted: 'muted',
+};
+
 function paymentStatusBadge(status: string | null): React.ComponentProps<typeof Badge>['variant'] {
-  if (!status) return 'muted';
-  switch (status) {
-    case 'active':
-    case 'trialing':
-      return 'success';
-    case 'past_due':
-    case 'incomplete':
-      return 'warning';
-    case 'canceled':
-    case 'unpaid':
-      return 'destructive';
-    default:
-      return 'muted';
-  }
+  // A value outside the set comes from a row written before it existed.
+  return status && status in PAYMENT_STATUS_BADGES ? PAYMENT_STATUS_BADGES[status as CreditAccountPaymentStatus] : 'muted';
 }
 
 type AccountFilters = Required<
@@ -553,7 +554,7 @@ export default function AdminAccountsPage() {
       {isLoading ? (
         <div className="space-y-2">
           {[...Array(8)].map((_, i) => (
-            <Skeleton key={i} className="h-12 w-full rounded-md" />
+            <Skeleton key={i} className="h-12 w-full rounded-lg" />
           ))}
         </div>
       ) : accounts.length === 0 ? (
@@ -571,7 +572,7 @@ export default function AdminAccountsPage() {
             }
             action={
               search || filtersCount > 0 ? (
-                <Button variant="outline" size="sm" onClick={resetFilters}>
+                <Button variant="outline" onClick={resetFilters}>
                   {tI18nComplete.raw('text7179ea0035fc')}
                 </Button>
               ) : undefined
@@ -629,7 +630,7 @@ export default function AdminAccountsPage() {
                       <div className="truncate text-sm font-medium">{accountLabelFor(account)}</div>
                       <div className="text-muted-foreground truncate text-xs">
                         {account.ownerEmail || tI18nComplete.raw('textaca82dbb8ef0')}
-                        <span className="text-muted-foreground/40 mx-1.5">·</span>
+                        <span className="text-muted-foreground mx-1.5">·</span>
                         <span className="font-mono">{account.accountId.slice(0, 8)}</span>
                       </div>
                     </div>
@@ -718,7 +719,7 @@ function FilterBar({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <label className="border-input bg-popover flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm">
+        <label className="border-input bg-popover flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm">
           <Switch
             checked={filters.paidOnly}
             onCheckedChange={(v) => onFiltersChange({ ...filters, paidOnly: v })}
@@ -729,7 +730,7 @@ function FilterBar({
 
         <Popover>
           <PopoverTrigger asChild>
-            <Button variant="outline" size="sm">
+            <Button variant="outline">
               <Filter className="h-3.5 w-3.5" />
               {tI18nComplete.raw('text546ebb8eb993')}
             </Button>
@@ -746,7 +747,7 @@ function FilterBar({
             onFiltersChange({ ...filters, sortBy, sortDir });
           }}
         >
-          <SelectTrigger variant="outline" size="sm" arrow={false}>
+          <SelectTrigger variant="outline" size="md" arrow={false}>
             <SlidersHorizontal className="text-muted-foreground h-3.5 w-3.5" />
             <SelectValue placeholder={tI18nComplete.raw('textbec69036aa27')} />
           </SelectTrigger>
@@ -815,11 +816,14 @@ function FiltersPanel({
     });
   };
 
+  const selectedTiers = new Set(filters.tier);
+  const selectedPaymentStatuses = new Set(filters.paymentStatus);
+
   return (
     <div className="max-h-[70vh] overflow-y-auto">
       <div className="border-border flex items-center justify-between border-b px-4 py-3">
         <span className="text-sm font-medium">{tI18nComplete.raw('text546ebb8eb993')}</span>
-        <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={onReset}>
+        <Button variant="ghost" className="h-7 text-xs" onClick={onReset}>
           {tI18nComplete.raw('text645982c52b7c')}
         </Button>
       </div>
@@ -865,7 +869,6 @@ function FiltersPanel({
           {filters.tier.length > 0 && (
             <Button
               variant="ghost"
-              size="sm"
               className="h-6 px-1.5 text-xs"
               onClick={() => onChange({ ...filters, tier: [] })}
             >
@@ -876,9 +879,9 @@ function FiltersPanel({
         <div className="space-y-1">
           {tierOptions.map((t) => (
             <div key={t.value}>
-              <label className="hover:bg-hover flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-sm">
+              <label className="hover:bg-hover flex cursor-pointer items-center gap-2 rounded-xl px-1.5 py-1 text-sm">
                 <Checkbox
-                  checked={filters.tier.includes(t.value)}
+                  checked={selectedTiers.has(t.value)}
                   onCheckedChange={() => toggleTier(t.value)}
                 />
                 <span className="flex-1">{t.label}</span>
@@ -896,7 +899,6 @@ function FiltersPanel({
           {filters.paymentStatus.length > 0 && (
             <Button
               variant="ghost"
-              size="sm"
               className="h-6 px-1.5 text-xs"
               onClick={() => onChange({ ...filters, paymentStatus: [] })}
             >
@@ -908,10 +910,10 @@ function FiltersPanel({
           {paymentStatusOptions.map((p) => (
             <label
               key={p.value}
-              className="hover:bg-hover flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-sm"
+              className="hover:bg-hover flex cursor-pointer items-center gap-2 rounded-xl px-1.5 py-1 text-sm"
             >
               <Checkbox
-                checked={filters.paymentStatus.includes(p.value)}
+                checked={selectedPaymentStatuses.has(p.value)}
                 onCheckedChange={() => togglePayment(p.value)}
               />
               <span className="flex-1">{p.label}</span>
@@ -1035,7 +1037,6 @@ function ActiveChips({
         <Button
           key={chip.key}
           type="button"
-          size="sm"
           variant="outline"
           onClick={chip.onRemove}
           className="rounded-full"
@@ -1047,7 +1048,6 @@ function ActiveChips({
       {chips.length > 1 && (
         <Button
           variant="ghost"
-          size="sm"
           className="text-muted-foreground h-7 px-2 text-xs"
           onClick={() => {
             onSearchChange('');
@@ -1137,20 +1137,20 @@ function OpenAsAccountButton({ account }: { account: AdminAccount }) {
           // impersonation confines the operator to one account.
           clearLastProjectId();
           // Open the customer's account hub, NOT the landing door. The
-          // landing door is `/projects/start`, which AUTO-PROVISIONS a first
+          // landing door is `/workspaces/start`, which AUTO-PROVISIONS a first
           // project for an account that has none — so simply opening a quiet
           // customer's account would silently create a project inside it. The
           // hub creates nothing and is where a support question about billing,
           // members or entitlements actually lives.
           //
           // The hub has no route of its own any more: it is `?accountId=` over
-          // an app page, and `/projects` is the one app page that is a list
+          // an app page, and `/workspaces` is the one app page that is a list
           // rather than a redirect, so it is the host. A HARD load,
           // deliberately — a router push would keep the React Query cache this
           // console filled with the operator's own data.
           // eslint-disable-next-line @next/next/no-location-assign-relative-destination
           window.location.assign(
-            `/projects?${ACCOUNT_PANEL_PARAM}=${encodeURIComponent(account.accountId)}`,
+            `/workspaces?${ACCOUNT_PANEL_PARAM}=${encodeURIComponent(account.accountId)}`,
           );
         },
         onError: (error) => errorToast(error.message || tI18nComplete.raw('text32d3603f57c7')),
@@ -1160,7 +1160,7 @@ function OpenAsAccountButton({ account }: { account: AdminAccount }) {
 
   return (
     <>
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)} className="gap-1.5">
+      <Button variant="outline" onClick={() => setOpen(true)} className="gap-1.5">
         <Eye className="h-3.5 w-3.5" />
         {tI18nComplete.raw('text2dbbf46b037e')}
       </Button>
@@ -1234,7 +1234,7 @@ function CopyField({
         type="button"
         onClick={copy}
         aria-label={`Copy ${label}`}
-        className="group text-muted-foreground hover:text-foreground focus-visible:ring-ring -mx-1 flex max-w-full cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 text-xs transition-colors outline-none focus-visible:ring-2 active:scale-[0.98]"
+        className="group text-muted-foreground hover:text-foreground focus-visible:ring-ring -mx-1 flex max-w-full cursor-pointer items-center gap-1.5 rounded-lg px-1 py-0.5 text-xs transition-colors outline-none focus-visible:ring-2 active:scale-[0.98]"
       >
         <Icon className="size-3.5 shrink-0" />
         <span className={cn('truncate', mono && 'font-mono')}>{value}</span>
@@ -1485,14 +1485,13 @@ function CreditsTab({ account }: { account: AdminAccount }) {
 
   return (
     <>
-      <div className="border-border bg-popover space-y-4 rounded-md border p-4">
+      <div className="border-border bg-popover space-y-4 rounded-lg border p-4">
         <div className="flex flex-wrap gap-1.5">
           {REIMBURSEMENT_PRESETS.map((n) => (
             <Button
               key={n}
               type="button"
               variant="outline"
-              size="sm"
               className="h-7"
               onClick={() => setAmount(String(n))}
             >
@@ -1607,7 +1606,7 @@ const OVERRIDE_ENTITLEMENT_ROWS: {
   title: string;
   description: string;
 }[] = [
-  { key: 'sso', title: 'SSO', description: 'SAML / OIDC single sign-on for the account.' },
+  { key: 'sso', title: 'SSO', description: 'SAML / OIDC single sign-on for the workspace.' },
   { key: 'scim', title: 'SCIM', description: 'Directory-driven user provisioning.' },
   {
     key: 'rbac',
@@ -1617,11 +1616,11 @@ const OVERRIDE_ENTITLEMENT_ROWS: {
   {
     key: 'auditAccess',
     title: 'Audit log access',
-    description: "Read access to the account's own audit trail.",
+    description: "Read access to the workspace's own audit trail.",
   },
   {
     key: 'branding',
-    title: 'Organization branding',
+    title: 'Workspace branding',
     description: 'Own logo, icon, favicon, and product name for every member.',
   },
   {
@@ -1634,6 +1633,18 @@ const OVERRIDE_ENTITLEMENT_ROWS: {
     title: 'BYOK platform fee',
     description:
       '5% of own-key model usage past $1,000 a month. On by default (off on Enterprise); Force off waives it for this account.',
+  },
+  {
+    key: 'storageBilling',
+    title: 'Storage billing',
+    description:
+      'Files folders and session /workspace volumes, charged in credits per GiB-hour. On for every plan; Force off waives storage charges for this account.',
+  },
+  {
+    key: 'canPurchaseCredits',
+    title: 'One-off top-ups',
+    description:
+      'Buy credits once and auto top-up. Off on Free and Credits (the monthly plan is the upgrade path), on for licensed Enterprise; Force on grants them to this account.',
   },
 ];
 
@@ -1717,7 +1728,7 @@ function OverridesCard({ account }: { account: AdminAccount }) {
   }
 
   return (
-    <div className="border-border bg-popover space-y-4 rounded-md border p-4">
+    <div className="border-border bg-popover space-y-4 rounded-lg border p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-foreground text-sm font-medium">
@@ -1734,7 +1745,7 @@ function OverridesCard({ account }: { account: AdminAccount }) {
         )}
       </div>
 
-      <div className="border-border divide-border divide-y rounded-md border">
+      <div className="border-border divide-border divide-y rounded-lg border">
         {entitlementRows.map(({ key, title, description }) => (
           <div key={key} className="px-4 py-3">
             <EntitlementRow
@@ -1800,7 +1811,7 @@ function EntitlementsTab({ account }: { account: AdminAccount }) {
       <OverridesCard account={account} />
 
       {/* Read-only context: the billing plan, which Enterprise never changes. */}
-      <div className="border-border bg-popover divide-border grid grid-cols-2 divide-x rounded-md border text-sm">
+      <div className="border-border bg-popover divide-border grid grid-cols-2 divide-x rounded-lg border text-sm">
         <div className="flex items-center justify-between gap-3 px-4 py-3">
           <span className="text-muted-foreground text-xs">{tPlan('plan')}</span>
           <span className="text-right font-medium">{planLabel(account, tierOptions)}</span>
@@ -1845,7 +1856,7 @@ function UsersTab({
 
   if (usersQuery.isLoading) {
     return (
-      <div className="border-border bg-popover text-muted-foreground flex items-center gap-2 rounded-md border px-4 py-6 text-sm">
+      <div className="border-border bg-popover text-muted-foreground flex items-center gap-2 rounded-lg border px-4 py-6 text-sm">
         <Loading className="size-4 shrink-0" />
         {tI18nComplete.raw('texta53ec7ac2a7b')}
       </div>
@@ -1855,7 +1866,7 @@ function UsersTab({
   const users = usersQuery.data?.users ?? [];
   if (users.length === 0) {
     return (
-      <div className="border-border bg-popover rounded-md border">
+      <div className="border-border bg-popover rounded-lg border">
         <EmptyState
           icon={IconInbox}
           title={tI18nComplete.raw('text404bfcea3d30')}
@@ -1867,7 +1878,7 @@ function UsersTab({
   }
 
   return (
-    <div className="border-border bg-popover divide-border divide-y rounded-md border">
+    <div className="border-border bg-popover divide-border divide-y rounded-lg border">
       {users.map((user) => {
         const banned = user.banned_until && new Date(user.banned_until) > new Date();
         const confirmed = !!user.email_confirmed_at;
@@ -1897,7 +1908,7 @@ function UsersTab({
                   handleRoleChange(user.user_id, user.email, role as AdminAccountMemberRole)
                 }
               >
-                <SelectTrigger size="sm" className="h-7 w-[7.5rem] shrink-0 text-xs capitalize">
+                <SelectTrigger size="md" className="h-7 w-[7.5rem] shrink-0 text-xs capitalize">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent align="end">
@@ -1949,7 +1960,7 @@ function ProjectsTab({
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   if (projectsQuery.isLoading) {
     return (
-      <div className="border-border bg-popover text-muted-foreground flex items-center gap-2 rounded-md border px-4 py-6 text-sm">
+      <div className="border-border bg-popover text-muted-foreground flex items-center gap-2 rounded-lg border px-4 py-6 text-sm">
         <Loading className="size-4 shrink-0" />
         {tI18nComplete.raw('text6970a1ced73d')}
       </div>
@@ -1959,7 +1970,7 @@ function ProjectsTab({
   const projects = projectsQuery.data?.projects ?? [];
   if (projects.length === 0) {
     return (
-      <div className="border-border bg-popover rounded-md border">
+      <div className="border-border bg-popover rounded-lg border">
         <EmptyState
           icon={FolderKanban}
           title={tI18nComplete.raw('text4b3a077cc3f0')}
@@ -1971,11 +1982,11 @@ function ProjectsTab({
   }
 
   return (
-    <div className="border-border bg-popover divide-border divide-y rounded-md border">
+    <div className="border-border bg-popover divide-border divide-y rounded-lg border">
       {projects.map((project) => (
         <a
           key={project.projectId}
-          href={`/projects/${project.projectId}`}
+          href={`/workspaces/${project.projectId}`}
           target="_blank"
           rel="noopener noreferrer"
           className="hover:bg-hover flex flex-col gap-2 px-4 py-3 text-sm transition-colors"
@@ -2036,7 +2047,7 @@ function LedgerTab({ ledgerQuery }: { ledgerQuery: ReturnType<typeof useAdminAcc
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   if (ledgerQuery.isLoading) {
     return (
-      <div className="border-border bg-popover text-muted-foreground flex items-center gap-2 rounded-md border px-4 py-6 text-sm">
+      <div className="border-border bg-popover text-muted-foreground flex items-center gap-2 rounded-lg border px-4 py-6 text-sm">
         <Loading className="size-4 shrink-0" />
         {tI18nComplete.raw('text2893925796c8')}
       </div>
@@ -2046,7 +2057,7 @@ function LedgerTab({ ledgerQuery }: { ledgerQuery: ReturnType<typeof useAdminAcc
   const entries = ledgerQuery.data?.entries ?? [];
   if (entries.length === 0) {
     return (
-      <div className="border-border bg-popover rounded-md border">
+      <div className="border-border bg-popover rounded-lg border">
         <EmptyState
           icon={IconInbox}
           title={tI18nComplete.raw('text1171c854cfa8')}
@@ -2057,12 +2068,12 @@ function LedgerTab({ ledgerQuery }: { ledgerQuery: ReturnType<typeof useAdminAcc
     );
   }
 
-  // The same table the customer sees under Billing → Credit ledger, fed from
+  // The same feed the customer sees under Usage → Credit ledger, fed from
   // the admin endpoint. One implementation, so an operator reading a support
   // ticket and the customer reading their own history see identical rows.
   return (
     <div className="max-h-[50vh] overflow-y-auto">
-      <CreditTransactionsTable rows={adminLedgerRows(entries)} />
+      <CreditActivityFeed rows={adminLedgerRows(entries)} />
     </div>
   );
 }
@@ -2132,7 +2143,7 @@ function BillingTab({ account }: { account: AdminAccount }) {
         </div>
       )}
 
-      <div className="border-border bg-popover rounded-md border text-sm">
+      <div className="border-border bg-popover rounded-lg border text-sm">
         <div className="divide-border grid grid-cols-1 divide-y sm:grid-cols-2 sm:divide-x sm:divide-y-0">
           {summary.map(([label, value]) => (
             <div key={label} className="flex items-center justify-between gap-3 px-4 py-3">
@@ -2143,7 +2154,7 @@ function BillingTab({ account }: { account: AdminAccount }) {
         </div>
       </div>
 
-      <div className="border-border bg-popover divide-border divide-y rounded-md border text-sm">
+      <div className="border-border bg-popover divide-border divide-y rounded-lg border text-sm">
         {idRows.map(({ label, value, href }) => (
           <div
             key={label}

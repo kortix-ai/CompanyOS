@@ -1,27 +1,32 @@
 'use client';
 
+import { useSaveShortcut } from '../../internal/hooks/use-save-shortcut';
 import { MY_KORTIX_AGENT_NAME } from '@kortix/shared';
-import { adminPath } from '../../lib/routes';
+import { KORTIX_CONNECTOR_SLUG } from '@kortix/shared/built-in-connectors';
 
 /**
- * /projects/[id]/customize/agents/[name]: one agent, as a page with a rail.
+ * /workspaces/[id]/admin/agents/[name]: one agent, as a page with a rail, in the Workspace settings pane.
  *
  * Customize is agent-first. My Kortix is the one agent a person talks to; every
  * other agent is a work product with only the access its work needs. So the
  * page is the agent: one identity header, one rail, and room to edit.
  *
- *   ┌ ▣ researcher                         [Share] [Start session] [⋯] ┐
- *   │   ● Enabled · Space: workspace · People start it                 │
- *   ├ Overview      ┬ the row, full width                              ┤
- *   │ Triggers      │                                                  │
- *   │ Access: Connectors None · Secrets All · Skills All · Tools …     │
- *   │ Runtime: Model · Workspace                                       │
+ *   ┌ Agents › ▣ Researcher  Default  [Share] [Call] [Start session] [⋯] ┐
+ *   ├ General      ┬ the row's content, one centered column              ┤
+ *   │  Overview    │                                                     │
+ *   │  Basics      │                                                     │
+ *   │  People      │                                                     │
+ *   │  Triggers    │                                                     │
+ *   │ Access       │                                                     │
+ *   │  Skills …    │                                                     │
+ *   │ Runtime      │                                                     │
+ *   │  Model …     │                                                     │
  *   └────────────────── [ ● Unsaved changes  Skills  Discard  Save ⌘S ]
  *
  * The URL names the tab and its view (`agent-tabs.ts`); every old
- * `?section=` link still resolves. The rail lists every view as its own row
- * (2026-10-28: Access and Runtime are group labels, not a second level), each
- * with its grant state. A view renders the full resource screen in agent
+ * `?section=` link still resolves. The rail (2026-11-03, the Settings-style
+ * rail is back) lists every view as its own row under three group labels:
+ * General, Access, Runtime. People opens the Share dialog. A view renders the full resource screen in agent
  * scope (one component, two variants), embedded without its own title
  * (`CapabilityShellEmbedProvider`).
  *
@@ -43,26 +48,26 @@ import { adminPath } from '../../lib/routes';
  */
 
 import {
+  type AgentConfigAccess,
   type AgentConfigBlock,
-  type AgentGrantSetV2,
+  type AgentConfigSuggestion,
+  getAgentConfig,
   getProjectDetail,
-  listProjectResourceGrants,
+  isPrimaryAgent,
   type ProjectConfigSummary,
   readProjectFile,
 } from '@kortix/sdk';
-import { contract, qk, useFeatureFlag, useProjectAccountId, useUnifiedTriggers } from '@kortix/sdk/react';
+import { contract, qk, useBot, useFeatureFlag, useProjectAccountId } from '@kortix/sdk/react';
 import { DotsThreeIcon, LockSimpleIcon, PlayIcon, StarIcon, TrashIcon } from '@phosphor-icons/react';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { Badge } from '../../primitives/badge';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useLocale, useTranslations as useI18nTranslations } from '../../i18n';
 import { AgentMark, agentDisplayName } from '../../internal/components/agent-mark';
-import {
-  useAgentConfig,
-  useUpdateAgentConfig,
-  useProjectCapabilities,
-} from '../../internal/hooks/projects/use-agent-config';
+import { agentConfigQueryKey, useAgentConfig, useUpdateAgentConfig } from '../../internal/hooks/projects/use-agent-config';
 import { useNewProjectSession } from '../../internal/hooks/projects/use-new-project-session';
+import { AgentCallButton } from '../../session/voice/voice-call';
 import { agentHref, capabilityTabHref } from '../../internal/lib/capability-tab-routes';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { useProjectCan } from '../../internal/lib/use-project-can';
@@ -78,8 +83,10 @@ import {
 import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
 import Hint from '../../primitives/hint';
-import { InfoBanner } from '../../primitives/info-banner';
+import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertMedia as BannerAlertMedia } from '../../primitives/alert';
 import { errorToast, successToast } from '../../primitives/toast';
+import { useHeldWriteToast } from '../../internal/lib/held-write-toast';
+import { agentSaveMode, changedAgentKeys, saveAgentParts } from './agent-save-mode';
 import { UiLink as Link, useUiPathname, useUiRouter, useUiSearchParams } from '../../providers/ui-provider';
 import { configEntitySourcePath } from '../sections/component/config-entity-source-path';
 import {
@@ -94,37 +101,37 @@ import {
 } from '../sections/view/agent-editor';
 import { EditorSectionStyleProvider } from '../sections/view/agent-editor-primitives';
 import { ToolsSection } from '../sections/view/permission-editor';
-import { type AgentGrant, useAgentGrant } from '../shared/agent-resource-scope';
+import { useAgentGrant } from '../shared/agent-resource-scope';
 import { CapabilityShellEmbedProvider } from '../shared/capability-page-shell';
 import { LeaveGuardProvider, useUnsavedChangesGuard } from '../shared/leave-guard';
 import { toArray } from '../shared/utils';
 import { ExtensionsPage, SkillsPage, ToolsPage } from '../skills/skills-page';
-import { ConnectorsPage } from '../connectors/connectors-page';
 import { SecretsPage } from '../secrets/secrets-page';
 import { TriggersPage } from '../triggers/triggers-page';
 import { editConfigPrompt, useConfigureThread } from '../use-configure-thread';
-import { AgentAuthorityCard } from './agent-authority-card';
+import { Switch } from '../../primitives/switch';
+import { AgentKortixView } from './agent-kortix-view';
+import { AgentChannels } from './agent-channels';
+import type { RulesDraftHost } from '../connectors/detail/connector-tools';
+import { AgentConnections } from '../access/agent-connections';
+import { agentGrantHref } from '../connectors/add-for-agent';
+import { useBuiltInConnectorRows } from './built-in-connector-rows';
 import { AgentModel, AgentScope } from './agent-detail-aside';
 import { AgentDrivesSection } from './agent-drives-section';
-import { pruneRequiredConnectors } from './connectors-required';
-import { useGrantLabel } from './agent-access-text';
-import { AgentOverview, grantExcluded, grantOf, type OverviewFacts } from './agent-overview';
+import { AgentOverview } from './agent-overview';
 import {
-  AgentIdentityHeader,
+  AgentBreadcrumbHeader,
   AgentPageSkeleton,
-  AgentStatePage,
-  AgentTabBar,
+  AgentRail,
+  type AgentRailGroup,
   type AgentRailItem,
-  type AgentTabGroup,
+  AgentStatePage,
   AgentTabBody,
-  type HeaderFact,
   LeaveDialog,
   SaveBar,
 } from './agent-page-chrome';
 import { AgentModelView } from './agent-model-view';
 import { AgentApprovalRules } from './agent-approval-rules';
-import { AgentSectionRail, railGroupOf } from './agent-section-rail';
-import { AgentPinButton } from './agent-pin-button';
 import { AgentShareControl } from './agent-share-control';
 import {
   ACCESS_VIEWS,
@@ -139,15 +146,32 @@ import {
   sectionLocationHref,
 } from './agent-tabs';
 import { useSpacesEnabled } from '../../internal/lib/space-scope';
-import { connectorPolicySetOptions } from './agent-policy-sets';
-import { AgentPolicySetsPanel, useAgentPolicySetControls } from './agent-policy-sets-section';
 import { useDefaultAgent } from './use-default-agent';
+import { AgentEditor, type AgentConfigError, agentEditorMode } from './agent-editor';
+import {
+  agentBlockFromScope,
+  CENTER_COLUMN,
+  Embedded,
+  grantsAppRead,
+  ProjectModelsLink,
+  RAIL_COLUMN,
+  type RenderAgentApps,
+  stripFrontmatter,
+  useCanManageMembers,
+  useOverviewFacts,
+} from './agent-editor-parts';
 
-/**
- * A host's Apps screen in agent mode: the ONE Apps component (it lives in
- * the host app) with this agent's grant. Without it Access → Apps is hidden.
- */
-export type RenderAgentApps = (args: { agentName: string; grant: AgentGrant; needsAppRead: boolean }) => ReactNode;
+export type { RenderAgentApps } from './agent-editor-parts';
+
+const conjunctionListFormatters = new Map<string, Intl.ListFormat>();
+function getConjunctionListFormat(locale: string): Intl.ListFormat {
+  let formatter = conjunctionListFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.ListFormat(locale, { type: 'conjunction' });
+    conjunctionListFormatters.set(locale, formatter);
+  }
+  return formatter;
+}
 
 type Agent = ProjectConfigSummary['agents'][number];
 
@@ -163,7 +187,7 @@ export function AgentPage({
   const t = useI18nTranslations('agentEditor.tabs');
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const accountId = useProjectAccountId(projectId);
-  const canWrite =
+  const agentWrite =
     useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE, { accountId }).allowed === true;
 
   const detailQuery = useQuery({
@@ -178,19 +202,28 @@ export function AgentPage({
   // Every read starts on the first render, in parallel: the skeleton lasts as
   // long as the slowest single read, not three in a row.
   const configQuery = useAgentConfig(projectId, agentName);
+  // A7.2: with `path_access` on, the read names the person's level on the agent's
+  // file, and it decides: manage saves, write saves or suggests, read suggests every
+  // change (AD2). No level: the read names none, and the page answers as before.
+  // Flag off (no `access`): `project.agent.write` decides, as before.
+  const access = configQuery.data?.access;
+  const canWrite = access ? true : agentWrite;
   const editorOptionQueries = agentEditorOptionQueries(projectId);
   useQueries({
-    queries: [editorOptionQueries.secrets, editorOptionQueries.connectors, editorOptionQueries.sandboxes].map(
+    queries: [editorOptionQueries.secrets, editorOptionQueries.connectors, editorOptionQueries.environments].map(
       (query) => ({ ...query, enabled: canWrite }),
     ),
   });
 
-  if (detailQuery.isLoading || (agent && configQuery.isLoading)) {
+  // Agents = Bots (`kortix_bot`): the one agent editor. Off: this page, unchanged.
+  const oneEditor = useFeatureFlag(projectId, 'kortix_bot');
+
+  if (detailQuery.isLoading || (agent && configQuery.isLoading) || oneEditor.isLoading) {
     return <AgentPageSkeleton />;
   }
 
   const retry = (
-    <Button variant="outline" size="sm" onClick={() => void detailQuery.refetch()}>
+    <Button variant="outline" onClick={() => void detailQuery.refetch()}>
       {tI18nComplete.raw('text942087cc2d41')}
     </Button>
   );
@@ -243,7 +276,25 @@ export function AgentPage({
             </span>
           }
           action={
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="outline">
+              <Link href={capabilityTabHref(projectId, 'agent')}>{t('allAgents')}</Link>
+            </Button>
+          }
+        />
+      </AgentStatePage>
+    );
+  }
+
+  // With `path_access` on, a person may run an agent whose file nobody shared with them: there is nothing to retry.
+  if (configQuery.isError && (configQuery.error as { code?: unknown }).code === 'agent_config_not_shared') {
+    return (
+      <AgentStatePage title={agentDisplayName(agent.name, agent.title)}>
+        <EmptyState
+          size="sm"
+          title={t('configNotSharedTitle', { name: agentDisplayName(agent.name, agent.title) })}
+          description={t('configNotSharedBody')}
+          action={
+            <Button asChild variant="outline">
               <Link href={capabilityTabHref(projectId, 'agent')}>{t('allAgents')}</Link>
             </Button>
           }
@@ -256,13 +307,13 @@ export function AgentPage({
   // read-only page with no word on why: say what failed, offer the retry.
   if (canWrite && configQuery.isError) {
     return (
-      <AgentStatePage title={agentDisplayName(agent.name)}>
+      <AgentStatePage title={agentDisplayName(agent.name, agent.title)}>
         <ErrorState
           size="sm"
-          title={t('configLoadError', { name: agentDisplayName(agent.name) })}
+          title={t('configLoadError', { name: agentDisplayName(agent.name, agent.title) })}
           description={<ErrorDetails error={configQuery.error} />}
           action={
-            <Button variant="outline" size="sm" onClick={() => void configQuery.refetch()}>
+            <Button variant="outline" onClick={() => void configQuery.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -272,21 +323,100 @@ export function AgentPage({
   }
 
   const editable = canWrite && configQuery.data?.editable === true;
+  if (oneEditor.enabled) {
+    return (
+      <AgentEditorPage
+        projectId={projectId}
+        agent={agent}
+        config={config}
+        block={configQuery.data?.block ?? (editable ? {} : agentBlockFromScope(agent))}
+        editable={editable}
+        canWrite={canWrite}
+        configError={configQuery.isError ? { retry: () => void configQuery.refetch() } : null}
+        renderApps={renderApps}
+      />
+    );
+  }
   return editable ? (
     <EditableAgentPage
+      // A suggestion opened or joined: the page edits its copy from then on (A7.7).
+      key={configQuery.data?.suggestion ? `suggestion-${configQuery.data.suggestion.cr_id}` : 'head'}
       projectId={projectId}
       agent={agent}
       config={config}
       initial={configQuery.data?.block ?? {}}
       renderApps={renderApps}
+      access={access}
+      suggestion={configQuery.data?.suggestion}
     />
   ) : (
     <ReadOnlyAgentPage
       projectId={projectId}
       agent={agent}
       config={config}
-      block={configQuery.data?.block ?? blockFromScope(agent)}
+      block={configQuery.data?.block ?? agentBlockFromScope(agent)}
       canWrite={canWrite}
+    />
+  );
+}
+
+/**
+ * The page host of the one agent editor (`agent-editor.tsx`): the breadcrumb
+ * and the page's actions over the editor. An agent shown in the sidebar is a
+ * Bot: its Bot read carries the switches only Bots have (Abilities, its
+ * folder, Personal or Team) and lets its Personal owner edit without
+ * `project.agent.write`.
+ */
+function AgentEditorPage({
+  projectId,
+  agent,
+  config,
+  block,
+  editable,
+  canWrite,
+  configError,
+  renderApps,
+}: {
+  projectId: string;
+  agent: Agent;
+  config: ProjectConfigSummary;
+  block: AgentConfigBlock;
+  /** `project.agent.write` and an editable agent-config answer. */
+  editable: boolean;
+  canWrite: boolean;
+  /** The agent-config read failed: the editor starts from the Bot read. */
+  configError: AgentConfigError | null;
+  renderApps?: RenderAgentApps;
+}) {
+  const primary = isPrimaryAgent(agent);
+  const botQuery = useBot(projectId, agent.name, { enabled: primary });
+  const share = useShareDialog(false);
+  const agentRailOn = useFeatureFlag(projectId, 'agent_rail').enabled;
+  if (primary && botQuery.isPending) return <AgentPageSkeleton />;
+  const bot = botQuery.data ?? null;
+  const name = agentDisplayName(agent.name, agent.title);
+  return (
+    <AgentEditor
+      key={agent.name}
+      host="page"
+      projectId={projectId}
+      agent={agent}
+      config={config}
+      initial={block}
+      mode={agentEditorMode({ canWriteConfig: editable, bot })}
+      bot={bot}
+      configError={configError}
+      renderApps={renderApps}
+      header={(draft) => (
+        <AgentBreadcrumbHeader
+          bare={agentRailOn}
+          listHref={capabilityTabHref(projectId, 'agent')}
+          slug={agent.name}
+          title={name}
+          badges={<HeaderBadges agent={agent} config={config} block={draft} />}
+          actions={<AgentActions compact={agentRailOn} projectId={projectId} agent={agent} config={config} canWrite={canWrite} share={share} />}
+        />
+      )}
     />
   );
 }
@@ -306,26 +436,6 @@ function ErrorDetails({ error }: { error: unknown }) {
   );
 }
 
-/** The block a reader sees when the agent-config read returned nothing. */
-function blockFromScope(agent: Agent): AgentConfigBlock {
-  const scope = agent.scope;
-  return {
-    enabled: agent.enabled,
-    space: agent.space ?? undefined,
-    sandbox: agent.sandbox ?? undefined,
-    connectors: scope?.connectors,
-    secrets: scope?.env,
-    apps: scope?.apps,
-    kortix_permissions: scope?.kortix_permissions ?? scope?.kortix_cli,
-    behavior: {
-      description: agent.description ?? undefined,
-      model: agent.model ?? undefined,
-      mode: (agent.mode as 'primary' | 'subagent' | 'all' | null) ?? undefined,
-      hidden: agent.hidden,
-    },
-  };
-}
-
 // ─── Shared hooks ────────────────────────────────────────────────────────────
 
 function useAgentLocation(tabs: readonly AgentTab[], views: readonly AgentConfigSectionKey[]): AgentLocation {
@@ -337,86 +447,29 @@ function useAgentLocation(tabs: readonly AgentTab[], views: readonly AgentConfig
   );
 }
 
-/** How many triggers start this agent (kortix.yaml and runtime), and how
- *  many grants name it. `GET /triggers/all` leaves out what the caller may not read. */
-function useAgentUseCounts(projectId: string, agentName: string, config: ProjectConfigSummary) {
-  const accountId = useProjectAccountId(projectId);
-  const canManageMembers =
-    useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE, { accountId }).allowed === true;
-  const triggers = useUnifiedTriggers(projectId);
-  const grants = useQuery({
-    queryKey: qk.project.resourceGrants(projectId),
-    queryFn: () => listProjectResourceGrants(projectId),
-    enabled: canManageMembers,
-    retry: false,
-    ...contract('inventory'),
-  });
-  // A trigger stored as `default` starts the project's default agent.
-  const fallback = config.default_agent ?? config.open_code_default_agent ?? null;
-  return {
-    triggerCount: triggers.data
-      ? triggers.data.triggers.filter(
-          (a) => a.target.kind === 'agent' && (a.target.agent === 'default' && fallback ? fallback : a.target.agent) === agentName,
-        ).length
-      : undefined,
-    peopleCount: grants.data
-      ? grants.data.grants.filter((g) => g.resource_type === 'agent' && g.resource_id === agentName).length
-      : undefined,
-  };
-}
-
-/** The Overview's catalog totals and the connectors that need a sign-in. */
-function useOverviewFacts(
-  projectId: string,
-  agentName: string,
-  config: ProjectConfigSummary,
-  block: AgentConfigBlock,
-): OverviewFacts {
-  const queries = agentEditorOptionQueries(projectId);
-  const connectors = useQuery(queries.connectors);
-  const secrets = useQuery(queries.secrets);
-  const counts = useAgentUseCounts(projectId, agentName, config);
-  const all = connectors.data?.connectors ?? [];
-  const granted = block.connectors;
-  const needsSignIn = all
-    .filter((c) => c.status === 'needs_auth' && (granted === 'all' || (Array.isArray(granted) && granted.includes(c.slug))))
-    .map((c) => c.slug);
-  const secretIds = new Set((secrets.data?.items ?? []).map((s) => s.identifier));
-  return {
-    totals: {
-      skills: toArray(config.skills).length,
-      ...(connectors.data ? { connectors: all.length } : {}),
-      ...(secrets.data ? { secrets: secretIds.size } : {}),
-    },
-    needsSignIn,
-    ...counts,
-  };
-}
-
-/** The header's meta line: status, space (only with spaces on), who starts it, default. */
-function useHeaderFacts(
-  projectId: string,
-  agent: Agent,
-  config: ProjectConfigSummary,
-  block: AgentConfigBlock,
-  editable: boolean,
-): HeaderFact[] {
+/**
+ * The breadcrumb's badges beside the name: only states worth flagging.
+ * Default and Off.
+ */
+function HeaderBadges({ agent, config, block }: { agent: Agent; config: ProjectConfigSummary; block: AgentConfigBlock }) {
   const t = useI18nTranslations('agentEditor.tabs');
   const tPage = useI18nTranslations('agentEditor.page');
   const enabled = block.enabled !== false;
-  // Editable pages pass the draft: read it alone, so Project-wide reads as
-  // Project-wide before the save. A reader's block already carries the space.
-  const space = (editable ? block.space : (block.space ?? agent.space)) || null;
-  const mode = (block.behavior?.mode ?? agent.mode ?? 'primary').toLowerCase();
-  const isDefault = (config.default_agent ?? config.open_code_default_agent) === agent.name;
-  // Spaces are Work in progress (`project_channels`): off, no Space fact.
-  const spacesOn = useSpacesEnabled(projectId);
-  return [
-    { label: enabled ? t('enabled') : t('off'), tone: enabled ? 'success' : 'neutral' },
-    ...(spacesOn ? [{ label: space ? t('spaceValue', { space }) : t('projectWide') }] : []),
-    { label: mode === 'subagent' ? t('startSubagent') : mode === 'all' ? t('startBoth') : t('startPrimary') },
-    ...(isDefault ? [{ label: tPage('default') }] : []),
-  ];
+  const isDefault = config.default_agent === agent.name;
+  return (
+    <>
+      {isDefault ? (
+        <Badge variant="secondary">
+          {tPage('default')}
+        </Badge>
+      ) : null}
+      {!enabled ? (
+        <Badge variant="muted">
+          {t('off')}
+        </Badge>
+      ) : null}
+    </>
+  );
 }
 
 interface ShareState {
@@ -443,85 +496,74 @@ function useShareDialog(openedByLink: boolean): ShareState {
 }
 
 /**
- * Mod+S saves the agent, only while the draft holds an edit. With nothing to
- * save the key keeps the browser's own behavior. A key pressed inside an open
- * dialog (an embedded screen's own editor, the secret form) belongs to that
- * dialog, never to the agent's draft.
+ * The rail's rows. Overview, Basics, People and Triggers are General; every
+ * grant is Access; Model, Tools and Workspace are Runtime. Each row carries
+ * the URL of its tab and view (`agent-tabs.ts`), so a row is a link a person
+ * can be sent to. People opens the Share dialog, and only for a caller who
+ * may manage members (`onPeople`).
  */
-function useSaveShortcut(dirty: boolean, onSave: () => void) {
-  useEffect(() => {
-    if (!dirty) return;
-    const handler = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key !== 's') return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('[role="dialog"], [role="alertdialog"]')) return;
-      event.preventDefault();
-      onSave();
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [dirty, onSave]);
-}
-
-/**
- * The rail's rows, one flat list in the order of `agents.<name>` in
- * kortix.yaml: Overview, Model, every grant (`countOf` gives its state),
- * Workspace, then Triggers and Drives, which live outside the block. Model and
- * Workspace show their value, or "Project default" when the block sets none.
- */
-function useRailItems(
+function useRailGroups(
   pathname: string,
   views: readonly AgentConfigSectionKey[],
   counts: { triggerCount?: number },
-  countOf?: (view: AgentConfigSectionKey) => string | null,
-  values: { model?: string; workspace?: string } = {},
-): AgentRailItem[] {
+  onPeople?: () => void,
+  /** A program agent (`run`): its Model row is its Program. */
+  program = false,
+): AgentRailGroup[] {
   const t = useI18nTranslations('agentEditor.tabs');
-  const tPage = useI18nTranslations('agentEditor.page');
+  const tModel = useI18nTranslations('agentEditor.modelView');
+  const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const catalog = useLocalizedAgentConfigCatalog();
-  const labelOf = (key: AgentConfigSectionKey) => catalog.sections.find((s) => s.key === key)?.label ?? key;
-  const viewRow = (view: AgentConfigSectionKey, count?: string): AgentRailItem[] =>
-    views.includes(view) ? [{ key: view, label: labelOf(view), href: sectionLocationHref(pathname, view), count }] : [];
-  const grants = ACCESS_VIEWS.filter((view) => view !== 'drives').flatMap((view) => viewRow(view, countOf?.(view) ?? undefined));
+  const tCapabilities = useI18nTranslations('agentCapabilities');
+  const labelOf = (key: AgentConfigSectionKey) =>
+    key === 'model' && program
+      ? tModel('programTitle')
+      : key === 'tools'
+      ? tCapabilities('toolsTitle')
+      : (catalog.sections.find((s) => s.key === key)?.label ?? key);
+  const viewSet = new Set(views);
+  const viewRows = (keys: readonly AgentConfigSectionKey[]): AgentRailItem[] =>
+    keys
+      .filter((key) => viewSet.has(key))
+      .map((key) => ({ key, label: labelOf(key), href: sectionLocationHref(pathname, key) }));
+  const [general, access, runtime] = catalog.groups;
   return [
-    { key: 'overview', label: t('tabOverview'), href: agentLocationHref(pathname, 'overview') },
-    ...viewRow('model', values.model ?? tPage('projectDefault')),
-    ...grants,
-    ...viewRow('workspace', values.workspace ?? tPage('projectDefault')),
     {
-      key: 'triggers',
-      label: t('tabTriggers'),
-      href: agentLocationHref(pathname, 'triggers'),
-      count: counts.triggerCount || undefined,
+      key: 'general',
+      label: general,
+      items: [
+        { key: 'overview', label: t('tabOverview'), href: agentLocationHref(pathname, 'overview') },
+        { key: 'basics', label: labelOf('basics'), href: agentLocationHref(pathname, 'basics') },
+        ...(onPeople ? [{ key: 'people' as const, label: labelOf('people'), href: pathname, onSelect: onPeople }] : []),
+        {
+          key: 'triggers',
+          label: t('tabTriggers'),
+          href: agentLocationHref(pathname, 'triggers'),
+          count: counts.triggerCount || undefined,
+        },
+      ],
     },
-    ...viewRow('drives'),
+    { key: 'access', label: access, items: viewRows(RAIL_ACCESS) },
+    { key: 'abilities', label: t('railAbilities'), items: viewRows(RAIL_ABILITIES) },
+    { key: 'runtime', label: runtime, items: viewRows(['model', 'workspace']) },
   ];
 }
 
 /**
- * The rail rows as the page's top tabs: Overview, Model, Capabilities (the
- * grants of what the agent can do), Access (what it can reach), Workspace,
- * Triggers. A tab with several views shows them as pills.
+ * Access is what the agent may reach, in the words a person's access uses:
+ * the other agents first (what it may change about them, which it may call),
+ * then what it works through, and the raw Kortix API rules last. Abilities
+ * are what it knows how to do. The URLs keep their tabs (`agent-tabs.ts`);
+ * only the rail groups.
  */
-function useTabGroups(items: AgentRailItem[]): AgentTabGroup[] {
-  const t = useI18nTranslations('agentEditor.tabs');
-  const pick = (keys: readonly string[]) => keys.flatMap((key) => items.filter((item) => item.key === key));
-  const one = (key: string) => ({ key, label: items.find((item) => item.key === key)?.label ?? key, items: pick([key]) });
-  return [
-    one('overview'),
-    one('model'),
-    { key: 'capabilities', label: t('tabCapabilities'), items: pick(['tools', 'skills', 'subagents', 'commands', 'extensions']) },
-    { key: 'access', label: t('tabAccess'), items: pick(['connectors', 'secrets', 'apps', 'actions', 'drives']) },
-    one('workspace'),
-    one('triggers'),
-  ];
-}
+const RAIL_ACCESS = ['agents', 'connectors', 'channels', 'secrets', 'apps', 'drives', 'actions'] as const satisfies readonly AgentConfigSectionKey[];
+const RAIL_ABILITIES = ['skills', 'commands', 'extensions', 'tools'] as const satisfies readonly AgentConfigSectionKey[];
 
-/** The tabs over the one scroller. */
-function TabLayout({ tabs, children }: { tabs: ReactNode; children: ReactNode }) {
+/** The rail beside the one scroller. */
+function RailLayout({ rail, children }: { rail: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {tabs}
+    <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+      {rail}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
     </div>
   );
@@ -530,12 +572,16 @@ function TabLayout({ tabs, children }: { tabs: ReactNode; children: ReactNode })
 // ─── Header actions ──────────────────────────────────────────────────────────
 
 /**
- * Share, Start session, and the ⋯ menu. Share renders for everyone and gates
+ * Share, Call, Start session, and the ⋯ menu. Share renders for everyone and gates
  * itself on `project.members.manage`. The ⋯ menu needs `project.agent.write`.
+ * Call (behind the project's `voice_call` flag) starts a session on this agent
+ * with its call open, so it is offered only where Start session is.
  * Start session boots a session
  * on THIS agent through the sidebar's New session hook. A subagent is called
  * by other agents, never picked for a session, so its button is disabled with
  * the reason. Below `sm` Start session is an icon button.
+ * Every control is the header row's 33px and `secondary`, as on every admin
+ * page header: text buttons take no size, icon buttons `size="icon"`.
  */
 function AgentActions({
   projectId,
@@ -543,6 +589,7 @@ function AgentActions({
   config,
   canWrite,
   share,
+  compact = false,
 }: {
   projectId: string;
   agent: Agent;
@@ -550,26 +597,21 @@ function AgentActions({
   canWrite: boolean;
   /** The Share dialog, owned by the page so the Overview can open it too. */
   share: ShareState;
+  /** The agent rail (`agent_rail`): its sidebar's New session starts a session, so Call and Start session are left out. */
+  compact?: boolean;
 }) {
   const t = useI18nTranslations('agentEditor.tabs');
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const startSession = useNewProjectSession(projectId);
   const configure = useConfigureThread(projectId);
   const makeDefault = useDefaultAgent(projectId);
-  const [confirm, setConfirm] = useState<'edit' | 'delete' | null>(null);
-  const isDefault = (config.default_agent ?? config.open_code_default_agent) === agent.name;
-  const mode = agent.mode?.toLowerCase();
-  const startBlocked =
-    agent.enabled === false
-      ? t('startDisabled')
-      : mode === 'subagent'
-        ? t('startSubagentBlocked')
-        : null;
+  const isDefault = config.default_agent === agent.name;
+  const startBlocked = agent.enabled === false ? t('startDisabled') : null;
   const startLabel = tI18nComplete.raw('textb1c52ee3677d');
   const start = (
     <>
       <Button
-        size="sm"
+        variant="secondary"
         disabled={startBlocked !== null}
         onClick={() => startSession({ create: { agent_name: agent.name } })}
         className="hidden sm:inline-flex"
@@ -578,7 +620,8 @@ function AgentActions({
         {startLabel}
       </Button>
       <Button
-        size="icon-base"
+        variant="secondary"
+        size="icon"
         aria-label={startLabel}
         disabled={startBlocked !== null}
         onClick={() => startSession({ create: { agent_name: agent.name } })}
@@ -591,9 +634,10 @@ function AgentActions({
 
   return (
     <>
-      <AgentPinButton projectId={projectId} agent={agent.name} />
       <AgentShareControl projectId={projectId} agentName={agent.name} open={share.open} onOpenChange={share.setOpen} />
-      {startBlocked ? (
+      {/* A call starts its own session on this agent, so it is offered where Start session is. */}
+      {startBlocked || compact ? null : <AgentCallButton projectId={projectId} agentName={agent.name} />}
+      {compact ? null : startBlocked ? (
         <Hint label={startBlocked}>
           <span className="inline-flex">{start}</span>
         </Hint>
@@ -603,7 +647,7 @@ function AgentActions({
       {canWrite ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-base" aria-label={tI18nComplete.raw('textf8d46c2570e7')}>
+            <Button variant="secondary" size="icon" aria-label={tI18nComplete.raw('textf8d46c2570e7')}>
               <DotsThreeIcon className="size-4" />
             </Button>
           </DropdownMenuTrigger>
@@ -615,95 +659,30 @@ function AgentActions({
               <StarIcon className="size-4" />
               {isDefault ? tI18nComplete.raw('texte8cb80e5c5cb') : tI18nComplete.raw('texte8f43f910a4e')}
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={configure.pending} onSelect={() => setConfirm('edit')}>
-              <AgentMark slug={MY_KORTIX_AGENT_NAME} />
+            {/* Both open the composer with the request to My Kortix, which proposes the change as a change request. */}
+            <DropdownMenuItem
+              disabled={configure.pending}
+              onSelect={() => configure.compose(editConfigPrompt('agent', agent.name, agent.path))}
+            >
+              {/* A 16px tile, the menu's icon slot (Star, Trash): the labels share one edge. The row names the agent, so no hint. */}
+              <AgentMark slug={MY_KORTIX_AGENT_NAME} tile={16} hint={false} />
               {t('askToEditAgent')}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" disabled={configure.pending} onSelect={() => setConfirm('delete')}>
+            <DropdownMenuItem
+              variant="destructive"
+              disabled={configure.pending}
+              onSelect={() => configure.compose(t('deletePrompt', { name: agent.name, path: agent.path }))}
+            >
               <TrashIcon className="size-4" />
-              {t('deleteAgent', { name: agentDisplayName(agent.name) })}
+              {t('deleteAgent', { name: agentDisplayName(agent.name, agent.title) })}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
 
-      {/* Both open a new chat with My Kortix, which proposes the change as a
-          change request. A new chat is a bigger step than a menu row, so ask. */}
-      <ConfirmDialog
-        open={confirm !== null}
-        onOpenChange={(open) => (open ? undefined : setConfirm(null))}
-        title={confirm === 'delete' ? t('deleteTitle', { name: agentDisplayName(agent.name) }) : tI18nComplete.raw('text24ba36a8ec86')}
-        description={
-          confirm === 'delete'
-            ? t('deleteBody')
-            : tI18nComplete('text13324ae62b23', { value0: agent.name })
-        }
-        confirmLabel={tI18nComplete.raw('text0bce1a892dec')}
-        cancelLabel={tI18nComplete.raw('text19766ed6ccb2')}
-        confirmVariant={confirm === 'delete' ? 'destructive' : 'default'}
-        onConfirm={() => {
-          const kind = confirm;
-          setConfirm(null);
-          configure.start(
-            kind === 'delete'
-              ? t('deletePrompt', { name: agent.name, path: agent.path })
-              : editConfigPrompt('agent', agent.name, agent.path),
-          );
-        }}
-      />
+      {configure.composer}
     </>
-  );
-}
-
-/**
- * The one column every Access and Runtime view sits in, embedded resource
- * screen or settings form alike: the same width, the same top offset.
- * Triggers is not a view: it keeps the full width its list
- * and detail split needs.
- */
-/** A view beside the Capabilities or Access rail, centered in the space right of the rail. */
-const RAIL_COLUMN = 'mx-auto max-w-3xl';
-/** A one-view tab (Workspace, Model): centered, the Overview's column. */
-const CENTER_COLUMN = 'mx-auto max-w-3xl';
-
-/** Frames a full resource screen in agent scope, with `lead` atop its scroller. */
-function Embedded({
-  agentName,
-  lead,
-  column,
-  children,
-}: {
-  agentName: string;
-  lead?: ReactNode;
-  /** The view column (`RAIL_COLUMN`); omitted for Triggers. */
-  column?: string;
-  children: ReactNode;
-}) {
-  return (
-    // A view in a column sits beside the rail, which names no view: the screen shows its own title.
-    <CapabilityShellEmbedProvider value={{ agentName, lead, className: column, titled: column !== undefined }}>
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>
-    </CapabilityShellEmbedProvider>
-  );
-}
-
-/** Runtime > Model's one way out to the project-wide model screens. */
-function ProjectModelsLink({ projectId }: { projectId: string }) {
-  const t = useI18nTranslations('agentEditor.tabs');
-  return (
-    <p className="text-muted-foreground text-sm text-pretty">
-      {t.rich('projectModelsLink', {
-        link: (chunks) => (
-          <Link
-            href={adminPath(projectId, 'models')}
-            className="text-foreground decoration-border hover:decoration-foreground underline underline-offset-4 transition-colors"
-          >
-            {chunks}
-          </Link>
-        ),
-      })}
-    </p>
   );
 }
 
@@ -715,24 +694,34 @@ function EditableAgentPage({
   config,
   initial,
   renderApps,
+  access,
+  suggestion,
 }: {
   projectId: string;
   agent: Agent;
   config: ProjectConfigSummary;
   initial: AgentConfigBlock;
   renderApps?: RenderAgentApps;
+  /** With `path_access` on: the person's level on the agent's file and what it saves (A7.2). */
+  access?: AgentConfigAccess;
+  /** With `path_access` on: the person's own open suggestion; `initial` is its copy (A7.7). */
+  suggestion?: AgentConfigSuggestion;
 }) {
   const tCapabilities = useI18nTranslations('agentCapabilities');
+  const tTabs = useI18nTranslations('agentEditor.tabs');
+  const heldToast = useHeldWriteToast();
+  const queryClient = useQueryClient();
+  const connectorWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE).allowed === true;
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const locale = useLocale();
   const editor = useAgentDraft(initial);
   const options = useAgentEditorOptions(projectId);
-  const capabilities = useProjectCapabilities(projectId);
   const update = useUpdateAgentConfig(projectId, agent.name);
   const configure = useConfigureThread(projectId);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const pathname = useUiPathname();
   const drivesOn = useFeatureFlag(projectId, 'drives').enabled;
+  const programAgentsOn = useFeatureFlag(projectId, 'program_agents').enabled;
   const views = useMemo<AgentConfigSectionKey[]>(
     () => AGENT_CONFIG_SECTIONS.map((s) => s.key).filter((k) => drivesOn || k !== 'drives'),
     [drivesOn],
@@ -748,67 +737,111 @@ function EditableAgentPage({
     label: skill.name,
     description: skill.description ?? undefined,
   }));
-  const policySetOptions = useMemo(
-    () => connectorPolicySetOptions(config.manifest_raw),
-    [config.manifest_raw],
-  );
-  const policySetControl = useAgentPolicySetControls(projectId, editor, policySetOptions);
   const surface = { kind: 'agent', agentName: agent.name } as const;
-  const defaultAgent = config.default_agent ?? config.open_code_default_agent;
-  const name = agentDisplayName(agent.name);
+  const defaultAgent = config.default_agent;
+  const name = agentDisplayName(agent.name, agent.title);
   const sourcePath = editor.draft.file ?? configEntitySourcePath(agent.path);
 
   const { draft, set } = editor;
-  const connectorsGrant = useAgentGrant(draft.connectors, (v) => {
-    set('connectors', v);
-    // `connectors_required` is no longer enforced: keep it inside the grant.
-    const kept = pruneRequiredConnectors(draft.connectors_required, v);
-    if (kept !== draft.connectors_required) set('connectors_required', kept);
-  });
   const secretsGrant = useAgentGrant(draft.secrets, (v) => set('secrets', v));
   const appsGrant = useAgentGrant(draft.apps, (v) => set('apps', v));
+  const builtInRow = useBuiltInConnectorRows(draft.kortix_permissions ?? draft.kortix_cli, (v) => set('kortix_permissions', v));
+  const tAccess = useI18nTranslations('agentAccess');
 
   const facts = useOverviewFacts(projectId, agent.name, config, draft);
-  const headerFacts = useHeaderFacts(projectId, agent, config, draft, true);
   const spacesOn = useSpacesEnabled(projectId);
 
+  // The Connectors view saves at once; a change that also edits kortix.yaml
+  // (a connector removed) becomes this draft's baseline.
+  const onConnectionsSaved = useCallback(async () => {
+    const fresh = await getAgentConfig(projectId, agent.name).catch(() => null);
+    // A7.7: a held access change opened the person's suggestion. With nothing unsaved,
+    // the page reads it, and edits the suggestion from then on.
+    if (fresh && fresh.suggestion?.cr_id !== suggestion?.cr_id && !editor.isDirty) {
+      queryClient.setQueryData(agentConfigQueryKey(projectId, agent.name), fresh);
+      return;
+    }
+    if (fresh?.block) editor.rebase(fresh.block);
+  }, [projectId, agent.name, editor, suggestion?.cr_id, queryClient]);
+  // The Kortix view's rules: their draft saves with this page's Save bar too.
+  const [rulesDraft, setRulesDraft] = useState<RulesDraftHost | null>(null);
+  // The view whose Kortix rules the draft holds: the Agents view or the Kortix API view.
+  const [rulesDraftView, setRulesDraftView] = useState<'actions' | 'agents'>('actions');
+  // Stable: the rules editor reports its draft from an effect that depends on this callback.
+  const onActionsDraft = useCallback((host: RulesDraftHost | null) => {
+    setRulesDraft(host);
+    setRulesDraftView('actions');
+  }, []);
+  const onAgentsDraft = useCallback((host: RulesDraftHost | null) => {
+    setRulesDraft(host);
+    setRulesDraftView('agents');
+  }, []);
+  const [rulesSaving, setRulesSaving] = useState(false);
+  const dirty = editor.isDirty || rulesDraft !== null;
+  const pending = update.isPending || rulesSaving;
+
+  const changedKeys = useMemo(() => changedAgentKeys(editor.baseline, editor.draft), [editor.baseline, editor.draft]);
+  const saveMode = agentSaveMode(access, changedKeys, rulesDraft !== null, suggestion !== undefined);
+
+  // Each part reports its own outcome, so a save whose block saved and whose rules
+  // were held says both (A7.7): "saved" for what applied, "suggestion" for what waits.
   const onSave = useCallback(async (): Promise<boolean> => {
-    if (!editor.isDirty || update.isPending) return !editor.isDirty;
-    try {
-      const response = await update.mutateAsync(editor.draft);
-      editor.commit(response.block ?? editor.draft);
-      successToast(tI18nComplete('text6b0bbffdbd6e', { value0: name }));
-      return true;
-    } catch (e) {
-      errorToast((e as Error)?.message ?? tI18nComplete.raw('text166442c65e8e'));
+    if (!dirty || pending) return !dirty;
+    const outcome = await saveAgentParts({
+      block: editor.isDirty
+        ? async () => {
+            const response = await update.mutateAsync(editor.draft);
+            editor.commit(response.block ?? editor.draft);
+          }
+        : null,
+      rules: rulesDraft
+        ? async () => {
+            setRulesSaving(true);
+            try {
+              await rulesDraft.save();
+            } finally {
+              setRulesSaving(false);
+            }
+          }
+        : null,
+    });
+    if (outcome.blockHeld) {
+      // Held for a person (202): the suggestion holds the draft. Read the agent again: the
+      // page then edits the person's suggestion (A7.7), so the next edit builds on it.
+      editor.commit(editor.draft);
+      heldToast.announce(outcome.blockHeld);
+      void queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, agent.name) });
+    }
+    if (outcome.saved) successToast(tI18nComplete('text6b0bbffdbd6e', { value0: name }));
+    if (outcome.error) {
+      errorToast((outcome.error as Error)?.message ?? tI18nComplete.raw('text166442c65e8e'));
       return false;
     }
-  }, [editor, update, name, tI18nComplete]);
+    return true;
+  }, [dirty, pending, editor, update, rulesDraft, name, tI18nComplete, heldToast, queryClient, projectId, agent.name]);
   const saveNow = useCallback(() => void onSave(), [onSave]);
 
   // Tab links change only the query on this path: the draft survives them, so
   // the guard lets them through.
-  const leaveGuard = useUnsavedChangesGuard(editor.isDirty, pathname);
-  useSaveShortcut(editor.isDirty, saveNow);
+  const leaveGuard = useUnsavedChangesGuard(dirty, pathname);
+  useSaveShortcut(dirty, saveNow);
 
-  const grantLabel = useGrantLabel();
-  // A tool's aliases go off with it (`agent` takes `task`): the tab counts tools, not names.
-  const toolAliases = new Set((capabilities.data?.tools ?? []).flatMap((tool) => tool.aliases));
-  const countOf = (view: AgentConfigSectionKey) => {
-    if (view === 'drives') return null;
-    const value = grantOf(draft, view);
-    const excluded = grantExcluded(value);
-    return view === 'tools' && excluded.length > 0
-      ? grantLabel({ exclude: excluded.filter((id) => !toolAliases.has(id)) })
-      : grantLabel(value);
-  };
-  const railItems = useRailItems(pathname, views, facts, countOf, {
-    model: modelName(editor.oc.model),
-    workspace: draft.sandbox,
-  });
-  const tabGroups = useTabGroups(railItems);
-  const dirtyItems = useMemo(() => changedItems(editor.draft, editor.baseline), [editor.draft, editor.baseline]);
-  const changed = new Intl.ListFormat(locale, { type: 'conjunction' }).format(
+  const canManageMembers = useCanManageMembers(projectId);
+  // The agent rail (`agent_rail`): the workspace sidebar lists this page's rows on desktop.
+  const agentRailOn = useFeatureFlag(projectId, 'agent_rail').enabled;
+  const railGroups = useRailGroups(
+    pathname,
+    views,
+    facts,
+    canManageMembers ? () => share.setOpen(true) : undefined,
+    programAgentsOn && typeof editor.draft.run === 'string',
+  );
+  const railItems = railGroups.flatMap((group) => group.items);
+  const dirtyItems = useMemo(() => {
+    const items = changedItems(editor.draft, editor.baseline);
+    return rulesDraft && !items.includes(rulesDraftView) ? [...items, rulesDraftView] : items;
+  }, [editor.draft, editor.baseline, rulesDraft, rulesDraftView]);
+  const changed = getConjunctionListFormat(locale).format(
     dirtyItems.map((key) => railItems.find((item) => item.key === key)?.label ?? key),
   );
 
@@ -821,11 +854,7 @@ function EditableAgentPage({
       registryOptions={registryOptions}
       apps={null}
       drives={
-        <AgentDrivesSection
-          projectId={projectId}
-          agentName={agent.name}
-          repositoryAccess={draft.repository_access !== false}
-        />
+        <AgentDrivesSection projectId={projectId} agentName={agent.name} />
       }
       sectionStyle="tab"
     />
@@ -834,6 +863,22 @@ function EditableAgentPage({
   const body = (() => {
     const view = location.view;
     switch (location.tab) {
+      case 'basics':
+        return (
+          <AgentTabBody>
+            <AgentOverview
+              part="basics"
+              projectId={projectId}
+              agent={agent}
+              config={config}
+              block={draft}
+              prompt={editor.oc.prompt ?? ''}
+              editor={editor}
+              sourcePath={sourcePath}
+              showSpace={spacesOn}
+            />
+          </AgentTabBody>
+        );
       case 'overview':
         return (
           <AgentTabBody>
@@ -845,7 +890,7 @@ function EditableAgentPage({
               editor={editor}
               sourcePath={sourcePath}
               showSpace={spacesOn}
-              onAskMyKortix={() => configure.start(editConfigPrompt('agent', agent.name, agent.path))}
+              onAskMyKortix={() => configure.compose(editConfigPrompt('agent', agent.name, agent.path))}
               focusInstructions={location.open === 'instructions'}
             />
           </AgentTabBody>
@@ -884,23 +929,46 @@ function EditableAgentPage({
             </Embedded>
           );
         }
-        if (view === 'connectors')
+        if (view === 'channels')
           return (
-            <Embedded agentName={agent.name} column={RAIL_COLUMN}>
-              <ConnectorsPage
-                projectId={projectId}
-                surface={surface}
-                grant={connectorsGrant}
-                rowControl={policySetControl}
-                agentPanel={
-                  <>
-                    <AgentPolicySetsPanel projectId={projectId} editor={editor} catalog={policySetOptions} unlistedOnly />
-                    <RequiredConnectorsNote names={draft.connectors_required} />
-                  </>
-                }
-              />
-            </Embedded>
+            <AgentTabBody className={RAIL_COLUMN}>
+              <AgentChannels projectId={projectId} agentName={agent.name} agentLabel={name} />
+            </AgentTabBody>
           );
+        if (view === 'actions' || view === 'agents')
+          return (
+            <AgentTabBody className={`${RAIL_COLUMN} space-y-5`}>
+              <AgentKortixView
+                key={view}
+                projectId={projectId}
+                agentName={agent.name}
+                agentLabel={name}
+                kortixPermissions={draft.kortix_permissions ?? draft.kortix_cli}
+                onKortixChange={(on) => set('kortix_permissions', on ? 'all' : 'none')}
+                canManageRole={canManageMembers}
+                canEditRules
+                part={view === 'agents' ? 'agents' : 'operations'}
+                onDraft={view === 'agents' ? onAgentsDraft : onActionsDraft}
+              />
+            </AgentTabBody>
+          );
+        if (view === 'connectors') {
+          return (
+            <AgentTabBody className={`${RAIL_COLUMN} space-y-5`}>
+              <AgentConnections
+                projectId={projectId}
+                agentName={agent.name}
+                agentLabel={name}
+                kortixHref={sectionLocationHref(pathname, 'actions')}
+                onSaved={onConnectionsSaved}
+                block={draft}
+                // A7.2: with `path_access` on, a person who reads the agent's file changes its accounts (a
+                // suggestion below manage); the access routes still ask `project.connector.write`.
+                canEdit={access ? connectorWrite : undefined}
+              />
+            </AgentTabBody>
+          );
+        }
         if (view === 'secrets')
           return (
             <Embedded agentName={agent.name} column={RAIL_COLUMN}>
@@ -916,7 +984,7 @@ function EditableAgentPage({
         if (view === 'drives')
           return (
             <Embedded agentName={agent.name} column={RAIL_COLUMN}>
-              <AgentDrivesSection projectId={projectId} agentName={agent.name} repositoryAccess={draft.repository_access !== false} />
+              <AgentDrivesSection projectId={projectId} agentName={agent.name} />
             </Embedded>
           );
         // Model is this agent's model only. The project-wide gateway screens
@@ -924,7 +992,21 @@ function EditableAgentPage({
         if (view === 'model')
           return (
             <AgentTabBody>
-              <AgentModelView oc={editor.oc} setOc={editor.setOc} footer={<ProjectModelsLink projectId={projectId} />} />
+              <AgentModelView
+                oc={editor.oc}
+                setOc={editor.setOc}
+                footer={<ProjectModelsLink projectId={projectId} />}
+                program={
+                  programAgentsOn && typeof editor.draft.run === 'string'
+                    ? {
+                        command: editor.draft.run,
+                        onChange: (next) => editor.set('run', next),
+                        timeout: editor.draft.timeout,
+                        onTimeoutChange: (next) => editor.set('timeout', next),
+                      }
+                    : undefined
+                }
+              />
             </AgentTabBody>
           );
         return (
@@ -947,12 +1029,24 @@ function EditableAgentPage({
     // they ask the same question as a link click.
     <LeaveGuardProvider value={leaveGuard.confirmLeave}>
       <div className="relative flex h-full min-h-0 flex-1 flex-col">
-        <AgentIdentityHeader
+        <AgentBreadcrumbHeader
+          bare={agentRailOn}
+          listHref={capabilityTabHref(projectId, 'agent')}
           slug={agent.name}
           title={name}
-          facts={headerFacts}
+          badges={
+            <>
+              <HeaderBadges agent={agent} config={config} block={draft} />
+              {suggestion ? (
+                <Badge variant="muted" data-testid="agent-suggestion-open">
+                  {tTabs('suggestionOpen', { number: suggestion.number })}
+                </Badge>
+              ) : null}
+            </>
+          }
           actions={
             <AgentActions
+              compact={agentRailOn}
               projectId={projectId}
               agent={agent}
               config={config}
@@ -961,17 +1055,24 @@ function EditableAgentPage({
             />
           }
         />
-        <TabLayout tabs={<AgentTabBar groups={tabGroups} active={railKeyOf(location)} dirty={dirtyItems} />}>
-          <AgentSectionRail group={railGroupOf(tabGroups, railKeyOf(location))} active={railKeyOf(location)} dirty={dirtyItems}>
-            {body}
-          </AgentSectionRail>
-        </TabLayout>
+        <RailLayout rail={<AgentRail groups={railGroups} active={railKeyOf(location)} dirty={dirtyItems} desktop={!agentRailOn} />}>
+          {access && access.level !== 'manage' && location.tab === 'access' ? (
+            // A7.2: below manage (write or read), every Access change waits for a person with manage on the agent.
+            <div className="w-full px-4 pt-4 md:px-8">
+              <p className={`${RAIL_COLUMN} text-muted-foreground text-xs`} data-testid="agent-access-suggest-note">
+                {tTabs('accessSuggestNote')}
+              </p>
+            </div>
+          ) : null}
+          {body}
+        </RailLayout>
         <SaveBar
-          dirty={editor.isDirty}
-          pending={update.isPending}
+          dirty={dirty}
+          pending={pending}
           changed={changed}
           onDiscard={() => setConfirmDiscard(true)}
           onSave={saveNow}
+          suggest={saveMode === 'suggest'}
         />
         <ConfirmDialog
           open={confirmDiscard}
@@ -984,18 +1085,20 @@ function EditableAgentPage({
           onConfirm={() => {
             setConfirmDiscard(false);
             editor.discard();
+            rulesDraft?.discard();
           }}
         />
         <LeaveDialog
           open={leaveGuard.asking}
           changed={changed}
-          pending={update.isPending}
+          pending={pending}
           onStay={leaveGuard.stay}
           onLeave={leaveGuard.leave}
           onSaveAndLeave={async () => {
             if (await onSave()) leaveGuard.leave();
           }}
         />
+        {configure.composer}
       </div>
     </LeaveGuardProvider>
   );
@@ -1004,7 +1107,7 @@ function EditableAgentPage({
 // ─── Read-only body ──────────────────────────────────────────────────────────
 
 /** A reader's tabs and views: what can be shown without the editor. */
-const READ_ONLY_VIEWS: readonly AgentConfigSectionKey[] = ['actions', 'model'];
+const READ_ONLY_VIEWS: readonly AgentConfigSectionKey[] = ['agents', 'actions', 'model'];
 
 function ReadOnlyAgentPage({
   projectId,
@@ -1034,30 +1137,43 @@ function ReadOnlyAgentPage({
   });
   const prompt = block.behavior?.prompt ?? (fileQuery.data ? stripFrontmatter(fileQuery.data.content) : null);
   const views = useMemo(() => {
-    const own = ACCESS_VIEWS.filter((v) => v === 'skills' || v === 'connectors' || v === 'secrets' || v === 'apps' || v === 'actions');
+    const own = ACCESS_VIEWS.filter((v) => v === 'agents' || v === 'skills' || v === 'connectors' || v === 'secrets' || v === 'apps' || v === 'actions');
     return [...own, 'model'] as AgentConfigSectionKey[];
   }, []);
   const location = useAgentLocation(AGENT_TABS, READ_ONLY_VIEWS);
   const share = useShareDialog(location.open === 'share');
   const facts = useOverviewFacts(projectId, agent.name, config, block);
-  const headerFacts = useHeaderFacts(projectId, agent, config, block, false);
   const spacesOn = useSpacesEnabled(projectId);
-  const railItems = useRailItems(pathname, READ_ONLY_VIEWS, facts, undefined, {
-    model: modelName(block.behavior?.model),
-    workspace: block.sandbox,
-  });
-  const tabGroups = useTabGroups(railItems);
-  const name = agentDisplayName(agent.name);
+  const canManageMembers = useCanManageMembers(projectId);
+  const agentRailOn = useFeatureFlag(projectId, 'agent_rail').enabled;
+  const railGroups = useRailGroups(pathname, READ_ONLY_VIEWS, facts, canManageMembers ? () => share.setOpen(true) : undefined);
+  const name = agentDisplayName(agent.name, agent.title);
   // A reader has a page for Kortix permissions and Model only. Every other
   // Access row shows its grant by name on the Overview and links nowhere.
   const banner = (
-    <InfoBanner tone="neutral" icon={LockSimpleIcon} title={t('readOnlyTitle')}>
+    <BannerAlert variant="default" ><BannerAlertMedia><LockSimpleIcon /></BannerAlertMedia><BannerAlertTitle>{t('readOnlyTitle')}</BannerAlertTitle><BannerAlertDescription>
       {t.rich('readOnlyBody', { code: (chunks) => <span className="font-mono">{chunks}</span> })}
-    </InfoBanner>
+    </BannerAlertDescription></BannerAlert>
   );
 
   const body = (() => {
     switch (location.tab) {
+      case 'basics':
+        return (
+          <AgentTabBody className="space-y-6">
+            {banner}
+            <AgentOverview
+              part="basics"
+              projectId={projectId}
+              agent={agent}
+              config={config}
+              block={block}
+              prompt={prompt}
+              sourcePath={sourcePath}
+              showSpace={spacesOn}
+            />
+          </AgentTabBody>
+        );
       case 'overview':
         return (
           <AgentTabBody className="space-y-6">
@@ -1085,13 +1201,21 @@ function ReadOnlyAgentPage({
                 </div>
               ) : (
                 <div className="space-y-8">
-                  {/* The manifest allowlist, read-only for a reader. */}
-                  <AgentScope projectId={projectId} agentName={agent.name} scope={agent.scope} />
-                  <AgentAuthorityCard
-                    projectId={projectId}
-                    agentName={agent.name}
-                    grant={block.kortix_permissions ?? block.kortix_cli}
-                  />
+                  {location.view === 'actions' || location.view === 'agents' ? (
+                    <AgentKortixView
+                      key={location.view}
+                      part={location.view === 'agents' ? 'agents' : 'operations'}
+                      projectId={projectId}
+                      agentName={agent.name}
+                      agentLabel={agentDisplayName(agent.name, agent.title)}
+                      kortixPermissions={block.kortix_permissions ?? block.kortix_cli}
+                      canManageRole={false}
+                      canEditRules={false}
+                    />
+                  ) : (
+                    /* The manifest allowlist, read-only for a reader. */
+                    <AgentScope projectId={projectId} agentName={agent.name} scope={agent.scope} />
+                  )}
                 </div>
               )}
             </EditorSectionStyleProvider>
@@ -1104,7 +1228,7 @@ function ReadOnlyAgentPage({
             <TriggersPage
               projectId={projectId}
               surface={{ kind: 'agent', agentName: agent.name }}
-              defaultAgent={config.default_agent ?? config.open_code_default_agent}
+              defaultAgent={config.default_agent}
             />
           </Embedded>
         );
@@ -1113,12 +1237,15 @@ function ReadOnlyAgentPage({
 
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col">
-      <AgentIdentityHeader
+      <AgentBreadcrumbHeader
+        bare={agentRailOn}
+        listHref={capabilityTabHref(projectId, 'agent')}
         slug={agent.name}
         title={name}
-        facts={headerFacts}
+        badges={<HeaderBadges agent={agent} config={config} block={block} />}
         actions={
           <AgentActions
+            compact={agentRailOn}
             projectId={projectId}
             agent={agent}
             config={config}
@@ -1127,42 +1254,10 @@ function ReadOnlyAgentPage({
           />
         }
       />
-      <TabLayout tabs={<AgentTabBar groups={tabGroups} active={railKeyOf(location)} />}>
-        <AgentSectionRail group={railGroupOf(tabGroups, railKeyOf(location))} active={railKeyOf(location)}>
-          {body}
-        </AgentSectionRail>
-      </TabLayout>
+      <RailLayout rail={<AgentRail groups={railGroups} active={railKeyOf(location)} desktop={!agentRailOn} />}>
+        {body}
+      </RailLayout>
     </div>
   );
 }
 
-/** A markdown file's body without its frontmatter. */
-function stripFrontmatter(content: string): string {
-  return content.replace(/^---\n[\s\S]*?\n---\n?/, '');
-}
-
-/** Whether a Kortix permissions grant lets the agent open project Apps. */
-function grantsAppRead(grant: AgentGrantSetV2 | null | undefined): boolean {
-  return grant === 'all' || (Array.isArray(grant) && grant.includes('project.app.read'));
-}
-
-/** The Model row's value: the model id after its provider (`kortix/kimi-k2` → `kimi-k2`). */
-function modelName(model: string | undefined): string | undefined {
-  return model ? model.slice(model.lastIndexOf('/') + 1) : undefined;
-}
-
-/**
- * `connectors_required` (kortix.yaml), when the block sets it: read-only,
- * because sessions no longer wait for these connectors.
- */
-function RequiredConnectorsNote({ names }: { names: readonly string[] | undefined }) {
-  const t = useI18nTranslations('agentEditor.tabs');
-  if (!names || names.length === 0) return null;
-  return (
-    <section className="space-y-1">
-      <h2 className="text-sm font-medium">{t('requiredConnectors')}</h2>
-      <p className="text-foreground font-mono text-sm">{names.join(', ')}</p>
-      <p className="text-muted-foreground text-xs text-pretty">{t('requiredConnectorsHelp')}</p>
-    </section>
-  );
-}

@@ -225,6 +225,15 @@ describe('fromV1 / toV1 round trip', () => {
     });
   }
 
+  test('a content_filter error a daemon exported (no v1 residual) is a ContentFilterError in v1', () => {
+    const log = json(fromV1(mainFixture()));
+    const failed = message(log, 'msg_r04');
+    failed.error = { code: 'content_filter', message: 'The model provider stopped this reply.' };
+    delete failed.ext;
+    const row = toV1(log).rows.find((r) => r.info.id === 'msg_r04')!;
+    expect(row.info).toMatchObject({ error: { name: 'ContentFilterError', code: 'content_filter', data: { message: 'The model provider stopped this reply.' } } });
+  });
+
   test('row order does not change the result', () => {
     const x = mainFixture();
     const shuffled = { ...x, rows: [...x.rows].reverse() };
@@ -283,6 +292,19 @@ describe('fromV1 mapping', () => {
     for (const m of messages(log)) expect(m.producer.harness).toBe('kortix-v1-import');
     expect(log.harness.current).toBe('opencode');
     expect(log.selection).toEqual({ agent: 'build', model: { provider: 'prov', model: 'model-a' } });
+  });
+
+  test('a context reset (mode record) keeps its mode, size and entries through fromV1 and back through toV1', () => {
+    const rows = [
+      user(ROOT, 'msg_1', T0, (m) => [text(ROOT, m, 'prt_1', 'hi')]),
+      user(ROOT, 'msg_2', T0 + 1_000, (m) => [{ ...base(ROOT, m, `${m}-p0`), type: 'compaction', auto: true, mode: 'record', tokens_before: 182_340, entries: 412 }]),
+      assistant(ROOT, 'msg_3', T0 + 1_001, 'msg_2', (m) => [text(ROOT, m, `${m}-p0`, 'You are continuing this conversation in a fresh context.')], { summary: true, mode: 'compaction', agent: 'compaction' }),
+    ];
+    const log = fromV1({ session_id: 's', root_id: ROOT, rows });
+    const block = log.threads[0]!.messages.flatMap((m) => m.blocks).find((b) => b.type === 'compaction');
+    expect(block).toMatchObject({ type: 'compaction', trigger: 'auto', mode: 'record', tokens_before: 182_340, entries: 412 });
+    const part = toV1(log).rows.flatMap((row) => row.parts as Array<Record<string, unknown>>).find((p) => p.type === 'compaction');
+    expect(part).toMatchObject({ type: 'compaction', auto: true, mode: 'record', tokens_before: 182_340, entries: 412 });
   });
 
   test('a clean session is converted, with zero counts', () => {

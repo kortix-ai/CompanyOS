@@ -9,6 +9,8 @@
  *   dcr   401 → RFC 9728 protected-resource metadata → the authorization
  *         server lists `registration_endpoint` (RFC 7591)
  *   cimd  the authorization server sets `client_id_metadata_document_supported`
+ * The URLs `src/connectors/mcp-urls.json` fills in for registry records that
+ * list none are probed too.
  * Everything else (an own OAuth app, an API key, a 403 edge wall, dead) is left
  * out. `*.googleapis.com` answers initialize openly but needs a Google Cloud
  * project for every tool call, so it is left out too. No OAuth client is
@@ -22,6 +24,9 @@
  *
  *   bun apps/api/scripts/probe-one-click-mcp.ts   (~2 min, 32 parallel probes)
  */
+import { isExcludedCatalogUrl } from "../src/connectors/catalog-exclusions";
+import { issuerSharesResourceSite } from "../src/connectors/oauth2-issuer-site";
+
 const output = new URL("../src/connectors/one-click-mcp.json", import.meta.url)
   .pathname;
 const toolsOutput = new URL("../src/connectors/mcp-tools.json", import.meta.url)
@@ -181,6 +186,32 @@ async function classify(url: string) {
   return { verdict: "unknown", detail: `HTTP ${r.status}` };
 }
 
+/**
+ * Kortix signs in with its CIMD document only when the issuer owns the
+ * consent page (its own host) and the token and revocation endpoints (its
+ * host or a subdomain). The same rule as `clientMetadataDocumentEndpoints`
+ * in `src/connectors/oauth2-client-metadata.ts`; this script imports no API
+ * module, because those load the API config.
+ */
+function cimdEndpointsOwnedByIssuer(m: Record<string, any>): boolean {
+  const host = (value: unknown) => {
+    try {
+      // Runtime discovery drops non-https endpoints.
+      if (typeof value !== "string") return null;
+      const url = new URL(value);
+      return url.protocol === "https:" ? url.hostname : null;
+    } catch {
+      return null;
+    }
+  };
+  const issuer = host(m.issuer);
+  if (!issuer || host(m.authorization_endpoint) !== issuer) return false;
+  return [m.token_endpoint, ...(m.revocation_endpoint ? [m.revocation_endpoint] : [])].every((url) => {
+    const h = host(url);
+    return !!h && (h === issuer || h.endsWith(`.${issuer}`));
+  });
+}
+
 async function probe(url: string) {
   const base = await classify(url);
   if (base.verdict !== "oauth_pending") return base;
@@ -214,7 +245,12 @@ async function probe(url: string) {
     prm: prmUrl,
     asMeta: as.url,
     registration: m.registration_endpoint,
-    cimd: m.client_id_metadata_document_supported === true,
+    // Runtime discovery also requires the issuer that PRM named, on the MCP server's site.
+    cimd:
+      m.client_id_metadata_document_supported === true &&
+      cimdEndpointsOwnedByIssuer(m) &&
+      (!prm?.authorization_servers?.[0] || m.issuer === prm.authorization_servers[0]) &&
+      issuerSharesResourceSite(m.issuer, url),
     pkce: m.code_challenge_methods_supported,
     scopes: (prm?.scopes_supported ?? m.scopes_supported)?.slice?.(0, 12),
   };
@@ -236,13 +272,18 @@ const data = (
 ).data;
 // A connect URL that carries a credential in its query is someone's key: never commit it.
 const CREDENTIAL_QUERY = /[?&](token|key|api[_-]?key|subscription-key|access[_-]?token|secret)=/i;
+// The MCP URLs Kortix fills in where the registry lists none (`mcp-urls.json`).
+const verified = Object.values(
+  (await Bun.file(new URL("../src/connectors/mcp-urls.json", import.meta.url).pathname).json()) as Record<string, string>,
+);
 const urls = [
-  ...new Set(
-    data
+  ...new Set([
+    ...data
       .filter((x) => x.kind === "mcp" && x.connectUrl && !CREDENTIAL_QUERY.test(x.connectUrl))
       .map((x) => x.connectUrl.trim()),
-  ),
-];
+    ...verified,
+  ]),
+].filter((url) => !isExcludedCatalogUrl(url));
 const out: Record<string, any> = {};
 let done = 0;
 const queue = [...urls];
@@ -305,7 +346,7 @@ const directory = (
 ).servers;
 for (const server of directory) {
   const url = server.remote?.url?.trim();
-  if (url && !tools[url] && server.tool_names?.length)
+  if (url && !isExcludedCatalogUrl(url) && !tools[url] && server.tool_names?.length)
     tools[url] = server.tool_names.map((name) => [name, ""]);
 }
 const sorted = Object.fromEntries(

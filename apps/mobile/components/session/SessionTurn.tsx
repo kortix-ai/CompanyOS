@@ -14,8 +14,9 @@
  *      sub-agents, calls with a pending permission), and the reply text — for
  *      the whole stream, so the first tool call never remounts it (KRTX-1678)
  *      Settled, the work folds behind one "Worked for" row (`WorkRow`,
- *      KRTX-2113) that opens the activity sheet; the deliverables and the
- *      final text stay below it.
+ *      KRTX-2113) that opens the activity sheet with the turn's steps and
+ *      interim text (`showWork`); the work never expands inline. The
+ *      deliverables and the final text stay below it.
  *   3. inline content (text + answered questions in natural order), or a
  *      slash-command reply in its card
  *   4. busy slot (`space-y-2`) — `SessionRetryDisplay` + `SessionBusyIndicator`
@@ -45,9 +46,16 @@ import {
   getRetryMessage,
   sessionLogImageGenRuns,
   shouldShowToolPart,
+  deriveTurnSources,
   showDrawnByImageGen,
   type SessionLogTurn,
+  type ToolCallBlock,
+  type TurnSource,
+  workedForLabel,
 } from '@kortix/sdk';
+import { useSchedulingState } from '@kortix/sdk/react';
+import { hasHeldSchedule } from '@/lib/session/scheduling-pause';
+import { ConnectorHandoffContext } from './tool/shared/connector-handoff-context';
 import type { PermissionRequest, QuestionRequest, SessionStatus } from '@/lib/session/types';
 import type { Command } from '@/lib/session/runtime-data';
 import { detectCommandFromText } from '@/lib/session/detect-command';
@@ -74,6 +82,7 @@ import {
   textBlockRevealKey,
   turnSegments,
   turnWorkSplit,
+  withoutRelayCalls,
   type TurnSegment,
 } from '@/lib/session/turn-body';
 import { turnDurationMs } from '@/lib/session/turn-meta';
@@ -100,11 +109,15 @@ import { TurnStoppedBy } from './turn/turn-stopped-by';
 import { SessionChangeRequests } from './SessionChangeRequests';
 import { UserMessage, type SessionSourceAuthor, type UserMessageUploadStatus } from './turn/user-message';
 import { WorkRow } from './turn/work-row';
+import { useWorkFoldOpen } from '@/lib/session/work-fold-open';
+import { workSheetSteps } from '@/lib/session/activity-sheet';
+import { useActivitySheetStore } from '@/lib/session/activity-sheet-store';
 
 /** Web turn root `space-y-2.5`. */
 const TURN_STACK_GAP = webSpace(2.5);
 /** Web segment / inline stacks `space-y-3`. */
 const SEGMENT_STACK_GAP = webSpace(3);
+const HIDDEN = { display: 'none' as const };
 /** Web busy slot / answered-question list `space-y-2`. */
 const SMALL_STACK_GAP = webSpace(2);
 
@@ -161,6 +174,27 @@ interface SessionTurnProps {
   changeRequests?: readonly ChangeItem[];
   /** Opens the review sheet for one change request. Must be stable. */
   onOpenChangeRequest?: (id: string) => void;
+  /** A run member's own change requests, by turn id: `changeRequests` above is this turn's. */
+  changeRequestsOf?: (turnId: string) => readonly ChangeItem[] | undefined;
+  /**
+   * This turn answers an agent run (KRTX-4732): its row reads the run's label and folds the
+   * reports and work of the run's turns (`runTurns`, then its own). Every answer of the run stays
+   * in view under the row, in order. See `lib/session/agent-runs.ts`.
+   */
+  runLabel?: string;
+  runTurns?: readonly SessionLogTurn[];
+  /**
+   * The run stands on this person's turn (KRTX-5377): the prompt, the run's row, then this turn's
+   * answer and each report's answer in call order. `runTurns` are the reports after it.
+   */
+  runHosted?: boolean;
+  /** Every agent this turn started has reported: its agent rows fold too. */
+  foldStartedWork?: boolean;
+  /**
+   * A run's other turn, drawn by its anchor, with no row, busy slot or actions: `work` is its
+   * report and work, inside the run fold; `answer` is its answer and error, under the run row.
+   */
+  runMember?: 'work' | 'answer';
 }
 
 const EMPTY_QUESTIONS: QuestionRequest[] = Object.freeze([]) as unknown as QuestionRequest[];
@@ -192,6 +226,12 @@ function SessionTurnImpl({
   onScreen = true,
   changeRequests,
   onOpenChangeRequest,
+  changeRequestsOf,
+  runLabel,
+  runTurns,
+  runHosted = false,
+  foldStartedWork = false,
+  runMember,
 }: SessionTurnProps) {
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -200,6 +240,17 @@ function SessionTurnImpl({
 
   // Web: `working = isWorkingTurn && sessionWorking`: the SDK's `live`. Any other turn is never working.
   const working = turn.live;
+  // The pages this response read, for its sources button. A run's report turns
+  // draw no bar of their own: their pages count on the host's (web: the same).
+  const sources = useMemo(
+    () =>
+      working
+        ? NO_SOURCES
+        : deriveTurnSources(
+            [blocks, ...(runTurns ?? []).map(turnBlocks)].flat().filter((block): block is ToolCallBlock => block.type === 'tool_call'),
+          ),
+    [working, blocks, runTurns],
+  );
 
   const hasSteps = useMemo(() => turnHasSteps(blocks), [blocks]);
   const hasAssistantContent = turn.assistant.length > 0;
@@ -229,14 +280,20 @@ function SessionTurnImpl({
   // ── Segments ──
   // Pending permissions and connector calls that ask the user to connect or
   // approve (COR-158) render as their own transcript rows, not in a burst.
+  // A call that armed a schedule stands alone only while the project pauses its triggers.
+  const scheduleProjectId = React.useContext(ConnectorHandoffContext)?.projectId ?? null;
+  const heldSchedule = useMemo(() => hasHeldSchedule(blocks), [blocks]);
+  const schedulingPaused = useSchedulingState(heldSchedule ? scheduleProjectId : null).data?.paused === true;
   const standaloneCallIds = useMemo(
-    () => standaloneCallIdsFor(permissions, sessionId, blocks),
-    [permissions, sessionId, blocks],
+    () => standaloneCallIdsFor(permissions, sessionId, blocks, schedulingPaused),
+    [permissions, sessionId, blocks, schedulingPaused],
   );
-  const segments = useMemo(
-    () => turnSegments(segmentInputBlocks(blocks, answeredById, showInlineContent), standaloneCallIds),
-    [blocks, answeredById, showInlineContent, standaloneCallIds],
-  );
+  // Inside an agent run the agent's relays between colleagues (`send_message`) are noise.
+  const inRun = !!runLabel || !!runMember;
+  const segments = useMemo(() => {
+    const all = turnSegments(segmentInputBlocks(blocks, answeredById, showInlineContent), standaloneCallIds);
+    return inRun ? withoutRelayCalls(all) : all;
+  }, [blocks, answeredById, showInlineContent, standaloneCallIds, inRun]);
   // KRTX-2933: only the part that can still grow streams. A reply that ended
   // while the session still reads busy renders at once.
   const streamingTextId = useMemo(
@@ -262,11 +319,28 @@ function SessionTurnImpl({
     [segments, imageGenPaths, imageGenDigests],
   );
   // KRTX-2113: settled, the work folds behind one "Worked for" row; `null` while working.
-  const workSplit = useMemo(() => turnWorkSplit(segments, working), [segments, working]);
+  // A run member draws no row of its own: the split only says which half it draws.
+  const workSplit = useMemo(
+    () => turnWorkSplit(segments, working, foldStartedWork),
+    [segments, working, foldStartedWork],
+  );
   const durationMs = useMemo(() => (workSplit ? turnDurationMs(turn) : null), [workSplit, turn]);
-  // The opened "Worked for" row. Closed on every mount: a history turn paints folded.
-  const [workOpen, setWorkOpen] = useState(false);
-  const toggleWork = useCallback(() => setWorkOpen((open) => !open), []);
+  // An agent run's opened row (KRTX-4732), kept outside the turn so a FlatList remount does not close it.
+  // A turn's own "Worked for" row never opens inline: it opens the activity sheet.
+  const [workOpen, toggleWork] = useWorkFoldOpen(turn.id);
+  const workSegments = useMemo(() => new Set<TurnSegment>(workSplit?.work ?? []), [workSplit]);
+  const openWorkSheet = useCallback(() => {
+    if (!workSplit) return;
+    useActivitySheetStore.getState().showWork(
+      workSheetSteps(workSplit.work),
+      { sessionId, turnLive: false, onOpenFile: onFileMention, toDisplayPath: displayPath, onPermissionReply },
+      workedForLabel(durationMs),
+    );
+  }, [workSplit, sessionId, onFileMention, onPermissionReply, durationMs]);
+  // A turn seen live keeps its (now hidden) work mounted, so nothing remounts at settle.
+  // An agent run's fold renders its members' work on the first open.
+  const [workMounted, setWorkMounted] = useState(working || workOpen);
+  if (!workMounted && (working || workOpen)) setWorkMounted(true);
 
   // ── Errors, retry, status ──
   const turnError = useMemo(() => turnErrorText(turn), [turn]);
@@ -443,11 +517,11 @@ function SessionTurnImpl({
         />
       );
     };
-    // Settled with work (KRTX-2113): the row, the work while the row is open,
-    // then the hoisted deliverables, then the final text. They stay keyed
-    // siblings in this one list, so the final text and the cards keep their
-    // instances at settle and on every toggle. The inline and command layouts
-    // keep today's render.
+    // Settled with work (KRTX-2113): the row joins the list at the top and the
+    // work is hidden in place. Every segment keeps its wrapper and position in
+    // both states, so nothing remounts at settle or on a toggle, and an opened
+    // row reads in call order: the work between the cards and the text it led
+    // to. The inline and command layouts keep today's render.
     const split = layout.text === 'segments' ? workSplit : null;
     body.push(
       <TurnLiveContext.Provider key="segments" value={working}>
@@ -455,14 +529,23 @@ function SessionTurnImpl({
        <ImageGenDigestsContext.Provider value={imageGenDigests}>
        <ImageGenRunsContext.Provider value={imageGenRuns}>
         <View style={{ gap: SEGMENT_STACK_GAP }}>
-          {split
-            ? [
-                <WorkRow key="work" durationMs={durationMs} open={workOpen} onToggle={toggleWork} />,
-                ...(workOpen ? split.work.map((segment) => renderSegment(segment, true)) : []),
-                ...split.hoisted.map((segment) => renderSegment(segment)),
-                ...split.final.map((segment) => renderSegment(segment)),
-              ]
-            : segments.map((segment) => renderSegment(segment))}
+          {split && !runLabel && !runMember && <WorkRow key="work" durationMs={durationMs} onPress={openWorkSheet} />}
+          {segments.map((segment) => {
+            const isWork = split !== null && workSegments.has(segment);
+            if (runMember === 'answer' && isWork) return null;
+            // The work half draws only work: a member with no fold (`split` null) draws its answer half only.
+            if (runMember === 'work' && !isWork) return null;
+            if (isWork && !workMounted && !runMember) return null;
+            const node = renderSegment(segment, isWork);
+            if (!React.isValidElement(node)) return null;
+            // `display: none` takes no `gap`, so a folded turn has no blank rows.
+            // The work stays hidden: the "Worked for" row shows it in the activity sheet.
+            return (
+              <View key={node.key} style={isWork && !runMember ? HIDDEN : undefined}>
+                {node}
+              </View>
+            );
+          })}
         </View>
        </ImageGenRunsContext.Provider>
        </ImageGenDigestsContext.Provider>
@@ -531,6 +614,7 @@ function SessionTurnImpl({
 
   // 4. Busy slot — retry display, then the working indicator
   if (
+    runMember !== 'work' &&
     showTurnBusyIndicator({
       working: working && !suppressBusyIndicator,
       hasError: !!turnError,
@@ -572,18 +656,117 @@ function SessionTurnImpl({
 
   // 6. Change requests — what this turn left behind (web `TurnOutcomes`).
   // Gated on `!working` as on web: an outcome is a settled fact.
-  if (!working && changeRequests && changeRequests.length > 0 && onOpenChangeRequest) {
+  if (runMember !== 'work' && !working && changeRequests && changeRequests.length > 0 && onOpenChangeRequest) {
     body.push(<SessionChangeRequests key="change-requests" items={changeRequests} onOpen={onOpenChangeRequest} />);
   }
 
-  // 7. Action bar
-  if (showTurnActions({ working })) {
-    body.push(<TurnActions key="actions" turn={turn} response={copyText} costInfo={costInfo} />);
+  // 7. Action bar — one per run, once no report of it still works. A hosted run's bar sits under
+  // its last answer and copies that answer.
+  const runWorking = !!runHosted && !!runTurns?.some((member) => member.live);
+  if (!runMember && !runWorking && showTurnActions({ working })) {
+    const lastAnswer = runHosted ? runTurns?.map((member) => member.response?.text.trim() ?? '').findLast(Boolean) : undefined;
+    body.push(<TurnActions key="actions" turn={turn} response={lastAnswer || copyText} costInfo={costInfo} sources={sources} />);
   }
+
+  // A run member (KRTX-4732): its report and work in the anchor's fold, or its answer under the row.
+  if (runMember === 'work') {
+    const work = body.filter((node) => React.isValidElement(node) && node.key === 'segments');
+    return (
+      <View style={{ gap: TURN_STACK_GAP }}>
+        {userMessage}
+        {work.length > 0 ? <View className="px-4">{work}</View> : null}
+      </View>
+    );
+  }
+  if (runMember === 'answer') {
+    return body.length > 0 ? (
+      <View className="px-4" style={{ gap: TURN_STACK_GAP }}>
+        {body}
+      </View>
+    ) : null;
+  }
+
+  const runFold = !!runLabel;
+  const row = runFold ? (
+    <View className="px-4">
+      <WorkRow label={runLabel} durationMs={null} open={workOpen} onPress={toggleWork} />
+    </View>
+  ) : null;
+  const member = (part: 'work' | 'answer', turnOfRun: SessionLogTurn) => (
+    <SessionTurn
+      key={`${part}-${turnOfRun.id}`}
+      turn={turnOfRun}
+      runMember={part}
+      sessionStatus={turnOfRun.live ? sessionStatus : undefined}
+      suppressBusyIndicator={turnOfRun.live && suppressBusyIndicator}
+      onScreen={onScreen}
+      changeRequests={part === 'answer' ? changeRequestsOf?.(turnOfRun.id) : undefined}
+      onOpenChangeRequest={onOpenChangeRequest}
+      sessionId={sessionId}
+      permissions={permissions}
+      pendingQuestions={pendingQuestions}
+      agentNames={agentNames}
+      onFileMention={onFileMention}
+      onSessionMention={onSessionMention}
+      onPermissionReply={onPermissionReply}
+      commands={commands}
+    />
+  );
+
+  // A run hosted on this person's turn (KRTX-5377): the prompt, the run's one row, this turn's
+  // answer, then each report in call order: its notice and steps fold under the row, its answer
+  // stays in view. A report still being answered keeps its notice, its live work and its busy
+  // line in view. The busy line and the one action bar close the run.
+  if (runFold && runHosted) {
+    const tail = (node: React.ReactNode) => React.isValidElement(node) && (node.key === 'busy' || node.key === 'actions');
+    const own = body.filter((node) => !tail(node));
+    const end = body.filter(tail);
+    return (
+      <View style={{ gap: TURN_STACK_GAP }}>
+        {userMessage}
+        {row}
+        {own.length > 0 ? (
+          <View className="px-4" style={{ gap: TURN_STACK_GAP }}>
+            {own}
+          </View>
+        ) : null}
+        {runTurns?.map((report) => (
+          <React.Fragment key={report.id}>
+            {/* `display: none` takes no gap: a closed row has no blank rows under it. */}
+            {workMounted || report.live ? (
+              <View style={workOpen || report.live ? RUN_STACK : RUN_STACK_HIDDEN}>{member('work', report)}</View>
+            ) : null}
+            {member('answer', report)}
+          </React.Fragment>
+        ))}
+        {end.length > 0 ? (
+          <View className="px-4" style={{ gap: TURN_STACK_GAP }}>
+            {end}
+          </View>
+        ) : null}
+      </View>
+    );
+  }
+
+  // A run left on its own anchor, a report turn with no prompt before it (KRTX-4732): one row,
+  // then every answer of the run. Opened, the row shows each other turn's report and work, then
+  // this turn's own report, then its work. While the turn works, its own report stays in view.
+  const noticeInFold = runFold && !working;
+  const members = runFold ? runTurns?.map((report) => member('work', report)) : null;
+  const answers = runFold ? runTurns?.map((report) => member('answer', report)) : null;
 
   return (
     <View style={{ gap: TURN_STACK_GAP }}>
-      {userMessage}
+      {row}
+      {/* `display: none` takes no gap: a closed run row has no blank rows under it. */}
+      {runFold && workMounted ? (
+        <View style={workOpen ? RUN_STACK : RUN_STACK_HIDDEN}>
+          {members}
+          {noticeInFold ? userMessage : null}
+        </View>
+      ) : null}
+      {noticeInFold ? null : userMessage}
+      {answers}
       {body.length > 0 ? (
         <View className="px-4" style={{ gap: TURN_STACK_GAP }}>
           {body}
@@ -592,5 +775,11 @@ function SessionTurnImpl({
     </View>
   );
 }
+
+const RUN_STACK = { gap: TURN_STACK_GAP };
+const RUN_STACK_HIDDEN = { ...RUN_STACK, ...HIDDEN };
+
+/** A working turn shows no sources yet. */
+const NO_SOURCES: readonly TurnSource[] = [];
 
 export const SessionTurn = React.memo(SessionTurnImpl);

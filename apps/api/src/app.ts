@@ -1,4 +1,6 @@
 import { wellKnownResponse } from '@kortix/shared/well-known';
+import { installOperationExecutor } from './shared/in-process-caller';
+import { installOperationRegistry } from './shared/operation-registry';
 import { createRoute, z } from '@hono/zod-openapi';
 import { config } from './config';
 import { auth, errors, json, makeOpenApiApp } from './openapi';
@@ -19,9 +21,19 @@ import { notificationsApp } from './notifications/routes';
 import { drivesApp } from './drives/routes';
 import { feedbackApp } from './feedback';
 import {
+  agentMarkApp,
+  channelAppWebhookRoutes,
   channelWebhookRoutes,
+  discordInbound,
+  discordOauthApp,
   emailWebhookApp,
+  imessageWebhookApp,
+  phoneWebhookApp,
+  registerAgentMarkRoutes,
+  registerDiscordOauthRoutes,
   registerEmailWebhookRoutes,
+  registerImessageWebhookRoutes,
+  registerPhoneWebhookRoutes,
   registerSlackWebhookRoutes,
   registerTeamsWebhookRoutes,
   slackIdentityApp,
@@ -33,15 +45,14 @@ import {
   telegramInbound,
 } from './channels';
 import { connectorApp } from './connectors';
-import { nativeOAuth2CallbackApp } from './connectors/oauth2-callback';
-import { edgeApp } from './edge/tls-check';
+import { nativeOAuth2CallbackApp, registerNativeOAuth2CallbackRoutes } from './connectors/oauth2-callback';
+import { appsEdgeApp, edgeApp } from './edge/tls-check';
 // STATIC, not `await import(...)`. See the note at the mount site: a top-level
 // await anywhere above the last `app.route(...)` leaves the route table, the
 // error handler and the 404 handler unregistered for any importer that observes
 // `app` before it settles.
 import { gitProxyApp } from './git-proxy';
 import { mountLlmGateway } from './llm-gateway/wire';
-import { marketplaceApp } from './marketplace';
 import { createMcpApp } from './mcp';
 import { oauthApp } from './oauth';
 import { opsApp } from './ops';
@@ -51,7 +62,20 @@ import { projectWebhooksApp, projectsApp, registerAllProjectRoutes, registerSess
 import { router } from './router';
 import { runtimeAssetsApp } from './runtime-assets';
 import { sandboxProxyApp } from './sandbox-proxy';
+import { managedPiRuntimeApp, registerManagedPiRoutes } from './managed-pi/routes';
+import { MANAGED_PI_INGRESS_PREFIX } from './platform/providers/managed-pi/provider';
 import { registerScimRoutes, scimRouter } from './scim';
+import {
+  connectorWorkspacesApp,
+  meApp,
+  registerWorkspaceRootRoutes,
+  scimWorkspacesApp,
+  webhookWorkspacesApp,
+  workspaceAccountFamiliesApp,
+  workspaceProjectsApp,
+  workspacesRootApp,
+} from './workspaces';
+import { canonicalWorkspaceGate } from './middleware/workspace-account';
 import { setupApp } from './setup';
 import { skillsApp } from './skills';
 import { tunnelApp } from './tunnel';
@@ -63,6 +87,7 @@ import { registerPlatformEndpoints } from './routes/platform-endpoints';
 import { registerRetiredRoutes } from './routes/retired';
 import { dispatchInProcess } from './inbound-dispatch';
 import { registerCaptureStoreProxy } from './capture/store-proxy';
+import { registerProjectSnapshotStoreProxy } from './git-proxy/project-snapshot-store-proxy';
 
 // ─── App Setup ──────────────────────────────────────────────────────────────
 
@@ -87,6 +112,9 @@ registerPlatformEndpoints(app);
 // /<capture bucket>/* — the Capture store's S3 path prefix, only when
 // KORTIX_CAPTURE_S3_PROXY_TARGET is set (self-host without a domain).
 registerCaptureStoreProxy(app);
+// /<snapshot bucket>/* — sandboxes download project snapshots here, only when
+// KORTIX_PROJECT_SNAPSHOT_S3_PROXY_TARGET is set (self-host without a domain).
+registerProjectSnapshotStoreProxy(app);
 
 // /v1/capture/* — Kortix Capture device sign-in (public, RFC 8628), the
 // device credential endpoint (device token), the approval reads and the agent
@@ -96,9 +124,15 @@ import { createCaptureRouter } from './capture/device-routes';
 app.route('/v1/capture', createCaptureRouter());
 import { createCliDeviceRouter } from './cli/device-routes';
 app.route('/v1/cli/device', createCliDeviceRouter());
+import { createCliSetupEventsApp } from './cli/setup-events';
+app.route('/v1/cli/setup-events', createCliSetupEventsApp()); // POST: guided-setup milestones from the CLI, to product analytics
 
 // /v1/accounts/* — account & member management lives in ./accounts router.
+// Permanent legacy name: the workspace-scoped families are also served under
+// /v1/workspaces/:workspaceId/<family> (mounted with the project app below).
 app.route('/v1/accounts', accountsRouter);
+// /v1/me[/devices] — the caller's identity, canonical name of /v1/accounts/me.
+app.route('/v1', meApp(accountsRouter));
 // /v1/auth/* — auth-side server endpoints (logout for now). Audit
 // events for login/logout/failed-login live in the auth middleware
 // + this router so SOC2 reviews see the full auth lifecycle.
@@ -110,9 +144,14 @@ app.route('/v1/auth', authRouter);
 // Mounted outside /v1 so IdPs configure the documented protocol URL.
 registerScimRoutes();
 app.route('/scim/v2', scimRouter);
+// /scim/v2/workspaces/:workspaceId/* — the same SCIM surface keyed by either
+// workspace key. /scim/v2/accounts/:accountId stays: IdPs have it registered.
+app.route('/scim/v2', scimWorkspacesApp(scimRouter));
 
 // /v1/account-invites/* — accept/decline/describe pending team invitations.
 app.route('/v1/account-invites', accountInvitesRouter);
+// /v1/invites/* — canonical name of /v1/account-invites (a person answering an invite).
+app.route('/v1/invites', accountInvitesRouter);
 
 app.route('/v1/ops', opsApp);
 
@@ -120,6 +159,9 @@ app.openapi(
   createRoute({
     method: 'get',
     path: '/v1/user-roles',
+    operationId: 'user_roles.get',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
     tags: ['system'],
     summary: 'The caller’s platform role (admin gate)',
     ...auth,
@@ -168,13 +210,21 @@ app.route('/v1/drives', drivesApp); // personal, agent and company drives + thei
 // Kortix in Chrome: the user's own Chrome, driven from a session sandbox. The
 // control socket (/v1/chrome/ws) is upgraded in inbound-dispatch.ts. The sandbox
 // routes (attach, release) take only a session-scoped credential, checked in the
-// handler; enforceTokenProjectScope lets that credential through (auth-scope.ts).
+// handler; the workspace fence lets that credential through (middleware/workspace-binding.ts).
 import { chromeApp, chromeConnectionsApp, chromeMasterSwitch, registerChromeRoutes } from './chrome/routes';
 app.use('/v1/chrome/*', chromeMasterSwitch);
 app.use('/v1/chrome/*', supabaseAuth);
 registerChromeRoutes();
 app.route('/v1/chrome/connections', chromeConnectionsApp); // GET /v1/chrome/connections, PATCH|DELETE /v1/chrome/connections/:id
 app.route('/v1/chrome', chromeApp); // POST /v1/chrome/attach, /v1/chrome/release
+// The computer link: a private session asks for its person's computer. Takes
+// only a session-scoped credential, checked in the handler; the workspace fence
+// lets that credential through (middleware/workspace-binding.ts). The computer's
+// socket is the preview proxy's `/kortix/link` (sandbox-proxy/computer-link-socket.ts).
+import { computerLinkApp, registerComputerLinkRoutes } from './computer-link/routes';
+app.use('/v1/computer/*', supabaseAuth);
+registerComputerLinkRoutes();
+app.route('/v1/computer', computerLinkApp); // POST /v1/computer/link
 app.route('/v1/notifications', notificationsApp); // POST/DELETE /v1/notifications/device-token — mobile push registration
 app.route('/v1/feedback', feedbackApp); // POST /v1/feedback — product feedback from agents, the CLI and the web app
 // Auth for the platform routes that need an identity. Scoped to these exact
@@ -193,17 +243,34 @@ app.use('/v1/platform/boot-timeline', supabaseAuth);
 // mounted without this is not "insecure" — it is UNREACHABLE, answering 403 to
 // every fire-and-forget push, in silence.
 app.use('/v1/platform/runtime-projection', supabaseAuth);
+// Same for the daemon's per-family egress pin at boot (platform/routes/egress-pin.ts).
+app.use('/v1/platform/egress-pin', supabaseAuth);
 app.route('/v1/platform', platformApp); // /v1/platform, /v1/platform/sandbox/version
 // A project's sign-in token issuer: public OpenID configuration and key set
 // (apps/token-issuer-routes.ts). Mounted BEFORE projectsApp, whose `/*`
 // supabaseAuth would otherwise 401 an anonymous verifier.
 import { tokenIssuerApp } from './apps/token-issuer-routes';
-app.route('/v1/projects', tokenIssuerApp); // /v1/projects/:projectId/{.well-known/openid-configuration,jwks.json}
 // App events: authenticated by the App's own token, so also before projectsApp.
 import { appEventsApp, registerAppEventRoutes } from './apps/event-routes';
 registerAppEventRoutes();
-app.route('/v1/projects', appEventsApp); // POST /v1/projects/:projectId/apps/:appId/events
 registerAllProjectRoutes();
+// ─── /v1/workspaces: the canonical workspace routes (workspaces/index.ts) ───
+// 1. The account-key families (/iam, /members, /audit, /tokens, …), with their
+//    own auth chain scoped to those paths. Before the project app: the merged
+//    GET /:workspaceId/audit is the workspace audit log, not the project slice.
+app.route('/v1/workspaces', workspaceAccountFamiliesApp(accountsRouter));
+// 2. The workspace resource: GET/POST /, GET/PATCH /:workspaceId (workspaces/routes.ts).
+registerWorkspaceRootRoutes();
+app.route('/v1/workspaces', workspacesRootApp);
+// 3. The project app, in the same order as its legacy mount.
+app.route('/v1/workspaces', tokenIssuerApp); // /v1/workspaces/:workspaceId/{.well-known/openid-configuration,jwks.json}
+app.route('/v1/workspaces', appEventsApp); // POST /v1/workspaces/:workspaceId/apps/:appId/events
+app.route('/v1/workspaces', workspaceProjectsApp(projectsApp)); // /v1/workspaces — every workspace route
+// ─── /v1/projects: permanent legacy name of /v1/workspaces ───
+// Kept forever: SDKs, CLIs, OIDC issuers (`iss` = <API>/v1/projects/<id>) and
+// bookmarks name it. Same apps, same handlers.
+app.route('/v1/projects', tokenIssuerApp); // /v1/projects/:workspaceId/{.well-known/openid-configuration,jwks.json}
+app.route('/v1/projects', appEventsApp); // POST /v1/projects/:workspaceId/apps/:appId/events
 app.route('/v1/projects', projectsApp); // /v1/projects — Git-backed Kortix projects
 registerSessionLookupRoutes();
 app.route('/v1/sessions', sessionsApp); // GET /v1/sessions/:sessionId — one session by id, in any project
@@ -213,7 +280,6 @@ app.route('/v1/sessions', sessionsApp); // GET /v1/sessions/:sessionId — one s
 // falls back to app.fetch), so the mount binds it here instead of importing
 // the app back — that would cycle app.ts and inbound-dispatch.ts.
 app.route('/v1/mcp', createMcpApp((req) => dispatchInProcess(req, app)));
-app.route('/v1/marketplace', marketplaceApp); // /v1/marketplace — browse the registry catalog
 
 // /v1/skills — the kortix-managed system skills (how Kortix itself works), served
 // straight out of @kortix/starter so the text always matches this deploy. This is
@@ -249,11 +315,18 @@ app.route('/v1/runtime-assets', runtimeAssetsApp); // GET /manifest, /cli, /agen
 // (/projects/:id/connectors*) need user auth, so combinedAuth runs first.
 {
   app.use('/v1/connectors/projects/*', combinedAuth);
+  app.use('/v1/connectors/workspaces/*', combinedAuth);
+  // Canonical id rule: an account id or an unknown id → 404 workspace_not_found; an unreadable workspace → 403 workspace_access_denied.
+  app.use('/v1/connectors/workspaces/*', canonicalWorkspaceGate());
   app.use('/v1/connectors/connect-status', combinedAuth); // deployment capability flag (authed)
   app.route('/v1/connectors', connectorApp);
+  // /v1/connectors/workspaces/:workspaceId/* — canonical name of /v1/connectors/projects/:workspaceId/*.
+  app.route('/v1/connectors', connectorWorkspacesApp(connectorApp));
 }
 
 app.route('/v1/webhooks', projectWebhooksApp); // /v1/webhooks/:triggerId — signed project trigger fires
+// /v1/webhooks/workspaces/:workspaceId/:slug — canonical name of /v1/webhooks/projects/:workspaceId/:slug.
+app.route('/v1/webhooks', webhookWorkspacesApp(projectWebhooksApp));
 
 app.route('/v1/webhooks/slack/oauth', slackOauthApp); // /v1/webhooks/slack/oauth/callback — OAuth dance
 registerSlackWebhookRoutes();
@@ -263,13 +336,22 @@ registerTeamsWebhookRoutes();
 app.route('/v1/webhooks/teams', teamsWebhookApp); // /v1/webhooks/teams/messages — Bot Framework activities
 app.route('/v1/channels/slack/identity', slackIdentityApp); // /v1/channels/slack/identity/bind — authed /login bind
 app.route('/v1/channels/teams/identity', teamsIdentityApp); // /v1/channels/teams/identity/bind — authed login bind
+registerAgentMarkRoutes();
+app.route('/v1/agent-marks', agentMarkApp); // GET /v1/agent-marks/:slug.png — an agent's face, public (Slack icon_url)
 app.route('/v1/webhooks/telegram', channelWebhookRoutes(telegramInbound)); // /v1/webhooks/telegram/:projectId — Telegram updates
+registerDiscordOauthRoutes();
+app.route('/v1/webhooks/discord/oauth', discordOauthApp); // /v1/webhooks/discord/oauth/callback — Add to Discord
+app.route('/v1/webhooks/discord', channelAppWebhookRoutes(discordInbound)); // /v1/webhooks/discord — the application's interactions
 registerEmailWebhookRoutes();
 app.route('/v1/webhooks/email', emailWebhookApp); // /v1/webhooks/email/resend — Resend inbound inbox email (Svix-signed)
+registerPhoneWebhookRoutes();
+app.route('/v1/webhooks/phone', phoneWebhookApp); // /v1/webhooks/phone/telnyx — Telnyx texts and calls (Ed25519-signed)
+registerImessageWebhookRoutes();
+app.route('/v1/webhooks/imessage', imessageWebhookApp); // hosted iMessage provider (HMAC-signed)
 registerSendEmailHookRoutes();
 app.route('/v1/webhooks/auth', authEmailHookApp); // /v1/webhooks/auth/send-email — Supabase Auth send-email hook (Standard Webhooks-signed)
 
-app.route('/v1/webhooks/sandbox', sandboxWebhooksApp); // /v1/webhooks/sandbox/{daytona,platinum} — provider lifecycle → close billing
+app.route('/v1/webhooks/sandbox', sandboxWebhooksApp); // /v1/webhooks/sandbox/platinum — provider lifecycle → close billing
 
 // Access control — public endpoints for signup gating
 app.route('/v1/access', accessControlApp); // /v1/access/signup-status, /v1/access/check-email, /v1/access/request-access
@@ -288,12 +370,19 @@ app.route('/v1/access', accessControlApp); // /v1/access/signup-status, /v1/acce
 // App hosts, and preview hosts simply have no certificate until the API is new.
 // `/v1/edge/tls-check` is the name that describes what it now does.
 // See edge/tls-check.ts.
-app.route('/v1/apps/edge', edgeApp); // GET /v1/apps/edge/tls-check?domain=<host>
+app.route('/v1/apps/edge', appsEdgeApp); // GET /v1/apps/edge/tls-check?domain=<host>
+
+// App icons — PUBLIC, capability-gated. A signed token minted into App JSON
+// (`icon_url`) serves a static release's icon to an `<img>`, which sends no
+// bearer token. Every answer is an image or a 404. See apps/icon-routes.ts.
+import { appIconsApp, registerAppIconRoutes } from './apps/icon-routes';
+registerAppIconRoutes();
+app.route('/v1/apps/icons', appIconsApp); // GET /v1/apps/icons/:token
 app.route('/v1/edge', edgeApp); // GET /v1/edge/tls-check?domain=<host>
 
 // Setup links — PUBLIC, token-gated. An agent-minted (encrypted, short-lived,
 // value-only) token is the bearer capability, so a human can fill in a secret
-// or 1-click a Pipedream connect from a Slack link with no login. The mint half
+// or sign in to a connector from a Slack link with no login. The mint half
 // is authenticated, on projectsApp (/v1/projects/:id/{secret,connect}-requests).
 import { setupLinksPublicApp } from './setup-links/public-app';
 app.route('/v1/setup-links', setupLinksPublicApp); // /v1/setup-links/{secret,connector}/:token
@@ -313,6 +402,12 @@ app.route('/v1/approval-links', approvalLinksApp); // GET /v1/approval-links/:to
 import { publicResponsesApp, registerPublicResponseRoutes } from './public-responses';
 registerPublicResponseRoutes();
 app.route('/v1/public/responses', publicResponsesApp); // GET /v1/public/responses/:token
+
+// QualiLoop test endpoint — secret-gated (X-Agent-Secret), off unless
+// QUALILOOP_AGENT_SECRET and QUALILOOP_KORTIX_PROJECT_ID are set. See qualiloop/.
+import { qualiloopApp, registerQualiloopRoutes } from './qualiloop';
+registerQualiloopRoutes();
+app.route('/v1/qualiloop', qualiloopApp); // POST /v1/qualiloop/chat
 
 // Artifact content — PUBLIC, capability-gated. A signed view token (minted by
 // /v1/projects/:id/artifacts*) or a public artifact's id is the capability;
@@ -335,6 +430,7 @@ app.route('/v1/admin', adminApp);
 
 // OAuth2 provider — public token endpoint, auth on authorize/consent
 app.route('/v1/oauth', oauthApp);
+registerNativeOAuth2CallbackRoutes(nativeOAuth2CallbackApp);
 app.route('/v1/connectors/oauth2', nativeOAuth2CallbackApp);
 
 // TUNNEL_ENABLED=false: the relay never starts, so every tunnel route answers
@@ -369,5 +465,14 @@ app.route('/v1/tunnel', tunnelApp);
 // Auth: unified previewProxyAuth (accepts Supabase JWT and kortix_ tokens).
 // MUST be after all explicit routes (wildcard catch-all).
 app.route('/v1/p', sandboxProxyApp);
+// The daemon contract for a `managed_pi` session (flag `managed_pi`): its
+// provider's ingress points here, so the proxy and every runtime call reach it
+// as they reach kortixd. Authenticated by the session's service key.
+registerManagedPiRoutes();
+app.route(MANAGED_PI_INGRESS_PREFIX, managedPiRuntimeApp);
+
+// Every route is mounted: the agent rule gate can name each request's operation.
+installOperationRegistry(app as never);
+installOperationExecutor((request, env) => Promise.resolve(app.fetch(request, env)));
 
 installHttpErrors(app);

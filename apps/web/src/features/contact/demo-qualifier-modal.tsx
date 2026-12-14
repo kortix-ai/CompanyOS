@@ -16,10 +16,11 @@ import { Close } from '@kortix/ui/icons';
 import { SolidCheckIcon } from '@kortix/ui/internal/icons/solid-check-icon';
 
 import { isWorkEmail } from '@/lib/personal-email';
+import { track } from '@/lib/track';
 
 import { Button } from '@kortix/ui/button';
 import { Field, FieldGroup, FieldLabel } from '@kortix/ui/field';
-import { InfoBanner } from '@kortix/ui/info-banner';
+import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertMedia as BannerAlertMedia } from '@kortix/ui/alert';
 import { Input, inputInvalidClasses } from '@kortix/ui/input';
 import Loading from '@kortix/ui/loading';
 import {
@@ -94,7 +95,7 @@ const notch = (y: '0' | '100%') =>
 const TICKET_TOP = { mask: notch('100%') };
 const TICKET_BOTTOM = { mask: notch('0') };
 
-export interface DemoQualifierModalProps {
+interface DemoQualifierModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   calLink: string;
@@ -118,14 +119,14 @@ function DemoHeader({ step }: { step?: 0 | 1 }) {
   return (
     <div className="flex flex-col gap-5 px-6 pt-5">
       <div className="flex items-center gap-2.5">
-        <span className="bg-background text-foreground ring-border flex size-7 shrink-0 items-center justify-center rounded-md ring-1 ring-inset">
+        <span className="bg-background text-foreground ring-border flex size-7 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset">
           <KortixLogo variant="icon" size={14} />
         </span>
         <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">
           {t('meetingTitle')}
         </span>
         <ModalClose asChild>
-          <Button variant="ghost" size="icon-base" className="-mr-2 shrink-0">
+          <Button variant="ghost" size="icon" className="-mr-2 shrink-0">
             <Close className="size-4 stroke-1" />
             <span className="sr-only">{t('close')}</span>
           </Button>
@@ -241,6 +242,7 @@ export function DemoQualifierModal({
       unsubscribe = subscribeBookingSuccess(cal as unknown as CalEventApi, (b) => {
         setBooking(b);
         setStep('booked');
+        track('demo_booked', { source, location: window.location.pathname });
         onBookingSuccessful?.();
       });
     });
@@ -248,7 +250,7 @@ export function DemoQualifierModal({
       cancelled = true;
       unsubscribe?.();
     };
-  }, [open, calNamespace, onBookingSuccessful]);
+  }, [open, calNamespace, onBookingSuccessful, source]);
 
   /** Clear one field's error as soon as the person edits that field. */
   const clearError = (key: FieldKey) =>
@@ -292,6 +294,7 @@ export function DemoQualifierModal({
         }),
       });
       if (!response.ok) throw new Error(`Demo request failed: ${response.status}`);
+      track('demo_requested', { source, qualified, location: window.location.pathname });
       setStep(qualified ? 'cal' : 'received');
     } catch {
       errorToast(tI18nHardcoded.raw('i18nComplete.text5859e6efd762'));
@@ -340,9 +343,9 @@ export function DemoQualifierModal({
           // A confirmation must not vanish on a stray click or a focus shift.
           // Only Done, the close button and Escape dismiss it.
           closeOnOutsideClick={false}
-          className="gap-0 space-y-0 border-0 p-0 shadow-none drop-shadow-xl lg:max-w-sm"
+          className="gap-0 space-y-0 border-0 p-0 shadow-none drop-shadow-md lg:max-w-sm"
         >
-          <div className="bg-background rounded-t-xl pb-8" style={TICKET_TOP}>
+          <div className="bg-background rounded-t-2xl pb-8" style={TICKET_TOP}>
             <div className="flex items-center justify-between pt-4 pr-3 pl-5">
               <div className="flex items-center gap-1.5">
                 <SolidCheckIcon className="text-kortix-green size-4" />
@@ -351,7 +354,7 @@ export function DemoQualifierModal({
                 </ModalTitle>
               </div>
               <ModalClose asChild>
-                <Button variant="ghost" size="icon-base">
+                <Button variant="ghost" size="icon">
                   <Close className="size-4 stroke-1" />
                   <span className="sr-only">{t('close')}</span>
                 </Button>
@@ -360,7 +363,7 @@ export function DemoQualifierModal({
 
             <div className="flex items-center gap-4 px-5 pt-3">
               {slot && (
-                <div className="bg-muted flex w-16 shrink-0 flex-col items-center justify-center rounded-md py-2">
+                <div className="bg-muted flex w-16 shrink-0 flex-col items-center justify-center rounded-lg py-2">
                   <span className="text-muted-foreground text-xs font-medium">{slot.month}</span>
                   <span className="text-foreground text-2xl font-semibold tracking-tight tabular-nums">
                     {slot.day}
@@ -386,7 +389,7 @@ export function DemoQualifierModal({
             </div>
           </div>
 
-          <div className="bg-background relative -mt-px rounded-b-xl" style={TICKET_BOTTOM}>
+          <div className="bg-background relative -mt-px rounded-b-2xl" style={TICKET_BOTTOM}>
             <div className="border-border absolute inset-x-4 top-0 border-t-2 border-dashed" />
             <div className="flex flex-col gap-4 px-5 pt-6 pb-5">
               <ModalDescription asChild>
@@ -404,7 +407,7 @@ export function DemoQualifierModal({
                   </Button>
                 </ModalClose>
                 {booking?.uid && (
-                  <Button asChild variant="text" size="xs" className="text-xs">
+                  <Button asChild variant="link" className="text-xs">
                     <a
                       href={`https://cal.com/booking/${encodeURIComponent(booking.uid)}`}
                       target="_blank"
@@ -622,17 +625,13 @@ export function DemoQualifierModal({
           </ModalHeader>
 
           <div className="space-y-4 px-6 pt-6">
-            <InfoBanner
-              tone="success"
-              icon={Check}
-              title={tI18nHardcoded.raw(
+            <BannerAlert variant="success" ><BannerAlertMedia><Check /></BannerAlertMedia><BannerAlertTitle>{tI18nHardcoded.raw(
                 'autoFeaturesContactDemoQualifierModalJsxAttrTitleWeLle3d686d7',
-              )}
-            >
+              )}</BannerAlertTitle><BannerAlertDescription>
               {tI18nHardcoded.raw(
                 'autoFeaturesContactDemoQualifierModalJsxTextKortixIsBuilt9d7721e7',
               )}
-            </InfoBanner>
+            </BannerAlertDescription></BannerAlert>
             <p className="text-muted-foreground text-sm text-pretty">
               {tI18nHardcoded.raw('autoFeaturesContactDemoQualifierModalJsxTextSpinUpYour0b48cac5')}
             </p>

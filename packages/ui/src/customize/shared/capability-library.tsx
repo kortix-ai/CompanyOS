@@ -27,7 +27,7 @@ import {
 import { contract, qk, useProjectAccountId } from '@kortix/sdk/react';
 import { MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useDeferredValue, useMemo, useState } from 'react';
 
 import { useTranslations as useI18nTranslations } from '../../i18n';
 import { useProjectCapabilities } from '../../internal/hooks/projects/use-agent-config';
@@ -44,10 +44,10 @@ import {
 } from '../../primitives/input-group';
 import { Skeleton } from '../../primitives/skeleton';
 import { UiLink as Link } from '../../providers/ui-provider';
-import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { cn } from '../../internal/lib/utils';
 import { BuiltinSkillModal } from '../skills/builtin-skill-modal';
 import { CatalogCard } from './catalog/catalog-card';
+import { CatalogGridSkeleton } from './catalog/catalog-grid';
 import { GRID_CLASSNAME } from './catalog/catalog-grid-tokens';
 import { AccessGroup, type AccessItem, AccessList, BuiltinGroup } from './access-list';
 import type { AgentDraft } from '../sections/view/agent-editor';
@@ -136,9 +136,10 @@ function catalogRows(
   }
   const item = (ext: ProjectCapabilities['extensions'][number]): AccessItem => ({
     id: ext.id,
-    // "Follows the agent tool switch" only where that switch is on screen.
+    // "Follows the agent tool switch" only where that switch is on screen. The context record's
+    // switch is its own row (the agent's `context` setting), so it follows nothing.
     description:
-      ext.controlled_by && agentMode ? `${ext.description ?? ''} ${t('followsTool', { tool: ext.controlled_by })}` : ext.description,
+      ext.controlled_by && ext.controlled_by !== 'context' && agentMode ? `${ext.description ?? ''} ${t('followsTool', { tool: ext.controlled_by })}` : ext.description,
     status: ext.required ? <span className="text-muted-foreground text-xs">{t('alwaysOn')}</span> : undefined,
   });
   // A required platform extension (permission rules on script calls, the show
@@ -158,7 +159,8 @@ function catalogRows(
 function withSwitches(
   view: CapabilityView,
   rows: AccessItem[],
-  catalog: ProjectCapabilities,
+  toolsById: ReadonlyMap<string, ProjectCapabilities['tools'][number]>,
+  extensionsById: ReadonlyMap<string, ProjectCapabilities['extensions'][number]>,
   editor: AgentDraft,
 ): AccessItem[] {
   const toolSwitch = (id: string, aliases: string[]): Pick<AccessItem, 'checked' | 'onCheckedChange'> => {
@@ -174,14 +176,18 @@ function withSwitches(
   };
   return rows.map((row) => {
     if (view === 'tools') {
-      const tool = catalog.tools.find((x) => x.id === row.id);
+      const tool = toolsById.get(row.id);
       return { ...row, ...toolSwitch(row.id, tool?.aliases ?? []) };
     }
     if (view === 'extensions') {
-      const ext = catalog.extensions.find((x) => x.id === row.id);
+      const ext = extensionsById.get(row.id);
       if (!ext || ext.required) return row;
+      // The context record is the agent's `context` field: on is the default (`record`), off is `summary`.
+      if (ext.group === 'platform' && ext.controlled_by === 'context') {
+        return { ...row, checked: editor.draft.context !== 'summary', onCheckedChange: (on) => editor.set('context', on ? 'record' : 'summary') };
+      }
       if (ext.group === 'platform') {
-        const tool = catalog.tools.find((x) => x.id === ext.controlled_by);
+        const tool = ext.controlled_by ? toolsById.get(ext.controlled_by) : undefined;
         return tool ? { ...row, ...toolSwitch(tool.id, tool.aliases) } : row;
       }
     }
@@ -195,10 +201,10 @@ function withSwitches(
   });
 }
 
-const VIEW_COPY: Record<CapabilityView, { title: string; access: string }> = {
-  skills: { title: 'skillsTitle', access: 'skillsAccess' },
-  tools: { title: 'toolsTitle', access: 'toolsAccess' },
-  extensions: { title: 'extensionsTitle', access: 'extensionsAccess' },
+const VIEW_COPY: Record<CapabilityView, { titleKey: string; access: string }> = {
+  skills: { titleKey: 'skillsTitle', access: 'skillsAccess' },
+  tools: { titleKey: 'toolsTitle', access: 'toolsAccess' },
+  extensions: { titleKey: 'extensionsTitle', access: 'extensionsAccess' },
 };
 
 /** Skills, Tools or Extensions, project-wide or for one agent. */
@@ -221,43 +227,59 @@ export function CapabilityLibrary({
   const query = useProjectCapabilities(projectId);
   const catalog = query.data;
   const [search, setSearch] = useState('');
-  // Project admin's filter: the project's own items, Kortix's built-in ones, or both.
-  const [scope, setScope] = useState<'all' | 'project' | 'kortix'>('all');
+  const deferredSearch = useDeferredValue(search);
   // A built-in skill's card opens it here (it is not a file in the project).
   const [builtinSkill, setBuiltinSkill] = useState<string | null>(null);
   const skills = useSkillManagement(projectId, view === 'skills');
 
-  const rows = useMemo(() => (catalog ? catalogRows(view, catalog, t, !!agent) : null), [catalog, view, t, agent]);
-  const match = (row: AccessItem) => {
-    const q = search.trim().toLowerCase();
-    return !q || row.id.toLowerCase().includes(q) || String(row.description ?? '').toLowerCase().includes(q);
-  };
+  const { toolsById, extensionsById } = useMemo(() => {
+    const tools = new Map<string, ProjectCapabilities['tools'][number]>();
+    const extensions = new Map<string, ProjectCapabilities['extensions'][number]>();
+    if (catalog) {
+      for (const tool of catalog.tools) tools.set(tool.id, tool);
+      for (const ext of catalog.extensions) extensions.set(ext.id, ext);
+    }
+    return { toolsById: tools, extensionsById: extensions };
+  }, [catalog]);
 
-  let project = rows?.project.filter(match) ?? [];
-  let builtin = rows?.builtin.filter(match) ?? [];
-  if (view === 'skills') {
-    // A flagged built-in skill whose flag is off says so, with the way to turn it on.
-    builtin = builtin.map((row) =>
-      row.disabled
-        ? {
-            ...row,
-            description: (
-              <>
-                {t('flagOff')}{' '}
-                <Link href={adminPath(projectId, 'feature-flags')} className="text-foreground underline underline-offset-2">
-                  {t('flagSettings')}
-                </Link>
-              </>
-            ),
-          }
-        : row,
-    );
-    project = project.map((row) => ({ ...row, onOpen: skills.open(row.id) }));
-  }
-  if (agent && catalog) {
-    project = withSwitches(view, project, catalog, agent.editor);
-    builtin = withSwitches(view, builtin, catalog, agent.editor);
-  }
+  const rows = useMemo(() => (catalog ? catalogRows(view, catalog, t, !!agent) : null), [catalog, view, t, agent]);
+  const openSkill = skills.open;
+  const { project: filteredProject, builtin: filteredBuiltin } = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
+    const match = (row: AccessItem) =>
+      !q || row.id.toLowerCase().includes(q) || String(row.description ?? '').toLowerCase().includes(q);
+    let nextProject = rows?.project.filter(match) ?? [];
+    let nextBuiltin = rows?.builtin.filter(match) ?? [];
+    if (view === 'skills') {
+      // A flagged built-in skill whose flag is off says so, with the way to turn it on.
+      nextBuiltin = nextBuiltin.map((row) =>
+        row.disabled
+          ? {
+              ...row,
+              description: (
+                <>
+                  {t('flagOff')}{' '}
+                  <Link href={adminPath(projectId, 'feature-flags')} className="text-foreground underline underline-offset-2">
+                    {t('flagSettings')}
+                  </Link>
+                </>
+              ),
+            }
+          : row,
+      );
+      nextProject = nextProject.map((row) => ({ ...row, onOpen: openSkill(row.id) }));
+    }
+    return { project: nextProject, builtin: nextBuiltin };
+  }, [rows, deferredSearch, view, t, projectId, openSkill]);
+
+  const agentEditor = agent?.editor;
+  const { project, builtin } = useMemo(() => {
+    if (!agentEditor || !catalog) return { project: filteredProject, builtin: filteredBuiltin };
+    return {
+      project: withSwitches(view, filteredProject, toolsById, extensionsById, agentEditor),
+      builtin: withSwitches(view, filteredBuiltin, toolsById, extensionsById, agentEditor),
+    };
+  }, [agentEditor, catalog, view, filteredProject, filteredBuiltin, toolsById, extensionsById]);
 
   const grant =
     agent && rows && (view !== 'extensions' || rows.project.length > 0)
@@ -290,59 +312,51 @@ export function CapabilityLibrary({
     </>
   );
 
-  // Project admin. Skills: the All / Project / Kortix filter, Kortix's skills as cards.
-  // Tools and Extensions: no filter; the project's own group only when it has
-  // items, then the built-ins under the API's real groups.
-  let projectSections: ReactNode;
-  if (view === 'skills') {
-    projectSections = (
-      <>
-        {scope !== 'kortix' ? (
-          <AccessGroup title={t('groups.project')} items={project} empty={search ? t('noMatch') : empty} />
-        ) : null}
-        {scope !== 'project' ? (
-          <section className="space-y-3">
-            <h3 className="text-foreground text-sm font-medium">{t('groups.kortix')}</h3>
-            {builtin.length > 0 ? (
-              <div className={GRID_CLASSNAME}>
-                {builtin.map((row) => (
-                  <CatalogCard
-                    key={row.id}
-                    title={<span className="font-mono !tracking-normal">{row.id}</span>}
-                    description={row.disabled ? t('flagOff') : typeof row.description === 'string' ? row.description : undefined}
-                    className={cn(row.disabled && 'opacity-60')}
-                    onClick={() => setBuiltinSkill(row.id)}
-                  />
-                ))}
-              </div>
-            ) : (
-              <p className="text-muted-foreground text-sm text-pretty">{t('noMatch')}</p>
-            )}
-          </section>
-        ) : null}
-      </>
-    );
-  } else {
-    const builtinGroups =
-      view === 'tools'
-        ? BUILTIN_TOOL_GROUPS.map((group) => ({
-            group,
-            items: builtin.filter((row) => catalog?.tools.find((tool) => tool.id === row.id)?.group === group),
-          }))
-        : [{ group: 'platform' as const, items: builtin }];
-    const shown = builtinGroups.filter((g) => g.items.length > 0);
-    projectSections = (
-      <>
-        {project.length > 0 ? <AccessGroup title={t('groups.project')} items={project} /> : null}
-        {shown.map((g) => (
-          <AccessGroup key={g.group} title={t(`groups.${g.group}`)} items={g.items} />
+  // Project admin: one card grid in all three views (Jay, 2026-11-03). The
+  // project's own items lead under "Project"; Kortix's built-ins follow under
+  // their own headings (Tools' under the API's real groups). No filter: the
+  // headings already split the two.
+  const cardGrid = (key: string, title: string, items: AccessItem[], openBuiltin: boolean) => (
+    <section key={key} className="space-y-3">
+      <h3 className="text-foreground text-sm font-medium">{title}</h3>
+      <div className={GRID_CLASSNAME}>
+        {items.map((row) => (
+          <CatalogCard
+            key={row.id}
+            title={row.title ?? <span className="font-mono !tracking-normal">{row.id}</span>}
+            description={row.disabled && openBuiltin ? t('flagOff') : typeof row.description === 'string' ? row.description : undefined}
+            badges={row.status}
+            className={cn(row.disabled && 'opacity-60')}
+            onClick={openBuiltin && view === 'skills' ? () => setBuiltinSkill(row.id) : row.onOpen}
+          />
         ))}
-        {project.length === 0 && shown.length === 0 ? (
-          <p className="text-muted-foreground text-sm text-pretty">{search ? t('noMatch') : empty}</p>
-        ) : null}
-      </>
-    );
-  }
+      </div>
+    </section>
+  );
+  const builtinGroups = useMemo(() => {
+    if (view !== 'tools') return [{ group: 'kortix', items: builtin }];
+    const byGroup = new Map<string, AccessItem[]>();
+    for (const group of BUILTIN_TOOL_GROUPS) byGroup.set(group, []);
+    for (const row of builtin) {
+      const group = toolsById.get(row.id)?.group;
+      if (group) byGroup.get(group)?.push(row);
+    }
+    return BUILTIN_TOOL_GROUPS.map((group) => ({
+      group: group as string,
+      items: byGroup.get(group) ?? [],
+    }));
+  }, [view, builtin, toolsById]);
+  const shownProject = project;
+  const shownBuiltin = builtinGroups.filter((g) => g.items.length > 0);
+  const projectSections: ReactNode = (
+    <>
+      {shownProject.length > 0 ? cardGrid('project', t('groups.project'), shownProject, false) : null}
+      {shownBuiltin.map((g) => cardGrid(g.group, t(`groups.${g.group}`), g.items, true))}
+      {shownProject.length === 0 && shownBuiltin.length === 0 ? (
+        <p className="text-muted-foreground text-sm text-pretty">{search ? t('noMatch') : empty}</p>
+      ) : null}
+    </>
+  );
 
   const body = catalog && railCard ? (
     <div data-testid={`capability-library-${view}`} data-grant={JSON.stringify(agent?.editor.draft[view] ?? null)}>
@@ -359,18 +373,22 @@ export function CapabilityLibrary({
   ) : query.isError ? (
     <ErrorState
       size="sm"
-      title={t('loadError')}
+      // Workspace Skills names its own list; an agent's page loads all three at once.
+      title={!agent && view === 'skills' ? t('skillsLoadError') : t('loadError')}
       action={
-        <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+        <Button variant="outline" onClick={() => void query.refetch()}>
           {t('retry')}
         </Button>
       }
     />
+  ) : !agent ? (
+    // Project admin loads into the same card grid it renders.
+    <CatalogGridSkeleton count={6} />
   ) : (
     <EditorList>
       {[0, 1, 2, 3].map((i) => (
         <li key={i} className="flex min-h-12 items-center gap-3 px-4 py-2">
-          <Skeleton className="h-4 w-40 rounded-sm" />
+          <Skeleton className="h-4 w-40 rounded-md" />
         </li>
       ))}
     </EditorList>
@@ -378,7 +396,7 @@ export function CapabilityLibrary({
 
   return (
     <CapabilityPageShell
-      title={t(VIEW_COPY[view].title)}
+      title={t(VIEW_COPY[view].titleKey)}
       description={agent ? t(`${view}Description`) : t(`${view}ProjectDescription`)}
       action={skills.createButton}
       search={
@@ -390,7 +408,6 @@ export function CapabilityLibrary({
             placeholder={t(`${view}Search`)}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            size="sm"
           />
           {search ? <InputGroupSearchClear onClick={() => setSearch('')} /> : null}
         </InputGroupSearch>
@@ -398,15 +415,7 @@ export function CapabilityLibrary({
       filters={
         agent ? (
           grant ? <GrantModeTabs grant={grant} label={t(VIEW_COPY[view].access)} agentName={agent.name} /> : undefined
-        ) : view !== 'skills' ? undefined : (
-          <Tabs value={scope} onValueChange={(next) => setScope(next as typeof scope)}>
-            <TabsList aria-label={t(VIEW_COPY[view].title)}>
-              <TabsTrigger value="all">{t('scopeAll')}</TabsTrigger>
-              <TabsTrigger value="project">{t('groups.project')}</TabsTrigger>
-              <TabsTrigger value="kortix">{t('groups.kortix')}</TabsTrigger>
-            </TabsList>
-          </Tabs>
-        )
+        ) : undefined
       }
     >
       {body}
@@ -427,6 +436,8 @@ export function CapabilityLibrary({
   );
 }
 
+const noopOpenSkill = () => undefined;
+
 /** Skills' own controls, in both modes: New (chat or form), each skill's files, Remove. */
 function useSkillManagement(projectId: string, on: boolean) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
@@ -435,6 +446,7 @@ function useSkillManagement(projectId: string, on: boolean) {
   const configure = useConfigureThread(projectId);
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const open = useCallback((name: string) => () => setSelectedName(name), []);
   const detailQuery = useQuery({
     queryKey: qk.project.detail(projectId),
     queryFn: () => getProjectDetail(projectId),
@@ -449,14 +461,14 @@ function useSkillManagement(projectId: string, on: boolean) {
   });
   // The config came back without this skill: it really was removed or renamed.
   if (detail.isMissing) setSelectedName(null);
-  if (!on) return { createButton: undefined, modals: null, open: () => undefined };
+  if (!on) return { createButton: undefined, modals: null, open: noopOpenSkill };
   return {
-    open: (name: string) => () => setSelectedName(name),
+    open,
     createButton: canWrite ? (
       <NewEntityMenu
-        label="New"
+        label={tI18nComplete('text18fdd549b2ed')}
         pending={configure.pending}
-        onChat={() => configure.start(newConfigPrompt('skill'))}
+        onChat={() => configure.compose(newConfigPrompt('skill'))}
         manual={{
           label: tI18nComplete.raw('texta38668224f1a'),
           description: tI18nComplete.raw('textedac6130dac7'),
@@ -466,6 +478,7 @@ function useSkillManagement(projectId: string, on: boolean) {
     ) : undefined,
     modals: (
       <>
+        {configure.composer}
         <EntityDetailModal
           projectId={projectId}
           entity={detail.record}

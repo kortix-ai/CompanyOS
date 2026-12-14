@@ -16,6 +16,9 @@ export function createRpcRouter() {
     createRoute({
       method: 'post',
       path: '/{tunnelId}',
+      operationId: 'tunnel.rpc.call',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'human',
       tags: ['tunnel'],
       summary: 'Relay an RPC call to the connected local agent',
       security: [{ bearerAuth: [] }],
@@ -64,7 +67,9 @@ export function createRpcRouter() {
       const outcome = await executeTunnelRpc({
         tunnelId,
         tunnelOwnerAccountId: tunnel.accountId,
-        accountId,
+        // No workspace: the caller reached only a machine they own, so it
+        // acts in that machine's account.
+        accountId: accountId ?? tunnel.accountId,
         actorUserId: c.get('userId') as string | undefined,
         method,
         params,

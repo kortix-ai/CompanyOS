@@ -31,7 +31,7 @@ export const hero = {
   title: 'One CompanyOS for every team.',
   titleMuted: 'Every team’s agents and memory, in one place you own.',
   sub: 'Roll Kortix out team by team. Agents run around the clock on schedules and webhooks, on Kortix Cloud or your own infrastructure, with any model.',
-  caption: 'One account for every team.',
+  caption: 'One workspace for every team.',
   captionMuted: 'Members are unlimited.',
 } as const;
 
@@ -193,7 +193,8 @@ export const pillars = {
    build: guide.mdx "A backend for agents" (REST API, CLI, @kortix/sdk,
      @kortix/ui), "Apps" (an agent builds and deploys an App);
      developers.mdx Quickstart (kortix init, kortix ship).
-   work: pricing-plans.ts Enterprise features (SLA, DPA, dedicated support);
+   work: pricing-plans.ts Enterprise features (SLA, dedicated support; the DPA
+     is on every plan, pricing FAQ `dpa`);
      billing plans-and-access.md (Demo state; contract collection: invoice,
      checkout by card, manual); packages/ui access-shared.ts (an owner or
      admin can turn on the Enterprise demo). */
@@ -252,7 +253,7 @@ export const topics = {
       description: 'A demo, a contract, a team behind it.',
       body: [
         'Try it first: an owner or admin can turn on the Enterprise demo in your own account.',
-        'An Enterprise contract adds an SLA, a DPA and dedicated support.',
+        'An Enterprise contract adds an SLA and dedicated support. The DPA is on every plan.',
       ],
     },
   ],
@@ -278,7 +279,7 @@ export const deployments = [
 
 /** guide.mdx "Models → Set a budget", "Fallback models". No amounts. */
 export const spendRows = [
-  { k: 'Budget per day, week or month', v: 'Per project' },
+  { k: 'Budget per day, week or month', v: 'Per workspace' },
   { k: 'At the limit', v: 'Block, or warn only' },
   { k: 'Alerts', v: 'Email at 80% and 100%' },
   { k: 'Fallback models', v: 'Up to 8, tried in order' },
@@ -388,7 +389,7 @@ export const faqItems = [
     id: 'enterprise-support',
     question: 'What comes with an Enterprise contract?',
     answer:
-      'An SLA, a DPA and dedicated support. You pay by invoice or by card. If a contract ends, single sign-on and directory sync stay on for 14 days, so nobody is locked out.',
+      'An SLA and dedicated support. The DPA is on every plan. You pay by invoice or by card. If a contract ends, single sign-on and directory sync stay on for 14 days, so nobody is locked out.',
   },
   {
     id: 'enterprise-sso',

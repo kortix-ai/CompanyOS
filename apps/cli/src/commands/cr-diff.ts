@@ -1,3 +1,6 @@
+import { changeRequestReviewPath } from '@kortix/shared/change-request-links';
+import { listHosts } from '../api/config.ts';
+import { sameApiBase } from '../api/auth.ts';
 import type { ApiClient } from '../api/client.ts';
 import type {
   ChangeRequest,
@@ -20,6 +23,9 @@ import {
 } from '../command-helpers.ts';
 import { UUID_RE } from '../iam.ts';
 import { C, pad, status } from '../style.ts';
+import { terminalName, terminalText } from '../terminal-text.ts';
+import { webDashboardUrl } from '../web-url.ts';
+import { printSuggestionRevision, printUnshownRevision, suggestionRevision } from './cr-suggestions.ts';
 
 // `kortix cr` — the diff surfaces, plus the plumbing every CR verb shares.
 //
@@ -59,14 +65,15 @@ export function printMergeVerdict(preview: ChangeRequestMergePreview): void {
       `  ${C.yellow}⚠${C.reset} Conflicts in ${preview.conflicts.length} file${preview.conflicts.length === 1 ? '' : 's'}:\n`,
     );
     for (const path of preview.conflicts) {
-      process.stdout.write(`    ${C.faded}${path}${C.reset}\n`);
+      process.stdout.write(`    ${C.faded}${terminalName(path)}${C.reset}\n`);
     }
     process.stdout.write('\n');
   }
 }
 
 export function displayBranch(name: string): string {
-  return UUID_RE.test(name) ? `${name.slice(0, 8)}…` : name;
+  // A branch name is anyone's words: terminal-safe.
+  return UUID_RE.test(name) ? `${name.slice(0, 8)}…` : terminalName(name);
 }
 
 /**
@@ -90,13 +97,56 @@ export async function listAllChangeRequests(
       query.set('cursor', cursor);
     }
     const page = await ctx.client.get<ChangeRequestsListResponse>(
-      `/projects/${ctx.projectId}/change-requests?${query}`,
+      `/workspaces/${ctx.projectId}/change-requests?${query}`,
     );
     all.push(...page.change_requests);
     if (done?.(page.change_requests)) break;
     cursor = page.next_cursor;
   } while (cursor);
   return all;
+}
+
+/**
+ * One page of at most `limit` change requests, newest first, from `cursor`
+ * (a previous page's `next_cursor`). A limit above `maxPerRequest` (the API's
+ * cap) walks several requests, each sized to the rows still wanted, so the
+ * last request's `next_cursor` is exactly where this page ends. An older API
+ * that ignores `limit` and `cursor` sends its full list; the page is cut
+ * here, after the cursor, to `limit` rows.
+ */
+export async function listChangeRequestPage(
+  ctx: { client: ApiClient; projectId: string },
+  status: string,
+  limit: number,
+  cursor: string | undefined,
+  maxPerRequest: number,
+): Promise<{ change_requests: ChangeRequest[]; next_cursor: string | null }> {
+  const rows: ChangeRequest[] = [];
+  let next: string | null | undefined = cursor;
+  let first = true;
+  while (rows.length < limit && (first || next)) {
+    first = false;
+    const want = Math.min(limit - rows.length, maxPerRequest);
+    const query = new URLSearchParams({ status, limit: String(want) });
+    if (next) query.set('cursor', next);
+    const page = await ctx.client.get<ChangeRequestsListResponse>(
+      `/workspaces/${ctx.projectId}/change-requests?${query}`,
+    );
+    if (page.change_requests.length > want) {
+      const after = next ? page.change_requests.filter((cr) => cr.number < Number(next)) : page.change_requests;
+      const kept = after.slice(0, want);
+      if (kept.length === 0) {
+        next = null;
+        break;
+      }
+      rows.push(...kept);
+      next = after.length > want ? String(kept[kept.length - 1]!.number) : null;
+      break;
+    }
+    rows.push(...page.change_requests);
+    next = page.next_cursor ?? null;
+  }
+  return { change_requests: rows, next_cursor: next ?? null };
 }
 
 /**
@@ -114,7 +164,7 @@ export async function resolveCr(
   if (UUID_RE.test(ref)) {
     try {
       const resp = await ctx.client.get<ChangeRequestDetailResponse>(
-        `/projects/${ctx.projectId}/change-requests/${ref}`,
+        `/workspaces/${ctx.projectId}/change-requests/${ref}`,
       );
       return resp.change_request;
     } catch (err) {
@@ -133,10 +183,16 @@ export async function resolveCr(
     );
     const match = list.find((c) => c.number === n);
     if (!match) {
-      process.stderr.write(`${status.err(`No CR #${n} on this project.`)}\n`);
+      process.stderr.write(`${status.err(`No CR #${n} on this workspace.`)}\n`);
       return null;
     }
-    return match;
+    // The list serves each row as stored. The detail read refreshes an open
+    // CR's head and base against the branches, so `head_commit_sha` names
+    // the latest push. When it fails, the list row still answers.
+    return await ctx.client
+      .get<ChangeRequestDetailResponse>(`/workspaces/${ctx.projectId}/change-requests/${match.cr_id}`)
+      .then((resp) => resp.change_request ?? match)
+      .catch(() => match);
   } catch (err) {
     surfaceApiError(err);
     return null;
@@ -153,7 +209,7 @@ export async function crDiff(argv: string[], opts: CtxOpts, json = false): Promi
   let diff: ChangeRequestDiffResponse;
   try {
     diff = await ctx.client.get<ChangeRequestDiffResponse>(
-      `/projects/${ctx.projectId}/change-requests/${cr.cr_id}/diff`,
+      `/workspaces/${ctx.projectId}/change-requests/${cr.cr_id}/diff`,
     );
   } catch (err) {
     return surfaceApiError(err);
@@ -168,10 +224,13 @@ export async function crDiff(argv: string[], opts: CtxOpts, json = false): Promi
     process.stdout.write(`${C.dim}No changes to show.${C.reset}\n`);
     return 0;
   }
+  // File names and the patch are anyone's words: terminal-safe once, for every branch below.
+  const files = diff.files.map((file) => ({ ...file, path: terminalName(file.path) }));
+  const patch = terminalText(diff.patch);
 
   // Files-changed header
   process.stdout.write('\n');
-  for (const f of diff.files) {
+  for (const f of files) {
     const tag =
       f.status === 'added'
         ? `${C.green}+${C.reset}`
@@ -183,21 +242,26 @@ export async function crDiff(argv: string[], opts: CtxOpts, json = false): Promi
     );
   }
   process.stdout.write(
-    `\n  ${C.dim}${diff.files_changed} file${diff.files_changed === 1 ? '' : 's'},${C.reset} ${C.green}+${diff.additions}${C.reset} ${C.red}-${diff.deletions}${C.reset}\n\n`,
+    `\n  ${C.dim}${diff.files_changed} file${diff.files_changed === 1 ? '' : 's'},${C.reset} ${C.green}+${diff.additions}${C.reset} ${C.red}-${diff.deletions}${C.reset}\n`,
   );
+  // `cr` was read before the diff: the revision printed is never newer than the diff. Only a diff it
+  // printed names the merge: a dropped patch (`patch_truncated`) shows no body, so it names none.
+  if (patch.length > 0 && diff.patch_truncated !== true) printSuggestionRevision(cr, 'content');
+  else if (suggestionRevision(cr) !== undefined) printUnshownRevision(cr, diff.patch_truncated === true, await changeRequestWebUrl(ctx, cr.cr_id));
+  process.stdout.write('\n');
 
   if (noColor) {
-    process.stdout.write(diff.patch);
+    process.stdout.write(patch);
     return 0;
   }
 
   // Lightweight terminal coloring for the unified patch
   const useColor = process.stdout.isTTY ?? false;
   if (!useColor) {
-    process.stdout.write(diff.patch);
+    process.stdout.write(patch);
     return 0;
   }
-  for (const line of diff.patch.split('\n')) {
+  for (const line of patch.split('\n')) {
     if (line.startsWith('+++') || line.startsWith('---')) {
       process.stdout.write(`${C.bold}${line}${C.reset}\n`);
     } else if (line.startsWith('@@')) {
@@ -237,7 +301,7 @@ export async function crVersionDiff(argv: string[], opts: CtxOpts, json = false)
   let diff: VersionDiffPreview;
   try {
     diff = await ctx.client.get<VersionDiffPreview>(
-      `/projects/${ctx.projectId}/version-diff?${params.toString()}`,
+      `/workspaces/${ctx.projectId}/version-diff?${params.toString()}`,
     );
   } catch (err) {
     return surfaceApiError(err);
@@ -262,4 +326,16 @@ export async function crVersionDiff(argv: string[], opts: CtxOpts, json = false)
       ` ${C.green}+${diff.additions}${C.reset} ${C.red}-${diff.deletions}${C.reset}\n\n`,
   );
   return 0;
+}
+
+/** The server's workspace URL is authoritative; old servers fall back to the selected host. */
+export async function changeRequestWebUrl(
+  ctx: { client: ApiClient; projectId: string },
+  crId: string,
+): Promise<string> {
+  const project = await ctx.client.get<{ dashboard_url?: string }>(`/workspaces/${ctx.projectId}`).catch(() => null);
+  const host = listHosts().find(({ host }) => sameApiBase(host.url, ctx.client.apiBase))?.host;
+  const workspaceUrl = project?.dashboard_url || `${webDashboardUrl(ctx.client.apiBase, host?.dashboard_url)}/workspaces/${encodeURIComponent(ctx.projectId)}`;
+  const path = changeRequestReviewPath(ctx.projectId, crId);
+  return `${workspaceUrl.replace(/\/+$/, '')}/review${path.slice(path.indexOf('?'))}`;
 }

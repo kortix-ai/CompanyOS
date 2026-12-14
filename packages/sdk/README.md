@@ -31,7 +31,16 @@ const kortix = createKortix({
   backendUrl: "https://api.kortix.com/v1",
   getToken,
 });
-await kortix.projects.list();
+await kortix.workspaces.list();
+```
+
+Inside a Kortix sandbox (a session, or a program agent's turn), call
+`createKortix()` with no options. It reads the sandbox's own `KORTIX_API_URL`
+and `KORTIX_TOKEN`, so every call acts as the session's agent:
+
+```ts
+const kortix = createKortix();
+await kortix.project(process.env.KORTIX_PROJECT_ID!).sessions.list();
 ```
 
 ### Call external systems through Connectors
@@ -94,7 +103,7 @@ await linear.accounts();
 ```
 
 An action outside the file accepts any object and returns `output: unknown`.
-Managed Composio and Pipedream connectors publish no output schema, so their
+Managed Composio connectors publish no output schema, so their
 `output` stays `unknown`. `ConnectorArgs<'linear', 'list_issues'>` and
 `ConnectorResult<'linear', 'list_issues'>` name the same types.
 
@@ -127,8 +136,8 @@ Nothing connected yet? Start a hosted authorization and say who the new account
 belongs to:
 
 ```ts
-await project.connectors.pipedream.connect('gmail', { owner: 'me' });      // my own
-await project.connectors.pipedream.connect('gmail', { owner: 'project' }); // shared
+await project.connectors.connect('gmail', { owner: 'me' });      // my own
+await project.connectors.connect('gmail', { owner: 'project' }); // shared
 
 // Or hand a human a link instead of authorizing inline:
 await project.setupLinks.requestConnector({ slug: 'gmail', owner: 'project' });
@@ -286,7 +295,7 @@ no build step required:
 ## Entry points
 
 `@kortix/sdk` is the canonical entry — everything framework-free lives there.
-Eight others are stable, each for a reason that fits in one sentence:
+Nine others are stable, each for a reason that fits in one sentence:
 
 | Entry                           | Why it is separate                                         |
 | ------------------------------- | ---------------------------------------------------------- |
@@ -296,6 +305,7 @@ Eight others are stable, each for a reason that fits in one sentence:
 | `@kortix/sdk/genui`             | needs the optional peers `zod` and `@openuidev/lang-core`  |
 | `@kortix/sdk/genui/react`       | React and the Generative UI peers                          |
 | `@kortix/sdk/wire-message-id`   | the message-id mint alone, one file with no imports (also at root) |
+| `@kortix/sdk/wire-values`       | the session wire value sets alone, one file with no imports (also at root) |
 | `@kortix/sdk/workspace-search`  | the workspace search client; the root does not export it   |
 | `@kortix/sdk/capture-rules`     | the Kortix Capture constants alone                         |
 | `@kortix/sdk/internal/*`        | unsupported, outside semver                                |
@@ -306,10 +316,8 @@ Install the optional peers before you use the React entry:
 npm install @kortix/sdk react @tanstack/react-query
 ```
 
-Older subpaths (`@kortix/sdk/projects-client`, `/turns`, …) still work and are
-`@deprecated`. Import from the root instead — see **Entry points** below, and
-the [SDK reference](https://kortix.com/docs/#deprecated-names) for the full
-list of aliases (21 of them).
+The older subpaths (`@kortix/sdk/projects-client`, `/turns`, …) were removed in
+0.15.0. Import from the root instead — see **Entry points** below.
 
 > **React Native / Expo:** REST works. Live streaming works with a host
 > transport: pass `configureKortix({ eventStreamTransport })` (one connection's
@@ -330,9 +338,9 @@ const kortix = createKortix({
       .then((s) => s.data.session?.access_token ?? null),
 });
 
-// Projects
-const projects = await kortix.projects.list();
-const detail = await kortix.project(pid).detail();
+// Workspaces (a workspace id is the project id: `kortix.project(pid)` still works)
+const workspaces = await kortix.workspaces.list();
+const detail = await kortix.workspace(pid).detail();
 await kortix.project(pid).secrets.upsert({
   name: "LOCAL_TOOL_TOKEN",
   value,
@@ -364,7 +372,7 @@ const projectInventory = await kortix
 const mine = await kortix.project(pid).sessions.list({ parent: "root", startedBy: "me" });
 const found = await kortix.project(pid).sessions.list({ parent: "root", q: "nightly" }); // searches every visible session
 const spawned = await kortix.project(pid).sessions.list({ parent: mine[0].session_id });
-// React: useProjectSessions(pid, { parent: "root", startedBy: "me" }), useSessionChildren(pid, parentId)
+// React: useWorkspaceSessions(pid, { parent: "root", startedBy: "me" }), useSessionChildren(pid, parentId)
 
 // Sessions (id-bound handle)
 const s = kortix.session(pid, sid);
@@ -388,6 +396,89 @@ await s.answerQuestion(questions[0].id, [["Yes"]]); // null dismisses it
 await s.compact(); // only when health() lists `session.compact`
 ```
 
+### Git hosting migration
+
+`listGitHostingProviders(workspaceId)` reports provider availability and connection references, never provider credentials. Use `connectGitHostingProvider`, `listGitHostingRepositories` and `createGitHostingRepository` to prepare a destination. GitHub repository creation can use `installation_id` plus a short-lived `github_user_token`; GitLab and Bitbucket use a workspace `connection_id`.
+
+`migrateWorkspaceGit({ workspace_id, provider, connection_id, repo_url, expected_repo_url })` copies managed history and returns `{ project, git_connection }`. GitHub also accepts its installation and user-proof pair. Stop active sessions and close open change requests first. A stale expected source or conflicting destination is refused. The owned repository is never deleted on rollback. Provisioning accepts optional `git` with `source_workspace_id`, `provider`, `connection_id` and exactly one of `repository: { clone_url }` or `create: { name, namespace? }`.
+
+### Agent directory
+
+Experimental, behind the workspace flag `channels`. The agent directory lists the agents from `kortix.yaml` that a person can message, each in their own chat. An entry is not a new record. Every agent except `mode: subagent` ones is listed, and My Kortix is one when the workspace runs it. An agent's chat is the person's DM space with the agent.
+
+```ts
+const directory = kortix.workspace(workspaceId).agentDirectory;
+const agents = await directory.list(); // [{ name, display_name, model, status, is_default, builtin, chat_space_id }]
+const chat = await kortix.workspace(workspaceId).spaces.dm(agents[0].name); // the person's chat, created on first call
+const { agent, stopped_sessions } = await directory.setPaused('marketing', true);
+```
+
+`status` is `active`, `paused` or `off` (kortix.yaml disables the agent). A paused agent still gets messages. No schedule, webhook, event or monitor starts it, and pausing stops its running tasks for every person. A person firing a trigger by hand still runs it. Pausing needs the trigger-update permission. Both calls reject with 403 `feature_disabled` while `channels` is off. The REST functions are `listWorkspaceAgentDirectory(workspaceId)` and `setWorkspaceAgentPaused(workspaceId, name, paused)`; the types are `WorkspaceAgentEntry` and `WorkspaceAgentPauseResult`.
+
+React: `useWorkspaceAgentDirectory(workspaceId, { enabled })` and `useSetWorkspaceAgentPaused(workspaceId)`. Opening a chat with `useOpenWorkspaceDm` refreshes the list's `chat_space_id`.
+
+### Bots
+
+Experimental, behind the workspace flag `kortix_bot`. Bots v1: a Bot is a primary agent of kortix.yaml (`agents.<slug>.primary: true`), and `bot_id` is the agent's slug. Its name, description and instructions are the agent's own; who may use it is the agent's grants. My Kortix, when the workspace has it, is the first Bot (`builtin: true`). Each person has one chat with each Bot, a one-to-one DM, and the Bot's background work runs in its own sessions (`BotRun`).
+
+```ts
+const bots = kortix.workspace(workspaceId).bots;
+const list = await bots.list(); // My Kortix first; each with unread, last_message, needs_you_count, working_count, chat_session_id
+const chat = await bots.chat('release-helper'); // { session_id, generation, previous_session_ids, member_count: 1 }
+await bots.read('release-helper'); // clears `unread`
+const runs = await bots.allRuns(); // the working sessions of all your Bot chats, newest first
+const feed = await kortix.workspace(workspaceId).needsYou({ bot: 'release-helper' }); // { items, resolved_today, by_bot }
+```
+
+**One chat per person.** Open `chat.session_id` with `useSession`. The API replaces the session when it can no longer continue: `generation` goes up by 1 and the older sessions are in `previous_session_ids`, newest first, at most 20. `create` and `update` also take the agent's `color` and `model`; `update` takes `drive_enabled` (the Bot's Drive folder `drive_path`, mounted at `/drives/agent`) and `capabilities` (`BOT_CAPABILITIES`; each also needs its workspace flag).
+
+**Needs you.** `getNeedsYou(workspaceId, { bot })` lists what waits on the caller across the workspace: session questions and permission asks, connector approvals, review items, change requests and goals (`NeedsYouItem`). Each item names the agent that asked and its Bot, and resolves at its own `href`. `by_bot` counts open items per Bot slug.
+
+React: `useBots`, `useBot`, `useBotChat`, `useBotRuns`, `useAllBotRuns(workspaceId)` (re-reads every 5 s while a run runs, else every 60 s), `useNeedsYou(workspaceId, { bot })` (re-reads every 15 s), `useMarkBotRead(workspaceId)` (optimistic, rolls back on a refusal), `useCreateBot` and `useUpdateBot`.
+
+**Messages.** The chat is a stored DM, apart from the sessions that do the work. Every prompt a person sends is a `person` message. A Bot posts an `agent` message with `kortix board post` (`source: 'cli'`), and the platform posts a chat session turn's last visible text when the turn ends (`source: 'auto'`), unless the Bot already posted that text since the turn's prompt. `seq` orders the chat from 1, across all its sessions.
+
+```ts
+const page = await bots.messages('release-helper'); // { messages, has_more }: the newest 50, oldest first
+const older = await bots.messages('release-helper', { before: page.messages[0].seq, limit: 50 });
+const found = await bots.messages('release-helper', { q: 'weekly update' }); // text contains, case-insensitive
+```
+
+The REST function is `listBotMessages(workspaceId, botId, { before, limit, q })`, and it rejects with 404 `bot_not_found` while `kortix_bot` is off. React: `useBotMessages(workspaceId, botId, { sessionId, live })` reads the pages newest first and serves `{ messages, hasOlder, loadOlder, refetch }`, every message once, oldest first. With `sessionId` (the chat's current session), it reads the DM again when that session's log says a prompt landed, a tool call finished or a turn settled; a streamed word never re-reads it. `live: true` adds a read every 5 s (a task's post is not in the chat's log). `botLiveReply(messages, thread, { sessionId, busy })` is the reply the turn writes now, from the session's root thread: its `text`, `streaming`, the turn's `activity` ("Reading files..."), and `postedAs`, the stored message that carries it once one does. Draw the live reply until `postedAs` is set, then draw that message instead.
+
+**Tasks.** A task is one unit of Bot work the caller sees, opens, replies to and closes. Each belongs to the caller's chat with one Bot and is private to the caller. The quick-add field starts one (`origin: 'person'`), and every background session the Bot starts from its chat is one too (`origin: 'bot'`). The server derives `status` on every read: `needs_you`, `working`, `scheduled` (`next_at`), `failed`, `ready_for_review`, `done`, `archived`. The task's `session_id` is also its reply thread.
+
+```ts
+const tasks = kortix.workspace(workspaceId).bots.tasks;
+const { tasks: open, counts } = await tasks.list({ view: 'open' }); // counts: { needs_you, ready, working, scheduled, suggested }
+const task = await tasks.create('release-helper', { task_id: generateSessionId(), title: 'Draft the weekly update' }); // status 'working'; idempotent on task_id
+const detail = await tasks.get(task.task_id); // + report, outputs, reminders, open_ask_ids; never boots the box
+await tasks.update(task.task_id, { state: 'done' }); // or 'archived', 'started' (re-open), or { title }
+```
+
+The REST functions are `listBotTasks`, `getBotTask`, `createBotTask` and `updateBotTask`. Refusals: 404 `bot_task_not_found`, 409 `bot_task_limit` (with `retry_at`), 409 `bot_task_exists`, 400 `bot_invalid`. A task that is ready for review is also a `task_ready` item in Needs you.
+
+**Suggestions.** A Bot suggests tasks from what is open in its connected connectors (issues, pull requests, mail, calendar, tickets). A suggestion is a task with `state: 'suggested'`, `origin: 'suggestion'` and no session. Nothing runs until the caller starts it.
+
+```ts
+await tasks.requestSuggestions('release-helper'); // { requested: true, apps: ['Tracker'] }: the Bot records up to 3 in the next minute or two
+// { requested: false, apps: [] }: the Bot holds no connected app, so nothing is queued
+const { tasks: suggested, counts } = await tasks.list({ view: 'suggested' }); // counts.suggested: how many wait
+await tasks.update(suggested[0].task_id, { state: 'started' }); // starts it in its own session: status 'working'
+await tasks.update(suggested[1].task_id, { state: 'archived' }); // dismisses it
+await tasks.update(suggested[1].task_id, { state: 'suggested' }); // undoes the dismissal
+```
+
+The REST function is `requestBotSuggestions(workspaceId, botId)`. A repeat within a minute is the same request. Refusals: 409 `bot_suggestion_limit` (the chat already holds 10 suggestions), 409 `bot_task_limit` with `retry_at` on a start (it stays a suggestion), and 400 `bot_invalid` for `{ state: 'done' }` on a suggestion. `{ state: 'suggested' }` undoes a dismissal: only a dismissed suggestion that was never started returns to the list (400 `bot_invalid` for any other task, 409 `bot_suggestion_limit` when the chat is full). `counts.suggested` is absent from an older server: read it as 0.
+
+React: `useBotTasks(workspaceId, { view, botId })` (re-reads every 5 s while a task works or needs you, else every 60 s; paused in a background tab), `useBotTaskCounts(workspaceId)` (the same cache, counts only), `useBotTask(workspaceId, taskId)` (never calls `/start`), `usePrefetchBotTask(workspaceId)` / `prefetchBotTask(queryClient, workspaceId, taskId)` (hover intent), `useCreateBotTask(workspaceId, botId)`, `useUpdateBotTask(workspaceId)`, `useBotTaskReply(workspaceId, taskId)` with `useBotTaskReplies(workspaceId, taskId)` (the reply bubbles), and `useCreateSessionReminder(workspaceId, sessionId)`. Every write is optimistic and rolls back on a refusal.
+
+Suggestions in React: `useBotTasks(workspaceId, { view: 'suggested', botId })` lists them. `useUpdateBotTask(workspaceId)` starts one (`{ state: 'started' }`: it leaves the suggested lists and joins the open lists at once, as `working`) or dismisses it (`{ state: 'archived' }`); `{ state: 'suggested' }` is the Undo of a dismissal this page made (the suggestion returns to the suggested lists at once, first). `useRequestBotSuggestions(workspaceId, botId)` asks the Bot for more: the suggested lists then re-read every 5 s for `BOT_SUGGESTIONS_WAIT_MS` (2 minutes), and `useBotSuggestionsRequestedAt(workspaceId, botId)` serves the time of that request for a "looking" state.
+
+**Retired in v1.** Archive, unarchive, the inbox, channels, members and iMessage answer `410 bot_route_retired`. Their functions and hooks stay exported, unchanged, and carry `@deprecated`.
+
+Refusals reject with an `ApiError`: 404 `bot_not_found`, 403 `bot_forbidden`, 400 `bot_invalid`, 409 `bot_exists`, 410 `bot_route_retired`.
+
 ### Apps
 
 `kortix.project(projectId).apps` deploys immutable App releases behind one stable URL: releases, machines per process group, persistent volumes. New Apps use `private` access. Apps is generally available: every project can create and deploy them.
@@ -407,6 +498,8 @@ await apps.access.update(app.app_id, {
 });
 const browserSession = await apps.access.session(app.app_id);
 ```
+
+Deployment inputs accept optional `source_commit`, `source_ref`, and `source_force` provenance. Deployment reads return these fields. `kortix apps deploy` records the checkout HEAD and branch, warns for dirty files, and refuses before upload when HEAD does not contain the live commit. Merge the live commit first, or use `--force` (recorded on the deployment). Legacy releases, non-git sources, and commits still unknown after fetching skip this CLI check. This is a client-side ancestry check, not server-side serialization of concurrent deploys.
 
 Access modes are `private`, `project`, `restricted`, `public`, and `password`. An access session exchanges a five-minute URL for an eight-hour, host-only cookie. A stopped or idle App resumes on the same public request. Transient machine requests receive `202 app_starting` and `Retry-After: 3`.
 
@@ -433,7 +526,18 @@ await apps.update(site.app_id, { uses: ['api'], labels: ['frontend'] });    // t
 await apps.update(api.app_id, { display: { preview: 'none' } });           // its Apps-tab card shows an icon, not a live thumbnail
 ```
 
-`@kortix/sdk/react` adds `useAppMachines`, `useAppVolumes`, and `useAppVolumeSnapshots`.
+A custom domain (capability `custom_domains`) serves an App on a domain its owner controls. It needs a TXT record that proves ownership and a CNAME record that routes the traffic; both come back in `dns_records`. The status moves `pending` → `connecting` → `active`, or `failed` with a `message`. An active domain costs `credits_per_month` credits per 30 days. An App holds at most `max_domains`.
+
+```ts
+const added = await apps.domains.add(site.app_id, 'app.acme.com');   // pending, with the TXT and CNAME records
+for (const record of added.dns_records) console.log(record.type, record.name, record.value);
+const checked = await apps.domains.verify(site.app_id, added.domain_id); // checks DNS now; Kortix also checks every 2 min
+await apps.domains.remove(site.app_id, added.domain_id);              // stops serving and stops the charge
+```
+
+A refusal is an `ApiError` with `code` `app_domain_invalid`, `app_domain_reserved`, `app_domain_taken`, `app_domain_limit` (5 per App, 20 per account), `app_domain_removing` (the App is still removing it) or `app_domains_unavailable`.
+
+`@kortix/sdk/react` adds `useAppMachines`, `useAppVolumes`, `useAppVolumeSnapshots`, and `useAppDomains`.
 
 `send()` reads the persisted session model and
 agent before the first prompt on a handle. This prevents a snapshot-inherited
@@ -449,13 +553,30 @@ the prompt inbox. The API copies those bytes into the sandbox after startup. Upl
 sandbox. Reads return a `Blob` and require access to the session. Retries of the same `File`
 reuse the successful upload; an explicit `attachmentId` supports caller-managed retries.
 
+### Dictation (speech-to-text)
+
+`kortix.project(id).dictation.transcribe(audio, { surface })` turns one recorded clip into
+text for a composer. `audio` is a `Blob` (WebM, Ogg, MP4/M4A, MP3, WAV or FLAC) or, on
+React Native, a device file `{ uri, name, type }`. It returns `{ text, seconds, credits }`.
+The workspace pays 1 credit per minute of audio, billed per second, on every plan, speech
+or not; a clip with no speech returns `text: ''`. `dictation.info()` returns
+`{ available, credits_per_minute, max_seconds, max_bytes }`: hide the microphone when
+`available` is false (a self-hosted server without managed models). Neither the audio nor
+the text is stored. A refusal throws `ApiError` with `code` `insufficient_credits` or
+`budget_exceeded` (402), `rate_limit_exceeded` (429), or `dictation_unavailable`,
+`dictation_busy` or `dictation_failed` (503).
+
+```ts
+const { text } = await kortix.project(projectId).dictation.transcribe(clip, { surface: 'web' });
+```
+
 ### Session labels and metadata
 
 Every session carries `labels: string[]` and a free-form `metadata` object. Set both
 at `project.sessions.create({ labels, metadata })`. `session.update({ labels })`
 replaces the labels; `session.update({ metadata })` merges keys, and a `null` value
 removes a key. `project.sessions.listPage({ labels })` returns only sessions that carry
-every given label, and `useProjectSessions(projectId, { labels })` does the same in
+every given label, and `useWorkspaceSessions(projectId, { labels })` does the same in
 React. Each label is 1–64 characters, at most 20 per session; one metadata write is at
 most 16,384 characters of JSON. Example: `examples/12-session-labels.ts`.
 
@@ -494,9 +615,10 @@ In React, `useSessionMessageAuthors(projectId, sessionId, messageCount)` reads t
 
 ### Share one response
 
-The web session's **Share response** button publishes one finished response.
-The prompt stays private unless the person selects **Prompt and response**.
-The SDK exposes the same operations as named exports:
+Response sharing is available through the SDK and API. The transcript no longer
+offers a Share response button or dialog. Existing public links remain active.
+Use `unshareTurn` to revoke an existing link. The prompt stays private unless
+`include_prompt` is true. The SDK exposes these operations as named exports:
 
 ```ts
 import { getTurnShare, shareTurn, unshareTurn, getPublicResponse } from '@kortix/sdk';
@@ -555,13 +677,35 @@ await s.workflows.control(runId, { action: 'pause' }) // 'resume' | 'stop' | 're
 `send` answers `{ status, message, to, note }`: `delivered`, `held` (the receiver's person
 approves it), `refused`, or `dropped` (a duplicate). A `to` that names several sessions is a
 `409` with the candidates. A session row carries `board_state` (`working`, `needs_input`,
-`idle`, `completed`, `failed`, `stopped`), `attention`, `last_activity_at`, `result_excerpt`,
-`agent_handle`, `team_lead_session_id` and `inbound`; `listProjectSessionsPage(projectId,
+`idle`, `completed`, `failed`, `stopped`), `work_state`, `attention`, `last_activity_at`, `result_excerpt`,
+`agent_handle`, `team_lead_session_id` and `inbound`; `listWorkspaceSessionsPage(projectId,
 { teamLead })` lists a lead's teammates. In React: `useReachableAgents(pid, sid, scope?)`,
 `usePeerMessages(pid, sid, direction?)` (with `approve` and `deny`), `useTeamTasks(pid, lead)`,
 `useTeammates(pid, lead)` and `useSessionWorkflows(pid, sid)` (with `control`). Each polls
 every 5 s while the page is visible, a running workflow every 2 s. A workflow poll never
-starts a stopped session.
+starts a stopped session. A workflow read whose runs all ended stops polling, unless
+`live: true` says the session works and can start a new run.
+
+#### Is the work done?
+
+A session row has three state fields. Wait on `work_state`, never on `status`.
+
+| Field | Values | Meaning |
+| --- | --- | --- |
+| `work_state` | `running`, `completed`, `failed`, `stopped`, `idle` | Is the work done. `running` while a turn runs or the session waits for its person (`board_state` `working` or `needs_input`). |
+| `status` | `running`, `stopped`, `failed`, … | The stored row lifecycle: `running` from the start until the computer stops. |
+| `runtime_status` | `provisioning`, `active`, … | The computer. An idle computer stays `active` for up to ~10 minutes after the turn ends. |
+
+A child that finished and answered reads `work_state: 'completed'` at once and still reads
+`status: 'running'` until its computer stops. `sessionWorkState(row)` returns `work_state`,
+or derives it from `board_state` (then `working`) on an older API:
+
+```ts
+import { listWorkspaceSessionsPage, sessionWorkState } from '@kortix/sdk';
+
+const { items } = await listWorkspaceSessionsPage(projectId, { parent: leadId });
+const done = items.every((row) => sessionWorkState(row) !== 'running');
+```
 
 ### React runtime
 
@@ -586,8 +730,8 @@ A live read that returns no messages keeps the saved messages on screen: it mean
 lost its state, not that the conversation is empty. The first live read with messages reconciles them.
 Missing or rejected history falls back to the existing runtime path.
 An open reads the session log (`GET …/log`), on every host, with no project flag:
-`useSession`, `readSavedSessionCopy` (returned as `log`), `useSessionSync` with no `mirror` or
-with `savedChild`, and `loadSessionExportMessages`. The host applies a page it reads itself to
+`useSession`, `readSavedSessionCopy` (returned as `log`), `useSessionSync` without
+`mirror: null` or with `savedChild`, and `loadSessionExportMessages`. The host applies a page it reads itself to
 the session store and renders `useSessionLogThread`. No hook and no SDK read sends
 `GET …/transcript`, whatever the log answers. A new session's 404 with
 `code: 'session_log_missing'` keeps the session on the log with nothing in it: the runtime's rows
@@ -596,9 +740,9 @@ the copy already on screen and reads the page again after 2 s, 10 s and 30 s, or
 `Retry-After` (at most 60 s). Either is read again at the next turn end and after a stream
 reconnect. Without a log in the store, `useSession().loadOlder` pages the runtime. An export
 with no page reads the runtime, and fails when the runtime has nothing. The session-open
-snapshot (`GET …/snapshot`) asks for no v1 window (`?transcript=0`). The v1 reads
-(`getSessionTranscript`, `getSessionTranscriptSync`, `transcript`, `transcriptSync`) are
-deprecated.
+snapshot (`GET …/snapshot`) asks for no v1 window (`?transcript=0`): its `transcript` leg is
+the pointer only. The v1 transcript reads were removed in the session-log major (see
+`CHANGELOG.md`); read the log with `getSessionLogPage` (`kortix.session(p, s).log(query)`).
 
 `useSession().savedTranscript` says whether that saved conversation can show before the
 computer wakes: `loading` while a saved copy may still arrive, `shown` once messages are in
@@ -607,10 +751,16 @@ placeholder rows on `loading` and its boot screen only on `none`.
 `useSession().conversationEmpty` is true when the saved copy proves the conversation empty
 (a complete read of the runtime found no messages), no turn ended since, and nothing is open
 or queued. A host renders the composer then, not a boot screen.
+`useSession().bootImage` is the sandbox image step of a provisioning box (`/start`'s
+`boot.image`, a `SessionStartImageStep`): `state` is `resolving`, `serving_last_ready`,
+`waiting_for_build`, `building`, `copying_to_region` or `waiting_for_provider`, with
+`image` and `since`. A boot screen names that step. It is `null` outside the `provisioning`
+phase, once ready, and against an API that does not send it.
 
 A host that registers a saved-copy store (`setSavedCopyStore(createSavedCopyStore({ storage,
 userId }))`) gets the kept copy painted before the first frame; the server's copy reconciles
-into it by message ID. `createPersistedQueryCache` does the same for accounts, projects and
+into it by message ID. The store keeps the newest session-log page of each session
+(`SessionLogPage`, under `<namespace>.log`) and deletes the v1 copies an older SDK kept. `createPersistedQueryCache` does the same for accounts, projects and
 the paged session list. Both are per user and bounded; clear both on sign-out. Session
 states have one set of words for every host: `sessionListStatus`, `SESSION_LIST_STATUS`,
 `sessionConnectionLabel`, `SESSION_NOTICE`, and `turnRetryLabel`.
@@ -650,93 +800,68 @@ Message retries keep the originating sandbox URL after navigation. A `404` or
 `410` message read stops automatic retries and preserves the cached transcript.
 An explicit reconciliation can recover the controller when the session returns.
 
-## Artifact comments and activity
+## Goals
 
-Projects enable `artifacts` and `artifact_comments` before using comments.
-`artifact_comments` defaults off. Agent tokens need `project.artifact.comment`.
-Every comment identifies its author as a user or a session.
+A goal is what a person wants plus a definition of done (project flag
+`goals`, off by default). The API owns its state, pause, owner and verifier
+sessions, limits and verification; the goal's Drive folder holds the brief
+(`GOAL.md`), `log.md` and `evidence/`. Lifecycle fields written into
+`GOAL.md` change nothing.
 
 ```ts
-const artifact = kortix.project(projectId).artifacts;
-const thread = await artifact.comments.create(artifactId, {
-  anchor: { type: 'none', version: entryVersion },
-  body: 'Confirm the forecast.',
-});
-await artifact.comments.reply(artifactId, thread.thread_id, { body: 'Confirmed.' });
-const handoff = await artifact.comments.send(artifactId, {
-  thread_ids: [thread.thread_id],
-  batch_id: crypto.randomUUID(),
-  agent: 'reviewer',
-});
-await artifact.comments.setStatus(artifactId, thread.thread_id, 'resolved');
-const threads = await artifact.comments.list(artifactId, { status: 'all' });
-const activity = await artifact.activity(artifactId, { limit: 50 });
+import { createWorkspaceGoal, listWorkspaceGoals, pauseWorkspaceGoal, WorkspaceGoalConflictError } from '@kortix/sdk';
+
+// goalId is the idempotency key: retry with the same id, get the same goal.
+const { goal } = await createWorkspaceGoal(projectId, { outcome: 'EU billing live', goalId });
+
+const [first] = await listWorkspaceGoals(projectId);
+if (first?.capabilities.pause) {
+  try {
+    const { projectGoal } = await pauseWorkspaceGoal(projectId, first, 'Paused from my app.');
+    console.log(projectGoal.revision); // the new revision
+  } catch (error) {
+    // Someone changed the goal first: error.goal is the goal as it is now.
+    if (error instanceof WorkspaceGoalConflictError) console.log(error.goal.record.state);
+    else throw error;
+  }
+}
 ```
 
-Text anchors carry `version`, `quote`, `prefix`, and `suffix`. `quote`,
-`prefix`, and `suffix` each accept up to 32 UTF-16 code units. Point and region anchors carry a CSS selector,
-element-relative fractions, viewport width, and scroll position.
+- Show a control only when `goal.capabilities` allows it. A read-only viewer
+  gets every capability `false`.
+- `criteria[].verified` is set only by a passed independent verification;
+  `criteria[].reported_met` is the agent's claim.
+- `blockedReason` says why a goal cannot go on (`credits`, `wake_cap`,
+  `session_cap`, `owner_lost`, `storage`, `flag_off`, `setup`).
+- `replyToWorkspaceGoal(projectId, goal, text, { answerId })` answers as the
+  caller; one answer per `answerId`.
+- React: `useWorkspaceGoals`, `useWorkspaceGoal`, `useWorkspaceGoalEvents`,
+  `useWorkspaceGoalFiles`, `useSessionGoal`, and `useWorkspaceGoalControl` (one
+  request per double submit, the cache updated on success and on a `409`).
+- Deprecated: `WorkspaceGoal.heartbeat` is always `null`;
+  `CreateWorkspaceGoalInput.sessionId` is sent as the goal id.
 
-The root exports `listArtifactComments`, `createArtifactComment`,
-`replyArtifactComment`, `setArtifactCommentStatus`, `editArtifactComment`,
-`deleteArtifactComment`, and `listArtifactActivity`. The write functions return
-the thread or comment. `getArtifactCommentThread(projectId, threadId)` resolves
-a bare thread id with the same visibility checks. Activity returns
-`{ items, next_cursor, older_versions }`; pass `next_cursor` as `cursor` to
-read the next page. Unknown historical save authors remain `System`.
+## Any API operation by id
 
-Comments and replies also accept optional `marks` and `screenshot_base64`. Marks are normalized pen, arrow, or rectangle geometry relative to a region anchor. PNG and WebP screenshots are limited to 2 MiB decoded. `parseArtifactCommentMarks` validates the published `marks: unknown[]` response without changing that existing type. Invalid stored marks return `null`; an empty array is valid.
+Every Kortix API operation has a stable id (`secrets.set`, `sessions.list`),
+the same ids the CLI, MCP and the `kortix` connector use. `callOperation`
+reaches any of them without a hand-written client function:
 
-`readArtifactCommentScreenshot(projectId, artifactId, commentId, { signal? })` returns a `Blob` through the authenticated API. The project facade exposes `project.artifacts.comments.readScreenshot(artifactId, commentId)`. Every read checks Artifact visibility. A missing, deleted, or inaccessible screenshot answers `404`. The optional `screenshot_url` response field is a protected relative API path, not a public image URL. `useArtifactCommentScreenshot(projectId, artifactId, commentId)` reads the same authenticated blob for a mounted thumbnail, without retaining it after unmount. A browser host creates an object URL from the returned blob and revokes it when the image leaves the screen. Editing comment text does not change its marks or screenshot. A failed page capture can still save the marks and anchor without a screenshot.
+```ts
+import { callOperation, listOperations } from '@kortix/sdk'
 
-Send attaches screenshot bytes only when the target model supports images. Image batches allow at most 20 files, 100 MiB of decoded attachments, and 12 MiB of serialized image parts. A refused batch returns `413` with code `artifact_comment_screenshot_limit`. `ApiError.details.limits` retains the API fields `max_files`, `max_total_bytes`, `max_screenshot_bytes`, and optional `max_parts_bytes`. Text-only targets receive the protected screenshot references in the comment context.
+await callOperation('secrets.set', { workspaceId, body: { name: 'API_KEY', value } })
+const { sessions } = await callOperation<{ sessions: unknown[] }>('sessions.list', { workspaceId, limit: 20 })
+listOperations().filter((op) => op.exposure === 'agent')   // id, method, path, parameters, IAM action
+```
 
-`sendArtifactComments` sends selected threads to an agent. Reuse `batch_id`
-when retrying the same handoff. An omitted id is generated once by the SDK.
-The result identifies the target session. A newly reserved session remains
-pending until queued creation succeeds. Read the thread's `agent_state` before
-opening it. `agent_error` distinguishes a delivery failure from the loop guard.
-Editing a comment updates its mentions without requesting another turn; use
-Send to agent to deliver an edited request.
-
-`ArtifactCommentMention` identifies a person (`kind: 'user', user_id`), an
-existing session (`kind: 'session', session_id, agent_name`), or a project agent
-(`kind: 'agent', agent_name`). Comments return the server-resolved mentions.
-Agent and session mentions can include their literal `token` for display without agent-run permission.
-
-`useArtifactComments(projectId, artifactId, { status?, enabled? })` returns the
-thread query and `create`, `reply`, `setStatus`, `edit`, `remove`, and `send` writes.
-Each successful write refetches mounted Comments and Activity queries.
-`useArtifactActivity(projectId, artifactId, { limit?, cursor?, enabled? })`
-returns one activity page. Both hooks poll every 10 seconds while mounted and
-visible. A missing project or Artifact id disables reads.
-
-`getArtifactCommentContext(projectId, artifactId, { version?, agent? })` returns
-the current action permissions, literal mention insertion tokens, eligible
-`send_thread_ids` (at most 100), the total eligible `send_thread_count`, and
-the proposed session or new-session target. Hosts show the bounded batch
-and total when more threads remain. A successful Send refreshes the next batch.
-Hosts use
-that response to label Send before it runs. They do not infer the target from
-the Artifact creator or from `created` on a previous handoff.
-
-`readArtifactCommentSnapshot(projectId, artifactId, { version? })` reads the
-context's immutable Files commit and its Markdown. It returns `{ version,
-text }`. An entry ETag is a separate value. A missing saved commit rejects
-with `artifact_comment_snapshot_unavailable`. The project facade exposes
-these readers as `.artifacts.comments.context` and `.snapshot`.
-
-`listArtifactComments` and `useArtifactComments` accept `version` for a
-historical Files commit. Returned action permissions are false for that view.
-The historical hook also rejects writes before making an HTTP request.
-
-`useArtifactCommentContext` shares the comments cache prefix, so every comment
-write refreshes its count, permissions, and Send target. For a complete
-timeline, `useInfiniteArtifactActivity(projectId, artifactId, { limit?, enabled? })`
-owns cursor pages and exposes ordered, deduplicated `items`, `olderVersions`,
-`fetchNextPage`, and the query status. Hosts render those items without keeping
-a second copy of activity pages. Its mounted polling and write invalidation
-match the one-page hook.
+- Path parameters fill the path, `body` is the JSON body, every other
+  argument is a query parameter.
+- A workspace rule can hold an agent's call for a person: it resolves to
+  `{ status: 'pending_approval', execution_id, runs_on_approval: true }`.
+  Kortix runs it once after approval; do not call it again.
+- Any other non-2xx answer throws `ApiError`.
+- On the client: `kortix.call(id, args)` and `kortix.operations()`.
 
 ## The facade surface
 
@@ -745,19 +870,23 @@ exhaustive — see `API-MAP.md` for the full per-domain surface:
 
 | namespace | what |
 |---|---|
-| `kortix.projects` | list · get · detail · create · provision · update · archive · llmCatalog · modelPicker · sandboxTemplates · sessions (+ more: `listForAccount`, `sandboxHealth`, `createSession`) |
-| `kortix.accounts` | list · get · create · members · invites · `secretResources.{list,create,rotate,retry,remove,grant,revoke,setAccess}` · `tokens.{list,create,revoke}` (account-scoped CLI PATs, `kortix_pat_…`) · `audit.{log,export,activity,webhooks.*}` (filterable project/session reconstruction log; `activity` = who was active and how often, per UTC day) · `branding.{get,update,uploadAsset,removeAsset,reset}` (Enterprise organization branding: logo / icon / favicon, light + dark, product name) (+ more: `updateName`, `leave`, `invite`, `removeMember`, `updateMemberRole`) |
-| `kortix.billing` | entitlement/usage reads: `accountState` · `accountStateMinimal` · `transactions` · `transactionsSummary` · `creditBreakdown` · `usageHistory` · `usageRollup` · `sessionCosts.{list,get}` · `tierConfigurations` (with `min_monthly_usd` / `max_monthly_usd`) — plus a curated mutation surface: `setPlan` (subscribe to or change the credits plan; `useSetBillingPlan()` in `@kortix/sdk/react`) · `subscription.{createPortalSession,cancel,reactivate}` · `credits.{purchase,autoTopupSettings,configureAutoTopup}`. `checkout.{createSession,confirmSession}`, `subscription.{scheduleDowngrade,cancelScheduledChange,prorationPreview}`, `createPerSeatCheckout` and `claimPerSeatBilling` are deprecated: they reject with `ENDPOINT_RETIRED` |
-| `kortix.marketplace` | public marketplace catalog browse + sources (not project-scoped): `items` · `item` · `itemFile` · `marketplaces` · `featured` · `sources.{list,add,remove}`. A project installs an item through `createMarketplaceInstallSession(projectId, itemId)`, which starts a session whose agent merges the item into the project and opens a change request; it resolves `{ session_id }` |
+| `kortix.workspaces` | `list` (every workspace the caller can open, across accounts, one request) · `get` (role + state + settings) · `update` · `create` · `delete` · `restore`. See [Workspaces](#workspaces) |
+| `kortix.workspace(id)` | everything on `kortix.project(id)`, except that `get` / `update` read and change the `Workspace` and `tokens` manages workspace keys (the project CLI tokens are `cliTokens`), plus `delete` · `restore` · `setup` · `accountId` · `members.{list,invite,updateRole,remove,invites,cancelInvite,resendInvite}` · `leave` · `billing.state` · `iam.{assignments.{list,create,revoke},roles,groups,can,canBatch}` |
+| `kortix.projects` | project-named calls, kept permanently: list · get · detail · create · provision · createWorkspace · update · archive · llmCatalog · modelPicker · sandboxTemplates · sessions (+ more: `listForAccount`, `sandboxHealth`, `createSession`) |
+| `kortix.accounts` | list · get · create · members · invites · `secretResources.{list,create,rotate,retry,update,verify,remove,grant,revoke,setAccess}` (a provider API key is checked against its provider on create and rotate; `verify` checks it again; the result is `verification`; `update` pauses or resumes one account (`paused`) and sets a ChatGPT or Claude login's `usage_limit_percent`, 1–99 or `null`) · `subscriptions.{list,usage}` (project-authorized usage for named and legacy ChatGPT logins; reads credentials in place) · `tokens.{list,create,revoke}` (account-scoped CLI PATs, `kortix_pat_…`) · `audit.{log,export,activity,webhooks.*}` (filterable project/session reconstruction log; `activity` = who was active and how often, per UTC day) · `branding.{get,update,uploadAsset,removeAsset,reset}` (Enterprise organization branding: logo / icon / favicon, light + dark, product name) (+ more: `updateName`, `leave`, `invite`, `removeMember`, `updateMemberRole`) |
+| `kortix.billing` | entitlement/usage reads: `accountState` · `accountStateMinimal` · `transactions` · `transactionsSummary` · `creditBreakdown` · `usageHistory` · `usageRollup` · `sessionCosts.{list,get}` · `tierConfigurations` (with `min_monthly_usd` / `max_monthly_usd`) — plus a curated mutation surface: `setPlan` (subscribe to or change the credits plan; `useSetBillingPlan()` in `@kortix/sdk/react`) · `subscription.{createPortalSession,cancel,reactivate}` · `credits.{purchase,redeem,autoTopupSettings,configureAutoTopup}` (`redeem({ code, accountId })` adds a credit code's amount to the non-expiring credits, once per account). `checkout.{createSession,confirmSession}`, `subscription.{scheduleDowngrade,cancelScheduledChange,prorationPreview}`, `createPerSeatCheckout` and `claimPerSeatBilling` are deprecated: they reject with `ENDPOINT_RETIRED` |
+| `kortix.marketplace` | **Deprecated.** The marketplace was removed (2026-11-20); every call rejects with `410 ENDPOINT_RETIRED`. Removed in the next major. |
 | `kortix.github` | account-scoped GitHub App installs and repo linking: `getInstallation` · `listInstallations` · `listLinkableInstallations` (each entry carries `linked_to_other_accounts`, a count and never a tenant name) · `listRepositories` · `listRepositoryBranches` · `linkInstallation` · `saveInstallation` · `deleteInstallation` · `linkRepository` (`source: 'managed'` imports a repository the instance backend holds — self-host operator only, and mutually exclusive with `installation_id`) · `replaceProjectRepository` (changes an existing project's repository with an expected old URL; accepts a repository-scoped PAT or a temporary GitHub user proof for a repository-scoped App grant; can atomically copy selected shared runtime secrets from another project in the same account) |
 | `kortix.gitBackend` | the instance git backend ("Kortix managed", one per deployment, never an account connection): `get()` → `{configured, kind: 'app'|'pat'|null, owner}` (any authenticated user) · `repositories({search?, limit?})` (self-host operator only; 403 otherwise) |
 | `kortix.notifications` | native push for a person's devices: `registerDeviceToken` · `unregisterDeviceToken` (Expo push tokens) · `releaseDeviceToken(token, { backendUrl?, signal? })` (**no token needed**: a signed-out app removes its device token from a backend, `POST /v1/notifications/device-token/release`; resolves `{ ok: true }`, a non-2xx answer throws `ApiError` with `status`). A session push reaches the phone of the person who created the session |
 | `kortix.mobileClientPolicy()` | the operator's mobile release policy, `GET /v1/clients/mobile`, **no token needed** (read before login): resolves `{ minimum_version, store_url_ios, store_url_android }`, each a string or `null`; a non-200 answer throws `ApiError`. A mobile host compares its app version to `minimum_version` with `compareSemver(a, b)` (`-1 \| 0 \| 1`, or `null` when either side does not parse; ignores a leading `v` and `-pre`/`+build` suffixes) and fails open on `null`. Also exported standalone as `getMobileClientPolicy` and the `MobileClientPolicy` type. The operator sets `MOBILE_MIN_VERSION`, `MOBILE_STORE_URL_IOS`, `MOBILE_STORE_URL_ANDROID` on the API |
-| `kortix.validateToken()` | pasted-API-key validation helper — `GET /accounts/me`, never throws, resolves `{valid, identity?, error?}` |
+| `kortix.validateToken()` | pasted-API-key validation helper — `GET /me`, never throws, resolves `{valid, identity?, error?}` |
 | `kortix.connectors` | Connector data plane for an agent-minted session token: `catalog` · `tools` · `search` · `describe` · `call` (`{ account }`) · `accounts` · `uploadAttachment` |
-| `kortix.project(id)` | id-bound handle: `.apps` (stable App URLs, access, artifacts, deployments, logs, rollback, start/stop, machines (`machines.list/start/stop/restart/destroy`, `scale`, `exec`), volumes (`volumes.list/create/update/destroy/snapshots/snapshot/restore/fork`), and `token`) · `.secrets` · `.access` · `.connectors` (data plane + configuration + Connections) · `.policies` · `.triggers` (cron / webhook / app; `.fire(slug, { payload, dryRun })`; run history `.runs(slug)` / `.projectRuns({ status })`; `.replay(slug, runId)`) · `.files` · `.git` · `.changeRequests` (incl. `requestChanges`) · `.sessions` · `.tokens` (project-scoped CLI PATs — the `KORTIX_TOKEN` shape) · `.setupLinks.{requestSecret,requestConnector}` (agent-minted secret-entry / connector links) · `.validateManifest` · `.gitToken` · `.setDefaultAgent(name)` · `.session(sid)` (+ more namespaces: `.skills`, `.review`, `.approvals`, `.gateway` (incl. `.routing` and `.playground`), `.channels`, `.modelDefaults`, `.sandbox`) |
+| `kortix.project(id)` | id-bound handle: `.apps` (stable App URLs, access, artifacts, deployments, logs, rollback, start/stop, machines (`machines.list/start/stop/restart/destroy`, `scale`, `exec`), volumes (`volumes.list/create/update/destroy/snapshots/snapshot/restore/fork`), and `token`) · `.secrets` · `.access` · `.connectors` (data plane + configuration + Connections) · `.policies` · `.triggers` (cron / webhook / app; `.fire(slug, { payload, dryRun })`; run history `.runs(slug)` / `.projectRuns({ status })`; `.replay(slug, runId)`) · `.files` · `.git` · `.changeRequests` (incl. `requestChanges`) · `.config` (config versions: `save`, `versions`, `version`, `restore`, `revert`) · `.sessions` · `.tokens` (project-scoped CLI PATs — the `KORTIX_TOKEN` shape) · `.setupLinks.{requestSecret,requestConnector}` (agent-minted secret-entry / connector links) · `.validateManifest` · `.gitToken` · `.setDefaultAgent(name)` · `.session(sid)` (+ more namespaces: `.skills`, `.review`, `.approvals`, `.gateway` (incl. `.routing` and `.playground`), `.channels`, `.modelDefaults`, `.sandbox`) |
 | `kortix.session(pid, sid)` | id-bound handle: lifecycle (`get`/`update`/`delete`/`restore`/`start`/`restart`/`stop`/`reloadConfig`/`reloadConfigStream`/`setSharing`/`participants`/`setPinned`/`setArchived`/`presence`/`previews`/`commit`/`publicShares`/`ensureReady`) · finalized `cost()` · `send`/`abort`/`rewind`/`restoreRewind` (needs `session.rewind`)/`setModel`/`setAgent` · `transcript()` · `.files` · runtime URL helpers (`health`/`previewUrl`/`proxyUrl`) · the session verbs (`messages`/`pending`/`answerPermission`/`answerQuestion`/`compact`) · `stream()` · the deprecated `.runtime` |
 | `kortix.runtime()` | the runtime REST compatibility client of the process-wide active sandbox. It throws on a scoped client. Use the session verbs on `kortix.session(pid, sid)` instead |
+
+Artifact metadata reads accept `getArtifact(projectId, artifactId, { showErrors: false })` to suppress host error notifications. The promise still rejects on access or network errors.
 
 Runnable, self-contained scripts for the highest-value flows live in
 [`examples/`](./examples): list projects with a PAT, send + stream, the
@@ -776,16 +905,19 @@ await kortix.project(projectId).sessions.create({
 });
 ```
 
-Do not put credentials in this map. For a white-label/backend wrapper, create an
-operator-managed connection, store its credential through the dedicated
-credential endpoint, and pass only the non-secret connection id at session create:
+Do not put credentials in this map. For a white-label/backend wrapper, give each
+end user their own project: a project-owned connection is reachable by every
+session in its project, so the project is the isolation boundary. Create the
+connection in that user's project, store its credential through the dedicated
+credential endpoint, and pass only the non-secret connection id at session
+create:
 
 ```ts
-const project = kortix.project(projectId);
+// One project per end user: never put two end users' credentials in one project.
+const project = kortix.project(projectIdOfThisEndUser);
 const connection = await project.connectors.connections.reconcile({
   connector_alias: "customer-data",
-  owner_type: "external",
-  owner_id: wrapperUserId,
+  owner_type: "project",
   label: "Customer data",
   metadata: { tenant_ref: wrapperTenantReference },
 });
@@ -817,9 +949,9 @@ const connection = await project.connectors.connections.reconcileMember({
   connector_alias: "gmail",
   label: "My Gmail",
 });
-await project.connectors.connections.pipedreamConnect(connection.connection_id);
+await project.connectors.connections.connect(connection.connection_id);
 // Complete OAuth, then:
-await project.connectors.connections.pipedreamFinalize(connection.connection_id);
+await project.connectors.connections.finalize(connection.connection_id);
 await project.sessions.create({
   connector_bindings: { gmail: { connection_id: connection.connection_id } },
 });
@@ -828,7 +960,13 @@ await project.sessions.create({
 Member connections are owner-only even for project managers, and sessions using
 one must remain private. A service account — an agent or a trigger — never
 reaches a member connection, only the shared project one. Project defaults
-remain shared; external/agent/subject connections remain operator-managed. Every connection is project/connector scoped
+remain shared. A project-owned connection is reachable by every session in the
+project, and any of them may bind it by id, so it must never hold one end user's
+credential in a project other end users' sessions run in: give each end user their
+own project instead. The owner types `external`, `agent` and `subject`
+are retired: the API refuses to create them (`409
+CONNECTOR_CONNECTION_OWNER_NOT_REACHABLE`) and no session reaches an existing one.
+They stay in the `ConnectionOwnerType` union so existing code compiles. Every connection is project/connector scoped
 and resolved on every Connector request, so revocation takes effect without a
 restart. Credentials are encrypted server-side and are never returned, placed
 in `KORTIX_SESSION_CONTEXT`, or injected into the sandbox environment. Raw env
@@ -942,8 +1080,13 @@ loaded image across surfaces. See the
 `getSessionLogPage(projectId, sessionId, query?)`, or `kortix.session(p, s).log(query?)`,
 reads one page of the stored session log (`SessionLogPage`: the session record,
 every thread head, a thread's newest messages by `seq`, `has_more`). `query` is
-`{ thread?, before_seq?, limit? }` (`SessionLogPageQuery`). It answers while the
+`{ thread?, before_seq?, limit?, live? }` (`SessionLogPageQuery`). It answers while the
 sandbox is stopped, and is `null` when the session has no stored log yet.
+`live: true` asks for the newest page as the session's running sandbox holds it: the
+API reads the sandbox, and answers its stored log when the sandbox is not running or
+does not answer within 2 s. The page's `source` (`'box'` or `'store'`) says which. The
+stored log lags a running sandbox by its journal (5 s during a turn, longer when the
+journal retries). `useSession` reads the session log only this way.
 `findSessionAttachments` reads session-log records as well as v1 messages.
 
 `toToolView`, `getChildSessionId`, `partOutcome`, `contextToolTrigger` and
@@ -1147,8 +1290,8 @@ the root import — offers the same agents and models and sends the same pick.
 
 | Function | Input → output |
 |---|---|
-| `projectConfigAgentsToRuntimeAgents(config)` | `/projects/:id/detail` config → agent roster, project default first |
-| `composerSelectableAgents(agents, { enableProjects?, includeSubagents? })` | roster → picker list (no hidden agents, no subagents, `project-manager` only with `enableProjects`) |
+| `projectConfigAgentsToRuntimeAgents(config)` | `/workspaces/:id/detail` config → agent roster, project default first |
+| `composerSelectableAgents(agents, { enableProjects?, includeSubagents? })` | roster → picker list (no hidden agents, no subagents, no cron-only starter reflectors, `project-manager` only with `enableProjects`) |
 | `resolveComposerAgent({ agents, boundAgent, defaultAgent, selectedAgent })` | → the agent to send, and `disabled` when none is accessible |
 | `pickerProviderList({ modelPicker })` | `/model-picker` catalog → provider list (the single `kortix` provider). `gatewayEnabled`, `runtimeProviders`, `llmCatalogProviders` and `secretNames` are deprecated and ignored |
 | `flattenModels(providers)` | provider list → `ModelOption[]` (a `FlatModel` plus `id`, the ref a pick stores). Only the `kortix` provider flattens; the `providerMode` option is deprecated and ignored |
@@ -1163,6 +1306,56 @@ the root import — offers the same agents and models and sends the same pick.
 The root barrel reads catalog helpers from `@kortix/llm-catalog/lite`, which
 never includes the ~7.6 MB models.dev snapshot, so a bundler that does not
 tree-shake (Metro) stays small.
+
+## Session terminal
+
+`attachTerminal` attaches a local terminal to a terminal in the session's
+sandbox and keeps the attach through a lost connection. It reconnects at the
+exact byte, so no output is lost or shown twice. It keeps the local terminal
+in the modes the remote program set (mouse, alternate screen, bracketed
+paste) and restores them when the attach ends. The socket, the timers and
+the sinks are injected: the function runs in a browser, Bun, Node and React
+Native.
+
+```ts
+import {
+  TERMINAL_RESUME_CAPABILITY, attachTerminal, createKortixPty, getKortixPtyWebSocket,
+} from '@kortix/sdk';
+
+const session = kortix.session(projectId, sessionId);
+const { runtimeUrl } = await session.ensureReady();
+const { health } = await session.health();
+const pty = await createKortixPty(runtimeUrl, { title: 'Session terminal' });
+
+const terminal = attachTerminal({
+  ptyId: pty.id,
+  // The URL carries no credential: a single-use ticket rides the subprotocols.
+  connectUrl: async ({ query, wake }) => {
+    const { url, protocols } = await getKortixPtyWebSocket(pty.id, runtimeUrl, { wake });
+    return { url: query ? `${url}${url.includes('?') ? '&' : '?'}${query}` : url, protocols };
+  },
+  openSocket: (url, protocols) => new WebSocket(url, protocols),
+  size: () => ({ cols: 120, rows: 40 }),
+  write: (bytes) => screen.write(bytes),        // output for your terminal emulator
+  resume: health?.capabilities?.includes(TERMINAL_RESUME_CAPABILITY) ?? false,
+  onStatus: (status) => showStatus(status.state), // live, reconnecting, asleep, waking, unresponsive
+  timers: { now: () => Date.now(), setTimeout, clearTimeout },
+  windowId: crypto.randomUUID().replaceAll('-', ''),
+});
+
+screen.onData((bytes) => terminal.input(bytes)); // keys, as bytes
+screen.onResize((cols, rows) => terminal.resize(cols, rows));
+const end = await terminal.done;                 // exit (with the code), detached or failed
+```
+
+`terminal.detach()` leaves and keeps the remote shell running. Pass `probe` to
+report a stopped sandbox as `asleep`: the next key wakes it and is not typed.
+Pass `from: { epoch: pty.epoch, offset: 0 }` for a terminal you just created:
+the attach then reads its output from the first byte, also when its command
+ended before the client connected.
+With `resume: false` the attach speaks the previous protocol: it reconnects,
+but the daemon replays its last output instead of resuming, and the host
+resizes with `updateKortixPty`.
 
 ## Errors
 
@@ -1184,6 +1377,159 @@ the root barrel; `@kortix/sdk/react` re-exports them too). They're real classes:
 - `SessionNotReadyError` (root barrel) — a session handle's runtime-scoped
   member (`.runtime`, `.previewUrl()`, `.proxyUrl()`) was touched before
   `ensureReady()` resolved this session's own sandbox.
+- `isNoWorkspaceError(err)` — HTTP 409 with `code: NO_WORKSPACE_CODE`
+  (`'no_workspace'`): the caller belongs to no workspace. Sign-up creates no
+  account; show "Create a workspace or join one" and call `createWorkspace`.
+
+## Workspaces
+
+A workspace is the one top-level Kortix entity, like a Slack workspace: one
+company's members, roles, billing, secrets, agents and sessions. The
+workspace id (`workspace_id`) is the project id, so every session URL,
+`kortix.project(id)` call and `KORTIX_PROJECT_ID` already carries it. The
+account id stays an internal billing and directory key; no `Workspace*` call
+asks for it.
+
+```ts
+import { createKortix } from "@kortix/sdk";
+
+const kortix = createKortix({ backendUrl, getToken });
+
+const list = await kortix.workspaces.list(); // every workspace, every account, ONE request
+const ws = kortix.workspace(list[0].workspace_id);
+
+const workspace = await ws.get(); // Workspace: role + state + settings (mfa_required, branding, …)
+await ws.update({ name: "Northwind" }); // one name, everywhere
+const members = await ws.members.list();
+await ws.members.invite({ email: "person@example.com", role: "manager" });
+const state = await ws.billing.state(); // plan, credits, limits
+const { secret_key } = await ws.tokens.create({ name: "ci" }); // a workspace key, returned once
+await ws.session(sessionId).send("hello"); // every project(id) member is here too
+```
+
+| Name | What |
+|---|---|
+| `Workspace` | one workspace: every `KortixWorkspace` field + `workspace_id` + `role` + `state` + the settings (`mfa_required`, `branding`, `member_count`, `session_*`, `pat_*`, `split_pending`, `secret_default_strategy`, …) |
+| `WorkspaceSummary` | one list row: every `KortixWorkspace` field + `workspace_id` + `role` + `state` (+ `split_pending`, `deletion_scheduled_for`) |
+| `WorkspaceRole` | `'owner' \| 'admin' \| 'manager' \| 'member'` |
+| `WorkspaceState` | `'active'` · `'setup_required'` (pays, no repository yet: `setupWorkspace`) · `'deleting'` (owners only, until `deletion_scheduled_for`: `restoreWorkspace`) |
+| `listWorkspaces({ includeInactive? })` · `getWorkspace(id)` · `updateWorkspace(id, input)` | the entity. `listWorkspaces` is one `GET /v1/workspaces`; active workspaces unless `includeInactive` |
+| `createWorkspace(input, onEvent?)` · `deleteWorkspace(id)` · `restoreWorkspace(id)` · `setupWorkspace(id, input?)` | the lifecycle |
+| `listWorkspaceRegions()` · `getWorkspaceRegion(id)` · `setWorkspaceRegion(id, 'eu' \| 'us')` | where the workspace's Files and sessions run (`WorkspaceRegion`: `region`, `regions`, `can_change`, `locked_by`). `createWorkspace({ name, region })` picks it at the start; `set` works until the workspace has Files or sessions (`409 workspace_region_locked`). Also `kortix.workspaces.regions()` and `kortix.workspace(id).region.get/set` |
+| `listWorkspaceMembers` · `inviteWorkspaceMember` · `updateWorkspaceMemberRole` · `removeWorkspaceMember` · `listWorkspaceInvites` · `cancelWorkspaceInvite` · `resendWorkspaceInvite` · `leaveWorkspace` | people, on the `WorkspaceRole` ladder (an owner is made by transfer, never by invite) |
+| `listWorkspaceTokens` · `createWorkspaceToken` · `revokeWorkspaceToken` | workspace keys (`kortix_pat_…` that act on this workspace only) |
+| `listPersonalTokens()` · `revokePersonalToken(id)` | the caller's personal keys (the CLI login; act as the person in every workspace) |
+| `getPersonDeletionPlan()` | what "Delete my account" would do: the workspaces deleted, left, and the shared ones to hand over first |
+| `getWorkspaceBillingState` | plan, credits, limits (`AccountState`) |
+| `listWorkspaceAssignments` · `createWorkspaceAssignment` · `revokeWorkspaceAssignment` · `listWorkspaceRoles` · `listWorkspaceGroups` · `probeWorkspacePermission(s)` | identity and access |
+| `buildWorkspaceSummaries` · `compareWorkspacesByRecent` · `workspaceFromProject` · `workspaceRole` | pure helpers for a host that already holds per-account lists (an older API) |
+| `resolveWorkspaceAccountId(id)` | the account behind a workspace, for an older `Account*` call |
+| `useWorkspaces({ userId })` · `useWorkspace(id)` (`@kortix/sdk/react`) | the hooks. `useWorkspaces` reads `listWorkspaces()` (key `qk.projects.workspaces(userId)`) and returns `{ workspaces, accounts, isLoading, isError, failedAccountIds, refetchFailed }` |
+
+**The workspace handle.** `kortix.workspace(id)` carries every member of
+`kortix.project(id)`. Three keys have the workspace meaning there: `get` and
+`update` read and change the `Workspace`, and `tokens` manages workspace keys.
+The project CLI tokens of `kortix.project(id).tokens` are `cliTokens` on the
+workspace handle. The handle adds `delete`, `restore`, `setup`, `accountId`,
+`members`, `leave`, `billing` and `iam`.
+
+Every response that names a workspace carries `workspace_id` next to
+`project_id` (projects, sessions, secrets, tokens, access and member rows,
+accounts, `/v1/me`). `account_id` stays, deprecated. Older servers omit
+`workspace_id`.
+
+**Compatibility is permanent.** Every `Project*` and `Account*` name keeps
+working; none is scheduled for removal. Every `Project*` name has a workspace
+twin (the same function, class, value or type; see [Legacy names](#legacy-names)),
+and the project name carries `@deprecated Use <twin>`. An `Account*` name with
+an exact workspace equivalent carries `@deprecated` naming it
+(`listAccountMembers` → `listWorkspaceMembers`, …). `listAccounts` and
+`createAccountToken` (a personal key, not a workspace key) stay current: they
+have no exact equivalent.
+
+**Not the sandbox directory.** `RuntimeWorkspace*`, `useRuntimeWorkspace`,
+`@kortix/sdk/workspace-search`, `toWorkspaceRelative` and
+`normalizeWorkspacePath` are about the session sandbox's `/workspace`
+directory. `CaptureWorkspace` is a Kortix Capture tenant. Neither is a Kortix
+workspace.
+
+### Legacy names
+
+Every public name that says Project has a workspace twin. The rule is
+mechanical: `Project` → `Workspace`, `project` → `workspace`, `PROJECT` →
+`WORKSPACE` (`listProjectSessions` → `listWorkspaceSessions`, `ProjectSession`
+→ `WorkspaceSession`, `useProjectTriggers` → `useWorkspaceTriggers`,
+`PROJECT_WIDE_SPACE` → `WORKSPACE_WIDE_SPACE`). The twin is the same function,
+class, value or type, so `listProjectSessions === listWorkspaceSessions`. The
+project name stays exported permanently and is `@deprecated`. Facade members
+(`kortix.projects.*`, `kortix.project(id).*`) keep their names.
+
+These project names have no identical twin:
+
+| Legacy name | Use instead | Why |
+|---|---|---|
+| `listProjects()` | `listWorkspaces()` | Lists the projects of every account of a person, or of the one account a credential is bound to; `listWorkspaces` lists every workspace of the caller |
+| `useProjects(accountId?)`, `UseProjectsOptions`, `projectsQueryOptions`, `ProjectsKey`, `ProjectsListKey` | `useWorkspaces()`, `UseWorkspacesOptions` | The same difference, in React |
+| `getProject(id)` | `getWorkspace(id)` | `getWorkspace` adds the role, the state and the settings block |
+| `updateProject(id, input)` | `updateWorkspace(id, input)` | `updateWorkspace` refuses a settings key with `workspace_setting_read_only` |
+| `createProject(input)` | `linkRepository(input)` | Both import a repository; `createWorkspace` makes a new one |
+| `inviteProjectMember(id, email, role)` | `inviteWorkspaceMember(id, input)` | Membership is access: one invite, one role |
+| `ProjectHandle` | `WorkspaceHandle` | `kortix.workspace(id)` carries every member of `kortix.project(id)` plus the workspace itself |
+| `ProjectRole` | `WorkspaceRole` | One role ladder: `owner`, `admin`, `manager`, `member` |
+| `PROJECT_ACTIONS`, `ProjectAction` | (current) | The values are the IAM action ids (`project.*`); `WorkspaceAction` and `toWorkspaceAction` give the workspace ids |
+
+Names that say project and are not the workspace keep their names: the
+sandbox daemon's board project (`KortixMasterProject`, `listKortixProjects`,
+… in `@kortix/sdk/react`, `KortixProject` is the daemon's), the session
+runtime's project record (`Project`, `ProjectVcs`, `RuntimeProjectInfo`), the
+verb "project" (`projectWorking`, `projectSessionConnection`), the wire code
+`WORKSPACE_HAS_PROJECT_CODE`, and the removed warm-session and mount calls.
+`src/workspace-names.test.ts` fails on a new project name without a twin or a
+reason.
+
+### Workspace errors
+
+| Code | Status | Meaning | Predicate / constant |
+|---|---|---|---|
+| `workspace_not_found` | 404 | No such workspace, an account id on a canonical path, or a workspace being deleted | `WORKSPACE_NOT_FOUND_CODE` |
+| `workspace_access_denied` | 403 | The workspace exists and the caller cannot read it; `requestProjectAccess` asks its managers | — |
+| `workspace_setup_required` | 409 | The workspace has no repository yet: `setupWorkspace` | `WORKSPACE_SETUP_REQUIRED_CODE` |
+| `workspace_deleting` | 409 | The workspace is being deleted: an owner restores it first | `WORKSPACE_DELETING_CODE` |
+| `workspace_has_project` | 409 | The account already holds its workspace's project; the body names it (`workspace_id`). Create another workspace instead | `WORKSPACE_HAS_PROJECT_CODE` · `isWorkspaceHasProjectError` |
+| `workspace_setting_read_only` | 400 | `updateWorkspace` named a setting; `field` and `writer` (the route that writes it) are in the body | `WORKSPACE_SETTING_READ_ONLY_CODE` |
+| `workspace_ambiguous` | 409 | A legacy account key names several workspaces (not split yet): name the workspace id | — |
+| `no_workspace` | 409 | The caller belongs to no workspace | `NO_WORKSPACE_CODE` · `isNoWorkspaceError` |
+| `new_workspace_requires_person` | 403 | Only a person creates a workspace (not an API key, a service account, a workspace key, an OAuth token bound to one workspace or an App viewer token) | — |
+| `account_creation_restricted` | 403 | The deployment lets only its admin create workspaces | — |
+| `project_limit_reached` | 403 | Deprecated: an older API's plan cap. Current APIs answer `workspace_has_project` | — |
+
+## Create a workspace
+
+`createWorkspace(input, onEvent?, options?)` (also `kortix.workspaces.create`
+and `kortix.projects.createWorkspace`) creates a whole workspace with
+`POST /v1/workspaces`: always a new account, the caller its owner. An
+idempotent retry (the same `idempotency_key`) answers the workspace that key
+already created. It answers the `Workspace`. `input` is
+`CreateWorkspaceInput`: the name and the repository fields, without
+`account_id`. Pass `onEvent` to stream the phases (`Accept:
+text/event-stream`); omit it on React Native. On an older API the call sends
+`new_workspace: true` to `POST /v1/projects/provision` instead.
+
+```ts
+import { createWorkspace } from "@kortix/sdk";
+
+const ws = await createWorkspace(
+  { name: "Northwind", idempotency_key: crypto.randomUUID() },
+  (e) => e.type === "phase" && console.log(e.phase),
+);
+// ws.workspace_id === ws.project_id; ws.role === "owner".
+```
+
+Codes: `403 account_creation_restricted` (the deployment restricts account
+creation), `403 new_workspace_requires_person` (an API key, a service account,
+a workspace key, an OAuth token bound to one workspace or an App viewer token),
+`403 impersonation_invalid`, `409 provision_in_flight`
+(retry with the same key).
 
 The canonical server-side wrapper shape — catch a 402 and pass the payload
 through to your own client for re-billing, instead of leaking a Kortix error:
@@ -1225,6 +1571,208 @@ only the HTTP error message, `getRetryMessage(status)` still returns the full
 gateway composite. That message includes the request ID and each candidate's
 provider, resolved model, HTTP status, code, and bounded message.
 
+### Files storage limits
+
+A project's Files and an account's Files have limits: what one project
+holds, what all the account's projects hold together, the largest one file,
+and the largest folder a session mounts. The plan sets them; the storage
+behind Kortix has its own below them. Read them before an upload, and read a
+refusal as one typed value:
+
+```ts
+import { getDriveUsage, getAccountStorageUsage, uploadDriveFile, driveLimitRefusal } from "@kortix/sdk";
+
+const usage = await getDriveUsage(driveId);
+// usage.usedBytes, usage.limits.{projectBytes, accountBytes, fileBytes, folderMountBytes, mountsPerSession}
+// usage.folders: each folder sessions mount, state "ok" | "near_limit" | "over_limit"
+const account = await getAccountStorageUsage(accountId); // per project; needs billing.read
+
+try {
+  await uploadDriveFile(driveId, "/Company/report.pdf", file);
+} catch (err) {
+  const refusal = driveLimitRefusal(err); // null when it is not a limit
+  if (refusal?.code === "storage_limit_exceeded") {
+    // refusal.limit: "project_bytes" | "account_bytes"; refusal.max, .used, .requested in bytes
+  }
+}
+```
+
+`DRIVE_LIMIT_CODES` lists every code: `storage_limit_exceeded` (403),
+`file_too_large` and `payload_too_large` (413), `sub_path_too_large` (422, a
+write that takes a folder sessions mount past the folder-mount cap),
+`transfer_limit_exceeded` (429, storage is busy: `uploadDriveFile` sends a
+refused block again by itself) and `quota_exceeded` (403, the storage behind
+Kortix is at capacity). React: `useDriveUsage(driveId)` and
+`useAccountStorageUsage(accountId)` from `@kortix/sdk/react`.
+
+### Files sharing and suggestions
+
+A Files path has three levels: read, write and manage. To change who has
+access, you need manage on the path.
+
+- A Files folder can be shared with agents (`shared_drives` on). A person
+  reaches it through an agent they may use.
+- With `path_access` on, Files also shows the workspace config (`/Agents`,
+  `/Skills`, `/Config`). Any path, a config path or a Files folder, can be
+  shared with a person (`user`), a team (`group`) or an `agent`. A share
+  with a person or a team counts for them, never for a session of theirs.
+  `/Project` is the exception: people reach it at their repository level,
+  so only an agent is shared there.
+- With `path_access` off, no path takes a person or a team.
+- The `project` principal is deprecated. The API has not returned or
+  accepted it since 2026-11-03.
+
+```ts
+import {
+  getFolderAccess, shareFolder, unshareFolder, uploadDriveFile,
+  driveAccessRefusal, driveWriteHeld,
+} from "@kortix/sdk";
+
+const view = await getFolderAccess(driveId, "/Agents/writer.yaml");
+// view.grants: principalType "user" | "group" | "agent", principalId, label, level
+// grantId: what unshareFolder takes; null for a grant Kortix derives (your level on /Project
+// follows repository access): no stored row, nothing to unshare
+// view.general: a config path's stored general access, once the workspace has it (path_access on):
+//   principalType "workspace" (everyone in the workspace) or "role" (principalId: the role's id),
+//   level, path (the top folder it is set on), inherited, source "seed" | "manual", grantId
+// view.generalAccess: deprecated, derived from view.general (or the role rule before general access is stored)
+
+try {
+  await shareFolder(driveId, { path: "/Agents/writer.yaml", principalType: "user", principalId: userId, level: "write" });
+} catch (err) {
+  const refusal = driveAccessRefusal(err); // null when it is not a sharing refusal
+  if (refusal?.code === "principal_not_accepted") {
+    // a person or a team on any path while path_access is off
+  }
+}
+
+// General access of a top folder: everyone in the workspace, or the holders of one role.
+await shareFolder(driveId, { path: "/Agents", principalType: "workspace", level: "read" });
+await shareFolder(driveId, { path: "/Skills", principalType: "role", principalId: "manager", level: "write" });
+
+try {
+  await uploadDriveFile(driveId, "/Agents/writer.yaml", file);
+} catch (err) {
+  const held = driveWriteHeld(err); // the write became a suggestion: nothing was saved
+  if (held) console.log(held.message, held.change_request.number, held.reason?.code);
+}
+```
+
+- A held write rejects with an `ApiError` of `status` 202: `isHeldWrite(err)`
+  is true for every kind (`driveWriteHeld`, `agentConfigHeld`,
+  `connectorRulesHeld` read the suggestion). It is an outcome, not a
+  failure: a retry policy skips it, since a second send joins the same
+  suggestion again.
+- `DRIVE_ACCESS_REFUSAL_CODES` lists every code. The SDK names the
+  refusals an API sends without a code:
+  - `level_insufficient` (403): the caller has less than write to write.
+    The API sends this code from 2026-12-11. An earlier API sends no code
+    for it, nor for a manage refusal.
+  - `principal_not_accepted` (400): see the example above.
+
+  The other codes come from the API:
+  - `share_needs_manage` (403): sharing, stopping a share, or moving or
+    deleting a shared folder needs manage there;
+  - `session_cannot_share`, `key_scope_insufficient` (403);
+  - `grantee_not_in_workspace`, `config_path_follows_agent` (400);
+  - `project_folder_not_shareable` (400, or 409 on a move);
+  - `project_folder_follows_repository` (409): a person or a team named in
+    `/Project` while `path_access` is on. Their access there is their
+    repository access; share the folder with an agent instead;
+  - `files_reserved_name_taken` (409; its `folders` names them),
+    `files_move_crosses_config` (409);
+  - `agent_view_follows_release` (409) from an API before 2026-12-11 only:
+    the API now removes an agent's config grant, and the agent's running
+    sessions take their narrower view;
+  - `config_tree_folder_needs_file`, `config_tree_block_upload` (400);
+  - `general_access_not_stored` (409): a `workspace` or `role` share on a
+    workspace whose general access is not stored yet (it is stored when
+    `path_access` turns on);
+  - `general_role_top_folder_only` (400): a `role` row below a top folder.
+    A role's general access is set on `/Agents`, `/Skills` or `/Config`.
+
+  `shareFolder` and `unshareFolder` raise no app-wide error. The caller
+  shows the refusal.
+- **A held write is a suggestion, not a save.** Sometimes a save, a move
+  or a delete in the config tree needs a level the writer does not have.
+  The API then holds it as a change request (HTTP 202). `uploadDriveFile`,
+  `moveDriveFile` and `deleteDriveFile` reject that answer with an
+  `ApiError` (`status` 202, `code` `drive_write_held`). Read it with
+  `driveWriteHeld(err)`, which returns a `ConfigChangeHeld` (`change_request`,
+  `message`, `reason`). Never show a held write as saved.
+- **Suggestions** are the held config changes. There are two kinds:
+  - a person's suggestion (`path_access` on, one open per person);
+  - an agent session's held change.
+
+  Each is a change request, read with `heldConfigChangeOf(cr)`:
+  - `from`: `person` or `session`;
+  - `author`, `reason`, `detail`;
+  - `revision`: a person's suggestion, and a session's held change with
+    `path_access` on; accept at it with `diffWithRevision` (below);
+  - `requires`: the level each changed path needs.
+
+```ts
+import { configSuggestionRefusal, isSuggestionReviewStale } from "@kortix/sdk";
+
+const changeRequests = kortix.workspace(workspaceId).changeRequests;
+const { suggestions, next_cursor } = await changeRequests.suggestions(); // open ones; { status, from, path, limit, cursor }
+const { change_request } = suggestions[0];
+// The diff the person reviews, and the revision read before it (never newer than the diff).
+const { diff, revision } = await changeRequests.diffWithRevision(change_request.cr_id);
+try {
+  // Accept what the diff shows. No revision (a git change request): no key, body {}.
+  await changeRequests.merge(change_request.cr_id, revision === undefined ? undefined : { expected_revision: revision });
+} catch (err) {
+  if (isSuggestionReviewStale(err)) {
+    // 409 suggestion_changed / 400 expected_revision_required: nothing merged. Read it again; the person reviews it again.
+  }
+  const refusal = configSuggestionRefusal(err);
+  if (refusal?.code === "config_level_insufficient") {
+    // accepting needs write (manage where its change needs manage) on every path it changes
+  }
+}
+await changeRequests.close(change_request.cr_id); // reject
+```
+
+- `listConfigSuggestions(workspaceId, { status, from, path, limit, cursor })`
+  reads one page of suggestions. The API filters them before it cuts the
+  page: `from` is `person` or `session` (default: both), and `path` is a
+  Files tree path (`/Agents/writer.yaml`, `/Skills/triage`, `/Config`). A
+  `path` matches only open suggestions, because a merged or closed one
+  keeps no held files. `listChangeRequests` takes the same filters as
+  `held` (`person`, `session`, `any`) and `path`.
+- A suggestion's `held.reason` and a held write's `reason.code`
+  (`CONFIG_HOLD_REASON_CODES`): `config_level_insufficient` (a level below
+  the change's need), `removal_needs_manage` (the change removes what
+  another person, team or agent holds a grant on: AD37),
+  `skill_not_readable` (the change gives an agent a skill, a prompt file, a
+  tool, an extension or a command, and the writer does not read its file:
+  AD39), `automerge` (an agent may
+  not save it alone), or another check's code.
+- `held.requires.reads` lists the Files paths an accepter must read: a
+  skill's folder (`/Skills/<name>`, or `/Skills` for a list that gives an
+  agent every skill), or the file of a prompt, a tool, an extension or a
+  command (`/Config/...`). It is absent when the suggestion gives an agent
+  none of them.
+- `CONFIG_SUGGESTION_REFUSAL_CODES` lists every code:
+  - `config_level_insufficient`, `removal_needs_manage` (403; `action`
+    names the workspace action the caller is missing);
+  - `skill_not_readable` (403, `action` `project.file.read`: the
+    accepter does not read a skill or a file the suggestion gives an agent);
+  - `CR_HELD_NEEDS_PERSON` (403: a session, a service account or a bot key
+    never accepts one);
+  - `suggestion_changed` (409, `revision`: read it again);
+  - `expected_revision_required` (400, `revision`: with `path_access` on,
+    an accept of a person's suggestion names the revision the caller
+    read);
+  - `MERGE_CONFLICT` (409, `conflicts`);
+  - `CR_HELD_MERGE_BUSY`, `CR_HELD_FILES_GONE`, `CR_HELD_BASE_UNAVAILABLE`
+    (409).
+- React: `useConfigSuggestions(workspaceId, options)` sits under
+  `changeRequestsKey`. Every `useChangeRequests` mutation refreshes it.
+  An accept (`merge`) also refreshes every read of the workspace and the
+  Files queries. After `driveWriteHeld`, invalidate `changeRequestsKey`.
+
 ## Entry points
 
 **There are nine stable entries, plus one internal.** Everything framework-free
@@ -1236,11 +1784,12 @@ learn it once.
 
 | import | when you use it | why it is separate |
 | --- | --- | --- |
-| `@kortix/sdk` | **almost always.** `createKortix`, `configureKortix`, the REST surface, `files`, session URLs + health (`runtimeSupports` reads a runtime's `capabilities`), `classifyPart`/`classifyTurn`/`toolViewModel`/`toToolView`/`toolKind`, `openEventStream`, `narrowChatEvent`, the message queue, the error classes, and every domain type | — |
-| `@kortix/sdk/react` | hooks and providers: `useSession`, every `useRuntime*` hook, `useChatTurns`/`renderParts`, the domain hooks. Its deprecated aliases are listed in the [SDK reference](https://kortix.com/docs/#deprecated-names) | `react` is an **optional peer dependency**. Putting these at the root would force React on a CLI, a worker, or a React Native host |
+| `@kortix/sdk` | **almost always.** `createKortix`, `configureKortix`, the REST surface, `files`, session URLs + health (`runtimeSupports` reads a runtime's `capabilities`), `classifyPart`/`classifyTurn`/`toolViewModel`/`toToolView`/`toolKind`, `openEventStream`, `narrowChatEvent`, the error classes, and every domain type | — |
+| `@kortix/sdk/react` | hooks and providers: `useSession`, every `useRuntime*` hook, `useChatTurns`/`renderParts`, the domain hooks | `react` is an **optional peer dependency**. Putting these at the root would force React on a CLI, a worker, or a React Native host |
 | `@kortix/sdk/server` | `runWithKortix`, `createScopedKortix`, `getScopedConfig` — per-request config isolation in a Node/Bun backend | imports `node:async_hooks`. Never let it into a browser bundle |
 | `@kortix/sdk/genui/fence`, `@kortix/sdk/genui`, `@kortix/sdk/genui/react` | Generative UI: split `openui` blocks out of text, parse them, render them (see **Generative UI** below) | `genui` and `genui/react` need the optional peers `zod` and `@openuidev/lang-core`; `genui/fence` loads neither |
-| `@kortix/sdk/wire-message-id` | `mintWireMessageId` and `WIRE_MESSAGE_ID`: mint and validate a Kortix message id. Its clock helpers are `@deprecated` | not a dependency split: the root exports the same names. A server that mints ids loads this one import-free module instead of the whole barrel |
+| `@kortix/sdk/wire-message-id` | `mintWireMessageId` and `WIRE_MESSAGE_ID`: mint and validate a Kortix message id. Its clock helpers (`wireIdClockDelta`, `mintWireMessageIdAbove`, …) place ids on the 48-bit clock | not a dependency split: the root exports the same names. A server that mints ids loads this one import-free module instead of the whole barrel |
+| `@kortix/sdk/wire-values` | the session wire value sets (`THREAD_STATUSES`, `RUNTIME_CAPABILITIES`, the control-frame types, the prompt reasons, the decision functions). `@kortix/api-contract/wire-values` re-exports it | the root exports the same names; this module loads alone (zero imports) so a server bundles the contract without zod or the barrel |
 | `@kortix/sdk/workspace-search` | `createWorkspaceSearchClient` and its ranking helpers | isolated from the root on purpose |
 | `@kortix/sdk/capture-rules` | the Kortix Capture constants (`CAPTURE_LAYERS`, `CAPTURE_DEVICE_DEFAULTS`, …) | the root exports the same names; this module loads alone |
 | `@kortix/sdk/internal/*` | nothing, in host code | apps/web's zustand stores. Browser-only, **outside semver**, and not on the `window.Kortix` global. Implementation detail that is regrettably visible |
@@ -1249,7 +1798,7 @@ The root really is canonical, and that is a test rather than a promise:
 `src/root-canonical.test.ts` asserts that every name exported by every other
 isomorphic subpath is also exported from `@kortix/sdk`. The only subpaths it
 permits to be missing are `react`, `server`, the three `genui` entries,
-`workspace-search` and the browser-only stores above — `zustand` is a
+`workspace-search` and the browser-only `./internal/*` modules above — `zustand` is a
 forbidden import in the root's `isomorphic-core` tier, so they cannot live
 there.
 
@@ -1258,18 +1807,15 @@ import { createKortix, classifyTurn, listFiles, openEventStream } from '@kortix/
 import { useSession } from '@kortix/sdk/react';
 ```
 
-### Legacy aliases — do not use in new code
+### Removed subpaths (0.15.0)
 
-`package.json` still declares 21 more subpaths, for example `/turns`, `/files`,
-`/session`, `/projects-client`, `/event-stream` and the un-prefixed store
-aliases. The full list is in the
-[SDK reference](https://kortix.com/docs/#deprecated-names).
-
-Twenty of them are one-line `export *` re-exports under `src/deprecated/`, and
-`/message-queue` is a deprecated module of its own. They stay only so an
-existing `npm install` does not break. **They add nothing
-the root does not already export.** They are removed at the next major; new
-code imports the root.
+0.15.0 removed 25 legacy subpaths: `/turns`, `/files`, `/session`,
+`/session/url`, `/projects-client`, `/platform-client`, `/api-client`,
+`/config`, `/auth`, `/feature-flags`, `/fresh-sessions`, `/instance-routes`,
+`/event-stream`, `/opencode-client`, `/opencode-errors`, `/idb-sync-cache`,
+`/message-queue`, the four un-prefixed store aliases and the four
+`/internal/*` session stores. Every name they exported (except the message
+queue and the stores) is exported from the root. See `CHANGELOG.md`.
 
 ## Configuration
 
@@ -1298,12 +1844,14 @@ interface KortixPlatformConfig {
 
 `onNotify` receives the session events a host shows as notifications:
 `task-complete` (`sessionTitle`), `session-error` (`errorTitle`), `question`
-(`questionText`) and `permission` (`toolName`), each with `sessionId`.
+(`questionText`) and `permission` (`toolName`), each with `sessionId`, and with
+`projectId` when the SDK knows the session's project. A host uses that
+`projectId`, not its current route: the route may already show another project.
 `useSession` raises them from its event stream. When its view unmounts with a
-turn still running, a watch follows the turn on the session's control stream
-(`kortix.control.turn`; `GET …/turn` while the stream is down) and raises
-`task-complete` or `session-error` itself, with `projectId`; `task-complete`
-also carries `watchedSinceMs`, the watch's start in `Date.now()`. Mounting the
+turn still running, a watch reads `GET …/turn` until the turn ends and raises
+`task-complete` or `session-error` itself. A browser throttles the timers of a
+hidden window, so the end can arrive late there. `task-complete` also carries
+`watchedSinceMs`, the watch's start in `Date.now()`. Mounting the
 view again ends the watch. Without `onNotify`, no watch runs. See
 `src/core/session/turn-end-watch.ts`.
 
@@ -1313,7 +1861,9 @@ view again ends the watch. Without `onNotify`, no watch runs. See
 response of the REST client (`backendApi`), also one made with `showErrors: false`.
 The session runtime proxy and the event stream do not call it. A browser also receives the
 `kortix:sso-required` or `kortix:mfa-required` window event. React Native has no
-DOM events, so `apps/mobile` uses the hook.
+DOM events, so `apps/mobile` uses the hook. A platform-admin route refuses a
+browser session that did not pass TOTP with 403 `admin_mfa_required`. That code
+raises only the `kortix:mfa-required` window event, never `onAccessRemedy`.
 
 `clientSource` is deprecated and inert. The audit log records what the API
 authenticated (`credential_kind`: browser session, personal access token,
@@ -1373,6 +1923,40 @@ Its only platform code for the session runtime is the event transport
   `authenticatedFetch` in `apps/web/src/lib/auth-token.ts` — migration pending.)
 - **React data** comes from `@kortix/sdk/react` hooks; **imperative actions** from
   the `createKortix` facade.
+
+## Route names and older APIs
+
+The SDK calls the canonical workspace routes. The API serves the older names
+permanently:
+
+| Canonical | Legacy (permanent) | Note |
+|---|---|---|
+| `GET /v1/workspaces` | `GET /v1/projects` | Not an alias: canonical lists every workspace of the caller in one request; legacy lists the projects of every account of a person, or one account's with `?account_id=` |
+| `POST /v1/workspaces` | `POST /v1/projects/provision` with `new_workspace: true` | Not an alias: `POST /v1/projects` imports a GitHub repository into an account |
+| `GET`/`PATCH /v1/workspaces/:id` | `GET`/`PATCH /v1/projects/:id` | Not an alias: canonical adds `role`, `state` and the settings block, and refuses a settings key |
+| `/v1/workspaces/:id/<sub-path>` | `/v1/projects/:id/<sub-path>` | Same handler |
+| `/v1/workspaces/:id/<family>` (members, invites, iam, audit, tokens, branding, capture, …) | `/v1/accounts/:accountId/<family>` | Same handler; `GET …/audit` is the workspace log, not the project slice |
+| `/v1/me[/…]` · `/v1/invites[/…]` | `/v1/accounts/me[/…]` · `/v1/account-invites[/…]` | Same handler |
+| `/v1/connectors/workspaces/:id/…` · `/scim/v2/workspaces/:id/…` | `/v1/connectors/projects/:id/…` · `/scim/v2/accounts/:accountId/…` | Same handler |
+| `GET /v1/workspaces/:id/audit/events` | `GET /v1/projects/:id/audit` | Same handler: the project audit slice |
+| `POST /v1/workspaces/{link-repository,create-repo}` · `/v1/workspaces/:id/transfer` | `POST /v1/projects/{link-repository,create-repo}` · `/v1/projects/:id/transfer` | Same handler |
+| `POST /v1/webhooks/workspaces/:id/:slug` | `POST /v1/webhooks/projects/:id/:slug` | Same handler |
+| — | `/v1/projects/{provision,provision-stream,quota}` | Legacy only: account-scoped managed create and quota; `POST /v1/workspaces` has no quota |
+| `GET`/`POST /v1/workspaces` · `GET`/`PATCH /v1/workspaces/:id` · `/v1/workspaces/:id/tokens` | `/v1/accounts` · `/v1/accounts/:accountId` · `/v1/accounts/tokens` | Not aliases: deprecated in the OpenAPI spec (`x-kortix-replaced-by`) |
+
+**Ids.** A canonical path takes the workspace id only. An account id, an
+unknown id answers `404 workspace_not_found` on every sub-path. A workspace
+the caller cannot read answers `403 workspace_access_denied`, so a person
+holding a link can ask for access. A legacy path accepts either id forever. Ids are case-insensitive. An
+`Account*` function that holds an account id calls the legacy name.
+
+An API older than the workspace routes answers a canonical name with its
+unknown-route 404 (`{ "error": true, "message": "Not found", "status": 404
+}`). The SDK then sends the same request once more on the older name and uses
+the older names for that API base until the process restarts (a legacy-only
+route retries without marking the base). A 404 that a route returns for a
+missing resource is returned as is. Function names and signatures do not
+change.
 
 ## Auth
 
@@ -1451,8 +2035,10 @@ reaches a used App's endpoint through `/_kortix/apps/<slug>` on the same origin.
 `readKortixMember` reads every shape Kortix vouches with (gate answer, signed
 header, sign-in token) into one `KortixMember`: `userId`, `email`, `name`,
 `picture`, `groups`, `groupIds`, `role`, `accountId`, `projectId`.
-`requireKortixMember` throws `KortixMemberError` (`unauthenticated` |
-`forbidden`). In React, read the member with a `members:me` query (`readKortixMember(await ctx.auth.getUserIdentity())` in `convex/members.ts`, then `useQuery(api.members.me)`: `undefined` loading, `null` signed out). Never call `useConvexAuth()`: it throws under a plain `ConvexProvider`. Kortix injects `KORTIX_AUTH_ISSUER`, `KORTIX_AUTH_AUDIENCE` (the App's own id) and `KORTIX_AUTH_JWKS` into every server App, so do not set `KORTIX_AUTH_*` in its `env`. `verifyKortixToken` takes the key set inline or as an https URL
+An agent's call adds `agent` (`name`, `serviceAccountId`, `sessionId`,
+`onBehalfOf`, `actsForPerson`): the agent is its own principal (`userId` is its
+service account) and `onBehalfOf` records who asked. `requireKortixMember` throws `KortixMemberError` (`unauthenticated` |
+`forbidden`); `{ humanOnly: true }` refuses every agent call. In React, read the member with a `members:me` query (`readKortixMember(await ctx.auth.getUserIdentity())` in `convex/members.ts`, then `useQuery(api.members.me)`: `undefined` loading, `null` signed out). Never call `useConvexAuth()`: it throws under a plain `ConvexProvider`. Kortix injects `KORTIX_AUTH_ISSUER`, `KORTIX_AUTH_AUDIENCE` (the App's own id) and `KORTIX_AUTH_JWKS` into every server App, so do not set `KORTIX_AUTH_*` in its `env`. `verifyKortixToken` takes the key set inline or as an https URL
 (`auth.jwks_uri`), and refuses every token when no audience is set (option or
 `KORTIX_AUTH_AUDIENCE`): one project key signs every App's tokens, so `aud` is
 the only thing that keeps another App's token out. `audience: false` opts out. WebCrypto only; no dependency. Guide: <https://kortix.com/docs/#build-on-apps-from-typescript>.
@@ -1466,7 +2052,8 @@ await session.set(s, user);
 const asUser = createKortix({ backendUrl, getToken: session.getToken });
 ```
 
-Also `signUp`, `sendMagicLink` + `verifyOtp`, `signInWithProvider` +
+Also `signUp`, `sendMagicLink` + `verifyOtp({ token_hash, type })` (the token
+hash of the emailed link: auth emails carry no code), `signInWithProvider` +
 `exchangeCode` (PKCE), `resetPassword`, `updatePassword`, `user`, `signOut` —
 all `/v1/auth/*`, no Supabase in the client. Guide: <https://kortix.com/docs/#sdk-authentication>.
 
@@ -1485,13 +2072,10 @@ for per-release changes.
 
 ### Agent repository access
 
-Agent configuration accepts `repository_access?: boolean`.
-The API stores it in `kortix.yaml` as `agents.<name>.workspace.project_repository` and always writes the value.
-An omitted value is `false`. `GET` returns the resolved value.
-Set `false` to run new sessions without the project repository or repository API access.
-Git, secret, connector, and tool permissions remain separate. Existing sessions retain their saved policy.
-`AgentConfigBlock.workspace` is deprecated. The SDK maps legacy `branch`/`runtime` to the boolean field.
-A legacy `read` write requires an explicit `repository_access` choice; it does not enable read-only repository access.
+A session never checks out the project repository at boot: `/workspace` starts empty.
+An agent that needs the files runs `kortix workspaces clone` in its sandbox.
+`AgentConfigBlock.repository_access` and `AgentConfigBlock.workspace` are deprecated and ignored.
+The SDK neither sends nor returns them, and the API drops them from `kortix.yaml` on the next write.
 
 
 ### Project provider and model access
@@ -1508,7 +2092,7 @@ await kortix.projects.setModelAccess(projectId, {
 
 `kortix` identifies Kortix Managed Models. Other provider IDs identify BYOK, Codex, or custom providers. Provider disable takes precedence over individual model choices. Each write changes one target and preserves credentials. Disabling the current project default or its provider returns `409 cannot_disable_default`; select another default first.
 
-`useModelAccess(projectId)` from `@kortix/sdk/react` exposes the policy, write state, and `setEnabled(change)`. Successful writes refresh both picker caches. Rejected writes leave the displayed policy unchanged. The policy blocks gateway inference; legacy `setProjectModelEnablement` remains display-only. The LLM gateway is the only model path, so `enforced` is always `true`.
+`useModelAccess(projectId)` from `@kortix/sdk/react` exposes the policy, write state, and `setEnabled(change)`. Successful writes refresh both picker caches. Rejected writes leave the displayed policy unchanged. The policy blocks gateway inference; legacy `setWorkspaceModelEnablement` remains display-only. The LLM gateway is the only model path, so `enforced` is always `true`.
 
 ### Custom LLM providers
 
@@ -1536,39 +2120,27 @@ subscription messages. This also corrects historical runtime costs. Token
 counts remain available. Mixed sessions retain paid API costs; OpenAI API
 models remain billable. Subscription coverage does not include sandbox compute.
 
-### Durable prompt placement
+### Prompt delivery: one mode, steer
 
-`createSessionPrompt` and `useSessionPrompts().enqueue` accept an optional
-`placement: 'transcript' | 'composer'`. `transcript` (Quick Queue) runs before
-every `composer` (Queue List) entry and ends the active response after its
-current tool call. `composer` waits for the active response to finish. Each
-placement keeps submission order. A row without placement keeps its submission
-order ahead of `composer` entries and is presented as `composer`.
+A prompt sent while a turn runs steers that turn: the running turn reads it at
+its next step, after its current tool call, and does not stop. A prompt sent
+while no turn runs starts one. The server decides this for every row;
+`createSessionPrompt`, `enqueue` and `send` deliver the same way.
 
-### Prompt delivery: steer, queue, interrupt
+`delivery: 'steer' | 'queue' | 'interrupt'` and `placement: 'transcript' |
+'composer'` are still accepted. `delivery` changes nothing and every row reads
+`delivery: 'steer'`. `placement` only says where a host draws a waiting row:
+`transcript` as a bubble, `composer` in the list above the composer.
 
-`createSessionPrompt` and `enqueue` also accept `delivery: 'steer' | 'queue' |
-'interrupt'`. It decides how a prompt reaches a running turn:
-
-- `steer`: the running turn reads the prompt at its next step boundary. The
-  turn does not stop.
-- `queue` (Queue List): the prompt waits for the turn to end.
-- `interrupt` (Quick Queue): the turn ends after its running tool, then the
-  prompt runs.
-
-With no turn running, every mode starts a turn. When only `delivery` is given,
-the SDK also sends the placement it implies (`interrupt` → `transcript`, the
-others → `composer`), so an API built before steering treats a steer prompt as
-a Queue List entry.
-
-A steer prompt falls back to `queue` when the runtime cannot take messages
-mid-turn, when another member's turn is running, or when the turn ended first.
-The row then reads `delivery: 'queue'` and `steer_fallback: 'unsupported' |
-'not_prompter' | 'turn_ended'`.
+Anyone who may send to the session steers its running turn. Rows reach the
+agent one at a time, in send order. A row that cannot reach the running turn
+starts the next turn and carries `steer_fallback: 'unsupported' | 'turn_ended'`.
+(`not_prompter` is no longer written; old rows may carry it.)
 
 `interruptSessionPrompt` (`session.prompts.interrupt`,
-`useSessionPrompts().interrupt`) is "Stop and send": it turns a row still
-waiting in the queue into Quick Queue. A row already on the wire answers `409`.
+`useSessionPrompts().interrupt`) is "Send now": a row still waiting goes next,
+ahead of older waiting rows. It does not stop the turn. A row already on the
+wire answers `409`.
 
 `SessionPrompt.full_text` preserves complete text for rendering after reload;
 `text` remains the bounded preview. List responses expose attachment names and
@@ -1586,10 +2158,10 @@ after admission succeeds. A confirmed active turn clears the pending presentatio
 even if the previous inbox snapshot still lists that prompt. Runtime activity
 preserves the active turn's message ID during this handoff.
 
-Web sends Enter while a turn runs as **steer**, Command/Ctrl+Enter as **Queue
-List**, and "Stop and send" on a queued row as **Quick Queue**. Enter on an idle
-session starts a turn. Queued entries advance automatically; Quick Queue entries run first. Queue List entries stay editable
-until delivery begins. Stop pauses pending entries; Resume releases that hold.
+Web sends Enter and Command/Ctrl+Enter the same way: a steer while a turn
+runs, a new turn while idle. Waiting entries stay editable until delivery
+begins. Stop ends the turn; the entries that waited go out together as the
+next turn.
 
 Pass the inbox IDs, in queue order, as `pendingMessageIds` to
 `groupMessagesIntoTurns(messages, { pendingMessageIds })`. Client-minted wire
@@ -1606,6 +2178,13 @@ a different turn ID or timestamp.
 client). Every write of an inbox row arrives as a `kortix.control.queue` frame,
 whichever API replica served the write. The `GET .../prompts` poll runs only
 while that stream is not connected, and a reconnect reads the list once.
+
+A prompt enqueued while the browser is offline waits for the network: the POST
+goes out once, on reconnect. Until then `useSessionUnsentPrompts(sessionId)`
+lists its wire message id, and the hook files no "working" claim, so a host
+draws "Not sent yet" instead of a running turn. `useNetworkOnline()` is the
+browser's online signal. A held prompt lives in the page only: closing the tab
+before the network returns loses it.
 
 
 ### Why a turn ended
@@ -1688,7 +2267,115 @@ visible origin session and returns its ID. It uses queue delivery, so a running
 turn is not interrupted. The origin prompt updates the existing change request
 and leaves application to the person. A visible archived origin creates a child;
 an unavailable origin creates a root with `metadata.origin_session_id`.
-`createProjectSession` accepts an optional `parent_session_id` for a visible
+`createWorkspaceSession` accepts an optional `parent_session_id` for a visible
 same-project parent. This groups the new session without inheriting the parent's
 sharing or automation identity. A session-bound credential retains its own
 server-derived parent regardless of that field.
+
+### Config versions
+
+Every change to a workspace's config (`kortix.yaml`, `agents/`, `skills/`,
+prompts, `workflows/`, `tools/`) is one version with an author and a message.
+These calls work on a workspace whose config is on its config volume. A
+workspace that keeps its config in git answers 409 `config_volume_off`.
+
+```ts
+const config = kortix.workspace(workspaceId).config;
+const { versions, head, next_cursor } = await config.versions({ limit: 20 }); // newest first
+const detail = await config.version(versions[0].id); // files and the diff against its parent
+const saved = await config.save({
+  files: [{ path: 'kortix.yaml', content: nextYaml }], // whole files, only the ones you changed
+  removes: [],
+  base: head, // the version you read
+  message: 'Rename the support agent',
+});
+if (saved.status === 'held') console.log(saved.message); // an agent's change waits as change request #N
+await config.restore({ version: versions[3].id, paths: ['kortix.yaml'] }); // omit paths: every path
+await config.revert(versions[0].id, { message: 'Undo the rename' });
+```
+
+- Functions: `saveConfigChange`, `listConfigVersions`, `getConfigVersion`,
+  `restoreConfigVersion`, `revertConfigVersion`. Each takes the workspace id first.
+- Writes answer `ConfigChangeResult`, a union you narrow on `status`:
+  `ConfigChangeApplied` (`status: 'applied'`, the head `version`, and
+  `noop: true` when nothing changed) or `ConfigChangeHeld` (HTTP 202,
+  `status: 'held'`, `held: true`, `change_request` and `message`, no
+  `version`): an agent session's change that needs a person, nothing saved.
+  Restore and revert can be held too. A person merges or closes it with the change request
+  calls (`useChangeRequests`).
+- A refusal rejects with `ApiError`: `.status`, `.code`, and the body in
+  `.details` (`ConfigRefusal`). 409 `config_conflict` names the
+  changed paths in `files`: read again and resend on the new `head`. 422
+  `MANIFEST_INVALID` has `issues`. 422 `config_secret_detected` has
+  `findings` (a person resends with `allow_secrets: true`). 400
+  `config_change_too_large` is over 500 paths or 25 MiB. 503 `config_busy`
+  and `request_deadline` saved nothing: retry. 409 `config_volume_off` (a
+  workspace that keeps its config in git) reaches no `onError` handler.
+- React: `useConfigVersions(workspaceId, { limit })` pages the list
+  (`fetchNextPage`) and returns `save`, `restore` and `revert` mutations.
+  An applied change refreshes every read of the workspace, a `noop`
+  nothing, a held change the change requests only. A failed write
+  refreshes every read too (a 503 may have landed) and is never retried;
+  a write without a workspace id rejects and sends nothing. A merge in
+  `useChangeRequests` refreshes every read of the workspace and Files.
+  Suggestions: see Files sharing and suggestions.
+  `useConfigVersion(workspaceId, versionId)` reads one version.
+- The git export: every version becomes a commit in the workspace's
+  repository. `getConfigExport` (or `config.export()`) reads what it did
+  last (`status`, `code`, `up_to_date`, `branch`) and whether it is
+  `paused`; `runConfigExport` (`config.exportNow()`) answers `due` (it runs
+  within about 20 s) or `up_to_date`, and 409 `config_export_paused` while
+  paused; `setConfigExportPaused` (`config.setExportPaused(paused)`) is a
+  person's setting. React: `useConfigExport(workspaceId)` with `run` and
+  `setPaused`.
+
+### Durable session model controls
+
+`session.setModel()` remains a local preference for later sends from that SDK handle.
+`session.getModel()` reads the durable pin (`{ model: string | null }`).
+`session.changeModel(model)` saves the pin without sending a prompt.
+Pi reconfigures without restarting; the running turn finishes before the next turn uses the new model.
+
+```ts
+await session.switchModel({
+  model: 'kortix/glm-5.3-flash',
+  prompt: 'Continue verification with the new model.',
+  idempotency_key: 'verification-model-1',
+});
+```
+
+The switch saves the pin and queues the continuation in one database transaction.
+Reuse the same key and payload after a transport failure. A different payload with the same key is refused.
+Self-switches are limited to three per hour. A queued continuation waits for the current turn.
+The response contains `prompt_id` and `deduped`; inspect `push_failed` before reporting live application.
+
+CLI: `kortix sessions model get [session-id]`, `set [session-id] <model>`,
+and `switch [session-id] <model> --prompt "Continue verification" --idempotency-key verification-model-1`.
+The new verbs default to `KORTIX_SESSION_ID`. The existing `sessions model <session-id> <model>` remains supported.
+Never send a peer message to yourself to continue a model switch.
+
+### Artifact gallery folders
+
+`listArtifactFolders`, `createArtifactFolder`, `updateArtifactFolder`, and
+`deleteArtifactFolder` organize a workspace's artifact gallery. Folder names
+are workspace-visible. Only the creator or a caller with artifact management
+permission can edit or delete a folder. Folder membership grants no access.
+
+Pass `folder_id` when publishing, sharing, or updating an artifact. Pass `null`
+to move it to the root. `listArtifacts(projectId, { folder_id: 'root' })` lists
+unfiled artifacts; omit the filter to search all folders. Folders nest: pass
+`parent_folder_id` to create a folder inside another or to move it (`null`:
+the root); a move into its own subtree returns `409`. Deleting a folder moves
+its subfolders and artifacts up one level. Artifact IDs, Files paths, and links stay
+unchanged. React consumers use `useArtifactFolders` and
+`useArtifactFolderMutations` from `@kortix/sdk/react`.
+
+### Artifact kind
+
+Every artifact carries `kind: ArtifactKind` (`'slides' | 'sheet' | 'doc' |
+'pdf' | 'page'`), the gallery tab it shows under. Pass `kind` to
+`createArtifact`, `shareArtifactPath`, `saveArtifact` or `updateArtifact` to
+mark what it is. `doc` goes only with type `doc`; the other kinds only with
+type `html`. A mismatch rejects with `400` `kind_mismatch`. Unset, the server
+derives it: `doc` for a doc, `pdf` for a `.pdf` entry, else `page`. Older
+servers omit `kind`; read `artifact.kind ?? artifact.type`.

@@ -20,7 +20,6 @@ import Loading from '../../primitives/loading';
 import { useFilePreviewStore } from '../../internal/stores/file-preview-store';
 import { framePolicy } from '../../files/viewer/preview-policy';
 import { cn } from '../../lib/utils';
-import { SpaceRoom } from './space-room';
 
 /**
  * A space's board tab, rendered as a simple responsive grid of blocks.
@@ -40,7 +39,9 @@ import { SpaceRoom } from './space-room';
  *
  * Block renderers: `text` is markdown, `iframe` a sandboxed frame, `artifact`
  * opens the Files viewer, `app` the live pooled `AppPreview` for the resolved
- * slug, `chat` the project room named `room` (`SpaceRoom`, flag `agent_rooms`).
+ * slug. A `chat` block (a project room) renders nothing: Rooms were removed
+ * (2026-11), and the manifest still accepts the block so an old kortix.yaml
+ * stays valid.
  */
 export function SpaceBlocks({
   projectId,
@@ -52,9 +53,9 @@ export function SpaceBlocks({
   if (!blocks.length) return null;
   return (
     <div className="grid w-full gap-4 sm:grid-cols-2">
-      {blocks.map((block, index) => (
-        <SpaceBlockCard key={index} projectId={projectId} block={block} />
-      ))}
+      {blocks.map((block, index) =>
+        block.type === 'chat' ? null : <SpaceBlockCard key={index} projectId={projectId} block={block} />,
+      )}
     </div>
   );
 }
@@ -76,27 +77,13 @@ const TYPE_FALLBACK_LABEL = {
 } as const;
 
 // In flow on the page: the page surface and a hairline (color.md, in-flow section).
-const PANEL = 'bg-background flex min-w-0 flex-col overflow-hidden rounded-md border';
+const PANEL = 'bg-background flex min-w-0 flex-col overflow-hidden rounded-lg border';
 
 function SpaceBlockCard({ projectId, block }: { projectId: string; block: SpaceBlock }) {
   const openPreview = useFilePreviewStore((state) => state.openPreview);
   const Icon = TYPE_ICON[block.type];
   const label = block.label?.trim() || TYPE_FALLBACK_LABEL[block.type];
   const t = useTranslations('spaces');
-
-  // A chat block is a room: the host's room panel draws its own frame.
-  if (block.type === 'chat') {
-    return block.room?.trim() ? (
-      <SpaceRoom projectId={projectId} roomName={block.room.trim()} className="min-w-0" />
-    ) : (
-      <div className={PANEL}>
-        <div className="flex items-center gap-2 px-4 py-2.5">
-          <BlockTitle icon={Icon} label={label} />
-        </div>
-        <EmptyLine>{t('noRoom')}</EmptyLine>
-      </div>
-    );
-  }
 
   // A clickable artifact is its own `<button>` (whole card opens the file), so
   // the header is shared by the rest and skipped there.
@@ -145,6 +132,7 @@ function BlockTitle({
 }
 
 function BlockBody({ projectId, block }: { projectId: string; block: SpaceBlock }) {
+  const t = useTranslations('spaces');
   switch (block.type) {
     case 'text':
       return block.text?.trim() ? (
@@ -152,7 +140,7 @@ function BlockBody({ projectId, block }: { projectId: string; block: SpaceBlock 
           <UnifiedMarkdown content={block.text} trust="agent" />
         </div>
       ) : (
-        <EmptyLine>No content yet.</EmptyLine>
+        <EmptyLine>{t('blocks.noContent')}</EmptyLine>
       );
 
     case 'iframe':
@@ -166,14 +154,14 @@ function BlockBody({ projectId, block }: { projectId: string; block: SpaceBlock 
           className="border-border h-64 w-full border-t"
         />
       ) : (
-        <EmptyLine>No URL yet.</EmptyLine>
+        <EmptyLine>{t('blocks.noUrl')}</EmptyLine>
       );
 
     case 'app':
       return block.app ? (
         <SpaceAppBlock projectId={projectId} slug={block.app} />
       ) : (
-        <EmptyLine>No app selected yet.</EmptyLine>
+        <EmptyLine>{t('blocks.noApp')}</EmptyLine>
       );
 
     default:
@@ -189,6 +177,7 @@ function BlockBody({ projectId, block }: { projectId: string; block: SpaceBlock 
  * muted line or `AppPreview`'s own notice — it never crashes a Space.
  */
 function SpaceAppBlock({ projectId, slug }: { projectId: string; slug: string }) {
+  const t = useTranslations('spaces');
   const apps = useProjectApps(projectId);
   const app = apps.data?.find((a) => a.slug === slug);
   // A card thumbnail only needs the SESSION, and only for an App that is live
@@ -206,12 +195,12 @@ function SpaceAppBlock({ projectId, slug }: { projectId: string; slug: string })
       <EmptyLine>
         <span className="flex items-center gap-2">
           <Loading className="size-4 shrink-0" />
-          Loading app…
+          {t('blocks.loadingApp')}
         </span>
       </EmptyLine>
     );
   }
-  if (!app) return <EmptyLine>App &ldquo;{slug}&rdquo; is not in this project.</EmptyLine>;
+  if (!app) return <EmptyLine>{t('missing.app', { slug })}</EmptyLine>;
 
   return (
     <div className="border-border border-t">
@@ -240,12 +229,13 @@ function EmptyBlock({
   icon: (typeof TYPE_ICON)[keyof typeof TYPE_ICON];
   label: string;
 }) {
+  const t = useTranslations('spaces');
   return (
     <div className={PANEL}>
       <div className="flex items-center gap-2 px-4 py-2.5">
         <BlockTitle icon={Icon} label={label} />
       </div>
-      <EmptyLine>No file yet.</EmptyLine>
+      <EmptyLine>{t('blocks.noFile')}</EmptyLine>
     </div>
   );
 }

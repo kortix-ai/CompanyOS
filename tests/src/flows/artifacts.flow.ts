@@ -1,8 +1,9 @@
 /**
- * ART-1..2 — Artifacts: paths of the project's Files volume shared as docs
- * (Markdown) and pages (HTML) (flag `artifacts`). Contract:
- * tests/spec/end-to-end.md §36. The files live in Files (Platinum); on a target
- * without volume storage the first publish answers 503 and the flows assert that.
+ * ART-1..3 — Artifacts: paths of the project's Files volume shared as docs
+ * (Markdown) and pages (HTML). No feature flag: every project has them where
+ * the platform stores Files (Platinum). Contract: tests/spec/end-to-end.md §36.
+ * On a target without volume storage the first publish answers 503 and the
+ * flows assert that.
  */
 import { flow } from '../core/flow';
 import type { FlowContext } from '../core/types';
@@ -11,18 +12,18 @@ import { CliSandbox, type CliResult } from '../fixtures/cli';
 import { bindDatabaseSessionCredential, createDatabaseSession } from '../fixtures/database-project';
 import { localApiUsesTestProfile } from '../core/local-stack';
 
-const LIST = '/v1/projects/:projectId/artifacts';
-const SHARE = '/v1/projects/:projectId/artifacts/share';
-const TYPES = '/v1/projects/:projectId/artifacts/types';
-const ONE = '/v1/projects/:projectId/artifacts/:artifactId';
-const PIN = '/v1/projects/:projectId/artifacts/:artifactId/pin';
-const VERSIONS = '/v1/projects/:projectId/artifacts/:artifactId/versions';
-const RESTORE = '/v1/projects/:projectId/artifacts/:artifactId/restore';
-const CONTENT = '/v1/projects/:projectId/artifacts/:artifactId/content';
+const LIST = '/v1/workspaces/:projectId/artifacts';
+const SHARE = '/v1/workspaces/:projectId/artifacts/share';
+const TYPES = '/v1/workspaces/:projectId/artifacts/types';
+const ONE = '/v1/workspaces/:projectId/artifacts/:artifactId';
+const PIN = '/v1/workspaces/:projectId/artifacts/:artifactId/pin';
+const VERSIONS = '/v1/workspaces/:projectId/artifacts/:artifactId/versions';
+const RESTORE = '/v1/workspaces/:projectId/artifacts/:artifactId/restore';
+const CONTENT = '/v1/workspaces/:projectId/artifacts/:artifactId/content';
 
 type Detail = {
   artifact_id: string; title: string; type: string; path: string; entry: string; visibility: string;
-  can_edit: boolean; can_manage: boolean; pinned: boolean; entry_version: string | null;
+  can_edit: boolean; can_edit_files?: boolean; can_manage: boolean; pinned: boolean; entry_version: string | null;
   view_url: string; public_url: string | null; public_content_url: string | null;
   version: { id: string | null; files: { path: string }[]; view_url: string };
   participants?: { participants: { user_id: string; is_viewer: boolean }[]; total: number; multi_user: boolean };
@@ -34,9 +35,9 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const DOC_V1 = '# Churn report\n\nChurn fell to **2.1%**.\n\n- [x] measured\n- [ ] announced\n';
 const DOC_V2 = DOC_V1.replace('2.1%', '1.9%');
 
-/** Turn the flag on; false when this target has no volume storage (the flag cannot be on). */
-async function enableArtifacts(ctx: FlowContext, projectId: string): Promise<boolean> {
-  const r = (await ctx.client.as(ctx.P.OWNER).patch('/v1/projects/:projectId/features', { feature: 'artifacts', enabled: true }, { params: { projectId } })).status(200);
+/** Whether this target stores Files: the project row's `experimental.artifacts`, which is not a flag any more. */
+async function artifactsAvailable(ctx: FlowContext, projectId: string): Promise<boolean> {
+  const r = (await ctx.client.as(ctx.P.OWNER).get('/v1/workspaces/:projectId', { params: { projectId } })).status(200);
   return r.json<{ experimental: Record<string, boolean> }>().experimental.artifacts === true;
 }
 
@@ -57,9 +58,17 @@ flow(
     requires: ['database'],
     timeoutMs: 300_000,
     routes: [
-      'PATCH /v1/projects/:projectId/features',
+      'GET /v1/workspaces/:projectId',
+      'PATCH /v1/workspaces/:projectId/features',
+      'GET /v1/projects/:projectId/artifacts/:artifactId/comments',
       'GET /v1/drives',
-      'GET /v1/projects/:projectId/link-preview',
+      'GET /v1/drives/:driveId/files',
+      'PUT /v1/drives/:driveId/files/content',
+      'PUT /v1/drives/:driveId/access',
+      'PUT /v1/workspaces/:projectId/access/:userId',
+      'GET /v1/workspaces/:projectId/resource-grants',
+      'POST /v1/workspaces/:projectId/resource-grants',
+      'GET /v1/workspaces/:projectId/link-preview',
       `GET ${TYPES}`, `GET ${LIST}`, `POST ${LIST}`, `POST ${SHARE}`, `GET ${ONE}`, `PUT ${ONE}`, `PATCH ${ONE}`, `DELETE ${ONE}`,
       `PUT ${PIN}`, `DELETE ${PIN}`, `GET ${VERSIONS}`, `POST ${RESTORE}`, `GET ${CONTENT}`,
       'GET /v1/artifacts/s/:token', 'GET /v1/artifacts/s/:token/*', 'GET /v1/artifacts/p/:artifactId', 'GET /v1/artifacts/p/:artifactId/*', 'GET /v1/artifacts/meta/:artifactId',
@@ -68,8 +77,12 @@ flow(
   async (ctx) => {
     const team = await ctx.fixtures.team();
     const project = await team.project();
+    // A managed-Git project for the read-only-folder step: its starter agents give a member read access to a folder.
+    // Created before the member joins the account, so the member reaches it as well.
+    const folderProject = ctx.env.capabilities.managedGit ? await team.project({ managedGit: true }) : null;
     const member = await team.addMember('member');
     await team.grantProjectRole(project.id, member.userId!, 'user');
+    if (folderProject) await team.grantProjectRole(folderProject.id, member.userId!, 'user');
     const owner = ctx.client.as(ctx.P.OWNER);
     const asMember = ctx.client.as(member);
     const p = { projectId: project.id };
@@ -78,17 +91,33 @@ flow(
     let page = '';
     const one = (artifactId = doc) => ({ params: { projectId: project.id, artifactId } });
 
-    await ctx.step('ANON → 401; flag off (the default) → 403 feature_disabled', async () => {
+    await ctx.step('ANON → 401; artifacts and artifact_comments are no flags: PATCH /features with either → 400 unknown, the catalog lists neither, the row serves artifact_comments false', async () => {
       (await ctx.client.as(ctx.P.ANON).get(LIST, { params: p })).status(401);
-      (await owner.get(LIST, { params: p })).status(403).body().has('$.code', 'feature_disabled');
+      for (const feature of ['artifacts', 'artifact_comments']) {
+        (await owner.patch('/v1/projects/:projectId/features', { feature, enabled: false }, { params: p }))
+          .status(400).body().has('$.error', `Unknown feature flag '${feature}'`);
+      }
+      const row = (await owner.get('/v1/projects/:projectId', { params: p })).status(200)
+        .json<{ experimental: Record<string, unknown>; experimental_features: { key: string }[] }>();
+      // Released web, TUI and mobile builds hide the comment surfaces only while this reads false.
+      if (row.experimental.artifact_comments !== false) throw new Error(`artifact_comments ${row.experimental.artifact_comments}`);
+      if (typeof row.experimental.artifacts !== 'boolean') throw new Error(`artifacts ${row.experimental.artifacts}`);
+      const listed = row.experimental_features.filter((f) => f.key === 'artifacts' || f.key === 'artifact_comments');
+      if (listed.length) throw new Error(`the catalog still lists ${listed.map((f) => f.key).join()}`);
     });
 
-    if (!(await enableArtifacts(ctx, project.id))) {
-      await ctx.step('no volume storage on this target: the flag stays off → 403', async () => {
-        (await owner.get(LIST, { params: p })).status(403);
+    if (!(await artifactsAvailable(ctx, project.id))) {
+      await ctx.step('no volume storage on this target: the row serves artifacts false and the list → 403 feature_disabled (feature artifacts)', async () => {
+        (await owner.get(LIST, { params: p })).status(403).body().has('$.code', 'feature_disabled').has('$.feature', 'artifacts');
       });
       return;
     }
+
+    await ctx.step('a project that never touched a flag lists its Artifacts → 200; the removed comments route → 410 ENDPOINT_RETIRED', async () => {
+      (await owner.get(LIST, { params: p })).status(200).body().has('$.artifacts', []);
+      (await owner.get('/v1/projects/:projectId/artifacts/:artifactId/comments', { params: { projectId: project.id, artifactId: crypto.randomUUID() } }))
+        .status(410).body().has('$.code', 'ENDPOINT_RETIRED');
+    });
     const providerBase = process.env.PLATINUM_API_URL?.replace(/\/+$/, '');
     const providerKey = process.env.PLATINUM_API_KEY;
     const storageDisabled = ctx.env.target === 'local' && !ctx.env.capabilities.sandbox && await localApiUsesTestProfile(ctx.env.apiUrl);
@@ -104,10 +133,12 @@ flow(
       volumeName = `kd-${drives[0]!.driveId.replace(/-/g, '').slice(0, 20)}`;
     });
 
-    await ctx.step('GET types → doc and html, each with a format and a starter', async () => {
+    await ctx.step('GET types → doc, html and file (canvas only with its flag on, ART-5), each with a format; doc and html carry a starter, file (a binary document) none', async () => {
       const types = (await owner.get(TYPES, { params: p })).status(200).json<{ types: { type: string; starter: string; format: string }[] }>().types;
-      if (types.map((t) => t.type).sort().join() !== 'doc,html') throw new Error(JSON.stringify(types.map((t) => t.type)));
-      if (types.some((t) => !t.starter || !t.format)) throw new Error('a type lacks its starter or format');
+      if (types.map((t) => t.type).sort().join() !== 'doc,file,html') throw new Error(JSON.stringify(types.map((t) => t.type)));
+      if (types.some((t) => !t.format)) throw new Error('a type lacks its format');
+      const starters = types.filter((t) => t.starter).map((t) => t.type).sort().join();
+      if (starters !== 'doc,html') throw new Error(`types with a starter: ${starters}`);
     });
 
     await ctx.step('a publish without index.md or index.html → 400 missing_entry; a path with .. → 400 invalid_path', async () => {
@@ -164,42 +195,13 @@ flow(
       if ((await get(`${a.view_url}nope.js`)).status !== 404) throw new Error('unknown path served');
     });
 
-    await ctx.step('signed HTML annotate=1 injects one bridge only with comments enabled; CSP is unchanged, source validators are removed, public/doc/CSS views stay unchanged', async () => {
+    await ctx.step('?annotate=1 changes nothing: the signed page has no annotation bridge, the same CSP and its source ETag', async () => {
       const a = (await owner.get(ONE, one(page))).status(200).json<Detail>();
-      const annotatedUrl = `${a.view_url}?annotate=1`;
-      const off = await get(annotatedUrl);
-      if (off.status !== 200 || off.text.includes('id="kortix-annotate.js"')) throw new Error('flag-off signed page was annotated');
-      (await owner.patch('/v1/projects/:projectId/features', { feature: 'artifact_comments', enabled: true }, { params: p })).status(200).body().has('$.experimental.artifact_comments', true);
       const normal = await get(a.view_url);
-      const annotated = await get(annotatedUrl, { Range: 'bytes=0-3' });
-      if (normal.status !== 200 || annotated.status !== 200 || !annotated.text.includes('<h1>Deck</h1>')) throw new Error('annotated HTML is not the full saved page');
-      if (annotated.text.split('id="kortix-annotate.js"').length !== 2 || normal.text.includes('id="kortix-annotate.js"')) throw new Error('signed annotation script count');
-      const bareAnnotated = await get(`${a.view_url.replace(/\/$/, '')}?annotate=1`);
-      if (bareAnnotated.status !== 301 || !bareAnnotated.headers.get('location')?.endsWith('/?annotate=1')) throw new Error('signed redirect dropped annotation opt-in');
-      if (annotated.headers.get('content-security-policy') !== normal.headers.get('content-security-policy')) throw new Error('annotation changed CSP');
-      if (!normal.headers.get('etag') || annotated.headers.get('cache-control') !== 'private, no-store') throw new Error('source ETag or annotation cache contract');
-      for (const name of ['etag', 'content-length', 'content-range', 'accept-ranges', 'last-modified']) {
-        if (annotated.headers.has(name)) throw new Error(`annotation retained source ${name}`);
-      }
-      if ((await get(`${a.view_url}?annotate=0`)).text.includes('id="kortix-annotate.js"')) throw new Error('nonliteral opt-in annotated');
-      const css = await get(`${a.view_url}style.css`, { Range: 'bytes=0-3' });
-      const annotatedCss = await get(`${a.view_url}style.css?annotate=1`, { Range: 'bytes=0-3' });
-      if (css.status !== annotatedCss.status || css.text !== annotatedCss.text || annotatedCss.text.includes('kortix-annotate.js')) throw new Error('annotation changed ranged CSS');
-      for (const name of ['etag', 'content-range', 'content-type']) {
-        if (css.headers.get(name) !== annotatedCss.headers.get(name)) throw new Error(`annotation changed CSS ${name}`);
-      }
-      const docView = (await owner.get(ONE, one())).status(200).json<Detail>();
-      const annotatedDoc = await get(`${docView.view_url}?annotate=1`);
-      if (annotatedDoc.status !== 200 || !annotatedDoc.text.includes('class="kx-doc"') || annotatedDoc.text.includes('id="kortix-annotate.js"')) throw new Error('a doc view received the HTML bridge');
-      if ((await get(`${a.view_url.replace(/\/s\/[^.]+/, '/s/forged')}?annotate=1`)).status !== 404) throw new Error('a forged annotation token served');
-      const publicPage = (await owner.patch(ONE, { visibility: 'public' }, one(page))).status(200).json<Detail>();
-      if (!publicPage.public_content_url) throw new Error('public HTML lacks its URL');
-      const publicView = await get(`${publicPage.public_content_url}?annotate=1`);
-      const publicMeta = await get(`${ctx.env.apiUrl}/artifacts/meta/${page}?annotate=1`);
-      if (publicView.status !== 200 || publicView.text.includes('id="kortix-annotate.js"') || publicMeta.status !== 200 || JSON.parse(publicMeta.text).artifact_id !== page) throw new Error('public annotation opt-in changed the public page or metadata');
-      (await owner.patch(ONE, { visibility: 'private' }, one(page))).status(200);
-      (await owner.patch('/v1/projects/:projectId/features', { feature: 'artifact_comments', enabled: false }, { params: p })).status(200);
-      if ((await get(annotatedUrl)).text.includes('id="kortix-annotate.js"')) throw new Error('disabling comments kept annotation active');
+      const asked = await get(`${a.view_url}?annotate=1`);
+      if (normal.status !== 200 || asked.status !== 200 || !asked.text.includes('<h1>Deck</h1>') || asked.text.includes('kortix-annotate.js')) throw new Error('?annotate=1 changed the page');
+      if (asked.headers.get('content-security-policy') !== normal.headers.get('content-security-policy')) throw new Error('?annotate=1 changed the CSP');
+      if (!normal.headers.get('etag') || asked.headers.get('etag') !== normal.headers.get('etag')) throw new Error('?annotate=1 dropped the source ETag');
     });
 
     await ctx.step('a private artifact is invisible to a project member: list leaves it out, GET → 404; NONMEMBER → 403/404', async () => {
@@ -216,7 +218,7 @@ flow(
     });
 
     await ctx.step("link preview (a doc's link card): ANON → 401, a non-http URL → 400, a private address is refused and answers nulls", async () => {
-      const PREVIEW = '/v1/projects/:projectId/link-preview';
+      const PREVIEW = '/v1/workspaces/:projectId/link-preview';
       (await ctx.client.as(ctx.P.ANON).get(PREVIEW, { params: p, query: { url: 'https://example.com/' } })).status(401);
       (await owner.get(PREVIEW, { params: p, query: { url: 'javascript:alert(1)' } })).status(400);
       const r = (await owner.get(PREVIEW, { params: p, query: { url: 'http://127.0.0.1:1/' } })).status(200).json<Record<string, unknown>>();
@@ -232,6 +234,96 @@ flow(
       if (JSON.stringify(people) !== JSON.stringify([[ctx.P.OWNER.userId, false], [member.userId, true]]) || a.participants?.total !== 2) throw new Error(JSON.stringify(a.participants));
       (await asMember.put(ONE, { files: { 'index.md': { content: 'x' } } }, one())).status(403).body().has('$.code', 'artifact_read_only');
       (await asMember.patch(ONE, { visibility: 'public' }, one())).status(403);
+    });
+
+    await ctx.step("artifact_feature_flag off: a new editor → 403 feature_disabled; on: OWNER naming themselves an editor → 400 self_edit_grant", async () => {
+      (await owner.patch(ONE, { shared_with_user_ids: [member.userId], edit_user_ids: [member.userId] }, one())).status(403).body().has('$.code', 'feature_disabled');
+      (await owner.patch('/v1/workspaces/:projectId/features', { feature: 'artifact_feature_flag', enabled: true }, { params: p })).status(200);
+      (await owner.patch(ONE, { shared_with_user_ids: [member.userId, ctx.P.OWNER.userId], edit_user_ids: [ctx.P.OWNER.userId] }, one())).status(400).body().has('$.code', 'self_edit_grant');
+      const a = (await owner.get(ONE, one())).status(200).json<Detail>();
+      if (!a.can_edit || a.can_edit_files !== true) throw new Error(JSON.stringify({ can_edit: a.can_edit, can_edit_files: a.can_edit_files }));
+    });
+
+    await ctx.step("shared with the member to edit (edit_user_ids): can_edit, their save passes the gate (a stale base → 409), still no manage; an editor not shared with is dropped; edit removed → 403 again", async () => {
+      const r = (await owner.patch(ONE, { shared_with_user_ids: [member.userId], edit_user_ids: [member.userId, ctx.P.NONMEMBER.userId] }, one())).status(200).json<{ edit_user_ids: string[] }>();
+      if (JSON.stringify(r.edit_user_ids) !== JSON.stringify([member.userId])) throw new Error(JSON.stringify(r.edit_user_ids));
+      const a = (await asMember.get(ONE, one())).status(200).json<Detail>();
+      // Write through the share only: can_edit_files false (the web hides Ask Kortix: a session writes only what Files lets it).
+      if (!a.can_edit || a.can_edit_files !== false || a.can_manage) throw new Error(JSON.stringify({ can_edit: a.can_edit, can_edit_files: a.can_edit_files, can_manage: a.can_manage }));
+      // Past the edit gate without a new version (the versions step below counts them): a stale base → 409, not 403.
+      // A real version of another file: storage refuses a malformed one with 400 before the If-Match check.
+      const stale = (await owner.get(ONE, one(page))).status(200).json<Detail>().entry_version;
+      (await asMember.put(ONE, { base_version: stale, files: { 'index.md': { content: 'edited by the member' } } }, one())).status(409).body().has('$.code', 'version_conflict');
+      (await asMember.patch(ONE, { edit_user_ids: [member.userId] }, one())).status(403).body().has('$.code', 'artifact_read_only');
+      (await owner.patch(ONE, { edit_user_ids: [] }, one())).status(200);
+      if ((await asMember.get(ONE, one())).status(200).json<Detail>().can_edit) throw new Error('can_edit after the edit right was removed');
+      (await asMember.put(ONE, { files: { 'index.md': { content: 'x' } } }, one())).status(403).body().has('$.code', 'artifact_read_only');
+    });
+
+    await ctx.step("a share to edit follows its granter's Files write: a project manager grants the member edit on OWNER's /Notes/plan; dropped to member (no Files write) → the member's can_edit false and save 403 artifact_read_only, still views; manager again → can_edit and save pass", async () => {
+      const granter = await team.addMember('member');
+      await team.grantProjectRole(project.id, granter.userId!, 'manager');
+      const asGranter = ctx.client.as(granter);
+      const driveId = (await owner.get('/v1/drives', { query: p })).status(200).json<{ drives: { driveId: string }[] }>().drives[0]!.driveId;
+      (await owner.put('/v1/drives/:driveId/files/content', '# Plan\n\nv1\n', { params: { driveId }, query: { path: '/Notes/plan/index.md' }, raw: true })).status([200, 201]);
+      const plan = (await owner.post(SHARE, { path: '/Notes/plan' }, { params: p })).status(201).json<Detail>().artifact_id;
+      (await owner.patch(ONE, { shared_with_user_ids: [member.userId, granter.userId] }, one(plan))).status(200);
+      const granted = (await asGranter.patch(ONE, { edit_user_ids: [member.userId] }, one(plan))).status(200).json<{ edit_user_ids: string[] }>();
+      if (JSON.stringify(granted.edit_user_ids) !== JSON.stringify([member.userId])) throw new Error(JSON.stringify(granted.edit_user_ids));
+      const save = (text: string) => asMember.put(ONE, { files: { 'index.md': { content: text } } }, one(plan));
+      // Access caches per API process for up to 15 s: read until can_edit answers `want` six times in a row.
+      const settle = async (want: boolean) => {
+        const deadline = Date.now() + 45_000;
+        for (let streak = 0; streak < 6; ) {
+          if (Date.now() > deadline) throw new Error(`member can_edit never became ${want}`);
+          const a = (await asMember.get(ONE, one(plan))).status(200).json<Detail>();
+          streak = a.can_edit === want && a.can_edit_files === false ? streak + 1 : 0;
+          if (streak === 0) await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+      };
+      await settle(true);
+      (await save('# Plan\n\nby the member\n')).status(200);
+      const role = (r: string) => owner.put('/v1/workspaces/:projectId/access/:userId', { role: r }, { params: { projectId: project.id, userId: granter.userId! } });
+      (await role('member')).status([200, 201]);
+      await settle(false);
+      (await save('# Plan\n\nafter the downgrade\n')).status(403).body().has('$.code', 'artifact_read_only');
+      (await asMember.get(CONTENT, one(plan))).status(200);
+      (await role('manager')).status([200, 201]);
+      await settle(true);
+      (await save('# Plan\n\nafter the restore\n')).status(200);
+      (await owner.del(ONE, one(plan))).status([200, 204]);
+    });
+
+    await ctx.step("a member who reads a folder in Files only through an agent cannot share it (404 not_found): an artifact follows the person's own Files access, so no edit grant starts from read-only access (the grant rule is unit-tested in share-edit.test.ts)", async () => {
+      const fp = folderProject;
+      // An agent's folder grant needs managed Git: a target without it skips this step (KE2E_CAP_MANAGED_GIT=0).
+      if (!fp) return;
+      const q = { projectId: fp.id };
+      (await owner.patch('/v1/workspaces/:projectId/features', { feature: 'artifact_feature_flag', enabled: true }, { params: q })).status(200);
+      const driveId = (await owner.get('/v1/drives', { query: q })).status(200).json<{ drives: { driveId: string }[] }>().drives[0]!.driveId;
+      const folderVolume = `kd-${driveId.replace(/-/g, '').slice(0, 20)}`;
+      try {
+        const files = (path: string) => ({ params: { driveId }, query: { path } });
+        const folder = '/Finance';
+        (await owner.put('/v1/drives/:driveId/files/content', '<!doctype html><title>Plan</title><p>Plan</p>', { ...files(`${folder}/plan/index.html`), raw: true })).status([200, 201]);
+        // Read access to /Finance through an agent the member may use (the Files rule for a shared folder).
+        const catalog = (await owner.get('/v1/workspaces/:projectId/resource-grants', { params: q })).status(200);
+        const agent = catalog.json<{ resources: { agents: Array<{ id: string }> } }>().resources.agents.map((x) => x.id).find((x) => x !== 'mykortix' && x !== 'meta');
+        if (!agent) throw new Error(`no agent to grant: ${catalog.text().slice(0, 400)}`);
+        (await owner.put('/v1/drives/:driveId/access', { path: folder, principalType: 'agent', principalId: agent, level: 'read' }, { params: { driveId } })).status(200);
+        (await owner.post('/v1/workspaces/:projectId/resource-grants', { resource_type: 'agent', resource_id: agent, principal_type: 'member', principal_id: member.userId }, { params: q })).status(201);
+        // Access caches per API process for up to 15 s: read until the member reads the folder.
+        const deadline = Date.now() + 45_000;
+        for (let streak = 0; streak < 6; ) {
+          if (Date.now() > deadline) throw new Error(`member never read ${folder}`);
+          const r = await asMember.get('/v1/drives/:driveId/files', files(folder));
+          streak = r.statusCode === 200 && r.json<{ access?: string }>().access === 'read' ? streak + 1 : 0;
+          if (streak === 0) await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+        (await asMember.post(SHARE, { path: `${folder}/plan` }, { params: q })).status(404).body().has('$.code', 'not_found');
+      } finally {
+        if (!storageDisabled) await provider('DELETE', `/v1/volumes/${folderVolume}?missing_ok=true`);
+      }
     });
 
     await ctx.step("visibility project: every member lists it; the member cannot share a path in OWNER's folder (404)", async () => {
@@ -267,12 +359,22 @@ flow(
       if (!now.includes('1.9%')) throw new Error(now);
     });
 
-    await ctx.step('a save keeps the artifact\'s name; only an "Untitled doc" takes its first heading', async () => {
+    await ctx.step('a save keeps the artifact\'s name; only an "Untitled doc" takes its first heading and an "Untitled deck" its <title>; a deck rename writes its <title>', async () => {
       const fresh = (await owner.post(LIST, { files: { 'index.md': { content: '# Untitled doc\n\n' } } }, { params: p })).status(201).json<Detail>();
       const save = (content: string) => owner.put(ONE, { files: { 'index.md': { content } } }, one(fresh.artifact_id));
       if ((await save('# Launch notes\n\nDraft.\n')).status(200).json<Detail>().title !== 'Launch notes') throw new Error('an untitled doc did not take its heading');
       if ((await save('# Launch notes, revised\n\nDraft.\n')).status(200).json<Detail>().title !== 'Launch notes') throw new Error('a save renamed a named artifact');
       (await owner.del(ONE, one(fresh.artifact_id))).status(200);
+      const page = (t: string) => `<!doctype html><html data-kortix-deck="1"><head><title>${t}</title></head><body><section class="slide" data-slide="s1a2b3c"><h1>${t}</h1></section></body></html>`;
+      const deck = (await owner.post(LIST, { title: 'Untitled deck', kind: 'slides', entry: 'index.html', files: { 'index.html': { content: page('Untitled deck') } } }, { params: p })).status(201).json<Detail>();
+      const saveDeck = (t: string) => owner.put(ONE, { files: { 'index.html': { content: page(t) } } }, one(deck.artifact_id));
+      if ((await saveDeck('Board update')).status(200).json<Detail>().title !== 'Board update') throw new Error('an "Untitled deck" did not take its <title>');
+      if ((await saveDeck('Board update, revised')).status(200).json<Detail>().title !== 'Board update') throw new Error('a save renamed a named deck');
+      // A rename writes the deck's <title> (escaped); every other byte of the page stays.
+      (await owner.patch(ONE, { title: 'R&D <review>' }, one(deck.artifact_id))).status(200);
+      const renamed = (await owner.get(CONTENT, one(deck.artifact_id))).status(200).text();
+      if (renamed !== page('Board update, revised').replace('<title>Board update, revised</title>', '<title>R&amp;D &lt;review&gt;</title>')) throw new Error(`rename left the page: ${renamed}`);
+      (await owner.del(ONE, one(deck.artifact_id))).status(200);
     });
 
     await ctx.step('versions come from the Files history: two saves; the old one reads 2.1%; restoring it writes it back as a third save', async () => {
@@ -338,12 +440,12 @@ flow(
     domain: 'artifacts',
     requires: ['database'],
     timeoutMs: 300_000,
-    routes: ['POST /v1/projects/:projectId/cli-token', `GET ${LIST}`, `POST ${LIST}`, `POST ${SHARE}`, `PUT ${ONE}`, `PATCH ${ONE}`, `GET ${ONE}`, `GET ${CONTENT}`, `GET ${VERSIONS}`, `DELETE ${ONE}`],
+    routes: ['GET /v1/workspaces/:projectId', 'POST /v1/workspaces/:projectId/cli-token', `GET ${LIST}`, `POST ${LIST}`, `POST ${SHARE}`, `PUT ${ONE}`, `PATCH ${ONE}`, `GET ${ONE}`, `GET ${CONTENT}`, `GET ${VERSIONS}`, `DELETE ${ONE}`],
   },
   async (ctx) => {
     const team = await ctx.fixtures.team();
     const project = await team.project();
-    if (!(await enableArtifacts(ctx, project.id))) {
+    if (!(await artifactsAvailable(ctx, project.id))) {
       await ctx.step('no volume storage on this target: nothing to publish', async () => {});
       return;
     }
@@ -357,11 +459,12 @@ flow(
     probe.status(201);
     const sessionId = await createDatabaseSession(ctx.env, { projectId: project.id, accountId: team.id, userId: ctx.P.OWNER.userId!, visibility: 'project', metadata: { name: 'Writer' } });
     ctx.track('session', sessionId, { projectId: project.id });
-    const minted = (await ctx.client.as(ctx.P.OWNER).post('/v1/projects/:projectId/cli-token', { name: ctx.fixtures.name('art') }, { params: { projectId: project.id } })).status(201)
+    const minted = (await ctx.client.as(ctx.P.OWNER).post('/v1/workspaces/:projectId/cli-token', { name: ctx.fixtures.name('art') }, { params: { projectId: project.id } })).status(201)
       .json<{ token_id: string; secret_key: string }>();
     await bindDatabaseSessionCredential(ctx.env, { tokenId: minted.token_id, commandId: crypto.randomUUID(), sessionId, accountId: team.id, projectId: project.id });
     const sandbox = new CliSandbox('artifacts');
-    const env = { KORTIX_TOKEN: minted.secret_key, KORTIX_API_URL: ctx.env.apiUrl, KORTIX_PROJECT_ID: project.id, KORTIX_SESSION_ID: sessionId, KORTIX_FEATURE_FLAGS: 'artifacts' };
+    // The box's flag list names no `artifacts`: `kortix artifacts` needs no flag.
+    const env = { KORTIX_TOKEN: minted.secret_key, KORTIX_API_URL: ctx.env.apiUrl, KORTIX_PROJECT_ID: project.id, KORTIX_SESSION_ID: sessionId, KORTIX_FEATURE_FLAGS: 'reminders' };
     const run = (args: string[]) => sandbox.run(args, { env });
     let page = '';
     let doc = '';
@@ -394,6 +497,15 @@ flow(
         docPath = out.path;
       });
 
+      await ctx.step('list ?session_id=<the session> → its two publishes; ?session_id=<another> → none', async () => {
+        const mine = (await ctx.client.as(ctx.P.OWNER).get(LIST, { params: { projectId: project.id }, query: { session_id: sessionId } })).status(200)
+          .json<{ artifacts: Detail[] }>().artifacts.map((x) => x.artifact_id).sort();
+        if (JSON.stringify(mine) !== JSON.stringify([page, doc].sort())) throw new Error(`session list ${JSON.stringify(mine)}`);
+        const other = (await ctx.client.as(ctx.P.OWNER).get(LIST, { params: { projectId: project.id }, query: { session_id: crypto.randomUUID() } })).status(200)
+          .json<{ artifacts: Detail[] }>().artifacts;
+        if (other.length !== 0) throw new Error(`another session lists ${other.length}`);
+      });
+
       await ctx.step('`pull` + edit + `publish --id --base-version` saves; the same save again exits 3; `cat` and `versions` show the new state', async () => {
         const pulled = JSON.parse(ok(await run(['artifacts', 'pull', doc, 'work', '--json']), 'pull').stdout);
         const md = sandbox.readFile('work/index.md');
@@ -415,7 +527,7 @@ flow(
         ok(await run(['artifacts', 'rm', page]), 'rm page');
       });
     } finally {
-      await ctx.client.as(ctx.P.OWNER).del('/v1/projects/:projectId/cli-token/:tokenId', { params: { projectId: project.id, tokenId: minted.token_id } }).catch(() => {});
+      await ctx.client.as(ctx.P.OWNER).del('/v1/workspaces/:projectId/cli-token/:tokenId', { params: { projectId: project.id, tokenId: minted.token_id } }).catch(() => {});
     }
   },
 );
@@ -449,8 +561,8 @@ flow(
     const project = await team.project({ managedGit: true });
     const world = await AgentPrincipalsWorld.open(ctx, { accountId: team.id, projectId: project.id });
     try {
-      if (!(await enableArtifacts(ctx, project.id))) {
-        await ctx.step('no volume storage on this target: the flag stays off', async () => {});
+      if (!(await artifactsAvailable(ctx, project.id))) {
+        await ctx.step('no volume storage on this target: nothing to publish', async () => {});
         return;
       }
       await world.writeManifest(GOVERNED_ARTIFACT_MANIFEST, 'ke2e: artifact agents');

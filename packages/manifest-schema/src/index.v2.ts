@@ -13,21 +13,19 @@ import {
   AGENT_THEME_COLORS_V2,
   HARNESS_TOOL_NAMES,
   HEX_COLOR_RE_V2,
-  KORTIX_TOOL_NAMES,
   isDefaultOnKortixTool,
   RETIRED_KORTIX_TOOLS,
   kortixToolRef,
-  PI_PACKAGE_NAME_RE,
-  PI_PACKAGE_NPM_RE,
-  PI_PACKAGE_PATH_RE,
   PERMISSION_ACTION_ONLY_KEYS_V2,
   PERMISSION_ACTIONS_V2,
   SLUG_RE,
   selectedKortixTools,
   TOOL_NAME_RE,
   V2_RUNTIME_VALUES,
-  WORKSPACE_MODES_V2,
+  isEveryGrant,
 } from './constants';
+
+export { EVERY_GRANT, isEveryGrant } from './constants';
 import { expectStringOrAbsent, isTable, type ManifestIssue, validateGrantList, validateKortixPermissionFields } from './index';
 import { safeAgentFile, safeToolFile } from './layout';
 import { isMyKortixAgentName } from '@kortix/shared/my-kortix-agent';
@@ -36,46 +34,6 @@ import { isMyKortixAgentName } from '@kortix/shared/my-kortix-agent';
 
 /** Full OpenCode `AgentConfig.mode` parity — https://opencode.ai/config.json `$defs.AgentConfig`. */
 export type AgentModeV2 = 'primary' | 'subagent' | 'all';
-
-/** What an agent's sessions get in `/workspace`. */
-export interface AgentWorkspaceV2 {
-  /** Check out the project repository. Default false. */
-  project_repository?: boolean;
-}
-
-export type ProjectRepositoryResult =
-  | { ok: true; value: boolean; legacyRead: boolean }
-  | { ok: false; path: string; message: string };
-
-/**
- * Resolve `agents.<name>.workspace.project_repository`. The legacy string form
- * `workspace: runtime|read|branch` still reads (`branch` = true). An omitted
- * value is false: an agent opts in to the checkout. `legacyRead` is the legacy
- * `workspace: read`.
- */
-export function resolveProjectRepository(entry: Record<string, unknown>): ProjectRepositoryResult {
-  const workspace = entry.workspace;
-  if (workspace === undefined) return { ok: true, value: false, legacyRead: false };
-  if (typeof workspace === 'string') {
-    const mode = workspace.trim();
-    if (!(WORKSPACE_MODES_V2 as readonly string[]).includes(mode)) {
-      return {
-        ok: false,
-        path: 'workspace',
-        message: `must be a map ({ project_repository: true|false }) or one of: ${WORKSPACE_MODES_V2.join(', ')} (got "${mode || 'unset'}").`,
-      };
-    }
-    return { ok: true, value: mode === 'branch', legacyRead: mode === 'read' };
-  }
-  if (!isTable(workspace)) return { ok: false, path: 'workspace', message: 'must be a map ({ project_repository: true|false }).' };
-  const extra = Object.keys(workspace).find((key) => key !== 'project_repository');
-  if (extra) return { ok: false, path: `workspace.${extra}`, message: 'is not a workspace key (allowed: project_repository).' };
-  const value = workspace.project_repository;
-  if (value !== undefined && typeof value !== 'boolean') {
-    return { ok: false, path: 'workspace.project_repository', message: 'must be a boolean.' };
-  }
-  return { ok: true, value: value ?? false, legacyRead: false };
-}
 
 /** The values `runtime:` accepts. It selects nothing since 2026-10-23: every new
  *  session runs pi. `opencode` validates with a deprecation warning. */
@@ -116,8 +74,9 @@ export type PermissionConfigV2 = PermissionActionV2 | PermissionConfigObjectV2;
 
 /**
  * A Kortix grant set as it appears on the wire: an allowlist, or the "all"/
- * "none" sentinels. Distinct from the *resolved default* when the key is
- * omitted entirely — see `resolveGrantSet`.
+ * "none" sentinels. kortix.yaml writes "every name" as `"*"` (`all` is its
+ * alias); `resolveGrantSet` reads both as `'all'`. Distinct from the
+ * *resolved default* when the key is omitted entirely — see `resolveGrantSet`.
  */
 export type GrantSetV2 = 'all' | 'none' | string[];
 
@@ -177,20 +136,36 @@ export interface AppBlockV2 {
  */
 export function resolveGrantSet(value: unknown, defaultWhenOmitted: 'all' | 'none'): GrantSetV2 {
   if (value === undefined || value === null) return defaultWhenOmitted;
-  if (typeof value === 'string') {
-    const v = value.trim().toLowerCase();
-    if (v === '' || v === 'none') return 'none';
-    if (v === 'all' || v === '*') return 'all';
-    return 'none';
-  }
+  if (isEveryGrant(value)) return 'all';
+  if (typeof value === 'string') return 'none';
   if (Array.isArray(value)) {
-    const items = value
+    return value
       .filter((item): item is string => typeof item === 'string' && item.trim() !== '')
       .map((item) => item.trim());
-    // `*` is a synonym of `all`, alone or beside other entries.
-    return items.includes('*') ? 'all' : items;
   }
   return defaultWhenOmitted;
+}
+
+/** A permission action as written: `"*"` and `all` (any case) are `allow`. Anything else is returned unchanged. */
+export function normalizePermissionAction(value: unknown): unknown {
+  return typeof value === 'string' && isEveryGrant(value) ? 'allow' : value;
+}
+
+/**
+ * An agent's `permission` with every `"*"` / `all` action written as `allow`:
+ * the whole permission, each tool's rule, and each pattern's action. A
+ * harness only ever sees `allow`, `ask` or `deny`. Pure; shape errors are
+ * returned unchanged for `validatePermissionConfig` to report.
+ */
+export function normalizePermissionConfig(node: unknown): PermissionConfigV2 | undefined {
+  if (node === undefined || node === null) return undefined;
+  if (!isTable(node)) return normalizePermissionAction(node) as PermissionConfigV2;
+  return Object.fromEntries(
+    Object.entries(node).map(([key, rule]) => [
+      key,
+      isTable(rule) ? Object.fromEntries(Object.entries(rule).map(([pattern, action]) => [pattern, normalizePermissionAction(action)])) : normalizePermissionAction(rule),
+    ]),
+  ) as PermissionConfigV2;
 }
 
 function normalizeRequiredConnectorList(
@@ -281,36 +256,8 @@ export function validateRequiredConnectorFields(
   }
 }
 
-const PI_PACKAGE_FILTERS = ['extensions', 'skills', 'prompts', 'themes'] as const;
-const PI_PACKAGES_MAX = 20;
-
 /** One `harnesses.pi.packages` entry: pi's own settings `packages` shape. */
 export type PiPackageEntryV2 = string | { source: string; extensions?: string[]; skills?: string[]; prompts?: string[]; themes?: string[] };
-
-function validatePiPackageSource(source: unknown, where: string, issues: ManifestIssue[]): void {
-  if (typeof source === 'string' && (PI_PACKAGE_NPM_RE.test(source) || PI_PACKAGE_PATH_RE.test(source))) return;
-  issues.push({
-    path: where,
-    message: `must be an exact npm pin (npm:<name>@<x.y.z>) or a repo path starting with ./ (got ${JSON.stringify(source)}).`,
-    severity: 'error',
-  });
-}
-
-function validatePiExclude(exclude: unknown, where: string, issues: ManifestIssue[]): void {
-  if (exclude === undefined || exclude === null) return;
-  if (!Array.isArray(exclude)) {
-    issues.push({ path: where, message: 'must be a list of package names.', severity: 'error' });
-    return;
-  }
-  exclude.forEach((name, index) => {
-    if (typeof name === 'string' && (PI_PACKAGE_NAME_RE.test(name) || PI_PACKAGE_PATH_RE.test(name))) return;
-    issues.push({
-      path: `${where}[${index}]`,
-      message: `must be a package name (pi-web-access, @scope/name) or a ./ repo path as the top-level list writes it; exclude never takes a version (got ${JSON.stringify(name)}).`,
-      severity: 'error',
-    });
-  });
-}
 
 /** v2 dispatch: called from `index.ts`'s `validateManifestBodyV2`. */
 export function validateRuntimeV2(node: unknown, path: string, issues: ManifestIssue[]): void {
@@ -332,10 +279,11 @@ export function validateRuntimeV2(node: unknown, path: string, issues: ManifestI
 }
 
 function validatePermissionAction(value: unknown, where: string, issues: ManifestIssue[]): void {
-  if (typeof value !== 'string' || !(PERMISSION_ACTIONS_V2 as readonly string[]).includes(value)) {
+  const action = normalizePermissionAction(value);
+  if (typeof action !== 'string' || !(PERMISSION_ACTIONS_V2 as readonly string[]).includes(action)) {
     issues.push({
       path: where,
-      message: `must be one of: ${PERMISSION_ACTIONS_V2.join(', ')} (got ${JSON.stringify(value)}).`,
+      message: `must be one of: ${PERMISSION_ACTIONS_V2.join(', ')}; \`"*"\` and \`all\` also mean allow (got ${JSON.stringify(value)}).`,
       severity: 'error',
     });
   }
@@ -355,7 +303,7 @@ function validatePermissionRule(value: unknown, where: string, issues: ManifestI
   }
   issues.push({
     path: where,
-    message: 'must be an action ("ask" | "allow" | "deny") or a map of glob-pattern to action.',
+    message: 'must be an action ("ask" | "allow" | "deny"; "*" and all also mean allow) or a map of glob-pattern to action.',
     severity: 'error',
   });
 }
@@ -375,7 +323,7 @@ export function validatePermissionConfig(node: unknown, path: string, issues: Ma
     issues.push({
       path,
       message:
-        'permission must be an action ("ask" | "allow" | "deny") or a permission object (read, edit, bash, …).',
+        'permission must be an action ("ask" | "allow" | "deny"; "*" and all also mean allow) or a permission object (read, edit, bash, …).',
       severity: 'error',
     });
     return;
@@ -389,32 +337,6 @@ export function validatePermissionConfig(node: unknown, path: string, issues: Ma
     }
   }
 }
-
-/**
- * Behavioral fields that live ONLY in an agent's native `.md` frontmatter as
- * of the 2026-07-05 redirect ("one home per concern") — authoring one of
- * these flat on the `agents.<name>` block in kortix.yaml (the pre-redirect
- * `opencode:`-nested shape, or the earlier flat shape before that) is a
- * clear, pointed error rather than a silent no-op. `opencode` itself is
- * included: the nested sub-object this schema version used to require is
- * gone outright, not renamed again.
- */
-const MOVED_TO_AGENT_MD_KEYS = [
-  'description',
-  'model',
-  'mode',
-  'variant',
-  'temperature',
-  'top_p',
-  'options',
-  'color',
-  'steps',
-  'hidden',
-  'prompt',
-  'permission',
-  'disable',
-  'opencode',
-] as const;
 
 /**
  * Validate an agent's `.md` frontmatter: its behavior on every harness
@@ -545,10 +467,13 @@ export function validateTriggerAgentRefsV2(
   issues: ManifestIssue[],
 ): void {
   if (!Array.isArray(node)) return;
+  const declared = new Set(agentNames);
   node.forEach((entry, i) => {
-    if (!isTable(entry) || entry.agent === undefined || entry.agent === null) return;
-    const where = `${path}[${i}].agent`;
-    if (typeof entry.agent !== 'string' || !entry.agent.trim()) {
+    if (!isTable(entry)) return;
+    const run = isTable(entry.run) ? entry.run : entry;
+    if (run.agent === undefined || run.agent === null) return;
+    const where = `${path}[${i}]${run === entry ? '' : '.run'}.agent`;
+    if (typeof run.agent !== 'string' || !run.agent.trim()) {
       issues.push({
         path: where,
         message: 'agent must be a non-empty string naming a declared agent.',
@@ -556,12 +481,12 @@ export function validateTriggerAgentRefsV2(
       });
       return;
     }
-    const name = entry.agent.trim();
+    const name = run.agent.trim();
     // `default` is the runtime's "the default agent" sentinel; `mykortix` (and its old `meta`) is My Kortix.
-    if (!agentNames.includes(name) && name !== 'default' && !isMyKortixAgentName(name)) {
+    if (!declared.has(name) && name !== 'default' && !isMyKortixAgentName(name)) {
       issues.push({
         path: where,
-        message: `agent "${name}" does not match any declared agent in \`agents\`; omit it to run My Kortix (\`default_agent\` when My Kortix is off).`,
+        message: `agent "${name}" does not match any declared agent in \`agents\`; omit it to run \`default_agent\`.`,
         severity: 'error',
       });
     }
@@ -574,38 +499,9 @@ function isFiniteNumber(value: unknown): value is number {
 
 // ─── Tools ──────────────────────────────────────────────────────────────────
 
-function isKortixTool(name: string): boolean {
-  return (KORTIX_TOOL_NAMES as readonly string[]).includes(name);
-}
-
-/** The values `tools.<name>` allows. */
-function toolValueMessage(name: string): string {
-  const module = `a repo-relative path to a .ts or .js module (e.g. \`tools/${name}.ts\`)`;
-  if (isKortixTool(name)) return `must be \`kortix:${name}\` (the Kortix tool) or ${module} that replaces it.`;
-  return `must be ${module}. \`kortix:<name>\` names a Kortix tool under its own name: ${KORTIX_TOOL_NAMES.map((tool) => `\`${tool}: kortix:${tool}\``).join(', ')}.`;
-}
-
 /** An agent without `tools` gets every tool, unlike every other grant (omitted = none). */
-export const TOOLS_UNSET_WARNING = 'not set: this agent gets every tool. Write `tools: all`, or list the tools it needs.';
+export const TOOLS_UNSET_WARNING = 'not set: this agent gets every tool. Write `tools: "*"`, or list the tools it needs.';
 
-/** `agents.<name>.tools` — see `AgentToolsV2`. */
-function validateAgentToolsV2(value: unknown, where: string, issues: ManifestIssue[]): void {
-  if (value === undefined) {
-    issues.push({ path: where, message: TOOLS_UNSET_WARNING, severity: 'warning' });
-    return;
-  }
-  if (value === 'all' || value === 'none') return;
-  const names = (list: unknown, at: string) => {
-    if (!Array.isArray(list) || list.some((name) => typeof name !== 'string' || !name.trim())) {
-      issues.push({ path: at, message: 'must be a list of tool names.', severity: 'error' });
-    }
-  };
-  if (Array.isArray(value)) return names(value, where);
-  if (isTable(value) && 'exclude' in value && Object.keys(value).length === 1 && Array.isArray(value.exclude)) {
-    return names(value.exclude, `${where}.exclude`);
-  }
-  if (!isTable(value) || Object.values(value).some((enabled) => typeof enabled !== 'boolean')) {
-    issues.push({ path: where, message: 'tools must be `all`, `none`, a list of tool names, or `{ exclude: [names] }`.', severity: 'error' });
-  }
-}
+/** The message for a `tools` value of the wrong shape. */
+export const TOOLS_SHAPE_ERROR = 'tools must be `"*"` (every tool), `none`, a list of tool names, or `{ exclude: [names] }`.';
 

@@ -14,6 +14,7 @@ import {
 import { authorizeSecretRelay } from '../../secrets/relay-authorize';
 import { recordAuditEvent } from '../../shared/audit';
 import { config } from '../../config';
+import { masterKeysForReading } from '../../shared/master-key';
 import { loadProjectForUser } from '../lib/access';
 import {
   requestEgressIp,
@@ -21,17 +22,21 @@ import {
 } from '../../platform/services/sandbox-egress-pin';
 import { projectsApp } from '../lib/app';
 import { readJsonObject } from '../../shared/http-body';
+import { workspaceIdParam } from '../../shared/route-params';
 
 export function registerSecretBrokerRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/secrets/{identifier}/broker',
+      path: '/{workspaceId}/secrets/{identifier}/broker',
+      operationId: 'secrets.broker',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'internal',
       tags: ['secrets'],
       summary: 'Send one policy-bound HTTPS request without exposing the secret',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string(), identifier: z.string() }),
+        params: z.object({ workspaceId: z.string(), identifier: z.string() }),
         body: { content: { 'application/json': { schema: SecretBrokerRequestSchema } } },
       },
       responses: {
@@ -40,7 +45,7 @@ export function registerSecretBrokerRoutes(): void {
       },
     }),
     async (c) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const identifier = c.req.param('identifier')?.trim();
       const parsed = SecretBrokerRequestSchema.safeParse(await readJsonObject(c));
       if (!identifier || !parsed.success) {
@@ -122,6 +127,7 @@ export function registerSecretBrokerRoutes(): void {
         accountId: loaded.row.accountId,
         sessionId,
         agentGrantEnv: agentGrant.env ?? 'all',
+        agentName: agentGrant.agent,
         shape,
       });
 
@@ -194,7 +200,7 @@ export function registerSecretBrokerRoutes(): void {
             body: requestBody,
           }),
           spendable.facts,
-          config.API_KEY_SECRET,
+          masterKeysForReading(),
         );
         if (refusals.length > 0) {
           await recordAuditEvent({

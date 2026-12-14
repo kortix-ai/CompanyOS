@@ -1,5 +1,6 @@
 'use client';
 
+import { SubscriptionOfferContext } from '../../session/models/model-connection-layout';
 import { useLayoutEffect, useState, type ReactNode } from 'react';
 
 import { HashIcon, XIcon } from '@phosphor-icons/react';
@@ -148,13 +149,13 @@ export function ProjectHomeWelcomeBody({
             <div className="flex items-center gap-1 px-4">
               <Link
                 href={uiRoutes().space(projectId, space!.name) ?? uiRoutes().project(projectId)}
-                className="hover:bg-hover text-foreground flex min-w-0 items-center gap-1 rounded-sm px-1 text-sm font-medium transition-colors"
+                className="hover:bg-hover text-foreground flex min-w-0 items-center gap-1 rounded-md px-1 text-sm font-medium transition-colors"
               >
                 <HashIcon className="text-muted-foreground size-3.5 shrink-0" />
                 <span className="truncate">{spaceLabel}</span>
               </Link>
               <Button
-                size="icon-xs"
+                size="icon"
                 variant="ghost"
                 onClick={() => setActiveSpace(null)}
                 aria-label={tSpaces('leave', { name: spaceLabel })}
@@ -167,7 +168,7 @@ export function ProjectHomeWelcomeBody({
                     <Link
                       key={name}
                       href={agentHref(projectId, name)}
-                      className="rounded-sm"
+                      className="rounded-md"
                       aria-label={tSpaces('openAgent', { name })}
                     >
                       <AgentMark slug={name} />
@@ -197,7 +198,13 @@ export function ProjectHomeWelcomeBody({
               the width it will be there. */}
           {sentTurn ? <div className="w-full px-4">{sentTurn}</div> : null}
 
-          {composer ? <div className="flex w-full flex-col gap-4">{composer}</div> : null}
+          {/* The composer's `ModelConnectionBar` shows the optional offer under
+              the card, until the first turn is sent. */}
+          {composer ? (
+            <SubscriptionOfferContext.Provider value={sentTurn ? null : projectId}>
+              <div className="flex w-full flex-col gap-4">{composer}</div>
+            </SubscriptionOfferContext.Provider>
+          ) : null}
 
         </div>
 

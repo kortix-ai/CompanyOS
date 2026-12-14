@@ -1,4 +1,7 @@
-import { sessionLifecycleCommands } from '@kortix/db';
+import { recordPromptDelivery } from '../speed/session-timings';
+import { projectSessions, sessionLifecycleCommands } from '@kortix/db';
+import { goalPromptRefusal } from '../goals/admission';
+
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
@@ -6,41 +9,33 @@ import { ProvisionTimeline } from '../../platform/services/provision-timeline';
 import { clearOpenQuestions } from '../lib/pending-questions';
 import { markTriggerRuntimeDelivered } from '../trigger-execution-store';
 import { continueSession } from './continue-session';
+import { deliveryCredentialBinding } from './delivery-credential';
 import { PromptDeliveryRefused } from './prompt-delivery-refusal';
 import { assertInboxDeliveryActive, InboxDeliveryPaused, returnClaimToQueue } from './inbox-delivery-hold';
 import { SteerNotTaken, postPrompt, readInboxTranscriptState, retractStrandedMessage } from './runtime-client';
 import { awakeDeliveryTarget } from './deliver';
-import { sessionHoldsLiveTurn } from './inbox-admission';
+import { sandboxKeepsMessageIds, sessionHoldsLiveTurn } from './inbox-admission';
+import { keepsWireIdOnStableRuntime } from './forwarded-placement';
 import { recordSteerFallback } from './command-transitions';
 import { MAX_LIVE_PLACEMENT_REPAIRS, hasLaterForwardedSibling, recordRepairedForward, remintForRepair, remintWireMessageId, verifyLivePlacement } from './inbox-placement';
 import { MAX_RUNTIME_UNREACHABLE_RETRIES, markCommandFailed, parkPromptForUnreachableRuntime, markCommandForwarded, requeueForAdmission, requeueUnlandedPrompt, markCommandSucceeded, type SessionLifecycleCommandRow, type QueuedContinueSessionPayload } from './store';
 import type { PromptOverridesWire, PromptPartWire } from './prompt-payload';
 import { DELIVERY_FAILURE_COPY, type SessionDeliveryOutcome, type SessionInvocationSource } from './types';
+import { inboxPromptPersonId, promptAuthorName } from '../lib/prompt-author';
+import { deliveryAuthorSessions } from '../lib/on-behalf-of';
+import { deliveryPrompter, reachBeforeTurn } from './turn-reach';
+import { recordChannelCommandOutcome } from '../../channels/core/delivery-health';
+
 
 const NOT_LANDED_RETRY_DELAY_MS = 2_000;
 type Status = 'succeeded' | 'queued' | 'failed';
-
-export async function refreshArtifactCommentQueuedPrompt(row: SessionLifecycleCommandRow, modelOverride?: { providerID?: string; modelID?: string }): Promise<{ text: string; parts?: PromptPartWire[] }> {
-  const { ArtifactCommentDeliveryError } = await import('../../artifacts/comment-delivery');
-  const { rebuildArtifactCommentScreenshotMessage } = await import('../../artifacts/comment-screenshot-delivery');
-  const { ArtifactCommentScreenshotError } = await import('../../artifacts/comment-screenshot-validation');
-  const { ArtifactCommentAuthorityError } = await import('../../artifacts/comment-authority');
-  try {
-    return await rebuildArtifactCommentScreenshotMessage(row, modelOverride);
-  } catch (error) {
-    if (error instanceof ArtifactCommentDeliveryError || error instanceof ArtifactCommentAuthorityError || error instanceof ArtifactCommentScreenshotError && error.status !== 503) {
-      throw new PromptDeliveryRefused(error.status, error.code, error.message);
-    }
-    throw error;
-  }
-}
 
 async function settleDelivery(row: SessionLifecycleCommandRow, delivery: Exclude<SessionDeliveryOutcome, 'delivered'>): Promise<Status> {
   if (delivery === 'unreachable') {
     const parked = await parkPromptForUnreachableRuntime(row, DELIVERY_FAILURE_COPY[delivery], { sessionId: row.sessionId });
     if (parked.parked) return 'queued';
     await markCommandFailed(row, `${DELIVERY_FAILURE_COPY.unreachable} after ${MAX_RUNTIME_UNREACHABLE_RETRIES} attempts`,
-      { retryable: false, attempts: row.attempts, sessionId: row.sessionId });
+      { retryable: false, attempts: row.attempts, sessionId: row.sessionId, runtimeUnreachable: true });
     return 'failed';
   }
   if (delivery === 'not-landed') {
@@ -64,12 +59,14 @@ async function markDelivered(row: SessionLifecycleCommandRow, payload: QueuedCon
   if (wireMessageId) await markCommandForwarded(row, row.sessionId!, wireMessageId, noReply ? { noReply } : undefined);
   else await markCommandSucceeded(row, { status: 'delivered' }, row.sessionId);
   tl.mark('marked');
+  // A channel's follow-up reached its session: the channel works.
+  await recordChannelCommandOutcome(row, { ok: true });
   // The session moved on: a question asked before this prompt was sent waits
   // on nobody (KRTX-1739). One asked after it belongs to the turn this starts.
   // A prompt that joined a live turn started none: the runtime queues it
   // behind that turn's question, which still waits. The turn end closes it.
   if (!joinedLiveTurn) {
-    await clearOpenQuestions(row.sessionId!, { askedBefore: row.createdAt }).catch((err) =>
+    await clearOpenQuestions(row.sessionId!, { askedBefore: row.createdAt, keepParked: true }).catch((err) =>
       logger.warn('[session-lifecycle] open questions not closed after a delivered prompt', {
         session_id: row.sessionId, command_id: row.commandId, error: err instanceof Error ? err.message : String(err),
       }),
@@ -114,8 +111,8 @@ async function repairPlacement(row: SessionLifecycleCommandRow, wireMessageId: s
  * A continuation that names no model (approval resume, connector connected,
  * secret submitted, auto-recovery, a trigger without its own model) runs on the
  * agent/model/variant of the session's newest turn that named one. Without
- * this OpenCode falls back to the default agent's own `model:` pin, which can
- * be a model the user no longer uses or the gateway cannot serve.
+ * this the runtime falls back to its default model (`KORTIX_MODEL`, else the
+ * agent's own `model:` pin), which can be a model the user no longer uses or the gateway cannot serve.
  */
 export async function continuationOverrides(
   sessionId: string,
@@ -170,13 +167,21 @@ export async function deliverQueuedContinue(row: SessionLifecycleCommandRow, pay
         materializationKey: row.commandId,
         ...(noReply ? { noReply } : {}),
         ...(payload.bindTurnIdentity ? { bindTurnIdentity: true } : {}),
-        ...(payload.opencodeEnv ? { opencodeEnv: payload.opencodeEnv } : {}),
+        // A Bot chat prompt names its sender in its own first line (`senderStamped`).
+        authorUserId: payload.senderStamped ? null : inboxPromptPersonId({ actorUserId: row.actorUserId, payload }),
+        ...(payload.authorSessionId ? { authorSessionId: payload.authorSessionId } : {}),
+        ...(payload.noticeAuthorSessionIds?.length ? { noticeAuthorSessionIds: payload.noticeAuthorSessionIds } : {}),
         ...(payload.clientMessageId ? {} : { queuedAt: row.createdAt }),
       }, attempt > 0 ? `${row.commandId}:r${attempt}` : row.commandId, tl,
-      payload.clientMessageId || row.source === 'system:artifact-comment' ? async () => {
+      async () => {
+        // Nothing runs in a session that works a goal while a person has paused or closed
+        // that goal, or the project's goals flag is off, whoever queued the prompt (the
+        // engine, a heartbeat, or the session itself). A non-goal session is unaffected.
+        // In a chat that owns its goal only the goal's own prompts are refused.
+        const refusal = await goalPromptRefusal(row.sessionId!, { source: row.source, text });
+        if (refusal) throw new PromptDeliveryRefused(409, 'goal_not_running', refusal);
         if (payload.clientMessageId) await assertInboxDeliveryActive(row);
-        if (row.source === 'system:artifact-comment') return refreshArtifactCommentQueuedPrompt(row, overrides?.model ?? undefined);
-      } : undefined);
+      });
       tl.mark('delivered');
       if (delivery !== 'delivered') break;
       // A repair round re-sends after round 0's forward closed the claim.
@@ -190,10 +195,17 @@ export async function deliverQueuedContinue(row: SessionLifecycleCommandRow, pay
     }
     // Timeline starts at admission; include the durable queue wait without logging prompt contents.
     const elapsed = Date.now() - row.createdAt.getTime();
-    tl.log({
+    const queueWaitMs = Math.max(0, elapsed - tl.totalMs);
+    const summary = tl.log({
       sessionId: row.sessionId, source: row.source, outcome: delivery,
-      queueWaitMs: Math.max(0, elapsed - tl.totalMs), enqueueToDeliveryMs: elapsed,
+      queueWaitMs, enqueueToDeliveryMs: elapsed,
     });
+    if (delivery === 'delivered') {
+      void recordPromptDelivery({
+        sessionId: row.sessionId!, projectId: row.projectId, idempotencyKey: row.idempotencyKey, payload, forwardedMessageId: wireMessageId,
+        queuedAt: row.createdAt, queueWaitMs, timeline: summary, source: row.source,
+      });
+    }
     return delivery === 'delivered' ? 'succeeded' : settleDelivery(row, delivery);
   } catch (e) {
     if (e instanceof InboxDeliveryPaused) {
@@ -203,9 +215,35 @@ export async function deliverQueuedContinue(row: SessionLifecycleCommandRow, pay
     const retryable = !(e instanceof PromptDeliveryRefused);
     await markCommandFailed(row, (e as Error).message || 'continue_session threw', {
       retryable, attempts: row.attempts, sessionId: row.sessionId,
+      ...(e instanceof PromptDeliveryRefused && e.code === 'goal_not_running' ? { keepSession: true } : {}),
     });
     return retryable ? 'queued' : 'failed';
   }
+}
+
+/** `deliveryCredentialBinding` for a steer's files. A failed read keeps null, as before. */
+async function steerFileBinding(row: SessionLifecycleCommandRow, authorSessionId: string): Promise<string | null> {
+  try {
+    const [target] = await db.select({ metadata: projectSessions.metadata }).from(projectSessions)
+      .where(eq(projectSessions.sessionId, row.sessionId!)).limit(1);
+    return await deliveryCredentialBinding({
+      authorSessionId, sessionId: row.sessionId!, projectId: row.projectId, accountId: row.accountId,
+      userId: row.actorUserId!, metadata: target?.metadata ?? null,
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** The id a `remintOnDelivery` steer goes out under: its own when the runtime keeps ids and the tip allows it, else a re-mint. */
+async function steerWireMessageId(row: SessionLifecycleCommandRow, payload: QueuedContinueSessionPayload, externalId: string): Promise<string> {
+  const [transcript, stableIds] = await Promise.all([
+    readInboxTranscriptState(row, []),
+    sandboxKeepsMessageIds(externalId, row.actorUserId),
+  ]);
+  if (stableIds && payload.wireMessageId && transcript.read && transcript.tip &&
+    keepsWireIdOnStableRuntime(transcript.tip, payload.wireMessageId)) return payload.wireMessageId;
+  return remintWireMessageId(row, payload, transcript);
 }
 
 /**
@@ -221,17 +259,31 @@ export async function deliverQueuedContinue(row: SessionLifecycleCommandRow, pay
  *   it, so a read-back right after the POST reports it missing.
  * - No placement repair: a steer sits below the running step's assistant
  *   until the next step reads it. That is the strand shape the repair removes.
- * - No turn-identity bind: admission proved the sender is the turn's prompter.
+ * - No turn-identity bind: a row steers only when its sender is the running
+ *   turn's identity (inbox-admission.ts `admitSteer`); the steered message
+ *   carries its own author. The reach decision of a queued row runs before
+ *   the box is asked (turn-reach.ts `reachBeforeTurn`, the same as
+ *   `continueSession`): a sender that is no person (an email, a trigger fire
+ *   whose actor is the creator), text another session wrote, a person's words
+ *   with no bind, and a person's prompt (no bind runs on a steer) mark the
+ *   session when they reach it for someone other than its creator, and a
+ *   marked session's box loses the creator's personal folders first. A folder
+ *   that stays fails the steer, and the row is retried.
  *
  * It keeps one step of placement: a row marked `remintOnDelivery` gets a new
  * id above the live transcript before the POST. That id is either minted
  * where no transcript was read (a server-minted id is dated 2 min back) or
  * passed by the turn's own steps while the row waited. Posted as is, the
  * message sorts above the turn that reads it, and the web groups the rest of
- * the turn under it (2026-10-10, the connector-connected notice).
+ * the turn under it (2026-10-10, the connector-connected notice). On a
+ * runtime that keeps message ids the row keeps its id when every user
+ * message on the tip, the running turn's prompt included, sorts below it
+ * (`keepsWireIdOnStableRuntime`): the web's order by user message id is the
+ * only reason left to re-mint.
  *
- * `turn_ended` (409 `no_active_turn`) and `unsupported` (501) fall back to
- * `queue` and requeue the row due now, with the claim's attempt given back.
+ * `turn_ended` (409 `no_active_turn`) and `unsupported` (501) requeue the row
+ * due now, with the claim's attempt given back. `turn_ended` records the
+ * refused turn, so the row starts the next turn instead of re-steering.
  */
 export async function deliverSteer(row: SessionLifecycleCommandRow, payload: QueuedContinueSessionPayload,
   text: string, steerInto: string, tl: ProvisionTimeline): Promise<Status> {
@@ -240,19 +292,35 @@ export async function deliverSteer(row: SessionLifecycleCommandRow, payload: Que
   let promptText = text;
   try {
     if (payload.clientMessageId) await assertInboxDeliveryActive(row);
+    const userId = row.actorUserId ?? null;
+    await reachBeforeTurn({
+      sessionId,
+      source: row.source,
+      userId,
+      prompter: deliveryPrompter({ source: row.source, userId, bindTurnIdentity: payload.bindTurnIdentity }),
+      fromSessions: deliveryAuthorSessions(sessionId, payload),
+      steer: true,
+    });
     const target = await awakeDeliveryTarget(sessionId);
-    if (!target?.externalId || !target.opencodeSessionId) throw new SteerNotTaken('turn_ended');
-    if (row.source === 'system:artifact-comment') {
-      const fresh = await refreshArtifactCommentQueuedPrompt(row);
-      promptText = fresh.text;
-      payload.parts = fresh.parts;
-    }
-    const wireMessageId = payload.remintOnDelivery
-      ? await remintWireMessageId(row, payload, await readInboxTranscriptState(row, []))
-      : payload.wireMessageId!;
-    const delivery = await postPrompt(target.externalId, target.opencodeSessionId, promptText, row.actorUserId!, sessionId,
+    if (!target?.externalId || !target.runtimeSessionId) throw new SteerNotTaken('turn_ended');
+    // A producer that minted no wire id (a trigger, a first prompt) gets one
+    // above the live transcript, like a `remintOnDelivery` row.
+    const [wireMessageId, author] = await Promise.all([
+      payload.remintOnDelivery || !payload.wireMessageId
+        ? steerWireMessageId(row, payload, target.externalId)
+        : payload.wireMessageId!,
+      // The model reads who wrote a steered message too, as for every person's prompt.
+      promptAuthorName(payload.senderStamped ? null : inboxPromptPersonId({ actorUserId: row.actorUserId, payload })),
+    ]);
+    // The steer itself goes to the box directly; only its files pass the proxy's gate.
+    const boundCredentialSessionId = payload.authorSessionId && payload.parts?.some((part) => part.type === 'file')
+      ? await steerFileBinding(row, payload.authorSessionId)
+      : null;
+    const delivery = await postPrompt(target.externalId, target.runtimeSessionId, promptText, row.actorUserId!, sessionId,
       `${attempt > 0 ? `${row.commandId}:r${attempt}` : row.commandId}:steer`, {
         ...(payload.parts?.length ? { parts: payload.parts } : {}),
+        ...(boundCredentialSessionId ? { boundCredentialSessionId } : {}),
+        ...(author ? { author } : {}),
         wireMessageId, materializationKey: row.commandId,
         accountId: row.accountId, projectId: row.projectId, sandboxRecord: target.record, steer: true,
       });
@@ -268,7 +336,7 @@ export async function deliverSteer(row: SessionLifecycleCommandRow, payload: Que
       logger.info('[session-lifecycle] steer not taken — sending it as a queued prompt', {
         session_id: sessionId, command_id: row.commandId, reason: e.reason,
       });
-      await recordSteerFallback(row, e.reason);
+      await recordSteerFallback(row, e.reason, e.reason === 'turn_ended' ? steerInto : undefined);
       await requeueForAdmission(row, 'turn_active', new Date());
       return 'queued';
     }

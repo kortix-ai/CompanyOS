@@ -1,5 +1,8 @@
 'use client';
 
+import { ArtifactFileView } from '../../artifacts/artifact-file-view';
+import { ArtifactFrame, SLIDE_STAGE } from '../../artifacts/artifact-frame';
+import { artifactFrameKey } from '../../artifacts/frame-policy';
 import { useState, type ReactNode } from 'react';
 
 import { useQuery } from '@tanstack/react-query';
@@ -38,7 +41,6 @@ import { ErrorState } from '../../primitives/error-state';
 import { Skeleton } from '../../primitives/skeleton';
 import { framePolicy } from '../../files/viewer/preview-policy';
 import { SpaceBlocks } from './space-blocks';
-import { SpaceRoom } from './space-room';
 
 /** Same sandbox as the Artifacts viewer: the content server's CSP decides the rest. */
 const ARTIFACT_SANDBOX =
@@ -62,7 +64,7 @@ function hostOf(url: string): string {
   }
 }
 
-/** The content of one tab; `tab` null is the room. */
+/** The content of one tab; `tab` null (a space with no tab) is the space's intro. */
 export function SpaceTabPanel({
   projectId,
   space,
@@ -72,7 +74,7 @@ export function SpaceTabPanel({
   space: ManifestSpace;
   tab: SpaceTab | null;
 }) {
-  if (!tab) return <RoomTab projectId={projectId} space={space} />;
+  if (!tab) return <SpaceIntro projectId={projectId} space={space} />;
   switch (tab.type) {
     case 'goals':
       return <GoalsTab projectId={projectId} slug={space.name} />;
@@ -93,36 +95,24 @@ export function SpaceTabPanel({
   }
 }
 
-function RoomTab({ projectId, space }: { projectId: string; space: ManifestSpace }) {
-  const t = useTranslations('spaces');
-  const rooms = useFeatureFlag(projectId, 'agent_rooms');
-  if (!rooms.isLoading && !rooms.enabled) {
-    return (
-      <Centered>
-        <EmptyState size="sm" title={t('roomsOff')} description={t('roomsOffHint')} />
-      </Centered>
-    );
+const conjunctionListFormatters = new Map<string, Intl.ListFormat>();
+function getConjunctionListFormat(locale: string): Intl.ListFormat {
+  let formatter = conjunctionListFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.ListFormat(locale, { type: 'conjunction' });
+    conjunctionListFormatters.set(locale, formatter);
   }
-  return (
-    <SpaceRoom
-      projectId={projectId}
-      roomName={space.name}
-      topic={space.description}
-      fill
-      intro={<RoomIntro projectId={projectId} space={space} />}
-      className="h-full"
-    />
-  );
+  return formatter;
 }
 
-/** The top of the room: what the space is for, who posts in it, and how to bring someone in. */
-function RoomIntro({ projectId, space }: { projectId: string; space: ManifestSpace }) {
+/** A space with no tab: what it is for, its agents, and how to add a tab. */
+function SpaceIntro({ projectId, space }: { projectId: string; space: ManifestSpace }) {
   const t = useTranslations('spaces');
   const locale = useLocale();
   const agents = agentsInSpace(space.name, useProjectConfig(projectId)?.agents ?? []);
-  const names = new Intl.ListFormat(locale, { type: 'conjunction' }).format(agents.map(agentDisplayName));
+  const names = getConjunctionListFormat(locale).format(agents.map((slug) => agentDisplayName(slug)));
   return (
-    <div className="flex max-w-2xl flex-col gap-3 px-5 pb-2">
+    <div className="flex max-w-2xl flex-col gap-3 px-5 py-5">
       {agents.length ? (
         <span className="flex -space-x-1">
           {agents.map((name) => (
@@ -132,13 +122,13 @@ function RoomIntro({ projectId, space }: { projectId: string; space: ManifestSpa
       ) : null}
       <div className="flex flex-col gap-1.5">
         <h2 className="text-foreground text-xl font-medium text-balance">
-          {t('room.introTitle', { name: space.label || space.name })}
+          {t('intro.title', { name: space.label || space.name })}
         </h2>
-        <p className="text-muted-foreground text-sm text-pretty">{space.description?.trim() || t('room.introBody')}</p>
+        <p className="text-muted-foreground text-sm text-pretty">{space.description?.trim() || t('intro.body')}</p>
       </div>
       <p className="text-muted-foreground text-xs text-pretty">
-        {agents.length ? t('room.introAgents', { count: agents.length, names }) : t('room.introNoAgents')}{' '}
-        {t('room.introMention')}
+        {agents.length ? t('intro.agents', { count: agents.length, names }) : t('intro.noAgents')}{' '}
+        {t('intro.addTab')}
       </p>
     </div>
   );
@@ -158,7 +148,7 @@ function ViewAll({ href }: { href: string | null }) {
   if (!href) return null;
   return (
     <div className="flex justify-end">
-      <Button asChild size="sm" variant="ghost">
+      <Button asChild variant="ghost">
         <Link href={href}>{t('viewAll')}</Link>
       </Button>
     </div>
@@ -166,7 +156,7 @@ function ViewAll({ href }: { href: string | null }) {
 }
 
 function Rows({ children }: { children: ReactNode }) {
-  return <ul className="border-border divide-border flex flex-col divide-y rounded-md border">{children}</ul>;
+  return <ul className="border-border divide-border flex flex-col divide-y rounded-lg border">{children}</ul>;
 }
 
 function Row({ href, mark, meta, children }: { href: string | null; mark?: ReactNode; meta?: ReactNode; children: ReactNode }) {
@@ -195,7 +185,7 @@ function LoadingRows() {
   return (
     <div className="flex flex-col gap-2">
       {[0, 1, 2].map((i) => (
-        <Skeleton key={i} className="h-10 w-full rounded-md" />
+        <Skeleton key={i} className="h-10 w-full rounded-lg" />
       ))}
     </div>
   );
@@ -208,7 +198,7 @@ function Failed({ onRetry }: { onRetry: () => void }) {
       size="sm"
       title={t('loadError')}
       action={
-        <Button size="sm" variant="outline" onClick={onRetry}>
+        <Button variant="outline" onClick={onRetry}>
           {t('retry')}
         </Button>
       }
@@ -285,6 +275,7 @@ function ArtifactsTab({ projectId, slug }: { projectId: string; slug: string }) 
   const agents = useProjectConfig(projectId)?.agents ?? [];
   const list = useArtifacts(projectId, { space: slug, agents: agentsInSpace(slug, agents), limit: 50 });
   const href = uiRoutes().artifacts(projectId);
+  const library = useFeatureFlag(projectId, 'library').enabled === true;
   const rows = list.data ?? [];
   return (
     <ListFrame>
@@ -308,7 +299,8 @@ function ArtifactsTab({ projectId, slug }: { projectId: string; slug: string }) 
               </Row>
             ))}
           </Rows>
-          <ViewAll href={filtered(href, slug)} />
+          {/* `library` on: the Library lists every kind at `/apps`. Off: the Artifacts page. */}
+          <ViewAll href={filtered(library ? uiRoutes().apps(projectId) : href, slug)} />
         </>
       )}
     </ListFrame>
@@ -402,18 +394,18 @@ function BoardTab({ projectId, tab }: { projectId: string; tab: SpaceTab }) {
   );
 }
 
-/** A pinned App, live and interactive, filling the tab. */
-function AppTab({ projectId, slug }: { projectId: string; slug: string }) {
+/** A pinned App, live and interactive, filling the tab. `missingAction`: shown under "not in this project" (a Space's "Remove tab"). */
+export function AppTab({ projectId, slug, missingAction }: { projectId: string; slug: string; missingAction?: ReactNode }) {
   const t = useTranslations('spaces');
   const apps = useProjectApps(projectId);
   const app = apps.data?.find((candidate) => candidate.slug === slug);
   const live = !!app && !!app.active_deployment_id && appCan(app, 'preview') && app.viewer_can_access !== false;
   const access = useAppAccess(projectId, live && app ? app.app_id : null, { policy: false, session: live });
-  if (apps.isLoading) return <Centered><Skeleton className="h-64 w-full max-w-4xl rounded-md" /></Centered>;
+  if (apps.isLoading) return <Centered><Skeleton className="h-64 w-full max-w-4xl rounded-lg" /></Centered>;
   if (!app) {
     return (
       <Centered>
-        <EmptyState size="sm" title={t('missing.app', { slug })} />
+        <EmptyState size="sm" title={t('missing.app', { slug })} action={missingAction} />
       </Centered>
     );
   }
@@ -428,16 +420,16 @@ function AppTab({ projectId, slug }: { projectId: string; slug: string }) {
   );
 }
 
-/** A pinned Artifact, its current state in a sandboxed frame. */
-function ArtifactTab({ projectId, artifactId }: { projectId: string; artifactId: string }) {
+/** A pinned Artifact, its current state in a sandboxed frame. `missingAction`: shown under "gone" (a Space's "Remove tab"). */
+export function ArtifactTab({ projectId, artifactId, missingAction }: { projectId: string; artifactId: string; missingAction?: ReactNode }) {
   const t = useTranslations('spaces');
   const artifact = useArtifact(projectId, artifactId);
   const href = uiRoutes().artifacts(projectId);
-  if (artifact.isLoading) return <Centered><Skeleton className="h-64 w-full max-w-4xl rounded-md" /></Centered>;
+  if (artifact.isLoading) return <Centered><Skeleton className="h-64 w-full max-w-4xl rounded-lg" /></Centered>;
   if (!artifact.data) {
     return (
       <Centered>
-        <EmptyState size="sm" title={t('missing.artifact')} />
+        <EmptyState size="sm" title={t('missing.artifact')} action={missingAction} />
       </Centered>
     );
   }
@@ -446,7 +438,7 @@ function ArtifactTab({ projectId, artifactId }: { projectId: string; artifactId:
       <div className="border-border flex shrink-0 items-center gap-2 border-b px-5 py-1.5">
         <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">{artifact.data.title}</span>
         {href ? (
-          <Button asChild size="sm" variant="ghost">
+          <Button asChild variant="ghost">
             <Link href={`${href}/${artifact.data.artifact_id}`}>
               <ArrowSquareOutIcon />
               {t('openArtifact')}
@@ -454,12 +446,36 @@ function ArtifactTab({ projectId, artifactId }: { projectId: string; artifactId:
           </Button>
         ) : null}
       </div>
-      <iframe
-        src={artifact.data.view_url}
-        title={artifact.data.title}
-        sandbox={ARTIFACT_SANDBOX}
-        className="bg-background min-h-0 w-full flex-1"
-      />
+      {artifact.data.type === 'file' ? (
+        // A deck, a sheet, a PDF: the Files viewer, never a frame (the browser would download it).
+        <div className="relative min-h-0 flex-1">
+          <div className="absolute inset-0">
+            <ArtifactFileView
+              viewUrl={artifact.data.view_url}
+              entry={artifact.data.entry}
+              revision={artifact.data.updated_at}
+            />
+          </div>
+        </div>
+      ) : artifact.data.kind === 'slides' ? (
+        // An HTML deck lays out at 1920 × 1080 and scales to fit, as in the Library.
+        <div className="relative min-h-0 flex-1">
+          <ArtifactFrame
+            frameKey={`${artifactFrameKey(artifact.data)}:space`}
+            src={artifact.data.view_url}
+            title={artifact.data.title}
+            className="absolute inset-0"
+            stage={SLIDE_STAGE}
+          />
+        </div>
+      ) : (
+        <iframe
+          src={artifact.data.view_url}
+          title={artifact.data.title}
+          sandbox={ARTIFACT_SANDBOX}
+          className="bg-background min-h-0 w-full flex-1"
+        />
+      )}
     </div>
   );
 }
@@ -488,7 +504,7 @@ function LinkTab({ tab }: { tab: SpaceTab }) {
         description={<span className="font-mono wrap-anywhere">{url}</span>}
         action={
           safe ? (
-            <Button asChild size="sm" variant="outline">
+            <Button asChild variant="outline">
               <a href={url} target="_blank" rel="noopener noreferrer">
                 <ArrowSquareOutIcon />
                 {t('openLink', { host: hostOf(url) })}

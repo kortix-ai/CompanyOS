@@ -14,6 +14,7 @@ import { botConnectorToken, graphToken } from '../teams-auth';
 import { logger } from '../../lib/logger';
 import type { TeamsActivity, TeamsConversationRef } from './types';
 import type { TeamsInbound } from './inbound';
+import { base64UploadHead, checkUploadType } from '../../shared/upload-type-policy';
 
 const MAX_DOWNLOAD_REDIRECTS = 5;
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
@@ -82,7 +83,7 @@ function hostedContentConversation(
   }
 }
 
-export type FileProxyError = { ok: false; error: string; status: number };
+export type FileProxyError = { ok: false; error: string; status: number; code?: string };
 
 /**
  * Why a Teams token could not be minted (KRTX-2978). Microsoft's token endpoint
@@ -150,7 +151,7 @@ export async function downloadTeamsFile(
     // The tenant comes from the install record the connect paths proved, not
     // from a project secret an admin can overwrite.
     const [tenant] = await provenTeamsTenants(projectId);
-    if (!tenant) return { ok: false, error: 'Teams not connected for this project', status: 404 };
+    if (!tenant) return { ok: false, error: 'Teams not connected for this workspace', status: 404 };
     const conversation = hostedContentConversation(parsed);
     if (!conversation) return { ok: false, error: 'invalid url', status: 400 };
     const gate = await gateChannelRead({ projectId, platform: 'teams', risk: 'read', ...conversation }, ownership);
@@ -274,6 +275,9 @@ export async function initiateTeamsUpload(
       status: 400,
     };
   }
+  // The shared upload type policy, before any Teams call.
+  const typed = checkUploadType({ surface: 'channel_post', filename: args.filename, head: base64UploadHead(args.contentBase64) });
+  if (!typed.ok) return { ok: false, error: typed.message, status: 415, code: typed.code };
 
   // The address is the SERVER's: a conversation bound to this project, at the
   // service URL its inbound activities stored. The route used to take
@@ -408,7 +412,7 @@ async function uploadToTeamDrive(
 ): Promise<TeamsUploadResult | FileProxyError> {
   // The tenant comes from the proven install record, as on the download path.
   const [tenant] = await provenTeamsTenants(projectId);
-  if (!tenant) return { ok: false, error: 'Teams not connected for this project', status: 404 };
+  if (!tenant) return { ok: false, error: 'Teams not connected for this workspace', status: 404 };
   const creds = await loadTeamsBotCredentials(projectId);
   let token: string;
   try {

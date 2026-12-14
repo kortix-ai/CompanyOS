@@ -7,6 +7,7 @@ import {
   type TokenIdentity,
 } from './api/token-identity.ts';
 import type { MeResponse } from './api/types.ts';
+import { toLegacyAction, toWorkspaceAction } from '@kortix/shared/workspace-actions';
 import { C } from './style.ts';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -29,6 +30,13 @@ interface RecordedDenial {
    *  an older server; the hint then falls back to the manifest remedy. */
   code?: string;
   action?: string;
+  /** The fence's `check` (credential_fence_refused only). */
+  check?: string;
+  /** Why the server refused, when the code alone does not say it
+   *  (`git_needs_manage` on session_repository_access_denied). */
+  reason?: string;
+  /** The exact `kortix access ask …` line the server sent: a grant fixes this refusal. */
+  ask?: string;
   /** The credential the refused request carried (host + token, memory only).
    *  The footer resolves the identity FROM it. The active host's identity is a
    *  DIFFERENT credential — inside a sandbox it is the injected session token
@@ -42,13 +50,31 @@ interface RecordedDenial {
 export interface DenialDetail {
   code?: string;
   action?: string;
+  /** The fence's `check` on a credential_fence_refused body. */
+  check?: string;
+  /** `git_needs_manage` on a session_repository_access_denied body: Drive-style
+   *  access is on and git is admin-only, so no grant fixes it. */
+  reason?: string;
+  /** The `kortix access ask …` line of a refusal a grant can fix (`request_access`). */
+  ask?: string;
 }
 
 let denial: RecordedDenial | null = null;
 
-/** The session's workspace runs without the project repository. A workspace
- *  policy, not a token scope: no kortix_permissions entry changes it. */
+/** The credential fence refused the route: a workspace-bound credential
+ *  (a workspace key, a session or agent token) reached outside its own
+ *  workspace, or a route no bound credential may call. No grant fixes it. */
+export const CREDENTIAL_FENCE_REFUSED = 'credential_fence_refused';
+/** The fence's message tag, on servers before the typed code. */
+const FENCE_CHECK_TAG = '[check=token-project-scope:';
+
+/** The session has no repository access: its agent's grant lacks
+ *  `project.gitops.read`, or the person who started it cannot read the files.
+ *  The API decides it again from the current kortix.yaml before it refuses, so
+ *  a merged grant is the fix: no new token and no new session. */
 export const SESSION_REPOSITORY_ACCESS_DENIED = 'session_repository_access_denied';
+/** The `reason` of that refusal while Drive-style access is on: git is admin-only. */
+const GIT_NEEDS_MANAGE = 'git_needs_manage';
 const REPOSITORY_DENIAL_MESSAGE = 'session workspace does not allow repository access';
 
 /**
@@ -69,6 +95,9 @@ export function recordPermissionDenial(
     status,
     ...(typeof detail?.code === 'string' ? { code: detail.code } : {}),
     ...(typeof detail?.action === 'string' ? { action: detail.action } : {}),
+    ...(typeof detail?.check === 'string' ? { check: detail.check } : {}),
+    ...(typeof detail?.reason === 'string' ? { reason: detail.reason } : {}),
+    ...(typeof detail?.ask === 'string' ? { ask: detail.ask } : {}),
     ...(credential ? { credential } : {}),
   };
 }
@@ -78,16 +107,54 @@ export function denialDetailFromBody(body: unknown): DenialDetail {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return {};
   const record = body as Record<string, unknown>;
   // Servers before the typed code send the workspace denial as a bare message.
+  const message = typeof record.message === 'string' ? record.message : typeof record.error === 'string' ? record.error : '';
   const code =
     typeof record.code === 'string'
       ? record.code
-      : record.message === REPOSITORY_DENIAL_MESSAGE || record.error === REPOSITORY_DENIAL_MESSAGE
+      : message === REPOSITORY_DENIAL_MESSAGE
         ? SESSION_REPOSITORY_ACCESS_DENIED
+        : message.includes(FENCE_CHECK_TAG)
+          ? CREDENTIAL_FENCE_REFUSED
+          : undefined;
+  // The workspace name leads (`workspace_action`); `action` is the legacy name.
+  const action =
+    typeof record.workspace_action === 'string'
+      ? record.workspace_action
+      : typeof record.action === 'string'
+        ? toWorkspaceAction(record.action)
         : undefined;
+  const check = typeof record.check === 'string' ? record.check : undefined;
+  const reason = typeof record.reason === 'string' ? record.reason : undefined;
+  const ask = askLineOf(record);
   return {
     ...(code ? { code } : {}),
-    ...(typeof record.action === 'string' ? { action: record.action } : {}),
+    ...(action ? { action } : {}),
+    ...(check ? { check } : {}),
+    ...(reason ? { reason } : {}),
+    ...(ask ? { ask } : {}),
   };
+}
+
+const ASK_PREFIX = 'kortix access ask ';
+const ASK_LEVELS = new Set(['use', 'read', 'write', 'manage']);
+
+/**
+ * The ask line of a refusal a grant can fix. The server sends it as `ask`;
+ * a body with only `request_access` gets the same line built here. A line
+ * that is not a `kortix access ask` command, or that carries terminal
+ * control characters, is dropped: the footer prints it verbatim.
+ */
+function askLineOf(record: Record<string, unknown>): string | undefined {
+  if (typeof record.ask === 'string') {
+    return record.ask.startsWith(ASK_PREFIX) && !hasTerminalControl(record.ask) ? record.ask : undefined;
+  }
+  const request = record.request_access;
+  if (!request || typeof request !== 'object' || Array.isArray(request)) return undefined;
+  const { resource_type: type, resource_id: id, level } = request as Record<string, unknown>;
+  if (typeof type !== 'string' || !/^[a-z_]+$/.test(type) || typeof id !== 'string' || !id || hasTerminalControl(id)) return undefined;
+  const word = /^[A-Za-z0-9._:/@*-]+$/.test(id) ? id : `'${id.replaceAll("'", "'\\''")}'`;
+  const levelFlag = typeof level === 'string' && level !== 'use' && ASK_LEVELS.has(level) ? ` --level ${level}` : '';
+  return `${ASK_PREFIX}${type} ${word}${levelFlag} --reason "<why>"`;
 }
 
 /**
@@ -95,22 +162,105 @@ export function denialDetailFromBody(body: unknown): DenialDetail {
  * Only a grant miss is fixed in kortix.yaml; a ceiling miss is fixed by an
  * admin; a human-only action is not an agent's at all.
  */
-function agentFixLine(agent: string, pending: RecordedDenial): string {
+/** True when the grant already names `action`, under either spelling. */
+export function grantHolds(granted: string[] | 'all' | null | undefined, action: string | undefined): boolean {
+  if (!action || granted == null) return false;
+  if (granted === 'all') return true;
+  const legacy = toLegacyAction(action);
+  return granted.some((entry) => entry === '*' || toLegacyAction(entry) === legacy);
+}
+
+/** The remedy line for a fence refusal: the credential, never the grant.
+ *  With the binding workspace's NAME the line names it and the working path:
+ *  a personal key acts as the person in every workspace of theirs, so the
+ *  customer can fix it themselves instead of asking a person for access. */
+const FENCE_FIX_LINE =
+  'this credential is bound to one workspace and this route is outside it; no grant changes that. ' +
+  'Run it in that workspace, or ask a person with access to do it';
+
+/** Terminal-safe rendering of a NAME A TENANT CAN SET (a workspace rename
+ *  carries no character validation): drop well-formed escape sequences and
+ *  replace remaining control characters (C0/C1) and bidi overrides with '?',
+ *  so nothing in the name can recolor output or move the cursor. */
+export function terminalSafe(s: string): string {
+  return s
+    .replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))/g, '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '?');
+}
+
+/** `s` holds a character that terminalSafe replaces. Where a changed copy would be wrong (a path printed for `$(\u2026)`), refuse the value. */
+export function hasTerminalControl(s: string): boolean {
+  return /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(s);
+}
+
+function fenceFixLine(workspaceName: string | null | undefined): string {
+  if (!workspaceName) return FENCE_FIX_LINE;
+  return (
+    `this credential is bound to workspace "${terminalSafe(workspaceName)}" and this route is outside it; no grant changes that. ` +
+    'Mint a personal key instead — it acts as you in every workspace of yours ' +
+    '(Settings → API keys, Works in: All my workspaces — or run kortix login)'
+  );
+}
+
+/** The server's code when a workspace-bound token asks for account-wide data
+ *  its own workspace still shares with the other workspaces of its legacy
+ *  account (split_pending). */
+export const TOKEN_ACCOUNT_SHARED = 'token_account_shared';
+/** The fence check for the same constraint on an account-family route. */
+const SHARED_ACCOUNT_CHECK = 'account-wider-than-workspace';
+
+/** The remedy for a shared-account refusal: a personal key, never a flag. */
+export const SHARED_ACCOUNT_FIX_LINE =
+  'this workspace still shares its legacy account with other workspaces, so account-wide data ' +
+  '(members, roles, groups, keys, audit log, credit ledger) needs a personal key: run `kortix login` ' +
+  'on your own machine, or use the web app; no grant, --workspace or new token changes that. ' +
+  'This workspace\'s own audit events and spend work with this token: `kortix audit workspace <workspace id>`, `kortix billing costs`';
+
+/** The fix line for a fence refusal or a shared-account denial; null for any other code.
+ *  A PERSON's fence line names the binding workspace when the identity knows it
+ *  (the footer passes it); an agent session has no minting path, so its line stays generic. */
+function credentialFixLine(pending: RecordedDenial, workspaceName?: string | null): string | null {
+  if (pending.code === TOKEN_ACCOUNT_SHARED) return SHARED_ACCOUNT_FIX_LINE;
+  if (pending.code === CREDENTIAL_FENCE_REFUSED) {
+    if (pending.check === SHARED_ACCOUNT_CHECK) return SHARED_ACCOUNT_FIX_LINE;
+    return workspaceName === undefined ? FENCE_FIX_LINE : fenceFixLine(workspaceName);
+  }
+  return null;
+}
+
+/** The fix line for any refusal the server says a grant fixes: its exact ask line. */
+function askFixLine(pending: RecordedDenial): string | null {
+  return pending.ask ? `ask for it: ${C.cyan}${pending.ask}${C.reset}${C.dim} (a person who may grant it approves)${C.reset}` : null;
+}
+
+function agentFixLine(agent: string, pending: RecordedDenial, granted?: string[] | 'all' | null): string {
+  const askLine = askFixLine(pending);
+  if (askLine) return askLine;
   const actionText = pending.action ? `${C.cyan}${pending.action}${C.reset}` : 'the action';
+  const credentialLine = credentialFixLine(pending);
+  if (credentialLine) return credentialLine;
+  if ((pending.code === undefined || pending.code === 'agent_scope_insufficient') && grantHolds(granted, pending.action)) {
+    // The grant already holds it: kortix.yaml is not the cause.
+    return (
+      `${actionText} is already granted — the refusal has another cause; read the error above ` +
+      `(${C.cyan}kortix whoami --token-only${C.reset} shows this session's permissions)`
+    );
+  }
   switch (pending.code) {
     case 'agent_ceiling_insufficient':
       return `${actionText} is outside agent ${C.bold}${agent}${C.reset}'s role — ask an admin to raise agent ${agent}'s role`;
+    case 'project_role_insufficient':
+    case 'account_role_insufficient':
+      // The person this session acts for lacks it: kortix.yaml cannot fix it.
+      return `the person this session acts for lacks ${actionText} in their role — a workspace owner or admin grants it (Settings → People); no kortix.yaml change fixes this`;
     case 'agent_human_only_action':
-      return `${actionText} is reserved for people — a human must do this`;
-    case 'agent_session_forbidden':
-      // A route that refuses every agent session outright (e.g. granting a
-      // secret to an agent). No kortix_permissions entry unlocks it.
-      return 'agent sessions cannot do this — a person with project access must do this';
+      // Minting a credential or moving money: a hand-off, not a missing grant.
+      return `${actionText} mints a credential or moves money — hand the person the link to do it themselves (Settings → API keys, or Billing)`;
     case undefined:
     case 'agent_scope_insufficient':
       return (
-        `add ${actionText} to ${C.cyan}agents.${agent}.kortix_permissions${C.reset}` +
-        `${C.dim} in kortix.yaml, then merge${C.reset}`
+        `ask for it: ${C.cyan}kortix access ask permission ${pending.action ?? '<action>'} --reason "…"${C.reset}` +
+        `${C.dim} (it adds ${actionText} to agents.${agent}.kortix_permissions once a person allows it)${C.reset}`
       );
     case 'CR_AGENT_GOVERNANCE_CHANGE':
       // Servers before the permissions-only model refuse every agent merge of
@@ -146,7 +296,7 @@ async function resolveIdentity(credential: ApiErrorCredential): Promise<TokenIde
   try {
     // The client records the identity for us (api/client.ts captureIdentity),
     // so this both answers now and warms the cache for the next command.
-    await clientFromAuth(auth).get<MeResponse>('/accounts/me');
+    await clientFromAuth(auth).get<MeResponse>('/me');
   } catch {
     // The token may be dead (401) or the network down. A stale entry still
     // names the credential, which is the point.
@@ -171,16 +321,32 @@ export function machineErrors(): boolean {
 }
 
 /** Write one machine-readable error line to stderr. */
-export function writeMachineError(error: { kind: 'denied' | 'failed'; message?: string; status?: number; code?: string; action?: string }): void {
+export function writeMachineError(error: {
+  kind: 'denied' | 'failed' | 'pending_approval';
+  message?: string;
+  status?: number;
+  code?: string;
+  action?: string;
+  /** The `kortix access ask …` line of a refusal a grant can fix. */
+  ask?: string;
+  execution_id?: string | null;
+  approval_url?: string | null;
+  conflicts?: string[];
+}): void {
   process.stderr.write(`${JSON.stringify({ kortix_error: error })}\n`);
 }
 
 /** A validation failure's message with the API's issues after it (`path: message; …`), so a program can fix its input. */
 export function withIssues(message: string, body: unknown): string {
-  const issues = (body as { issues?: Array<{ path?: unknown[]; message?: string }> } | null)?.issues;
+  // Zod issues carry `path` as an array; kortix.yaml issues as a dotted string.
+  const issues = (body as { issues?: Array<{ path?: unknown; message?: string }> } | null)?.issues;
   if (!Array.isArray(issues) || issues.length === 0) return message;
-  const lines = issues.slice(0, 5).map((issue) => `${(issue.path ?? []).join('.') || '(body)'}: ${issue.message ?? 'invalid'}`);
-  return `${message} (${lines.join('; ')})`;
+  const where = (path: unknown) => (Array.isArray(path) ? path.join('.') : typeof path === 'string' ? path : '');
+  const lines = issues
+    .slice(0, 5)
+    .map((issue) => `${where(issue.path) || '(body)'}: ${issue.message ?? 'invalid'}`)
+    .filter((line) => !message.includes(line.replace(/\.$/, '')));
+  return lines.length ? `${message} (${lines.join('; ')})` : message;
 }
 
 export async function printPermissionDenialIdentity(): Promise<void> {
@@ -193,6 +359,7 @@ export async function printPermissionDenialIdentity(): Promise<void> {
       status: pending.status,
       ...(pending.code ? { code: pending.code } : {}),
       ...(pending.action ? { action: pending.action } : {}),
+      ...(pending.ask ? { ask: pending.ask } : {}),
     });
     return;
   }
@@ -213,13 +380,20 @@ export async function printPermissionDenialIdentity(): Promise<void> {
   if (pending.code === SESSION_REPOSITORY_ACCESS_DENIED) {
     // Two layers: the token's scopes allowed the call; the workspace policy refused it.
     if (identity.agent) lines.push(`  ${C.dim}token     ${C.reset}scopes ${formatGrantList(identity.permissions)} (not the cause)`);
-    lines.push(`  ${C.dim}workspace ${C.reset}repository access denied: this session runs without the project repository`);
-    lines.push(`  ${C.dim}fix       ${C.reset}start a session with repository access, or ask a person with project access to do this`);
+    if (pending.reason === GIT_NEEDS_MANAGE) {
+      lines.push(`  ${C.dim}workspace ${C.reset}repository access denied: git is admin-only while Drive-style access is on, and no grant changes it`);
+      lines.push(`  ${C.dim}fix       ${C.reset}read and change files with \`kortix config pull\` and \`kortix config push\`, or in Files`);
+    } else {
+      lines.push(`  ${C.dim}workspace ${C.reset}repository access denied: the current kortix.yaml gives this session no repository access`);
+      lines.push(`  ${C.dim}fix       ${C.reset}merge project.gitops.read into the agent's kortix_permissions; this session uses it from its next call (the person who started it must be able to read the files)`);
+    }
   } else if (identity.agent) {
     lines.push(`  ${C.dim}granted   ${C.reset}${formatGrantList(identity.permissions)}`);
-    lines.push(`  ${C.dim}fix       ${C.reset}${agentFixLine(identity.agent, pending)}`);
-  } else if (identity.userEmail) {
-    lines.push(`  ${C.dim}user      ${C.reset}${identity.userEmail}`);
+    lines.push(`  ${C.dim}fix       ${C.reset}${agentFixLine(identity.agent, pending, identity.permissions)}`);
+  } else {
+    if (identity.userEmail) lines.push(`  ${C.dim}user      ${C.reset}${identity.userEmail}`);
+    const credentialLine = askFixLine(pending) ?? credentialFixLine(pending, identity.workspaceName);
+    if (credentialLine) lines.push(`  ${C.dim}fix       ${C.reset}${credentialLine}`);
   }
   process.stderr.write(`${lines.join('\n')}\n`);
 }

@@ -1,45 +1,76 @@
 'use client';
 
-/**
- * A settled turn's work, folded behind one "Worked for 2m 14s" row (KRTX-2113).
- *
- * Mounted only once the turn has settled, always closed: a history turn paints
- * collapsed with no animation (`DisclosureContent` runs `AnimatePresence
- * initial={false}`) and mounts none of its work until the reader opens it.
- * While the turn works, `TurnToolBlocks` renders the plain stream instead;
- * wrapping it would move the final text and the deliverables to another
- * parent at settle and remount them.
- */
-
-import { Disclosure, DisclosureContent } from '../../primitives/disclosure';
-import { workedForLabel } from '@kortix/sdk';
-import { createContext, type ReactNode } from 'react';
-import { BurstSummaryTrigger } from './burst-summary-trigger';
+import { CaretRightIcon } from '@phosphor-icons/react';
+import { formatDuration } from '@kortix/sdk';
+import { createContext } from 'react';
+import { Disclosure, DisclosureTrigger } from '../../primitives/disclosure';
+import { useTranslations } from '../../i18n';
+import { cn } from '../../lib/utils';
 
 /**
- * True under a "Worked for" row. Each burst there keeps its own closed line,
- * worded as what it did ("Ran 9 commands, read 2 files"), so the opened row
- * reads like the agent's narration with one line of work between sentences.
+ * True over a turn's steps (`TurnToolBlocks`). Each run of steps keeps its own closed line,
+ * worded as what it did ("Ran 9 commands, read 2 files"), so a turn reads like the agent's
+ * narration with one line of work between sentences, the way Claude.ai draws it (KRTX-5238).
  */
 export const WorkFoldContext = createContext(false);
 
-export function TurnWorkAccordion({
+/**
+ * The "Worked for 2m 14s" line over a finished turn's work, when the reader turned on "Fold
+ * finished work" in Appearance (`foldFinishedWork`). The line owns no content: `TurnToolBlocks`
+ * keeps every segment in one keyed list and hides the folded ones while the line is closed, so
+ * nothing remounts on a toggle and a run of steps the reader opened stays open.
+ */
+export function TurnWorkFold({
   durationMs,
-  children,
+  open,
+  onToggle,
+  controls,
 }: {
   /** `sessionTurnDurationMs(turn)`; `null` reads "Worked". */
   durationMs: number | null;
-  children: ReactNode;
+  open: boolean;
+  onToggle: () => void;
+  /** The ids of the folded segments, space-separated, for `aria-controls`. An agent run's fold
+   *  spans several turns and names none, so the trigger omits the attribute. */
+  controls?: string;
 }) {
+  const t = useTranslations('thread');
+  const duration = durationMs == null ? '' : formatDuration(durationMs);
+  // A `Disclosure`, the same primitive every run of steps under it uses, so the line opens with
+  // the same trigger semantics (`aria-expanded`, Enter and Space) and the same caret. The folded
+  // segments are not its content: they sit between the turn's own words, so `TurnToolBlocks`
+  // keeps them in place and reveals them with `WORK_FOLD_REVEAL`.
   return (
-    <Disclosure className="group/work">
-      <BurstSummaryTrigger scope="work" bare={false} running={false} title={workedForLabel(durationMs)} />
-      <DisclosureContent>
-        <WorkFoldContext.Provider value>
-          {/* `mt-3` is the gap under the row. */}
-          <div className="mt-3 space-y-3">{children}</div>
-        </WorkFoldContext.Provider>
-      </DisclosureContent>
+    <Disclosure open={open} onOpenChange={onToggle} className="group/work self-start">
+      <DisclosureTrigger>
+        <button
+          type="button"
+          data-testid="turn-work-fold"
+          aria-controls={controls}
+          className={cn(
+            'text-muted-foreground hover:text-foreground flex min-w-0 cursor-pointer items-center gap-2',
+            'focus-visible:ring-ring/50 rounded-md text-left text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none',
+          )}
+        >
+          <span className="min-w-0 truncate tabular-nums">{duration ? t('workedFor', { duration }) : t('worked')}</span>
+          <CaretRightIcon
+            aria-hidden
+            className={cn(
+              'text-muted-foreground group-hover/work:text-foreground size-3.5 flex-none transition-[transform,color] duration-150 ease-out',
+              'group-data-[state=open]/work:rotate-90',
+            )}
+          />
+        </button>
+      </DisclosureTrigger>
     </Disclosure>
   );
 }
+
+/**
+ * A folded segment's entrance when the "Worked for" line opens: opacity and a 4px rise, no
+ * height animation, so the rows below move once and nothing reflows frame by frame. Reduced
+ * motion keeps the fade and drops the rise. Closing is instant (`hidden`): an exit the reader
+ * asked for does not make them wait.
+ */
+export const WORK_FOLD_REVEAL =
+  'animate-in fade-in-0 motion-safe:slide-in-from-top-1 [animation-duration:200ms] [animation-timing-function:cubic-bezier(0.23,1,0.32,1)]';

@@ -10,6 +10,7 @@
 // failed session pauses the reminder.
 
 import { backendApi } from '../../http/api-client';
+import type { SchedulingState } from './scheduling';
 import { unwrap } from './shared';
 
 /** `active` = scheduled; `paused` = off; `done` = a one-shot reminder that fired. */
@@ -39,6 +40,14 @@ export interface SessionReminder {
   /** User id of the creator. */
   created_by: string | null;
   created_at: string | null;
+  /** Fires while the workspace pauses its triggers ("Run just this one"). Absent on an older API. */
+  pause_exempt?: boolean;
+  /** The row itself is on. Absent on an older API. */
+  enabled?: boolean;
+  /** A failure or a run cap paused it. Absent on an older API. */
+  auto_paused?: boolean;
+  /** Whether it fires on its own now, and what the caller may do. Create, single read and update only. */
+  scheduling?: SchedulingState;
 }
 
 /**
@@ -63,7 +72,7 @@ export interface UpdateSessionReminderInput {
 
 export async function listSessionReminders(projectId: string, sessionId: string) {
   return unwrap(
-    await backendApi.get<{ reminders: SessionReminder[] }>(`/projects/${projectId}/sessions/${sessionId}/reminders`),
+    await backendApi.get<{ reminders: SessionReminder[] }>(`/workspaces/${projectId}/sessions/${sessionId}/reminders`),
   );
 }
 
@@ -73,7 +82,7 @@ export async function createSessionReminder(
   input: CreateSessionReminderInput,
 ) {
   return unwrap(
-    await backendApi.post<SessionReminder>(`/projects/${projectId}/sessions/${sessionId}/reminders`, input),
+    await backendApi.post<SessionReminder>(`/workspaces/${projectId}/sessions/${sessionId}/reminders`, input),
   );
 }
 
@@ -85,7 +94,7 @@ export async function updateSessionReminder(
 ) {
   return unwrap(
     await backendApi.patch<SessionReminder>(
-      `/projects/${projectId}/sessions/${sessionId}/reminders/${reminderId}`,
+      `/workspaces/${projectId}/sessions/${sessionId}/reminders/${reminderId}`,
       input,
     ),
   );
@@ -93,7 +102,7 @@ export async function updateSessionReminder(
 
 export async function deleteSessionReminder(projectId: string, sessionId: string, reminderId: string) {
   return unwrap(
-    await backendApi.delete<{ ok: boolean }>(`/projects/${projectId}/sessions/${sessionId}/reminders/${reminderId}`),
+    await backendApi.delete<{ ok: boolean }>(`/workspaces/${projectId}/sessions/${sessionId}/reminders/${reminderId}`),
   );
 }
 
@@ -101,7 +110,7 @@ export async function deleteSessionReminder(projectId: string, sessionId: string
 export async function runSessionReminder(projectId: string, sessionId: string, reminderId: string) {
   return unwrap(
     await backendApi.post<SessionReminder>(
-      `/projects/${projectId}/sessions/${sessionId}/reminders/${reminderId}/run`,
+      `/workspaces/${projectId}/sessions/${sessionId}/reminders/${reminderId}/run`,
       {},
     ),
   );
@@ -167,15 +176,25 @@ export function deleteSessionReminders(projectId: string, reminders: readonly Se
   return runBatch(reminders, (r) => deleteSessionReminder(projectId, r.sessionId, r.reminderId));
 }
 
-/** A reminder as the project list returns it: plus its session's display name. */
+/**
+ * A reminder as the project list returns it: plus its session's display name.
+ *
+ * @deprecated Use `WorkspaceReminder`. Kept permanently.
+ */
 export interface ProjectReminder extends SessionReminder {
   session_name: string | null;
 }
+
+/** The workspace name of {@link ProjectReminder}: the same type. */
+export type WorkspaceReminder = ProjectReminder;
 
 /**
  * Every reminder in a project on a session the caller can open, soonest
  * active first, then paused, then done. At most 200.
  */
-export async function listProjectReminders(projectId: string) {
-  return unwrap(await backendApi.get<{ reminders: ProjectReminder[] }>(`/projects/${projectId}/reminders`));
+export async function listWorkspaceReminders(projectId: string) {
+  return unwrap(await backendApi.get<{ reminders: ProjectReminder[] }>(`/workspaces/${projectId}/reminders`));
 }
+
+/** @deprecated Use `listWorkspaceReminders`. Kept permanently. */
+export const listProjectReminders = listWorkspaceReminders;

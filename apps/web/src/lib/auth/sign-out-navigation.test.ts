@@ -92,18 +92,10 @@ const CONTROLS: { name: string; file: string; from: string; to: string }[] = [
     to: 'const handleSetTheme = useCallback(',
   },
   {
-    name: "/projects/start's stuck-state escape hatch",
-    file: 'app/[locale]/(app)/projects/start/page.tsx',
+    name: "/workspaces/start's stuck-state escape hatch",
+    file: 'app/[locale]/(app)/workspaces/start/page.tsx',
     from: 'function StartSignOutButton()',
     to: 'function ProjectStartError(',
-  },
-  {
-    name: "/new's Log out",
-    file: 'features/workspace/new/new-workspace-page.tsx',
-    // The control moved into `AccountTopBar` (#8286); the page owns only the
-    // `onLogOut` handler it passes in, so the slice is that handler.
-    from: 'onLogOut={() => {',
-    to: 'back={{',
   },
   {
     name: "phone verification's Sign out",
@@ -282,14 +274,11 @@ describe('the signed-out route guards do not race the exit', () => {
     // deletion of a guard reads as a failure rather than as a passing regex.
     for (const file of [
       'features/workspace/project-layout/project-shell.tsx',
-      // The `/accounts/**` routes were deleted on 2026-09-08 — the account hub
-      // is a modal over the current page now — so the two surfaces that
-      // survived them are the hub's own bodies. The two guided-setup pages
-      // went with the routes; their wizards are panes of the Identity section
-      // and inherit this guard from `account-hub-content.tsx`.
-      'features/accounts/hub/account-list-content.tsx',
+      // The account panes (Workspace settings › People, Billing, …). The
+      // guided-setup wizards are panes of the Identity section and inherit
+      // this guard from `account-hub-content.tsx`.
       'features/accounts/hub/account-hub-content.tsx',
-      'app/[locale]/(app)/projects/start/page.tsx',
+      'app/[locale]/(app)/workspaces/start/page.tsx',
       'features/workspace/new/new-workspace-page.tsx',
     ]) {
       expect({ file, calls: code(file).includes('useSignedOutRedirect();') }).toEqual({
@@ -344,23 +333,18 @@ describe('a sign-out that the server refuses still signs the user out', () => {
     expect(sequence).toContain('if (!sessionRemoved) {');
   });
 
-  test('the wiring expires the REAL cookie, chunk variants included', () => {
-    // SLICED to the function. Asserting against the whole file made
-    // `KORTIX_SUPABASE_AUTH_COOKIE` satisfiable by the import line alone and
-    // `path=/` a generic substring with no anchor to the cookie write — the
-    // same false-green shape this file has already produced three times.
+  test('the wiring has the server expire the HttpOnly cookie, outliving the page', () => {
+    // The session cookie is HttpOnly (CASA ASVS 2.3.2): `document.cookie`
+    // cannot expire it. The drop is a server request (`scope=none`: no revoke,
+    // only the cookie), sent `keepalive` so the document load after it cannot
+    // abort it.
     const expire = slice(wiring, 'function expireSupabaseAuthCookie', '\n}\n');
-
-    expect(expire).toContain('KORTIX_SUPABASE_AUTH_COOKIE');
-    // `@supabase/ssr` splits an oversized session across `<name>.0`, `<name>.1`,
-    // … so clearing only the base name leaves a signed-in browser whenever the
-    // JWT is large.
-    expect(expire).toContain('`${KORTIX_SUPABASE_AUTH_COOKIE}.${index}`');
-    expect(expire).toContain('Max-Age=0');
-    // Same path the client writes it with; a mismatched path expires nothing.
-    expect(expire).toContain('path=/');
-
-    expect(wiring).toContain("from '@/lib/supabase/constants'");
+    expect(expire).toContain('dropServerSessionCookie()');
+    const api = code('lib/auth/session-api.ts');
+    const drop = slice(api, 'export function dropServerSessionCookie', '\n}\n');
+    expect(drop).toContain("'/api/auth/session?scope=none'");
+    expect(drop).toContain("method: 'DELETE'");
+    expect(drop).toContain('keepalive: true');
     expect(wiring).toContain('dropAuthCookie: expireSupabaseAuthCookie');
   });
 
@@ -433,7 +417,7 @@ describe('the three bare logout controls now say something is happening', () => 
       holdsDialog: true,
     },
     {
-      name: "/new's Log out",
+      name: "/workspaces/new's Log out",
       file: 'features/workspace/account-top-bar.tsx',
       handler: ['disabled={signingOut}', 'onSelect={onLogOut}'],
       control: ['disabled={signingOut}', '</button>'],
@@ -454,7 +438,7 @@ describe('the three bare logout controls now say something is happening', () => 
 
   for (const entry of PENDING.filter((candidate) => candidate.holdsDialog)) {
     test(`${entry.name} keeps its dialog up instead of closing onto nothing`, () => {
-      // Radix closes an `AlertDialogAction` on click. Without this the user sees
+      // The alert dialog closes on an `AlertDialogAction` click. Without this the user sees
       // the dialog vanish and the unchanged app sit there for the whole budget.
       const handler = slice(code(entry.file), entry.handler[0], entry.handler[1]);
       expect(handler).toContain('event.preventDefault();');

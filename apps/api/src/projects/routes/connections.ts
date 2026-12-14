@@ -1,12 +1,10 @@
 /** Connector connections: list, roster, and create (own and project-shared). */
 import { createRoute, z } from '@hono/zod-openapi';
-import { ConnectionMetadataSchema, ReconcileConnectionInputSchema } from '@kortix/api-contract';
+import { CONNECTOR_SLUG_RE, ConnectionMetadataSchema, ReconcileConnectionInputSchema } from '@kortix/api-contract';
 import { connectorConnections, connectors, projectSessionConnectorBindings } from '@kortix/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import { ensureProjectComputer } from '../../connectors/sync';
 import { PROJECT_ACTIONS } from '../../iam';
-import { isProjectSessionPrincipal } from '../../iam/agent-scope';
-import { AGENT_REVOKED_ACCOUNT_REFUSAL, agentMayTouchConnection } from '../lib/connection-mutation';
 import { auth, errors, json } from '../../openapi';
 import { db } from '../../shared/db';
 import { isUniqueViolation } from '../../shared/postgres-errors';
@@ -31,6 +29,8 @@ import { requestAgentPrincipalReach } from '../lib/personal-resources';
 import { readJsonObject } from '../../shared/http-body';
 import { canonicalConnectorAlias } from '../lib/session-connector-bindings';
 import { connectionIdsWithCredentials } from '../../connectors/credentials';
+import { isRetiredProvider } from '../../connectors/retired-provider';
+import { provisionKortixAgentAccountIfOwn } from '../../connectors/kortix-agent/provision';
 import {
   ConnectionViewSchema,
   computerConnectionFields,
@@ -38,6 +38,8 @@ import {
   connectionAuthorized,
   serializeConnection,
 } from '../lib/connection-view';
+import { workspaceIdParam } from '../../shared/route-params';
+import { assertNoAccountDataBoundary } from '../../accounts/data-boundary-core';
 
 /**
  * The owner/admin roster shape is narrower than Connection.
@@ -56,6 +58,36 @@ const ConnectionRosterEntrySchema = z
     status: z.enum(['active', 'revoked', 'error']),
   })
   .openapi('ConnectionRosterEntry');
+
+async function connectorForCreate(projectId: string, accountId: string, connectorAlias: string) {
+  const [connector] = await db
+    .select({
+      connectorId: connectors.connectorId,
+      providerType: connectors.providerType,
+      config: connectors.config,
+    })
+    .from(connectors)
+    .where(
+      and(
+        eq(connectors.projectId, projectId),
+        eq(connectors.accountId, accountId),
+        eq(connectors.slug, connectorAlias),
+      ),
+    )
+    .limit(1);
+  if (!connector || isRetiredProvider(connector.providerType)) return { error: 'Connector not found', status: 404 } as const;
+  if (connector.providerType === 'channel') {
+    return { error: 'Channel connections are reconciled from verified channel installations', status: 409 } as const;
+  }
+  if (connector.providerType === 'computer') {
+    return { error: 'Computer accounts are added by pairing a computer (POST /projects/{projectId}/computers)', status: 409 } as const;
+  }
+  // Composio runs in the United States (accounts/data-boundary.ts).
+  if (connector.providerType === 'composio') {
+    await assertNoAccountDataBoundary(accountId, 'connectors');
+  }
+  return { connector };
+}
 
 function mayReadConnection(
   connection: {
@@ -91,9 +123,7 @@ async function reconcileConnectionRow(input: {
   label: string;
   metadata: Record<string, unknown>;
   createdBy: string;
-  /** The caller is an agent session (`isProjectSessionPrincipal`): it may not revive a revoked row. */
-  agentSession: boolean;
-}): Promise<{ connection: typeof connectorConnections.$inferSelect | null; created: boolean; refused?: true }> {
+}): Promise<{ connection: typeof connectorConnections.$inferSelect | null; created: boolean }> {
   // Identity includes the LABEL: an owner may hold several connections on one
   // connector ("Work", "Personal"), so reconciling a NEW label adds a connection
   // while the same label stays idempotent (updates metadata in place). Matches
@@ -107,10 +137,6 @@ async function reconcileConnectionRow(input: {
     eq(connectorConnections.label, input.label),
   );
   const [existing] = await db.select().from(connectorConnections).where(identity).limit(1);
-  // A person revoked it: only a person adds it back (connection-mutation.ts `agentMayTouchConnection`).
-  if (existing && !agentMayTouchConnection(existing, { sessionBound: input.agentSession })) {
-    return { connection: null, created: false, refused: true };
-  }
   if (existing) {
     // Reconciling the label of a REVOKED row is a re-connect, not a metadata
     // touch: the caller is adding "this account" back, and the credential they
@@ -158,18 +184,21 @@ export function registerConnectionsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/connections',
+      path: '/{workspaceId}/connections',
+      operationId: 'connections.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['connectors'],
       summary: 'List connections',
       ...auth,
-      request: { params: z.object({ projectId: z.string() }) },
+      request: { params: z.object({ workspaceId: z.string() }) },
       responses: {
         200: json(z.object({ connections: z.array(ConnectionViewSchema) }), 'Connections'),
         ...errors(403, 404),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       const actor: ConnectionReachabilityActor = {
@@ -223,7 +252,8 @@ export function registerConnectionsRoutes(): void {
         }),
         agentId: actor.agentPrincipal?.agentId ?? null,
       });
-      const listed = rows.map((connection) => {
+      // An account of a retired provider's leftover connector is not listed.
+      const listed = rows.filter((row) => !isRetiredProvider(row.providerType)).map((connection) => {
         const audience = audienceOf(connection.connectionId);
         return {
           connection,
@@ -278,18 +308,21 @@ export function registerConnectionsRoutes(): void {
               credentialed.has(item.connection.connectionId),
             ),
           })),
-      });
+      }, 200);
     },
   );
 
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/connections/all',
+      path: '/{workspaceId}/connections/all',
+      operationId: 'connections.list_all',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_CONNECTIONS_MANAGE,
+      'x-kortix-exposure': 'agent',
       tags: ['connectors'],
       summary: "List every member's connections",
       ...auth,
-      request: { params: z.object({ projectId: z.string() }) },
+      request: { params: z.object({ workspaceId: z.string() }) },
       responses: {
         200: json(
           z.object({ connections: z.array(ConnectionRosterEntrySchema) }),
@@ -298,8 +331,8 @@ export function registerConnectionsRoutes(): void {
         ...errors(403, 404),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       // A read-only roster of EVERY member's connection for this project: WHO has
@@ -346,25 +379,28 @@ export function registerConnectionsRoutes(): void {
           owner_id: row.ownerId,
           status: row.status,
         })),
-      });
+      }, 200);
     },
   );
 
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/connections/me',
+      path: '/{workspaceId}/connections/me',
+      operationId: 'connections.me.set',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['connectors'],
       summary: "Create or reconcile the calling member's connection",
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         body: {
           content: {
             'application/json': {
               schema: z
                 .object({
-                  connector_alias: z.string().regex(/^[a-z][a-z0-9_-]{0,127}$/),
+                  connector_alias: z.string().regex(CONNECTOR_SLUG_RE),
                   label: z.string().trim().min(1).max(255),
                   metadata: ConnectionMetadataSchema.optional(),
                 })
@@ -379,8 +415,8 @@ export function registerConnectionsRoutes(): void {
         ...errors(400, 403, 404, 409),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       if (c.get('authType') === 'service_account') {
@@ -398,39 +434,15 @@ export function registerConnectionsRoutes(): void {
       if (!connectorAlias || !label) {
         return c.json({ error: 'connector_alias and label are required' }, 400);
       }
-      const [connector] = await db
-        .select({
-          connectorId: connectors.connectorId,
-          providerType: connectors.providerType,
-        })
-        .from(connectors)
-        .where(
-          and(
-            eq(connectors.projectId, projectId),
-            eq(connectors.accountId, loaded.row.accountId),
-            eq(connectors.slug, connectorAlias),
-          ),
-        )
-        .limit(1);
-      if (!connector) return c.json({ error: 'Connector not found' }, 404);
-      if (connector.providerType === 'channel') {
-        return c.json(
-          { error: 'Channel connections are reconciled from verified channel installations' },
-          409,
-        );
-      }
-      if (connector.providerType === 'computer') {
-        return c.json(
-          { error: 'Computer accounts are added by pairing a computer (POST /projects/{projectId}/computers)' },
-          409,
-        );
-      }
+      const result = await connectorForCreate(projectId, loaded.row.accountId, connectorAlias);
+      if ('error' in result) return c.json({ error: result.error }, result.status);
+      const { connector } = result;
       // No connector-level gate: every connector can hold both a shared project
       // account and each member's own private one. Refusing here is what left a
       // former `user`-strategy connector with no connect flow at all.
       const ownerType = 'member' as const;
       const ownerId = loaded.userId;
-      const { connection, created, refused } = await reconcileConnectionRow({
+      const { connection, created } = await reconcileConnectionRow({
         accountId: loaded.row.accountId,
         projectId,
         connectorId: connector.connectorId,
@@ -439,23 +451,25 @@ export function registerConnectionsRoutes(): void {
         label,
         metadata,
         createdBy: loaded.userId,
-        agentSession: isProjectSessionPrincipal(c),
       });
-      if (refused) return c.json(AGENT_REVOKED_ACCOUNT_REFUSAL, 403);
       if (!connection) return c.json({ error: 'Connection could not be reconciled' }, 409);
-      return c.json(serializeConnection({ ...connection, connectorAlias }), created ? 201 : 200);
+      const minted = await provisionKortixAgentAccountIfOwn({ projectId, connectorId: connector.connectorId, connectionId: connection.connectionId, providerType: connector.providerType, config: connector.config });
+      return c.json({ ...serializeConnection({ ...connection, connectorAlias }), ...(minted ? { authorized: true } : {}) }, created ? 201 : 200);
     },
   );
 
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/connections',
+      path: '/{workspaceId}/connections',
+      operationId: 'connections.set',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_CONNECTIONS_MANAGE,
+      'x-kortix-exposure': 'agent',
       tags: ['connectors'],
       summary: 'Create or reconcile a connection',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         body: {
           content: {
             'application/json': { schema: ReconcileConnectionInputSchema },
@@ -468,8 +482,8 @@ export function registerConnectionsRoutes(): void {
         ...errors(400, 403, 404, 409),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertProjectCapability(
@@ -516,33 +530,9 @@ export function registerConnectionsRoutes(): void {
       } else if (!ownerId || !label) {
         return c.json({ error: 'owner_id and label are required' }, 400);
       }
-      const [connector] = await db
-        .select({
-          connectorId: connectors.connectorId,
-          providerType: connectors.providerType,
-        })
-        .from(connectors)
-        .where(
-          and(
-            eq(connectors.projectId, projectId),
-            eq(connectors.accountId, loaded.row.accountId),
-            eq(connectors.slug, connectorAlias),
-          ),
-        )
-        .limit(1);
-      if (!connector) return c.json({ error: 'Connector not found' }, 404);
-      if (connector.providerType === 'channel') {
-        return c.json(
-          { error: 'Channel connections are reconciled from verified channel installations' },
-          409,
-        );
-      }
-      if (connector.providerType === 'computer') {
-        return c.json(
-          { error: 'Computer accounts are added by pairing a computer (POST /projects/{projectId}/computers)' },
-          409,
-        );
-      }
+      const result = await connectorForCreate(projectId, loaded.row.accountId, connectorAlias);
+      if ('error' in result) return c.json({ error: result.error }, result.status);
+      const { connector } = result;
       const normalizedOwnerId = ownerType === 'project' ? null : ownerId;
       if (
         !connectionIsReachable({
@@ -564,7 +554,7 @@ export function registerConnectionsRoutes(): void {
           409,
         );
       }
-      const { connection, created, refused } = await reconcileConnectionRow({
+      const { connection, created } = await reconcileConnectionRow({
         accountId: loaded.row.accountId,
         projectId,
         connectorId: connector.connectorId,
@@ -573,11 +563,11 @@ export function registerConnectionsRoutes(): void {
         label,
         metadata,
         createdBy: loaded.userId,
-        agentSession: isProjectSessionPrincipal(c),
       });
-      if (refused) return c.json(AGENT_REVOKED_ACCOUNT_REFUSAL, 403);
       if (!connection) return c.json({ error: 'Connection could not be reconciled' }, 409);
-      const view = serializeConnection({ ...connection, connectorAlias });
+      // A Kortix agent-identity account needs no sign-in: Kortix mints it now.
+      const minted = await provisionKortixAgentAccountIfOwn({ projectId, connectorId: connector.connectorId, connectionId: connection.connectionId, providerType: connector.providerType, config: connector.config });
+      const view = { ...serializeConnection({ ...connection, connectorAlias }), ...(minted ? { authorized: true } : {}) };
       return c.json(view, created ? 201 : 200);
     },
   );

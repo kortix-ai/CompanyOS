@@ -1,4 +1,5 @@
 import { download, upload, DriveSyncRefused, RemoteChanged } from './drive-transfer'
+import { kortixApiFetch } from '@/lib/kortix-api/workspace-routes'
 export { DriveSyncRefused, RemoteChanged, SINGLE_PUT_MAX, BLOCK_BYTES, sha256File } from './drive-transfer'
 
 /**
@@ -22,8 +23,8 @@ export interface RemoteStat {
 export interface DriveRemote {
   /** The drive's head commit; null for a drive that has never been written. */
   head(): Promise<string | null>
-  /** Every entry under `dir`, recursively. */
-  list(dir: string): Promise<RemoteEntry[]>
+  /** Every entry under `dir`, recursively; with `recursive: false` only its direct entries. */
+  list(dir: string, opts?: { recursive?: boolean }): Promise<RemoteEntry[]>
   /** null when the path does not exist. */
   stat(path: string): Promise<RemoteStat | null>
   /** Write the file at `path` into `dest` (replacing it); returns its sha256. */
@@ -48,6 +49,11 @@ export interface SyncMountInfo {
   mountPath: string
   readOnly: boolean
   subdir?: string
+  /**
+   * Only these files of the folder (relative to `subdir`): a Platinum box's
+   * copies of the single files its person picked. Absent: the whole folder.
+   */
+  files?: string[]
 }
 
 export interface MountsAnswer {
@@ -67,14 +73,16 @@ export function createHttpDriveSyncApi(opts: {
   sessionId: string
   token: string
   fetchTimeoutMs?: number
+  /** A Platinum box holding copies of picked files: the mounts answer includes them (`copies=1`). */
+  copies?: boolean
 }): DriveSyncApi {
   // KORTIX_API_URL is the API's /v1 base (as the API sets it); accept a bare origin too.
   const origin = opts.apiUrl.trim().replace(/\/+$/, '').replace(/\/v1$/, '')
-  const base = `${origin}/v1/projects/${encodeURIComponent(opts.projectId)}/sessions/${encodeURIComponent(opts.sessionId)}/drive-sync`
+  const base = `${origin}/v1/workspaces/${encodeURIComponent(opts.projectId)}/sessions/${encodeURIComponent(opts.sessionId)}/drive-sync`
   const timeout = opts.fetchTimeoutMs ?? 120_000
 
   const req = async (path: string, init: RequestInit = {}, okStatuses: number[] = []): Promise<Response> => {
-    const res = await fetch(`${base}${path}`, {
+    const res = await kortixApiFetch(`${base}${path}`, {
       ...init,
       signal: init.signal ?? AbortSignal.timeout(timeout),
       headers: { Authorization: `Bearer ${opts.token}`, ...(init.headers as Record<string, string> | undefined) },
@@ -98,11 +106,11 @@ export function createHttpDriveSyncApi(opts: {
       async head() {
         return (await json<{ head: string | null }>(`${d}/head`)).head
       },
-      async list(dir) {
+      async list(dir, listOpts) {
         const out: RemoteEntry[] = []
         let cursor: string | null = null
         do {
-          const params: Record<string, string> = { path: dir, recursive: 'true' }
+          const params: Record<string, string> = { path: dir, recursive: listOpts?.recursive === false ? 'false' : 'true' }
           if (cursor) params.cursor = cursor
           const page: { entries: RemoteEntry[]; next_cursor: string | null } = await json(`${d}/files${q(params)}`)
           out.push(...page.entries)
@@ -138,7 +146,7 @@ export function createHttpDriveSyncApi(opts: {
 
   return {
     async mounts() {
-      return json<MountsAnswer>('/mounts')
+      return json<MountsAnswer>(opts.copies ? '/mounts?copies=1' : '/mounts')
     },
     drive,
   }

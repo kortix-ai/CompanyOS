@@ -8,7 +8,6 @@ import {
   inboxRowDetail,
   inboxRowLabel,
   inboxRowTitle,
-  notificationInboxEnabled,
 } from './inbox';
 
 const NOW = Date.parse('2026-10-09T12:00:00.000Z');
@@ -43,8 +42,10 @@ describe('KIND_LABEL', () => {
       automation_recovered: 'Recovery alert',
       capture_device_down: 'Capture computer stopped',
       capture_device_recovered: 'Capture computer recording again',
+      channel_failed: 'Channel failing',
+      channel_recovered: 'Channel working again',
       message: 'Message',
-      artifact_comment: 'Artifact comments',
+      mention: 'Mentions',
     });
   });
 
@@ -54,7 +55,9 @@ describe('KIND_LABEL', () => {
       expect(label[0]).toBe(label[0].toUpperCase());
       expect(label.slice(1)).toBe(label.slice(1).toLowerCase());
     }
-    expect(new Set(Object.values(KIND_LABEL)).size).toBe(INBOX_NOTIFICATION_KINDS.length);
+    // + the retired `message` (Rooms, removed 2026-11) and `mention` (the calendar, removed
+    // 2026-12-04) kinds, still in the SDK type.
+    expect(new Set(Object.values(KIND_LABEL)).size).toBe(INBOX_NOTIFICATION_KINDS.length + 2);
   });
 });
 
@@ -117,23 +120,15 @@ describe('inboxOpenTarget', () => {
     });
   });
 
+  test('a channel alert opens its project: the app has no Connectors screen', () => {
+    expect(inboxOpenTarget(row({ kind: 'channel_failed', session_id: null, title: 'Email (support@example.test)' }))).toEqual({
+      projectId: 'proj-1',
+      sessionId: null,
+    });
+  });
+
   test('a row without a project opens nothing', () => {
     expect(inboxOpenTarget(row({ project_id: null }))).toBeNull();
   });
 });
 
-test('Artifact inbox rows open only a validated Artifact path for their own project', () => {
-  const projectId = '11111111-1111-4111-8111-111111111111';
-  const artifactId = '22222222-2222-4222-8222-222222222222';
-  const path = `/projects/${projectId}/artifacts/${artifactId}`;
-  expect(inboxOpenTarget(row({ kind: 'artifact_comment', project_id: projectId, session_id: null, url: path }))).toEqual({ projectId, sessionId: null, artifactPath: path });
-  for (const url of ['https://evil.example.test/path', '/projects/other/artifacts/a1', `/projects/${projectId}/sessions/a1`]) expect(inboxOpenTarget(row({ kind: 'artifact_comment', project_id: projectId, url }))).toBeNull();
-});
-
-test('Artifact inbox gating requires both flags without changing the strict session feature flag', () => {
-  const project = { experimental: { notification_center: false, artifacts: true, artifact_comments: true } };
-  expect(notificationInboxEnabled(project)).toBe(true);
-  expect(project.experimental.notification_center).toBe(false);
-  for (const experimental of [{}, { artifacts: true }, { artifact_comments: true }, { artifacts: true, artifact_comments: 'true' }, { artifacts: false, artifact_comments: true }]) expect(notificationInboxEnabled({ experimental })).toBe(false);
-  expect(notificationInboxEnabled({ experimental: { notification_center: true } })).toBe(true);
-});

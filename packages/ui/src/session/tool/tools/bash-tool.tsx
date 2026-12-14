@@ -12,6 +12,7 @@ import {
   StructuredOutput,
   RecoveredCallsContext,
   ToolRunningContext,
+  ToolSurfaceContext,
   useToolCardFrame,
   useToolCardPad,
   useToolIndent,
@@ -38,6 +39,7 @@ import {
   parseStructuredOutput,
 } from '../../../internal/lib/utils/structured-output';
 import { shellExitCode, stripAnsi } from '../../../internal/session-types';
+import { bashRowTitle, dedentCommand } from '@kortix/shared/session/tool-row-text';
 import { TerminalIcon } from '@phosphor-icons/react';
 import { toolKind } from '@kortix/sdk';
 import { useContext, useMemo } from 'react';
@@ -45,89 +47,8 @@ import { ChannelBrandMark } from '../../turn/channel-brand';
 import { channelSendText, parseChannelSendCommand } from './channel-send';
 import { ChannelSendCard, channelSendTitle } from './channel-send-card';
 
-/** The row title never runs past this; a trigger is one line, not a sentence. */
-const TITLE_MAX = 60;
-
-/**
- * The words a settled row leads with.
- *
- * The bash tool's input carries a `description` — the one-line summary the
- * model writes for its own call ("Install the workspace dependencies"). The
- * SDK already reads it as this tool's subtitle (`core/turns/parts.ts`, case
- * `'bash'`), so the row promotes a source it had been dropping rather than
- * inventing one. A reader scanning a turn wants to know what a command was
- * FOR, and `pnpm -w install --frozen-lockfile` answers that only if they read
- * shell.
- *
- * Three rules, in order:
- * - A failure keeps its verdict. "Command failed" is the one thing a friendly
- *   summary must never soften, so it outranks any description.
- * - No description → exactly today's "Ran command". Nothing is ever derived
- *   from the command text: a classifier answering "Installed dependencies" to
- *   `npm i` would put a claim in the model's mouth that it never made.
- * - Sentence case only lifts a lower-case opener. Lowering the rest would turn
- *   "Run CI on the release branch" into "Run ci on the release branch".
- */
-export function bashRowTitle(description: unknown, failed: boolean): string {
-  if (failed) return 'Command failed';
-
-  // Collapsed, because a description arrives as free text and may carry a
-  // newline; a trigger row renders it on one line either way.
-  const summary = typeof description === 'string' ? description.replace(/\s+/g, ' ').trim() : '';
-  if (!summary) return 'Ran command';
-
-  const cased = /^[a-z]/.test(summary) ? summary[0].toUpperCase() + summary.slice(1) : summary;
-  if (cased.length <= TITLE_MAX) return cased;
-  // Trim the tail before the ellipsis. `truncate` in `lib/utils/string` cuts on
-  // the character count alone, which strands a space in front of the ellipsis
-  // whenever the cut lands just after a word.
-  return `${cased.slice(0, TITLE_MAX).trimEnd()}…`;
-}
-
-/**
- * The command as the reader should see it: leading indent stripped, blank
- * edges dropped.
- *
- * Commands arrive with incidental leading whitespace — a model quoting a
- * command out of indented YAML/JSON sends `  agent-browser open …`. The
- * trigger row hides it (a `truncate` span collapses spaces under normal
- * white-space), but the card's `whitespace-pre-wrap` pane renders it verbatim,
- * so the first line sits two characters deeper than its own wrapped
- * continuation and the output below — an inverse hanging indent that reads as
- * broken padding.
- *
- * Two rules, because a one-line command and a script are different documents:
- *
- * - **One line has no structure to protect**, so every leading blank is noise
- *   and all of it goes. This is the case a common-indent rule cannot be
- *   trusted with alone: it only strips what it can MEASURE, and the measure
- *   used to be `[ \t]` — so a command indented with a non-breaking space (or
- *   any other Unicode space; agents paste these out of rendered docs and
- *   spreadsheets) kept its indent and drew exactly the misalignment above.
- * - **A script keeps its shape**: the COMMON indent goes, never a per-line
- *   trim, so nesting survives. Heredocs survive by construction — a non-`<<-`
- *   heredoc needs its terminator at column 0, which pins the common indent to
- *   0 and makes this a no-op exactly where indentation is load-bearing.
- *
- * `[^\S\r\n]` is "whitespace that is not a line break", so both rules count
- * every horizontal space character the Unicode table has, not just the two on
- * a US keyboard. The trailing trim also stops a final `\n` from counting as a
- * phantom `+1` line in the trigger.
- */
-export function dedentCommand(raw: string): string {
-  const text = raw.replace(/^[\r\n]+/, '').trimEnd();
-  if (!text) return '';
-  const lines = text.split('\n');
-  // One line: strip the lot. `trimEnd` above already took the other end.
-  if (lines.length === 1) return lines[0].replace(/^[^\S\r\n]+/, '');
-  let min = Infinity;
-  for (const line of lines) {
-    if (!line.trim()) continue;
-    min = Math.min(min, /^[^\S\r\n]*/.exec(line)![0].length);
-  }
-  if (!min || min === Infinity) return text;
-  return lines.map((line) => line.slice(min)).join('\n');
-}
+/** The row-title and dedent rules live once in `@kortix/shared/session/tool-row-text`. */
+export { bashRowTitle, dedentCommand };
 
 /**
  * The command, syntax-highlighted, with its output beneath a hairline.
@@ -146,7 +67,7 @@ export function dedentCommand(raw: string): string {
  * tint against, and a square tinted block floating inside the row body's
  * `px-3` gutter reads as a highlight, not a header.
  *
- * One frame, one type rhythm: `border bg-popover rounded-md` around content
+ * One frame, one type rhythm: `border bg-popover rounded-lg` around content
  * panes that share a 12px inset and one `leading-relaxed` line height. That
  * pairing — `[&_code]:text-xs [&_code]:leading-relaxed` over a 12px pane — is
  * the same override `iam/audit-tab.tsx` uses to pull `HighlightedCode` down to
@@ -168,19 +89,44 @@ export function dedentCommand(raw: string): string {
  */
 function CommandBlock({
   command,
-  output,
-  richOutput,
+  rawOutput,
   exitCode,
   settled,
 }: {
   command: string;
-  output: string;
-  richOutput: React.ReactNode;
+  rawOutput: string;
   exitCode?: number;
   /** The call has finished. Until it has, silence means "not yet", not "none". */
   settled: boolean;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+
+  // Output parsing lives inside CommandBlock so collapsed bash rows perform
+  // zero ANSI stripping, JSON/session parsing, or structured-output scanning.
+  const strippedOutput = useMemo(() => (rawOutput ? stripAnsi(rawOutput) : ''), [rawOutput]);
+  const sessionMeta = useMemo(() => parseSessionMetadataOutput(strippedOutput), [strippedOutput]);
+  const sessionMessages = useMemo(
+    () => (sessionMeta ? null : parseSessionMessagesOutput(strippedOutput)),
+    [strippedOutput, sessionMeta],
+  );
+  const structuredSections = useMemo(() => {
+    if (sessionMeta || sessionMessages || !strippedOutput) return null;
+    const normalized = normalizeToolOutput(strippedOutput);
+    if (!hasStructuredContent(normalized)) return null;
+    return parseStructuredOutput(normalized);
+  }, [strippedOutput, sessionMeta, sessionMessages]);
+  const output = useMemo(() => {
+    if (!strippedOutput || sessionMeta || sessionMessages || structuredSections) return '';
+    return formatBashOutput(strippedOutput).content;
+  }, [strippedOutput, sessionMeta, sessionMessages, structuredSections]);
+  const richOutput = sessionMeta ? (
+    <SessionMetadataList sessions={sessionMeta} />
+  ) : sessionMessages ? (
+    <InlineSessionMessagesList messages={sessionMessages} />
+  ) : structuredSections ? (
+    <StructuredOutput sections={structuredSections} />
+  ) : null;
+
   const hasOutput = Boolean(richOutput || output);
   const failed = typeof exitCode === 'number' && exitCode !== 0;
   // On the panel the row card is the frame and the disclosure body is the
@@ -197,7 +143,7 @@ function CommandBlock({
 
   return (
     // `overflow-hidden` clips the command pane's tint to the rounded frame;
-    // without it the wash pokes square corners past `rounded-md`.
+    // without it the wash pokes square corners past `rounded-lg`.
     <div className={cn('relative overflow-hidden', frame)}>
       {/* The tint rides the scroller, not a wrapper, so no `class="relative"`
           div lands between the card and `max-h-64` — the geometry tests locate
@@ -223,7 +169,7 @@ function CommandBlock({
       </div>
 
       {(hasOutput || settled) && (
-        <div className="border-border/60 border-t">
+        <div className="border-border border-t">
           {richOutput ? (
             richOutput
           ) : output ? (
@@ -260,7 +206,7 @@ function CommandBlock({
             // Muted ink, like the trigger's "Command failed": a failed command
             // is ordinary agent work (it reads the error and tries again), so
             // the words carry the verdict and no color raises an alarm.
-            'border-border/60 border-t py-2 font-mono text-xs tabular-nums text-muted-foreground',
+            'border-border border-t py-2 font-mono text-xs tabular-nums text-muted-foreground',
             // Metadata about the card, not a third pane: it keeps the shorter
             // 8px vertical inset, and only the horizontal one is the surface's
             // to supply.
@@ -295,6 +241,7 @@ function CommandBlock({
  */
 function BashTrigger({
   title,
+  described,
   failed,
   command,
   commandPreview,
@@ -302,6 +249,8 @@ function BashTrigger({
   live,
 }: {
   title: string;
+  /** The title is the call's own description, not a generic verb. */
+  described: boolean;
   failed: boolean;
   command: string;
   commandPreview: string;
@@ -311,6 +260,7 @@ function BashTrigger({
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const open = useToolOpen();
+  const valueFirst = useContext(ToolSurfaceContext) === 'panel' && !open;
 
   if (live) {
     return (
@@ -324,14 +274,13 @@ function BashTrigger({
           </TextShimmer>
         ) : (
           <>
-            <span className="text-foreground shrink-0 text-xs">
+            {/* The verb is meta ink; the command is the subject. No colour
+                class on the shimmer: a text colour replaces its transparent
+                fill and the sweep stops showing. */}
+            <span className="text-muted-foreground shrink-0 text-xs">
               {tI18nComplete.raw('text2afb17673ff9')}
             </span>
-            <TextShimmer
-              duration={1}
-              spread={2}
-              className="text-muted-foreground min-w-0 truncate font-mono text-xs"
-            >
+            <TextShimmer duration={1} spread={2} className="min-w-0 truncate font-mono text-xs">
               {commandPreview}
             </TextShimmer>
           </>
@@ -350,16 +299,32 @@ function BashTrigger({
         {/* `truncate`, not `shrink-0`: a description title is a sentence, and
             on a narrow row a rigid one would be clipped mid-word by the
             trigger's `overflow-hidden` instead of ending in an ellipsis. */}
-        <span className="min-w-0 truncate text-foreground">
+        {/* Verb + subject. In the chat a description is the subject: it says
+            what the call did, so it is the bright text and the command under
+            it is a dim secondary. Without one, the generic verb ("Ran
+            command") is meta ink and the command is the subject. On the side
+            panel the command is always what the reader scans for. Open, the
+            title stands alone and keeps the ink. */}
+        <span
+          className={cn(
+            'min-w-0 truncate',
+            !open && (valueFirst || !described) ? 'text-muted-foreground' : 'text-foreground',
+          )}
+        >
           {title}
         </span>
         {!open && (
           <>
-            <span className="text-muted-foreground min-w-0 truncate font-mono">
+            <span
+              className={cn(
+                'min-w-0 truncate font-mono',
+                valueFirst || !described ? 'text-foreground' : 'text-muted-foreground/70',
+              )}
+            >
               {commandPreview}
             </span>
             {extraLines > 0 && (
-              <span className="text-muted-foreground shrink-0 tabular-nums">+{extraLines}</span>
+              <span className="text-muted-foreground/70 shrink-0 tabular-nums">+{extraLines}</span>
             )}
           </>
         )}
@@ -373,7 +338,6 @@ export function BashTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
   const input = partInput(call);
   const streamingInput = partStreamingInput(call);
   const metadata = partMetadata(call);
-  const output = partOutput(call);
   const status = partStatus(call);
   const running = useContext(ToolRunningContext);
   const indent = useToolIndent();
@@ -392,34 +356,6 @@ export function BashTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
   // (`preserve-manual-memoization`) — a far worse trade than re-splitting a
   // one-line string.
   const command = dedentCommand(rawCommand);
-  const strippedOutput = useMemo(() => (output ? stripAnsi(output) : ''), [output]);
-
-  const sessionMeta = useMemo(() => parseSessionMetadataOutput(strippedOutput), [strippedOutput]);
-
-  const sessionMessages = useMemo(
-    () => (sessionMeta ? null : parseSessionMessagesOutput(strippedOutput)),
-    [strippedOutput, sessionMeta],
-  );
-
-  const structuredSections = useMemo(() => {
-    if (sessionMeta || sessionMessages || !strippedOutput) return null;
-    const normalized = normalizeToolOutput(strippedOutput);
-    if (!hasStructuredContent(normalized)) return null;
-    return parseStructuredOutput(normalized);
-  }, [strippedOutput, sessionMeta, sessionMessages]);
-
-  const plainOutput = useMemo(() => {
-    if (!strippedOutput || sessionMeta || sessionMessages || structuredSections) return '';
-    return formatBashOutput(strippedOutput).content;
-  }, [strippedOutput, sessionMeta, sessionMessages, structuredSections]);
-
-  const richOutput = sessionMeta ? (
-    <SessionMetadataList sessions={sessionMeta} />
-  ) : sessionMessages ? (
-    <InlineSessionMessagesList messages={sessionMessages} />
-  ) : structuredSections ? (
-    <StructuredOutput sections={structuredSections} />
-  ) : null;
 
   const isStalePending = !command && !running && (status === 'pending' || status === 'running');
 
@@ -476,6 +412,12 @@ export function BashTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
         ) : commandPreview ? (
           <BashTrigger
             title={title}
+            described={
+              !send &&
+              !failed &&
+              typeof input.description === 'string' &&
+              input.description.trim() !== ''
+            }
             failed={failed && !recovered}
             command={command}
             commandPreview={send ? (sendText ?? send.file ?? '') : commandPreview}
@@ -501,8 +443,7 @@ export function BashTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
         <div className={cn(indent && 'mt-1.5', indent)}>
           <CommandBlock
             command={command}
-            output={plainOutput}
-            richOutput={richOutput}
+            rawOutput={partOutput(call)}
             exitCode={exitCode}
             settled={status === 'completed' || status === 'error'}
           />

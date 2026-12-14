@@ -125,17 +125,11 @@ export const SECRET_DEFS: SecretDef[] = [
   // IdP until re-registered.
   { key: 'SAML_PRIVATE_KEY', category: 'auth_email', kind: 'generated', required: false, rotatable: false },
 
-  // Agent sandbox — Platinum. `init`/`configure` collect only its key.
-  // DAYTONA_API_KEY stays listed for an instance whose env still names the
-  // legacy provider (SandboxProviderName in apps/api/src/config.ts), so
-  // `env ls`/`env set` still reach it. The actual required-secret gate
-  // is the composite sandboxProviderConfigured() check in
-  // commands/self-host.ts (whichever provider ALLOWED_SANDBOX_PROVIDERS
-  // names), not a blanket `required` flag per key here — Platinum stays
-  // `required: true` below only because it's the default provider, not
-  // because it's unconditionally needed.
+  // Agent sandbox — Platinum, the only provider. `init`/`configure` collect
+  // only its key. The actual required-secret gate is the composite
+  // sandboxRuntimeProblem() check in commands/self-host.ts, which also reports
+  // a removed provider still named in ALLOWED_SANDBOX_PROVIDERS.
   { key: 'PLATINUM_API_KEY', category: 'sandbox', kind: 'operator', required: true },
-  { key: 'DAYTONA_API_KEY', category: 'sandbox', kind: 'operator', required: false },
   { key: 'PLATINUM_WEBHOOK_SECRET', category: 'sandbox', kind: 'operator', required: false },
 
   // Managed git — NOT init-required: configured in-app (Settings → Git,
@@ -165,14 +159,13 @@ export const SECRET_DEFS: SecretDef[] = [
 
   // Connectors
   { key: 'COMPOSIO_API_KEY', category: 'connectors', kind: 'operator', required: false },
-  { key: 'PIPEDREAM_CLIENT_ID', category: 'connectors', kind: 'operator', required: false },
-  { key: 'PIPEDREAM_CLIENT_SECRET', category: 'connectors', kind: 'operator', required: false },
-  { key: 'PIPEDREAM_PROJECT_ID', category: 'connectors', kind: 'operator', required: false },
   { key: 'POSTMAN_API_KEY', category: 'connectors', kind: 'operator', required: false },
-  { key: 'PIPEDREAM_WEBHOOK_SECRET', category: 'connectors', kind: 'operator', required: false },
   // JSON: Kortix's own OAuth clients for MCP catalogue apps without dynamic
   // client registration (apps/api/src/connectors/mcp-apps.ts).
   { key: 'KORTIX_OAUTH_CLIENTS', category: 'connectors', kind: 'operator', required: false },
+  // Origin of the connector OAuth redirect URI when KORTIX_URL is not stable
+  // (a quick tunnel). Empty: KORTIX_URL.
+  { key: 'KORTIX_OAUTH_CALLBACK_ORIGIN', category: 'connectors', kind: 'operator', required: false },
 
   // Reachability (tunnel mode only — see self-host/tunnel.ts). Both optional:
   // absent, the `cloudflared` service runs a free zero-config quick tunnel
@@ -253,13 +246,8 @@ export const KEY_SERVICE_MAP: Record<string, readonly string[]> = {
   SUPABASE_SERVICE_ROLE_KEY: ['supabase-kong', 'supabase-realtime', 'supabase-storage', 'supabase-meta', 'supabase-functions', 'kortix-api'],
   DASHBOARD_USERNAME: ['supabase-kong'],
   DASHBOARD_PASSWORD: ['supabase-kong'],
-  // `kortix-api` too: the API's object store writes config archives through
-  // Supabase Storage's S3 protocol endpoint with this pair
-  // (assets/kortix-compose.yml, KORTIX_CONFIG_ARCHIVE_S3_*). A rotation that
-  // restarted only `supabase-storage` would leave the API signing with the
-  // old pair.
-  S3_PROTOCOL_ACCESS_KEY_ID: ['supabase-storage', 'kortix-api'],
-  S3_PROTOCOL_ACCESS_KEY_SECRET: ['supabase-storage', 'kortix-api'],
+  S3_PROTOCOL_ACCESS_KEY_ID: ['supabase-storage'],
+  S3_PROTOCOL_ACCESS_KEY_SECRET: ['supabase-storage'],
   CAPTURE_STORE_ROOT_USER: ['capture-store', 'kortix-api'],
   CAPTURE_STORE_ROOT_PASSWORD: ['capture-store', 'kortix-api'],
   // External Capture store config is read by the API only (via env_file).
@@ -291,6 +279,7 @@ export const KEY_SERVICE_MAP: Record<string, readonly string[]> = {
   // The API also reads ENABLE_EMAIL_AUTOCONFIRM: while it is on, a password
   // email proves nothing (KRTX-1715). Both must restart on one value.
   DISABLE_SIGNUP: ['supabase-auth'],
+  KORTIX_SIGNUP_MODE: ['kortix-api'],
   ENABLE_EMAIL_SIGNUP: ['supabase-auth'],
   ENABLE_EMAIL_AUTOCONFIRM: ['supabase-auth', 'kortix-api'],
   ENABLE_ANONYMOUS_USERS: ['supabase-auth'],
@@ -298,10 +287,7 @@ export const KEY_SERVICE_MAP: Record<string, readonly string[]> = {
   ENABLE_PHONE_AUTOCONFIRM: ['supabase-auth'],
   ADDITIONAL_REDIRECT_URLS: ['supabase-auth'],
 
-  // Agent sandbox — all three interchangeable providers
-  DAYTONA_API_KEY: ['kortix-api'],
-  DAYTONA_SERVER_URL: ['kortix-api'],
-  DAYTONA_TARGET: ['kortix-api'],
+  // Agent sandbox — Platinum
   PLATINUM_API_KEY: ['kortix-api'],
   PLATINUM_API_URL: ['kortix-api'],
   PLATINUM_TEMPLATE: ['kortix-api'],
@@ -326,13 +312,9 @@ export const KEY_SERVICE_MAP: Record<string, readonly string[]> = {
 
   // Connectors
   COMPOSIO_API_KEY: ['kortix-api'],
-  PIPEDREAM_CLIENT_ID: ['kortix-api'],
-  PIPEDREAM_CLIENT_SECRET: ['kortix-api'],
-  PIPEDREAM_PROJECT_ID: ['kortix-api'],
   POSTMAN_API_KEY: ['kortix-api'],
-  PIPEDREAM_ENVIRONMENT: ['kortix-api'],
-  PIPEDREAM_WEBHOOK_SECRET: ['kortix-api'],
   KORTIX_OAUTH_CLIENTS: ['kortix-api'],
+  KORTIX_OAUTH_CALLBACK_ORIGIN: ['kortix-api'],
 
   // Reachability
   CLOUDFLARE_TUNNEL_TOKEN: ['cloudflared'],
@@ -346,6 +328,27 @@ export const KEY_SERVICE_MAP: Record<string, readonly string[]> = {
   // Same shape as the Apps domain: the API builds preview hostnames from it and
   // Caddy's *.<preview base domain> site block is added/removed by it.
   KORTIX_PREVIEW_BASE_DOMAIN: ['kortix-api', 'caddy'],
+  // A domain change reaches every service that holds a public URL: Caddy's site
+  // addresses, the frontend's runtime config, the API's links/CORS/callbacks,
+  // the gateway, and GoTrue's SITE_URL/API_EXTERNAL_URL. `domain move` sets
+  // these keys together (see selfHostDomain in commands/self-host.ts).
+  // KORTIX_DOMAIN also derives SUPABASE_PUBLIC_URL, which Storage
+  // (STORAGE_PUBLIC_URL: its upload links and the host it verifies S3
+  // signatures against), Studio and Functions read at container start.
+  KORTIX_DOMAIN: [
+    'caddy', 'frontend', 'kortix-api', 'llm-gateway', 'supabase-auth',
+    'supabase-functions', 'supabase-storage', 'supabase-studio',
+  ],
+  KORTIX_API_DOMAIN: ['caddy', 'frontend', 'kortix-api', 'llm-gateway', 'supabase-auth'],
+  KORTIX_ACME_EMAIL: ['caddy'],
+  // Alias hosts: Caddy serves them, the frontend and API build URLs on them.
+  KORTIX_DOMAIN_ALIASES: ['kortix-api', 'frontend', 'caddy'],
+  // Wildcard TLS (wildcard-tls.ts). `kortix self-host tls wildcard` writes
+  // these; the base list changes only the rendered Caddyfile (a reload).
+  KORTIX_WILDCARD_TLS_BASES: ['caddy'],
+  KORTIX_ACME_DNS_ZONE: ['acme-dns', 'caddy'],
+  KORTIX_ACME_DNS_PUBLIC_IP: ['acme-dns'],
+  KORTIX_ACME_DNS_LISTEN_IP: ['acme-dns'],
   KORTIX_PREVIEW_ALLOW_DIRECT_EDGE: ['kortix-api'],
   KORTIX_APPS_ALLOW_DIRECT_EDGE: ['kortix-api'],
   KORTIX_FRONTEND_MEMORY_LIMIT: ['frontend'],

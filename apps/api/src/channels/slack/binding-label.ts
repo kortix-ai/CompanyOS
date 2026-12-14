@@ -20,10 +20,6 @@ const MISS_TTL_MS = 10 * 60 * 1000;
 // ponytail: per-replica memory; move to a shared store if many replicas make the misses costly.
 const misses = new Map<string, { until: number; label: SlackConversationLabel }>();
 
-export function resetSlackLabelMissesForTest(): void {
-  misses.clear();
-}
-
 function rememberMiss(key: string, label: SlackConversationLabel): void {
   const now = Date.now();
   for (const [k, v] of misses) if (v.until <= now) misses.delete(k);
@@ -47,7 +43,7 @@ export async function backfillSlackBindingLabel(
   if (!teamId || !channelId || !projectId) return unknown;
   const where = and(
     eq(chatChannelBindings.platform, 'slack'),
-    eq(chatChannelBindings.workspaceId, teamId),
+    eq(chatChannelBindings.platformTeamId, teamId),
     eq(chatChannelBindings.channelId, channelId),
   );
   try {

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { REPO_ROOT, readRepoFile } from '../src/fixtures/repo';
 
 // kortixd (apps/kortix-sandbox-agent-server) is a standalone binary. A value it
 // shares with another package lives in packages/api-contract (or, for message
@@ -15,7 +15,6 @@ import { describe, expect, it } from 'vitest';
 // (snapshots/) and Dockerfile reads. Those
 // treat the daemon as a build input, not as code.
 
-const REPO_ROOT = join(import.meta.dirname, '..', '..');
 const DAEMON = 'apps/kortix-sandbox-agent-server';
 const DAEMON_SRC = `${DAEMON}/src`;
 
@@ -28,14 +27,14 @@ const IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)['
 const LITERAL = /['"`]([^'"`\n]+)['"`]/g;
 
 function trackedSources(): string[] {
-  return execFileSync('git', ['ls-files'], { cwd: REPO_ROOT, encoding: 'utf8' })
+  return execFileSync('git', ['ls-files'], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
     .split('\n')
     .filter((file) => SOURCE.test(file) && !file.includes('node_modules/'));
 }
 
 /** The file text without whole-line comments, which may cite a path freely. */
 function code(file: string): string {
-  return readFileSync(join(REPO_ROOT, file), 'utf8')
+  return readRepoFile(file)
     .split('\n')
     .filter((line) => !/^\s*(?:\/\/|\/\*|\*)/.test(line))
     .join('\n');

@@ -72,6 +72,7 @@ import {
   useProviderMeta,
 } from './provider-connect';
 import {
+  ClaudeCodeStep,
   DeviceCode,
   ProviderKeyForm,
   RemoveKeyDialog,
@@ -88,7 +89,8 @@ import {
   useLlmProviderCatalogRevision,
 } from '../sections/llm-provider/use-live-catalog';
 import { orderProviderRows } from '../sections/llm-provider/utils';
-import { AccountSecretResourcesPanel } from '../sections/view/account-secret-resources-panel';
+import { AccountSecretResourcesPanel, PooledProvidersNote } from '../sections/view/account-secret-resources-panel';
+import { LegacyChatGptUsage, SubscriptionUsageSection } from '../sections/view/subscription-usage';
 import { useTranslations } from '../../i18n';
 import { LLM_PROVIDERS, LLM_PROVIDER_BY_ID, type LlmProviderEntry } from '../../internal/lib/llm-providers';
 import { cn } from '../../internal/lib/utils';
@@ -203,13 +205,13 @@ export function InlineKeyField({
         onKeyDown={onKeyDown}
         className="h-8 min-w-0 flex-1 font-mono text-xs"
       />
-      <Button type="button" size="xs" disabled={!canSave} onClick={onSave} className="gap-1.5">
+      <Button type="button" disabled={!canSave} onClick={onSave} className="gap-1.5">
         {saving ? <Loading className="size-3.5 shrink-0" /> : null}
         {t('save')}
       </Button>
       <Button
         type="button"
-        size="icon-sm"
+        size="icon"
         variant="ghost"
         aria-label={t('cancel')}
         disabled={saving}
@@ -262,7 +264,7 @@ export function AccordionRowHeader({
               Presentational — the whole row is the button. */}
           <span
             aria-hidden
-            className="bg-surface border-border hidden shrink-0 rounded-sm border px-2.5 py-1 text-xs font-medium group-hover/row:inline-flex group-focus-visible/row:inline-flex"
+            className="bg-surface border-border hidden shrink-0 rounded-md border px-2.5 py-1 text-xs font-medium group-hover/row:inline-flex group-focus-visible/row:inline-flex"
           >
             {t('addKeyShort')}
           </span>
@@ -295,7 +297,7 @@ export function AccordionRowFrame({
     <div
       data-accordion-frame={expanded ? 'open' : inline ? 'inline' : 'closed'}
       className={cn(
-        'rounded-lg',
+        'rounded-xl',
         expanded
           ? 'bg-surface border-border border'
           : inline
@@ -461,12 +463,11 @@ function KeySubRow({
           canWrite ? (
             saved ? (
               <span className="flex shrink-0 items-center gap-1">
-                <Button type="button" size="xs" variant="ghost" onClick={() => setEditing(true)}>
+                <Button type="button" variant="ghost" onClick={() => setEditing(true)}>
                   {t('replace')}
                 </Button>
                 <Button
                   type="button"
-                  size="xs"
                   variant="ghost"
                   className="text-destructive hover:text-destructive"
                   onClick={() => setConfirmRemove(true)}
@@ -475,7 +476,7 @@ function KeySubRow({
                 </Button>
               </span>
             ) : (
-              <Button type="button" size="xs" variant="secondary" onClick={() => setEditing(true)}>
+              <Button type="button" variant="secondary" onClick={() => setEditing(true)}>
                 {t('addKeyShort')}
               </Button>
             )
@@ -510,6 +511,8 @@ function SignInSubRows({
   const sign = useSubscriptionSignIn({ projectId, kind: sub.kind, onConnected: () => undefined });
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const waiting = sign.phase === 'waiting';
+  // A Claude login is the member's own: any member signs in. A shared login needs write access.
+  const canSignIn = canWrite || sign.pastesCode;
 
   const copyCode = () => {
     if (!sign.challenge?.code) return;
@@ -520,14 +523,13 @@ function SignInSubRows({
     <>
       <AccordionSubRow
         action={
-          !canWrite ? null : waiting ? (
-            <Button type="button" size="xs" variant="ghost" onClick={sign.cancel}>
+          !canSignIn ? null : waiting ? (
+            <Button type="button" variant="ghost" onClick={sign.cancel}>
               {t('cancel')}
             </Button>
           ) : sign.connected ? (
             <Button
               type="button"
-              size="xs"
               variant="ghost"
               className="text-muted-foreground"
               disabled={sign.disconnect.isPending}
@@ -536,7 +538,7 @@ function SignInSubRows({
               {t('disconnect')}
             </Button>
           ) : (
-            <Button type="button" size="xs" variant="secondary" onClick={() => void sign.start()}>
+            <Button type="button" variant="secondary" onClick={() => void sign.start()}>
               {t('signInTitle', { name: sub.name })}
             </Button>
           )
@@ -548,7 +550,11 @@ function SignInSubRows({
             ? t('signingIn', { name: sub.name })
             : `${t('subscription', { plan: sub.plan })} · ${t('notConnected')}`}
       </AccordionSubRow>
-      {waiting ? (
+      {waiting && sign.pastesCode ? (
+        <div className="border-border border-t py-3">
+          <ClaudeCodeStep url={sign.challenge?.url ?? null} checking={sign.checking} onSubmit={(code) => void sign.submitCode(code)} />
+        </div>
+      ) : waiting ? (
         <div className="border-border border-t py-3">
           <DeviceCode
             name={sub.name}
@@ -602,7 +608,7 @@ function ManagedUpgradeRow({ projectId, row }: { projectId: string; row: Accordi
         <span className="text-foreground block truncate text-sm font-medium">{row.label}</span>
         <span className="text-muted-foreground block truncate text-xs">{tAccess('managedRowHint')}</span>
       </span>
-      <Button type="button" size="xs" className="shrink-0" onClick={openUpgrade}>
+      <Button type="button" className="shrink-0" onClick={openUpgrade}>
         <CreditCardIcon className="size-3.5 shrink-0" />
         {t('upgrade')}
       </Button>
@@ -642,9 +648,10 @@ function ExpandedBody({
     content = (
       <AccordionSubRow>{entry.hint}</AccordionSubRow>
     );
-  } else if (pooled.pooledSecretsEnabled && pooled.accountId && entry.id === 'openai') {
+  } else if (pooled.accountId && entry.id === 'openai') {
     content = (
       <div className="border-border space-y-3 border-t py-3">
+        <SubscriptionUsageSection accountId={pooled.accountId} projectId={projectId} providerId="codex" compact />
         <p className="text-foreground text-xs font-medium">{tPooled('chatGptAccounts')}</p>
         <AccountSecretResourcesPanel
           accountId={pooled.accountId}
@@ -655,11 +662,52 @@ function ExpandedBody({
           canWrite
           oauth={{ projectId, onConnected: () => undefined }}
         />
-        <ChatGptSubscriptionConnect projectId={projectId} onConnected={() => undefined} legacyOnly />
+        <ChatGptSubscriptionConnect projectId={projectId} onConnected={() => undefined} legacyOnly usageSlot={<LegacyChatGptUsage accountId={pooled.accountId} projectId={projectId} />} />
+        {/* OpenAI API keys below the ChatGPT accounts, as Anthropic lists its keys below Claude accounts. */}
+        <p className="text-foreground pt-3 text-xs font-medium">{tPooled('providerKeysFor', { provider: entry.label })}</p>
+        <AccountSecretResourcesPanel
+          accountId={pooled.accountId}
+          projectId={projectId}
+          providerId={entry.id}
+          providerName={entry.label}
+          envVar={entry.envVars[0]!}
+          canWrite
+        />
       </div>
     );
-  } else if (pooled.pooledSecretsEnabled && pooled.accountId && supportsPooledProviderKey(entry)) {
+  } else if (pooled.accountId && entry.id === 'anthropic') {
+    // Claude accounts, exactly as OpenAI lists ChatGPT accounts; Anthropic API keys below them.
     content = (
+      <>
+        <div className="border-border space-y-3 border-t py-3">
+          <SubscriptionUsageSection accountId={pooled.accountId} projectId={projectId} providerId="claude-agent" compact />
+          <p className="text-foreground text-xs font-medium">{tPooled('claudeAccounts')}</p>
+          <AccountSecretResourcesPanel
+            accountId={pooled.accountId}
+            projectId={projectId}
+            providerId="claude-agent"
+            providerName="Claude Pro/Max"
+            envVar="CLAUDE_CODE_OAUTH_TOKEN"
+            canWrite
+            oauth={{ projectId, onConnected: () => undefined, kind: 'claude' }}
+          />
+        </div>
+        <div className="border-border border-t py-3">
+          <AccountSecretResourcesPanel
+            accountId={pooled.accountId}
+            projectId={projectId}
+            providerId={entry.id}
+            providerName={entry.label}
+            envVar={entry.envVars[0]!}
+            canWrite
+          />
+        </div>
+      </>
+    );
+  } else if (pooled.accountId && supportsPooledProviderKey(entry)) {
+    content = (
+      <>
+      {SUBSCRIPTION_BY_PROVIDER[entry.id] ? <SignInSubRows projectId={projectId} entry={entry} canWrite={canWrite} /> : null}
       <div className="border-border border-t py-3">
         <AccountSecretResourcesPanel
           accountId={pooled.accountId}
@@ -670,6 +718,7 @@ function ExpandedBody({
           canWrite
         />
       </div>
+      </>
     );
   } else if (SUBSCRIPTION_BY_PROVIDER[entry.id]) {
     content = (
@@ -713,6 +762,8 @@ export interface ProviderAccordionProps {
   projectId: string;
   canWrite?: boolean;
   enabled?: boolean;
+  /** The row that starts expanded — the composer's "Connect ChatGPT" lands on OpenAI. */
+  defaultExpandedId?: string | null;
   className?: string;
 }
 
@@ -720,6 +771,7 @@ export function ProviderAccordion({
   projectId,
   canWrite = false,
   enabled = true,
+  defaultExpandedId = null,
   className,
 }: ProviderAccordionProps) {
   const t = useTranslations('providerSheet');
@@ -740,7 +792,7 @@ export function ProviderAccordion({
   const [search, setSearch] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [visibleCount, setVisibleCount] = useState(PROVIDER_PAGE_SIZE);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(defaultExpandedId);
   const [addingId, setAddingId] = useState<string | null>(null);
 
   const connectedIds = useMemo(
@@ -818,7 +870,7 @@ export function ProviderAccordion({
         size="sm"
         title={tPooled('loadError')}
         action={
-          <Button size="sm" variant="secondary" disabled={pooled.isFetching} onClick={pooled.refetch}>
+          <Button variant="secondary" disabled={pooled.isFetching} onClick={pooled.refetch}>
             {common('retry')}
           </Button>
         }
@@ -833,8 +885,9 @@ export function ProviderAccordion({
     const singleKey =
       entry.envVars.length === 1 &&
       !SUBSCRIPTION_BY_PROVIDER[entry.id] &&
-      !(pooled.pooledSecretsEnabled && supportsPooledProviderKey(entry));
-    const keyConnected = connectedIds.has(entry.id);
+      !supportsPooledProviderKey(entry);
+    // A key saved through the form lands in the named store ("Workspace key").
+    const keyConnected = connectedIds.has(entry.id) || pooled.pooledProviderIds.has(entry.id);
 
     if (addingId === row.id && singleKey && canWrite) {
       return (
@@ -902,7 +955,7 @@ export function ProviderAccordion({
   const searchButton = (
     <Button
       type="button"
-      size="icon-xs"
+      size="icon"
       variant="ghost"
       aria-label={t('searchProviders')}
       aria-pressed={searchOpen}
@@ -945,11 +998,7 @@ export function ProviderAccordion({
         </div>
       ) : null}
 
-      {pooled.pooledSecretsEnabled || !canWrite ? (
-        <p className="text-muted-foreground px-1 pb-2 text-xs text-pretty">
-          {pooled.pooledSecretsEnabled ? tPooled('sharedDescription') : t('readOnly')}
-        </p>
-      ) : null}
+      <PooledProvidersNote projectId={projectId} className="text-muted-foreground px-1 pb-2 text-xs text-pretty" />
 
       {empty ? (
         <EmptyState size="sm" title={t('noMatch', { query: search.trim() })} />
@@ -977,7 +1026,6 @@ export function ProviderAccordion({
         <div className="flex items-center gap-2 px-1 pt-1" data-provider-load-more="">
           <Button
             variant="ghost"
-            size="sm"
             onClick={() => setVisibleCount((shown) => shown + PROVIDER_PAGE_SIZE)}
           >
             {t('showMore')}

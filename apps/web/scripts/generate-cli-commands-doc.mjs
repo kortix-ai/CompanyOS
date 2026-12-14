@@ -15,12 +15,7 @@ import { cell, code, onByDefault, repositoryRoot, runRegionGenerator } from './d
 const SCRIPT = 'apps/web/scripts/generate-cli-commands-doc.mjs';
 
 /** In the table, never in the docs. */
-const UNDOCUMENTED = {
-  // Attaches the OpenCode TUI; a pi session has no `session.attach` and the command exits 1.
-  connect: 'OpenCode only',
-  // Served only where KORTIX_CHROME_ENABLED is on (dev) until the Chrome Web Store listing is public.
-  chrome: 'not launched',
-};
+const UNDOCUMENTED = {};
 
 /** The usage cell, where the table's arguments name more than the docs describe. */
 const USAGE = {};
@@ -33,16 +28,20 @@ const COMMANDS = {
   logout: ['Sign out of the active host. Same as `kortix hosts logout`.', '[Hosts](#hosts)'],
   whoami: ['The host, the signed-in user and the active account.', '[Check who you are](#check-who-you-are)'],
   token: ['The token context: project, session, agent and grants.', '[Check who you are](#check-who-you-are)'],
+  ops: ['Find any Kortix API operation by words, read its parameters with `describe <id>`, and run it as `kortix <id>`.', '[REST API](#rest-api)'],
   'self-host': ['Set up, start, update and stop your own Kortix instance from Docker images.', '[Self-hosting](/docs/developers#self-hosting)'],
-  accounts: ['List and switch accounts.', '[Teams](/docs/guide#teams)'],
   members: ['Invite and remove people, and change their roles.', '[Teams](/docs/guide#teams)'],
   groups: ['Groups of people that share a role.', '[Teams](/docs/guide#teams)'],
-  tokens: ['Personal access keys, service accounts and connected apps.', '[Security](/docs/guide#security)'],
+  keys: ['API keys of the workspace: create a key that acts as you, an agent or a bot, list and revoke them.', '[Get an API key](/docs/developers#get-an-api-key)'],
+  tokens: ['Older key commands: personal keys, service accounts and connected apps.', '[Security](/docs/guide#security)'],
   billing: ['The plan, credits, transactions, and costs per project and per session.', '[Billing](/docs/guide#billing)'],
   init: ['Create a project directory from the starter, with its `kortix.yaml`.', '[The everyday loop](#the-everyday-loop)'],
-  projects: [
-    'List, create, clone, link, use, rename and delete projects. Also feature flags (`features`) and project CLI tokens (`cli-tokens`).',
-    '[Which project a command uses](#which-project-a-command-uses)',
+  plan: ['Read this repository without changing it: stack, `.env` key names and classes, integrations, Kortix state.', '[Set up an existing repository](/docs/developers#plan-one-go-onboard)'],
+  onboard: ['Make `kortix.yaml` real in one go: validate, ship, secrets, webhooks, Slack, connectors, images, then the doctor.', '[Set up an existing repository](/docs/developers#plan-one-go-onboard)'],
+  templates: ['List, show and add a hand-approved set of agents and triggers to this repository.', '[Templates](/docs/developers#templates)'],
+  workspaces: [
+    'Create, list, switch, link, open, rename, configure and delete workspaces. Also feature flags (`features`) and workspace CLI tokens (`cli-tokens`). `kortix projects` is the older name.',
+    '[Which workspace a command uses](#which-workspace-a-command-uses)',
   ],
   sessions: ['Start, talk to, follow, stop and delete sessions.', '[Session commands](#session-commands)'],
   chat: ["Talk to a session's agent: a line chat, or one prompt with `-p`. Same as `kortix sessions chat`.", '[Session commands](#session-commands)'],
@@ -51,23 +50,31 @@ const COMMANDS = {
   validate: ['Check `kortix.yaml` and the sandbox template Dockerfiles. One line per issue: `<file>:<line>:<col>  <severity>  <path>  <message>`.', '[Check and validate](#check-and-validate)'],
   doctor: ['Check the login and the project, then start a throwaway session and wait for an agent reply.', '[Check and validate](#check-and-validate)'],
   schema: ['Print the `kortix.yaml` JSON Schema.', '[Check and validate](#check-and-validate)'],
+  config: [
+    'The config (`kortix.yaml` and the files it names) as local files: `pull`, edit, `push`. On a config volume, `push` saves one version; in git, it pushes your session branch and opens a change request. Also `status`, `log`, `diff` and `restore`.',
+    '[Config versions](#config-versions)',
+  ],
   agents: ['The default agent, model pins, scope and the full agent config.', '[Agents](/docs/guide#agents)'],
   tools: ['List the tools sessions get; `eject` copies a Kortix tool into the project so you can change it.', '[Agents](/docs/guide#agents)'],
   models: ['The models the project offers, and its default model.', '[Models](/docs/guide#models)'],
   gateway: ['LLM gateway routing, budgets, keys, usage, logs and tests.', '[Models](/docs/guide#models)'],
-  connectors: ['Add, connect, call and govern connectors. `moves` and `move` move Pipedream and Composio connectors to Kortix.', '[Connectors](/docs/guide#connectors)'],
+  connectors: ['Add, connect, call and govern connectors. `moves` and `move` move Composio connectors to Kortix.', '[Connectors](/docs/guide#connectors)'],
   secrets: ['Project secrets, their exposure and who can use them.', '[Security](/docs/guide#security)'],
   providers: ['Connect model providers with an API key or OAuth.', '[Models](/docs/guide#models)'],
   env: ['Pull secret names into a `.env` file, or push a `.env` file as secrets.', '[Security](/docs/guide#security)'],
   channels: ['Slack and Microsoft Teams connections, and the agent each channel runs.', '[Channels](/docs/guide#channels)'],
   sandboxes: ['Sandbox templates, their builds and their health.', '[Computers](/docs/guide#computers)'],
   apps: ['Deploy and manage Apps: sites and servers with stable Kortix URLs.', '[Apps reference](/docs/developers#apps-reference)'],
-  marketplace: ['Search, show, install and uninstall marketplace skills.', '[Skills](/docs/guide#skills)'],
   files: ['Read the committed repository: files, history, branches, commits, diffs and a zip download.', '[Git](/docs/developers#git)'],
   drive: ["The project's Drive: list, read, upload, move and delete files, and share folders.", '[Drive](/docs/guide#drive)'],
+  artifacts: ['Publish, save, share and list docs and pages from Drive, and read their versions.', '[Artifact commands](#artifact-commands)'],
+  search: ["Search the project's Drive by file name and text, with your folder access. Inside a session it covers every folder the session may mount, also the ones past its mounts.", '[Drive](/docs/guide#drive)'],
   cr: ['Change requests: list, show, diff, open, merge, request changes, close and reopen.', '[Git](/docs/developers#git)'],
   review: ['The review inbox: change requests, held connector calls and submitted outputs.', '[Git](/docs/developers#git)'],
   triggers: ['Every trigger, `kortix.yaml` and runtime: `ls` lists both, `add` writes `kortix.yaml` (with `--on`, `--session` or `--runtime` it creates a runtime trigger), `fire`, `enable`, `disable`, `run`, `pause`, `resume` and `rm` take a slug or a runtime id.', '[Triggers](/docs/guide#triggers)'],
+  events: ['The workspace event log, every occurrence in order: `ls`, `show`, `types`, `emit` a custom event, `tail` new events, `claim` and `release` work, and `watch` (emit an event when a command ends or a check passes).', '[Triggers](/docs/guide#triggers)'],
+  chrome: ["Inside a session: drive the person's own Chrome through the Kortix extension (`use`, `release`, `ls`, `status`).", '[Kortix in Chrome](/docs/connect/chrome)'],
+  computer: ["Connect your own computer, so your private sessions open its files at their own paths: `status`, `connect`, `access ask|always|off`, `disconnect`. The Kortix desktop app does the same in one click.", '[Connect your own computer](/docs/guide#connect-your-own-computer)'],
   loops: ['A schedule into one session (a loop: a trigger that wakes the session that created it). `kortix loop "…" --in 24h` adds one. Alias: `reminders`.', '[Triggers](/docs/guide#triggers)'],
   capture: ['Search the Capture timeline of the person you act for. Capture is off until an account admin turns it on.', '[Capture](/docs/capture)'],
   access: ['Grant, list and revoke role assignments for people, groups and agents.', '[Teams](/docs/guide#teams)'],

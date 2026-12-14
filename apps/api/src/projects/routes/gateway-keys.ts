@@ -1,4 +1,5 @@
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
+import { buildDenialError } from '../../iam/denial-message';
 import { createRoute, z } from '@hono/zod-openapi';
 import { auth, errors, json } from '../../openapi';
 import { PROJECT_ACTIONS } from '../../iam/actions';
@@ -11,35 +12,39 @@ import {
 } from '../../llm-gateway/gateway-keys';
 import { publicGatewayBaseUrl } from '../../llm-gateway/public-url';
 import { config } from '../../config';
+import { actorOf } from '../../middleware/actor';
+import { approvedOperationPerson } from '../../iam/approved-operation-person';
+import { assertAuthorized } from '../../iam';
+import { PERSON_APPROVED_OPERATION } from '../../iam/kortix-rules';
+import { withDbTransaction } from '../../shared/db';
+import { workspaceIdParam } from '../../shared/route-params';
 
 export function registerGatewayKeysRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/gateway/keys',
+      path: '/{workspaceId}/gateway/keys',
+      operationId: PERSON_APPROVED_OPERATION.LIST_GATEWAY_KEYS,
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE,
+      'x-kortix-exposure': 'agent',
       tags: ['gateway'],
       summary: 'List project LLM gateway API keys',
       ...auth,
-      request: { params: z.object({ projectId: z.string() }) },
+      request: { params: z.object({ workspaceId: z.string() }) },
       responses: { 200: json(z.any(), 'Gateway API keys'), ...errors(403, 404) },
     }),
-    async (c: any) => {
-      // Same escalation guard as project-credentials: a durable `kgw_` key minted
-      // or revoked by an agent session outlives the session and carries no grant.
-      if (isProjectSessionPrincipal(c)) return c.json({ error: 'Agent-session tokens cannot manage gateway keys' }, 403);
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      if (!(await projectCapabilityAllowed(
-        c,
-        loaded.userId,
-        loaded.row.accountId,
-        projectId,
-        PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE,
-      ))) {
-        return c.json({ error: 'You do not have permission to manage gateway keys' }, 403);
-      }
-      const keys = await listGatewayKeys(projectId);
+      const actor = await actorOf(c, loaded.row.accountId);
+      const keys = await withDbTransaction(async () => {
+        const person = isProjectSessionPrincipal(c)
+          ? (await approvedOperationPerson(actor, projectId, PERSON_APPROVED_OPERATION.LIST_GATEWAY_KEYS)).person
+          : actor;
+        await assertAuthorized(person, PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE, { type: 'project', id: projectId });
+        return listGatewayKeys(projectId);
+      });
       return c.json({
         // Env-correct public host (dev vs prod) so the UI's curl example points at
         // the right gateway instead of a hardcoded one.
@@ -59,12 +64,15 @@ export function registerGatewayKeysRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/gateway/keys',
+      path: '/{workspaceId}/gateway/keys',
+      operationId: 'gateway.keys.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE,
+      'x-kortix-exposure': 'human',
       tags: ['gateway'],
       summary: 'Create a project LLM gateway API key',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         body: {
           content: {
             'application/json': { schema: z.object({ name: z.string().min(1).max(255) }) },
@@ -73,13 +81,13 @@ export function registerGatewayKeysRoutes(): void {
       },
       responses: { 200: json(z.any(), 'Gateway API key created'), ...errors(400, 403, 404) },
     }),
-    async (c: any) => {
+    async (c) => {
       // A connected app's revocable `kortix_oat_` token must not mint a durable one.
       if (c.get('authType') === 'oauth') return c.json({ error: 'Connected apps cannot mint gateway keys.' }, 403);
       // Same escalation guard as project-credentials: a durable `kgw_` key minted
       // or revoked by an agent session outlives the session and carries no grant.
-      if (isProjectSessionPrincipal(c)) return c.json({ error: 'Agent-session tokens cannot manage gateway keys' }, 403);
-      const projectId = c.req.param('projectId');
+      if (isProjectSessionPrincipal(c)) throw buildDenialError(PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE, 'agent_human_only_action');
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       if (!(await projectCapabilityAllowed(
@@ -113,31 +121,31 @@ export function registerGatewayKeysRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'delete',
-      path: '/{projectId}/gateway/keys/{keyId}',
+      path: '/{workspaceId}/gateway/keys/{keyId}',
+      operationId: PERSON_APPROVED_OPERATION.REVOKE_GATEWAY_KEY,
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE,
+      'x-kortix-exposure': 'agent',
       tags: ['gateway'],
       summary: 'Revoke a project LLM gateway API key',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string(), keyId: z.string().uuid() }),
+        params: z.object({ workspaceId: z.string(), keyId: z.string().uuid() }),
       },
       responses: { 200: json(z.any(), 'Gateway API key revoked'), ...errors(403, 404) },
     }),
-    async (c: any) => {
-      if (isProjectSessionPrincipal(c)) return c.json({ error: 'Agent-session tokens cannot manage gateway keys' }, 403);
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const keyId = c.req.param('keyId');
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      if (!(await projectCapabilityAllowed(
-        c,
-        loaded.userId,
-        loaded.row.accountId,
-        projectId,
-        PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE,
-      ))) {
-        return c.json({ error: 'You do not have permission to manage gateway keys' }, 403);
-      }
-      const ok = await revokeGatewayKey(projectId, keyId);
+      const actor = await actorOf(c, loaded.row.accountId);
+      const ok = await withDbTransaction(async () => {
+        const person = isProjectSessionPrincipal(c)
+          ? (await approvedOperationPerson(actor, projectId, PERSON_APPROVED_OPERATION.REVOKE_GATEWAY_KEY)).person
+          : actor;
+        await assertAuthorized(person, PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE, { type: 'project', id: projectId });
+        return revokeGatewayKey(projectId, keyId);
+      });
       return c.json({ ok });
     },
   );

@@ -24,6 +24,17 @@ afterEach(() => {
 });
 
 describe('api-router worker', () => {
+  test('a path that starts with // is copied onto the backend origin, never resolved against it', async () => {
+    let proxiedUrl;
+    globalThis.fetch = async (request) => {
+      proxiedUrl = fetchUrl(request);
+      return new Response('not found', { status: 404 });
+    };
+    await worker.fetch(new Request('https://api.kortix.com//evil.example/x?q=1'), env);
+    expect(new URL(proxiedUrl).host).toBe('api-fargate.kortix.com');
+    expect(new URL(proxiedUrl).pathname).toBe('//evil.example/x');
+  });
+
   test.each(['GET', 'HEAD'])('serves security.txt at the edge for %s without an origin', async (method) => {
     globalThis.fetch = () => { throw new Error('security.txt must not fetch an origin'); };
     const response = await worker.fetch(new Request('https://gateway-dev.kortix.com/.well-known/security.txt', { method }), {});
@@ -56,6 +67,48 @@ describe('api-router worker', () => {
     expect(response.headers.get('Location')).toBe('https://gateway-dev.kortix.com/.well-known/security.txt');
   });
 
+  test('every edge-served response names a referrer policy, including synthetic ones', async () => {
+    // The HTTP→HTTPS redirect never touches an origin, but a browser still
+    // follows it with a Referer: the redirect itself carries the policy.
+    const redirect = await worker.fetch(new Request('http://gateway-dev.kortix.com/.well-known/security.txt'), env);
+    expect(redirect.status).toBe(308);
+    expect(redirect.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
+    expect(redirect.headers.get('Strict-Transport-Security')).toBe('max-age=31536000');
+
+    // A misconfigured backend answers 500 from the edge before any origin.
+    const broken = await worker.fetch(new Request('https://api.kortix.com/v1/health'), {});
+    expect(broken.status).toBe(500);
+    expect(broken.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
+    expect(broken.headers.get('X-Content-Type-Options')).toBe('nosniff');
+  });
+
+  test.each(['GET', 'HEAD', 'POST'])('answers every request to the retired api-yolo host with 410 Gone at the edge, never an origin (%s)', async (method) => {
+    globalThis.fetch = () => { throw new Error('the retired host must not fetch an origin'); };
+    const response = await worker.fetch(new Request('https://api-yolo.kortix.com/api/v1/health', { method }), env);
+    expect(response.status).toBe(410);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(response.headers.get('Strict-Transport-Security')).toBe('max-age=31536000');
+    if (method === 'GET') {
+      const body = await response.json();
+      expect(body.code).toBe('retired_endpoint');
+      expect(body.error.code).toBe('retired_endpoint');
+      expect(body.error.type).toBe('retired_endpoint');
+      expect(typeof body.error.message).toBe('string');
+      expect(body.error.message.length).toBeGreaterThan(0);
+    } else if (method === 'HEAD') {
+      expect(await response.text()).toBe('');
+    }
+  });
+
+  test('the retired api-yolo route rides over the proxied tunnel record as a zone route, never a custom domain', () => {
+    const config = Bun.TOML.parse(readFileSync(new URL('./wrangler.toml', import.meta.url), 'utf8'));
+    // A custom_domain would claim the DNS record itself; the route answers over
+    // it (the staging-api approach) so the zone operator can retire the record
+    // later without touching the worker.
+    const prodRoutes = config.env.prod.routes.filter((route) => route.pattern.startsWith('api-yolo.kortix.com'));
+    expect(prodRoutes).toEqual([{ pattern: 'api-yolo.kortix.com/*', zone_name: 'kortix.com' }]);
+  });
+
   test('deploys the dev router from dev and verifies its commit and SCIM boundary', () => {
     const workflow = Bun.YAML.parse(readFileSync(new URL('../../../../.github/workflows/deploy-api-router-dev.yml', import.meta.url), 'utf8'));
     expect(workflow.on.push.branches).toEqual(['dev']);
@@ -75,7 +128,7 @@ describe('api-router worker', () => {
     expect(commands).toContain('urn:ietf:params:scim:api:messages:2.0:Error');
   });
 
-  test('routes staging to its eu-west-2 stack in config and deployment metadata', () => {
+  test('routes staging to its eu-central-1 stack in config and deployment metadata', () => {
     const wrangler = readFileSync(
       new URL('./wrangler.toml', import.meta.url),
       'utf8',
@@ -91,14 +144,14 @@ describe('api-router worker', () => {
     const stagingVars = wrangler.match(
       /\[env\.staging\.vars\]([\s\S]*?)(?=\n\[env\.|\s*$)/,
     )?.[1];
-    expect(stagingVars).toContain('ACTIVE_BACKEND = "eu-west-2"');
-    expect(stagingVars).toContain('GATEWAY_ACTIVE_BACKEND = "eu-west-2"');
-    expect(stagingVars).toContain('BACKEND_EU_WEST_2 = "https://staging-api-euw2.kortix.com"');
+    expect(stagingVars).toContain('ACTIVE_BACKEND = "eu-central-1"');
+    expect(stagingVars).toContain('GATEWAY_ACTIVE_BACKEND = "eu-central-1"');
+    expect(stagingVars).toContain('BACKEND_EU_CENTRAL_1 = "https://staging-api-euc1.kortix.com"');
     for (const binding of [
-      '{type:"plain_text", name:"ACTIVE_BACKEND", text:"eu-west-2"}',
-      '{type:"plain_text", name:"BACKEND_EU_WEST_2", text:"https://staging-api-euw2.kortix.com"}',
-      '{type:"plain_text", name:"GATEWAY_ACTIVE_BACKEND", text:"eu-west-2"}',
-      '{type:"plain_text", name:"GATEWAY_BACKEND_EU_WEST_2", text:"https://gateway-staging-euw2.kortix.com"}',
+      '{type:"plain_text", name:"ACTIVE_BACKEND", text:"eu-central-1"}',
+      '{type:"plain_text", name:"BACKEND_EU_CENTRAL_1", text:"https://staging-api-euc1.kortix.com"}',
+      '{type:"plain_text", name:"GATEWAY_ACTIVE_BACKEND", text:"eu-central-1"}',
+      '{type:"plain_text", name:"GATEWAY_BACKEND_EU_CENTRAL_1", text:"https://gateway-staging-euc1.kortix.com"}',
     ]) {
       expect(deployWorkflow).toContain(binding);
     }
@@ -108,7 +161,7 @@ describe('api-router worker', () => {
     expect(deployWorkflow).not.toContain('gateway-staging-ecs-fargate');
   });
 
-  test('routes dev only to its us-east-2 stack', () => {
+  test('routes dev to its eu-central-1 stack', () => {
     const wrangler = readFileSync(
       new URL('./wrangler.toml', import.meta.url),
       'utf8',
@@ -117,15 +170,15 @@ describe('api-router worker', () => {
       /\[env\.dev\.vars\]([\s\S]*?)(?=\n\[env\.|\s*$)/,
     )?.[1];
 
-    expect(devVars).toContain('ACTIVE_BACKEND = "us-east-2"');
-    expect(devVars).toContain('GATEWAY_ACTIVE_BACKEND = "us-east-2"');
-    expect(devVars).toContain('BACKEND_US_EAST_2 = "https://dev-api-use2.kortix.com"');
-    expect(devVars).toContain('GATEWAY_BACKEND_US_EAST_2 = "https://gateway-dev-use2.kortix.com"');
+    expect(devVars).toContain('ACTIVE_BACKEND = "eu-central-1"');
+    expect(devVars).toContain('GATEWAY_ACTIVE_BACKEND = "eu-central-1"');
+    expect(devVars).toContain('BACKEND_EU_CENTRAL_1 = "https://dev-api-euc1.kortix.com"');
+    expect(devVars).toContain('GATEWAY_BACKEND_EU_CENTRAL_1 = "https://gateway-dev-euc1.kortix.com"');
     // The us-west-2 origins were destroyed on 2026-10-12.
     expect(devVars).not.toContain('ECS_FARGATE');
   });
 
-  test('keeps production on its eu-west-2 ECS origins only', () => {
+  test('routes production to its eu-central-1 ECS origins', () => {
     const wrangler = readFileSync(
       new URL('./wrangler.toml', import.meta.url),
       'utf8',
@@ -134,8 +187,10 @@ describe('api-router worker', () => {
       /\[env\.prod\.vars\]([\s\S]*?)(?=\n\[env\.|\s*$)/,
     )?.[1];
 
-    expect(productionVars).toContain('ACTIVE_BACKEND = "ecs-fargate"');
-    expect(productionVars).toContain('GATEWAY_ACTIVE_BACKEND = "ecs-fargate"');
+    expect(productionVars).toContain('ACTIVE_BACKEND = "eu-central-1"');
+    expect(productionVars).toContain('GATEWAY_ACTIVE_BACKEND = "eu-central-1"');
+    expect(productionVars).toContain('BACKEND_EU_CENTRAL_1 = "https://api-euc1.kortix.com"');
+    expect(productionVars).toContain('GATEWAY_BACKEND_EU_CENTRAL_1 = "https://gateway-euc1.kortix.com"');
     expect(productionVars).not.toContain('US_EAST_2');
     expect(productionVars).not.toContain('us-west-2');
     expect(productionVars).not.toContain('usw2');
@@ -189,8 +244,8 @@ describe('api-router worker', () => {
     );
 
     expect(ecsDeploy).toContain('refusing live $ENV rollout without --database-migrated');
-    // Three live prod rolls now carry the gate: api, gateway, and the web
-    // service added at deploy-prod.yml:1238.
+    // Three live prod rolls carry the gate: the worker, api, and gateway. The
+    // prod frontend runs on Vercel, not ECS.
     expect(prodWorkflow.match(/--database-migrated/g)?.length).toBe(3);
   });
 
@@ -205,6 +260,25 @@ describe('api-router worker', () => {
     expect(prodTerraform).toMatch(/module "api"[\s\S]*?min_capacity\s*=\s*3/);
   });
 
+  test('the Frankfurt prod root serves with the same 4 GiB tasks and three-task floors', () => {
+    const root = (file) => readFileSync(
+      new URL(`../../../terraform/environments/prod-eu-central-1/${file}`, import.meta.url),
+      'utf8',
+    );
+    const main = root('main.tf');
+    const variables = root('variables.tf');
+    const defaultOf = (name) => Number(
+      variables.match(new RegExp(`variable "${name}"[\\s\\S]*?default\\s*=\\s*(\\d+)`))?.[1],
+    );
+    const api = main.match(/module "api"[\s\S]*?\n}\n/)?.[0];
+    const gateway = main.match(/module "gateway"[\s\S]*?\n}\n/)?.[0];
+    expect(api).toMatch(/task_memory\s*=\s*4096/);
+    expect(api).toMatch(/min_capacity\s*=\s*var\.api_task_count/);
+    expect(gateway).toMatch(/min_capacity\s*=\s*var\.gateway_task_count/);
+    expect(defaultOf('api_task_count')).toBe(3);
+    expect(defaultOf('gateway_task_count')).toBe(3);
+    expect(main).not.toMatch(/use_fargate_spot\s*=\s*true/);
+  });
   test('keeps staging sized for the release gate, on-demand like prod', () => {
     const stagingTerraform = readFileSync(
       new URL('../../../terraform/environments/staging-eu-west-2/main.tf', import.meta.url),
@@ -352,7 +426,6 @@ describe('api-router worker', () => {
     '/v1/webhooks/slack',
     '/v1/billing/webhook/stripe',
     '/v1/billing/webhooks/stripe',
-    '/v1/connectors/webhook/pipedream',
   ])('adds a relay User-Agent only when webhook ingress omits it: %s', async (path) => {
     let proxiedRequest;
     globalThis.fetch = async (request) => {
@@ -572,101 +645,102 @@ describe('api-router worker', () => {
     expect(gatewayResponse.headers.get('X-Backend')).toBeNull();
   });
 
-  test('serves the independent maintenance state without contacting the API origin', async () => {
-    const maintenanceEnv = {
-      ...env,
-      MAINTENANCE_STATE_URL: 'https://kortix.com/api/maintenance',
+  test('routes API and gateway requests to the eu-central-1 (Frankfurt) origins of every environment', async () => {
+    const wrangler = readFileSync(new URL('./wrangler.toml', import.meta.url), 'utf8');
+    const varsOf = (name) => {
+      const block = wrangler.match(
+        new RegExp(`\\[env\\.${name}\\.vars\\]([\\s\\S]*?)(?=\\n\\[env\\.|\\s*$)`),
+      )?.[1] ?? '';
+      return Object.fromEntries(
+        [...block.matchAll(/^([A-Z_0-9]+) = "([^"]*)"$/gm)].map((m) => [m[1], m[2]]),
+      );
     };
+    const cases = [
+      ['prod', 'https://api.kortix.com', 'https://gateway.kortix.com', 'api-euc1', 'gateway-euc1'],
+      ['staging', 'https://staging-api.kortix.com', 'https://gateway-staging.kortix.com', 'staging-api-euc1', 'gateway-staging-euc1'],
+      ['dev', 'https://dev-api.kortix.com', 'https://gateway-dev.kortix.com', 'dev-api-euc1', 'gateway-dev-euc1'],
+    ];
+    for (const [name, apiHost, gatewayHost, apiOrigin, gatewayOrigin] of cases) {
+      const flipped = {
+        ...varsOf(name),
+        ACTIVE_BACKEND: 'eu-central-1',
+        GATEWAY_ACTIVE_BACKEND: 'eu-central-1',
+      };
+      const proxiedUrls = [];
+      globalThis.fetch = async (request) => {
+        proxiedUrls.push(request.url);
+        return new Response('ok', { status: 200 });
+      };
+      await worker.fetch(new Request(`${apiHost}/v1/health`), flipped);
+      await worker.fetch(new Request(`${gatewayHost}/health/live`), flipped);
+      expect(proxiedUrls).toEqual([
+        `https://${apiOrigin}.kortix.com/v1/health`,
+        `https://${gatewayOrigin}.kortix.com/health/live`,
+      ]);
+    }
+  });
+
+  // ── Maintenance write freeze ─────────────────────────────────────────────
+  // The worker refuses writes only when an operator sets
+  // MAINTENANCE_LEVEL_OVERRIDE=blocking on it. Until 2026-11 it also fetched
+  // kortix.com/api/maintenance/edge (Vercel Edge Config) before every write:
+  // ~115,000 Vercel function calls a day, 79 % of the web app's function calls,
+  // for a switch no release or workflow set. The worker now reads no
+  // maintenance state over the network.
+  test('passes the maintenance config read to the API like any other route', async () => {
     const fetchedUrls = [];
     globalThis.fetch = async (request) => {
       fetchedUrls.push(fetchUrl(request));
-      if (
-        fetchUrl(request) === 'https://api-fargate.kortix.com/v1/system/maintenance'
-      ) {
-        return new Response('unavailable', { status: 503 });
-      }
-      return Response.json({
-        level: 'blocking',
-        title: 'Database maintenance',
-        message: 'Writes are paused.',
-        updatedAt: '2026-07-26T15:00:00.000Z',
-      });
+      return Response.json({ level: 'none', title: '' }, { headers: { 'x-request-id': 'req-maint' } });
     };
 
     const response = await worker.fetch(
       new Request('https://api.kortix.com/v1/system/maintenance'),
-      maintenanceEnv,
+      { ...env, MAINTENANCE_STATE_URL: 'https://kortix.com/api/maintenance/edge' },
     );
 
-    expect(fetchedUrls).toEqual([
-      'https://api-fargate.kortix.com/v1/system/maintenance',
-      'https://kortix.com/api/maintenance',
-    ]);
+    expect(fetchedUrls).toEqual(['https://api-fargate.kortix.com/v1/system/maintenance']);
     expect(response.status).toBe(200);
-    expect(response.headers.get('X-Maintenance-Source')).toBe('edge-config');
-    expect(await response.json()).toMatchObject({
-      level: 'blocking',
-      message: 'Writes are paused.',
-    });
+    expect(response.headers.get('x-request-id')).toBe('req-maint');
+    expect(response.headers.get('X-Maintenance-Source')).toBeNull();
+    expect(await response.json()).toMatchObject({ level: 'none' });
   });
 
-  test('serves the database maintenance state before Edge Config', async () => {
-    const maintenanceEnv = {
-      ...env,
-      MAINTENANCE_STATE_URL: 'https://kortix.com/api/maintenance/edge',
-    };
+  test('an API failure on the maintenance config read passes through, with no made-up state', async () => {
+    globalThis.fetch = async () => new Response('unavailable', { status: 503 });
+
+    const response = await worker.fetch(
+      new Request('https://api.kortix.com/v1/system/maintenance'),
+      env,
+    );
+
+    expect(response.status).toBe(503);
+    expect(await response.text()).toBe('unavailable');
+    expect(response.headers.get('X-Maintenance-Source')).toBeNull();
+  });
+
+  test('a write calls only the origin, even with a leftover maintenance state URL', async () => {
     const fetchedUrls = [];
     globalThis.fetch = async (request) => {
       fetchedUrls.push(fetchUrl(request));
-      return Response.json({
-        level: 'none',
-        title: '',
-        message: '',
-        updatedAt: '2026-07-26T15:00:00.000Z',
-      });
+      return Response.json({ created: true }, { status: 201 });
     };
 
-    const response = await worker.fetch(
-      new Request('https://api.kortix.com/v1/system/maintenance'),
-      maintenanceEnv,
+    const apiResponse = await worker.fetch(
+      new Request('https://api.kortix.com/v1/projects', { method: 'POST' }),
+      { ...env, MAINTENANCE_STATE_URL: 'https://kortix.com/api/maintenance/edge' },
+    );
+    const gatewayResponse = await worker.fetch(
+      new Request('https://gateway.kortix.com/v1/chat/completions', { method: 'POST' }),
+      { ...env, MAINTENANCE_STATE_URL: 'https://kortix.com/api/maintenance/edge' },
     );
 
+    expect(apiResponse.status).toBe(201);
+    expect(gatewayResponse.status).toBe(201);
     expect(fetchedUrls).toEqual([
-      'https://api-fargate.kortix.com/v1/system/maintenance',
+      'https://api-fargate.kortix.com/v1/projects',
+      'https://gateway-fargate.kortix.com/v1/chat/completions',
     ]);
-    expect(response.headers.get('X-Maintenance-Source')).toBe('database');
-    expect(await response.json()).toMatchObject({ level: 'none' });
-  });
-
-  test('returns none (not automatic blocking) when database is unavailable and Edge Config is none', async () => {
-    const maintenanceEnv = {
-      ...env,
-      MAINTENANCE_STATE_URL: 'https://kortix.com/api/maintenance/edge',
-    };
-    globalThis.fetch = async (request) => {
-      if (
-        fetchUrl(request) === 'https://api-fargate.kortix.com/v1/system/maintenance'
-      ) {
-        return new Response('unavailable', { status: 503 });
-      }
-      return Response.json({
-        level: 'none',
-        title: '',
-        message: '',
-        updatedAt: '2026-07-26T15:00:00.000Z',
-      });
-    };
-
-    const response = await worker.fetch(
-      new Request('https://api.kortix.com/v1/system/maintenance'),
-      maintenanceEnv,
-    );
-
-    // Prefer the Edge Config state (none) over automatic blocking, so a
-    // transient API blip doesn't trigger a full lockdown.
-    expect(response.status).toBe(200);
-    expect(response.headers.get('X-Maintenance-Source')).toBe('edge-config');
-    expect(await response.json()).toMatchObject({ level: 'none' });
   });
 
   test('allows the authenticated maintenance update route through the blocking gate', async () => {
@@ -694,20 +768,16 @@ describe('api-router worker', () => {
     ]);
   });
 
-  test('blocks API and gateway writes while blocking maintenance is active', async () => {
+  test('blocks API and gateway writes while the blocking override is set, without any fetch', async () => {
     const maintenanceEnv = {
       ...env,
-      MAINTENANCE_STATE_URL: 'https://kortix.com/api/maintenance',
+      MAINTENANCE_LEVEL_OVERRIDE: 'blocking',
+      MAINTENANCE_MESSAGE_OVERRIDE: 'Final database synchronization is running.',
     };
-    const fetchedUrls = [];
-    globalThis.fetch = async (request) => {
-      fetchedUrls.push(fetchUrl(request));
-      return Response.json({
-        level: 'blocking',
-        title: 'Database maintenance',
-        message: 'Writes are paused.',
-        updatedAt: '2026-07-26T15:00:00.000Z',
-      });
+    let fetched = false;
+    globalThis.fetch = async () => {
+      fetched = true;
+      return new Response('unexpected');
     };
 
     const apiResponse = await worker.fetch(
@@ -718,82 +788,38 @@ describe('api-router worker', () => {
       maintenanceEnv,
     );
     const gatewayResponse = await worker.fetch(
-      new Request('https://gateway.kortix.com/v1/chat/completions', {
-        method: 'POST',
-      }),
-      maintenanceEnv,
-    );
-
-    expect(fetchedUrls).toEqual([
-      'https://kortix.com/api/maintenance',
-      'https://kortix.com/api/maintenance',
-    ]);
-    expect(apiResponse.status).toBe(503);
-    expect(apiResponse.headers.get('X-Maintenance-Mode')).toBe('blocking');
-    expect(apiResponse.headers.get('Access-Control-Allow-Origin')).toBe(
-      'https://kortix.com',
-    );
-    expect(gatewayResponse.status).toBe(503);
-    expect(await gatewayResponse.json()).toMatchObject({
-      error: { code: 'MAINTENANCE_MODE' },
-      message: 'Writes are paused.',
-    });
-  });
-
-  test('uses the blocking override without contacting the independent state endpoint', async () => {
-    const maintenanceEnv = {
-      ...env,
-      MAINTENANCE_STATE_URL: 'https://kortix.com/api/maintenance',
-      MAINTENANCE_LEVEL_OVERRIDE: 'blocking',
-      MAINTENANCE_MESSAGE_OVERRIDE:
-        'Final database synchronization is running.',
-    };
-    let fetched = false;
-    globalThis.fetch = async () => {
-      fetched = true;
-      return new Response('unexpected');
-    };
-
-    const response = await worker.fetch(
-      new Request('https://api.kortix.com/v1/projects', { method: 'POST' }),
+      new Request('https://gateway.kortix.com/v1/chat/completions', { method: 'POST' }),
       maintenanceEnv,
     );
 
     expect(fetched).toBe(false);
-    expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({
+    expect(apiResponse.status).toBe(503);
+    expect(apiResponse.headers.get('X-Maintenance-Mode')).toBe('blocking');
+    expect(apiResponse.headers.get('Access-Control-Allow-Origin')).toBe('https://kortix.com');
+    expect(await apiResponse.json()).toMatchObject({
       message: 'Final database synchronization is running.',
       maintenance: { level: 'blocking' },
     });
+    expect(gatewayResponse.status).toBe(503);
+    expect(await gatewayResponse.json()).toMatchObject({
+      error: { code: 'MAINTENANCE_MODE' },
+      message: 'Final database synchronization is running.',
+    });
   });
 
-  test('keeps read-only API requests available during blocking maintenance', async () => {
-    const maintenanceEnv = {
-      ...env,
-      MAINTENANCE_STATE_URL: 'https://kortix.com/api/maintenance',
-    };
+  test('keeps read-only API requests available while the blocking override is set', async () => {
     const fetchedUrls = [];
     globalThis.fetch = async (request) => {
       fetchedUrls.push(fetchUrl(request));
-      if (fetchUrl(request) === maintenanceEnv.MAINTENANCE_STATE_URL) {
-        return Response.json({
-          level: 'blocking',
-          title: 'Database maintenance',
-          message: 'Writes are paused.',
-          updatedAt: '2026-07-26T15:00:00.000Z',
-        });
-      }
       return Response.json({ accounts: [] });
     };
 
     const response = await worker.fetch(
       new Request('https://api.kortix.com/v1/accounts'),
-      maintenanceEnv,
+      { ...env, MAINTENANCE_LEVEL_OVERRIDE: 'blocking' },
     );
 
     expect(response.status).toBe(200);
-    // Blocking maintenance only ever refuses writes, so a read never waits on
-    // the maintenance state: it goes straight to the origin.
     expect(fetchedUrls).toEqual(['https://api-fargate.kortix.com/v1/accounts']);
   });
 
@@ -895,34 +921,6 @@ describe('api-router worker', () => {
     await worker.fetch(preflight('/v1/accounts'), env);
 
     expect(calls).toHaveLength(2);
-  });
-
-  test('fails open when the independent maintenance state is unavailable', async () => {
-    const maintenanceEnv = {
-      ...env,
-      MAINTENANCE_STATE_URL: 'https://kortix.com/api/maintenance',
-    };
-    const fetchedUrls = [];
-    globalThis.fetch = async (request) => {
-      fetchedUrls.push(fetchUrl(request));
-      if (fetchUrl(request) === maintenanceEnv.MAINTENANCE_STATE_URL) {
-        return new Response('unavailable', { status: 503 });
-      }
-      return Response.json({ created: true }, { status: 201 });
-    };
-
-    const response = await worker.fetch(
-      new Request('https://api.kortix.com/v1/projects', { method: 'POST' }),
-      maintenanceEnv,
-    );
-
-    // A transient Edge Config / state URL failure should not trigger a
-    // full maintenance lockdown. The request passes through to the origin.
-    expect(response.status).toBe(201);
-    expect(fetchedUrls).toEqual([
-      'https://kortix.com/api/maintenance',
-      'https://api-fargate.kortix.com/v1/projects',
-    ]);
   });
 
   // ── Origin errors pass through verbatim ───────────────────────────────────

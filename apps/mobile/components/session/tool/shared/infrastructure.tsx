@@ -23,8 +23,7 @@
  *   ToolRunningContext / ToolOutcomeContext / StalePendingContext /
  *   TurnLiveContext / ToolDurationContext / ToolOpenContext / useToolOpen
  *                               here — ported
- *   ToolActivateContext / BoundActivateContext
- *                               here — ported (no mobile provider yet)
+ *   BoundActivateContext       here — ported (no mobile provider yet)
  *   ToolNavigationContext / useToolNavigation / useProxyUrl /
  *   useServicePreview / ServicePreviewActions / InlineServicePreview
  *                               `./navigation` — adapted: `useToolNavigation()`
@@ -34,11 +33,11 @@
  *                               (`SandboxPreviewSheet`), not the Browser tab
  *                               (no iframe on mobile)
  *   ToolOutputFallback / JsonFailureOutputCard / RawOutputBlock / ToolEmptyState /
- *   StatusIcon / DiffStat / DiffChanges
+ *   StatusIcon / DiffStat
  *                               here — ported
- *   ToolCodeCard / ToolCode / ToolMarkdownCard / MD_FLUSH_CLASSES
- *                               `./code-card` — ported (Shiki); `MD_FLUSH_CLASSES`
- *                               is '' — use `ToolMarkdown` for markdown bodies
+ *   ToolCodeCard / ToolCode / ToolMarkdownCard
+ *                               `./code-card` — ported (Shiki)
+ *                               Use `ToolMarkdown` for markdown bodies
  *   InlineDiffView              `./inline-diff-view` — ported (frameless, wrap in
  *                               `ToolResultCard` as web does)
  *   StructuredOutput            `./structured-output` — ported
@@ -85,7 +84,7 @@ import type { ToolCallBlock, ToolOutcome } from '@kortix/sdk';
 import { RunningLoader, TextShimmer, ToolMotionContext } from '@/components/kortix/text-shimmer';
 import { DisclosureContent } from '@/components/session/chain-of-thought';
 import { Text } from '@/components/ui/text';
-import { CheckIcon, MagnifyingGlassIcon, WarningCircleIcon, WarningIcon } from '@/lib/icons';
+import { MagnifyingGlassIcon, WarningCircleIcon, WarningIcon } from '@/lib/icons';
 import { useDisclosureState } from '@/lib/session/disclosure-store';
 import {
   cleanErrorMessage,
@@ -106,65 +105,46 @@ import { ToolDetailContext, ToolIconSlot, useToolRowVariant, type ToolIcon } fro
 // ─── Re-exports (web import parity) ──────────────────────────────────────────
 
 export {
-  cleanErrorMessage,
-  firstMeaningfulLine,
-  formatJsonFailureOutput,
-  getAgentCardLabel,
   isErrorOutput,
   isLocalSandboxFilePath,
   looksLikeError,
-  parseJsonFailure,
-  parsePartialJSON,
   partError,
   partInput,
   partMetadata,
-  partOutcome,
   partOutput,
   partRawOutput,
   partStatus,
   partStreamingInput,
-  type ParsedJsonFailure,
   type ToolOutcome,
 } from '@/lib/session/tool-part-accessors';
 export {
-  TOOL_INDENT,
   ToolCaret,
-  ToolCardFrame,
   ToolCopyButton,
   ToolDetailContext,
   ToolIconSlot,
-  ToolRowVariantContext,
   ToolScroll,
   useToolCardFrame,
   useToolCardPad,
   useToolIndent,
   useToolRowVariant,
-  type ToolDetailLevel,
-  type ToolIcon,
 } from './surface';
 export {
   InlineServicePreview,
   ServicePreviewActions,
   ServicePreviewRow,
-  ToolFilePreviewHost,
-  ToolNavigationContext,
-  useProxyUrl,
   useServicePreview,
-  useToolFilePreviewStore,
   useToolNavigation,
   type ServicePreviewState,
 } from './navigation';
 export {
   HighlightedCode,
-  MD_FLUSH_CLASSES,
   MarkdownFrontmatterCard,
   ToolCode,
   ToolCodeCard,
   ToolMarkdown,
   ToolMarkdownCard,
-  ToolOutputCard,
 } from './code-card';
-export { DiffView, InlineDiffView } from './inline-diff-view';
+export { InlineDiffView } from './inline-diff-view';
 export { StructuredOutput } from './structured-output';
 export { DiagnosticsDisplay, getToolDiagnostics } from './diagnostics';
 export { ToolResultCard } from './result-card';
@@ -189,15 +169,15 @@ export const ImageGenRunsContext = createContext<ReadonlyMap<string, ToolCallBlo
 export { RunningLoader, ToolMotionContext };
 export const ToolDurationContext = createContext<number | undefined>(undefined);
 /** Whether the row a trigger belongs to is expanded. */
-export const ToolOpenContext = createContext(false);
-/** Opens a tool call (by `callID`) in a detail surface. Mobile has none yet. */
-export const ToolActivateContext = createContext<((callID: string) => void) | null>(null);
-/** `ToolActivateContext` bound to one call: a row press activates instead of expanding. */
+const ToolOpenContext = createContext(false);
+/** A row press activates instead of expanding. */
 export const BoundActivateContext = createContext<(() => void) | null>(null);
 
 /** The call is in flight AND its turn is live: the only time a loading state may animate. */
 export function useToolLive(): boolean {
-  return useContext(ToolRunningContext) && useContext(ToolMotionContext);
+  const running = useContext(ToolRunningContext);
+  const motion = useContext(ToolMotionContext);
+  return running && motion;
 }
 
 export function useToolOpen(): boolean {
@@ -206,7 +186,7 @@ export function useToolOpen(): boolean {
 
 // ─── Trigger ─────────────────────────────────────────────────────────────────
 
-export interface TriggerTitle {
+interface TriggerTitle {
   title: string;
   subtitle?: string;
   args?: string[];
@@ -235,16 +215,6 @@ export function DiffStat({ additions, deletions }: { additions?: number; deletio
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: TURN_SPACE.gap1_5, flexShrink: 0 }}>
       {additions ? <Text style={[base, { color: palette.success }]}>+{additions}</Text> : null}
       {deletions ? <Text style={[base, { color: palette.destructive }]}>{`−${deletions}`}</Text> : null}
-    </View>
-  );
-}
-
-/** Web `DiffChanges`: a `DiffStat` pushed to the row's right edge. */
-export function DiffChanges({ additions, deletions }: { additions: number; deletions: number }) {
-  if (additions === 0 && deletions === 0) return null;
-  return (
-    <View style={{ marginLeft: 'auto' }}>
-      <DiffStat additions={additions} deletions={deletions} />
     </View>
   );
 }
@@ -481,7 +451,7 @@ function BasicToolRow({ icon, trigger, running, outcome, triggerAction, onSubtit
 
   if (press || (activates && activate)) {
     return (
-      <Pressable accessibilityRole="button" onPress={press ? (locked ? undefined : press) : activate} style={rowStyle}>
+      <Pressable accessibilityRole="button" onPress={press ? (locked ? undefined : press) : (activate ?? undefined)} style={rowStyle}>
         {header}
       </Pressable>
     );
@@ -508,23 +478,6 @@ function BasicToolRow({ icon, trigger, running, outcome, triggerAction, onSubtit
       ) : null}
     </ToolOpenContext.Provider>
   );
-}
-
-// ─── Status icon ─────────────────────────────────────────────────────────────
-
-export function StatusIcon({ status }: { status: string }) {
-  const palette = useTurnPalette();
-  switch (status) {
-    case 'completed':
-      return <CheckIcon size={TURN_SPACE.statusIcon} color={palette.success} />;
-    case 'error':
-      return <WarningCircleIcon size={TURN_SPACE.statusIcon} color={palette.mutedForeground} />;
-    case 'running':
-    case 'pending':
-      return <RunningLoader size={TURN_SPACE.statusIcon} />;
-    default:
-      return null;
-  }
 }
 
 // ─── Empty state ─────────────────────────────────────────────────────────────
@@ -560,7 +513,7 @@ export function ToolEmptyState({ message }: { message: string }) {
  * `text-muted-foreground/80` (all `leading-relaxed`), and the HTTP status in
  * mono `text-muted-foreground/60`.
  */
-export function JsonFailureOutputCard({ failure }: { failure: ParsedJsonFailure; toolName?: string }) {
+function JsonFailureOutputCard({ failure }: { failure: ParsedJsonFailure; toolName?: string }) {
   const palette = useTurnPalette();
   const summary = cleanErrorMessage(failure.errorSummary);
   const detail = failure.nestedMessage ? cleanErrorMessage(failure.nestedMessage) : undefined;

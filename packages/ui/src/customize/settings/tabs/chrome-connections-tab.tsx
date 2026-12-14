@@ -5,6 +5,7 @@ import { useChromeConnections, useDeleteChromeConnection, useUpdateChromeConnect
 import { PencilSimpleIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 
+import { Alert, AlertActions, AlertDescription } from '../../../primitives/alert';
 import { Button } from '../../../primitives/button';
 import { ConfirmDialog } from '../../../primitives/confirm-dialog';
 import { InlineMeta } from '../../../primitives/inline-meta';
@@ -66,7 +67,6 @@ export function ChromeConnectionsTab() {
         action={
           list.length > 0 ? (
             <Button
-              size="sm"
               variant="secondary"
               className="gap-1.5"
               onClick={() => setConnectOpen(true)}
@@ -80,14 +80,14 @@ export function ChromeConnectionsTab() {
 
       {connections.isPending ? (
         <div className="space-y-2">
-          <Skeleton className="h-24 rounded-md" />
+          <Skeleton className="h-24 rounded-lg" />
         </div>
       ) : connections.isError ? (
         <ErrorState
           size="sm"
           title={t('loadFailed')}
           action={
-            <Button variant="outline" size="sm" onClick={() => connections.refetch()}>
+            <Button variant="outline" onClick={() => connections.refetch()}>
               {t('retry')}
             </Button>
           }
@@ -119,27 +119,32 @@ export function ChromeConnectionsTab() {
   );
 }
 
-/** No browser yet: the steps stand inline, the one action is in the header. */
+/**
+ * No browser yet. In a browser that runs the extension the steps stand inline
+ * and the one action is in the header. In any other browser (or the desktop
+ * app) the page says so first, with the link to carry over.
+ */
 function ChromeEmptyTab() {
+  const t = useTranslations('chrome');
   const state = useChromeConnect();
+  const unsupported = state.environment === 'unsupported';
   return (
     <div className="mx-auto w-full max-w-2xl space-y-5">
-      <SettingsTabHeader
-        tab="chrome"
-        action={
-          state.environment === 'unsupported' ? (
-            <ChromeCopyLink />
-          ) : (
-            <ChromeInstallActions state={state} showGuide={false} />
-          )
-        }
-      />
-      <div className="space-y-4">
-        <ChromeMock className="mx-auto max-w-md" />
-        <div className="bg-popover flex flex-col gap-5 rounded-md border px-4 py-5">
+      <SettingsTabHeader tab="chrome" action={unsupported ? undefined : <ChromeInstallActions state={state} />} />
+      {unsupported ? (
+        <Alert>
+          <AlertDescription>{t('unsupported')}</AlertDescription>
+          <AlertActions>
+            <ChromeCopyLink variant="outline" />
+          </AlertActions>
+        </Alert>
+      ) : null}
+      <ChromeMock />
+      {unsupported ? null : (
+        <div className="bg-popover flex flex-col gap-5 rounded-lg border px-4 py-5">
           <ChromeConnectSteps state={state} showActions={false} />
         </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -200,7 +205,7 @@ function ChromeRow({ chrome, displayName }: { chrome: ChromeConnection; displayN
                   type="button"
                   aria-label={t('rename', { name: displayName })}
                   title={displayName}
-                  className="focus-visible:ring-ring/50 -mx-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 text-left outline-none focus-visible:ring-3"
+                  className="focus-visible:ring-ring/50 -mx-1 flex min-w-0 items-center gap-1.5 rounded-md px-1 text-left outline-none focus-visible:ring-3"
                   onClick={() => setDraft(chrome.name)}
                 >
                   <span className="truncate text-sm font-medium">{displayName}</span>
@@ -231,10 +236,17 @@ function ChromeRow({ chrome, displayName }: { chrome: ChromeConnection; displayN
               {sessions > 0 ? t('usedBy', { count: sessions }) : ''}
             </InlineMeta>
           </div>
-          <Button variant="ghost" size="sm" onClick={() => setConfirmOpen(true)}>
+          <Button variant="ghost" onClick={() => setConfirmOpen(true)}>
             {t('disconnect')}
           </Button>
         </div>
+        {chrome.updateRequired ? (
+          <div className="px-4 pb-3">
+            <Alert variant="warning">
+              <AlertDescription>{t('updateRequired')}</AlertDescription>
+            </Alert>
+          </div>
+        ) : null}
 
         <SettingsRow label={t('access.label')} description={t('access.description')}>
           <Select
@@ -242,7 +254,7 @@ function ChromeRow({ chrome, displayName }: { chrome: ChromeConnection; displayN
             disabled={update.isPending}
             onValueChange={(value) => save({ accessMode: value as ChromeAccessMode })}
           >
-            <SelectTrigger size="sm" className="w-44" aria-label={t('access.label')}>
+            <SelectTrigger className="w-44" aria-label={t('access.label')}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -260,7 +272,7 @@ function ChromeRow({ chrome, displayName }: { chrome: ChromeConnection; displayN
             disabled={update.isPending}
             onValueChange={(value) => save({ tabScope: value as ChromeTabScope })}
           >
-            <SelectTrigger size="sm" className="w-44" aria-label={t('scope.label')}>
+            <SelectTrigger className="w-44" aria-label={t('scope.label')}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

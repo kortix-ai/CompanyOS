@@ -18,7 +18,7 @@ import {
   skillInputDir,
 } from '@kortix/sdk';
 import type { ToolProps } from '../shared/types';
-import { useFilePreviewStore } from '../../../internal/stores/file-preview-store';
+import { useFilePreview } from '../../../internal/stores/file-preview-store';
 import { skillDocumentBody } from '@kortix/shared/tool-output';
 import { FileDashedIcon } from '@phosphor-icons/react';
 import { useTranslations } from '../../../i18n';
@@ -49,7 +49,7 @@ export function SkillTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
 
   const documentContent = useMemo(() => skillDocumentBody(skillContent), [skillContent]);
 
-  const openPreview = useFilePreviewStore((s) => s.openPreview);
+  const { openPreview } = useFilePreview();
   const docPath = useMemo(
     () => skillDocumentPath(output, skillDir, skillName),
     [output, skillDir, skillName],
@@ -89,9 +89,9 @@ export function SkillTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
               {skillFiles.map((file) => (
                 <div
                   key={file}
-                  className="text-muted-foreground/80 flex items-center gap-1.5 font-mono text-xs"
+                  className="text-muted-foreground flex items-center gap-1.5 font-mono text-xs"
                 >
-                  <FileDashedIcon className="text-muted-foreground/40 size-3 shrink-0" />
+                  <FileDashedIcon className="text-muted-foreground size-3 shrink-0" />
                   <span className="truncate">{file}</span>
                 </div>
               ))}

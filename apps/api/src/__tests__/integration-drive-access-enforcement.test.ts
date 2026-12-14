@@ -10,8 +10,12 @@
  *     session no longer may use, whatever its sandbox recorded.
  *   - A block upload commits only while every path its plan writes is still
  *     writable; a commit cannot name a path the plan did not write.
+ *   - A block upload plan reaches storage with only the keys the route knows:
+ *     a sandbox cannot name who a write is for, or why (`on_behalf_of`, `message`).
  *   - A resumed sandbox whose guest still holds a mount Platinum no longer
  *     tracks gets its folders anyway: the stale mount is cleared, not kept.
+ *   - With `path_access` on, a folder shared with a person counts for them,
+ *     and their own session's box never reaches it (decision AD12).
  *
  * Storage and the provider are faked at the volumes module (the only module
  * that talks to them); routes, authorization, grants and the DB are real.
@@ -21,8 +25,10 @@ import {
   accountMembers,
   accounts,
   driveMountRevocations,
+  projectMembers,
   projectSessions,
   projects,
+  roleAssignments,
   serviceAccounts,
   sessionSandboxes,
 } from '@kortix/db';
@@ -34,6 +40,8 @@ import { insertIntoView } from './helpers/compat-views';
 
 let detachFails = false;
 const calls: string[] = [];
+/** The plan each block upload plan call forwarded to storage. */
+const plans: unknown[] = [];
 /** Paths the guest still has mounted though Platinum tracks no mount there. */
 const staleGuest = new Set<string>();
 
@@ -62,7 +70,10 @@ mock.module('../drives/volumes', () => ({
   readVolumeFile: async () => new Response(null, { status: 416, headers: { 'content-range': 'bytes */10' } }),
   listVolumeFilesPage: async () => ({ entries: [], next_cursor: null }),
   statVolumeFile: async (_v: string, path: string) => ({ path, type: 'file', size: 1, mtime: 1 }),
-  planVolumeUpload: async () => ({ upload_id: 'up-1', missing: ['a'.repeat(64)] }),
+  planVolumeUpload: async (_v: unknown, plan: unknown) => {
+    plans.push(plan);
+    return { upload_id: 'up-1', missing: ['a'.repeat(64)] };
+  },
   putVolumeUploadBlock: async () => {
     calls.push('block');
   },
@@ -77,7 +88,7 @@ mock.module('../drives/volumes', () => ({
 const { app } = await import('../index');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { ensureProjectDrive, setFolderGrant, listFolderGrants, reconcileSessionDrives } = await import('../drives/service');
-const { retryPendingRevocations } = await import('../workers/drive-worker');
+const { retryPendingRevocations } = await import('../worker/jobs/drive');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 
 const ACCOUNT = crypto.randomUUID();
@@ -85,6 +96,8 @@ const PROJECT = crypto.randomUUID();
 const OWNER = crypto.randomUUID();
 const RESEARCHER = crypto.randomUUID();
 const NATIVE = crypto.randomUUID(); // a running box with native mounts
+// Drive sync serves only a box off Platinum, the volume provider. Platinum is the
+// only provider now, so SYNCED and FENCED model stored rows on a removed one (`daytona`).
 const SYNCED = crypto.randomUUID(); // a box off the volume provider, synced over the API
 const FENCED = crypto.randomUUID(); // a synced box whose revocation is still pending
 const RESUMED = crypto.randomUUID(); // a box resumed from memory with its old mounts still in the guest
@@ -93,6 +106,14 @@ let ownerToken = '';
 const sessionTokens: Record<string, string> = {};
 let driveId = '';
 let researchGrant = '';
+/** A second shared Drive added to the researcher agent (write): it stays granted when /Research is revoked. */
+const AGENT_DRIVE = '/Sales';
+/** Files follows the project's own Volumes flag; shared Drives (folders granted to an agent) need `shared_drives`. */
+const metadataWith = (flags: { volumes?: boolean; shared_drives?: boolean }) => ({
+  experimental: { volumes: true, shared_drives: true, ...flags },
+});
+const setFlags = (flags: { volumes?: boolean; shared_drives?: boolean }) =>
+  db.update(projects).set({ metadata: metadataWith(flags) }).where(eq(projects.projectId, PROJECT));
 
 const mount = (subdir: string, readOnly = false) => ({
   driveId,
@@ -159,8 +180,7 @@ beforeAll(async () => {
     accountId: ACCOUNT,
     name: 'drive-enforcement',
     repoUrl: 'https://example.test/drive-enforcement.git',
-    // Files follows the project's own Volumes flag.
-    metadata: { experimental: { volumes: true } },
+    metadata: metadataWith({}),
   });
   await insertIntoView(db, accountMembers, { userId: OWNER, accountId: ACCOUNT, accountRole: 'owner' });
   await db.insert(serviceAccounts).values({
@@ -182,10 +202,11 @@ beforeAll(async () => {
     level: 'write',
     grantedBy: OWNER,
   });
+  await setFolderGrant({ drive, path: AGENT_DRIVE, principal: { type: 'agent', id: RESEARCHER }, level: 'write', grantedBy: OWNER });
   ownerToken = (await createAccountToken({ accountId: ACCOUNT, userId: OWNER, name: 'drive-enforcement-owner' })).secretKey;
-  await box(NATIVE, { provider: 'platinum', externalId: 'box-native', mounts: [mount('/Research'), mount('/Company')] });
-  await box(SYNCED, { provider: 'daytona', externalId: 'box-synced', mounts: [mount('/Research'), mount('/Company')] });
-  await box(FENCED, { provider: 'daytona', externalId: 'box-fenced', mounts: [mount('/Research'), mount('/Company')] });
+  await box(NATIVE, { provider: 'platinum', externalId: 'box-native', mounts: [mount('/Research'), mount(AGENT_DRIVE)] });
+  await box(SYNCED, { provider: 'daytona', externalId: 'box-synced', mounts: [mount('/Research'), mount(AGENT_DRIVE)] });
+  await box(FENCED, { provider: 'daytona', externalId: 'box-fenced', mounts: [mount('/Research'), mount(AGENT_DRIVE)] });
   await box(RESUMED, { provider: 'platinum', externalId: 'box-resumed', mounts: [] });
 });
 
@@ -204,11 +225,11 @@ describe('a block upload is authorized by the paths its plan writes', () => {
     });
     expect(plan.status).toBe(200);
 
-    // The folder turns read-only for this box; /Company stays writable.
+    // The folder turns read-only for this box; the agent's Drive stays writable.
     await db
       .update(sessionSandboxes)
       .set({
-        metadata: sql`${sessionSandboxes.metadata} || ${JSON.stringify({ driveMounts: [mount('/Research', true), mount('/Company')] })}::jsonb`,
+        metadata: sql`${sessionSandboxes.metadata} || ${JSON.stringify({ driveMounts: [mount('/Research', true), mount(AGENT_DRIVE)] })}::jsonb`,
       })
       .where(eq(sessionSandboxes.sandboxId, SYNCED));
     calls.length = 0;
@@ -217,9 +238,64 @@ describe('a block upload is authorized by the paths its plan writes', () => {
     expect(block.status).toBe(403);
     const commit = await asBox(SYNCED, '/files/upload/up-1/commit', { method: 'POST' });
     expect(commit.status).toBe(403);
-    const elsewhere = await asBox(SYNCED, `/files/upload/up-1/commit?path=${encodeURIComponent('/Company/big.bin')}`, { method: 'POST' });
+    const elsewhere = await asBox(SYNCED, `/files/upload/up-1/commit?path=${encodeURIComponent(`${AGENT_DRIVE}/big.bin`)}`, { method: 'POST' });
     expect(elsewhere.status).not.toBe(200);
     expect(calls).toEqual([]);
+  });
+});
+
+describe('a block upload plan reaches storage with only the keys the route knows', () => {
+  const post = (body: unknown) =>
+    asBox(SYNCED, '/files/upload', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const block = 'b'.repeat(64);
+
+  test('the plan the daemon builds is forwarded unchanged, with overwrite set by the server', async () => {
+    plans.length = 0;
+    const res = await post({ files: [{ path: `${AGENT_DRIVE}/plain.bin`, size: 3, blocks: [block] }] });
+    expect(res.status).toBe(200);
+    expect(plans).toEqual([{ files: [{ path: `${AGENT_DRIVE}/plain.bin`, size: 3, blocks: [block] }], overwrite: true }]);
+  });
+
+  test('on_behalf_of, message, and any other key the sandbox adds are dropped, at the top level and in each file', async () => {
+    plans.length = 0;
+    const res = await post({
+      files: [{ path: `${AGENT_DRIVE}/forged.bin`, size: 3, blocks: [block], message: 'per file', invented_file_key: 1, mode: 0o777, mtime: 1 }],
+      on_behalf_of: { kind: 'user', id: 'someone-else', label: 'Someone Else' },
+      message: 'a forged commit message',
+      invented_key: true,
+      overwrite: false,
+      dirs: [],
+    });
+    expect(res.status).toBe(200);
+    expect(plans).toEqual([{ files: [{ path: `${AGENT_DRIVE}/forged.bin`, size: 3, blocks: [block] }], overwrite: true }]);
+  });
+
+  test('the refusals the route made before still answer the same', async () => {
+    const synced = (mounts: unknown[]) =>
+      db
+        .update(sessionSandboxes)
+        .set({ metadata: sql`${sessionSandboxes.metadata} || ${JSON.stringify({ driveMounts: mounts })}::jsonb` })
+        .where(eq(sessionSandboxes.sandboxId, SYNCED));
+    plans.length = 0;
+    // /Research is read-only for this box in this test, whatever ran before; /Elsewhere is in no mount.
+    await synced([mount('/Research', true), mount(AGENT_DRIVE)]);
+    try {
+      expect((await post({ files: [] })).status).toBe(400);
+      expect((await post({ files: [{ path: `${AGENT_DRIVE}/a.bin`, size: 3, blocks: [block] }], dirs: [`${AGENT_DRIVE}/d`] })).status).toBe(400);
+      expect((await post({ files: [{ path: '/Research/a.bin', size: 3, blocks: [block] }] })).status).toBe(403);
+      expect((await post({ files: [{ path: '/Elsewhere/a.bin', size: 3, blocks: [block] }] })).status).toBe(404);
+      expect((await post({ files: [{ path: `${AGENT_DRIVE}/a.bin`, blocks: [] }] })).status).toBe(400);
+      // A `blocks` that is not an array of strings, or a `dirs` that is not an empty array, never reaches storage.
+      for (const blocks of [[{ message: 'm' }], [block, 7], 'abc', { 0: block }, undefined]) {
+        expect((await post({ files: [{ path: `${AGENT_DRIVE}/a.bin`, size: 3, blocks }] })).status).toBe(400);
+      }
+      for (const dirs of [{ 0: `${AGENT_DRIVE}/d` }, '', null, 'x']) {
+        expect((await post({ files: [{ path: `${AGENT_DRIVE}/a.bin`, size: 3, blocks: [block] }], dirs })).status).toBe(400);
+      }
+      expect(plans).toEqual([]);
+    } finally {
+      await synced([mount('/Research'), mount(AGENT_DRIVE)]);
+    }
   });
 });
 
@@ -240,7 +316,7 @@ describe('a revocation whose detach fails', () => {
     await db.update(driveMountRevocations).set({ notBefore: new Date(0) });
     await retryPendingRevocations();
     expect(await pending(NATIVE)).toBe(false);
-    expect(await recordedMounts(NATIVE)).toEqual([['/Company', false]]);
+    expect(await recordedMounts(NATIVE)).toEqual([[AGENT_DRIVE, false]]);
   });
 
   test('while pending, the sync routes refuse the folder the session lost', async () => {
@@ -248,7 +324,7 @@ describe('a revocation whose detach fails', () => {
     // landed), but no grant reaches the folder any more.
     await db
       .update(sessionSandboxes)
-      .set({ metadata: sql`${sessionSandboxes.metadata} || ${JSON.stringify({ driveMounts: [mount('/Research'), mount('/Company')] })}::jsonb` })
+      .set({ metadata: sql`${sessionSandboxes.metadata} || ${JSON.stringify({ driveMounts: [mount('/Research'), mount(AGENT_DRIVE)] })}::jsonb` })
       .where(eq(sessionSandboxes.sandboxId, FENCED));
     const research = encodeURIComponent('/Research');
     // Not pending: the record is what the box was given, and is honored as such.
@@ -258,12 +334,27 @@ describe('a revocation whose detach fails', () => {
     expect(
       (await asBox(FENCED, `/files/content?path=${encodeURIComponent('/Research/a.md')}`, { method: 'PUT', body: 'x' })).status,
     ).toBe(404);
-    expect((await asBox(FENCED, `/files?path=${encodeURIComponent('/Company')}`)).status).toBe(200);
+    expect((await asBox(FENCED, `/files?path=${encodeURIComponent(AGENT_DRIVE)}`)).status).toBe(200);
     const answer = await app.request(`/v1/projects/${PROJECT}/sessions/${FENCED}/drive-sync/mounts`, {
       headers: { Authorization: `Bearer ${sessionTokens[FENCED]}` },
     });
     const mounts = (await answer.json()) as { mounts: Array<{ subdir?: string }> };
-    expect(mounts.mounts.map((m) => m.subdir)).toEqual(['/Company']);
+    expect(mounts.mounts.map((m) => m.subdir)).toEqual([AGENT_DRIVE]);
+
+    // shared_drives off: the agent's grant on the Drive no longer reaches the session either.
+    await setFlags({ shared_drives: false });
+    try {
+      expect((await asBox(FENCED, `/files?path=${encodeURIComponent(AGENT_DRIVE)}`)).status).toBe(404);
+      expect(
+        (await asBox(FENCED, `/files/content?path=${encodeURIComponent(`${AGENT_DRIVE}/a.md`)}`, { method: 'PUT', body: 'x' })).status,
+      ).toBe(404);
+      const off = await app.request(`/v1/projects/${PROJECT}/sessions/${FENCED}/drive-sync/mounts`, {
+        headers: { Authorization: `Bearer ${sessionTokens[FENCED]}` },
+      });
+      expect(((await off.json()) as { mounts: Array<{ subdir?: string }> }).mounts.map((m) => m.subdir)).not.toContain(AGENT_DRIVE);
+    } finally {
+      await setFlags({});
+    }
   });
 });
 
@@ -295,14 +386,15 @@ describe('a resumed sandbox whose guest kept mounts Platinum ended', () => {
   test('reconcile clears the stale mounts and attaches the folders, and records them', async () => {
     staleGuest.clear();
     staleGuest.add('/drives/me');
-    staleGuest.add('/drives/company');
+    staleGuest.add('/drives/sales');
     calls.length = 0;
     await reconcileSessionDrives(RESUMED);
     const attached = calls.filter((c) => c.startsWith('attach ')).map((c) => c.slice('attach '.length));
     expect(attached.length).toBeGreaterThan(0);
-    expect(attached.some((p) => p === '/drives/me' || p === '/drives/company')).toBe(true);
+    // A trigger session of the researcher agent (the /Research grant was revoked above): the Drive still added to it.
+    expect(attached).toEqual(['/drives/sales']);
     for (const p of attached) {
-      if (p === '/drives/me' || p === '/drives/company') expect(calls.indexOf(`unmount ${p}`)).toBeLessThan(calls.indexOf(`attach ${p}`));
+      if (p === '/drives/me' || p === '/drives/sales') expect(calls.indexOf(`unmount ${p}`)).toBeLessThan(calls.indexOf(`attach ${p}`));
     }
     expect((await recordedMounts(RESUMED)).length).toBe(attached.length);
     expect(await pending(RESUMED)).toBe(false);
@@ -319,37 +411,72 @@ describe('drive download ranges', () => {
   });
 });
 
-describe('Volumes turned off for the project', () => {
-  test('hides Files and refuses writes, but a file a session already wrote still reads', async () => {
-    const setVolumes = (on: boolean) =>
-      db.update(projects).set({ metadata: { experimental: { volumes: on } } }).where(eq(projects.projectId, PROJECT));
-    // A read by drive id answers the same with Volumes on and off. (Storage is
-    // not configured in this suite, so that answer is its own 503.)
+describe('Drive no longer depends on the old Volumes flag', () => {
+  test('a project whose metadata still says volumes: false lists, reads and writes its Drive', async () => {
+    const setVolumes = (on: boolean) => setFlags({ volumes: on });
+    // Storage is not configured in this suite, so a folder read answers its own
+    // 503; what matters is that the answer does not change with the old flag.
     const readFolder = async () => {
       const res = await asOwner(`/v1/drives/${driveId}/files?path=${encodeURIComponent('/Company')}`);
       return { status: res.status, code: ((await res.json()) as { code?: string }).code };
     };
     const readWithVolumesOn = await readFolder();
-    expect(readWithVolumesOn.code).not.toBe('feature_disabled');
     await setVolumes(false);
     try {
       const files = await asOwner(`/v1/drives?projectId=${PROJECT}`);
-      expect(files.status).toBe(403);
-      expect(((await files.json()) as { code: string }).code).toBe('feature_disabled');
-
-      const write = await asOwner(`/v1/drives/${driveId}/files/content?path=${encodeURIComponent('/Company/new.txt')}`, {
-        method: 'PUT',
-        body: 'x',
-      });
-      expect(write.status).toBe(403);
-      expect(((await write.json()) as { code: string; message: string })).toMatchObject({
-        code: 'feature_disabled',
-        message: 'Files is not enabled for this project. Turn on Volumes in Settings → Feature flags.',
-      });
-
+      expect(files.status).toBe(200);
       expect(await readFolder()).toEqual(readWithVolumesOn);
+      expect(readWithVolumesOn.code).not.toBe('feature_disabled');
     } finally {
       await setVolumes(true);
+    }
+  });
+});
+
+// Drive-style Access Plan A2.6 and AD12: with `path_access` on, a folder
+// shared with a person counts for them in Files; their own session's box
+// never reaches it, through its mounts or through the sync routes.
+describe('path_access on: a folder shared with a person counts for them; their session never reaches it', () => {
+  const MEMBER = crypto.randomUUID();
+  const MEMBER_BOX = crypto.randomUUID();
+  const SHARED = '/Shared with a person';
+  const pathAccess = (on: boolean) =>
+    db
+      .update(projects)
+      .set({ metadata: { experimental: { volumes: true, shared_drives: true, config_volume: true, path_access: on } } })
+      .where(eq(projects.projectId, PROJECT));
+
+  test("the person lists and reads the share; their own session's box gets 404 on it and does not mount it", async () => {
+    await insertIntoView(db, accountMembers, { userId: MEMBER, accountId: ACCOUNT, accountRole: 'member', isSuperAdmin: false });
+    await insertIntoView(db, projectMembers, { accountId: ACCOUNT, projectId: PROJECT, userId: MEMBER, projectRole: 'member' });
+    const drive = await ensureProjectDrive(ACCOUNT, PROJECT);
+    const grantId = await setFolderGrant({ drive, path: SHARED, principal: { type: 'user', id: MEMBER }, level: 'write', grantedBy: OWNER });
+    const memberToken = (await createAccountToken({ accountId: ACCOUNT, userId: MEMBER, name: 'drive-enforcement-member' })).secretKey;
+    // The member's own private session of the researcher agent, on a box synced over the API.
+    await db.insert(projectSessions).values({ sessionId: MEMBER_BOX, accountId: ACCOUNT, projectId: PROJECT, branchName: MEMBER_BOX, createdBy: MEMBER, visibility: 'private', origin: 'user', agentName: 'researcher' });
+    await db.insert(sessionSandboxes).values({ sandboxId: MEMBER_BOX, sessionId: MEMBER_BOX, accountId: ACCOUNT, projectId: PROJECT, provider: 'daytona', externalId: 'box-member', status: 'active', config: {}, metadata: { driveMounts: [], driveSync: true } });
+    sessionTokens[MEMBER_BOX] = (await createAccountToken({ accountId: ACCOUNT, userId: MEMBER, projectId: PROJECT, sessionId: MEMBER_BOX, name: 'drive-enforcement-member-box' })).secretKey;
+    clearAuthorizeCaches();
+    const asMember = (path: string) => app.request(path, { headers: { Authorization: `Bearer ${memberToken}` } });
+    const readPath = `/v1/drives/${driveId}/files/content?path=${encodeURIComponent(`${SHARED}/a.md`)}`;
+    const shared = async () => ((await (await asMember(`/v1/drives?projectId=${PROJECT}`)).json()) as { drives: Array<{ sharedWithMe?: Array<{ path: string; access: string }> }> }).drives[0]!.sharedWithMe ?? [];
+    const boxMounts = async () =>
+      ((await (await app.request(`/v1/projects/${PROJECT}/sessions/${MEMBER_BOX}/drive-sync/mounts`, { headers: { Authorization: `Bearer ${sessionTokens[MEMBER_BOX]}` } })).json()) as { mounts: Array<{ subdir?: string }> }).mounts.map((m) => m.subdir);
+    try {
+      await pathAccess(true);
+      expect(await shared()).toContainEqual({ path: SHARED, access: 'write' });
+      // 416 is the storage fake's answer to every read: the folder rules let the read through (a refusal is 404).
+      expect((await asMember(readPath)).status).toBe(416);
+      expect((await asBox(MEMBER_BOX, `/files?path=${encodeURIComponent(SHARED)}`)).status).toBe(404);
+      expect(await boxMounts()).not.toContain(SHARED);
+
+      // Off: the share counts for nobody, as before.
+      await pathAccess(false);
+      expect(await shared()).not.toContainEqual(expect.objectContaining({ path: SHARED }));
+      expect((await asMember(readPath)).status).toBe(404);
+    } finally {
+      await setFlags({});
+      await db.delete(roleAssignments).where(eq(roleAssignments.assignmentId, grantId));
     }
   });
 });

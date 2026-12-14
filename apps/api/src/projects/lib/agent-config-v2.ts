@@ -15,12 +15,15 @@
  */
 import {
   defaultAgentFile,
+  EVERY_GRANT,
+  isEveryGrant,
+  normalizePermissionConfig,
   resolveGrantSet,
-  resolveProjectRepository,
   SLUG_RE,
   type ManifestIssue,
 } from '@kortix/manifest-schema';
 import { addedManifestErrors, type ParsedManifest } from '../triggers';
+import { listAdmits } from '../../secrets/strategy';
 
 /** One raw `agents.<name>` block, as kortix.yaml holds it. */
 export type AgentBlock = Record<string, unknown>;
@@ -74,7 +77,7 @@ function normalizeGovernanceAliases(block: Record<string, unknown>): NormalizeRe
   return normalizeKortixPermissionAliases(connectors.block);
 }
 
-/** One grant-set write: `all` writes the keyword, `[]` writes deny-by-default
+/** One grant-set write: `all` writes `"*"` (`writeEveryGrant`), `[]` writes deny-by-default
  *  by omitting the key (v2 is deny-by-default), a list writes verbatim. */
 function writeGrantSet(
   block: Record<string, unknown>,
@@ -82,10 +85,22 @@ function writeGrantSet(
   value: readonly string[] | 'all' | undefined,
 ): void {
   if (value === undefined) return;
-  if (value === 'all') block[key] = 'all';
+  if (value === 'all') writeEveryGrant(block, key);
   else if (value.length === 0) delete block[key];
   else block[key] = value;
 }
+
+/**
+ * Write "every name" on `block[key]`: `"*"`, the canonical spelling. A value
+ * that already means every name (`all`, `["*"]`) is kept, so a save never
+ * rewrites a line that says the same thing.
+ */
+function writeEveryGrant(block: Record<string, unknown>, key: string, current: unknown = block[key]): void {
+  block[key] = isEveryGrant(current) ? current : EVERY_GRANT;
+}
+
+/** The grant keys the editor's wire spells `all` for "every name" (`GrantSetV2`). The file spells it `"*"`. */
+const EVERY_GRANT_WIRE_KEYS: readonly string[] = ['tools', 'skills', 'commands', 'extensions', 'connectors', 'secrets', 'apps', 'kortix_permissions', 'kortix_cli'];
 
 function normalizeConnectorList(value: unknown, field: string): string[] | string {
   if (!Array.isArray(value)) return `${field} must be a list of connector slugs`;
@@ -166,31 +181,6 @@ function normalizeKortixPermissionAliases(
   return { ok: true, block };
 }
 
-/**
- * The agent's behavior draft from a PUT body that may name it `behavior` or,
- * before W4, `opencode`.
- *
- * GET answers both names with one value, so a round-trip client sends both
- * back and edits ONE: an older client edits `opencode`, a newer one
- * `behavior`. When they differ, the draft is the one that differs from what
- * GET served (`stored`). Two different edits are refused, never guessed.
- */
-export function resolveBehaviorDraft<T extends Record<string, unknown>>(
-  names: { behavior?: T; opencode?: T },
-  stored: Record<string, unknown>,
-): { ok: true; draft: T | undefined } | { ok: false; error: string } {
-  const { behavior, opencode } = names;
-  if (behavior === undefined || opencode === undefined || isDeepStrictEqual(behavior, opencode)) {
-    return { ok: true, draft: behavior ?? opencode };
-  }
-  if (isDeepStrictEqual(behavior, stored)) return { ok: true, draft: opencode };
-  if (isDeepStrictEqual(opencode, stored)) return { ok: true, draft: behavior };
-  return {
-    ok: false,
-    error: 'behavior and opencode differ; send the agent behavior once, as behavior (opencode is its deprecated name)',
-  };
-}
-
 function pruneRequiredConnectors(block: Record<string, unknown>): void {
   const required = block.connectors_required;
   if (!Array.isArray(required)) return;
@@ -237,29 +227,16 @@ export function readAgentBlockV2(manifest: ParsedManifest, agentName: string): R
 }
 
 /**
- * The wire block carries `repository_access`; kortix.yaml stores
- * `workspace: { project_repository }`. Reading maps every form to the wire key;
- * writing maps it back to the YAML form. Both always carry the value: an
- * omitted one is the default (`false`), so every editor save pins it. A legacy
- * `workspace: read` with no explicit choice is written back unchanged.
+ * `repository_access` and every `workspace` shape are obsolete: the old shapes by the
+ * `agent-workspace` deprecation, the `{ sandbox, repos, setup }` map by `environments` (repos
+ * and setup moved to the agent's environment). A read gets the rewritten block; a write from
+ * an older client that still sends them drops them.
  */
 function normalizeRepositoryAccess(
   block: Record<string, unknown>,
-  reading = false,
+  _reading = false,
 ): NormalizeRequiredConnectorsResult {
-  // The wire key: the YAML has only `workspace` (`resolveProjectRepository`).
-  const access = block.repository_access;
-  if (access !== undefined && typeof access !== 'boolean') return { ok: false, error: 'repository_access must be a boolean.' };
-  const repository = resolveProjectRepository(block);
-  if (!repository.ok) return { ok: false, error: `${repository.path} ${repository.message}` };
-  if (access !== undefined && block.workspace !== undefined && access !== repository.value) {
-    return { ok: false, error: 'repository_access conflicts with workspace.' };
-  }
-  if (repository.legacyRead && access === undefined && !reading) return { ok: true, block: { ...block } };
-  const value = access ?? repository.value;
   const { repository_access: _access, workspace: _workspace, ...next } = block;
-  if (reading) next.repository_access = value;
-  else next.workspace = { project_repository: value };
   return { ok: true, block: next };
 }
 
@@ -421,14 +398,51 @@ export function dropEmptyPolicySets(block: Record<string, unknown>): void {
   if (Object.keys(map).length === 0) delete block.policy_sets;
 }
 
-/** Grant membership. Case-insensitive, mirroring `listAdmits`
- *  (../../secrets/strategy.ts) and `grantAdmits` (./serializers.ts) — a
- *  hand-written `secrets:` list in kortix.yaml may use any case, and all three
- *  answers must agree or the UI and the delivery gate disagree about whether a
- *  secret is granted. */
-function listAdmits(list: readonly string[], identifier: string): boolean {
-  const target = identifier.toUpperCase();
-  return list.some((entry) => entry.toUpperCase() === target);
+/** The agent grant lists one item can be added to (`POST /agents/:agentName/grants`). */
+export type AgentGrantKind = 'apps' | 'connectors' | 'secrets' | 'kortix_permissions' | 'skills' | 'commands' | 'extensions' | 'tools';
+
+/**
+ * Add ONE item to ONE of a declared agent's grant lists: the write behind an
+ * approved access request (./grant-requests.ts) and the one-item grant route.
+ * Only ever widens: a list that is already `all` or already holds the item is
+ * left as it is (`alreadyGranted`, nothing to commit). Every other field of the
+ * block is kept verbatim, and the result goes through the same validation as
+ * every agent edit (an ungrantable `kortix_permissions` action is refused).
+ */
+export function widenAgentGrantV2(
+  manifest: ParsedManifest,
+  agentName: string,
+  kind: AgentGrantKind,
+  item: string,
+): (ApplyAgentBlockResult & { notFound?: boolean; alreadyGranted?: boolean }) {
+  const rawAgents = manifest.raw.agents;
+  const existing =
+    rawAgents && typeof rawAgents === 'object' && !Array.isArray(rawAgents)
+      ? (rawAgents as Record<string, unknown>)[agentName]
+      : undefined;
+  const entry = agentBlockOf(agentName, existing);
+  if (!entry.ok) return entry;
+  if (!entry.block) {
+    return { ok: false, notFound: true, error: `No agent "${agentName}" declared in ${manifest.path || 'kortix.yaml'}` };
+  }
+  const normalized = normalizeRequiredConnectorAliases(entry.block);
+  if (!normalized.ok) return normalized;
+  const block: Record<string, unknown> = normalized.block;
+  // `kortix_cli` is the deprecated alias of `kortix_permissions`: widen the canonical key.
+  if (kind === 'kortix_permissions' && block.kortix_permissions === undefined && block.kortix_cli !== undefined) {
+    block.kortix_permissions = block.kortix_cli;
+    delete block.kortix_cli;
+  }
+  const current = block[kind];
+  // An omitted `tools` list is every tool (compile-agent-config.ts): writing one name would narrow it.
+  if (kind === 'tools' && current === undefined) return { ok: true, raw: manifest.raw, alreadyGranted: true };
+  if (current === 'all' || current === '*' || (Array.isArray(current) && current.includes('*'))) {
+    return { ok: true, raw: manifest.raw, alreadyGranted: true };
+  }
+  const list = Array.isArray(current) ? (current as unknown[]).filter((v): v is string => typeof v === 'string') : [];
+  if (list.includes(item)) return { ok: true, raw: manifest.raw, alreadyGranted: true };
+  block[kind] = [...list, item];
+  return applyAgentMapBlock(manifest, agentName, block);
 }
 
 type GrantSecretToAgentResult =
@@ -489,9 +503,8 @@ export function grantSecretToAgentV2(
 
   const current = merged.secrets;
   if (Array.isArray(current)) {
-    const declared = current.filter((entry): entry is string => typeof entry === 'string');
     // No commit, so nothing is adopted either.
-    if (listAdmits(declared, identifier)) {
+    if (listAdmits(current, identifier)) {
       return { ok: true, raw: manifest.raw, alreadyGranted: true, adoptedGovernance: false };
     }
     // Append to the author's entries verbatim. A non-string entry is left in
@@ -522,8 +535,9 @@ export function grantSecretToAgentV2(
 // `block.behavior` (behavior + `prompt`), mapped onto that block and, at most,
 // the agent's prompt file. No `.md` frontmatter is ever written.
 
-/** v3 behavior keys: the editor serves and writes them as `behavior`. */
+/** v3 behavior keys: the editor serves and writes them as `behavior`. `mode` and `hidden` are deprecated: read, never written. */
 const BEHAVIOR_KEYS_V3: readonly string[] = [
+  'primary',
   'description',
   'mode',
   'model',
@@ -541,6 +555,8 @@ const BEHAVIOR_KEYS_V3: readonly string[] = [
 const GOVERNANCE_KEYS_V3: readonly string[] = [
   'enabled',
   'tools',
+  'environment',
+  // Deprecated spellings: owned so a write clears them.
   'sandbox',
   'skills',
   'connectors',
@@ -557,7 +573,6 @@ const GOVERNANCE_KEYS_V3: readonly string[] = [
 /** Grant sets. `none` is the default, so it is written by omitting the key. */
 const GRANT_KEYS_V3: readonly string[] = [
   'skills',
-  'subagents',
   'commands',
   'extensions',
   'connectors',
@@ -566,8 +581,9 @@ const GRANT_KEYS_V3: readonly string[] = [
   'kortix_permissions',
 ];
 
-/** The key order of a written v3 agent block. Keys not listed (`network_egress`) follow. */
+/** The key order of a written v3 agent block. Keys not listed (`space`) follow. */
 const BLOCK_ORDER_V3: readonly string[] = [
+  'title',
   ...BEHAVIOR_KEYS_V3.filter((key) => key !== 'permission'),
   'prompt',
   'prompt_file',
@@ -575,18 +591,18 @@ const BLOCK_ORDER_V3: readonly string[] = [
   'enabled',
   'tools',
   'skills',
-  'subagents',
   'commands',
   'extensions',
   'codemode',
+  'context',
   'connectors',
   'connectors_required',
   'policy_sets',
+  'accounts',
   'secrets',
   'apps',
   'kortix_permissions',
-  'workspace',
-  'sandbox',
+  'environment',
 ];
 
 function orderBlockV3(block: Record<string, unknown>): Record<string, unknown> {
@@ -599,7 +615,7 @@ function orderBlockV3(block: Record<string, unknown>): Record<string, unknown> {
 
 /**
  * The editor's view of a v3 agent block: `governance` is the wire `block`
- * (grants, `file` = the `prompt_file`, `repository_access`), `behavior` the
+ * (grants, `file` = the `prompt_file`), `behavior` the
  * behavior keys plus `prompt` (inline, or `promptText`, the prompt file's text).
  */
 export function agentConfigViewV3(
@@ -609,33 +625,55 @@ export function agentConfigViewV3(
   const behavior: Record<string, unknown> = {};
   const governance: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(block)) {
-    if (BEHAVIOR_KEYS_V3.includes(key) || key === 'prompt') behavior[key] = value;
+    // The wire has one spelling per meaning: `permission` holds only allow/ask/deny, "every name" is `all`.
+    if (key === 'permission') behavior[key] = normalizePermissionConfig(value);
+    else if (BEHAVIOR_KEYS_V3.includes(key) || key === 'prompt') behavior[key] = value;
     else if (key === 'prompt_file') governance.file = value;
-    else governance[key] = value;
+    // Deprecated and inert (`agent-subagents`): never served, dropped on the next save.
+    else if (key === 'subagents') continue;
+    else governance[key] = EVERY_GRANT_WIRE_KEYS.includes(key) && isEveryGrant(value) ? 'all' : value;
   }
   if (block.prompt_file !== undefined && promptText?.trim()) behavior.prompt = promptText;
+  // The deprecated `mode: primary` reads as `primary: true`.
+  if (isPrimaryBlock(block)) behavior.primary = true;
   const repository = normalizeRepositoryAccess(governance, true);
   return { governance: repository.ok ? repository.block : governance, behavior };
 }
 
+/** `primary: true`, or the deprecated `mode: primary`. */
+function isPrimaryBlock(block: Record<string, unknown>): boolean {
+  return block.primary === true || block.mode === 'primary';
+}
+
 export type ApplyAgentConfigV3Result =
-  | { ok: true; raw: Record<string, unknown>; promptWrite: { path: string; content: string } | null }
+  | {
+      ok: true;
+      raw: Record<string, unknown>;
+      promptWrite: { path: string; content: string } | null;
+      /** `inlinePrompt`: the prompt file the agent named before its prompt went inline. The caller removes it unless anything else names it. */
+      promptRemove: string | null;
+    }
   | { ok: false; error: string; issues?: ManifestIssue[] };
 
 /**
  * Write the editor's draft onto a v3 agent block. `governance` replaces the
- * governance keys; a v3-only grant (`subagents`, `commands`, `extensions`,
- * `codemode`) it omits is kept, so an editor that predates them never drops
+ * governance keys; a v3-only grant (`commands`, `extensions`,
+ * `codemode`, `context`) it omits is kept, so an editor that predates them never drops
  * them, and `none` clears one. `behavior`, when sent, replaces the behavior
  * keys and the prompt: the prompt goes to the existing `prompt_file`
  * (`promptWrite`), else stays inline, else a new prompt becomes
  * `agents/<name>.md`. `file` is server-owned: only the current `prompt_file`
  * is accepted. The result is validated like every other manifest write.
+ *
+ * `inlinePrompt` (flag `path_access`: each agent is one file): the prompt is
+ * always written inline as `prompt`, and no prompt file is made. An agent
+ * that named a `prompt_file` loses the key, and the file is `promptRemove`.
  */
 export function applyAgentConfigV3(
   manifest: ParsedManifest,
   agentName: string,
   input: { governance: Record<string, unknown>; behavior?: Record<string, unknown> },
+  opts: { inlinePrompt?: boolean } = {},
 ): ApplyAgentConfigV3Result {
   const agents = agentsMapOf(manifest);
   if (!agents.ok) return agents;
@@ -656,18 +694,32 @@ export function applyAgentConfigV3(
   const next: Record<string, unknown> = { ...current };
   for (const key of GOVERNANCE_KEYS_V3) delete next[key];
   for (const [key, value] of Object.entries(governance)) {
-    if (value !== undefined) next[key] = value;
+    if (value === undefined) continue;
+    // The wire's `all` is written `"*"`, unless the file already says every name another way.
+    if (EVERY_GRANT_WIRE_KEYS.includes(key) && isEveryGrant(value)) writeEveryGrant(next, key, current[key]);
+    else next[key] = value;
   }
 
   let promptWrite: { path: string; content: string } | null = null;
+  let promptRemove: string | null = null;
   if (input.behavior !== undefined) {
     const { prompt, ...behavior } = input.behavior;
     for (const key of BEHAVIOR_KEYS_V3) delete next[key];
     for (const [key, value] of Object.entries(behavior)) {
-      if (value !== undefined) next[key] = value;
+      if (value === undefined) continue;
+      // The view served `permission: all` as `allow`: an unchanged rule keeps the file's spelling.
+      if (key === 'permission' && isDeepStrictEqual(normalizePermissionConfig(current.permission), normalizePermissionConfig(value))) next[key] = current.permission;
+      else next[key] = value;
     }
     const text = typeof prompt === 'string' ? prompt : '';
-    if (currentFile) {
+    if (opts.inlinePrompt) {
+      if (text.trim()) next.prompt = text;
+      else delete next.prompt;
+      if (currentFile) {
+        delete next.prompt_file;
+        promptRemove = currentFile;
+      }
+    } else if (currentFile) {
       promptWrite = { path: currentFile, content: text };
     } else if (current.prompt !== undefined || !text.trim()) {
       if (text.trim()) next.prompt = text;
@@ -678,13 +730,24 @@ export function applyAgentConfigV3(
       promptWrite = { path, content: text };
     }
   }
+  // `primary: true` is the one visibility switch. A write drops the deprecated `mode`,
+  // `hidden` and `subagents`; a body without `primary` maps an old client's `mode`, else keeps the agent's.
+  const sent = input.behavior ?? {};
+  const primary = typeof sent.primary === 'boolean' ? sent.primary : typeof sent.mode === 'string' ? sent.mode === 'primary' : isPrimaryBlock(current);
+  delete next.mode;
+  delete next.hidden;
+  delete next.subagents;
+  delete next.primary;
+  if (primary) next.primary = true;
   for (const key of GRANT_KEYS_V3) {
     if (next[key] === 'none') delete next[key];
   }
+  // `record` is the default context: written by omitting the key, so an omitted one is never read as a choice.
+  if (next.context === 'record') delete next.context;
 
   const applied = applyAgentMapBlock(manifest, agentName, orderBlockV3(next));
   if (!applied.ok) return applied;
   const written = applied.raw.agents as Record<string, Record<string, unknown>>;
   written[agentName] = orderBlockV3(written[agentName]!);
-  return { ok: true, raw: applied.raw, promptWrite };
+  return { ok: true, raw: applied.raw, promptWrite, promptRemove };
 }

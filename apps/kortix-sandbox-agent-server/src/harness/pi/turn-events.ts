@@ -9,6 +9,8 @@
  * only — the web client paints eagerly off deltas).
  * Putting both on the bus would render the text twice.
  */
+import { CLAUDE_AGENT_PROVIDER_ID } from '@kortix/api-contract/claude-agent'
+import { CLAUDE_CONNECT_MESSAGE, CLAUDE_RECONNECT_MESSAGE } from './claude/sdk'
 import type { AgentEvent, AgentMessage } from '@earendil-works/pi-agent-core'
 import type { AssistantMessage as PiAssistantMessage, Usage } from '@earendil-works/pi-ai'
 import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow'
@@ -20,6 +22,7 @@ import type {
   RuntimeToolRef,
 } from '@kortix/api-contract/transcript'
 import { turnErrorCode } from '../shared/turn-relay'
+import { isContentFilterStop } from './transient-retry'
 
 export type TurnEventEmission = KortixSessionEvent & {
   /** Fold into the transcript, keep off the bus (the full-text twin of a delta). */
@@ -71,6 +74,18 @@ export function toolOutputText(result: unknown): string {
 }
 
 /** A tool call's arguments as the part's `input` object. */
+/**
+ * A tool part's title: the call's own plain-language `description` when it has one (bash and
+ * monitor take one, `agent` too), else the tool's name. Clients show the title on the card, so
+ * the person reads what a command does instead of the command.
+ */
+export function toolTitle(name: string, args: unknown): string {
+  const description = args && typeof args === 'object' ? (args as { description?: unknown }).description : undefined
+  // The model writes it: one line, no control characters, so a terminal client shows only this title.
+  const title = typeof description === 'string' ? description.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) : ''
+  return title || name
+}
+
 function toolInput(args: unknown): { [key: string]: unknown } {
   return args && typeof args === 'object' && !Array.isArray(args) ? (args as { [key: string]: unknown }) : {}
 }
@@ -104,11 +119,68 @@ function errorStatus(text: string | null): number | undefined {
   return match ? Number(match[1]) : undefined
 }
 
+/**
+ * Gateway codes that a person fixes on the provider's account in Models: a
+ * missing or refused key, an expired login, a provider account with no funds.
+ */
+const PROVIDER_ACCOUNT_CODES = new Set([
+  'provider_not_connected',
+  'provider_key_rejected',
+  'provider_reauth_required',
+  'provider_payment_required',
+])
+/** Gateway codes for a rate limit or a pool at rest: retry later. */
+const RATE_LIMIT_CODES = new Set(['provider_pool_rate_limited', 'model_busy', 'upstream_rate_limited'])
+
+type GatewayEnvelope = { code?: string; provider?: string; model?: string }
+
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value ? value : undefined
+}
+
+/**
+ * The LLM gateway's error envelope in pi's error text. pi-ai writes an OpenAI
+ * SDK error as `"<status>: <error JSON>"`, and the gateway's body carries
+ * `code`, `provider` and the models (`gatewayErrorBody`, `providerClientErrorBody`).
+ */
+export function gatewayEnvelope(detail: string | null): GatewayEnvelope | null {
+  if (!detail) return null
+  const start = detail.indexOf('{')
+  const end = detail.lastIndexOf('}')
+  if (start < 0 || end <= start) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(detail.slice(start, end + 1))
+  } catch {
+    return null
+  }
+  if (!parsed || typeof parsed !== 'object') return null
+  const outer = parsed as Record<string, unknown>
+  const body = outer.error && typeof outer.error === 'object' ? (outer.error as Record<string, unknown>) : outer
+  const code = text(body.code) ?? text(body.type)
+  if (!code) return null
+  return {
+    code,
+    provider: text(body.provider),
+    model: text(body.resolved_model) ?? text(body.requested_model),
+  }
+}
+
+/** The provider a gateway model id names (`anthropic/claude-x` → `anthropic`), or undefined. */
+function providerOfModel(model: string | undefined): string | undefined {
+  const slash = model?.indexOf('/') ?? -1
+  return slash > 0 ? model!.slice(0, slash) : undefined
+}
+
 /** The `error` of a terminal pi assistant message, with its `TurnErrorCode`, or undefined. */
 export function assistantMessageError(
-  message: Pick<PiAssistantMessage, 'stopReason' | 'errorMessage'>,
+  message: Pick<PiAssistantMessage, 'stopReason' | 'errorMessage' | 'rawStopReason'> & { provider?: string; model?: string },
 ): KortixMessageError | undefined {
   const detail = typeof message.errorMessage === 'string' && message.errorMessage.trim() ? message.errorMessage.trim() : null
+  // A Claude subscription login is missing or Anthropic refused it: the person fixes it in Kortix.
+  if (message.stopReason === 'error' && message.provider === CLAUDE_AGENT_PROVIDER_ID && (detail === CLAUDE_CONNECT_MESSAGE || detail === CLAUDE_RECONNECT_MESSAGE)) {
+    return { name: 'ProviderAuthError', data: { providerID: CLAUDE_AGENT_PROVIDER_ID, message: detail }, code: 'auth' }
+  }
   if (message.stopReason === 'aborted') {
     return { name: 'MessageAbortedError', data: { message: detail ?? 'The message was aborted' }, code: 'aborted' }
   }
@@ -119,11 +191,34 @@ export function assistantMessageError(
       code: 'output_length',
     }
   if (message.stopReason !== 'error') return undefined
+  if (isContentFilterStop(message)) {
+    return {
+      name: 'ContentFilterError',
+      data: { message: `The model provider's content filter stopped this reply (${message.rawStopReason}). It is not retried automatically.` },
+      code: 'content_filter',
+    }
+  }
   // pi-ai's own provider patterns; with no context window it reads only the error text.
   if (isContextOverflow(message as PiAssistantMessage)) {
     return { name: 'ContextOverflowError', data: { message: detail ?? 'The conversation is too long for the model' }, code: 'context_length' }
   }
   const statusCode = errorStatus(detail)
+  // A gateway refusal that the person fixes in Models (a key the provider
+  // refused, no key, an expired login, a provider account with no funds) is a
+  // provider error that names its provider: the chat row links to it. The text
+  // stays whole, so a client still reads the envelope from it.
+  const envelope = gatewayEnvelope(detail)
+  if (envelope?.code && PROVIDER_ACCOUNT_CODES.has(envelope.code)) {
+    const providerID = envelope.provider || providerOfModel(envelope.model) || providerOfModel(message.model)
+    if (providerID) return { name: 'ProviderAuthError', data: { providerID, message: detail! }, code: 'auth' }
+  }
+  if (envelope?.code && RATE_LIMIT_CODES.has(envelope.code)) {
+    return {
+      name: 'UnknownError',
+      data: { message: detail!, ...(statusCode ? { statusCode } : {}) },
+      code: 'rate_limit',
+    }
+  }
   return {
     name: 'UnknownError',
     data: { message: detail ?? 'The model request failed', ...(statusCode ? { statusCode } : {}) },
@@ -134,6 +229,8 @@ export function assistantMessageError(
 export class PiTurnEvents {
   private readonly now: () => number
   private currentMessageId = ''
+  /** The id the next assistant message takes, minted when its model request leaves (`reserveMessageId`). */
+  private reservedMessageId: string | null = null
   private currentParentId: string | null = null
   private currentCreatedAt = 0
   private partCount = 0
@@ -166,13 +263,22 @@ export class PiTurnEvents {
     if (!entry && tool && this.currentMessageId) {
       entry = { partId: partId(this.currentMessageId, this.partCount++), name: tool.name, input: tool.args, startedAt: this.now() }
       this.toolIndex.set(toolCallId, entry)
-      this.opts.publish?.(this.toolPart(entry.partId, toolCallId, entry.name, { status: 'running', input: toolInput(entry.input), time: { start: entry.startedAt } }))
+      this.opts.publish?.(this.toolPart(entry.partId, toolCallId, entry.name, { status: 'running', input: toolInput(entry.input), title: toolTitle(entry.name, entry.input), time: { start: entry.startedAt } }))
     }
     return entry ? { messageID: this.currentMessageId, callID: toolCallId } : undefined
   }
 
   get messageId(): string {
     return this.currentMessageId
+  }
+
+  /**
+   * The id of the assistant message the next model request produces, known before the request
+   * leaves so the gateway can log it (`x-kortix-message-id`). The next `message_start` takes it.
+   * A request that never starts a message leaves it for the next one: one id, never two messages.
+   */
+  reserveMessageId(): string {
+    return (this.reservedMessageId ??= this.opts.mintMessageId())
   }
 
   translate(event: AgentEvent): TurnEventEmission[] {
@@ -194,7 +300,8 @@ export class PiTurnEvents {
         this.accum.clear()
         this.partStartedAt.clear()
         this.partCount = 0
-        this.currentMessageId = this.opts.mintMessageId()
+        this.currentMessageId = this.reservedMessageId ?? this.opts.mintMessageId()
+        this.reservedMessageId = null
         this.currentParentId = this.opts.parentMessageId()
         this.currentCreatedAt = this.now()
         return [{ type: 'message.updated', properties: { sessionID, info: this.assistantInfo(event.message) } }]
@@ -236,7 +343,7 @@ export class PiTurnEvents {
         const id = reserved?.partId ?? partId(this.currentMessageId, this.partCount++)
         const startedAt = reserved?.startedAt ?? this.now()
         this.toolIndex.set(event.toolCallId, { partId: id, name: event.toolName, input: event.args, startedAt })
-        return [this.toolPart(id, event.toolCallId, event.toolName, { status: 'running', input: toolInput(event.args), time: { start: startedAt } })]
+        return [this.toolPart(id, event.toolCallId, event.toolName, { status: 'running', input: toolInput(event.args), title: toolTitle(event.toolName, event.args), time: { start: startedAt } })]
       }
 
       case 'tool_execution_update': {
@@ -249,6 +356,7 @@ export class PiTurnEvents {
           this.toolPart(t.partId, event.toolCallId, t.name, {
             status: 'running',
             input: toolInput(t.input),
+            title: toolTitle(t.name, t.input),
             metadata: { ...partial, output: toolOutputText(event.partialResult) },
             time: { start: t.startedAt },
           }),
@@ -270,7 +378,7 @@ export class PiTurnEvents {
             t.name,
             event.isError
               ? { status: 'error', input: toolInput(t.input), error: output, time: { start: t.startedAt, end: endedAt } }
-              : { status: 'completed', input: toolInput(t.input), output, title: t.name, metadata, time: { start: t.startedAt, end: endedAt } },
+              : { status: 'completed', input: toolInput(t.input), output, title: toolTitle(t.name, t.input), metadata, time: { start: t.startedAt, end: endedAt } },
           ),
         ]
       }

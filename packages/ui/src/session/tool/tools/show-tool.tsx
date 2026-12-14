@@ -23,6 +23,7 @@ import {
   ToolSurfaceContext,
   useToolNavigation,
 } from '../shared/infrastructure';
+import { sessionDriveMountPath } from '../../../internal/files/session-drive-files';
 import { ToolRegistry } from '../shared/registry';
 import {
   buildHtmlStaticUrl,
@@ -123,7 +124,10 @@ export function ShowTool({ call, sessionId }: ToolProps) {
   const resolvedPreviewUrl = useMemo(() => {
     const hasLocalhostUrl = !!parseLocalhostUrl(activeUrl) && !isAppRouteUrl(activeUrl);
     if (hasLocalhostUrl) return activeUrl;
-    return isShowHtmlFile(activeType, activePath) ? buildHtmlStaticUrl(activePath) : '';
+    // A page in a session drive mount (`/drives/<mount>/…`, a Bot's folder) is not under
+    // /workspace, which is all the static file server serves: `ShowContentRenderer`
+    // reads it through the drive API instead.
+    return isShowHtmlFile(activeType, activePath) && !sessionDriveMountPath(activePath) ? buildHtmlStaticUrl(activePath) : '';
   }, [activeUrl, activePath, activeType]);
   const isWebsitePreview = !!resolvedPreviewUrl;
 
@@ -143,7 +147,7 @@ export function ShowTool({ call, sessionId }: ToolProps) {
   const contentActions =
     !isCarousel && !isWebsitePreview && !activePath && content && activate && navigationEnabled ? (
       <Hint label={tHardcodedUi.raw('i18nComplete.textbb59775ca8ea')} side="top">
-        <Button type="button" onClick={activate} size="xs" className="active:scale-[0.96]">
+        <Button type="button" onClick={activate} className="active:scale-[0.96]">
           {tHardcodedUi.raw('i18nComplete.text324b134f57c7')}
         </Button>
       </Hint>
@@ -332,7 +336,7 @@ export function ShowTool({ call, sessionId }: ToolProps) {
                 />
               </div>
               {description && !title && !fileUnavailable && (
-                <div className="border-border/15 shrink-0 border-t px-5 py-3">
+                <div className="border-border shrink-0 border-t px-5 py-3">
                   <p className="text-muted-foreground text-xs">{description}</p>
                 </div>
               )}
@@ -352,7 +356,7 @@ export function ShowTool({ call, sessionId }: ToolProps) {
   return (
     <div
       data-component="tool-trigger"
-      className="bg-secondary flex w-full flex-col overflow-hidden rounded-lg border-[0.5px]"
+      className="bg-secondary flex w-full flex-col overflow-hidden rounded-xl border-[0.5px]"
     >
       <div className="flex items-center justify-between gap-2 px-2 py-1.5">
         {inlineTabs ? (

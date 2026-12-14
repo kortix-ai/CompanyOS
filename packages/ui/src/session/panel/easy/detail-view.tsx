@@ -20,7 +20,7 @@ import { useTranslations } from '../../../i18n';
 
 import { Button } from '../../../primitives/button';
 import { ButtonGroup } from '../../../primitives/button-group';
-import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '../../../primitives/drawer';
+import { SessionMobileModal } from '../session-mobile-modal';
 import Hint from '../../../primitives/hint';
 import { useOptionalSidebar } from '../../../primitives/sidebar';
 import { SidebarGlyph as PanelLeft } from '../../../icons/sidebar-toggle';
@@ -36,13 +36,8 @@ import {
   CaretRightIcon as ChevronRight,
   XIcon as X,
 } from '@phosphor-icons/react';
-import {
-  AnimatePresence,
-  m,
-  type TargetAndTransition,
-  type Transition,
-  useReducedMotion,
-} from 'motion/react';
+import { AnimatePresence, m, type TargetAndTransition, type Transition } from 'motion/react';
+import { useReducedMotion } from '../../../internal/hooks/use-reduced-motion';
 import {
   type ReactNode,
   type RefObject,
@@ -51,28 +46,19 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { ToolPartRenderer, ToolSurfaceContext } from '../../tool/tool-renderers';
+import { isUnpresentedFailure, ToolPartRenderer, ToolSurfaceContext } from '../../tool/tool-renderers';
 import { PanelWidthButton } from '../../../files/viewer/viewer-actions';
+import { DOCKED_LAYER_CLASS, SESSION_BAR_CLASS } from '../../../internal/layout/panel-chrome';
 
 import { CloseButton, DetailSidebarToggle } from '../../../files/viewer/viewer-chrome';
 
 export { CloseButton, DetailSidebarToggle };
 
-/**
- * The card frame both layers wear — the detail card and the persistent layer.
- * ONE constant, because they are two states of one shell: inset from the top,
- * left and bottom so the card reads as sitting IN the panel rather than nailed
- * over it, flush to the right edge so an arrival slides in from off-panel.
- *
- * This used to be copy-pasted into `easy-panel.tsx`'s standalone terminal
- * `m.div`, which is exactly how the terminal drifted into looking like its
- * own sidebar instead of a view inside this shell. Shared, the two cannot drift.
- */
-const CARD_FRAME =
-  'bg-popover border-border absolute inset-y-3 right-3 left-3 flex min-w-0 flex-col overflow-hidden rounded-md border shadow-md';
+/** The layer's header bar — the same bar as the chat's session header. */
+const LAYER_BAR_CLASS = cn(SESSION_BAR_CLASS, 'justify-between gap-2 px-3');
 
 /**
- * A layer that lives inside the detail card frame but must NEVER unmount.
+ * A layer that lives inside the docked detail frame but must NEVER unmount.
  *
  * The terminal is the only one: `SessionTerminalPanel` owns a long-lived PTY
  * WebSocket, and the keyed `AnimatePresence` below tears a `Detail`'s body down
@@ -157,7 +143,7 @@ export interface Detail {
  * The prev/next row, shared by the desktop card and the mobile drawer so the
  * two never drift. Both pin it as a slim bar under the scrollable body —
  * `shrink-0` so it's always in view, never scrolled away with the content —
- * because horizontal swipe is out on mobile: vaul already owns the drawer's
+ * because horizontal swipe is out on mobile: the drawer already owns its
  * vertical gesture, and layering a horizontal recognizer inside it is a
  * conflict trap. The buttons carry mobile instead.
  */
@@ -172,7 +158,7 @@ function DetailNav({ nav }: { nav: NonNullable<Detail['nav']> }) {
         aria-label={tI18nComplete.raw('texta57b08a480b8')}
         disabled={!nav.prev}
         onClick={() => nav.prev?.()}
-        className="size-7 active:scale-[0.96]"
+        className="active:scale-[0.96]"
       >
         <ChevronLeft className="size-4" />
       </Button>
@@ -182,7 +168,7 @@ function DetailNav({ nav }: { nav: NonNullable<Detail['nav']> }) {
         aria-label={tI18nComplete.raw('text1ff57a29d7c9')}
         disabled={!nav.next}
         onClick={() => nav.next?.()}
-        className="size-7 active:scale-[0.96]"
+        className="active:scale-[0.96]"
       >
         <ChevronRight className="size-4" />
       </Button>
@@ -211,7 +197,7 @@ const FOCUSABLE =
  * carries all three: a focused-element listener would miss most of the
  * detail's body, since that body can put focus anywhere — a code block, an
  * iframe's surrounding chrome, a button — same reasoning as the reference
- * browser chrome this pages next to. Desktop-only because mobile is a vaul
+ * browser chrome this pages next to. Desktop-only because mobile is a
  * drawer, which already owns Escape/swipe-down itself; a second listener
  * there would double-fire.
  */
@@ -269,6 +255,13 @@ function useDetailKeyboard(
         // (`session-chat.tsx`) skips a `defaultPrevented` Escape. Without it,
         // closing three full-screen images in a row stopped a running turn.
         event.preventDefault();
+        // Full screen is one level above the docked detail: the first Escape
+        // leaves it and keeps the same view docked; the next one closes (D-07).
+        const store = useKortixComputerStore.getState();
+        if (store.isExpanded) {
+          store.toggleExpanded();
+          return;
+        }
         onBack();
         return;
       }
@@ -416,7 +409,7 @@ export function DetailLayer({
   const wasOpenRef = useRef(false);
 
   // Desktop only — mobile has no keyboard to speak of, and the drawer's own
-  // buttons (plus vaul's own Escape/swipe handling) carry it instead (see
+  // buttons (plus the drawer's own Escape/swipe handling) carry it instead (see
   // `DetailNav`'s comment).
   useDetailKeyboard(detail, isMobile, onBack, detailRef);
 
@@ -465,63 +458,50 @@ export function DetailLayer({
     }
   }, [detail?.key]);
 
-  // Mobile: the panel is already a bottom drawer. Stack a drawer, not a slide.
-  // (Dev-tool quick views never come through here on mobile — they open the
+  // Mobile: a detail opens as its own modal over the panel's, not a slide.
+  // (Dev-tool quick views never come through here on mobile: they open the
   // standalone `MobileToolDrawer` instead; this path is for the panel's own
-  // details: outputs, steps, context rows.)
+  // details: outputs, steps, context rows, agents.)
   if (isMobile) {
     return (
       <>
         {children}
-        <Drawer open={detail !== null} onOpenChange={(next) => !next && onBack()}>
-          <DrawerContent className="flex h-[85dvh] max-h-[85dvh] flex-col overflow-hidden p-0">
-            {/* The drawer itself never closes/reopens on paging — only its
-                content crossfades, same principle as the desktop card below.
-                `initial={false}` skips the fade on the drawer's own open
-                (vaul's slide-up already carries that arrival); `popLayout`
-                lets the fresh content take over the flow immediately instead
-                of stacking under the outgoing one mid-fade. */}
-            <AnimatePresence mode="popLayout" initial={false}>
-              <m.div
-                key={detail?.key ?? 'empty'}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={crossfadeTransition}
-                className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
-              >
-                {!detail?.hideHeader && (
-                  <DrawerHeader className="shrink-0 px-4 py-3 text-left">
-                    <DrawerTitle className="flex min-w-0 items-center justify-between gap-2 text-base">
-                      <span className="flex min-w-0 items-center gap-2.5">
-                        {detail?.icon}
-                        <span className="truncate">{detail?.title}</span>
-                        {detail?.meta && (
-                          <span className="shrink-0 font-normal">{detail.meta}</span>
-                        )}
-                      </span>
-                      <ButtonGroup className="shrink-0">
-                        {detail?.actions}
-                        <CloseButton onClose={onBack} />
-                      </ButtonGroup>
-                    </DrawerTitle>
-                  </DrawerHeader>
+        <SessionMobileModal
+          open={detail !== null}
+          onClose={onBack}
+          title={detail?.title}
+          icon={detail?.icon}
+          meta={detail?.meta}
+          actions={detail?.actions}
+          hideHeader={detail?.hideHeader}
+        >
+          {/* The modal itself never closes/reopens on paging: only its body
+              crossfades, same principle as the desktop card below.
+              `initial={false}` skips the fade on the modal's own open;
+              `popLayout` lets the fresh content take over the flow at once
+              instead of stacking under the outgoing one mid-fade. */}
+          <AnimatePresence mode="popLayout" initial={false}>
+            <m.div
+              key={detail?.key ?? 'empty'}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={crossfadeTransition}
+              className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+            >
+              <div
+                className={cn(
+                  'min-h-0 min-w-0 flex-1 overflow-auto',
+                  detail?.padded !== false && 'p-4',
                 )}
-                <div
-                  className={cn(
-                    'min-h-0 min-w-0 flex-1 overflow-auto',
-                    detail?.padded !== false && 'p-4',
-                  )}
-                >
-                  {detail?.body}
-                </div>
-                {/* Pinned below the drawer body — same row the desktop card
-                    shows, so paging reads as one behavior wherever you are. */}
-                {detail?.nav && <DetailNav nav={detail.nav} />}
-              </m.div>
-            </AnimatePresence>
-          </DrawerContent>
-        </Drawer>
+              >
+                {detail?.body}
+              </div>
+              {/* Pinned below the body: the same row the desktop card shows. */}
+              {detail?.nav && <DetailNav nav={detail.nav} />}
+            </m.div>
+          </AnimatePresence>
+        </SessionMobileModal>
       </>
     );
   }
@@ -579,15 +559,17 @@ export function DetailLayer({
             initial="hidden"
             animate="visible"
             exit="hidden"
-            // `CARD_FRAME` is shared with the persistent layer below, so the
+            // `DOCKED_LAYER_CLASS` is shared with the persistent layer below
+            // (`panel-chrome.ts`): docked edge to edge, and an arrival still
+            // slides in from the right edge, which the panel clips. Shared, so the
             // two states of this shell can never drift apart visually.
             // `outline-none`: this container is programmatically focused on
             // open (the a11y focus management above). A keyboard-initiated
             // open — the ⌘K "Open Browser"/"Open Terminal" commands — makes
             // that focus :focus-visible, which drew a focus ring around the
             // whole card. The container is a focus TARGET (tabIndex -1), not
-            // a control; its frame is the border, never an outline.
-            className={cn(CARD_FRAME, 'outline-none')}
+            // a control; the panel's `border-l` frames it, never an outline.
+            className={cn(DOCKED_LAYER_CLASS, 'outline-none')}
           >
             {/* The content layer: keyed on `detail.key`, so paging to a
                 sibling swaps THIS, not the card above. `popLayout` pulls the
@@ -607,13 +589,13 @@ export function DetailLayer({
                 className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
               >
                 {!detail.hideHeader && (
-                  // No rule under the header: the card's own border already
-                  // separates this from the panel, and a second line inside it just
-                  // boxes the title in. Close sits far right, where a close always
-                  // is — a back chevron implies a stack the user isn't in.
-                  <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2.5">
+                  // The rule under the header lines up with the chat header's
+                  // rule (`SESSION_BAR_CLASS`). Close sits far right, where a
+                  // close always is — a back chevron implies a stack the user
+                  // isn't in.
+                  <div className={LAYER_BAR_CLASS}>
                     <span className="flex min-w-0 items-center gap-2">
-                      <DetailSidebarToggle className="size-7" />
+                      <DetailSidebarToggle />
                       {detail.icon}
                       <span className="text-foreground truncate text-sm font-semibold">
                         {detail.title}
@@ -630,7 +612,6 @@ export function DetailLayer({
                   className={cn(
                     'min-h-0 min-w-0 flex-1 overflow-auto',
                     detail.padded !== false && 'p-4',
-                    !detail.hideHeader && detail.padded !== false && 'pt-0',
                   )}
                 >
                   {detail.body}
@@ -658,11 +639,11 @@ export function DetailLayer({
           transition={persistentMotion.transition}
           aria-hidden={!persistentOpen}
           inert={!persistentOpen || undefined}
-          className={cn(CARD_FRAME, !persistentOpen && 'pointer-events-none')}
+          className={cn(DOCKED_LAYER_CLASS, !persistentOpen && 'pointer-events-none')}
         >
-          <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2.5">
+          <div className={LAYER_BAR_CLASS}>
             <span className="flex min-w-0 items-center gap-2">
-              <DetailSidebarToggle className="size-7" />
+              <DetailSidebarToggle />
               {persistentLayer.icon}
               <span className="text-foreground truncate text-sm font-semibold">
                 {persistentLayer.title}
@@ -723,7 +704,8 @@ export function ToolParts({
   summary?: string;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const visible = collapseSnapshots(calls);
+  // A failed `show` presented nothing: no row, no failure banner, no full-height slot.
+  const visible = collapseSnapshots(calls).filter((call) => !isUnpresentedFailure(call));
   // A step's own icon already went red for this (StepIcon, ContextCard) — but
   // that glance lives on the panel's home, one screen back. Once the user has
   // actually opened the failed step, the detail must say so too, not just show
@@ -740,7 +722,8 @@ export function ToolParts({
     <ToolSurfaceContext.Provider value="panel">
       <div
         className={cn(
-          'flex min-w-0 flex-col gap-2',
+          // One list: the rows' own hairlines space them.
+          'flex min-w-0 flex-col',
           fillsPanel && 'h-full',
           // Tool views cap their own scroll height for the inline chat, where
           // they're one item among many. Here the detail IS the tool — a web
@@ -753,9 +736,9 @@ export function ToolParts({
           '[&_[data-scrollable]]:max-h-none',
         )}
       >
-        {summary && <p className="text-muted-foreground text-sm text-pretty">{summary}</p>}
+        {summary && <p className="text-muted-foreground px-2 pb-2 text-sm text-pretty">{summary}</p>}
         {failed && (
-          <div className="border-kortix-red/30 bg-kortix-red/5 text-foreground rounded-md border px-3 py-2 text-sm">
+          <div className="bg-kortix-red/15 text-foreground mb-2 rounded-lg px-3 py-2 text-sm">
             {tI18nComplete.raw('text4e1c9bd64a7d')}
           </div>
         )}
@@ -765,14 +748,17 @@ export function ToolParts({
             `calls`: `collapseSnapshots` can fold three `todo_write` calls into
             the single row that is actually drawn, and that lone row is a
             single-part detail by every measure the reader has. */}
-        {visible.map((call) => (
-          <ToolPartRenderer
-            key={call.call_id}
-            call={call}
-            sessionId={sessionId}
-            defaultOpen={visible.length === 1}
-          />
-        ))}
+        {/* One card per call, spaced apart. */}
+        <div className="flex flex-col gap-2">
+          {visible.map((call) => (
+            <ToolPartRenderer
+              key={call.call_id}
+              call={call}
+              sessionId={sessionId}
+              defaultOpen={visible.length === 1}
+            />
+          ))}
+        </div>
       </div>
     </ToolSurfaceContext.Provider>
   );

@@ -9,6 +9,7 @@ export function sessionChannelEnvFromMetadata(metadata: unknown): Record<string,
   const channels = metadata as {
     slack?: Record<string, unknown>;
     email?: Record<string, unknown>;
+    phone?: Record<string, unknown>;
   };
   const env: Record<string, string> = {};
 
@@ -28,11 +29,17 @@ export function sessionChannelEnvFromMetadata(metadata: unknown): Record<string,
     if (typeof email.address === 'string') env.KORTIX_EMAIL_ADDRESS = email.address;
   }
 
+  const phone = channels.phone;
+  if (phone && typeof phone === 'object' && !Array.isArray(phone)) {
+    if (typeof phone.number === 'string') env.KORTIX_PHONE_NUMBER = phone.number;
+    if (typeof phone.counterpart === 'string') env.KORTIX_PHONE_COUNTERPART = phone.counterpart;
+  }
+
   return env;
 }
 
 /**
- * The channel or DM a thread belongs to (`project_channels`), for the agent:
+ * The channel or DM a thread belongs to (`chat`), for the agent:
  * `KORTIX_SPACE_SLUG` is the channel's slug, or the agent's name in a DM.
  * Its folders are named in /drives/README.md.
  */
@@ -42,4 +49,13 @@ export function sessionSpaceEnv(
   const name = space?.kind === 'channel' ? space.slug : space?.dmAgentName;
   if (!space || !name) return {};
   return { KORTIX_SPACE_ID: space.spaceId, KORTIX_SPACE_KIND: space.kind, KORTIX_SPACE_SLUG: name };
+}
+
+/** The session that started this one: the parent column, else the spawn link a box wrote (`metadata.spawned_by_session`). */
+export function sessionParentEnv(
+  row: { parentSessionId?: string | null; metadata?: unknown } | undefined,
+): Record<string, string> {
+  const spawnedBy = (row?.metadata as Record<string, unknown> | null | undefined)?.spawned_by_session;
+  const parent = row?.parentSessionId?.trim() || (typeof spawnedBy === 'string' ? spawnedBy.trim() : '');
+  return parent ? { KORTIX_PARENT_SESSION_ID: parent } : {};
 }

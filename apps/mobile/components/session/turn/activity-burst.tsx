@@ -18,12 +18,12 @@
  *   those bare, mobile never expands a step inline (Jay, 2026-09-24);
  * - thinking never shows: `burstView` drops reasoning blocks;
  * - a burst that merges to nothing (plumbing only) renders nothing;
- * - under an opened "Worked for" row (`inFold`) the settled line names the
+ * - in a turn's work half (`inFold`: an opened agent-run fold) the settled line names the
  *   work instead ("Ran 9 commands, read 2 files · 1 failed", `sessionLogBurstWorkLabel`).
  */
 
 import { memo, useCallback, useEffect, useMemo } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable } from 'react-native';
 import { sessionLogBurstWorkLabel, type SessionLogBlock } from '@kortix/sdk';
 import { Text } from '@/components/ui/text';
 import { TextShimmer } from '@/components/kortix/text-shimmer';
@@ -47,7 +47,7 @@ interface ActivityBurstProps {
   onOpenFile?: (path: string) => void;
   toDisplayPath?: (path: string) => string;
   onPermissionReply?: (requestId: string, reply: PermissionReply) => void;
-  /** Under an opened "Worked for" row: the line names the work (`sessionLogBurstWorkLabel`), not the step count. */
+  /** In a turn's work half (an opened agent-run fold): the line names the work (`sessionLogBurstWorkLabel`), not the step count. */
   inFold?: boolean;
 }
 

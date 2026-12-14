@@ -22,11 +22,11 @@ const SOURCE = [
   '  worker:',
   `    description: "${'A long description that goes past eighty characters, '.repeat(2).trim()}"`,
   '    tools: [read, bash]',
-  '    # Full checkout: this agent edits files.',
-  '    workspace: { project_repository: true }',
+  '    # Its own machine: this agent builds images.',
+  '    environment: builder',
   '    secrets: all',
   '',
-  '# More you can add here: sandbox.templates, tools, triggers.',
+  '# More you can add here: environments, tools, triggers.',
   '',
 ].join('\n');
 
@@ -68,4 +68,13 @@ describe('rewriteManifestText', () => {
   test('text that does not parse gives null: the caller re-renders', () => {
     expect(rewriteManifestText('agents: [\n', { agents: {} })).toBeNull();
   });
+});
+
+test('a renamed map entry keeps its requested position and surviving entry comments', () => {
+  const source = 'policy_sets:\n  read_only: {}\n  # Outbound permissions stay documented.\n  outreach: {}\n  empty: {}\n';
+  const text = rewriteManifestText(source, { policy_sets: { quiet: {}, outreach: {}, empty: {} } });
+  expect(text).not.toBeNull();
+  const parsed = parseManifestText(text ?? '');
+  expect(Object.keys(parsed.policy_sets ?? {})).toEqual(['quiet', 'outreach', 'empty']);
+  expect(text).toContain('  # Outbound permissions stay documented.\n  outreach: {}');
 });

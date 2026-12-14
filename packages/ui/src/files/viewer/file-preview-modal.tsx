@@ -29,6 +29,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentType,
   type ReactNode,
 } from "react";
@@ -95,12 +96,14 @@ export interface FilePreviewModalProps extends FilePreviewState {
   embedded?: boolean;
 }
 
+const subscribeNoop = () => () => {};
+
 /** A fixed source (a git ref) has nothing to re-read. */
 function useNoRefresh(_filePath: string | null): FileRefreshResult {
   return NO_REFRESH;
 }
 const NO_REFRESH: FileRefreshResult = {
-  refresh: () => {},
+  refresh: () => { },
   refreshing: false,
   reloadKey: 0,
 };
@@ -112,17 +115,16 @@ const NO_REFRESH: FileRefreshResult = {
  * source down; this component owns all the chrome so every surface looks and
  * behaves identically (one full-bleed brand style, no variants).
  *
- * It portals to <body>. Two things make it survive being nested inside a
- * parent Radix modal Dialog (the Customize overlay), which would otherwise
- * make it inert:
- *  1. `pointer-events-auto` on the backdrop + surface — Radix sets body
- *     `pointer-events:none` on everything outside its own content, so without
- *     this every click is dead.
- *  2. A native `wheel`/`touchmove` listener that stops propagation before the
- *     event reaches `document`, where Radix's `react-remove-scroll` would call
- *     `preventDefault` and kill mouse-wheel scrolling. (Keyboard scroll never
- *     hit that path, which is why only the mouse appeared broken.)
- * Z-index is dialog-depth aware so it always stacks above its host overlay.
+ * It portals to <body>, also when nested inside a parent modal dialog (the
+ * Customize overlay). That dialog blocks outside pointer input with a
+ * full-screen backdrop and locks page scroll. Three things keep this preview
+ * usable on top of it:
+ *  1. Z-index is dialog-depth aware, so it stacks above the host's backdrop.
+ *  2. `pointer-events-auto` on the backdrop + surface, so an ancestor that
+ *     sets `pointer-events:none` cannot make it inert.
+ *  3. A native `wheel`/`touchmove` listener that stops propagation before the
+ *     event reaches `document`, so no document-level wheel handler can cancel
+ *     scrolling here.
  */
 export function FilePreviewModal({
   selectedFilePath,
@@ -154,6 +156,11 @@ export function FilePreviewModal({
   const onNext = () => leave(nextPreview);
   const onPrev = () => leave(prevPreview);
 
+  const isClient = useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false,
+  );
   // Embedded viewers start inline (in the side panel); "Expand" pops them to
   // the full-screen overlay. Non-embedded viewers are always full-screen.
   const [expanded, setExpanded] = useState(false);
@@ -197,13 +204,13 @@ export function FilePreviewModal({
   }, [selectedFilePath, targetLine]);
 
   // Keyboard navigation. Capture-phase + stopImmediatePropagation so ESC only
-  // closes the preview, not a host Radix dialog underneath (Customize overlay).
+  // closes the preview, not a host dialog underneath (Customize overlay).
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       // Focus trap: keep Tab cycling within the dialog. Only acts when focus is
-      // already inside our surface, so when nested under the Customize Radix
-      // dialog (whose own FocusScope owns focus) we don't hijack its Tab order.
+      // already inside our surface, so when nested under the Customize
+      // dialog (whose own focus trap owns focus) we don't hijack its Tab order.
       if (e.key === "Tab") {
         const surface = surfaceRef.current;
         if (surface && surface.contains(document.activeElement)) {
@@ -279,7 +286,7 @@ export function FilePreviewModal({
 
   // Move focus into the dialog on open and restore it to the triggering element
   // on close. Standalone (session Files tab) this completes the focus trap;
-  // nested under the Customize Radix dialog, Radix's FocusScope may keep focus —
+  // nested under the Customize dialog, that dialog's focus trap may keep focus —
   // we make a single, non-looping attempt and don't fight it (no regression).
   useEffect(() => {
     // Inline (embedded) viewers must not steal focus from the chat composer.
@@ -304,10 +311,10 @@ export function FilePreviewModal({
     }
   }, [isOpen, fullscreen]);
 
-  // Keep wheel/touch scroll alive when nested under a Radix modal Dialog:
-  // stop the event before it reaches document, where react-remove-scroll would
+  // Keep wheel/touch scroll alive when nested under a modal dialog: stop the
+  // event before it reaches document, where a scroll-lock listener could
   // preventDefault it. Native listener (not React onWheel) so it fires during
-  // real DOM bubbling, ahead of the document-level listener.
+  // real DOM bubbling, ahead of any document-level listener.
   const contentRef = useRef<HTMLDivElement | null>(null);
   // A host theme with larger controls, or a narrow panel: the toolbar drops the
   // Download label, the previous/next pair (the arrow keys still step), the
@@ -345,11 +352,12 @@ export function FilePreviewModal({
     }
   }, [selectedFilePath, source, fileName, tI18nHardcoded]);
 
-  if (!isOpen) return null;
   // Portal to <body>: this fixed overlay is rendered inside constrained
   // containers (session side panel / Customize section) whose overflow-hidden
   // or display:none would clip or collapse it. React context is preserved.
-  if (typeof document === "undefined") return null;
+  // Embedded mode renders inline without a portal, so only fullscreen needs
+  // `isClient` to avoid SSR/hydration divergence on `document.body`.
+  if (!isOpen || (fullscreen && !isClient)) return null;
 
   const toolbar = (
     <>
@@ -395,7 +403,7 @@ export function FilePreviewModal({
               }
               aria-pressed={markdownPreview}
               className={cn(
-                "h-8 w-8 active:scale-[0.96]",
+                "active:scale-[0.96]",
                 markdownPreview
                   ? "text-muted-foreground hover:text-foreground"
                   : "text-foreground bg-muted",
@@ -421,7 +429,7 @@ export function FilePreviewModal({
             >
               <Button
                 variant="secondary"
-                size="icon-base"
+                size="icon"
                 disabled={!hasPrev}
                 aria-label={tI18nHardcoded.raw(
                   "autoFeaturesFileViewerFilePreviewModalJsxAttrAriaLabel03ab3a76",
@@ -440,7 +448,7 @@ export function FilePreviewModal({
             >
               <Button
                 variant="secondary"
-                size="icon-base"
+                size="icon"
                 disabled={!hasNext}
                 aria-label={tI18nHardcoded.raw(
                   "autoFeaturesFileViewerFilePreviewModalJsxAttrAriaLabelda6ea7e4",
@@ -457,7 +465,7 @@ export function FilePreviewModal({
           <Hint label={historyLabel} side="bottom">
             <Button
               variant="secondary"
-              size="icon-base"
+              size="icon"
               aria-label={historyLabel}
               aria-pressed={!!historyPath}
               className={cn("active:scale-[0.96]", historyPath && "bg-accent")}
@@ -475,13 +483,11 @@ export function FilePreviewModal({
                 pdfSource?.type === "text" ? pdfSource.content : undefined
               }
               variant="secondary"
-              className="h-8 w-8"
               iconClassName="h-4 w-4"
             />
           )}
           <Button
             variant="secondary"
-            size="sm"
             className="gap-1.5 active:scale-[0.96]"
             onClick={handleDownload}
             aria-label={tI18nHardcoded.raw("i18nComplete.textd6eafe823591")}
@@ -510,7 +516,7 @@ export function FilePreviewModal({
                   : "Expand"
               }
               aria-pressed={expanded}
-              className="text-muted-foreground hover:text-foreground h-8 w-8 active:scale-[0.96]"
+              className="text-muted-foreground hover:text-foreground active:scale-[0.96]"
               onClick={() => setExpanded((v) => !v)}
             >
               {expanded ? (
@@ -530,7 +536,7 @@ export function FilePreviewModal({
           >
             <Button
               variant="secondary"
-              size="icon-base"
+              size="icon"
               aria-label={tI18nHardcoded.raw(
                 "autoFeaturesFileViewerFilePreviewModalJsxAttrTitleClosea40d0510",
               )}
@@ -566,7 +572,7 @@ export function FilePreviewModal({
       </div>
 
       {historyPath && (
-        <div className="bg-popover border-border/60 animate-in slide-in-from-bottom-4 fade-in-0 absolute right-4 bottom-4 z-30 overflow-hidden rounded-md border shadow-md duration-normal">
+        <div className="bg-popover border-border animate-in slide-in-from-bottom-4 fade-in-0 absolute right-4 bottom-4 z-30 overflow-hidden rounded-lg border shadow-md duration-normal">
           <HistoryContent
             filePath={historyPath}
             onClose={() => setHistoryPath(null)}
@@ -581,7 +587,7 @@ export function FilePreviewModal({
       <div
         ref={toolbarRef}
         data-file-toolbar=""
-        className="border-border/40 bg-background/95 flex h-12 shrink-0 items-center gap-2 border-b px-3 backdrop-blur-sm"
+        className="border-border bg-background/95 flex py-2 shrink-0 items-center gap-2 border-b px-2 backdrop-blur-sm"
       >
         {toolbar}
       </div>
@@ -628,7 +634,7 @@ export function FilePreviewModal({
           value0: fileName ? `: ${fileName}` : "",
         })}
         tabIndex={-1}
-        className="kx-fullscreen-modal border-border/60 bg-background animate-in fade-in-0 zoom-in-[0.98] pointer-events-auto fixed inset-3 flex flex-col overflow-hidden rounded-xl border shadow-lg duration-normal outline-none sm:inset-4"
+        className="kx-fullscreen-modal border-border bg-background animate-in fade-in-0 zoom-in-[0.98] pointer-events-auto fixed inset-3 flex flex-col overflow-hidden rounded-2xl border shadow-md duration-normal outline-none sm:inset-4"
         style={{ zIndex: dialogContentZ(dialogDepth) }}
       >
         {panelInner}

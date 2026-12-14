@@ -21,6 +21,9 @@ function createSessionCommandPayload(command: CreateSessionCommand): QueuedCreat
     inSession: command.inSession,
     callerSessionId: command.callerSessionId,
     parentActor: command.parentActor,
+    analyticsSource: command.analyticsSource,
+    botChatId: command.botChatId,
+    botTaskId: command.botTaskId,
   };
 }
 
@@ -31,7 +34,6 @@ function createSessionCommandPayload(command: CreateSessionCommand): QueuedCreat
  * promise. `availableAt` in the future = a scheduled grace window.
  */
 export interface EnqueueContinueSessionCommandInput {
-  artifactId?: string;
   source: SessionInvocationSource;
   projectId: string;
   accountId: string;
@@ -40,6 +42,7 @@ export interface EnqueueContinueSessionCommandInput {
   text: string;
   executionId?: string | null;
   triggerSlug?: string | null;
+  capacityRouting?: { intendedModel: string; model: string; reason: string };
   availableAt?: Date;
   /** Dedupe key — a repeat enqueue (double-resolve race) is a no-op. */
   idempotencyKey?: string | null;
@@ -62,14 +65,15 @@ export interface EnqueueContinueSessionCommandInput {
   /** `actorUserId` is the person who sent this prompt — see
    *  `QueuedContinueSessionPayload.bindTurnIdentity`. */
   bindTurnIdentity?: boolean;
+  /** See `QueuedContinueSessionPayload.checkSenderAgent`. */
+  checkSenderAgent?: boolean;
   authorSessionId?: string | null;
-  /** See `QueuedContinueSessionPayload.mayStopAnyTurn`. */
-  mayStopAnyTurn?: boolean;
   noReply?: boolean;
-  opencodeEnv?: Record<string, string | null>;
   directFollowUp?: boolean;
   /** See `QueuedContinueSessionPayload.resumesTurn`. */
   resumesTurn?: string;
+  /** See `QueuedContinueSessionPayload.bootClaimUntil`. The row is due then too. */
+  bootClaimUntil?: Date;
 }
 
 /** Build one durable callback row. Exported for transaction-bound outbox writes. */
@@ -79,6 +83,7 @@ export function buildContinueSessionCommandValues(input: EnqueueContinueSessionC
     text: input.text,
     executionId: input.executionId ?? null,
     triggerSlug: input.triggerSlug ?? null,
+    ...(input.capacityRouting ? { capacityRouting: input.capacityRouting } : {}),
     // Omitted rather than nulled: absence is what tells every reader "this row
     // predates the inbox / did not come from it", and a null would read as
     // "came from the inbox with no id", which is a different thing.
@@ -91,12 +96,12 @@ export function buildContinueSessionCommandValues(input: EnqueueContinueSessionC
     ...(input.delivery ? { delivery: input.delivery } : {}),
     ...(input.overrides ? { overrides: input.overrides } : {}),
     ...(input.bindTurnIdentity ? { bindTurnIdentity: true } : {}),
+    ...(input.checkSenderAgent ? { checkSenderAgent: true } : {}),
     ...(input.authorSessionId ? { authorSessionId: input.authorSessionId } : {}),
-    ...(input.mayStopAnyTurn ? { mayStopAnyTurn: true } : {}),
     ...(input.noReply ? { noReply: true } : {}),
-    ...(input.opencodeEnv ? { opencodeEnv: input.opencodeEnv } : {}),
     ...(input.directFollowUp ? { directFollowUp: true } : {}),
     ...(input.resumesTurn ? { resumesTurn: input.resumesTurn } : {}),
+    ...(input.bootClaimUntil ? { bootClaimUntil: input.bootClaimUntil.toISOString() } : {}),
   };
   return {
     commandType: 'continue_session',
@@ -105,12 +110,11 @@ export function buildContinueSessionCommandValues(input: EnqueueContinueSessionC
     projectId: input.projectId,
     accountId: input.accountId,
     actorUserId: input.actorUserId,
-    ...(input.artifactId ? { artifactId: input.artifactId } : {}),
     sessionId: input.sessionId,
     idempotencyKey: input.idempotencyKey ?? null,
     payload: payload as unknown as Record<string, unknown>,
-    result: input.held ? { held: true } : {},
-    availableAt: input.availableAt ?? now,
+    result: { ...(input.held ? { held: true } : {}), ...(input.capacityRouting ? { trigger_capacity_routing: input.capacityRouting } : {}) },
+    availableAt: input.bootClaimUntil ?? input.availableAt ?? now,
     updatedAt: now,
   };
 }
@@ -197,7 +201,6 @@ function buildCreateSessionCommandValues(
     projectId: command.project.projectId,
     accountId: command.project.accountId,
     actorUserId: command.userId,
-    ...(command.artifactId ? { artifactId: command.artifactId } : {}),
     idempotencyKey: command.idempotencyKey ?? null,
     payload: createSessionCommandPayload(command) as unknown as Record<string, unknown>,
     result: opts.reason ? { reason: opts.reason } : {},

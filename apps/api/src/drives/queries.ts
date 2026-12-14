@@ -6,6 +6,9 @@ import { accountGroups, accountMembers, driveConflicts, projectSessions, roleAss
 import { and, eq, inArray, isNotNull, like, or, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import type { DriveRow } from './service';
+import { projectsView } from '../workspaces/rows';
+import { objectGrantScoped } from '../iam/workspace-scope';
+import { workspaceMembersAmong } from '../iam/membership-read';
 
 /** Grants on `from` or below it follow a moved folder. True when one moved. */
 export async function moveFolderGrants(drive: DriveRow, from: string, to: string): Promise<boolean> {
@@ -17,7 +20,7 @@ export async function moveFolderGrants(drive: DriveRow, from: string, to: string
     })
     .where(
       and(
-        eq(roleAssignments.scopeType, 'project'),
+        objectGrantScoped(),
         eq(roleAssignments.scopeId, drive.projectId!),
         eq(roleAssignments.objectType, 'folder'),
         or(eq(roleAssignments.objectId, from), like(roleAssignments.objectId, `${from.replace(/[\\%_]/g, '\\$&')}/%`)),
@@ -87,6 +90,15 @@ export async function shareablePrincipals(drive: DriveRow): Promise<{
   };
 }
 
+/**
+ * The people of `userIds` who reach the drive's workspace (iam/membership-read.ts
+ * `workspaceMembersAmong`): the ones a share of a Files folder or a config
+ * path takes (`grantee_not_in_workspace` otherwise, A2.5, A2.10).
+ */
+export async function peopleReachingWorkspace(drive: DriveRow, userIds: readonly string[]): Promise<Set<string>> {
+  return new Set((await workspaceMembersAmong(drive.accountId, drive.projectId!, userIds)).map((r) => r.user_id));
+}
+
 /** One conflict notice of the drive, or null. */
 export async function driveConflict(driveId: string, conflictId: string): Promise<{ path: string } | null> {
   const [row] = await db
@@ -99,4 +111,13 @@ export async function driveConflict(driveId: string, conflictId: string): Promis
 
 export async function dismissConflict(conflictId: string, userId: string): Promise<void> {
   await db.update(driveConflicts).set({ dismissedAt: new Date(), dismissedBy: userId }).where(eq(driveConflicts.conflictId, conflictId));
+}
+
+/** Project names by id, for the account's Files storage list. */
+export async function projectNames(ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!ids.length) return out;
+  const rows = await db.select({ id: projectsView.projectId, name: projectsView.name }).from(projectsView).where(inArray(projectsView.projectId, ids));
+  for (const r of rows) out.set(r.id, r.name);
+  return out;
 }

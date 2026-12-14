@@ -10,7 +10,7 @@ import { Badge } from '../../../primitives/badge';
 import { Button } from '../../../primitives/button';
 import { ConfirmDialog } from '../../../primitives/confirm-dialog';
 import Hint from '../../../primitives/hint';
-import { InfoBanner } from '../../../primitives/info-banner';
+import { Alert as BannerAlert, AlertDescription as BannerAlertDescription} from '../../../primitives/alert';
 import Loading from '../../../primitives/loading';
 import { Skeleton } from '../../../primitives/skeleton';
 import { errorToast, successToast } from '../../../primitives/toast';
@@ -159,6 +159,31 @@ export function describeBase(
   };
 }
 
+/**
+ * What the card header names. The slug shows only when it says something the
+ * display name does not ("Default" over `default` read "Default default
+ * Default"), and the `Default` badge only when there is another template to
+ * tell it apart from.
+ */
+export function templateHeaderLabels(
+  template: Pick<SandboxTemplate, 'name' | 'slug' | 'is_default'>,
+  templateCount: number,
+): { showSlug: boolean; showDefaultBadge: boolean } {
+  const dashed = template.name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+/, '');
+  // Trailing dashes with a loop: `/-+$/` backtracks quadratically on a long run of dashes.
+  let end = dashed.length;
+  while (end > 0 && dashed[end - 1] === '-') end -= 1;
+  const nameAsSlug = dashed.slice(0, end);
+  return {
+    showSlug: nameAsSlug !== template.slug.toLowerCase(),
+    showDefaultBadge: Boolean(template.is_default) && templateCount > 1,
+  };
+}
+
 /** Locale-aware age for the runtime footer's "Checked …" stamp. */
 
 export function TemplateStateLine({ tone, label }: { tone: TemplateTone; label: string }) {
@@ -199,11 +224,16 @@ export function TemplateRuntimeFooter({
   const observedAt = latestObservedAt(coverage);
 
   return (
-    <div className="border-border/60 bg-muted/25 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t px-4 py-2.5">
+    <div className="border-border bg-muted/25 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t px-4 py-2.5">
       <span className="text-muted-foreground shrink-0 text-xs">{runtimeLabel}</span>
       <div className="flex flex-wrap items-center gap-1.5">
         {available.map((item) => (
-          <SandboxProviderBadge key={item.provider} item={item} copy={badgeCopy} />
+          <SandboxProviderBadge
+            key={item.provider}
+            item={item}
+            copy={badgeCopy}
+            showProvider={available.length > 1}
+          />
         ))}
       </div>
       {observedAt ? (
@@ -220,11 +250,13 @@ function TemplateCard({
   template,
   canManage,
   onEdit,
+  templateCount,
 }: {
   projectId: string;
   template: SandboxTemplate;
   canManage: boolean;
   onEdit: (tpl: SandboxTemplate) => void;
+  templateCount: number;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const t = useTranslations('settings.sandbox');
@@ -256,7 +288,7 @@ function TemplateCard({
     onError: (err: Error) => errorToast(err.message || tI18nComplete('texta422c2e168e4')),
   });
 
-  const stateInfo = describeState(template.provider_state || template.daytona_state, {
+  const stateInfo = describeState(template.provider_state, {
     active: t('states.ready'),
     pulling: t('states.pulling'),
     building: t('states.building'),
@@ -275,10 +307,11 @@ function TemplateCard({
     builtFrom: t('facts.builtFrom'),
     kortixDefault: t('facts.kortixDefault'),
   });
+  const header = templateHeaderLabels(template, templateCount);
 
   return (
     <>
-      <li className="bg-popover overflow-hidden rounded-md border">
+      <li className="bg-popover overflow-hidden rounded-lg border">
         {/* One left edge for the whole card. The header used to lead with a
             `size-9` tile, which pushed the name and status to x=64px while the
             spec grid below started at x=16px — two competing left edges inside
@@ -290,11 +323,13 @@ function TemplateCard({
           <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-foreground truncate text-sm font-medium">{template.name}</span>
-              <Badge variant="secondary" size="sm">
-                {template.slug}
-              </Badge>
-              {template.is_default ? (
-                <Badge variant="muted" size="sm">
+              {header.showSlug ? (
+                <Badge variant="secondary">
+                  {template.slug}
+                </Badge>
+              ) : null}
+              {header.showDefaultBadge ? (
+                <Badge variant="muted">
                   {t('defaultBadge')}
                 </Badge>
               ) : null}
@@ -307,7 +342,7 @@ function TemplateCard({
                 <>
                   <Hint label={t('actions.edit')} side="top">
                     <Button
-                      size="icon-base"
+                      size="icon"
                       variant="ghost"
                       className="transition-transform active:scale-[0.96]"
                       onClick={() => onEdit(template)}
@@ -318,7 +353,7 @@ function TemplateCard({
                   </Hint>
                   <Hint label={t('actions.delete')} side="top">
                     <Button
-                      size="icon-base"
+                      size="icon"
                       variant="ghost"
                       className="text-destructive hover:text-destructive transition-transform active:scale-[0.96]"
                       disabled={deleteMut.isPending}
@@ -336,7 +371,6 @@ function TemplateCard({
               )}
               {templateId && (
                 <Button
-                  size="sm"
                   variant="outline"
                   className="gap-1.5 transition-transform active:scale-[0.96]"
                   disabled={buildMut.isPending}
@@ -366,7 +400,7 @@ function TemplateCard({
             three numbers repeated down every card, so proportional digits make
             the columns wander between cards. Matches `snapshots-tab.tsx`, the
             other half of this split, which pins its timestamps the same way. */}
-        <dl className="border-border/60 grid grid-cols-2 gap-x-4 gap-y-4 border-t px-4 py-4 tabular-nums sm:grid-cols-3">
+        <dl className="border-border grid grid-cols-2 gap-x-4 gap-y-4 border-t px-4 py-4 tabular-nums sm:grid-cols-3">
           <FactCell icon={CpuIcon} label={t('facts.processor')} value={`${template.cpu} vCPU`} />
           <FactCell
             icon={MemoryIcon}
@@ -489,7 +523,7 @@ export function SandboxTabView({
         {isLoading ? (
           <div className="space-y-2">
             {TEMPLATE_SKELETON_ROWS.map((row) => (
-              <Skeleton key={row} className={cn(TEMPLATE_SKELETON_HEIGHT, 'rounded-md')} />
+              <Skeleton key={row} className={cn(TEMPLATE_SKELETON_HEIGHT, 'rounded-lg')} />
             ))}
           </div>
         ) : isError ? (
@@ -498,7 +532,7 @@ export function SandboxTabView({
             title={copy.loadFailed}
             description={errorMessage}
             action={
-              <Button variant="outline" size="sm" onClick={onRetry}>
+              <Button variant="outline" onClick={onRetry}>
                 {copy.retry}
               </Button>
             }
@@ -506,7 +540,6 @@ export function SandboxTabView({
         ) : (
           <div className="space-y-4">
             <p className="text-muted-foreground text-sm text-pretty">
-              {copy.descriptionStart} <code className="font-mono">/workspace</code>.{' '}
               {copy.descriptionEnd}{' '}
               <code className="font-mono">sandbox.templates</code>{' '}
               {tI18nComplete.raw('text582967534d0f')}{' '}
@@ -515,9 +548,9 @@ export function SandboxTabView({
             </p>
 
             {templatesError ? (
-              <InfoBanner tone="warning">
+              <BannerAlert variant="warning" ><BannerAlertDescription>
                 {copy.configReadFailed} {templatesError}
-              </InfoBanner>
+              </BannerAlertDescription></BannerAlert>
             ) : null}
 
             {isEmpty ? (
@@ -585,7 +618,6 @@ export function SandboxTab({ projectId }: { projectId: string }) {
 
   const newTemplateAction = canManage ? (
     <Button
-      size="sm"
       variant="outline"
       className="gap-1.5 transition-transform active:scale-[0.96]"
       onClick={openNewForm}
@@ -605,7 +637,6 @@ export function SandboxTab({ projectId }: { projectId: string }) {
         headerAction={
           canManage ? (
             <Button
-              size="sm"
               variant="secondary"
               className="gap-1.5 transition-transform active:scale-[0.96]"
               onClick={openNewForm}
@@ -629,6 +660,7 @@ export function SandboxTab({ projectId }: { projectId: string }) {
                   template={t}
                   canManage={canManage}
                   onEdit={openEditForm}
+                  templateCount={templates.length}
                 />
               ))}
             </ul>

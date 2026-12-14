@@ -25,7 +25,9 @@ mock.module('react-native', () => ({
 mock.module('react-native-webview', () => ({ WebView: host('webview') }));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'dark' }) }));
 mock.module('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
-mock.module('expo-file-system/legacy', () => ({}));
+/** Every cache file the preview deleted. */
+const deleted: string[] = [];
+mock.module('expo-file-system/legacy', () => ({ deleteAsync: async (uri: string) => void deleted.push(uri) }));
 mock.module('@/components/markdown/mermaid/MermaidBlock', () => ({ MermaidBlock: none }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
 mock.module('@/components/ui/icon', () => ({ Icon: none }));
@@ -43,6 +45,7 @@ mock.module('@/lib/utils/theme', () => ({
 }));
 /** Every Reanimated timing the caption disclosure started: its target and duration. A timing completes at once. */
 const timings: { to: number; duration: number }[] = [];
+let reduceMotion = false;
 mock.module('react-native-reanimated', () => ({
   default: { View: host('animated') },
   Easing: { bezier: (...curve: number[]) => curve, out: () => 0, cubic: 0 },
@@ -55,9 +58,8 @@ mock.module('react-native-reanimated', () => ({
     done?.(true);
     return to;
   },
+  useReducedMotion: () => reduceMotion,
 }));
-let reduceMotion = false;
-mock.module('@/components/session/dot-matrix/use-reduce-motion', () => ({ useReduceMotion: () => reduceMotion }));
 mock.module('@/lib/utils/mono-font', () => ({ MONO_FONT_FAMILY: 'mono' }));
 mock.module('@/lib/logger', () => ({ log: { error: none, warn: none } }));
 mock.module('@/lib/utils/open-link', () => ({ openLink: async () => {} }));
@@ -68,13 +70,20 @@ mock.module('@/lib/icons', () =>
   ),
 );
 mock.module('@/contexts/SandboxContext', () => ({ useSandboxContext: () => ({ sandboxUrl: SANDBOX }) }));
+/** The blob the next blob read returns, and whether converting it fails. */
+let blobData: Blob | undefined;
+let convertFails = false;
 /** Every file read the sheet started: the blob read and the text read, by path. */
 const reads: (string | undefined)[] = [];
 mock.module('@/lib/files/hooks', () => ({
   useSandboxFileContent: (_url: string | undefined, path: string | undefined) => (reads.push(path && `text:${path}`), { data: undefined, isLoading: false, error: null, refetch: none }),
-  useSandboxFileBlob: (_url: string | undefined, path: string | undefined) => (reads.push(path && `blob:${path}`), { data: undefined, isLoading: !!path, error: null, refetch: none }),
-  blobToDataURL: async () => 'data:',
+  useSandboxFileBlob: (_url: string | undefined, path: string | undefined) => (reads.push(path && `blob:${path}`), { data: path ? blobData : undefined, isLoading: !!path && !blobData, error: null, refetch: none }),
+  blobToDataURL: async () => {
+    if (convertFails) throw new Error('read failed');
+    return 'data:';
+  },
   downloadSandboxFileToCache: async () => 'file:///cache/fox.png',
+  downloadSandboxFileForPreview: async (_url: string, path: string) => (reads.push(`file:${path}`), { uri: `file:///cache/preview-${path.split('/').pop()}`, size: 2048 }),
 }));
 mock.module('@/components/kortix/pinned-bar', () => ({ PinnedBar: host('bar'), usePinnedBarInset: () => 56 }));
 mock.module('@/components/kortix/sheet', () => ({ CopyContentButton: none, KortixBottomSheetModal: host('sheet') }));
@@ -85,10 +94,12 @@ mock.module('@/lib/haptics', () => ({ haptics: { tap: none, selection: none, suc
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => ({ 'imageGen.details': 'Image details' })[key] ?? key }) }));
 /** Every path the show card's own sandbox-image load was enabled for. */
 const probes: string[] = [];
+let ownImage: ReturnType<typeof import('../session/turn/use-sandbox-image').useSandboxImage> | undefined;
+const opened: string[] = [];
 mock.module('@/components/session/turn/use-sandbox-image', () => ({
   useSandboxImage: (path: string, enabled: boolean) => {
     if (enabled) probes.push(path);
-    return { phase: 'probing', source: undefined, sizeBytes: null, attempt: 0, loadAnyway: none, handleError: none };
+    return ownImage ?? { phase: 'probing', source: undefined, sizeBytes: null, attempt: 0, loadAnyway: none, handleError: none };
   },
   useSandboxUrl: () => SANDBOX,
 }));
@@ -96,7 +107,7 @@ mock.module('../session/tool/shared/infrastructure', () => ({
   HighlightedCode: none,
   MarkdownFrontmatterCard: none,
   ToolMarkdown: none,
-  useToolNavigation: () => ({ enabled: true, openFile: none, openExternal: none }),
+  useToolNavigation: () => ({ enabled: true, openFile: (path: string) => opened.push(path), openExternal: none }),
 }));
 mock.module('../session/tool/shared/surface', () => ({ ToolScroll: host('scroll') }));
 mock.module('../session/tool/shared/styles', () => ({
@@ -127,7 +138,12 @@ afterEach(async () => {
   await act(async () => tree?.unmount());
   tree = undefined;
   reads.length = 0;
+  deleted.length = 0;
+  blobData = undefined;
+  convertFails = false;
   probes.length = 0;
+  ownImage = undefined;
+  opened.length = 0;
   timings.length = 0;
   reduceMotion = false;
   // Order-independent: an empty store per test.
@@ -167,16 +183,43 @@ test('full screen opens without a loading state when the card already loaded the
   expect(images.map((image) => image.props.source)).toEqual([CARD_SOURCE]);
   // At the measured ratio at once, with no loader and no "Loading image...".
   expect(images[0]!.props.style).toMatchObject({ width: 368, height: 368 / (1254 / 836) });
+  // Workspace images stay memory-only so authenticated customer files are never written to shared disk cache.
+  expect(images[0]!.props.cachePolicy).toBe('memory');
   expect(tree!.root.findAll((node) => (node.type as string) === 'loader')).toHaveLength(0);
   expect(texts().join(' ')).not.toContain('Loading image');
   expect(reads.filter(Boolean)).toEqual([]);
 });
 
-test('a miss reads the file as before', async () => {
+test('a miss streams the image to a cache file and draws it from file://, with no blob read', async () => {
   await act(async () => {
     tree = create(<Sheet path="/workspace/other.png" />);
   });
-  expect(reads.filter(Boolean)).toEqual(['blob:/workspace/other.png']);
+  expect(reads.filter(Boolean)).toEqual(['file:/workspace/other.png']);
+  expect(tree!.root.findAll((node) => node.type === 'image').map((image) => image.props.source)).toEqual([
+    { uri: 'file:///cache/preview-other.png' },
+  ]);
+  // Closing the preview deletes its cache file.
+  await act(async () => tree?.unmount());
+  tree = undefined;
+  expect(deleted).toEqual(['file:///cache/preview-other.png']);
+});
+
+test('a blob that fails to convert reports an error instead of loading forever', async () => {
+  blobData = new Blob(['x']);
+  convertFails = true;
+  let state: ReturnType<typeof useFilePreviewData> | undefined;
+  function Probe() {
+    state = useFilePreviewData({ name: 'notes.docx', path: '/workspace/notes.docx', type: 'file', size: 1, modified: 0 } as never, SANDBOX);
+    return null;
+  }
+  await act(async () => {
+    tree = create(<Probe />);
+  });
+  expect([...new Set(reads.filter(Boolean))]).toEqual(['blob:/workspace/notes.docx']);
+  expect(state!.isLoading).toBe(false);
+  expect(state!.blobUrl).toBeUndefined();
+  expect(String(state!.error)).toContain('read failed');
+  expect(state!.blobError).toBe(state!.error);
 });
 
 test('a show image with the same sha256 as a generated image renders from cache, with no probe', async () => {
@@ -242,3 +285,35 @@ test('the info button is absent without caption data', async () => {
   expect(tree!.root.findAll((node) => node.props.testID === 'file-caption-toggle')).toHaveLength(0);
 });
 
+test('local show keeps cached precedence, native failure fallback, navigation and retry remount', async () => {
+  let failures = 0;
+  const source = { uri: 'file:///synthetic/fox.png', headers: undefined };
+  const loaded: NonNullable<typeof ownImage> = { phase: 'load', source, sizeBytes: 64, attempt: 0, loadAnyway: none, handleError: () => { failures++; } };
+  ownImage = loaded;
+  rememberSharedImage(SANDBOX, FOX, SHA, CARD_SOURCE);
+  const render = () => <ShowContentRenderer type="image" path={FOX} sha256={SHA} fill />;
+  await act(async () => { tree = create(render()); });
+  const root = () => {
+    if (!tree) throw new Error('show renderer is not mounted');
+    return tree;
+  };
+  const image = () => root().root.find((node) => node.type === 'image');
+  expect(image().props.source).toEqual(CARD_SOURCE);
+  expect(image().props.testID).toBe('show-shared-image');
+  expect(image().props.style).toEqual({ width: '100%', height: '100%' });
+  expect(probes).toEqual([]);
+  await act(async () => { image().props.onError(); });
+  expect(image().props.source).toEqual(source);
+  expect(image().props.testID).toBeUndefined();
+  expect(probes).toContain(FOX);
+  const pressable = root().root.find((node) => String(node.type) === 'pressable' && node.props.accessibilityRole === 'imagebutton');
+  expect(pressable.props.disabled).toBe(false);
+  await act(async () => { pressable.props.onPress(); image().props.onError(); });
+  expect(opened).toEqual([FOX]);
+  expect(failures).toBe(1);
+  const previous = image();
+  ownImage = { ...loaded, attempt: 1 };
+  await act(async () => { root().update(render()); });
+  expect(image()).not.toBe(previous);
+  expect(image().props.contentFit).toBe('contain');
+});

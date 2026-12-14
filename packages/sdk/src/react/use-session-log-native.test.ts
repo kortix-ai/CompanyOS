@@ -56,6 +56,24 @@ test.each([false, true])('joins only the requested session while local rows exis
   expect(shown?.messages.map((message) => message.message_id)).toEqual(root.messages.map((message) => message.message_id));
 });
 
+test('a converted alias never shows an orphan legacy fragment', () => {
+  const own = structuredClone(fixture);
+  const root = own.threads[0];
+  if (!root) throw new Error('missing root');
+  seed({ ...own, threads: [{ ...root, messages: [] }] }, 'other-session');
+  root.ext = { opencode: { version: 'kortix.transcript.v1', native_id: 'converted-native-id' } };
+  seed(own);
+  optimistic(root.thread_id);
+  mount();
+  act(() => useSyncStore.getState().applyEvent({
+    id: 'legacy-delta', type: 'message.part.delta',
+    properties: { sessionID: root.thread_id, messageID: 'orphan', partID: 'tail', field: 'text', delta: 'tail only' },
+  }));
+  expect(shown?.messages.map((message) => message.message_id)).toEqual([
+    ...root.messages.map((message) => message.message_id), 'optimistic',
+  ]);
+});
+
 test('does not join legacy rows owned by a different session', () => {
   seed();
   const root = fixture.threads[0];

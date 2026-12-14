@@ -23,7 +23,6 @@ import {
 import { currentSavedCopyStore } from '../core/session-sync/saved-copy-store';
 import { isStaleSessionLogPage, selectSessionLog, selectSessionLogThread } from '../core/session-log/store';
 import type { SessionLog, SessionLogThread } from '../core/session-log/types';
-import { selectSessionRows } from './session-transcript-subscription';
 import { usePacedStoreValue, useSessionMessages, type SessionMessagesOptions, type SessionMessagesSource } from './use-session-messages';
 
 /** The unpaced selector's answer while `throttleMs` paces the thread. */
@@ -150,9 +149,9 @@ export function useSessionLogThread(
     const id = thread.thread_id;
     const owner = resolveSessionCacheOwnerScope('none', `${session.projectId}/${session.sessionId}`);
     if (sessionCacheOwnerScopesConflict(getSessionCacheOwnership(id), owner)) return thread;
-    // The compatibility join must not resolve this thread id against another session's log.
-    const rows = selectSessionRows(state, id, { [session.sessionId]: log });
-    return sessionLogThreadWithV1Rows(log, thread, rows, (messageId) => state.optimisticEchoOf(id, messageId));
+    // Join local v1 rows directly; projecting a log back to v1 can resolve the wrong thread.
+    const rows = state.buildSessionMessages(id, state.messages[id], state.parts);
+    return sessionLogThreadWithV1Rows(log, thread, rows, (messageId) => state.optimisticEchoOf(id, messageId), (fragmentId) => state.isFragment(id, fragmentId));
   };
   // Unpaced: a plain store subscription. Paced: the selector is constant, and the paced
   // value delivers the thread on its own schedule, as `useSessionMessages` paces the v1 rows.

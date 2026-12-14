@@ -17,6 +17,9 @@ const Empty = () => null;
 
 let record: any;
 let recordOptions: any;
+// The workspace list the app already holds (`useWorkspaces`): a flagged kind's row needs its flag on in one of them.
+const CALENDAR_ON = [{ project: { experimental: { calendar: true } } }];
+let workspaceRows: any[] = CALENDAR_ON;
 let rows: any[] = [];
 let groups: string[] = [];
 const calls: { name: string; args: unknown[] }[] = [];
@@ -52,6 +55,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/contexts': { useAuthContext: () => ({ user: { id: 'user-1' } }) },
   '@/lib/haptics': { haptics: { tap() {}, selection() {} } },
   '@/lib/notifications/registration': { carryOverLegacyKinds: async () => spy('carryOver')() },
+  '@/lib/projects/hooks': { useWorkspaces: () => ({ rows: workspaceRows }) },
 };
 const real = new Set([
   'react',
@@ -88,6 +92,8 @@ const KINDS = {
   automation_recovered: { push: false, email: false },
   capture_device_down: { push: true, email: true },
   capture_device_recovered: { push: true, email: false },
+  channel_failed: { push: true, email: true },
+  channel_recovered: { push: true, email: false },
 };
 function recordWith(extra: Record<string, unknown> = {}) {
   return {
@@ -108,6 +114,7 @@ beforeEach(() => {
   groups = [];
   record = recordWith();
   recordOptions = undefined;
+  workspaceRows = CALENDAR_ON;
   useNotificationStore.setState({ preferences: PHONE });
 });
 afterEach(async () => {
@@ -143,24 +150,39 @@ describe('Settings → Notifications', () => {
       'Recovery alert',
       'Capture computer stopped',
       'Capture computer recording again',
+      'Channel failing',
+      'Channel working again',
       'Device settings',
     ]);
     expect(row('Turn failed').right.props.checked).toBe(false);
     expect(row('Question').right.props.checked).toBe(true);
     expect(row('Recovery alert').right.props.checked).toBe(false);
+    expect(row('Channel failing').right.props.checked).toBe(true);
   });
 
-  test('a kind in hidden_kinds has no row; the retired Message kind never has one', async () => {
+  test('a kind in hidden_kinds has no row; retired kinds never have one', async () => {
     const labels = () => rows.map((props) => props.label);
     record = recordWith({ data: { kinds: KINDS, email_available: true, hidden_kinds: ['shared'] } });
     await render();
     expect(labels()).not.toContain('Message');
+    expect(labels()).not.toContain('Mentions');
     expect(labels()).not.toContain('Shared with you');
     expect(labels()).toContain('Question');
     record = recordWith();
     await render();
     expect(labels()).not.toContain('Message');
+    expect(labels()).not.toContain('Mentions');
     expect(labels()).toContain('Shared with you');
+  });
+
+  test('retired Mentions stay absent even with legacy preferences and calendar workspaces', async () => {
+    record = recordWith({ data: { kinds: { ...KINDS, mention: { push: true, email: true } } } });
+    for (const workspaces of [[], [{ project: { experimental: { calendar: false } } }], CALENDAR_ON]) {
+      workspaceRows = workspaces;
+      await render();
+      expect(rows.map((props) => props.label)).not.toContain('Mentions');
+      expect(row('Shared with you')).toBeDefined();
+    }
   });
 
   test("a session kind shows on only when the record and this phone's switch are both on", async () => {

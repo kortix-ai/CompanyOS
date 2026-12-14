@@ -30,7 +30,7 @@
 import { createHash } from 'node:crypto';
 import type { AgentGrant } from '@kortix/db';
 import { connectors as connectorsTable, sessionColleagueAccess } from '@kortix/db';
-import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { agentMayUseConnector, agentMayUseEnv } from '../../iam/agent-scope';
 import { canonicalConnectorAlias } from '../../shared/connector-alias';
 import { db } from '../../shared/db';
@@ -42,11 +42,11 @@ import { listResolvedProjectSecrets, secretKeyCollisionInAllowlist } from '../se
 import { myKortixAgentGrant } from './my-kortix-agent';
 
 /** The create body key. */
-export const COLLEAGUE_ACCESS_BODY_KEY = 'colleague_access';
+const COLLEAGUE_ACCESS_BODY_KEY = 'colleague_access';
 /** Items per list. A colleague that needs more is a project agent. */
 export const COLLEAGUE_ACCESS_MAX_ITEMS = 20;
 /** An open ask, and an allow nobody used, close after this. */
-export const COLLEAGUE_ACCESS_TTL_MS = 24 * 60 * 60 * 1000;
+const COLLEAGUE_ACCESS_TTL_MS = 24 * 60 * 60 * 1000;
 /** The 409 a start answers while its list waits for a person. */
 export const COLLEAGUE_ACCESS_APPROVAL_REQUIRED = 'COLLEAGUE_ACCESS_APPROVAL_REQUIRED';
 
@@ -60,7 +60,7 @@ export interface ColleagueAccess {
 
 export type ColleagueAccessDecision = 'allow' | 'deny';
 
-export type ColleagueAccessParse = { ok: true; value: ColleagueAccess | null } | { ok: false; error: string };
+type ColleagueAccessParse = { ok: true; value: ColleagueAccess | null } | { ok: false; error: string };
 
 function parseList(raw: unknown, field: string, canonical: (value: string) => string): string[] | string {
   if (raw === undefined || raw === null) return [];
@@ -134,7 +134,7 @@ export function itemsNoAgentHolds(loaded: LoadedAgents, access: ColleagueAccess)
   ];
 }
 
-export type ColleagueAccessItemsCheck =
+type ColleagueAccessItemsCheck =
   | { ok: true; access: ColleagueAccess }
   | { ok: false; status: 404 | 409; body: Record<string, unknown> };
 
@@ -327,6 +327,7 @@ export async function myKortixSessionGrant(
       defaultBranch: project.defaultBranch,
       manifestPath: project.manifestPath ?? 'kortix.yaml',
       gitAuthToken: null,
+      ...(project.metadata === undefined ? {} : { metadata: project.metadata }),
     },
     // The resolver's own option: a load that does not come back — a git
     // blip, an unresolvable ref, a broken `imports:` — THROWS instead of
@@ -353,12 +354,14 @@ export async function myKortixSessionGrant(
 }
 
 /** The git context a My Kortix grant needs to consult the manifest. */
-export type MyKortixProjectGitContext = {
+type MyKortixProjectGitContext = {
   projectId: string;
   repoUrl: string;
   /** Absent/empty: no manifest can be read, so nothing can be in repair mode. */
   defaultBranch: string | null | undefined;
   manifestPath: string | null | undefined;
+  /** The project row's `metadata`, when the caller read it: the config store decides the `config_volume` flag from it with no query. */
+  metadata?: unknown;
 };
 
 /** The list a person allowed for this colleague session. Null: none (any other session). */
@@ -420,6 +423,8 @@ export async function listOpenColleagueAccessAsks(input: {
   projectId: string;
   sessionIds?: readonly string[];
   limit: number;
+  /** One more condition on the ask's session id, applied before the limit (`listOpenAsks`: closed Bot tasks). */
+  sessionFilter?: (sessionId: typeof sessionColleagueAccess.sessionId) => SQL | undefined;
 }): Promise<ColleagueAccessAsk[]> {
   if (input.sessionIds && input.sessionIds.length === 0) return [];
   const rows = await db
@@ -431,6 +436,7 @@ export async function listOpenColleagueAccessAsks(input: {
         isNull(sessionColleagueAccess.decidedAt),
         gt(sessionColleagueAccess.expiresAt, sql`NOW()`),
         input.sessionIds ? inArray(sessionColleagueAccess.sessionId, [...input.sessionIds]) : undefined,
+        input.sessionFilter?.(sessionColleagueAccess.sessionId),
       ),
     )
     .orderBy(desc(sessionColleagueAccess.askedAt))

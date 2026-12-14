@@ -1,6 +1,7 @@
 'use client';
 
-import { AnimatePresence, m, useReducedMotion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
+import { useReducedMotion } from '../../internal/hooks/use-reduced-motion';
 import { useEffect, useState } from 'react';
 
 import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix';
@@ -28,7 +29,7 @@ const ROLL_SWAP = {
   initial: { transform: 'translateY(100%)', opacity: 0 },
   animate: { transform: 'translateY(0%)', opacity: 1 },
   exit: { transform: 'translateY(-100%)', opacity: 0 },
-  transition: { type: 'spring', duration: 0.4, bounce: 0 },
+  transition: { type: 'spring', duration: 0.3, bounce: 0 },
 } as const;
 
 const FADE_SWAP = {
@@ -44,6 +45,7 @@ export function SessionBusyIndicator({
   retryLabel,
   ambient = false,
   sessionId,
+  glyph,
   className,
 }: {
   statusText?: string;
@@ -62,6 +64,8 @@ export function SessionBusyIndicator({
    * surfaces (home demo, debug harness) omit it and keep the default glyph.
    */
   sessionId?: string;
+  /** Replaces the session's dot-matrix glyph (one host-chosen mark, same 14px slot). */
+  glyph?: React.ReactNode;
   className?: string;
 }): React.ReactElement {
   const reduceMotion = useReducedMotion() ?? false;
@@ -103,10 +107,10 @@ export function SessionBusyIndicator({
         className,
       )}
     >
-      <SessionDotMatrix sessionId={sessionId} size={14} className="shrink-0" />
+      {glyph ?? <SessionDotMatrix sessionId={sessionId} size={14} className="shrink-0" />}
       <span className="relative min-w-0 flex-1" aria-hidden>
         {isRetrying ? (
-          <span className="text-muted-foreground/70 block truncate text-sm leading-5 tabular-nums">
+          <span className="text-muted-foreground block truncate text-sm leading-5 tabular-nums">
             {label}
           </span>
         ) : (
@@ -128,7 +132,7 @@ export function SessionBusyIndicator({
               </AnimatePresence>
             </span>
             {elapsed ? (
-              <span className="text-muted-foreground/70 shrink-0 text-sm leading-5 tabular-nums">
+              <span className="text-muted-foreground shrink-0 text-sm leading-5 tabular-nums">
                 {elapsed}
               </span>
             ) : null}

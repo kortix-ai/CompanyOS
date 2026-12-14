@@ -4,8 +4,8 @@
  * Loading looks like the thread it becomes (Jay, 2026-09-24): `ProjectScreen`
  * renders the thread header (floating menu button + the session title) beside
  * it, and this view draws the rest of the page — the user's first message
- * and its files where the thread shows them, one `KortixLoader` in the
- * centre, and the composer at the bottom, disabled until the thread replaces
+ * and its files where the thread shows them, an inline connection status beneath it,
+ * and the composer at the bottom, disabled until the thread replaces
  * this view. No step checklist, no timer, no Cancel bar.
  *
  * When the runtime fails to boot (a repo-materialization / git-clone failure
@@ -17,13 +17,13 @@
  *
  * With a SAVED COPY (`thread`: the copy this device kept, then the server's;
  * `hooks/useSavedCopy.ts`) the view is the thread itself: its turns,
- * read-only, and a status card above the composer saying what the computer
- * is doing. The loader is gone — the conversation is the content. A failure takes
+ * read-only, without routine infrastructure notices above the composer.
+ * The loader is gone — the conversation is the content. A failure takes
  * the composer's slot here too, so the thread stays readable, the rule the web
  * follows: a readable conversation is never replaced by a card.
  *
  * A conversation the saved copy proves EMPTY (`empty`) has nothing to wait
- * for: no loader, the status card and the composer.
+ * for: no loader, only the composer.
  *
  * The composer is disabled until the thread replaces this view: no typing,
  * no keyboard (Jay, 2026-10-02). A waking composer that took text had no agent
@@ -36,7 +36,7 @@
  */
 
 import React from 'react';
-import { ScrollView, View, type ScrollViewInstance } from 'react-native';
+import { FlatList, ScrollView, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
   sessionLogTurns,
@@ -53,7 +53,6 @@ import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { COMPOSER_CARD_CLASS, Composer } from '@/components/kortix/composer';
-import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { FLOATING_MENU_CLEARANCE } from '@/components/session/FloatingMenuButton';
 import { ComposerBottomFade, composerSafeAreaPadding } from '@/components/session/composer-bottom-fade';
 import { AttachmentTile } from '@/components/session/attachment-tile';
@@ -63,6 +62,7 @@ import { SessionDotMatrix } from '@/components/session/dot-matrix/session-dot-ma
 import { ToolFilePreviewHost, useToolFilePreviewStore } from '@/components/session/tool/shared/navigation';
 import { turnTopGap } from '@/lib/session/auto-scroll';
 import { THEME } from '@/lib/utils/theme';
+import { useTone } from '@/lib/utils/tone';
 import type { AttachedFile } from '@/lib/session/attachments';
 import { isPreviewableImage } from '@/lib/session/attachment-tile';
 import { splitPastedContent } from '@kortix/shared';
@@ -94,9 +94,8 @@ export function SessionConnecting({
   onCancel,
   onRestart,
   restarting,
-  showLoader = true,
+  showStatus = true,
   thread,
-  statusLabel,
   sessionId,
   empty = false,
   projectId,
@@ -115,14 +114,11 @@ export function SessionConnecting({
   onRestart?: () => void;
   restarting?: boolean;
   /**
-   * Draw the centre loader. False while the project drawer covers this view:
-   * the drawer owns the one loader then (KRTX-244).
+   * Draw the inline status. Hidden while the project drawer covers the view.
    */
-  showLoader?: boolean;
+  showStatus?: boolean;
   /** The session's saved copy, shown as the thread while the computer wakes. */
   thread?: SessionLogThread;
-  /** What the computer is doing, for the status card above the composer (`sessionConnectionLabel`). */
-  statusLabel?: string | null;
   /** The runtime session the saved copy belongs to; tool rows read it. */
   sessionId?: string;
   /** The saved copy proves the conversation empty: nothing to wait for. */
@@ -136,6 +132,7 @@ export function SessionConnecting({
   projectId?: string;
   projectSessionId?: string;
 }) {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const participants = useSessionParticipants(projectId, projectSessionId).data;
   const messageAuthors = useSessionMessageAuthors(projectId, projectSessionId).data;
@@ -154,7 +151,6 @@ export function SessionConnecting({
       <SavedThread
         turns={turns}
         sessionId={sessionId}
-        statusLabel={statusLabel ?? null}
         imageStep={imageStep}
         error={error}
         onCancel={onCancel}
@@ -170,7 +166,7 @@ export function SessionConnecting({
     return (
       <View style={{ flex: 1 }} className="bg-background">
         <FloatingComposerArea>
-          {imageStep ? <ImageStatus step={imageStep} /> : statusLabel ? <WakingStatus label={statusLabel} /> : null}
+          {imageStep ? <ImageStatus step={imageStep} /> : null}
           <View className="px-4 pb-3 pt-1">
             <WakingComposer />
           </View>
@@ -223,17 +219,15 @@ export function SessionConnecting({
             ) : null}
           </View>
         ) : null}
-        {/* No conversation above: the failure sits where the eye already is,
-            the centre, not down in the composer's slot (Jay, 2026-10-02). */}
-        <View style={{ flex: 1 }} className="justify-center">
-          {error ? (
+        {error ? (
+          <View style={{ flex: 1 }} className="justify-center">
             <ConnectErrorState error={error} onCancel={onCancel} onRestart={onRestart} restarting={restarting} sessionId={sessionId} />
-          ) : showLoader ? (
-            <View className="items-center">
-              <KortixLoader size="medium" />
-            </View>
-          ) : null}
-        </View>
+          </View>
+        ) : showStatus && !imageStep ? (
+          <View className="pt-4" accessibilityLiveRegion="polite">
+            <Text variant="muted">{t('common.loading')}</Text>
+          </View>
+        ) : null}
       </View>
 
       {/* The thread's composer, floating where `SessionPage` puts it
@@ -287,30 +281,7 @@ function WakingComposer() {
 }
 
 /**
- * What the computer is doing: a card above the composer with the composer
- * card's own surface (`COMPOSER_CARD_CLASS`), so the two read as a pair. The
- * dot sits on the first line of text, the words on the composer's text inset.
- */
-function WakingStatus({ label }: { label: string }) {
-  return (
-    <View className="px-4 pb-2" accessibilityLiveRegion="polite">
-      <View className={COMPOSER_CARD_CLASS}>
-        <View className="flex-row items-start gap-2.5 px-2 py-1">
-          {/* One text line tall (leading-5), so the dot centres on the first line. */}
-          <View className="h-5 justify-center">
-            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: THEME.accent.yellow }} />
-          </View>
-          <Text variant="muted" className="flex-1 leading-5" numberOfLines={2}>
-            {label}
-          </Text>
-        </View>
-      </View>
-    </View>
-  );
-}
-
-/**
- * The sandbox image step: `WakingStatus`'s card, dot and inset, with a title,
+ * The sandbox image step: the composer card, dot and inset, with a title,
  * the step's own line and the time since it began. The image name is left
  * out: a provider snapshot name tells a phone user nothing.
  */
@@ -318,12 +289,13 @@ export function ImageStatus({ step }: { step: SessionImageStep }) {
   const { t } = useTranslation();
   const now = useNow();
   const line = t(`sessionImage.states.${step.state}`);
+  const yellow = THEME.accent[useTone()].yellow;
   return (
     <View className="px-4 pb-2" accessibilityLiveRegion="polite" testID="session-image-status">
       <View className={COMPOSER_CARD_CLASS}>
         <View className="flex-row items-start gap-2.5 px-2 py-1">
           <View className="h-5 justify-center">
-            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: THEME.accent.yellow }} />
+            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: yellow }} />
           </View>
           <View className="flex-1" accessible accessibilityLabel={`${t('sessionImage.title')}. ${line}`}>
             <View className="flex-row items-baseline justify-between gap-3">
@@ -352,7 +324,6 @@ export function ImageStatus({ step }: { step: SessionImageStep }) {
 function SavedThread({
   turns,
   sessionId,
-  statusLabel,
   imageStep,
   error,
   onCancel,
@@ -366,44 +337,49 @@ function SavedThread({
   participants?: SessionParticipants;
   messageAuthors?: SessionMessageAuthors;
   sessionId?: string;
-  statusLabel: string | null;
   error?: SessionConnectError | null;
   onCancel: () => void;
   onRestart?: () => void;
   restarting?: boolean;
 }) {
   const insets = useSafeAreaInsets();
-  const scrollRef = React.useRef<ScrollViewInstance>(null);
+  const scrollRef = React.useRef<FlatList<SessionLogTurn>>(null);
   const viewerId = participants?.participants.find((person) => person.is_viewer)?.user_id;
   // The floating composer area's height: the newest turn rests above it.
   const [bottomHeight, setBottomHeight] = React.useState(0);
+  const renderTurn = React.useCallback(
+    ({ item: turn, index }: { item: SessionLogTurn; index: number }) => {
+      const gap = turnTopGap({ index, working: false, pending: false, previousPending: false });
+      return (
+        <View style={gap > 0 ? { marginTop: gap } : undefined}>
+          <SessionTurn
+            turn={turn}
+            sessionId={sessionId}
+            onFileMention={openFilePreview}
+            rewindDisabled
+            sender={messageAvatarPerson(messageAuthors, turn.id)}
+            stoppedBy={turnStoppedBy(messageAuthors, viewerId, turn.id)}
+          />
+        </View>
+      );
+    },
+    [messageAuthors, sessionId, viewerId],
+  );
   // Laid out exactly as `SessionPage`'s list: no list-level side padding (each
   // turn pads itself, `px-4` in `SessionTurn`), web's `mt-12` between turns
   // (`turnTopGap`), and attachment tiles / file mentions opening the Recent
   // files sheet (`ToolFilePreviewHost`).
   return (
     <View style={{ flex: 1 }} className="bg-background">
-      <ScrollView
+      <FlatList
         ref={scrollRef}
+        data={turns}
+        keyExtractor={savedTurnKey}
+        renderItem={renderTurn}
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingTop: insets.top + FLOATING_MENU_CLEARANCE, paddingBottom: bottomHeight + 12 }}
-        onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}>
-        {turns.map((turn, index) => {
-          const gap = turnTopGap({ index, working: false, pending: false, previousPending: false });
-          return (
-            <View key={turn.id} style={gap > 0 ? { marginTop: gap } : undefined}>
-              <SessionTurn
-                turn={turn}
-                sessionId={sessionId}
-                onFileMention={openFilePreview}
-                rewindDisabled
-                sender={messageAvatarPerson(messageAuthors, turn.id)}
-                stoppedBy={turnStoppedBy(messageAuthors, viewerId, turn.id)}
-              />
-            </View>
-          );
-        })}
-      </ScrollView>
+        onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}
+      />
 
       <FloatingComposerArea onHeight={setBottomHeight}>
         {error ? (
@@ -412,7 +388,7 @@ function SavedThread({
           </View>
         ) : (
           <>
-            {imageStep ? <ImageStatus step={imageStep} /> : statusLabel ? <WakingStatus label={statusLabel} /> : null}
+            {imageStep ? <ImageStatus step={imageStep} /> : null}
             <View className="px-4 pb-3 pt-1">
               <WakingComposer />
             </View>
@@ -423,6 +399,10 @@ function SavedThread({
       <ToolFilePreviewHost />
     </View>
   );
+}
+
+function savedTurnKey(turn: SessionLogTurn) {
+  return turn.id;
 }
 
 function openFilePreview(path: string) {

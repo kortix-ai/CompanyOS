@@ -42,14 +42,17 @@ const PINS: Record<string, Pin> = {
   status: [1, '5f209fc572d0a7acb8d95907588435959c13c2cdf13b74503b603524afdb59a3', 2, 'empty'],
   digest: [1, '1b98706b9b37fff00642271c6dab8ed12e0c236d4cf58cf3c05a80835803e029', 2, 'empty'],
   forward: [2, '5ca8093c8f0ca9b2d4b2711dfa1f5fbd0276b758afc7055997ee3054beeb86ab', 2],
-  shell: [1, '904c52a3be97326ca52637377989f60b13303d6f24f599525472dd330f0cbd68', 2, 'empty'],
+  // The terminal protocol with resume added `-- <command>`, the reconnect and the exit codes.
+  shell: [1, 'df4263e53e499791a75e7492b5c1801ca883db8ac4f6ffacdd89438bc5d9a14e', 2, 'empty'],
   attachments: [2, '3c1d2c8a0082644072173e55728e5e5b220bc5076fcbb55b54e89b51ecc8a6b9', 2],
   pending: [2, '2c11c80895de49241302f71478c81d0bce6df40bcab02ff0cc07c8220f9645b3', 2],
+  usage: [2, '79a5f8d9822aba5f01b14191be5dc0cadb4dba0d2a4068e77cff0967cfbf7a40', 2],
   approve: [2, 'dc12cdc172d1c4613cc155486dec12b0ea68ecb00c96c03991c7edccb943d7e4', 2],
   answer: [2, 'f56c86211bced1c3d7531eb3b82b0889251de89b3c98c0ee95658605f92634e1', 2],
   approvals: [2, '65b3a5675a051f2a856d00c24e56d5214a0905bb653ed7ac3724678c77de3fd8', 2],
   cp: [2, 'd7a53a21e6591c386a5af4c868dc69cff0ec084f2e76fd5f6b641fff1b5a0ec9', 2, 'help'],
   stop: [2, 'd7f06d7a478438a30a1f30136969082e740a0cf197ba650a9435a24436248738', 2],
+  resize: [2, '6222f387af4bc959f07b75da773e04df30b9ed6d38af49596e30a3b16af753a3', 2, 'help'],
   start: [2, 'fc37a9895a4033ce54aac8cfe7279c937dbe1e7e746d51de062dad5ee32af342', 2],
   restore: [2, '4ef80b50c8cd6ab9e2ca1523a8dc863c7af7dfcab6bc0b9770e1fd7fb23369ee', 2],
   recover: [2, '830ab1b89ca9a3907a29e2329b3b04f5dc6c61c97a9f39aa2d41157fdda35080', 2],
@@ -68,7 +71,9 @@ const PINS: Record<string, Pin> = {
 
 /** The group help's sha: bare `sessions`, `<sub> --help` behind the group
  *  guard and the group's own `--help` all print the same bytes. */
-const GROUP_HELP_SHA = '2ed05b6e020d3d0e9ed2bd52cce7b7183a52921c57123ad1cd5fcae7fd19d108';
+// PR #12798 added space-related session flags to the group help. The terminal
+// protocol with resume added `shell -- <command>`. `resize` added its line.
+const GROUP_HELP_SHA = '408abe51cb25af78f3ad3cc9ae2822e0d015c51826ef2ea04eb636079926ea3c';
 
 async function runCli(args: string[]) {
   const env: Record<string, string | undefined> = {

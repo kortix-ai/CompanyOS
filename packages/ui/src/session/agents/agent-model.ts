@@ -128,6 +128,7 @@ export function stripGroups(input: {
   now: number;
 }): StripGroups {
   const seen = new Set<string>();
+  const teammateSet = new Set(input.teammates);
   const agents: AgentRow[] = [];
   const team: AgentRow[] = [];
   for (const session of [...input.teammates, ...input.children]) {
@@ -136,7 +137,7 @@ export function stripGroups(input: {
     seen.add(session.session_id);
     const row = agentRowOf(session);
     if (!isActive(row.state) && row.state !== 'idle' && input.now - row.activityMs > RECENT_MS) continue;
-    const isTeammate = session.team_lead_session_id === input.leadSessionId || input.teammates.includes(session);
+    const isTeammate = session.team_lead_session_id === input.leadSessionId || teammateSet.has(session);
     (isTeammate ? team : agents).push(row);
   }
   const order = (a: AgentRow, b: AgentRow) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || b.activityMs - a.activityMs;
@@ -174,9 +175,10 @@ export interface LineSummary extends StripCounts {
 }
 
 /** What the agents line says: `2 agents · 1 working`, `2 agents · poet done`, `1 workflow running`. */
-export function lineSummary(rows: readonly AgentRow[], runs: readonly { status: string }[]): LineSummary {
+export function lineSummary(rows: readonly AgentRow[], runs: readonly { status: string; awaitingApproval?: boolean }[]): LineSummary {
   const counts = stripCounts(rows);
-  const runningRuns = runs.filter((run) => run.status === 'running').length;
+  // A run whose approval is still open has not started: it is not running.
+  const runningRuns = runs.filter((run) => run.status === 'running' && run.awaitingApproval !== true).length;
   let newest: AgentRow | null = null;
   for (const row of rows) if (!newest || row.activityMs > newest.activityMs) newest = row;
   const mark: LineMark =

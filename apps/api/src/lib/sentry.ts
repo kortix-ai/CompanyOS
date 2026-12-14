@@ -10,7 +10,7 @@
  */
 
 import * as Sentry from '@sentry/bun';
-import { redactSentryRequestSecrets } from './redact-url-secrets';
+import { redactSentryRequestHeaders, redactSentryRequestSecrets } from './redact-url-secrets';
 
 // ─── Configuration ──────────────────────────────────────────────────────────
 
@@ -91,7 +91,7 @@ export const SENTRY_IGNORE_ERRORS = [
   'max clients reached in session mode',
   'EMAXCONNSESSION',
   // Expected source-address validation rejection from
-  // `assertAllowedSourceAddress` (the marketplace LFI/SSRF guard — non-https
+  // `assertAllowedSourceAddress` (the LFI/SSRF guard — non-https
   // URL, private host, local-folder path). The throw is now a TYPED
   // `AllowedSourceValidationError` (code `invalid_source_address`) that the
   // connector `POST /connectors` + `POST /connectors/auth-discovery` route
@@ -101,7 +101,7 @@ export const SENTRY_IGNORE_ERRORS = [
   // throw that slips a route-level catch (a future call site, a
   // fire-and-forget path) stops paging instead of surfacing as an unhandled
   // 500. The guard is a VALID security validation, not a server defect.
-  'Only https registry URLs on public hosts are allowed.',
+  'Only https URLs on public hosts are allowed.',
 ] as const;
 
 /**
@@ -140,23 +140,13 @@ if (SENTRY_DSN) {
       if (event.transaction?.includes('/health')) return null;
       // Don't trace CORS preflights
       if (event.contexts?.trace?.op === 'http' && event.request?.method === 'OPTIONS') return null;
-      // An Artifact live socket's `?ticket=` never leaves the process.
-      return redactSentryRequestSecrets(event);
+      // No credential header or query value leaves the process.
+      return redactSentryRequestSecrets(redactSentryRequestHeaders(event));
     },
 
-    // Enrich error events with extra context
     beforeSend(event) {
-      // Redact sensitive headers
-      if (event.request?.headers) {
-        const headers = event.request.headers as Record<string, string>;
-        for (const key of ['authorization', 'cookie', 'x-kortix-token', 'x-api-key']) {
-          if (headers[key]) {
-            headers[key] = '[Filtered]';
-          }
-        }
-      }
-      // An Artifact live socket's `?ticket=` never leaves the process.
-      return redactSentryRequestSecrets(event);
+      // No credential header or query value leaves the process.
+      return redactSentryRequestSecrets(redactSentryRequestHeaders(event));
     },
   });
 

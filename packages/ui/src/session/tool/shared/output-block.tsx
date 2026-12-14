@@ -14,7 +14,7 @@ import { useState } from 'react';
 
 /**
  * This is deliberately NOT a card, which is why it keeps its own `bg-muted/20
- * rounded-sm px-3 py-2` while every card normalized onto the surface gates.
+ * rounded-md px-3 py-2` while every card normalized onto the surface gates.
  *
  * `ToolOutputCard`, `ToolResultCard`, `ToolCodeCard` and bash's command card
  * are all TOP-LEVEL: each is the one object a tool row hangs under itself, so
@@ -22,7 +22,7 @@ import { useState } from 'react';
  * the panel because the row card is already that frame. This block is none of
  * those. It is a nested passage of wrapped text — mono or markdown, `whitespace-
  * pre-wrap wrap-break-word`, so it has no x-scroll to reconcile — and it has no
- * frame to drop, because `bg-muted/20 rounded-sm` is a shade change, not an
+ * frame to drop, because `bg-muted/20 rounded-md` is a shade change, not an
  * edge. It marks "this stretch is the tool's raw words" the way a blockquote
  * marks quoted text, and it does that whether it sits inside a card, inside a
  * `ToolSection`/`FoldedSection`, or straight in a row body. Handing it to
@@ -43,12 +43,12 @@ export function OutputBlock({
   return (
     <div
       data-scrollable
-      className={cn('bg-muted/20 max-h-96 overflow-auto rounded-sm px-3 py-2', className)}
+      className={cn('bg-muted/20 max-h-96 overflow-auto rounded-md px-3 py-2', className)}
     >
       {markdown ? (
         <UnifiedMarkdown content={text} trust="agent" />
       ) : (
-        <pre className="text-muted-foreground/80 font-mono text-xs wrap-break-word whitespace-pre-wrap">
+        <pre className="text-muted-foreground font-mono text-xs wrap-break-word whitespace-pre-wrap">
           {text}
         </pre>
       )}
@@ -69,7 +69,7 @@ export function ToolSection({
 }) {
   return (
     <div className={cn('space-y-1', className)}>
-      <div className="text-muted-foreground/60 text-[10px] font-medium tracking-wider uppercase">
+      <div className="text-muted-foreground text-[10px] font-medium tracking-wider uppercase">
         {label}
       </div>
       {children}
@@ -120,7 +120,7 @@ export function FoldedSection({
       <DisclosureTrigger>
         <div
           className={cn(
-            'text-muted-foreground/60 hover:text-muted-foreground flex w-full cursor-pointer items-center gap-1 text-left text-[10px] font-medium tracking-wider uppercase transition-colors',
+            'text-muted-foreground hover:text-foreground flex w-full cursor-pointer items-center gap-1 text-left text-[10px] font-medium tracking-wider uppercase transition-colors',
             triggerClassName,
           )}
         >
@@ -154,7 +154,7 @@ export function ToolField({
 }) {
   return (
     <div className="flex items-baseline gap-2 text-xs">
-      <span className="text-muted-foreground/60 shrink-0">{label}</span>
+      <span className="text-muted-foreground shrink-0">{label}</span>
       <span className={cn('text-foreground/80 min-w-0 truncate', mono && 'font-mono')}>
         {value}
       </span>

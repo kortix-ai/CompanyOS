@@ -49,6 +49,26 @@ describe('GeneralTabView', () => {
     expect(out).toContain('name-icon-marker');
   });
 
+  test('one Workspace group holds the rows and the id; the account part follows it', () => {
+    const out = renderToStaticMarkup(
+      <GeneralTabView
+        part="settings"
+        workspaceRows={<div>rows-marker</div>}
+        workspaceId="ws-synthetic-1"
+        afterSlot={<div>after-marker</div>}
+      />,
+    );
+    // The rows and the id share one bordered group: the id row is the next
+    // row after the marker, with no group boundary between them.
+    const group = out.slice(out.indexOf('rows-marker'), out.indexOf('after-marker'));
+    expect(group).toContain('Workspace ID');
+    expect(group).toContain('ws-synthetic-1');
+    expect(out.indexOf('rows-marker')).toBeLessThan(out.indexOf('Workspace ID'));
+    expect(out.indexOf('Workspace ID')).toBeLessThan(out.indexOf('after-marker'));
+    // `part="settings"` (the General rail row) draws no Danger zone.
+    expect(out).not.toContain('Delete workspace');
+  });
+
   test('the general fields slot renders before the Delete workspace section', () => {
     const out = renderToStaticMarkup(
       <GeneralTabView generalFieldsSlot={<div>fields-marker</div>} />,
@@ -80,6 +100,17 @@ describe('GeneralTabView', () => {
     expect(out).toContain('ws-synthetic-1');
     expect(out).toContain('Leave workspace');
     expect(out.indexOf('Leave workspace')).toBeLessThan(out.indexOf('Delete workspace'));
+  });
+
+  test('the Workspace ID shows all 36 characters: it wraps instead of being cut off', () => {
+    const id = '00000000-0000-4000-8000-000000000000';
+    const out = renderToStaticMarkup(<GeneralTabView workspaceId={id} />);
+    const code = out.match(/<code class="([^"]*)">([^<]*)<\/code>/);
+    expect(code?.[2]).toBe(id);
+    expect(code?.[1].split(' ')).toContain('break-all');
+    expect(code?.[1].split(' ')).not.toContain('truncate');
+    // No fixed cap on the row: at 1440 px the old `max-w-80` left 241 px for 283 px of text.
+    expect(out).not.toContain('max-w-80');
   });
 
   test('the last owner gets no Leave row', () => {

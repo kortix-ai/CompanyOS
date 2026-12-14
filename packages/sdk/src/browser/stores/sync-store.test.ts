@@ -2792,9 +2792,11 @@ describe("useSyncStore — buildSessionMessages (the one shared join)", () => {
 		const ref = new WeakRef(capture(sessionID).rows);
 		drop();
 		// A WeakRef target stays alive until the current job ends, and JSC scans
-		// the stack conservatively: a stale slot can pin the rows through one
-		// collection. Give them a few full collections, each on a fresh job.
-		for (let round = 0; round < 5 && ref.deref() !== undefined; round++) {
+		// the stack conservatively: a stale slot can pin the rows through several
+		// collections (five were not enough on a loaded CI runner, run
+		// 43543224012). Give them up to twenty, each on a fresh job; a real leak
+		// keeps the rows through all of them.
+		for (let round = 0; round < 20 && ref.deref() !== undefined; round++) {
 			await new Promise((resolve) => setTimeout(resolve, 0));
 			Bun.gc(true);
 		}
@@ -4651,3 +4653,27 @@ test("reset releases every per-session mark", () => {
 	useSyncStore.getState().reset();
 	expectFreshLifetime("ses_release");
 });
+
+for (const lateAlias of [false, true]) {
+ test(`echo retirement publishes one complete state and preserves server parts (late alias: ${lateAlias})`, () => {
+  const store = useSyncStore.getState();
+  store.optimisticAdd("ses_1", userMessage("msg_boundary_opt"), [textPart("prt_local", "msg_boundary_opt", "local")]);
+  store.markOptimisticDispatched("ses_1", "msg_boundary_opt");
+  if (lateAlias) {
+   store.markOptimisticInboxBacked("ses_1", "msg_boundary_opt");
+   store.applyEvent({ id: "evt_boundary", type: "message.updated", properties: { sessionID: "ses_1", info: userMessage("msg_boundary_real") } });
+  }
+  store.upsertPart("msg_boundary_real", textPart("prt_server", "msg_boundary_real", "server"));
+  const observations: string[][] = [];
+  const unsubscribe = useSyncStore.subscribe((state) => {
+   observations.push((state.messages["ses_1"] ?? []).map((message) => message.id));
+   expect(state.parts["msg_boundary_opt"]).toBeUndefined();
+   expect(state.parts["msg_boundary_real"]?.[0]).toMatchObject({ text: "server" });
+  });
+  try {
+   if (lateAlias) store.registerOptimisticEcho("ses_1", "msg_boundary_opt", "msg_boundary_real");
+   else store.applyEvent({ id: "evt_boundary", type: "message.updated", properties: { sessionID: "ses_1", info: userMessage("msg_boundary_real") } });
+  } finally { unsubscribe(); }
+  expect(observations).toEqual([["msg_boundary_real"]]);
+ });
+}

@@ -127,6 +127,7 @@ export function MemberTableRow({
   pending = false,
   invited = false,
   onOpen,
+  openLabel,
   avatar,
   name,
   email,
@@ -144,6 +145,8 @@ export function MemberTableRow({
   invited?: boolean;
   /** Row click: opens the member's access panel. */
   onOpen?: () => void;
+  /** The open button's accessible name; the email by default. */
+  openLabel?: string;
   avatar: ReactNode;
   name: string;
   email: string;
@@ -162,7 +165,7 @@ export function MemberTableRow({
       aria-selected={select ? selected : undefined}
       className={cn(
         MEMBER_GRID,
-        'group/member relative h-11 rounded-lg px-2',
+        'group/member relative h-11 rounded-xl px-2',
         selected ? 'bg-active' : 'hover:bg-hover',
       )}
     >
@@ -170,13 +173,15 @@ export function MemberTableRow({
         // The whole row opens the member; checkbox and kebab sit above it.
         <button
           type="button"
-          aria-label={email}
+          aria-label={openLabel ?? email}
           onClick={onOpen}
           className="focus-visible:ring-ring absolute inset-0 rounded-[inherit] outline-none focus-visible:ring-1"
         />
       ) : null}
       <SelectCell select={select} />
-      <span role="cell" className="flex min-w-0 items-center gap-3">
+      {/* `pr-3`: the grid has no column gap, so at phone width the tags
+          ("You") would touch the role badge in the next column. */}
+      <span role="cell" className="flex min-w-0 items-center gap-3 pr-3">
         {avatar}
         <span
           className={cn(
@@ -197,7 +202,7 @@ export function MemberTableRow({
         {/* The role as a neutral borderless `Badge`, the same recipe as the
             Roles pane's Built-in / Custom tags. */}
         {roleCell ?? (
-          <Badge variant={tone} className="max-w-full truncate normal-case ring-0">
+          <Badge variant={tone} className="max-w-full truncate normal-case">
             {role}
           </Badge>
         )}

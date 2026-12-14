@@ -51,6 +51,7 @@ function usePortReachability(proxyUrl: string): ReachabilityStatus {
     let cancelled = false;
 
     async function probe() {
+      if (typeof document !== 'undefined' && document.hidden) return;
       try {
         // no-cors gives an opaque response (status 0) but succeeds if the
         // server is listening. If the port is down, fetch throws a TypeError.
@@ -66,11 +67,21 @@ function usePortReachability(proxyUrl: string): ReachabilityStatus {
       }
     }
 
-    probe();
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && !document.hidden) void probe();
+    };
+
+    void probe();
     const interval = setInterval(probe, 10_000);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
     return () => {
       cancelled = true;
       clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
     };
   }, [proxyUrl]);
 
@@ -130,14 +141,14 @@ function InlineIframePreview({ proxyUrl, port }: { proxyUrl: string; port: numbe
   return (
     <div
       className={cn(
-        'border-border/50 mt-2 overflow-hidden rounded-md border transition-colors duration-200',
+        'border-border mt-2 overflow-hidden rounded-lg border transition-colors duration-200',
         expanded ? 'h-[480px]' : 'h-[280px]',
       )}
     >
       {/* Mini toolbar */}
-      <div className="bg-muted/40 border-border/30 flex h-8 shrink-0 items-center gap-1.5 border-b px-2.5">
+      <div className="bg-muted/40 border-border flex h-8 shrink-0 items-center gap-1.5 border-b px-2.5">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <Globe className="text-muted-foreground/50 h-3 w-3 shrink-0" />
+          <Globe className="text-muted-foreground h-3 w-3 shrink-0" />
           <span className="text-muted-foreground truncate font-mono text-xs">
             {tHardcodedUi.raw('i18nComplete.text91901080526c')}
             {port}
@@ -148,7 +159,7 @@ function InlineIframePreview({ proxyUrl, port }: { proxyUrl: string; port: numbe
             type="button"
             onClick={handleRefresh}
             aria-label={tHardcodedUi.raw('i18nComplete.text5b529abadacc')}
-            className="hover:bg-muted/60 text-muted-foreground/50 hover:text-muted-foreground hit-area-2 rounded p-1 transition-colors active:scale-[0.96]"
+            className="hover:bg-muted/60 text-muted-foreground hover:text-foreground hit-area-2 rounded p-1 transition-colors active:scale-[0.96]"
           >
             {isLoading ? (
               <Loading className="in-[button]:text-muted-foreground size-3" />
@@ -173,7 +184,7 @@ function InlineIframePreview({ proxyUrl, port }: { proxyUrl: string; port: numbe
                 ? tHardcodedUi.raw('i18nComplete.text90e8d06c0309')
                 : tHardcodedUi.raw('i18nComplete.text59edd3fe9cc5')
             }
-            className="hover:bg-muted/60 text-muted-foreground/50 hover:text-muted-foreground hit-area-2 rounded p-1 transition-colors active:scale-[0.96]"
+            className="hover:bg-muted/60 text-muted-foreground hover:text-foreground hit-area-2 rounded p-1 transition-colors active:scale-[0.96]"
           >
             {expanded ? <Minimize2 className="size-3" /> : <Maximize2 className="size-3" />}
           </button>
@@ -270,14 +281,14 @@ function SandboxUrlChip({
           {detected.port}
         </span>
         {displayPath && (
-          <span className="text-muted-foreground/60 group-hover/link:text-primary/70 truncate font-mono text-xs transition-colors">
+          <span className="text-muted-foreground group-hover/link:text-primary/70 truncate font-mono text-xs transition-colors">
             {displayPath}
           </span>
         )}
       </button>
 
       {/* Compact action buttons — only visible on hover */}
-      <div className="ml-auto flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/chip:opacity-100">
+      <div className="ml-auto flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/chip:opacity-100 group-focus-within/chip:opacity-100 pointer-coarse:opacity-100">
         <CopyButton code={proxyUrl} />
         <Hint
           label={tHardcodedUi.raw(
@@ -288,7 +299,7 @@ function SandboxUrlChip({
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             onClick={handleOpenExternal}
             aria-label={tHardcodedUi.raw(
               'componentsThreadContentSandboxUrlDetector.line509JsxTextOpenInBrowser',
@@ -307,7 +318,7 @@ function SandboxUrlChip({
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             onClick={navigateToPreviewTab}
             aria-label={tHardcodedUi.raw(
               'componentsThreadContentSandboxUrlDetector.line521JsxTextOpenPreview',
@@ -357,7 +368,7 @@ export function CodeBlockEndpoints({ content, className }: CodeBlockEndpointsPro
   return (
     <div
       className={cn(
-        'bg-secondary flex flex-col divide-y overflow-hidden rounded-md border border-t',
+        'bg-secondary flex flex-col divide-y overflow-hidden rounded-lg border border-t',
         className,
       )}
     >
@@ -392,5 +403,5 @@ export const SandboxUrlDetector: React.FC<SandboxUrlDetectorProps> = ({
   const rawContent = typeof content === 'string' ? content : content ? String(content) : '';
   const safeContent = stripKortixSystemTags(rawContent);
 
-  return <UnifiedMarkdown content={safeContent} trust="agent" isStreaming={isStreaming} genui={genui} />;
+  return <UnifiedMarkdown content={safeContent} trust="agent" isStreaming={isStreaming} genui={genui} lineBreaks="chat" />;
 };

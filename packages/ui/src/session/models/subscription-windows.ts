@@ -9,6 +9,9 @@ import type { useTranslations } from '../../i18n';
 
 export type UsageTone = 'ok' | 'near' | 'critical' | 'limited';
 
+/** The bar fill of each tone: the provider sheet's meters and the picker's subscription rows. */
+export const USAGE_TONE_BAR: Record<UsageTone, string> = { ok: 'bg-primary', near: 'bg-kortix-orange', critical: 'bg-kortix-red', limited: 'bg-kortix-red' };
+
 /** Warn at 80%, turn red at 95%, and distinguish a provider-enforced limit. */
 export function usageTone(window: SubscriptionUsageWindow, limited: boolean): UsageTone {
   if (window.used_percent >= 100 || (limited && window.used_percent >= 90)) return 'limited';
@@ -92,4 +95,19 @@ export function loginLimit(usage: SubscriptionUsage | null, now: number): { limi
   const resets = (full.length ? full : blocking).map((window) => window.resets_at).filter((at): at is string => Boolean(at));
   // Capacity is back only when the LAST full window resets.
   return { limited: true, until: resets.length ? resets.reduce((a, b) => (Date.parse(a) > Date.parse(b) ? a : b)) : null };
+}
+
+/**
+ * A login held by the usage limit set on it (`usage_limit_percent`): a plan window still in
+ * force is at or above the limit. The gateway skips it until the last such window resets
+ * (`until`, null when no reset is known). The server's twin is `accountHold` in
+ * apps/api/src/secrets/account-routing.ts.
+ */
+export function usageLimitHold(usage: SubscriptionUsage | null | undefined, limitPercent: number | null | undefined, now: number): { held: boolean; until: string | null } {
+  if (!usage || !limitPercent) return { held: false, until: null };
+  const atLimit = currentWindows(usage, now).filter((window) => isBlockingWindow(window.id) && window.used_percent >= limitPercent);
+  if (!atLimit.length) return { held: false, until: null };
+  const resets = atLimit.map((window) => window.resets_at);
+  if (resets.some((at) => !at)) return { held: true, until: null };
+  return { held: true, until: (resets as string[]).reduce((a, b) => (Date.parse(a) > Date.parse(b) ? a : b)) };
 }

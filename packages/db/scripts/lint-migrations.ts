@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
 import { loadFileSet } from './load-file-set';
 import { isMigrationFile } from './migration-files';
-import { readFileSync, readdirSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, readSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const DIR = join(import.meta.dir, '..', 'migrations');
+const SNAPSHOT_DIR = join(import.meta.dir, '..', 'drizzle', 'meta');
 const GRANDFATHER_FILE = join(import.meta.dir, '..', 'grandfathered-migrations.json');
 const BACKFILL_GRANDFATHER_FILE = join(import.meta.dir, '..', 'backfill-grandfathered-migrations.json');
 const CONCURRENT_LOCK_TIMEOUT_GRANDFATHER_FILE = join(
@@ -129,6 +130,11 @@ function checkMergeConflictMarkers(filename: string, raw: string): string[] {
   return [];
 }
 
+// Merged before this rule: #12938 and #12944 shipped the same slug and the
+// same constraint, and the second failed every deploy with 42710. Its runtime
+// correction is in migration-runtime-overrides.ts.
+const DUPLICATE_SLUG_ALLOWED = new Set(['20261120094700000_trigger_admissions_workspace_twin.sql']);
+
 // Set-level invariant: every migration's 17-digit timestamp must be unique.
 // (Ordering within a checkout is the sorted filename order; "a new migration
 // must come AFTER every merged one" is enforced by the git-aware sequence gate
@@ -148,7 +154,86 @@ export function lintMigrationSet(filenames: string[]): string[] {
       seen.set(ts, f);
     }
   }
+  // Two migrations with one slug are almost always two branches doing the same
+  // change (the trigger-admissions twin above). Merge dev and drop yours.
+  const slugs = new Map<string, string>();
+  for (const f of filenames) {
+    if (!TS_RE.test(f)) continue;
+    const slug = f.replace(/^\d{17}_/, '').replace(/\.(concurrent\.ts|sql)$/, '');
+    const first = slugs.get(slug);
+    if (first && !DUPLICATE_SLUG_ALLOWED.has(f)) {
+      errors.push(
+        `${f}: duplicate migration slug "${slug}" (also ${first}). Another migration already makes this change: merge dev and check it before you add a second one.`,
+      );
+    } else if (!first) {
+      slugs.set(slug, f);
+    }
+  }
   return errors;
+}
+
+export interface SnapshotLink {
+  file: string;
+  id: string;
+  prevId: string;
+}
+
+// `pnpm migrate:generate` (drizzle-kit) diffs kortix.ts against the snapshot
+// whose FILE NAME sorts last in drizzle/meta/, not against the newest one in
+// the prevId chain. Two rules keep those the same snapshot:
+// - One child per parent. Two snapshots cut from one tail fork the chain, and
+//   the later one lacks the other's changes (learnings 2026-08-27).
+// - The snapshot that sorts last is the newest. On 2026-12-05 #13819 named its
+//   16:20 snapshot 20261205170000, and #13808's 16:47 snapshot sorted before it.
+//   "Schema matches migrations" then re-proposed #13808's DDL on dev and on the
+//   v0.18.0 release pull request.
+// Older snapshots out of name order do no harm, and history has some (07-29,
+// 10-12, 11-06), so only the last one is checked.
+export function lintSnapshotChain(snapshots: SnapshotLink[]): string[] {
+  const errors: string[] = [];
+  const sorted = [...snapshots].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+  const childOf = new Map<string, SnapshotLink>();
+  for (const snapshot of sorted) {
+    const sibling = childOf.get(snapshot.prevId);
+    if (sibling) {
+      errors.push(
+        `drizzle/meta/${snapshot.file} and ${sibling.file} both name ${snapshot.prevId} as their parent: two branches generated from one tail. Merge dev, delete your snapshot and its _journal.json entry, and run \`pnpm migrate:generate\` again.`,
+      );
+    } else {
+      childOf.set(snapshot.prevId, snapshot);
+    }
+  }
+  const last = sorted.at(-1);
+  const firstChild = last ? childOf.get(last.id) : undefined;
+  if (last && firstChild) {
+    let newest = firstChild;
+    const seen = new Set([last.id, newest.id]);
+    for (let next = childOf.get(newest.id); next && !seen.has(next.id); next = childOf.get(newest.id)) {
+      seen.add(next.id);
+      newest = next;
+    }
+    errors.push(
+      `drizzle/meta/${last.file} sorts last, but ${newest.file} is the newest snapshot (${firstChild.file} names it as its parent). \`pnpm migrate:generate\` diffs kortix.ts against the snapshot that sorts last, so it re-proposes every change after it. Name a snapshot by its migration's stamp: rename the one dated ahead of its migration, and its _journal.json tag.`,
+    );
+  }
+  return errors;
+}
+
+// The `id` and `prevId` of every drizzle snapshot. Both are in the first lines
+// of the file, and the snapshots total ~220 MB, so only the head is read.
+export function readSnapshotLinks(dir = SNAPSHOT_DIR): { links: SnapshotLink[]; errors: string[] } {
+  const links: SnapshotLink[] = [];
+  const errors: string[] = [];
+  const head = Buffer.alloc(512);
+  for (const file of readdirSync(dir).filter((name) => name.endsWith('_snapshot.json'))) {
+    const fd = openSync(join(dir, file), 'r');
+    const bytes = readSync(fd, head, 0, head.length, 0);
+    closeSync(fd);
+    const match = /"id":\s*"([^"]+)",\s*"prevId":\s*"([^"]+)"/.exec(head.toString('utf8', 0, bytes));
+    if (match) links.push({ file, id: match[1]!, prevId: match[2]! });
+    else errors.push(`drizzle/meta/${file}: no "id" and "prevId" at the top of the file.`);
+  }
+  return { links, errors };
 }
 
 function stripComments(text: string): string {
@@ -485,6 +570,8 @@ function main(): void {
     warnings.push(...w);
   }
   errors.push(...lintMigrationSet(files));
+  const snapshots = readSnapshotLinks();
+  errors.push(...snapshots.errors, ...lintSnapshotChain(snapshots.links));
   const merged = mergedMigrationFiles();
   if (merged) errors.push(...lintMigrationSequence(files, merged));
 

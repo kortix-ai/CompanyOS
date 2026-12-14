@@ -2,7 +2,6 @@
 
 import { useTranslations } from '@/i18n/use-translations';
 
-import { CheckCircleIcon as CheckCircle2 } from '@phosphor-icons/react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { FormEvent, Suspense, useState } from 'react';
@@ -10,15 +9,20 @@ import { FormEvent, Suspense, useState } from 'react';
 import { ConnectingScreen } from '@/components/dashboard/connecting-screen';
 import { Button } from '@kortix/ui/button';
 import { Input } from '@kortix/ui/input';
-import { FieldError } from '@kortix/ui/internal/auth/auth-primitives';
+import { FieldError, FieldLabel } from '@kortix/ui/internal/auth/auth-primitives';
+import { useKortixAuthFrame } from '@/features/auth/kortix-auth-frame';
 import { AuthCardShell, BackToSignIn } from '@kortix/ui/internal/auth/auth-card-shell';
 import { resetPassword } from '../actions';
 
 function ResetPasswordContent() {
   const t = useTranslations('auth.passwordReset');
+  const frame = useKortixAuthFrame();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const code = searchParams.get('code');
+  // `code`: GoTrue's PKCE redirect, exchanged by the browser client.
+  // `verified=1`: /auth/callback already verified the emailed token hash on
+  // the email-link page's POST and set the session (lib/auth/email-link.ts).
+  const hasLink = Boolean(searchParams.get('code')) || searchParams.get('verified') === '1';
 
   const [pending, setPending] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -33,6 +37,7 @@ function ResetPasswordContent() {
       if (result && typeof result === 'object' && 'success' in result && result.success) {
         const url = new URL(window.location.href);
         url.searchParams.delete('code');
+        url.searchParams.delete('verified');
         router.replace(url.pathname + url.search + url.hash);
         setSuccess(true);
         return;
@@ -49,9 +54,10 @@ function ResetPasswordContent() {
 
   // Link missing / expired — guide the user to request a fresh one instead of
   // dead-ending on an error.
-  if (!code && !success) {
+  if (!hasLink && !success) {
     return (
       <AuthCardShell
+        frame={frame}
         title={t('expired.title')}
         description={t('expired.description')}
         footer={<BackToSignIn />}
@@ -66,14 +72,11 @@ function ResetPasswordContent() {
   if (success) {
     return (
       <AuthCardShell
+        frame={frame}
         title={t('success.title')}
         description={t('success.description')}
         footer={<BackToSignIn />}
       >
-        <div className="border-border bg-muted/60 text-muted-foreground mb-4 flex items-center gap-2 rounded-md border px-3 py-2.5">
-          <CheckCircle2 className="text-kortix-green size-4 shrink-0" />
-          <span className="text-sm">{t('success.changed')}</span>
-        </div>
         <Button asChild size="lg" className="w-full">
           <Link href="/auth">{t('success.signIn')}</Link>
         </Button>
@@ -83,21 +86,22 @@ function ResetPasswordContent() {
 
   return (
     <AuthCardShell
+        frame={frame}
       title={t('form.title')}
       description={t('form.description')}
       footer={<BackToSignIn />}
     >
-      <form onSubmit={handleSubmit} className="space-y-5">
+      {/* POST: a submit before hydration is native, and a GET would put the
+          new password in the URL (KRTX-1850). */}
+      <form method="post" onSubmit={handleSubmit} className="space-y-5">
         <div className="space-y-3">
-          <label htmlFor="password" className="text-muted-foreground text-sm font-medium">
-            {t('form.newPassword')}
-          </label>
+          <FieldLabel htmlFor="password">{t('form.newPassword')}</FieldLabel>
           <Input
             id="password"
             aria-invalid={!!errorMessage || undefined}
             name="password"
             type="password"
-            size="md"
+            size="lg"
             placeholder={t('form.newPasswordPlaceholder')}
             required
             autoComplete="new-password"
@@ -105,15 +109,13 @@ function ResetPasswordContent() {
           />
         </div>
         <div className="space-y-3">
-          <label htmlFor="confirmPassword" className="text-muted-foreground text-sm font-medium">
-            {t('form.confirmPassword')}
-          </label>
+          <FieldLabel htmlFor="confirmPassword">{t('form.confirmPassword')}</FieldLabel>
           <Input
             id="confirmPassword"
             aria-invalid={!!errorMessage || undefined}
             name="confirmPassword"
             type="password"
-            size="md"
+            size="lg"
             placeholder={t('form.confirmPasswordPlaceholder')}
             required
             autoComplete="new-password"

@@ -30,7 +30,9 @@ export function serviceAccountPrincipal(c: Context, id: string, accountId: strin
   c.set('accountId', accountId);
   c.set('iamTokenId', id);
   setSentryUser({ id, accountId });
+  setContextField('authType', 'service_account');
   setContextField('userId', id);
+  setContextField('authSessionId', '');
   setContextField('accountId', accountId);
   if (preview?.enabled) setPreviewSessionCookie(c, preview.token);
   auditLoginSuccess({ c, userId: id, accountId, authType: 'service_account' });
@@ -78,7 +80,9 @@ export function patPrincipal(c: Context, result: Awaited<ReturnType<typeof impor
     });
   }
   setSentryUser({ id: userId, accountId: result.accountId });
+  setContextField('authType', c.get('authType'));
   setContextField('userId', userId);
+  setContextField('authSessionId', result.sessionId ?? '');
   if (result.accountId) setContextField('accountId', result.accountId);
   if (preview?.enabled) setPreviewSessionCookie(c, preview.token);
   auditLoginSuccess({ c, userId, accountId: result.accountId ?? null, authType: c.get('authType') === 'service_account' ? 'service_account' : 'pat',
@@ -95,13 +99,18 @@ export async function jwtPrincipal(c: Context, userId: string, email: string, pa
   // aal2 session there (2026-10-01: chat `/bind` asked for the code again
   // after every step-up).
   if (payload?.aal) c.set('mfaAal', payload.aal);
+  // The same level on the request context, for gates that never see the Hono
+  // context (the sandbox-proxy admin override, `requestAdminMfaVerified`).
+  if (typeof payload?.aal === 'string') setContextField('authAal', payload.aal);
   if (!preview || path === 'network') {
     if (payload?.session_id) c.set('sessionId', payload.session_id);
     if (typeof payload?.iat === 'number') c.set('sessionIat', payload.iat);
   }
   if (!preview && path === 'local') await jitSyncSso(userId, email, payload);
   setSentryUser({ id: userId, email: sentryEmail ?? email });
+  setContextField('authType', c.get('authType'));
   setContextField('userId', userId);
+  setContextField('authSessionId', typeof payload?.session_id === 'string' ? payload.session_id : '');
   setContextField('userEmail', email);
   if (preview?.enabled) setPreviewSessionCookie(c, preview.token);
   auditLoginSuccess({ c, userId, authType: 'supabase', metadata: !preview && path === 'local'

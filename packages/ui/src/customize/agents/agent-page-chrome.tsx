@@ -29,9 +29,8 @@ import { SETTINGS_SIDEBAR_WIDTH_PX } from '../../internal/components/nav-rail';
 import { CaretRightIcon } from '@phosphor-icons/react';
 import { useInCustomizeFrame } from '../shared/customize-tab-bar';
 import { cn } from '../../internal/lib/utils';
+import { ActionBar, ActionBarDock } from '../../primitives/action-bar';
 import { Button } from '../../primitives/button';
-import { ButtonGroup } from '../../primitives/button-group';
-import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix';
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -41,12 +40,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '../../primitives/alert-dialog';
-import { Kbd } from '../../primitives/kbd';
 import { useOptionalSidebar } from '../../primitives/sidebar';
 import { Skeleton } from '../../primitives/skeleton';
 import { StatusDot, type StatusTone } from '../../primitives/status';
 import { UiLink as Link, useUiShallowNavigate } from '../../providers/ui-provider';
-import { m, useReducedMotion } from 'motion/react';
 
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 
@@ -154,12 +151,15 @@ export function AgentBreadcrumbHeader({
   title,
   badges,
   actions,
+  bare = false,
 }: {
   listHref: string;
   slug: string;
   title: ReactNode;
   badges?: ReactNode;
   actions?: ReactNode;
+  /** The agent rail (`agent_rail`): the sidebar names the agent, so the row holds the actions only. */
+  bare?: boolean;
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const sidebar = useOptionalSidebar();
@@ -170,6 +170,7 @@ export function AgentBreadcrumbHeader({
       data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
     >
       {framed ? null : <SidebarToggle />}
+      {bare ? <div className="flex-1" /> : (
       <nav aria-label={tI18nComplete.raw('text2bd873d6c734')} className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
         <Link
           href={listHref}
@@ -183,6 +184,7 @@ export function AgentBreadcrumbHeader({
         <h1 className="text-foreground min-w-0 truncate text-sm font-medium">{title}</h1>
         {badges ? <span className="flex shrink-0 items-center gap-1.5">{badges}</span> : null}
       </nav>
+      )}
       {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
     </header>
   );
@@ -200,10 +202,13 @@ export function AgentRail({
   groups,
   active,
   dirty,
+  desktop = true,
 }: {
   groups: AgentRailGroup[];
   active: AgentRailKey;
   dirty?: readonly AgentRailKey[];
+  /** False: on desktop the workspace sidebar lists these rows (the agent rail, `agent_rail`), so only the narrow pills render. */
+  desktop?: boolean;
 }) {
   const t = useI18nTranslations('agentEditor.tabs');
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
@@ -215,11 +220,11 @@ export function AgentRail({
     const Icon = item.key in SECTION_ICON ? SECTION_ICON[item.key as keyof typeof SECTION_ICON] : null;
     const className = horizontal
       ? cn(
-          'flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm whitespace-nowrap transition-colors duration-fast',
+          'flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm whitespace-nowrap transition-colors duration-fast',
           on ? 'bg-active text-foreground font-medium' : 'text-muted-foreground hover:bg-hover hover:text-foreground',
         )
       : cn(
-          'flex h-8 w-full shrink-0 items-center gap-2 rounded-md px-2.5 text-left text-sm transition-colors duration-fast',
+          'flex h-8 w-full shrink-0 items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors duration-fast',
           'text-foreground hover:bg-hover',
           on && 'bg-active font-medium',
           on ? '[&>svg]:text-foreground' : '[&>svg]:text-muted-foreground',
@@ -264,6 +269,7 @@ export function AgentRail({
           </div>
         </FadedScrollArea>
       </nav>
+      {desktop ? (
       <aside
         className="hidden min-h-0 shrink-0 flex-col border-r md:flex"
         style={{ width: SETTINGS_SIDEBAR_WIDTH_PX }}
@@ -280,6 +286,7 @@ export function AgentRail({
           ))}
         </nav>
       </aside>
+      ) : null}
     </>
   );
 }
@@ -327,22 +334,22 @@ export function AgentPageSkeleton() {
         data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
       >
         {framed ? null : <SidebarToggle />}
-        <Skeleton className="h-3.5 w-14 rounded-sm py-0" />
-        <Skeleton className="h-4 w-40 rounded-sm py-0" />
+        <Skeleton className="h-3.5 w-14 rounded-md py-0" />
+        <Skeleton className="h-4 w-40 rounded-md py-0" />
       </header>
       <div className="flex min-h-0 flex-1" aria-hidden>
         <div className="hidden shrink-0 space-y-1.5 border-r px-2 pt-3 md:block" style={{ width: SETTINGS_SIDEBAR_WIDTH_PX }}>
-          <Skeleton className="mb-2 h-3 w-16 rounded-sm py-0" />
+          <Skeleton className="mb-2 h-3 w-16 rounded-md py-0" />
           {Array.from({ length: 4 }).map((_, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: fixed-length placeholder
-            <Skeleton key={i} className="h-8 w-full rounded-md py-0" />
+            <Skeleton key={i} className="h-8 w-full rounded-lg py-0" />
           ))}
         </div>
         <div className="min-h-0 flex-1 overflow-hidden px-4 pt-8 md:px-8 lg:pt-12">
           <div className="mx-auto w-full max-w-3xl space-y-6">
-            <Skeleton className="h-6 w-32 rounded-sm py-0" />
-            <Skeleton className="h-20 w-full rounded-md py-0" />
-            <Skeleton className="h-80 w-full rounded-lg py-0" />
+            <Skeleton className="h-6 w-32 rounded-md py-0" />
+            <Skeleton className="h-20 w-full rounded-lg py-0" />
+            <Skeleton className="h-80 w-full rounded-xl py-0" />
           </div>
         </div>
       </div>
@@ -367,11 +374,10 @@ export function AgentStatePage({ title, children }: { title: ReactNode; children
 }
 
 /**
- * The unsaved-edits bar, in the shape of the select-mode bar every list uses
- * (`SelectionBar`, the Triggers bulk bar): one popover card, the state on the
- * left with the changed tabs muted after it, then one secondary ButtonGroup of
- * text buttons (Discard, Save ⌘S). It rises in like that bar and leaves at
- * once. While the save runs, the session dot matrix leads and both disable.
+ * The agent page's unsaved-edits bar: an `ActionBar` docked at the bottom of
+ * the page, titled "Unsaved changes." with the changed tabs muted after it, then
+ * Discard and Save ⌘S (the page binds the key). While the save runs, the
+ * session dot matrix leads and both disable.
  */
 export function SaveBar({
   dirty,
@@ -379,6 +385,7 @@ export function SaveBar({
   changed,
   onDiscard,
   onSave,
+  suggest = false,
 }: {
   dirty: boolean;
   pending: boolean;
@@ -386,41 +393,29 @@ export function SaveBar({
   changed: string;
   onDiscard: () => void;
   onSave: () => void;
+  /** With `path_access` on, at write: the draft changes a permission line, so Save sends a suggestion (A7.2). */
+  suggest?: boolean;
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
-  const reduceMotion = useReducedMotion();
+  const t = useI18nTranslations('agentEditor.tabs');
   if (!dirty) return null;
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center px-4">
-      <m.div
-        initial={{ opacity: 0, transform: reduceMotion ? 'translateY(0px)' : 'translateY(8px)' }}
-        animate={{ opacity: 1, transform: 'translateY(0px)', transition: { duration: 0.18, ease: [0.23, 1, 0.32, 1] } }}
-        className="bg-popover text-popover-foreground border-border pointer-events-auto flex w-full items-center gap-3 rounded-lg border p-2 pl-3.5 shadow-md md:w-auto md:min-w-md md:max-w-full"
-      >
-        <span className="flex min-w-0 flex-1 items-center gap-2 text-sm font-medium" aria-live="polite">
-          {pending ? <SessionDotMatrix size={14} className="shrink-0" /> : null}
-          <span className="shrink-0">{tI18nComplete.raw('textefa5855ff509')}</span>
-          <span className="text-muted-foreground min-w-0 truncate font-normal">{changed}</span>
-        </span>
-        <ButtonGroup className="shrink-0">
-          <Button type="button" variant="secondary" size="sm" className="h-8 shrink-0" onClick={onDiscard} disabled={pending}>
-            {tI18nComplete.raw('texteb1a70e39274')}
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            className="h-8 shrink-0 gap-1.5"
-            onClick={onSave}
-            disabled={pending}
-            aria-busy={pending || undefined}
-          >
-            {tI18nComplete.raw('text1509f561f241')}
-            <Kbd>{tI18nComplete.raw('text8cd003e6301b')}</Kbd>
-          </Button>
-        </ButtonGroup>
-      </m.div>
-    </div>
+    <ActionBarDock>
+      <ActionBar
+        title={tI18nComplete.raw('textefa5855ff509')}
+        description={suggest ? t('suggestNote', { changed }) : changed}
+        busy={pending}
+        actions={[
+          { id: 'discard', label: tI18nComplete.raw('texteb1a70e39274'), onSelect: onDiscard },
+          {
+            id: 'save',
+            label: suggest ? t('suggestChanges') : tI18nComplete.raw('text1509f561f241'),
+            kbd: ['mod', 'S'],
+            onSelect: onSave,
+          },
+        ]}
+      />
+    </ActionBarDock>
   );
 }
 
@@ -453,10 +448,10 @@ export function LeaveDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>{t('stay')}</AlertDialogCancel>
-          <Button variant="secondary" size="sm" onClick={onLeave} disabled={pending}>
+          <Button variant="secondary" onClick={onLeave} disabled={pending}>
             {t('leave')}
           </Button>
-          <Button size="sm" onClick={onSaveAndLeave} disabled={pending} aria-busy={pending || undefined}>
+          <Button onClick={onSaveAndLeave} disabled={pending} aria-busy={pending || undefined}>
             {t('saveAndLeave')}
           </Button>
         </AlertDialogFooter>
@@ -466,6 +461,6 @@ export function LeaveDialog({
 }
 
 /** The agent's display name, for header titles. */
-export function agentTitle(slug: string): string {
-  return agentDisplayName(slug);
+export function agentTitle(slug: string, title?: string | null): string {
+  return agentDisplayName(slug, title);
 }

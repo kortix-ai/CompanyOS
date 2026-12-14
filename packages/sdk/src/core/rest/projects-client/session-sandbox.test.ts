@@ -3,6 +3,7 @@ import { configureKortix } from "../../http/config";
 import { clearSessionFresh, markSessionFresh } from "../../http/fresh-sessions";
 import { clearSessionRuntime, getSessionRuntime,
 } from "../../session/session-runtime-registry";
+import { withSizelessURLSearchParams } from "../../test-fixtures";
 import { isSessionStartError,
   projectSessionStartSeed,
   sessionStartKey, startWorkspaceSession, startWorkspaceSessionOrThrow,
@@ -48,7 +49,7 @@ function readySandbox(overrides: Partial<{ external_id: string | null }> = {}) {
     session_id: SESSION,
     project_id: PROJECT,
     account_id: "acct-1",
-    provider: "daytona" as const,
+    provider: "platinum" as const,
     external_id: "ext-1",
     base_url: null,
     status: "active" as const,
@@ -69,7 +70,7 @@ test("projectSessionStartSeed turns a running inventory row into a ready cache s
     branch_name: SESSION,
     base_ref: "main",
     sandbox_id: "sbx-db-1",
-    sandbox_provider: "daytona",
+    sandbox_provider: "platinum",
     sandbox_url: "http://test.local/v1/p/ext-1/8000",
     runtime_session_id: "oc-1",
     name: null,
@@ -92,7 +93,7 @@ test("projectSessionStartSeed turns a running inventory row into a ready cache s
       session_id: SESSION,
       project_id: PROJECT,
       account_id: "acct-1",
-      provider: "daytona",
+      provider: "platinum",
       external_id: "ext-1",
       base_url: "http://test.local/v1/p/ext-1/8000",
       status: "active",
@@ -115,7 +116,7 @@ test("projectSessionStartSeed rejects stale or incomplete inventory rows", () =>
     branch_name: SESSION,
     base_ref: "main",
     sandbox_id: "sbx-db-1",
-    sandbox_provider: "daytona",
+    sandbox_provider: "platinum",
     sandbox_url: "http://test.local/v1/p/ext-1/8000",
     runtime_session_id: "oc-1",
     name: null,
@@ -393,4 +394,13 @@ test("startProjectSessionOrThrow keeps the billing detail of a 402 for the upgra
   expect(error.status).toBe(402);
   expect(error.detail?.code).toBe("insufficient_credits");
   expect(error.detail?.account_id).toBe("acct-1");
+});
+
+test("startProjectSession keeps wait_ms under the mobile URLSearchParams polyfill (KRTX-4898)", async () => {
+  nextResponse = {
+    status: 200,
+    body: { stage: "provisioning", agent_name: "default", retriable: true, sandbox: null, runtime_session_id: null },
+  };
+  await withSizelessURLSearchParams(() => startWorkspaceSession(PROJECT, SESSION, 5_500));
+  expect(last().url).toContain("/start?wait_ms=5500");
 });

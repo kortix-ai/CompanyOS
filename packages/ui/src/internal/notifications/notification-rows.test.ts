@@ -226,6 +226,10 @@ describe('tags and types', () => {
     expect(
       rowDestination(row({ ...alert, trigger_slug: 'nightly', url: '/workspaces/p1/admin/triggers?notification=n1' })),
     ).toBe('triggers');
+    // A channel health alert opens the workspace's channels, whatever its stored path.
+    for (const kind of ['channel_failed', 'channel_recovered'] as const) {
+      expect(rowDestination(row({ kind, session_id: null, url: '/workspaces/p1/admin/connectors?notification=n1' }))).toBe('channels');
+    }
   });
 
   test('the badge clamps at 99+', () => {
@@ -306,5 +310,30 @@ describe('tabRows', () => {
   test('a tab counts only its unread rows', () => {
     expect(tabUnreadCount(rows, 'needs')).toBe(1);
     expect(tabUnreadCount(rows, 'done')).toBe(2);
+  });
+  test('Needs you leaves out an answered question or a decided permission; All keeps it', () => {
+    const answered = row({ kind: 'question', resolved: true, title: 'answered' });
+    const decided = row({ kind: 'permission', resolved: true, title: 'decided' });
+    const open = row({ kind: 'question', resolved: false, title: 'open' });
+    const legacy = row({ kind: 'permission', title: 'older API, no field' });
+    const failed = row({ kind: 'turn_error', title: 'failed' });
+    const all = [answered, decided, open, legacy, failed];
+    expect(tabRows(all, 'needs').map((r) => r.title)).toEqual(['open', 'older API, no field', 'failed']);
+    expect(tabRows(all, 'done').map((r) => r.title)).toEqual([]);
+    expect(tabRows(all, 'all')).toHaveLength(5);
+    expect(tabUnreadCount(all, 'needs')).toBe(3);
+  });
+
+  test('a read turn_error, automation_failed or channel_failed stays in Needs you', () => {
+    const failed = row({ kind: 'turn_error', read: true });
+    const automation = row({ kind: 'automation_failed', read: true });
+    const channel = row({ kind: 'channel_failed', read: true, session_id: null });
+    expect(tabRows([failed, automation, channel], 'needs')).toHaveLength(3);
+  });
+
+  test('a channel that works again is Done, not Needs you', () => {
+    const recovered = row({ kind: 'channel_recovered', session_id: null });
+    expect(tabRows([recovered], 'needs')).toHaveLength(0);
+    expect(tabRows([recovered], 'done')).toHaveLength(1);
   });
 });

@@ -7,6 +7,9 @@ import { GOAL_LIMITS, GOAL_OPEN_STATES, type GoalCapabilities } from '@kortix/ap
 import type { ProjectGoalCriterion } from '@kortix/db';
 import { parseDurationSeconds } from '@kortix/manifest-schema';
 import type { GoalRow } from './store';
+import { isUuid } from '../../shared/validate';
+import { DESKTOP_MOUNT_PATH } from '../../drives/folders';
+import { goalScopeFolder } from '../../drives/own-files';
 
 /**
  * Who calls. The route derives it from the credential, never from a body:
@@ -37,7 +40,7 @@ export function isBoundGoal(goal: { setup: Record<string, unknown> }): boolean {
 
 /** The marker every prompt the goal engine writes starts with (`goalWakePrompt`). */
 const wakeMarker = (boxFolder: string): string => `Goal wake: ${boxFolder}.`;
-const NAMED_GOAL = /\bgoal ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/;
+const NAMED_GOAL = /\bgoal ([0-9a-f-]{36})\b/g;
 
 /**
  * A prompt the goal engine queued, not a person, and the goal it names: one
@@ -47,13 +50,26 @@ const NAMED_GOAL = /\bgoal ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
  * the heartbeat, so a fire queued before it is known by its text.
  */
 export function goalEnginePrompt(prompt: { source: string; text: string }): { goalId: string | null } | null {
-  const goalId = prompt.text.match(NAMED_GOAL)?.[1] ?? null;
+  const goalId = [...prompt.text.matchAll(NAMED_GOAL)].map((m) => m[1]!).find(isUuid) ?? null;
   if (prompt.source === 'system:goal') return { goalId };
   return prompt.source === 'trigger:reminder' && goalId && prompt.text.includes('Goal wake: ') ? { goalId } : null;
 }
 
 export function isOpenState(state: string): boolean {
   return (GOAL_OPEN_STATES as readonly string[]).includes(state);
+}
+
+/**
+ * The goal's creator, as a person. A goal works in the creator's own folder
+ * (`/drives/me/Goals/<slug>`), and its sessions belong to the creator and
+ * mount that folder. So only the creator's words reach its agent: an answer,
+ * the criteria and the title (goal mode puts them into every turn of its
+ * chat). Text of another person in a session beside the creator's folder is
+ * what the reach mark forbids (drives/session-reach.ts); marking the goal's
+ * session would drop its own folder.
+ */
+export function isGoalCreator(goal: Pick<GoalRow, 'createdByUserId'>, actor: GoalActor): boolean {
+  return actor.kind === 'user' && actor.userId === goal.createdByUserId;
 }
 
 /** A person who manages this goal: its creator, its assigned user, or a project admin. */
@@ -73,6 +89,7 @@ const RESUMABLE_BLOCKS = new Set(['credits', 'flag_off', 'session_cap', 'storage
 
 export function capabilitiesFor(goal: GoalRow, actor: GoalActor): GoalCapabilities {
   const manager = isGoalManager(goal, actor);
+  const creator = isGoalCreator(goal, actor);
   const open = isOpenState(goal.state);
   const paused = goal.pausedAt !== null;
   const ownerLost = goal.blockedReason === 'owner_lost' && open;
@@ -85,8 +102,8 @@ export function capabilitiesFor(goal: GoalRow, actor: GoalActor): GoalCapabiliti
     resume: manager && open && (paused || (goal.blockedReason !== null && RESUMABLE_BLOCKS.has(goal.blockedReason))),
     stop: manager && open,
     restart: manager && (goal.state === 'stopped' || ownerLost),
-    answer: manager && open && !paused && !ownerLost,
-    edit_criteria: manager && open,
+    answer: creator && open && !paused && !ownerLost,
+    edit_criteria: creator && open,
   };
 }
 
@@ -225,7 +242,6 @@ interface GoalAgentCandidate {
   name: string;
   mode?: string | null;
   enabled?: boolean;
-  hidden?: boolean;
   platform?: boolean;
   sandbox?: string | null;
 }
@@ -240,9 +256,9 @@ export function goalAgentCandidates(
   config: { default_agent?: string | null; agents?: readonly GoalAgentCandidate[] } | null | undefined,
 ): string[] {
   const fits = (config?.agents ?? []).filter(
-    (a) => a.enabled !== false && !a.hidden && !a.platform && !NO_FILES_AGENTS.has(a.name) && !NO_FILES_AGENTS.has(a.sandbox ?? ''),
+    (a) => a.enabled !== false && !a.platform && !NO_FILES_AGENTS.has(a.name) && !NO_FILES_AGENTS.has(a.sandbox ?? ''),
   );
-  const rank = (a: GoalAgentCandidate) => (a.name === config?.default_agent ? 0 : a.mode !== 'subagent' ? 1 : 2);
+  const rank = (a: GoalAgentCandidate) => (a.name === config?.default_agent ? 0 : a.mode?.trim().toLowerCase() === 'primary' ? 1 : 2);
   return [...fits].sort((x, y) => rank(x) - rank(y)).map((a) => a.name);
 }
 
@@ -256,4 +272,15 @@ export function chaseBounds(now: Date): { min: Date; max: Date } {
     min: new Date(now.getTime() + GOAL_LIMITS.chase_min_minutes * 60_000),
     max: new Date(now.getTime() + GOAL_LIMITS.chase_max_days * 86_400_000),
   };
+}
+
+/**
+ * The goal's own folder as its sessions' file scope keeps it, `Goals/<slug>`
+ * (drives/own-files.ts `withGoalFolder`, AD25 clarification): read from the
+ * folder the box sees (`/drives/me/Goals/<slug>`). Null for a goal whose
+ * folder is anywhere else, so such a goal adds nothing to a scope.
+ */
+export function goalFileScopeFolder(goal: Pick<GoalRow, 'boxFolder'>): string | null {
+  const prefix = `${DESKTOP_MOUNT_PATH}/`;
+  return goal.boxFolder.startsWith(prefix) ? goalScopeFolder(goal.boxFolder.slice(prefix.length)) : null;
 }

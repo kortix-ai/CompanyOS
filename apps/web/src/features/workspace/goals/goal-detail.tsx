@@ -4,7 +4,7 @@ import { Button } from '@kortix/ui/button';
 import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertActions as BannerAlertActions, AlertMedia as BannerAlertMedia } from '@kortix/ui/alert';
 import { ErrorState } from '@kortix/ui/error-state';
 import { Hint } from '@kortix/ui/hint';
-import { UnifiedMarkdown } from '@kortix/ui/markdown';
+import { InlineCodeText, UnifiedMarkdown } from '@kortix/ui/markdown';
 import { uiRoutes } from '@kortix/ui';
 import {
   goalCriteriaStatus,
@@ -72,7 +72,7 @@ function LegacyGoalLink({ projectId, scope, slug }: { projectId: string; scope: 
   return (
     <GoalFrame projectId={projectId} title={t('title')}>
       {goals.isError ? (
-        <ErrorState size="sm" title={t('loadError')} action={<Button size="sm" variant="outline" onClick={() => goals.refetch()}>{t('retry')}</Button>} />
+        <ErrorState size="sm" title={t('loadError')} action={<Button variant="outline" onClick={() => goals.refetch()}>{t('retry')}</Button>} />
       ) : goals.isLoading || target ? (
         <GoalSkeleton />
       ) : matches.length === 0 ? (
@@ -83,7 +83,7 @@ function LegacyGoalLink({ projectId, scope, slug }: { projectId: string; scope: 
           <ul className="flex flex-col">
             {matches.map((g) => (
               <li key={g.goalId}>
-                <Link href={goalHref(projectId, g) ?? '#'} className="hover:bg-hover focus-visible:ring-ring flex h-9 min-w-0 items-center gap-2 rounded-md px-2 text-sm outline-none focus-visible:ring-2">
+                <Link href={goalHref(projectId, g) ?? '#'} className="hover:bg-hover focus-visible:ring-ring flex h-9 min-w-0 items-center gap-2 rounded-lg px-2 text-sm outline-none focus-visible:ring-2">
                   <GoalStatusIcon state={goalIconState(g)} />
                   <span className="text-foreground min-w-0 truncate">{g.record.title}</span>
                   <span className="text-muted-foreground ml-auto min-w-0 truncate text-xs">{g.folder}</span>
@@ -122,7 +122,7 @@ function GoalPage({ projectId, goalId }: { projectId: string; goalId: string }) 
       ) : status === 403 ? (
         <GoalUnavailable projectId={projectId} kind="noAccess" />
       ) : query.isError ? (
-        <ErrorState size="sm" title={t('goalLoadError')} action={<Button size="sm" variant="outline" onClick={() => query.refetch()}>{t('retry')}</Button>} />
+        <ErrorState size="sm" title={t('goalLoadError')} action={<Button variant="outline" onClick={() => query.refetch()}>{t('retry')}</Button>} />
       ) : (
         <GoalSkeleton />
       )}
@@ -234,7 +234,9 @@ function CriteriaList({ projectId, goal }: { projectId: string; goal: ProjectGoa
               <CircleIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-label={t('notMet')} />
             )}
             <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-foreground">{c.text}</span>
+              <span className="text-foreground [overflow-wrap:anywhere]">
+                <InlineCodeText text={c.text} />
+              </span>
               {state === 'reported' ? <span className="text-muted-foreground text-xs">{t('reportedMet')}</span> : null}
               {result && result.result !== 'pass' && text(result.note) ? (
                 <span className="text-muted-foreground text-xs text-pretty">{t('checkFailed', { note: result.note })}</span>
@@ -248,15 +250,15 @@ function CriteriaList({ projectId, goal }: { projectId: string; goal: ProjectGoa
   );
 }
 
-/** The question the goal waits on, who it waits on, and the answer box (only for a person who may answer). */
+/** The question the goal waits on, who it waits on (its creator: only the creator answers), and the answer box (only for the creator). */
 function QuestionForYou({ projectId, goal, actions }: { projectId: string; goal: ProjectGoal; actions: GoalActions }) {
   const t = useTranslations('goals');
   const personOf = useGoalPerson(projectId);
   const question = text(goal.record.waiting_on);
-  const who = personOf(goal.record.assigned_user_id ?? goal.record.created_by_user_id);
+  const who = personOf(goal.record.created_by_user_id);
   return (
     // A callout, not a section: the one place the page asks a person for something.
-    <section className="bg-kortix-orange/15 flex flex-col gap-3 rounded-xl p-4" aria-label={t('questionForYou')} data-testid="goal-needs-you">
+    <section className="bg-kortix-orange/15 flex flex-col gap-3 rounded-2xl p-4" aria-label={t('questionForYou')} data-testid="goal-needs-you">
       <div className="flex items-center gap-2">
         <GoalStatusIcon state="waiting" />
         <h2 className="text-foreground text-sm font-semibold">{goal.capabilities.answer ? t('questionForYou') : t('waitingOnPerson', { person: who ?? t('anotherMember') })}</h2>

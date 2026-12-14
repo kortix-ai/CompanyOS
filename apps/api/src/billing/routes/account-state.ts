@@ -1,8 +1,10 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import type { AccountStateResponse, AppEnv } from '../../types';
-import { buildAccountState, buildMinimalAccountState, buildLocalAccountState } from '../services/account-state';
+import { buildAccountState, buildMinimalAccountState, buildWorkspacelessAccountState } from '../services/account-state';
 import { claimedFreeGrantWorkspace } from '../services/free-grant';
+import { freeCreditClaimAccount } from '../services/free-credit-claims';
+import { signupTrialOffer } from '../services/subscriptions';
 import { hasDatabase } from '../../shared/db';
 import { config } from '../../config';
 import { resolveScopedAccountId } from '../../middleware/resolve-account';
@@ -11,6 +13,7 @@ import { actorOf } from '../../iam/actor';
 import { ACCOUNT_ACTIONS } from '../../iam/actions';
 import { denialReasonMessage } from '../../iam/denial-message';
 import { makeOpenApiApp, json, auth } from '../../openapi';
+import { isNoWorkspaceError } from '../../shared/no-workspace';
 import { OpaqueSchema } from './opaque-schema';
 
 export const accountStateRouter = makeOpenApiApp<AppEnv>();
@@ -78,13 +81,22 @@ export function gatingView(state: AccountStateResponse, readReason?: string) {
 async function viewFor(c: Context<AppEnv>, accountId: string, state: AccountStateResponse): Promise<Record<string, unknown>> {
   const { read, write, readReason } = await billingVerdicts(c, accountId);
   if (!read) return { ...gatingView(state, readReason), can_manage_billing: false };
+  const userId = c.get('userId');
   // Per caller: where THIS person's free credits are, read only for a
   // workspace that has none (the line the Plan tab and the modal show).
+  // `here`: the person's first workspace, which got no Free credits because
+  // the signup trial was on when it was created.
   if (state.credits.free_grant && !state.credits.free_grant.eligible) {
-    const claimed = await claimedFreeGrantWorkspace(c.get('userId')).catch(() => null);
-    state.credits.free_grant = { eligible: false, claimed_workspace_id: claimed };
+    const here = (await freeCreditClaimAccount(userId).catch(() => null)) === accountId;
+    const claimed = here ? null : await claimedFreeGrantWorkspace(userId).catch(() => null);
+    state.credits.free_grant = { eligible: false, claimed_workspace_id: claimed, ...(here ? { here: true } : {}) };
   }
-  return { ...state, can_manage_billing: write };
+  // Per caller: the signup trial this person may start here, for a client to
+  // offer instead of a paid plan. Starting it needs billing.write.
+  const signupTrial = write && !state.subscription.subscription_id && state.subscription.tier_key === 'free'
+    ? await signupTrialOffer(accountId, userId).catch(() => null)
+    : null;
+  return { ...state, can_manage_billing: write, signup_trial: signupTrial };
 }
 
 const AccountStateQuerySchema = z.object({
@@ -92,12 +104,31 @@ const AccountStateQuerySchema = z.object({
   workspace_id: z.string().optional().openapi({ description: 'The workspace to read (the canonical name of account_id; either id works).' }),
 });
 
+async function accountStateFor(c: Context<AppEnv>, minimal: boolean) {
+  if (!hasDatabase) throw new Error('Authoritative billing state requires a database');
+  let accountId: string;
+  try {
+    accountId = await resolveScopedAccountId(c, 'query');
+  } catch (err) {
+    // Only a person's unscoped request may read their legacy identity key.
+    if (!isNoWorkspaceError(err) || c.get('authType') !== 'supabase' ||
+        c.req.query('account_id') || c.req.query('workspace_id') || c.get('accountId')) throw err;
+    return c.json(await buildWorkspacelessAccountState(c.get('userId')), 200);
+  }
+  const state = await (minimal ? buildMinimalAccountState(accountId) : buildAccountState(accountId));
+  if (!config.KORTIX_BILLING_INTERNAL_ENABLED) state.credits.can_run = true;
+  return c.json(await viewFor(c, accountId, state), 200);
+}
+
 accountStateRouter.openapi(
   createRoute({
     method: 'get',
     path: '/',
+    operationId: 'billing.account_state.get',
+    'x-kortix-action': ACCOUNT_ACTIONS.BILLING_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['billing'],
-    summary: 'Full account billing state (always available; returns local mock when billing disabled)',
+    summary: 'Authoritative account billing state',
     ...auth,
     request: { query: AccountStateQuerySchema },
     responses: {
@@ -106,54 +137,23 @@ accountStateRouter.openapi(
       200: json(OpaqueSchema, 'Account billing state'),
     },
   }),
-  async (c) => {
-    if (!hasDatabase) {
-      return c.json({ ...buildLocalAccountState(), can_manage_billing: true });
-    }
-    const accountId = await resolveScopedAccountId(c, 'query');
-
-    try {
-      const state = await buildAccountState(accountId);
-      // Billing disabled — return real data but never block the user
-      if (!config.KORTIX_BILLING_INTERNAL_ENABLED) {
-        state.credits.can_run = true;
-      }
-      return c.json(await viewFor(c, accountId, state), 200);
-    } catch (err) {
-      // DB schema may not have billing tables (e.g. local dev without kortix schema).
-      // Fall back to local account state so the app isn't blocked.
-      console.error('[billing] account-state failed, falling back to local:', (err as Error)?.message || err);
-      return c.json({ ...buildLocalAccountState(), can_manage_billing: true });
-    }
-  },
+  (c) => accountStateFor(c, false),
 );
 
 accountStateRouter.openapi(
   createRoute({
     method: 'get',
     path: '/minimal',
+    operationId: 'billing.account_state.minimal.get',
+    'x-kortix-action': ACCOUNT_ACTIONS.BILLING_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['billing'],
-    summary: 'Minimal account billing state (always available; returns local mock when billing disabled)',
+    summary: 'Minimal authoritative account billing state',
     ...auth,
     request: { query: AccountStateQuerySchema },
     responses: {
       200: json(OpaqueSchema, 'Minimal account billing state'),
     },
   }),
-  async (c) => {
-    if (!hasDatabase) {
-      return c.json({ ...buildLocalAccountState(), can_manage_billing: true });
-    }
-    const accountId = await resolveScopedAccountId(c, 'query');
-    try {
-      const state = await buildMinimalAccountState(accountId);
-      if (!config.KORTIX_BILLING_INTERNAL_ENABLED) {
-        state.credits.can_run = true;
-      }
-      return c.json(await viewFor(c, accountId, state), 200);
-    } catch (err) {
-      console.error('[billing] minimal account-state failed, falling back to local:', (err as Error)?.message || err);
-      return c.json({ ...buildLocalAccountState(), can_manage_billing: true });
-    }
-  },
+  (c) => accountStateFor(c, true),
 );

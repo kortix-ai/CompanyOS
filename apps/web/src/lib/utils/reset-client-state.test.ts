@@ -8,7 +8,8 @@ import * as deviceCaches from '@/lib/device-caches';
 import { useBrowserRecentsStore } from '@kortix/ui/internal/stores/browser-recents-store';
 import { useMobileAppPromoStore } from '@kortix/ui/internal/stores/mobile-app-promo-store';
 import { useTabStore } from '@kortix/ui/internal/stores/tab-store';
-import { useComposerPrefillStore, useSessionComposerPrefillStore } from '@kortix/ui/internal/stores/composer-prefill-store';
+import { useSessionComposerPrefillStore } from '@kortix/ui/composer';
+import { useComposerPrefillStore } from '@kortix/ui/internal/stores/composer-prefill-store';
 import { useUserPreferencesStore } from '@kortix/ui/internal/stores/user-preferences-store';
 import {
   clearImpersonationSession,
@@ -394,4 +395,26 @@ test('identity reset clears queued session prompts and attachment requests', asy
   await resetClientState({ idbTimeoutMs: 5 });
   expect(useSessionComposerPrefillStore.getState().prefillBySession).toEqual({});
   expect(useSessionComposerPrefillStore.getState().attachRequestBySession).toEqual({});
+});
+
+describe('resetClientState empties the service worker page cache', () => {
+  test('deletes every kortix-shell-* cache and leaves other caches', async () => {
+    const names = ['kortix-shell-v3', 'kortix-shell-v2', 'third-party-cache'];
+    const deleted: string[] = [];
+    const original = (globalThis as { caches?: unknown }).caches;
+    (globalThis as { caches?: unknown }).caches = {
+      keys: async () => [...names],
+      delete: async (name: string) => {
+        deleted.push(name);
+        return true;
+      },
+    };
+    try {
+      await resetClientState({ idbTimeoutMs: 20 });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(deleted.sort()).toEqual(['kortix-shell-v2', 'kortix-shell-v3']);
+    } finally {
+      (globalThis as { caches?: unknown }).caches = original;
+    }
+  });
 });

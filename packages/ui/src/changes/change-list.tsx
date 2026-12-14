@@ -27,7 +27,7 @@ import { translateUiCatalogText } from '../i18n/ui-catalog/localize-ui-catalog';
 import { REMAINING_UI_TRANSLATION_KEYS } from '../i18n/ui-catalog/remaining-ui-translation-keys.generated';
 import { cn } from '../lib/utils';
 import { CaretRightIcon, ColumnsIcon, RowsIcon } from '@phosphor-icons/react';
-import { useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 
 import {
   changeKind,
@@ -75,7 +75,7 @@ export function ChangeSummary({
       <span className="shrink-0">{fileCount(totals.files)}</span>
       {(totals.additions > 0 || totals.deletions > 0) && (
         <>
-          <span className="text-muted-foreground/40" aria-hidden>
+          <span className="text-muted-foreground" aria-hidden>
             {tI18nComplete.raw('text3b9453dad42b')}
           </span>
           <DiffStat additions={totals.additions} deletions={totals.deletions} />
@@ -122,7 +122,7 @@ export function DiffLayoutToggle({
             <Button
               type="button"
               variant="outline"
-              size="icon-sm"
+              size="icon"
               aria-label={translateUiCatalogText(
                 DIFF_LAYOUT_LABEL[value],
                 tI18nComplete,
@@ -134,7 +134,7 @@ export function DiffLayoutToggle({
                 'active:scale-[0.96]',
                 active
                   ? 'bg-secondary text-foreground'
-                  : 'text-muted-foreground/70 hover:text-foreground',
+                  : 'text-muted-foreground hover:text-foreground',
               )}
             >
               <Icon className="size-3.5" />
@@ -150,16 +150,16 @@ export function DiffLayoutToggle({
 // one row
 // ---------------------------------------------------------------------------
 
-function ChangeRow({
+const ChangeRow = memo(function ChangeRow({
   entry,
   layout,
   open,
-  onOpenChange,
+  onRowOpenChange,
 }: {
   entry: ChangeEntry;
   layout: DiffLayout;
   open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onRowOpenChange: (path: string, open: boolean) => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const rawKind = changeKind(entry.kind);
@@ -169,15 +169,19 @@ function ChangeRow({
   };
   const { name, dir } = splitPath(entry.path);
   const from = entry.fromPath && entry.fromPath !== entry.path ? splitPath(entry.fromPath) : null;
+  const handleOpenChange = useCallback(
+    (nextOpen: boolean) => onRowOpenChange(entry.path, nextOpen),
+    [onRowOpenChange, entry.path],
+  );
 
   return (
-    <li>
+    <li className={cn(!open && '[content-visibility:auto] [contain-intrinsic-size:auto_40px]')}>
       {/* `group/row` rides on the element `Disclosure` stamps `data-state`
           onto, which is how every other collapsible in this codebase drives
           its caret. */}
       <Disclosure
         open={open}
-        onOpenChange={onOpenChange}
+        onOpenChange={handleOpenChange}
         transition={ROW_TRANSITION}
         className="group/row"
       >
@@ -203,7 +207,7 @@ function ChangeRow({
               <span
                 aria-hidden
                 className={cn(
-                  'absolute inset-0 m-auto size-1.5 rounded-full transition-opacity duration-150 ease-out',
+                  'absolute inset-0 m-auto size-1.5 rounded-full transition-opacity duration-normal ease-out',
                   'group-hover/trigger:opacity-0 group-focus-visible/trigger:opacity-0',
                   STATUS_DOT[kind.tone],
                 )}
@@ -212,7 +216,7 @@ function ChangeRow({
                 aria-hidden
                 className={cn(
                   'text-muted-foreground absolute inset-0 size-3.5 opacity-0',
-                  'transition-[opacity,rotate] duration-150 ease-out',
+                  'transition-[opacity,rotate] duration-normal ease-out',
                   'group-hover/trigger:opacity-100 group-focus-visible/trigger:opacity-100',
                   'group-data-[state=open]/row:rotate-90',
                 )}
@@ -221,12 +225,12 @@ function ChangeRow({
             <span className="sr-only">{kind.label}:</span>
             <span className="text-foreground min-w-0 shrink truncate text-sm">{name}</span>
             {dir && (
-              <span className="text-muted-foreground/50 hidden min-w-0 shrink truncate text-xs sm:inline">
+              <span className="text-muted-foreground hidden min-w-0 shrink truncate text-xs sm:inline">
                 {dir}
               </span>
             )}
             {from && (
-              <span className="text-muted-foreground/50 hidden shrink-0 truncate text-xs md:inline">
+              <span className="text-muted-foreground hidden shrink-0 truncate text-xs md:inline">
                 {tI18nComplete.raw('text75857a458999')} {from.name}
               </span>
             )}
@@ -238,7 +242,7 @@ function ChangeRow({
           </div>
         </DisclosureTrigger>
         <DisclosureContent className="max-w-full overflow-hidden">
-          <div className="border-border/60 border-t">
+          <div className="border-border border-t">
             {entry.patch ? (
               <div className="max-w-full overflow-x-auto">
                 <DiffView
@@ -258,7 +262,7 @@ function ChangeRow({
       </Disclosure>
     </li>
   );
-}
+});
 
 // ---------------------------------------------------------------------------
 // the list
@@ -322,7 +326,6 @@ export function ExpandAllButton({
     <Button
       type="button"
       variant="ghost"
-      size="xs"
       onClick={onToggle}
       className={cn('text-muted-foreground hover:text-foreground active:scale-[0.96]', className)}
     >
@@ -347,7 +350,7 @@ export function ChangeList({
   return (
     <ul
       className={cn(
-        'bg-popover divide-border/60 divide-y overflow-hidden rounded-md border',
+        'bg-popover divide-border divide-y overflow-hidden rounded-lg border',
         className,
       )}
     >
@@ -357,7 +360,7 @@ export function ChangeList({
           entry={entry}
           layout={layout}
           open={expanded.has(entry.path)}
-          onOpenChange={(open) => onRowOpenChange(entry.path, open)}
+          onRowOpenChange={onRowOpenChange}
         />
       ))}
     </ul>

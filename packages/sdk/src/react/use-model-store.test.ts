@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import type { FlatModel } from './model-flatten';
-import { hasUsableModel, seedGlobalDefaultFromServer, setGlobalDefaultModel, useModelStore, type ModelKey } from './use-model-store';
+import { hasUsableModel, seedGlobalDefaultFromServer, setGlobalDefaultModel, setProjectAgentPick, useModelStore, type ModelKey } from './use-model-store';
 
 // Regression coverage for connection-gating (`hasUsableModel`/`isVisible`)
 // preferring the explicit `provider` field the gateway now serves per model
@@ -274,5 +274,37 @@ describe('favorite models', () => {
     expect(after.isVisible(OPUS)).toBe(false);
     after.setFavorite(OPUS, false);
     after.resetVisibility();
+  });
+});
+
+// ============================================================================
+// The agent last picked in a new composer, per workspace (audit finding 01):
+// the next new session in that workspace starts on it.
+// ============================================================================
+
+describe('the per-workspace agent pick', () => {
+  test('is stored per workspace and read back after a re-mount', () => {
+    captureModelStore([]).setProjectAgentName('workspace-a', 'mykortix');
+    captureModelStore([]).setProjectAgentName('workspace-b', 'worker');
+    const after = captureModelStore([]);
+    expect(after.getProjectAgentName('workspace-a')).toBe('mykortix');
+    expect(after.getProjectAgentName('workspace-b')).toBe('worker');
+    expect(after.getProjectAgentName('workspace-c')).toBeUndefined();
+  });
+
+  test('a cleared pick reads back as none', () => {
+    captureModelStore([]).setProjectAgentName('workspace-a', 'mykortix');
+    captureModelStore([]).setProjectAgentName('workspace-a', undefined);
+    expect(captureModelStore([]).getProjectAgentName('workspace-a')).toBeUndefined();
+  });
+});
+
+describe('setProjectAgentPick: the agent the next new composer of a workspace opens on', () => {
+  test('writes the per-workspace pick the hook reads, and clears it with undefined', () => {
+    setProjectAgentPick('p-rail', 'support');
+    expect(captureModelStore([]).getProjectAgentName('p-rail')).toBe('support');
+    expect(captureModelStore([]).getProjectAgentName('p-other')).toBeUndefined();
+    setProjectAgentPick('p-rail', undefined);
+    expect(captureModelStore([]).getProjectAgentName('p-rail')).toBeUndefined();
   });
 });

@@ -55,10 +55,12 @@
  *     for a typo. `kortix system-skills` follows the same rule for a skill.
  *   • IAM — `iamActions` on the entry: the account permission catalog leaves
  *     them out until a project of the account has the flag on.
- *   • Notification kind — the settings screens drop a row the preferences
- *     API lists in `hidden_kinds` (empty today: no kind is behind a flag).
- *     Fill it from the flag in notifications/routes.ts while the kind cannot
- *     reach the person.
+ *   • Notification kind — no kind is feature-flagged today. Before adding
+ *     one, implement its settings and inbox gating together. Settings use
+ *     the SDK's `hiddenNotificationKinds`, which currently returns only the
+ *     preferences API's `hidden_kinds`; the projects argument is retained
+ *     for compatibility, not flag evaluation. A flagged inbox kind must be
+ *     hidden for a project with the flag off.
  *   • Web — `useFeatureFlag` hides every entry point (sidebar row, More menu,
  *     palette via `requiresFlag`, permission group via `featureFlag` in
  *     agent-editor-catalog.ts); a page a deep link still reaches renders
@@ -101,12 +103,16 @@
  * that makes it the default, delete it in the next one. The comment on the
  * entry names the release and the spec section that ends it.
  *
- * The same state also serves INTERNAL-ONLY surfaces (`workspace_volume`):
- * not offered in Settings, on by the operator default or per project by a
- * Kortix operator on request. Their 403 says "contact Kortix" instead of
- * naming a toggle the caller cannot see (gate.ts).
+ * The same state also serves INTERNAL-ONLY surfaces: not offered in Settings,
+ * on by the operator default or per project by a Kortix operator on request.
+ * Their 403 says "contact Kortix" instead of naming a toggle the caller cannot
+ * see (gate.ts). `config_volume`, `change_request_automerge` and
+ * `change_request_lifecycle` are hidden today (the Config Volume Plan,
+ * `.agents/skills/learnings/work/config-volume/README.md`), and `path_access`
+ * (the Drive-style Access Plan, `.agents/skills/learnings/work/drive-access/README.md`);
+ * the last one before them, `workspace_volume` (stateless sandboxes), graduated
+ * on 2026-11-23.
  */
-import { CHROME_LAUNCHED } from '@kortix/shared/chrome-launch';
 import { config } from '../config';
 import { platinumUsRegion } from '../shared/platinum-region';
 import type { FeatureFlagKey, FeatureFlagStability } from '@kortix/api-contract';
@@ -136,7 +142,12 @@ export interface FeatureFlagDef {
   /** One sentence: what it does and what to expect. */
   description: string;
   stability: FeatureFlagStability;
-  /** Work in progress: not recommended yet. The clients mark the row (Marko, 2026-10-27). */
+  /**
+   * Experimental: it can change or break. Settings marks the row and lists it
+   * only under Show experimental (or while it is on). Every listed flag that is
+   * off by default is experimental (Marko, 2026-12-04); a flag on by default
+   * for every project is not.
+   */
   wip?: boolean;
   /** Platform support gate (operator env). Hidden in UI when false. */
   available: () => boolean;
@@ -153,12 +164,31 @@ export interface FeatureFlagDef {
    */
   catalogHidden?: true;
   /**
+   * Removed from the product as a switch: the catalog never lists it and no
+   * project can turn it on. `off`: it always resolves false (its code stays
+   * dormant). `channels`: it resolves exactly as the `channels` flag (merged
+   * into it); its own stored override is ignored.
+   */
+  withdrawn?: 'off' | 'channels';
+  /**
    * IAM actions that exist only with this flag. The account permission catalog
    * (`GET /accounts/:id/iam/permissions`) leaves them out until a project of the
    * account has the flag on ({@link hiddenIamActions}).
    */
   iamActions?: readonly string[];
+  /**
+   * A flag that builds on another: it resolves on only while that flag
+   * resolves on, whatever it stored itself ({@link resolveFeatureFlag}). The
+   * write path refuses to turn it on while the other is off
+   * (feature-flags/write.ts, 409 `feature_requires_flag`).
+   */
+  requires?: FeatureFlagKey;
 }
+
+/** What every flag carries with no feature code: the surfaces that read the resolved value generically. */
+const GENERIC_SURFACES_NOTE =
+  "The generic flag surfaces carry it: the project's experimental map, the Feature flags list while it is on, " +
+  'KORTIX_FEATURE_FLAGS in new boxes, the kortix projects output and the copy into eval trial workspaces.';
 
 /**
  * The registry. Order here is the order shown in Settings → Feature flags.
@@ -167,17 +197,15 @@ export interface FeatureFlagDef {
  * `computer` connector. The platform-wide `TUNNEL_ENABLED` env is the only gate.
  */
 const FLAGS: readonly FeatureFlagDef[] = [
-  {
-    key: 'marketplace',
-    name: 'Marketplace',
-    description:
-      'Browse and 1-click install skills from a marketplace of community & vendor registries (any SKILL.md repo). Sources, updates, and team scopes are still in flux.',
-    stability: 'beta',
-    available: () => true,
-    // On by default for every project — no longer gated behind an opt-in toggle.
-    platformDefault: () => true,
-    enforcement: 'routes',
-  },
+  // `desktop_toolbar` graduated (2026-12-07): in the desktop app the title bar
+  // holds the sidebar toggle with Back and Forward, the sidebar foot holds the
+  // workspace, Search and Help in one row, and Settings shows the same toolbar.
+  // The web app never read it. A stored `experimental.desktop_toolbar` override
+  // is inert; the API still sends `true` to older clients.
+  // `marketplace` withdrawn (2026-11-20): the marketplace was removed (11
+  // installs in the 90 days before). Its routes answer 410 (routes/retired.ts).
+  // The API no longer lists, resolves or accepts the key. A stored
+  // `experimental.marketplace` override is inert.
   // `connectors_api_discover` graduated (2026-10-24) with `connectors_v2`:
   // integrations.sh is part of the one Kortix catalog every project browses.
   // A stored override is inert.
@@ -217,27 +245,13 @@ const FLAGS: readonly FeatureFlagDef[] = [
     // a project with the flag off (trigger-execution-store claimDueScheduleSlots).
     enforcement: 'routes',
   },
-  {
-    key: 'secrets_egress',
-    name: 'Network-Enforced Secrets',
-    description:
-      'Let a secret be enforced at the network instead of loaded into the sandbox: the sandbox holds a handle and Kortix substitutes the real value only on requests to approved hosts. Off ⇒ every secret loads into the sandbox environment and the "Enforce at the network" option is hidden.',
-    stability: 'experimental',
-    available: () => true,
-    // On by default (Marko, 2026-09-03). The OPTION is available; a new secret
-    // still defaults to an environment variable — enforcing at the network is
-    // a per-secret choice. A project that turns the flag off hides the option
-    // and the write routes refuse to move a secret into egress delivery.
-    platformDefault: () => true,
-    enforcement: 'behavioral',
-    enforcementNote:
-      'No dedicated routes. The secret write paths (POST /secrets in ' +
-      'projects/routes/secrets.ts, PUT /secrets/:id/strategy in ' +
-      'projects/routes/secret-delivery.ts) reject a request that ' +
-      'moves a secret INTO egress delivery when the flag is off. A secret that ' +
-      'is already egress keeps serving and stays editable, so turning the flag ' +
-      'off never strands an existing enforced secret.',
-  },
+  // `secrets_egress` graduated (2026-11-23): Network-Enforced Secrets is on for
+  // every project. Any secret's exposure can be set to enforced: the sandbox
+  // holds a handle and Kortix substitutes the value only on the approved hosts.
+  // A new secret still defaults to the environment. On by default since
+  // 2026-09-03; one prod project stored `false`. A stored
+  // `experimental.secrets_egress` override is inert. The project detail still
+  // sends the key as `true` for older SDKs, hosts and CLIs.
   // `pooled_provider_secrets` graduated (2026-11-12, Marko: "remove this as a
   // feature flag … 1 common across the board default"): every project has
   // named provider accounts with sharing, per-session key selection and named
@@ -253,21 +267,31 @@ const FLAGS: readonly FeatureFlagDef[] = [
   // `experimental.genui` override is inert.
   {
     key: 'us_region',
-    name: 'US Region',
+    name: 'US sandboxes',
     description:
-      "Place this workspace's Files and newly provisioned Platinum sandboxes in the configured US region instead of the provider's home region. Files stay in the region where they were created, and every new sandbox runs where the workspace's Files live, so changing this setting after the Files exist does not move them or their sessions. Existing sandboxes keep their region, including on restart. This changes compute and Files placement, not API, database, or archive residency. A new sandbox image is copied to the region before sessions use it.",
+      "Run this workspace's sandboxes and Files in the United States instead of Europe. " +
+      'It changes until the first session or file; after that, contact support to move them. ' +
+      'The Kortix servers and database stay where they are.',
     stability: 'experimental',
+    wip: true,
     // Two operator gates: Platinum must be the configured provider, and the
     // environment must name the region (KORTIX_PLATINUM_US_REGION), which is
     // also what says the Platinum org holds a grant for it. Unset ⇒ hidden.
     available: () => Boolean(config.PLATINUM_API_KEY) && platinumUsRegion() !== null,
     // Off unless the operator sets KORTIX_PLATINUM_US_REGION_DEFAULT (dev does).
     platformDefault: () => config.KORTIX_PLATINUM_US_REGION_DEFAULT === true,
-    // Read when a project's drive is created (drives/service.ts
-    // ensureProjectDrive) and at provisioning (platform/services/sandbox-region.ts
-    // resolveSessionPlacement), sent as `region` on the Platinum create. Off ⇒
-    // the home region, unless the project's Files already live in another.
+    // The flag IS the workspace region (projects/workspace-region.ts): PATCH
+    // /features with `us_region` goes through the region rules, so it is
+    // refused once the workspace has a session or Files (409
+    // workspace_region_locked) and under the EU data boundary (403), and it
+    // writes `metadata.region` and this override together. Placement reads it
+    // at drive creation and at provisioning (platform/services/sandbox-region.ts).
     enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL: new Files and new sandboxes of the workspace are created in KORTIX_PLATINUM_US_REGION while on. ' +
+      'Once Files exist, every new box runs where they live, whatever the flag says (resolveSessionPlacement). ' +
+      'WRITE: the toggle is refused with 409 workspace_region_locked after the first session or Files write, ' +
+      'and with 403 data_boundary (feature sandbox_region) while the account keeps its data in the EU.',
   },
   {
     key: 'event_triggers',
@@ -276,6 +300,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'Start an agent when something happens in a connected app: a new email, a pull request, a calendar event. ' +
       'Events come from Composio, and Kortix also checks your connected apps itself.',
     stability: 'beta',
+    wip: true,
     // Always offered: on a deployment with no event source configured, the
     // triggers themselves say so (status `error` naming COMPOSIO_API_KEY).
     available: () => true,
@@ -341,8 +366,9 @@ const FLAGS: readonly FeatureFlagDef[] = [
     key: 'email_channel',
     name: 'Email channel',
     description:
-      'Give the agent an email inbox on Resend: inbound mail starts and continues sessions, and the agent reads, replies and sends from the inbox. Bring your own Resend API key and domain.',
+      'Give the agent an email inbox on Resend: inbound mail starts and continues sessions, and the agent reads, replies and sends from the inbox. A Kortix inbox in one click, paid from credits at Resend\'s price, or your own Resend account.',
     stability: 'experimental',
+    wip: true,
     available: () => true,
     platformDefault: () => false,
     enforcement: 'routes',
@@ -350,6 +376,23 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'ROUTES: …/channels/email/connect, /domains*, PATCH …/email/installation and an email `POST /connectors` answer 403 `feature_disabled`; ' +
       'GET …/email/installation answers null and …/email/mode `enabled: false`; the Resend webhook ignores the project\'s inboxes; ' +
       'channel materialize and sync drop the email connector; the catalog hides native:email.',
+  },
+  {
+    key: 'phone_channel',
+    name: 'Phone channel',
+    description:
+      'Give the agent a phone number on Telnyx: texts and calls to it start and continue sessions, and the agent texts, calls, presses keys, transfers and talks live from the number. Buy one through Kortix, or bring your own Telnyx API key. Off, the workspace keeps its numbers: texts and calls to them are ignored, and a number can still be removed.',
+    stability: 'experimental',
+    // Experimental (Marko, 2026-12-02): Settings marks the row "Not recommended
+    // yet" until US texting (10DLC) and per-workspace carrier accounts land.
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'ROUTES: …/channels/phone/* answer 403 `feature_disabled` except listing and removing a number; the Telnyx webhook ignores the ' +
+      'project\'s numbers and rejects their incoming calls; the agent\'s phone actions answer 403; a call\'s audio stream is refused; ' +
+      'channel materialize and sync drop the phone connector; the catalog hides native:phone.',
   },
   // `session_log` graduated (2026-10-22, P8.2): the session log is every session's
   // saved history and the v1 transcript mirror is no longer read. No flag and no
@@ -366,10 +409,34 @@ const FLAGS: readonly FeatureFlagDef[] = [
   // account are the only connectors path. A stored override is inert; the
   // serializer keeps sending `true` for older clients.
   {
-    key: 'chat',
-    name: 'Spaces',
+    key: 'channels',
+    name: 'Channels',
     description:
-      "Spaces with Kortix, the way Slack works: every message is a thread, Kortix's newest reply shows under it, Kortix can start threads, and you share spaces with people. Replaces the session list in the sidebar.",
+      "Slack-style channels and a chat with each of the workspace's agents, in one sidebar: Agents and Channels. Every message in a channel starts a thread. Replaces the session list; existing sessions move into #general.",
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'The one switch for channels, DMs and agent chats (product owner, 2026-11-26). `chat` is withdrawn into it: `chat` resolves exactly as `channels`, ' +
+      'so every `chat` gate below (spaces routes, chat threads, session filing, thread files, memory) follows this flag. A stored `experimental.chat` ' +
+      'override no longer counts: a project that had `chat` on turns `channels` on. PATCH /features with `chat` or `project_channels` writes `channels` ' +
+      '(released clients). Turning it on runs `chat`\'s toggle effects too: #general, and every session without a space filed into it ' +
+      '(feature-flags/write.ts, toggle-effects.ts). API: GET /agent-directory and POST /agent-directory/:name/pause answer 403 feature_disabled ' +
+      'while off (routes/agent-directory.ts); a paused agent starts no automatic trigger run only while on (lib/agent-directory.ts agentPauseReason). ' +
+      'BOX: a person\'s thread in their chat with an agent gets `kortix.agent_chat` in runtime_context (lib/session-create.ts), and pi adds the ' +
+      'reply note (harness/pi/agent-chat.ts). WEB: the chat sidebar shows Agents and Channels; /dm/:agent is the agent chat and is 404 while off. ' +
+      'The flag adds no table of its own (project_space_activity belongs to channels); turning it off loses no data.',
+  },
+  {
+    key: 'chat',
+    // Withdrawn into `channels` (product owner, 2026-11-26): one switch. `chat` stays the code's name
+    // for the channels and DMs and resolves exactly as `channels`. Its stored override no longer counts.
+    withdrawn: 'channels',
+    name: 'Slack-style Channels',
+    description:
+      "Use Slack-style channels and direct messages, where every message starts a thread. Switches the sidebar to the chat layout. Separate from Spaces, which groups sessions, files and tabs.",
     stability: 'experimental',
     wip: true,
     available: () => true,
@@ -383,7 +450,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
       '(drives/service.ts sessionSpaceFolder; a private channel\'s as before). The conversation is never copied into files: ' +
       'each turn\'s system text names the thread\'s root session (read with `kortix sessions log <id>`), the thread folder ' +
       '(<space folder>/threads/<slug>-<id>/ with work/ and results/) and context.md. ' +
-      'STORED OVERRIDE: experimental.chat, else the legacy experimental.project_channels, else experimental.infinichat (explicitOverride). ' +
+      'RESOLUTION: exactly `channels` (withdrawn); experimental.chat, experimental.project_channels and experimental.infinichat are inert. ' +
       'BOX: absent from KORTIX_FEATURE_FLAGS (projects/lib/feature-flag-env.ts), so kortixd withholds the kortix-channel-memory skill; a change reaches the next new box. ' +
       'WEB: a Chat row (/projects/:id/chat) and the spaces list replace New session and the session list; /projects/:id/chat renders FeatureGateScreen while off. ' +
       'PRIVATE CHANNELS (shared/space-access.ts) are enforced whatever this flag says, and created only with KORTIX_PRIVATE_CHANNELS_ENABLED. ' +
@@ -398,7 +465,6 @@ const FLAGS: readonly FeatureFlagDef[] = [
     description:
       'Drives the whole team can use: an admin makes a Drive and adds agents to it. Every session of those agents mounts it, and everyone who may use one of them can open it. Off, every person has only My files.',
     stability: 'experimental',
-    wip: true,
     available: () => true,
     // On by default (Marko, 2026-11-05): teams share Drives out of the box; a project can still turn it off.
     platformDefault: () => true,
@@ -409,39 +475,19 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'Grants made while on stay stored and count again when it is turned on; a change reaches running sessions at their next mount enforcement or boot. ' +
       'WEB: the Drive tree shows only My files while off (no Drives section, no All files, no Share).',
   },
-  {
-    key: 'workspace_volume',
-    // The key keeps its name: it is in the SDK's FeatureFlagKey and stored on projects.
-    name: 'Stateless sandboxes',
-    description:
-      "Every new Platinum session keeps only /workspace, on its own Platinum volume, so the sandbox is disposable: one stopped for an hour (KORTIX_SANDBOX_IDLE_DELETE_MINUTES) is deleted, and the next open boots a new sandbox on the same files and conversation. Programs that ran in the old sandbox are not running, and the agent is told so. Not a Settings toggle: Kortix turns it on.",
-    stability: 'experimental',
-    // Every workspace volume is a Platinum volume.
-    available: () => Boolean(config.PLATINUM_API_KEY),
-    // Off unless the operator sets KORTIX_WORKSPACE_VOLUMES=on (dev and prod
-    // do: deploy-dev.yml, deploy-prod.yml). Staging and self-host leave it unset.
-    platformDefault: () => workspaceVolumesSwitch() === 'on',
-    // Internal-only, never a Settings toggle. A Kortix operator sets one
-    // project's choice (PUT /v1/admin/api/projects/:id/features); `false` keeps
-    // that project off while the default is on.
-    catalogHidden: true,
-    enforcement: 'behavioral',
-    enforcementNote:
-      'BEHAVIORAL only. Read once per session, at POST /sessions (platform/services/workspace-volume.ts): on, a ' +
-      'Platinum session is inserted with `metadata.workspace_volume` and every box it ever gets mounts volume ' +
-      'kws-<session_id> at /workspace, in the region the volume was created in, with KORTIX_WORKSPACE_VOLUME=1 and ' +
-      'the session-log restore on. Turning the flag off changes no session that has a volume. ' +
-      'KORTIX_WORKSPACE_VOLUMES=on makes it the default for every project without its own choice; ' +
-      'KORTIX_WORKSPACE_VOLUMES=off stops new volumes everywhere. A box stopped longer than ' +
-      'KORTIX_SANDBOX_IDLE_DELETE_MINUTES (default 60) is deleted (projects/reaping/idle-volume-retire.ts). The ' +
-      'volume is deleted with the session content: by the retention purge after the trash window ' +
-      '(projects/session-log-purge.ts) or by account erasure.',
-  },
+  // `workspace_volume` graduated (2026-11-23): stateless sandboxes are the
+  // default. Every new Platinum session keeps /workspace on its own volume
+  // (platform/services/workspace-volume.ts), and a box stopped for
+  // KORTIX_SANDBOX_IDLE_DELETE_MINUTES is replaced on the next open. The only
+  // off switch is the deployment's KORTIX_WORKSPACE_VOLUMES=off. A stored
+  // `experimental.workspace_volume` override is inert; the serializer sends
+  // whether new sessions get a volume, for older SDKs, hosts and CLIs.
   {
     key: 'session_groups',
-    name: 'Session groups',
+    // Product word "Spaces" since 2026-11-17; the key keeps its name (stored on projects).
+    name: 'Spaces',
     description:
-      "Group the sidebar's sessions into named folders that everyone in the workspace shares, for example one per store or client. Move a session into a group from its menu or by dragging it; reorder and collapse the groups.",
+      'Group sessions into spaces, each with its own files and tabs. A new space is private to you; share it with people or with the whole workspace. Start a session in a space from its page or from the Space picker under the composer. Every session in a space knows what the space is for and mounts its Files folder.',
     stability: 'experimental',
     wip: true,
     available: () => true,
@@ -451,29 +497,19 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'ROUTES: every /projects/:id/session-groups route and PUT /projects/:id/sessions/:sid/group answer 403 ' +
       '`feature_disabled` while off (projects/routes/session-groups.ts). The session list ignores `group` while off, ' +
       "so the sidebar lists every session again. Turning it off deletes nothing: the groups and each session's " +
-      '`group_id` stay and come back when it is turned on. WEB: no group sections, no New group and no Move to group.',
+      '`group_id` stay and come back when it is turned on. WEB: no space sections, no Spaces page or picker, no New space and no Move to space. ' +
+      'SESSIONS: session create ignores `group_id` while off. On, every session of a space (a child: its parent\'s) gets the "## This space" ' +
+      'turn text (projects/lib/session-where.ts: name, description, mounted folder) and mounts /Spaces/<group_id> read-write at /drives/space (drives/service.ts sessionGroupFolder). SHARING: a group is private to its creator by default; sharing it (people or the whole project) shares every session in it and its folder (shared/session-group-access.ts).',
   },
-  {
-    key: 'chrome',
-    name: 'Kortix in Chrome',
-    description:
-      "Let a session drive your own Chrome, with your logins, through the Kortix in Chrome extension: it opens its tabs in a group named after the session, and you can take over or stop it at any time.",
-    stability: 'experimental',
-    // Off on staging and prod until the Chrome Web Store listing is public.
-    available: () => config.KORTIX_CHROME_ENABLED,
-    // Not launched (CHROME_LAUNCHED, #11436): the web has no Chrome surface, so
-    // no project gets it by default and the catalog does not offer it. An
-    // operator can still turn it on for one project (the extension's dev pairing).
-    platformDefault: () => CHROME_LAUNCHED,
-    ...(CHROME_LAUNCHED ? {} : { catalogHidden: true as const }),
-    enforcement: 'routes',
-    enforcementNote:
-      'ROUTES: POST /v1/chrome/attach answers 403 `feature_disabled` when the calling session\'s project has it ' +
-      'off (chrome/routes.ts); release stays open so a session can always let go. The browsers a person ' +
-      'connected are account-level and gated only by KORTIX_CHROME_ENABLED (404 when off). BOX: off, the ' +
-      'session has no kortix-chrome skill and its CLI hides and refuses `kortix chrome` (KORTIX_FEATURE_FLAGS). ' +
-      'WEB: no sidebar row, no Chrome card in Apps and extensions, no Settings page.',
-  },
+  // `chrome` graduated (2026-11-24): Kortix in Chrome is on for every project
+  // wherever the API serves /v1/chrome. The deployment's KORTIX_CHROME_ENABLED
+  // is the only off switch (dev, staging and prod set it; self-host does not).
+  // Each person still decides per browser: the extension, its Access mode and
+  // Stop. A stored `experimental.chrome` override is inert. The box keeps
+  // listing `chrome` in KORTIX_FEATURE_FLAGS where the API serves it
+  // (projects/lib/feature-flag-env.ts): kortixd withholds the kortix-chrome
+  // skill without it, and CLIs built before then hide `kortix chrome`.
+  // The serializer sends `experimental.chrome` = KORTIX_CHROME_ENABLED.
   {
     key: 'agent_teams',
     name: 'Agent teams',
@@ -511,7 +547,9 @@ const FLAGS: readonly FeatureFlagDef[] = [
   },
   {
     key: 'chat_input',
-    name: 'Spaces-ChatInput',
+    // Withdrawn (product owner, 2026-11-25): not part of Channels. Always off, not listed; its code stays dormant.
+    withdrawn: 'off',
+    name: 'Channels-ChatInput',
     description:
       'One control under the composer for who answers and how: pick the agent, and every other setting stays on Auto, inherited from that agent. Open a row to override the model, thinking effort, secrets, provider keys or sandbox for this session, and reset it to Auto in one click.',
     stability: 'experimental',
@@ -527,9 +565,11 @@ const FLAGS: readonly FeatureFlagDef[] = [
   },
   {
     key: 'chat_front',
-    name: 'Spaces-Router',
+    // Withdrawn (product owner, 2026-11-25): not part of Channels. Always off, not listed; its code stays dormant.
+    withdrawn: 'off',
+    name: 'Channels-Router',
     description:
-      'With Spaces on, the agent you chat with in a thread is a router: it does quick work itself (an answer, a short text, a look at the thread files) and hands longer work to the Space\'s agents. It writes back like a person, in short messages. An agent saves its full result as a file in the thread, and the router links that file instead of retyping it. Show work under a message opens the work behind it. Needs My Kortix on in kortix.yaml.',
+      'With Slack-style Channels on, the agent you chat with in a thread is a router: it does quick work itself (an answer, a short text, a look at the thread files) and hands longer work to the channel\'s agents. It writes back like a person, in short messages. An agent saves its full result as a file in the thread, and the router links that file instead of retyping it. Show work under a message opens the work behind it. Needs My Kortix on in kortix.yaml.',
     stability: 'experimental',
     wip: true,
     available: () => true,
@@ -551,9 +591,11 @@ const FLAGS: readonly FeatureFlagDef[] = [
   },
   {
     key: 'spaces_proactive',
-    name: 'Spaces-Proactive',
+    // Withdrawn (product owner, 2026-11-25): not part of Channels. Always off, not listed; its code stays dormant.
+    withdrawn: 'off',
+    name: 'Channels-Proactive',
     description:
-      'With Spaces on, a space can watch itself: turn on Proactive in its details, and an agent reads what happens there (finished threads, questions left open, people who join) and writes in the chat only when it matters: a result worth sharing, a decision you need to make, or something overdue. It can also start a thread that does the work. Optional daily brief at 9:00.',
+      'With Slack-style Channels on, a channel can watch itself: turn on Proactive in its details, and an agent reads what happens there (finished threads, questions left open, people who join) and writes in the chat only when it matters: a result worth sharing, a decision you need to make, or something overdue. It can also start a thread that does the work. Optional daily brief at 9:00.',
     stability: 'experimental',
     wip: true,
     available: () => true,
@@ -575,6 +617,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     description:
       'An agent that runs your code instead of a model. Give an agent `run: <command>` in kortix.yaml: each turn runs that command in the session\'s sandbox, with the agent\'s workspace, secrets and access. The message or trigger payload is the input, and what the command prints is the reply. Triggers, chat and Spaces start it like any other agent.',
     stability: 'experimental',
+    wip: true,
     available: () => true,
     platformDefault: () => false,
     enforcement: 'behavioral',
@@ -582,6 +625,412 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'Off ⇒ a turn of an agent with `run` fails with "Program agents are off for this workspace" and runs nothing: no model call, no command. ' +
       'BOX: the API lists the flag in KORTIX_FEATURE_FLAGS (projects/lib/feature-flag-env.ts); pi reads the compiled agent `run` and, only with the flag, ' +
       'runs it per turn in place of the model step (harness/pi/program.ts). WEB: the agent page shows the command in place of the model.',
+  },
+  {
+    key: 'evals',
+    name: 'Evals',
+    description:
+      'Run your agents on a list of tasks and score the results. A task is an instruction, a sandbox and a test script that writes a score (the Harbor task format). Declare a set of tasks under `evals:` in kortix.yaml, run it against any agent and model, and compare runs to see whether a change made the agent better or worse.',
+    stability: 'experimental',
+    wip: true,
+    // A job keeps its results in Files, and every drive is a Platinum volume.
+    available: () => Boolean(config.PLATINUM_API_KEY),
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'ROUTES: every /v1/workspaces/:id/evals* route answers 403 `feature_disabled` when off (projects/routes/evals.ts). ' +
+      'The `eval-runner` worker job (worker/jobs/eval-runner.ts) starts no trial of a project whose flag is off: its queued trials ' +
+      'wait, and its running trials finish. BOX: off, a session box has no kortix-evals skill and its CLI hides `kortix evals` ' +
+      '(KORTIX_FEATURE_FLAGS → kortixd). The `evals:` section of kortix.yaml stays valid either way. The eval_jobs and eval_trials ' +
+      'rows and the Evals folder in Files stay.',
+  },
+  {
+    key: 'desktop_tabs',
+    name: 'Desktop tabs',
+    description:
+      'The desktop app shows browser-style tabs in the title bar: each session, artifact and page opens in its own tab, and ⌘T, ⌘W and ⌘1–9 work like a browser. The web app is unchanged.',
+    stability: 'beta',
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'ui-only',
+    enforcementNote:
+      'UI-ONLY: tabs are window chrome in the desktop app (apps/web/src/features/desktop-tabs). They own no data and no route, so the server has nothing to refuse. ' +
+      'Off, the desktop title bar is the one it was before, and the tabs saved in the window\'s local storage stay until the flag is on again.',
+  },
+  {
+    key: 'review_swipe',
+    name: 'Review cards',
+    description:
+      "The Review page's Needs you opens as a swipe deck: one item per card. Swipe right to approve or merge, left to send it back to the agent with what should change.",
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'ui-only',
+    enforcementNote:
+      'UI-ONLY: the deck is another view of the same review items (packages/ui/src/workspace/review/review-swipe-deck.tsx, ' +
+      'apps/mobile/components/review/ReviewSwipeDeck.tsx). Every verdict goes through the routes the list already uses, ' +
+      'so the server has nothing to refuse. Off, Needs you is the list.',
+  },
+  // `calendar` withdrawn (2026-12-04, Marko): the shared calendar was removed.
+  // Its routes answer 410 (routes/retired.ts); the `mention` notification kind,
+  // its only writer gone, is retired with it (notifications/inbox-read.ts). The
+  // API no longer lists, resolves or accepts the key. A stored
+  // `experimental.calendar` override is inert. The calendar_items,
+  // calendar_item_people and calendar_comments tables are dropped one release
+  // later, once no live API reads them.
+  {
+    key: 'platinum_cache',
+    name: 'Workspace cache',
+    description:
+      'New sessions start with /workspace restored from this project\'s saved workspace cache on Platinum: a prepared checkout with its node_modules and pnpm store, in about a second instead of minutes of setup. A project admin saves a prepared session as the cache. Off, every session starts with an empty /workspace.',
+    stability: 'experimental',
+    wip: true,
+    // The cache is a Platinum volume feature: no Platinum, no cache.
+    available: () => Boolean(config.PLATINUM_API_KEY),
+    platformDefault: () => false,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'Decided once, at POST /sessions (projects/lib/session-create.ts): with the flag on, the session\'s kws-<session_id> volume is restored from ' +
+      'the Platinum cache namespace `proj:<project_id>:ws` (newest key starting `ws-`) instead of created empty, and the session record keeps ' +
+      '`workspace_volume.cache`. A failed restore falls back to an empty volume, so the flag can never fail a session. BOX: a recorded cache gives ' +
+      'the box KORTIX_WORKSPACE_CACHE and npm_config_store_dir=/workspace/.pnpm-store (platform/services/workspace-volume.ts). API: ' +
+      'POST and GET /v1/projects/:id/workspace-cache (project admins) answer 403 feature_disabled while it is off. Turning it off changes the next ' +
+      'new session only; saved entries stay in Platinum until their idle TTL.',
+  },
+  {
+    key: 'managed_pi',
+    name: 'Managed PI',
+    description:
+      "This workspace's new sessions run on Platinum's managed PI agents (/v1/agents, /v1/sessions) instead of the Kortix daemon in the sandbox. Kortix turns it on, one workspace at a time.",
+    stability: 'experimental',
+    wip: true,
+    // Managed PI is a Platinum product: no Platinum, no Managed PI.
+    // KORTIX_MANAGED_PI=off is the kill switch.
+    // The same predicate as selection (config.isManagedPiAvailable): a Platinum URL and key
+    // for Managed PI (MANAGED_PI_API_* or PLATINUM_API_*), and the switch not off.
+    available: () => config.isManagedPiAvailable() && managedPiSwitch() !== 'off',
+    platformDefault: () => false,
+    // Internal-only while it is experimental: a Kortix operator sets one
+    // project's choice (PUT /v1/admin/api/projects/:id/features).
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'Decided once, at POST /sessions (projects/lib/session-create.ts): with the flag on, the session is created with ' +
+      "sandbox_provider 'managed_pi' (not for an explicit provider or under the EU data boundary). Stage 1: the provider " +
+      '(platform/providers/managed-pi/provider.ts) creates one Platinum agent per session with a fixed system prompt and the ' +
+      'Kortix LLM gateway default model (or MANAGED_PI_MODEL), and a Platinum managed PI session of it. The in-API adapter ' +
+      '(managed-pi/routes.ts) answers /kortix/health, /kortix/abort and /kortix/runtime/{pending,agents,prompt,abort,log,events} from it; ' +
+      'other daemon routes answer 501, so kortix.yaml agents, tools, permissions, questions and project env do not apply yet. ' +
+      'Turning it off changes the next new session only; running managed PI sessions keep their provider.',
+  },
+  {
+    key: 'sidebar_rail',
+    name: 'Sidebar rail',
+    description:
+      'On desktop, a fixed icon rail sits beside the sidebar: Home, Search and More at the top, Help, Customize and the panel toggle at the bottom. More lists every other page, and a pin on a row puts that page on the rail. With the panel collapsed, hovering Home, Spaces or Customize shows the panel on that list.',
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'ui-only',
+    enforcementNote:
+      'UI-ONLY: the web project sidebar (packages/ui/src/workspace/sidebar/project-sidebar.tsx) mounts ProjectRail on desktop while this is on. ' +
+      'Off, the sidebar is unchanged. Mobile never shows the rail. No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
+  },
+  {
+    key: 'kortix_bot',
+    name: 'Agents',
+    description:
+      'Agents: an agent in the sidebar is one you chat with. Each person has their own one-to-one chat with each agent. The agent does the work in ' +
+      'background tasks, lists what waits on you under Needs you, and keeps its files in its own Drive folder. ' +
+      'Not ready yet: it still needs testing across different use cases before it is turned on for a workspace.',
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'API: every /bots, /bot-runs, /bot-tasks and /needs-you route answers 403 feature_disabled while off. A Bot is a primary agent in kortix.yaml; ' +
+      'tables agent_profiles, agent_chats, agent_chat_runs (migration 20261210094330822_agent_bots.sql) hold its owner, switches, per-person chat and runs; ' +
+      'agent_chat_tasks (migration 20261211173254000_agent_chat_tasks.sql) holds the tasks a person sees, opens and closes; ' +
+      'agent_chat_messages (migration 20261211173255000_agent_chat_messages.sql) holds the stored DM of each chat. ' +
+      'Turning it off hides the Bots surfaces and the /Agents/<slug> Drive mount; a stored per-Bot capability list stays enforced. No data is lost.',
+  },
+  {
+    key: 'agent_rail',
+    name: 'Agent rail',
+    description:
+      'On desktop, the rail lists the project and its primary agents (My Kortix first). An agent opens its own sidebar: New session, a Customize fold with its pages, and its sessions. The project opens the shared pages (Review, All sessions, Drive, Apps, Goals) and every Customize page.',
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'ui-only',
+    enforcementNote:
+      'UI-ONLY: the web project sidebar (packages/ui/src/workspace/sidebar/project-sidebar.tsx) mounts AgentRail and the place panels on desktop while this is on. ' +
+      'Off, the sidebar is unchanged. Mobile never shows the rail. No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
+  },
+  {
+    key: 'config_volume',
+    name: 'Config volume',
+    description:
+      "This workspace's config (kortix.yaml, agents/, skills/) lives on one versioned Platinum volume instead of in git. Kortix turns it on, one workspace at a time.",
+    stability: 'experimental',
+    // A config volume is a Platinum block volume: a deployment without Platinum
+    // cannot have one. KORTIX_CONFIG_VOLUMES=off is the kill switch: unavailable,
+    // so it resolves off for every project whatever it stored.
+    available: () => Boolean(config.PLATINUM_API_KEY) && configVolumesSwitch() !== 'off',
+    // Off unless the operator sets KORTIX_CONFIG_VOLUMES=on. A project's own
+    // choice still wins: `false` keeps that one project off.
+    platformDefault: () => configVolumesSwitch() === 'on',
+    // Internal-only, never a Settings toggle. A Kortix operator sets one
+    // project's choice (PUT /v1/admin/api/projects/:id/features). Hidden for the
+    // length of the Config Volume Plan (.agents/skills/learnings/work/config-volume/README.md).
+    // The plan's rollout (P8) makes it the default; its last phase (P9) deletes
+    // the git path and this flag.
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL: on, with a config volume head, the workspace\'s config reads come from its config volume ' +
+      '(`configSourceFor`, projects/config-source/index.ts). A session created then records the volume version its ' +
+      'agent roster was read at (`project_sessions.metadata.config_version`); only the create compile reads it. ' +
+      'Restart, open and reload compile at the session\'s `base_ref`: the current head, or git when the flag is off. ' +
+      'A workspace served from its volume refuses every config write to its default branch (409 ' +
+      '`served_from_config_volume`: the commit writer, change-request merges), and the git proxy refuses a push that ' +
+      'changes a config path on any branch (`served_from_config_volume`, naming `kortix config push`). Config writes ' +
+      'land on the volume, and the git export writes each version to the repository as one commit ' +
+      '(projects/config-git-export). Turning the flag on makes the export due at once; turning it off first waits, ' +
+      'at most 45 s and while the flag is still on, for the export to hold every version, and then reads return to ' +
+      'git. ' + GENERIC_SURFACES_NOTE + ' KORTIX_CONFIG_VOLUMES=on makes it the default ' +
+      'for every project without its own choice, KORTIX_CONFIG_VOLUMES=off is the kill switch (the flag resolves off ' +
+      'for every project, whatever is stored), unset leaves it to each project (default off). With the switch off, ' +
+      'a read at a config volume version id still reaches Platinum, because git cannot serve that version.',
+  },
+  {
+    key: 'change_request_automerge',
+    name: 'Change request auto-merge',
+    description:
+      "A change request from an agent that holds the permission `project.config.automerge` merges by itself instead of waiting for a review. Kortix turns it on, one workspace at a time.",
+    stability: 'experimental',
+    available: () => true,
+    // Off everywhere: no environment switch. A project's own choice turns it on.
+    platformDefault: () => false,
+    // Internal-only, never a Settings toggle. A Kortix operator sets one
+    // project's choice (PUT /v1/admin/api/projects/:id/features). Hidden for the
+    // length of the Config Volume Plan (.agents/skills/learnings/work/config-volume/README.md).
+    // It graduates when the rollout of auto-merge ends (P1.10); after that the
+    // permission alone decides.
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL. ' + GENERIC_SURFACES_NOTE + ' On: a change request an agent session opens merges by itself, at ' +
+      'create and after each push through the Git proxy, when the agent holds project.config.automerge ' +
+      '(projects/change-request-automerge.ts), and giving an agent that action needs a caller who holds it ' +
+      '(agent config save and change request merge). Off: none of this runs and responses carry no auto_merge field. ' +
+      'The same flag gates auto-merge on the config volume (plan task P4.4) until it graduates.',
+  },
+  {
+    key: 'change_request_lifecycle',
+    name: 'Change request lifecycle',
+    description:
+      'Kortix refuses a change request from an agent when its kortix.yaml does not validate or its branch conflicts with the base branch. An agent session keeps one open change request: opening it again updates it, and Kortix closes it after 7 days without activity. Kortix turns it on, one workspace at a time.',
+    stability: 'experimental',
+    available: () => true,
+    // Off everywhere: no environment switch. A project's own choice turns it on.
+    platformDefault: () => false,
+    // Internal-only, never a Settings toggle. A Kortix operator sets one
+    // project's choice (PUT /v1/admin/api/projects/:id/features). Hidden for the
+    // length of the Config Volume Plan (.agents/skills/learnings/work/config-volume/README.md).
+    // The change request rules for agent sessions: a request an agent can fix
+    // itself is refused at create (plan task P1.4); a session keeps one open
+    // request, and a request a session opened itself closes after 7 days
+    // without activity (plan task P1.5). It graduates when the rollout of
+    // auto-merge ends (P1.10); after that the rules apply to every workspace.
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL. ' + GENERIC_SURFACES_NOTE + ' On: a change request an agent session opens from its own branch is ' +
+      'refused before any row is written when its head conflicts with the base branch (409 MERGE_CONFLICT, ' +
+      '`conflicts`) or its kortix.yaml does not validate (422 MANIFEST_INVALID, `issues`) ' +
+      '(projects/change-request-lifecycle.ts). A check that cannot run lets the request through. The same ' +
+      'session opening again while a request it opened itself from that branch into that base is open updates ' +
+      'that request (200, `updated: true`) instead of writing a second one. The worker job change-request-expiry ' +
+      'closes an open request a session opened itself (metadata `opened_by_session`) after 7 days without ' +
+      'activity (an update in place, an edit, a request for changes, a reopen or an auto-merge hold; a read is ' +
+      'not one) unless an auto-merge run holds its lease, with the audit reason `expired` and a notice to the ' +
+      'session when the request\'s creator may prompt it now, as for a merge notice ' +
+      '(projects/change-request-expiry.ts). A person\'s create never changes, and a person\'s request ' +
+      'never expires, also one that names a session. Off: none of this runs.',
+  },
+  {
+    key: 'path_access',
+    name: 'Drive-style access',
+    description:
+      "People, teams and agents get read, write or manage on single files and folders of this workspace's config and Files, as in Google Drive. Needs Config volume. Kortix turns it on, one workspace at a time.",
+    stability: 'experimental',
+    // KORTIX_PATH_ACCESS=off is the kill switch: unavailable, so it resolves
+    // off for every project whatever it stored.
+    available: () => pathAccessSwitch() !== 'off',
+    // Off unless the operator sets KORTIX_PATH_ACCESS=on. A project's own
+    // choice still wins: `false` keeps that one project off.
+    // The switch `on` runs no split (agents into `agents/<name>.yaml`, projects/agent-split.ts):
+    // split a workspace first (the operator PUT) before the switch makes it the default, and the
+    // fold (A8.5) must run the split for every workspace first.
+    platformDefault: () => pathAccessSwitch() === 'on',
+    // The access rules apply to the config volume: on only while `config_volume` is on.
+    requires: 'config_volume',
+    // Internal-only, never a Settings toggle. A Kortix operator sets one
+    // project's choice (PUT /v1/admin/api/projects/:id/features). Hidden for the
+    // length of the Drive-style Access Plan (.agents/skills/learnings/work/drive-access/README.md).
+    // Its last task (A8.5) folds it into `config_volume`.
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL: the Drive-style Access Plan adds the flag (task A0.3) before the access rules it switches. ' +
+      'It resolves on only while `config_volume` resolves on (`requires`); the operator route refuses to turn it on ' +
+      'while `config_volume` is off (409 `feature_requires_flag`). A write that turns it on first moves every agent ' +
+      'into its own file `agents/<name>.yaml`, prompt inline, in one config volume version (projects/agent-split.ts; ' +
+      'a refusal answers `agent_split_*` and nothing is written). While on, an agent the API creates gets its own ' +
+      'file, a prompt edit writes the prompt inline, and a removed agent takes its file with it ' +
+      '(projects/agent-files.ts). Off moves nothing back. The switch KORTIX_PATH_ACCESS=on runs no split: a workspace ' +
+      'must be split (the operator PUT) before the switch makes the flag its default, and the fold (A8.5) must run the ' +
+      'split for every workspace first. ' + GENERIC_SURFACES_NOTE +
+      ' KORTIX_PATH_ACCESS=on makes it the default for every project without its own choice, KORTIX_PATH_ACCESS=off ' +
+      'is the kill switch (the flag resolves off for every project, whatever is stored), unset leaves it to each ' +
+      'project (default off).',
+  },
+  {
+    key: 'agent_vault',
+    name: 'Kortix Vault',
+    description:
+      'A password manager for agents, like 1Password: each agent keeps its own vault of logins, passwords, two-factor keys, recovery codes and secure notes, encrypted in Kortix, and signs in to sites with them.',
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'ROUTES: the connector catalog hides kortix:kortix_vault from listings, search and detail, and its install answers 404 ' +
+      '(connectors/routes/catalogues.ts hiddenKortixApps). SERVER: every tools/call to agent.mcp.kortix.com/vault answers a tool error ' +
+      'naming the flag while it is off, so an account added by URL or kortix.yaml cannot read an item (connectors/kortix-agent/server.ts); stored ' +
+      'items stay encrypted and come back when it is on. BOX: kortixd withholds the kortix-vault skill.',
+  },
+  {
+    key: 'agent_payments',
+    name: 'Kortix Agentic Payments',
+    description:
+      'Payment cards for agents: a person gives an agent a card with a note on what it may buy, like sending it to a coworker, and the agent pays checkouts with it. Work in progress: the card is stored whole, CVC included, and the agent sees it when it pays.',
+    stability: 'experimental',
+    // Work in progress (Marko, 2026-12-03): v1 is the card as a person would send
+    // it to a coworker, with a note; Kortix enforces no limit. Issuer cards per
+    // payment (Ramp, Mercury, Stripe Issuing) and x402 are the build-out
+    // (.agents/skills/learnings/work/agentic-payments/README.md).
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'ROUTES: the connector catalog hides kortix:kortix_payments from listings, search and detail, and its install answers 404 ' +
+      '(connectors/routes/catalogues.ts hiddenKortixApps). SERVER: every tools/call to agent.mcp.kortix.com/payments answers a tool error ' +
+      'naming the flag while it is off, so no card is read (connectors/kortix-agent/server.ts); stored cards stay ' +
+      'encrypted and come back when it is on. BOX: kortixd withholds the kortix-payments skill.',
+  },
+  {
+    key: 'platinum_browser',
+    name: 'Agent browser',
+    description:
+      'Agents browse in the Agent browser, which you can watch live and take over, and can use your saved website accounts without seeing passwords.',
+    stability: 'experimental',
+    // Work in progress. One switch since 2026-12-05: it replaced `browser_accounts` (the Browser connector) and
+    // `session_browser` (a session's own browser), and a workspace that had either one on has it on (RENAMED_FROM).
+    wip: true,
+    // A Platinum browser runs in the sandbox org.
+    available: () => Boolean(config.PLATINUM_API_URL && config.PLATINUM_API_KEY),
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'ROUTES: every /v1/projects/:id/browser-accounts route, the session browser person routes (sessions/:sid/browser, ' +
+      'browser-defaults) answer 403 feature_disabled; the connector catalog hides kortix:kortix_browser ' +
+      '(connectors/routes/catalogues.ts hiddenKortixApps); session-browser/launch answers {kind:"local"}, so a box booted ' +
+      'with it on falls back to the in-sandbox Chromium. SERVER: every tools/call to agent.mcp.kortix.com/browser answers a ' +
+      'tool error naming the flag while it is off, so no browser opens (connectors/kortix-agent/server.ts); saved profiles ' +
+      'stay in Platinum and come back when it is on. BOX: a box boots with AGENT_BROWSER_PROVIDER=kortix only while it is on ' +
+      '(projects/lib/feature-flag-env.ts); off, agent-browser starts the image’s Chromium. kortixd withholds the ' +
+      'kortix-browser-accounts skill. Boot-only: a change reaches the next new box. Turning it on adds the Browser connector ' +
+      '(projects/routes/project-settings.ts).',
+  },
+  {
+    key: 'library',
+    name: 'Library',
+    description: 'One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress.',
+    stability: 'experimental',
+    // Work in progress (2026-12-05): Apps and artifacts merged into one Library at /apps
+    // (#13600). Off, the web app keeps Apps and Artifacts as two pages until the merged
+    // view and its new artifact kinds (slides, sheets) are ready.
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'ui-only',
+    enforcementNote:
+      'UI-ONLY: on, the web sidebar shows one Library row and /apps lists Apps and artifacts together, by kind and in folders; ' +
+      '/artifacts redirects there. Off, the sidebar shows an Apps row and an Artifacts row, /apps lists Apps only and /artifacts ' +
+      'lists artifacts with their folders. No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
+  },
+  {
+    key: 'untrusted_sessions',
+    name: 'Untrusted sessions',
+    description:
+      'A session that read a message from someone outside the workspace (an email, a Telegram or Discord message, a chat user with no Kortix identity) asks a person before every write and cannot reach secrets, keys, members or billing. The message may be written to hijack the agent. Off: sessions are still marked, and nothing is held.',
+    stability: 'beta',
+    // Off by default, so experimental (Marko, 2026-12-04).
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL: channel delivery always marks the session untrusted (shared/session-trust.ts). While the flag is off the agent rule gate ' +
+      '(middleware/agent-operation-gate.ts) and the connector gateway (connectors/db-deps-gateway.ts sessionTrust) read every session as a principal, ' +
+      'so nothing is held or refused for it; on, the untrusted rules apply (iam/kortix-rules.ts untrustedDecision, gateway writes ask).',
+  },
+  {
+    key: 'artifact_feature_flag',
+    name: 'Artifact editors',
+    description:
+      'Docs, sheets and slides open as editors: a doc as a page with tabs and a toolbar, an Excel or CSV file as a spreadsheet with formulas and formatting, each with a chat beside it. Create and the sidebar make a blank doc or sheet, or ask an agent for slides. Off, docs and sheets open read-only and Create makes none of them. Work in progress.',
+    stability: 'experimental',
+    // Work in progress (2026-12-08): the doc page editor (#14056) and the sheet editor ship dark
+    // until they are tested further; slides join this flag when they are built.
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL: off, PATCH …/artifacts/:id refuses a new editor in edit_user_ids (403 feature_disabled) and a share to edit grants no write ' +
+      '(artifacts/service.ts sharedToEdit reads Viewer.editShares). UI: on, the web app opens a doc artifact in the page editor and an .xlsx/.csv/.tsv artifact in the sheet editor, ' +
+      'and the library Create menu and the sidebar + make a doc or a sheet and offer Slides (a new agent session). Off, a doc opens as its rendered page ' +
+      'and a sheet in the read-only file preview, Create offers none of the three, and the sidebar + is hidden. The publish and save routes stay open: an agent ' +
+      'still publishes and edits docs and sheets. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
+  },
+  {
+    key: 'canvas',
+    name: 'Canvas',
+    description:
+      'A canvas artifact: live HTML artboards beside stickies, text, shapes, sections, arrows, pen and tasks on an infinite canvas. People edit it in the app (double-click a board to edit its page in place); agents build and change it with `kortix canvas` and claim its tasks. Work in progress.',
+    stability: 'experimental',
+    // Work in progress (2026-12-11): the canvas ships dark until it is tested further.
+    wip: true,
+    // A canvas is files in the project's Drive: every drive is a Platinum volume.
+    available: () => Boolean(config.PLATINUM_API_KEY),
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'ROUTES: GET and POST /v1/workspaces/:id/artifacts/:artifactId/canvas answer 403 `feature_disabled` when off (projects/routes/artifacts.ts). ' +
+      'BEHAVIORAL: off, publishing, sharing or saving an artifact whose entry is canvas.json answers 403 `feature_disabled`, and GET …/artifacts/types ' +
+      'lists no canvas type (artifacts/service.ts, routes/artifacts.ts). A canvas made while the flag was on stays a listed artifact and its served page still opens read-only. ' +
+      'BOX: off, a session box has no kortix-canvas skill and its CLI hides `kortix canvas` (KORTIX_FEATURE_FLAGS → kortixd). ' +
+      'UI: off, the web app offers no Canvas in Create, no Canvas tab, and opens a canvas as its read-only page instead of the editor; mobile shows no Canvas filter.',
   },
 ];
 
@@ -608,13 +1057,29 @@ function overridesOf(metadata: unknown): Record<string, unknown> {
   return exp && typeof exp === 'object' ? (exp as Record<string, unknown>) : {};
 }
 
-/** Read a single project's explicit override for a flag. Non-boolean garbage
- *  in the stored map is treated as "no override". */
-function explicitOverride(metadata: unknown, key: FeatureFlagKey): boolean | undefined {
-  const map = overridesOf(metadata);
-  // `chat` merged Channels (`project_channels`) and One chat (`infinichat`), 2026-11: a project keeps its old choice.
-  const stored = key === 'chat' ? [map.chat, map.project_channels, map.infinichat] : [map[key]];
-  return stored.find((value): value is boolean => typeof value === 'boolean');
+/**
+ * A flag's earlier keys: a workspace that set one keeps its choice, and a write of the flag clears them
+ * (./write.ts). `agent_vault` was `agent_authenticator` until 2026-12-02. `platinum_browser` merged
+ * `browser_accounts` and `session_browser` on 2026-12-05: either one on turns it on.
+ */
+export const RENAMED_FROM: Partial<Record<FeatureFlagKey, readonly string[]>> = {
+  agent_vault: ['agent_authenticator'],
+  platinum_browser: ['browser_accounts', 'session_browser'],
+};
+
+/**
+ * The project's own stored choice for `key`, or undefined when it stored
+ * none; a value that is not a boolean counts as none. With no choice under
+ * `key`, the choices under its earlier keys ({@link RENAMED_FROM}) count: on
+ * when any of them is on. Unlike {@link resolveFeatureFlag} it ignores
+ * availability and the kill switch: a guard that must hold while the flag is
+ * switched off reads this.
+ */
+export function explicitOverride(metadata: unknown, key: FeatureFlagKey): boolean | undefined {
+  const overrides = overridesOf(metadata);
+  if (typeof overrides[key] === 'boolean') return overrides[key] as boolean;
+  const earlier = (RENAMED_FROM[key] ?? []).map((old) => overrides[old]).filter((value): value is boolean => typeof value === 'boolean');
+  return earlier.length === 0 ? undefined : earlier.some(Boolean);
 }
 
 /**
@@ -625,6 +1090,10 @@ function explicitOverride(metadata: unknown, key: FeatureFlagKey): boolean | und
 export function resolveFeatureFlag(metadata: unknown, key: FeatureFlagKey): boolean {
   const def = FLAG_BY_KEY[key];
   if (!def || !def.available()) return false;
+  if (def.withdrawn === 'off') return false;
+  // Withdrawn into `channels`: exactly its value. The flag's own stored override no longer counts.
+  if (def.withdrawn === 'channels') return resolveFeatureFlag(metadata, 'channels');
+  if (def.requires && !resolveFeatureFlag(metadata, def.requires)) return false;
   return explicitOverride(metadata, key) ?? def.platformDefault();
 }
 
@@ -660,6 +1129,8 @@ export interface FeatureFlagView {
   enabled: boolean;
   /** True when this project set an explicit choice (vs inheriting the default). */
   overridden: boolean;
+  /** What the flag resolves to without this project's choice: the state a reset returns it to. */
+  default_enabled: boolean;
   /** A `catalogHidden` flag: listed only while on, writable only by a platform operator. */
   operator_only: boolean;
   /** Work in progress: not recommended yet. */
@@ -678,6 +1149,8 @@ export interface FeatureFlagView {
  */
 export function buildFeatureFlagCatalog(metadata: unknown): FeatureFlagView[] {
   return FLAGS.flatMap((f) => {
+    // A withdrawn flag is no switch: never listed.
+    if (f.withdrawn) return [];
     const enabled = resolveFeatureFlag(metadata, f.key);
     if (f.catalogHidden && !enabled) return [];
     return [{
@@ -688,6 +1161,7 @@ export function buildFeatureFlagCatalog(metadata: unknown): FeatureFlagView[] {
       available: f.available(),
       enabled,
       overridden: explicitOverride(metadata, f.key) !== undefined,
+      default_enabled: resolveFeatureFlag(null, f.key),
       operator_only: isOperatorOnlyFeatureFlag(f.key),
       wip: f.wip === true,
       scope: 'project' as const,
@@ -696,15 +1170,45 @@ export function buildFeatureFlagCatalog(metadata: unknown): FeatureFlagView[] {
 }
 
 /**
- * KORTIX_WORKSPACE_VOLUMES: `on` (or 1/true/yes) makes `workspace_volume` the
- * default for a project without its own choice; `off` (or 0/false/no) gives
- * no new session a volume; unset or anything else leaves it to each project.
+ * KORTIX_CONFIG_VOLUMES: `on` (or 1/true/yes) makes `config_volume` the
+ * default for a project without its own choice; `off` (or 0/false/no) is the
+ * kill switch: the flag resolves off for every project; unset or anything else
+ * leaves it to each project (default off). With `off`, a read at a config
+ * volume version id (`vc_…`, a session or release pinned to one) still reaches
+ * Platinum, because git cannot serve that version (`configSourceFor`).
  */
-export function workspaceVolumesSwitch(): 'on' | 'off' | null {
-  const value = (config.KORTIX_WORKSPACE_VOLUMES ?? '').trim().toLowerCase();
+/** KORTIX_MANAGED_PI: `off` is the kill switch for the `managed_pi` flag; anything else leaves it to each project. */
+export function managedPiSwitch(): 'on' | 'off' | null {
+  const value = (config.KORTIX_MANAGED_PI ?? '').trim().toLowerCase();
   if (/^(1|on|true|yes)$/.test(value)) return 'on';
   if (/^(0|off|false|no)$/.test(value)) return 'off';
   return null;
+}
+
+export function configVolumesSwitch(): 'on' | 'off' | null {
+  const value = (config.KORTIX_CONFIG_VOLUMES ?? '').trim().toLowerCase();
+  if (/^(1|on|true|yes)$/.test(value)) return 'on';
+  if (/^(0|off|false|no)$/.test(value)) return 'off';
+  return null;
+}
+
+/**
+ * KORTIX_PATH_ACCESS: `on` (or 1/true/yes) makes `path_access` the default for
+ * a project without its own choice; `off` (or 0/false/no) is the kill switch:
+ * the flag resolves off for every project; unset or anything else leaves it to
+ * each project (default off). In every case it resolves on only while
+ * `config_volume` does.
+ */
+export function pathAccessSwitch(): 'on' | 'off' | null {
+  const value = (config.KORTIX_PATH_ACCESS ?? '').trim().toLowerCase();
+  if (/^(1|on|true|yes)$/.test(value)) return 'on';
+  if (/^(0|off|false|no)$/.test(value)) return 'off';
+  return null;
+}
+
+/** The flag `key` builds on ({@link FeatureFlagDef.requires}), or null. */
+export function requiredFeatureFlag(key: FeatureFlagKey): FeatureFlagKey | null {
+  return FLAG_BY_KEY[key]?.requires ?? null;
 }
 
 /** True when only a platform operator may write this flag. */

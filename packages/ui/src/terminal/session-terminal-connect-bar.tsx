@@ -6,7 +6,8 @@ import { useTranslations } from '../i18n';
 import { useDeploymentCliInstallCommand } from '../internal/lib/use-deployment-cli-install-command';
 import { cn } from '../lib/utils';
 import { CaretDownIcon, CheckIcon, LaptopIcon } from '@phosphor-icons/react';
-import { AnimatePresence, m, useReducedMotion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
+import { useReducedMotion } from '../internal/hooks/use-reduced-motion';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 /**
@@ -132,7 +133,7 @@ function CommandCopyButton({ command }: { command: string }) {
         onClick={copy}
         aria-label={copyLabel}
         className={cn(
-          'focus-visible:ring-ring hit-area-1.5 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-sm transition-colors duration-(--duration-fast) outline-none focus-visible:ring-1 active:scale-[0.96]',
+          'focus-visible:ring-ring hit-area-1.5 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors duration-(--duration-fast) outline-none focus-visible:ring-1 active:scale-[0.96]',
           copied ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
         )}
       >

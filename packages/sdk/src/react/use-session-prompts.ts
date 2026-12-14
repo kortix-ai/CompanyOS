@@ -1,6 +1,6 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { onlineManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import {
   type CreateSessionPromptInput,
@@ -20,7 +20,7 @@ import { useSessionWorkingStore } from '../browser/stores/session-working-store'
 import { countLiveInboxPrompts, inboxObservationSupersedes } from '../core/session/working';
 import { claimOpenBundle, openBundleQueue } from '../core/session/open-bundle';
 import { createTickSingleFlight } from '../core/session/single-flight';
-import { openSessionControlStream } from '../core/session/control-stream';
+import { openSessionControlStream, type SessionControlQueue } from '../core/session/control-stream';
 import { qk } from './query-keys';
 import { usePollOwner } from './use-poll-owner';
 import { mintSessionWireMessageId } from './use-runtime-sessions/messages';
@@ -90,7 +90,7 @@ export function sessionPromptsPollMs(
  *
  * The inbox is not only something to render. A prompt is DURABLE long before it
  * is a turn: the lifecycle row has to be drained, and the box may have to resume
- * first (18.9s Daytona / 24.5s Platinum, measured). `GET .../turn` truthfully
+ * first (24.5s on Platinum, measured). `GET .../turn` truthfully
  * answers "no turns" for that whole window, and the composer used to believe it
  * — swapping Stop back to Send while the user's prompt was still queued. The
  * stamp is the instant the read was ISSUED, for the same reason `/turn`'s is.
@@ -505,7 +505,7 @@ export async function readSessionPromptsInbox(
       const issuedAtMs = Date.now();
       const listed = await listSessionPrompts(projectId, sessionId);
       const listedAtMs = listed.observed_at ? Date.parse(listed.observed_at) : Number.NaN;
-      noteSentPrompts(sessionId, listed.sent, Number.isFinite(listedAtMs) ? listedAtMs : undefined);
+      noteSentPrompts(sessionId, listed.sent, listed.paired, Number.isFinite(listedAtMs) ? listedAtMs : undefined);
       return { atMs: issuedAtMs, prompts: listed.prompts, observed_at: listed.observed_at };
     },
   );
@@ -531,16 +531,19 @@ export async function readSessionPromptsInbox(
  * nothing.
  */
 // replica-local: one copy per client, like the query cache it sits beside.
-const sentBySession = new Map<string, { atMs: number; sent: SessionSentPrompt[] }>();
+type SentPairs = NonNullable<SessionControlQueue['paired']>;
+const sentBySession = new Map<string, { atMs: number; sent: SessionSentPrompt[]; paired: SentPairs }>();
 const sentListeners = new Set<() => void>();
 const NO_SENT: SessionSentPrompt[] = [];
+const NO_PAIRED: SentPairs = [];
 
-function noteSentPrompts(sessionId: string, sent: SessionSentPrompt[] | undefined, serverAtMs: number | undefined): void {
+/** `paired` rides with `sent`: the same read, the same freshness. An API that omits it pairs nothing. */
+function noteSentPrompts(sessionId: string, sent: SessionSentPrompt[] | undefined, paired: SentPairs | undefined, serverAtMs: number | undefined): void {
   if (!sent) return;
   const prev = sentBySession.get(sessionId);
   const atMs = serverAtMs ?? Number.POSITIVE_INFINITY;
   if (prev && serverAtMs !== undefined && prev.atMs !== Number.POSITIVE_INFINITY && prev.atMs > serverAtMs) return;
-  sentBySession.set(sessionId, { atMs, sent });
+  sentBySession.set(sessionId, { atMs, sent, paired: paired ?? NO_PAIRED });
   for (const listener of [...sentListeners]) listener();
 }
 
@@ -552,6 +555,76 @@ function subscribeSent(listener: () => void): () => void {
 /** Test-only: forget every session's `sent`. */
 export function __resetSentPromptsForTests(): void {
   sentBySession.clear();
+}
+
+/**
+ * Prompts sent while the browser is offline, per session, by wire message id.
+ * TanStack holds such a POST until the network returns (`networkMode:
+ * 'online'`), and the hook files no "working" claim until it goes out: an
+ * offline send showed Thinking, a timer and Stop for as long as the outage
+ * lasted while nothing left the page (finding 07). The send goes out once, on
+ * reconnect. A held send lives in this page only: closing the tab loses it.
+ */
+// replica-local: one copy per client, like the query cache it sits beside.
+const unsentBySession = new Map<string, readonly string[]>();
+const unsentListeners = new Set<() => void>();
+const NO_UNSENT: readonly string[] = [];
+
+function setUnsent(sessionId: string, update: (ids: readonly string[]) => readonly string[]): void {
+  const next = update(unsentBySession.get(sessionId) ?? NO_UNSENT);
+  if (next.length === 0) unsentBySession.delete(sessionId);
+  else unsentBySession.set(sessionId, next);
+  for (const listener of [...unsentListeners]) listener();
+}
+
+/** The id a held send is listed under: its wire message id, else its inbox key. */
+const unsentId = (input: Pick<CreateSessionPromptInput, 'messageId' | 'clientMessageId'>) =>
+  input.messageId ?? input.clientMessageId;
+
+function subscribeUnsent(listener: () => void): () => void {
+  unsentListeners.add(listener);
+  return () => unsentListeners.delete(listener);
+}
+
+/**
+ * The wire message ids of this session's prompts that wait for the network:
+ * sent while offline, not POSTed yet. Empty while online. A host draws them
+ * as "Not sent yet" instead of a running turn.
+ */
+export function useSessionUnsentPrompts(sessionId: string | null | undefined): readonly string[] {
+  return useSyncExternalStore(
+    subscribeUnsent,
+    () => (sessionId ? (unsentBySession.get(sessionId) ?? NO_UNSENT) : NO_UNSENT),
+    () => NO_UNSENT,
+  );
+}
+
+/**
+ * Resolves at once when online, else when the network returns. It reads
+ * `onlineManager` (the `online` / `offline` events), never `navigator.onLine`
+ * alone: Chromium reports false negatives, and a hold on one would never end.
+ */
+function untilOnline(): Promise<void> {
+  if (onlineManager.isOnline()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const unsubscribe = onlineManager.subscribe((online) => {
+      if (!online) return;
+      unsubscribe();
+      resolve();
+    });
+  });
+}
+
+/**
+ * Whether the browser reports a network (`online` / `offline` events, the
+ * signal TanStack Query pauses requests on). True on a server render.
+ */
+export function useNetworkOnline(): boolean {
+  return useSyncExternalStore(
+    (listener) => onlineManager.subscribe(listener),
+    () => onlineManager.isOnline(),
+    () => true,
+  );
 }
 
 const promptReads = createTickSingleFlight<{
@@ -568,6 +641,12 @@ export interface UseSessionPromptsResult {
    * `sessionLogThreadWithPrompts` draws them, with `prompts`, as provisional messages.
    */
   sent: SessionSentPrompt[];
+  /**
+   * Each send delivered in the last 2 min under a `clientMessageId`, with the id the log holds
+   * it under, held or not: a host pairs its send by it after `sent` drops the row. Ids only,
+   * never drawn. Empty against an API that does not list them.
+   */
+  paired: SentPairs;
   isLoading: boolean;
   /** Put one prompt in the inbox. Resolving means DURABLE, not delivered. */
   enqueue: (input: CreateSessionPromptInput) => Promise<CreateSessionPromptResult>;
@@ -618,7 +697,7 @@ export function useSessionPrompts(
       sessionId: sessionId!,
       onQueue: (queue) => {
         const serverAtMs = queue.observed_at ? Date.parse(queue.observed_at) : Number.NaN;
-        noteSentPrompts(sessionId!, queue.sent, Number.isFinite(serverAtMs) ? serverAtMs : undefined);
+        noteSentPrompts(sessionId!, queue.sent, queue.paired, Number.isFinite(serverAtMs) ? serverAtMs : undefined);
         queryClient.setQueryData<SessionPrompt[]>(key, (cached) =>
           applyInboxObservation(
             sessionId!,
@@ -658,10 +737,17 @@ export function useSessionPrompts(
     const timer = setInterval(() => {
       const last = stream.lastQueue();
       if (!last || !stream.connected()) return;
+      const visible = withoutRemovedPrompts(sessionId!, last.prompts);
+      // On an idle connected session with 0 pending prompts (and 0 already recorded,
+      // with no active drain floor), avoid mutating Zustand `atMs` every 3 s so idle
+      // working subscribers stay quiet.
+      const livePending = countLiveInboxPrompts(visible);
+      const current = useSessionWorkingStore.getState().inbox[sessionId!];
+      if (livePending === 0 && (current?.pending ?? 0) === 0 && current?.drainedAtMs == null) return;
       const serverAtMs = last.observed_at ? Date.parse(last.observed_at) : Number.NaN;
       noteInboxObservation(
         sessionId!,
-        withoutRemovedPrompts(sessionId!, last.prompts),
+        visible,
         Date.now(),
         Number.isFinite(serverAtMs) ? serverAtMs : undefined,
       );
@@ -676,6 +762,11 @@ export function useSessionPrompts(
     subscribeSent,
     () => (enabled ? (sentBySession.get(sessionId!)?.sent ?? NO_SENT) : NO_SENT),
     () => NO_SENT,
+  );
+  const paired = useSyncExternalStore(
+    subscribeSent,
+    () => (enabled ? (sentBySession.get(sessionId!)?.paired ?? NO_PAIRED) : NO_PAIRED),
+    () => NO_PAIRED,
   );
 
   const query = useQuery({
@@ -718,6 +809,10 @@ export function useSessionPrompts(
     [queryClient, projectId, sessionId],
   );
 
+  // The target rides in the variables, not the closure: a send held offline
+  // resumes with the hook's LATEST options, which may name another session by
+  // then (the person opened it). It must still go where it was sent.
+  type EnqueueVars = { input: CreateSessionPromptInput; projectId: string; sessionId: string };
   const enqueueMutation = useMutation({
     // Enter paints the row NOW. The queue is server-side; the only client-side
     // job left is to not make the user wait a round-trip to see their own
@@ -726,17 +821,26 @@ export function useSessionPrompts(
     // submission (`reconcileOptimisticPrompts`). The write is SYNCHRONOUS and
     // comes before anything awaited, so the row is on screen in the same frame
     // as the keypress.
-    onMutate: async (input: CreateSessionPromptInput) => {
-      queryClient.setQueryData<SessionPrompt[]>(key, (prev) =>
+    onMutate: async ({ input, projectId: pid, sessionId: sid }: EnqueueVars) => {
+      const target = qk.project.sessionPrompts(pid, sid);
+      queryClient.setQueryData<SessionPrompt[]>(target, (prev) =>
         applyOptimisticPrompt(prev ?? [], input, Date.now()),
       );
-      // The receipt-side floor: a `/turn` poll landing before the POST returns
-      // must not swap Stop back to Send with the row already on screen.
-      useSessionWorkingStore.getState().notePromptAccepted(sessionId!, Date.now());
-      await queryClient.cancelQueries({ queryKey: key });
+      if (!onlineManager.isOnline()) {
+        // Offline: TanStack holds the POST until the network returns. The row
+        // stays on screen as not sent; nothing claims the session works.
+        setUnsent(sid, (ids) => (ids.includes(unsentId(input)) ? ids : [...ids, unsentId(input)]));
+      } else {
+        // The receipt-side floor: a `/turn` poll landing before the POST returns
+        // must not swap Stop back to Send with the row already on screen.
+        useSessionWorkingStore.getState().notePromptAccepted(sid, Date.now());
+      }
+      await queryClient.cancelQueries({ queryKey: target });
     },
-    mutationFn: async (input: CreateSessionPromptInput) => {
-      const result = await createSessionPrompt(projectId!, sessionId!, input);
+    mutationFn: async ({ input, projectId: pid, sessionId: sid }: EnqueueVars) => {
+      // Runs once the network is there: a held send goes out now.
+      setUnsent(sid, (ids) => ids.filter((id) => id !== unsentId(input)));
+      const result = await createSessionPrompt(pid, sid, input);
       if (result.state !== 'failed') {
         // The response's `observed_at` is the write's place on the SERVER
         // clock — what bars a queue read issued before this POST from erasing
@@ -745,27 +849,34 @@ export function useSessionPrompts(
         useSessionWorkingStore
           .getState()
           .notePromptAccepted(
-            sessionId!,
+            sid,
             Date.now(),
             Number.isFinite(serverAtMs) ? serverAtMs : undefined,
           );
       }
       return result;
     },
-    onSuccess: (result, input) => {
-      queryClient.setQueryData<SessionPrompt[]>(key, (prev) =>
+    onSuccess: (result, { input, projectId: pid, sessionId: sid }) => {
+      queryClient.setQueryData<SessionPrompt[]>(qk.project.sessionPrompts(pid, sid), (prev) =>
         result.state === 'failed'
           ? removeOptimisticPrompt(prev ?? [], input.clientMessageId)
           : settleOptimisticPrompt(prev ?? [], input.clientMessageId, result),
       );
     },
-    onError: (_error, input) => {
-      queryClient.setQueryData<SessionPrompt[]>(key, (prev) =>
+    onError: (_error, { input, projectId: pid, sessionId: sid }) => {
+      setUnsent(sid, (ids) => ids.filter((id) => id !== unsentId(input)));
+      queryClient.setQueryData<SessionPrompt[]>(qk.project.sessionPrompts(pid, sid), (prev) =>
         removeOptimisticPrompt(prev ?? [], input.clientMessageId),
       );
     },
-    onSettled: invalidate,
+    onSettled: (_data, _error, { projectId: pid, sessionId: sid }) =>
+      queryClient.invalidateQueries({ queryKey: qk.project.sessionPrompts(pid, sid) }),
   });
+  const enqueueMutate = enqueueMutation.mutateAsync;
+  const enqueue = useCallback(
+    (input: CreateSessionPromptInput) => enqueueMutate({ input, projectId: projectId!, sessionId: sessionId! }),
+    [enqueueMutate, projectId, sessionId],
+  );
   // No-op hook-level `onError`s: every caller shows its own specific toast,
   // and without one TanStack falls back to the app-global default `onError`
   // IN ADDITION — a second, generic "Failed to perform action: …" for every
@@ -856,8 +967,9 @@ export function useSessionPrompts(
   return {
     prompts: query.data ?? [],
     sent,
+    paired,
     isLoading: query.isLoading,
-    enqueue: enqueueMutation.mutateAsync,
+    enqueue,
     remove: removeMutation.mutateAsync,
     retry: retryMutation.mutateAsync,
     edit: (promptId: string, text: string) => editMutation.mutateAsync({ promptId, text }),
@@ -920,6 +1032,9 @@ export async function startSessionWithPrompt(
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? `start_${crypto.randomUUID()}`
       : `start_${now()}_${Math.random().toString(36).slice(2, 10)}`;
+  // Offline: hold the POST until the network returns, as the inbox hook does.
+  // No receipt yet, so nothing claims the session works for a send that has not left.
+  await untilOnline();
   const store = useSessionWorkingStore.getState();
   store.noteSendReceipt(sessionId, { messageId: clientMessageId, atMs: now() });
   try {

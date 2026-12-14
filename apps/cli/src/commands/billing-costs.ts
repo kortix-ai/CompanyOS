@@ -229,7 +229,18 @@ async function costsByProject(
     })}`,
   );
   if (o.json) {
-    emitJson(page);
+    // `credits`: the same amounts in the unit people see, as the summary's, so a script never converts.
+    emitJson({
+      ...page,
+      projects: page.projects.map((p) => ({
+        ...p,
+        credits: {
+          total: creditAmount(p.total_cost),
+          llm: creditAmount(p.llm_cost),
+          compute: creditAmount(p.compute_cost),
+        },
+      })),
+    });
     return 0;
   }
   if (page.projects.length === 0) {
@@ -274,7 +285,14 @@ async function costsBySession(
     })}`,
   );
   if (o.json) {
-    emitJson(page);
+    // `credits`, as the project rows carry them: a program (the kortix_usage tool) reads the unit people see.
+    emitJson({
+      ...page,
+      sessions: page.sessions.map((s) => ({
+        ...s,
+        credits: { total: creditAmount(s.total_cost), llm: creditAmount(s.llm_cost), compute: creditAmount(s.compute_cost) },
+      })),
+    });
     return 0;
   }
   if (page.sessions.length === 0) {

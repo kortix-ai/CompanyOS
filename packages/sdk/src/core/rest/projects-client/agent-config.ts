@@ -1,7 +1,10 @@
+import { ApiError } from '../../http/api/errors';
 import { backendApi } from '../../http/api-client';
 import type { AgentCapabilityGrant } from './agent-capabilities';
 import { canonicalizeRequiredConnectors } from './agent-connectors';
-import { unwrap } from './shared';
+import type { ConfigChangeHeld } from './config-versions';
+import type { ConnectorPolicyRule } from './connectors';
+import { errorBody, heldAnswerOf, unwrap } from './shared';
 
 // ── Full agent-config editor (the "agent builder", agent-first spec §2.2,
 // redirected 2026-07-05 — "one home per concern") ──
@@ -16,7 +19,7 @@ import { unwrap } from './shared';
 // secrets/connectors grant subset. Manager-gated server-side
 // (project.agent.write). `editable` on the GET is the server's verdict; the UI
 // shows a read-only page when it is false. A block also carries the per-agent
-// grants of the project registries (`subagents`, `commands`, `extensions`).
+// grants of the project registries (`commands`, `extensions`).
 
 /** A Kortix governance grant on the wire: an allowlist, or the sentinels. */
 export type AgentGrantSetV2 = 'all' | 'none' | string[];
@@ -34,6 +37,10 @@ export type PermissionConfig = PermissionAction | Record<string, PermissionRule 
  *  `.md` frontmatter (+ `prompt`, the file's BODY text, not a path). */
 export interface RuntimeAgentConfig {
   description?: string;
+  /** `agents.<name>.primary`: shown up front, in the sidebar and the composer's
+   *  agent list. The only difference between agents. */
+  primary?: boolean;
+  /** @deprecated Replaced by `primary`. A save that sends `primary` deletes it. */
   mode?: 'primary' | 'subagent' | 'all';
   model?: string;
   variant?: string;
@@ -42,6 +49,7 @@ export interface RuntimeAgentConfig {
   /** The agent's system prompt — the `.md`'s BODY text (frontmatter stripped),
    *  not a file path/reference. */
   prompt?: string;
+  /** @deprecated Ignored: `primary` alone decides what is shown up front. */
   hidden?: boolean;
   options?: Record<string, unknown>;
   color?: string;
@@ -53,7 +61,7 @@ export interface RuntimeAgentConfig {
  *  @kortix/manifest-schema PLUS the merged `behavior` half (a wire-only
  *  convenience; kortix.yaml itself never nests it — see the module doc
  *  above). */
-/** One repository a session clones into its workspace when it starts. */
+/** One repository a session clones when it starts (`environments.<name>.repos`). */
 export interface AgentWorkspaceRepo {
   /** `/workspace` or a folder under it. Default `/workspace`. */
   path?: string;
@@ -61,9 +69,12 @@ export interface AgentWorkspaceRepo {
   sparse?: string[];
 }
 
-/** `agents.<name>.workspace` in kortix.yaml. Nothing is cloned and nothing runs unless it says so. */
+/**
+ * @deprecated kortix.yaml keeps `repos` and `setup` on the agent's environment
+ * (`environments.<name>`), and the server no longer returns `workspace`. Kept permanently.
+ */
 export interface AgentWorkspaceConfig {
-  /** A `sandbox.templates` slug: the machine. Same as `AgentConfigBlock.sandbox`. */
+  /** @deprecated An environment name: use `AgentConfigBlock.environment`. Kept permanently. */
   sandbox?: string;
   /** Explicit clones, on the session branch. Needs `workspace.gitops.read`. */
   repos?: AgentWorkspaceRepo[];
@@ -74,12 +85,46 @@ export interface AgentWorkspaceConfig {
   setup?: Array<string | { run: string; cwd?: string }>;
 }
 
+/**
+ * An agent's own rule set on one connector, written inline in its block
+ * (`agents.<a>.policy_sets.<slug>: { description, policies }`). The server
+ * stores and grants it as the set `@<agent>` of that connector. First match
+ * wins, before the connector's base rules.
+ */
+export interface AgentConfigInlinePolicySet {
+  description?: string;
+  /** `[]`: no rule of its own. */
+  policies: ConnectorPolicyRule[];
+}
+
+/**
+ * One account an agent runs as on a connector (`agents.<a>.accounts.<slug>[]`).
+ * An account is named by its label, never by a connection id or a secret.
+ */
+export interface AgentConfigAccount {
+  /** The account's label. */
+  account: string;
+  /** The user id of a private account's owner. Omitted: a shared account. */
+  owner?: string;
+  /** A set the connector declares, or `own` for the agent's inline set on that connector. Omitted: the base rules. */
+  policy_set?: string;
+  /** The account a call runs as when it names none. At most one per connector; none marked: the first. */
+  default?: boolean;
+}
+
 export interface AgentConfigBlock {
   /** Repo-relative path of the agent's `.md` (e.g. `agents/support.md`). The
    *  server owns it: it records the path it read or wrote. Send back the value
    *  a read returned; a different value is refused. */
   file?: string;
   enabled?: boolean;
+  /**
+   * The `environments` entry in kortix.yaml the agent's sessions run in: its image, size,
+   * network, repos and setup. `default` is the Kortix image with open internet. Omitted: the
+   * project's `default_environment`.
+   */
+  environment?: string;
+  /** @deprecated Use `environment` (same value: a template slug is the environment of that name). Kept permanently. */
   sandbox?: string;
   /** The space the agent works in (a `spaces:` key, or a bare slug).
    *  Grouping only. Empty string clears it. */
@@ -90,10 +135,17 @@ export interface AgentConfigBlock {
   /** @deprecated Input alias for `connectors_required`. Responses use only
    *  `connectors_required`. */
   connectors_personal?: string[];
-  /** Connector slug → policy set name (`connectors[].policy_sets`). A slug
+  /** Connector slug → policy set name (`connectors[].policy_sets`), or the
+   *  agent's own set written inline ({@link AgentConfigInlinePolicySet}). A slug
    *  without an entry uses the connector's base rules. Omitted on a write keeps
-   *  the declared value; a change needs `project.connector.write`. */
-  policy_sets?: Record<string, string>;
+   *  the declared value; send a read's value back unchanged to keep it; a
+   *  change needs `project.connector.write`. */
+  policy_sets?: Record<string, string | AgentConfigInlinePolicySet>;
+  /** Connector slug → the accounts the agent runs as there
+   *  ({@link AgentConfigAccount}), the first or the marked one by default.
+   *  Omitted on a write keeps the declared value; send a read's value back
+   *  unchanged to keep it; a change needs `project.connector.write`. */
+  accounts?: Record<string, AgentConfigAccount[]>;
   secrets?: AgentGrantSetV2;
   /** The skills this agent may load. v3 also takes `{ exclude: [...] }`: every skill but those. */
   skills?: AgentCapabilityGrant;
@@ -108,7 +160,11 @@ export interface AgentConfigBlock {
   /** v3: what a full context does. `record` (omitted): the agent continues in a fresh context and
    *  searches the session's full record. `summary`: pi's own compaction writes a summary. */
   context?: 'record' | 'summary';
-  /** v3: the declared subagents this agent may start (`mode` `subagent` or `all`). */
+  /**
+   * @deprecated Since 2026-12-07 it grants nothing and the API never serves it:
+   * which agents an agent may call is a rule on its Kortix page (`@call`). The
+   * API accepts it from older clients and drops it on save.
+   */
   subagents?: AgentGrantSetV2;
   /** v3: the registered commands this agent may run. */
   commands?: AgentGrantSetV2;
@@ -130,9 +186,9 @@ export interface AgentConfigBlock {
    */
   repository_access?: boolean;
   /**
-   * What this agent's sessions get to work in: the machine (`sandbox`), explicit clones of
-   * the workspace repository (`repos`) and `setup` commands. Both run in the background
-   * after the session starts. The string forms are deprecated and ignored.
+   * @deprecated Repos and setup live on the agent's environment (`environments.<name>` in
+   * kortix.yaml; the agent names it with `environment`). The server drops it on a write and
+   * no longer returns it. Kept permanently.
    */
   workspace?: AgentWorkspaceConfig | 'runtime' | 'read' | 'branch';
   /** The agent's behavior half: its `.md` frontmatter, plus the body as `prompt`. */
@@ -162,6 +218,37 @@ export interface AgentConfigResponse {
   /** Set for a built-in agent (`my_kortix` for `mykortix`): platform-owned, never
    *  editable, `block` is null. Absent for a declared agent and from an older API. */
   builtin?: 'my_kortix';
+  /**
+   * With `path_access` on, for a person: their level on the agent's file
+   * `/Agents/<name>.yaml` and what it saves. `manage` saves every change;
+   * `write` saves the keys in `saves` (the agent's content: prompt, model,
+   * skills, ...) and sends a change of any other key (a permission line:
+   * connectors, secrets, apps, Kortix permissions, ...) as a suggestion a
+   * person with manage accepts; `read` saves nothing. Absent with the flag off,
+   * for an agent session, and from an older API: `project.agent.write` decides.
+   */
+  access?: AgentConfigAccess;
+  /**
+   * With `path_access` on: the caller's own open suggestion that holds this
+   * agent's file. `block` is then the suggestion's copy, so an edit builds on
+   * it and its save joins it as a new revision. Absent when they have none.
+   */
+  suggestion?: AgentConfigSuggestion;
+}
+
+/** The caller's level on an agent's file and the keys that level saves ({@link AgentConfigResponse.access}). */
+export interface AgentConfigAccess {
+  level: 'read' | 'write' | 'manage';
+  /** The agent's keys a save at `write` applies; any other key's change waits as a suggestion. Every key at `manage`. */
+  saves: string[];
+}
+
+/** The caller's open suggestion that holds an agent's file ({@link AgentConfigResponse.suggestion}). */
+export interface AgentConfigSuggestion {
+  cr_id: string;
+  number: number;
+  /** The suggestion's revision: one more at each save that joins it. Absent from an API that keeps none. */
+  revision?: number;
 }
 
 /**
@@ -181,6 +268,14 @@ export async function getAgentConfig(projectId: string, agentName: string) {
   };
 }
 
+/** `ApiError.code` of an agent config save the API held as a suggestion ({@link agentConfigHeld}). */
+const AGENT_CONFIG_HELD_CODE = 'agent_config_held';
+
+/**
+ * Save an agent's whole block. A save the API holds for a person (202) is
+ * thrown as an `ApiError` (`status` 202, `code` `agent_config_held`), never
+ * resolved as saved: read it with {@link agentConfigHeld}.
+ */
 export async function updateAgentConfig(
   projectId: string,
   agentName: string,
@@ -195,10 +290,32 @@ export async function updateAgentConfig(
       block: AgentConfigBlock | null;
     }>(`/workspaces/${projectId}/agents/${encodeURIComponent(agentName)}/config`, canonicalBlock),
   );
+  const held = heldAnswerOf(response);
+  if (held) throw new ApiError(held.message, { status: 202, code: AGENT_CONFIG_HELD_CODE, details: held, data: held });
   return {
     ...response,
     block: response.block ? canonicalizeAgentBlock(response.block) : null,
   };
+}
+
+/**
+ * The suggestion an agent config save became, or `null` when the error is
+ * not one.
+ *
+ * With the config volume on, a save of an agent's block that needs a level
+ * the writer lacks (with `path_access` on: a permission line such as
+ * `connectors` or `secrets` at write on `/Agents/<name>.yaml`, any change at
+ * read), or an agent session's save its agent may not apply alone, is held
+ * for a person: the API answers 202 and saves nothing. `updateAgentConfig`
+ * throws that answer as an `ApiError` (`status` 202, `code`
+ * `agent_config_held`, `message` the API's sentence). The answer names the
+ * change request a person accepts (`change_request`, see
+ * `listConfigSuggestions`) and why it waits (`reason`,
+ * `ConfigHoldReasonCode`).
+ */
+export function agentConfigHeld(error: unknown): ConfigChangeHeld | null {
+  if (!error || typeof error !== 'object' || (error as { code?: unknown }).code !== AGENT_CONFIG_HELD_CODE) return null;
+  return heldAnswerOf(errorBody(error));
 }
 
 function canonicalizeAgentBlock(block: AgentConfigBlock, _writing = false): AgentConfigBlock {

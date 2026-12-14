@@ -55,7 +55,7 @@ export function SpaceFolderView({
         size="sm"
         title={t('folder.loadError')}
         action={
-          <Button variant="outline" size="sm" onClick={() => void drive.refetch()}>
+          <Button variant="outline" onClick={() => void drive.refetch()}>
             {t('view.retry')}
           </Button>
         }
@@ -102,6 +102,61 @@ export function SpaceFolderView({
       note={note}
       // The Memory tab shows the channel's Memory folder; Files does not list it again.
       hidden={tab === 'files' ? folders.memory : null}
+    />
+  );
+}
+
+/**
+ * A Drive folder by path, for a place that is not a channel or DM: a Space's
+ * folder tab. `ownFolder` (the Space's `/Spaces/<group_id>`) is made on first
+ * open; any other missing folder shows `missing`. Drive off: the place's
+ * Drive-off state.
+ */
+export function DriveFolderAt({
+  projectId,
+  path,
+  place,
+  ownFolder,
+  missing,
+}: {
+  projectId: string;
+  path: string;
+  place: string;
+  ownFolder: string | null;
+  missing: ReactNode;
+}) {
+  const t = useTranslations('spaces');
+  const availability = useDriveAvailability(projectId);
+  const drive = useProjectDrive(projectId, availability.enabled);
+  if (availability.isLoading) return null;
+  if (!availability.enabled) return <DriveOff place={place} />;
+  if (drive.isError) {
+    return (
+      <ErrorState
+        size="sm"
+        title={t('folder.loadError')}
+        action={
+          <Button variant="outline" onClick={() => void drive.refetch()}>
+            {t('view.retry')}
+          </Button>
+        }
+      />
+    );
+  }
+  if (!drive.data) return null;
+  return (
+    <SpaceDriveFolder
+      key={path}
+      projectId={projectId}
+      drive={drive.data}
+      path={path}
+      label={path === ownFolder ? place : (path.split('/').filter(Boolean).at(-1) ?? path)}
+      tab="files"
+      place={place}
+      note={null}
+      hidden={null}
+      make={path === ownFolder}
+      missing={missing}
     />
   );
 }
@@ -168,7 +223,7 @@ function SpaceDriveFolder({
         size="sm"
         title={t('folder.loadError')}
         action={
-          <Button variant="outline" size="sm" onClick={() => void folder.refetch()}>
+          <Button variant="outline" onClick={() => void folder.refetch()}>
             {t('view.retry')}
           </Button>
         }

@@ -18,7 +18,7 @@ describe('SandBandHero characterization', () => {
     const html = renderToStaticMarkup(<SandBandHero />);
     expect(html).toContain('id="hero"');
     expect(html).toContain('The CompanyOS');
-    expect(html).toContain('The cloud-native agent harness for companies.');
+    expect(html).toContain('The operating system for the AI-native company.');
   });
 
   test('the removed trait labels and their icon list are gone', () => {
@@ -31,7 +31,14 @@ describe('SandBandHero characterization', () => {
   test('the hero keeps its CTAs and the band with the session window', () => {
     const html = renderToStaticMarkup(<SandBandHero />);
     expect(html).toContain('Talk to sales');
-    expect(html).toContain('Start for free');
+    expect(html).toContain('Sign up');
     expect(html).toContain('id="demo"');
+  });
+
+  test('the hero offers the coding-agent setup as a second way in (KRTX-5433)', () => {
+    const html = renderToStaticMarkup(<SandBandHero />);
+    expect(html).toContain('Set up with your coding agent');
+    // Sign-up stays the primary button; the setup link comes after it.
+    expect(html.indexOf('Sign up')).toBeLessThan(html.indexOf('Set up with your coding agent'));
   });
 });

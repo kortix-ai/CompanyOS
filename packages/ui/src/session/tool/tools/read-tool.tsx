@@ -21,7 +21,7 @@ import { ToolRegistry } from '../shared/registry';
 import { ToolResultCard } from '../shared/result-card';
 import type { ToolProps } from '../shared/types';
 import { useOcFileOpen } from '../../../internal/files/use-oc-file-open';
-import { useFilePreviewStore } from '../../../internal/stores/file-preview-store';
+import { useFilePreview } from '../../../internal/stores/file-preview-store';
 import { getFilename } from '../../../internal/session-types';
 import { FileIcon, FolderIcon as Folder, ReadCvLogoIcon } from '@phosphor-icons/react';
 import { inputPath } from '@kortix/sdk';
@@ -44,7 +44,7 @@ export function ReadTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
   // subscribes to every field, and `openPreview` writes `isOpen`/`filePath`/
   // `lineNumber`. Opening one file preview therefore re-rendered every `read`
   // row on screen, none of which read any of those fields.
-  const openPreview = useFilePreviewStore((s) => s.openPreview);
+  const { openPreview } = useFilePreview();
   const { toDisplayPath } = useOcFileOpen();
 
   const isStalePending = !running && !filename && (status === 'pending' || status === 'running');
@@ -103,12 +103,12 @@ export function ReadTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
               return (
                 <div
                   key={entry}
-                  className="text-muted-foreground/80 flex items-center gap-1.5 font-mono text-xs"
+                  className="text-muted-foreground flex items-center gap-1.5 font-mono text-xs"
                 >
                   {isDir ? (
-                    <Folder className="text-muted-foreground/40 size-3 shrink-0" />
+                    <Folder className="text-muted-foreground size-3 shrink-0" />
                   ) : (
-                    <FileIcon className="text-muted-foreground/40 size-3 shrink-0" />
+                    <FileIcon className="text-muted-foreground size-3 shrink-0" />
                   )}
                   <span className="truncate">{entry}</span>
                 </div>

@@ -1,3 +1,4 @@
+import { sessionSharedThroughSpace } from '../../projects/surface';
 import { timeUpstream } from '../../middleware/upstream-timing';
 import { recordTurnStageMarks } from '../../lib/server-timing';
 import { getTraceHeaders } from '../../lib/request-context';
@@ -12,6 +13,13 @@ import { jsonProxyError } from '../pre-prompt-env-sync';
 import { recordDaemonTiming } from './daemon-timing';
 import { appCookieHeader } from '../preview-session';
 import { STRIP_FORWARD_HEADERS, clientResponseHeaders } from '../preview-response';
+import {
+  injectPreviewBridge,
+  previewBridgeScript,
+  shouldInjectPreviewBridge,
+  varyOnFetchDest,
+} from '../preview-bridge';
+import { previewParentOrigins } from '../preview-hosts';
 import { EFFECTIVE_MESSAGE_ID_HEADER } from '../prompt-wire-id-repair';
 import { proxyAttemptTimeoutMs } from '../preview-retry-budget';
 import { releasePromptDelivery } from '../prompt-dedupe';
@@ -59,6 +67,26 @@ export function forwardsClientEncoding(port: number, remainingPath: string): boo
 // load is hundreds of requests and the extend is monotone, so collapsing them
 // loses nothing.
 const previewUseThrottle = createExtendThrottle(60_000);
+
+/**
+ * A person typed in a terminal of this box. The proxy carried the frame, so
+ * the box cannot forge it: the same control-plane observation as preview use.
+ * It earns the same grant through the same throttle, so every terminal socket
+ * and every preview request of one box share one deadline write per minute.
+ *
+ * Fire-and-forget: the caller never waits and never sees a failure. The caller
+ * gates on the frame being input and on the principal not being the sandbox
+ * (`resolvePreviewWsUpstream`).
+ */
+export function extendDeadlineOnTerminalInput(sandboxId: string): void {
+  if (!previewUseThrottle.take(sandboxId)) return;
+  void extendSandboxDeadline({ externalId: sandboxId }, previewGrantMs()).catch((err) =>
+    logger.warn('[deadline] terminal-input extend failed', {
+      sandboxId,
+      error: err instanceof Error ? err.message : String(err),
+    }),
+  );
+}
 
 /** The connect timer's abort reason (see `sendUpstreamAttempt`). `retry.ts`
  *  matches this exact message to tell the proxy's own connect timeout from any
@@ -111,8 +139,8 @@ export function buildUpstreamRequestHeaders(
   // Re-originate the request to the upstream so the sandbox dev server sees a
   // CONSISTENT origin/host pair. The browser's Origin reflects OUR public proxy
   // host (p3000-<id>.localhost:8008 or the path-based API host), but the upstream
-  // is reached at `previewUrl` and — behind Daytona — sees a `host`/`x-forwarded-host`
-  // of the Daytona proxy (3000-<id>.daytonaproxy01.net). Frameworks that enforce
+  // is reached at `previewUrl` and — behind a provider edge — sees a `host`/`x-forwarded-host`
+  // of that edge. Frameworks that enforce
   // same-origin on mutations (Next.js Server Actions, SvelteKit, Remix, Django CSRF)
   // reject that mismatch as "Invalid Server Actions request." Rewriting Origin (and
   // pinning x-forwarded-host for single-hop upstreams) to the upstream
@@ -381,6 +409,7 @@ export async function respondFromUpstream(
                 userId: access.userId,
                 callerSessionId: access.callerSessionId ?? null,
                 boundCredentialSessionId: access.boundCredentialSessionId,
+                sharedThroughSpace: () => sessionSharedThroughSpace(record.projectId, access.userId, record.sessionId),
               }),
             ),
           )
@@ -403,11 +432,31 @@ export async function respondFromUpstream(
   // go to the client untouched. The API's compress middleware skips a body
   // that is already encoded (preview-encoding-passthrough.test.ts).
 
-  return new Response(upstream.body, {
+  varyOnFetchDest(upstream.status, respHeaders);
+  const passthrough = new Response(upstream.body, {
     status: upstream.status,
     statusText: upstream.statusText,
     headers: respHeaders,
   });
+  // A framed HTML page reports its address to the panel (preview-bridge.ts).
+  const parentOrigins = previewParentOrigins();
+  if (
+    upstream.body &&
+    shouldInjectPreviewBridge({
+      method,
+      status: upstream.status,
+      upstreamPort,
+      requestHeaders: req.incomingHeaders,
+      responseHeaders: respHeaders,
+      parentOrigins,
+    })
+  ) {
+    return await injectPreviewBridge(
+      passthrough,
+      previewBridgeScript({ prefix: req.originMode ? '' : req.redirectPrefix, origins: parentOrigins }),
+    );
+  }
+  return passthrough;
 }
 
 /**

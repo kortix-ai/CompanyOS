@@ -34,6 +34,8 @@ import { readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { childProcessEnv, config } from '../../config';
+import { traceGitCall } from '../../lib/git-trace';
+import { timeStage } from '../../lib/server-timing';
 
 const execFileAsync = promisify(execFile);
 
@@ -55,7 +57,7 @@ let partialSupport: Promise<boolean> | null = null;
  */
 export function partialStoresEnabled(): Promise<boolean> {
   if (config.KORTIX_GIT_OBJECT_STORE === 'full') return Promise.resolve(false);
-  partialSupport ??= execFileAsync('git', ['--version'], { timeout: 10_000 })
+  partialSupport ??= (traceGitCall(['--version'], undefined), execFileAsync('git', ['--version'], { timeout: 10_000 }))
     .then(({ stdout }) => gitVersionSupportsPartialStores(String(stdout)))
     .catch(() => false);
   return partialSupport;
@@ -84,26 +86,69 @@ export function isObjectFetchTooLargeError(err: unknown): err is ObjectFetchTooL
   return err instanceof ObjectFetchTooLargeError;
 }
 
+/**
+ * The remote refused to serve a wanted object: `upload-pack: not our ref <id>`.
+ * The object is no longer reachable from any ref the remote advertises (a
+ * force-push or a deleted branch left the store pointing at it), or the remote
+ * has not replicated it yet. An expected state, never a defect of this code.
+ */
+export class ObjectNotOnRemoteError extends Error {
+  constructor(
+    readonly objectCount: number,
+    readonly stderr: string,
+  ) {
+    super(`git fetch of ${objectCount} objects failed (exit 128): ${stderr}`);
+    this.name = 'ObjectNotOnRemoteError';
+  }
+}
+
+export function isObjectNotOnRemoteError(err: unknown): err is ObjectNotOnRemoteError {
+  return err instanceof ObjectNotOnRemoteError;
+}
+
+const NOT_OUR_REF = /upload-pack: not our ref [0-9a-f]{40}/;
+
 const OID = /^[0-9a-f]{40}$/;
 
 /** The ids among `oids` the store does not hold. Never fetches. */
 export async function missingObjects(repoPath: string, oids: readonly string[]): Promise<string[]> {
   const wanted = [...new Set(oids.filter((oid) => OID.test(oid)))];
   if (wanted.length === 0) return [];
-  const { stdout } = await runWithInput(
+  // Timed as git, like every other git process of a request (Server-Timing).
+  const { stdout } = await timeStage('git', () => runWithInput(
     'git',
     ['cat-file', '--batch-check=%(objectname)'],
     repoPath,
     `${wanted.join('\n')}\n`,
     childProcessEnv({ GIT_TERMINAL_PROMPT: '0', ...NO_LAZY_FETCH_ENV }),
     60_000,
-  );
+  ));
   const missing: string[] = [];
   for (const line of stdout.split('\n')) {
     const [oid, state] = line.trim().split(' ');
     if (oid && state === 'missing') missing.push(oid);
   }
   return missing;
+}
+
+/** The size in bytes of each blob of `oids` the store holds; a missing object or one that is no blob is absent. Never fetches. */
+export async function blobSizes(repoPath: string, oids: readonly string[]): Promise<Map<string, number>> {
+  const wanted = [...new Set(oids.filter((oid) => OID.test(oid)))];
+  const sizes = new Map<string, number>();
+  if (wanted.length === 0) return sizes;
+  const { stdout } = await timeStage('git', () => runWithInput(
+    'git',
+    ['cat-file', '--batch-check=%(objectname) %(objecttype) %(objectsize)'],
+    repoPath,
+    `${wanted.join('\n')}\n`,
+    childProcessEnv({ GIT_TERMINAL_PROMPT: '0', ...NO_LAZY_FETCH_ENV }),
+    60_000,
+  ));
+  for (const line of stdout.split('\n')) {
+    const [oid, type, size] = line.trim().split(' ');
+    if (oid && type === 'blob' && size !== undefined && /^\d+$/.test(size)) sizes.set(oid, Number(size));
+  }
+  return sizes;
 }
 
 /**
@@ -175,6 +220,7 @@ async function fetchMissing(
     '-c', 'transfer.unpackLimit=1',
     'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--filter=blob:none', '--stdin', 'origin',
   ];
+  traceGitCall(args, repoPath);
   const child = spawn('git', args, {
     cwd: repoPath,
     env: childProcessEnv({ GIT_TERMINAL_PROMPT: '0', ...env, ...NO_LAZY_FETCH_ENV }),
@@ -223,7 +269,9 @@ async function fetchMissing(
   }
   if (code !== 0) {
     await removeNewPacks(packDir, before, /^tmp_/);
-    throw new Error(`git fetch of ${oids.length} objects failed (exit ${code}): ${stderr.trim().slice(0, 500)}`);
+    const detail = stderr.trim().slice(0, 500);
+    if (NOT_OUR_REF.test(stderr)) throw new ObjectNotOnRemoteError(oids.length, detail);
+    throw new Error(`git fetch of ${oids.length} objects failed (exit ${code}): ${detail}`);
   }
   return { receivedBytes: received };
 }
@@ -259,7 +307,8 @@ function withStoreLock<T>(repoPath: string, fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-function runWithInput(
+/** Run `command` with `input` on its stdin; rejects on a non-zero exit with the first 300 bytes of stderr. */
+export function runWithInput(
   command: string,
   args: string[],
   cwd: string,
@@ -267,6 +316,7 @@ function runWithInput(
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
 ): Promise<{ stdout: string }> {
+  if (command === 'git') traceGitCall(args, cwd);
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
     const out: Buffer[] = [];

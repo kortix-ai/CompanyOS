@@ -1,7 +1,6 @@
 'use client';
 
 import { Button } from '../../../primitives/button';
-import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../../primitives/disclosure';
 import {
   CommandEmpty,
   CommandFooter,
@@ -24,36 +23,46 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../../primitives/select';
-import { SettingsRow, SettingsRowGroup } from '../../../primitives/settings-row';
+import { Badge } from '../../../primitives/badge';
+import { SETTINGS_ROW_GROUP_CLASS, SettingsRow, SettingsRowGroup } from '../../../primitives/settings-row';
 import { SettingsSubsectionHeader } from '../../../primitives/settings-subsection-header';
+import { Switch } from '../../../primitives/switch';
 import { Skeleton } from '../../../primitives/skeleton';
 import { TRIGGER_CARET_CLASS, TRIGGER_ICON_SIZE, triggerVariants } from '../../../primitives/trigger-variants';
-import { errorToast, successToast } from '../../../primitives/toast';
+import { errorToast, infoToast, successToast } from '../../../primitives/toast';
 import { Github as GithubIcon } from '../../../internal/icons/github';
 import { ErrorState } from '../../../primitives/error-state';
 import { useDebounce } from '../../../hooks/use-debounce';
-import { useTranslations as useI18nTranslations } from '../../../i18n';
-import { requestGitHubUserProof } from '../../../internal/lib/github-user-proof';
+import { useLocale, useTranslations as useI18nTranslations } from '../../../i18n';
 import { PROJECT_ACTIONS } from '../../../internal/lib/project-actions';
 import { useDeploymentCliInstallCommand } from '../../../internal/lib/use-deployment-cli-install-command';
 import { useProjectCans } from '../../../internal/lib/use-project-can';
+import { ManifestIssuesRow } from './manifest-issues-row';
+import { useViewerIsAccountAdmin } from '../../../internal/account-hub/use-account-members';
+import {
+  EMPTY_GITHUB_APP_REPOSITORY,
+  GitHubAppRepositoryFields,
+  githubAppRepositoryReady,
+  type GitHubAppRepository,
+} from '../../../workspace/git/github-app-repository-fields';
+import { PROVIDER_LABEL, availableGitProviders } from '../../../workspace/git/git-destination';
+import { useGitHostingProviders } from '../../../workspace/git/git-destination-fields';
+import { MigrateGitDialog } from '../../../workspace/git/migrate-git-dialog';
 import { cn } from '../../../internal/lib/utils';
 import {
   getProjectDetail,
   inviteRepoCollaborator,
   isManagedGithubProject,
   listProjectBranches,
-  listLinkableGitHubInstallations,
   replaceProjectRepository,
   updateProject,
-  type LinkableGitHubInstallation,
   type KortixProject,
   type ProjectDetail,
   type ProjectGitConnection,
   platformConfig,
   stripTrailingSlashes,
 } from '@kortix/sdk';
-import { contract, qk } from '@kortix/sdk/react';
+import { contract, qk, useConfigExport } from '@kortix/sdk/react';
 import {
   CaretDownIcon,
   CheckIcon,
@@ -70,6 +79,8 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { CopyButton } from '../../../markdown/copy-button';
 import { RepositoryDisconnectedBanner, repositoryDisconnectOf } from '../../../internal/components/repository-disconnected';
 import {
+  configExportReason,
+  configExportStatus,
   filterBranchNames,
   connectionStatusLabel,
   providerLabel,
@@ -88,6 +99,10 @@ import {
 const GIT_VIEW_ACTIONS = [
   PROJECT_ACTIONS.PROJECT_WRITE,
   PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE,
+  // The git export: Export now asks `project.gitops.push`, the pause switch
+  // `project.settings.write` (the export routes' own actions).
+  PROJECT_ACTIONS.PROJECT_GITOPS_PUSH,
+  PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE,
 ] as const;
 
 const DOCS_CLI = '/docs/developers#cli';
@@ -143,7 +158,7 @@ function DocsLink({ href, children = 'Learn more' }: { href: string; children?: 
  * One copyable line — a command to paste into a terminal, or an address.
  *
  * **It has no border and no background of its own.** It used to be a
- * `rounded-md` bordered box, which put a rounded surface inside the rounded
+ * `rounded-lg` bordered box, which put a rounded surface inside the rounded
  * panel that held it — the nested rounding the design system bans, and the
  * reason the local-setup section read as cluttered: an outer panel inset,
  * plus a step inset, plus a box inset, for a single line of text. The line now
@@ -166,32 +181,33 @@ function CommandLine({
   kind?: 'command' | 'address';
 }) {
   return (
-    <div className="bg-muted group/command-line -mx-2 flex min-w-0 items-center gap-2 rounded-sm px-3 py-1.5 transition-colors">
+    // `-mx-3 px-3`: the fill bleeds out by its own padding, so the command's
+    // first character sits on the step title's edge. The copy button is always
+    // shown: a hover-only control does not exist on a touch screen.
+    <div aria-label={label} className="bg-muted -mx-3 flex min-w-0 items-center gap-2 rounded-lg py-1 pr-1 pl-3">
       <code className="text-foreground scrollbar-hide min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap">
         {value}
       </code>
-      <span className="shrink-0 opacity-0 transition-opacity duration-moderate group-hover/command-line:opacity-100">
-        <CopyButton code={value} size="sm" />
-      </span>
+      <CopyButton code={value} size="sm" />
     </div>
   );
 }
 
-const TONE_DOT: Record<ConnectionTone, string> = {
-  connected: 'bg-kortix-green',
-  attention: 'bg-kortix-orange',
-  unknown: 'bg-muted-foreground/40',
+const TONE_BADGE: Record<ConnectionTone, 'success' | 'warning' | 'muted'> = {
+  connected: 'success',
+  attention: 'warning',
+  unknown: 'muted',
 };
 
-/** Status as a dot plus a word. A `Badge` would announce itself louder than the
- *  repository name it describes; a dot is read as a state, not as a label. */
+/** Status as a `Badge`: green when connected, orange when it needs attention,
+ *  muted while connecting or unlinked. The same badge the GitHub connections
+ *  list uses, so one state reads the same everywhere on the page. */
 function StatusValue({ status }: { status: string | null | undefined }) {
   const { tone, label } = connectionStatusLabel(status);
   return (
-    <span className="flex items-center gap-2 text-sm">
-      <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full', TONE_DOT[tone])} />
-      <span className="text-foreground">{label}</span>
-    </span>
+    <Badge variant={TONE_BADGE[tone]} size="sm">
+      {label}
+    </Badge>
   );
 }
 
@@ -267,7 +283,7 @@ export function RepositoryValue({
 
   if (webUrl?.startsWith('http')) {
     return (
-      <Button variant="ghost" size="sm" className="-mr-2 max-w-[15rem] gap-1.5" asChild>
+      <Button variant="ghost" className="-mr-2.5 max-w-[15rem] gap-1.5" asChild>
         <a href={webUrl} target="_blank" rel="noopener noreferrer">
           <Glyph className="size-4 shrink-0" />
           <span className="truncate font-normal">{name}</span>
@@ -338,10 +354,10 @@ function BranchPicker({
         <button
           type="button"
           aria-label={label}
-          className={cn(triggerVariants(), 'h-8 w-44 font-mono text-xs')}
+          className={cn(triggerVariants(), 'w-44 font-mono text-xs')}
         >
           <span className="min-w-0 truncate">{value}</span>
-          <CaretDownIcon className={cn(TRIGGER_CARET_CLASS, TRIGGER_ICON_SIZE.sm)} />
+          <CaretDownIcon className={cn(TRIGGER_CARET_CLASS, TRIGGER_ICON_SIZE.md)} />
         </button>
       </CommandPopoverTrigger>
       <CommandPopoverContent side="bottom" align="end" className="w-72">
@@ -395,17 +411,51 @@ function BranchPicker({
  * is the exact duplication this rewrite removes. Same reasoning as
  * `general-tab.tsx`'s first group.
  */
+const disjunctionListFormatters = new Map<string, Intl.ListFormat>();
+function getDisjunctionListFormat(locale: string): Intl.ListFormat {
+  let formatter = disjunctionListFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.ListFormat(locale, { type: 'disjunction' });
+    disjunctionListFormatters.set(locale, formatter);
+  }
+  return formatter;
+}
+
+const exportTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+function getExportTimeFormat(locale: string): Intl.DateTimeFormat {
+  let formatter = exportTimeFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' });
+    exportTimeFormatters.set(locale, formatter);
+  }
+  return formatter;
+}
+
 function RepositoryGroup({
   project,
   connection,
   canManage,
+  managed,
 }: {
   project: KortixProject;
   connection: ProjectGitConnection | null | undefined;
   canManage: boolean;
+  /** On Kortix-managed Git: the notice offers Migrate repository. */
+  managed: boolean;
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const tRepo = useI18nTranslations('repositoryChange');
+  const tHosting = useI18nTranslations('gitHosting');
+  const canMigrate = useViewerIsAccountAdmin(project.account_id);
+  // The migrate dialog's providers as "A, B or C", so the copy names only what it offers.
+  // Null until the list loads (or fails): the copy then names no host.
+  const locale = useLocale();
+  const hostingProviders = useGitHostingProviders(managed ? project.project_id : null);
+  const migrateHosts = hostingProviders.data
+    ? getDisjunctionListFormat(locale).format(
+        availableGitProviders(hostingProviders.data.providers).map((provider) => PROVIDER_LABEL[provider]),
+      )
+    : null;
   const queryClient = useQueryClient();
   const branchesQuery = useQuery({
     queryKey: qk.project.branches(project.project_id),
@@ -418,11 +468,8 @@ function RepositoryGroup({
   const [defaultBranch, setDefaultBranch] = useState(project.default_branch);
   const [manifestPath, setManifestPath] = useState(project.manifest_path);
   const [changeOpen, setChangeOpen] = useState(false);
-  const [targetRepo, setTargetRepo] = useState('');
-  const [installations, setInstallations] = useState<LinkableGitHubInstallation[]>([]);
-  const [installationId, setInstallationId] = useState('');
-  const [githubProof, setGithubProof] = useState('');
-  const [verifying, setVerifying] = useState(false);
+  const [migrateOpen, setMigrateOpen] = useState(false);
+  const [target, setTarget] = useState<GitHubAppRepository>(EMPTY_GITHUB_APP_REPOSITORY);
   const { debouncedValue: debouncedBranch, isLoading: isDebouncingBranch } = useDebounce(
     defaultBranch,
     500,
@@ -456,7 +503,7 @@ function RepositoryGroup({
         (current) => (current ? { ...current, project: updated } : current),
       );
       // qk.projects.scope(): reaches every account's list (and the
-      // accountless slot the marketplace picker reads), restoring the reach
+      // accountless slot), restoring the reach
       // the old bare projects-literal prefix match had. Repo-settings edits
       // are rare — over-invalidating costs nothing.
       queryClient.invalidateQueries({ queryKey: qk.projects.scope() });
@@ -491,23 +538,17 @@ function RepositoryGroup({
   ]);
 
   const saving = isDebouncingBranch || isDebouncingManifest || isPending;
-  const targetOwner = targetRepo.trim().match(/^https:\/\/github\.com\/([^/]+)\/[^/]+\/?$/i)?.[1]?.toLowerCase();
-  const availableInstallations = installations.filter((installation) =>
-    installation.owner_login?.toLowerCase() === targetOwner,
-  );
   const changeRepository = useMutation({
     mutationFn: () => replaceProjectRepository({
       project_id: project.project_id,
-      repo_url: targetRepo.trim(),
+      repo_url: target.repoUrl.trim(),
       expected_repo_url: project.repo_url,
-      installation_id: installationId,
-      github_user_token: githubProof,
+      installation_id: target.installationId,
+      github_user_token: target.proof,
     }),
     onSuccess: () => {
       setChangeOpen(false);
-      setGithubProof('');
-      setInstallations([]);
-      setTargetRepo('');
+      setTarget(EMPTY_GITHUB_APP_REPOSITORY);
       queryClient.invalidateQueries({ queryKey: qk.project.detail(project.project_id) });
       queryClient.invalidateQueries({ queryKey: qk.project.summary(project.project_id) });
       queryClient.invalidateQueries({ queryKey: qk.projects.scope() });
@@ -516,22 +557,6 @@ function RepositoryGroup({
     },
     onError: (error: Error) => errorToast(error.message),
   });
-  const verifyGitHub = async () => {
-    setVerifying(true);
-    try {
-      const proof = await requestGitHubUserProof();
-      const result = await listLinkableGitHubInstallations({ account_id: project.account_id, github_user_token: proof });
-      setGithubProof(proof);
-      setInstallations(result.installations);
-      setInstallationId(result.installations.find((installation) =>
-        installation.owner_login?.toLowerCase() === targetOwner,
-      )?.installation_id ?? '');
-    } catch (error) {
-      errorToast(error instanceof Error ? error.message : tRepo('verifyError'));
-    } finally {
-      setVerifying(false);
-    }
-  };
   const repositoryProvider =
     connection?.provider ??
     (connection ? undefined : projectRepoFallback(project.repo_url)?.provider);
@@ -546,6 +571,18 @@ function RepositoryGroup({
         </BannerAlertDescription></BannerAlert>
       ) : null}
 
+      {/* The state only. Both ways out (migrate, connect another repository)
+          are explained rows under "Change repository" below, so the alert
+          carries no button of its own. */}
+      {managed ? (
+        <BannerAlert data-testid="managed-git-notice">
+          <BannerAlertTitle>{tHosting('managedTitle')}</BannerAlertTitle>
+          <BannerAlertDescription>
+            {migrateHosts ? tHosting('managedDescription', { providers: migrateHosts }) : tHosting('managedDescriptionAnyHost')}
+          </BannerAlertDescription>
+        </BannerAlert>
+      ) : null}
+
       <SettingsRowGroup>
         {/* The description names the provider the row's value came from. With no
             connection row that fact still exists — it is readable off the
@@ -557,7 +594,6 @@ function RepositoryGroup({
           description={providerSentence(repositoryProvider)}
         >
           <RepositoryValue connection={connection} repoUrl={project.repo_url} />
-          {canManage ? <Button variant="outline" size="sm" onClick={() => setChangeOpen(true)}>{tRepo('change')}</Button> : null}
         </SettingsRow>
 
         <SettingsRow label={tI18nComplete.raw('text920e413c7d41')}>
@@ -593,16 +629,48 @@ function RepositoryGroup({
             value={manifestPath}
             onChange={(e) => setManifestPath(e.target.value)}
             disabled={!canManage || isPending}
-            className="h-8 w-44 font-mono text-xs"
+            className="w-44 font-mono text-xs"
           />
         </SettingsRow>
+        {/* The manifest's open issues, under the row that names the file. */}
+        <ManifestIssuesRow projectId={project.project_id} canWrite={canManage} />
       </SettingsRowGroup>
+
+      {/* The two ways to run from another repository, each named and
+          explained: migrate moves the code, connect points at code that is
+          already elsewhere. */}
+      {canManage ? (
+        <section className="space-y-3 pt-5">
+          <SettingsSubsectionHeader title={tHosting('changeTitle')} description={tHosting('changeDescription')} />
+          <SettingsRowGroup>
+            {managed && canMigrate ? (
+              <SettingsRow
+                label={tHosting('migrateRowTitle')}
+                description={
+                  migrateHosts
+                    ? tHosting('migrateRowDescription', { providers: migrateHosts })
+                    : tHosting('migrateRowDescriptionAnyHost')
+                }
+              >
+                <Button variant="secondary" onClick={() => setMigrateOpen(true)}>
+                  {tHosting('migrateAction')}
+                </Button>
+              </SettingsRow>
+            ) : null}
+            <SettingsRow label={tHosting('connectRowTitle')} description={tHosting('connectRowDescription')}>
+              <Button variant="secondary" onClick={() => setChangeOpen(true)}>
+                {tHosting('connectAction')}
+              </Button>
+            </SettingsRow>
+          </SettingsRowGroup>
+        </section>
+      ) : null}
       <Modal open={changeOpen} onOpenChange={(open) => {
         if (changeRepository.isPending) return;
         setChangeOpen(open);
-        if (!open) { setGithubProof(''); setInstallations([]); setInstallationId(''); setTargetRepo(''); }
+        if (!open) setTarget(EMPTY_GITHUB_APP_REPOSITORY);
       }}>
-        <ModalContent className="flex flex-col overflow-hidden sm:max-w-md">
+        <ModalContent className="flex flex-col overflow-hidden lg:max-w-md">
           <ModalHeader className="shrink-0">
             <ModalTitle>{tRepo('title')}</ModalTitle>
             <ModalDescription>{tRepo('description')}</ModalDescription>
@@ -612,34 +680,133 @@ function RepositoryGroup({
               <p className="text-muted-foreground">{tRepo('current')}</p>
               <p className="break-all font-mono text-xs">{project.repo_url}</p>
             </div>
-            <div className="space-y-2">
-              <label htmlFor="replacement-repo-url" className="text-sm font-medium">{tRepo('newUrl')}</label>
-              <Input id="replacement-repo-url" value={targetRepo} onChange={(event) => setTargetRepo(event.target.value)} placeholder="https://github.com/owner/repository" autoComplete="off" />
-            </div>
-            <div className="space-y-2">
-              <Button variant="outline" size="sm" onClick={verifyGitHub} disabled={verifying || changeRepository.isPending}>
-                {verifying ? tRepo('verifying') : githubProof ? tRepo('verifyAgain') : tRepo('verify')}
-              </Button>
-              {githubProof && availableInstallations.length === 0 ? <p className="text-muted-foreground text-xs">{tRepo('noInstallation')}</p> : null}
-              {availableInstallations.length > 0 ? (
-                <Select value={installationId} onValueChange={setInstallationId}>
-                  <SelectTrigger aria-label={tRepo('installation')}><SelectValue placeholder={tRepo('selectInstallation')} /></SelectTrigger>
-                  <SelectContent>{availableInstallations.map((installation) => (
-                    <SelectItem key={installation.installation_id} value={installation.installation_id}>{installation.owner_login ?? installation.installation_id}</SelectItem>
-                  ))}</SelectContent>
-                </Select>
-              ) : null}
-            </div>
+            <GitHubAppRepositoryFields
+              accountId={project.account_id}
+              value={target}
+              onChange={setTarget}
+              disabled={changeRepository.isPending}
+            />
             <p className="text-muted-foreground text-xs">{tRepo('manifestRequirement', { manifest: project.manifest_path })}</p>
           </ModalBody>
           <ModalFooter className="shrink-0 bg-sidebar py-3">
             <Button variant="outline" onClick={() => setChangeOpen(false)} disabled={changeRepository.isPending}>{tRepo('cancel')}</Button>
-            <Button onClick={() => changeRepository.mutate()} disabled={!targetOwner || targetRepo.trim() === project.repo_url || !availableInstallations.some((installation) => installation.installation_id === installationId) || !githubProof || changeRepository.isPending}>
+            <Button onClick={() => changeRepository.mutate()} disabled={!githubAppRepositoryReady(target) || target.repoUrl.trim() === project.repo_url || changeRepository.isPending}>
               {changeRepository.isPending ? tRepo('changing') : tRepo('title')}
             </Button>
           </ModalFooter>
         </ModalContent>
       </Modal>
+      {managed && canManage ? (
+        <MigrateGitDialog project={project} open={migrateOpen} onOpenChange={setMigrateOpen} />
+      ) : null}
+    </section>
+  );
+}
+
+/** How often a waiting export is read again: a run starts about every 20 s. */
+const EXPORT_WAIT_REFRESH_MS = 10_000;
+
+/**
+ * The git export of a workspace served from its config volume (Config Volume
+ * Plan P7.3): what the export did last, Export now, and the switch that
+ * pauses it. The repository is the one above; a pause keeps it connected. A
+ * workspace that keeps its config in git answers the read with 409
+ * `config_volume_off`, and a viewer without `project.gitops.read` with 403:
+ * then nothing is drawn. Nothing is drawn while the read is in flight either,
+ * so a workspace without the export never shows a placeholder.
+ */
+function ConfigExportSection({
+  projectId,
+  canRun,
+  canPause,
+}: {
+  projectId: string;
+  canRun: boolean;
+  canPause: boolean;
+}) {
+  const t = useI18nTranslations('configExport');
+  const locale = useLocale();
+  const exportState = useConfigExport(projectId);
+  const state = exportState.data;
+  const { refetch } = exportState;
+  // A queued or retrying export changes on the server within a run: read it
+  // again while it waits, so the status moves on without a reload.
+  const waiting = !!state && !state.paused && !state.up_to_date && !!state.head_version_id;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => void refetch(), EXPORT_WAIT_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [waiting, refetch]);
+  if (!state) return null;
+
+  const { key, tone } = configExportStatus(state);
+  const reason = t(`reason.${configExportReason(state.code)}`);
+  const code = (chunks: ReactNode) => <code className="font-mono">{chunks}</code>;
+  const nextTry = state.next_attempt_at
+    ? getExportTimeFormat(locale).format(new Date(state.next_attempt_at))
+    : null;
+  const detail: ReactNode =
+    key === 'upToDate' ? (
+      <>
+        {state.last_commit_sha && state.branch
+          ? t.rich('detail.upToDate', { code, commit: state.last_commit_sha.slice(0, 7), branch: state.branch })
+          : t('detail.upToDateNoCommit')}
+        {state.code === 'path_skipped' ? ` ${t('detail.pathSkipped')}` : null}
+      </>
+    ) : key === 'retrying' ? (
+      nextTry ? t('detail.retryingAt', { reason, time: nextTry }) : t('detail.retrying', { reason })
+    ) : key === 'failed' ? (
+      reason
+    ) : (
+      t(`detail.${key}`)
+    );
+  // Export now only where a run can do something: never paused, up to date,
+  // without a version, archived or without a repository.
+  const showRun = canRun && (key === 'queued' || key === 'retrying' || key === 'failed');
+  const showPause = canPause && key !== 'archived';
+
+  const runNow = () =>
+    exportState.run.mutate(undefined, {
+      onSuccess: (result) => (result.status === 'due' ? successToast(t('runQueued')) : infoToast(t('runNothing'))),
+      onError: (error: Error) => errorToast(t('runFailed'), { description: error.message }),
+    });
+  const setPaused = (paused: boolean) =>
+    exportState.setPaused.mutate(paused, {
+      onSuccess: () => successToast(paused ? t('pausedToast') : t('resumedToast')),
+      onError: (error: Error) =>
+        errorToast(paused ? t('pauseFailed') : t('resumeFailed'), { description: error.message }),
+    });
+
+  return (
+    <section className="space-y-3" data-testid="config-export">
+      <SettingsSubsectionHeader title={t('title')} description={t('description')} />
+      <SettingsRowGroup>
+        <SettingsRow label={t('statusLabel')} description={detail}>
+          <Badge variant={tone}>{t(`status.${key}`)}</Badge>
+        </SettingsRow>
+        {showRun ? (
+          <SettingsRow label={t('runLabel')} description={t('runDescription')}>
+            <Button
+              variant="secondary"
+              onClick={runNow}
+              disabled={exportState.run.isPending}
+              aria-busy={exportState.run.isPending || undefined}
+            >
+              {t('runAction')}
+            </Button>
+          </SettingsRow>
+        ) : null}
+        {showPause ? (
+          <SettingsRow label={t('pauseLabel')} description={t('pauseDescription')}>
+            <Switch
+              checked={!state.paused}
+              onCheckedChange={(on) => setPaused(!on)}
+              disabled={exportState.setPaused.isPending}
+              aria-label={t('pauseLabel')}
+            />
+          </SettingsRow>
+        ) : null}
+      </SettingsRowGroup>
     </section>
   );
 }
@@ -666,16 +833,14 @@ function Step({
   children: ReactNode;
 }) {
   return (
-    <li className="flex gap-3 px-4 py-3.5">
-      <span className="bg-muted text-muted-foreground flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-medium tabular-nums">
-        {index}
-      </span>
-      <div className="min-w-0 flex-1 space-y-2.5">
-        <div className="space-y-0.5">
+    <li className="flex gap-3 px-4 py-3">
+      <span className="text-muted-foreground w-3 shrink-0 text-sm leading-5 tabular-nums">{index}</span>
+      <div className="min-w-0 flex-1 space-y-2">
+        <div>
           <p className="text-foreground text-sm font-medium">{title}</p>
-          <p className="text-muted-foreground text-xs text-pretty">{hint}</p>
+          <p className="text-muted-foreground text-xs leading-normal text-pretty">{hint}</p>
         </div>
-        <div className="space-y-0.5">{children}</div>
+        <div className="space-y-1">{children}</div>
       </div>
     </li>
   );
@@ -703,13 +868,13 @@ function LocalSetup({ projectId }: { projectId: string }) {
         description={tI18nComplete.raw('text80e155d7b8e5')}
         action={<DocsLink href={DOCS_CLI} />}
       />
-      {/* Carries `SettingsRowGroup`'s exact classes on an `<ol>` rather than
+      {/* Carries `SettingsRowGroup`'s exact classes (`SETTINGS_ROW_GROUP_CLASS`) on an `<ol>` rather than
           using the component, which renders a `div`. These are numbered steps,
           so the ordered-list semantics are the point — a screen reader should
           announce "list, 3 items", and `<li>` needs a real list parent.
           Everything visual matches the groups above it, so the pane still reads
           as one system. */}
-      <ol className="bg-popover divide-border divide-y overflow-hidden rounded-md border">
+      <ol className={SETTINGS_ROW_GROUP_CLASS}>
         <Step index={1} title={tI18nComplete.raw('text81fbecb138f6')} hint={tGit('installHint')}>
           <CommandLine value={installCommand} label={tI18nComplete.raw('text1ae97542051d')} />
         </Step>
@@ -739,64 +904,36 @@ function LocalSetup({ projectId }: { projectId: string }) {
  * unusual about it (no token to create or store), not with how Kortix resolves
  * the credential.
  */
-function OwnGitClient({ project }: { project: ProjectWithOrigin }) {
+export function OwnGitClient({ project }: { project: ProjectWithOrigin }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
-  const [open, setOpen] = useState(false);
+  const tGit = useI18nTranslations('settings.git');
+  // Whole sentences, so every locale keeps its own word order and spacing.
+  const code = (chunks: ReactNode) => <code className="font-mono">{chunks}</code>;
 
+  // The same shape as every other section on the page: a heading on the
+  // keyline, then one card. The address is always shown, not folded behind a
+  // disclosure: it is one line, and hiding it cost a click to read it.
   return (
     <section className="space-y-3">
-      {/* `variant="outline"` already supplies `w-full rounded-md border` — only
-          the surface fill and the corner clip are added here. `overflow-hidden`
-          is what lets the trigger square off its bottom corners while open
-          without a hairline poking past the rounded container. */}
-      <Disclosure
-        variant="outline"
-        className="bg-popover overflow-hidden"
-        open={open}
-        onOpenChange={setOpen}
-      >
-        <DisclosureTrigger variant="outline">
-          {/* `h-auto` and `whitespace-normal` both override `Button` defaults
-              that are wrong for a two-line trigger: `size="default"` pins `h-9`
-              (which a title + description overflows) and the base class carries
-              `whitespace-nowrap` (which stops the description wrapping at all).
-              `items-start` keeps the caret on the title's line rather than
-              floating to the vertical centre of a wrapped block. */}
-          <Button
-            variant="popover"
-            className="hover:bg-muted/50 flex h-auto w-full items-start justify-between gap-3 rounded-none px-4 py-3 text-left whitespace-normal"
-          >
-            <span className="min-w-0 flex-1 space-y-0.5">
-              <span className="text-foreground block text-sm font-medium">
-                {tI18nComplete.raw('textd29222de0472')}
-              </span>
-              <span className="text-muted-foreground block text-xs font-normal text-pretty">
-                {tI18nComplete.raw('text7760401b25c7')}
-                <code className="font-mono">git</code> {tI18nComplete.raw('text2f72fafe0ce1')}
-              </span>
-            </span>
-            <CaretDownIcon
-              className={cn(
-                'text-muted-foreground mt-0.5 size-4 shrink-0 transition-transform duration-moderate',
-                open && 'rotate-180',
-              )}
-            />
-          </Button>
-        </DisclosureTrigger>
-        <DisclosureContent variant="outline" contentClassName="border-border border-t">
-          <div className="space-y-2 px-4 py-3.5">
-            <p className="text-muted-foreground text-xs text-pretty">
-              {tI18nComplete.raw('texte327e6c1348b')}
-              <code className="font-mono">git</code> {tI18nComplete.raw('textb74106e21108')}
+      <SettingsSubsectionHeader
+        title={tI18nComplete.raw('textd29222de0472')}
+        description={tGit.rich('ownClientDescription', { code })}
+      />
+      <SettingsRowGroup>
+        <div className="space-y-2 px-4 py-3">
+          <div>
+            <p className="text-foreground text-sm font-medium">{tGit('cloneAddress')}</p>
+            <p className="text-muted-foreground text-xs leading-normal text-pretty">
+              {tGit.rich('ownClientHelp', { code })}
             </p>
-            <CommandLine
-              value={gitCloneUrl(project)}
-              label={tI18nComplete.raw('textac830bd3c755')}
-              kind="address"
-            />
           </div>
-        </DisclosureContent>
-      </Disclosure>
+          <CommandLine
+            value={gitCloneUrl(project)}
+            label={tI18nComplete.raw('textac830bd3c755')}
+            kind="address"
+          />
+        </div>
+      </SettingsRowGroup>
     </section>
   );
 }
@@ -888,21 +1025,23 @@ function ExternallyManagedRepoAccess({
       : null;
 
   return (
-    <div className="bg-popover rounded-md border px-4 py-3">
-      <p className="text-muted-foreground text-xs text-pretty">
-        {provider === 'github'
-          ? tI18nComplete.raw('text6e5a03445559')
-          : tI18nComplete('textdfa16aeaca13', { value0: providerLabel(provider) })}
-      </p>
-      {webUrl ? (
-        <Button asChild variant="outline" size="sm" className="mt-3 gap-1.5">
-          <a href={`${webUrl}/settings/access`} target="_blank" rel="noopener noreferrer">
-            <ExternalLink className="size-3.5 shrink-0" />
-            {tI18nComplete.raw('text03298bf58cdb')}
-          </a>
-        </Button>
-      ) : null}
-    </div>
+    <SettingsRowGroup>
+      <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center">
+        <p className="text-muted-foreground min-w-0 flex-1 text-xs leading-normal text-pretty">
+          {provider === 'github'
+            ? tI18nComplete.raw('text6e5a03445559')
+            : tI18nComplete('textdfa16aeaca13', { value0: providerLabel(provider) })}
+        </p>
+        {webUrl ? (
+          <Button asChild variant="secondary" className="shrink-0 gap-1.5 self-start sm:self-auto">
+            <a href={`${webUrl}/settings/access`} target="_blank" rel="noopener noreferrer">
+              <ExternalLink />
+              {tI18nComplete.raw('text03298bf58cdb')}
+            </a>
+          </Button>
+        ) : null}
+      </div>
+    </SettingsRowGroup>
   );
 }
 
@@ -930,63 +1069,53 @@ function RepoCollaboratorInvite({ projectId }: { projectId: string }) {
   };
 
   return (
-    <>
-      {/* `p-3` and `rounded-sm` controls inside a `rounded-md` panel: concentric
-          radius, and no third level of inset. The `Field`/`FieldGroup` wrappers
-          this form used to carry are gone — they exist to structure a label and
-          a description, and there is neither here; each control names itself
-          with `aria-label` and a placeholder. */}
-      <div className="bg-popover rounded-md border p-3">
-        <form
-          onSubmit={submit}
-          className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_8rem_auto] sm:items-center"
-        >
-          <div className="relative min-w-0">
-            <GithubIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
-            <Input
-              id="repo-collaborator-username"
-              aria-label={tI18nComplete.raw('text64477e38cfb5')}
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder={tI18nComplete.raw('text64477e38cfb5')}
-              // NOT `variant="popover"`. That variant is `bg-popover`, the same
-              // fill as the panel around it, so the input dissolved into its own
-              // container. The default `bg-input` is what makes it read as
-              // something you can type in. Same call `general-tab.tsx` made.
-              size="xs"
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-              className="rounded-sm pl-8"
-            />
-          </div>
+    // One row of the shared settings card: the form sits on the keyline like
+    // every other row, with no panel of its own inside the card. Input,
+    // select and button share the default control height (h-9).
+    <SettingsRowGroup>
+      <form
+        onSubmit={submit}
+        className="grid grid-cols-1 gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_9rem_auto] sm:items-center"
+      >
+        <div className="relative min-w-0">
+          <GithubIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
+          <Input
+            id="repo-collaborator-username"
+            aria-label={tI18nComplete.raw('text64477e38cfb5')}
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder={tI18nComplete.raw('text64477e38cfb5')}
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            className="pl-8"
+          />
+        </div>
 
-          <Select value={permission} onValueChange={(v) => setPermission(v as 'read' | 'write')}>
-            <SelectTrigger
-              id="repo-collaborator-permission"
-              aria-label={tI18nComplete.raw('text86da9c960cf9')}
-              className="h-8 w-full rounded-sm"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="end">
-              <SelectItem value="write">{tI18nComplete.raw('text5abe9e1fbc5b')}</SelectItem>
-              <SelectItem value="read">{tI18nComplete.raw('text151dc282a69e')}</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Button
-            type="submit"
-            size="sm"
-            className="w-full shrink-0 rounded-sm transition-transform active:scale-[0.96] sm:w-auto"
-            disabled={!username.trim() || inviteMutation.isPending}
+        <Select value={permission} onValueChange={(v) => setPermission(v as 'read' | 'write')}>
+          <SelectTrigger
+            id="repo-collaborator-permission"
+            aria-label={tI18nComplete.raw('text86da9c960cf9')}
+            className="w-full"
           >
-            {inviteMutation.isPending ? <Loading className="size-3.5 shrink-0" /> : null}
-            {tI18nComplete.raw('text1fd9ae1607aa')}
-          </Button>
-        </form>
-      </div>
-    </>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="end">
+            <SelectItem value="write">{tI18nComplete.raw('text5abe9e1fbc5b')}</SelectItem>
+            <SelectItem value="read">{tI18nComplete.raw('text151dc282a69e')}</SelectItem>
+          </SelectContent>
+        </Select>
+
+        <Button
+          type="submit"
+          className="w-full shrink-0 sm:w-auto"
+          disabled={!username.trim() || inviteMutation.isPending}
+        >
+          {inviteMutation.isPending ? <Loading className="size-3.5 shrink-0" /> : null}
+          {tI18nComplete.raw('text1fd9ae1607aa')}
+        </Button>
+      </form>
+    </SettingsRowGroup>
   );
 }
 
@@ -1011,6 +1140,8 @@ export function GitView({ projectId }: { projectId: string }) {
   const cans = useProjectCans(projectId, GIT_VIEW_ACTIONS);
   const canEdit = cans[PROJECT_ACTIONS.PROJECT_WRITE]?.allowed === true;
   const canManageMembers = cans[PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE]?.allowed === true;
+  const canRunExport = cans[PROJECT_ACTIONS.PROJECT_GITOPS_PUSH]?.allowed === true;
+  const canPauseExport = cans[PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE]?.allowed === true;
   // Managed = Kortix created this repository, so the managed-org admin
   // credential has repo-admin scope on it. False for a BYO repo and for a
   // repository on any provider other than GitHub.
@@ -1038,8 +1169,8 @@ export function GitView({ projectId }: { projectId: string }) {
 
       {detail.isLoading ? (
         <div className="space-y-5">
-          <Skeleton className="h-44 rounded-md" />
-          <Skeleton className="h-56 rounded-md" />
+          <Skeleton className="h-44 rounded-lg" />
+          <Skeleton className="h-56 rounded-lg" />
         </div>
       ) : null}
 
@@ -1049,7 +1180,7 @@ export function GitView({ projectId }: { projectId: string }) {
           title={tI18nComplete.raw('text6c07047e9e83')}
           description={(detail.error as Error).message}
           action={
-            <Button variant="outline" size="sm" onClick={() => detail.refetch()}>
+            <Button variant="outline" onClick={() => detail.refetch()}>
               <RefreshCw className="size-3.5" />
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
@@ -1063,14 +1194,13 @@ export function GitView({ projectId }: { projectId: string }) {
             project={project}
             connection={detail.data?.git_connection}
             canManage={canEdit}
+            managed={managed}
           />
-          {/* The clone address right under the repository (Marko, 2026-09-03):
-              it is the Kortix-signed address of THIS repo, so it belongs with
-              the repo, not at the foot after who-can-access. */}
-          <OwnGitClient project={project as ProjectWithOrigin} />
-          {/* Who can reach the repo comes before how to work on it locally
-              (Marko, 2026-09-03): access is the decision, the local setup is
-              the how-to. */}
+          {/* The export writes each config version into the repository above,
+              so it sits right under it. */}
+          <ConfigExportSection projectId={projectId} canRun={canRunExport} canPause={canPauseExport} />
+          {/* Who can reach the repo comes before how to work on it locally:
+              access is the decision, the local setup is the how-to. */}
           <RepoAccessSection
             projectId={projectId}
             connection={detail.data?.git_connection}
@@ -1078,6 +1208,9 @@ export function GitView({ projectId }: { projectId: string }) {
             canManageMembers={canManageMembers}
           />
           <LocalSetup projectId={projectId} />
+          {/* Plain `git` is the alternative to the Kortix command line, so it
+              follows the supported path instead of interrupting it. */}
+          <OwnGitClient project={project as ProjectWithOrigin} />
         </>
       ) : null}
     </div>

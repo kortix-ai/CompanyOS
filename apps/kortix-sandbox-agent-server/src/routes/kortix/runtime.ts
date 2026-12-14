@@ -20,6 +20,7 @@ import { etagMatches, notModified, timedJson } from './kortix-http'
 import type { HarnessQueryService } from '@/harness/contract/queries'
 import type { HarnessReadiness } from '@/harness/contract/proxy'
 import type { HarnessTurnService, RuntimePromptInput } from '@/harness/contract/turns'
+import { MAX_TURN_SYSTEM_CHARS, parseRuntimePromptBody } from '@/harness/shared/prompt-body'
 import { isGitRepo, vcsDiff } from '@/lib/git/vcs-diff'
 
 /** Existing transcript page-size contract. */
@@ -34,6 +35,11 @@ const EVENT_HEARTBEAT_MS = 15_000
  * the connection.
  */
 const EVENT_STREAM_MAX_QUEUED_FRAMES = 1_000
+/**
+ * The query name an API before 2026-12 put the signed user context in. Never
+ * read as a credential (CASA ADA 2.1.1); `chrome.ts` still treats its presence
+ * as a relayed request, so an old relay never reaches the owner's browser.
+ */
 export const KORTIX_USER_CONTEXT_QUERY_PARAM = '__kortix_user_context'
 
 function bearerToken(header: string | undefined): string | null {
@@ -54,8 +60,7 @@ function authorize(cfg: Config, c: Context): AuthOutcome {
     }
   }
   if (bearerToken(c.req.header('Authorization')) === cfg.sandboxToken) return { ok: true }
-  const header = c.req.header(KORTIX_USER_CONTEXT_HEADER) ?? c.req.query(KORTIX_USER_CONTEXT_QUERY_PARAM)
-  const auth = verifyKortixUserContext(header, cfg.sandboxToken)
+  const auth = verifyKortixUserContext(c.req.header(KORTIX_USER_CONTEXT_HEADER), cfg.sandboxToken)
   if (!auth.ok) {
     logger.warn('[kortix-runtime] reject', { reason: auth.reason })
     return {
@@ -66,46 +71,8 @@ function authorize(cfg: Config, c: Context): AuthOutcome {
   return { ok: true }
 }
 
-const optionalString = (value: unknown): value is string | undefined => value === undefined || typeof value === 'string'
-/** `system`: the per-turn system prompt addition apps/api sends (the memory file list). */
-export const MAX_TURN_SYSTEM_CHARS = 16_000
-
-/**
- * Validate a `POST /sessions/:id/prompt` body:
- * `{ message_id?, parts, agent?, model?: "provider/model", variant?, directory?, no_reply?, system?, thread_files?, space_agents? }`.
- */
-export function parseRuntimePromptBody(raw: unknown): RuntimePromptInput | string {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'body must be a JSON object'
-  const body = raw as Record<string, unknown>
-  if (!Array.isArray(body.parts) || body.parts.length === 0) return 'parts must be a non-empty array'
-  if (body.parts.some((part) => !part || typeof part !== 'object' || Array.isArray(part))) return 'parts must be objects'
-  for (const key of ['message_id', 'agent', 'model', 'variant', 'directory', 'system'] as const) {
-    if (!optionalString(body[key])) return `${key} must be a string`
-  }
-  if (body.no_reply !== undefined && typeof body.no_reply !== 'boolean') return 'no_reply must be a boolean'
-  if (typeof body.system === 'string' && body.system.length > MAX_TURN_SYSTEM_CHARS) return `system must be at most ${MAX_TURN_SYSTEM_CHARS} characters`
-  let model: RuntimePromptInput['model']
-  if (typeof body.model === 'string') {
-    const slash = body.model.indexOf('/')
-    if (slash <= 0 || slash === body.model.length - 1) return 'model must be "provider/model"'
-    model = { providerID: body.model.slice(0, slash), modelID: body.model.slice(slash + 1) }
-  }
-  const text = (key: string) => (typeof body[key] === 'string' && (body[key] as string).trim() ? (body[key] as string).trim() : undefined)
-  return {
-    parts: body.parts as Array<Record<string, unknown>>,
-    ...(text('message_id') ? { messageId: text('message_id') } : {}),
-    ...(text('agent') ? { agent: text('agent') } : {}),
-    ...(model ? { model } : {}),
-    ...(text('variant') ? { variant: text('variant') } : {}),
-    ...(text('directory') ? { directory: text('directory') } : {}),
-    ...(body.no_reply === true ? { noReply: true } : {}),
-    ...(text('system') ? { system: text('system') } : {}),
-    // Checked where it is read (`frontThreadFilesFrom`): a malformed value is dropped, never a refusal.
-    ...(body.thread_files && typeof body.thread_files === 'object' ? { threadFiles: body.thread_files } : {}),
-    // The thread's space agents (`space_agents`, `chat`): checked where it is read (`frontSpaceAgentsFrom`).
-    ...(Array.isArray(body.space_agents) ? { spaceAgents: body.space_agents } : {}),
-  }
-}
+// The turn route body parser lives in harness/shared: the boot claim admits the same body (pi/boot.ts).
+export { MAX_TURN_SYSTEM_CHARS, parseRuntimePromptBody }
 
 /** The attachment types the blob route serves as themselves. */
 const INERT_IMAGE = /^image\/(png|jpeg|gif|webp)$/
@@ -125,6 +92,24 @@ function intParam(value: string | undefined, fallback: number, max: number): num
   const n = Number(value)
   if (!Number.isFinite(n) || n <= 0) return fallback
   return Math.min(Math.floor(n), max)
+}
+
+/** `?include=context` (a comma list): the reader asks for the system prompt messages too. */
+function includesContext(value: string | undefined): boolean {
+  return !!value && value.split(',').some((part) => part.trim() === 'context')
+}
+
+/**
+ * A `log.message` put of a system prompt message (`kind: 'context'`) with its
+ * blocks left out: the frame keeps its seq (the stream's seqs stay dense) and
+ * names the message, but a viewer does not download the agent's instructions.
+ * Any other event as it is.
+ */
+function withoutContextText(event: KortixEvent): KortixEvent {
+  if (event.type !== 'log.message') return event
+  const payload = event.payload as { message?: { kind?: unknown; blocks?: unknown } } | null | undefined
+  if (payload?.message?.kind !== 'context') return event
+  return { ...event, payload: { ...payload, message: { ...payload.message, blocks: [] } } }
 }
 
 export function createRuntimeRouter(
@@ -322,6 +307,7 @@ export function createRuntimeRouter(
           afterSeq: seqParam(c.req.query('after_seq')),
           beforeSeq: seqParam(c.req.query('before_seq')),
           limit: intParam(c.req.query('limit'), DEFAULT_MESSAGE_PAGE, MAX_MESSAGE_PAGE),
+          includeContext: includesContext(c.req.query('include')),
         }),
       )
     })
@@ -450,6 +436,8 @@ export function createRuntimeRouter(
     const sinceRaw = c.req.query('since')
     const since = sinceRaw !== undefined && /^\d+$/.test(sinceRaw) ? Number(sinceRaw) : null
     const epoch = c.req.query('epoch')?.trim() || null
+    // A v2 viewer gets the system prompt's `log.message` (`kind: 'context'`) without its text unless it asks.
+    const withContext = includesContext(c.req.query('include'))
 
     const encoder = new TextEncoder()
     let heartbeat: ReturnType<typeof setInterval> | null = null
@@ -492,7 +480,8 @@ export function createRuntimeRouter(
         const send = (event: KortixEvent) => {
           if (event.seq <= lastSent) return
           lastSent = event.seq
-          write(`event: ${event.type}\nid: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`)
+          const shown = withContext ? event : withoutContextText(event)
+          write(`event: ${shown.type}\nid: ${shown.seq}\ndata: ${JSON.stringify(shown)}\n\n`)
         }
 
         const subscription = bus.subscribe(
@@ -532,6 +521,7 @@ export function createRuntimeRouter(
         // the client keys these puts by `rev`, never by seq.
         if (schema === 'v2') {
           for (const put of sessionLogJoinSnapshot()) {
+            if (!withContext && (put.message as { kind?: unknown }).kind === 'context') continue
             const frame = { seq: bus.headSeq, type: 'log.message', at: now(), payload: put, session: put.message.thread_id }
             write(`event: log.message\nid: ${frame.seq}\ndata: ${JSON.stringify(frame)}\n\n`)
           }

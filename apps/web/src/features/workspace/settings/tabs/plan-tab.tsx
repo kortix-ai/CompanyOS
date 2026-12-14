@@ -21,9 +21,9 @@
  *   tab. A member without it sees who to ask instead of a pane of buttons that
  *   would each fail.
  *
- * The Stripe portal's `return_url` must be absolute; `/settings/plan` is the
- * route that reopens this overlay on this very tab, so a person who leaves for
- * the portal lands back here.
+ * The Stripe portal's `return_url` is this page itself, so a person who leaves
+ * for the portal lands back on Plan. (`/settings/plan` redirected to the
+ * workspace's General tab and dropped the query, KRTX-1510.)
  */
 
 import { HubLink } from '@kortix/ui/internal/account-hub/account-hub-location';
@@ -36,14 +36,7 @@ import { GlobalUpgradeModal } from '@/features/billing/global-upgrade-modal';
 import { usePermission } from '@kortix/ui/workspace';
 import { BillingAccountProvider } from '@kortix/ui/internal/stores/billing-account-context';
 import { useTranslations } from '@/i18n/use-translations';
-import Link from 'next/link';
 import { SettingsTabHeader } from '@kortix/ui/customize/settings/settings-tab-header';
-
-function planReturnUrl(): string {
-  return typeof window !== 'undefined'
-    ? `${window.location.origin}/settings/plan`
-    : '/settings/plan';
-}
 
 export function PlanTab({ accountId }: { accountId: string | undefined }) {
   const t = useTranslations('settings.plan');
@@ -55,8 +48,8 @@ export function PlanTab({ accountId }: { accountId: string | undefined }) {
 
       {!accountId || canWrite.isLoading ? (
         <div className="space-y-4">
-          <Skeleton className="h-32 w-full rounded-md" />
-          <Skeleton className="h-32 w-full rounded-md" />
+          <Skeleton className="h-32 w-full rounded-lg" />
+          <Skeleton className="h-32 w-full rounded-lg" />
         </div>
       ) : canWrite.allowed ? (
         <BillingAccountProvider accountId={accountId}>
@@ -67,13 +60,13 @@ export function PlanTab({ accountId }: { accountId: string | undefined }) {
               pane's subject (`tabs/credits-tab.tsx`), one row above this one
               in the rail. The hub's Billing pane passes nothing and keeps the
               wallet-first layout. */}
-          <BillingTab returnUrl={planReturnUrl()} isActive showWallet={false} />
+          <BillingTab returnUrl={typeof window !== 'undefined' ? window.location.href : '/settings/plan'} isActive showWallet={false} />
           <GlobalUpgradeModal />
         </BillingAccountProvider>
       ) : (
         <SettingsRowGroup>
           <SettingsRow label={t('managedByAdmin')} description={t('adminOnly')}>
-            <Button asChild variant="secondary" size="sm">
+            <Button asChild variant="secondary">
               <HubLink to={hubTarget(accountId)}>{t('openAccount')}</HubLink>
             </Button>
           </SettingsRow>

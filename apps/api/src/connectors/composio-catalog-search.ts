@@ -1,4 +1,5 @@
 import ComposioClient from '@composio/client';
+import { kortixReplacedToolkits } from './kortix-oauth-clients';
 
 import { boundedCount } from './connector-catalog';
 
@@ -30,6 +31,12 @@ interface AuthConfigRow {
 }
 
 export interface ComposioCatalogClient {
+  tools?: {
+    list(query: { toolkit_slug: string; limit: number; cursor?: string }): Promise<{
+      items: Array<{ slug: string; description: string; input_parameters: Record<string, unknown> }>;
+      next_cursor?: string | null;
+    }>;
+  };
   toolkits: {
     list(query: { limit: number; sort_by: 'usage'; cursor?: string }): Promise<{
       items: CatalogToolkit[];
@@ -253,9 +260,9 @@ async function cachedCustomAuthConfigIds(catalogClient: ComposioCatalogClient) {
  * Microsoft Teams is connected under Channels (the Kortix bot); the Composio
  * app listed beside it was a second, different "Microsoft Teams". Slack is
  * the same story: its Composio toolkit listed beside the Slack channel
- * install read as Slack being "double added" (KRTX-2353) — and the pipedream
- * catalogue already drops its Slack apps (`NATIVE_APP_SLUGS` in
- * pipedream-catalog.ts), so the Composio path was the one gap left.
+ * install read as Slack being "double added" (KRTX-2353).
+ * Gmail, Google Calendar, Drive, Docs and Sheets join them on a deployment
+ * with Kortix's own Google client (`kortixReplacedToolkits`).
  */
 export const NATIVE_TOOLKITS: ReadonlySet<string> = new Set(['microsoft_teams', 'slack']);
 
@@ -269,7 +276,7 @@ async function hiddenToolkits(
   catalogClient: ComposioCatalogClient,
   catalog: CatalogToolkit[],
 ): Promise<Set<string>> {
-  const hidden = new Set(NATIVE_TOOLKITS);
+  const hidden = new Set([...NATIVE_TOOLKITS, ...kortixReplacedToolkits()]);
   const needy = catalog.filter(requiresOwnAuthConfig).map((item) => item.slug.toLowerCase());
   if (needy.length === 0) return hidden;
   if (!catalogClient.authConfigs) {
@@ -293,7 +300,7 @@ export async function composioHiddenToolkits(
     return await hiddenToolkits(catalogClient, await catalogSnapshot(catalogClient));
   } catch (error) {
     console.warn('[composio] toolkit catalogue unavailable, hiding only native toolkits:', error);
-    return new Set(NATIVE_TOOLKITS);
+    return new Set([...NATIVE_TOOLKITS, ...kortixReplacedToolkits()]);
   }
 }
 
@@ -308,6 +315,27 @@ export async function composioVisibleToolkits(
   catalogClient: ComposioCatalogClient = composioRestClient(),
 ): Promise<CatalogToolkit[]> {
   return visibleCatalog(catalogClient);
+}
+
+/**
+ * A toolkit's logo from the cached, fully paged catalogue. The SDK's
+ * `toolkits.get()` stops at 1000 of ~2100 toolkits and has no cursor, so a
+ * toolkit past that page (`mobbin_mcp`) is found only here. Hidden toolkits are
+ * included: an installed connector keeps its logo. `null` when the slug is not
+ * listed or the catalogue is unavailable; never throws.
+ */
+export async function composioCatalogLogo(
+  slug: string,
+  catalogClient: ComposioCatalogClient = composioRestClient(),
+): Promise<string | null> {
+  const key = slug.trim().toLowerCase();
+  if (!key) return null;
+  try {
+    const catalog = await catalogSnapshot(catalogClient);
+    return catalog.find((item) => item.slug.toLowerCase() === key)?.meta.logo || null;
+  } catch {
+    return null;
+  }
 }
 
 /** Test seam: replace the deployment's REST client; `null` restores the real one. */
@@ -341,7 +369,7 @@ export function publicToolkit(item: CatalogToolkit) {
  * The keys are Composio's category ids, which equal the slugs its
  * `toolkits.get({ category })` filter accepts — so a section's `total` is the
  * size of the grid its "View all" opens. Within a section toolkits keep the
- * snapshot's usage order. Limits and defaults match `pipedreamCatalogSections`.
+ * snapshot's usage order.
  */
 export async function composioCatalogSections(input: {
   perCategory?: number;

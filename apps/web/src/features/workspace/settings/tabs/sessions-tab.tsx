@@ -8,13 +8,14 @@ import {
   SpeakerHighIcon as Volume2,
   type Icon as PhosphorIcon,
 } from '@phosphor-icons/react';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 
 import { Button } from '@kortix/ui/button';
 import { Field, FieldContent, FieldDescription, FieldTitle } from '@kortix/ui/field';
 import Hint from '@kortix/ui/hint';
 import { RadioGroup, RadioGroupItem } from '@kortix/ui/radio-group';
 import { Separator } from '@kortix/ui/separator';
+import { SettingsEmpty, SettingsRowGroup } from '@kortix/ui/settings-row';
 import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { Slider } from '@kortix/ui/slider';
@@ -34,12 +35,14 @@ import {
 } from '@kortix/ui/internal/stores/web-notification-store';
 import {
   DEFAULT_NOTIFICATION_PREFERENCES as DEFAULT_KIND_PREFERENCES,
+  hiddenNotificationKinds,
   INBOX_NOTIFICATION_KINDS,
   type InboxNotificationKind,
   type NotificationPreferences,
 } from '@kortix/sdk';
 import { useNotificationPreferences } from '@kortix/sdk/react';
 import { SettingsTabHeader } from '@kortix/ui/customize/settings/settings-tab-header';
+import { useCachedWorkspaceSummaries } from '@kortix/ui/workspace/sidebar/use-workspace-list';
 
 const SOUND_PACKS: { id: SoundPack }[] = [
   { id: 'off' },
@@ -157,6 +160,7 @@ export function SessionsTabView({
   const tRecovery = useTranslations('settings.sessions.recovery');
   const translatedCopy = useSessionCopy();
   const copy = copyOverride ?? translatedCopy;
+  const hiddenKindSet = new Set(hiddenKinds);
   return (
     <div className="mx-auto w-full max-w-2xl space-y-8">
       <SettingsTabHeader tab="sessions" />
@@ -172,12 +176,10 @@ export function SessionsTabView({
           description={copy.notificationsDescription}
         />
         {!notificationsSupported ? (
-          <div className="rounded-md border p-4">
-            <p className="text-muted-foreground text-sm">{copy.unsupported}</p>
-          </div>
+          <SettingsEmpty>{copy.unsupported}</SettingsEmpty>
         ) : (
           <div className="space-y-6">
-            <div className="rounded-md border">
+            <SettingsRowGroup>
               <NotificationToggle
                 icon={BellSolid}
                 label={copy.enableNotifications}
@@ -190,7 +192,7 @@ export function SessionsTabView({
                 onToggle={onToggleNotificationsEnabled}
                 idPrefix="pref-notif-"
               />
-            </div>
+            </SettingsRowGroup>
 
             {notificationPermission === 'denied' && (
               <div className="space-y-3">
@@ -204,7 +206,7 @@ export function SessionsTabView({
                   <p className="mt-2">{tRecovery('afterChange')}</p>
                 </details>
                 <p className="text-muted-foreground text-xs">{tRecovery('fallback')}</p>
-                <Button variant="outline" size="sm" onClick={onEnableCompletionSound}>
+                <Button variant="outline" onClick={onEnableCompletionSound}>
                   {tRecovery('enableSound')}
                 </Button>
               </div>
@@ -216,7 +218,7 @@ export function SessionsTabView({
                   <p className="text-muted-foreground text-sm font-medium">
                     {copy.behavior}
                   </p>
-                  <div className="divide-y rounded-md border">
+                  <SettingsRowGroup>
                     {NOTIFICATION_BEHAVIOR_TOGGLES.map((toggle) => (
                       <NotificationToggle
                         key={toggle.key}
@@ -228,10 +230,10 @@ export function SessionsTabView({
                         idPrefix="pref-notif-"
                       />
                     ))}
-                  </div>
+                  </SettingsRowGroup>
                 </div>
 
-                <Button onClick={onSendTestNotification} variant="outline" size="sm">
+                <Button onClick={onSendTestNotification} variant="outline">
                   {copy.sendTestNotification}
                 </Button>
               </>
@@ -255,7 +257,7 @@ export function SessionsTabView({
             size="sm"
             title={copy.preferencesLoadError}
             action={
-              <Button variant="outline" size="sm" onClick={onRetryNotificationKinds}>
+              <Button variant="outline" onClick={onRetryNotificationKinds}>
                 {copy.retry}
               </Button>
             }
@@ -264,7 +266,7 @@ export function SessionsTabView({
           // A list, not a `Table`: a table earns the pane the wide tier
           // (tab-content-width.test.ts). Each switch carries the kind and the
           // channel in its name, so the column labels are visual only.
-          <div className="divide-y rounded-md border">
+          <SettingsRowGroup>
             <div
               aria-hidden
               className="text-muted-foreground flex items-center gap-4 px-4 py-2 text-xs"
@@ -273,7 +275,7 @@ export function SessionsTabView({
               <span className={CHANNEL_COLUMN}>{copy.push}</span>
               {emailAvailable && <span className={CHANNEL_COLUMN}>{copy.email}</span>}
             </div>
-            {INBOX_NOTIFICATION_KINDS.filter((kind) => !hiddenKinds.includes(kind)).map((kind) => {
+            {INBOX_NOTIFICATION_KINDS.filter((kind) => !hiddenKindSet.has(kind)).map((kind) => {
               const label = copy.kinds[kind].label;
               const channelCell = (channel: NotificationChannel) => (
                 <span className={CHANNEL_COLUMN}>
@@ -311,7 +313,7 @@ export function SessionsTabView({
                 </div>
               );
             })}
-          </div>
+          </SettingsRowGroup>
         )}
       </section>
 
@@ -323,7 +325,8 @@ export function SessionsTabView({
         <RadioGroup
           value={soundPack}
           onValueChange={(value) => onSoundPackChange(value as SoundPack)}
-          className="space-y-2"
+          // The keyline: each option pads 16px, so the group hangs 16px.
+          className="space-y-2 sm:-mx-4"
         >
           {SOUND_PACKS.map((pack) => (
             <RadioGroupItem
@@ -340,7 +343,7 @@ export function SessionsTabView({
 
         {soundPack !== 'off' && (
           <>
-            <div className="flex items-center gap-3 px-1">
+            <div className="flex items-center gap-3">
               <Volume2 className="text-muted-foreground size-4 shrink-0" />
               <Slider
                 min={0}
@@ -355,11 +358,11 @@ export function SessionsTabView({
               </span>
             </div>
 
-            <div className="divide-y rounded-md border">
+            <SettingsRowGroup>
               {SOUND_EVENTS.map((event) => {
                 const enabled = soundEvents[event.id] !== false;
                 return (
-                  <Field key={event.id} orientation="horizontal" className="group px-3.5 py-2.5">
+                  <Field key={event.id} orientation="horizontal" className="group px-4 py-3">
                     <FieldContent className="gap-0">
                       <FieldTitle>
                         <label htmlFor={`pref-sound-event-${event.id}`}>
@@ -389,7 +392,7 @@ export function SessionsTabView({
                   </Field>
                 );
               })}
-            </div>
+            </SettingsRowGroup>
           </>
         )}
       </section>
@@ -424,6 +427,13 @@ export function SessionsTab() {
 
   const { user } = useAuth();
   const kindPreferences = useNotificationPreferences({ userId: user?.id });
+  // A kind behind a feature flag hides while the flag is off in every workspace, read from the
+  // workspace list the settings rail already loads: no request of its own.
+  const workspaces = useCachedWorkspaceSummaries();
+  const hiddenKinds = useMemo(
+    () => hiddenNotificationKinds(kindPreferences.data, workspaces),
+    [kindPreferences.data, workspaces],
+  );
 
   const handleSendTestNotification = () => {
     sendWebNotification(
@@ -462,7 +472,7 @@ export function SessionsTab() {
       onSendTestNotification={handleSendTestNotification}
       notificationKinds={kindPreferences.data?.kinds}
       emailAvailable={kindPreferences.data?.email_available ?? true}
-      hiddenKinds={kindPreferences.data?.hidden_kinds ?? []}
+      hiddenKinds={hiddenKinds}
       notificationKindsState={
         kindPreferences.data ? 'ready' : kindPreferences.isError ? 'error' : 'loading'
       }
@@ -479,83 +489,84 @@ function useSessionCopy() {
   const t = useTranslations('settings.sessions');
   const browserCopy = useTranslations('hardcodedUi.i18nComplete');
   const tNotifications = useTranslations('notifications');
-  const kindCopy = (kind: InboxNotificationKind): LabelDescription => ({
-    label: tNotifications(`kind.${kind}`),
-    description: tNotifications(`kindDescription.${kind}`),
-  });
-  const copy = {
-    notifications: browserCopy('text7761b572aba8'),
-    notificationsDescription: t('notificationsDescription'),
-    unsupported: t('unsupported'),
-    enableNotifications: t('enableNotifications'),
-    enableDescription: {
-      push: t('enableDescriptionPush'),
-      desktop: t('enableDescriptionDesktop'),
-      browser: t('enableDescriptionBrowser'),
-    },
-    permissionDenied: t('permissionDenied'),
-    notificationTypes: t('notificationTypes'),
-    notificationTypesDescription: t('notificationTypesDescription'),
-    kinds: Object.fromEntries(
-      INBOX_NOTIFICATION_KINDS.map((kind: InboxNotificationKind) => [kind, kindCopy(kind)]),
-    ) as Record<InboxNotificationKind, LabelDescription>,
-    push: t('push'),
-    email: t('email'),
-    // `kind` and `channel` arrive as the already-localized labels the switch
-    // row renders next to, not the raw enum values.
-    channelSwitch: (kind: string, channel: string) => t('channelSwitch', { kind, channel }),
-    preferencesLoadError: t('preferencesLoadError'),
-    retry: t('retry'),
-    behavior: t('behavior'),
-    sendTestNotification: t('sendTestNotification'),
-    notificationBehaviorCopy: {
-      onlyWhenHidden: {
-        label: t('notificationBehavior.onlyWhenHidden.label'),
-        description: t('notificationBehavior.onlyWhenHidden.description'),
+  return useMemo(() => {
+    const kindCopy = (kind: InboxNotificationKind): LabelDescription => ({
+      label: tNotifications(`kind.${kind}`),
+      description: tNotifications(`kindDescription.${kind}`),
+    });
+    return {
+      notifications: browserCopy('text7761b572aba8'),
+      notificationsDescription: t('notificationsDescription'),
+      unsupported: t('unsupported'),
+      enableNotifications: t('enableNotifications'),
+      enableDescription: {
+        push: t('enableDescriptionPush'),
+        desktop: t('enableDescriptionDesktop'),
+        browser: t('enableDescriptionBrowser'),
       },
-      playSound: {
-        label: t('notificationBehavior.playSound.label'),
-        description: t('notificationBehavior.playSound.description'),
+      permissionDenied: t('permissionDenied'),
+      notificationTypes: t('notificationTypes'),
+      notificationTypesDescription: t('notificationTypesDescription'),
+      kinds: Object.fromEntries(
+        INBOX_NOTIFICATION_KINDS.map((kind: InboxNotificationKind) => [kind, kindCopy(kind)]),
+      ) as Record<InboxNotificationKind, LabelDescription>,
+      push: t('push'),
+      email: t('email'),
+      // `kind` and `channel` arrive as the already-localized labels the switch
+      // row renders next to, not the raw enum values.
+      channelSwitch: (kind: string, channel: string) => t('channelSwitch', { kind, channel }),
+      preferencesLoadError: t('preferencesLoadError'),
+      retry: t('retry'),
+      behavior: t('behavior'),
+      sendTestNotification: t('sendTestNotification'),
+      notificationBehaviorCopy: {
+        onlyWhenHidden: {
+          label: t('notificationBehavior.onlyWhenHidden.label'),
+          description: t('notificationBehavior.onlyWhenHidden.description'),
+        },
+        playSound: {
+          label: t('notificationBehavior.playSound.label'),
+          description: t('notificationBehavior.playSound.description'),
+        },
       },
-    },
-    sounds: t('sounds'),
-    soundsDescription: t('soundsDescription'),
-    soundPacks: {
-      off: {
-        label: t('soundPacks.off.label'),
-        description: t('soundPacks.off.description'),
+      sounds: t('sounds'),
+      soundsDescription: t('soundsDescription'),
+      soundPacks: {
+        off: {
+          label: t('soundPacks.off.label'),
+          description: t('soundPacks.off.description'),
+        },
+        classic: {
+          label: t('soundPacks.classic.label'),
+          description: t('soundPacks.classic.description'),
+        },
+        kortix: {
+          label: t('soundPacks.kortix.label'),
+          description: t('soundPacks.kortix.description'),
+        },
       },
-      classic: {
-        label: t('soundPacks.classic.label'),
-        description: t('soundPacks.classic.description'),
+      volume: t('volume'),
+      preview: t('preview'),
+      soundEvents: {
+        completion: {
+          label: t('soundEvents.completion.label'),
+          description: t('soundEvents.completion.description'),
+        },
+        error: {
+          label: t('soundEvents.error.label'),
+          description: t('soundEvents.error.description'),
+        },
+        notification: {
+          label: t('soundEvents.notification.label'),
+          description: t('soundEvents.notification.description'),
+        },
+        send: {
+          label: t('soundEvents.send.label'),
+          description: t('soundEvents.send.description'),
+        },
       },
-      kortix: {
-        label: t('soundPacks.kortix.label'),
-        description: t('soundPacks.kortix.description'),
-      },
-    },
-    volume: t('volume'),
-    preview: t('preview'),
-    soundEvents: {
-      completion: {
-        label: t('soundEvents.completion.label'),
-        description: t('soundEvents.completion.description'),
-      },
-      error: {
-        label: t('soundEvents.error.label'),
-        description: t('soundEvents.error.description'),
-      },
-      notification: {
-        label: t('soundEvents.notification.label'),
-        description: t('soundEvents.notification.description'),
-      },
-      send: {
-        label: t('soundEvents.send.label'),
-        description: t('soundEvents.send.description'),
-      },
-    },
-    testNotificationTitle: t('testNotificationTitle'),
-    testNotificationBody: t('testNotificationBody'),
-  };
-  return copy;
+      testNotificationTitle: t('testNotificationTitle'),
+      testNotificationBody: t('testNotificationBody'),
+    };
+  }, [t, browserCopy, tNotifications]);
 }

@@ -9,9 +9,10 @@ import { and, desc, eq, inArray, isNull, lt, type SQL, sql } from 'drizzle-orm';
 import { notifications } from '@kortix/db';
 import type { NotificationKindName } from '@kortix/shared/notification-kinds';
 import { db } from '../shared/db';
-import { loadSessionAccessRows, mayReadProjectTriggers, maySeeSessions, type SessionAccessRow } from './access';
+import { loadSessionAccessRows, mayReadProjects, mayReadProjectTriggers, maySeeSessions, type SessionAccessRow } from './access';
 import { mfaWithheldAccounts } from './mfa-gate';
 import { inboxStore } from './inbox-store';
+import { resolvedAskNotifications } from './inbox-resolution';
 import { notificationUrl } from './push-payload';
 import { projectsView } from '../workspaces/rows';
 
@@ -43,11 +44,15 @@ export interface InboxReadContext {
 /**
  * Kinds no code emits any more; their stored rows stay hidden until the 90-day sweep.
  * `message`: Rooms, removed 2026-11. `artifact_comment`: artifact comments, removed 2026-11-06.
+ * `mention`: the workspace calendar, removed 2026-12-04 (its only writer).
  */
-const RETIRED_KINDS: ReadonlySet<string> = new Set(['message', 'artifact_comment']);
+const RETIRED_KINDS: ReadonlySet<string> = new Set(['message', 'artifact_comment', 'mention']);
 
 /** Capture fleet-health rows belong to the account, not to a project: no project or trigger read applies. */
 const isAccountNotification = (kind: string) => kind.startsWith('capture_device_');
+
+/** A channel health row (channels/core/delivery-health.ts): its project must be readable, not its triggers. */
+const isChannelNotification = (row: InboxRowForFilter) => row.kind.startsWith('channel_') && !row.sessionId;
 
 /** One inbox row as `GET /v1/notifications` returns it. */
 export interface InboxNotification {
@@ -62,6 +67,12 @@ export interface InboxNotification {
   actor_user_id: string | null;
   url: string;
   read: boolean;
+  /**
+   * A `question` or `permission` row whose ask is closed: answered, dismissed,
+   * decided or expired (`inbox-resolution.ts`). False for every other kind.
+   * "Needs you" leaves a resolved row out; the row itself stays in the inbox.
+   */
+  resolved: boolean;
   created_at: string;
 }
 
@@ -82,6 +93,7 @@ const ROW = {
   sessionId: notifications.sessionId,
   triggerSlug: notifications.triggerSlug,
   kind: notifications.kind,
+  dedupeKey: notifications.dedupeKey,
   title: notifications.title,
   body: notifications.body,
   actorUserId: notifications.actorUserId,
@@ -136,9 +148,21 @@ async function visible<T extends InboxRowForFilter>(
   const seen = await maySeeSessions(userId, [...loaded.values()]);
   for (const id of seen) sessions.set(id, loaded.get(id)!);
 
+  const channelProjects = new Map<string, Set<string>>();
+  for (const row of open.filter(isChannelNotification)) {
+    const ids = channelProjects.get(row.accountId) ?? new Set<string>();
+    ids.add(row.projectId!);
+    channelProjects.set(row.accountId, ids);
+  }
+  // Channel rows: the project must be readable.
+  const channelReadable = new Set<string>();
+  await Promise.all([...channelProjects].map(async ([accountId, ids]) => {
+    for (const projectId of await mayReadProjects(userId, accountId, [...ids])) channelReadable.add(`${accountId}:${projectId}`);
+  }));
+
   const triggerProjects = new Map<string, Set<string>>();
   for (const row of open) {
-    if (row.sessionId || !row.projectId) continue;
+    if (row.sessionId || !row.projectId || isChannelNotification(row)) continue;
     const ids = triggerProjects.get(row.accountId) ?? new Set<string>();
     ids.add(row.projectId);
     triggerProjects.set(row.accountId, ids);
@@ -150,7 +174,9 @@ async function visible<T extends InboxRowForFilter>(
 
   const kept = open.filter((row) =>
     isAccountNotification(row.kind) ||
-    (row.sessionId ? seen.has(row.sessionId) : readable.has(`${row.accountId}:${row.projectId}`)),
+    (isChannelNotification(row)
+      ? channelReadable.has(`${row.accountId}:${row.projectId}`)
+      : row.sessionId ? seen.has(row.sessionId) : readable.has(`${row.accountId}:${row.projectId}`)),
   );
   return { rows: kept, sessions, projectNames };
 }
@@ -241,6 +267,7 @@ export async function listInbox(
       break;
     }
   }
+  const resolved = await resolvedAskNotifications(listed);
   return {
     notifications: listed.map((row) => ({
       id: row.notificationId,
@@ -262,6 +289,7 @@ export async function listInbox(
         accountId: row.accountId,
       }),
       read: row.readAt !== null,
+      resolved: resolved.has(row.notificationId),
       created_at: row.createdAt.toISOString(),
     })),
     unread_count: unreadShown,

@@ -42,11 +42,22 @@ mock.module('../../iam', () => ({
 }));
 mock.module('../../iam/actor', () => ({
   actorForUser: (userId: string, accountId: string) => ({ type: 'user', id: userId, accountId }),
+  // drives/project-folder.ts and projects/lib/session-token-grant.ts import these; inert in this suite.
+  actorForToken: async (userId: string, accountId: string) => ({ type: 'user', id: userId, accountId }),
+  loadTokenBinding: Object.assign(async () => null, { invalidate: () => {}, clear: () => {} }),
 }));
+// access.ts reaches turn-start.ts and forward-to-sandbox.ts, which import the
+// rest of these names: a wholesale mock must list each one, or the module
+// graph fails to load before any test runs.
 mock.module('../pre-prompt-env-sync', () => ({
   DEFAULT_AGENT_SENTINEL: 'default',
   jsonProxyError: (body: unknown, status: number) =>
     new Response(JSON.stringify(body), { status }),
+  bodyWithoutPromptAgent: (body: unknown) => body,
+  isTurnStartEnvSync: () => false,
+  requestedPromptAgent: () => null,
+  requestedPromptManagedModelId: () => null,
+  runPrePromptEnvSync: async () => null,
 }));
 
 const { refuseSessionOrControlAccess, reportSessionAccessRefusal } = await import('./access');
@@ -69,7 +80,7 @@ function refusalInput() {
       agentName: null,
       projectId: 'proj-1',
       accountId: 'acct-1',
-      provider: 'daytona',
+      provider: 'platinum',
       status: 'active',
       baseUrl: '',
       serviceKey: null,

@@ -1,6 +1,6 @@
 import type { Auth } from '../api/auth.ts';
 import { sdkBackendUrl } from '../api/sdk.ts';
-import { splitHelp, fromWorkspaceAlias } from '../command-argv.ts';
+import { fromWorkspaceAlias, splitHelp } from '../command-argv.ts';
 import {
   emitJson,
   fail,
@@ -10,6 +10,7 @@ import {
   takeFlagValue,
 } from '../command-helpers.ts';
 import { C, creditAmount, credits, help, money, pad, status } from '../style.ts';
+import { gatewayUsageQuery } from './gateway-usage.ts';
 
 // The LLM-gateway control-plane for the linked project: how it ROUTES
 // (default model / fallback / vision), METERS (spend budgets), EXPOSES itself
@@ -49,8 +50,11 @@ Spend:
   budget set --limit <usd> [flags]  Upsert a budget. Shown in credits; --limit
                                     takes USD (1 credit = $0.01): --limit 20
                                     = 2,000 credits.
-    --scope workspace|member  --user <id>  --period day|week|month
-    --action block|warn
+    --scope workspace|member|agent|group  --user <id>  --agent <name>
+    --group <groupId>  --period day|week|month  --action block|warn
+                                    Every budget that applies binds; the
+                                    narrowest (agent, member, group,
+                                    workspace) is checked first.
   budget rm <budgetId>              Remove a budget.
 
 Access:
@@ -60,6 +64,14 @@ Access:
 
 Observability:
   usage [--days N]                  Request/error/cost totals + by-model. --json.
+  usage --group-by <dims> [flags]   Cross-session spend/tokens over ALL matching
+                                    ledger rows, no cap. dims: a comma list of
+                                    model,agent,source,session,day (combinable).
+      --since <ts> --until <ts>       Absolute window (ISO 8601); else --days N.
+      --limit <N>  --cursor <c>       Page the GROUPS (default 500, max 1000).
+      --all                           Drain every page of the fixed window.
+                                    Paid wallet spend, BYOK provider spend,
+                                    total and tokens are separate fields. --json.
   sources [--hours N]               Spend by source: trigger, member, channel, API (default 24h). --json.
   logs [--limit N] [--failed]       Recent gateway requests, N from 1 to 100 (default 50). --json.
   logs <logId|requestId>            One request's full detail (JSON).
@@ -302,7 +314,15 @@ async function gatewayBudget(rest: string[], opts: CtxOpts, json: boolean): Prom
       if (data.budgets?.length) {
         process.stdout.write(`\n  ${C.dim}BUDGETS${C.reset}\n`);
         for (const b of data.budgets) {
-          const who = b.scope === 'member' ? ` ${C.dim}user=${b.subject_user_id}${C.reset}` : '';
+          const subject =
+            b.scope === 'member'
+              ? `user=${b.subject_user_id}`
+              : b.scope === 'agent'
+                ? `agent=${b.subject_agent_name}`
+                : b.scope === 'group'
+                  ? `group=${b.subject_group_name ?? b.subject_group_id}`
+                  : '';
+          const who = subject ? ` ${C.dim}${subject}${C.reset}` : '';
           // The spend in the budget's own period: what the gateway checks (KRTX-1725).
           const spent = typeof b.spent_usd === 'number' ? `${creditAmount(b.spent_usd)} of ` : '';
           const reset = b.resets_at ? ` ${C.dim}resets ${b.resets_at}${C.reset}` : '';
@@ -319,12 +339,16 @@ async function gatewayBudget(rest: string[], opts: CtxOpts, json: boolean): Prom
     if (action === 'set') {
       let scope: string | undefined;
       let user: string | undefined;
+      let agent: string | undefined;
+      let group: string | undefined;
       let limit: string | undefined;
       let period: string | undefined;
       let actionFlag: string | undefined;
       try {
         scope = fromWorkspaceAlias(takeFlagValue(rest, ['--scope']));
         user = takeFlagValue(rest, ['--user']);
+        agent = takeFlagValue(rest, ['--agent']);
+        group = takeFlagValue(rest, ['--group']);
         limit = takeFlagValue(rest, ['--limit']);
         period = takeFlagValue(rest, ['--period']);
         actionFlag = takeFlagValue(rest, ['--action']);
@@ -333,11 +357,13 @@ async function gatewayBudget(rest: string[], opts: CtxOpts, json: boolean): Prom
       }
       if (!limit) return fail('--limit <usd> is required');
       const body: Record<string, unknown> = {
-        scope: scope ?? (user ? 'member' : 'project'),
+        scope: scope ?? (user ? 'member' : agent ? 'agent' : group ? 'group' : 'project'),
         limit_usd: Number(limit),
         ...(period ? { period } : {}),
         ...(actionFlag ? { action: actionFlag } : {}),
         ...(user ? { subject_user_id: user } : {}),
+        ...(agent ? { subject_agent_name: agent } : {}),
+        ...(group ? { subject_group_id: group } : {}),
       };
       await ctx.client.put(base, body);
       process.stdout.write(
@@ -432,6 +458,29 @@ async function gatewayKeys(rest: string[], opts: CtxOpts, json: boolean): Promis
 // ── Usage / analytics ───────────────────────────────────────────────────────
 
 async function gatewayUsage(rest: string[], opts: CtxOpts, json: boolean): Promise<number> {
+  // The new cross-session query layer is engaged only when a new flag is
+  // present; a bare `usage` / `usage --days N` keeps the legacy overview output
+  // byte-for-byte.
+  if (
+    rest.some(
+      (a) =>
+        a === '--group-by' ||
+        a.startsWith('--group-by=') ||
+        a === '--group' ||
+        a.startsWith('--group=') ||
+        a === '--since' ||
+        a.startsWith('--since=') ||
+        a === '--until' ||
+        a.startsWith('--until=') ||
+        a === '--all' ||
+        a === '--cursor' ||
+        a.startsWith('--cursor=') ||
+        a === '--limit' ||
+        a.startsWith('--limit='),
+    )
+  ) {
+    return gatewayUsageQuery(rest, opts, json);
+  }
   const ctx = await resolveProjectContext(opts);
   if (!ctx) return 1;
   let days: string | undefined;

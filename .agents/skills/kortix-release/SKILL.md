@@ -76,6 +76,29 @@ gh run list --repo kortix-ai/CompanyOS --workflow tests.yml --branch dev --event
 A red night means fix `dev` first. Then cost every new migration (Step 5)
 before you dispatch: Promote applies it to the staging database within minutes.
 
+Then run the release suite's fast tripwires on the `dev` SHA you promote:
+
+```bash
+git fetch origin dev && git switch --detach origin/dev   # in your own worktree
+pnpm install --frozen-lockfile && bash scripts/pre-promote-tripwires.sh
+```
+
+It takes about 2.5 min. It names each red check, and you fix each one on
+`dev` before the dispatch. v0.15.11 needed 3 release-suite runs (about 1 h
+each) for failures this script finds in minutes (the learnings ledger,
+2026-11-14).
+
+The script runs no DB suite and only a few package tests. When the last
+nightly is red, or `dev` moved since it ran, also run the contract lanes on
+the `dev` SHA you promote (about 15 min) and fix every red lane first:
+
+```bash
+gh workflow run tests.yml --repo kortix-ai/CompanyOS --ref dev
+```
+
+v0.16.5 found 6 reds this way that the script missed (the learnings ledger,
+2026-11-24).
+
 ### Step 3 — one dispatch: Promote to Production
 
 Write the title and notes (Step 7 shows how), then:
@@ -103,16 +126,20 @@ Promote then:
    the held runs on it, so the release suite starts.
 
 `-f dry_run=true` prints every decision (SHA, conflict, PR, version) and
-changes nothing. `-f ref=staging` skips the dev leg: the hotfix path for a
-commit already on `staging`.
+changes nothing. `-f ref=<sha>` with a SHA on `staging` skips the dev leg:
+the hotfix path for a commit already on `staging`. Give the full SHA that
+staging serves, never `ref=staging`: the plan job reads `ref` when it starts,
+which can be minutes after the dispatch, and this path runs no `/health`
+proof (the learnings ledger, 2026-12-04).
 
 **A failed promote resumes.** When the run fails after the staging merge
-(build, deploy or the `/health` proof), fix the cause and re-run the run (or
-dispatch again with the same `ref`). The plan step finds the merged
+(build, deploy or the `/health` proof), fix the cause and re-run the run. A
+re-run promotes the `dev` commit of its dispatch, even when `dev` moved since. A
+new dispatch with `ref=dev` reads `dev` again and promotes its new HEAD. The plan step finds the merged
 `promote/dev-<sha10>` PR; while its merge is still the staging tip it skips the
 merge, skips the build when the three staging manifests already passed, and
 always repeats the 8-read `/health` proof. When staging moved on after that
-merge, use `-f ref=staging`. A re-promote cancels the gate run of the release
+merge, use `-f ref=<staging sha>`. A re-promote cancels the gate run of the release
 PR's older head itself.
 
 ### Step 4 — the release suite is the gate; fix forward
@@ -138,8 +165,9 @@ until it's green"). Per fix:
    2026-11-02). Push, `gh pr create --base staging`, `gh pr merge <n> --merge`.
    The push to `staging` starts Build Staging and Deploy Staging.
 3. When `/health` on the three staging surfaces serves the new staging SHA,
-   dispatch `promote.yml -f ref=staging` (no `dev` leg). It updates the
-   release branch, and the suite runs once on the new tree.
+   dispatch `promote.yml -f ref=<that full SHA>` (no `dev` leg). It updates
+   the release branch, and the suite runs once on the new tree. Merge no other
+   PR into `staging` until the promote's plan step has run.
 
 The next normal Promote from `dev` merges cleanly: `dev` already holds every
 fix that `staging` got.
@@ -173,11 +201,16 @@ Promote waits for the proof itself; to check by hand:
 
 ```bash
 curl -fsS https://staging-api.kortix.com/v1/health | jq '{environment,version,commit}'
-curl -fsS https://gateway-staging.kortix.com/health | jq '{version,commit}'
-curl -fsS https://staging.kortix.com/api/health | jq '{version,commit}'
+curl -fsS https://gateway-staging.kortix.com/health/live | jq '{version,commit}'
 ```
 
-All three must report the exact SHA you promoted. A staging runtime check that
+The gateway's `/health` answers only `{status}` to an anonymous caller
+(`apps/llm-gateway/src/health.test.ts`); `/health/live` carries the version.
+The staging web sits behind Vercel Authentication: an anonymous read of
+`staging.kortix.com/api/health` gets `302`. Promote reads it with the Vercel
+bypass from AWS Secrets Manager. All three must report the exact SHA you
+promoted. Deploy Staging runs list the `dev` SHA as their head: match the
+deployed SHA by `/health`, not by the run's `headSha`. A staging runtime check that
 points at `dev.kortix.com` / `dev-api.kortix.com` is a broken staging setup, not
 a passing gate.
 
@@ -199,6 +232,13 @@ git log "$PREV..origin/dev" --no-merges --pretty='- %s (%h)'
   Follow **kortix-voice**: plain language, no hype, "open source" never a
   license name. Every notable commit in the log maps to a line in the notes;
   nothing invented, nothing dropped — the notes are the public `/changelog`.
+  Use the headings `### New`, `### Improved`, `### Fixed`, most important
+  item first in each. Open every bullet with a sentence that stands alone:
+  the #releases Slack post shows only the first sentence of the first 5 New
+  and 3 Improved and 3 Fixed bullets, and puts the full notes in its thread
+  (`scripts/ci/slack-release-announce.mjs`). Preview both payloads before the
+  dispatch: `TAG=v<next> TITLE="<title>" NOTES="$(cat notes.md)" node
+  scripts/ci/slack-release-announce.mjs --dry-run`.
 
 Then run:
 
@@ -260,13 +300,17 @@ every surface on the new version:
 
 ```bash
 curl -fsS https://api.kortix.com/v1/health | jq '{environment,version,commit}'
-curl -fsS https://gateway.kortix.com/health | jq '{version,commit}'
+curl -fsS https://gateway.kortix.com/health/live | jq '{version,commit}'
 curl -fsS https://kortix.com/api/health | jq '{version,commit}'
 npm view @kortix/sdk version
 npm view @kortix/agent-tunnel version
 npm view @kortix/llm-catalog version
 gh release view "vX.Y.Z" --repo kortix-ai/CompanyOS --json name,body,assets --jq '{name,assetCount:(.assets|length)}'   # 24 assets
+for i in api gateway frontend; do for t in X.Y.Z prod; do curl -fsS "https://hub.docker.com/v2/repositories/kortix/kortix-$i/tags/$t" | jq -r --arg t "$i:$t" '"\($t) \(.digest)"'; done; done   # :prod digest = :X.Y.Z digest
 ```
+
+The API and the gateway report the promoted staging SHA: deploy-prod retags
+the staging images. The web reports the prod merge SHA. Both are correct.
 
 Then check Better Stack for an API error, 5xx, or frontend-exception spike in
 the minutes after the rollout.
@@ -276,7 +320,10 @@ publishes the JS bundle. `Mobile Store` builds and submits a new app version
 when `apps/mobile/app.json` carries one: Android to the Play production track,
 iOS to App Review with release after approval. Both must end green. A
 `Mobile Store` warning asks for a version bump or a person in App Store
-Connect (runbook: `apps/mobile/BUILD_GUIDE.md`).
+Connect (runbook: `apps/mobile/BUILD_GUIDE.md`). Both also run when
+`Deploy Prod` failed only in its Kortix Capture or desktop installer builds
+(`deploy-prod-gate.yml`); any other failed job stops them, and you then
+dispatch them by hand once prod is live.
 
 ### Step 10 — self-host `:stable`
 
@@ -361,6 +408,7 @@ no `vX.Y.Z` Release.
 ## Checklist
 
 1. Last nightly `Tests` run on `dev` checked; red lanes fixed on `dev` first.
+   `bash scripts/pre-promote-tripwires.sh` green on the `dev` SHA you promote.
 2. Every new migration in the diff costed read-only against prod before the dispatch.
 3. `git log $PREV..origin/dev` read in full; title + notes written in
    kortix-voice, accurate to that log.

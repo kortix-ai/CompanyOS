@@ -115,7 +115,7 @@ function CaptureAuthorize() {
             <FieldLabel htmlFor="capture-user-code">{t('codeLabel')}</FieldLabel>
             <Input
               id="capture-user-code"
-              size="md"
+              size="lg"
               autoFocus
               autoComplete="off"
               value={typedCode}
@@ -180,7 +180,7 @@ function CaptureAuthorize() {
           </div>
 
           <div className="space-y-3">
-            <p className="text-muted-foreground text-sm font-medium">{tWorkspaces('workspaceLabel')}</p>
+            <p className="text-foreground text-sm font-medium">{tWorkspaces('workspaceLabel')}</p>
             {workspaces.length === 0 ? (
               <p className="text-muted-foreground text-xs text-pretty">{tWorkspaces('noCaptureWorkspace')}</p>
             ) : (

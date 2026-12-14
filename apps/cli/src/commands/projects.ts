@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { PROJECT_GLYPH_COLORS, isProjectGlyphName, normalizeProjectGlyphColor } from '@kortix/shared';
+import { PROJECT_GLYPH_COLORS, PROJECT_GLYPH_GROUPS, isProjectGlyphName, normalizeProjectGlyphColor } from '@kortix/shared';
 import { loadAuth, loadAuthForHost } from '../api/auth.ts';
 import type { Auth } from '../api/auth.ts';
 import { ApiError, clientFromAuth } from '../api/client.ts';
@@ -9,6 +9,7 @@ import {
   clearDefaultProject,
   defaultProject,
   getHost,
+  listHosts,
   setActiveAccount,
   setDefaultProject,
 } from '../api/config.ts';
@@ -16,8 +17,10 @@ import type { AccountMembership, MeResponse, ProjectSummary } from '../api/types
 import { openInBrowser } from '../browser.ts';
 import {
   NO_WORKSPACE_LINE,
+  PICK_DEFAULT_LINE,
   emitJson,
   isNoWorkspaceError,
+  isWorkspaceDeletingError,
   locateProjectAnywhere,
   noWorkspace,
   resolveProjectContext,
@@ -26,18 +29,21 @@ import {
   takeFlagValue,
   tokenRejectedLine,
 } from '../command-helpers.ts';
-import { appendGitExcludeEntries } from '../git-exclude.ts';
 import { authGitEnv } from '../git-ops.ts';
+import { terminalText } from '../terminal-text.ts';
 import { runGit } from '../git-run.ts';
 import { configureProjectGitAuth, resolveProjectGitTarget } from '../project-git.ts';
 import {
   clearLink,
+  isGitCheckout,
   isKortixProject,
+  LINK_LOCATION,
   loadLink,
+  NotAGitCheckoutError,
   resolveProjectId,
   saveLink,
 } from '../project-link.ts';
-import { listWorkspaceRowsReport, listableWorkspace, type WorkspaceListFailure, type WorkspaceRow } from '../project-bind.ts';
+import { ensureDefaultProjectBinding, listWorkspaceRowsReport, listableWorkspace, type WorkspaceListFailure, type WorkspaceRow } from '../project-bind.ts';
 import { confirm } from '../prompts.ts';
 import { C, help, pad, status } from '../style.ts';
 import { selectFromList } from '../tui-select.ts';
@@ -55,12 +61,17 @@ const HELP = help`Usage: kortix workspaces <subcommand> [options]
 
 A workspace is one company's Kortix: its people, agents, sessions, secrets,
 connectors, billing and config repo. You can belong to several workspaces;
-one is the default, and a linked directory (.kortix/link.json) overrides it.
+one is the default, and a linked checkout (git config kortix.workspace) overrides it.
 
 Subcommands:
   create <name>        Create a workspace; prints its id (--json).
                        --host <name> selects the host. Then run
                        workspaces use <id> to select it.
+                       --eu-data-boundary starts it inside the EU data
+                       boundary: sandboxes and Files stay in the EU,
+                       Composio connectors are refused.
+                       --region <eu|us> chooses where its Files and
+                       sessions run (default: the host's default region).
                        --account <id>: Deprecated. Adds a second project to
                        that account instead of creating a workspace.
   ls                   List every workspace you belong to. --query <text>
@@ -69,6 +80,7 @@ Subcommands:
                        --all: Deprecated. The older view, grouped by account.
   info [<id>]          Show one workspace (defaults to the linked/default) (--json)
   set [<id>]           Update name, branch, manifest path or icon.
+  glyphs               List the glyph names and colors set --glyph takes. (--json)
   rename [<id>] <name> Alias for \`workspaces set --name <name>\`.
   cli-tokens ls|new|rm Workspace CLI tokens (kortix_pat_…).
   use [<id>]           Set the global DEFAULT workspace (interactive if omitted).
@@ -76,10 +88,11 @@ Subcommands:
                        instead of the active one.
   unset                Clear the global default workspace. --host <name> clears
                        that host's instead.
-  link [<id>]          Bind cwd to a workspace (writes .kortix/link.json).
+  link [<id>]          Bind this git checkout to a workspace (git config
+                       kortix.workspace; never committed).
                        --host <name> binds a workspace on that logged-in host,
                        authenticating with its stored key.
-  unlink               Remove .kortix/link.json from cwd
+  unlink               Remove this checkout's workspace link
   open [<id>]          Open one workspace in the browser
   clone [<id>] [dir]   Clone the workspace's config repo through the
                        authenticated Kortix git proxy. Falls back to your local
@@ -88,6 +101,10 @@ Subcommands:
                        (defaults to the linked one). Repositories you
                        connected yourself are never touched.
                        -y / --yes skips the confirmation.
+  region [eu|us]       Show or set where the workspace's Files and sessions
+                       run (the feature flag us_region). It changes only
+                       until the workspace has Files or sessions. (--json)
+                       Takes --workspace <id>; defaults to linked/default.
   features [ls]        List every feature flag with its effective state for the
                        workspace (${settingsWhere('feature-flags')}). (--json)
   features enable <flag>   Turn a flag on for the workspace.
@@ -97,7 +114,7 @@ Subcommands:
 
 An explicit <id> on info/open/rm resolves on its own: tries the active host
 first, then — unless you pass --host — scans every other logged-in host for
-it. A directory link (.kortix/link.json) always wins over the default; the
+it. A checkout's link (git config kortix.workspace) always wins over the default; the
 default is what commands use anywhere else on your machine.
 
 The workspace id is the workspace_id field of --json output (project_id, the
@@ -107,6 +124,9 @@ KORTIX_PROJECT_ID (KORTIX_WORKSPACE_ID wins when both are set).
 
 Examples:
   kortix workspaces create "Acme"
+  kortix workspaces create "Acme EU" --eu-data-boundary
+  kortix workspaces create "Acme US" --region us
+  kortix workspaces region
   kortix workspaces ls
   kortix workspaces use 3f2a9c1e-…
 `;
@@ -134,6 +154,7 @@ export async function runProjects(argv: string[], options: RunProjectsOptions = 
   // subcommands listed here DO own their help text and parse the flag
   // themselves, so the fallback must not swallow it.
   const OWNS_HELP = new Set([
+    'region',
     'features',
     'flags',
     'set',
@@ -173,6 +194,8 @@ export async function runProjects(argv: string[], options: RunProjectsOptions = 
       return projectsSet(rest);
     case 'rename':
       return projectsRename(rest);
+    case 'glyphs':
+      return projectsGlyphs(rest);
     case 'cli-tokens':
     case 'cli-token':
       return projectsCliTokens(rest);
@@ -258,12 +281,103 @@ export async function runProjects(argv: string[], options: RunProjectsOptions = 
     case 'rm':
     case 'remove':
       return projectsRm(rest);
+    case 'region':
+      return projectsRegion(rest);
     case 'features':
     case 'flags':
       return projectsFeatures(rest);
     default:
       process.stderr.write(`${status.err(`unknown subcommand "${sub}"`)}\n\n${HELP}`);
       return 2;
+  }
+}
+
+// ── Region (the us_region feature flag, "US sandboxes") ─────────────────────────────
+
+const REGION_HELP = help`Usage: kortix workspaces region [eu | us]
+
+Where the workspace's Files and its sessions' sandboxes run: eu (Europe) or
+us (United States). The same choice as the feature flag us_region
+(${settingsWhere('feature-flags')}). It does
+not move the Kortix API or its database.
+
+The region changes only until the workspace has Files or sessions. After
+that, contact support@kortix.com to move it. With the EU data boundary on,
+the workspace stays in eu.
+
+Arguments:
+  (none)                Show the region, the regions this host offers, and
+                        whether it can change.
+  eu | us               Set the region.
+
+Options:
+  --workspace <id>      Act on this workspace (default: linked/default).
+                        --project <id> is the older name.
+  --host <name>         Use this logged-in host.
+  --json                Print the API response.
+`;
+
+interface RegionView {
+  region: 'eu' | 'us';
+  regions: Array<{ id: 'eu' | 'us'; name: string }>;
+  can_change: boolean;
+  locked_by: 'data_boundary' | 'in_use' | null;
+}
+
+const REGION_LOCK_REASON: Record<NonNullable<RegionView['locked_by']>, string> = {
+  data_boundary: 'the EU data boundary keeps this workspace in eu',
+  in_use: 'the workspace already has Files or sessions; contact support@kortix.com to move it',
+};
+
+function printRegion(view: RegionView): void {
+  const name = (id: string) => view.regions.find((r) => r.id === id)?.name ?? id;
+  process.stdout.write(`${pad('Region', 12)}${name(view.region)} (${view.region})\n`);
+  process.stdout.write(`${pad('Offered', 12)}${view.regions.map((r) => `${r.name} (${r.id})`).join(', ')}\n`);
+  const change = view.can_change
+    ? 'yes'
+    : view.locked_by
+      ? `no: ${REGION_LOCK_REASON[view.locked_by]}`
+      : 'no: this host offers one region';
+  process.stdout.write(`${pad('Can change', 12)}${change}\n`);
+}
+
+async function projectsRegion(argv: string[]): Promise<number> {
+  const rest = [...argv];
+  if (rest.includes('-h') || rest.includes('--help')) {
+    process.stdout.write(REGION_HELP);
+    return 0;
+  }
+  const json = takeFlagBool(rest, ['--json']);
+  let projectArg: string | undefined;
+  let hostArg: string | undefined;
+  try {
+    projectArg = takeFlagValue(rest, ['--workspace', '--project']);
+    hostArg = takeFlagValue(rest, ['--host']);
+  } catch (err) {
+    process.stderr.write(`${status.err((err as Error).message)}\n`);
+    return 2;
+  }
+  const target = rest[0];
+  if (rest.length > 1 || (target !== undefined && target !== 'eu' && target !== 'us')) {
+    process.stderr.write(`${status.err('region takes eu, us or nothing.')}\n\n${REGION_HELP}`);
+    return 2;
+  }
+  const ctx = await resolveProjectContext({ projectArg, hostArg });
+  if (!ctx) return 1;
+  const { client, projectId } = ctx;
+  try {
+    const view = target
+      ? await client.patch<RegionView>(`/workspaces/${projectId}/region`, { region: target })
+      : await client.get<RegionView>(`/workspaces/${projectId}/region`);
+    if (json) {
+      emitJson(view);
+      return 0;
+    }
+    if (target) process.stdout.write(`${status.ok(`Region set to ${view.regions.find((r) => r.id === view.region)?.name ?? view.region} (${view.region}).`)}\n`);
+    printRegion(view);
+    return 0;
+  } catch (err) {
+    return surfaceApiError(err);
   }
 }
 
@@ -434,6 +548,25 @@ async function projectsFeatures(argv: string[]): Promise<number> {
   return 2;
 }
 
+/** `workspaces glyphs`: every name and color `set --glyph` takes, by group,
+ *  read from the same list the API and the web picker validate against. */
+function projectsGlyphs(argv: string[]): number {
+  const rest = [...argv];
+  const json = takeFlagBool(rest, ['--json']);
+  if (rest.length > 0) {
+    process.stderr.write(`${status.err(`unexpected argument "${rest[0]}"`)}\n  Usage: kortix workspaces glyphs [--json]\n`);
+    return 2;
+  }
+  const groups = PROJECT_GLYPH_GROUPS.map((group) => ({ label: group.label, names: [...group.names] }));
+  if (json) {
+    process.stdout.write(`${JSON.stringify({ groups, colors: [...PROJECT_GLYPH_COLORS] }, null, 2)}\n`);
+    return 0;
+  }
+  for (const group of groups) process.stdout.write(`${C.bold}${group.label}${C.reset}: ${group.names.join(', ')}\n`);
+  process.stdout.write(`\n${C.dim}colors: ${PROJECT_GLYPH_COLORS.join(', ')}, or #rrggbb${C.reset}\n`);
+  return 0;
+}
+
 /** `--glyph <name>:<color>` → the `icon_glyph` object the API validates.
  *  Returns null on an unknown name or color so the CLI can refuse loudly —
  *  the server would silently degrade an invalid glyph to "no glyph". */
@@ -465,7 +598,8 @@ Options:
   --manifest <path>      Manifest path, e.g. kortix.yaml.
   --icon <emoji>         Set the workspace emoji.
   --no-icon              Remove the emoji.
-  --glyph <name>:<color> Set the workspace glyph, e.g. Rocket:blue.
+  --glyph <name>:<color> Set the workspace glyph, e.g. Rocket:blue. The names:
+                         kortix workspaces glyphs.
                          Colors: ${PROJECT_GLYPH_COLORS.join(', ')}, or #rrggbb.
   --no-glyph             Remove the glyph.
   --workspace <id>       Act on this workspace (default: linked/default).
@@ -563,7 +697,7 @@ async function projectsSet(argv: string[]): Promise<number> {
     if (!glyph) {
       process.stderr.write(
         `${status.err(`Invalid --glyph "${glyphArg}". Use <name>:<color>, e.g. Rocket:blue.`)}\n` +
-          `  ${C.dim}colors: ${PROJECT_GLYPH_COLORS.join(', ')}, or #rrggbb${C.reset}\n`,
+          `  ${C.dim}colors: ${PROJECT_GLYPH_COLORS.join(', ')}, or #rrggbb; names: kortix workspaces glyphs${C.reset}\n`,
       );
       return 2;
     }
@@ -810,26 +944,22 @@ export function saveClonedProjectLink(
   host: string | undefined,
   hostUrl: string,
 ): void {
+  // Always into the clone's git config. A repository an older CLI shipped
+  // still holds a committed `.kortix/link.json`: the clone keeps it untouched
+  // (a fresh clone stays clean), and the next `kortix ship` deletes it.
   const existing = loadLink(repoRoot);
-  if (
-    existing?.project_id !== project.project_id ||
-    existing.account_id !== project.account_id ||
-    existing.host !== host ||
-    existing.host_url !== hostUrl
-  ) {
-    saveLink(
-      {
-        project_id: project.project_id,
-        account_id: project.account_id,
-        host,
-        host_url: hostUrl,
-        linked_at: new Date().toISOString(),
-      },
-      repoRoot,
-    );
-  }
-
-  appendGitExcludeEntries(repoRoot, ['/.kortix/link.json'], 'Kortix local workspace binding');
+  saveLink(
+    {
+      project_id: project.project_id,
+      account_id: project.account_id,
+      host,
+      host_url: hostUrl,
+      linked_at:
+        existing?.project_id === project.project_id ? existing.linked_at : new Date().toISOString(),
+    },
+    repoRoot,
+    { keepLegacyFile: true },
+  );
 }
 
 /** Resolve clone auth without ever placing a credential in the remote URL.
@@ -848,10 +978,16 @@ export function resolveProjectCloneTarget(
   };
 }
 
-async function projectsClone(
+/**
+ * Clone a workspace's repository. `captureGit` (kortix config pull) prints
+ * git's output through the terminal filter instead of handing git the
+ * terminal; the plain command keeps git's live progress.
+ */
+export async function projectsClone(
   arg?: string,
   destination?: string,
   hostArg?: string,
+  opts: { captureGit?: boolean } = {},
 ): Promise<number> {
   const id = resolveProjectId(arg, { hostScoped: !hostArg, hostArg });
   if (!id) {
@@ -887,10 +1023,14 @@ async function projectsClone(
   if (destination) args.push(destination);
 
   const cloned = runGit(undefined, args, {
-    inheritStdio: true,
+    inheritStdio: !opts.captureGit,
     // The token travels in the environment, never in argv (see `authGitEnv`).
     env: target.token ? authGitEnv(target.repoUrl, target.token, target.username) : undefined,
   });
+  if (opts.captureGit) {
+    process.stdout.write(terminalText(cloned.stdout));
+    process.stderr.write(terminalText(cloned.stderr));
+  }
   if (cloned.error) {
     process.stderr.write(`${status.err(`Could not start git: ${cloned.error.message}`)}\n`);
     return 1;
@@ -916,9 +1056,10 @@ async function projectsClone(
     if (target.token) configureProjectGitAuth(repoRoot, target.repoUrl);
   }
 
-  process.stdout.write(`${status.ok(`Cloned ${project.name}`)}\n`);
+  // A workspace name is anyone's words: printed terminal-safe.
+  process.stdout.write(`${status.ok(`Cloned ${terminalText(project.name)}`)}\n`);
   const sessionBranch = checkoutSessionBranch(repoRoot, project.project_id);
-  if (sessionBranch) process.stdout.write(`${status.ok(`On session branch ${sessionBranch}: \`git push\` sends it, \`kortix cr open\` proposes it`)}\n`);
+  if (sessionBranch) process.stdout.write(`${status.ok(`On session branch ${terminalText(sessionBranch)}: \`git push\` sends it, \`kortix cr open\` proposes it`)}\n`);
   return 0;
 }
 
@@ -934,7 +1075,7 @@ function checkoutSessionBranch(repoRoot: string, projectId: string): string | nu
   const remote = runGit(repoRoot, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`]);
   const checkout = runGit(repoRoot, remote.ok ? ['checkout', '-q', branch] : ['checkout', '-q', '-b', branch]);
   if (!checkout.ok) {
-    process.stderr.write(`${status.err(`Could not check out the session branch ${branch}; run \`git checkout -b ${branch}\` before you push.`)}\n`);
+    process.stderr.write(`${status.err(`Could not check out the session branch ${terminalText(branch)}; run \`git checkout -b ${terminalText(branch)}\` before you push.`)}\n`);
     return null;
   }
   runGit(repoRoot, ['config', 'push.default', 'current']);
@@ -951,8 +1092,8 @@ function requireAuth() {
 }
 
 /** The account `projects ls` should be scoped to: the active account, falling
- *  back to the host's stored account id. Undefined lets the server pick its
- *  earliest-joined-account default (pre-feature behavior). */
+ *  back to the host's stored account id. Undefined sends no account_id: the
+ *  server then lists every account of a person (one for a bound key). */
 function scopeAccountId(auth: Auth): string | undefined {
   return activeAccount()?.id ?? auth.account_id ?? undefined;
 }
@@ -979,18 +1120,31 @@ function filterProjects(projects: ProjectSummary[], query?: string): ProjectSumm
 async function projectsCreate(argv: string[]): Promise<number> {
   const rest = [...argv];
   const json = takeFlagBool(rest, ['--json']);
+  const euDataBoundary = takeFlagBool(rest, ['--eu-data-boundary']);
   let hostArg: string | undefined;
   let accountArg: string | undefined;
+  let regionArg: string | undefined;
   try {
     hostArg = takeFlagValue(rest, ['--host']);
     accountArg = takeFlagValue(rest, ['--account']);
+    regionArg = takeFlagValue(rest, ['--region']);
   } catch (err) {
     process.stderr.write(`${status.err(err instanceof Error ? err.message : String(err))}\n`);
     return 2;
   }
   const name = rest[0]?.trim();
   if (rest.length !== 1 || !name || name.startsWith('-') || hostArg === '' || accountArg === '') {
-    process.stderr.write('Usage: kortix workspaces create <name> [--host <name>] [--json]\n');
+    process.stderr.write('Usage: kortix workspaces create <name> [--eu-data-boundary] [--region <eu|us>] [--host <name>] [--json]\n');
+    return 2;
+  }
+  if (regionArg !== undefined && regionArg !== 'eu' && regionArg !== 'us') {
+    process.stderr.write(`${status.err(`--region takes eu or us, not "${regionArg}".`)}\n`);
+    return 2;
+  }
+  if (euDataBoundary && accountArg) {
+    // The switch is per account and the existing account may already hold
+    // sandboxes or Files outside the EU: turn it on in Workspace settings → General instead.
+    process.stderr.write(`${status.err('--eu-data-boundary starts a new workspace; it cannot be used with --account. Turn the switch on in the account\'s Security settings.')}\n`);
     return 2;
   }
   const auth = hostArg ? loadAuthForHost(hostArg) : requireAuth();
@@ -1000,7 +1154,8 @@ async function projectsCreate(argv: string[]): Promise<number> {
   }
   const body: Record<string, unknown> = accountArg
     ? { name, account_id: accountArg }
-    : { name, new_workspace: true };
+    : { name, new_workspace: true, ...(euDataBoundary ? { data_boundary: 'eu' } : {}) };
+  if (regionArg) body.region = regionArg;
   try {
     // Legacy-only route: provision and link-repository have no /v1/workspaces name
     // (WORKSPACE_LEGACY_ONLY_ROUTES); POST /v1/workspaces is the new-workspace create.
@@ -1157,7 +1312,7 @@ async function projectsLsOlder(
   if (all) return projectsLsAll(auth, json, query, true);
 
   // Scope to the active account so this lists exactly that account's projects
-  // (not the server's earliest-joined-account default).
+  // (not every account, which an unscoped read returns).
   // --host: that host's own stored account (never the global active one).
   const accountId = accountArg || (hostArg ? auth.account_id || undefined : scopeAccountId(auth));
   const client = clientFromAuth(auth, { accountId });
@@ -1527,16 +1682,19 @@ async function projectsLink(arg?: string, hostArg?: string): Promise<number> {
     return 1;
   }
 
-  // Refuse to scatter `.kortix/link.json` into random directories. A
-  // project is only "Kortix-linkable" if it already has a `.kortix/`
-  // dir (from `kortix init`) or a `kortix.yaml` at the root.
+  // Only a Kortix config repo is linkable: a `kortix.yaml` at the root.
   if (!isKortixProject()) {
     process.stderr.write(
-      `${status.err(`Not a Kortix config repo — no .kortix/ or kortix.yaml in ${process.cwd()}.`)}\n`,
+      `${status.err(`Not a Kortix config repo — no kortix.yaml in ${process.cwd()}.`)}\n`,
     );
     process.stderr.write(
       `  ${C.dim}Run ${C.reset}${C.cyan}kortix init${C.reset}${C.dim} here first to scaffold one.${C.reset}\n`,
     );
+    return 1;
+  }
+  // The link lives in the checkout's git config: refuse before any request.
+  if (!isGitCheckout()) {
+    process.stderr.write(`${status.err(new NotAGitCheckoutError(process.cwd()).message)}\n`);
     return 1;
   }
 
@@ -1580,15 +1738,21 @@ async function projectsLink(arg?: string, hostArg?: string): Promise<number> {
   // A --host link binds that host: the link record must name it so later
   // commands in this directory reach the project through its credential.
   const hostName = hostArg ?? activeHostName() ?? 'default';
-  saveLink({
-    project_id: target.project_id,
-    account_id: target.account_id,
-    host: hostName,
-    host_url: auth.api_base,
-    linked_at: new Date().toISOString(),
-  });
+  try {
+    saveLink({
+      project_id: target.project_id,
+      account_id: target.account_id,
+      host: hostName,
+      host_url: auth.api_base,
+      linked_at: new Date().toISOString(),
+    });
+  } catch (err) {
+    if (!(err instanceof NotAGitCheckoutError)) throw err;
+    process.stderr.write(`${status.err(err.message)}\n`);
+    return 1;
+  }
   process.stdout.write(
-    `${status.ok(`Linked ${C.bold}${target.name}${C.reset}${C.dim} → .kortix/link.json${C.reset}`)}\n`,
+    `${status.ok(`Linked ${C.bold}${target.name}${C.reset}${C.dim} → ${LINK_LOCATION}${C.reset}`)}\n`,
   );
   process.stdout.write(
     `  ${C.dim}host:       ${C.reset}${hostName} ${C.faded}(${auth.api_base})${C.reset}\n`,
@@ -1678,8 +1842,12 @@ async function projectsRm(args: string[]): Promise<number> {
     return surface(err);
   }
 
-  // Drop the local binding if we just removed the linked workspace.
+  // Drop the local binding if we just removed the linked workspace, and the
+  // default on every host that pointed at it: a deleted workspace answers
+  // every later command with 409 `workspace_deleting`.
   if (loadLink()?.project_id === id) clearLink();
+  const wasDefault = listHosts().filter((h) => h.host.default_project?.project_id === id);
+  for (const h of wasDefault) clearDefaultProject(h.name);
 
   process.stdout.write(
     `${status.ok(`Deleted ${C.bold}${project.name}${C.reset}`)}\n` +
@@ -1689,6 +1857,12 @@ async function projectsRm(args: string[]): Promise<number> {
           ? `  ${C.dim}managed git repo deleted${C.reset}\n`
           : `  ${C.dim}no managed repo to delete (bring-your-own repos are left untouched)${C.reset}\n`),
   );
+  if (wasDefault.length === 0) return 0;
+  // The active host rebinds the way login does: the one workspace left binds
+  // (its account becomes active), several offer the picker or the hint.
+  const activeAuth = wasDefault.some((h) => h.name === activeHostName()) ? loadAuth() : null;
+  process.stdout.write(`  Cleared the default workspace.${activeAuth ? '' : ` ${PICK_DEFAULT_LINE}`}\n`);
+  if (activeAuth) await ensureDefaultProjectBinding(activeAuth);
   return 0;
 }
 
@@ -1696,9 +1870,9 @@ async function projectsRm(args: string[]): Promise<number> {
 
 function surface(err: unknown): number {
   if (isNoWorkspaceError(err)) return noWorkspace();
-  // A denial goes through the shared formatter so the CLI's tail names the
-  // refused identity and the right remedy.
-  if (err instanceof ApiError && err.status === 403) return surfaceApiError(err);
+  // A denial, or a workspace being deleted, goes through the shared formatter:
+  // the tail names the refused identity, or how to switch the default.
+  if (err instanceof ApiError && (err.status === 403 || isWorkspaceDeletingError(err))) return surfaceApiError(err);
   if (err instanceof ApiError) {
     if (err.status === 401) {
       process.stderr.write(`${status.err(tokenRejectedLine(err.message))}\n`);

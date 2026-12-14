@@ -17,6 +17,7 @@ import {
   type TurnPermissionRelayBody,
   type TurnQuestionRelayBody,
   type TurnStreamRelayBody,
+  type TurnTiming,
 } from '@kortix/api-contract/runtime-relay'
 import type { RuntimePermissionRequest, RuntimeQuestionRequest, TurnErrorCode } from '@kortix/api-contract/transcript'
 import { logger } from '@/lib/log/logger'
@@ -67,7 +68,8 @@ export function claimInitialTurn(): Promise<InitialTurnClaim | null> {
     let lastError: unknown = null
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
-        response = await postTurnStream({ kind: 'initial_turn_claim' })
+        // `prompt_body`: this daemon admits `initial_turn.body` (pi/boot.ts).
+        response = await postTurnStream({ kind: 'initial_turn_claim', prompt_body: true })
         if (!response || response.ok || response.status < 500) break
         lastError = new Error(`initial turn claim returned ${response.status}`)
       } catch (error) {
@@ -81,7 +83,7 @@ export function claimInitialTurn(): Promise<InitialTurnClaim | null> {
       throw new Error(`initial turn claim rejected: ${response.status} ${text.slice(0, 200)}`)
     }
     const body = (await response.json()) as {
-      initial_turn?: { prompt?: unknown; context?: unknown; turn_token?: unknown; message_id?: unknown } | null
+      initial_turn?: { prompt?: unknown; context?: unknown; turn_token?: unknown; message_id?: unknown; body?: unknown } | null
     }
     const turn = body.initial_turn
     if (!turn || typeof turn.prompt !== 'string' || typeof turn.turn_token !== 'string' || typeof turn.message_id !== 'string') {
@@ -92,6 +94,7 @@ export function claimInitialTurn(): Promise<InitialTurnClaim | null> {
       ...(typeof turn.context === 'string' && turn.context ? { context: turn.context } : {}),
       turnToken: turn.turn_token,
       messageId: turn.message_id,
+      ...(turn.body && typeof turn.body === 'object' ? { body: turn.body } : {}),
     }
     return claimedInitialTurn
   })().finally(() => {
@@ -204,22 +207,37 @@ export function turnEndAfterBegin(waitMs = 5_000) {
 
 /**
  * The running turn read a steered message at a step boundary (`steer_read`).
- * apps/api closes that message's inbox row as delivered. 3 attempts; a
- * non-ok answer other than 5xx is definitive. Skipped while the session
- * credential is presumed dead (KRTX-446).
+ * apps/api closes that message's inbox row as delivered.
  */
-export async function relaySteerRead(runtimeSessionId: string, messageId: string): Promise<void> {
+export function relaySteerRead(runtimeSessionId: string, messageId: string): Promise<void> {
+  return relaySteer('steer_read', runtimeSessionId, messageId)
+}
+
+/**
+ * A stopped turn dropped a steered message it never read (`steer_dropped`).
+ * apps/api puts that message's inbox row back on the queue for the next turn.
+ */
+export function relaySteerDropped(runtimeSessionId: string, messageId: string): Promise<void> {
+  return relaySteer('steer_dropped', runtimeSessionId, messageId)
+}
+
+/**
+ * 3 attempts; a non-ok answer other than 5xx is definitive (a 503 on
+ * `steer_dropped` is a row whose delivery has not come back yet). Skipped
+ * while the session credential is presumed dead (KRTX-446).
+ */
+async function relaySteer(kind: 'steer_read' | 'steer_dropped', runtimeSessionId: string, messageId: string): Promise<void> {
   if (!sandboxRelayContext() || sessionTokenPresumedDead()) return
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      const response = await postTurnStream({ kind: 'steer_read', runtime_session_id: runtimeSessionId, turn_message_id: messageId })
+      const response = await postTurnStream({ kind, runtime_session_id: runtimeSessionId, turn_message_id: messageId })
       if (!response || response.ok) return
       const text = await response.text().catch(() => '')
       noteControlPlaneResponse(response.status, text)
-      logger.warn('[turn-relay] steer-read relay non-ok', { status: response.status, attempt, body: text.slice(0, 200) })
+      logger.warn('[turn-relay] steer relay non-ok', { kind, status: response.status, attempt, body: text.slice(0, 200) })
       if (response.status < 500) return
     } catch (err) {
-      logger.warn('[turn-relay] steer-read relay fetch failed', { err: (err as Error).message, attempt })
+      logger.warn('[turn-relay] steer relay fetch failed', { kind, err: (err as Error).message, attempt })
     }
     if (attempt < 3) await Bun.sleep(1_000 * attempt)
   }
@@ -242,6 +260,8 @@ export interface TurnEndFrame {
   }
   /** The turn's last assistant text. apps/api posts it into a chat thread the agent did not answer. */
   finalText?: string
+  /** The turn's time to first output on this box (apps/api `projects/speed`). */
+  timing?: TurnTiming
 }
 
 /**
@@ -277,6 +297,7 @@ function turnEndBody(frame: TurnEndFrame): TurnStreamFrame {
     runtime_session_id: frame.runtimeSessionId,
     turn_message_id: frame.messageId ?? undefined,
     ...(frame.finalText ? { text: frame.finalText.slice(0, FINAL_TEXT_MAX) } : {}),
+    ...(frame.timing ? { timing: frame.timing } : {}),
     ...(error
       ? {
           error_name: error.name,

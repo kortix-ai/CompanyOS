@@ -40,14 +40,13 @@ describe('registry', () => {
   test('resolves known providers', () => {
     expect(getBackend('github')).toBe(githubBackend);
     expect(hasBackend('github')).toBe(true);
-    expect(hasBackend('bitbucket')).toBe(false);
+    expect(hasBackend('bitbucket')).toBe(true);
+    expect(hasBackend('gitlab')).toBe(true);
     expect(hasBackend('forgejo')).toBe(false);
   });
 
   test('unknown providers fall back to the github backend (generic basic-auth transport)', () => {
-    expect(getBackend('gitlab')).toBe(githubBackend);
     expect(getBackend('generic')).toBe(githubBackend);
-    expect(getBackend('bitbucket')).toBe(githubBackend);
   });
 
   test('default managed backend is github (and honours MANAGED_GIT_PROVIDER)', () => {
@@ -94,6 +93,14 @@ describe('basicAuthHeader', () => {
       token: 'code-storage-jwt',
     });
   });
+
+  test('rejects a basic header with no colon, an empty username or an empty token', () => {
+    for (const raw of ['no-colon', ':token-only', 'user:']) {
+      expect(parseBasicAuthHeader(`Basic ${Buffer.from(raw).toString('base64')}`)).toBeNull();
+    }
+    expect(parseBasicAuthHeader('Bearer abc')).toBeNull();
+    expect(parseBasicAuthHeader(null)).toBeNull();
+  });
 });
 
 describe('buildUpstream', () => {
@@ -117,4 +124,13 @@ describe('buildUpstream', () => {
     expect(up.url).toBe('https://example.com/org/repo.git');
     expect(up.headers.Authorization).toBe(`Basic ${Buffer.from('x-access-token:tok').toString('base64')}`);
   });
+});
+
+
+test('external hosts use their required OAuth Git HTTP usernames', () => {
+  for (const [provider, username] of [['gitlab', 'oauth2'], ['bitbucket', 'x-token-auth']]) {
+    const upstream = getBackend(provider).buildUpstream(ref({ provider, managed: false }), 'secret', 'write');
+    expect(parseBasicAuthHeader(upstream.headers.Authorization)).toEqual({ username, token: 'secret' });
+    expect(getBackend(provider).id).toBe(provider);
+  }
 });

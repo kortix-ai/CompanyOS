@@ -13,6 +13,7 @@ import {
   imageWakingRefetchInterval,
   missingFileReadError,
   missingFileSuppressed,
+  missingFileReadEpoch,
   noteMissingFileRead,
   sandboxWakingRefetchInterval,
 } from '../../../internal/files/file-read-retry';
@@ -89,10 +90,13 @@ export function useBinaryBlob(
       // A miss this fresh answers its refetches without a re-read; see the
       // gate in internal/files/file-read-retry.
       if (missingFileSuppressed(serverUrl, filePath)) throw missingFileReadError();
+      const startedAt = missingFileReadEpoch();
       const blob = await readRuntimeFileWithRetry(
         filePath!,
-        async () => {
-          const blob = await readFileAsBlob(filePath!);
+        // The signal ends a superseded read: each `file.edited` refetch cancels
+        // the last one, which otherwise downloaded on and kept a read slot.
+        async (readSignal) => {
+          const blob = await readFileAsBlob(filePath!, undefined, readSignal);
           if (blob.size === 0) {
             throw new Error(
               'File is empty (0 bytes). It may still be generating — try again in a moment.',
@@ -103,7 +107,7 @@ export function useBinaryBlob(
         undefined,
         signal,
       ).catch((error) => {
-        noteMissingFileRead(serverUrl, filePath!, error);
+        noteMissingFileRead(serverUrl, filePath!, error, startedAt);
         throw error;
       });
       clearMissingFileRead(serverUrl, filePath!);

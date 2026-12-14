@@ -15,8 +15,6 @@ import {
   SessionPromptListSchema as ContractSessionPromptListSchema,
   SessionPromptSchema as ContractSessionPromptSchema,
   SessionSnapshotSchema as ContractSessionSnapshotSchema,
-  SessionTranscriptSchema as ContractSessionTranscriptSchema,
-  SessionTranscriptSyncEnvelopeSchema as ContractSessionTranscriptSyncEnvelopeSchema,
   SessionTurnStatusSchema as ContractSessionTurnStatusSchema,
   TriggerListSchema as ContractTriggerListSchema,
   TriggerRunListSchema as ContractTriggerRunListSchema,
@@ -40,6 +38,20 @@ export const sessionsApp = makeOpenApiApp<AppEnv>();
 // loosely with a permissive fallback. ───
 
 export const ProjectSchema = ContractProjectSchema.openapi('Project');
+
+/**
+ * `data_boundary` on a new workspace: `POST /v1/workspaces`, and
+ * `POST /v1/projects/provision` (or `/provision-stream`) with `new_workspace`.
+ */
+export const DATA_BOUNDARY_FIELD = z.enum(['eu']).nullable().optional().openapi({
+  description:
+    "'eu' starts the workspace inside the EU data boundary: the switch is on before its Files or first sandbox exist, so they are created in the EU. Absent or null: off. Any other value answers 400 invalid_data_boundary. Audited as account.data_boundary.enable.",
+});
+
+export const WORKSPACE_REGION_FIELD = z.enum(['eu', 'us']).nullable().optional().openapi({
+  description:
+    "Where the workspace's Files and sessions run: 'eu' (Europe) or 'us' (United States). Absent or null: the deployment default. A region this deployment does not offer answers 400 invalid_region (`GET /v1/platform/regions` lists them). 'us' with the EU data boundary answers 403 data_boundary. Changes later only until the workspace has Files or sessions (`PATCH /v1/projects/:id/region`).",
+});
 
 export const SessionSchema = ContractProjectSessionSchema.openapi('Session');
 
@@ -82,15 +94,10 @@ export const TriggerFireResultSchema = z
     deduped: z.boolean(),
     /** The run this fire wrote to the trigger's history (KRTX-1743). */
     run_id: z.string().nullable().optional(),
+    /** The workspace event the fire is (`webhook.received`, `trigger.fired_manually`). */
+    event_id: z.string().nullable().optional(),
   })
   .openapi('TriggerFireResult');
-
-export const SessionTranscriptReadSchema = z
-  .union([
-    ContractSessionTranscriptSchema.openapi('SessionTranscript'),
-    ContractSessionTranscriptSyncEnvelopeSchema.openapi('SessionTranscriptSyncEnvelope'),
-  ])
-  .openapi('SessionTranscriptRead');
 
 export const SessionTurnStatusSchema = ContractSessionTurnStatusSchema.openapi('SessionTurnStatus');
 
@@ -117,13 +124,13 @@ export const AnyObject = z.record(z.string(), z.any());
 
 // ─── PATCH /:projectId/sandbox-provider response (FIX-L) ─────────────────────
 // The endpoint returns EITHER the updated project (safe/immediate switch) OR a
-// preparation object (the Daytona→Platinum prepare branch), both under HTTP 200.
+// preparation object (the prepare branch for a switch to another provider), both under HTTP 200.
 // An explicit `kind` discriminant makes the union unambiguous; the OpenAPI schema
 // is a `oneOf` keyed on it (was a permissive AnyObject that hid the prepare shape).
 
 /** The prepare-branch body: the durable transition the UI polls. Mirrors
  *  `PreparationView` (provider-transition-service.ts) — carries `kind`. */
-export const PreparationViewSchema = z
+const PreparationViewSchema = z
   .object({
     kind: z.literal('preparation'),
     transition_id: z.string().nullable(),
@@ -148,7 +155,7 @@ export const PreparationViewSchema = z
   .openapi('PreparationView');
 
 /** The immediate-branch body: the updated project, tagged with `kind:'project'`. */
-export const SandboxProviderProjectResultSchema = ContractProjectSchema.extend({
+const SandboxProviderProjectResultSchema = ContractProjectSchema.extend({
   kind: z.literal('project'),
 }).openapi('SandboxProviderProjectResult');
 
@@ -161,7 +168,7 @@ export const SandboxProviderPatchResultSchema = z
 // PUBLIC projection — status / providers / generation / timestamps / user-safe
 // error class only. Never leaks lease_epoch, lease holder, internal error strings,
 // image names, or template ids (see toPublicTransitionView).
-export const SandboxProviderTransitionViewSchema = z
+const SandboxProviderTransitionViewSchema = z
   .object({
     transition_id: z.string().nullable(),
     project_id: z.string(),

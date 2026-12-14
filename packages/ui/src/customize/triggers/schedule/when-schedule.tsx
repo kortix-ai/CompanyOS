@@ -11,6 +11,8 @@ import { TimezoneField } from './schedule-fields';
 import type { ComposerDraft } from './trigger-composer-logic';
 
 const EVERY_ERROR_ID = 'trigger-every-error';
+/** Duration syntax the `every` field parses, not copy. */
+const EVERY_EXAMPLE = '1h';
 
 /**
  * When: a repeating schedule, or one run at a set time. A trigger saved with a
@@ -37,16 +39,15 @@ export function WhenSchedule({
           <div className="flex items-center gap-2">
             <Input
               id="trigger-every"
-              size="xs"
               value={draft.every}
               onChange={(e) => patch({ every: e.target.value })}
-              placeholder="1h"
+              placeholder={EVERY_EXAMPLE}
               maxLength={16}
               className="w-32 font-mono text-sm"
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? EVERY_ERROR_ID : undefined}
             />
-            <Button variant="ghost" size="sm" onClick={() => patch({ every: null })}>
+            <Button variant="ghost" onClick={() => patch({ every: null })}>
               {t('useCalendar')}
             </Button>
           </div>

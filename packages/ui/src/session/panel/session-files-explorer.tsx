@@ -194,7 +194,6 @@ function SessionFilesExplorerInner({
             <PanelTabs changedCount={changedCount} />
             {changedCount > 0 && (
               <Button
-                size="xs"
                 className="ml-auto shrink-0 gap-1.5 active:scale-[0.96]"
                 onClick={openChangeRequest}
                 disabled={asking}
@@ -216,7 +215,7 @@ function SessionFilesExplorerInner({
                   </Badge>
                   <ArrowRightIcon
                     aria-hidden
-                    className="text-muted-foreground/40 size-3 shrink-0"
+                    className="text-muted-foreground size-3 shrink-0"
                   />
                   {/* The arrow is decorative, so the relationship is stated once
                   for anyone who cannot see it. */}

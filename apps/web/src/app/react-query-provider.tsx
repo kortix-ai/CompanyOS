@@ -8,7 +8,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { useState } from 'react';
 
-import { isRuntimeNotReadyResponse } from '@kortix/sdk';
+import { queryRetryDelay, shouldRetryMutation, shouldRetryQuery } from '@/lib/query-retry';
+
+import { isHeldWrite, isRuntimeNotReadyResponse } from '@kortix/sdk';
 import { isBillingError } from '@kortix/sdk/react';
 import { useTranslations } from '@/i18n/use-translations';
 
@@ -38,11 +40,10 @@ export function ReactQueryProvider({ children }: { children: React.ReactNode }) 
           // Enable request deduplication - React Query will batch simultaneous requests
           structuralSharing: true,
           // Deduplicate requests within 1000ms window (default)
-          retry: (failureCount, error: any) => {
-            if (error?.status >= 400 && error?.status < 500) return false;
-            if (error?.status === 404) return false;
-            return failureCount < 3;
-          },
+          // A 4xx is final, except a 429: it waits out the rate limit and
+          // tries again (`lib/query-retry.ts`).
+          retry: shouldRetryQuery,
+          retryDelay: queryRetryDelay,
           // `invalidateQueries` defaults to `refetchType: 'active'`: it marks
           // an entry invalidated WITHOUT refetching it when nothing currently
           // observes it — the exact shape of a route the user just navigated
@@ -67,11 +68,11 @@ export function ReactQueryProvider({ children }: { children: React.ReactNode }) 
           refetchOnReconnect: false,
         },
         mutations: {
-          retry: (failureCount, error: any) => {
-            if (error?.status >= 400 && error?.status < 500) return false;
-            return failureCount < 1;
-          },
+          // A 4xx refusal and a write held as a suggestion (202) are final (`lib/query-retry.ts`).
+          retry: shouldRetryMutation,
           onError: (error: any) => {
+            // A held write (202): the caller says "Sent as a suggestion"; it is no failed action.
+            if (isHeldWrite(error)) return;
             // Billing errors are handled by the error handler (opens pricing modal)
             // Don't show generic toast for them
             if (isBillingError(error)) {

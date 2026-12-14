@@ -20,6 +20,7 @@ import {
   claimInitialTurn,
   pinRuntimeSession,
   readSteer,
+  dropSteer,
   relayContent,
   settleTurnEnd,
 } from './turn-stream-handlers';
@@ -40,6 +41,9 @@ export function registerTurnStreamRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/turn-stream',
+      operationId: 'turn_stream.relay',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+      'x-kortix-exposure': 'internal',
       tags: ['projects'],
       summary: 'Run a turn and stream the reply',
       ...auth,
@@ -52,12 +56,11 @@ export function registerTurnStreamRoutes(): void {
       responses: {
         200: {
           description: 'Relay result',
-          content: { 'application/json': { schema: z.any() } },
         },
         ...errors(400, 403, 404, 503),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       let body: TurnStreamBody;
       try {
@@ -168,6 +171,7 @@ export function registerTurnStreamRoutes(): void {
           origin: projectSessions.origin,
           metadata: projectSessions.metadata,
           runtimeSessionId: projectSessions.runtimeSessionId,
+          agentName: projectSessions.agentName,
         })
         .from(projectSessions)
         .where(
@@ -208,6 +212,13 @@ export function registerTurnStreamRoutes(): void {
             authenticatedSandboxMetadata,
             turnStreamMetadata,
             turnStreamSession.runtimeSessionId ?? null,
+            {
+              sessionId,
+              projectId,
+              accountId: turnStreamSession.accountId,
+              agentName: turnStreamSession.agentName ?? null,
+              promptBody: body.prompt_body === true,
+            },
           );
         case 'turn_abandoned':
           return abandonTurn(c, body, authenticatedSandboxId);
@@ -217,6 +228,8 @@ export function registerTurnStreamRoutes(): void {
           return beginTurn(c, body, authenticatedSandboxId);
         case 'steer_read':
           return readSteer(c, body, sessionId, authenticatedSandboxId);
+        case 'steer_dropped':
+          return dropSteer(c, body, sessionId, authenticatedSandboxId);
         case 'end':
         case 'turn_end': {
           // Every daemon-reported kind walls on the session-bound credential (KRTX-1607 did

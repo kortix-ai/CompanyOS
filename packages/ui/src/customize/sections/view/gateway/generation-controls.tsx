@@ -29,7 +29,7 @@ import {
   SelectValue,
 } from '../../../../primitives/select';
 import { Slider } from '../../../../primitives/slider';
-import { generationControlCapabilities } from '@kortix/llm-catalog';
+import { generationControlCapabilities } from '@kortix/llm-catalog/lite';
 import type { GatewayCatalogModel, GatewayModelGenerationConfig } from '@kortix/sdk';
 
 const EMPTY_CONFIG: GatewayModelGenerationConfig = {};
@@ -108,7 +108,6 @@ export function GenerationControlsPanel({
           >
             <SelectTrigger
               className="w-36"
-              size="sm"
               aria-label={tI18nComplete.raw('text3236aeec43e5')}
             >
               <SelectValue />
@@ -133,7 +132,7 @@ export function GenerationControlsPanel({
               {config.temperature !== undefined ? (
                 <span className="tabular-nums"> — {config.temperature.toFixed(2)}</span>
               ) : (
-                <span className="text-muted-foreground/70">
+                <span className="text-muted-foreground">
                   {' '}
                   {tI18nComplete.raw('text5a5735e88fae')}
                 </span>
@@ -171,7 +170,7 @@ export function GenerationControlsPanel({
               {config.topP !== undefined ? (
                 <span className="tabular-nums"> — {config.topP.toFixed(2)}</span>
               ) : (
-                <span className="text-muted-foreground/70">
+                <span className="text-muted-foreground">
                   {' '}
                   {tI18nComplete.raw('text5a5735e88fae')}
                 </span>
@@ -205,7 +204,7 @@ export function GenerationControlsPanel({
         <div className="flex items-center justify-between gap-3">
           <Label className="text-muted-foreground text-xs font-normal">
             {tI18nComplete.raw('text397dda0799ba')}
-            <span className="text-muted-foreground/70 tabular-nums">
+            <span className="text-muted-foreground tabular-nums">
               {' '}
               {tI18nComplete.raw('text6f3f7befce1e')}{' '}
               {caps.maxOutputTokens.ceiling.toLocaleString()}
@@ -218,7 +217,7 @@ export function GenerationControlsPanel({
             value={config.maxOutputTokens ?? ''}
             placeholder={tI18nComplete.raw('text37a8eec1ce19')}
             variant="popover"
-            className="h-8 w-28 text-xs"
+            className="w-28"
             disabled={disabled}
             onChange={(e) => {
               const ceiling = caps.maxOutputTokens?.ceiling;

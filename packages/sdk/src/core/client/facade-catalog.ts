@@ -52,16 +52,19 @@ export function bindCatalog() {
   const gitBackend = {
     get: P.getManagedGitBackend,
     repositories: P.listManagedGitRepositories,
+    providers: P.listGitHostingProviders,
+    connectProvider: P.connectGitHostingProvider,
+    providerRepositories: P.listGitHostingRepositories,
+    createProviderRepository: P.createGitHostingRepository,
+    migrate: P.migrateWorkspaceGit,
   };
 
   /** Public share links for a sandbox port (`/v1/p/share`) — sandbox-scoped, not project-scoped. */
   const connectStatus = P.getConnectStatus;
 
   /**
-   * Public marketplace catalog browse (`/v1/marketplace/*`) — top-level and
-   * distinct from `project(id).marketplace`, which is install-scoped (commits
-   * an item onto a specific project's branch). This is read-only browsing +
-   * the authed "add a marketplace source" surface.
+   * @deprecated The marketplace was removed (2026-11-20); every call rejects
+   * with `410 ENDPOINT_RETIRED`. Removed in the next major.
    */
   const marketplace = {
     items: (options?: Parameters<typeof P.listMarketplaceCatalogItems>[0]) =>

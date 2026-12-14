@@ -37,7 +37,7 @@ agents to wire through `--primary` and `--agents`.
 
 Run `kortix init --help` for the full flag list, or `kortix --help`
 for the full command list (workspace, auth, work, and resource subcommands —
-sessions, triggers, connectors, secrets, sandboxes, marketplace, and more).
+sessions, triggers, connectors, secrets, sandboxes, and more).
 
 ## Log out of a custom host
 
@@ -173,9 +173,10 @@ pnpm install
 ./bin/kortix hosts use cloud
 ```
 
-`self-host start` creates the config when needed and only asks for external
-connections: GitHub and Pipedream. Run `self-host configure` later
-to change those credentials.
+`self-host start` creates the config when needed and asks only for external
+connections: the Platinum API key for sandboxes and, optionally, a Composio API
+key. Configure GitHub in the dashboard (Settings → Git). Run
+`self-host configure` later to change those credentials.
 
 The generated Docker distribution embeds a pinned copy of the official full
 Supabase stack: PostgreSQL 17, Auth, REST, Realtime, Storage, imgproxy, Meta,

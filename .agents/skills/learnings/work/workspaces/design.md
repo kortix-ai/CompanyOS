@@ -380,7 +380,8 @@ code on `workspaces` at the Auth stage.
 | Session token (`KORTIX_TOKEN`, `session_id` set) | `account_tokens` | W and the session | W, own-session sinks | the launcher (inherited) or `grant ∩ ceiling` (governed), minus HUMAN_ONLY |
 | Service account key (`kortix_sa_`) | `service_accounts` | its account | its account's workspace (`resolvePrincipal`) | its assigned roles |
 | OAuth token, bound (`kortix_oat_`, `bound_workspace_id = W`) | `oauth_access_tokens` | W, chosen on consent | W only (fence, as a workspace key) | the approving person |
-| OAuth token, unbound (`bound_workspace_id IS NULL`, every token before 2026-11-06) | `oauth_access_tokens` | the person | every workspace of the person | the approving person |
+| OAuth token, unbound (`bound_workspace_id IS NULL`: the consent chose All my workspaces, or every token before 2026-11-06) | `oauth_access_tokens` | the person | every workspace of the person; may create a workspace (2026-11-23) | the approving person |
+| App viewer token (`kortix_oat_`, client with `app_id`) | `oauth_access_tokens` | the person, unbound | every workspace of the person, `viewer_token_scope: api` only; never creates a workspace | the App acting for its viewer |
 | Gateway key (`kortix_gw_`) | `gateway_api_keys` | W | the LLM gateway inference routes of W | W |
 | SCIM token (`kortix_scim_`) | `scim_tokens` | the account | `/scim/v2/accounts/<id>` | the directory |
 
@@ -433,7 +434,11 @@ the Kortix browser extension, whose surfaces are person routes). `POST /authoriz
 and writes `bound_workspace_id` on the code; the code exchange and every refresh copy it onto the
 access and refresh tokens (migrations `…153450000`, `…153460000`). `applyOAuthAccessTokenPrincipal`
 runs the fence for a bound token and sets `tokenProjectId`; the preview proxy and Chrome socket
-refuse it outside W. A consent without `workspace_id` stays unbound (older web, rollout).
+refuse it outside W. A consent without `workspace_id` stays unbound: the consent screen's All my
+workspaces choice (the picker's default when the app asks for `kortix`, 2026-11-23) and older web. A bound token's
+fence refusal appends `OAUTH_BOUND_REMEDY` (`middleware/auth-oauth.ts`): reconnect and choose All my
+workspaces. `newWorkspaceCallerDenial` counts an unbound consent token as a person (it creates
+workspaces and lists across accounts); an App viewer token (`oauthAppId` set) never.
 
 **Decision order for one request.**
 
@@ -721,7 +726,7 @@ timeout (the `20261011111553399_session_log_tables.sql` convention). No shared e
 | M2, M3 | exist | unchanged | — |
 | M4 | new `.sql` | `DROP VIEW IF EXISTS kortix.workspaces`; `CREATE TABLE IF NOT EXISTS kortix.workspaces` (C1) + indexes + RLS + grants; `kortix.person_deletion_requests (user_id PK, requested_at, scheduled_for, status, completed_at)` + RLS; the five C1 functions | new objects only |
 | M5a–c | new `.sql` ×3 | AFTER INSERT/UPDATE/DELETE row triggers calling `workspaces_reconcile_account`: on `projects` (the columns the table mirrors), on `accounts`, on `account_deletion_requests`; plus the `split_pending` trigger on `projects` (finding 27) | one table per file, 3 s |
-| M6 | new `.concurrent.ts` (`// batched-dml:`) | `workspaces_reconcile_account` for every account, 500 per batch by `account_id` (~49k accounts) | row locks |
+| M6 | new `.concurrent.ts` (`// batched-dml:`) | `workspaces_reconcile_account` for every account, 500 per batch by `account_id` | row locks |
 | M7a–n | new `.sql` | `ADD COLUMN workspace_id uuid` (nullable, no default: catalog-only) + `BEFORE INSERT OR UPDATE OF account_id` trigger `NEW.workspace_id := kortix.workspace_id_of_account(NEW.account_id)` on the 44 expand tables (§6.2). One file per hot table (`credit_ledger`, `credit_accounts`, `credit_usage`, `credit_purchases`, `sandbox_compute_sessions`, `account_session_activity`, `billing_customers`, `account_memberships`, `oauth_access_tokens`); the rest ≤ 8 per file | one hot table per file, 3 s |
 | M8 | **not a migration** (moved 2026-11-06, see "M8 is a background job" below): the leader job `workspace-id-fill` (`apps/api/src/workspaces/id-fill.ts`) | Fill `workspace_id` where NULL: keyset on the primary key (`ctid` ranges for composite keys), 5,000 rows per batch, smallest table first, 250 ms between batches. Skips `split_pending` accounts (NULL until the split). | row locks, one batch at a time |
 | M9 | new `.sql` (billing, wave 2) | `credit_accounts.comp_plan_until timestamptz` | `credit_accounts`, 3 s |
@@ -767,9 +772,9 @@ Decisions taken while building, each within C1:
   It is classified `excluded` in `workspace-key-classes.ts` with a note:
   classify it before R2a (it is workspace-owned like `oauth_access_tokens`).
 
-**Measured on the 1/20 prod-shape seed** (2,453 accounts, 472 projects, 20
-legacy accounts with 69 active projects, plus 430,000 synthetic `credit_ledger`
-rows = 8.6M / 20, 275 MB), run on a database at the `origin/dev` migration
+**Measured on a scaled-down prod-shape seed** (thousands of accounts, hundreds
+of projects, legacy accounts with several active projects each, plus hundreds of
+thousands of synthetic `credit_ledger` rows, 275 MB), run on a database at the `origin/dev` migration
 level, local PostgreSQL 17.6:
 
 | Migration | 1/20 | Prod estimate (×20) |
@@ -983,7 +988,20 @@ the gate at runtime: one that skips itself is recorded as applied and never runs
 | R2a-0 | The reconcile keeps rows in place (`20261111135934314_workspaces_reconcile_in_place.sql`). The R1 body deleted and re-inserted a row on every change (a rename, an open, a settings write, an archive) and deleted a moved project's row when the source was reconciled first; with step 4's foreign keys that cascades into, or is refused by, every referencing row. Proof: `reconcile-in-place.integration.test.ts` (a canary table references each row `ON DELETE CASCADE`). | any time |
 | R2a-1 | 8a: the account-of-project lookups through one store function | any time |
 | R2a-2 | 7: the engine reads `scope_type = 'workspace'` and the `workspace.*` names | any time |
-| R2a-3 | 1 (unique index), 2–3 (the store writes `workspaces` first, the mirror trigger), 4–5 (twin foreign keys, validate), 6 (fill), 8 (flip) | on branch `workspaces-r2a`; merged into `dev` once prod has 0 `split_pending` rows (step 1 fails to build before) |
+| R2a-3a | 4, project side: the 78 twins into `workspaces(workspace_id)` (`NOT VALID`, `NO ACTION`, deferred), and the reconcile of an account with no row (`20261114163000000`, `20261114171401000` for an account whose id is the first uuid, `20261114163001000`–`…163024000`; re-dated after dev's newest on 2026-11-14, when dev had added 3 more keys into `projects`). Proof: `workspaces-twin-foreign-keys.integration.test.ts` | any time: no file references `workspaces(legacy_account_id)` |
+| R2a-3b | 1 (unique index), 4 account side (the 52 twins into `workspaces(legacy_account_id)`), the fixture rewrite (below), 2–3 (the store writes `workspaces` first, the mirror trigger), 6 (fill), 8 (flip) | on branch `workspaces-r2a`; merged into `dev` once dev, staging and prod have 0 `split_pending` rows (step 1 refuses to build before, on purpose) |
+
+**Step 1 retires multi-project accounts in the database (found 2026-11-11).** With a full unique
+index on `legacy_account_id`, the R1 reconcile cannot write a second live row for one account, so
+an INSERT of a second active project fails. That is the intent, and it has three costs that land
+with R2a-3b: (a) the test fixtures that put several projects in one account through
+`split_pending` move to one account per project: `seedProject` in
+`apps/api/src/__tests__/helpers/integration-fixtures.ts` (123 importing files), the ke2e
+`tests/src/fixtures/database-project.ts` (the run's owner account holds every fixture project),
+and about 48 test files that seed `split_pending` themselves; (b) the split suites and the
+`split_pending` branches of the engine become dead code: R2a-3b deletes the suites that need a
+two-project account, R2b deletes the code; (c) `workspace-split.ts reverse` cannot run after
+step 1 (it puts two projects back into one account).
 
 Step 9 (the Drizzle property codemod) leaves R2a: §5 "API-internal names follow the column"
 (decided 2026-11-06) renames the internal names in the R3 image, with the columns.
@@ -1005,10 +1023,22 @@ Step 9 (the Drizzle property codemod) leaves R2a: §5 "API-internal names follow
 4. Twin foreign keys, `NOT VALID`: each FK into `projects(project_id)` (72 tables in
    `kortix.ts`) gets a twin into `workspaces(workspace_id)`; each FK into
    `accounts(account_id)` (50 tables) gets a twin into `workspaces(legacy_account_id)`.
-   Same `ON DELETE` action. Tombstones cascade through
-   `former_account_id → workspaces(legacy_account_id) ON DELETE CASCADE`.
-5. `VALIDATE CONSTRAINT` for each twin, one migration per large table (SHARE UPDATE
-   EXCLUSIVE, does not block writes; partitions one by one).
+   **Amended 2026-11-11: every twin is `NO ACTION DEFERRABLE INITIALLY DEFERRED` in R2a; the old
+   key keeps the `ON DELETE` action.** While the R1 reconcile derives the table, a row that holds
+   an account's `legacy_account_id` is deleted or cleared inside a normal write: the project-less
+   row the first project replaces (reconcile step 1b), and the source row a transfer tombstones
+   (step 1a, `legacy_account_id := NULL` until the dormant row is upserted). A `CASCADE` twin into
+   `legacy_account_id` would delete every account-keyed row of the workspace there; a non-deferred
+   one would refuse the transfer. A deferred `NO ACTION` twin checks at commit, when the
+   replacement row exists. The tombstone key (`former_account_id → workspaces(legacy_account_id)`)
+   moves to R2b step 10b for the same reason. 74 keys into `projects` (78 on 2026-11-14), 52 into `accounts` once
+   `projects.account_id` (the old store's own key) is left out (catalog, 2026-11-11).
+5. **Moved to R2b step 10b (2026-11-11).** A `VALIDATE` in R2a is wasted: R2b re-creates every
+   twin with its final action (an FK's action cannot be altered in place) and validates it then.
+   Prod read-only 2026-11-11: 0 project rows without their workspaces row, so the project-side
+   twins validate as they are; the account side needs the one missing row (R2a-3a repairs it).
+   `gateway_request_logs` (55 GB) and `session_lifecycle_commands` (26 GB) each get their own
+   `VALIDATE` file, last in the deploy.
 6. Fill the account-wide NULL `project_id` rows of the workspace-owned tables classified
    `workspace_owned_nullable` in `workspace-key-classes.ts` (for example
    `account_secret_resources` with `project_id IS NULL`, `account_model_preferences`
@@ -1048,6 +1078,10 @@ Step 9 (the Drizzle property codemod) leaves R2a: §5 "API-internal names follow
 
 **R2b (deploy 2, after the last R2a task is up and no R1 task runs; migrations run first):**
 
+10b. Re-create each twin with the old key's `ON DELETE` action (`ADD … NOT VALID`, then
+     `VALIDATE` per large table) and add the tombstone key `former_account_id →
+     workspaces(legacy_account_id) ON DELETE CASCADE`: the store no longer deletes a live row
+     inside a write. Drop the R2a twins in the same file as their replacement.
 10. Drop the R1 reconcile triggers on `projects`, `accounts`, `account_deletion_requests`
     and the R1 dual-write `BEFORE` triggers' account→workspace direction: the expand
     tables' trigger becomes `NEW.account_id := (SELECT legacy_account_id FROM workspaces
@@ -1056,6 +1090,11 @@ Step 9 (the Drizzle property codemod) leaves R2a: §5 "API-internal names follow
 11. Rewrite `role_assignments` to `scope_type = 'workspace'`, `scope_id = workspace_id`, and
     `permissions`/`role_permissions` strings to the `workspace.*` names (small tables,
     batched `.concurrent.ts`). R2a pods read both.
+    **Amended 2026-11-11:** the rewrite needs the checks R2a-2 widens
+    (`role_assignments_scope_type_check`, `…_scope_shape_check`) and must first drop
+    `role_assignments_scope_id_projects_project_id_fk`: an account role on a project-less
+    workspace gets `scope_id = workspace_id = account_id`, which is no project id. The twin
+    `role_assignments_scope_id_workspaces_fk` holds the reference.
 11a. Drop `kortix.workspaces_expected`, `kortix.workspaces_reconcile_account` and
      the M5 trigger functions with their triggers (step 10 removes the callers);
      `kortix.workspace_id_of_account` stays as the lookup the expand tables'
@@ -1138,13 +1177,13 @@ service signatures become `workspaceId` in the same R3 image that renames the co
 
 | Measure | Count |
 |---|---|
-| Legacy accounts (2+ active projects) | 401, holding 1,034 active projects; 633 would move |
-| … with ≤ 1 member | 390 of 401 |
-| … actually paying (paid tier or purchased credits) | 91; 276 of their projects move |
-| … with a stale `stripe_subscription_id` on Free | 149 |
-| One-project accounts | 8,069 |
-| Accounts with no active project | 40,639; 224 on a paid tier; 27,706 with a credit balance |
-| Archived projects | 383, in 194 accounts |
+| Legacy accounts (2+ active projects) | a few hundred; most of their projects would move |
+| … with ≤ 1 member | almost all |
+| … actually paying (paid tier or purchased credits) | a minority; their projects move too |
+| … with a stale `stripe_subscription_id` on Free | some |
+| One-project accounts | thousands |
+| Accounts with no active project | most accounts; some on a paid tier, many with a credit balance |
+| Archived projects | a few hundred |
 | Relations carrying both keys | 84 (512 GB; `audit_events` ~400 GB) |
 | Relations carrying only `account_id` | 77 (5.5 GB; `credit_ledger` 4.5 GB) |
 | Relations carrying only `project_id` | 48 (1 GB) |

@@ -1,7 +1,7 @@
 /**
  * Account session oversight: the account-level policy that lets account OWNERS
- * and ADMINS open every session in the account, members' private ones
- * included. Stored as `accounts.admins_see_all_sessions`, off by default, and
+ * and ADMINS open every session and channel in the account, members' private
+ * ones included, and every person's own Drive folder (`driveSubjectFor`). Stored as `accounts.admins_see_all_sessions`, off by default, and
  * changed only by an owner (`PATCH /accounts/:id/iam/session-oversight`).
  *
  * This module answers "does THIS USER hold oversight in THIS ACCOUNT". It does
@@ -19,6 +19,7 @@ import { db } from '../shared/db';
 import { isImpersonatingAccount } from '../shared/impersonation';
 import { ttlMemo } from '../shared/ttl-memo';
 import { accountsView } from '../workspaces/rows';
+import { accountScoped } from './workspace-scope';
 
 /** The account roles oversight reaches. Same set as `isImplicitManager`. */
 export const OVERSIGHT_ACCOUNT_ROLES = ['owner', 'admin'] as const;
@@ -58,7 +59,7 @@ async function callerIsAccountAdmin(userId: string, accountId: string): Promise<
     .where(
       and(
         eq(roleAssignments.accountId, accountId),
-        eq(roleAssignments.scopeType, 'account'),
+        accountScoped(),
         isNull(roleAssignments.objectType),
         isNull(iamRoles.accountId),
         inArray(iamRoles.key, [...OVERSIGHT_ACCOUNT_ROLES]),

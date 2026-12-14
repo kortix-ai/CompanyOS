@@ -89,7 +89,7 @@ pass a minute while a backlog lasts. Heartbeat stale limit: 8 h.
   `moveSandboxKeys` in `project-transfer.ts`). The git proxy accepts such a key
   only when the box's `session_sandboxes` row has the key's account, and
   previews and the gateway take the account from the key. Prod, 2026-11-10:
-  ~3,200 such keys sat on the projects to move, 382 used in the last 7 days;
+  thousands of such keys sat on the projects to move, hundreds used in the last 7 days;
   no key has been minted since 2026-08-24.
 - Stays with the keeper: wallet, Stripe, contracts, OAuth clients and tokens,
   user API keys, account tokens with no project, Capture, tunnels, ledgers, audit.
@@ -154,6 +154,9 @@ that failed.
 - The only hold left is `account_has_identity_provider` (an SSO provider or a
   live SCIM token): the split-off would not carry the IdP. Confirming a keeper
   does not release it.
+  No operator command releases it. On dev (2026-11-16) the held projects were
+  archived (unused) or moved while the account's IdP rows pointed elsewhere
+  (README, "Status (2026-11-16)"). Never on prod.
 - The plan pass also clears a `split_pending` flag left on an account's only
   active project (`stale_flags_cleared`); the `projects_split_pending_sync`
   trigger keeps the flag right for every later write.

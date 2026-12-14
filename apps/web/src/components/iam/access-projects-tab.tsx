@@ -129,7 +129,7 @@ import { Badge } from '@kortix/ui/badge';
 import { Button } from '@kortix/ui/button';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
 import { CountBadge } from '@kortix/ui/count-badge';
-import { EmptyState } from '@kortix/ui/empty-state';
+import { SettingsEmpty } from '@kortix/ui/settings-row';
 import { EntityAvatar } from '@kortix/ui/entity-avatar';
 import { ErrorState } from '@kortix/ui/error-state';
 import Hint from '@kortix/ui/hint';
@@ -226,7 +226,7 @@ const TABLE_HEAD = 'text-muted-foreground truncate text-xs font-medium';
 /** Why a role cannot be edited here. A sentence, not a label: a hover card. */
 function RoleHint({ children, hint }: { children: ReactNode; hint: string }) {
   return (
-    <HoverCard openDelay={200} closeDelay={100}>
+    <HoverCard>
       <HoverCardTrigger asChild>
         <span className="flex min-w-0">{children}</span>
       </HoverCardTrigger>
@@ -463,9 +463,8 @@ function ProjectPicker({
   return (
     <div className="space-y-4">
       <div className="space-y-0.5">
-        <h1 className="text-foreground text-2xl font-medium tracking-tight text-balance">
-          {tI18nComplete.raw('text04e2a9728af7')}
-        </h1>
+        {/* A section of Members, under the page's own h1. */}
+        <h2 className="text-foreground text-sm font-medium">{tI18nComplete.raw('text04e2a9728af7')}</h2>
         <p className="text-muted-foreground text-xs">{tI18nComplete.raw('text9949095feb15')}</p>
       </div>
 
@@ -493,7 +492,7 @@ function ProjectPicker({
           title={tI18nComplete.raw('text99528001baf3')}
           description={(projectsQuery.error as Error)?.message}
           action={
-            <Button variant="outline" size="sm" onClick={() => projectsQuery.refetch()}>
+            <Button variant="outline" onClick={() => projectsQuery.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -501,16 +500,13 @@ function ProjectPicker({
       ) : projectsQuery.isLoading ? (
         <div className="space-y-1">
           {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-11 w-full rounded-md" />
+            <Skeleton key={i} className="h-11 w-full rounded-lg" />
           ))}
         </div>
       ) : filtered.length === 0 ? (
-        <EmptyState
-          size="sm"
-          title={
-            search ? tI18nComplete.raw('text2302a8311ddf') : tI18nComplete.raw('textf83c80652286')
-          }
-        />
+        <SettingsEmpty>
+          {search ? tI18nComplete.raw('text2302a8311ddf') : tI18nComplete.raw('textf83c80652286')}
+        </SettingsEmpty>
       ) : (
         <>
           {/* `-mx-2`: each row pads `2`, so names sit on the search field's edge. */}
@@ -541,7 +537,6 @@ function ProjectPicker({
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
                 onClick={() => setVisibleCount((count) => count + PROJECT_LIST_PAGE_SIZE)}
               >
                 {tI18nComplete.raw('textf5c9bd131486')}
@@ -575,13 +570,13 @@ function ProjectListRow({ project, onSelect }: { project: KortixProject; onSelec
     queryKey: qk.project.access(project.project_id),
     queryFn: () => listProjectAccess(project.project_id),
     staleTime: 30_000,
-    retry: false,
+    // The app's retry policy: a 403 is final, a 429 waits out the rate limit
+    // and tries again, so a burst does not leave the count blank.
   });
   const requestsQuery = useQuery({
     queryKey: qk.project.accessRequests(project.project_id),
     queryFn: () => listProjectAccessRequests(project.project_id),
     staleTime: 30_000,
-    retry: false,
     enabled: canSeePendingRequests,
   });
 
@@ -594,7 +589,7 @@ function ProjectListRow({ project, onSelect }: { project: KortixProject; onSelec
   return (
     <div
       role="row"
-      className={cn(PROJECT_GRID, 'group/project hover:bg-hover relative h-11 rounded-lg px-2')}
+      className={cn(PROJECT_GRID, 'group/project hover:bg-hover relative h-11 rounded-xl px-2')}
     >
       {/* The whole row opens the project's access. */}
       <button
@@ -614,7 +609,7 @@ function ProjectListRow({ project, onSelect }: { project: KortixProject; onSelec
         <span className="text-foreground min-w-0 truncate text-sm">{project.name}</span>
         {/* Someone waits on a manager here: the one action this pane asks for. */}
         {pendingCount > 0 ? (
-          <Badge variant="warning" className="shrink-0 normal-case tabular-nums ring-0">
+          <Badge variant="warning" className="shrink-0 normal-case tabular-nums">
             {tI18nComplete.raw('textdb0e960b68b5')} · {pendingCount}
           </Badge>
         ) : null}
@@ -1011,7 +1006,7 @@ export function ProjectAccessPanel({
   const hasAnyAccess = members.length - withoutAccess.length + groups.length > 0;
 
   const grantButton = canManageMembers ? (
-    <Button type="button" size="sm" onClick={openGrant} className="gap-1.5">
+    <Button type="button" variant="secondary" onClick={openGrant} className="gap-1.5">
       <PlusIcon className="size-3.5" />
       {tI18nComplete.raw('text8693768c7e08')}
     </Button>
@@ -1040,7 +1035,7 @@ export function ProjectAccessPanel({
         ) : (
         <div className="flex min-w-0 items-center gap-3">
           {projectQuery.isLoading ? (
-            <Skeleton className="size-8 rounded-md" />
+            <Skeleton className="size-8 rounded-lg" />
           ) : (
             <EntityAvatar
               label={project?.name}
@@ -1059,7 +1054,7 @@ export function ProjectAccessPanel({
             )}
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Button asChild type="button" variant="ghost" size="sm">
+            <Button asChild type="button" variant="ghost">
               <Link href={`/workspaces/${projectId}`}>{tI18nComplete.raw('text5e5eba7f41ab')}</Link>
             </Button>
             {grantButton}
@@ -1074,7 +1069,7 @@ export function ProjectAccessPanel({
       {accessQuery.isLoading || (showAccessRequests && accessRequestsQuery.isLoading) ? (
         <div className="space-y-1">
           {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-11 w-full rounded-md" />
+            <Skeleton key={i} className="h-11 w-full rounded-lg" />
           ))}
         </div>
       ) : accessQuery.isError ? (
@@ -1083,17 +1078,13 @@ export function ProjectAccessPanel({
           title={tI18nComplete.raw('textff42d4eadd12')}
           description={(accessQuery.error as Error)?.message}
           action={
-            <Button variant="outline" size="sm" onClick={() => accessQuery.refetch()}>
+            <Button variant="outline" onClick={() => accessQuery.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
         />
       ) : !hasAnyAccess && accessRequests.length === 0 && pendingInvites.length === 0 ? (
-        <EmptyState
-          size="sm"
-          title={tI18nComplete.raw('text6a50fe407b62')}
-          description={tI18nComplete.raw('text14d959607774')}
-        />
+        <SettingsEmpty>{tI18nComplete.raw('text6a50fe407b62')}</SettingsEmpty>
       ) : (
         <>
           {/* ── Asked to join: its own table, above everyone else ──────────
@@ -1171,8 +1162,6 @@ export function ProjectAccessPanel({
                           <span className="flex items-center gap-1.5">
                             <Button
                               type="button"
-                              size="xs"
-                              variant="success"
                               disabled={busy}
                               onClick={() => approveRequestMutation.mutate(request.request_id)}
                               className="gap-1"
@@ -1182,8 +1171,7 @@ export function ProjectAccessPanel({
                             </Button>
                             <Button
                               type="button"
-                              size="xs"
-                              variant="error"
+                              variant="destructive"
                               disabled={busy}
                               onClick={() => rejectRequestMutation.mutate(request.request_id)}
                               className="gap-1"
@@ -1561,7 +1549,7 @@ function MemberAccessRow({
       roleCell={
         hint ? (
           <RoleHint hint={hint}>
-            <Badge variant={tone} className="max-w-full truncate normal-case ring-0">
+            <Badge variant={tone} className="max-w-full truncate normal-case">
               {badgeLabel}
             </Badge>
           </RoleHint>

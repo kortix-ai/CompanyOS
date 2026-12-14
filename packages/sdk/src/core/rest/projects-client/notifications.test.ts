@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import * as shared from '../../../../../shared/src/notification-kinds';
 import { ApiError } from '../../http/api/errors';
 import { configureKortix } from '../../http/config';
+import type { WorkspaceSummary } from './workspaces';
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   INBOX_NOTIFICATION_KINDS,
   getNotificationPreferences,
   getWebPushPublicKey,
+  hiddenNotificationKinds,
   listNotifications,
   markNotificationsRead,
   registerDeviceToken,
@@ -270,6 +272,24 @@ describe('notification preferences', () => {
   test('updateNotificationPreferences rejects on a 400', async () => {
     nextResponse = { status: 400, body: { error: 'Invalid body' } };
     await expect(updateNotificationPreferences({ kinds: {} })).rejects.toBeTruthy();
+  });
+});
+
+describe('hiddenNotificationKinds', () => {
+  test('no kind is behind a flag: only the kinds the API hides, each once, in its order', () => {
+    expect(hiddenNotificationKinds({ hidden_kinds: [] }, [])).toEqual([]);
+    expect(hiddenNotificationKinds({ hidden_kinds: [] }, undefined)).toEqual([]);
+    expect(hiddenNotificationKinds({ hidden_kinds: ['shared', 'shared'] }, [{ experimental: { calendar: false } }])).toEqual(['shared']);
+  });
+
+  test('an older API without hidden_kinds hides nothing', () => {
+    expect(hiddenNotificationKinds({}, [{}, { experimental: null }])).toEqual([]);
+    expect(hiddenNotificationKinds(undefined, undefined)).toEqual([]);
+  });
+
+  test('takes the workspace list as useWorkspaces returns it (typecheck)', () => {
+    const workspaces: WorkspaceSummary[] = [];
+    expect(hiddenNotificationKinds(undefined, workspaces)).toEqual([]);
   });
 });
 

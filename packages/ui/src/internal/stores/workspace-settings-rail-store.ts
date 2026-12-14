@@ -1,4 +1,5 @@
 import type { Icon } from '@phosphor-icons/react';
+import { replaceEqualDeep } from '@tanstack/react-query';
 import { create } from 'zustand';
 
 /** One row of the Workspace settings rail, as the project sidebar draws it. */
@@ -45,14 +46,6 @@ interface WorkspaceSettingsRailState {
   returnTo: Record<string, string>;
   setReturnTo: (projectId: string, href: string) => void;
   /**
-   * The project sidebar is docked open on the desktop, so on a settings route
-   * it shows this rail. The page then hides its own rail: one rail on screen,
-   * never two. A host without the project sidebar never sets it, so its page
-   * keeps the rail.
-   */
-  sidebarDocked: boolean;
-  setSidebarDocked: (sidebarDocked: boolean) => void;
-  /**
    * A settings search result waiting to land: once `section` is on screen,
    * the page scrolls to `text` and marks it (`useSettingsSearchLanding`).
    */
@@ -62,12 +55,13 @@ interface WorkspaceSettingsRailState {
 
 export const useWorkspaceSettingsRailStore = create<WorkspaceSettingsRailState>((set) => ({
   rail: null,
-  setRail: (rail) => set({ rail }),
+  // The publishers build a new rail on every run of their effect, which runs
+  // again after each tab switch. An equal rail keeps the stored one, so the
+  // settings sidebar does not re-render for nothing (KRTX-5749).
+  setRail: (rail) => set((state) => (replaceEqualDeep(state.rail, rail) === state.rail ? state : { rail })),
   returnTo: {},
   setReturnTo: (projectId, href) =>
     set((state) => (state.returnTo[projectId] === href ? state : { returnTo: { ...state.returnTo, [projectId]: href } })),
-  sidebarDocked: false,
-  setSidebarDocked: (sidebarDocked) => set({ sidebarDocked }),
   pendingFind: null,
   setPendingFind: (pendingFind) => set({ pendingFind }),
 }));

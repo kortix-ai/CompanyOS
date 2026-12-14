@@ -5,7 +5,7 @@
  *
  * They are in-flow `InlinePicker`s, like the model picker, so they sit right
  * where the user is typing and never cover the transcript. Each one reads the
- * SAME SDK reads the sidebar and the switcher read (`useProjectSessions`,
+ * SAME SDK reads the root app and the switcher read (`useProjectSessions`,
  * `useWorkspaces`), so opening one costs no request on a warm cache.
  */
 
@@ -38,7 +38,10 @@ export type CommandPanel =
   /** `/tasks`: the team's shared task list. */
   | { kind: 'tasks' }
   /** `/ui` and the first-run layout picker. `app.tsx` draws it (it owns the layout). */
-  | { kind: 'ui'; welcome: boolean };
+  | { kind: 'ui'; welcome: boolean }
+  /** The one-time offer to connect this computer, and `/computer`. `app.tsx` draws them. */
+  | { kind: 'computer-offer' }
+  | { kind: 'computer' };
 
 /** What a confirmed panel runs. Data, so the panel stays a pure view. */
 export type ConfirmAction = { kind: 'delete-session'; sessionId: string };
@@ -117,7 +120,7 @@ export function CommandPanelView(props: PanelProps) {
         onClose={props.onClose}
       />
     );
-  if (panel.kind === 'ui') return null;
+  if (panel.kind === 'ui' || panel.kind === 'computer-offer' || panel.kind === 'computer') return null;
   return (
     <InlinePicker
       title={panel.title}

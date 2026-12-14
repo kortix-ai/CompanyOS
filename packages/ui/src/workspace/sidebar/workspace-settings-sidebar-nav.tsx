@@ -1,12 +1,14 @@
 'use client';
 
 import { ArrowLeftIcon, MagnifyingGlassIcon, type Icon } from '@phosphor-icons/react';
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { useIsMobile } from '../../internal/hooks';
 import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
+import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import {
   InputGroupSearch,
   InputGroupSearchClear,
@@ -32,7 +34,9 @@ import {
   useWorkspaceSettingsRailStore,
   type WorkspaceSettingsRail,
   type WorkspaceSettingsRailGroup,
+  type WorkspaceSettingsRailRow,
 } from '../../internal/stores/workspace-settings-rail-store';
+import { prefetchAdminSection } from '../admin/admin-section-preload';
 import {
   groupSettingsResults,
   searchSettings,
@@ -49,12 +53,45 @@ import {
  * `ProjectAdminDashboard` publishes. The page decides who sees which row;
  * this view draws them, and the search only finds what the rows offer.
  */
-export function WorkspaceSettingsSidebarNav({
+const SettingsBackRow = memo(function SettingsBackRow({
   projectId,
   shown,
   onNavigate,
 }: {
   projectId: string;
+  shown: boolean;
+  onNavigate: () => void;
+}) {
+  const tCommon = useTranslations('common');
+  const returnTo = useWorkspaceSettingsRailStore((s) => (shown ? s.returnTo[projectId] : undefined));
+  const backHref = returnTo ?? uiRoutes().project(projectId);
+  return (
+    <SidebarGroup className="py-0">
+      <SidebarMenu>
+        <SidebarMenuItem>
+          <SidebarMenuButton asChild className="text-sidebar-foreground">
+            <Link href={backHref} prefetch={shown} onClick={onNavigate}>
+              <span className="shrink-0">
+                <ArrowLeftIcon className="cn-rtl-flip" />
+              </span>
+              <span>{tCommon('back')}</span>
+            </Link>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      </SidebarMenu>
+    </SidebarGroup>
+  );
+});
+
+export const WorkspaceSettingsSidebarNav = memo(function WorkspaceSettingsSidebarNav({
+  projectId,
+  shown,
+  onNavigate,
+  hideBack = false,
+}: {
+  projectId: string;
+  /** The icon rail (`sidebar_rail`): no Back row (the rail is the way out). */
+  hideBack?: boolean;
   /**
    * The layer is on screen. Hidden, its links do not prefetch: under reduced
    * motion the hidden layer only fades, so it stays inside the viewport.
@@ -63,59 +100,96 @@ export function WorkspaceSettingsSidebarNav({
   /** Called after any row click (mobile closes the sheet). */
   onNavigate: () => void;
 }) {
-  const tCommon = useTranslations('common');
   const tSettings = useTranslations('workspaces.settings');
   const rail = useWorkspaceSettingsRailStore((s) => (s.rail?.projectId === projectId ? s.rail : null));
-  const returnTo = useWorkspaceSettingsRailStore((s) => s.returnTo[projectId]);
-  const backHref = returnTo ?? uiRoutes().project(projectId);
-  // The section on screen is the URL's, parsed the way the page parses it,
-  // so a rail kept from the last visit never highlights the section that
-  // visit ended on. A segment the rail does not list (a legacy id, a link-out
-  // row) falls back to the page's own pick.
-  const pathname = useUiPathname();
-  const fromUrl = shown ? parseProjectAdminSection(pathname?.match(/\/admin\/([^/?#]+)/)?.[1]) : null;
-  const listed = !!fromUrl && !!rail?.groups.some((g) => g.rows.some((r) => r.key === fromUrl && !r.linkOut));
-  const active = (listed ? fromUrl : undefined) ?? rail?.active;
+  const [everShown, setEverShown] = useState(shown);
+  useEffect(() => {
+    if (shown) setEverShown(true);
+  }, [shown]);
 
   // The page's settings landmark moved here with the rail.
   return (
     <nav aria-label={tSettings('title')} className="flex h-full min-h-0 flex-col space-y-2">
-      <SidebarGroup className="py-0">
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild className="text-sidebar-foreground">
-              <Link href={backHref} prefetch={shown} onClick={onNavigate}>
-                <span className="shrink-0">
-                  <ArrowLeftIcon className="cn-rtl-flip" />
-                </span>
-                <span>{tCommon('back')}</span>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarGroup>
+      {hideBack ? null : (
+        <SettingsBackRow projectId={projectId} shown={shown} onNavigate={onNavigate} />
+      )}
 
-      {rail ? (
-        <SettingsSearch projectId={projectId} rail={rail} active={active} shown={shown} onNavigate={onNavigate} />
+      {!shown && !everShown ? null : rail ? (
+        shown ? (
+          <SettingsSearchWithActive projectId={projectId} rail={rail} shown={shown} onNavigate={onNavigate} />
+        ) : (
+          <>
+            {/* Keep the search field's h-8 slot occupied during the 150ms slide-out so rows do not jump upward. */}
+            <div aria-hidden className="h-8 shrink-0 px-2" />
+            <RailGroupsList rail={rail} active={rail.active} shown={false} onNavigate={onNavigate} />
+          </>
+        )
       ) : (
         <div className="min-h-0 flex-1">
           <RailSkeleton />
         </div>
       )}
-
-      {rail?.footer ? (
-        // Help sits under the groups, outside the scrolling list, behind the
-        // page rail's hairline: it must not read as a row of the last group.
-        <div className="border-sidebar-border shrink-0 border-t">
-          <RailGroup group={rail.footer} active={active} prefetch={shown} onNavigate={onNavigate} />
-        </div>
-      ) : null}
     </nav>
+  );
+});
+
+/** Mounted only while the settings sidebar layer is visible so hidden main-page routes never subscribe to pathname/searchParams. */
+function SettingsSearchWithActive({
+  projectId,
+  rail,
+  shown,
+  onNavigate,
+}: {
+  projectId: string;
+  rail: WorkspaceSettingsRail;
+  shown: boolean;
+  onNavigate: () => void;
+}) {
+  // The section on screen is the URL's, parsed the way the page parses it,
+  // so a rail kept from the last visit never highlights the section that
+  // visit ended on. A segment the rail does not list (a legacy id, a link-out
+  // row) falls back to the page's own pick.
+  const pathname = useUiPathname();
+  const fromUrl = parseProjectAdminSection(pathname?.match(/\/admin\/([^/?#]+)/)?.[1]);
+  const listed = !!fromUrl && rail.groups.some((g) => g.rows.some((r) => r.key === fromUrl && !r.linkOut));
+  const active = (listed ? fromUrl : undefined) ?? rail.active;
+  return (
+    <SettingsSearch
+      projectId={projectId}
+      rail={rail}
+      active={active}
+      shown={shown}
+      pathname={pathname}
+      onNavigate={onNavigate}
+    />
   );
 }
 
 const LIST_SCROLL_CLASS =
   'min-h-0 flex-1 [scrollbar-width:none] overflow-y-auto [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden';
+
+/**
+ * The `scrollTop` that brings a row fully into its list, moving the list as
+ * little as possible (`block: 'nearest'`), or `null` when the row is already
+ * in view. Rects are viewport boxes. Only the list moves: `scrollIntoView`
+ * would also scroll every ancestor, and the page must stay where it is.
+ * `margin` keeps the row clear of the list's edge fades.
+ */
+export function scrollTopToReveal(
+  outer: { top: number; bottom: number },
+  row: { top: number; bottom: number },
+  scrollTop: number,
+  margin = 0,
+): number | null {
+  const list = { top: outer.top + margin, bottom: outer.bottom - margin };
+  if (row.top < list.top) return scrollTop - (list.top - row.top);
+  if (row.bottom > list.bottom) {
+    // A row taller than the list shows its top, as `nearest` does.
+    const shift = Math.min(row.bottom - list.bottom, row.top - list.top);
+    return scrollTop + shift;
+  }
+  return null;
+}
 
 /**
  * The search field and what sits under it: the groups while the field is
@@ -165,18 +239,19 @@ function SettingsSearch({
   rail,
   active,
   shown,
+  pathname,
   onNavigate,
 }: {
   projectId: string;
   rail: WorkspaceSettingsRail;
   active: string | undefined;
   shown: boolean;
+  pathname: string | null;
   onNavigate: () => void;
 }) {
   const tSettings = useTranslations('workspaces.settings');
   const setPendingFind = useWorkspaceSettingsRailStore((s) => s.setPendingFind);
   const searchParams = useUiSearchParams();
-  const pathname = useUiPathname();
   const shallowNavigate = useUiShallowNavigate();
   const [query, setQuery] = useState(() => searchParams.get(SEARCH_PARAM) ?? '');
   // `null`: no row picked by hand yet, so Enter opens the best match.
@@ -198,22 +273,23 @@ function SettingsSearch({
 
   // The URL follows the field, debounced 250 ms after the last keystroke,
   // replacing the entry so typing adds no history. A location is its path and
-  // query; `written` is the one the field last wrote. Any other location
+  // query; `writtenRef` is the one the field last wrote. Any other location
   // change came from elsewhere (Back, Forward, a result link, a pasted link)
   // and puts its query in the field. Path matters: Back can restore a page
   // that holds the same query on another path.
   const urlQuery = searchParams.get(SEARCH_PARAM) ?? '';
   const location = `${pathname}|${urlQuery}`;
-  const [written, setWritten] = useState(location);
-  const [seenLocation, setSeenLocation] = useState(location);
-  if (location !== seenLocation) {
-    setSeenLocation(location);
-    if (location !== written) {
-      setWritten(location);
+  const writtenRef = useRef(location);
+  const seenLocationRef = useRef(location);
+  useEffect(() => {
+    if (!shown || location === seenLocationRef.current) return;
+    seenLocationRef.current = location;
+    if (location !== writtenRef.current) {
+      writtenRef.current = location;
       setQuery(urlQuery);
       setCursor(null);
     }
-  }
+  }, [shown, location, urlQuery]);
   const writeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(writeTimer.current), []);
   const writeQuery = (next: string, delayMs: number) => {
@@ -224,13 +300,13 @@ function SettingsSearch({
     const write = () => {
       if (!settingsQueryWriteStillValid(here(), startedFrom)) {
         const restored = settingsQueryAfterDroppedWrite(window.location.search);
-        setWritten(`${window.location.pathname}|${restored}`);
+        writtenRef.current = `${window.location.pathname}|${restored}`;
         setQuery(restored);
         setCursor(null);
         return;
       }
       // The guard proved the page has not moved, so `pathname` is still it.
-      setWritten(`${pathname}|${value}`);
+      writtenRef.current = `${pathname}|${value}`;
       const { search, hash } = window.location;
       shallowNavigate(withSettingsQuery(`${window.location.pathname}${search}${hash}`, value), {
         replace: true,
@@ -324,6 +400,7 @@ function SettingsSearch({
   const rowProps = (item: SearchItem) => {
     const index = indexOf.get(item.key) ?? 0;
     return {
+      projectId,
       item,
       index,
       selected: index === selected,
@@ -342,7 +419,7 @@ function SettingsSearch({
           </InputGroupSearchIcon>
           <InputGroupSearchInput
             type="text"
-            size="xs"
+            size="sm"
             className="pr-9 text-sm"
             value={query}
             onChange={(event) => {
@@ -421,13 +498,59 @@ function SettingsSearch({
           )}
         </div>
       ) : (
-        <div className={LIST_SCROLL_CLASS}>
-          {rail.groups.map((group) => (
-            <RailGroup key={group.id} group={group} active={active} prefetch={shown} onNavigate={onNavigate} />
-          ))}
-        </div>
+        <RailGroupsList rail={rail} active={active} shown={shown} onNavigate={onNavigate} />
       )}
     </>
+  );
+}
+
+/**
+ * The settings groups. The list scrolls without a scrollbar, so a fade marks
+ * the edge that hides rows, and the open section's row is scrolled into view
+ * on load and on every section change: at 900 px tall the last rows (Feature
+ * flags, Danger zone) sit below the fold.
+ */
+function RailGroupsList({
+  rail,
+  active,
+  shown,
+  onNavigate,
+}: {
+  rail: WorkspaceSettingsRail;
+  active: string | undefined;
+  shown: boolean;
+  onNavigate: () => void;
+}) {
+  const listRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!shown || !list || !active) return;
+    const row = list.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!row) return;
+    // The fades are `fadeSize="8"` (~29 px): reveal the row clear of them. The
+    // browser clamps at the end, where the bottom fade is gone.
+    const next = scrollTopToReveal(list.getBoundingClientRect(), row.getBoundingClientRect(), list.scrollTop, 32);
+    if (next !== null) list.scrollTop = next;
+    // Not on `rail`: a background refetch publishes a new rail object, and the
+    // list must not jump back after the person scrolled it.
+  }, [active, shown]);
+
+  return (
+    // `mask`, not the default overlay: the overlay paints `from-sidebar`,
+    // which is not the surface this nav sits on, so the edge read as a
+    // lighter band over the last rows.
+    <FadedScrollArea ref={listRef} rootClassName="min-h-0 flex-1" fadeSize="8" fadeMode="mask">
+      {rail.groups.map((group) => (
+        <RailGroup
+          key={group.id}
+          projectId={rail.projectId}
+          group={group}
+          activeKey={group.rows.some((row) => row.key === active) ? active : undefined}
+          prefetch={shown}
+          onNavigate={onNavigate}
+        />
+      ))}
+    </FadedScrollArea>
   );
 }
 
@@ -441,6 +564,7 @@ interface SearchItem {
 }
 
 interface ResultRowProps {
+  projectId: string;
   item: SearchItem;
   index: number;
   selected: boolean;
@@ -455,6 +579,7 @@ const TRUNK_X = 'calc(var(--spacing) * 4 - 1px)';
 const BRANCH_RUN = 'calc(var(--spacing) * 3.5)';
 
 function ResultRow({
+  projectId,
   item,
   index,
   selected,
@@ -468,6 +593,8 @@ function ResultRow({
   className?: string;
   children: ReactNode;
 }) {
+  const queryClient = useQueryClient();
+  const warm = () => prefetchAdminSection(queryClient, projectId, item.section.key);
   return (
     <SidebarMenuItem
       role="option"
@@ -482,7 +609,7 @@ function ResultRow({
       {branch ? (
         <span
           aria-hidden
-          className="border-border pointer-events-none absolute top-0 left-0 h-4 rounded-bl-md border-b-2 border-l-2"
+          className="border-border pointer-events-none absolute top-0 left-0 h-4 rounded-bl-lg border-b-2 border-l-2"
           style={{ width: BRANCH_RUN }}
         />
       ) : null}
@@ -491,7 +618,16 @@ function ResultRow({
         // The selected result reads like a hovered row: one light fill.
         className={cn('text-sidebar-foreground', selected && 'bg-sidebar-accent', className)}
       >
-        <Link href={item.href} prefetch={false} tabIndex={-1} onClick={() => onOpen(item)} onMouseMove={onHover}>
+        <Link
+          href={item.href}
+          prefetch={false}
+          tabIndex={-1}
+          onClick={() => onOpen(item)}
+          onMouseMove={onHover}
+          onPointerEnter={warm}
+          onPointerDown={warm}
+          onFocus={warm}
+        >
           {children}
         </Link>
       </SidebarMenuButton>
@@ -499,14 +635,57 @@ function ResultRow({
   );
 }
 
-function RailGroup({
-  group,
-  active,
+const SettingsRailRow = memo(function SettingsRailRow({
+  projectId,
+  row,
+  isActive,
   prefetch,
   onNavigate,
 }: {
+  projectId: string;
+  row: WorkspaceSettingsRailRow;
+  isActive: boolean;
+  prefetch: boolean;
+  onNavigate: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const Glyph = row.icon;
+  const warm = useCallback(() => {
+    if (!row.linkOut) prefetchAdminSection(queryClient, projectId, row.key);
+  }, [queryClient, projectId, row.key, row.linkOut]);
+  const warmHandler = row.linkOut ? undefined : warm;
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton asChild isActive={isActive} className="text-sidebar-foreground">
+        <Link
+          href={row.href}
+          prefetch={prefetch}
+          onClick={onNavigate}
+          onPointerEnter={warmHandler}
+          onPointerDown={warmHandler}
+          onFocus={warmHandler}
+          aria-current={isActive ? 'page' : undefined}
+        >
+          <span className="shrink-0">
+            <Glyph />
+          </span>
+          <span className="truncate">{row.label}</span>
+        </Link>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+});
+
+const RailGroup = memo(function RailGroup({
+  projectId,
+  group,
+  activeKey,
+  prefetch,
+  onNavigate,
+}: {
+  projectId: string;
   group: WorkspaceSettingsRailGroup;
-  active: string | undefined;
+  activeKey: string | undefined;
   prefetch: boolean;
   onNavigate: () => void;
 }) {
@@ -514,30 +693,20 @@ function RailGroup({
     <SidebarGroup className="py-1">
       {group.label ? <SidebarGroupLabel>{group.label}</SidebarGroupLabel> : null}
       <SidebarMenu>
-        {group.rows.map((row) => {
-          const Glyph = row.icon;
-          return (
-            <SidebarMenuItem key={row.key}>
-              <SidebarMenuButton asChild isActive={row.key === active} className="text-sidebar-foreground">
-                <Link
-                  href={row.href}
-                  prefetch={prefetch}
-                  onClick={onNavigate}
-                  aria-current={row.key === active ? 'page' : undefined}
-                >
-                  <span className="shrink-0">
-                    <Glyph />
-                  </span>
-                  <span className="truncate">{row.label}</span>
-                </Link>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          );
-        })}
+        {group.rows.map((row) => (
+          <SettingsRailRow
+            key={row.key}
+            projectId={projectId}
+            row={row}
+            isActive={row.key === activeKey}
+            prefetch={prefetch}
+            onNavigate={onNavigate}
+          />
+        ))}
       </SidebarMenu>
     </SidebarGroup>
   );
-}
+});
 
 /** Three labelled groups of icon + label rows, the loaded rail's shape. */
 const SKELETON_GROUPS = [
@@ -551,11 +720,11 @@ function RailSkeleton() {
     <div className="space-y-2" aria-hidden>
       {SKELETON_GROUPS.map((group, g) => (
         <div key={g} className="px-2 py-1">
-          <Skeleton className="mx-2 my-2.5 h-3 w-20 rounded-sm py-0" />
+          <Skeleton className="mx-2 my-2.5 h-3 w-20 rounded-md py-0" />
           {group.map((width, i) => (
             <div key={i} className="flex h-8 items-center gap-2 px-2">
-              <Skeleton className="size-4 shrink-0 rounded-sm py-0" />
-              <Skeleton className={cn('h-3.5 rounded-sm py-0', width)} />
+              <Skeleton className="size-4 shrink-0 rounded-md py-0" />
+              <Skeleton className={cn('h-3.5 rounded-md py-0', width)} />
             </div>
           ))}
         </div>

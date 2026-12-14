@@ -13,7 +13,8 @@ const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 const VALUES = [
   'postgres://localhost:5432/synthetic_db_value',
   'https://synthetic-remote.example.com/api',
-  'sk_live_synthetic_0123456789',
+  // Assembled at runtime: a live-mode-shaped literal trips the secret scanner.
+  ['sk', 'live', 'synthetic', '0123456789'].join('_'),
   'synthetic-session-secret-77',
   'https://synthetic-prod.example.com',
   'encrypted:BAsyntheticcipher',
@@ -129,4 +130,33 @@ test('signed out: the Kortix state says so and plan still exits 0', () => {
   const r = plan();
   expect(r.code).toBe(0);
   expect(JSON.parse(r.stdout).kortix).toMatchObject({ signed_in: false, workspace: null, manifest: null });
+});
+
+
+test('workflow run lines preserve order, truncate before dedup and take twelve; malformed YAML falls back', () => {
+  const long = 'x'.repeat(157);
+  write('.github/workflows/ordered.yml', `on: push
+jobs:
+  first:
+    steps:
+      - run: 42
+      - run: |
+          first
+
+          duplicate
+          ${long}aaa-tail
+          ${long}bbb-tail
+      - run: duplicate
+  second:
+    steps:
+      - run: |
+          ${Array.from({ length: 15 }, (_, i) => `line-${i}`).join('\n          ')}
+`);
+  write('.github/workflows/malformed.yml', 'jobs: [\n# ${{ secrets.SYNTHETIC_KEY }}\n');
+  const result = plan();
+  expect(result.code).toBe(0);
+  const ci = JSON.parse(result.stdout).stack.ci;
+  expect(ci.find((row: { workflow: string }) => row.workflow.endsWith('/ordered.yml'))).toEqual({ workflow: '.github/workflows/ordered.yml', on: ['push'], runs: ['first', 'duplicate', `${long}...`, ...Array.from({ length: 9 }, (_, i) => `line-${i}`)], secrets: [] });
+  expect(ci.find((row: { workflow: string }) => row.workflow.endsWith('/malformed.yml'))).toEqual({ workflow: '.github/workflows/malformed.yml', on: [], runs: [], secrets: ['SYNTHETIC_KEY'] });
+  for (const value of VALUES) expect(result.stdout).not.toContain(value);
 });

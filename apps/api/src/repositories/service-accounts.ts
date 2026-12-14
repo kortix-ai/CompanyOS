@@ -3,14 +3,14 @@
 // via principal_type='token' with principal_id = service_account_id so
 // the existing IAM engine token-path handles authorisation unchanged.
 
-import { and, asc, eq, gt, inArray, isNull, isNotNull, or } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, isNotNull, or, type SQL } from 'drizzle-orm';
 import { serviceAccounts, roleAssignments } from '@kortix/db';
 import { notAnAudienceGrant } from '../iam/audience-grants';
 import { db } from '../shared/db';
 import { errorSqlstate } from '../shared/error-cause';
 import { isUuid } from '../shared/validate';
 import { createLastUsedTracker } from '../shared/throttled-last-used';
-import { candidateSecretKeyHashesAsync, markTokenValidated } from '../shared/token-hash';
+import { candidateSecretKeyHashesAsync, markTokenValidated, previousKeyHashes } from '../shared/token-hash';
 import {
   generateServiceAccountSecret,
   hashSecretKey,
@@ -202,6 +202,43 @@ export async function listAgentServiceAccounts(
 }
 
 /**
+ * The rows of `serviceAccountIds` in `accountId`: each one's project and
+ * agent name (null for a bot). An id with no row is absent from the map.
+ */
+export async function serviceAccountsAmong(
+  accountId: string,
+  serviceAccountIds: readonly string[],
+): Promise<Map<string, { projectId: string | null; agentName: string | null }>> {
+  if (serviceAccountIds.length === 0) return new Map();
+  const rows = await db
+    .select({ id: serviceAccounts.serviceAccountId, projectId: serviceAccounts.projectId, agentName: serviceAccounts.agentName })
+    .from(serviceAccounts)
+    .where(and(eq(serviceAccounts.accountId, accountId), inArray(serviceAccounts.serviceAccountId, [...serviceAccountIds])));
+  return new Map(rows.map((r) => [r.id, { projectId: r.projectId, agentName: r.agentName }] as const));
+}
+
+function agentIdentityWhere(
+  args: { accountId: string; projectId: string; agentName: string },
+  opts?: { activeOnly?: true },
+): SQL | undefined {
+  return and(
+    eq(serviceAccounts.accountId, args.accountId),
+    eq(serviceAccounts.projectId, args.projectId),
+    eq(serviceAccounts.agentName, args.agentName),
+    opts?.activeOnly ? eq(serviceAccounts.status, 'active') : undefined,
+  );
+}
+
+async function serviceAccountIdOf(where: SQL | undefined): Promise<string | null> {
+  const [row] = await db
+    .select({ id: serviceAccounts.serviceAccountId })
+    .from(serviceAccounts)
+    .where(where)
+    .limit(1);
+  return row?.id ?? null;
+}
+
+/**
  * Get-or-create the auto-provisioned STANDING IDENTITY for a kortix.yaml
  * `agents:` agent. Idempotent per (account, project, agent) via the partial
  * unique index. The returned SA id is stamped onto the session's account_token
@@ -217,17 +254,9 @@ export async function ensureAgentServiceAccount(args: {
   agentName: string;
   displayName?: string;
 }): Promise<string> {
-  const match = and(
-    eq(serviceAccounts.accountId, args.accountId),
-    eq(serviceAccounts.projectId, args.projectId),
-    eq(serviceAccounts.agentName, args.agentName),
-  );
-  const existing = await db
-    .select({ id: serviceAccounts.serviceAccountId })
-    .from(serviceAccounts)
-    .where(match)
-    .limit(1);
-  if (existing[0]) return existing[0].id;
+  const match = agentIdentityWhere(args);
+  const existing = await serviceAccountIdOf(match);
+  if (existing) return existing;
 
   const { secretHash, publicPrefix } = mintServiceAccountSecret(); // plaintext `secret` intentionally discarded — identity-only
   const name = (args.displayName ?? args.agentName).slice(0, 128);
@@ -250,13 +279,9 @@ export async function ensureAgentServiceAccount(args: {
     // drizzle wraps the PostgresError, so read the SQLSTATE through the cause.
     if (errorSqlstate(err) !== '23505') throw err;
   }
-  const [winner] = await db
-    .select({ id: serviceAccounts.serviceAccountId })
-    .from(serviceAccounts)
-    .where(match)
-    .limit(1);
+  const winner = await serviceAccountIdOf(match);
   if (!winner) throw new Error('failed to ensure agent service account');
-  return winner.id;
+  return winner;
 }
 
 /**
@@ -268,19 +293,7 @@ export async function activeAgentServiceAccountId(args: {
   projectId: string;
   agentName: string;
 }): Promise<string | null> {
-  const [row] = await db
-    .select({ id: serviceAccounts.serviceAccountId })
-    .from(serviceAccounts)
-    .where(
-      and(
-        eq(serviceAccounts.accountId, args.accountId),
-        eq(serviceAccounts.projectId, args.projectId),
-        eq(serviceAccounts.agentName, args.agentName),
-        eq(serviceAccounts.status, 'active'),
-      ),
-    )
-    .limit(1);
-  return row?.id ?? null;
+  return serviceAccountIdOf(agentIdentityWhere(args, { activeOnly: true }));
 }
 
 export async function disableServiceAccount(args: {
@@ -340,7 +353,7 @@ export async function deleteServiceAccount(
   });
 }
 
-export interface ServiceAccountValidation {
+interface ServiceAccountValidation {
   isValid: boolean;
   serviceAccountId?: string;
   accountId?: string;
@@ -383,6 +396,15 @@ export async function validateServiceAccountToken(
     }
 
     markTokenValidated(secret);
+    // A row hashed with the previous master key moves to the current one
+    // (shared/master-key.ts). Fire-and-forget: the validation already succeeded.
+    const previous = previousKeyHashes(secretHashes);
+    if (previous.length > 0) {
+      db.update(serviceAccounts)
+        .set({ secretHash: secretHashes[0]! })
+        .where(and(eq(serviceAccounts.serviceAccountId, row.serviceAccountId), inArray(serviceAccounts.secretHash, previous)))
+        .catch(() => {});
+    }
     updateLastUsedThrottled(row.serviceAccountId).catch(() => {});
 
     return {

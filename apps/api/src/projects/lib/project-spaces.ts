@@ -15,7 +15,7 @@
  * as not found. A taken slug's 409 never names a hidden channel.
  */
 import { SPACE_TAB_KINDS, type PrivateChannelSummary, type Space, type SpaceCreateInput, type SpaceTab, type SpaceUpdateInput } from '@kortix/api-contract';
-import { projectSessions, projectSpaceLinks, projectSpaceMembers, projectSpaces } from '@kortix/db';
+import { projectSessions, projectSpaceLinks, projectSpaceMembers, projectSpaces, type ProjectSpaceTabRecord } from '@kortix/db';
 import { spaceSlug } from '@kortix/shared';
 import { type SQL, and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { probeLinkEmbeddable } from '../../apps/external';
@@ -61,7 +61,13 @@ export const FIRST_PROMPT_MAX_CHARS = 500;
  * session-bound token) may edit every channel. `access` decides which private
  * channels exist for them.
  */
-export type SpaceViewer = { userId: string; manager: boolean; access: SpaceAccess };
+/**
+ * `overseesPrivate`: a manager who may act on a private channel they are not in
+ * (rename, archive, its people). Only with the account's session oversight
+ * (`hasAccountSessionOversight`, an owner's Security setting); without it such
+ * a channel does not exist for them, as for every other non-member.
+ */
+export type SpaceViewer = { userId: string; manager: boolean; overseesPrivate: boolean; access: SpaceAccess };
 
 /** A channel is edited by its creator or a project manager, the rule a channel link's delete follows. A DM is never edited. */
 function canEditSpace(row: SpaceRow, viewer: SpaceViewer): boolean {
@@ -82,7 +88,8 @@ export function serializeSpace(row: SpaceRow, viewer: SpaceViewer, isMember: boo
     created_at: row.createdAt.toISOString(),
     updated_at: row.updatedAt.toISOString(),
     can_edit: canEditSpace(row, viewer),
-    agents: row.agents,
+    // Deprecated: a channel no longer has agents (any agent can be called anyway). Always empty.
+    agents: [],
     is_member: row.kind === 'dm' || row.isDefault || isMember,
     visibility: row.visibility,
     tabs: serializeTabs(row.tabs),
@@ -95,7 +102,7 @@ export function serializeSpace(row: SpaceRow, viewer: SpaceViewer, isMember: boo
  * here, on read: no migration rewrites the stored jsonb, and the next write
  * stores the list without it.
  */
-function serializeTabs(tabs: SpaceRow['tabs'] | null | undefined): SpaceTab[] {
+export function serializeTabs(tabs: SpaceRow['tabs'] | null | undefined): SpaceTab[] {
   return (tabs ?? []).flatMap((tab): SpaceTab[] => {
     if (!(SPACE_TAB_KINDS as readonly string[]).includes(tab.kind) || !tab.ref) return [];
     const kind = tab.kind as SpaceTab['kind'];
@@ -247,7 +254,7 @@ export async function createChannel(
     // channel whose creator re-adds people from the Members tab. A private
     // channel with no member is visible to nobody, so it is deleted instead.
     try {
-      await insertSpaceMembers(row!.spaceId, [viewer.userId, ...(input.member_ids ?? [])], viewer.userId);
+      await insertSpaceMembers(projectId, row!.spaceId, [viewer.userId, ...(input.member_ids ?? [])], viewer.userId);
     } catch (error) {
       if (row!.visibility === 'private') await db.delete(projectSpaces).where(eq(projectSpaces.spaceId, row!.spaceId));
       throw error;
@@ -330,10 +337,14 @@ export async function listHiddenPrivateChannels(
   });
 }
 
-/** A channel's agents in order (the first is its default), or the project default when it lists none. */
-export function channelAgentNames(space: Pick<SpaceRow, 'agents'>, projectDefault: string | null): string[] {
-  const agents = space.agents ?? [];
-  return agents.length > 0 ? [...agents] : projectDefault ? [projectDefault] : [];
+/**
+ * The agents anyone who may post in a channel runs there without an agent
+ * grant: the project default only. A channel's legacy agent list (stored before
+ * channels dropped agents, 2026-11-28) is ignored: the API no longer shows or
+ * edits it, so it must not authorize a run.
+ */
+export function channelAgentNames(_space: Pick<SpaceRow, 'agents'>, projectDefault: string | null): string[] {
+  return projectDefault ? [projectDefault] : [];
 }
 
 /**
@@ -451,12 +462,12 @@ export async function updateChannel(
     .where(and(eq(projectSpaces.projectId, projectId), eq(projectSpaces.spaceId, spaceId)))
     .limit(1);
   // Another member's DM is not found, never "not editable". So is a private
-  // channel the caller may not see, except for a manager: they archive and
-  // rename it without reading it.
+  // channel the caller may not see, except for a manager under session
+  // oversight: they archive and rename it without reading it.
   if (!row || (row.kind === 'dm' && row.dmUserId !== userId)) return spaceNotFound();
   const hidden = !canSeeSpace(row, viewer.access);
-  if (hidden && !viewer.manager) return spaceNotFound();
-  if (hidden && (input.description !== undefined || input.agents !== undefined || input.visibility !== undefined)) {
+  if (hidden && !viewer.overseesPrivate) return spaceNotFound();
+  if (hidden && (input.description !== undefined || input.visibility !== undefined || input.agents !== undefined)) {
     return {
       error: {
         status: 403,
@@ -491,8 +502,7 @@ export async function updateChannel(
   }
   if (input.description !== undefined) patch.description = input.description || null;
   if (input.archived !== undefined) patch.archivedAt = input.archived ? (row.archivedAt ?? new Date()) : null;
-  // The route checked every name against the project's agents.
-  if (input.agents !== undefined) patch.agents = input.agents;
+  // `input.agents` is deprecated and ignored: released clients still send it.
   const converting = input.visibility === 'private' && row.visibility !== 'private';
   if (converting) patch.visibility = 'private';
   if (Object.keys(patch).length === 0) return { space: row };
@@ -540,12 +550,6 @@ export async function updateChannel(
       return next;
     });
     const space = updated ?? row;
-    // A watched channel's feed (`spaces_proactive`): the agents added. Off the request's path.
-    if (patch.agents) {
-      void import('./space-watch/act')
-        .then(({ recordAgentsJoined }) => recordAgentsJoined(spaceId, row.agents ?? [], patch.agents ?? []))
-        .catch(() => undefined);
-    }
     if (converting) {
       bustSpaceAccess(projectId);
       // The conversion is committed: a failed audit write is logged, never a 500.
@@ -623,6 +627,32 @@ export async function mayEditSpaceTabs(
 }
 
 /**
+ * Tabs as stored, for a channel or a Space (session group): a link tab's
+ * `embeddable` is kept from the stored tab with the same URL, else probed once
+ * (`probeLinkEmbeddable`, all new URLs at once, 5 s each). A value in the
+ * request is ignored.
+ */
+export async function storedSpaceTabs(
+  previous: ProjectSpaceTabRecord[] | null | undefined,
+  tabs: readonly SpaceTab[],
+  probe: (url: string) => Promise<boolean> = (url) => probeLinkEmbeddable(url, config.FRONTEND_URL),
+): Promise<ProjectSpaceTabRecord[]> {
+  const known = new Map(
+    (previous ?? []).filter((tab) => tab.kind === 'link' && typeof tab.embeddable === 'boolean').map((tab) => [tab.ref, tab.embeddable === true]),
+  );
+  const fresh = [...new Set(tabs.filter((tab) => tab.kind === 'link' && !known.has(tab.ref)).map((tab) => tab.ref))];
+  const probed = await Promise.all(fresh.map(async (url) => [url, await probe(url)] as const));
+  for (const [url, embeddable] of probed) known.set(url, embeddable);
+  return tabs.map((tab) => ({
+    id: tab.id,
+    title: tab.title,
+    kind: tab.kind,
+    ref: tab.ref,
+    ...(tab.kind === 'link' ? { embeddable: known.get(tab.ref) === true } : {}),
+  }));
+}
+
+/**
  * Replace a space's tabs (the whole ordered list). A link tab's `embeddable`
  * is the server's: kept from the stored tab with the same URL, else probed
  * once (`probeLinkEmbeddable`, all new URLs at once, 5 s each). A value in
@@ -634,19 +664,7 @@ export async function setSpaceTabs(
   tabs: readonly SpaceTab[],
   probe: (url: string) => Promise<boolean> = (url) => probeLinkEmbeddable(url, config.FRONTEND_URL),
 ): Promise<SpaceRow | null> {
-  const known = new Map(
-    (space.tabs ?? []).filter((tab) => tab.kind === 'link' && typeof tab.embeddable === 'boolean').map((tab) => [tab.ref, tab.embeddable === true]),
-  );
-  const fresh = [...new Set(tabs.filter((tab) => tab.kind === 'link' && !known.has(tab.ref)).map((tab) => tab.ref))];
-  const probed = await Promise.all(fresh.map(async (url) => [url, await probe(url)] as const));
-  for (const [url, embeddable] of probed) known.set(url, embeddable);
-  const stored = tabs.map((tab) => ({
-    id: tab.id,
-    title: tab.title,
-    kind: tab.kind,
-    ref: tab.ref,
-    ...(tab.kind === 'link' ? { embeddable: known.get(tab.ref) === true } : {}),
-  }));
+  const stored = await storedSpaceTabs(space.tabs, tabs, probe);
   const spaceId = space.spaceId;
   const [row] = await db
     .update(projectSpaces)

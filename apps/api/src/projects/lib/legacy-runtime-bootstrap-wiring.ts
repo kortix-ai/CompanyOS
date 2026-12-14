@@ -49,7 +49,7 @@ export interface LegacyBootstrapRow {
 }
 
 /** Kill switch + scope, read per call so a `kubectl set env` takes effect without a rebuild. */
-export function legacyRuntimeBootstrapEnabled(): boolean {
+function legacyRuntimeBootstrapEnabled(): boolean {
   const raw = (process.env.LEGACY_RUNTIME_BOOTSTRAP ?? 'on').trim().toLowerCase();
   return !['0', 'false', 'off', 'no'].includes(raw);
 }
@@ -113,7 +113,7 @@ async function mintReplacementServiceKey(row: LegacyBootstrapRow): Promise<strin
     .where(eq(projectsView.projectId, session.projectId))
     .limit(1);
   if (!project) return null;
-  return mintSessionToken({
+  const secret = await mintSessionToken({
     accountId: session.accountId,
     userId: session.createdBy,
     projectId: session.projectId,
@@ -121,6 +121,15 @@ async function mintReplacementServiceKey(row: LegacyBootstrapRow): Promise<strin
     agentName: session.agentName ?? 'default',
     gitProject: { ...project, gitAuthToken: null },
   });
+  // The new token is live from here, whether the box takes it or not, and
+  // counts for the level at which the box mounts the project folder
+  // `/Project`: the lowest level of the session's live tokens
+  // (drives/project-folder.ts). A box above it is brought in line now.
+  // Loaded here, as session-sandbox.ts loads it: the drive service must not
+  // load with the session modules. `followAccessChange` never throws.
+  const { followAccessChange } = await import('../../drives/service');
+  await followAccessChange({ sessionId: row.sessionId });
+  return secret;
 }
 
 async function commitReplacementServiceKey(
@@ -463,9 +472,9 @@ export async function repairDeadDaemonOnEdgeRefusal(
   return true;
 }
 
-export type OpenRuntimeGuaranteeAction = 'proceed' | 'defer_turn_running' | 'repairing' | 'exhausted' | 'blocked';
+type OpenRuntimeGuaranteeAction = 'proceed' | 'defer_turn_running' | 'repairing' | 'exhausted' | 'blocked';
 
-export interface OpenRuntimeGuaranteeOutcome {
+interface OpenRuntimeGuaranteeOutcome {
   action: OpenRuntimeGuaranteeAction;
   /** Null only when the guarantee is disabled or the health probe itself failed (fail-open — see `guaranteeCurrentRuntimeOnOpen`). */
   classification: RuntimeClassification | null;

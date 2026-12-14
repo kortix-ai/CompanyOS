@@ -1,3 +1,4 @@
+import { pruneFrames } from '@kortix/ui/apps';
 import { clearDeviceCaches } from '@/lib/device-caches';
 import { getSharedQueryClient } from '@kortix/ui/internal/lib/query-client-singleton';
 import { clearUserLocalStorage } from '@/lib/utils/clear-local-storage';
@@ -9,7 +10,8 @@ import { withTimeBudget } from '@kortix/ui/internal/lib/utils/time-budget';
 // The internal subpath is its canonical address. See CANONICAL_SDK_ENTRIES in
 // scripts/sdk-boundary.mjs.
 import { useCurrentAccountStore } from '@kortix/ui/internal/stores/current-account-store';
-import { useComposerPrefillStore, useSessionComposerPrefillStore } from '@kortix/ui/internal/stores/composer-prefill-store';
+import { useSessionComposerPrefillStore } from '@kortix/ui/composer';
+import { useComposerPrefillStore } from '@kortix/ui/internal/stores/composer-prefill-store';
 import { resetAllRegisteredPersistedStores } from '@kortix/ui/internal/stores/persisted-store-registry';
 import { clearImpersonationSession } from '@kortix/sdk';
 import { resetIdentityState } from '@kortix/sdk/react';
@@ -82,6 +84,23 @@ export async function resetClientState({
   } catch (error) {
     console.error('Failed to clear the device caches:', error);
   }
+
+  // The service worker's page cache (public/sw.js, `kortix-shell-*`) keeps the
+  // HTML of recently opened routes, whose URLs name this user's workspaces and
+  // sessions. Emptied here so the next person on this browser starts with none.
+  // Not awaited: a slow Cache Storage never holds up the sign-out.
+  try {
+    if (typeof caches !== 'undefined') {
+      void caches
+        .keys()
+        .then((names) => Promise.all(names.filter((name) => name.startsWith('kortix-shell-')).map((name) => caches.delete(name))))
+        .catch((error) => console.error('Failed to clear the page cache:', error));
+    }
+  } catch (error) {
+    console.error('Failed to clear the page cache:', error);
+  }
+
+  pruneFrames(new Set(), undefined, true);
 
   try {
     getSharedQueryClient()?.clear();

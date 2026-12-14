@@ -2,8 +2,10 @@
 
 import { backendApi } from "../../http/api-client";
 import { isSessionFresh } from "../../http/fresh-sessions";
+import { querySuffix } from "../../http/url";
 import { setSessionRuntime } from "../../session/session-runtime-registry";
 import { getSandboxUrlForExternalId } from "../../session/server-store/url-helpers";
+import type { SandboxProviderName } from "../platform-client/types";
 import type { ProjectSession } from "./sessions";
 
 // ---------------------------------------------------------------------------
@@ -25,7 +27,8 @@ export interface ProjectSessionSandbox {
   session_id: string;
   project_id: string;
   account_id: string;
-  provider: "platinum" | "daytona";
+  /** `'daytona'` appears only on a sandbox created before Daytona was removed (2026-12-06). */
+  provider: SandboxProviderName;
   external_id: string | null;
   base_url: string | null;
   status: ProjectSessionSandboxStatus;
@@ -297,9 +300,8 @@ function postSessionStart(projectId: string, sessionId: string, options?: Sessio
   if (typeof options === "object" && options?.intentAgeMs && options.intentAgeMs > 0) {
     search.set("intent_age_ms", String(Math.floor(options.intentAgeMs)));
   }
-  const qs = search.size > 0 ? `?${search.toString()}` : "";
   return backendApi.post<SessionStartResult>(
-    `/workspaces/${projectId}/sessions/${sessionId}/start${qs}`,
+    `/workspaces/${projectId}/sessions/${sessionId}/start${querySuffix(search)}`,
     {},
     // Keep toasts quiet here. Terminal client errors are rendered by the host;
     // transient transport/server failures still yield null so polling can recover.

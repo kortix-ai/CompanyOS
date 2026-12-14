@@ -16,6 +16,7 @@
  */
 import { describe, expect, test } from 'bun:test'
 import { FRONT_TOOLS, fetchFrontAgents, frontAgentsFromDetail, frontAgentsSection, frontCall, frontContextBlock, frontTaskName, frontThreadFilesFrom } from '@/harness/pi/front'
+import { FORK_PROMPT } from '@/harness/pi/extensions/subagents'
 import {
   childToolAllowlist,
   cloudChildToolDetails,
@@ -60,6 +61,8 @@ function fakeApi(opts: {
   children?: unknown[]
   rows?: unknown[]
   log?: { status: number; body: unknown }
+  /** `GET …/turn`: the turn ledger's answer; absent = the next row, as before. */
+  turn?: unknown
   onRow?: () => void
 }) {
   const calls: Call[] = []
@@ -81,6 +84,7 @@ function fakeApi(opts: {
       const t = opts.log ?? logOf([])
       return new Response(JSON.stringify(t.body), { status: t.status })
     }
+    if (path.endsWith('/turn') && opts.turn !== undefined) return new Response(JSON.stringify(opts.turn), { status: 200 })
     opts.onRow?.()
     const row = rows[Math.min(rowIdx++, rows.length - 1)]
     return new Response(JSON.stringify(row), { status: 200 })
@@ -189,6 +193,23 @@ describe('cloudSpawnSession — create', () => {
     expect(body.agent_name).toBe('engineering')
     expect(body.runtime_context).not.toHaveProperty('kortix.agent.instructions')
     expect(body).not.toHaveProperty('initial_context')
+  })
+
+  // KRTX-5325: My Kortix forks chat-made work to a named workspace agent. The child gets the
+  // conversation (fork_from_session_id), never My Kortix's agent, prompt or person-level access.
+  test('the coordinator forking to a workspace agent: the copy of the chat runs as that agent, on its own prompt', async () => {
+    const { impl, calls } = fakeApi({})
+    await cloudSpawnSession(
+      api(impl, { parentAgent: 'mykortix', coordinator: true }),
+      { title: 'Explainer', agent: 'worker', systemPrompt: 'unused', prompt: 'Make the explainer.', background: true, fork: true },
+      fast,
+    )
+    const body = calls.find((c) => c.method === 'POST')!.body
+    expect(body.agent_name).toBe('worker')
+    expect(body.fork_from_session_id).toBe(PARENT)
+    expect(body.runtime_context).not.toHaveProperty('kortix.agent.instructions')
+    // The named agent keeps its own prompt; the fork notice rides beside it.
+    expect(body.initial_context).toBe(FORK_PROMPT)
   })
 
   test('an inline spec: instructions, model and its tools inside the parent narrowing', async () => {
@@ -424,13 +445,42 @@ describe('cloudSpawnSession — guardrails', () => {
     expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/sessions/child-1/stop'))).toBe(true)
   })
 
-  test('stall watch: a tool call still running is progress, so the wait ends at its ceiling, not as a stall', async () => {
+  test('stall watch: a tool call still running is progress, so the wait ends at its ceiling, not as a stall; it is quiet since the log last changed', async () => {
     const clock = ticking()
     const { impl } = fakeApi({ rows: [WORKING], onRow: clock.onRow, log: logOf([{ role: 'user', text: 'go' }, { role: 'assistant', status: 'streaming', tools: ['complete', 'running'] }]) })
-    const result = await cloudSpawnSession(api(impl), { title: 'x', agent: 'general', systemPrompt: '', prompt: 'go', stallMs: 120_000 }, clock.opts)
+    const quiet: number[] = []
+    const result = await cloudSpawnSession(api(impl), { title: 'x', agent: 'general', systemPrompt: '', prompt: 'go', stallMs: 120_000, onQuiet: (since) => quiet.push(since) }, clock.opts)
     expect(result.status).toBe('error')
     expect(result.stalled).toBeUndefined()
     expect(result.error).toContain('did not settle within 10 min')
+    // A check a minute; the log never changed after the wait began (t = 0), however long the tool ran.
+    expect(quiet.length).toBeGreaterThan(3)
+    expect(new Set(quiet)).toEqual(new Set([0]))
+  })
+
+  test('stall watch: with toolTimeoutMs, one tool call older than it is a stall (a hung command); the child is stopped', async () => {
+    const clock = ticking()
+    const { impl, calls } = fakeApi({ rows: [WORKING], onRow: clock.onRow, log: logOf([{ role: 'user', text: 'go' }, { role: 'assistant', status: 'streaming', tools: ['running'] }]) })
+    const result = await cloudSpawnSession(api(impl), { title: 'x', agent: 'general', systemPrompt: '', prompt: 'go', stallMs: 15 * 60_000, toolTimeoutMs: 120_000 }, clock.opts)
+    expect(result).toMatchObject({ sessionId: 'child-1', status: 'error', stalled: true, error: 'agent stalled: one tool call ran longer than 2 min (toolTimeoutMs)' })
+    expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/sessions/child-1/stop'))).toBe(true)
+  })
+
+  test('a child whose last turn was stopped is aborted, not failed; the turn ledger\'s UserStop says a person stopped it', async () => {
+    const stoppedLog = logOf([{ role: 'user', text: 'go' }, { role: 'assistant', text: 'half', status: 'aborted', error: { code: 'aborted', message: 'The operation was aborted.' } }])
+    const byPerson = fakeApi({ rows: [IDLE], log: stoppedLog, turn: { turns: [], last_ended: { turn_token: 't1', end_reason: 'completed', ended_at: null, error: { name: 'UserStop', message: null } } } })
+    expect(await cloudSpawnSession(api(byPerson.impl), { title: 'x', agent: 'general', systemPrompt: '', prompt: 'go' }, fast)).toEqual({
+      sessionId: 'child-1',
+      status: 'aborted',
+      text: '',
+      model: { providerID: 'kortix', modelID: 'default' },
+      stoppedBy: 'person',
+    })
+    const unknown = fakeApi({ rows: [IDLE], log: stoppedLog, turn: { turns: [] } })
+    const result = await cloudSpawnSession(api(unknown.impl), { title: 'x', agent: 'general', systemPrompt: '', prompt: 'go' }, fast)
+    expect(result.status).toBe('aborted')
+    expect(result).not.toHaveProperty('stoppedBy')
+    expect(result).not.toHaveProperty('error')
   })
 })
 
@@ -708,6 +758,24 @@ describe('cloudSpawnSession — names, teammates, forks', () => {
     })
   })
 
+  test('a fork sends this session\'s history before the API copies it; a plain spawn does not', async () => {
+    const order: string[] = []
+    const { impl } = fakeApi({})
+    const recording = (async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (init?.method === 'POST') order.push('create')
+      return impl(url, init)
+    }) as typeof fetch
+    const flushHistory = async () => {
+      order.push('flush')
+      return true
+    }
+    await cloudSpawnSession(api(recording, { flushHistory }), { title: 'Try B (fork)', agent: 'inline', systemPrompt: 'f', prompt: 'try B', background: true, fork: true }, fast)
+    expect(order).toEqual(['flush', 'create'])
+    order.length = 0
+    await cloudSpawnSession(api(recording, { flushHistory }), { title: 'Plain', agent: 'inline', systemPrompt: 'p', prompt: 'do it', background: true }, fast)
+    expect(order).toEqual(['create'])
+  })
+
   test('a fork names this session as fork_from_session_id and runs as the parent agent', async () => {
     const { impl, calls } = fakeApi({})
     await cloudSpawnSession(api(impl), { title: 'Try B (fork)', agent: 'inline', systemPrompt: 'You are a fork.', prompt: 'try B', background: true, fork: true }, fast)
@@ -722,6 +790,13 @@ describe('cloudSpawnSession — names, teammates, forks', () => {
     })
   })
 
+  test('subagentContextFrom marks a Kortix Bot session (all skills) only for the string all', () => {
+    expect(subagentContextFrom(JSON.stringify({ 'kortix.bot.skills': 'all' }))).toEqual({ depth: 0, allSkills: true })
+    expect(subagentContextFrom(JSON.stringify({ 'kortix.subagent.depth': 1, 'kortix.bot.skills': 'all' }))).toEqual({ depth: 1, allSkills: true })
+    expect(subagentContextFrom(JSON.stringify({ 'kortix.bot.skills': true }))).toEqual({ depth: 0 })
+    expect(subagentContextFrom(JSON.stringify({ 'kortix.bot.skills': 'deploy' }))).toEqual({ depth: 0 })
+  })
+
   test('subagentContextFrom reads the handle and the team lead', () => {
     expect(subagentContextFrom(JSON.stringify({ 'kortix.subagent.depth': 1, 'kortix.agent.handle': 'researcher', 'kortix.team.lead': PARENT }))).toEqual({ depth: 1, handle: 'researcher', teamLead: PARENT })
     expect(subagentContextFrom(JSON.stringify({ 'kortix.subagent.depth': 1, 'kortix.agent.handle': 'no spaces allowed' }))).toEqual({ depth: 1 })
@@ -732,6 +807,11 @@ describe('cloudSpawnSession — names, teammates, forks', () => {
     expect(subagentContextFrom(JSON.stringify({ 'kortix.front': 'true' }))).toEqual({ depth: 0 })
     expect(subagentContextFrom(JSON.stringify({ 'kortix.subagent.depth': 1, 'kortix.front.thread': true }))).toEqual({ depth: 1, frontThread: true })
     expect(subagentContextFrom(JSON.stringify({ 'kortix.subagent.depth': 1, 'kortix.front.thread': 1 }))).toEqual({ depth: 1 })
+  })
+
+  test('subagentContextFrom marks an agent chat thread only for the boolean true', () => {
+    expect(subagentContextFrom(JSON.stringify({ 'kortix.agent_chat': true }))).toEqual({ depth: 0, agentChat: true })
+    expect(subagentContextFrom(JSON.stringify({ 'kortix.agent_chat': 'true' }))).toEqual({ depth: 0 })
   })
 
   test('subagentContextFrom marks a space watcher only for the boolean true', () => {
@@ -841,7 +921,7 @@ describe('the router (front.ts) — routing', () => {
     expect(frontTaskName('!!!')).toBe('task')
   })
 
-  test('the roster: enabled, offered agents only; My Kortix and platform agents are left to the default line', () => {
+  test('the roster: enabled agents only (`hidden` restricts nothing); My Kortix and platform agents are left to the default line', () => {
     const detail = {
       config: {
         agents: [
@@ -854,7 +934,7 @@ describe('the router (front.ts) — routing', () => {
         ],
       },
     }
-    expect(frontAgentsFromDetail(detail)).toEqual([{ name: 'researcher', description: 'Finds facts' }, { name: 'bare' }])
+    expect(frontAgentsFromDetail(detail)).toEqual([{ name: 'researcher', description: 'Finds facts' }, { name: 'internal' }, { name: 'bare' }])
     expect(frontAgentsFromDetail({})).toBeNull()
     expect(frontAgentsFromDetail(null)).toBeNull()
   })

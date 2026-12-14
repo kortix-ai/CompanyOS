@@ -8,19 +8,20 @@
  * the DB on first read for a project) or directly via the UI/CRUD API.
  *
  * Provider-agnostic: each template carries the provider of its most recent
- * successful build; the matching Platinum or Daytona adapter is resolved
+ * successful build; the matching adapter (Platinum) is resolved
  * through the shared provider registry.
  */
 
-import { and, eq, ne, or, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, ne, or, sql } from 'drizzle-orm';
+import type { SandboxImageSpec } from './builder';
 import { sandboxTemplates } from '@kortix/db';
 type DbSandboxTemplate = typeof sandboxTemplates.$inferSelect;
 import { db } from '../shared/db';
 import { DEFAULT_CPU, DEFAULT_DISK_GB, DEFAULT_MEMORY_GB } from './build-context';
 import { isWarmBuildSlug, templateSlugFromBuildSlug } from './build-slug';
 import { isReapableTemplatePredecessor } from './predecessor-reap-policy';
-import { readManifest } from '../projects/triggers';
-import { resolveCommitSha, readRepoFile, type GitBackedProject } from '../projects/git';
+import { resolveCommitSha, type GitBackedProject } from '../projects/git';
+import { configReaderAt } from '../projects/surface';
 import { config } from '../config';
 import {
   buildDefaultSandboxTemplate,
@@ -57,6 +58,8 @@ export interface ResolvedTemplate {
   provider: string;
   image: string | null;
   dockerfilePath: string | null;
+  /** A Dockerfile's text (an eval task's image from outside the repository). Absent: none. */
+  dockerfileInline?: string | null;
   entrypoint: string | null;
   cpu: number;
   memoryGb: number;
@@ -246,6 +249,19 @@ export async function resolveDefaultTemplate(): Promise<ResolvedTemplate> {
   return shared ? rowToResolved(shared) : synthesizedDefault();
 }
 
+/**
+ * The repository Dockerfiles this project's own template rows build from
+ * (`dockerfile_path`), as stored; `resolveUserDockerfile` reads each at the
+ * default branch. The config import keeps them on the config volume.
+ */
+export async function templateDockerfilePaths(projectId: string): Promise<string[]> {
+  const rows = await db
+    .select({ path: sandboxTemplates.dockerfilePath })
+    .from(sandboxTemplates)
+    .where(and(eq(sandboxTemplates.projectId, projectId), isNotNull(sandboxTemplates.dockerfilePath)));
+  return rows.flatMap((row) => (row.path ? [row.path] : []));
+}
+
 export async function getTemplateById(templateId: string): Promise<DbSandboxTemplate | null> {
   const [row] = await db
     .select()
@@ -262,6 +278,8 @@ export interface CreateTemplateInput {
   name?: string;
   image?: string;
   dockerfilePath?: string;
+  /** A Dockerfile's text, built without a build context. Only the eval runner sets it. */
+  dockerfile?: string;
   entrypoint?: string;
   cpu?: number;
   memoryGb?: number;
@@ -285,6 +303,7 @@ export async function createTemplate(input: CreateTemplateInput): Promise<DbSand
       provider: config.getDefaultProvider(),
       image: input.image ?? null,
       dockerfilePath: input.dockerfilePath ?? null,
+      dockerfileInline: input.dockerfile ?? null,
       entrypoint: input.entrypoint ?? null,
       cpu: clamp(input.cpu, SANDBOX_SPEC_LIMITS.cpu),
       memoryGb: clamp(input.memoryGb, SANDBOX_SPEC_LIMITS.memory),
@@ -412,18 +431,66 @@ export async function refreshTemplateState(
  */
 export async function projectImageRegion(projectId: string): Promise<string | undefined> {
   if (!projectId) return undefined;
+  return imageRegionOf(projectId, await projectMetadata(projectId));
+}
+
+/**
+ * The size the workspace's `default_environment` declares (its template row,
+ * from the last manifest sync; no git fetch). Null when the workspace names no
+ * default environment that builds an image, or the row declares no size.
+ * Pass `metadata` when the caller already holds the project row.
+ */
+export async function defaultEnvironmentSize(
+  projectId: string,
+  metadata?: unknown,
+): Promise<Partial<SandboxImageSpec> | null> {
+  const meta = (metadata === undefined ? await projectMetadata(projectId) : metadata) as Record<string, unknown> | null;
+  const slug = typeof meta?.default_sandbox_slug === 'string' ? meta.default_sandbox_slug.trim() : '';
+  if (!slug || slug === DEFAULT_SANDBOX_SLUG) return null;
+  const [row] = await db
+    .select({ cpu: sandboxTemplates.cpu, memoryGb: sandboxTemplates.memoryGb, diskGb: sandboxTemplates.diskGb })
+    .from(sandboxTemplates)
+    .where(and(eq(sandboxTemplates.projectId, projectId), eq(sandboxTemplates.slug, slug)))
+    .limit(1);
+  if (!row) return null;
+  const size: Partial<SandboxImageSpec> = {};
+  if (row.cpu) size.cpu = row.cpu;
+  if (row.memoryGb) size.memoryGb = row.memoryGb;
+  if (row.diskGb) size.diskGb = row.diskGb;
+  return Object.keys(size).length ? size : null;
+}
+
+async function imageRegionOf(projectId: string, metadata: unknown): Promise<string | undefined> {
+  return (await resolveSessionPlacement(projectId, metadata)).location;
+}
+
+/** The project's `metadata` column; null when the row is gone. */
+async function projectMetadata(projectId: string): Promise<unknown> {
   const [row] = await db
     .select({ metadata: projectsView.metadata })
     .from(projectsView)
     .where(eq(projectsView.projectId, projectId))
     .limit(1);
-  return (await resolveSessionPlacement(projectId, row?.metadata ?? null)).location;
+  return row?.metadata ?? null;
+}
+
+/**
+ * `project` with the `metadata` the config store picks a store from
+ * (`configVolumeFlag`). A `GitBackedProject` carries none: the store would
+ * query for it on each read. A caller that reads the row anyway passes it.
+ */
+function withMetadata(project: GitBackedProject, metadata: unknown): GitBackedProject {
+  return 'metadata' in project ? project : ({ ...project, metadata } as GitBackedProject);
 }
 
 export async function computeTemplateIdentity(
   project: GitBackedProject,
   template: ResolvedTemplate,
-  deps: { imageRegion?: (projectId: string) => Promise<string | undefined> } = {},
+  deps: {
+    imageRegion?: (projectId: string) => Promise<string | undefined>;
+    /** Read-only views may use the request's bounded stale mirror policy. */
+    freshness?: false | 'tip-proof';
+  } = {},
 ): Promise<{
   snapshotName: string;
   contentHash: string;
@@ -454,10 +521,20 @@ export async function computeTemplateIdentity(
     );
   }
   const runtimeFingerprint = await currentRuntimeArtifactFingerprint();
-  const { dockerfile: userDockerfile, commit } = await resolveUserDockerfile(project, template);
-  const region = template.isShared
-    ? undefined
-    : await (deps.imageRegion ?? projectImageRegion)(project.projectId);
+  // A project template reads its project's `metadata` once: its image region,
+  // and the config store pick of its Dockerfile read. No second query.
+  const metadata = template.isShared || deps.imageRegion || !project.projectId ? undefined : await projectMetadata(project.projectId);
+  const { dockerfile: userDockerfile, commit } = await resolveUserDockerfile(
+    metadata === undefined ? project : withMetadata(project, metadata),
+    template,
+    deps.freshness,
+  );
+  const regionOf = async (): Promise<string | undefined> => {
+    if (template.isShared) return undefined;
+    if (deps.imageRegion) return deps.imageRegion(project.projectId);
+    return project.projectId ? imageRegionOf(project.projectId, metadata) : undefined;
+  };
+  const region = await regionOf();
   const hashInputs = {
     dockerfile: userDockerfile,
     contextTreeOid: template.isShared ? 'platform-default' : `template:${template.slug}`,
@@ -505,6 +582,7 @@ export async function computeTemplateIdentity(
 export async function resolveUserDockerfile(
   project: GitBackedProject,
   template: ResolvedTemplate,
+  freshness: false | 'tip-proof' = 'tip-proof',
 ): Promise<{ dockerfile: string; commit: string | null }> {
   if (template.isShared) return { dockerfile: PLATFORM_DEFAULT_USER_DOCKERFILE, commit: null };
   if (template.dockerfilePath) {
@@ -513,14 +591,20 @@ export async function resolveUserDockerfile(
     // process had not done a full fetch for 60 s, and a tip proof never counts
     // as one. So a project with its own Dockerfile paid a full fetch on nearly
     // every new session, in front of the provider create. One branch at most
-    // now, and the proof the env build shares makes it none.
-    const commitSha = await resolveCommitSha(project, project.defaultBranch, 'tip-proof');
-    const bytes = await readRepoFile(project, template.dockerfilePath, commitSha);
+    // now, and the proof the env build shares makes it none. A workspace served
+    // from its config volume reads the volume head, and `commit` is its id.
+    const served = await configReaderAt(project, project.defaultBranch, { gitAuth: 'none' });
+    const commitSha = served.store === 'volume' ? served.version! : await resolveCommitSha(project, project.defaultBranch, freshness);
+    const reader = served.store === 'volume' ? served : await configReaderAt(project, commitSha, { gitAuth: 'none' });
+    const bytes = await reader.readFile(template.dockerfilePath);
     const normalized = normalizeUserDockerfileForSnapshot(bytes);
     if (!normalized.trim()) {
       throw new Error(`Sandbox template "${template.slug}": Dockerfile ${template.dockerfilePath} is empty`);
     }
     return { dockerfile: normalized, commit: commitSha };
+  }
+  if (template.dockerfileInline?.trim()) {
+    return { dockerfile: normalizeUserDockerfileForSnapshot(template.dockerfileInline), commit: null };
   }
   if (template.image) {
     return { dockerfile: `FROM ${template.image}\n`, commit: null };
@@ -645,7 +729,7 @@ export async function settlePredecessorReapsForTests(): Promise<void> {
  * legacy managed namespaces, and skipped if ANY other template row still
  * references the name. Scoped `kpp2-` project images are excluded because this
  * path has no data-plane ownership proof. The ownership-aware per-project
- * reaper handles them; Daytona quota GC is the provider-specific pressure
+ * reaper handles them; the Platinum template quota GC is the pressure
  * backstop. Never throws — a failed reap falls back to later cleanup.
  */
 async function reapPredecessorSnapshot(
@@ -724,6 +808,7 @@ function synthesizedDefault(): ResolvedTemplate {
     provider: config.getDefaultProvider(),
     image: null,
     dockerfilePath: null,
+    dockerfileInline: null,
     entrypoint: null,
     cpu: DEFAULT_CPU,
     memoryGb: DEFAULT_MEMORY_GB,
@@ -747,9 +832,10 @@ function rowToResolved(row: DbSandboxTemplate): ResolvedTemplate {
     name: row.name,
     isShared: row.isShared,
     source: (row.source as ResolvedTemplate['source']) ?? 'toml',
-    provider: row.provider ?? 'daytona',
+    provider: row.provider ?? 'platinum',
     image: row.image,
     dockerfilePath: row.dockerfilePath,
+    dockerfileInline: row.dockerfileInline ?? null,
     entrypoint: row.entrypoint,
     cpu: row.cpu ?? DEFAULT_CPU,
     memoryGb: row.memoryGb ?? DEFAULT_MEMORY_GB,
@@ -772,12 +858,22 @@ function rowToResolved(row: DbSandboxTemplate): ResolvedTemplate {
 }
 
 /**
- * Upsert `sandbox.templates` entries from the project's kortix.yaml into the DB.
- * Best-effort: a broken manifest never blocks the boot path.
+ * Upsert the image-building `environments` of the project's kortix.yaml into the DB
+ * (one template per environment, slug = its name).
+ * Best-effort: a broken manifest never blocks the boot path. A manifest that
+ * cannot be read changes nothing, so a store outage never clears the
+ * project's default sandbox (`default_sandbox_slug`).
  */
 async function syncManifestTemplatesForProject(project: GitBackedProject): Promise<void> {
   try {
-    const parsed = await readManifest(project);
+    // A project that carries no `metadata` reads it first: the config store
+    // pick and `default_sandbox_slug` below share that one query.
+    const early = 'metadata' in project ? undefined : await projectMetadata(project.projectId);
+    // The config volume head of a workspace served from it, else git
+    // (`configReaderAt`). `rethrowReadErrors`: a failed read throws into the
+    // catch below instead of reading as "no manifest".
+    const reader = await configReaderAt(early === undefined ? project : withMetadata(project, early), project.defaultBranch, { gitAuth: 'none' });
+    const parsed = await reader.readServedManifest({ rethrowReadErrors: true });
     const tomlTemplates = extractSandboxTemplates(parsed?.raw ?? null);
     for (const tpl of tomlTemplates) {
       if (tpl.slug === DEFAULT_SANDBOX_SLUG) continue;
@@ -793,6 +889,7 @@ async function syncManifestTemplatesForProject(project: GitBackedProject): Promi
           provider: config.getDefaultProvider(),
           image: tpl.image ?? null,
           dockerfilePath: tpl.dockerfile ?? null,
+          dockerfileInline: tpl.dockerfileInline ?? null,
           entrypoint: tpl.entrypoint ?? null,
           cpu: clamp(tpl.spec.cpu, SANDBOX_SPEC_LIMITS.cpu),
           memoryGb: clamp(tpl.spec.memory, SANDBOX_SPEC_LIMITS.memory),
@@ -807,6 +904,7 @@ async function syncManifestTemplatesForProject(project: GitBackedProject): Promi
             name: tpl.name ?? tpl.slug,
             image: tpl.image ?? null,
             dockerfilePath: tpl.dockerfile ?? null,
+            dockerfileInline: tpl.dockerfileInline ?? null,
             entrypoint: tpl.entrypoint ?? null,
             cpu: clamp(tpl.spec.cpu, SANDBOX_SPEC_LIMITS.cpu),
             memoryGb: clamp(tpl.spec.memory, SANDBOX_SPEC_LIMITS.memory),
@@ -818,19 +916,15 @@ async function syncManifestTemplatesForProject(project: GitBackedProject): Promi
         });
     }
 
-    // Persist `sandbox.default` → projects.metadata.default_sandbox_slug, so
+    // Persist `default_environment` (when it builds an image) → projects.metadata.default_sandbox_slug, so
     // session boot can cheaply pick the project's default template without a
     // git fetch. Only honor a default that names a template we just synced
-    // (else it would point at nothing); clear it otherwise.
+    // (else it would point at nothing); clear it otherwise: the manifest was
+    // read and names no image-building default.
     const wantedDefault = extractSandboxDefault(parsed?.raw ?? null);
     const validDefault =
       wantedDefault && tomlTemplates.some((t) => t.slug === wantedDefault) ? wantedDefault : null;
-    const [projectRow] = await db
-      .select({ metadata: projectsView.metadata })
-      .from(projectsView)
-      .where(eq(projectsView.projectId, project.projectId))
-      .limit(1);
-    const meta = (projectRow?.metadata ?? {}) as Record<string, unknown>;
+    const meta = ((early === undefined ? await projectMetadata(project.projectId) : early) ?? {}) as Record<string, unknown>;
     const current = typeof meta.default_sandbox_slug === 'string' ? meta.default_sandbox_slug : null;
     if (current !== validDefault) {
       // FIX-J: SQL-side atomic merge of ONLY `default_sandbox_slug` (set / delete)
@@ -863,13 +957,9 @@ function clamp(
   return n;
 }
 
-function validateTemplateMutation(args: { image?: unknown; dockerfilePath?: unknown }): void {
-  const image = typeof args.image === 'string' && args.image.trim() ? args.image.trim() : null;
-  const dockerfilePath =
-    typeof args.dockerfilePath === 'string' && args.dockerfilePath.trim()
-      ? args.dockerfilePath.trim()
-      : null;
-  if (image && dockerfilePath) {
+function validateTemplateMutation(args: { image?: unknown; dockerfilePath?: unknown; dockerfile?: unknown }): void {
+  const set = (value: unknown) => typeof value === 'string' && value.trim() !== '';
+  if ([args.image, args.dockerfilePath, args.dockerfile].filter(set).length > 1) {
     throw new Error('Set exactly one of `image` or `dockerfile_path` (not both).');
   }
 }

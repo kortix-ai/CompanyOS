@@ -4,6 +4,7 @@ import { useTranslations } from '@/i18n/use-translations';
 
 import Link from '@/components/site-link';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
+import { Github } from '@kortix/ui/internal/icons/github';
 import { HeroBand, PageHero } from '@/features/marketing/kit/page-frame';
 import { useWalkthrough, WalkPanel, WalkTabs } from '@/features/marketing/kit/walkthrough';
 import { Terminal, Window } from '@/features/marketing/kit/window';
@@ -68,14 +69,14 @@ function ModelsStep() {
           const Icon = SOURCE_ICONS[source.id];
           return (
             <li key={source.id} className="flex items-center gap-4 px-4 py-3 sm:px-6">
-              <span className="bg-muted text-foreground flex size-9 shrink-0 items-center justify-center rounded-md">
+              <span className="bg-muted text-foreground flex size-9 shrink-0 items-center justify-center rounded-lg">
                 <Icon className="size-4.5" aria-hidden />
               </span>
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="text-foreground text-sm font-medium">{source.k}</span>
                 <span className="text-muted-foreground text-sm text-pretty">{source.v}</span>
               </div>
-              <span className="text-muted-foreground hidden shrink-0 rounded-sm border px-2 py-0.5 text-xs sm:inline">
+              <span className="text-muted-foreground hidden shrink-0 rounded-md border px-2 py-0.5 text-xs sm:inline">
                 {source.tag}
               </span>
             </li>
@@ -168,6 +169,7 @@ export function SovereignHero() {
           <>
             <MarketingButton variant="secondary" size="md" className="hit-area-y-1" asChild>
               <a href={hero.github.href} target="_blank" rel="noreferrer">
+                <span data-slot="icon" aria-hidden="true" className="inline-flex"><Github /></span>
                 {hero.github.label}
               </a>
             </MarketingButton>

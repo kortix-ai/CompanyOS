@@ -222,7 +222,7 @@ function ProviderRow({
       aria-current={selected || undefined}
       onClick={() => onSelect(row.id)}
       className={cn(
-        'group flex min-h-12 w-full items-center gap-3 rounded-md px-3 py-2 text-left',
+        'group flex min-h-12 w-full items-center gap-3 px-3 py-2 text-left',
         'hover:bg-muted/60 transition-[background-color] duration-(--duration-normal) ease-out',
         'focus-visible:ring-ring/50 outline-none focus-visible:ring-2',
         selected && 'bg-muted hover:bg-muted',
@@ -266,13 +266,15 @@ function ProviderGroup({
 }) {
   if (rows.length === 0) return null;
   return (
-    <section className="flex flex-col gap-0.5" aria-label={label}>
-      <h3 className="text-muted-foreground px-3 pb-1 text-xs font-medium tabular-nums">
+    <section className="flex flex-col" aria-label={label}>
+      <h3 className="text-muted-foreground px-1 pb-1.5 text-xs font-medium tabular-nums">
         {label}
       </h3>
-      {rows.map((row) => (
-        <ProviderRow key={row.id} row={row} selected={row.id === selectedId} onSelect={onSelect} />
-      ))}
+      <div className="bg-popover divide-border divide-y overflow-hidden rounded-lg border">
+        {rows.map((row) => (
+          <ProviderRow key={row.id} row={row} selected={row.id === selectedId} onSelect={onSelect} />
+        ))}
+      </div>
     </section>
   );
 }
@@ -309,7 +311,7 @@ export function ProviderConnectView({
         <InputGroupSearchClear onClick={() => onSearchChange('')} />
       </InputGroupSearch>
 
-      {note ? <p className="text-muted-foreground px-3 text-xs text-pretty">{note}</p> : null}
+      {note ? <p className="text-muted-foreground px-1 text-xs text-pretty">{note}</p> : null}
 
       {empty ? (
         <EmptyState size="sm" title={t('noMatch', { query: search.trim() })} />
@@ -332,7 +334,7 @@ export function ProviderConnectView({
 
       {hiddenCount > 0 && onLoadMore ? (
         <div className="flex items-center gap-2 px-1" data-provider-load-more="">
-          <Button variant="ghost" size="sm" onClick={onLoadMore}>
+          <Button variant="ghost" onClick={onLoadMore}>
             {t('showMore')}
           </Button>
           <span className="text-muted-foreground text-xs tabular-nums">
@@ -387,6 +389,32 @@ export function useManagedProvider(projectId: string | null): LlmProviderEntry {
       managed: true,
     };
   }, [pickerCatalog, tAccess]);
+}
+
+/**
+ * Every provider id with a usable credential: the project's own connections
+ * plus the usable pooled (account-level) ones. Ids stay raw, so a ChatGPT
+ * login is `codex` here and `connectedVia` can still say "signIn".
+ */
+export function providerConnectionIds(
+  connectedIds: Iterable<string | null | undefined>,
+  pooledProviderIds: Iterable<string | null | undefined>,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const id of [...connectedIds, ...pooledProviderIds]) if (id) ids.add(id);
+  return ids;
+}
+
+/**
+ * True when a provider ROW is connected. A subscription login connects the
+ * row it belongs to under its own id (`codex` → OpenAI, `claude-agent` →
+ * Anthropic, `SUBSCRIPTION_ROW`), whether the project holds it or the
+ * account shares it. The usage meter maps through the same table.
+ */
+export function providerRowConnected(rowId: string, ids: ReadonlySet<string>): boolean {
+  if (ids.has(rowId)) return true;
+  for (const id of ids) if (SUBSCRIPTION_ROW[id] === rowId) return true;
+  return false;
 }
 
 /** Provider ids that hold a usable pooled (account-level) key for this project. */
@@ -483,6 +511,7 @@ export function ProviderConnect({
   ], [access.data?.enforced, managedProvider, catalogRevision]);
 
   const { inUse, available } = useMemo(() => {
+    const ids = providerConnectionIds(connectedIds, pooled.pooledProviderIds);
     const ordered = orderProviderRows({
       providers: searchable,
       firstClassIds: ['kortix', ...FIRST_CLASS_PROVIDER_IDS],
@@ -503,13 +532,10 @@ export function ProviderConnect({
         status:
           method === 'included'
             ? entry.models.length > 0 ? 'included' : 'none'
-            : connectedIds.has(entry.id) ||
-                pooled.pooledProviderIds.has(entry.id) ||
-                // A ChatGPT sign-in connects OpenAI as provider `codex`.
-                (entry.id === 'openai' && connectedIds.has('codex'))
+            : providerRowConnected(entry.id, ids)
               ? 'connected'
               : 'none',
-        via: connectedVia(entry.id, connectedIds),
+        via: connectedVia(entry.id, ids),
         disabled: disabledProviders.has(entry.id),
         usage: usageByRow.get(entry.id) ?? null,
       };
@@ -542,7 +568,7 @@ export function ProviderConnect({
         size="sm"
         title={tPooled('loadError')}
         action={
-          <Button size="sm" variant="secondary" disabled={pooled.isFetching} onClick={pooled.refetch}>
+          <Button variant="secondary" disabled={pooled.isFetching} onClick={pooled.refetch}>
             {common('retry')}
           </Button>
         }

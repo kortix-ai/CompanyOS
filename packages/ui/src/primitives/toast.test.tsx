@@ -189,6 +189,13 @@ describe("toast factories — duration", () => {
     }
   });
 
+  test("loadingToast with success: false closes with no success toast", async () => {
+    reset();
+    await loadingToast("Starting", Promise.resolve("ok"), { success: false });
+    expect(customCalls.length).toBe(1);
+    expect(dismissed.length).toBe(1);
+  });
+
   test("loadingToast renders for Infinity regardless of an explicit duration", () => {
     reset();
     void loadingToast("Saved", Promise.resolve("ok"), { duration: 500 });
@@ -315,7 +322,7 @@ describe("loadingToast — promise chaining", () => {
 });
 
 describe("toast options — actions, entity, compact", () => {
-  test("actions render as xs ghost buttons, with meta after them", () => {
+  test("actions render as sm ghost buttons, with meta after them", () => {
     reset();
     successToast("Trigger created", {
       actions: [

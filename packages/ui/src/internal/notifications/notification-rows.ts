@@ -99,10 +99,12 @@ export function notificationTag(row: InboxNotification): string {
 
 /**
  * Where a row's open action goes, named by the page its `url` opens: its
- * session, the Reminders page (a reminder alert), or the Triggers page.
+ * session, the workspace's channels (a channel health alert), the Reminders
+ * page (a reminder alert), or the Triggers page.
  */
-export function rowDestination(row: InboxNotification): 'session' | 'reminders' | 'triggers' {
+export function rowDestination(row: InboxNotification): 'session' | 'channels' | 'reminders' | 'triggers' {
   if (row.session_id) return 'session';
+  if (row.kind === 'channel_failed' || row.kind === 'channel_recovered') return 'channels';
   const path = new URL(row.url, 'http://kortix.invalid').pathname;
   // `/admin/loops` since 2026-10-28; a row stored before carries `/reminders`.
   return path.endsWith('/admin/loops') || path.endsWith('/reminders') ? 'reminders' : 'triggers';
@@ -155,7 +157,18 @@ const NEEDS_YOU_KINDS: ReadonlySet<InboxNotification['kind']> = new Set([
   'turn_error',
   'automation_failed',
   'capture_device_down',
+  // A channel's messages start no session until someone fixes the cause.
+  'channel_failed',
 ]);
+
+/**
+ * Whether a row waits on the person: a Needs you kind, unless it is an ask a
+ * person already closed (`resolved`: answered, dismissed, decided or expired).
+ * A resolved ask is in no tab but All.
+ */
+function waitsOnPerson(row: InboxNotification): boolean {
+  return NEEDS_YOU_KINDS.has(row.kind) && row.resolved !== true;
+}
 
 /**
  * The rows a tab shows: unread first, so an untouched row never sits between
@@ -163,7 +176,11 @@ const NEEDS_YOU_KINDS: ReadonlySet<InboxNotification['kind']> = new Set([
  */
 export function tabRows(rows: readonly InboxNotification[], tab: NotificationTab): InboxNotification[] {
   const shown =
-    tab === 'all' ? [...rows] : rows.filter((row) => NEEDS_YOU_KINDS.has(row.kind) === (tab === 'needs'));
+    tab === 'all'
+      ? [...rows]
+      : tab === 'needs'
+        ? rows.filter(waitsOnPerson)
+        : rows.filter((row) => !NEEDS_YOU_KINDS.has(row.kind));
   return shown.sort((a, b) => Number(a.read) - Number(b.read));
 }
 

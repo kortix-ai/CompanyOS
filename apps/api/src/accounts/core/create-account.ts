@@ -6,6 +6,7 @@ import { config } from '../../config';
 import { assignRole, SYSTEM_ACTOR } from '../../iam/assignments';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
+import { captureProductEvent } from '../../shared/product-analytics';
 import { syncSignupContactToMailtrap } from '../mailtrap-contacts';
 import { insertAccountRow, type AccountRow } from '../../workspaces/rows';
 
@@ -34,9 +35,13 @@ export async function createOwnedAccount(input: {
   userId: string;
   name: string;
   email?: string | null;
+  /** The account's id, instead of a random one: a create the caller retries converges on it (an eval trial's workspace). */
+  accountId?: string;
+  /** false: the account never takes the person's one free credit grant (a workspace Kortix makes for them, not one they made). */
+  freeCredits?: boolean;
 }): Promise<CreatedAccountRow> {
   const { userId, name, email } = input;
-  const account = await insertAccountRow({ name });
+  const account = await insertAccountRow({ name, ...(input.accountId ? { accountId: input.accountId } : {}) });
 
   await db.insert(accountMemberships).values({
     userId,
@@ -54,7 +59,12 @@ export async function createOwnedAccount(input: {
   if (config.KORTIX_BILLING_INTERNAL_ENABLED) {
     try {
       // One free grant per person: only their first workspace gets credits.
-      const freeCredits = await claimFirstWorkspaceFreeCredits(userId, account.accountId);
+      // The claim row is written either way: it marks the workspace that may
+      // start the signup trial (`startSignupTrial`).
+      const claimed = input.freeCredits === false ? false : await claimFirstWorkspaceFreeCredits(userId, account.accountId);
+      // With the card-backed signup trial on, the first workspace gets no Free
+      // credits: its credits come from the trial, which needs a card.
+      const freeCredits = claimed && !config.KORTIX_SIGNUP_TRIAL_ENABLED;
       await initializeFreeTierAccount(account.accountId, { freeCredits });
     } catch (err) {
       logger.warn('[accounts] Failed to initialize free tier', {
@@ -72,6 +82,13 @@ export async function createOwnedAccount(input: {
       }),
     );
   }
+
+  captureProductEvent({
+    userId,
+    event: 'account_created',
+    accountId: account.accountId,
+    dedupeKey: account.accountId,
+  });
 
   return account;
 }

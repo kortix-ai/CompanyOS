@@ -112,6 +112,8 @@ export interface RequestContext {
   ip?: string;
   /** JWT's `aal` claim — 'aal1' = password-only, 'aal2' = MFA-verified. */
   mfaAal?: string;
+  /** The held call a person approved, when this request is its run: one HUMAN_ONLY action passes. */
+  approvedExecutionId?: string;
 }
 
 export interface Actor {
@@ -126,9 +128,11 @@ export interface Actor {
 
 /** A principal reference, in the canonical `role_assignments` vocabulary.
  *  `project` = everyone with access to the project `id`; it only ever holds
- *  object grants and is never an acting principal. */
+ *  object grants and is never an acting principal. `role` = whoever holds the
+ *  role `id` (a config grant: Drive-style general access, AD40); it is never
+ *  an acting principal and `resolvePrincipal` never reads it. */
 export interface PrincipalRef {
-  type: 'user' | 'group' | 'service_account' | 'pending' | 'project';
+  type: 'user' | 'group' | 'service_account' | 'pending' | 'project' | 'role';
   id: string;
 }
 
@@ -234,8 +238,10 @@ export type { TokenBinding } from '../types';
  * NOTE the pre-existing hazard this inherits: `project_id` is immutable after
  * mint, but `agent_grant` on the same row IS rewritten by
  * `remintSessionAgentGrant`, so a re-mint can lag one TTL window on a replica
- * that did not perform the write (engines.md §23). Unchanged here on purpose —
- * fixing it is a separate decision with its own latency cost.
+ * that did not perform the write (engines.md §23). The writing replica drops
+ * the rewritten tokens' entries before it re-plans the session's box from the
+ * new grant. The other replicas are unchanged here on purpose — fixing them
+ * is a separate decision with its own latency cost.
  */
 const loadTokenBinding = ttlMemo({
   ttlMs: TTL_MS,
@@ -339,17 +345,20 @@ export async function tokenCredential(
   sessionId: string | null,
   /** The token's row as this request already read it, when it did. */
   known?: TokenBinding,
+  /** The token's user as this request authenticated it: a token that names
+   *  its own service account authorizes as its agent, whatever its grant. */
+  userId?: string,
 ): Promise<Credential> {
   const binding = known ?? (await loadTokenBinding(tokenId));
   const serviceAccountId = binding?.serviceAccountId ?? null;
   if (serviceAccountId) {
-    const [activated, agentPrincipal] = await Promise.all([
-      accountId ? loadServiceAccountActivation(serviceAccountId, accountId) : Promise.resolve(false),
-      agentPrincipalModeFor(binding?.projectId ?? null, binding?.agentGrant ?? null),
-    ]);
     // A key that names a service account and no session (`sessionId` read from
     // the row; the request's own value when the seeded binding lacks it).
     const tokenSessionId = binding?.sessionId !== undefined ? binding.sessionId : sessionId;
+    const [activated, agentPrincipal] = await Promise.all([
+      accountId ? loadServiceAccountActivation(serviceAccountId, accountId) : Promise.resolve(false),
+      agentPrincipalModeFor(binding?.projectId ?? null, binding?.agentGrant ?? null, { serviceAccountId, userId, sessionId: tokenSessionId }),
+    ]);
     return {
       kind: 'agent_session',
       tokenId,
@@ -400,13 +409,18 @@ export async function actorForToken(
   userId: string,
   accountId: string,
   tokenId: string | null | undefined,
-  opts: { sessionId?: string | null; ctx?: Actor['ctx'] } = {},
+  opts: {
+    sessionId?: string | null;
+    ctx?: Actor['ctx'];
+    /** The token's row as the caller just read it (`validateAccountTokenById`), instead of the memo. */
+    known?: TokenBinding;
+  } = {},
 ): Promise<Actor> {
   if (!tokenId) return actorForUser(userId, accountId, opts.ctx ?? {});
   return {
     userId,
     accountId,
-    credential: await tokenCredential(tokenId, accountId, opts.sessionId ?? null),
+    credential: await tokenCredential(tokenId, accountId, opts.sessionId ?? null, opts.known, userId),
     ctx: opts.ctx ?? {},
   };
 }

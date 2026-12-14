@@ -294,6 +294,7 @@ describe('one delivery mode: every row steers a live turn', () => {
           fallbacks.push(reason);
         },
         turnIdentity: async () => (over.turnIdentity === undefined ? ACTOR : over.turnIdentity),
+        stopRequested: async () => false,
       },
     };
     return { deps, fallbacks };
@@ -306,6 +307,18 @@ describe('one delivery mode: every row steers a live turn', () => {
       expect(await admitInboxPrompt(liveRow(payload), deps)).toEqual({ admit: true, steerInto: 'msg_1' });
       expect(fallbacks).toEqual([]);
     }
+  });
+
+  test('a sender that is no person (a trigger fire, an email) never steers a person\'s turn: it starts its own', async () => {
+    for (const source of ['trigger:webhook', 'trigger:cron', 'email']) {
+      const { deps, fallbacks } = steerDeps();
+      const admitted = await admitInboxPrompt(liveRow({}, { source }), deps);
+      expect(admitted).not.toMatchObject({ admit: true, steerInto: expect.any(String) });
+      expect(fallbacks).toEqual([]);
+    }
+    // A person's own reminder keeps the session's identity: it steers.
+    const { deps } = steerDeps();
+    expect(await admitInboxPrompt(liveRow({}, { source: 'trigger:reminder' }), deps)).toEqual({ admit: true, steerInto: 'msg_1' });
   });
 
   test("a row from the session's own subagent or another session of the turn's identity steers", async () => {

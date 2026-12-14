@@ -105,7 +105,7 @@ export function ConnectPlanRows({
                 type="button"
                 onClick={() => openConnectProvider('providers', plan.providerId)}
                 className={cn(
-                  'hover:bg-muted/60 focus-visible:ring-kortix-base flex w-full min-w-0 items-center gap-3 rounded-lg pr-3.5 text-left transition-colors outline-none focus-visible:ring-[0.6px]',
+                  'hover:bg-muted/60 focus-visible:ring-kortix-base flex w-full min-w-0 items-center gap-3 rounded-xl pr-3.5 text-left transition-colors outline-none focus-visible:ring-[0.6px]',
                   // Above the composer: a bordered tile, the plan on a second line.
                   above ? 'border-border bg-popover border py-2.5 pl-3' : 'py-2 pl-2.5',
                 )}
@@ -142,7 +142,7 @@ export function ConnectPlanRows({
                   type="button"
                   aria-label={t('hidePlan', { name: plan.name })}
                   onClick={() => dismiss(plan.providerId)}
-                  className="text-muted-foreground hover:text-foreground focus-visible:ring-kortix-base absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-lg opacity-0 transition-opacity outline-none group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:ring-[0.6px]"
+                  className="text-muted-foreground hover:text-foreground focus-visible:ring-kortix-base absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-xl opacity-0 transition-opacity outline-none group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:ring-[0.6px]"
                 >
                   <Close />
                 </button>
@@ -160,15 +160,15 @@ export function ConnectPlanRows({
  * composer. New projects run on Kortix models, and most people already pay
  * for ChatGPT or Claude.
  *
- * Shown only when a model already runs (with none, the composer's own
- * `ModelConnectionBar` shows the same rows, undismissible), no ChatGPT or
- * Claude plan serves one yet, and the viewer may change the project's models.
- * `px-4` is the composer shell's gutter, so the rows span the card's width.
+ * The composer's `ModelConnectionBar` renders it, only when the composer has a
+ * model (with none, the bar shows the same rows, undismissible). It then shows
+ * when a model already runs, no ChatGPT or Claude plan serves one yet, and the
+ * viewer may change the project's models.
  */
-export function SubscriptionOffer({ projectId }: { projectId: string }) {
+export function SubscriptionOffer({ projectId, className }: { projectId: string; className?: string }) {
   const models = useWorkspaceModels(projectId);
   const { canWriteProviders } = useModelConnectionGate(undefined, { projectId });
   const show =
     canWriteProviders && models.some(isRunnableModel) && !hasRunnableSubscriptionModel(models);
-  return show ? <ConnectPlanRows projectId={projectId} dismissible className="px-4" /> : null;
+  return show ? <ConnectPlanRows projectId={projectId} dismissible className={className} /> : null;
 }

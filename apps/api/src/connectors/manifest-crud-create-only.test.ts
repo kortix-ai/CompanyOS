@@ -6,6 +6,7 @@ import {
 import * as realConnectorSync from './sync';
 
 let storedConnectors: Record<string, unknown>[] = [];
+let storedAgents: Record<string, unknown> = {};
 let commitCalls = 0;
 let commitAttempts = 0;
 let syncCalls = 0;
@@ -68,7 +69,11 @@ const fakeDb: any = {
   transaction: async (callback: (tx: any) => Promise<unknown>) => callback(fakeDb),
 };
 
-mock.module('../shared/db', () => ({ db: fakeDb }));
+mock.module('../shared/db', () => ({ db: fakeDb, withDbTransaction: (fn: () => Promise<unknown>) => fn() }));
+let gitHostingChecks = 0;
+mock.module('../shared/git-hosting-dependency', () => ({
+  assertGitHostingConnectionsUnreferenced: async () => { gitHostingChecks++; throw new Error('This Git sign-in is used by a workspace repository.'); },
+}));
 mock.module('../projects/lib/git', () => ({
   withProjectGitAuth: async (project: Record<string, unknown>) => ({
     ...project,
@@ -83,6 +88,7 @@ mock.module('../projects/surface', () => ({
       revision: String(manifestRevision),
       raw: {
         connectors: structuredClone(storedConnectors),
+        agents: structuredClone(storedAgents),
       },
     };
     manifestReads += 1;
@@ -93,7 +99,7 @@ mock.module('../projects/surface', () => ({
     _project: unknown,
     manifest: {
       revision?: string | null;
-      raw: { connectors?: Record<string, unknown>[] };
+      raw: { connectors?: Record<string, unknown>[]; agents?: Record<string, unknown> };
     },
   ) => {
     commitAttempts += 1;
@@ -125,12 +131,19 @@ mock.module('../projects/surface', () => ({
       }
       commitCalls += 1;
       storedConnectors = structuredClone(manifest.raw.connectors ?? []);
+      storedAgents = structuredClone(manifest.raw.agents ?? {});
       manifestRevision += 1;
       return { ok: true as const };
     } finally {
       releaseCommit();
     }
   },
+  // drives/project-folder.ts, drives/routes.ts and the project folder import load these; inert in this suite.
+  loadProjectFolderImport: async () => ({}),
+  projectCapabilityAllowed: async () => false,
+  refusesSelfMerge: () => false,
+  repositoryAccessFromSessionMetadata: () => true,
+  resolveChangeRequestBase: () => ({ ok: true, baseRef: 'main' }),
 }));
 // Spread the real module: `mock.module` replaces it WHOLESALE, so a stub that
 // lists exports by hand deletes every export it omits — the failure surfaces in
@@ -145,6 +158,8 @@ mock.module('./sync', () => ({
 }));
 
 const {
+  upsertConnectorPolicySetInManifest,
+  renameConnectorPolicySetInManifest,
   deleteConnectorFromManifest,
   setConnectorAuthorizationStrategyInManifest,
   setConnectorCredentialModeInManifest,
@@ -162,6 +177,7 @@ const { ensureChannelConnectorDeclared, removeChannelConnectorDeclared } = await
 beforeEach(() => {
   manifestRetry.sleep = async () => {};
   storedConnectors = [];
+  storedAgents = {};
   commitCalls = 0;
   commitAttempts = 0;
   syncCalls = 0;
@@ -182,7 +198,7 @@ describe('deleteConnectorFromManifest connection cleanup', () => {
     storedConnectors = [
       {
         slug: 'mail-primary',
-        provider: 'pipedream',
+        provider: 'composio',
         app: 'gmail',
       },
     ];
@@ -194,6 +210,13 @@ describe('deleteConnectorFromManifest connection cleanup', () => {
       projectSessionConnectorBindings,
       connectorsTable,
     ]);
+    expect(gitHostingChecks).toBe(0);
+  });
+
+  test('a platform Git hosting connector a repository still uses is never deleted', async () => {
+    await expect(deleteConnectorFromManifest('project-1', 'git-hosting-gitlab')).rejects.toThrow('used by a workspace repository');
+    expect(gitHostingChecks).toBe(1);
+    expect(deletedTables).toEqual([]);
   });
 });
 
@@ -203,7 +226,7 @@ describe('upsertConnectorInManifest create-only requests', () => {
     const draft = {
       slug: 'mail-primary',
       name: 'Primary mail',
-      provider: 'pipedream' as const,
+      provider: 'composio' as const,
       app: 'gmail',
       create_only: true,
     };
@@ -231,7 +254,7 @@ describe('upsertConnectorInManifest create-only requests', () => {
       {
         slug: 'mail-primary',
         name: 'Primary mail',
-        provider: 'pipedream',
+        provider: 'composio',
         app: 'gmail',
       },
     ]);
@@ -242,7 +265,7 @@ describe('upsertConnectorInManifest create-only requests', () => {
       {
         slug: 'mail-primary',
         name: 'Old name',
-        provider: 'pipedream',
+        provider: 'composio',
         app: 'gmail',
         authorization_strategy: 'user',
       },
@@ -251,7 +274,7 @@ describe('upsertConnectorInManifest create-only requests', () => {
     const result = await upsertConnectorInManifest('project-1', 'account-1', {
       slug: 'mail-primary',
       name: 'New name',
-      provider: 'pipedream',
+      provider: 'composio',
       app: 'gmail',
     });
 
@@ -261,7 +284,7 @@ describe('upsertConnectorInManifest create-only requests', () => {
     expect(storedConnectors[0]).toEqual({
       slug: 'mail-primary',
       name: 'New name',
-      provider: 'pipedream',
+      provider: 'composio',
       app: 'gmail',
       authorization_strategy: 'user',
     });
@@ -276,7 +299,7 @@ describe('upsertConnectorInManifest create-only requests', () => {
 
     const result = await upsertConnectorInManifest('project-1', 'account-1', {
       slug: 'mail-primary',
-      provider: 'pipedream',
+      provider: 'composio',
       app: 'gmail',
     });
 
@@ -295,7 +318,7 @@ describe('upsertConnectorInManifest create-only requests', () => {
 
     const result = await upsertConnectorInManifest('project-1', 'account-1', {
       slug: 'mail-primary',
-      provider: 'pipedream',
+      provider: 'composio',
       app: 'gmail',
     });
 
@@ -316,7 +339,7 @@ describe('upsertConnectorInManifest create-only requests', () => {
       {
         slug: 'mail-primary',
         name: 'Existing mail',
-        provider: 'pipedream',
+        provider: 'composio',
         app: 'gmail',
       },
     ];
@@ -324,7 +347,7 @@ describe('upsertConnectorInManifest create-only requests', () => {
     const result = await upsertConnectorInManifest('project-1', 'account-1', {
       slug: 'mail-primary',
       name: 'Replacement mail',
-      provider: 'pipedream',
+      provider: 'composio',
       app: 'gmail',
       create_only: true,
     });
@@ -387,7 +410,7 @@ describe('every connector manifest mutation retries one revision conflict', () =
       storedConnectors = [
         {
           slug: 'mail-primary',
-          provider: 'pipedream',
+          provider: 'composio',
           app: 'gmail',
           authorization_strategy: 'project',
         },
@@ -407,7 +430,7 @@ describe('every connector manifest mutation retries one revision conflict', () =
     storedConnectors = [
       {
         slug: 'mail-primary',
-        provider: 'pipedream',
+        provider: 'composio',
         app: 'gmail',
         authorization_strategy: 'project',
       },
@@ -485,8 +508,8 @@ describe('entry mutation boundary characterization', () => {
 
   for (const [index, mutate] of mutations.entries()) {
     test(`mutation ${index} edits the fresh retry entry and syncs only its slug`, async () => {
-      storedConnectors = [{ slug: 'mail-primary', provider: 'pipedream', app: 'gmail', name: 'Old' }];
-      conflictEntry = { slug: 'mail-primary', provider: 'pipedream', app: 'gmail', name: 'Concurrent', sensitive: true };
+      storedConnectors = [{ slug: 'mail-primary', provider: 'composio', app: 'gmail', name: 'Old' }];
+      conflictEntry = { slug: 'mail-primary', provider: 'composio', app: 'gmail', name: 'Concurrent', sensitive: true };
       forcedCommitConflicts = 1;
       expect(await mutate()).toMatchObject({ ok: true });
       expect(storedConnectors[0]?.name).toBe(index === 3 ? 'Mail' : 'Concurrent');
@@ -520,7 +543,7 @@ describe('entry mutation boundary characterization', () => {
   });
 
   test('name trims, sensitive false deletes, and shared removes the legacy credential key', async () => {
-    storedConnectors = [{ slug: 'mail-primary', provider: 'pipedream', app: 'gmail', sensitive: true }];
+    storedConnectors = [{ slug: 'mail-primary', provider: 'composio', app: 'gmail', sensitive: true }];
     expect(await mutations[3]()).toMatchObject({ ok: true });
     expect(storedConnectors[0]?.name).toBe('Mail');
     expect(await mutations[2]()).toMatchObject({ ok: true });
@@ -529,4 +552,37 @@ describe('entry mutation boundary characterization', () => {
     expect(await mutations[0]()).toMatchObject({ ok: true });
     expect(storedConnectors[0]).not.toHaveProperty('credential');
   });
+});
+
+
+describe('policy ownership characterization', () => {
+  test('rename retries fresh manifest and rewrites the assignment in the same commit', async () => {
+    storedConnectors = [{ slug: 'mail-primary', provider: 'mcp', url: 'https://example.test/mcp', policy_sets: { reader: { policies: [] } } }];
+    storedAgents = { helper: { connectors: ['mail-primary'], policy_sets: { 'mail-primary': 'reader' } } };
+    forcedCommitConflicts = 1;
+    conflictEntry = { ...storedConnectors[0], name: 'Concurrent definition edit' };
+    expect(await renameConnectorPolicySetInManifest('project-1', 'account-1', 'mail-primary', 'reader', 'viewer')).toMatchObject({ ok: true });
+    expect(storedConnectors).toEqual([{ ...conflictEntry, policy_sets: { viewer: { policies: [] } } }]);
+    expect(storedAgents).toEqual({ helper: { connectors: ['mail-primary'], policy_sets: { 'mail-primary': 'viewer' } } });
+    expect(commitAttempts).toBe(2);
+    expect(commitCalls).toBe(1);
+    expect(syncedSlugs).toEqual(['mail-primary']);
+  });
+
+  test('empty base rules remove the field and sync only the named connector', async () => {
+    storedConnectors = [{ slug: 'mail-primary', provider: 'mcp', url: 'https://example.test/mcp', policies: [{ match: '*', action: 'block' }] }];
+    expect(await setConnectorPoliciesInManifest('project-1', 'account-1', 'mail-primary', [])).toMatchObject({ ok: true });
+    expect(storedConnectors).toEqual([{ slug: 'mail-primary', provider: 'mcp', url: 'https://example.test/mcp' }]);
+    expect(syncedSlugs).toEqual(['mail-primary']);
+  });
+});
+
+
+test('existing set without edits and rename to itself do not commit, but sync only the slug', async () => {
+  storedConnectors = [{ slug: 'mail-primary', provider: 'mcp', url: 'https://example.test/mcp', policy_sets: { reader: {} } }];
+  expect(await upsertConnectorPolicySetInManifest('project-1', 'account-1', 'mail-primary', 'reader', undefined)).toMatchObject({ ok: true });
+  expect(await renameConnectorPolicySetInManifest('project-1', 'account-1', 'mail-primary', 'reader', 'reader')).toMatchObject({ ok: true });
+  expect(commitCalls).toBe(0);
+  expect(syncCalls).toBe(2);
+  expect(syncedSlugs).toEqual(['mail-primary']);
 });

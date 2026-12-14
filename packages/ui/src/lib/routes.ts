@@ -28,6 +28,8 @@ export interface UiRoutes {
   goals: (projectId: string) => string | null;
   /** The project's artifacts (flag `artifacts`); one is `<artifacts>/<artifact_id>`. */
   artifacts: (projectId: string) => string | null;
+  /** @deprecated The calendar was removed (2026-12-04); ignored. Removed in the next major. */
+  calendar?: (projectId: string) => string | null;
   /** One space: a channel and its tabs (`?tab=` opens one). */
   space: (projectId: string, slug: string) => string | null;
   members: (projectId: string) => string | null;
@@ -58,6 +60,38 @@ export interface UiRoutes {
    * the host serves Review only inside its `customize` route.
    */
   review?: (projectId: string) => string | null;
+  /**
+   * The person's notification Inbox (`/inbox` on apps/web). It spans every
+   * workspace, so it takes no project. The workspace sidebar links it. A host
+   * that maps any route with `setUiRoutes` links it only when it maps `inbox`
+   * too, so it never links a page it does not serve.
+   */
+  inbox?: () => string | null;
+  /**
+   * The workspace's Spaces (session groups, flag `session_groups`), and one
+   * space's page. apps/web pages: a host that maps any route links them only
+   * when it maps them too.
+   */
+  sessionSpaces?: (projectId: string) => string | null;
+  sessionSpace?: (projectId: string, groupId: string) => string | null;
+  /**
+   * The workspace's Bots (flag `kortix_bot`), and one Bot's page (its private
+   * chat) with `botId`. An apps/web page: a host that maps any route links it
+   * only when it maps `bots` too.
+   */
+  bots?: (projectId: string, botId?: string) => string | null;
+  /**
+   * The Bot template library (flag `kortix_bot`). Its own top-level segment,
+   * so no template path is read as a `/bot/<botId>`. An apps/web page: a host
+   * that maps any route links it only when it maps `botTemplates` too.
+   */
+  botTemplates?: (projectId: string) => string | null;
+  /**
+   * The caller's Bot tasks (flag `kortix_bot`), and one task open in it with
+   * `taskId` (`?task=<task_id>`). An apps/web page: a host that maps any route
+   * links it only when it maps `tasks` too.
+   */
+  tasks?: (projectId: string, taskId?: string) => string | null;
 }
 
 const DEFAULT_ROUTES = {
@@ -77,9 +111,14 @@ const DEFAULT_ROUTES = {
   channel: (p: string, slug: string) => `/workspaces/${p}/c/${slug}`,
   dm: (p: string, agentName: string) => `/workspaces/${p}/dm/${encodeURIComponent(agentName)}`,
   memory: (p: string) => `/workspaces/${p}/memory`,
-  // The workspace Inbox page IS the Review queue (KRTX-4799); the old
-  // `/workspaces/<id>/review` route redirects here.
-  review: (p: string) => `/workspaces/${p}/inbox?view=review`,
+  // The workspace Review queue has its own page.
+  review: (p: string) => `/workspaces/${p}/review`,
+  inbox: () => '/inbox',
+  sessionSpaces: (p: string) => `/workspaces/${p}/spaces`,
+  sessionSpace: (p: string, groupId: string) => `/workspaces/${p}/space/${encodeURIComponent(groupId)}`,
+  bots: (p: string, botId?: string) => `/workspaces/${p}/bot${botId ? `/${encodeURIComponent(botId)}` : ''}`,
+  botTemplates: (p: string) => `/workspaces/${p}/bot-templates`,
+  tasks: (p: string, taskId?: string) => `/workspaces/${p}/tasks${taskId ? `?task=${encodeURIComponent(taskId)}` : ''}`,
 };
 
 export const defaultUiRoutes: UiRoutes = DEFAULT_ROUTES;
@@ -96,7 +135,26 @@ export function setUiRoutes(overrides: Partial<UiRoutes>): void {
   const admin = overrides.admin ?? overrides.customize;
   // A host that routes its own customize pages serves Review there unless it also routes `review`.
   const review = overrides.review ?? (overrides.customize ? undefined : DEFAULT_ROUTES.review);
-  routes = { ...DEFAULT_ROUTES, ...overrides, ...(admin ? { admin } : {}), review };
+  // Inbox is apps/web's page: a host that maps any route links it only when it maps `inbox`.
+  const inbox = overrides.inbox ?? (Object.keys(overrides).length === 0 ? DEFAULT_ROUTES.inbox : undefined);
+  const ownsAll = Object.keys(overrides).length === 0;
+  const sessionSpaces = overrides.sessionSpaces ?? (ownsAll ? DEFAULT_ROUTES.sessionSpaces : undefined);
+  const sessionSpace = overrides.sessionSpace ?? (ownsAll ? DEFAULT_ROUTES.sessionSpace : undefined);
+  const bots = overrides.bots ?? (ownsAll ? DEFAULT_ROUTES.bots : undefined);
+  const botTemplates = overrides.botTemplates ?? (ownsAll ? DEFAULT_ROUTES.botTemplates : undefined);
+  const tasks = overrides.tasks ?? (ownsAll ? DEFAULT_ROUTES.tasks : undefined);
+  routes = {
+    ...DEFAULT_ROUTES,
+    ...overrides,
+    ...(admin ? { admin } : {}),
+    review,
+    inbox,
+    sessionSpaces,
+    sessionSpace,
+    bots,
+    botTemplates,
+    tasks,
+  };
 }
 
 export function uiRoutes(): UiRoutes {

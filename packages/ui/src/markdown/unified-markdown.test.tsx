@@ -8,6 +8,7 @@ import { UiProvider } from '../providers/ui-provider';
 
 import { MarkdownImage, UnifiedMarkdown } from './unified-markdown';
 import { prepareMarkdownSource } from './unified-markdown-utils';
+import { splitSoftBreaks } from './soft-breaks';
 
 const HOST_COMPONENTS = { ConnectorConnectModal: () => null };
 
@@ -866,4 +867,122 @@ describe('MarkdownImage — a remote image in untrusted content', () => {
     expect(html).not.toContain('class="truncate"');
     expect(html).not.toContain('<img');
   });
+});
+
+describe('UnifiedMarkdown line breaks', () => {
+  const render = (content: string, variant?: 'message' | 'document') =>
+    renderToStaticMarkup(
+      withIntl(<UnifiedMarkdown trust="agent" content={content} variant={variant} lineBreaks="chat" />),
+    );
+
+  test('a message without lineBreaks="chat" (file preview, scraped page) keeps CommonMark soft breaks', () => {
+    expect(renderToStaticMarkup(withIntl(<UnifiedMarkdown trust="agent" content={'a\nb'} />))).not.toMatch(/<br\s*\/?>/);
+  });
+
+  test('chat text keeps one line per newline', () => {
+    const html = render('1 one\n2 two\n3 three');
+    expect(html.match(/<br\s*\/?>/g)?.length).toBe(2);
+    expect(html).toContain('1 one');
+    expect(html).toContain('3 three');
+  });
+
+  test('a document keeps CommonMark soft breaks even with lineBreaks="chat"', () => {
+    expect(render('a\nb', 'document')).not.toMatch(/<br\s*\/?>/);
+  });
+
+  test('fenced code keeps its newlines and gets no <br>', () => {
+    const html = render('```\nline one\nline two\n```');
+    expect(html).not.toMatch(/<br\s*\/?>/);
+  });
+
+  test('inline code with a newline is not split', () => {
+    expect(render('see `a b` here')).not.toMatch(/<br\s*\/?>/);
+  });
+
+  test('splitSoftBreaks turns text newlines into break nodes', () => {
+    type Node = { type: string; value?: string; children?: Node[] };
+    const tree: Node = {
+      type: 'root',
+      children: [
+        { type: 'paragraph', children: [{ type: 'text', value: 'a\nb' }, { type: 'inlineCode', value: 'x\ny' }] },
+      ],
+    };
+    splitSoftBreaks(tree);
+    expect(tree.children?.[0]?.children).toEqual([
+      { type: 'text', value: 'a' },
+      { type: 'break' },
+      { type: 'text', value: 'b' },
+      { type: 'inlineCode', value: 'x\ny' },
+    ]);
+  });
+});
+
+describe('Slack-style labelled links', () => {
+  test('renders the report label as one clickable link', () => {
+    const html = renderToStaticMarkup(withIntl(<UnifiedMarkdown trust="agent" content="See <https://kortix.com/report|Engineering’s report and evidence>." />));
+    expect(html).toContain('href="https://kortix.com/report"');
+    expect(html).toContain('Engineering’s report and evidence</a>');
+    expect(html).not.toContain('|Engineering');
+  });
+});
+
+test('Slack labels stay literal and destination parentheses remain in the href', () => {
+  const html = renderToStaticMarkup(withIntl(<UnifiedMarkdown trust="agent" content={'<https://example.com/a(b)|[report] *now* &copy;>'} />));
+  expect(html).toContain('href="https://example.com/a%28b%29"');
+  expect(html).toContain('[report] *now* &amp;copy;</a>');
+  expect(html).not.toContain('<em>');
+});
+
+test('complete Slack links convert while streaming and incomplete prefixes retain their label', () => {
+  // The streaming renderer paints after mount, so SSR cannot observe it; both modes share this source step.
+  const prefix = '<https://example.com/report|Engineering report';
+  expect(prepareMarkdownSource(`${prefix}>`, true)).toBe('[Engineering report](https://example.com/report)');
+  expect(prepareMarkdownSource(prefix, true)).toContain('|Engineering');
+});
+
+test('Slack single-word labels are not protected as CommonMark autolinks', () => {
+  const html = renderToStaticMarkup(withIntl(<UnifiedMarkdown trust="agent" content="<https://example.com/path|Report>" />));
+  expect(html).toContain('href="https://example.com/path"');
+  expect(html).toContain('>Report</a>');
+  expect(html).not.toContain('%7CReport');
+});
+
+test('Slack destinations preserve literal ampersand entities', () => {
+  const html = renderToStaticMarkup(withIntl(<UnifiedMarkdown trust="agent" content={'<https://example.com/?x=&copy;|Report now>'} />));
+  expect(html).toContain('href="https://example.com/?x=&amp;copy;"');
+  expect(html).not.toContain('%C2%A9');
+  expect(html).toContain('>Report now</a>');
+});
+
+test('PR and long demo labels render inside prose without leaking Slack delimiters', () => {
+  const pr = 'https://github.com/example/project/pull/13265';
+  const demo = 'https://github.com/user-attachments/assets/00000000-0000-4000-8000-000000000000';
+  const content = `Ready: <${pr}|PR #13265> with a <${demo}|demo video>. Normal prose stays readable.`;
+  expect(prepareMarkdownSource(content, true)).toBe(prepareMarkdownSource(content, false));
+  {
+    const html = renderToStaticMarkup(withIntl(<UnifiedMarkdown trust="agent" content={content} />));
+    expect(html).toContain(`href="${pr}"`);
+    const prAnchor = html.match(/<a\b[^>]*href="https:\/\/github\.com\/example\/project\/pull\/13265"[^>]*>([\s\S]*?)<\/a>/)?.[1] ?? '';
+    expect(prAnchor.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]*>/g, '')).toBe('GitHub: PR #13265');
+    expect(html).toContain(`href="${demo}"`);
+    const demoAnchor = html.match(/<a\b[^>]*href="https:\/\/github\.com\/user-attachments[^"]*"[^>]*>([\s\S]*?)<\/a>/)?.[1] ?? '';
+    expect(demoAnchor.replace(/<[^>]*>/g, '')).toBe('demo video');
+    expect(html.replace(/<[^>]*>/g, '')).toContain('Normal prose stays readable.');
+    expect(html).not.toContain('|PR');
+    expect(html).not.toContain('|demo');
+    expect(html).not.toContain('&lt;https:');
+  }
+});
+
+test('internal Kortix session Slack labels preserve curly apostrophe and all label words', () => {
+  const href = 'https://kortix.com/workspaces/00000000-0000-4000-8000-000000000000/sessions/11111111-1111-4111-8111-111111111111';
+  const content = `<${href}|Engineering’s report and evidence>`;
+  expect(prepareMarkdownSource(content, true)).toBe(prepareMarkdownSource(content, false));
+  {
+    const html = renderToStaticMarkup(withIntl(<UnifiedMarkdown trust="agent" content={content} />));
+    expect(html).toContain(`href="${href}"`);
+    expect(html.replace(/<[^>]*>/g, '')).toContain('Engineering’s report and evidence');
+    expect(html).not.toContain('|Engineering');
+    expect(html).not.toContain('&lt;https:');
+  }
 });

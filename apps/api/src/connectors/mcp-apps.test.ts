@@ -6,8 +6,11 @@ import { type ConnectorCatalogItem, type ConnectorSurfaceVariant, createConnecto
 import { fallbackIconSource } from './connector-icon';
 import {
   KORTIX_APPS,
+  mcpAppCatalogItem,
+  mcpAppIcon,
   MCP_APPS,
   availableMcpApps,
+  mcpAppAvailable,
   kortixClientApplication,
   catalogDegraded,
   composioCatalogItem,
@@ -15,7 +18,9 @@ import {
   connectorsV2Surfaces,
   v2AppKey,
   kortixOAuthClients,
+  kortixClientIdentity,
   mcpAppForUrl,
+  withCurrentKortixClientSecret,
 } from './mcp-apps';
 import { createStoredDelegatedCredential, resolveStoredDelegatedCredential } from './oauth2-delegated';
 import { buildOAuth2AuthorizationRequest, exchangeOAuth2AuthorizationCode } from './oauth2-lifecycle';
@@ -30,7 +35,9 @@ describe('the Kortix MCP app catalogue', () => {
     expect(new Set(MCP_APPS.map((app) => app.domain)).size).toBe(MCP_APPS.length);
     for (const app of MCP_APPS) {
       expect(new URL(app.url).protocol).toBe('https:');
-      expect(existsSync(join(ICONS, `${app.slug}.svg`))).toBe(app.icon);
+      const icon = mcpAppIcon(app);
+      if (icon) expect(existsSync(join(ICONS, icon.split('/').pop()!))).toBe(true);
+      else expect(existsSync(join(ICONS, `${app.slug}.svg`))).toBe(false);
       if (app.auth.kind === 'kortix_client') {
         for (const url of [app.auth.issuer, app.auth.authorizationUrl, app.auth.tokenUrl]) {
           expect(new URL(url).protocol).toBe('https:');
@@ -38,10 +45,16 @@ describe('the Kortix MCP app catalogue', () => {
       }
     }
     const listed = new Set([
-      ...MCP_APPS.filter((app) => app.icon).map((app) => `${app.slug}.svg`),
+      ...MCP_APPS.flatMap((app) => mcpAppIcon(app)?.split('/').pop() ?? []),
       ...KORTIX_APPS.flatMap((entry) => (entry.icon ? [entry.icon.split('/').pop()!] : [])),
     ]);
     expect(readdirSync(ICONS).filter((file) => !listed.has(file))).toEqual([]);
+  });
+
+  test('an app whose vendor refuses Kortix sign-in (Figma) is not available, so it is neither listed nor a move target', () => {
+    const figma = MCP_APPS.find((app) => app.slug === 'figma')!;
+    expect(mcpAppAvailable(figma)).toBe(false);
+    expect(availableMcpApps().some((app) => app.slug === 'figma')).toBe(false);
   });
 
   test('an app on a Kortix client is listed only when that client is configured', () => {
@@ -59,6 +72,16 @@ describe('the Kortix MCP app catalogue', () => {
     expect([...clients.keys()]).toEqual(['google']);
   });
 
+  test("a stored Google sign-in refreshes with the deployment's current secret and names its account by email", () => {
+    const stored = { issuer: 'https://accounts.google.com', client_id: 'kortix-google', client_secret: 'rotated-away' };
+    expect(withCurrentKortixClientSecret(stored, GOOGLE).client_secret).toBe('kortix-google-secret');
+    // Another client of the same issuer is not Kortix's: it keeps its own secret.
+    const other = { ...stored, client_id: 'someone-else' };
+    expect(withCurrentKortixClientSecret(other, GOOGLE)).toBe(other);
+    expect(kortixClientIdentity(stored, GOOGLE)).toEqual({ url: 'https://openidconnect.googleapis.com/v1/userinfo', field: 'email' });
+    expect(kortixClientIdentity(other, GOOGLE)).toBeNull();
+  });
+
   test('an endpoint matches exactly: case and a trailing slash do not matter, a query or another path does', () => {
     expect(mcpAppForUrl('https://MCP.linear.app/mcp/')?.slug).toBe('linear');
     expect(mcpAppForUrl('https://mcp.linear.app/mcp?x=1')).toBeNull();
@@ -67,7 +90,7 @@ describe('the Kortix MCP app catalogue', () => {
   });
 
   test("Kortix's client is used only for a catalogue URL, with the catalogue's endpoints", () => {
-    const application = kortixClientApplication('https://gmailmcp.googleapis.com/mcp/v1', GOOGLE);
+    const application = kortixClientApplication('https://google.mcp.kortix.com/gmail', GOOGLE);
     expect(application).toMatchObject({
       client_id: 'kortix-google',
       client_secret: 'kortix-google-secret',
@@ -75,10 +98,10 @@ describe('the Kortix MCP app catalogue', () => {
       token_url: 'https://oauth2.googleapis.com/token',
       authorization_params: { access_type: 'offline', prompt: 'consent' },
     });
-    expect(application?.scopes).toContain('https://www.googleapis.com/auth/gmail.compose');
+    expect(application?.scopes).toContain('https://www.googleapis.com/auth/gmail.modify');
     expect(kortixClientApplication('https://evil.example/mcp', GOOGLE)).toBeNull();
     expect(kortixClientApplication('https://mcp.linear.app/mcp', GOOGLE)).toBeNull();
-    expect(kortixClientApplication('https://gmailmcp.googleapis.com/mcp/v1', new Map())).toBeNull();
+    expect(kortixClientApplication('https://google.mcp.kortix.com/gmail', new Map())).toBeNull();
   });
 
   test('the catalogue serves Discover: list, sections and detail with the MCP surface', async () => {
@@ -265,11 +288,11 @@ describe('What Kortix built, in the catalogue', () => {
       toolkits: async () => [toolkit('telegram', 'Telegram')],
     });
     const kortix = items.filter((item) => item.kind === 'kortix').map((item) => item.id);
-    expect(kortix).toEqual(['native:slack', 'native:teams', 'native:email', 'native:telegram', 'native:discord', 'native:computer']);
+    expect(kortix).toEqual(['native:slack', 'native:teams', 'native:email', 'native:telegram', 'native:discord', 'native:phone', 'native:computer']);
     const catalog = createConnectorCatalog({ source: { items: async () => items, surfaces: () => [] } });
     expect((await catalog.list({ q: 'slack' })).items[0]?.id).toBe('native:slack');
     expect((await catalog.list({ q: 'telegram' })).items.map((item) => item.id)).toEqual(['native:telegram']);
-    expect((await catalog.list({ kinds: ['kortix'], limit: 10 })).items).toHaveLength(6);
+    expect((await catalog.list({ kinds: ['kortix'], limit: 10 })).items).toHaveLength(7);
     expect((await catalog.list({ q: 'computer' })).items[0]).toMatchObject({ id: 'native:computer', kind: 'kortix', kortix: { app: 'computer' } });
     // Links from before the rename (`channel:<platform>`) still open the app.
     expect((await catalog.detail('channel:email')).item.id).toBe('native:email');
@@ -325,7 +348,7 @@ describe('sign-in for an app on a Kortix client', () => {
     (config as { KORTIX_OAUTH_CLIENTS: string }).KORTIX_OAUTH_CLIENTS = JSON.stringify({ google: { client_id: 'kortix-google', client_secret: 's' } });
     try {
       const discovery = await discoverProtectedResourceOAuth2(
-        { resourceUrl: 'https://calendarmcp.googleapis.com/mcp/v1', provider: 'mcp' },
+        { resourceUrl: 'https://google.mcp.kortix.com/calendar', provider: 'mcp' },
         { fetchImpl: async () => { throw new Error('the server must not be probed'); } },
       );
       expect(discovery).toMatchObject({ requires_authorization: true, kortix_client: true, authorization_server: 'https://accounts.google.com' });
@@ -471,5 +494,18 @@ describe('X: one-click sign-in with Kortix’s own X client', () => {
     expect(requests[1]?.body.get('refresh_token')).toBe('refresh-1');
     expect(requests[1]?.body.has('client_secret')).toBe(false);
     expect(JSON.parse(refreshed.updatedValue ?? '{}').token.refresh_token).toBe('refresh-2');
+  });
+});
+
+// My Kortix must name what a sign-in asks for before the person says yes; it can only read it here.
+describe('sign-in access in plain words', () => {
+  test('every app that asks Kortix\'s client for scopes says what they let agents do, and the catalogue carries it', () => {
+    const scoped = MCP_APPS.filter((app) => app.auth.kind === 'kortix_client' && app.auth.scopes.length > 0);
+    expect(scoped.length).toBeGreaterThan(5);
+    for (const app of scoped) expect(app.access, app.slug).toMatch(/^[A-Z].+\.$/);
+    const gmail = MCP_APPS.find((app) => app.slug === 'gmail')!;
+    expect(mcpAppCatalogItem(gmail).access).toContain('send');
+    const linear = MCP_APPS.find((app) => app.slug === 'linear')!;
+    expect(mcpAppCatalogItem(linear).access).toBeUndefined();
   });
 });

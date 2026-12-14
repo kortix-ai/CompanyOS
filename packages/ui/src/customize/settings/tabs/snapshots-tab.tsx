@@ -18,13 +18,13 @@ import { InlineMeta } from '../../../primitives/inline-meta';
 import Loading from '../../../primitives/loading';
 import { SettingsSubsectionHeader } from '../../../primitives/settings-subsection-header';
 import { Skeleton } from '../../../primitives/skeleton';
+import { StatusBadge, type StatusTone } from '../../../primitives/status';
 import { ErrorState } from '../../../primitives/error-state';
 import {
   type FailedBuildRelevance,
   describeFailedBuild,
   formatSandboxProvider,
   formatSandboxProviders,
-  isLegacySandboxProvider,
 } from '../../../workspace/sidebar/footer/sandbox-alert-state';
 import { useSandboxRecovery } from '../../../workspace/sidebar/footer/sandbox-health';
 import { APP_REGISTRY_TRANSLATION_KEYS } from '../../../i18n/ui-catalog/app-registry-translation-keys.generated';
@@ -73,7 +73,7 @@ const BUILD_STATUS_TILE: Record<
   ProjectSnapshotStatus,
   {
     label: string;
-    badgeVariant: 'success' | 'warning' | 'destructive';
+    tone: StatusTone;
     tileBg: string;
     iconColor: string;
     Icon: ComponentType<{ className?: string }>;
@@ -81,21 +81,21 @@ const BUILD_STATUS_TILE: Record<
 > = {
   ready: {
     label: 'ready',
-    badgeVariant: 'success',
+    tone: 'success',
     tileBg: 'bg-kortix-green/15',
     iconColor: 'text-kortix-green',
     Icon: CheckCircleFilled,
   },
   building: {
     label: 'building',
-    badgeVariant: 'warning',
+    tone: 'warning',
     tileBg: 'bg-kortix-yellow/15',
     iconColor: 'text-kortix-yellow',
     Icon: Loading,
   },
   failed: {
     label: 'failed',
-    badgeVariant: 'destructive',
+    tone: 'destructive',
     tileBg: 'bg-kortix-red/15',
     iconColor: 'text-kortix-red',
     Icon: XCircleFilled,
@@ -103,12 +103,10 @@ const BUILD_STATUS_TILE: Record<
 };
 
 function ProviderBadge({ provider }: { provider: string | null | undefined }) {
-  const t = useTranslations('settings.sandbox');
   if (!provider) return null;
   return (
-    <Badge variant="muted" size="sm">
+    <Badge variant="muted">
       {formatSandboxProvider(provider)}
-      {isLegacySandboxProvider(provider) ? ` · ${t('provider.legacy')}` : null}
     </Badge>
   );
 }
@@ -213,7 +211,6 @@ export function BuildDetails({
   copy?: SnapshotMessages;
 }) {
   const translatedCopy = useSnapshotMessages();
-  const tSandbox = useTranslations('settings.sandbox');
   const copy = copyOverride ?? translatedCopy;
   const duration = formatBuildDuration(build.started_at, build.finished_at, copy.duration);
   const category = build.error_category ?? 'unknown';
@@ -247,18 +244,14 @@ export function BuildDetails({
           <FactCell
             icon={HardDrivesIcon}
             label={copy.facts.runsOn}
-            value={
-              isLegacySandboxProvider(provider)
-                ? `${formatSandboxProvider(provider)} · ${tSandbox('provider.legacy')}`
-                : formatSandboxProvider(provider)
-            }
+            value={formatSandboxProvider(provider)}
           />
         ) : null}
       </dl>
 
       {/* The one string support will ask for, so it is copyable rather than
           something to transcribe out of a log by hand. */}
-      <div className="bg-muted/40 flex items-center gap-2 rounded-sm py-1 pr-1 pl-2.5">
+      <div className="bg-muted/40 flex items-center gap-2 rounded-md py-1 pr-1 pl-2.5">
         <span className="text-muted-foreground shrink-0 text-xs">{copy.facts.imageId}</span>
         <code className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-xs">
           {build.snapshot_name}
@@ -270,7 +263,7 @@ export function BuildDetails({
         <div className="space-y-2">
           <p className="text-foreground text-sm font-medium">{copy.categoryLabels[category]}</p>
           <p className="text-muted-foreground text-sm text-pretty">{copy.categoryHelp[category]}</p>
-          <pre className="bg-muted/50 text-muted-foreground max-h-40 overflow-auto rounded-sm p-2.5 text-xs wrap-break-word whitespace-pre-wrap">
+          <pre className="bg-muted/50 text-muted-foreground max-h-40 overflow-auto rounded-md p-2.5 text-xs wrap-break-word whitespace-pre-wrap">
             {build.error}
           </pre>
         </div>
@@ -323,7 +316,7 @@ export function BuildRow({
           <div className="focus-visible:ring-kortix-base hover:bg-foreground/[0.03] flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 transition-colors outline-none focus-visible:ring-[0.6px]">
             <span
               className={cn(
-                'flex size-9 shrink-0 items-center justify-center rounded-sm',
+                'flex size-9 shrink-0 items-center justify-center rounded-md',
                 stale ? 'border-border text-muted-foreground border' : status.tileBg,
               )}
             >
@@ -339,16 +332,19 @@ export function BuildRow({
                 >
                   {outcome.title}
                 </span>
-                <Badge variant={stale ? 'muted' : status.badgeVariant} size="xs">
+                {/* One status chip for the page: sentence case, faint tone,
+                    the same `StatusBadge` the session runtime chip uses. A
+                    build that no longer applies reads neutral, not red. */}
+                <StatusBadge tone={stale ? 'neutral' : status.tone}>
                   {copy.statusLabels[build.status]}
-                </Badge>
+                </StatusBadge>
                 {providerMode === 'pinned' ? <ProviderBadge provider={build.provider} /> : null}
               </div>
               {/* Where `kortix-tpl-…` used to be. The snapshot name identifies
                   nothing a reader recognises; the sentence does. */}
               <div className="text-muted-foreground mt-0.5 flex items-center gap-1.5 text-xs">
                 <span className="truncate">{outcome.summary}</span>
-                <span className="text-muted-foreground/40">
+                <span aria-hidden>
                   {tI18nComplete.raw('text3b9453dad42b')}
                 </span>
                 <span className="shrink-0 tabular-nums">{timestamp}</span>
@@ -360,6 +356,123 @@ export function BuildRow({
         <DisclosureContent className="overflow-hidden" contentClassName="border-border border-t">
           <DisclosureBody className="px-4 py-4">
             <BuildDetails build={build} providerMode={providerMode} copy={copy} />
+          </DisclosureBody>
+        </DisclosureContent>
+      </Disclosure>
+    </li>
+  );
+}
+
+/** One line of the build log: a build, or a run of builds a newer setup replaced. */
+export type BuildLogEntry =
+  | { kind: 'build'; build: ProjectSnapshotBuild; relevance: FailedBuildRelevance | null }
+  | { kind: 'superseded'; builds: ProjectSnapshotBuild[] };
+
+/** Rows the build log shows. A grouped run counts as one row. */
+const BUILD_LOG_ROWS = 10;
+
+/**
+ * Folds every run of 2+ consecutive superseded failures into one entry.
+ *
+ * A template rebuilt nine times left nine identical "failed" rows under its
+ * one ready build, so the log read as nine failures. A superseded build did
+ * not fail anything a session boots today: it is history, and one muted line
+ * says so. A failure that still blocks, recovered or is being retried keeps
+ * its own row, and so does a lone superseded build.
+ */
+export function groupBuildLog(
+  builds: readonly ProjectSnapshotBuild[],
+  status: SandboxRuntimeStatus | null | undefined,
+  limit = BUILD_LOG_ROWS,
+): BuildLogEntry[] {
+  const entries: BuildLogEntry[] = [];
+  for (const build of builds) {
+    const relevance = describeFailedBuild(build, status);
+    const last = entries.at(-1);
+    if (relevance === 'superseded') {
+      if (last?.kind === 'superseded') last.builds.push(build);
+      else entries.push({ kind: 'superseded', builds: [build] });
+      continue;
+    }
+    entries.push({ kind: 'build', build, relevance });
+  }
+  return entries
+    .map((entry): BuildLogEntry =>
+      entry.kind === 'superseded' && entry.builds.length === 1
+        ? { kind: 'build', build: entry.builds[0]!, relevance: 'superseded' }
+        : entry,
+    )
+    .slice(0, limit);
+}
+
+/** "Oct 12", or "Oct 10 – Oct 12" when the run spans days. */
+export function formatBuildDateSpan(
+  builds: readonly Pick<ProjectSnapshotBuild, 'started_at' | 'finished_at'>[],
+  locale = 'en',
+): string {
+  const times = builds
+    .map((b) => new Date(b.finished_at ?? b.started_at).getTime())
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  if (times.length === 0) return '—';
+  const fmt = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' });
+  const first = fmt.format(times[0]);
+  const last = fmt.format(times[times.length - 1]);
+  return first === last ? first : `${first} – ${last}`;
+}
+
+/**
+ * A run of superseded builds as one muted row: "9 older builds replaced ·
+ * Oct 12". It opens like every other row, onto the builds it folds.
+ */
+export function SupersededBuildsRow({
+  builds,
+  providerMode,
+  copy: copyOverride,
+}: {
+  builds: ProjectSnapshotBuild[];
+  providerMode: SandboxProviderMode;
+  copy?: SnapshotMessages;
+}) {
+  const translatedCopy = useSnapshotMessages();
+  const copy = copyOverride ?? translatedCopy;
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+
+  return (
+    <li>
+      <Disclosure
+        className="group/superseded bg-popover overflow-hidden"
+        variant="outline"
+        transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
+      >
+        <DisclosureTrigger>
+          <div className="focus-visible:ring-kortix-base hover:bg-foreground/[0.03] flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 transition-colors outline-none focus-visible:ring-[0.6px]">
+            <span className="border-border text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-md border">
+              <StackIcon className="size-5 shrink-0" />
+            </span>
+            <div className="text-muted-foreground flex min-w-0 flex-1 items-center gap-1.5 text-sm">
+              <span className="truncate">{copy.supersededGroup(builds.length)}</span>
+              <span aria-hidden>{tI18nComplete.raw('text3b9453dad42b')}</span>
+              <span className="shrink-0 text-xs tabular-nums">
+                {formatBuildDateSpan(builds, copy.locale)}
+              </span>
+            </div>
+            <ChevronDown className="text-muted-foreground duration-normal size-4 shrink-0 transition-transform ease-out group-data-[state=open]/superseded:rotate-180 motion-reduce:transition-none" />
+          </div>
+        </DisclosureTrigger>
+        <DisclosureContent className="overflow-hidden" contentClassName="border-border border-t">
+          <DisclosureBody className="p-2">
+            <ul className="space-y-2">
+              {builds.map((b) => (
+                <BuildRow
+                  key={b.build_id}
+                  build={b}
+                  providerMode={providerMode}
+                  relevance="superseded"
+                  copy={copy}
+                />
+              ))}
+            </ul>
           </DisclosureBody>
         </DisclosureContent>
       </Disclosure>
@@ -392,10 +505,10 @@ function EnvironmentSummary({
   const { Icon } = summary;
 
   return (
-    <div className="border-border bg-popover flex items-start gap-3 rounded-md border px-4 py-3">
+    <div className="border-border bg-popover flex items-start gap-3 rounded-lg border px-4 py-3">
       <span
         className={cn(
-          'flex size-9 shrink-0 items-center justify-center rounded-sm',
+          'flex size-9 shrink-0 items-center justify-center rounded-md',
           summary.tileBg,
         )}
       >
@@ -476,12 +589,12 @@ function SandboxStatusBanner({
     : null;
 
   return (
-    <div className="border-border bg-popover rounded-md border">
+    <div className="border-border bg-popover rounded-lg border">
       <div className="flex items-start gap-3 px-4 py-3">
         <span
           className={cn(
-            'inline-flex size-10 shrink-0 items-center justify-center self-start rounded-sm',
-            blocked ? 'bg-kortix-red/10 text-kortix-red' : 'bg-kortix-orange/10 text-kortix-orange',
+            'inline-flex size-10 shrink-0 items-center justify-center self-start rounded-md',
+            blocked ? 'bg-kortix-red/15 text-kortix-red' : 'bg-kortix-orange/15 text-kortix-orange',
           )}
         >
           {blocked ? (
@@ -513,7 +626,7 @@ function SandboxStatusBanner({
               ) : null}
               {failure ? (
                 <InlineMeta>
-                  <code className="bg-muted rounded-sm px-1.5 py-0.5 font-mono text-xs">
+                  <code className="bg-muted rounded-md px-1.5 py-0.5 font-mono text-xs">
                     {failure.slug}
                   </code>
                   <span className="tabular-nums">{failedAt}</span>
@@ -522,13 +635,12 @@ function SandboxStatusBanner({
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               {failure?.error_category ? (
-                <Badge size="sm" variant={blocked ? 'destructive' : 'warning'}>
+                <Badge variant={blocked ? 'destructive' : 'warning'}>
                   {copy.categoryLabels[failure.error_category] ?? failure.error_category}
                 </Badge>
               ) : null}
               {showFixAction ? (
                 <Button
-                  size="sm"
                   className="gap-1.5 transition-transform active:scale-[0.96]"
                   disabled={isFixPending}
                   onClick={onFix}
@@ -543,7 +655,6 @@ function SandboxStatusBanner({
               ) : null}
               {canManage ? (
                 <Button
-                  size="sm"
                   variant="outline"
                   className="gap-1.5 transition-transform active:scale-[0.96]"
                   disabled={isRetryPending}
@@ -560,7 +671,7 @@ function SandboxStatusBanner({
             </div>
           </div>
           {failure?.error ? (
-            <pre className="bg-muted/50 text-muted-foreground max-h-36 overflow-auto rounded-sm p-2.5 text-xs wrap-break-word whitespace-pre-wrap">
+            <pre className="bg-muted/50 text-muted-foreground max-h-36 overflow-auto rounded-md p-2.5 text-xs wrap-break-word whitespace-pre-wrap">
               {failure.error}
             </pre>
           ) : null}
@@ -672,13 +783,13 @@ export function SnapshotsTabView({
             sandbox template, not a separate pane — and `SandboxTabView`,
             mounted directly above this one on `/workspaces/[id]/config`, already
             renders the shared pane heading (title, description, and its own
-            `docsHref` to the same `/docs/developers#sandbox-templates` page). A second
+            `docsHref` to the same `/docs/developers#environments` page). A second
             top-level heading here would be a duplicate, not a fix for the
             'snapshots' id no longer existing in either heading registry. */}
         {isLoading ? (
           <div className="space-y-2">
             {['snapshot-skeleton-1', 'snapshot-skeleton-2', 'snapshot-skeleton-3'].map((row) => (
-              <Skeleton key={row} className="h-16 rounded-md" />
+              <Skeleton key={row} className="h-16 rounded-lg" />
             ))}
           </div>
         ) : isError ? (
@@ -687,7 +798,7 @@ export function SnapshotsTabView({
             title={copy.view.loadFailed}
             description={errorMessage}
             action={
-              <Button variant="outline" size="sm" onClick={onRetry}>
+              <Button variant="outline" onClick={onRetry}>
                 {copy.view.retry}
               </Button>
             }
@@ -713,19 +824,29 @@ export function SnapshotsTabView({
                 description={copy.view.logDescription}
               />
               {templateBuilds.length === 0 ? (
-                <div className="border-border rounded-md border">
+                <div className="border-border rounded-lg border">
                   <InlinePanelEmpty message={copy.view.empty} />
                 </div>
               ) : (
                 <ul className="space-y-2">
-                  {templateBuilds.slice(0, 10).map((b) => (
-                    <BuildRow
-                      key={b.build_id}
-                      build={b}
-                      providerMode={providerMode}
-                      relevance={describeFailedBuild(b, status)}
-                    />
-                  ))}
+                  {groupBuildLog(templateBuilds, status).map((entry) =>
+                    entry.kind === 'superseded' ? (
+                      <SupersededBuildsRow
+                        key={`superseded-${entry.builds[0]!.build_id}`}
+                        builds={entry.builds}
+                        providerMode={providerMode}
+                        copy={copy}
+                      />
+                    ) : (
+                      <BuildRow
+                        key={entry.build.build_id}
+                        build={entry.build}
+                        providerMode={providerMode}
+                        relevance={entry.relevance}
+                        copy={copy}
+                      />
+                    ),
+                  )}
                 </ul>
               )}
             </section>
@@ -835,6 +956,7 @@ function useSnapshotMessages() {
       building: t('statuses.building'),
       failed: t('statuses.failed'),
     },
+    supersededGroup: (count: number) => t('supersededGroup', { count }),
     stale: {
       superseded: t('stale.superseded'),
       recovered: t('stale.recovered'),

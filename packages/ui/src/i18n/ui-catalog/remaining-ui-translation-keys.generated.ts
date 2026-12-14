@@ -1,5 +1,12 @@
 // Generated from the final user-visible i18n audit. Keys are SHA-256(message)[0:12].
 export const REMAINING_UI_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
+  "Event triggers": 'text3bb133dd541f',
+  "Have an agent run when an event is recorded in this workspace.": 'text28a2fed9af03',
+  "event trigger": 'textbb9de7e63b10',
+  "New event trigger": 'text00142d9144be',
+  "Search event triggers": 'text090d928adff1',
+  "No event triggers yet": 'text35576b2f227e',
+  "Create one to have an agent run when an event is recorded in this workspace.": 'text3eca5ea78f9c',
   'Danger zone': 'textfd8b8dae4421',
   "trigger": 'text683259feabbf',
   "New trigger": 'texta38f4ea67a30',
@@ -118,6 +125,7 @@ export const REMAINING_UI_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   'Bring your own API key or connect ChatGPT. You pay your model provider directly and keep Kortix credits for Agent Computer runtime.':
     'text72a85d21512f',
   Browser: 'textd31de1a5c5c8',
+  Preview: 'text324b134f57c7',
   'Browser tab — 32×32 PNG or ICO. Uses the icon when none is set.': 'text81b95130940b',
   'Build failed': 'text5bbaec596a83',
   'Build the Q3 board deck from our latest financials.': 'text0bdc7ec7e3e6',
@@ -137,8 +145,6 @@ export const REMAINING_UI_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   'Choose which agent answers': 'texta33bc2792173',
   'Choose which model runs this turn': 'text0e22e022480d',
   'Claude Code': 'text246ef8c1130d',
-  'Clone a full, working Kortix workspace in one click, or add skills from every source into your own.':
-    'text5a7b24722fae',
   Closed: 'textc21ead0614e7',
   'Cloud runtime': 'texta5a909060ba4',
   Cmd: 'text1695b48bccfe',
@@ -308,6 +314,7 @@ export const REMAINING_UI_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   'Kortix Gateway': 'text88099e99f545',
   'Kortix OpenAPI document': 'texte84ccb2c62c8',
   'Kortix Public Content': 'textcc9a80a16e3c',
+  'Kortix API': 'textae145ed161d9',
   'Kortix permissions': 'text8f12a6e05e6d',
   'kortix-ai/kortix · since Mon': 'textc4736485c745',
   Latency: 'texte0e7d293043c',
@@ -325,8 +332,6 @@ export const REMAINING_UI_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   macOS: 'textaed6b7aa2a05',
   Manager: 'text8b2085f74dfa',
   Markdown: 'text0e52f6b9d025',
-  Marketplace: 'textc608981d8d68',
-  'Marketplace — Clone a ready-made Kortix workspace': 'text7eebc3924618',
   Member: 'text7c968fb71f50',
   "Members, billing, roles, and audit live in each workspace's own settings.":
     'textfde028796e58',
@@ -624,9 +629,6 @@ export const REMAINING_UI_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   'Clear notifications': 'texte6f312c6b6ef',
   'Clone address': 'textac830bd3c755',
   'Clone command': 'text6264f3bfdd91',
-  'Clone from this address with any Git client. When git asks, enter any username and a Kortix API key as the password — the Kortix command line does this for you through its credential helper, plain':
-    'texte327e6c1348b',
-  'Clone with plain': 'text7760401b25c7',
   'Conditions saved': 'textfc62a0071f66',
   'Connect my account': 'text9676bdc9332f',
   'Connect now': 'textf5e732583fb2',
@@ -653,7 +655,6 @@ export const REMAINING_UI_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   deleted: 'text1185f37d33b0',
   'Describe what is happening and when it ends.': 'text94e0d14dbf98',
   'Distribution saved': 'textadf5fc6a2d24',
-  'does not.': 'textb74106e21108',
   'Download App': 'text8ba3744d6b1d',
   'Each agent is what a person gets access to. Configure what it knows, what it can reach, and when it runs.':
     'text636453e23d69',
@@ -694,7 +695,6 @@ export const REMAINING_UI_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   Health: 'text55898449eb74',
   'How the model samples, and how many tool calls one run may make.': 'text33439eb47c9a',
   'Install the Kortix command line': 'text81fbecb138f6',
-  'instead of the Kortix command line.': 'text2f72fafe0ce1',
   Instructions: 'text934652dce41d',
   'Instructions and scripts this agent can load into a session.': 'textb27e54100c96',
   'Instructions and scripts this agent can load into a session. Click a skill to read it.':
@@ -889,8 +889,8 @@ export const REMAINING_UI_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   'Yes. Bring your own API key for any major provider, or sign in with the ChatGPT subscription you already pay for, or use the managed gateway and bring no key at all. The model is a line of configuration in your repo, so switching provider is a diff rather than a migration.':
     'text055026a9c10e',
   'What does it cost?': 'texte8dc9deba44c',
-  'Free is $0: 500 credits a month on your first workspace and every feature, with your own key or ChatGPT subscription for models. Kortix-managed models need a paid plan. Paid plans are credits: pick a monthly amount, members are free and unlimited, and one pool covers the whole workspace. Self-hosting the software costs nothing; you pay your own model bill and your own compute bill instead.':
-    'text1554fd387f25',
+  "A new workspace starts with a 7-day free trial: 500 credits and managed models. A card is required, and nothing is charged until the trial ends. Then the trial becomes the Credits plan until you cancel. Paid plans are credits: pick a monthly amount, members are free and unlimited, and one pool covers the whole workspace. With self-hosting, you run the infrastructure and pay for your own compute and models.":
+    'text78b4910d7a6a',
   'Why we are building it': 'text7ee5a6d5e8ad',
   'Read the source': 'text625b22ba31d0',
   'who does the work': 'textf16b8eb8dbdc',
@@ -1025,4 +1025,5 @@ export const REMAINING_UI_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   "Works in sessions with the agents they are granted.": 'text378393bbfa9f',
   "The floor role. Works in sessions with the agents they are granted, directly or through a group. No Customize.": 'texte82608318c7f',
   "Customize and everything in it: every agent, skill, connector, secret and trigger.": 'text7788f20533ea',
+  "Sign up": 'text5e2b8e96503d',
 };

@@ -42,7 +42,9 @@ export {
 } from './git/mirror';
 
 export {
+  listRepoDirectory,
   listRepoFiles,
+  prefetchRepoFiles,
   searchRepoFileNames,
   grepRepoFiles,
   readRepoFile,
@@ -82,10 +84,13 @@ export {
   getBranchDiff,
   getDiffBetweenShas,
   previewMerge,
+  HeadMovedError,
   MergeConflictError,
   mergeBranches,
   headRefsLandedIn,
   resolveBranchAheadState,
+  resolveLiveBranchTips,
+  type DiffHideAt,
 } from './git/merge';
 
 export { loadProjectConfig, readProjectSkillDescriptions } from './git/config';

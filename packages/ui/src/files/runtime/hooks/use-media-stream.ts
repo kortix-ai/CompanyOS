@@ -8,13 +8,15 @@ import {
   isRuntimeStartingError,
   isSessionAttachmentRef,
 } from '@kortix/sdk';
-import { binaryBlobKeys, useRuntimeStore } from '@kortix/sdk/react';
+import { parseSessionAttachmentRef } from '@kortix/shared';
+import { binaryBlobKeys, useImpersonation, useRuntimeStore } from '@kortix/sdk/react';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { sandboxWakingRefetchInterval } from '../../../internal/files/file-read-retry';
 import { sessionDriveMountPath } from '../../../internal/files/session-drive-files';
 import type { MediaStreamResult } from '../../viewer/file-source';
 import { useServerHealth } from './use-server-health';
+import { useUiHostConfig } from '../../../providers/ui-provider';
 
 /** The preview cookie holds the bearer for up to an hour; re-mint well inside it. */
 const COOKIE_REFRESH_MS = 5 * 60_000;
@@ -87,4 +89,19 @@ export function useMediaStream(filePath: string | null): MediaStreamResult {
       ? `${address}&v=${encodeURIComponent(revision.data)}`
       : null;
   return { active, url, onError };
+}
+
+/** The web host forwards its own session cookie to the API's normal read gate.
+ * Other hosts and act-as sessions keep the bearer/Blob path. */
+export function useStoredMediaStream(ref: string | null): MediaStreamResult {
+  const { sessionAttachmentMediaPath } = useUiHostConfig();
+  const impersonation = useImpersonation();
+  const [failed, setFailed] = useState<string | null>(null);
+  const scope = parseSessionAttachmentRef(ref);
+  const url = scope && sessionAttachmentMediaPath && !impersonation
+    ? `${sessionAttachmentMediaPath}/${scope.projectId}/${scope.sessionId}/${scope.attachmentId}`
+    : null;
+  const active = url !== null && url !== failed;
+  const onError = useCallback(() => setFailed(url), [url]);
+  return { active, url: active ? url : null, onError };
 }

@@ -6,7 +6,7 @@ import { startSessionLogSync } from '../core/session-log/sync-controller';
 import { onTabVisible } from '../browser/session-sync/visibility';
 import { useSyncStore } from '../browser/stores/sync-store';
 import { openSessionStream, type SessionControlStreamOptions } from '../core/session/control-stream';
-import { sessionLogOfV1Rows, sessionLogThreadWithV1Rows } from '../core/session-log/v1-view';
+import { isV1Thread, sessionLogOfV1Rows, sessionLogThreadWithV1Rows } from '../core/session-log/v1-view';
 import { sessionLogThreadWithPrompts } from '../core/session-log/prompts-view';
 import type { SessionPrompt, SessionSentPrompt } from '../core/rest/projects-client/sessions';
 import {
@@ -143,8 +143,11 @@ export function useSessionLogThread(
     const log = state.sessionLogs[session.sessionId];
     if (!log) return undefined;
     const thread = selectSessionLogThread(log, threadId);
-    // The v1 rows the log lacks (an optimistic send) show until the log's put replaces them.
-    return thread && sessionLogThreadWithV1Rows(log, thread, selectSessionRows(state, thread.thread_id), (id) => state.optimisticEchoOf(thread.thread_id, id));
+    // No v1 rows to join: do not project a native thread to v1 just to filter it back out.
+    if (!thread || (!isV1Thread(thread) && !state.messages[thread.thread_id]?.length)) return thread;
+    // Keep converted/optimistic compatibility, but never project another session's equal thread id.
+    const rows = selectSessionRows({ ...state, sessionLogs: { [session.sessionId]: log } }, thread.thread_id);
+    return sessionLogThreadWithV1Rows(log, thread, rows, (id) => state.optimisticEchoOf(thread.thread_id, id));
   };
   // Unpaced: a plain store subscription. Paced: the selector is constant, and the paced
   // value delivers the thread on its own schedule, as `useSessionMessages` paces the v1 rows.

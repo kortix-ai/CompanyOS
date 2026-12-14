@@ -18,7 +18,9 @@ import {
 } from '@phosphor-icons/react';
 import { createTwoFilesPatch } from 'diff';
 import { useCallback, useState } from 'react';
+import { isConfigVersionId } from '../config-version';
 import { useFileExplorerSource } from '../explorer-source';
+import { VersionAuthorName } from './version-author';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -98,7 +100,7 @@ function CompactCommitDiff({ filePath, commitHash }: { filePath: string; commitH
         </span>
       </div>
       {patchContent ? (
-        <div className="border-border bg-background max-h-[220px] overflow-auto rounded-md border">
+        <div className="border-border bg-background max-h-[220px] overflow-auto rounded-lg border">
           <DiffView patch={patchContent} layout="unified" hideFileHeader />
         </div>
       ) : (
@@ -132,11 +134,13 @@ function CompactCommitRow({ commit, filePath }: { commit: GitCommit; filePath: s
   );
 
   const toggle = () => setExpanded((v) => !v);
+  // An open config volume version shows the rest of its message. A git row stays as it was.
+  const body = expanded && isConfigVersionId(commit.hash) ? commit.body.trim() : '';
   return (
-    <li className={cn('relative rounded-md', expanded && 'bg-muted')}>
+    <li className={cn('relative rounded-lg', expanded && 'bg-muted')}>
       <div
         className={cn(
-          'group/row has-[button[aria-expanded]:focus-visible]:ring-ring flex w-full items-start gap-3 rounded-md has-[button[aria-expanded]:focus-visible]:ring-1',
+          'group/row has-[button[aria-expanded]:focus-visible]:ring-ring flex w-full items-start gap-3 rounded-lg has-[button[aria-expanded]:focus-visible]:ring-1',
           !expanded && 'hover:bg-muted',
         )}
       >
@@ -148,11 +152,14 @@ function CompactCommitRow({ commit, filePath }: { commit: GitCommit; filePath: s
           className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 py-2 pl-2 text-left outline-none"
         >
           {/* Timeline dot; the rail behind it is drawn by the list. */}
-          <span className="border-muted-foreground bg-background relative z-10 mt-[5px] size-2.5 shrink-0 rounded-full border" />
+          <span className="border-muted-foreground bg-background relative z-10 mt-1.5 size-2.5 shrink-0 rounded-full border" />
           <div className="min-w-0 flex-1">
             <p className="text-foreground truncate text-sm font-medium">{commit.subject}</p>
+            {body ? (
+              <p className="text-muted-foreground mt-0.5 text-xs break-words whitespace-pre-wrap">{body}</p>
+            ) : null}
             <InlineMeta className="mt-0.5">
-              {commit.author}
+              <VersionAuthorName kind={commit.authorKind} name={commit.author} />
               <time title={formatFullDate(commit.timestamp)}>
                 {formatRelativeDate(commit.timestamp)}
               </time>
@@ -162,7 +169,7 @@ function CompactCommitRow({ commit, filePath }: { commit: GitCommit; filePath: s
         <button
           type="button"
           onClick={handleCopyHash}
-          className="text-muted-foreground hover:text-foreground my-2 mr-2 flex shrink-0 items-center gap-1 rounded-sm px-1 font-mono text-xs leading-5"
+          className="text-muted-foreground hover:text-foreground my-2 mr-2 flex shrink-0 items-center gap-1 rounded-md px-1 font-mono text-xs leading-5"
           title={tHardcodedUi.raw(
             'featuresProjectFilesComponentsFileHistoryPopover.line160JsxAttrTitleCopyCheckpointId',
           )}
@@ -208,7 +215,7 @@ export function FileHistoryPopoverContent({ filePath, onClose }: FileHistoryPopo
             {totalCheckpoints !== 1 ? 's' : ''}
           </span>
         )}
-        <Button variant="secondary" size="icon-sm" className="shrink-0" onClick={onClose}>
+        <Button variant="secondary" size="icon" className="shrink-0" onClick={onClose}>
           <X className="size-3.5" />
         </Button>
       </div>
@@ -218,14 +225,14 @@ export function FileHistoryPopoverContent({ filePath, onClose }: FileHistoryPopo
         {isLoading && (
           <div className="space-y-2 p-3">
             {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-12 w-full rounded-lg" />
+              <Skeleton key={i} className="h-12 w-full rounded-xl" />
             ))}
           </div>
         )}
 
         {!!error && !isLoading && (
           <div className="flex flex-col items-center justify-center gap-2 p-6 text-center">
-            <AlertCircle className="text-muted-foreground/30 h-6 w-6" />
+            <AlertCircle className="text-muted-foreground h-6 w-6" />
             <p className="text-muted-foreground text-xs">
               {error instanceof Error &&
               error.message.includes(tHardcodedUi.raw('i18nComplete.texte7d93eed5869'))
@@ -239,7 +246,7 @@ export function FileHistoryPopoverContent({ filePath, onClose }: FileHistoryPopo
 
         {!isLoading && !error && totalCheckpoints === 0 && (
           <div className="flex flex-col items-center justify-center gap-2 p-6 text-center">
-            <History className="text-muted-foreground/20 h-6 w-6" />
+            <History className="text-muted-foreground h-6 w-6" />
             <p className="text-muted-foreground text-xs">
               {tHardcodedUi.raw(
                 'featuresProjectFilesComponentsFileHistoryPopover.line224JsxTextNoCheckpointsYet',

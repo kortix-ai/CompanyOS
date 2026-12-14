@@ -26,6 +26,7 @@ import { ButtonGroup } from '../primitives/button-group';
 import Hint from '../primitives/hint';
 import { Input } from '../primitives/input';
 import { Home } from '../internal/icons/home';
+import { ADDRESS_PILL_CLASS } from '../internal/layout/panel-chrome';
 import { isKortixAppUrl } from '../apps/kortix-app-url';
 import Loading from '../primitives/loading';
 import { useTranslations } from '../i18n';
@@ -114,6 +115,7 @@ export function SandboxAddressBar({
   inputRef,
   resetOnEscape = true,
   trailing,
+  disabled,
 }: {
   /** The URL the bar shows at rest — the surface's current address. */
   displayValue: string;
@@ -142,6 +144,10 @@ export function SandboxAddressBar({
   /** Actions on the open page, rendered at the address's trailing edge —
    *  `AppPreview` puts `Copy link` here. */
   trailing?: ReactNode;
+  /** The address takes no input (the session's computer is booting). Pair it
+   *  with `hasPreview={false}`, which disables the page buttons. Back/Forward
+   *  follow the history alone, so a landing page can still go Forward. */
+  disabled?: boolean;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const [addressValue, setAddressValue] = useState(displayValue);
@@ -193,7 +199,8 @@ export function SandboxAddressBar({
             variant="secondary"
             size="icon"
             onClick={onBack}
-            disabled={!hasPreview || !canGoBack}
+            disabled={disabled || !canGoBack}
+            aria-label={tI18nComplete.raw('text76900f1bfd16')}
           >
             <ArrowLeft className="size-4" />
           </Button>
@@ -204,7 +211,8 @@ export function SandboxAddressBar({
             variant="secondary"
             size="icon"
             onClick={onForward}
-            disabled={!hasPreview || !canGoForward}
+            disabled={disabled || !canGoForward}
+            aria-label={tI18nComplete.raw('textf1c65e14817e')}
           >
             <ArrowRight className="size-4" />
           </Button>
@@ -229,7 +237,7 @@ export function SandboxAddressBar({
           </Hint>
           <div
             className={cn(
-              'bg-muted flex h-7 min-w-0 flex-1 items-center gap-1 rounded-md border border-transparent px-2 text-xs tracking-tight transition-colors',
+              ADDRESS_PILL_CLASS,
               addressError && 'border-kortix-red/60 focus-within:border-kortix-red/60 animate-shake',
             )}
           >
@@ -237,7 +245,8 @@ export function SandboxAddressBar({
               <Input
                 ref={inputRef}
                 type="text"
-                size="xs"
+                size="sm"
+                disabled={disabled}
                 value={urlParts ? displayValue : addressValue}
                 aria-label={ariaLabel}
                 list={suggestions.length ? suggestionsId : undefined}
@@ -301,7 +310,7 @@ export function SandboxAddressBar({
               disabled={!hasPreview}
               aria-label={tI18nComplete.raw('text0e9161011702')}
             >
-              <GrRefresh className={cn('size-4', isLoading && 'animate-spinner-spin')} />
+              {isLoading ? <Loading /> : <GrRefresh className="size-4" />}
             </Button>
           </Hint>
         </ButtonGroup>

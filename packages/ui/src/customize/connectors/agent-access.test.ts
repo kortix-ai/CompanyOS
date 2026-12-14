@@ -2,8 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { agentConnectorAccess, connectorRuleSetUsage, manifestAgentGrants, withConnectorGrant } from './agent-access';
 
-const MANIFEST = `kortix_version: 2
-connectors:
+const MANIFEST = `connectors:
   - slug: gmail
     policy_sets:
       read_only: { policies: [] }
@@ -24,9 +23,9 @@ describe('manifestAgentGrants', () => {
     expect(agentConnectorAccess(grants.ops, 'gmail')).toEqual({ granted: true, policySet: null });
     expect(agentConnectorAccess(grants.writer, 'gmail')).toEqual({ granted: false, policySet: null });
   });
-  test('a v1 or unparsable manifest is null', () => {
-    expect(manifestAgentGrants('kortix_version = 1\n')).toBeNull();
-    expect(manifestAgentGrants(null)).toBeNull();
+  test('no manifest, or one that does not parse, grants nothing', () => {
+    expect(manifestAgentGrants('agents: [\n')).toEqual({});
+    expect(manifestAgentGrants(null)).toEqual({});
   });
 });
 
@@ -50,5 +49,25 @@ describe('connectorRuleSetUsage', () => {
         { name: 'outreach', agents: 0 },
       ],
     });
+  });
+});
+
+describe('built-in connectors on the Agents tab', () => {
+  const grants = manifestAgentGrants(`agents:
+  on:
+    connectors: [gmail]
+    kortix_permissions: "*"
+  off:
+    connectors: [kortix]
+  limited:
+    kortix_permissions: [workspace.read]
+`);
+  test('Kortix follows kortix_permissions, never the connectors list', () => {
+    expect(agentConnectorAccess(grants.on, 'kortix')).toEqual({ granted: true, policySet: null, kortix: 'on' });
+    expect(agentConnectorAccess(grants.off, 'kortix')).toEqual({ granted: false, policySet: null, kortix: 'off' });
+    expect(agentConnectorAccess(grants.limited, 'kortix')).toEqual({ granted: true, policySet: null, kortix: 'limited' });
+  });
+  test('every agent holds Kortix Toolbox', () => {
+    expect(agentConnectorAccess(grants.off, 'kortix_toolbox')).toEqual({ granted: true, policySet: null, builtIn: true });
   });
 });

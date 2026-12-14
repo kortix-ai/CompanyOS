@@ -1,6 +1,7 @@
 'use client';
 
 import { useFeatureFlag, useProjectSpaces } from '@kortix/sdk/react';
+import { agentDisplayName } from '@kortix/shared';
 import { HashIcon, LockSimpleIcon } from '@phosphor-icons/react';
 
 import { useTranslations } from '../../../i18n';
@@ -8,7 +9,6 @@ import { AgentMark } from '../../../internal/components/agent-mark';
 import { Label } from '../../../primitives/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../primitives/select';
 import { useUiViewerId } from '../../../providers/ui-provider';
-import { agentLabel } from '../../../workspace/spaces/space-timeline';
 import type { PatchDraft } from './composer-parts';
 import { type ComposerDraft, postToChange } from './trigger-composer-logic';
 
@@ -17,7 +17,7 @@ const NONE = 'none';
 
 /**
  * "Post to": the channel or DM each run starts a thread in. Shown only while
- * the project's `project_channels` flag is on. A private channel shows
+ * the project's `chat` flag is on. A private channel shows
  * disabled with its lock and why: the API refuses a trigger into one (a saved
  * trigger already posting there stays selectable). A channel shares later runs
  * with the project unless the person chose other sharing; a DM shares them
@@ -38,7 +38,7 @@ export function PostToField({
 }) {
   const t = useTranslations('triggerComposer');
   const viewerId = useUiViewerId();
-  const channelsOn = useFeatureFlag(projectId, 'project_channels').enabled === true;
+  const channelsOn = useFeatureFlag(projectId, 'chat').enabled === true;
   const spaces = useProjectSpaces(projectId, { enabled: channelsOn });
   if (!channelsOn) return null;
   const list = spaces.data ?? [];
@@ -109,4 +109,8 @@ export function PostToField({
       </p>
     </div>
   );
+}
+
+function agentLabel(name: string): string {
+  return agentDisplayName(name);
 }

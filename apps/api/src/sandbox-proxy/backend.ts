@@ -4,7 +4,7 @@
  *
  * Both proxy data paths (HTTP forward in forward/ and the WebSocket
  * upstream resolver) used to duplicate this: each loaded the session-sandbox
- * row, resolved the service key, fetched the Daytona preview link, and built
+ * row, resolved the service key, fetched the provider preview link, and built
  * the signed X-Kortix-User-Context header with slightly different code. The
  * HTTP path even queried the *same* row twice per request (ownership gate +
  * forward). This module collapses all of that into one place:
@@ -31,8 +31,10 @@ import {
   type SandboxIngressRoute,
 } from '../platform/providers';
 import { recoverTurnsAfterRuntimeRestart } from '../projects/session-lifecycle/runtime-restart-recovery';
+import { isPlatinumNotRunningVerdict } from '../shared/platinum-not-running';
 import { setBounded } from '../shared/bounded-cache';
 import { db } from '../shared/db';
+import { isUuid } from '../shared/validate';
 import { resolvePreviewUserContext } from '../shared/preview-ownership';
 import {
   encodeKortixUserContext,
@@ -63,7 +65,7 @@ export interface SandboxRecord {
 }
 
 // ── Caches ───────────────────────────────────────────────────────────────────
-// One cache per distinct cost: the Daytona preview link (a network call, keyed
+// One cache per distinct cost: the provider preview link (a network call, keyed
 // per port) and the service key (cheap, but lets callers skip a row fetch). The
 // row status is intentionally NOT cached — the proxy must see active/stopped
 // transitions immediately so auto-wake and "not ready" responses stay correct.
@@ -95,7 +97,7 @@ function previewLinkKey(sandboxId: string, request: SandboxIngressRequest): stri
   const transport = request.transport ?? 'http';
   // `path` only ever changes a provider's resolved ingress on the websocket
   // route (Platinum's routeIngress picks AGENT_PORT vs request.port, and sets
-  // `websocket`, based on classifyPtyWebSocketPath(request.path) — but only
+  // `websocket`, based on isPtyWebSocketPath(request.path) — but only
   // when transport === 'websocket'). Every provider's http resolveIngress
   // ignores `path` entirely, so folding it into the key there only fragments
   // the cache (one entry per distinct HTTP path instead of per port). Keep it
@@ -141,6 +143,20 @@ const HOST_LABEL_CACHE_MAX = 10_000;
 // A DNS label: at most 63 octets of [a-z0-9-]. Anything else cannot be a sandbox
 // host label, so it never costs a table scan (the TLS-check gate is anonymous).
 const HOST_LABEL_SHAPE = /^[a-z0-9-]{1,63}$/;
+
+/**
+ * The host label of every sandbox a preview can still open: provisioning,
+ * active or stopped (opening a stopped one wakes it). An archived or failed
+ * sandbox serves nothing. The on-demand TLS gate issues preview certificates
+ * for these.
+ */
+export async function listLiveSandboxHostLabels(): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ label: sql<string>`replace(lower(${sessionSandboxes.externalId}), '_', '-')` })
+    .from(sessionSandboxes)
+    .where(sql`${sessionSandboxes.externalId} is not null and ${sessionSandboxes.status} in ('provisioning', 'active', 'stopped')`);
+  return rows.map((row) => row.label);
+}
 
 export async function resolveExternalIdFromHostLabel(label: string): Promise<string | null> {
   const key = label.toLowerCase();
@@ -210,10 +226,12 @@ export async function loadSandbox(externalId: string): Promise<SandboxRecord | n
   // subdomains need the fallback because browsers lowercase hostnames while
   // Platinum external ids contain uppercase ULIDs.
   const row =
-    (await selectOne(eq(sessionSandboxes.externalId, externalId))) ??
+    (await selectOne(isUuid(externalId)
+      ? sql`(${sessionSandboxes.externalId} = ${externalId} or ${sessionSandboxes.sandboxId} = ${externalId})`
+      : eq(sessionSandboxes.externalId, externalId))) ??
     (await selectOne(sql`lower(${sessionSandboxes.externalId}) = lower(${externalId})`));
 
-  if (!row) return null;
+  if (!row?.externalId) return null;
 
   const config = (row.config || {}) as Record<string, unknown>;
   const serviceKey = typeof config.serviceKey === 'string' ? config.serviceKey : null;
@@ -221,7 +239,7 @@ export async function loadSandbox(externalId: string): Promise<SandboxRecord | n
 
   return {
     sandboxId: row.sandboxId,
-    externalId: row.externalId ?? externalId,
+    externalId: row.externalId,
     sessionId: row.sessionId,
     agentName: row.agentName ?? null,
     projectId: row.projectId,
@@ -250,7 +268,7 @@ function setCachedServiceKey(sandboxId: string, key: string | null): void {
 
 /**
  * Resolve the service key for `sandboxId` — cached, falling back to a row fetch.
- * Used by callers (e.g. opencode-mapping) that need only the key, not the row.
+ * Used by callers (e.g. runtime-session-mapping) that need only the key, not the row.
  */
 export async function resolveServiceKey(sandboxId: string): Promise<string | null> {
   const cached = getCachedServiceKey(sandboxId);
@@ -264,10 +282,10 @@ export async function resolveServiceKey(sandboxId: string): Promise<string | nul
 }
 
 // ── Preview link (provider-resolved upstream, cached per port) ────────────────
-// Delegates to the sandbox's provider — NOT hardcoded to Daytona. The proxy is
-// provider-agnostic: a Platinum sandbox resolves to its edge URL, Daytona to a
-// preview link. (This is the fix for the 502/503 every non-Daytona sandbox hit
-// through `/v1/p/`.)
+// Delegates to the sandbox's provider — NOT hardcoded to one. The proxy is
+// provider-agnostic: a Platinum sandbox resolves to its edge URL. (This was
+// the fix for the 502/503 every non-Daytona sandbox hit through `/v1/p/`
+// when the proxy was hardcoded to Daytona, since removed.)
 
 export async function resolveSandboxIngress(
   // An App machine has no session row, so it passes the two fields used.
@@ -337,8 +355,8 @@ export function invalidatePreviewLink(sandboxId: string, port: number): void {
 
 /**
  * Build the auth/identity headers every upstream sandbox call needs:
- *   - Daytona preview-warning bypass + CORS-disable flags
- *   - the per-link Daytona preview token (when present)
+ *   - the provider's preview-warning bypass + CORS-disable flags
+ *   - the per-link provider preview token (when present)
  *   - Authorization: Bearer <service key> (replaces the user's JWT)
  *   - a signed X-Kortix-User-Context so the daemon can enforce per-user ACLs
  *     without calling back to the API (only when we have both a real user and
@@ -349,13 +367,17 @@ export async function buildSandboxUpstreamHeaders(opts: {
   userId: string;
   serviceKey: string | null;
   providerHeaders?: Record<string, string>;
+  /** The caller is a browser session at `aal2` (a preview cookie's or ticket's
+   *  claim): only then may the signed context name a `platform_admin`. Absent =
+   *  read from the current request (`requestAdminMfaVerified`). */
+  adminMfaVerified?: boolean;
 }): Promise<Record<string, string>> {
   const { sandboxId, userId, serviceKey, providerHeaders } = opts;
   const headers: Record<string, string> = { ...providerHeaders };
   if (serviceKey) headers['Authorization'] = `Bearer ${serviceKey}`;
 
   if (userId && serviceKey) {
-    const payload = await resolvePreviewUserContext(sandboxId, userId);
+    const payload = await resolvePreviewUserContext(sandboxId, userId, opts.adminMfaVerified);
     if (payload) {
       headers[KORTIX_USER_CONTEXT_HEADER] = encodeKortixUserContext(payload, serviceKey);
     }
@@ -365,7 +387,7 @@ export async function buildSandboxUpstreamHeaders(opts: {
 
 // ── Lifecycle side-effects ─────────────────────────────────────────────────
 
-export async function wakeSandbox(externalId: string): Promise<void> {
+export async function wakeSandbox(externalId: string, wakeReason?: unknown): Promise<void> {
   try {
     const record = await loadSandbox(externalId);
     if (!record) return;
@@ -393,9 +415,15 @@ export async function wakeSandbox(externalId: string): Promise<void> {
       typeof provider.getStatus === 'function'
         ? await provider.getStatus(externalId).catch(() => 'unknown' as const)
         : ('unknown' as const);
-    await provider.ensureRunning(externalId);
+    await provider.ensureRunning(externalId, wakeReason);
     console.log(`[PREVIEW] Wake-up triggered for sandbox ${externalId}`);
-    if (before === 'stopped') {
+    // The control plane can contradict its own GET: it answered `running` for
+    // a box whose expose/exec it refused with the not-running verdict (one
+    // prod box, over an hour). When the wake carries that verdict, the box
+    // WAS stopped no matter what `before` read — and ensureRunning just
+    // started it — so every turn open on it is over and recovery fires here
+    // exactly as it does for a GET that honestly said `stopped`.
+    if (before === 'stopped' || isPlatinumNotRunningVerdict(wakeReason)) {
       await recoverTurnsAfterRuntimeRestart({
         sandboxId: record.sandboxId,
         sessionId: record.sessionId,
@@ -444,7 +472,7 @@ export async function markSandboxUsed(sandboxId: string): Promise<void> {
       .set({ lastUsedAt: now, updatedAt: now })
       .where(eq(sessionSandboxes.sandboxId, row.sandboxId));
 
-    // Passive proxy traffic (an open tab polling opencode, a background stream
+    // Passive proxy traffic (an open tab polling the runtime, a background stream
     // reconnect) must NOT heal a deliberately-stopped box back to active —
     // that resurrection is what produced 1,597 phantom-active compute rows.
     // `deadline_at > now()` is the gate, and it strictly beats the
@@ -463,26 +491,28 @@ export async function markSandboxUsed(sandboxId: string): Promise<void> {
     // running for hours after its last turn (KRTX-378) and the DB-only
     // stuck-session reconcile could not catch it while the traffic kept
     // bumping `updated_at`.
+    //
+    // Both writes are named transitions (status-transitions.ts): the heal is a
+    // compare-and-set on `stopped|error`, so a row a concurrent delete
+    // archived, or a restart claimed for `provisioning`, after the read above
+    // is never revived. The session write only refreshes a session that
+    // already reads `running` (`touch`): traffic never undoes a park, a
+    // failure, a provisioning claim, or a tombstone.
+    // Loaded on first use: this module is on the hot proxy path and keeps the
+    // projects surface out of its import graph.
+    const { transitionSandbox, transitionSession } = await import('../projects/surface');
     let boxIsRunning = !['error', 'stopped'].includes(row.status);
     if (['error', 'stopped'].includes(row.status)) {
-      const healed = await db
-        .update(sessionSandboxes)
-        .set({ status: 'active', lastUsedAt: now, updatedAt: now })
-        .where(
-          and(
-            eq(sessionSandboxes.sandboxId, row.sandboxId),
-            gt(sessionSandboxes.deadlineAt, now),
-          ),
-        )
-        .returning({ sandboxId: sessionSandboxes.sandboxId });
-      boxIsRunning = healed.length > 0;
+      const healed = await transitionSandbox('heal', row.sandboxId, {
+        at: now,
+        columns: { lastUsedAt: now },
+        guard: gt(sessionSandboxes.deadlineAt, now),
+      });
+      boxIsRunning = healed !== null;
     }
 
     if (boxIsRunning) {
-      await db
-        .update(projectSessions)
-        .set({ status: 'running', updatedAt: now })
-        .where(eq(projectSessions.sessionId, row.sessionId));
+      await transitionSession('touch', row.sessionId, { at: now });
     }
   } catch (err) {
     sandboxTouchCache.delete(sandboxId);
@@ -503,10 +533,9 @@ export async function markSandboxErrored(externalId: string): Promise<void> {
       .orderBy(...preferredSandboxOrder())
       .limit(1);
     if (!row) return;
-    await db
-      .update(sessionSandboxes)
-      .set({ status: 'error', updatedAt: new Date() })
-      .where(eq(sessionSandboxes.sandboxId, row.sandboxId));
+    const { transitionSandbox } = await import('../projects/surface');
+    const errored = await transitionSandbox('proxyError', row.sandboxId);
+    if (!errored) return;
     console.warn(`[PREVIEW] Auto-marked session sandbox ${row.sandboxId} (external: ${externalId}) as error after all retries failed`);
   } catch (err) {
     console.warn('[PREVIEW] Failed to auto-mark sandbox as error:', err);

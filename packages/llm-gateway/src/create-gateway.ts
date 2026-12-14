@@ -12,14 +12,23 @@ import {
   responsesToChat,
 } from './ingress/openai-responses';
 import {
+  type AudioRequest,
   type ChatCompletionRequest,
   type GatewayDeps,
   type HandlerRuntime,
+  type ImageRequest,
+  type VoicesRequest,
+  handleAudioRequest,
   handleChatCompletions,
+  handleImageRequest,
+  handleVoicesRequest,
 } from './pipeline';
 import { parseUpstreamErrorBody } from './http/parse-upstream-error';
 import { gatewayErrorResponse } from './pipeline/error-response';
+import { requestFieldError } from './pipeline/request-fields';
 import { createRouteMemory } from './pipeline/route-memory';
+import { createClaudeCodePassthrough, type ClaudeCodeRequest } from './claude-code/passthrough';
+import { createUsageReporter } from './usage/subscription-usage';
 
 // Anthropic Messages API error `type` values by HTTP status — used only to
 // shape the JSON envelope for clients speaking the Anthropic wire format; the
@@ -75,8 +84,13 @@ function responsesErrorResponse(status: number, message: string): Response {
   );
 }
 
-export function createGateway(hooks: GatewayHooks, deps: GatewayDeps = {}) {
+export function createGateway(rawHooks: GatewayHooks, deps: GatewayDeps = {}) {
   const logger = deps.logger ?? console;
+  // Every subscription response reports usage; the host hears a change, not every call.
+  const reportUsage = rawHooks.notePoolUsage ? createUsageReporter(rawHooks.notePoolUsage, { logger }) : null;
+  const hooks: GatewayHooks = reportUsage
+    ? { ...rawHooks, notePoolUsage: async (principal, secretId, usage) => reportUsage(principal, secretId, usage) }
+    : rawHooks;
   const runtime: HandlerRuntime = {
     hooks,
     logger,
@@ -88,6 +102,19 @@ export function createGateway(hooks: GatewayHooks, deps: GatewayDeps = {}) {
   const jsonResponse = (data: unknown, status = 200): Response =>
     new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
 
+  /** An ingress that builds its own answer keeps the chat answer's model names (KRTX-3369). */
+  const withModelNames = (chat: Response, answer: Response): Response => {
+    for (const name of ['x-kortix-requested-model', 'x-kortix-model']) {
+      const value = chat.headers.get(name);
+      if (value) answer.headers.set(name, value);
+    }
+    return answer;
+  };
+
+  // `null`, a number, a string or an array parses but is no request body.
+  const isJsonObject = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
   const bearer = (header: string | undefined): string | null => {
     const match = header?.match(/^Bearer\s+(\S.*)$/i);
     return match ? match[1].trim() : null;
@@ -96,6 +123,7 @@ export function createGateway(hooks: GatewayHooks, deps: GatewayDeps = {}) {
   const listModels = async (
     authorization: string | undefined,
     opts?: ListModelsOptions,
+    openAiList = false,
   ): Promise<Response> => {
     const requestId = `req_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
     const token = bearer(authorization);
@@ -121,13 +149,17 @@ export function createGateway(hooks: GatewayHooks, deps: GatewayDeps = {}) {
           requestId,
           suggestion: 'Sign in again or provide a valid API token, then retry.',
         });
-      if (!hooks.listModels) return jsonResponse({ models: {} });
-      const models = await hooks.listModels(principal, opts);
+      const models = hooks.listModels ? await hooks.listModels(principal, opts) : {};
       logger.info(
         `[gateway] models ${Object.keys(models).length}${opts?.managedOnly ? ' (managed only)' : opts?.scope === 'picker' ? ' (picker)' : ''} ` +
           `for acct=${principal.accountId.slice(0, 8)}`,
       );
-      return jsonResponse({ models });
+      if (!openAiList) return jsonResponse({ models });
+      // A picker entry turned off or not connected answers 400: never list it.
+      const data = Object.entries(models)
+        .filter(([, model]) => model.enabled !== false && model.available !== false)
+        .map(([id, model]) => ({ ...model, id, object: 'model', created: 0, owned_by: model.provider ?? 'kortix' }));
+      return jsonResponse({ object: 'list', data });
     } catch (err) {
       logger.error('[gateway] model catalog request failed', err);
       return gatewayErrorResponse(502, {
@@ -156,6 +188,9 @@ export function createGateway(hooks: GatewayHooks, deps: GatewayDeps = {}) {
       req.rawBody = '';
       return anthropicErrorResponse(400, 'Invalid JSON body');
     }
+    if (!isJsonObject(anthropicBody)) return anthropicErrorResponse(400, 'Invalid JSON body');
+    const anthropicFieldError = requestFieldError(anthropicBody);
+    if (anthropicFieldError) return anthropicErrorResponse(400, anthropicFieldError);
 
     const streaming = anthropicBody.stream === true;
     const chatBody = anthropicMessagesToChat(anthropicBody as unknown as AnthropicMessagesRequest);
@@ -170,6 +205,7 @@ export function createGateway(hooks: GatewayHooks, deps: GatewayDeps = {}) {
       rawBody: '',
       parsedBody: chatBody as Record<string, unknown>,
       signal: req.signal,
+      origin: req.origin,
     });
 
     if (!upstream.ok) {
@@ -183,19 +219,19 @@ export function createGateway(hooks: GatewayHooks, deps: GatewayDeps = {}) {
     const contentType = upstream.headers.get('content-type') ?? '';
     if (streaming && contentType.includes('text/event-stream') && upstream.body) {
       const anthropicStream = chatSseToAnthropicSse(upstream.body, { model });
-      return new Response(anthropicStream, {
+      return withModelNames(upstream, new Response(anthropicStream, {
         status: 200,
         headers: {
           'content-type': 'text/event-stream',
           'cache-control': 'no-cache',
           connection: 'keep-alive',
         },
-      });
+      }));
     }
 
     const data = await upstream.json().catch(() => null);
     if (!data) return anthropicErrorResponse(502, 'Invalid upstream response');
-    return jsonResponse(chatJsonToAnthropicMessage(data as Record<string, unknown>));
+    return withModelNames(upstream, jsonResponse(chatJsonToAnthropicMessage(data as Record<string, unknown>)));
   };
 
   // OpenAI Responses API ingress (`POST /responses`): Codex CLI >=0.157 only
@@ -215,6 +251,9 @@ export function createGateway(hooks: GatewayHooks, deps: GatewayDeps = {}) {
       req.rawBody = '';
       return responsesErrorResponse(400, 'Invalid JSON body');
     }
+    if (!isJsonObject(responsesBody)) return responsesErrorResponse(400, 'Invalid JSON body');
+    const responsesFieldError = requestFieldError(responsesBody);
+    if (responsesFieldError) return responsesErrorResponse(400, responsesFieldError);
 
     const streaming = responsesBody.stream === true;
     const chatBody = responsesToChat(responsesBody as unknown as ResponsesRequest);
@@ -226,6 +265,7 @@ export function createGateway(hooks: GatewayHooks, deps: GatewayDeps = {}) {
       rawBody: '',
       parsedBody: chatBody as Record<string, unknown>,
       signal: req.signal,
+      origin: req.origin,
     });
 
     if (!upstream.ok) {
@@ -236,26 +276,48 @@ export function createGateway(hooks: GatewayHooks, deps: GatewayDeps = {}) {
     const contentType = upstream.headers.get('content-type') ?? '';
     if (streaming && contentType.includes('text/event-stream') && upstream.body) {
       const responsesStream = chatSseToResponsesSse(upstream.body, { model });
-      return new Response(responsesStream, {
+      return withModelNames(upstream, new Response(responsesStream, {
         status: 200,
         headers: {
           'content-type': 'text/event-stream',
           'cache-control': 'no-cache',
           connection: 'keep-alive',
         },
-      });
+      }));
     }
 
     const data = await upstream.json().catch(() => null);
     if (!data) return responsesErrorResponse(502, 'Invalid upstream response');
-    return jsonResponse(chatJsonToResponsesObject(data as Record<string, unknown>));
+    return withModelNames(upstream, jsonResponse(chatJsonToResponsesObject(data as Record<string, unknown>)));
   };
 
+  // Claude Code's own Anthropic requests on a stored Claude account. Never
+  // translated and never through the chat pipeline: see claude-code/passthrough.ts.
+  const claudeCredentials = hooks.claudeCredentials;
+  const claudeCodePassthrough = claudeCredentials
+    ? createClaudeCodePassthrough({
+      authenticate: hooks.authenticate,
+      claudeCredentials,
+      recordUsage: hooks.recordUsage,
+      recordTrace: hooks.recordTrace,
+      claudeRefused: hooks.claudeRefused,
+      claudeForbidden: hooks.claudeForbidden,
+      notePoolRateLimit: hooks.notePoolRateLimit,
+      notePoolUsage: hooks.notePoolUsage,
+    }, { upstream: deps.claudeCodeUpstream, logger })
+    : null;
+  const claudeCode = (req: ClaudeCodeRequest): Promise<Response> =>
+    claudeCodePassthrough ? claudeCodePassthrough(req) : Promise.resolve(anthropicErrorResponse(404, 'Claude Code passthrough is not configured'));
+
   return {
+    claudeCode,
     chatCompletions: (req: ChatCompletionRequest): Promise<Response> =>
       handleChatCompletions(runtime, req),
     messages,
     responses,
     listModels,
+    images: (req: ImageRequest): Promise<Response> => handleImageRequest(runtime, req),
+    audio: (req: AudioRequest): Promise<Response> => handleAudioRequest(runtime, req),
+    voices: (req: VoicesRequest): Promise<Response> => handleVoicesRequest(runtime, req),
   };
 }

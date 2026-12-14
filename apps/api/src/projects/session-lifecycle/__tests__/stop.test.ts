@@ -12,7 +12,6 @@ let stopCalls: string[] = [];
 let stopError: Error | null = null;
 // When set, provider.stop waits on it (a provider confirm slower than the budget).
 let stopGate: Promise<void> | null = null;
-let captureGate: Promise<void> | null = null;
 // Per-call errors consumed before the persistent `stopError`. Lets a test
 // script a fail-then-succeed stop without mocking the provider module again.
 let stopErrors: Array<Error | undefined> = [];
@@ -30,8 +29,6 @@ let updateCalls: Array<{ table: unknown; updates: Record<string, unknown> }> = [
 // resolveSandboxIngress are stubbed below, so intercepting `fetch` is enough
 // to observe and control it without a real network call.
 let callOrder: string[] = [];
-/** What scope each awaited stop-time capture asked for. */
-let captureOptions: Array<{ scope?: string; actorUserId?: string } | undefined> = [];
 let abortServiceKey: string | null = 'daemon-service-key';
 let abortFetchCalls: Array<{ url: string; init: Record<string, unknown> }> = [];
 let abortFetchImpl: (url: string, init: Record<string, unknown>) => Promise<Response> = async () =>
@@ -39,7 +36,7 @@ let abortFetchImpl: (url: string, init: Record<string, unknown>) => Promise<Resp
 const originalFetch = globalThis.fetch;
 
 mock.module('../../../config', () => ({
-  config: { ALLOWED_SANDBOX_PROVIDERS: ['daytona', 'platinum'] },
+  config: { ALLOWED_SANDBOX_PROVIDERS: ['platinum'], runsProvider: (name: string) => name === 'platinum' },
 }));
 
 const updater = (table: unknown) => ({
@@ -128,19 +125,6 @@ mock.module('../../../billing/services/compute-metering', () => ({
   endComputeSession: async () => {},
 }));
 
-mock.module('../../lib/session-transcript-capture', () => ({
-  captureJournallessSessionLog: async (
-    sessionId: string,
-    _deps?: unknown,
-    options?: { scope?: string; actorUserId?: string },
-  ) => {
-    callOrder.push(`capture:${sessionId}`);
-    captureOptions.push(options);
-    if (captureGate) await captureGate;
-    return null;
-  },
-}));
-
 mock.module('../../reaping/box-queries', () => ({
   ...realBoxQueries,
   claimManualSandboxStop: async (sandboxId: string, token: string) => {
@@ -193,7 +177,6 @@ beforeEach(() => {
   stopCalls = [];
   stopError = null;
   stopGate = null;
-  captureGate = null;
   process.env.STOP_SYNC_BUDGET_MS = '5000';
   stopErrors = [];
   pausedCompute = [];
@@ -204,7 +187,6 @@ beforeEach(() => {
   updateCalls = [];
 
   callOrder = [];
-  captureOptions = [];
   stamps = [];
   abortServiceKey = 'daemon-service-key';
   abortFetchCalls = [];
@@ -232,7 +214,7 @@ describe('stopSession', () => {
     sandboxRow = {
       sandboxId: 'sess-1',
       externalId: 'ext-1',
-      provider: 'daytona',
+      provider: 'platinum',
       status: 'stopped',
       metadata: {},
     };
@@ -262,23 +244,25 @@ describe('stopSession', () => {
     expect(stopCalls).toEqual(['ext-1']);
     expect(pausedCompute).toEqual(['sess-1']);
     // Already-stopped row (a wake was mid-flight, not a live turn) — no live
-    // opencode process to abort, so no pre-stop call is attempted.
+    // runtime process to abort, so no pre-stop call is attempted.
     expect(abortFetchCalls).toEqual([]);
     expect(callOrder).toEqual(['provider.stop']);
     // The persisted late-start guard is read back on real rows in
     // integration-session-status-transitions ("manual stop").
   });
 
-  test('400s for an unsupported/unallowed provider', async () => {
+  // `daytona` is a removed provider the DB enum still holds; `justavps` was never one.
+  test.each(['justavps', 'daytona'])('400s for the unsupported provider %s', async (provider) => {
     sandboxRow = {
       sandboxId: 'sess-1',
       externalId: 'ext-1',
-      provider: 'justavps',
+      provider,
       status: 'active',
       metadata: {},
     };
     const result = await stopSession(baseInput);
     expect(result.status).toBe(400);
+    expect(result.body).toEqual({ error: `Stop is not supported for provider ${provider}` });
     expect(stopCalls).toEqual([]);
   });
 
@@ -286,7 +270,7 @@ describe('stopSession', () => {
     sandboxRow = {
       sandboxId: 'sess-1',
       externalId: 'ext-1',
-      provider: 'daytona',
+      provider: 'platinum',
       status: 'active',
       metadata: { foo: 'bar' },
     };
@@ -336,7 +320,7 @@ describe('stopSession', () => {
   // 05#4: a prompt could land between the abort and provider.stop. The claim
   // makes beginSandboxTurn refuse it, so it must commit before the abort.
   test('claims the row before it aborts the turn and powers the box off', async () => {
-    sandboxRow = { sandboxId: 'sess-1', externalId: 'ext-1', provider: 'daytona', status: 'active', metadata: {} };
+    sandboxRow = { sandboxId: 'sess-1', externalId: 'ext-1', provider: 'platinum', status: 'active', metadata: {} };
     const result = await stopSession(baseInput);
     expect(result.status).toBe(200);
     expect(callOrder[0]).toBe('claim');
@@ -348,7 +332,7 @@ describe('stopSession', () => {
   });
 
   test('answers `stopping` and does nothing when another stop already holds the claim', async () => {
-    sandboxRow = { sandboxId: 'sess-1', externalId: 'ext-1', provider: 'daytona', status: 'active', metadata: {} };
+    sandboxRow = { sandboxId: 'sess-1', externalId: 'ext-1', provider: 'platinum', status: 'active', metadata: {} };
     claimGranted = false;
     const result = await stopSession(baseInput);
     expect(result.status).toBe(200);
@@ -358,7 +342,7 @@ describe('stopSession', () => {
   });
 
   test('releases its claim when the provider stop fails', async () => {
-    sandboxRow = { sandboxId: 'sess-1', externalId: 'ext-1', provider: 'daytona', status: 'active', metadata: {} };
+    sandboxRow = { sandboxId: 'sess-1', externalId: 'ext-1', provider: 'platinum', status: 'active', metadata: {} };
     stopError = new Error('internal provider error: connection refused');
     const result = await stopSession(baseInput);
     expect(result.status).toBe(502);
@@ -370,7 +354,7 @@ describe('stopSession', () => {
     sandboxRow = {
       sandboxId: 'sess-1',
       externalId: 'ext-1',
-      provider: 'daytona',
+      provider: 'platinum',
       status: 'active',
       metadata: {},
     };
@@ -474,37 +458,19 @@ describe('stopSession', () => {
     ).toBe(true);
   });
 
-  test('a hung transcript tail does not hold the stop past its cap', async () => {
-    sandboxRow = {
-      sandboxId: 'sess-1',
-      externalId: 'ext-1',
-      provider: 'platinum',
-      status: 'active',
-      metadata: {},
-    };
-    captureGate = new Promise<void>(() => {});
-
-    const startedAt = Date.now();
-    const result = await stopSession(baseInput);
-
-    expect(Date.now() - startedAt).toBeLessThan(5_000);
-    expect(result.body).toMatchObject({ status: 'stopped' });
-    expect(stopCalls).toEqual(['ext-1']);
-  });
-
   // T11: close the turn before the box loses power.
   describe('pre-stop abort', () => {
     test('stamps the open turns as a stop this person asked for, BEFORE the abort', async () => {
       // Without the stamp the abort's end frame, or the runtime_gone settle,
       // reads as a failure nobody explained, and nobody sees who stopped it.
-      sandboxRow = { sandboxId: 'sess-1', externalId: 'ext-1', provider: 'daytona', status: 'active', metadata: {} };
+      sandboxRow = { sandboxId: 'sess-1', externalId: 'ext-1', provider: 'platinum', status: 'active', metadata: {} };
       expect((await stopSession(baseInput)).status).toBe(200);
       expect(stamps).toEqual([{ sessionId: 'sess-1', name: 'UserStop', scope: {}, by: 'user-1', abortsBefore: 0 }]);
       expect(abortFetchCalls).toHaveLength(1);
     });
 
     test('an agent credential stops it under nobody', async () => {
-      sandboxRow = { sandboxId: 'sess-1', externalId: 'ext-1', provider: 'daytona', status: 'active', metadata: {} };
+      sandboxRow = { sandboxId: 'sess-1', externalId: 'ext-1', provider: 'platinum', status: 'active', metadata: {} };
       await stopSession({ ...baseInput, stoppedBy: null });
       expect(stamps.map((stamp) => stamp.by)).toEqual([null]);
     });
@@ -513,7 +479,7 @@ describe('stopSession', () => {
       sandboxRow = {
         sandboxId: 'sess-1',
         externalId: 'ext-1',
-        provider: 'daytona',
+        provider: 'platinum',
         status: 'active',
         metadata: {},
       };
@@ -525,13 +491,7 @@ describe('stopSession', () => {
       expect(abortFetchCalls[0]?.url).toBe('https://daemon.example.test/kortix/abort');
       expect(abortFetchCalls[0]?.init.method).toBe('POST');
       // Ordering: the abort call happens strictly before provider.stop().
-      expect(callOrder).toEqual(['claim', 'abort', 'capture:sess-1', 'provider.stop']);
-      // And it asks for a TAIL. This capture is AWAITED with the user holding
-      // the Stop button; the default scope is a 60s pagination with three
-      // retries. The whole copy is maintained at every turn end, so the only
-      // gap a stop can close is the turn that just ended. The authenticated stopper may be different from
-      // the session creator (who may no longer belong to this account).
-      expect(captureOptions).toEqual([{ scope: 'tail', actorUserId: 'user-1' }]);
+      expect(callOrder).toEqual(['claim', 'abort', 'provider.stop']);
     });
   });
 });

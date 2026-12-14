@@ -16,17 +16,17 @@
  * layer + real gateway logic with in-memory fakes (db + upstream) at the
  * boundary; production wires DB-backed deps (db-deps.ts).
  */
+import { registerAgentAccessRoutes } from './routes/agent-access';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import { makeOpenApiApp } from '../openapi';
 import type { ConnectorRouterDeps } from './router-contract';
 import { registerConnectorAdminRoutes } from './routes/admin';
-import { registerAppFormRoutes } from './routes/app-form';
 import {
   registerConnectCatalogueRoutes,
   registerDiscoverDetailRoutes,
   registerDiscoverRoutes,
 } from './routes/catalogues';
-import { registerConnectRoutes, registerPipedreamWebhookRoutes } from './routes/connect';
+import { registerConnectRoutes } from './routes/connect';
 import {
   registerGatewayCallRoutes,
   registerGatewayCatalogRoutes,
@@ -60,10 +60,9 @@ export function createConnectorRouter(deps: ConnectorRouterDeps): OpenAPIHono {
   registerConnectorAdminRoutes(app, deps);
   registerConnectCatalogueRoutes(app, deps);
   registerConnectorSettingsRoutes(app, deps);
+  registerAgentAccessRoutes(app, deps);
   registerConnectRoutes(app, deps);
   registerProjectPolicyRoutes(app, deps);
-  registerPipedreamWebhookRoutes(app, deps);
-  registerAppFormRoutes(app, deps);
 
   return app;
 }

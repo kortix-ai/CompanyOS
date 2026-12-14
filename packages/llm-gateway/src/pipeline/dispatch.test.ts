@@ -4,6 +4,7 @@ import { UpstreamHttpError } from '../errors';
 import {
   type DispatchContext,
   type DispatchPlan,
+  BYOK_MAX_OUTPUT_TOKENS,
   UPSTREAM_HEADERS_TIMEOUT_MS,
   dispatch,
   upstreamHeadersTimeoutMs,
@@ -99,6 +100,58 @@ function harness(reply: (sent: Sent, index: number) => Response | Error, overrid
 }
 
 describe('dispatch: one attempt plan', () => {
+  // OpenRouter refuses a funded key a request whose max_tokens it cannot
+  // afford ("requires more credits, or fewer max_tokens"); pi asked for up to
+  // the whole context window.
+  test('an own provider key is asked for at most BYOK_MAX_OUTPUT_TOKENS; a Kortix-billed one is not capped', async () => {
+    const { run, sent } = harness(() => ok());
+    const own = upstream('openrouter', { billingMode: 'none', markup: 0 });
+    await run({ model: 'm', candidates: [own] }, { max_tokens: 262_144, messages: [] });
+    await run({ model: 'm', candidates: [own] }, { max_completion_tokens: 1_000_000, messages: [] });
+    await run({ model: 'm', candidates: [own] }, { max_tokens: 4_096, messages: [] });
+    await run({ model: 'm', candidates: [base] }, { max_tokens: 262_144, messages: [] });
+    expect(sent.map((s) => s.body.max_tokens ?? s.body.max_completion_tokens)).toEqual([
+      BYOK_MAX_OUTPUT_TOKENS, BYOK_MAX_OUTPUT_TOKENS, 4_096, 262_144,
+    ]);
+  });
+
+  test('a pooled account reports the plan usage of every answer, refused or served', async () => {
+    const usage: Array<[string, number | undefined]> = [];
+    const key = (name: string) => upstream('openai-compat-pool', { apiKey: name, poolSecretId: name, billingMode: 'none', markup: 0 });
+    const { run } = harness(({ key: apiKey }) => apiKey === 'a'
+      ? json({ error: 'limit' }, 429, { 'x-codex-primary-used-percent': '100', 'x-codex-primary-window-minutes': '300' })
+      : json({ choices: [] }, 200, { 'x-codex-primary-used-percent': '7', 'x-codex-primary-window-minutes': '300' }), {
+      notePoolUsage: async (secretId, snapshot) => { usage.push([secretId, snapshot.windows[0]?.used_percent]); },
+    });
+    const outcome = await run({ model: 'm', candidates: [key('a'), key('b'), upstream('no-pool')] });
+    expect(outcome.response?.status).toBe(200);
+    expect(usage).toEqual([['a', 100], ['b', 7]]);
+  });
+
+  // The usage read runs after the upstream answered. A reset time Date cannot
+  // represent once threw RangeError there, and the served 200 was recorded as a
+  // failed attempt that moved on to the next account.
+  test('a served answer with an unrepresentable reset time stays a served answer', async () => {
+    const usage: Array<[string, number | undefined, string | null]> = [];
+    const key = (name: string) => upstream('openai-compat-pool', { apiKey: name, poolSecretId: name, billingMode: 'none', markup: 0 });
+    const { run, sent } = harness(() => json({ choices: [] }, 200, {
+      'x-codex-primary-used-percent': '41',
+      'x-codex-primary-window-minutes': '300',
+      'x-codex-primary-reset-at': '1e15',
+    }), {
+      notePoolUsage: async (secretId, snapshot) => {
+        const window = snapshot.windows[0];
+        usage.push([secretId, window?.used_percent, window?.resets_at ?? null]);
+      },
+    });
+    const outcome = await run({ model: 'm', candidates: [key('a'), key('b')] });
+    expect(outcome.response?.status).toBe(200);
+    expect(outcome.attempts).toBe(1);
+    expect(outcome.attemptFailures).toEqual([]);
+    expect(sent.map((s) => s.key)).toEqual(['a']);
+    expect(usage).toEqual([['a', 41, null]]);
+  });
+
   test('a pool key and its Bedrock inference profile compose', async () => {
     const key = (name: string) => bedrock('xai.grok-4.6', { apiKey: name, poolSecretId: name, billingMode: 'none', markup: 0 });
     const { run, sent, cooldowns } = harness(({ key: apiKey, model }) => {
@@ -129,6 +182,32 @@ describe('dispatch: one attempt plan', () => {
     const outcome = await run({ model: 'm', candidates: [bedrock('xai.grok-4.6')] });
     expect(sent.map((s) => s.model)).toEqual(['xai.grok-4.6', 'global.xai.grok-4.6', 'us.xai.grok-4.6']);
     expect(outcome.error).toBeInstanceOf(UpstreamHttpError);
+  });
+
+  test('an eu-* endpoint tries the eu. profile first, so a bare id stays in the EU; global. comes after', async () => {
+    const { run, sent } = harness(() => profileRefusal());
+    await run({ model: 'm', candidates: [bedrock('xai.grok-4.6', { region: 'eu-central-1' })] });
+    expect(sent.map((s) => s.model)).toEqual(['xai.grok-4.6', 'eu.xai.grok-4.6', 'global.xai.grok-4.6']);
+  });
+
+  test('under an EU data boundary an eu-* endpoint tries only eu., then the refusal is final', async () => {
+    const { run, sent } = harness(() => profileRefusal());
+    const outcome = await run({ model: 'm', candidates: [bedrock('xai.grok-4.6', { region: 'eu-central-1', dataBoundary: 'eu' })] });
+    expect(sent.map((s) => s.model)).toEqual(['xai.grok-4.6', 'eu.xai.grok-4.6']);
+    expect(outcome.error).toBeInstanceOf(UpstreamHttpError);
+  });
+
+  test('an eu. profile under an EU data boundary is served on the first retry', async () => {
+    const { run, sent } = harness(({ model }) => (model === 'xai.grok-4.6' ? profileRefusal() : converseOk()));
+    const outcome = await run({ model: 'm', candidates: [bedrock('xai.grok-4.6', { region: 'eu-west-1', dataBoundary: 'eu' })] });
+    expect(sent.map((s) => s.model)).toEqual(['xai.grok-4.6', 'eu.xai.grok-4.6']);
+    expect(outcome.descriptor).toMatchObject({ resolvedModel: 'eu.xai.grok-4.6' });
+  });
+
+  test('under an EU data boundary a non-EU endpoint keeps global. then us.: the customer chose that region', async () => {
+    const { run, sent } = harness(() => profileRefusal());
+    await run({ model: 'm', candidates: [bedrock('xai.grok-4.6', { region: 'us-east-1', dataBoundary: 'eu' })] });
+    expect(sent.map((s) => s.model)).toEqual(['xai.grok-4.6', 'global.xai.grok-4.6', 'us.xai.grok-4.6']);
   });
 
   test('a refused reasoning_effort is dropped once, and a second refusal is final', async () => {

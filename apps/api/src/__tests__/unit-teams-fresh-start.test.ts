@@ -27,6 +27,8 @@ function chain(result: () => unknown[] | Promise<unknown[]>): any {
 }
 
 mock.module('../shared/db', () => ({
+  afterDbCommit: () => false,
+  withDbTransaction: <T,>(action: () => Promise<T>): Promise<T> => action(),
   hasDatabase: true,
   db: {
     select: (shape: Record<string, unknown>) =>
@@ -44,7 +46,9 @@ mock.module('../shared/db', () => ({
 }));
 
 let requireIdentity = true;
+const realConfig = await import('../config');
 mock.module('../config', () => ({
+  ...realConfig,
   SANDBOX_VERSION: 'test',
   config: {
     FRONTEND_URL: 'https://dev.kortix.com',

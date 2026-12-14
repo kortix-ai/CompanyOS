@@ -33,6 +33,44 @@ function catalog() {
   });
 }
 
+describe('connector catalogue exclusions', () => {
+  const pipedream = item('discovered/pipedream-com-mcp', 'mcp', 'pipedream.com', 'pipedream.com');
+  const mcpUrl = 'https://remote.mcp.pipedream.net/v3';
+  const apiUrl = 'https://api.pipedream.com/v1/connect/{project_id}';
+  const cat = () => createConnectorCatalog({
+    fetch: async (url) => Response.json(String(url).endsWith('/api.json') ? {
+      data: [
+        ...INDEX,
+        pipedream,
+        { ...item('mirror-mcp', 'mcp', 'Mirror', 'mirror.example'), connectUrl: mcpUrl },
+        { ...item('mirror-api', 'openapi', 'Mirror API', 'mirror.example'), url: apiUrl },
+        item('unrelated', 'openapi', 'Unrelated', 'notpipedream.com'),
+      ],
+    } : {
+      surfaces: [
+        { type: 'mcp', slug: 'mirror-mcp', url: mcpUrl },
+        { type: 'http', slug: 'mirror-api', url: apiUrl },
+        { type: 'mcp', slug: 'stripe-mcp', url: 'https://mcp.stripe.com/' },
+      ],
+    }),
+  });
+
+  test('drops Pipedream from the upstream index before search and direct lookup', async () => {
+    const catalogue = cat();
+    expect((await catalogue.items()).map((entry) => entry.id)).toEqual([
+      ...INDEX.map((entry) => entry.id), 'unrelated',
+    ]);
+    expect((await catalogue.list({ q: 'pipedream.com' })).items.map((entry) => entry.id)).toEqual(['unrelated']);
+    await expect(catalogue.detail(pipedream.id)).rejects.toThrow('Connector not found');
+  });
+
+  test('drops Pipedream endpoints from another app’s connection ways', async () => {
+    const catalogue = cat();
+    expect((await catalogue.detail('stripe-mcp')).variants.map((variant) => variant.id)).toEqual(['stripe-mcp']);
+    expect(await catalogue.surfaces('pipedream.com')).toEqual([]);
+  });
+});
+
 describe('connector catalogue search', () => {
   test('returns one card per app, preferring its MCP surface', async () => {
     const page = await catalog().list({ q: 'stripe' });
@@ -49,6 +87,18 @@ describe('connector catalogue search', () => {
       'Stripe Sync',
       'useautumn.com',
     ]);
+  });
+
+  test('an exact category ranks with name prefixes, so a popular app in it comes before a niche app named after it', async () => {
+    const index = [
+      { ...item('gmail', 'mcp', 'Gmail', 'gmail.com', 'Read and send email in your inbox.'), categories: ['email'] },
+      item('emailable', 'openapi', 'Emailable', 'emailable.com', 'Verify addresses'),
+      item('sendgrid', 'openapi', 'SendGrid', 'sendgrid.com', 'Send transactional email'),
+    ];
+    const page = await createConnectorCatalog({
+      fetch: (async () => new Response(JSON.stringify({ data: index }), { headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch,
+    }).list({ q: 'email' });
+    expect(page.items.map((entry) => entry.name)).toEqual(['Gmail', 'Emailable', 'SendGrid']);
   });
 
   test('browsing without a query also shows each app once, in index order', async () => {
@@ -121,5 +171,54 @@ describe('connector catalogue direct MCP URLs', () => {
     expect(urls.has('mural')).toBe(false);
     // Only https: Install never sends a user to a plain-http server.
     expect(urls.has('local')).toBe(false);
+  });
+});
+
+describe('the catalogue is an index, never a list of what may be connected', () => {
+  test('a registry MCP record without a URL gets the verified one: listed, one click, installable', async () => {
+    const wispr = { ...item('discovered/wisprflow-ai-mcp', 'mcp', 'wisprflow.ai', 'wisprflow.ai'), feeds: ['discovered'] };
+    const surface = {
+      type: 'mcp',
+      transports: ['streamable-http'],
+      slug: 'wispr-flow-mcp-server',
+      name: 'Wispr Flow MCP server',
+      docs: 'https://docs.wisprflow.ai/articles/mcp',
+      auth: { status: 'required', entries: [] },
+    };
+    const catalogue = createConnectorCatalog({
+      fetch: (async (input: string | URL | Request) =>
+        new Response(JSON.stringify(String(input).endsWith('/surface') ? { surfaces: [surface] } : { data: [wispr] }), {
+          headers: { 'content-type': 'application/json' },
+        })) as unknown as typeof fetch,
+    });
+    const listed = (await catalogue.items()).find((entry) => entry.id === 'discovered/wisprflow-ai-mcp')!;
+    expect({ url: listed.url, mcpUrl: listed.mcpUrl, oneClick: listed.oneClick }).toEqual({
+      url: 'https://api.wisprflow.ai/connect/mcp',
+      mcpUrl: 'https://api.wisprflow.ai/connect/mcp',
+      oneClick: true,
+    });
+    const [way] = await catalogue.surfaces('wisprflow.ai');
+    expect(way).toMatchObject({
+      url: 'https://api.wisprflow.ai/connect/mcp',
+      connector: { provider: 'mcp', url: 'https://api.wisprflow.ai/connect/mcp', transport: 'http' },
+    });
+  });
+});
+
+describe('an MCP server whose vendor refuses Kortix sign-in (Figma)', () => {
+  test('its registry MCP record is not listed; the API record is', async () => {
+    const page = await createConnectorCatalog({
+      fetch: (async () =>
+        new Response(
+          JSON.stringify({
+            data: [
+              { ...item('figma-mcp', 'mcp', 'Figma', 'figma.com'), connectUrl: 'https://mcp.figma.com/mcp' },
+              item('figma-api', 'openapi', 'Figma', 'figma.com'),
+            ],
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        )) as unknown as typeof fetch,
+    }).list({ q: 'figma' });
+    expect(page.items.map((entry) => entry.id)).toEqual(['figma-api']);
   });
 });

@@ -1,71 +1,155 @@
 /**
- * Manifest format layer — the ONE place that knows a Kortix manifest can be
- * written as either TOML (`kortix.toml`, the original) or YAML (`kortix.yaml`).
- *
- * Resolution rule (used everywhere a manifest is read): given the project's
- * configured manifest path, prefer a sibling `.yaml` (then `.yml`), and fall
- * back to `.toml`. So a repo with BOTH files uses the YAML one, a repo with
- * only `kortix.toml` keeps working unchanged, and a repo that switched to
- * `kortix.yaml` is picked up automatically.
- *
- * The parsed OBJECT shape is identical across formats — TOML `[[agents]]` and
- * YAML `agents: [...]` both decode to `{ agents: [...] }` — so every downstream
- * parser/validator is format-agnostic; only read (which file + which parser)
- * and write (which serializer + which filename) care about the format.
+ * The manifest file: `kortix.yaml` (or `kortix.yml`), read and written as YAML.
  */
 
-import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { stringify as stringifyYaml, type Document } from 'yaml';
+import { collectionLimitIssues } from './limits';
+import { applyDeprecations } from './deprecations';
+import { parseYamlDocument, TOO_LARGE, YAML_TEXT_MAX_CHARS, yamlTextValue, yamlValueTooLargeMessage } from './yaml-text';
+import { MANIFEST_YAML_OPTIONS } from './yaml-write';
 
-export type ManifestFormat = 'toml' | 'yaml';
+export { MANIFEST_DOCUMENT_OPTIONS, MANIFEST_YAML_OPTIONS } from './yaml-write';
 
-export const MANIFEST_FILENAME_TOML = 'kortix.toml';
-export const MANIFEST_FILENAME_YAML = 'kortix.yaml';
+export const MANIFEST_FILENAME = 'kortix.yaml';
 
-/** A candidate manifest file: where it lives + how to parse/serialize it. */
-export interface ManifestCandidate {
-  path: string;
-  format: ManifestFormat;
+/**
+ * The manifest files a project may have, in resolution order (first present
+ * wins). A configured path keeps its directory; its extension is replaced, so
+ * a project row that still says `kortix.toml` finds its `kortix.yaml`.
+ */
+export function manifestCandidatePaths(configuredPath?: string | null): string[] {
+  const stem = (configuredPath?.trim() || MANIFEST_FILENAME).replace(/\.(toml|ya?ml)$/i, '');
+  return [`${stem}.yaml`, `${stem}.yml`];
 }
 
 /**
- * The candidate manifest files for a project, in RESOLUTION PRIORITY order
- * (first present wins). Derived from the configured manifest path by swapping
- * the extension, so a custom path like `config/kortix.toml` still resolves its
- * `config/kortix.yaml` sibling. YAML is preferred over TOML.
+ * The error `parseManifestText` throws for text that is not YAML: a duplicate
+ * key, a bad indent, an unclosed quote. Nothing in such a file can be read, so
+ * the project runs in repair mode: only My Kortix, every project agent off.
+ * `code` is the HTTP error code a route answers with (422).
  */
-export function manifestCandidatePaths(configuredPath?: string | null): ManifestCandidate[] {
-  const base = (configuredPath && configuredPath.trim()) || MANIFEST_FILENAME_TOML;
-  const stem = base.replace(/\.(toml|ya?ml)$/i, '');
-  return [
-    { path: `${stem}.yaml`, format: 'yaml' },
-    { path: `${stem}.yml`, format: 'yaml' },
-    { path: `${stem}.toml`, format: 'toml' },
-  ];
-}
-
-/** Format implied by a filename's extension. Defaults to TOML (the original). */
-export function manifestFormatForPath(path: string): ManifestFormat {
-  return /\.ya?ml$/i.test(path) ? 'yaml' : 'toml';
-}
-
-/** Parse manifest text into the raw object, using the given format's parser.
- *  Throws the underlying parser's syntax error (TomlError / YAMLParseError). */
-export function parseManifestText(raw: string, format: ManifestFormat): Record<string, unknown> {
-  const value = format === 'yaml' ? parseYaml(raw) : parseToml(raw);
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    // An empty YAML doc parses to null; a scalar/array top level is invalid.
-    // Normalize to an empty object so the schema validator reports the real
-    // "kortix_version is required" issue instead of throwing on a null access.
-    return {};
+export class ManifestSyntaxError extends Error {
+  readonly code = 'manifest_invalid';
+  constructor(
+    message: string,
+    readonly line?: number,
+    readonly column?: number,
+  ) {
+    super(message);
+    this.name = 'ManifestSyntaxError';
   }
-  return value as Record<string, unknown>;
 }
 
-/** Serialize a manifest object back to text in the given format. */
-export function serializeManifestObject(
-  obj: Record<string, unknown>,
-  format: ManifestFormat,
-): string {
-  return format === 'yaml' ? stringifyYaml(obj) : stringifyToml(obj);
+/**
+ * The first line of a `yaml` parser message, without the source excerpt it
+ * appends: "Map keys must be unique at line 54, column 3".
+ */
+export function yamlErrorSummary(message: string): string {
+  const lines = message.split('\n');
+  const summary = (lines[0] ?? message).trim().replace(/:$/, '');
+  return summary + (bareStarHint(lines) ?? '');
+}
+
+/**
+ * The fix for a bare `*`, which YAML reads as an alias with no name
+ * ("Alias cannot be an empty string"): the excerpt line with the `*` quoted,
+ * e.g. ': YAML reads a bare `*` as an alias. Quote it: `tools: "*"`'. Null for
+ * any other error. The file is never repaired silently.
+ */
+function bareStarHint(lines: string[]): string | null {
+  if (!lines[0]?.startsWith('Alias cannot be an empty string')) return null;
+  // The parser's excerpt: the source line, then a caret line under the column.
+  const caret = lines.findIndex((line) => /^\s*\^+\s*$/.test(line));
+  const source = caret > 0 ? lines[caret - 1]! : undefined;
+  const column = caret > 0 ? lines[caret]!.indexOf('^') : -1;
+  if (source === undefined || source[column] !== '*') return null;
+  // The line is file content: no control character reaches a terminal, and a long line is cut.
+  const fixed = `${source.slice(0, column)}"*"${source.slice(column + 1)}`.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim();
+  return `: YAML reads a bare \`*\` as an alias. Quote it: \`${fixed.length > 120 ? `${fixed.slice(0, 119)}…` : fixed}\``;
+}
+
+/** The `path` of the issue `validateManifest` reports for text that is not YAML. */
+export const MANIFEST_SYNTAX_ISSUE_PATH = '<yaml>';
+
+/** True for `ManifestSyntaxError`, also across two copies of this package. */
+export function isManifestSyntaxError(err: unknown): err is ManifestSyntaxError {
+  return err instanceof ManifestSyntaxError || (err as { name?: unknown } | null)?.name === 'ManifestSyntaxError';
+}
+
+/**
+ * Parse manifest text into the object a reader uses: the LATEST shape, with
+ * every deprecated shape rewritten (`./deprecations.ts`). Throws
+ * `ManifestSyntaxError` for text that is not YAML. Each call returns an object
+ * of its own: the caller may change it.
+ */
+export function parseManifestText(raw: string): Record<string, unknown> {
+  const hit = parsedTexts.get(raw);
+  if (hit) {
+    // Re-insert: the Map's insertion order is the eviction order.
+    parsedTexts.delete(raw);
+    parsedTexts.set(raw, hit);
+  }
+  const parsed = hit?.parsed ?? rememberParse(raw, ...parseManifestTextOnce(raw));
+  if ('error' in parsed) throw new ManifestSyntaxError(parsed.error.message, parsed.error.line, parsed.error.column);
+  // A copy costs ~1/45 of a parse (252 KB: 0.4 ms against 18 ms).
+  return structuredClone(parsed.value);
+}
+
+type ParsedText = { value: Record<string, unknown> } | { error: ManifestSyntaxError };
+
+/**
+ * The last manifest texts `parseManifestText` read, with their result. A parse
+ * is a function of the text alone, and the API reads one project's file on many
+ * requests (grants, triggers, agent lists). A hit is a lookup and a copy, a
+ * miss a parse. Each entry costs its text plus the size of the value it keeps
+ * (`yamlValueChars`: aliases written out), so the cache holds at most
+ * `PARSED_TEXTS_MAX_COST` of both: about 70 MB for values of tiny keys, the
+ * densest shape.
+ */
+const parsedTexts = new Map<string, { parsed: ParsedText; cost: number }>();
+let parsedCost = 0;
+const PARSED_TEXTS_MAX_COST = 2 * 1024 * 1024;
+
+function rememberParse(raw: string, parsed: ParsedText, valueChars: number): ParsedText {
+  const cost = raw.length + valueChars;
+  if (cost > PARSED_TEXTS_MAX_COST) return parsed;
+  parsedTexts.set(raw, { parsed, cost });
+  parsedCost += cost;
+  while (parsedCost > PARSED_TEXTS_MAX_COST) {
+    const [oldest, entry] = parsedTexts.entries().next().value!;
+    parsedCost -= entry.cost;
+    parsedTexts.delete(oldest);
+  }
+  return parsed;
+}
+
+/** The parse of `raw`, and the size of the value it keeps (0 for an error). */
+function parseManifestTextOnce(raw: string): [ParsedText, number] {
+  const doc = parseYamlDocument(raw, { aliases: false });
+  const error = doc.errors[0];
+  if (error) {
+    const pos = error.linePos?.[0];
+    return [{ error: new ManifestSyntaxError(yamlErrorSummary(error.message), pos?.line, pos?.col) }, 0];
+  }
+  // A collection past its limit is not read: before the rewrite (it would run on every entry) and after it (it builds entries).
+  const over = (source: Record<string, unknown> | Document) => {
+    const [issue] = collectionLimitIssues(source);
+    return issue ? { error: new ManifestSyntaxError(`\`${issue.path}\` ${issue.message}`) } : null;
+  };
+  const before = over(doc);
+  if (before) return [before, 0];
+  applyDeprecations(doc);
+  const read = yamlTextValue(doc);
+  if (read === TOO_LARGE) return [{ error: new ManifestSyntaxError(yamlValueTooLargeMessage(YAML_TEXT_MAX_CHARS)) }, 0];
+  // An empty document parses to null; a scalar or list top level is not a manifest.
+  const { value, chars } = read;
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return [{ value: {} }, 0];
+  const after = over(value as Record<string, unknown>);
+  if (after) return [after, 0];
+  return [{ value: value as Record<string, unknown> }, chars];
+}
+
+/** Serialize a manifest object to YAML (`MANIFEST_YAML_OPTIONS`). */
+export function serializeManifestObject(obj: Record<string, unknown>): string {
+  return stringifyYaml(obj, MANIFEST_YAML_OPTIONS);
 }

@@ -74,9 +74,23 @@ describe('raw SQL subqueries qualify every outer column', () => {
       'sql`(select count(*) from ${projectSessions} ps where ps.project_id = ${qualifiedColumn(projects.projectId)})`';
     const notASubquery = 'sql`lower(${sessionSandboxes.externalId}) = lower(${externalId})`';
 
+    const peerReceipt = 'sql`exists (select 1 from ${sessionLifecycleCommands} where ${sessionLifecycleCommands.idempotencyKey} = \'peer:\' || ${sessionPeerMessages.id})`';
+    expect(correlatedSubqueryViolations(peerReceipt)).toEqual(['${sessionPeerMessages.id}']);
     expect(correlatedSubqueryViolations(incident)).toEqual(['${sessionSandboxes.sessionId}']);
     expect(correlatedSubqueryViolations(fixed)).toEqual([]);
     expect(correlatedSubqueryViolations(notASubquery)).toEqual([]);
+  });
+
+  test('a credential-existence guard qualifies its outer metadata and identity', () => {
+    const guard = 'sql`${connectorConnections.metadata}->>\'connected_account_id\' IS NULL AND NOT EXISTS (SELECT 1 FROM ${connectionCredentials} WHERE ${connectionCredentials.connectionId} = ${connectorConnections.connectionId})`';
+    expect(correlatedSubqueryViolations(guard)).toEqual([
+      '${connectorConnections.metadata}',
+      '${connectorConnections.connectionId}',
+    ]);
+    const qualified = guard
+      .replace('${connectorConnections.metadata}', '${qualifiedColumn(connectorConnections.metadata)}')
+      .replace('${connectorConnections.connectionId}', '${qualifiedColumn(connectorConnections.connectionId)}');
+    expect(correlatedSubqueryViolations(qualified)).toEqual([]);
   });
 
   test('no file in apps/api/src references an outer column without qualifiedColumn()', () => {

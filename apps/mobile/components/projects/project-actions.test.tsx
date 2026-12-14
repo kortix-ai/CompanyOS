@@ -1,10 +1,12 @@
 /**
- * The archive confirm dialog of ProjectActions. It opens after the action
- * sheet closes, shows the project name, disables both buttons and relabels to
- * "Archiving…" while the request runs, refuses to close while pending, and
- * shows a failure in place with the confirm button re-enabled.
+ * The archive confirm of ProjectActions. It opens after the action sheet
+ * closes and names the project ("Archive “Apollo”?" · Cancel · Archive).
+ * Android: the dialog disables both buttons and relabels to "Archiving…"
+ * while the request runs, refuses to close while pending, and shows a failure
+ * in place with the confirm button re-enabled. iOS: the native alert; a
+ * failure shows it again with the error.
  *
- * KRTX-1720: Archive project offers only what `DELETE /projects/:id` allows.
+ * KRTX-1720: Archive workspace offers only what `DELETE /projects/:id` allows.
  * The row follows one `useCans` probe of `project.write` + `project.delete`,
  * and hides while the probe is unresolved. It used to show whenever the role
  * was unknown.
@@ -47,8 +49,19 @@ const archive = {
   },
 };
 
+// The platform per test: Android draws the AlertDialog, iOS the native alert.
+let platformOS: 'ios' | 'android' = 'android';
+type NativeButton = { text: string; style?: string; onPress?: () => void };
+const alerts: Array<{ title: string; message?: string; buttons: NativeButton[] }> = [];
 mock.module('react-native', () => ({
-  Platform: { OS: 'android', select: (o: Record<string, unknown>) => o.android },
+  Platform: {
+    get OS() {
+      return platformOS;
+    },
+    select: (o: Record<string, unknown>) => o[platformOS],
+  },
+  Alert: { alert: (title: string, message: string | undefined, buttons: NativeButton[]) => alerts.push({ title, message, buttons }) },
+  Keyboard: { dismiss: none },
   View: host('view'),
   StyleSheet: { create: (s: unknown) => s, flatten: (s: unknown) => s },
   useWindowDimensions: () => ({ width: 400, height: 800, fontScale: 1 }),
@@ -112,6 +125,15 @@ mock.module('@/components/kortix/settings-list', () => ({
   },
 }));
 mock.module('@/components/kortix/toast-provider', () => ({ useToast: () => ({ success: (m: string) => toastSuccess.push(m) }) }));
+// English defaults with `{{name}}` interpolation, like the app's i18n.
+mock.module('@/contexts', () => ({
+  useLanguage: () => ({
+    t: (_key: string, opt?: string | { defaultValue?: string; [k: string]: unknown }) =>
+      typeof opt === 'string'
+        ? opt
+        : (opt?.defaultValue ?? _key).replace(/\{\{(\w+)\}\}/g, (_m, k) => String(opt?.[k] ?? '')),
+  }),
+}));
 mock.module('@/lib/haptics', () => ({ haptics: { tap: none, warning: none, medium: none, success: none } }));
 mock.module('@/lib/projects/hooks', () => ({ useArchiveProject: () => archive }));
 // The permission probe, per test: `cans` is what `useCans` answers.
@@ -186,10 +208,12 @@ afterEach(() => {
   archive.deferred = undefined;
   archive.calls = 0;
   cans = MANAGER;
+  platformOS = 'android';
+  alerts.length = 0;
   probes.length = 0;
 });
 
-describe('who gets Archive project', () => {
+describe('who gets Archive workspace', () => {
   test('one probe of project.write + project.delete on the row project, its account passed along', () => {
     cans = MANAGER;
     renderIt();
@@ -199,35 +223,35 @@ describe('who gets Archive project', () => {
     });
   });
 
-  test('a manager gets Open project and Archive project', () => {
+  test('a manager gets Open workspace and Archive workspace', () => {
     cans = MANAGER;
     renderIt();
-    expect(rows.map((r) => r.label)).toEqual(['Open project', 'Archive project']);
+    expect(rows.map((r) => r.label)).toEqual(['Open workspace', 'Archive workspace']);
   });
 
-  test('a built-in member gets Open project only', () => {
+  test('a built-in member gets Open workspace only', () => {
     cans = { 'project.write': can(false), 'project.delete': can(false) };
     renderIt();
-    expect(rows.map((r) => r.label)).toEqual(['Open project']);
+    expect(rows.map((r) => r.label)).toEqual(['Open workspace']);
   });
 
-  test('project.delete without project.write gets no Archive project: the route loads the project for write', () => {
+  test('project.delete without project.write gets no Archive workspace: the route loads the project for write', () => {
     cans = { 'project.write': can(false), 'project.delete': can(true) };
     renderIt();
-    expect(row('Archive project')).toBeUndefined();
+    expect(row('Archive workspace')).toBeUndefined();
   });
 
-  test('a custom role with project.write but not project.delete gets no Archive project', () => {
+  test('a custom role with project.write but not project.delete gets no Archive workspace', () => {
     cans = { 'project.write': can(true), 'project.delete': can(false) };
     renderIt();
-    expect(row('Archive project')).toBeUndefined();
+    expect(row('Archive workspace')).toBeUndefined();
   });
 
-  test('while the probe is unresolved, Archive project stays hidden (fail closed)', () => {
+  test('while the probe is unresolved, Archive workspace stays hidden (fail closed)', () => {
     cans = {};
     renderIt();
-    expect(row('Archive project')).toBeUndefined();
-    expect(row('Open project')).toBeTruthy();
+    expect(row('Archive workspace')).toBeUndefined();
+    expect(row('Open workspace')).toBeTruthy();
   });
 });
 
@@ -235,24 +259,23 @@ describe('the ProjectActions archive confirm dialog', () => {
   test('archive opens the dialog after the sheet closes, naming the project', async () => {
     renderIt();
     expect(sheetOpen).toHaveLength(1);
-    act(() => row('Archive project')!.onPress!());
+    act(() => row('Archive workspace')!.onPress!());
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
-    expect(texts()).toContain('Archive project');
     expect(texts()).toContain('Archive “Apollo”?');
-    expect(buttonByLabel('Archive project'));
+    expect(buttonByLabel('Archive'));
   });
 
   test('while the archive request runs both buttons disable, the label becomes "Archiving…", and the dialog refuses to close', async () => {
     renderIt();
-    act(() => row('Archive project')!.onPress!());
+    act(() => row('Archive workspace')!.onPress!());
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
     expect(archive.calls).toBe(0);
     await act(async () => {
-      buttonByLabel('Archive project').props.onPress!();
+      buttonByLabel('Archive').props.onPress!();
       await Promise.resolve();
     });
     expect(archive.calls).toBe(1);
@@ -269,18 +292,18 @@ describe('the ProjectActions archive confirm dialog', () => {
       archive.deferred!.resolve();
       await Promise.resolve();
     });
-    expect(texts()).not.toContain('Archive project');
-    expect(toastSuccess).toEqual(['Project archived']);
+    expect(texts()).not.toContain('Archive “Apollo”?');
+    expect(toastSuccess).toEqual(['Workspace archived']);
   });
 
   test('a failed archive keeps the dialog open with the failure text and a re-enabled confirm', async () => {
     renderIt();
-    act(() => row('Archive project')!.onPress!());
+    act(() => row('Archive workspace')!.onPress!());
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
     await act(async () => {
-      buttonByLabel('Archive project').props.onPress!();
+      buttonByLabel('Archive').props.onPress!();
       await Promise.resolve();
     });
     await act(async () => {
@@ -288,9 +311,111 @@ describe('the ProjectActions archive confirm dialog', () => {
       await Promise.resolve();
     });
     expect(texts()).toContain('Unable to archive. Check your connection and try again.');
-    expect(buttonByLabel('Archive project').props.disabled).toBe(false);
+    expect(buttonByLabel('Archive').props.disabled).toBe(false);
     // Retrying runs the mutation again.
-    act(() => buttonByLabel('Archive project').props.onPress!());
+    await act(async () => {
+      buttonByLabel('Archive').props.onPress!();
+      await Promise.resolve();
+    });
     expect(archive.calls).toBe(2);
+  });
+});
+
+describe('the ProjectActions archive confirm on iOS', () => {
+  const openConfirm = async () => {
+    platformOS = 'ios';
+    renderIt();
+    act(() => row('Archive workspace')!.onPress!());
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  };
+  const press = (index: number, label: string) => {
+    const button = alerts[index].buttons.find((b) => b.text === label);
+    expect(button).toBeTruthy();
+    return button!.onPress?.();
+  };
+
+  test('the native alert names the project: Cancel · a destructive Archive, and no AlertDialog', async () => {
+    await openConfirm();
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].title).toBe('Archive “Apollo”?');
+    expect(alerts[0].buttons.map((b) => [b.text, b.style])).toEqual([
+      ['Cancel', 'cancel'],
+      ['Archive', 'destructive'],
+    ]);
+    expect(tree!.root.findAllByType('alert-dialog' as never)).toHaveLength(0);
+  });
+
+  test('Archive runs the request; success toasts and shows no second alert', async () => {
+    await openConfirm();
+    await act(async () => {
+      press(0, 'Archive');
+      await Promise.resolve();
+    });
+    expect(archive.calls).toBe(1);
+    await act(async () => {
+      archive.deferred!.resolve();
+      await Promise.resolve();
+    });
+    expect(toastSuccess).toEqual(['Workspace archived']);
+    expect(alerts).toHaveLength(1);
+  });
+
+  test('a failed archive shows the alert again with the error; Archive there retries', async () => {
+    await openConfirm();
+    await act(async () => {
+      press(0, 'Archive');
+      await Promise.resolve();
+    });
+    await act(async () => {
+      archive.deferred!.reject(new Error('offline'));
+      await Promise.resolve();
+    });
+    expect(alerts).toHaveLength(2);
+    expect(alerts[1].message).toBe('Unable to archive. Check your connection and try again.');
+    await act(async () => {
+      press(1, 'Archive');
+      await Promise.resolve();
+    });
+    expect(archive.calls).toBe(2);
+  });
+
+  test('while one archive runs, Archive on another workspace does nothing; the result stays with the first', async () => {
+    await openConfirm();
+    await act(async () => {
+      press(0, 'Archive');
+      await Promise.resolve();
+    });
+    expect(archive.calls).toBe(1);
+    // The alert has closed: the user opens another row's menu and taps Archive.
+    const zeus = { project_id: 'p2', account_id: 'acc-1', name: 'Zeus' } as never;
+    rows.length = 0;
+    act(() => {
+      tree!.update(<ProjectActions project={zeus} onOpenProject={none} onClose={none} />);
+    });
+    act(() => row('Archive workspace')!.onPress!());
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(alerts).toHaveLength(1);
+    // The first archive fails: its error shows under its own name, not Zeus's.
+    await act(async () => {
+      archive.deferred!.reject(new Error('offline'));
+      await Promise.resolve();
+    });
+    expect(alerts).toHaveLength(2);
+    expect(alerts[1].title).toBe('Archive “Apollo”?');
+    expect(archive.calls).toBe(1);
+  });
+
+  test('Cancel runs nothing and shows no second alert', async () => {
+    await openConfirm();
+    act(() => {
+      press(0, 'Cancel');
+    });
+    rerenderIt();
+    expect(archive.calls).toBe(0);
+    expect(alerts).toHaveLength(1);
   });
 });

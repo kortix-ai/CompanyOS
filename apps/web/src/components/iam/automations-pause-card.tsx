@@ -1,6 +1,6 @@
 'use client';
 
-// Pause all automations (KRTX-1721): one account switch that stops every
+// Pause all triggers (KRTX-1721): one account switch that stops every
 // schedule, reminder, webhook, app event and monitor in every project of the
 // account. A trigger run by hand still works. Changing it takes account.write
 // (owners and admins by default); everyone else sees the switch in its real
@@ -39,6 +39,8 @@ export function AutomationsPauseCard({ accountId }: { accountId: string }) {
       queryClient.invalidateQueries({ queryKey: accountAutomationsQueryKey(accountId) });
       // Every project's trigger listing (`qk.project.triggers`) carries the account switch.
       queryClient.invalidateQueries({ predicate: (query) => query.queryKey.at(-1) === 'triggers' });
+      // And every project's scheduling state (`useSchedulingState`), which the paused notice reads.
+      queryClient.invalidateQueries({ predicate: (query) => query.queryKey.at(-1) === 'scheduling-state' });
       setConfirmOpen(false);
     },
     onError: (err: Error) => errorToast(err.message || t('failedToast')),

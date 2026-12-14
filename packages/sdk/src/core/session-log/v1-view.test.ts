@@ -6,6 +6,7 @@ import { EMPTY_SESSION_LOG_STATE, applySessionLogEvent, applySessionLogPage, sel
 import { normalizeShellExits } from './shell-exit';
 import type { SessionLog, SessionLogMessage } from './types';
 import { fromV1, toV1, type V1Transcript } from './v1';
+import { rowsOfFast } from './v1-fast';
 import { sessionLogOfV1Rows, sessionLogRowsFor, sessionLogThreadWithV1Rows, type V1MessageRow } from './v1-view';
 import { sessionLogTurns } from './turns';
 
@@ -61,6 +62,40 @@ describe('sessionLogRowsFor: the v1 rows of a v2 thread', () => {
       }
     });
   }
+
+  test('a compaction whose summary sorts before its marker keeps toV1 order', () => {
+    const sid = 'ses_compact_order0000000001';
+    const base = { sessionID: sid };
+    const v1: V1Transcript = {
+      session_id: 'kses_compact_order',
+      root_id: sid,
+      rows: [
+        {
+          runtime_session_id: sid,
+          info: {
+            id: 'msg_a_summary', ...base, role: 'assistant', summary: true, parentID: 'msg_z_marker',
+            time: { created: 1_790_000_000_000, completed: 1_790_000_001_000 },
+            modelID: 'm', providerID: 'p', mode: 'compaction', agent: 'compaction', path: { cwd: '/', root: '/' },
+            cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, finish: 'stop',
+          } as never,
+          parts: [{ id: 'prt_sum', ...base, messageID: 'msg_a_summary', type: 'text', text: 'summary text' }] as never,
+        },
+        {
+          runtime_session_id: sid,
+          info: {
+            id: 'msg_z_marker', ...base, role: 'user', time: { created: 1_790_000_000_000 },
+            agent: 'build', model: { providerID: 'p', modelID: 'm' },
+          } as never,
+          parts: [{ id: 'prt_cmp', ...base, messageID: 'msg_z_marker', type: 'compaction', auto: true }] as never,
+        },
+      ],
+    };
+    const log = fromV1(v1);
+    const expected = toV1(log);
+    const msg = log.threads[0]!.messages[0]!;
+    expect(rowsOfFast(msg, sid, true)).toEqual(expected.rows);
+    expect(sessionLogRowsFor({ kses_compact_order: stateOf(log) }, sid, NONE)).toEqual(rowsOfV1(expected));
+  });
 
   test('a record fromV1 built reads back as the exact v1 rows (the converted path)', () => {
     const sid = 'ses_view0000000000000000001';
@@ -125,12 +160,25 @@ describe('sessionLogRowsFor: merged with the v1 store rows', () => {
     expect(merged.slice(0, -2)).toEqual(sessionLogRowsFor({ kses_1: state }, ROOT, NONE));
   });
 
+  test('local rows can arrive and leave between cached reads of the same log', () => {
+    const logs = { kses_1: stateOf(v1Golden) };
+    const initial = sessionLogRowsFor(logs, ROOT, NONE);
+    const stub = row('msg_pending', 4102444800000, 'pending');
+    expect(sessionLogRowsFor(logs, ROOT, [stub])).toEqual([...initial, stub]);
+    const cleared = sessionLogRowsFor(logs, ROOT, NONE);
+    expect(cleared).toEqual(initial);
+    expect(sessionLogRowsFor(logs, ROOT, NONE)).toBe(cleared);
+  });
+
   test('rows keep their identity while their message is unchanged', () => {
-    const state = stateOf(v1Golden);
+    // The delta's target streams (kortixd puts a streaming record before the first delta).
+    const streamed = structuredClone(v1Golden);
+    streamed.threads[0]!.messages.find((m) => m.blocks.some((b) => b.type === 'text'))!.status = 'streaming';
+    const state = stateOf(streamed);
     const v1Rows: V1MessageRow[] = [];
     const first = sessionLogRowsFor({ kses_1: state }, ROOT, v1Rows);
     expect(sessionLogRowsFor({ kses_1: state }, ROOT, v1Rows)).toBe(first);
-    const target = v1Golden.threads[0]!.messages.find((m) => m.blocks.some((b) => b.type === 'text'))!;
+    const target = streamed.threads[0]!.messages.find((m) => m.blocks.some((b) => b.type === 'text'))!;
     const block = target.blocks.find((b) => b.type === 'text')!;
     const next = applySessionLogEvent(state, ev('log.block.delta', { thread_id: ROOT, message_id: target.message_id, block_id: block.id, delta: '…' }));
     const second = sessionLogRowsFor({ kses_1: next }, ROOT, v1Rows);
@@ -321,5 +369,64 @@ describe('sessionLogOfV1Rows: the session log of one runtime session\'s v1 store
     expect(b.slice(0, -1).every((m, i) => m === a[i])).toBe(true);
     expect(b.at(-1)).not.toBe(a.at(-1));
     expect(next).toEqual(expected([...rows.slice(0, -1), changed]));
+  });
+});
+
+describe('a codemode script\'s nested image_gen calls after a reload (pi `nested_part` blocks)', () => {
+  const RS = 'ses_nested00000000000000001';
+  const MID = 'msg_nested01';
+  const T = 1_790_000_000_000;
+  const at = (ms: number) => new Date(ms).toISOString();
+  const V = { schema: 'kortix.session/2', v: 1 } as const;
+  const head = (id: string) => ({ id, sessionID: RS, messageID: MID });
+  /** A nested call's v1 part, as the runtime publishes it live (`<script call>/<n>`). */
+  const nested = (n: number, tool: string, input: unknown, output: string) => ({
+    ...head(`${MID}-p${n}`), type: 'tool', callID: `call_code/${n}`, tool,
+    state: { status: 'completed', input, output, title: tool, metadata: {}, time: { start: T + n, end: T + n + 1 } },
+  });
+  const image = (n: number, prompt: string) => nested(n, 'image_gen', { action: 'generate', prompts: [prompt] }, JSON.stringify({ action: 'generate', images: [{ path: `/workspace/output/images/${prompt}.png`, size: '1024x1024', prompt }] }));
+  const cube = image(1, 'cube');
+  const sphere = image(2, 'sphere');
+  const show = nested(3, 'show', { action: 'show', type: 'text', content: 'Two images' }, '{"success":true}');
+  const harness = (part: ReturnType<typeof nested>) => {
+    const { id, sessionID: _s, messageID: _m, ...rest } = part;
+    return { type: 'harness' as const, id, harness: 'pi', kind: 'nested_part', data: { parent_call_id: 'call_code', part: rest }, model_visible: false };
+  };
+  /** The saved pi log of one script turn: one model-visible codemode call, its nested calls as `nested_part` blocks. */
+  const log: SessionLog = {
+    ...V, session_id: 'kses_nested', title: null, created_at: at(T), restore_grade: 'native',
+    harness: { current: 'pi', history: [] }, selection: { agent: null, model: null }, todos: [], pending: { questions: [], permissions: [] },
+    threads: [{
+      ...V, thread_id: RS, parent_thread_id: null, spawned_by: null, agent: 'build', title: null, created_at: at(T),
+      messages: [{
+        ...V, message_id: MID, thread_id: RS, seq: 2, role: 'assistant', kind: 'turn', status: 'complete', in_context: true,
+        model: { provider: 'kortix', model: 'm' }, usage: null, finish: 'tool_calls', error: null, created_at: at(T), completed_at: at(T + 9),
+        producer: { harness: 'pi', harness_version: '1.2.0', adapter_version: '1.2.0' },
+        blocks: [
+          { type: 'tool_call', id: `${MID}-p0`, call_id: 'call_code', name: 'codemode', kind: 'code', input: { code: 'tools.image_gen(…)' }, status: 'complete', result: { content: [{ type: 'text', text: 'cube+sphere' }], is_error: false }, started_at: at(T), ended_at: at(T + 8) },
+          harness(cube), harness(sphere), harness(show),
+        ],
+      }],
+    }],
+  };
+  const imageParts = (rows: V1MessageRow[]) => rows.filter((r) => r.info.id === MID).flatMap((r) => r.parts as unknown as Array<{ tool?: string }>).filter((p) => p.tool === 'image_gen');
+
+  test('the SDK projection of a reloaded transcript yields one image_gen part per nested call', () => {
+    const rows = sessionLogRowsFor({ kses_nested: stateOf(log) }, RS, NONE);
+    const parts = rows[0]!.parts as unknown as Array<{ tool: string; callID: string }>;
+    expect(parts.map((p) => [p.tool, p.callID])).toEqual([['codemode', 'call_code'], ['image_gen', 'call_code/1'], ['image_gen', 'call_code/2'], ['show', 'call_code/3']]);
+    // The saved part is the live one: same id, input, output and times.
+    expect(imageParts(rows)).toEqual([cube, sphere] as never);
+  });
+
+  test('no double draw: the live v1 row and the saved message of the same id give one image_gen part per call id', () => {
+    const live: V1MessageRow = {
+      info: { id: MID, sessionID: RS, role: 'assistant', time: { created: T } } as unknown as Message,
+      parts: [{ ...head(`${MID}-p0`), type: 'tool', callID: 'call_code', tool: 'codemode', state: { status: 'completed', input: {}, output: '', time: { start: T, end: T + 8 } } }, cube, sphere, show] as unknown as Part[],
+    };
+    const rows = sessionLogRowsFor({ kses_nested: stateOf(log) }, RS, [live]);
+    expect(rows.filter((r) => r.info.id === MID)).toHaveLength(1);
+    const ids = imageParts(rows).map((p) => (p as { callID: string }).callID);
+    expect(ids).toEqual(['call_code/1', 'call_code/2']);
   });
 });

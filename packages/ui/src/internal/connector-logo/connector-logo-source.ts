@@ -1,3 +1,4 @@
+import { CHANNEL_PLATFORM_IDS, type ChannelPlatformId } from '@kortix/shared/channel-descriptors';
 import { faviconUrlForHostname } from '../../lib/favicon';
 
 /**
@@ -5,9 +6,10 @@ import { faviconUrlForHostname } from '../../lib/favicon';
  * app page, connector page, Connected list, account rows, pickers, channel
  * heroes, approvals — so an app looks the same wherever it appears.
  *
- * 1. A Kortix-built connector (Slack, Teams, Email, Telegram, Computer) shows
- *    its banner mark: the Slack and Teams brand components, the Phosphor
- *    envelope, plane and monitor glyphs (`ConnectorLogo` draws them). The
+ * 1. A Kortix-built connector (Slack, Teams, Email, Telegram, Computer, the
+ *    Kortix Vault) shows its banner mark: the Slack and Teams brand
+ *    components, the Phosphor envelope, plane, monitor and vault
+ *    glyphs (`ConnectorLogo` draws them). The
  *    files under `apps/web/public/connector-icons/<app>.svg` are the same
  *    marks, for consumers that need a URL, so an icon URL pointing at one is
  *    read as that app too.
@@ -19,9 +21,16 @@ import { faviconUrlForHostname } from '../../lib/favicon';
  * 4. Else the neutral fallback glyph.
  */
 
-export type NativeConnectorApp = 'slack' | 'teams' | 'email' | 'telegram' | 'computer';
+export type NativeConnectorApp = ChannelPlatformId | 'computer' | 'vault' | 'payments' | 'browser';
 
-const NATIVE_APPS: readonly NativeConnectorApp[] = ['slack', 'teams', 'email', 'telegram', 'computer'];
+const NATIVE_APPS: readonly NativeConnectorApp[] = [...CHANNEL_PLATFORM_IDS, 'computer', 'vault', 'payments', 'browser'];
+/** The Kortix Vault's catalogue id (`kortix:kortix_vault`) and installed slug (`kortix-vault`). */
+/** Kortix Vault: its slug, and Kortix Vault slug it had before 2026-12-02. */
+const VAULT_SLUG = /^(?:kortix:)?kortix[_-](?:vault|agent[_-]authenticator)$/;
+/** Kortix Agentic Payments: its catalogue id (`kortix:kortix_payments`) and installed slug (`kortix-payments`). */
+const PAYMENTS_SLUG = /^(?:kortix:)?kortix[_-]payments$/;
+/** The Browser connector: its catalogue id (`kortix:kortix_browser`) and installed slug (`kortix-browser`). */
+const BROWSER_SLUG = /^(?:kortix:)?kortix[_-]browser$/;
 
 function isNative(value: string | null | undefined): value is NativeConnectorApp {
   return !!value && (NATIVE_APPS as readonly string[]).includes(value);
@@ -53,11 +62,14 @@ export function nativeConnectorApp(source: ConnectorLogoSource): NativeConnector
   if (source.provider === 'computer') return 'computer';
   if (source.provider === 'channel' && isNative(source.platform)) return source.platform;
   const slug = (source.slug ?? '').toLowerCase();
-  const match = /^(?:native:|kortix_)(slack|teams|email|telegram|computer)$/.exec(slug);
-  if (match) return match[1] as NativeConnectorApp;
+  const named = /^(?:native:|kortix_)([a-z]+)$/.exec(slug)?.[1];
+  if (isNative(named)) return named;
   if (slug === 'computer' || slug === 'computers') return 'computer';
-  const file = /\/connector-icons\/(slack|teams|email|telegram|computer)\.svg$/.exec(source.icon ?? '');
-  return file ? (file[1] as NativeConnectorApp) : null;
+  if (VAULT_SLUG.test(slug)) return 'vault';
+  if (PAYMENTS_SLUG.test(slug)) return 'payments';
+  if (BROWSER_SLUG.test(slug)) return 'browser';
+  const file = /\/connector-icons\/([a-z]+)\.svg$/.exec(source.icon ?? '')?.[1];
+  return isNative(file) ? file : null;
 }
 
 export function resolveConnectorLogo(source: ConnectorLogoSource): ConnectorLogoKind {
@@ -91,6 +103,8 @@ export function installedConnectorLogoSource(connector: {
   platform?: string | null;
   iconUrl?: string | null;
 }): ConnectorLogoSource {
+  // An App connector is the workspace's own code: a neutral glyph, never a brand mark guessed from its slug.
+  if (connector.provider === 'app') return { slug: null, icon: null };
   return {
     slug: connector.slug,
     provider: connector.provider,

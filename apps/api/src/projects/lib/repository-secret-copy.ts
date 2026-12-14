@@ -7,10 +7,11 @@
  * (repository-replacement.integration.test.ts).
  */
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { projects, projectSecrets } from '@kortix/db';
+import { projectSecrets } from '@kortix/db';
 import * as iamAuthorize from '../../iam/authorize';
 import { db } from '../../shared/db';
 import { decryptProjectSecret, encryptProjectSecret } from '../secrets';
+import { projectsView } from '../../workspaces/rows';
 
 /** The transaction handle the replacement's `db.transaction` callback passes in. */
 type ReplacementTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -35,8 +36,8 @@ export async function copySharedSecretsIntoProject(
   if (sourceProjectId === copy.targetProjectId || unique.length !== identifiers.length || unique.length === 0) {
     throw new RepositorySecretCopyError('Select distinct shared secret identifiers from another project');
   }
-  const [source] = await tx.select({ accountId: projects.accountId, status: projects.status })
-    .from(projects).where(eq(projects.projectId, sourceProjectId)).limit(1);
+  const [source] = await tx.select({ accountId: projectsView.accountId, status: projectsView.status })
+    .from(projectsView).where(eq(projectsView.projectId, sourceProjectId)).limit(1);
   if (!source || source.accountId !== copy.accountId || source.status !== 'active') {
     throw new RepositorySecretCopyError('Secret source project is not available in this account');
   }
@@ -61,7 +62,7 @@ export async function copySharedSecretsIntoProject(
     if (narrowed.has(row.secretId)) {
       throw new RepositorySecretCopyError(`${identifier} is shared with specific people and cannot be copied`);
     }
-    if (row.scope !== 'runtime' || row.strategy !== 'runtime' || identifier.toUpperCase().startsWith('KORTIX_') || identifier.toUpperCase() === 'CODEX_AUTH_JSON') {
+    if (row.consumer !== 'sandbox' || row.strategyLocked || row.scope !== 'runtime' || row.strategy !== 'runtime' || identifier.toUpperCase().startsWith('KORTIX_') || identifier.toUpperCase() === 'CODEX_AUTH_JSON') {
       throw new RepositorySecretCopyError(`${identifier} cannot be copied with a repository replacement`);
     }
   }
@@ -70,7 +71,7 @@ export async function copySharedSecretsIntoProject(
     return {
       projectId: copy.targetProjectId, identifier, name: row.name,
       valueEnc: encryptProjectSecret(copy.targetProjectId, decryptProjectSecret(sourceProjectId, row.valueEnc)),
-      scope: row.scope, strategy: row.strategy, consumer: row.consumer,
+      scope: row.scope, strategy: row.strategy, consumer: row.consumer, strategyLocked: row.strategyLocked,
       description: row.description, createdBy: copy.actorId, updatedAt: copy.now,
     };
   }));

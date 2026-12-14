@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { useTranslations as useI18nTranslations } from '../../../i18n';
 /**
  * The first two sections of the agent editor: what the agent IS (Basics) and
@@ -32,18 +33,16 @@ import { Switch } from '../../../primitives/switch';
 import { Textarea } from '../../../primitives/textarea';
 import { ModelSelector } from '../../../session/models/model-selector';
 import { ReasoningEffortSelector } from '../../../session/composer/reasoning-effort-selector';
-import { type AgentConfigBlock, modelRefToKey, type RuntimeAgentConfig } from '@kortix/sdk';
+import { type AgentConfigBlock, isPrimaryAgent, modelRefToKey, type RuntimeAgentConfig } from '@kortix/sdk';
 import {
   flattenModels,
   modelKeyToWire,
   modelProviderMode,
   useRuntimeProviders,
 } from '@kortix/sdk/react';
-import { AGENT_MODE_HELP, AGENT_MODE_LABEL, AGENT_MODES } from './agent-editor-catalog';
 import { EditorSection, InlineAction, SettingBlock, SettingRow } from './agent-editor-primitives';
 
-/** Matches the access section's inherit sentinel — Radix forbids `""`. */
-const INHERIT = '__inherit__';
+/** Matches the access section's inherit sentinel — `Select` reads `""` as no value. */
 
 type SetKortix = <K extends keyof AgentConfigBlock>(key: K, value: AgentConfigBlock[K]) => void;
 type SetRuntime = <K extends keyof RuntimeAgentConfig>(
@@ -67,6 +66,8 @@ export function BasicsSection({
   showDescription?: boolean;
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
+  const tSpace = useI18nTranslations('agentEditor.tabs');
+  const tPrimary = useI18nTranslations('agentPrimary');
   return (
     <EditorSection
       title={tI18nComplete.raw('text8fdd2ee8475e')}
@@ -89,11 +90,7 @@ export function BasicsSection({
       {showDescription ? (
         <SettingBlock
           label={tI18nComplete.raw('text526e0087cc3f')}
-          help={
-            oc.mode === 'subagent'
-              ? tI18nComplete.raw('text77e2bc11f6ab')
-              : tI18nComplete.raw('text9965df7c3221')
-          }
+          help={tI18nComplete.raw('text9965df7c3221')}
         >
           <Textarea
             aria-label={tI18nComplete.raw('text526e0087cc3f')}
@@ -106,45 +103,37 @@ export function BasicsSection({
         </SettingBlock>
       ) : null}
 
-      <SettingRow
-        label={tI18nComplete.raw('text12f67f8539c4')}
-        help={oc.mode ? AGENT_MODE_HELP[oc.mode] : tI18nComplete.raw('text64f405e80a8d')}
-      >
-        <Select
-          value={oc.mode ?? INHERIT}
-          onValueChange={(value) =>
-            setOc('mode', value === INHERIT ? undefined : (value as typeof oc.mode))
-          }
-        >
-          <SelectTrigger aria-label={tI18nComplete.raw('text12f67f8539c4')} className="h-9 w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={INHERIT}>{tI18nComplete.raw('texte8cb80e5c5cb')}</SelectItem>
-            {AGENT_MODES.map((mode) => (
-              <SelectItem key={mode} value={mode}>
-                {AGENT_MODE_LABEL[mode]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </SettingRow>
-
-      {/* Stored as `hidden`, shown as "Show in pickers". A switch you turn ON
-          to make something disappear is a double negative, and it sat two rows
-          under "Enabled" — two toggles whose ON states meant opposite things. */}
-      <SettingRow
-        label={tI18nComplete.raw('textc7bcb471c03d')}
-        help={tI18nComplete.raw('textdd4971af3f91')}
-      >
+      <SettingRow label={tPrimary('showInSidebar')} help={tPrimary('showInSidebarHelp')}>
         <div className="flex sm:justify-end">
           <Switch
-            aria-label={tI18nComplete.raw('textc7bcb471c03d')}
-            checked={!oc.hidden}
-            onCheckedChange={(v) => setOc('hidden', v ? undefined : true)}
+            aria-label={tPrimary('showInSidebar')}
+            checked={isPrimaryAgent(oc)}
+            onCheckedChange={(v) => {
+              setOc('primary', v);
+              // `primary` replaces both: the save deletes them from the manifest.
+              setOc('mode', undefined);
+              setOc('hidden', undefined);
+            }}
           />
         </div>
       </SettingRow>
+
+      {/* The agent's space (`agents.<name>.space`): the space it works in.
+          A slug (`engineering`), or empty for Project-wide. Grouping only:
+          no behavior, no grants. */}
+      <SettingRow
+        label={tSpace('space')}
+        help={tSpace('spaceHelp')}
+      >
+        <Input
+          aria-label={tSpace('space')}
+          className="w-full sm:max-w-56"
+          value={draft.space ?? ''}
+          placeholder={tSpace('spacePlaceholder')}
+          onChange={(e) => set('space', e.target.value.toLowerCase() || undefined)}
+        />
+      </SettingRow>
+
     </EditorSection>
   );
 }
@@ -153,12 +142,16 @@ export function ModelSection({
   oc,
   setOc,
   showPrompt = true,
+  lead = true,
 }: {
   oc: RuntimeAgentConfig;
   setOc: SetRuntime;
   /** The agent page gives the system prompt the whole left column — pass
    *  `false` there so the collapsed copy of it does not sit in this section. */
   showPrompt?: boolean;
+  /** `false` under a host that already titles the pane (the Models page's
+   *  "This agent" tab): the first section then takes a subsection header. */
+  lead?: boolean;
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const { data: providers } = useRuntimeProviders();
@@ -181,7 +174,7 @@ export function ModelSection({
       <EditorSection
         title={tI18nComplete.raw('text5e2c614c23f0')}
         description={tI18nComplete.raw('text32398dbb68e2')}
-        lead
+        lead={lead}
       >
         {/* "Provider model", not "Model": the section is already titled Model,
           and a row that repeats its section's name reads as a typo. */}
@@ -239,7 +232,7 @@ export function ModelSection({
               value={oc.variant ?? ''}
               placeholder={tI18nComplete.raw('text352a25678fb9')}
               variant="popover"
-              className="h-9 w-full text-sm"
+              className="w-full text-sm"
               onChange={(e) => setOc('variant', e.target.value)}
             />
           </SettingRow>
@@ -252,10 +245,10 @@ export function ModelSection({
             label={tI18nComplete.raw('text561257c019e5')}
             help={tI18nComplete.raw('textad63817393a7')}
           >
-            <Disclosure variant="outline" className="overflow-hidden rounded-md">
+            <Disclosure variant="outline" className="overflow-hidden rounded-lg">
               <DisclosureTrigger variant="outline">
                 <Button
-                  variant="popover"
+                  variant="ghost"
                   className="flex w-full items-center justify-between gap-3 rounded-none text-sm font-normal"
                 >
                   <span className="min-w-0 truncate">
@@ -320,14 +313,59 @@ export function ModelSection({
             value={oc.steps ?? ''}
             placeholder={tI18nComplete.raw('textf7fcff0d8fea')}
             variant="popover"
-            className="h-9 w-full text-sm tabular-nums"
+            className="w-full text-sm tabular-nums"
             onChange={(e) =>
               setOc('steps', e.target.value ? Math.max(1, Number(e.target.value)) : undefined)
             }
           />
         </SettingRow>
+        <ProviderOptionsRow value={oc.options} onChange={(next) => setOc('options', next)} />
       </EditorSection>
     </>
+  );
+}
+
+/**
+ * `options` (kortix.yaml): free-form provider settings as JSON. The draft
+ * changes only when the text parses to an object; an empty field clears it.
+ */
+function ProviderOptionsRow({
+  value,
+  onChange,
+}: {
+  value: Record<string, unknown> | undefined;
+  onChange: (next: Record<string, unknown> | undefined) => void;
+}) {
+  const t = useI18nTranslations('agentEditor.tabs');
+  const [text, setText] = useState(() => (value ? JSON.stringify(value, null, 2) : ''));
+  const [invalid, setInvalid] = useState(false);
+  const commit = (next: string) => {
+    setText(next);
+    if (!next.trim()) {
+      setInvalid(false);
+      return onChange(undefined);
+    }
+    try {
+      const parsed: unknown = JSON.parse(next);
+      const ok = !!parsed && typeof parsed === 'object' && !Array.isArray(parsed);
+      setInvalid(!ok);
+      if (ok) onChange(parsed as Record<string, unknown>);
+    } catch {
+      setInvalid(true);
+    }
+  };
+  return (
+    <SettingBlock label={t('providerOptions')} help={t('providerOptionsHelp')}>
+      <Textarea
+        aria-label={t('providerOptions')}
+        value={text}
+        placeholder={JSON.stringify({ reasoning: 'high' })}
+        className="min-h-20 font-mono text-xs"
+        aria-invalid={invalid || undefined}
+        onChange={(e) => commit(e.target.value)}
+      />
+      {invalid ? <p className="text-destructive text-xs">{t('providerOptionsInvalid')}</p> : null}
+    </SettingBlock>
   );
 }
 

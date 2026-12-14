@@ -27,7 +27,8 @@ default made each flow that pushes `kortix.yaml` wait up to 60 s per push.
 
 The default run has six lanes plus package quality. It always runs every lane
 and every package. There is no diff scope, no lane reuse, and no attestation:
-CI runs the whole suite at the dev -> staging promote and nightly on `dev`.
+CI runs the contract lanes nightly on `dev` and once in the release suite on
+the pull request into `prod`.
 
 1. Black-box REST and CLI flows against local Supabase, API, and gateway.
 2. `@kortix/sdk` tests in `packages/sdk`.
@@ -106,9 +107,9 @@ Desktop UI parity is part of the browser lane in `27-desktop-parity.spec.ts`.
 Run the same journey in native Electron with `E2E_DESKTOP_NATIVE=1` and
 `E2E_GREP='27 — desktop parity'`.
 
-The pre-merge gate is the developer's machine: run `pnpm test` (and `--full` for
-browser-visible changes) before you merge into `main`. A pull request into
-`main` runs no GitHub Actions job unless a person adds the `test` label (six
+The pre-merge gate is the developer's machine: run T0 and the tests that cover
+the change (the **testing** skill) before you merge into `dev`. A pull request
+into `dev` runs no GitHub Actions job unless a person adds the `test` label (six
 lanes, once) or the `preview` label (below).
 
 GitHub Actions uses `.github/workflows/tests.yml` for every local-profile run.
@@ -123,28 +124,24 @@ dispatch only; the `preview` label deploys without it) and `tests-release.yml` (
 staging, whose `full suite + quality gates` job is the only required check in
 the repository).
 
-The run is eight lanes in parallel, each natively on one free GitHub-hosted
-runner (`CI_RUNNER_L`, default `ubuntu-24.04`, 4 vCPU / 16 GB). Two core lanes
-split the default run without package quality: `core-flows` runs
-`pnpm test -- --core-group=flows` (the REST and CLI flows) and `core-db` runs
-`pnpm test -- --core-group=db` (the DB suites, runner unit tests, route
-coverage, worktree tests, then the SDK). On one runner the flows and the DB
-suites shared 4 vCPU and the lane took 11-12 min. Four package lanes run one slice of package
-quality each: `pnpm test -- --packages-only --package-group=api` (`cli`,
-`kortixd`, `rest`; `rest` holds the repo-wide checks and every other package).
-On one runner the API, CLI and kortixd suites and three `tsc` shared 4 vCPU and
-the lane took 18.5 min. Two browser
-lanes run shards `1/2` and `2/2` with one Playwright worker each
-(`E2E_BROWSER_WORKERS=1`, exported in browser lanes only) via
-`pnpm test -- --browser-only --browser-shard=CURRENT/TOTAL`. The runner hands
-each shard its spec files by path, balanced by measured duration (see
-"Browser shard balancing"). The eight lanes are the parallel equivalent of
-`pnpm test -- --full`; `tests.yml` records their measured times. Each lane checks out the
-exact requested SHA, runs `pnpm install --frozen-lockfile`, and invokes the
-unchanged root command; browser lanes also install Chromium and prestart
-Supabase so the root runner reuses it. `actions/cache` keeps the Chromium
-download per lockfile. Every runner is a fresh VM, so `pnpm install` (~45 s)
-and the Supabase image pulls (~55 s) run cold on each lane. A `node_modules`
+The contract lanes run in parallel on separate runners (`CI_RUNNER_L`, fallback
+`ubuntu-24.04`, 4 vCPU / 16 GB). `core-flows` runs `pnpm test -- --core-group=flows`.
+`core-db` runs `pnpm test -- --core-group=db` with the first DB shard, the runner
+unit tests, route coverage, worktree tests, and then the SDK. `core-db-2` through
+`core-db-12` run the other DB shards via `pnpm test -- --db-only`. The suite
+runner partitions the complete sorted file list and runs two DB workers per
+shard. Five package lanes run one slice of package quality each: `pnpm test -- --packages-only --package-group=api` (`cli`,
+`kortixd`, `publish`, `rest`). `publish` runs the typecheck, lint, build, pack
+and install smokes of the npm packages (`@kortix/sdk`, `@kortix/ui`,
+`@kortix/llm-catalog`, `@kortix/agent-tunnel`); `rest` holds the repo-wide
+checks and the tests of every other package. On one runner the API, CLI and
+kortixd suites and three `tsc` shared 4 vCPU and the lane took 18.5 min; with
+the npm package checks in front of its tests, `rest` took 16.9 min. No browser journey runs in `tests.yml`: the journeys
+run once, in the release suite, against deployed staging (`tests-release.yml`).
+Each lane checks out the exact requested SHA, runs
+`pnpm install --frozen-lockfile`, and invokes the unchanged root command. Every
+runner is a fresh VM, so `pnpm install` (~45 s) and the Supabase image pulls
+(~55 s) run cold on each lane. A `node_modules`
 cache does not pay on these runners: restoring its 1.33 GB archive took
 24-44 s against a 41-49 s cold install (2026-10-16).
 
@@ -163,13 +160,14 @@ invalidates it for every project using the same content hash.
 
 ## Pull request preview sandboxes
 
-Add the `preview` label to a same-repository pull request into `main`.
+Add the `preview` label to a same-repository pull request into `dev`.
 `.github/workflows/deploy-preview.yml` then performs this sequence:
 
 1. A repository writer authorizes the exact pull request SHA.
 2. Three credential-free jobs build the API, gateway, and frontend images for
    `linux/amd64`.
-3. The trusted controller from `main` publishes the three exact SHA tags.
+3. The trusted controller from the default branch (`dev`) publishes the three
+   exact SHA tags.
 4. The controller restores one warm Platinum sandbox. Previews run on Platinum
    only; there is no fallback provider.
 5. The sandbox generates the standard `kortix self-host` Compose distribution.
@@ -251,10 +249,11 @@ count. `src/core/browser-shard.ts` packs whole spec files longest-first onto the
 lightest shard, using the per-file seconds in `e2e/shard-durations.json`
 (tie-break by path, so every job computes the same partition). A spec missing
 from the table takes the median weight. A spec file is the unit, so a
-`describe.serial` group never splits. One table per target: `local` for the
-`tests.yml` lanes, `deployed` for the release gate, which runs journeys the
-local stack skips. Refresh a table from green CI runs, reading the list
-reporter lines in the job logs (no artifact needed):
+`describe.serial` group never splits. One table per target: `local` for a local
+`--browser-only` run, `deployed` for the release gate, which runs journeys the
+local stack skips. `tests.yml` runs no browser spec since 2026-10-16, so the
+`local` table keeps its last measured values. Refresh a table from green CI
+runs, reading the list reporter lines in the job logs (no artifact needed):
 
 ```bash
 bun tests/bin/refresh-shard-durations.ts local <tests.yml run id>...
@@ -287,7 +286,7 @@ failed `deployed` flow fails the gate.
 | Sandbox stop and wake | SESS-12 |
 | LLM gateway | GW-2, GW-MANAGED-1 |
 | Stripe and billing webhooks | BILL-1, BILL-3, BILL-8, BILL-18 |
-| Object storage and uploads | SESS-31, SESS-31-log, FILE-9 |
+| Object storage and uploads | SESS-31, FILE-9, MEMORY-4 |
 | Git push to managed repositories | SHIP-1, RUN-7, GH-19, FILE-1 |
 | Money path: prompt to merged change request, real CLI | GOLD-1, CLI-SESS |
 | MCP over HTTP with a PAT | MCP-4 |
@@ -296,9 +295,10 @@ failed `deployed` flow fails the gate.
 | Web push keys | NOTIF-4 |
 | Internal cron key | BILL-13 |
 | Database writes over the deployed pool | ACCT-2, PROJ-1 |
+| Supabase Data API stays off | SEC-K |
 
-45 flows, picked for stability: in the 8 release-gate runs from 2026-10-13 to
-2026-10-15, 44 passed every run (SESS-31-log: 3 of 3 since it was added) and
+44 flows, picked for stability: in the 8 release-gate runs from 2026-10-13 to
+2026-10-15, 43 passed every run and
 RUN-3 failed once on a request timeout (run 38399331524). Their median times
 sum to ~10 min of flow work, which the 9 workers run in ~3 min. `unit/deployed-set.test.ts`
 pins this table to the tags, keeps the set between 30 and 50 flows, and rejects
@@ -401,10 +401,10 @@ infrastructure does not change test logic.
 
 The capture retries Supabase startup for up to 40 minutes. This absorbs bounded
 registry rate limits while preserving the 45-minute cold preparation budget.
-The capture and fresh local stack use Supabase's `--ignore-health-check` only
-before migrations. This prevents PostgREST from rejecting a new database before
-the `kortix` schema exists. The runner still requires migrations and service
-readiness before it starts flows.
+The capture and fresh local stack start Supabase with `--ignore-health-check`.
+Local Supabase starts without PostgREST (`-x postgrest`; see
+`supabase/config.toml`; flow SEC-K checks that the Data API stays off). The
+runner still requires migrations and service readiness before it starts flows.
 
 The worker logs whether Platinum used `via=restore` or `via=cold-boot`. It waits
 for the warm marker before it runs tests. It fetches the requested public Git
@@ -445,14 +445,15 @@ session fixture checks every session create the same way.
 
 A flow that runs a session turn registers with `harnessFlow` (`src/core/flow.ts`)
 instead of `flow`. `harnessFlow('RUN-1', meta, fn)` registers `RUN-1` and calls
-the body with `harness` = `pi`: every new session runs pi since 2026-10-23
-(OpenCode is sunset). The body proves the harness from `/kortix/health`.
+the body with `harness` = `pi`: every new session runs pi since 2026-10-23,
+and kortixd has no OpenCode adapter since 2026-10-30. The body proves the
+harness from `/kortix/health`.
 
 Drive these flows through `src/fixtures/session-run.ts`, which speaks only the
 Kortix session routes: `bootSession` (boot, prove the harness from
 `/kortix/health`, wait for the boot prompt's turn to end), `sendPrompt`
 (`POST /prompts`), `waitForTurn` (`GET /turn`), `readTranscript` and
-`waitForAssistantText` (`GET /transcript`), and `watchSessionEvents`
+`waitForAssistantText` (the stored session log, `GET /log`), and `watchSessionEvents`
 (`GET /events`). Never call a harness's own REST API from a flow. The one
 exception is `abortTurn`, the Stop the web sends, until a Kortix abort route
 exists.
@@ -638,7 +639,7 @@ artifact.
 Every CI browser run records a video of every journey, passed or failed
 (`resolveVideoMode` in `playwright.config.ts`). A local run keeps a video only
 for a failure. To replay a release shard, download its artifact and open the
-report: `gh run download <run-id> --repo kortix-ai/suna -n
+report: `gh run download <run-id> --repo kortix-ai/CompanyOS -n
 tests-release-browser-shard-1 -D /tmp/shard-1`, then `npx playwright
 show-report /tmp/shard-1/html`.
 
@@ -751,6 +752,13 @@ The lane also supplies local Supabase Storage's S3 endpoint to the one suite
 whose subject is an S3 round trip (`PROJECT_SNAPSHOT_SUITE` in
 `src/core/db-suites.ts`). No other suite gets the S3 variables.
 
+Authorization suites named `integration-authorization-http-matrix-browser-*.test.ts`
+receive the loopback GoTrue URL and local keys. With `{ browserAuth: true }`,
+the matrix helper issues a genuine, disposable app sign-in for each person
+cell, copies its user and sign-in IDs into that file's isolated database,
+and deletes the GoTrue user at teardown. The other caller credentials are
+unchanged.
+
 A test that needs a live cloud sandbox, a model, or another external service is
 not a DB suite. Name it `*.live.test.ts`; no lane runs it.
 
@@ -767,13 +775,21 @@ package command documented in the **sdk** skill.
 3. Keep the flow `meta.routes` list exact.
 4. Regenerate `tests/spec/routes.generated.json` after route changes with
    `bun run apps/api/scripts/dump-routes.ts`.
+   Workspace routes have two names: the canonical `/v1/workspaces/…` and a
+   permanent legacy alias (`/v1/projects/…`, `/v1/accounts/:workspaceId/<family>/…`,
+   `/v1/accounts/me`, …; map in `packages/shared/src/workspace-routes.ts`).
+   The manifest marks each alias row with `aliasOf`, and coverage counts a
+   route as covered when its twin is. Write new flows against the canonical
+   name. `bun scripts/codemods/workspace-flow-routes.ts` moves flow strings
+   to it; `accounts`, `connectors`, `secrets` and `retired` flows keep the
+   legacy names on purpose (spec §4a, `WS-ROUTE-*`).
 5. Run the narrow flow first.
 6. Run `pnpm test` before handoff.
 7. Run `pnpm test -- --full` for broad refactors or release work.
 
 Full mode also builds, dry-packs, and install-smokes every publishable npm
 package before it runs all package and app tests. This keeps published-package
-contracts in the same local and Platinum command.
+contracts in the same local and CI command.
 
 Keep co-located package tests for pure logic and internal invariants. Do not add
 a second cross-cutting harness, Makefile lane, Pact suite, Testcontainers suite,
@@ -795,5 +811,5 @@ contracts moved into the canonical lanes before deletion.
 | `tests/self-host-e2e/live` | Removed as opt-in image-orchestration scripts. They never gated changes and duplicated the CLI and API contracts without deterministic fixtures. |
 | Pact, example API, integration, mutation, smoke, and visual suites | Removed because they were placeholders, duplicates, or unmaintained snapshot harnesses. |
 | k6 and session benchmark scripts | Removed from correctness testing. Every root run now writes measured lane timing to the benchmark JSON artifact. |
-| Allure, standalone JUnit, portal, and shell quality wrappers | Removed. The root runner emits its own report and provider workers upload `tests/test-results`. |
+| Allure, standalone JUnit, portal, and shell quality wrappers | Removed. The root runner emits its own report. |
 | Infrastructure and security shell wrappers | Removed from `tests/`. Dedicated deployment and security workflows retain their platform-specific scanners. |

@@ -19,7 +19,7 @@ export interface InstallTarget {
   /** The app's display name. The connector and its first account are named from it. */
   appName: string;
   provider: AdminConnector['provider'];
-  /** Authorization runs through a hosted Connect Link (Composio, Pipedream). */
+  /** Authorization runs through a hosted Connect Link (Composio). */
   managed: boolean;
   /** A NEW direct connector needs a credential before it works. */
   needsCredential: boolean;
@@ -41,7 +41,7 @@ export function discoverInstallTarget(appName: string, variant: InstallableVaria
 export function easyConnectInstallTarget(app: EasyConnectApp): InstallTarget {
   return {
     appName: app.name,
-    provider: app.provider ?? 'pipedream',
+    provider: app.provider,
     managed: true,
     needsCredential: false,
     buildDraft: (input) => buildEasyConnectConnectorDraft(app, input),
@@ -83,20 +83,8 @@ export function connectorInstalledFrom(
   return /^[1-9][0-9]*$/.test(ordinal) && Number(ordinal) >= 2;
 }
 
-/**
- * The name a new account gets: the app's name, then `<name> 2`, `<name> 3`.
- * `POST /connections` with a label an account of the same owner already uses
- * updates that account instead of adding one, so the label must be free.
- */
-export function proposeAccountLabel(appName: string, taken: readonly string[]): string {
-  const used = new Set(taken.map((label) => label.trim().toLowerCase()));
-  const name = appName.trim();
-  if (!used.has(name.toLowerCase())) return name;
-  for (let n = 2; ; n += 1) {
-    const candidate = `${name} ${n}`;
-    if (!used.has(candidate.toLowerCase())) return candidate;
-  }
-}
+/** The name a new account gets: `<name>`, `<name> 2`, … The rule lives in `@kortix/sdk`. */
+export { proposeConnectorAccountLabel as proposeAccountLabel } from '@kortix/sdk';
 
 export interface InstallDeps {
   createConnector(

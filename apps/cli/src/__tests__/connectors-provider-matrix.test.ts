@@ -21,8 +21,9 @@ async function runProviderCase(input: {
   const directory = await mkdtemp(join(tmpdir(), `kortix-connector-${input.provider}-`));
   tempDirectories.push(directory);
   const manifestPath = join(directory, 'kortix.yaml');
-  const prefix = 'kortix_version: 2\n# preserve this comment\nname: Provider matrix\n';
-  await writeFile(manifestPath, prefix, 'utf8');
+  const prefix = '# preserve this comment\nname: Provider matrix\n';
+  // The write drops the obsolete `kortix_version` line and keeps every other byte.
+  await writeFile(manifestPath, `kortix_version: 3\n${prefix}`, 'utf8');
 
   const child = Bun.spawn({
     cmd: [
@@ -56,9 +57,10 @@ async function runProviderCase(input: {
   const manifest = await readFile(manifestPath, 'utf8');
 
   expect(code).toBe(0);
-  expect(stdout).toContain(`Added [[connectors]] ${input.provider}-tools`);
+  expect(stdout).toContain(`Added connector ${input.provider}-tools`);
   expect(stderr).toBe('host cloud (https://api.kortix.com, not logged in)\n');
   expect(manifest.startsWith(prefix)).toBe(true);
+  expect(manifest).not.toContain('kortix_version');
   expect(manifest).toContain(`slug: ${input.provider}-tools`);
   expect(manifest).toContain(`provider: ${input.provider}`);
   for (const line of input.expectedLines) expect(manifest).toContain(line);
@@ -70,11 +72,6 @@ describe('kortix connectors add provider matrix', () => {
       provider: 'composio',
       flags: ['--app', 'gmail'],
       expectedLines: ['app: gmail'],
-    },
-    {
-      provider: 'pipedream',
-      flags: ['--app', 'github', '--allow-legacy-pipedream'],
-      expectedLines: ['app: github'],
     },
     {
       provider: 'mcp',
@@ -109,11 +106,11 @@ describe('kortix connectors add provider matrix', () => {
     });
   }
 
-  test('pipedream is rejected unless a human explicitly opts into legacy rollback', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'kortix-connector-pipedream-rejected-'));
+  test('an unknown provider is rejected and the manifest stays unchanged', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'kortix-connector-unknown-provider-'));
     tempDirectories.push(directory);
     const manifestPath = join(directory, 'kortix.yaml');
-    await writeFile(manifestPath, 'kortix_version: 2\nname: Provider guard\n', 'utf8');
+    await writeFile(manifestPath, 'name: Provider guard\n', 'utf8');
 
     const child = Bun.spawn({
       cmd: [
@@ -123,7 +120,7 @@ describe('kortix connectors add provider matrix', () => {
         'add',
         'gmail',
         '--provider',
-        'pipedream',
+        'zapier',
         '--app',
         'gmail',
       ],
@@ -145,9 +142,8 @@ describe('kortix connectors add provider matrix', () => {
       new Response(child.stderr).text(),
     ]);
 
-    expect(code).toBe(1);
-    expect(stderr).toContain('Pipedream is legacy rollback only');
-    expect(stderr).toContain('--provider composio');
-    expect(await readFile(manifestPath, 'utf8')).not.toContain('provider: pipedream');
+    expect(code).toBe(2);
+    expect(stderr).toContain('--provider must be one of composio, mcp, openapi, postman, graphql, http');
+    expect(await readFile(manifestPath, 'utf8')).toBe('name: Provider guard\n');
   });
 });

@@ -15,7 +15,6 @@ const WEB_GLOBALS = join(PKG, '..', '..', 'apps', 'web', 'src', 'app', 'globals.
 /** Classes apps/web styles on purpose: the desktop shell's window geometry
  *  (CLAUDE.md "Desktop parity"). A library host has no native title bar. */
 const HOST_HOOKS = new Set([
-  'kx-account-hub-header',
   'kx-auth-mobile-logo',
   'kx-below-titlebar',
   'kx-desktop-back',
@@ -24,9 +23,11 @@ const HOST_HOOKS = new Set([
   'kx-overlay-sidebar-titlebar',
   'kx-project-sidebar-header',
   'kx-project-sidebar-titlebar',
+  'kx-project-sidebar-toolbar',
   'kx-titlebar-band-height',
   'kx-titlebar-row',
   'kx-titlebar-safe-mt',
+  'kx-titlebar-spacer',
   'kx-titlebar-tabs',
 ]);
 

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -14,6 +14,7 @@ import {
   type SettingsTabAllowedParams,
   buildSettingsPanelSettingsNav,
   isSettingsTabAllowed,
+  preloadSettingsTab,
 } from './settings-panel-body';
 import { DEFAULT_SETTINGS_TAB, SETTINGS_TABS } from '@kortix/ui/customize/settings/settings-tabs';
 import type { RailItem } from '@kortix/ui/customize/settings/type';
@@ -32,7 +33,7 @@ import type { RailItem } from '@kortix/ui/customize/settings/type';
  *
  * **The overlay is three tabs now.** Twenty-one rows left it: eight
  * account-scoped ones for `/accounts/[id]`, and thirteen project-scoped ones
- * for the Customize bar's Settings tab, `/projects/[id]/customize/settings`. What remains
+ * for the Customize bar's Settings tab, `/workspaces/[id]/admin/general`. What remains
  * is Profile, Preferences and Connected accounts — the tabs that belong to the
  * signed-in PERSON. Every assertion below is derived from `railGroups()` or
  * `SETTINGS_TABS` rather than hard-coded counts, so the next arrival or
@@ -95,10 +96,10 @@ describe('SettingsPanelShell — desktop rail', () => {
     expect((html.match(/role="tab"/g) ?? []).length).toBe(allItems.length);
   });
 
-  test('renders one TabsList per rail group — Radix cannot mix a group Label into one shared list', () => {
+  test('renders one TabsList per rail group — a tab list cannot mix a group Label into one shared list', () => {
     const html = render();
     // One list per group, and no pinned extra: the Upgrades footer went to
-    // `/projects/[id]/customize/settings` with the rest of project configuration.
+    // `/workspaces/[id]/admin/general` with the rest of project configuration.
     expect((html.match(/role="tablist"/g) ?? []).length).toBe(allGroups.length);
   });
 
@@ -134,13 +135,13 @@ describe('SettingsPanelShell — desktop rail', () => {
 
     // The Organizations block counts as a second group for the rule: with it
     // on screen, "Personal" has to be labelled or the two lists run together.
-    test('the organizations block brings the Personal heading back', () => {
+    test('the workspaces block brings the Personal heading back', () => {
       const html = render({
         groups: [allGroups[0]],
         organizations: [{ account_id: 'acc-1', name: 'Mirkos Org', account_role: 'owner' }],
       });
       expect(html).toContain(`>${allGroups[0].label}<`);
-      expect(html).toContain('>Organizations<');
+      expect(html).toContain('>Workspaces<');
       expect(html).toContain('Mirkos Org');
       // `?accountId=acc-1`, not `/accounts/acc-1`: the account hub has no
       // route — it is a modal addressed by a query param on whatever page it
@@ -152,40 +153,30 @@ describe('SettingsPanelShell — desktop rail', () => {
   });
 
   /**
-   * The rail's "Search settings" field is gone with the full-screen shell.
-   *
-   * It filtered three rows that are all visible at once, in a 13rem rail — the
-   * field was written when the rail was 28 rows across four groups. The search
-   * that remains is the command palette's, derived from these same groups
-   * (`settings-palette-items.ts`) and reachable without opening the dialog.
-   * `filterRailGroups` / `railItemMatches` were deleted with it, so this is
-   * pinned here rather than left to the absent test file.
+   * The desktop rail is the project sidebar drilled into Workspace settings:
+   * a header band, a Back row, a search field, then the groups (Jay,
+   * 2026-11-21). The rail lists the personal rows and every workspace the
+   * person belongs to, so the field is back.
    */
-  test('the rail carries no search field', () => {
+  test('the rail carries a search field under the Back row', () => {
     const html = render();
-    expect(html).not.toContain('data-slot="input-group-search"');
-    expect(html).not.toContain('aria-label="Search settings"');
-    expect(html).not.toContain('No settings match');
+    expect(html).toContain('data-slot="input-group-search"');
+    expect(html).toContain(`aria-label="${DEFAULT_SETTINGS_RAIL_CHROME_COPY.search}"`);
+    expect(html.indexOf('Back to app')).toBeLessThan(html.indexOf('data-slot="input-group-search"'));
   });
 
-  /**
-   * The rail's exit is the `Back to app` row the account settings sidebar
-   * leads with (`accounts/hub/account-settings-sidebar.tsx`), so the overlay
-   * and `/accounts/**` read as one surface. It is a `ModalClose`: the app is
-   * what the dialog was covering.
-   */
   test('the desktop rail leads with a Back to app row that closes the dialog', () => {
     const html = render();
     expect(html).toContain('Back to app');
     expect(html).not.toContain('Back to workspace');
   });
 
-  test('Back to app starts at the left edge of the web sidebar row', () => {
+  test('the header band sits in the native titlebar row, above Back', () => {
     const html = render();
-    expect(html).toMatch(
-      /<aside[^>]*>[\s\S]*?<div class="[^"]*kx-titlebar-row[^"]*kx-titlebar-band-height[^"]*justify-start[^"]*"/,
-    );
-    expect(html).toMatch(/kx-titlebar-row[\s\S]*?Back to app/);
+    expect(html).toMatch(/<aside[^>]*>\s*<div class="[^"]*kx-titlebar-row[^"]*kx-overlay-sidebar-titlebar[^"]*"/);
+    const band = html.indexOf('kx-overlay-sidebar-titlebar');
+    expect(band).toBeLessThan(html.indexOf('Back to app'));
+    expect(html.indexOf('Back to app')).toBeLessThan(html.indexOf('data-slot="input-group-search"'));
   });
 
   test('Settings breadcrumb shares the native titlebar row', () => {
@@ -210,7 +201,7 @@ describe('SettingsPanelShell — desktop rail', () => {
  *
  * It is the account settings shell as an edge-to-edge overlay (Jay,
  * 2026-09-02): `side="fullscreen"` plus the important-marked overrides the
- * Apps modal uses, because `ModalContent` appends `rounded-xl` AFTER
+ * Apps modal uses, because `ModalContent` appends `rounded-2xl` AFTER
  * `className` and `ModalVariants` centres and caps the dialog at `lg:` — a
  * plain `rounded-none` or `max-w-none` loses to both.
  */
@@ -267,12 +258,10 @@ test('mobile Settings headers sit in the native titlebar band on macOS', () => {
 });
 
 /**
- * Radix's `TabsContent` keeps a `<div role="tabpanel">` in the tree for
- * EVERY value, not just the active one — internally it always calls
- * `Presence` with a function-as-children (`{present} => ...`), and Presence
- * treats a function child as an automatic `forceMount`. Inactive panes are
- * marked `hidden` (and their own children are stripped, so they're empty),
- * active one is not. This is exactly what `@testing-library`'s
+ * `TabsContent` keeps a `<div role="tabpanel">` in the tree for EVERY value,
+ * not just the active one (`packages/ui/src/primitives/tabs.tsx`). Inactive
+ * panes are marked `hidden` (and their own children are stripped, so they're
+ * empty), the active one is not. This is exactly what `@testing-library`'s
  * `getAllByRole('tabpanel')` reports too — it excludes `hidden` elements by
  * default — so "one pane is mounted" means "one pane lacks `hidden`", not
  * "only one `role=tabpanel` div exists in the markup".
@@ -325,17 +314,20 @@ describe('SettingsPanelShell — pane wiring', () => {
  * throw, no matter how many query-backed views exist as its inactive siblings
  * in the very same rail.
  *
- * This does not depend on Radix's own `present && children` behaviour inside
- * `TabsContent` — `SettingsTabPane` in `settings-panel.tsx` gates
- * independently with its own `active` check, so the proof holds even if a
- * future Radix upgrade changes that internal.
+ * This does not depend on how `TabsContent` gates its children —
+ * `SettingsTabPane` in `settings-panel.tsx` gates independently with its own
+ * `active` check, so the proof holds even if that internal changes.
  *
  * The thirteen project-scoped cases that used to sit here moved with their
- * tabs to `/projects/[id]/customize/settings`; the eight account-scoped ones moved to
+ * tabs to `/workspaces/[id]/admin/general`; the eight account-scoped ones moved to
  * `/accounts/[id]`. Neither set is asserted here any more, because neither
  * mounts here any more.
  */
 describe('SettingsPanelShell — real tab content gating', () => {
+  beforeAll(async () => {
+    await Promise.all(SETTINGS_TABS.map((tab) => preloadSettingsTab(tab)));
+  });
+
   test('no pane mounts while no tab is active — the negative control for the two cases below', () => {
     expect(() => render()).not.toThrow();
   });
@@ -348,8 +340,7 @@ describe('SettingsPanelShell — real tab content gating', () => {
    * `h2` `SettingsTabHeader` emits).
    *
    * Sessions (Notifications) left this list deliberately with KRTX-1742: it
-   * reads the `notification_center` flag (`useNotificationCenter`) and the
-   * person's server record (`useNotificationPreferences`), so it is
+   * reads the person's server record (`useNotificationPreferences`), so it is
    * query-backed like the rest.
    */
   const STORE_ONLY_TABS = ['appearance'] as const;
@@ -394,7 +385,7 @@ describe('SettingsPanelShell — real tab content gating', () => {
     // They are the Customize bar's Settings tab since 2026-09-03; the ids
     // stay in the type so their panes keep compiling, but no rail row or
     // route opens them here.
-    for (const tab of ['workspace', 'sandbox', 'feature-flags', 'upgrades'] as const) {
+    for (const tab of ['workspace', 'sandbox', 'feature-flags'] as const) {
       expect(SETTINGS_TABS).not.toContain(tab);
     }
   });
@@ -452,7 +443,7 @@ describe('SettingsPanelShell — mobile', () => {
   test('opens on the section list: every row, no pane header', () => {
     const html = render({ isMobile: true });
     expect((html.match(/role="tab"/g) ?? []).length).toBe(allItems.length);
-    // Radix keeps a tabpanel for every value, so the pane's absence is its
+    // `Tabs` keeps a tabpanel for every value, so the pane's absence is its
     // back pill's absence.
     expect(html).not.toContain('rounded-full');
   });
@@ -477,7 +468,7 @@ describe('SettingsPanelShell — mobile', () => {
  * rather than mocking it.
  *
  * The overlay is one of TWO hosts of that context now. The other is
- * `/projects/[id]/customize/settings`, whose adapter (`buildProjectSettingsNav`) is
+ * `/workspaces/[id]/admin/general`, whose adapter (`buildProjectSettingsNav`) is
  * covered in `capabilities/project-settings/project-settings-page.test.ts`.
  */
 describe('buildSettingsPanelSettingsNav', () => {
@@ -566,7 +557,7 @@ describe('isSettingsTabAllowed — project scope (JAY-547)', () => {
     // The panes still exist behind the type, and the gate still refuses them
     // without a project, so a stray `openSettings('sandbox')` on `/accounts`
     // cannot mount a project pane with nothing to point it at.
-    for (const tab of ['workspace', 'sandbox', 'feature-flags', 'upgrades'] as const) {
+    for (const tab of ['workspace', 'sandbox', 'feature-flags'] as const) {
       expect(isSettingsTabAllowed(tab, paramsFor())).toBe(false);
     }
   });

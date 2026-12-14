@@ -5,8 +5,39 @@
  * import the other (a `index.ts` ⇄ `json-schema.ts` cycle broke bun's
  * bundler: circular top-level `const` access threw "Cannot access before
  * initialization"). `index.ts` re-exports everything here for backward
- * compatibility with existing consumers of `@kortix/manifest-schema`.
+ * compatibility with existing consumers of `@kortix/manifest-schema`. Its two
+ * imports, the channel descriptor and the workspace action alias map, have no
+ * imports of their own.
  */
+import {
+  HUMAN_ONLY,
+  WORKSPACE_ACTION_BY_LEGACY,
+  isHumanOnlyAction,
+  toLegacyAction,
+  toWorkspaceAction,
+  type LegacyIamAction,
+} from '@kortix/shared/workspace-actions';
+import { CHANNEL_PLATFORM_IDS, channelConnectorSlug } from '@kortix/shared/channel-descriptors';
+
+/** The canonical spelling of "every name" in kortix.yaml. `all` is its accepted alias. */
+export const EVERY_GRANT = '*';
+
+/** The `agents.<name>` keys whose value may be "every name". */
+export const EVERY_GRANT_KEYS = ['tools', 'skills', 'commands', 'extensions', 'connectors', 'secrets', 'apps', 'kortix_permissions'] as const;
+
+/**
+ * True when a grant value means "every name": `"*"` (canonical), `all` in any
+ * case (alias), or a list that holds `"*"`. The one test for it: code that
+ * reads a grant from kortix.yaml calls this, never `=== 'all'`. `{ exclude }`
+ * is not this form (it names what is left out); `excludedNamesV3` reads it.
+ */
+export function isEveryGrant(value: unknown): boolean {
+  if (typeof value === 'string') {
+    const v = value.trim().toLowerCase();
+    return v === '*' || v === 'all';
+  }
+  return Array.isArray(value) && value.some((item) => typeof item === 'string' && item.trim() === '*');
+}
 
 /** The slug reserved for the platform-shared default sandbox template. */
 export const RESERVED_SANDBOX_SLUG = 'default';
@@ -14,8 +45,35 @@ export const RESERVED_SANDBOX_SLUG = 'default';
 /** Regex matching every user-defined slug (triggers, sandboxes, apps, connectors). */
 export const SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,127}$/;
 
+/**
+ * Agent names Kortix refuses (Drive-style Access Plan A7.8): every
+ * `Object.prototype` key, `prototype` and `__proto__`. Code that reads a map
+ * of agents by name (`agents[name]`) answers `constructor` with an inherited
+ * value, and an assignment to `__proto__` replaces the map's prototype. Of
+ * these, `constructor` and `prototype` match {@link SLUG_RE}; the name
+ * pattern refuses the others.
+ */
+export const RESERVED_AGENT_NAMES: readonly string[] = [...new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype', '__proto__'])].sort();
+
+/** True for an agent name Kortix refuses as a JavaScript object key (`constructor`, `prototype`, `__proto__`, `toString`, …). */
+export function isReservedAgentName(name: string): boolean {
+  return RESERVED_AGENT_NAMES.includes(name);
+}
+
+/** Regex matching a space slug (a `spaces.<slug>` key, an agent's `space`, a binding's `space`). Tighter than SLUG_RE: at most 63 characters. */
+export const SPACE_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+
+/** The tab types of a space. */
+export const SPACE_TAB_TYPES = ['goals', 'apps', 'artifacts', 'files', 'board', 'app', 'artifact', 'link'] as const;
+
+/** What a space header shows, in order. Absent = every item. */
+export const SPACE_HEADER_ITEMS = ['agents', 'members', 'needs_you', 'new_session', 'ask_my_kortix'] as const;
+
 /** Regex matching every legal env-var name. */
 export const ENV_NAME_RE = /^[A-Z_][A-Z0-9_]*$/;
+
+/** A project secret's name (`connectors[].auth.secret`): an env name of at most 64 characters. */
+export const SECRET_NAME_RE = /^[A-Z_][A-Z0-9_]{0,63}$/;
 
 /**
  * Env-var names the runtime owns, which a manifest may therefore not set.
@@ -89,7 +147,16 @@ export function reservedEnvNameReason(name: string): string | null {
   return null;
 }
 
-export const TRIGGER_TYPES = ['cron', 'webhook', 'event', 'app'] as const;
+/**
+ * `change_request`: a merged change request of the project fires it (`filter.base` names the branch).
+ * `log`: an event of the workspace event log fires it (`on: { event: <type glob> }`).
+ */
+export const TRIGGER_TYPES = ['cron', 'webhook', 'event', 'app', 'change_request', 'log'] as const;
+
+/** At most this many type globs on one `type: log` trigger. */
+export const LOG_TRIGGER_MAX_PATTERNS = 20;
+/** A type, source or subject glob: lower-case type characters, `:` and `/` for sources and subjects, and `*`. */
+export const LOG_TRIGGER_GLOB_RE = /^[A-Za-z0-9_.:\/@*-]{1,200}$/;
 
 /** What a `type: monitor` entry answers since the monitor box was removed. */
 export const MONITOR_REMOVED_MESSAGE =
@@ -102,6 +169,13 @@ export const EVENT_FORBIDDEN_KEYS = [
 
 /** Floor for a cron trigger's `max_lateness` (the misfire bound, KRTX-1743). */
 export const TRIGGER_MIN_MAX_LATENESS_SECONDS = 60;
+/**
+ * Floor for an app trigger's `expect_event_within`: the silence alert. The
+ * check runs once a minute; a shorter window would alert on ordinary jitter.
+ */
+export const TRIGGER_MIN_EXPECT_EVENT_WITHIN_SECONDS = 300;
+/** Ceiling for `expect_event_within`: 30 days. A watcher quiet that long is not a watcher. */
+export const TRIGGER_MAX_EXPECT_EVENT_WITHIN_SECONDS = 30 * 86_400;
 /**
  * A trigger starts at most this many runs in any 60 minutes when its
  * `max_runs_per_hour` is unset (KRTX-1721). Twice the busiest production
@@ -152,7 +226,6 @@ export function formatDurationSeconds(seconds: number): string {
 // by apps/api/src/__tests__/unit-connectors-parse.test.ts. `computer` is
 // deliberately absent: it is synth-only and never written to a manifest.
 export const CONNECTOR_PROVIDERS = [
-  'pipedream',
   'composio',
   'mcp',
   'openapi',
@@ -160,13 +233,10 @@ export const CONNECTOR_PROVIDERS = [
   'graphql',
   'http',
   'channel',
-  // Native Shopify Admin API: a fixed GraphQL action set, OAuth per store.
-  'shopify',
+  // A workspace App that serves the connector contract (`GET /kortix/connector`): its own actions and events.
+  'app',
 ] as const;
 export type ConnectorProvider = (typeof CONNECTOR_PROVIDERS)[number];
-
-/** A store's permanent myshopify.com host, the one Shopify's OAuth and Admin API answer on. */
-export const SHOPIFY_SHOP_RE = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/;
 export const CONNECTOR_AUTH_TYPES = [
   'bearer',
   'basic',
@@ -180,17 +250,16 @@ export const CONNECTOR_AUTH_TYPES = [
 ] as const;
 /** The exclusive owner model for connections under one connector. */
 export const CONNECTOR_AUTHORIZATION_STRATEGIES = ['project', 'user'] as const;
-/** Platforms a `channel` connector can target — mirrors connectors.ts CHANNEL_PLATFORMS. */
-export const CHANNEL_PLATFORMS = ['slack', 'teams', 'email', 'telegram'] as const;
+/** Platforms a `channel` connector can target: the channel descriptor's ids (`@kortix/shared/channel-descriptors`). */
+export const CHANNEL_PLATFORMS = CHANNEL_PLATFORM_IDS;
 /**
- * Platform-owned slugs and the only provider allowed to use each — mirrors
- * connectors.ts RESERVED_SLUG_PROVIDERS so a user app can't shadow the built-in
- * catalog (the bug that made `slack thread` 404; see KORTIX-206).
+ * Platform-owned slugs and the only provider allowed to use each, so a user
+ * app can't shadow the built-in catalog (the bug that made `slack thread` 404;
+ * see KORTIX-206). Every `kortix_<platform>` of CHANNEL_PLATFORMS is here, in
+ * that order: the key order is the published JSON schema's order.
  */
 export const RESERVED_SLUG_PROVIDERS: Readonly<Record<string, string>> = {
-  kortix_slack: 'channel',
-  kortix_teams: 'channel',
-  kortix_email: 'channel',
+  ...Object.fromEntries(CHANNEL_PLATFORMS.map((platform) => [channelConnectorSlug(platform), 'channel'])),
   computer: 'computer',
 };
 export const CONNECTOR_POLICY_ACTIONS = ['always_run', 'require_approval', 'block'] as const;
@@ -200,101 +269,77 @@ export const SANDBOX_MEMORY_BOUNDS = { min: 1, max: 128 } as const;
 export const SANDBOX_DISK_BOUNDS = { min: 1, max: 500 } as const;
 
 /**
- * The permissions an agent's `kortix_permissions` grant may list — the
- * project-scoped surface (`kortix_cli` is the deprecated manifest alias).
- * MUST stay in sync with apps/api/src/iam/actions.ts PROJECT_ACTIONS —
- * every project-scoped action, including the manager-tier leaves
- * (`project.delete`, `project.members.manage`, `project.gateway.keys.manage`):
- * these are still reachable via a project's `manager` role, so an agent can be
- * granted them too.
+ * The permissions an agent's `kortix_permissions` grant may list: EVERY
+ * workspace action except HUMAN_ONLY (design.md §3.2 C8). One workspace scope,
+ * and the agent either can or cannot: members, roles, groups, policies, billing
+ * reads and the workspace settings are ordinary grantable actions. `"*"` means
+ * all of them.
  *
- * Account-scoped admin actions (member.*, billing.*, token.*, project.create, …)
- * are excluded here — but omission from this list is NOT the mechanism
- * that keeps an agent off them. The actual enforcement is that every
- * agent-session token is project-scoped (`account_tokens.project_id`):
- * apps/api's IAM v2 engine (`iam/engine-v2.ts`'s `computeTokenScope`) refuses
- * ANY account-scope action outright for a project-bound token — BEFORE the
- * agent's `kortix_permissions` grant is even loaded or consulted. This list is a
- * curation/UX surface (what the CLI/dashboard editor OFFER as grantable, and
- * what `validateGrantList` flags as a bad `kortix_permissions` entry), not the
- * security boundary itself — grant-omission alone would not stop a
- * hypothetical non-project-scoped token from calling an account action.
+ * HUMAN_ONLY (`@kortix/shared/workspace-actions`) is the one wall: minting
+ * credentials (`token.create`, `token.personal.create`,
+ * `project.credentials.issue`, `project.gateway.keys.manage`) and moving money
+ * (`billing.write`, `account.delete`, `project.delete`). apps/api refuses them
+ * for every agent session whatever the grant says; a manifest that lists one
+ * still validates, with a warning, because the entry grants nothing.
  *
- * The channel.* resource actions (channel.send, …) and the
- * project.gateway.routing.edit / project.session.exec / project.schedule.* /
- * project.webhook.* leaves were removed from the catalog (IAM enforcement
- * audit, 2026-07): none of them were ever asserted on any route, so granting
- * or omitting them was a silent no-op.
+ * Legacy spelling, as stored; `isGrantableKortixPermission` accepts both
+ * spellings, and `GRANTABLE_KORTIX_WORKSPACE_PERMISSIONS` is the same list in
+ * workspace names. Order: the per-workspace actions first (`project.*`), then
+ * the workspace administration actions, in table order.
+ *
+ * MUST stay equal to apps/api `projects/agents/parse.ts`
+ * GRANTABLE_KORTIX_PERMISSIONS (the unit-agents-parse drift guard).
  */
-// MUST stay in sync with apps/api projects/agents.ts GRANTABLE_KORTIX_PERMISSIONS (=
-// Object.values(PROJECT_ACTIONS)). The unit-agents-parse drift-guard test
-// fails loudly if these diverge (this package can't import apps/api).
+const LEGACY_ACTIONS = Object.keys(WORKSPACE_ACTION_BY_LEGACY) as LegacyIamAction[];
 export const GRANTABLE_KORTIX_PERMISSIONS: readonly string[] = [
-  'project.read',
-  'project.write',
-  'project.delete',
-  'project.session.read',
-  'project.session.start',
-  'project.session.stop',
-  'project.session.bindings.write',
-  'project.members.read',
-  'project.members.manage',
-  'project.trigger.read',
-  'project.trigger.create',
-  'project.trigger.update',
-  'project.trigger.delete',
-  'project.trigger.fire',
-  'project.gateway.logs.read',
-  'project.gateway.spend.read',
-  'project.usage.read',
-  'project.gateway.budget.set',
-  'project.gateway.keys.manage',
-  // IAM v1 per-capability leaves.
-  'project.agent.read',
-  'project.agent.write',
-  'project.skill.read',
-  'project.skill.write',
-  'project.command.read',
-  'project.command.write',
-  'project.file.read',
-  'project.file.write',
-  'project.settings.write',
-  'project.sandbox.write',
-  'project.model.read',
-  'project.model.write',
-  'project.gitops.read',
-  'project.gitops.push',
-  'project.gitops.merge',
-  'project.gitops.ref.any',
-  'project.gitops.ref.delete',
-  'project.secret.read',
-  'project.secret.write',
-  'project.connector.read',
-  'project.connector.connections.manage',
-  'project.connector.write',
-  'project.app.read',
-  'project.app.write',
-  'project.app.deploy',
-  'project.app.admin',
-  'project.review.read',
-  'project.review.submit',
-  'project.review.act',
-  // Rooms: read = list rooms and read messages; write = post, join, leave.
-  'project.room.read',
-  'project.room.write',
-  // Artifacts: read = gallery and viewer; write = publish and edit; manage =
-  // anyone's sharing; public = public links.
-  'project.artifact.read',
-  'project.artifact.write',
-  'project.artifact.manage',
-  'project.artifact.public',
-  // Minting a project credential. Grantable so a manifest CAN hand it to an
-  // agent explicitly, but note the two credential routes refuse an
-  // agent-session token outright (projects/routes/secret-delivery.ts) — an agent that could
-  // mint a fresh, grant-less project token would escape its own ceiling. The
-  // leaf exists so a CUSTOM ROLE can withhold it from humans.
-  'project.credentials.issue',
-];
+  ...LEGACY_ACTIONS.filter((a) => a.startsWith('project.') && a !== 'project.create'),
+  ...LEGACY_ACTIONS.filter((a) => !a.startsWith('project.') || a === 'project.create'),
+].filter((a) => !HUMAN_ONLY.has(a));
+
+/** HUMAN_ONLY, both spellings: listed in a manifest it validates with a warning and grants nothing. */
+export function isHumanOnlyKortixPermission(action: string): boolean {
+  return isHumanOnlyAction(action);
+}
+
+/**
+ * The workspace names of `GRANTABLE_KORTIX_PERMISSIONS`, one per entry, in the
+ * same order (`workspace.session.start` for `project.session.start`). The one
+ * alias map is `@kortix/shared/workspace-actions`. A `kortix_permissions` list
+ * may use either name; the grant resolves to the legacy name the engine and
+ * the stored roles compare against.
+ */
+export const GRANTABLE_KORTIX_WORKSPACE_PERMISSIONS: readonly string[] =
+  GRANTABLE_KORTIX_PERMISSIONS.map(toWorkspaceAction);
+
+/** True when `action` is grantable to an agent under either name. */
+export function isGrantableKortixPermission(action: string): boolean {
+  return GRANTABLE_KORTIX_PERMISSIONS.includes(toLegacyAction(action));
+}
+
+/** Terminal groups in canonical workspace spelling, legacy spelling, and project shorthand.
+ * Only registered, agent-grantable leaves participate; a dot is a segment boundary.
+ */
+const PERMISSION_NAMES = GRANTABLE_KORTIX_PERMISSIONS.flatMap((action) => [
+  action, toWorkspaceAction(action), ...(action.startsWith('project.') ? [action.slice(8)] : []),
+]);
+export const KORTIX_PERMISSION_GROUPS: readonly string[] = [...new Set(PERMISSION_NAMES.flatMap((action) => {
+  const segments = action.split('.');
+  return segments.slice(1).map((_, index) => `${segments.slice(0, index + 1).join('.')}.*`);
+}))].sort();
+
+export function isKortixPermissionGroup(value: string): boolean {
+  return KORTIX_PERMISSION_GROUPS.includes(value);
+}
+
+/** Resolve a valid group against today's registry, never against arbitrary input actions. */
+export function expandKortixPermissionGroup(value: string): readonly string[] {
+  if (!isKortixPermissionGroup(value)) return [];
+  const prefix = value.slice(0, -1);
+  return GRANTABLE_KORTIX_PERMISSIONS.filter((action) =>
+    [action, toWorkspaceAction(action), ...(action.startsWith('project.') ? [action.slice(8)] : [])]
+      .some((name) => name.startsWith(prefix)),
+  );
+}
 
 /**
  * Actions removed from the enforcement catalog (IAM dead-catalog cleanup,
@@ -330,6 +375,17 @@ export const DEPRECATED_KORTIX_PERMISSION_ALIASES: Readonly<Record<string, reado
     'project.agent.write',
   ],
 };
+
+/**
+ * Actions retired with their feature. A manifest that still grants one keeps
+ * validating with a warning, and the grant holds nothing: rejecting it would
+ * fail the agent's parse and give it an EMPTY grant. `project.room.*`: Rooms,
+ * removed 2026-11. `project.artifact.comment`: artifact comments, removed 2026-11-06.
+ */
+export const RETIRED_KORTIX_PERMISSIONS: readonly string[] = ['project.room.read', 'project.room.write', 'project.artifact.comment', 'workspace.artifact.comment'];
+
+/** Kortix skills retired with their feature. An agent that still grants one validates with a warning. `kortix-rooms`: Rooms, removed 2026-11. `kortix-marketplace`: the marketplace, removed 2026-11-20. `kortix-calendar`: the calendar, removed 2026-12-04. `kortix-session-browser`: merged into kortix-browser-accounts with the Platinum browser flag, 2026-12-05. */
+export const RETIRED_KORTIX_SKILL_NAMES: readonly string[] = ['kortix-rooms', 'kortix-marketplace', 'kortix-calendar', 'kortix-session-browser'];
 
 export const LEGACY_TOLERATED_KORTIX_PERMISSIONS: readonly string[] = [
   'project.session.exec',
@@ -367,7 +423,6 @@ export const LEGACY_SANDBOX_KEYS = [
 
 export const V2_RUNTIME_VALUES = ['opencode', 'pi'] as const;
 export const AGENT_MODES_V2 = ['primary', 'subagent', 'all'] as const;
-export const WORKSPACE_MODES_V2 = ['runtime', 'read', 'branch'] as const;
 export const PERMISSION_ACTIONS_V2 = ['ask', 'allow', 'deny'] as const;
 /** Keys that only ever take a bare action (no glob-map form) — mirrors upstream. */
 export const PERMISSION_ACTION_ONLY_KEYS_V2 = [
@@ -419,6 +474,9 @@ export const HARNESS_TOOL_NAMES = [
   'websearch',
   'skill',
   'lsp',
+  // pi: the subagent tool (`task` is its alias) and the codemode tool.
+  'agent',
+  'codemode',
   // OpenCode internals: the unknown-tool fallback, code mode, plan mode.
   'invalid',
   'execute',
@@ -426,21 +484,40 @@ export const HARNESS_TOOL_NAMES = [
 ] as const;
 /**
  * The Kortix tools (apps/kortix-sandbox-agent-server `src/services/tools/kortix/`).
- * A project lists one in `tools:` as `<name>: kortix:<name>`, or replaces it
- * with its own module under the same name.
+ * Every session loads them; an agent's `tools` grant names them like any
+ * other tool. A project replaces one with its own module under the same name
+ * in `tools:`.
  *
  * Connector access is the `kortix connectors` CLI, never a built-in tool. The
  * MCP-era `kortix-connectors_call` / `kortix-connectors_describe` meta-tools
  * were re-added once (#9902) and removed again; a test pins them out.
  */
-export const KORTIX_TOOL_NAMES = ['web_search', 'image_search', 'scrape_webpage', 'memory', 'show'] as const;
+export const KORTIX_TOOL_NAMES = ['web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show'] as const;
+/** Kortix tools a v2 `tools:` map loaded without naming them. Only the legacy converter reads this. */
+export const DEFAULT_ON_KORTIX_TOOLS = ['image_gen'] as const;
+/** True for a `DEFAULT_ON_KORTIX_TOOLS` name. */
+export function isDefaultOnKortixTool(name: string): boolean {
+  return (DEFAULT_ON_KORTIX_TOOLS as readonly string[]).includes(name);
+}
 /**
  * Kortix tools that no longer exist. Manifests written while #9902 was live
- * still name them (the v2 starter, v3 agent excludes). Naming one is
- * a warning, not an error: no session can load it, so the name has no effect.
+ * still name the connector meta-tools (the v2 starter, v3 agent excludes);
+ * `memory` was a Kortix tool until 2026-10-30. Naming one is a warning, not
+ * an error: no session can load it, so the name has no effect. A project that
+ * registers its own module under the name (`tools.memory`, the ejected copy)
+ * keeps it as a project tool, and its grants stay valid.
  */
-export const RETIRED_KORTIX_TOOLS: readonly string[] = ['kortix-connectors_call', 'kortix-connectors_describe'];
-/** A `tools:` value that keeps a Kortix tool: `kortix:<name>`. */
+export const RETIRED_KORTIX_TOOLS: readonly string[] = ['kortix-connectors_call', 'kortix-connectors_describe', 'memory'];
+
+/** What to do instead of a retired Kortix tool: the validator's warning names it. */
+export const RETIRED_KORTIX_TOOL_HINTS: Readonly<Record<string, string>> = {
+  'kortix-connectors_call': 'Agents reach connectors with the `kortix connectors` CLI.',
+  'kortix-connectors_describe': 'Agents reach connectors with the `kortix connectors` CLI.',
+  memory:
+    'Agents read and write `memory/` with the file tools (the kortix-memory skill), and My Kortix remembers each person with `kortix memory.me.agent.*`. To keep the old tool, register a copy under `tools.memory`.',
+};
+
+/** A v2 `tools:` value that kept a Kortix tool: `kortix:<name>`. The current format rejects it. */
 export const KORTIX_TOOL_PREFIX = 'kortix:';
 
 /** The name a `kortix:<name>` value refers to, or null for any other value. */
@@ -449,56 +526,73 @@ export function kortixToolRef(value: unknown): string | null {
 }
 
 /**
- * The Kortix tools a project's sessions get. With no `tools` key (`undefined`):
+ * The Kortix tools a v2 project's sessions got (the legacy converter turns the
+ * rest into each agent's `exclude`). With no `tools` key (`undefined`):
  * all of them, so a project that never lists them keeps them. With a `tools`
- * key, even an empty one: only the ones it lists, as `kortix:<name>` or as a
- * module that replaces the tool.
+ * key, even an empty one: the ones it lists, as `kortix:<name>` or as a
+ * module that replaces the tool, plus each `DEFAULT_ON_KORTIX_TOOLS` name it
+ * does not name.
  */
 export function selectedKortixTools(tools: unknown): string[] {
   if (tools === undefined) return [...KORTIX_TOOL_NAMES];
   const listed = tools && typeof tools === 'object' && !Array.isArray(tools) ? tools : {};
-  return KORTIX_TOOL_NAMES.filter((name) => Object.hasOwn(listed, name));
+  return KORTIX_TOOL_NAMES.filter((name) => Object.hasOwn(listed, name) || isDefaultOnKortixTool(name));
 }
 
-// ─── kortix_version 3 registries ────────────────────────────────────────────
+// ─── Registries ─────────────────────────────────────────────────────────────
 
 /** A skill, command or extension name (the Agent Skills name rule). */
 export const REGISTRY_NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const REGISTRY_NAME_MAX = 64;
 /**
- * The Kortix skills (`KORTIX_MANAGED_SKILL_NAMES` in @kortix/starter: the
- * `kortix-cli` front door plus templates/managed/skills). Every v3 project has
- * them without a `skills` entry; an agent grants them by name.
+ * The Kortix skills: the `kortix-cli` front door plus
+ * @kortix/starter's templates/managed/skills. The one list; @kortix/starter
+ * re-exports it as `KORTIX_MANAGED_SKILL_NAMES`. Every v3 project has them
+ * without a `skills` entry; an agent grants them by name.
  */
 export const KORTIX_SKILL_NAMES = [
   'kortix-cli',
   'kortix-apps',
   'kortix-artifacts',
+  'kortix-browser-accounts',
+  'kortix-canvas',
   'kortix-channel-memory',
+  'kortix-chrome',
   'kortix-computer',
   'kortix-connectors',
+  'kortix-design',
   'kortix-drives',
+  'kortix-evals',
+  'kortix-events',
   'kortix-genui',
   'kortix-goals',
   'kortix-harness-refinement',
-  'kortix-marketplace',
   'kortix-memory',
+  'kortix-my-kortix',
   'kortix-onboarding',
-  'kortix-rooms',
+  'kortix-payments',
+  'kortix-program-agents',
   'kortix-slack',
+  'kortix-slides',
   'kortix-system',
   'kortix-teams',
   'kortix-ui',
   'kortix-user-memory',
+  'kortix-vault',
 ] as const;
 /** The prefix only Kortix skills use. */
 export const KORTIX_SKILL_PREFIX = 'kortix-';
 /** `agents.<name>.codemode`: pi's codemode tool. `on` (default) keeps every tool declared; `only` declares codemode alone. */
 export const CODEMODE_VALUES = ['on', 'only', 'off'] as const;
+/** `agents.<name>.context`: what a full context does. `record` (default): a fresh context that searches the session's full record. `summary`: pi's own summary compaction. */
+export const CONTEXT_VALUES = ['record', 'summary'] as const;
 /** The harnesses an extension can implement. */
 export const EXTENSION_HARNESSES = ['opencode', 'pi'] as const;
 /**
  * OpenCode's built-in agents that v3 disables unless the manifest declares the name.
- * @deprecated OpenCode only. OpenCode is sunset (2026-10-23): no new code. See apps/kortix-sandbox-agent-server/src/harness/README.md "OpenCode sunset".
+ * @deprecated OpenCode only: OpenCode is deleted (2026-10-30). See apps/kortix-sandbox-agent-server/src/harness/README.md "OpenCode is deleted".
  */
-export const OPENCODE_BUILTIN_AGENTS_V3 = ['build', 'plan', 'general', 'explore'] as const;
+export const RUNTIME_BUILTIN_AGENTS = ['build', 'plan', 'general', 'explore'] as const;
+
+/** The longest `agents.<name>.title`. */
+export const AGENT_TITLE_MAX_LENGTH = 80;

@@ -1,4 +1,6 @@
 /** Account GitHub App installations: read, list, link, and unlink. */
+import type { Context } from 'hono';
+import type { AppEnv } from '../../types';
 import { ACCOUNT_ACTIONS, assertAuthorized, authorize } from '../../iam';
 import { actorOf } from '../../iam/actor';
 import { auth, errors, json } from '../../openapi';
@@ -32,6 +34,7 @@ import {
   serializeGitHubInstallations,
 } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
+import { rethrowDatabaseError } from '../../shared/database-errors';
 
 // GET /v1/projects/github/installation?account_id=...
 // Account-scoped GitHub App install state. The client only receives metadata;
@@ -40,7 +43,7 @@ import { readJsonObject } from '../../shared/http-body';
 // Both GET routes share this handler: the account's install state and the
 // Vercel-style connections surface serialize the same account-scoped rows
 // under the same authorization.
-const getAccountInstallationsHandler = async (c: any) => {
+const getAccountInstallationsHandler = async (c: Context<AppEnv>) => {
   const scope = await resolveProjectAccount(c);
   await assertAuthorized(await actorOf(c, scope.accountId), ACCOUNT_ACTIONS.PROJECT_CREATE);
 
@@ -53,7 +56,7 @@ const getAccountInstallationsHandler = async (c: any) => {
   // has its own namespace (GET /v1/projects/git/backend[/repositories]); it
   // used to appear here as a synthetic installation, which made an
   // instance-global credential look like this account's own connection.
-  return c.json(serializeGitHubInstallations(rows, scope.accountId, installUrl));
+  return c.json(serializeGitHubInstallations(rows, scope.accountId, installUrl), 200);
 };
 
 /**
@@ -138,6 +141,9 @@ export function registerGithubInstallationsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/github/installation',
+      operationId: 'workspaces.github.installation.get',
+      'x-kortix-action': ACCOUNT_ACTIONS.PROJECT_CREATE,
+      'x-kortix-exposure': 'agent',
       tags: ['github'],
       summary: 'Get the GitHub App installation of the account',
       ...auth,
@@ -156,6 +162,9 @@ export function registerGithubInstallationsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/github/installations',
+      operationId: 'workspaces.github.installations.list',
+      'x-kortix-action': ACCOUNT_ACTIONS.PROJECT_CREATE,
+      'x-kortix-exposure': 'agent',
       tags: ['github'],
       summary: 'List GitHub App installations',
       ...auth,
@@ -176,6 +185,9 @@ export function registerGithubInstallationsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/github/installations/linkable',
+      operationId: 'workspaces.github.installations.list_linkable',
+      'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_WRITE,
+      'x-kortix-exposure': 'human',
       tags: ['github'],
       summary: 'List GitHub installations that can be linked',
       ...auth,
@@ -187,7 +199,7 @@ export function registerGithubInstallationsRoutes(): void {
         ...errors(400, 403, 502),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const body = await readJsonObject(c);
       const scope = await resolveProjectAccount(c, body);
       await assertAuthorized(await actorOf(c, scope.accountId), ACCOUNT_ACTIONS.ACCOUNT_WRITE);
@@ -201,6 +213,7 @@ export function registerGithubInstallationsRoutes(): void {
       try {
         linkable = await listLinkableGitHubAppInstallations(githubUserToken);
       } catch (error) {
+        rethrowDatabaseError(error);
         return c.json(
           {
             error: (error as Error).message || 'Failed to list GitHub App installations',
@@ -247,6 +260,9 @@ export function registerGithubInstallationsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/github/installations/link',
+      operationId: 'workspaces.github.installations.link',
+      'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_WRITE,
+      'x-kortix-exposure': 'human',
       tags: ['github'],
       summary: 'Link a GitHub installation to the account',
       ...auth,
@@ -258,7 +274,7 @@ export function registerGithubInstallationsRoutes(): void {
         ...errors(400, 403, 502),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const body = await readJsonObject(c);
       const scope = await resolveProjectAccount(c, body);
       await assertAuthorized(await actorOf(c, scope.accountId), ACCOUNT_ACTIONS.ACCOUNT_WRITE);
@@ -277,6 +293,7 @@ export function registerGithubInstallationsRoutes(): void {
       try {
         installation = await getGitHubAppInstallation(installationId);
       } catch (error) {
+        rethrowDatabaseError(error);
         return c.json(
           {
             error: (error as Error).message || 'Failed to verify GitHub App installation',
@@ -288,6 +305,7 @@ export function registerGithubInstallationsRoutes(): void {
       try {
         await verifyGitHubInstallationAdmin(githubUserToken, installation);
       } catch (error) {
+        rethrowDatabaseError(error);
         return c.json(
           {
             error: (error as Error).message || 'GitHub administrator verification failed',
@@ -304,6 +322,7 @@ export function registerGithubInstallationsRoutes(): void {
         );
         return c.json(serializeGitHubInstallation(row, scope.accountId, null), 200);
       } catch (error) {
+        rethrowDatabaseError(error);
         return c.json(
           {
             error: (error as Error).message || 'Failed to save the GitHub installation',
@@ -323,6 +342,9 @@ export function registerGithubInstallationsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/github/installation',
+      operationId: 'workspaces.github.installation.create',
+      'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_WRITE,
+      'x-kortix-exposure': 'human',
       tags: ['github'],
       summary: 'Save a GitHub App installation',
       ...auth,
@@ -334,7 +356,7 @@ export function registerGithubInstallationsRoutes(): void {
           ...errors(400, 403, 502),
       },
     }),
-    async (c: any) => {
+    async (c) => {
     const body = await readJsonObject(c);
     const state = normalizeString(body.state);
     if (!state) return c.json({ error: 'state is required' }, 400);
@@ -360,6 +382,7 @@ export function registerGithubInstallationsRoutes(): void {
     try {
       installation = await getGitHubAppInstallation(installationId);
     } catch (error) {
+      rethrowDatabaseError(error);
       const message = (error as Error).message || 'Failed to verify GitHub App installation';
       return c.json({ error: message }, 502);
     }
@@ -367,6 +390,7 @@ export function registerGithubInstallationsRoutes(): void {
     try {
       await verifyGitHubInstallationAdmin(githubUserToken, installation);
     } catch (error) {
+      rethrowDatabaseError(error);
       const message = (error as Error).message || 'GitHub administrator verification failed';
       return c.json({ error: message }, githubVerificationStatus(error));
     }
@@ -393,6 +417,7 @@ export function registerGithubInstallationsRoutes(): void {
       );
       return c.json(serializeGitHubInstallation(row, scope.accountId, null), 200);
     } catch (error) {
+      rethrowDatabaseError(error);
       return c.json(
         {
           error: (error as Error).message || 'Failed to save the GitHub installation',
@@ -409,6 +434,9 @@ export function registerGithubInstallationsRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/github/installation',
+      operationId: 'workspaces.github.installation.delete',
+      'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['github'],
       summary: 'Remove the GitHub App installation',
       ...auth,
@@ -419,7 +447,7 @@ export function registerGithubInstallationsRoutes(): void {
           200: json(z.any(), 'OK'),
       },
     }),
-    async (c: any) => {
+    async (c) => {
     const scope = await resolveProjectAccount(c);
     await assertAuthorized(await actorOf(c, scope.accountId), ACCOUNT_ACTIONS.ACCOUNT_WRITE);
     const installationId = normalizeString(c.req.query('installation_id') ?? c.req.query('installationId'));
@@ -449,6 +477,9 @@ export function registerGithubInstallationsRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/github/installations/{installationId}',
+      operationId: 'workspaces.github.installations.delete',
+      'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['github'],
       summary: 'Remove a GitHub installation',
       ...auth,
@@ -459,7 +490,7 @@ export function registerGithubInstallationsRoutes(): void {
           200: json(z.any(), 'OK'),
       },
     }),
-    async (c: any) => {
+    async (c) => {
     const scope = await resolveProjectAccount(c);
     await assertAuthorized(await actorOf(c, scope.accountId), ACCOUNT_ACTIONS.ACCOUNT_WRITE);
     const installationId = c.req.param('installationId');
@@ -491,6 +522,9 @@ export function registerGithubInstallationsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/github/user-token',
+      operationId: 'workspaces.github.user_token.set',
+      'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_WRITE,
+      'x-kortix-exposure': 'human',
       tags: ['github'],
       summary: 'Store a GitHub user token',
       ...auth,
@@ -502,7 +536,7 @@ export function registerGithubInstallationsRoutes(): void {
         ...errors(400, 403, 502),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const body = await readJsonObject(c);
       const scope = await resolveProjectAccount(c, body);
       await assertAuthorized(await actorOf(c, scope.accountId), ACCOUNT_ACTIONS.ACCOUNT_WRITE);
@@ -516,6 +550,7 @@ export function registerGithubInstallationsRoutes(): void {
       try {
         githubLogin = await resolveGitHubUserLogin(githubUserToken);
       } catch (error) {
+        rethrowDatabaseError(error);
         const message = (error as Error).message || 'GitHub authorization failed';
         // A token GitHub rejects is the caller's problem, and a 502 would reach
         // the browser as a 503 (`EDGE_REWRITTEN_STATUSES`, apps/api/src/index.ts)

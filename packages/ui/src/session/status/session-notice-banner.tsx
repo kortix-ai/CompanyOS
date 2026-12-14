@@ -1,9 +1,10 @@
 'use client';
 
-import { InfoBanner } from '../../primitives/info-banner';
+import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertActions as BannerAlertActions, AlertMedia as BannerAlertMedia } from '../../primitives/alert';
 import { type StatusTone } from '../../primitives/status';
 import { WarningCircleIcon } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
+import { cn } from '../../lib/utils';
 
 export interface SessionNoticeProps {
   tone?: StatusTone;
@@ -27,9 +28,9 @@ export interface SessionNoticeProps {
 export function SessionNotice({ tone = 'warning', title, message, action }: SessionNoticeProps) {
   return (
     <div role="status" aria-live="polite" data-session-notice-banner="">
-      <InfoBanner tone={tone} icon={WarningCircleIcon} title={title} action={action}>
+      <BannerAlert variant={({ neutral: 'default', info: 'default', success: 'success', warning: 'warning', destructive: 'destructive' } as const)[tone ?? 'neutral']} ><BannerAlertMedia><WarningCircleIcon /></BannerAlertMedia><BannerAlertTitle>{title}</BannerAlertTitle><BannerAlertDescription>
         {message}
-      </InfoBanner>
+      </BannerAlertDescription><BannerAlertActions>{action}</BannerAlertActions></BannerAlert>
     </div>
   );
 }
@@ -41,10 +42,16 @@ export function SessionNotice({ tone = 'warning', title, message, action }: Sess
  */
 export function SessionNoticeBanner(props: SessionNoticeProps) {
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center px-3 pt-3">
+    // Under the session header bar (h-11; on a phone plus the notch inset), never over it.
+    <div
+      className={cn(
+        'pointer-events-none absolute inset-x-0 top-11 z-30 flex justify-center px-3 pt-2',
+        'max-md:top-[calc(var(--spacing)*11+env(safe-area-inset-top))]', // audit:allow device safe-area inset, not a spacing step
+      )}
+    >
       {/* Solid ground under the banner's tinted fill, so the thread behind it
           never shows through. */}
-      <div className="bg-background pointer-events-auto w-full max-w-xl rounded-md shadow-xs">
+      <div className="bg-background pointer-events-auto w-full max-w-xl rounded-lg shadow-xs">
         <SessionNotice {...props} />
       </div>
     </div>

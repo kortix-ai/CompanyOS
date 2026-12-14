@@ -9,11 +9,11 @@
  * `MONO_FONT_FAMILY` in place of Menlo.
  */
 
-import { useEffect, useMemo, useState } from 'react';
-import { View, Pressable, ScrollView } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { FlatList, View, Pressable } from 'react-native';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BottomSheetScrollView, BottomSheetTextInput } from '@gorhom/bottom-sheet';
+import { SheetScrollView, SheetRawTextInput } from '@/components/kortix/sheet-parts';
 import { GitBranchIcon as GitBranch, GitDiffIcon as GitCompare } from '@/lib/icons';
 import { Text } from '@/components/ui/text';
 import { SheetTitleRow } from '@/components/kortix/sheet';
@@ -27,6 +27,43 @@ import { useToast } from '@/components/kortix/toast-provider';
 
 import { shortRef } from '@/lib/review/review-detail';
 
+
+const BranchPillItem = memo(function BranchPillItem({
+  branch,
+  selected,
+  onSelect,
+  primary,
+  primaryLight,
+  fg,
+  muted,
+  border,
+}: {
+  branch: ProjectBranch;
+  selected: boolean;
+  onSelect: (name: string) => void;
+  primary: string;
+  primaryLight: string;
+  fg: string;
+  muted: string;
+  border: string;
+}) {
+  const handlePress = useCallback(() => {
+    haptics.selection();
+    onSelect(branch.name);
+  }, [onSelect, branch.name]);
+  return (
+    <Pressable
+      onPress={handlePress}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 9999, borderWidth: 1.5, borderColor: selected ? primary : border, backgroundColor: selected ? primaryLight : 'transparent' }}
+    >
+      <GitBranch size={13} color={selected ? primary : muted} />
+      <Text style={{ fontSize: 13, fontFamily: MONO_FONT_FAMILY, color: selected ? primary : fg }}>{shortRef(branch.name)}</Text>
+      {branch.is_default && <Text style={{ fontSize: 10, fontFamily: 'Roobert-Medium', color: muted }}>default</Text>}
+    </Pressable>
+  );
+});
+
+const branchKey = (b: ProjectBranch) => b.name;
 
 function BranchPills({
   options,
@@ -43,26 +80,34 @@ function BranchPills({
   const fg = isDark ? THEME.dark.foreground : THEME.light.foreground;
   const muted = isDark ? THEME.dark.mutedForeground : THEME.light.mutedForeground;
   const border = isDark ? withAlpha(THEME.dark.foreground, 0.12) : withAlpha(THEME.light.foreground, 0.12);
+  const renderBranch = useCallback(
+    ({ item }: { item: ProjectBranch }) => (
+      <BranchPillItem
+        branch={item}
+        selected={value === item.name}
+        onSelect={onSelect}
+        primary={theme.primary}
+        primaryLight={theme.primaryLight}
+        fg={fg}
+        muted={muted}
+        border={border}
+      />
+    ),
+    [value, onSelect, theme.primary, theme.primaryLight, fg, muted, border],
+  );
   if (options.length === 0) {
     return <Text style={{ fontSize: 13, color: muted }}>No other versions.</Text>;
   }
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }} keyboardShouldPersistTaps="handled">
-      {options.map((b) => {
-        const on = value === b.name;
-        return (
-          <Pressable
-            key={b.name}
-            onPress={() => { haptics.selection(); onSelect(b.name); }}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 9999, borderWidth: 1.5, borderColor: on ? theme.primary : border, backgroundColor: on ? theme.primaryLight : 'transparent' }}
-          >
-            <GitBranch size={13} color={on ? theme.primary : muted} />
-            <Text style={{ fontSize: 13, fontFamily: MONO_FONT_FAMILY, color: on ? theme.primary : fg }}>{shortRef(b.name)}</Text>
-            {b.is_default && <Text style={{ fontSize: 10, fontFamily: 'Roobert-Medium', color: muted }}>default</Text>}
-          </Pressable>
-        );
-      })}
-    </ScrollView>
+    <FlatList
+      horizontal
+      data={options}
+      keyExtractor={branchKey}
+      renderItem={renderBranch}
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
+      keyboardShouldPersistTaps="handled"
+    />
   );
 }
 
@@ -124,7 +169,7 @@ export function OpenCRSheet({
     <View style={{ flex: 1 }}>
       <SheetTitleRow title="Open a change request" onClose={() => { haptics.tap(); onClose(); }} />
 
-      <BottomSheetScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <SheetScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {branchesQuery.isLoading ? (
           <View style={{ paddingVertical: 40, alignItems: 'center' }}><KortixLoader size="small" /></View>
         ) : headOptions.length === 0 ? (
@@ -153,7 +198,7 @@ export function OpenCRSheet({
                   preview && (
                     <Text style={{ fontSize: 12.5, color: fg }}>
                       {preview.files_changed} {preview.files_changed === 1 ? 'file' : 'files'} changed{'  '}
-                      <Text style={{ color: THEME.accent.green, fontFamily: 'Roobert-Medium' }}>+{preview.additions}</Text>{' '}
+                      <Text style={{ color: THEME.accent[isDark ? 'dark' : 'light'].green, fontFamily: 'Roobert-Medium' }}>+{preview.additions}</Text>{' '}
                       <Text style={{ color: isDark ? THEME.dark.destructive : THEME.light.destructive, fontFamily: 'Roobert-Medium' }}>−{preview.deletions}</Text>
                     </Text>
                   )
@@ -162,7 +207,7 @@ export function OpenCRSheet({
             )}
 
             <Text style={{ fontSize: 12, fontFamily: 'Roobert-Medium', color: muted, marginTop: 18, marginBottom: 6 }}>Title</Text>
-            <BottomSheetTextInput
+            <SheetRawTextInput
               value={title}
               onChangeText={setTitle}
               placeholder={headRef ? `Changes from ${shortRef(headRef)}` : 'What does this change?'}
@@ -171,7 +216,7 @@ export function OpenCRSheet({
             />
 
             <Text style={{ fontSize: 12, fontFamily: 'Roobert-Medium', color: muted, marginTop: 14, marginBottom: 6 }}>Description  ·  optional</Text>
-            <BottomSheetTextInput
+            <SheetRawTextInput
               value={description}
               onChangeText={setDescription}
               placeholder="Add context for reviewers…"
@@ -181,7 +226,7 @@ export function OpenCRSheet({
             />
           </>
         )}
-      </BottomSheetScrollView>
+      </SheetScrollView>
 
       <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: insets.bottom + 8, borderTopWidth: 1, borderTopColor: isDark ? withAlpha(THEME.dark.foreground, 0.08) : withAlpha(THEME.light.foreground, 0.08) }}>
         <Pressable

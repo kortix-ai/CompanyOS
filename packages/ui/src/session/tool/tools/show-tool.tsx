@@ -13,6 +13,8 @@ import {
 } from '@kortix/sdk';
 import {
   BoundActivateContext,
+  ImageGenDigestsContext,
+  ImageGenPathsContext,
   InlineServicePreview,
   partInput,
   ServicePreviewActions,
@@ -21,6 +23,7 @@ import {
   ToolSurfaceContext,
   useToolNavigation,
 } from '../shared/infrastructure';
+import { sessionDriveMountPath } from '../../../internal/files/session-drive-files';
 import { ToolRegistry } from '../shared/registry';
 import {
   buildHtmlStaticUrl,
@@ -38,6 +41,7 @@ import {
   useServicePreview,
 } from '../shared/show-helpers';
 import type { ToolProps } from '../shared/types';
+import { showDrawnByImageGen, showItemDigest, withoutImageGenDuplicates } from '@kortix/sdk';
 import { useTranslations } from '../../../i18n';
 import { cn } from '../../../lib/utils';
 import { isAppRouteUrl, parseLocalhostUrl } from '@kortix/sdk';
@@ -78,15 +82,23 @@ export function ShowTool({ call, sessionId }: ToolProps) {
   // `path`, so the card renders while the sandbox is off.
   const attachment = (input.attachment as string) || '';
 
+  // Images an `image_gen` card of this turn already drew are not drawn twice:
+  // the same path (D5), or the same bytes at another path, by sha256 (R38).
+  const drawnByImageGen = useContext(ImageGenPathsContext);
+  const drawnDigests = useContext(ImageGenDigestsContext);
   const items = useMemo<ShowCarouselItem[] | null>(() => {
     const raw = input.items;
     if (!raw) return null;
     try {
       const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const withDigests = (parsed as ShowCarouselItem[]).map((item) => ({ ...item, sha256: item.sha256 ?? showItemDigest(call, item.path) }));
+        const rest = withoutImageGenDuplicates(withDigests, drawnByImageGen, drawnDigests);
+        return rest.length > 0 ? rest : null;
+      }
     } catch {}
     return null;
-  }, [input.items]);
+  }, [input.items, call, drawnByImageGen, drawnDigests]);
 
   const isCarousel = !!items && items.length > 0;
 
@@ -112,7 +124,10 @@ export function ShowTool({ call, sessionId }: ToolProps) {
   const resolvedPreviewUrl = useMemo(() => {
     const hasLocalhostUrl = !!parseLocalhostUrl(activeUrl) && !isAppRouteUrl(activeUrl);
     if (hasLocalhostUrl) return activeUrl;
-    return isShowHtmlFile(activeType, activePath) ? buildHtmlStaticUrl(activePath) : '';
+    // A page in a session drive mount (`/drives/<mount>/…`, a Bot's folder) is not under
+    // /workspace, which is all the static file server serves: `ShowContentRenderer`
+    // reads it through the drive API instead.
+    return isShowHtmlFile(activeType, activePath) && !sessionDriveMountPath(activePath) ? buildHtmlStaticUrl(activePath) : '';
   }, [activeUrl, activePath, activeType]);
   const isWebsitePreview = !!resolvedPreviewUrl;
 
@@ -132,7 +147,7 @@ export function ShowTool({ call, sessionId }: ToolProps) {
   const contentActions =
     !isCarousel && !isWebsitePreview && !activePath && content && activate && navigationEnabled ? (
       <Hint label={tHardcodedUi.raw('i18nComplete.textbb59775ca8ea')} side="top">
-        <Button type="button" onClick={activate} size="xs" className="active:scale-[0.96]">
+        <Button type="button" onClick={activate} className="active:scale-[0.96]">
           {tHardcodedUi.raw('i18nComplete.text324b134f57c7')}
         </Button>
       </Hint>
@@ -222,7 +237,7 @@ export function ShowTool({ call, sessionId }: ToolProps) {
     () => isShowPayloadEmpty({ items, path, url, content }),
     [items, path, url, content],
   );
-  if (!running && hasNothingToShow) return null;
+  if (!running && (hasNothingToShow || showDrawnByImageGen(call, drawnByImageGen, drawnDigests))) return null;
 
   const unavailable = isShowContentUnavailable({
     running,
@@ -313,6 +328,7 @@ export function ShowTool({ call, sessionId }: ToolProps) {
                   language={language}
                   aspectRatio={aspectRatio}
                   attachment={attachment}
+                  sha256={showItemDigest(call, path)}
                   LocalhostPreview={InlineServicePreview}
                   fill={fill}
                   onStatusChange={setContentStatus}
@@ -320,7 +336,7 @@ export function ShowTool({ call, sessionId }: ToolProps) {
                 />
               </div>
               {description && !title && !fileUnavailable && (
-                <div className="border-border/15 shrink-0 border-t px-5 py-3">
+                <div className="border-border shrink-0 border-t px-5 py-3">
                   <p className="text-muted-foreground text-xs">{description}</p>
                 </div>
               )}
@@ -340,7 +356,7 @@ export function ShowTool({ call, sessionId }: ToolProps) {
   return (
     <div
       data-component="tool-trigger"
-      className="bg-secondary flex w-full flex-col overflow-hidden rounded-lg border-[0.5px]"
+      className="bg-secondary flex w-full flex-col overflow-hidden rounded-xl border-[0.5px]"
     >
       <div className="flex items-center justify-between gap-2 px-2 py-1.5">
         {inlineTabs ? (

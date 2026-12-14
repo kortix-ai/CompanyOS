@@ -9,11 +9,29 @@ import { canonicalCatalogId, type ConnectorCatalogDetail, type ConnectorSurfaceV
 
 export class CatalogInstallError extends Error {}
 
+/**
+ * The catalogue lists the way but not its server URL. The catalogue is an
+ * index, not a list of what may be connected: the caller passes the URL, or a
+ * person adds it on the page `setup_url` opens.
+ */
+export class CatalogInstallNeedsUrl extends CatalogInstallError {
+  constructor(
+    readonly way: ConnectorSurfaceVariant,
+    readonly appName: string,
+  ) {
+    super(
+      `The catalogue lists ${way.name} without its server URL. Pass the URL (kortix connectors catalog install <id> --url <url>)` +
+        `${way.docs ? `; ${way.docs} says where to find it` : ''}.`,
+    );
+  }
+}
+
 /** How each Kortix integration is set up outside the web. Telegram has no CLI command yet. */
 const KORTIX_SETUP_COMMAND: Record<string, string> = {
   slack: 'kortix channels connect',
   teams: 'kortix channels connect --platform teams',
   email: 'kortix channels email connect',
+  phone: 'kortix channels phone numbers add',
   computer: 'npx --yes @kortix/agent-tunnel@latest connect',
 };
 
@@ -26,8 +44,11 @@ export function catalogSlug(name: string): string {
     .slice(0, 63);
 }
 
+/** An MCP way the catalogue lists without its server URL. */
+const urlLessMcp = (variant: ConnectorSurfaceVariant) => variant.kind === 'mcp' && !variant.connector;
+
 /** The way to install: `way` by id, else the recommended one. */
-export function catalogWay(detail: ConnectorCatalogDetail, requestedWay?: string): ConnectorSurfaceVariant {
+function catalogWay(detail: ConnectorCatalogDetail, requestedWay?: string, url?: string): ConnectorSurfaceVariant {
   const way = requestedWay ? canonicalCatalogId(requestedWay) : undefined;
   const installable = detail.variants.filter((variant) => variant.connector || variant.kind === 'composio');
   const recommended = detail.variants.find((variant) => variant.recommended);
@@ -36,11 +57,20 @@ export function catalogWay(detail: ConnectorCatalogDetail, requestedWay?: string
     ? detail.variants.find((variant) => variant.id === way)
     : recommended?.kind === 'kortix'
       ? recommended
-      : (installable.find((variant) => variant.recommended) ?? installable[0]);
+      : ((url ? detail.variants.find(urlLessMcp) : undefined) ??
+        installable.find((variant) => variant.recommended) ??
+        installable[0] ??
+        detail.variants.find(urlLessMcp));
   if (!picked) {
     throw new CatalogInstallError(
-      way ? `"${way}" is not a way to connect ${detail.item.name}` : `${detail.item.name} has no way Kortix can install`,
+      way
+        ? `"${way}" is not a way to connect ${detail.item.name}`
+        : `The catalogue lists no way to connect ${detail.item.name}. Add its server by URL: kortix connectors add <slug> --provider mcp --url <url>`,
     );
+  }
+  if (urlLessMcp(picked)) {
+    if (!url) throw new CatalogInstallNeedsUrl(picked, detail.item.name);
+    return { ...picked, url, connector: { provider: 'mcp', url, transport: picked.transports.includes('sse') && !picked.transports.includes('streamable-http') ? 'sse' : 'http' } };
   }
   if (picked.kind === 'kortix') {
     const command = KORTIX_SETUP_COMMAND[picked.kortix?.app ?? ''];
@@ -57,9 +87,9 @@ export function catalogWay(detail: ConnectorCatalogDetail, requestedWay?: string
 /** The `POST /connectors` body for one way, named `name` (default: the app's name). */
 export function catalogInstallDraft(
   detail: ConnectorCatalogDetail,
-  input: { way?: string; name?: string; slug?: string } = {},
+  input: { way?: string; name?: string; slug?: string; url?: string } = {},
 ): { draft: Record<string, unknown>; way: ConnectorSurfaceVariant } {
-  const way = catalogWay(detail, input.way);
+  const way = catalogWay(detail, input.way, input.url?.trim() || undefined);
   const name = input.name?.trim() || detail.item.name;
   const slug = input.slug?.trim() || catalogSlug(name);
   if (!slug) throw new CatalogInstallError('the connector needs a name with a letter or a digit');
@@ -88,7 +118,7 @@ export function catalogInstallDraft(
 
 /**
  * What makes two profiles the same way in: the MCP server URL, the managed
- * toolkit, the API document, the GraphQL endpoint, or native Shopify. Install answers the
+ * toolkit, the API document, or the GraphQL endpoint. Install answers the
  * existing profile for a way the project already has (a second one needs
  * `as_new_profile`). Null: nothing to match on (a channel, a computer).
  */
@@ -103,15 +133,13 @@ export function connectorIdentity(c: {
   const value =
     provider === 'mcp'
       ? c.url
-      : provider === 'composio' || provider === 'pipedream'
+      : provider === 'composio'
         ? c.app?.toLowerCase()
         : provider === 'graphql'
           ? c.endpoint
           : provider === 'openapi' || provider === 'postman' || provider === 'http'
             ? typeof c.spec === 'string' ? c.spec : null
-            : provider === 'shopify'
-              ? 'admin' // one way: each account picks its store
-              : null;
+            : null;
   if (!value) return null;
   return `${provider}:${normalizeEndpoint(value)}`;
 }
@@ -128,7 +156,7 @@ function normalizeEndpoint(value: string): string {
 }
 
 /** The identity of a catalogue way, as it would install. */
-export function wayIdentity(way: ConnectorSurfaceVariant): string | null {
+function wayIdentity(way: ConnectorSurfaceVariant): string | null {
   if (way.kind === 'composio') return connectorIdentity({ provider: 'composio', app: way.composio?.slug });
   return way.connector ? connectorIdentity(way.connector) : null;
 }

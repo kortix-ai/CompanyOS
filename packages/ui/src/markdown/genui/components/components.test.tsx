@@ -230,7 +230,8 @@ y = Badge("Heritage")`);
     expect(html).toContain('From 24,000 INR');
     expect(html).toContain('Colaba, South Mumbai');
     expect(html).not.toContain('Luxury · Heritage');
-    expect(html).toMatch(/<span data-slot="badge" class="[^"]*ring-0[^"]*">Luxury<\/span>/);
+    // A borderless badge: no ring class at all.
+    expect(html).toMatch(/<span data-slot="badge" class="(?![^"]*\bring-)[^"]*">Luxury<\/span>/);
     expect(html).not.toContain('fill-kortix-yellow');
     // A card without a photo has no photo column and no rating row.
     expect(html.match(/aspect-ratio:/g)).toHaveLength(1);
@@ -279,7 +280,8 @@ b = Card("Option B", "Cheaper.", "70 to 100 min")`);
     const badges = [...list.matchAll(/<span data-slot="badge" class="([^"]*)"/g)].map((m) => m[1]!.split(' '));
     expect(badges).toHaveLength(2);
     for (const cls of badges) {
-      expect(cls).toEqual(expect.arrayContaining(['bg-secondary/80', 'normal-case', 'font-sans', 'ring-0', 'px-2', 'py-0.5']));
+      expect(cls).toEqual(expect.arrayContaining(['bg-secondary/80', 'normal-case', 'font-sans', 'px-2', 'py-0.5']));
+      expect(cls.filter((c) => /^ring-/.test(c))).toEqual([]);
       expect(cls).not.toContain('uppercase');
       expect(cls).not.toContain('font-mono');
     }
@@ -313,12 +315,12 @@ s3 = Step("Airport One", "Check in and board.")`);
     expect(html).not.toContain('data-fallback');
     expect(html.match(/<li class="flex gap-4">/g)).toHaveLength(3);
     // One photo box; the default policy shows the click-to-load button for a remote host until the viewer asks.
-    expect(html.match(/bg-muted size-26 shrink-0 overflow-hidden rounded-lg/g)).toHaveLength(1);
+    expect(html.match(/bg-muted size-26 shrink-0 overflow-hidden rounded-xl/g)).toHaveLength(1);
     expect(html).toContain('Load image from example.com');
     // Rows 2 and 3 have no photo: in a list with photos, their number fills a photo-sized tile, so every row
     // has the same 80px thumbnail. The <ol> already reads "item 2 of 3": the tile is hidden from screen readers.
-    expect(html).toMatch(/<span aria-hidden="true" class="[^"]*size-26[^"]*rounded-lg font-mono text-sm tabular-nums">2<\/span>/);
-    expect(html).toMatch(/size-26[^"]*rounded-lg font-mono text-sm tabular-nums">3<\/span>/);
+    expect(html).toMatch(/<span aria-hidden="true" class="[^"]*size-26[^"]*rounded-xl font-mono text-sm tabular-nums">2<\/span>/);
+    expect(html).toMatch(/size-26[^"]*rounded-xl font-mono text-sm tabular-nums">3<\/span>/);
     expect(html).not.toContain('rounded-full font-mono');
     expect(html.match(/flex shrink-0 flex-col items-center w-26/g)).toHaveLength(3);
     // A hairline joins each row to the next; the last row has none. min-h-5 keeps it visible on a row whose
@@ -364,10 +366,15 @@ s3 = Step("Airport One", "Check in and board.")`);
     expect(renderer.root.findAll((node) => node.type === 'span' && node.props.children === 'Valid passport')[0]!.props.className).toBe('text-foreground');
     const boxes = renderer.root.findAll((node) => node.type === 'button' && node.props.role === 'checkbox');
     expect(boxes).toHaveLength(3);
-    await act(async () => boxes[1]!.props.onClick({ preventDefault() {}, defaultPrevented: false }));
+    // The checkbox toggles through its hidden input, which the button's click
+    // reaches through the DOM. This renderer has no DOM, so change the input.
+    const inputs = renderer.root.findAll((node) => node.type === 'input' && node.props.type === 'checkbox');
+    const toggle = (checked: boolean) =>
+      inputs[1]!.props.onChange({ nativeEvent: new Event('change'), currentTarget: { checked }, target: { checked }, preventDefault() {} });
+    await act(async () => toggle(true));
     expect(text()).toContain('1/3 ready');
     expect(text()).toContain('line-through');
-    await act(async () => boxes[1]!.props.onClick({ preventDefault() {}, defaultPrevented: false }));
+    await act(async () => toggle(false));
     expect(text()).toContain('0/3 ready');
     expect(text()).not.toContain('line-through');
     await act(async () => renderer.unmount());

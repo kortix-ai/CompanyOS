@@ -21,27 +21,25 @@ function accessSummary(access: ProjectTrigger['session_access']): string {
 export function TriggerReadOnly({
   trigger,
   apps,
-  eventNames,
   agentLabel,
 }: {
   trigger: ProjectTrigger;
   apps: EventAppIndex;
-  eventNames: ReadonlyMap<string, string>;
   agentLabel: string;
 }) {
   const t = useTranslations('hardcodedUi.i18nComplete');
   const operatorLabel = useConditionOperatorLabels();
   const conditions = conditionsToRows(trigger.filter);
-  const when = [describeWhen(trigger, eventNames), describeNextRun(trigger)].filter(Boolean);
+  const when = [describeWhen(trigger), describeNextRun(trigger)].filter(Boolean);
   return (
-    <section className="bg-popover rounded-md border px-4 py-4">
+    <section className="bg-popover rounded-lg border px-4 py-4">
       <PropertyList
         rows={[
           { label: t.raw('textcf9c7aa24a26'), value: when.join(' · ') },
           ...(trigger.event
             ? [
                 {
-                  label: t.raw('text5441e7146193'),
+                  label: t.raw('textca395c4d19b2'),
                   value: describeEventSource(trigger.event, t, apps),
                 },
               ]

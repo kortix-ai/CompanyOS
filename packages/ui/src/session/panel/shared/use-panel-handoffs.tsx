@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { useClearFocusedToolCall, useFocusedToolCallId, useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
+import { useTranslations } from '../../../i18n';
+import { narrationToolName, normalizeActivityToolName } from '@kortix/sdk';
+import { useFeatureFlag } from '@kortix/sdk/react';
+import { useClearFocusedToolCall, useFocusedAgent, useFocusedToolCallId, useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
+import { SubagentPanel } from '../../agents/subagent-view';
+import { SessionCloudBrowser } from '../session-cloud-browser';
+import { DetailSidebarToggle, ToolParts } from '../easy/detail-view';
 import { useSessionBrowserStore } from '../../../internal/stores/session-browser-store';
-import { pathOutput, shouldAutoExpandOutputs, shouldAutoOpenPayoff, stepForCallId } from '../easy/easy-panel-logic';
+import { pathOutput, shouldAutoOpenPayoff, shownArtifactToOpenWhileRunning, stepForCallId } from '../easy/easy-panel-logic';
 import { StepDetailBody } from '../easy/step-detail-body';
 import { StepIcon } from '../easy/step-icon';
 import { selectPrimaryDeliverable } from './output-priority';
@@ -10,28 +16,19 @@ import type { usePanelDerivations } from './use-panel-derivations';
 
 type Handoffs = Pick<SessionPanelValue,
   'sessionId' | 'projectId' | 'projectSessionId' | 'detail' | 'handleOpenOutput' |
-  'openDetail' | 'openTerminal' | 'openAudit' | 'openReminders' | 'openBrowser' | 'openFiles'
-> & Pick<ReturnType<typeof usePanelDerivations>, 'isRunning' | 'outcome' | 'apps' | 'files' | 'steps'>;
+  'openDetail' | 'closeDetail' | 'openTerminal' | 'openAudit' | 'openReminders' | 'openDesktop' | 'openBrowser' | 'openFiles'
+> & Pick<ReturnType<typeof usePanelDerivations>, 'isRunning' | 'outcome' | 'apps' | 'files' | 'steps' | 'calls'>;
 
 export function usePanelHandoffs({
-  sessionId, projectId, projectSessionId, isRunning, outcome, apps, files, steps,
-  detail, handleOpenOutput, openDetail, openTerminal, openAudit, openReminders, openBrowser, openFiles,
+  sessionId, projectId, projectSessionId, isRunning, outcome, apps, files, steps, calls,
+  detail, handleOpenOutput, openDetail, closeDetail, openTerminal, openAudit, openReminders, openDesktop, openBrowser, openFiles,
 }: Handoffs) {
-  // Auto-expand Outputs the moment a run finishes with something to show —
-  // never on every render of an already-finished (or still-running) run, and
-  // never on a failed one: a pile of half-written files is not a celebration.
-  const wasRunningRef = useRef(isRunning);
-  const [outputsDefaultOpen, setOutputsDefaultOpen] = useState(false);
-  useEffect(() => {
-    if (
-      outcome === 'succeeded' &&
-      shouldAutoExpandOutputs(wasRunningRef.current, isRunning, files.length)
-    ) {
-      setOutputsDefaultOpen(true);
-    }
-    wasRunningRef.current = isRunning;
-  }, [isRunning, files.length, outcome]);
-
+  // Artifact editors (`artifact_feature_flag`): a published artifact opens by its link as the
+  // payoff, and a shown one opens while the run works. Off, neither happens.
+  const artifactLinks = useFeatureFlag(projectId ?? null, 'artifact_feature_flag').enabled === true;
+  const tCloudBrowser = useTranslations('sessionCloudBrowser');
+  // A string, so the effect below depends on the text, never on the translator's identity.
+  const cloudBrowserTitle = tCloudBrowser('title');
   // Payoff (W2): present the primary deliverable exactly once, at the finish,
   // and only when the user hasn't taken the wheel themselves this run.
   //
@@ -56,7 +53,7 @@ export function usePanelHandoffs({
     // user already saw.
     const freshApps = apps.filter((a) => a.fresh);
     const freshFiles = files.filter((f) => f.fresh);
-    const primary = selectPrimaryDeliverable(freshApps, freshFiles);
+    const primary = selectPrimaryDeliverable(freshApps, freshFiles, { artifactLinks });
     if (
       shouldAutoOpenPayoff({
         wasRunning,
@@ -72,7 +69,24 @@ export function usePanelHandoffs({
       // actually picked it from — nav must page through that same list.
       handleOpenOutput(primary, primary.kind === 'app' ? apps : files, 'auto');
     }
-  }, [isRunning, outcome, detail, apps, files, handleOpenOutput]);
+  }, [isRunning, outcome, detail, apps, files, handleOpenOutput, artifactLinks]);
+
+  // A shown artifact opens while the run still works (a deck published slide by slide grows
+  // beside the chat). Once per link; the effect above already reset `interactedThisRunRef`.
+  const openedWhileRunningRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (!artifactLinks) return;
+    const shown = shownArtifactToOpenWhileRunning({
+      isRunning,
+      detailOpen: detail !== null,
+      interactedThisRun: interactedThisRunRef.current,
+      files,
+      opened: openedWhileRunningRef.current,
+    });
+    if (!shown?.url) return;
+    openedWhileRunningRef.current.add(shown.url);
+    handleOpenOutput(shown, files, 'auto');
+  }, [isRunning, detail, files, handleOpenOutput, artifactLinks]);
 
   // Chip tap (W1→W2 handoff): the header asked us to open the primary
   // deliverable. Subscribe to the pending-request VALUE, not the (stable)
@@ -86,9 +100,9 @@ export function usePanelHandoffs({
     // earned by a real finish, possibly in an earlier render than this one —
     // the stale fallback is this path's legitimate purpose, so a user who
     // taps a chip after navigating away still lands on something.
-    const primary = selectPrimaryDeliverable(apps, files);
+    const primary = selectPrimaryDeliverable(apps, files, { artifactLinks });
     if (primary) handleOpenOutput(primary, primary.kind === 'app' ? apps : files, 'chip');
-  }, [pendingPrimaryOpenSessionId, sessionId, apps, files, handleOpenOutput]);
+  }, [pendingPrimaryOpenSessionId, sessionId, apps, files, handleOpenOutput, artifactLinks]);
 
   // A file path clicked in the chat, or in a read/write/edit tool card, lands
   // here. Same one-shot handoff shape as the chip- and quick-view-consume
@@ -126,10 +140,28 @@ export function usePanelHandoffs({
    */
   const focusedToolCallId = useFocusedToolCallId();
   const clearFocusedToolCall = useClearFocusedToolCall();
+  // The detail a `show` call opened, by key and call id. A detail holds its calls as
+  // they were when it opened, so a show opened while running and then failed would
+  // keep showing it; once the call leaves `calls` (a failed show presents nothing),
+  // its detail closes.
+  const openedShowRef = useRef<{ key: string; callId: string } | null>(null);
+  useEffect(() => {
+    const opened = openedShowRef.current;
+    if (!opened || detail?.key !== opened.key) return;
+    if (calls.some((c) => c.call_id === opened.callId)) return;
+    openedShowRef.current = null;
+    closeDetail();
+  }, [calls, detail, closeDetail]);
   useEffect(() => {
     if (!focusedToolCallId) return;
+    const focused = calls.find((c) => c.call_id === focusedToolCallId);
+    const focusedName = normalizeActivityToolName(focused?.name);
+    const rememberShow = (key: string) => {
+      openedShowRef.current = focusedName === 'show' || focusedName === 'show_user' ? { key, callId: focusedToolCallId } : null;
+    };
     const step = stepForCallId(steps, focusedToolCallId);
     if (step) {
+      rememberShow(`step:${step.id}:${focusedToolCallId}`);
       openDetail({
         // The call id is part of the key on purpose: a step is a GROUP, and
         // two clicks on different commands inside it produce the same
@@ -147,9 +179,55 @@ export function usePanelHandoffs({
           />
         ),
       });
+      clearFocusedToolCall();
+      return;
     }
+    // The chat renders a tool row the steps do not hold: a call whose step
+    // `groupSteps` drops (context-engine bookkeeping a GenericTool row still
+    // draws) — and, for one render, every call a still-streaming thread has
+    // not derived yet. The panel is already open (`focusToolCall` flipped it
+    // before this effect ran), so open the call ITSELF instead of leaving a
+    // blank panel. The focus stays armed until a detail exists, so a lagging
+    // derivation lands on it rather than eating the click.
+    const call = focused;
+    if (!call) return;
+    rememberShow(`tool:${focusedToolCallId}`);
+    openDetail({
+      key: `tool:${focusedToolCallId}`,
+      title: narrationToolName(call.name),
+      padded: false,
+      body: <ToolParts calls={[call]} sessionId={sessionId} />,
+    });
     clearFocusedToolCall();
-  }, [focusedToolCallId, steps, clearFocusedToolCall, sessionId, openDetail]);
+  }, [focusedToolCallId, steps, calls, clearFocusedToolCall, sessionId, openDetail]);
+
+  // An agent clicked in the CHAT (its row, its finish notice, a workflow agent,
+  // the agents line) opens that agent's session here, beside the chat: its face,
+  // name and state, its conversation, a box to message it. One request, consumed
+  // once, the same shape as the tool focus above.
+  const focusedAgent = useFocusedAgent();
+  useEffect(() => {
+    if (!focusedAgent) return;
+    useKortixComputerStore.getState().clearFocusedAgent();
+    openDetail({
+      key: `agent:${focusedAgent.sessionId}`,
+      title: focusedAgent.title,
+      hideHeader: true,
+      padded: false,
+      body: (
+        <SubagentPanel
+          sessionId={focusedAgent.sessionId}
+          title={focusedAgent.title || undefined}
+          handle={focusedAgent.handle || undefined}
+          task={focusedAgent.task}
+          failure={focusedAgent.failure}
+          projectId={projectId ?? undefined}
+          onClose={closeDetail}
+          leading={<DetailSidebarToggle />}
+        />
+      ),
+    });
+  }, [focusedAgent, openDetail, closeDetail, projectId]);
 
   // Command palette / header "Open Terminal"/"Open Audit"/"Open Browser"/
   // "Open Files" (W1→W2-shaped handoff): subscribe to the pending request
@@ -167,6 +245,17 @@ export function usePanelHandoffs({
       openAudit();
     } else if (view === 'reminders' && projectId && projectSessionId) {
       openReminders();
+    } else if (view === 'desktop') {
+      openDesktop();
+    } else if (view === 'cloud-browser' && projectId && projectSessionId) {
+      // The session's cloud browser (flag `platinum_browser`): Platinum's live view, with take control.
+      openDetail({
+        key: 'cloud-browser',
+        title: cloudBrowserTitle,
+        hideHeader: true,
+        padded: false,
+        body: <SessionCloudBrowser projectId={projectId} projectSessionId={projectSessionId} onClose={closeDetail} />,
+      });
     } else if (view === 'browser') {
       openBrowser(target);
     } else if (view === 'files') {
@@ -180,9 +269,13 @@ export function usePanelHandoffs({
     openTerminal,
     openAudit,
     openReminders,
+    openDesktop,
     openBrowser,
     openFiles,
+    openDetail,
+    closeDetail,
+    cloudBrowserTitle,
   ]);
 
-  return { outputsDefaultOpen, pendingQuickView };
+  return { pendingQuickView };
 }

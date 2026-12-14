@@ -12,7 +12,7 @@
  *   - Stop answers 409 for any row that is not `active`.
  *
  * The box then runs with no Kortix deadline until the provider's own idle timer
- * stops it (up to 12 hours on Daytona and Platinum).
+ * stops it (up to 12 hours on Platinum).
  *
  * This lane picks up a `provisioning` row once its restart or recovery lease has
  * expired, or once it has not changed for `STUCK_WITHOUT_LEASE_MS` when it holds
@@ -25,16 +25,25 @@ import { and, eq, isNotNull, lte, sql } from 'drizzle-orm';
 import { type SandboxProviderName, config } from '../../config';
 import { getProvider } from '../../platform/providers';
 import { db } from '../../shared/db';
-import { finalizeRecoveredRuntimeIfRunning, preserveEstablishedRuntime } from '../runtime-identity';
+import {
+  RUNTIME_RECOVERY_ATTEMPTS_KEY,
+  finalizeRecoveredRuntimeIfRunning,
+  preserveEstablishedRuntime,
+} from '../runtime-identity';
 import { runtimeWakeInProgress } from '../session-lifecycle/runtime-wake-fence';
-import { stripMetadataKeys } from '../session-lifecycle/sandbox-metadata-sql';
+
 import {
   DELETED_SESSION_CLEARED_KEYS,
   PROVIDER_REMOVAL_PENDING_KEY,
   attemptArchivedBoxRemoval,
 } from './archived-box-removal';
 import { applyStoppedState } from './sandbox-state-sync';
-import { transitionSandbox, transitionSession } from '../session-lifecycle/status-transitions';
+import { recoverRemovedParkedRuntime } from './parked-runtime-verification';
+import {
+  transitionSandbox,
+  transitionSession,
+  patchedSandboxMetadata,
+} from '../session-lifecycle/status-transitions';
 
 /** A row with no lease that has not changed for this long has no live owner. */
 export const STUCK_WITHOUT_LEASE_MS = 30 * 60_000;
@@ -137,7 +146,7 @@ export async function convergeStuckProvisioningRuntimes(now = new Date()): Promi
   for (const { row, sessionMetadata } of rows) {
     const externalId = row.externalId;
     if (!externalId) continue;
-    if (!(config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(row.provider)) continue;
+    if (!config.runsProvider(row.provider)) continue;
     const metadata = (row.metadata ?? {}) as Record<string, unknown>;
     const ownerLapsed = provisioningOwnerLapsed(metadata, row.updatedAt, now);
     if (!ownerLapsed) continue;
@@ -174,7 +183,11 @@ export async function convergeStuckProvisioningRuntimes(now = new Date()): Promi
       }
 
       if (action === 'preserve-lost') {
-        await preserveEstablishedRuntime(row, 'provisioning_runtime_removed', 'provider_removed', now);
+        // Platinum's removed status also covers recoverable failed starts and
+        // backed-up identities. Use the shared recovery fence before declaring loss.
+        const { outcome, row: lossRow } = await recoverRemovedParkedRuntime(row, externalId, now);
+        if (outcome !== 'preserve-lost') continue;
+        await preserveEstablishedRuntime(lossRow, 'provisioning_runtime_removed', 'provider_removed', now);
         out.lost += 1;
         continue;
       }
@@ -190,7 +203,8 @@ export async function convergeStuckProvisioningRuntimes(now = new Date()): Promi
         }
         const activated = await transitionSandbox('activateProvisioning', row.sandboxId, {
           at: now,
-          metadata: { strip: LEASE_KEYS, merge: patch },
+          // The box runs: a failed-recovery count no longer applies.
+          metadata: { strip: [...LEASE_KEYS, RUNTIME_RECOVERY_ATTEMPTS_KEY], merge: patch },
           guard: sameLease(metadata),
         });
         if (!activated) continue;
@@ -204,7 +218,7 @@ export async function convergeStuckProvisioningRuntimes(now = new Date()): Promi
       const [claimed] = await db
         .update(sessionSandboxes)
         .set({
-          metadata: sql`(${stripMetadataKeys(LEASE_KEYS)}) || ${JSON.stringify({ provisioningConvergedAt: now.toISOString() })}::jsonb`,
+          metadata: patchedSandboxMetadata({ strip: LEASE_KEYS, merge: { provisioningConvergedAt: now.toISOString() } }),
           updatedAt: now,
         })
         .where(

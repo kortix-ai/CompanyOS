@@ -1,12 +1,13 @@
 // Agent-minted SETUP LINKS — short-lived links the in-sandbox agent mints so
-// a human can (a) enter a project secret VALUE, or (b) 1-click connect a
-// Pipedream app, without the agent ever seeing the value/credential itself.
+// a human can (a) enter a project secret VALUE, or (b) sign in to a
+// connector's app, without the agent ever seeing the value/credential itself.
 // See apps/api/src/projects/routes/setup-links.ts for the server-side handlers.
 
 import { backendApi } from '../../http/api-client';
 import type { ConnectorConnectOwner } from './connectors';
 import { unwrap } from './shared';
 
+/** @deprecated Use `RequestWorkspaceSecretInput`. Kept permanently. */
 export interface RequestProjectSecretInput {
   /** One or more env var names to request (A-Z, 0-9, _; max 64 chars each). */
   names: string[];
@@ -19,6 +20,9 @@ export interface RequestProjectSecretInput {
   expiresInMinutes?: number;
 }
 
+/** The workspace name of {@link RequestProjectSecretInput}: the same type. */
+export type RequestWorkspaceSecretInput = RequestProjectSecretInput;
+
 export interface SecretRequestLink {
   kind: 'secret';
   url: string;
@@ -28,12 +32,12 @@ export interface SecretRequestLink {
 }
 
 /** Mint a link a human opens to enter one or more secret values. */
-export async function requestProjectSecret(
+export async function requestWorkspaceSecret(
   projectId: string,
   input: RequestProjectSecretInput,
 ): Promise<SecretRequestLink> {
   return unwrap(
-    await backendApi.post<SecretRequestLink>(`/projects/${projectId}/secret-requests`, {
+    await backendApi.post<SecretRequestLink>(`/workspaces/${projectId}/secret-requests`, {
       names: input.names,
       labels: input.labels,
       descriptions: input.descriptions,
@@ -44,8 +48,12 @@ export async function requestProjectSecret(
   );
 }
 
+/** @deprecated Use `requestWorkspaceSecret`. Kept permanently. */
+export const requestProjectSecret = requestWorkspaceSecret;
+
+/** @deprecated Use `RequestWorkspaceConnectorInput`. Kept permanently. */
 export interface RequestProjectConnectorInput {
-  /** The Pipedream connector slug (already declared in kortix.yaml). */
+  /** The connector slug (already declared in kortix.yaml). */
   slug: string;
   /**
    * Who the account this link creates belongs to. Defaults to `me` — the human
@@ -62,6 +70,9 @@ export interface RequestProjectConnectorInput {
   expiresInMinutes?: number;
 }
 
+/** The workspace name of {@link RequestProjectConnectorInput}: the same type. */
+export type RequestWorkspaceConnectorInput = RequestProjectConnectorInput;
+
 export interface ConnectorRequestLink {
   kind: 'connector';
   url: string;
@@ -72,13 +83,13 @@ export interface ConnectorRequestLink {
   expires_at: string;
 }
 
-/** Mint a link a human opens to 1-click connect a Pipedream app (Quick Connect). */
-export async function requestProjectConnector(
+/** Mint a link a human opens to sign in to a connector's app (Quick Connect). */
+export async function requestWorkspaceConnector(
   projectId: string,
   input: RequestProjectConnectorInput,
 ): Promise<ConnectorRequestLink> {
   return unwrap(
-    await backendApi.post<ConnectorRequestLink>(`/projects/${projectId}/connect-requests`, {
+    await backendApi.post<ConnectorRequestLink>(`/workspaces/${projectId}/connect-requests`, {
       slug: input.slug,
       // Omitted rather than null when unset, so the API keeps applying its own
       // default and an older client's body is unchanged.
@@ -89,6 +100,9 @@ export async function requestProjectConnector(
     'Failed to mint connect link',
   );
 }
+
+/** @deprecated Use `requestWorkspaceConnector`. Kept permanently. */
+export const requestProjectConnector = requestWorkspaceConnector;
 
 /** What a human is being asked to approve, behind an approval link. */
 export interface ApprovalLinkDetails {
@@ -109,6 +123,8 @@ export interface ApprovalLinkDetails {
   status: string;
   /** False once resolved (or expired) — render the outcome, not buttons. */
   pending: boolean;
+  /** State of the associated run; null when there is none. */
+  run_state?: string | null;
   /**
    * REDACTED arguments the call would run with — the answer to "where is this
    * actually going?". Credential-shaped fields are replaced server-side and

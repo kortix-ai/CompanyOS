@@ -1,9 +1,10 @@
 import { parseManifestText } from '@kortix/manifest-schema';
+import { KORTIX_CONNECTOR_SLUG, KORTIX_TOOLBOX_CONNECTOR_SLUG } from '@kortix/shared/built-in-connectors';
 import type { AgentGrantSet } from '@kortix/sdk';
 
 /**
  * Which agents can use which connector, and with which rule set, read from
- * the root kortix.yaml (v2/v3): `agents.<a>.connectors` is the grant and
+ * the root kortix.yaml: `agents.<a>.connectors` is the grant and
  * `agents.<a>.policy_sets.<slug>` the set. The connector page's Agents tab and
  * the Rules matrix both read this, and both write through `setAgentScope`.
  *
@@ -14,32 +15,40 @@ export interface AgentConnectorAccess {
   granted: boolean;
   /** The set the agent names on this connector, or null for the base rules. */
   policySet: string | null;
+  /** Kortix only: its `kortix_permissions`, the Kortix switch on the agent's page. */
+  kortix?: KortixApiState;
+  /** Kortix Toolbox: every agent holds it. */
+  builtIn?: true;
 }
+
+/** `"*"` on, `none` or absent off, a list limited. */
+export type KortixApiState = 'on' | 'off' | 'limited';
 
 export interface AgentGrants {
-  /** `all`, or the granted slugs. An absent grant is none (v2 denies by default). */
+  /** `all`, or the granted slugs. An absent grant is none (deny by default). */
   connectors: 'all' | string[];
   policySets: Record<string, string>;
+  kortix: KortixApiState;
 }
 
-/** Every declared agent's connector grant and sets, by agent name. Null when the manifest is not v2/v3 YAML. */
-export function manifestAgentGrants(manifestRaw: string | null | undefined): Record<string, AgentGrants> | null {
-  if (!manifestRaw) return null;
+/** Every declared agent's connector grant and sets, by agent name. Empty when there is no manifest or it does not parse. */
+export function manifestAgentGrants(manifestRaw: string | null | undefined): Record<string, AgentGrants> {
+  if (!manifestRaw) return {};
   let manifest: Record<string, unknown>;
   try {
-    manifest = parseManifestText(manifestRaw, 'yaml');
+    manifest = parseManifestText(manifestRaw);
   } catch {
-    return null;
+    return {};
   }
-  const version = Number(manifest.kortix_version);
   const agents = manifest.agents;
-  if (!(version >= 2)) return null;
   if (!agents || typeof agents !== 'object' || Array.isArray(agents)) return {};
   const out: Record<string, AgentGrants> = Object.create(null);
   for (const [name, block] of Object.entries(agents as Record<string, unknown>)) {
     const entry = (block && typeof block === 'object' ? block : {}) as {
       connectors?: unknown;
       policy_sets?: unknown;
+      kortix_permissions?: unknown;
+      kortix_cli?: unknown;
     };
     const connectors =
       entry.connectors === 'all'
@@ -55,12 +64,23 @@ export function manifestAgentGrants(manifestRaw: string | null | undefined): Rec
             ),
           )
         : {};
-    out[name] = { connectors, policySets: sets };
+    out[name] = { connectors, policySets: sets, kortix: kortixApiState(entry.kortix_permissions ?? entry.kortix_cli) };
   }
   return out;
 }
 
+function kortixApiState(value: unknown): KortixApiState {
+  if (value === '*' || value === 'all') return 'on';
+  if (Array.isArray(value) && value.length > 0) return value.includes('*') ? 'on' : 'limited';
+  return 'off';
+}
+
 export function agentConnectorAccess(grants: AgentGrants | undefined, slug: string): AgentConnectorAccess {
+  if (slug === KORTIX_TOOLBOX_CONNECTOR_SLUG) return { granted: true, policySet: grants?.policySets[slug] ?? null, builtIn: true };
+  if (slug === KORTIX_CONNECTOR_SLUG) {
+    const kortix = grants?.kortix ?? 'off';
+    return { granted: kortix !== 'off', policySet: grants?.policySets[slug] ?? null, kortix };
+  }
   if (!grants) return { granted: false, policySet: null };
   return {
     granted: grants.connectors === 'all' || grants.connectors.includes(slug),
@@ -92,11 +112,11 @@ export interface RuleSetUsage {
 
 /** Each connector's rule sets (`connectors[].policy_sets`) with their agent count, by slug. */
 export function connectorRuleSetUsage(manifestRaw: string | null | undefined): Record<string, RuleSetUsage[]> {
+  if (!manifestRaw) return {};
   const grants = manifestAgentGrants(manifestRaw);
-  if (!grants || !manifestRaw) return {};
   let manifest: Record<string, unknown>;
   try {
-    manifest = parseManifestText(manifestRaw, 'yaml');
+    manifest = parseManifestText(manifestRaw);
   } catch {
     return {};
   }

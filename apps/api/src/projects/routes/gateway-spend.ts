@@ -1,8 +1,12 @@
+import { llmValueFields, llmValueBasis } from '../../shared/llm-value';
 import { and, eq, sql } from 'drizzle-orm';
 import { createRoute, z } from '@hono/zod-openapi';
 import { gatewayBudgets, gatewayRequestLogs } from '@kortix/db';
 import { db } from '../../shared/db';
 import { budgetSpends, monthToDateGatewaySpend } from '../../llm-gateway/budgets';
+import { groupRows, groupsForMemberRows } from '../../iam/group-read';
+import { actorOf, type Actor } from '../../iam/actor';
+import { visibleDirectory } from '../../iam/directory-visibility';
 import { auth, errors, json } from '../../openapi';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import {
@@ -12,7 +16,13 @@ import {
   projectCapabilityAllowed,
 } from '../lib/access';
 import { projectsApp } from '../lib/app';
+import { gatewaySeriesRows } from '../lib/gateway-series';
 import { projectReadView } from '../lib/project-read-view';
+import {
+  InvalidGatewayUsageQueryError,
+  parseGatewayUsageQuery,
+} from '../../shared/gateway-usage-query';
+import { runGatewayUsageQuery } from '../../shared/gateway-usage-run';
 import { listProjectGatewaySessionSpend, listProjectGatewaySourceSpend } from '../../shared/session-costs';
 import { projectSpendByModel } from '../lib/session-model-usage';
 import {
@@ -20,23 +30,36 @@ import {
   providerBilledSpendSql,
   totalSpendSql,
 } from '../../shared/llm-spend';
+import { workspaceIdParam } from '../../shared/route-params';
+
+/**
+ * The account groups a budget manager may see and cap: every group with the
+ * account's `group.read`, else only their own (iam/directory-visibility.ts).
+ */
+async function cappableGroups(actor: Actor, userId: string) {
+  const { groupIds } = await visibleDirectory(actor);
+  return groupIds === null ? groupRows({ accountId: actor.accountId }) : groupsForMemberRows(actor.accountId, userId);
+}
 
 export function registerGatewaySpendRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/gateway/overview',
+      path: '/{workspaceId}/gateway/overview',
+      operationId: 'gateway.overview.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GATEWAY_SPEND_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['gateway'],
       summary: 'Get LLM gateway usage overview',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         query: z.object({ days: z.string().refine((value) => Number.isInteger(Number(value))).optional() }),
       },
       responses: { 200: json(z.any(), 'Gateway usage overview'), ...errors(404) },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertProjectCapability(
@@ -50,6 +73,7 @@ export function registerGatewaySpendRoutes(): void {
       const days = Math.min(Math.max(Number(c.req.query('days')) || 30, 1), 365);
       const [agg] = await db
         .select({
+          ...llmValueFields,
           requests: sql<number>`count(*)::int`,
           errors: sql<number>`count(*) filter (where not ok)::int`,
           totalCost: totalSpendSql,
@@ -68,6 +92,10 @@ export function registerGatewaySpendRoutes(): void {
 
       return c.json({
         window_days: days,
+        valuation: llmValueBasis,
+        estimated_usage_value: agg?.estimated_usage_value ?? null,
+        priced_requests: agg?.priced_requests ?? 0,
+        unpriced_requests: agg?.unpriced_requests ?? 0,
         requests: agg?.requests ?? 0,
         errors: agg?.errors ?? 0,
         total_cost: agg?.totalCost ?? 0,
@@ -82,18 +110,21 @@ export function registerGatewaySpendRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/gateway/series',
+      path: '/{workspaceId}/gateway/series',
+      operationId: 'gateway.series.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GATEWAY_SPEND_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['gateway'],
       summary: 'Get LLM gateway usage time series',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         query: z.object({ days: z.string().refine((value) => Number.isInteger(Number(value))).optional() }),
       },
       responses: { 200: json(z.any(), 'Gateway daily usage series'), ...errors(404) },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertProjectCapability(
@@ -105,33 +136,14 @@ export function registerGatewaySpendRoutes(): void {
       );
 
       const days = Math.min(Math.max(Number(c.req.query('days')) || 30, 1), 365);
-      const rows = await db
-        .select({
-          day: sql<string>`to_char(date_trunc('day', ${gatewayRequestLogs.createdAt}), 'YYYY-MM-DD')`,
-          requests: sql<number>`count(*)::int`,
-          errors: sql<number>`count(*) filter (where not ${gatewayRequestLogs.ok})::int`,
-          cost: totalSpendSql,
-          kortixCost: kortixBilledSpendSql,
-          providerCost: providerBilledSpendSql,
-          inputTokens: sql<string>`coalesce(sum(${gatewayRequestLogs.inputTokens}), 0)`,
-          outputTokens: sql<string>`coalesce(sum(${gatewayRequestLogs.outputTokens}), 0)`,
-          p50: sql<number>`coalesce(percentile_cont(0.5) within group (order by ${gatewayRequestLogs.latencyMs}), 0)::int`,
-          p95: sql<number>`coalesce(percentile_cont(0.95) within group (order by ${gatewayRequestLogs.latencyMs}), 0)::int`,
-          p99: sql<number>`coalesce(percentile_cont(0.99) within group (order by ${gatewayRequestLogs.latencyMs}), 0)::int`,
-        })
-        .from(gatewayRequestLogs)
-        .where(
-          and(
-            eq(gatewayRequestLogs.projectId, projectId),
-            sql`${gatewayRequestLogs.createdAt} >= now() - make_interval(days => ${days})`,
-          ),
-        )
-        .groupBy(sql`date_trunc('day', ${gatewayRequestLogs.createdAt})`)
-        .orderBy(sql`date_trunc('day', ${gatewayRequestLogs.createdAt})`);
+      const rows = await gatewaySeriesRows(projectId, days);
 
       const byDay = new Map(rows.map((r) => [r.day, r]));
       const series: {
         day: string;
+        estimated_usage_value: number | null;
+        priced_requests: number;
+        unpriced_requests: number;
         requests: number;
         errors: number;
         cost: number;
@@ -149,6 +161,9 @@ export function registerGatewaySpendRoutes(): void {
         const r = byDay.get(key);
         series.push({
           day: key,
+          estimated_usage_value: r?.estimated_usage_value ?? null,
+          priced_requests: r?.priced_requests ?? 0,
+          unpriced_requests: r?.unpriced_requests ?? 0,
           requests: r?.requests ?? 0,
           errors: r?.errors ?? 0,
           cost: r?.cost ?? 0,
@@ -168,18 +183,21 @@ export function registerGatewaySpendRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/gateway/sessions',
+      path: '/{workspaceId}/gateway/sessions',
+      operationId: 'gateway.sessions.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GATEWAY_SPEND_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['gateway'],
       summary: 'List LLM gateway usage per session',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         query: z.object({ days: z.string().refine((value) => Number.isInteger(Number(value))).optional() }),
       },
       responses: { 200: json(z.any(), 'Gateway spend by session'), ...errors(404) },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertProjectCapability(
@@ -206,18 +224,21 @@ export function registerGatewaySpendRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/gateway/sources',
+      path: '/{workspaceId}/gateway/sources',
+      operationId: 'gateway.sources.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GATEWAY_SPEND_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['gateway'],
       summary: 'List LLM gateway spend by source (trigger, member, channel, API)',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         query: z.object({ hours: z.string().optional() }),
       },
       responses: { 200: json(z.any(), 'Gateway spend by source'), ...errors(404) },
     }),
     async (c) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertProjectCapability(
@@ -241,18 +262,21 @@ export function registerGatewaySpendRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/gateway/breakdown',
+      path: '/{workspaceId}/gateway/breakdown',
+      operationId: 'gateway.breakdown.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GATEWAY_SPEND_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['gateway'],
       summary: 'Get LLM gateway usage breakdown',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         query: z.object({ days: z.string().refine((value) => Number.isInteger(Number(value))).optional() }),
       },
       responses: { 200: json(z.any(), 'Gateway usage by model'), ...errors(404) },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertProjectCapability(
@@ -271,15 +295,94 @@ export function registerGatewaySpendRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/gateway/budgets',
+      path: '/{workspaceId}/gateway/usage',
+      operationId: 'gateway.usage.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GATEWAY_SPEND_READ,
+      'x-kortix-exposure': 'agent',
+      tags: ['gateway'],
+      summary: 'Cross-session gateway spend + token usage, grouped and paginated',
+      description:
+        'Aggregates EVERY matching gateway ledger row (no row ceiling) over an ' +
+        'absolute (since/until) or rolling (days) window, grouped by any subset ' +
+        'of model/agent/source/session/day. Paid wallet spend, BYOK provider ' +
+        'spend, total, tokens and the list-price usage ESTIMATE are separate ' +
+        'fields. The returned GROUPS are keyset-paginated via next_cursor.',
+      ...auth,
+      request: {
+        params: z.object({ workspaceId: z.string() }),
+        query: z.object({
+          since: z.string().optional(),
+          until: z.string().optional(),
+          days: z.string().optional(),
+          group_by: z.string().optional(),
+          limit: z.string().optional(),
+          cursor: z.string().optional(),
+        }),
+      },
+      responses: {
+        200: json(z.any(), 'Grouped gateway usage page'),
+        400: json(z.object({ error: z.string() }), 'Invalid query'),
+        ...errors(404),
+      },
+    }),
+    async (c) => {
+      const projectId = workspaceIdParam(c);
+      const loaded = await loadProjectForUser(c, projectId, 'read');
+      if (!loaded) return c.json({ error: 'Not found' }, 404);
+      await assertProjectCapability(
+        c,
+        loaded.userId,
+        loaded.row.accountId,
+        projectId,
+        PROJECT_ACTIONS.PROJECT_GATEWAY_SPEND_READ,
+      );
+
+      let query;
+      try {
+        query = parseGatewayUsageQuery({
+          since: c.req.query('since'),
+          until: c.req.query('until'),
+          days: c.req.query('days'),
+          group_by: c.req.query('group_by'),
+          limit: c.req.query('limit'),
+          cursor: c.req.query('cursor'),
+        });
+      } catch (err) {
+        if (err instanceof InvalidGatewayUsageQueryError) {
+          return c.json({ error: err.message }, 400);
+        }
+        throw err;
+      }
+
+      // A session id leaves the aggregate only for sessions this caller may
+      // read (the per-session route's rule); model/agent/source/day stay
+      // project-wide like overview/breakdown/sources.
+      const view = await projectReadView(c, loaded);
+      const result = await runGatewayUsageQuery({
+        accountId: loaded.row.accountId,
+        projectId,
+        query,
+        visibility: { sessionFilter: view.where(gatewayRequestLogs.sessionId) },
+      });
+      return c.json(result, 200);
+    },
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/gateway/budgets',
+      operationId: 'gateway.budgets.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GATEWAY_SPEND_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['gateway'],
       summary: 'List LLM gateway budgets',
       ...auth,
-      request: { params: z.object({ projectId: z.string() }) },
+      request: { params: z.object({ workspaceId: z.string() }) },
       responses: { 200: json(z.any(), 'Gateway budgets + per-member spend'), ...errors(404) },
     }),
     async (c) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertProjectCapability(
@@ -291,10 +394,15 @@ export function registerGatewaySpendRoutes(): void {
       );
 
       const now = new Date();
-      // A non-manager reads the project budget and their own member budget
-      // and spend row, never another member's id, email or spend.
+      // A non-manager reads the project budget, the agent budgets, their own
+      // member budget, the budgets of their own groups and their own spend
+      // row, never another member's id, email or spend, nor another group.
       const { full } = await projectReadView(c, loaded);
-      const budgets = await db
+      const groups = full
+        ? await cappableGroups(await actorOf(c, loaded.row.accountId), loaded.userId)
+        : await groupsForMemberRows(loaded.row.accountId, loaded.userId);
+      const groupNames = new Map(groups.map((g) => [g.groupId, g.name]));
+      const rows = await db
         .select()
         .from(gatewayBudgets)
         .where(
@@ -305,6 +413,7 @@ export function registerGatewaySpendRoutes(): void {
               : sql`(${gatewayBudgets.subjectUserId} is null or ${gatewayBudgets.subjectUserId} = ${loaded.userId})`,
           ),
         );
+      const budgets = rows.filter((b) => b.scope !== 'group' || (!!b.subjectGroupId && groupNames.has(b.subjectGroupId)));
 
       const { project: projectSpend, members: memberRows } = await monthToDateGatewaySpend(
         projectId,
@@ -332,6 +441,9 @@ export function registerGatewaySpendRoutes(): void {
           scope: b.scope,
           subject_user_id: b.subjectUserId,
           subject_email: b.subjectUserId ? (emails.get(b.subjectUserId) ?? null) : null,
+          subject_agent_name: b.subjectAgentName,
+          subject_group_id: b.subjectGroupId,
+          subject_group_name: b.subjectGroupId ? (groupNames.get(b.subjectGroupId) ?? null) : null,
           limit_usd: Number(b.limitUsd),
           period: b.period,
           action: b.action,
@@ -346,6 +458,8 @@ export function registerGatewaySpendRoutes(): void {
           cost: r.cost,
           tokens: r.tokens,
         })),
+        // The account's groups a manager can cap; empty for anyone else.
+        groups: full ? groups.map((g) => ({ group_id: g.groupId, name: g.name })) : [],
       });
     },
   );
@@ -353,18 +467,25 @@ export function registerGatewaySpendRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'put',
-      path: '/{projectId}/gateway/budgets',
+      path: '/{workspaceId}/gateway/budgets',
+      operationId: 'gateway.budgets.set',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GATEWAY_BUDGET_SET,
+      'x-kortix-exposure': 'agent',
       tags: ['gateway'],
       summary: 'Set an LLM gateway budget',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         body: {
           content: {
             'application/json': {
               schema: z.object({
-                scope: z.enum(['project', 'member']),
+                scope: z.enum(['project', 'member', 'agent', 'group']),
                 subject_user_id: z.string().nullable().optional(),
+                /** scope 'agent': the agent whose sessions the budget caps. */
+                subject_agent_name: z.string().trim().min(1).max(128).nullable().optional(),
+                /** scope 'group': an account group of this project's account. */
+                subject_group_id: z.string().uuid().nullable().optional(),
                 limit_usd: z.number().positive(),
                 period: z.enum(['day', 'week', 'month']).optional(),
                 action: z.enum(['block', 'warn']).optional(),
@@ -375,8 +496,8 @@ export function registerGatewaySpendRoutes(): void {
       },
       responses: { 200: json(z.any(), 'Budget upserted'), ...errors(400, 403, 404) },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       if (!(await projectCapabilityAllowed(
@@ -389,14 +510,24 @@ export function registerGatewaySpendRoutes(): void {
         return c.json({ error: 'You do not have permission to set budgets' }, 403);
       }
 
-      const body = await c.req.json();
-      const scope = body.scope as 'project' | 'member';
+      const body = c.req.valid('json');
+      const scope = body.scope;
       const subjectUserId = scope === 'member' ? (body.subject_user_id ?? null) : null;
+      const subjectAgentName = scope === 'agent' ? (body.subject_agent_name ?? null) : null;
+      const subjectGroupId = scope === 'group' ? (body.subject_group_id ?? null) : null;
       if (scope === 'member' && !subjectUserId) {
         return c.json({ error: 'subject_user_id is required for a member budget' }, 400);
       }
-      const period = (body.period ?? 'month') as 'day' | 'week' | 'month';
-      const action = (body.action ?? 'block') as 'block' | 'warn';
+      if (scope === 'agent' && !subjectAgentName) {
+        return c.json({ error: 'subject_agent_name is required for an agent budget' }, 400);
+      }
+      if (scope === 'group') {
+        if (!subjectGroupId) return c.json({ error: 'subject_group_id is required for a group budget' }, 400);
+        const groups = await cappableGroups(await actorOf(c, loaded.row.accountId), loaded.userId);
+        if (!groups.some((g) => g.groupId === subjectGroupId)) return c.json({ error: "subject_group_id is not a group of this project's account" }, 400);
+      }
+      const period = body.period ?? 'month';
+      const action = body.action ?? 'block';
       const limit = String(body.limit_usd);
 
       const existing = await db
@@ -409,6 +540,8 @@ export function registerGatewaySpendRoutes(): void {
             subjectUserId
               ? eq(gatewayBudgets.subjectUserId, subjectUserId)
               : sql`${gatewayBudgets.subjectUserId} is null`,
+            subjectAgentName ? eq(gatewayBudgets.subjectAgentName, subjectAgentName) : undefined,
+            subjectGroupId ? eq(gatewayBudgets.subjectGroupId, subjectGroupId) : undefined,
           ),
         )
         .limit(1);
@@ -423,6 +556,8 @@ export function registerGatewaySpendRoutes(): void {
           projectId,
           scope,
           subjectUserId,
+          subjectAgentName,
+          subjectGroupId,
           limitUsd: limit,
           period,
           action,
@@ -436,17 +571,20 @@ export function registerGatewaySpendRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'delete',
-      path: '/{projectId}/gateway/budgets/{budgetId}',
+      path: '/{workspaceId}/gateway/budgets/{budgetId}',
+      operationId: 'gateway.budgets.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GATEWAY_BUDGET_SET,
+      'x-kortix-exposure': 'agent',
       tags: ['gateway'],
       summary: 'Delete an LLM gateway budget',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string(), budgetId: z.string().uuid() }),
+        params: z.object({ workspaceId: z.string(), budgetId: z.string().uuid() }),
       },
       responses: { 200: json(z.any(), 'Budget removed'), ...errors(403, 404) },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const budgetId = c.req.param('budgetId');
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);

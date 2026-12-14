@@ -14,27 +14,48 @@
  *  1. A single-character binding (`?`) must stand down while a text input has
  *     focus, or it is a character the user cannot type.
  *  2. While the terminal panel has focus the app keeps exactly
- *     `TERMINAL_RESERVED_CHORDS` — Tab, Shift+Tab, Alt+T, Alt+P, Alt+L, Ctrl+Q — and nothing
- *     else. `Ctrl+C` is the shell's; a shell without `Ctrl+C` is not a shell.
+ *     `TERMINAL_RESERVED_CHORDS` — Alt+J, Alt+K, Alt+T, Alt+P, Alt+L, Ctrl+Q — and
+ *     nothing else. `Ctrl+C`, `Tab` and `Shift+Tab` are the shell's; a shell
+ *     without `Ctrl+C` or completion is not a shell. `Alt+J` is the way out.
  *  3. An open overlay owns the keyboard, except for quit: `?` must not be a
- *     room with no door. A suspended renderer (attach mode) owns it outright,
- *     because nothing of ours is on screen and `Ctrl+C` twice is how opencode
- *     itself is left.
+ *     room with no door.
  */
 
 import type { KeyEvent } from '@opentui/core';
 
-import { isReservedWhileTerminalFocused } from './features/terminal/keys.ts';
+import {
+  isReservedWhileTerminalFocused,
+  matchesTerminalBinding,
+} from './features/terminal/keys.ts';
 import { matchesBinding } from './keymap.ts';
 
 /** The screens the app routes between. Overlays are separate state. */
-export type Route = 'session' | 'files' | 'review' | 'apps' | 'customize' | 'account';
+export type Route =
+  | 'session'
+  | 'files'
+  | 'review'
+  | 'apps'
+  | 'customize'
+  | 'providers'
+  | 'connectors'
+  | 'connect'
+  | 'account'
+  | 'drive'
+  | 'repo'
+  | 'artifacts'
+  | 'inbox'
+  | 'approvals'
+  | 'goals'
+  | 'memory'
+  | 'spaces'
+  | 'loops'
+  | 'audit';
 
 /** The regions Tab cycles through. */
 export type Focus = 'sidebar' | 'transcript' | 'composer' | 'terminal' | 'screen';
 
 /** The one overlay slot's contents. */
-export type Overlay = 'help' | 'switcher' | 'ports' | 'links' | null;
+export type Overlay = 'help' | 'ports' | 'links' | null;
 
 /** Route chords, in the order the handler tests them. */
 export const SCREEN_BINDINGS: readonly (readonly [string, Route])[] = [
@@ -47,19 +68,27 @@ export const SCREEN_BINDINGS: readonly (readonly [string, Route])[] = [
 
 export type AppKeyAction =
   | { kind: 'quit' }
+  /** Ctrl+Z: suspend to the shell (`fg` resumes). */
+  | { kind: 'suspend' }
   /** First Ctrl+C: ask before leaving. */
   | { kind: 'arm-quit' }
   | { kind: 'focus'; step: 1 | -1 }
   | { kind: 'toggle-terminal' }
+  /** Alt+K: the session terminal on the person's own terminal, full screen. */
+  | { kind: 'full-terminal' }
   | { kind: 'toggle-sidebar' }
+  | { kind: 'toggle-info' }
+  /** Alt+[ / Alt+]: the previous or next session tab. */
+  | { kind: 'tab'; step: 1 | -1 }
   | { kind: 'overlay'; overlay: Exclude<Overlay, null> }
   | { kind: 'new-session' }
-  | { kind: 'attach' }
+  /** Ctrl+P: the `/sessions` list above the input. */
+  | { kind: 'sessions' }
   | { kind: 'switch-host' }
   | { kind: 'route'; route: Route }
   /** Leave the current screen for the session. */
   | { kind: 'back' }
-  /** Esc in the transcript hands the keyboard back to the composer. */
+  /** Esc in the transcript, or Alt+J in the terminal, hands the keyboard back to the composer. */
   | { kind: 'focus-composer' };
 
 export interface AppKeyState {
@@ -68,8 +97,19 @@ export interface AppKeyState {
   overlay: Overlay;
   /** A Ctrl+C is already pending. */
   quitArmed: boolean;
-  /** The renderer is suspended for attach mode. */
-  attaching: boolean;
+  /**
+   * The composer's slash menu is open. Its ↑/↓, Ctrl+P/N and Tab drive the
+   * menu, so the app must not take Tab (focus), Ctrl+P (sessions) or Ctrl+N
+   * (new session) from it.
+   */
+  menuOpen?: boolean;
+  /**
+   * The open screen holds Esc: it has a pane to go back from, or an input,
+   * a filter or a confirm open. OpenTUI calls key handlers in the order they
+   * registered and the app's registered first, so a screen cannot stop this
+   * handler by `preventDefault`; it reports instead (`onHoldsBack`).
+   */
+  screenHoldsBack?: boolean;
 }
 
 /** True when the app must not steal this key from the region that has focus. */
@@ -86,10 +126,8 @@ export function globalKeyBlocked(focus: Focus): boolean {
  * exception the caller applies: quitting does not need it.
  */
 export function globalKeyAction(key: KeyEvent, state: AppKeyState): AppKeyAction | null {
-  // Attach mode is opaque: opencode has the terminal, and `Ctrl+C` twice is
-  // how the user leaves IT. An overlay is not — it is ours, it is on screen,
-  // and a user who opens `?` and reaches for `Ctrl+C` must not be trapped.
-  if (state.attaching) return null;
+  // An overlay is ours and on screen: a user who opens `?` and reaches for
+  // `Ctrl+C` must not be trapped.
   if (state.overlay) {
     if (!matchesBinding(key, 'quit')) return null;
     return key.name === 'q' || state.quitArmed ? { kind: 'quit' } : { kind: 'arm-quit' };
@@ -97,6 +135,16 @@ export function globalKeyAction(key: KeyEvent, state: AppKeyState): AppKeyAction
 
   const terminalFocused = state.focus === 'terminal';
   if (terminalFocused && !isReservedWhileTerminalFocused(key)) return null;
+  // Tab is the shell's inside the panel, so the panel has a chord of its own
+  // to give the keyboard back. The panel stays open and its shell keeps running.
+  if (terminalFocused && matchesTerminalBinding(key, 'terminal.leave')) {
+    return { kind: 'focus-composer' };
+  }
+
+  if (matchesBinding(key, 'suspend')) {
+    // Inside the terminal panel the shell gets it (returned above, unreserved).
+    return process.platform === 'win32' ? null : { kind: 'suspend' };
+  }
 
   if (matchesBinding(key, 'quit')) {
     // Ctrl+Q leaves at once. Ctrl+C asks first — and inside the terminal it is
@@ -106,9 +154,21 @@ export function globalKeyAction(key: KeyEvent, state: AppKeyState): AppKeyAction
     return { kind: 'arm-quit' };
   }
 
+  const menuOwnsKey = state.focus === 'composer' && Boolean(state.menuOpen);
+  if (
+    menuOwnsKey &&
+    (matchesBinding(key, 'focus.next') ||
+      matchesBinding(key, 'focus.prev') ||
+      matchesBinding(key, 'switcher') ||
+      matchesBinding(key, 'session.new'))
+  ) {
+    return null;
+  }
+
   if (matchesBinding(key, 'focus.next')) return { kind: 'focus', step: 1 };
   if (matchesBinding(key, 'focus.prev')) return { kind: 'focus', step: -1 };
   if (matchesBinding(key, 'panel.terminal')) return { kind: 'toggle-terminal' };
+  if (matchesBinding(key, 'panel.terminalFull')) return { kind: 'full-terminal' };
   // Ports (Alt+P) is reserved while the terminal is focused too — see
   // `TERMINAL_RESERVED_CHORDS` — so it is tested here, before the terminal
   // keeps the rest.
@@ -118,13 +178,15 @@ export function globalKeyAction(key: KeyEvent, state: AppKeyState): AppKeyAction
   if (terminalFocused) return null;
 
   if (matchesBinding(key, 'panel.sidebar')) return { kind: 'toggle-sidebar' };
+  if (matchesBinding(key, 'panel.info')) return { kind: 'toggle-info' };
+  if (matchesBinding(key, 'tabs.prev')) return { kind: 'tab', step: -1 };
+  if (matchesBinding(key, 'tabs.next')) return { kind: 'tab', step: 1 };
 
   if (matchesBinding(key, 'help')) {
     return globalKeyBlocked(state.focus) ? null : { kind: 'overlay', overlay: 'help' };
   }
-  if (matchesBinding(key, 'switcher')) return { kind: 'overlay', overlay: 'switcher' };
+  if (matchesBinding(key, 'switcher')) return { kind: 'sessions' };
   if (matchesBinding(key, 'session.new')) return { kind: 'new-session' };
-  if (matchesBinding(key, 'attach')) return { kind: 'attach' };
   if (matchesBinding(key, 'hosts')) return { kind: 'switch-host' };
 
   for (const [id, route] of SCREEN_BINDINGS) {
@@ -132,7 +194,7 @@ export function globalKeyAction(key: KeyEvent, state: AppKeyState): AppKeyAction
   }
 
   if (matchesBinding(key, 'back')) {
-    if (state.route !== 'session') return { kind: 'back' };
+    if (state.route !== 'session') return state.screenHoldsBack ? null : { kind: 'back' };
     if (globalKeyBlocked(state.focus)) return null;
     if (state.focus === 'transcript') return { kind: 'focus-composer' };
   }

@@ -1,7 +1,7 @@
 /**
  * /v1/skills — the kortix-managed system skills, served over HTTP.
  *
- * The point: an OpenCode agent holding only the `kortix` binary and a token can
+ * The point: an agent holding only the `kortix` binary and a token can
  * discover and read everything it needs to drive Kortix. No repo checkout, no
  * baked sandbox image. `kortix skills` /
  * `kortix skills get <name>` are thin wrappers over these two routes.
@@ -34,7 +34,26 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { auth, errors, json, makeOpenApiApp } from '../openapi';
 import type { AppEnv } from '../types';
+import { config } from '../config';
+import { featureFlagDef, isFeatureFlagKey } from '../feature-flags/registry';
 import { getManagedSkill, getManagedSkillFile, listManagedSkills } from './catalog';
+
+/**
+ * A skill behind a flag this platform does not offer (`available` is false) does not
+ * exist here: no project can turn it on, so no box has it. It is not listed and not
+ * served, to the CLI, MCP and the API. `chrome` graduated on 2026-11-24 and is no flag,
+ * but the kortix-chrome skill keeps `kortix-feature-flag: chrome`: it exists only where
+ * the API serves Kortix in Chrome (not on a self-hosted server).
+ */
+function offered(featureFlag: string | null | undefined): boolean {
+  if (featureFlag === 'chrome') return config.KORTIX_CHROME_ENABLED;
+  return !featureFlag || !isFeatureFlagKey(featureFlag) || featureFlagDef(featureFlag).available();
+}
+
+function offeredSkill(name: string) {
+  const skill = getManagedSkill(name);
+  return skill && offered(skill.featureFlag) ? skill : null;
+}
 
 export const skillsApp = makeOpenApiApp<AppEnv>();
 
@@ -72,6 +91,9 @@ skillsApp.openapi(
   createRoute({
     method: 'get',
     path: '/',
+    operationId: 'skills.managed.list',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'agent',
     tags: ['skills'],
     summary: 'List the Kortix system skills',
     description:
@@ -87,7 +109,7 @@ skillsApp.openapi(
     },
   }),
   (c) => {
-    const skills = listManagedSkills();
+    const skills = listManagedSkills().filter((skill) => offered(skill.featureFlag));
     return c.json({ skills, count: skills.length });
   },
 );
@@ -96,6 +118,9 @@ skillsApp.openapi(
   createRoute({
     method: 'get',
     path: '/{name}/file',
+    operationId: 'skills.managed.files.get',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'agent',
     tags: ['skills'],
     summary: 'Read a file of a Kortix system skill (?path=)',
     ...auth,
@@ -115,7 +140,7 @@ skillsApp.openapi(
     const name = c.req.param('name');
     const path = c.req.query('path');
     if (!path) return c.json({ error: true, message: 'path is required', status: 400 }, 400);
-    const file = getManagedSkillFile(name, path);
+    const file = offeredSkill(name) ? getManagedSkillFile(name, path) : null;
     if (!file) {
       return c.json(
         { error: true, message: `No file "${path}" in Kortix skill "${name}"`, status: 404 },
@@ -130,6 +155,9 @@ skillsApp.openapi(
   createRoute({
     method: 'get',
     path: '/{name}',
+    operationId: 'skills.managed.get',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'agent',
     tags: ['skills'],
     summary: 'Read a Kortix system skill (full SKILL.md)',
     description:
@@ -147,7 +175,7 @@ skillsApp.openapi(
   }),
   (c) => {
     const name = c.req.param('name');
-    const skill = getManagedSkill(name);
+    const skill = offeredSkill(name);
     if (!skill) {
       return c.json(
         { error: true, message: `No Kortix system skill named "${name}"`, status: 404 },

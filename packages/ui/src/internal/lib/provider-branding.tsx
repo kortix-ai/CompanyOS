@@ -5,9 +5,9 @@ import {
   CATALOG_PROVIDER_ENV,
   MODEL_SELECTOR_PROVIDER_IDS as SHARED_MODEL_SELECTOR_PROVIDER_IDS,
   PROVIDER_LABELS as SHARED_PROVIDER_LABELS,
-} from '@kortix/llm-catalog';
+} from '@kortix/llm-catalog/lite';
 import { KortixLogo } from '../../primitives/kortix-logo';
-import { useUiHostConfig, useUiImage } from '../../providers/ui-provider';
+import { useUiBrand, useUiHostConfig, useUiImage } from '../../providers/ui-provider';
 import { useState } from 'react';
 
 export const POPULAR_PROVIDER_IDS = [
@@ -47,6 +47,8 @@ const PROVIDER_ICON_MAP: Record<string, { icon: string; fallback: string }> = {
   anthropic: { icon: 'anthropic', fallback: 'AN' },
   openai: { icon: 'openai', fallback: 'OA' },
   codex: { icon: 'openai', fallback: 'GPT' },
+  // Claude subscription models (`claude-agent/<id>`), run through Claude Code.
+  'claude-agent': { icon: 'anthropic', fallback: 'CL' },
   opencode: { icon: 'opencode', fallback: 'OC' },
   'opencode-go': { icon: 'opencode', fallback: 'OC' },
   'github-copilot': { icon: 'github-copilot', fallback: 'GH' },
@@ -101,6 +103,91 @@ const PROVIDER_ICON_MAP: Record<string, { icon: string; fallback: string }> = {
 const CATALOG_PROVIDER_IDS = new Set(CATALOG_PROVIDER_ENV.map((provider) => provider.id));
 
 /**
+ * Provider id → the official colour logo, served by apps/web at
+ * `/provider-icons/color/<file>.svg` (from `@lobehub/icons-static-svg` 1.107.0, MIT).
+ * Only a provider whose brand has a colour mark is here: OpenAI, Anthropic, xAI,
+ * Vercel, Groq and the rest publish a one-colour mark and keep it.
+ */
+export const PROVIDER_COLOR_ICON: Record<string, string> = {
+  'aihubmix': 'aihubmix',
+  'alibaba': 'alibaba',
+  'alibaba-cn': 'alibaba',
+  'alibaba-coding-plan': 'alibaba',
+  'alibaba-coding-plan-cn': 'alibaba',
+  'alibaba-token-plan': 'alibaba',
+  'alibaba-token-plan-cn': 'alibaba',
+  'amazon-bedrock': 'bedrock',
+  'arcee': 'arcee',
+  'azure': 'azure',
+  'azure-cognitive-services': 'azure',
+  'bedrock': 'bedrock',
+  'cerebras': 'cerebras',
+  'claude-agent': 'claude',
+  'cloudflare': 'workersai',
+  'cloudflare-ai-gateway': 'cloudflare',
+  'cloudflare-workers-ai': 'workersai',
+  'cohere': 'cohere',
+  'cohere-platform': 'cohere',
+  'crusoe': 'crusoe',
+  'deepinfra': 'deepinfra',
+  'deepseek': 'deepseek',
+  'empiriolabs': 'empiriolabs',
+  'firepass': 'fireworks',
+  'fireworks': 'fireworks',
+  'fireworks-ai': 'fireworks',
+  'google': 'gemini',
+  'google-vertex': 'vertexai',
+  'greenpt': 'greenpt',
+  'huggingface': 'huggingface',
+  'inceptron': 'inceptron',
+  'kimi-code-plan-cn': 'kimi',
+  'kimi-code-plan-global': 'kimi',
+  'kimi-for-coding': 'kimi',
+  'llama': 'meta',
+  'longcat': 'longcat',
+  'meta': 'meta',
+  'minimax': 'minimax',
+  'minimax-cn': 'minimax',
+  'minimax-cn-coding-plan': 'minimax',
+  'minimax-coding-plan': 'minimax',
+  'mistral': 'mistral',
+  'modelscope': 'modelscope',
+  'morph': 'morph',
+  'novita-ai': 'novita',
+  'nvidia': 'nvidia',
+  'perplexity': 'perplexity',
+  'perplexity-agent': 'perplexity',
+  'poe': 'poe',
+  'poolside': 'poolside',
+  'qiniu-ai': 'qiniu',
+  'sakana': 'sakana',
+  'sambanova': 'sambanova',
+  'sensenova': 'sensenova',
+  'siliconflow': 'siliconcloud',
+  'siliconflow-cn': 'siliconcloud',
+  'stepfun': 'stepfun',
+  'stepfun-ai': 'stepfun',
+  'stepfun-ai-step-plan': 'stepfun',
+  'stepfun-step-plan': 'stepfun',
+  'submodel': 'submodel',
+  'tencent-coding-plan': 'tencent',
+  'tencent-token-plan': 'tencent',
+  'togetherai': 'together',
+  'upstage': 'upstage',
+  'venice': 'venice',
+  'volcengine': 'volcengine',
+  'volcengine-coding-plan': 'volcengine',
+  'wandb': 'wandb',
+  'zhipuai': 'zhipu',
+  'zhipuai-coding-plan': 'zhipu',
+};
+
+/** True when `src` is a colour logo: it keeps its colours in both themes (no `dark:invert`). */
+export function isColorProviderIcon(src: string | undefined): boolean {
+  return !!src && src.includes('/provider-icons/color/');
+}
+
+/**
  * Resolve a provider id to its logo, or `undefined` when there is none (the
  * caller falls back to monochrome initials). Keyed on the VERBATIM models.dev
  * provider ids so live-catalog entries resolve — see the icon-map notes above
@@ -114,6 +201,9 @@ export function providerIconSrc(providerID: string, baseUrl?: string): string | 
   // Drawn in code (ProviderLogo), never fetched: models.dev has no Platinum logo
   // and answers with its generic sparkles mark.
   if (providerID === 'platinum') return undefined;
+  // The host serves the colour logos with its own copies; models.dev has only one-colour marks.
+  const color = PROVIDER_COLOR_ICON[providerID];
+  if (color && baseUrl !== undefined) return `${baseUrl}/color/${color}.svg`;
   const icon = PROVIDER_ICON_MAP[providerID]?.icon;
   if (icon) return baseUrl === undefined ? `https://models.dev/logos/${icon}.svg` : `${baseUrl}/${icon}.svg`;
   if (CATALOG_PROVIDER_IDS.has(providerID)) return `https://models.dev/logos/${providerID}.svg`;
@@ -141,7 +231,7 @@ function initialsFor(providerID: string, name?: string) {
 
 /** A third-party logo on a white tile with a hairline: black marks stay
  *  legible in both themes, so the tile never follows the theme. */
-const LOGO_TILE_LIGHT = 'border-border rounded-md border bg-white';
+const LOGO_TILE_LIGHT = 'border-border rounded-lg border bg-white';
 const LOGO_TILE_LIGHT_TEXT = 'text-black';
 
 /** The Kortix mark has no built-in padding, so it gets its own size per tile
@@ -177,6 +267,11 @@ export function ProviderLogo({
   const [failedSrc, setFailedSrc] = useState<string>();
   const kortix = providerID === 'kortix';
   const platinum = providerID === 'platinum';
+  // An organization's own icon (Enterprise branding) is a full picture, not a
+  // glyph: it fills the box (`object-cover`) and is clipped to the corner,
+  // instead of shrinking to a mark inside a grey tile.
+  const brand = useUiBrand();
+  const brandImage = kortix && !!brand?.icon_url;
   const iconSrc = kortix || platinum ? undefined : providerIconSrc(providerID, providerIconBaseUrl);
   const src = iconSrc === failedSrc ? undefined : iconSrc;
 
@@ -205,13 +300,16 @@ export function ProviderLogo({
         // the other sizes read as an avatar, and at 16px a tile around a 12px
         // mark is all frame and no logo. The initials fallback keeps its tile
         // at every size: two bare letters at 9px read as debris, not a logo.
-        (src || kortix || platinum) && size === 'xs' ? 'bg-transparent' : light ? LOGO_TILE_LIGHT : 'bg-muted rounded-md',
+        (src || kortix || platinum) && size === 'xs' ? 'bg-transparent' : light ? LOGO_TILE_LIGHT : 'bg-muted rounded-lg',
         sizeClasses[size],
         className,
+        brandImage && cn('overflow-hidden bg-transparent', size === 'xs' ? 'rounded-md' : 'rounded-lg'),
       )}
       aria-hidden="true"
     >
-      {kortix ? (
+      {brandImage ? (
+        <KortixLogo variant="icon" className="object-cover" style={{ width: '100%', height: '100%' }} />
+      ) : kortix ? (
         // The host's brand mark (`useBrand` icon), else the Kortix symbol in currentColor.
         <KortixLogo
           variant="icon"
@@ -244,7 +342,10 @@ export function ProviderLogo({
           onError={() => setFailedSrc(src)}
           className={cn(
             'object-contain',
-            !light && 'dark:invert',
+            // Inline, the mark IS the box: a caller that sizes the box sizes
+            // the logo, so every provider matches a star or a Kortix mark.
+            size === 'xs' && 'size-full',
+            !light && !isColorProviderIcon(src) && 'dark:invert',
           )}
         />
       ) : (

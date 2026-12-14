@@ -41,6 +41,51 @@ export interface GatewayLogRow {
   billing_mode: string | null;
   actor_user_id: string | null;
   key_id: string | null;
+  /** The project session the request came from; null for a gateway key or a personal token. */
+  session_id?: string | null;
+  /** That session's title; null when it has none or was deleted. */
+  session_title?: string | null;
+  /**
+   * The session message the request produced: one assistant reply, one step
+   * of a turn. Null on requests from outside a session, and on requests sent
+   * before the session runtime named it.
+   */
+  message_id?: string | null;
+  /** The user message that started the turn the request belongs to. */
+  turn_id?: string | null;
+  /** The subagent thread (child runtime session) the request came from; null on the main thread. */
+  thread_id?: string | null;
+}
+
+/** Server-side filters of the gateway request log. Blank values are left out. */
+export interface GatewayLogFilters {
+  /** Only successful (`true`) or failed (`false`) requests. */
+  ok?: boolean;
+  sessionId?: string;
+  /** A model id the request asked for or ran on. */
+  model?: string;
+  provider?: string;
+  errorCode?: string;
+  /** A model, provider or error code containing the text, or a request, session or message id equal to it. */
+  q?: string;
+  /** ISO-8601 time; only requests at or after it. */
+  since?: string;
+  /** ISO-8601 time; only requests at or before it. */
+  until?: string;
+}
+
+export interface GatewayLogFacetValue {
+  value: string;
+  count: number;
+}
+
+/** The values the log filters can take in a window, the most-used first. */
+export interface GatewayLogFacets {
+  window_hours: number;
+  models: GatewayLogFacetValue[];
+  providers: GatewayLogFacetValue[];
+  error_codes: GatewayLogFacetValue[];
+  sessions: Array<{ session_id: string; title: string | null; count: number }>;
 }
 
 export interface GatewayLogDetail extends GatewayLogRow {
@@ -56,6 +101,17 @@ export interface GatewayLogsResponse {
 }
 
 export interface GatewayOverview {
+  valuation?: {
+    rate_version: string;
+    rate_source: string;
+    coverage: string;
+    subscription_fee: number | null;
+    subscription_allocation: number | null;
+  };
+  /** Comparable retail LLM value, not a charge. Null means unknown. */
+  estimated_usage_value?: number | null;
+  priced_requests?: number;
+  unpriced_requests?: number;
   window_days: number;
   requests: number;
   errors: number;
@@ -76,6 +132,10 @@ export interface GatewayOverview {
 }
 
 export interface GatewaySeriesPoint {
+  /** Comparable retail LLM value, not a charge. Null means unknown. */
+  estimated_usage_value?: number | null;
+  priced_requests?: number;
+  unpriced_requests?: number;
   day: string;
   requests: number;
   errors: number;
@@ -114,6 +174,10 @@ export interface GatewaySeries {
 }
 
 export interface GatewayModelStat {
+  /** Comparable retail LLM value, not a charge. Null means unknown. */
+  estimated_usage_value?: number | null;
+  priced_requests?: number;
+  unpriced_requests?: number;
   model: string;
   provider: string;
   requests: number;
@@ -139,6 +203,10 @@ export interface GatewayBreakdown {
 }
 
 export interface GatewaySessionStat {
+  /** Comparable retail LLM value, not a charge. Null means unknown. */
+  estimated_usage_value?: number | null;
+  priced_requests?: number;
+  unpriced_requests?: number;
   session_id: string;
   llm_cost: number;
   compute_cost: number;
@@ -156,10 +224,23 @@ export interface GatewaySessions {
   sessions: GatewaySessionStat[];
 }
 
+/**
+ * Who a gateway budget caps: the whole project, one member, every session of
+ * one agent, or the summed spend of one account group's members. Every
+ * applicable budget binds; the gateway checks them narrowest first (agent,
+ * member, group, project) and its refusal names the narrowest exhausted one.
+ * `agent` and `group` are absent on a server older than KRTX-1843.
+ */
 export interface GatewayBudgetRow {
   budget_id: string;
-  scope: 'project' | 'member';
+  scope: 'project' | 'member' | 'agent' | 'group';
   subject_user_id: string | null;
+  /** The agent an `agent` budget caps. `null` for other scopes. */
+  subject_agent_name?: string | null;
+  /** The account group a `group` budget caps. `null` for other scopes. */
+  subject_group_id?: string | null;
+  /** That group's name. `null` for other scopes. */
+  subject_group_name?: string | null;
   /**
    * The member's email, for a member budget. Set also when the member has no
    * spend this month and so no entry in `members`. `null` for a project budget
@@ -194,11 +275,21 @@ export interface GatewayBudgetsResponse {
   project_spend: { requests: number; cost: number };
   budgets: GatewayBudgetRow[];
   members: GatewayMemberSpend[];
+  /**
+   * The account's groups a `group` budget can cap. Listed for a viewer who
+   * manages budgets, empty for anyone else. Absent on a server older than KRTX-1843.
+   */
+  groups?: Array<{ group_id: string; name: string }>;
 }
 
 export interface SetGatewayBudgetInput {
-  scope: 'project' | 'member';
+  scope: 'project' | 'member' | 'agent' | 'group';
+  /** Required for a `member` budget. */
   subject_user_id?: string | null;
+  /** Required for an `agent` budget: the agent's name, as sessions run it. */
+  subject_agent_name?: string | null;
+  /** Required for a `group` budget: a group of the project's account. */
+  subject_group_id?: string | null;
   limit_usd: number;
   period?: 'day' | 'week' | 'month';
   action?: 'block' | 'warn';
@@ -248,6 +339,7 @@ export interface GatewayModelGenerationConfig {
   maxOutputTokens?: number;
 }
 
+/** @deprecated Use `GatewayWorkspaceRoutingPolicy`. Kept permanently. */
 export interface GatewayProjectRoutingPolicy {
   defaultModel: string | null;
   visionModel: string | null;
@@ -257,6 +349,9 @@ export interface GatewayProjectRoutingPolicy {
    *  the server defaults it to `{}` when omitted. */
   modelGenerationConfig?: Record<string, GatewayModelGenerationConfig>;
 }
+
+/** The workspace name of {@link GatewayProjectRoutingPolicy}: the same type. */
+export type GatewayWorkspaceRoutingPolicy = GatewayProjectRoutingPolicy;
 
 export interface GatewayRoutingPolicyDocument {
   version: 1;
@@ -296,7 +391,7 @@ export async function getGatewayRoutingPolicy(
 ): Promise<GatewayRoutingPolicyDocument> {
   return unwrap(
     await backendApi.get<GatewayRoutingPolicyDocument>(
-      `/projects/${projectId}/gateway/routing-policy`,
+      `/workspaces/${projectId}/gateway/routing-policy`,
     ),
     'Gateway routing policy request failed',
   );
@@ -308,7 +403,7 @@ export async function setGatewayRoutingPolicy(
 ): Promise<GatewayRoutingPolicyDocument> {
   return unwrap(
     await backendApi.put<GatewayRoutingPolicyDocument>(
-      `/projects/${projectId}/gateway/routing-policy`,
+      `/workspaces/${projectId}/gateway/routing-policy`,
       policy,
     ),
     'Gateway routing policy request failed',
@@ -320,7 +415,7 @@ export async function resetGatewayRoutingPolicy(
 ): Promise<GatewayRoutingPolicyDocument> {
   return unwrap(
     await backendApi.delete<GatewayRoutingPolicyDocument>(
-      `/projects/${projectId}/gateway/routing-policy`,
+      `/workspaces/${projectId}/gateway/routing-policy`,
     ),
     'Gateway routing policy request failed',
   );
@@ -332,33 +427,58 @@ export async function previewGatewayRoute(
 ): Promise<GatewayRoutePreview> {
   return unwrap(
     await backendApi.post<GatewayRoutePreview>(
-      `/projects/${projectId}/gateway/routing-policy/preview`,
+      `/workspaces/${projectId}/gateway/routing-policy/preview`,
       input,
     ),
     'Gateway route preview failed',
   );
 }
 
+const LOG_FILTER_PARAMS = {
+  sessionId: 'session_id',
+  model: 'model',
+  provider: 'provider',
+  errorCode: 'error_code',
+  q: 'q',
+  since: 'since',
+  until: 'until',
+} as const satisfies Record<Exclude<keyof GatewayLogFilters, 'ok'>, string>;
+
 export async function listGatewayLogs(
   projectId: string,
-  opts?: { limit?: number; offset?: number; ok?: boolean },
+  opts?: { limit?: number; offset?: number } & GatewayLogFilters,
 ): Promise<GatewayLogsResponse> {
   const q = new URLSearchParams();
   if (opts?.limit) q.set('limit', String(opts.limit));
   if (opts?.offset) q.set('offset', String(opts.offset));
   if (opts?.ok !== undefined) q.set('ok', String(opts.ok));
+  for (const [key, param] of Object.entries(LOG_FILTER_PARAMS) as [keyof typeof LOG_FILTER_PARAMS, string][]) {
+    const value = opts?.[key]?.trim();
+    if (value) q.set(param, value);
+  }
   const qs = q.toString();
   return unwrap(
     await backendApi.get<GatewayLogsResponse>(
-      `/projects/${projectId}/gateway/logs${qs ? `?${qs}` : ''}`,
+      `/workspaces/${projectId}/gateway/logs${qs ? `?${qs}` : ''}`,
     ),
+    'Gateway request failed',
+  );
+}
+
+export async function getGatewayLogFacets(
+  projectId: string,
+  opts?: { hours?: number },
+): Promise<GatewayLogFacets> {
+  const qs = opts?.hours ? `?hours=${opts.hours}` : '';
+  return unwrap(
+    await backendApi.get<GatewayLogFacets>(`/workspaces/${projectId}/gateway/logs/facets${qs}`),
     'Gateway request failed',
   );
 }
 
 export async function getGatewayLog(projectId: string, logId: string): Promise<GatewayLogDetail> {
   return unwrap(
-    await backendApi.get<GatewayLogDetail>(`/projects/${projectId}/gateway/logs/${logId}`),
+    await backendApi.get<GatewayLogDetail>(`/workspaces/${projectId}/gateway/logs/${logId}`),
     'Gateway request failed',
   );
 }
@@ -369,7 +489,7 @@ export async function getGatewayOverview(
 ): Promise<GatewayOverview> {
   return unwrap(
     await backendApi.get<GatewayOverview>(
-      `/projects/${projectId}/gateway/overview${days ? `?days=${days}` : ''}`,
+      `/workspaces/${projectId}/gateway/overview${days ? `?days=${days}` : ''}`,
     ),
     'Gateway request failed',
   );
@@ -378,7 +498,7 @@ export async function getGatewayOverview(
 export async function getGatewaySeries(projectId: string, days?: number): Promise<GatewaySeries> {
   return unwrap(
     await backendApi.get<GatewaySeries>(
-      `/projects/${projectId}/gateway/series${days ? `?days=${days}` : ''}`,
+      `/workspaces/${projectId}/gateway/series${days ? `?days=${days}` : ''}`,
     ),
     'Gateway request failed',
   );
@@ -390,7 +510,7 @@ export async function getGatewayBreakdown(
 ): Promise<GatewayBreakdown> {
   return unwrap(
     await backendApi.get<GatewayBreakdown>(
-      `/projects/${projectId}/gateway/breakdown${days ? `?days=${days}` : ''}`,
+      `/workspaces/${projectId}/gateway/breakdown${days ? `?days=${days}` : ''}`,
     ),
     'Gateway request failed',
   );
@@ -402,7 +522,7 @@ export async function getGatewaySessions(
 ): Promise<GatewaySessions> {
   return unwrap(
     await backendApi.get<GatewaySessions>(
-      `/projects/${projectId}/gateway/sessions${days ? `?days=${days}` : ''}`,
+      `/workspaces/${projectId}/gateway/sessions${days ? `?days=${days}` : ''}`,
     ),
     'Gateway request failed',
   );
@@ -414,7 +534,7 @@ export async function getGatewayErrors(
 ): Promise<GatewayErrorsResponse> {
   return unwrap(
     await backendApi.get<GatewayErrorsResponse>(
-      `/projects/${projectId}/gateway/errors${days ? `?days=${days}` : ''}`,
+      `/workspaces/${projectId}/gateway/errors${days ? `?days=${days}` : ''}`,
     ),
     'Gateway request failed',
   );
@@ -422,7 +542,7 @@ export async function getGatewayErrors(
 
 export async function getGatewayBudgets(projectId: string): Promise<GatewayBudgetsResponse> {
   return unwrap(
-    await backendApi.get<GatewayBudgetsResponse>(`/projects/${projectId}/gateway/budgets`),
+    await backendApi.get<GatewayBudgetsResponse>(`/workspaces/${projectId}/gateway/budgets`),
     'Gateway request failed',
   );
 }
@@ -432,7 +552,7 @@ export async function setGatewayBudget(
   input: SetGatewayBudgetInput,
 ): Promise<{ ok: boolean }> {
   return unwrap(
-    await backendApi.put<{ ok: boolean }>(`/projects/${projectId}/gateway/budgets`, input),
+    await backendApi.put<{ ok: boolean }>(`/workspaces/${projectId}/gateway/budgets`, input),
     'Gateway request failed',
   );
 }
@@ -442,7 +562,7 @@ export async function deleteGatewayBudget(
   budgetId: string,
 ): Promise<{ ok: boolean }> {
   return unwrap(
-    await backendApi.delete<{ ok: boolean }>(`/projects/${projectId}/gateway/budgets/${budgetId}`),
+    await backendApi.delete<{ ok: boolean }>(`/workspaces/${projectId}/gateway/budgets/${budgetId}`),
     'Gateway request failed',
   );
 }
@@ -452,7 +572,7 @@ export async function getGatewayKeys(
 ): Promise<{ keys: GatewayKeyRow[]; gateway_url?: string | null }> {
   return unwrap(
     await backendApi.get<{ keys: GatewayKeyRow[]; gateway_url?: string | null }>(
-      `/projects/${projectId}/gateway/keys`,
+      `/workspaces/${projectId}/gateway/keys`,
     ),
     'Gateway request failed',
   );
@@ -463,14 +583,14 @@ export async function createGatewayKey(
   name: string,
 ): Promise<CreatedGatewayKey> {
   return unwrap(
-    await backendApi.post<CreatedGatewayKey>(`/projects/${projectId}/gateway/keys`, { name }),
+    await backendApi.post<CreatedGatewayKey>(`/workspaces/${projectId}/gateway/keys`, { name }),
     'Gateway request failed',
   );
 }
 
 export async function revokeGatewayKey(projectId: string, keyId: string): Promise<{ ok: boolean }> {
   return unwrap(
-    await backendApi.delete<{ ok: boolean }>(`/projects/${projectId}/gateway/keys/${keyId}`),
+    await backendApi.delete<{ ok: boolean }>(`/workspaces/${projectId}/gateway/keys/${keyId}`),
     'Gateway request failed',
   );
 }
@@ -507,7 +627,7 @@ export async function runGatewayPlayground(
   generationConfig?: Record<string, GatewayModelGenerationConfig>,
 ): Promise<GatewayPlaygroundResponse> {
   return unwrap(
-    await backendApi.post<GatewayPlaygroundResponse>(`/projects/${projectId}/gateway/playground`, {
+    await backendApi.post<GatewayPlaygroundResponse>(`/workspaces/${projectId}/gateway/playground`, {
       prompt,
       models,
       ...(system ? { system } : {}),
@@ -541,7 +661,7 @@ export async function verifyGatewayProvider(
 ): Promise<GatewayProviderVerifyResult> {
   return unwrap(
     await backendApi.post<GatewayProviderVerifyResult>(
-      `/projects/${projectId}/gateway/providers/${encodeURIComponent(providerId)}/verify`,
+      `/workspaces/${projectId}/gateway/providers/${encodeURIComponent(providerId)}/verify`,
       {},
     ),
     'Gateway provider verification failed',

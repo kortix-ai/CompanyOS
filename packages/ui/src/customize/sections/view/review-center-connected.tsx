@@ -1,5 +1,6 @@
 'use client';
 
+import { GrantRequestsSection } from '../../../access/grant-requests/grant-requests-section';
 import { useTranslations } from '../../../i18n';
 /**
  * Review Center wired to live data: fetches the project's review items, maps the
@@ -30,12 +31,13 @@ import {
   listProjectSessions,
   PROJECT_SESSION_NAME_LOOKUP_LIMIT,
   REVIEW_CONTROL_ACTIONS,
+  isSuggestionReviewStale,
   reviewVerdictAllowed,
 } from '@kortix/sdk';
-import { clearStartStash, contract, qk, reviewItemsOf } from '@kortix/sdk/react';
+import { clearStartStash, contract, qk, reviewItemsOf, useFeatureFlag, useSessionAsks } from '@kortix/sdk/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useUiRouter, useUiSearchParams } from '../../../providers/ui-provider';
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   invalidateReviewInbox,
   useActReviewItem,
@@ -52,7 +54,14 @@ import {
   isApprovalExpiredError,
   itemDeepLink,
 } from '../../../workspace/review/review-actions';
+import { DECK_KINDS, deckOrder } from '../../../session/prompts/ask-deck-model';
 import { ReviewCenter } from '../../../workspace/review/review-center';
+
+const AskDeck = lazy(() =>
+  import('../../../session/prompts/ask-deck').then((mod) => ({ default: mod.AskDeck })),
+);
+import { REVIEW_VERDICT_ANNOUNCED } from '../../../workspace/review/review-reducer';
+import type { ReviewedAccept } from '../../../workspace/review/types';
 
 /**
  * How many session deep links the inbox warms up front. A page holds up to 50
@@ -68,6 +77,7 @@ const CONFLICT_TOAST_MS = 10_000;
 export function ReviewCenterConnected({ projectName }: { projectName: string }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tHardcodedUi = useTranslations('hardcodedUi');
+  const tChange = useTranslations('sessionUi.changeRequest');
   const ctx = useProjectContext();
   const projectId = ctx?.projectId ?? '';
   // Which verdicts this viewer gets (KRTX-1720): the leaves each verdict's
@@ -75,6 +85,18 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   // role still sees the inbox, with no verdict control. The inbox stays live
   // for every viewer: an unresolved probe offers no verdict.
   const cans = useProjectCans(projectId, REVIEW_CONTROL_ACTIONS);
+  const deckEnabled = useFeatureFlag(projectId, 'review_swipe').enabled;
+  // The deck claims the inbox's empty pane only while an agent asks something
+  // (or the asks still load). With none, its own "Nothing waits on you" would
+  // sit beside rows that do wait, so the pane shows "Select an item" instead.
+  // Same query as the deck's own: a cache hit, not a second request.
+  const asks = useSessionAsks(projectId, { enabled: Boolean(projectId) });
+  const [selectedAskId, setSelectedAskId] = useState<string | null>(null);
+  const [currentAskId, setCurrentAskId] = useState<string | null>(null);
+  const [hiddenAskIds, setHiddenAskIds] = useState<ReadonlySet<string>>(() => new Set());
+  const deckAsks = deckOrder((asks.data?.asks ?? []).filter((ask) => DECK_KINDS.has(ask.kind)), [], hiddenAskIds);
+  const deckShows =
+    asks.isLoading || asks.isError || (asks.data?.asks ?? []).some((ask) => DECK_KINDS.has(ask.kind));
   const qc = useQueryClient();
   const router = useUiRouter();
   const closeCustomize = useSettingsPanelStore((s) => s.close);
@@ -145,7 +167,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   //
   // Capped, and keyed by the hrefs rather than by `items`. Two reasons, both
   // measured against how this screen actually behaves:
-  //  - `/projects/[id]/sessions/[sessionId]` has a `loading.tsx`, so each
+  //  - `/workspaces/[id]/sessions/[sessionId]` has a `loading.tsx`, so each
   //    prefetch is a real dynamic RSC render on the server, not a no-op.
   //  - `useReviewItems` polls on an 8s `refetchInterval`, so `items` takes a new
   //    identity on every material change. Depending on it re-fired the whole
@@ -191,24 +213,50 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
     );
   }
 
-  function handleAct(id: string, verdict: ReviewVerdict, feedback?: string) {
+  // Each branch resolves when the server accepted the verdict and rejects when
+  // it refused, so the inbox can roll its optimistic status back. A branch
+  // that shows its own success toast resolves `REVIEW_VERDICT_ANNOUNCED`.
+  function handleAct(
+    id: string,
+    verdict: ReviewVerdict,
+    feedback?: string,
+    reviewed?: ReviewedAccept,
+  ): Promise<unknown> {
+    return new Promise<unknown>((settle, refuse) => {
+      actOnItem(id, verdict, feedback, () => settle(REVIEW_VERDICT_ANNOUNCED), () => settle(undefined), refuse, reviewed);
+    });
+  }
+
+  function actOnItem(
+    id: string,
+    verdict: ReviewVerdict,
+    feedback: string | undefined,
+    announced: () => void,
+    accepted: () => void,
+    refused: (error: unknown) => void,
+    reviewed?: ReviewedAccept,
+  ) {
+    // Each call awaits its own promise: per-call `mutate` callbacks fire only
+    // for an observer's latest call, so two verdicts flushed together (the
+    // swipe deck's Undo windows) would drop the first one's result.
     // The shared parameter-review component calls this for one exact action.
     const executionId = connectorCallId(id);
     if (executionId) {
-      resolve.mutate(
-        { executionId, decision: verdict === 'approve' ? 'approve' : 'deny', note: feedback },
-        {
-          onSuccess: () =>
-            verdict === 'approve'
-              ? successToast(tI18nComplete.raw('text2b2b0a697042'))
-              : infoToast(tI18nComplete.raw('textda404deb110f')),
-          onError: (e) => {
+      resolve
+        .mutateAsync({ executionId, decision: verdict === 'approve' ? 'approve' : 'deny', note: feedback })
+        .then(
+          () => {
+            if (verdict === 'approve') successToast(tI18nComplete.raw('text2b2b0a697042'));
+            else infoToast(tI18nComplete.raw('textda404deb110f'));
+            announced();
+          },
+          (e: Error) => {
+            refused(e);
             if (!isApprovalExpiredError(e)) return errorToast(e.message);
             errorToast(tHardcodedUi('approvalPage.expiredHint'));
             refreshInbox();
           },
-        },
-      );
+        );
       return;
     }
     // Change Requests ship/close through their own flow — the review `/act`
@@ -216,12 +264,23 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
     const crId = crChangeRequestId(id);
     if (crId) {
       if (verdict === 'approve') {
-        merge.mutate(crId, {
-          onSuccess: () => {
+        // The swipe deck names the revision it captured at the swipe; every
+        // other control merges at the revision of the diff on screen.
+        merge.mutateAsync(reviewed ? { crId, expectedRevision: reviewed.expectedRevision } : crId).then(
+          () => {
             successToast(tI18nComplete.raw('text0cad31cba248'));
             refreshInbox();
+            announced();
           },
-          onError: (e) => {
+          (e: Error) => {
+            refused(e);
+            // Not the suggestion the person reviewed: nothing merged. The merge hook reads it
+            // and its diff again; the item is back in the list to review again.
+            if (isSuggestionReviewStale(e)) {
+              refreshInbox();
+              errorToast(tChange('suggestionChanged'));
+              return;
+            }
             if ((e as { code?: string }).code === 'MERGE_CONFLICT') {
               const item = items.find((candidate) => candidate.id === id);
               const conflicts = (e as { data?: { conflicts?: string[] } }).data?.conflicts ?? [];
@@ -242,15 +301,19 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
             }
             errorToast(e.message);
           },
-        });
+        );
       } else if (verdict === 'reject') {
-        close.mutate(crId, {
-          onSuccess: () => {
+        close.mutateAsync(crId).then(
+          () => {
             infoToast(tI18nComplete.raw('text67382c89fdde'));
             refreshInbox();
+            announced();
           },
-          onError: (e) => errorToast(e.message),
-        });
+          (e: Error) => {
+            refused(e);
+            errorToast(e.message);
+          },
+        );
       } else {
         // "Request changes" → persist the note on the change AND deliver it to the
         // agent that opened it (backend boots the sandbox + sends the prompt). No
@@ -258,26 +321,31 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
         const note = (feedback ?? '').trim();
         if (!note) {
           infoToast(tI18nComplete.raw('text8918eace1b87'));
+          refused(new Error('A change request needs a note.'));
           return;
         }
-        requestChanges.mutate(
-          { crId, feedback: note },
-          {
-            onSuccess: (res) => {
-              successToast(
-                res.delivering
-                  ? tI18nComplete.raw('text99764404a562')
-                  : tI18nComplete.raw('text871f77182091'),
-              );
-              refreshInbox();
-            },
-            onError: (e) => errorToast(e.message),
+        requestChanges.mutateAsync({ crId, feedback: note }).then(
+          (res) => {
+            successToast(
+              res.delivering
+                ? tI18nComplete.raw('text99764404a562')
+                : tI18nComplete.raw('text871f77182091'),
+            );
+            refreshInbox();
+            announced();
+          },
+          (e: Error) => {
+            refused(e);
+            errorToast(e.message);
           },
         );
       }
       return;
     }
-    act.mutate({ id, verdict, feedback }, { onError: (e) => errorToast(e.message) });
+    act.mutateAsync({ id, verdict, feedback }).then(accepted, (e: Error) => {
+      refused(e);
+      errorToast(e.message);
+    });
   }
 
   // Bulk verdicts send every id the inbox chose: native, and `call:` for
@@ -288,9 +356,51 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
     return res.results;
   }
 
+  function openSession(sessionId: string) {
+    // "See progress" only VIEWS the session — feedback delivery goes through
+    // the backend now. Clear any stale queued prompt so navigating can't
+    // auto-send a leftover message (e.g. from an earlier client-side attempt).
+    const href = itemDeepLink(projectId, sessionId);
+    if (!href) return;
+    clearStartStash(sessionId);
+    closeCustomize();
+    // nav-contract: prefetch-only — the shared inbox hands back only a
+    // sessionId through `onOpenSession`, so the control is a button there.
+    // The effect above has already warmed this href.
+    router.push(href);
+  }
+
   return (
     <ReviewCenter
+      sessionAsks={deckAsks}
+      needsYouRequests={projectId ? <GrantRequestsSection workspaceId={projectId} sessionlessOnly /> : undefined}
+      selectedAskId={currentAskId}
+      onSelectAsk={setSelectedAskId}
+      needsYouDeck={
+        projectId && deckShows
+          ? ({ paused }) => (
+              // `empty={null}`: in the 5 s Undo window after the last card,
+              // the deck draws nothing (the inbox shows its own empty state)
+              // rather than "Nothing waits on you" beside rows that do.
+              <Suspense fallback={null}>
+                <AskDeck
+                  projectId={projectId}
+                  onOpenSession={openSession}
+                  empty={null}
+                  paused={paused}
+                  onCurrentAskChange={setCurrentAskId}
+                  onHiddenAskIdsChange={setHiddenAskIds}
+                  selectedAskId={selectedAskId}
+                  onClearSelection={() => setSelectedAskId(null)}
+                />
+              </Suspense>
+            )
+          : undefined
+      }
       initialItems={items}
+      // Behind `review_swipe`: the Review page opens on the swipe deck.
+      deckEnabled={deckEnabled}
+      defaultView={deckEnabled ? 'cards' : 'list'}
       segment={segment}
       onSegmentChange={setSegment}
       loadMore={
@@ -314,19 +424,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       onRefresh={() => void refetch()}
       recoveringCrId={startingCrId}
       onRecoverChange={recoverChange}
-      onOpenSession={(sessionId) => {
-        // "See progress" only VIEWS the session — feedback delivery goes through
-        // the backend now. Clear any stale queued prompt so navigating can't
-        // auto-send a leftover message (e.g. from an earlier client-side attempt).
-        const href = itemDeepLink(projectId, sessionId);
-        if (!href) return;
-        clearStartStash(sessionId);
-        closeCustomize();
-        // nav-contract: prefetch-only — the shared inbox hands back only a
-        // sessionId through `onOpenSession`, so the control is a button there.
-        // The effect above has already warmed this href.
-        router.push(href);
-      }}
+      onOpenSession={openSession}
     />
   );
 }

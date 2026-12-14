@@ -60,8 +60,8 @@ describe('MessageSenderAbove', () => {
         <p>hello</p>
       </MessageSenderAbove>,
     );
-    // A person is a `rounded-sm` tile, never a circle (Jay, 2026-10-14).
-    expect(markup).toContain('rounded-sm');
+    // A person is a `rounded-md` tile, never a circle (Jay, 2026-10-14).
+    expect(markup).toContain('rounded-md');
     expect(markup).not.toContain('rounded-full');
     // Above: the avatar comes first, then the message, in a right-aligned column.
     expect(markup.indexOf('data-slot="avatar"')).toBeLessThan(markup.indexOf('hello'));
@@ -72,6 +72,17 @@ describe('MessageSenderAbove', () => {
 
   test('no sender: the message renders alone', () => {
     expect(render(<MessageSenderAbove sender={null}><p>hello</p></MessageSenderAbove>)).toBe('<p>hello</p>');
+  });
+
+  test('reserve: no sender yet keeps an avatar-sized slot above the message', () => {
+    const markup = render(
+      <MessageSenderAbove sender={null} reserve>
+        <p>hello</p>
+      </MessageSenderAbove>,
+    );
+    expect(markup).toContain('size-6');
+    expect(markup).not.toContain('data-slot="avatar"');
+    expect(markup.indexOf('size-6')).toBeLessThan(markup.indexOf('hello'));
   });
 });
 

@@ -6,7 +6,7 @@ import { Connectors, EndCard, OpenSource, Surfaces, Triggers } from './act-3';
 
 /**
  * The launch film. 32 bars at 120 BPM = 64 s. The storyboard, the motion
- * rules and the claim sources: `.agents/skills/kortix-presentation/references/films.md`.
+ * rules and the claim sources: `.agents/skills/kortix-film/SKILL.md`.
  * Each row is [start bar, length in bars]; cuts land on bar lines.
  */
 const B = {
@@ -79,7 +79,7 @@ export const launchFilm: FilmDef = {
   slug: 'launch',
   title: 'Kortix — launch film',
   description:
-    'Kortix, the open-source AI Operating System, in 64 seconds: one repo, a computer per session, change requests you approve.',
+    'Kortix CompanyOS in 64 seconds: one repo, a computer per session, change requests you approve.',
   frames: bars(32),
   Film: LaunchFilm,
   cues,

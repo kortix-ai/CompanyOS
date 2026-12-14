@@ -6,10 +6,11 @@
  *
  * Needs the local Supabase PostgreSQL. `pnpm test` starts it before this lane.
  */
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Client } from 'pg';
+import { authorizationHttpReport } from '../src/core/authorization-http-report';
 import { mapWithConcurrency } from '../src/core/concurrency';
 import {
   type DbSuite,
@@ -21,6 +22,7 @@ import {
   migrationTemplateHash,
   parseJunitCounts,
   selectDbSuites,
+  selectDbSuiteShard,
   suiteDatabaseName,
   suiteDatabaseOwnerPid,
   suiteEnvironment,
@@ -28,21 +30,21 @@ import {
   withDatabase,
   withUser,
 } from '../src/core/db-suites';
+import { parseFlags } from '../src/core/flags';
 import { ensureLocalSupabase, resolveLocalTopology } from '../src/core/local-stack';
 
 const root = resolve(import.meta.dir, '../..');
 const SUITE_TIMEOUT_MS = Number(process.env.KORTIX_DB_SUITE_TIMEOUT_MS || 240_000);
 const TEST_TIMEOUT_MS = process.env.KORTIX_DB_TEST_TIMEOUT_MS || '30000';
+const authorizationSuite = (file: string) => /(?:^|\/)integration-authorization-http-matrix(?:-[a-z0-9-]+)?\.test\.ts$/.test(file);
+const authorizationBrowserSuite = (file: string) => /(?:^|\/)integration-authorization-http-matrix-browser(?:-[a-z0-9-]+)?\.test\.ts$/.test(file);
 
-function parseArgs(argv: string[]): { filters: string[]; workers: number } {
-  const filters: string[] = [];
-  let workers = Number(process.env.KORTIX_DB_SUITE_WORKERS || 6);
-  for (let index = 0; index < argv.length; index++) {
-    const arg = argv[index]!;
-    if (arg === '--workers') workers = Number(argv[++index]);
-    else if (arg.startsWith('--workers=')) workers = Number(arg.slice('--workers='.length));
-    else filters.push(arg);
-  }
+/** `[path-filter ...] [--workers N]`; any other flag is refused, never read as a filter. */
+function dbSuiteArgs(argv: string[]): { filters: string[]; workers: number } {
+  const { positional: filters, flags, value } = parseFlags(argv);
+  const unknown = Object.keys(flags).filter((name) => name !== 'workers');
+  if (unknown.length > 0) throw new Error(`unknown flag --${unknown.join(', --')}`);
+  const workers = Number(value('workers') ?? (process.env.KORTIX_DB_SUITE_WORKERS || 6));
   if (!Number.isSafeInteger(workers) || workers < 1) {
     throw new Error('--workers must be a positive integer');
   }
@@ -257,6 +259,8 @@ async function runSuite(
     adminUrl: string;
     template: string;
     reportDir: string;
+    authorizationReport?: string;
+    localAuth?: { url: string; anonKey: string; serviceRoleKey: string };
     storage?: { apiUrl: string; accessKeyId: string; secretAccessKey: string };
   },
 ): Promise<SuiteResult> {
@@ -286,6 +290,12 @@ async function runSuite(
         cwd: join(root, suite.cwd),
         env: {
           ...process.env,
+          KORTIX_AUTHORIZATION_MATRIX_REPORT: context.authorizationReport ?? '',
+          ...(context.localAuth ? {
+            SUPABASE_URL: context.localAuth.url,
+            SUPABASE_ANON_KEY: context.localAuth.anonKey,
+            SUPABASE_SERVICE_ROLE_KEY: context.localAuth.serviceRoleKey,
+          } : {}),
           ...suiteEnvironment({
             databaseUrl: withDatabase(context.adminUrl, database),
             adminUrl: context.adminUrl,
@@ -331,16 +341,20 @@ async function runSuite(
 
 async function main(): Promise<number> {
   const startedAt = performance.now();
-  const { filters, workers } = parseArgs(process.argv.slice(2));
+  const { filters, workers } = dbSuiteArgs(process.argv.slice(2));
   const discovered = discoverDbSuites(root);
-  const suites = selectDbSuites(discovered, filters);
+  const suites = selectDbSuiteShard(selectDbSuites(discovered, filters), process.env.KORTIX_DB_SUITE_SHARD);
 
   const topology = resolveLocalTopology(root);
   const supabase = await ensureLocalSupabase(topology, { autoStart: false });
   const adminUrl = supabase.environment.DB_URL;
   const apiUrl = supabase.environment.API_URL;
   if (!adminUrl || !apiUrl) throw new Error('local Supabase reports no DB_URL or API_URL');
-  const { S3_PROTOCOL_ACCESS_KEY_ID: accessKeyId, S3_PROTOCOL_ACCESS_KEY_SECRET: secretAccessKey } = supabase.environment;
+  const { ANON_KEY: anonKey, SERVICE_ROLE_KEY: serviceRoleKey, S3_PROTOCOL_ACCESS_KEY_ID: accessKeyId, S3_PROTOCOL_ACCESS_KEY_SECRET: secretAccessKey } = supabase.environment;
+  if (suites.some(suite => authorizationBrowserSuite(suite.file)) && (!anonKey || !serviceRoleKey)) {
+    throw new Error('Local Supabase credentials are required for browser authorization fixtures');
+  }
+  const localAuth = anonKey && serviceRoleKey ? { url: apiUrl, anonKey, serviceRoleKey } : undefined;
   const storage = accessKeyId && secretAccessKey ? { apiUrl, accessKeyId, secretAccessKey } : undefined;
   await waitForPlatformAuth(apiUrl);
   await grantSessionReplicationRole(adminUrl);
@@ -355,12 +369,35 @@ async function main(): Promise<number> {
   const reportDir = await mkdtemp(join(tmpdir(), 'kortix-db-suites-'));
   log(`running ${suites.length} suites, ${workers} at a time`);
   let results: SuiteResult[];
+  const missingReports: string[] = [];
   try {
+    const runs = suites.map((suite, index) => ({
+      suite, index,
+      authorizationReport: authorizationSuite(suite.file) ? join(reportDir, `authorization-${index}.json`) : undefined,
+    }));
     results = await mapWithConcurrency(
-      suites.map((suite, index) => ({ suite, index })),
+      runs,
       workers,
-      ({ suite, index }) => runSuite(suite, index, { adminUrl, template: template.name, reportDir, storage }),
+      ({ suite, index, authorizationReport }) => runSuite(suite, index, {
+        adminUrl, template: template.name, reportDir, storage, authorizationReport,
+        localAuth: authorizationBrowserSuite(suite.file) ? localAuth : undefined,
+      }),
     );
+    const shards = [];
+    for (const { suite, authorizationReport } of runs) {
+      if (!authorizationReport) continue;
+      const body = await readFile(authorizationReport, 'utf8').catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      });
+      if (body === null) missingReports.push(suite.file);
+      else shards.push(JSON.parse(body));
+    }
+    if (shards.length || missingReports.length) {
+      const output = join(root, 'tests/test-results');
+      await mkdir(output, { recursive: true });
+      await writeFile(join(output, 'authorization-http-matrix.json'), JSON.stringify(authorizationHttpReport(shards, missingReports), null, 2));
+    }
   } finally {
     await rm(reportDir, { recursive: true, force: true });
   }
@@ -370,10 +407,12 @@ async function main(): Promise<number> {
   const slowest = [...results].sort((a, b) => b.durationMs - a.durationMs).slice(0, 5);
   log(`slowest: ${slowest.map((r) => `${r.suite.file} ${seconds(r.durationMs)}`).join(', ')}`);
   for (const result of failed) log(`FAILED ${result.suite.file}: ${result.reason}`);
+  for (const file of missingReports) log(`MISSING authorization report: ${file}`);
+  const valid = failed.length === 0 && missingReports.length === 0;
   log(
-    `${failed.length === 0 ? 'PASS' : 'FAIL'} ${results.length - failed.length}/${results.length} suites, ${tests} tests, ${seconds(performance.now() - startedAt)}`,
+    `${valid ? 'PASS' : 'FAIL'} ${results.length - failed.length}/${results.length} suites, ${tests} tests, ${seconds(performance.now() - startedAt)}`,
   );
-  return failed.length === 0 ? 0 : 1;
+  return valid ? 0 : 1;
 }
 
 process.exitCode = await main();

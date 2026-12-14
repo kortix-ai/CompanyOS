@@ -3,10 +3,19 @@ import { GatewayResolutionError } from '@kortix/llm-gateway';
 import * as realTiers from '../../billing/services/tiers';
 
 let modelAccess = { disabledProviders: [] as string[], disabledModels: [] as string[] };
+let restrictedModels: string[] = [];
+let customProviders: Array<{ id: string; name: string; baseUrl: string; models: Array<{ id: string }> }> = [];
 mock.module('../../repositories/project-model-access', () => ({
   getProjectModelAccess: async () => modelAccess,
-  getProjectGatewayResolution: async () => ({ access: modelAccess, pooledEnabled }),
+  getProjectGatewayResolution: async () => ({ access: modelAccess, restrictedModels, customProviders }),
 }));
+
+// The account's EU data boundary (accounts/data-boundary.ts), read only for a
+// principal that does not carry it.
+let boundaryByAccount: Record<string, 'eu'> = {};
+const accountDataBoundary = mock(async (accountId: string) => boundaryByAccount[accountId] ?? null);
+const boundaryCore = await import('../../accounts/data-boundary-core');
+mock.module('../../accounts/data-boundary-core', () => ({ ...boundaryCore, accountDataBoundary }));
 
 let tierByAccount: Record<string, string> = {};
 const getAccountTier = mock(async (accountId: string) => tierByAccount[accountId] ?? 'pro');
@@ -32,20 +41,19 @@ mock.module('../../config', () => ({ config }));
 let resolvedSecret: string | null = null;
 let secretsByName: Record<string, string | null> = {};
 let resolvedSecrets: Array<{ identifier: string; value: string }> = [];
-let pooledEnabled = false;
 let flagHelperCalls = 0;
 type PooledSecret = { secretId: string; label: string; value: string | null; updatedAt?: Date };
 let pooledSecrets: { configured: boolean; coolingDown: boolean; retryAfterSeconds?: number; secrets: PooledSecret[] } = { configured: false, coolingDown: false, secrets: [] };
 let defaultCodexSecret: PooledSecret | null = null;
 mock.module('../../feature-flags/for-project', () => ({
-  projectFeatureFlagEnabled: async () => { flagHelperCalls += 1; return pooledEnabled; },
+  projectFeatureFlagEnabled: async () => { flagHelperCalls += 1; return false; },
 }));
 const resolveSessionProviderSecrets = mock(async (_input: unknown) => pooledSecrets);
 const resolveDefaultCodexAccountSecret = mock(async (..._args: unknown[]) => defaultCodexSecret);
 // The project's shared ChatGPT accounts an unconfigured session falls back to.
 // Which accounts are usable is the real SQL's job (integration-usable-gateway-
 // secrets.test.ts); here the stub answers what that read returned.
-let sharedSecrets: { coolingDown: boolean; retryAfterSeconds?: number; secrets: PooledSecret[] } = { coolingDown: false, secrets: [] };
+let sharedSecrets: { coolingDown: boolean; retryAfterSeconds?: number; withheld?: number; secrets: PooledSecret[] } = { coolingDown: false, secrets: [] };
 const resolveProjectSharedProviderSecrets = mock(async (_input: unknown) => sharedSecrets);
 mock.module('../../secrets/account-resource', () => ({
   resolveSessionProviderSecrets,
@@ -53,6 +61,11 @@ mock.module('../../secrets/account-resource', () => ({
   resolveProjectSharedProviderSecrets,
   encryptAccountSecret: (_accountId: string, value: string) => value,
   decryptAccountSecret: (_accountId: string, value: string) => value,
+  // Imported by modules this suite loads (subscription usage, #11816); never called here.
+  readAccountSecret: () => null,
+  resolveDefaultProviderAccountSecret: async () => null,
+  listUsableGatewaySecrets: async () => [],
+  listGrantedGatewaySecretNames: async () => [],
 }));
 const getProjectSecretValueForConsumer = mock(async (input: { name: string }) => {
   const name = input.name;
@@ -67,6 +80,8 @@ const resolveProjectSecretsForConsumer = mock(async (input: { name: string }) =>
 mock.module('../../projects/secrets', () => ({
   getProjectSecretValueForConsumer,
   resolveProjectSecretsForConsumer,
+  // Read by the one key reader (credentials/gateway-keys.ts) for key names.
+  listProjectSecretNamesForConsumer: async () => [],
 }));
 
 class CodexRefreshError extends Error {}
@@ -138,8 +153,9 @@ mock.module('../routing', () => ({
   resolveGatewayRoute: async () => ({ primaryModel: 'anthropic/claude-sonnet-4.6' }),
 }));
 
-let runtimeManagedModel: { id: string } | undefined;
+let runtimeManagedModel: { id: string; private?: true } | undefined;
 let knownManagedModelId: string | null = null;
+let managedAudioModelId: string | null = null;
 const managedModels = await import('../models/managed-models');
 mock.module('../models/managed-models', () => ({
   ...managedModels,
@@ -148,6 +164,7 @@ mock.module('../models/managed-models', () => ({
     runtimeManagedModel?.id === id ? runtimeManagedModel : undefined,
   isRuntimeManagedModelId: (id: string) => runtimeManagedModel?.id === id,
   isKnownManagedModelId: (id: string) => id === knownManagedModelId,
+  isManagedAudioModelId: (id: string) => id === managedAudioModelId,
 }));
 
 let capabilities = { reasoning: false, temperature: true };
@@ -163,7 +180,6 @@ function principal(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
-  pooledEnabled = false;
   flagHelperCalls = 0;
   resolveSessionProviderSecrets.mockClear();
   pooledSecrets = { configured: false, coolingDown: false, secrets: [] };
@@ -173,6 +189,10 @@ beforeEach(() => {
   resolveProjectSharedProviderSecrets.mockClear();
   tierByAccount = {};
   modelAccess = { disabledProviders: [], disabledModels: [] };
+  restrictedModels = [];
+  customProviders = [];
+  boundaryByAccount = {};
+  accountDataBoundary.mockClear();
   for (const key of Object.keys(config)) delete config[key];
   Object.assign(config, {
     KORTIX_MANAGED_PROVIDER_ENABLED: true,
@@ -188,6 +208,7 @@ beforeEach(() => {
   catalogUpstream = null;
   runtimeManagedModel = undefined;
   knownManagedModelId = null;
+  managedAudioModelId = null;
   capabilities = { reasoning: false, temperature: true };
   livePricingCalls = [];
   getAccountTier.mockClear();
@@ -216,7 +237,6 @@ describe('resolveCandidates — selected account key pool', () => {
     [false, undefined, 'provider_not_connected'],
     [true, 11, 'provider_pool_rate_limited'],
   ] as const)('selected BYOK pool coolingDown=%s refuses with %s', async (coolingDown, retryAfterSeconds, code) => {
-    pooledEnabled = true;
     catalogUpstream = { baseUrl: 'https://api.anthropic.com/v1', envVar: 'ANTHROPIC_API_KEY', kind: 'anthropic' };
     resolvedSecrets = [{ identifier: 'legacy', value: 'legacy-value' }];
     pooledSecrets = { configured: true, coolingDown, retryAfterSeconds, secrets: [] };
@@ -225,7 +245,7 @@ describe('resolveCandidates — selected account key pool', () => {
     expect(resolveProjectSecretsForConsumer).not.toHaveBeenCalled();
   });
 
-  test('the flag preserves legacy keys until enabled, then selects only granted pool keys', async () => {
+  test('a session selection serves only its granted pool keys, never the legacy key', async () => {
     catalogUpstream = { baseUrl: 'https://api.anthropic.com/v1', envVar: 'ANTHROPIC_API_KEY', kind: 'anthropic' };
     resolvedSecrets = [{ identifier: 'legacy', value: 'legacy-value' }];
     pooledSecrets = { configured: true, coolingDown: false, secrets: [
@@ -233,27 +253,24 @@ describe('resolveCandidates — selected account key pool', () => {
       { secretId: 'id-b', label: 'B', value: 'key-b' },
     ] };
     const p = principal({ sessionId: 'session-1' });
-    expect((await resolveCandidates(p, 'anthropic/claude-sonnet-4.6'))[0]?.credentialRef).toBe('legacy');
-    pooledEnabled = true;
     const candidates = await resolveCandidates(p, 'anthropic/claude-sonnet-4.6');
     expect(candidates.map((candidate) => candidate.poolSecretId)).toEqual(['id-a', 'id-b']);
     expect(candidates.map((candidate) => candidate.apiKey)).toEqual(['key-a', 'key-b']);
   });
 
-  // The key exists; the agent may not use it. Its own code, so a client never
-  // offers "connect a key" for a fix that lives in the agent's secret grant.
-  test('a narrowed agent grant blocks the pool at use time', async () => {
+  // A model key is a project secret the gateway uses. The agent's secret grant
+  // governs only what reaches its sandbox, so a narrowed grant does not block it.
+  test('a narrowed agent grant still reaches the pool', async () => {
     catalogUpstream = { baseUrl: 'https://api.anthropic.com/v1', envVar: 'ANTHROPIC_API_KEY', kind: 'anthropic' };
-    pooledEnabled = true;
     pooledSecrets = { configured: true, coolingDown: false, secrets: [{ secretId: 'id-a', label: 'A', value: 'key-a' }] };
-    await expect(resolveCandidates(principal({ sessionId: 'session-1', agentGrant: { env: [] } }),
-      'anthropic/claude-sonnet-4.6')).rejects.toMatchObject({ code: 'agent_grant_excludes' });
+    const candidates = await resolveCandidates(principal({ sessionId: 'session-1', agentGrant: { env: [] } }),
+      'anthropic/claude-sonnet-4.6');
+    expect(candidates.map((candidate) => candidate.apiKey)).toEqual(['key-a']);
   });
 
   // A key this API cannot decrypt is unusable, not a server error.
   test('a pooled key that cannot be read is skipped, and a pool of only such keys is not connected', async () => {
     catalogUpstream = { baseUrl: 'https://api.anthropic.com/v1', envVar: 'ANTHROPIC_API_KEY', kind: 'anthropic' };
-    pooledEnabled = true;
     pooledSecrets = { configured: true, coolingDown: false, secrets: [
       { secretId: 'unreadable', label: 'Old', value: null },
       { secretId: 'id-b', label: 'B', value: 'key-b' },
@@ -267,7 +284,6 @@ describe('resolveCandidates — selected account key pool', () => {
 
   test('an exhausted selected pool returns a rate-limit reason and never uses a legacy key', async () => {
     catalogUpstream = { baseUrl: 'https://api.anthropic.com/v1', envVar: 'ANTHROPIC_API_KEY', kind: 'anthropic' };
-    pooledEnabled = true;
     resolvedSecrets = [{ identifier: 'legacy', value: 'legacy-value' }];
     pooledSecrets = { configured: true, coolingDown: true, retryAfterSeconds: 7, secrets: [] };
     await expect(resolveCandidates(principal({ sessionId: 'session-1' }),
@@ -275,9 +291,130 @@ describe('resolveCandidates — selected account key pool', () => {
   });
 });
 
+// The Models panel stores API keys as named accounts. A request with no
+// session selection (the playground, a gateway API key, a session started
+// before the key, a trigger) read only the legacy project key, and answered
+// "No anthropic API key is connected" with a key in the panel (2026-11-11).
+describe('resolveCandidates — Models-panel keys without a session selection', () => {
+  const anthropic = () => {
+    catalogUpstream = { baseUrl: 'https://api.anthropic.com/v1', envVar: 'ANTHROPIC_API_KEY', kind: 'anthropic' };
+  };
+
+  test('a request with no selection uses the Models-panel keys the principal may use', async () => {
+    anthropic();
+    sharedSecrets = { coolingDown: false, secrets: [
+      { secretId: 'id-a', label: 'A', value: 'key-a' },
+      { secretId: 'id-b', label: 'B', value: 'key-b' },
+    ] };
+    const actor = principal();
+    const candidates = await resolveCandidates(actor, 'anthropic/claude-sonnet-4.6');
+    expect(candidates.map((c) => [c.apiKey, c.credentialRef, c.poolSecretId])).toEqual([
+      ['key-a', 'id-a', 'id-a'], ['key-b', 'id-b', 'id-b'],
+    ]);
+    expect(candidates.every((c) => c.billingMode === 'none' && c.markup === 0)).toBe(true);
+    expect(resolveProjectSharedProviderSecrets).toHaveBeenCalledWith({
+      accountId: actor.accountId, projectId: 'p1', userId: 'u1', grantUserId: 'u1',
+      providerId: 'anthropic', name: 'ANTHROPIC_API_KEY', sessionId: undefined, probe: undefined,
+    });
+  });
+
+  test('a Models-panel key wins over the legacy project key the panel does not show', async () => {
+    anthropic();
+    resolvedSecrets = [{ identifier: 'legacy', value: 'legacy-value' }];
+    sharedSecrets = { coolingDown: false, secrets: [{ secretId: 'id-a', label: 'A', value: 'key-a' }] };
+    const candidates = await resolveCandidates(principal({ sessionId: 'session-1' }), 'anthropic/claude-sonnet-4.6');
+    expect(candidates.map((c) => c.apiKey)).toEqual(['key-a']);
+    expect(resolveProjectSecretsForConsumer).not.toHaveBeenCalled();
+  });
+
+  test('with no usable Models-panel key, the legacy project key serves', async () => {
+    anthropic();
+    resolvedSecrets = [{ identifier: 'legacy', value: 'legacy-value' }];
+    const candidates = await resolveCandidates(principal({ sessionId: 'session-1' }), 'anthropic/claude-sonnet-4.6');
+    expect(candidates.map((c) => [c.apiKey, c.credentialRef, c.poolSecretId])).toEqual([['legacy-value', 'legacy', undefined]]);
+  });
+
+  test('a Models-panel key the API cannot read is skipped', async () => {
+    anthropic();
+    resolvedSecrets = [{ identifier: 'legacy', value: 'legacy-value' }];
+    sharedSecrets = { coolingDown: false, secrets: [{ secretId: 'unreadable', label: 'Old', value: null }] };
+    const candidates = await resolveCandidates(principal(), 'anthropic/claude-sonnet-4.6');
+    expect(candidates.map((c) => c.apiKey)).toEqual(['legacy-value']);
+  });
+
+  // One store (2026-11-11): every writer writes named keys, so the flag no
+  // longer hides them. With it off, a named key still serves first.
+  test('with the flag off, a named key still serves ahead of the legacy key', async () => {
+    anthropic();
+    resolvedSecrets = [{ identifier: 'legacy', value: 'legacy-value' }];
+    sharedSecrets = { coolingDown: false, secrets: [{ secretId: 'id-a', label: 'A', value: 'key-a' }] };
+    const candidates = await resolveCandidates(principal(), 'anthropic/claude-sonnet-4.6');
+    expect(candidates.map((c) => c.apiKey)).toEqual(['key-a']);
+    expect(resolveProjectSecretsForConsumer).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['a gateway API key', { keyId: 'gw-key' }],
+    ['a shared or unattended session', { sessionId: 'trigger-session', personalUserId: null }],
+  ] as const)('%s counts no member grant: only keys shared with the whole workspace', async (_name, overrides) => {
+    anthropic();
+    sharedSecrets = { coolingDown: false, secrets: [{ secretId: 'team', label: 'Team', value: 'team-key' }] };
+    const candidates = await resolveCandidates(principal(overrides), 'anthropic/claude-sonnet-4.6');
+    expect(candidates.map((c) => c.apiKey)).toEqual(['team-key']);
+    expect(resolveProjectSharedProviderSecrets).toHaveBeenCalledWith(expect.objectContaining({ grantUserId: null }));
+  });
+
+  test('a private session counts the grants of the person it acts for', async () => {
+    anthropic();
+    sharedSecrets = { coolingDown: false, secrets: [{ secretId: 'mine', label: 'Mine', value: 'my-key' }] };
+    await resolveCandidates(principal({ sessionId: 's', personalUserId: 'human-1' }), 'anthropic/claude-sonnet-4.6', { probe: true });
+    expect(resolveProjectSharedProviderSecrets).toHaveBeenCalledWith(expect.objectContaining({
+      userId: 'u1', grantUserId: 'human-1', sessionId: 's', probe: true,
+    }));
+  });
+
+  test('every Models-panel key resting and no legacy key: a rate limit with the earliest retry', async () => {
+    anthropic();
+    sharedSecrets = { coolingDown: true, retryAfterSeconds: 9, secrets: [] };
+    await expect(resolveCandidates(principal(), 'anthropic/claude-sonnet-4.6'))
+      .rejects.toMatchObject({ code: 'provider_pool_rate_limited', retryAfterSeconds: 9 });
+  });
+
+  test('every Models-panel key resting: the legacy project key serves', async () => {
+    anthropic();
+    resolvedSecrets = [{ identifier: 'legacy', value: 'legacy-value' }];
+    sharedSecrets = { coolingDown: true, retryAfterSeconds: 9, secrets: [] };
+    const candidates = await resolveCandidates(principal(), 'anthropic/claude-sonnet-4.6');
+    expect(candidates.map((c) => c.apiKey)).toEqual(['legacy-value']);
+  });
+
+  test('a key private to another member: not connected, and the error says why', async () => {
+    anthropic();
+    sharedSecrets = { coolingDown: false, secrets: [], withheld: 1 };
+    const refusal = await resolveCandidates(principal(), 'anthropic/claude-sonnet-4.6').catch((err) => err);
+    expect(refusal).toBeInstanceOf(GatewayResolutionError);
+    expect(refusal).toMatchObject({ code: 'provider_not_connected' });
+    expect(refusal.message).toContain('private');
+    expect(refusal.suggestion).toContain('everyone in the workspace');
+  });
+
+  test('a gateway API key with only private keys in the workspace: the error names the gateway key rule', async () => {
+    anthropic();
+    sharedSecrets = { coolingDown: false, secrets: [], withheld: 2 };
+    const refusal = await resolveCandidates(principal({ keyId: 'gw-key' }), 'anthropic/claude-sonnet-4.6').catch((err) => err);
+    expect(refusal).toMatchObject({ code: 'provider_not_connected' });
+    expect(refusal.message).toContain('gateway API key');
+  });
+
+  test('no key anywhere: the plain not-connected error', async () => {
+    anthropic();
+    await expect(resolveCandidates(principal(), 'anthropic/claude-sonnet-4.6'))
+      .rejects.toMatchObject({ code: 'provider_not_connected', message: 'No anthropic API key is connected for this project.' });
+  });
+});
+
 describe('resolveCandidates — one projects-row read per resolve', () => {
   test('the pooled flag never pays its own projects-row query', async () => {
-    pooledEnabled = true;
     catalogUpstream = { baseUrl: 'https://api.anthropic.com/v1', envVar: 'ANTHROPIC_API_KEY', kind: 'anthropic' };
     pooledSecrets = { configured: true, coolingDown: false, secrets: [
       { secretId: 'id-a', label: 'A', value: 'key-a' },
@@ -478,6 +615,29 @@ describe('resolveCandidates — BYOK billing', () => {
     );
   });
 
+  // The backfill moves the legacy AWS_REGION secret to a named row of provider
+  // `amazon-bedrock`; the legacy secret is then unread (llm-credential-move.ts).
+  test('BYOK Bedrock: the region of a named AWS_REGION row serves ahead of the legacy secret', async () => {
+    catalogUpstream = { envVar: 'AWS_BEARER_TOKEN_BEDROCK', kind: 'bedrock' };
+    secretsByName = { AWS_BEARER_TOKEN_BEDROCK: 'bedrock-bearer-key', AWS_REGION: 'us-west-2' };
+    resolveProjectSharedProviderSecrets.mockImplementation(async (input: unknown) => {
+      const { name } = input as { name: string };
+      return name === 'AWS_REGION'
+        ? { coolingDown: false, secrets: [{ secretId: 'region-row', label: 'Bedrock region', value: 'eu-central-1' }] }
+        : { coolingDown: false, secrets: [] };
+    });
+    try {
+      const p = principal();
+      tierByAccount[p.accountId] = 'pro';
+      const candidates = await resolveCandidates(p, 'amazon-bedrock/us.anthropic.claude-opus-4-8');
+      expect(candidates[0]).toMatchObject({ baseUrl: 'https://bedrock-runtime.eu-central-1.amazonaws.com', region: 'eu-central-1' });
+      // The region read is a probe: it never moves the session's account pin.
+      expect(resolveProjectSharedProviderSecrets).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'amazon-bedrock', name: 'AWS_REGION', probe: true }));
+    } finally {
+      resolveProjectSharedProviderSecrets.mockImplementation(async () => sharedSecrets);
+    }
+  });
+
   test('BYOK Bedrock with no AWS_REGION set: falls back to us-east-1', async () => {
     catalogUpstream = { envVar: 'AWS_BEARER_TOKEN_BEDROCK', kind: 'bedrock' };
     secretsByName = { AWS_BEARER_TOKEN_BEDROCK: 'bedrock-bearer-key', AWS_REGION: null };
@@ -654,6 +814,34 @@ describe('resolveCandidates — managed model tier gating', () => {
     expect(candidates[0]).toMatchObject({ provider: 'kortix-managed' });
   });
 
+  test('a private chat model and a managed audio model resolve to the managed upstream behind the same plan gate', async () => {
+    runtimeManagedModel = { id: 'small-private', private: true };
+    managedAudioModelId = 'stt-private';
+    const p = principal();
+    expect((await resolveCandidates(p, 'small-private'))[0]).toMatchObject({ provider: 'kortix-managed', resolvedModel: 'small-private' });
+    expect((await resolveCandidates(p, 'stt-private'))[0]).toMatchObject({ provider: 'kortix-managed', resolvedModel: 'stt-private' });
+    await expect(resolveCandidates(principal({ freeModelsOnly: true }), 'stt-private'))
+      .rejects.toMatchObject({ code: 'plan_upgrade_required' });
+    modelAccess = { disabledProviders: ['kortix'], disabledModels: [] };
+    await expect(resolveCandidates(p, 'stt-private')).rejects.toMatchObject({ code: 'provider_disabled' });
+  });
+
+  test('a restricted model resolves only for a project an operator turned it on for', async () => {
+    runtimeManagedModel = { id: 'kimi-k3.1-pro-abliterated', private: true };
+    knownManagedModelId = 'kimi-k3.1-pro-abliterated';
+    const p = principal();
+    await expect(resolveCandidates(p, 'kimi-k3.1-pro-abliterated')).rejects.toMatchObject({ code: 'model_not_found' });
+    // Another restricted id turned on does not open this one.
+    restrictedModels = ['deepseek-v4.1-flash-abliterated'];
+    await expect(resolveCandidates(p, 'kimi-k3.1-pro-abliterated')).rejects.toMatchObject({ code: 'model_not_found' });
+    restrictedModels = ['kimi-k3.1-pro-abliterated'];
+    expect((await resolveCandidates(p, 'kimi-k3.1-pro-abliterated'))[0])
+      .toMatchObject({ provider: 'kortix-managed', resolvedModel: 'kimi-k3.1-pro-abliterated' });
+    // Turned on, it still takes the managed-model plan gate.
+    await expect(resolveCandidates(principal({ freeModelsOnly: true }), 'kimi-k3.1-pro-abliterated'))
+      .rejects.toMatchObject({ code: 'plan_upgrade_required' });
+  });
+
   test('a known managed model with the provider disabled throws model_disabled_on_deployment', async () => {
     config.KORTIX_MANAGED_PROVIDER_ENABLED = false;
     runtimeManagedModel = { id: 'glm-5.3-flash' };
@@ -694,7 +882,6 @@ describe('resolveCandidates — codex + unknown provider', () => {
   // A project default saved before gpt-5.5 left the lineup kept pinning new
   // sessions to it, and every turn died on ChatGPT's 400 (2026-10-16).
   test('a slug the ChatGPT backend refuses is retired, even with a connected account', async () => {
-    pooledEnabled = true;
     codexCredential = { access: 'legacy-token' };
     await expect(resolveCandidates(principal({ sessionId: 'session-1' }), 'codex/gpt-5.5'))
       .rejects.toMatchObject({ code: 'model_retired' });
@@ -705,7 +892,6 @@ describe('resolveCandidates — codex + unknown provider', () => {
     [false, undefined, 'provider_not_connected'],
     [true, 13, 'provider_pool_rate_limited'],
   ] as const)('selected Codex pool coolingDown=%s refuses with %s', async (coolingDown, retryAfterSeconds, code) => {
-    pooledEnabled = true;
     codexCredential = { access: 'legacy-token' };
     pooledSecrets = { configured: true, coolingDown, retryAfterSeconds, secrets: [] };
     await expect(resolveCandidates(principal({ sessionId: 'session-1' }), 'codex/gpt-6.1-sol'))
@@ -716,7 +902,6 @@ describe('resolveCandidates — codex + unknown provider', () => {
   // A rest longer than a rate limit is ChatGPT's plan limit (days). "Cooling
   // down" and a 60 s retry told a prod Slack thread to try again in a minute.
   test('a selected Codex pool resting for days says its usage limit and when it resets, with no retry', async () => {
-    pooledEnabled = true;
     pooledSecrets = { configured: true, coolingDown: true, retryAfterSeconds: 414_374, secrets: [] };
     const refusal = await resolveCandidates(principal({ sessionId: 'session-1' }), 'codex/gpt-6.1-sol').catch((e) => e);
     // No client retry hint, but the rest itself travels on for the gateway's route hold.
@@ -728,14 +913,12 @@ describe('resolveCandidates — codex + unknown provider', () => {
 
   // Dev showed "resets in 3 days" for a rest of 4 days less a few seconds.
   test('a rest just under a whole number of days reads as that number', async () => {
-    pooledEnabled = true;
     pooledSecrets = { configured: true, coolingDown: true, retryAfterSeconds: 4 * 86_400 - 30, secrets: [] };
     const refusal = await resolveCandidates(principal({ sessionId: 'session-1' }), 'codex/gpt-6.1-sol').catch((e) => e);
     expect(refusal.message).toBe('All selected ChatGPT connections reached their usage limit. The first resets in 4 days.');
   });
 
   test('every shared ChatGPT account resting for hours names the hours', async () => {
-    pooledEnabled = true;
     sharedSecrets = { coolingDown: true, retryAfterSeconds: 3 * 3600 + 100, secrets: [] };
     const refusal = await resolveCandidates(principal({ sessionId: 's', personalUserId: null }), 'codex/gpt-6').catch((e) => e);
     expect(refusal.message).toBe('All ChatGPT connections shared with this project reached their usage limit. The first resets in 3 hours.');
@@ -743,7 +926,6 @@ describe('resolveCandidates — codex + unknown provider', () => {
   });
 
   test('selected Codex account descriptor retains its credential and pool references', async () => {
-    pooledEnabled = true;
     pooledSecrets = { configured: true, coolingDown: false, secrets: [
       { secretId: 'selected', label: 'Selected', value: JSON.stringify({ openai: { access: 'oauth-token' } }) },
     ] };
@@ -756,7 +938,6 @@ describe('resolveCandidates — codex + unknown provider', () => {
   });
 
   test('a shared project gateway key never borrows its creator’s personal ChatGPT account', async () => {
-    pooledEnabled = true;
     codexCredential = { access: 'legacy-token' };
     defaultCodexSecret = { secretId: 'private', label: 'Private account', value: JSON.stringify({ openai: { access: 'private-token' } }) };
     const candidates = await resolveCandidates(principal({ keyId: 'shared-project-key' }), 'codex/gpt-6.1-sol');
@@ -764,7 +945,6 @@ describe('resolveCandidates — codex + unknown provider', () => {
   });
 
   test('an unselected session uses the caller’s newest personal ChatGPT account', async () => {
-    pooledEnabled = true;
     codexCredential = { access: 'legacy-token' };
     defaultCodexSecret = { secretId: 'mine', label: 'My account', value: JSON.stringify({ openai: { access: 'mine-token' } }) };
     const candidates = await resolveCandidates(principal({ sessionId: 'session-1' }), 'codex/gpt-6.1-sol');
@@ -775,7 +955,6 @@ describe('resolveCandidates — codex + unknown provider', () => {
   // The personal default skipped the rest a 429 recorded: every request went
   // to ChatGPT again and was refused (dev, 2026-10-20).
   test('a resting personal ChatGPT account is unavailable, with its rest, when nothing shared can serve', async () => {
-    pooledEnabled = true;
     defaultCodexSecret = { secretId: 'mine', label: 'My account', value: JSON.stringify({ openai: { access: 'mine-token' } }), restingSeconds: 180 } as PooledSecret;
     const refusal = await resolveCandidates(principal({ sessionId: 'session-1' }), 'codex/gpt-6.1-sol').catch((e) => e);
     expect(refusal).toBeInstanceOf(GatewayResolutionError);
@@ -784,7 +963,6 @@ describe('resolveCandidates — codex + unknown provider', () => {
   });
 
   test('a resting personal ChatGPT account yields to a ready shared account', async () => {
-    pooledEnabled = true;
     defaultCodexSecret = { secretId: 'mine', label: 'My account', value: JSON.stringify({ openai: { access: 'mine-token' } }), restingSeconds: 180 } as PooledSecret;
     sharedSecrets = { coolingDown: false, secrets: [{ secretId: 'team', label: 'Team', value: JSON.stringify({ openai: { access: 'team-token' } }) }] };
     const candidates = await resolveCandidates(principal({ sessionId: 'session-1' }), 'codex/gpt-6.1-sol');
@@ -792,14 +970,12 @@ describe('resolveCandidates — codex + unknown provider', () => {
   });
 
   test('the personal ChatGPT account is a pool account, so a 429 records its rest', async () => {
-    pooledEnabled = true;
     defaultCodexSecret = { secretId: 'mine', label: 'My account', value: JSON.stringify({ openai: { access: 'mine-token' } }) };
     const [candidate] = await resolveCandidates(principal({ sessionId: 'session-1' }), 'codex/gpt-6.1-sol');
     expect(candidate).toMatchObject({ credentialRef: 'mine', poolSecretId: 'mine' });
   });
 
   test('a selected ChatGPT pool uses separate OAuth accounts and never the project login', async () => {
-    pooledEnabled = true;
     codexCredential = { access: 'legacy-token' };
     pooledSecrets = { configured: true, coolingDown: false, secrets: [
       { secretId: 'account-a', label: 'Personal', value: JSON.stringify({ openai: { access: 'oauth-a' } }) },
@@ -812,26 +988,14 @@ describe('resolveCandidates — codex + unknown provider', () => {
     expect(resolveCodexCredential).not.toHaveBeenCalled();
   });
 
-  test('a narrowed agent grant blocks a selected ChatGPT pool with its own code', async () => {
-    pooledEnabled = true;
-    pooledSecrets = { configured: true, coolingDown: false, secrets: [
-      { secretId: 'account-a', label: 'Personal', value: JSON.stringify({ openai: { access: 'oauth-a' } }) },
-    ] };
-    await expect(resolveCandidates(principal({ sessionId: 'session-1', agentGrant: { env: ['GITHUB_TOKEN'] } }),
-      'codex/gpt-6.1-sol')).rejects.toMatchObject({ code: 'agent_grant_excludes' });
-    expect(resolveCodexAccountCredential).not.toHaveBeenCalled();
-  });
-
-  test('a narrowed agent grant blocks the personal ChatGPT default with its own code', async () => {
-    pooledEnabled = true;
+  test('a narrowed agent grant still reaches the personal ChatGPT default', async () => {
     defaultCodexSecret = { secretId: 'mine', label: 'My account', value: JSON.stringify({ openai: { access: 'mine-token' } }) };
-    await expect(resolveCandidates(principal({ sessionId: 'session-1', agentGrant: { env: [] } }),
-      'codex/gpt-6.1-sol')).rejects.toMatchObject({ code: 'agent_grant_excludes' });
-    expect(resolveCodexAccountCredential).not.toHaveBeenCalled();
+    const candidates = await resolveCandidates(principal({ sessionId: 'session-1', agentGrant: { env: [] } }),
+      'codex/gpt-6.1-sol');
+    expect(candidates.map((candidate) => candidate.apiKey)).toEqual(['mine-token']);
   });
 
   test('an agent grant that names CODEX_AUTH_JSON reaches the personal ChatGPT default', async () => {
-    pooledEnabled = true;
     defaultCodexSecret = { secretId: 'mine', label: 'My account', value: JSON.stringify({ openai: { access: 'mine-token' } }) };
     const candidates = await resolveCandidates(principal({ sessionId: 'session-1', agentGrant: { env: ['codex_auth_json'] } }),
       'codex/gpt-6.1-sol');
@@ -841,7 +1005,6 @@ describe('resolveCandidates — codex + unknown provider', () => {
   // The error names the account to reconnect: a member with several ChatGPT
   // accounts cannot otherwise tell which one stopped working.
   test('a selected ChatGPT account whose login fails is named in the error', async () => {
-    pooledEnabled = true;
     pooledSecrets = { configured: true, coolingDown: false, secrets: [
       { secretId: 'work', label: 'ChatGPT · Work', value: JSON.stringify({ openai: {} }) },
     ] };
@@ -853,7 +1016,6 @@ describe('resolveCandidates — codex + unknown provider', () => {
   });
 
   test('several failing ChatGPT accounts are listed, three at most', async () => {
-    pooledEnabled = true;
     pooledSecrets = { configured: true, coolingDown: false, secrets: ['A', 'B', 'C', 'D', 'E'].map((label) => ({
       secretId: `id-${label}`, label, value: null,
     })) };
@@ -865,7 +1027,6 @@ describe('resolveCandidates — codex + unknown provider', () => {
   });
 
   test('the personal ChatGPT default names its account', async () => {
-    pooledEnabled = true;
     defaultCodexSecret = { secretId: 'mine', label: 'ChatGPT · Me', value: null };
     await expect(resolveCandidates(principal({ sessionId: 'session-1' }), 'codex/gpt-6.1-sol')).rejects.toMatchObject({
       code: 'provider_reauth_required',
@@ -875,7 +1036,6 @@ describe('resolveCandidates — codex + unknown provider', () => {
   });
 
   test('the credential resolver receives the version each account was read at', async () => {
-    pooledEnabled = true;
     const readAt = new Date('2026-09-25T10:00:00.123Z');
     pooledSecrets = { configured: true, coolingDown: false, secrets: [
       { secretId: 'account-a', label: 'A', value: JSON.stringify({ openai: { access: 'oauth-a' } }), updatedAt: readAt },
@@ -959,7 +1119,6 @@ describe('explicit project model access', () => {
 });
 
 test('a prospective ChatGPT pool validates through the same member-bound resolver before a session exists', async () => {
-  pooledEnabled = true;
   pooledSecrets = { configured: true, coolingDown: false, secrets: [
     { secretId: 'shared', label: 'Shared', value: JSON.stringify({ openai: { access: 'shared-token' } }) },
   ] };
@@ -971,14 +1130,13 @@ test('a prospective ChatGPT pool validates through the same member-bound resolve
 });
 
 test('an explicitly empty prospective pool never borrows the legacy project credential', async () => {
-  pooledEnabled = true;
   codexCredential = { access: 'legacy-token' };
   pooledSecrets = { configured: true, coolingDown: false, secrets: [] };
   await expect(resolveCandidates(principal(), 'codex/gpt-6.1-sol', { providerSecretPools: { codex: [] } })).rejects.toMatchObject({ code: 'provider_not_connected' });
   expect(resolveCodexCredential).not.toHaveBeenCalled();
 });
 
-// Incident 2026-09-26: with `pooled_provider_secrets` ON, a ChatGPT account
+// Incident 2026-09-26: a ChatGPT account
 // shared with "Everyone in this project" reached only sessions with an explicit
 // pool or the member who created it. Slack, cron-trigger, and agent-started
 // sessions have no pool row, so they fell through to the legacy project
@@ -989,7 +1147,6 @@ describe('resolveCandidates — codex, unconfigured session, project-shared Chat
   });
 
   test('an agent-principal session (no on-behalf-of human) uses a project-shared account', async () => {
-    pooledEnabled = true;
     sharedSecrets = { coolingDown: false, secrets: [account('team', 'team-token')] };
     const actor = principal({ sessionId: 'trigger-session', personalUserId: null });
     const candidates = await resolveCandidates(actor, 'codex/gpt-6');
@@ -997,13 +1154,14 @@ describe('resolveCandidates — codex, unconfigured session, project-shared Chat
     expect(resolveProjectSharedProviderSecrets).toHaveBeenCalledWith({
       accountId: actor.accountId, projectId: 'p1', userId: 'u1', grantUserId: null,
       providerId: 'codex', name: 'CODEX_AUTH_JSON',
+      // The session's call: its pinned shared account serves first (account-routing.ts).
+      sessionId: 'trigger-session', probe: undefined,
     });
     expect(resolveDefaultCodexAccountSecret).not.toHaveBeenCalled();
     expect(resolveCodexCredential).not.toHaveBeenCalled();
   });
 
   test('a member who did not create the shared account uses it', async () => {
-    pooledEnabled = true;
     sharedSecrets = { coolingDown: false, secrets: [account('team', 'team-token')] };
     const actor = principal({ userId: 'u2', sessionId: 'slack-session' });
     const candidates = await resolveCandidates(actor, 'codex/gpt-6');
@@ -1014,7 +1172,6 @@ describe('resolveCandidates — codex, unconfigured session, project-shared Chat
   });
 
   test('a member-restricted account the principal is not granted stays unusable: provider_not_connected', async () => {
-    pooledEnabled = true;
     // The usable-key read filtered it out; nothing shared remains.
     sharedSecrets = { coolingDown: false, secrets: [] };
     await expect(resolveCandidates(principal({ sessionId: 's', personalUserId: null }), 'codex/gpt-6'))
@@ -1022,7 +1179,6 @@ describe('resolveCandidates — codex, unconfigured session, project-shared Chat
   });
 
   test('an explicit session pool still wins over the shared accounts', async () => {
-    pooledEnabled = true;
     pooledSecrets = { configured: true, coolingDown: false, secrets: [account('picked', 'picked-token')] };
     sharedSecrets = { coolingDown: false, secrets: [account('team', 'team-token')] };
     const candidates = await resolveCandidates(principal({ sessionId: 's' }), 'codex/gpt-6');
@@ -1031,7 +1187,6 @@ describe('resolveCandidates — codex, unconfigured session, project-shared Chat
   });
 
   test('the caller’s personal account is still preferred over the shared accounts', async () => {
-    pooledEnabled = true;
     defaultCodexSecret = account('mine', 'mine-token');
     sharedSecrets = { coolingDown: false, secrets: [account('team', 'team-token')] };
     const candidates = await resolveCandidates(principal({ sessionId: 's' }), 'codex/gpt-6');
@@ -1040,7 +1195,6 @@ describe('resolveCandidates — codex, unconfigured session, project-shared Chat
   });
 
   test('the shared accounts are preferred over the legacy project connection', async () => {
-    pooledEnabled = true;
     codexCredential = { access: 'legacy-token' };
     sharedSecrets = { coolingDown: false, secrets: [account('team', 'team-token')] };
     const candidates = await resolveCandidates(principal({ sessionId: 's', personalUserId: null }), 'codex/gpt-6');
@@ -1049,14 +1203,12 @@ describe('resolveCandidates — codex, unconfigured session, project-shared Chat
   });
 
   test('an expired shared account falls through to the next one, oldest first', async () => {
-    pooledEnabled = true;
     sharedSecrets = { coolingDown: false, secrets: [account('old-expired', null), account('newer', 'newer-token'), account('newest', 'newest-token')] };
     const candidates = await resolveCandidates(principal({ sessionId: 's', personalUserId: null }), 'codex/gpt-6');
     expect(candidates.map((c) => c.poolSecretId)).toEqual(['newer', 'newest']);
   });
 
   test('a shared account whose refresh throws is treated as expired, not as a crash', async () => {
-    pooledEnabled = true;
     sharedSecrets = { coolingDown: false, secrets: [account('broken', 'x'), account('ok', 'ok-token')] };
     codexAccountRefreshFails = new Set(['broken']);
     const candidates = await resolveCandidates(principal({ sessionId: 's', personalUserId: null }), 'codex/gpt-6');
@@ -1064,14 +1216,12 @@ describe('resolveCandidates — codex, unconfigured session, project-shared Chat
   });
 
   test('every shared account expired and no legacy connection: provider_reauth_required, not provider_not_connected', async () => {
-    pooledEnabled = true;
     sharedSecrets = { coolingDown: false, secrets: [account('a', null), account('b', null)] };
     await expect(resolveCandidates(principal({ sessionId: 's', personalUserId: null }), 'codex/gpt-6'))
       .rejects.toMatchObject({ code: 'provider_reauth_required' });
   });
 
   test('the shared accounts whose login fails are named, with who can fix them', async () => {
-    pooledEnabled = true;
     const unattended = principal({ sessionId: 's', personalUserId: null });
     sharedSecrets = { coolingDown: false, secrets: [account('Team A', null)] };
     await expect(resolveCandidates(unattended, 'codex/gpt-6')).rejects.toMatchObject({
@@ -1087,7 +1237,6 @@ describe('resolveCandidates — codex, unconfigured session, project-shared Chat
   });
 
   test('the credential resolver receives the version each shared account was read at', async () => {
-    pooledEnabled = true;
     const readAt = new Date('2026-09-28T08:00:00.000Z');
     sharedSecrets = { coolingDown: false, secrets: [{ ...account('team', 'team-token'), updatedAt: readAt }] };
     await resolveCandidates(principal({ sessionId: 's', personalUserId: null }), 'codex/gpt-6');
@@ -1095,7 +1244,6 @@ describe('resolveCandidates — codex, unconfigured session, project-shared Chat
   });
 
   test('every shared account expired but a legacy connection exists: the legacy connection serves', async () => {
-    pooledEnabled = true;
     codexCredential = { access: 'legacy-token' };
     sharedSecrets = { coolingDown: false, secrets: [account('a', null)] };
     const candidates = await resolveCandidates(principal({ sessionId: 's', personalUserId: null }), 'codex/gpt-6');
@@ -1103,39 +1251,28 @@ describe('resolveCandidates — codex, unconfigured session, project-shared Chat
   });
 
   test('every shared account cooling down and no legacy connection: provider_pool_rate_limited with retry-after', async () => {
-    pooledEnabled = true;
     sharedSecrets = { coolingDown: true, retryAfterSeconds: 9, secrets: [] };
     await expect(resolveCandidates(principal({ sessionId: 's', personalUserId: null }), 'codex/gpt-6'))
       .rejects.toMatchObject({ code: 'provider_pool_rate_limited', retryAfterSeconds: 9 });
   });
 
-  test('an agent whose secret grant omits CODEX_AUTH_JSON never uses a shared account', async () => {
-    pooledEnabled = true;
+  test('an agent whose secret grant omits CODEX_AUTH_JSON still uses a shared account', async () => {
     sharedSecrets = { coolingDown: false, secrets: [account('team', 'team-token')] };
     const actor = principal({ sessionId: 's', personalUserId: null, agentGrant: { env: ['OTHER'] } });
-    await expect(resolveCandidates(actor, 'codex/gpt-6')).rejects.toMatchObject({
-      code: 'agent_grant_excludes', message: 'The running agent cannot use ChatGPT connections.',
-    });
-    expect(resolveCodexAccountCredential).not.toHaveBeenCalled();
-    // The legacy project connection it could use before this change still serves it.
-    codexCredential = { access: 'legacy-token' };
-    expect((await resolveCandidates(actor, 'codex/gpt-6')).map((c) => c.apiKey)).toEqual(['legacy-token']);
+    await expect(resolveCandidates(actor, 'codex/gpt-6')).resolves.toBeDefined();
+    expect(resolveCodexAccountCredential).toHaveBeenCalled();
   });
 
-  test('an agent without the grant gets the grant refusal, not a cooldown, when every shared account cools down', async () => {
-    pooledEnabled = true;
+  test('an agent without CODEX_AUTH_JSON in its grant gets the cooldown when every shared account cools down', async () => {
     sharedSecrets = { coolingDown: true, retryAfterSeconds: 9, secrets: [] };
     const actor = principal({ sessionId: 's', personalUserId: null, agentGrant: { env: ['OTHER'] } });
-    await expect(resolveCandidates(actor, 'codex/gpt-6')).rejects.toMatchObject({
-      code: 'agent_grant_excludes', message: 'The running agent cannot use ChatGPT connections.',
-    });
+    await expect(resolveCandidates(actor, 'codex/gpt-6')).rejects.toMatchObject({ code: 'provider_pool_rate_limited' });
   });
 
   // Claude Code and other external clients reach the gateway with a project
   // key. Only accounts shared with the whole project count: the key carries no
   // member, so no personal grant applies (`grantUserId: null`).
   test('a project gateway API key (keyId) uses the accounts shared with the whole project', async () => {
-    pooledEnabled = true;
     codexCredential = { access: 'legacy-token' };
     sharedSecrets = { coolingDown: false, secrets: [account('team', 'team-token')] };
     const actor = principal({ keyId: 'kgw' });
@@ -1150,20 +1287,29 @@ describe('resolveCandidates — codex, unconfigured session, project-shared Chat
   });
 
   test('a project gateway API key with no project-wide account falls back to the legacy connection', async () => {
-    pooledEnabled = true;
     codexCredential = { access: 'legacy-token' };
     sharedSecrets = { coolingDown: false, secrets: [] };
     const candidates = await resolveCandidates(principal({ keyId: 'kgw' }), 'codex/gpt-6');
     expect(candidates.map((c) => c.apiKey)).toEqual(['legacy-token']);
   });
 
-  test('flag off: shared accounts are never read', async () => {
-    pooledEnabled = false;
+  test('a gateway API key whose workspace has only private ChatGPT accounts: the refusal names the rule and the way out', async () => {
+    codexCredential = null;
+    sharedSecrets = { coolingDown: false, withheld: 1, secrets: [] };
+    const refusal = await resolveCandidates(principal({ keyId: 'kgw' }), 'codex/gpt-6').catch((err) => err);
+    expect(refusal).toMatchObject({ code: 'provider_not_connected' });
+    expect(refusal.message).toContain('a gateway API key uses only ChatGPT accounts shared with everyone');
+    expect(refusal.suggestion).toContain('personal access token');
+    // The legacy project connection still serves first when there is one.
+    codexCredential = { access: 'legacy-token' };
+    expect((await resolveCandidates(principal({ keyId: 'kgw' }), 'codex/gpt-6')).map((c) => c.apiKey)).toEqual(['legacy-token']);
+  });
+
+  test('in a session, a shared named account serves ahead of the legacy login', async () => {
     codexCredential = { access: 'legacy-token' };
     sharedSecrets = { coolingDown: false, secrets: [account('team', 'team-token')] };
     const candidates = await resolveCandidates(principal({ sessionId: 's' }), 'codex/gpt-6');
-    expect(candidates.map((c) => c.apiKey)).toEqual(['legacy-token']);
-    expect(resolveProjectSharedProviderSecrets).not.toHaveBeenCalled();
+    expect(candidates.map((c) => c.apiKey)).toEqual(['team-token']);
   });
 });
 
@@ -1175,5 +1321,85 @@ describe('Free plan recovery guidance', () => {
         code: 'plan_upgrade_required',
         suggestion: 'Your plan includes no Kortix-managed models. Upgrade to Credits, or connect your own provider key or ChatGPT account. List connected models with /v1/llm/v1/models?scope=picker in your project.',
       });
+  });
+});
+
+describe('Claude subscription models require session execution', () => {
+  for (const model of ['opus', 'sonnet', 'haiku', 'fable']) {
+    for (const sessionId of [undefined, 'synthetic-session']) {
+      test(`${model}, session ${sessionId ?? 'absent'}: gateway reports the execution boundary`, async () => {
+        const ref = `claude-agent/${model}`;
+        const result = resolveCandidates(principal({ sessionId }), ref);
+        await expect(result).rejects.toBeInstanceOf(GatewayResolutionError);
+        await expect(result).rejects.toMatchObject({
+          code: 'model_not_found',
+          message: `"${ref}" runs through Claude Code inside sessions only. Test it by starting a session with this model; the gateway playground and chat completions cannot execute it.`,
+          suggestion: 'Start a session with this model, or choose a gateway-compatible model for this request.',
+        });
+      });
+    }
+  }
+});
+
+describe('resolveCandidates — EU data boundary', () => {
+  // Decision 2026-12-03: the boundary refuses no model or provider. Where the
+  // data goes depends on the provider and its setup; the status `models` part
+  // says so. The gateway carries the boundary to dispatch, where a bare id on
+  // an eu-* Bedrock key derives only eu. profiles (dispatch.test.ts).
+  const eu = (overrides: Record<string, unknown> = {}) => principal({ dataBoundary: 'eu', ...overrides });
+  const bedrock = (region: string | null) => {
+    catalogUpstream = { envVar: 'AWS_BEARER_TOKEN_BEDROCK', kind: 'bedrock' };
+    secretsByName = { AWS_BEARER_TOKEN_BEDROCK: 'bedrock-bearer-key', AWS_REGION: region };
+  };
+
+  test('a Kortix-managed model, a custom provider and an own key outside the EU all resolve', async () => {
+    runtimeManagedModel = { id: 'glm-5.3-flash' };
+    expect((await resolveCandidates(eu(), 'glm-5.3-flash')).length).toBeGreaterThan(0);
+
+    customProviders = [{ id: 'acme', name: 'Acme', baseUrl: 'https://llm.acme.test/v1', models: [{ id: 'm1' }] }];
+    expect((await resolveCandidates(eu(), 'acme/m1'))[0]).toMatchObject({ provider: 'acme', resolvedModel: 'm1' });
+
+    catalogUpstream = { baseUrl: 'https://api.openai.com/v1', envVar: 'OPENAI_API_KEY', kind: 'openai-compat' };
+    resolvedSecret = 'sk-own';
+    expect((await resolveCandidates(eu(), 'openai/gpt-6.1'))[0]).toMatchObject({ apiKey: 'sk-own', dataBoundary: 'eu' });
+  });
+
+  test('own Bedrock key on an eu-* endpoint, bare id: served, carrying the boundary for dispatch', async () => {
+    bedrock('eu-central-1');
+    const [candidate] = await resolveCandidates(eu(), 'amazon-bedrock/anthropic.claude-opus-4-8');
+    expect(candidate).toMatchObject({
+      provider: 'amazon-bedrock', kind: 'bedrock', region: 'eu-central-1', dataBoundary: 'eu',
+      baseUrl: 'https://bedrock-runtime.eu-central-1.amazonaws.com', resolvedModel: 'anthropic.claude-opus-4-8',
+    });
+  });
+
+  test('own Bedrock key on an eu-* endpoint: a us. Anthropic profile is rewritten to eu. and served', async () => {
+    bedrock('eu-west-1');
+    const [candidate] = await resolveCandidates(eu(), 'amazon-bedrock/us.anthropic.claude-opus-4-8');
+    expect(candidate).toMatchObject({ resolvedModel: 'eu.anthropic.claude-opus-4-8', dataBoundary: 'eu' });
+  });
+
+  test('own Bedrock key: a global. profile or a US region is the customer\'s choice and is served as set up', async () => {
+    bedrock('eu-central-1');
+    expect((await resolveCandidates(eu(), 'amazon-bedrock/global.anthropic.claude-opus-4-8'))[0]).toMatchObject({ resolvedModel: 'global.anthropic.claude-opus-4-8' });
+    bedrock('us-east-1');
+    expect((await resolveCandidates(eu(), 'amazon-bedrock/anthropic.claude-opus-4-8'))[0]).toMatchObject({ region: 'us-east-1', dataBoundary: 'eu' });
+  });
+
+  test('a principal that does not carry the boundary has it read from the account', async () => {
+    bedrock('eu-central-1');
+    const p = principal();
+    boundaryByAccount[p.accountId] = 'eu';
+    expect((await resolveCandidates(p, 'amazon-bedrock/anthropic.claude-opus-4-8'))[0]).toMatchObject({ dataBoundary: 'eu' });
+    expect(accountDataBoundary).toHaveBeenCalledWith(p.accountId);
+  });
+
+  test('a principal that carries no boundary (null) is not read again and resolves as before', async () => {
+    bedrock('us-east-1');
+    const p = principal({ dataBoundary: null });
+    const [candidate] = await resolveCandidates(p, 'amazon-bedrock/anthropic.claude-opus-4-8');
+    expect(candidate).toMatchObject({ region: 'us-east-1' });
+    expect(candidate.dataBoundary).toBeUndefined();
+    expect(accountDataBoundary).not.toHaveBeenCalled();
   });
 });

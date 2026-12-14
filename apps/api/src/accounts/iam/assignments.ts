@@ -13,12 +13,18 @@
 // project.connector.connections.manage for a `connection` object grant,
 // member.update for an account role, policy.create for a custom role), so the
 // ceiling cannot be side-stepped by picking a different route — which is
-// exactly what five parallel endpoints made possible.
+// exactly what five parallel endpoints made possible. A config row (a config
+// grant or a stored general access row) is refused to every writer, 403
+// `config_access_via_drive`: only the Drive access routes change one, with
+// manage at its path (iam/assignments.ts `CONFIG_ACCESS_VIA_DRIVE`). A Files
+// folder row (`object_type` `folder`) is refused the same way, 403
+// `folder_access_via_drive` (`FOLDER_ACCESS_VIA_DRIVE`, A2.14).
+import { onAgentGrantChange } from '../../drives/agent-folder';
 import { propagateProjectSecretsToActiveSandboxes } from '../../projects/lib/sandbox-env-sync';
 import { createRoute, z } from '@hono/zod-openapi';
 import { bindableRoleRow } from '../../iam/role-read';
 import { json, errors, auth } from '../../openapi';
-import { ACCOUNT_ACTIONS, assertAuthorized } from '../../iam';
+import { ACCOUNT_ACTIONS, assertAuthorized, toWorkspaceAction, workspaceFactsOf } from '../../iam';
 import { actorOf } from '../../iam/actor';
 import {
   assignRole,
@@ -33,6 +39,7 @@ import { iamRouter, AccountIdParam } from './app';
 import { requireEntitlement } from './http-helpers';
 import { readJsonObject } from '../../shared/http-body';
 import { isUuid } from '../../shared/validate';
+import { accountIdParam } from '../../shared/route-params';
 
 const PRINCIPAL_TYPES = ['user', 'group', 'service_account', 'pending', 'project'] as const;
 const SCOPE_TYPES = ['account', 'project'] as const;
@@ -47,8 +54,13 @@ const AssignmentSchema = z
     role_id: z.string(),
     role_key: z.string(),
     role_is_system: z.boolean(),
+    /** The stored scope (`account` | `project`); kept for old clients. */
     scope_type: z.string(),
     scope_id: z.string().nullable(),
+    /** One scope (design.md C8): `workspace`, or `object` for an object grant inside it. */
+    scope: z.enum(['workspace', 'object']),
+    /** The workspace the assignment reaches; null on a split_pending account's account-scope rows. */
+    workspace_id: z.string().nullable(),
     object_type: z.string().nullable(),
     object_id: z.string().nullable(),
     expires_at: z.string().nullable(),
@@ -61,8 +73,14 @@ const AssignmentSchema = z
 
 const PermissionSchema = z
   .object({
+    /** The stored (legacy) action name; inputs accept both names. */
     action: z.string(),
+    /** The workspace name of the action: the one to show and to write. */
+    workspace_action: z.string(),
+    /** The stored scope (`account` | `project`); kept for old clients. */
     scope_type: z.string(),
+    /** One scope (design.md C8). */
+    scope: z.literal('workspace'),
     resource_type: z.string(),
     delegable: z.boolean(),
     description: z.string(),
@@ -82,7 +100,17 @@ function resyncSecretAudience(row: AssignmentRow): void {
   void propagateProjectSecretsToActiveSandboxes(row.scopeId);
 }
 
-function serialize(row: AssignmentRow) {
+/**
+ * An agent grant changed (the Access dialog's agent access): running boxes of
+ * the project attach or detach that agent's own folder (/drives/agent, Bots).
+ * Detached, like the secret resync.
+ */
+function resyncAgentFolderMounts(row: AssignmentRow): void {
+  if (row.objectType !== 'agent' || row.scopeType !== 'project' || !row.scopeId) return;
+  void onAgentGrantChange(row.scopeId, row.objectId);
+}
+
+function serialize(row: AssignmentRow, accountWorkspaceId: string | null) {
   return {
     assignment_id: row.assignmentId,
     account_id: row.accountId,
@@ -93,6 +121,10 @@ function serialize(row: AssignmentRow) {
     role_is_system: row.roleIsSystem,
     scope_type: row.scopeType,
     scope_id: row.scopeId,
+    scope: row.objectType ? ('object' as const) : ('workspace' as const),
+    // A project row names its workspace; an account row reaches the account's
+    // one workspace (null while the account is split_pending).
+    workspace_id: row.scopeType === 'project' ? row.scopeId : accountWorkspaceId,
     object_type: row.objectType,
     object_id: row.objectId,
     expires_at: row.expiresAt ? row.expiresAt.toISOString() : null,
@@ -115,7 +147,10 @@ export function registerIamAssignmentsRoutes(): void {
   iamRouter.openapi(
     createRoute({
       method: 'get',
-      path: '/{accountId}/iam/assignments',
+      path: '/{workspaceId}/iam/assignments',
+      operationId: 'iam.assignments.list',
+      'x-kortix-action': ACCOUNT_ACTIONS.POLICY_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'List role assignments',
       ...auth,
@@ -137,8 +172,8 @@ export function registerIamAssignmentsRoutes(): void {
         ...errors(400, 401, 403),
       },
     }),
-    async (c: any) => {
-      const accountId = c.req.param('accountId');
+    async (c) => {
+      const accountId = accountIdParam(c);
       await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.POLICY_READ);
 
       const principalType = oneOf(PRINCIPAL_TYPES, c.req.query('principal_type'));
@@ -177,7 +212,11 @@ export function registerIamAssignmentsRoutes(): void {
         roleId: roleIdFilter || undefined,
         liveOnly: c.req.query('include_expired') !== 'true',
       });
-      return c.json({ assignments: rows.map(serialize) });
+      const { soleProjectId } = await workspaceFactsOf(accountId);
+      // A `role` row is a config path's general access (Drive-style Access Plan AD40): the Drive access routes list it
+      // (`GET /drives/{driveId}/access`, `general`). It is no principal this listing names.
+      const listed = rows.filter((row) => row.principalType !== 'role');
+      return c.json({ assignments: listed.map((row) => serialize(row, soleProjectId)) });
     },
   );
 
@@ -186,7 +225,10 @@ export function registerIamAssignmentsRoutes(): void {
   iamRouter.openapi(
     createRoute({
       method: 'post',
-      path: '/{accountId}/iam/assignments',
+      path: '/{workspaceId}/iam/assignments',
+      operationId: 'iam.assignments.create',
+      'x-kortix-action': ACCOUNT_ACTIONS.MEMBER_SUPER_ADMIN_GRANT,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'Grant a role to a principal, at a scope, optionally on one object',
       ...auth,
@@ -199,8 +241,8 @@ export function registerIamAssignmentsRoutes(): void {
         ...errors(400, 401, 402, 403, 404, 409),
       },
     }),
-    async (c: any) => {
-      const accountId = c.req.param('accountId');
+    async (c) => {
+      const accountId = accountIdParam(c);
       const body = await readJsonObject(c);
 
       const principalType = oneOf(PRINCIPAL_TYPES, body.principal_type ?? body.principalType);
@@ -218,7 +260,7 @@ export function registerIamAssignmentsRoutes(): void {
       }
       const rawScopeId = body.scope_id ?? body.scopeId ?? null;
       if (rawScopeId != null && typeof rawScopeId !== 'string') {
-        return c.json({ error: 'scope_id must be a project id string or null' }, 400);
+        return c.json({ error: 'scope_id must be a workspace id string or null' }, 400);
       }
       const scopeId: string | null = rawScopeId;
 
@@ -234,7 +276,7 @@ export function registerIamAssignmentsRoutes(): void {
         return c.json({ error: 'principal_id must be a UUID' }, 400);
       }
       if (scopeId !== null && !isUuid(scopeId)) {
-        return c.json({ error: 'scope_id must be a project UUID or null' }, 400);
+        return c.json({ error: 'scope_id must be a workspace UUID or null' }, 400);
       }
       if (typeof roleId === 'string' && !isUuid(roleId)) {
         return c.json({ error: 'role_id must be a UUID — use role_key for a built-in role' }, 400);
@@ -270,7 +312,7 @@ export function registerIamAssignmentsRoutes(): void {
         if (!role) return c.json({ error: 'role not found in this account' }, 404);
         if (role.roleAccountId !== null) {
           const denied = await requireEntitlement(c, accountId, 'rbac');
-          if (denied) return denied;
+          if (denied) return denied as never;
         }
       }
 
@@ -287,7 +329,8 @@ export function registerIamAssignmentsRoutes(): void {
         exclusive: principalType === 'user' && scopeType === 'project' && !objectType,
       });
       resyncSecretAudience(row);
-      return c.json(serialize(row), 201);
+      resyncAgentFolderMounts(row);
+      return c.json(serialize(row, (await workspaceFactsOf(accountId)).soleProjectId), 201);
     },
   );
 
@@ -296,27 +339,36 @@ export function registerIamAssignmentsRoutes(): void {
   iamRouter.openapi(
     createRoute({
       method: 'delete',
-      path: '/{accountId}/iam/assignments/{assignmentId}',
+      path: '/{workspaceId}/iam/assignments/{assignmentId}',
+      operationId: 'iam.assignments.delete',
+      'x-kortix-action': ACCOUNT_ACTIONS.MEMBER_SUPER_ADMIN_GRANT,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'Revoke one assignment',
+      description:
+        'A config row (`object_type` `config`: a config grant, or a stored general access row) answers 403 `config_access_via_drive` to every caller: ' +
+        'remove it with `DELETE /v1/drives/:driveId/access/:grantId`, which needs manage at its path. ' +
+        'A Files folder grant (`object_type` `folder`: a person\'s own folder, a private channel folder\'s member grant, a share) answers 403 `folder_access_via_drive` to every caller the same way: ' +
+        'remove it with `DELETE /v1/drives/:driveId/access/:grantId` or change it with `PUT /v1/drives/:driveId/access`, which need manage at the folder.',
       ...auth,
       request: {
-        params: z.object({ accountId: z.string(), assignmentId: z.string() }),
+        params: z.object({ workspaceId: z.string(), assignmentId: z.string() }),
       },
       responses: {
         200: json(z.object({ revoked: z.boolean(), assignment: AssignmentSchema }), 'Revoked'),
         ...errors(401, 403, 404, 409),
       },
     }),
-    async (c: any) => {
-      const accountId = c.req.param('accountId');
+    async (c) => {
+      const accountId = accountIdParam(c);
       const assignmentId = c.req.param('assignmentId');
       if (!isUuid(assignmentId)) return c.json({ error: 'assignment not found' }, 404);
       // The last-owner guard lives in revokeAssignment, not here — it is the only
       // place that sees every revoke path (route, SCIM deprovision, expiry).
       const row = await revokeAssignment(await actorOf(c, accountId), accountId, assignmentId);
       resyncSecretAudience(row);
-      return c.json({ revoked: true, assignment: serialize(row) });
+      resyncAgentFolderMounts(row);
+      return c.json({ revoked: true, assignment: serialize(row, (await workspaceFactsOf(accountId)).soleProjectId) }, 200);
     },
   );
 
@@ -329,7 +381,10 @@ export function registerIamAssignmentsRoutes(): void {
   iamRouter.openapi(
     createRoute({
       method: 'get',
-      path: '/{accountId}/iam/permissions',
+      path: '/{workspaceId}/iam/permissions',
+      operationId: 'iam.permissions.list',
+      'x-kortix-action': ACCOUNT_ACTIONS.ROLE_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'The permission catalog (action, scope, delegability, implications)',
       ...auth,
@@ -342,8 +397,8 @@ export function registerIamAssignmentsRoutes(): void {
         ...errors(401, 403),
       },
     }),
-    async (c: any) => {
-      const accountId = c.req.param('accountId');
+    async (c) => {
+      const accountId = accountIdParam(c);
       await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.ROLE_READ);
       const scopeType = oneOf(SCOPE_TYPES, c.req.query('scope_type'));
       const catalog = await loadPermissionCatalog();
@@ -354,7 +409,9 @@ export function registerIamAssignmentsRoutes(): void {
         .sort((a, b) => a.action.localeCompare(b.action))
         .map((p) => ({
           action: p.action,
+          workspace_action: toWorkspaceAction(p.action),
           scope_type: p.scopeType,
+          scope: 'workspace' as const,
           resource_type: p.resourceType,
           delegable: p.delegable,
           description: p.description,
@@ -362,7 +419,7 @@ export function registerIamAssignmentsRoutes(): void {
           level: p.level,
           implies: p.implies,
         }));
-      return c.json({ permissions: rows });
+      return c.json({ permissions: rows }, 200);
     },
   );
 }

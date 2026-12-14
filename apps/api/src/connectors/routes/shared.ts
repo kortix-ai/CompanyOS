@@ -4,7 +4,7 @@ import type { Context } from 'hono';
 
 // ── Response schemas ─────────────────────────────────────────────────────────
 // Connector catalog/admin shapes are permissive (opaque tool metadata); the
-// /call result `data` and the pipedream/policy payloads are modeled loosely
+// /call result `data` and the policy payloads are modeled loosely
 // because they pass through opaque upstream content.
 
 // Connector catalog/admin entries carry opaque tool metadata (inputSchema, risk)
@@ -36,6 +36,7 @@ export const CatalogConnectorSchema = z
     name: z.string(),
     provider: z.string(),
     platform: z.string().nullable().optional(),
+    app: z.string().nullable().optional().openapi({ description: 'App connector only: the workspace App that serves it.' }),
     iconUrl: z.string().nullable().optional(),
     status: z.string(),
     actions: z.array(CatalogActionSchema),
@@ -140,9 +141,9 @@ export const AttachmentUploadResponseSchema = z
   .openapi('ConnectorAttachmentUpload');
 
 // Path-param schema shared by all admin routes.
-export const ProjectParam = z.object({ projectId: z.string() });
-export const ProjectSlugParam = z.object({ projectId: z.string(), slug: z.string() });
-export const ProjectSlugPolicySetParam = z.object({ projectId: z.string(), slug: z.string(), name: z.string() });
+export const ProjectParam = z.object({ workspaceId: z.string() });
+export const ProjectSlugParam = z.object({ workspaceId: z.string(), slug: z.string() });
+export const ProjectSlugPolicySetParam = z.object({ workspaceId: z.string(), slug: z.string(), name: z.string() });
 /** `?policy_set=<name>` on the connector policy routes: one set's rules. */
 export const PolicySetQuery = z.object({ policy_set: z.string().optional() });
 export const ConnectorSecretBindingInputSchema = z.object({

@@ -64,7 +64,7 @@ ran under 10 ms, and 33 files of 1,188 took 262 of 388 s. Every one of the
   the slowest file is the floor of the suite. Split a file over ~10 s by
   `describe` (the kortixd OpenCode restore file was 130 s on one worker).
 - **Start no process, server, clone or `tsc` in a unit test** unless that
-  process is the contract. A real binary (OpenCode, the CLI) belongs in a few
+  process is the contract. A real binary (Claude Code, the CLI) belongs in a few
   contract tests, not in every case.
 - **List a file of 1 s or more** in `apps/api/scripts/slow-tests.txt`: the API
   suite runs those first, so no 80-file batch waits on one slow file.
@@ -153,8 +153,8 @@ in `references/api-latency-baseline.md`.
 ## Where tests run: one tree, one run
 
 The philosophy is in `AGENTS.md` ("Testing philosophy"). A pull request into
-`dev` runs **no** GitHub Actions job by itself, and a push to `dev` runs no
-`Tests` lane. Before the merge you run T0 and the tests that cover your change,
+`dev` automatically runs only the isolated authorization HTTP fixture; a push
+to `dev` runs no `Tests` lane. Before the merge run T0 and the tests that cover your change,
 and you use the change for real. The contract lanes run nightly on `dev` (no
 browser); a red night comments the failing lanes and suspect commits once per
 new set of failing lanes. `CI` and `CodeQL` run weekly on `dev`. The pull
@@ -164,18 +164,18 @@ staging, CI, CodeQL, scanners — and it is the only gate. In the rare case
 you want CI before a `dev` merge, add a label: `test` runs the lanes once
 (~20 min), `preview` deploys once (~7 min) with no tests. A push re-runs
 neither. Never add them by default. `tests/unit/sandbox-workflow.test.ts` fails
-when a workflow other than the label-gated `tests.yml` and `deploy-preview.yml`
-triggers on a pull request into `dev`: put a new check on `push: dev` or on the
-release pull requests.
+when a workflow other than `tests.yml` and `deploy-preview.yml` triggers on a
+pull request into `dev`. The full suite and preview remain label-gated: put
+additional checks on `push: dev` or on the release pull requests.
 
 Before a `dev` merge, run the narrowest relevant command first. Add the local
 equivalent of every CI job your change touches:
 
 | Change touches | CI job (post-merge / release) | Run locally before the merge |
 | --- | --- | --- |
-| shared code, the API, the SDK, a migration, the runtime | `Tests` lanes on the `staging` PR and nightly on `dev` | the package's test file, `pnpm test -- --id <ID>` |
-| browser-visible behavior | `Tests` browser lanes | drive the page with agent-browser; the `test` label for the browser lanes |
-| `apps/api` | `CI` → API typecheck; `Tests` packages lane → API lint | `pnpm --filter kortix-api typecheck` and `pnpm --filter kortix-api lint` (after fixing a violation: `lint:prune`) |
+| shared code, the API, the SDK, a migration, the runtime | `Tests` lanes nightly on `dev` and in the release suite | the package's test file, `pnpm test -- --id <ID>` |
+| browser-visible behavior | release-suite browser journeys against staging | drive the page with agent-browser |
+| `apps/api` | `Tests` `packages-api` lane → API typecheck and lint | `pnpm --filter kortix-api typecheck` and `pnpm --filter kortix-api lint` (after fixing a violation: `lint:prune`) |
 | `apps/web` | `CI` → Frontend build | `pnpm --filter ./apps/web build` |
 | `apps/kortix-sandbox-agent-server` | `CI` → Sandbox agent build | `bun run typecheck && bun run lint && bun run test:architecture` in that directory |
 | `packages/db/migrations` | `DB Migrations` | the four commands in `packages/db/MIGRATIONS.md` → "CI gates" |
@@ -186,9 +186,9 @@ equivalent of every CI job your change touches:
 Secrets and customer terms need no extra command: the `.githooks` pre-commit
 hook encrypts `.env` files and runs `scripts/check-blocked-terms.sh`.
 
-The post-merge `Tests` run on `main` blocks nothing. A red run comments the
+The nightly `Tests` run on `dev` blocks nothing. A red run comments the
 failing lanes and every commit since the last green run on the commit. The
-author whose commit broke `main` fixes forward; after 1 hour red, anyone may
+author whose commit broke `dev` fixes forward; after 1 hour red, anyone may
 revert the culprit PR.
 The only required check in the repository is `tests-release.yml`'s
 `full suite + quality gates`, on a pull request into `prod`, and it tests
@@ -206,28 +206,22 @@ Kortix controls, or it goes.
 ## Run CI lanes natively on GitHub-hosted runners
 
 Keep the test commands unchanged. `.github/workflows/tests.yml` runs seven
-lanes in parallel, each on one free GitHub-hosted runner (`CI_RUNNER_L`, default
+lanes in parallel, each on one runner (`CI_RUNNER_L`, fallback
 `ubuntu-24.04`: 4 vCPU / 16 GB on this public repo).
-The core lane runs `pnpm test -- --no-packages`. Four package lanes run
-`pnpm test -- --packages-only --package-group=<api|cli|kortixd|rest>`, one slice
-of package quality each; `rest` holds the repo-wide checks. Two browser lanes
-run shards `1/2` and `2/2` over the money-path specs (list in
-`tests/README.md`), one Playwright worker each, via
-`pnpm test -- --browser-only --browser-shard=CURRENT/TOTAL` at the exact
-requested SHA.
+Two core lanes split the core run: `pnpm test -- --core-group=flows` and
+`pnpm test -- --core-group=db` (DB suites, runner units, route coverage,
+worktree tests, then the SDK). Five package lanes run
+`pnpm test -- --packages-only --package-group=<api|cli|kortixd|publish|rest>`,
+one slice of package quality each; `publish` builds, packs and install-tests the
+npm packages, and `rest` holds the repo-wide checks and the other package tests. No browser journey
+runs in `tests.yml`: the money-path specs run once, in the release suite,
+against deployed staging (`tests-release.yml`, two Playwright workers).
 
-- Check out the requested SHA with `fetch-depth: 1`: the pushed `main` commit,
+- Check out the requested SHA with `fetch-depth: 1`: the nightly `dev` HEAD,
   or a release pull request's head.
 - Run `pnpm install --frozen-lockfile`.
-- Browser lanes: `pnpm --dir tests exec playwright install --with-deps chromium`
-  (cached under `PLAYWRIGHT_BROWSERS_PATH`) and
-  `pnpm exec supabase start --ignore-health-check -x studio,imgproxy` before the
-  root command (no test uses the dashboard or image transforms), and
-  `supabase stop --no-backup` in an `always()` step after it.
-- Use one Playwright worker for each local-stack browser shard in CI. Keep two
-  workers for deployed staging runs, which set `E2E_BROWSER_WORKERS` explicitly.
 - Export `KORTIX_PACKAGE_SKIP_SDK_TESTS=1` for the `packages-*` lanes; the SDK tests
-  run in the core lane.
+  run in the `core-db` lane.
 - Keep the guard step and the artifact upload `if: always()`.
 - Do not reintroduce a cloud-sandbox worker for these lanes. The
   Platinum/Daytona path (`tests/bin/sandbox-ci.ts`) was removed on 2026-08-26
@@ -253,13 +247,13 @@ the rare explicit request.
 
 - Add `preview` only after a writer reviews the exact same-repository PR SHA.
 - Build the API, gateway, and frontend without credentials in separate jobs.
-- Run the trusted preview controller from `main`.
+- Run the trusted preview controller from the default branch (`dev`).
 - Run on Platinum only: the preview host and every session inside it. A
-  Platinum failure fails the preview. Never fall back to Daytona.
+  Platinum failure fails the preview. Never fall back to another provider.
 - Live-sandbox flows declare `requires: ['sandbox']` (`KE2E_CAP_SANDBOX`). The
-  capability means a real Platinum sandbox, the reference provider; a preview
-  enables it from `PLATINUM_API_KEY`. Daytona is a legacy fallback and E2B
-  support is discontinued: never make either a test default.
+  capability means a real Platinum sandbox, the only provider; a preview
+  enables it from `PLATINUM_API_KEY`. Daytona was removed on 2026-12-06 and
+  E2B support is discontinued.
 - Generate the regular `kortix self-host` Compose distribution in the sandbox.
 - Give each preview a fresh PostgreSQL and Supabase data plane.
 - On a dispatch, run `pnpm test -- --target-full` against the sandbox HTTPS origin.
@@ -274,7 +268,7 @@ the rare explicit request.
   that idled over 6 hours (`tests/src/core/preview-session-reaper.ts`). A suite
   stops the session boxes it created when it ends, on a branch environment too.
 - Reconcile stale previews each hour. It stops hosts of closed pull requests
-  and hosts idle over 1 hour. Previews hold no Daytona credential.
+  and hosts idle over 1 hour.
 
 The preview warm image can contain dependencies and Docker layers. It must not
 contain a database or runtime secret. Keep the runtime secret allowlist in

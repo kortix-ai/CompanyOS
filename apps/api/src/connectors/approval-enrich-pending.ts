@@ -23,7 +23,7 @@ import { resolveActiveConnectorConnection } from './db-deps-rows';
 import type { ConnectorPrincipal } from './router-contract';
 
 type CallRow = typeof connectorCalls.$inferSelect;
-export type PendingCall = Pick<
+type PendingCall = Pick<
   CallRow,
   | 'executionId'
   | 'accountId'
@@ -61,6 +61,7 @@ async function enricherContextFor(
   const action = await deps.loadAction(row.connectorId, actionPath, row.providerType);
   if (!action) return null;
   const connector = toGatewayConnector(row, connection);
+  if (!connector) return null;
   const summary = isPlainRecord(call.resultSummary) ? call.resultSummary : {};
   const args = isPlainRecord(summary.args_preview) ? summary.args_preview : {};
   return {

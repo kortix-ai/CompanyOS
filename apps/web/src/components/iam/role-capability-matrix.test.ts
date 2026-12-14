@@ -4,7 +4,6 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { Permission } from '@/lib/iam-client';
-import type { CapabilityScope } from './role-capability-matrix';
 import {
   applyBulk,
   applyCell,
@@ -15,7 +14,8 @@ import {
   foldSelection,
   permissionLabel,
   unmappedLeaves,
-} from './role-capability-matrix';
+  type CapabilityScope,
+} from './role-capability-model';
 
 /**
  * The matrix is a DISPLAY over the same leaf strings the IAM engine reads, so
@@ -169,10 +169,13 @@ function seededRolePermissions(): Map<string, string[]> {
     // BASE TABLE `kortix.role_permissions`: `kortix.iam_role_actions` is a view
     // now, and a view cannot take ON CONFLICT.
     for (const one of sql.matchAll(
-      /INSERT INTO kortix\.(?:iam_role_actions|role_permissions) \(role_id, action\)\s*SELECT r\.role_id, '([^']+)'[\s\S]*?r\.key = '([^']+)'[\s\S]*?r\.scope_type = '([^']+)'/gi,
+      /INSERT INTO kortix\.(?:iam_role_actions|role_permissions) \(role_id, action\)\s*SELECT r\.role_id, '([^']+)'[\s\S]*?r\.key\s*(?:=\s*'([^']+)'|IN\s*\(([^)]*)\))[\s\S]*?r\.scope_type = '([^']+)'/gi,
     )) {
-      const key = `${one[2]}:${one[3]}`;
-      out.set(key, [...(out.get(key) ?? []), one[1]]);
+      const keys = one[2] ? [one[2]] : [...one[3].matchAll(/'([^']+)'/g)].map((match) => match[1]);
+      for (const name of keys) {
+        const key = `${name}:${one[4]}`;
+        out.set(key, [...(out.get(key) ?? []), one[1]]);
+      }
     }
     // The removal shape (20261013172952181: the member role loses
     // `member.read` and `group.read`).
@@ -188,13 +191,15 @@ function seededRolePermissions(): Map<string, string[]> {
 }
 
 /**
- * Grants a later migration copies from an Apps leaf with INSERT ... SELECT
+ * Grants a later migration copies from another leaf with INSERT ... SELECT
  * (20261009115640000: every role holding project.app.write also gets
- * project.app.admin). The parser above reads only literal rows, so the
- * fixture applies the same copy rule.
+ * project.app.admin; 20261202140515082: every role holding
+ * project.gitops.merge also gets project.config.automerge). The parser above
+ * reads only literal rows, so the fixture applies the same copy rule.
  */
 const MIRRORED: Record<string, string> = {
   'project.app.write': 'project.app.admin',
+  'project.gitops.merge': 'project.config.automerge',
 };
 const withMirrored = (actions: readonly string[]): string[] => [
   ...actions,
@@ -240,8 +245,7 @@ describe('the built-in member role reads no directory', () => {
 
 describe('the area table covers the catalog', () => {
   test('the seeded catalog is the shape the matrix expects (drift alarm)', () => {
-    // 55 since artifacts' `project.artifact.{read,write,manage,public}` (20261024055005000).
-    expect(PROJECT_LEAVES.length).toBe(55);
+    expect(PROJECT_LEAVES.length).toBe(58);
     // 31 since Kortix Capture's `capture.read_all` and `capture.manage` (20261015003000001).
     expect(ACCOUNT_LEAVES.length).toBe(31);
     // The retired spellings must not come back: `project.cr.*` collapsed into
@@ -309,14 +313,14 @@ describe('foldSelection → expandFold is lossless', () => {
     const fold = foldSelection('project', CATALOG, new Set());
     expect([...expandFold(fold)]).toEqual([]);
     expect(fold.selectedCount).toBe(0);
-    expect(fold.totalCount).toBe(55);
+    expect(fold.totalCount).toBe(58);
   });
 
   test('a full project role round-trips', () => {
     const selected = new Set(PROJECT_LEAVES);
     const fold = foldSelection('project', CATALOG, selected);
     expect(sorted(expandFold(fold))).toEqual(sorted(selected));
-    expect(fold.selectedCount).toBe(55);
+    expect(fold.selectedCount).toBe(58);
     expect(fold.areas.every((a) => a.view.state !== 'partial' && a.edit.state !== 'partial')).toBe(
       true,
     );
@@ -345,13 +349,14 @@ describe('cell state', () => {
     return { view: row.view.state, edit: row.edit.state, partial: row.partial };
   }
 
-  test('the built-in manager reads as fully checked in every cell', () => {
+  test('the built-in manager does not gain the new session inventory permission', () => {
     const fold = foldSelection('project', CATALOG, new Set(PROJECT_MANAGER));
-    // The `git` cell used to read `partial` because the client table still
-    // carried `project.cr.open` / `project.cr.merge`, which no role ever held.
-    // The catalog dropped them, so the manager is now on everywhere.
-    expect(fold.areas.filter((a) => a.partial).map((a) => a.area.key)).toEqual([]);
-    expect(fold.areas.every((a) => a.view.state === 'on' && a.edit.state === 'on')).toBe(true);
+    expect(PROJECT_MANAGER).not.toContain('project.session.list');
+    expect(fold.areas.filter((a) => a.partial).map((a) => a.area.key)).toEqual(['sessions']);
+    const sessions = fold.areas.find((a) => a.area.key === 'sessions');
+    expect(sessions?.view.state).toBe('partial');
+    expect(sessions?.edit.state).toBe('on');
+    expect(sorted(expandFold(fold))).toEqual(sorted(new Set(PROJECT_MANAGER)));
   });
 
   test('the member floor role reads as partial where §7 splits a cell', () => {
@@ -499,7 +504,7 @@ describe('applyCell — a push rewrites Files, Customize and Triggers', () => {
   test('the Git row carries the note that explains it', () => {
     const git = buildAreaTable('project', CATALOG).find((a) => a.key === 'git')!;
     expect(git.note).toBe(
-      'Push access also grants Files, Customize and Triggers edit — a push rewrites those.',
+      'Push also grants Files, Customize and Triggers edit, because a push rewrites them.',
     );
   });
 });

@@ -10,8 +10,8 @@
  */
 import * as React from 'react';
 import { Pressable, View } from 'react-native';
-import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SheetScrollView } from '@/components/kortix/sheet-parts';
+import { useSheetBottomPadding } from '@/hooks/useSheetKeyboard';
 
 import { SheetTextInput } from '@/components/kortix/SheetInput';
 import { SheetTitleRow } from '@/components/kortix/sheet';
@@ -28,37 +28,32 @@ import { CaretRightIcon } from '@/lib/icons';
  * no press, no chevron.
  */
 export function PromptPreview({ value, onEdit }: { value: string; onEdit?: () => void }) {
-  if (!onEdit) {
-    return (
-      <View className="gap-2">
-        <Text variant="muted" className="px-4">
-          Prompt
-        </Text>
-        <View className="overflow-hidden rounded-2xl bg-secondary px-4 py-3">
-          <Text numberOfLines={4}>{value.trim() || 'No prompt'}</Text>
-        </View>
-      </View>
-    );
-  }
+  const tile = 'overflow-hidden rounded-2xl bg-secondary px-4 py-3';
   return (
     <View className="gap-2">
       <Text variant="muted" className="px-4">
         Prompt
       </Text>
-      <Pressable
-        onPress={() => {
-          haptics.tap();
-          onEdit();
-        }}
-        accessibilityRole="button"
-        accessibilityLabel="Edit prompt"
-        accessibilityHint="Opens the prompt editor"
-        className="flex-row items-center gap-3 overflow-hidden rounded-2xl bg-secondary px-4 py-3 active:bg-accent">
-        <Text className="flex-1" numberOfLines={4}>
-          {value.trim() || 'No prompt'}
-        </Text>
-        <Icon as={CaretRightIcon} size={16} className="text-muted-foreground/70" />
-      </Pressable>
+      {onEdit ? (
+        <Pressable
+          onPress={() => {
+            haptics.tap();
+            onEdit();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Edit prompt"
+          accessibilityHint="Opens the prompt editor"
+          className={`flex-row items-center gap-3 ${tile} active:bg-accent`}>
+          <Text className="flex-1" numberOfLines={4}>
+            {value.trim() || 'No prompt'}
+          </Text>
+          <Icon as={CaretRightIcon} size={16} className="text-muted-foreground/70" />
+        </Pressable>
+      ) : (
+        <View className={tile}>
+          <Text numberOfLines={4}>{value.trim() || 'No prompt'}</Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -78,7 +73,7 @@ export function PromptEditView({
   onSave: (next: string) => void;
   onBack: () => void;
 }) {
-  const insets = useSafeAreaInsets();
+  const footerPadding = useSheetBottomPadding();
   const [draft, setDraft] = React.useState(value);
   const changed = draft !== value && draft.trim().length > 0;
 
@@ -95,7 +90,7 @@ export function PromptEditView({
           />
         }
       />
-      <BottomSheetScrollView
+      <SheetScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, gap: 8 }}
         keyboardShouldPersistTaps="handled"
@@ -119,8 +114,8 @@ export function PromptEditView({
         <Text variant="muted" className="px-1">
           Placeholders: {placeholders}
         </Text>
-      </BottomSheetScrollView>
-      <View className="px-4 pt-3" style={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}>
+      </SheetScrollView>
+      <View className="px-4 pt-3" style={{ paddingBottom: footerPadding }}>
         <Button size="lg" className="rounded-full" disabled={!changed || saving} onPress={() => onSave(draft)}>
           <Text>{saving ? 'Saving…' : 'Save prompt'}</Text>
         </Button>

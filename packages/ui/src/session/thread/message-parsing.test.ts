@@ -197,7 +197,7 @@ FAIL src/routes/sessions.test.ts
 
   test('lifts every tag out of the text and leaves the prose behind', () => {
     const { cleanText, notifications } = parseSystemNotifications(
-      'Done with the refactor.\n\n<task_completed>\nTask: Refactor the parser\n</task_completed>\n\n<snapshot_build_queued>\nProvider: daytona\n</snapshot_build_queued>',
+      'Done with the refactor.\n\n<task_completed>\nTask: Refactor the parser\n</task_completed>\n\n<snapshot_build_queued>\nProvider: platinum\n</snapshot_build_queued>',
     );
 
     expect(cleanText).toBe('Done with the refactor.');
@@ -446,7 +446,7 @@ describe('each parser returns exactly what its regex returned', () => {
 
   test('parseFileMentionReferences', () => {
     for (const text of samples(['<file_ref', ' path="a.ts"', ' name="b"', ' path=""', '/>', '\n', 'Referenced files (', 'x', '):', '&amp;'])) {
-      expect(parseFileMentionReferences(text)).toEqual(legacy.fileMentions(text));
+      expect(parseFileMentionReferences(text)).toEqual({ ...legacy.fileMentions(text), drives: [] });
     }
   });
 

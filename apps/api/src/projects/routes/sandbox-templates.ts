@@ -6,22 +6,31 @@ import {
   deleteSandboxImage,
   kickRoutedPreBuild,
   listSandboxTemplates,
+  reconcileProjectTemplates,
   templateBuildProviders,
 } from '../../snapshots/builder';
+import { sessionDefaultSlug } from '../../snapshots/sandbox-status';
 import {
   createTemplate,
   deleteTemplate,
   getTemplateById,
   updateTemplate,
 } from '../../snapshots/templates';
+import { parseResidentialProxy, type SandboxResidentialProxy } from '@kortix/shared/sandbox';
 import { createRoute, z } from '@hono/zod-openapi';
+import type { Context } from 'hono';
 import { loadProjectForUser, assertProjectCapability } from '../lib/access';
 import { SandboxTemplateSchema, projectsApp } from '../lib/app';
 import { loadGitProject } from '../lib/git';
-import { allowStaleMirrorReads } from '../git/mirror';
+import { allowStaleMirrorReads, refreshMirror } from '../git/mirror';
 import { serializeTemplate } from '../lib/serializers';
 import { templateProviderObservation } from '../lib/template-provider-observation';
 import { readJsonObject } from '../../shared/http-body';
+import { rethrowDatabaseError } from '../../shared/database-errors';
+import { adminMfaRequiredError, platformAdminStanding } from '../../middleware/require-admin';
+import { isProjectSessionPrincipal } from '../../iam/agent-scope';
+import { uniqueViolationConstraint } from '../../shared/postgres-errors';
+import { workspaceIdParam } from '../../shared/route-params';
 
 export function registerSandboxTemplatesRoutes(): void {
   // ─── Template CRUD ─────────────────────────────────────────────────────────
@@ -34,20 +43,23 @@ export function registerSandboxTemplatesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/sandbox-templates',
+      path: '/{workspaceId}/sandbox-templates',
+      operationId: 'sandbox_templates.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['sandboxes'],
       summary: 'List sandbox templates',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string() }),
+          params: z.object({ workspaceId: z.string() }),
         },
       responses: {
-          200: json(z.array(SandboxTemplateSchema), 'Sandbox templates'),
+          200: json(z.object({ items: z.array(SandboxTemplateSchema), default_slug: z.string() }).passthrough(), 'Sandbox templates'),
           ...errors(404, 500),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
     // A page view: serve the warm git mirror, refresh it behind the response.
@@ -58,11 +70,12 @@ export function registerSandboxTemplatesRoutes(): void {
       const templates = await listSandboxTemplates(project, observation.listOptions);
       return c.json({
         items: templates.map((t) => serializeTemplate(t)),
-        default_slug: templates.find((t) => t.isDefault)?.slug ?? templates[0]?.slug ?? null,
+        default_slug: sessionDefaultSlug(templates, loaded.row.metadata, DEFAULT_SANDBOX_SLUG),
         provider_mode: observation.providerMode,
         selected_provider: observation.selectedProvider,
-      });
+      }, 200);
     } catch (err) {
+      rethrowDatabaseError(err);
       const message = err instanceof Error ? err.message : String(err);
       return c.json({ error: `Failed to list templates: ${message}` }, 500);
     }
@@ -74,12 +87,15 @@ export function registerSandboxTemplatesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/sandbox-templates',
+      path: '/{workspaceId}/sandbox-templates',
+      operationId: 'sandbox_templates.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['sandboxes'],
       summary: 'Create a sandbox template',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string() }),
+          params: z.object({ workspaceId: z.string() }),
           body: { content: { 'application/json': { schema: lenientBody({
               slug: z.string().openapi({ description: 'Template slug.' }),
               name: z.string().optional().openapi({ description: 'Display name.' }),
@@ -89,6 +105,9 @@ export function registerSandboxTemplatesRoutes(): void {
               cpu: z.number().optional().openapi({ description: 'CPU cores.' }),
               memory_gb: z.number().optional().openapi({ description: 'Memory in GB.' }),
               disk_gb: z.number().optional().openapi({ description: 'Disk in GB.' }),
+              residential_proxy: z.union([z.boolean(), z.object({ country: z.string().optional() })]).nullable().optional().openapi({
+                description: "Residential IP: true, false, or { country } (ISO 3166-1 alpha-2). Sessions start only where the deployment offers it.",
+              }),
             }) } } },
         },
       responses: {
@@ -96,8 +115,8 @@ export function registerSandboxTemplatesRoutes(): void {
           ...errors(400, 404, 409, 503),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
     // Capability gate: rebuilding snapshots/templates re-provisions infra. Gated on
@@ -129,6 +148,8 @@ export function registerSandboxTemplatesRoutes(): void {
     const cpu = typeof body.cpu === 'number' ? body.cpu : undefined;
     const memoryGb = typeof body.memory_gb === 'number' ? body.memory_gb : undefined;
     const diskGb = typeof body.disk_gb === 'number' ? body.disk_gb : undefined;
+    const residentialProxy = bodyResidentialProxy(body.residential_proxy);
+    if (residentialProxy === 'invalid') return c.json({ error: RESIDENTIAL_PROXY_BODY_ERROR }, 400);
     if (templateBuildProviders().length === 0) {
       return c.json({ error: 'No sandbox template provider is enabled' }, 503);
     }
@@ -145,6 +166,7 @@ export function registerSandboxTemplatesRoutes(): void {
         cpu,
         memoryGb,
         diskGb,
+        residentialProxy,
         source: 'ui',
       });
       // Kick a build in the background so the template is ready for the next session.
@@ -156,11 +178,12 @@ export function registerSandboxTemplatesRoutes(): void {
       });
       return c.json({ template_id: row.templateId, slug: row.slug }, 201);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (message.toLowerCase().includes('duplicate') || message.includes('idx_sandbox_templates_project_slug')) {
-        return c.json({ error: `A template with slug "${slug}" already exists.` }, 409);
+      // Drizzle's message is the INSERT itself; the constraint names the conflict.
+      if (uniqueViolationConstraint(err) === 'idx_sandbox_templates_project_slug') {
+        return c.json({ error: `A template with slug "${slug}" already exists.`, code: 'template_slug_taken' }, 409);
       }
-      return c.json({ error: message }, 400);
+      rethrowDatabaseError(err);
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
     }
   },
   );
@@ -170,12 +193,15 @@ export function registerSandboxTemplatesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'patch',
-      path: '/{projectId}/sandbox-templates/{templateId}',
+      path: '/{workspaceId}/sandbox-templates/{templateId}',
+      operationId: 'sandbox_templates.update',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['sandboxes'],
       summary: 'Update a sandbox template',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string(), templateId: z.string() }),
+          params: z.object({ workspaceId: z.string(), templateId: z.string() }),
           body: { content: { 'application/json': { schema: lenientBody({
               name: z.string().optional().openapi({ description: 'Display name.' }),
               image: z.string().optional().openapi({ description: 'Container image.' }),
@@ -184,15 +210,18 @@ export function registerSandboxTemplatesRoutes(): void {
               cpu: z.number().optional().openapi({ description: 'CPU cores.' }),
               memory_gb: z.number().optional().openapi({ description: 'Memory in GB.' }),
               disk_gb: z.number().optional().openapi({ description: 'Disk in GB.' }),
+              residential_proxy: z.union([z.boolean(), z.object({ country: z.string().optional() })]).nullable().optional().openapi({
+                description: "Residential IP: true, false, or { country } (ISO 3166-1 alpha-2). Sessions start only where the deployment offers it.",
+              }),
             }) } } },
         },
       responses: {
           200: json(z.any(), 'OK'),
-          ...errors(400, 404),
+          ...errors(400, 404, 409),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const templateId = c.req.param('templateId');
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -202,6 +231,8 @@ export function registerSandboxTemplatesRoutes(): void {
     await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE);
 
     const body = await readJsonObject(c);
+    const residentialProxy = bodyResidentialProxy(body.residential_proxy);
+    if (residentialProxy === 'invalid') return c.json({ error: RESIDENTIAL_PROXY_BODY_ERROR }, 400);
 
     const patch = {
       name: typeof body.name === 'string' ? body.name.trim() : undefined,
@@ -215,6 +246,7 @@ export function registerSandboxTemplatesRoutes(): void {
       cpu: 'cpu' in body ? (typeof body.cpu === 'number' ? body.cpu : null) : undefined,
       memoryGb: 'memory_gb' in body ? (typeof body.memory_gb === 'number' ? body.memory_gb : null) : undefined,
       diskGb: 'disk_gb' in body ? (typeof body.disk_gb === 'number' ? body.disk_gb : null) : undefined,
+      residentialProxy,
     };
 
     // Ownership check BEFORE the write. updateTemplate keys the UPDATE on
@@ -248,8 +280,9 @@ export function registerSandboxTemplatesRoutes(): void {
         slug: updated.slug,
         build_status: 'started',
         providers: templateBuildProviders(),
-      });
+      }, 200);
     } catch (err) {
+      rethrowDatabaseError(err);
       const message = err instanceof Error ? err.message : String(err);
       return c.json({ error: message }, 400);
     }
@@ -261,20 +294,24 @@ export function registerSandboxTemplatesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'delete',
-      path: '/{projectId}/sandbox-templates/{templateId}',
+      path: '/{workspaceId}/sandbox-templates/{templateId}',
+      operationId: 'sandbox_templates.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['sandboxes'],
       summary: 'Delete a sandbox template',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string(), templateId: z.string() }),
+          params: z.object({ workspaceId: z.string(), templateId: z.string() }),
         },
       responses: {
+          204: { description: 'Deleted' },
           200: json(z.any(), 'OK'),
           ...errors(400, 404, 409),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const templateId = c.req.param('templateId');
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -300,10 +337,58 @@ export function registerSandboxTemplatesRoutes(): void {
       await deleteTemplate(templateId);
       return c.body(null, 204);
     } catch (err) {
+      rethrowDatabaseError(err);
       const message = err instanceof Error ? err.message : String(err);
       return c.json({ error: message }, 400);
     }
   },
+  );
+
+  // POST /v1/projects/:projectId/sandbox-templates/reconcile — read kortix.yaml
+  // at the base branch's CURRENT tip and start a build of every project
+  // template whose image is missing or failed. `kortix ship` calls it after
+  // its push: a push straight to a linked GitHub repository reaches no other
+  // build trigger (project create read the tip before the push; only a
+  // change-request merge reconciles afterwards).
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'post',
+      path: '/{workspaceId}/sandbox-templates/reconcile',
+      operationId: 'sandbox_templates.reconcile',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE,
+      'x-kortix-exposure': 'agent',
+      tags: ['sandboxes'],
+      summary: 'Build every project sandbox template whose image is missing',
+      ...auth,
+      request: {
+        params: z.object({ workspaceId: z.string() }),
+      },
+      responses: {
+        200: json(z.any(), 'Each project template and what each provider holds'),
+        ...errors(403, 404, 502, 503),
+      },
+    }),
+    async (c: Context) => {
+      const projectId = workspaceIdParam(c);
+      const loaded = await loadProjectForUser(c, projectId, 'read');
+      if (!loaded) return c.json({ error: 'Not found' }, 404);
+      await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE);
+      if (templateBuildProviders().length === 0) {
+        return c.json({ error: 'No sandbox template provider is enabled' }, 503);
+      }
+      const project = await loadGitProject(loaded);
+      try {
+        // The push this follows went to the upstream, not through Kortix: fetch it.
+        await refreshMirror(project, true);
+      } catch (err) {
+        rethrowDatabaseError(err);
+        const message = err instanceof Error ? err.message : String(err);
+        return c.json({ error: `Could not read the repository: ${message}` }, 502);
+      }
+      const result = await reconcileProjectTemplates(project, { accountId: loaded.row.accountId, source: 'manual' });
+      return c.json({ templates: result.templates, started: result.rebuilt }, 200);
+    },
   );
 
   // POST /v1/projects/:projectId/sandbox-templates/:templateId/build — trigger
@@ -312,20 +397,23 @@ export function registerSandboxTemplatesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/sandbox-templates/{templateId}/build',
+      path: '/{workspaceId}/sandbox-templates/{templateId}/build',
+      operationId: 'sandbox_templates.build',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['sandboxes'],
       summary: 'Build a sandbox template',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string(), templateId: z.string() }),
+          params: z.object({ workspaceId: z.string(), templateId: z.string() }),
         },
       responses: {
           202: json(z.any(), 'OK'),
-          ...errors(404, 503),
+          ...errors(403, 404, 503),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const templateId = c.req.param('templateId');
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -338,6 +426,20 @@ export function registerSandboxTemplatesRoutes(): void {
     if (!row) return c.json({ error: 'Not found' }, 404);
     if (row.projectId !== null && row.projectId !== projectId) {
       return c.json({ error: 'Not found' }, 404);
+    }
+    // A shared platform row is not this project's to build — the same
+    // shared-row refusal the rebuild route enforces (KRTX-4465). Only a
+    // PERSON acting as a platform admin owns the platform image: an agent
+    // session carries its launcher's userId, so the session-principal
+    // predicate rides next to isPlatformAdmin. Building it here would let a
+    // project-scoped caller force the platform-owned default image build on
+    // every enabled provider and mutate the shared row's build state; the
+    // platform's own startup pre-build owns that image. A platform admin whose
+    // session did not pass TOTP gets the coded step-up 403.
+    const standing = row.isShared && !isProjectSessionPrincipal(c) ? await platformAdminStanding(c) : 'none';
+    if (row.isShared && standing === 'mfa_required') throw adminMfaRequiredError();
+    if (row.isShared && standing !== 'verified') {
+      return c.json({ error: 'Shared platform templates cannot be built from a project.', code: 'TEMPLATE_SHARED' }, 403);
     }
 
     const project = await loadGitProject(loaded);
@@ -358,4 +460,17 @@ export function registerSandboxTemplatesRoutes(): void {
     }, 202);
   },
   );
+}
+
+const RESIDENTIAL_PROXY_BODY_ERROR = '`residential_proxy` must be true, false, or { "country": "<ISO 3166-1 alpha-2 code>" }.';
+
+/** `residential_proxy` in a create or PATCH body: undefined = not sent, null = off. */
+function bodyResidentialProxy(value: unknown): SandboxResidentialProxy | null | undefined | 'invalid' {
+  if (value === undefined) return undefined;
+  if (value === null || value === false) return null;
+  if (value === true) return {};
+  if (typeof value !== 'object' || Array.isArray(value)) return 'invalid';
+  const country = (value as { country?: unknown }).country;
+  if (country !== undefined && !(typeof country === 'string' && /^[A-Za-z]{2}$/.test(country.trim()))) return 'invalid';
+  return parseResidentialProxy(value) ?? null;
 }

@@ -77,43 +77,35 @@ async function groupCounts(query: ReturnType<typeof sql>): Promise<Record<string
  * (each a self-contained read with no side effects) are wrapped. User-facing
  * request paths keep throwing — this is not a blanket DB error suppressor.
  */
-async function safeCount(label: string, query: ReturnType<typeof sql>): Promise<number | null> {
+async function safeQuery<T>(operation: () => Promise<T>, diagnostic: string, fallback: T): Promise<T> {
   try {
-    return await oneCount(query);
+    return await operation();
   } catch (err) {
-    console.error(`[ops/overview] ${label} query failed — degrading to null:`, err);
-    return null;
+    // drizzle wraps the driver error in a "Failed query" message; the real
+    // Postgres error (code, message) is only on `cause`.
+    const cause = err instanceof Error ? err.cause : undefined;
+    console.error(diagnostic, err, ...(cause ? [{ cause }] : []));
+    return fallback;
   }
+}
+
+async function safeCount(label: string, query: ReturnType<typeof sql>): Promise<number | null> {
+  return safeQuery<number | null>(() => oneCount(query), `[ops/overview] ${label} query failed — degrading to null:`, null);
 }
 
 async function safeGroup(
   label: string,
   query: ReturnType<typeof sql>,
 ): Promise<Record<string, number>> {
-  try {
-    return await groupCounts(query);
-  } catch (err) {
-    console.error(`[ops/overview] ${label} query failed — degrading to {} :`, err);
-    return {};
-  }
+  return safeQuery(() => groupCounts(query), `[ops/overview] ${label} query failed — degrading to {} :`, {});
 }
 
 async function safeRecentAuditEvents(): Promise<RecentAuditEvent[] | null> {
-  try {
-    return await recentAuditEvents();
-  } catch (err) {
-    console.error('[ops/overview] recent audit events query failed — degrading to null:', err);
-    return null;
-  }
+  return safeQuery<RecentAuditEvent[] | null>(recentAuditEvents, '[ops/overview] recent audit events query failed — degrading to null:', null);
 }
 
 async function safeUsageLast24h(): Promise<UsageRow[] | null> {
-  try {
-    return await usageLast24h();
-  } catch (err) {
-    console.error('[ops/overview] usage 24h query failed — degrading to null:', err);
-    return null;
-  }
+  return safeQuery<UsageRow[] | null>(usageLast24h, '[ops/overview] usage 24h query failed — degrading to null:', null);
 }
 
 async function recentAuditEvents(): Promise<RecentAuditEvent[]> {
@@ -143,7 +135,7 @@ async function recentAuditEvents(): Promise<RecentAuditEvent[]> {
   }));
 }
 
-async function usageLast24h(): Promise<UsageRow[]> {
+export async function usageLast24h(): Promise<UsageRow[]> {
   const rows = resultRows<{
     provider: string;
     calls: number | string;
@@ -154,10 +146,10 @@ async function usageLast24h(): Promise<UsageRow[]> {
   }>(await db.execute(sql`
     SELECT
       provider,
-      count(*)::int AS calls,
-      COALESCE(sum(input_tokens), 0)::int AS input_tokens,
-      COALESCE(sum(output_tokens), 0)::int AS output_tokens,
-      COALESCE(sum(cached_tokens), 0)::int AS cached_tokens,
+      count(*)::bigint AS calls,
+      COALESCE(sum(input_tokens), 0)::bigint AS input_tokens,
+      COALESCE(sum(output_tokens), 0)::bigint AS output_tokens,
+      COALESCE(sum(cached_tokens), 0)::bigint AS cached_tokens,
       COALESCE(sum(cost_usd), 0)::text AS cost_usd
     FROM kortix.usage_events
     WHERE created_at >= now() - interval '24 hours'
@@ -193,6 +185,9 @@ opsApp.openapi(
   createRoute({
     method: 'get',
     path: '/overview',
+    operationId: 'ops.overview.get',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'internal',
     tags: ['ops'],
     summary: 'Platform operations overview dashboard',
     ...auth,
@@ -209,7 +204,6 @@ opsApp.openapi(
     sessionStatus,
     sandboxStatus,
     sandboxProviders,
-    triggerEventStatus,
     audit24h,
     migrationStatus,
     usage,
@@ -243,10 +237,6 @@ opsApp.openapi(
       FROM kortix.session_sandboxes
       GROUP BY provider
     `),
-    // Triggers are file-defined (kortix.yaml) now; the project_trigger_events
-    // table is gone and the git path doesn't persist events, so this is always
-    // empty. Field kept for dashboard compatibility.
-    Promise.resolve<Record<string, number>>({}),
     safeCount(
       'audit_events_24h',
       sql`
@@ -264,7 +254,6 @@ opsApp.openapi(
     safeRecentAuditEvents(),
   ]);
 
-  const queuedTriggerEvents = triggerEventStatus.queued ?? 0;
   const erroredSessions = sessionStatus.failed ?? 0;
   const erroredSandboxes = sandboxStatus.error ?? 0;
 
@@ -291,11 +280,14 @@ opsApp.openapi(
       errored: erroredSandboxes,
     },
     queues: {
-      trigger_events_by_status: triggerEventStatus,
+      // Triggers are file-defined (kortix.yaml) now; the project_trigger_events
+      // table is gone and the git path doesn't persist events, so this is always
+      // empty. Field kept for dashboard compatibility.
+      trigger_events_by_status: {},
       // Channel events are file-defined now (no queue table); kept for dashboard
       // shape compatibility so the UI never reads an undefined map.
       channel_events_by_status: {},
-      queued_total: queuedTriggerEvents,
+      queued_total: 0,
     },
     audit: {
       // null when the audit_events 24h count failed (e.g. pre-index timeout).

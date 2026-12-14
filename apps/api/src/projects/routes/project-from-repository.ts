@@ -1,6 +1,4 @@
 /** Create a project from a repository: link an existing GitHub repo, or create a new one. */
-import { ACCOUNT_ACTIONS, assertAuthorized } from '../../iam';
-import { actorOf } from '../../iam/actor';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { kickProjectTemplatePrebuilds } from '../../snapshots/builder';
 import { isSelfHostOperator } from '../../shared/platform-roles';
@@ -12,10 +10,10 @@ import {
 } from '../github';
 import { GitHubPersonalAccountCreateUnsupportedError } from '../lib/github-create-errors';
 import { resolveGitHubUserToken } from '../lib/github-user-token';
-import { buildProjectSeedFilesFromItem } from '../seed-files';
 import { buildStarterFiles, normalizeStarterTemplateId } from '../starter';
 import { createRoute, z } from '@hono/zod-openapi';
-import { enforceProjectQuota, resolveProjectAccount } from '../lib/access';
+import { createByoWorkspaceAccount, resolveByoCreateScope, resolveByoCreateTarget } from './byo-new-workspace';
+import { newWorkspaceRestriction } from '../new-workspace';
 import { projectsApp } from '../lib/app';
 import {
   GitHubInstallationAmbiguousError,
@@ -40,8 +38,10 @@ import {
   serializeProject,
   serializeProjectGitConnection,
 } from '../lib/serializers';
+import { manifestPathInput } from '../lib/manifest-path-input';
 import { readJsonObject } from '../../shared/http-body';
-import { getCatalogItemDetail } from '../../marketplace/catalog';
+import { SOURCE_ITEM_ID_REMOVED } from '../provision-core';
+import { rethrowDatabaseError } from '../../shared/database-errors';
 
 export function registerProjectFromRepositoryRoutes(): void {
   // POST /v1/projects/link-repository
@@ -52,6 +52,9 @@ export function registerProjectFromRepositoryRoutes(): void {
     createRoute({
       method: 'post',
       path: '/link-repository',
+      operationId: 'workspaces.repository.link',
+      'x-kortix-action': 'project.create',
+      'x-kortix-exposure': 'agent',
       tags: ['github'],
       summary: 'Link an existing repository as a project',
       ...auth,
@@ -64,10 +67,10 @@ export function registerProjectFromRepositoryRoutes(): void {
               source: z.string().optional().openapi({ description: 'Set to managed to import through the instance Git backend (self-host operators only).' }),
               name: z.string().optional().openapi({ description: 'Project name. Defaults to the repository name.' }),
               default_branch: z.string().optional().openapi({ description: 'Branch to track.' }),
-              manifest_path: z.string().optional().openapi({ description: 'Manifest path in the repository. Default kortix.yaml.' }),
+              manifest_path: z.string().optional().openapi({ description: 'Manifest path in the repository. Default kortix.yaml. A path that starts with "/", holds "\\", NUL or "..", ends with "/", has an empty or "." segment, or is inside a config folder (agents/, skills/, …) answers 400 manifest_path_invalid.' }),
               icon: z.string().optional().openapi({ description: 'Project icon name.' }),
               icon_glyph: z.string().optional().openapi({ description: 'Project icon glyph.' }),
-              account_id: z.string().optional().openapi({ description: 'Account to create the project in. Defaults to the caller\'s account.' }),
+              account_id: z.string().optional().openapi({ description: 'The workspace whose GitHub connection the request uses. When that workspace already holds its project, a person gets a new workspace (the installation authorizes this one repository for it). Defaults to the caller\'s workspace.' }),
             }) } } },
         },
       responses: {
@@ -75,10 +78,19 @@ export function registerProjectFromRepositoryRoutes(): void {
           ...errors(400, 403, 409),
       },
     }),
-    async (c: any) => {
+    async (c) => {
     const body = await readJsonObject(c);
-    const scope = await resolveProjectAccount(c, body);
-    await assertAuthorized(await actorOf(c, scope.accountId), ACCOUNT_ACTIONS.PROJECT_CREATE);
+    // `source: 'managed'` imports through the INSTANCE git backend instead of an
+    // account connection. It is the one place the instance backend meets an
+    // account flow, and it is self-host-operator gated: the backend owner on
+    // cloud is the shared `managed-kortix` org, and `isPlatformAdmin` admits
+    // staff, so that gate once let one customer import another's repository.
+    const managedImport = normalizeString(body.source) === 'managed';
+    // The token path (a caller's token or the instance backend's) needs no
+    // account installation. An occupied account turns an old client's request
+    // into a new workspace (./byo-new-workspace.ts), created after validation.
+    const tokenPath = Boolean(normalizeString(body.github_token ?? body.githubToken)) || managedImport;
+    const byoScope = await resolveByoCreateScope(c, body, { tokenPath });
 
     const repoFullName = normalizeString(body.repo_full_name ?? body.repoFullName);
     const repoUrlInput = normalizeString(body.repo_url ?? body.repoUrl);
@@ -86,28 +98,30 @@ export function registerProjectFromRepositoryRoutes(): void {
       ? `https://github.com/${repoFullName.replace(/\.git$/i, '')}.git`
       : repoUrlInput;
     if (!repoUrl) return c.json({ error: 'repo_url or repo_full_name is required' }, 400);
+    const manifest = manifestPathInput(body);
+    if ('error' in manifest) return c.json(manifest, 400);
 
     const installationIdInput = normalizeString(body.installation_id ?? body.installationId);
-    // `source: 'managed'` imports through the INSTANCE git backend instead of an
-    // account connection. It is the one place the instance backend meets an
-    // account flow, and it is self-host-operator gated: the backend owner on
-    // cloud is the shared `managed-kortix` org, and `isPlatformAdmin` admits
-    // staff, so that gate once let one customer import another's repository.
-    const managedImport = normalizeString(body.source) === 'managed';
     if (managedImport && installationIdInput) {
       return c.json({ error: 'source: managed and installation_id are mutually exclusive' }, 400);
     }
-    if (managedImport && !(await isSelfHostOperator(scope.userId))) {
+    if (managedImport && !(await isSelfHostOperator(byoScope.userId))) {
       return c.json(
         { error: 'Managed GitHub repository import is only available to a self-host operator' },
         403,
       );
     }
 
-    const quota = await enforceProjectQuota(c, scope.accountId);
-    if (quota) return quota;
+    const placed = await resolveByoCreateTarget(c, byoScope, { tokenPath });
+    if ('response' in placed) return placed.response;
+    const { target } = placed;
+    // The account the installation is read from (the source account on the
+    // new-workspace path), and the one the project lands in once it exists.
+    const sourceAccountId = target.kind === 'account' ? target.accountId : target.sourceAccountId;
+    const landIn = async (name: string): Promise<{ accountId: string } | { response: Response & import('hono').TypedResponse<import('hono/utils/types').JSONValue, 403 | 409, 'json'> }> =>
+      target.kind === 'account' ? { accountId: target.accountId } : createByoWorkspaceAccount(c, name);
 
-    const manifestPath = normalizeString(body.manifest_path ?? body.manifestPath) ?? 'kortix.yaml';
+    const manifestPath = manifest.path ?? 'kortix.yaml';
 
     // Token path: link an existing repo with a token, no GitHub App install
     // needed — either a caller-supplied token (the seamless `kortix ship` flow
@@ -134,15 +148,18 @@ export function registerProjectFromRepositoryRoutes(): void {
           defaultBranch: normalizeString(body.default_branch ?? body.defaultBranch),
         });
       } catch (error) {
+        rethrowDatabaseError(error);
         return c.json({ error: (error as Error).message || 'Failed to validate GitHub repository' }, 400);
       }
       // Same "degrade, never fail the create" rationale as projects.ts's provision
       // handler — see the comment there.
       const icon = normalizeProjectIcon(body.icon);
       const iconGlyph = normalizeProjectGlyph(body.icon_glyph);
+      const landed = await landIn(normalizeString(body.name) ?? deriveProjectName(patImport.repo.full_name));
+      if ('response' in landed) return landed.response;
       const row = await registerPatLinkedProject({
-        accountId: scope.accountId,
-        userId: scope.userId,
+        accountId: landed.accountId,
+        userId: target.userId,
         repo: patImport.repo,
         token: patToken,
         name: normalizeString(body.name),
@@ -156,7 +173,7 @@ export function registerProjectFromRepositoryRoutes(): void {
       });
       kickProjectTemplatePrebuilds(
         { projectId: row.projectId, repoUrl: row.repoUrl, defaultBranch: row.defaultBranch, manifestPath: row.manifestPath, gitAuthToken: patToken },
-        { accountId: scope.accountId, source: 'project-create' },
+        { accountId: landed.accountId, source: 'project-create' },
       );
       return c.json({
         project: serializeProject(row, { projectRole: 'manager', effectiveRole: 'manager' }),
@@ -166,8 +183,9 @@ export function registerProjectFromRepositoryRoutes(): void {
 
     let imported: Awaited<ReturnType<typeof resolveGitHubImport>>;
     try {
+      // `sourceAccountId` is null only on the token path (rule 5).
       imported = await resolveGitHubImport({
-        accountId: scope.accountId,
+        accountId: sourceAccountId!,
         repoUrl,
         installationId: installationIdInput,
         defaultBranch: normalizeString(body.default_branch ?? body.defaultBranch),
@@ -176,7 +194,7 @@ export function registerProjectFromRepositoryRoutes(): void {
       if (error instanceof GitHubInstallationRequiredError) {
         return c.json({
           error: error.message,
-          install_url: await createGitHubInstallationInstallUrl(error.accountId, scope.userId),
+          install_url: await createGitHubInstallationInstallUrl(error.accountId, target.userId),
         }, 409);
       }
       // A dead connection is a reconnect prompt, never a raw GitHub string.
@@ -184,21 +202,26 @@ export function registerProjectFromRepositoryRoutes(): void {
         return c.json(
           githubInstallationUnreachableBody(
             installationIdInput ?? '',
-            await createGitHubInstallationInstallUrl(scope.accountId, scope.userId),
+            await createGitHubInstallationInstallUrl(sourceAccountId!, target.userId),
           ),
           409,
         );
       }
+      rethrowDatabaseError(error);
       return c.json({ error: (error as Error).message || 'Failed to validate GitHub repository' }, 400);
     }
 
     const icon = normalizeProjectIcon(body.icon);
     const iconGlyph = normalizeProjectGlyph(body.icon_glyph);
+    const landed = await landIn(normalizeString(body.name) ?? deriveProjectName(imported.repo.full_name));
+    if ('response' in landed) return landed.response;
     const row = await registerGitHubLinkedProject({
-      accountId: scope.accountId,
-      userId: scope.userId,
+      accountId: landed.accountId,
+      userId: target.userId,
       repo: imported.repo,
       installation: imported.installation,
+      // The installation stays linked to the source account: a grant for this repository only.
+      projectGrant: target.kind === 'new_workspace',
       name: normalizeString(body.name),
       defaultBranch: imported.defaultBranch,
       manifestPath,
@@ -217,7 +240,7 @@ export function registerProjectFromRepositoryRoutes(): void {
         manifestPath: row.manifestPath,
         gitAuthToken: imported.auth.token,
       },
-      { accountId: scope.accountId, source: 'project-create' },
+      { accountId: landed.accountId, source: 'project-create' },
     );
 
     return c.json({
@@ -235,6 +258,9 @@ export function registerProjectFromRepositoryRoutes(): void {
     createRoute({
       method: 'post',
       path: '/create-repo',
+      operationId: 'workspaces.repository.create',
+      'x-kortix-action': 'project.create',
+      'x-kortix-exposure': 'agent',
       tags: ['github'],
       summary: 'Create a project with a new Git repository',
       description:
@@ -245,23 +271,25 @@ export function registerProjectFromRepositoryRoutes(): void {
               name: z.string().openapi({ description: 'Repository name: letters, numbers, hyphens, underscores or dots.' }),
               private: z.boolean().optional().openapi({ description: 'Create a private repository. Default true.' }),
               description: z.string().optional().openapi({ description: 'Repository description.' }),
-              source_item_id: z.string().optional().openapi({ description: 'Marketplace project item id to clone into the repository.' }),
               starter_template: z.string().optional().openapi({ description: 'Starter template id to seed the repository.' }),
               installation_id: z.string().optional().openapi({ description: 'GitHub App installation id to create the repository under.' }),
-              account_id: z.string().optional().openapi({ description: 'Account to create the project in. Defaults to the caller\'s account.' }),
+              account_id: z.string().optional().openapi({ description: 'The workspace whose GitHub connection the request uses. When that workspace already holds its project, a person gets a new workspace (the installation authorizes this one repository for it). Defaults to the caller\'s workspace.' }),
               icon: z.string().optional().openapi({ description: 'Project icon name.' }),
               icon_glyph: z.string().optional().openapi({ description: 'Project icon glyph.' }),
             }) } } },
         },
       responses: {
           201: json(z.any(), 'OK'),
-          ...errors(400, 409, 502, 503),
+          ...errors(400, 403, 409, 502, 503),
       },
     }),
-    async (c: any) => {
+    async (c) => {
     const body = await readJsonObject(c);
-    const scope = await resolveProjectAccount(c, body);
-    await assertAuthorized(await actorOf(c, scope.accountId), ACCOUNT_ACTIONS.PROJECT_CREATE);
+    // An occupied account turns a person's request into a new workspace, as
+    // link-repository does (./byo-new-workspace.ts). The repository is created
+    // under the named (source) account's installation; the new account is
+    // created only after the repository and its starter commit exist.
+    const byoScope = await resolveByoCreateScope(c, body, { tokenPath: false });
 
     const name = normalizeString(body.name);
     if (!name) return c.json({ error: 'name is required' }, 400);
@@ -269,15 +297,9 @@ export function registerProjectFromRepositoryRoutes(): void {
       return c.json({ error: 'name must contain only letters, numbers, hyphens, underscores or dots' }, 400);
     }
 
-    // Resolve through the public marketplace detail gate before creating
-    // anything upstream. Hidden/support items remain internal even when a caller
-    // knows their catalog id.
-    const sourceItemId = normalizeString(body.source_item_id ?? body.sourceItemId);
-    if (sourceItemId) {
-      const sourceItem = await getCatalogItemDetail(sourceItemId);
-      if (!sourceItem || sourceItem.type !== 'registry:project') {
-        return c.json({ error: `Unknown or non-cloneable project item "${sourceItemId}"` }, 400);
-      }
+    // Cloning a marketplace project was removed with the marketplace.
+    if (normalizeString(body.source_item_id ?? body.sourceItemId)) {
+      return c.json({ error: SOURCE_ITEM_ID_REMOVED }, 400);
     }
     const starterTemplate = normalizeStarterTemplateId(
       body.starter_template ?? body.starterTemplate,
@@ -285,6 +307,21 @@ export function registerProjectFromRepositoryRoutes(): void {
 
     const isPrivate = typeof body.private === 'boolean' ? body.private : true;
     const description = normalizeString(body.description);
+
+    // Where the project lands: the named account when it is free, else a new
+    // workspace (409 `workspace_has_project` for a caller that may not make
+    // one, or may not carry the source account's installation). Above every
+    // GitHub write, so a refused create mints no repository.
+    const placed = await resolveByoCreateTarget(c, byoScope, { tokenPath: false });
+    if ('response' in placed) return placed.response;
+    const { target } = placed;
+    // `resolveByoCreateScope` without the token path always names an account.
+    const sourceAccountId = target.kind === 'account' ? target.accountId : target.sourceAccountId!;
+    const scope = { accountId: sourceAccountId, userId: target.userId };
+    if (target.kind === 'new_workspace') {
+      const restricted = await newWorkspaceRestriction(target.userId);
+      if (restricted) return c.json(restricted.body as never, restricted.status as 403);
+    }
 
     let githubAuth: Awaited<ReturnType<typeof resolveGitHubRepoAuth>>;
     try {
@@ -316,6 +353,7 @@ export function registerProjectFromRepositoryRoutes(): void {
           installation_ids: error.installationIds,
         }, 409);
       }
+      rethrowDatabaseError(error);
       const message = (error as Error).message || 'GitHub is not configured on the server';
       return c.json({ error: message }, 503);
     }
@@ -355,11 +393,6 @@ export function registerProjectFromRepositoryRoutes(): void {
       };
     }
 
-    // create-repo always provisions a fresh GitHub repo, so block before we
-    // create anything upstream — a straight count, no idempotent re-link.
-    const createRepoQuota = await enforceProjectQuota(c, scope.accountId);
-    if (createRepoQuota) return createRepoQuota;
-
     // Auto-dedupe name collisions: GitHub 422s when the repo name is taken, so
     // try "name", then "name-2", "name-3", … until one is free (up to 12 tries).
     let repo: Awaited<ReturnType<typeof createRepo>> | undefined;
@@ -383,6 +416,7 @@ export function registerProjectFromRepositoryRoutes(): void {
         if (error instanceof GitHubPersonalAccountCreateUnsupportedError) {
           return c.json({ error: error.message, code: error.code }, 409);
         }
+        rethrowDatabaseError(error);
         return c.json({ error: (error as Error).message || 'Failed to create GitHub repository' }, 502);
       }
     }
@@ -409,6 +443,7 @@ export function registerProjectFromRepositoryRoutes(): void {
           auth: createAuth,
         });
       } catch (error) {
+        rethrowDatabaseError(error);
         // The repository exists but Kortix cannot write to it, so there is no
         // usable project to hand back. Say which step failed.
         return c.json({
@@ -428,15 +463,7 @@ export function registerProjectFromRepositoryRoutes(): void {
     // working project shape on first session boot. A partial starter is not a
     // usable project, so it lands as one commit or not at all.
     const [ownerLogin, repoSlug] = repo.full_name.split('/');
-    const starter = sourceItemId
-      ? (await buildProjectSeedFilesFromItem({
-          id: sourceItemId,
-          projectName,
-          repoFullName: repo.full_name,
-          extraMarketplaceItems: [],
-          now: new Date().toISOString(),
-        })).files
-      : buildStarterFiles({
+    const starter = buildStarterFiles({
       projectName,
       repoFullName: repo.full_name,
       template: starterTemplate,
@@ -454,6 +481,7 @@ export function registerProjectFromRepositoryRoutes(): void {
         auth: githubAuth.auth,
       });
     } catch (err) {
+      rethrowDatabaseError(err);
       const message = (err as Error).message || 'Failed to scaffold the starter';
       console.warn(`[projects/create-repo] Failed to scaffold the starter into ${repo.full_name}:`, message);
       return c.json({ error: `Failed to scaffold the starter: ${message}` }, 502);
@@ -461,11 +489,15 @@ export function registerProjectFromRepositoryRoutes(): void {
 
     const icon = normalizeProjectIcon(body.icon);
     const iconGlyph = normalizeProjectGlyph(body.icon_glyph);
+    const landed = target.kind === 'account' ? { accountId: target.accountId } : await createByoWorkspaceAccount(c, projectName);
+    if ('response' in landed) return landed.response;
     const row = await registerGitHubLinkedProject({
-      accountId: scope.accountId,
+      accountId: landed.accountId,
       userId: scope.userId,
       repo,
       installation: githubAuth.installation,
+      // The installation stays linked to the source account: a grant for this repository only.
+      projectGrant: target.kind === 'new_workspace',
       name: projectName,
       defaultBranch,
       // The repository is the account's, reached through the account's own
@@ -474,7 +506,7 @@ export function registerProjectFromRepositoryRoutes(): void {
       // and made project deletion delete the user's repository.
       managed: false,
       // The starter just committed above (buildStarterFiles) ships kortix.yaml
-      // (kortix_version 3) — record that path so it's never stale from birth.
+      // — record that path so it's never stale from birth.
       manifestPath: 'kortix.yaml',
       ...(iconGlyph
         ? { projectMetadata: { icon_glyph: iconGlyph } }
@@ -491,7 +523,7 @@ export function registerProjectFromRepositoryRoutes(): void {
         manifestPath: row.manifestPath,
         gitAuthToken: githubAuth.auth?.token ?? null,
       },
-      { accountId: scope.accountId, source: 'project-create' },
+      { accountId: landed.accountId, source: 'project-create' },
     );
 
 

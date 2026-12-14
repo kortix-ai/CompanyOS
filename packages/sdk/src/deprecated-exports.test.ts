@@ -1,49 +1,25 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import ts from 'typescript';
 import * as kortixMaster from './core/runtime/kortix-master';
 import * as kortixMasterHooks from './react/use-kortix-master';
 
 /**
- * Exports that stay public until the next major but must carry `@deprecated`,
- * so a consumer's editor flags every call site before the name is removed.
- * The tag is read from the source through the TypeScript compiler, the same
- * way an editor and the emitted `.d.ts` see it.
+ * Exports that stay public for now but must carry `@deprecated`, so a
+ * consumer's editor flags every call site before the name is removed. A
+ * first-party host still calls each of them. The tag is read from the source
+ * through the TypeScript compiler, the same way an editor and the emitted
+ * `.d.ts` see it.
  */
-
-/** No host uses them. Each wraps an OpenCode-only REST route. */
-const UNUSED_RUNTIME_EXPORTS = [
-  'useOpenCodeMcpStatus',
-  'useAddMcpServer',
-  'useConnectMcpServer',
-  'useDisconnectMcpServer',
-  'useMcpAuthStart',
-  'useMcpAuthCallback',
-  'useMcpAuthRemove',
-  'useShareSession',
-  'useUnshareSession',
-  'useUpdatePart',
-  'useDeletePart',
-  'useOpenCodeSkills',
-  'useOpenCodeToolIds',
-  'useOpenCodeProjects',
-  'useDeleteOpenCodeSession',
-  'getRuntimeProviderAuthMethods',
-  'authorizeRuntimeProvider',
-  'completeRuntimeProviderOAuth',
-  'setRuntimeProviderApiKey',
-  'getRuntimeConfig',
-  'updateRuntimeConfig',
-  'refreshRuntimeConfiguration',
-];
 
 /**
- * The message-id clock arithmetic: an ordering detail of OpenCode's ids that
- * clients must not depend on. Kortix message ids are opaque; `mintWireMessageId`
- * and `WIRE_MESSAGE_ID` stay.
+ * The Kortix message id format and its clock arithmetic. They are current, not
+ * deprecated: the pi harness (`apps/kortix-sandbox-agent-server/src/harness/pi/message-id.ts`)
+ * mints its reply ids with them and apps/api places prompts with them.
  */
-const MESSAGE_ID_CLOCK_EXPORTS = [
+const MESSAGE_ID_EXPORTS = [
+  'mintWireMessageId',
+  'WIRE_MESSAGE_ID',
   'WIRE_ID_TIME_SCALE',
   'WIRE_ID_TIME_MASK',
   'WIRE_ID_CLOCK_TOLERANCE',
@@ -65,16 +41,28 @@ const functionNames = (module: Record<string, unknown>) =>
 const KORTIX_MASTER_EXPORTS = [...functionNames(kortixMaster), ...functionNames(kortixMasterHooks)];
 
 /**
- * The next-major removal list (R6.10). `packages/sdk/CHANGELOG.md` names each
- * one with its replacement. No first-party host uses any of them. Each tag
- * must say `Removed in the next major.`, so the major is a deletion, not an
- * investigation.
+ * Removed in the session-log major (P8.4): the v1 transcript family. The API serves no
+ * `GET …/sessions/:sid/transcript` and no `/v1/public/session-shares/**`; the session log
+ * (`getSessionLogPage`, `GET …/log`) replaced both. `packages/sdk/CHANGELOG.md` names each
+ * removed name with its replacement. Each entry is checked against the public entry points
+ * below: a name that comes back fails this file.
  */
-
-/** Public transcript sharing was removed server-side (KRTX-2358): the API
- *  serves no `/v1/public/session-shares/**` route and rejects transcript
- *  creates. The client names stay exported until the next major. */
-const TRANSCRIPT_SHARE_EXPORTS = [
+const REMOVED_V1_TRANSCRIPT_EXPORTS = [
+  // The v1 transcript reads and their types (`GET …/transcript`).
+  'getSessionTranscript',
+  'getSessionTranscriptSync',
+  'SessionTranscript',
+  'SessionTranscriptMessage',
+  'SessionTranscriptToolCall',
+  'SessionTranscriptSource',
+  'SessionTranscriptSyncEnvelope',
+  'SessionTranscriptSyncMessage',
+  // The device's v1 saved copy.
+  'isPaintableSavedCopy',
+  'savedCopyEmptyRoot',
+  // The runtime's v1 messages.
+  'loadSessionTranscriptMessages',
+  // Public transcript sharing (KRTX-2358).
   'findActiveTranscriptShare',
   'getPublicSessionShare',
   'getPublicSessionShareMessages',
@@ -83,135 +71,179 @@ const TRANSCRIPT_SHARE_EXPORTS = [
   'PublicSessionTranscript',
   'PublicSessionTranscriptMessage',
   'PublicSessionTranscriptToolCall',
+  // The retired IndexedDB transcript mirror (`./internal/idb-sync-cache`).
+  'saveSessionToIDB',
+  'flushIDBWrites',
+  'loadSessionFromIDB',
+  'loadAllSessionIdsFromIDB',
+  'pruneIDBCache',
 ];
 
-/** Kortix orders prompts server-side; the client queue reducers are unused. */
-const MESSAGE_QUEUE_EXPORTS = [
-  'claimNext',
-  'completeInFlight',
-  'createSessionQueue',
-  'editQueued',
-  'enqueue',
-  'failInFlight',
-  'removeQueued',
-  'reorderQueued',
-  'retryFailed',
-  'QueuedMessage',
-  'QueuedMessageInput',
-  'SessionQueue',
+/**
+ * Removed with Pipedream (2026-12-04): the API serves no Pipedream catalogue
+ * route and no Pipedream connect. The two connection functions that were misnamed
+ * after Pipedream (they serve every managed and MCP account) are `connectionConnect`
+ * and `connectionFinalize`. A name that comes back fails this file.
+ */
+const REMOVED_PIPEDREAM_EXPORTS = [
+  'listPipedreamApps',
+  'listPipedreamSections',
+  'pipedreamConnect',
+  'pipedreamFinalize',
+  'pipedreamConnectConnection',
+  'pipedreamFinalizeConnection',
+  'PipedreamApp',
+  'PipedreamCatalogPage',
+  'PipedreamCatalogQuery',
+  'PipedreamCategory',
+  'PipedreamSection',
 ];
 
-/** Every export of these modules wraps a route the API removed. The modules go whole. */
-const RETIRED_MODULES = [
-  'react/use-admin-analytics.ts',
-  'react/use-admin-feedback.ts',
-  'react/use-system-status.ts',
-  'react/use-admin-billing.ts',
+/** The marketplace was removed (2026-11-20): every `/v1/marketplace/**` route
+ *  and `POST /workspaces/:id/marketplace/install-session` answer
+ *  `410 ENDPOINT_RETIRED`. The client names stay exported until the next major. */
+const MARKETPLACE_EXPORTS = [
+  'listMarketplaceCatalogItems',
+  'getMarketplaceCatalogItem',
+  'getMarketplaceCatalogItemFile',
+  'listMarketplaces',
+  'listFeaturedMarketplaces',
+  'listMarketplaceSources',
+  'addMarketplaceSource',
+  'removeMarketplaceSource',
+  'createMarketplaceInstallSession',
+  'listPublicMarketplaceItems',
+  'listPublicMarketplaces',
+  'getPublicMarketplaceItem',
+  'getPublicMarketplaceItemFile',
+  'MarketplaceCatalogItem',
+  'MarketplaceCatalogStatus',
+  'MarketplaceItemsResponse',
+  'ListMarketplaceItemsOptions',
+  'MarketplaceEntry',
+  'MarketplacesResponse',
+  'FeaturedMarketplacesResponse',
+  'MarketplaceItemFile',
+  'MarketplaceSource',
+  'MarketplaceSourcesResponse',
+  'AddMarketplaceSourceInput',
+  'AddMarketplaceSourceResponse',
+  'PublicMarketplaceQuery',
 ];
 
-/** Retired hooks in modules that also hold live hooks. Each fails with `ENDPOINT_RETIRED`. */
-const RETIRED_HOOKS = [
-  'useAdminSandboxDetail',
-  'useAdminSandboxHealth',
-  'useAdminSandboxHealthBatch',
-  'useAdminSandboxExec',
-  'useAdminSandboxAction',
-  'useAdminSandboxRepair',
-  'useDeleteAdminSandbox',
-  'useAdminAccountSandboxes',
-  'useCreateTunnelConnection',
-  'useTunnelPermissions',
-  'useGrantTunnelPermission',
-  'useRevokeTunnelPermission',
-  'useTunnelPermissionRequests',
-  'useApprovePermissionRequest',
-  'useDenyPermissionRequest',
-  'useTunnelAuditLogs',
+/** The workspace calendar was removed (2026-12-04): every
+ *  `/v1/workspaces/:id/calendar*` route answers `410 ENDPOINT_RETIRED`. The
+ *  client names and hooks stay exported until the next major. */
+const CALENDAR_EXPORTS = [
+  'listWorkspaceCalendarItems',
+  'getWorkspaceCalendarItem',
+  'createWorkspaceCalendarItem',
+  'updateWorkspaceCalendarItem',
+  'deleteWorkspaceCalendarItem',
+  'addWorkspaceCalendarComment',
+  'listWorkspaceCalendarPeople',
+  'useWorkspaceCalendarItems',
+  'useWorkspaceCalendarItem',
+  'useWorkspaceCalendarPeople',
+  'useWorkspaceCalendarActions',
+  'CalendarItemStatus',
+  'CalendarAuthor',
+  'CalendarParticipant',
+  'CalendarItem',
+  'CalendarComment',
+  'CalendarParticipantInput',
+  'CalendarPerson',
+  'CalendarPeople',
+  'CalendarListQuery',
+  'CreateCalendarItemInput',
+  'UpdateCalendarItemInput',
 ];
 
-/** Types and helpers only the retired hooks above use. */
-const RETIRED_HOOK_TYPES = [
-  'AdminSandboxDetail',
-  'ProviderMachineDetail',
-  'AdminInstanceLayerStatus',
-  'AdminInstanceLayerAction',
-  'AdminInstanceLayerHealth',
-  'AdminSandboxHealth',
-  'AdminSandboxHealthBatchResponse',
-  'ExecResult',
-  'ProxyTokenResult',
-  'fetchAdminSandboxProxyToken',
-  'AdminAccountSandbox',
+/**
+ * The workspace rename (PR #11857): each older `Project*` / `Account*` name
+ * that has an exact `Workspace*` equivalent carries `@deprecated` naming the
+ * replacement. Compatibility is PERMANENT: these names are never removed, so
+ * the tag says `Kept permanently.` and never `Removed in the next major.`.
+ * A name with no exact equivalent (the IAM functions, until the one
+ * workspace scope lands) is not deprecated. Every project-named export is
+ * covered by `workspace-names.test.ts`.
+ */
+const WORKSPACE_EQUIVALENTS: Record<string, string> = {
+  updateProject: 'updateWorkspace',
+  updateAccountName: 'updateWorkspace',
+  listAccountMembers: 'listWorkspaceMembers',
+  inviteAccountMember: 'inviteWorkspaceMember',
+  removeAccountMember: 'removeWorkspaceMember',
+  updateAccountMemberRole: 'updateWorkspaceMemberRole',
+  listAccountInvites: 'listWorkspaceInvites',
+  cancelAccountInvite: 'cancelWorkspaceInvite',
+  resendAccountInvite: 'resendWorkspaceInvite',
+  leaveAccount: 'leaveWorkspace',
+  listAccountTokens: 'listWorkspaceTokens',
+  revokeAccountToken: 'revokeWorkspaceToken',
+};
+
+/**
+ * Bots v1 (Bots = Agents, 2026-12-09) retired the v0 Bot routes with no v1
+ * equivalent: archive, unarchive, inbox, channels, members and iMessage
+ * answer `410 bot_route_retired`. The client names and hooks stay exported,
+ * unchanged, permanently.
+ */
+const BOT_V0_RETIRED_EXPORTS = [
+  'archiveBot',
+  'unarchiveBot',
+  'listBotInbox',
+  'resolveBotInboxItem',
+  'listBotChannels',
+  'addBotChannel',
+  'removeBotChannel',
+  'listBotMembers',
+  'addBotMember',
+  'removeBotMember',
+  'createBotImessagePairing',
+  'listBotImessageHandles',
+  'removeBotImessageHandle',
+  'useArchiveBot',
+  'useUnarchiveBot',
+  'useBotInbox',
+  'useResolveBotInboxItem',
+  'useBotChannels',
+  'useAddBotChannel',
+  'useRemoveBotChannel',
+  'useBotMembers',
+  'useAddBotMember',
+  'useRemoveBotMember',
+  'useBotImessageHandles',
+  'useCreateBotImessagePairing',
+  'useRemoveBotImessageHandle',
 ];
 
-/** `react/use-opencode-sessions` hooks no first-party host calls. */
-const UNUSED_SESSION_HOOKS = [
-  'useOpenCodeRuntimeReady',
-  'useOpenCodeSessions',
-  'useOpenCodeSession',
-  'useCreateOpenCodeSession',
-  'useUpdateRuntimeSession',
-  'useUpdateOpenCodeSession',
-  'useDeleteOpenCodeSession',
-  'useRuntimeSessionDiff',
-  'useOpenCodeSessionDiff',
-  'useOpenCodeSessionTodo',
-  'useSummarizeOpenCodeSession',
-  'useInitSession',
-  'useOpenCodeMessages',
-  'useSendRuntimeMessage',
-  'useSendOpenCodeMessage',
-  'useAbortOpenCodeSession',
-  'useRuntimeAgent',
-  'useOpenCodeAgents',
-  'useOpenCodeAgent',
-  'useRuntimeTools',
-  'useOpenCodeTools',
-  'useOpenCodeToolIds',
-  'useOpenCodeSkills',
-  'useOpenCodeProjects',
-  'useOpenCodeCurrentProject',
-  'useOpenCodePathInfo',
-  'useOpenCodeCommands',
-  'useExecuteOpenCodeCommand',
-  'useOpenCodeProviders',
-  'useShareSession',
-  'useUnshareSession',
-  'useUpdatePart',
-  'useDeletePart',
-  'useOpenCodeVcsDiff',
+/** The Bots v1 surface is current. */
+const BOT_V1_CURRENT_EXPORTS = [
+  'listBots',
+  'getBot',
+  'createBot',
+  'updateBot',
+  'openBotChat',
+  'listBotRuns',
+  'markBotRead',
+  'listAllBotRuns',
+  'getNeedsYou',
+  'useBots',
+  'useBot',
+  'useBotChat',
+  'useBotRuns',
+  'useCreateBot',
+  'useUpdateBot',
+  'useMarkBotRead',
+  'useAllBotRuns',
+  'useNeedsYou',
 ];
 
-/** Subpaths removed in the next major: the 20 legacy shims, 4 unused internal stores, the queue. */
-const NEXT_MAJOR_SUBPATHS = [
-  './opencode-client',
-  './config',
-  './auth',
-  './api-client',
-  './projects-client',
-  './feature-flags',
-  './fresh-sessions',
-  './instance-routes',
-  './opencode-errors',
-  './platform-client',
-  './event-stream',
-  './files',
-  './session',
-  './session/url',
-  './turns',
-  './sync-store',
-  './server-store',
-  './sandbox-connection-store',
-  './opencode-pending-store',
-  './idb-sync-cache',
-  './internal/sync-store',
-  './internal/server-store',
-  './internal/sandbox-connection-store',
-  './internal/opencode-pending-store',
-  './message-queue',
-];
+const KEPT_PERMANENTLY = /Kept permanently\./;
 
-const program = ts.createProgram([join(import.meta.dir, 'index.ts'), join(import.meta.dir, 'react/index.ts')], {
+const ENTRIES = ['index.ts', 'react/index.ts', 'internal/idb-sync-cache.ts'];
+const program = ts.createProgram(ENTRIES.map((entry) => join(import.meta.dir, entry)), {
   target: ts.ScriptTarget.ES2022,
   module: ts.ModuleKind.ESNext,
   moduleResolution: ts.ModuleResolutionKind.Bundler,
@@ -229,7 +261,7 @@ function exportedSymbols(entry: string): Map<string, ts.Symbol> {
   return new Map(checker.getExportsOfModule(moduleSymbol).map((symbol) => [symbol.getName(), symbol]));
 }
 
-const surface = new Map([...exportedSymbols('index.ts'), ...exportedSymbols('react/index.ts')]);
+const surface = new Map(ENTRIES.flatMap((entry) => [...exportedSymbols(entry)]));
 
 function deprecatedTag(exported: ts.Symbol): ts.JSDocTagInfo | undefined {
   const symbol = exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
@@ -238,18 +270,17 @@ function deprecatedTag(exported: ts.Symbol): ts.JSDocTagInfo | undefined {
 
 function isDeprecated(name: string): boolean {
   const exported = surface.get(name);
-  if (!exported) throw new Error(`${name} is not exported from @kortix/sdk or @kortix/sdk/react`);
+  if (!exported) throw new Error(`${name} is not exported from ${ENTRIES.join(', ')}`);
   return deprecatedTag(exported) !== undefined;
 }
 
 /** The `@deprecated` text of a public name; '' when it has no tag. */
 function deprecation(name: string): string {
   const exported = surface.get(name);
-  if (!exported) throw new Error(`${name} is not exported from @kortix/sdk or @kortix/sdk/react`);
+  if (!exported) throw new Error(`${name} is not exported from ${ENTRIES.join(', ')}`);
   return ts.displayPartsToString(deprecatedTag(exported)?.text ?? []);
 }
 
-const RETIRED_MODULE_EXPORTS = RETIRED_MODULES.flatMap((entry) => [...exportedSymbols(entry).keys()]);
 const REMOVED_IN_NEXT_MAJOR = /Removed in the next major\./;
 
 describe('deprecated exports', () => {
@@ -257,41 +288,111 @@ describe('deprecated exports', () => {
     expect(KORTIX_MASTER_EXPORTS.length).toBeGreaterThan(100);
   });
 
-  test.each(UNUSED_RUNTIME_EXPORTS)('%s is @deprecated', (name) => {
-    expect(isDeprecated(name)).toBe(true);
-  });
-
   test.each(KORTIX_MASTER_EXPORTS)('%s is @deprecated', (name) => {
     expect(isDeprecated(name)).toBe(true);
   });
 
-  test.each(MESSAGE_ID_CLOCK_EXPORTS)('%s is @deprecated', (name) => {
-    expect(isDeprecated(name)).toBe(true);
+  test.each(REMOVED_V1_TRANSCRIPT_EXPORTS)('%s is not exported (removed with the v1 transcript)', (name) => {
+    expect(surface.has(name)).toBe(false);
   });
 
-  test('the retired-module sweep is not empty', () => {
-    expect(RETIRED_MODULE_EXPORTS.length).toBeGreaterThan(80);
+  test.each(REMOVED_PIPEDREAM_EXPORTS)('%s is not exported (removed with Pipedream)', (name) => {
+    expect(surface.has(name)).toBe(false);
   });
 
-  test.each([...MESSAGE_QUEUE_EXPORTS, ...RETIRED_MODULE_EXPORTS, ...RETIRED_HOOKS, ...RETIRED_HOOK_TYPES, ...UNUSED_SESSION_HOOKS, ...TRANSCRIPT_SHARE_EXPORTS])(
-    '%s is @deprecated and removed in the next major',
+  test.each(['connectionConnect', 'connectionFinalize'])('%s, the connection sign-in name, is current', (name) => {
+    expect(isDeprecated(name)).toBe(false);
+  });
+
+  test.each(BOT_V0_RETIRED_EXPORTS)('%s is @deprecated (Bots v1 retired its route) and kept permanently', (name) => {
+    const text = deprecation(name);
+    expect(text).toContain('Bots v1 retired this route (410 bot_route_retired)');
+    expect(text).toMatch(KEPT_PERMANENTLY);
+    expect(text).not.toMatch(REMOVED_IN_NEXT_MAJOR);
+  });
+
+  test('useAddBotMemoryNote is @deprecated (a v1 Bot keeps its memory in its Drive folder) and kept permanently', () => {
+    const text = deprecation('useAddBotMemoryNote');
+    expect(text).toContain('drive_path');
+    expect(text).toMatch(KEPT_PERMANENTLY);
+  });
+
+  test.each(BOT_V1_CURRENT_EXPORTS)('%s, a Bots v1 name, is current', (name) => {
+    expect(isDeprecated(name)).toBe(false);
+  });
+
+  test.each(MARKETPLACE_EXPORTS)(
+    '%s is @deprecated (the marketplace was removed) and removed in the next major',
     (name) => {
-      expect(deprecation(name)).toMatch(REMOVED_IN_NEXT_MAJOR);
+      const text = deprecation(name);
+      expect(text).toContain('marketplace was removed');
+      expect(text).toMatch(REMOVED_IN_NEXT_MAJOR);
     },
   );
 
-  test.each(NEXT_MAJOR_SUBPATHS)('subpath %s is @deprecated and removed in the next major', (subpath) => {
-    const pkg = JSON.parse(readFileSync(join(import.meta.dir, '..', 'package.json'), 'utf8')) as {
-      exports: Record<string, string>;
-    };
-    const file = pkg.exports[subpath];
-    expect(file).toBeDefined();
-    const header = readFileSync(join(import.meta.dir, '..', file), 'utf8').match(/^\/\*\*[\s\S]*?\*\//)?.[0] ?? '';
-    expect(header).toContain('@deprecated');
-    expect(header).toMatch(REMOVED_IN_NEXT_MAJOR);
-  });
+  test.each(CALENDAR_EXPORTS)(
+    '%s is @deprecated (the calendar was removed) and removed in the next major',
+    (name) => {
+      const text = deprecation(name);
+      expect(text).toContain('calendar was removed');
+      expect(text).toMatch(REMOVED_IN_NEXT_MAJOR);
+    },
+  );
 
-  test.each(['mintWireMessageId', 'WIRE_MESSAGE_ID'])('%s stays current (the Kortix message id format)', (name) => {
+  test.each(Object.entries(WORKSPACE_EQUIVALENTS))(
+    '%s is @deprecated in favour of %s and kept permanently',
+    (name, replacement) => {
+      const text = deprecation(name);
+      expect(text).toContain(`\`${replacement}`);
+      expect(text).toMatch(KEPT_PERMANENTLY);
+      expect(text).not.toMatch(REMOVED_IN_NEXT_MAJOR);
+    },
+  );
+
+  test.each([...new Set(Object.values(WORKSPACE_EQUIVALENTS))])('%s, the workspace name, is current', (name) => {
     expect(isDeprecated(name)).toBe(false);
   });
+
+  // createAccountToken mints a PERSONAL key (acts as the person in every
+  // workspace); createWorkspaceToken mints a key bound to one workspace.
+  // Different reach: not an equivalent.
+  // The project names (getProject, listProjectsForAccount, …) are covered by
+  // workspace-names.test.ts since the Naming stage (2026-11-06): each has a
+  // workspace twin or a named replacement.
+  test.each(['KortixAccount', 'listAccounts', 'createAccountToken'])(
+    '%s has no exact workspace equivalent and stays current',
+    (name) => {
+      expect(isDeprecated(name)).toBe(false);
+    },
+  );
+
+  test.each(MESSAGE_ID_EXPORTS)('%s stays current (the Kortix message id format)', (name) => {
+    expect(isDeprecated(name)).toBe(false);
+  });
+
+  // Daytona was removed (2026-12-06): Platinum is the only sandbox provider.
+  // The names stay exported, because historical rows and older APIs can still
+  // carry the Daytona values.
+  test('SANDBOX_STATE_CHANGE_IN_PROGRESS_CODE is @deprecated (Daytona was removed) and kept permanently', () => {
+    const text = deprecation('SANDBOX_STATE_CHANGE_IN_PROGRESS_CODE');
+    expect(text).toContain('Daytona');
+    expect(text).toMatch(KEPT_PERMANENTLY);
+  });
+
+  test('SandboxTemplate.daytona_state is @deprecated for provider_state and kept permanently', () => {
+    expect(propertyDeprecation('SandboxTemplate', 'daytona_state')).toContain('`provider_state`');
+    expect(propertyDeprecation('SandboxTemplate', 'daytona_state')).toMatch(KEPT_PERMANENTLY);
+    expect(propertyDeprecation('SandboxTemplate', 'provider_state')).toBe('');
+  });
 });
+
+/** The `@deprecated` text of one property of a public interface; '' when it has no tag. */
+function propertyDeprecation(typeName: string, property: string): string {
+  const exported = surface.get(typeName);
+  if (!exported) throw new Error(`${typeName} is not exported from ${ENTRIES.join(', ')}`);
+  const symbol = exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
+  const member = checker.getDeclaredTypeOfSymbol(symbol).getProperty(property);
+  if (!member) throw new Error(`${typeName} has no property ${property}`);
+  const tag = member.getJsDocTags(checker).find((t) => t.name === 'deprecated');
+  return ts.displayPartsToString(tag?.text ?? []);
+}

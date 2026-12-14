@@ -27,10 +27,10 @@ describe('buildNewSessionCreateInput', () => {
     });
   });
 
-  it('forces the fixed meta sandbox when the meta agent is selected', () => {
+  it('routes the legacy meta agent to the My Kortix sandbox', () => {
     expect(buildNewSessionCreateInput({ agent: 'meta', sandbox_slug: 'node22' })).toEqual({
       agent_name: 'meta',
-      sandbox_slug: 'meta',
+      sandbox_slug: 'mykortix',
     });
   });
 
@@ -44,6 +44,47 @@ describe('buildNewSessionCreateInput', () => {
     // No agent and the default sandbox → omit the create overrides entirely.
     expect(buildNewSessionCreateInput({})).toBeUndefined();
     expect(buildNewSessionCreateInput()).toBeUndefined();
+  });
+
+  it('pins the composer launch model as the create model pin (gateway models bare)', () => {
+    // The selector must show the launch model while the session starts. The
+    // pick that only rides `pending_prompt.model` never reaches the row: the
+    // server stamps the default chain, and the picker ranks the row's pin above
+    // every cross-session localStorage pick — so the composer's model lost to
+    // the project default. Mobile bakes the same pin in at create
+    // (`apps/mobile/lib/session/new-session-input.ts`).
+    expect(
+      buildNewSessionCreateInput({ model: { providerID: 'kortix', modelID: 'deepseek-v4.1-flash' } }),
+    ).toEqual({ model: 'deepseek-v4.1-flash' });
+  });
+
+  it('keeps provider-prefixed launch models (claude-agent, BYOK) on the wire', () => {
+    expect(buildNewSessionCreateInput({ model: { providerID: 'claude-agent', modelID: 'opus' } })).toEqual({
+      model: 'claude-agent/opus',
+    });
+    expect(buildNewSessionCreateInput({ model: { providerID: 'anthropic', modelID: 'claude-opus-4-8' } })).toEqual({
+      model: 'anthropic/claude-opus-4-8',
+    });
+  });
+
+  it('never pins the removed auto model (the server would refuse the create)', () => {
+    expect(buildNewSessionCreateInput({ model: { providerID: 'kortix', modelID: 'auto' } })).toBeUndefined();
+    expect(buildNewSessionCreateInput({ model: { providerID: 'opencode', modelID: 'auto' } })).toBeUndefined();
+  });
+
+  it('sends the Your files choice as file_scope: a list, none ([]), or all (null)', () => {
+    expect(buildNewSessionCreateInput({ agent: 'builder', file_scope: ['notes', 'plan.md'] })).toEqual({
+      agent_name: 'builder',
+      file_scope: ['notes', 'plan.md'],
+    });
+    expect(buildNewSessionCreateInput({ file_scope: [] })).toEqual({ file_scope: [] });
+    expect(buildNewSessionCreateInput({ file_scope: null })).toEqual({ file_scope: null });
+  });
+
+  it('omits file_scope when no choice was made, so the API applies the saved default', () => {
+    const input = buildNewSessionCreateInput({ agent: 'builder', file_scope: undefined });
+    expect(input).toEqual({ agent_name: 'builder' });
+    expect(input && 'file_scope' in input).toBe(false);
   });
 
   it('ignores an empty-string agent (never binds agent_name="")', () => {

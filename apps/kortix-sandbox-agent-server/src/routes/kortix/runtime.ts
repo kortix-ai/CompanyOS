@@ -1,14 +1,27 @@
 /** HTTP controllers for the existing runtime API; the selected harness owns operations. */
 import { Hono, type Context } from 'hono'
-import { RUNTIME_NOT_READY_CODE } from '@kortix/api-contract/runtime-relay'
+import {
+  RUNTIME_NOT_READY_CODE,
+  RuntimeCommandBodySchema,
+  RuntimeGrantsBodySchema,
+  RuntimePermissionReplyBodySchema,
+  RuntimeQuestionReplyBodySchema,
+  type RuntimeWorkspaceFileDiff,
+  type RuntimeWorkspaceInfo,
+} from '@kortix/api-contract/runtime-relay'
+import { WorkflowControlBodySchema } from '@kortix/api-contract/multi-agent'
+import type { z } from 'zod'
 import type { Config } from '@/lib/config/config'
 import { logger } from '@/lib/log/logger'
+import { startSampling, loopLagMs } from '@/lib/loop-lag'
 import { KORTIX_SERVICE_CALL_HEADER, KORTIX_USER_CONTEXT_HEADER, verifyKortixUserContext } from '@/lib/kortix-api/kortix-user-context'
-import { sessionLogEventBus, type KortixEvent } from '@/services/event-bus/kortix-event-bus'
+import { sessionLogEventBus, sessionLogJoinSnapshot, type KortixEvent } from '@/services/event-bus/kortix-event-bus'
 import { etagMatches, notModified, timedJson } from './kortix-http'
 import type { HarnessQueryService } from '@/harness/contract/queries'
 import type { HarnessReadiness } from '@/harness/contract/proxy'
 import type { HarnessTurnService, RuntimePromptInput } from '@/harness/contract/turns'
+import { MAX_TURN_SYSTEM_CHARS, parseRuntimePromptBody } from '@/harness/shared/prompt-body'
+import { isGitRepo, vcsDiff } from '@/lib/git/vcs-diff'
 
 /** Existing transcript page-size contract. */
 export const DEFAULT_MESSAGE_PAGE = 20
@@ -22,6 +35,11 @@ const EVENT_HEARTBEAT_MS = 15_000
  * the connection.
  */
 const EVENT_STREAM_MAX_QUEUED_FRAMES = 1_000
+/**
+ * The query name an API before 2026-12 put the signed user context in. Never
+ * read as a credential (CASA ADA 2.1.1); `chrome.ts` still treats its presence
+ * as a relayed request, so an old relay never reaches the owner's browser.
+ */
 export const KORTIX_USER_CONTEXT_QUERY_PARAM = '__kortix_user_context'
 
 function bearerToken(header: string | undefined): string | null {
@@ -42,8 +60,7 @@ function authorize(cfg: Config, c: Context): AuthOutcome {
     }
   }
   if (bearerToken(c.req.header('Authorization')) === cfg.sandboxToken) return { ok: true }
-  const header = c.req.header(KORTIX_USER_CONTEXT_HEADER) ?? c.req.query(KORTIX_USER_CONTEXT_QUERY_PARAM)
-  const auth = verifyKortixUserContext(header, cfg.sandboxToken)
+  const auth = verifyKortixUserContext(c.req.header(KORTIX_USER_CONTEXT_HEADER), cfg.sandboxToken)
   if (!auth.ok) {
     logger.warn('[kortix-runtime] reject', { reason: auth.reason })
     return {
@@ -54,47 +71,45 @@ function authorize(cfg: Config, c: Context): AuthOutcome {
   return { ok: true }
 }
 
-const optionalString = (value: unknown): value is string | undefined => value === undefined || typeof value === 'string'
-/** `system`: the per-turn system prompt addition apps/api sends (the memory file list). */
-export const MAX_TURN_SYSTEM_CHARS = 16_000
+// The turn route body parser lives in harness/shared: the boot claim admits the same body (pi/boot.ts).
+export { MAX_TURN_SYSTEM_CHARS, parseRuntimePromptBody }
 
-/**
- * Validate a `POST /sessions/:id/prompt` body:
- * `{ message_id?, parts, agent?, model?: "provider/model", variant?, directory?, no_reply?, system? }`.
- */
-export function parseRuntimePromptBody(raw: unknown): RuntimePromptInput | string {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'body must be a JSON object'
-  const body = raw as Record<string, unknown>
-  if (!Array.isArray(body.parts) || body.parts.length === 0) return 'parts must be a non-empty array'
-  if (body.parts.some((part) => !part || typeof part !== 'object' || Array.isArray(part))) return 'parts must be objects'
-  for (const key of ['message_id', 'agent', 'model', 'variant', 'directory', 'system'] as const) {
-    if (!optionalString(body[key])) return `${key} must be a string`
-  }
-  if (body.no_reply !== undefined && typeof body.no_reply !== 'boolean') return 'no_reply must be a boolean'
-  if (typeof body.system === 'string' && body.system.length > MAX_TURN_SYSTEM_CHARS) return `system must be at most ${MAX_TURN_SYSTEM_CHARS} characters`
-  let model: RuntimePromptInput['model']
-  if (typeof body.model === 'string') {
-    const slash = body.model.indexOf('/')
-    if (slash <= 0 || slash === body.model.length - 1) return 'model must be "provider/model"'
-    model = { providerID: body.model.slice(0, slash), modelID: body.model.slice(slash + 1) }
-  }
-  const text = (key: string) => (typeof body[key] === 'string' && (body[key] as string).trim() ? (body[key] as string).trim() : undefined)
-  return {
-    parts: body.parts as Array<Record<string, unknown>>,
-    ...(text('message_id') ? { messageId: text('message_id') } : {}),
-    ...(text('agent') ? { agent: text('agent') } : {}),
-    ...(model ? { model } : {}),
-    ...(text('variant') ? { variant: text('variant') } : {}),
-    ...(text('directory') ? { directory: text('directory') } : {}),
-    ...(body.no_reply === true ? { noReply: true } : {}),
-    ...(text('system') ? { system: text('system') } : {}),
-  }
+/** The attachment types the blob route serves as themselves. */
+const INERT_IMAGE = /^image\/(png|jpeg|gif|webp)$/
+
+/** A seq from a query parameter, or null when absent or not a non-negative integer. */
+function seqParam(value: string | undefined): number | null {
+  return value !== undefined && /^\d+$/.test(value) ? Number(value) : null
+}
+
+/** The JSON body, parsed with `schema`; the 400 that refuses it otherwise. */
+async function parsedBody<T extends z.ZodTypeAny>(c: Context, schema: T): Promise<z.infer<T> | Response> {
+  const parsed = schema.safeParse(await c.req.json().catch(() => undefined))
+  return parsed.success ? parsed.data : c.json({ error: 'invalid body', issues: parsed.error.issues }, 400)
 }
 
 function intParam(value: string | undefined, fallback: number, max: number): number {
   const n = Number(value)
   if (!Number.isFinite(n) || n <= 0) return fallback
   return Math.min(Math.floor(n), max)
+}
+
+/** `?include=context` (a comma list): the reader asks for the system prompt messages too. */
+function includesContext(value: string | undefined): boolean {
+  return !!value && value.split(',').some((part) => part.trim() === 'context')
+}
+
+/**
+ * A `log.message` put of a system prompt message (`kind: 'context'`) with its
+ * blocks left out: the frame keeps its seq (the stream's seqs stay dense) and
+ * names the message, but a viewer does not download the agent's instructions.
+ * Any other event as it is.
+ */
+function withoutContextText(event: KortixEvent): KortixEvent {
+  if (event.type !== 'log.message') return event
+  const payload = event.payload as { message?: { kind?: unknown; blocks?: unknown } } | null | undefined
+  if (payload?.message?.kind !== 'context') return event
+  return { ...event, payload: { ...payload, message: { ...payload.message, blocks: [] } } }
 }
 
 export function createRuntimeRouter(
@@ -119,15 +134,26 @@ export function createRuntimeRouter(
       // Marks the answer as the verb's own: a 404 without it is a daemon that
       // lacks the route, and apps/api resends on the legacy route.
       c.header('X-Kortix-Turn-Verb', '1')
+      // The box's own attribution stamp (KRTX-4459): the wrapper's wall time
+      // plus the sampled loop lag, so the request log on the API side can
+      // split 'the daemon was slow' from 'the ingress hop was slow' without
+      // a post-hoc reconstruction. One performance.now() pair, no await.
+      startSampling()
+      const answerStartMs = performance.now()
+      const stampTiming = () =>
+        c.header('Server-Timing', `daemon;dur=${(performance.now() - answerStartMs).toFixed(1)}, lag;dur=${loopLagMs()}`)
       const readiness = await options.readiness?.()
       if (readiness && !readiness.ready) {
+        stampTiming()
         c.header('X-Kortix-Boot-Phase', readiness.phase)
         return c.json({ code: RUNTIME_NOT_READY_CODE, ...readiness.details, phase: readiness.phase }, 503)
       }
       try {
         const result = await verb()
+        stampTiming()
         return c.json(result.body as Record<string, unknown>, result.status as 200)
       } catch (err) {
+        stampTiming()
         return c.json({ error: 'upstream unreachable', details: (err as Error).message }, 502)
       }
     }
@@ -168,18 +194,6 @@ export function createRuntimeRouter(
       return answer(c, () => turns.abort(c.req.param('sessionId')))
     })
 
-    app.get('/messages/:sessionId/:messageId', async (c) => {
-      const auth = authorize(cfg, c)
-      if (!auth.ok) return auth.response
-      return answer(c, () => turns.readMessage(c.req.param('sessionId'), c.req.param('messageId')))
-    })
-
-    app.delete('/messages/:sessionId/:messageId', async (c) => {
-      const auth = authorize(cfg, c)
-      if (!auth.ok) return auth.response
-      return answer(c, () => turns.removeMessage(c.req.param('sessionId'), c.req.param('messageId')))
-    })
-
     // Take back a user message no model call has read (RUNTIME_RETRACT_CAPABILITY).
     app.post('/messages/:sessionId/:messageId/retract', async (c) => {
       const auth = authorize(cfg, c)
@@ -192,7 +206,172 @@ export function createRuntimeRouter(
       if (!auth.ok) return auth.response
       return answer(c, () => turns.agents(c.req.query('directory')?.trim() || null))
     })
+
+    // The session-log actions (`RUNTIME_ACTIONS_CAPABILITY`).
+    app.post('/permissions/:requestId/reply', async (c) => {
+      const auth = authorize(cfg, c)
+      if (!auth.ok) return auth.response
+      const body = await parsedBody(c, RuntimePermissionReplyBodySchema)
+      if (body instanceof Response) return body
+      return answer(c, () => turns.replyPermission(c.req.param('requestId'), body))
+    })
+
+    app.post('/questions/:requestId/reply', async (c) => {
+      const auth = authorize(cfg, c)
+      if (!auth.ok) return auth.response
+      const body = await parsedBody(c, RuntimeQuestionReplyBodySchema)
+      if (body instanceof Response) return body
+      return answer(c, () => turns.replyQuestion(c.req.param('requestId'), body.answers))
+    })
+
+    app.post('/questions/:requestId/reject', async (c) => {
+      const auth = authorize(cfg, c)
+      if (!auth.ok) return auth.response
+      return answer(c, () => turns.rejectQuestion(c.req.param('requestId')))
+    })
+
+    // apps/api parks the asks when a message waits behind a turn that waits on a person.
+    app.post('/asks/park', async (c) => {
+      const auth = authorize(cfg, c)
+      if (!auth.ok) return auth.response
+      return answer(c, () => turns.parkAsks())
+    })
+
+    app.post('/sessions/:sessionId/compact', async (c) => {
+      const auth = authorize(cfg, c)
+      if (!auth.ok) return auth.response
+      return answer(c, () => turns.compact(c.req.param('sessionId')))
+    })
+
+    app.post('/sessions/:sessionId/command', async (c) => {
+      const auth = authorize(cfg, c)
+      if (!auth.ok) return auth.response
+      const body = await parsedBody(c, RuntimeCommandBodySchema)
+      if (body instanceof Response) return body
+      return answer(c, () => turns.command(c.req.param('sessionId'), body))
+    })
+
+    app.put('/sessions/:sessionId/grants', async (c) => {
+      const auth = authorize(cfg, c)
+      if (!auth.ok) return auth.response
+      const body = await parsedBody(c, RuntimeGrantsBodySchema)
+      if (body instanceof Response) return body
+      return answer(c, () => turns.setGrants(c.req.param('sessionId'), body.grants))
+    })
+
+    /**
+     * The workflow runs of this session (`@kortix/api-contract/multi-agent`).
+     * `GET /workflows` lists the runs this box ran or started, newest first:
+     * its own live runs with their live document, and every earlier run as
+     * last saved. A background run is listed on the parent box with
+     * `background.sessionId` (its runner session) and its last known state;
+     * the runner session's own `GET /workflows` serves its live progress.
+     * `POST /workflows/:runId/control` pauses, resumes, restarts one agent
+     * or stops a run this box runs. A background run answers 409
+     * `run_in_runner` with `runner_session_id` here: send the control to the
+     * runner session's box, which runs it.
+     */
+    app.get('/workflows', async (c) => {
+      const auth = authorize(cfg, c)
+      if (!auth.ok) return auth.response
+      return answer(c, () => turns.workflows())
+    })
+
+    app.post('/workflows/:runId/control', async (c) => {
+      const auth = authorize(cfg, c)
+      if (!auth.ok) return auth.response
+      const body = await parsedBody(c, WorkflowControlBodySchema)
+      if (body instanceof Response) return body
+      return answer(c, () => turns.controlWorkflow(c.req.param('runId'), body))
+    })
+
+    app.get('/commands', async (c) => {
+      const auth = authorize(cfg, c)
+      if (!auth.ok) return auth.response
+      return answer(c, () => turns.commands())
+    })
+
+    app.get('/pending', async (c) => {
+      const auth = authorize(cfg, c)
+      if (!auth.ok) return auth.response
+      return answer(c, () => turns.pending())
+    })
+
+    // The box's own session log: ahead of the API's copy while a turn runs.
+    app.get('/log', async (c) => {
+      const auth = authorize(cfg, c)
+      if (!auth.ok) return auth.response
+      return answer(c, () =>
+        turns.readLog({
+          threadId: c.req.query('thread')?.trim() || null,
+          afterSeq: seqParam(c.req.query('after_seq')),
+          beforeSeq: seqParam(c.req.query('before_seq')),
+          limit: intParam(c.req.query('limit'), DEFAULT_MESSAGE_PAGE, MAX_MESSAGE_PAGE),
+          includeContext: includesContext(c.req.query('include')),
+        }),
+      )
+    })
+
+    app.get('/log/messages/:messageId', async (c) => {
+      const auth = authorize(cfg, c)
+      if (!auth.ok) return auth.response
+      return answer(c, () => turns.readLogMessage(c.req.param('messageId')))
+    })
+
+    app.get('/log/blobs/:sha256', async (c) => {
+      const auth = authorize(cfg, c)
+      if (!auth.ok) return auth.response
+      const sha256 = c.req.param('sha256')
+      if (!/^[0-9a-f]{64}$/.test(sha256)) return c.json({ error: 'invalid sha256' }, 400)
+      const blob = await turns.readBlob(sha256)
+      if (!blob) return c.json({ error: 'unknown attachment' }, 404)
+      // The bytes are untrusted. Only a raster image keeps its type; anything else is served inert,
+      // with the headers the API's attachment download sends.
+      return new Response(blob.bytes, {
+        headers: {
+          'content-type': INERT_IMAGE.test(blob.mime) ? blob.mime : 'application/octet-stream',
+          'content-disposition': 'attachment',
+          'x-content-type-options': 'nosniff',
+          'content-security-policy': "default-src 'none'; sandbox",
+          'cache-control': 'private, max-age=31536000, immutable',
+        },
+      })
+    })
   }
+
+  // The session checkout: where it is and what it changed. Host facts, the same on every harness.
+  const checkout = () => cfg.projectTarget || cfg.workspace || '/workspace'
+
+  app.get('/workspace', async (c) => {
+    const auth = authorize(cfg, c)
+    if (!auth.ok) return auth.response
+    const info: RuntimeWorkspaceInfo = {
+      directory: checkout(),
+      home: process.env.HOME ?? '/home/kortix',
+      vcs: (await isGitRepo(checkout())) ? 'git' : null,
+      default_branch: cfg.defaultBranch,
+    }
+    return c.json(info)
+  })
+
+  app.get('/workspace/diff', async (c) => {
+    const auth = authorize(cfg, c)
+    if (!auth.ok) return auth.response
+    const mode = c.req.query('mode') ?? 'branch'
+    if (mode !== 'branch' && mode !== 'git') return c.json({ error: 'mode must be branch or git' }, 400)
+    try {
+      const files: RuntimeWorkspaceFileDiff[] = (await vcsDiff(checkout(), mode, cfg.defaultBranch)).map((diff) => ({
+        path: diff.file,
+        status: diff.status,
+        additions: diff.additions,
+        deletions: diff.deletions,
+        ...(diff.patch !== undefined ? { patch: diff.patch } : {}),
+      }))
+      return c.json({ files })
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 500)
+    }
+  })
 
   app.get('/state', async (c) => {
     const auth = authorize(cfg, c)
@@ -257,6 +436,8 @@ export function createRuntimeRouter(
     const sinceRaw = c.req.query('since')
     const since = sinceRaw !== undefined && /^\d+$/.test(sinceRaw) ? Number(sinceRaw) : null
     const epoch = c.req.query('epoch')?.trim() || null
+    // A v2 viewer gets the system prompt's `log.message` (`kind: 'context'`) without its text unless it asks.
+    const withContext = includesContext(c.req.query('include'))
 
     const encoder = new TextEncoder()
     let heartbeat: ReturnType<typeof setInterval> | null = null
@@ -299,7 +480,8 @@ export function createRuntimeRouter(
         const send = (event: KortixEvent) => {
           if (event.seq <= lastSent) return
           lastSent = event.seq
-          write(`event: ${event.type}\nid: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`)
+          const shown = withContext ? event : withoutContextText(event)
+          write(`event: ${shown.type}\nid: ${shown.seq}\ndata: ${JSON.stringify(shown)}\n\n`)
         }
 
         const subscription = bus.subscribe(
@@ -333,6 +515,17 @@ export function createRuntimeRouter(
         replaying = false
         for (const event of pending) send(event)
         pending.length = 0
+        // F-011: the messages streaming now, as puts, before any later delta. A subscriber that
+        // joined live-only (or after a resync) has no other source for them: pi stores a reply
+        // only at its message_end. Stamped with the head seq, the cursor this stream now holds;
+        // the client keys these puts by `rev`, never by seq.
+        if (schema === 'v2') {
+          for (const put of sessionLogJoinSnapshot()) {
+            if (!withContext && (put.message as { kind?: unknown }).kind === 'context') continue
+            const frame = { seq: bus.headSeq, type: 'log.message', at: now(), payload: put, session: put.message.thread_id }
+            write(`event: log.message\nid: ${frame.seq}\ndata: ${JSON.stringify(frame)}\n\n`)
+          }
+        }
 
         // A TYPED heartbeat, not a `:` comment. SSE parsers swallow comments
         // without yielding anything, so a comment keeps TCP warm while leaving

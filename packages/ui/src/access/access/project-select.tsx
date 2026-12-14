@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from '../../primitives/select';
 import { Skeleton } from '../../primitives/skeleton';
+import { cn } from '../../lib/utils';
 import { usePermissions } from '../../internal/lib/use-permission';
 import { listProjectsForAccount, type KortixProject } from '@kortix/sdk';
 import { contract, qk } from '@kortix/sdk/react';
@@ -34,7 +35,7 @@ export interface ProjectSelectEmptyText {
 const DEFAULT_EMPTY_TEXT: Required<ProjectSelectEmptyText> = {
   none: 'No projects in this account yet.',
   allExcluded: 'Already attached to every project you can manage.',
-  noneEligible: 'You need Manager access on a project to attach a group to it.',
+  noneEligible: 'You need Manager access on a workspace to attach a group to it.',
 };
 
 /** Sentinel for the optional "every project" row — never a real project id. */
@@ -68,6 +69,8 @@ export interface ProjectSelectProps {
   enabled?: boolean;
   id?: string;
   className?: string;
+  /** Trigger height: `md` matches the dialog's other md fields. */
+  size?: 'md' | 'lg';
 }
 
 export function ProjectSelect({
@@ -78,12 +81,13 @@ export function ProjectSelect({
   excludeIds,
   allOptionLabel,
   disabled,
-  placeholder = 'Choose a project',
+  placeholder = 'Choose a workspace',
   emptyText,
   enabled = true,
   requireAction,
   id,
   className,
+  size,
 }: ProjectSelectProps) {
   const projectsQuery = useQuery({
     queryKey: qk.projects.list(accountId),
@@ -127,7 +131,7 @@ export function ProjectSelect({
   );
 
   if (projectsQuery.isLoading) {
-    return <Skeleton className={className ?? 'h-9 w-full rounded-lg'} />;
+    return <Skeleton className={cn(size === 'lg' ? 'h-10' : 'h-9', 'w-full rounded-lg', className)} />;
   }
 
   if (candidates.length === 0 && !allOptionLabel) {
@@ -135,7 +139,7 @@ export function ProjectSelect({
     const message =
       all.length === 0 ? copy.none : eligible.length === 0 ? copy.noneEligible : copy.allExcluded;
     return (
-      <p className="bg-popover text-muted-foreground rounded-md border px-3 py-2.5 text-xs">
+      <p className="bg-popover text-muted-foreground rounded-lg border px-3 py-2.5 text-xs">
         {message}
       </p>
     );
@@ -143,7 +147,7 @@ export function ProjectSelect({
 
   return (
     <Select value={value} onValueChange={onChange} disabled={disabled}>
-      <SelectTrigger id={id} className={className}>
+      <SelectTrigger id={id} size={size} className={className}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>

@@ -24,9 +24,12 @@ import { wayKindLabel, type WayKind } from './way-kind';
 export interface InstallWay {
   kind: WayKind;
   oneClick: boolean;
-  /** The connector the way installs, when the kind alone does not say it. */
-  provider?: string;
+  /** The server URL of an MCP way, when the catalogue has one. */
+  url?: string | null;
 }
+
+/** Kortix's own Google servers (the API's `connectors/google`): Kortix connects, not the vendor's MCP server. */
+const KORTIX_GOOGLE_MCP = 'https://google.mcp.kortix.com/';
 
 /**
  * Install → this dialog → the connector. The text says which way it
@@ -93,8 +96,7 @@ export function InstallDialog({
                 {t('installNextStep', { name: appName })}
                 <Button
                   type="button"
-                  variant="text"
-                  size="sm"
+                  variant="link"
                   className="h-auto px-0"
                   onClick={() => setRenaming(true)}
                   disabled={pending}
@@ -105,7 +107,7 @@ export function InstallDialog({
             )}
           </ModalBody>
           <ModalFooter className="sm:justify-between">
-            <Button type="button" variant="outline-ghost" onClick={() => onOpenChange(false)} disabled={pending}>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={pending}>
               {tI18nComplete.raw('text19766ed6ccb2')}
             </Button>
             <Button type="submit" disabled={!valid || pending}>
@@ -125,9 +127,11 @@ export function wayDescription(
   way: InstallWay,
   appName: string,
 ): string {
-  if (way.provider === 'shopify') return t('wayShopify');
   if (way.kind === 'composio') return t('wayComposio', { name: appName });
   if (way.kind === 'kortix') return t('wayChannel', { name: appName });
-  if (way.kind === 'mcp') return way.oneClick ? t('wayMcpOneClick', { name: appName }) : t('wayMcpSetup', { name: appName });
+  if (way.kind === 'mcp') {
+    if (way.url?.startsWith(KORTIX_GOOGLE_MCP)) return t('wayKortixGoogle', { name: appName });
+    return way.oneClick ? t('wayMcpOneClick', { name: appName }) : t('wayMcpSetup', { name: appName });
+  }
   return t('wayApi', { name: appName, kind: wayKindLabel(way.kind) });
 }

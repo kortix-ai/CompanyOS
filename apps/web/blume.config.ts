@@ -1,34 +1,29 @@
+import { SETUP_PROMPT } from '@kortix/shared/setup-guide';
 import { defineConfig } from 'blume';
 
-// The sidebar, in reading order. Each group is one reader goal: start, build
-// the project, run work, connect, ship Apps, administer, self-host, develop.
-// Every page id must exist under content/docs; Blume renders a group's items
-// in this exact order. This tree is the only nav source: content/docs has no
-// meta.ts files.
-const sidebar = [
-  { label: 'Get started', items: ['index', 'quickstart', 'clients'] },
-  {
-    label: 'Project',
-    items: ['project', 'project/manifest', 'project/agents', 'project/tools', 'project/models', 'project/secrets'],
-  },
-  { label: 'Run work', items: ['work/sessions', 'work/runtime'] },
-  {
-    label: 'Connect',
-    items: ['connect/connectors', 'connect/shopify', 'connect/channels', 'connect/triggers', 'connect/computers', 'connect/mcp'],
-  },
-  { label: 'Kortix Capture', items: ['capture', 'capture/rollout'] },
-  { label: 'Ship', items: ['apps'] },
-  { label: 'Administer', items: ['accounts', 'accounts/identity', 'audit-actions', 'credits'] },
-  { label: 'Self-host', items: ['host'] },
-  { label: 'Develop', items: ['git', 'cli', 'tui', 'api'] },
-  { label: 'SDK', items: ['sdk', 'sdk/auth', 'sdk/sessions', 'sdk/react', 'sdk/ui', 'sdk/genui', 'sdk/reference'] },
-];
+import { OUTLINE } from './blume-components/outline';
+
+// The two docs outlines: blume-components/outline.ts.
+const sidebar = OUTLINE;
+
+// One face per weight and style, from docs-fonts/ (paths relative to apps/web).
+const faces = (file: string, weights: number[]) =>
+  weights.flatMap((weight) =>
+    (['normal', 'italic'] as const).map((style) => ({
+      src: `docs-fonts/${file}-latin-${weight}-${style}.woff2`,
+      weight,
+      style,
+    })),
+  );
+const INTER = { name: 'Inter', variants: faces('inter', [400, 500, 600, 700]) };
+const IBM_PLEX_MONO = { name: 'IBM Plex Mono', variants: faces('ibm-plex-mono', [400, 500, 600]) };
 
 // The docs render through Blume, not through the Next app. Nothing in
-// content/docs may import an app component. Blume built-ins only.
+// content/docs may import an app component: Blume built-ins and the tags
+// components.ts registers (blume-components/) only.
 export default defineConfig({
-  title: 'Kortix',
-  description: 'Open-source AI Operating System: your agents, skills, memory, and connectors in one repo you own. Any model. Self-host or cloud.',
+  title: 'Kortix CompanyOS',
+  description: 'Open-source CompanyOS: your agents, skills, memory, and connectors in one repo you own. Any model. Self-host or cloud.',
 
   // Content stays where it has always been. src/lib/seo/public-content.ts
   // reads these same files off disk for /llms.txt, /markdown/docs/*.md and
@@ -49,29 +44,34 @@ export default defineConfig({
     site: 'https://kortix.com',
   },
 
+  // No right-hand "On this page": it is on the left (OutlineSidebar.astro).
+  toc: false,
+
   // Stock theme, deliberately. A Kortix skin is a separate follow-up; see
   // decision D3 in the spec. The accent is NOT set here: it is bound to the
   // foreground token in theme.css so it flips with the theme by itself.
   theme: {
     radius: 'md',
     mode: 'system',
+    // Blume's default fonts (Inter, IBM Plex Mono), as committed files. The
+    // default fetches them from Google on every build, and a fetch timeout
+    // failed the staging build twice on 2026-12-09. Same families, weights,
+    // styles and latin subset as that default (Fontsource 5, OFL).
+    fonts: { body: INTER, display: INTER, mono: IBM_PLEX_MONO },
   },
   logo: {
     href: '/docs',
     // 1.5.3 correction: light/dark/alt live under `image`, not top-level
     // `logo` — see task-4-report.md for the config-key corrections log.
+    // The full logo file (symbol and wordmark, from public/brandkit). Blume
+    // prints the site title beside the image unless `text` is "", and the
+    // wordmark is already in the file.
     image: {
-      // BOTH are symbol-only, the same 30x25 mark in black and white.
-      // Blume renders the logo image and then a <span> with the site title
-      // beside it, so the dark slot must NOT hold a full logomark: it used to
-      // point at kortix-logomark-white.svg (708x142), which already contains
-      // the wordmark, and dark mode printed "Kortix" twice while light was
-      // correct. Keep both slots symbol-only.
-      light: '/kortix-symbol.svg',
-      dark: '/kortix-symbol-white.svg',
-      // The adjacent site title names the link; the symbol is decorative.
-      alt: '',
+      light: '/kortix-logo.svg',
+      dark: '/kortix-logo-white.svg',
+      alt: 'Kortix',
     },
+    text: '',
   },
 
   // Search is the ONE surface Blume takes over, replacing /api/search and the
@@ -127,6 +127,12 @@ export default defineConfig({
     // Kortix link is ORIGIN-RELATIVE (/projects/start?q=…), so it resolves to
     // localhost in dev and kortix.com in production with nothing to configure.
     openInChat: ['kortix', 'chatgpt', 'claude', 'cursor'],
+    // The page's own Markdown (/docs/<page>.md, "Copy page"): a registered tag
+    // that is not Blume's would stay raw JSX. src/lib/seo/public-content.ts
+    // renders the same block for /markdown/docs.
+    markdownComponents: {
+      SetupPrompt: () => `\`\`\`text\n${SETUP_PROMPT}\n\`\`\``,
+    },
   },
 
   navigation: {
@@ -138,7 +144,8 @@ export default defineConfig({
     // active tab; `href` overrides where a tab actually sends the reader, which
     // is how a tab can point off-site.
     tabs: [
-      { label: 'Docs', path: '/' },
+      { label: 'Guide', path: '/guide' },
+      { label: 'Developers', path: '/developers' },
       {
         // The URL sits in `path`, not `href`. Blume validates every tab whose
         // path starts with "/" against the page tree and warns when nothing

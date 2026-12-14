@@ -3,7 +3,7 @@ import { ErrorState } from '@kortix/ui/error-state';
 import Loading from '@kortix/ui/loading';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@kortix/ui/table';
 import { useQueries } from '@tanstack/react-query';
-import { PageTitle, RowLink, SessionStatus, When } from '../app';
+import { PageTitle, RowLink, SessionStatus, When } from '../ui';
 import { kortix } from '../kortix';
 import { useProjects } from './projects';
 
@@ -82,7 +82,7 @@ export function DashboardPage() {
 
 function Stat({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-lg border p-4">
+    <div className="rounded-xl border p-4">
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className="mt-1 text-2xl font-medium tabular-nums">{value}</div>
     </div>

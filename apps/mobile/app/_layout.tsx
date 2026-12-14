@@ -32,18 +32,21 @@ import { SessionEndedDialog } from '@/components/kortix/SessionEndedDialog';
 import { SsoRequiredSignOut } from '@/components/auth/SsoRequiredSignOut';
 import { PastedTextSheet } from '@/components/files/PastedTextSheet';
 import { PushNotificationsBridge } from '@/components/notifications/PushNotificationsBridge';
+import { ShareIntentBridge } from '@/components/share/ShareIntentBridge';
 import { reportUnauthorized } from '@/lib/auth/session-expiry-monitor';
 import { reportAccessRemedy } from '@/lib/auth/sso-required';
 import { authRedirect } from '@/lib/auth/mfa';
-import { GlobalUpgradeSheet } from '@/components/billing/GlobalUpgradeSheet';
+import { LazyGlobalUpgradeSheet } from '@/components/billing/LazyGlobalUpgradeSheet';
 import { useFonts } from 'expo-font';
-import { SplashScreen, Stack, useRouter, useSegments } from 'expo-router';
+import { SplashScreen, Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import { StatusBar, setStatusBarStyle } from 'expo-status-bar';
 import { NavigationBar } from 'expo-navigation-bar';
 import * as SystemUI from 'expo-system-ui';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { IN_APP_BROWSER_OPTIONS } from '@/lib/utils/link-target';
+import { closeBrowserOnAppOpen } from '@/lib/utils/browser-return';
+import { createDeepLinkScope } from '@/lib/auth/deep-link-scope';
 import { resolveShareLinkUrl } from '@/lib/share-link';
 import React, { useEffect, useState } from 'react';
 import { useColorScheme } from 'nativewind';
@@ -53,14 +56,17 @@ import { Platform, LogBox, AppState, View } from 'react-native';
 import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
 import { supabase } from '@/api/supabase';
 import { log } from '@/lib/logger';
+import { analytics } from '@/lib/analytics';
 import { useThemeStore } from '@/stores/theme-store';
 import { useBootStore } from '@/stores/boot-store';
 import { SPLASH_SAFETY_TIMEOUT_MS, shouldHideSplash } from '@/lib/boot/splash-gate';
 import { OtaUpdateManager } from '@/components/updates/OtaUpdateManager';
 import { UpdateRequiredGate } from '@/components/updates/UpdateRequiredGate';
-import { subscribeOnlineStatus } from '@/lib/network/use-online-status';
+import { isNetworkFailure } from '@/lib/network/probe-policy';
+import { recheckOnlineStatus, subscribeOnlineStatus } from '@/lib/network/use-online-status';
 import { applyPersistedQueryDefaults } from '@/lib/query/persisted-queries';
 import { queryCachePersistence } from '@/lib/query/query-cache';
+import { flushTabStorePersistence } from '@/stores/tab-store';
 import { bindSavedCopies } from '@/lib/session/saved-copy-registry';
 import { installHapticsGate } from '@/lib/haptics';
 import { installLoopbackRewrite } from '@/lib/utils/loopback-xhr';
@@ -105,6 +111,9 @@ createKortix({
     log.error('❌ [kortix-sdk] request failed:', error, context);
     // A 401 may mean the login ended: the monitor checks once (COR-144).
     if ((error as { status?: unknown } | null)?.status === 401) reportUnauthorized();
+    // No HTTP status: the server was not reached. Probe now instead of waiting
+    // for the next 60 s probe, so the offline banner shows in seconds.
+    if (isNetworkFailure(error)) recheckOnlineStatus();
   },
   // 403 `sso_required` from an SDK REST call: `SsoRequiredSignOut` signs out (KRTX-1716).
   onAccessRemedy: reportAccessRemedy,
@@ -196,7 +205,7 @@ export default function RootLayout() {
     return () => clearTimeout(timer);
   }, []);
   useEffect(() => {
-    // Also covers fonts that never load: `SplashGate` mounts only after them.
+    // Also covers fonts that never load: `SplashGate` gates on `fontsReady` until timeout.
     if (splashTimedOut) hideSplash();
   }, [splashTimedOut]);
 
@@ -231,9 +240,14 @@ export default function RootLayout() {
   }, [colorScheme]);
 
   useEffect(() => {
+    const scope = createDeepLinkScope();
     let isHandlingDeepLink = false;
+    const replace = (href: Parameters<typeof router.replace>[0]) => {
+      if (scope.active) router.replace(href);
+    };
 
     const handleDeepLink = async (event: { url: string }) => {
+      if (!scope.active) return;
       if (isHandlingDeepLink) {
         log.log('⏸️ Already handling deep link, skipping...');
         return;
@@ -241,6 +255,10 @@ export default function RootLayout() {
       isHandlingDeepLink = true;
 
       const url = event.url;
+      if (closeBrowserOnAppOpen(url, Platform.OS, WebBrowser)) {
+        isHandlingDeepLink = false;
+        return;
+      }
       const parsedUrl = Linking.parse(url);
       const shareUrl = resolveShareLinkUrl(url);
 
@@ -292,7 +310,7 @@ export default function RootLayout() {
 
                   // Navigate to auth screen - user can try again there
                   log.log('⚠️ Link expired, redirecting to auth');
-                  router.replace('/auth');
+                  replace('/auth');
                   isHandlingDeepLink = false;
                   return;
                 }
@@ -300,7 +318,7 @@ export default function RootLayout() {
                 // Other errors - just redirect to auth
                 log.error('❌ Auth callback error:', error);
                 isHandlingDeepLink = false;
-                router.replace('/auth');
+                replace('/auth');
                 return;
               }
             } catch (hashParseError) {
@@ -313,7 +331,7 @@ export default function RootLayout() {
           if (errorParam) {
             log.error('❌ Auth callback error in query params:', errorParam);
             isHandlingDeepLink = false;
-            router.replace('/auth');
+            replace('/auth');
             return;
           }
 
@@ -380,13 +398,15 @@ export default function RootLayout() {
             if (!stateOk) {
               log.warn('⚠️ Auth callback rejected: missing or invalid state');
               isHandlingDeepLink = false;
-              router.replace('/auth');
+              replace('/auth');
               return;
             }
 
             if (isMobileRegistrationHandoffUrl(url)) {
               await grantWebRegistrationHandoff();
             }
+            // A sign-in finishes in this launch: the person's provider names its method.
+            analytics.authStarted();
 
             let callbackUser: {
               email?: string | null;
@@ -413,7 +433,7 @@ export default function RootLayout() {
               await clearWebRegistrationHandoff();
               log.error('❌ Failed to establish session:', sessionError);
               isHandlingDeepLink = false;
-              router.replace('/auth');
+              replace('/auth');
               return;
             }
 
@@ -442,27 +462,27 @@ export default function RootLayout() {
             }
 
             // Small delay to ensure auth state propagates
-            await new Promise((resolve) => setTimeout(resolve, 100));
+            if (!(await scope.pause(100))) return;
 
             // Always navigate to splash screen - it will determine the correct destination
             // This ensures smooth transition with loader while checking account state
             log.log('🚀 Navigating to splash screen to determine next step...');
-            router.replace('/');
+            replace('/');
 
-            setTimeout(() => {
+            scope.schedule(() => {
               isHandlingDeepLink = false;
             }, 1000);
           } else {
             // No tokens found - could be an error we didn't catch or a malformed URL
             log.warn('⚠️ No tokens found in URL - redirecting to auth');
             isHandlingDeepLink = false;
-            router.replace('/auth');
+            replace('/auth');
           }
         } catch (err) {
           await clearWebRegistrationHandoff();
           log.error('❌ Error handling auth callback:', err);
           isHandlingDeepLink = false;
-          router.replace('/auth');
+          replace('/auth');
         }
       } else if (shareUrl) {
         // No in-app share screen: open the web share page in the in-app
@@ -488,21 +508,23 @@ export default function RootLayout() {
       if (url) {
         log.log('🔗 Initial URL found');
         // Small delay to ensure app is ready
-        setTimeout(() => {
+        scope.schedule(() => {
           handleDeepLink({ url });
         }, 500);
       }
     });
 
     return () => {
+      scope.dispose();
       subscription.remove();
     };
   }, [router]);
 
-  if (!fontsLoaded && !fontError) {
-    return null;
-  }
-
+  const fontsReady = fontsLoaded || Boolean(fontError);
+  // Keep providers, auth restore, and cache hydration running while fonts load,
+  // but wait for fonts (or the safety timeout) before mounting the Stack so
+  // initial screens never lay out in fallback system fonts.
+  const navigatorReady = fontsReady || splashTimedOut;
   const activeColorScheme = colorScheme ?? 'light';
 
   return (
@@ -523,81 +545,84 @@ export default function RootLayout() {
                             />
                             <View className="flex-1">
                               <QueryCachePersistence />
-                              <SplashGate />
-                              <AuthProtection>
-                                {/* Every stack is the native Stack with the platform default
-                                    push/pop on iOS and Android. `index` only redirects, so it
-                                    does not animate.
-                                    `freezeOnBlur`: a covered screen does not re-render. On the
-                                    New Architecture the stack freezes only screens two or more
-                                    below the top (project → Billing → Plans freezes the
-                                    project); the screen under the top stays live for the back
-                                    gesture. A frozen screen keeps its state and its effects, its
-                                    stores keep updating, and it renders the latest state when it
-                                    shows again. The stream, its cues and push run above the
-                                    stack (`SandboxProvider`, this layout), so they never freeze. */}
-                                <Stack
-                                  screenOptions={{
-                                    headerShown: false,
-                                    gestureEnabled: true,
-                                    freezeOnBlur: true,
-                                  }}>
-                                  <Stack.Screen name="index" options={{ animation: 'none' }} />
-                                  {/* First run (COR-161): the upgrade screen, then
-                                      the first project. Both open with replace from
-                                      `index`; nothing sits under them to swipe to. */}
-                                  <Stack.Screen
-                                    name="welcome"
-                                    options={{ gestureEnabled: false, animation: bootAnimation }}
-                                  />
-                                  <Stack.Screen
-                                    name="new"
-                                    options={{ gestureEnabled: false, animation: bootAnimation }}
-                                  />
-                                  {/* The Projects list: a plain page, no tab bar. */}
-                                  <Stack.Screen
-                                    name="projects/index"
-                                    options={{ gestureEnabled: false }}
-                                  />
-                                  <Stack.Screen
-                                    name="auth"
-                                    options={{ gestureEnabled: false, animation: bootAnimation }}
-                                  />
-                                  <Stack.Screen
-                                    name="projects/[id]"
-                                    // Back never leaves a project: no swipe-back.
-                                    // Only the project menu's All projects opens the
-                                    // list (ProjectLeftDrawer). The project stack has
-                                    // no swipe-back either: its left edge opens the
-                                    // project drawer on every project page.
-                                    options={{ gestureEnabled: false, animation: bootAnimation }}
-                                  />
-                                  <Stack.Screen
-                                    name="(settings)"
-                                    options={{
-                                      presentation: 'card',
-                                      fullScreenGestureEnabled: true,
-                                    }}
-                                  />
-                                  <Stack.Screen name="plans" />
-                                  <Stack.Screen name="billing" />
-                                  <Stack.Screen
-                                    name="accounts/[id]"
-                                    options={{ fullScreenGestureEnabled: true }}
-                                  />
-                                  {/* An invite (KRTX-1731): replaced in from `index`
-                                      (the first screen at boot) or pushed from the
-                                      switcher sheet. Accept resets the stack to the
-                                      project it lands in. */}
-                                  <Stack.Screen
-                                    name="invites/[id]"
-                                    options={{ animation: bootAnimation }}
-                                  />
-                                </Stack>
-                              </AuthProtection>
+                              <AnalyticsScreens />
+                              <SplashGate fontsReady={fontsReady} />
+                              {navigatorReady ? (
+                                <AuthProtection>
+                                  {/* Every stack is the native Stack with the platform default
+                                      push/pop on iOS and Android. `index` only redirects, so it
+                                      does not animate.
+                                      `freezeOnBlur`: a covered screen does not re-render. On the
+                                      New Architecture the stack freezes only screens two or more
+                                      below the top (project → Billing → Plans freezes the
+                                      project); the screen under the top stays live for the back
+                                      gesture. A frozen screen keeps its state and its effects, its
+                                      stores keep updating, and it renders the latest state when it
+                                      shows again. The stream, its cues and push run above the
+                                      stack (`SandboxProvider`, this layout), so they never freeze. */}
+                                  <Stack
+                                    screenOptions={{
+                                      headerShown: false,
+                                      gestureEnabled: true,
+                                      freezeOnBlur: true,
+                                    }}>
+                                    <Stack.Screen name="index" options={{ animation: 'none' }} />
+                                    {/* First run (COR-161): the upgrade screen, then
+                                        the first project. Both open with replace from
+                                        `index`; nothing sits under them to swipe to. */}
+                                    <Stack.Screen
+                                      name="welcome"
+                                      options={{ gestureEnabled: false, animation: bootAnimation }}
+                                    />
+                                    <Stack.Screen
+                                      name="new"
+                                      options={{ gestureEnabled: false, animation: bootAnimation }}
+                                    />
+                                    {/* The Projects list: a plain page, no tab bar. */}
+                                    <Stack.Screen
+                                      name="projects/index"
+                                      options={{ gestureEnabled: false }}
+                                    />
+                                    <Stack.Screen
+                                      name="auth"
+                                      options={{ gestureEnabled: false, animation: bootAnimation }}
+                                    />
+                                    <Stack.Screen
+                                      name="projects/[id]"
+                                      // Back never leaves a project: no swipe-back.
+                                      // Only the project menu's All projects opens the
+                                      // list (ProjectLeftDrawer). The project stack has
+                                      // no swipe-back either: its left edge opens the
+                                      // project drawer on every project page.
+                                      options={{ gestureEnabled: false, animation: bootAnimation }}
+                                    />
+                                    <Stack.Screen
+                                      name="(settings)"
+                                      options={{
+                                        presentation: 'card',
+                                        fullScreenGestureEnabled: true,
+                                      }}
+                                    />
+                                    <Stack.Screen name="plans" />
+                                    <Stack.Screen name="billing" />
+                                    <Stack.Screen
+                                      name="accounts/[id]"
+                                      options={{ fullScreenGestureEnabled: true }}
+                                    />
+                                    {/* An invite (KRTX-1731): replaced in from `index`
+                                        (the first screen at boot) or pushed from the
+                                        switcher sheet. Accept resets the stack to the
+                                        project it lands in. */}
+                                    <Stack.Screen
+                                      name="invites/[id]"
+                                      options={{ animation: bootAnimation }}
+                                    />
+                                  </Stack>
+                                </AuthProtection>
+                              ) : null}
                             </View>
                             <OtaUpdateManager />
-                            <GlobalUpgradeSheet />
+                            <LazyGlobalUpgradeSheet />
                             {/* A "Pasted text" tile's full text: sent messages and composers (`openPastedText`). */}
                             <PastedTextSheet />
                             <PortalHost />
@@ -605,6 +630,7 @@ export default function RootLayout() {
                             <SessionEndedDialog />
                             <SsoRequiredSignOut />
                             <PushNotificationsBridge />
+                            <ShareIntentBridge />
                           </ThemeProvider>
                         </BottomSheetModalProvider>
                         {/* Above every bottom sheet: dropdowns opened from inside a sheet. */}
@@ -622,6 +648,24 @@ export default function RootLayout() {
       </GestureHandlerRootView>
     </QueryClientProvider>
   );
+}
+
+/**
+ * One `$screen` per route change, named by the route file
+ * (`/projects/:id/sessions`), never by the path, which holds ids
+ * (lib/analytics/config.ts `screenNameOf`).
+ */
+function AnalyticsScreens() {
+  const pathname = usePathname();
+  const segments = useSegments() as string[];
+  const segmentsRef = React.useRef(segments);
+  segmentsRef.current = segments;
+
+  useEffect(() => {
+    analytics.screen(segmentsRef.current);
+  }, [pathname]);
+
+  return null;
 }
 
 /**
@@ -645,7 +689,10 @@ function QueryCachePersistence() {
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'background') void queryCachePersistence.flush();
+      if (state === 'background') {
+        void queryCachePersistence.flush();
+        flushTabStorePersistence();
+      }
     });
     return () => subscription.remove();
   }, []);
@@ -654,11 +701,11 @@ function QueryCachePersistence() {
 }
 
 /**
- * Hides the native splash when the start route has resolved: fonts (this
- * mounts only after them), auth, and the landing decision (KRTX-244). One
+ * Hides the native splash when the start route has resolved: fonts, auth, and
+ * the landing decision run concurrently under the splash (KRTX-244). One
  * loader at boot — the splash — and the first screen is the destination.
  */
-function SplashGate() {
+function SplashGate({ fontsReady }: { fontsReady: boolean }) {
   const { isLoading: authLoading, isAuthenticated, mfaRequired } = useAuthContext();
   const segment = (useSegments() as string[])[0];
   const landingSettled = useBootStore((s) => s.landingSettled);
@@ -670,7 +717,7 @@ function SplashGate() {
       shouldHideSplash({
         splashHidden,
         timedOut,
-        fontsReady: true,
+        fontsReady,
         authLoading,
         // A session that owes a TOTP code lands on /auth/mfa, like a signed-out one on /auth.
         authenticated: isAuthenticated && !mfaRequired,
@@ -680,7 +727,7 @@ function SplashGate() {
     ) {
       hideSplash();
     }
-  }, [splashHidden, timedOut, authLoading, isAuthenticated, mfaRequired, segment, landingSettled]);
+  }, [splashHidden, timedOut, fontsReady, authLoading, isAuthenticated, mfaRequired, segment, landingSettled]);
 
   return null;
 }

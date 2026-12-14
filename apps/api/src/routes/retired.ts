@@ -8,6 +8,17 @@ import type { Context } from 'hono';
  */
 export const ENDPOINT_RETIRED_CODE = 'ENDPOINT_RETIRED';
 
+/** The seven calendar routes, under a workspace: listed twice, for `/v1/workspaces` and its `/v1/projects` alias. */
+const CALENDAR_ROUTES = [
+  ['GET', '/calendar'],
+  ['POST', '/calendar'],
+  ['GET', '/calendar/people'],
+  ['GET', '/calendar/:itemId'],
+  ['PATCH', '/calendar/:itemId'],
+  ['DELETE', '/calendar/:itemId'],
+  ['POST', '/calendar/:itemId/comments'],
+] as const;
+
 /**
  * Routes the API removed (R6, 2026-10). Each one answers `410 Gone` with
  * `{ error, code: 'ENDPOINT_RETIRED' }` and runs no other code. Every row had
@@ -64,6 +75,48 @@ export const RETIRED_ROUTES: ReadonlyArray<readonly [method: string, path: strin
   ['GET', '/v1/projects/suna-migration/eligibility'],
   ['GET', '/v1/projects/suna-migration/status'],
   ['POST', '/v1/projects/suna-migration/start'],
+  // Warm sessions (removed 2026-11-03). The flag was off for every project
+  // but one internal project since 2026-10-21. Older web, SDK, CLI and mobile
+  // builds call these only while `experimental.warm_sessions` reads true, and
+  // the API now always sends false. A send then takes the ordinary create.
+  ['POST', '/v1/projects/:workspaceId/sessions/warm'],
+  ['POST', '/v1/projects/:workspaceId/sessions/warm/claim'],
+  // Artifact comments, live presence, doc co-editing and the activity feed
+  // (removed 2026-11-06). The `artifact_comments` flag was off for every
+  // project but 5. Older web, SDK, TUI and mobile builds call these only
+  // while `experimental.artifact_comments` reads true, and the API now
+  // always sends false. A CLI in an older sandbox image still lists the
+  // comment commands: they answer 410.
+  ['GET', '/v1/projects/:workspaceId/artifacts/:artifactId/comments'],
+  ['POST', '/v1/projects/:workspaceId/artifacts/:artifactId/comments'],
+  ['GET', '/v1/projects/:workspaceId/artifacts/:artifactId/comments/context'],
+  ['POST', '/v1/projects/:workspaceId/artifacts/:artifactId/comments/send'],
+  ['GET', '/v1/projects/:workspaceId/artifacts/:artifactId/comments/:commentId/screenshot'],
+  ['POST', '/v1/projects/:workspaceId/artifacts/:artifactId/comments/:threadId/replies'],
+  ['PATCH', '/v1/projects/:workspaceId/artifacts/:artifactId/comments/:threadId'],
+  ['PATCH', '/v1/projects/:workspaceId/artifacts/:artifactId/comments/:threadId/:commentId'],
+  ['DELETE', '/v1/projects/:workspaceId/artifacts/:artifactId/comments/:threadId/:commentId'],
+  ['GET', '/v1/projects/:workspaceId/artifact-comment-threads/:threadId'],
+  ['GET', '/v1/projects/:workspaceId/artifacts/:artifactId/activity'],
+  ['GET', '/v1/projects/:workspaceId/artifacts/:artifactId/live'],
+  ['POST', '/v1/projects/:workspaceId/artifacts/:artifactId/live/ticket'],
+  ['POST', '/v1/projects/:workspaceId/artifacts/:artifactId/live/agent'],
+  ['GET', '/v1/projects/:workspaceId/artifacts/:artifactId/doc'],
+  ...['seed', 'updates', 'lease', 'flushed', 'reset'].map(
+    (step) => ['POST', `/v1/projects/:workspaceId/artifacts/:artifactId/doc/${step}`] as const,
+  ),
+  // The marketplace (removed 2026-11-20): the catalog browse, its sources and
+  // the agent install. 11 installs in the 90 days before. CLIs in older
+  // sandbox images still list `kortix marketplace`, and published SDKs keep
+  // the deprecated `kortix.marketplace.*` calls: both get this 410.
+  ['ALL', '/v1/marketplace'],
+  ['ALL', '/v1/marketplace/*'],
+  ['POST', '/v1/projects/:workspaceId/marketplace/install-session'],
+  ['POST', '/v1/workspaces/:workspaceId/marketplace/install-session'],
+  // The workspace calendar (removed 2026-12-04): items, people and comments.
+  // CLIs in older sandbox images still list `kortix calendar`, and published
+  // SDKs keep the deprecated calendar calls: both get this 410.
+  ...['workspaces', 'projects'].flatMap((base) => CALENDAR_ROUTES.map(([method, path]) => [method, `/v1/${base}/:workspaceId${path}`] as const)),
 ];
 
 function gone(c: Context) {

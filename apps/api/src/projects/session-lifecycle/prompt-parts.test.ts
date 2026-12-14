@@ -21,7 +21,7 @@ describe('sanitizeInboxPromptParts', () => {
     const parts = Array.from({ length: 25 }, (_, index) => ({
       type: 'file',
       mime: 'image/png',
-      url: 'data:image/png;base64,AAAA',
+      url: 'data:image/png;base64,iVBORw0KGgo=',
       filename: `shot-${index}.png`,
     }));
     const result = sanitizeInboxPromptParts(parts);
@@ -47,13 +47,13 @@ describe('sanitizeInboxPromptParts', () => {
           type: 'file',
           attachment_id: null,
           mime: 'image/png',
-          url: 'data:image/png;base64,AAAA',
+          url: 'data:image/png;base64,iVBORw0KGgo=',
           filename: 'shot.png',
         },
       ]),
     ).toEqual({
       parts: [
-        { type: 'file', mime: 'image/png', url: 'data:image/png;base64,AAAA', filename: 'shot.png' },
+        { type: 'file', mime: 'image/png', url: 'data:image/png;base64,iVBORw0KGgo=', filename: 'shot.png' },
       ],
     });
   });
@@ -77,7 +77,7 @@ describe('sanitizeInboxPromptParts', () => {
       {
         type: 'file',
         mime: 'image/png',
-        url: 'data:image/png;base64,AAAA',
+        url: 'data:image/png;base64,iVBORw0KGgo=',
         filename: 'shot.png',
         source: { kind: 'upload' },
       },
@@ -90,7 +90,7 @@ describe('sanitizeInboxPromptParts', () => {
       {
         type: 'file',
         mime: 'image/png',
-        url: 'data:image/png;base64,AAAA',
+        url: 'data:image/png;base64,iVBORw0KGgo=',
         filename: 'shot.png',
         source: { kind: 'upload' },
       },
@@ -125,7 +125,7 @@ describe('sanitizeInboxPromptParts', () => {
 
   test('a non-text part with no text is content enough', () => {
     const result = sanitizeInboxPromptParts([
-      { type: 'file', mime: 'image/png', url: 'data:image/png;base64,AAAA', filename: 'a.png' },
+      { type: 'file', mime: 'image/png', url: 'data:image/png;base64,iVBORw0KGgo=', filename: 'a.png' },
     ]);
     expect('error' in result).toBe(false);
   });
@@ -225,9 +225,9 @@ describe('sanitizeInboxPromptParts', () => {
     // One oversized data-URL part. The cap exists so a first-prompt attachment
     // can ride the inbox as a data URL while an unbounded upload cannot wedge
     // the queue table.
-    const huge = 'data:application/octet-stream;base64,' + 'A'.repeat(PROMPT_PARTS_MAX_BYTES);
+    const huge = 'data:text/plain;base64,' + 'QUFB'.repeat(Math.ceil(PROMPT_PARTS_MAX_BYTES / 4));
     const result = sanitizeInboxPromptParts([
-      { type: 'file', mime: 'application/octet-stream', url: huge, filename: 'big.bin' },
+      { type: 'file', mime: 'text/plain', url: huge, filename: 'big.txt' },
     ]);
     expect(result).toMatchObject({ error: expect.stringContaining('large') });
   });
@@ -269,4 +269,17 @@ test('accepts stored non-native files and rejects malformed private references',
   const file = { type: 'file' as const, filename: 'notes.txt', mime: 'text/plain', url };
   expect(sanitizeInboxPromptParts([file])).toEqual({ parts: [file] });
   expect(sanitizeInboxPromptParts([{ ...file, url: url + '/../private' }])).toHaveProperty('error');
+});
+
+test('repairs PostgreSQL-unsafe prompt strings before flattening and queueing', () => {
+  const result = sanitizeInboxPromptParts([
+    { type: 'text', text: 'hello\0world\ud800 😀 café' },
+    { type: 'agent', name: 'agent\0name', source: { 'key\0': ['value\udfff'] } },
+  ]);
+  expect(result).toEqual({ parts: [
+    { type: 'text', text: 'hello�world� 😀 café' },
+    { type: 'agent', name: 'agent�name', source: { 'key�': ['value�'] } },
+  ] });
+  if ('error' in result) throw new Error(result.error);
+  expect(flattenPromptText(result.parts)).toBe('hello�world� 😀 café');
 });

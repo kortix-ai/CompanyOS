@@ -130,7 +130,7 @@ describe('host notice', () => {
       const notice = renderHostNotice(['whoami']);
       expect(notice).toContain('host sandbox');
       expect(notice).toContain('https://dev-api.kortix.com/v1');
-      expect(notice).toContain('authenticated (project token)');
+      expect(notice).toContain('authenticated (workspace token)');
       expect(notice).not.toContain('https://api.kortix.com');
       expect(notice).not.toContain('not logged in');
     } finally {
@@ -182,7 +182,7 @@ describe('host notice', () => {
       const notice = renderHostNotice(['whoami']);
       expect(notice).toContain('host sandbox');
       expect(notice).toContain('authenticated (session token)');
-      expect(notice).not.toContain('authenticated (project token)');
+      expect(notice).not.toContain('authenticated (workspace token)');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -244,7 +244,7 @@ describe('host notice', () => {
       expect(notice).toContain('https://dev-api.kortix.com/v1');
       expect(notice).toContain('dev@example.com (user)');
       expect(notice).not.toContain('https://sandbox-api.kortix.test/v1');
-      expect(notice).not.toContain('project token');
+      expect(notice).not.toContain('workspace token');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -266,9 +266,9 @@ describe('host notice', () => {
       const notice = renderHostNotice(['sessions', 'restart', 'sess_5e5a1e03']);
       expect(notice).toContain('authenticated (session token)');
       expect(notice).not.toContain('not logged in');
-      // The link still supplies account + project; only the auth state moved.
-      expect(notice).toContain('account acct_ac5');
-      expect(notice).toContain('project proj_9a5');
+      // The link still supplies the workspace; only the auth state moved.
+      expect(notice).toContain('workspace proj_9a5');
+      expect(notice).not.toContain('account');
       expect(notice).toContain('session sess_5e5');
     } finally {
       rmSync(projectDir, { recursive: true, force: true });
@@ -298,6 +298,33 @@ describe('host notice', () => {
     }
   });
 
+  test('a workspace name, an agent name and the signed-in email print terminal-safe, each on its own row only', () => {
+    // Any member names a workspace, an agent's name comes from kortix.yaml, and the email from the API.
+    const configDir = writeConfig({
+      cloud: {
+        url: 'https://api.kortix.com',
+        token: 'kortix_pat_user',
+        user_id: 'user_1',
+        user_email: 'a\x1b[2J@example.test',
+        account_id: 'acct_1',
+        default_project: { project_id: 'proj_hostile', account_id: 'acct_1', name: 'shop\x1b]52;c;cGF5bG9hZA==\x07\n  forged row' },
+      },
+    });
+    try {
+      seedTokenIdentity('kortix_pat_user', 'agent\x1b[31mred');
+      const notice = renderHostNotice(['cr', 'ls']) ?? '';
+      const context = renderContext() ?? '';
+      for (const out of [notice, context]) {
+        for (const control of ['\x1b', '\x07']) expect(out).not.toContain(control);
+        expect(out.split('\n').some((line) => line.trimStart().startsWith('forged row'))).toBe(false);
+      }
+      expect(notice).toContain('workspace shop??  forged row');
+      expect(notice).toContain('agent agent?red');
+    } finally {
+      rmSync(configDir, { recursive: true, force: true });
+    }
+  });
+
   test('omits the agent row when the token identity is not cached', () => {
     const configDir = writeConfig(LOGGED_OUT_CLOUD);
     try {
@@ -312,4 +339,13 @@ describe('host notice', () => {
       rmSync(configDir, { recursive: true, force: true });
     }
   });
+});
+
+test('findWorkspaceArg: the notice names the workspace --workspace/--project selects, never a grant', async () => {
+  const { findWorkspaceArg } = await import('../host-notice.ts');
+  expect(findWorkspaceArg(['ls', '--workspace', 'w2'])).toBe('w2');
+  expect(findWorkspaceArg(['ls', '--project=w3'])).toBe('w3');
+  expect(findWorkspaceArg(['invite', 'a@b.c', '--workspace', 'p1:manager'])).toBeUndefined();
+  expect(findWorkspaceArg(['ls', '--workspace', '--json'])).toBeUndefined();
+  expect(findWorkspaceArg(['ls'])).toBeUndefined();
 });

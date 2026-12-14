@@ -6,7 +6,7 @@
 import { backendApi } from '../../http/api-client';
 import { ApiError } from '../../http/api/errors';
 import { platformConfig } from '../../http/config';
-import { platformApiBase } from '../platform-client/shared';
+import { platformApiBase } from '../../http/url';
 import { unwrap } from './shared';
 
 /** Per-device push preferences. An omitted key keeps its stored value (true for a new token). */
@@ -96,17 +96,24 @@ export const INBOX_NOTIFICATION_KINDS = [
   'automation_recovered',
   'capture_device_down',
   'capture_device_recovered',
-  'message',
+  'channel_failed',
+  'channel_recovered',
 ] as const;
+
+/** The kinds the API sends today: every entry of {@link INBOX_NOTIFICATION_KINDS}. */
+type LiveInboxNotificationKind = (typeof INBOX_NOTIFICATION_KINDS)[number];
 
 /**
  * What a notification is about: a turn ended (`turn_done`, `turn_error`), the
  * agent asks (`question`, `permission`), a session was shared with you
  * (`shared`), an automation fails or works again, or a Capture computer stops
  * recording or records again (`capture_device_down`, `capture_device_recovered`),
- * or someone messaged you in a conversation (`message`, flag `agent_rooms`).
+ * or a channel (an email inbox, a Slack team…) stops turning its messages into
+ * sessions or works again (`channel_failed`, `channel_recovered`).
+ * `message` is deprecated: a room message. Rooms were removed (2026-11); the API no longer serves these routes. Removed in the next major.
+ * `mention` is deprecated: someone @mentioned you or added you to a calendar item. The calendar was removed (2026-12-04); the API no longer sends these rows. Removed in the next major.
  */
-export type InboxNotificationKind = (typeof INBOX_NOTIFICATION_KINDS)[number];
+export type InboxNotificationKind = LiveInboxNotificationKind | 'message' | 'mention';
 
 /** One notification in the caller's inbox. */
 export interface InboxNotification {
@@ -122,13 +129,21 @@ export interface InboxNotification {
   session_id: string | null;
   /** The automation, for the two automation kinds. */
   trigger_slug: string | null;
-  /** The conversation, for `message`. Absent from an API built before conversations. */
+  /** @deprecated The calendar item of a `mention` row. The calendar was removed (2026-12-04); the API no longer sends it. Removed in the next major. */
+  calendar_item_id?: string | null;
+  /** @deprecated The room of a `message` row. Rooms were removed (2026-11); the API no longer serves these routes. Removed in the next major. */
   room_id?: string | null;
   /** Who caused it: the person who shared or prompted. */
   actor_user_id: string | null;
   /** The web path that opens the subject; its `?notification=<id>` marks the row read. */
   url: string;
   read: boolean;
+  /**
+   * A `question` or `permission` whose ask is closed: answered, dismissed,
+   * decided or expired. False for every other kind. Absent from an older API:
+   * read it as false. "Needs you" leaves a resolved row out.
+   */
+  resolved?: boolean;
   created_at: string;
 }
 
@@ -183,11 +198,28 @@ export async function markNotificationsRead(
  * browser) and whether to email. The inbox row is always written.
  */
 export interface NotificationPreferences {
-  kinds: Record<InboxNotificationKind, { push: boolean; email: boolean }>;
+  kinds: Record<LiveInboxNotificationKind, { push: boolean; email: boolean }> & {
+    /** @deprecated Rooms were removed (2026-11); the API no longer serves these routes. Removed in the next major. */
+    message?: { push: boolean; email: boolean };
+    /** @deprecated The calendar was removed (2026-12-04); the API no longer sends `mention`. Removed in the next major. */
+    mention?: { push: boolean; email: boolean };
+  };
   /** False when this deployment sends no email: hide the email choices. */
   email_available: boolean;
   /** Kinds that cannot reach the caller now (their feature is off everywhere they are): hide their rows. Absent from older APIs. */
   hidden_kinds?: InboxNotificationKind[];
+}
+
+/**
+ * The kinds a notification settings screen leaves out: the API's
+ * `hidden_kinds`. The caller's projects parameter is retained for compatibility.
+ */
+export function hiddenNotificationKinds(
+  preferences: Pick<NotificationPreferences, 'hidden_kinds'> | undefined,
+  _projects: ReadonlyArray<{ experimental?: Partial<Record<string, boolean>> | null }> | undefined,
+): InboxNotificationKind[] {
+  const hidden = new Set<InboxNotificationKind>(preferences?.hidden_kinds ?? []);
+  return [...hidden];
 }
 
 /** A partial update: only the kinds and channels named change. */
@@ -198,15 +230,16 @@ export interface NotificationPreferencesPatch {
 /** The record of a user who never saved one. Held equal to the server's defaults by a parity test. */
 export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences['kinds'] = {
   turn_done: { push: true, email: false },
-  turn_error: { push: true, email: true },
-  question: { push: true, email: true },
+  turn_error: { push: true, email: false },
+  question: { push: true, email: false },
   permission: { push: true, email: false },
-  shared: { push: true, email: true },
+  shared: { push: true, email: false },
   automation_failed: { push: true, email: true },
   automation_recovered: { push: true, email: false },
   capture_device_down: { push: true, email: true },
   capture_device_recovered: { push: true, email: false },
-  message: { push: true, email: true },
+  channel_failed: { push: true, email: true },
+  channel_recovered: { push: true, email: false },
 };
 
 /** The caller's effective preferences (the defaults with their saved choices applied). */

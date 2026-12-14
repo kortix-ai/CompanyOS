@@ -304,6 +304,24 @@ export function planPrefillMerge(input: {
   return merged === input.currentDoc ? null : merged;
 }
 
+/**
+ * `doc` with `text` added to the end of its last paragraph (or in a new
+ * paragraph when the last block is not one). Keys typed before the editor
+ * existed continue the restored draft this way (`prefill.restoreDraft`).
+ * `text` must be non-empty: ProseMirror text nodes cannot be empty.
+ */
+export function appendTextToDocument(doc: JSONContent, text: string): JSONContent {
+  const content = [...(doc.content ?? [])];
+  const last = content[content.length - 1];
+  const node: JSONContent = { type: 'text', text };
+  if (last?.type === 'paragraph') {
+    content[content.length - 1] = { ...last, content: [...(last.content ?? []), node] };
+  } else {
+    content.push({ type: 'paragraph', content: [node] });
+  }
+  return { ...doc, type: 'doc', content };
+}
+
 export interface ShouldApplyPrefillInput {
   /** `prefill?.id` — `undefined` means "no prefill at all". */
   prefillId: number | undefined;
@@ -454,6 +472,8 @@ export interface ResolveEditorPlaceholderInput {
   lockForApproval: boolean;
   lockForQuestion: boolean;
   questionButtonLabel?: string | null;
+  /** The host's own placeholder while a question is open (clarifying it). */
+  questionPlaceholder?: string | null;
   /** The caller-supplied default placeholder (`SessionChatInputProps.placeholder`). */
   placeholder: string;
 }
@@ -477,10 +497,12 @@ export function resolveEditorPlaceholder({
   lockForApproval,
   lockForQuestion,
   questionButtonLabel,
+  questionPlaceholder,
   placeholder,
 }: ResolveEditorPlaceholderInput): string {
   if (lockForApproval) return 'Approve or deny the action above to continue…';
   if (lockForQuestion) {
+    if (questionPlaceholder) return questionPlaceholder;
     return questionButtonLabel ? 'Or type your own answer…' : 'Type your answer…';
   }
   return placeholder;

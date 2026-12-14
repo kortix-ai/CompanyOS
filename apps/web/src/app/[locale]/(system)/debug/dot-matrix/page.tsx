@@ -46,7 +46,7 @@ export default function DebugDotMatrixPage() {
                 </span>
               </h2>
               {inSessionPool ? null : (
-                <p className="text-muted-foreground/60 text-xs">
+                <p className="text-muted-foreground text-xs">
                   {tI18nComplete.raw('textfdda4f15f6cb')}
                 </p>
               )}
@@ -55,7 +55,7 @@ export default function DebugDotMatrixPage() {
               {entries.map(({ name, Component }) => (
                 <div
                   key={name}
-                  className="bg-popover flex flex-col items-center gap-3 rounded-md border px-3 py-4"
+                  className="bg-popover flex flex-col items-center gap-3 rounded-lg border px-3 py-4"
                 >
                   <Component size={32} />
                   <span className="text-muted-foreground text-center font-mono text-[11px] leading-tight">

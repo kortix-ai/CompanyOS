@@ -13,10 +13,10 @@ import {
 import { Button } from '@kortix/ui/button';
 import { Modal, ModalClose, ModalContent, ModalTitle } from '@kortix/ui/modal';
 import { SettingsSectionHeader } from '@kortix/ui/settings-section-header';
+import { Skeleton } from '@kortix/ui/skeleton';
 import { Tabs, TabsContent } from '@kortix/ui/tabs';
-import { SETTINGS_SIDEBAR_WIDTH_PX } from '@kortix/ui/internal/account-hub/account-settings-shell';
+import { SETTINGS_SIDEBAR_WIDTH_PX } from '@kortix/ui/internal/components/nav-rail';
 import { Close } from '@kortix/ui/icons';
-import { UpgradesView } from '@kortix/ui/customize/migrate-to-v2/upgrade-view';
 import {
   SettingsNavProvider,
   type SettingsNav,
@@ -24,10 +24,14 @@ import {
 import { useIsMobile, cn, hasOpenFloatingLayer, hasOpenNestedDialog } from '@kortix/ui';
 import { useTranslations as useI18nTranslations } from '@/i18n/use-translations';
 import { useSettingsPanelStore, type MembersTab } from '@kortix/ui/internal/stores/settings-panel-store';
-import { getProjectDetail } from '@kortix/sdk';
+import { getProject } from '@kortix/sdk';
+import { isTextEntry } from './text-entry';
 import { contract, qk } from '@kortix/sdk/react';
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
+import { DesktopWindowNav, type DesktopHistory } from '@kortix/ui/internal/desktop/desktop-history-controls';
+import { useDesktopShell } from '@kortix/ui/internal/layout/sidebar-opener';
+import { withStaleChunkRecovery } from '@kortix/ui/internal/lib/chunk-reload';
 import { isRailItemActive, railGroups } from '@kortix/ui/customize/settings/rail';
 import { SettingsRailCopyProvider, type SettingsRailChromeCopy } from '@kortix/ui/customize/settings/rail-copy-context';
 import { DEFAULT_SETTINGS_TAB, type SettingsTab } from '@kortix/ui/customize/settings/settings-tabs';
@@ -37,23 +41,162 @@ import {
   type AccountMembership,
   type AccountMembershipsCopy,
 } from './tabs/account-memberships';
-import { AppearanceTab } from './tabs/appearance-tab';
-import { ComputerTab } from './tabs/computer-tab';
-import { ConnectedAccountsTab } from './tabs/connected-tab';
-import { CreditsTab } from './tabs/credits-tab';
-import { ExperimentalTab } from '@kortix/ui/customize/settings/tabs/experimental-tab';
-import { GeneralTab } from '@kortix/ui/customize/settings/tabs/general-tab';
-import { McpTab } from './tabs/mcp-tab';
-import { PlanTab } from './tabs/plan-tab';
-import { PreferencesTab } from './tabs/preferences-tab';
-import { ProfileTab } from './tabs/profile-tab';
-import { SandboxTab } from '@kortix/ui/customize/settings/tabs/sandbox-tab';
-import { SecurityTab } from './tabs/security-tab';
-import { SessionsTab } from './tabs/sessions-tab';
-import { SnapshotsTab } from '@kortix/ui/customize/settings/tabs/snapshots-tab';
-import { TokensTab } from '@kortix/ui/customize/settings/tabs/tokens-tab';
 import type { RailGroup, RailItem } from '@kortix/ui/customize/settings/type';
+import { useChromeOffered } from '@kortix/ui/internal/chrome/use-chrome-offered';
 import { useSettingsAccountId } from './use-settings-account-id';
+import { useProfileIdentity, type ProfileIdentity } from './tabs/profile-query';
+
+function lazyTab<M, P extends object>(
+  load: () => Promise<M>,
+  pick: (mod: M) => ComponentType<P>,
+): { Component: ComponentType<P>; preload: () => Promise<void> } {
+  let Resolved: ComponentType<P> | null = null;
+  const loadModule = () =>
+    load().then((mod) => {
+      const Comp = pick(mod);
+      Resolved = Comp;
+      return { default: Comp };
+    });
+  const Lazy = lazy(withStaleChunkRecovery(loadModule));
+  function LazyTab(props: P) {
+    if (Resolved) return <Resolved {...props} />;
+    return (
+      <Suspense fallback={<SettingsTabFallback />}>
+        <Lazy {...props} />
+      </Suspense>
+    );
+  }
+  return {
+    Component: LazyTab,
+    preload: async () => {
+      if (Resolved) return;
+      await loadModule();
+    },
+  };
+}
+
+const appearanceTab = lazyTab(
+  () => import('./tabs/appearance-tab'),
+  (m) => m.AppearanceTab,
+);
+const computerTab = lazyTab(
+  () => import('./tabs/computer-tab'),
+  (m) => m.ComputerTab,
+);
+const connectedAccountsTab = lazyTab(
+  () => import('./tabs/connected-tab'),
+  (m) => m.ConnectedAccountsTab,
+);
+const creditsTab = lazyTab(
+  () => import('./tabs/credits-tab'),
+  (m) => m.CreditsTab,
+);
+const experimentalTab = lazyTab(
+  () => import('@kortix/ui/customize/settings/tabs/experimental-tab'),
+  (m) => m.ExperimentalTab,
+);
+const generalTab = lazyTab(
+  () => import('@kortix/ui/customize/settings/tabs/general-tab'),
+  (m) => m.GeneralTab,
+);
+const mcpTab = lazyTab(
+  () => import('./tabs/mcp-tab'),
+  (m) => m.McpTab,
+);
+const planTab = lazyTab(
+  () => import('./tabs/plan-tab'),
+  (m) => m.PlanTab,
+);
+const preferencesTab = lazyTab(
+  () => import('./tabs/preferences-tab'),
+  (m) => m.PreferencesTab,
+);
+const profileTab = lazyTab(
+  () => import('./tabs/profile-tab'),
+  (m) => m.ProfileTab,
+);
+const sandboxTab = lazyTab(
+  () => import('@kortix/ui/customize/settings/tabs/sandbox-tab'),
+  (m) => m.SandboxTab,
+);
+const securityTab = lazyTab(
+  () => import('./tabs/security-tab'),
+  (m) => m.SecurityTab,
+);
+const sessionsTab = lazyTab(
+  () => import('./tabs/sessions-tab'),
+  (m) => m.SessionsTab,
+);
+const snapshotsTab = lazyTab(
+  () => import('@kortix/ui/customize/settings/tabs/snapshots-tab'),
+  (m) => m.SnapshotsTab,
+);
+const tokensTab = lazyTab(
+  () => import('@kortix/ui/customize/settings/tabs/tokens-tab'),
+  (m) => m.TokensTab,
+);
+const chromeConnectionsTab = lazyTab(
+  () => import('@kortix/ui/customize/settings/tabs/chrome-connections-tab'),
+  (m) => m.ChromeConnectionsTab,
+);
+
+const AppearanceTab = appearanceTab.Component;
+const ComputerTab = computerTab.Component;
+const ConnectedAccountsTab = connectedAccountsTab.Component;
+const CreditsTab = creditsTab.Component;
+const ExperimentalTab = experimentalTab.Component;
+const GeneralTab = generalTab.Component;
+const McpTab = mcpTab.Component;
+const PlanTab = planTab.Component;
+const PreferencesTab = preferencesTab.Component;
+const ProfileTab = profileTab.Component;
+const SandboxTab = sandboxTab.Component;
+const SecurityTab = securityTab.Component;
+const SessionsTab = sessionsTab.Component;
+const SnapshotsTab = snapshotsTab.Component;
+const TokensTab = tokensTab.Component;
+const ChromeConnectionsTab = chromeConnectionsTab.Component;
+
+const TAB_PRELOADERS: Partial<Record<SettingsTab, () => Promise<void>>> = {
+  workspace: generalTab.preload,
+  sandbox: async () => {
+    await Promise.all([sandboxTab.preload(), snapshotsTab.preload()]);
+  },
+  'feature-flags': experimentalTab.preload,
+  profile: profileTab.preload,
+  security: securityTab.preload,
+  appearance: appearanceTab.preload,
+  sessions: sessionsTab.preload,
+  preferences: preferencesTab.preload,
+  connected: connectedAccountsTab.preload,
+  chrome: chromeConnectionsTab.preload,
+  tokens: tokensTab.preload,
+  credits: creditsTab.preload,
+  plan: planTab.preload,
+  'personal-keys': tokensTab.preload,
+  mcp: mcpTab.preload,
+  computer: computerTab.preload,
+};
+
+/** Preload a single settings tab's lazy chunk (used on rail hover/focus and in tests). */
+export async function preloadSettingsTab(tab: SettingsTab): Promise<void> {
+  await TAB_PRELOADERS[tab]?.();
+}
+
+function SettingsTabFallback() {
+  return (
+    <div className="mx-auto w-full max-w-2xl space-y-6" aria-hidden>
+      <div className="space-y-2">
+        <Skeleton className="h-6 w-40" />
+        <Skeleton className="h-4 w-72" />
+      </div>
+      <div className="space-y-3">
+        <Skeleton className="h-24 w-full rounded-xl" />
+        <Skeleton className="h-24 w-full rounded-xl" />
+      </div>
+    </div>
+  );
+}
 
 export const ACCOUNT_SCOPED_SETTINGS_TABS: readonly SettingsTab[] = [
   'profile',
@@ -62,10 +205,8 @@ export const ACCOUNT_SCOPED_SETTINGS_TABS: readonly SettingsTab[] = [
   'sessions',
   'preferences',
   'connected',
-  // Your own API keys are yours in ONE account (the read is account-scoped —
-  // see `tabs/tokens-tab.tsx`), but never in one project, so this renders with
-  // or without a project open like the three above it.
-  'tokens',
+  // The browsers a person connected are theirs, in any project or none.
+  'chrome',
   // Same scope as `plan` below — one wallet per account, read through the same
   // resolved id — so it renders wherever `plan` does. Listed before it, in the
   // rail's own order, because `command-palette.test.tsx` asserts this array
@@ -78,7 +219,9 @@ export const ACCOUNT_SCOPED_SETTINGS_TABS: readonly SettingsTab[] = [
   // The MCP URL is one per person and reaches every project they can open.
   // `computer` is NOT here: pairing names the project it starts from.
   'mcp',
-  // `workspace`, `sandbox`, `feature-flags` and `upgrades` are deliberately ABSENT. They
+  // The person's keys bound to no workspace: theirs in any project or none.
+  'personal-keys',
+  // `workspace`, `sandbox` and `feature-flags` are deliberately ABSENT. They
   // are the project-scoped tabs in this overlay (`settings-tabs.ts` explains
   // why each came back), so leaving them out of this list is exactly what
   // makes `isSettingsTabAllowed` hide them — and with them the whole
@@ -149,25 +292,38 @@ export function SettingsPanelBody({ projectId }: { projectId?: string }) {
     [open, tab, membersTab],
   );
   const isMobile = useIsMobile();
+  // The Electron desktop app: the settings column's header is the window's toolbar.
+  const desktopShell = useDesktopShell();
   const memberships = useAccountMemberships();
+  const profile = useProfileIdentity(open);
 
-  const detail = useQuery({
-    queryKey: qk.project.detail(projectId ?? ''),
-    queryFn: () => getProjectDetail(projectId!),
+  // Read the bare project row (`qk.project.summary`, already warm in cache from
+  // ProjectShell) instead of git-backed `getProjectDetail` (0.5–2.6 s) just to
+  // resolve `account_id`.
+  const projectSummary = useQuery({
+    queryKey: qk.project.summary(projectId ?? ''),
+    queryFn: () => getProject(projectId!),
     enabled: open && !!projectId,
     ...contract('config'),
   });
-  const project = projectId ? detail.data?.project : undefined;
+  const projectAccountId = projectId ? projectSummary.data?.account_id : undefined;
 
   // Still resolved, still passed down: `ConnectedAccountsTab` takes an account
   // id. The batched IAM probe that used to sit here went with the
   // account-scoped tabs — see `ACCOUNT_SCOPED_SETTINGS_TABS` above.
-  const resolvedAccountId = useSettingsAccountId(project?.account_id);
+  const resolvedAccountId = useSettingsAccountId(projectAccountId);
 
+  // Kortix in Chrome exists only where the API serves it (KORTIX_CHROME_ENABLED):
+  // a self-hosted server answers the browser list with 404.
+  const chromeOffered = useChromeOffered(open);
   const isTabAllowed = useCallback(
-    (t: SettingsTab) => isSettingsTabAllowed(t, { hasProject: !!projectId }),
-    [projectId],
+    (t: SettingsTab) =>
+      isSettingsTabAllowed(t, { hasProject: !!projectId }) && (t !== 'chrome' || chromeOffered === true),
+    [projectId, chromeOffered],
   );
+  // `/settings/chrome` (the link the API and the CLI print) keeps its tab
+  // until the browser list answers; only a failed list sends it elsewhere.
+  const waitForChrome = tab === 'chrome' && chromeOffered === undefined;
 
   const groups = useMemo(() => {
     const allowed: RailGroup[] = [];
@@ -184,6 +340,10 @@ export function SettingsPanelBody({ projectId }: { projectId?: string }) {
       backToApp: tSettingsRail('backToApp'),
       close: tSettingsRail('close'),
       docs: tSettingsRail('docs'),
+      search: tSettingsRail('search'),
+      searchNoResults: tSettingsRail('searchNoResults'),
+      hideSidebar: tSettingsRail('hideSidebar'),
+      showSidebar: tSettingsRail('showSidebar'),
     }),
     [tSettingsRail],
   );
@@ -202,17 +362,17 @@ export function SettingsPanelBody({ projectId }: { projectId?: string }) {
   const tabVisible = allItems.some((item) => isRailItemActive(item, tab));
 
   useEffect(() => {
-    if (open && !tabVisible) {
+    if (open && !tabVisible && !waitForChrome) {
       setTab(DEFAULT_SETTINGS_TAB);
     }
-  }, [open, tabVisible, setTab]);
+  }, [open, tabVisible, waitForChrome, setTab]);
 
   const activeAllowed = isTabAllowed(tab);
   useEffect(() => {
-    if (!open || activeAllowed) return;
+    if (!open || activeAllowed || waitForChrome) return;
     const fallback = allItems[0]?.tab ?? DEFAULT_SETTINGS_TAB;
     if (fallback !== tab) setTab(fallback);
-  }, [open, activeAllowed, allItems, tab, setTab]);
+  }, [open, activeAllowed, waitForChrome, allItems, tab, setTab]);
 
   return (
     <SettingsNavProvider value={settingsNav}>
@@ -222,12 +382,14 @@ export function SettingsPanelBody({ projectId }: { projectId?: string }) {
         onTabChange={setTab}
         onOpenChange={(next) => (next ? undefined : close())}
         isMobile={isMobile}
+        desktopNav={!!desktopShell}
         projectId={projectId}
         accountId={resolvedAccountId}
         groups={groups}
         allItems={allItems}
         organizations={memberships.accounts}
         organizationCopy={organizationCopy}
+        identity={profile.data}
         chrome={chrome}
         startOnPane={paneRequested}
         // The dialog is the personal settings shell wherever it opens from —
@@ -240,12 +402,17 @@ export function SettingsPanelBody({ projectId }: { projectId?: string }) {
   );
 }
 
-export interface SettingsPanelViewProps {
+interface SettingsPanelViewProps {
   open: boolean;
   tab: SettingsTab;
   onTabChange: (tab: SettingsTab) => void;
   onOpenChange: (open: boolean) => void;
   isMobile: boolean;
+  /**
+   * The desktop app: the settings column's title-bar band carries the sidebar
+   * toggle and Back and Forward instead of the signed-in person.
+   */
+  desktopNav?: boolean;
   /** Required by the `workspace` pane, and by nothing else — see
    *  `SettingsPanelShellProps`. `undefined` outside a project, which is the
    *  same condition that filters that pane out. */
@@ -256,6 +423,8 @@ export interface SettingsPanelViewProps {
 
   organizations?: readonly AccountMembership[];
   organizationCopy: AccountMembershipsCopy;
+  /** The signed-in person, for the sidebar header. */
+  identity?: ProfileIdentity;
   chrome: SettingsRailChromeCopy;
   modalTitle: string;
   /** Mobile: open on the current tab's pane, not on the section list. */
@@ -268,12 +437,14 @@ export function SettingsPanelView({
   onTabChange,
   onOpenChange,
   isMobile,
+  desktopNav,
   projectId,
   accountId,
   groups,
   allItems,
   organizations,
   organizationCopy,
+  identity,
   chrome,
   modalTitle,
   startOnPane,
@@ -287,7 +458,11 @@ export function SettingsPanelView({
         animation="none"
         aria-describedby={undefined}
         onEscapeKeyDown={(event) => {
-          if (hasOpenFloatingLayer() || hasOpenNestedDialog()) {
+          // Escape in a text field belongs to the field (cancel a rename), not the dialog.
+          // The rail's search field is the exception: empty, Escape closes the dialog.
+          const target = event.target as HTMLInputElement | null;
+          const emptySearch = target?.hasAttribute?.('data-settings-search') === true && target.value === '';
+          if (hasOpenFloatingLayer() || hasOpenNestedDialog() || (isTextEntry(event.target) && !emptySearch)) {
             event.preventDefault();
           }
         }}
@@ -297,12 +472,12 @@ export function SettingsPanelView({
         // `side="fullscreen"` pins `inset-0`, and the
         // important-marked classes beat the centred-dialog defaults
         // `ModalVariants` adds at `lg:` (`top-1/2`, `-translate-x-1/2`,
-        // `max-w-lg`, `rounded-xl`) plus the rounding `ModalContent` appends
+        // `max-w-lg`, `rounded-2xl`) plus the rounding `ModalContent` appends
         // after `className`.
         side="fullscreen"
         className={cn(
           'flex! flex-col! gap-0! space-y-0! overflow-hidden! p-0',
-          'bg-surface! inset-0! h-dvh! max-h-none! min-h-dvh! w-auto! max-w-none!',
+          'bg-background! inset-0! h-dvh! max-h-none! min-h-dvh! w-auto! max-w-none!',
           'translate-x-0! translate-y-0! rounded-none! border-0!',
         )}
       >
@@ -311,12 +486,14 @@ export function SettingsPanelView({
           tab={tab}
           onTabChange={onTabChange}
           isMobile={isMobile}
+          desktopNav={desktopNav}
           projectId={projectId}
           accountId={accountId}
           groups={groups}
           allItems={allItems}
           organizations={organizations}
           organizationCopy={organizationCopy}
+          identity={identity}
           chrome={chrome}
           startOnPane={startOnPane}
         />
@@ -336,12 +513,14 @@ export function SettingsPanelShell({
   tab,
   onTabChange,
   isMobile,
+  desktopNav = false,
   projectId,
   accountId,
   groups,
   allItems,
   organizations = [],
   organizationCopy = DEFAULT_ACCOUNT_MEMBERSHIPS_COPY,
+  identity,
   chrome,
   startOnPane = false,
 }: SettingsPanelShellProps) {
@@ -354,22 +533,102 @@ export function SettingsPanelShell({
   // Mobile only: the list screen, or the pane screen. A caller that opened
   // settings on a named tab lands on that pane.
   const [mobilePane, setMobilePane] = useState(startOnPane);
-  const railProps = { groups, showGroupLabels, organizations, organizationCopy, chrome };
-  const closeButton = (
-    <ModalClose asChild>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="kx-settings-mobile-close text-muted-foreground hit-area-2 shrink-0"
-        aria-label={chrome.close}
-      >
-        <Close className="text-foreground size-4 stroke-1" />
-      </Button>
-    </ModalClose>
+  // Desktop app only. The toggle hides the settings column; Back and Forward
+  // step through the tabs opened since the dialog opened (the tab is not in
+  // the URL, so the window's history would move the page behind the dialog).
+  const windowNav = desktopNav && !isMobile;
+  const [railHidden, setRailHidden] = useState(false);
+  // The toggle moves between the rail and the main header, so a keyboard user
+  // who used it would lose focus to <body>: give it to the new toggle.
+  const railToggleRef = useRef<HTMLButtonElement>(null);
+  const refocusRailToggle = useRef(false);
+  useEffect(() => {
+    if (!refocusRailToggle.current) return;
+    refocusRailToggle.current = false;
+    railToggleRef.current?.focus();
+  }, [railHidden]);
+  const [trail, setTrail] = useState<{ stack: SettingsTab[]; index: number }>(() =>
+    // A pane that is not on screen yet (its list still loading) is not a step yet.
+    activeItem ? { stack: [tab], index: 0 } : { stack: [], index: -1 },
+  );
+  // Every tab change lands in the trail, whatever made it: the rail, a link
+  // inside a pane, or the app menu opening another pane. Back and Forward move
+  // the cursor first, so the tab they open is already the current entry.
+  // Only a tab the dialog can show: a deep link to a pane this server hides
+  // falls back to another pane and never becomes a step.
+  const hasActiveItem = Boolean(activeItem);
+  useEffect(() => {
+    if (!hasActiveItem) return;
+    setTrail((prev) =>
+      prev.stack[prev.index] === tab
+        ? prev
+        : { stack: [...prev.stack.slice(0, prev.index + 1), tab], index: prev.index + 1 },
+    );
+  }, [hasActiveItem, tab]);
+  // The nearest step in one direction whose pane still shows.
+  const shown = (t: SettingsTab) => allItems.some((item) => isRailItemActive(item, t));
+  const stepFrom = (delta: -1 | 1) => {
+    for (let index = trail.index + delta; index >= 0 && index < trail.stack.length; index += delta) {
+      if (shown(trail.stack[index]!)) return index;
+    }
+    return -1;
+  };
+  const stepTrail = (delta: -1 | 1) => {
+    const index = stepFrom(delta);
+    if (index < 0) return;
+    setTrail({ ...trail, index });
+    onTabChange(trail.stack[index]!);
+  };
+  const history: DesktopHistory = {
+    canGoBack: stepFrom(-1) >= 0,
+    canGoForward: stepFrom(1) >= 0,
+    onBack: () => stepTrail(-1),
+    onForward: () => stepTrail(1),
+  };
+  const windowNavFor = (hidden: boolean) => (
+    <DesktopWindowNav
+      toggleLabel={(hidden ? chrome.showSidebar : chrome.hideSidebar) ?? ''}
+      onToggle={() => {
+        refocusRailToggle.current = document.activeElement === railToggleRef.current;
+        setRailHidden(!hidden);
+      }}
+      toggleRef={railToggleRef}
+      history={history}
+    />
+  );
+  const showRail = !windowNav || !railHidden;
+  const railProps = useMemo(
+    () => ({
+      groups,
+      showGroupLabels,
+      organizations,
+      organizationCopy,
+      chrome,
+      onPrefetchTab: (nextTab: SettingsTab) => {
+        void preloadSettingsTab(nextTab).catch(() => undefined);
+      },
+    }),
+    [groups, showGroupLabels, organizations, organizationCopy, chrome],
+  );
+  const handlePickMobile = useCallback(() => setMobilePane(true), []);
+  const closeButton = useMemo(
+    () => (
+      <ModalClose asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="kx-settings-mobile-close text-muted-foreground hit-area-2 shrink-0"
+          aria-label={chrome.close}
+        >
+          <Close className="text-foreground size-4 stroke-1" />
+        </Button>
+      </ModalClose>
+    ),
+    [chrome.close],
   );
 
   return (
-    /* `activationMode="manual"`: Radix defaults to "automatic", which SELECTS
+    /* `activationMode="manual"`: `Tabs` defaults to "automatic", which SELECTS
        each tab as arrow keys pass over it. Every pane here fetches on mount,
        so under the default, arrowing down the rail mounts each pane it passes
        and fires that pane's queries — a cost only keyboard users pay, and one
@@ -385,15 +644,23 @@ export function SettingsPanelShell({
         className={cn('min-h-0 flex-1 gap-0', isMobile ? 'flex flex-col' : 'grid')}
         // The shell's own sidebar width, so the overlay and `/accounts/[id]`
         // measure the same column.
-        style={isMobile ? undefined : { gridTemplateColumns: `${SETTINGS_SIDEBAR_WIDTH_PX}px 1fr` }}
+        style={
+          isMobile
+            ? undefined
+            : { gridTemplateColumns: showRail ? `${SETTINGS_SIDEBAR_WIDTH_PX}px 1fr` : '1fr' }
+        }
       >
-        <SettingsRail
-          isMobile={isMobile}
-          mobilePane={mobilePane}
-          railProps={railProps}
-          closeButton={closeButton}
-          onPick={() => setMobilePane(true)}
-        />
+        {showRail ? (
+          <SettingsRail
+            isMobile={isMobile}
+            mobilePane={mobilePane}
+            railProps={railProps}
+            identity={identity}
+            nav={windowNav ? windowNavFor(false) : undefined}
+            closeButton={closeButton}
+            onPick={handlePickMobile}
+          />
+        ) : null}
         <main
           className={cn(
             'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-inherit',
@@ -408,7 +675,6 @@ export function SettingsPanelShell({
               >
                 <Button
                   variant="ghost"
-                  size="xs"
                   className={backPillClass()}
                   onClick={() => setMobilePane(false)}
                 >
@@ -424,7 +690,14 @@ export function SettingsPanelShell({
             /* The 44px `Settings / <pane>` bar the account shell puts over its
              content (`account-settings-shell.tsx`). Neither crumb is a link:
              Settings is where you are, and the pane is picked in the rail. */
-            <header className="kx-titlebar-row kx-titlebar-band-height flex h-11 shrink-0 items-center border-b px-2">
+            <header
+              className={cn(
+                'kx-titlebar-row kx-titlebar-band-height flex h-11 shrink-0 items-center border-b px-2',
+                // Column hidden: the window's toolbar leads the row, after the window controls.
+                !showRail && 'kx-titlebar-lead gap-2',
+              )}
+            >
+              {showRail ? null : windowNavFor(true)}
               <Breadcrumb className="min-w-0 flex-1">
                 <BreadcrumbList className="text-foreground flex-nowrap gap-1 text-sm font-medium sm:gap-1">
                   <BreadcrumbItem className="min-w-0">
@@ -444,22 +717,27 @@ export function SettingsPanelShell({
                   ) : null}
                 </BreadcrumbList>
               </Breadcrumb>
+              {/* The rail holds the close control; while it is hidden, the header does. */}
+              {showRail ? null : closeButton}
             </header>
           )}
           {allItems.map((item) => (
             <TabsContent
               key={item.tab}
               value={item.tab}
+              // The rail's search can hide this pane's tab; the name stays.
+              aria-label={item.label}
               /* The account pane's gutters (`account-pane.tsx`: 48px around a
                centred column). The pane scrolls, the frame does not. */
               className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto px-4 py-10 sm:px-12 sm:py-12"
             >
-              <SettingsTabPane
-                item={item}
-                active={item.tab === tab}
-                projectId={projectId}
-                accountId={accountId}
-              />
+              {item.tab === tab ? (
+                <SettingsTabPane
+                  item={item}
+                  projectId={projectId}
+                  accountId={accountId}
+                />
+              ) : null}
             </TabsContent>
           ))}
         </main>
@@ -470,19 +748,16 @@ export function SettingsPanelShell({
 
 function SettingsTabPane({
   item,
-  active,
   projectId,
   accountId,
 }: {
   item: RailItem;
-  active: boolean;
   projectId: string | undefined;
   accountId: string | undefined;
 }) {
-  if (!active) return null;
 
   // Workspace name and icon have one implementation and one set of mutations,
-  // and this is now its only mount: `/projects/<id>/config` and the
+  // and this is now its only mount: `/workspaces/<id>/config` and the
   // `capabilities/project-settings/` directory behind it were both retired on
   // 2026-09-02. This pane was the second door; it is the only door.
   //
@@ -500,25 +775,23 @@ function SettingsTabPane({
         </div>
       ) : null,
     'feature-flags': () => (projectId ? <ExperimentalTab projectId={projectId} /> : null),
-    upgrades: () => (projectId ? <UpgradesView projectId={projectId} /> : null),
     profile: () => <ProfileTab />,
     security: () => <SecurityTab />,
     appearance: () => <AppearanceTab />,
-    sessions: () => <SessionsTab projectId={projectId} />,
+    sessions: () => <SessionsTab />,
     preferences: () => <PreferencesTab />,
     connected: () => <ConnectedAccountsTab accountId={accountId} />,
+    chrome: () => <ChromeConnectionsTab />,
     tokens: () => <TokensTab accountId={accountId} />,
     credits: () => <CreditsTab accountId={accountId} />,
     plan: () => <PlanTab accountId={accountId} />,
+    'personal-keys': () => <TokensTab accountId={accountId} personal />,
     mcp: () => <McpTab />,
     computer: () => (projectId ? <ComputerTab projectId={projectId} /> : null),
   };
   const pane = panes[item.tab];
-  if (
-    pane &&
-    (!['workspace', 'sandbox', 'feature-flags', 'upgrades', 'computer'].includes(item.tab) ||
-      projectId)
-  )
+  // The rail's own gate — one rule for which tabs need a project.
+  if (pane && isSettingsTabAllowed(item.tab, { hasProject: !!projectId }))
     return pane();
 
   // Unreachable while every `SettingsTab` member has a branch above, and kept

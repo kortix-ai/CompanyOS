@@ -4,21 +4,20 @@
  * webhooks make billing close the instant a provider reports a box stopped,
  * instead of up to a sweep-interval later.
  *
- *  - Daytona: org-level webhook, events `sandbox.created` / `sandbox.state.updated`
- *    (payload carries `id`, `newState`). Deliveries are signed Svix-style
- *    (`webhook-id` / `webhook-timestamp` / `webhook-signature`, secret `whsec_…`).
  *  - Platinum: events `sandbox.created` / `sandbox.state_updated` / `sandbox.deleted`,
  *    each HMAC-SHA-256 signed with the per-webhook secret shown once at
- *    registration (`POST /v1/webhooks`).
+ *    registration (`POST /v1/webhooks`). Its replay guard keys on a hash of the
+ *    signed body bytes only — never an unsigned header or the payload `id`,
+ *    which names the sandbox (see handlePlatinumWebhook).
  *
  * Signature header/format specifics for each provider are confirmed against a
  * live delivery at deploy time — see verify* below. Until the matching secret is
- * configured the endpoints are inert (503) and the reaper alone keeps billing
+ * configured Platinum ingress is not registered, and the reaper alone keeps billing
  * correct, so enabling webhooks is purely an upgrade in latency, never a
  * correctness dependency.
  */
 
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { config } from '../../config';
 import { recordWebhookEvent } from '../../billing/services/webhook-concurrency';
 import {
@@ -26,7 +25,6 @@ import {
   reconcileSandboxRemovedByExternalId,
 } from '../../projects/sandbox-reaper';
 import { bindIntegrationPrincipal } from '../../shared/audit-scope';
-import { readStandardWebhookHeaders, verifyStandardWebhook } from '../../lib/webhooks/standard-webhooks';
 
 export type SandboxLifecycleOutcome = 'stopped' | 'removed' | 'noop';
 
@@ -96,21 +94,87 @@ export interface WebhookResult {
   body: Record<string, unknown>;
 }
 
-/** Daytona webhook handler. `headers` is a case-insensitive getter. */
-export async function handleDaytonaWebhook(
-  rawBody: string,
-  getHeader: (name: string) => string | undefined,
-): Promise<WebhookResult> {
-  const secret = config.DAYTONA_WEBHOOK_SECRET;
-  if (!secret) return { status: 503, body: { error: 'daytona webhook not configured' } };
+type GetHeader = (name: string) => string | undefined;
 
-  // Daytona signs with Svix (Standard Webhooks). The helper also rejects a
-  // timestamp more than 5 minutes off, so a captured delivery cannot be replayed.
-  const headers = readStandardWebhookHeaders(getHeader);
-  if (!verifyStandardWebhook({ rawBody, secret, headers })) {
+/** The payload's field fallbacks, per provider. */
+interface SandboxWebhookFields {
+  externalId?: string;
+  eventType: string;
+  newState?: string;
+}
+
+/** One parsed delivery, handed to the provider's replay-key builder. */
+type SandboxWebhookDelivery = {
+  fields: SandboxWebhookFields;
+  event: any;
+  rawBody: string;
+  getHeader: GetHeader;
+};
+
+/** Everything one provider's delivery needs that the other does differently. */
+interface SandboxWebhookProvider {
+  /** Names the 503 body, the audit principal, and the dedup-key prefix. */
+  name: string;
+  secret: () => string | undefined;
+  verify: (rawBody: string, secret: string, getHeader: GetHeader) => boolean;
+  readFields: (event: any) => SandboxWebhookFields;
+  /** The replay-guard key, or null to acknowledge WITHOUT claiming a key. */
+  dedupId: (ctx: SandboxWebhookDelivery) => string | null;
+}
+
+const PLATINUM_WEBHOOK: SandboxWebhookProvider = {
+  name: 'platinum',
+  secret: () => config.PLATINUM_WEBHOOK_SECRET,
+  verify: (rawBody, secret, getHeader) => {
+    const sig =
+      getHeader('x-platinum-signature') ??
+      getHeader('platinum-signature') ??
+      getHeader('x-signature') ??
+      getHeader('webhook-signature');
+    return verifyHmacSha256(rawBody, secret, sig);
+  },
+  readFields: (event) => ({
+    externalId: event?.id ?? event?.sandbox_id ?? event?.data?.id ?? event?.sandboxId,
+    eventType: event?.event ?? event?.type ?? '',
+    newState: event?.state ?? event?.new_state ?? event?.newState ?? event?.data?.state,
+  }),
+  dedupId: ({ rawBody }) => {
+    // Key the replay guard on the SIGNED body bytes only, via a hash of them
+    // (CWE-345, KRTX-4502). Distinct deliveries carry distinct signed bodies
+    // (every Platinum delivery is stamped with its own `ts`), so they get distinct
+    // keys — a `removed` after a `stopped` is never folded into an earlier
+    // event's key, which is what the deleted `platinum:${externalId}:${eventType}:
+    // ${event.timestamp ?? ''}` fallback did (it read a `timestamp` field no
+    // Platinum delivery has), and what keying on the payload `id` would do (that
+    // field IS the sandbox id). It is also the only material the HMAC covers:
+    // keying on the unsigned `webhook-id` header instead would let a captured
+    // signed body be replayed with a fresh header value for a fresh key
+    // (CWE-294), while a byte-identical replay always hashes to the key already
+    // claimed — deduped. A delivery this handler cannot map to a sandbox still
+    // claimed its key and is acknowledged once: a body we do not understand is
+    // never re-applied as "already ran" (applySandboxLifecycle no-ops on a
+    // missing id).
+    return `platinum:${createHash('sha256').update(rawBody, 'utf8').digest('hex')}`;
+  },
+};
+
+/**
+ * The ONE provider-delivery pipeline: secret → signature → principal → JSON
+ * guard → field extraction → replay claim → classify → apply → respond. The
+ * per-provider differences are the SandboxWebhookProvider entry; a new provider
+ * is one table entry, not a second pipeline.
+ */
+async function handleSandboxWebhook(
+  provider: SandboxWebhookProvider,
+  rawBody: string,
+  getHeader: GetHeader,
+): Promise<WebhookResult> {
+  const secret = provider.secret();
+  if (!secret) return { status: 503, body: { error: `${provider.name} webhook not configured` } };
+  if (!provider.verify(rawBody, secret, getHeader)) {
     return { status: 401, body: { error: 'invalid signature' } };
   }
-  bindIntegrationPrincipal('daytona');
+  bindIntegrationPrincipal(provider.name);
 
   let event: any;
   try {
@@ -119,55 +183,19 @@ export async function handleDaytonaWebhook(
     return { status: 400, body: { error: 'invalid json' } };
   }
 
-  const externalId: string | undefined = event?.id ?? event?.data?.id ?? event?.sandboxId;
-  const eventType: string = event?.event ?? event?.type ?? '';
-  const newState: string | undefined = event?.newState ?? event?.state ?? event?.data?.state;
-  if (!externalId) return { status: 200, body: { ok: true, ignored: 'no sandbox id' } };
+  const fields = provider.readFields(event);
+  const dedupId = provider.dedupId({ fields, event, rawBody, getHeader });
+  if (!dedupId) return { status: 200, body: { ok: true, ignored: 'no sandbox id' } };
 
-  const dedupId = `daytona:${getHeader('webhook-id') ?? `${externalId}:${newState}:${event?.updatedAt ?? ''}`}`;
-  const fresh = await recordWebhookEvent(dedupId, eventType || 'sandbox.event').catch(() => true);
+  const fresh = await recordWebhookEvent(dedupId, fields.eventType || 'sandbox.event').catch(() => true);
   if (!fresh) return { status: 200, body: { ok: true, deduped: true } };
 
-  const outcome = classifyLifecycle(newState, eventType);
-  const res = await applySandboxLifecycle(externalId, outcome);
-  return { status: 200, body: { ok: true, externalId, ...res } };
+  if (!fields.externalId) return { status: 200, body: { ok: true, ignored: 'no sandbox id' } };
+  const outcome = classifyLifecycle(fields.newState, fields.eventType);
+  const res = await applySandboxLifecycle(fields.externalId, outcome);
+  return { status: 200, body: { ok: true, externalId: fields.externalId, ...res } };
 }
 
 /** Platinum webhook handler. */
-export async function handlePlatinumWebhook(
-  rawBody: string,
-  getHeader: (name: string) => string | undefined,
-): Promise<WebhookResult> {
-  const secret = config.PLATINUM_WEBHOOK_SECRET;
-  if (!secret) return { status: 503, body: { error: 'platinum webhook not configured' } };
-
-  const sig =
-    getHeader('x-platinum-signature') ??
-    getHeader('platinum-signature') ??
-    getHeader('x-signature') ??
-    getHeader('webhook-signature');
-  if (!verifyHmacSha256(rawBody, secret, sig)) {
-    return { status: 401, body: { error: 'invalid signature' } };
-  }
-  bindIntegrationPrincipal('platinum');
-
-  let event: any;
-  try {
-    event = JSON.parse(rawBody);
-  } catch {
-    return { status: 400, body: { error: 'invalid json' } };
-  }
-
-  const externalId: string | undefined = event?.id ?? event?.sandbox_id ?? event?.data?.id ?? event?.sandboxId;
-  const eventType: string = event?.event ?? event?.type ?? '';
-  const newState: string | undefined = event?.state ?? event?.new_state ?? event?.newState ?? event?.data?.state;
-  if (!externalId) return { status: 200, body: { ok: true, ignored: 'no sandbox id' } };
-
-  const dedupId = `platinum:${event?.id ?? `${externalId}:${eventType}:${event?.timestamp ?? ''}`}`;
-  const fresh = await recordWebhookEvent(dedupId, eventType || 'sandbox.event').catch(() => true);
-  if (!fresh) return { status: 200, body: { ok: true, deduped: true } };
-
-  const outcome = classifyLifecycle(newState, eventType);
-  const res = await applySandboxLifecycle(externalId, outcome);
-  return { status: 200, body: { ok: true, externalId, ...res } };
-}
+export const handlePlatinumWebhook = (rawBody: string, getHeader: GetHeader): Promise<WebhookResult> =>
+  handleSandboxWebhook(PLATINUM_WEBHOOK, rawBody, getHeader);

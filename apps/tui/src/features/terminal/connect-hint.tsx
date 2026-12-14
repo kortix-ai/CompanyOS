@@ -14,21 +14,21 @@ import { theme } from '../../theme.ts';
 /** The CLI installer. Same one-liner `kortix.com/install` serves. */
 export const CLI_INSTALL_COMMAND = 'curl -fsSL https://kortix.com/install | bash';
 
-/** The command that opens THIS session in the user's own terminal. */
+/** The command that opens a shell in THIS session from the user's own terminal. */
 export function connectCommand(sessionId: string): string {
-  return `kortix sessions connect ${sessionId}`;
+  return `kortix sessions shell ${sessionId}`;
 }
 
 export interface ConnectHintProps {
   sessionId: string;
-  /** Printed after the two lines, e.g. `Alt+Y copy`. */
+  /** The key row printed after the two lines (`TERMINAL_PANEL_HINT`). */
   hint?: string;
 }
 
 export function ConnectHint({ sessionId, hint }: ConnectHintProps) {
   return (
     <box flexDirection="column" flexShrink={0}>
-      <text fg={theme.dim}>Connect from your machine</text>
+      <text fg={theme.dim}>Connect from your machine · Alt+Y copy</text>
       <text fg={theme.faint}>{`$ ${CLI_INSTALL_COMMAND}`}</text>
       <text fg={theme.fg}>{`$ ${connectCommand(sessionId)}`}</text>
       {hint ? <text fg={theme.faint}>{hint}</text> : null}

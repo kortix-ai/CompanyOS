@@ -20,7 +20,7 @@ import type { ToolProps } from '../shared/types';
 import { inputPath } from '@kortix/sdk';
 import { useTranslations } from '../../../i18n';
 
-import { useFilePreviewStore } from '../../../internal/stores/file-preview-store';
+import { useFilePreview } from '../../../internal/stores/file-preview-store';
 import { getFilename } from '../../../internal/session-types';
 import { PencilSimpleIcon } from '@phosphor-icons/react';
 import { useCallback, useContext, useMemo } from 'react';
@@ -89,7 +89,7 @@ export function WriteTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
   // Field selector, not the whole store: destructuring the store subscribes this
   // row to every field in it, so opening one file preview re-rendered every write
   // row on screen.
-  const openPreview = useFilePreviewStore((s) => s.openPreview);
+  const { openPreview } = useFilePreview();
   const handleSubtitleClick = useCallback(() => {
     if (filePath) openPreview(filePath);
   }, [filePath, openPreview]);
@@ -119,7 +119,7 @@ export function WriteTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
         // shimmer this used to draw promised content that could never arrive,
         // on every restored session, forever.
         <ToolResultCard bodyClassName="px-2 py-1.5">
-          <span className="text-muted-foreground/60 text-xs">
+          <span className="text-muted-foreground text-xs">
             {tI18nComplete.raw('text93168435f3ae')}
           </span>
         </ToolResultCard>

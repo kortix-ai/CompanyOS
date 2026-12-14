@@ -23,6 +23,7 @@
  */
 
 import os from 'node:os';
+import { requiresTls, supabaseTls } from '@kortix/db';
 import postgres from 'postgres';
 import { config } from '../config';
 import { logger } from '../lib/logger';
@@ -318,7 +319,7 @@ export function startLeaderElection(
   // dead-weight leader and starve the scheduler. Skip election entirely —
   // isLeader() stays false and onAcquire is never called.
   if (opts.eligible === false) {
-    logger.info('[leader] API-only pod (singleton workers disabled) — not joining election', { ownerId });
+    logger.info('[leader] this process runs no scheduled jobs — not joining election', { ownerId });
     return;
   }
   running = true;
@@ -333,6 +334,7 @@ export function startLeaderElection(
   // Dedicated 1-connection client so lease traffic never contends with the app
   // pool. prepare:false matches the Supabase-pooler app client.
   sql = postgres(config.DATABASE_URL, {
+    ...(requiresTls(config.DATABASE_URL) ? { ssl: supabaseTls() } : {}),
     prepare: false,
     max: LEADER_ELECTION_POOL_MAX,
     idle_timeout: 30,

@@ -1,4 +1,5 @@
-const SLACK_API_BASE = 'https://slack.com/api';
+import { config } from '../config';
+import { logger } from '../lib/logger';
 
 interface SlackApiResult {
   ok: boolean;
@@ -60,7 +61,7 @@ async function slackApiCall(
   let last: SlackApiResult = { ok: false, error: 'unknown' };
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      const res = await fetch(`${SLACK_API_BASE}/${method}`, {
+      const res = await fetch(`${config.SLACK_API_URL}/${method}`, {
         method: 'POST',
         headers: {
           'Content-Type': form
@@ -132,6 +133,8 @@ export async function getFileInfo(token: string, fileId: string): Promise<SlackA
  */
 export interface SlackPersona {
   username: string;
+  /** The agent's face (`agentMarkUrl`). None: Slack shows the app's picture. */
+  icon_url?: string;
 }
 
 /**
@@ -146,7 +149,12 @@ async function createWithPersona(
   persona: SlackPersona | null | undefined,
 ): Promise<SlackApiResult> {
   if (!persona) return slackApiCall(token, method, args, { idempotent: false });
-  const r = await slackApiCall(token, method, { ...args, username: persona.username }, { idempotent: false });
+  const r = await slackApiCall(
+    token,
+    method,
+    { ...args, username: persona.username, ...(persona.icon_url ? { icon_url: persona.icon_url } : {}) },
+    { idempotent: false },
+  );
   if (!r.ok && r.error === 'missing_scope') return slackApiCall(token, method, args, { idempotent: false });
   return r;
 }
@@ -156,6 +164,16 @@ export async function authTestBotId(token: string): Promise<string | null> {
   try {
     const r = await slackApiCall(token, 'auth.test', {});
     return r.ok && typeof r.bot_id === 'string' ? r.bot_id : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The Slack workspace this token is for (`auth.test`), or null when Slack does not answer with one. */
+export async function authTestTeamId(token: string): Promise<string | null> {
+  try {
+    const r = await slackApiCall(token, 'auth.test', {});
+    return r.ok && typeof r.team_id === 'string' ? r.team_id : null;
   } catch {
     return null;
   }
@@ -178,7 +196,7 @@ export async function postMessage(
       persona,
     );
     if (!r.ok) {
-      console.warn('[slack-api] chat.postMessage failed', { error: r.error });
+      console.warn('[slack-api] chat.postMessage failed', { error: r.error, messages: slackErrorMessages(r) });
       return null;
     }
     return typeof r.ts === 'string' ? r.ts : null;
@@ -206,15 +224,36 @@ export async function openDmChannel(token: string, userId: string): Promise<stri
   }
 }
 
-// Posts a Block Kit message and returns its ts (needed to edit it later).
-export async function postBlocks(
+/**
+ * The outcome of a Block Kit write. `error` is Slack's own code
+ * (`invalid_blocks`, `msg_too_long`, …) or the transport's (`timeout`,
+ * `network_error`, `http_5xx`, `ratelimited`): a caller with a fallback ladder
+ * tells a definite rejection from a write that may have landed by it.
+ */
+export interface SlackWriteResult {
+  ok: boolean;
+  ts: string | null;
+  error?: string;
+}
+
+/**
+ * `response_metadata.messages` of a failed call: Slack's pointer to the block
+ * it rejected (`[ERROR] must be less than 3001 characters [json-pointer:/blocks/2/text/text]`).
+ */
+function slackErrorMessages(r: SlackApiResult): string[] | undefined {
+  const messages = (r.response_metadata as { messages?: unknown } | undefined)?.messages;
+  return Array.isArray(messages) ? messages.filter((m): m is string => typeof m === 'string') : undefined;
+}
+
+/** Post a Block Kit message. Never throws. */
+export async function postBlocksResult(
   token: string,
   channel: string,
   text: string,
   blocks: unknown[],
   threadTs?: string,
   persona?: SlackPersona | null,
-): Promise<string | null> {
+): Promise<SlackWriteResult> {
   try {
     // A write — never retried on an ambiguous 5xx/timeout into a duplicate.
     const r = await createWithPersona(
@@ -224,14 +263,27 @@ export async function postBlocks(
       persona,
     );
     if (!r.ok) {
-      console.warn('[slack-api] postBlocks failed', { error: r.error });
-      return null;
+      console.warn('[slack-api] postBlocks failed', { error: r.error, messages: slackErrorMessages(r) });
+      return { ok: false, ts: null, error: r.error ?? 'unknown' };
     }
-    return typeof r.ts === 'string' ? r.ts : null;
+    return { ok: true, ts: typeof r.ts === 'string' ? r.ts : null };
   } catch (err) {
     console.warn('[slack-api] postBlocks error', err);
-    return null;
+    return { ok: false, ts: null, error: 'network_error' };
   }
+}
+
+// Posts a Block Kit message and returns its ts (needed to edit it later).
+export async function postBlocks(
+  token: string,
+  channel: string,
+  text: string,
+  blocks: unknown[],
+  threadTs?: string,
+  persona?: SlackPersona | null,
+): Promise<string | null> {
+  const r = await postBlocksResult(token, channel, text, blocks, threadTs, persona);
+  return r.ok ? r.ts : null;
 }
 
 // Post a message visible ONLY to `user`, in-channel (and in-thread when
@@ -295,13 +347,27 @@ export async function updateBlocks(
   text: string,
   blocks: unknown[],
 ): Promise<boolean> {
+  return (await updateBlocksResult(token, channel, ts, text, blocks)).ok;
+}
+
+/** Replace a message's blocks (chat.update, idempotent). Never throws. */
+export async function updateBlocksResult(
+  token: string,
+  channel: string,
+  ts: string,
+  text: string,
+  blocks: unknown[],
+): Promise<SlackWriteResult> {
   try {
     const r = await slackApiCall(token, 'chat.update', { channel, ts, text, blocks });
-    if (!r.ok) console.warn('[slack-api] chat.update (blocks) failed', { error: r.error });
-    return r.ok;
+    if (!r.ok) {
+      console.warn('[slack-api] chat.update (blocks) failed', { error: r.error, messages: slackErrorMessages(r) });
+      return { ok: false, ts: null, error: r.error ?? 'unknown' };
+    }
+    return { ok: true, ts: typeof r.ts === 'string' ? r.ts : ts };
   } catch (err) {
     console.warn('[slack-api] chat.update (blocks) error', err);
-    return false;
+    return { ok: false, ts: null, error: 'network_error' };
   }
 }
 
@@ -337,6 +403,81 @@ export async function joinChannel(token: string, channel: string): Promise<boole
   }
 }
 
+/** A channel the bot can see: every public one, and each private one it is in. */
+export interface SlackChannelRow {
+  id: string;
+  name: string;
+  is_private: boolean;
+  is_member: boolean;
+}
+
+/** conversations.list over every page (at most `maxPages` × 1000 channels). */
+export async function listBotChannels(token: string, maxPages = 10): Promise<SlackChannelRow[] | { error: string }> {
+  const out: SlackChannelRow[] = [];
+  let cursor = '';
+  for (let page = 0; page < maxPages; page++) {
+    const r = await slackApiCall(token, 'conversations.list', {
+      types: 'public_channel,private_channel',
+      exclude_archived: 'true',
+      limit: '1000',
+      ...(cursor ? { cursor } : {}),
+    });
+    if (!r.ok) return { error: r.error ?? 'unknown' };
+    for (const row of (r.channels as Array<Record<string, unknown>> | undefined) ?? []) {
+      if (typeof row.id !== 'string' || typeof row.name !== 'string') continue;
+      out.push({ id: row.id, name: row.name, is_private: row.is_private === true, is_member: row.is_member === true });
+    }
+    cursor = ((r.response_metadata as { next_cursor?: string } | undefined)?.next_cursor ?? '').trim();
+    if (!cursor) break;
+  }
+  return out;
+}
+
+/** One message of a thread, as conversations.replies returns it. */
+export interface SlackThreadMessage {
+  ts: string;
+  text: string;
+  blocks: Array<Record<string, unknown>>;
+}
+
+/** conversations.replies over every page (at most `maxPages` × 200 messages), oldest first, the root included. */
+export async function threadMessages(
+  token: string,
+  channel: string,
+  threadTs: string,
+  maxPages = 5,
+): Promise<SlackThreadMessage[] | { error: string }> {
+  const out: SlackThreadMessage[] = [];
+  let cursor = '';
+  for (let page = 0; page < maxPages; page++) {
+    const r = await slackApiCall(token, 'conversations.replies', {
+      channel,
+      ts: threadTs,
+      limit: '200',
+      ...(cursor ? { cursor } : {}),
+    });
+    if (!r.ok) return { error: r.error ?? 'unknown' };
+    for (const row of (r.messages as Array<Record<string, unknown>> | undefined) ?? []) {
+      if (typeof row.ts !== 'string') continue;
+      out.push({
+        ts: row.ts,
+        text: typeof row.text === 'string' ? row.text : '',
+        blocks: Array.isArray(row.blocks) ? (row.blocks as Array<Record<string, unknown>>) : [],
+      });
+    }
+    cursor = ((r.response_metadata as { next_cursor?: string } | undefined)?.next_cursor ?? '').trim();
+    if (!cursor) break;
+  }
+  return out.sort((a, b) => Number(a.ts) - Number(b.ts));
+}
+
+/** conversations.join with Slack's own answer; `already_in_channel` counts as joined. */
+export async function joinPublicChannel(token: string, channel: string): Promise<{ ok: boolean; error?: string }> {
+  const r = await slackApiCall(token, 'conversations.join', { channel });
+  if (r.ok || r.error === 'already_in_channel') return { ok: true };
+  return { ok: false, error: r.error ?? 'unknown' };
+}
+
 export async function addReaction(
   token: string,
   channel: string,
@@ -352,6 +493,26 @@ export async function addReaction(
     }
   } catch (err) {
     console.warn('[slack-api] reactions.add error', err);
+  }
+}
+
+/**
+ * The assistant pane's own "is working…" line under the app's name
+ * (`assistant.threads.setStatus`, scope `assistant:write`). Slack clears it
+ * when the app posts in the thread; an empty `status` clears it at once.
+ * Cosmetic: one attempt, a refusal is logged and dropped.
+ */
+export async function setAssistantStatus(token: string, channel: string, threadTs: string, status: string): Promise<void> {
+  try {
+    const r = await slackApiCall(
+      token,
+      'assistant.threads.setStatus',
+      { channel_id: channel, thread_ts: threadTs, status: status.slice(0, 120) },
+      { retries: 0 },
+    );
+    if (!r.ok) logger.warn('[slack-api] assistant.threads.setStatus failed', { error: r.error });
+  } catch (err) {
+    logger.warn('[slack-api] assistant.threads.setStatus error', { err: (err as Error)?.message });
   }
 }
 
@@ -518,18 +679,32 @@ export async function openModal(
   token: string,
   triggerId: string,
   view: Record<string, unknown>,
-): Promise<boolean> {
+): Promise<{ viewId: string | null } | null> {
   try {
     const r = await slackApiCall(token, 'views.open', { trigger_id: triggerId, view });
     if (!r.ok) {
       // `expired_trigger_id` is the one worth recognising: it means the handler
       // did work before opening, not that the view was malformed.
       console.warn('[slack-api] views.open failed', { error: r.error });
-      return false;
+      return null;
     }
-    return true;
+    // The opened view's id: `updateModal` replaces its content.
+    const id = (r.view as { id?: unknown } | undefined)?.id;
+    return { viewId: typeof id === 'string' && id ? id : null };
   } catch (err) {
     console.warn('[slack-api] views.open error', err);
+    return null;
+  }
+}
+
+/** Replace an open modal's content (`views.update`). False when Slack refused it. */
+export async function updateModal(token: string, viewId: string, view: Record<string, unknown>): Promise<boolean> {
+  try {
+    const r = await slackApiCall(token, 'views.update', { view_id: viewId, view });
+    if (!r.ok) logger.warn('[slack-api] views.update failed', { error: r.error });
+    return r.ok;
+  } catch (err) {
+    logger.warn('[slack-api] views.update error', { err: (err as Error)?.message });
     return false;
   }
 }
@@ -596,6 +771,85 @@ export async function isBotUser(token: string, userId: string): Promise<boolean 
     return Boolean(u.is_bot || u.is_app_user);
   } catch (err) {
     console.warn('[slack-api] users.info error', err);
+    return null;
+  }
+}
+
+/** A Slack person's email, when Slack confirmed it. Null for a bot, a deleted user, or any failure. */
+export async function slackConfirmedEmail(token: string, userId: string): Promise<string | null> {
+  try {
+    const r = await slackApiCall(token, 'users.info', { user: userId }, { form: true });
+    const u = r.ok ? (r.user as SlackPerson | undefined) : undefined;
+    return u && isConfirmedPerson(u) ? u.profile!.email!.trim().toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The Slack person with this confirmed email, or null. */
+export async function slackPersonByEmail(token: string, email: string): Promise<string | null> {
+  try {
+    const r = await slackApiCall(token, 'users.lookupByEmail', { email }, { form: true });
+    const u = r.ok ? (r.user as SlackPerson | undefined) : undefined;
+    return u && isConfirmedPerson(u) && typeof u.id === 'string' ? u.id : null;
+  } catch {
+    return null;
+  }
+}
+
+interface SlackPerson {
+  id?: string;
+  deleted?: boolean;
+  is_bot?: boolean;
+  is_app_user?: boolean;
+  is_email_confirmed?: boolean;
+  profile?: { email?: string };
+}
+
+function isConfirmedPerson(u: SlackPerson): boolean {
+  return !u.deleted && !u.is_bot && !u.is_app_user && u.is_email_confirmed === true && Boolean(u.profile?.email?.trim());
+}
+
+/** One conversation `users.conversations` lists: its id and, for a DM, the other person. */
+export interface SlackMembership {
+  id: string;
+  isIm: boolean;
+  /** The person a DM is with. */
+  user: string | null;
+}
+
+/**
+ * The conversations of `types` the token's bot is in, or with `user`, the ones
+ * that person is in among those the bot can see (`users.conversations`). Null
+ * on any failure or past 10 pages of 1000, so the caller fails closed.
+ */
+export async function slackMemberships(
+  token: string,
+  types: string,
+  user?: string,
+): Promise<SlackMembership[] | null> {
+  const out: SlackMembership[] = [];
+  let cursor = '';
+  try {
+    for (let page = 0; page < 10; page++) {
+      const r = await slackApiCall(
+        token,
+        'users.conversations',
+        { types, limit: 1000, exclude_archived: false, ...(user ? { user } : {}), ...(cursor ? { cursor } : {}) },
+        { form: true },
+      );
+      if (!r.ok) return null;
+      for (const c of (r.channels as Array<{ id?: unknown; is_im?: unknown; user?: unknown }> | undefined) ?? []) {
+        if (typeof c.id !== 'string') continue;
+        out.push({ id: c.id.toUpperCase(), isIm: c.is_im === true, user: typeof c.user === 'string' ? c.user : null });
+      }
+      cursor = (r.response_metadata as { next_cursor?: string } | undefined)?.next_cursor ?? '';
+      if (!cursor) return out;
+    }
+    // Past the cap the list is incomplete, and a conversation missing from it
+    // would read as public: answer "unknown" instead.
+    return null;
+  } catch {
     return null;
   }
 }

@@ -2,7 +2,7 @@
 
 import { useTranslations } from '../../i18n';
 /**
- * Triggers — the single capability page at `/projects/<id>/triggers`,
+ * Triggers — the single capability page at `/workspaces/<id>/triggers`,
  * mounted by `packages/ui/src/customize/triggers/triggers-page.tsx`.
  *
  * A trigger is one resource with two ways to start it: on a schedule, or from
@@ -26,11 +26,9 @@ import { useTranslations } from '../../i18n';
  * one-line mount as a result: the shell is the route's scroll container.
  */
 
-import { AppLogo } from '../../workspace/projects/onboarding/app-logo';
 import { fireResultToast, triggerToastEntity } from './schedule/trigger-toast';
 import { Alert, AlertActions, AlertDescription, AlertTitle } from '../../primitives/alert';
 import { Button } from '../../primitives/button';
-import { ButtonGroup } from '../../primitives/button-group';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import {
   DropdownMenu,
@@ -62,7 +60,6 @@ import {
   newConfigPrompt,
   useConfigureThread,
 } from '../use-configure-thread';
-import { useProjectFeatureFlags } from '../../internal/lib/use-project-feature-flags';
 import { hasOpenFloatingLayer } from '../../lib/z-stack';
 import {
   type ProjectTrigger,
@@ -72,18 +69,26 @@ import {
   setProjectTriggersActivation,
   updateProjectTrigger,
 } from '@kortix/sdk';
-import { contract, qk, useProjectTriggerEventApps, useTriggerRuns } from '@kortix/sdk/react';
+import {
+  contract,
+  qk,
+  useUnifiedTriggers,
+  useProjectTriggerEventApps,
+  useFeatureFlags,
+  useTriggerRuns,
+} from '@kortix/sdk/react';
 import {
   CheckSquareIcon,
   DotsThreeIcon,
   LightningIcon,
   PauseIcon,
   PlayIcon,
+  PlugIcon,
   PlusIcon,
   MagnifyingGlassIcon as SearchIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useUiPathname, useUiRouter, useUiSearchParams } from '../../providers/ui-provider';
+import { UiLink, useUiPathname, useUiRouter, useUiSearchParams } from '../../providers/ui-provider';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useDebounce } from '../../hooks/use-debounce';
@@ -110,8 +115,11 @@ import {
   parseTriggerFilter,
   readTriggerSheet,
   triggerSheetHref,
+  type TriggerSheetTabParam,
+  triggersForAgent,
 } from './schedule/trigger-filter';
 import { TriggerList } from './schedule/trigger-list';
+import { RuntimeTriggers, runtimeRowsFor } from './runtime-triggers';
 import { runsInFlight } from './schedule/trigger-runs-logic';
 import { runsOf } from './schedule/trigger-runs-panel';
 import {
@@ -122,15 +130,17 @@ import {
   toggleSlug,
   visibleSelection,
 } from './schedule/trigger-selection';
+import { ActionBarDock } from '../../primitives/action-bar';
 import { type BulkVerb, TriggerSelectionBar } from './schedule/trigger-selection-bar';
-import { useEventTitles } from './schedule/use-event-titles';
+import type { ResourceScope } from '../shared/agent-resource-scope';
+import { legacyEventsRedirect, workspaceEventHref } from './events/events-href';
 
 /** Tab label per filter: the three kinds reuse the page's existing words. */
 const FILTER_LABEL_KEY: Record<TriggerFilter, string> = {
   all: 'texta52ace420f21',
+  log: 'text3bb133dd541f',
   cron: 'text221ff19c904c',
   event: 'text0ba357fa63f8',
-  app: 'text4b4847a6fb87',
   webhook: 'text45808d75bf89',
 };
 
@@ -148,6 +158,7 @@ export function TriggerToolbarMenu({
   isPending,
   onToggle,
   onSelectMode,
+  projectSwitch = true,
 }: {
   canManage: boolean;
   /** The project-wide switch (`triggers_paused`). */
@@ -156,18 +167,21 @@ export function TriggerToolbarMenu({
   onToggle: (next: boolean) => void;
   /** Turns on multi-select; absent when there is nothing to select. */
   onSelectMode?: () => void;
+  /** `false` on one agent's page: Pause all and Resume all act on the whole
+   *  project, so they stay on the project's Triggers page. Select remains, and
+   *  its bulk Pause and Resume act on this agent's triggers only. */
+  projectSwitch?: boolean;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   if (!canManage) return null;
+  if (!projectSwitch && !onSelectMode) return null;
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
           variant="secondary"
-          size="icon-base"
-          // `size-9`: the New trigger button and the search input beside it are `h-9`.
-          className="size-9"
+          size="icon"
           disabled={isPending}
           aria-label={tI18nComplete.raw('textd47d7cb0e4f8')}
         >
@@ -176,31 +190,35 @@ export function TriggerToolbarMenu({
       </DropdownMenuTrigger>
       {/* One project-wide switch: the rows say what it does, not a per-trigger count. */}
       <DropdownMenuContent align="end" className="w-76">
-        <DropdownMenuItem
-          className={RICH_ROW_CLASS}
-          disabled={paused}
-          onSelect={() => onToggle(true)}
-        >
-          <RichRowBody
-            icon={PauseIcon}
-            title={tI18nComplete.raw('text0b6258b50010')}
-            description={tI18nComplete.raw('textdae75dce541f')}
-          />
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          className={RICH_ROW_CLASS}
-          disabled={!paused}
-          onSelect={() => onToggle(false)}
-        >
-          <RichRowBody
-            icon={PlayIcon}
-            title={tI18nComplete.raw('text43e673c5503d')}
-            description={tI18nComplete.raw('textced57bebd466')}
-          />
-        </DropdownMenuItem>
+        {projectSwitch ? (
+          <>
+            <DropdownMenuItem
+              className={RICH_ROW_CLASS}
+              disabled={paused}
+              onSelect={() => onToggle(true)}
+            >
+              <RichRowBody
+                icon={PauseIcon}
+                title={tI18nComplete.raw('text0b6258b50010')}
+                description={tI18nComplete.raw('textdae75dce541f')}
+              />
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className={RICH_ROW_CLASS}
+              disabled={!paused}
+              onSelect={() => onToggle(false)}
+            >
+              <RichRowBody
+                icon={PlayIcon}
+                title={tI18nComplete.raw('text43e673c5503d')}
+                description={tI18nComplete.raw('textced57bebd466')}
+              />
+            </DropdownMenuItem>
+          </>
+        ) : null}
         {onSelectMode ? (
           <>
-            <DropdownMenuSeparator />
+            {projectSwitch ? <DropdownMenuSeparator /> : null}
             <DropdownMenuItem onSelect={onSelectMode}>
               <CheckSquareIcon />
               {tI18nComplete.raw('text2a78025de6aa')}
@@ -225,6 +243,8 @@ export function useTriggersActivation(projectId: string) {
     mutationFn: (next: boolean) => setProjectTriggersActivation(projectId, next),
     onSuccess: (data, next) => {
       queryClient.setQueryData(qk.project.triggers(projectId), data);
+      // The paused notice under a tool call reads the switch through `useSchedulingState`.
+      void queryClient.invalidateQueries({ queryKey: qk.project.schedulingState(projectId) });
       successToast(
         next ? tI18nComplete.raw('text5f6f23bff165') : tI18nComplete.raw('text5e4efd91b927'),
       );
@@ -261,9 +281,12 @@ export function useTriggersActivation(projectId: string) {
 export function TriggerActivationMenu({
   projectId,
   onSelectMode,
+  projectSwitch,
 }: {
   projectId: string;
   onSelectMode?: () => void;
+  /** See {@link TriggerToolbarMenu}. */
+  projectSwitch?: boolean;
 }) {
   const queryKey = qk.project.triggers(projectId);
   const triggersQuery = useQuery({
@@ -287,15 +310,44 @@ export function TriggerActivationMenu({
       isPending={mutation.isPending || triggersQuery.isLoading}
       onToggle={(v) => mutation.mutate(v)}
       onSelectMode={onSelectMode}
+      projectSwitch={projectSwitch}
     />
   );
 }
 
-export function ScheduleView({ projectId }: { projectId: string }) {
+/**
+ * The seed prompt of New trigger → Chat. On one agent's page it names the
+ * agent, as the manual path preselects it (`initialAgent`).
+ */
+function triggerChatPrompt(agentName: string | null): string {
+  if (!agentName) return newConfigPrompt('trigger');
+  return (
+    `I want to set up a trigger that starts the "${agentName}" agent in this workspace and ` +
+    '[describe what it should do and when]. Ask me anything that is still unclear, then create it ' +
+    'with the Kortix CLI and show me the result.'
+  );
+}
+
+export function ScheduleView({
+  projectId,
+  surface = { kind: 'global' },
+  defaultAgent,
+}: {
+  projectId: string;
+  /** `global` (default) lists every trigger in the project. `agent` is the same
+   *  screen on one agent's page (`agent-page.tsx`): only the triggers that
+   *  start that agent, and New trigger opens with the agent picked. */
+  surface?: ResourceScope;
+  /** The project's default agent, in `agent` scope: a trigger stored as
+   *  `default` starts it (`triggerStartsAgent`). */
+  defaultAgent?: string | null;
+}) {
+  const agentName = surface.kind === 'agent' ? surface.agentName : null;
+  const tAgentScope = useTranslations('agentScope');
   const router = useUiRouter();
   const pathname = useUiPathname();
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const tAutomations = useTranslations('automationsPause');
+  const tPauseAll = useTranslations('automationsPause');
   const copy = localizedTriggersCopy(tI18nComplete);
   const kindCopy = localizedKindCopy(tI18nComplete);
   const queryClient = useQueryClient();
@@ -314,15 +366,18 @@ export function ScheduleView({ projectId }: { projectId: string }) {
     refetchInterval: 10_000,
   });
 
+  // Runtime triggers (loops included) list below the kortix.yaml ones (`RuntimeTriggers`).
+  const hasRuntime = runtimeRowsFor(useUnifiedTriggers(projectId).data?.triggers ?? [], agentName).length > 0;
+
   const [query, setQuery] = useState('');
   // The input shows every keystroke; the list filters 200 ms after the last one.
   const { debouncedValue: debouncedQuery } = useDebounce(query, 200);
   const [createOpen, setCreateOpen] = useState(false);
-  // The empty state's "App event" button opens the form past the type step.
-  const [createKind, setCreateKind] = useState<TriggerKind | null>(null);
+  // The "Apps with events" strip opens the form on a connector event.
+  const [createKind, setCreateKind] = useState<'event' | null>(null);
   // The app picked in the "Apps with events" strip. The composer lists its events and sends no request.
   const [createApp, setCreateApp] = useState<{ app: string; source?: string; provider?: string } | null>(null);
-  const openCreate = (kind: TriggerKind | null = null, app: { app: string; source?: string; provider?: string } | null = null) => {
+  const openCreate = (kind: 'event' | null = null, app: { app: string; source?: string; provider?: string } | null = null) => {
     setCreateKind(kind);
     setCreateApp(app);
     setCreateOpen(true);
@@ -330,17 +385,21 @@ export function ScheduleView({ projectId }: { projectId: string }) {
   const configure = useConfigureThread(projectId);
   const searchParams = useUiSearchParams();
   // `?id=<trigger id>[&tab=runs]` is the open trigger: a link, Back and Forward all open it.
-  const sheet = readTriggerSheet(searchParams);
+  // On an agent's page `?tab=` is the agent's tab: the sheet keeps its own tab in `?sheet=`.
+  const sheetTabParam: TriggerSheetTabParam = agentName ? 'sheet' : 'tab';
+  const sheet = readTriggerSheet(searchParams, sheetTabParam);
+  // `?view=events` was the Events tab of this page; the Events page took it over. An old link lands there.
+  const legacyEvents = agentName ? null : legacyEventsRedirect(projectId, searchParams?.toString() ?? '');
+  useEffect(() => {
+    if (legacyEvents) router.replace(legacyEvents);
+  }, [legacyEvents, router]);
+  const eventsHref = agentName ? null : workspaceEventHref(projectId);
+  const tEvents = useTranslations('workspaceEvents');
   // App events are a beta feature behind the project flag `event_triggers`. Fail
   // closed: until the flag resolves on, nothing that lists, browses or requests events renders.
-  const featureFlags = useProjectFeatureFlags(projectId);
+  const featureFlags = useFeatureFlags(projectId);
   const eventsOn = featureFlags.flags.event_triggers === true;
-  // The App events tab shows once a project has one: most never will.
-  const hasAppTriggers = (triggersQuery.data?.triggers ?? []).some((t) => t.type === 'app');
-  const filters = useMemo(
-    () => TRIGGER_FILTERS.filter((f) => (f !== 'event' || eventsOn) && (f !== 'app' || hasAppTriggers)),
-    [eventsOn, hasAppTriggers],
-  );
+  const filters = useMemo(() => TRIGGER_FILTERS.filter((f) => f !== 'event' || eventsOn), [eventsOn]);
   // `?type=cron|event|webhook` is the kind filter; anything else, and `event` while events are off, is all.
   const filter = parseTriggerFilter(searchParams?.get('type'), filters);
   const setFilter = (next: TriggerFilter) => {
@@ -358,6 +417,7 @@ export function ScheduleView({ projectId }: { projectId: string }) {
       searchParams?.toString() ?? '',
       next,
       selected !== null,
+      sheetTabParam,
     );
     if (mode === 'push') router.push(href, { scroll: false });
     else router.replace(href, { scroll: false });
@@ -414,17 +474,15 @@ export function ScheduleView({ projectId }: { projectId: string }) {
   // every new project: hiding it keeps the empty state reachable on a fresh
   // project without making the customer delete a trigger they never created.
   // It still schedules and fires — this is display only.
-  const triggers = useMemo(
-    () =>
-      (triggersQuery.data?.triggers ?? []).filter(
-        (t) => isTriggerKind(t.type) && isCustomerTrigger(t),
-      ),
-    [triggersQuery.data],
-  );
+  const triggers = useMemo(() => {
+    const shown = (triggersQuery.data?.triggers ?? []).filter(
+      (t) => isTriggerKind(t.type) && isCustomerTrigger(t),
+    );
+    return agentName ? triggersForAgent(shown, agentName, defaultAgent) : shown;
+  }, [triggersQuery.data, agentName, defaultAgent]);
   // The search only renders over a non-empty list; focus it once it does.
   const searchRef = useRef<HTMLInputElement>(null);
   useSlashFocus(searchRef, showContent && triggers.length > 0);
-  const eventNames = useEventTitles(projectId, triggers, eventsOn, eventApps.data?.apps);
   const ofKind = useMemo(() => filterTriggers(triggers, filter), [triggers, filter]);
   const filtered = useMemo(
     () => ofKind.filter((t) => matchesQuery(t, debouncedQuery, tI18nComplete)),
@@ -438,7 +496,7 @@ export function ScheduleView({ projectId }: { projectId: string }) {
             triggers: g.triggers,
             heading: (
               <span className="flex items-center gap-2">
-                <AppLogo src={g.logo} />
+                <PlugIcon className="text-muted-foreground size-4 shrink-0" />
                 <span className="text-foreground text-sm font-medium">{g.name}</span>
                 <span className="text-muted-foreground text-xs tabular-nums">
                   {g.triggers.length}
@@ -557,6 +615,35 @@ export function ScheduleView({ projectId }: { projectId: string }) {
     if (verb === 'delete') setSelectedSlugs(new Set());
     void invalidate();
   };
+  // The kind filter: `All · Schedules · App events · Webhooks`, kept in `?type=`.
+  const triggerKindTabs = showFilter ? (
+              <Tabs
+                value={filter}
+                onValueChange={(next) => setFilter(parseTriggerFilter(next, filters))}
+                className="max-w-full overflow-x-auto"
+              >
+                {/* On one agent's page the kind filter is the only tab bar: the sheet's
+                    underline style. On the Triggers page it sits under the Triggers ·
+                    Events tabs, so it is the quieter filled filter. */}
+                <TabsList
+                  type={agentName ? 'underline' : 'secondary'}
+                  underlineSize="md"
+                  size="sm"
+                  aria-label={tI18nComplete.raw('text51035b5b67dc')}
+                  className={agentName ? 'justify-start gap-5' : 'justify-start'}
+                >
+                  {filters.map((value) => (
+                    <TabsTrigger
+                      key={value}
+                      value={value}
+                      className={agentName ? 'flex-none px-0 text-xs font-medium' : 'text-xs'}
+                    >
+                      {tI18nComplete.raw(FILTER_LABEL_KEY[value])}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+  ) : undefined;
   const parseErrors = triggersQuery.data?.errors ?? [];
   const paused = triggersQuery.data?.triggers_paused ?? false;
   const accountPaused = triggersQuery.data?.account_automations_paused ?? false;
@@ -582,7 +669,7 @@ export function ScheduleView({ projectId }: { projectId: string }) {
          Schedules/Webhooks were overlay panes; a capability page has no rail
          entry, and a rail lookup that misses renders no heading at all. */
           title={copy.title}
-          description={copy.description}
+          description={agentName ? tAgentScope('triggersDescription') : copy.description}
           // Beside an open trigger the list is a 40% column: stack the header so
           // search, Pause all and New trigger share one full-width row.
           stacked={!!selected}
@@ -598,40 +685,12 @@ export function ScheduleView({ projectId }: { projectId: string }) {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   variant="popover"
-                  size="sm"
                 />
                 <InputGroupSearchClear onClick={() => setQuery('')} />
               </InputGroupSearch>
             ) : undefined
           }
-          filters={
-            showFilter ? (
-              <Tabs
-                value={filter}
-                onValueChange={(next) => setFilter(parseTriggerFilter(next, filters))}
-                className="max-w-full overflow-x-auto"
-              >
-                {/* The sheet's tab style (underline), so both tab bars match. */}
-                <TabsList
-                  type="underline"
-                  underlineSize="md"
-                  size="sm"
-                  aria-label={tI18nComplete.raw('text51035b5b67dc')}
-                  className="h-8 justify-start gap-5"
-                >
-                  {filters.map((value) => (
-                    <TabsTrigger
-                      key={value}
-                      value={value}
-                      className="flex-none px-0 text-xs font-medium"
-                    >
-                      {tI18nComplete.raw(FILTER_LABEL_KEY[value])}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-              </Tabs>
-            ) : undefined
-          }
+          filters={triggerKindTabs}
           action={
             /* One right-hand cluster, secondary control first: the project-wide
            pause (its own manager-only probe, NOT this view's `canWrite`), then
@@ -639,24 +698,36 @@ export function ScheduleView({ projectId }: { projectId: string }) {
            Both are hidden until the list has loaded — neither means anything
            on an error or a 403. */
             showContent ? (
-              // Search, then one group: ⋯ and New trigger, both `secondary` at `h-9`, the search input's height.
-              <ButtonGroup>
-                {triggers.length > 0 || paused ? (
+              // Search, then Events (what happened and what reacted), then ⋯ and New trigger:
+              // separate buttons 8px apart, as on every other admin page header.
+              <>
+                {/* Beside an open trigger the header is one narrow row: the search keeps the room. */}
+                {eventsHref && !selected ? (
+                  // Default size (h-9): the same height as the search, ⋯ and New trigger.
+                  <Button asChild variant="secondary">
+                    <UiLink href={eventsHref}>{tEvents('tabEvents')}</UiLink>
+                  </Button>
+                ) : null}
+                {triggers.length > 0 || (paused && !agentName) ? (
                   <TriggerActivationMenu
                     projectId={projectId}
                     onSelectMode={triggers.length > 0 ? enterSelectMode : undefined}
+                    projectSwitch={!agentName}
                   />
                 ) : null}
                 {canWrite ? (
-                  <NewEntityMenu
-                    label={copy.createLabel}
-                    pending={configure.pending}
-                    onChat={() => configure.start(newConfigPrompt('trigger'))}
-                    manual={{ onSelect: () => openCreate() }}
-                    caret={false}
-                  />
+                  <>
+                    <NewEntityMenu
+                      label={copy.createLabel}
+                      pending={configure.pending}
+                      onChat={() => configure.compose(triggerChatPrompt(agentName))}
+                      manual={{ onSelect: () => openCreate() }}
+                      caret={false}
+                    />
+                    {configure.composer}
+                  </>
                 ) : null}
-              </ButtonGroup>
+              </>
             ) : undefined
           }
         >
@@ -665,23 +736,26 @@ export function ScheduleView({ projectId }: { projectId: string }) {
             because a project that runs nothing on its own is something a
             reader has to know before they read the list. The control itself
             is the header's Pause all / Resume all button. */}
-            {/* The account's Pause all automations (KRTX-1721): it stops this
+            {/* The account's Pause all triggers (KRTX-1721): it stops this
                 project too, and it is changed in account settings. */}
             {accountPaused && showContent && (
               <Alert variant="warning">
-                <AlertTitle>{tAutomations('bannerTitle')}</AlertTitle>
-                <AlertDescription>{tAutomations('bannerDescription')}</AlertDescription>
+                <AlertTitle>{tPauseAll('bannerTitle')}</AlertTitle>
+                <AlertDescription>{tPauseAll('bannerDescription')}</AlertDescription>
               </Alert>
             )}
             {paused && showContent && (
               <Alert variant="warning">
                 <AlertTitle>{tI18nComplete.raw('textb18b93a52cd2')}</AlertTitle>
-                <AlertDescription>{tI18nComplete.raw('textc9e9d972eda2')}</AlertDescription>
-                {controls.canUpdate ? (
+                <AlertDescription>
+                  {agentName ? tAgentScope('projectPaused') : tI18nComplete.raw('textc9e9d972eda2')}
+                </AlertDescription>
+                {/* Resume all is the project's switch: on one agent's page the
+                    alert says so and leaves the switch to the Triggers page. */}
+                {controls.canUpdate && !agentName ? (
                   <AlertActions>
                     <Button
                       variant="outline"
-                      size="sm"
                       disabled={resumeAll.isPending}
                       onClick={() => resumeAll.mutate(false)}
                     >
@@ -697,7 +771,7 @@ export function ScheduleView({ projectId }: { projectId: string }) {
               <div className="space-y-1">
                 {Array.from({ length: 5 }).map((_, i) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: fixed-length placeholder
-                  <Skeleton key={i} className="h-10 rounded-md" />
+                  <Skeleton key={i} className="h-10 rounded-lg" />
                 ))}
               </div>
             ) : isForbidden ? (
@@ -716,13 +790,17 @@ export function ScheduleView({ projectId }: { projectId: string }) {
                   (triggersQuery.error as Error)?.message ?? tI18nComplete.raw('text0c953ab32c60')
                 }
                 action={
-                  <Button variant="outline" size="sm" onClick={() => triggersQuery.refetch()}>
+                  <Button variant="outline" onClick={() => triggersQuery.refetch()}>
                     {tI18nComplete.raw('textd8b8392e2c54')}
                   </Button>
                 }
               />
             ) : filter !== 'all' && ofKind.length === 0 ? (
               <EmptyState size="sm" title={kindCopy[filter as TriggerKind].emptyTitle} />
+            ) : triggers.length === 0 && hasRuntime ? null : triggers.length === 0 && agentName ? (
+              // One muted line (brand: no icon tile). New trigger is already
+              // in the header, preselected to this agent.
+              <EmptyState size="sm" title={tAgentScope('triggersEmpty')} />
             ) : triggers.length === 0 ? (
               <EmptyState
                 icon={LightningIcon}
@@ -733,7 +811,6 @@ export function ScheduleView({ projectId }: { projectId: string }) {
                   canWrite ? (
                     <Button
                       variant="outline"
-                      size="sm"
                       className="gap-1.5"
                       onClick={() => openCreate()}
                     >
@@ -752,7 +829,6 @@ export function ScheduleView({ projectId }: { projectId: string }) {
               <TriggerList
                 triggers={filtered}
                 groups={appGroups}
-                eventNames={eventNames}
                 projectPaused={paused}
                 selectedSlug={selected?.slug ?? null}
                 runningSlug={run.isPending ? (run.variables?.slug ?? null) : liveSlug}
@@ -775,6 +851,8 @@ export function ScheduleView({ projectId }: { projectId: string }) {
               />
             )}
 
+
+            {showContent && filter === 'all' ? <RuntimeTriggers projectId={projectId} agentName={agentName} /> : null}
 
             {showContent && eventsOn && filter === 'event' ? (
               <EventAppsStrip
@@ -806,6 +884,7 @@ export function ScheduleView({ projectId }: { projectId: string }) {
             onOpenChange={setCreateOpen}
             initialKind={createKind}
             initialApp={createApp}
+            initialAgent={agentName}
             onCreated={(slug) => {
               setCreateOpen(false);
               invalidate();
@@ -827,7 +906,7 @@ export function ScheduleView({ projectId }: { projectId: string }) {
               deleteTarget ? (
                 <>
                   <span className="text-foreground font-medium">{triggerName(deleteTarget)}</span> (
-                  {describeWhen(deleteTarget).toLowerCase()}
+                  {describeWhen(deleteTarget)}
                   {tI18nComplete.raw('text33575b279b5e')}
                 </>
               ) : null
@@ -855,27 +934,25 @@ export function ScheduleView({ projectId }: { projectId: string }) {
         {selectMode ? (
           // Pinned to the bottom of the list column, not to the end of the list:
           // `sticky` stops where a short list ends.
-          <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center px-4">
-            <div className="pointer-events-auto w-full max-w-xl">
-              <TriggerSelectionBar
-                selectedCount={actionable.size}
-                shownCount={filtered.length}
-                allSelected={
-                  filtered.length > 0 && filtered.every((t) => selectedSlugs.has(t.slug))
-                }
-                canPause={bulkTargets(triggers, actionable, false).length > 0}
-                canResume={bulkTargets(triggers, actionable, true).length > 0}
-                canDelete={controls.canDelete}
-                progress={bulkProgress}
-                onSelectAll={() => setSelectedSlugs(selectAllShown(filtered))}
-                onClear={() => setSelectedSlugs(new Set())}
-                onPause={() => void runBulk('pause')}
-                onResume={() => void runBulk('resume')}
-                onDelete={() => setBulkDeleteOpen(true)}
-                onExit={exitSelectMode}
-              />
-            </div>
-          </div>
+          <ActionBarDock className="z-10">
+            <TriggerSelectionBar
+              selectedCount={actionable.size}
+              shownCount={filtered.length}
+              allSelected={
+                filtered.length > 0 && filtered.every((t) => selectedSlugs.has(t.slug))
+              }
+              canPause={bulkTargets(triggers, actionable, false).length > 0}
+              canResume={bulkTargets(triggers, actionable, true).length > 0}
+              canDelete={controls.canDelete}
+              progress={bulkProgress}
+              onSelectAll={() => setSelectedSlugs(selectAllShown(filtered))}
+              onClear={() => setSelectedSlugs(new Set())}
+              onPause={() => void runBulk('pause')}
+              onResume={() => void runBulk('resume')}
+              onDelete={() => setBulkDeleteOpen(true)}
+              onExit={exitSelectMode}
+            />
+          </ActionBarDock>
         ) : null}
       </SplitSheetMain>
       <ScheduleDetailSplitContent

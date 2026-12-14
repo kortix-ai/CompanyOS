@@ -183,6 +183,13 @@ mock.module('@kortix/db', () => ({
     channelName: { _name: 'channelName' },
     channelType: { _name: 'channelType' },
   },
+  // Imported by shared/pg-broadcast.ts (#10934); a stub without it breaks a later file in the same process.
+  requiresTls: () => false,
+  // drives/project-folder.ts imports these; never read here.
+  accountTokens: {},
+  projectSessions: {},
+  readStoredAgentGrant: () => null,
+  supabaseTls: () => ({ ca: [], rejectUnauthorized: true }),
 }));
 
 mock.module('../channels/install-store', () => ({

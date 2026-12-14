@@ -2,8 +2,7 @@
  * The Ports panel's state, as a hook. This is the thin React wrapper around
  * `ports-state.ts`'s pure transitions and the CLI's port-forward engine
  * (`@kortix/cli/src/port-forward.ts` — the same library `kortix sessions
- * forward` runs, deep-imported exactly like `features/attach/attach.ts`
- * already imports `attach-opencode.ts`).
+ * forward` runs, deep-imported).
  *
  * Forwards are per session: switching `sessionId` (or unmounting) closes every
  * open forward for the OLD session first — never leaked, never carried into a
@@ -12,13 +11,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import type { Auth } from '@kortix/cli/src/api/auth.ts';
 import type { PortForwardDeps } from '@kortix/cli/src/port-forward.ts';
 import { PortForwardError, startPortForward } from '@kortix/cli/src/port-forward.ts';
 import { SessionRuntimeError } from '@kortix/cli/src/session-runtime.ts';
 
-import type { ResolvedHost } from '../../auth/hosts.ts';
+import { type ResolvedHost, hostOrigin } from '../../auth/hosts.ts';
 import type { ToastKind } from '../../ui/index.ts';
-import { authFromHost } from '../attach/attach.ts';
 import { isForwardablePort } from './port-detect.ts';
 import {
   EMPTY_PORTS,
@@ -35,6 +34,22 @@ import {
 } from './ports-state.ts';
 
 /** `KORTIX_TUI_AUTO_FORWARD=0` disables auto-forwarding a newly-detected port. */
+
+/**
+ * The CLI's `Auth` record for this host. `api_base` is the ORIGIN, the value
+ * `kortix login` writes to `host.url`; the TUI's `backendUrl` carries `/v1`,
+ * so it is stripped here rather than double-mounted.
+ */
+function authFromHost(host: ResolvedHost): Auth {
+  return {
+    api_base: hostOrigin(host.backendUrl),
+    token: host.token,
+    user_id: '',
+    user_email: host.userEmail,
+    account_id: host.accountId,
+    logged_in_at: new Date(0).toISOString(),
+  };
+}
 export function autoForwardEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.KORTIX_TUI_AUTO_FORWARD !== '0';
 }
@@ -54,12 +69,21 @@ export interface UsePortsOptions {
   projectId: string;
   sessionId: string;
   onToast?: (message: string, kind?: ToastKind) => void;
+  /**
+   * The session's computer link is live: it already puts every sandbox port
+   * on this computer's localhost (as PTXP does). A port is then listed, never
+   * auto-forwarded a second time, which would take the next number and leave
+   * two URLs for one server. A forward by hand still works.
+   */
+  linkForwards?: boolean;
   /** Test seam. Production runs the real CLI port-forward engine. */
   deps?: PortForwardDeps;
 }
 
 export interface UsePortsResult {
   rows: PortRow[];
+  /** The computer link forwards this session's ports (`UsePortsOptions.linkForwards`). */
+  linkForwards: boolean;
   /** Register ports found in new output. Auto-forwards unknown ones unless disabled. */
   notice(ports: number[], source: PortSource): void;
   /** Start or stop forwarding one port. */
@@ -73,6 +97,7 @@ export function usePorts({
   projectId,
   sessionId,
   onToast,
+  linkForwards = false,
   deps,
 }: UsePortsOptions): UsePortsResult {
   const [rows, setRows] = useState<PortsById>(EMPTY_PORTS);
@@ -133,11 +158,11 @@ export function usePorts({
       const fresh = newlyDetected(rowsRef.current, ports.filter(isForwardablePort));
       if (fresh.length === 0) return;
       setRows((current) => fresh.reduce((next, port) => withDetected(next, port, source), current));
-      if (autoForwardEnabled()) {
+      if (autoForwardEnabled() && !linkForwards) {
         for (const port of fresh) void forward(port, source);
       }
     },
-    [forward],
+    [forward, linkForwards],
   );
 
   const toggle = useCallback(
@@ -170,7 +195,7 @@ export function usePorts({
   // fire that effect every render — an infinite `setState` loop, since every
   // effect run hoists a "new" reference up.
   return useMemo(
-    () => ({ rows: list, notice, toggle, addManual }),
-    [list, notice, toggle, addManual],
+    () => ({ rows: list, linkForwards, notice, toggle, addManual }),
+    [list, linkForwards, notice, toggle, addManual],
   );
 }

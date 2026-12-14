@@ -17,10 +17,11 @@
  * The boot decides what a truncated text means for the session (P6.4).
  */
 import { createHash } from 'node:crypto'
-import type { CompactionBlock, SessionLog, SessionLogMessage, SessionLogRestore, SessionLogThread } from '@kortix/api-contract/session-log'
+import type { SessionLog, SessionLogRestore } from '@kortix/api-contract/session-log'
 import type { SandboxRelayContext } from '@/lib/kortix-api/relay-context'
 import { mapLimit } from '@/lib/map-limit'
 import { logger } from '@/lib/log/logger'
+import { kortixApiFetch } from '@/lib/kortix-api/workspace-routes'
 
 export type TruncatedText = { message_id: string; block_id: string; ref: string; reason: 'not_listed' | 'unreadable' | 'sha256_mismatch' }
 export type RestoredSessionLog = { generation: number; log: SessionLog; revs: Record<string, number>; seq_max: Record<string, number>; truncated: TruncatedText[] }
@@ -69,11 +70,11 @@ export function apiBytesReader(ctx: SandboxRelayContext, { attemptMs = 15_000, r
   const own = `kortix-attachment://${ctx.projectId}/${ctx.sessionId}/`
   return async (ref, budget) => {
     if (!ref.startsWith(own) || ref.slice(own.length).includes('/')) return null
-    const url = `${ctx.apiRoot}/projects/${ctx.projectId}/sessions/${ctx.sessionId}/attachments/${ref.slice(own.length)}`
+    const url = `${ctx.apiRoot}/workspaces/${ctx.projectId}/sessions/${ctx.sessionId}/attachments/${ref.slice(own.length)}`
     for (let n = 1; ; n++) {
       try {
         const attempt = AbortSignal.timeout(attemptMs)
-        const response = await fetch(url, { headers: { Authorization: `Bearer ${ctx.token}` }, signal: budget ? AbortSignal.any([attempt, budget]) : attempt })
+        const response = await kortixApiFetch(url, { headers: { Authorization: `Bearer ${ctx.token}` }, signal: budget ? AbortSignal.any([attempt, budget]) : attempt })
         if (response.ok) return Buffer.from(await response.arrayBuffer())
         // A 4xx other than 408/429 does not change on a retry.
         if (response.status < 500 && response.status !== 408 && response.status !== 429) return null
@@ -117,21 +118,4 @@ export async function attachmentBytes(log: SessionLog, read: BytesReader | undef
     return bytes && (!want || createHash('sha256').update(bytes).digest('hex') === want) ? bytes : null
   })
   return new Map(entries.map(([ref], i) => [ref, got[i]!]))
-}
-
-/**
- * The messages of a thread that modelView shows next: in context, and not summarized away by
- * its last compaction. A restore counts a loss in `dropped` only inside one of these.
- */
-export function visibleMessageIds(thread: SessionLogThread): Set<string> {
-  const msgs = [...thread.messages].sort((a, b) => a.seq - b.seq)
-  const c = msgs.findLastIndex((m) => m.kind === 'compaction' && m.in_context)
-  const block = msgs[c]?.blocks.find((b): b is CompactionBlock => b.type === 'compaction')
-  const turn = (m: SessionLogMessage) => m.in_context && m.kind === 'turn'
-  if (!block) return new Set(msgs.filter(turn).map((m) => m.message_id))
-  const k = block.first_kept_message_id ? msgs.findIndex((m) => m.message_id === block.first_kept_message_id) : -1
-  const kept = block.layout
-    ? block.layout.flatMap((e) => ('message_id' in e ? [e.message_id] : []))
-    : k < 0 ? [] : msgs.slice(k, c).filter(turn).map((m) => m.message_id)
-  return new Set([...kept, ...msgs.slice(c + 1).filter(turn).map((m) => m.message_id)])
 }

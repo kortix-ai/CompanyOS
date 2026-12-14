@@ -12,7 +12,7 @@ import {
 } from '../command-helpers.ts';
 import { C, status } from '../style.ts';
 import { checkEventConfig, eventNextStep, surfaceEventTriggerError } from './triggers-events.ts';
-import { appFlagProblem, scheduleFlagProblem, parseEventFlags, parseFilterFlags, parseRunCapFlags, MONITOR_REMOVED, strayEventFlag } from './triggers-manifest.ts';
+import { appFlagProblem, foldAppTypeFlags, scheduleFlagProblem, parseEventFlags, parseFilterFlags, parseRunCapFlags, MONITOR_REMOVED, strayEventFlag } from './triggers-manifest.ts';
 
 // ── The LIVE path (--apply, and every `set`) ───────────────────────────────
 //
@@ -44,7 +44,7 @@ function buildSessionAccess(
   if (!mode && !named) return undefined;
   const resolved = mode ?? 'members';
   if (resolved !== 'private' && resolved !== 'project' && resolved !== 'members') {
-    return { error: '--session-access must be private, project, or members.' };
+    return { error: '--session-access must be private, workspace, or members.' };
   }
   if (resolved !== 'members' && named) {
     return {
@@ -72,13 +72,16 @@ export async function triggersAddLive(
   json = false,
 ): Promise<number> {
   if (!slug) return missing('a trigger slug');
+  const folded = foldAppTypeFlags(tf);
+  if (folded) process.stderr.write(`${C.dim}${folded}${C.reset}\n`);
   const type = (tf.type ?? 'cron').toLowerCase();
   if (type === 'monitor') return fail(MONITOR_REMOVED);
-  if (type !== 'cron' && type !== 'webhook' && type !== 'event' && type !== 'app') {
-    return fail('--type must be cron, webhook, event, or app.');
+  if (type !== 'cron' && type !== 'webhook' && type !== 'event' && type !== 'app' && type !== 'log') {
+    return fail('--type must be cron, webhook, event, or log.');
   }
+  if (type === 'log' && !tf.event) return fail('log triggers need --event <type>[,<type>…], e.g. --event "sales.*".');
   if (!tf.prompt && !tf.targetApp) return fail('--prompt is required (or --target-app).');
-  if (type !== 'event') {
+  if (type !== 'event' && type !== 'log') {
     const stray = strayEventFlag(tf, type);
     if (stray) return fail(stray);
   }
@@ -127,6 +130,13 @@ export async function triggersAddLive(
   } else if (type === 'app') {
     body.app = tf.app;
     if (tf.event && tf.event !== '*') body.filter = { ...(filter ?? {}), 'event.name': tf.event };
+  } else if (type === 'log') {
+    // Any event of the workspace log: type globs, narrowed by source and subject.
+    delete body.event;
+    delete body.event_source;
+    body.events = tf.event!.split(',').map((value) => value.trim()).filter(Boolean);
+    if (tf.source) body.event_source = tf.source.trim();
+    if (tf.subject) body.event_subject = tf.subject.trim();
   } else if (type === 'event') {
     const parsed = parseEventFlags(tf);
     if ('error' in parsed) return fail(parsed.error);
@@ -149,7 +159,7 @@ export async function triggersAddLive(
   let resp: ProjectTriggersResponse;
   try {
     resp = await ctx.client.post<ProjectTriggersResponse>(
-      `/projects/${ctx.projectId}/triggers`,
+      `/workspaces/${ctx.projectId}/triggers`,
       body,
     );
   } catch (err) {
@@ -162,11 +172,12 @@ export async function triggersAddLive(
   const created = resp.triggers?.find((t) => t.slug === slug);
   // An event trigger is only live once its subscription is; until then it is just added.
   const where =
-    created?.type === 'event' && created.event?.status !== 'active' ? 'added to' : 'live on';
+    (created?.type === 'event' && created.event?.status !== 'active') || created?.auto_paused_at ? 'added to' : 'live on';
   process.stdout.write(
-    `${status.ok(`${C.bold}${slug}${C.reset} (${type}) ${where} the project`)} ${C.dim}(committed to kortix.yaml on main + reconciled)${C.reset}\n`,
+    `${status.ok(`${C.bold}${slug}${C.reset} (${type}) ${where} the workspace`)} ${C.dim}(committed to kortix.yaml on main + reconciled)${C.reset}\n`,
   );
   reportWebhookUrl(resp, slug);
+  reportSetupPause(resp, slug);
   if (created?.type === 'event') {
     for (const line of eventNextStep(created, eventName).lines) {
       process.stdout.write(`  ${C.dim}${line}${C.reset}\n`);
@@ -279,7 +290,7 @@ export async function triggersSetLive(
   let resp: ProjectTriggersResponse;
   try {
     resp = await ctx.client.patch<ProjectTriggersResponse>(
-      `/projects/${ctx.projectId}/triggers/${encodeURIComponent(slug)}`,
+      `/workspaces/${ctx.projectId}/triggers/${encodeURIComponent(slug)}`,
       body,
     );
   } catch (err) {
@@ -309,7 +320,7 @@ async function currentEvent(
 ): Promise<{ event: ProjectTriggerEvent } | { problem: string }> {
   try {
     const resp = await ctx.client.get<ProjectTriggersResponse>(
-      `/projects/${ctx.projectId}/triggers`,
+      `/workspaces/${ctx.projectId}/triggers`,
     );
     const t = resp.triggers.find((x) => x.slug === slug);
     if (!t) return { problem: `No trigger "${slug}".` };
@@ -335,7 +346,7 @@ export async function triggersRmLive(
   let resp: ProjectTriggersResponse;
   try {
     resp = await ctx.client.delete<ProjectTriggersResponse>(
-      `/projects/${ctx.projectId}/triggers/${encodeURIComponent(slug)}`,
+      `/workspaces/${ctx.projectId}/triggers/${encodeURIComponent(slug)}`,
     );
   } catch (err) {
     return surfaceApiError(err);
@@ -362,7 +373,7 @@ export async function triggersToggleLive(
   let resp: ProjectTriggersResponse;
   try {
     resp = await ctx.client.patch<ProjectTriggersResponse>(
-      `/projects/${ctx.projectId}/triggers/${encodeURIComponent(slug)}`,
+      `/workspaces/${ctx.projectId}/triggers/${encodeURIComponent(slug)}`,
       { enabled },
     );
   } catch (err) {
@@ -375,7 +386,21 @@ export async function triggersToggleLive(
   process.stdout.write(
     `${status.ok(`${enabled ? 'Enabled' : 'Disabled'} ${C.bold}${slug}${C.reset}`)} ${C.dim}(kortix.yaml on main)${C.reset}\n`,
   );
+  if (enabled) reportSetupPause(resp, slug);
   return 0;
+}
+
+/**
+ * The save stood, but the account cannot run the trigger (no model it may
+ * use, no credits): the API paused it. Say why and that it resumes by itself.
+ */
+function reportSetupPause(resp: ProjectTriggersResponse, slug: string): void {
+  const t = resp.triggers?.find((row) => row.slug === slug);
+  if (!t?.auto_paused_at || !t.auto_paused_code) return;
+  process.stdout.write(`${status.warn(`paused: ${t.auto_paused_reason ?? t.auto_paused_code}`)}\n`);
+  process.stdout.write(
+    `  ${C.dim}${t.auto_paused_code === 'billing' ? 'It resumes by itself a few minutes after the wallet is topped up.' : 'It resumes by itself a few minutes after the workspace has a model an automation may use (a key or account shared with everyone).'}${C.reset}\n`,
+  );
 }
 
 /** A webhook trigger is useless until its caller has the URL — print it. */

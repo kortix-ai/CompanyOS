@@ -1,6 +1,6 @@
 // Tunnel relay persistence: the relay events that write a machine's state to
 // `tunnel_connections`. startTunnelService registers the handlers once per
-// process (workers/tunnel-worker.ts).
+// process (replica/tunnel.ts).
 
 import { isTunnelCapability } from 'agent-tunnel';
 import { and, eq, sql } from 'drizzle-orm';
@@ -11,6 +11,7 @@ import { clearTunnelRelayOwnerIfCurrent, markTunnelRelayOwner } from './core/clu
 import { tunnelRelay } from './core/relay';
 import { parseAccessState } from './access-control';
 import { retireSupersededRegistrations } from './registrations';
+import { noteSetupTokenUse } from './machine-credential';
 
 export function effectiveRegisteredCapabilities(
   reported: unknown,
@@ -149,6 +150,8 @@ export function registerTunnelRelayPersistence(): void {
         tunnelRelay.disconnectAgent(tunnelId, 4003, 'device credential revoked');
         return;
       }
+      // A computer that stays online keeps its setup token alive.
+      void noteSetupTokenUse(tunnelId);
 
       const capabilities = effectiveRegisteredCapabilities(
         params?.capabilities ?? [],

@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { grantFromLoadedAgents, loadProjectAgents } from '../agents';
+import { withGrantProvenance } from '../lib/secret-grant';
 import { ManifestImportError, parseManifestText } from '@kortix/manifest-schema';
 import {
   commitManifest,
@@ -13,6 +15,7 @@ import {
 import { extractTriggers, loadProjectTriggers, readManifest } from '../triggers';
 import { loadProjectConfig } from './config';
 import type { GitBackedProject } from './types';
+import { config } from '../../config';
 
 const exec = promisify(execFile);
 
@@ -53,7 +56,6 @@ async function push(files: Record<string, string>, message: string): Promise<voi
 }
 
 const ROOT = `# Acme — root manifest
-kortix_version: 2
 default_agent: kortix
 imports:
   - .kortix/triggers/
@@ -61,6 +63,7 @@ imports:
 agents:
   kortix:
     connectors: all
+    tools: all
 triggers:
   - slug: root-trigger
     type: cron
@@ -115,6 +118,64 @@ afterEach(async () => {
 });
 
 describe('kortix.yaml imports over a real git repository', () => {
+  test('an imported grant edit changes provenance without changing the root blob', async () => {
+    const readGrant = async () => {
+      const loaded = await loadProjectAgents(project, { forceRefresh: true, rethrowReadErrors: true });
+      return withGrantProvenance(grantFromLoadedAgents('galileo', loaded), loaded);
+    };
+    const originalRoot = await remoteFile('kortix.yaml');
+    const narrow = await readGrant();
+    expect(narrow?.connectors).toEqual([]);
+    await push({ '.kortix/agents.yaml': 'agents:\n  galileo:\n    connectors: all\n' }, 'change imported grant');
+    const broad = await readGrant();
+    expect(broad?.connectors).toBe('all');
+    expect(await remoteFile('kortix.yaml')).toBe(originalRoot);
+    expect(broad?.manifestRevision).not.toBe(narrow?.manifestRevision);
+    expect((await readGrant())?.manifestRevision).toBe(broad?.manifestRevision);
+    await push({ 'notes.txt': 'unrelated commit\n' }, 'unrelated change');
+    const unrelated = await readGrant();
+    expect(unrelated?.manifestCommit).not.toBe(broad?.manifestCommit);
+    expect(unrelated?.manifestRevision).toBe(broad?.manifestRevision);
+    await push({ '.kortix/agents.yaml': 'agents:\n  galileo:\n    connectors: none\n' }, 'narrow imported grant');
+    const narrowed = await readGrant();
+    expect(narrowed?.connectors).toEqual([]);
+    expect(narrowed?.manifestRevision).toBe(narrow?.manifestRevision);
+  });
+
+  test('a warm read at the same commit runs no git process and keeps the roster; a new commit is read again', async () => {
+    // The session grant reconcile reads this on every connector call and every prompt.
+    const read = (force: true | 'tip-proof' = 'tip-proof') =>
+      loadProjectAgents(project, { forceRefresh: force, rethrowReadErrors: true, memoByCommit: true });
+    const first = await read();
+    const trace = join(testRoot, 'git-trace.log');
+    const traced = config.KORTIX_GIT_TRACE;
+    config.KORTIX_GIT_TRACE = trace;
+    let second: Awaited<ReturnType<typeof read>>;
+    try {
+      second = await read();
+    } finally {
+      config.KORTIX_GIT_TRACE = traced;
+    }
+    // Before: a `git cat-file` per imported path on every read, warm or not.
+    const spawned = (await readFile(trace, 'utf8').catch(() => '')).split('\n').filter(Boolean);
+    expect(spawned).toEqual([]);
+    expect(second).toBe(first);
+    expect(grantFromLoadedAgents('galileo', second)?.connectors).toEqual([]);
+
+    await push({ '.kortix/agents.yaml': 'agents:\n  galileo:\n    connectors: all\n' }, 'change imported grant');
+    const moved = await read(true);
+    expect(moved).not.toBe(first);
+    expect(grantFromLoadedAgents('galileo', moved)?.connectors).toBe('all');
+    expect(moved.manifest?.commit).not.toBe(first.manifest?.commit);
+  });
+
+  test('a single-file manifest keeps its root blob as grant provenance', async () => {
+    await push({ 'kortix.yaml': 'agents:\n  worker:\n    connectors: all\n' }, 'single-file manifest');
+    const loaded = await loadProjectAgents(project, { forceRefresh: true, rethrowReadErrors: true });
+    expect(loaded.manifest?.revision).toBe(await git(['--git-dir', remotePath, 'rev-parse', 'main:kortix.yaml']));
+    expect(grantFromLoadedAgents('worker', loaded)?.connectors).toBe('all');
+  });
+
   test('read: merges every imported file and reports the declaring file per trigger', async () => {
     const manifest = await readManifest(project);
     if (!manifest) throw new Error('Expected the seeded manifest');
@@ -136,7 +197,9 @@ describe('kortix.yaml imports over a real git repository', () => {
   test('read: the project config summary sees imported agents; manifest_raw stays the root text', async () => {
     const config = await loadProjectConfig(project);
     expect(config.manifest_raw).toBe(ROOT);
-    expect(config.manifest_version).toMatchObject({ version: 2 });
+    // Validated as merged: the imported agent and triggers count, and none has an error.
+    expect(config.manifest_health).toMatchObject({ path: 'kortix.yaml', errors: 0 });
+    expect(config.agents.map((agent) => agent.name)).toEqual(['galileo', 'kortix']);
   });
 
   test('write: editing an imported trigger commits ONLY the file that declares it', async () => {
@@ -155,7 +218,6 @@ describe('kortix.yaml imports over a real git repository', () => {
     expect(await remoteFile('kortix.yaml')).toBe(ROOT);
     const weekly = parseManifestText(
       (await remoteFile('.kortix/triggers/reports/weekly.yaml')) ?? '',
-      'yaml',
     );
     expect((weekly.triggers as Array<Record<string, unknown>>)[0]?.enabled).toBe(false);
 
@@ -186,7 +248,7 @@ describe('kortix.yaml imports over a real git repository', () => {
       '.kortix/triggers/dockets.yaml',
       'kortix.yaml',
     ]);
-    const root = parseManifestText((await remoteFile('kortix.yaml')) ?? '', 'yaml');
+    const root = parseManifestText((await remoteFile('kortix.yaml')) ?? '');
     expect((root.triggers as Array<{ slug: string }>).map((t) => t.slug)).toEqual([
       'root-trigger',
       'brand-new',
@@ -194,7 +256,7 @@ describe('kortix.yaml imports over a real git repository', () => {
     expect(root.imports).toEqual(['.kortix/triggers/', '.kortix/agents.yaml']);
     // The emptied imported file keeps its key rather than collapsing to `{}`.
     expect(await remoteFile('.kortix/triggers/dockets.yaml')).toBe('triggers: []\n');
-    expect(root.agents).toEqual({ kortix: { connectors: 'all' } });
+    expect(root.agents).toEqual({ kortix: { connectors: 'all', tools: 'all' } });
 
     const reread = await loadProjectTriggers(project, { forceRefresh: true });
     expect(reread.errors).toEqual([]);

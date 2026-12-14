@@ -2,26 +2,27 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { startSessionLogSync } from '../core/session-log/sync-controller';
+import { getSessionCacheOwnership, resolveSessionCacheOwnerScope, sessionCacheOwnerScopesConflict } from '../browser/session-sync/session-cache-ownership';
 import { onTabVisible } from '../browser/session-sync/visibility';
 import { useSyncStore } from '../browser/stores/sync-store';
 import { openSessionStream, type SessionControlStreamOptions } from '../core/session/control-stream';
-import { savedSessionLogCopies } from '../core/session-log/saved-log';
 import { sessionLogOfV1Rows, sessionLogThreadWithV1Rows } from '../core/session-log/v1-view';
+import { sessionLogThreadWithPrompts } from '../core/session-log/prompts-view';
+import type { SessionPrompt, SessionSentPrompt } from '../core/rest/projects-client/sessions';
 import {
   fetchSessionLogPage,
-  readFirstSessionLogAnswer,
   loadSessionLogPage,
   SESSION_LOG_FIRST_PAGE_LIMIT,
   SESSION_LOG_OLDER_PAGE_LIMIT,
   type LoadSessionLogPage,
+  type ScheduleSessionLogRead,
   type SessionLogDialect,
   type SessionLogSyncState,
-  type SessionLogPage,
 } from '../core/session-log/source';
 import { currentSavedCopyStore } from '../core/session-sync/saved-copy-store';
-import { selectSessionLog, selectSessionLogThread } from '../core/session-log/store';
+import { isStaleSessionLogPage, selectSessionLog, selectSessionLogThread } from '../core/session-log/store';
 import type { SessionLog, SessionLogThread } from '../core/session-log/types';
-import { selectSessionRows } from './session-transcript-subscription';
 import { usePacedStoreValue, useSessionMessages, type SessionMessagesOptions, type SessionMessagesSource } from './use-session-messages';
 
 /** The unpaced selector's answer while `throttleMs` paces the thread. */
@@ -42,7 +43,10 @@ const withSource = (log: SessionLog, source: 'v1' | 'v2') => {
  */
 function useV1SessionLog(session: SessionMessagesSource, threadId: string | null | undefined, enabled: boolean, options?: SessionMessagesOptions): SessionLog | null {
   const native = enabled ? threadId || session.runtimeSessionId || session.opencodeSessionId || null : null;
-  const rows = useSessionMessages({ ...session, runtimeSessionId: native, opencodeSessionId: null }, options);
+  const rows = useSessionMessages(
+    enabled ? { ...session, runtimeSessionId: native, opencodeSessionId: null } : { projectId: '', sessionId: '', runtimeSessionId: null, opencodeSessionId: null },
+    { throttleMs: enabled ? options?.throttleMs : 0 },
+  );
   return useMemo(() => (native && rows.length ? sessionLogOfV1Rows(session.sessionId, native, rows) : null), [session.sessionId, native, rows]);
 }
 
@@ -97,7 +101,7 @@ function readThread(projectId: string, sessionId: string, threadId: string): voi
   const key = `${sessionId}\u0000${threadId}`;
   if (!threadLoader || threadReads.has(key) || Date.now() - (threadFailedAt.get(key) ?? -Infinity) < THREAD_RETRY_MS) return;
   threadReads.add(key);
-  void fetchSessionLogPage(threadLoader, projectId, sessionId, { thread: threadId, limit: SESSION_LOG_FIRST_PAGE_LIMIT })
+  void fetchSessionLogPage(threadLoader, projectId, sessionId, { thread: threadId, limit: SESSION_LOG_FIRST_PAGE_LIMIT, live: true })
     .then((page) => {
       if (page?.thread_id !== threadId) return void threadFailedAt.set(key, Date.now());
       threadFailedAt.delete(key);
@@ -117,22 +121,45 @@ function readThread(projectId: string, sessionId: string, threadId: string): voi
  * both paths as {@link useSessionMessages} paces the v1 rows: a transcript reads a streaming turn
  * at most once per window (leading and trailing edge; the last change always lands).
  * On v2 a sub-agent thread the log names but has not read yet loads its newest page
- * (`GET …/log?thread=`), once per session and thread; the root thread is `useSession`'s. A
+ * (`GET …/log?thread=&live=1`: the box's page while the box answers, applied as a stored page, which
+ * settles only up to its own last seq), once per session and thread; the root thread is `useSession`'s. A
  * failed read (the journal has not posted the thread yet) retries when the thread's next
  * message arrives, at most every 5 s.
  */
+export interface SessionLogThreadOptions extends SessionMessagesOptions {
+  /**
+   * The session's inbox (`useSessionPrompts`): its `prompts` and `sent`. The prompts the
+   * thread does not hold join it as provisional user messages under their own `message_id`
+   * (`sessionLogThreadWithPrompts`), and the log's put of that id replaces them. A booting
+   * session with no log yet shows its first prompt. Root thread only.
+   */
+  prompts?: { prompts: readonly SessionPrompt[]; sent: readonly SessionSentPrompt[] };
+}
+
 export function useSessionLogThread(
   session: SessionMessagesSource,
   threadId?: string | null,
-  options?: SessionMessagesOptions,
+  options?: SessionLogThreadOptions,
 ): SessionLogThread | null {
   const throttleMs = options?.throttleMs && options.throttleMs > 0 ? options.throttleMs : 0;
   const select = (state: ReturnType<typeof useSyncStore.getState>) => {
     const log = state.sessionLogs[session.sessionId];
     if (!log) return undefined;
     const thread = selectSessionLogThread(log, threadId);
+    // Without local rows, selectSessionRows would convert the entire log to v1
+    // just for the merge to discard every converted row as already held.
+    if (!thread || !state.messages[thread.thread_id]?.length) return thread;
+    const id = thread.thread_id;
+    const owner = resolveSessionCacheOwnerScope('none', `${session.projectId}/${session.sessionId}`);
+    if (sessionCacheOwnerScopesConflict(getSessionCacheOwnership(id), owner)) return thread;
     // The v1 rows the log lacks (an optimistic send) show until the log's put replaces them.
-    return thread && sessionLogThreadWithV1Rows(log, thread, selectSessionRows(state, thread.thread_id), (id) => state.optimisticEchoOf(thread.thread_id, id));
+    return sessionLogThreadWithV1Rows(
+      log,
+      thread,
+      state.buildSessionMessages(id, state.messages[id], state.parts),
+      (messageId) => state.optimisticEchoOf(id, messageId),
+      (fragmentId) => state.isFragment(id, fragmentId),
+    );
   };
   // Unpaced: a plain store subscription. Paced: the selector is constant, and the paced
   // value delivers the thread on its own schedule, as `useSessionMessages` paces the v1 rows.
@@ -150,7 +177,25 @@ export function useSessionLogThread(
   useEffect(() => {
     if (unread >= 0 && projectId && threadId) readThread(projectId, sessionId, threadId);
   }, [unread, projectId, sessionId, threadId]);
-  return v2 !== undefined ? v2 : (v1?.threads[0] ?? null);
+  const thread = v2 !== undefined ? v2 : (v1?.threads[0] ?? null);
+  const inbox = threadId ? undefined : options?.prompts;
+  // The server can re-mint a prompt's id at delivery. The inbox row and `sent` name both ids,
+  // and the sync store keeps the pairing, so the log's message under the new id replaces the
+  // optimistic one sent under the old id, after the row leaves the inbox too.
+  const runtimeThreadId = thread?.thread_id ?? null;
+  useEffect(() => {
+    if (!inbox || !runtimeThreadId) return;
+    const store = useSyncStore.getState();
+    for (const p of [...inbox.prompts, ...inbox.sent]) {
+      const wire = p.wire_message_id;
+      if (wire && p.message_id && wire !== p.message_id) store.registerOptimisticEcho(runtimeThreadId, wire, p.message_id);
+    }
+  }, [inbox?.prompts, inbox?.sent, runtimeThreadId]);
+  const revs = useSyncStore((state) => (inbox ? state.sessionLogs[session.sessionId]?.revs : undefined));
+  return useMemo(
+    () => (inbox ? sessionLogThreadWithPrompts(session.sessionId, thread, inbox.prompts, inbox.sent, revs) : thread),
+    [inbox?.prompts, inbox?.sent, revs, thread, session.sessionId],
+  );
 }
 
 /**
@@ -176,6 +221,7 @@ export function useSessionLogOlder(
   const more = useSyncStore((state) => (thread ? state.sessionLogs[sessionId]?.older[thread] === true : false));
   const key = `${projectId}/${sessionId}/${thread ?? ''}`;
   const [failedKey, setFailedKey] = useState<string | null>(null);
+  useEffect(() => onTabVisible(() => setFailedKey(null)), []);
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const inFlight = useRef<{ key: string; promise: Promise<void> } | null>(null);
   const loadOlder = useCallback((): Promise<void> => {
@@ -187,8 +233,12 @@ export function useSessionLogOlder(
     setLoadingKey(key);
     const promise = fetchSessionLogPage(loader, projectId, sessionId, { thread, before_seq: first, limit: SESSION_LOG_OLDER_PAGE_LIMIT })
       .then((page) => {
-        if (page?.thread_id === thread && useSyncStore.getState().sessionLogs[sessionId]) useSyncStore.getState().applySessionLogPage(sessionId, page, first);
-        else setFailedKey(key);
+        const held = useSyncStore.getState().sessionLogs[sessionId];
+        // A page of an older generation than the log's is a failed read: the cursor would not move.
+        if (page?.thread_id === thread && held && !isStaleSessionLogPage(held, page)) {
+          useSyncStore.getState().applySessionLogPage(sessionId, page, first);
+          setFailedKey((current) => current === key ? null : current);
+        } else setFailedKey(key);
       })
       .finally(() => {
         if (inFlight.current?.promise === promise) inFlight.current = null;
@@ -203,21 +253,39 @@ export function useSessionLogOlder(
 /**
  * Internal (`useSession` mounts it). Negotiates the session's dialect from the API's answer
  * alone: no project flag, no runtime. `'v2'` from the first render, while the first page is
- * read; `useSession` reads no v1 saved copy then. On v2:
+ * read. On v2:
  *  1. the device's saved v2 copy paints first;
  *  2. the newest page of the root thread replaces it and is saved (the v1 copy goes);
- *  3. the session stream switches to `schema=v2` (`log.*` frames in place of the `message.*`
- *     ones) at the same runtime cursor; the page is read again after each reconnect, on a
- *     `kortix.resync` (a v2 log on another epoch replays nothing for the old cursor), and when
- *     the tab becomes visible again.
- * Both kinds of thread read v2: a `fromV1` one (OpenCode) and a native one (pi). Hosts render
+ *  3. while `/start` says the box is ready (`boxReady`), a live read of the same page follows
+ *     (`GET …/log?live=1`). The API answers the running
+ *     box's page (`source: 'box'`), which is ahead of its stored log: it holds the reply the box
+ *     streams and a prompt waiting behind it. When the box is not running or does not answer
+ *     within the API's budget, the API answers its stored log (`source: 'store'`). The client
+ *     never reads the box's log itself;
+ *  4. the session stream switches to `schema=v2` (`log.*` frames in place of the `message.*`
+ *     ones) at the same runtime cursor; the page is read live again after each reconnect, on a
+ *     `kortix.resync` (a v2 log on another epoch replays nothing for the old cursor), when the
+ *     tab becomes visible again, and at each turn end.
+ * A box page answers for the thread's tail; a stored page answers only up to its own last seq
+ * (`applySessionLogPage`), so a stored page that lags the box removes no newer reply. Only a
+ * stored page is saved on the device: a box page can hold a queued prompt at a provisional seq,
+ * which no stored page settles.
+ * Both kinds of thread read v2: a `fromV1` one (converted v1 records) and a native one (pi). Hosts render
  * the blocks (`sessionLogTurns`); the v1 hooks read a native thread through `toV1`.
- * A 404 coded `session_log_missing` (a new session whose journal has not posted yet) answers
- * `'missing'`: still v2, with no log yet, so `useSession` reads no v1 saved copy and has nothing
- * saved to wait for. A 404 without that code (an API older than the log) or an invalid page
- * leaves the session on v1: no session log, no `schema=v2`. Either is retried at the next turn end
- * and after a stream reconnect (on the session stream without `schema=v2`), one request at a time.
- * Leaving v2 (or unmounting) drops the log, so the v1 hooks read the v1 store again.
+ * Any answer without a page answers `'missing'`, and the stream stays without `schema=v2`;
+ * `useSession` reads no v1 saved copy (`GET …/transcript`, P8.3). Two kinds:
+ *  - a 404 coded `session_log_missing` (a new session whose journal has not posted yet): the
+ *    session has no log, so a copy the device kept is dropped;
+ *  - a failed read (a 5xx, the network, a 404 without that code, an invalid page): the copy on
+ *    screen stays, and the page is read again after 2 s, 10 s and 30 s, or after the API's
+ *    `Retry-After` (503 `session_log_converting`), at most 60 s.
+ * Both are read again at the next turn end and after a stream reconnect, one request at a time.
+ * While the box is ready (`boxReady`), each of those reads is followed by a live read: a new
+ * session the API holds no log for yet reads the box's page and switches to v2 at once.
+ * A session with no log is also read 6 s after each turn starts (pi journals mid-turn every
+ * 5 s): a new session's first prompt can run before this tab's runtime connection, which is
+ * live-only, so the user message frame was never seen.
+ * Unmounting drops the log and cancels a pending retry.
  */
 export function useSessionLogSync(
   projectId: string,
@@ -225,108 +293,74 @@ export function useSessionLogSync(
   options: {
     enabled: boolean;
     loader?: LoadSessionLogPage | null;
+    /** `/start` says the session's box is ready. Its flip to true reads the page live at once. */
+    boxReady?: boolean;
+    /** Filled with a live re-read of the newest page while the log is read. */
+    reloadRef?: { current: (() => void) | null };
     /** Test seam: joins the session stream. */
     joinStream?: (options: SessionControlStreamOptions) => { close: () => void };
+    /** Test seam: runs a timed retry after `ms`; returns its cancel. */
+    schedule?: (run: () => void, ms: number) => () => void;
+    /** Test seam: runs each read's deadline; a real timer by default. */
+    readSchedule?: ScheduleSessionLogRead;
+    /** Each first-page read's outcome: a page, no log yet (`missing`), or a failed read. */
+    onRead?: (outcome: 'page' | 'missing' | 'failed') => void;
+    /** A new value reads the log again from the start (a host's "Try again"). */
+    revision?: number;
   },
 ): SessionLogSyncState {
   const loader = options.loader === undefined ? loadSessionLogPage : options.loader;
   const joinStream = options.joinStream ?? openSessionStream;
+  const schedule = options.schedule ?? scheduleRetry;
+  const readSchedule = options.readSchedule;
   const active = options.enabled && !!loader && !!projectId && !!sessionId;
+  const onRead = useRef(options.onRead);
+  useEffect(() => {
+    onRead.current = options.onRead;
+  });
+  const revision = options.revision ?? 0;
   const key = `${projectId}/${sessionId}`;
   const negotiated: SessionLogDialect = active ? 'v2' : 'v1';
-  // The page answered that this session cannot read v2 (404 without a code, invalid): v1 from then on.
-  const [refusedKey, setRefusedKey] = useState<string | null>(null);
-  // The API serves the log and this session has none yet (404 `session_log_missing`).
+  // The last read answered no page: the session has no log to show yet.
   const [missingKey, setMissingKey] = useState<string | null>(null);
-  const state: SessionLogSyncState =
-    negotiated !== 'v2' || refusedKey === key ? 'v1' : missingKey === key ? 'missing' : 'v2';
+  const state: SessionLogSyncState = negotiated !== 'v2' ? 'v1' : missingKey === key ? 'missing' : 'v2';
+  // Whether the box is ready as of this render; the effect reads it when a read finds no page.
+  const boxReady = !!options.boxReady;
+  const boxReadyRef = useRef(boxReady);
+  boxReadyRef.current = boxReady;
+  // The running effect's read for a box that got ready after its first read.
+  const readLiveRef = useRef<(() => void) | null>(null);
+  const reloadRef = options.reloadRef;
 
   useEffect(() => {
     if (negotiated !== 'v2' || !loader) return;
-    const controller = new AbortController();
-    const store = useSyncStore.getState;
-    const copies = savedSessionLogCopies(currentSavedCopyStore());
-    let stream: { close: () => void } | null = null;
-    let stopped = false;
-    let busy = false;
-    // The last turn end the session stream reported, kept across re-joins: a different one is a turn end.
-    let lastEnded: string | null | undefined;
-    // The page answered: the stream is on `schema=v2`.
-    let onV2 = false;
-    const join = (options: Omit<SessionControlStreamOptions, 'projectId' | 'sessionId'>) => {
-      stream?.close();
-      stream = joinStream({ projectId, sessionId, ...options });
-    };
-    const load = async (): Promise<SessionLogPage | 'missing' | null> => {
-      const answer = await readFirstSessionLogAnswer(loader, projectId, sessionId, controller.signal);
-      if (stopped) return null;
-      if (answer && answer !== 'missing') {
-        store().applySessionLogPage(sessionId, answer);
-        void copies?.write(projectId, sessionId, answer);
-      }
-      return answer;
-    };
-    // Re-read after a reconnect (`up` after a drop); the first report is the connection already up.
-    const onReconnect = (run: () => void) => {
-      let connected = true;
-      return (up: boolean) => {
-        if (up && !connected) run();
-        connected = up;
-      };
-    };
-    const attempt = async (): Promise<void> => {
-      if (busy || stopped) return;
-      busy = true;
-      const answer = await load();
-      busy = false;
-      if (stopped) return;
-      const page = answer === 'missing' ? null : answer;
-      onV2 = !!page;
-      if (page) {
-        setRefusedKey(null);
-        setMissingKey(null);
-        // A v2 connection resumes at the v1 cursor; a server on another epoch answers
-        // `kortix.resync` and replays nothing, so the page is read again then, as after a reconnect.
-        join({ schema: 'v2', onConnectionChange: onReconnect(() => void load()), onRuntimeResync: () => void load() });
-        return;
-      }
-      store().dropSessionLog(sessionId);
-      if (answer === 'missing') setMissingKey(`${projectId}/${sessionId}`);
-      else setRefusedKey(`${projectId}/${sessionId}`);
-      // A missing log (a new session whose journal has not posted yet) or an invalid page is
-      // retried at the next turn end and after a stream reconnect, on the session stream
-      // without `schema=v2`.
-      join({
-        onControl: (frame) => {
-          if (frame.type !== 'kortix.control.turn') return;
-          const ended = (frame.payload as { last_ended?: { turn_token?: string } | null })?.last_ended?.turn_token ?? null;
-          const seen = lastEnded;
-          lastEnded = ended;
-          if (seen !== undefined && ended !== seen) void attempt();
-        },
-        onConnectionChange: onReconnect(() => void attempt()),
-      });
-    };
-    void (async () => {
-      const saved = await Promise.resolve(copies?.read(projectId, sessionId) ?? null).catch(() => null);
-      if (stopped) return;
-      if (saved && !store().sessionLogs[sessionId]) store().applySessionLogPage(sessionId, saved);
-      await attempt();
-    })();
-    // A tab that comes back is the least sure it has every frame (a background tab can lose
-    // its stream silently): read the newest page again, as the v1 transcript reads its tail.
-    // A refused session waits for its next turn end or reconnect instead.
-    const stopVisible = onTabVisible(() => {
-      if (onV2) void load();
+    const sync = startSessionLogSync({
+      projectId, sessionId, loader, store: useSyncStore.getState,
+      copies: currentSavedCopyStore(), joinStream, schedule, readSchedule, onTabVisible,
+      boxReady: () => boxReadyRef.current,
+      onRead: (outcome) => onRead.current?.(outcome),
+      setMissing: (missing) => setMissingKey(missing ? key : null),
+      reloadRef,
     });
+    readLiveRef.current = sync.readLive;
     return () => {
-      stopVisible();
-      stopped = true;
-      controller.abort();
-      stream?.close();
-      store().dropSessionLog(sessionId);
+      readLiveRef.current = null;
+      sync.dispose();
     };
-  }, [negotiated, loader, joinStream, projectId, sessionId]);
+    // `revision` is read only as a dependency: a new value re-runs the whole read.
+  }, [negotiated, loader, joinStream, schedule, readSchedule, projectId, sessionId, revision]);
+
+  // The box got ready after mount: the first read could not read it live.
+  const hadBoxReady = useRef(boxReady);
+  useEffect(() => {
+    if (boxReady && !hadBoxReady.current) readLiveRef.current?.();
+    hadBoxReady.current = boxReady;
+  }, [boxReady]);
 
   return state;
+}
+
+function scheduleRetry(run: () => void, ms: number): () => void {
+  const timer = setTimeout(run, ms);
+  return () => clearTimeout(timer);
 }

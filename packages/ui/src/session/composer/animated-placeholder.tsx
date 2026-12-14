@@ -1,7 +1,8 @@
 'use client';
 
 import { cn } from '../../lib/utils';
-import { AnimatePresence, m, useReducedMotion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
+import { useReducedMotion } from '../../internal/hooks/use-reduced-motion';
 import { useTranslations } from '../../i18n';
 import { useUiHostConfig } from '../../providers/ui-provider';
 import { useEffect, useMemo, useState } from 'react';
@@ -26,7 +27,7 @@ const ROLL_SWAP = {
   initial: { transform: 'translateY(100%)', opacity: 0 },
   animate: { transform: 'translateY(0%)', opacity: 1 },
   exit: { transform: 'translateY(-100%)', opacity: 0 },
-  transition: { type: 'spring', duration: 0.4, bounce: 0 },
+  transition: { type: 'spring', duration: 0.3, bounce: 0 },
 } as const;
 
 const FADE_SWAP = {
@@ -77,7 +78,7 @@ const ENGLISH_PLACEHOLDER_COPY: ComposerPlaceholderCopy = {
   commandPalette: (modifier) => `Press ${modifier}K to open the command palette`,
   switchAgents: 'Press Tab to switch agents',
   attachFiles: 'Drag and drop files to attach them',
-  changed: "Ask what's changed in your project",
+  changed: "Ask what's changed in your workspace",
   newLine: 'Press Shift+Enter for a new line',
   settings: (modifier) => `Press ${modifier}, to open settings`,
   compact: 'Ask to compact the session when it gets long',

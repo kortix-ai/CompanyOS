@@ -8,7 +8,7 @@
  * Rendered in two places: the Rules tab of the Connectors page
  * (`capabilities/connectors/connectors-page.tsx`), and the Connectors section
  * of the customize panel. Both are narrow columns, so
- * the layout is a single stack of `Label` + `bg-popover rounded-md border`
+ * the layout is a single stack of `Label` + `bg-popover rounded-lg border`
  * panels — the `settings-view.tsx` dialect. No `SectionCard`, no `List`.
  *
  * Plain-language framing (the UI never says the wire value):
@@ -25,7 +25,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 
 import { Button } from '../../primitives/button';
-import { InfoBanner } from '../../primitives/info-banner';
+import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription} from '../../primitives/alert';
 import { Input } from '../../primitives/input';
 import { Label } from '../../primitives/label';
 import Loading from '../../primitives/loading';
@@ -262,16 +262,13 @@ export function PoliciesPanel({ projectId }: { projectId: string }) {
 
   if (isForbidden) {
     return (
-      <InfoBanner
-        tone="warning"
-        title={tI18nHardcoded.raw(
+      <BannerAlert variant="warning" ><BannerAlertTitle>{tI18nHardcoded.raw(
           'autoComponentsProjectsPoliciesPanelJsxAttrTitleAdminAccessRequired34f66101',
-        )}
-      >
+        )}</BannerAlertTitle><BannerAlertDescription>
         {tI18nHardcoded.raw(
           'autoComponentsProjectsPoliciesPanelJsxTextOnlyProjectManagersCan603f67fc',
         )}
-      </InfoBanner>
+      </BannerAlertDescription></BannerAlert>
     );
   }
 
@@ -290,8 +287,8 @@ export function PoliciesPanel({ projectId }: { projectId: string }) {
 
         {query.isLoading ? (
           <div className="grid gap-2 sm:grid-cols-2">
-            <Skeleton className="h-18 rounded-md" />
-            <Skeleton className="h-18 rounded-md" />
+            <Skeleton className="h-18 rounded-lg" />
+            <Skeleton className="h-18 rounded-lg" />
           </div>
         ) : (
           <div className="grid gap-2 sm:grid-cols-2">
@@ -304,7 +301,7 @@ export function PoliciesPanel({ projectId }: { projectId: string }) {
                   onClick={() => setDefaultMode(opt.value)}
                   aria-pressed={selected}
                   className={cn(
-                    'flex cursor-pointer flex-col items-start gap-1 rounded-md border px-4 py-3 text-left',
+                    'flex cursor-pointer flex-col items-start gap-1 rounded-lg border px-4 py-3 text-left',
                     // Never `transition-all` — `scale` is listed so the press
                     // feedback below actually eases instead of snapping.
                     'transition-[background-color,border-color,scale] duration-normal ease-out',
@@ -341,7 +338,6 @@ export function PoliciesPanel({ projectId }: { projectId: string }) {
               two "Add rule" buttons are never on screen together. */}
           {draft.length > 0 && (
             <Button
-              size="sm"
               variant="secondary"
               className="shrink-0 gap-1.5 self-start sm:self-auto"
               onClick={addRule}
@@ -354,12 +350,9 @@ export function PoliciesPanel({ projectId }: { projectId: string }) {
         </div>
 
         {parseErrors.length > 0 && (
-          <InfoBanner
-            tone="warning"
-            title={tI18nHardcoded.raw(
+          <BannerAlert variant="warning" ><BannerAlertTitle>{tI18nHardcoded.raw(
               'autoComponentsProjectsPoliciesPanelJsxAttrTitleKortixTomlHad8db85c74',
-            )}
-          >
+            )}</BannerAlertTitle><BannerAlertDescription>
             <ul className="space-y-1">
               {parseErrors.map((e) => (
                 <li key={`${e.path}:${e.error}`} className="text-xs">
@@ -367,17 +360,17 @@ export function PoliciesPanel({ projectId }: { projectId: string }) {
                 </li>
               ))}
             </ul>
-          </InfoBanner>
+          </BannerAlertDescription></BannerAlert>
         )}
 
         {query.isLoading ? (
           <div className="space-y-2">
             {[0, 1].map((i) => (
-              <Skeleton key={i} className="h-28 rounded-md" />
+              <Skeleton key={i} className="h-28 rounded-lg" />
             ))}
           </div>
         ) : draft.length === 0 ? (
-          <div className="bg-popover rounded-md border">
+          <div className="bg-popover rounded-lg border">
             <EmptyState
               icon={ShieldCheckIcon}
               size="sm"
@@ -389,7 +382,7 @@ export function PoliciesPanel({ projectId }: { projectId: string }) {
                 'autoComponentsProjectsPoliciesPanelJsxAttrDescriptionRequireApprovalFor7e7b9477',
               )}
               action={
-                <Button size="sm" variant="outline" className="gap-1.5" onClick={addRule}>
+                <Button variant="outline" className="gap-1.5" onClick={addRule}>
                   <PlusIcon className="size-4 shrink-0" />
                   {tI18nHardcoded.raw('i18nComplete.texta27cff51a2e0')}
                 </Button>
@@ -416,19 +409,19 @@ export function PoliciesPanel({ projectId }: { projectId: string }) {
 
       {/* ── Save bar (only while there is something to save) ────────────────── */}
       {dirty && (
-        <div className="bg-popover z-10 mt-auto flex flex-wrap items-center justify-between gap-3 rounded-md border px-4 py-3">
+        <div className="bg-popover z-10 mt-auto flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3">
           <p className="text-muted-foreground min-w-0 text-xs text-pretty">
             {tI18nHardcoded.raw('i18nComplete.text53121d4517f7')}{' '}
-            <code className="bg-muted text-foreground rounded-sm px-1 py-0.5 font-mono text-xs">
+            <code className="bg-muted text-foreground rounded-md px-1 py-0.5 font-mono text-xs">
               kortix.yaml
             </code>
             .
           </p>
           <div className="flex shrink-0 items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={revert} disabled={save.isPending}>
+            <Button variant="ghost" onClick={revert} disabled={save.isPending}>
               {tI18nHardcoded.raw('i18nComplete.text0026c5053478')}
             </Button>
-            <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending}>
+            <Button onClick={() => save.mutate()} disabled={save.isPending}>
               {save.isPending ? <Loading className="size-4 shrink-0" /> : null}
               {tI18nHardcoded.raw('i18nComplete.textdd0ae7a5cbcf')}
             </Button>
@@ -468,7 +461,7 @@ function RuleRow({
   const position = index + 1;
 
   return (
-    <li className="bg-popover space-y-3 rounded-md border px-4 py-3">
+    <li className="bg-popover space-y-3 rounded-lg border px-4 py-3">
       <div className="flex items-start gap-3">
         <span className="text-muted-foreground flex h-9 w-4 shrink-0 items-center justify-end font-mono text-xs tabular-nums">
           {position}
@@ -519,7 +512,7 @@ function RuleRow({
         </div>
 
         <Button
-          size="icon-md"
+          size="icon"
           variant="ghost"
           className="text-muted-foreground hover:text-foreground shrink-0"
           aria-label={tI18nHardcoded('i18nComplete.texte2cbd4618228', { value0: position })}
@@ -588,7 +581,7 @@ function RuleRow({
                 })}
               />
               <Button
-                size="icon-md"
+                size="icon"
                 variant="ghost"
                 className="text-muted-foreground hover:text-foreground shrink-0 self-end sm:self-auto"
                 aria-label={tI18nHardcoded('i18nComplete.text7abf95c1092d', {
@@ -608,12 +601,11 @@ function RuleRow({
         </div>
       )}
 
-      {/* `-ml-2.5` cancels the button's own `px-2.5`, so the label starts flush
-          with the row's content edge instead of floating 10px inside it. */}
+      {/* `-ml-3` cancels the button's own `px-3`, so the label starts flush
+          with the row's content edge instead of floating 12px inside it. */}
       <Button
         variant="ghost"
-        size="sm"
-        className="text-muted-foreground hover:text-foreground -ml-2.5 gap-1.5"
+        className="text-muted-foreground hover:text-foreground -ml-3 gap-1.5"
         onClick={onAddCondition}
       >
         <PlusIcon className="size-3.5 shrink-0" />

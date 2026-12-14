@@ -1,7 +1,11 @@
 /**
- * `DELETE /v1/projects/:projectId` runs four steps in a fixed order, and each
- * order was a production bug:
+ * `DELETE /v1/projects/:projectId` on a legacy project of a `split_pending`
+ * account (the pre-K2 delete) runs its steps in a fixed order, and each order
+ * was a production bug:
  *
+ * 0. Refuse with 409, before anything changes, when another workspace's
+ *    repository uses one of this project's Git sign-ins: the purge below would
+ *    delete that sign-in.
  * 1. Release prompt attachments. After the archive the project answers 404, so
  *    a release that failed later could never be retried (#7148).
  * 2. Delete the managed repository. A failure answers 502 and the project stays
@@ -10,27 +14,44 @@
  *    project row as a tombstone, so the database's FK cascade never fires and
  *    the rows would outlive the purged project. Same retry rule as the
  *    repository delete: a failure answers 500 and the project stays active.
- * 4. Archive the project row.
+ * 4. Release the chat channels: the Telegram bot, the Slack and Teams installs
+ *    and bindings outlive the archive for the same reason, and kept routing
+ *    messages to the deleted project. Same retry rule.
+ * 5. Archive the project row (`closeWorkspace`, which archives only, for a
+ *    split_pending workspace).
+ *
+ * Any other workspace is closed instead (K2): `closeWorkspace` opens the
+ * account's 14-day deletion request and none of the five steps run now; the
+ * account-deletion sweep deletes the repository and the connectors at the end
+ * of the grace (`workspaces.integration.test.ts`, flow WS-LIFE-2).
  *
  * PROJ-8 (tests/src/flows) proves the archive over real HTTP. A local stack has
  * no managed git provider to fail and no way to fail the attachment release,
  * so the fault paths live here.
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
-import { accountTokens } from '@kortix/db';
+import { HTTPException } from 'hono/http-exception';
+import { mockIamEngineAllowAll } from './helpers/iam-mocks';
+import { GIT_HOSTING_DEPENDENCY_MESSAGE } from '../shared/git-hosting-dependency';
 
 const PROJECT_ID = '00000000-0000-4000-a000-000000000201';
 const steps: string[] = [];
 let releaseError: Error | null = null;
 let repoError: Error | null = null;
 let connectorError: Error | null = null;
+let dependencyError: Error | null = null;
+let splitPending = true;
+
+// The 1:1 close asks the engine for account.delete; this suite covers the step
+// order, not the gate (DEL-2 covers who may delete over HTTP).
+mockIamEngineAllowAll();
 
 const realAccess = await import('../projects/lib/access');
 mock.module('../projects/lib/access', () => ({
   ...realAccess,
   loadProjectForUser: async () => ({
     userId: '00000000-0000-4000-a000-000000000001',
-    row: { projectId: PROJECT_ID, accountId: '00000000-0000-4000-a000-000000000101', metadata: {} },
+    row: { projectId: PROJECT_ID, accountId: '00000000-0000-4000-a000-000000000101', metadata: {}, splitPending },
   }),
   assertProjectCapability: async () => {},
 }));
@@ -58,23 +79,39 @@ mock.module('../projects/lib/project-deletion', () => ({
   },
 }));
 
-const realDb = await import('../shared/db');
-mock.module('../shared/db', () => ({
-  ...realDb,
-  db: {
-    transaction: async (action: (tx: typeof realDb.db) => Promise<unknown>) => action((await import('../shared/db')).db),
-    update: (table: unknown) => ({
-      set: (values: { status?: string }) => {
-        if (table === accountTokens) steps.push('revoke-tokens');
-        return ({
-        where: () => ({
-          returning: async () => {
-            steps.push(`archive:${values.status}`);
-            return [{ projectId: PROJECT_ID, status: values.status }];
-          },
-        }),
-      }); },
-    }),
+const realDependency = await import('../shared/git-hosting-dependency');
+mock.module('../shared/git-hosting-dependency', () => ({
+  ...realDependency,
+  assertGitHostingSourceDeletable: async () => {
+    steps.push('dependency-check');
+    if (dependencyError) throw dependencyError;
+  },
+}));
+
+const realInstallStore = await import('../channels/install-store');
+mock.module('../channels/install-store', () => ({
+  ...realInstallStore,
+  releaseProjectChannels: async () => {
+    steps.push('release-channels');
+  },
+}));
+
+const realSurface = await import('../workspaces/surface');
+mock.module('../workspaces/surface', () => ({
+  ...realSurface,
+  closeWorkspace: async () => {
+    steps.push(splitPending ? 'archive' : 'close');
+    return splitPending
+      ? { mode: 'archived_project' }
+      : { mode: 'closed', deletionScheduledFor: new Date('2026-11-20T00:00:00.000Z') };
+  },
+}));
+
+const realSubscriptions = await import('../projects/trigger-events/subscriptions');
+mock.module('../projects/trigger-events/subscriptions', () => ({
+  ...realSubscriptions,
+  releaseProjectEventSubscriptions: async () => {
+    steps.push('release-events');
   },
 }));
 
@@ -88,15 +125,41 @@ beforeEach(() => {
   releaseError = null;
   repoError = null;
   connectorError = null;
+  dependencyError = null;
+  splitPending = true;
 });
 
 describe('DELETE /projects/:projectId step order', () => {
-  test('release, then repository delete, then connector purge, then archive', async () => {
+  test('release, then repository delete, then connector purge, then the chat channels, then archive', async () => {
     const res = await deleteProject();
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, archived: true, repo_deleted: true });
-    expect(steps).toEqual(['release', 'delete-repo', 'purge-connectors', 'archive:archived', 'revoke-tokens']);
+    expect(await res.json()).toEqual({ ok: true, deleted: true, archived: true, repo_deleted: true, deletion_scheduled_for: null });
+    expect(steps).toEqual(['dependency-check', 'release', 'delete-repo', 'purge-connectors', 'release-channels', 'archive', 'release-events']);
+  });
+
+  test('a Git sign-in another workspace uses answers 409 before any step runs', async () => {
+    dependencyError = new HTTPException(409, { message: GIT_HOSTING_DEPENDENCY_MESSAGE });
+
+    const res = await deleteProject();
+
+    expect(res.status).toBe(409);
+    expect(steps).toEqual(['dependency-check']);
+  });
+
+  test('a 1:1 workspace is closed instead: no step of the immediate delete runs', async () => {
+    splitPending = false;
+    const res = await deleteProject();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: true,
+      deleted: true,
+      archived: true,
+      repo_deleted: false,
+      deletion_scheduled_for: '2026-11-20T00:00:00.000Z',
+    });
+    expect(steps).toEqual(['close']);
   });
 
   test('a failed repository delete answers 502 and leaves the project active', async () => {
@@ -106,7 +169,7 @@ describe('DELETE /projects/:projectId step order', () => {
 
     expect(res.status).toBe(502);
     expect(await res.json()).toEqual({ error: 'Failed to delete managed project repository' });
-    expect(steps).toEqual(['release', 'delete-repo']);
+    expect(steps).toEqual(['dependency-check', 'release', 'delete-repo']);
   });
 
   test('a failed connector purge answers 500 and leaves the project active', async () => {
@@ -116,7 +179,7 @@ describe('DELETE /projects/:projectId step order', () => {
 
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: 'Failed to purge project connectors' });
-    expect(steps).toEqual(['release', 'delete-repo', 'purge-connectors']);
+    expect(steps).toEqual(['dependency-check', 'release', 'delete-repo', 'purge-connectors']);
   });
 
   test('a failed attachment release answers 500 before the repository is touched', async () => {
@@ -125,6 +188,6 @@ describe('DELETE /projects/:projectId step order', () => {
     const res = await deleteProject();
 
     expect(res.status).toBe(500);
-    expect(steps).toEqual(['release']);
+    expect(steps).toEqual(['dependency-check', 'release']);
   });
 });

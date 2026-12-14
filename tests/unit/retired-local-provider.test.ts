@@ -2,8 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { REPO_ROOT as root } from '../src/fixtures/repo';
 
-const root = resolve(import.meta.dirname, '../..');
 const retiredProviderIds = [['local', 'docker'].join('-'), ['local', 'docker'].join('_')];
 const scannedExtensions = new Set([
   '.cjs',
@@ -40,6 +40,7 @@ function sourceFiles(): Array<{ absolute: string; path: string }> {
   return execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], {
     cwd: root,
     encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
   })
     .split('\0')
     .filter(Boolean)

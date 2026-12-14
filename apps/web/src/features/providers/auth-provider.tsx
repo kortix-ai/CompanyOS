@@ -1,15 +1,18 @@
 'use client';
 
 import { setBootstrapAuthToken, setCachedAuthToken } from '@/lib/auth-token';
+import {
+  getBrowserSession,
+  onBrowserAuthChange,
+  type BrowserSession,
+} from '@/lib/auth/browser-session';
 import { IDENTITY_MARKER_KEY, shouldResetClientState } from '@/lib/auth/identity-marker';
 import { performSignOut } from '@/lib/auth/perform-sign-out';
-import { isDefinitiveSessionRejection } from '@/lib/auth/session-rejection';
 import { adoptDeviceCaches } from '@/lib/device-caches';
 import { safeGetItem, safeSetItem } from '@kortix/ui/internal/lib/storage/managed-storage';
-import { createClient } from '@/lib/supabase/client';
 import { rememberValidatedUser } from '@/lib/supabase/mfa';
 import { resetClientState } from '@/lib/utils/reset-client-state';
-import { Session, SupabaseClient, User } from '@supabase/supabase-js';
+import type { User } from '@supabase/supabase-js';
 import {
   createContext,
   ReactNode,
@@ -23,9 +26,15 @@ import {
 import { withAuthBootstrapTimeout } from './auth-bootstrap';
 // Auth tracking moved to AuthEventTracker component (handles OAuth redirects)
 
+/**
+ * The browser's view of the session: the access token, its expiry and the
+ * user. Never the refresh token: the session cookie is HttpOnly and only the
+ * server holds it (`lib/auth/browser-session.ts`).
+ */
+export type AuthSession = BrowserSession;
+
 type AuthContextType = {
-  supabase: SupabaseClient;
-  session: Session | null;
+  session: AuthSession | null;
   user: User | null;
   isLoading: boolean;
   bootstrapError: Error | null;
@@ -37,9 +46,35 @@ const AUTH_BOOTSTRAP_TIMEOUT_MS = 15_000;
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+let initialSessionRead: Promise<BrowserSession | null> | null = null;
+let initialSessionReadTaken = false;
+
+/**
+ * Starts the bootstrap's session read (`GET /api/auth/session`, which also
+ * validates the session with GoTrue) during the first render, once per
+ * document. The bootstrap effect runs only after the page hydrates, and
+ * hydration waits for the i18n catalog (`I18nProvider`). Started here, the
+ * auth round trip runs beside the catalog download instead of after it.
+ */
+function startInitialSessionRead() {
+  if (typeof window === 'undefined' || initialSessionRead || initialSessionReadTaken) return;
+  initialSessionRead = getBrowserSession();
+  // The bootstrap awaits it and handles the error. This handler only keeps a
+  // rejection that lands before it awaits from reading as unhandled.
+  initialSessionRead.catch(() => {});
+}
+
+/** The first bootstrap takes the started read, once. Retries read again. */
+function takeInitialSessionRead(): Promise<BrowserSession | null> | null {
+  const read = initialSessionRead;
+  initialSessionRead = null;
+  initialSessionReadTaken = true;
+  return read;
+}
+
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
-  const supabase = useMemo(() => createClient(), []);
-  const [session, setSession] = useState<Session | null>(null);
+  startInitialSessionRead();
+  const [session, setSession] = useState<AuthSession | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [bootstrapError, setBootstrapError] = useState<Error | null>(null);
@@ -94,50 +129,22 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     };
 
     const getInitialSession = async () => {
+      const early = bootstrapAttempt === 0 ? takeInitialSessionRead() : null;
       try {
-        const {
-          data: { session: currentSession },
-        } = await withAuthBootstrapTimeout(supabase.auth.getSession(), AUTH_BOOTSTRAP_TIMEOUT_MS);
+        // The route validates the session with GoTrue (`getUser`) and expires
+        // the cookie on a definitive rejection (a session from before a DB
+        // reset, a revoked one): a dead session answers `null` here. A GoTrue
+        // outage keeps the session, unvalidated — the same verdicts this
+        // provider applied itself before (`isDefinitiveSessionRejection`).
+        const currentSession = await withAuthBootstrapTimeout(
+          early ?? getBrowserSession(),
+          AUTH_BOOTSTRAP_TIMEOUT_MS,
+        );
         if (!active) return;
 
-        if (currentSession) {
-          // Validate the session against the auth server — catches stale
-          // sessions after a DB reset where the JWT is valid but the user
-          // no longer exists.
-          const { data: validated, error: userError } = await withAuthBootstrapTimeout(
-            supabase.auth.getUser(),
-            AUTH_BOOTSTRAP_TIMEOUT_MS,
-          );
-          if (!active) return;
-          // The sign-in gate's first AAL read reuses this answer instead of a
-          // second auth round trip (see `rememberValidatedUser`).
-          rememberValidatedUser(userError ? null : (validated?.user ?? null));
-          //
-          // Only the auth server's VERDICT signs out (`isDefinitiveSessionRejection`:
-          // 401, 403, or no session to validate). A round trip that never
-          // completed is not a verdict. This provider also runs inside the
-          // GitHub identity-proof popup, which closes itself 200ms after
-          // posting its token; its in-flight `getUser()` then aborts into a
-          // retryable status-0 error, and signing out on THAT cleared the
-          // cookie every tab shares and broadcast `SIGNED_OUT` to the opener
-          // (dev, 2026-09-17). See `lib/auth/session-rejection.ts`.
-          if (userError && isDefinitiveSessionRejection(userError)) {
-            console.warn('[AuthProvider] Stale session detected, signing out:', userError.message);
-            await supabase.auth.signOut();
-            if (!active) return;
-            setBootstrapAuthToken(null);
-            setCachedAuthToken(null);
-            setSession(null);
-            setUser(null);
-            return;
-          }
-          if (userError) {
-            console.warn(
-              '[AuthProvider] Could not validate the session; keeping it:',
-              userError.message,
-            );
-          }
-        }
+        // The sign-in gate's first AAL read reuses this answer instead of a
+        // second auth round trip (see `rememberValidatedUser`).
+        rememberValidatedUser(currentSession?.user ?? null);
 
         // Before the publish, not after: the state on screen belongs to
         // whoever the markers name, and handing it to a different account —
@@ -170,26 +177,52 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
     getInitialSession();
 
-    const { data: authListener } = supabase.auth.onAuthStateChange(async (event, newSession) => {
+    // Changes after the first answer: this tab's sign-in or MFA upgrade, a
+    // refresh, and other tabs' sign-in or sign-out (the browser session
+    // relays them over a BroadcastChannel, as auth-js did).
+    const unsubscribe = onBrowserAuthChange(async (event, newSession) => {
       const nextUserId = newSession?.user?.id;
 
-      // INITIAL_SESSION is here, and not only in the switch below, for one
-      // reason: a cross-user COLD LOAD arrives as INITIAL_SESSION, and it
-      // arrives before `getInitialSession()` has finished its `getUser()`
-      // round trip. Publishing first would hand the previous account's
-      // mounted caches to the new user for the whole length of the reset,
-      // which is long enough for every consumer that reads on mount to fetch
-      // against them.
-      if (nextUserId && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN')) {
+      // A cross-user switch (another tab signed in as someone else) arrives as
+      // SIGNED_IN. Publishing first would hand the previous account's mounted
+      // caches to the new user for the whole length of the reset, which is
+      // long enough for every consumer that reads on mount to fetch against
+      // them.
+      if (nextUserId && event === 'SIGNED_IN') {
         await adoptUser(nextUserId);
         if (!active) return;
       }
 
-      setSession(newSession);
-      setUser(newSession?.user ?? null);
+      // Silent token refresh updates the cached bearer token without cascading
+      // a full-tree AuthContext re-render when the user's identity and metadata
+      // are unchanged.
+      if (event === 'TOKEN_REFRESHED' && newSession?.user) {
+        setUser((prev) => {
+          const next = newSession.user;
+          if (
+            prev &&
+            prev.id === next.id &&
+            prev.email === next.email &&
+            prev.updated_at === next.updated_at &&
+            JSON.stringify(prev.user_metadata ?? null) === JSON.stringify(next.user_metadata ?? null)
+          ) {
+            return prev;
+          }
+          return next;
+        });
+        setSession((prev) => {
+          if (prev && prev.user?.id === newSession.user?.id && prev.access_token === newSession.access_token) {
+            return prev;
+          }
+          return newSession;
+        });
+      } else {
+        setSession(newSession);
+        setUser(newSession?.user ?? null);
+      }
 
       // Only getInitialSession clears initial loading, after validation and
-      // identity cleanup. INITIAL_SESSION can arrive before either finishes.
+      // identity cleanup.
       switch (event) {
         case 'SIGNED_IN': {
           if (newSession?.access_token) {
@@ -235,9 +268,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
     return () => {
       active = false;
-      authListener?.subscription.unsubscribe();
+      unsubscribe();
     };
-  }, [bootstrapAttempt, supabase]);
+  }, [bootstrapAttempt]);
 
   // Memoize the context value to prevent cascading re-renders of the entire
   // component tree on every auth state change (e.g. silent token refreshes).
@@ -248,7 +281,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   // one sign-out path instead of hand-rolling a fifth cleanup.
   const value = useMemo<AuthContextType>(
     () => ({
-      supabase,
       session,
       user,
       isLoading,
@@ -256,7 +288,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       retryAuth,
       signOut: performSignOut,
     }),
-    [supabase, session, user, isLoading, bootstrapError, retryAuth],
+    [session, user, isLoading, bootstrapError, retryAuth],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

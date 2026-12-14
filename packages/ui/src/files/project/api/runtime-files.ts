@@ -4,20 +4,14 @@
  * Mirrors the public surface of the sandbox `packages/ui/src/internal/files/runtime-files.ts`
  * (so the copy of all UI components/hooks needs no signature changes), but
  * every function dispatches against `/v1/projects/:projectId/files` instead
- * of the OpenCode SDK.
+ * of the sandbox daemon.
  *
  * Write operations (`writeFile`, `uploadFile`, `deleteFile`, `mkdirFile`,
  * `renameFile`, `createFile`, `copyFile`) throw — project files are
  * immutable from this view; users mutate via a session sandbox + commit.
  */
 
-import type {
-  FileContent,
-  FileNode,
-  GitFileStatus,
-  RuntimeProjectInfo,
-  ServerHealth,
-} from '../../../internal/files/types';
+import type { FileContent, FileNode } from '../../../internal/files/types';
 import {
   fetchProjectArchive,
   fetchProjectFileRaw,
@@ -28,8 +22,6 @@ import {
 import { getLanguageFromExt } from '../../viewer';
 import type { FileContentMatch } from '../explorer-source';
 
-const READ_ONLY = 'Read-only — project files come from Git';
-
 // ---------------------------------------------------------------------------
 // Path helpers
 // ---------------------------------------------------------------------------
@@ -37,7 +29,7 @@ const READ_ONLY = 'Read-only — project files come from Git';
 /**
  * Strip the legacy `/workspace` prefix and any leading slashes so the path
  * matches what `git ls-tree` returns. The copied UI was built against the
- * OpenCode "absolute under /workspace" convention; the project API uses
+ * sandbox "absolute under /workspace" convention; the project API uses
  * repo-relative paths.
  */
 function toRepoRelative(p: string): string {
@@ -79,6 +71,11 @@ export interface FileListPage {
    * cannot be paged: an API older than paging cut it at 5,000 entries.
    */
   truncated: boolean;
+  /**
+   * The store that answered: `config_volume` when the workspace is served
+   * from its config volume, else `git`. Absent from an API older than the field.
+   */
+  source?: 'config_volume' | 'git';
 }
 
 /**
@@ -97,7 +94,7 @@ export async function listFiles(
   cursor?: string,
 ): Promise<FileListPage> {
   const relativeDir = toRepoRelative(dirPath);
-  const { entries, truncated, next_cursor } = await listProjectDirectory(projectId, {
+  const { entries, truncated, next_cursor, source } = await listProjectDirectory(projectId, {
     ref,
     path: relativeDir || undefined,
     cursor,
@@ -118,6 +115,7 @@ export async function listFiles(
     ],
     nextCursor: next_cursor ?? null,
     truncated: !!truncated,
+    ...(source ? { source } : {}),
   };
 }
 
@@ -324,12 +322,6 @@ export async function downloadDirectory(
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-// ---------------------------------------------------------------------------
-// Write surface — every function below rejects. The toolbar still wires to
-// these visually; we hide the buttons in the page but keep stubs so any
-// stray call gets a clean toast.
-// ---------------------------------------------------------------------------
-
 export interface UploadResult {
   path: string;
   size: number;
@@ -339,61 +331,5 @@ export async function uploadFile(
   _file: File | Blob,
   _targetPath?: string,
 ): Promise<UploadResult[]> {
-  throw new Error(READ_ONLY);
-}
-
-export async function deleteFile(_filePath: string): Promise<boolean> {
-  throw new Error(READ_ONLY);
-}
-
-export async function mkdirFile(_dirPath: string): Promise<boolean> {
-  throw new Error(READ_ONLY);
-}
-
-export async function createFile(_filePath: string): Promise<UploadResult[]> {
-  throw new Error(READ_ONLY);
-}
-
-export async function copyFile(_sourcePath: string, _destPath: string): Promise<UploadResult[]> {
-  throw new Error(READ_ONLY);
-}
-
-export async function renameFile(_from: string, _to: string): Promise<boolean> {
-  throw new Error(READ_ONLY);
-}
-
-// ---------------------------------------------------------------------------
-// Git status / search / project info — no-op stubs for the read-only view
-// ---------------------------------------------------------------------------
-
-// TODO: wire to project history/search once backend supports it
-export async function getFileStatus(): Promise<GitFileStatus[]> {
-  return [];
-}
-
-// TODO: wire to project history/search once backend supports it
-export async function findFiles(
-  _query: string,
-  _options?: { type?: 'file' | 'directory'; limit?: number },
-): Promise<string[]> {
-  return [];
-}
-
-export async function getCurrentProject(): Promise<RuntimeProjectInfo> {
-  return {
-    id: 'project-files',
-    worktree: '/workspace',
-    vcs: 'git',
-    name: 'project',
-    time: { created: Date.now(), updated: Date.now() },
-    sandboxes: [],
-  };
-}
-
-export async function getServerHealth(): Promise<ServerHealth> {
-  return { healthy: true, version: 'project-files' };
-}
-
-export async function isServerReachable(): Promise<boolean> {
-  return true;
+  throw new Error('Read-only — project files come from Git');
 }

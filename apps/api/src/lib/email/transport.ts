@@ -192,7 +192,7 @@ function resolve(msg: EmailMessage, from: EmailAddress): ResolvedEmailMessage {
     ...msg,
     from: msg.from ?? from,
     // Every Kortix template supplies its own plain-text alternative, rendered
-    // from the same structured content as the HTML (see template.ts). There is
+    // from the same structured content as the HTML (see template.tsx). There is
     // deliberately no HTML-to-text fallback.
     text: msg.text ?? '',
   };
@@ -252,9 +252,11 @@ export async function sendEmail(msg: EmailMessage): Promise<EmailSendResult> {
 
 /**
  * RESEND_FROM_EMAIL substitutes a verified sender on the Resend leg only, while
- * the intended address is preserved as Reply-To. It exists because the primary
- * from-domain is not verified in the Resend team; it applies to no other
- * provider, so the Resend variant of the message is built separately.
+ * the intended address is preserved as Reply-To. Kortix cloud sets it to
+ * noreply@kortix.com so replies reach the human inbox (hi@kortix.com). Never
+ * point it at kortix.cloud: that domain serves user previews and lands in
+ * spam. It applies to no other provider, so the Resend variant of the message
+ * is built separately.
  */
 function applyLegacyResendSenderOverride(
   msg: ResolvedEmailMessage,

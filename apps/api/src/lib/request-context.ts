@@ -41,6 +41,8 @@ export interface RequestContext {
   userEmail?: string;
   /** Kortix project ID (set by route middleware/handlers when known) */
   projectId?: string;
+  /** Session bound by authentication; never a route-target session. */
+  authSessionId?: string;
   /** Kortix project session ID (set by route middleware/handlers when known) */
   sessionId?: string;
   /** Sandbox ID (set by route handlers that operate on a sandbox) */
@@ -101,6 +103,11 @@ export function requestMemo<T>(key: string, loader: () => Promise<T>): Promise<T
   });
   store.set(key, value);
   return value;
+}
+
+/** What {@link requestMemo} holds for `key` in this request, without loading it: undefined when nothing loaded it. */
+export function peekRequestMemo<T>(key: string): Promise<T> | undefined {
+  return memoStore()?.get(key) as Promise<T> | undefined;
 }
 
 /** Drop one memo entry — call from any write that invalidates it. */
@@ -183,10 +190,33 @@ export function runWithContext<T>(method: string, path: string, fn: () => T, inc
 }
 
 /**
+ * Run `fn` outside any request context: background work started by a request
+ * (a rebuild behind the response) must not inherit its per-request flags,
+ * caches or Server-Timing stages.
+ */
+export function runOutsideRequestContext<T>(fn: () => T): T {
+  return storage.exit(fn);
+}
+
+/**
  * Get the current request context (or undefined if not in a request).
  */
 export function getRequestContext(): RequestContext | undefined {
   return storage.getStore();
+}
+
+/**
+ * The Kortix session the request's credential is bound to: a session's own
+ * token (middleware/auth-principal.ts `patPrincipal` writes `authSessionId`).
+ * Null for a browser login (its `authSessionId` is a Supabase auth session,
+ * never a Kortix one), a key with no session, a sandbox token, and outside a
+ * request. The same rule as `middleware/caller-session.ts`
+ * `callerKortixSessionId`, for code that never sees the Hono context.
+ */
+export function requestCredentialSessionId(): string | null {
+  const ctx = storage.getStore();
+  if (!ctx || ctx.authType === 'supabase') return null;
+  return ctx.authSessionId || null;
 }
 
 /**
@@ -245,6 +275,17 @@ const CLOUDWATCH_SAFE_FIELDS = [
   // makes the herd shape (many concurrent reads to one box, KRTX-471) one
   // query instead of a hand rebuild from completion timestamps.
   'sandbox_inflight',
+  // Retry-loop entries (including ingress resolution) and the last failure
+  // category. No provider bodies, error messages or identifiers.
+  'proxy_attempts',
+  'proxy_last_failure',
+  // What the box said about itself on a proxied turn-verb answer
+  // (forward/daemon-timing.ts): the daemon's own handler wall and the peak
+  // event-loop slip it sampled. Aggregate-only. They split a slow upstream
+  // wait into 'the box answered slowly' vs 'the ingress hop took the time'
+  // (KRTX-4459) from the raw log line, not a post-hoc reconstruction.
+  'sandbox_daemon_ms',
+  'sandbox_loop_lag_ms',
   'config_pending_stages',
   'config_project_access_ms',
   'config_session_access_ms',

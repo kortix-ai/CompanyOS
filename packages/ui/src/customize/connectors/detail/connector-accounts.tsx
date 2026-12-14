@@ -11,6 +11,7 @@ import {
 } from '../../sections/connectors-view';
 import { isManagedConnectorProvider } from '../provider-label';
 import { AccountInfo } from './account-info';
+import { connectorHasAccessTab } from './connector-tabs';
 
 interface ConnectorAccountsProps {
   projectId: string;
@@ -28,6 +29,8 @@ interface ConnectorAccountsProps {
   showAccountInfo?: boolean;
   /** Sign an unsigned account in (the row's Connect). */
   onConnect?: (connection: Connection) => void;
+  /** Accounts sign in through a provider window: rows say "Sign in". */
+  signsIn?: boolean;
   /** Bumped to open "Add account" (a header button, or right after Install). */
   addRequest?: number;
   onAddRequestHandled?: () => void;
@@ -43,8 +46,8 @@ interface ConnectorAccountsProps {
  * (`ChannelConnectionSection`, its own per-platform connect flow) gets the
  * same one-list `ConnectionsList`:
  *
- * - Managed (Composio/Pipedream) — "Add" runs the hosted Connect Link OAuth
- *   flow (`usePipedreamConnectProject` / `usePipedreamConnectMember`).
+ * - Managed (Composio) — "Add" runs the hosted Connect Link OAuth
+ *   flow (`useConnectProjectAccount` / `useConnectMemberAccount`).
  * - Direct (openapi/http/mcp/graphql/postman/…) — "Add" creates the account
  *   then opens `SetCredentialModal` for it, wired inside `ConnectionsList`
  *   itself. Every row also gets a "Set credential" action to re-enter it.
@@ -70,14 +73,15 @@ export function ConnectorAccounts({
   onSetCredential,
   showAccountInfo = false,
   onConnect,
+  signsIn,
   addRequest,
   onAddRequestHandled,
 }: ConnectorAccountsProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const isManagedProvider = isManagedConnectorProvider(connector.provider);
-  // Email's accounts are inboxes (ConnectionsList's `isEmail` branch); Slack and
-  // Teams are one install each.
-  const isChannel = connector.provider === 'channel' && connector.platform !== 'email';
+  // Email's accounts are inboxes and phone's are numbers (ConnectionsList's
+  // `isEmail` and `isPhone` branches); Slack and Teams are one install each.
+  const isChannel = connector.provider === 'channel' && connector.platform !== 'email' && connector.platform !== 'phone';
   const showRoster =
     isManagedProvider && canManageConnections && connector.authorizationStrategy === 'user';
 
@@ -104,9 +108,12 @@ export function ConnectorAccounts({
         onStartSession={onStartSession}
         onSetCredential={onSetCredential}
         onConnect={onConnect}
+        signsIn={signsIn}
         addRequest={addRequest}
         onAddRequestHandled={onAddRequestHandled}
-        addVariant="default"
+        addVariant="secondary"
+        // Who may use each account lives on the Access tab, beside the agents.
+        showAudience={!connectorHasAccessTab(connector)}
         titleAddon={
           showAccountInfo ? (
             <AccountInfo projectId={projectId} displayName={displayName} />

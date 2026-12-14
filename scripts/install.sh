@@ -13,7 +13,7 @@
 set -euo pipefail
 
 # ─── Config ───────────────────────────────────────────────────────────────────
-REPO="${KORTIX_REPO:-kortix-ai/suna}"
+REPO="${KORTIX_REPO:-kortix-ai/CompanyOS}"
 INSTALL_HOME="${KORTIX_HOME:-$HOME/.kortix}"
 BINARY_NAME="kortix"
 CHANNEL="${KORTIX_CHANNEL:-prod}"
@@ -47,7 +47,7 @@ print_banner() {
     ╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═╝   ╚═╝   ╚═╝╚═╝  ╚═╝
 EOF
   printf "${N}\n"
-  printf "    ${W}The open-source AI Operating System${N}\n"
+  printf "    ${W}The open-source CompanyOS${N}\n"
   printf "    ${F}One-click CLI installer${N}\n"
   printf "\n"
 }
@@ -255,10 +255,10 @@ verify_install() {
 print_next_steps() {
   printf "\n"
   printf "  ${W}${B}Get started:${N}\n\n"
-  printf "    ${C}kortix login${N}           ${F}browser opens — one click to authorize${N}\n"
-  printf "    ${C}kortix projects ls${N}     ${F}list your projects${N}\n"
-  printf "    ${C}kortix projects link${N}   ${F}bind this directory to a project${N}\n"
-  printf "    ${C}kortix --help${N}          ${F}every command${N}\n"
+  printf "    ${C}kortix login${N}             ${F}browser opens — one click to authorize${N}\n"
+  printf "    ${C}kortix workspaces ls${N}     ${F}list your workspaces${N}\n"
+  printf "    ${C}kortix workspaces link${N}   ${F}bind this directory to a workspace${N}\n"
+  printf "    ${C}kortix --help${N}            ${F}every command${N}\n"
   printf "\n"
   printf "  ${F}Update later:${N} ${C}kortix update${N}\n"
   printf "  ${F}Remove:${N}      ${C}kortix uninstall${N}\n"

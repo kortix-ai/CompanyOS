@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  SANDBOX_PROVIDERS,
+  STORED_SANDBOX_PROVIDERS,
   type SessionWorking,
   ConnectorAuthorizationStrategySchema,
   ConnectionSchema,
@@ -32,6 +34,17 @@ import {
   SessionCreateAcceptedSchema,
   SessionCreateInputSchema,
   SessionUpdateInputSchema,
+  SESSION_GROUP_INSTRUCTIONS_MAX,
+  SessionGroupAssignInputSchema,
+  SessionGroupCreateInputSchema,
+  SessionGroupListSchema,
+  SessionGroupOrderInputSchema,
+  SessionGroupSchema,
+  SessionGroupSharingInputSchema,
+  SessionGroupUpdateInputSchema,
+  SessionGroupMemoryUpdateResultSchema,
+  SESSION_GROUP_DESCRIPTION_MAX,
+  SESSION_GROUP_NAME_MAX,
   SessionScopeInputSchema,
   SessionScopeSchema,
   SessionRuntimeContextSchema,
@@ -40,8 +53,6 @@ import {
   TriggerListSchema,
   TriggerSchema,
   UpdateConnectionCredentialInputSchema,
-  WarmProjectSessionResultSchema,
-  ClaimWarmProjectSessionInputSchema,
 } from '../index';
 
 const NOW = '2026-07-01T12:00:00.000Z';
@@ -133,31 +144,58 @@ function projectFixture(overrides: Record<string, unknown> = {}) {
     effective_project_role: 'manager',
     dashboard_url: 'https://kortix.com/projects/11111111-2222-4333-8444-555555555555',
     experimental: {
-      marketplace: false,
-      meta_agent: false,
       monitors: false,
       reminders: false,
       warm_sessions: false,
-      secrets_egress: false,
-      pooled_provider_secrets: false,
-      genui: false,
+      secrets_egress: true,
+      pooled_provider_secrets: true,
       us_region: false,
       event_triggers: false,
-      notification_center: false,
+      notification_center: true,
       volumes: false,
       drives: false,
       session_log_restore: false,
-      project_channels: false,
-      agent_rooms: false,
+      channels: false,
+      chat: false,
+      shared_drives: false,
       goals: false,
       workspace_volume: false,
       artifacts: false,
+      artifact_comments: false,
       email_channel: false,
+      session_groups: false,
+      chrome: false,
+      agent_teams: false,
+      voice_call: false,
+      chat_input: false,
+      chat_front: false,
+      spaces_proactive: false,
+      program_agents: false,
+      evals: false,
+      desktop_tabs: false,
+      review_swipe: false,
+      platinum_cache: false,
+      managed_pi: false,
+      sidebar_rail: false,
+      kortix_bot: false,
+      agent_rail: false,
+      config_volume: false,
+      change_request_automerge: false,
+      change_request_lifecycle: false,
+      path_access: false,
+      agent_vault: false,
+      agent_payments: false,
+      platinum_browser: false,
+      phone_channel: false,
+      library: false,
+      untrusted_sessions: false,
+      artifact_feature_flag: false,
+      canvas: false,
     },
     experimental_features: [],
     default_sandbox_provider: null,
     default_reasoning_effort: null,
-    available_sandbox_providers: ['daytona', 'platinum'],
+    available_sandbox_providers: ['platinum'],
     ...overrides,
   };
 }
@@ -169,11 +207,10 @@ function sessionFixture(overrides: Record<string, unknown> = {}) {
     project_id: '11111111-2222-4333-8444-555555555555',
     branch_name: 'kortix/session-1',
     base_ref: 'main',
-    sandbox_provider: 'daytona',
+    sandbox_provider: 'platinum',
     sandbox_id: null,
     sandbox_url: null,
     runtime_session_id: 'ses_abc',
-    opencode_session_id: 'ses_abc',
     name: 'Fix the login bug',
     custom_name: null,
     labels: [],
@@ -182,12 +219,12 @@ function sessionFixture(overrides: Record<string, unknown> = {}) {
     error: null,
     metadata: { name: 'Fix the login bug' },
     runtime_sessions: [],
-    opencode_sessions: [],
     created_by: '99999999-8888-4777-8666-555555555555',
     owner_email: null,
     visibility: 'private',
     origin: 'user',
     space_id: null,
+    group_id: null,
     first_prompt: null,
     reply_count: null,
     secrets_allowlist: null,
@@ -296,7 +333,7 @@ describe('ProjectSchema', () => {
     expect(parsed.project_role).toBeNull();
   });
 
-  test('accepts Platinum and Daytona and rejects retired sandbox providers in project pin fields', () => {
+  test('accepts Platinum and a stored Daytona pin and rejects retired sandbox providers in project pin fields', () => {
     expect(() =>
       ProjectSchema.parse(
         projectFixture({
@@ -331,7 +368,7 @@ describe('ProjectSchema', () => {
   });
 
   test('rejects an experimental map missing a registered key', () => {
-    const { meta_agent: _dropped, ...partial } = projectFixture().experimental as Record<
+    const { reminders: _dropped, ...partial } = projectFixture().experimental as Record<
       string,
       boolean
     >;
@@ -357,6 +394,21 @@ describe('ProjectSchema', () => {
     const experimental = projectFixture().experimental as Record<string, boolean>;
     expect(ProjectSchema.parse(projectFixture({ experimental: { ...experimental, pi_harness: true } })).experimental.pi_harness).toBe(true);
     expect(() => ProjectSchema.parse(projectFixture({ experimental: { ...experimental, pi_harness: false } }))).toThrow();
+  });
+
+  test('experimental carries the removed meta_agent key only as a constant true', () => {
+    // Wire compat: the API still sends `meta_agent: true`; My Kortix follows kortix.yaml `builtin_agents` alone.
+    const experimental = projectFixture().experimental as Record<string, boolean>;
+    expect(FEATURE_FLAG_KEYS as readonly string[]).not.toContain('meta_agent');
+    expect(ProjectSchema.parse(projectFixture({ experimental: { ...experimental, meta_agent: true } })).experimental.meta_agent).toBe(true);
+    expect(() => ProjectSchema.parse(projectFixture({ experimental: { ...experimental, meta_agent: false } }))).toThrow();
+  });
+
+  test('experimental carries the graduated genui key only as a constant true', () => {
+    // Wire compat: the API still sends `genui: true`; older web, SDK and mobile clients render blocks only while it is true.
+    const experimental = projectFixture().experimental as Record<string, boolean>;
+    expect(ProjectSchema.parse(projectFixture({ experimental: { ...experimental, genui: true } })).experimental.genui).toBe(true);
+    expect(() => ProjectSchema.parse(projectFixture({ experimental: { ...experimental, genui: false } }))).toThrow();
   });
 
   test('experimental carries the graduated connectors_v2 and connectors_api_discover keys only as a constant true', () => {
@@ -431,35 +483,106 @@ describe('ProjectSessionSchema', () => {
   });
 });
 
-describe('warm project session schemas', () => {
-  test('accepts the ensure response with workspace refresh state', () => {
-    expect(
-      WarmProjectSessionResultSchema.parse({
-        session: sessionFixture(),
-        reused: true,
-        workspace_refresh: {
-          status: 'updated',
-          before_sha: 'abc123',
-          after_sha: 'def456',
-        },
-      }),
-    ).toMatchObject({
-      reused: true,
-      workspace_refresh: { status: 'updated' },
-    });
+describe('session group contracts', () => {
+  const GROUP = {
+    group_id: '22222222-3333-4444-8555-666666666666',
+    name: 'Store A',
+    description: null,
+    instructions: null,
+    memory_auto_update: true,
+    memory_updated_at: null,
+    icon: { glyph: { name: 'Storefront', color: 'blue' } },
+    visibility: 'private' as const,
+    member_ids: [],
+    people: [{ user_id: '99999999-8888-4777-8666-555555555555', name: 'Ana', email: 'ana@example.test', avatar_url: null, is_creator: true, workspace_role: 'owner' as const, added_at: null }],
+    tabs: [],
+    can_manage: true,
+    position: 0,
+    created_by: '99999999-8888-4777-8666-555555555555',
+    created_at: NOW,
+    updated_at: NOW,
+  };
+
+  test('a session carries the group it is filed in, or null', () => {
+    expect(ProjectSessionSchema.parse(sessionFixture()).group_id).toBeNull();
+    expect(ProjectSessionSchema.parse(sessionFixture({ group_id: GROUP.group_id })).group_id).toBe(GROUP.group_id);
+    expect(ProjectSessionSchema.safeParse(sessionFixture({ group_id: 'store-a' })).success).toBe(false);
   });
 
-  test('requires an RFC 4122 v4 session_id for claims', () => {
-    expect(
-      ClaimWarmProjectSessionInputSchema.safeParse({
-        session_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
-        agent_name: 'default',
-        sandbox_slug: 'default',
-      }).success,
-    ).toBe(true);
-    expect(ClaimWarmProjectSessionInputSchema.safeParse({ session_id: 'not-a-uuid' }).success).toBe(
-      false,
-    );
+  test('a group and the list parse strictly', () => {
+    expect(SessionGroupSchema.parse(GROUP)).toEqual(GROUP);
+    expect(SessionGroupListSchema.parse({ groups: [GROUP] }).groups).toHaveLength(1);
+    expect(SessionGroupSchema.safeParse({ ...GROUP, color: 'red' }).success).toBe(false);
+  });
+
+  test('a name is trimmed and 1..SESSION_GROUP_NAME_MAX characters', () => {
+    expect(SessionGroupCreateInputSchema.parse({ name: '  Store A  ' })).toEqual({ name: 'Store A' });
+    expect(SessionGroupCreateInputSchema.safeParse({ name: '   ' }).success).toBe(false);
+    expect(SessionGroupCreateInputSchema.safeParse({ name: 'x'.repeat(SESSION_GROUP_NAME_MAX + 1) }).success).toBe(false);
+    expect(SessionGroupCreateInputSchema.safeParse({ name: 'x'.repeat(SESSION_GROUP_NAME_MAX) }).success).toBe(true);
+    expect(SessionGroupUpdateInputSchema.parse({ name: ' Store B ' })).toEqual({ name: 'Store B' });
+    expect(SessionGroupCreateInputSchema.safeParse({ name: 'Store A', position: 3 }).success).toBe(false);
+  });
+
+  test('a description is trimmed, at most SESSION_GROUP_DESCRIPTION_MAX characters, and null clears it', () => {
+    expect(SessionGroupCreateInputSchema.parse({ name: 'A', description: '  Launch plan  ' })).toEqual({ name: 'A', description: 'Launch plan' });
+    expect(SessionGroupCreateInputSchema.safeParse({ name: 'A', description: 'x'.repeat(SESSION_GROUP_DESCRIPTION_MAX + 1) }).success).toBe(false);
+    expect(SessionGroupUpdateInputSchema.parse({ description: null })).toEqual({ description: null });
+    expect(SessionGroupUpdateInputSchema.safeParse({}).success).toBe(false);
+  });
+
+  test('memory_auto_update is a group field and alone is a valid update; the update result has its three fields', () => {
+    expect(SessionGroupUpdateInputSchema.parse({ memory_auto_update: false })).toEqual({ memory_auto_update: false });
+    expect(SessionGroupUpdateInputSchema.safeParse({ memory_auto_update: 'no' }).success).toBe(false);
+    expect(SessionGroupSchema.safeParse({ ...GROUP, memory_auto_update: undefined }).success).toBe(false);
+    expect(SessionGroupSchema.parse({ ...GROUP, memory_updated_at: '2026-11-28T12:00:00.000Z' }).memory_updated_at).toBe('2026-11-28T12:00:00.000Z');
+    expect(SessionGroupMemoryUpdateResultSchema.parse({ updated_pages: 2, sessions: 1, memory_updated_at: null })).toEqual({ updated_pages: 2, sessions: 1, memory_updated_at: null });
+    expect(SessionGroupMemoryUpdateResultSchema.safeParse({ updated_pages: -1, sessions: 1, memory_updated_at: null }).success).toBe(false);
+  });
+
+  test('instructions are trimmed, at most SESSION_GROUP_INSTRUCTIONS_MAX characters, null clears them, and alone are a valid update', () => {
+    expect(SESSION_GROUP_INSTRUCTIONS_MAX).toBe(8000);
+    expect(SessionGroupCreateInputSchema.parse({ name: 'A', instructions: '  Answer in German.  ' })).toEqual({ name: 'A', instructions: 'Answer in German.' });
+    expect(SessionGroupUpdateInputSchema.parse({ instructions: 'x'.repeat(SESSION_GROUP_INSTRUCTIONS_MAX) }).instructions).toHaveLength(8000);
+    expect(SessionGroupUpdateInputSchema.safeParse({ instructions: 'x'.repeat(SESSION_GROUP_INSTRUCTIONS_MAX + 1) }).success).toBe(false);
+    expect(SessionGroupUpdateInputSchema.parse({ instructions: null })).toEqual({ instructions: null });
+    expect(SessionGroupSchema.parse({ ...GROUP, instructions: 'Answer in German.' }).instructions).toBe('Answer in German.');
+    expect(SessionGroupSchema.safeParse({ ...GROUP, instructions: undefined }).success).toBe(false);
+  });
+
+  test('an icon is an emoji or a glyph, never both; null clears it on update', () => {
+    expect(SessionGroupCreateInputSchema.parse({ name: 'A', icon: { emoji: '🚀' } }).icon).toEqual({ emoji: '🚀' });
+    expect(SessionGroupCreateInputSchema.parse({ name: 'A', icon: { glyph: { name: 'Rocket', color: 'red' } } }).icon).toEqual({
+      glyph: { name: 'Rocket', color: 'red' },
+    });
+    expect(SessionGroupCreateInputSchema.safeParse({ name: 'A', icon: { emoji: '🚀', glyph: { name: 'Rocket', color: 'red' } } }).success).toBe(false);
+    expect(SessionGroupCreateInputSchema.safeParse({ name: 'A', icon: null }).success).toBe(false);
+    expect(SessionGroupUpdateInputSchema.parse({ icon: null })).toEqual({ icon: null });
+    expect(SessionGroupSchema.parse({ ...GROUP, icon: null }).icon).toBeNull();
+  });
+
+  test('sharing: private (with or without people) or project; ids are uuids, each once; nothing else', () => {
+    const ana = '11111111-2222-4333-8444-555555555555';
+    expect(SessionGroupSharingInputSchema.parse({ visibility: 'private' })).toEqual({ visibility: 'private', member_ids: [] });
+    expect(SessionGroupSharingInputSchema.parse({ visibility: 'private', member_ids: [ana] }).member_ids).toEqual([ana]);
+    expect(SessionGroupSharingInputSchema.safeParse({ visibility: 'private', member_ids: [ana, ana] }).success).toBe(false);
+    expect(SessionGroupSharingInputSchema.safeParse({ visibility: 'private', member_ids: ['ana'] }).success).toBe(false);
+    expect(SessionGroupSharingInputSchema.safeParse({ visibility: 'everyone' }).success).toBe(false);
+    expect(SessionGroupSchema.safeParse({ ...GROUP, visibility: 'restricted' }).success).toBe(false);
+  });
+
+  test('an order names each group once, by id', () => {
+    const ids = ['22222222-3333-4444-8555-666666666666', '22222222-3333-4444-8555-777777777777'];
+    expect(SessionGroupOrderInputSchema.parse({ group_ids: ids }).group_ids).toEqual(ids);
+    expect(SessionGroupOrderInputSchema.safeParse({ group_ids: [ids[0], ids[0]] }).success).toBe(false);
+    expect(SessionGroupOrderInputSchema.safeParse({ group_ids: ['store-a'] }).success).toBe(false);
+  });
+
+  test('filing takes a group id, or null for no group', () => {
+    expect(SessionGroupAssignInputSchema.parse({ group_id: GROUP.group_id })).toEqual({ group_id: GROUP.group_id });
+    expect(SessionGroupAssignInputSchema.parse({ group_id: null })).toEqual({ group_id: null });
+    expect(SessionGroupAssignInputSchema.safeParse({}).success).toBe(false);
+    expect(SessionGroupAssignInputSchema.safeParse({ group_id: 'store-a' }).success).toBe(false);
   });
 });
 
@@ -470,7 +593,7 @@ describe('SessionStartResultSchema', () => {
       agent_name: 'default',
       retriable: true,
       sandbox: null,
-      opencode_session_id: null,
+      runtime_session_id: null,
     });
     expect(parsed.runtime_url).toBeUndefined();
   });
@@ -481,7 +604,7 @@ describe('SessionStartResultSchema', () => {
       agent_name: 'default',
       retriable: false,
       sandbox: sandboxFixture(),
-      opencode_session_id: 'ses_abc',
+      runtime_session_id: 'ses_abc',
       runtime_url: '/p/sbx-123/8000',
       reason: 'pinned',
     });
@@ -494,7 +617,7 @@ describe('SessionStartResultSchema', () => {
       agent_name: 'default',
       retriable: false,
       sandbox: sandboxFixture({ status: 'error' }),
-      opencode_session_id: null,
+      runtime_session_id: null,
       failure: {
         category: 'provider-capacity',
         message: 'The sandbox provider is at capacity right now. Try again in a minute.',
@@ -511,14 +634,14 @@ describe('SessionStartResultSchema', () => {
         agent_name: 'default',
         retriable: true,
         sandbox: null,
-        opencode_session_id: null,
+        runtime_session_id: null,
       }),
     ).toThrow();
   });
 });
 
 describe('pending session prompt contract', () => {
-  test('accepts a durable prompt draft on normal create and warm claim', () => {
+  test('accepts a durable prompt draft on create', () => {
     const pendingPrompt = {
       text: 'Map the flood risk for this parcel.',
       agent: 'kortix',
@@ -529,12 +652,6 @@ describe('pending session prompt contract', () => {
 
     expect(
       SessionCreateInputSchema.strict().parse({ pending_prompt: pendingPrompt }).pending_prompt,
-    ).toEqual(pendingPrompt);
-    expect(
-      ClaimWarmProjectSessionInputSchema.strict().parse({
-        session_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
-        pending_prompt: pendingPrompt,
-      }).pending_prompt,
     ).toEqual(pendingPrompt);
   });
 
@@ -554,13 +671,45 @@ describe('pending session prompt contract', () => {
   });
 });
 
+describe('session create from an old CLI', () => {
+  // `kortix sessions new --model` in CLI v0.13.0–v0.14.19 sends the pin twice:
+  // `body.model = body.opencode_model = <id>`. #11848 removed `opencode_model`
+  // from this strict schema, so every such create answered 400
+  // `unrecognized_keys` from v0.15.0 on, although `model` was right beside it.
+  test('accepts the body a v0.14 CLI sends with --model', () => {
+    const parsed = SessionCreateInputSchema.parse({
+      initial_prompt: 'Reply with OK.',
+      title_source: 'Reply with OK.',
+      model: 'kortix/glm-5.3-flash',
+      opencode_model: 'kortix/glm-5.3-flash',
+    });
+    expect(parsed.model).toBe('kortix/glm-5.3-flash');
+    expect(parsed.opencode_model).toBe('kortix/glm-5.3-flash');
+  });
+
+  test('still refuses a key no client ever sent', () => {
+    expect(() => SessionCreateInputSchema.parse({ model: 'kortix/glm-5.3-flash', zz_probe: 1 })).toThrow();
+  });
+});
+
 describe('ProjectSessionSandboxSchema', () => {
-  test('accepts every provider the platform can emit', () => {
+  test('accepts every provider a stored row can name', () => {
     for (const provider of ['platinum', 'daytona']) {
       expect(() =>
         ProjectSessionSandboxSchema.strict().parse(sandboxFixture({ provider })),
       ).not.toThrow();
     }
+    expect(() => ProjectSessionSandboxSchema.strict().parse(sandboxFixture({ provider: 'e2b' }))).toThrow();
+  });
+});
+
+describe('sandbox provider input and output enums', () => {
+  test('a request selects Platinum only; a response may still name a stored Daytona row', () => {
+    expect([...SANDBOX_PROVIDERS]).toEqual(['platinum']);
+    expect([...STORED_SANDBOX_PROVIDERS]).toEqual(['platinum', 'daytona']);
+    expect(SessionCreateInputSchema.safeParse({ provider: 'platinum' }).success).toBe(true);
+    expect(SessionCreateInputSchema.safeParse({ provider: 'daytona' }).success).toBe(false);
+    expect(ProjectSessionSchema.shape.sandbox_provider.safeParse('daytona').success).toBe(true);
   });
 });
 
@@ -826,25 +975,41 @@ describe('envelopes', () => {
     // The static tuple order of a zod `keyof()` follows union order, which tsgo
     // (TypeScript 7) sorts differently from tsc 5; the runtime order is the contract.
     expect(FEATURE_FLAG_KEYS as readonly string[]).toEqual([
-      'marketplace',
-      'meta_agent',
       'reminders',
-      'warm_sessions',
-      'secrets_egress',
-      'pooled_provider_secrets',
-      'genui',
       'us_region',
       'event_triggers',
-      'notification_center',
-      'volumes',
-      'drives',
-      'session_log_restore',
-      'project_channels',
-      'agent_rooms',
+      'channels',
+      'chat',
+      'shared_drives',
       'goals',
-      'workspace_volume',
-      'artifacts',
       'email_channel',
+      'phone_channel',
+      'session_groups',
+      'agent_teams',
+      'voice_call',
+      'chat_input',
+      'chat_front',
+      'spaces_proactive',
+      'program_agents',
+      'evals',
+      'desktop_tabs',
+      'review_swipe',
+      'platinum_cache',
+      'managed_pi',
+      'sidebar_rail',
+      'kortix_bot',
+      'agent_rail',
+      'config_volume',
+      'change_request_automerge',
+      'change_request_lifecycle',
+      'path_access',
+      'agent_vault',
+      'agent_payments',
+      'platinum_browser',
+      'library',
+      'untrusted_sessions',
+      'artifact_feature_flag',
+      'canvas',
     ]);
   });
 
@@ -890,7 +1055,7 @@ describe('SessionCreateInputSchema runtime_context', () => {
     const parsed = SessionCreateInputSchema.parse({
       session_id: '11111111-1111-4111-a111-111111111111',
       agent_name: 'veyris',
-      provider: 'daytona',
+      provider: 'platinum',
       branch_already_created: true,
       initial_prompt: 'Do the task.\n\n--- session contract ---\n…',
       title_source: 'Do the task.',
@@ -967,7 +1132,6 @@ describe('SessionCreateInputSchema runtime_context', () => {
         agentName: 'veyris',
         sandboxSlug: 'default',
         initialPrompt: 'hello',
-        opencodeModel: 'kortix/glm-5.3-flash',
         sessionId: '11111111-1111-4111-a111-111111111111',
         branchAlreadyCreated: true,
       }).success,
@@ -1219,7 +1383,7 @@ describe('session scope contracts', () => {
       connector_bindings_inherit_unbound: true,
       applied_live: true,
       detail:
-        'Applied to the running sandbox now — the OpenCode process and new shells see the new scope.',
+        'Applied to the running sandbox now — the agent runtime and new shells see the new scope.',
     };
     expect(SessionScopeSchema.parse(value)).toEqual(value);
   });
@@ -1438,6 +1602,19 @@ describe('native OAuth2 lifecycle schemas', () => {
       scopes: ['read'],
     });
   });
+
+  // A failed .url() check does not stop the refine after it. The refine must
+  // report an issue, not throw: a throw is a 500 on the authorize route.
+  test.each(['//attacker.example', 'not a url', 'https//x'])(
+    'a malformed redirect URI %p is a validation issue, not a throw',
+    (value) => {
+      for (const field of ['success_redirect_uri', 'error_redirect_uri'] as const) {
+        const result = OAuth2AuthorizationStartInputSchema.safeParse({ [field]: value });
+        expect(result.success).toBe(false);
+        expect(result.error?.issues.map((issue) => issue.path.join('.'))).toContain(field);
+      }
+    },
+  );
 });
 
 describe('removed usage-attribution fields', () => {

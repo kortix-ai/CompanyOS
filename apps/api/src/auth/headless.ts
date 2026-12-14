@@ -1,7 +1,7 @@
 /**
  * Headless regular auth — `/v1/auth/*` public routes.
  *
- * Sign-up, password sign-in, magic link + OTP, social sign-in (PKCE), refresh
+ * Sign-up, password sign-in, magic link, social sign-in (PKCE), refresh
  * and password reset, served by the Kortix API so a client (the SDK, a CLI, a
  * native app, a third-party backend) never talks to Supabase. Each route is a
  * thin, rate-limited translation to GoTrue (./gotrue.ts); the responses are
@@ -26,10 +26,14 @@ import type { AppEnv } from '../types';
 import { TokenBucketRateLimiter } from '../shared/rate-limit';
 import { auditLoginFail } from '../middleware/auth-audit';
 import { gotrue, gotrueAuthorizeUrl, sessionFrom, type GoTrueUser } from './gotrue';
+import { authEmailState } from './email-cooldown';
 import { ssoEnforcedForEmail } from '../repositories/sso';
+import { isLoopbackHost } from '../repositories/oauth-clients';
 import { canSignUp } from '../shared/access-control-cache';
 import { requestClientIp, requestClientKey } from '../middleware/client-ip';
 import { config } from '../config';
+import { captureProductEvent } from '../shared/product-analytics';
+import { analyticsSource } from '../middleware/analytics-source';
 
 export const headlessAuthRouter = makeOpenApiApp<AppEnv>();
 
@@ -51,6 +55,12 @@ const UserSchema = z.object({ id: z.string(), email: z.string().nullable().optio
 const SessionResponse = z.object({ session: SessionSchema, user: UserSchema });
 const Email = z.string().email().max(320);
 const OTP_TYPES = ['magiclink', 'signup', 'recovery', 'email', 'email_change'] as const;
+/**
+ * GoTrue's emailed token hash: hex SHA-224 (56 characters), `pkce_`-prefixed
+ * for a PKCE flow. It is the only email credential the API trades for a
+ * session; the numeric code from the same email is refused.
+ */
+const TOKEN_HASH = /^(pkce_)?[0-9a-f]{56}$/;
 
 function throttled(c: Context): Response | null {
   const key = requestClientKey(c);
@@ -63,12 +73,44 @@ function throttled(c: Context): Response | null {
   );
 }
 
-/** `redirect_to` is handed to GoTrue, which enforces its own allow-list; we only refuse non-http(s). */
+/**
+ * 429 `over_email_send_rate_limit` when an auth email went to this address less
+ * than a minute ago (auth/email-cooldown.ts). GoTrue answers the same code for
+ * its own per-user interval, so a client handles both the same way.
+ */
+async function emailCoolingDown(c: Context, email: string): Promise<Response | null> {
+  const { retryAfterSeconds } = await authEmailState(email);
+  if (!retryAfterSeconds) return null;
+  return c.json(
+    {
+      error: 'over_email_send_rate_limit',
+      error_description: `An email was sent to this address less than a minute ago. Check the inbox and the spam folder, or retry in ${retryAfterSeconds} s.`,
+    },
+    429,
+    { 'retry-after': String(retryAfterSeconds) },
+  );
+}
+
+/**
+ * `redirect_to` is a local trust boundary (CWE-601, KRTX-4024): the API enforces
+ * its own allow-list instead of relying on GoTrue's. An entry must be an
+ * absolute http(s) URL without a fragment; http is allowed only on loopback
+ * (RFC 8252 §7.3, the rules of repositories/oauth-clients.ts) and every other
+ * entry must carry exactly config.FRONTEND_URL's origin — otherwise GoTrue's
+ * own allow-list is the only thing behind an attacker-chosen origin. `undefined`
+ * drops the param for the email flows (GoTrue falls back to its SiteURL); on
+ * /sign-in/oauth it is the 400 invalid_request below.
+ */
 function safeRedirect(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.trim()) return undefined;
   try {
     const url = new URL(value.trim());
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : undefined;
+    const loopback = isLoopbackHost(url.hostname);
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.hash) return undefined;
+    if (url.protocol === 'http:' && !loopback) return undefined;
+    if (loopback) return url.toString();
+    if (url.origin !== new URL(config.FRONTEND_URL).origin) return undefined;
+    return url.toString();
   } catch {
     return undefined;
   }
@@ -99,12 +141,36 @@ async function ssoRequired(c: Context, email: string): Promise<Response | null> 
   );
 }
 
-function sessionResponse(c: Context, body: Record<string, unknown>, status: 200 | 201 = 200) {
+/** The OAuth provider of a session body (`google`, `github`, …), or `oauth`. */
+function oauthProvider(body: Record<string, unknown>): string {
+  const provider = (body.user as { app_metadata?: { provider?: unknown } } | undefined)?.app_metadata?.provider;
+  return typeof provider === 'string' && /^[a-z0-9_-]{1,32}$/.test(provider) ? provider : 'oauth';
+}
+
+/**
+ * `loginMethod`: a sign-in (password, otp = an email link's token hash, oauth) reports `user_logged_in`; a
+ * token refresh passes none and reports nothing.
+ */
+function sessionResponse(
+  c: Context,
+  body: Record<string, unknown>,
+  status: 200 | 201 = 200,
+  loginMethod?: string,
+) {
   const session = sessionFrom(body);
   if (!session) {
     return c.json({ error: 'auth_error', error_description: 'Supabase returned no session' }, 502);
   }
-  return c.json({ session, user: (body.user as GoTrueUser | undefined) ?? null }, status);
+  const user = (body.user as GoTrueUser | undefined) ?? null;
+  const userId = (user as { id?: unknown } | null)?.id;
+  if (loginMethod && typeof userId === 'string') {
+    captureProductEvent({
+      userId,
+      event: 'user_logged_in',
+      properties: { method: loginMethod, source: analyticsSource(c) },
+    });
+  }
+  return c.json({ session, user }, status);
 }
 
 // ─── GET /client-config ──────────────────────────────────────────────────────
@@ -119,6 +185,9 @@ headlessAuthRouter.openapi(
   createRoute({
     method: 'get',
     path: '/client-config',
+    operationId: 'auth.client_config.get',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
     tags: ['auth'],
     summary: 'Public sign-in configuration for a client that knows only the API URL',
     responses: {
@@ -159,6 +228,9 @@ headlessAuthRouter.openapi(
   createRoute({
     method: 'post',
     path: '/signup',
+    operationId: 'auth.signup',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
     tags: ['auth'],
     summary: 'Create an account with email + password (headless)',
     request: {
@@ -169,7 +241,7 @@ headlessAuthRouter.openapi(
             schema: z.object({
               email: Email,
               password: z.string().min(8).max(256),
-              data: z.record(z.unknown()).optional(),
+              data: z.record(z.string(), z.unknown()).optional(),
               redirect_to: z.string().optional(),
             }),
           },
@@ -198,6 +270,8 @@ headlessAuthRouter.openapi(
       auditLoginFail({ c, reason: 'signup_closed', authType: 'supabase' });
       return c.json({ error: 'signup_closed', error_description: 'Sign-ups are closed for this email address.' }, 403);
     }
+    const coolingDown = await emailCoolingDown(c, email);
+    if (coolingDown) return coolingDown;
     const result = await gotrue<Record<string, unknown>>('/signup', {
       body: { email, password: body.password, data: body.data ?? {} },
       clientIp: requestClientIp(c),
@@ -220,6 +294,9 @@ headlessAuthRouter.openapi(
   createRoute({
     method: 'post',
     path: '/sign-in/password',
+    operationId: 'auth.sign_in.password',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
     tags: ['auth'],
     summary: 'Sign in with email + password (headless)',
     request: { body: { required: true, content: { 'application/json': { schema: z.object({ email: Email, password: z.string().min(1).max(256) }) } } } },
@@ -240,7 +317,7 @@ headlessAuthRouter.openapi(
       auditLoginFail({ c, reason: `password_rejected:${result.body.error ?? result.status}`, authType: 'supabase' });
       return upstreamError(c, result);
     }
-    return sessionResponse(c, result.body);
+    return sessionResponse(c, result.body, 200, 'password');
   },
 );
 
@@ -250,8 +327,11 @@ headlessAuthRouter.openapi(
   createRoute({
     method: 'post',
     path: '/sign-in/magic-link',
+    operationId: 'auth.sign_in.magic_link',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
     tags: ['auth'],
-    summary: 'Email a magic link / one-time code (headless)',
+    summary: 'Email a sign-in link (headless)',
     request: {
       body: {
         required: true,
@@ -261,7 +341,7 @@ headlessAuthRouter.openapi(
               email: Email,
               create_user: z.boolean().optional(),
               redirect_to: z.string().optional(),
-              data: z.record(z.unknown()).optional(),
+              data: z.record(z.string(), z.unknown()).optional(),
             }),
           },
         },
@@ -275,6 +355,8 @@ headlessAuthRouter.openapi(
     const body = c.req.valid('json');
     const denied = await ssoRequired(c, body.email);
     if (denied) return denied;
+    const coolingDown = await emailCoolingDown(c, body.email);
+    if (coolingDown) return coolingDown;
     const result = await gotrue('/otp', {
       body: { email: body.email.trim().toLowerCase(), create_user: body.create_user ?? true, data: body.data ?? {} },
       clientIp: requestClientIp(c),
@@ -291,14 +373,22 @@ headlessAuthRouter.openapi(
   createRoute({
     method: 'post',
     path: '/verify-otp',
+    operationId: 'auth.otp.verify',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
     tags: ['auth'],
-    summary: 'Exchange an emailed code for a session (headless)',
+    summary: "Exchange an emailed link's token hash for a session (headless)",
+    description:
+      'Takes `token_hash` from the link in a sign-in, sign-up, recovery or email-change email. ' +
+      'The numeric code GoTrue also generates is never mailed and never accepted: a body with ' +
+      '`email` or `token` answers 400.',
     request: {
       body: {
         required: true,
         content: {
           'application/json': {
-            schema: z.object({ email: Email, token: z.string().min(4).max(64), type: z.enum(OTP_TYPES) }),
+            // `.strict()`: the retired `{ email, token }` code form is a 400, never a fallback.
+            schema: z.object({ token_hash: z.string().regex(TOKEN_HASH), type: z.enum(OTP_TYPES) }).strict(),
           },
         },
       },
@@ -309,18 +399,27 @@ headlessAuthRouter.openapi(
     const limited = throttled(c);
     if (limited) return limited;
     const body = c.req.valid('json');
-    // Every OTP type answers with a session, recovery included.
-    const denied = await ssoRequired(c, body.email);
-    if (denied) return denied;
+    // Every type answers with a session, recovery included.
     const result = await gotrue<Record<string, unknown>>('/verify', {
-      body: { email: body.email.trim().toLowerCase(), token: body.token.trim(), type: body.type },
+      body: { token_hash: body.token_hash, type: body.type },
       clientIp: requestClientIp(c),
     });
     if (!result.ok) {
       auditLoginFail({ c, reason: `otp_rejected:${result.body.error ?? result.status}`, authType: 'supabase' });
       return upstreamError(c, result);
     }
-    return sessionResponse(c, result.body);
+    // A token hash names no address up front, so the SSO-only rule runs on
+    // the account GoTrue just signed in, and that sign-in ends at once.
+    const verifiedEmail = (result.body.user as { email?: unknown } | undefined)?.email;
+    if (typeof verifiedEmail === 'string') {
+      const denied = await ssoRequired(c, verifiedEmail);
+      if (denied) {
+        const accessToken = sessionFrom(result.body)?.access_token;
+        if (accessToken) await gotrue('/logout', { method: 'POST', bearer: accessToken, body: {}, query: { scope: 'local' } });
+        return denied;
+      }
+    }
+    return sessionResponse(c, result.body, 200, 'otp');
   },
 );
 
@@ -336,6 +435,9 @@ headlessAuthRouter.openapi(
   createRoute({
     method: 'post',
     path: '/sign-in/oauth',
+    operationId: 'auth.sign_in.oauth',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
     tags: ['auth'],
     summary: 'Start a social sign-in (PKCE): returns the provider URL and the code verifier to keep',
     request: {
@@ -358,7 +460,7 @@ headlessAuthRouter.openapi(
     if (limited) return limited;
     const body = c.req.valid('json');
     const redirectTo = safeRedirect(body.redirect_to);
-    if (!redirectTo) return c.json({ error: 'invalid_request', error_description: 'redirect_to must be an absolute http(s) URL' }, 400);
+    if (!redirectTo) return c.json({ error: 'invalid_request', error_description: 'redirect_to must be an absolute http(s) URL on the deployment web origin (or an http:// localhost)' }, 400);
     const verifierBytes = new Uint8Array(48);
     crypto.getRandomValues(verifierBytes);
     const codeVerifier = b64url(verifierBytes);
@@ -381,6 +483,9 @@ headlessAuthRouter.openapi(
   createRoute({
     method: 'post',
     path: '/oauth/exchange',
+    operationId: 'auth.oauth.exchange',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
     tags: ['auth'],
     summary: 'Exchange the social sign-in code (+ PKCE verifier) for a session',
     request: { body: { required: true, content: { 'application/json': { schema: z.object({ code: z.string().min(1), code_verifier: z.string().min(1) }) } } } },
@@ -399,7 +504,7 @@ headlessAuthRouter.openapi(
       auditLoginFail({ c, reason: `oauth_exchange_rejected:${result.body.error ?? result.status}`, authType: 'supabase' });
       return upstreamError(c, result);
     }
-    return sessionResponse(c, result.body);
+    return sessionResponse(c, result.body, 200, oauthProvider(result.body));
   },
 );
 
@@ -409,6 +514,9 @@ headlessAuthRouter.openapi(
   createRoute({
     method: 'post',
     path: '/refresh',
+    operationId: 'auth.session.refresh',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
     tags: ['auth'],
     summary: 'Rotate a session with its refresh token (headless)',
     request: { body: { required: true, content: { 'application/json': { schema: z.object({ refresh_token: z.string().min(1) }) } } } },
@@ -456,6 +564,9 @@ headlessAuthRouter.openapi(
   createRoute({
     method: 'post',
     path: '/sign-in/sso',
+    operationId: 'auth.sign_in.sso',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
     tags: ['auth'],
     summary: 'Start enterprise SSO for an email domain (headless)',
     description:
@@ -496,8 +607,11 @@ headlessAuthRouter.openapi(
   createRoute({
     method: 'post',
     path: '/password/reset',
+    operationId: 'auth.password.reset',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
     tags: ['auth'],
-    summary: 'Email a password-recovery link / code (headless)',
+    summary: 'Email a password-recovery link (headless)',
     request: { body: { required: true, content: { 'application/json': { schema: z.object({ email: Email, redirect_to: z.string().optional() }) } } } },
     responses: { 200: json(z.object({ sent: z.literal(true) }), 'Email sent (also when the address is unknown)'), ...errors(400, 429) },
   }),
@@ -505,6 +619,11 @@ headlessAuthRouter.openapi(
     const limited = throttled(c);
     if (limited) return limited;
     const body = c.req.valid('json');
+    // One auth email per address per minute, the same guard /signup and
+    // /sign-in/magic-link already apply (CWE-770): a reset is exactly the flow
+    // a user clicks repeatedly while waiting for the mail.
+    const coolingDown = await emailCoolingDown(c, body.email);
+    if (coolingDown) return coolingDown;
     const result = await gotrue('/recover', {
       body: { email: body.email.trim().toLowerCase() },
       clientIp: requestClientIp(c),

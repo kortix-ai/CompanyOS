@@ -9,6 +9,7 @@ import { type App, type AppDeployment, type ProjectTrigger } from '@kortix/sdk';
 import { useLocale, useTranslations } from '@/i18n/use-translations';
 import type { UiTranslator } from '@/i18n/translator';
 import type { ReactNode } from 'react';
+import { AppEventsSection, LastEventFact } from './app-events';
 
 /**
  * What a background App shows when it is opened: it has no page, so the view
@@ -19,17 +20,25 @@ import type { ReactNode } from 'react';
  * it, where does it answer. A row with no answer is left out.
  */
 export function AppOverview({
+  projectId,
   app,
   triggers,
   latest,
   onVersions,
+  canDeploy = false,
+  focusEventId = null,
 }: {
+  projectId: string;
   app: App;
   triggers: ProjectTrigger[];
+  /** The operations view (project.app.deploy): the App's events and the test event. */
+  canDeploy?: boolean;
   /** The newest deployment, when the viewer may read deployments. */
   latest?: AppDeployment;
   /** Absent: the viewer may not see versions. */
   onVersions?: () => void;
+  /** Open the Events section on this event id. */
+  focusEventId?: string | null;
 }) {
   const t = useTranslations('hardcodedUi.i18nComplete');
   const locale = useLocale();
@@ -47,7 +56,7 @@ export function AppOverview({
         </header>
 
         {status.deployed ? (
-          <dl className="bg-background overflow-hidden rounded-md border">
+          <dl className="bg-background overflow-hidden rounded-lg border">
             <Fact label={t.raw('text920e413c7d41')}>
               <span className="flex items-center gap-2">
                 <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full', status.dot)} />
@@ -71,6 +80,11 @@ export function AppOverview({
                 <TriggerList t={t} rows={startsOn} detail={() => null} />
               </Fact>
             ) : null}
+            {startsOn.length ? (
+              <Fact label={t.raw('texta76d8716b0ff')}>
+                <LastEventFact app={app} triggers={triggers} />
+              </Fact>
+            ) : null}
             {isStatic ? null : <Fact label={t.raw('text1af851907331')}>{appSizeLabel(app, t)}</Fact>}
             <Fact label={t.raw('texte7a241debad5')}>
               <span className="flex min-w-0 items-center gap-1.5">
@@ -87,7 +101,7 @@ export function AppOverview({
             </Fact>
           </dl>
         ) : (
-          <section className="bg-background space-y-3 rounded-md border border-dashed px-4 py-5">
+          <section className="bg-background space-y-3 rounded-lg border border-dashed px-4 py-5">
             <p className="text-foreground text-sm font-medium">{t.raw('text94ecd43f8b2b')}</p>
             <p className="text-muted-foreground text-xs">{t.raw('text22f3da948b4b')}</p>
             <DeployCommand code={appCommand(app)} />
@@ -97,7 +111,7 @@ export function AppOverview({
         {/* What wires the App in, deployed or not: an App's triggers are worth
             seeing before its first version as much as after. */}
         {!status.deployed && (calledBy.length || startsOn.length) ? (
-          <dl className="bg-background overflow-hidden rounded-md border">
+          <dl className="bg-background overflow-hidden rounded-lg border">
             {calledBy.length ? (
               <Fact label={t.raw('textcb0a5f32744d')}>
                 <TriggerList t={t} rows={calledBy} detail={(row) => (row.target?.path ? `→ ${row.target.path}` : null)} />
@@ -108,7 +122,17 @@ export function AppOverview({
                 <TriggerList t={t} rows={startsOn} detail={() => null} />
               </Fact>
             ) : null}
+            {startsOn.length ? (
+              <Fact label={t.raw('texta76d8716b0ff')}>
+                <LastEventFact app={app} triggers={triggers} />
+              </Fact>
+            ) : null}
           </dl>
+        ) : null}
+
+        {/* What the App posted and what came of it: the operations view only. */}
+        {canDeploy && !isStatic && !app.external_url ? (
+          <AppEventsSection projectId={projectId} app={app} triggers={triggers} focusEventId={focusEventId} />
         ) : null}
 
         {status.deployed && (latest || onVersions) ? (
@@ -119,7 +143,7 @@ export function AppOverview({
               </span>
             ) : null}
             {onVersions ? (
-              <Button size="sm" variant="transparent" className="h-auto px-0 text-xs" onClick={onVersions}>
+              <Button variant="ghost" className="h-auto px-0 text-xs" onClick={onVersions}>
                 {t.raw('text6473ccf96fd6')}
               </Button>
             ) : null}

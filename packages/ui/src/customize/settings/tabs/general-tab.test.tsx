@@ -19,6 +19,12 @@ describe('GeneralTabView', () => {
         copy={{
           loadFailed: 'Пројекат није могао да се учита',
           retry: 'Покушај поново',
+          workspaceId: 'ID радног простора',
+          workspaceIdDescription: 'За CLI и API.',
+          leaveWorkspace: 'Напусти радни простор',
+          leaveDescription: 'Губите приступ.',
+          leaveTitle: 'Напустити?',
+          leaveDialog: (name) => `Губите приступ простору ${name}.`,
           dangerZone: 'Опасна зона',
           deleteWorkspace: 'Избриши радни простор',
           deleteDescription: 'Уклања радни простор за све чланове.',
@@ -41,6 +47,26 @@ describe('GeneralTabView', () => {
       <GeneralTabView generalFieldsSlot={<div>name-icon-marker</div>} />,
     );
     expect(out).toContain('name-icon-marker');
+  });
+
+  test('one Workspace group holds the rows and the id; the account part follows it', () => {
+    const out = renderToStaticMarkup(
+      <GeneralTabView
+        part="settings"
+        workspaceRows={<div>rows-marker</div>}
+        workspaceId="ws-synthetic-1"
+        afterSlot={<div>after-marker</div>}
+      />,
+    );
+    // The rows and the id share one bordered group: the id row is the next
+    // row after the marker, with no group boundary between them.
+    const group = out.slice(out.indexOf('rows-marker'), out.indexOf('after-marker'));
+    expect(group).toContain('Workspace ID');
+    expect(group).toContain('ws-synthetic-1');
+    expect(out.indexOf('rows-marker')).toBeLessThan(out.indexOf('Workspace ID'));
+    expect(out.indexOf('Workspace ID')).toBeLessThan(out.indexOf('after-marker'));
+    // `part="settings"` (the General rail row) draws no Danger zone.
+    expect(out).not.toContain('Delete workspace');
   });
 
   test('the general fields slot renders before the Delete workspace section', () => {
@@ -66,6 +92,34 @@ describe('GeneralTabView', () => {
     expect(out).not.toContain('Sandbox provider');
     expect(out).not.toContain('sandbox');
     expect(out).not.toContain('Automatic');
+  });
+
+  test('shows the workspace id and a Leave row when the caller may leave', () => {
+    const out = renderToStaticMarkup(<GeneralTabView workspaceId="ws-synthetic-1" canLeave />);
+    expect(out).toContain('Workspace ID');
+    expect(out).toContain('ws-synthetic-1');
+    expect(out).toContain('Leave workspace');
+    expect(out.indexOf('Leave workspace')).toBeLessThan(out.indexOf('Delete workspace'));
+  });
+
+  test('the Workspace ID shows all 36 characters: it wraps instead of being cut off', () => {
+    const id = '00000000-0000-4000-8000-000000000000';
+    const out = renderToStaticMarkup(<GeneralTabView workspaceId={id} />);
+    const code = out.match(/<code class="([^"]*)">([^<]*)<\/code>/);
+    expect(code?.[2]).toBe(id);
+    expect(code?.[1].split(' ')).toContain('break-all');
+    expect(code?.[1].split(' ')).not.toContain('truncate');
+    // No fixed cap on the row: at 1440 px the old `max-w-80` left 241 px for 283 px of text.
+    expect(out).not.toContain('max-w-80');
+  });
+
+  test('the last owner gets no Leave row', () => {
+    const out = renderToStaticMarkup(<GeneralTabView workspaceId="ws-synthetic-1" canLeave={false} />);
+    expect(out).not.toContain('Leave workspace');
+  });
+
+  test('says the workspace can be restored for 14 days', () => {
+    expect(renderToStaticMarkup(<GeneralTabView />)).toContain('You can restore it for 14 days.');
   });
 
   test('renders a Delete workspace row with a destructive action by default', () => {
@@ -109,23 +163,8 @@ describe('GeneralTabView', () => {
     expect(out).not.toContain('Delete workspace');
   });
 
-  test('the transfer slot renders inside the danger zone, after the Delete row', () => {
-    const out = renderToStaticMarkup(
-      <GeneralTabView transferSlot={<div>transfer-marker</div>} />,
-    );
-    expect(out).toContain('transfer-marker');
-    // Transfer shares the Delete section's gate — the API's source gate for a
-    // transfer is the same destructive tier — so the slot must live inside
-    // the danger-zone group, not beside it.
-    expect(out.indexOf('transfer-marker')).toBeGreaterThan(out.indexOf('Delete workspace'));
-    expect(out.indexOf('transfer-marker')).toBeGreaterThan(
-      out.indexOf('data-slot="settings-row-group"'),
-    );
-  });
-
-  test('the transfer slot is absent when canDelete is false', () => {
-    const out = renderToStaticMarkup(<GeneralTabView canDelete={false} transferSlot={<div>transfer-marker</div>} />);
-    expect(out).not.toContain('transfer-marker');
+  test('offers no Transfer: one workspace is one account and its project', () => {
+    expect(renderToStaticMarkup(<GeneralTabView />)).not.toContain('Transfer');
   });
 
   test('does not render the experimental feature list — that lives in ExperimentalTab', () => {
@@ -146,7 +185,7 @@ describe('GeneralTabView', () => {
     expect(out).not.toContain('Delete workspace');
   });
 
-  test('renders cleanly with the confirm dialog open — ConfirmDialog is Radix AlertDialog-portal-based and renders nothing under renderToStaticMarkup regardless of `open`, same as ModalContent (see settings-panel.tsx); this only pins that the rest of the tree still renders', () => {
+  test('renders cleanly with the confirm dialog open — ConfirmDialog renders through the AlertDialog portal and renders nothing under renderToStaticMarkup regardless of `open`, same as ModalContent (see settings-panel.tsx); this only pins that the rest of the tree still renders', () => {
     expect(() =>
       renderToStaticMarkup(<GeneralTabView archiveOpen workspaceName="My Workspace" />),
     ).not.toThrow();

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import type { KortixAccount } from '@/lib/projects/projects-client';
 import { markComposerFocus, takeComposerFocus } from './composer-handoff';
-import { onboardingAccountId, startDestination, welcomeOffer } from './onboarding';
+import { asksHeardFrom, onboardingAccountId, startDestination, welcomeOffer } from './onboarding';
 
 function account(account_id: string, account_role: string): KortixAccount {
   return { account_id, account_role } as KortixAccount;
@@ -26,6 +26,20 @@ describe('startDestination', () => {
 
   test('no project anywhere and the upgrade screen seen: /new, never an empty list', () => {
     expect(startDestination({ kind: 'empty' }, true)).toEqual({ kind: 'new' });
+  });
+
+  // Workspaces D3: sign-up creates no account. With 0 accounts there is no
+  // plan to offer, so the create-or-join screen opens at once.
+  test('no account at all: /new (create or join), never the upgrade screen', () => {
+    expect(startDestination({ kind: 'empty' }, false, [], new Set(), 0)).toEqual({ kind: 'new' });
+    expect(startDestination({ kind: 'empty' }, true, [], new Set(), 0)).toEqual({ kind: 'new' });
+  });
+
+  test('no account but a pending invite: the invite first', () => {
+    expect(startDestination({ kind: 'empty' }, false, [{ invite_id: 'inv-9' }], new Set(), 0)).toEqual({
+      kind: 'invite',
+      inviteId: 'inv-9',
+    });
   });
 
   // KRTX-1731: a project invite stays pending until it is accepted (the
@@ -129,5 +143,21 @@ describe('composer focus hand-off', () => {
     markComposerFocus('p1');
     expect(takeComposerFocus('p2')).toBe(false);
     expect(takeComposerFocus('p1')).toBe(true);
+  });
+});
+
+describe('asksHeardFrom', () => {
+  const fresh = { userId: 'u1', askedByUser: {}, hasWorkspace: false, inviteCount: 0 } as const;
+
+  test('a person who came on their own is asked, once per user on this phone', () => {
+    expect(asksHeardFrom(fresh)).toBe(true);
+    expect(asksHeardFrom({ ...fresh, askedByUser: { u1: true } })).toBe(false);
+    expect(asksHeardFrom({ ...fresh, askedByUser: { u2: true } })).toBe(true);
+  });
+
+  test('never an invited person, a person with a workspace, or nobody', () => {
+    expect(asksHeardFrom({ ...fresh, inviteCount: 1 })).toBe(false);
+    expect(asksHeardFrom({ ...fresh, hasWorkspace: true })).toBe(false);
+    expect(asksHeardFrom({ ...fresh, userId: null })).toBe(false);
   });
 });

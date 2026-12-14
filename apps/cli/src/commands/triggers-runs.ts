@@ -54,7 +54,7 @@ export async function triggersDryRun(
   let resp: TriggerDryRunResponse;
   try {
     resp = await ctx.client.post<TriggerDryRunResponse>(
-      `/projects/${ctx.projectId}/triggers/${encodeURIComponent(slug)}/fire`,
+      `/workspaces/${ctx.projectId}/triggers/${encodeURIComponent(slug)}/fire`,
       { dry_run: true, ...(payload ? { payload } : {}) },
     );
   } catch (err) {
@@ -121,7 +121,7 @@ export async function triggersRuns(
   let resp: TriggerRunList;
   try {
     resp = await ctx.client.get<TriggerRunList>(
-      `/projects/${ctx.projectId}/triggers/${encodeURIComponent(slug)}/runs${query({
+      `/workspaces/${ctx.projectId}/triggers/${encodeURIComponent(slug)}/runs${query({
         limit,
         status: f.status,
         cursor: f.cursor,
@@ -136,8 +136,11 @@ export async function triggersRuns(
   }
   // A page can be empty and still have older runs: the server drops runs the caller may not see.
   const more = resp.next_cursor ? ` — older runs: --cursor ${resp.next_cursor}` : '';
+  const hidden = resp.hidden_count
+    ? `  ${C.dim}${resp.hidden_count} run${resp.hidden_count === 1 ? '' : 's'} not shown: you cannot open ${resp.hidden_count === 1 ? 'its session' : 'their sessions'}.${C.reset}\n`
+    : '';
   if (resp.runs.length === 0) {
-    process.stdout.write(`  ${C.dim}No runs of ${slug}${f.status ? ` with status ${f.status}` : ''} on this page${more}.${C.reset}\n`);
+    process.stdout.write(`  ${C.dim}No runs of ${slug}${f.status ? ` with status ${f.status}` : ''} on this page${more}.${C.reset}\n${hidden}`);
     return 0;
   }
   const rows = resp.runs.map((r: TriggerRun) => [
@@ -167,7 +170,7 @@ export async function triggersRuns(
     }
   }
   process.stdout.write(
-    `\n  ${C.dim}${resp.runs.length} run${resp.runs.length === 1 ? '' : 's'}${more}${C.reset}\n\n`,
+    `\n  ${C.dim}${resp.runs.length} run${resp.runs.length === 1 ? '' : 's'}${more}${C.reset}\n${hidden}\n`,
   );
   return 0;
 }
@@ -187,7 +190,7 @@ export async function triggersReplay(
   let resp: TriggerFireResponse;
   try {
     resp = await ctx.client.post<TriggerFireResponse>(
-      `/projects/${ctx.projectId}/triggers/${encodeURIComponent(slug)}/runs/${encodeURIComponent(runId)}/replay`,
+      `/workspaces/${ctx.projectId}/triggers/${encodeURIComponent(slug)}/runs/${encodeURIComponent(runId)}/replay`,
       confirmUnverified ? { confirm_unverified: true } : {},
     );
   } catch (err) {

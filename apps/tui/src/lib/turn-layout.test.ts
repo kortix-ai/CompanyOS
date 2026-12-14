@@ -1,20 +1,26 @@
 import { describe, expect, test } from 'bun:test';
 
-import { type ClassifiedPart, type ClassifiedToolPart, type SessionLogMessage, type SessionLogThread, sessionLogTurns } from '@kortix/sdk';
+import {
+  type ClassifiedPart,
+  type ClassifiedToolPart,
+  type SessionLogMessage,
+  type SessionLogThread,
+  sessionLogTurns,
+} from '@kortix/sdk';
 
 import {
   clip,
   collapseToolRuns,
   findToolCall,
   formatArguments,
-  formatRelativeTime,
   headLines,
   isRenderablePart,
+  isShellRow,
   orderedMessages,
   stepsLabel,
   summarizeSteps,
-  tailLines,
   toUnifiedDiff,
+  toggleKey,
   toggleableKeys,
 } from './turn-layout.ts';
 
@@ -102,7 +108,42 @@ describe('toggleableKeys', () => {
       toolPart('p2', 'done'),
       text('t1'),
     ]);
-    expect(toggleableKeys(rows)).toEqual(['r1', 'steps:p1']);
+    expect(toggleableKeys(rows, new Set())).toEqual(['r1', 'steps:p1']);
+  });
+
+  test("a lone shell call is its own row; a run's calls become rows once the run is open", () => {
+    const rows = collapseToolRuns([
+      toolPart('p0', 'done'),
+      text('t1'),
+      toolPart('p1', 'done'),
+      toolPart('p2', 'error'),
+    ]);
+    expect(toggleableKeys(rows, new Set())).toEqual(['p0', 'steps:p1']);
+    expect(toggleableKeys(rows, new Set(['steps:p1']))).toEqual(['p0', 'steps:p1', 'p1', 'p2']);
+  });
+
+  test('toggleKey flips one key and leaves the set it was given alone', () => {
+    const open = new Set(['a']);
+    expect([...toggleKey(open, 'b')]).toEqual(['a', 'b']);
+    expect([...toggleKey(open, 'a')]).toEqual([]);
+    expect([...open]).toEqual(['a']);
+  });
+
+  test('a shell call that answers with a Kortix card draws the card, so it is no row', () => {
+    const card = JSON.stringify({ ok: true, tool: 'kortix_sessions', card: { title: 'Sessions' } });
+    const part: ClassifiedToolPart = {
+      kind: 'tool',
+      id: 'p0',
+      tool: {
+        name: 'bash',
+        title: 'Shell',
+        status: 'done',
+        input: { command: 'kortix sessions --json' },
+        output: card,
+      },
+    };
+    expect(isShellRow(part.tool)).toBe(false);
+    expect(toggleableKeys(collapseToolRuns([part]), new Set())).toEqual([]);
   });
 });
 
@@ -147,11 +188,6 @@ describe('summarizeSteps / stepsLabel', () => {
 });
 
 describe('text rules', () => {
-  test('tailLines keeps the last N and counts what it dropped', () => {
-    expect(tailLines('a\nb\nc\nd', 2)).toEqual({ lines: ['c', 'd'], hidden: 2 });
-    expect(tailLines('a\nb', 5)).toEqual({ lines: ['a', 'b'], hidden: 0 });
-  });
-
   test('headLines keeps the first N', () => {
     expect(headLines('a\nb\nc', 2)).toEqual({ lines: ['a', 'b'], hidden: 1 });
   });
@@ -160,15 +196,6 @@ describe('text rules', () => {
     expect(clip('abcdefghij', 5)).toBe('abcd…');
     expect(clip('abc', 5)).toBe('abc');
     expect(clip('abc', 0)).toBe('');
-  });
-
-  test('formatRelativeTime', () => {
-    const now = 1_000_000_000_000;
-    expect(formatRelativeTime(now - 1_000, now)).toBe('now');
-    expect(formatRelativeTime(now - 42_000, now)).toBe('42s');
-    expect(formatRelativeTime(now - 4 * 60_000, now)).toBe('4m');
-    expect(formatRelativeTime(now - 3 * 3_600_000, now)).toBe('3h');
-    expect(formatRelativeTime(now - 50 * 3_600_000, now)).toBe('2d');
   });
 });
 
@@ -198,7 +225,15 @@ describe('findToolCall / formatArguments', () => {
       role: 'assistant',
       blocks: [
         { type: 'text', id: 't1', text: 'Cleaning up.' },
-        { type: 'tool_call', id: 'p1', call_id: 'c1', name: 'bash', kind: 'shell', status: 'pending', input: { command: 'rm -rf /workspace/tmp' } },
+        {
+          type: 'tool_call',
+          id: 'p1',
+          call_id: 'c1',
+          name: 'bash',
+          kind: 'shell',
+          status: 'pending',
+          input: { command: 'rm -rf /workspace/tmp' },
+        },
       ],
     },
   ] as unknown as SessionLogMessage[];
@@ -229,16 +264,58 @@ describe('findToolCall / formatArguments', () => {
 
 describe('orderedMessages', () => {
   const record = (message_id: string, role: 'user' | 'assistant', reply_to?: string) =>
-    ({ schema: 'kortix.session/2', v: 1, message_id, thread_id: 't', seq: 0, role, kind: 'turn', status: 'complete', in_context: true, model: null, usage: null, finish: null, error: null, created_at: '', completed_at: null, producer: { harness: 'opencode', harness_version: '1', adapter_version: '1' }, blocks: [{ type: 'text', id: `${message_id}-t`, text: message_id }], ...(reply_to && { reply_to }) }) as SessionLogMessage;
-  const thread = (messages: SessionLogMessage[]) => ({ schema: 'kortix.session/2', v: 1, thread_id: 't', parent_thread_id: null, spawned_by: null, agent: null, title: null, created_at: '', messages }) as SessionLogThread;
+    ({
+      schema: 'kortix.session/2',
+      v: 1,
+      message_id,
+      thread_id: 't',
+      seq: 0,
+      role,
+      kind: 'turn',
+      status: 'complete',
+      in_context: true,
+      model: null,
+      usage: null,
+      finish: null,
+      error: null,
+      created_at: '',
+      completed_at: null,
+      producer: { harness: 'opencode', harness_version: '1', adapter_version: '1' },
+      blocks: [{ type: 'text', id: `${message_id}-t`, text: message_id }],
+      ...(reply_to && { reply_to }),
+    }) as SessionLogMessage;
+  const thread = (messages: SessionLogMessage[]) =>
+    ({
+      schema: 'kortix.session/2',
+      v: 1,
+      thread_id: 't',
+      parent_thread_id: null,
+      spawned_by: null,
+      agent: null,
+      title: null,
+      created_at: '',
+      messages,
+    }) as SessionLogThread;
 
   test('flattens block turns back to user-then-assistants order', () => {
-    const turns = sessionLogTurns(thread([record('u1', 'user'), record('a1', 'assistant', 'u1'), record('a2', 'assistant', 'u1')]));
+    const turns = sessionLogTurns(
+      thread([
+        record('u1', 'user'),
+        record('a1', 'assistant', 'u1'),
+        record('a2', 'assistant', 'u1'),
+      ]),
+    );
     expect(orderedMessages(turns).map((m) => m.message_id)).toEqual(['u1', 'a1', 'a2']);
   });
 
   test('a reply whose prompt is not loaded shows without a stand-in prompt', () => {
-    const turns = sessionLogTurns(thread([record('a0', 'assistant', 'gone'), record('u1', 'user'), record('a1', 'assistant', 'u1')]));
+    const turns = sessionLogTurns(
+      thread([
+        record('a0', 'assistant', 'gone'),
+        record('u1', 'user'),
+        record('a1', 'assistant', 'u1'),
+      ]),
+    );
     expect(orderedMessages(turns).map((m) => m.message_id)).toEqual(['a0', 'u1', 'a1']);
   });
 });

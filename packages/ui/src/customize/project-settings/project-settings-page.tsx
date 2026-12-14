@@ -16,11 +16,10 @@ import { CountBadge } from '../../primitives/count-badge';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import { SettingsSectionHeader } from '../../primitives/settings-section-header';
 import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
-import { SETTINGS_SIDEBAR_WIDTH_PX } from '../../internal/account-hub/account-settings-shell';
+import { SETTINGS_SIDEBAR_WIDTH_PX } from '../../internal/components/nav-rail';
 import { useReviewSessionSummary } from '../../internal/hooks/use-review-session-summary';
 
-import { detectManifestVersion } from '../../internal/lib/manifest-version';
-import { UpgradesView } from '../migrate-to-v2/upgrade-view';
+import { ConfigVersionsView } from '../sections/view/config-versions-view';
 import { GitView } from '../sections/view/git-view';
 import { ReviewView } from '../sections/view/review-view';
 import {
@@ -56,13 +55,13 @@ import {
 } from './project-settings-sections';
 
 /**
- * The page body for `/projects/[id]/config` — the Customize bar's "Settings"
+ * The page body for `/workspaces/[id]/config` — the Customize bar's "Settings"
  * tab, and the home of the PROJECT-scoped configuration that is not important
  * enough to earn its own top-level Customize tab.
  *
  * These six sections used to live in the Settings overlay behind the
  * sidebar's gear icon, in its `Workspace` and `Agent` rail groups plus the
- * pinned Upgrades row and the `experimental` row. They configure a project, and
+ * `experimental` row. They configure a project, and
  * the person allowed to change them is already the person who can open
  * Customize — a second overlay with a second rail and a second keyboard
  * shortcut was one surface too many. The overlay keeps what is genuinely
@@ -98,7 +97,7 @@ import {
  * **The section lives in the URL, not in a store.** `?section=<key>` is
  * shareable, survives a reload, and is what `settings-tabs.ts`'s `GRADUATED`
  * map points every retired `/settings/<tab>` bookmark at. No query means the
- * default section (`general`), so `/projects/<id>/config` is a stable link.
+ * default section (`general`), so `/workspaces/<id>/config` is a stable link.
  *
  * **Only the active section mounts.** Every pane fetches on mount, and six
  * panes mounting at once would fire six query sets for the one a person is
@@ -150,12 +149,6 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
       ? DEFAULT_PROJECT_SETTINGS_SECTION
       : (sections[0]?.key ?? DEFAULT_PROJECT_SETTINGS_SECTION));
 
-  // Pin Upgrades' attention dot only once the manifest read resolved to v1 —
-  // while the detail query is in flight (or on a v2 project) the dot stays off.
-  const upgradeAttention = detail.data
-    ? detectManifestVersion(detail.data.config.manifest_raw) === 1
-    : false;
-
   // "Needs you" count for the Review row — the SAME shared inbox summary the
   // sidebar Review pill and the per-session dots read, so they cannot drift.
   const reviewNeedsYou = useReviewSessionSummary(projectId).totalNeedsYou;
@@ -186,7 +179,6 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
         section={section}
         horizontal={horizontal}
         count={section.key === 'review' ? reviewNeedsYou : undefined}
-        attention={section.key === 'upgrades' && upgradeAttention}
       />
     ));
 
@@ -205,7 +197,7 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
         {isMobile ? (
           <nav
             aria-label={tI18nComplete.raw('textfccd73a69e8b')}
-            className="border-border/60 bg-background flex h-auto shrink-0 items-center border-b"
+            className="border-border bg-background flex h-auto shrink-0 items-center border-b"
           >
             <FadedScrollArea
               orientation="horizontal"
@@ -280,13 +272,11 @@ function SectionTrigger({
   projectId,
   section,
   count,
-  attention,
   horizontal = false,
 }: {
   projectId: string;
   section: ProjectSettingsSection;
   count?: number;
-  attention?: boolean;
   horizontal?: boolean;
 }) {
   const Icon = section.icon;
@@ -315,14 +305,6 @@ function SectionTrigger({
         <span className={cn(!horizontal && 'truncate')}>{section.label}</span>
         {showCount ? (
           <CountBadge count={count} className={cn(!horizontal && 'ml-auto')} />
-        ) : attention ? (
-          <span
-            aria-hidden
-            className={cn(
-              'bg-kortix-orange size-1.5 shrink-0 rounded-full',
-              !horizontal && 'ml-auto',
-            )}
-          />
         ) : null}
       </Link>
     </TabsTrigger>
@@ -346,9 +328,12 @@ function ProjectSettingsSectionPane({
   projectId: string;
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
+  const tVersions = useI18nTranslations('configVersions');
   switch (sectionKey) {
     case 'general':
-      return <GeneralTab projectId={projectId} />;
+      return <GeneralTab projectId={projectId} part="settings" />;
+    case 'danger-zone':
+      return <GeneralTab projectId={projectId} part="danger" />;
     case 'git':
       return (
         <div className="mx-auto w-full max-w-2xl space-y-8">
@@ -358,6 +343,13 @@ function ProjectSettingsSectionPane({
             className="pb-1"
           />
           <GitView projectId={projectId} />
+        </div>
+      );
+    case 'versions':
+      return (
+        <div className="mx-auto w-full max-w-2xl space-y-8">
+          <SettingsSectionHeader title={tVersions('title')} description={tVersions('description')} className="pb-1" />
+          <ConfigVersionsView projectId={projectId} />
         </div>
       );
     case 'sandbox':
@@ -371,8 +363,6 @@ function ProjectSettingsSectionPane({
       return <ReviewView projectId={projectId} />;
     case 'feature-flags':
       return <ExperimentalTab projectId={projectId} />;
-    case 'upgrades':
-      return <UpgradesView projectId={projectId} />;
   }
 }
 

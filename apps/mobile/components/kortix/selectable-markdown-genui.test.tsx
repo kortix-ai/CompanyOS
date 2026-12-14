@@ -36,6 +36,7 @@ mock.module('expo-linear-gradient', () => ({ LinearGradient: host('linear-gradie
 mock.module('react-native-reanimated', () => ({ default: { View: host('animated-view') }, Easing: { bezier: () => 0 }, Keyframe: class { duration() { return this; } } }));
 mock.module('@gorhom/bottom-sheet', () => ({ BottomSheetModal: none, BottomSheetView: none, TouchableOpacity: none }));
 mock.module('@/components/kortix/sheet', () => ({ KortixBottomSheetModal: none }));
+mock.module('@/components/kortix/sheet-parts', () => ({ SheetView: none, SheetScrollView: none, SheetTouchableOpacity: none }));
 mock.module('@expensify/react-native-live-markdown/src/MarkdownTextInput', () => ({ default: none }));
 mock.module('expo-haptics', () => ({}));
 mock.module('expo-clipboard', () => ({}));
@@ -99,10 +100,10 @@ afterEach(() => {
 
 type RenderMarkdown = (markdown: string) => React.ReactNode;
 
-function render(text: string, options: { isDark?: boolean; remoteImages?: 'load' | 'placeholder' } = {}) {
+function render(text: string, options: { isDark?: boolean; remoteImages?: 'load' | 'placeholder'; allowGenui?: boolean } = {}) {
   act(() => {
     tree = create(
-      <SelectableMarkdownText isDark={options.isDark ?? false} remoteImages={options.remoteImages}>
+      <SelectableMarkdownText isDark={options.isDark ?? false} remoteImages={options.remoteImages} allowGenui={options.allowGenui}>
         {text}
       </SelectableMarkdownText>,
     );
@@ -133,6 +134,12 @@ describe('openui fences in chat markdown', () => {
   test('`openui-lang` and `openui-v2` route on the raw tag, even where the language name is normalized', () => {
     expect(blocks(render('```openui-lang\nroot = Stack([])\n```'))[0]?.props.version).toBe(1);
     expect(blocks(render('```openui-v2 extra words\nroot = Stack([])\n```'))[0]?.props.version).toBe(2);
+  });
+
+  test('read-only Markdown can opt out of interactive fences', () => {
+    const root = render('```openui\nroot = Stack([])\n```', { allowGenui: false });
+    expect(blocks(root)).toHaveLength(0);
+    expect(codeBlocks(root)[0]?.props.code).toBe('root = Stack([])');
   });
 
   test('any other fence stays a code block', () => {

@@ -25,22 +25,41 @@
 // notarized (Squirrel.Mac); CI signs when the cert secrets are present.
 
 const { app, dialog } = require('electron');
-const { autoUpdater } = require('electron-updater');
 // Pure helpers live in their own module so they're unit-testable without the
 // Electron runtime (see update-channel.test.js).
 const { resolveChannel, isUpdaterSupported } = require('./update-channel');
+const { showMessage } = require('./message-box');
 
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+
+/** Lazy-loaded so cold start never parses electron-updater before the window is ready. */
+let cachedAutoUpdater = null;
+function getAutoUpdater() {
+  if (!cachedAutoUpdater) {
+    cachedAutoUpdater = require('electron-updater').autoUpdater;
+  }
+  return cachedAutoUpdater;
+}
 
 /* ─── Wiring ──────────────────────────────────────────────────────────────── */
 
 let getSplashWindow = () => null;
 let getMainWindow = () => null;
+let listenersAttached = false;
 let initialized = false;
 let updateReady = false; // an update finished downloading and is staged
 // Whether the in-flight check was user-initiated (menu) — drives "up to
 // date"/error dialogs that we suppress for the silent boot check.
 let interactive = false;
+
+/**
+ * Wire window getters synchronously during startup without requiring
+ * `electron-updater` on the cold-start critical path.
+ */
+function configureAutoUpdater({ getSplashWindow: gs, getMainWindow: gm } = {}) {
+  if (typeof gs === 'function') getSplashWindow = gs;
+  if (typeof gm === 'function') getMainWindow = gm;
+}
 
 function channel() {
   try {
@@ -69,7 +88,6 @@ function setSplashStatus(text) {
 /** Offer to restart into the staged update (or install silently on quit). */
 async function promptRestart(info) {
   const version = (info && info.version) || '';
-  const win = getMainWindow();
   const opts = {
     type: 'info',
     buttons: ['Restart now', 'Later'],
@@ -80,16 +98,14 @@ async function promptRestart(info) {
     detail:
       'Restart Kortix to finish updating. It only takes a moment — your work lives on the web, so nothing is lost.',
   };
-  const { response } = win && !win.isDestroyed()
-    ? await dialog.showMessageBox(win, opts)
-    : await dialog.showMessageBox(opts);
+  const { response } = await showMessage(opts, getMainWindow());
   if (response === 0) {
     // Let the dialog close before tearing the app down.
-    setImmediate(() => autoUpdater.quitAndInstall());
+    setImmediate(() => getAutoUpdater().quitAndInstall());
   }
 }
 
-function registerHandlers() {
+function registerHandlers(autoUpdater) {
   autoUpdater.on('checking-for-update', () => {
     setSplashStatus('Checking for updates…');
   });
@@ -103,14 +119,13 @@ function registerHandlers() {
     setSplashStatus('');
     if (interactive) {
       interactive = false;
-      const win = getMainWindow();
       const opts = {
         type: 'info',
         buttons: ['OK'],
         title: 'You’re up to date',
         message: `Kortix ${app.getVersion()} is the latest version.`,
       };
-      win && !win.isDestroyed() ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts);
+      showMessage(opts, getMainWindow());
     }
   });
 
@@ -132,7 +147,6 @@ function registerHandlers() {
     setSplashStatus('');
     if (interactive) {
       interactive = false;
-      const win = getMainWindow();
       const opts = {
         type: 'error',
         buttons: ['OK'],
@@ -140,18 +154,33 @@ function registerHandlers() {
         message: 'Couldn’t check for updates.',
         detail: (err && err.message) || 'Please try again later.',
       };
-      win && !win.isDestroyed() ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts);
+      showMessage(opts, getMainWindow());
     }
   });
+}
+
+/**
+ * Lazily require `electron-updater` and attach all listeners once. Idempotent
+ * so a menu-driven check before `setupAutoUpdates()` and the deferred startup
+ * check never double-attach listeners.
+ */
+function ensureUpdaterListeners() {
+  const autoUpdater = getAutoUpdater();
+  if (listenersAttached) return autoUpdater;
+  listenersAttached = true;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.logger = console;
+  registerHandlers(autoUpdater);
+  return autoUpdater;
 }
 
 /**
  * Register handlers and start the background check. No-ops (with a log) on
  * unsupported builds so callers don't have to guard.
  */
-function setupAutoUpdates({ getSplashWindow: gs, getMainWindow: gm }) {
-  if (typeof gs === 'function') getSplashWindow = gs;
-  if (typeof gm === 'function') getMainWindow = gm;
+function setupAutoUpdates(opts = {}) {
+  configureAutoUpdater(opts);
 
   if (!supported()) {
     console.log(
@@ -162,10 +191,7 @@ function setupAutoUpdates({ getSplashWindow: gs, getMainWindow: gm }) {
   if (initialized) return;
   initialized = true;
 
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.logger = console;
-  registerHandlers();
+  const autoUpdater = ensureUpdaterListeners();
 
   autoUpdater
     .checkForUpdates()
@@ -198,14 +224,18 @@ function checkForUpdatesInteractive() {
     void promptRestart({ version: undefined });
     return;
   }
+  const autoUpdater = ensureUpdaterListeners();
   interactive = true;
-  autoUpdater.checkForUpdates().catch((e) => {
-    // The 'error' handler shows the dialog; this guards the rejected promise.
-    console.log('[kortix-updater] manual check failed:', (e && e.message) || e);
-  });
+  autoUpdater
+    .checkForUpdates()
+    .catch((e) => {
+      // The 'error' handler shows the dialog; this guards the rejected promise.
+      console.log('[kortix-updater] manual check failed:', (e && e.message) || e);
+    });
 }
 
 module.exports = {
+  configureAutoUpdater,
   setupAutoUpdates,
   checkForUpdatesInteractive,
 };

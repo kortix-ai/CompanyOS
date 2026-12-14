@@ -1,8 +1,9 @@
-import { and, desc, eq } from 'drizzle-orm';
-import { gatewayApiKeys, projects } from '@kortix/db';
+import { and, desc, eq, inArray } from 'drizzle-orm';
+import { gatewayApiKeys } from '@kortix/db';
 import { db } from '../shared/db';
 import { generateGatewayKeyPair, hashSecretKey } from '../shared/crypto';
-import { hashSecretKeyAsync, markTokenValidated } from '../shared/token-hash';
+import { markTokenValidated, scryptHashCandidatesAsync } from '../shared/token-hash';
+import { projectsView } from '../workspaces/rows';
 
 /**
  * Name of the short-lived key session-title generation mints for each internal
@@ -14,6 +15,12 @@ import { hashSecretKeyAsync, markTokenValidated } from '../shared/token-hash';
  * key that happens to share it is an ordinary, listed, revocable key.
  */
 export const INTERNAL_SESSION_TITLE_KEY_NAME = 'internal-session-title';
+
+/** The same kind of one-call key, for one automatic Space memory update (`projects/lib/space-memory-update`). Deleted after the call. */
+export const INTERNAL_SPACE_MEMORY_KEY_NAME = 'internal-space-memory';
+
+/** The same kind of one-call key, for the summary of one Bot chat handoff (`projects/lib/bots/handoff.ts`). Deleted after the call. */
+export const INTERNAL_BOT_HANDOFF_KEY_NAME = 'internal-bot-handoff';
 
 export interface CreatedGatewayKey {
   key_id: string;
@@ -109,7 +116,8 @@ export interface GatewayKeyResolution {
 export async function validateGatewayKey(
   secretKey: string,
 ): Promise<GatewayKeyResolution | null> {
-  const hash = await hashSecretKeyAsync(secretKey);
+  // Current master key, then the previous one during a rotation (shared/master-key.ts).
+  const hashes = await scryptHashCandidatesAsync(secretKey);
   const [row] = await db
     .select({
       keyId: gatewayApiKeys.keyId,
@@ -122,8 +130,8 @@ export async function validateGatewayKey(
     .from(gatewayApiKeys)
     // A key of a deleted workspace authorizes nothing (KRTX-1714): the
     // delete archives the project, and its revoke route answers 404 after.
-    .innerJoin(projects, and(eq(projects.projectId, gatewayApiKeys.projectId), eq(projects.status, 'active')))
-    .where(eq(gatewayApiKeys.secretKeyHash, hash))
+    .innerJoin(projectsView, and(eq(projectsView.projectId, gatewayApiKeys.projectId), eq(projectsView.status, 'active')))
+    .where(inArray(gatewayApiKeys.secretKeyHash, hashes))
     .limit(1);
 
   if (!row) {
@@ -146,11 +154,11 @@ export async function validateGatewayKey(
           createdBy: gatewayApiKeys.createdBy,
           status: gatewayApiKeys.status,
           expiresAt: gatewayApiKeys.expiresAt,
-          projectStatus: projects.status,
+          projectStatus: projectsView.status,
         })
         .from(gatewayApiKeys)
-        .leftJoin(projects, eq(projects.projectId, gatewayApiKeys.projectId))
-        .where(eq(gatewayApiKeys.secretKeyHash, hash))
+        .leftJoin(projectsView, eq(projectsView.projectId, gatewayApiKeys.projectId))
+        .where(inArray(gatewayApiKeys.secretKeyHash, hashes))
         .limit(1);
       if (!dead) return null;
       const identity = {
@@ -181,6 +189,16 @@ export async function validateGatewayKey(
     .set({ lastUsedAt: new Date() })
     .where(eq(gatewayApiKeys.keyId, row.keyId))
     .catch(() => {});
+  // A key hashed with the previous master key moves to the current one
+  // (shared/master-key.ts); the guard leaves a current-key row untouched.
+  const previous = hashes.slice(1);
+  if (previous.length > 0) {
+    void db
+      .update(gatewayApiKeys)
+      .set({ secretKeyHash: hashes[0]! })
+      .where(and(eq(gatewayApiKeys.keyId, row.keyId), inArray(gatewayApiKeys.secretKeyHash, previous)))
+      .catch(() => {});
+  }
 
   return identity;
 }

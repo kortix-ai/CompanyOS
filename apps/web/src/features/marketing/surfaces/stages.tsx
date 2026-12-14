@@ -1,89 +1,107 @@
-import { CaretRightIcon } from '@phosphor-icons/react/dist/ssr';
+import { useTranslations } from '@/i18n/use-translations';
+import Image from 'next/image';
+import type { ReactNode } from 'react';
+import { localizeMarketingContent } from './parts';
 
-import { SessionWindow } from '../landing-hero/session-window';
-import { channelContent } from './channel-content';
 import { SlackWindow, TeamsWindow } from './chat';
-import { PhoneFrame, TerminalFrame } from './frames';
-import { Stage } from './stage';
+import type { SurfaceId } from './content';
+import { DesktopShot, TerminalFrame } from './frames';
 
 /*
- * One stage per surface page. Every one shows the same piece of work, a
- * session that fixes a billing webhook and proves it with a test, so a reader
- * who moves between the pages sees one company working on five surfaces.
- * Synthetic data only.
+ * One hero visual per surface page: Kortix as it looks on that surface.
+ * Desktop and mobile are screenshots of the shipped apps; the CLI, Slack and
+ * Teams are drawn at real text size so they stay readable at 390 px. Every
+ * one shows the same synthetic Arcadia project (parts.tsx).
  */
 
-const PROMPT = 'Fix the billing webhook retry and prove it with a test';
-const RESULT = 'A 4xx no longer retries, and the billing suite passes: 3 pass, 0 fail.';
+/** The App Store listing frames (640x1385), in store order. */
+const STORE_SHOTS = [
+  { n: 1, alt: 'Kortix in your pocket: a session that turns reading notes into one small first step.' },
+  { n: 2, alt: 'Start with one task: tell your agent what you want to get done.' },
+  { n: 3, alt: 'Choose your model: open-source models and providers.' },
+  { n: 4, alt: 'Connect your tools: connect an app such as Notion when your agent needs it.' },
+  { n: 5, alt: 'Preview what is built: open a live app preview inside your session.' },
+  { n: 6, alt: 'Your projects, one place: the session list with its status dots.' },
+] as const;
 
-/** The landing hero's band, as is: the live session window on the card
- *  surface (`SessionWindow`, Paper HVM-0), with one line under it. */
-export function DesktopStage() {
+/** The shipped desktop app on a real session. */
+function DesktopStage() {
   return (
-    <div className="bg-card relative flex flex-col items-center gap-7 overflow-hidden px-4 py-7 lg:gap-10 lg:px-0 lg:pt-17 lg:pb-10">
-      <div className="relative w-full max-w-304">
-        <SessionWindow />
-      </div>
-      <p className="text-foreground px-4 text-center text-base font-medium text-balance">
-        ⌘⇧Space opens it over any app.{' '}
-        <span className="text-muted-foreground">A badge on the Dock counts the work you have not read.</span>
-      </p>
+    <div className="w-full max-w-6xl">
+      <DesktopShot />
     </div>
   );
 }
 
-/** The desktop stage's band with the phone in its place: the whole phone,
- *  centred on the card surface, with one line under it. */
-export function MobileStage() {
+/** The App Store listing: six frames, one row on desktop, a swipeable row on a phone. */
+function MobileStage() {
   return (
-    <div className="bg-card relative flex flex-col items-center gap-7 overflow-hidden px-4 py-7 lg:gap-10 lg:pt-17 lg:pb-10">
-      <PhoneFrame title="Billing webhook retry">
-        <div className="bg-secondary text-foreground ml-auto max-w-[85%] rounded-lg px-3 py-2 text-sm">{PROMPT}</div>
-        <span className="text-muted-foreground flex items-center gap-1 text-xs">
-          Completed 5 steps
-          <CaretRightIcon aria-hidden className="size-3" />
-        </span>
-        <p className="text-foreground text-sm text-pretty">{RESULT}</p>
-      </PhoneFrame>
-      <p className="text-foreground px-4 text-center text-base font-medium text-balance">
-        Chat with any session as it streams.{' '}
-        <span className="text-muted-foreground">Dictate instead of typing.</span>
-      </p>
+    <ul className="flex w-full max-w-6xl snap-x snap-mandatory gap-4 overflow-x-auto lg:grid lg:grid-cols-6 lg:overflow-visible">
+      {STORE_SHOTS.map(({ n, alt }) => (
+        <li key={n} className="w-44 shrink-0 snap-center overflow-hidden rounded-lg border lg:w-auto">
+          <Image
+            src={`/images/mobile-app/store-0${n}.webp`}
+            alt={alt}
+            width={640}
+            height={1385}
+            sizes="(min-width: 1024px) 180px, 176px"
+            className="block h-auto w-full"
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Real commands: install, sign in, one prompt, the change request, the merge. */
+function CliStage() {
+  const tMarketing = useTranslations('hardcodedUi.i18nComplete');
+  const { PROMPT, RESULT } = localizeMarketingContent(tMarketing);
+
+  return (
+    <div className="w-full max-w-4xl">
+      <TerminalFrame
+        title="~/arcadia"
+        lines={[
+          { kind: 'cmd', text: 'curl -fsSL https://kortix.com/install | bash' },
+          { kind: 'cmd', text: 'kortix login' },
+          { kind: 'note', text: 'your browser opens; approve the sign-in there' },
+          { kind: 'gap' },
+          { kind: 'cmd', text: `kortix chat --new -p "${PROMPT}"` },
+          { kind: 'out', text: RESULT },
+          { kind: 'gap' },
+          { kind: 'cmd', text: 'kortix cr ls' },
+          { kind: 'row', text: '#    STATUS    FROM → INTO         TITLE' },
+          {
+            kind: 'row',
+            text: '#12  ● open    3f9a2c1e… → main    Stop retrying webhooks on a 4xx',
+          },
+          { kind: 'gap' },
+          { kind: 'cmd', text: 'kortix cr merge 12' },
+          { kind: 'ok', text: 'Merged CR #12 (fast-forward)  8c41d2e' },
+        ]}
+      />
     </div>
   );
 }
 
-export function CliStage() {
-  return (
-    <Stage
-      device={
-        <TerminalFrame
-          title="~/acme-co"
-          lines={[
-            { kind: 'cmd', text: 'curl -fsSL https://kortix.com/install | bash' },
-            { kind: 'gap' },
-            { kind: 'cmd', text: 'kortix login' },
-            { kind: 'cmd', text: 'kortix init' },
-            { kind: 'cmd', text: 'kortix ship' },
-            { kind: 'gap' },
-            { kind: 'cmd', text: `kortix chat --prompt "${PROMPT}"` },
-            { kind: 'out', text: 'Working · 5 steps' },
-            { kind: 'out', text: RESULT },
-            { kind: 'gap' },
-            { kind: 'cmd', text: 'kortix cr list' },
-          ]}
-        />
-      }
-    />
-  );
-}
+const STAGES: Record<SurfaceId, () => ReactNode> = {
+  desktop: () => <DesktopStage />,
+  mobile: () => <MobileStage />,
+  cli: () => <CliStage />,
+  slack: function SlackStage() {
+    const tMarketing = useTranslations('hardcodedUi.i18nComplete');
+    const { SLACK_THREAD } = localizeMarketingContent(tMarketing);
+    return <SlackWindow messages={SLACK_THREAD} />;
+  },
+  teams: function TeamsStage() {
+    const tMarketing = useTranslations('hardcodedUi.i18nComplete');
+    const { TEAMS_THREAD } = localizeMarketingContent(tMarketing);
+    return <TeamsWindow messages={TEAMS_THREAD} />;
+  },
+};
 
-/** The hero window: Slack laid out as Slack, with the page's own thread. */
-export function SlackStage() {
-  return <Stage device={<SlackWindow messages={channelContent('slack').window} />} />;
-}
-
-/** The hero window: Teams laid out as Teams, with the page's own thread. */
-export function TeamsStage() {
-  return <Stage device={<TeamsWindow messages={channelContent('teams').window} />} />;
+export function SurfaceStage({ id }: { id: SurfaceId }) {
+  const Stage = STAGES[id];
+  return <Stage />;
 }

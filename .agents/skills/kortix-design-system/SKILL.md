@@ -1,710 +1,269 @@
 ---
 name: kortix-design-system
-description: "Use when building or editing any visual surface in apps/web — a page, screen, list, card, badge, avatar, modal, form, empty state, toast, tooltip, table, or panel — and you need to know WHICH component to compose and which primitives are banned. Load kortix-brand first for the values (color, spacing, type, radius, motion budget); this file assumes those and covers components, layout shells, and reference implementations. Source of truth: packages/ui/src/primitives, the live /design-system page, and the reference implementations listed inside."
+description: "Use when building, editing or reviewing any visual surface in apps/web or @kortix/ui: a page, list, settings screen, form, modal, confirm dialog, sheet, split sheet, popover, hover card, tooltip, dropdown menu, select, command picker, tabs, search field, alert, callout, toast, badge, empty or loading state. Gives the component to compose, its size and variant, a clutter budget and a delete pass so the screen is clean and not crowded. Also use when a screen looks crowded, boxed or generic. Values come from kortix-brand."
 ---
 
 # Kortix Design System
 
-**Track this file:** `.agents/skills/kortix-design-system/SKILL.md`
+This file decides **which component to compose** for a surface in `apps/web` or
+`packages/ui`. It is the entry point. The detail lives in `references/`. Read a
+reference file only when your step names it.
 
-**If you are touching a visual surface in `apps/web`, follow this.** This file owns **which component to compose**. It does not own values — see below.
+## Precedence
 
-> **Read [`kortix-brand`](../kortix-brand/SKILL.md) first.**
-> It is the router for the Kortix look and voice. Its visual files
-> (`color.md`, `typography.md`, `layout.md`, `effects.md`, `motion.md`) are the
-> value law: the closed allowlist for every color, spacing step, type rung,
-> radius, elevation, easing and duration, plus the rule on **whether to animate
-> at all**. Its `decisions.md` records why each rule is what it is. This file
-> assumes you know those values and shows you what to build with them.
+One rule decides every conflict:
 
-## Companion skills — load all three
-
-| Skill | Owns | Wins when they conflict |
-| --- | --- | --- |
-| [**kortix-brand**](../kortix-brand/SKILL.md) | The value allowlists, voice and claims. Color, spacing, type, radius, elevation, motion budget. Rejected defaults. `scripts/audit.sh`. Decision history. | **Values, copy and motion restraint** |
-| **kortix-design-system** (this file) | Components, layout shells, reference implementations, banned primitives | **Which component** |
-| [**make-interfaces-feel-better**](../../../apps/web/.agents/skills/make-interfaces-feel-better/SKILL.md) | Polish: concentric radius, optical alignment, tabular nums, hit areas, font smoothing | **Polish detail** |
-
-A polish skill will always propose more motion than Kortix wants. `kortix-brand`
-is the ceiling all three operate under. Corrections to earlier versions of this
-file (the shadow ladder that never existed, the press value) are recorded in
-[`decisions.md`](../kortix-brand/references/decisions.md), entries E1 and E2.
-
-## Where components live: `@kortix/ui`
-
-- **One component source.** Every primitive is in `packages/ui` (`@kortix/ui`):
-  `packages/ui/src/primitives/<name>.tsx`, helpers in `packages/ui/src/lib/`,
-  hooks in `packages/ui/src/hooks/`, the session thread in `packages/ui/src/session/`
-  (`@kortix/ui/session`). `apps/web`, Kortix Apps, the white-label demo and SDK hosts
-  render the same files (decision K9 in [`decisions.md`](../kortix-brand/references/decisions.md)).
-- **Import the package path.** apps/web imports `@kortix/ui/<name>` for a primitive
-  and `@kortix/ui/<entry>` (`session`, `files`, `workspace`, …) for a module. apps/web
-  has no re-export shims: `tests/unit/web-no-ui-shims.test.ts` fails on a file that only
-  re-exports `@kortix/ui`. Edit the component in `packages/ui`.
-- **Mock the file the import resolves to.** bun mocks by resolved file:
-  `mock.module('@kortix/ui/<name>')` reaches the primitive for apps/web and for the
-  package files that import it relatively. A barrel import (`@kortix/ui`,
-  `@kortix/ui/session`) loads every module of the barrel, so a partial mock of one of
-  them must keep the module's other exports:
-  `const real = await import('@kortix/ui/button'); mock.module('@kortix/ui/button', () => ({ ...real, Button: Stub }))`.
-- **A new primitive** goes in `packages/ui/src/primitives/` with relative imports
-  only (never `@/`, never `next/*`, never an app store), then
-  `pnpm --filter @kortix/ui gen-exports`. apps/web imports it as `@kortix/ui/<name>`.
-  Copy for the user goes through `useUiStrings()`; a link goes through
-  `useUiLink()`. `npx shadcn add <x>` in `apps/web` writes into
-  `apps/web/src/components/ui/` (`apps/web/components.json`): move the file to
-  `packages/ui/src/primitives/`, rewrite its imports to relative paths, and import it
-  from `@kortix/ui/<name>`.
-- **Outside `apps/web`** (a Kortix App, an SDK host): follow the package skill,
-  [`packages/ui/skills/kortix-ui/SKILL.md`](../../../packages/ui/skills/kortix-ui/SKILL.md).
-  A dashboard or App over Kortix sessions:
-  [`references/custom-dashboard.md`](../../../packages/ui/skills/kortix-ui/references/custom-dashboard.md).
-  `kit.css` (`k-*` classes) is only for plain HTML without React.
-
-## Philosophy
-
-- **Simplicity is the brand.** Black & white + one accent. Calm, spacious, legible. No decoration that doesn't carry information. Show only important data.
-- **Reuse > Compose > Create.** In that order. Never hand-roll something the system already provides.
-- **Tokens are law.** `apps/web/src/app/globals.css` (the `:root` / `.dark` tokens) and `packages/ui/src/styles/theme.css` (the `@theme inline` keys, `@utility` definitions, keyframes and spinner classes that `@kortix/ui` components use) are the implementation source of truth for every visual property. If a value conflicts with anything else, these two files win.
-- **Fast, or none.** Kortix is a speed product. Motion exists to make the UI feel *faster* and to say where a thing came from — never to be admired. The more you animate, the less each animation is worth. The default answer to "should this animate?" is **no**.
-- **AI-native & self-documenting.** The living styleguide at `/design-system` renders every component. When you add a component, add it there too.
-
-## Strictly avoid — deprecated primitives
-
-**Do not use these in new work or when refactoring screens.** They are legacy wrappers; match the hand-composed patterns in the customize section views instead.
-
-| Banned | Use instead |
+| Question | Owner |
 | --- | --- |
-| **`SectionCard`** (`packages/ui/src/primitives/section-card.tsx`) | `Card` (`card.tsx`), `Label` + `bg-popover rounded-md border` panel, or `Disclosure` — see `project-settings-page.tsx` |
-| **`List` / `ListRow`** (`packages/ui/src/primitives/list.tsx`) | `<ul className="space-y-2">` + entity row classes — see `access-row.tsx`, `review-detail.tsx` |
-| **`Dialog` / `DialogContent`** in feature code | **`Modal`** from `packages/ui/src/primitives/modal.tsx` — see `secrets-view.tsx`, `channels-view.tsx` |
-| **`Tooltip` / `TooltipTrigger` / `TooltipContent`** in feature code | **`Hint`** from `packages/ui/src/primitives/hint.tsx` |
-| **`@/lib/toast`** (deleted; never recreate it), raw `sonner`, `toast.success/error/info/warning()`, `toast.custom()` | Named helpers from `packages/ui/src/primitives/toast.tsx`. An action button is the `button` option (a `Button`), not sonner's `action`. `tests/unit/toast-single-source.test.ts` fails on any other `sonner` import |
-| Hand-rolled badge `<span>` chips | **`Badge`** from `packages/ui/src/primitives/badge.tsx` |
-| A count beside a label (row, tab, menu item, button) as muted text or a `Badge` | **`CountBadge`** from `packages/ui/src/primitives/count-badge.tsx`: the sidebar Review-count recipe (tabular pill, row text colour, 15% tint, `99+`). Tone by meaning: `waiting`, `reminder`, `conflict`, `neutral`. Mobile: `CountBadge` in `apps/mobile/components/kortix/count-badge.tsx` |
-| **Any icon as a spinner** — `CircleNotchIcon`, `SpinnerIcon`, `SpinnerGapIcon`, or the same glyph aliased to `Loader`/`Loader2`/`IconLoader` | **`Loading`** from `packages/ui/src/primitives/loading.tsx` — the spinner. The one other busy mark is `SessionDotMatrix`, for session-scoped work only (D4f in `decisions.md`) |
-| Hand-rolled `<svg>` spinners, `animate-spin` on non-`Loading` elements | **`Loading`** — animation is built in |
-
-When editing a file that already uses banned primitives, migrate to the reference pattern — do not add more usage.
-
-## Required primitives — use these, not alternatives
-
-These are **mandatory** for their job. Import from the paths below; never reimplement or swap in a different library.
-
-| Job | Import from | Notes |
-| --- | --- | --- |
-| Tooltips on icon buttons | `packages/ui/src/primitives/hint.tsx` | `<Hint label="…">…</Hint>` — wraps trigger, never Tooltip in features |
-| Dialogs / sheets | `packages/ui/src/primitives/modal.tsx` | `Modal`, `ModalContent`, `ModalHeader`, `ModalTitle`, `ModalDescription`, `ModalBody`, `ModalFooter` |
-| Toasts | `packages/ui/src/primitives/toast.tsx` | The only toast surface. `successToast`, `errorToast`, `infoToast`, `warningToast`, `progressToast`, `loadingToast`, `dismissToast` |
-| Status chips | `packages/ui/src/primitives/badge.tsx` | `size="sm"` or `size="xs"`; variants `outline`, `kortix`, `success`, `destructive`, `beta`, etc. |
-| Expand/collapse panels | `packages/ui/src/primitives/disclosure.tsx` | `Disclosure`, `DisclosureTrigger`, `DisclosureContent` — config lists, settings groups |
-| Inline alerts | `packages/ui/src/primitives/info-banner.tsx` | `tone` + optional `icon` + `title` |
-| Search fields | `packages/ui/src/primitives/input-group.tsx` | `InputGroupSearch` + `InputGroupSearchInput`. Every input is the one field surface: `bg-popover`, border, `rounded-md`. `variant="popover"` is deprecated and ignored (D4j) |
-| Forms in panels | `packages/ui/src/primitives/field.tsx` | `Field`, `FieldLabel`, `FieldGroup`, `FieldDescription` |
-| Empty / error states | `packages/ui/src/primitives/empty-state.tsx`, `empty-art.tsx`, `error-state.tsx` | The empty state of a tab, a folder or a list: `EmptyState` + `media={<EmptyArt icon={…} />}` (stacked cards, one Phosphor glyph), one title, one sentence, outline buttons with icons. No other decorative tile (D14, 2026-10-25) |
-| Confirm destructive | `packages/ui/src/primitives/confirm-dialog.tsx` | **Mandatory before any destructive mutation** — including `DropdownMenuItem variant="destructive"` items (see `secrets-view.tsx` delete, `sections/view/gateway/gateway-keys.tsx` revoke). Only accepted alternative: the inline Cancel/confirm button swap used for channel disconnects (`channels-view.tsx`). Never mutate from a single click |
-| Loading / pending spinners | `packages/ui/src/primitives/loading.tsx` | `import Loading from '@kortix/ui/loading'` — default `size-4`; use `className="size-4 shrink-0"` in dense buttons. **Never** `CircleNotchIcon`, `SpinnerIcon`, or other icons |
-
-Also reach for: `Button`, `ButtonGroup`, `Input`, `Select`, `Switch`, `Skeleton`, `Tabs` / `TabsListCompact`, `Table`, `InlineMeta`, `UserAvatar`, `EntityAvatar`.
-
-## Which component for which state
-
-Paths are relative to `apps/web/src/`. The values and the copy are in `kortix-brand` (`layout.md` sections Shells and States, `voice-and-tone.md` section 4).
-
-| Situation | Compose | Never |
-| --- | --- | --- |
-| The route has not mounted its shell (sign-in, project switch) | `ProjectPendingScreen` (`components/projects/project-pending-screen.tsx`) | A skeleton of a page you cannot draw |
-| A list loads inside a mounted shell and the row shape is known | `Skeleton` rows | A spinner for a list |
-| A page or list failed to load | `ErrorState size="sm"` (`packages/ui/src/primitives/error-state.tsx`) inside the host panel, with a "Try again" action | `InfoBanner` for a load failure, or a wrapper box around it |
-| An inline alert in a view that did load (a connection, a warning) | `InfoBanner` with a `tone` | A hand-colored banner |
-| A tab, a folder or a list has no items | `EmptyState` with `media={<EmptyArt icon={…} />}` (`packages/ui/src/primitives/empty-art.tsx`): one title, one sentence, `Button variant="outline" size="sm"` actions with a leading icon. An empty folder passes no glyph. A search with no result uses `MagnifyingGlassIcon` (D14) | Any other icon tile or illustration, a card, a forked or restyled `EmptyArt` / `EmptyState`, a new prop |
-| People and agents with a role | `AccessRow` (`packages/ui/src/access/access/access-row.tsx`), grouped "People" then "Agents" under a `Label` | A hand-built `li`, a kind badge, a `[&>div]:` selector |
-| Any form field, in a panel or in a `Modal` | `Field`, `FieldLabel`, `FieldGroup` (`packages/ui/src/primitives/field.tsx`) | A raw `<label>` beside an `Input` |
-| A mutation finished | `successToast` or `errorToast` from `packages/ui/src/primitives/toast.tsx` | An inline "Saved" line |
-| Rows are selected for a bulk action | `SelectionBar` (`packages/ui/src/internal/selection/selection-bar.tsx`), pinned to the bottom of the list's column. See "Bulk selection" below | Bulk buttons in a toolbar, a section heading or a table header |
-| A new capability page | `CapabilityPageShell` | `CustomizeSectionWrapper` (legacy, `customize/sections/view/` only) |
-
-## Reference implementations — customize section views
-
-**Read the closest match before building any new screen.** Paths below are
-relative to `apps/web/src/features/workspace/` unless given in full.
-
-| File | Pattern to copy |
-| --- | --- |
-| **`customize/sections/component/section-wrapper.tsx`** | Section shell: title left, action right, `max-w-2xl`, responsive header |
-| **`capabilities/agents/agents-page.tsx`** | Config entity list: search → rows → detail aside with `Badge`, `ButtonGroup` + `Hint`, toasts |
-| **`capabilities/skills/skills-page.tsx`** | Capability page in `CapabilityPageShell`; `EmptyState` with a docs link |
-| **`capabilities/project-settings/project-settings-page.tsx`** | Form sections: `Label` header → `bg-popover rounded-md border px-4 py-5` panel; `Disclosure` for experimental; danger zone as neutral bordered row |
-| **`customize/sections/view/secrets-view.tsx`** | `Table` + `TabsListCompact` filters + **`Modal`** forms + `DropdownMenu` row actions |
-| **`shared/access/access-row.tsx`** | Entity rows, `UserAvatar`, `InlineMeta` — the single row used by every access surface |
-| **`packages/ui/src/workspace/review/review-detail.tsx`** | Tinted `size-9` icon tile (`bg-kortix-green/15` and `bg-kortix-orange/15`), `Badge size="sm"` verification chips |
-| **`packages/ui/src/workspace/sessions/project-sessions-view.tsx`** | `TabsListCompact` filter tabs |
-| **`customize/sections/view/channels-view.tsx`** | `Table` for integrations, `Modal` for connect flows, `InfoBanner` for connected state |
-| **`packages/ui/src/internal/tunnel/computer-connect.tsx`** | Split art modal (beams art beside the content), pinned `lg` actions, one copy button that swaps to a check in place (#8491) |
-| **`packages/ui/src/markdown/setup-links/connector-handshake.tsx`** | Handshake tile: a catalogue logo fills its tile, a drawn mark takes one hairline (one boundary per tile, #8421) |
-| **`packages/ui/src/primitives/tabs.tsx`** | Segmented `TabsList` (the default): recessed track, raised chip, concentric radii, `p-[2px]` pixel snap (D4b, D4c) |
-| **`packages/ui/src/primitives/menu-recipe.ts`** | Menu row grid; `MENU_PANEL_STATIC` and `FLOATING_PANEL_SURFACE` are instant, `MENU_PANEL` and `FLOATING_PANEL` are for the hover card (D4a) |
-| **`apps/web/src/components/projects/project-pending-screen.tsx`** | The page-level loading mark (D4h) |
-| **`packages/ui/src/primitives/dot-matrix/session-dot-matrix.tsx`** | The session busy mark (D4f) |
-| **`packages/ui/src/primitives/empty-art.tsx`** | The empty state art of a tab, a folder or a list, composed in `packages/ui/src/workspace/spaces/space-links.tsx` (D14) |
-| **`packages/ui/src/primitives/pixel-kortix-mark.tsx`** | The pixel Kortix mark (D4g). Not an empty-state art for a tab, a folder or a list (D14) |
-| **`apps/web/src/features/workspace/command-palette.tsx`** | Instant palette, `PaletteEmpty` one-line empty state |
-
-**Shells:** `capabilities/shared/capability-page-shell.tsx` (`CapabilityPageShell`)
-is the current shell for capability pages. The older `CustomizeSectionWrapper`
-(`customize/sections/component/section-wrapper.tsx`) still backs the
-`customize/sections/view/*` screens.
-
-**Other references:** tinted-icon tiles → `packages/ui/src/customize/triggers/schedule-view.tsx`; sidebar → `project-sidebar/project-sidebar.tsx`.
-
-## Layout & responsiveness
-
-**Always wrap a section in the shell its tree already uses** — `CapabilityPageShell`
-under `capabilities/`, `CustomizeSectionWrapper` under `customize/sections/view/`.
-Do not hand-roll the outer shell.
-
-Canonical pattern (from `section-wrapper.tsx`):
-
-```tsx
-<div className="flex h-full min-h-0 flex-col">
-  <div className="min-h-0 flex-1 overflow-y-auto">
-    <div className="mx-auto w-full max-w-2xl space-y-5 px-4 py-10 pb-20 lg:py-20">
-      <header className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-1">
-          <h2 className="text-foreground text-xl font-medium">{title}</h2>
-          <span className="flex items-center gap-1">
-            <p className="text-muted-foreground text-sm text-balance">{description}</p>
-            {/* optional docs link: Button variant="transparent" asChild */}
-          </span>
-        </div>
-        {action ? <div className="mt-2 shrink-0 sm:mt-0">{action}</div> : null}
-      </header>
-      {children}
-    </div>
-  </div>
-</div>
-```
-
-Rules:
-
-- **Header:** title + description left; primary action right. Stacks on mobile (`flex-col sm:flex-row`). Content always **below** the header.
-- **Container:** `mx-auto w-full max-w-2xl`.
-- **Section padding:** `py-10 pb-20 lg:py-20`; `space-y-5` between header and body.
-- **Major blocks inside body:** `space-y-4` (search + list), `space-y-6` (tab panels), `space-y-8` (settings sections).
-- Mobile-first: test narrow width.
-
-## Card & panel patterns (no SectionCard)
-
-A panel inside another panel, a form panel in a settings section and a floating panel are `bg-popover rounded-md border` surfaces. A bordered list that sits directly on a page is `bg-background` plus `border-border`: the color rule wins over this recipe ([`color.md`](../kortix-brand/references/visual/color.md), in-flow section, Q11). Two sanctioned ways to build a panel — never `SectionCard`:
-
-- **`Card`** (`packages/ui/src/primitives/card.tsx`) — the codified panel. Use it when the surface has a title/description/action header, distinct content, or a footer. Slots carry the spacing (`px-4`, `pt-5`/`pb-5`, `gap-5` between slots — the panel `px-4 py-5` rhythm); the bordered element itself has **no padding**, so flush children (tables, lists, images) sit edge-to-edge.
-- **Hand-composed `div`** — for a one-off padded block inside a section, the one-div shorthand `bg-popover rounded-md border px-4 py-5` is fine (the `project-settings-page.tsx` pattern). The moment the panel needs a flush child or an internal seam, move the padding onto inner sections.
-
-Panels are **flat**: border, no shadow — elevation is for overlays (see *Elevation* under Tokens).
-
-### Card (component)
-
-```tsx
-<Card>
-  <CardHeader>
-    <CardTitle>Repository</CardTitle>
-    <CardDescription>Where builds are pushed.</CardDescription>
-    <CardAction>
-      <Button size="sm" variant="secondary">Edit</Button>
-    </CardAction>
-  </CardHeader>
-  <CardContent>{/* fields, rows — or a flush table as a direct Card child */}</CardContent>
-  <CardFooter className="border-t">{/* meta or trailing actions */}</CardFooter>
-</Card>
-```
-
-- `CardTitle` is `text-sm font-medium` — panel-label scale, same as `Label`. Don't scale it up; a Card is a panel, not a hero.
-- Divided header: `<CardHeader className="border-b">` (it compacts to `pb-4`); divided footer: `className="border-t"`.
-- `variant="glass"` (`bg-card/40 border-border/40 shadow-sm`) is the only elevated variant — translucent surfaces over wallpaper/media.
-
-### Settings / form panel
-
-```tsx
-<section className="space-y-4">
-  <Label>Repository</Label>
-  <div className="bg-popover space-y-5 rounded-md border px-4 py-5">
-    <FieldGroup className="grid gap-3 sm:grid-cols-2">{/* fields */}</FieldGroup>
-  </div>
-</section>
-```
-
-### Entity row (list item)
-
-```tsx
-<ul className="space-y-2">
-  <li className="group bg-popover flex items-center gap-3 rounded-md border px-4 py-2 transition-colors">
-    {/* leading: size-9 tinted icon tile */}
-    {/* body: min-w-0 flex-1 */}
-    {/* trailing: Button size="sm" */}
-  </li>
-</ul>
-```
-
-Access rows use `py-2.5` (`shared/access/access-row.tsx`). Changes use `py-2`.
-
-### Config entity disclosure (agents, skills, commands)
-
-```tsx
-<div className="space-y-2">
-  <Disclosure variant="outline" className="overflow-hidden" open={open} onOpenChange={setOpen}>
-    <DisclosureTrigger variant="outline">
-      <Button variant="popover" className="flex w-full items-center justify-start rounded-none">
-        <span className="truncate text-sm font-medium">{name}</span>
-      </Button>
-    </DisclosureTrigger>
-    <DisclosureContent variant="outline" contentClassName="border-border border-t">
-      <div className="relative px-4 py-5">{/* detail */}</div>
-    </DisclosureContent>
-  </Disclosure>
-</div>
-```
-
-Detail header: `text-2xl font-semibold tracking-tight` title; meta `Badge variant="outline" size="sm"`; toolbar `absolute top-4 right-4` with `ButtonGroup` + `Hint`.
-
-### Dropdown item with icon + title + description
-
-One recipe for every menu row that carries a glyph, a title and a one-line
-explanation (the "New ▾" menu on Agents, Skills, Connectors, Triggers and
-Secrets). Source: `RichRowBody` in
-`packages/ui/src/customize/shared/new-entity-menu.tsx`;
-Paper "New menu · icon + title + description", V03 (Jay, 2026-10-13).
-
-```tsx
-<DropdownMenuContent align="end" className="w-76">            {/* 280px */}
-  <DropdownMenuItem className="items-start gap-2.5 py-1.5">   {/* px-2 rounded-sm from menuRow */}
-    <ChatCircleIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-    <span className="flex min-w-0 flex-1 flex-col">
-      <span className="text-foreground text-sm font-[550]">Create in chat</span>
-      <span className="text-muted-foreground mt-0.5 text-xs font-normal text-pretty">
-        An agent scaffolds it and opens a change request.
-      </span>
-    </span>
-  </DropdownMenuItem>
-</DropdownMenuContent>
-```
-
-- **First-line alignment, after `alert.tsx`.** `items-start` plus `mt-0.5` on the
-  16px glyph centres it on the title's first 20px line. Never `items-center`
-  (the glyph drifts to the middle of a two-line block) and never a bare
-  `items-start` (the glyph sits on the cap height).
-- **Two tiers.** Title `text-sm font-[550] text-foreground`, ink even before
-  hover; the row's own `text-foreground/80` and `font-medium` would make it read
-  lighter than the description's job. Description `text-xs text-muted-foreground
-  font-normal`, `mt-0.5` under the title.
-- **Width.** `w-76` (280px) lets a one-sentence description wrap at most once.
-  `w-64` wrapped after about 30 characters.
-- **Glyph.** Muted, `size-4`, no tile. Use the row's leading glyph, never a
-  second one at the end.
-
-### Danger zone (settings)
-
-Neutral bordered row — no red panel fill:
-
-```tsx
-<div className="bg-popover rounded-md border px-4 py-3">
-  <div className="flex items-center justify-between gap-4">
-    <div className="min-w-0">{/* title text-sm font-medium + description text-xs */}</div>
-    <Button variant="destructive" size="sm" onClick={openConfirm}>Archive</Button>
-  </div>
-</div>
-```
-
-`destructive` on the button is OK inside `ConfirmDialog` flow; panel itself stays neutral.
-
-## Bulk selection — always the sticky bottom bar
-
-**Every multi-select list puts its bulk actions in one floating bar, pinned to
-the bottom of the list's column.** Never in the toolbar, the section heading or
-the table header. A bulk action in the header moves the controls away from the
-rows and shifts the layout when the selection starts.
-
-- **Component:** `SelectionBar` (`packages/ui/src/internal/selection/selection-bar.tsx`).
-  It draws the "N selected" count, one `secondary` `ButtonGroup` (Select all,
-  then the actions) and the exit `X`. It enters with a short rise; it leaves at once.
-- **Action tone:** `tone: 'destructive'` for a removing verb (Delete, Decline),
-  `tone: 'success'` for an approving verb (Approve). Labels are words, no glyphs.
-- **Placement:** pinned to the bottom edge of the column, centred, `max-w-xl`,
-  `bottom-4`. Not plain `sticky` inside a scroller: `sticky` stops under a short list.
-  - In the account hub: `AccountHubSelectionBar` (`packages/ui/src/internal/account-hub/hub-sheet.tsx`)
-    renders the bar into a slot over the page column.
-  - In a capability page: an `absolute inset-x-0 bottom-4` wrapper in the
-    non-scrolling column (`customize/triggers/schedule-view.tsx`).
-- **Selection:** a checkbox gutter on each row and a select-all checkbox in the
-  table head (`MemberTableHead` / `MemberTableRow`). The bar renders only while
-  something is selected, and the exit `X` clears the selection.
-- **Running:** pass `progress` for a long batch, or disable the actions. Run the
-  calls with `Promise.allSettled`, refresh the list once, and show one toast for
-  the batch.
-
-References: `schedule/trigger-selection-bar.tsx` (Triggers), `drive-selection-bar.tsx`
-(Files), `sessions-selection-bar.tsx` (Sessions), `access-projects-tab.tsx`
-(join requests).
-
-## Button conventions
-
-Match the customize views — consistent sizes and variants:
-
-| Context | Pattern |
-| --- | --- |
-| Section header primary action | `Button size="sm" variant="secondary"` + `PlusIcon` (`size-4`) + label; group with `gap-1.5` |
-| Empty state CTA | `Button variant="outline" size="sm" className="gap-1.5"` |
-| Docs / secondary link | `Button asChild variant="ghost" size="sm" className="gap-1.5"` |
-| Row secondary action | `Button variant="ghost" size="sm"` |
-| Row primary action | `Button size="sm"` (default variant) |
-| Icon-only with tooltip | `Hint` → `Button variant="outline" size="icon"` inside `ButtonGroup` |
-| Inline text link | `Button variant="transparent" size="sm" asChild` |
-| Modal cancel | `Button variant="outline-ghost"` |
-| Pending / in-flight state | `<Loading className="size-4 shrink-0" />` in buttons; `<Loading />` or `className="size-4 shrink-0"` in headers — **never** `CircleNotchIcon` |
-
-Icons in buttons: `size-3.5 shrink-0` (dense) or `size-4` (header). Always `shrink-0` on icons. **Exception:** loading uses `Loading`, not an icon import.
-
-### Button groups — the default for buttons in a row
-
-**Two or more buttons side by side that serve one surface are a `ButtonGroup`** (`@kortix/ui/button-group`). A toolbar cluster, a back/forward pair, a header's action set and a viewer's close cluster are all groups. Do not line buttons up with `flex gap-1` and hand-tuned `ml-*`: the group owns the spacing (`gap-px`) and joins the corners of neighbours, so a row of controls reads as one object instead of loose icons.
-
-| Rule | Why |
-| --- | --- |
-| One variant for every member: all `ghost`, all `secondary` or all `outline`. | Mixed weights break the group into a primary plus strays. A real primary action stands outside the group. |
-| The close `X` joins the group of the actions beside it. | It is part of the toolbar, not a separate control. |
-| Every member is a direct child: `Hint` (it renders `asChild`) wrapping a `Button` is fine, and so are `asChild` links. | The corner rounding targets direct children (`[&>*]`). A `<span>` or a `PopoverAnchor` wrapper between the group and the `Button` takes the rounding instead. |
-| No dividers, `gap-*`, `ml-*` or `mx-*` inside a group. | The group sets the rhythm; one override drifts every row. |
-| One group per job. Navigation (back/forward) and page actions (open, full screen, close) are two groups, with the address bar or title between them. | A group says "these act on the same thing". |
-| A hidden member (`{cond && …}`) is fine; a group of one is not: render the lone `Button` bare. | A group of one adds nothing. |
-
-**Not a group:** a modal or form footer (Cancel + Confirm stay a spaced pair, so the destructive or primary choice is not glued to Cancel), and a button beside a text input that is not part of it. Icon buttons inside an address or path pill are a group too: the pill holds the group at its trailing edge.
-
-Reference implementations:
-
-| File | Group |
-| --- | --- |
-| `app/[locale]/(public)/share/session/[token]/page.tsx` | Header actions, all `secondary`: open app, full screen, download or copy link, Open in Kortix |
-| `packages/ui/src/browser/sandbox-browser-chrome.tsx` | Back / forward, `ghost`; Reload and the pill's trailing actions inside the address pill |
-| `packages/ui/src/files/viewer/viewer-actions.tsx` (`ViewerPathPill`) | Refresh, copy, copy link inside the path pill, `ghost` |
-| `packages/ui/src/session/panel/easy/app-preview.tsx` | Open in new tab, full screen, close, `ghost` |
-| `packages/ui/src/files/viewer/file-viewer.tsx`, `file-preview.tsx` | Save as PDF or Present, Download, full screen, close, `ghost` |
-| `packages/ui/src/changes/change-list.tsx` | Unified / split diff toggle, `outline` |
-
-## Cursor affordance
-
-**Every clickable element shows `cursor: pointer`.** Disabled elements keep
-`cursor: default`. Do not add `cursor-default` to an interactive element.
-
-- A clickable element is a `<button>`, a `<Link>`, or has a `role`. Never put
-  `onClick` on a bare `div`.
-- The base rule in `apps/web/src/app/globals.css` gives the pointer to buttons,
-  links, `label[for]`, native checkbox/radio/file inputs, selects, summaries,
-  and the `button` / `checkbox` / `link` / `menuitem` / `menuitemcheckbox` /
-  `menuitemradio` / `option` / `radio` / `switch` / `tab` / `treeitem` roles.
-  It excludes `:disabled`, `aria-disabled`, and `data-disabled`.
-- A utility class beats `@layer base`, so a stray `cursor-default` silently
-  removes the pointer. `tests/unit/cursor-affordance.test.ts` fails on a
-  `cursor-default` in `packages/ui/src/primitives` without an inline reason.
-
-## Icons — Phosphor, plus the house glyph set
-
-**The only icon library in apps/web is `@phosphor-icons/react`.** `lucide-react`,
-`react-icons`, `@mynaui/icons-react`, and `@icons-pack/react-simple-icons` are
-removed and blocked by ESLint (`no-restricted-imports`).
-
-- **House glyphs (D4i).** `packages/ui/src/internal/icons` (the glyphs the package renders) and `apps/web/src/features/icon/icons` (the ones only apps/web renders) hold the glyphs Phosphor lacks and the third-party marks. A house glyph uses `currentColor` and takes its size from `className`. When you add one, replace every Phosphor equivalent in the same change.
-- Always import the `*Icon`-suffixed exports: `PlusIcon`, `MagnifyingGlassIcon`,
-  `CaretRightIcon` — never the deprecated bare names (`Plus`).
-- **Never pass a `weight` prop.** One constant governs the whole app:
-  `DEFAULT_ICON_WEIGHT` in `packages/ui/src/lib/icon-config.ts` (currently `bold`).
-  Change it, save, and every icon flips; commit it and production renders the
-  same. There is no runtime toggle and **no dev/prod branching** — the constant
-  is the single source of truth in every environment. Compare all six weights
-  at /design-system → Icons.
-- **Two delivery paths, same constant, both propless:**
-  - *Client components* → `IconProvider` (root layout) feeds it to Phosphor's
-    `IconContext`. Import from `@phosphor-icons/react`.
-  - *Server components (RSC)* → React context does not exist in RSC, so import
-    from **`@/lib/icons/ssr`**, where the weight is pre-bound. Importing
-    `@phosphor-icons/react/dist/ssr` directly is ESLint-blocked (it silently
-    defaults to `regular`); importing the main entry in a server component
-    crashes the build (`createContext` at module scope). Adding an icon to a
-    server component? Add its two lines to `src/lib/icons/ssr.tsx`.
-- **Exception — solid intent:** status tiles, success checks, destructive
-  trash, and logo glyphs pass an explicit `weight="fill"` so they stay solid
-  regardless of the global weight. This is the only weight prop in the codebase.
-- Semantic layer: `packages/ui/src/primitives/kortix-icons.ts` (`IconAdd`, `IconDelete`,
-  …) re-exports Phosphor icons; prefer it where already adopted. It re-exports
-  the client entry, so it is client-graph only.
-- Sizing stays Tailwind-first (`size-4`, `size-3.5 shrink-0` in dense buttons);
-  the provider's `size: 24` default only covers class-less usages.
-- Background on the RSC rule above: the main entry calls `createContext` at
-  module scope with no `'use client'` directive, so a server-only module graph
-  reaching it crashes the build with
-  `TypeError: (0, d.createContext) is not a function`. Phosphor's own SSR entry
-  fixes the crash but hardcodes `weight="regular"`, which would quietly ignore
-  `DEFAULT_ICON_WEIGHT` — that is why `@/lib/icons/ssr` exists and why the raw
-  entry is ESLint-blocked outside it.
-
-**apps/mobile uses Phosphor too** (`phosphor-react-native`, the community React
-Native port with the same 1,512 glyphs and names). Its rules differ from web in
-two places, both caused by Metro:
-
-- Import icons only from `@/lib/icons`. That registry is the only file that
-  imports the package, one icon file at a time: Metro tree shaking is off, so
-  the package barrel would ship every icon in all six weights.
-- The registry binds `DEFAULT_ICON_WEIGHT` (`apps/mobile/lib/icons/icon-config.ts`,
-  `bold`) onto each icon, because `IconContext` is exported only from that
-  barrel. `weight="fill"` is still the only weight prop.
-- `apps/mobile/lib/icons/icon-imports.test.ts` fails on a retired icon library,
-  a direct package import, an unused registry entry, a non-`fill` weight, or a
-  spinner glyph.
-
-## Motion in components
-
-**Budget and easings live in [`kortix-brand` → `motion.md`](../kortix-brand/references/visual/motion.md).**
-Read the frequency ladder there before adding any animation. The short version:
-
-> Kortix is a speed product. **Fast, or none.** Count how many times a day a user
-> sees the interaction; that number sets the budget. Constant-use surfaces —
-> keyboard nav, dense-list hover, focus moves, table selection — get
-> **no animation at all**.
-
-What that means for the components in this file:
-
-| Component | Motion |
-| --- | --- |
-| Row hover in a list, sidebar nav | `transition-colors duration-fast`. Color only — never position. |
-| Keyboard-driven selection / arrow-key nav | **None.** `transition-none`. |
-| `Disclosure`, `Tabs` | 200ms, `ease-out`. Built in — do not add more. |
-| `Modal`, `Dialog`, sheets | 300ms max, `ease-out`, enter from `scale-0.97`. Built into `modal.tsx`. |
-| Toast | Owned by `toast.tsx`. Do not restyle its motion. |
-| `Loading` | Ships its own rotation. Never add `animate-spin`. |
-| Buttons | `active:scale-[0.96]` + `transition-colors`. Nothing else. A full-width row presses with `active:scale-[0.998]` (D4k). |
-| Skeleton → content | Cross-fade opacity, or nothing. Never a stagger. |
-
-**Do not add enter animations to list items.** A staggered or animated list is
-measurably slower to read and to click than the same list appearing at once, and
-the cost is paid on every render.
-
-### Sanctioned exception — the icon-swap morph
-
-**Frequency gate:** this pattern is for buttons whose state change is *meaningful
-and occasional* — copy → copied, connect → connected, follow → following. It is
-**not** for a control the user hits repeatedly in a working session. If in doubt,
-hard-swap the icon; a hard swap is never wrong, it is only plain.
-
-When it does apply: never hard-swap `{done ? <CheckIcon/> : <CopyIcon/>}` with no
-transition. Cross-fade the two icons in the same box with **blur + scale +
-opacity** so it reads as one morph, not two objects blinking. The blur is what
-bridges the two states — without it the eye sees two distinct objects.
-
-Values: **scale `0.25 → 1`, opacity `0 → 1`, blur `4px → 0`**, spring
-**`{ type: 'spring', duration: 0.3, bounce: 0 }`**. `bounce: 0` is the brand.
-Always `initial={false}` so nothing animates on first paint.
-
-```tsx
-import { AnimatePresence, motion } from 'motion/react';
-
-<button
-  onClick={handleCopy}
-  aria-label={copied ? 'Copied' : 'Copy'}
-  className={cn(
-    'inline-flex size-7 items-center justify-center rounded-md',
-    'text-muted-foreground hover:text-foreground hover:bg-muted-foreground/10',
-    'cursor-pointer transition-colors active:scale-[0.96]',
-  )}
->
-  <span className="relative inline-flex size-3.5 items-center justify-center">
-    <AnimatePresence initial={false} mode="popLayout">
-      <motion.span
-        key={copied ? 'check' : 'copy'}
-        initial={{ scale: 0.25, opacity: 0, filter: 'blur(4px)' }}
-        animate={{ scale: 1, opacity: 1, filter: 'blur(0px)' }}
-        exit={{ scale: 0.25, opacity: 0, filter: 'blur(4px)' }}
-        transition={{ type: 'spring', duration: 0.3, bounce: 0 }}
-        className="absolute inset-0 inline-flex items-center justify-center"
-      >
-        {copied ? <CheckIcon className="size-3.5 text-kortix-green" /> : <CopyIcon className="size-3.5" />}
-      </motion.span>
-    </AnimatePresence>
-  </span>
-</button>
-```
-
-Rules: both icons share one fixed-size box (`relative size-3.5` parent, each
-child `absolute inset-0`) so they overlap and the blur bridges the crossfade.
-Confirmed status colour stays a `kortix-*` token (`text-kortix-green`), never raw
-palette. Ship a `prefers-reduced-motion` branch — drop the scale and blur, keep
-the opacity. **Reference:** `CopyButton` in
-`packages/ui/src/markdown/copy-button.tsx`.
-## Spacing cheat sheet (from reference views)
-
-| Layer | Classes |
-| --- | --- |
-| Section wrapper → body | `space-y-5` |
-| Search + content block | `space-y-4` |
-| List of rows / disclosures | `space-y-2` inside `space-y-4` parent |
-| Settings major sections | `space-y-8` |
-| Tab panel content | `space-y-6` |
-| Panel inner padding | `px-4 py-5` (standard), `px-4 py-3` (compact row) |
-| Row internal gap | `gap-3` (row), `gap-1.5` (title/meta), `gap-2` (button groups) |
-| Detail content below title | `mt-8` |
-| No-match empty search | `px-3 py-6 text-center text-xs` |
-| `Card` slot rhythm | `px-4` all slots; `pt-5` header / `pb-5` last slot; `gap-5` between slots |
-
-**Padding never sits on a bordered element that hosts flush children** (tables, lists, seams) — put it on the slots/inner sections. A single padded block may use the one-div shorthand `bg-popover rounded-md border px-4 py-5`.
-
-## Tokens — see `kortix-brand`
-
-**Every value lives in [`kortix-brand`](../kortix-brand/SKILL.md)** (`references/visual/visual-system.json`, explained by the visual guidance files).
-Colors, spacing steps, type rungs, radius ladder, elevation steps, easings and
-durations are enumerated there as closed allowlists, with the reasons and the
-`audit.sh` that enforces them. This file used to restate them; two copies drift,
-so the copy is gone.
-
-The five facts you will get wrong from stock Tailwind habit, restated here only
-because they bite immediately:
+| A value: color, spacing, type, radius, shadow, duration, copy, whether to animate | [`kortix-brand`](../kortix-brand/SKILL.md) (`references/visual/*.md`, `visual-system.json`) |
+| Which component, layout shell or structure | This skill |
+| Polish detail (concentric radius, optical alignment, hit areas) | [`make-interfaces-feel-better`](../../../apps/web/.agents/skills/make-interfaces-feel-better/SKILL.md), under the brand's motion ceiling |
+| A control size, radius or variant named by memory (`mem rules`), chat or another branch | The primitives on the branch you are on. Run `node .agents/skills/kortix-design-system/scripts/controls.mjs`. Memory's 24/28/32/40px ladder and "`lg` = 32px default" belong to the unmerged `design-system-v2` branch and do not exist on `dev`. Its radius ladder (D56) does: `rounded-lg` (8px) controls are current. |
+| The shipped code disagrees with any file | The code wins: `apps/web/src/app/globals.css`, `packages/ui/src/styles/theme.css`, `packages/ui/src/primitives/`. Report the drift. |
+
+## Five facts that break stock-Tailwind habits
 
 | Fact | Consequence |
 | --- | --- |
-| `--spacing: 0.23rem`, not `0.25rem` | Every spacing utility is 8% tighter. A 16px mockup padding is `p-4`, never `p-[16px]`. |
-| `--text-xs: 0.8125rem` = **13px**, not 12px | `text-xs` is the workhorse (1999 uses). There is no rung below it. |
-| `--radius: 0.625rem` → `rounded-md` is **8px** | `rounded-md` is the default for every panel, row, table and card. |
-| Color is semantic tokens + the seven `kortix-*` accents | No raw palette, no hex, and **no `dark:` for color** — tokens flip themselves. |
-| In-flow surfaces are **flat** — border, no shadow | Shadows mean "floats above the page". |
-## Status pattern — tinted icon tile
+| `--spacing: 0.23rem`, not `0.25rem` | Every spacing class is 8% smaller. One step is 3.68px. A 16px mockup padding is `p-4`, never `p-[16px]`. Measured: `h-8` 29px, `h-11` 40px, `w-36` 132px, `w-72` 265px. |
+| `text-xs` is 13px | It is the workhorse. There is no rung below it. About 7px per character. |
+| `--radius: 0.625rem` is the `xl` step (10px) | The ladder (D56): `xs` 2, `sm` 4, `md` 6, `lg` 8, `xl` 10, `2xl` 12, `3xl` 16, `4xl` 20, `5xl` 24, `full` pill. `rounded-lg` (8px) is the default for buttons, fields, rows and in-flow panels; floating panels are `rounded-xl`; cards and dialogs `rounded-2xl`. |
+| Color is semantic tokens plus the `kortix-*` accents | No raw palette, no hex, no `dark:` for color. Tokens flip with the theme. |
+| In-flow surfaces are flat: a border, no shadow | A shadow means the surface floats above the page. |
 
-```tsx
-<span className={cn(
-  'flex size-9 items-center justify-center rounded-sm',
-  merged && 'bg-kortix-green/15',
-  failed && 'bg-kortix-red/15',
-  open && 'bg-kortix-blue/15',
-)}>
-  <Icon className={cn('size-5', merged && 'text-kortix-green', …)} />
-</span>
+## Controls: size and variant
+
+Most ugly screens come from three control mistakes: two heights in one row, a
+height forced with a class, and a random variant. The full guide, with
+copy-paste recipes, is [`controls.md`](references/controls.md). The short form
+(heights are fixed: a bordered button is as tall as a filled one, and every
+text Button is `rounded-lg`, the radius of `Input` and `SelectTrigger`):
+
+| Surface | Height | Write |
+| --- | --- | --- |
+| Every app surface: a page header row, a section header, a form, a filter bar, a field and its button, a settings row, a toolbar or title bar, an empty-state call to action, a `Modal` or sheet footer | 29px | **No size prop** on `Button`, `Input`, `SelectTrigger`; `TabsList size="sm"`; icon-only buttons `size="icon"`; `ExpandableSearch size="sm"` |
+| Hover and ⋯ actions on a list row, a table row or a chip | 22px | `variant="ghost" size="icon-xs"` |
+| Auth, onboarding, marketing | 33px | `Button size="lg"`, `Input size="md"`, `SelectTrigger size="md"` |
+
+- **Button sizes:** no prop (`default`) 29px, `xs` 22px, `sm` 26px, `lg` 33px; icon-only `icon` 29px, `icon-xs` 22px, `icon-sm` 26px, `icon-lg` 33px. Write no prop for a text button and `size="icon"` for an icon-only one; take another step only when the whole row takes it. Never pin a Button with a `size-*` or `h-*` class. Typecheck rejects any other name.
+- **Fields.** `Input` and `SelectTrigger` are 29px with no prop (`sm`), then `md` 33px, `lg` 37px. Input text is `text-base md:text-sm`. `TabsList` and `Toggle` default to 33px: pass `size="sm"` in a 29px row.
+- **Variants:** `default` (the one primary action per surface), `outline` (secondary action, empty-state call to action, search, sort, view), `secondary` (item actions, settings-row actions), `ghost` (icon buttons, toolbars, close, row actions), `destructive` (the `ConfirmDialog` confirm only), `link` (inline). Kortix adds `brand` and `blue`. Cancel is `outline`. There are no other variants.
+- **Never:** `h-*`, `py-*`, `px-*`, `size-*` or `rounded-*` on a control; a size class on an icon inside a control; `size="sm"` (write no prop); a size name from memory ("`lg` is 32px").
+
+## Clean, not crowded
+
+A crowded screen is made of correct parts, and too many of them. **A surface
+is finished when you cannot remove anything else.** The full budget, the
+delete pass and the counter-arguments are in
+[`restraint.md`](references/restraint.md). The short form, per surface (a
+page, one overlay, one menu):
+
+| Count | Budget |
+| --- | --- |
+| Filled (`default`) buttons | 1. 0 is normal on a settings page |
+| Footer buttons in a modal or a sheet | 2: Cancel and the action, together at the right |
+| Close controls on an overlay | 1: the `×` the overlay draws. No Close or Done button beside it |
+| Boxes | No box inside a box. An overlay holds at most one bordered group. A section is a label and space |
+| Helper lines | Page: 1 subtitle. Row: 1. Field: 0 unless the label cannot say it. At most 80 characters |
+| Alerts | 1, and only for a state the person must act on. Never always-on |
+| Tab bars | 1 |
+| Badges | Only on the rows that differ from the normal state |
+| Glyphs | An icon-only button, a state, a slot every row shares, a menu row (all rows or none). Never on a title, a label or a tab of sections |
+| Separators | 0 between sections. At most 2 in a menu |
+| Text sizes / weights | 3 sizes; `font-medium` only |
+| Fields in a modal | 6. More is a sheet or a page |
+
+Every floating part (`ModalContent`, `SheetContent`, `PopoverContent`,
+`DropdownMenuContent`, `HoverCardContent`) already draws its surface, border,
+radius, shadow, padding and close button. **Add none of them again.**
+
+```bash
+node .agents/skills/kortix-design-system/scripts/clutter.mjs <changed .tsx files>
 ```
 
-Use `weight="fill"` icons at `size-5` inside `size-8`/`size-9` tiles. Pair with `Badge` for text labels when needed (`review-detail.tsx`, `sandbox-provider-coverage.tsx`).
+It counts each surface against this budget and prints `ok` or `OVER` with
+line numbers.
 
-## Modal pattern (canonical — use `modal.tsx`)
+## The ten laws (summary)
 
-From `secrets-view.tsx` / `channels-view.tsx` — **not** raw Dialog:
+The full text, with exact classes and widths, is
+[`references/product-look.md`](references/product-look.md). Read it before you lay
+out a list, feed or detail page.
 
-```tsx
-<Modal open={open} onOpenChange={setOpen}>
-  <ModalContent className="lg:max-w-lg">
-    <ModalHeader>
-      <ModalTitle>Title</ModalTitle>
-      <ModalDescription>Description</ModalDescription>
-    </ModalHeader>
-    <form onSubmit={handleSubmit}>
-      <ModalBody className="max-h-[60vh] overflow-y-auto">
-        {/* fields */}
-      </ModalBody>
-      <ModalFooter className="sm:justify-between">
-        <Button type="button" variant="outline-ghost" onClick={() => setOpen(false)}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={pending}>
-          {pending ? <Loading className="size-4 shrink-0" /> : null}
-          Save
-        </Button>
-      </ModalFooter>
-    </form>
-  </ModalContent>
-</Modal>
-```
+1. **Dense inside, calm outside.** Compact rows (`text-sm` names, `text-xs` meta, `h-11`). Large empty space between blocks. No hero title or centered column to fill a thin page.
+2. **Hierarchy from ink and size.** Three inks: name (`text-foreground`), title (`text-foreground font-medium`, at most one per row), meta (`text-muted-foreground`, the default). No `font-semibold` below a detail-view title. No opacity on text.
+3. **Edges are hairlines.** `border-border` rules or space. No filled group header bar, no card per row, no bordered panel around bordered inputs. More than one outline around a word is a defect.
+4. **Color only means state.** Hue only on a live or attention glyph (`STATUS_TEXT` from `@kortix/ui/status`) and on `DiffStat`. A person, model, trigger or count never carries a hue. An agent's name always carries `AgentMark`.
+5. **One grid per page.** One inset (`px-3`), one row height per list, one `w-5` leading slot on every row and header. A page has exactly two text edges.
+6. **The name owns the row.** The name keeps at least half the row at every width. At most three fixed-width trailing columns and one inline fact. Identifiers are `font-mono text-xs text-muted-foreground`. Only list rows truncate.
+7. **Say it once.** The header names the page. A row never repeats its group. Empty-state copy is one sentence of at most 60 characters.
+8. **States keep the shape.** Loading draws the loaded layout in `Skeleton`. Counts and tabs stay mounted at the same width in all four states.
+9. **Real data, specific copy.** Real names and times. Uppercase acronyms. An error names the cause and what still works, never a status code.
+10. **Motion is feedback.** Hover is a color change (`transition-colors duration-fast`). Lists appear at once. Nothing animates on load.
 
-Destructive confirms → `ConfirmDialog`, not a red-styled `Modal` trigger.
+## Find the file for your job
 
-## Tabs pattern
+| Job | Read |
+| --- | --- |
+| A list page (sessions, spaces, triggers, an inbox) | [`recipes/list-rows.md`](references/recipes/list-rows.md), [`recipes/four-states.md`](references/recipes/four-states.md) |
+| An activity feed | [`recipes/activity-feed.md`](references/recipes/activity-feed.md) |
+| A detail page with a properties rail | [`recipes/detail-page.md`](references/recipes/detail-page.md) |
+| A settings form or settings tab | [`recipes/settings-form.md`](references/recipes/settings-form.md) |
+| Loading, empty, error or search-empty states | [`recipes/four-states.md`](references/recipes/four-states.md) |
+| Page width, page header, list-row columns, spacing values | [`page-layout.md`](references/page-layout.md) |
+| The clutter budget, the delete pass | [`restraint.md`](references/restraint.md) |
+| A modal, a confirm dialog, a sheet, a split sheet: which one, the recipe, what the parts already draw | [`overlays.md`](references/overlays.md) |
+| A dropdown menu, a select, a command picker, a popover, a hover card, a tooltip | [`menus-and-popovers.md`](references/menus-and-popovers.md) |
+| Tabs (the four looks and their one job each), a fold (`Disclosure`), a search field | [`tabs-and-search.md`](references/tabs-and-search.md) |
+| An alert, a callout, a toast, a badge, an empty, error or loading state, a card or a box, a settings row, a form field | [`feedback.md`](references/feedback.md) |
+| The real props, variants, sizes and defaults of any primitive, printed from the code on this branch | `node .agents/skills/kortix-design-system/scripts/primitive.mjs <name>…` (`--list` for the names) |
+| A card, panel, grouped rows, config disclosure, danger zone, `ActionBar`, side panel | [`panels.md`](references/panels.md) |
+| The size and variant of a `Button`, `Input`, `SelectTrigger`, `TabsList` or search field; `ButtonGroup`; copy-paste control recipes; cursor; icons; copy buttons | [`controls.md`](references/controls.md) |
+| The control height ladder, printed from the primitive code on this branch | `node .agents/skills/kortix-design-system/scripts/controls.mjs` |
+| Any animation in a component, the icon-swap morph | [`component-motion.md`](references/component-motion.md), then brand `motion.md` |
+| Is a primitive banned? Which component for this state? | [`banned-and-required.md`](references/banned-and-required.md) |
+| An existing screen to copy, where a primitive lives, how to mock it in tests | [`reference-implementations.md`](references/reference-implementations.md) |
+| Parallel slots, the info icon, the four states of an action, hover/press/focus | [`patterns.md`](references/patterns.md) |
+| Job → class → token | [`token-map.md`](references/token-map.md) |
+| Every primitive with its job and `/design-system` anchor | [`component-index.md`](references/component-index.md) |
+| How the palette is built | [`color-scheme.md`](references/color-scheme.md) |
 
-- **Default `TabsList`:** the segmented control (recessed track, raised `shadow-xs` chip). A vertical list (a settings rail) is never segmented (`tabs.tsx`, `capability-tabs.tsx`).
-- **Primary section tabs:** `TabsList type="underline"` + `TabsTrigger className="w-fit flex-none"` (`channels-view.tsx`)
-- **Filter / status tabs:** `TabsListCompact` + `TabsTriggerCompact` (`project-sessions-view.tsx`, `secrets-view.tsx`)
-- Tab badge count: `<CountBadge count={n} />` inside trigger
+## Which component (short form)
 
-## Loading pattern (canonical)
+Every primitive is in `packages/ui/src/primitives/<name>.tsx`. apps/web imports it as
+`@kortix/ui/<name>`. The full tables are in
+[`banned-and-required.md`](references/banned-and-required.md).
 
-**Every in-flight spinner is `Loading` from `loading.tsx`. There are no exceptions and no second spinner in this codebase.** The component ships its own rotate/dash animation, so it never needs `animate-spin`.
+| Job | Use | Never |
+| --- | --- | --- |
+| Tooltip on an icon button | `Hint` | `Tooltip*` in feature code |
+| A short task, at most 6 fields | `Modal`, width by `lg:max-w-*` | `Dialog` / `DialogContent`; `sm:max-w-*`; a Close button; a third footer button |
+| Edit or inspect one item while its list stays in view | `SplitSheet` | A `Modal` over the list |
+| A long editor that needs the window height | `Sheet side="right"`, one `FadedScrollArea`, a footer only while editing | A bottom Close button, a card per section, a nested scroller |
+| Actions on a thing | `DropdownMenu` from a ghost `⋯`, `align` set, no width class | Three resting buttons; mixed glyph and bare rows |
+| Pick from a short fixed list / a long or growing list | `Select` / `CommandPopover` | A `Select` for data that grows |
+| Sections / a list filter / a view switch | `TabsList type="underline"` / `type="secondary"` / no `type` | `variant` on the list; anything on a trigger; two tab bars |
+| Confirm a destructive action | `ConfirmDialog`, or the inline Cancel/confirm swap (`channels-view.tsx`) | A mutation from one click |
+| Toast | `successToast`, `errorToast`, `infoToast`, … from `@kortix/ui/toast` | Raw `sonner`, `toast.success()`, `@/lib/toast` |
+| Pending spinner | `Loading` (`@kortix/ui/loading`) | `CircleNotchIcon`, `SpinnerIcon`, any `animate-spin` icon |
+| A list loading | `Skeleton` rows in the loaded layout | A spinner |
+| Empty page, tab or folder | `EmptyState size="sm"`, one title, one sentence, at most one outline button | Any other tile or illustration |
+| Empty settings list / empty small area | `SettingsEmpty` / one muted `text-sm` line | `EmptyState` (it always draws art and `p-12`) |
+| Load failure | `ErrorState size="sm"` with Try again | `Alert` for a load failure |
+| A state the person must act on | One conditional `Alert` with `variant`; it draws its own glyph | An always-on alert, two alerts, an icon passed in, a toast for the same event |
+| Status chip | `Badge` with a `variant`, only on rows that differ | A hand-rolled `<span>` chip; `size` or `className` on it; a badge on every row |
+| Count beside a label | `CountBadge` | Muted text or a `Badge` |
+| Status in a row | A bare `size-4` glyph in `STATUS_TEXT` | A tinted tile in a row |
+| Button size and variant | The step for the surface and the six variants (Controls, above) | `h-*`/`py-*`/`px-*` overrides, legacy variants, sizes from memory |
+| Two or more buttons in a row | `ButtonGroup`, one variant, one height (`sm` + `icon`) | Loose buttons with `gap-1`, mixed steps |
+| A settings row | `SettingsRowGroup` + `SettingsRow` (label left, control right) | A label stacked over a full-width field |
+| Form field | `Field`, `FieldLabel`, `FieldGroup` | A raw `<label>` |
+| Search field | `InputGroupSearch` + `InputGroupSearchInput size="sm"` (`xs` in a 29px row); `ExpandableSearch size="md"` in a page header | A hand-built search input; no `size` (it renders 37px) |
+| Expandable config / optional fields | `Disclosure` + `Button variant="popover"` / a ghost trigger | A custom accordion, `Collapsible` |
+| A group of rows | `SettingsRowGroup` (or `SETTINGS_ROW_GROUP_CLASS`), `Table` | A hand-rolled `rounded-lg border p-4` card, a box in a box, `SectionCard` |
+| A section | A small heading and space | A card around it, a `Separator` above it |
+| List on a page | Hairline rows (list-rows recipe) | `List` / `ListRow`, a card per row |
+| Bulk selection, unsaved edits | `SelectionBar` / `ActionBar` in an `ActionBarDock` | A sticky footer, a Save button in the header |
+| New capability page | `CapabilityPageShell` | `CustomizeSectionWrapper` outside `customize/sections/view/` |
+| Overlay layer | `@kortix/ui/lib/z-stack` | A raw `z-[n]` |
+| Any Radix, `cmdk`, `vaul`, direct `@base-ui/react` import | The `@kortix/ui` primitive | — |
 
-**No icon is ever a spinner.** Not `CircleNotchIcon`, not `SpinnerIcon`, not `SpinnerGapIcon`, not any other Phosphor glyph, whatever it is aliased to (`Loader`, `Loader2`, `IconLoader`, …). If you catch yourself writing `animate-spin` on an icon, the answer is `Loading`. `kortix-icons.ts` deliberately exports **no** loader icon so the semantic layer can't offer you one.
+When you edit a file that already uses a banned primitive, migrate it. Do not add more uses.
 
-```tsx
-import Loading from '@kortix/ui/loading';
+## Workflow
 
-// Button pending (replaces action icon)
-<Button disabled={pending}>
-  {pending ? <Loading className="size-3.5 shrink-0" /> : <PlusIcon className="size-3.5 shrink-0" />}
-  Save
-</Button>
+Do the steps in order. Each step ends with a check. Do not start the next step
+until the check passes.
 
-// Section header action
-<Button size="sm" variant="secondary" disabled={pending}>
-  {pending ? <Loading className="size-4 shrink-0" /> : <PlusIcon className="size-4" />}
-  New
-</Button>
+1. **Name the page type and the job.** Find its row in "Find the file for your job".
+   Check: you can name one recipe or reference file, or you have a reason none fits (see "Failures and fixes").
+2. **Open the rendered truth.** Run `curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/design-system` (use the worktree's web port), then open the page and the anchor for your component (`#components`, `#states`, `#interaction`, `#patterns`, `#anti-patterns`).
+   Check: the status is `200`, and you have seen the component you will use rendered.
+3. **Read the recipe and the closest reference implementation.** Copy their structure, classes and primitives. Never copy their example data or copy.
+   Check: every container, row and state in your plan maps to a named primitive or recipe line.
+4. **Pick every control's size and variant.** Run `node .agents/skills/kortix-design-system/scripts/controls.mjs`. For each row of controls, name its height from "Controls" above, then read each control's prop from the ladder in [`controls.md`](references/controls.md).
+   Check: each row has one height; each `Button` variant is in the list; no control carries a height, padding or radius class; no icon inside a control carries a size class.
+5. **Read the guide and the real props of every component you will use.** Open the family file from "Find the file" (overlays, menus and popovers, tabs and search, feedback). Run `node .agents/skills/kortix-design-system/scripts/primitive.mjs <names>` for the props.
+   Check: every prop and variant you plan to write is in the script's output, and you can say what each part already draws.
+6. **Build.** Values from the brand allowlists, components from this skill. Start from the shape in [`restraint.md`](references/restraint.md): name, then the thing, then at most one action. Motion last: count how often a user sees it. Constant use gets none.
+7. **Delete.** Do the ten-question delete pass in [`restraint.md`](references/restraint.md), then run `node .agents/skills/kortix-design-system/scripts/clutter.mjs <changed .tsx files>`.
+   Check: every surface prints `ok`, or each `OVER` is named with its reason in the handoff.
+8. **Run the audit on your paths.** `bash .agents/skills/kortix-brand/scripts/audit.sh <changed paths>`.
+   Check: the last line is `✓ clean`, or each remaining hit is justified in the PR body.
+9. **Typecheck.** `pnpm --filter Kortix-Computer-Frontend typecheck` for apps/web.
+   Check: no new error in the files you touched, compared with `origin/dev`.
+10. **Run the self-check below** in the browser at 1440px and 720px, light and dark.
+   Check: every item passes.
+11. **A new primitive?** Tokens only, a small API, and add it to `/design-system`.
+   Check: it renders on `/design-system` with one `Spec` and one `SpecRow` per variant.
 
-// Inline / modal submit
-{pending ? <Loading className="size-4 shrink-0" /> : null}
-```
+## Self-check (measure, do not eyeball)
 
-Page-level loading is **`ProjectPendingScreen`** (the pulsing Kortix mark), not a skeleton (D4h). Use **`Skeleton`** only for a local element whose final shape is known (a field, a logo tile). Use **`Loading`** for active async operations (submit, fetch-in-button, mutation pending). For session-scoped work, such as an approve or deny button while a decision saves, use `SessionDotMatrix` (D4f). Never flash a fallback that the real content then replaces.
+`audit.sh` checks banned imports, control resizing, legacy Button variants, restyled floating panels, dead overlay widths, raw `z-[n]`, colors,
+spacing, radius, durations and easing. `clutter.mjs` counts the budget. Check
+the rest by hand:
 
-## Search + loading + empty flow
+1. Group headers, day headers and row names start on the same x. The leading glyph and the caret share one `w-5` slot.
+2. No name and no rail prose truncates at 1440px. At 720px, names keep at least half the row and every fact in the facts line is readable whole. Only two text edges: the inset (11px) and the list edge (about 40px).
+3. Count the hues. Each maps to a live or attention state. A hue on a person, avatar fill, model, event type or decoration is a defect.
+4. Count the outlines around any one word. More than one is a defect.
+5. Count title-ink elements per row: more than one is a defect. Count the bright names: more than the live, attention and selected rows is a defect.
+6. Loading, empty and error keep the tab bar, header and counts in place at the same width. Compare the x of every tab label across the four state screenshots. Every skeleton bar is `py-0`, sits in its column, and the title bars have three different widths.
+7. No `mx-auto max-w-2xl`, `py-10` or `lg:py-20` on a list or detail page.
+8. Every full-row link goes somewhere real.
+9. None of your copy or data came from a skill file's examples.
+10. Read every rail value at 1440px and every fact at 720px with the real data. A clipped value, an empty count slot or a disabled header action that cannot apply is a defect.
+11. Every glyph on every tab maps to one meaning. Every acronym is uppercase. Every group is sorted by its time column.
+12. A feed row and its list row show the same state for the same moment. At 720px, no row truncates its name while its inline fact still shows.
+13. Replay each interaction ten times. If you still notice the animation, it is too much.
+14. In DevTools, read the `offsetHeight` of every control in each row. One row, one step: 33 (a page header, a field row, a settings row) or 29 (a row with `TabsList size="sm"`, a toolbar, a list-row action). A bordered button reads the same as a filled one.
+15. Every `Button` variant is `default`, `outline`, `secondary`, `ghost`, `destructive`, `link`, `brand` or `blue`, and each surface has at most one `default`.
+16. On each overlay: one `×` and no other close control; at most two footer buttons, together at the right; no heading that repeats the title; no box inside the one group; no `shadow-*`, `border-*`, `rounded-*` or `bg-*` on a floating `*Content`.
+17. On each menu: every row has a glyph or none has; at most two separators; no width class from `w-40` to `w-56`; `align` is set.
+18. Read every helper line aloud after its label. One that repeats the label is deleted. None is over 80 characters.
+19. Count the alerts, the badges and the filled buttons on the surface at rest. More than one alert, a badge on every row, or two filled buttons is a defect.
+20. Read your whole diff, because `audit.sh` sees only a literal `className="…"` on the tag's own line (not multi-line JSX, not `cn(…)`): no size class on an icon inside a control, and no `h-*`, `py-*`, `px-*` or `rounded-*` on a `Button`, `Input` or `SelectTrigger`.
 
-Standard content block (`agents-page.tsx` pattern):
+## Failures and fixes
 
-```tsx
-<div className="space-y-4">
-  <InputGroupSearch>…<InputGroupSearchInput />…</InputGroupSearch>
-  {isLoading ? (
-    <div className="space-y-1">{/* Skeleton h-7 rounded-md × 5 */}</div>
-  ) : isError ? (
-    <ErrorState size="sm" action={<Button variant="outline" size="sm">Retry</Button>} />
-  ) : items.length === 0 ? (
-    <EmptyState size="sm" action={…} />
-  ) : (
-  /* list */
-  )}
-</div>
-```
+| Failure | Fix |
+| --- | --- |
+| `audit.sh` flags a value | Map the job through [`token-map.md`](references/token-map.md) and use that class. If no class fits, the value is wrong, not the allowlist. |
+| `audit.sh` flags a line that names a banned token on purpose (a data row, the `/design-system` page) | Add `audit:allow <reason>` on that line. |
+| `/design-system` takes 30–60 s or times out on first load | Next.js compiles the route on first hit. `curl` it once, wait, then open it. |
+| No web stack is running | Read the `/design-system` source in `apps/web/src/app/[locale]/(public)/(marketing)/design-system/` (`spec.tsx`, `states-section.tsx`). Say in the handoff that the page was not seen rendered. |
+| No recipe fits the page | Take the nearest recipe, keep `ProjectPageHeader` and the full-width frame, and say which rules you could not apply. Ask before you invent a new layout. |
+| A reference file and the shipped code disagree | Follow the code, finish the task, and report the file and line that drifted. |
+| A reference file and `kortix-brand` disagree on a value | `kortix-brand` wins. Report the drift. |
+| A rule is marked OPEN in `kortix-brand` | Follow the current code and name the OPEN rule in the handoff. Do not pick a side. |
+| The component you need is missing from `@kortix/ui` | Add it in `packages/ui/src/primitives/`, tokens only, and add it to `/design-system`. Never build it locally in apps/web. |
+| Memory (`mem rules`) or chat says 32px steps or "`lg` is the default" size | Those rules describe the unmerged `design-system-v2` size ladder. Run `controls.mjs` and follow its output. If it exits `2`, your branch has a different ladder: read its primitives by hand. Name the conflict in the handoff. |
+| Typecheck rejects a `size` on a `Button` | Button sizes: no prop 29px, `xs`, `sm`, `lg`; icon-only `icon`, `icon-xs`, `icon-sm`, `icon-lg`. |
+| An icon button stands shorter than the controls beside it | Do not add `size-*`. Check that its row holds a 29px control as its parent or grandparent; the rule in `styles/components.css` grows it. |
+| `/design-system` or a JSDoc example shows a legacy variant, a sized icon or `h-8` on an `Input` | Those examples predate the ladder. Follow [`controls.md`](references/controls.md). |
+| `clutter.mjs` prints `OVER` | Read the listed lines. Cut, or fold the extra actions into one `⋯` menu. Two branches of one `if` can count twice: say so in the handoff. |
+| `clutter.mjs` exits `2` | It could not read the file. Check the path and that the file is `.tsx`. |
+| `primitive.mjs` prints no defaults for a part | The default is set in the function body. Read the primitive file; the guide for its family names the known ones. |
+| A shipped screen does the thing a guide forbids (a `sm:justify-between` modal footer, a bottom Close, a boxed section) | The guide is newer than that screen. Follow the guide and do not copy the screen. |
+| The surface "looks empty" after the delete pass | Empty is the look. Do not add a hero, tiles, icons or a centered column. |
+| Typecheck shows `TS2786` | That is a duplicate `@types/react`. Investigate it. Do not ignore it. |
 
-## Dos & Don'ts
+## Where the old sections went
 
-- ✅ Page shell → `CapabilityPageShell` for a new page (`CustomizeSectionWrapper` only under `customize/sections/view/`). ❌ hand-rolled outer flex + header, ❌ `[&_header_h2]:` overrides of the shell header.
-- ✅ Panels → `Card` (`card.tsx`) or `bg-popover rounded-md border` with `px-4 py-5`. ❌ `SectionCard`, ❌ padding on a bordered element that hosts flush children.
-- ✅ Elevation → ladder step (`shadow-md` popovers, `shadow-lg` modals); in-flow panels stay flat with a border. ❌ `dark:shadow-*`, ❌ `shadow-[…]` when a step fits.
-- ✅ Lists → `<ul className="space-y-2">` + entity row classes. ❌ `List` / `ListRow`, ❌ `divide-y` Card lists.
-- ✅ Expandable config → `Disclosure` + `Button variant="popover"`. ❌ custom accordion, ❌ nested rounding unless concentric (inner radius = outer radius minus inset; otherwise the child is flush). See [effects.md](../kortix-brand/references/visual/effects.md).
-- ✅ Modals → `Modal` from `modal.tsx`. ❌ `Dialog`/`DialogContent` in features.
-- ✅ Destructive actions → `ConfirmDialog` (or the inline two-step Cancel/confirm swap, `channels-view.tsx`). ❌ firing a delete/revoke mutation directly from a `variant="destructive"` click.
-- ✅ Tooltips → `Hint`. ❌ `Tooltip` primitives in features.
-- ✅ Two or more buttons in a row on one surface → `ButtonGroup`, one variant, close `X` included. ❌ `flex gap-1` rows of loose buttons, ❌ `ml-*` / dividers between members, ❌ a group of one, ❌ grouping a modal's Cancel + Confirm.
-- ✅ Toasts → `@kortix/ui/toast` helpers. ❌ `@/lib/toast` (deleted), raw sonner, `toast.success()`.
-- ✅ Badges → `<Badge size="sm" variant="…">`. ❌ hand-rolled chip spans.
-- ✅ Status → tinted icon tile + optional `Badge`. ❌ raw palette icon colors.
-- ✅ Color → `kortix-*` + semantic tokens. ❌ `text-emerald-600`, `bg-amber-500`.
-- ✅ Clickable elements → `cursor: pointer`; disabled keep `default`. ❌ `cursor-default` on an interactive element.
-- ✅ Meta separators → `InlineMeta` or `text-muted-foreground/40` bullet (`&bull;`). ❌ inconsistent separators.
-- ✅ Empty tab, folder or list → `EmptyState` + `EmptyArt` (one Phosphor glyph), one title, one sentence, outline buttons with icons (D14). ❌ centered `<p>` only, ❌ any other decorative tile or illustration, ❌ a forked or restyled `EmptyState` / `EmptyArt` (Q23).
-- ✅ Alerts → `InfoBanner`. ❌ hand-rolled colored banners.
-- ✅ Pending spinners → `Loading` from `loading.tsx`. ❌ `CircleNotchIcon`, `SpinnerIcon`, or any `animate-spin` icon.
-- ✅ Motion → count the frequency first; `transition-colors duration-fast` on hover, `ease-out` on enter/exit, `active:scale-[0.96]` on press. ❌ `transition-all`, ❌ bare `transition`, ❌ `ease-in`, ❌ anything over 300ms in product UI.
-- ✅ Keyboard-driven interactions → `transition-none`. ❌ animating arrow-key nav or focus moves.
-- ✅ Every animation ships a `prefers-reduced-motion` variant. ❌ one variant only.
-- ✅ List items appear at once. ❌ stagger in product UI.
-- ✅ Interactive elements show the pointer from the global rule. ❌ `cursor-default` on a clickable element.
+The skill used to be one 1,755-line file. Code comments cite its section names.
+Each section moved under the same heading. `controls.md` and
+`recipes/settings-form.md` were then rewritten from the primitive code:
 
-## Workflow checklist
-
-1. **Load [`kortix-brand`](../kortix-brand/SKILL.md)** — the value allowlists and the motion budget. Then this file, then [`make-interfaces-feel-better`](../../../apps/web/.agents/skills/make-interfaces-feel-better/SKILL.md).
-2. **Read the closest reference view** from the table above. Copy structure, spacing, and primitives — don't invent a new layout dialect.
-3. Skim `/design-system` and `packages/ui/src/primitives/` for anything not covered by the reference.
-4. Compose: the page shell (`CapabilityPageShell`) → search/panel/row/disclosure/table → `Badge` + `Hint` + `Modal` + `toast` + `Loading` + `EmptyState` + `EmptyArt`. Buttons in a row → `ButtonGroup`. **Never** `SectionCard`, `List`, or `CircleNotchIcon`.
-5. Status → tinted icon tile. Color → `kortix-*`. Radius → `rounded-md` (panel), `rounded-none` (flush trigger). Elevation → overlays only; flat border for in-flow panels.
-6. **Motion last.** Count how often a user sees it. Constant → none. Otherwise ≤300ms, `ease-out`, named property, token duration, reduced-motion variant.
-7. New primitive? Tokens only, tiny API, add to `/design-system`.
-8. Verify: `.agents/skills/kortix-brand/scripts/audit.sh <your paths>` clean, no banned imports, nested rounding only when concentric (see [effects.md](../kortix-brand/references/visual/effects.md)), light + dark, `tsc` clean, polish checklist from `make-interfaces-feel-better`.
-9. Replay the interaction ten times. If you still notice the animation, it is too much.
+| Old section | Now in |
+| --- | --- |
+| The product look, Measure in real pixels, The ten laws, Page width, Leading glyphs | [`product-look.md`](references/product-look.md) |
+| Recipe: list rows / activity feed / detail page / settings form / four states | [`recipes/`](references/recipes/) |
+| Loading pattern, Search + loading + empty flow | [`recipes/four-states.md`](references/recipes/four-states.md) |
+| Philosophy, Strictly avoid, Required primitives, Which component for which state, Dos & Don'ts | [`banned-and-required.md`](references/banned-and-required.md) |
+| Where components live, Reference implementations | [`reference-implementations.md`](references/reference-implementations.md) |
+| Layout & responsiveness, Page header, List page rows, Spacing cheat sheet | [`page-layout.md`](references/page-layout.md) |
+| Card & panel patterns (Card, Settings panel, Composition, Grouped rows, Entity row, Config entity disclosure, Dropdown item, Danger zone), Floating action bar, Status pattern, Modal pattern, Tabs pattern, Side panels | [`panels.md`](references/panels.md) |
+| Button conventions, Control sizes, Button groups, Cursor affordance, Icons, Copy and completion icons | [`controls.md`](references/controls.md) |
+| Motion in components | [`component-motion.md`](references/component-motion.md) |
+| Spec grammar | [`patterns.md`](references/patterns.md) (it was a copy) |
+| Tokens | "Five facts" above, and `kortix-brand` |

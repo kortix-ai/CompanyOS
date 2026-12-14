@@ -14,7 +14,6 @@ import { SessionScopeInputSchema } from '@kortix/api-contract';
 import { projectSessionConnectorBindings, serviceAccounts } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
 import { PROJECT_ACTIONS } from '../../iam';
-import { assertAgentScope } from '../../iam/agent-scope';
 import { db } from '../../shared/db';
 import { readJsonObject } from '../../shared/http-body';
 import { DEFAULT_AGENT_SENTINEL } from '../agents';
@@ -71,7 +70,6 @@ export async function authorizeScopeRescope({
     projectId,
     PROJECT_ACTIONS.PROJECT_SESSION_STOP,
   );
-  assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_STOP);
   const visible = await loadVisibleSession(loaded, sessionId, callerKortixSessionId(c), callerKortixSessionId(c));
   if (!visible) return { ok: false, status: 404, body: { error: 'Not found' } };
   // Seeing a session is not permission to re-scope it — same gate as the model
@@ -80,7 +78,7 @@ export async function authorizeScopeRescope({
     return {
       ok: false,
       status: 403,
-      body: { error: 'Only the session owner or a project manager can re-scope this session' },
+      body: { error: 'Only the session owner or a workspace manager can re-scope this session' },
     };
   }
   return { ok: true, loaded, visible };
@@ -512,11 +510,11 @@ function scopeResponseDetail({
   if (scopeSecretsChanged) {
     if (narrowedSecrets) {
       return scopeAppliedLive
-        ? 'Dropped secrets are cleared from the running sandbox now; new shells and the OpenCode process no longer see them. Values the agent already read remain in its context and in shells it already started — rotate them if that matters.'
+        ? 'Dropped secrets are cleared from the running sandbox now; new shells and the agent runtime no longer see them. Values the agent already read remain in its context and in shells it already started — rotate them if that matters.'
         : 'Dropped secrets stop being delivered from the next prompt. Values the agent already read remain in its context and in shells it already started — rotate them if that matters.';
     }
     return scopeAppliedLive
-      ? 'Applied to the running sandbox now — the OpenCode process and new shells see the new scope.'
+      ? 'Applied to the running sandbox now — the agent runtime and new shells see the new scope.'
       : 'Applies from the next prompt.';
   }
   return clearsBindings

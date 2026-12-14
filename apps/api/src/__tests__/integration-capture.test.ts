@@ -15,6 +15,7 @@ mock.module('../capture/store', () => ({
     configured: true,
     bucket: 'test-bucket',
     getBytes: async (key: string) => objects.get(key) ?? null,
+    getHead: async (key: string, bytes: number) => objects.get(key)?.slice(0, bytes) ?? null,
     getText: async (key: string) => (objects.has(key) ? new TextDecoder().decode(objects.get(key)!) : null),
     head: async (key: string) => (objects.has(key) ? { bytes: objects.get(key)!.byteLength, etag: null } : null),
     remove: async (keys: string[]) => {
@@ -31,11 +32,13 @@ mock.module('../capture/store', () => ({
       [...objects].filter(([key]) => key.startsWith(prefix)).map(([key, body]) => ({ key, bytes: body.byteLength, lastModified: new Date(0) })),
   },
   captureStoreConfigured: () => true,
+  PLATINUM_CAPTURE_ENDPOINT: 'https://store.test',
+  usesPlatinumCapture: () => false,
   captureRegion: () => 'us-east-1',
   deviceEndpoint: () => 'https://store.test',
 }));
 
-const { accounts, captureDevices, captureWorkspaces, timelineChunks } = await import('@kortix/db');
+const { accounts, captureDevices, captureTenants, timelineChunks } = await import('@kortix/db');
 const { and, eq, sql } = await import('drizzle-orm');
 const { db } = await import('../shared/db');
 const { ingestManifest } = await import('../capture/ingest');
@@ -61,7 +64,7 @@ async function count(table: string, where = sql`TRUE`): Promise<number> {
 beforeAll(async () => {
   await db.insert(accounts).values({ accountId: ACCOUNT, name: 'capture-test-acct' });
   // Capture's tenant is the account: its workspace row is the switch. No project anywhere.
-  await db.insert(captureWorkspaces).values({ accountId: ACCOUNT, enabled: true });
+  await db.insert(captureTenants).values({ accountId: ACCOUNT, enabled: true });
   const [device] = await db
     .insert(captureDevices)
     .values({ accountId: ACCOUNT, userId: MEMBER, machineKeySha256: MACHINE })
@@ -159,12 +162,18 @@ describe('ingestion', () => {
     objects.set(`${base}.manifest.json`, manifest({ video: info(`${deviceId}/2026/01/01/1000-99.mp4`, good) }, 3));
     expect(await ingestManifest(`${base}.manifest.json`)).toEqual({ status: 'ignored', reason: 'unsupported schema 3' });
 
+    // A matching hash is not enough: the bytes must be the type the role names.
+    const page = new TextEncoder().encode('<!doctype html><p>Not a video</p>');
+    objects.set(`${base}.mp4`, page);
+    objects.set(`${base}.manifest.json`, manifest({ video: info(`${deviceId}/2026/01/01/1000-99.mp4`, page) }));
+    expect(await ingestManifest(`${base}.manifest.json`)).toEqual({ status: 'ignored', reason: 'object "video" is refused by type: got:text' });
+
     expect((await ingestManifest(`${PREFIX}/${crypto.randomUUID()}/2026/01/01/1-1.manifest.json`)).status).toBe('ignored');
     expect((await ingestManifest('kortix-capture/elsewhere/x.manifest.json')).status).toBe('ignored');
   });
 
   test('an account with Capture off indexes nothing', async () => {
-    await db.update(captureWorkspaces).set({ enabled: false }).where(eq(captureWorkspaces.accountId, ACCOUNT));
+    await db.update(captureTenants).set({ enabled: false }).where(eq(captureTenants.accountId, ACCOUNT));
     const key = day.manifestKeys[0]!;
     // Forget the item entirely (its lines too), as if it had never been indexed.
     const [gone] = await db.delete(timelineChunks).where(eq(timelineChunks.manifestKey, key)).returning({ chunkId: timelineChunks.chunkId });
@@ -172,7 +181,7 @@ describe('ingestion', () => {
       await db.execute(sql`DELETE FROM ${sql.identifier('kortix')}.${sql.identifier(table)} WHERE chunk_id = ${gone!.chunkId}::uuid`);
     }
     expect(await ingestManifest(key)).toEqual({ status: 'skipped', reason: 'capture is off for the account' });
-    await db.update(captureWorkspaces).set({ enabled: true }).where(eq(captureWorkspaces.accountId, ACCOUNT));
+    await db.update(captureTenants).set({ enabled: true }).where(eq(captureTenants.accountId, ACCOUNT));
     expect((await ingestManifest(key)).status).toBe('indexed');
   });
 });
@@ -183,7 +192,7 @@ describe('multiple displays', () => {
     // Its own account, so the retention test below counts only its own items.
     const ACCOUNT = crypto.randomUUID();
     await db.insert(accounts).values({ accountId: ACCOUNT, name: 'capture-test-dual' });
-    await db.insert(captureWorkspaces).values({ accountId: ACCOUNT, enabled: true });
+    await db.insert(captureTenants).values({ accountId: ACCOUNT, enabled: true });
     const [dual] = await db.insert(captureDevices).values({ accountId: ACCOUNT, userId: MEMBER, machineKeySha256: 'c'.repeat(64) }).returning();
     const day = vendoredDevice({ prefix: accountPrefix(ACCOUNT), deviceId: dual!.deviceId, machineKeySha256: 'c'.repeat(64), displays: 2 });
     for (const object of day.objects) objects.set(object.key, object.body);

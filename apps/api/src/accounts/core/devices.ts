@@ -26,6 +26,9 @@ export function registerDeviceRoutes(): void {
     createRoute({
       method: 'get',
       path: '/me/devices',
+      operationId: 'me.devices.list',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'human',
       tags: ['accounts'],
       summary: "List the caller's signed-in devices",
       ...auth,
@@ -36,8 +39,8 @@ export function registerDeviceRoutes(): void {
     }),
     async (c) => {
       if (c.get('authType') !== 'supabase') return c.json(BROWSER_ONLY, 403);
-      const current = c.get('sessionId') as string | undefined;
-      const rows = await listSignedInDevices(c.get('userId') as string);
+      const current = c.get('sessionId');
+      const rows = await listSignedInDevices(c.get('userId'));
       return c.json({ devices: rows.map((r) => ({ ...r, current: r.session_id === current })) });
     },
   );
@@ -46,6 +49,9 @@ export function registerDeviceRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/me/devices/{sessionId}',
+      operationId: 'me.devices.delete',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'human',
       tags: ['accounts'],
       summary: 'Sign one other device out',
       ...auth,
@@ -62,7 +68,7 @@ export function registerDeviceRoutes(): void {
       if (sessionId === c.get('sessionId')) {
         return c.json({ error: 'This is the current device. Sign out instead.' }, 400);
       }
-      const userId = c.get('userId') as string;
+      const userId = c.get('userId');
       const ok = await signOutDevice(userId, sessionId);
       if (!ok) return c.json({ error: 'Device not found.' }, 404);
       return c.json({ ok: true });

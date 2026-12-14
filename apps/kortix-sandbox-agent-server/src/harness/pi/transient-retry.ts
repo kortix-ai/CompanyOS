@@ -2,15 +2,16 @@
  * Kortix-owned retry of a model step that failed on a transient provider error.
  *
  * pi's AgentSession retry is off (extensions/host.ts): Kortix owns it, so the
- * wire can show OpenCode's `retry` status instead of a terminal error. Without
+ * wire can show the `retry` session status instead of a terminal error. Without
  * this, one cut stream ("Stream ended without finish_reason", "terminated",
  * a 5xx, a rate limit) ended the whole turn, and a trigger or factory loop
  * stopped on it.
  *
  * Classifier: pi-ai's own `isRetryableAssistantError` (network and stream
  * cuts, 408/429/5xx, overload, timeouts), plus the upstream shapes it misses
- * (`TRANSIENT_EXTRA`). Quota, billing and other 4xx never retry; a context
- * overflow never retries.
+ * (`TRANSIENT_EXTRA`, an OpenAI-compatible `finish_reason: "error"`). Quota,
+ * billing and other 4xx never retry; a context overflow never retries; a
+ * provider safety stop never retries (`isContentFilterStop`).
  *
  * A retry drops the failed assistant message from the agent's context (it is
  * never sent to the model again) and continues from the last user or tool
@@ -24,8 +25,10 @@
  *   - resumes: 3 more at 60, 120, 240 s (~7 min) for an outage.
  * Only an error that outlasts both ends the turn.
  */
+import { CLAUDE_AGENT_PROVIDER_ID } from '@kortix/api-contract/claude-agent'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { type AssistantMessage, isContextOverflow, isRetryableAssistantError } from '@earendil-works/pi-ai'
+import { PROGRAM_PROVIDER_ID } from './program'
 
 /** In-turn retries: base * 2^(n-1), capped at 15 * base (2, 4, 8, 16, 30 s). */
 export const TURN_RETRY_ATTEMPTS = 5
@@ -51,14 +54,35 @@ const TRANSIENT_EXTRA = /json pars(e|ing)|unable to parse json|parse message int
 /** Account limits are never transient, whatever else the text says. */
 const PERMANENT = /insufficient_quota|quota exceeded|out of budget|billing|usage limit|available balance/i
 
-export function isTransientModelError(message: AssistantMessage): boolean {
-  if (message.stopReason !== 'error') return false
-  const text = message.errorMessage ?? ''
-  if (PERMANENT.test(text)) return false
-  return isRetryableAssistantError(message) || TRANSIENT_EXTRA.test(text)
+/**
+ * The provider stop reasons (pi-ai `rawStopReason`) that mean its safety system
+ * blocked the reply: chat completions `content_filter`, Responses
+ * `incomplete.content_filter`, Anthropic `refusal` and `sensitive`. Never
+ * retried: the same request is blocked again, and changing it to get past the
+ * filter is the person's call.
+ */
+const CONTENT_FILTER_STOPS = new Set(['content_filter', 'incomplete.content_filter', 'refusal', 'sensitive'])
+
+export function isContentFilterStop(message: Pick<AssistantMessage, 'rawStopReason'>): boolean {
+  return !!message.rawStopReason && CONTENT_FILTER_STOPS.has(message.rawStopReason)
 }
 
-/** OpenCode's `SessionStatus` for a step that waits to retry. The SDK counts it as busy. */
+export function isTransientModelError(message: AssistantMessage): boolean {
+  if (message.stopReason !== 'error') return false
+  // Claude Code retries its own model calls; its error is final (a plan limit shows once).
+  if (message.provider === CLAUDE_AGENT_PROVIDER_ID) return false
+  // A program agent's run is final: a retry would run the command again (program.ts).
+  if (message.provider === PROGRAM_PROVIDER_ID) return false
+  // A refusal's text is the provider's own explanation: it can read like a transient error.
+  if (isContentFilterStop(message)) return false
+  const text = message.errorMessage ?? ''
+  if (PERMANENT.test(text)) return false
+  // `finish_reason: "error"` ends a chat completion whose upstream failed mid-reply
+  // (OpenRouter's normalized reason); pi-ai reads it as "Provider finish_reason: error".
+  return isRetryableAssistantError(message) || TRANSIENT_EXTRA.test(text) || message.rawStopReason === 'error'
+}
+
+/** The `retry` `SessionStatus` for a step that waits to retry. The SDK counts it as busy. */
 export interface RetryPlan {
   attempt: number
   message: string

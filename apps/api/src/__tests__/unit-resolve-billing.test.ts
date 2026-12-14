@@ -217,6 +217,22 @@ describe('byokFee entitlement', () => {
   });
 });
 
+describe('storageBilling entitlement', () => {
+  test('on for every plan and Enterprise state: storage is usage, like compute', () => {
+    for (const row of [{}, { tier: 'free' }, { tier: 'credits' }, { tier: 'enterprise' }, { tier: 'free', demoEnterprise: true }]) {
+      expect(resolveBillingFromRow(row, NOW).entitlements.storageBilling).toBe(true);
+    }
+    expect(resolveBillingFromRow(null, NOW).entitlements.storageBilling).toBe(true);
+  });
+
+  test('an operator override waives it for one account until it expires', () => {
+    const waived = { tier: 'credits', entitlementOverrides: { storageBilling: { value: false } } };
+    expect(resolveBillingFromRow(waived, NOW).entitlements.storageBilling).toBe(false);
+    const expired = { tier: 'credits', entitlementOverrides: { storageBilling: { value: false, expires_at: new Date(NOW - 1).toISOString() } } };
+    expect(resolveBillingFromRow(expired, NOW).entitlements.storageBilling).toBe(true);
+  });
+});
+
 describe('Enterprise is a feature layer: off, demo, licensed', () => {
   test('off by default: the plan alone decides', () => {
     const r = resolveBillingFromRow({ tier: 'credits' }, NOW);
@@ -261,5 +277,30 @@ describe('Enterprise is a feature layer: off, demo, licensed', () => {
     expect(r.enterprise).toBe('off');
     expect(r.entitlements.sso).toBe(false);
     expect(r.source).toBe('stored');
+  });
+});
+
+// Marko, 2026-11-09: no one-off credit top-ups below Enterprise, so the monthly
+// plan is the upgrade path. Licensed Enterprise keeps them, and an operator
+// grants them to one account through `entitlement_overrides.canPurchaseCredits`.
+describe('one-off credit top-ups', () => {
+  test('Free and Credits cannot buy one-off credits', () => {
+    expect(resolveBillingFromRow({ tier: 'free' }, NOW).entitlements.canPurchaseCredits).toBe(false);
+    expect(resolveBillingFromRow({ tier: 'credits', ...LIVE_SUB }, NOW).entitlements.canPurchaseCredits).toBe(false);
+  });
+
+  test('licensed Enterprise can; the demo cannot', () => {
+    expect(resolveBillingFromRow({ tier: 'credits', enterpriseEntitled: true }, NOW).entitlements.canPurchaseCredits).toBe(true);
+    expect(resolveBillingFromRow({ tier: 'credits', demoEnterprise: true }, NOW).entitlements.canPurchaseCredits).toBe(false);
+  });
+
+  test('an operator grant turns them on for one account, until it expires', () => {
+    const granted = { tier: 'credits', entitlementOverrides: { canPurchaseCredits: { value: true } } };
+    expect(resolveBillingFromRow(granted, NOW).entitlements.canPurchaseCredits).toBe(true);
+    const expired = {
+      tier: 'credits',
+      entitlementOverrides: { canPurchaseCredits: { value: true, expires_at: iso(-HOUR) } },
+    };
+    expect(resolveBillingFromRow(expired, NOW).entitlements.canPurchaseCredits).toBe(false);
   });
 });

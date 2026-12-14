@@ -1,4 +1,5 @@
 import { AGENT_ENV_FILE } from '@kortix/api-contract/sandbox-layout'
+import { secretEnvValueIssue } from '@kortix/api-contract/secret-env-value'
 import { isHarnessInternalVariable } from '../harness'
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
@@ -9,7 +10,7 @@ import { logger } from '@/lib/log/logger'
 import type { ProjectEnvStore } from '@/services/sandbox-env/project-env'
 
 // tmpfs (RAM-backed) so plaintext secrets never land on the persisted container
-// disk — Daytona hibernate/archive keeps the disk, /dev/shm is never captured.
+// disk — a provider stop or snapshot keeps the disk, /dev/shm is never captured.
 // Also shredded on shutdown (see shutdown.ts). 0600, sourced by every shell via
 // BASH_ENV + the image-baked /etc/profile.d + /etc/bash.bashrc hooks.
 export const AGENT_ENV_SH = AGENT_ENV_FILE
@@ -23,8 +24,6 @@ export const AGENT_ENV_SH = AGENT_ENV_FILE
 export const AGENT_SHELL_ENV: Readonly<{ BASH_ENV: string }> = { BASH_ENV: AGENT_ENV_SH }
 
 const SECRET_NAME_RE = /^[A-Z_][A-Z0-9_]{0,63}$/
-const NUL = String.fromCharCode(0)
-const MAX_VALUE_BYTES = 128 * 1024
 
 // Names that must NEVER be emitted into a sourced shell file regardless of how
 // they got into the store — they hijack the loader, the shell, or the exec
@@ -37,13 +36,12 @@ const DANGEROUS_NAMES = new Set([
 ])
 
 // Per-session credentials the AGENT's shells need (CLI auth, `git push`, CR-merge,
-// project context). Normally these reach the agent via opencode's PROCESS env —
-// but the no-restart warm-fork hot-swap REUSES the seed opencode without respawn,
-// so its env stays the tokenless PARK env and the agent's shells inherit EMPTY
-// values. We can't mutate a live process's env, so deliver them through the same
-// BASH_ENV-sourced file every shell already reads. This is an explicit allowlist
+// project context). A shell the daemon spawns inherits them from process.env; a
+// shell started outside the daemon's process tree does not, and gets them only
+// from this file (through /etc/profile.d + /etc/bash.bashrc). So the file
+// carries them too. This is an explicit allowlist
 // (NOT all KORTIX_*): only the session's own identity/context creds, never the
-// daemon-internal vars (proxy URLs, OPENCODE_CONFIG_CONTENT, warm-seed flags).
+// daemon-internal vars (proxy URLs, harness-internal vars).
 // The values are the agent's own session identity and the file is 0600 tmpfs +
 // shredded on shutdown — same posture as the project secrets already written here.
 const SHELL_SESSION_CREDS = [
@@ -110,6 +108,12 @@ function renderShellEnv(
     '# (BASH_ENV + /etc/profile.d). Do not edit.',
     // A crash dump carries this whole environment; on 2026-10-04 one was committed.
     'ulimit -c 0 2>/dev/null || true',
+    // A person's terminal (`personTerminalEnv` sets the variable, the agent's
+    // shells never do): its computer-link shims go first on PATH. The daemon
+    // puts them there, but the terminal is a login shell and /etc/profile sets
+    // PATH from scratch, so `open`, `xdg-open` and `pbpaste` ran the sandbox's
+    // own tools. A fixed line, not data: no project value reaches PATH.
+    'case ":$PATH:" in *":${KORTIX_TERMINAL_SHIM_DIR:-}:"*) ;; *) [ -n "${KORTIX_TERMINAL_SHIM_DIR:-}" ] && [ -d "$KORTIX_TERMINAL_SHIM_DIR" ] && PATH="$KORTIX_TERMINAL_SHIM_DIR:$PATH" ;; esac',
   ]
   for (const name of bootNames) {
     if (isUnsafeName(name)) continue
@@ -120,12 +124,9 @@ function renderShellEnv(
       logger.warn('[agent-env] dropping reserved/unsafe secret name', { name })
       continue
     }
-    if (value.includes(NUL)) {
-      logger.warn('[agent-env] skipping secret with NUL byte in value', { name })
-      continue
-    }
-    if (Buffer.byteLength(value, 'utf8') > MAX_VALUE_BYTES) {
-      logger.warn('[agent-env] skipping oversized secret value', { name })
+    const issue = secretEnvValueIssue(name, value)
+    if (issue) {
+      logger.warn('[agent-env] skipping secret value an env var cannot carry', { name, issue })
       continue
     }
     lines.push(`export ${name}=${shellQuote(value)}`)
@@ -143,12 +144,9 @@ function renderShellEnv(
   // filter above because the agent's shells legitimately need them — this is the
   // channel that makes git/CLI/CR-merge work on a no-restart hot-swapped session.
   for (const [name, value] of Object.entries(sessionCreds)) {
-    if (value.includes(NUL)) {
-      logger.warn('[agent-env] skipping session cred with NUL byte', { name })
-      continue
-    }
-    if (Buffer.byteLength(value, 'utf8') > MAX_VALUE_BYTES) {
-      logger.warn('[agent-env] skipping oversized session cred', { name })
+    const issue = secretEnvValueIssue(name, value)
+    if (issue) {
+      logger.warn('[agent-env] skipping session cred an env var cannot carry', { name, issue })
       continue
     }
     lines.push(`export ${name}=${shellQuote(value)}`)
@@ -166,10 +164,8 @@ export function writeAgentEnvFile(
   // later revoke it. Keep every managed name in the unset set so a shell that
   // inherited the old value cannot retain it after revocation.
   const managedNames = [...new Set([...bootSecretNames(bootEnv), ...snapshot.knownNames])].sort()
-  // Pull the per-session identity creds from the live process env (reloadSessionEnv
-// populates process.env from /etc/pt-env on warm-snapshot restore). On a no-restart hot-swap the
-  // daemon has these but the reused seed opencode does not — so writing them here
-  // is what gets them to the agent's shells via BASH_ENV.
+  // Pull the per-session identity creds from the live process env, so a shell
+  // that does not inherit the daemon's env reads the same values from this file.
   const sessionCreds: Record<string, string> = {}
   for (const name of SHELL_SESSION_CREDS) {
     const v = bootEnv[name]

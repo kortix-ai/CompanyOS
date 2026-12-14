@@ -14,10 +14,17 @@
  *   // → automatically includes userId, accountId, requestId, path, etc.
  */
 
+import { hydrateEnvironmentSecret } from '@kortix/shared';
 import { Logtail } from '@logtail/node';
 import { getContextFields } from './request-context';
 
 // ─── Configuration ──────────────────────────────────────────────────────────
+
+// Expand the ECS secret blob before this module reads BETTERSTACK_API_LOG_TOKEN,
+// _HOST and LOG_LEVEL below, as config.ts does. An entry that loaded the logger
+// first ran without a token and shipped nothing: every web process from
+// 2026-12-03 (0.16.12) until this line.
+hydrateEnvironmentSecret();
 
 const LOG_TOKEN = process.env.BETTERSTACK_API_LOG_TOKEN;
 const LOG_HOST = process.env.BETTERSTACK_API_LOG_HOST;
@@ -47,7 +54,7 @@ if (LOG_TOKEN) {
 const BASE_CONTEXT = {
   service: 'kortix-api',
   env: process.env.INTERNAL_KORTIX_ENV || 'dev',
-  version: process.env.SANDBOX_VERSION || 'dev',
+  version: process.env.KORTIX_VERSION || 'dev', // the release, as /health reports it
 };
 
 // ─── Ship to Better Stack ───────────────────────────────────────────────────

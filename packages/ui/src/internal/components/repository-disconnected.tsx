@@ -27,9 +27,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { useTranslations } from '../../i18n';
-import { customizePath } from '../../lib/routes';
+import { adminPath } from '../../lib/routes';
 import { Button } from '../../primitives/button';
-import { InfoBanner } from '../../primitives/info-banner';
+import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertActions as BannerAlertActions, AlertMedia as BannerAlertMedia } from '../../primitives/alert';
 import Loading from '../../primitives/loading';
 import { errorToast } from '../../primitives/toast';
 
@@ -73,7 +73,16 @@ export function RepositoryDisconnectText({ disconnect }: { disconnect: Repositor
  * minted on click (it carries a 30-minute install state), and a missing link
  * falls back to the project's Git settings.
  */
-export function ReconnectGitHubButton({ projectId, className }: { projectId: string; className?: string }) {
+export function ReconnectGitHubButton({
+  projectId,
+  className,
+  size = 'sm',
+}: {
+  projectId: string;
+  className?: string;
+  /** `md` (33px) in a page's banner; `sm` (29px) in the sidebar alert, beside its `sm` link. */
+  size?: 'sm' | 'md';
+}) {
   const t = useTranslations('repositoryDisconnected');
   const [pending, setPending] = useState(false);
   const reconnect = async () => {
@@ -81,7 +90,7 @@ export function ReconnectGitHubButton({ projectId, className }: { projectId: str
     try {
       const state = await getProjectGitConnectionState(projectId);
       if (state.install_url) window.open(state.install_url, '_blank', 'noopener,noreferrer');
-      else window.location.assign(customizePath(projectId, 'settings?section=git'));
+      else window.location.assign(adminPath(projectId, 'git'));
     } catch {
       errorToast(t('reconnectError'));
     } finally {
@@ -89,7 +98,7 @@ export function ReconnectGitHubButton({ projectId, className }: { projectId: str
     }
   };
   return (
-    <Button size="sm" className={className} disabled={pending} onClick={() => void reconnect()}>
+    <Button size={size === 'md' ? 'lg' : 'default'} className={className} disabled={pending} onClick={() => void reconnect()}>
       {pending ? <Loading className="size-3.5 shrink-0" /> : null}
       {t('reconnect')}
     </Button>
@@ -109,13 +118,8 @@ export function RepositoryDisconnectedBanner({
 }) {
   const t = useTranslations('repositoryDisconnected');
   return (
-    <InfoBanner
-      tone="warning"
-      icon={PlugsIcon}
-      title={t('title')}
-      action={<ReconnectGitHubButton projectId={projectId} />}
-    >
+    <BannerAlert variant="warning" ><BannerAlertMedia><PlugsIcon /></BannerAlertMedia><BannerAlertTitle>{t('title')}</BannerAlertTitle><BannerAlertDescription>
       {disconnect ? <RepositoryDisconnectText disconnect={disconnect} /> : fallbackMessage}
-    </InfoBanner>
+    </BannerAlertDescription><BannerAlertActions>{<ReconnectGitHubButton projectId={projectId} size="md" />}</BannerAlertActions></BannerAlert>
   );
 }

@@ -3,14 +3,22 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import * as realAccess from '../../projects/lib/access';
 import * as realAuthorize from '../../iam/authorize';
+import * as realDirectoryVisibility from '../../iam/directory-visibility';
 
 const ACCOUNT_ID = '00000000-0000-4000-a000-000000000001';
 const PROJECT_ID = '00000000-0000-4000-a000-000000000002';
+const OTHER_ACCOUNT_ID = '00000000-0000-4000-a000-000000000009';
+const USER_ID = '00000000-0000-4000-a000-000000000004';
+const OTHER_MEMBER_ID = '00000000-0000-4000-a000-000000000005';
+/** `visibleDirectory`: an admin sees every member; a plain member only themselves. */
+let directoryView: 'full' | 'own-only' = 'full';
 
 let authType = 'supabase';
 let sandboxId: string | null = null;
 let tokenProjectId: string | null = null;
 let listInput: Record<string, unknown> | null = null;
+let listCalls = 0;
+let listFailure = false;
 let resolveAccountDenied = false;
 let usageCapabilityDenied = false;
 // The project an account-wide caller's `project_id` loads to; null = not found.
@@ -42,7 +50,7 @@ let projectsToReturn: Record<string, unknown>[] = [project];
 
 mock.module('../../middleware/auth', () => ({
   combinedAuth: async (c: TestContext, next: () => Promise<void>) => {
-    c.set('userId', '00000000-0000-4000-a000-000000000004');
+    c.set('userId', USER_ID);
     c.set('authType', authType);
     if (sandboxId) c.set('sandboxId', sandboxId);
     if (tokenProjectId) {
@@ -74,6 +82,15 @@ mock.module('../../iam/authorize', () => ({
   listAccessible: async () => accessibleProjects,
 }));
 
+// visibleDirectory's real `authorize` reads the action catalog in the database.
+mock.module('../../iam/directory-visibility', () => ({
+  ...realDirectoryVisibility,
+  visibleDirectory: async () =>
+    directoryView === 'full'
+      ? { userIds: null, groupIds: null, projectIds: null }
+      : { userIds: new Set([USER_ID]), groupIds: new Set(), projectIds: new Set([PROJECT_ID]) },
+}));
+
 // Spread the real module: `mock.module` replaces it WHOLESALE, so a stub that
 // lists exports by hand deletes every export it omits — the failure surfaces in
 // whatever unrelated file imports the missing name next, attributed to no test.
@@ -92,6 +109,8 @@ mock.module('../../projects/lib/access', () => ({
 
 mock.module('../../shared/cost-rollups', () => ({
   listCostByProject: async (input: Record<string, unknown>) => {
+    listCalls += 1;
+    if (listFailure) throw new HTTPException(503, { message: 'cost query unavailable' });
     listInput = input;
     return {
       projects: projectsToReturn,
@@ -120,6 +139,7 @@ mock.module('../../shared/session-costs', () => ({
   getSessionCostRecord: async () => {
     throw new Error('getSessionCostRecord should not be called from cost-by-project tests');
   },
+  findSessionCostOwner: async () => null,
 }));
 
 const { usageApp } = await import('./usage');
@@ -141,15 +161,38 @@ beforeEach(() => {
   sandboxId = null;
   tokenProjectId = null;
   listInput = null;
+  listCalls = 0;
+  listFailure = false;
   resolveAccountDenied = false;
   usageCapabilityDenied = false;
   loadedProject = null;
   capabilityActions.length = 0;
   projectsToReturn = [project];
   accessibleProjects = { mode: 'all' };
+  directoryView = 'full';
 });
 
 describe('GET /v1/usage/cost-by-project', () => {
+  test("a caller who reads only their own spend: their own member_id → 200, another member's → 403 before any query", async () => {
+    directoryView = 'own-only';
+    const app = createTestApp();
+
+    const refused = await app.request(`/v1/usage/cost-by-project?account_id=${ACCOUNT_ID}&member_id=${OTHER_MEMBER_ID}`);
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({ error: 'You can read only your own spend' });
+    expect(listCalls).toBe(0);
+
+    const own = await app.request(`/v1/usage/cost-by-project?account_id=${ACCOUNT_ID}&member_id=${USER_ID}`);
+    expect(own.status).toBe(200);
+    expect(listInput).toMatchObject({ accountId: ACCOUNT_ID, memberId: USER_ID });
+  });
+
+  test('a caller who sees every member reads any member_id', async () => {
+    const response = await createTestApp().request(`/v1/usage/cost-by-project?account_id=${ACCOUNT_ID}&member_id=${OTHER_MEMBER_ID}`);
+    expect(response.status).toBe(200);
+    expect(listInput).toMatchObject({ memberId: OTHER_MEMBER_ID });
+  });
+
   test('uses pagination defaults and returns the complete rollup envelope', async () => {
     const response = await createTestApp().request(
       `/v1/usage/cost-by-project?account_id=${ACCOUNT_ID}`,
@@ -238,8 +281,19 @@ describe('GET /v1/usage/cost-by-project', () => {
       expect(response.status).toBe(200);
       expect(listInput?.projectId).toBe(PROJECT_ID);
     }
-    for (const query of ['', `?project_id=${ACCOUNT_ID}`, `?project_id=${PROJECT_ID}&account_id=${ACCOUNT_ID}`]) {
+    // Omitted, or with its own account/workspace as account_id: still W only.
+    for (const query of ['', `?account_id=${ACCOUNT_ID}`, `?project_id=${PROJECT_ID}&account_id=${PROJECT_ID}`]) {
       listInput = null;
+  listCalls = 0;
+  listFailure = false;
+      expect((await app.request(`/v1/usage/cost-by-project${query}`)).status).toBe(200);
+      expect((listInput as Record<string, unknown> | null)?.projectId).toBe(PROJECT_ID);
+    }
+    // Another workspace or another account: refused, nothing read.
+    for (const query of [`?project_id=${ACCOUNT_ID}`, `?account_id=${OTHER_ACCOUNT_ID}`]) {
+      listInput = null;
+  listCalls = 0;
+  listFailure = false;
       expect((await app.request(`/v1/usage/cost-by-project${query}`)).status).toBe(403);
       expect(listInput).toBeNull();
     }
@@ -256,6 +310,8 @@ describe('GET /v1/usage/cost-by-project', () => {
     const app = createTestApp();
     for (const format of ['', '&format=csv']) {
       listInput = null;
+  listCalls = 0;
+  listFailure = false;
       const response = await app.request(`/v1/usage/cost-by-project?project_id=${PROJECT_ID}${format}`);
       expect(response.status).toBe(200);
       expect(listInput).toMatchObject({ accountId: ACCOUNT_ID, projectId: PROJECT_ID });
@@ -267,6 +323,8 @@ describe('GET /v1/usage/cost-by-project', () => {
     const app = createTestApp();
     const read = async (query: string) => {
       listInput = null;
+  listCalls = 0;
+  listFailure = false;
       const response = await app.request(`/v1/usage/cost-by-project?${query}`);
       expect(listInput).toBeNull();
       return response.status;
@@ -415,3 +473,23 @@ describe('GET /v1/usage/cost-by-project?format=csv', () => {
     expect(listInput).toBeNull();
   });
 });
+
+// Both renderers must run one guarded read, including when that read fails.
+for (const format of ['', '&format=csv']) {
+  test(`one cost query with distinct pagination: ${format || 'json'}`, async () => {
+    const response = await createTestApp().request(
+      `/v1/usage/cost-by-project?limit=7&offset=13&from=2026-07-01&to=2026-07-03${format}`,
+    );
+    expect(response.status).toBe(200);
+    expect(listCalls).toBe(1);
+    expect(listInput).toMatchObject({ limit: format ? 10_000 : 7, offset: format ? 0 : 13 });
+  });
+
+  test(`one failed cost query propagates: ${format || 'json'}`, async () => {
+    listFailure = true;
+    const response = await createTestApp().request(`/v1/usage/cost-by-project?limit=7${format}`);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'cost query unavailable' });
+    expect(listCalls).toBe(1);
+  });
+}

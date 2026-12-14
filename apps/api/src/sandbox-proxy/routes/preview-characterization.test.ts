@@ -13,7 +13,8 @@
 //   - the stopped-box wake policy at the forwarder (503 control_plane page vs
 //     JSON, auto-resume on user intent)
 //   - the retry/wake machinery (502/503 invalidate+retry, connection-refused
-//     wake-once, Daytona stopped-box 400 wake-once, the dead-signal erroring)
+//     wake-once, a 400 passed through untouched, the Platinum not-running
+//     verdict erroring the row)
 //   - redirect rewriting and CORS/cookie handling for originMode vs path form
 //   - resolvePreviewWsUpstream end to end (it is only ever mocked elsewhere)
 //   - public-share delegation: {kind:'public_share'} vs the path form
@@ -35,7 +36,7 @@ const ACTIVE_RECORD = {
   sessionId: 'sess-1',
   projectId: 'proj-1',
   accountId: 'acct-1',
-  provider: 'daytona',
+  provider: 'platinum',
   status: 'active',
   serviceKey: 'svc-key',
   baseUrl: 'https://provider.test',
@@ -48,6 +49,8 @@ let previewAccessAllowed = true;
 let sessionAccessAllowed = true;
 let authorizeCalls = 0;
 let ingress: Record<string, unknown> = { url: 'http://sandbox.local', headers: {} };
+/** Errors the next ingress resolutions throw, in order (the provider's expose call). */
+let ingressFailures: Error[] = [];
 let upstreamAuthHeaders: Record<string, string> = {};
 let shareRow: Record<string, unknown> | null = null;
 const counts = {
@@ -85,7 +88,11 @@ mock.module('../../iam', () => ({
     return { allowed: true, reason: 'role' };
   },
 }));
+const realSandboxEnvSync = await import('../../projects/lib/sandbox-env-sync');
 mock.module('../../projects/lib/sandbox-env-sync', () => ({
+  // Spread the real module: a hand-listed stub deletes every other export —
+  // the session-open graph imports `pushSessionAgentConfigToSandbox` from it.
+  ...realSandboxEnvSync,
   syncSandboxEnvForPrompt: async () => {},
 }));
 mock.module('../../projects/lib/session-token-grant', () => ({
@@ -102,6 +109,7 @@ mock.module('../../projects/session-activity', () => ({
   recordSessionActivity: async () => {},
 }));
 const realTurnLifecycle = await import('../../projects/sandbox-turn-lifecycle');
+const realSessionOpen = await import('../../projects/session-open');
 mock.module('../../projects/sandbox-turn-lifecycle', () => ({
   ...realTurnLifecycle,
   beginSandboxTurn: async () => 'granted',
@@ -109,20 +117,42 @@ mock.module('../../projects/sandbox-turn-lifecycle', () => ({
   abandonSandboxTurn: async () => true,
 }));
 // A forwarded fork is recorded through projects/surface (#10421); the real
-// module loads the whole projects graph, so the record is counted here.
+// module loads the whole projects graph, so the record is counted here,
+// and the record's shape is captured for the fork-registration pins below.
+let lastFork: { sourceId?: unknown } | null = null;
 mock.module('../../projects/surface', () => ({
-  registerRuntimeFork: async () => {
+  registerRuntimeFork: async (input: { sourceId?: unknown }) => {
     counts.registerRuntimeFork += 1;
+    lastFork = input;
   },
   // Imported at load by modules this graph pulls in (memory/layers.ts); never called here.
   resolveUserIdentities: async () => new Map(),
+  // The pre-prompt Claude gate rides this module (#11335); no case in this
+  // suite prompts a Claude model, so both stay inert. A missing name is a
+  // module LINK error, not a null.
+  missingClaudeSubscription: async () => null,
+  sessionModelPin: async () => null,
+  // The turn's origin block ("## Where you are") reads the session row here; inert in this suite.
+  sessionWhereTurn: async () => null,
+  // drives/project-folder.ts, drives/routes.ts and the project folder import load these; inert in this suite.
+  loadProjectFolderImport: async () => ({}),
+  projectCapabilityAllowed: async () => false,
+  refusesSelfMerge: () => false,
+  repositoryAccessFromSessionMetadata: () => true,
+  resolveChangeRequestBase: () => ({ ok: true, baseRef: 'main' }),
 }));
 // A wake claimed by `/start` or another request leaves the row `stopped` until
 // the provider confirms the box; tests flip this to model that window.
 let wakePending = false;
+const resumedProviderIds: string[] = [];
+const headerSandboxIds: string[] = [];
 mock.module('../../projects/session-open', () => ({
+  // Spread the real module: a hand-listed stub deletes every other export —
+  // the lifecycle graph imports `openSession` from it.
+  ...realSessionOpen,
   resumeStoppedSandboxByExternalId: async (externalId: string) => {
     counts.resumeStopped += 1;
+    resumedProviderIds.push(externalId);
     return Boolean(externalId);
   },
   stoppedSandboxWakePending: async () => wakePending,
@@ -140,15 +170,23 @@ mock.module('../../projects/sandbox-deadline', () => ({
   // shapes, not deadline grants — the writer stays silent here.
   extendSandboxDeadline: async () => {},
 }));
-// The pass-through matches the Daytona provider (`routeIngress` answers the
-// addressed port unchanged), which is the primary provider this suite models.
+// The routing stub answers the addressed port unchanged: Platinum's
+// `routeIngress` does the same for an ordinary port. The 4096/4097 fork cases
+// below pin the forwarder's own path handling, not provider port routing.
 mock.module('../backend', () => ({
   loadSandbox: async () => (currentRecord === null ? null : { ...currentRecord }),
   routeSandboxIngress: (_record: unknown, request: { port: number }) => ({
     effectivePort: request.port,
   }),
-  resolveSandboxIngress: async () => ({ ...ingress }),
-  buildSandboxUpstreamHeaders: async () => ({ ...upstreamAuthHeaders }),
+  resolveSandboxIngress: async () => {
+    const failure = ingressFailures.shift();
+    if (failure) throw failure;
+    return { ...ingress };
+  },
+  buildSandboxUpstreamHeaders: async (input: { sandboxId: string }) => {
+    headerSandboxIds.push(input.sandboxId);
+    return { ...upstreamAuthHeaders };
+  },
   invalidatePreviewLink: () => {
     counts.invalidatePreviewLink += 1;
   },
@@ -163,7 +201,10 @@ mock.module('../backend', () => ({
   },
 }));
 
-const { forwardToSandbox, resolvePreviewWsUpstream } = await import('./preview');
+const { PlatinumHttpError } = await import('../../shared/platinum');
+const { __resetDialDeadForTests, __setDialProbeForTests, recordDialTimeout, maybeProbeDialDeadCandidate } = await import('../forward/dial-dead');
+const { PROXY_CONNECT_TIMEOUT_MESSAGE } = await import('../forward/upstream');
+const { preview, forwardToSandbox, resolvePreviewWsUpstream } = await import('./preview');
 const { publicShareApp } = await import('./public-share');
 const { KORTIX_USER_CONTEXT_HEADER } = await import('../../shared/kortix-user-context');
 const { __resetPromptDedupe } = await import('../prompt-dedupe');
@@ -222,6 +263,12 @@ const refused = () => {
   return err;
 };
 
+/** The typed 409 `sandbox_not_running` Platinum's expose throws (matched by name). */
+const platinumNotRunning = () =>
+  Object.assign(new Error('platinum POST /v1/sandboxes/ext-1/expose -> 409 sandbox_not_running'), {
+    name: 'PlatinumSandboxNotRunningError',
+  });
+
 function forward(overrides?: {
   access?: typeof principal | typeof shareAccess;
   method?: string;
@@ -254,11 +301,13 @@ function forward(overrides?: {
 beforeEach(() => {
   wakePending = false;
   __resetPromptDedupe();
+  __resetDialDeadForTests();
   currentRecord = { ...ACTIVE_RECORD };
   previewAccessAllowed = true;
   sessionAccessAllowed = true;
   authorizeCalls = 0;
   ingress = { url: 'http://sandbox.local', headers: {} };
+  ingressFailures = [];
   upstreamAuthHeaders = {};
   shareRow = null;
   for (const key of Object.keys(counts) as Array<keyof typeof counts>) counts[key] = 0;
@@ -313,6 +362,17 @@ describe('forwardToSandbox refusal branches', () => {
     const reset = await forward({ path: '/kortix/r%65fresh', query: '?base=1', port: 8000 });
     expect(reset.status).toBe(403);
     expect(fetchCalls).toBe(0);
+  });
+
+  test('/kortix/link on the daemon port is 403 over HTTP, in any spelling; an app port keeps the path', async () => {
+    for (const path of ['/kortix/link', '/kortix/%6Cink', '/kortix//link', '/kortix/link/x']) {
+      const res = await forward({ path, query: `?ticket=${'T'.repeat(43)}`, port: 8000 });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'only a computer may link' });
+    }
+    expect(fetchCalls).toBe(0);
+    recordingFetch(new Response('app', { status: 200 }));
+    expect((await forward({ path: '/kortix/link', port: 3000 })).status).toBe(200);
   });
 
   test('an ambiguous path on the daemon port is a 400; an app port keeps its escapes', async () => {
@@ -383,6 +443,39 @@ describe('forwardToSandbox refusal branches', () => {
   });
 });
 
+// KRTX-3842: exercise the real route and forwarder. Ownership decisions are
+// stubbed here; integration-preview-access.test.ts covers the real IAM rules.
+const mountedPreview = new Hono<{ Variables: { userId: string } }>();
+mountedPreview.use('*', async (c, next) => {
+  c.set('userId', principal.userId);
+  await next();
+});
+mountedPreview.route('/v1/p', preview);
+
+for (const gate of ['account', 'session']) {
+  for (const method of ['GET', 'POST', 'DELETE']) {
+    for (const path of ['/file.txt', '/../../v1/health', '/%2e%2e/%2e%2e/v1/health']) {
+      test(`${gate} gate refuses ${method} ${path} before an upstream hop`, async () => {
+        previewAccessAllowed = gate !== 'account';
+        sessionAccessAllowed = gate !== 'session';
+        queueFetch(new Response('must not reach upstream'));
+        // Hono's string URL helper normalizes dot segments. Supply the raw
+        // request target so this covers server-side routing, not URL cleanup.
+        const request = new Request('http://localhost/v1/p/ext-1/3000/file.txt', { method });
+        Object.defineProperty(request, 'url', { value: `http://localhost/v1/p/ext-1/3000${path}` });
+        const response = await mountedPreview.request(request);
+        expect(response.status).toBe(403);
+        expect(await response.text()).toBe(gate === 'account'
+          ? 'Not authorized to access this sandbox, userId: u1, sandboxId: ext-1'
+          : 'Not authorized to access this session');
+        expect(fetchCalls).toBe(0);
+        expect(counts.wakeSandbox).toBe(0);
+        expect(counts.resumeStopped).toBe(0);
+      });
+    }
+  }
+}
+
 // ── the stopped-box policy at the forwarder ──────────────────────────────────
 
 describe('forwardToSandbox on a stopped sandbox', () => {
@@ -435,6 +528,7 @@ describe('forwardToSandbox on a stopped sandbox', () => {
     [8000, '/session/sess-1/fork'],
     [4096, '/session/sess-1/fork/'],
     [4097, '/proxy/4096/session/sess-1/fork'],
+    [8000, '/proxy/1/session/sess-1/fork/'],
     [8000, '/session/sess-1/%66ork'],
   ])('forking a stopped conversation on port %s at %s returns an actionable conflict', async (port, path) => {
     currentRecord = { ...ACTIVE_RECORD, status: 'stopped' };
@@ -456,6 +550,29 @@ describe('forwardToSandbox on a stopped sandbox', () => {
     expect(fetchCalls).toBe(1);
     expect(counts.registerRuntimeFork).toBe(1);
     expect(counts.resumeStopped).toBe(0);
+  });
+
+  // KRTX-4477: the fork-path parser is ONE thing now. The stopped gate above
+  // always accepted the in-box prefix and a trailing slash; the record a
+  // successful fork leaves behind used to accept only the bare
+  // `/session/:id/fork`, so a fork on a prefixed path was refused-if-stopped
+  // yet never registered its record. Both spellings must register.
+  test('a fork on an in-box prefixed path registers its record', async () => {
+    queueFetch(new Response('{"id":"fork-p"}', { status: 200 }));
+    const res = await forward({ method: 'POST', port: 8000, path: '/proxy/1/session/sess-1/fork', body: bodyOf({}), headers: jsonHeaders() });
+    expect(res.status).toBe(200);
+    expect(fetchCalls).toBe(1);
+    expect(counts.registerRuntimeFork).toBe(1);
+    expect(lastFork?.sourceId).toBe('sess-1');
+  });
+
+  test('a fork with a trailing slash registers its record', async () => {
+    queueFetch(new Response('{"id":"fork-s"}', { status: 200 }));
+    const res = await forward({ method: 'POST', port: 8000, path: '/session/sess-1/fork/', body: bodyOf({}), headers: jsonHeaders() });
+    expect(res.status).toBe(200);
+    expect(fetchCalls).toBe(1);
+    expect(counts.registerRuntimeFork).toBe(1);
+    expect(lastFork?.sourceId).toBe('sess-1');
   });
 
   test('an app route named fork retains the normal stopped-preview response', async () => {
@@ -523,6 +640,115 @@ describe('forwardToSandbox on a stopped sandbox', () => {
 });
 
 // ── the retry / wake machinery ───────────────────────────────────────────────
+
+describe('forwardToSandbox request-scoped failure diagnostics', () => {
+  async function diagnosedForward() {
+    return realRequestContext.runWithContext('GET', '/v1/p/ext-1/8000/kortix/runtime/workflows', async () => {
+      const response = await forward({ port: 8000, path: '/kortix/runtime/workflows' });
+      return { response, fields: realRequestContext.getDiagnosticFields() };
+    });
+  }
+
+  test('a refused daemon connection records the failed attempts without error text or identity', async () => {
+    queueFetch(refused(), refused(), refused(), refused());
+    const { response, fields } = await diagnosedForward();
+    expect(response.status).toBe(502);
+    expect(fields).toMatchObject({ proxy_attempts: '4', proxy_last_failure: 'connection_refused' });
+    expect(JSON.stringify(fields)).not.toContain('127.0.0.1');
+    expect(JSON.stringify(fields)).not.toContain('ext-1');
+  });
+
+  test('a control-plane refusal records its numeric HTTP status, not its body or arbitrary code', async () => {
+    ingressFailures = Array.from({ length: 4 }, () => new PlatinumHttpError(
+      'synthetic-sensitive-error', 409, '{"code":"synthetic-sensitive-code"}',
+    ));
+    const { response, fields } = await diagnosedForward();
+    expect(response.status).toBe(502);
+    expect(fields).toMatchObject({ proxy_attempts: '4', proxy_last_failure: 'provider_http_409' });
+    expect(JSON.stringify(fields)).not.toContain('synthetic-sensitive');
+    expect(fetchCalls).toBe(0);
+  });
+
+  test('connect timeout and provider timeout stay distinct', async () => {
+    ingressFailures = Array.from({ length: 4 }, () => Object.assign(new Error('sensitive-timeout'), { name: 'TimeoutError' }));
+    const provider = await diagnosedForward();
+    expect(provider.response.status).toBe(502);
+    expect(provider.fields).toMatchObject({ proxy_attempts: '4', proxy_last_failure: 'timeout' });
+    queueFetch(...Array.from({ length: 4 }, () => new DOMException(PROXY_CONNECT_TIMEOUT_MESSAGE, 'TimeoutError')));
+    __setDialProbeForTests(async () => true);
+    const daemon = await diagnosedForward();
+    expect(daemon.response.status).toBe(502);
+    expect(daemon.fields).toMatchObject({ proxy_last_failure: 'connect_timeout' });
+  });
+
+  test('a confirmed dial-dead request records zero attempts and never fetches', async () => {
+    recordDialTimeout('ext-1:8000');
+    recordDialTimeout('ext-1:8000');
+    __setDialProbeForTests(async () => false);
+    await maybeProbeDialDeadCandidate('ext-1:8000', { url: 'http://sandbox.local/__kortix/dial-liveness', headers: {} });
+    queueFetch(new Response('must not fetch'));
+    const { response, fields } = await diagnosedForward();
+    expect(response.status).toBe(502);
+    expect(fields).toMatchObject({ proxy_attempts: '0', proxy_last_failure: 'dial_dead' });
+    expect(fetchCalls).toBe(0);
+  });
+
+  test('HTTP failures remain distinct from transport errors, even after recovery', async () => {
+    queueFetch(new Response('synthetic body', { status: 503 }), new Response('ok'));
+    const recovered = await diagnosedForward();
+    expect(recovered.response.status).toBe(200);
+    expect(recovered.fields).toMatchObject({ proxy_attempts: '2', proxy_last_failure: 'upstream_503' });
+    queueFetch(...Array.from({ length: 4 }, () => new Response('synthetic body', { status: 502 })));
+    const failed = await diagnosedForward();
+    expect(failed.response.status).toBe(502);
+    expect(failed.fields).toMatchObject({ proxy_attempts: '4', proxy_last_failure: 'upstream_502' });
+  });
+
+  test('the mounted HTTP caller records recovered failure diagnostics across a real upstream socket', async () => {
+    let upstreamCalls = 0;
+    const server = Bun.serve({
+      port: 0,
+      fetch(request) {
+        expect(new URL(request.url).pathname).toBe('/kortix/runtime/workflows');
+        upstreamCalls += 1;
+        return upstreamCalls === 1
+          ? new Response('unavailable', { status: 503 })
+          : Response.json({ workflows: [] });
+      },
+    });
+    ingress = { url: `http://127.0.0.1:${server.port}`, headers: {} };
+    globalThis.fetch = ORIGINAL_FETCH;
+    try {
+      await realRequestContext.runWithContext('GET', '/v1/p/ext-1/8000/kortix/runtime/workflows', async () => {
+        const response = await mountedPreview.request('/v1/p/ext-1/8000/kortix/runtime/workflows');
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ workflows: [] });
+        expect(realRequestContext.getDiagnosticFields()).toMatchObject({ proxy_attempts: '2', proxy_last_failure: 'upstream_503' });
+      });
+      expect(upstreamCalls).toBe(2);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test('unknown exceptions never put their content in diagnostics', async () => {
+    queueFetch(...Array.from({ length: 4 }, () => new Error('synthetic-private-error')));
+    const { response, fields } = await diagnosedForward();
+    expect(response.status).toBe(502);
+    expect(fields).toMatchObject({ proxy_attempts: '4', proxy_last_failure: 'other' });
+    expect(JSON.stringify(fields)).not.toContain('synthetic-private-error');
+  });
+
+  test('a fresh successful request has one attempt and no inherited failure', async () => {
+    queueFetch(refused(), refused(), refused(), refused());
+    await diagnosedForward();
+    queueFetch(new Response('ok'));
+    const { response, fields } = await diagnosedForward();
+    expect(response.status).toBe(200);
+    expect(fields.proxy_attempts).toBe('1');
+    expect(fields.proxy_last_failure).toBeUndefined();
+  });
+});
 
 describe('forwardToSandbox retry and wake', () => {
   // The retry sleeps are 1 ms here (the PROXY_RETRY_DELAYS_MS mock above).
@@ -601,95 +827,49 @@ describe('forwardToSandbox retry and wake', () => {
     expect(timeline?.[1]).toEqual({ path: '/session', port: 8000, hop: 'daemon' });
   });
 
-  test('a Daytona stopped-box 400 wakes once and retries; the last attempt passes the 400 through', async () => {
-    const down = () => new Response('failed to get runner info: no IP address found', { status: 400 });
-    queueFetch(down(), down(), down(), down());
+  test('an upstream 400 passes through on the first answer: no wake, no retry, no errored row', async () => {
+    // The body is the old stopped-box text of a removed provider (Daytona,
+    // since removed): it is no longer a wake signal.
+    queueFetch(new Response('failed to get runner info: no IP address found', { status: 400 }));
     const res = await forward({ port: 3000, path: '/' });
     expect(res.status).toBe(400);
     expect(await res.text()).toBe('failed to get runner info: no IP address found');
-    expect(fetchCalls).toBe(4);
-    expect(counts.wakeSandbox).toBe(1);
-    expect(counts.invalidatePreviewLink).toBe(3);
-    // The 400 was returned before the give-up path, so the row was never errored.
+    expect(fetchCalls).toBe(1);
+    expect(counts.wakeSandbox).toBe(0);
+    expect(counts.invalidatePreviewLink).toBe(0);
     expect(counts.markSandboxErrored).toBe(0);
   });
 
-  test('a dead signal followed by an unreachable network errors the row before the 502', async () => {
-    queueFetch(
-      new Response('failed to get runner info: no IP address found', { status: 400 }),
-      refused(),
-      refused(),
-      refused(),
-    );
+  test('a Platinum not-running verdict followed by an unreachable network errors the row before the 502', async () => {
+    ingressFailures = [platinumNotRunning()];
+    queueFetch(refused(), refused(), refused());
     const res = await forward({ port: 3000, path: '/' });
     expect(res.status).toBe(502);
-    expect(fetchCalls).toBe(4);
+    // The first attempt never dialled: its expose refused the box.
+    expect(fetchCalls).toBe(3);
     expect(counts.wakeSandbox).toBe(1);
     expect(counts.markSandboxErrored).toBe(1);
   });
 });
 
-// ── provider-edge and signed-context auth failures ───────────────────────────
+// ── signed-context auth failures and not-ready answers ───────────────────────
 
 describe('forwardToSandbox authentication failures', () => {
-  test('a Daytona ingress 401 on a GET drops the cached link once and succeeds on the retry', async () => {
-    const stale = () =>
-      new Response(
-        JSON.stringify({ statusCode: 401, code: 'UNAUTHORIZED', message: 'unauthorized: authentication failed: stale token' }),
-        { status: 401, headers: { 'content-type': 'application/json' } },
-      );
-    queueFetch(stale(), new Response('ok', { status: 200 }));
-    const res = await forward({ port: 3000, path: '/' });
-    expect(res.status).toBe(200);
-    expect(fetchCalls).toBe(2);
-    expect(counts.invalidatePreviewLink).toBe(1);
-  });
-
-  test('a Daytona ingress 401 on a write is never replayed — 503 with its code', async () => {
-    queueFetch(
-      new Response(
-        JSON.stringify({ statusCode: 401, code: 'UNAUTHORIZED', message: 'unauthorized: authentication failed: stale token' }),
-        { status: 401, headers: { 'content-type': 'application/json' } },
-      ),
-    );
-    const res = await forward({ method: 'POST', path: '/upload', port: 3000, body: bodyOf({ a: 1 }) });
-    expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({
-      error: 'sandbox provider authentication unavailable',
-      code: 'sandbox_provider_auth_unavailable',
-      retry: true,
-    });
-    expect(fetchCalls).toBe(1);
-  });
-
-  test('an upstream 401 that the provider did not sign is a 502 signed-context rejection', async () => {
-    currentRecord = { ...ACTIVE_RECORD, provider: 'platinum' };
+  test('an upstream 401 is a 502 signed-context rejection: never retried, the cached link kept', async () => {
     queueFetch(new Response('unauthorized', { status: 401 }));
     const res = await forward({ port: 3000, path: '/' });
     expect(res.status).toBe(502);
     expect(await res.json()).toEqual({ error: 'sandbox proxy authentication rejected' });
     expect(fetchCalls).toBe(1);
+    expect(counts.invalidatePreviewLink).toBe(0);
   });
 
-  test('an opencode not-ready 503 passes through and releases the dedupe claim', async () => {
-    const args = {
-      method: 'POST',
-      path: '/session/sess-1/message',
-      port: 8000,
-      body: bodyOf({ parts: [{ type: 'text', text: 'hi' }] }),
-      headers: jsonHeaders({ 'idempotency-key': 'nr-1' }),
-    } as const;
-    queueFetch(new Response('opencode not ready', { status: 503 }));
-    const first = await forward(args);
-    expect(first.status).toBe(503);
-    expect(await first.text()).toBe('opencode not ready');
-    expect(counts.markSandboxUsed).toBe(1);
-
-    // The claim was released: the client's retry delivers instead of deduping.
-    queueFetch(new Response('{"info":{},"parts":[]}', { status: 200 }));
-    const retry = await forward(args);
-    expect(retry.status).toBe(200);
-    expect(await retry.json()).not.toEqual({ status: 'duplicate', deduplicated: true });
+  test('an upstream 401 on a write is never replayed', async () => {
+    queueFetch(new Response('unauthorized', { status: 401 }));
+    const res = await forward({ method: 'POST', path: '/upload', port: 3000, body: bodyOf({ a: 1 }) });
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'sandbox proxy authentication rejected' });
+    expect(fetchCalls).toBe(1);
   });
 
   // pi (and OpenCode's boot steps) refuse with another text, a W6 daemon adds
@@ -884,6 +1064,19 @@ const wsArgs = (overrides?: Partial<Parameters<typeof resolvePreviewWsUpstream>[
 });
 
 describe('resolvePreviewWsUpstream', () => {
+  test('an internal UUID alias uses the canonical provider ID for wake and signed headers', async () => {
+    resumedProviderIds.length = 0;
+    headerSandboxIds.length = 0;
+    const sandboxId = '550e8400-e29b-41d4-a716-446655440000';
+    currentRecord = { ...ACTIVE_RECORD, status: 'stopped' };
+    const parked = await resolvePreviewWsUpstream(wsArgs({ sandboxId, wakeRequested: true }));
+    expect(parked).toEqual({ ok: false, status: 503, message: 'sandbox not ready (status: stopped)' });
+    expect(resumedProviderIds).toEqual([ACTIVE_RECORD.externalId]);
+    currentRecord = { ...ACTIVE_RECORD };
+    expect((await resolvePreviewWsUpstream(wsArgs({ sandboxId }))).ok).toBe(true);
+    expect(headerSandboxIds).toEqual([ACTIVE_RECORD.externalId]);
+  });
+
   test('an unknown sandbox is a 404', async () => {
     currentRecord = null as unknown as Record<string, unknown>;
     expect(await resolvePreviewWsUpstream(wsArgs())).toEqual({
@@ -930,13 +1123,13 @@ describe('resolvePreviewWsUpstream', () => {
     expect(after.ok).toBe(true);
   });
 
-  test('the resolved upstream is a ws:// URL carrying the auth headers and the signed context', async () => {
+  test('the resolved upstream is a ws:// URL; the auth headers and the signed context ride headers only', async () => {
     upstreamAuthHeaders = { [KORTIX_USER_CONTEXT_HEADER]: 'signed-ctx', authorization: 'Bearer svc-key' };
     ingress = {
       url: 'http://sandbox.local',
       headers: {},
       queryToken: { name: 'pv', value: 'tok' },
-      websocket: { userContextQueryParam: 'user_ctx', queryDefaults: { tier: 'free' } },
+      websocket: { queryDefaults: { tier: 'free' } },
     };
     // ingressTargetUrl only injects the provider token when the CLIENT's query
     // already names that parameter (the anti-shadowing rule); an ordinary query
@@ -944,7 +1137,7 @@ describe('resolvePreviewWsUpstream', () => {
     const plain = await resolvePreviewWsUpstream(wsArgs({ queryString: '?foo=1' }));
     expect(plain).toEqual({
       ok: true,
-      url: 'ws://sandbox.local/kortix/pty/term-1?foo=1&user_ctx=signed-ctx&tier=free',
+      url: 'ws://sandbox.local/kortix/pty/term-1?foo=1&tier=free',
       headers: { [KORTIX_USER_CONTEXT_HEADER]: 'signed-ctx', authorization: 'Bearer svc-key' },
       accessCheck: expect.any(Function),
     });
@@ -952,7 +1145,7 @@ describe('resolvePreviewWsUpstream', () => {
     const shadowed = await resolvePreviewWsUpstream(wsArgs({ queryString: '?pv=client' }));
     expect(shadowed).toEqual({
       ok: true,
-      url: 'ws://sandbox.local/kortix/pty/term-1?pv=tok&pv=client&user_ctx=signed-ctx&tier=free',
+      url: 'ws://sandbox.local/kortix/pty/term-1?pv=tok&pv=client&tier=free',
       headers: { [KORTIX_USER_CONTEXT_HEADER]: 'signed-ctx', authorization: 'Bearer svc-key' },
       accessCheck: expect.any(Function),
     });

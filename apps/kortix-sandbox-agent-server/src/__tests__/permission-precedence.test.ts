@@ -1,19 +1,9 @@
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { orderPermissionRules } from '@kortix/api-contract/permission-rules'
-import { buildOpencodeConfigContent } from '@/harness/open-code/lifecycle'
-import { writePermissionOrderPlugin } from '@/harness/open-code/permission-order'
-import { compilePermissionPolicy, permissionSubject, resolvePolicyRule } from '@/harness/pi/interactions'
-import { openCodeAction } from './helpers/opencode-permission'
+import { bashCommands, compilePermissionPolicy, resolvePolicyRule, toolCapability } from '@/harness/pi/interactions'
 
 /**
- * Kortix guarantees one precedence on both harnesses: the most specific
- * matching rule wins, whatever order the keys are written in. pi resolves it
- * directly; OpenCode applies the last match in key order, so kortixd orders
- * every block first. Each row is evaluated both ways and must agree.
+ * Kortix guarantees one precedence: the most specific matching rule wins,
+ * whatever order the keys are written in.
  */
 const CASES: [string, Record<string, unknown>, string, Record<string, unknown>, string | undefined][] = [
   ['a trailing `*` does not override a specific bash rule', { bash: { 'git push *': 'ask', '*': 'allow' } }, 'bash', { command: 'git push origin main' }, 'ask'],
@@ -31,56 +21,156 @@ const CASES: [string, Record<string, unknown>, string, Record<string, unknown>, 
   ['a narrow allow above a broad deny', { read: { 'docs/*': 'allow', '*': 'deny' } }, 'read', { path: 'docs/a.md' }, 'allow'],
 ]
 
-describe('both harnesses resolve every rule the same way', () => {
+describe('the most specific rule wins, in any key order', () => {
   test.each(CASES)('%s', (_name, rules, tool, args, expected) => {
-    const pi = resolvePolicyRule(compilePermissionPolicy(rules), tool, args, '/workspace')
-    const openCode = openCodeAction([orderPermissionRules(rules)], tool, permissionSubject(tool, args, '/workspace')!)
-    expect(pi).toBe(expected as never)
-    expect(openCode).toBe(expected)
-  })
-
-  test('without ordering, OpenCode disagrees on the `*`-last rows (the bug class)', () => {
-    const [, rules, tool, args] = CASES[0]!
-    expect(openCodeAction([rules], tool, permissionSubject(tool, args, '/workspace')!)).toBe('allow')
+    expect(resolvePolicyRule(compilePermissionPolicy(rules), tool, args, '/workspace')).toBe(expected as never)
   })
 })
 
-describe('the composed OpenCode config is ordered', () => {
-  // A compiled config as an API without ordering sends it: `*` last in each block.
-  const env: NodeJS.ProcessEnv = {
-    KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({
-      default_agent: 'a',
-      agent: { a: { permission: { skill: { probe: 'allow', '*': 'deny' }, bash: { 'git push *': 'ask', '*': 'allow' }, '*': 'allow' } } },
-    }),
-  }
+/** The Kortix tools that write files in the checkout (`output/images/`, `memory/`). */
+const WORKSPACE_WRITERS = ['image_gen', 'memory']
 
-  test('global then agent block, OpenCode semantics: the specific rules win', async () => {
-    const out = JSON.parse((await buildOpencodeConfigContent(env))!)
-    const blocks = [out.permission, out.agent.a.permission]
-    expect(openCodeAction(blocks, 'skill', 'probe')).toBe('allow')
-    expect(openCodeAction(blocks, 'skill', 'other')).toBe('deny')
-    expect(openCodeAction(blocks, 'skill', 'customize-opencode')).toBe('deny')
-    expect(openCodeAction(blocks, 'bash', 'git push origin main')).toBe('ask')
-    expect(openCodeAction(blocks, 'bash', 'ls')).toBe('allow')
-  })
-
-  test('the permission-order plugin is loaded when written', async () => {
-    const out = JSON.parse((await buildOpencodeConfigContent(env, { permissionOrderSpec: 'file:///x/kortix-permission-order.js' }))!)
-    expect(out.plugin).toEqual(['file:///x/kortix-permission-order.js'])
+describe('`edit` governs every Kortix tool that writes the workspace', () => {
+  test.each(WORKSPACE_WRITERS)('%s answers to `edit`', (tool) => {
+    expect(toolCapability(tool, { command: 'create' })).toBe('edit')
+    expect(resolvePolicyRule(compilePermissionPolicy({ edit: 'deny' }), tool, { command: 'create' }, '/workspace')).toBe('deny')
   })
 })
 
-describe('the permission-order plugin orders config kortixd did not compose', () => {
-  test('its config hook orders the global and every agent block exactly as orderPermissionRules', async () => {
-    const spec = writePermissionOrderPlugin(join(mkdtempSync(join(tmpdir(), 'kortix-perm-order-')), 'plugin.js'))
-    const { KortixPermissionOrder } = await import(pathToFileURL(new URL(spec).pathname).href)
-    const global = { bash: { 'git push *': 'ask', '*': 'allow' }, '*': 'ask', 'pty_*': 'deny' }
-    const agent = { skill: { b: 'allow', a: 'allow', '*': 'deny' }, webfetch: 'deny' }
-    const config = { permission: structuredClone(global), agent: { x: { permission: structuredClone(agent) }, y: { permission: 'allow' }, z: {} } }
-    await (await KortixPermissionOrder()).config(config)
-    expect(JSON.stringify(config.permission)).toBe(JSON.stringify(orderPermissionRules(global)))
-    expect(JSON.stringify(config.agent.x.permission)).toBe(JSON.stringify(orderPermissionRules(agent)))
-    expect(config.agent.y.permission).toBe('allow')
-    expect(config.agent.z).toEqual({})
+describe('bashCommands reads heredocs and comments', () => {
+  test.each([
+    ['a quoted heredoc body is data', "cat <<'EOF' > notes.md\nit's done\nEOF\nls", ["cat <<'EOF' > notes.md", 'ls']],
+    ['a <<- heredoc ends at a tab-indented delimiter', 'cat <<-EOF\n\tdon\'t\n\tEOF', ['cat <<-EOF']],
+    ['an unquoted heredoc without substitutions is data', 'cat <<EOF\nit\'s fine\nEOF', ['cat <<EOF']],
+    ["a comment's apostrophe is not a quote", "ls # don't list hidden\npwd", ['ls', 'pwd']],
+    ['a # inside a word is not a comment', 'echo a#b', ['echo a#b']],
+    ['a # inside quotes is not a comment', 'echo "# it\'s"', ['echo "# it\'s"']],
+    ['a here-string is not a heredoc', 'grep x <<< "a b"', ['grep x <<< "a b"']],
+  ])('%s', (_name, line, expected) => {
+    expect(bashCommands(line)).toEqual(expected)
+  })
+
+  // bash expands `$(…)` and `` `…` `` in an unquoted heredoc body, so the body
+  // stays commands: `rm *: deny` must still deny it, not ask.
+  test.each([
+    ['$(…)', 'cat <<EOF\n$(rm -rf /)\nEOF'],
+    ['`…`', 'cat <<EOF\n`rm -rf /`\nEOF'],
+  ])('an unquoted heredoc body that runs %s is decided as commands', (_name, line) => {
+    expect(bashCommands(line)).toContain('rm -rf /')
+    expect(resolvePolicyRule(compilePermissionPolicy({ bash: { '*': 'allow', 'rm *': 'deny' } }), 'bash', { command: line }, '/workspace')).toBe('deny')
+  })
+
+  // A body on an interpreter's stdin is code (Strix, PR #11850): it stays
+  // commands, so `rm *: deny` still denies it.
+  test.each([
+    ['sh', "sh <<'EOF'\nrm -rf /\nEOF"],
+    ['bash -s', "bash -s <<'EOF'\nrm -rf /\nEOF"],
+    ['sudo bash <<-', "sudo bash <<-'EOF'\n\trm -rf /\n\tEOF"],
+    ['| bash after the heredoc', "cat <<'EOF' | bash\nrm -rf /\nEOF"],
+    ['/bin/sh', "/bin/sh <<'EOF'\nrm -rf /\nEOF"],
+    ['env python3.12', "env python3.12 <<'EOF'\nrm -rf /\nEOF"],
+    ['ssh', "ssh box <<'EOF'\nrm -rf /\nEOF"],
+    ['source /dev/stdin', ". /dev/stdin <<'EOF'\nrm -rf /\nEOF"],
+  ])('a heredoc on the stdin of %s is decided as commands', (_name, line) => {
+    expect(resolvePolicyRule(compilePermissionPolicy({ bash: { '*': 'allow', 'rm *': 'deny' } }), 'bash', { command: line }, '/workspace')).toBe('deny')
+  })
+
+  // Quote removal joins the delimiter word (`<<'E'OF` is `EOF`). A word the
+  // parser does not read whole is not a heredoc: its lines stay commands
+  // (Strix, PR #11850).
+  test.each([
+    ["<<'E'OF", "cat <<'E'OF\nnotes\nEOF\nrm ./victim\nE"],
+    ['<<"E"OF', 'cat <<"E"OF\nnotes\nEOF\nrm ./victim\nE'],
+    ['<<E\\OF', 'cat <<E\\OF\nnotes\nEOF\nrm ./victim\nE'],
+    ['<<E"OF"', 'cat <<E"OF"\nnotes\nEOF\nrm ./victim\nE'],
+  ])('a split delimiter %s does not hide the commands after it', (_name, line) => {
+    expect(resolvePolicyRule(compilePermissionPolicy({ bash: { '*': 'allow', 'rm *': 'deny' } }), 'bash', { command: line }, '/workspace')).toBe('deny')
+  })
+
+  // Any program can run its stdin, so a body is data only when every command
+  // on its line never runs its stdin; anything else keeps its lines as commands.
+  test.each([
+    ['$SHELL', "$SHELL <<'EOF'\nrm -rf /\nEOF"],
+    ['a function defined on the line', "f(){ sh; }; f <<'EOF'\nrm -rf /\nEOF"],
+    ['a script', "./run.sh <<'EOF'\nrm -rf /\nEOF"],
+    ['sudo cat (a wrapper)', "sudo cat <<'EOF'\nrm -rf /\nEOF"],
+    ['an escaped space before # (not a comment)', 'echo a\\ #; rm -rf /'],
+    ['$((1<<2)) is no heredoc', 'echo $((1<<2))\nrm -rf /\n2'],
+    // A function named like a data reader runs the body (`cat(){ sh; }`).
+    ['a data reader redefined on the line', "cd /tmp; cat(){ sh; }; cat <<'EOF'\nrm -rf /\nEOF"],
+    // `export` can point `cat` at another program (`PATH=…`).
+    ['export before the reader', "export PATH=/x:$PATH; cat <<'EOF'\nrm -rf /\nEOF"],
+    ['cd before an interpreter', "cd /tmp; sh <<'EOF'\nrm -rf /\nEOF"],
+    ['cd before a reader piped to an interpreter', "cd /tmp && cat <<'EOF' | bash\nrm -rf /\nEOF"],
+    // bash reads the body, then the pipeline goes on: the body reaches `sh`.
+    ['a pipe that continues after the body', "cat <<'EOF' |\nrm -rf /\nEOF\nsh"],
+    ['|& that continues after the body', "cat <<'EOF' |&\nrm -rf /\nEOF\nsh"],
+    ['a pipe and a comment that continue after the body', "cat <<'EOF' | # next\nrm -rf /\nEOF\nsh"],
+  ])('%s does not hide rm from a deny', (_name, line) => {
+    expect(resolvePolicyRule(compilePermissionPolicy({ bash: { '*': 'allow', 'rm *': 'deny' } }), 'bash', { command: line }, '/workspace')).toBe('deny')
+  })
+
+  test.each([
+    ['cat > "$OUT"', `cat > "$OUT" <<'EOF'\nit's\nEOF`],
+    ['A=1 tee', "A=1 tee notes.md <<'EOF'\nit's\nEOF"],
+    ['gh pr create --body-file -', "gh pr create --body-file - <<'EOF'\nit's done\nEOF"],
+    ['git commit -F -', "git commit -F - <<'EOF'\ndon't\nEOF"],
+    // Commands that ignore stdin cannot run the body: agents write a `cd` first.
+    // Read as commands, `it's` leaves the line unparsed and `rm` makes it ask.
+    ['cd /tmp; cat >', "cd /tmp; cat > body.md <<'EOF'\nit's not rm\nEOF"],
+    ['cd && cat >', "cd /workspace && cat > body.md <<'EOF'\nit's not rm\nEOF"],
+    ['mkdir -p && cat >', "mkdir -p notes && cat > notes/a.md <<'EOF'\nit's not rm\nEOF"],
+    ['cd && git commit -F -', "cd repo && git commit -F - <<'EOF'\nit's not rm\nEOF"],
+    ['cat, then echo', "cat > a.md <<'EOF' && echo saved\nit's not rm\nEOF"],
+  ])('a data reader (%s) keeps its body as data', (_name, line) => {
+    expect(resolvePolicyRule(compilePermissionPolicy({ bash: { '*': 'allow', 'rm *': 'deny' } }), 'bash', { command: line }, '/workspace')).toBe('allow')
+  })
+
+  /**
+   * Prod, 2026-11-17: an agent with `kortix` rules asked a person to approve
+   * a change-request body. `cd /tmp;` before the heredoc made its markdown
+   * read as commands, an apostrophe in it left the line unparsed, and the
+   * `kortix` call after the body matched a restricted rule's first word.
+   */
+  test('a markdown body after cd stays data under kortix rules', () => {
+    const policy = compilePermissionPolicy({ bash: { '*': 'allow', 'kortix cr merge *': 'deny', 'kortix triggers fire *': 'ask' } })
+    const write = "cd /tmp; cat > body.md <<'EOF'\n## What\nStore it in the viewer's browser.\nEOF\n"
+    expect(resolvePolicyRule(policy, 'bash', { command: `${write}kortix connectors call linear run @body.md` }, '/workspace')).toBe('allow')
+    expect(resolvePolicyRule(policy, 'bash', { command: `${write}kortix cr merge 7` }, '/workspace')).toBe('deny')
+  })
+
+  test.each([
+    ['a heredoc with no delimiter line', "cat <<'EOF'\nit's"],
+    ['an unbalanced quote', "echo 'it"],
+  ])('%s does not parse', (_name, line) => {
+    expect(bashCommands(line)).toBeNull()
+  })
+})
+
+/**
+ * A line that still does not parse is decided by the restricted patterns
+ * that could match it: one whose first word appears in the line asks, else
+ * the `*` rule decides. A deny pattern no longer turns every unparseable
+ * command into a prompt that blocks an unattended session.
+ */
+const POLICY = { bash: { '*': 'allow', 'rm *': 'deny', 'git push *': 'ask' } }
+describe('a bash line that does not parse', () => {
+  test.each([
+    ['no restricted word in the line: the `*` rule', "grep -oE \"x\" '([^']+)'", 'allow'],
+    ['a restricted command name in the line asks', "echo 'x; rm -rf /", 'ask'],
+    ['a restricted first word in the line asks', "git push origin 'main", 'ask'],
+    ['the word inside another word does not count', "echo 'firmware", 'allow'],
+  ])('%s', (_name, command, expected) => {
+    expect(resolvePolicyRule(compilePermissionPolicy(POLICY), 'bash', { command }, '/workspace')).toBe(expected as never)
+  })
+
+  test('a pattern that starts with a wildcard asks', () => {
+    const policy = compilePermissionPolicy({ bash: { '*': 'allow', '* --force': 'deny' } })
+    expect(resolvePolicyRule(policy, 'bash', { command: "echo 'x" }, '/workspace')).toBe('ask')
+  })
+
+  test('a catch-all ask stays ask', () => {
+    const policy = compilePermissionPolicy({ bash: { '*': 'ask', 'ls *': 'allow' } })
+    expect(resolvePolicyRule(policy, 'bash', { command: "ls 'x" }, '/workspace')).toBe('ask')
   })
 })

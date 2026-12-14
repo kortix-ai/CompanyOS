@@ -86,7 +86,7 @@ Shared values (both modes):
 
 | Key | Variable | Controls |
 | --- | --- | --- |
-| `radius` | `--radius` | Every corner: `rounded` −6px, `-sm` −4px, `-md` −2px, `-lg` =, `-xl` +4px, `-2xl` +6px |
+| `radius` | `--radius` | Every corner. At the default 10px: `-xs` 2, `-sm` 4 (and bare `rounded`), `-md` 6, `-lg` 8, `-xl` 10 (= `--radius`), `-2xl` 12, `-3xl` 16, `-4xl` 20, `-5xl` 24 |
 | `borderWidth` | `--border-width` | Every bare `border*` and `divide-*` |
 | `spacing` | `--spacing` | Density: every `p-*`, `m-*`, `gap-*`, `size-*` (default `0.23rem`) |
 | `fonts.sans`, `fonts.mono` | `--font-family-sans`, `--font-family-mono` | Body and headings; code, ids, `Badge` |
@@ -95,7 +95,7 @@ Shared values (both modes):
 | `durations.<step>`, `easing.<curve>` | `--duration-*`, `--ease-*` | Motion: `fast` … `slower`; `default`, `in`, `out`, `inOut` |
 | `vars` | any `--name` | Anything else |
 
-Defaults and the fixed values (scrims, 10–12px captions, a few keyframe durations): https://kortix.com/docs/sdk/ui#tokens.
+Defaults and the fixed values (scrims, 10–12px captions, a few keyframe durations): https://kortix.com/docs/developers#tokens.
 
 ## 5. Rules
 

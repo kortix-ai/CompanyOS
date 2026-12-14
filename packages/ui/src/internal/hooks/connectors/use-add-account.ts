@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  emptyProjectConnectionSlot as emptyProjectSlot,
   listConnections,
   reconcileConnection,
   reconcileMemberConnection,
@@ -13,10 +14,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 
 import { errorToast, warningToast } from '../../../primitives/toast';
 import { proposeAccountLabel } from '../../../customize/connectors/install/install';
-import {
-  isManagedConnectorProvider,
-  signsInWithConnectLink,
-} from '../../../customize/connectors/provider-label';
+import { isManagedConnectorProvider } from '../../../customize/connectors/provider-label';
 import {
   signInOrReason,
   startDiscoveredSignIn,
@@ -38,10 +36,12 @@ import { useTranslations } from '../../../i18n';
  * that one (`emptyProjectSlot`), so it stays the connector's default.
  *
  * Then sign it in at once:
- * - a managed provider (Composio, Pipedream) and Shopify run a Connect Link;
+ * - a managed provider (Composio) runs its hosted Connect Link;
  * - a direct provider starts the server's one-click OAuth when it has one,
  *   else hands the account to `onCredential` for credential entry;
- * - a connector with no auth is ready as soon as the account exists.
+ * - a connector with no auth, or one whose credential Kortix mints
+ *   (`credentialSource: 'platform'`, Kortix Vault), is ready as
+ *   soon as the account exists.
  */
 export function useAddAccount({
   projectId,
@@ -49,10 +49,13 @@ export function useAddAccount({
   displayName,
   onAdded,
   onCredential,
+  returnUrl,
 }: {
   projectId: string;
   connector: AdminConnector;
   displayName: string;
+  /** Where an MCP sign-in returns. Default: this page. */
+  returnUrl?: string;
   onAdded: () => void;
   onCredential: (target: { connectionId: string; owner: 'project' | 'me' }) => void;
 }) {
@@ -109,8 +112,10 @@ export function useAddAccount({
       return connection;
     },
     onSuccess: async (connection, draft) => {
-      // A connector with no auth has no credential to enter: the account is ready.
-      if (!connector.authSecret) {
+      // A connector with no auth has no credential to enter, and an account
+      // the server signed in itself (a Kortix-built connector, `authorized`)
+      // needs none: the account is ready.
+      if (!connector.authSecret || connection.authorized) {
         onAdded();
         return;
       }
@@ -122,7 +127,7 @@ export function useAddAccount({
       // Without one-click OAuth, credential entry; a start that failed says why.
       if (connector.provider === 'mcp') {
         const { url, error } = await signInOrReason(() =>
-          startDiscoveredSignIn(projectId, connection.connection_id, window.location.href),
+          startDiscoveredSignIn(projectId, connection.connection_id, returnUrl ?? window.location.href),
         );
         if (url) {
           window.location.assign(url);
@@ -153,7 +158,7 @@ export function useAddAccount({
   };
   const submit = (draft: NewAccountDraft) => {
     if (pending) return;
-    if (signsInWithConnectLink(connector.provider)) {
+    if (isManagedConnectorProvider(connector.provider)) {
       // The hooks toast their own errors.
       void addManaged.add(draft).catch(() => undefined);
     } else {
@@ -164,23 +169,5 @@ export function useAddAccount({
   return { submit, pending, proposedLabel };
 }
 
-/**
- * The connector's empty shared account: the row the server made with the
- * connector (`metadata.default_slot` `'project'`), never signed in, and the
- * only shared account. Older servers send no `authorized`: no slot then. A
- * connector that needs no credential (`requestAuthType` `'none'`) has none:
- * its first account already works.
- */
-export function emptyProjectSlot(
-  connector: AdminConnector,
-  rows: readonly Connection[],
-): Connection | null {
-  // `none` means the account works unsigned, for a direct connector only: a
-  // managed app reports `none` because Composio holds its sign-in.
-  if (connector.requestAuthType === 'none' && !isManagedConnectorProvider(connector.provider)) {
-    return null;
-  }
-  const shared = rows.filter((row) => row.owner_type === 'project');
-  const slot = shared.length === 1 ? shared[0]! : null;
-  return slot?.authorized === false && slot.metadata?.default_slot === 'project' ? slot : null;
-}
+/** The connector's empty shared account. The rule lives in `@kortix/sdk`. */
+export { emptyProjectConnectionSlot as emptyProjectSlot } from '@kortix/sdk';

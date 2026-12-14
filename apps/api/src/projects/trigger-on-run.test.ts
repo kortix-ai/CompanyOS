@@ -4,7 +4,7 @@ import { stringify } from 'yaml';
 
 /** Parse one trigger entry the way a kortix.yaml carries it. */
 function parseEntry(entry: Record<string, unknown>): GitTriggerSpec {
-  const manifest = parseManifestString(stringify({ kortix_version: 1, project: { name: 't' }, triggers: [entry] }), 'yaml', 'kortix.yaml');
+  const manifest = parseManifestString(stringify({ project: { name: 't' }, triggers: [entry] }), 'kortix.yaml');
   const { specs, errors } = extractTriggers(manifest);
   if (errors.length > 0) throw new Error(JSON.stringify(errors));
   return specs[0]!;
@@ -19,6 +19,8 @@ describe('the on/run shape round-trips: spec → entry → spec', () => {
     ['a connector event with an account', { slug: 'pr', on: { event: 'PR', connector: 'github', account: 'bot', config: { owner: 'x' } }, run: { prompt: 'review' }, max_runs_per_hour: 5 }],
     ['an App event narrowed by name, reusing one session', { slug: 'reply', on: { event: 'reply.received', app: 'bank' }, run: { prompt: 'a reply', session: 'reuse' }, filter: { 'event.data.deal': 'd1' } }],
     ['an App event on every name', { slug: 'any', on: { event: '*', app: 'bank' }, run: { prompt: 'x' } }],
+    ['any workspace event, narrowed by subject, running an agent', { slug: 'leads', on: { event: 'lead.created', subject: 'lead-*' }, run: { agent: 'sales', prompt: 'Qualify {{ event.data.name }}' } }],
+    ['several workspace event types calling App code', { slug: 'orders', on: { event: ['order.placed', 'order.paid'], source: 'app:*' }, run: { app: 'erp', path: '/orders' } }],
   ];
   test.each(cases)('%s', (_label, entry) => {
     const spec = parseEntry(entry);

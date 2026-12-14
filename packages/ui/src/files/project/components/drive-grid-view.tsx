@@ -2,6 +2,7 @@
 
 import { Button } from '../../../primitives/button';
 import type { DroppedEntry } from '../drop-tree';
+import { type DriveListingProps, listingWriteHandlers } from './explorer-listing';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -20,6 +21,7 @@ import { Label } from '../../../primitives/label';
 import type { GitStatusType } from '../../tree/components/file-tree-item';
 import type { FileNode } from '../../../internal/files/types';
 import { cn } from '../../../lib/utils';
+import { ManifestIssueMark } from './manifest-issue-mark';
 import Loading from '../../../primitives/loading';
 import { Copy } from '../../../icons/copy';
 import {
@@ -28,14 +30,16 @@ import {
   EyeIcon as Eye,
   ClockCounterClockwiseIcon as History,
   DotsThreeIcon as MoreVertical,
+  HardDriveIcon,
   PencilSimpleIcon,
   ScissorsIcon as Scissors,
+  ShareNetworkIcon,
   TrashIcon,
 } from '@phosphor-icons/react';
 import { useTranslations } from '../../../i18n';
-import { type ComponentType, memo, type ReactNode } from 'react';
+import { type ComponentType, memo, type ReactNode, useState } from 'react';
 import { useDriveRowInteractions } from './use-drive-row-interactions';
-import { DriveFolderThumbnail } from './drive-folder-thumbnail';
+import { DriveFolderThumbnail, DriveThumbnail } from './drive-folder-thumbnail';
 import { useItemSelection } from './drive-selection';
 import { SelectionCheck, SelectMenuItem } from './drive-selection-ui';
 import { FileThumbnail } from './file-thumbnail';
@@ -51,6 +55,8 @@ interface DriveGridItemProps {
   onRename?: (node: FileNode, newName: string) => void;
   onDelete?: (node: FileNode) => void;
   onHistory?: (node: FileNode) => void;
+  /** Share this item: a Share entry in its menu. */
+  onShare?: (node: FileNode) => void;
   onCopy?: (node: FileNode) => void;
   onCut?: (node: FileNode) => void;
   onDropMove?: (sourcePath: string, targetDirPath: string) => void;
@@ -63,6 +69,8 @@ interface DriveGridItemProps {
   isCopied?: boolean;
   /** Still on its way up: the card shows a spinner until the server has it. */
   uploading?: boolean;
+  /** A drive, not a folder: a drive unit instead of pages, and a drive glyph by its name. */
+  drive?: boolean;
 }
 
 type DriveMenuItemComponent = ComponentType<{
@@ -79,6 +87,7 @@ interface FolderDriveMenuProps {
   node: FileNode;
   onClick: () => void;
   onDownload?: (node: FileNode) => void;
+  onShare?: (node: FileNode) => void;
   onCopy?: (node: FileNode) => void;
   onCut?: (node: FileNode) => void;
   onRename?: (node: FileNode, newName: string) => void;
@@ -87,6 +96,18 @@ interface FolderDriveMenuProps {
   isDownloadingItem?: boolean;
   openFolderLabel: string;
   copyPathLabel: string;
+}
+
+/** Share, when the item takes it: the same on a folder and a file. */
+function DriveMenuShareItem({ Item, node, onShare }: { Item: DriveMenuItemComponent; node: FileNode; onShare?: (node: FileNode) => void }) {
+  const tDrives = useTranslations('drives');
+  if (!onShare) return null;
+  return (
+    <Item onClick={() => onShare(node)}>
+      <ShareNetworkIcon />
+      {tDrives('shareFolder')}
+    </Item>
+  );
 }
 
 /** Copy, cut, copy path, rename and delete: the same on a folder and a file. */
@@ -160,6 +181,7 @@ export function FolderDriveMenuItems({
   node,
   onClick,
   onDownload,
+  onShare,
   onCopy,
   onCut,
   onRename,
@@ -183,6 +205,7 @@ export function FolderDriveMenuItems({
           {isDownloadingItem ? 'Zipping...' : tI18nComplete.raw('textdda839b13617')}
         </Item>
       )}
+      <DriveMenuShareItem Item={Item} node={node} onShare={onShare} />
       <Separator />
       <DriveMenuSharedItems
         Item={Item}
@@ -206,6 +229,7 @@ interface FileDriveMenuProps {
   onClick: () => void;
   onDownload?: (node: FileNode) => void;
   onHistory?: (node: FileNode) => void;
+  onShare?: (node: FileNode) => void;
   onCopy?: (node: FileNode) => void;
   onCut?: (node: FileNode) => void;
   onRename?: (node: FileNode, newName: string) => void;
@@ -222,6 +246,7 @@ export function FileDriveMenuItems({
   onClick,
   onDownload,
   onHistory,
+  onShare,
   onCopy,
   onCut,
   onRename,
@@ -250,6 +275,7 @@ export function FileDriveMenuItems({
           {checkpointHistoryLabel}
         </Item>
       )}
+      <DriveMenuShareItem Item={Item} node={node} onShare={onShare} />
       <Separator />
       <DriveMenuSharedItems
         Item={Item}
@@ -281,6 +307,7 @@ const FolderCard = memo(function FolderCard({
   node,
   onClick,
   onDownload,
+  onShare,
   onRename,
   onDelete,
   onCopy,
@@ -290,8 +317,12 @@ const FolderCard = memo(function FolderCard({
   isDownloadingItem,
   isCut,
   isCopied,
+  drive = false,
 }: DriveGridItemProps) {
   const tHardcodedUi = useTranslations('hardcodedUi');
+  const tDrives = useTranslations('drives');
+  const [contextOpen, setContextOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const {
     isDragOver, isDragging, isRenaming, setIsRenaming, renameName, setRenameName,
     renameInputRef, handleDragStart, handleDragEnd, handleDragOver, handleDragEnter,
@@ -300,18 +331,20 @@ const FolderCard = memo(function FolderCard({
     node, onRename, onDropMove, onDropUpload, selectRenameInput: selectFolderRenameInput,
   });
 
-  const openFolderLabel = tHardcodedUi.raw(
-    'featuresProjectFilesComponentsDriveGridView.line209JsxTextOpenFolder',
-  );
+  const openFolderLabel = drive
+    ? tDrives('open')
+    : tHardcodedUi.raw('featuresProjectFilesComponentsDriveGridView.line209JsxTextOpenFolder');
   const copyPathLabel = tHardcodedUi.raw(
     'featuresProjectFilesComponentsDriveGridView.line231JsxTextCopyPath',
   );
   const open = () => onClick(node);
+  const Thumbnail = drive ? DriveThumbnail : DriveFolderThumbnail;
   const { selection, selected, selectMode, onClick: onItemClick } = useItemSelection(node, open);
   const folderMenuProps = {
     node,
     onClick: open,
     onDownload,
+    onShare,
     onCopy,
     onCut,
     onRename,
@@ -323,7 +356,7 @@ const FolderCard = memo(function FolderCard({
   };
 
   return (
-    <ContextMenu>
+    <ContextMenu onOpenChange={setContextOpen}>
       <ContextMenuTrigger asChild>
         <div
           draggable={!isRenaming}
@@ -341,7 +374,7 @@ const FolderCard = memo(function FolderCard({
             isDragging && 'opacity-30',
           )}
         >
-          <DriveFolderThumbnail
+          <Thumbnail
             path={node.path}
             className={cn(
               // Transparent at rest, so the marked border takes no space when it appears.
@@ -354,29 +387,32 @@ const FolderCard = memo(function FolderCard({
           {selectMode ? <SelectionCheck selected={selected} className="absolute top-2 left-2" /> : null}
 
           {!isRenaming && (
-            <DropdownMenu>
+            <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
               <DropdownMenuTrigger asChild>
                 <Button
                   onClick={(e) => e.stopPropagation()}
                   aria-label={tHardcodedUi.raw('i18nComplete.textf8d46c2570e7')}
                   variant="secondary"
-                  size="icon-sm"
+                  size="icon"
                   className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100"
                 >
                   <MoreVertical weight="bold" className="size-3.5" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                <FolderDriveMenuItems
-                  Item={DropdownMenuItem}
-                  Separator={DropdownMenuSeparator}
-                  {...folderMenuProps}
-                />
-              </DropdownMenuContent>
+              {menuOpen ? (
+                <DropdownMenuContent align="end">
+                  <FolderDriveMenuItems
+                    Item={DropdownMenuItem}
+                    Separator={DropdownMenuSeparator}
+                    {...folderMenuProps}
+                  />
+                </DropdownMenuContent>
+              ) : null}
             </DropdownMenu>
           )}
 
-          <div className="flex min-w-0 items-center px-0.5">
+          <div className="flex min-w-0 items-center gap-1.5 px-0.5">
+            {drive ? <HardDriveIcon aria-hidden className="text-muted-foreground size-4 shrink-0" /> : null}
             {isRenaming ? (
               <input
                 ref={renameInputRef}
@@ -399,18 +435,20 @@ const FolderCard = memo(function FolderCard({
           </div>
         </div>
       </ContextMenuTrigger>
-      <ContextMenuContent className="w-48">
-        {selection?.selectionMenu(node, ContextMenuItem, ContextMenuSeparator) ?? (
-          <>
-            <SelectMenuItem selection={selection} node={node} Item={ContextMenuItem} Separator={ContextMenuSeparator} />
-            <FolderDriveMenuItems
-              Item={ContextMenuItem}
-              Separator={ContextMenuSeparator}
-              {...folderMenuProps}
-            />
-          </>
-        )}
-      </ContextMenuContent>
+      {contextOpen ? (
+        <ContextMenuContent className="w-48">
+          {selection?.selectionMenu(node, ContextMenuItem, ContextMenuSeparator) ?? (
+            <>
+              <SelectMenuItem selection={selection} node={node} Item={ContextMenuItem} Separator={ContextMenuSeparator} />
+              <FolderDriveMenuItems
+                Item={ContextMenuItem}
+                Separator={ContextMenuSeparator}
+                {...folderMenuProps}
+              />
+            </>
+          )}
+        </ContextMenuContent>
+      ) : null}
     </ContextMenu>
   );
 });
@@ -423,6 +461,7 @@ const FileCard = memo(function FileCard({
   onRename,
   onDelete,
   onHistory,
+  onShare,
   onCopy,
   onCut,
   isCut,
@@ -431,6 +470,8 @@ const FileCard = memo(function FileCard({
 }: DriveGridItemProps) {
   const tHardcodedUi = useTranslations('hardcodedUi');
   const tDrives = useTranslations('drives');
+  const [contextOpen, setContextOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const {
     isDragging, isRenaming, setIsRenaming, renameName, setRenameName,
     renameInputRef, handleDragStart, handleDragEnd, startRenaming, confirmRename,
@@ -451,6 +492,7 @@ const FileCard = memo(function FileCard({
     onClick: open,
     onDownload,
     onHistory,
+    onShare,
     onCopy,
     onCut,
     onRename,
@@ -461,7 +503,7 @@ const FileCard = memo(function FileCard({
   };
 
   return (
-    <ContextMenu>
+    <ContextMenu onOpenChange={setContextOpen}>
       <ContextMenuTrigger asChild>
         <div
           draggable={!isRenaming}
@@ -479,9 +521,12 @@ const FileCard = memo(function FileCard({
           <FileThumbnail
             filePath={node.path}
             fileName={node.name}
+            // No preview until the server has the file: a read before the
+            // write lands is a 404 the card would keep (D-08).
+            deferPreview={uploading}
             onOpen={open}
             className={cn(
-              'border-border h-[120px] rounded-lg border',
+              'border-border h-[120px] rounded-xl border',
               // Copied, cut or selected: the focus border plus its soft 15% ring.
               (isCut || isCopied || selected) && 'border-ring ring-ring/15 ring-2',
             )}
@@ -493,36 +538,38 @@ const FileCard = memo(function FileCard({
             <span
               role="status"
               aria-label={tDrives('uploadingFile', { name: node.name })}
-              className="bg-popover border-border absolute top-2 left-2 z-10 flex size-7 items-center justify-center rounded-md border shadow-xs"
+              className="bg-popover border-border absolute top-2 left-2 z-10 flex size-8 items-center justify-center rounded-lg border shadow-xs"
             >
               <Loading variant="spokes" className="size-4" />
             </span>
           ) : null}
 
           {!isRenaming && (
-            <DropdownMenu>
+            <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
               <DropdownMenuTrigger asChild>
                 <Button
                   onClick={(e) => e.stopPropagation()}
                   aria-label={tHardcodedUi.raw('i18nComplete.textf8d46c2570e7')}
                   variant="secondary"
-                  size="icon-sm"
+                  size="icon"
                   className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100"
                 >
                   <MoreVertical weight="bold" className="size-3.5" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                <FileDriveMenuItems
-                  Item={DropdownMenuItem}
-                  Separator={DropdownMenuSeparator}
-                  {...fileMenuProps}
-                />
-              </DropdownMenuContent>
+              {menuOpen ? (
+                <DropdownMenuContent align="end">
+                  <FileDriveMenuItems
+                    Item={DropdownMenuItem}
+                    Separator={DropdownMenuSeparator}
+                    {...fileMenuProps}
+                  />
+                </DropdownMenuContent>
+              ) : null}
             </DropdownMenu>
           )}
 
-          <div className="flex min-w-0 items-center px-0.5">
+          <div className="flex min-w-0 items-center gap-1 px-0.5">
             {isRenaming ? (
               <input
                 ref={renameInputRef}
@@ -540,137 +587,59 @@ const FileCard = memo(function FileCard({
                 className="border-primary/50 w-full border-b bg-transparent py-0.5 text-sm outline-none"
               />
             ) : (
-              <span className="text-foreground truncate text-sm font-medium">{node.name}</span>
+              <>
+                <span className="text-foreground truncate text-sm font-medium">{node.name}</span>
+                <ManifestIssueMark path={node.path} name={node.name} />
+              </>
             )}
           </div>
         </div>
       </ContextMenuTrigger>
-      <ContextMenuContent className="w-48">
-        {selection?.selectionMenu(node, ContextMenuItem, ContextMenuSeparator) ?? (
-          <>
-            <SelectMenuItem selection={selection} node={node} Item={ContextMenuItem} Separator={ContextMenuSeparator} />
-            <FileDriveMenuItems
-              Item={ContextMenuItem}
-              Separator={ContextMenuSeparator}
-              {...fileMenuProps}
-            />
-          </>
-        )}
-      </ContextMenuContent>
+      {contextOpen ? (
+        <ContextMenuContent className="w-48">
+          {selection?.selectionMenu(node, ContextMenuItem, ContextMenuSeparator) ?? (
+            <>
+              <SelectMenuItem selection={selection} node={node} Item={ContextMenuItem} Separator={ContextMenuSeparator} />
+              <FileDriveMenuItems
+                Item={ContextMenuItem}
+                Separator={ContextMenuSeparator}
+                {...fileMenuProps}
+              />
+            </>
+          )}
+        </ContextMenuContent>
+      ) : null}
     </ContextMenu>
   );
 });
 
 // ─── Main Grid View ─────────────────────────────────────────────────────────
 
-/** Descriptions for elevated system directories */
-const ELEVATED_DIR_META: Record<string, { description: string }> = {
-  '.kortix': { description: 'Project config, tasks, context' },
-  '.opencode': { description: 'Agents, skills, commands' },
-};
-
-interface DriveGridViewProps {
-  elevatedDirs: FileNode[];
-  dirs: FileNode[];
-  files: FileNode[];
-  onNavigateToDir: (node: FileNode) => void;
-  onOpenFile: (node: FileNode) => void;
-  onPreviewFile: (node: FileNode) => void;
-  onDownload: (node: FileNode) => void;
-  onDownloadDir: (node: FileNode) => void;
-  onRename: (node: FileNode, newName: string) => void;
-  onDelete: (node: FileNode) => void;
-  onHistory: (node: FileNode) => void;
-  onCopy: (node: FileNode) => void;
-  onCut: (node: FileNode) => void;
-  onDropMove: (sourcePath: string, targetDirPath: string) => void;
-  /** External files dropped onto a folder card upload into THAT folder. */
-  onDropUpload?: (files: File[], targetDirPath: string, entries?: DroppedEntry[]) => void;
-  gitStatusMap: Map<string, GitStatusType>;
-  clipboardPath?: string;
-  clipboardOperation?: string;
-  isDirDownloading: (path: string) => boolean;
-  /** Hide mutation context-menu entries (delete/rename/cut/copy/history). */
-  readOnly?: boolean;
-  /** Folders that cannot be renamed, cut or deleted (see `ExplorerCapabilities.fixedAt`). */
-  isFixed?: (path: string) => boolean;
-  /** Paths still uploading. */
-  uploadingPaths?: ReadonlySet<string>;
-}
-
-export function DriveGridView({
-  elevatedDirs,
-  dirs,
-  files,
-  onNavigateToDir,
-  onOpenFile,
-  onPreviewFile,
-  onDownload,
-  onDownloadDir,
-  onRename: rawOnRename,
-  onDelete: rawOnDelete,
-  onHistory: rawOnHistory,
-  onCopy: rawOnCopy,
-  onCut: rawOnCut,
-  onDropMove: rawOnDropMove,
-  onDropUpload: rawOnDropUpload,
-  gitStatusMap,
-  clipboardPath,
-  clipboardOperation,
-  isDirDownloading,
-  readOnly = false,
-  isFixed,
-  uploadingPaths,
-}: DriveGridViewProps) {
+export function DriveGridView(props: DriveListingProps) {
+  const {
+    dirs,
+    files,
+    onNavigateToDir,
+    onOpenFile,
+    onPreviewFile,
+    onDownload,
+    onDownloadDir,
+    onHistory,
+    gitStatusMap,
+    clipboardPath,
+    clipboardOperation,
+    isDirDownloading,
+    isFixed,
+    isDrive,
+    uploadingPaths,
+    onShare,
+    canShare,
+  } = props;
+  const { onRename, onDelete, onCopy, onCut, onDropMove, onDropUpload } = listingWriteHandlers(props);
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const onRename = readOnly ? undefined : rawOnRename;
-  const onDelete = readOnly ? undefined : rawOnDelete;
-  const onHistory = rawOnHistory;
-  const onCopy = readOnly ? undefined : rawOnCopy;
-  const onCut = readOnly ? undefined : rawOnCut;
-  const onDropMove = readOnly ? undefined : rawOnDropMove;
-  const onDropUpload = readOnly ? undefined : rawOnDropUpload;
+  const shareOf = (node: FileNode) => (canShare?.(node.path) ? onShare : undefined);
   return (
     <div className="space-y-7 p-5">
-      {elevatedDirs.length > 0 && (
-        <section className="space-y-2">
-          <SectionHeader
-            label={tI18nComplete.raw('text6725e7bbcd28')}
-            count={elevatedDirs.length}
-          />
-          <div
-            className="grid gap-x-4 gap-y-5"
-            style={{ gridTemplateColumns: "repeat(auto-fill, minmax(168px, 1fr))" }}
-          >
-            {elevatedDirs.map((node) => {
-              const meta = ELEVATED_DIR_META[node.name];
-              const description = meta
-                ? tI18nComplete.raw(
-                    node.name === '.kortix' ? 'text85231c543c71' : 'text96ef9c0ac0c9',
-                  )
-                : undefined;
-              return (
-                <button
-                  type="button"
-                  key={node.path}
-                  onClick={() => onNavigateToDir(node)}
-                  title={description}
-                  className="group relative flex w-full min-w-0 cursor-pointer flex-col gap-2 text-left select-none"
-                >
-                  <DriveFolderThumbnail
-                    path={node.path}
-                    className="h-[120px]"
-                  />
-                  <span className="text-foreground truncate px-0.5 text-sm font-medium">
-                    {node.name}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
       {dirs.length > 0 && (
         <section className="space-y-2">
           <SectionHeader label={tI18nComplete.raw('textc4d6bb200f4c')} count={dirs.length} />
@@ -682,8 +651,10 @@ export function DriveGridView({
               <FolderCard
                 key={node.path}
                 node={node}
+                drive={isDrive?.(node.path)}
                 onClick={onNavigateToDir}
                 onDownload={onDownloadDir}
+                onShare={shareOf(node)}
                 isDownloadingItem={isDirDownloading(node.path)}
                 onRename={isFixed?.(node.path) ? undefined : onRename}
                 onDelete={isFixed?.(node.path) ? undefined : onDelete}
@@ -716,6 +687,7 @@ export function DriveGridView({
                 onRename={onRename}
                 onDelete={onDelete}
                 onHistory={onHistory}
+                onShare={shareOf(node)}
                 onCopy={onCopy}
                 onCut={onCut}
                 gitStatus={gitStatusMap.get(node.path)}

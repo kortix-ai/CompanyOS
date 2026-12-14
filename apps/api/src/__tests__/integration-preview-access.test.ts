@@ -26,6 +26,8 @@ import {
   canAccessPreviewSandbox,
   canAccessSandboxSession,
   clearPreviewOwnershipCache,
+  previewAdminMfaRequired,
+  resolvePreviewUserContext,
 } from '../shared/preview-ownership';
 import { createPublicShare, resolvePublicShare } from '../shared/session-public-shares';
 import { insertIntoView } from './helpers/compat-views';
@@ -80,7 +82,9 @@ beforeAll(async () => {
     { userId: OUTSIDER, accountId: OTHER_ACCOUNT, accountRole: 'owner' },
     { userId: PLATFORM_ADMIN, accountId: ADMIN_ACCOUNT, accountRole: 'owner' },
   ]);
-  await db.insert(platformUserRoles).values({ accountId: ADMIN_ACCOUNT, role: 'admin' });
+  // Platform roles are keyed by the person's id, as `requireAdmin` reads them
+  // (a legacy personal account had the same id). Not by an account they own.
+  await db.insert(platformUserRoles).values({ accountId: PLATFORM_ADMIN, role: 'admin' });
   await db.insert(projects).values({
     projectId: PROJECT,
     accountId: OWNER_ACCOUNT,
@@ -204,29 +208,39 @@ afterAll(async () => {
   await db.delete(sessionSandboxes).where(eq(sessionSandboxes.projectId, PROJECT));
   await db.delete(projectSessions).where(eq(projectSessions.projectId, PROJECT));
   await db.delete(projects).where(eq(projects.projectId, PROJECT));
-  await db.delete(platformUserRoles).where(eq(platformUserRoles.accountId, ADMIN_ACCOUNT));
+  await db.delete(platformUserRoles).where(eq(platformUserRoles.accountId, PLATFORM_ADMIN));
   for (const accountId of [OWNER_ACCOUNT, OTHER_ACCOUNT, ADMIN_ACCOUNT]) {
     await db.delete(accounts).where(eq(accounts.accountId, accountId));
   }
 });
 
 describe('canAccessPreviewSandbox', () => {
-  // A signed-in person reaches a sandbox of an account they belong to, or any
-  // sandbox as a platform admin. An unknown sandbox is refused, except to a
-  // platform admin (staff debugging a box by name).
+  // A signed-in person reaches a sandbox of an account they belong to. A
+  // platform admin reaches any sandbox, an unknown one included (staff
+  // debugging a box by name), only from a browser session that passed TOTP
+  // (`adminMfaVerified`, CASA ASVS 3.3.1). Without it the admin is judged like
+  // anyone else.
   test.each([
     { who: 'a member of the owning account', userId: MEMBER, sandbox: EXTERNAL_ID, allowed: true },
     {
-      who: 'an account member with no role on the sandbox project',
+      // A 1:1 workspace: membership is access (design.md §3.2 C3).
+      who: 'a workspace member with no project role (membership is access)',
       userId: SECOND_MEMBER,
       sandbox: EXTERNAL_ID,
-      allowed: false,
+      allowed: true,
     },
     { who: 'a member of another account', userId: OUTSIDER, sandbox: EXTERNAL_ID, allowed: false },
     {
-      who: 'a platform admin of another account',
+      who: 'a platform admin of another account, without TOTP',
       userId: PLATFORM_ADMIN,
       sandbox: EXTERNAL_ID,
+      allowed: false,
+    },
+    {
+      who: 'a platform admin of another account, at aal2',
+      userId: PLATFORM_ADMIN,
+      sandbox: EXTERNAL_ID,
+      adminMfaVerified: true,
       allowed: true,
     },
     {
@@ -236,13 +250,44 @@ describe('canAccessPreviewSandbox', () => {
       allowed: false,
     },
     {
-      who: 'a platform admin, on a sandbox nobody knows',
+      who: 'a platform admin, on a sandbox nobody knows, without TOTP',
       userId: PLATFORM_ADMIN,
       sandbox: `sbx_unknown_${run}`,
+      allowed: false,
+    },
+    {
+      who: 'a platform admin, on a sandbox nobody knows, at aal2',
+      userId: PLATFORM_ADMIN,
+      sandbox: `sbx_unknown_${run}`,
+      adminMfaVerified: true,
       allowed: true,
     },
-  ])('$who: $allowed', async ({ userId, sandbox, allowed }) => {
-    expect(await canAccessPreviewSandbox({ previewSandboxId: sandbox, userId })).toBe(allowed);
+    {
+      // The flag is the admin override and nothing else: it opens no box to a non-admin.
+      who: 'a member of another account, with the flag set',
+      userId: OUTSIDER,
+      sandbox: EXTERNAL_ID,
+      adminMfaVerified: true,
+      allowed: false,
+    },
+  ])('$who: $allowed', async ({ userId, sandbox, allowed, adminMfaVerified }) => {
+    expect(await canAccessPreviewSandbox({ previewSandboxId: sandbox, userId, adminMfaVerified })).toBe(allowed);
+  });
+
+  // The refusal names the fix only to the person it applies to: a platform
+  // admin without TOTP. Everyone else keeps the plain denial.
+  test('a refused platform admin without TOTP is told to step up; nobody else is', async () => {
+    expect(await previewAdminMfaRequired(PLATFORM_ADMIN)).toBe(true);
+    expect(await previewAdminMfaRequired(PLATFORM_ADMIN, true)).toBe(false);
+    expect(await previewAdminMfaRequired(OUTSIDER)).toBe(false);
+    expect(await previewAdminMfaRequired(MEMBER)).toBe(false);
+  });
+
+  // The signed user context the daemon trusts: `platform_admin` only at aal2.
+  test('the signed user context names a platform admin only at aal2', async () => {
+    expect(await resolvePreviewUserContext(EXTERNAL_ID, PLATFORM_ADMIN)).toBeNull();
+    expect((await resolvePreviewUserContext(EXTERNAL_ID, PLATFORM_ADMIN, true))?.sandboxRole).toBe('platform_admin');
+    expect((await resolvePreviewUserContext(EXTERNAL_ID, MEMBER))?.sandboxRole).toBe('member');
   });
 
   // An account API key carries an account, not a user. It reaches exactly the

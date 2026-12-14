@@ -1,17 +1,20 @@
+import type { EnvironmentNetwork } from '@kortix/shared/sandbox';
 import type { AgentGrant } from '@kortix/db';
-import { isMetaAgentName } from '@kortix/shared';
-import { canonicalizeGrantActions, canonicalizeGrantConnectors } from '../../iam/agent-scope';
+import { AgentGrantMap } from '../../iam/agent-grant-map';
+import { MY_KORTIX_AGENT_NAME, isMyKortixAgentName } from '@kortix/shared';
+import { PROJECT_ACTIONS } from '../../iam/actions';
+import { agentListAllows, canonicalizeGrantActions, canonicalizeGrantConnectors } from '../../iam/agent-scope';
 import type { GitBackedProject } from '../git';
-import { platformMetaAgentGrant } from '../lib/platform-meta-agent';
-import { type ManifestFormat, OPENCODE_BUILTIN_AGENTS_V3 } from '@kortix/manifest-schema';
-import { parseManifestString } from '../manifest-io';
+import { disabledMyKortixAgentGrant, myKortixAgentGrant, projectBuiltinAgents } from '../lib/my-kortix-agent';
+import { RUNTIME_BUILTIN_AGENTS } from '@kortix/manifest-schema';
+import { manifestIssueSummary, parseManifestString } from '../manifest-io';
 import { extractAgents, loadProjectAgents } from './parse';
 import type { AgentSpec, LoadedAgents } from './types';
 
 /**
  * The non-binding agent sentinel. `project_sessions.agent_name` defaults to this
  * literal and NO agent is ever named `default` — the runtime resolves it to
- * OpenCode's configured `default_agent` (a general-purpose agent). Kept in sync
+ * the configured `default_agent` (a general-purpose agent). Kept in sync
  * with the proxy's copy (sandbox-proxy/pre-prompt-env-sync.ts).
  */
 export const DEFAULT_AGENT_SENTINEL = 'default';
@@ -20,13 +23,11 @@ export const DEFAULT_AGENT_SENTINEL = 'default';
  * Resolve the per-agent grant to stamp onto a session token at birth.
  *
  * Backward-compatible + secure-on-adoption:
- *   - Manifest declares NO `[[agents]]` at all → returns `null` (no restriction;
+ *   - Manifest declares NO `agents` at all → returns `null` (no restriction;
  *     full access, capped at the launching user by the route's own role check).
- *     Every existing project keeps working exactly as today.
  *   - Agent IS listed → its declared overlay (connectors + kortix_permissions).
- *   - Project adopted `[[agents]]` but the agent is NOT listed → default-DENY
- *     (the agent still runs its `.md` behavior, but with no connectors and no
- *     Kortix permissions).
+ *   - Project declares `agents` but the agent is NOT listed (or is off) →
+ *     default-DENY (no connectors, no secrets, no Kortix permissions).
  *
  * The `∩ launching-user role` is NOT applied here — it's enforced for free at
  * the route layer (the account token resolves to the user, whose role is
@@ -37,7 +38,10 @@ export async function resolveAgentGrant(
   agentName: string,
   project: GitBackedProject,
 ): Promise<AgentGrant | null> {
-  return grantFromLoadedAgents(agentName, await loadProjectAgents(project));
+  // `'tip-proof'`, as the per-prompt grant read: the plain TTL read fetched all
+  // of a large repo's branches on a process that had not fetched for 60 s, on
+  // the session's credential path (`row+tokens` p50 1.1 s on prod, 2026-10-30).
+  return grantFromLoadedAgents(agentName, await loadProjectAgents(project, { forceRefresh: 'tip-proof' }));
 }
 
 /**
@@ -45,7 +49,7 @@ export async function resolveAgentGrant(
  * sandbox roster, 2026-09-15: build, compaction, explore, general, plan,
  * summary, title).
  */
-export const OPENCODE_BUILTIN_AGENT_NAMES: ReadonlySet<string> = new Set([
+export const RUNTIME_BUILTIN_AGENT_NAMES: ReadonlySet<string> = new Set([
   'build',
   'compaction',
   'explore',
@@ -64,10 +68,10 @@ export const OPENCODE_BUILTIN_AGENT_NAMES: ReadonlySet<string> = new Set([
  * DIFFERENT project, onto ~50 session tokens of unrelated projects, and every
  * one of those sessions lost its CLI and connector access.
  *
- *   - `default`, the platform meta agent and OpenCode's built-in agents are
- *     launchable: none of them is ever another project's agent. In a v3
- *     project `build`/`plan`/`general`/`explore` are launchable only when
- *     declared.
+ *   - `default`, My Kortix (`mykortix`, when the project runs it: `builtinAgents`)
+ *     and OpenCode's built-in agents are launchable: none of them is ever
+ *     another project's agent. `build`/`plan`/`general`/`explore` are
+ *     launchable only when declared.
  *   - A project with no per-agent governance (no specs, no parse errors) keeps
  *     the runtime roster as the authority, unchanged.
  *   - Otherwise the name must be a declared, enabled spec. A manifest that
@@ -78,15 +82,17 @@ export const OPENCODE_BUILTIN_AGENT_NAMES: ReadonlySet<string> = new Set([
 export function isLaunchableAgentName(agentName: string, loaded: LoadedAgents): boolean {
   const name = agentName.trim();
   if (!name) return false;
-  if (name === DEFAULT_AGENT_SENTINEL || isMetaAgentName(name)) return true;
-  // OpenCode ships these in every runtime and a governed project's picker can
+  if (name === DEFAULT_AGENT_SENTINEL) return true;
+  // My Kortix is launchable only when kortix.yaml sets `builtin_agents.my_kortix: true`.
+  if (isMyKortixAgentName(name)) return loaded.builtinAgents?.my_kortix === true;
+  // OpenCode shipped these in every runtime and a governed project's picker can
   // still send one. They are the runtime's own, not another project's, so they
   // keep running exactly as before: an undeclared built-in resolves to the
-  // deny-all grant in `grantFromLoadedAgents`, never a widening. kortix_version 3
-  // runs only declared agents: its compiled config disables build/plan/general/
-  // explore unless the manifest declares the name.
-  const v3Disabled = (loaded.schemaVersion ?? 0) >= 3 && (OPENCODE_BUILTIN_AGENTS_V3 as readonly string[]).includes(name);
-  if (OPENCODE_BUILTIN_AGENT_NAMES.has(name) && !v3Disabled) return true;
+  // deny-all grant in `grantFromLoadedAgents`, never a widening. Only declared
+  // agents run: the compiled config disables build/plan/general/explore unless
+  // the manifest declares the name.
+  const compiledOff = (RUNTIME_BUILTIN_AGENTS as readonly string[]).includes(name);
+  if (RUNTIME_BUILTIN_AGENT_NAMES.has(name) && !compiledOff) return true;
   if (loaded.specs.length === 0 && loaded.errors.length === 0) return true;
   return loaded.specs.some((s) => s.name === name && s.enabled);
 }
@@ -125,36 +131,67 @@ function grantFromSpec(agentName: string, spec: AgentSpec): AgentGrant | null {
       env: spec.env,
       ...appsGrantOf(spec),
       ...(spec.policySets ? { policySets: spec.policySets } : {}),
+      ...(spec.policyDigests ? { policyDigests: spec.policyDigests } : {}),
     }),
   );
 }
 
 /**
  * Every declared, enabled agent's grant, by name: what each agent's sessions
- * would receive. The non-escalation check (iam/agent-grant-ceiling.ts) diffs
- * this before and after a manifest write.
+ * would receive, with whether the manifest governs its agents and the grant
+ * of a `default`-booted session (`AgentGrantMap`). The non-escalation check
+ * (iam/agent-grant-ceiling.ts) diffs this before and after a manifest write.
  */
-export function grantsByAgent(loaded: LoadedAgents): Map<string, AgentGrant> {
-  const out = new Map<string, AgentGrant>();
+export function grantsByAgent(loaded: LoadedAgents): AgentGrantMap {
+  const out: Array<[string, AgentGrant]> = [];
   for (const spec of loaded.specs) {
+    // My Kortix's names are reserved: the resolver keys them before any spec, and the validator refuses such a declaration.
+    if (isMyKortixAgentName(spec.name)) continue;
     const grant = spec.enabled ? grantFromSpec(spec.name, spec) : null;
-    if (grant) out.set(spec.name, grant);
+    if (grant) out.push([spec.name, grant]);
   }
-  return out;
+  // My Kortix runs with the platform's grant when `builtin_agents.my_kortix` is on: one more agent the
+  // ceiling compares. `loadProjectAgents` and `grantsOfManifestText` read that switch; `extractAgents` alone does not.
+  if (loaded.builtinAgents?.my_kortix === true) {
+    const reserved = grantFromLoadedAgents(MY_KORTIX_AGENT_NAME, loaded);
+    if (reserved) out.push([MY_KORTIX_AGENT_NAME, reserved]);
+  }
+  return new AgentGrantMap(out, {
+    governed: loaded.specs.length > 0 || loaded.errors.length > 0,
+    defaultAgent: loaded.defaultAgent ?? null,
+    defaultGrant: grantFromLoadedAgents(DEFAULT_AGENT_SENTINEL, loaded),
+  });
 }
 
 /**
  * `grantsByAgent` of a manifest's text (the file at some ref). An absent or
- * unparseable manifest declares no grants: the runtime default-denies every
- * agent of an unparseable manifest, so reading it as empty never widens.
+ * empty manifest governs nothing. One that does not parse declares no grants
+ * and is governed with the default session denied: the runtime default-denies
+ * every agent of an unparseable manifest, so this reading never widens.
  */
-export function grantsOfManifestText(text: string | null, format: ManifestFormat): Map<string, AgentGrant> {
-  if (!text?.trim()) return new Map();
+export function grantsOfManifestText(text: string | null): AgentGrantMap {
+  if (!text?.trim()) return new AgentGrantMap([], { governed: false, defaultAgent: null, defaultGrant: null });
   try {
-    return grantsByAgent(extractAgents(parseManifestString(text, format)));
+    const manifest = parseManifestString(text);
+    // `extractAgents` reads no `builtin_agents`: the switch is read here, as `loadProjectAgents` reads it.
+    return grantsByAgent({ ...extractAgents(manifest), builtinAgents: projectBuiltinAgents(manifest.raw) });
   } catch {
-    return new Map();
+    return unreadManifestGrants(new AgentGrantMap([], { governed: false, defaultAgent: null, defaultGrant: null }));
   }
+}
+
+/**
+ * The grants of a manifest that does not read or does not compile (an
+ * import that does not resolve): the per-agent grants its text declares,
+ * governed, and the default session denied. The runtime never serves such a
+ * version with no restriction, so neither does the ceiling's reading of it.
+ */
+export function unreadManifestGrants(declared: AgentGrantMap): AgentGrantMap {
+  return new AgentGrantMap(declared, {
+    governed: true,
+    defaultAgent: declared.governance.defaultAgent,
+    defaultGrant: { agent: DEFAULT_AGENT_SENTINEL, permissions: [], connectors: [], env: [] },
+  });
 }
 
 /** Pure resolution rule (no I/O) — see `resolveAgentGrant`. Exported for tests. */
@@ -168,9 +205,19 @@ export function grantFromLoadedAgents(agentName: string, loaded: LoadedAgents): 
   // token, so the deny-all overwrote the coordinator's real grant on its first
   // turn (every later `kortix` call then 403'd) and the null made the re-mint
   // refuse the prompt outright. Its grant is platform-owned, at mint and here.
-  if (isMetaAgentName(agentName)) return platformMetaAgentGrant();
+  // A project that does not run My Kortix (no `builtin_agents.my_kortix: true`)
+  // strips an existing `mykortix` session of every project action on its next prompt.
+  if (isMyKortixAgentName(agentName)) {
+    const platform = loaded.builtinAgents?.my_kortix === true ? myKortixAgentGrant() : disabledMyKortixAgentGrant();
+    // Repair mode (an unparseable manifest): My Kortix still runs so the file
+    // can be fixed, but the project cannot prove what any agent may use — so
+    // it receives no project secret, the same fail-closed rule every other
+    // agent answers on an error (secret-grant.ts). Permissions and connectors
+    // stay person-capped; fixing kortix.yaml needs a write, never a secret.
+    return loaded.manifestSyntaxError ? { ...platform, env: [] } : platform;
+  }
 
-  // No [[agents]] section parsed and no errors → project hasn't adopted
+  // No `agents` parsed and no errors → project hasn't adopted
   // per-agent governance → no restriction (today's behavior).
   if (loaded.specs.length === 0 && loaded.errors.length === 0) return null;
 
@@ -179,23 +226,12 @@ export function grantFromLoadedAgents(agentName: string, loaded: LoadedAgents): 
     return grantFromSpec(agentName, spec);
   }
 
-  // The `default` sentinel is non-binding for v1: no agent is ever named
-  // `default`, so a `default`-booted session is OpenCode's configured
-  // `default_agent` (a general-purpose agent, conventionally `kortix`, granted
-  // "all") — NOT an unlisted concrete agent. Default-denying it stripped EVERY
-  // connector from such sessions (the `kortix connectors ls` → [] bug,
-  // and synthetic channel/computer connectors never reaching the agent) even
-  // though OpenCode runs them as the fully-privileged default agent. Resolve
-  // it the way the proxy already does: non-binding → null (no restriction,
-  // still capped at the launching user's role; identical to a project that
-  // never adopted [[agents]]).
-  //
-  // v2 changes this: the manifest declares a top-level `default_agent` that
-  // MUST always resolve to a concrete declared agent (spec §2.1 — "closes
-  // trigger seam 7(a) structurally"). `loaded.defaultAgent` is only ever
-  // non-null for a v2 manifest (see `extractAgentsV2`), so this branch is
-  // absent from v1 behavior — a v1 project (defaultAgent always null) falls
-  // through to the unchanged `return null` below.
+  // No agent is ever named `default`: a `default`-booted session runs the
+  // manifest's `default_agent` (spec §2.1 — "closes trigger seam 7(a)
+  // structurally") and gets that agent's grant. With no declared default it is
+  // non-binding → null (no restriction, still capped at the launching user's
+  // role). Default-denying it stripped EVERY connector from such sessions (the
+  // `kortix connectors ls` → [] bug).
   if (agentName === DEFAULT_AGENT_SENTINEL) {
     if (loaded.defaultAgent) {
       const declared = loaded.specs.find((s) => s.name === loaded.defaultAgent && s.enabled);
@@ -206,10 +242,9 @@ export function grantFromLoadedAgents(agentName: string, loaded: LoadedAgents): 
     // A project locks down its default by setting `default_agent` to a
     // CONCRETE declared agent, which reaches us by that name and gets its
     // (possibly narrow) grant — so this never weakens an intentionally-
-    // restricted default. Falling through here means either v1 (no
-    // manifest-level default_agent to honor) or a v2 manifest whose declared
-    // default_agent doesn't resolve to an enabled spec (a validation-time
-    // error the CR-merge gate should already have caught).
+    // restricted default. Falling through here means no `default_agent`, or
+    // one that doesn't resolve to an enabled spec (a validation-time error the
+    // CR-merge gate should already have caught).
     //
     // EXCEPT when the manifest could not be read or parsed. `null` here means
     // NO RESTRICTION (agent-scope.ts), and the mint resolves this grant with
@@ -230,6 +265,33 @@ export function grantFromLoadedAgents(agentName: string, loaded: LoadedAgents): 
   return { agent: agentName, permissions: [], connectors: [], env: [] };
 }
 
+/**
+ * Does the agent's own grant (the one its session token is minted with) allow
+ * repository reads? A session never checks out the repository at boot
+ * (2026-11-08); this decides whether its box may receive repository bytes at
+ * all: the full config release, every agent's compiled config, the project's
+ * template image, and the repository routes. Session create ANDs it with the
+ * launching person's `project.file.read`.
+ */
+export function agentGrantAllowsRepository(agentName: string, loaded: LoadedAgents): boolean {
+  return agentListAllows(canonicalizeGrantActions(grantFromLoadedAgents(agentName, loaded)), PROJECT_ACTIONS.PROJECT_GITOPS_READ);
+}
+
+/**
+ * The selected agent's environment network without repository I/O. Null: open
+ * internet. An agent that is off keeps its network: turning an agent off is an
+ * agent edit and must never open its running sandboxes to the internet.
+ */
+export function networkFromLoadedAgents(agentName: string, loaded: LoadedAgents): EnvironmentNetwork | null {
+  return agentSpecFromLoadedAgents(agentName, loaded)?.network ?? null;
+}
+
+/** The selected agent's spec, on or off; undefined when the manifest does not declare it. */
+export function agentSpecFromLoadedAgents(agentName: string, loaded: LoadedAgents): AgentSpec | undefined {
+  const concreteName = agentName === DEFAULT_AGENT_SENTINEL && loaded.defaultAgent ? loaded.defaultAgent : agentName;
+  return loaded.specs.find((spec) => spec.name === concreteName);
+}
+
 /** Resolve the selected agent's sandbox template without repository I/O. */
 export function sandboxFromLoadedAgents(agentName: string, loaded: LoadedAgents): string | null {
   const concreteName =
@@ -237,21 +299,6 @@ export function sandboxFromLoadedAgents(agentName: string, loaded: LoadedAgents)
       ? loaded.defaultAgent
       : agentName;
   return loaded.specs.find((spec) => spec.name === concreteName && spec.enabled)?.sandbox ?? null;
-}
-
-/** Resolve the selected agent's project file delivery mode without repository I/O.
- *  An agent block that fails to parse gets no repository: a typo in
- *  `workspace` must not grant the checkout it tried to withhold. */
-export function repositoryAccessFromLoadedAgents(agentName: string, loaded: LoadedAgents): boolean {
-  const name = agentName === DEFAULT_AGENT_SENTINEL && loaded.defaultAgent ? loaded.defaultAgent : agentName;
-  if (loaded.errors.some((error) => error.name === name)) return false;
-  return loaded.specs.find((spec) => spec.name === name && spec.enabled)?.repositoryAccess ?? true;
-}
-
-/** Legacy read remains unavailable until its owner explicitly chooses a boolean policy. */
-export function legacyReadWorkspaceFromLoadedAgents(agentName: string, loaded: LoadedAgents): boolean {
-  const name = agentName === DEFAULT_AGENT_SENTINEL && loaded.defaultAgent ? loaded.defaultAgent : agentName;
-  return loaded.specs.find((spec) => spec.name === name && spec.enabled)?.legacyReadWorkspace ?? false;
 }
 
 /**
@@ -289,7 +336,7 @@ export type GovernedAgentGrantResult = { ok: true; grant: AgentGrant | null } | 
  * unchanged behavior), so a non-subject project is provably unaffected.
  *
  * When subject:
- *   - a concrete agent name not declared (or disabled) in `[[agents]]` is
+ *   - a concrete agent name not declared (or off) in `agents` is
  *     REJECTED with an explicit error — never silently resolved to the
  *     permissive null grant `grantFromLoadedAgents` would return for an
  *     ungoverned project, and never silently default-denied-to-running either.
@@ -298,9 +345,8 @@ export type GovernedAgentGrantResult = { ok: true; grant: AgentGrant | null } | 
  *     that doesn't name a declared/enabled agent, is rejected the same way —
  *     this is what closes trigger/spec seam 7(a) structurally (§2.1).
  *     `opts.projectDefaultAgent` (the DB `project.metadata.default_agent`
- *     mirror callers pass in) wins when set; `loaded.defaultAgent` (the v2
- *     manifest's own top-level `default_agent` — always null for v1) is the
- *     fallback, so a project that never separately configured the DB-side
+ *     mirror callers pass in) wins when set; `loaded.defaultAgent` (the
+ *     manifest's own top-level `default_agent`) is the fallback, so a project that never separately configured the DB-side
  *     field still resolves the sentinel to what it actually declared in git.
  *
  * Exported for tests. Callers needing the historical `AgentGrant | null`
@@ -335,7 +381,7 @@ export function resolveGovernedAgentGrant(
       return {
         ok: false,
         code: 'AGENT_NOT_DECLARED',
-        error: `This project's default agent "${declaredDefault}" is not declared (or is disabled) in \`agents\` — the "default" sentinel cannot resolve.`,
+        error: `This project's default agent "${declaredDefault}" is not declared (or is disabled) in \`agents\` — the "default" sentinel cannot resolve.${offReason(declaredDefault, loaded)}`,
       };
     }
     return {
@@ -349,8 +395,18 @@ export function resolveGovernedAgentGrant(
     return {
       ok: false,
       code: 'AGENT_NOT_DECLARED',
-      error: `Agent "${agentName}" is not declared in this project's \`agents\` manifest — this project requires every session/trigger to name a declared agent.`,
+      error: loaded.specs.some((s) => s.name === agentName)
+        ? `Agent "${agentName}" is off in this project's \`agents\` manifest.${offReason(agentName, loaded)}`
+        : `Agent "${agentName}" is not declared in this project's \`agents\` manifest — this project requires every session/trigger to name a declared agent.`,
     };
   }
   return { ok: true, grant: grantFromSpec(agentName, spec) };
+}
+
+/** Why a declared agent is off: its own validation errors, else the file's. Empty when none is known. Unknown keys are ignored at run time, so they never explain it. */
+function offReason(agentName: string, loaded: LoadedAgents): string {
+  const issues = (loaded.issues ?? []).filter((issue) => issue.severity === 'error' && !issue.unknownKey);
+  const own = issues.filter((issue) => issue.path === `agents.${agentName}` || issue.path.startsWith(`agents.${agentName}.`));
+  const summary = manifestIssueSummary(own.length > 0 ? own : issues);
+  return summary ? ` ${summary}` : '';
 }

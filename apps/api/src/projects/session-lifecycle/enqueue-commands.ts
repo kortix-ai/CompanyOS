@@ -21,6 +21,9 @@ function createSessionCommandPayload(command: CreateSessionCommand): QueuedCreat
     inSession: command.inSession,
     callerSessionId: command.callerSessionId,
     parentActor: command.parentActor,
+    analyticsSource: command.analyticsSource,
+    botChatId: command.botChatId,
+    botTaskId: command.botTaskId,
   };
 }
 
@@ -39,6 +42,7 @@ export interface EnqueueContinueSessionCommandInput {
   text: string;
   executionId?: string | null;
   triggerSlug?: string | null;
+  capacityRouting?: { intendedModel: string; model: string; reason: string };
   availableAt?: Date;
   /** Dedupe key — a repeat enqueue (double-resolve race) is a no-op. */
   idempotencyKey?: string | null;
@@ -61,14 +65,15 @@ export interface EnqueueContinueSessionCommandInput {
   /** `actorUserId` is the person who sent this prompt — see
    *  `QueuedContinueSessionPayload.bindTurnIdentity`. */
   bindTurnIdentity?: boolean;
+  /** See `QueuedContinueSessionPayload.checkSenderAgent`. */
+  checkSenderAgent?: boolean;
   authorSessionId?: string | null;
-  /** See `QueuedContinueSessionPayload.mayStopAnyTurn`. */
-  mayStopAnyTurn?: boolean;
   noReply?: boolean;
-  opencodeEnv?: Record<string, string | null>;
   directFollowUp?: boolean;
   /** See `QueuedContinueSessionPayload.resumesTurn`. */
   resumesTurn?: string;
+  /** See `QueuedContinueSessionPayload.bootClaimUntil`. The row is due then too. */
+  bootClaimUntil?: Date;
 }
 
 /** Build one durable callback row. Exported for transaction-bound outbox writes. */
@@ -78,6 +83,7 @@ export function buildContinueSessionCommandValues(input: EnqueueContinueSessionC
     text: input.text,
     executionId: input.executionId ?? null,
     triggerSlug: input.triggerSlug ?? null,
+    ...(input.capacityRouting ? { capacityRouting: input.capacityRouting } : {}),
     // Omitted rather than nulled: absence is what tells every reader "this row
     // predates the inbox / did not come from it", and a null would read as
     // "came from the inbox with no id", which is a different thing.
@@ -90,12 +96,12 @@ export function buildContinueSessionCommandValues(input: EnqueueContinueSessionC
     ...(input.delivery ? { delivery: input.delivery } : {}),
     ...(input.overrides ? { overrides: input.overrides } : {}),
     ...(input.bindTurnIdentity ? { bindTurnIdentity: true } : {}),
+    ...(input.checkSenderAgent ? { checkSenderAgent: true } : {}),
     ...(input.authorSessionId ? { authorSessionId: input.authorSessionId } : {}),
-    ...(input.mayStopAnyTurn ? { mayStopAnyTurn: true } : {}),
     ...(input.noReply ? { noReply: true } : {}),
-    ...(input.opencodeEnv ? { opencodeEnv: input.opencodeEnv } : {}),
     ...(input.directFollowUp ? { directFollowUp: true } : {}),
     ...(input.resumesTurn ? { resumesTurn: input.resumesTurn } : {}),
+    ...(input.bootClaimUntil ? { bootClaimUntil: input.bootClaimUntil.toISOString() } : {}),
   };
   return {
     commandType: 'continue_session',
@@ -107,8 +113,8 @@ export function buildContinueSessionCommandValues(input: EnqueueContinueSessionC
     sessionId: input.sessionId,
     idempotencyKey: input.idempotencyKey ?? null,
     payload: payload as unknown as Record<string, unknown>,
-    result: input.held ? { held: true } : {},
-    availableAt: input.availableAt ?? now,
+    result: { ...(input.held ? { held: true } : {}), ...(input.capacityRouting ? { trigger_capacity_routing: input.capacityRouting } : {}) },
+    availableAt: input.bootClaimUntil ?? input.availableAt ?? now,
     updatedAt: now,
   };
 }
@@ -165,51 +171,6 @@ export async function enqueueContinueSessionCommand(
     );
   }
   return { row: existing, deduped: true };
-}
-
-/** Load the durable first prompt and every exact runtime message id it used. */
-export async function loadLegacyPendingFirstPrompt(sessionId: string): Promise<{
-  commandId: string;
-  deliveredMessageIds: string[];
-  parts: PromptPartWire[];
-} | null> {
-  const [row] = await db
-    .select({
-      commandId: sessionLifecycleCommands.commandId,
-      payload: sessionLifecycleCommands.payload,
-      result: sessionLifecycleCommands.result,
-    })
-    .from(sessionLifecycleCommands)
-    .where(eq(sessionLifecycleCommands.idempotencyKey, `prompt:${sessionId}:pending-first`))
-    .limit(1);
-  if (!row) return null;
-
-  const payload = row.payload as unknown as QueuedContinueSessionPayload;
-  const result = row.result as { forwarded_message_id?: unknown };
-  const deliveredMessageIds = [
-    result.forwarded_message_id,
-    payload.redeliveredMessageId,
-    ...(payload.redeliveredMessageIds ?? []).slice().reverse(),
-    payload.wireMessageId,
-  ].filter((value): value is string => typeof value === 'string' && value.length > 0);
-
-  return {
-    commandId: row.commandId,
-    deliveredMessageIds: [...new Set(deliveredMessageIds)],
-    parts: Array.isArray(payload.parts) ? payload.parts : [],
-  };
-}
-
-/** Record completion without replacing unrelated session metadata. */
-export async function markLegacyInlineAttachmentsRepaired(sessionId: string): Promise<void> {
-  await db
-    .update(projectSessions)
-    .set({
-      metadata: sql`coalesce(${projectSessions.metadata}, '{}'::jsonb) || ${JSON.stringify({
-        legacy_inline_attachments_repaired_at: new Date().toISOString(),
-      })}::jsonb`,
-    })
-    .where(eq(projectSessions.sessionId, sessionId));
 }
 
 /**

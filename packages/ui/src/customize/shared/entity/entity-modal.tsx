@@ -5,17 +5,6 @@ import { type ReactNode, useMemo, useState } from 'react';
 
 import { HighlightedCode } from '../../../markdown/code';
 import { MarkdownWithFrontmatter } from '../../../markdown/markdown-frontmatter';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '../../../primitives/alert-dialog';
 import { Button } from '../../../primitives/button';
 import { FileTree, FileTreeNav } from '../../../primitives/file-tree';
 import Loading from '../../../primitives/loading';
@@ -47,6 +36,17 @@ export interface EntityDetailEntity {
   description: string | null;
 }
 
+/**
+ * Where the modal reads the entity's files when they are not in the project's
+ * repo: a Kortix built-in skill ships with Kortix (`getBuiltinSkill`). `key`
+ * scopes the cache. With a source the modal is read-only: no Edit, no Remove.
+ */
+export interface EntityFileSource {
+  key: string;
+  list: () => Promise<{ path: string }[]>;
+  read: (path: string) => Promise<{ content: string }>;
+}
+
 export interface EntityDetailModalProps {
   projectId: string;
   /** The skill/command to show, or `null` when it has not resolved yet. `open`
@@ -75,6 +75,8 @@ export interface EntityDetailModalProps {
    *  the modal when the refetched config drops the skill. The agent editor
    *  does not, because its unsaved draft could grant the removed skill again. */
   removable?: boolean;
+  /** Read the files from here instead of the project's repo (read-only). */
+  source?: EntityFileSource;
   onOpenChange: (open: boolean) => void;
 }
 
@@ -128,15 +130,14 @@ export function EntityDetailModal({
   meta,
   paneOverride,
   removable = false,
+  source,
   onOpenChange,
 }: EntityDetailModalProps) {
-  // A skill/command with no description renders no `ModalDescription`, so
-  // Radix's Dialog can't find one to auto-associate via `aria-describedby`
-  // and logs a dev-only "Missing Description" warning. Passing
-  // `aria-describedby={undefined}` explicitly (as its own prop key, not just
-  // omitting the attribute) is Radix's documented opt-out — the warning
-  // message itself names this exact fix. Only applied when there truly is no
-  // description; when one exists, `ModalDescription` wires up normally.
+  // A skill/command with no description renders no `ModalDescription`.
+  // Passing `aria-describedby={undefined}` explicitly (as its own prop key,
+  // not just omitting the attribute) states that the dialog has no
+  // description. Only applied when there truly is no description; when one
+  // exists, `ModalDescription` wires up `aria-describedby` normally.
   const suppressDescriptionWarning = !entity?.description;
 
   return (
@@ -155,6 +156,7 @@ export function EntityDetailModal({
             meta={meta}
             paneOverride={paneOverride}
             removable={removable}
+            source={source}
           />
         ) : isResolving ? (
           <EntityModalSkeleton kind={kind} />
@@ -169,18 +171,18 @@ export function EntityDetailModal({
  * has not arrived. Shape-matched to `EntityModalBody` — same header, same
  * `lg:w-64` file rail — so the handover fills placeholders in place.
  *
- * `ModalTitle` is real, not decorative: Radix's Dialog requires an accessible
- * name for the whole time it is open, including this window.
+ * `ModalTitle` is real, not decorative: a dialog needs an accessible name for
+ * the whole time it is open, including this window.
  */
 function EntityModalSkeleton({ kind }: { kind: EntityKind }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   return (
     <>
-      <ModalHeader className="border-border/60 space-y-1 border-b pb-4">
+      <ModalHeader className="border-border space-y-1 border-b pb-4">
         <ModalTitle className="sr-only">
           {tI18nComplete.raw('textdc380888c4e2')} {kind}
         </ModalTitle>
-        <Skeleton className="h-5 w-48 rounded-sm" aria-hidden />
+        <Skeleton className="h-5 w-48 rounded-md" aria-hidden />
       </ModalHeader>
 
       <ModalBody className="max-h-[70vh] overflow-hidden p-0">
@@ -188,15 +190,15 @@ function EntityModalSkeleton({ kind }: { kind: EntityKind }) {
           {/* Same rail rule as the settled body — a placeholder file tree for a
               kind that never gets one is a column that vanishes on handover. */}
           {OWNS_ITS_DIRECTORY[kind] ? (
-            <div className="border-border/60 shrink-0 space-y-1.5 border-b p-2 lg:h-full lg:w-64 lg:border-r lg:border-b-0">
+            <div className="border-border shrink-0 space-y-1.5 border-b p-2 lg:h-full lg:w-64 lg:border-r lg:border-b-0">
               {[0, 1, 2].map((i) => (
-                <Skeleton key={i} className="h-7 w-full rounded-md" />
+                <Skeleton key={i} className="h-7 w-full rounded-lg" />
               ))}
             </div>
           ) : null}
           <div className="min-w-0 flex-1 space-y-3 p-4">
-            <Skeleton className="h-4 w-32 rounded-sm" />
-            <Skeleton className="h-40 w-full rounded-md" />
+            <Skeleton className="h-4 w-32 rounded-md" />
+            <Skeleton className="h-40 w-full rounded-lg" />
           </div>
         </div>
       </ModalBody>
@@ -212,6 +214,7 @@ function EntityModalBody({
   meta,
   paneOverride,
   removable,
+  source,
 }: {
   projectId: string;
   entity: EntityDetailEntity;
@@ -220,6 +223,7 @@ function EntityModalBody({
   meta?: ReactNode;
   paneOverride?: ReactNode;
   removable: boolean;
+  source?: EntityFileSource;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const configure = useConfigureThread(projectId);
@@ -244,9 +248,9 @@ function EntityModalBody({
   // Not fetched at all for a single-file kind: the listing would be every
   // sibling entity's source, and nothing renders it (see OWNS_ITS_DIRECTORY).
   const filesQuery = useQuery({
-    queryKey: ['entity-files', projectId, dir],
-    queryFn: () => listProjectFiles(projectId, { path: dir }),
-    enabled: hasFileRail && dir !== '',
+    queryKey: source ? ['entity-files', source.key] : ['entity-files', projectId, dir],
+    queryFn: () => (source ? source.list() : listProjectFiles(projectId, { path: dir })),
+    enabled: hasFileRail && (!!source || dir !== ''),
     staleTime: 30_000,
   });
 
@@ -256,8 +260,8 @@ function EntityModalBody({
   );
 
   const fileQuery = useQuery({
-    queryKey: ['entity-file-content', projectId, selectedPath],
-    queryFn: () => readProjectFile(projectId, selectedPath),
+    queryKey: source ? ['entity-file-content', source.key, selectedPath] : ['entity-file-content', projectId, selectedPath],
+    queryFn: () => (source ? source.read(selectedPath) : readProjectFile(projectId, selectedPath)),
     staleTime: 30_000,
   });
 
@@ -265,18 +269,18 @@ function EntityModalBody({
   // when there is one, otherwise at the top of the settings aside. Built once
   // so the two placements cannot drift into two different controls.
   //
-  // The click does not send the prompt directly — `configure.start` opens a
-  // whole new chat, which is a bigger commitment than a pencil icon implies,
-  // so an AlertDialog confirms first. The dialog nests inside this modal's
-  // React tree on purpose: rendered as a sibling, Radix would read every
-  // click in the alert as an outside-click and dismiss the modal underneath
-  // (see packages/ui/src/primitives/alert-dialog.tsx).
-  const editButton = canWrite ? (
-    <EntityEditButton
-      name={entity.name}
-      pending={configure.pending}
-      onEdit={() => configure.start(editConfigPrompt(kind, entity.name, entity.path))}
-    />
+  // The click opens the composer with the request; nothing is sent until Send.
+  // The composer renders in this modal's tree, so it stacks above it and its
+  // clicks never read as an outside-click that dismisses the modal.
+  // Kortix's own files (a `source`) are read-only here.
+  const editButton = canWrite && !source ? (
+    <>
+      <EntityEditButton
+        pending={configure.pending}
+        onEdit={() => configure.compose(editConfigPrompt(kind, entity.name, entity.path))}
+      />
+      {configure.composer}
+    </>
   ) : null;
   // Only a project skill can be removed; the API refuses a platform `kortix-*` one.
   const removableFolder =
@@ -289,7 +293,7 @@ function EntityModalBody({
   const showAside = Boolean(aside) || (!hasFileRail && editButton !== null);
 
   const fileRail = (
-    <div className="border-border/60 flex shrink-0 flex-col border-b p-2 lg:h-full lg:w-64 lg:overflow-hidden lg:border-r lg:border-b-0">
+    <div className="border-border flex shrink-0 flex-col border-b p-2 lg:h-full lg:w-64 lg:overflow-hidden lg:border-r lg:border-b-0">
       {/* The tree scrolls INSIDE the rail, not the rail itself.
           `FadedScrollArea` is the scroller — do NOT wrap its children in
           another `overflow-y-auto` div, or the nested scroller wins and the
@@ -347,7 +351,7 @@ function EntityModalBody({
           under it as data rather than as a chip: a file path is a value, and
           putting one in a Badge was the "kortix.yaml" pill this replaces.
           `pr-10` clears the close button (absolute, top-3 right-3, size-8). */}
-      <ModalHeader className="border-border/60 space-y-1 border-b pr-10 pb-4">
+      <ModalHeader className="border-border space-y-1 border-b pr-10 pb-4">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <ModalTitle className="min-w-0 truncate">{entity.name}</ModalTitle>
           {meta}
@@ -363,7 +367,7 @@ function EntityModalBody({
               onto the modal. Ahead of the source: it is the thing you act on,
               and actions belong on the edge you read toward first. */}
           {showAside ? (
-            <aside className="border-border/60 flex h-full min-h-0 shrink-0 flex-col justify-between space-y-3 border-b p-4 lg:h-full lg:min-h-0 lg:w-80 lg:overflow-y-auto lg:border-r lg:border-b-0">
+            <aside className="border-border flex h-full min-h-0 shrink-0 flex-col justify-between space-y-3 border-b p-4 lg:h-full lg:min-h-0 lg:w-80 lg:overflow-y-auto lg:border-r lg:border-b-0">
               {aside}
               <div className="mt-auto pt-4">{hasFileRail ? null : editButton}</div>
             </aside>
@@ -436,7 +440,7 @@ export function EntityFilePane({
               error instanceof Error ? error.message : tI18nComplete.raw('text553d1ec7c9e6')
             }
             action={
-              <Button variant="outline" size="sm" onClick={onRetry}>
+              <Button variant="outline" onClick={onRetry}>
                 {tI18nComplete.raw('text942087cc2d41')}
               </Button>
             }
@@ -462,48 +466,16 @@ export function EntityFilePane({
   );
 }
 
-function EntityEditButton({
-  name,
-  pending,
-  onEdit,
-}: {
-  name: string;
-  pending: boolean;
-  onEdit: () => void;
-}) {
+function EntityEditButton({ pending, onEdit }: { pending: boolean; onEdit: () => void }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   return (
-    <AlertDialog>
-      <AlertDialogTrigger asChild>
-        <Button
-          variant="secondary"
-          size="sm"
-          className="w-full justify-start border"
-          disabled={pending}
-        >
-          {pending ? (
-            <Loading className="text-foreground size-3.5 shrink-0" />
-          ) : (
-            <PencilSimpleIcon className="size-3.5 shrink-0" />
-          )}
-          {tI18nComplete.raw('text4314a9413ab7')}
-        </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{tI18nComplete.raw('textdc0a04e35f6e')}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {tI18nComplete.raw('text60c72685917f')} {name}
-            {tI18nComplete.raw('text412cc9a16edd')}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{tI18nComplete.raw('text19766ed6ccb2')}</AlertDialogCancel>
-          <AlertDialogAction onClick={() => onEdit()}>
-            {tI18nComplete.raw('textf6f4688ff23d')}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <Button variant="secondary" className="w-full justify-start border" disabled={pending} onClick={onEdit}>
+      {pending ? (
+        <Loading className="text-foreground size-3.5 shrink-0" />
+      ) : (
+        <PencilSimpleIcon className="size-3.5 shrink-0" />
+      )}
+      {tI18nComplete.raw('text4314a9413ab7')}
+    </Button>
   );
 }

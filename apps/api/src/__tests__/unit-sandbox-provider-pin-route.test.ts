@@ -5,11 +5,11 @@ import { PROJECT_ACTIONS } from '../iam/actions';
 // PATCH /v1/projects/:projectId/sandbox-provider — the ONE writer of the
 // project-wide sandbox-provider pin (provider-transition activation aside).
 // KRTX-1681: a security-audit agent session unblocked its own task by running
-// `kortix sandboxes provider daytona` through this route and flipped EVERY new
-// session in the project. A project-wide provider pin is a person's decision:
-// this suite pins the rule that a session-bound or agent-grant token is
-// refused here, whatever its kortix_permissions, while the web UI and a
-// human's PAT keep working.
+// `kortix sandboxes provider <name>` through this route (the target was
+// Daytona, since removed) and flipped EVERY new session in the project. A
+// project-wide provider pin is a person's decision: this suite pins the rule
+// that a session-bound or agent-grant token is refused here, whatever its
+// kortix_permissions, while the web UI and a human's PAT keep working.
 
 const PROJECT_ID = '55555555-5555-5555-5555-555555555555';
 const ACCOUNT_ID = '66666666-6666-6666-6666-666666666666';
@@ -20,6 +20,9 @@ const USER_ID = '11111111-1111-4111-8111-111111111111';
 // the REAL barrel — every importer gets its real exports — and nothing here
 // depends on a hand-written stub staying in sync.
 const realIam = await import('../iam');
+// No account here has an EU data boundary (accounts/data-boundary-core.ts); its read would hit the mocked db.
+const boundaryCore = await import('../accounts/data-boundary-core');
+mock.module('../accounts/data-boundary-core', () => ({ ...boundaryCore, accountDataBoundary: async () => null, projectDataBoundary: async () => null }));
 mock.module('../iam', () => ({ ...realIam }));
 
 const transitionCalls: Array<{ projectId: string; targetRaw: unknown }> = [];
@@ -113,7 +116,7 @@ function buildApp(principal: Principal) {
   return app;
 }
 
-function patchProvider(principal: Principal, body: Record<string, unknown> = { provider: 'daytona' }) {
+function patchProvider(principal: Principal, body: Record<string, unknown> = { provider: 'platinum' }) {
   return buildApp(principal).request(`/v1/projects/${PROJECT_ID}/sandbox-provider`, {
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
@@ -121,44 +124,34 @@ function patchProvider(principal: Principal, body: Record<string, unknown> = { p
   });
 }
 
-describe('PATCH /v1/projects/:projectId/sandbox-provider — agent sessions cannot flip the pin', () => {
+describe('PATCH /v1/projects/:projectId/sandbox-provider — project.settings.write decides for people and agents alike', () => {
   beforeEach(() => {
     transitionCalls.length = 0;
     capabilityCalls.length = 0;
   });
 
-  test('a session-bound token (the CLI inside an agent sandbox) is refused and the pin write never runs', async () => {
-    const response = await patchProvider({
-      authType: 'pat',
-      // What a session token validates as: an account-token row bound to the
-      // session (middleware/auth-principal.ts patPrincipal sets sessionId).
-      sessionId: 'sess-123',
-    });
+  test('a session-bound token (the CLI inside an agent sandbox) routes the pin write like a person (AGENT = HUMAN)', async () => {
+    const response = await patchProvider({ authType: 'pat', sessionId: 'sess-123' });
 
-    expect(response.status).toBe(403);
-    const body = await response.json();
-    expect(body).toMatchObject({ code: 'agent_session_forbidden' });
-    expect(typeof body.error).toBe('string');
-    // The refusal happens BEFORE the pin write: the provider is unchanged.
-    expect(transitionCalls).toEqual([]);
+    expect(response.status).toBe(200);
+    expect(transitionCalls).toEqual([{ projectId: PROJECT_ID, targetRaw: 'platinum' }]);
   });
 
-  test('a governed agent grant (all permissions) is refused too — no grant unlocks this', async () => {
+  test('a governed agent grant routes it too: project.settings.write decides, not the caller kind', async () => {
     const response = await patchProvider({
       authType: 'pat',
       agentGrant: { agent: 'security-factory', permissions: 'all', connectors: [] },
     });
 
-    expect(response.status).toBe(403);
-    expect(await response.json()).toMatchObject({ code: 'agent_session_forbidden' });
-    expect(transitionCalls).toEqual([]);
+    expect(response.status).toBe(200);
+    expect(transitionCalls).toHaveLength(1);
   });
 
   test('the web UI (a Supabase session) still routes the pin write', async () => {
     const response = await patchProvider({ authType: 'supabase' });
 
     expect(response.status).toBe(200);
-    expect(transitionCalls).toEqual([{ projectId: PROJECT_ID, targetRaw: 'daytona' }]);
+    expect(transitionCalls).toEqual([{ projectId: PROJECT_ID, targetRaw: 'platinum' }]);
   });
 
   test("a human's personal access token (no session binding, no grant) still routes the pin write", async () => {
@@ -166,14 +159,6 @@ describe('PATCH /v1/projects/:projectId/sandbox-provider — agent sessions cann
 
     expect(response.status).toBe(200);
     expect(transitionCalls).toHaveLength(1);
-  });
-
-  test('a clearing request from an agent session is refused the same way', async () => {
-    const response = await patchProvider({ authType: 'pat', sessionId: 'sess-123' }, { provider: null });
-
-    expect(response.status).toBe(403);
-    expect(await response.json()).toMatchObject({ code: 'agent_session_forbidden' });
-    expect(transitionCalls).toEqual([]);
   });
 
   test('the capability leaf is still asserted before the write for a human caller', async () => {

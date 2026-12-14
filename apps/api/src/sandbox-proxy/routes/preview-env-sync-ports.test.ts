@@ -5,17 +5,20 @@
 //     predicate that never stripped the in-box `/proxy/<n>/` prefix;
 //   - the config-convergence gate keyed on `isTurnStartRequest`, which covers
 //     4096/4097 AND strips the prefix.
-// Platinum rewrites 4096 → 8000 in `routeSandboxIngress`, Daytona does not. So
-// the same prompt got the secret refresh and the connector-grant re-mint on
-// Platinum and neither on Daytona, purely because of where it was addressed.
+// Platinum rewrites 4096 → 8000 in `routeSandboxIngress`; the provider the hole
+// was open on (Daytona, since removed) did not. So the same prompt got the
+// secret refresh and the connector-grant re-mint on one provider and neither
+// on the other, purely because of where it was addressed.
 //
-// `routeSandboxIngress` below is Daytona's shape — a pass-through, effective
-// port == addressed port — because that is the provider the hole was open on.
+// `routeSandboxIngress` below is a pass-through — effective port == addressed
+// port — so the gate is proven to key on the addressed port, never on a
+// provider's port rewrite.
 //
 // `mock.module` is process-global; the `--isolate` runner gives this file its
 // own module graph. Same stub set as ./forward.test.ts, plus counters on the two
 // collaborators `runPrePromptEnvSync` drives.
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import * as realSandboxProxyBackend from '../backend';
 import * as realRequestContext from '../../lib/request-context';
 import * as realKortixUserContext from '../../shared/kortix-user-context';
 import * as realPreviewOwnership from '../../shared/preview-ownership';
@@ -28,7 +31,7 @@ const ACTIVE_RECORD = {
   accountId: 'acct-1',
   externalId: 'ext-1',
   agentName: 'default',
-  provider: 'daytona',
+  provider: 'platinum',
 };
 
 let envSyncCalls: Array<{ sessionId: string; requestedAgent: string | null }> = [];
@@ -52,7 +55,11 @@ mock.module('../../iam', () => ({
   PROJECT_ACTIONS: { PROJECT_AGENT_READ: 'project.agent.read' },
   authorize: async () => ({ allowed: true, reason: 'role' }),
 }));
+const realSandboxEnvSync = await import('../../projects/lib/sandbox-env-sync');
 mock.module('../../projects/lib/sandbox-env-sync', () => ({
+  // Spread the real module: a hand-listed stub deletes every other export —
+  // the session-open graph imports `pushSessionAgentConfigToSandbox` from it.
+  ...realSandboxEnvSync,
   syncSandboxEnvForPrompt: async (input: { sessionId: string; requestedAgent: string | null }) => {
     envSyncCalls.push({ sessionId: input.sessionId, requestedAgent: input.requestedAgent ?? null });
   },
@@ -79,6 +86,7 @@ mock.module('../../projects/lib/turn-start-convergence', () => ({
   convergeModelCatalogForTurnStart: async () => ({ decision: 'skipped' }),
 }));
 const realTurnLifecycle = await import('../../projects/sandbox-turn-lifecycle');
+const realSessionOpen = await import('../../projects/session-open');
 mock.module('../../projects/sandbox-turn-lifecycle', () => ({
   ...realTurnLifecycle,
   beginSandboxTurn: async () => 'granted',
@@ -86,11 +94,17 @@ mock.module('../../projects/sandbox-turn-lifecycle', () => ({
   abandonSandboxTurn: async () => true,
 }));
 mock.module('../../projects/session-open', () => ({
+  // Spread the real module: a hand-listed stub deletes every other export —
+  // the lifecycle graph imports `openSession` from it.
+  ...realSessionOpen,
   resumeStoppedSandboxByExternalId: async () => true,
   stoppedSandboxWakePending: async () => false,
 }));
-// Daytona ingress is a pass-through: the effective port IS the addressed port.
+// A pass-through ingress: the effective port IS the addressed port.
 mock.module('../backend', () => ({
+  // Spread the real module: a hand-listed stub deletes every other export —
+  // the projects graph imports `resolveServiceKey`/`invalidateSandbox` from it.
+  ...realSandboxProxyBackend,
   loadSandbox: async () => ({ ...ACTIVE_RECORD }),
   routeSandboxIngress: (_record: unknown, request: { port: number }) => ({
     effectivePort: request.port,

@@ -43,6 +43,11 @@ export const INTERNAL = new Set([
   'files/renderers/pptx-viewer.css',
   // UiProvider's LazyMotion chunk.
   'providers/motion-features.ts',
+  // Shared internals of dropdown-menu/context-menu and command.
+  'primitives/menu-base.tsx',
+  'primitives/command-core.tsx',
+  // The WebGL renderer of gradient-wallpaper.tsx.
+  'primitives/gradient-wallpaper-gl.ts',
 ]);
 
 // One curated barrel per module: the public API. Explicit names, no `export *`.
@@ -55,10 +60,13 @@ export const ENTRIES = {
   './diff': 'diff/index.ts',
   './changes': 'changes/index.ts',
   './files': 'files/index.ts',
+  './blank-workbook': 'files/blank-workbook.ts',
   './file-viewer': 'files/viewer/index.ts',
   './terminal': 'terminal/index.ts',
+  './artifacts': 'artifacts/index.ts',
   './browser': 'browser/index.ts',
   './apps': 'apps/index.ts',
+  './artifacts': 'artifacts/index.ts',
   './composer': 'session/composer/index.ts',
   './session': 'session/index.ts',
   './session-panel': 'session/panel/index.ts',

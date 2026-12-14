@@ -2,11 +2,9 @@
  * Platinum implementation of `SandboxProviderAdapter`.
  *
  * Platinum templates ARE the "snapshots" (GET/DELETE /v1/templates). Building
- * does exactly what Daytona does — ship the staged build context (user
- * Dockerfile + Kortix runtime layer) to the provider and let it build
- * server-side. Daytona uses Image.fromDockerfile(); Platinum uses
- * `POST /v1/templates/from-build` (tar.gz of the same context staged by
- * snapshots/build-context.ts, so the produced image is identical). Platinum's
+ * ships the staged build context (user Dockerfile + Kortix runtime layer) to
+ * the provider and lets it build server-side: `POST /v1/templates/from-build`
+ * (tar.gz of the context staged by snapshots/build-context.ts). Platinum's
  * host then runs `podman build` + bakes its microVM init/agent, same as its
  * from-spec path.
  */
@@ -24,7 +22,7 @@ import {
 import { SANDBOX_SPEC_LIMITS } from '../dockerfile-layer';
 import { tarBuildContext } from '../staging-tar';
 import { normalizeExistingProviderState } from './state';
-import { productionPlatinumClient, observeTemplates, findTemplateByName, findTemplateById, paginateTemplates, fetchAllTemplates, lookupTemplatesNamed, waitForActive, requireExternalTemplateId, isPlatinumAuthFailure, PlatinumTemplateBuildFailedError, PLATINUM_BUILD_FAILED_RE } from './platinum-templates';
+import { productionPlatinumClient, findTemplateByName, findTemplateById, paginateTemplates, fetchAllTemplates, lookupTemplatesNamed, waitForActive, requireExternalTemplateId, isPlatinumAuthFailure, PlatinumTemplateBuildFailedError, PLATINUM_BUILD_FAILED_RE } from './platinum-templates';
 import type { PlatinumClient, PlatinumTemplate } from './platinum-templates';
 import { uploadWithRetry, templateInUseCount } from './platinum-upload';
 export { PlatinumTemplateListingError, PlatinumTemplateBuildFailedError, summarizePlatinumBuildFailure, findTemplateByName, waitForActive, requireExternalTemplateId } from './platinum-templates';
@@ -169,12 +167,11 @@ export function isRetryablePlatinumBuildError(err: unknown): boolean {
   //   - `rate_limited` (server.ts) — the per-org mutation-rate bucket
   //     (PT_ORG_MUT_RATE, 20 req/s). Transient; retrying is right.
   //   - `org_template_quota_exceeded` (api/templates.ts pickBuildHost) — the
-  //     per-org COUNT cap on live templates (tiers 10/50/500). This does NOT
-  //     self-clear: nothing frees a template row on its own, and Kortix has no
-  //     org-wide GC for Platinum (snapshots/quota-gc.ts is Daytona-only — it
-  //     imports listDaytonaSnapshots/deleteDaytonaSnapshotById exclusively). So
-  //     burning BUILD_ATTEMPTS on it is pure delay in front of a wall, and it
-  //     buries the one error an operator actually needs to see. Fail fast; the
+  //     per-org COUNT cap on live templates (tiers 10/50/500). It clears only
+  //     when the quota GC (snapshots/quota-gc.ts, one pass per maintenance
+  //     sweep) deletes superseded templates, minutes later. So burning
+  //     BUILD_ATTEMPTS on it is pure delay in front of a wall, and it buries
+  //     the one error an operator actually needs to see. Fail fast; the
   //     caller falls through to the cold path and the session still boots.
   if (m.includes('org_template_quota_exceeded')) return false;
   return (
@@ -243,16 +240,13 @@ export class PlatinumAdapter implements SandboxProviderAdapter {
     const userDockerfile = input.userDockerfile ?? `FROM ${input.image}\n`;
     let lastErr: unknown;
     for (let attempt = 1; attempt <= BUILD_ATTEMPTS; attempt++) {
-      observeTemplates.invalidate();
       try {
         // Return the EXACT external template id the build proved
         // (requireExternalTemplateId inside buildOnce) — threaded to the caller
         // so the transition runner pins THAT id, never a name-list re-derivation.
         const result = await this.buildOnce(input, userDockerfile, tap);
-        observeTemplates.invalidate();
         return result;
       } catch (err) {
-        observeTemplates.invalidate();
         lastErr = err;
         if (!isRetryablePlatinumBuildError(err) || attempt === BUILD_ATTEMPTS) throw err;
         const msg = err instanceof Error ? err.message : String(err);
@@ -267,15 +261,14 @@ export class PlatinumAdapter implements SandboxProviderAdapter {
 
   /** One build attempt: stage a FRESH context, ship it, register, wait active.
    *  Re-staged per attempt by buildSnapshot so a context disturbed between
-   *  staging and the S3 upload self-heals (mirrors the daytona adapter). */
+   *  staging and the S3 upload self-heals. */
   private async buildOnce(input: BuildableTemplate, userDockerfile: string, tap?: BuildLogTap): Promise<BuildSnapshotResult> {
-    // Stage the SAME context Daytona builds (Dockerfile + agent/cli/entrypoint/…).
+    // Stage the build context (Dockerfile + agent/cli/entrypoint/…).
     const ctx = await stageRuntimeBuildContext({
       snapshotName: input.snapshotName,
       userDockerfile,
       runtimeProfile: input.runtimeProfile,
       appContext: input.appContext,
-      isShared: input.isShared,
       containerRuntime: input.containerRuntime,
     });
     const tarPath = join(ctx.contextDir, '..', `${input.snapshotName.replace(/[^a-zA-Z0-9_.-]/g, '_')}.tar.gz`);
@@ -291,8 +284,8 @@ export class PlatinumAdapter implements SandboxProviderAdapter {
       // 100s-of-MB context uploads in constant memory. The previous
       // new Uint8Array(await readFile()) buffered the ENTIRE tarball (twice) in
       // RAM and OOMKilled the 512Mi api pod (exit 137), 502-ing every session
-      // whose request hit the crashing replica. Daytona never buffers — its SDK
-      // streams the context — so this brings the Platinum path to parity.
+      // whose request hit the crashing replica. Streaming the context keeps
+      // memory flat.
       // uploadWithRetry re-presigns + retries on a transient S3 408/timeout/5xx
       // (see its doc comment) — context_s3_key below is whichever attempt won.
       //
@@ -382,7 +375,6 @@ export class PlatinumAdapter implements SandboxProviderAdapter {
     sourceSnapshotName: string,
     opts: { region?: string } = {},
   ): Promise<BuildSnapshotResult> {
-    observeTemplates.invalidate();
     const { gzPath, cleanup } = await stageAgentBinaryGz();
     try {
       // uploadWithRetry — streamed + retried on transient S3 failure; see buildOnce.
@@ -415,7 +407,6 @@ export class PlatinumAdapter implements SandboxProviderAdapter {
       // FIX-B: return the exact patched-template id (same contract as buildSnapshot).
       return { externalTemplateId: externalId };
     } finally {
-      observeTemplates.invalidate();
       await cleanup();
     }
   }
@@ -525,40 +516,35 @@ export class PlatinumAdapter implements SandboxProviderAdapter {
 
   async deleteSnapshot(snapshotName: string): Promise<void> {
     if (!this.client.isConfigured()) return;
-    observeTemplates.invalidate();
-    try {
-      // One exact-name request, not a walk of every template in the org: this
-      // runs on the first session after a deploy (reaping the predecessor).
-      const lookup = await lookupTemplatesNamed(snapshotName, this.client);
-      const matches =
-        'named' in lookup
-          ? lookup.named
-          : (await paginateTemplates(() => undefined, this.client, lookup.firstPage)).all.filter(
-              (template) => template.name === snapshotName,
-            );
-      let inUse = 0;
-      for (const template of matches) {
-        try {
-          await this.client.json(`/v1/templates/${template.id}`, { method: 'DELETE' });
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          // A lookup/delete race is equivalent to already gone.
-          if (/ -> 404(?:\s|$)/.test(message)) continue;
-          // Platinum refuses while sandboxes still pin the rootfs. Keep deleting
-          // free duplicates, then report the refusal as a typed error.
-          const pinned = templateInUseCount(message);
-          if (pinned !== null) {
-            inUse += pinned;
-            continue;
-          }
-          // Provider outages must propagate so fan-out reports this provider as failed.
-          throw err;
+    // One exact-name request, not a walk of every template in the org: this
+    // runs on the first session after a deploy (reaping the predecessor).
+    const lookup = await lookupTemplatesNamed(snapshotName, this.client);
+    const matches =
+      'named' in lookup
+        ? lookup.named
+        : (await paginateTemplates(() => undefined, this.client, lookup.firstPage)).all.filter(
+            (template) => template.name === snapshotName,
+          );
+    let inUse = 0;
+    for (const template of matches) {
+      try {
+        await this.client.json(`/v1/templates/${template.id}`, { method: 'DELETE' });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        // A lookup/delete race is equivalent to already gone.
+        if (/ -> 404(?:\s|$)/.test(message)) continue;
+        // Platinum refuses while sandboxes still pin the rootfs. Keep deleting
+        // free duplicates, then report the refusal as a typed error.
+        const pinned = templateInUseCount(message);
+        if (pinned !== null) {
+          inUse += pinned;
+          continue;
         }
+        // Provider outages must propagate so fan-out reports this provider as failed.
+        throw err;
       }
-      if (inUse > 0) throw new SnapshotInUseError(snapshotName, inUse);
-    } finally {
-      observeTemplates.invalidate();
     }
+    if (inUse > 0) throw new SnapshotInUseError(snapshotName, inUse);
   }
 
   async listSnapshots(): Promise<Array<{ name: string }>> {

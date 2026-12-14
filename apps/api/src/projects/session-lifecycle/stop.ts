@@ -10,6 +10,8 @@ import { applyStoppedState } from '../reaping/sandbox-state-sync';
 import { claimManualSandboxStop, releaseSandboxStopClaim } from '../reaping/box-queries';
 import { abortLiveTurnBeforeStop, flushDriveSyncBeforeStop } from '../reaping/stop-box';
 import { markTurnStopRequested } from '../session-turn-ledger';
+import { postStoppedTurnReplies } from '../lib/agent-bots/messages';
+import { trackDetached } from '../../shared/drain';
 import { holdInboxPrompts } from './inbox-rows';
 import { RUNTIME_WAKE_LATE_START_GUARD_MS, runtimeWakeInProgress } from './runtime-wake-fence';
 
@@ -25,7 +27,6 @@ function stopSyncBudgetMs(): number {
   return Number(process.env.STOP_SYNC_BUDGET_MS) || 17_000;
 }
 /** The transcript tail is best-effort; it never holds a stop for more than this. */
-const TRANSCRIPT_TAIL_MAX_MS = 3_000;
 
 /** Resolve `timedOut` when `work` outlasts `ms`. `work` keeps running either way. */
 async function within<T>(
@@ -88,7 +89,7 @@ export async function stopSession(input: {
   }
   if (
     !sandbox.externalId ||
-    !(config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(sandbox.provider)
+    !config.runsProvider(sandbox.provider)
   ) {
     return {
       status: 400,
@@ -143,7 +144,7 @@ export async function stopSession(input: {
   );
   // Close the live turn before powering the box off, but only when the box is
   // actually running one: `cancellingWake` means the row is already stopped
-  // (a wake was mid-flight), so there is no live opencode process to abort.
+  // (a wake was mid-flight), so there is no live runtime process to abort.
   if (!cancellingWake) {
     // Stopping the computer stops its turn too, and that is a stop this person
     // asked for. Stamp it on the open turns BEFORE the abort, as the turn's own
@@ -163,23 +164,6 @@ export async function stopSession(input: {
     await within(
       flushDriveSyncBeforeStop({ ...sandbox, externalId: sandbox.externalId }),
       Math.max(0, budgetEndsAt - Date.now()),
-    );
-    // The turn-end relay can still be in flight. Persist the transcript before
-    // powering off the only live reader; capture failures never prevent stop.
-    //
-    // A TAIL, never the whole history. This read is AWAITED — the user is
-    // holding a Stop button — and a full-history read is a 60s pagination
-    // with three retries in front of them. The whole copy is already
-    // maintained at every turn end, which runs fire-and-forget with the box
-    // definitionally up; the only gap a stop can close is the turn that just
-    // ended, and one bounded page covers it.
-    const { captureJournallessSessionLog } = await import('../lib/session-transcript-capture');
-    await within(
-      captureJournallessSessionLog(sessionId, undefined, {
-        scope: 'tail',
-        actorUserId: userId,
-      }),
-      Math.min(TRANSCRIPT_TAIL_MAX_MS, budgetEndsAt - Date.now()),
     );
   }
 
@@ -254,6 +238,12 @@ export async function stopSession(input: {
   // the stop when the provider confirms, and the reaper's next pass stops the
   // box if this process dies first. Stop is idempotent on every path.
   const pending = settle();
+  // An Agent chat keeps what the stopped turn wrote: the box is gone before
+  // its end frame, so post it from the stored log once the stop settles.
+  if (!cancellingWake) {
+    const metadata = (sandbox.metadata ?? {}) as Record<string, unknown>;
+    trackDetached(pending.then(() => postStoppedTurnReplies(sessionId, metadata)));
+  }
   const outcome = await within(pending, budgetEndsAt - Date.now());
   if (!outcome.timedOut) return outcome.value;
   pending

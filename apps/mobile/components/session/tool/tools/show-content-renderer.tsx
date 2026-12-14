@@ -13,10 +13,11 @@
  * - HTML content → a sandboxed `WebView` (`540px` or the aspect ratio);
  * - error → `Warning` · the message; anything else → content, path, or link.
  *
- * Differences from web (no in-app viewer for these on mobile):
+ * Differences from web:
  * - video → a poster (`Play` well · file name); tap opens it: a sandbox file in
- *   the file sheet, a URL in the browser. `expo-video` is not installed;
- * - audio → the web layout with an "Open" button in place of `<audio>`;
+ *   the file sheet, which plays it (`MediaPreview`), a URL in the browser;
+ * - audio → the web layout with an "Open" button in place of `<audio>`: the
+ *   file sheet plays it;
  * - PDF / DOCX / PPTX / XLSX / CSV file → web's `FileCard`; tap opens
  *   the file sheet. Inline CSV content prints as mono text;
  * - a generic sandbox file reads its text (`useSandboxFileContent`) and
@@ -31,11 +32,12 @@
  */
 
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
-import { Image, View } from 'react-native';
+import { Image } from 'expo-image';
+import { View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 import { useColorScheme } from 'nativewind';
-import { buildStaticFileLocalUrl, wsFavicon } from '@kortix/sdk';
+import { buildStaticFileLocalUrl, wsFavicon, type ShowLoadStatus } from '@kortix/sdk';
 import { safeHttpUrl } from '@kortix/shared';
 import { MermaidBlock } from '@/components/markdown/mermaid/MermaidBlock';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
@@ -46,6 +48,8 @@ import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { useSandboxContext } from '@/contexts/SandboxContext';
 import { useSandboxFileContent } from '@/lib/files/hooks';
+import { IMAGE_FADE, imageCachePolicy } from '@/lib/files/image-cache';
+import { useSharedImage } from '@/lib/files/shared-image';
 import {
   ArrowSquareOutIcon,
   FileIcon,
@@ -81,7 +85,7 @@ const TEXT_END_SPACE = 20;
 /** Pressed feedback on a tappable image or link (same value as the image-search grid). */
 const PRESSED_OPACITY = 0.8;
 
-export type ShowLoadStatus = 'loading' | 'ready' | 'error';
+export type { ShowLoadStatus } from '@kortix/sdk';
 
 export interface ShowContentProps {
   type: string;
@@ -92,6 +96,11 @@ export interface ShowContentProps {
   content?: string;
   language?: string;
   aspectRatio?: string;
+  /**
+   * The sha256 of the file's bytes, from the `show` output (R38): an image the
+   * card already loaded under another path (a Drive copy) draws its source at once.
+   */
+  sha256?: string;
   /** Renders a localhost / static-file preview. The caller provides it. */
   LocalhostPreview?: ComponentType<{ url: string; label?: string }>;
   /** Fill the available height (panel surface) instead of the inline card. */
@@ -296,6 +305,7 @@ function LinkCard({ url, title, description, fill }: { url: string; title: strin
           {favicon && !faviconFailed ? (
             <Image
               source={{ uri: favicon }}
+              cachePolicy="memory-disk"
               style={{ width: webSpace(6), height: webSpace(6), borderRadius: 4 }}
               onError={() => setFaviconFailed(true)}
             />
@@ -357,6 +367,7 @@ export function ShowContentRenderer({
   content = '',
   language = '',
   aspectRatio = '',
+  sha256,
   LocalhostPreview,
   fill = false,
   onStatusChange,
@@ -380,13 +391,20 @@ export function ShowContentRenderer({
 
   // ── Loads — unconditional hooks, gated by branch ──
   const imagePath = branch === 'image' && isLocalSandboxFilePath(path) ? path : '';
-  const image = useSandboxImage(imagePath, Boolean(imagePath));
+  // The app's shared image store first (R38): the source the card loaded, by
+  // sha256 or path, with no probe. A failed draw (an expired token) falls back
+  // to the file's own load.
+  const shared = useSharedImage(sandboxUrl, imagePath || null, sha256);
+  const [sharedFailed, setSharedFailed] = useState(false);
+  const sharedSource = shared && !sharedFailed ? shared.source : null;
+  const image = useSandboxImage(imagePath, Boolean(imagePath) && !sharedSource);
 
   const textPath = branch === 'sandbox-file' && !isShowBinaryPath(path) ? path : undefined;
   const textFile = useSandboxFileContent(sandboxUrl, textPath, { enabled: Boolean(sandboxUrl && textPath) });
 
   const ownStatus: ShowLoadStatus = (() => {
     if (imagePath) {
+      if (sharedSource) return 'ready';
       if (image.phase === 'error') return 'error';
       return image.phase === 'probing' ? 'loading' : 'ready';
     }
@@ -431,13 +449,19 @@ export function ShowContentRenderer({
             onPress={() => openExternal(directUri)}
             style={({ pressed }) => ({ opacity: pressed ? PRESSED_OPACITY : 1 })}
           >
-            <Image source={{ uri: directUri }} resizeMode="contain" style={{ width: '100%', height: mediaHeight ?? '100%' }} />
+            <Image
+              source={{ uri: directUri }}
+              contentFit="contain"
+              cachePolicy="memory-disk"
+              transition={IMAGE_FADE}
+              style={{ width: '100%', height: mediaHeight ?? '100%' }}
+            />
           </PressableSurface>,
         );
       }
-      if (image.phase === 'probing') return <RendererFallback height={mediaHeight} />;
-      if (image.phase === 'error') return <LoadError message="Failed to load image" />;
-      if (image.phase === 'tap-to-load') {
+      if (!sharedSource && image.phase === 'probing') return <RendererFallback height={mediaHeight} />;
+      if (!sharedSource && image.phase === 'error') return <LoadError message="Failed to load image" />;
+      if (!sharedSource && image.phase === 'tap-to-load') {
         return framed(
           <View style={{ height: mediaHeight, alignItems: 'center', justifyContent: 'center' }}>
             <Button variant="secondary" size="sm" onPress={image.loadAnyway}>
@@ -446,8 +470,8 @@ export function ShowContentRenderer({
           </View>,
         );
       }
-      if (image.source) {
-        const source = image.source;
+      if (sharedSource || image.source) {
+        const source = sharedSource || image.source;
         return framed(
           <PressableSurface
             accessibilityRole="imagebutton"
@@ -457,11 +481,13 @@ export function ShowContentRenderer({
             style={({ pressed }) => ({ opacity: pressed ? PRESSED_OPACITY : 1 })}
           >
             <Image
-              key={image.attempt}
+              key={sharedSource ? undefined : image.attempt}
+              testID={sharedSource ? 'show-shared-image' : undefined}
               source={source}
-              onError={image.handleError}
-              resizeMode="contain"
-              resizeMethod="resize"
+              onError={sharedSource ? () => setSharedFailed(true) : image.handleError}
+              contentFit="contain"
+              cachePolicy={imageCachePolicy(source)}
+              transition={IMAGE_FADE}
               style={{ width: '100%', height: mediaHeight ?? '100%' }}
             />
           </PressableSurface>,

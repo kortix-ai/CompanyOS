@@ -25,6 +25,7 @@ function projectRow(
     accountId: ACCOUNT_ID,
     name: 'Demo Project',
     sandboxProviderGeneration: 0,
+    splitPending: false,
     secretDefaultStrategy: 'runtime' as const,
     repoUrl: 'https://github.com/acme/demo',
     defaultBranch: 'main',
@@ -48,7 +49,7 @@ function sessionRow(
     projectId: PROJECT_ID,
     branchName: 'kortix/session-1',
     baseRef: 'main',
-    sandboxProvider: 'daytona',
+    sandboxProvider: 'platinum',
     sandboxId: null,
     sandboxUrl: null,
     runtimeSessionId: 'ses_abc',
@@ -63,6 +64,8 @@ function sessionRow(
     initiatorType: null,
     initiatorId: null,
     spaceId: null,
+    groupId: null,
+    reachedByOthersAt: null,
     secretsAllowlist: null,
     requiredConnectors: null,
     connectorBindingsInheritUnbound: false,
@@ -148,7 +151,7 @@ describe('serializeProject ⇄ ProjectSchema', () => {
     );
   });
 
-  test.each(['managed', 'justavps', 'e2b', 'unknown'])(
+  test.each(['managed', 'justavps', 'daytona', 'e2b', 'unknown'])(
     'does not surface retired or unknown project pin %s',
     (provider) => {
       const out = serializeProject(
@@ -166,6 +169,15 @@ describe('serializeSession ⇄ ProjectSessionSchema', () => {
       viewerId: USER_ID,
       canManageProject: false,
     });
+    expect(ProjectSessionSchema.strict().parse(out)).toEqual(out);
+  });
+
+  test('a stored session row on a removed provider (daytona) still serializes and parses', () => {
+    const out = serializeSession(sessionRow({ sandboxProvider: 'daytona' }), {
+      viewerId: USER_ID,
+      canManageProject: false,
+    });
+    expect(out.sandbox_provider).toBe('daytona');
     expect(ProjectSessionSchema.strict().parse(out)).toEqual(out);
   });
 
@@ -208,7 +220,7 @@ describe('serializeSession ⇄ ProjectSessionSchema', () => {
       sessionRow({
         metadata: {
           name: 'Fix the login bug on the dashboard',
-          opencode_sessions: [
+          runtime_sessions: [
             { id: 'ses_child', title: 'Sub-agent work', parent_id: 'ses_abc' },
             { id: 'ses_abc', title: 'Dashboard Login Repair', parent_id: null },
           ],
@@ -226,7 +238,7 @@ describe('serializeSession ⇄ ProjectSessionSchema', () => {
         runtimeSessionId: 'ses_root',
         metadata: {
           name: 'Auto title',
-          opencode_sessions: [
+          runtime_sessions: [
             { id: 'ses_other', title: 'Wrong Tree Root', parent_id: null },
             { id: 'ses_root', title: 'Pinned Root Title', parent_id: null },
           ],
@@ -242,7 +254,7 @@ describe('serializeSession ⇄ ProjectSessionSchema', () => {
         runtimeSessionId: null,
         metadata: {
           name: 'Auto title',
-          opencode_sessions: [
+          runtime_sessions: [
             { id: 'ses_child', title: 'Child', parent_id: 'ses_root' },
             { id: 'ses_root', title: 'Tree Root Title', parent_id: null },
           ],
@@ -257,7 +269,7 @@ describe('serializeSession ⇄ ProjectSessionSchema', () => {
       sessionRow({
         metadata: {
           name: 'Real Kortix Title',
-          opencode_sessions: [
+          runtime_sessions: [
             { id: 'ses_abc', title: 'New session - 2026-08-09T10:00:00.000Z', parent_id: null },
           ],
         },
@@ -269,7 +281,7 @@ describe('serializeSession ⇄ ProjectSessionSchema', () => {
       sessionRow({
         metadata: {
           name: 'Real Kortix Title',
-          opencode_sessions: [{ id: 'ses_abc', title: '   ', parent_id: null }],
+          runtime_sessions: [{ id: 'ses_abc', title: '   ', parent_id: null }],
         },
       }),
     );
@@ -282,7 +294,7 @@ describe('serializeSession ⇄ ProjectSessionSchema', () => {
         metadata: {
           name: 'auto',
           custom_name: 'Mine',
-          opencode_sessions: [{ id: 'ses_abc', title: 'Runtime Title', parent_id: null }],
+          runtime_sessions: [{ id: 'ses_abc', title: 'Runtime Title', parent_id: null }],
         },
       }),
     );
@@ -294,14 +306,14 @@ describe('serializeSession ⇄ ProjectSessionSchema', () => {
       sessionRow({
         metadata: {
           name: 'auto',
-          opencode_sessions: [{ id: 'ses_abc', title: 'Runtime Title', parent_id: null }],
+          runtime_sessions: [{ id: 'ses_abc', title: 'Runtime Title', parent_id: null }],
         },
       }),
       { viewerId: 'someone-else', canAccess: false },
     );
     const parsed = ProjectSessionSchema.strict().parse(out);
     expect(parsed.name).toBeNull();
-    expect(parsed.opencode_sessions).toEqual([]);
+    expect(parsed.runtime_sessions).toEqual([]);
   });
 
   test("opencode's frozen placeholder reads as untitled, a real title does not", () => {
@@ -336,7 +348,7 @@ describe('serializeSandboxRow ⇄ ProjectSessionSandboxSchema', () => {
       agent_name: 'default',
       retriable: false,
       sandbox: serializeSandboxRow(sandboxRow()),
-      opencode_session_id: 'ses_abc',
+      runtime_session_id: 'ses_abc',
       runtime_transport: 'rest' as const,
       runtime_url: '/p/sbx-123/8000',
       reason: 'pinned',
@@ -438,6 +450,16 @@ describe('buildSecretView ⇄ SecretSchema', () => {
     });
   });
 
+  test('strategy lock: an App-only credential reports locked; a stale lock on a broker connector row does not', () => {
+    const view = (shared: ReturnType<typeof secretRow>) =>
+      buildSecretView({ identifier: 'APP_TOKEN', name: 'APP_TOKEN', shared, canManageShared: true }).strategy_locked;
+
+    expect(view(secretRow({ strategy: 'runtime', consumer: 'connector', strategyLocked: true }))).toBe(true);
+    expect(view(secretRow({ strategy: 'runtime', consumer: 'connector', strategyLocked: false }))).toBe(false);
+    expect(view(secretRow({ strategy: 'broker', consumer: 'connector', strategyLocked: true }))).toBe(false);
+    expect(view(secretRow({ strategy: 'broker', consumer: 'llm_gateway', strategyLocked: true }))).toBe(true);
+  });
+
   test('two identifiers sharing the same key parse as independent secrets', () => {
     const primary = buildSecretView({
       identifier: 'GMAPS-primary',
@@ -468,7 +490,7 @@ describe('buildSecretView ⇄ SecretSchema', () => {
     expect(parsed.configured).toBe(false);
     expect(parsed.effective_source).toBe('mine');
     // The fixture's `valueEnc` is no real envelope, so the override reads undecryptable.
-    expect(parsed.mine).toEqual({ active: true, updated_at: NOW.toISOString(), status: 'undecryptable' });
+    expect(parsed.mine).toEqual({ active: true, updated_at: NOW.toISOString(), status: 'undecryptable', value_issue: null });
     expect(parsed.status).toBeUndefined();
   });
 

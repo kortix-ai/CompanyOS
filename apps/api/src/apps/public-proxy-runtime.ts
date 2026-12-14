@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { appDeployments, appRuntimes, apps, projects } from '@kortix/db';
+import { appDeployments, appRuntimes, apps } from '@kortix/db';
 import { and, desc, eq, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import { pauseComputeSession, startComputeSession } from '../billing/services/compute-metering';
 import { config, type SandboxProviderName } from '../config';
@@ -9,7 +9,24 @@ import { AppHostingProvider, instanceMachine } from './hosting';
 import { appWakeSupersededResponse } from './public-proxy-status';
 import { logger } from '../lib/logger';
 import { releaseConfigOf, servingGroups } from './release-config';
+import { projectsView } from '../workspaces/rows';
+import { transitionAppRuntime } from './runtime-status';
+import { appHostLabel } from './hostnames';
+import { qualifiedColumn } from '../shared/sql-qualified-column';
+
 const WAKE_LEASE_MS = 2 * 60_000;
+
+/**
+ * Someone else's wake was still running when the wait ended: the machine is
+ * starting, not broken. Expected concurrent-start state, so callers answer it
+ * with the starting contract instead of a 500 (KRTX-4730).
+ */
+export class AppWakeInProgressError extends Error {
+  constructor() {
+    super('App cold start did not finish in time');
+    this.name = 'AppWakeInProgressError';
+  }
+}
 
 /**
  * One query for the App and its active deployment. A static deployment needs
@@ -23,14 +40,51 @@ const WAKE_LEASE_MS = 2 * 60_000;
  * service; its process groups choose the machine. `service` is null when the
  * active release has no such service.
  */
+/**
+ * The host label of every App host this deployment serves, the names the
+ * on-demand TLS gate issues certificates for (edge.ts): for every App that
+ * loadPublicAppState finds (not deleted, in an active workspace), its own host
+ * under its current slug, and one per named service its active release
+ * declares. One known route key never stands for any other name. Each label
+ * comes with the account that owns its App: its new names spend that
+ * account's certificate budget (edge/certificate-names.ts).
+ */
+export async function listServedAppHosts(): Promise<Array<[label: string, accountId: string]>> {
+  const rows = await db
+    .select({
+      accountId: apps.accountId,
+      slug: apps.slug,
+      routeKey: apps.routeKey,
+      // The named services of the active release (a static App serves none).
+      services: sql<string[] | null>`(
+        select array_agg(service->>'name')
+        from jsonb_array_elements(case
+          when ${qualifiedColumn(appDeployments.hostingType)} <> 'static' and jsonb_typeof(${qualifiedColumn(appDeployments.config)}->'services') = 'array'
+          then ${qualifiedColumn(appDeployments.config)}->'services' else '[]'::jsonb end) as service
+      )`,
+    })
+    .from(apps)
+    .innerJoin(projectsView, eq(projectsView.projectId, apps.projectId))
+    .leftJoin(appDeployments, eq(appDeployments.deploymentId, apps.activeDeploymentId))
+    .where(and(isNull(apps.deletedAt), eq(projectsView.status, 'active')));
+  const hosts: Array<[string, string]> = [];
+  for (const row of rows) {
+    for (const service of new Set(['http', ...(row.services ?? [])])) {
+      const label = typeof service === 'string' ? appHostLabel(row, service) : null;
+      if (label) hosts.push([label, row.accountId]);
+    }
+  }
+  return hosts;
+}
+
 export async function loadPublicAppState(routeKey: string, serviceName = 'http') {
   const [loaded] = await db
     .select({ app: apps, active: appDeployments })
     .from(apps)
-    .innerJoin(projects, eq(projects.projectId, apps.projectId))
+    .innerJoin(projectsView, eq(projectsView.projectId, apps.projectId))
     .leftJoin(appDeployments, eq(appDeployments.deploymentId, apps.activeDeploymentId))
     // An App of a deleted workspace is not served (KRTX-1714).
-    .where(and(eq(apps.routeKey, routeKey), isNull(apps.deletedAt), eq(projects.status, 'active')))
+    .where(and(eq(apps.routeKey, routeKey), isNull(apps.deletedAt), eq(projectsView.status, 'active')))
     .limit(1);
   if (!loaded) return null;
   const app = loaded.app;
@@ -109,6 +163,22 @@ export async function loadPublicApp(routeKey: string, service = 'http') {
   };
 }
 
+/** True when the runtime was `stopping` and the stop finished before `deadline`. */
+async function waitWhileStopping(runtimeId: string, deadline: number): Promise<boolean> {
+  let sawStopping = false;
+  while (Date.now() < deadline) {
+    const [runtime] = await db
+      .select({ status: appRuntimes.status })
+      .from(appRuntimes)
+      .where(eq(appRuntimes.runtimeId, runtimeId))
+      .limit(1);
+    if (runtime?.status !== 'stopping') return sawStopping;
+    sawStopping = true;
+    await Bun.sleep(250);
+  }
+  return false;
+}
+
 async function waitForWake(runtimeId: string, deadline: number) {
   while (Date.now() < deadline) {
     const [runtime] = await db
@@ -129,7 +199,7 @@ async function waitForWake(runtimeId: string, deadline: number) {
     }
     await Bun.sleep(250);
   }
-  throw new Error('App cold start timed out');
+  throw new AppWakeInProgressError();
 }
 
 /**
@@ -155,20 +225,22 @@ type App = LoadedApp['app'];
 async function claimWakeLease(runtimeId: string) {
   const owner = `${config.INTERNAL_KORTIX_ENV}:${process.pid}:${randomUUID()}`;
   const now = new Date();
-  const [leased] = await db.update(appRuntimes).set({
-    status: 'starting', wakeLeaseOwner: owner,
-    wakeLeaseUntil: new Date(now.getTime() + WAKE_LEASE_MS), updatedAt: now,
-  }).where(and(eq(appRuntimes.runtimeId, runtimeId),
-    or(isNull(appRuntimes.wakeLeaseUntil), lt(appRuntimes.wakeLeaseUntil, now)))).returning();
-  return { owner, leased };
+  // Never a row the idle reaper is stopping (`stopping`): its final write
+  // would land over the box this wake starts. The caller waits for the stop.
+  const leased = await transitionAppRuntime(
+    'wake',
+    and(eq(appRuntimes.runtimeId, runtimeId), or(isNull(appRuntimes.wakeLeaseUntil), lt(appRuntimes.wakeLeaseUntil, now))),
+    { wakeLeaseOwner: owner, wakeLeaseUntil: new Date(now.getTime() + WAKE_LEASE_MS), updatedAt: now },
+  );
+  return { owner, leased: leased ?? undefined };
 }
 
 async function stopWakingRuntime(runtimeId: string, owner: string) {
   const stoppedAt = new Date();
-  await db.update(appRuntimes).set({
-    status: 'stopped', stoppedAt, activityLeaseUntil: null, idleDeadlineAt: null,
+  await transitionAppRuntime('stop', and(eq(appRuntimes.runtimeId, runtimeId), eq(appRuntimes.wakeLeaseOwner, owner)), {
+    stoppedAt, activityLeaseUntil: null, idleDeadlineAt: null,
     wakeLeaseOwner: null, wakeLeaseUntil: null, updatedAt: stoppedAt,
-  }).where(and(eq(appRuntimes.runtimeId, runtimeId), eq(appRuntimes.wakeLeaseOwner, owner)));
+  });
   return stoppedAt;
 }
 
@@ -183,11 +255,11 @@ async function publishWake(app: App, loaded: LoadedApp, leased: Runtime, owner: 
     throw appWakeSupersededResponse();
   }
   const readyAt = new Date();
-  const [running] = await db.update(appRuntimes).set({
-    status: 'running', startedAt: readyAt, stoppedAt: null, wakeLeaseOwner: null,
+  const running = await transitionAppRuntime('wakeReady', and(eq(appRuntimes.runtimeId, leased.runtimeId), eq(appRuntimes.wakeLeaseOwner, owner)), {
+    startedAt: readyAt, stoppedAt: null, wakeLeaseOwner: null,
     wakeLeaseUntil: null, idleDeadlineAt: new Date(readyAt.getTime() + app.idleTimeoutSeconds * 1000),
     updatedAt: readyAt,
-  }).where(and(eq(appRuntimes.runtimeId, leased.runtimeId), eq(appRuntimes.wakeLeaseOwner, owner))).returning();
+  });
   if (!running) throw new Error('App wake lease was lost after provider start');
   await startComputeSession({
     sandboxId: running.runtimeId, accountId: running.accountId, provider,
@@ -222,7 +294,11 @@ export async function ensureAppRuntimeRunning(
   // exactly the cap from waking the very App it owns.
   await assertAppComputeAllowed(app, { excludeRuntimeId: loaded.runtime.runtimeId });
 
-  const { owner, leased } = await claimWakeLease(loaded.runtime.runtimeId);
+  let { owner, leased } = await claimWakeLease(loaded.runtime.runtimeId);
+  // The idle reaper is stopping the box: let its stop finish, then wake it.
+  if (!leased && (await waitWhileStopping(loaded.runtime.runtimeId, Date.now() + WAKE_LEASE_MS))) {
+    ({ owner, leased } = await claimWakeLease(loaded.runtime.runtimeId));
+  }
   if (!leased) return waitForWake(loaded.runtime.runtimeId, Date.now() + WAKE_LEASE_MS);
 
   try {

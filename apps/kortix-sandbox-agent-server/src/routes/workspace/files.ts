@@ -1,27 +1,27 @@
 import { DAEMON_FILE_IMPORT_TIMEOUT_MS } from '@kortix/api-contract/runtime-relay'
 import { Hono } from 'hono'
 import path from 'node:path'
+import { constants } from 'node:fs'
 import fs from 'node:fs/promises'
+import { Readable } from 'node:stream'
 import crypto from 'node:crypto'
 
 import type { Config } from '@/lib/config/config'
 import { logger } from '@/lib/log/logger'
 import { runGit } from '@/lib/git/git'
 import { isLikelyBinary, mimeTypeFor } from './file-mime'
+import { kortixApiFetch } from '@/lib/kortix-api/workspace-routes'
 
 /**
  * The daemon owns the entire file API — direct sandbox filesystem access.
  *
  * Reads (GET /file list, /file/content, /file/raw, /file/status) and writes
- * (upload, delete, mkdir, rename) are all served here. We deliberately do NOT
- * forward file reads to OpenCode: its /file/content is editor-oriented and
- * base64-inlines IMAGES only — every other binary (Office docs, PDFs, archives,
- * sqlite, …) comes back as { type:"binary", content:"" } with no bytes, so
- * previews and downloads were 0-byte/corrupt. Serving reads off disk here fixes
- * that and gives one coherent contract. (Text-search/find lives in find.ts.)
+ * (upload, delete, mkdir, rename) are all served here, off disk, so every
+ * binary (Office docs, PDFs, archives, sqlite, …) comes back with its real
+ * bytes and previews and downloads are never 0-byte. One coherent contract.
+ * (Text-search/find lives in find.ts.)
  *
- * Mounted at `/file`. Only `/project/current` + `/global/health` still fall
- * through to OpenCode (server metadata, not file ops).
+ * Mounted at `/file`.
  *
  * Security: every path is resolved to an absolute path and validated against
  * ALLOWED_ROOTS before any filesystem operation (no traversal escapes).
@@ -226,6 +226,21 @@ async function readFileSnapshot(filePath: string): Promise<{ data: Buffer; size:
 }
 
 /**
+ * The single byte range a `Range` header asks for. A form this does not serve
+ * (several ranges, another unit) and an invalid one (`bytes=3-1`) are ignored:
+ * the whole file is the answer (RFC 9110 §14.2).
+ */
+function rawByteRange(header: string | null, size: number) {
+  const match = header && /^bytes=(\d*)-(\d*)$/i.exec(header)
+  if (!match) return null
+  const [, first, last] = match
+  if ((!first && !last) || (first && last && Number(first) > Number(last))) return null
+  const start = first ? Number(first) : Math.max(0, size - Number(last))
+  const end = first && last ? Math.min(Number(last), size - 1) : size - 1
+  return start > end ? 'unsatisfiable' : { start, end }
+}
+
+/**
  * Which of `absPaths` are git-ignored. Uses `git check-ignore -z --stdin` (NUL
  * I/O so paths with spaces/newlines are safe). Returns an empty set when the
  * workspace isn't a git repo (check-ignore exits 128) — runGit never throws on
@@ -265,7 +280,7 @@ type GitFileStatus = {
 }
 
 /**
- * Uncommitted changes as GitFileStatus[] — matches OpenCode's `file.status`
+ * Uncommitted changes as GitFileStatus[] — the runtime wire's `file.status`
  * shape. status enum from `git status --porcelain`; added/removed line counts
  * from `git diff --numstat HEAD` (tracked) + line-count for untracked files.
  * Returns [] when not a git repo.
@@ -411,13 +426,14 @@ export function createFilesRouter(cfg: Config): Hono {
 
   // GET /file/raw?path=<path> — stream a file's RAW bytes off disk.
   //
-  // OpenCode's read-only /file/content endpoint base64-encodes IMAGES only;
-  // every other binary type (xlsx, pptx, docx, pdf, zip, …) comes back as
-  // { type: "binary", content: "" } with NO bytes, so downloads and previews
-  // of Office docs were 0-byte / corrupt. The daemon has direct filesystem
-  // access (it already serves uploads), so it serves the real bytes here.
-  // The web/mobile clients and the pptx Office Online viewer already target
-  // this route — it just never existed until now.
+  // A single `Range` answers 206 with only those bytes, so a <video> or
+  // <audio> starts and seeks without the whole file (KRTX-5752). The bytes
+  // stream from the open descriptor: a large file never sits in memory.
+  //
+  // Every binary type (xlsx, pptx, docx, pdf, zip, …) downloads and previews
+  // with its real bytes: the daemon has direct filesystem access (it already
+  // serves uploads), so it serves them here. The web/mobile clients and the
+  // pptx Office Online viewer target this route.
   app.get('/raw', async (c) => {
     const raw = c.req.query('path')
     if (!raw) return c.json({ error: 'path query parameter is required' }, 400)
@@ -429,38 +445,54 @@ export function createFilesRouter(cfg: Config): Hono {
       return c.json({ error: (err as Error).message }, 403)
     }
 
-    let snapshot: { data: Buffer; size: number }
+    let handle: Awaited<ReturnType<typeof fs.open>> | undefined
     try {
-      snapshot = await readFileSnapshot(resolved)
+      handle = await fs.open(resolved, constants.O_RDONLY | constants.O_NONBLOCK)
+      const stat = await handle.stat()
+      if (stat.isDirectory()) return c.json({ error: 'Path is a directory' }, 400)
+      if (!stat.isFile()) return c.json({ error: 'Path is not a regular file' }, 400)
+      const { size } = stat
+      const request = c.req.raw
+      const head = request.method === 'HEAD'
+      // Range applies only to GET. We have no validator to match against If-Range.
+      const range = head || request.headers.has('if-range') ? null : rawByteRange(request.headers.get('range'), size)
+      const headers = new Headers({
+        'Content-Type': mimeTypeFor(resolved, true),
+        'Cache-Control': 'no-store',
+        'Accept-Ranges': 'bytes',
+        'Last-Modified': stat.mtime.toUTCString(),
+        // The revision a streamed player reloads on: a replaced file (new inode)
+        // or a write (size, mtime) changes it. Weak, so never an If-Range match.
+        ETag: `W/"${stat.ino}-${stat.size}-${stat.mtimeMs}"`,
+      })
+      if (range === 'unsatisfiable') {
+        headers.set('Content-Range', `bytes */${size}`)
+        return new Response(null, { status: 416, headers })
+      }
+      if (range) headers.set('Content-Range', `bytes ${range.start}-${range.end}/${size}`)
+      headers.set('Content-Length', String(range ? range.end - range.start + 1 : size))
+      if (head || size === 0) return new Response(null, { headers })
+
+      const stream = handle.createReadStream(range ?? { start: 0, end: size - 1 })
+      handle = undefined // The stream closes this descriptor on completion or cancellation.
+      return new Response(Readable.toWeb(stream), { status: range ? 206 : 200, headers })
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code
       if (code === 'ENOENT') return c.json({ error: 'File not found' }, 404)
       if (code === 'EISDIR') return c.json({ error: 'Path is a directory' }, 400)
       logger.warn('[files] raw read failed', { path: resolved, error: (err as Error).message })
       return c.json({ error: (err as Error).message }, 500)
+    } finally {
+      await handle?.close()
     }
-
-    // fs.readFile returns an exact-sized, ArrayBuffer-backed Buffer — sent
-    // verbatim (the cast satisfies the DOM lib the API's typecheck uses, which
-    // admits only `Uint8Array<ArrayBuffer>` as a body). Never text/html, so
-    // clients don't mistake it for the SPA shell and reject it.
-    return new Response(snapshot.data as Uint8Array<ArrayBuffer>, {
-      status: 200,
-      headers: {
-        'Content-Type': mimeTypeFor(resolved, true),
-        'Content-Length': String(snapshot.size),
-        'Cache-Control': 'no-store',
-      },
-    })
   })
 
   // GET /file/content?path=<path> — read a file as JSON FileContent.
   //
   // Correct for ALL types: text → utf8 string; binary (Office docs, PDFs,
-  // images, archives, sqlite, …) → base64 with encoding:'base64'. This replaces
-  // OpenCode's editor-oriented /file/content, which returned empty content for
-  // every non-image binary. Binary classification = known binary extension OR a
-  // NUL byte in the first 8KB (git's heuristic).
+  // images, archives, sqlite, …) → base64 with encoding:'base64'. Binary
+  // classification = known binary extension OR a NUL byte in the first 8KB
+  // (git's heuristic).
   app.get('/content', async (c) => {
     const raw = c.req.query('path')
     if (!raw) return c.json({ error: 'path query parameter is required' }, 400)
@@ -502,7 +534,7 @@ export function createFilesRouter(cfg: Config): Hono {
   })
 
   // GET /file?path=<dir> — list a directory as FileNode[] (worktree-relative
-  // `path`, absolute `absolute`, `ignored` from git). Mirrors OpenCode's list.
+  // `path`, absolute `absolute`, `ignored` from git).
   app.get('/', async (c) => {
     const raw = c.req.query('path') ?? '.'
 
@@ -584,10 +616,10 @@ export function createFilesRouter(cfg: Config): Hono {
     try {
       const api = configuredApiUrl(cfg.apiUrl)
       const descriptorUrl = new URL(api)
-      descriptorUrl.pathname = `${api.pathname}/projects/${encodeURIComponent(cfg.projectId)}/runtime/prompt-attachments/${encodeURIComponent(request.attachment_id)}`
+      descriptorUrl.pathname = `${api.pathname}/workspaces/${encodeURIComponent(cfg.projectId)}/runtime/prompt-attachments/${encodeURIComponent(request.attachment_id)}`
       descriptorUrl.searchParams.set('command_id', request.command_id)
       descriptorUrl.searchParams.set('part_index', String(request.part_index))
-      const descriptorResponse = await fetch(descriptorUrl, {
+      const descriptorResponse = await kortixApiFetch(descriptorUrl, {
         headers: { Authorization: `Bearer ${cfg.sandboxToken}` },
         redirect: 'error',
         signal,
@@ -701,7 +733,7 @@ export function createFilesRouter(cfg: Config): Hono {
 
   // POST /file/upload — upload one or more files via multipart form data.
   //
-  // Two client conventions are supported (see apps/web opencode-files.ts):
+  // Two client conventions are supported (see packages/sdk/src/core/files/client.ts):
   //   1. a `path` form field naming the target directory + a `file` field, or
   //   2. the field NAME itself is the destination path (field-name-as-path).
   // Returns [{ path, size }] with the actual on-disk path (post collision

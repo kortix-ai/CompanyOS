@@ -9,8 +9,9 @@
  * both themes. No shadow (Jay, 2026-09-21): the floating tab bar's soft shadow
  * put a grey halo around the card, so the input read darker than the page.
  * On iOS 26+ the card is Liquid Glass instead (KRTX-2928 follow-up, Jay
- * 2026-10-20): the system glass draws the surface and its rim, so the hairline
- * border, blur and tint go. Android and older iOS keep the frosted card.
+ * 2026-10-20): the system glass (`LiquidGlass`, interactive) wraps the card
+ * and draws the surface and its rim, so the hairline border, blur and tint
+ * go. Android and older iOS keep the frosted card.
  * No animation, a plain placeholder. Every control is a design-system
  * `Button`: secondary `rounded-full` for add, a `sm` chip with the agent name
  * (ghost; secondary for "Connect model", KRTX-247), and a round send button that fills with `primary` once
@@ -18,9 +19,10 @@
  * 40pt read oversized): `icon-md` icon buttons with 18pt glyphs. Text is 16pt Roobert Regular
  * (design.md §3 Inputs).
  *
- * Dictation: a ghost mic button before Send. While listening the
- * control row crossfades into Cancel · waveform · Done, and the recogniser
- * writes the words into the text field live (`useDictation`).
+ * Dictation: a ghost mic button before Send, shown when the server serves
+ * dictation for `projectId`. While recording the control row crossfades into
+ * Cancel · waveform · Done; Done uploads the clip and Kortix's transcription
+ * lands after what was typed (`useDictation`).
  */
 import * as React from 'react';
 import {
@@ -28,12 +30,12 @@ import {
   StyleSheet,
   TextInput,
   View,
-  type NativeSyntheticEvent,
-  type TextInputSelectionChangeEventData,
+  type TextInputSelectionChangeEvent,
+  type TextInputInstance
 } from 'react-native';
 import { requireOptionalNativeModule } from 'expo';
 import { BlurView } from 'expo-blur';
-import { LIQUID_GLASS_AVAILABLE, LiquidGlassCapsule } from '@/components/kortix/liquid-glass-capsule';
+import { LIQUID_GLASS_AVAILABLE, LiquidGlass } from '@/components/kortix/liquid-glass';
 import { useColorScheme } from 'nativewind';
 import Animated, { Easing, FadeIn, FadeOut, LayoutAnimationConfig } from 'react-native-reanimated';
 import {
@@ -48,19 +50,22 @@ import {
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
-import { INPUT_FONT_FAMILY, INPUT_FONT_SIZE } from '@/components/kortix/pill-input';
+import { INPUT_FONT_FAMILY } from '@/components/kortix/pill-input';
+import mobileType from '@/lib/ui/type-scale.json';
 import type { PastedContent } from '@kortix/shared';
 import type { AttachedFile } from '@/lib/session/attachments';
 import type { ComposerChip } from '@/lib/session/composer-config';
 import { BUTTON_LABEL_MAX_FONT_SCALE } from '@/lib/ui/font-scale';
 import { THEME, withAlpha } from '@/lib/utils/theme';
-import { cn } from '@/lib/utils/utils';
 import { StopIcon } from './StopIcon';
 import { ComposerAttachmentTiles } from '@/components/session/composer-attachment-tiles';
 import { type ComposerAttachmentUpload } from '@/lib/session/composer-uploads';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
+import { DictationGlow } from '@/components/kortix/lazy-dictation-glow';
 import { DictationWaveform } from '@/components/kortix/dictation-waveform';
 import { useDictation } from '@/hooks/useDictation';
+import { haptics } from '@/lib/haptics';
+import { useConfirmDialog } from '@/components/kortix/confirm-dialog';
 
 /**
  * Added to each side of a 36pt `icon-md` control, so its touch target is 44pt.
@@ -68,17 +73,14 @@ import { useDictation } from '@/hooks/useDictation';
  */
 export const COMPOSER_CONTROL_HIT_SLOP = 4;
 
+// The card's surface lives in `./composer-card` beside the popover and status
+// pill that draw it, so the floating surfaces never drift from the composer.
+export { COMPOSER_CARD_CLASS } from './composer-card';
+
 /** The composer's 36pt round icon controls: `icon-md`, round, 44pt touch target. */
 function ControlButton(props: React.ComponentProps<typeof Button>) {
   return <Button size="icon-md" className="rounded-full" hitSlop={COMPOSER_CONTROL_HIT_SLOP} {...props} />;
 }
-
-/**
- * The composer card's surface: corners, hairline border, page colour, inset.
- * A view that takes the composer's slot (the session failure card) uses it so
- * the two never drift.
- */
-export const COMPOSER_CARD_CLASS = 'rounded-3xl border border-border bg-background p-2';
 
 // The frosted card (web `backdrop-blur-sm`): a blur of what scrolls under the
 // floating composer, under a page-colour tint that keeps the text legible.
@@ -119,12 +121,18 @@ const ROW_OUT = FadeOut.duration(120).easing(Easing.out(Easing.quad));
 const ROW_LAYER = { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 } as const;
 
 const NO_PASTES: PastedContent[] = [];
+const EMPTY_ATTACHMENTS: AttachedFile[] = [];
 
-/** About seven lines of 16pt text, then the field scrolls. */
+/** About five lines at default size, then the field scrolls. */
 const MAX_INPUT_HEIGHT = 160;
+const INPUT_PADDING_TOP = 6;
+const INPUT_PADDING_BOTTOM = 14;
 
 interface ComposerProps {
+  draftKey?: string | null;
   value: string;
+  /** The workspace dictation is billed to. Without it the composer has no mic. */
+  projectId?: string;
   onChangeText: (t: string) => void;
   onSubmit: () => void;
   placeholder?: string;
@@ -141,8 +149,8 @@ interface ComposerProps {
   /** `nativeID` of the text field. The thread's `KeyboardGestureArea` names it. */
   inputNativeID?: string;
   maxLength?: number;
-  inputRef?: React.Ref<TextInput>;
-  onSelectionChange?: (e: NativeSyntheticEvent<TextInputSelectionChangeEventData>) => void;
+  inputRef?: React.Ref<TextInputInstance>;
+  onSelectionChange?: (e: TextInputSelectionChangeEvent) => void;
   /** Inside the card, above the files and the text: the thread's queue and staged command. */
   header?: React.ReactNode;
   /** In the control row after the chip: the thread's AutoContinue state. */
@@ -172,8 +180,10 @@ interface ComposerProps {
   sending?: boolean;
 }
 
-export function Composer({
+export const Composer = React.memo(function Composer({
   value,
+  projectId,
+  draftKey,
   onChangeText,
   onSubmit,
   placeholder = 'Ask anything',
@@ -187,7 +197,7 @@ export function Composer({
   onSelectionChange,
   header,
   accessory,
-  attachments = [],
+  attachments = EMPTY_ATTACHMENTS,
   onAttach,
   attachLabel = 'Add photos or files',
   allowEmptySend = false,
@@ -204,175 +214,241 @@ export function Composer({
   const isDark = colorScheme === 'dark';
   const colors = THEME[isDark ? 'dark' : 'light'];
   const canSend = !disabled && (allowEmptySend || value.trim().length > 0 || attachments.length > 0 || pastes.length > 0);
-  const dictation = useDictation({ value, onChangeText });
+  const handleRemoveAttachment = React.useCallback(
+    (index: number) => onRemoveAttachment?.(index),
+    [onRemoveAttachment],
+  );
+  const dictation = useDictation({ value, onChangeText, projectId, draftKey });
   const showMic = dictation.available;
   // A send or a lock ends dictation, keeping the words.
   const { active: dictating, finish: finishDictation } = dictation;
   React.useEffect(() => {
     if (disabled && dictating) finishDictation();
   }, [disabled, dictating, finishDictation]);
+  // A recording whose words never arrived waits here, oldest first, until Retry lands them or Discard drops it.
+  const keptClip = dictation.active ? undefined : dictation.pending[0];
+  const { confirm, dialog: discardDialog } = useConfirmDialog();
+  const discardKeptClip = () => {
+    if (!keptClip) return;
+    confirm({
+      title: 'Discard recording?',
+      description: "Its words can't be recovered.",
+      confirmLabel: 'Discard',
+      destructive: true,
+      onConfirm: () => dictation.discard(keptClip),
+    });
+  };
 
   return (
-    <View className={LIQUID_GLASS_AVAILABLE ? GLASS_CARD_CLASS : FROSTED_CARD_CLASS}>
-      {LIQUID_GLASS_AVAILABLE ? <LiquidGlassCapsule cornerRadius={CARD_RADIUS} /> : null}
-      {!LIQUID_GLASS_AVAILABLE && BLUR_AVAILABLE ? (
-        <BlurView
-          intensity={FROSTED[isDark ? 'dark' : 'light'].intensity}
-          tint={isDark ? 'dark' : 'light'}
-          // Without a `blurTarget` expo-blur falls back to "none" anyway, and warns.
-        blurMethod="none"
-          style={StyleSheet.absoluteFill}
-        />
-      ) : null}
-      {LIQUID_GLASS_AVAILABLE ? null : (
-        <View
-          pointerEvents="none"
-          style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(colors.background, FROSTED[isDark ? 'dark' : 'light'].tintAlpha) }]}
-        />
-      )}
-      {header ? <View className="px-2 pb-1 pt-1">{header}</View> : null}
-
-      {attachments.length > 0 || pastes.length > 0 ? (
-        <View className="pb-1">
-          <ComposerAttachmentTiles
-            files={attachments}
-            disabled={disabled}
-            uploads={attachmentUploads}
-            onRemove={(index) => onRemoveAttachment?.(index)}
-            pastes={pastes}
-            onRemovePaste={onRemovePaste}
-            onOpenPaste={onOpenPaste}
+    // iOS 26+: the system glass wraps the card, so a touch anywhere on it
+    // gets the system press response. Elsewhere `LiquidGlass` is a no-op.
+    <LiquidGlass radius={CARD_RADIUS}>
+      <View className={LIQUID_GLASS_AVAILABLE ? GLASS_CARD_CLASS : FROSTED_CARD_CLASS}>
+        {!LIQUID_GLASS_AVAILABLE && BLUR_AVAILABLE ? (
+          <BlurView
+            intensity={FROSTED[isDark ? 'dark' : 'light'].intensity}
+            tint={isDark ? 'dark' : 'light'}
+            // Without a `blurTarget` expo-blur falls back to "none" anyway, and warns.
+          blurMethod="none"
+            style={StyleSheet.absoluteFill}
           />
-        </View>
-      ) : null}
+        ) : null}
+        {LIQUID_GLASS_AVAILABLE ? null : (
+          <View
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(colors.background, FROSTED[isDark ? 'dark' : 'light'].tintAlpha) }]}
+          />
+        )}
+        {/* The voice glow: behind the content, over the card's own background. */}
+        {showMic ? (
+          <DictationGlow
+            levels={dictation.levels}
+            active={dictation.state === 'listening'}
+            radius={CARD_RADIUS}
+            dark={isDark}
+          />
+        ) : null}
+        {header ? <View className="px-2 pb-1 pt-1">{header}</View> : null}
 
-      <TextInput
-        ref={inputRef}
-        nativeID={inputNativeID}
-        value={value}
-        onChangeText={onChangeText}
-        onSelectionChange={onSelectionChange}
-        maxLength={maxLength}
-        placeholder={placeholder}
-        placeholderTextColor={colors.mutedForeground}
-        multiline
-        // Words stream in while listening; typing would fight them.
-        editable={!disabled && !dictation.active}
-        autoFocus={autoFocus}
-        accessibilityLabel={placeholder}
-        className="text-foreground"
-        style={{
-          fontFamily: INPUT_FONT_FAMILY,
-          fontSize: INPUT_FONT_SIZE,
-          // 4pt here + the card's 8pt (p-2) = 12pt above the text.
-          minHeight: 40,
-          maxHeight: MAX_INPUT_HEIGHT,
-          paddingHorizontal: 8,
-          paddingTop: 6,
-          paddingBottom: 14,
-          textAlignVertical: 'top',
-        }}
-      />
+        {keptClip ? (
+          <View className="flex-row items-center gap-2 pb-1 pl-2">
+            <Text variant="muted" numberOfLines={1} className="flex-1">
+              {dictation.pending.length > 1
+                ? `${dictation.pending.length} recordings not transcribed`
+                : 'Recording not transcribed'}
+            </Text>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="rounded-full"
+              hitSlop={COMPOSER_CONTROL_HIT_SLOP}
+              onPress={discardKeptClip}
+              accessibilityLabel="Discard recording">
+              <Text>Discard</Text>
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="rounded-full"
+              hitSlop={COMPOSER_CONTROL_HIT_SLOP}
+              onPress={() => dictation.retry(keptClip)}
+              disabled={disabled}
+              accessibilityLabel="Transcribe recording again">
+              <Text>Retry</Text>
+            </Button>
+          </View>
+        ) : null}
 
-      {/* skipEntering: the row fades only when it swaps, not when the composer mounts. */}
-      <LayoutAnimationConfig skipEntering>
-        <View style={{ height: 36 }}>
-          {dictation.active ? (
-            <Animated.View
-              key="listening"
-              entering={ROW_IN}
-              exiting={ROW_OUT}
-              style={ROW_LAYER}
-              className="flex-row items-center gap-2">
-              <ControlButton
-                variant="secondary"
-                onPress={dictation.cancel}
-                accessibilityLabel="Cancel dictation">
-                <Icon as={X} size={18} />
-              </ControlButton>
-              <DictationWaveform
-                levels={dictation.levels}
-                listening={dictation.state === 'listening'}
-              />
-              <ControlButton
-                variant="default"
-                onPress={dictation.finish}
-                disabled={dictation.state === 'stopping'}
-                accessibilityLabel="Done dictating">
-                {dictation.state === 'stopping' ? (
-                  <KortixLoader size="small" />
-                ) : (
-                  <Icon as={Check} size={18} />
+        {attachments.length > 0 || pastes.length > 0 ? (
+          <View className="pb-1">
+            <ComposerAttachmentTiles
+              files={attachments}
+              disabled={disabled}
+              uploads={attachmentUploads}
+              onRemove={handleRemoveAttachment}
+              pastes={pastes}
+              onRemovePaste={onRemovePaste}
+              onOpenPaste={onOpenPaste}
+            />
+          </View>
+        ) : null}
+
+        <TextInput
+          ref={inputRef}
+          nativeID={inputNativeID}
+          value={value}
+          onChangeText={onChangeText}
+          onSelectionChange={onSelectionChange}
+          maxLength={maxLength}
+          placeholder={placeholder}
+          placeholderTextColor={colors.mutedForeground}
+          multiline
+          // The words land when Done finishes; typing meanwhile would be overwritten.
+          editable={!disabled && !dictation.active}
+          autoFocus={autoFocus}
+          accessibilityLabel={placeholder}
+          className="text-foreground"
+          style={{
+            fontFamily: INPUT_FONT_FAMILY,
+            ...mobileType.conversation,
+            // One line plus its vertical padding; multiline growth stays capped.
+            minHeight: mobileType.conversation.lineHeight + INPUT_PADDING_TOP + INPUT_PADDING_BOTTOM,
+            maxHeight: MAX_INPUT_HEIGHT,
+            paddingHorizontal: 8,
+            paddingTop: INPUT_PADDING_TOP,
+            paddingBottom: INPUT_PADDING_BOTTOM,
+            textAlignVertical: 'top',
+          }}
+        />
+
+        {/* skipEntering: the row fades only when it swaps, not when the composer mounts. */}
+        <LayoutAnimationConfig skipEntering>
+          <View style={{ height: 36 }}>
+            {dictation.active ? (
+              <Animated.View
+                key="listening"
+                entering={ROW_IN}
+                exiting={ROW_OUT}
+                style={ROW_LAYER}
+                className="flex-row items-center gap-2">
+                <ControlButton
+                  variant="secondary"
+                  onPress={dictation.cancel}
+                  accessibilityLabel="Cancel dictation">
+                  <Icon as={X} size={18} />
+                </ControlButton>
+                <DictationWaveform
+                  levels={dictation.levels}
+                  listening={dictation.state === 'listening'}
+                />
+                <ControlButton
+                  variant="default"
+                  onPress={dictation.finish}
+                  disabled={dictation.state === 'stopping'}
+                  accessibilityLabel="Done dictating">
+                  {dictation.state === 'stopping' ? (
+                    <KortixLoader size="small" />
+                  ) : (
+                    <Icon as={Check} size={18} />
+                  )}
+                </ControlButton>
+              </Animated.View>
+            ) : (
+              <Animated.View
+                key="controls"
+                entering={ROW_IN}
+                exiting={ROW_OUT}
+                style={ROW_LAYER}
+                className="flex-row items-center gap-2">
+                {onAttach ? (
+                  <ControlButton
+                    variant="secondary"
+                    onPress={onAttach}
+                    disabled={disabled}
+                    accessibilityLabel={attachLabel}>
+                    <Icon as={Plus} size={18} />
+                  </ControlButton>
+                ) : null}
+                {chip ? (
+                  <Button
+                    variant={chip.variant}
+                    size="sm"
+                    className="shrink rounded-full"
+                    hitSlop={COMPOSER_CONTROL_HIT_SLOP}
+                    onPress={onChipPress}
+                    disabled={disabled}
+                    accessibilityLabel={`Agent and model, ${chip.label}`}>
+                    <Text
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.sm}
+                      className="shrink">
+                      {chip.label}
+                    </Text>
+                    <Icon as={CaretDown} size={14} className="text-muted-foreground" />
+                  </Button>
+                ) : null}
+                {accessory}
+                <View className="flex-1" />
+                {showMic ? (
+                  <ControlButton
+                    variant="ghost"
+                    onPress={dictation.start}
+                    disabled={disabled}
+                    accessibilityLabel="Dictate">
+                    <Icon as={Microphone} size={18} />
+                  </ControlButton>
+                ) : null}
+                {busy && onStop ? (
+                  <ControlButton
+                    variant="secondary"
+                    onPress={() => {
+                      haptics.medium();
+                      onStop();
+                    }}
+                    accessibilityLabel="Stop">
+                    <StopIcon size={12} className="text-foreground" />
+                  </ControlButton>
+                ) : null}
+                {/* Stop takes Send's place until there is something to send. With no Stop, Send stays.
+                    A send being prepared keeps its spinner beside Stop. */}
+                {busy && onStop && !canSend && !sending ? null : (
+                  <ControlButton
+                    variant={canSend ? 'default' : 'secondary'}
+                    onPress={() => {
+                      haptics.tap();
+                      onSubmit();
+                    }}
+                    disabled={!canSend || sending}
+                    accessibilityLabel="Send">
+                    {sending ? <KortixLoader size="small" /> : <Icon as={ArrowUp} size={18} />}
+                  </ControlButton>
                 )}
-              </ControlButton>
-            </Animated.View>
-          ) : (
-            <Animated.View
-              key="controls"
-              entering={ROW_IN}
-              exiting={ROW_OUT}
-              style={ROW_LAYER}
-              className="flex-row items-center gap-2">
-              {onAttach ? (
-                <ControlButton
-                  variant="secondary"
-                  onPress={onAttach}
-                  disabled={disabled}
-                  accessibilityLabel={attachLabel}>
-                  <Icon as={Plus} size={18} />
-                </ControlButton>
-              ) : null}
-              {chip ? (
-                <Button
-                  variant={chip.variant}
-                  size="sm"
-                  className="shrink rounded-full"
-                  hitSlop={COMPOSER_CONTROL_HIT_SLOP}
-                  onPress={onChipPress}
-                  disabled={disabled}
-                  accessibilityLabel={`Agent and model, ${chip.label}`}>
-                  <Text
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.sm}
-                    className="shrink">
-                    {chip.label}
-                  </Text>
-                  <Icon as={CaretDown} size={14} className="text-muted-foreground" />
-                </Button>
-              ) : null}
-              {accessory}
-              <View className="flex-1" />
-              {showMic ? (
-                <ControlButton
-                  variant="ghost"
-                  onPress={dictation.start}
-                  disabled={disabled}
-                  accessibilityLabel="Dictate">
-                  <Icon as={Microphone} size={18} />
-                </ControlButton>
-              ) : null}
-              {busy && onStop ? (
-                <ControlButton
-                  variant="secondary"
-                  onPress={onStop}
-                  accessibilityLabel="Stop">
-                  <StopIcon size={12} className="text-foreground" />
-                </ControlButton>
-              ) : null}
-              {/* Stop takes Send's place until there is something to send. With no Stop, Send stays. */}
-              {busy && onStop && !canSend ? null : (
-                <ControlButton
-                  variant={canSend ? 'default' : 'secondary'}
-                  onPress={onSubmit}
-                  disabled={!canSend || sending}
-                  accessibilityLabel="Send">
-                  {sending ? <KortixLoader size="small" /> : <Icon as={ArrowUp} size={18} />}
-                </ControlButton>
-              )}
-            </Animated.View>
-          )}
-        </View>
-      </LayoutAnimationConfig>
-    </View>
+              </Animated.View>
+            )}
+          </View>
+        </LayoutAnimationConfig>
+        {discardDialog}
+      </View>
+    </LiquidGlass>
   );
-}
+});

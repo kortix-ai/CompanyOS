@@ -15,7 +15,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SLACK_CHANNEL_CONNECTOR_SLUG } from '../connectors/channels';
+import { SLACK_CHANNEL_CONNECTOR_SLUG, undeclaredChannelArg } from '../connectors/channels';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const SLACK_CLI_ENTRY = resolve(REPO_ROOT, 'apps/sandbox/slack-cli/channels/slack.ts');
@@ -220,7 +220,8 @@ beforeEach(() => {
         return json({ ok: true });
       }
 
-      if (url.pathname === `/v1/connectors/projects/${PROJECT}/call`) {
+      // The CLI calls the canonical name; the legacy name stays served for old CLIs.
+      if (url.pathname === `/v1/connectors/workspaces/${PROJECT}/call` || url.pathname === `/v1/connectors/projects/${PROJECT}/call`) {
         const body = (await req.json()) as {
           connector: string;
           action: string;
@@ -393,6 +394,8 @@ describe('slack CLI', () => {
         action: c.action,
         args: c.expectedArgs,
       });
+      // The gateway refuses an argument the action does not declare.
+      expect(undeclaredChannelArg('slack', c.action, c.expectedArgs)).toBeNull();
     }
     // 15 cases, and `runSlack` spawns a real `bun` process for each one. That
     // is ~3s on a developer laptop and 29.2s on a GitHub-hosted 4-vCPU runner
@@ -488,6 +491,42 @@ describe('slack CLI', () => {
     // Same reason as above: this one spawns the CLI seven times.
   }, 30_000);
 
+  test('send with several --file flags posts every file and its --file-title in ONE upload request', async () => {
+    const a = join(tempDir, 'a.png');
+    const b = join(tempDir, 'b.png');
+    writeFileSync(a, 'image a');
+    writeFileSync(b, 'image b');
+    const sent = asObject(
+      await runSlack([
+        'send', '--channel', 'C', '--thread', 'T', '--text', 'x',
+        '--file', a, '--file-title', 'After: a',
+        '--file', b, '--file-title', 'After: b',
+      ]),
+    );
+    expect(sent).toMatchObject({ ok: true, channel: 'C' });
+    expect(world.uploads).toEqual([
+      {
+        channel: 'C',
+        thread_ts: 'T',
+        comment: 'x',
+        files: [
+          { filename: 'a.png', content_base64: Buffer.from('image a').toString('base64'), title: 'After: a' },
+          { filename: 'b.png', content_base64: Buffer.from('image b').toString('base64'), title: 'After: b' },
+        ],
+      },
+    ]);
+
+    // A --file-title with no --file before it, or two for one file, is refused before any upload.
+    for (const argv of [
+      ['--file-title', 'After: a', '--file', a],
+      ['--file', a, '--file-title', 'one', '--file-title', 'two'],
+    ]) {
+      const refused = asObject(await runSlack(['send', '--channel', 'C', ...argv], { ok: false }));
+      expect(String(refused.error)).toContain('--file-title titles the --file before it');
+    }
+    expect(world.uploads).toHaveLength(1);
+  }, 30_000);
+
   test('reports where thread replies go on every send path, and --force moves a foreign thread', async () => {
     world.sendBinding = { bound: true, thread_ts: '111.222', session_id: SESSION };
     const bound = asObject(await runSlack(['send', '--channel', 'U1', '--text', 'Approve?']));
@@ -558,7 +597,10 @@ describe('slack CLI', () => {
     const out = asObject(
       await runSlack(['thread', '--channel', 'C1', '--ts', '111.222'], { ok: false }),
     );
-    expect(out).toMatchObject({ ok: false, error: 'Missing authentication token' });
+    expect(out).toMatchObject({
+      ok: false,
+      error: 'Token rejected — Missing authentication token. Run `kortix login` to re-authenticate.',
+    });
     expect(world.connector.map((c) => `${c.connector}.${c.action}`)).toEqual([
       `${SLACK_CHANNEL_CONNECTOR_SLUG}.get_thread`,
     ]);

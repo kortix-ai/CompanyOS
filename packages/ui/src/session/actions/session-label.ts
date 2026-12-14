@@ -1,4 +1,4 @@
-import { stripChatMentionMarkup } from '@kortix/shared';
+import { isMyKortixAgentName, stripChatMentionMarkup } from '@kortix/shared';
 import type { UiTranslator } from '../../i18n';
 
 import {
@@ -24,7 +24,7 @@ import {
 /**
  * Where a session came from, derived from the creation metadata stamped by
  * the API: channel sessions carry `metadata.source` ('slack' | 'telegram' |
- * 'teams' | 'email'),
+ * 'teams' | 'email' | 'discord' | 'phone'),
  * trigger fires carry `metadata.trigger_source` ('cron' | 'webhook' | 'event' |
  * 'manual') + `trigger_type`/`trigger_slug`. Everything else is a regular
  * chat the user started.
@@ -33,8 +33,10 @@ export type SessionSourceKind =
   | 'chat'
   | 'slack'
   | 'telegram'
+  | 'discord'
   | 'teams'
   | 'email'
+  | 'phone'
   | 'schedule'
   | 'webhook'
   | 'event'
@@ -46,11 +48,13 @@ export interface SessionSource {
   label: string;
   /** For trigger-fired sessions: the kortix.yaml trigger slug. */
   triggerSlug: string | null;
+  /** The workspace event that started it (`metadata.caused_by_event_id`). Absent when none did. */
+  eventId?: string;
 }
 
-/** The platform meta coordinator — drives other sessions from its own sandbox. */
+/** My Kortix (slug `mykortix`, `meta` on an older session), the built-in agent — drives other sessions from its own sandbox. */
 export function isMetaCoordinatorSession(session: ProjectSession): boolean {
-  return session.agent_name === 'meta';
+  return isMyKortixAgentName(session.agent_name);
 }
 
 /**
@@ -71,24 +75,32 @@ export function sessionSource(session: ProjectSession, tI18nComplete: UiTranslat
     return { kind: 'slack', label: tI18nComplete.raw('textb27fb38ba323'), triggerSlug: null };
   if (source === 'telegram')
     return { kind: 'telegram', label: tI18nComplete.raw('textacdd1e734125'), triggerSlug: null };
+  if (source === 'discord')
+    return { kind: 'discord', label: tI18nComplete.raw('text053bc65874ad'), triggerSlug: null };
   if (source === 'teams')
     return { kind: 'teams', label: tI18nComplete.raw('texta7b52b269a23'), triggerSlug: null };
   if (source === 'email')
     return { kind: 'email', label: tI18nComplete.raw('text969ccbd3cf63'), triggerSlug: null };
+  if (source === 'phone')
+    return { kind: 'phone', label: tI18nComplete.raw('textPhoneChannel'), triggerSlug: null };
   if (typeof meta.trigger_source === 'string') {
     const triggerSlug = typeof meta.trigger_slug === 'string' ? meta.trigger_slug : null;
+    // The event that started this run: present on every fire of a workspace event (`caused_by_event_id`).
+    const caused = typeof meta.caused_by_event_id === 'string' && meta.caused_by_event_id ? { eventId: meta.caused_by_event_id } : {};
     // The fire origin is how THIS run started; `trigger_type` is the trigger's
     // declared kind. A manual `kortix triggers fire` of a cron trigger must
     // not read as a scheduled run — "why did this run" needs the origin.
     if (meta.trigger_source === 'manual')
-      return { kind: 'manual', label: tI18nComplete.raw('textb0b9fe24ffa9'), triggerSlug };
+      return { kind: 'manual', label: tI18nComplete.raw('textb0b9fe24ffa9'), triggerSlug, ...caused };
     // Otherwise classify by the trigger's kind (cron|webhook|event) so the run groups
     // under its trigger; fall back to the fire source.
     const type = typeof meta.trigger_type === 'string' ? meta.trigger_type : meta.trigger_source;
     if (type === 'cron')
-      return { kind: 'schedule', label: tI18nComplete.raw('text4724f344c1c0'), triggerSlug };
-    if (type === 'event') return { kind: 'event', label: tI18nComplete.raw('text5441e7146193'), triggerSlug };
-    return { kind: 'webhook', label: tI18nComplete.raw('text4814f62c108d'), triggerSlug };
+      return { kind: 'schedule', label: tI18nComplete.raw('text4724f344c1c0'), triggerSlug, ...caused };
+    if (type === 'event') return { kind: 'event', label: tI18nComplete.raw('textca395c4d19b2'), triggerSlug, ...caused };
+    // Any workspace event (`type: log`): an event, never a webhook.
+    if (type === 'log') return { kind: 'event', label: tI18nComplete.raw('text4e1f49a9c8ae'), triggerSlug, ...caused };
+    return { kind: 'webhook', label: tI18nComplete.raw('text4814f62c108d'), triggerSlug, ...caused };
   }
   return { kind: 'chat', label: tI18nComplete.raw('text460b3a7da007'), triggerSlug: null };
 }
@@ -157,19 +169,11 @@ export { isLegacyMigratedSession };
 /**
  * Whether the row's lifecycle menu and the session header may offer Stop.
  *
- * `running` is the classic case. A warm shell (`metadata.warm`, pre-created
- * and never prompted) is reported `provisioning` for as long as its idle box
- * lives (KRTX-1466), but it still bills compute the owner can stop — the stop
- * route reads the sandbox row, not this word — so it keeps its Stop control.
- * A genuinely booting session (no warm marker) does not: its box is not up
- * yet, and stopping one answers 409 "Session is not running".
+ * Only a `running` session. A booting session's box is not up yet, and
+ * stopping one answers 409 "Session is not running".
  */
 export function sessionCanBeStopped(session: ProjectSession): boolean {
-  if (session.status === 'running') return true;
-  return (
-    session.status === 'provisioning' &&
-    ((session.metadata ?? {}) as Record<string, unknown>).warm === true
-  );
+  return session.status === 'running';
 }
 
 /**
@@ -192,8 +196,10 @@ export type SessionSourceFilter =
   | 'shared'
   | 'slack'
   | 'telegram'
+  | 'discord'
   | 'teams'
   | 'email'
+  | 'phone'
   | 'schedule'
   | 'webhook'
   | 'event'
@@ -204,11 +210,13 @@ export const SESSION_SOURCE_FILTERS: Array<{ value: SessionSourceFilter; label: 
   { value: 'shared', label: 'Shared' },
   { value: 'slack', label: 'Slack' },
   { value: 'telegram', label: 'Telegram' },
+  { value: 'discord', label: 'Discord' },
   { value: 'teams', label: 'Teams' },
   { value: 'email', label: 'Email' },
+  { value: 'phone', label: 'Phone' },
   { value: 'schedule', label: 'Scheduled' },
   { value: 'webhook', label: 'Webhook' },
-  { value: 'event', label: 'App event' },
+  { value: 'event', label: 'Connector event' },
   { value: 'manual', label: 'Manual' },
 ];
 

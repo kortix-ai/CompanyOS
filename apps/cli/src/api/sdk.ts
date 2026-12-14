@@ -4,6 +4,7 @@ import { runWithKortix } from '@kortix/sdk/server';
 import type { Auth } from './auth.ts';
 import { openKortixWebSocket } from './kortix-socket.ts';
 import { sdkBackendUrl } from '@kortix/shared/host-config';
+import { NO_WORKSPACE_CODE, NO_WORKSPACE_LINE } from './no-workspace.ts';
 
 export { sdkBackendUrl } from '@kortix/shared/host-config';
 
@@ -66,24 +67,87 @@ interface StartSandboxPortProxyOpts {
   runtimeUrl: string;
   token: string;
   /** Read for every request and WebSocket upgrade; falls back to `token`. A
-   *  proxy lives as long as `opencode attach`, longer than one credential. */
+   *  proxy lives as long as a `sessions forward`, longer than one credential. */
   getToken?: () => string | null | undefined | Promise<string | null | undefined>;
   port?: number;
 }
 
 interface ProxyWsData {
   upstreamUrl: string;
+  /** Sent as `Authorization: Bearer` on the upstream upgrade, never in its URL. */
+  bearer: string;
   upstream?: WebSocket;
   ready?: boolean;
   queue?: Array<string | Buffer | ArrayBuffer | Uint8Array>;
 }
 
+/** Each WebSocket a relay accepts, piped both ways to its upstream (`ws.data.upstreamUrl`). */
+const PIPE_WEBSOCKET: Bun.WebSocketHandler<ProxyWsData> = {
+  open(ws) {
+    ws.data.queue = [];
+    ws.data.ready = false;
+    let upstream: WebSocket;
+    try {
+      upstream = openKortixWebSocket(ws.data.upstreamUrl, { bearer: ws.data.bearer });
+    } catch {
+      try {
+        ws.close(1011, 'upstream connect failed');
+      } catch {}
+      return;
+    }
+    upstream.binaryType = 'arraybuffer';
+    ws.data.upstream = upstream;
+
+    upstream.onopen = () => {
+      ws.data.ready = true;
+      const queued = ws.data.queue ?? [];
+      ws.data.queue = [];
+      for (const message of queued) {
+        try {
+          upstream.send(message as never);
+        } catch {}
+      }
+    };
+    upstream.onmessage = (event: MessageEvent) => {
+      try {
+        ws.send(event.data as never);
+      } catch {}
+    };
+    upstream.onclose = (event: CloseEvent) => {
+      try {
+        ws.close(sanitizeCloseCode(event.code), (event.reason || '').slice(0, 120));
+      } catch {}
+    };
+    upstream.onerror = () => {
+      try {
+        ws.close(1011, 'upstream error');
+      } catch {}
+    };
+  },
+  message(ws, message) {
+    const upstream = ws.data.upstream;
+    if (ws.data.ready && upstream?.readyState === WebSocket.OPEN) {
+      try {
+        upstream.send(message as never);
+      } catch {}
+    } else {
+      const queue = ws.data.queue ?? [];
+      ws.data.queue = queue;
+      queue.push(message);
+    }
+  },
+  close(ws) {
+    try {
+      ws.data.upstream?.close();
+    } catch {}
+  },
+};
+
 /**
  * Expose one SDK-resolved sandbox port (any `/p/{externalId}/{port}` proxy
- * route — OpenCode on 8000 for `opencode attach`, or an arbitrary dev-server
- * port for `sessions forward` / the TUI Ports panel) on localhost, injecting
- * the Kortix bearer token. This adapter owns the only raw HTTP/WebSocket
- * transport allowed in the CLI. `startSandboxPortProxy` below is this same
+ * route — a dev-server port for `sessions forward` / the TUI Ports panel) on
+ * localhost, injecting the Kortix bearer token. This adapter owns the only raw
+ * HTTP/WebSocket transport allowed in the CLI. `startSandboxPortProxy` below is this same
  * function under its established name at the one call site that predates the
  * generalization.
  */
@@ -101,9 +165,10 @@ export function startSandboxPortProxy(opts: StartSandboxPortProxyOpts): RunningS
       const incoming = new URL(req.url);
       if (req.headers.get('upgrade')?.toLowerCase() === 'websocket') {
         const upstream = new URL(`${baseWs}${incoming.pathname}${incoming.search}`);
-        upstream.searchParams.set('token', (await opts.getToken?.()) || opts.token);
+        // A local client's own query must not carry a credential upstream either.
+        upstream.searchParams.delete('token');
         const upgraded = bunServer.upgrade(req, {
-          data: { upstreamUrl: upstream.toString() },
+          data: { upstreamUrl: upstream.toString(), bearer: (await opts.getToken?.()) || opts.token },
         });
         return upgraded ? undefined : new Response('WebSocket upgrade failed', { status: 500 });
       }
@@ -111,72 +176,58 @@ export function startSandboxPortProxy(opts: StartSandboxPortProxyOpts): RunningS
       const upstream = `${baseHttp}${incoming.pathname}${incoming.search}`;
       return forwardProxiedHttp(req, upstream, (await opts.getToken?.()) || opts.token);
     },
-    websocket: {
-      open(ws) {
-        ws.data.queue = [];
-        ws.data.ready = false;
-        let upstream: WebSocket;
-        try {
-          upstream = openKortixWebSocket(ws.data.upstreamUrl);
-        } catch {
-          try {
-            ws.close(1011, 'upstream connect failed');
-          } catch {}
-          return;
-        }
-        upstream.binaryType = 'arraybuffer';
-        ws.data.upstream = upstream;
-
-        upstream.onopen = () => {
-          ws.data.ready = true;
-          const queued = ws.data.queue ?? [];
-          ws.data.queue = [];
-          for (const message of queued) {
-            try {
-              upstream.send(message as never);
-            } catch {}
-          }
-        };
-        upstream.onmessage = (event: MessageEvent) => {
-          try {
-            ws.send(event.data as never);
-          } catch {}
-        };
-        upstream.onclose = (event: CloseEvent) => {
-          try {
-            ws.close(sanitizeCloseCode(event.code), (event.reason || '').slice(0, 120));
-          } catch {}
-        };
-        upstream.onerror = () => {
-          try {
-            ws.close(1011, 'upstream error');
-          } catch {}
-        };
-      },
-      message(ws, message) {
-        const upstream = ws.data.upstream;
-        if (ws.data.ready && upstream?.readyState === WebSocket.OPEN) {
-          try {
-            upstream.send(message as never);
-          } catch {}
-        } else {
-          const queue = ws.data.queue ?? [];
-          ws.data.queue = queue;
-          queue.push(message);
-        }
-      },
-      close(ws) {
-        try {
-          ws.data.upstream?.close();
-        } catch {}
-      },
-    },
+    websocket: PIPE_WEBSOCKET,
   });
 
   return {
     url: `http://127.0.0.1:${server.port}`,
     close: () => server.stop(true),
   };
+}
+
+export interface RunningCdpRelay {
+  /** The loopback URL agent-browser connects to; it reaches nothing from outside this machine. */
+  url: string;
+  /** The connections open now. */
+  connections(): number;
+  close(): void;
+}
+
+/**
+ * The session browser's connection, relayed on this machine's loopback: agent-browser connects to
+ * `ws://127.0.0.1:<port>/devtools/browser/<id>`, and each connection is piped to the browser's own
+ * URL, which carries its access token. That URL stays in this process: `agent-browser get cdp-url`
+ * and agent-browser's session files show the loopback URL only.
+ */
+export function startCdpRelay(upstreamUrl: string): RunningCdpRelay {
+  const path = `/devtools/browser/${crypto.randomUUID()}`;
+  let open = 0;
+  const server = Bun.serve<ProxyWsData>({
+    hostname: '127.0.0.1',
+    port: 0,
+    idleTimeout: 0,
+    fetch: (req, bunServer) => {
+      if (new URL(req.url).pathname !== path || req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+        return new Response('not found', { status: 404 });
+      }
+      // No Kortix bearer: the browser's URL carries its own access, and a Kortix token must never reach it.
+      return bunServer.upgrade(req, { data: { upstreamUrl, bearer: '' } }) ? undefined : new Response('WebSocket upgrade failed', { status: 500 });
+    },
+    websocket: {
+      ...PIPE_WEBSOCKET,
+      // A page screenshot or a large DOM answer is one CDP message.
+      maxPayloadLength: 256 * 2 ** 20,
+      open(ws) {
+        open += 1;
+        PIPE_WEBSOCKET.open?.(ws);
+      },
+      close(ws, code, reason) {
+        open = Math.max(0, open - 1);
+        PIPE_WEBSOCKET.close?.(ws, code, reason);
+      },
+    },
+  });
+  return { url: `ws://127.0.0.1:${server.port}${path}`, connections: () => open, close: () => server.stop(true) };
 }
 
 async function forwardProxiedHttp(
@@ -220,6 +271,35 @@ function sanitizeCloseCode(code: number | undefined): number {
   return 1000;
 }
 
+/**
+ * A request to the sandbox daemon on this machine (`kortix chrome` inside a
+ * session). The daemon is not the Kortix API, so it has no SDK client.
+ */
+export async function sandboxDaemonRequest(
+  base: string,
+  token: string,
+  method: 'GET' | 'POST',
+  path: string,
+  body: unknown,
+  timeoutMs: number,
+): Promise<{ status: number; text: string }> {
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  return { status: res.status, text: await res.text() };
+}
+
+/** A non-2xx answer from /cli/device/*: the status decides retry (5xx, 429) or stop (other 4xx). */
+export class DeviceRequestError extends Error {
+  constructor(readonly status: number) {
+    super(`Device login failed (HTTP ${status}). Retry or use kortix login --token <key>.`);
+    this.name = 'DeviceRequestError';
+  }
+}
+
 /** Public device bootstrap cannot use the authenticated SDK transport: there
  * is deliberately no credential until approval. Keep it in the transport seam. */
 export async function cliDeviceRequest<T>(apiBase: string, path: 'start' | 'poll', body: unknown, signal: AbortSignal): Promise<T> {
@@ -227,6 +307,14 @@ export async function cliDeviceRequest<T>(apiBase: string, path: 'start' | 'poll
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Kortix-Client-Version': 'cli/dev' },
     body: JSON.stringify(body), signal,
   });
-  if (!response.ok) throw new Error(`Device login failed (HTTP ${response.status}). Retry or use kortix login --token <key>.`);
+  if (!response.ok) {
+    // The approver belongs to no workspace yet (`409 no_workspace`): a key
+    // needs one, so name the two ways in instead of a bare status. Still a
+    // DeviceRequestError: the poll loop stops on a 4xx.
+    const refusal = await response.json().catch(() => null) as { code?: unknown; error?: unknown } | null;
+    const error = new DeviceRequestError(response.status);
+    if (refusal?.code === NO_WORKSPACE_CODE || refusal?.error === NO_WORKSPACE_CODE) error.message = NO_WORKSPACE_LINE;
+    throw error;
+  }
   return await response.json() as T;
 }

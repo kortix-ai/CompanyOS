@@ -4,7 +4,8 @@ import { validateSecretKey } from '../repositories/api-keys';
 import { validateAccountToken } from '../repositories/account-tokens';
 import { validateServiceAccountToken } from '../repositories/service-accounts';
 import { isKortixToken, isAccountToken, isServiceAccountToken } from '../shared/crypto';
-import { canAccessPreviewSandbox } from '../shared/preview-ownership';
+import { canAccessPreviewSandbox, previewAdminMfaRequired } from '../shared/preview-ownership';
+import { adminMfaRequiredError } from '../shared/admin-mfa';
 import { getSupabase } from '../shared/supabase';
 import { decodeSupabaseJwtPayload, verifySupabaseJwt } from '../shared/jwt-verify';
 // From its own module, not '../shared/jwt-verify': five test files replace that
@@ -21,10 +22,17 @@ import { beginStage } from '../lib/server-timing';
 import { presentedKortixToken, withTokenAttemptBudget } from './token-attempt-budget';
 
 import { serviceAccountPrincipal, patPrincipal, jwtPrincipal } from './auth-principal';
+import { gateAgentOperation } from './agent-operation-gate';
+import { resolveInProcessCaller } from './auth-in-process';
 import { applyOAuthAccessTokenPrincipal } from './auth-oauth';
 import { deadCredential401 } from './auth';
+import {
+  INVALID_OR_EXPIRED_TOKEN_MESSAGE,
+  PREVIEW_SANDBOX_DENIED_MESSAGE,
+} from '../shared/dead-credential-log';
 import { enforceTokenProjectScope, extractPreviewSandboxId, setPreviewSessionCookie } from './auth-scope';
 import { bearerToken } from '../shared/bearer-token';
+import { authUnavailable503 } from '../shared/auth-unavailable';
 
 const PREVIEW_SESSION_COOKIE = '__preview_session';
 
@@ -63,6 +71,7 @@ async function resolveCombinedAuth(c: Context, next: Next) {
     await next();
     return;
   }
+  if (await resolveInProcessCaller(c, next)) return;
 
   const previewSandboxId = extractPreviewSandboxId(c.req.path);
   const token = extractToken(c, previewSandboxId);
@@ -83,7 +92,10 @@ async function resolveCombinedAuth(c: Context, next: Next) {
 }
 
 function extractToken(c: Context, previewSandboxId: string | null) {
-  // Extract token: header → X-Kortix-Token (preview only) → cookie → query param
+  // Extract token: header → X-Kortix-Token (preview only) → cookie. Never a
+  // query parameter: a token in a URL reaches logs, history and Referer
+  // headers (CASA ADA 2.1.1). The path-form WebSocket upgrade authenticates in
+  // ws-proxy.ts, not here.
   const authHeader = c.req.header('Authorization');
   const kortixTokenHeader = previewSandboxId ? c.req.header('X-Kortix-Token') : undefined;
   let token: string | undefined = bearerToken(authHeader) ?? undefined;
@@ -98,19 +110,6 @@ function extractToken(c: Context, previewSandboxId: string | null) {
     const match = cookieHeader.match(new RegExp(`(?:^|;\\s*)${PREVIEW_SESSION_COOKIE}=([^;]+)`));
     if (match) {
       token = decodeURIComponent(match[1]);
-    }
-  }
-
-  if (!token) {
-    // Last resort: query tokens are allowed only for legacy EventSource
-    // provision-stream. Browser WebSocket preview auth is handled by the Bun
-    // upgrade path (ws-proxy.ts), not this HTTP middleware. Do not accept
-    // ?token= on ordinary preview HTTP routes: it leaks bearer material into
-    // URLs, logs, history, and Referer headers.
-    const url = new URL(c.req.url);
-    const queryToken = url.searchParams.get('token');
-    if (queryToken && c.req.path.includes('/provision-stream')) {
-      token = queryToken;
     }
   }
 
@@ -144,7 +143,7 @@ async function resolveServiceAccount(c: Context, next: Next, token: string, prev
         authType: 'service_account',
         accountId: sa.accountId,
       });
-      throw new HTTPException(403, { message: 'Not authorized to access this sandbox' });
+      throw new HTTPException(403, { message: PREVIEW_SANDBOX_DENIED_MESSAGE });
     }
     serviceAccountPrincipal(c, sa.serviceAccountId, sa.accountId, { token, enabled: isPreviewRoute });
     await next();
@@ -157,6 +156,7 @@ async function resolvePat(c: Context, next: Next, token: string, isPreviewRoute:
   // 1. CLI Personal Access Token — carries a real user_id.
   {
     const patResult = await validateAccountToken(token);
+    if (patResult.unavailable) throw authUnavailable503();
     if (!patResult.isValid || !patResult.userId) {
       auditLoginFail({ c, reason: patResult.error ?? 'invalid_pat', authType: 'pat' });
       // Same typed 401 as supabaseAuth's resolvePat: a credential that can
@@ -173,6 +173,8 @@ async function resolvePat(c: Context, next: Next, token: string, isPreviewRoute:
       });
     }
     patPrincipal(c, patResult, { token, enabled: isPreviewRoute });
+    const asked = await gateAgentOperation(c);
+    if (asked) return asked;
     await next();
     return;
   }
@@ -183,6 +185,7 @@ async function resolveKortixToken(c: Context, next: Next, token: string, preview
   // 2. Try Kortix token (kortix_ or kortix_sb_) — used by agents inside the sandbox
   {
     const result = await validateSecretKey(token);
+    if (result.unavailable) throw authUnavailable503();
     if (!result.isValid) {
       auditLoginFail({
         c,
@@ -204,7 +207,7 @@ async function resolveKortixToken(c: Context, next: Next, token: string, preview
         authType: 'apiKey',
         accountId: result.accountId ?? null,
       });
-      throw new HTTPException(403, { message: 'Not authorized to access this sandbox' });
+      throw new HTTPException(403, { message: PREVIEW_SANDBOX_DENIED_MESSAGE });
     }
     // Map accountId → userId so route handlers work unchanged
     c.set('userId', result.accountId);
@@ -230,24 +233,31 @@ async function resolveKortixToken(c: Context, next: Next, token: string, preview
 
 }
 
+/**
+ * A browser session on a preview route reaches the sandbox when its account
+ * may (preview-ownership). The platform-admin override needs this session at
+ * `aal2` (CASA ASVS 3.3.1): an admin below it gets `admin_mfa_required`.
+ */
+async function assertJwtPreviewAccess(c: Context, previewSandboxId: string, userId: string, aal: unknown) {
+  const adminMfaVerified = aal === 'aal2';
+  if (await canAccessPreviewSandbox({ previewSandboxId, userId, adminMfaVerified })) return;
+  const adminMfaRequired = await previewAdminMfaRequired(userId, adminMfaVerified);
+  auditLoginFail({
+    c,
+    reason: adminMfaRequired ? 'preview_admin_mfa_required' : 'preview_sandbox_not_authorized',
+    authType: 'jwt',
+    userId,
+  });
+  if (adminMfaRequired) throw adminMfaRequiredError();
+  throw new HTTPException(403, { message: PREVIEW_SANDBOX_DENIED_MESSAGE });
+}
+
 async function resolveJwt(c: Context, next: Next, token: string, previewSandboxId: string | null, isPreviewRoute: boolean) {
   // 3. Try Supabase JWT — fast path: local verification (no network roundtrip)
   const local = await verifySupabaseJwt(token);
   if (local.ok) {
-    if (
-      previewSandboxId &&
-      !(await canAccessPreviewSandbox({
-        previewSandboxId,
-        userId: local.userId,
-      }))
-    ) {
-      auditLoginFail({
-        c,
-        reason: 'preview_sandbox_not_authorized',
-        authType: 'jwt',
-        userId: local.userId,
-      });
-      throw new HTTPException(403, { message: 'Not authorized to access this sandbox' });
+    if (previewSandboxId) {
+      await assertJwtPreviewAccess(c, previewSandboxId, local.userId, local.payload?.aal);
     }
     await jwtPrincipal(c, local.userId, local.email, local.payload as Record<string, unknown>, 'local', { token, enabled: isPreviewRoute });
     await next();
@@ -258,7 +268,7 @@ async function resolveJwt(c: Context, next: Next, token: string, previewSandboxI
   // An inconclusive result falls through to the network path below instead.
   if (!isInconclusiveVerifyFailure(local.reason)) {
     auditLoginFail({ c, reason: `jwt_${local.reason}`, authType: 'jwt' });
-    throw new HTTPException(401, { message: 'Invalid or expired token' });
+    throw new HTTPException(401, { message: INVALID_OR_EXPIRED_TOKEN_MESSAGE });
   }
 
   // JWKS not yet loaded — fall back to network getUser() call
@@ -275,26 +285,14 @@ async function resolveJwt(c: Context, next: Next, token: string, previewSandboxI
         reason: error?.message ?? 'jwt_network_invalid',
         authType: 'jwt',
       });
-      throw new HTTPException(401, { message: 'Invalid or expired token' });
-    }
-
-    if (
-      previewSandboxId &&
-      !(await canAccessPreviewSandbox({
-        previewSandboxId,
-        userId: user.id,
-      }))
-    ) {
-      auditLoginFail({
-        c,
-        reason: 'preview_sandbox_not_authorized',
-        authType: 'jwt',
-        userId: user.id,
-      });
-      throw new HTTPException(403, { message: 'Not authorized to access this sandbox' });
+      throw new HTTPException(401, { message: INVALID_OR_EXPIRED_TOKEN_MESSAGE });
     }
 
     const payload = decodeSupabaseJwtPayload(token);
+    if (previewSandboxId) {
+      await assertJwtPreviewAccess(c, previewSandboxId, user.id, payload?.aal);
+    }
+
     await jwtPrincipal(c, user.id, user.email || '', (payload as Record<string, unknown> | null) ?? (user as unknown as Record<string, unknown>), 'network', { token, enabled: isPreviewRoute }, user.email || undefined);
     await next();
   } catch (err) {

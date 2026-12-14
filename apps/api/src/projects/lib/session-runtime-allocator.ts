@@ -4,6 +4,7 @@ import { projectSessions } from '@kortix/db';
 import type { SandboxProviderName } from '../../config';
 import { logger } from '../../lib/logger';
 import { ProvisionTimeline } from '../../platform/services/provision-timeline';
+import { sessionSizeOf } from '../../platform/services/session-box-size';
 import { provisionSessionSandbox } from '../../platform/services/session-sandbox';
 import { db } from '../../shared/db';
 import type { GitBackedProject } from '../git';
@@ -33,7 +34,6 @@ export interface AllocateSessionRuntimeInput {
   extraEnvVars?: Record<string, string>;
   buildEnvVars: () => Promise<Record<string, string>>;
   resolveGitProject: () => Promise<GitBackedProject>;
-  beforeActive?: (externalId: string) => Promise<void>;
 }
 
 /**
@@ -82,6 +82,9 @@ async function allocateSessionRuntimeAsync(input: AllocateSessionRuntimeInput): 
       metadata: {
         session_id: input.sessionId,
         project_id: input.projectId,
+        // A size saved for this session (a resize while it had no box) sizes
+        // the new box (`session-box-size.ts`).
+        ...(sessionSizeOf(input.sessionMetadata) ? { size: sessionSizeOf(input.sessionMetadata) } : {}),
         ...(input.runtimeMetadata ?? {}),
       },
       initialTurn: input.initialTurn,
@@ -93,11 +96,12 @@ async function allocateSessionRuntimeAsync(input: AllocateSessionRuntimeInput): 
         defaultBranch: input.project.defaultBranch,
         manifestPath: input.project.manifestPath,
         gitAuthToken: null,
+        // The config store decides the `config_volume` flag from it with no query.
+        metadata: input.project.metadata,
       },
       resolveGitProject: async () => gitProjectPromise,
       baseRef: input.baseRef,
       sandboxSlug: input.sandboxSlug,
-      beforeActive: input.beforeActive,
     });
 
     tl.mark('kicked');
@@ -125,8 +129,7 @@ async function allocateSessionRuntimeAsync(input: AllocateSessionRuntimeInput): 
     try {
       // Merge, never re-write `input.sessionMetadata`: that snapshot was
       // taken before allocation started, so writing it back drops anything
-      // committed since — the generated title, remote_branch,
-      // the start timeline. The session is terminal here, so nothing retries.
+      // committed since — the generated title, the start timeline. The session is terminal here, so nothing retries.
       await transitionSession('fail', input.sessionId, {
         error: message,
         metadata: { provisioning_error: message },

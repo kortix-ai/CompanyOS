@@ -17,11 +17,13 @@
  * `[[agents]].connectors` grant (iam/agent-scope.ts). This file keeps the
  * generic pure helpers + session DB helpers only.
  */
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import {
   projectSessionGrants,
   projectSessions,
+  type Database,
 } from '@kortix/db';
+import { markSessionAndStarted } from '../drives/session-reach';
 import { requestMemo } from '../lib/request-context';
 import { db } from '../shared/db';
 import { groupIdsOfUser } from '../iam/group-read';
@@ -258,7 +260,8 @@ export function isTriggerRunSession(session: { metadata: unknown; initiatorType?
  * An agent session's standing on one session row under the agent-principal
  * model (spec §2). The agent acts as itself, so it owns only its own session
  * and the sessions it spawned (`metadata.spawned_by_session`), never the
- * launcher's other sessions. Visibility only narrows: a private or restricted
+ * launcher's other sessions. It also reads, without owning, the sessions that
+ * spawned it (`ancestor`). Visibility only narrows: a private or restricted
  * session it does not own is invisible even when the launcher could see it; a
  * project-visible session keeps the ordinary verdict (`visibleByRules`).
  */
@@ -266,13 +269,15 @@ export function agentSessionStanding(
   boundCredentialSessionId: string | null,
   row: { sessionId: string; metadata: unknown; visibility: string },
   visibleByRules: boolean,
+  /** The row spawned the agent's session, directly or through its spawners: visible, never owned. */
+  ancestor = false,
 ): { isOwner: boolean; visible: boolean } {
   const meta = (row.metadata ?? {}) as Record<string, unknown>;
   const isOwner =
     boundCredentialSessionId !== null &&
     (row.sessionId === boundCredentialSessionId ||
       meta.spawned_by_session === boundCredentialSessionId);
-  return { isOwner, visible: isOwner || (row.visibility === 'project' && visibleByRules) };
+  return { isOwner, visible: isOwner || ancestor || (row.visibility === 'project' && visibleByRules) };
 }
 
 /**
@@ -421,16 +426,26 @@ export async function loadSessionGrants(sessionIds: string[]): Promise<Map<strin
   return out;
 }
 
-/** Persist a session's sharing: set visibility + replace its grants. */
-export async function setSessionSharing(sessionId: string, intent: SharingIntent): Promise<void> {
+/** A database handle or an open transaction: `setSessionSharing` inside a caller's transaction. */
+export type SessionSharingExecutor = Pick<Database, 'update' | 'delete' | 'insert' | 'execute'>;
+
+/** Persist a session's sharing: set visibility + replace its grants, and the reach mark (drives/session-reach.ts). `executor`: default `db`. */
+export async function setSessionSharing(sessionId: string, intent: SharingIntent, executor: SessionSharingExecutor = db): Promise<void> {
   const { visibility, grants } = sessionIntentToVisibility(intent);
-  await db.update(projectSessions).set({ visibility, updatedAt: new Date() }).where(eq(projectSessions.sessionId, sessionId));
-  await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, sessionId));
+  // The reach mark (drives/session-reach.ts), set once: a session shared before
+  // this write (the SET reads the old row, so a share an API replica from
+  // before the mark wrote counts) or by it. Making it private keeps the mark.
+  const reachedByOthersAt = sql`coalesce(${projectSessions.reachedByOthersAt}, case when ${projectSessions.visibility} <> 'private' or ${visibility !== 'private'} then now() end)`;
+  await executor.update(projectSessions).set({ visibility, reachedByOthersAt, metadata: sql`${projectSessions.metadata} - 'trigger_session_readers'`, updatedAt: new Date() }).where(eq(projectSessions.sessionId, sessionId));
+  await executor.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, sessionId));
   if (grants.length > 0) {
-    await db.insert(projectSessionGrants).values(
+    await executor.insert(projectSessionGrants).values(
       grants.map((g) => ({ sessionId, principalType: g.principalType, principalId: g.principalId })),
     );
   }
+  // The sessions it started, at any depth, carry the mark too: a Bot chat's
+  // sharing is written here, outside `widenSessionReach`.
+  await markSessionAndStarted(executor, sessionId);
 }
 
 /**
@@ -512,8 +527,9 @@ export function isHumanCaller(input: { credentialKind: string | undefined; bound
   return input.boundSessionId === null && (input.credentialKind === 'jwt' || input.credentialKind === 'pat');
 }
 
-export const TURN_SHARE_AGENT_ERROR = 'An agent cannot share a response publicly';
-export const TURN_SHARE_AGENT_REVOKE_ERROR = 'An agent cannot turn off a public response link';
+/** A hand-off, not a refusal of the agent: putting text on the public web is the person's call (founder decision, 2026-10-23). */
+export const TURN_SHARE_AGENT_ERROR =
+  'Publishing a response to the public web is the person\'s decision: the session owner or a project manager publishes it with Share on the response.';
 export const TURN_SHARE_OWNER_OR_MANAGER_ERROR =
   'Only the session owner or a project manager can share a response publicly';
 

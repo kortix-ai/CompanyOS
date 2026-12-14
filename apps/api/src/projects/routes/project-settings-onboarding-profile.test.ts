@@ -10,7 +10,7 @@
  * The nested write must use `metadataMergeSubtree`, which re-reads
  * `metadata->'onboarding'` inside the statement. A top-level `||` merge of the
  * whole sub-object would let two concurrent writers into DIFFERENT sub-keys lose
- * each other's update one level down — see `../lib/metadata-merge.ts`.
+ * each other's update one level down — see the metadata merge helpers in `workspaces/rows.ts`.
  *
  * This file drives the REAL `project-settings.ts` Hono handler (`projectsApp.request(...)`)
  * and asserts on the SQL the update actually SETs, serialized through Drizzle's
@@ -66,6 +66,12 @@ mock.module('../../middleware/auth', () => ({
 
 /** Every `.set({...})` the handler issued, in call order. */
 let setCalls: Record<string, unknown>[] = [];
+/** Every `.where(...)` predicate the handler issued, in call order. */
+let whereCalls: SQL[] = [];
+/** What the next UPDATE returns: none when its WHERE matched no row. */
+let updatedRows: ReturnType<typeof projectRow>[] = [];
+/** The row the access check reads. */
+let loadedRow = projectRow();
 
 mock.module('../../shared/db', () => ({
   hasDatabase: true,
@@ -74,9 +80,10 @@ mock.module('../../shared/db', () => ({
       set: (values: Record<string, unknown>) => {
         setCalls.push(values);
         return {
-          where: () => ({
-            returning: async () => [projectRow()],
-          }),
+          where: (predicate: SQL) => {
+            whereCalls.push(predicate);
+            return { returning: async () => updatedRows };
+          },
         };
       },
     }),
@@ -88,7 +95,7 @@ mock.module('../lib/access', () => ({
   ...realAccess,
   loadProjectForUser: async () => ({
     userId: USER_ID,
-    row: projectRow(),
+    row: loadedRow,
     projectRole: 'manager',
     effectiveRole: 'manager',
   }),
@@ -114,13 +121,16 @@ function metadataQuery(): { sql: string; params: unknown[] } {
   expect(setCalls).toHaveLength(1);
   const value = setCalls[0]?.metadata;
   // A plain object here would mean the handler went back to read-modify-write
-  // on the jsonb, which is exactly what metadata-merge.ts exists to prevent.
+  // on the jsonb, which is exactly what the metadata merge helpers exist to prevent.
   expect(typeof (value as SQL)?.getSQL).toBe('function');
   return dialect.sqlToQuery(value as SQL);
 }
 
 beforeEach(() => {
   setCalls = [];
+  whereCalls = [];
+  updatedRows = [projectRow()];
+  loadedRow = projectRow();
 });
 
 describe('profile writes', () => {
@@ -216,6 +226,40 @@ describe('completion writes', () => {
     const { sql, params } = metadataQuery();
     expect(sql).not.toContain('jsonb_build_object');
     expect(JSON.stringify(params)).toContain('onboarding_completed_at');
+  });
+
+  // KRTX-5732: the stamp is once-only, and the response names the request
+  // that wrote it. The WHERE guard itself is proven against Postgres in
+  // `projects/lib/metadata-merge.integration.test.ts`.
+  test('completed:true stamps only an unstamped project and says it did', async () => {
+    const stampedRow = projectRow({ metadata: { onboarding_completed_at: '2026-12-12T00:00:00.000Z' } });
+    updatedRows = [stampedRow];
+
+    const res = await patch({ completed: true });
+
+    expect(res.status).toBe(200);
+    expect(dialect.sqlToQuery(whereCalls[0]!).sql).toContain(`->> 'onboarding_completed_at' IS NULL`);
+    const body = await res.json();
+    expect(body.onboarding_completed_now).toBe(true);
+    expect(body.metadata).toEqual(stampedRow.metadata);
+  });
+
+  test('completed:true on a project stamped first by another request answers it unchanged, not now', async () => {
+    updatedRows = [];
+    loadedRow = projectRow({ metadata: { onboarding_completed_at: '2026-12-11T00:00:00.000Z' } });
+
+    const res = await patch({ completed: true });
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.onboarding_completed_now).toBe(false);
+    expect(body.metadata).toEqual({ onboarding_completed_at: '2026-12-11T00:00:00.000Z' });
+  });
+
+  test('completed:true on an archived project: 404', async () => {
+    updatedRows = [projectRow({ status: 'archived' })];
+
+    expect((await patch({ completed: true })).status).toBe(404);
   });
 
   test('completed:false deletes the top-level flag and no nested merge', async () => {

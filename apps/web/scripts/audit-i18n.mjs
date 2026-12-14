@@ -146,8 +146,10 @@ const ignoredPathParts = [
   '/packages/ui/src/primitives/',
   '/packages/ui/src/i18n/',
   '/packages/ui/src/test-utils/',
-  '/src/app/fonts/',
   '/src/app/[locale]/(system)/debug/',
+  // The session audit lab is development-only: the session page loads it only
+  // when NODE_ENV is not production, so a production build drops it (#13719).
+  '/src/features/session/audit-lab/',
   // Tool-call fixtures (#9815): sample harness output rendered only by the tool
   // tests and /debug/session-fixture, never product copy.
   '/packages/ui/src/session/tool/foreign-tool-calls.ts',
@@ -158,7 +160,19 @@ const ignoredPathParts = [
   // keys when /launch is announced (the #8023 rollout step).
   '/src/app/[locale]/presentations/film/',
   '/src/features/marketing/launch/',
+  // Stories remain English while campaign copy changes. Translate this folder
+  // when the copy locks; every other marketing path remains audited.
+  '/src/features/marketing/stories/',
   '/src/app/[locale]/(public)/(marketing)/launch/',
+  // Unannounced Loopmaxxing landing behind KORTIX_PUBLIC_LOOPMAXXING_ENABLED
+  // (#12644): the copy is still being cut for the launch. Remove these entries
+  // and move the copy into i18n keys when the flag turns on.
+  '/src/app/[locale]/(public)/loopmaxxing/',
+  '/src/features/marketing/one-prompt/',
+  '/src/features/marketing/kit/announcement-bar.tsx',
+  // A talk deck presented in English (/talk): the slides are the speaker's words.
+  '/src/app/[locale]/talk/',
+  '/src/features/marketing/talk/',
   // Legal texts are English only by design: one authoritative version, like
   // the Terms of Service PDF (#8315). Their page chrome still uses i18n keys.
   '/src/app/[locale]/(public)/(seo)/legal/',
@@ -168,6 +182,66 @@ const ignoredPathParts = [
   // renderers parse, not UI copy; wrapping them in i18n keys would corrupt the
   // data and the tests that import the array verbatim.
   '/packages/ui/src/session/tool/foreign-tool-calls.ts',
+  // English-only copy of the marketing rebuild (#10912): its PR records the new
+  // home, /self-hosted and /enterprise copy as English in every locale. Exact
+  // files, so the rest of the marketing tree stays audited. Move the copy into
+  // i18n keys and delete each line when its page is translated.
+  '/src/app/[locale]/(public)/(marketing)/contact/page.tsx',
+  '/src/app/[locale]/(public)/(marketing)/enterprise/page.tsx',
+  '/src/app/[locale]/(public)/(marketing)/pricing/page.tsx',
+  '/src/app/[locale]/(public)/(marketing)/security/page.tsx',
+  '/src/app/[locale]/(public)/(marketing)/self-hosted/page.tsx',
+  '/src/app/[locale]/(public)/(seo)/blog/[slug]/page.tsx',
+  '/src/app/[locale]/(public)/(seo)/blog/page.tsx',
+  '/src/app/[locale]/(public)/(seo)/use-cases/[slug]/page.tsx',
+  '/src/app/[locale]/(public)/(seo)/use-cases/page.tsx',
+  '/src/components/home/footer.tsx',
+  '/src/components/home/product-menu.tsx',
+  '/src/features/marketing/enterprise/summary.ts',
+  '/src/features/marketing/how-it-work/step/step-models.tsx',
+  '/src/features/marketing/kit/copy-row.tsx',
+  '/src/features/marketing/landing-hero/sand-band-hero.tsx',
+  // The hero's "Set up with your coding agent" dialog (KRTX-5433), English like the hero.
+  '/src/features/marketing/agent-setup/agent-setup-cta.tsx',
+  '/src/features/marketing/landing-hero/session-window.tsx',
+  '/src/features/marketing/landing-sections/content.ts',
+  '/src/features/marketing/landing-sections/faq-section.tsx',
+  '/src/features/marketing/landing-sections/how-it-works-tabs.tsx',
+  // Stashed from the home page by founder call (2026-10-27); the component stays.
+  '/src/features/marketing/landing-sections/problem-solution.tsx',
+  '/src/features/marketing/landing-sections/trust-band.tsx',
+  '/src/features/marketing/landing-sections/use-case-teams.ts',
+  '/src/features/marketing/landing-sections/works-with-strip.tsx',
+  // The /pricing compare table, moved out of pricing/page.tsx (#12072); it renders for `en` alone.
+  '/src/features/marketing/pricing/compare-table.tsx',
+  '/src/features/marketing/security-page/approval-tabs.tsx',
+  '/src/features/marketing/security-page/summary.ts',
+  '/src/features/marketing/self-hosted/summary.ts',
+  '/src/features/marketing/surfaces/channel-content.ts',
+  '/src/features/marketing/surfaces/chat.tsx',
+  '/src/features/marketing/surfaces/compare-tabs.tsx',
+  '/src/features/marketing/surfaces/content.ts',
+  '/src/features/marketing/surfaces/frames.tsx',
+  '/src/features/marketing/surfaces/stages.tsx',
+  '/src/features/marketing/surfaces/surface-page.tsx',
+  '/src/lib/seo/public-content.ts',
+  // The settings deep-search index is English by design: its labels must equal
+  // the English card text the landing scrolls to, like the command palette
+  // registry (see the file's header, #12077).
+  '/packages/ui/src/workspace/admin/settings-search.ts',
+  // Bot role templates (#13082) are English data by design: a template's
+  // instructions are a prompt the person edits before creating the Bot (see the
+  // file's header). The picker chrome around them goes through `botPage`.
+  '/packages/ui/src/workspace/bots/bot-templates.ts',
+  // English-only copy of the design-system guidance rebuild (#12031): demo
+  // fixtures and section titles of the /design-system catalog. Exact files, so
+  // the rest of the tree stays audited. Move the copy into design-system keys
+  // and delete each line when the sections are translated.
+  '/src/app/[locale]/(public)/(marketing)/design-system/page.tsx',
+  '/src/app/[locale]/(public)/(marketing)/design-system/states-section.tsx',
+  '/src/app/[locale]/(public)/(marketing)/design-system/interaction-section.tsx',
+  '/src/app/[locale]/(public)/(marketing)/design-system/card-section.tsx',
+  '/src/app/[locale]/(public)/(marketing)/design-system/token-map-section.tsx',
 ];
 
 const ignoredFilePattern = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
@@ -222,6 +296,8 @@ const allowedLiteralValues = new Set([
   'Plain',
   'Slack',
   'GitHub',
+  // The ChatGPT plan's product name on the subscription usage card (#11816).
+  'ChatGPT (Codex)',
   'Linear',
   // Framework names in the design-system Select demos: proper nouns, like the
   // product names above.
@@ -241,6 +317,24 @@ const allowedLiteralValues = new Set([
   'my-recordings',
   'us-east-1',
   'arn:aws:iam::123456789012:role/kortix-capture',
+  // The email inbox form (#10866): a Resend API key prefix, the inbox username
+  // and domain examples, the From header's angle brackets, and the sender name
+  // the API sends when none is set (channel-email.ts), shown verbatim.
+  're_…',
+  'support',
+  // The managed inbox username example: `support` is reserved since #12504.
+  'orders',
+  'support@example.com',
+  'mail.example.com',
+  '&lt;',
+  '&gt;',
+  'Kortix Agent',
+  // Channels (#10893): a rule-set slug example a user types verbatim, the sample
+  // sender's name in the email channel mock, and a class list on a tiptap key
+  // the scanner reads as a heading.
+  'read_only',
+  'Maya',
+  'text-base font-semibold',
 ]);
 
 const ignoredAttributes = new Set([
@@ -888,15 +982,15 @@ function scanFile(file) {
       const coveredForeignToolFixture =
         file === path.join(uiSrcDir, 'session/tool/foreign-tool-calls.ts') &&
         catalogRoot === 'FOREIGN_TOOL_CALLS';
-      const coveredCompanyOsMessageKey =
-        file === path.join(srcDir, 'features/marketing/company-os-sections.tsx') &&
-        ['codePoints', 'runsPoints'].includes(catalogRoot);
       const coveredRoleCapabilityCopy =
         file === path.join(srcDir, 'components/iam/role-capability-model.ts') &&
         catalogRoot === 'AREA_COPY';
       const coveredSnapshotsFallbackCopy =
         file === path.join(uiSrcDir, 'customize/settings/tabs/snapshots-tab.tsx') &&
         catalogRoot === 'DEFAULT_SNAPSHOTS_COPY';
+      const coveredExperimentalFallbackCopy =
+        file === path.join(uiSrcDir, 'customize/settings/tabs/experimental-tab.tsx') &&
+        catalogRoot === 'DEFAULT_EXPERIMENTAL_COPY';
       const coveredPublicMetadata =
         file === path.join(srcDir, 'lib/seo/public-content.ts') &&
         localizedPublicMetadataText.has(node.text);
@@ -908,8 +1002,6 @@ function scanFile(file) {
         catalogRoot === 'SHADOW_SCALE' &&
         /^shadow-/.test(node.text);
       const coveredLocalizedSourceCatalog =
-        (file === path.join(srcDir, 'features/marketplace/marketplace-meta.tsx') &&
-          ['TYPE_META', 'TYPE_FILTERS', 'TYPE_SECTIONS'].includes(catalogRoot)) ||
         (file === path.join(uiSrcDir, 'session/composer/menus/slash-actions.ts') &&
           catalogRoot === 'SLASH_ACTIONS') ||
         (file === path.join(uiSrcDir, 'session/actions/session-label.ts') &&
@@ -922,8 +1014,6 @@ function scanFile(file) {
           catalogRoot === 'DEFAULT_COPY') ||
         (file === path.join(srcDir, 'lib/provisioning-stages.ts') &&
           ['STAGE_PROGRESS', 'STAGE_LABELS'].includes(catalogRoot)) ||
-        (file === path.join(srcDir, 'components/home/interactive-demo/chat/scenarios.tsx') &&
-          catalogRoot === 'SCENARIOS') ||
         (file === path.join(srcDir, 'app/[locale]/admin/utils/_components/constants.ts') &&
           ['MAINTENANCE_LEVELS', 'AVAILABLE_SERVICES'].includes(catalogRoot)) ||
         (file === path.join(srcDir, 'app/[locale]/a1o/content.ts') &&
@@ -937,10 +1027,6 @@ function scanFile(file) {
             'MOBILE_ROWS',
             'TERMINAL',
           ].includes(catalogRoot)) ||
-        (file === path.join(srcDir, 'features/marketing/interludes/content.ts') &&
-          ['asking', 'owning'].includes(catalogRoot)) ||
-        (file === path.join(srcDir, 'features/marketing/security/content.ts') &&
-          ['ACCORDION', 'STAGE_DATA', 'CTA'].includes(catalogRoot)) ||
         (file === path.join(srcDir, 'features/layout/user-menu-shared.tsx') &&
           ['HELP_LINKS', 'LEGAL_LINKS', 'THEME_OPTIONS'].includes(catalogRoot)) ||
         (file === path.join(uiSrcDir, 'workspace/projects/policies-panel.tsx') &&
@@ -949,22 +1035,12 @@ function scanFile(file) {
           catalogRoot === 'GATE_COPY_KEYS') ||
         (file === path.join(uiSrcDir, 'access/access/role-select.tsx') &&
           ['ACCOUNT_ROLE_DESCRIPTORS', 'PROJECT_ROLE_DESCRIPTORS'].includes(catalogRoot)) ||
-        (file === path.join(srcDir, 'features/marketing/how-it-work/web-panel-wrapper.tsx') &&
-          catalogRoot === 'DEMO_PANEL_TABS') ||
-        (file === path.join(srcDir, 'features/marketing/how-it-work/step/step-harness.tsx') &&
-          catalogRoot === 'STEPS') ||
-        (file === path.join(srcDir, 'features/marketing/component/capability-hero-artifacts.tsx') &&
-          ['TREE_ROWS', 'PRESENCE_ROWS', 'POLICY_ROWS', 'PRINCIPALS'].includes(catalogRoot)) ||
         (file ===
           path.join(uiSrcDir, 'customize/sections/view/gateway/_metrics.tsx') &&
           ['RANGES', 'chartConfig'].includes(catalogRoot)) ||
         (file ===
           path.join(uiSrcDir, 'customize/connectors/catalog/connector-categories.ts') &&
           catalogRoot === 'CURATED_SECTIONS') ||
-        (file === path.join(srcDir, 'components/home/interactive-demo/data.ts') &&
-          catalogRoot === 'AGENTS') ||
-        (file === path.join(srcDir, 'features/marketing/capabilities/content.ts') &&
-          ['agents', 'channels', 'automations', 'control'].includes(catalogRoot)) ||
         (file ===
           path.join(uiSrcDir, 'workspace/sidebar/modal/share-session-modal.tsx') &&
           catalogRoot === 'SESSION_SHARING_COPY') ||
@@ -975,9 +1051,6 @@ function scanFile(file) {
           catalogRoot === 'NODES' &&
           localizedRemainingUiText.has(node.text)) ||
         (file ===
-          path.join(srcDir, 'features/workspace/capabilities/index/customize-index-page.tsx') &&
-          catalogRoot === 'CARD_COPY') ||
-        (file ===
           path.join(uiSrcDir, 'internal/lib/capability-tab-routes.ts') &&
           ['CAPABILITY_TABS', 'FLAGGED_CAPABILITY_TABS'].includes(catalogRoot)) ||
         (file === path.join(uiSrcDir, 'customize/sections/connectors-view.tsx') &&
@@ -986,9 +1059,6 @@ function scanFile(file) {
           catalogRoot === 'LLM_TABS') ||
         (file === path.join(uiSrcDir, 'customize/settings/tabs/sandbox-tab.tsx') &&
           catalogRoot === 'TEMPLATE_STATE_LABEL') ||
-        (file === path.join(srcDir, 'lib/themes.ts') && catalogRoot === 'THEMES') ||
-        (file === path.join(srcDir, 'app/[locale]/(app)/projects/start/landing-terminal.tsx') &&
-          catalogRoot === 'COPY') ||
         (file === path.join(srcDir, 'app/[locale]/admin/analytics/page.tsx') &&
           ['RANGES', 'sessionsConfig', 'accountsConfig', 'burnConfig'].includes(catalogRoot)) ||
         (file === path.join(srcDir, 'features/accounts/settings/branding-tab.tsx') &&
@@ -1030,11 +1100,6 @@ function scanFile(file) {
         (file ===
           path.join(uiSrcDir, 'customize/sections/view/grant-mode-field.tsx') &&
           catalogRoot === 'GRANT_MODES') ||
-        (file === path.join(uiSrcDir, 'customize/migrate-to-v2/upgrade-defs.ts') &&
-          catalogRoot === 'PROJECT_UPGRADES') ||
-        (file ===
-          path.join(uiSrcDir, 'customize/migrate-to-v2/upgrade-view.tsx') &&
-          catalogRoot === 'DEFAULT_UPGRADES_COPY') ||
         (file === path.join(srcDir, 'features/workspace/settings/tabs/account-memberships.tsx') &&
           catalogRoot === 'DEFAULT_ACCOUNT_MEMBERSHIPS_COPY') ||
         (file === path.join(srcDir, 'features/workspace/settings/tabs/credits-tab.tsx') &&
@@ -1045,15 +1110,13 @@ function scanFile(file) {
       const coveredTechnicalCatalog =
         (file === path.join(srcDir, 'components/home/navbar.tsx') &&
           catalogRoot === 'DRAWER_SOCIALS') ||
-        (file === path.join(srcDir, 'components/instance/config.ts') &&
-          catalogRoot === 'INSTANCE_CONFIG') ||
-        (file === path.join(srcDir, 'features/marketing/connectors/policy-section.tsx') &&
-          ['TINT', 'DOT'].includes(catalogRoot)) ||
         (file === path.join(srcDir, 'features/marketing/landing/code-panels.tsx') &&
           catalogRoot === 'TOKEN_CLASS') ||
         (file === path.join(srcDir, 'features/marketing/how-it-work/step/step-computer.tsx') &&
           catalogRoot === 'TOOL_CALLS' &&
           node.text === 'bun test apps/api/src/billing') ||
+        (file === path.join(uiSrcDir, 'artifacts/artifact-downloads.ts') &&
+          catalogRoot === 'FORMAT_OF') ||
         (file === path.join(uiSrcDir, 'internal/lib/attachment-mime.ts') &&
           catalogRoot === 'MIME_BY_EXTENSION') ||
         (file === path.join(uiSrcDir, 'internal/lib/web-notifications.ts') &&
@@ -1063,16 +1126,22 @@ function scanFile(file) {
         (file.includes(`${path.sep}i18n${path.sep}`) && file.endsWith('.generated.ts')) ||
         (file === path.join(uiSrcDir, 'internal/lib/codemirror-pierre-theme.ts') &&
           ['dark', 'light'].includes(catalogRoot)) ||
-        (file === path.join(srcDir, 'lib/utils/memory-search-output.ts') &&
-          catalogRoot === 'EMPTY_RESULT');
-      const coveredPresentationCatalog =
-        (file === path.join(srcDir, 'app/[locale]/presentations/decks/security.tsx') &&
-          catalogRoot === 'ANSWERS') ||
-        (file === path.join(srcDir, 'app/[locale]/presentations/registry.ts') &&
-          catalogRoot === 'DECKS');
+        // Attribute value kinds ('string?', 'number?') of the doc editor's schema check: code, never shown.
+        (file === path.join(uiSrcDir, 'markdown/doc-editor/doc-attrs.ts') &&
+          ['NODE_ATTRS', 'MARK_ATTRS'].includes(catalogRoot)) ||
+        // Section id ↔ old account-hub tab id maps (`help: 'help'`): route ids, never shown.
+        (file === path.join(uiSrcDir, 'customize/project-settings/project-admin-sections.ts') &&
+          ['ACCOUNT_TAB_FOR_SECTION', 'SECTION_FOR_ACCOUNT_TAB'].includes(catalogRoot));
       const coveredLocalizedLeafCatalog =
         (file === path.join(srcDir, 'features/billing/billing-return.tsx') &&
           catalogRoot === 'RETURNS') ||
+        // Ledger badge labels, localized through
+        // localizeUiCatalog(TRANSACTION_BADGES, …, APP_REGISTRY_TRANSLATION_KEYS).
+        (file === path.join(srcDir, 'features/billing/transactions-table.tsx') &&
+          catalogRoot === 'TRANSACTION_BADGES') ||
+        // Message keys of spaces.view.tabEdit, read through t(copy.title) and friends.
+        (file === path.join(uiSrcDir, 'workspace/spaces/space-tabs.tsx') &&
+          catalogRoot === 'TARGET_COPY') ||
         (file === path.join(uiSrcDir, 'session/header/session-config-indicator.tsx') &&
           catalogRoot === 'BUSY_COPY') ||
         (file === path.join(uiSrcDir, 'session/panel/mobile-tool-drawer.tsx') &&
@@ -1091,7 +1160,7 @@ function scanFile(file) {
         (file ===
           path.join(uiSrcDir, 'customize/sections/view/gateway/gateway-overview.tsx') &&
           catalogRoot === 'METRICS') ||
-        (file === path.join(srcDir, 'app/[locale]/admin/projects/page.tsx') &&
+        (file === path.join(srcDir, 'app/[locale]/admin/workspaces/page.tsx') &&
           catalogRoot === 'STATUS_OPTIONS') ||
         (file === path.join(srcDir, 'components/iam/api-keys-card.tsx') &&
           catalogRoot === 'STATUS_BADGE') ||
@@ -1134,14 +1203,13 @@ function scanFile(file) {
         !coveredSessionsCopy &&
         !coveredSettingsRail &&
         !coveredForeignToolFixture &&
-        !coveredCompanyOsMessageKey &&
         !coveredRoleCapabilityCopy &&
         !coveredSnapshotsFallbackCopy &&
+        !coveredExperimentalFallbackCopy &&
         !coveredPublicMetadata &&
         !coveredWallpaperDownload &&
         !coveredDesignToken &&
         !coveredLocalizedSourceCatalog &&
-        !coveredPresentationCatalog &&
         !coveredLocalizedLeafCatalog &&
         !coveredTechnicalCatalog
       ) {

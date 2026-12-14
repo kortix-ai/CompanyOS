@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { PRICING_PLANS } from '@/features/billing/pricing-plans';
+import { SETUP_PROMPT } from '@kortix/shared/setup-guide';
 import { CANONICAL_ORIGIN, siteMetadata } from '@kortix/ui/internal/lib/site-metadata';
 
 // The blog is not listed here: it is its own app (kortix-ai/marketing), served
@@ -47,32 +48,6 @@ function loadContentTimestamps(): Record<string, string> {
   return contentTimestamps!;
 }
 
-export const STATIC_PUBLIC_ROUTES = [
-  '/',
-  '/a1o',
-  '/about',
-  '/careers',
-  '/changelog',
-  '/changelog/releases',
-  '/contact',
-  '/developers',
-  '/docs',
-  '/download',
-  '/enterprise',
-  '/legal',
-  '/marketplace',
-  '/pricing',
-  '/security',
-  '/self-hosted',
-  '/use-cases',
-  '/white-label',
-  '/cli',
-  '/desktop',
-  '/mobile',
-  '/slack',
-  '/teams',
-] as const;
-
 const MARKETING_RECORDS: PublicContentRecord[] = [
   {
     kind: 'marketing',
@@ -107,18 +82,10 @@ const MARKETING_RECORDS: PublicContentRecord[] = [
   },
   {
     kind: 'marketing',
-    slug: 'marketplace',
-    title: 'Marketplace: agents, skills and project templates',
-    description:
-      'Browse skills, agents, and commands from every source. Add them to a Kortix project in one click.',
-    htmlPath: '/marketplace',
-  },
-  {
-    kind: 'marketing',
     slug: 'developers',
     title: 'Developers: CLI, SDK and API for AI agents',
     description:
-      'Build with Kortix from the terminal: drive projects, sessions, and agents through the CLI and SDK, wire triggers and connectors, and land every change through a reviewed change request.',
+      'Build with Kortix from the terminal: drive workspaces, sessions, and agents through the CLI and SDK, wire triggers and connectors, and land every change through a reviewed change request.',
     htmlPath: '/developers',
     markdownPath: '/markdown/developers.md',
   },
@@ -127,7 +94,7 @@ const MARKETING_RECORDS: PublicContentRecord[] = [
     slug: 'careers',
     title: 'Careers',
     description:
-      'Open positions at Kortix — Marketing / Content, Sales, FDE / Services, Product / Eng, Product / R&D. Belgrade, Serbia and San Francisco. We hire for prolonged ownership.',
+      'Open positions at Kortix — FDE, GTM and MTS. Belgrade, Serbia and the US. We hire for prolonged ownership.',
     htmlPath: '/careers',
   },
   {
@@ -155,8 +122,9 @@ const MARKETING_RECORDS: PublicContentRecord[] = [
   {
     kind: 'marketing',
     slug: 'enterprise',
-    title: 'Enterprise AI agents: SSO, SCIM, audit, your VPC',
-    description: PRICING_PLANS.find((plan) => plan.id === 'enterprise')?.note,
+    title: 'Kortix for Enterprise',
+    description:
+      'One CompanyOS for every team: agents, skills and memory in one place you own, on Kortix Cloud, your VPC or on-prem, with any model.',
     htmlPath: '/enterprise',
     markdownPath: '/markdown/enterprise.md',
   },
@@ -190,6 +158,55 @@ const MARKETING_RECORDS: PublicContentRecord[] = [
   },
   {
     kind: 'marketing',
+    slug: 'services',
+    // "AI Transformation" is allowed here only (kortix-brand decisions.md D15).
+    title: 'AI Transformation, done for you',
+    description:
+      'AI strategy, transformation and education: we map how your company works, unify your data, automate the work, build your software and train your team.',
+    htmlPath: '/services',
+  },
+  {
+    kind: 'marketing',
+    slug: 'case-studies',
+    title: 'Case studies',
+    description:
+      'What runs on CompanyOS: a science agent at City University of Hong Kong, and agents that write software, research candidates, match invoices and evaluate every deal.',
+    htmlPath: '/case-studies',
+  },
+  {
+    kind: 'marketing',
+    slug: 'framework',
+    title: 'The Kortix framework',
+    description:
+      'Kortix is a backend framework for AI agents: a project is a git repository, kortix.yaml declares the agents, skills, tools and triggers, every session runs the open-source pi coding agent on its own computer, and @kortix/sdk and @kortix/ui compose your own experience.',
+    htmlPath: '/framework',
+  },
+  {
+    kind: 'marketing',
+    slug: 'multiplayer',
+    title: 'Multiplayer AI',
+    description:
+      'One AI for the whole team: the same agents, skills, Drive and connectors for everyone, in the web, desktop and mobile apps, Slack and Microsoft Teams, with people reviewing and approving what agents do.',
+    htmlPath: '/multiplayer',
+  },
+  {
+    kind: 'marketing',
+    slug: 'sovereign',
+    title: 'Sovereign and open',
+    description:
+      'Kortix is open source. Run it on Kortix Cloud, in your VPC or on-prem, with any model and your own keys, and keep your agents, skills and files in a git repo you own.',
+    htmlPath: '/sovereign',
+  },
+  {
+    kind: 'marketing',
+    slug: 'compliance',
+    title: 'Compliance',
+    description:
+      'SAML 2.0 single sign-on, SCIM 2.0 directory sync, roles and groups, approval rules you set, and an audit log you can export or stream. SOC 2 Type I verified.',
+    htmlPath: '/compliance',
+  },
+  {
+    kind: 'marketing',
     slug: 'self-hosted',
     title: 'Self-hosted AI agents on your infrastructure',
     description:
@@ -202,7 +219,7 @@ const MARKETING_RECORDS: PublicContentRecord[] = [
     slug: 'white-label',
     title: 'White-label: your AI product on Platinum.dev compute',
     description:
-      'Fork Kortix, put your brand on it, and sell it as your own product. The license is free. The one requirement is that your compute runs on Platinum.dev.',
+      'Fork Kortix, put your brand on it, and sell it as your own product. The license is free. It requires that your compute runs on Platinum.dev.',
     htmlPath: '/white-label',
     markdownPath: '/markdown/white-label.md',
   },
@@ -224,18 +241,10 @@ const MARKETING_RECORDS: PublicContentRecord[] = [
   },
   {
     kind: 'marketing',
-    slug: 'cli',
-    title: 'Kortix CLI: your company from the terminal',
-    description:
-      'One kortix binary for people and agents: init, ship and chat with projects, script access and audit, and self-host the whole stack. macOS and Linux, x86_64 and arm64, WSL on Windows.',
-    htmlPath: '/cli',
-  },
-  {
-    kind: 'marketing',
     slug: 'slack',
     title: 'Kortix in Slack: one thread, one session',
     description:
-      'Mention Kortix in a Slack thread. An agent runs the session on its own machine, streams progress into the thread, and asks for approval in the thread before it acts, as the person who asked.',
+      'Mention Kortix in a Slack thread. An agent runs the session on its own machine, streams progress into the thread, and asks for approval in the thread before it acts. Kortix checks the sender is a member; the agent acts with its own permissions.',
     htmlPath: '/slack',
   },
   {
@@ -348,8 +357,19 @@ const MDX_WRAPPER_TAGS = new Set([
   'StatGrid',
   'Steps',
   'Tabs',
+  'ToolList',
 ]);
-const MDX_BLOCK_TAGS = new Set(['AccordionItem', 'Callout', 'Card', 'Fact', 'Step', 'Tab']);
+const MDX_BLOCK_TAGS = new Set([
+  'AccordionItem',
+  'Callout',
+  'Card',
+  'ExampleRun',
+  'Expandable',
+  'Fact',
+  'Step',
+  'Tab',
+  'ToolNeed',
+]);
 
 // `:::warning[Title]` opens a container directive; a bare `:::` closes it.
 // Agent-facing markdown has no directive syntax, so both render as a
@@ -392,6 +412,25 @@ function renderCard(attrs: Record<string, string>, body?: string): string {
   return body && body !== title ? `- ${link}: ${body.trim()}` : `- ${link}`;
 }
 
+/** A copyable prompt or file: its title, then the text as a fenced block. */
+function renderCopyBlock(attrs: Record<string, string>): string {
+  const title = attrs.title ? `**${attrs.title}**\n\n` : '';
+  return `${title}\`\`\`${attrs.lang ?? ''}\n${(attrs.code ?? '').trim()}\n\`\`\``;
+}
+
+/**
+ * `<SetupPrompt />` (blume-components/SetupPrompt.astro): the general-purpose
+ * setup prompt from @kortix/shared, as a fenced block, so an agent reading the
+ * Markdown twin gets the same words the page shows.
+ */
+function renderSetupPrompt(): string {
+  return `\`\`\`text\n${SETUP_PROMPT}\n\`\`\``;
+}
+
+function renderToolNeed(attrs: Record<string, string>): string {
+  return `- **${attrs.name || 'Tool'}**${attrs.tag ? ` (${attrs.tag})` : ''}`;
+}
+
 function renderMdxTagLine(line: string, stack: MdxRenderContext[]): string | null | undefined {
   if (/^\s*<a\b[^>]*\/?>\s*$/.test(line)) return null;
 
@@ -423,6 +462,9 @@ function renderMdxTagLine(line: string, stack: MdxRenderContext[]): string | nul
     if (tag === 'Figure') return attrs.caption ? `> Figure: ${attrs.caption}` : null;
     if (tag === 'Stat') return `- **${attrs.value || 'Stat'}:** ${attrs.label || ''}`.trimEnd();
     if (tag === 'Card') return renderCard(attrs);
+    if (tag === 'CopyBlock') return renderCopyBlock(attrs);
+    if (tag === 'SetupPrompt') return renderSetupPrompt();
+    if (tag === 'ToolNeed') return renderToolNeed(attrs);
     return undefined;
   }
 
@@ -446,15 +488,25 @@ function renderMdxTagLine(line: string, stack: MdxRenderContext[]): string | nul
     stack.push({ tag });
     return attrs.title ? `### ${attrs.title}` : null;
   }
-  // A tab or an accordion item shows one of several panels. Markdown shows
-  // every panel in order, each under its label.
-  if (tag === 'Tab' || tag === 'AccordionItem') {
+  // A tab, an accordion item or an expandable shows one panel at a time.
+  // Markdown shows every panel in order, each under its label.
+  if (tag === 'Tab' || tag === 'AccordionItem' || tag === 'Expandable') {
     stack.push({ tag });
     return attrs.title ? `**${attrs.title}**` : null;
   }
   if (tag === 'Fact') {
     stack.push({ tag });
     return attrs.label ? `- **${attrs.label}:**` : '-';
+  }
+  if (tag === 'ToolNeed') {
+    stack.push({ tag });
+    return `${renderToolNeed(attrs)}:`;
+  }
+  // An illustrative run: its title and prompt, then the summary, as a quote.
+  if (tag === 'ExampleRun') {
+    stack.push({ tag, quote: true });
+    const prompt = attrs.message ? `\n>\n> Prompt: ${attrs.message}` : '';
+    return `> **${attrs.title || 'Example run'}**${prompt}\n>`;
   }
 
   return undefined;
@@ -500,6 +552,12 @@ export function renderPlainMarkdownFromMdx(source: string): string {
       continue;
     }
 
+    // An MDX comment ({/* … */}) is a note for editors and generators, never content.
+    if (line.includes('{/*')) {
+      line = line.replace(/\s*\{\/\*[\s\S]*?\*\/\}/g, '');
+      if (!line.trim()) continue;
+    }
+
     const directiveClose = stack.length && stack[stack.length - 1].tag === 'directive';
     if (directiveClose && DIRECTIVE_CLOSE.test(line)) {
       stack.pop();
@@ -519,12 +577,14 @@ export function renderPlainMarkdownFromMdx(source: string): string {
     }
 
     if (/^\s*<[A-Z][A-Za-z0-9_.]*\b/.test(line) && !closesTag(line)) {
+      // A CopyBlock's code keeps its line breaks and indentation.
+      const copyBlock = /^\s*<CopyBlock\b/.test(line);
       const tagLines = [line.trim()];
       while (index + 1 < lines.length && !closesTag(tagLines.join(' '))) {
         index += 1;
-        tagLines.push(lines[index].trim());
+        tagLines.push(copyBlock ? lines[index] : lines[index].trim());
       }
-      line = tagLines.join(' ');
+      line = tagLines.join(copyBlock ? '\n' : ' ');
     }
 
     const transformed = renderMdxTagLine(line, stack);
@@ -550,6 +610,9 @@ function sourceDocuments(kind: 'docs' | 'use-case'): SourceDocument[] {
     const source = fs.readFileSync(sourcePath, 'utf8');
     const frontmatter = parseFrontmatter(source);
     if (frontmatter.draft === 'true' && process.env.NODE_ENV === 'production') return [];
+    // A `noindex` page is built and reachable by link, and nothing indexes it: not the sitemap,
+    // llms.txt, the Markdown copies or the agent APIs.
+    if (frontmatter.noindex === 'true') return [];
 
     const relative = path
       .relative(root, sourcePath)
@@ -608,7 +671,7 @@ function renderMarketingMarkdown(record: PublicContentRecord): string {
     `- [Documentation](${CANONICAL_ORIGIN}/docs)`,
     `- [Blog](${CANONICAL_ORIGIN}/blog)`,
     `- [Use cases](${CANONICAL_ORIGIN}/use-cases)`,
-    `- [GitHub](https://github.com/kortix-ai/suna)`,
+    `- [GitHub](https://github.com/kortix-ai/CompanyOS)`,
   ];
 
   if (record.slug === 'pricing' || record.slug === 'enterprise') {

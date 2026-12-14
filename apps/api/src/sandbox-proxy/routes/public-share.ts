@@ -1,18 +1,23 @@
-import { Context, Hono } from 'hono';
+import { createRoute, z } from '@hono/zod-openapi';
+import { Context } from 'hono';
+import { errors, json, makeOpenApiApp } from '../../openapi';
 import { normalizeForwardedHeader } from '../../lib/request-url';
 import {
   PUBLIC_SHARE_BLOCKED_PORTS,
+  PUBLIC_SHARE_VIEW_ALLOW,
   PUBLIC_SHARE_VIEW_METHODS,
   STATIC_FILE_SHARE_PORT,
+  isViewOnlyShare,
   resolvePublicShare,
   resourceProxyPath,
   touchPublicShare,
   transcriptShareViewerUrl,
 } from '../../shared/session-public-shares';
-import { previewOriginFor } from '../preview-hosts';
+import { previewOriginFor, sandboxHostLabel } from '../preview-hosts';
+import { notePreviewPortInUse } from '../preview-ports-in-use';
 import { forwardToSandbox, stripFrameAncestors } from './preview';
 
-const publicShareApp = new Hono();
+const publicShareApp = makeOpenApiApp();
 
 /**
  * The path form serves share-author content on the API origin. That origin
@@ -48,9 +53,11 @@ export function publicResponseHeaders(upstreamHeaders: Headers, origin: string):
   headers.append('Content-Security-Policy', PUBLIC_SHARE_SANDBOX_CSP);
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Referrer-Policy', 'no-referrer');
+  // A public share carries no credential, so any page may read it: answer `*`,
+  // never the caller's own Origin (a reflected Origin reads like an allowlist bypass).
   if (origin) {
-    headers.set('Access-Control-Allow-Origin', origin);
-    headers.set('Access-Control-Allow-Credentials', 'false');
+    headers.set('Access-Control-Allow-Origin', '*');
+    headers.delete('Access-Control-Allow-Credentials');
   }
   return headers;
 }
@@ -89,8 +96,21 @@ function publicOrigin(c: Context): string {
   return `${proto}://${host}`;
 }
 
-publicShareApp.get('/:token', async (c) => {
-  const token = c.req.param('token');
+publicShareApp.openapi(createRoute({
+  method: 'get',
+  path: '/{token}',
+  operationId: 'preview.public_shares.get',
+  'x-kortix-action': 'none',
+  'x-kortix-exposure': 'agent',
+  tags: ['preview'],
+  summary: 'Resolve a public share link: what it shares and the URL that opens it',
+  request: { params: z.object({ token: z.string() }) },
+  responses: {
+    200: json(z.object({ share: z.record(z.string(), z.any()) }), 'The share'),
+    ...errors(404, 410),
+  },
+}), async (c) => {
+  const { token } = c.req.valid('param');
   const resolved = await resolvePublicShare(token);
   if (!resolved.ok) return c.json({ error: resolved.error }, resolved.status as any);
   const row = resolved.row;
@@ -110,6 +130,16 @@ publicShareApp.get('/:token', async (c) => {
         ? previewOriginFor(row.externalId, STATIC_FILE_SHARE_PORT)
         : null
     : null;
+  // Whoever opens the link next reaches this port's own host: its certificate
+  // may be issued (the self-host TLS gate, preview-ports-in-use.ts).
+  if (previewOrigin && row.externalId) {
+    await notePreviewPortInUse({
+      sandboxLabel: sandboxHostLabel(row.externalId),
+      externalId: row.externalId,
+      port: row.resourceType === 'file' ? STATIC_FILE_SHARE_PORT : row.port!,
+      opener: `account:${row.accountId}`,
+    }).catch(() => false);
+  }
   // A transcript share is rendered by the web app, not by the sandbox.
   const publicUrl = row.resourceType === 'transcript'
     ? transcriptShareViewerUrl(token)
@@ -151,18 +181,18 @@ async function forwardPublicShare(c: any, args: {
   redirectPrefix: string;
 }) {
   const method = c.req.method.toUpperCase();
-  if (args.share.resourceType === 'file' && !PUBLIC_SHARE_VIEW_METHODS.has(method)) {
-    return c.json({ error: 'This public share is view-only' }, 405);
-  }
-  // A view-mode PREVIEW share must also be view-only: without this gate a holder
-  // of a `mode:'view'` preview link could POST/PUT/DELETE to the sandboxed
-  // preview app. Mirrors the file branch above. See SSR-PV1 (weekly pentest #4).
-  if (
-    args.share.resourceType === 'preview' &&
-    args.share.mode === 'view' &&
-    !PUBLIC_SHARE_VIEW_METHODS.has(method)
-  ) {
-    return c.json({ error: 'This public share is view-only' }, 405);
+  // A view-only share must also be view-only on this path: without this gate a
+  // holder of a view link could POST/PUT/DELETE to the sandboxed preview app.
+  // See SSR-PV1 (weekly pentest #4).
+  //
+  // The predicate is the SHARED allowlist the preview origin asks, not
+  // `mode === 'view'`: `mode` is a free-form column, so an exact-string
+  // denylist would treat every value it has not heard of as writable while the
+  // preview origin refuses it. The two edges must agree on the same share.
+  // KRTX-3380 (http.contract): the 405 carries `Allow` so a generic client
+  // can retry with a method the resource actually supports.
+  if (isViewOnlyShare(args.share) && !PUBLIC_SHARE_VIEW_METHODS.has(method)) {
+    return c.json({ error: 'This public share is view-only' }, 405, { Allow: PUBLIC_SHARE_VIEW_ALLOW });
   }
 
   const origin = c.req.header('Origin') || '';
@@ -268,6 +298,10 @@ publicShareApp.all('/:token/file/*', async (c) => {
   });
 });
 
+// One edge, both forms: Hono's non-strict match serves `/…/<token>/<port>` and
+// `/…/<token>/<port>/` here. Port roots once had a `/:token/:port` redirect of
+// their own in front of it; the wildcard answered first, so it never ran
+// (KRTX-4518).
 publicShareApp.all('/:token/:port/*', async (c) => {
   const token = c.req.param('token');
   const port = Number(c.req.param('port'));
@@ -307,13 +341,6 @@ publicShareApp.all('/:token/:port/*', async (c) => {
     queryString: upstreamUrl.search,
     redirectPrefix: `/v1/p/public-share/${token}/${port}`,
   });
-});
-
-publicShareApp.all('/:token/:port', async (c) => {
-  const token = c.req.param('token');
-  const port = c.req.param('port');
-  const url = new URL(c.req.url);
-  return c.redirect(`/v1/p/public-share/${token}/${port}/${url.search}`, 301);
 });
 
 export { publicShareApp };

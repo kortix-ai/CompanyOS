@@ -1,10 +1,12 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { Client } from "pg";
 import {
   LOCAL_AUTH_EMAIL_HOOK_SECRET,
   LOCAL_GATEWAY_INTERNAL_TOKEN,
+  LOCAL_IMESSAGE_LINE_HANDLE,
+  LOCAL_IMESSAGE_WEBHOOK_SECRET,
   LOCAL_PLATFORM_ADMIN_EMAIL,
   LOCAL_STRIPE_WEBHOOK_SECRET,
   LOCAL_FLOW_API_KEY_SECRET,
@@ -201,6 +203,25 @@ export function withWorktreeDatabase(
   return { ...environment, DB_URL: url.toString() };
 }
 
+/**
+ * A branch database gets `auth.users` and `auth.sessions` from the primary
+ * through two triggers on the primary (`kortix_wt_push_user`,
+ * `kortix_wt_push_session`). With the sessions trigger missing, every token
+ * the runner mints fails the API's liveness check (`jwt_session-not-live`,
+ * 401) and no flow can sign in. `pnpm worktree start` reinstalls both and
+ * reconciles; the runner does the same before it starts the API. Null for any
+ * other database mode.
+ */
+export function branchAuthSyncTarget(
+  topology: LocalTopology,
+  environment: LocalSupabaseEnvironment,
+): { primaryUrl: string; worktreeName: string } | null {
+  if (topology.marker?.dbMode !== "branch" || !topology.worktreeName || !environment.DB_URL) return null;
+  const primary = new URL(environment.DB_URL);
+  primary.pathname = "/postgres";
+  return { primaryUrl: primary.toString(), worktreeName: topology.worktreeName };
+}
+
 function localSupabaseCommand(topology: LocalTopology): string[] {
   const args = ["supabase"];
   if (topology.marker?.dbMode === "isolated") {
@@ -300,13 +321,15 @@ export async function ensureLocalSupabase(
   // `studio` (the dashboard) and `imgproxy` (storage image transforms): no
   // test uses either, and they were the largest pulls of a CI lane's
   // 108 s `supabase start` (browser-1, run 38777589705). scripts/dev-local.sh
-  // excludes the same two.
+  // excludes the same two. `postgrest`: nothing calls the Data API (flow
+  // SEC-K), and on a fresh database it made the start wait its 30 s health
+  // timeout for the `kortix` schema, which exists only after migrations.
   const command = [
     ...localSupabaseCommand(topology),
     "start",
     "--ignore-health-check",
     "-x",
-    "studio,imgproxy",
+    "studio,imgproxy,postgrest",
   ];
   const started = Bun.spawn(command, {
     cwd: topology.root,
@@ -353,11 +376,80 @@ export function localMigrationPlan(
   };
 }
 
+/**
+ * The migration files this tree adds or changes against `origin/dev`
+ * (committed, staged, modified or untracked), relative to the repo root.
+ * `null` when git cannot answer (no `origin/dev`, not a checkout): the guard
+ * then has nothing to compare and does not refuse.
+ */
+export function branchOnlyMigrations(root: string): string[] | null {
+  const git = (args: string[]) => {
+    const out = spawnSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return out.status === 0 ? out.stdout : null;
+  };
+  const changed = git(["diff", "--name-only", "--diff-filter=AMR", "origin/dev", "--", "packages/db/migrations"]);
+  const untracked = git(["ls-files", "--others", "--exclude-standard", "--", "packages/db/migrations"]);
+  if (changed === null || untracked === null) return null;
+  return [...new Set(`${changed}\n${untracked}`.split("\n").map((line) => line.trim()).filter(Boolean))].sort();
+}
+
+/** Set to `1` to migrate the shared database anyway (a person who means it). */
+export const SHARED_DB_MIGRATE_OVERRIDE = "KORTIX_SHARED_DB_MIGRATE";
+
+/**
+ * Why `ensureLocalMigrations` must not migrate this database, or null.
+ *
+ * A shared-mode worktree (and the primary checkout) migrates the primary
+ * database `127.0.0.1:54322/postgres`, which every other stack on the machine
+ * reads. A branch migration applied there changes the schema under every
+ * other session (learning 2026-11-06T040313Z: a unique index broke project
+ * creation for every stack on the machine). A worktree with its own database
+ * (`--db`: `kortix_wt_<slug>`, or `--full-supabase`) and CI (a fresh
+ * database per job) are never refused.
+ */
+export function sharedDatabaseMigrationRefusal(input: {
+  topology: Pick<LocalTopology, "marker" | "worktreeName">;
+  dbUrl: string;
+  branchOnly: string[] | null;
+  env: Record<string, string | undefined>;
+}): string | null {
+  const { topology, dbUrl, branchOnly, env } = input;
+  if (env.CI && env.CI !== "false" && env.CI !== "0") return null;
+  if (env[SHARED_DB_MIGRATE_OVERRIDE] === "1") return null;
+  const mode = topology.marker?.dbMode;
+  if (mode === "branch" || mode === "isolated") return null;
+  let database: string;
+  try {
+    database = decodeURIComponent(new URL(dbUrl).pathname.replace(/^\//, ""));
+  } catch {
+    return null;
+  }
+  if (database !== "postgres") return null;
+  if (!branchOnly || branchOnly.length === 0) return null;
+  const shown = branchOnly.slice(0, 5).map((file) => `  ${file}`).join("\n");
+  const more = branchOnly.length > 5 ? `\n  … and ${branchOnly.length - 5} more` : "";
+  const slug = topology.worktreeName ?? "<slug>";
+  return [
+    `refused: this tree has ${branchOnly.length} migration file(s) that origin/dev does not have, and the test database is the SHARED primary database (${dbUrl.replace(/\/\/[^@]*@/, "//")}).`,
+    shown + more,
+    "Applying them there changes the schema under every other stack on this machine.",
+    `Give the work its own database: create the worktree with --db (pnpm worktree create --name ${slug} --db --yes --no-start; the worktree skill), then run pnpm test there.`,
+    `(${SHARED_DB_MIGRATE_OVERRIDE}=1 migrates the shared database anyway.)`,
+  ].join("\n");
+}
+
 export async function ensureLocalMigrations(
   topology: LocalTopology,
   supabase: LocalSupabaseEnvironment,
 ): Promise<void> {
   const plan = localMigrationPlan(topology, supabase);
+  const refusal = sharedDatabaseMigrationRefusal({
+    topology,
+    dbUrl: plan.env.DATABASE_URL!,
+    branchOnly: branchOnlyMigrations(topology.root),
+    env: process.env,
+  });
+  if (refusal) throw new Error(refusal);
   const migrated = Bun.spawn(plan.command, {
     cwd: plan.cwd,
     env: plan.env,
@@ -369,73 +461,13 @@ export async function ensureLocalMigrations(
   if (exitCode !== 0) {
     throw new Error(`local database migration exited with code ${exitCode}`);
   }
-  await waitForLocalPostgrest(supabase);
-}
-
-export interface PostgrestReadinessDeps {
-  reload?: (dbUrl: string) => Promise<void>;
-  fetch?: (url: string, init?: RequestInit) => Promise<Response>;
-  sleep?: (ms: number) => Promise<void>;
-  now?: () => number;
-  timeoutMs?: number;
-}
-
-/**
- * Waits until PostgREST serves the migrated schema.
- *
- * `supabase start` on an empty database boots PostgREST before the `kortix`
- * schema exists. Its first schema-cache load fails (`3F000`) and it retries
- * with exponential backoff, answering `503 PGRST002` meanwhile. Without this
- * wait, a flow that calls `/rest/v1` (SEC-K) ran inside that backoff window.
- * A `reload schema` notification loads the cache at once.
- *
- * Returns when the REST gateway is unreachable: the runner itself needs only
- * Auth and Postgres, and a flow that needs PostgREST reports its own error.
- */
-export async function waitForLocalPostgrest(
-  supabase: LocalSupabaseEnvironment,
-  deps: PostgrestReadinessDeps = {},
-): Promise<void> {
-  const { API_URL, DB_URL, ANON_KEY } = supabase;
-  if (!API_URL || !DB_URL || !ANON_KEY) return;
-  const reload = deps.reload ?? notifyPostgrestReload;
-  const request = deps.fetch ?? ((url, init) => fetch(url, init));
-  const sleep = deps.sleep ?? ((ms) => Bun.sleep(ms));
-  const now = deps.now ?? Date.now;
-  const timeoutMs = deps.timeoutMs ?? 60_000;
-  const deadline = now() + timeoutMs;
-  let lastBody = "";
-  for (let attempt = 0; ; attempt += 1) {
-    // Re-send every 2 s: a notification that lands while PostgREST
-    // reconnects is lost.
-    if (attempt % 4 === 0) await reload(DB_URL).catch(() => {});
-    let response: Response;
-    try {
-      response = await request(`${API_URL}/rest/v1/`, {
-        headers: { apikey: ANON_KEY },
-        signal: AbortSignal.timeout(5_000),
-      });
-    } catch {
-      return;
-    }
-    if (response.status !== 503) return;
-    lastBody = (await response.text()).slice(0, 200);
-    if (now() >= deadline) {
-      throw new Error(
-        `local PostgREST still answers 503 after ${Math.round(timeoutMs / 1000)}s: ${lastBody}`,
-      );
-    }
-    await sleep(500);
-  }
-}
-
-async function notifyPostgrestReload(dbUrl: string): Promise<void> {
-  const client = new Client({ connectionString: dbUrl });
-  await client.connect();
-  try {
-    await client.query("NOTIFY pgrst, 'reload schema'");
-  } finally {
-    await client.end();
+  const branch = branchAuthSyncTarget(topology, supabase);
+  if (branch) {
+    const { primaryDb, syncBranchUsers } = await import("../../../scripts/worktree/lib/branch-db");
+    const db = primaryDb(branch.primaryUrl);
+    if (!db) throw new Error("no primary Supabase container for the branch database");
+    const error = syncBranchUsers(db, branch.worktreeName);
+    if (error) throw new Error(`branch database auth sync: ${error}`);
   }
 }
 
@@ -587,6 +619,8 @@ export function localApiEnvironment(options: {
   gatewayPort: number;
   apiUrl: string;
   supabase: LocalSupabaseEnvironment;
+  /** The fake Platinum of the config volume flows (`localFakePlatinumPort`); without it, Platinum is unreachable. */
+  platinumUrl?: string;
 }): Record<string, string> {
   const { apiPort, webPort, gatewayPort, apiUrl } = options;
   const { DB_URL, API_URL, ANON_KEY, SERVICE_ROLE_KEY, JWT_SECRET, S3_PROTOCOL_ACCESS_KEY_ID, S3_PROTOCOL_ACCESS_KEY_SECRET } = options.supabase;
@@ -662,6 +696,8 @@ export function localApiEnvironment(options: {
     KORTIX_OAUTH_REFRESH_GRACE_MS: "2000",
     KORTIX_TRIGGER_SCHEDULER_ENABLED: "false",
     KORTIX_WORKERS_ENABLED: "false",
+    // Held connector calls (CONN-42) and Capture ingest (CAP-2) run only as queued jobs.
+    KORTIX_JOB_WORKER_ENABLED: "true",
     // The App deploy route kicks its worker directly, so the general
     // switch above does not cover it. Every provider here points at an
     // unreachable address, so driving a sandbox build only races a doomed
@@ -671,22 +707,28 @@ export function localApiEnvironment(options: {
     // `queued`, so APP-7 is deterministic.
     KORTIX_APPS_WORKER_ENABLED: "static",
     KORTIX_BILLING_INTERNAL_ENABLED: "true",
-    ALLOWED_SANDBOX_PROVIDERS: "platinum,daytona",
+    ALLOWED_SANDBOX_PROVIDERS: "platinum",
     PLATINUM_API_KEY: "local-test-provider-disabled",
-    PLATINUM_API_URL: "http://127.0.0.1:1",
-    DAYTONA_API_KEY: "local-test-provider-disabled",
-    DAYTONA_SERVER_URL: "http://127.0.0.1:1",
-    DAYTONA_TARGET: "local-test-provider-disabled",
+    // Config volume calls reach the fake Platinum (CFGV flows); every other
+    // Platinum call fails as from an unreachable host (fake-platinum-server.ts).
+    PLATINUM_API_URL: options.platinumUrl ?? "http://127.0.0.1:1",
     STRIPE_SECRET_KEY: "sk_test_local_flow_runner_disabled",
     STRIPE_WEBHOOK_SECRET: LOCAL_STRIPE_WEBHOOK_SECRET,
-    PIPEDREAM_WEBHOOK_SECRET: "local-flow-runner-disabled",
     SLACK_CLIENT_ID: "local-flow-runner-disabled",
     SLACK_CLIENT_SECRET: "local-flow-runner-disabled",
     SLACK_SIGNING_SECRET: "local-flow-runner-disabled",
+    // Bots over iMessage (BOT-2): the dev-only `local` provider. It verifies
+    // webhooks with this secret and records sends in memory; nothing leaves
+    // the process. The inbound job runs on KORTIX_JOB_WORKER_ENABLED above.
+    IMESSAGE_PROVIDER: "local",
+    IMESSAGE_WEBHOOK_SECRET: LOCAL_IMESSAGE_WEBHOOK_SECRET,
+    IMESSAGE_LINE_HANDLE: LOCAL_IMESSAGE_LINE_HANDLE,
     LLM_GATEWAY_BASE_URL: "",
     LLM_GATEWAY_PROXY_PORT: String(gatewayPort),
     GATEWAY_INTERNAL_TOKEN: LOCAL_GATEWAY_INTERNAL_TOKEN,
     TUNNEL_ENABLED: "true",
+    // Kortix in Chrome: the API serves /v1/chrome/* (the CHR flows).
+    KORTIX_CHROME_ENABLED: "true",
     TUNNEL_SIGNING_SECRET: "local-flow-runner-tunnel-signing-secret",
     // One connection string configures delivery, exactly as an operator
     // sets it — so the local suite exercises the EMAIL_URL path itself.
@@ -697,7 +739,6 @@ export function localApiEnvironment(options: {
       : {}),
     EMAIL_FROM: "Kortix Local <noreply@kortix.local>",
     AUTH_EMAIL_HOOK_SECRET: LOCAL_AUTH_EMAIL_HOOK_SECRET,
-    KORTIX_MARKETPLACE_EXTERNAL_ENABLED: "0",
     // Private channels are per deployment; SPACE-24..29 run them, a skip fails the local run.
     KORTIX_PRIVATE_CHANNELS_ENABLED: "true",
     KORTIX_MODEL_CATALOG_LIVE_ENABLED: "0",
@@ -807,6 +848,24 @@ export async function ensureLocalWeb(
   };
 }
 
+/**
+ * The port of the fake Platinum the deterministic stack starts beside its API:
+ * two above the gateway's, inside the worktree's port block.
+ */
+export function localFakePlatinumPort(topology: LocalTopology): number {
+  return (topology.marker?.ports.gateway ?? 8090) + 2;
+}
+
+/** Whether the fake Platinum answers on `port`. */
+async function fakePlatinumHealthy(port: number): Promise<boolean> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/__fake/health`, { signal: AbortSignal.timeout(2_000) });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function ensureLocalStack(
   topology: LocalTopology,
   options: { autoStart: boolean; supabase: LocalSupabaseEnvironment },
@@ -817,6 +876,14 @@ export async function ensureLocalStack(
   if (apiWasHealthy && !(await localApiUsesTestProfile(topology.apiUrl))) {
     throw new Error(
       `local API at ${topology.apiUrl} does not use the deterministic test profile; stop that development stack and rerun pnpm test`,
+    );
+  }
+  const platinumPort = localFakePlatinumPort(topology);
+  // A reused API calls the fake Platinum its run started; without it every config volume call fails as a network error.
+  if (apiWasHealthy && !(await fakePlatinumHealthy(platinumPort))) {
+    throw new Error(
+      `local API at ${topology.apiUrl} is running, but the fake Platinum it calls does not answer on 127.0.0.1:${platinumPort} ` +
+        `(apps/api/src/__tests__/helpers/fake-platinum-server.ts, started by tests/src/core/local-stack.ts); stop that API and rerun pnpm test, which starts both`,
     );
   }
   if (apiWasHealthy && gatewayWasHealthy) {
@@ -832,18 +899,43 @@ export async function ensureLocalStack(
   const webPort = topology.marker?.ports.web ?? 3000;
   const gatewayPort = topology.marker?.ports.gateway ?? 8090;
   const owned: Bun.Subprocess[] = [];
+  const apiEnvironment = localApiEnvironment({
+    apiPort,
+    webPort,
+    gatewayPort,
+    apiUrl: topology.apiUrl,
+    supabase: options.supabase,
+    platinumUrl: `http://127.0.0.1:${platinumPort}`,
+  });
+  // The fake Platinum starts before the API that calls it, with the API's own
+  // environment (it reads the API config); one left by an earlier run is reused.
+  if (!apiWasHealthy && !(await fakePlatinumHealthy(platinumPort))) {
+    const platinum = Bun.spawn(["bun", "--no-env-file", "run", "src/__tests__/helpers/fake-platinum-server.ts", String(platinumPort)], {
+      cwd: join(topology.root, "apps/api"),
+      detached: true,
+      env: apiEnvironment,
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "inherit",
+    });
+    owned.push(platinum);
+    try {
+      await waitUntilReady({
+        probe: () => fakePlatinumHealthy(platinumPort),
+        owned,
+        describe: `the fake Platinum did not answer on port ${platinumPort}`,
+      });
+    } catch (error) {
+      await stopOwnedProcesses(owned);
+      throw error;
+    }
+  }
   const api = apiWasHealthy
     ? null
     : Bun.spawn(["bun", "--no-env-file", "run", "src/index.ts"], {
         cwd: join(topology.root, "apps/api"),
         detached: true,
-        env: localApiEnvironment({
-          apiPort,
-          webPort,
-          gatewayPort,
-          apiUrl: topology.apiUrl,
-          supabase: options.supabase,
-        }),
+        env: apiEnvironment,
       });
   if (api) owned.push(api);
   const gateway = gatewayWasHealthy

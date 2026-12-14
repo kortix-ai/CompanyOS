@@ -14,7 +14,10 @@
  *      hostname the browser used. Bun.serve dispatches here before Hono, which
  *      cannot route on a Host header.
  *   2. Auth comes from the signed cookie (preview-session.ts) when present, and
- *      otherwise from a one-shot `?token=` / `?public_share=` that mints one.
+ *      otherwise from a one-shot `?preview_ticket=` (a 60-second single-use
+ *      code, never the session token) or a share link's `?public_share=` that
+ *      mints one, or from an `Authorization` header. A session token in the
+ *      URL (`?token=`) authenticates nothing (CASA ADA 2.1.1).
  *      A browser can attach neither a header nor a query parameter to
  *      `fetch('/api')` from inside the app, so a cookie is the only credential
  *      that survives to the second request — including the WebSocket handshake.
@@ -22,9 +25,11 @@
  *      X-Kortix-User-Context, auto-wake retries.
  */
 
-import { authenticatePreviewPrincipalDetailed, extractPreviewToken } from './preview-auth';
+import { authenticatePreviewPrincipalResult, extractPreviewToken } from './preview-auth';
+import { ADMIN_MFA_REQUIRED_CODE, ADMIN_MFA_REQUIRED_MESSAGE } from '../shared/admin-mfa';
 import { bindPreviewResource, bindPreviewSession } from './preview-audit';
 import { forwardToSandbox } from './forward';
+import { hardenDaemonFileRead, refuseDaemonUpload } from './upload-type-gate';
 import { resolveExternalIdFromHostLabel } from './backend';
 import { config } from '../config';
 import { PREVIEW_STATE_HEADER, previewStatePage, type PreviewState } from './preview-state-page';
@@ -50,6 +55,7 @@ import {
 } from './preview-session';
 import {
   PUBLIC_SHARE_BLOCKED_PORTS,
+  PUBLIC_SHARE_VIEW_ALLOW,
   PUBLIC_SHARE_VIEW_METHODS,
   STATIC_FILE_SHARE_PORT,
   isViewOnlyShare,
@@ -57,6 +63,9 @@ import {
   resolvePublicShare,
   touchPublicShare,
 } from '../shared/session-public-shares';
+import { notePreviewPortInUse } from './preview-ports-in-use';
+import { logger } from '../lib/logger';
+import { issuedBeforePasswordChange } from '../shared/password-change';
 
 export interface ResolvedPreviewRequest {
   target: ResolvedPreviewHost;
@@ -123,10 +132,17 @@ export function isPreviewHost(req: Request, url: URL): boolean {
 /** Query parameters that carry a one-shot credential, never forwarded upstream. */
 const CREDENTIAL_PARAMS = ['token', 'public_share', 'preview_ticket'] as const;
 
-function jsonError(status: number, message: string, origin: string): Response {
+/** RFC 9110 §15.5.6: a 405 names the methods the resource supports
+ *  (KRTX-3380, pentest http.contract). */
+function jsonError(
+  status: number,
+  message: string,
+  origin: string,
+  extraHeaders?: Record<string, string>,
+): Response {
   return new Response(JSON.stringify({ error: message }), {
     status,
-    headers: { 'Content-Type': 'application/json', ...corsHeaders(origin) },
+    headers: { 'Content-Type': 'application/json', ...corsHeaders(origin), ...extraHeaders },
   });
 }
 
@@ -179,7 +195,7 @@ async function authenticatePublicShare(
   token: string | null,
   sandboxId: string,
   port: number,
-): Promise<{ shareId: string; mode: string; filePath: string | null } | { dead: { status: number } } | null> {
+): Promise<{ shareId: string; accountId: string; mode: string; filePath: string | null } | { dead: { status: number } } | null> {
   if (!token) return null;
   const resolved = await resolvePublicShare(token);
   if (!resolved.ok) {
@@ -196,7 +212,7 @@ async function authenticatePublicShare(
   // one document into a key to the whole box.
   if (share.resourceType === 'preview') {
     // The blocked set exists to stop a PREVIEW share naming an infrastructure
-    // port (ssh, the daemon, opencode, static-web).
+    // port (ssh, the daemon, an old box's OpenCode ports, static-web).
     if (share.port !== port || PUBLIC_SHARE_BLOCKED_PORTS.has(port)) return null;
   } else if (share.resourceType === 'file') {
     // A file share targets the static-web port BY DESIGN — that is the port
@@ -211,19 +227,38 @@ async function authenticatePublicShare(
   void touchPublicShare(share.shareId).catch(() => {});
   return {
     shareId: share.shareId,
+    accountId: share.accountId,
     mode: share.mode,
     filePath: share.resourceType === 'file' ? (share.filePath as string) : null,
   };
 }
 
 /**
- * The session a request already carries, verified against the host it arrived
- * on. Both cookie copies are tried (see preview-session.ts on why there are two).
+ * A person's preview cookie or navigation ticket minted before their last
+ * password change is void (CASA ASVS 2.2.2): the request falls back to
+ * `?token=`, as with no cookie. A failed read keeps it, so a cookie hit stays
+ * free of a hard database dependency; the cookie keeps its 4 h bound.
  */
-export function sessionFromCookies(req: Request, target: ResolvedPreviewHost): PreviewSession | null {
+export async function previewSessionVoided(session: PreviewSession | null): Promise<boolean> {
+  if (!session || session.kind !== 'principal') return false;
+  if (session.principalKind && session.principalKind !== 'user') return false;
+  const issuedAt = session.iat ?? session.exp - PREVIEW_SESSION_TTL_SECONDS;
+  try {
+    return await issuedBeforePasswordChange(session.userId, issuedAt * 1000);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The session a request already carries, verified against the host it arrived
+ * on and against the person's last password change. Both cookie copies are
+ * tried (see preview-session.ts on why there are two).
+ */
+export async function sessionFromCookies(req: Request, target: ResolvedPreviewHost): Promise<PreviewSession | null> {
   for (const value of readPreviewCookies(req.headers.get('Cookie'))) {
     const session = verifyPreviewSession(value, target);
-    if (session) return session;
+    if (session) return (await previewSessionVoided(session)) ? null : session;
   }
   return null;
 }
@@ -239,6 +274,8 @@ export interface PreviewRefusal {
   status: number;
   state: PreviewState;
   message: string;
+  /** A machine-readable reason a JSON caller can act on: `admin_mfa_required`. */
+  code?: string;
 }
 
 /**
@@ -254,6 +291,27 @@ export async function establishPreviewSession(
   url: URL,
   target: ResolvedPreviewHost,
 ): Promise<{ session: PreviewSession } | { refusal: PreviewRefusal }> {
+  const result = await authorizePreviewSession(req, url, target);
+  if ('refusal' in result) return result;
+  // A preview someone may open: its port may get its certificate (preview-ports-in-use.ts).
+  // A failed note never fails the open; at worst the self-host gate refuses the certificate.
+  await notePreviewPortInUse({
+    sandboxLabel: target.sandboxLabel,
+    externalId: result.session.sandboxId,
+    port: target.port,
+    opener: result.opener,
+  }).catch((error: unknown) => {
+    logger.warn('[preview] could not note the opened port', { port: target.port, error: error instanceof Error ? error.message : String(error) });
+  });
+  return { session: result.session };
+}
+
+/** A session, and who opened it: `user:<id>`, or `account:<id>` for a public share. */
+async function authorizePreviewSession(
+  req: Request,
+  url: URL,
+  target: ResolvedPreviewHost,
+): Promise<{ session: PreviewSession; opener: string } | { refusal: PreviewRefusal }> {
   const shareToken = url.searchParams.get('public_share');
   const previewToken = extractPreviewToken(req, url);
   if (!shareToken && !previewToken) {
@@ -288,10 +346,17 @@ export async function establishPreviewSession(
         filePath: share.filePath,
         exp: 0,
       },
+      opener: `account:${share.accountId}`,
     };
   }
 
-  const principal = await authenticatePreviewPrincipalDetailed(previewToken, sandboxId);
+  const authenticated = await authenticatePreviewPrincipalResult(previewToken, sandboxId);
+  // A platform admin whose session did not pass TOTP: only the step-up would
+  // admit them (CASA ASVS 3.3.1).
+  if ('refusal' in authenticated && authenticated.refusal === 'admin_mfa_required') {
+    return { refusal: { status: 403, state: 'forbidden', message: ADMIN_MFA_REQUIRED_MESSAGE, code: ADMIN_MFA_REQUIRED_CODE } };
+  }
+  const principal = 'principal' in authenticated ? authenticated.principal : null;
   if (!principal?.userId) {
     // The share token named a link that no longer exists (revoked, expired,
     // deleted): that is why the visit fails, and it is what the visitor should
@@ -323,9 +388,14 @@ export async function establishPreviewSession(
       // branch returns null, and dropping it would let a sandbox-authored
       // request extend its own deadline.
       callerSessionId: principal.sessionId,
-      sandboxAuthored: principal.sessionId !== null,
+      // The principal's own verdict: it also covers a sandbox key, which has
+      // no bound session.
+      sandboxAuthored: principal.sandboxAuthored,
+      // The cookie keeps the platform-admin override only for a session at aal2.
+      ...(principal.adminMfaVerified ? { adminMfaVerified: true } : {}),
       exp: 0,
     },
+    opener: `user:${principal.userId}`,
   };
 }
 
@@ -418,8 +488,9 @@ export async function handlePreviewOriginRequest(
   // there, which is what keeps the local iframe preview working.
   const secure = proto === 'https' || target.local;
 
-  const ticketSession = verifyPreviewSession(url.searchParams.get('preview_ticket'), target, 'ticket');
-  let session = ticketSession || sessionFromCookies(req, target);
+  const ticket = verifyPreviewSession(url.searchParams.get('preview_ticket'), target, 'ticket');
+  const ticketSession = (await previewSessionVoided(ticket)) ? null : ticket;
+  let session = ticketSession || (await sessionFromCookies(req, target));
   let setCookies: string[] = ticketSession ? cookiesForSession(ticketSession, secure) : [];
 
   if (!session) {
@@ -436,17 +507,20 @@ export async function handlePreviewOriginRequest(
   bindPreviewResource(session.sandboxId, target.port);
 
   // Get the credential out of the URL on ANY navigation that still carries one,
-  // not just the one that minted the cookie. The client appends `?token=` on
-  // every render, so an iframe that remounts re-lands the JWT in
-  // `location.search` — where same-origin code written by the agent can read
-  // it, and where it reaches history and same-origin Referers. Bouncing once to
-  // the clean URL is cheap and idempotent.
+  // not just the one that minted the cookie. An older client appends `?token=`
+  // on every render (it no longer authenticates), so an iframe that remounts
+  // re-lands it in `location.search` — where same-origin code written by the
+  // agent can read it, and where it reaches history and same-origin Referers.
+  // Bouncing once to the clean URL is cheap and idempotent.
   const carriedInUrl = CREDENTIAL_PARAMS.some((p) => url.searchParams.has(p));
   if (carriedInUrl && isDocumentNavigation(req) && (req.method === 'GET' || req.method === 'HEAD')) {
     const clean = new URL(url);
     for (const p of CREDENTIAL_PARAMS) clean.searchParams.delete(p);
+    // A path that starts `//` or `/\` reads as another host in a Location
+    // header: one slash keeps the bounce on this preview.
+    const path = clean.pathname.replace(/^\/[\/\\]+/, '/');
     const headers = new Headers({
-      Location: `${clean.pathname}${clean.search}${clean.hash}`,
+      Location: `${path}${clean.search}${clean.hash}`,
       ...corsHeaders(origin),
     });
     for (const cookie of setCookies) headers.append('Set-Cookie', cookie);
@@ -470,7 +544,9 @@ export async function handlePreviewOriginRequest(
     // serves the same links, so without this the gate simply moved aside.
     if (isViewOnlyShare({ mode: session.mode, filePath: session.filePath }) &&
         !PUBLIC_SHARE_VIEW_METHODS.has(req.method.toUpperCase())) {
-      return jsonError(405, 'This public share is view-only', origin);
+      return jsonError(405, 'This public share is view-only', origin, {
+        Allow: PUBLIC_SHARE_VIEW_ALLOW,
+      });
     }
 
     // Revocation has to be live. The signed cookie carries its own expiry, so
@@ -524,8 +600,12 @@ export async function handlePreviewOriginRequest(
   // listener and every relative asset fails.
   const publicOrigin = `${proto}://${publicHost}`;
 
+  // The upload type policy on files written into the workspace (415).
+  const refusedUpload = await refuseDaemonUpload({ port: target.port, method: req.method, path: forwardPath, headers: req.headers, body, origin });
+  if (refusedUpload) return refusedUpload;
+
   try {
-    const response = await forwardToSandbox(
+    const forwarded = await forwardToSandbox(
       session.sandboxId,
       target.port,
       session.kind === 'principal'
@@ -541,6 +621,8 @@ export async function handlePreviewOriginRequest(
             // A person's credential (never bound to a session) starting a turn
             // on this origin binds the session token to them.
             bindTurnIdentity: session.callerSessionId === null,
+            // The override is the cookie's claim: no JWT rides on this request.
+            adminMfaVerified: session.adminMfaVerified === true,
           }
         : { kind: 'public_share' },
       req.method,
@@ -560,6 +642,7 @@ export async function handlePreviewOriginRequest(
       publicOrigin,
       { originMode: true },
     );
+    const response = hardenDaemonFileRead({ port: target.port, method: req.method, path: forwardPath, response: forwarded });
 
     if (setCookies.length === 0) return response;
     const headers = new Headers(response.headers);

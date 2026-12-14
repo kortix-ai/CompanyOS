@@ -8,7 +8,8 @@ import {
 } from '@kortix/db';
 import { and, eq, inArray, isNull, like, lt, ne, or, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
-import { decryptChannelSecret, deleteProjectSecrets, encryptChannelSecret } from '../install-store';
+import { revokeConnections } from '../../connectors/connection-status';
+import { decryptChannelSecret, deleteProjectSecrets, encryptChannelSecret } from '../core/install-secrets';
 
 /**
  * Email inboxes are ACCOUNTS of the project's one `kortix_email` connector
@@ -35,13 +36,6 @@ export interface EmailSenderPolicy {
   allowedDomains: string[];
   allowedRegex: string | null;
 }
-
-const DEFAULT_EMAIL_CHANNEL_SENDER_POLICY: EmailSenderPolicy = {
-  mode: 'allow_all',
-  allowedEmails: [],
-  allowedDomains: [],
-  allowedRegex: null,
-};
 
 /** One inbox account of `kortix_email`. */
 export interface EmailInboxAccount {
@@ -179,6 +173,16 @@ export async function listEmailInboxAccounts(projectId: string): Promise<EmailIn
     );
 }
 
+/** A shared inbox is listed to every member; a private one to its owner only. */
+export function emailInboxVisibleTo(account: EmailInboxAccount, userId: string): boolean {
+  return account.ownerType === 'project' || account.ownerId === userId;
+}
+
+/** The first inbox the caller can see, in the same order as the inbox list. */
+export async function loadDefaultVisibleEmailInboxAccount(projectId: string, userId: string): Promise<EmailInboxAccount | null> {
+  return (await listEmailInboxAccounts(projectId)).find((a) => emailInboxVisibleTo(a, userId)) ?? null;
+}
+
 export async function loadEmailInboxAccount(
   projectId: string,
   connectionId: string,
@@ -226,15 +230,15 @@ export async function reserveEmailInbox(input: {
 }): Promise<void> {
   await db
     .insert(chatInstalls)
-    .values({ platform: 'email', workspaceId: input.inboxId, projectId: input.projectId })
+    .values({ platform: 'email', platformTeamId: input.inboxId, projectId: input.projectId })
     .onConflictDoNothing({
-      target: [chatInstalls.platform, chatInstalls.workspaceId, chatInstalls.projectId],
+      target: [chatInstalls.platform, chatInstalls.platformTeamId, chatInstalls.projectId],
     });
   await db
     .insert(chatChannelBindings)
     .values({
       platform: 'email',
-      workspaceId: input.inboxId,
+      platformTeamId: input.inboxId,
       channelId: input.inboxId,
       projectId: input.projectId,
       channelName: input.email,
@@ -244,7 +248,7 @@ export async function reserveEmailInbox(input: {
     .onConflictDoUpdate({
       target: [
         chatChannelBindings.platform,
-        chatChannelBindings.workspaceId,
+        chatChannelBindings.platformTeamId,
         chatChannelBindings.channelId,
       ],
       set: { agentName: input.agentName, channelName: input.email },
@@ -259,7 +263,7 @@ export async function releaseEmailInbox(projectId: string, inboxId: string): Pro
       and(
         eq(chatChannelBindings.platform, 'email'),
         eq(chatChannelBindings.projectId, projectId),
-        eq(chatChannelBindings.workspaceId, inboxId),
+        eq(chatChannelBindings.platformTeamId, inboxId),
       ),
     );
   await db
@@ -268,7 +272,7 @@ export async function releaseEmailInbox(projectId: string, inboxId: string): Pro
       and(
         eq(chatInstalls.platform, 'email'),
         eq(chatInstalls.projectId, projectId),
-        eq(chatInstalls.workspaceId, inboxId),
+        eq(chatInstalls.platformTeamId, inboxId),
       ),
     );
 }
@@ -401,7 +405,7 @@ export async function updateEmailInboxAccount(
         and(
           eq(chatChannelBindings.platform, 'email'),
           eq(chatChannelBindings.projectId, account.projectId),
-          eq(chatChannelBindings.workspaceId, account.inboxId),
+          eq(chatChannelBindings.platformTeamId, account.inboxId),
         ),
       );
   }
@@ -416,16 +420,14 @@ export async function updateEmailInboxAccount(
  */
 export async function revokeEmailInboxAccount(account: EmailInboxAccount): Promise<void> {
   await db.transaction(async (tx) => {
-    await tx
-      .update(connectorConnections)
-      .set({
-        status: 'revoked',
-        isDefault: false,
-        label: `${account.label} (removed ${account.connectionId.slice(0, 8)})`.slice(0, 200),
-        metadata: sql`${connectorConnections.metadata} || '{"revokedReason":"inbox removed"}'::jsonb`,
-        updatedAt: new Date(),
-      })
-      .where(eq(connectorConnections.connectionId, account.connectionId));
+    await revokeConnections(
+      eq(connectorConnections.connectionId, account.connectionId),
+      {
+        set: { isDefault: false, label: `${account.label} (removed ${account.connectionId.slice(0, 8)})`.slice(0, 200) },
+        metadata: { revokedReason: 'inbox removed' },
+      },
+      tx,
+    );
     await tx
       .delete(connectionCredentials)
       .where(eq(connectionCredentials.connectionId, account.connectionId));
@@ -519,22 +521,66 @@ export async function updateEmailAccountWebhook(
     .where(eq(connectorConnections.connectionId, account.connectionId));
 }
 
-/** The webhook signing secret that verifies mail for `inboxId`. */
-export async function emailWebhookSecretForInbox(
-  projectId: string,
-  inboxId: string,
-): Promise<string | null> {
-  const account = await loadEmailInboxAccountForInbox(projectId, inboxId);
-  return account ? (await readAccountCredential(account)).webhook_secret : null;
+/** A managed inbox's rent: the next 30-day period to charge, and when. */
+export interface EmailInboxRent {
+  period: number;
+  nextAt: string;
 }
 
-/** The sender policy of the inbox's account (allow-all when it has none). */
-export async function emailSenderPolicyForInbox(
-  projectId: string,
-  inboxId: string,
-): Promise<EmailSenderPolicy> {
-  const account = await loadEmailInboxAccountForInbox(projectId, inboxId);
-  return account?.senderPolicy ?? DEFAULT_EMAIL_CHANNEL_SENDER_POLICY;
+export function emailInboxRentState(metadata: Record<string, unknown>): EmailInboxRent | null {
+  const rent = metadata.rent as Record<string, unknown> | undefined;
+  if (!rent || typeof rent.period !== 'number' || typeof rent.next_at !== 'string') return null;
+  return { period: rent.period, nextAt: rent.next_at };
+}
+
+export async function setEmailInboxRentState(connectionId: string, rent: EmailInboxRent): Promise<void> {
+  await db
+    .update(connectorConnections)
+    .set({
+      metadata: sql`${connectorConnections.metadata} || ${JSON.stringify({ rent: { period: rent.period, next_at: rent.nextAt } })}::jsonb`,
+      updatedAt: new Date(),
+    })
+    .where(eq(connectorConnections.connectionId, connectionId));
+}
+
+/** When the billing sweep last read the inbox's mail from Resend, or null before its first read. */
+export function emailInboxBillingCursor(metadata: Record<string, unknown>): Date | null {
+  const at = metadata.billing_synced_at;
+  if (typeof at !== 'string') return null;
+  const date = new Date(at);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export async function setEmailInboxBillingCursor(connectionId: string, at: Date): Promise<void> {
+  await db
+    .update(connectorConnections)
+    .set({
+      metadata: sql`${connectorConnections.metadata} || ${JSON.stringify({ billing_synced_at: at.toISOString() })}::jsonb`,
+      updatedAt: new Date(),
+    })
+    .where(eq(connectorConnections.connectionId, connectionId));
+}
+
+/** Every active managed inbox account of every project: the rent sweep reads them. */
+export async function listAllManagedEmailInboxRows(): Promise<
+  Array<{ connectionId: string; projectId: string; metadata: Record<string, unknown> }>
+> {
+  const rows = await db
+    .select({ connectionId: connectorConnections.connectionId, projectId: connectorConnections.projectId, metadata: connectorConnections.metadata })
+    .from(connectorConnections)
+    .where(
+      and(
+        eq(connectorConnections.status, 'active'),
+        sql`${connectorConnections.metadata} ? 'inbox_id'`,
+        sql`${connectorConnections.metadata} @> '{"managed": true}'::jsonb`,
+      ),
+    );
+  return rows.map((r) => ({ ...r, metadata: (r.metadata ?? {}) as Record<string, unknown> }));
+}
+
+/** The webhook signing secret that verifies the account's mail. */
+export async function emailWebhookSecretForAccount(account: EmailInboxAccount): Promise<string | null> {
+  return (await readAccountCredential(account)).webhook_secret;
 }
 
 /**
@@ -561,20 +607,17 @@ export async function purgeLegacyEmailState(projectId: string): Promise<number> 
   const connectorId = await emailConnectorId(projectId);
   let revoked = 0;
   if (connectorId) {
-    const stale = await db
-      .update(connectorConnections)
-      .set({ status: 'revoked', isDefault: false, updatedAt: new Date() })
-      .where(
-        and(
-          eq(connectorConnections.connectorId, connectorId),
-          eq(connectorConnections.status, 'active'),
-          or(
-            eq(connectorConnections.ownerType, 'external'),
-            sql`not (${connectorConnections.metadata} ? 'inbox_id')`,
-          ),
+    const stale = await revokeConnections(
+      and(
+        eq(connectorConnections.connectorId, connectorId),
+        eq(connectorConnections.status, 'active'),
+        or(
+          eq(connectorConnections.ownerType, 'external'),
+          sql`not (${connectorConnections.metadata} ? 'inbox_id')`,
         ),
-      )
-      .returning({ connectionId: connectorConnections.connectionId });
+      ),
+      { set: { isDefault: false } },
+    );
     revoked = stale.length;
     await db
       .update(connectorConnections)
@@ -592,7 +635,7 @@ export async function purgeLegacyEmailState(projectId: string): Promise<number> 
   // An add claims the inbox before its account row exists (and may sync in
   // between), so a claim younger than ORPHAN_GRACE_MS is never an orphan yet.
   const claims = await db
-    .select({ workspaceId: chatInstalls.workspaceId })
+    .select({ workspaceId: chatInstalls.platformTeamId })
     .from(chatInstalls)
     .where(
       and(
@@ -609,7 +652,7 @@ export async function purgeLegacyEmailState(projectId: string): Promise<number> 
         and(
           eq(chatChannelBindings.platform, 'email'),
           eq(chatChannelBindings.projectId, projectId),
-          inArray(chatChannelBindings.workspaceId, orphans),
+          inArray(chatChannelBindings.platformTeamId, orphans),
         ),
       );
     await db
@@ -618,7 +661,7 @@ export async function purgeLegacyEmailState(projectId: string): Promise<number> 
         and(
           eq(chatInstalls.platform, 'email'),
           eq(chatInstalls.projectId, projectId),
-          inArray(chatInstalls.workspaceId, orphans),
+          inArray(chatInstalls.platformTeamId, orphans),
         ),
       );
   }

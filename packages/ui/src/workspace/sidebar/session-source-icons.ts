@@ -1,10 +1,11 @@
 import type { SessionSourceKind } from '../../session/actions/session-label';
+import { Discord } from '../../internal/icons/discord';
 import { Email } from '../../internal/icons/email';
 import { MicrosoftTeams } from '../../internal/icons/microsoft-teams';
 import { Schedule } from '../../internal/icons/schedule';
 import { Slack } from '../../internal/icons/slack';
 import { Telegram } from '../../internal/icons/telegram';
-import { CursorClickIcon, LightningIcon, WebhooksLogoIcon } from '@phosphor-icons/react';
+import { CursorClickIcon, LightningIcon, PhoneIcon, WebhooksLogoIcon } from '@phosphor-icons/react';
 import type { ComponentType } from 'react';
 
 /**
@@ -27,8 +28,10 @@ export const SOURCE_ICONS: Record<
 > = {
   slack: Slack,
   telegram: Telegram,
+  discord: Discord,
   teams: MicrosoftTeams,
   email: Email,
+  phone: PhoneIcon,
   schedule: Schedule,
   webhook: WebhooksLogoIcon,
   event: LightningIcon,

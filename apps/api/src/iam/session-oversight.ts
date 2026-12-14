@@ -1,7 +1,7 @@
 /**
  * Account session oversight: the account-level policy that lets account OWNERS
- * and ADMINS open every session in the account, members' private ones
- * included. Stored as `accounts.admins_see_all_sessions`, off by default, and
+ * and ADMINS open every session and channel in the account, members' private
+ * ones included, and every person's own Drive folder (`driveSubjectFor`). Stored as `accounts.admins_see_all_sessions`, off by default, and
  * changed only by an owner (`PATCH /accounts/:id/iam/session-oversight`).
  *
  * This module answers "does THIS USER hold oversight in THIS ACCOUNT". It does
@@ -14,10 +14,12 @@
  * imports only the database layer.
  */
 import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
-import { accountGroupMembers, accounts, iamRoles, roleAssignments } from '@kortix/db';
+import { accountGroupMembers, iamRoles, roleAssignments } from '@kortix/db';
 import { db } from '../shared/db';
 import { isImpersonatingAccount } from '../shared/impersonation';
 import { ttlMemo } from '../shared/ttl-memo';
+import { accountsView } from '../workspaces/rows';
+import { accountScoped } from './workspace-scope';
 
 /** The account roles oversight reaches. Same set as `isImplicitManager`. */
 export const OVERSIGHT_ACCOUNT_ROLES = ['owner', 'admin'] as const;
@@ -33,9 +35,9 @@ export function sessionOversightFrom(input: {
 /** Read the account policy. A missing account reads as off. */
 export async function readSessionOversightPolicy(accountId: string): Promise<boolean> {
   const [row] = await db
-    .select({ enabled: accounts.adminsSeeAllSessions })
-    .from(accounts)
-    .where(eq(accounts.accountId, accountId))
+    .select({ enabled: accountsView.adminsSeeAllSessions })
+    .from(accountsView)
+    .where(eq(accountsView.accountId, accountId))
     .limit(1);
   return row?.enabled === true;
 }
@@ -57,7 +59,7 @@ async function callerIsAccountAdmin(userId: string, accountId: string): Promise<
     .where(
       and(
         eq(roleAssignments.accountId, accountId),
-        eq(roleAssignments.scopeType, 'account'),
+        accountScoped(),
         isNull(roleAssignments.objectType),
         isNull(iamRoles.accountId),
         inArray(iamRoles.key, [...OVERSIGHT_ACCOUNT_ROLES]),

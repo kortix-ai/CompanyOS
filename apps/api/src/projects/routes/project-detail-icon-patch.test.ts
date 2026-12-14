@@ -74,6 +74,8 @@ let returningRow: Record<string, unknown> = projectRow();
 // reachable from this handler, so only that chain is implemented; anything else
 // throws rather than silently resolving.
 mock.module('../../shared/db', () => ({
+  afterDbCommit: () => false,
+  withDbTransaction: <T,>(action: () => Promise<T>): Promise<T> => action(),
   hasDatabase: true,
   db: {
     update: () => ({
@@ -101,6 +103,22 @@ mock.module('../lib/access', () => ({
   }),
   assertProjectCapability: async () => {},
   projectCapabilityAllowed: async () => true,
+}));
+
+// ── kortix.yaml owns project.name (#10883): a rename commits the file first.
+// No repository here, so the commit succeeds without one.
+const realManifestName = await import('../lib/manifest-project-name');
+mock.module('../lib/manifest-project-name', () => ({
+  ...realManifestName,
+  commitProjectName: async () => ({ ok: true }),
+}));
+
+// ── A rename also renames the workspace's account (workspace-name.ts): that
+// write is not what this suite covers.
+const realWorkspaceName = await import('../lib/workspace-name');
+mock.module('../lib/workspace-name', () => ({
+  ...realWorkspaceName,
+  renameAccountOfSoleProject: async () => {},
 }));
 
 // Registers project-detail.ts's routes onto the shared `projectsApp` singleton. projects.ts
@@ -133,7 +151,7 @@ function lastSet(): Record<string, unknown> {
 function metadataQuery(): { sql: string; params: unknown[] } {
   const value = lastSet().metadata;
   // A plain object here would mean the handler went back to read-modify-write
-  // on the jsonb, which is exactly what metadata-merge.ts exists to prevent.
+  // on the jsonb, which is exactly what the metadata merge helpers exist to prevent.
   expect(typeof (value as SQL)?.getSQL).toBe('function');
   const { sql, params } = dialect.sqlToQuery(value as SQL);
   return { sql, params };
@@ -145,15 +163,14 @@ beforeEach(() => {
 });
 
 describe('PATCH /:projectId — icon absent', () => {
-  test('a name-only patch writes NO metadata at all, so the stored icon survives', async () => {
+  test('a name-only patch writes only the kortix.yaml name marker, so the stored icon survives', async () => {
     const res = await patch({ name: 'renamed-only' });
 
     expect(res.status).toBe(200);
     expect(lastSet().name).toBe('renamed-only');
-    // Not `toBeUndefined()`: Drizzle's `.set()` treats a present-but-undefined
-    // key differently from an absent one in some versions, and "we never
-    // mentioned metadata" is the property that matters.
-    expect('metadata' in lastSet()).toBe(false);
+    // The rename records the name it committed to kortix.yaml; no icon key is
+    // merged or deleted.
+    expect(metadataQuery().params).toEqual(['{"manifest_project_name":"renamed-only"}']);
   });
 
   test('an empty patch writes no metadata either', async () => {
@@ -199,7 +216,7 @@ describe('PATCH /:projectId — icon set', () => {
 
     expect(res.status).toBe(200);
     expect(lastSet().name).toBe('renamed-and-iconed');
-    expect(metadataQuery().params).toEqual(['icon_glyph', '{"icon":"🎯"}']);
+    expect(metadataQuery().params).toEqual(['icon_glyph', '{"icon":"🎯"}', '{"manifest_project_name":"renamed-and-iconed"}']);
   });
 });
 
@@ -232,7 +249,7 @@ describe('PATCH /:projectId — icon cleared', () => {
 
     expect(res.status).toBe(200);
     expect(lastSet().name).toBe('renamed-and-cleared');
-    expect(metadataQuery().params).toEqual(['icon', '{}']);
+    expect(metadataQuery().params).toEqual(['icon', '{}', '{"manifest_project_name":"renamed-and-cleared"}']);
   });
 });
 
@@ -269,6 +286,25 @@ describe('PATCH /:projectId — invalid icon is NOT a clear', () => {
 
     expect(res.status).toBe(200);
     expect(lastSet().name).toBe('renamed-despite-bad-icon');
-    expect('metadata' in lastSet()).toBe(false);
+    expect(metadataQuery().params).toEqual(['{"manifest_project_name":"renamed-despite-bad-icon"}']);
+  });
+});
+
+describe('default branch validation', () => {
+  test('rejects option-shaped branches before writing settings', async () => {
+    for (const key of ['default_branch', 'defaultBranch']) {
+      for (const branch of ['--output=/tmp/kortix-invalid-ref', '-x', 'a..b', 'a b']) {
+        setCalls = [];
+        const response = await patch({ [key]: branch });
+        expect(response.status).toBe(400);
+        expect(setCalls).toHaveLength(0);
+      }
+    }
+  });
+
+  test('accepts a safe branch without requiring a reachable upstream', async () => {
+    const response = await patch({ default_branch: 'feature/new-branch' });
+    expect(response.status).toBe(200);
+    expect(lastSet().defaultBranch).toBe('feature/new-branch');
   });
 });

@@ -1,8 +1,7 @@
 /**
  * 33 — the remaining project-level reads: LLM catalog, resolved model
  * defaults, repo file search, per-file git history, a single commit read,
- * featured marketplaces + one catalog item detail, and the Pipedream easy-
- * connect app catalog.
+ * and the app catalogue.
  *
  * Run (from packages/sdk):  bun run playground/projects/33-models-and-search.ts [projectId]
  */
@@ -48,31 +47,15 @@ run("models-and-search", async () => {
     );
   }
 
-  const featured = await kortix.marketplace.featured();
-  console.log(
-    `✓ marketplace.featured(): ${JSON.stringify(featured).slice(0, 200)}…`,
-  );
-
-  const items = await kortix.marketplace.items();
-  const firstId = (
-    Array.isArray(items) ? (items[0] as { id?: string }) : undefined
-  )?.id;
-  if (firstId) {
-    const item = await kortix.marketplace.item(firstId);
-    console.log(
-      `✓ marketplace.item('${firstId}'): ${JSON.stringify(item).slice(0, 150)}…`,
-    );
-  }
-
   const status = await kortix.connectStatus();
   if ((status as { enabled?: boolean }).enabled) {
-    const apps = await project.connectors.pipedream.listApps("github");
+    const apps = await project.connectors.discover.list("github");
     console.log(
-      `✓ pipedream.listApps('github'): ${JSON.stringify(apps).slice(0, 200)}…`,
+      `✓ discover.list('github'): ${JSON.stringify(apps).slice(0, 200)}…`,
     );
   } else {
     console.log(
-      "  (easy-connect disabled on this deployment — pipedream catalog skipped)",
+      "  (easy-connect disabled on this deployment — catalog skipped)",
     );
   }
 });

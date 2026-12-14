@@ -1,7 +1,9 @@
 /** Project sandboxes and snapshots: status, health, rebuild, and fix-with-agent. */
+import { callerKortixSessionId } from '../../middleware/caller-session';
 import { PROJECT_ACTIONS } from '../../iam';
 import { auth, errors, json } from '../../openapi';
 import {
+  DEFAULT_SANDBOX_SLUG,
   deleteSandboxImage,
   kickPreBuild,
   listSandboxTemplates,
@@ -10,15 +12,19 @@ import {
   templateBuildProviders,
 } from '../../snapshots/builder';
 import { sessionTemplateBuilds } from '../../snapshots/build-state';
-import { pickPrimaryTemplate, resolveSandboxRuntimeStatus } from '../../snapshots/sandbox-status';
+import { pickPrimaryTemplate, resolveSandboxRuntimeStatus, sessionDefaultSlug } from '../../snapshots/sandbox-status';
 import { classifySnapshotError, describeSnapshotError } from '../../snapshots/error-classify';
 import { withTimeout } from '../../shared/with-timeout';
 import { ttlMemo } from '../../shared/ttl-memo';
 import { templateSlugFromBuildSlug } from '../../snapshots/build-slug';
-import { TemplateNotFoundError } from '../../snapshots/templates';
+import { TemplateNotFoundError, resolveTemplateForBuildSlug } from '../../snapshots/templates';
+import { adminMfaRequiredError, platformAdminStanding } from '../../middleware/require-admin';
+import { isProjectSessionPrincipal } from '../../iam/agent-scope';
+import type { Context } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import { createRoute, z } from '@hono/zod-openapi';
 import { loadProjectForUser, assertProjectCapability } from '../lib/access';
-import { AnyObject, SnapshotSchema, projectsApp } from '../lib/app';
+import { AnyObject, SandboxTemplateSchema, SnapshotSchema, projectsApp } from '../lib/app';
 import { loadGitProject } from '../lib/git';
 import { allowStaleMirrorReads } from '../git/mirror';
 import {
@@ -34,6 +40,8 @@ import { templateProviderObservation } from '../lib/template-provider-observatio
 import { readJsonObject } from '../../shared/http-body';
 import { logger } from '../../lib/logger';
 import { isRepositoryDisconnectedError } from '../../shared/repository-health';
+import { rethrowDatabaseError } from '../../shared/database-errors';
+import { workspaceIdParam } from '../../shared/route-params';
 
 /**
  * Derive the ONE sandbox status every surface renders — sidebar alert, Customize
@@ -123,7 +131,7 @@ interface SandboxHealthPayload {
    */
   status: ReturnType<typeof serializeSandboxStatus> | null;
   provider_mode: 'automatic' | 'pinned';
-  selected_provider: 'platinum' | 'daytona' | null;
+  selected_provider: 'platinum' | null;
 }
 
 // Safe degraded payload: same shape as the happy path, surfaced when any
@@ -190,7 +198,7 @@ async function buildSandboxHealth(
  * How long one project's sandbox-health answer is reused.
  *
  * `buildSandboxHealth` is not a database read: `listSandboxTemplates` calls
- * `provider.getSnapshotState()` — a LIVE round trip to Platinum / Daytona
+ * `provider.getSnapshotState()` — a LIVE round trip to Platinum
  * — once per template, plus a git read to hash the template directory. On the
  * SampleCo corpus (2026-08-26) that made this "cheap polling endpoint" the
  * slowest non-proxy read on the box: 559 ms mean server-side over 169 calls,
@@ -236,6 +244,19 @@ export function invalidateSandboxHealth(projectId: string): void {
   sandboxHealthMemo.invalidate(projectId);
 }
 
+async function loadSandboxWriter(
+  c: Context,
+  projectId: string,
+): Promise<(Response & import('hono').TypedResponse<{ error: string }, 404, 'json'>) | NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>> {
+  const loaded = await loadProjectForUser(c, projectId, 'read');
+  if (!loaded) return c.json({ error: 'Not found' }, 404);
+  // Capability gate: rebuilding snapshots/templates re-provisions infra. Gated on
+  // project.sandbox.write so a custom role can withhold it (humans) AND the
+  // agent-grant fold applies (agent sessions). Managers hold it by default.
+  await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE);
+  return loaded;
+}
+
 export function registerSandboxesRoutes(): void {
   // ─── Sandbox templates ─────────────────────────────────────────────────────
   // One platform-default image, optionally extended by `sandbox: templates:` entries
@@ -249,20 +270,23 @@ export function registerSandboxesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/sandboxes',
+      path: '/{workspaceId}/sandboxes',
+      operationId: 'sandboxes.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['sandboxes'],
       summary: 'List project sandboxes',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string() }),
+          params: z.object({ workspaceId: z.string() }),
         },
       responses: {
           200: json(z.any(), 'OK'),
           ...errors(404, 500),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
 
@@ -272,11 +296,12 @@ export function registerSandboxesRoutes(): void {
       const templates = await listSandboxTemplates(project, observation.listOptions);
       return c.json({
         items: templates.map((t) => serializeTemplate(t)),
-        default_slug: templates.find((t) => t.isDefault)?.slug ?? templates[0]?.slug ?? null,
+        default_slug: sessionDefaultSlug(templates, loaded.row.metadata, DEFAULT_SANDBOX_SLUG),
         provider_mode: observation.providerMode,
         selected_provider: observation.selectedProvider,
-      });
+      }, 200);
     } catch (err) {
+      rethrowDatabaseError(err);
       const message = err instanceof Error ? err.message : String(err);
       return c.json({ error: `Failed to list sandbox templates: ${message}` }, 500);
     }
@@ -286,20 +311,23 @@ export function registerSandboxesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/snapshots',
+      path: '/{workspaceId}/snapshots',
+      operationId: 'snapshots.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['sandboxes'],
       summary: 'List project sandbox snapshots',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string() }),
+          params: z.object({ workspaceId: z.string() }),
         },
       responses: {
-          200: json(z.array(SnapshotSchema), 'Snapshots'),
+          200: json(z.object({ templates: z.array(SandboxTemplateSchema) }).passthrough(), 'Snapshots'),
           ...errors(404),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
 
@@ -341,30 +369,37 @@ export function registerSandboxesRoutes(): void {
       status: serializeSandboxStatus(resolved),
       provider_mode: observation.providerMode,
       selected_provider: observation.selectedProvider,
-    });
+    }, 200);
   },
   );
 
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/sandbox-health',
+      path: '/{workspaceId}/sandbox-health',
+      operationId: 'sandbox_health.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['sandboxes'],
       summary: 'Get project sandbox health',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string() }),
+          params: z.object({ workspaceId: z.string() }),
         },
       responses: {
           200: json(z.any(), 'OK'),
           ...errors(404),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
 
+    // A poll, never a write path: serve the warm git mirror and refresh it
+    // behind the response. Without this the template listing's manifest sync
+    // blocked on a `git fetch` whenever the memo was cold (KRTX-4867).
+    allowStaleMirrorReads();
     let payload: SandboxHealthPayload = SANDBOX_HEALTH_DEGRADED;
     try {
       payload = await withTimeout(
@@ -378,7 +413,7 @@ export function registerSandboxesRoutes(): void {
       // abort. The losing work settles in the background; the next poll retries.
     }
 
-    return c.json(payload);
+    return c.json(payload, 200);
   },
   );
 
@@ -390,27 +425,26 @@ export function registerSandboxesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/snapshots/rebuild',
+      path: '/{workspaceId}/snapshots/rebuild',
+      operationId: 'snapshots.rebuild',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['sandboxes'],
       summary: 'Rebuild the project sandbox snapshot',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string() }),
+          params: z.object({ workspaceId: z.string() }),
           body: { content: { 'application/json': { schema: AnyObject } } },
         },
       responses: {
           202: json(z.any(), 'OK'),
-          ...errors(404, 409, 502, 503),
+          ...errors(403, 404, 409, 502, 503),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
-    const loaded = await loadProjectForUser(c, projectId, 'read');
-    if (!loaded) return c.json({ error: 'Not found' }, 404);
-    // Capability gate: rebuilding snapshots/templates re-provisions infra. Gated on
-    // project.sandbox.write so a custom role can withhold it (humans) AND the
-    // agent-grant fold applies (agent sessions). Managers hold it by default.
-    await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE);
+    async (c) => {
+    const projectId = workspaceIdParam(c);
+    const loaded = await loadSandboxWriter(c, projectId);
+    if (loaded instanceof Response) return loaded;
 
     const body = await readJsonObject(c);
     const slugRaw = (typeof body.slug === 'string' && body.slug)
@@ -427,10 +461,34 @@ export function registerSandboxesRoutes(): void {
     // must show up on the very next poll, not up to a TTL later.
     invalidateSandboxHealth(projectId);
     try {
+      // A project-scoped caller must never reach the shared platform image: the
+      // default slug short-circuits to the project-independent shared row
+      // (resolveTemplateBySlug), so deleting it here would destroy the one
+      // image every tenant's next session boots from, and a provider that
+      // refuses while sandboxes are pinned answers a 409 disclosing the
+      // cross-tenant in-use count on the way. Only a PERSON acting as a
+      // platform admin owns the platform image: an agent session carries its
+      // launcher's userId, so the session-principal predicate rides next to
+      // the platform-admin check (the operator gate project-settings.ts uses).
+      // Project slugs are unaffected. (KRTX-4465) A platform admin whose
+      // session did not pass TOTP gets the coded step-up 403.
+      const requested = await resolveTemplateForBuildSlug(project, slug);
+      const standing = requested.isShared && !isProjectSessionPrincipal(c) ? await platformAdminStanding(c) : 'none';
+      if (requested.isShared && standing === 'mfa_required') throw adminMfaRequiredError();
+      if (requested.isShared && standing !== 'verified') {
+        return c.json(
+          { error: 'Shared platform templates cannot be rebuilt from a project.', code: 'TEMPLATE_SHARED' },
+          403,
+        );
+      }
       const attempts = await runProviderActions(
         providers,
         async (provider) => {
-          const deleted = await deleteSandboxImage(project, { slug, provider });
+          // Delete exactly the template the guard authorized — never re-resolve
+          // the raw slug inside the destructive call: a project row that
+          // disappears between the guard's resolve and the delete would fall
+          // back to the shared platform default (the check/use window).
+          const deleted = await deleteSandboxImage(project, { slug, provider, template: requested });
           kickPreBuild(project, {
             slug: deleted.slug,
             accountId: loaded.row.accountId,
@@ -472,10 +530,13 @@ export function registerSandboxesRoutes(): void {
       // A slug that names no template is the caller's mistake, not a provider
       // outage — folding it into 502 hid the real bug (a build slug like
       // `default-warm` being sent where a template slug was required) behind a
-      // status that reads as "Daytona is down".
+      // status that reads as "the provider is down".
       if (err instanceof TemplateNotFoundError) {
         return c.json({ error: err.message, code: 'TEMPLATE_NOT_FOUND' }, 404);
       }
+      // A coded HTTP answer (the admin step-up 403) is the caller's, not a provider outage.
+      if (err instanceof HTTPException) throw err;
+      rethrowDatabaseError(err);
       const message = err instanceof Error ? err.message : String(err);
       return c.json({ error: message }, 502);
     }
@@ -490,26 +551,25 @@ export function registerSandboxesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/snapshots/fix-with-agent',
+      path: '/{workspaceId}/snapshots/fix-with-agent',
+      operationId: 'snapshots.fix_with_agent',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['sandboxes'],
       summary: 'Ask an agent to fix a failing snapshot build',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string() }),
+          params: z.object({ workspaceId: z.string() }),
         },
       responses: {
           201: json(z.any(), 'OK'),
-          ...errors(404, 409),
+          ...errors(400, 402, 403, 404, 409, 415, 429, 500, 503),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
-    const loaded = await loadProjectForUser(c, projectId, 'read');
-    if (!loaded) return c.json({ error: 'Not found' }, 404);
-    // Capability gate: rebuilding snapshots/templates re-provisions infra. Gated on
-    // project.sandbox.write so a custom role can withhold it (humans) AND the
-    // agent-grant fold applies (agent sessions). Managers hold it by default.
-    await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE);
+    async (c) => {
+    const projectId = workspaceIdParam(c);
+    const loaded = await loadSandboxWriter(c, projectId);
+    if (loaded instanceof Response) return loaded;
     const userId = c.get('userId') as string;
 
     const builds = await listSnapshotBuilds(projectId, { limit: 50 }).catch(() => []);
@@ -640,6 +700,8 @@ export function registerSandboxesRoutes(): void {
         // which names no template, so session creation rejected it with a 400.
         sandbox_slug: templateSlugFromBuildSlug(hostBuild.slug),
       },
+      // An agent that asks for the fix from its session: the fix sees no more of the person's files (file-scope.ts).
+      fileScopeFromSessionId: callerKortixSessionId(c),
       request: requestAuditContext(c),
       queuePolicy: 'never',
     });

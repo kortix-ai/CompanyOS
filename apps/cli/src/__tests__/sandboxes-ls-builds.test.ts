@@ -20,7 +20,7 @@ function template(overrides: Record<string, unknown> = {}) {
     name: 'Web',
     is_default: false,
     source: 'toml',
-    provider: 'daytona',
+    provider: 'platinum',
     has_dockerfile: false,
     has_image: true,
     image: 'repo.example.test/web:2',
@@ -31,7 +31,6 @@ function template(overrides: Record<string, unknown> = {}) {
     disk_gb: 10,
     snapshot_name: 'snap-web',
     content_hash: 'hash-web',
-    daytona_state: 'ready',
     provider_state: 'ready',
     ready: true,
     ...overrides,
@@ -89,10 +88,10 @@ beforeEach(() => {
     port: 0,
     fetch(request) {
       const url = new URL(request.url);
-      if (url.pathname === `/v1/projects/${PROJECT_ID}/sandbox-templates`) {
+      if (url.pathname === `/v1/workspaces/${PROJECT_ID}/sandbox-templates`) {
         return Response.json({ items: templates, default_slug: defaultSlug });
       }
-      if (url.pathname === `/v1/projects/${PROJECT_ID}/snapshots`) {
+      if (url.pathname === `/v1/workspaces/${PROJECT_ID}/snapshots`) {
         return Response.json({ builds });
       }
       return Response.json({ error: 'not found' }, { status: 404 });
@@ -146,7 +145,6 @@ describe('kortix sandboxes ls and builds (characterization)', () => {
         image: null,
         has_dockerfile: true,
         dockerfile_path: 'sandbox/tools.Dockerfile',
-        daytona_state: 'error',
         provider_state: 'error',
         ready: false,
         cpu: 1,

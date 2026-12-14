@@ -12,6 +12,7 @@ import { paymentsRouter } from './routes/payments';
 import { subscriptionsRouter } from './routes/subscriptions';
 import { webhooksRouter } from './routes/webhooks';
 import { hasInternalServiceKey } from '../shared/internal-service-key';
+import { OpaqueSchema } from './routes/opaque-schema';
 
 const billingApp = makeOpenApiApp<AppEnv>();
 const accountDeletionApp = makeOpenApiApp<AppEnv>();
@@ -76,10 +77,14 @@ billingApp.openapi(
   createRoute({
     method: 'post',
     path: '/cron/yearly-rotation',
+    operationId: 'billing.cron.yearly_rotation.run',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'internal',
     tags: ['billing'],
+    security: [{ bearerAuth: [] }],
     summary: 'Run the yearly credit rotation (cron)',
     responses: {
-      200: json(z.record(z.string(), z.any()), 'Rotation result'),
+      200: json(OpaqueSchema, 'Rotation result'),
       ...errors(401),
     },
   }),
@@ -100,10 +105,14 @@ billingApp.openapi(
   createRoute({
     method: 'post',
     path: '/cron/free-tier-rotation',
+    operationId: 'billing.cron.free_tier_rotation.run',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'internal',
     tags: ['billing'],
+    security: [{ bearerAuth: [] }],
     summary: 'Run the free-tier monthly credit rotation (cron)',
     responses: {
-      200: json(z.record(z.string(), z.any()), 'Rotation result'),
+      200: json(OpaqueSchema, 'Rotation result'),
       ...errors(401),
     },
   }),
@@ -126,10 +135,14 @@ billingApp.openapi(
   createRoute({
     method: 'post',
     path: '/cron/trial-expiry',
+    operationId: 'billing.cron.trial_expiry.run',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'internal',
     tags: ['billing'],
+    security: [{ bearerAuth: [] }],
     summary: 'Sweep Enterprise licenses: end and warn (cron)',
     responses: {
-      200: json(z.record(z.string(), z.any()), 'Sweep result'),
+      200: json(OpaqueSchema, 'Sweep result'),
       ...errors(401),
     },
   }),
@@ -139,7 +152,7 @@ billingApp.openapi(
     if (!config.KORTIX_BILLING_INTERNAL_ENABLED) {
       return c.json({ skipped: true, reason: 'billing disabled' });
     }
-    const { runAccessSweep } = await import('./services/access-notices');
+    const { runAccessSweep } = await import('./services/access-sweep');
     const result = await runAccessSweep();
     return c.json({
       contracts_ended: result.contractsEnded,

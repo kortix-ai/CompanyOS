@@ -30,6 +30,7 @@ import { and, desc, eq, gt, isNull } from 'drizzle-orm';
 import { getRequestContext } from '../lib/request-context';
 import { db } from './db';
 import { isUuid } from './validate';
+import { asLegacyWorkspaceRoute } from '@kortix/shared/workspace-routes';
 
 // The table is imported LAZILY inside each query below, never at module scope.
 // This module is reached from `resolve-account`, `projects/lib/git`,
@@ -81,6 +82,7 @@ export type ImpersonationDenialReason =
   | 'grant_revoked'
   | 'grant_expired'
   | 'not_platform_admin'
+  | 'mfa_required'
   | 'auth_type_not_supported'
   | 'route_forbidden'
   | 'request_context_unavailable';
@@ -134,10 +136,17 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // accounts exist) and is useful for support; only minting and revoking are
   // refused, which is what the non-GET rule below expresses.
   { re: /^\/v1\/accounts\/tokens(\/|$)/ },
-  { re: /^\/v1\/accounts\/[^/]+\/iam\/scim\/tokens(\/|$)/ },
-  { re: /^\/v1\/accounts\/[^/]+\/iam\/service-accounts(\/|$)/ },
+  { re: /^\/v1\/accounts\/[^/]+\/tokens(\/|$)/ },
+  // (SCIM tokens and service accounts: the IAM subtree rule below.)
   { re: /^\/v1\/projects\/[^/]+\/cli-token(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/git-token(\/|$)/ },
+  // Every git write: a collaborator invite gives a GitHub account push access
+  // to the repository; a provider connect, a repository created on the
+  // provider, a migration, a repository replacement and a stored git
+  // credential all change who or what reaches the repository after the
+  // grant. Reading the git state stays open.
+  { re: /^\/v1\/projects\/[^/]+\/git(\/|$)/ },
+  { re: /^\/v1\/projects\/[^/]+\/git-credential$/ },
   { re: /^\/v1\/projects\/[^/]+\/gateway\/keys(\/|$)/ },
   // Membership. `POST /v1/accounts/:id/members` adds an EXISTING Kortix user
   // straight into the account (optionally as `admin`) with no invite to
@@ -146,16 +155,14 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // the first thing a support question needs.
   { re: /^\/v1\/accounts\/[^/]+\/members(\/|$)/ },
   { re: /^\/v1\/accounts\/[^/]+\/invites(\/|$)/ },
-  // The account-scoped IAM surface adds durable principals too — the
-  // account-members POST above is only one door. `iam/members` carries the
-  // super-admin PATCH, `iam/groups` adds a principal to a policy-bearing
-  // group, and both outlive the grant. Refuse the whole IAM subtree's
-  // state changes (reads stay open for support). `effective:batch` is a read
-  // sent as POST — the web app's permission probe on every page.
-  { re: /^\/v1\/accounts\/[^/]+\/iam\/members(?!\/[^/]+\/effective(:batch)?$)(\/|$)/ },
-  { re: /^\/v1\/accounts\/[^/]+\/iam\/groups(\/|$)/ },
-  { re: /^\/v1\/accounts\/[^/]+\/iam\/roles(\/|$)/ },
-  { re: /^\/v1\/accounts\/[^/]+\/iam\/policies(\/|$)/ },
+  // The account-scoped IAM surface adds durable principals and durable
+  // policy: role assignments (bind anyone to owner), OAuth clients (a client
+  // secret), SSO, SCIM, groups, roles, policies, service accounts, and the
+  // MFA / session / key policies. ONE subtree rule for every state-changing
+  // method, so a new leaf can never drift out of the list (finding 14). Reads
+  // stay open for support. `iam/members/:id/effective(:batch)` is the one
+  // exemption: a read sent as POST, the web app's permission probe.
+  { re: /^\/v1\/accounts\/[^/]+\/iam\/(?!members\/[^/]+\/effective(:batch)?$)/ },
   // Project-scoped invite is a full member-add primitive: an existing user is
   // INSERTed into account_members directly (role from the body, `manager`
   // accepted), and an unknown email returns the invite_url in the response.
@@ -170,15 +177,23 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // customer or an attributable admin route, not from inside the hour.
   { re: /^\/v1\/projects\/[^/]+\/agents\/[^/]+\/scope(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/secrets\/[^/]+\/grant(\/|$)/ },
+  // Drive access: a share of a Files folder with an agent, and (`path_access`
+  // on) a share of a config path with a person, a team or an agent. Each is a
+  // durable grant row that outlives the hour and reaches every later session.
+  // The routes write it as Kortix, past the assignment writer's own refusal of
+  // act-as, so the route is refused here. Reading who has access stays open.
+  // The Files writes beside it (content, move, delete) stay open for the
+  // Drive; in the config tree (`path_access` on) they save the config, so the
+  // config tree writer refuses them with the same 403 (drives/routes.ts
+  // `configTreeWriterFor`).
+  { re: /^\/v1\/drives\/[^/]+\/access(\/|$)/ },
   // Audit webhooks. Pointing the customer's audit stream at an operator URL
   // exfiltrates their events and survives the grant.
   { re: /^\/v1\/accounts\/[^/]+\/audit\/webhooks(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/audit\/webhooks(\/|$)/ },
   // Identity. An SSO provider the operator controls would let them
-  // authenticate INTO the customer's account directly afterwards. Covers
-  // sso, scim (directory sync), and the token routes above.
-  { re: /^\/v1\/accounts\/[^/]+\/iam\/sso(\/|$)/ },
-  { re: /^\/v1\/accounts\/[^/]+\/iam\/scim(\/|$)/ },
+  // authenticate INTO the customer's account directly afterwards: sso and
+  // scim are inside the IAM subtree rule above.
   // Connectors. A connection row carries a stored credential or OAuth state
   // for an external service; connecting a workspace or app the OPERATOR
   // controls is a durable exfiltration channel that outlives the grant, the
@@ -186,14 +201,28 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // blocked for writes: the project-scoped one and the /v1/connectors one.
   // Reads (inventory, status, catalog) stay open — they are what support
   // needs. Live invocation (`/call`) stays open too: it acts now, inside the
-  // audited hour, and creates nothing durable.
+  // audited hour, and creates nothing durable. The one exception is the Browser
+  // connector: its tools save the sealed profile and set the account's state, so the
+  // connector gateway refuses every `kortix_browser` tool but `status` under a grant
+  // (connectors/gateway.ts), and the browser call token carries the marker.
   { re: /^\/v1\/projects\/[^/]+\/connections(\/|$)/ },
+  // Browser accounts: add, change, reconnect, complete, cancel and delete each
+  // write a durable signed-in profile, an operator-chosen network exit or a
+  // live link that drives it. Reads (the account list and one account) stay open.
+  { re: /^\/v1\/projects\/[^/]+\/browser-accounts(\/|$)/ },
+  // The session browser: a live link or take-over drives the customer's signed-in
+  // cloud browser, and the workspace's browser defaults outlive the grant. The
+  // panel's read (GET) stays open.
+  { re: /^\/v1\/projects\/[^/]+\/sessions\/[^/]+\/browser\/(live-url|takeover|release)$/ },
+  { re: /^\/v1\/projects\/[^/]+\/browser-defaults$/ },
   // A paired computer added to a project is a computer ACCOUNT: the same
   // durable access to a real machine as a connection.
   { re: /^\/v1\/projects\/[^/]+\/computers(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/connectors\/[^/]+\/oauth2\/connection(\/|$)/ },
   { re: /^\/v1\/connectors\/projects\/[^/]+\/connectors(\/|$)/ },
   { re: /^\/v1\/connectors\/projects\/[^/]+\/policies(\/|$)/ },
+  // Which accounts and rule set each agent uses on a connector.
+  { re: /^\/v1\/connectors\/projects\/[^/]+\/agents\/[^/]+\/access(\/|$)/ },
   // Channels are connections too: email/slack/teams connect binds an external
   // workspace or address that keeps reaching the account after the hour.
   { re: /^\/v1\/projects\/[^/]+\/channels\/[^/]+\/connect(\/|$)/ },
@@ -216,15 +245,53 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // Durable project persistence. Each of these ships operator-chosen content
   // in the customer's project after the grant ends: a sandbox template is a
   // Dockerfile built into future sessions; a change-request merge lands
-  // `kortix.yaml` (agent scope, triggers); a provider OAuth start binds a
-  // login; an App deploy serves operator code. Trigger and secret writes stay
-  // open on purpose (team decision recorded in unit-impersonation.test.ts).
+  // `kortix.yaml` (agent scope, triggers), and a config change, restore or
+  // revert saves it as a new version at once; the file editor writes any
+  // file, `kortix.yaml` included, as a commit or a new config version; a
+  // provider OAuth start binds a login; an App deploy serves operator code.
+  // Trigger and secret writes stay open on purpose (team decision recorded in
+  // unit-impersonation.test.ts). Reading config versions and files stays open.
   { re: /^\/v1\/projects\/[^/]+\/sandbox-templates(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/change-requests\/[^/]+\/merge$/ },
+  // A revert pushes a commit that rewrites the same files on the base branch, as a merge does.
+  { re: /^\/v1\/projects\/[^/]+\/change-requests\/[^/]+\/revert$/ },
+  { re: /^\/v1\/projects\/[^/]+\/config\/(changes|restore)(\/|$)/ },
+  { re: /^\/v1\/projects\/[^/]+\/config\/versions\/[^/]+\/revert(\/|$)/ },
+  { re: /^\/v1\/projects\/[^/]+\/files\/content$/ },
+  // Every other route that writes the config, as a commit or a new version:
+  // the agent editor (a whole agent block, its permissions included, and its
+  // prompt), the default agent, the skills form, a connector's catalog
+  // install and move, the account rename (it renames the account's one
+  // workspace in its config) and the export settings (a pause stops the
+  // customer's export; a run pushes to their repository).
+  { re: /^\/v1\/projects\/[^/]+\/agents\/[^/]+\/config$/ },
+  // A Bot's create and update write its agent block (prompt, model, grants) into
+  // `kortix.yaml`, as the agent editor does. Opening a chat and its read mark stay open.
+  { re: /^\/v1\/projects\/[^/]+\/bots$/, methods: ['POST'] },
+  { re: /^\/v1\/projects\/[^/]+\/bots\/[^/]+$/, methods: ['PATCH'] },
+  // A Bot task is the person's own work: an add starts a session that acts as them, and
+  // Mark as done / Archive / Rename change what they see. Reading their tasks stays open.
+  { re: /^\/v1\/projects\/[^/]+\/bots\/[^/]+\/tasks$/, methods: ['POST'] },
+  { re: /^\/v1\/projects\/[^/]+\/bot-tasks\/[^/]+$/, methods: ['PATCH'] },
+  // Asking a Bot for suggestions sends it a message as the person, and the Bot then works in their connected tools.
+  { re: /^\/v1\/projects\/[^/]+\/bots\/[^/]+\/suggestions$/, methods: ['POST'] },
+  // A post to a Bot chat's DM speaks to the person as their agent. Only a session token posts, and a grant
+  // never rides one; refused here too, so no act-as ever writes it. Reading the DM stays open.
+  { re: /^\/v1\/projects\/[^/]+\/sessions\/[^/]+\/chat-messages$/, methods: ['POST'] },
+  // A suggestion is the agent's own word to the person, as a post is: only a session token records one.
+  { re: /^\/v1\/projects\/[^/]+\/sessions\/[^/]+\/chat-suggestions$/, methods: ['POST'] },
+  { re: /^\/v1\/projects\/[^/]+\/default-agent$/ },
+  { re: /^\/v1\/projects\/[^/]+\/skills(\/|$)/ },
+  { re: /^\/v1\/projects\/[^/]+\/config\/export(\/|$)/ },
+  { re: /^\/v1\/projects\/[^/]+\/connectors\/[^/]+\/move$/ },
+  { re: /^\/v1\/connectors\/projects\/[^/]+\/discover\/install$/ },
+  { re: /^\/v1\/accounts\/[^/]+$/, methods: ['PATCH'] },
   { re: /^\/v1\/projects\/[^/]+\/oauth(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/apps(?!\/[^/]+\/access-session$)(\/|$)/ },
-  // Repository / provider replacement rides PATCH on the project itself.
-  { re: /^\/v1\/projects\/[^/]+$/, methods: ['PATCH'] },
+  // Repository / provider replacement rides PATCH on the project itself, and
+  // DELETE closes the whole workspace (its account, subscription and wallet).
+  // Both spellings: `/v1/workspaces/:id` is judged by this legacy twin.
+  { re: /^\/v1\/projects\/[^/]+$/, methods: ['PATCH', 'DELETE'] },
   // Account deletion, both mounts. The deletion routes run as the REAL
   // caller: the request row records the operator as the requester, and the
   // deletion sweeps the sandboxes of every account the requester owns. An
@@ -247,8 +314,12 @@ const READ_ONLY_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
  */
 export function isImpersonationForbiddenPath(path: string, method = 'GET'): boolean {
   const normalizedMethod = method.toUpperCase();
+  // The list names the legacy routes. A canonical name (`/v1/workspaces/…`,
+  // `/v1/invites/…`, `/v1/connectors/workspaces/…`) reaches the same handler,
+  // so it is judged by its legacy twin as well as by its own spelling.
+  const legacy = asLegacyWorkspaceRoute(path);
   return IMPERSONATION_FORBIDDEN_ROUTES.some((route) => {
-    if (!route.re.test(path)) return false;
+    if (!route.re.test(path) && !route.re.test(legacy)) return false;
     if (route.methods) return route.methods.includes(normalizedMethod);
     return route.allMethods || !READ_ONLY_METHODS.has(normalizedMethod);
   });
@@ -268,6 +339,8 @@ export function decideImpersonation(input: {
   realUserId: string;
   authType: string | undefined;
   isPlatformAdmin: boolean;
+  /** The session's assurance level (`aal` claim). Act-as needs `aal2`. */
+  mfaAal: string | undefined;
   path: string;
   method?: string;
   now: Date;
@@ -288,6 +361,12 @@ export function decideImpersonation(input: {
   // Re-checked per request on purpose: a grant minted by an admin who has
   // since been demoted must stop working immediately, not at expiry.
   if (!input.isPlatformAdmin) return { ok: false, reason: 'not_platform_admin' };
+  // Re-checked per request too: acting as a customer is a platform-admin
+  // action, and every one needs a session that passed TOTP (CASA ASVS 3.3.1).
+  // A grant minted at aal2 does not carry over to an aal1 sign-in of the same
+  // admin. Last on purpose: only the owner of a live grant reaches it, so the
+  // distinct answer tells a stranger nothing about any grant.
+  if (input.mfaAal !== 'aal2') return { ok: false, reason: 'mfa_required' };
   return { ok: true, grantId: input.grant.id, targetAccountId: input.grant.targetAccountId };
 }
 

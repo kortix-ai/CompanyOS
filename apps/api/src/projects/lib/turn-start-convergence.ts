@@ -38,10 +38,11 @@
  * on the daemon's `reload.orphaned_message_id`.
  */
 
-import { projects, projectSessions } from '@kortix/db';
+import { projectSessions } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { resolveDesiredRelease } from '../../config-releases/desired';
 import { ownerMayUseAgent } from '../../config-releases/repoint';
+import { sessionViewsKey } from '../../config-releases/view';
 import {
   __clearRunningReleasesForTests,
   lastKnownRunningRelease,
@@ -66,6 +67,8 @@ import { db } from '../../shared/db';
 import { ttlMemo } from '../../shared/ttl-memo';
 import { repositoryAccessFromSessionMetadata } from './session-sandbox-metadata';
 import type { SessionConfigConvergenceOutcome } from './session-config-convergence';
+import { projectsView } from '../../workspaces/rows';
+import { errorMessage } from '../../shared/error-message';
 
 /**
  * How long a resolved desired release stands for a `(project, base ref, agent,
@@ -112,6 +115,8 @@ interface SessionTarget {
   repoUrl: string;
   defaultBranch: string;
   manifestPath: string | null;
+  /** The project's `metadata`: the `config_volume` flag resolves from it with no query. */
+  projectMetadata: unknown;
   baseRef: string;
   agentName: string | null;
   sessionMetadata: unknown;
@@ -124,18 +129,19 @@ const sessionMemo = ttlMemo({
   loader: async (sessionId: string): Promise<SessionTarget | null> => {
     const [row] = await db
       .select({
-        projectId: projects.projectId,
-        accountId: projects.accountId,
-        repoUrl: projects.repoUrl,
-        defaultBranch: projects.defaultBranch,
-        manifestPath: projects.manifestPath,
+        projectId: projectsView.projectId,
+        accountId: projectsView.accountId,
+        repoUrl: projectsView.repoUrl,
+        defaultBranch: projectsView.defaultBranch,
+        manifestPath: projectsView.manifestPath,
+        projectMetadata: projectsView.metadata,
         baseRef: projectSessions.baseRef,
         agentName: projectSessions.agentName,
         sessionMetadata: projectSessions.metadata,
         createdBy: projectSessions.createdBy,
       })
       .from(projectSessions)
-      .innerJoin(projects, eq(projects.projectId, projectSessions.projectId))
+      .innerJoin(projectsView, eq(projectsView.projectId, projectSessions.projectId))
       .where(eq(projectSessions.sessionId, sessionId))
       .limit(1);
     if (!row) return null;
@@ -159,9 +165,11 @@ async function resolveDesiredReleaseFor(target: SessionTarget, sessionId: string
       defaultBranch: target.defaultBranch,
       manifestPath: target.manifestPath ?? 'kortix.yaml',
       gitAuthToken: null,
+      metadata: target.projectMetadata,
     },
     baseRef: target.baseRef,
     sessionAgent: target.agentName,
+    sessionOwner: target.createdBy,
     repositoryAccess: repositoryAccessFromSessionMetadata(target.sessionMetadata),
     // A gate read is not an assignment. The daemon's own descriptor request
     // records it, and only that request persists a re-point.
@@ -170,7 +178,12 @@ async function resolveDesiredReleaseFor(target: SessionTarget, sessionId: string
   return desired.descriptor.release_id;
 }
 
-/** One api process's memo of the desired release per `(project, base ref, agent, access, owner)`. */
+/** The views a session's desired release depends on, with `path_access` on; null (no query) with it off. */
+function desiredViewsKey(target: SessionTarget): Promise<string | null> {
+  return sessionViewsKey({ projectId: target.projectId, manifestPath: target.manifestPath, metadata: target.projectMetadata }, target.agentName, target.createdBy);
+}
+
+/** One api process's memo of the desired release per `(project, base ref, agent, access, owner)` (and views, `path_access` on). */
 export interface DesiredReleaseCache {
   get: (target: SessionTarget, sessionId: string) => Promise<string | null>;
   /** Drop every entry of a project. LOCAL to this cache — see `createDesiredReleaseInvalidation`. */
@@ -186,27 +199,30 @@ export function createDesiredReleaseCache(
   loader: (target: SessionTarget, sessionId: string) => Promise<string | null> = resolveDesiredReleaseFor,
   opts: { enableInTests?: boolean } = {},
 ): DesiredReleaseCache {
-  const memo = ttlMemo({
+  const memo = ttlMemo<[SessionTarget, string, string | null], string | null>({
     ttlMs: DESIRED_TTL_MS,
     // Deliberately NOT keyed by session: every session of a project on the same
     // base ref, agent and access shares one resolve. `createdBy` is in the key
     // because the re-point decision is authorized against the session's owner.
-    keyFn: (target: SessionTarget, _sessionId: string) =>
+    // With `path_access` on, the session's views key it too (trap T24): a grant
+    // change moves no base ref, and the memo would serve the old view.
+    keyFn: (target: SessionTarget, _sessionId: string, viewsKey: string | null) =>
       [
         target.projectId,
         target.baseRef,
         target.agentName ?? '',
         repositoryAccessFromSessionMetadata(target.sessionMetadata) ? '1' : '0',
         target.createdBy ?? '',
+        ...(viewsKey ? [viewsKey] : []),
       ].join('\0'),
-    loader,
+    loader: (target, sessionId) => loader(target, sessionId),
     // Never cache "the base ref did not resolve": the next prompt must retry.
     shouldCache: (value) => value !== null,
     maxEntries: 5_000,
     enableInTests: opts.enableInTests,
   });
   return {
-    get: (target, sessionId) => memo(target, sessionId),
+    get: async (target, sessionId) => memo(target, sessionId, await desiredViewsKey(target)),
     invalidate: (projectId) => memo.invalidateByPrefix(`${projectId}\0`),
     clear: () => memo.clear(),
   };
@@ -373,7 +389,50 @@ async function noteAssetsFromHealth(
   } catch (error) {
     logger.warn('[runtime-assets] could not record a box\'s asset verdict', {
       session_id: sessionId,
-      error: error instanceof Error ? error.message : String(error),
+      error: errorMessage(error),
+    });
+  }
+}
+
+/**
+ * Record a `GET /kortix/health` body another caller already read — the
+ * session-open admission check reads it on every ready open — exactly as
+ * `probeRunningRelease` records its own read. A first prompt is delivered right
+ * after that open, so its catalog, config and asset gates find a warm memo
+ * instead of reading the same endpoint again (preview 2026-11-02: the catalog
+ * gate's own read was 49 ms p50, 293 ms p90 of every first prompt).
+ *
+ * The same box report, read a few hundred ms earlier than the gate would have
+ * read it. Never throws.
+ *
+ * It records the catalog and the release, NOT the runtime-asset verdict. A
+ * `behind` verdict known at the first turn start makes the asset lane POST
+ * `/kortix/refresh` at once, and the box rebuilt a ~100 MB binary in the middle
+ * of its first turn (preview trace 2026-11-03). Unrecorded, the first turn
+ * only schedules the probe, as before, and the box runs its own first pass
+ * after that turn (harness/shared/after-first-turn.ts in the daemon).
+ */
+export async function noteSandboxHealthBody(sessionId: string, body: unknown): Promise<void> {
+  try {
+    if (!body || typeof body !== 'object') return;
+    const report = body as { capabilities?: unknown; config?: unknown; runtime?: unknown };
+    const [{ parseDaemonRuntimeReport }, { hasConfigReleaseCapability, parseDaemonConfigReport }] =
+      await Promise.all([
+        import('../../runtime-assets/daemon-runtime-report'),
+        import('./session-config-release'),
+      ]);
+    if (hasConfigReleaseCapability(report.capabilities)) {
+      const release = parseDaemonConfigReport(report.config);
+      if (release) noteRunningRelease(sessionId, release.release_id);
+    }
+    const running = parseDaemonRuntimeReport(report.runtime)?.running;
+    if (running) {
+      noteRunningCatalog(sessionId, running.managed_model_ids, running.managed_catalog_fallback_reason);
+    }
+  } catch (error) {
+    logger.warn('[turn-start] could not record an admission health read', {
+      session_id: sessionId,
+      error: errorMessage(error),
     });
   }
 }
@@ -444,7 +503,7 @@ export async function convergeConfigIfBehind(
   } catch (error) {
     logger.warn('[projects] turn-start convergence threw', {
       session_id: sessionId,
-      error: error instanceof Error ? error.message : String(error),
+      error: errorMessage(error),
     });
     return done('skipped', null);
   }
@@ -453,8 +512,9 @@ export async function convergeConfigIfBehind(
 // ── The runtime-asset lane ──────────────────────────────────────────────────
 //
 // NEITHER CONFIG NOR BINARIES BLOCK A TURN. Config converges after a turn
-// (`convergeConfigIfBehind` above). The daemon, the CLI, the managed-skill
-// overlay and OpenCode are ~96 MB, ~104 MB, ~373 KB and ~167 MB; a box one turn
+// (`convergeConfigIfBehind` above). The daemon, the CLI and the managed-skill
+// overlay are ~96 MB, ~104 MB and ~373 KB (an old OpenCode box also carries
+// OpenCode, ~167 MB); a box one turn
 // behind on them is the state that already exists today, and a box that makes
 // the user wait for those bytes is a regression. So everything below DETECTS
 // and SCHEDULES. It never applies, and it is never awaited on the send path.
@@ -609,7 +669,7 @@ export async function convergeModelCatalogForTurnStart(
   } catch (error) {
     logger.warn('[projects] turn-start model-catalog convergence threw', {
       session_id: sessionId,
-      error: error instanceof Error ? error.message : String(error),
+      error: errorMessage(error),
     });
     return { decision: 'unknown' };
   }

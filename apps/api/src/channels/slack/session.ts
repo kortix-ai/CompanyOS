@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm';
-import { chatEventDedup, chatThreads, projectSessions, projects } from '@kortix/db';
+import { chatEventDedup, chatThreads, projectSessions } from '@kortix/db';
 import { slackFollowUpHeader, slackPlainText } from '@kortix/shared';
 import { db } from '../../shared/db';
 import { config } from '../../config';
@@ -14,6 +14,8 @@ import { normalizeString } from '../../projects/lib/serializers';
 import { chooseEffectiveAgent } from '../../llm-gateway/resolution/effective';
 import { EVENT_DEDUPE_TTL_MS } from './app';
 import { buildAgentUnavailablePickerBlocks, loadScopedChannelAgents } from './agent-picker';
+import { claimExpiringKey } from './dedup';
+import { slackChannelIsDm } from './util';
 import { currentChannelSelection } from './selection';
 import { startErrorMessage } from './start-error';
 import {
@@ -32,11 +34,11 @@ import { slackMessageLabels, type SlackMessageLabels } from './labels';
 import { modelReadsImages, NO_VISION_NOTE, promptModelOverride } from '../vision-model';
 import {
   type ChannelModelScope,
-  agentGrantEnvFor,
   planChannelFollowUp,
   planChannelSessionStart,
   projectChannelModelScope,
 } from '../model-access';
+import { projectsView } from '../../workspaces/rows';
 
 const defaultSlackSessionLifecycle = {
   deliverFollowUp: deliverThroughQueue,
@@ -54,6 +56,16 @@ export function resetSlackSessionLifecycleForTest() {
   slackSessionLifecycle = defaultSlackSessionLifecycle;
 }
 
+/**
+ * Who a Slack sender is to the workspace. With SLACK_REQUIRE_USER_IDENTITY
+ * every sender was resolved to a linked member before the message got here
+ * (slack/dispatch.ts); without it the agent runs as the owner stand-in for
+ * anyone in the Slack workspace, and the session is untrusted.
+ */
+export function slackSenderTrust(): 'principal' | 'untrusted' {
+  return config.SLACK_REQUIRE_USER_IDENTITY ? 'principal' : 'untrusted';
+}
+
 /** One Slack message, whichever events (message, app_mention) carry it. */
 export function slackFollowUpKey(teamId: string, event: SlackEvent): string {
   return `slack:${teamId}:${event.channel ?? ''}:${event.ts}`;
@@ -69,6 +81,7 @@ export async function deliverSlackFollowUpToSession(input: {
 }) {
   return slackSessionLifecycle.deliverFollowUp({
     source: 'slack',
+    senderTrust: slackSenderTrust(),
     idempotencyKey: input.idempotencyKey,
     sessionId: input.sessionId,
     text: input.text,
@@ -123,7 +136,7 @@ export async function slackFollowUpModel(input: {
         .where(eq(projectSessions.sessionId, input.sessionId))
         .limit(1)
     )[0];
-  const raw = (row?.metadata as Record<string, unknown> | null)?.opencode_model;
+  const raw = (row?.metadata as Record<string, unknown> | null)?.model;
   const pinned = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
   const hasImage = slackMessageHasImage(input.event);
   const model = await planChannelFollowUp({
@@ -134,7 +147,6 @@ export async function slackFollowUpModel(input: {
     session: { sessionId: input.sessionId, ownerUserId: row?.createdBy ?? null, pinnedModel: pinned },
     chosenModel: null,
     hasImage,
-    agentGrantEnv: agentGrantEnvFor(input.project.projectId, row?.agentName),
   });
   return {
     model,
@@ -157,8 +169,8 @@ export async function createOrJoinThreadSession(input: {
 
   const [project] = await db
     .select()
-    .from(projects)
-    .where(eq(projects.projectId, projectId))
+    .from(projectsView)
+    .where(eq(projectsView.projectId, projectId))
     .limit(1);
   if (!project) return;
 
@@ -183,9 +195,12 @@ export async function createOrJoinThreadSession(input: {
     return;
   }
 
+  // The create runs inline, so it ends `created` or `failed`. `queued` and
+  // `pending` come only from an earlier delivery of this same message, whose
+  // create still runs or waits for a retry under the same idempotency key.
   if (result.status === 'queued' || result.status === 'pending') {
     if (handle) {
-      await finalizeTurn(handle, { answer: queuedMessage() });
+      await finalizeTurn(handle, { answer: CREATE_IN_FLIGHT_MESSAGE });
     }
     return;
   }
@@ -237,7 +252,7 @@ async function reportSlackStartError(
 }
 
 async function launchSlackSession(
-  project: typeof projects.$inferSelect,
+  project: typeof projectsView.$inferSelect,
   { projectId, teamId, threadId, envelope, event, revived, actorUserId: userId }: Parameters<typeof createOrJoinThreadSession>[0],
   { conversationPolicy, launchAgent, start }: NonNullable<Awaited<ReturnType<typeof planSlackLaunch>>>,
   claimKey: string | null,
@@ -251,14 +266,13 @@ async function launchSlackSession(
     body: {
       base_ref: project.defaultBranch,
       agent_name: launchAgent,
-      ...(start.model ? { opencode_model: start.model } : {}),
+      ...(start.model ? { model: start.model } : {}),
       ...(start.pools ? { provider_secret_pools: start.pools } : {}),
       initial_prompt: renderAgentPrompt(envelope, event, revived, labels),
       // Keep scaffolded prompt details out of the project-visible title, and
       // Slack markup with them: `<@U0…>` reads `@Sam`, as Slack shows it.
       title_source: event.text ? slackPlainText(labels.text) : null,
     },
-    queuePolicy: 'on_backpressure',
     // Per-message key allows retry after a failed first start; claim serializes races.
     idempotencyKey: teamId && threadId && event.ts ? `slack:create:${teamId}:${threadId}:${event.ts}` : claimKey,
     postCreate: teamId && threadId
@@ -267,6 +281,7 @@ async function launchSlackSession(
     visibility: slackSessionIsPersonal(event) ? 'private' : conversationPolicy === 'project_open' ? 'project' : 'restricted',
     metadata: {
       source: 'slack',
+      ...(slackSenderTrust() === 'untrusted' ? { trust: 'untrusted', trust_reason: 'slack' } : {}),
       slack: {
         team_id: teamId,
         channel: event.channel,
@@ -283,7 +298,7 @@ async function launchSlackSession(
 }
 
 async function planSlackLaunch(
-  project: typeof projects.$inferSelect,
+  project: typeof projectsView.$inferSelect,
   event: SlackEvent,
   teamId: string,
   userId: string,
@@ -291,7 +306,7 @@ async function planSlackLaunch(
 ) {
   const projectId = project.projectId;
   const selection = event.channel
-    ? await currentChannelSelection({ teamId, channelId: event.channel })
+    ? await currentChannelSelection({ teamId, channelId: event.channel, projectId })
     : null;
   const conversationPolicy = normalizeConversationPolicy(selection?.conversationPolicy);
 
@@ -312,7 +327,7 @@ async function planSlackLaunch(
   if (allowedAgents.length === 0) {
     if (handle) {
       await finalizeTurn(handle, {
-        error: `You don't have access to the \`${launchAgent}\` agent in this project. Ask a project manager to grant it, or switch the agent with \`/kortix agents\`.`,
+        error: `You don't have access to the \`${launchAgent}\` agent in this Kortix workspace. Ask a workspace manager to grant it, or switch the agent with \`/kortix agents\`.`,
       });
     }
     return null;
@@ -323,10 +338,9 @@ async function planSlackLaunch(
     accountId: project.accountId,
     userId,
     scope: await slackTurnScope(project, event, userId),
-    chosenModel: selection?.opencodeModel,
+    chosenModel: selection?.sessionModel,
     agentName: launchAgent,
     hasImage: slackMessageHasImage(event),
-    agentGrantEnv: agentGrantEnvFor(projectId, launchAgent),
   });
 
   if (start.unavailableModel) {
@@ -342,7 +356,7 @@ async function planSlackLaunch(
 
 /** Return undefined when a mapped thread took the follow-up; otherwise its claim key. */
 async function joinExistingThread(
-  project: typeof projects.$inferSelect,
+  project: typeof projectsView.$inferSelect,
   { projectId, teamId, threadId, envelope, event, actorUserId }: Parameters<typeof createOrJoinThreadSession>[0],
 ): Promise<string | null | undefined> {
   // Claim the thread-create. Losers wait; winners check for a mapping left
@@ -379,23 +393,15 @@ async function joinExistingThread(
   return claimKey;
 }
 
-function queuedMessage(): string {
-  return "I've queued your task behind the sessions already starting up in this project, and I'll reply right here the moment it begins.";
-}
+const CREATE_IN_FLIGHT_MESSAGE =
+  'Kortix is still starting a session for this message. The agent replies here when it is ready.';
 
 // Fail open on DB errors rather than dropping a message.
-async function claimThreadCreate(key: string): Promise<boolean> {
-  try {
-    const inserted = await db
-      .insert(chatEventDedup)
-      .values({ eventId: key, expiresAt: new Date(Date.now() + EVENT_DEDUPE_TTL_MS) })
-      .onConflictDoNothing({ target: chatEventDedup.eventId })
-      .returning({ eventId: chatEventDedup.eventId });
-    return inserted.length > 0;
-  } catch (err) {
-    console.warn('[slack-webhook] thread-create claim failed (fail-open)', err);
-    return true;
-  }
+export async function claimThreadCreate(key: string): Promise<boolean> {
+  return claimExpiringKey(key, EVENT_DEDUPE_TTL_MS, {
+    onDbError: true,
+    log: 'thread-create claim failed (fail-open)',
+  });
 }
 
 async function releaseThreadCreate(key: string): Promise<void> {
@@ -419,7 +425,7 @@ async function waitForThreadSession(teamId: string, threadId: string, projectId:
       .where(
         and(
           eq(chatThreads.platform, 'slack'),
-          eq(chatThreads.workspaceId, teamId),
+          eq(chatThreads.platformTeamId, teamId),
           eq(chatThreads.threadId, threadId),
           eq(chatThreads.projectId, projectId),
         ),
@@ -442,11 +448,10 @@ export const TURN_INSTRUCTIONS = [
   '  conclude "file upload isn\'t supported", do NOT look for `$SLACK_BOT_TOKEN`, and do',
   '  NOT build an upload workaround (connector/MCP, manual files.getUploadURLExternal, an',
   '  HTTP link host) — `slack send --file <path> --channel ... --thread ...` just works.',
-  '- As you go, post a short progress checkpoint before each major step:',
+  '- Show progress with `slack step`, never with messages. A step edits one live',
+  '  plan in place and notifies nobody:',
   '    slack step "Reading the incident logs"',
-  '  Keep them human and brief — a few per task, not one per command — but DO post',
-  '  one right before anything slow (installs, builds, long searches, big edits) so',
-  '  the thread always shows fresh, lively progress and never sits silent.',
+  '  3-6 per task, at real phase changes and before anything slow. Not one per command.',
   '- Attach inline context with mrkdwn links:',
   '    slack step "Reading the logs" --detail "Pulling from <https://datadog.example.com|Datadog>"',
   '  `--detail` is the subtitle under the new step. `<url|label>` becomes a real link.',
@@ -460,15 +465,26 @@ export const TURN_INSTRUCTIONS = [
   '- Use `slack send` for a question only when it is genuinely open-ended prose with',
   '  nothing to pick from. A numbered list of choices in a message is the wrong shape —',
   '  the user cannot click it. Never sit waiting for an answer inside a turn.',
-  '- Deliver the answer as a rich Block Kit message whenever the response',
-  '  benefits from structure (headers, sections, lists, links, bullets):',
-  '    slack send --text "fallback summary" --blocks-file /tmp/answer.json',
-  '  The `blocks` JSON follows the Block Kit schema (header, section with mrkdwn,',
-  '  divider, context, image, actions). Plain text via `slack send "..."` is fine',
-  '  for one-liners, but prefer blocks when there\'s real structure to convey.',
+  '- Write like a busy senior teammate in Slack. Lead with the answer in 1-2',
+  '  sentences; most replies are 1-3 short sentences or a short list. No preamble,',
+  '  no recap of the question, no sign-off.',
+  '- Every message costs the reader a notification. Post when you have a result,',
+  '  hit a failure, or need a decision. Never post "still working", "checking X",',
+  '  "nothing new" or a restatement of an earlier message.',
+  '- Keep your machinery out of the thread: no talk of sessions, workers, subagents,',
+  '  pauses, ownership or tool calls unless the person asked. Say what changed for them.',
+  '- Ask a question once. Do not repeat it in later messages; the person can scroll.',
+  '- A report from another session or a subagent reaches only you. Post about it',
+  '  only when the work finished, failed, or needs the person. Otherwise end your',
+  '  turn with no text, because the last text of a report turn is posted to the thread.',
+  '- Write the answer in normal Markdown. The platform renders it as native Block Kit:',
+  '  headings, lists, one table, code, quotes and dividers. Never hand-build Block Kit',
+  '  for prose. Use `slack send --text "<the answer in one line>" --blocks-file f.json`',
+  '  only for cards, carousels, charts, data tables and buttons (see the skill).',
   '- One `slack send` per turn. It finalizes the live stream and can\'t be undone.',
-  '- In a channel thread only a message that @mentions you reaches you. When you ask an',
-  '  open-ended question with `slack send`, ask the person to @mention you in the reply.',
+  '- In a channel thread, the person who started it reaches you with a plain reply;',
+  '  anyone else @mentions you. When you ask someone else an open-ended question with',
+  '  `slack send`, ask them to @mention you in the reply.',
   '  (Button questions are unaffected: clicks arrive through interactivity.)',
 ].join('\n');
 
@@ -504,6 +520,11 @@ function labelled(label: string | null | undefined, id: string): string {
   return label ? `${label} (${id})` : id;
 }
 
+/** The `slack send` line that answers into one exact thread. */
+export function slackReplyCommand(channel: string, threadTs: string): string {
+  return `slack send --channel ${channel} --thread ${threadTs} --text "<answer>"`;
+}
+
 export function renderFollowUpPrompt(
   envelope: SlackEnvelope,
   event: SlackEvent,
@@ -517,9 +538,9 @@ export function renderFollowUpPrompt(
     // The session page reads this line back with `readSlackFollowUpHeader`.
     slackFollowUpHeader(user, channel, event.thread_ts ?? event.ts ?? 'unknown'),
     'This session may serve several threads. Reply to THIS message in its originating channel and thread:',
-    `slack send --channel ${event.channel ?? 'unknown'} --thread ${event.thread_ts ?? event.ts ?? 'unknown'} --text "<answer>"`,
+    slackReplyCommand(event.channel ?? 'unknown', event.thread_ts ?? event.ts ?? 'unknown'),
     'The live slack step stream follows this message automatically. Do not use the session\'s original Slack thread for this reply.',
-    ...(event.channel_type !== 'im' && !event.channel?.startsWith('D') ? [readThreadInstruction(event)] : []),
+    ...(event.channel_type !== 'im' && !(event.channel && slackChannelIsDm(event.channel)) ? [readThreadInstruction(event)] : []),
     '',
     text,
     renderFileInfo(event),

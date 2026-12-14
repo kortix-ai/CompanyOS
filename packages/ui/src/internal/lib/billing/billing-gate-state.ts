@@ -46,6 +46,7 @@ export type AccountStateLike = Pick<
     total?: number | null;
     lifetime_granted?: number | null;
     lifetime_purchased?: number | null;
+    free_grant?: { eligible: boolean; claimed_workspace_id: string | null } | null;
   } | null;
   subscription?: { subscription_id?: string | null; status?: string | null } | null;
   tier?: { can_purchase_credits?: boolean | null; monthly_credits?: number | null } | null;
@@ -104,6 +105,51 @@ export function billingStateNeedsTopUp(state: BillingState | null): boolean {
   return state === 'out_of_credits' || state === 'payment_failed';
 }
 
+/** The server's run floor in USD (`MINIMUM_CREDIT_FOR_RUN`, billing/services/tier-facts.ts). */
+export const RUN_FLOOR_USD = 0.01;
+
+/**
+ * Whether the billing modal opens on the compact out-of-credits view. True
+ * when the account cannot run: out of credits, a failed payment, or a Free
+ * account below the run floor. The last case is a further workspace that gets
+ * no free credits, or a Free account that spent them: the modal offers the
+ * subscription there, never only "Continue on Free" (review finding 10).
+ */
+export function billingModalNeedsTopUp(
+  accountState: AccountStateLike | null | undefined,
+  state: BillingState | null,
+): boolean {
+  if (billingStateNeedsTopUp(state)) return true;
+  if (state !== 'no_subscription') return false;
+  const balance = accountState?.credits?.total;
+  return typeof balance === 'number' && balance < RUN_FLOOR_USD;
+}
+
+/**
+ * Whether the person's free credits are unspent while THIS workspace has none
+ * (KRTX-4713). A further workspace on Free holds no grant by design — the
+ * person's free credits live in their first workspace, reported as
+ * `free_grant: { eligible: false, claimed_workspace_id }`. Opening that
+ * workspace must never greet them with the Out-of-credits modal while those
+ * credits still cover a run: the modal waits for an actual blocked turn (the
+ * send gate, a 402). Returns
+ *
+ * - `false` — not the case: no claim elsewhere, or the claimed wallet is dry
+ *   (a true zero balance — the modal may open);
+ * - `true` — the claimed workspace's wallet still runs: hold the modal;
+ * - `undefined` — a claim exists but the claimed workspace's state has not
+ *   loaded: hold the modal until it does (`useFreeGrantUnspent` reads it).
+ */
+export function freeGrantUnspentElsewhere(
+  state: AccountStateLike | null | undefined,
+  claimedState: AccountStateLike | null | undefined,
+): boolean | undefined {
+  const grant = state?.credits?.free_grant;
+  if (grant?.eligible !== false || !grant.claimed_workspace_id) return false;
+  const canRun = claimedState?.credits?.can_run;
+  return typeof canRun === 'boolean' ? canRun : undefined;
+}
+
 /**
  * Warn below this wallet value (dollars) on an account that is still running,
  * or below a fifth of what the account has been given, whichever is lower
@@ -113,8 +159,7 @@ export function billingStateNeedsTopUp(state: BillingState | null): boolean {
 export const LOW_BALANCE_USD = 5;
 const LOW_BALANCE_SHARE = 0.2;
 
-function lowBalanceLine(credits: NonNullable<AccountStateLike['credits']>): number {
-  const funded = (credits.lifetime_granted ?? 0) + (credits.lifetime_purchased ?? 0);
+function lowBalanceLine(funded: number): number {
   return funded > 0 ? Math.min(LOW_BALANCE_USD, funded * LOW_BALANCE_SHARE) : LOW_BALANCE_USD;
 }
 
@@ -149,10 +194,13 @@ export function walletSeverity(state: AccountStateLike | null | undefined): Wall
   if (typeof balance !== 'number' || !state.credits) return null;
   // Prefer the recurring USD grant; lifetime funding grows across renewals.
   // Retain the lifetime-based line for older responses without a recurring grant.
+  // Cap the grant at what the account was ever funded (KRTX-5733): a signup
+  // trial grants $5 while `monthly_credits` reports the $50 plan it renews into.
   const grant = state.tier?.monthly_credits;
+  const funded = (state.credits.lifetime_granted ?? 0) + (state.credits.lifetime_purchased ?? 0);
   const threshold = typeof grant === 'number' && grant > 0
-    ? Math.min(LOW_BALANCE_USD, grant * 0.1)
-    : lowBalanceLine(state.credits);
+    ? Math.min(LOW_BALANCE_USD, Math.min(grant, funded || grant) * 0.1)
+    : lowBalanceLine(funded);
   return balance < threshold ? 'low' : null;
 }
 
@@ -170,8 +218,8 @@ export function walletAlertCopy(
   action: string;
 } {
   return severity === 'blocked'
-    ? { label: tI18nComplete.raw('textf1c24ec92034'), action: 'Top up' }
-    : { label: tI18nComplete.raw('text9757b0277bb1'), action: 'Top up' };
+    ? { label: tI18nComplete.raw('textf1c24ec92034'), action: 'Add credits' }
+    : { label: tI18nComplete.raw('text9757b0277bb1'), action: 'Add credits' };
 }
 
 export interface BillingModalCopy {
@@ -246,7 +294,7 @@ export function billingGateCopy(
       return {
         title: tI18nComplete.raw('textf1c24ec92034'),
         message: tI18nComplete.raw('text6821e42be2c1'),
-        ctaLabel: 'Top up credits',
+        ctaLabel: 'Add credits',
         dialogReason: 'insufficient_credits',
       };
     case 'payment_failed':

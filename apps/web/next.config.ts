@@ -8,12 +8,14 @@ import createNextIntlPlugin from 'next-intl/plugin';
 import path from 'path';
 import { buildBlumeDocs, getBlumeDocsOutputPaths } from './scripts/blume-docs.mjs';
 import { BLOG_ORIGIN } from './src/config/blog-origin';
+import { resolveTurbopackFileSystemCacheForBuild } from './src/config/turbopack-build-cache';
+import { relativizeTurbopackLoaders } from './src/config/turbopack-portable-loaders';
 import { locales } from './src/i18n/catalog.mjs';
+import { DESKTOP_SHELL_HEADER, workspaceRedirects } from './src/lib/workspace-redirects';
 import { SHIPPED_ICON_WEIGHTS } from '@kortix/ui/lib/icon-config';
 import {
   embedContentSecurityPolicy,
   enforcedContentSecurityPolicy,
-  reportOnlyContentSecurityPolicy,
 } from './src/lib/security/content-security-policy';
 import { refreshContentTimestamps } from './scripts/build-content-timestamps.mjs';
 import { copyEmojibaseData, getEmojibaseDataOutputPaths } from './scripts/emojibase-data.mjs';
@@ -250,9 +252,8 @@ const IS_PREVIEW_BUILD = process.env.KORTIX_PREVIEW_BUILD === '1';
 
 // --- Cross-origin dev / preview access -----------------------------------
 // The app is frequently reached through a proxy whose hostname differs from the
-// origin the browser sends: the Kortix platform proxy (p<port>-<id>.localhost:<port>),
-// a Daytona sandbox (<port>-<id>.daytonaproxy01.net), or a Cloudflare quick
-// tunnel (<id>.trycloudflare.com). Next's Server Action CSRF guard
+// origin the browser sends: the Kortix platform proxy (p<port>-<id>.localhost:<port>)
+// or a Cloudflare quick tunnel (<id>.trycloudflare.com). Next's Server Action CSRF guard
 // (app-render/action-handler.ts) rejects requests where the browser `Origin`
 // doesn't match the `host`/`x-forwarded-host` it sees — surfacing as
 // "Invalid Server Actions request." — and the dev `/_next/*` guard
@@ -277,8 +278,6 @@ const ALLOWED_PROXY_ORIGINS =
         '*.localhost',
         '*.localhost:3000',
         '*.localhost:8008',
-        // Daytona cloud sandbox proxy
-        '*.daytonaproxy01.net',
         // Cloudflare quick tunnel (KORTIX_URL in scripts/dev-local.sh)
         '*.trycloudflare.com',
         ...EXTRA_ALLOWED_ORIGINS,
@@ -295,6 +294,10 @@ const nextConfig = (): NextConfig => ({
   // file. Disable standalone on Vercel, where the platform does not use it.
   // See https://github.com/vercel/next.js/issues/96646.
   output: IS_PREVIEW_BUILD || process.env.VERCEL ? undefined : 'standalone',
+  // Skew Protection on Vercel. The deploy builds on a GitHub runner
+  // (infra/scripts/vercel-deploy-prebuilt.sh), where Vercel does not supply a
+  // deployment ID, so the script sets a unique one. Unset everywhere else.
+  deploymentId: process.env.KORTIX_VERCEL_DEPLOYMENT_ID || undefined,
   // Inline the resolved version so NEXT_PUBLIC_KORTIX_VERSION is available in
   // both the server (runtime-config) and client bundles, even on Vercel.
   env: {
@@ -321,11 +324,13 @@ const nextConfig = (): NextConfig => ({
 
   // --- Next.js 16.3 posture ------------------------------------------------
   // Recording WHY each 16.3 knob is set or left alone, so nobody "adds the
-  // missing config" later or wonders whether we missed the release. The only
-  // knobs we set are turbopackMemoryEviction and turbopackFileSystemCacheForDev
+  // missing config" later or wonders whether we missed the release. The knobs
+  // we set are turbopackMemoryEviction and turbopackFileSystemCacheForDev
   // (both below) — and both only as escape hatches that default to upstream's
   // value when their env var is unset. 16.4 adds turbopackGc (below), which we
-  // turn on: upstream defaults it off.
+  // turn on: upstream defaults it off. turbopackFileSystemCacheForBuild (also
+  // below) defaults to upstream's on, except on machines that cannot hold its
+  // memory: it OOM-killed the build on an 11 GB sandbox (KRTX-4741).
   //
   // Already default-ON in 16.3 — restating them here would be dead config that
   // silently diverges the day upstream changes a default:
@@ -416,8 +421,14 @@ const nextConfig = (): NextConfig => ({
 
   // Performance optimizations
   experimental: {
+    // Next 16.4 stops `next dev` under a coding agent (it reads the agent's
+    // environment) to print an upgrade notice, and lets it start only on a
+    // retry within 5 minutes. `pnpm dev` and `pnpm worktree start` take longer
+    // than that to reach the web server, so every agent session's stack died
+    // at the notice. Next.js upgrades arrive through Dependabot and PRs.
+    agentUpgrade: false,
     // Next 16 gives a dynamic page segment a client-cache TTL of 0, so every
-    // navigation to a route under `projects/[id]/layout.tsx` (which awaits
+    // navigation to a route under `workspaces/[id]/layout.tsx` (which awaits
     // cookies(), making the whole subtree dynamic) discards the segment and
     // repaints its `loading.tsx`. Returning to a tab you visited ten seconds
     // ago cost a full server roundtrip and a full-page skeleton.
@@ -426,7 +437,7 @@ const nextConfig = (): NextConfig => ({
     // only covers layout-to-boundary and the TTL stays in the `dynamic` bucket
     // (node_modules/next/dist/docs/01-app/02-guides/prefetching.md:61).
     //
-    // 300s is safe here because every page under `projects/[id]` is a client
+    // 300s is safe here because every page under `workspaces/[id]` is a client
     // component — its RSC payload references a chunk and carries no rendered
     // data. Page data comes from React Query under its own contract.
     staleTimes: { dynamic: 300, static: 300 },
@@ -459,6 +470,12 @@ const nextConfig = (): NextConfig => ({
     // aborts the dev server and takes the whole browser shard with it — the
     // full rationale is on resolveTurbopackFileSystemCacheForDev above.
     turbopackFileSystemCacheForDev: resolveTurbopackFileSystemCacheForDev(),
+    // One-shot sandbox builds (11 GB RAM, no swap) cannot hold the persistent
+    // build cache in memory: it pushed the build to 9.5 GB RSS and the kernel
+    // OOM killer SIGKILLed it (exit 137, KRTX-4741). Small machines default the
+    // build cache off; 16 GB CI runners keep it (and its warm 36.3 s -> 1.9 s
+    // compile). KORTIX_TURBOPACK_BUILD_CACHE=on|off overrides.
+    turbopackFileSystemCacheForBuild: resolveTurbopackFileSystemCacheForBuild(),
     // Without GC (the default, and the only mode before 16.4) the persistent
     // cache keeps every task it ever computed. Each `git merge origin/dev`
     // adds a new set, so a busy worktree's .next/dev/cache/turbopack reached
@@ -472,8 +489,9 @@ const nextConfig = (): NextConfig => ({
       'recharts',
       'date-fns',
       '@tanstack/react-query',
-      'cmdk',
       'next-intl',
+      'motion',
+      '@base-ui/react',
     ],
   },
 
@@ -497,19 +515,33 @@ const nextConfig = (): NextConfig => ({
   async redirects() {
     return [
       // The desktop shell historically launched at /dashboard, which never
-      // existed. The signed-in home is /projects (see middleware). Desktop
+      // existed. The signed-in home is /workspaces (see middleware). Desktop
       // builds that baked the old URL in, and old links, land there instead
       // of on the 404 page (KRTX-3232).
       {
         source: '/dashboard',
-        destination: '/projects',
+        destination: '/workspaces',
         permanent: false,
       },
-      // The paths people type to sign in or up (KRTX-3154). /auth asks for the
+      // /connections was the landing after a Pipedream sign-in; Kortix removed
+      // Pipedream (2026-12-04). A bookmark lands on the signed-in home.
+      {
+        source: '/connections',
+        destination: '/workspaces',
+        permanent: false,
+      },
+      // The paths people type to sign in (KRTX-3154). /auth asks for the
       // email first and picks sign-in or sign-up itself.
       {
-        source: '/:path(login|signin|sign-in|signup|sign-up|register)',
+        source: '/:path(login|signin|sign-in)',
         destination: '/auth',
+        permanent: false,
+      },
+      // The paths people type to sign up land on /signup, which explains
+      // Kortix and then hands over to /auth with the same query.
+      {
+        source: '/:path(sign-up|register)',
+        destination: '/signup',
         permanent: false,
       },
       // The per-release changelog moved to /changelog/releases (2026-10-19);
@@ -520,53 +552,9 @@ const nextConfig = (): NextConfig => ({
         destination: '/changelog/releases/page/:page',
         permanent: true,
       },
-      // Capability tabs moved under /customize/ (2026-09-03). The old
-      // top-level segments were shared in Slack, saved as bookmarks and baked
-      // into agent transcripts, so every one keeps resolving. `agent` became
-      // `agents`, `config` became `settings`; the rest kept their names.
-      // `review` is NOT in this list: Review left Customize on 2026-10-02 and
-      // `/projects/:id/review` is its own page again. Redirecting it here
-      // would loop with `customize/review/page.tsx`, which sends it back.
-      {
-        source: '/projects/:id/agent/:path*',
-        destination: '/projects/:id/customize/agents/:path*',
-        permanent: false,
-      },
-      {
-        source: '/projects/:id/agent',
-        destination: '/projects/:id/customize/agents',
-        permanent: false,
-      },
-      {
-        source: '/projects/:id/config',
-        destination: '/projects/:id/customize/settings',
-        permanent: false,
-      },
-      {
-        source: '/projects/:id/:tab(skills|connectors|triggers|models|secrets)',
-        destination: '/projects/:id/customize/:tab',
-        permanent: false,
-      },
-      // Backends became Apps (2026-10-09), and a migrated
-      // App keeps its backend's id. The retired Backends pages and the
-      // Customize tab land on the Apps page, the one with an id opening that App.
-      ...['/projects/:id/backends', '/projects/:id/customize/backends'].flatMap((retired) => [
-        { source: `${retired}/:appId`, destination: '/projects/:id/apps?app=:appId', permanent: false },
-        { source: retired, destination: '/projects/:id/apps', permanent: false },
-      ]),
-      // Decks moved from the single /presentation route to the /presentations
-      // framework (index + one route per registered deck). The old paths were
-      // shared in Slack and calendar invites, so they keep working.
-      {
-        source: '/presentation',
-        destination: '/presentations/sales',
-        permanent: false,
-      },
-      {
-        source: '/presentation/platform',
-        destination: '/presentations/platform',
-        permanent: false,
-      },
+      // Every workspace page moved from /projects to /workspaces (2026-11-06):
+      // src/lib/workspace-redirects.ts, with its mapping test beside it.
+      ...workspaceRedirects(locales),
       {
         // The docs site prefixes every absolute link with /docs (Blume `base`);
         // its download links (Kortix Capture installers) belong to the app.
@@ -580,12 +568,256 @@ const nextConfig = (): NextConfig => ({
       // 404'd. The CLI, README and external links still use the old spellings.
       {
         source: '/docs/self-hosting',
-        destination: '/docs/host',
+        destination: '/docs/developers#self-hosting',
         permanent: true,
       },
       {
         source: '/docs/self-host',
-        destination: '/docs/host',
+        destination: '/docs/developers#self-hosting',
+        permanent: true,
+      },
+      // 2026-10-27: the Guide is one page; each former Guide page lands on its section.
+      // 2026-10-28: the docs are one page (founder). Every former page
+      // moves to its section of /docs.
+      {
+        source: '/docs/quickstart',
+        destination: '/docs/developers#quickstart',
+        permanent: true,
+      },
+      {
+        source: '/docs/git',
+        destination: '/docs/developers#git',
+        permanent: true,
+      },
+      {
+        source: '/docs/project/manifest',
+        destination: '/docs/developers#kortixyaml-reference',
+        permanent: true,
+      },
+      {
+        source: '/docs/cli',
+        destination: '/docs/developers#cli',
+        permanent: true,
+      },
+      {
+        source: '/docs/api',
+        destination: '/docs/developers#rest-api',
+        permanent: true,
+      },
+      {
+        source: '/docs/apps',
+        destination: '/docs/developers#apps-reference',
+        permanent: true,
+      },
+      {
+        source: '/docs/host',
+        destination: '/docs/developers#self-hosting',
+        permanent: true,
+      },
+      {
+        source: '/docs/sdk',
+        destination: '/docs/developers#sdk',
+        permanent: true,
+      },
+      {
+        source: '/docs/sdk/auth',
+        destination: '/docs/developers#sdk-authentication',
+        permanent: true,
+      },
+      {
+        source: '/docs/sdk/sessions',
+        destination: '/docs/developers#sessions-from-code',
+        permanent: true,
+      },
+      {
+        source: '/docs/sdk/react',
+        destination: '/docs/developers#react',
+        permanent: true,
+      },
+      {
+        source: '/docs/sdk/ui',
+        destination: '/docs/developers#kortix-ui',
+        permanent: true,
+      },
+      {
+        source: '/docs/sdk/genui',
+        destination: '/docs/developers#generative-ui',
+        permanent: true,
+      },
+      {
+        source: '/docs/sdk/reference',
+        destination: '/docs/developers#sdk-reference',
+        permanent: true,
+      },
+      // /docs opens the Guide (founder, 2026-10-28). The landing page stays
+      // in the build: the docs build check and the /docs Markdown mirror
+      // read it.
+      {
+        source: '/docs',
+        destination: '/docs/guide',
+        permanent: false,
+      },
+      {
+        source: '/docs/guide/get-started',
+        destination: '/docs/guide#get-started',
+        permanent: true,
+      },
+      {
+        source: '/docs/guide/agents',
+        destination: '/docs/guide#agents',
+        permanent: true,
+      },
+      {
+        source: '/docs/guide/skills',
+        destination: '/docs/guide#skills',
+        permanent: true,
+      },
+      {
+        source: '/docs/guide/memory-and-drive',
+        destination: '/docs/guide#drive',
+        permanent: true,
+      },
+      {
+        source: '/docs/guide/connectors',
+        destination: '/docs/guide#connectors',
+        permanent: true,
+      },
+      {
+        source: '/docs/guide/automations',
+        destination: '/docs/guide#automations',
+        permanent: true,
+      },
+      {
+        source: '/docs/guide/outcomes',
+        destination: '/docs/guide#outcomes',
+        permanent: true,
+      },
+      {
+        source: '/docs/guide/computers',
+        destination: '/docs/guide#computers',
+        permanent: true,
+      },
+      {
+        source: '/docs/guide/apps',
+        destination: '/docs/guide#apps',
+        permanent: true,
+      },
+      {
+        source: '/docs/guide/channels',
+        destination: '/docs/guide#channels',
+        permanent: true,
+      },
+      {
+        source: '/docs/guide/everywhere',
+        destination: '/docs/guide#everywhere',
+        permanent: true,
+      },
+      {
+        source: '/docs/guide/models',
+        destination: '/docs/guide#models',
+        permanent: true,
+      },
+      {
+        source: '/docs/guide/teams',
+        destination: '/docs/guide#teams',
+        permanent: true,
+      },
+      {
+        source: '/docs/guide/security',
+        destination: '/docs/guide#security',
+        permanent: true,
+      },
+      {
+        source: '/docs/guide/billing',
+        destination: '/docs/guide#billing',
+        permanent: true,
+      },
+      // The 2026-10-27 Guide rewrite (founder: "less is more"): the technical
+      // pages a business reader does not need are gone. Each lands on the Guide
+      // page that now explains it; the remaining reference is under Developers.
+      {
+        source: '/docs/accounts',
+        destination: '/docs/guide#teams',
+        permanent: true,
+      },
+      {
+        source: '/docs/accounts/identity',
+        destination: '/docs/guide#security',
+        permanent: true,
+      },
+      {
+        source: '/docs/clients',
+        destination: '/docs/guide#everywhere',
+        permanent: true,
+      },
+      {
+        source: '/docs/connect/channels',
+        destination: '/docs/guide#channels',
+        permanent: true,
+      },
+      {
+        source: '/docs/connect/computers',
+        destination: '/docs/guide#computers',
+        permanent: true,
+      },
+      {
+        source: '/docs/connect/connectors',
+        destination: '/docs/guide#connectors',
+        permanent: true,
+      },
+      {
+        source: '/docs/connect/mcp',
+        destination: '/docs/guide#connectors',
+        permanent: true,
+      },
+      {
+        source: '/docs/connect/triggers',
+        destination: '/docs/guide#automations',
+        permanent: true,
+      },
+      {
+        source: '/docs/credits',
+        destination: '/docs/guide#billing',
+        permanent: true,
+      },
+      {
+        source: '/docs/project',
+        destination: '/docs',
+        permanent: true,
+      },
+      {
+        source: '/docs/project/agents',
+        destination: '/docs/guide#agents',
+        permanent: true,
+      },
+      {
+        source: '/docs/project/models',
+        destination: '/docs/guide#models',
+        permanent: true,
+      },
+      {
+        source: '/docs/project/secrets',
+        destination: '/docs/guide#security',
+        permanent: true,
+      },
+      {
+        source: '/docs/project/tools',
+        destination: '/docs/guide#agents',
+        permanent: true,
+      },
+      {
+        source: '/docs/tui',
+        destination: '/docs/guide#everywhere',
+        permanent: true,
+      },
+      {
+        source: '/docs/work/runtime',
+        destination: '/docs/guide#computers',
+        permanent: true,
+      },
+      {
+        source: '/docs/work/sessions',
+        destination: '/docs/guide#computers',
         permanent: true,
       },
       // The 2026-10 docs rewrite folded 45 pages into 31. Every removed page
@@ -602,92 +834,92 @@ const nextConfig = (): NextConfig => ({
       },
       {
         source: '/docs/project/legacy-toml',
-        destination: '/docs/project/manifest#migrate-from-kortixtoml',
+        destination: '/docs/developers#older-formats',
         permanent: true,
       },
       {
         source: '/docs/project/permissions',
-        destination: '/docs/project/agents#what-an-agent-may-do',
+        destination: '/docs/guide#agents',
         permanent: true,
       },
       {
         source: '/docs/work',
-        destination: '/docs/work/sessions',
+        destination: '/docs/guide#computers',
         permanent: true,
       },
       {
         source: '/docs/work/notifications',
-        destination: '/docs/work/sessions#notifications',
+        destination: '/docs/guide#computers',
         permanent: true,
       },
       {
         source: '/docs/work/change-requests',
-        destination: '/docs/git#change-requests',
+        destination: '/docs/developers#change-requests',
         permanent: true,
       },
       {
         source: '/docs/work/harnesses',
-        destination: '/docs/project/agents#harnesses-opencode-and-pi',
+        destination: '/docs/guide#agents',
         permanent: true,
       },
       {
         source: '/docs/connect',
-        destination: '/docs/connect/connectors',
+        destination: '/docs/guide#connectors',
         permanent: true,
       },
       {
         source: '/docs/connect/slack',
-        destination: '/docs/connect/channels#slack',
+        destination: '/docs/guide#channels',
         permanent: true,
       },
       {
         source: '/docs/connect/teams',
-        destination: '/docs/connect/channels#microsoft-teams',
+        destination: '/docs/guide#channels',
         permanent: true,
       },
       {
         source: '/docs/connect/reminders',
-        destination: '/docs/connect/triggers#reminders',
+        destination: '/docs/guide#automations',
         permanent: true,
       },
       {
         source: '/docs/feature-flags',
-        destination: '/docs/project#feature-flags',
+        destination: '/docs',
         permanent: true,
       },
       {
         source: '/docs/feature-flags/apps',
-        destination: '/docs/apps',
+        destination: '/docs/developers#apps-reference',
         permanent: true,
       },
       {
         source: '/docs/host/architecture',
-        destination: '/docs/host#what-runs-where',
+        destination: '/docs/developers#what-runs-where',
         permanent: true,
       },
       {
         source: '/docs/backend',
-        destination: '/docs/sdk/sessions#start-sessions-from-your-server',
+        destination: '/docs/developers#start-sessions-for-your-users',
         permanent: true,
       },
       {
         source: '/docs/sdk/example',
-        destination: '/docs/sdk#a-complete-script',
+        destination: '/docs/developers#your-first-session',
         permanent: true,
       },
       {
         source: '/docs/sdk/sign-in',
-        destination: '/docs/sdk/auth#sign-in-with-kortix',
+        destination: '/docs/developers#sign-in-with-kortix',
         permanent: true,
       },
       {
         source: '/docs/sdk/apps',
-        destination: '/docs/apps#build-on-apps-from-typescript',
+        destination: '/docs/developers#build-on-apps-from-typescript',
         permanent: true,
       },
       {
         source: '/docs/sdk/connectors',
-        destination: '/docs/connect/connectors#call-connectors-from-code',
+        destination: '/docs/guide#connectors',
         permanent: true,
       },
       // The help centre merged into /support, and /support was removed
@@ -695,7 +927,7 @@ const nextConfig = (): NextConfig => ({
       // /help/credits, which has a counterpart in the docs tree.
       {
         source: '/help/credits',
-        destination: '/docs/credits',
+        destination: '/docs/guide#billing',
         permanent: true,
       },
       {
@@ -714,7 +946,7 @@ const nextConfig = (): NextConfig => ({
       // for preview links and review references, not for search indexes.
       {
         source: '/support/credits',
-        destination: '/docs/credits',
+        destination: '/docs/guide#billing',
         permanent: true,
       },
       // Marketing pages removed on 2026-10-26. They are indexed public URLs,
@@ -743,12 +975,37 @@ const nextConfig = (): NextConfig => ({
         { source: `/markdown${page}.md`, destination: '/markdown/index.md', permanent: true },
         { source: `/markdown${page}/:path*`, destination: '/markdown/index.md', permanent: true },
       ]),
+      // The marketplace was removed on 2026-11-20. Its pages are indexed public
+      // URLs, so each one (any item path, any locale) lands on the use-case
+      // library with a 308. The desktop shell is excluded: installed shells
+      // list /marketplace as an app path, and a redirect to /use-cases would
+      // open the browser and leave the window empty. The middleware sends the
+      // shell to its landing page instead.
+      ...['/marketplace', '/marketplace/:path*'].flatMap((source) => [
+        { source, destination: '/use-cases', permanent: true, missing: [DESKTOP_SHELL_HEADER] },
+        {
+          source: `/:locale(${locales.join('|')})${source}`,
+          destination: '/:locale/use-cases',
+          permanent: true,
+          missing: [DESKTOP_SHELL_HEADER],
+        },
+      ]),
+      // /cli was removed on 2026-10-29; the CLI is documented in the docs
+      // tree. Exact path only: /cli/authorize is the CLI sign-in flow.
+      { source: '/cli', destination: '/docs/developers#cli', permanent: true },
+      { source: `/:locale(${locales.join('|')})/cli`, destination: '/docs/developers#cli', permanent: true },
+      { source: '/markdown/cli.md', destination: '/markdown/index.md', permanent: true },
+      // The old /app path served the 404 page: it is neither a public nor a
+      // protected app route, so the middleware rewrote it onto the localized
+      // catch-all (KRTX-4462). It lands on the download page. Exact path only,
+      // query string kept (the destination has none, so Next forwards it).
+      { source: '/app', destination: '/download', permanent: true },
       // Removed pages that may live on in old links and search indexes.
       // /credits-explained became the credits guide in the docs tree; the
       // /compare section was retired with no direct replacement.
       {
         source: '/credits-explained',
-        destination: '/docs/credits',
+        destination: '/docs/guide#billing',
         permanent: true,
       },
       {
@@ -761,6 +1018,19 @@ const nextConfig = (): NextConfig => ({
         destination: '/',
         permanent: true,
       },
+      // Root pages that were removed without a redirect. Google still ranked
+      // them on 2026-12-14, so each one goes to its blog post, or home.
+      {
+        source: '/open-source-ai-management-system',
+        destination: '/blog/open-source-ai-management-system',
+        permanent: true,
+      },
+      {
+        source: '/open-source-ai-agent-platform',
+        destination: '/blog/open-source-ai-agent-platform',
+        permanent: true,
+      },
+      { source: '/ai-operating-system', destination: '/', permanent: true },
       // The blog is its own app now (see the /blog rewrite below) and is
       // English-only, so the localized copies this app used to serve
       // (/de/blog, /ja/blog/<slug>, …) and the old Markdown mirrors
@@ -837,17 +1107,18 @@ const nextConfig = (): NextConfig => ({
             },
           ]
         : []),
+      // PostHog, same origin (lib/analytics/posthog-client.ts): fewer requests
+      // lost to ad blockers, no third-party host in connect-src. Static
+      // assets (recorder, surveys) come from the assets host.
       {
         source: '/ingest/static/:path*',
         destination: 'https://eu-assets.i.posthog.com/static/:path*',
       },
       {
         source: '/ingest/:path*',
-        destination: 'https://eu.i.posthog.com/:path*',
-      },
-      {
-        source: '/ingest/flags',
-        destination: 'https://eu.i.posthog.com/flags',
+        // POSTHOG_INGEST_ORIGIN points a local run at a capture sink
+        // (product-analytics skill, "Verify an event"). Production leaves it unset.
+        destination: `${process.env.POSTHOG_INGEST_ORIGIN || 'https://eu.i.posthog.com'}/:path*`,
       },
       // /docs is a Blume static build in public/docs/. Astro writes clean URLs as
       // directories, and Next's static handler does not resolve a directory index,
@@ -894,28 +1165,26 @@ const nextConfig = (): NextConfig => ({
       {
         source: '/:path*',
         headers: [
-          // Enforced: framing, plugins and <base>. The script allowlist is
-          // report-only until its reports are clean; see
-          // src/lib/security/content-security-policy.ts.
+          // Enforced: framing, plugins, <base> and the script allowlist, with
+          // a report-uri; see src/lib/security/content-security-policy.ts.
           {
             key: 'Content-Security-Policy',
             value: enforcedContentSecurityPolicy(),
           },
-          {
-            key: 'Content-Security-Policy-Report-Only',
-            value: reportOnlyContentSecurityPolicy(),
-          },
-          {
-            key: 'X-Frame-Options',
-            value: 'SAMEORIGIN',
-          },
+          // No X-Frame-Options: it cannot allowlist the Kortix extension's side panel.
+          // CSP frame-ancestors above is the framing gate.
           {
             key: 'X-Content-Type-Options',
             value: 'nosniff',
           },
+          // The microphone for this origin only: a voice call (an agent page's
+          // Call button, project flag `voice_call`) asks for it, and the browser
+          // still asks the person. Set on every document, not the session route
+          // alone: a session opened by client-side navigation keeps the policy of
+          // the page the app first loaded. Frames from other origins stay without it.
           {
             key: 'Permissions-Policy',
-            value: 'camera=(), microphone=(), geolocation=()',
+            value: 'camera=(), microphone=(self), geolocation=()',
           },
           {
             key: 'Referrer-Policy',
@@ -966,6 +1235,12 @@ const nextConfig = (): NextConfig => ({
             : []),
         ],
       },
+      // Next preserves this server header over the Route Handler's CSP.
+      // Private media must not become an active document on the app origin.
+      {
+        source: '/api/session-attachment-media/:path*',
+        headers: [{ key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" }],
+      },
       // The session page is framed by host pages for a living (the Share
       // dialog's Embed snippet). Its rule must come after the global
       // `/:path*` rule: for the same header key, the LAST matching rule wins,
@@ -980,11 +1255,11 @@ const nextConfig = (): NextConfig => ({
       // authenticated session. Cookies and existing project/session permissions
       // still determine access. Both canonical URL forms are covered.
       {
-        source: '/projects/:projectId/sessions/:sessionId',
+        source: '/workspaces/:projectId/sessions/:sessionId',
         headers: embedFrameHeaders(),
       },
       {
-        source: '/:locale/projects/:projectId/sessions/:sessionId',
+        source: '/:locale/workspaces/:projectId/sessions/:sessionId',
         headers: embedFrameHeaders(),
       },
       // Apple reads this file as JSON (Universal Links for /share and
@@ -1065,7 +1340,8 @@ const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 export default function config(phase: string) {
   ensureBlumeDocsBuilt(phase);
 
-  return withSentryConfig(withBetterStack(withMDX(withNextIntl(nextConfig()))), {
+  // Relative loader paths keep the Turbopack dev cache valid in another worktree (see turbopack-portable-loaders.ts).
+  return withSentryConfig(withBetterStack(relativizeTurbopackLoaders(withMDX(withNextIntl(nextConfig())), __dirname)), {
     // Suppresses source map uploading logs during build
     silent: true,
 

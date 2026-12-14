@@ -19,7 +19,7 @@
  * the change once, in terms of sessions, and never names a cache shape.
  */
 
-import type { Query, QueryClient } from '@tanstack/react-query';
+import { notifyManager, type Query, type QueryClient } from '@tanstack/react-query';
 import { sessionParentId, type ProjectSession } from '../core/rest/projects-client/sessions';
 import { qk } from './query-keys';
 
@@ -37,7 +37,7 @@ import { qk } from './query-keys';
  * `['list-paged', scope, filters]`, `['list-children', parentId, q]`, and
  * `[sessionId]`. Anything longer or different is not a session.
  */
-function isSessionCacheKey(projectId: string, query: Query): boolean {
+export function isSessionCacheKey(projectId: string, query: Query): boolean {
   const prefix = qk.project.sessionsScope(projectId);
   const rest = query.queryKey.slice(prefix.length);
   if (rest[0] === 'list') return rest.length === 2;
@@ -52,6 +52,11 @@ type ListFilters = {
   q: string | null;
   view?: 'pinned' | 'archived' | 'deleted';
   spaceId?: string;
+  group?: string;
+  labels?: string[];
+  createdBy?: string;
+  agent?: string;
+  updatedAfter?: string;
 };
 
 /**
@@ -62,7 +67,8 @@ type ListFilters = {
  * here, so "mine" is `is_owner !== false` on a member-started row. A pinned
  * or archived view takes only a row the viewer pinned or archived: a new
  * session is neither, so it never shows under Pinned. A space list takes only
- * a session filed in that space.
+ * a session filed in that space, and a group list only a session filed in
+ * that group (`group: 'none'`: in no group).
  */
 function sessionBelongsInList(projectId: string, query: Query, session: ProjectSession): boolean {
   const rest = query.queryKey.slice(qk.project.sessionsScope(projectId).length);
@@ -79,13 +85,30 @@ function sessionBelongsInList(projectId: string, query: Query, session: ProjectS
   if (filters.parent && filters.parent !== 'root') return parentId === filters.parent;
   // A space list takes only that space's sessions; a row without `space_id` (an older API) never.
   if (filters.spaceId && session.space_id !== filters.spaceId) return false;
+  // A group list takes only that group's sessions; the no-group list only a session in none.
+  if (filters.group === 'none' && session.group_id) return false;
+  if (filters.group && filters.group !== 'none' && session.group_id !== filters.group) return false;
+  // The other server filters, checked on the row: a row that fails one waits for the refetch.
+  if (filters.labels?.length && !filters.labels.every((label) => session.labels?.includes(label))) return false;
+  if (filters.agent && session.agent_name !== filters.agent) return false;
+  if (filters.createdBy) {
+    const starter = session.initiator ? (session.initiator.type === 'member' ? session.initiator.id : null) : session.created_by;
+    if (starter !== filters.createdBy) return false;
+  }
+  if (filters.updatedAfter && !(Date.parse(session.updated_at) >= Date.parse(filters.updatedAfter))) return false;
   if (!filters.startedBy) return true;
   const isMember = (session.initiator?.type ?? 'member') === 'member';
   if (filters.startedBy === 'automated') return !isMember;
+  // KRTX-4705: `humans` takes every member-started row, mine or shared.
+  if (filters.startedBy === 'humans') return isMember;
   return isMember && (filters.startedBy === 'me') === (session.is_owner !== false);
 }
 
+/** @deprecated Use `WorkspaceSessionsUpdater`. Kept permanently. */
 export type ProjectSessionsUpdater = (sessions: ProjectSession[]) => ProjectSession[];
+
+/** The workspace name of {@link ProjectSessionsUpdater}: the same type. */
+export type WorkspaceSessionsUpdater = ProjectSessionsUpdater;
 
 interface PagedSessionCache {
   pages: Array<{ items: ProjectSession[]; next_cursor: string | null }>;
@@ -125,6 +148,7 @@ export function applyToCachedSessionShape(cached: unknown, update: ProjectSessio
     // cached list, and most of them do not hold that session.
     let changed = false;
     const pages = cached.pages.map((page) => {
+      if (!Array.isArray(page?.items)) return page;
       const items = update(page.items);
       if (items === page.items) return page;
       changed = true;
@@ -156,22 +180,33 @@ export function applyToCachedSessionShape(cached: unknown, update: ProjectSessio
  * shapes by `isSessionCacheKey`: the prefix also holds each session's prompts,
  * messages and turn, which are not sessions.
  */
-export function updateCachedProjectSessions(
+export function updateCachedWorkspaceSessions(
   queryClient: QueryClient,
   projectId: string,
   update: ProjectSessionsUpdater,
 ): void {
-  queryClient.setQueriesData(
-    {
-      queryKey: qk.project.sessionsScope(projectId),
-      predicate: (query) => isSessionCacheKey(projectId, query),
-    },
-    (cached: unknown) => applyToCachedSessionShape(cached, update),
-  );
+  const entries = queryClient.getQueriesData({
+    queryKey: qk.project.sessionsScope(projectId),
+    predicate: (query) => isSessionCacheKey(projectId, query),
+  });
+  // One notification for every entry written, as `setQueriesData` gave.
+  notifyManager.batch(() => {
+    for (const [key, cached] of entries) {
+      // Only an entry the update changed is written. `setQueryData` stamps
+      // `dataUpdatedAt` even for the same object, which keeps a list from going
+      // stale and restarts its `refetchInterval` — a verdict re-sent every 20 s
+      // held off the sidebar's 60 s poll for good (F-025).
+      const next = applyToCachedSessionShape(cached, update);
+      if (next !== cached) queryClient.setQueryData(key, next);
+    }
+  });
 }
 
+/** @deprecated Use `updateCachedWorkspaceSessions`. Kept permanently. */
+export const updateCachedProjectSessions = updateCachedWorkspaceSessions;
+
 /** The first cached session row of this project, in any list shape, that `match` accepts. */
-export function findCachedProjectSession(
+export function findCachedWorkspaceSession(
   queryClient: QueryClient,
   projectId: string,
   match: (session: ProjectSession) => boolean,
@@ -190,6 +225,9 @@ export function findCachedProjectSession(
   }
   return undefined;
 }
+
+/** @deprecated Use `findCachedWorkspaceSession`. Kept permanently. */
+export const findCachedProjectSession = findCachedWorkspaceSession;
 
 /**
  * Insert a session at the top of the cached lists, or replace it where it is
@@ -243,7 +281,7 @@ export function upsertIntoCachedSessionShape(cached: unknown, session: ProjectSe
  * Returns a function that puts every entry back exactly as it was, for the
  * delete that the server refuses.
  */
-export function removeCachedProjectSession(
+export function removeCachedWorkspaceSession(
   queryClient: QueryClient,
   projectId: string,
   sessionId: string,
@@ -253,7 +291,7 @@ export function removeCachedProjectSession(
     predicate: (query: Query) => isSessionCacheKey(projectId, query),
   };
   const previous = queryClient.getQueriesData(filter);
-  updateCachedProjectSessions(queryClient, projectId, (rows) => {
+  updateCachedWorkspaceSessions(queryClient, projectId, (rows) => {
     const kept = rows.filter((row) => row.session_id !== sessionId);
     return kept.length === rows.length ? rows : kept;
   });
@@ -263,11 +301,50 @@ export function removeCachedProjectSession(
   };
 }
 
+/** @deprecated Use `removeCachedWorkspaceSession`. Kept permanently. */
+export const removeCachedProjectSession = removeCachedWorkspaceSession;
+
+/**
+ * Move a cached session to the lists its new state belongs in: replace it, or
+ * add it to page one, in every list it belongs in, and take it out of every
+ * group list (`group` filter) it no longer belongs in. The optimistic
+ * counterpart of filing a session into a group. Lists without a group filter
+ * keep the row where it is: their membership did not change.
+ */
+export function refileCachedWorkspaceSession(
+  queryClient: QueryClient,
+  projectId: string,
+  session: ProjectSession,
+): void {
+  const queries = queryClient.getQueryCache().findAll({
+    queryKey: qk.project.sessionsScope(projectId),
+    predicate: (query) => isSessionCacheKey(projectId, query),
+  });
+  for (const query of queries) {
+    if (sessionBelongsInList(projectId, query, session)) {
+      queryClient.setQueryData(query.queryKey, (cached: unknown) => upsertIntoCachedSessionShape(cached, session));
+      continue;
+    }
+    const rest = query.queryKey.slice(qk.project.sessionsScope(projectId).length);
+    const filters = rest[0] === 'list-paged' ? (rest[2] as ListFilters | undefined) : undefined;
+    if (!filters?.group) continue;
+    queryClient.setQueryData(query.queryKey, (cached: unknown) =>
+      applyToCachedSessionShape(cached, (rows) => {
+        const kept = rows.filter((row) => row.session_id !== session.session_id);
+        return kept.length === rows.length ? rows : kept;
+      }),
+    );
+  }
+}
+
+/** @deprecated Use `refileCachedWorkspaceSession`. Kept permanently. */
+export const refileCachedProjectSession = refileCachedWorkspaceSession;
+
 /**
  * Insert a session into every cached list for this project, or replace it
  * wherever it is already cached. The optimistic counterpart of a create.
  */
-export function upsertCachedProjectSession(
+export function upsertCachedWorkspaceSession(
   queryClient: QueryClient,
   projectId: string,
   session: ProjectSession,
@@ -280,4 +357,48 @@ export function upsertCachedProjectSession(
     },
     (cached: unknown) => upsertIntoCachedSessionShape(cached, session),
   );
+}
+
+/** @deprecated Use `upsertCachedWorkspaceSession`. Kept permanently. */
+export const upsertCachedProjectSession = upsertCachedWorkspaceSession;
+
+/** The session rows a cache entry holds, in any of the three session shapes. */
+function sessionsInShape(data: unknown): ProjectSession[] {
+  if (!data || typeof data !== 'object') return [];
+  if (Array.isArray(data)) return data as ProjectSession[];
+  const paged = data as { pages?: { items?: ProjectSession[] }[] };
+  if (Array.isArray(paged.pages)) return paged.pages.flatMap((page) => page.items ?? []);
+  const single = data as ProjectSession;
+  return typeof single.session_id === 'string' ? [single] : [];
+}
+
+/**
+ * The cached rows of `sessionIds`, read from every SESSION cache of the
+ * project (lists, paged lists, children lists, single rows) and never from the
+ * prompt, message or turn caches that share the prefix. When two caches hold
+ * the same session, the most recently updated one wins, so a stale filtered
+ * list cannot mask the row the sidebar just polled. Sessions in no cache are
+ * absent from the map. Reads only; nothing is fetched.
+ */
+export function readCachedWorkspaceSessions(
+  queryClient: QueryClient,
+  projectId: string,
+  sessionIds: readonly string[],
+): Map<string, ProjectSession> {
+  const wanted = new Set(sessionIds);
+  const best = new Map<string, { row: ProjectSession; at: number }>();
+  if (wanted.size === 0) return new Map();
+  const queries = queryClient
+    .getQueryCache()
+    .findAll({ queryKey: qk.project.sessionsScope(projectId) })
+    .filter((query) => isSessionCacheKey(projectId, query));
+  for (const query of queries) {
+    const at = query.state.dataUpdatedAt;
+    for (const row of sessionsInShape(query.state.data)) {
+      if (!wanted.has(row.session_id)) continue;
+      const held = best.get(row.session_id);
+      if (!held || at > held.at) best.set(row.session_id, { row, at });
+    }
+  }
+  return new Map([...best].map(([id, { row }]) => [id, row]));
 }

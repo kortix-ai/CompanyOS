@@ -14,8 +14,8 @@ import { isSelectableAgent } from '../rest/projects-client/project-agents';
  * per-session/user picks still resolve by name and therefore keep precedence.
  */
 export function projectConfigAgentsToRuntimeAgents(config: ProjectConfigSummary): Agent[] {
-  const agents = config.agents.map(projectConfigAgentToOpenCodeAgent);
-  const defaultName = config.default_agent ?? config.open_code_default_agent;
+  const agents = config.agents.map(projectConfigAgentToRuntimeAgent);
+  const defaultName = config.default_agent;
   if (!defaultName) return agents;
   return agents.sort((left, right) => {
     if (left.name === defaultName) return -1;
@@ -24,34 +24,49 @@ export function projectConfigAgentsToRuntimeAgents(config: ProjectConfigSummary)
   });
 }
 
-function projectConfigAgentToOpenCodeAgent(agent: ProjectConfigSummary['agents'][number]): Agent {
+function projectConfigAgentToRuntimeAgent(agent: ProjectConfigSummary['agents'][number]): Agent {
   return {
     name: agent.name,
+    ...(agent.title ? { title: agent.title } : {}),
     description: agent.description ?? undefined,
     mode: agent.mode ?? undefined,
+    ...(agent.primary === true ? { primary: true } : {}),
     source: agent.source,
-    hidden: agent.hidden === true || agent.enabled === false,
+    hidden: agent.hidden === true,
+    ...(agent.enabled === false ? { enabled: false } : {}),
+    // A program agent runs its command, not a model: pickers read provider `program` and offer no model.
+    ...(agent.run ? { model: { providerID: 'program', modelID: agent.name } } : {}),
   } as unknown as Agent;
 }
 
 /**
  * The agents a composer may offer: `isSelectableAgent` (#8007), the one rule
- * every agent picker applies — not hidden, not disabled, not a subagent, and
+ * every agent picker applies — enabled, not an OpenCode built-in, and
  * project-only agents (`project-manager`) only with `featureFlags.enableProjects`.
+ * `mode` restricts nothing: a composer shows primary agents first
+ * (`primaryAgents`) and finds every other one by search.
  *
- * Subagents are dispatched BY an agent, never picked as the one to prompt, so
- * "the roster is empty" means the same thing to `resolveComposerAgent` as to
- * the control that renders it. `includeSubagents: true` keeps them (the runtime
- * roster the composer cycles through).
+ * `includeSubagents` is kept for callers and changes nothing.
  */
 export function composerSelectableAgents(
   agents: Agent[] | undefined,
-  options?: { includeSubagents?: boolean },
+  _options?: { includeSubagents?: boolean },
 ): Agent[] {
   if (!Array.isArray(agents)) return [];
-  const includeSubagents = options?.includeSubagents === true;
-  return agents.filter((a) => isSelectableAgent(includeSubagents ? { ...a, mode: null } : a));
+  return agents.filter((a) => !SCHEDULED_ONLY_AGENTS.has(a.name) && isSelectableAgent(a));
 }
+
+/**
+ * Agents the starter shipped to run from a cron trigger only, with no
+ * `hidden: true`: `memory-reflector` (starter until 2026-08-08, still committed
+ * in older workspaces) and `harness-reflector` (the continual-harness
+ * reflector). Nobody chats with them, so the composer's picker and Tab cycle
+ * leave them out. Everywhere else they stay: the Agents page, trigger pickers
+ * (`isSelectableAgent`), and a session a trigger started on one, which still
+ * resolves to it as its bound agent. A new automation agent leaves out
+ * `mode: primary` instead of joining this list.
+ */
+const SCHEDULED_ONLY_AGENTS = new Set(['memory-reflector', 'harness-reflector']);
 
 export type ComposerAgentReason =
   /** The roster has not loaded yet — nothing is refused on a pending query. */
@@ -146,6 +161,3 @@ export function resolveComposerAgent(input: {
   return { selected: selectable[0].name, disabled: false, reason: 'first_accessible' };
 }
 
-// Pre-W4 names, kept until the next major. The runtime is OpenCode or pi.
-/** @deprecated Renamed to `projectConfigAgentsToRuntimeAgents`. Removed in the next major. */
-export const projectConfigAgentsToOpenCodeAgents = projectConfigAgentsToRuntimeAgents;

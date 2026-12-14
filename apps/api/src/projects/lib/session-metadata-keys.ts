@@ -13,37 +13,56 @@
  * and both routes refuse a request that names one (`400`). Add the key here in
  * the same change that adds the server reader.
  */
-import { WARM_SESSION_LOCATION_KEY } from './warm-sessions';
+import { AGENT_HANDLE_KEY, SESSION_INBOUND_KEY } from '@kortix/api-contract/multi-agent';
+import { SUBAGENT_NOTIFY_PARENT_KEY } from '@kortix/api-contract/runtime-relay';
 
 export const SERVER_MANAGED_SESSION_METADATA_KEYS = [
+  // Session trust (shared/session-trust.ts): the agent rule gate judges a
+  // session by it, so only the server marks it, and the mark never reverts.
+  'trust',
+  'trust_reason',
+  // The router (`chat_front`): only session-create.ts marks a front (front-thread.ts).
+  'kortix_front',
+  // Thread files: the thread's folder name and message numbering (memory/thread-files.ts).
+  'thread_files',
+  // Chat: Kortix's own top-level message; only POST /chat/threads sets it (chat-threads.ts).
+  'chat_root_text',
+  // Space posts: the agent that wrote a top-level post, and its mentions (space-posts.ts).
+  'chat_root_author',
+  'chat_root_mentions',
+  // Space watcher (`spaces_proactive`): the space a watcher watches, and the posts it made (space-watch/keys.ts).
+  'space_watcher',
+  'space_watcher_post',
   // Soft delete (`deleteSession`).
   'forkedFromSessionId',
   'deletedAt',
   'deletedBy',
-  // Model pin (`opencode_model` body field and `PUT …/model`). `_repointed_from`
+  // Model pin (`model` body field and `PUT …/model`). `_repointed_from`
   // is stamped only by session-model-repoint.ts, when a retired managed id gets
   // moved to a servable one at boot — a client value here would forge history.
-  'opencode_model',
-  'opencode_model_source',
-  'opencode_model_repointed_from',
+  'model',
+  'model_switches',
+  'model_source',
+  'model_repointed_from',
   // The gateway fallback record (`llm-gateway/resolution/session-model-fallback.ts`).
   // The turn-end revert writes `_from` into the pin: a client value would pick it.
-  'opencode_model_fallback_from',
-  'opencode_model_fallback_from_source',
-  'opencode_model_fallback_reason',
-  'opencode_model_fallback_at',
-  'opencode_model_fallback_until',
+  'model_fallback_from',
+  'model_fallback_from_source',
+  'model_fallback_reason',
+  'model_fallback_at',
+  'model_fallback_until',
   // When a person last picked the model: a fallback switch from a request
   // that started before it skips the session.
-  'opencode_model_picked_at',
+  'model_picked_at',
   // The revert's "no prompt ran on the restored pin yet" marker: it makes
   // prompts carry the pin (`prompt-model.ts`).
-  'opencode_model_restored',
+  'model_restored',
   // Invocation and trigger attribution. `on_behalf_of` minting, the audit
   // origin, and keyed-trigger routing (`trigger_session_key`) read these.
   'source',
   'trigger_kind',
   'trigger_slug',
+  'trigger_session_readers',
   // Shown as a channel thread's author (`trigger-fire.ts`).
   'trigger_name',
   'trigger_source',
@@ -52,6 +71,7 @@ export const SERVER_MANAGED_SESSION_METADATA_KEYS = [
   // Titles (`projects/session-title-generate.ts`). Renames use `body.name`.
   'name',
   'title_source',
+  'title_fallback_attempts',
   // A channel thread's top message (`session-create.ts`): the creator's first
   // prompt, shown to every member of the channel.
   'first_prompt',
@@ -63,34 +83,59 @@ export const SERVER_MANAGED_SESSION_METADATA_KEYS = [
   // but still not the client's to write.
   'spawned_by_session',
   'on_behalf_of_cleared_at',
+  // The session a failed reminder's successor replaces (`trigger-fire.ts`).
+  // Telegram write confinement follows it (connectors/channel-write-scope.ts).
+  'reminder_successor_of',
   // Lost-session recovery (KRTX-2419): its boxes restore
   // from the session log at boot (`recover-lost-session.ts`).
   'lostRecoveredAt',
   // A restored deleted session (`restore-session.ts`): its boxes restore from
   // the session log at boot too.
   'restoredAt',
-  // Legacy migration restore. Selects the archive that session open and
-  // restart copy into the sandbox (`legacy-migration-rehydrate.ts`).
+  // Legacy migration provenance: the Suna migration wrote it and clients show
+  // it. No client may forge it.
   'legacy_migration',
   // Channel origin. Reply targets and the channel runtime env
-  // (`session-channel-env.ts`, the Slack/Teams/email/Telegram relays).
+  // (`session-channel-env.ts`, the Slack/Teams/email/Telegram/Discord/phone relays).
   'slack',
   'teams',
   'email',
   'telegram',
-  // Warm-session marker and trusted provisioning intent (`lib/warm-sessions.ts`).
-  'warm',
-  WARM_SESSION_LOCATION_KEY,
+  'discord',
+  'phone',
   // Activity-ordered session list (`session-list.ts` `orderByActivity`). The
   // server stamps conversation activity; a client value would let it fake a
   // sidebar position.
   'last_activity_at',
   // Server-confirmed runtime fork provenance and inventory.
   'runtime_forks',
-  'opencode_sessions',
+  'runtime_sessions',
   // The session's /workspace volume (platform/services/workspace-volume.ts):
   // its boxes mount it and a delete deletes it.
   'workspace_volume',
+  // Automatic Space memory's sync mark (projects/lib/space-memory-update): a
+  // forged future mark would keep the session out of the Space memory for good.
+  'space_memory_synced_seq',
+  'space_memory_synced_at',
+  // The session's config pin (`SESSION_CONFIG_VERSION_KEY`, session-create.ts):
+  // the config volume version its box compiles at. A client value would pick
+  // the governance the box runs under.
+  'config_version',
+  // The session's branch moved outside its own pushes through Kortix
+  // (`SESSION_FOREIGN_PUSH_KEY`, session-foreign-push.ts): its requests no
+  // longer merge by themselves. A client that could remove it would turn
+  // auto-merge back on.
+  'auto_merge_foreign_push',
+  // The commit the session's own latest push through Kortix left on its branch
+  // (`SESSION_PUSHED_TIP_KEY`, session-foreign-push.ts): auto-merge merges only
+  // that head. A client value would vouch for a commit someone else wrote.
+  'auto_merge_pushed_tip',
+  // The agent's open request for its person (`request_human`, connectors/kortix-agent/browser/handoff.ts):
+  // Done clears it and tells the agent with its reason, so a client value would put words in the agent's prompt.
+  'browser_request',
+  // Which of its person's own files the session sees (`file_scope` on create,
+  // drives/own-files.ts): the Files access and the mount plan read it.
+  'file_scope',
 ] as const;
 
 /**
@@ -107,11 +152,22 @@ export const SERVER_MANAGED_SESSION_METADATA_KEYS = [
  *
  * - `unattended`: the server answers the session's blocking questions at once
  *   (`channels/question-release.ts`), removing the owner's confirmation step.
+ * - `notify_parent`: each finished turn is delivered into the parent session
+ *   (`projects/subagent-notice.ts`, a background subagent).
+ * - `inbound`: whether another session's message is delivered, held or
+ *   refused (`projects/peer-messages`). Its own route, `PUT …/inbound`,
+ *   takes it from a person who may prompt the session.
+ * - `agent_handle`: the name `send_message` resolves `to: "@name"` by
+ *   (`projects/team-tasks/service.ts`).
  */
-export const OWNER_MANAGED_SESSION_METADATA_KEYS = ['unattended'] as const;
+export const OWNER_MANAGED_SESSION_METADATA_KEYS = ['unattended', SUBAGENT_NOTIFY_PARENT_KEY, SESSION_INBOUND_KEY, AGENT_HANDLE_KEY] as const;
 
 export const PATCH_SERVER_MANAGED_SESSION_METADATA_KEYS = [
   ...SERVER_MANAGED_SESSION_METADATA_KEYS,
+  // Agent teams: the lead is fixed when the lead creates the teammate
+  // (`teamCreateMetadataError`); a later PATCH would let a session join
+  // another session's team.
+  'team_lead',
   'workspace_mode',
   'repository_access',
   'repository_generation',

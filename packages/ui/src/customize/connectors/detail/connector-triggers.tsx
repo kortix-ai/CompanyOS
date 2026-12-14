@@ -1,8 +1,8 @@
 'use client';
 
-import { customizePath } from '../../../lib/routes';
+import { adminPath } from '../../../lib/routes';
 import type { AdminConnector } from '@kortix/sdk';
-import { useProjectTriggerEventApps, useProjectTriggers } from '@kortix/sdk/react';
+import { useFeatureFlags, useProjectTriggerEventApps, useProjectTriggers } from '@kortix/sdk/react';
 import { PlusIcon } from '@phosphor-icons/react';
 import { UiLink as Link } from '../../../providers/ui-provider';
 import { useState } from 'react';
@@ -18,12 +18,10 @@ import { TriggerComposer } from '../../triggers/schedule/trigger-composer';
 import { useTriggerControls } from '../../triggers/schedule/trigger-controls';
 import { TriggerStatusBadge } from '../../triggers/schedule/trigger-status-badge';
 import { TriggerTile } from '../../triggers/schedule/trigger-tile';
-import { useEventTitles } from '../../triggers/schedule/use-event-titles';
 import { Button } from '../../../primitives/button';
 import { Label } from '../../../primitives/label';
 import { Skeleton } from '../../../primitives/skeleton';
 import { useTranslations } from '../../../i18n';
-import { useProjectFeatureFlags } from '../../../internal/lib/use-project-feature-flags';
 
 /**
  * Whether the connector's app has events, and the project's event triggers on it.
@@ -31,7 +29,7 @@ import { useProjectFeatureFlags } from '../../../internal/lib/use-project-featur
  * the connector has no events: the tab is absent and no event data is requested.
  */
 export function useConnectorEventTriggers(projectId: string, connector: AdminConnector) {
-  const eventsOn = useProjectFeatureFlags(projectId).flags.event_triggers === true;
+  const eventsOn = useFeatureFlags(projectId).flags.event_triggers === true;
   const apps = useProjectTriggerEventApps(eventsOn ? projectId : null);
   const triggers = useProjectTriggers(projectId);
   const hasEvents =
@@ -66,7 +64,6 @@ export function ConnectorTriggers({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const { rows, apps, isLoading, isError } = useConnectorEventTriggers(projectId, connector);
   const appIndex = indexEventApps(apps);
-  const eventNames = useEventTitles(projectId, rows, true, apps);
   const controls = useTriggerControls(projectId);
   const [creating, setCreating] = useState(false);
   if (isError) return null;
@@ -74,21 +71,20 @@ export function ConnectorTriggers({
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between gap-3">
-        <Label>{tI18nComplete.raw('textea56119b98e2')}</Label>
+        <Label>{tI18nComplete.raw('text458ceb31019b')}</Label>
         {controls.canCreate ? (
           <Button
-            size="sm"
             variant="secondary"
             className="gap-1.5"
             onClick={() => setCreating(true)}
           >
             <PlusIcon className="size-4 shrink-0" />
-            {tI18nComplete.raw('text1ee2cf623464')}
+            {tI18nComplete.raw('text85a6c98e5584')}
           </Button>
         ) : null}
       </div>
       {isLoading ? (
-        <Skeleton className="h-14 rounded-md" />
+        <Skeleton className="h-14 rounded-lg" />
       ) : rows.length === 0 ? (
         <p className="text-muted-foreground text-xs text-pretty">
           {tI18nComplete('text974e43358191', {
@@ -100,13 +96,13 @@ export function ConnectorTriggers({
           {rows.map((trigger) => (
             <li
               key={trigger.slug}
-              className="bg-popover flex items-center gap-3 rounded-md border px-4 py-2"
+              className="bg-popover flex items-center gap-3 rounded-lg border px-4 py-2"
             >
               <TriggerTile trigger={trigger} surface="bg-popover" />
               <span className="min-w-0 flex-1">
                 <span className="flex min-w-0 items-center gap-2">
                   <Link
-                    href={customizePath(projectId, `triggers?id=${encodeURIComponent(trigger.slug)}`)}
+                    href={adminPath(projectId, `triggers?id=${encodeURIComponent(trigger.slug)}`)}
                     className="min-w-0 truncate text-sm font-medium hover:underline"
                   >
                     {triggerName(trigger)}
@@ -114,7 +110,7 @@ export function ConnectorTriggers({
                   <TriggerStatusBadge trigger={trigger} />
                 </span>
                 <span className="text-muted-foreground block truncate text-xs">
-                  {describeWhen(trigger, eventNames)}
+                  {describeWhen(trigger)}
                 </span>
                 {trigger.event ? (
                   <span className="text-muted-foreground block truncate text-xs">

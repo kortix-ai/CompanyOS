@@ -1,11 +1,20 @@
+import { asLegacyWorkspaceRoute } from '@kortix/shared/workspace-routes';
 import {
   isRepositoryDisconnectedError,
   repositoryDisconnectedBody,
 } from './shared/repository-health';
 import type { Context } from 'hono';
+import type { Router } from 'hono/router';
+import type { RouterRoute } from 'hono/types';
+import { RegExpRouter } from 'hono/router/reg-exp-router';
+import { TrieRouter } from 'hono/router/trie-router';
 import { HTTPException } from 'hono/http-exception';
 import { OpenAPIHono } from '@hono/zod-openapi';
+import { isManifestSyntaxError, ManifestImportError } from '@kortix/manifest-schema';
+import { boundedIssues } from './openapi';
+import { ConfigVolumeUnavailableError, ManifestWriteRefusedError, configVolumeUnavailableBody } from './projects/surface';
 import { BillingError } from './errors';
+import { DataBoundaryError, dataBoundaryFeatureOfDatabaseError, dataBoundaryRefusal } from './accounts/data-boundary';
 import { logger as appLogger } from './lib/logger';
 import { captureException, isSentryIgnoredError } from './lib/sentry';
 import {
@@ -14,7 +23,8 @@ import {
   REQUEST_DEADLINE_CODE,
 } from './middleware/request-deadline';
 import {
-  GIT_MIRROR_UNAVAILABLE_CODE,
+  GIT_MIRROR_RETRY_AFTER_S,
+  GIT_MIRROR_UNAVAILABLE_BODY,
   isRemotePushPolicyRejection,
   pushPolicyWarning,
   transientGitMirrorCause,
@@ -23,17 +33,19 @@ import { resolvePrefixEscape } from './sandbox-proxy/prefix-escape';
 import { previewBaseDomain } from './sandbox-proxy/preview-hosts';
 import { SecretUndecryptableError } from './secrets/undecryptable';
 import {
-  deadCredentialLogDecision,
+  DEAD_CREDENTIAL_BURST_SUPPRESSED,
   deadCredentialLogKey,
+  isAccountMfaDenial,
+  isAgentAccessDenial,
+  isAgentGrantDenial,
+  isCredentialFenceDenial,
   isDeadCredential,
+  isInvalidExpiredTokenRefusal,
+  isPersonRoleDenial,
+  isPreviewSandboxDenied,
 } from './shared/dead-credential-log';
-import { inspectDatabaseError } from './shared/database-errors';
-import { isDaytonaRateLimitError } from './shared/daytona-rate-limit';
-import {
-  SANDBOX_STATE_CHANGE_IN_PROGRESS_CODE,
-  isDaytonaStateTransitionConflict,
-} from './shared/daytona-state-transition';
-import { isDaytonaTransientProviderError } from './shared/daytona-transient';
+import { inspectDatabaseError, isDatabaseUnavailableError } from './shared/database-errors';
+import { logWindowDecision, logWindowWarnDecision } from './shared/log-window';
 import {
   CONNECTORS_PROVIDER_UNAVAILABLE_CODE,
   isComposioTransientProviderError,
@@ -41,6 +53,7 @@ import {
 import {
   isPlatinumSandboxNotRunningError,
   PlatinumExecOutcomeUnknownError,
+  PlatinumExecOutputTooLargeError,
 } from './shared/platinum';
 
 // The typed branch handlers keep every ladder branch verbatim (comment,
@@ -89,47 +102,6 @@ function handlePlatinumSandboxNotRunning(
   return null;
 }
 
-function handleDaytonaRateLimit(
-  err: Error,
-  c: Context,
-  method: string,
-  path: string,
-): Response | null {
-  // Daytona's org-wide throttler surfaces any HTTP 429 from the Daytona API as
-  // `DaytonaRateLimitError: ThrottlerException: Too Many Requests`. That is an
-  // EXPECTED, transient provider state — every Daytona call site (preview link
-  // resolution, transcript / public-share reads, lease discover, reaper health,
-  // env-sync fan-out, snapshot reconciliation, …) must NOT page Sentry for it.
-  // Prior PRs (#3567, #4605) guarded call sites one-by-one but new paths kept
-  // reintroducing the same Better Stack fingerprint (`ec26b248…`) because a
-  // forgotten try/catch still let the 429 propagate here → captureException →
-  // Sentry. This single classifier covers EVERY remaining + future call site:
-  // it downgrades the expected Daytona 429 to a retryable 503 + Retry-After
-  // WITHOUT paging Sentry (mirroring the Platinum / git-timeout / request-
-  // deadline patterns). Other Daytona failures (404 missing box, 409 conflict,
-  // 5xx outage, timeout, disk quota) still throw a generic error and fall
-  // through to the generic capture below, so unexpected failures stay loud.
-  // See shared/daytona-rate-limit.ts.
-  if (isDaytonaRateLimitError(err)) {
-    appLogger.warn(`${method} ${path} -> 503 [DaytonaRateLimitError] ${err.message}`, {
-      method,
-      path,
-      errorType: 'DaytonaRateLimitError',
-      errorName: err.name,
-    });
-    c.header('Retry-After', '10');
-    return c.json(
-      {
-        error: true,
-        message: 'sandbox provider is temporarily rate-limited',
-        status: 503,
-      },
-      503,
-    );
-  }
-  return null;
-}
-
 function handleTransientGitMirrorFailure(
   err: Error,
   c: Context,
@@ -168,22 +140,39 @@ function handleTransientGitMirrorFailure(
         signal: transientGitError.signal,
       },
     );
-    c.header('Retry-After', '10');
-    return c.json(
-      {
-        error: true,
-        // A stable code lets the SDK/frontend classify this transient 503 as
-        // an EXPECTED, retryable degradation (silent to Sentry) instead of an
-        // opaque `ApiError` — the API-side classification alone only de-noises
-        // the API's OWN Sentry; the 503 response crosses into the FRONTEND
-        // Sentry (a separate app) via `handleApiError`. See
-        // `projects/git/mirror.ts`'s `GIT_MIRROR_UNAVAILABLE_CODE`.
-        code: GIT_MIRROR_UNAVAILABLE_CODE,
-        message: 'git mirror is temporarily unavailable',
-        status: 503,
-      },
-      503,
-    );
+    c.header('Retry-After', GIT_MIRROR_RETRY_AFTER_S);
+    // A stable code lets the SDK/frontend classify this transient 503 as
+    // an EXPECTED, retryable degradation (silent to Sentry) instead of an
+    // opaque `ApiError` — the API-side classification alone only de-noises
+    // the API's OWN Sentry; the 503 response crosses into the FRONTEND
+    // Sentry (a separate app) via `handleApiError`. See
+    // `projects/git/mirror.ts`'s `GIT_MIRROR_UNAVAILABLE_CODE`.
+    return c.json({ ...GIT_MIRROR_UNAVAILABLE_BODY }, 503);
+  }
+  return null;
+}
+
+function handleConfigVolumeUnavailable(err: Error, c: Context, method: string, path: string): Response | null {
+  // A config volume read failed for a reason a retry can outlast: the
+  // provider down or busy, the volume gone, the read deadline passed. The
+  // config store classified it where the read happened
+  // (`ConfigVolumeUnavailableError`, projects/config-source/volume.ts), so
+  // this branch never sees a Drive route's provider error. The answer is the
+  // file routes' answer: 503 `config_volume_unavailable` + Retry-After, a warn
+  // line, no Sentry event.
+  let cause: unknown = err;
+  for (let depth = 0; cause && depth < 5; depth++) {
+    if (cause instanceof ConfigVolumeUnavailableError) {
+      appLogger.warn(`${method} ${path} -> 503 [config_volume_unavailable] ${cause.message.slice(0, 200)}`, {
+        method,
+        path,
+        errorType: 'config_volume_unavailable',
+        gone: cause.gone,
+      });
+      c.header('Retry-After', '10');
+      return c.json(configVolumeUnavailableBody(cause), 503);
+    }
+    cause = (cause as { cause?: unknown }).cause;
   }
   return null;
 }
@@ -213,102 +202,6 @@ function handlePushPolicyRejection(err: Error, c: Context, method: string): Resp
   return null;
 }
 
-function handleDaytonaStateTransitionConflict(
-  err: Error,
-  c: Context,
-  method: string,
-  path: string,
-): Response | null {
-  // Daytona answers HTTP 409 when a sandbox state transition is already in
-  // flight ("Sandbox state change in progress") — e.g. a second stop request
-  // arrives while the first is still settling. `apps.ts hosting.stop()`'s
-  // settle window expires and re-throws a plain Error whose cause is the
-  // original DaytonaConflictError; any call site without its own try/catch
-  // (the POST /v1/projects/:id/apps/:appId/stop route) forwarded it to the
-  // generic 500 → Sentry → Better Stack pattern `6bc03d7d…`. The in-flight
-  // transition is already doing what the caller asked, so this is an
-  // EXPECTED, self-resolving state: answer a typed 409
-  // `sandbox_state_change_in_progress` WITHOUT paging Sentry. The SDK
-  // classifies that code silent to onError and the web toast shows the
-  // retryable message. Other 409s (a DaytonaConflictError for a different
-  // reason, or an unrelated upstream) still fall through to the generic
-  // capture below. See shared/daytona-state-transition.ts.
-  if (isDaytonaStateTransitionConflict(err)) {
-    appLogger.warn(
-      `${method} ${path} -> 409 [DaytonaConflictError:state-transition] ${err.message.slice(0, 200)}`,
-      {
-        method,
-        path,
-        errorType: 'DaytonaConflictError',
-        errorName: err.name,
-        statusCode: (err as { statusCode?: unknown }).statusCode ?? null,
-      },
-    );
-    return c.json(
-      {
-        error: true,
-        message: 'sandbox state change in progress; try again shortly',
-        code: SANDBOX_STATE_CHANGE_IN_PROGRESS_CODE,
-        status: 409,
-      },
-      409,
-    );
-  }
-  return null;
-}
-
-function handleDaytonaTransientProviderError(
-  err: Error,
-  c: Context,
-  method: string,
-  path: string,
-): Response | null {
-  // A transient Daytona provider gateway / connection / timeout failure is
-  // EXPECTED — the upstream Daytona API (or its nginx / Cloudflare-style
-  // gateway) momentarily 502/503/504-ing, a socket reset mid-call, or the
-  // SDK's own bounded call timing out. The SDK surfaces these as a generic
-  // `DaytonaError` whose `message` is the raw upstream response body — when
-  // the gateway 502s with an HTML error page, that HTML becomes the error
-  // message verbatim, which is exactly what produced the recurring Better
-  // Stack pattern `e98d61f1…` (`DaytonaError` with message
-  // `<html>…<h1>502 Bad Gateway</h1>…</html>`, thrown from the SDK's axios
-  // response interceptor at `createDaytonaError`). The 429 throttler case
-  // is owned by `shared/daytona-rate-limit.ts` (`isDaytonaRateLimitError`)
-  // and is NOT matched here — this classifier is the sibling for transient
-  // gateway / connection / timeout failures. It downgrades those to a
-  // retryable 503 + Retry-After WITHOUT paging Sentry (mirroring the
-  // Platinum / git-timeout / request-deadline patterns), so a forgotten
-  // try/catch at any Daytona call site (preview-link resolution, lease
-  // discover, reaper health, env-sync fan-out, snapshot reconciliation, …)
-  // can no longer page Better Stack for an upstream blip. Other Daytona
-  // failures (404 missing box, 409 conflict, 401/403 auth, 400 validation,
-  // disk quota, unexpected 5xx with a JSON body) still throw a generic
-  // error and fall through to the generic capture below, so unexpected
-  // failures stay loud. See shared/daytona-transient.ts.
-  if (isDaytonaTransientProviderError(err)) {
-    appLogger.warn(
-      `${method} ${path} -> 503 [DaytonaError:transient] ${err.message.slice(0, 200)}`,
-      {
-        method,
-        path,
-        errorType: 'DaytonaError',
-        errorName: err.name,
-        statusCode: (err as { statusCode?: unknown }).statusCode ?? null,
-      },
-    );
-    c.header('Retry-After', '10');
-    return c.json(
-      {
-        error: true,
-        message: 'sandbox provider is temporarily unavailable',
-        status: 503,
-      },
-      503,
-    );
-  }
-  return null;
-}
-
 function handleHttpException(
   err: HTTPException,
   c: Context,
@@ -329,8 +222,8 @@ function handleHttpException(
   // Better Stack groups on the message string, so `-> 403 [HTTPException]`
   // collapsed every possible denial into one unactionable bucket: 2,338
   // boot-timeline 403s over 7 days never revealed that the rejecting branch
-  // was `enforceTokenProjectScope`'s default-deny (see
-  // SESSION_BOUND_PLATFORM_SINKS in middleware/auth.ts). Bounded at 200 chars
+  // was `enforceTokenProjectScope`'s default-deny (the route had no binding in
+  // middleware/workspace-binding.ts). Bounded at 200 chars
   // so a long upstream message cannot shard the grouping without limit.
   const reason = (err.message ?? '').slice(0, 200);
   // SEVERITY FOLLOWS THE CAUSE. A 4xx here is the gate working: an expired
@@ -358,15 +251,84 @@ function handleHttpException(
   // (first per window per normalized key, best-effort count in `suppressed`), never
   // the response; see shared/dead-credential-log.ts. Every other HTTPException
   // keeps its per-request line.
-  if (isDeadCredential(err)) {
+  // The invalid-or-expired-token 401 shares that treatment (KRTX-4442): one
+  // external client retrying an expired JWT put 78 warn lines on
+  // GET /v1/auth/user in one hour, every one a per-request line of the same
+  // signal. The credential CAN come back, so the response keeps its global
+  // body with no session_token_revoked code — only the line is throttled,
+  // first per window per normalized key, next line carrying `suppressed`.
+  // auth-audit's auditLoginFail at each throw site keeps exact accounting.
+  // The agent-grant denial family joins the same treatment (KRTX-4635): the
+  // typed body already names the permission and the remedy, and a caller that
+  // never acts on it — an in-sandbox agent looping a denied command — put 590
+  // warn lines in two hours on one prod route, 8.8k in eight days across ~10
+  // routes, all one reason (`agent_scope_insufficient`). Same line, same
+  // grouping; only the rate and the severity band change.
+  // The account-MFA step-up denial joins the same treatment (KRTX-4674): the
+  // typed body already tells the client to verify its second factor, and a
+  // caller that polls through it — the web app's workspace list panels —
+  // put 700+ warn lines in one hour across three routes, 0 in the 24 h
+  // before, until its people complete the step-up. Same line, same
+  // grouping; only the rate and the severity band change.
+  // The credential-fence denial joins the same treatment (KRTX-4731): the
+  // fence is fail closed by design and its typed body names the remedy
+  // (use a personal key or sign in), but a workspace-bound token looping a
+  // person route — POST /v1/mcp with an OAuth workspace token — put 31 warn
+  // lines in one hour, 0 in the 24 h before. Same line, same grouping; only
+  // the rate and the severity band change.
+  // The person role/membership denial joins the same treatment (KRTX-4801):
+  // the typed body already names the permission and who grants it, and a
+  // host polling a connector route for sessions it renders — a caller whose
+  // role can never act on the permission — put 22 warn lines in one prod hour
+  // on GET /v1/connectors/…/connect-requests, 0 in the 24 h before, the
+  // first pattern of the #12240 assert-form gates.
+  // The agent-access denial joins the same treatment (KRTX-4800): the gate's
+  // typed body already names the remedy (ask a manager to grant you one) and
+  // the agents the caller could run, and two people of one workspace kept
+  // retrying the start of a session whose agent was never granted to them —
+  // 29 warn lines in one prod hour on POST …/sessions/<session_id>/start,
+  // 0 in the 24 h before.
+  if (
+    isDeadCredential(err)
+    || isAgentGrantDenial(err)
+    || isAgentAccessDenial(err)
+    || isAccountMfaDenial(err)
+    || isCredentialFenceDenial(err)
+    || isPersonRoleDenial(err)
+    || isInvalidExpiredTokenRefusal(err.status, reason)
+    // The preview sandbox denial joins the same treatment (KRTX-4768): the
+    // web client polls the runtime surface of the session it has open every
+    // 5 s, and a box that died while its session row still reads `running`
+    // is refused forever — 89 warn lines in one hour against a 1.58/h
+    // baseline, one open tab. The refusal is the gate working; the LINE is
+    // the anomaly.
+    || isPreviewSandboxDenied(err.status, reason)
+  ) {
     // The bucket key normalizes the route's and the reason's token ids out
     // (deadCredentialLogKey), so KRTX-1564's named refusal cannot shard the
     // window one bucket per token. The line itself keeps the id.
-    const { log, suppressed } = deadCredentialLogDecision(
-      deadCredentialLogKey(method, path, err.status, reason),
-      Date.now(),
-    );
-    if (log) appLogger.warn(line, { ...fields, suppressed });
+    const key = deadCredentialLogKey(method, path, err.status, reason);
+    const { log, suppressed } = logWindowDecision(key, Date.now());
+    // SEVERITY FOLLOWS THE VOLUME (KRTX-4454). The steady state of this class
+    // is designed churn — every session stop leaves its box probing with a
+    // dead credential, forever — so a flat warn level keeps a 0-baseline warn
+    // pattern alive that re-trips the infra-sweep's new-pattern detector every
+    // time. The pending count the decision just measured separates churn from
+    // a caller ignoring the typed stop code: under the band ships at info
+    // (still queryable, same grouping), above it the line stays warn. The
+    // escalation itself is capped at one warn per key per hour
+    // (logWindowWarnDecision): the escalation is evaluated per window and is
+    // replica-local, so a grind hour made every window's line ship at warn —
+    // 16/15/15 per route across three replicas, 2026-11-11 09:00 UTC — above
+    // the sweep's 10/h new-warn-pattern bar (KRTX-4674 residual). The hour's
+    // other window lines drop to info, still carrying the suppressed count.
+    if (log) {
+      const severity =
+        suppressed >= DEAD_CREDENTIAL_BURST_SUPPRESSED && logWindowWarnDecision(key, Date.now())
+          ? 'warn'
+          : 'info';
+      appLogger[severity](line, { ...fields, suppressed });
+    }
   } else {
     appLogger[level](line, fields);
   }
@@ -444,6 +406,24 @@ function handleDatabaseOrUnknownError(
   // Database / postgres.js errors — extract the useful info, not the full SQL dump
   const databaseError = inspectDatabaseError(err);
   if (databaseError) {
+    // The statement timer can beat the HTTP deadline on long analytics reads.
+    // Keep the same typed unavailability contract whichever timer wins.
+    if (
+      databaseError.pgCode === '57014'
+      && method === 'GET'
+      && /^\/v1\/projects\/[^/]+\/gateway\/(overview|series|breakdown|sessions|usage)\/?$/.test(asLegacyWorkspaceRoute(path))
+    ) {
+      appLogger.warn(`${method} ${path} -> 503 [gateway-analytics-timeout]`, {
+        method, path, pgCode: databaseError.pgCode,
+      });
+      c.header('Retry-After', '10');
+      return c.json({
+        error: true,
+        message: 'Gateway analytics are temporarily unavailable. Retry shortly.',
+        status: 503,
+        code: 'analytics_unavailable',
+      }, 503);
+    }
     // Pool-exhaustion (Supabase pooler / PgBouncer session-mode saturation on
     // the us-east-2 shadow deployment) is a TRANSIENT infra/pooler-capacity
     // class, NOT a code bug — `(EMAXCONNSESSION) max clients reached in
@@ -452,7 +432,7 @@ function handleDatabaseOrUnknownError(
     // `GET /v1/projects` contend for the pooler's 20-session pool. It
     // resolves when load drops. Reusing `isSentryIgnoredError` keeps the
     // classification in one place (mirrors the #4709 ignore list + the
-    // #5167/#5175 Daytona transient no-capture pattern). The DIRECT
+    // #5167/#5175 provider transient no-capture pattern). The DIRECT
     // `captureException` below would otherwise page Sentry despite
     // `ignoreErrors` (a direct call bypasses that list); skip it but STILL
     // log + STILL 500 so the client sees the error and retries. The infra
@@ -474,12 +454,16 @@ function handleDatabaseOrUnknownError(
         schema: databaseError.schema,
       });
     }
+    // The database refused the connection (a rotated password, the pooler's
+    // authentication breaker): no statement ran. Answer a typed, retryable 503
+    // so clients retry and do not report every request (KRTX-5538).
+    const unavailable = isDatabaseUnavailableError(err);
     appLogger.error(
-      `${method} ${path} -> 500 [DB ${databaseError.severity || 'ERROR'} ${databaseError.pgCode || '?'}]`,
+      `${method} ${path} -> ${unavailable ? 503 : 500} [DB ${databaseError.severity || 'ERROR'} ${databaseError.pgCode || '?'}]`,
       {
         method,
         path,
-        errorType: isPoolExhaustion ? 'database-pool-exhaustion' : 'database',
+        errorType: unavailable ? 'database-unavailable' : isPoolExhaustion ? 'database-pool-exhaustion' : 'database',
         transient: isPoolExhaustion || undefined,
         outerErrorType: databaseError.outerName,
         causeErrorType: databaseError.causeName,
@@ -493,6 +477,15 @@ function handleDatabaseOrUnknownError(
         causeMessage: databaseError.causeMessage?.split('\n')[0] ?? null,
       },
     );
+    if (unavailable) {
+      c.header('Retry-After', '10');
+      return c.json({
+        error: true,
+        message: 'Kortix is briefly unavailable. Try again in a moment.',
+        status: 503,
+        code: 'database_unavailable',
+      }, 503);
+    }
   } else {
     // Generic unhandled error — capture to Sentry + structured log
     captureException(err, { method, path, errorType: errName });
@@ -531,7 +524,7 @@ function handleComposioTransientProviderError(
   // not recover from within its own retry budget. This single classifier
   // covers EVERY remaining + future call site: it downgrades the failure to a
   // retryable 503 + Retry-After WITHOUT paging Sentry (mirroring the Platinum
-  // / git-timeout / Daytona / request-deadline patterns), so a forgotten
+  // / git-timeout / request-deadline patterns), so a forgotten
   // try/catch at any Composio call site can no longer page Better Stack for
   // an upstream blip. Composio 4xx (auth/validation/not-found/conflict) and
   // 429 (owned by `executeComposio`'s call-site 429 + Retry-After answer)
@@ -642,6 +635,36 @@ function handleUnhandledError(err: Error, c: Context): Response {
   }
   const abort = handleSandboxProxyAbort(err, c, errName, path);
   if (abort) return abort;
+  if (err instanceof ManifestWriteRefusedError) {
+    return c.json({ error: err.message, code: err.code, ...(err.issues.length > 0 ? boundedIssues(err.issues) : {}) }, 409);
+  }
+  // The EU data boundary refused a feature (accounts/data-boundary.ts): a
+  // policy answer the caller can act on, never a server fault.
+  if (err instanceof DataBoundaryError) return c.json(err.body, err.status);
+  // The database write guard refused the row (a write that raced the switch,
+  // or a route without its own check): the same answer.
+  const refusedFeature = dataBoundaryFeatureOfDatabaseError(err);
+  if (refusedFeature) return c.json(dataBoundaryRefusal(refusedFeature), 403);
+  if (isManifestSyntaxError(err) || err instanceof ManifestImportError) {
+    // Invalid YAML or imports are repository states the caller can fix, not
+    // server faults. Keep the resolver's refusal; never relax import rules.
+    appLogger.warn(`${method} ${path} -> 409 [manifest_invalid] ${err.message.slice(0, 200)}`, {
+      method,
+      path,
+      errorType: 'manifest_invalid',
+    });
+    const message = err instanceof ManifestImportError
+      ? `kortix.yaml imports are invalid (${err.message}).`
+      : `kortix.yaml is not valid YAML (${err.message}).`;
+    return c.json({ error: message, code: 'manifest_invalid' }, 409);
+  }
+  if (err instanceof PlatinumExecOutputTooLargeError) {
+    appLogger.warn('Sandbox exec output exceeded provider response limit', { method, path, status: 413 });
+    return c.json(
+      { error: true, code: 'sandbox_exec_output_too_large', message: err.message, status: 413 },
+      413,
+    );
+  }
   if (err instanceof PlatinumExecOutcomeUnknownError) {
     // Preserve ambiguity without a retry hint: the provider may have executed the write.
     appLogger.warn('Sandbox exec outcome unknown after provider timeout', {
@@ -656,24 +679,23 @@ function handleUnhandledError(err: Error, c: Context): Response {
   }
   const platinum = handlePlatinumSandboxNotRunning(err, c, method, path);
   if (platinum) return platinum;
-  const daytonaRateLimited = handleDaytonaRateLimit(err, c, method, path);
-  if (daytonaRateLimited) return daytonaRateLimited;
   const disconnected = handleRepositoryDisconnected(err, c);
   if (disconnected) return disconnected;
   const gitUnavailable = handleTransientGitMirrorFailure(err, c, method, path);
   if (gitUnavailable) return gitUnavailable;
+  const volumeUnavailable = handleConfigVolumeUnavailable(err, c, method, path);
+  if (volumeUnavailable) return volumeUnavailable;
   const pushRejected = handlePushPolicyRejection(err, c, method);
   if (pushRejected) return pushRejected;
-  const stateTransition = handleDaytonaStateTransitionConflict(err, c, method, path);
-  if (stateTransition) return stateTransition;
-  const daytonaTransient = handleDaytonaTransientProviderError(err, c, method, path);
-  if (daytonaTransient) return daytonaTransient;
   const composioTransient = handleComposioTransientProviderError(err, c, method, path);
   if (composioTransient) return composioTransient;
   const undecryptable = handleSecretUndecryptable(err, c, method, path);
   if (undecryptable) return undecryptable;
   if (err instanceof BillingError) {
-    appLogger.error(`${method} ${path} -> ${err.statusCode} [BillingError]`, {
+    // A 4xx refusal (tier cannot buy, invalid amount, insufficient credits) is the
+    // caller's to fix, not a server fault: warn. Only a 5xx stays an error.
+    const log = err.statusCode >= 500 ? appLogger.error : appLogger.warn;
+    log(`${method} ${path} -> ${err.statusCode} [BillingError]`, {
       statusCode: err.statusCode,
       message: err.message,
       path,
@@ -687,12 +709,51 @@ function handleUnhandledError(err: Error, c: Context): Response {
   return handleDatabaseOrUnknownError(err, c, errName, method, path);
 }
 
+// KRTX-4704: a wrong method on a path that matches a registered route answers
+// 405 with the Allow list RFC 9110 §15.5.5 requires; 404 stays for unmatched
+// paths. Hono answers a bare 404 for both, and its router.match folds the
+// middleware (registered as ALL) into every match result, so the allow list is
+// computed from a fresh router over the registered route table only. ALL
+// entries are middleware or catch-alls that serve every method, so a request
+// matching one never lands in this handler.
+const ALLOW_PROBE_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const;
+
+function buildAllowRouter(routes: readonly RouterRoute[]): Router<null> {
+  const wire = (router: RegExpRouter<null> | TrieRouter<null>): Router<null> => {
+    for (const route of routes) {
+      if (route.method === 'ALL') continue;
+      router.add(route.method, route.path, null);
+    }
+    return router;
+  };
+  try {
+    const regExp = wire(new RegExpRouter<null>());
+    regExp.match('GET', '/__allow_router_warmup__'); // builds the matchers; UnsupportedPathError falls back below
+    return regExp;
+  } catch {
+    return wire(new TrieRouter<null>());
+  }
+}
+
+function allowedMethods(router: Router<null>, path: string): string[] {
+  const allow: string[] = ALLOW_PROBE_METHODS.filter((method) => router.match(method, path)[0].length > 0);
+  if (allow.includes('GET')) allow.push('HEAD'); // Hono serves HEAD by dispatching it as GET
+  return allow;
+}
+
 export function installHttpErrors(app: OpenAPIHono) {
   // === Error Handling ===
   app.onError(handleUnhandledError);
 
   // === 404 Handler ===
+  let allowRouter: Router<null> | null = null;
   app.notFound((c) => {
+    allowRouter ??= buildAllowRouter(app.routes);
+    const allow = allowedMethods(allowRouter, c.req.path);
+    if (allow.length && !allow.includes(c.req.method)) {
+      return c.body(null, 405, { Allow: allow.join(', ') });
+    }
+
     // A root-absolute link on a path-based preview (`<a href="/learn">` inside
     // /v1/p/{sandbox}/{port}/) resolves against THIS origin and lands here with
     // the prefix stripped. Put the navigation back where it belongs instead of

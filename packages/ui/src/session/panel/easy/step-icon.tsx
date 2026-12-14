@@ -19,12 +19,14 @@ import {
   CodeIcon as Code,
   QuestionIcon as CircleHelp,
   NotePencilIcon as FilePen,
+  FlowArrowIcon as FlowArrow,
   FolderOpenIcon as FolderOpen,
   GlobeIcon as Globe,
   ClockCounterClockwiseIcon as History,
   ListChecksIcon as ListChecks,
   PlugIcon as Plug,
   MagnifyingGlassIcon as Search,
+  SlidersHorizontalIcon as Sliders,
   SparkleIcon as Sparkles,
   TerminalIcon as Terminal,
   MagicWandIcon as Wand2,
@@ -46,6 +48,10 @@ const FAMILY_ICON: Record<StepFamily, LucideIcon> = {
   create: Sparkles,
   plan: ListChecks,
   delegate: Bot,
+  // pi's workflow: several agents on one run.
+  workflow: FlowArrow,
+  // My Kortix's platform tools: settings of the project (agents, schedules, members, …).
+  platform: Sliders,
   sessions: History,
   memory: Brain,
   connectors: Plug,
@@ -57,7 +63,17 @@ const FAMILY_ICON: Record<StepFamily, LucideIcon> = {
   other: Wrench,
 };
 
-export function StepIcon({ family, status }: { family: StepFamily; status: Step['status'] }) {
+export function StepIcon({
+  family,
+  status,
+  tone = 'muted',
+}: {
+  family: StepFamily;
+  status: Step['status'];
+  /** A done step's color: muted in the stepper, foreground in the session
+   *  panel's Context list, where every glyph is foreground. Failed stays red. */
+  tone?: 'muted' | 'foreground';
+}) {
   const Glyph = FAMILY_ICON[family] ?? Wrench;
 
   // A running step is the one thing the eye must find without reading. Keep the
@@ -75,7 +91,7 @@ export function StepIcon({ family, status }: { family: StepFamily; status: Step[
     <Glyph
       className={cn(
         'size-4 shrink-0',
-        status === 'error' ? 'text-kortix-red' : 'text-muted-foreground',
+        status === 'error' ? 'text-kortix-red' : tone === 'foreground' ? 'text-foreground' : 'text-muted-foreground',
       )}
     />
   );

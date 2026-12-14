@@ -3,6 +3,9 @@
 import { Button } from '../../primitives/button';
 import { STATUS_TEXT } from '../../primitives/status';
 import { QuestionPrompt } from '../prompts/question-prompt';
+import { BrowserRequestCard } from '../prompts/browser-request-card';
+import { SessionConnectCard, useSessionConnectRequests } from '../prompts/session-connect-card';
+import { SessionSchedulingPauseCard } from './scheduling-pause-card';
 import { GenericTool } from './generic-tool';
 import {
   BasicTool,
@@ -11,26 +14,37 @@ import {
   StalePendingContext,
   ToolActivateContext,
   ToolDurationContext,
+  ToolStartedAtContext,
   ToolNavigationContext,
   ToolOutcomeContext,
   ToolRunningContext,
   ToolSurfaceContext,
   TurnLiveContext,
+  isUnpresentedFailure,
 } from './shared/infrastructure';
 import { ToolRegistry } from './shared/registry';
 import { ToolError } from './tool-error';
+import { parseErrorContent } from './shared/error-and-connector';
 import { type InlinePermissionReply, replyToInlinePermission } from './inline-permission-reply';
 import { errorToast } from '../../primitives/toast';
 import { cn } from '../../lib/utils';
-import { partError, partStreamingInput } from './shared/infrastructure-parts';
+import { firstMeaningfulLine, partError, partMetadata, partStreamingInput } from './shared/infrastructure-parts';
+import { kortixCardTool, parseKortixToolResult } from './tools/kortix-tool-card';
+import { isWorkflowTool, parseWorkflowRun } from './tools/workflow-run';
 import {
   PERMISSION_LABELS,
   type PermissionRequest,
   type QuestionRequest,
-  getChildSessionId,
   shouldShowToolPart,
 } from '../../internal/session-types';
-import { sessionLogCallStatus, sessionLogOpenCall, toolKind, type ToolCallBlock } from '@kortix/sdk';
+import {
+  sessionLogCallStatus,
+  sessionLogOpenCall,
+  toolCallConnectorSignIns,
+  toolCallScheduledTriggers,
+  toolKind,
+  type ToolCallBlock,
+} from '@kortix/sdk';
 import { useTranslations } from '../../i18n';
 import { memo, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
@@ -76,8 +90,7 @@ function PermissionPromptInline({ permission, onReply }: PermissionPromptInlineP
         <Button
           disabled={replying}
           onClick={() => void handleReply('reject')}
-          variant="muted"
-          size="xs"
+          variant="secondary"
           className="hover:text-destructive hover:bg-destructive/10"
         >
           {tHardcodedUi.raw('i18nComplete.text05a2d7332eb9')}
@@ -86,11 +99,10 @@ function PermissionPromptInline({ permission, onReply }: PermissionPromptInlineP
           disabled={replying}
           onClick={() => void handleReply('always')}
           variant="outline"
-          size="xs"
         >
           {tHardcodedUi.raw('componentsSessionToolRenderers.line8026JsxTextAllowAlways')}
         </Button>
-        <Button disabled={replying} onClick={() => void handleReply('once')} variant="default" size="xs">
+        <Button disabled={replying} onClick={() => void handleReply('once')} variant="default">
           {tHardcodedUi.raw('componentsSessionToolRenderers.line8034JsxTextAllowOnce')}
         </Button>
       </div>
@@ -126,6 +138,7 @@ function ToolPartRendererImpl({
   disableNavigation = false,
 }: ToolPartRendererProps & { sessionId?: string }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tAgent = useTranslations('tools.agent');
   // One open block per call object (`sessionLogOpenCall` caches it), so the memos
   // below and the renderers' own memos hold while the call is unchanged.
   const call = sessionLogOpenCall(given);
@@ -137,9 +150,14 @@ function ToolPartRendererImpl({
   }, [call]);
 
   const onActivate = useContext(ToolActivateContext);
+  // An agent's work (a sub-agent call, a workflow, an agent message, the team tools) opens in
+  // place, failed or not: never in the side panel. Its row and the agent dialog say it all.
+  const opensInPlace = isAgentTool(call.name);
   const boundActivate = useMemo(
-    () => (onActivate ? () => onActivate(call.call_id) : null),
-    [onActivate, call.call_id],
+    // `disableNavigation`: a call that is not this session's (a sub-agent's step) has no
+    // view in this session's panel; opening the panel on it showed an empty panel.
+    () => (onActivate && !opensInPlace && !disableNavigation ? () => onActivate(call.call_id) : null),
+    [onActivate, opensInPlace, disableNavigation, call.call_id],
   );
 
   const surface = useContext(ToolSurfaceContext);
@@ -154,9 +172,20 @@ function ToolPartRendererImpl({
   // tool that threw as far as the reader is concerned, so it must look
   // identical on the row too.
   const outcome = useMemo(() => partOutcome(call), [call]);
+  // The connector sign-ins this call started (`kortix connectors connect`, the
+  // `kortix_connectors` tool): their Connect card draws under the row. A call
+  // that failed (an error, a shell exit other than 0) started none.
+  const signIns = useMemo(() => toolCallConnectorSignIns(call), [call]);
+  // The schedules this call armed (`kortix_schedules`, `kortix loop`, `kortix
+  // triggers add`): while the workspace pauses its triggers, the paused card
+  // draws under the row. The project comes from the session that can act on it;
+  // a read-only view has none and draws no card.
+  const scheduled = useMemo(() => toolCallScheduledTriggers(call), [call]);
+  const sessionProjectId = useSessionConnectRequests()?.projectId ?? null;
 
   // The SDK's verdict on tools that never render (a todo read, context bookkeeping).
   if (!shouldShowToolPart(call)) return null;
+  if (isUnpresentedFailure(call)) return null;
 
   // A failed `task` dispatch is still a dispatch. OpenCode keeps the child
   // session alive through the failure (its id rides the part's
@@ -166,15 +195,22 @@ function ToolPartRendererImpl({
   // below left the child thread unopenable from the session UI, which is
   // exactly what a failed subagent looked like to a reader (KRTX-1746).
   // TaskTool draws `state.error` itself, so the failure reason stays on the
-  // row too. Only the task tool takes this route: the other errored tools have
-  // no child thread to lose, and the generic card is the only renderer that
-  // shows the error text of a tool that does not draw it itself.
+  // row too. A call that failed before any child existed takes the same route:
+  // the agent row names the agent it tried to start (`market-scout`) and says
+  // why, where the generic card said only "Agent failed".
   const errorStr = partError(call);
-  const childBearingTaskError =
-    errorStr !== undefined && toolKind(call.name) === 'task' && Boolean(getChildSessionId(call));
+  const childBearingTaskError = errorStr !== undefined && toolKind(call.name) === 'task';
   // A failed codemode script keeps its partial output and the calls it made before
-  // the failure: its own row draws them, with the error.
-  const drawsOwnError = childBearingTaskError || call.name === 'codemode';
+  // the failure: its own row draws them, with the error. The image card draws its
+  // failure (with the Connect ChatGPT action) and a stop in place of the image.
+  // A My Kortix platform call that threw its result keeps its card ("Needs a permission",
+  // who can grant it), and a failed workflow keeps its agents' rows and their sessions.
+  const drawsOwnError =
+    childBearingTaskError ||
+    call.name === 'codemode' ||
+    call.name === 'image_gen' ||
+    (errorStr !== undefined && kortixCardTool(call.name) !== undefined && parseKortixToolResult(errorStr, call.name) !== null) ||
+    (errorStr !== undefined && isWorkflowTool(call.name) && parseWorkflowRun(partMetadata(call)) !== null);
 
   if (errorStr !== undefined && !drawsOwnError) {
     const { display, server } = (() => {
@@ -202,7 +238,11 @@ function ToolPartRendererImpl({
             <BasicTool
               trigger={{
                 title: display,
-                subtitle: tI18nComplete.raw('text5d28a90f4498'),
+                // "failed · The project policy denies this workflow call.": the
+                // reason is the one thing the reader opens the row for.
+                subtitle: POLICY_DENIED.test(errorStr.trim())
+                  ? tAgent('policyBlocked')
+                  : [tI18nComplete.raw('text5d28a90f4498'), errorReason(errorStr)].filter(Boolean).join(' · '),
                 args: server ? [server] : undefined,
               }}
               badge="error"
@@ -262,10 +302,20 @@ function ToolPartRendererImpl({
       <ToolRunningContext.Provider value={isRunning}>
         <ToolOutcomeContext.Provider value={outcome}>
           <ToolDurationContext.Provider value={toolDurationMs}>
+            <ToolStartedAtContext.Provider value={call.started_at}>
             <StalePendingContext.Provider value={isStalePending}>
               <BoundActivateContext.Provider value={boundActivate}>
                 <div className={cn('relative', fillsPanel && 'h-full')}>
                   {toolElement}
+
+                  {signIns.length > 0 && <SessionConnectCard calls={signIns} className="mt-1.5" />}
+
+                  {/* The agent's request_human: its take-over card waits on the person under the call. */}
+                  <BrowserRequestCard call={call} className="mt-1.5" />
+
+                  {scheduled.length > 0 && sessionProjectId && (
+                    <SessionSchedulingPauseCard projectId={sessionProjectId} triggers={scheduled} className="mt-1.5" />
+                  )}
 
                   {permission && onPermissionReply && (
                     <div className="mt-1.5">
@@ -285,10 +335,27 @@ function ToolPartRendererImpl({
                 </div>
               </BoundActivateContext.Provider>
             </StalePendingContext.Provider>
+            </ToolStartedAtContext.Provider>
           </ToolDurationContext.Provider>
         </ToolOutcomeContext.Provider>
       </ToolRunningContext.Provider>
     </ToolNavigationContext.Provider>
+  );
+}
+
+
+/**
+ * The tools whose rows are an agent's work: they open in place, never in the side panel.
+ * That includes every My Kortix platform tool (`kortix_schedules`, `kortix_agents`, …):
+ * its card is one line and a few rows, and a failed call is the agent's own slip, which
+ * a full panel only turned into a wall of red.
+ */
+export function isAgentTool(name: string): boolean {
+  return (
+    toolKind(name) === 'task' ||
+    isWorkflowTool(name) ||
+    kortixCardTool(name) !== undefined ||
+    name === 'agent_spawn'
   );
 }
 
@@ -308,5 +375,20 @@ function ToolPartRendererImpl({
  * `memo` does not block context propagation, so `ToolSurfaceContext`,
  * `ToolActivateContext` and `ToolOutcomeContext` still reach the tool.
  */
-export const ToolPartRenderer = memo(ToolPartRendererImpl);
+/** A block that is not a tool call (a harness block a host mistyped) renders nothing: the row must never throw. */
+function ToolPartRendererGuard(props: ToolPartRendererProps & { sessionId?: string }) {
+  return props.call?.type === 'tool_call' ? <ToolPartRendererImpl {...props} /> : null;
+}
+
+export const ToolPartRenderer = memo(ToolPartRendererGuard);
 ToolPartRenderer.displayName = 'ToolPartRenderer';
+
+/** The runtime's policy refusal (`decide` in pi `runtime.ts`): a block, not a failure. */
+const POLICY_DENIED = /^The project policy denies this [\w./-]+ call\.?$/;
+
+/** One short line that says why a call failed: a JSON or traceback error reads as its summary. */
+function errorReason(error: string): string {
+  const { summary } = parseErrorContent(error);
+  const line = firstMeaningfulLine(summary || error, 140);
+  return /^[[{]$/.test(line) ? '' : line;
+}

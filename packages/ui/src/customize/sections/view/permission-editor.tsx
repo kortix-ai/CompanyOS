@@ -34,7 +34,7 @@ import { EditorSection } from './agent-editor-primitives';
 
 type PermObject = Record<string, PermissionRule | PermissionAction | undefined>;
 
-/** Radix forbids `""` as an item value, so the inherit state carries a sentinel. */
+/** `Select` reads `""` as no value, so the inherit state carries a sentinel. */
 const INHERIT = '__inherit__';
 
 /**
@@ -115,26 +115,33 @@ function PermissionRuleRow({
   onChange: (next: PermissionRule | undefined) => void;
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
+  // One rule is a default plus patterns. Alone, the default is a bare action;
+  // with patterns it is the map's `*` entry, the form both harnesses read.
   const isMap = rule !== undefined && typeof rule === 'object';
-  const bare = typeof rule === 'string' ? (rule as PermissionAction) : undefined;
-  const map = isMap ? (rule as Record<string, PermissionAction>) : {};
+  const full = isMap ? (rule as Record<string, PermissionAction>) : {};
+  const bare = typeof rule === 'string' ? (rule as PermissionAction) : full['*'];
+  const map = Object.fromEntries(Object.entries(full).filter(([pattern]) => pattern !== '*'));
   const [showRules, setShowRules] = useState(isMap);
   const ruleCount = Object.keys(map).length;
 
-  const setBare = (v: PermissionAction | undefined) => onChange(v);
-  const setRuleEntry = (pattern: string, action: PermissionAction) =>
-    onChange({ ...map, [pattern]: action });
+  /** Write a default and patterns back in the smallest form. */
+  const write = (fallback: PermissionAction | undefined, patterns: Record<string, PermissionAction>) => {
+    if (Object.keys(patterns).length === 0) return onChange(fallback);
+    onChange(fallback ? { ...patterns, '*': fallback } : patterns);
+  };
+  const setBare = (v: PermissionAction | undefined) => write(v, map);
+  const setRuleEntry = (pattern: string, action: PermissionAction) => write(bare, { ...map, [pattern]: action });
   const removeRuleEntry = (pattern: string) => {
     const next = { ...map };
     delete next[pattern];
-    onChange(Object.keys(next).length ? next : undefined);
+    write(bare, next);
   };
-  const addRule = () => onChange({ ...map, '': 'deny' });
+  const addRule = () => write(bare, { ...map, '': 'deny' });
   const renameRule = (from: string, to: string) => {
     if (from === to) return;
     const next: Record<string, PermissionAction> = {};
     for (const [k, v] of Object.entries(map)) next[k === from ? to : k] = v;
-    onChange(next);
+    write(bare, next);
   };
 
   return (
@@ -143,7 +150,7 @@ function PermissionRuleRow({
         <PermissionKeyName permKey={label} />
         <div className="flex shrink-0 items-center gap-1.5">
           <ActionSelect
-            value={isMap ? undefined : bare}
+            value={bare}
             onChange={setBare}
             inheritLabel={tI18nComplete.raw('text3f72f0385768')}
             label={tI18nComplete('textfaaaefbff336', {
@@ -158,7 +165,6 @@ function PermissionRuleRow({
           <Button
             type="button"
             variant={isMap || showRules ? 'secondary' : 'outline'}
-            size="sm"
             className="gap-1 px-2 text-xs"
             aria-expanded={showRules}
             onClick={() => setShowRules((s) => !s)}
@@ -178,7 +184,7 @@ function PermissionRuleRow({
             transition={{ type: 'spring', duration: 0.3, bounce: 0 }}
             className="overflow-hidden"
           >
-            <div className="bg-muted/40 space-y-1.5 rounded-md p-2">
+            <div className="bg-muted/40 space-y-1.5 rounded-lg p-2">
               {ruleCount === 0 ? (
                 <p className="text-muted-foreground px-1 pt-0.5 text-xs text-pretty">
                   {tI18nComplete.raw('text8d1833ac5f65')}
@@ -207,7 +213,6 @@ function PermissionRuleRow({
                       variant="ghost"
                       size="icon"
                       aria-label={tI18nComplete.raw('text3fab7379af90')}
-                      className="size-8"
                       onClick={() => removeRuleEntry(pattern)}
                     >
                       <Trash2 className="size-3.5 shrink-0" />
@@ -218,7 +223,6 @@ function PermissionRuleRow({
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
                 className="h-7 gap-1 px-2 text-xs"
                 onClick={addRule}
               >
@@ -243,9 +247,12 @@ function PermissionRuleRow({
 export function ToolsSection({
   permission,
   onChange,
+  title,
 }: {
   permission: PermissionConfig | undefined;
   onChange: (next: PermissionConfig | undefined) => void;
+  /** Set when the section sits under another lead section (the tool switches): it becomes a subsection with this title. */
+  title?: string;
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   // A bare string is one action applied to EVERY tool, not one customized
@@ -260,9 +267,9 @@ export function ToolsSection({
 
   return (
     <EditorSection
-      title={tI18nComplete.raw('textea93d6a262ec')}
+      title={title ?? tI18nComplete.raw('textea93d6a262ec')}
       description={tI18nComplete.raw('text765f388e2ce6')}
-      lead
+      lead={title === undefined}
       bare
     >
       {/* Open, not behind a disclosure: the page gives Tools a full column
@@ -323,7 +330,7 @@ function PermissionEditor({
       {PERMISSION_RULE_GROUPS.map((group) => (
         <section key={group.label} className="space-y-3">
           <SettingsSubsectionHeader title={group.label} />
-          <div className="bg-popover divide-border divide-y rounded-md border">
+          <div className="bg-popover divide-border divide-y rounded-lg border">
             {group.keys.map((key) => (
               <PermissionRuleRow
                 key={key}
@@ -338,7 +345,7 @@ function PermissionEditor({
 
       <section className="space-y-3">
         <SettingsSubsectionHeader title={PERMISSION_ACTION_ONLY_GROUP_LABEL} />
-        <div className="bg-popover divide-border divide-y rounded-md border">
+        <div className="bg-popover divide-border divide-y rounded-lg border">
           {PERMISSION_ACTION_ONLY_KEYS.map((key) => (
             <div key={key} className="flex items-center justify-between gap-3 px-4 py-3">
               <PermissionKeyName permKey={key} />

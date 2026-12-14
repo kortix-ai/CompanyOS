@@ -16,7 +16,6 @@
  * come back from a detail. `SheetBackButton` is the pushed view's leading
  * control: `SheetTitleRow leading={<SheetBackButton onPress={back} />}`.
  */
-import * as React from 'react';
 import { Easing, ReduceMotion, SlideInLeft, SlideInRight } from 'react-native-reanimated';
 
 import { Button } from '@/components/ui/button';
@@ -38,7 +37,7 @@ export function SheetBackButton({ onPress }: { onPress: () => void }) {
       accessibilityLabel="Back"
       onPress={onPress}
       hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-      <Icon as={CaretLeftIcon} size={20} className="text-foreground" />
+      <Icon as={CaretLeftIcon} size={22} className="text-foreground" />
     </Button>
   );
 }

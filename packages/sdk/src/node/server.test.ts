@@ -52,7 +52,7 @@ test('runWithKortix isolates two concurrent, interleaved requests with different
   const p1 = runWithKortix(
     { backendUrl: 'http://backend.local/v1', getToken: async () => 'token-ONE' },
     async () => {
-      const res = await backendApi.get('/projects');
+      const res = await backendApi.get('/workspaces');
       results.push(`one:${res.success}`);
     },
   );
@@ -60,7 +60,7 @@ test('runWithKortix isolates two concurrent, interleaved requests with different
   const p2 = runWithKortix(
     { backendUrl: 'http://backend.local/v1', getToken: async () => 'token-TWO' },
     async () => {
-      const res = await backendApi.get('/projects');
+      const res = await backendApi.get('/workspaces');
       results.push(`two:${res.success}`);
     },
   );
@@ -138,7 +138,7 @@ test('createScopedKortix scopes calls reached through id-bound handles minted at
   const kortix = createScopedKortix({ backendUrl: 'http://backend.local/v1', getToken: async () => 'scoped-tok' });
   await kortix.project('PID1').secrets.list();
 
-  expect(requests[0].url).toContain('/projects/PID1/secrets');
+  expect(requests[0].url).toContain('/workspaces/PID1/secrets');
   expect(requests[0].auth).toBe('Bearer scoped-tok');
 });
 
@@ -168,7 +168,7 @@ test('createScopedKortix runs every connector paginate page under the scoped con
   expect(pages).toHaveLength(3);
   expect(requests).toHaveLength(3);
   for (const request of requests) {
-    expect(request.url).toBe('http://tenant.local/v1/connectors/projects/p1/call');
+    expect(request.url).toBe('http://tenant.local/v1/connectors/workspaces/p1/call');
     expect(request.auth).toBe('Bearer TENANT_A');
   }
 });
@@ -222,4 +222,27 @@ test('forwardKortixRequest owns wrapper authentication, body buffering, and resp
   expect(response.headers.get('set-cookie')).toBeNull();
   expect(response.headers.get('x-upstream')).toBe('yes');
   expect(await response.text()).toBe('forwarded');
+});
+
+test('range forwarding preserves an identity byte count and cancellation without buffering', async () => {
+  const abort = new AbortController();
+  const bytes = new ReadableStream<Uint8Array<ArrayBuffer>>();
+  let forwarded: RequestInit | undefined;
+  const response = await forwardKortixRequest({
+    request: new Request('https://wrapper.local/media', { headers: { range: 'bytes=2-5' }, signal: abort.signal }),
+    upstreamUrl: 'https://api.kortix.test/v1/media',
+    token: 'synthetic-token',
+    preserveContentLength: true,
+    fetch: async (_url, init) => {
+      forwarded = init;
+      return new Response(bytes, { status: 206, headers: { 'content-range': 'bytes 2-5/10', 'content-length': '4' } });
+    },
+  });
+  expect(response.body).toBe(bytes);
+  expect(response.status).toBe(206);
+  expect(response.headers.get('content-length')).toBe('4');
+  expect(response.headers.get('content-range')).toBe('bytes 2-5/10');
+  expect(new Headers(forwarded?.headers).get('range')).toBe('bytes=2-5');
+  abort.abort();
+  expect(forwarded?.signal?.aborted).toBe(true);
 });

@@ -117,7 +117,20 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
+// The shared list of opened ports (a database table): record what the route notes.
+const notes: Array<{ sandboxLabel: string; externalId: string; port: number; opener: string }> = [];
+mock.module('../sandbox-proxy/preview-ports-in-use', () => ({
+  NEW_PREVIEW_PORTS_PER_WEEK: 8,
+  listOpenedPreviewPorts: async () => [],
+  notePreviewPortInUse: async (open: { sandboxLabel: string; externalId: string; port: number; opener: string }) => {
+    notes.push(open);
+    return true;
+  },
+}));
+
 const { publicShareApp } = await import('../sandbox-proxy/routes/public-share');
+const { config } = await import('../config');
+const { sandboxHostLabel } = await import('../sandbox-proxy/preview-hosts');
 
 function app() {
   const hono = new Hono();
@@ -126,6 +139,21 @@ function app() {
 }
 
 describe('public session preview shares', () => {
+  test("a share link that resolves to the preview's own host marks its port in use, so its certificate may be issued", async () => {
+    const before = config.KORTIX_PREVIEW_BASE_DOMAIN;
+    (config as { KORTIX_PREVIEW_BASE_DOMAIN?: string }).KORTIX_PREVIEW_BASE_DOMAIN = 'p.acme.com';
+    try {
+      shareRow.port = 3456;
+      notes.length = 0;
+      const res = await app().request(`/v1/p/public-share/${SHARE_TOKEN}`);
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as any).share.public_url).toContain('-p3456-');
+      expect(notes).toEqual([{ sandboxLabel: sandboxHostLabel(EXTERNAL_ID), externalId: EXTERNAL_ID, port: 3456, opener: `account:${ACCOUNT_ID}` }]);
+    } finally {
+      (config as { KORTIX_PREVIEW_BASE_DOMAIN?: string }).KORTIX_PREVIEW_BASE_DOMAIN = before;
+    }
+  });
+
   test('returns public metadata without authenticated preview auth', async () => {
     const res = await app().request(new Request(`http://localhost:8008/v1/p/public-share/${SHARE_TOKEN}`));
     expect(res.status).toBe(200);
@@ -160,6 +188,47 @@ describe('public session preview shares', () => {
     });
     expect(res.status).toBe(405);
     expect(await res.json()).toEqual({ error: 'This public share is view-only' });
+    // RFC 9110 §15.5.6: a 405 names the methods the resource supports
+    // (KRTX-3380, pentest http.contract: 405 without Allow is not actionable).
+    expect(res.headers.get('allow')).toBe('GET, HEAD, OPTIONS');
+  });
+
+  // KRTX-4406: `mode` is a free-form column, so this edge must ask the same
+  // allowlist the preview origin asks (`isViewOnlyShare`) — anything that is
+  // not explicitly `interactive` is read-only. A value this edge has never
+  // heard of used to be writable here while the preview origin refused it.
+  test('a preview share is read-only for every mode that is not interactive', async () => {
+    for (const mode of ['view', 'readonly', 'read-only', 'VIEW', '', 'viewer']) {
+      shareRow = { ...shareRow, mode };
+      updateCalls = 0;
+
+      const write = await app().request(`/v1/p/public-share/${SHARE_TOKEN}/3000/api`, {
+        method: 'POST',
+        body: '{}',
+      });
+      expect({ mode, status: write.status }).toEqual({ mode, status: 405 });
+      expect({ mode, body: await write.json() }).toEqual({
+        mode,
+        body: { error: 'This public share is view-only' },
+      });
+
+      // Reads still pass for every mode.
+      const read = await app().request(`/v1/p/public-share/${SHARE_TOKEN}/3000/`);
+      expect({ mode, status: read.status }).toEqual({ mode, status: 200 });
+    }
+  });
+
+  // The negative control: the gate must not simply refuse every write.
+  test('an interactive preview share still forwards writes', async () => {
+    shareRow = { ...shareRow, mode: 'interactive', allowWebsocket: true };
+
+    const res = await app().request(`/v1/p/public-share/${SHARE_TOKEN}/3000/api`, {
+      method: 'POST',
+      body: '{}',
+    });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('ok');
+    expect(updateCalls).toBe(1);
   });
 
   test('proxies allowed GET requests and records use', async () => {
@@ -245,6 +314,7 @@ describe('public session preview shares', () => {
       body: '{}',
     });
     expect(res.status).toBe(405);
+    expect(res.headers.get('allow')).toBe('GET, HEAD, OPTIONS');
   });
 
 });
@@ -285,19 +355,21 @@ describe('path-form public shares delegate to the shared sandbox forwarder', () 
     expect(ingressResolves).toBe(2);
   });
 
-  test('a dead-signal 400 wakes the sandbox and re-resolves the ingress', async () => {
+  // Every upstream 400 is the box's own answer. This body was a provider's
+  // sandbox-down signal (Daytona, since removed); it no longer wakes the box.
+  test('an upstream 400 passes through with no wake and no re-resolve', async () => {
     let calls = 0;
     globalThis.fetch = (async () => {
       calls += 1;
-      return calls === 1
-        ? new Response('no IP address found', { status: 400 })
-        : new Response('ok', { status: 200 });
+      return new Response('no IP address found', { status: 400 });
     }) as unknown as typeof fetch;
 
     const res = await app().request(`/v1/p/public-share/${SHARE_TOKEN}/3000/`);
-    expect(res.status).toBe(200);
-    expect(wakes).toBe(1);
-    expect(ingressResolves).toBe(2);
+    expect(res.status).toBe(400);
+    expect(await res.text()).toBe('no IP address found');
+    expect(calls).toBe(1);
+    expect(wakes).toBe(0);
+    expect(ingressResolves).toBe(1);
   });
 });
 

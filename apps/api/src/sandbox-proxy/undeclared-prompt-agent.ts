@@ -10,7 +10,7 @@
  *
  * The name is checked against the session's OWN project manifest before any of
  * that runs. An undeclared name is removed from the body, so the turn runs as
- * the session's own agent (OpenCode's `default_agent`) — the same thing a body
+ * the session's own agent (the manifest's `default_agent`) — the same thing a body
  * with no agent does — and the event is logged with everything needed to find
  * the sender. Removal, not refusal: the user's message is still delivered.
  *
@@ -39,7 +39,6 @@ export interface UndeclaredPromptAgentEvent {
 
 export interface DropUndeclaredPromptAgentInput {
   body: ArrayBuffer | undefined;
-  headers: Headers;
   projectId: string;
   sessionId: string;
   sandboxId: string;
@@ -64,7 +63,7 @@ export interface DropUndeclaredPromptAgentResult {
 export async function dropUndeclaredPromptAgent(
   input: DropUndeclaredPromptAgentInput,
 ): Promise<DropUndeclaredPromptAgentResult> {
-  const requestedAgent = requestedPromptAgent(input.body, input.headers);
+  const requestedAgent = requestedPromptAgent(input.body);
   if (
     !requestedAgent ||
     requestedAgent === DEFAULT_AGENT_SENTINEL ||
@@ -94,7 +93,7 @@ export async function dropUndeclaredPromptAgent(
     reason,
   });
   return {
-    body: bodyWithoutPromptAgent(input.body, input.headers),
+    body: bodyWithoutPromptAgent(input.body),
     requestedAgent: null,
     droppedAgent: requestedAgent,
   };

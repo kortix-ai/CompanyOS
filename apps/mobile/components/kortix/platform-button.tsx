@@ -25,6 +25,7 @@ import { type AppIcon } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
+import mobileType from '@/lib/ui/type-scale.json';
 import { THEME, toHexColor } from '@/lib/utils/theme';
 
 type SwiftUIModule = typeof import('@expo/ui/swift-ui');
@@ -253,7 +254,8 @@ export function PlatformFullWidthButton({
               spacing={0}
               modifiers={[
                 padding({ horizontal: FULL_WIDTH_INSET }),
-                frame({ maxWidth: FILL_WIDTH, height }),
+                // SDK 58 splits fixed and flexible frames: a fixed height is min = max.
+                frame({ maxWidth: FILL_WIDTH, minHeight: height, maxHeight: height }),
                 background(fill, shapes.capsule()),
                 ...(stroke
                   ? [strokeBorder({ color: stroke, style: { lineWidth: 1 }, shape: 'capsule' })]
@@ -278,7 +280,7 @@ export function PlatformFullWidthButton({
               <Spacer />
               <NativeText
                 modifiers={[
-                  font({ family: 'Roobert-Medium', size: 16 }),
+                  font({ family: 'Roobert-Medium', size: mobileType.body.fontSize }),
                   foregroundColor(textColor),
                   lineLimit(1),
                 ]}>

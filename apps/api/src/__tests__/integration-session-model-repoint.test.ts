@@ -56,7 +56,7 @@ async function seedSessionWithModel(model: string): Promise<string> {
     projectId: project.project_id,
     branchName: `session/${sessionId}`,
     agentName: 'default',
-    metadata: { opencode_model: model },
+    metadata: { model: model },
   });
   return sessionId;
 }
@@ -87,7 +87,7 @@ describe('repointRetiredSessionModel', () => {
       userId: crypto.randomUUID(),
       agentName: 'default',
       freeModelsOnly: false,
-      metadata: { opencode_model: 'kortix/deepseek-v4-flash-0731' },
+      metadata: { model: 'kortix/deepseek-v4-flash-0731' },
     });
     expect(nextRef).toBe('kortix/glm-5.3-flash');
 
@@ -97,9 +97,9 @@ describe('repointRetiredSessionModel', () => {
       .where(eq(projectSessions.sessionId, sessionId))
       .limit(1);
     const metadata = (row?.metadata ?? {}) as Record<string, unknown>;
-    expect(metadata.opencode_model).toBe('kortix/glm-5.3-flash');
-    expect(metadata.opencode_model_source).toBe('repointed');
-    expect(metadata.opencode_model_repointed_from).toBe('deepseek-v4-flash-0731');
+    expect(metadata.model).toBe('kortix/glm-5.3-flash');
+    expect(metadata.model_source).toBe('repointed');
+    expect(metadata.model_repointed_from).toBe('deepseek-v4-flash-0731');
 
     const [audit] = await db
       .select()
@@ -108,6 +108,31 @@ describe('repointRetiredSessionModel', () => {
       .limit(1);
     expect(audit).toBeDefined();
     expect((audit?.metadata as Record<string, unknown> | null)?.reason).toBe('project_default');
+  });
+
+  test('a key another writer committed after the caller read the metadata stays', async () => {
+    const sessionId = await seedSessionWithModel('kortix/deepseek-v4-flash-0731');
+    const mark = { at: new Date().toISOString() };
+    await db
+      .update(projectSessions)
+      .set({ metadata: { model: 'kortix/deepseek-v4-flash-0731', auto_merge_foreign_push: mark } })
+      .where(eq(projectSessions.sessionId, sessionId));
+
+    await repointRetiredSessionModel('kortix/deepseek-v4-flash-0731', {
+      projectId: project.project_id,
+      accountId: project.account_id,
+      sessionId,
+      userId: crypto.randomUUID(),
+      agentName: 'default',
+      freeModelsOnly: false,
+      // As the caller read it, before the mark.
+      metadata: { model: 'kortix/deepseek-v4-flash-0731' },
+    });
+
+    const [row] = await db.select().from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);
+    const metadata = (row?.metadata ?? {}) as Record<string, unknown>;
+    expect(metadata.model).toBe('kortix/glm-5.3-flash');
+    expect(metadata.auto_merge_foreign_push).toEqual(mark);
   });
 
   test('a retired id with NO declared successor falls back to the project default', async () => {
@@ -120,7 +145,7 @@ describe('repointRetiredSessionModel', () => {
       userId: crypto.randomUUID(),
       agentName: 'default',
       freeModelsOnly: false,
-      metadata: { opencode_model: 'kortix/grok-4.6' },
+      metadata: { model: 'kortix/grok-4.6' },
     });
     expect(nextRef).toBe('kortix/glm-5.3-flash');
 
@@ -130,7 +155,7 @@ describe('repointRetiredSessionModel', () => {
       .where(eq(projectSessions.sessionId, sessionId))
       .limit(1);
     const metadata = (row?.metadata ?? {}) as Record<string, unknown>;
-    expect(metadata.opencode_model_source).toBe('repointed');
+    expect(metadata.model_source).toBe('repointed');
   });
 
   // REVERSED DELIBERATELY, 2026-09-28. This test previously asserted that a
@@ -146,8 +171,8 @@ describe('repointRetiredSessionModel', () => {
   // failure and not their choice.
   //
   // The substitution is NOT silent, which is what makes it acceptable: the write
-  // records `opencode_model_source: 'repointed'` and
-  // `opencode_model_repointed_from`, both already returned by the session read
+  // records `model_source: 'repointed'` and
+  // `model_repointed_from`, both already returned by the session read
   // routes, plus an audit event naming `platform_default` as the reason.
   test('a retired id with no successor falls back to the PLATFORM default', async () => {
     projectDefaultModel = null;
@@ -160,7 +185,7 @@ describe('repointRetiredSessionModel', () => {
       userId: crypto.randomUUID(),
       agentName: 'default',
       freeModelsOnly: false,
-      metadata: { opencode_model: 'kortix/grok-4.6' },
+      metadata: { model: 'kortix/grok-4.6' },
     });
     // Whatever the platform default is, the session must not stay on a model
     // that cannot serve a turn.
@@ -172,8 +197,8 @@ describe('repointRetiredSessionModel', () => {
       .where(eq(projectSessions.sessionId, sessionId))
       .limit(1);
     const metadata = (row?.metadata ?? {}) as Record<string, unknown>;
-    expect(metadata.opencode_model_source).toBe('repointed');
-    expect(metadata.opencode_model_repointed_from).toBe('grok-4.6');
+    expect(metadata.model_source).toBe('repointed');
+    expect(metadata.model_repointed_from).toBe('grok-4.6');
     projectDefaultModel = 'glm-5.3-flash';
   });
 
@@ -192,7 +217,7 @@ describe('repointRetiredSessionModel', () => {
       userId: crypto.randomUUID(),
       agentName: 'default',
       freeModelsOnly: false,
-      metadata: { opencode_model: 'kortix/glm-5.3-flash' },
+      metadata: { model: 'kortix/glm-5.3-flash' },
     });
     expect(nextRef).toBe('kortix/glm-5.3-flash');
 
@@ -210,7 +235,7 @@ describe('repointRetiredSessionModel', () => {
 // BEFORE the box ever boots, so the session runs on the first turn instead of
 // throwing — the exact "gets re-pointed and runs" contract.
 describe('buildSessionSandboxEnvVars — session open re-points a retired pin before the box ever boots', () => {
-  test('the returned KORTIX_OPENCODE_MODEL is the re-pointed replacement, not the dead id', async () => {
+  test('the returned KORTIX_MODEL is the re-pointed replacement, not the dead id', async () => {
     const sessionId = await seedSessionWithModel('kortix/deepseek-v4-flash-0731');
 
     const env = await buildSessionSandboxEnvVars({
@@ -221,9 +246,9 @@ describe('buildSessionSandboxEnvVars — session open re-points a retired pin be
       repoUrl: 'https://example.test/model-repoint.git',
       baseRef: 'main',
       agentName: 'default',
-      opencodeModel: 'kortix/deepseek-v4-flash-0731',
+      sessionModel: 'kortix/deepseek-v4-flash-0731',
     });
 
-    expect(env.KORTIX_OPENCODE_MODEL).toBe('kortix/glm-5.3-flash');
+    expect(env.KORTIX_MODEL).toBe('kortix/glm-5.3-flash');
   });
 });

@@ -3,12 +3,18 @@ import type { ProjectSession } from '@kortix/sdk';
 
 import {
   buildSpaceTimeline,
+  jumpTargetDate,
+  markdownToPlainText,
+  timelineEntries,
+  messageMentionSegments,
+  postSegments,
+  rootPostAuthor,
   dayKind,
   gutterTime,
   lastReplyLabel,
   liveReplyCount,
+  replyRole,
   spaceRoster,
-  spaceTabFromParam,
   threadActivitySince,
   threadFiltersFromParams,
   threadIsWorking,
@@ -58,6 +64,37 @@ describe('liveReplyCount', () => {
     expect(liveReplyCount(['user', 'assistant', 'user', 'assistant'])).toBe(3);
     // A steer before the answer: two people messages, one answer.
     expect(liveReplyCount(['user', 'user', 'assistant'])).toBe(2);
+  });
+
+  test('a platform notice is no reply, the answer to it is one', () => {
+    // A router thread: "On it.", the worker's report, the relayed answer.
+    expect(liveReplyCount(['user', 'assistant', 'notice', 'assistant'])).toBe(2);
+    // A notice nobody answered yet.
+    expect(liveReplyCount(['user', 'assistant', 'notice'])).toBe(1);
+  });
+});
+
+describe('replyRole', () => {
+  test('a worker report the platform delivered reads as a notice', () => {
+    const report = [
+      'A background subagent you started has finished. This message is from the platform, not from the user.',
+      'task_id: 1294b06f-0000-0000-0000-000000000000',
+      'status: completed',
+      '',
+      '<kortix_system type="session-report" source="subagent">',
+      '<session-report>',
+      '<session-id>1294b06f-0000-0000-0000-000000000000</session-id>',
+      '<status>COMPLETE</status>',
+      '<project>worker</project>',
+      '<prompt>Poem</prompt>',
+      '<result>\n<task_result>\nA poem.\n</task_result>\n</result>',
+      '</session-report>',
+      '</kortix_system>',
+    ].join('\n');
+    expect(replyRole('user', [{ type: 'text', text: report }])).toBe('notice');
+    expect(replyRole('user', [{ type: 'text', text: 'Write a poem' }])).toBe('user');
+    expect(replyRole('assistant', [{ type: 'text', text: report }])).toBe('assistant');
+    expect(replyRole('user', undefined)).toBe('user');
   });
 });
 
@@ -130,16 +167,6 @@ describe('spaceRoster', () => {
   });
 });
 
-describe('spaceTabFromParam', () => {
-  test('reads a tab the space has, and falls back to Chat for anything else', () => {
-    expect(spaceTabFromParam('files', 'channel')).toBe('files');
-    expect(spaceTabFromParam('links', 'channel')).toBe('links');
-    expect(spaceTabFromParam('links', 'dm')).toBe('chat');
-    expect(spaceTabFromParam('nope', 'channel')).toBe('chat');
-    expect(spaceTabFromParam(null, 'dm')).toBe('chat');
-  });
-});
-
 describe('thread filters', () => {
   const params = (query: string) => new URLSearchParams(query);
   const USER = '0b6f3c1e-8a4d-4f2b-9c7e-1d2a3b4c5d6e';
@@ -177,5 +204,103 @@ describe('thread filters', () => {
     expect(threadStatus(thread('f', 'U', at(20, 9), { status: 'failed' }))).toBe('failed');
     expect(threadStatus(thread('d', 'U', at(20, 9), { status: 'stopped' }))).toBe('done');
     expect(threadStatus(thread('i', 'U', at(20, 9), { working: { state: 'idle' } } as Partial<ProjectSession>))).toBe('done');
+  });
+});
+
+describe('a space post’s mentions', () => {
+  const mentions = [
+    { token: 'ana', kind: 'person', label: 'Ana Lima', userId: 'u-ana' },
+    { token: 'researcher', kind: 'agent', label: 'researcher' },
+  ];
+
+  test('each resolved @token becomes a chip with the name and who it names; others stay text', () => {
+    expect(postSegments('Done. @Ana, @researcher has the notes; mail me@example.test or @bob.', mentions)).toEqual([
+      { text: 'Done. ' },
+      { text: '@Ana', mention: { kind: 'person', label: 'Ana Lima', userId: 'u-ana' } },
+      { text: ', ' },
+      { text: '@researcher', mention: { kind: 'agent', label: 'researcher', agent: 'researcher' } },
+      { text: ' has the notes; mail me@example.test or @bob.' },
+    ]);
+  });
+
+  test('no mentions, or a malformed list: one plain run', () => {
+    expect(postSegments('@ana hi', undefined)).toEqual([{ text: '@ana hi' }]);
+    expect(postSegments('@ana hi', [{ token: 1 }])).toEqual([{ text: '@ana hi' }]);
+  });
+
+  test('the post’s author is the agent that wrote it, when one is stored', () => {
+    expect(rootPostAuthor({ metadata: { chat_root_author: 'researcher' } } as never)).toBe('researcher');
+    expect(rootPostAuthor({ metadata: {} } as never)).toBeNull();
+  });
+});
+
+describe("a person's message mentions", () => {
+  const candidates = [
+    { token: 'ana@example.com', mention: { kind: 'person' as const, label: 'Ana Lima', userId: 'u-ana' } },
+    { token: 'Ana Lima', mention: { kind: 'person' as const, label: 'Ana Lima', userId: 'u-ana' } },
+    { token: 'worker', mention: { kind: 'agent' as const, label: 'Worker', agent: 'worker' } },
+  ];
+
+  test('email, a display name with a space, and an agent become chips; the longest token wins', () => {
+    expect(messageMentionSegments('@Ana Lima and @worker, ping @ana@example.com', candidates)).toEqual([
+      { text: '@Ana Lima', mention: { kind: 'person', label: 'Ana Lima', userId: 'u-ana' } },
+      { text: ' and ' },
+      { text: '@worker', mention: { kind: 'agent', label: 'Worker', agent: 'worker' } },
+      { text: ', ping ' },
+      { text: '@ana@example.com', mention: { kind: 'person', label: 'Ana Lima', userId: 'u-ana' } },
+    ]);
+  });
+
+  test('no match inside a word or past a word boundary; no candidates: one run', () => {
+    expect(messageMentionSegments('mail me@worker or @workers', candidates)).toEqual([{ text: 'mail me@worker or @workers' }]);
+    expect(messageMentionSegments('@worker hi', [])).toEqual([{ text: '@worker hi' }]);
+  });
+});
+
+describe('timelineEntries', () => {
+  const thread = (id: string, created: string) => ({ session_id: id, created_at: created }) as ProjectSession;
+  const join = (userId: string, at: string) => ({
+    id: `member:${userId}`,
+    kind: 'member_joined' as const,
+    subject: { kind: 'person' as const, id: userId, name: `Member ${userId}` },
+    actor: null,
+    at,
+  });
+
+  test('a day holds its threads and its joins in time order', () => {
+    const days = buildSpaceTimeline([thread('s1', '2026-11-20T10:00:00'), thread('s2', '2026-11-20T12:00:00')]);
+    const groups = timelineEntries(days, [join('u1', '2026-11-20T11:00:00')], true);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.entries.map((entry) => (entry.kind === 'thread' ? entry.session.session_id : entry.join.subject.id))).toEqual(['s1', 'u1', 's2']);
+  });
+
+  test('a join on a day with no thread gets its own day', () => {
+    const days = buildSpaceTimeline([thread('s1', '2026-11-20T10:00:00')]);
+    const groups = timelineEntries(days, [join('u1', '2026-11-22T09:00:00')], true);
+    expect(groups.map((group) => group.entries.length)).toEqual([1, 1]);
+  });
+
+  test('while older threads remain to load, a join older than the oldest loaded thread waits', () => {
+    const days = buildSpaceTimeline([thread('s1', '2026-11-20T10:00:00')]);
+    expect(timelineEntries(days, [join('u1', '2026-11-01T09:00:00')], false).flatMap((group) => group.entries)).toHaveLength(1);
+    expect(timelineEntries(days, [join('u1', '2026-11-01T09:00:00')], true).flatMap((group) => group.entries)).toHaveLength(2);
+  });
+});
+
+describe('jumpTargetDate', () => {
+  const now = new Date(2026, 10, 26, 15, 30);
+  test('each target is a local midnight', () => {
+    expect(jumpTargetDate('today', now)).toEqual(new Date(2026, 10, 26));
+    expect(jumpTargetDate('yesterday', now)).toEqual(new Date(2026, 10, 25));
+    expect(jumpTargetDate('week', now)).toEqual(new Date(2026, 10, 19));
+    expect(jumpTargetDate('month', now)).toEqual(new Date(2026, 9, 26));
+  });
+});
+
+describe('markdownToPlainText', () => {
+  test('keeps the words, drops the marks', () => {
+    expect(markdownToPlainText('# Plan\n**Ship** the [rail](https://example.com) with `pins` and _care_.\n> quoted')).toBe(
+      'Plan\nShip the rail with pins and care.\nquoted',
+    );
   });
 });

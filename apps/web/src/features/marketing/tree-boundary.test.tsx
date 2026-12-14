@@ -4,17 +4,7 @@ import { BoundaryDiagram as SecurityBoundary } from './security-page/boundary-di
 import { BoundaryDiagram as SelfHostedBoundary } from './self-hosted/boundary-diagram';
 
 // Render shipped page content, with the English fallback from test-setup.ts.
-// These snapshots pin the complete output before the shared-primitive refactor.
 describe('marketing boundaries characterization', () => {
-  for (const [name, Component] of [
-    ['security boundary', SecurityBoundary],
-    ['self-hosted boundary', SelfHostedBoundary],
-  ] as const) {
-    test(name, () => {
-      expect(renderToStaticMarkup(<Component />)).toMatchSnapshot();
-    });
-  }
-
   for (const [name, Component, variants] of [
     ['security', SecurityBoundary, ['border-border bg-background border border-dashed', 'border-border bg-background/40 border']],
     ['self-hosted', SelfHostedBoundary, ['border-border bg-background border', 'border-border bg-background/40 border border-dashed']],
@@ -22,7 +12,7 @@ describe('marketing boundaries characterization', () => {
     for (const [index, variant] of variants.entries()) {
       test(`${name} ${index === 0 ? 'inside/on' : 'outside/off'} column variant`, () => {
         const html = renderToStaticMarkup(<Component />);
-        expect(html).toContain(`class="flex h-full flex-col rounded-sm p-5 sm:p-7 ${variant}"`);
+        expect(html).toContain(`class="flex h-full flex-col rounded-md p-5 sm:p-7 ${variant}"`);
         expect(html).toContain(index === 0
           ? 'class="mt-[7px] size-1.5 shrink-0 rounded-full bg-foreground"'
           : 'class="mt-[7px] size-1.5 shrink-0 rounded-full bg-muted-foreground/35"');

@@ -44,6 +44,14 @@ const MAX_TOTAL_CHARS = 64_000;
 export const REDACTED = '[redacted]';
 
 /**
+ * A tool output field only the caller may read, such as a one-time upload URL
+ * (`youtube.upload_video`). An approved held call stores its outcome where
+ * project reviewers read it: that stored preview leaves this field out, and
+ * only the resume prompt to the calling session carries it.
+ */
+export const CALLER_ONLY_KEY = 'caller_only';
+
+/**
  * Key segments that mean "this value is a credential". Matched per SEGMENT
  * (snake_case, kebab-case, camelCase and dotted keys are all split), so
  * `apiKey`, `api_key` and `auth.token` all redact while `keyword`,
@@ -75,6 +83,15 @@ const SECRET_SEGMENTS = new Set([
   'cvc',
   'seed',
   'mnemonic',
+  // Joined forms: `recovery_codes`, `backupCodes` (two-factor recovery codes),
+  // `qr_image` (a two-factor setup QR code holds the key), `secure_note`
+  // (a password manager's note).
+  'recoverycodes',
+  'securenote',
+  'backupcodes',
+  'qrimage',
+  // A payment card's number (`card_number`, `cardNumber`).
+  'cardnumber',
   'refresh',
   'accesskey',
 ]);
@@ -139,14 +156,31 @@ function isOpaqueBlob(value: string): boolean {
   return !/\s/.test(value);
 }
 
+/**
+ * A base64 run this long is never a word. Wrapped base64 (MIME, the `base64`
+ * tool) breaks its lines at 64 or 76 characters, so the lines of a wrapped
+ * image or key are runs like this one. Prose and URLs around them stay
+ * readable: `:`, `.`, `?`, `&` and `%` are not base64.
+ */
+const BASE64_RUN = /[A-Za-z0-9+/_-]{64,}={0,2}/g;
+
 interface PreviewState {
   complete: boolean;
 }
 
+/** A two-factor key URI carries its secret in the query: never show any of it. */
+const OTPAUTH_URI = /^\s*otpauth(-migration)?:/i;
+
 function previewString(value: string, state: PreviewState): string {
+  if (OTPAUTH_URI.test(value)) return REDACTED;
   if (isOpaqueBlob(value)) {
     state.complete = false;
     return describeBlob(value);
+  }
+  const masked = value.replace(BASE64_RUN, describeBlob);
+  if (masked !== value) {
+    state.complete = false;
+    value = masked;
   }
   if (value.length <= MAX_STRING) return value;
   state.complete = false;

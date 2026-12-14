@@ -1,12 +1,12 @@
+import { isIP } from 'node:net';
 /**
  * Platinum sandbox provider.
  *
- * Provisions Cloud Hypervisor microVMs via the Platinum REST API. Mirrors the
- * Daytona provider's contract one-for-one; the only differences are Platinum's
- * request shapes:
+ * Provisions Cloud Hypervisor microVMs via the Platinum REST API, behind the
+ * `SandboxProvider` contract. Platinum's request shapes:
  *   - create boots from a per-project TEMPLATE (opts.snapshot = a Platinum
  *     template id/name) with `?wait_for_state=running` so create returns a
- *     running sandbox synchronously (provisioning.async = false, like Daytona).
+ *     running sandbox synchronously (provisioning.async = false).
  *   - every port is reached through Platinum's edge via a PRIVATE expose: the
  *     edge requires the HMAC preview token, which the proxy carries in the
  *     `x-pt-preview-token` header (see resolveIngress). The agent port is also
@@ -52,14 +52,16 @@
  * off means the legacy body (no `name`, no header), unchanged from before.
  */
 
-import type { SandboxExecOptions, SandboxExecResult } from './contract';
+import type { DroppedVolume, SandboxExecOptions, SandboxExecResult } from './contract';
 import { isProviderNotFound } from './status';
 import { createHash } from 'node:crypto';
 import { SANDBOX_VERSION, config } from '../../config';
 import { currentInstanceId } from '../../projects/instance-scope';
 import { isOpencodePort } from '../../shared/opencode-ports';
 import { logger } from '../../lib/logger';
-import { platinumJson, platinumJsonResponse, type PlatinumHttpError } from '../../shared/platinum';
+import { platinumFetch, platinumJson, platinumJsonResponse, type PlatinumHttpError } from '../../shared/platinum';
+import { listPlatinumSandboxesInState, platinumListOrigins } from '../../shared/platinum-list';
+import { isPlatinumNotRunningVerdict } from '../../shared/platinum-not-running';
 import { sandboxFrontendBaseUrl } from '../sandbox-frontend-url';
 import { serviceKeyForExternalId } from '../service-key';
 import type {
@@ -72,19 +74,24 @@ import type {
   ResolvedEndpoint,
   ResolvedSandboxIngress,
   SandboxIngressRequest,
+  BlockedConnection,
+  SandboxNetworkPolicy,
   SandboxProvider,
   SandboxStartOptions,
+  SandboxStopOptions,
   SandboxStatus,
 } from './contract';
 import {
   SandboxTemplateNotFoundError,
   SnapshotStillBuildingError,
   assertWorkloadCredential,
+  platinumNetworkBody,
   sandboxWorkloadType,
 } from './contract';
 import { providerAutoStopBackstopMinutes } from './contract';
-import { classifyPtyWebSocketPath } from './pty-ingress';
+import { isPtyWebSocketPath } from './pty-ingress';
 import { sandboxOwnershipMarker } from '../sandbox-ownership';
+import { RESIDENTIAL_PROXY_NOT_OFFERED_MESSAGE } from '../services/sandbox-provisioning-error';
 
 const AGENT_PORT = 8000;
 const START_CONFLICT_GRACE_MS = 30_000;
@@ -138,8 +145,8 @@ export const START_CALL_TIMEOUT_MS = 60_000;
 // session box restores in ~100 s alone on dev; observed slow restores take
 // 546 s. Allow those restores to finish before the bounded wake expires.
 export const START_RESTORE_BUDGET_MS = 10 * 60_000;
-// How often a caller's lease is renewed (opts.onProgress) while a restore is
-// seen in progress. The wake and restart leases run 240 s.
+// How often a caller's lease is renewed (opts.onProgress) while start() waits
+// on a restore, host capacity or another start. The wake and restart leases run 240 s.
 export const START_PROGRESS_INTERVAL_MS = 30_000;
 const START_RESTORE_POLL_MS = 1_000;
 
@@ -165,16 +172,25 @@ interface PlatinumSandbox {
   metadata?: Record<string, unknown>;
   created_at?: string | null;
   createdAt?: string | null;
+  /**
+   * The create answer's mounts (Platinum #2427): an optional mount Platinum
+   * could not attach yet is held `pending` (it retries it) or `failed`, with
+   * its `code`. Absent from an older Platinum.
+   */
+  volume_mounts?: Array<Record<string, unknown>>;
+  /** Optional mounts whose volume did not resolve: no mount row (#2427). */
+  volume_mount_failures?: Array<Record<string, unknown>>;
+  /**
+   * The ports the create body's `expose` opened, when the box reached
+   * `running` inside the wait. Absent on a wait timeout (202), on an
+   * Idempotency-Key replay (Platinum stores no tokens twice) and on a Platinum
+   * without inline expose: the caller then calls `POST /:id/expose`.
+   */
+  exposed?: PlatinumExposedPort[];
+  /** `restore` (memory snapshot) or `cold-boot`. Absent on older Platinum. */
+  via?: string;
 }
 
-/** `GET /v1/sandboxes?paginated=true` — Platinum's list envelope. */
-interface PlatinumSandboxPage {
-  rows?: PlatinumSandbox[];
-  total?: number;
-  has_more?: boolean;
-  /** Present on a merged multi-region list: the peers asked and the ones that did not answer. */
-  regions?: { asked?: string[]; unavailable?: Array<{ region: string; error?: string }> };
-}
 /**
  * A box created before `auto_resume: false` shipped (see create) still lets any
  * stray request wake it. The stop that parks it closes that, once, so no
@@ -273,13 +289,142 @@ function isDefinitiveTemplateNotFound(error: unknown): boolean {
 
 /**
  * Platinum refused a create because of its `volumes` (a volume it cannot
- * find, no host that can mount volumes, a mount limit): a definite refusal,
- * so no box exists, and the same body can never succeed.
+ * find, no host that can mount volumes, a mount limit, a folder whose
+ * sub_path image cannot be made): a definite refusal, so no box exists. A
+ * sub_path refusal names neither "volume" nor "mount" (prod 2026-11-01:
+ * `503 unavailable "deriving the sub_path image failed: volgw: subimage …"`).
  */
 function isVolumeRejection(error: unknown): boolean {
   const { status, code, body } = platinumHttp(error);
   if (typeof status !== 'number' || !((status >= 400 && status < 500) || status === 503)) return false;
-  return /volume|mount/i.test(`${code ?? ''} ${body ?? ''}`);
+  if (code && MOUNT_REFUSAL_CODES.has(code)) return true;
+  return /volume|mount|sub_?path|subdir|subimage/i.test(`${code ?? ''} ${body ?? ''}`);
+}
+
+/**
+ * Platinum's codes for a create it refused over one of its mounts. Not every
+ * body names a volume: `409 not_a_directory` says only "<folder> exists and
+ * is not a directory".
+ */
+const MOUNT_REFUSAL_CODES = new Set([
+  'not_a_directory',
+  'sub_path_not_found',
+  'sub_path_too_large',
+  'volume_not_found',
+  'volume_in_other_region',
+  'volume_busy',
+  'volume_in_use',
+  'volume_flushing',
+  'root_volume_in_use',
+  'ref_not_found',
+  'ref_expired',
+]);
+
+/**
+ * Platinum's "the last box's writes on this volume are still being saved;
+ * retry shortly" (`409 volume_flushing`, `retry_after` in seconds): the box a
+ * session had a moment ago is still departing. Transient, so a create waits
+ * and tries again with the same mounts. Prod 2026-11-01: 33 sessions failed
+ * on it in one day, because a create treated it as a refusal.
+ */
+const FLUSHING_CODES = new Set(['volume_flushing', 'root_volume_flushing', 'exclusive_volume_flushing']);
+/** How long a create waits out a departing box's final save. Platinum measured 26 s, and 107 s at worst (rig 2026-11-01). */
+export const VOLUME_FLUSH_WAIT_MS = 120_000;
+
+/** The wait before the next create when `error` is a volume still saving, else null: `retry_after`, 1 to 15 s. */
+export function volumeFlushRetryMs(error: unknown): number | null {
+  const { status, code, body } = platinumHttp(error);
+  if (status !== 409 || !code || !FLUSHING_CODES.has(code)) return null;
+  let seconds = 5;
+  try {
+    const after = (JSON.parse(body ?? '') as { retry_after?: unknown }).retry_after;
+    if (typeof after === 'number' && after > 0) seconds = after;
+  } catch {
+    // not JSON: the default
+  }
+  return Math.min(15, Math.max(1, seconds)) * 1000;
+}
+
+/**
+ * The optional mounts a refused create boots without, and why
+ * (`metadata.droppedVolumes`): the ones the refusal names, else every
+ * optional mount. The next create keeps the rest optional, so each refused
+ * create drops at least one mount and the fallback ends.
+ */
+function droppedOptionalVolumes(opts: CreateSandboxOpts, error: unknown): DroppedVolume[] {
+  const optional = (opts.optionalVolumes ?? []).filter((path) => opts.volumes?.[path]);
+  if (!optional.length) return [];
+  const { status, code, body } = platinumHttp(error);
+  if (typeof status !== 'number' || !((status >= 400 && status < 500) || status === 503)) return [];
+  // A full fleet is capacity, not a mount: it is retried with every mount.
+  if (/no capacity/i.test(body ?? '')) return [];
+  // A box that must run in its region fails fast, so a box
+  // placed where the files live is booted instead of one without them.
+  if (opts.locationRequired && code === 'volume_in_other_region') return [];
+  let reason = body ?? '';
+  let refusedPath: unknown;
+  try {
+    const parsed = JSON.parse(reason) as { error?: unknown; path?: unknown };
+    if (typeof parsed.error === 'string') reason = parsed.error;
+    refusedPath = parsed.path;
+  } catch {
+    // not JSON: the raw body is the reason
+  }
+  const names = (subdir: string | undefined) => {
+    if (!subdir || subdir === '/') return false;
+    if (refusedPath === subdir) return true;
+    const quoted = subdir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(^|[\\s"'(])${quoted}($|[\\s"':),])`).test(reason);
+  };
+  const named = optional.filter((path) => names(opts.volumes![path]!.subdir));
+  const dropped = named.length ? named : isVolumeRejection(error) ? optional : [];
+  return dropped.map((mountPath) => ({
+    mountPath,
+    status,
+    code: code ?? null,
+    reason: reason.slice(0, 300),
+  }));
+}
+
+/**
+ * The optional mounts a create answered without attaching (Platinum #2427):
+ * held `pending` (Platinum retries it; `code` says why) or `failed` (a folder
+ * over the folder-mount cap, gone, or a file), and those in
+ * `volume_mount_failures` (no volume). A mount still on its way in, with no
+ * failure code, is not held. Nothing on an older Platinum.
+ */
+export function heldOptionalVolumes(
+  opts: Pick<CreateSandboxOpts, 'optionalVolumes' | 'volumes'>,
+  sandbox: Pick<PlatinumSandbox, 'volume_mounts' | 'volume_mount_failures'>,
+): DroppedVolume[] {
+  const optional = new Set((opts.optionalVolumes ?? []).filter((path) => opts.volumes?.[path]));
+  if (!optional.size) return [];
+  const rows: Array<Record<string, unknown>> = [
+    ...(Array.isArray(sandbox.volume_mounts) ? sandbox.volume_mounts : []),
+    ...(Array.isArray(sandbox.volume_mount_failures) ? sandbox.volume_mount_failures : []).map((f) => ({ ...f, state: f.state ?? 'failed' })),
+  ];
+  const held: DroppedVolume[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const mountPath = typeof row.mount_path === 'string' ? row.mount_path : '';
+    if (!optional.has(mountPath) || seen.has(mountPath)) continue;
+    const state = String(row.state ?? '');
+    const code = typeof row.code === 'string' && row.code ? row.code : null;
+    const isHeld = state === 'failed' || (state === 'pending' && (code !== null || typeof row.retry_at === 'string'));
+    if (!isHeld) continue;
+    seen.add(mountPath);
+    const bytes = Number(row.bytes);
+    const maxBytes = Number(row.max_bytes);
+    held.push({
+      mountPath,
+      status: null,
+      code: code ?? (state === 'failed' ? 'failed' : 'pending'),
+      reason: String(row.error ?? `${state} ${code ?? ''}`).slice(0, 300),
+      ...(Number.isFinite(bytes) && row.bytes !== null ? { bytes } : {}),
+      ...(Number.isFinite(maxBytes) && row.max_bytes !== null ? { maxBytes } : {}),
+    });
+  }
+  return held;
 }
 
 /** The `status`, `code` and `body` of the `PlatinumHttpError` `platinumJson` throws. */
@@ -473,6 +618,7 @@ export class PlatinumProvider implements SandboxProvider {
   ): Promise<ProvisionResult> {
     const _t0 = Date.now();
     const workloadType = sandboxWorkloadType(opts);
+    const ingressPort = workloadType === 'app' ? 8080 : AGENT_PORT;
     const sandboxApiBase = config.KORTIX_URL
       .replace(/\/+$/, '')
       .replace(/\/v1\/router$/, '')
@@ -536,6 +682,13 @@ export class PlatinumProvider implements SandboxProvider {
       // (`api_url`), and every later call by id goes straight to it
       // (shared/platinum.ts).
       ...(opts.location ? { region: opts.location } : {}),
+      // The sandbox template's `residential_proxy` (platform/services/residential-proxy.ts).
+      // Platinum answers 400 residential_proxy_unavailable when it has no
+      // residential provider; the session then does not start.
+      // The agent environment's `network` (platform/services/session-network.ts): Platinum applies
+      // it on the host before the guest's first packet. `allow_out` beats `deny_out`, so an allow
+      // list goes with `deny_out: ["0.0.0.0/0"]`.
+      ...(opts.residentialProxy || opts.network ? { network: platinumNetworkBody(opts) } : {}),
       // Database + instance ownership. The versioned marker also excludes
       // these boxes from older clients' environment-wide orphan sweeps.
       metadata: {
@@ -550,18 +703,31 @@ export class PlatinumProvider implements SandboxProvider {
         // environments.
         ...(currentInstanceId() ? { 'kortix.instance': currentInstanceId()! } : {}),
       },
+      // Open the ingress port in the create's own round trip (Platinum's inline
+      // expose: the same token and route as `POST /:id/expose`). The separate
+      // call below stays as the fallback for an answer without `exposed`.
+      expose: [{ port: ingressPort, public: false, ttl_seconds: PREVIEW_TOKEN_TTL_SECONDS }],
     };
     if (dedup) {
       createBody.name = dedup.name;
     }
     if (opts.resourceSpec) {
-      // An App machine is sized at create, so a resize never rebuilds its image.
+      // Sized at create (an App machine, a session with its own size), so a
+      // size never rebuilds its image. A template's size is the floor.
       createBody.cpu = opts.resourceSpec.cpuCores;
       createBody.ram_mb = Math.round(opts.resourceSpec.memoryGb * 1024);
       createBody.disk_gb = opts.resourceSpec.diskGb;
     }
     if (opts.volumes && Object.keys(opts.volumes).length > 0) {
-      createBody.volumes = opts.volumes;
+      // A Files folder is optional (`required: false`, Platinum #2427): a
+      // folder Platinum cannot mount yet never fails the create; it holds it
+      // and the answer says so (heldOptionalVolumes). An older Platinum
+      // ignores the field and refuses the create, which the fallback below
+      // boots without the folder. /workspace and App volumes stay required.
+      const optional = new Set(opts.optionalVolumes ?? []);
+      createBody.volumes = Object.fromEntries(
+        Object.entries(opts.volumes).map(([path, mount]) => [path, optional.has(path) ? { ...mount, required: false } : mount]),
+      );
     }
     if (opts.volumesRequired) {
       // The box's state lives on its volumes, so Platinum's periodic
@@ -591,12 +757,28 @@ export class PlatinumProvider implements SandboxProvider {
     try {
       sandbox = await postCreate();
     } catch (err) {
+      // Before the optional-mount fallback: a volume still saving is not a
+      // folder to drop, and dropping folders would not make it finish sooner.
+      const flushWait = volumeFlushRetryMs(err);
+      const flushUntil = opts.volumeFlushDeadline ?? Date.now() + VOLUME_FLUSH_WAIT_MS;
+      if (flushWait !== null && Date.now() + flushWait <= flushUntil) {
+        // Stable message: alert on it.
+        logger.warn('[platinum] a volume still saves the last box\'s writes: the create waits and tries again', {
+          template,
+          sandboxId: opts.sandboxId ?? opts.name,
+          waitMs: flushWait,
+          code: platinumHttp(err).code,
+        });
+        await Bun.sleep(flushWait);
+        // A new attempt (a new name and Idempotency-Key), with the same mounts.
+        return this.provisionFromTemplate(template, { ...opts, createAttempt: dedupAttempt + 1, volumeFlushDeadline: flushUntil });
+      }
       const elsewhere = opts.location && createBody.volumes ? volumeRegionRefusal(err) : null;
       if (elsewhere && !opts.locationRequired) {
         // A box must run where its drives live. With no region the create goes
         // to the home control plane, which holds the drive (or routes the
         // create to the region that does). A drive missing everywhere still
-        // fails loudly there. A warm box keeps its region and fails below.
+        // fails loudly there. A box that must run in its region fails below.
         const fallback = {
           requested: opts.location!,
           state: 'volume_in_other_region',
@@ -611,6 +793,43 @@ export class PlatinumProvider implements SandboxProvider {
         });
         const home = await this.provisionFromTemplate(template, { ...opts, location: undefined });
         return { ...home, metadata: { ...home.metadata, regionFallback: fallback } };
+      }
+      // A Files folder Platinum cannot mount (its sub_path image does not
+      // build, it is too large, busy or gone) never stops the box: it boots
+      // once more without the optional mounts, as a new attempt (the body
+      // differs, so a new name and Idempotency-Key), and the result names what
+      // it left out for the session to attach later. Prod 2026-11-01: one
+      // folder failed every create of every session that mounted it for ~5 h.
+      const dropped = droppedOptionalVolumes(opts, err);
+      if (dropped.length) {
+        const left = new Set(dropped.map((d) => d.mountPath));
+        const kept = Object.entries(opts.volumes ?? {}).filter(([path]) => !left.has(path));
+        // Stable message: alert on it.
+        logger.warn('[platinum] optional volumes dropped: the box boots without the mounts Platinum refused', {
+          template,
+          sandboxId: opts.sandboxId ?? opts.name,
+          dropped,
+        });
+        const bare = await this.provisionFromTemplate(template, {
+          ...opts,
+          volumes: kept.length ? Object.fromEntries(kept) : undefined,
+          optionalVolumes: (opts.optionalVolumes ?? []).filter((path) => !left.has(path)),
+          createAttempt: dedupAttempt + 1,
+        });
+        const earlier = Array.isArray(bare.metadata?.droppedVolumes) ? (bare.metadata.droppedVolumes as DroppedVolume[]) : [];
+        return { ...bare, metadata: { ...bare.metadata, droppedVolumes: [...dropped, ...earlier] } };
+      }
+      const refusal = platinumHttp(err);
+      // Before the volume refusal below, which this body also matches: a
+      // required folder whose image is still being made is waited for.
+      if (refusal.status === 503 && refusal.code === 'unavailable' && refusal.body) {
+        const body: unknown = JSON.parse(refusal.body);
+        if (body && typeof body === 'object' && 'error' in body &&
+          body.error === 'the sub_path image is still being derived; retry shortly') {
+          throw new SnapshotStillBuildingError(
+            `Sandbox image snapshot ${template} is building: Platinum is deriving the sub_path image`,
+          );
+        }
       }
       // A full fleet stays a capacity error (retried, "try again in a minute").
       if (createBody.volumes && isVolumeRejection(err) && !/no capacity/i.test(platinumHttp(err).body ?? '')) {
@@ -629,6 +848,9 @@ export class PlatinumProvider implements SandboxProvider {
           `[drives] This session’s drives could not be mounted (storage refused: ${reason}). The session did not start without them.`,
         );
       }
+      if (refusal.status === 400 && refusal.code === 'residential_proxy_unavailable') {
+        throw new Error(RESIDENTIAL_PROXY_NOT_OFFERED_MESSAGE);
+      }
       const regional = regionalTemplateRefusal(err);
       if (regional?.state === 'replicating') {
         // sandbox-init-state.ts waits this class out (~5 min).
@@ -640,8 +862,7 @@ export class PlatinumProvider implements SandboxProvider {
         // No copy is running, so waiting cannot help. `us_region` chooses
         // compute placement only: boot this session in the home region now.
         // The next regional create after Platinum's cooldown retries the copy.
-        // A speculative (warm) box must match its project's region, so it
-        // fails fast instead (warm-sessions.ts warmSessionPlacement).
+        // A box that must run in its region fails fast instead.
         // The recursion sends no region, so it cannot come back here.
         // ponytail: an ambiguous home create that fails, followed by a later
         // regional create that succeeds, leaves the home box orphaned for the
@@ -756,7 +977,16 @@ export class PlatinumProvider implements SandboxProvider {
       );
     }
 
-    const ingressPort = workloadType === 'app' ? 8080 : AGENT_PORT;
+    const held = heldOptionalVolumes(opts, sandbox);
+    if (held.length) {
+      // Stable message: alert on it.
+      logger.warn('[platinum] optional volumes held: the box runs without the mounts Platinum could not attach yet', {
+        template,
+        sandboxId: opts.sandboxId ?? opts.name,
+        held,
+      });
+    }
+
     const baseUrl = `${sandboxApiBase}/v1/p/${externalId}/${ingressPort}`;
 
     // Eagerly expose the agent port so the *.sbx edge route is LIVE the moment
@@ -765,9 +995,15 @@ export class PlatinumProvider implements SandboxProvider {
     // /agent, /session, /global/events calls hit an un-routed edge → 504s right
     // after runtime-ready. Best-effort: a failure here just falls back to the
     // lazy expose in resolveEndpoint.
-    let exposedUrl = '';
+    //
+    // The create body asked for it inline (`expose` above), so a create that
+    // answered `running` already opened the port and this costs no round trip.
+    // The standalone call runs only when the answer has no URL for it: a wait
+    // timeout, an Idempotency-Key replay, or a Platinum without inline expose.
+    const inlineExposed = sandbox.exposed?.find((port) => port.port === ingressPort && !!port.url);
+    let exposedUrl = (inlineExposed?.url ?? '').replace(/\/$/, '');
     const _tExpose0 = Date.now();
-    try {
+    if (!exposedUrl) try {
       const exposed = await platinumJson<PlatinumExposedPort>(
         `/v1/sandboxes/${externalId}/expose`,
         {
@@ -789,30 +1025,30 @@ export class PlatinumProvider implements SandboxProvider {
     const _exposeMs = Date.now() - _tExpose0;
 
     // Return as soon as the VM is running and the agent port is exposed — do NOT
-    // block on the in-guest runtime (repo clone + opencode). That readiness is
-    // polled by the frontend (useOpenCodeRuntimeReady + the react-query
-    // "opencode not ready" retry) EXACTLY as it is for Daytona, whose create()
-    // also returns a not-yet-usable box and defers readiness to the FE.
+    // block on the in-guest runtime (repo clone + runtime start). That readiness
+    // is polled by the frontend (the SDK's `useRuntimeReady` gate): create()
+    // returns a not-yet-usable box and defers readiness to the FE.
     //
     // Why this matters: the old code polled /kortix/health for runtimeReady up
     // to 75s here. Under a restored-VM virtio-net RX stall the clone can hang,
     // so that poll burned the full 75s and surfaced as the dreaded provision
     // timeout. Returning at vm-running makes the 75s timeout IMPOSSIBLE (we never
     // poll) and — since a Platinum restore resumes in ~50ms — create() returns in
-    // ~1s, FASTER than Daytona's cloud-start. The daemon's clone-retry +
+    // ~1s. The daemon's clone-retry +
     // transfer-stall-timeout (kortix-sandbox-agent-server) recover any transient
     // clone stall in the background while the FE waits, so the session still
     // becomes usable without any create-path hang.
     console.log(
       `[platinum-timing] ${externalId} ` +
-        `vm-running=${_vmMs}ms expose=${_exposeMs}ms ` +
-        `edge=${exposedUrl ? 'ready' : 'lazy'} total=${Date.now() - _t0}ms (runtime-ready deferred to FE poll, like daytona)` +
+        `vm-running=${_vmMs}ms expose=${inlineExposed ? 'inline' : `${_exposeMs}ms`} via=${sandbox.via ?? 'unknown'} ` +
+        `edge=${exposedUrl ? 'ready' : 'lazy'} total=${Date.now() - _t0}ms (runtime-ready deferred to FE poll)` +
         (sandbox.replayed ? ' [S1: Idempotency-Key replay — adopted an already-committed box]' : ''),
     );
 
     return {
       externalId,
       baseUrl,
+      timing: { platinum_vm_ms: _vmMs, ...(inlineExposed ? {} : { platinum_expose_ms: _exposeMs }) },
       metadata: {
         provisionedBy: opts.userId,
         platinumSandboxId: externalId,
@@ -823,6 +1059,13 @@ export class PlatinumProvider implements SandboxProvider {
         // we asked for — so an operator reading the session row sees the truth.
         ...(sandbox.region ? { platinumRegion: sandbox.region } : {}),
         ...(sandbox.api_url ? { platinumApiUrl: sandbox.api_url } : {}),
+        // Always written, so a rebuilt box never keeps its predecessor's value
+        // (the row's metadata is merged).
+        residentialProxy: Boolean(opts.residentialProxy),
+        // Optional folders Platinum holds (pending or failed) instead of
+        // refusing the create: the session records them like the folders a
+        // refused create dropped, and the drive worker attaches them.
+        ...(held.length ? { droppedVolumes: held } : {}),
         // Persisted into session_sandboxes.metadata by the caller
         // (buildSandboxInitSuccessMetadata spreads this in verbatim) so a
         // LATER top-level provisioning call's restorePlatinumCreateAttempt
@@ -856,18 +1099,21 @@ export class PlatinumProvider implements SandboxProvider {
     const restoreDeadline = Date.now() + START_RESTORE_BUDGET_MS;
     let firstConflict: unknown = null;
     // Renews the caller's lease while this call waits on Platinum. The first
-    // report is immediate, then one per START_PROGRESS_INTERVAL_MS.
+    // report of each kind is immediate, then one per START_PROGRESS_INTERVAL_MS.
     let reportedAt = Number.NEGATIVE_INFINITY;
-    const progress = async () => {
-      if (!opts.onProgress || Date.now() - reportedAt < START_PROGRESS_INTERVAL_MS) return;
+    let reported: 'archive' | 'wait' | null = null;
+    const progress = async (kind: 'archive' | 'wait') => {
+      if (!opts.onProgress) return;
+      if (kind === reported && Date.now() - reportedAt < START_PROGRESS_INTERVAL_MS) return;
       reportedAt = Date.now();
-      await opts.onProgress().catch(() => undefined);
+      reported = kind;
+      await opts.onProgress(kind).catch(() => undefined);
     };
     // true = the box is back on disk and gets a fresh /start. That /start
     // gets a fresh stop grace too: another waiter may win the race to it, and
     // this one must then see the box through `starting`, not fail at once.
     const restored = async () => {
-      if (!(await this.waitForRestore(externalId, restoreDeadline, opts.onProgress))) return false;
+      if (!(await this.waitForRestore(externalId, restoreDeadline, progress))) return false;
       deadline = Date.now() + START_CONFLICT_GRACE_MS;
       return true;
     };
@@ -899,6 +1145,8 @@ export class PlatinumProvider implements SandboxProvider {
           );
         } else {
           if (started.status !== 202 && !state.includes('archiv')) return;
+          // Platinum spent its inline wait restoring this box, however soon it lands.
+          if (state.includes('archiv')) await progress('archive');
           if (await restored()) continue;
           return;
         }
@@ -915,7 +1163,7 @@ export class PlatinumProvider implements SandboxProvider {
           START_RETRY_CODES.has(String(http.code)) &&
           Date.now() + START_RETRY_BACKOFF_MS < restoreDeadline
         ) {
-          await progress();
+          await progress('wait');
           await Bun.sleep(START_RETRY_BACKOFF_MS);
           continue;
         }
@@ -937,12 +1185,13 @@ export class PlatinumProvider implements SandboxProvider {
         // still being written. Either outlasts the stop grace, and re-posting
         // /start meanwhile only collects 409s: wait on the box instead.
         if (state.includes('archiv')) {
+          await progress('archive');
           if (await restored()) continue attempt;
           return;
         }
         if (START_IN_FLIGHT_STATES.has(state)) {
           if (Date.now() >= restoreDeadline) throw firstConflict;
-          await progress();
+          await progress('wait');
         } else if (state !== 'stopping' || Date.now() >= deadline) {
           throw firstConflict;
         }
@@ -961,15 +1210,13 @@ export class PlatinumProvider implements SandboxProvider {
    * `archived`) and needs its /start now; false = it moved on without one
    * (someone else started it, or it failed) and status polling takes over.
    * Throws when `until` passes first: the box is not coming up on this call.
-   * `onProgress` fires on the first in-progress read, then every
-   * START_PROGRESS_INTERVAL_MS while it lasts.
+   * Every in-progress read reports `archive` (start() throttles it).
    */
   private async waitForRestore(
     externalId: string,
     until: number,
-    onProgress?: () => Promise<void>,
+    progress: (kind: 'archive') => Promise<void>,
   ): Promise<boolean> {
-    let reportedAt = Number.NEGATIVE_INFINITY;
     while (Date.now() < until) {
       await Bun.sleep(START_RESTORE_POLL_MS);
       const sandbox = await platinumJson<PlatinumSandbox>(`/v1/sandboxes/${externalId}`).catch(
@@ -978,10 +1225,7 @@ export class PlatinumProvider implements SandboxProvider {
       const state = String(sandbox?.state ?? '').toLowerCase();
       if (state === 'stopped' || state === 'archived') return true;
       if (state && !state.includes('archiv')) return false;
-      if (state && onProgress && Date.now() - reportedAt >= START_PROGRESS_INTERVAL_MS) {
-        reportedAt = Date.now();
-        await onProgress().catch(() => undefined);
-      }
+      if (state) await progress('archive');
     }
     throw new Error(
       `platinum sandbox ${externalId} still restoring from archive after ${START_RESTORE_BUDGET_MS / 1000}s`,
@@ -1007,6 +1251,109 @@ export class PlatinumProvider implements SandboxProvider {
       stdout: result.stdout ?? '',
       stderr: result.stderr ?? result.error ?? '',
     };
+  }
+
+  /**
+   * `GET /v1/sandboxes/:id/files` through the in-VM agent: no shell needed in
+   * the image. A tail read stats the file first, then reads its last bytes
+   * (`offset`/`limit`). A `/proc` file reports size 0, so it is read whole.
+   */
+  async readGuestFile(externalId: string, path: string, opts: { tailBytes?: number } = {}): Promise<string | null> {
+    const query = new URLSearchParams({ path });
+    if (opts.tailBytes && opts.tailBytes > 0) {
+      const stat = await platinumFetch(`/v1/sandboxes/${externalId}/files/stat?${new URLSearchParams({ path })}`, {
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (stat.status === 404) return null;
+      if (!stat.ok) throw new Error(`Platinum stat ${path} returned ${stat.status}: ${(await stat.text()).slice(0, 200)}`);
+      const size = Number(((await stat.json()) as { size?: number }).size ?? 0);
+      if (size > opts.tailBytes) {
+        query.set('offset', String(size - opts.tailBytes));
+        query.set('limit', String(opts.tailBytes));
+      }
+    }
+    const response = await platinumFetch(`/v1/sandboxes/${externalId}/files?${query}`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`Platinum read ${path} returned ${response.status}: ${(await response.text()).slice(0, 200)}`);
+    return response.text();
+  }
+
+  /**
+   * `POST /v1/sandboxes/:id/network` replaces the whole policy. A running box
+   * applies it on the host in under a second; a stopped box stores it for its
+   * next start (`202`/`pending`). A Platinum that predates stopped-box policies
+   * answers `409 sandbox_not_running`, reported as `not-running`.
+   */
+  async updateNetwork(externalId: string, policy: SandboxNetworkPolicy): Promise<'applied' | 'stored' | 'not-running'> {
+    try {
+      const { status, body } = await platinumJsonResponse<{ pending?: boolean; applied_at?: string | null }>(`/v1/sandboxes/${externalId}/network`, {
+        method: 'POST',
+        body: JSON.stringify(platinumNetworkBody(policy)),
+      });
+      return status === 202 || body.pending === true ? 'stored' : 'applied';
+    } catch (err) {
+      // `PlatinumSandboxNotRunningError` (409 `sandbox_not_running`), matched by name: this module
+      // takes only the request helpers from shared/platinum.
+      if ((err as Error | undefined)?.name === 'PlatinumSandboxNotRunningError') return 'not-running';
+      throw err;
+    }
+  }
+
+  /**
+   * `POST /v1/sandboxes/:id/resize` with `cpu`, `ram_mb` and `disk_gb`, only
+   * the fields given. On a stopped box Platinum discards the stop's memory
+   * image and cold-boots the box at once at the new size (`starting`). A
+   * running template box takes only a bigger disk: Kortix stops it first.
+   * `400 no_change` (the box has that size) is a success. Every other refusal
+   * throws `PlatinumHttpError` with its `status` and `code`:
+   * `below_template_minimum`, `spec_over_tier_cap`, `disk_shrink_unsupported`,
+   * `insufficient_credits`, `operation_in_progress`, `sandbox_not_resizable`,
+   * `capacity`.
+   */
+  async resize(externalId: string, size: { cpuCores?: number; memoryGb?: number; diskGb?: number }): Promise<void> {
+    const body: Record<string, number> = {};
+    if (size.cpuCores !== undefined) body.cpu = size.cpuCores;
+    if (size.memoryGb !== undefined) body.ram_mb = Math.round(size.memoryGb * 1024);
+    if (size.diskGb !== undefined) body.disk_gb = size.diskGb;
+    try {
+      await platinumJson(`/v1/sandboxes/${externalId}/resize`, { method: 'POST', body: JSON.stringify(body) });
+    } catch (err) {
+      const http = platinumHttp(err);
+      if (http.status === 400 && http.code === 'no_change') return;
+      throw err;
+    }
+  }
+
+  /**
+   * `GET /v1/sandboxes/:id/network/blocked` (Platinum #3878): the host's log of
+   * refused destinations, newest kept, never a path, header or body. Null on a
+   * Platinum that predates it (404) or a host that does not record it.
+   */
+  async getBlockedConnections(externalId: string): Promise<BlockedConnection[] | null> {
+    try {
+      const body = await platinumJson<{ reason?: string; entries?: Array<Record<string, unknown>> }>(`/v1/sandboxes/${externalId}/network/blocked`);
+      if (body.reason === 'host_unsupported') return null;
+      return (body.entries ?? [])
+        .map((entry) => {
+          const destination = typeof entry.destination === 'string' ? entry.destination : '';
+          const isAddress = isIP(destination) !== 0;
+          return {
+            host: destination && !isAddress ? destination : null,
+            address: isAddress ? destination : null,
+            port: typeof entry.port === 'number' ? entry.port : null,
+            protocol: typeof entry.protocol === 'string' ? entry.protocol : typeof entry.via === 'string' ? entry.via : 'tcp',
+            count: typeof entry.count === 'number' ? entry.count : 1,
+            firstSeen: String(entry.first_seen ?? ''),
+            lastSeen: String(entry.last_seen ?? ''),
+          };
+        })
+        .sort((a, b) => (a.lastSeen < b.lastSeen ? 1 : a.lastSeen > b.lastSeen ? -1 : 0));
+    } catch (err) {
+      if ((err as PlatinumHttpError | undefined)?.status === 404) return null;
+      throw err;
+    }
   }
 
   async renewLifecycle(externalId: string): Promise<void> {
@@ -1047,14 +1394,19 @@ export class PlatinumProvider implements SandboxProvider {
    * NEXT pass retries the same box — never a false "stopped" for a VM that is
    * still on.
    */
-  async stop(externalId: string): Promise<void> {
+  async stop(externalId: string, opts: SandboxStopOptions = {}): Promise<void> {
     // Auto-resume off BEFORE the stop: Platinum resumed a box on a stray request
     // 1.3 s after `stop.done`, with its row already stopped and its token dead.
     await disableAutoResume(
       externalId,
       await platinumJson<PlatinumSandbox>(`/v1/sandboxes/${externalId}`).catch(() => null),
     );
-    await platinumJson(`/v1/sandboxes/${externalId}/stop`, { method: 'POST' });
+    await platinumJson(
+      `/v1/sandboxes/${externalId}/stop`,
+      opts.discardMemory
+        ? { method: 'POST', body: JSON.stringify({ memory: 'discard' }) }
+        : { method: 'POST' },
+    );
     const deadlineMs = stopConfirmDeadlineMs();
     const pollMs = stopConfirmPollMs();
     const deadline = Date.now() + deadlineMs;
@@ -1096,26 +1448,27 @@ export class PlatinumProvider implements SandboxProvider {
   > {
     const owner = await sandboxOwnershipMarker();
     const out: Array<{ externalId: string; createdAt: Date | null }> = [];
-    const limit = 200; // Platinum's maximum page size.
-    // `state=running` keeps the scan to the running set (tens of rows). An
-    // unfiltered list holds every archived box too (10k+ in the shared org),
-    // sorts newest first, and hid any running box past the page cap.
-    // `regions=all` merges every region; a merged scan above row 10000 is
-    // refused (`pagination_limit`), which the running set never reaches.
-    // Bounded page count as well as page size: a paginator that never reports
-    // `has_more: false` must not spin this sweep forever.
-    for (let offset = 0, page = 0; page < 50; offset += limit, page++) {
-      const body = await platinumJson<PlatinumSandboxPage>(
-        `/v1/sandboxes?paginated=true&limit=${limit}&offset=${offset}&state=running&regions=all`,
-      );
-      const unavailable = body.regions?.unavailable ?? [];
-      if (unavailable.length) {
-        logger.warn(
-          `[platinum] running-box scan missed regions: ${unavailable.map((r) => r.region).join(',')}`,
-        );
-      }
-      const rows = body.rows ?? [];
-      for (const sandbox of rows) {
+    // `state=running` keeps the scan to the running set (a handful of boxes; the
+    // org's stopped and archived boxes are thousands). Each region is listed on
+    // its own control plane (`regions=local`) with no total: a merged list made
+    // the home control plane re-read every earlier page from each peer, and
+    // `paginated=true` counted the whole org for every page
+    // (shared/platinum-list.ts). Bounded page count as well as page size.
+    const listings = await Promise.allSettled(
+      platinumListOrigins().map(async (region) => ({
+        region: region.name,
+        rows: await listPlatinumSandboxesInState<PlatinumSandbox>({ state: 'running', origin: region.origin, maxPages: 50 }),
+      })),
+    );
+    const failed = listings.filter((listing): listing is PromiseRejectedResult => listing.status === 'rejected');
+    // Every region failing is the provider failing (the reaper escalates it); one is a missed region.
+    if (failed.length === listings.length) throw failed[0]!.reason;
+    if (failed.length) {
+      logger.warn(`[platinum] running-box scan missed ${failed.length} region(s): ${failed.map((f) => String(f.reason)).join('; ').slice(0, 300)}`);
+    }
+    for (const listing of listings) {
+      if (listing.status !== 'fulfilled') continue;
+      for (const sandbox of listing.value.rows) {
         if (!sandbox.id) continue;
         const metadata = sandbox.metadata ?? {};
         if (metadata['kortix.managed'] !== owner) continue;
@@ -1132,7 +1485,6 @@ export class PlatinumProvider implements SandboxProvider {
           createdAt: createdAt && !Number.isNaN(createdAt.getTime()) ? createdAt : null,
         });
       }
-      if (!body.has_more || rows.length === 0) break;
     }
     return out;
   }
@@ -1154,13 +1506,25 @@ export class PlatinumProvider implements SandboxProvider {
       // until the provider confirms a terminal state.
       if (state === 'stopped' || state.includes('archiv')) return 'stopped';
       if (state === 'deleted' || state === 'failed-start' || state === 'lost') return 'removed';
-      // Terminal, not transitional. Same audit as Daytona's `error`: a dead box
+      // Terminal, not transitional. A dead box
       // reported as `unknown` is a box `decideReconcile` never acts on, and
       // compute billing then accrues wall-clock against it indefinitely.
       if (state === 'error' || state === 'failed') return 'terminal';
       return 'unknown'; // provisioning / starting / resuming / migrating — transitional
     } catch (err) {
       if (isProviderNotFound(err)) return 'removed';
+      // The control plane's own not-running verdict (a GET answered 409
+      // sandbox_not_running — the same verdict its expose/exec give a box
+      // they refuse to serve) IS the stopped state, not a transitional one:
+      // a box this verdict describes never reaches `running` without a
+      // /start. Reading it as `unknown` made every wake a silent no-op while
+      // open session views polled the dead box through the preview proxy
+      // (502 bursts for as long as the view stayed open). A box that is
+      // STARTING answers 200 with a state body instead, so this branch
+      // cannot misread a boot. Matched by the pinned class NAME, not an
+      // instanceof: the expose-not-running tests establish the name as the
+      // contract, and a name survives every test's module mock.
+      if (isPlatinumNotRunningVerdict(err)) return 'stopped';
       return 'unknown';
     }
   }
@@ -1308,27 +1672,26 @@ export class PlatinumProvider implements SandboxProvider {
 
   routeIngress(request: SandboxIngressRequest) {
     const ptyWebsocket =
-      request.transport === 'websocket' && classifyPtyWebSocketPath(request.path) !== null;
+      request.transport === 'websocket' && isPtyWebSocketPath(request.path);
     return {
       // Either half of the opencode pair rewrites to the agent bridge —
       // Platinum cannot expose opencode's port directly. After a verified
       // reload the live half may be the standby, and matching only 4096 would
       // send it upstream unrewritten (see shared/opencode-ports).
       effectivePort: isOpencodePort(request.port) || ptyWebsocket ? AGENT_PORT : request.port,
-      websocket: ptyWebsocket
-        ? {
-            userContextQueryParam: '__kortix_user_context',
-            queryDefaults: { cursor: '0' },
-          }
-        : undefined,
+      // Every daemon socket (PTY, the Kortix in Chrome bridge, the computer
+      // link) carries the signed user context in its header: Platinum's edge
+      // forwards client headers on a WebSocket upgrade (platinum #3509). It is
+      // never a query parameter (CASA ADA 2.1.1).
+      ...(ptyWebsocket ? { websocket: { queryDefaults: { cursor: '0' } } } : {}),
     };
   }
 
   async resolveEndpoint(externalId: string): Promise<ResolvedEndpoint> {
     // Expose the agent port through Platinum's edge, privately: the preview
     // token travels in the header resolveIngress returns, and the daemon also
-    // checks the KORTIX serviceKey bearer below (the same two layers as
-    // Daytona's preview token + serviceKey).
+    // checks the KORTIX serviceKey bearer below (two layers: preview token +
+    // serviceKey).
     // POST /:id/expose takes a SINGLE {port,public} and returns a single
     // {url,port,...} — the array {expose:[...]} shape is only valid on the
     // create route's inline expose. Sending the array here 400s.
@@ -1347,7 +1710,17 @@ export class PlatinumProvider implements SandboxProvider {
     return { url: ingress.url, headers };
   }
 
-  async ensureRunning(externalId: string): Promise<void> {
+  async ensureRunning(externalId: string, wakeReason?: unknown): Promise<void> {
+    // The freshest verdict wins: the caller may have just watched the control
+    // plane refuse an expose/exec with sandbox_not_running AFTER this box's
+    // GET last answered `running` — the control plane can contradict itself,
+    // and the verdict is the authoritative half. Start without re-trusting
+    // the GET.
+    if (isPlatinumNotRunningVerdict(wakeReason)) {
+      logger.warn(`[PLATINUM] Sandbox ${externalId} is stopped (control-plane verdict), waking up...`);
+      await this.start(externalId);
+      return;
+    }
     const status = await this.getStatus(externalId);
     if (status === 'running') return;
     // Only a stopped sandbox can be started; poking a transitional one would

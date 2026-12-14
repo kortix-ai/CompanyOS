@@ -87,7 +87,7 @@ describe('ApprovalDecisionView', () => {
 
   test('pending: the page frames the panel in one bordered card', () => {
     const html = render({});
-    expect(html).toContain('rounded-xl border');
+    expect(html).toContain('rounded-2xl border');
     expect(html).toContain('An agent wants to merge PR #482');
     expect(html).toContain('Approve and merge');
   });
@@ -524,11 +524,11 @@ describe('ApprovalDecisionPanel decisions', () => {
     expect(html).not.toContain('Approve and merge');
     expect(html).not.toContain('Add a note');
     expect(html).toContain(
-      'Waiting for the person who started this session or anyone who manages this project to approve or deny it.',
+      'Waiting for the person who started this session or anyone who manages this workspace to approve or deny it.',
     );
     expect(panel({ onDecision: undefined, outcome: 'approve' })).not.toContain('Waiting for');
     expect(panel({ onDecision: undefined, resolvers: 'managers' })).toContain(
-      'Waiting for anyone who manages this project to approve or deny it.',
+      'Waiting for anyone who manages this workspace to approve or deny it.',
     );
   });
 

@@ -8,8 +8,14 @@ import {
   takeFlagBool,
   takeFlagValue,
 } from '../command-helpers.ts';
-import { sandboxEnvValue } from '../api/sandbox-env.ts';
+import { envWorkspaceId } from '../project-link.ts';
+import { ApiError, type ApiClient } from '../api/client.ts';
+import type { ChangeRequest, ChangeRequestDiffResponse } from '../api/types.ts';
+import { confirm } from '../prompts.ts';
 import { C, help, pad, status } from '../style.ts';
+import { terminalName, terminalText } from '../terminal-text.ts';
+import { resolveCr } from './cr-diff.ts';
+import { refuseMergeWithoutRevision, suggestionRevision, surfaceSuggestionRefusal } from './cr-suggestions.ts';
 
 // `kortix review` — the CLI face of the Review Center, the per-project
 // human-in-the-loop inbox (apps/web/src/features/review-center).
@@ -60,17 +66,18 @@ interface ReviewItem {
 
 const HELP = help`Usage: kortix review <subcommand> [options]
 
-The project's review inbox — everything waiting on a human decision: change
+The workspace's review inbox — everything waiting on a human decision: change
 requests, connector tool calls a policy gated for approval, and the outputs,
 decisions and batches agents submit for sign-off. Mirrors the dashboard's
-Review Center. On for every project.
+Review Center. On for every workspace.
 
 Subcommands:
   ls [--segment <s>] [--kind <k>]   List inbox items. Default: every segment.
      [--json]
   show <item-id> [--json]           Show one item in full.
   act <item-id> <verdict>           Decide one item. --message carries the note.
-      [--message <text>]
+      [--message <text>]            --revision accepts a suggestion at the
+      [--revision <r>]              revision you reviewed (cr:<id> approve).
   bulk <verdict> <id> [<id> …]      Decide several NATIVE items in one call.
   submit --kind <k> --title <t>     Submit an output, decision, or batch for
          [options]                  review. Needs project.review.submit.
@@ -81,6 +88,11 @@ Segments: ${SEGMENTS.join(', ')}.   Kinds: ${KINDS.join(', ')}.
 Where a verdict lands, by item id:
   cr:<id>     approve = merge the change, reject = close it, changes = send the
               note back to the agent that opened it (--message required).
+              A suggestion (a held config change) in a workspace with path
+              access is accepted at a revision you saw: --revision <r> (kortix
+              cr diff prints it), or at a terminal the revision this command
+              shows with the title and files, once you confirm. Without a
+              terminal and without --revision it merges nothing and exits 2.
   call:<id>   approve = let the tool call run, reject = deny it. A connector
               approval takes no other verdict — read its arguments first with
               \`kortix review show\`. --message reaches the agent with the
@@ -96,14 +108,18 @@ Submit options:
   --title <text>     One-line title (required).
   --summary <text>   The body a reviewer reads.
   --risk <r>         ${RISKS.join(' | ')} (default: none).
-  --detail <json>    Structured payload, a JSON object.
+  --detail <json>    Structured payload, a JSON object. An output names
+                     its files: {"files":[{"path":"/drives/me/cut.mp4",
+                     "note":"Final cut"}],"preview":"<text>"}. The inbox
+                     plays the first image, video or audio file under
+                     /drives and lists the rest.
   --agent <name>     Which agent produced it.
   --session <id>     Originating session; it must be one of this
-                     project's sessions. Inside a session it defaults to
-                     $KORTIX_SESSION_ID when that session is in this project.
+                     workspace's sessions. Inside a session it defaults to
+                     $KORTIX_SESSION_ID when that session is in this workspace.
 
 Global options:
-  --project <id>     Operate on this project id (default: linked).
+  --workspace <id>   Operate on this workspace id (default: linked).
   --host <name>      Operate against a non-default Kortix host.
   --json             Machine-readable output.
   -h, --help         Show this help.
@@ -129,7 +145,7 @@ export async function runReview(argv: string[]): Promise<number> {
   let json = false;
   try {
     json = takeFlagBool(rest, ['--json']);
-    f.project = takeFlagValue(rest, ['--project']);
+    f.project = takeFlagValue(rest, ['--project', '--workspace']);
     f.host = takeFlagValue(rest, ['--host']);
     f.segment = takeFlagValue(rest, ['--segment']);
     f.kind = takeFlagValue(rest, ['--kind']);
@@ -140,6 +156,7 @@ export async function runReview(argv: string[]): Promise<number> {
     f.detail = takeFlagValue(rest, ['--detail']);
     f.agent = takeFlagValue(rest, ['--agent']);
     f.session = takeFlagValue(rest, ['--session']);
+    f.revision = takeFlagValue(rest, ['--revision']);
   } catch (err) {
     return fail((err as Error).message);
   }
@@ -195,7 +212,7 @@ async function reviewLs(f: Record<string, string | undefined>, json: boolean): P
       }
       const qs = query.toString();
       const page = await ctx.client.get<{ review_items: ReviewItem[]; next_cursor?: string | null }>(
-        `/projects/${ctx.projectId}/review/items${qs ? `?${qs}` : ''}`,
+        `/workspaces/${ctx.projectId}/review/items${qs ? `?${qs}` : ''}`,
       );
       for (const item of page.review_items) {
         byId.delete(item.review_item_id);
@@ -250,7 +267,7 @@ async function reviewShow(
     // The per-item GET reads `cr:` and `call:` rows too (KRTX-2316), so an
     // item is found off every page of the inbox.
     const resp = await ctx.client.get<{ review_item: ReviewItem }>(
-      `/projects/${ctx.projectId}/review/items/${encodeURIComponent(id)}`,
+      `/workspaces/${ctx.projectId}/review/items/${encodeURIComponent(id)}`,
     );
     item = resp.review_item;
   } catch (err) {
@@ -259,7 +276,7 @@ async function reviewShow(
     // adapters fold the others in, and it returned the whole inbox.
     try {
       const { review_items } = await ctx.client.get<{ review_items: ReviewItem[] }>(
-        `/projects/${ctx.projectId}/review/items`,
+        `/workspaces/${ctx.projectId}/review/items`,
       );
       item = review_items.find((row) => row.review_item_id === id) ?? null;
     } catch (listErr) {
@@ -288,6 +305,9 @@ async function reviewShow(
   if (item.acted_at)
     rows.push(['acted', `${item.acted_at}${item.acted_by ? ` by ${item.acted_by}` : ''}`]);
   if (item.feedback) rows.push(['feedback', item.feedback]);
+  // A decided connector call says what the agent does next: read the run
+  // outcome, or repeat the call when the gate held no input.
+  if (typeof item.detail?.next_step === 'string') rows.push(['next', item.detail.next_step]);
   const labelW = Math.max(...rows.map(([label]) => label.length)) + 1;
 
   process.stdout.write(`\n  ${C.bold}${item.title}${C.reset}\n`);
@@ -323,9 +343,12 @@ async function reviewAct(
   if (!(VERDICTS as readonly string[]).includes(verdict)) {
     return fail(`verdict must be one of ${VERDICTS.join(', ')}`);
   }
+  if (f.revision !== undefined && !(strip(id, CR_PREFIX) && verdict === 'approve')) {
+    return fail('--revision accepts a suggestion: use it with cr:<id> approve.');
+  }
   const ctx = await resolveProjectContext({ projectArg: f.project, hostArg: f.host });
   if (!ctx) return 1;
-  const base = `/projects/${ctx.projectId}`;
+  const base = `/workspaces/${ctx.projectId}`;
 
   try {
     // ── A connector approval: one live question to the agent. Approve lets the
@@ -362,19 +385,7 @@ async function reviewAct(
     //    native act endpoint 409s on a `cr:` id by design.
     const crId = strip(id, CR_PREFIX);
     if (crId) {
-      if (verdict === 'approve') {
-        const resp = await ctx.client.post<{
-          merge: { merge_commit_sha: string; fast_forward: boolean };
-        }>(`${base}/change-requests/${encodeURIComponent(crId)}/merge`, {});
-        if (json) {
-          emitJson(resp);
-          return 0;
-        }
-        process.stdout.write(
-          `${status.ok(`Shipped ${C.bold}${id}${C.reset} ${C.dim}(${resp.merge.fast_forward ? 'fast-forward' : '3-way merge'})${C.reset}  ${C.faded}${resp.merge.merge_commit_sha.slice(0, 7)}${C.reset}`)}\n`,
-        );
-        return 0;
-      }
+      if (verdict === 'approve') return await approveChangeRequest(ctx, id, crId, f.revision, json);
       if (verdict === 'reject') {
         const resp = await ctx.client.post<Record<string, unknown>>(
           `${base}/change-requests/${encodeURIComponent(crId)}/close`,
@@ -401,7 +412,7 @@ async function reviewAct(
         process.stdout.write(
           resp.delivering
             ? `${status.ok(`Sent to the agent — it will revise ${C.bold}${id}${C.reset}`)}\n`
-            : `${status.ok(`Saved on ${C.bold}${id}${C.reset}`)} ${C.dim}(no originating session to deliver to)${C.reset}\n`,
+            : `${status.ok(`Saved on ${C.bold}${id}${C.reset}`)} ${C.dim}(not sent: no originating session you may prompt)${C.reset}\n`,
         );
         return 0;
       }
@@ -426,6 +437,112 @@ async function reviewAct(
   }
 }
 
+/** What the merge route answers. */
+interface MergeResponse {
+  merge: { merge_commit_sha: string; fast_forward: boolean };
+}
+
+/**
+ * `approve` of a change request: merge it (Drive-style Access Plan A6.10).
+ * A suggestion, a held config change with a revision, is accepted at a
+ * revision the person saw (A6.9): `--revision`, the one `kortix cr diff`
+ * printed, or at a terminal the revision {@link acceptShownRevision} shows
+ * with the title and files, once the person confirms. A merge without a
+ * revision is sent first, as before: only a workspace with path access
+ * answers it with 400 `expected_revision_required`.
+ */
+async function approveChangeRequest(
+  ctx: { client: ApiClient; projectId: string },
+  id: string,
+  crId: string,
+  revisionFlag: string | undefined,
+  json: boolean,
+): Promise<number> {
+  const path = `/workspaces/${ctx.projectId}/change-requests/${encodeURIComponent(crId)}/merge`;
+  if (revisionFlag !== undefined) {
+    if (!/^[1-9][0-9]{0,8}$/.test(revisionFlag)) return fail('--revision takes the revision number kortix cr diff prints.');
+    const cr = await resolveCr(ctx, crId);
+    if (!cr) return 1;
+    if (suggestionRevision(cr) === undefined) return fail(`#${cr.number} has no revision: approve it without --revision.`);
+    return mergeAt(ctx, id, cr, Number(revisionFlag), json);
+  }
+  let resp: MergeResponse;
+  try {
+    resp = await ctx.client.post<MergeResponse>(path, {});
+  } catch (err) {
+    if (revisionRequired(err)) return acceptShownRevision(ctx, id, crId, json);
+    return surfaceApiError(err);
+  }
+  return shipped(id, resp, json);
+}
+
+/** The merge route's 400 `expected_revision_required`: a suggestion in a workspace with path access, nothing merged. */
+function revisionRequired(err: unknown): boolean {
+  if (!(err instanceof ApiError) || err.status !== 400) return false;
+  const body = err.body && typeof err.body === 'object' ? (err.body as { code?: unknown }) : {};
+  return body.code === 'expected_revision_required';
+}
+
+/**
+ * A suggestion the merge refused for naming no revision. At a terminal (no
+ * `--json`): its title, the revision read before the files, and the files;
+ * the person confirms, and the merge names that revision. A write its author
+ * adds after the read is a new revision, so the merge is refused
+ * (`suggestion_changed`) and nothing unseen is accepted. Elsewhere: one
+ * sentence, exit 2.
+ */
+async function acceptShownRevision(ctx: { client: ApiClient; projectId: string }, id: string, crId: string, json: boolean): Promise<number> {
+  const cr = await resolveCr(ctx, crId);
+  if (!cr) return 1;
+  const revision = suggestionRevision(cr);
+  if (revision === undefined || json || process.stdin.isTTY !== true || process.stdout.isTTY !== true) {
+    return refuseMergeWithoutRevision(cr.number);
+  }
+  let diff: ChangeRequestDiffResponse;
+  try {
+    diff = await ctx.client.get<ChangeRequestDiffResponse>(`/workspaces/${ctx.projectId}/change-requests/${cr.cr_id}/diff`);
+  } catch (err) {
+    return surfaceApiError(err);
+  }
+  process.stdout.write(`\n  ${C.bold}#${cr.number}${C.reset}  ${terminalText(cr.title)}\n`);
+  process.stdout.write(`  ${C.dim}A suggestion at revision ${C.reset}${revision}\n\n`);
+  for (const file of diff.files) {
+    const tag = file.status === 'added' ? `${C.green}+${C.reset}` : file.status === 'deleted' ? `${C.red}-${C.reset}` : `${C.cyan}~${C.reset}`;
+    process.stdout.write(`  ${tag}  ${pad(terminalName(file.path), 50)}  ${C.green}+${file.additions}${C.reset} ${C.red}-${file.deletions}${C.reset}\n`);
+  }
+  process.stdout.write(
+    `\n  ${C.dim}${diff.files_changed} file${diff.files_changed === 1 ? '' : 's'}. The whole change: kortix cr diff ${cr.number}${C.reset}\n\n`,
+  );
+  const ok = await confirm(`  Accept revision ${revision} of #${cr.number}?`, false, { onEndOfInput: false });
+  if (!ok) {
+    process.stdout.write(`${C.dim}Cancelled. #${cr.number} stays open.${C.reset}\n`);
+    return 0;
+  }
+  return mergeAt(ctx, id, cr, revision, json);
+}
+
+/** Merge `cr` at `revision`; a refused accept prints one sentence (`surfaceSuggestionRefusal`). */
+async function mergeAt(ctx: { client: ApiClient; projectId: string }, id: string, cr: ChangeRequest, revision: number, json: boolean): Promise<number> {
+  let resp: MergeResponse;
+  try {
+    resp = await ctx.client.post<MergeResponse>(`/workspaces/${ctx.projectId}/change-requests/${cr.cr_id}/merge`, { expected_revision: revision });
+  } catch (err) {
+    return surfaceSuggestionRefusal(err, cr) ?? surfaceApiError(err);
+  }
+  return shipped(id, resp, json);
+}
+
+function shipped(id: string, resp: MergeResponse, json: boolean): number {
+  if (json) {
+    emitJson(resp);
+    return 0;
+  }
+  process.stdout.write(
+    `${status.ok(`Shipped ${C.bold}${id}${C.reset} ${C.dim}(${resp.merge.fast_forward ? 'fast-forward' : '3-way merge'})${C.reset}  ${C.faded}${resp.merge.merge_commit_sha.slice(0, 7)}${C.reset}`)}\n`,
+  );
+  return 0;
+}
+
 async function reviewBulk(
   verdictArg: string | undefined,
   ids: string[],
@@ -448,7 +565,7 @@ async function reviewBulk(
   if (plan.native.length > 0) {
     try {
       const resp = await ctx.client.post<{ updated: number; review_items: ReviewItem[] }>(
-        `/projects/${ctx.projectId}/review/bulk`,
+        `/workspaces/${ctx.projectId}/review/bulk`,
         { ids: plan.native, verdict },
       );
       updated = resp.updated;
@@ -520,17 +637,17 @@ async function reviewSubmit(f: Record<string, string | undefined>, json: boolean
   let sessionId = f.session;
   const ambientSession = process.env.KORTIX_SESSION_ID;
   if (!sessionId && ambientSession) {
-    const ambientProject = sandboxEnvValue('KORTIX_PROJECT_ID');
+    const ambientProject = envWorkspaceId();
     if (!ambientProject || ambientProject === ctx.projectId) sessionId = ambientSession;
     else
       process.stderr.write(
-        `  ${C.dim}$KORTIX_SESSION_ID is a session of another project; submitting without an origin session. Pass --session <id> to link one.${C.reset}\n`,
+        `  ${C.dim}$KORTIX_SESSION_ID is a session of another workspace; submitting without an origin session. Pass --session <id> to link one.${C.reset}\n`,
       );
   }
 
   let item: ReviewItem;
   try {
-    item = await ctx.client.post<ReviewItem>(`/projects/${ctx.projectId}/review/items`, {
+    item = await ctx.client.post<ReviewItem>(`/workspaces/${ctx.projectId}/review/items`, {
       kind: f.kind,
       title: f.title,
       ...(f.summary ? { summary: f.summary } : {}),

@@ -1,6 +1,5 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { PROJECT_ACTIONS } from '../../iam';
-import { assertAgentScope } from '../../iam/agent-scope';
 import { isSessionSandboxCredential } from '../../middleware/session-sandbox-credential';
 import { auth, errors, json } from '../../openapi';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
@@ -14,6 +13,7 @@ import {
   resolveRuntimePromptAttachmentDescriptor,
   uploadPromptAttachmentChunk,
 } from '../prompt-attachments';
+import { workspaceIdParam } from '../../shared/route-params';
 
 const metadata = z.object({
   attachment_id: z.string(),
@@ -32,7 +32,7 @@ const uploadTarget = z.union([
   }),
   z.object({ kind: z.literal('chunked'), chunk_size: z.number().int().positive() }),
 ]);
-const scopeParams = z.object({ projectId: z.string().uuid(), attachmentId: z.string().uuid() });
+const scopeParams = z.object({ workspaceId: z.string().uuid(), attachmentId: z.string().uuid() });
 const descriptor = z.object({
   version: z.literal(1),
   command_id: z.string().uuid(),
@@ -47,10 +47,9 @@ const descriptor = z.object({
   download_expires_at: z.string(),
 });
 async function scope(c: any) {
-  const projectId = c.req.param('projectId');
+  const projectId = workspaceIdParam(c);
   const loaded = await loadProjectForUser(c, projectId, 'session');
   if (!loaded) return null;
-  assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_START);
   await assertProjectCapability(
     c,
     loaded.userId,
@@ -65,7 +64,10 @@ export function registerPromptAttachmentsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/runtime/prompt-attachments/{attachmentId}',
+      path: '/{workspaceId}/runtime/prompt-attachments/{attachmentId}',
+      operationId: 'runtime.prompt_attachments.get',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'internal',
       tags: ['sessions'],
       summary: 'Resolve one running command attachment for its session sandbox',
       ...auth,
@@ -90,7 +92,7 @@ export function registerPromptAttachmentsRoutes(): void {
       if (!accountId || !sandboxId) {
         return c.json({ error: 'runtime attachment descriptor requires a sandbox token' }, 403);
       }
-      const { projectId, attachmentId } = c.req.valid('param');
+      const { workspaceId: projectId, attachmentId } = c.req.valid('param');
       const query = c.req.valid('query');
       const result = await resolveRuntimePromptAttachmentDescriptor({
         accountId,
@@ -108,12 +110,15 @@ export function registerPromptAttachmentsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/attachments',
+      path: '/{workspaceId}/attachments',
+      operationId: 'attachments.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Begin a private prompt attachment upload, or re-sign an unfinished one',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string().uuid() }),
+        params: z.object({ workspaceId: z.string().uuid() }),
         body: {
           content: {
             'application/json': {
@@ -131,7 +136,7 @@ export function registerPromptAttachmentsRoutes(): void {
       responses: {
         201: json(metadata.extend({ upload: uploadTarget }), 'Upload handle'),
         // 402: the prompt path's billing error. 429: attachment_budget_exceeded.
-        ...errors(400, 401, 402, 403, 404, 409, 413, 429, 503),
+        ...errors(400, 401, 402, 403, 404, 409, 413, 415, 429, 503),
       },
     }),
     async (c) => {
@@ -145,7 +150,10 @@ export function registerPromptAttachmentsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'put',
-      path: '/{projectId}/attachments/{attachmentId}/chunks/{index}',
+      path: '/{workspaceId}/attachments/{attachmentId}/chunks/{index}',
+      operationId: 'attachments.chunks.upload',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Upload one ordered attachment chunk (chunked upload mode only)',
       ...auth,
@@ -182,24 +190,41 @@ export function registerPromptAttachmentsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post',
-      path: '/{projectId}/attachments/{attachmentId}/complete',
+      path: '/{workspaceId}/attachments/{attachmentId}/complete',
+      operationId: 'attachments.complete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Finalize and verify a private prompt attachment',
       ...auth,
-      request: { params: scopeParams },
-      responses: { 200: json(metadata, 'Ready attachment'), ...errors(400, 401, 403, 404, 409, 503) },
+      request: {
+        params: scopeParams,
+        body: {
+          required: false,
+          content: {
+            'application/json': {
+              schema: z.object({ expected_sha256: z.string().regex(/^[0-9a-f]{64}$/).optional() }).optional(),
+            },
+          },
+        },
+      },
+      responses: { 200: json(metadata, 'Ready attachment'), ...errors(400, 401, 403, 404, 409, 415, 503) },
     }),
     async (c) => {
       const owner = await scope(c);
       if (!owner) return c.json({ error: 'Not found' }, 404);
-      return c.json(await completePromptAttachment(owner, c.req.valid('param').attachmentId), 200);
+      const expected = c.req.valid('json')?.expected_sha256;
+      return c.json(await completePromptAttachment(owner, c.req.valid('param').attachmentId, expected), 200);
     },
   );
 
   projectsApp.openapi(
     createRoute({
       method: 'delete',
-      path: '/{projectId}/attachments/{attachmentId}',
+      path: '/{workspaceId}/attachments/{attachmentId}',
+      operationId: 'attachments.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Remove an unsubmitted prompt attachment',
       ...auth,

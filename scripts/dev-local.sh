@@ -42,15 +42,16 @@ load_local_env() {
   # endpoint back to localhost and mark the process as local-dev so cloud
   # provision pollers do not sweep shared remote rows.
   # apps/api/.env and apps/web/.env are dotenvx-ENCRYPTED and committed to git.
-  # Decrypt them with the dotenvx private keys — apps/{api,web}/.env.keys locally,
-  # or Dotenv Armor (`dotenvx-armor login`) — and export into the shell so the
-  # API (Bun) and web (Next) children inherit the plaintext values.
+  # Decrypt them with the repo's dotenvx (2.x), which finds the private key in
+  # DOTENV_PRIVATE_KEY, apps/{api,web}/.env.keys, or the Dotenv Armor login
+  # (`dotenvx armor login`, token in the OS keychain), and export into the shell
+  # so the API (Bun) and web (Next) children inherit the plaintext values.
   local DOTENVX="$ROOT_DIR/node_modules/.bin/dotenvx" _f _env
   if [[ -x "$DOTENVX" ]]; then
     for _f in apps/api/.env apps/web/.env; do
       _env="$("$DOTENVX" get --format eval -f "$ROOT_DIR/$_f" 2>/dev/null || true)"
       if [[ -z "$_env" || "$_env" == *'="encrypted:'* ]]; then
-        echo "[dev] ⚠️  could not decrypt $_f — run 'dotenvx-armor login' (or restore its .env.keys)" >&2
+        echo "[dev] ⚠️  could not decrypt $_f — run 'dotenvx armor login' (dotenvx 2.7.1+), or restore its .env.keys" >&2
       else
         set -a; eval "$_env"; set +a
       fi
@@ -62,8 +63,7 @@ load_local_env() {
   export KORTIX_LOCAL_DEV=1
   export ENV_MODE=local
   # Default only — the shared .env (decrypted above) or a personal .env.local
-  # (below) decides the real provider order (e.g. "platinum,daytona").
-  # Platinum is the reference provider; Daytona is a legacy opt-in fallback.
+  # (below) can set it. Platinum is the only provider.
   export ALLOWED_SANDBOX_PROVIDERS="${ALLOWED_SANDBOX_PROVIDERS:-platinum}"
   # KORTIX_URL is resolved by ensure_dev_tunnel() below. Cloud (Platinum)
   # sandboxes call BACK to it (LLM router, web search, RPC) and cannot reach
@@ -110,7 +110,9 @@ load_local_env() {
 ensure_dev_tunnel() {
   local api_port="${PORT:-8008}"
   local api_origin="http://localhost:${api_port}"
-  local default_provider="${ALLOWED_SANDBOX_PROVIDERS%%,*}"
+  # OAuth providers (Google) accept only registered redirect URIs: keep the
+  # sign-in callback on localhost while KORTIX_URL becomes the tunnel.
+  export KORTIX_OAUTH_CALLBACK_ORIGIN="${KORTIX_OAUTH_CALLBACK_ORIGIN:-$api_origin}"
 
   # Callers below (the watchdog and the supervised API loop) read
   # TUNNEL_URL_FILE on every dev run: every exit path leaves the current
@@ -135,17 +137,15 @@ ensure_dev_tunnel() {
     unset KORTIX_URL
   fi
 
-  # Non-cloud providers run on this machine — no public callback needed.
-  # Honor an explicit opt-out too.
-  if [[ "${KORTIX_DEV_TUNNEL:-auto}" == "0" || ( "$default_provider" != "daytona" && "$default_provider" != "platinum" ) ]]; then
+  # Platinum, the only provider, runs sandboxes in the cloud: they need the
+  # public callback. Honor an explicit opt-out.
+  if [[ "${KORTIX_DEV_TUNNEL:-auto}" == "0" ]]; then
     export KORTIX_URL="$api_origin"
     printf '%s' "$api_origin" > "$TUNNEL_URL_FILE"
     echo "[dev] Tunnel skipped — KORTIX_URL=$KORTIX_URL"
-    if [[ "$default_provider" == "platinum" || "$default_provider" == "daytona" ]]; then
-      echo "[dev] ⚠️  Default sandbox provider ($default_provider) is a cloud provider but the tunnel is off —"
-      echo "[dev]     sessions will fail with 'OpenCode runtime is not ready' because the"
-      echo "[dev]     sandbox cannot reach $api_origin. Unset KORTIX_DEV_TUNNEL to enable it."
-    fi
+    echo "[dev] ⚠️  Platinum sandboxes run in the cloud but the tunnel is off —"
+    echo "[dev]     sessions will fail to start ('KORTIX_URL points at a loopback address') because"
+    echo "[dev]     the sandbox cannot reach $api_origin. Unset KORTIX_DEV_TUNNEL to enable it."
     return 0
   fi
 
@@ -187,6 +187,7 @@ ensure_dev_tunnel() {
 
   export KORTIX_URL="$url"
   printf '%s' "$url" > "$TUNNEL_URL_FILE"
+  TUNNEL_MINTED_AT=$SECONDS
   echo "[dev] ✅ Cloud sandbox callback ready: KORTIX_URL=$KORTIX_URL"
 }
 
@@ -197,29 +198,40 @@ ensure_dev_tunnel() {
 # dead: rotate cloudflared, write the fresh URL, and bounce the supervised API
 # (its KORTIX_URL is baked at spawn). Sessions created on the old URL can't be
 # saved (their baked env is gone with it) — but everything new just works.
+# A new quick-tunnel hostname can take ~80 s to resolve on a slow resolver
+# (2026-12-03: 1.1.1.1 ~40 s, router ~61 s, macOS resolver ~81 s). So the
+# watchdog never probes a tunnel younger than TUNNEL_GRACE_S, and a tunnel with
+# a live cloudflared is dead only after two failed probes TUNNEL_FAILURE_GAP_S
+# apart. Same constants as scripts/worktree/lib/services.ts.
+TUNNEL_GRACE_S=150
+TUNNEL_FAILURE_GAP_S=60
 start_tunnel_watchdog() {
   (
+    first_failure_at=""
     while :; do
       sleep 60
       # If the local API is down it's not the tunnel's fault — skip.
       curl -fsS -m 2 "http://localhost:${PORT:-8008}/health" >/dev/null 2>&1 || continue
       url="$(cat "$TUNNEL_URL_FILE" 2>/dev/null || true)"
       cf_alive() { pgrep -f 'cloudflared tunnel --no-autoupdate' >/dev/null 2>&1; }
-      # FAA: healthy = url present AND cloudflared alive AND the url answers.
-      # The old `cat … || continue` skipped a MISSING url-file forever, and it
-      # never checked whether cloudflared itself had died — so a silently-rotted
-      # tunnel left every new session stuck on a dead/empty KORTIX_URL with no
-      # recovery. Now any of {missing url, dead cloudflared, dead url} triggers
-      # a (re)establish, so the stack self-heals within ~1 min instead of needing
-      # a hand restart.
-      if [[ -n "$url" ]] && cf_alive && curl -fsS -m 8 "$url/health" >/dev/null 2>&1; then continue; fi
-      # Confirm (avoid a transient blip) before bouncing the stack.
-      if [[ -n "$url" ]] && cf_alive; then
-        sleep 5; curl -fsS -m 8 "$url/health" >/dev/null 2>&1 && continue
+      # Dead = url missing, or cloudflared gone, or two failed probes
+      # TUNNEL_FAILURE_GAP_S apart on a tunnel older than TUNNEL_GRACE_S.
+      reason=""
+      if [[ -z "$url" ]]; then reason="no url"
+      elif ! cf_alive; then reason="cloudflared exited"
+      elif (( SECONDS - ${TUNNEL_MINTED_AT:-0} < TUNNEL_GRACE_S )); then continue
+      elif curl -fsS -m 8 "$url/health" >/dev/null 2>&1; then first_failure_at=""; continue
+      elif [[ -z "$first_failure_at" ]]; then first_failure_at=$SECONDS; continue
+      elif (( SECONDS - first_failure_at >= TUNNEL_FAILURE_GAP_S )); then reason="no health"
+      else continue
       fi
-      echo "[dev] ⚠️  tunnel ${url:-<none>} DEAD/MISSING (cloudflared $(pgrep -fc 'cloudflared tunnel' 2>/dev/null || echo 0) procs) — (re)establishing + restarting API..."
+      lived=$(( SECONDS - ${TUNNEL_MINTED_AT:-0} ))
+      echo "[dev] ⚠️  tunnel ${url:-<none>} DEAD after ${lived}s ($reason; cloudflared $(pgrep -fc 'cloudflared tunnel' 2>/dev/null || echo 0) procs) — (re)establishing + restarting API..."
+      # Kill ONLY this stack's cloudflared (our own TUNNEL_PID). The old
+      # `pkill -f 'cloudflared tunnel --no-autoupdate'` matched every worktree's
+      # tunnel, so one stack's rotation tore down other sessions' tunnels too
+      # (2026-10-24, same class as the API pkill below).
       [[ -n "${TUNNEL_PID:-}" ]] && kill "$TUNNEL_PID" 2>/dev/null || true
-      pkill -f 'cloudflared tunnel --no-autoupdate' 2>/dev/null || true
       TUNNEL_LOG="$(mktemp -t kortix-tunnel.XXXXXX)"
       cloudflared tunnel --no-autoupdate --url "http://localhost:${PORT:-8008}" >"$TUNNEL_LOG" 2>&1 &
       TUNNEL_PID=$!
@@ -237,16 +249,21 @@ start_tunnel_watchdog() {
         continue
       fi
       printf '%s' "$newurl" > "$TUNNEL_URL_FILE"
+      TUNNEL_MINTED_AT=$SECONDS
+      first_failure_at=""
       touch "$TUNNEL_URL_FILE.rotated"
       echo "[dev] ✅ tunnel rotated: KORTIX_URL=$newurl (API restarting)"
-      # Match on the script path ONLY. `pnpm --filter kortix-api dev` runs
-      # `dotenvx run … -- bun --no-env-file run --hot src/index.ts`, so the
-      # old `bun run --hot …` pattern stopped matching when #6260 inserted
-      # `--no-env-file` (2026-08-10). pkill -f matches a SUBSTRING of the
-      # full command line and exits 1 silently, so rotation printed
-      # "API restarting" while restarting nothing — every sandbox created
-      # after a rotation got a dead KORTIX_URL callback.
-      pkill -f -- '--hot src/index.ts' 2>/dev/null || true
+      # Bounce ONLY this stack's API — the listener on THIS worktree's PORT —
+      # so the supervised loop restarts it with the rotated KORTIX_URL. The old
+      # `pkill -f -- '--hot src/index.ts'` matched the API in EVERY worktree
+      # (they all run `bun --hot src/index.ts`), so one stack's tunnel rotation
+      # SIGTERM'd every other session's API ~every minute, breaking their
+      # supervised loops and reaping their whole stacks (2026-10-24). Port is
+      # the one thing unique to this worktree, so kill by it — never by a
+      # command pattern that matches other checkouts (cf. cleanup()'s note).
+      while IFS= read -r _apipid; do
+        [[ -n "$_apipid" ]] && kill "$_apipid" 2>/dev/null || true
+      done < <(lsof -tiTCP:"${PORT:-8008}" -sTCP:LISTEN 2>/dev/null || true)
     done
   ) &
 }
@@ -417,7 +434,7 @@ if "access_token" in d:
 
 # Warm the heavy frontend routes in the background of `pnpm dev` so the FIRST
 # human navigation doesn't pay Turbopack's on-demand compile (measured:
-# /projects/[id] 16.1s, /projects/[id]/sessions/[sessionId] 5.2s — which read
+# /workspaces/[id] 16.1s, /workspaces/[id]/sessions/[sessionId] 5.2s — which read
 # as "creating a session takes 6+ seconds" when it was the ROUTE compiling,
 # not the sandbox). An UNAUTHED hit compiles the bundle but redirects before
 # the page's module graph ever evaluates — the first real (authed) navigation
@@ -434,7 +451,7 @@ warm_frontend_routes() {
   local cookie="$(mint_warm_cookie)"
   local auth_header=""
   [[ -n "$cookie" ]] && auth_header="Cookie: sb-kortix-auth-token-${WEB_PORT:-3000}=$cookie"
-  for p in "/projects" "/projects/warmup-id" "/projects/warmup-id/sessions/warmup-id" "/projects/warmup-id/files"; do
+  for p in "/workspaces" "/workspaces/warmup-id" "/workspaces/warmup-id/sessions/warmup-id" "/workspaces/warmup-id/files"; do
     curl -s -o /dev/null -m 120 ${auth_header:+-H "$auth_header"} "$base$p" || true
   done
   if [[ -n "$cookie" ]]; then
@@ -545,7 +562,8 @@ run_sandbox_dev() {
     fi
   fi
 
-  # Local Supabase (Postgres + auth + REST + storage). Stop first for a clean
+  # Local Supabase (Postgres + auth + storage; no PostgREST, see
+  # supabase/config.toml). Stop first for a clean
   # slate — a partial/leftover start holds ports (e.g. 54324) and makes the
   # next `supabase start` fail with "address already in use".
   #
@@ -556,7 +574,7 @@ run_sandbox_dev() {
   if ! (cd "$SUPABASE_DIR" && supabase status >/dev/null 2>&1); then
     echo "[dev] supabase start…"
     (cd "$SUPABASE_DIR" && supabase stop --no-backup >/dev/null 2>&1 || true)
-    (cd "$SUPABASE_DIR" && supabase start -x studio,imgproxy)
+    (cd "$SUPABASE_DIR" && supabase start -x studio,imgproxy,postgrest)
   fi
   # Deterministic local dev credentials from the running stack.
   eval "$(cd "$SUPABASE_DIR" && supabase status -o env 2>/dev/null | sed 's/^/export SB_/')"
@@ -738,7 +756,7 @@ if [[ "$SUPABASE_IS_LOCAL" == "1" || "$DB_IS_LOCAL" == "1" ]]; then
     # stack is throwaway; this one is the developer's real database.
     echo "[dev] Local Supabase is down or half-up — clearing stale containers…"
     (cd "$SUPABASE_DIR" && supabase stop >/dev/null 2>&1 || true)
-    (cd "$SUPABASE_DIR" && supabase start)
+    (cd "$SUPABASE_DIR" && supabase start -x postgrest)
   fi
   # GitHub App manifest-state flows sign with the same JWT secret used by the
   # local Supabase instance. Export it only for the local data plane.

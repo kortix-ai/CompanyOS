@@ -14,6 +14,8 @@ describe('parseLinkMeta', () => {
       title: 'Q4 & launch — ✓ "plan"',
       siteName: 'Northwind Docs',
       iconUrl: null,
+      description: null,
+      imageUrl: null,
     });
   });
 
@@ -22,9 +24,21 @@ describe('parseLinkMeta', () => {
       title: 'Acme pricing <2026>',
       siteName: null,
       iconUrl: null,
+      description: null,
+      imageUrl: null,
     });
-    expect(parseLinkMeta('', BASE)).toEqual({ title: null, siteName: null, iconUrl: null });
+    expect(parseLinkMeta('', BASE)).toEqual({ title: null, siteName: null, iconUrl: null, description: null, imageUrl: null });
     expect(parseLinkMeta('<title></title>', BASE).title).toBeNull();
+  });
+
+  test('og:description wins over description; og:image resolves against the page and must be https', () => {
+    const html = `<head><meta name="description" content="Plain">
+      <meta property="og:description" content="  Original   paintings &amp; prints. ">
+      <meta property="og:image" content="/art/cover.png"></head>`;
+    expect(parseLinkMeta(html, BASE)).toMatchObject({ description: 'Original paintings & prints.', imageUrl: 'https://northwind.example/art/cover.png' });
+    expect(parseLinkMeta('<meta name="description" content="Plain">', BASE).description).toBe('Plain');
+    expect(parseLinkMeta('<meta property="og:image" content="http://northwind.example/a.png">', BASE).imageUrl).toBeNull();
+    expect(parseLinkMeta('<meta property="og:image" content="javascript:alert(1)">', BASE).imageUrl).toBeNull();
   });
 
   test('a relative icon resolves against the page; rel=icon wins over apple-touch-icon', () => {
@@ -51,12 +65,26 @@ describe('parseLinkMeta', () => {
     expect(parseLinkMeta('<title>Acme pricing &lt;2026&gt; &amp; 1 &lt; 2</title>', BASE).title).toBe('Acme pricing <2026> & 1 < 2');
   });
 
+  test('a tag that only forms once an inner tag is removed is removed too', () => {
+    const title = parseLinkMeta('<title>&lt;scr&lt;b&gt;ipt&gt;alert(1)&lt;/scr&lt;i&gt;ipt&gt; Acme</title>', BASE).title;
+    expect(title).toBe('alert(1) Acme');
+    // Nested past the pass cap: every angle bracket goes.
+    const nested = parseLinkMeta(`<title>${'&lt;a'.repeat(20)}${'&gt;'.repeat(20)}Acme</title>`, BASE).title;
+    expect(nested).not.toMatch(/[<>]/);
+    expect(nested).toEndWith('Acme');
+  });
+
   test('tags after the head are not read', () => {
     expect(parseLinkMeta('<head></head><body><meta property="og:title" content="x"></body>', BASE).title).toBeNull();
   });
 
   test('a crafted page of the full read size parses in linear time', () => {
-    const crafted = ['<meta'.repeat(UNFURL_MAX_BYTES / 5), `<link ${'a'.repeat(UNFURL_MAX_BYTES)}`, `<meta ${'a='.repeat(500)}>`.repeat(400)];
+    const crafted = [
+      '<meta'.repeat(UNFURL_MAX_BYTES / 5),
+      `<link ${'a'.repeat(UNFURL_MAX_BYTES)}`,
+      `<meta ${'a='.repeat(500)}>`.repeat(400),
+      `<title>${'&lt;a'.repeat(UNFURL_MAX_BYTES / 16)}${'&gt;'.repeat(UNFURL_MAX_BYTES / 16)}</title>`,
+    ];
     for (const html of crafted) {
       const start = performance.now();
       parseLinkMeta(html, BASE);
@@ -144,6 +172,8 @@ describe('fetchLinkMeta', () => {
       title: 'Acme',
       siteName: null,
       iconUrl: 'https://93.184.216.34/f.ico',
+      description: null,
+      imageUrl: null,
     });
     expect(headers!.get('user-agent')).toContain('KortixLinkPreview');
     expect(headers!.get('cookie')).toBeNull();
@@ -164,7 +194,7 @@ describe('fetchLinkMeta', () => {
   test('a page that is not HTML answers no title; a non-2xx answer fails', async () => {
     globalThis.fetch = (async () =>
       new Response('%PDF-1.7 <title>x</title>', { headers: { 'content-type': 'application/pdf' } })) as unknown as typeof fetch;
-    expect(await fetchLinkMeta('http://93.184.216.34/a.pdf')).toEqual({ title: null, siteName: null, iconUrl: null });
+    expect(await fetchLinkMeta('http://93.184.216.34/a.pdf')).toEqual({ title: null, siteName: null, iconUrl: null, description: null, imageUrl: null });
     globalThis.fetch = (async () => new Response('<title>Gone</title>', { status: 404, headers: { 'content-type': 'text/html' } })) as unknown as typeof fetch;
     await expect(fetchLinkMeta('http://93.184.216.34/gone')).rejects.toThrow('status 404');
   });

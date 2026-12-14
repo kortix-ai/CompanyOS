@@ -6,16 +6,18 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Linking from 'expo-linking';
 import { Platform, AppState, AppStateStatus } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
-import { shouldUseRevenueCat } from '@/lib/billing/provider';
 import {
   clearWebRegistrationHandoff,
   consumeAuthCallbackState,
   createAuthCallbackRedirect,
+  EMAIL_LINK_STATE_TTL_MS,
   grantWebRegistrationHandoff,
 } from '@/lib/auth/callback-state';
 import { readCallbackTokens } from '@/lib/auth/callback-tokens';
 import { mfaChallengeRequired, verifiedTotpFactor } from '@/lib/auth/mfa';
 import { admitMobileOAuthSession } from '@/lib/auth/mobile-admission';
+import { armOAuthAdmission, disarmOAuthAdmission, takeOAuthAdmission } from '@/lib/auth/oauth-admission';
+import { oauthQueryParams, prefersEphemeralAuthSession } from '@/lib/auth/oauth-browser';
 import { parsePersistedSession, sessionForNullAuthResult } from '@/lib/auth/persisted-session';
 import { sessionExpiry } from '@/lib/auth/session-expiry-monitor';
 import { signOutThisDevice } from '@/lib/auth/sign-out';
@@ -28,23 +30,20 @@ import { KORTIX_WEB_URL } from '@/lib/kortix-web';
 import { applyProfileLocale } from '@/lib/utils/i18n';
 import { withDeadline } from '@/lib/utils/with-deadline';
 import { unregisterPushOnSignOut } from '@/lib/notifications/registration';
+import { useArtifactViewerStore } from '@/stores/artifact-viewer-store';
 import { useTabStore } from '@/stores/tab-store';
 import { useMessageQueueStore } from '@/stores/message-queue-store';
 import { useCurrentAccountStore } from '@/stores/current-account-store';
 import { useLastProjectStore } from '@/stores/last-project-store';
 import { useSelectedProjectStore } from '@/stores/selected-project-store';
-import { useTabScreenshotStore } from '@/stores/tab-screenshot-store';
 import { useComposerDraftStore } from '@/stores/composer-draft-store';
+import { useFailedSendStore } from '@/lib/session/failed-sends';
+import { Image } from 'expo-image';
+import * as FileSystem from 'expo-file-system/legacy';
+import { clearLibrarySnapshots } from '@/lib/projects/library-snapshots';
 import { useSessionFilterStore } from '@/stores/session-filter-store';
 import { useSessionTreeStore } from '@/stores/session-tree-store';
 
-let useTracking: any = null;
-try {
-  const TrackingModule = require('@/contexts/TrackingContext');
-  useTracking = TrackingModule.useTracking;
-} catch (e) {
-  log.warn('⚠️ TrackingContext not available');
-}
 import type {
   AuthState,
   SignInCredentials,
@@ -55,9 +54,12 @@ import type {
 } from '@/lib/utils/auth-types';
 import type { Session, AuthChangeEvent } from '@supabase/supabase-js';
 import { log, setLoggerUserId } from '@/lib/logger';
+import { analytics } from '@/lib/analytics';
 import { queryCachePersistence } from '@/lib/query/query-cache';
 import { releaseSavedCopies } from '@/lib/session/saved-copy-registry';
-import { warmSessionPool } from '@/lib/session/warm-session-pool';
+import { settleDictationDraftWrites } from '@/stores/composer-draft-store';
+import { releaseDictation } from '@/lib/session/dictation-lifecycle';
+import { removeAllClips } from '@/lib/session/dictation-clips';
 
 /**
  * Sign-out: reset the in-memory stores that hold the previous user's data.
@@ -67,6 +69,7 @@ import { warmSessionPool } from '@/lib/session/warm-session-pool';
  * (theme, sounds, notifications) are not reset.
  */
 function resetUserStores() {
+  useArtifactViewerStore.getState().reset();
   useTabStore.getState().reset();
   useMessageQueueStore.getState().reset();
   useCurrentAccountStore.getState().reset();
@@ -74,13 +77,20 @@ function resetUserStores() {
   useSelectedProjectStore.getState().reset();
   // Typed drafts are the user's text; drops pending writes too.
   useComposerDraftStore.getState().reset();
+  // Unsent messages are the user's text too.
+  useFailedSendStore.getState().reset();
+  // Cached images (search results, generated images, avatars) were the user's.
+  void Image.clearDiskCache().catch(() => {});
+  void Image.clearMemoryCache().catch(() => {});
+  clearLibrarySnapshots();
   // A session search is the user's text too.
   useSessionFilterStore.getState().reset();
   useSessionTreeStore.getState().reset();
-  // Also deletes the screenshot files.
-  useTabScreenshotStore.getState().clear();
-  // A warm session belongs to the signed-in user.
-  warmSessionPool.reset();
+  // Tab screenshots of older app versions (the feature is gone): delete the
+  // folder they left. `keysToClear` drops their `tab-screenshots` key.
+  if (FileSystem.documentDirectory) {
+    void FileSystem.deleteAsync(`${FileSystem.documentDirectory}tab-screenshots/`, { idempotent: true }).catch(() => {});
+  }
 }
 
 // Complete any pending auth sessions (required for web)
@@ -93,17 +103,6 @@ WebBrowser.maybeCompleteAuthSession();
  */
 const AUTH_RESTORE_DEADLINE_MS = 8_000;
 const AUTH_RESTORE_TIMED_OUT = Symbol('auth-restore-timed-out');
-
-/**
- * RevenueCat's module constructs a native event emitter on import, so it is
- * required only when billing uses it.
- */
-function initializeRevenueCat(
-  ...args: Parameters<typeof import('@/lib/billing/revenuecat').initializeRevenueCat>
-) {
-  const revenueCat: typeof import('@/lib/billing/revenuecat') = require('@/lib/billing/revenuecat');
-  return revenueCat.initializeRevenueCat(...args);
-}
 
 /** The raw session supabase-js persisted, or null when absent or unreadable. */
 async function readStoredSessionRaw(): Promise<string | null> {
@@ -160,28 +159,6 @@ function extractAuthCallbackState(url: string): string | null {
 }
 
 /**
- * Create session from OAuth callback URL
- */
-async function createSessionFromUrl(url: string) {
-  const tokens = readCallbackTokens(url);
-
-  if (!tokens) {
-    log.log('⚠️ No tokens found in URL');
-    return null;
-  }
-
-  log.log('✅ Tokens extracted, setting session...');
-  const { data, error } = await supabase.auth.setSession(tokens);
-
-  if (error) {
-    log.error('❌ Failed to set session:', error);
-    throw error;
-  }
-
-  return data.session;
-}
-
-/**
  * What the auth context shows. No `session`: a token refresh replaces it about
  * once an hour, and code that needs the token reads it at call time
  * (`getAuthToken`, `api/config.ts`). `mfaRequired`: the session owes a TOTP
@@ -212,8 +189,6 @@ function nextAuthState(prev: UserState, session: Session | null): UserState {
 
 export function useAuth() {
   const queryClient = useQueryClient();
-  const trackingState = useTracking ? useTracking() : { canTrack: false, isLoading: false };
-  const { canTrack, isLoading: trackingLoading } = trackingState;
   const [authState, setAuthState] = useState<UserState>({
     user: null,
     isLoading: true,
@@ -224,10 +199,7 @@ export function useAuth() {
   const [error, setError] = useState<AuthError | null>(null);
   const [oauthRejection, setOauthRejection] = useState<string | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
-  const initializedUserIdRef = useRef<string | null>(null);
-  const initializedCanTrackRef = useRef<boolean | null>(null);
   const oauthSessionActiveRef = useRef<boolean>(false);
-  const mobileOAuthAdmissionPendingRef = useRef<boolean>(false);
   // True once a real auth answer (restore or auth event) has set the state, so
   // the stalled-restore fallback never overwrites it.
   const authResolvedRef = useRef<boolean>(false);
@@ -249,37 +221,35 @@ export function useAuth() {
 
       // Update logger with user ID
       setLoggerUserId(session?.user?.id || null);
+      analytics.setUser(session?.user ?? null);
 
       setAuthState((prev) => nextAuthState(prev, session));
       void applyProfileLocale(session?.user);
+    };
 
-      if (session?.user && shouldUseRevenueCat()) {
-        // Only initialize if user changed or canTrack changed from false to true
-        const shouldInitialize =
-          initializedUserIdRef.current !== session.user.id ||
-          (canTrack && initializedCanTrackRef.current !== canTrack);
-
-        if (shouldInitialize) {
-          try {
-            await initializeRevenueCat(session.user.id, session.user.email, canTrack);
-            initializedUserIdRef.current = session.user.id;
-            initializedCanTrackRef.current = canTrack;
-          } catch (error) {
-            log.warn('⚠️ Failed to initialize RevenueCat:', error);
-          }
-        }
-      }
+    // The session on disk, until a real auth answer arrives.
+    const showStoredSession = (session: Session | null) => {
+      if (!mounted || authResolvedRef.current) return;
+      setLoggerUserId(session?.user?.id || null);
+      analytics.setUser(session?.user ?? null);
+      setAuthState((prev) => nextAuthState(prev, session));
+      void applyProfileLocale(session?.user);
     };
 
     // The restore stalled or failed: decide from the session on disk. A stored
     // session opens the app while the refresh continues; none means signed out.
     const applyPersistedSession = async () => {
-      const session = parsePersistedSession(await readStoredSessionRaw());
-      if (!mounted || authResolvedRef.current) return;
-      setLoggerUserId(session?.user?.id || null);
-      setAuthState((prev) => nextAuthState(prev, session));
-      void applyProfileLocale(session?.user);
+      showStoredSession(parsePersistedSession(await readStoredSessionRaw()));
     };
+
+    // A stored session paints the app at once: getSession() can wait on a
+    // network token refresh. The restore below still decides, and API calls
+    // wait for a valid token in getSession() (api/config.ts). Nothing stored
+    // keeps the loading state until the restore answers.
+    void readStoredSessionRaw().then((raw) => {
+      const stored = parsePersistedSession(raw);
+      if (stored) showStoredSession(stored);
+    });
 
     const restore: Promise<{ data: { session: Session | null } }> = supabase.auth.getSession();
     withDeadline(restore, AUTH_RESTORE_DEADLINE_MS, AUTH_RESTORE_TIMED_OUT)
@@ -302,7 +272,7 @@ export function useAuth() {
     };
   }, []); // Only run once on mount
 
-  // Handle auth state changes and canTrack changes
+  // Handle auth state changes
   useEffect(() => {
     const {
       data: { subscription },
@@ -321,13 +291,13 @@ export function useAuth() {
         // Login-only gate for direct mobile OAuth sign-up only. Password and magic
         // link sign-in, plus session hydration, must not consult the new-user window
         // — a user who registered separately on the web can sign in immediately.
-        if (_event === 'SIGNED_IN' && mobileOAuthAdmissionPendingRef.current) {
-          mobileOAuthAdmissionPendingRef.current = false;
+        if (_event === 'SIGNED_IN' && takeOAuthAdmission()) {
           if (!(await admitMobileOAuthSession(session))) {
             log.warn(
               '🚫 New direct OAuth user on mobile — signing out (register on the web first)'
             );
             setOauthRejection('No account found. Create an account on the web first.');
+            analytics.authRejected();
             sessionExpiry.disarm();
             await unregisterPushOnSignOut();
             await signOutThisDevice(supabase.auth);
@@ -344,61 +314,22 @@ export function useAuth() {
 
         // Update logger with user ID
         setLoggerUserId(session?.user?.id || null);
+        analytics.setUser(session?.user ?? null, _event === 'SIGNED_IN');
 
         authResolvedRef.current = true;
         setAuthState((prev) => nextAuthState(prev, session));
         void applyProfileLocale(session?.user);
-
-        if (session?.user && shouldUseRevenueCat() && _event === 'SIGNED_IN') {
-          // Only initialize if user changed or canTrack changed from false to true
-          const shouldInitialize =
-            initializedUserIdRef.current !== session.user.id ||
-            (canTrack && initializedCanTrackRef.current !== canTrack);
-
-          if (shouldInitialize) {
-            try {
-              await initializeRevenueCat(session.user.id, session.user.email, canTrack);
-              initializedUserIdRef.current = session.user.id;
-              initializedCanTrackRef.current = canTrack;
-            } catch (error) {
-              log.warn('⚠️ Failed to initialize RevenueCat:', error);
-            }
-          }
-        } else if (_event === 'SIGNED_OUT') {
-          initializedUserIdRef.current = null;
-          initializedCanTrackRef.current = null;
-        }
       }
     );
 
     return () => subscription.unsubscribe();
-  }, [canTrack]); // Only depend on canTrack, not trackingLoading
-
-  // Handle canTrack changes for already-initialized RevenueCat
-  useEffect(() => {
-    if (!authState.user || !shouldUseRevenueCat() || !canTrack) {
-      return;
-    }
-
-    // If RevenueCat was initialized with canTrack=false but now it's true, update it
-    if (
-      initializedUserIdRef.current === authState.user.id &&
-      initializedCanTrackRef.current !== canTrack
-    ) {
-      initializeRevenueCat(authState.user.id, authState.user.email, canTrack)
-        .then(() => {
-          initializedCanTrackRef.current = canTrack;
-        })
-        .catch((error) => {
-          log.warn('⚠️ Failed to update RevenueCat tracking:', error);
-        });
-    }
-  }, [canTrack, authState.user]); // Update when canTrack or user changes
+  }, []);
 
   const signIn = useCallback(
     async ({ email, password }: SignInCredentials) => {
       try {
         log.log('🎯 Sign in attempt:', email);
+        analytics.authStarted('email');
         setError(null);
         setAuthState((prev) => ({ ...prev, isLoading: true }));
 
@@ -437,6 +368,7 @@ export function useAuth() {
     async ({ email, password, fullName }: SignUpCredentials) => {
       try {
         log.log('🎯 Sign up attempt:', email);
+        analytics.authStarted('email');
         setError(null);
         setAuthState((prev) => ({ ...prev, isLoading: true }));
 
@@ -447,7 +379,7 @@ export function useAuth() {
           password,
           options: {
             data: fullName ? { full_name: fullName } : undefined,
-            emailRedirectTo: await createAuthCallbackRedirect(),
+            emailRedirectTo: await createAuthCallbackRedirect(undefined, { ttlMs: EMAIL_LINK_STATE_TTL_MS }),
           },
         });
 
@@ -510,16 +442,18 @@ export function useAuth() {
    * Sign in with OAuth provider (Supabase standard implementation)
    *
    * Uses Supabase's OAuth flow:
-   * - iOS Google: WebBrowser.openAuthSessionAsync (ASWebAuthenticationSession)
+   * - iOS Google: WebBrowser.openAuthSessionAsync (ASWebAuthenticationSession), shared with Safari
    * - Android Google: Linking.openURL (external browser) + deep link callback
    * - Android Other: Linking.openURL (external browser) + deep link callback
    * - Apple: Native Apple Authentication on iOS
    * - 'sso': enterprise SSO for `ssoEmail`, completed by the web auth page
-   *   (registration handoff), then the same browser + callback path as Google
+   *   (registration handoff), then the same browser + callback path as Google,
+   *   but in an ephemeral session
    */
   const signInWithOAuth = useCallback(async (provider: OAuthProvider | 'sso', ssoEmail?: string) => {
     try {
       log.log('🎯 OAuth sign in attempt:', provider);
+      analytics.authStarted(provider);
       setError(null);
       setAuthState((prev) => ({ ...prev, isLoading: true }));
 
@@ -529,7 +463,7 @@ export function useAuth() {
       // ========================================
       if (provider === 'apple' && Platform.OS === 'ios') {
         log.log('🍎 Using native Apple Authentication for iOS');
-        mobileOAuthAdmissionPendingRef.current = true;
+        armOAuthAdmission();
 
         try {
           const credential = await AppleAuthentication.signInAsync({
@@ -548,7 +482,7 @@ export function useAuth() {
           });
 
           if (appleError) {
-            mobileOAuthAdmissionPendingRef.current = false;
+            disarmOAuthAdmission();
             log.error('❌ Apple sign in error:', appleError.message);
             setError({ message: appleError.message });
             setAuthState((prev) => ({ ...prev, isLoading: false }));
@@ -564,7 +498,7 @@ export function useAuth() {
           setAuthState((prev) => ({ ...prev, isLoading: false }));
           return { success: true, data };
         } catch (appleErr: any) {
-          mobileOAuthAdmissionPendingRef.current = false;
+          disarmOAuthAdmission();
           if (appleErr.code === 'ERR_REQUEST_CANCELED') {
             log.log('⚠️ Apple sign in cancelled by user');
             setAuthState((prev) => ({ ...prev, isLoading: false }));
@@ -577,12 +511,12 @@ export function useAuth() {
       // ========================================
       // SUPABASE OAUTH FLOW (Google and other providers)
       // Uses web-based OAuth for all providers:
-      // - iOS Google: WebBrowser.openAuthSessionAsync (ASWebAuthenticationSession)
+      // - iOS Google: WebBrowser.openAuthSessionAsync (ASWebAuthenticationSession), shared with Safari
       // - Android Google: External browser via Linking.openURL (reliable callback handling)
       // - Other providers: Platform-specific browser handling
       // ========================================
 
-      const redirectTo = await createAuthCallbackRedirect();
+      const redirectTo = await createAuthCallbackRedirect(undefined, { admission: true });
 
       log.log('📊 Redirect URL:', redirectTo, 'Platform:', Platform.OS);
 
@@ -599,6 +533,7 @@ export function useAuth() {
               options: {
                 redirectTo,
                 skipBrowserRedirect: true,
+                queryParams: oauthQueryParams(provider),
               },
             });
 
@@ -647,7 +582,7 @@ export function useAuth() {
 
       try {
         oauthSessionActiveRef.current = true;
-        mobileOAuthAdmissionPendingRef.current = true;
+        armOAuthAdmission();
 
         // ========================================
         // ANDROID: Use external browser via Linking.openURL
@@ -676,7 +611,7 @@ export function useAuth() {
                 log.log('❌ Android: OAuth timeout');
                 setAuthState((prev) => ({ ...prev, isLoading: false }));
                 oauthSessionActiveRef.current = false;
-                mobileOAuthAdmissionPendingRef.current = false;
+                disarmOAuthAdmission();
                 resolve({
                   success: false,
                   error: { message: 'Authentication timed out. Please try again.' },
@@ -738,7 +673,7 @@ export function useAuth() {
                     log.log('❌ Android: No session after returning from browser');
                     setAuthState((prev) => ({ ...prev, isLoading: false }));
                     oauthSessionActiveRef.current = false;
-                    mobileOAuthAdmissionPendingRef.current = false;
+                    disarmOAuthAdmission();
                     resolve({
                       success: false,
                       error: { message: 'Authentication was not completed. Please try again.' },
@@ -762,7 +697,7 @@ export function useAuth() {
         await new Promise((resolve) => setTimeout(resolve, 100));
 
         const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectTo, {
-          preferEphemeralSession: true,
+          preferEphemeralSession: prefersEphemeralAuthSession(provider),
           showInRecents: true,
         });
 
@@ -783,7 +718,7 @@ export function useAuth() {
             setError(stateError);
             setAuthState((prev) => ({ ...prev, isLoading: false }));
             oauthSessionActiveRef.current = false;
-            mobileOAuthAdmissionPendingRef.current = false;
+            disarmOAuthAdmission();
             return { success: false, error: stateError };
           }
 
@@ -807,7 +742,7 @@ export function useAuth() {
               setError({ message: sessionError.message });
               setAuthState((prev) => ({ ...prev, isLoading: false }));
               oauthSessionActiveRef.current = false;
-              mobileOAuthAdmissionPendingRef.current = false;
+              disarmOAuthAdmission();
               return { success: false, error: sessionError };
             }
 
@@ -837,7 +772,7 @@ export function useAuth() {
               setError({ message: sessionError.message });
               setAuthState((prev) => ({ ...prev, isLoading: false }));
               oauthSessionActiveRef.current = false;
-              mobileOAuthAdmissionPendingRef.current = false;
+              disarmOAuthAdmission();
               return { success: false, error: sessionError };
             }
 
@@ -855,19 +790,19 @@ export function useAuth() {
           log.log('⚠️ OAuth cancelled/dismissed by user');
           setAuthState((prev) => ({ ...prev, isLoading: false }));
           oauthSessionActiveRef.current = false;
-          mobileOAuthAdmissionPendingRef.current = false;
+          disarmOAuthAdmission();
           return { success: false, error: { message: 'Sign in cancelled' } };
         }
 
         log.log('❌ OAuth failed - unexpected result type:', result.type);
         setAuthState((prev) => ({ ...prev, isLoading: false }));
         oauthSessionActiveRef.current = false;
-        mobileOAuthAdmissionPendingRef.current = false;
+        disarmOAuthAdmission();
         return { success: false, error: { message: 'Authentication failed' } };
       } catch (sessionErr: any) {
         // Reset session flag on error within try block
         oauthSessionActiveRef.current = false;
-        mobileOAuthAdmissionPendingRef.current = false;
+        disarmOAuthAdmission();
         throw sessionErr;
       }
     } catch (err: any) {
@@ -875,7 +810,7 @@ export function useAuth() {
 
       // Reset session flag on error
       oauthSessionActiveRef.current = false;
-      mobileOAuthAdmissionPendingRef.current = false;
+      disarmOAuthAdmission();
 
       // Handle specific WebBrowser auth session error
       if (err.message?.includes('invalid state') || err.message?.includes('redirect handler')) {
@@ -904,11 +839,14 @@ export function useAuth() {
     async ({ email, acceptedTerms }: { email: string; acceptedTerms?: boolean }) => {
       try {
         log.log('🎯 Magic link sign in request:', email);
+        analytics.authStarted('email');
         setError(null);
 
-        const emailRedirectTo = await createAuthCallbackRedirect({
-          terms_accepted: acceptedTerms ? 'true' : undefined,
-        });
+        // The email carries the link only: it opens the app signed in.
+        const emailRedirectTo = await createAuthCallbackRedirect(
+          { terms_accepted: acceptedTerms ? 'true' : undefined },
+          { ttlMs: EMAIL_LINK_STATE_TTL_MS },
+        );
 
         log.log('📱 Magic link redirect URL:', emailRedirectTo);
 
@@ -1067,16 +1005,10 @@ export function useAuth() {
       // query client clear below would otherwise schedule one more write.
       await queryCachePersistence.release();
       await releaseSavedCopies();
-
-      if (shouldUseRevenueCat()) {
-        try {
-          const { logoutRevenueCat } = require('@/lib/billing/revenuecat');
-          await logoutRevenueCat();
-          log.log('✅ RevenueCat logout completed - subscription detached from device');
-        } catch (rcError) {
-          log.warn('⚠️  RevenueCat logout failed (non-critical):', rcError);
-        }
-      }
+      if (authState.user?.id) await releaseDictation(authState.user.id);
+      await settleDictationDraftWrites();
+      // Every kept clip goes: an ended login has already set `user` to null here.
+      await removeAllClips();
 
       // Delete this device's push token row while the auth token still works.
       // Bounded (3 s) and never throws: sign-out does not wait on it failing.
@@ -1107,7 +1039,7 @@ export function useAuth() {
       setIsSigningOut(false);
       return { success: true };
     }
-  }, [queryClient, isSigningOut]);
+  }, [queryClient, isSigningOut, authState.user?.id]);
 
   /** Enterprise SSO for the email's domain (self-hosted instances; see app/auth/email.tsx). */
   const signInWithSSO = useCallback(

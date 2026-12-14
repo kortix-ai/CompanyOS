@@ -10,10 +10,10 @@ import {
 import {
   LOCAL_TEST_PROFILE_HEADER,
   assertLoopbackHttpUrl,
+  branchAuthSyncTarget,
   hasRequiredLocalSupabaseEnvironment,
   localApiUsesTestProfile,
   localMigrationPlan,
-  waitForLocalPostgrest,
   localTopology,
   parseSupabaseEnvironment,
   withWorktreeDatabase,
@@ -58,6 +58,7 @@ describe("ke2e local profile", () => {
       KE2E_CAP_MANAGED_GIT_PUSH: "0",
       KE2E_CAP_FUNDED: "0",
       KE2E_CAP_PROJECT_SNAPSHOTS: "0",
+      KE2E_CAP_CONFIG_VOLUME: "1",
       KE2E_DEFAULT_FLOW_ATTEMPTS: "1",
       KE2E_STRIPE_WEBHOOK_SECRET: "whsec_local_flow_runner_disabled",
       // The same address local-stack.ts puts on the API's operator allowlist (ADM-25).
@@ -174,6 +175,25 @@ describe("ke2e local profile", () => {
     ).toThrow("missing from the worktree registry");
   });
 
+  it("re-syncs a branch database's auth from the primary database, and only for a branch database", () => {
+    const primary = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
+    const marker = (dbMode: "shared" | "branch") => ({
+      path: "/repo-feature",
+      branch: "feature-x",
+      dbMode,
+      ports: { web: 22000, api: 22008, gateway: 22090 },
+    });
+    const slots = { "feature-x": { path: "/repo-feature" } };
+    const branchTopology = localTopology("/repo-feature", marker("branch"), slots);
+    // The environment the runner holds: DB_URL already points at the branch database.
+    const branchEnv = withWorktreeDatabase(branchTopology, { DB_URL: primary });
+    expect(branchAuthSyncTarget(branchTopology, branchEnv)).toEqual({ primaryUrl: primary, worktreeName: "feature-x" });
+    expect(
+      branchAuthSyncTarget(localTopology("/repo-feature", marker("shared"), slots), { DB_URL: primary }),
+    ).toBeNull();
+    expect(branchAuthSyncTarget(localTopology("/repo", null), { DB_URL: primary })).toBeNull();
+  });
+
   it("allows only unauthenticated loopback HTTP health targets", () => {
     expect(assertLoopbackHttpUrl("http://localhost:24000", "local web").hostname).toBe(
       "localhost",
@@ -243,63 +263,6 @@ describe("ke2e local profile", () => {
     expect(() => localMigrationPlan(localTopology("/repo", null), {})).toThrow(
       "local Supabase environment is missing DB_URL",
     );
-  });
-
-  describe("PostgREST readiness after migrations", () => {
-    const supabase = {
-      API_URL: "http://127.0.0.1:54321",
-      DB_URL: "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
-      ANON_KEY: "anon",
-    };
-    const schemaCacheMiss = () =>
-      new Response(JSON.stringify({ code: "PGRST002" }), { status: 503 });
-
-    it("reloads the schema cache and waits until PostgREST stops answering 503", async () => {
-      const statuses = [schemaCacheMiss, schemaCacheMiss, () => new Response("{}", { status: 200 })];
-      const probes: string[] = [];
-      let reloads = 0;
-      await waitForLocalPostgrest(supabase, {
-        reload: async () => {
-          reloads += 1;
-        },
-        fetch: async (url, init) => {
-          probes.push(`${url} ${(init?.headers as Record<string, string>).apikey}`);
-          return statuses.shift()!();
-        },
-        sleep: async () => {},
-      });
-      expect(probes).toEqual(Array(3).fill("http://127.0.0.1:54321/rest/v1/ anon"));
-      expect(reloads).toBeGreaterThanOrEqual(1);
-    });
-
-    it("fails with the PostgREST body when the schema cache never loads", async () => {
-      let now = 0;
-      await expect(
-        waitForLocalPostgrest(supabase, {
-          reload: async () => {},
-          fetch: async () => schemaCacheMiss(),
-          sleep: async (ms) => {
-            now += ms;
-          },
-          now: () => now,
-          timeoutMs: 5_000,
-        }),
-      ).rejects.toThrow('local PostgREST still answers 503 after 5s: {"code":"PGRST002"}');
-    });
-
-    it("returns at once when the REST gateway is not running", async () => {
-      let reloads = 0;
-      await waitForLocalPostgrest(supabase, {
-        reload: async () => {
-          reloads += 1;
-        },
-        fetch: async () => {
-          throw new Error("connect ECONNREFUSED");
-        },
-        sleep: async () => {},
-      });
-      expect(reloads).toBe(1);
-    });
   });
 
   it("reuses only an API that proves the deterministic local test profile", async () => {

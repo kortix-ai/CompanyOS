@@ -8,24 +8,33 @@
  * queue is real.
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
-import { accounts, appArtifacts, appDeploymentEvents, appDeployments, appRuntimes, apps, projects } from '@kortix/db';
+import { accounts, appArtifacts, appDeploymentEvents, appDeployments, appRuntimes, apps, projectTriggerRuntime, projects, workspaceEventUsage, workspaceEventKeys, workspaceEvents } from '@kortix/db';
 import { and, eq, inArray } from 'drizzle-orm';
 
 process.env.KORTIX_APPS_WORKER_ENABLED = 'false';
 
+/** The App events of the test project, oldest first. */
+const appEvents = async () => (await (await import('../events/log')).listEvents(PROJECT_ID, { types: ['app.*'], limit: 500, audiences: 'all' })).reverse();
 const stops: string[] = [];
 const wakes: string[] = [];
-const renewals: string[] = [];
 const alive: Array<{ runtimeId: string; at: Date }> = [];
 /** Provider status by external id; unset means running. */
 let providerStatus: Record<string, string> = {};
+/** kortix-appd's /v1/status by external id: 'down' throws (connection refused); unset is running. */
+let appdStatus: Record<string, { status: string; ready: boolean; reason?: string } | 'down'> = {};
+const revivals: string[] = [];
 let unfundedAccounts = new Set<string>();
 
 mock.module('./hosting', () => ({
   AppHostingProvider: class {
     async stop(_provider: string, externalId: string) { stops.push(externalId); }
     async providerStatus(_provider: string, externalId: string) { return providerStatus[externalId] ?? 'running'; }
-    async renewLifecycle(_provider: string, externalId: string) { renewals.push(externalId); }
+    async status(_provider: string, externalId: string) {
+      const answer = appdStatus[externalId];
+      if (answer === 'down') throw new Error('connect ECONNREFUSED');
+      return answer ?? { status: 'running', ready: true };
+    }
+    async startSupervisor(_provider: string, externalId: string) { revivals.push(externalId); }
   },
 }));
 // The wake gate is real: a start runs assertAppComputeAllowed first.
@@ -55,7 +64,8 @@ mock.module('../billing/services/compute-metering', () => ({
 }));
 
 const { db } = await import('../shared/db');
-const { runAppIdleReaper, runAppKeepAlive, KEEP_ALIVE_REFRESHES_PER_PASS } = await import('./idle-reaper');
+const { config } = await import('../config');
+const { runAppIdleReaper, runAppKeepAlive, KEEP_ALIVE_REFRESHES_PER_PASS, APPD_REVIVES_PER_HOUR, resetCrashEpisodesForTest, crashVerdict } = await import('./idle-reaper');
 const { APP_RUNTIME_VERSION, REFRESH_RETRY_AFTER_MS } = await import('./deployment-worker');
 
 const confirmed = Boolean(
@@ -82,6 +92,10 @@ const box = (id: { rt: string }) => `box-${id.rt.slice(-3)}`;
 
 async function cleanup(): Promise<void> {
   for (const projectId of [PROJECT_ID, OTHER_PROJECT_ID]) {
+    await db.delete(workspaceEventKeys).where(eq(workspaceEventKeys.projectId, projectId));
+    await db.delete(workspaceEvents).where(eq(workspaceEvents.projectId, projectId));
+    await db.delete(workspaceEventUsage).where(eq(workspaceEventUsage.projectId, projectId));
+    await db.delete(projectTriggerRuntime).where(eq(projectTriggerRuntime.projectId, projectId));
     await db.update(apps).set({ activeDeploymentId: null }).where(eq(apps.projectId, projectId));
     await db.delete(apps).where(eq(apps.projectId, projectId));
     await db.delete(appArtifacts).where(eq(appArtifacts.projectId, projectId));
@@ -142,9 +156,11 @@ const systemDeployments = (appId: string) => db.select().from(appDeployments)
 function reset(): void {
   stops.length = 0;
   wakes.length = 0;
-  renewals.length = 0;
   alive.length = 0;
   providerStatus = {};
+  appdStatus = {};
+  revivals.length = 0;
+  resetCrashEpisodesForTest();
   unfundedAccounts = new Set();
 }
 
@@ -155,6 +171,128 @@ withDb('always-on Apps', () => {
     await seedTenant(ACCOUNT_ID, PROJECT_ID, ARTIFACT_ID);
   });
   afterEach(cleanup);
+
+  test('a running always-on App whose supervisor is down is started again, at most 3 times an hour', async () => {
+    await seed(ALWAYS, { alwaysOn: true, status: 'running' });
+    appdStatus[box(ALWAYS)] = 'down';
+    const first = await runAppKeepAlive(new Date(), true);
+    expect(first).toMatchObject({ confirmed: 1, revived: 1 });
+    for (let pass = 0; pass < APPD_REVIVES_PER_HOUR + 1; pass += 1) await runAppKeepAlive(new Date(), true);
+    expect(revivals).toEqual(Array.from({ length: APPD_REVIVES_PER_HOUR }, () => box(ALWAYS)));
+    // The VM stays up and billed throughout: no wake, no stop.
+    expect(wakes).toEqual([]);
+    expect(stops).toEqual([]);
+  });
+
+  test('each restart is recorded; past the budget the App\'s work trigger raises a crash alert and kortix.app.crashed is logged once; ready again ends it', async () => {
+    await seed(ALWAYS, { alwaysOn: true, status: 'running' });
+    const slug = `keep-alive-${ALWAYS.app.slice(-3)}`;
+    await db.insert(projectTriggerRuntime).values({
+      projectId: PROJECT_ID, slug: 'status-work', triggerType: 'app', enabled: true, scheduleRevision: 'a'.repeat(64),
+      scheduleSpec: { slug: 'status-work', type: 'app', agent: 'default', enabled: true, app: slug, filter: { 'event.name': 'status.changed' } },
+    });
+    const work = async () => (await db.select().from(projectTriggerRuntime).where(and(eq(projectTriggerRuntime.projectId, PROJECT_ID), eq(projectTriggerRuntime.slug, 'status-work'))))[0]!;
+    appdStatus[box(ALWAYS)] = 'down';
+    for (let pass = 0; pass < APPD_REVIVES_PER_HOUR; pass += 1) await runAppKeepAlive(new Date(), true);
+    const restarts = await db.select().from(appDeploymentEvents)
+      .where(and(eq(appDeploymentEvents.runtimeId, ALWAYS.rt), eq(appDeploymentEvents.type, 'supervisor_restarted')));
+    expect(restarts).toHaveLength(APPD_REVIVES_PER_HOUR);
+    expect((await work()).alertFailingSince).toBeNull();
+
+    // The budget is spent: the App stays down and says so, once.
+    await runAppKeepAlive(new Date(), true);
+    await runAppKeepAlive(new Date(), true);
+    expect((await work()).alertSource).toBe('crash');
+    const logged = await appEvents();
+    // No trigger listens to kortix.app.crashed here: the log records it once, from Kortix.
+    expect(logged.map((event) => [event.data.name, event.source])).toEqual([['kortix.app.crashed', 'kortix']]);
+    expect(revivals).toHaveLength(APPD_REVIVES_PER_HOUR);
+
+    // Someone fixed it: the next pass finds it ready and ends the streak.
+    appdStatus[box(ALWAYS)] = { status: 'running', ready: true };
+    await runAppKeepAlive(new Date(), true);
+    expect((await work()).alertFailingSince).toBeNull();
+    const after = await appEvents();
+    expect(after.map((event) => event.data.name).sort()).toEqual(['kortix.app.crashed', 'kortix.app.recovered']);
+  });
+
+  test('the restart budget is the release\'s supervisor_restarted events: a new leader with no memory still finds it spent', async () => {
+    await seed(ALWAYS, { alwaysOn: true, status: 'running' });
+    const slug = `keep-alive-${ALWAYS.app.slice(-3)}`;
+    await db.insert(projectTriggerRuntime).values({
+      projectId: PROJECT_ID, slug: 'status-work', triggerType: 'app', enabled: true, scheduleRevision: 'a'.repeat(64),
+      scheduleSpec: { slug: 'status-work', type: 'app', agent: 'default', enabled: true, app: slug, filter: { 'event.name': 'status.changed' } },
+    });
+    // Three restarts by the leader before this one, 50, 30 and 10 minutes ago; one 70 minutes ago is outside the hour.
+    for (const minutesAgo of [70, 50, 30, 10]) {
+      await db.insert(appDeploymentEvents).values({
+        deploymentId: ALWAYS.dep, runtimeId: ALWAYS.rt, level: 'warn', type: 'supervisor_restarted', message: 'x',
+        createdAt: new Date(Date.now() - minutesAgo * 60_000),
+      });
+    }
+    appdStatus[box(ALWAYS)] = 'down';
+    await runAppKeepAlive(new Date(), true);
+    expect(revivals).toEqual([]);
+    const [work] = await db.select().from(projectTriggerRuntime).where(and(eq(projectTriggerRuntime.projectId, PROJECT_ID), eq(projectTriggerRuntime.slug, 'status-work')));
+    expect(work!.alertSource).toBe('crash');
+    // A second leader (no crash episode in memory) writes no second kortix.app.crashed for the same open alert.
+    resetCrashEpisodesForTest();
+    await runAppKeepAlive(new Date(), true);
+    const crashed = (await appEvents()).filter((event) => event.data.name === 'kortix.app.crashed');
+    expect(crashed).toHaveLength(1);
+  });
+
+  test('crashVerdict: any machine past its budget is a crash; every machine ready ends it; anything else changes nothing', () => {
+    expect(crashVerdict(['ready', 'spent'])).toBe('crashed');
+    expect(crashVerdict(['ready', 'ready'])).toBe('ready');
+    expect(crashVerdict(['ready', 'other'])).toBe('unknown');
+    expect(crashVerdict([])).toBe('unknown');
+  });
+
+  test('two machines, one down past its budget: the crash alert stays open (no flapping), and a second crash after recovery is a new event', async () => {
+    await seed(ALWAYS, { alwaysOn: true, status: 'running' });
+    const second = { rt: '00000000-0000-4000-a000-0000000e0399' };
+    await db.insert(appRuntimes).values({
+      runtimeId: second.rt, deploymentId: ALWAYS.dep, accountId: ACCOUNT_ID, provider: 'platinum',
+      externalId: box(second), status: 'running', controlTokenHash: 'test',
+    });
+    const slug = `keep-alive-${ALWAYS.app.slice(-3)}`;
+    await db.insert(projectTriggerRuntime).values({
+      projectId: PROJECT_ID, slug: 'status-work', triggerType: 'app', enabled: true, scheduleRevision: 'a'.repeat(64),
+      scheduleSpec: { slug: 'status-work', type: 'app', agent: 'default', enabled: true, app: slug, filter: { 'event.name': 'status.changed' } },
+    });
+    const work = async () => (await db.select().from(projectTriggerRuntime).where(and(eq(projectTriggerRuntime.projectId, PROJECT_ID), eq(projectTriggerRuntime.slug, 'status-work'))))[0]!;
+    const crashedEvents = async () => (await appEvents()).filter((event) => event.data.name === 'kortix.app.crashed');
+    appdStatus[box(ALWAYS)] = 'down';
+    for (let pass = 0; pass < APPD_REVIVES_PER_HOUR + 1; pass += 1) await runAppKeepAlive(new Date(), true);
+    const opened = (await work()).alertFailingSince;
+    expect((await work()).alertSource).toBe('crash');
+    // The healthy machine does not clear what the crashed one raised.
+    await runAppKeepAlive(new Date(), true);
+    await runAppKeepAlive(new Date(), true);
+    expect((await work()).alertFailingSince).toEqual(opened);
+    expect(await crashedEvents()).toHaveLength(1);
+
+    // Both ready: it ends. Down again within the hour (budget still spent): a new episode, a new event.
+    appdStatus[box(ALWAYS)] = { status: 'running', ready: true };
+    await runAppKeepAlive(new Date(), true);
+    expect((await work()).alertFailingSince).toBeNull();
+    appdStatus[box(ALWAYS)] = 'down';
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await runAppKeepAlive(new Date(), true);
+    expect((await work()).alertSource).toBe('crash');
+    expect(await crashedEvents()).toHaveLength(2);
+  });
+
+  test('a healthy supervisor, and one failed for a named reason a restart cannot fix, are left alone', async () => {
+    await seed(ALWAYS, { alwaysOn: true, status: 'running' });
+    expect(await runAppKeepAlive(new Date(), true)).toMatchObject({ confirmed: 1, revived: 0 });
+    appdStatus[box(ALWAYS)] = { status: 'failed', ready: false, reason: 'mount_missing' };
+    expect(await runAppKeepAlive(new Date(), true)).toMatchObject({ revived: 0 });
+    appdStatus[box(ALWAYS)] = { status: 'failed', ready: false };
+    expect(await runAppKeepAlive(new Date(), true)).toMatchObject({ revived: 1 });
+    expect(revivals).toEqual([box(ALWAYS)]);
+  });
 
   test('the idle reaper stops an idle on-demand App and leaves an idle always-on App running', async () => {
     const past = new Date(Date.now() - 60_000);
@@ -220,16 +358,6 @@ withDb('always-on Apps: the provider is the truth, and liveness is stamped', () 
     expect(result?.confirmed).toBe(1);
     expect(alive).toEqual([{ runtimeId: ALWAYS.rt, at: now }]);
     expect(await status(ALWAYS.rt)).toBe('running');
-    // Platinum runs an always-on App persistent: no renewal needed.
-    expect(renewals).toEqual([]);
-  });
-
-  test('on Daytona the provider idle timer is renewed every pass', async () => {
-    await seed(ALWAYS, { alwaysOn: true, status: 'running', provider: 'daytona' });
-
-    await runAppKeepAlive(new Date(), true);
-
-    expect(renewals).toEqual([box(ALWAYS)]);
   });
 
   test('a row that says running for a VM the provider stopped is corrected and restarted through the wake gate', async () => {
@@ -325,6 +453,20 @@ withDb('always-on Apps: supervisor refreshes', () => {
     expect(new Set(queued.map((row) => row.runtimeVersion))).toEqual(new Set([APP_RUNTIME_VERSION]));
   });
 
+  // A legacy App deployed before Daytona's removal still names it. Its
+  // refresh rebuilds on Platinum, never on the removed provider.
+  test('a refresh of a legacy Daytona App builds on Platinum', async () => {
+    const saved = { ALLOWED_SANDBOX_PROVIDERS: config.ALLOWED_SANDBOX_PROVIDERS, PLATINUM_API_KEY: config.PLATINUM_API_KEY };
+    try {
+      Object.assign(config, { ALLOWED_SANDBOX_PROVIDERS: ['platinum'], PLATINUM_API_KEY: 'test-platinum-key' });
+      await seed(ALWAYS, { alwaysOn: true, status: 'running', provider: 'daytona', runtimeVersion: 'older:appd-0000000000000000' });
+      expect((await runAppKeepAlive(new Date(), true))?.refreshed).toBe(1);
+      expect((await systemDeployments(ALWAYS.app)).map((row) => [row.status, row.hostingProvider])).toEqual([['queued', 'platinum']]);
+    } finally {
+      Object.assign(config, saved);
+    }
+  });
+
   test('a refresh that failed deterministically is never queued again for the same artifact and supervisor', async () => {
     await seed(ALWAYS, { alwaysOn: true, status: 'running', runtimeVersion: 'older:appd-0000000000000000' });
     await db.insert(appDeployments).values({
@@ -337,6 +479,32 @@ withDb('always-on Apps: supervisor refreshes', () => {
       expect((await runAppKeepAlive(new Date(), true))?.refreshed).toBe(0);
     }
     expect((await systemDeployments(ALWAYS.app)).map((row) => row.status)).toEqual(['failed']);
+  });
+
+  test('an unfunded account gets no refresh, not even a failed one; funded again, the next pass queues it', async () => {
+    await seed(ALWAYS, { alwaysOn: true, status: 'running', runtimeVersion: 'older:appd-0000000000000000' });
+    unfundedAccounts.add(ACCOUNT_ID);
+
+    for (let pass = 0; pass < 3; pass += 1) {
+      expect((await runAppKeepAlive(new Date(), true))?.refreshed).toBe(0);
+    }
+    expect(await systemDeployments(ALWAYS.app)).toEqual([]);
+
+    unfundedAccounts.delete(ACCOUNT_ID);
+    expect((await runAppKeepAlive(new Date(), true))?.refreshed).toBe(1);
+    expect((await systemDeployments(ALWAYS.app)).map((row) => row.status)).toEqual(['queued']);
+  });
+
+  test('an account_unfunded refresh failure is retried once the account is funded and the hour is up', async () => {
+    await seed(ALWAYS, { alwaysOn: true, status: 'running', runtimeVersion: 'older:appd-0000000000000000' });
+    await db.insert(appDeployments).values({
+      appId: ALWAYS.app, artifactId: ARTIFACT_ID, version: 2, status: 'failed', errorCode: 'account_unfunded',
+      failedAt: new Date(Date.now() - REFRESH_RETRY_AFTER_MS - 60_000), sourceKind: 'dockerfile', hostingType: 'sandbox',
+      runtimeVersion: APP_RUNTIME_VERSION, createdBy: PROJECT_ID, actorType: 'system',
+    });
+
+    expect((await runAppKeepAlive(new Date(), true))?.refreshed).toBe(1);
+    expect((await systemDeployments(ALWAYS.app)).map((row) => row.status).sort()).toEqual(['failed', 'queued']);
   });
 
   test('a refresh that failed for a reason that may pass is retried once the hour is up, not before', async () => {

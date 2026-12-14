@@ -9,6 +9,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 
+import { Button } from '@kortix/ui/button';
 import { SESSION_TRANSCRIPT_CLASS } from '@kortix/ui/session/thread/session-body';
 import { SessionBusyIndicator, ThrottledMarkdown } from '@kortix/ui/session';
 
@@ -19,6 +20,38 @@ interface Scenario {
   id: string;
   label: string;
   text: (origin: string) => string;
+}
+
+/**
+ * Synthetic artifacts for the "Artifact links" scenario, one per kind. They are seeded into this
+ * page's query cache under the key `ArtifactLink` reads (`packages/ui/src/markdown/artifact-link.tsx`),
+ * so each link shows its kind glyph with no backend. The last id is never seeded: it is the link
+ * the viewer cannot open, which stays a plain link.
+ */
+const DEBUG_PROJECT = '00000000-0000-4000-8000-000000000000';
+const DEBUG_ARTIFACTS = [
+  { id: '00000000-0000-4000-8000-0000000000d1', title: 'Launch plan', type: 'doc', kind: 'doc', entry: 'launch-plan.md' },
+  { id: '00000000-0000-4000-8000-0000000000d2', title: 'Monthly budget', type: 'html', kind: 'sheet', entry: 'index.html' },
+  { id: '00000000-0000-4000-8000-0000000000d3', title: 'Product launch deck', type: 'html', kind: 'slides', entry: 'index.html' },
+  { id: '00000000-0000-4000-8000-0000000000d4', title: 'Portfolio', type: 'html', kind: 'page', entry: 'index.html' },
+  { id: '00000000-0000-4000-8000-0000000000d5', title: 'Signed contract', type: 'file', kind: 'pdf', entry: 'contract.pdf' },
+] as const;
+const DEBUG_MISSING_ARTIFACT = '00000000-0000-4000-8000-0000000000d6';
+const debugArtifactHref = (id: string) => `/workspaces/${DEBUG_PROJECT}/artifacts/${id}`;
+
+function seedDebugArtifacts(client: QueryClient) {
+  for (const a of DEBUG_ARTIFACTS) {
+    client.setQueryData(['artifact-link-project', DEBUG_PROJECT, a.id], {
+      artifact_id: a.id,
+      project_id: DEBUG_PROJECT,
+      title: a.title,
+      description: null,
+      type: a.type,
+      kind: a.kind,
+      entry: a.entry,
+      updated_at: '2026-12-01T10:00:00.000Z',
+    });
+  }
 }
 
 const SCENARIOS: Scenario[] = [
@@ -100,32 +133,68 @@ const SCENARIOS: Scenario[] = [
         'A bare URL: https://kortix.com/docs',
       ].join('\n'),
   },
+  {
+    // A link to an artifact shows its kind glyph before the label: one per kind, a bare URL
+    // (the title replaces it), a bold label, and one the viewer cannot open (a plain link).
+    id: 'artifact-links',
+    label: 'Artifact links',
+    text: (origin) => {
+      const [doc, sheet, slides, page, pdf] = DEBUG_ARTIFACTS.map((a) => debugArtifactHref(a.id));
+      return [
+        `Created **[Launch plan](${doc})** in your Library.`,
+        '',
+        `- The numbers are in [Monthly budget](${sheet}), the story in [Product launch deck](${slides}).`,
+        `- The site: [Portfolio](${page}). The contract: [Signed contract](${pdf}).`,
+        `- A bare link: ${origin}${doc}`,
+        `- [A doc you cannot open](${debugArtifactHref(DEBUG_MISSING_ARTIFACT)}) stays a plain link.`,
+      ].join('\n');
+    },
+  },
+  {
+    // GFM task list: the read-only checkbox beside body text.
+    id: 'task-list',
+    label: 'Task list',
+    text: () =>
+      [
+        'Cleanup done:',
+        '',
+        '- [x] Redis client removed',
+        '- [x] Queue workers moved to the job table',
+        '- [ ] Old cache keys deleted after the next deploy',
+      ].join('\n'),
+  },
+  {
+    // The app has no `/drives` route: each drive link opens the file preview.
+    id: 'drive-file-links',
+    label: 'Drive file links',
+    text: (origin) =>
+      [
+        'The photo is in your Drive:',
+        '',
+        '- [Download](/drives/me/Team%20photos/avatar.jpg)',
+        `- [Download (absolute link)](${origin}/drives/me/Team%20photos/avatar.jpg)`,
+        '- [Another site](https://example.com/drives/me/avatar.jpg) stays a web link',
+      ].join('\n'),
+  },
+  {
+    // An agent writes full URLs to this app. A click navigates in place, with
+    // no page load; a Cmd/Ctrl click still opens a new tab.
+    id: 'app-links',
+    label: 'App links',
+    text: (origin) =>
+      [
+        'Open these in place:',
+        '',
+        `- [Review](${origin}/debug/stream?scenario=app-links&at=end&working=0&from=absolute)`,
+        `- [Settings](${origin}/settings)`,
+        '- [Another site](https://example.com/settings) opens a new tab',
+      ].join('\n'),
+  },
 ];
 
 /** ~100 characters a second, about what a model streams. */
 const TICK_MS = 40;
 const CHARS_PER_TICK = 4;
-
-function Control({
-  label,
-  onClick,
-  active = false,
-}: {
-  label: string;
-  onClick: () => void;
-  active?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className="border-border text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground rounded-md border px-3 py-1.5 text-xs"
-    >
-      {label}
-    </button>
-  );
-}
 
 /**
  * The first state, from `?scenario=…&at=…&working=…`. `until=<text>` stops just
@@ -133,9 +202,9 @@ function Control({
  * counting characters. With neither `at` nor `until`, the replay plays from 0.
  */
 function replayFromUrl() {
-  const params = new URLSearchParams(window.location.search);
+  const params = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
   const scenario = SCENARIOS.find((s) => s.id === params.get('scenario')) ?? SCENARIOS[0];
-  const text = scenario.text(window.location.origin);
+  const text = scenario.text(typeof window !== 'undefined' ? window.location.origin : '');
   const atParam = params.get('at');
   const until = params.get('until');
   const untilIndex = until ? text.indexOf(until) : -1;
@@ -154,9 +223,11 @@ function replayFromUrl() {
 }
 
 export function DebugStreamHarness() {
-  const [queryClient] = useState(
-    () => new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } }),
-  );
+  const [queryClient] = useState(() => {
+    const client = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } });
+    seedDebugArtifacts(client);
+    return client;
+  });
   const [initial] = useState(replayFromUrl);
   const [scenarioId, setScenarioId] = useState(initial.scenarioId);
   const [at, setAt] = useState(initial.at);
@@ -165,7 +236,10 @@ export function DebugStreamHarness() {
 
   const scenario = SCENARIOS.find((s) => s.id === scenarioId) ?? SCENARIOS[0];
   // Setup links are recognised by origin, so the text carries the real one.
-  const text = useMemo(() => scenario.text(window.location.origin), [scenario]);
+  const text = useMemo(
+    () => scenario.text(typeof window !== 'undefined' ? window.location.origin : ''),
+    [scenario],
+  );
   const playing = play && at < text.length;
 
   useEffect(() => {
@@ -199,42 +273,49 @@ export function DebugStreamHarness() {
             </div>
             <div className="flex flex-wrap gap-2">
               {SCENARIOS.map((s) => (
-                <Control
+                <Button
                   key={s.id}
-                  label={s.label}
-                  active={s.id === scenario.id}
+                  variant={s.id === scenario.id ? 'secondary' : 'ghost'}
+                  aria-pressed={s.id === scenario.id}
                   onClick={() => restart(s.id)}
-                />
+                >
+                  {s.label}
+                </Button>
               ))}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Control
-                label={playing ? 'Pause' : 'Play'}
+              <Button
                 onClick={() => {
                   if (at >= text.length) setAt(0);
                   setWorking(true);
                   setPlay(!playing);
                 }}
-              />
-              <Control
-                label="Step +8"
+              >
+                {playing ? 'Pause' : 'Play'}
+              </Button>
+              <Button
                 onClick={() => {
                   setPlay(false);
                   setAt((a) => Math.min(text.length, a + 8));
                 }}
-              />
-              <Control
-                label="To end"
+              >
+                Step +8
+              </Button>
+              <Button
                 onClick={() => {
                   setPlay(false);
                   setAt(text.length);
                 }}
-              />
-              <Control
-                label={working ? 'Turn: working' : 'Turn: ended'}
-                active={!working}
+              >
+                To end
+              </Button>
+              <Button
+                variant={!working ? 'secondary' : 'ghost'}
+                aria-pressed={!working}
                 onClick={() => setWorking((w) => !w)}
-              />
+              >
+                {working ? 'Turn: working' : 'Turn: ended'}
+              </Button>
               <span
                 data-testid="stream-position"
                 className="text-muted-foreground font-mono text-xs tabular-nums"

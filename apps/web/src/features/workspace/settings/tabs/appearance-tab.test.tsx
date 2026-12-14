@@ -5,7 +5,12 @@ import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { AppearanceTabView, DEFAULT_APPEARANCE_TAB_COPY, themeRowValue } from './appearance-tab';
+import {
+  AppearanceTabView,
+  COPY_KEY_ALIASES,
+  DEFAULT_APPEARANCE_TAB_COPY,
+  themeRowValue,
+} from './appearance-tab';
 
 /** A row's expected trigger label: the catalog entry for a Kortix row, the
  *  terminal theme's own name verbatim otherwise — mirrors `nameFor` in
@@ -20,13 +25,9 @@ const headings = (html: string): string[] =>
 
 const html = () => renderToStaticMarkup(<AppearanceTabView />);
 
-const EXPECTED_HEADINGS = [
-  'h2:Appearance',
-  'h3:Theme',
-  'h3:Conversation density',
-  'h3:Rich answers',
-  'h3:Wallpaper',
-];
+// Theme, Rich answers and Fold finished work are rows of one card (row
+// labels, not headings); the picker sections keep their own `h3`.
+const EXPECTED_HEADINGS = ['h2:Appearance', 'h3:Conversation density', 'h3:Wallpaper'];
 
 describe('AppearanceTabView', () => {
   test('renders injected locale copy instead of fixed English labels', () => {
@@ -39,6 +40,8 @@ describe('AppearanceTabView', () => {
           conversationDensityDescription: 'Колико детаља се приказује.',
           richAnswers: 'Богати одговори',
           richAnswersDescription: 'Прикажи поређења као визуелне приказе.',
+          foldFinishedWork: 'Скупи завршени рад',
+          foldFinishedWorkDescription: 'Кораци завршеног одговора се скупљају.',
           wallpaper: 'Позадина',
           wallpaperDescription: 'Позадина радног простора.',
           themes: {
@@ -54,19 +57,23 @@ describe('AppearanceTabView', () => {
             darkThemes: 'Тамне теме',
           },
           themeSearch: { placeholder: 'Претражи теме…', empty: 'Нема пронађених тема' },
-          densities: {
-            normal: { label: 'Нормално', description: 'Пуни приказ' },
-            minimal: { label: 'Минимално', description: 'Сажети приказ' },
-          },
+          densities: { normal: 'Нормално', minimal: 'Минимално' },
           wallpapers: {
             dither: 'Дитеринг',
-            brandmark: 'Знак бренда',
-            nebula: 'Пикселски зраци',
-            silk: 'Свила',
-            grain: 'Зрно',
-            neuro: 'Неуро',
+            ember: 'Жар',
+            prism: 'Призма',
+            tide: 'Плима',
+            aurora: 'Аурора',
+            dusk: 'Сумрак',
+            eclipse: 'Помрачење',
+            lagoon: 'Лагуна',
+            cumulus: 'Кумулус',
+            moss: 'Маховина',
+            iris: 'Ирис',
+            custom: 'Прилагођено',
             blank: 'Празно',
           },
+          custom: DEFAULT_APPEARANCE_TAB_COPY.custom,
           defaultWallpaper: 'Подразумевано',
         }}
       />,
@@ -75,15 +82,15 @@ describe('AppearanceTabView', () => {
     expect(out).toContain('Густина разговора');
     expect(out).toContain('Богати одговори');
     expect(out).toContain('Системска');
-    expect(out).toContain('Пикселски зраци');
+    expect(out).toContain('Помрачење');
     expect(out).not.toContain('>Theme<');
   });
 
-  test('theme leads, then density, rich answers, wallpaper — one h2, the rest h3', () => {
+  test('theme leads, then density, rich answers, fold finished work, wallpaper — one h2, the rest h3', () => {
     expect(headings(html())).toEqual(EXPECTED_HEADINGS);
   });
 
-  // The Select's own option list renders in a Radix portal, which static
+  // The Select's own option list renders in a portal, which static
   // markup cannot reach — `INTERFACE_THEME_OPTIONS` is locked in
   // user-menu.test.tsx. What IS reachable is the trigger: it names and
   // previews the selection, for every one of the 117 rows (System, the 4
@@ -124,18 +131,11 @@ describe('AppearanceTabView', () => {
     for (const wp of WALLPAPERS) expect(out).toContain(wp.name);
   });
 
-  test('a separator sits between every consecutive section', () => {
+  test('Theme, Rich answers and Fold finished work share one card of rows', () => {
     const out = html();
-    const sectionStarts = EXPECTED_HEADINGS.filter((h) => h.startsWith('h3:')).map((h) =>
-      out.indexOf(`>${h.slice(3)}<`),
-    );
-    expect(sectionStarts.every((i) => i >= 0)).toBe(true);
-    const separators = [...out.matchAll(/data-slot="separator"/g)].map((m) => m.index ?? -1);
-    expect(separators).toHaveLength(sectionStarts.length - 1);
-    for (let i = 0; i < separators.length; i++) {
-      expect(separators[i]).toBeGreaterThan(sectionStarts[i]);
-      expect(separators[i]).toBeLessThan(sectionStarts[i + 1]);
-    }
+    const group = out.slice(out.indexOf('data-slot="settings-row-group"'));
+    const card = group.slice(0, group.indexOf('Conversation density'));
+    for (const label of ['Theme', 'Rich answers', 'Fold finished work']) expect(card).toContain(`>${label}<`);
   });
 
   /**
@@ -186,4 +186,32 @@ describe('theme picker opening highlight', () => {
     expect(themeRowValue(darkTerminal.value, copy)).toBe(`${labelFor(darkTerminal)} ${darkTerminal.value} ${copy.themeGroups.darkThemes}`);
     expect(themeRowValue(lightTerminal.value, copy)).toBe(`${labelFor(lightTerminal)} ${lightTerminal.value} ${copy.themeGroups.lightThemes}`);
   });
+});
+
+describe('Appearance catalogs', () => {
+  // Every leaf of the default copy is looked up under `settings.appearance`.
+  // A key that lands anywhere else renders as its raw path.
+  const leaves = (value: unknown, prefix = ''): string[] =>
+    typeof value === 'object' && value !== null
+      ? Object.entries(value).flatMap(([key, child]) => leaves(child, prefix ? `${prefix}.${key}` : key))
+      : [prefix];
+  const paths = leaves(DEFAULT_APPEARANCE_TAB_COPY).map((key) => COPY_KEY_ALIASES[key] ?? key);
+
+  for (const locale of ['en', 'de', 'es', 'fr', 'it', 'ja', 'pt', 'sr', 'zh']) {
+    test(`${locale} has every Appearance label`, () => {
+      const catalog = JSON.parse(
+        readFileSync(join(import.meta.dir, `../../../../../translations/${locale}.json`), 'utf8'),
+      ) as { settings: { appearance: Record<string, unknown> } };
+      const missing = paths.filter(
+        (path) =>
+          typeof path
+            .split('.')
+            .reduce<unknown>(
+              (node, key) => (node as Record<string, unknown> | undefined)?.[key],
+              catalog.settings.appearance,
+            ) !== 'string',
+      );
+      expect(missing).toEqual([]);
+    });
+  }
 });

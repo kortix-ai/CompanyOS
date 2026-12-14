@@ -1,13 +1,15 @@
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants, existsSync } from 'node:fs'
-import { chmod, mkdir, open, readFile, readdir, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, open, readFile, readdir, readlink, rename, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import * as tar from 'tar'
 import {
   isPlainConfigDir,
   isPlainRelativePath,
+  VIEW_KEY,
+  VOLUME_VERSION_ID,
   type ConfigReleaseFile,
 } from './descriptor'
 import { logger } from '@/lib/log/logger'
@@ -17,8 +19,8 @@ import { withReleaseStoreLock } from '@/lib/release-store-lock'
 /**
  * The store of config releases, OUTSIDE the repository.
  *
- * WHY IT EXISTS. OpenCode reads its agents, skills, tools and plugins from
- * `OPENCODE_CONFIG_DIR`. That used to be the working tree's config dir: the
+ * WHY IT EXISTS. The runtime used to read its agents, skills, tools and
+ * plugins from the working tree's config dir: the
  * project's tracked source, the session's scratch space, and the runtime's
  * config, in one directory. A config reload then wrote the base branch's files
  * into the session's tracked tree. An agent's `git add -A` swept them into a
@@ -37,7 +39,8 @@ import { withReleaseStoreLock } from '@/lib/release-store-lock'
  * compared to the descriptor, and a file the descriptor does not list is
  * refused. The in-box agent runs as the same user with sudo, so read-only
  * mode bits only stop accidents. The guarantee is `verifyRelease`, which runs
- * before every spawn: a copy that does not match is rebuilt or skipped.
+ * at boot and before a convergence keeps the running release: a copy that
+ * does not match is rebuilt or skipped.
  */
 
 /**
@@ -57,10 +60,11 @@ const RELEASE_ID = /^[0-9a-f]{64}$/
 const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 
 /**
- * Written by the platform INTO a release's OpenCode config dir after
- * extraction, so neither sealed nor verified afterwards: OpenCode's installer
- * rewrites the plugin pin and the lockfile at spawn, and dependencies are
- * linked in from the image's baked set. Extraction itself verifies these files
+ * Written INTO a release's OpenCode config dir after extraction by a daemon
+ * built before the sunset: OpenCode's installer rewrote the plugin pin and the
+ * lockfile at spawn, and dependencies were linked in from the image's baked
+ * set. A release that daemon built still holds them, so they are neither
+ * sealed nor verified after extraction. Extraction itself verifies these files
  * like every other file. At the repository root they are project files.
  */
 const PLATFORM_WRITTEN = new Set(['package.json', 'bun.lock', 'bun.lockb', 'package-lock.json'])
@@ -69,8 +73,15 @@ const PLATFORM_WRITTEN_DIRS = new Set(['node_modules'])
 /** Everything the daemon keeps about a release, beside its directory. */
 export interface ReleaseManifest {
   release_id: string
+  /** The commit; for a config volume release, the API's stand-in (no git object). */
   source_commit: string
-  /** The OpenCode config dir inside the release, or null when the repository has none. */
+  /** The config volume version the release was built from (`vc_…`). Absent or null for a git release. */
+  source_version?: string | null
+  /**
+   * The OpenCode config dir a daemon built before the sunset recorded for the
+   * release; its platform-written files there still verify (`isPlatformWritten`).
+   * Null for every release this daemon builds: it reads no harness config dir.
+   */
   config_dir: string | null
   config_tree_id: string
   /** The API path of the archive, to rebuild a tampered copy. '' when the release has none (v3, over the cap). */
@@ -84,6 +95,20 @@ export interface ReleaseManifest {
    * so a restarted daemon renders the same statement without asking the API.
    */
   agent_repoint_reason?: string | null
+  /**
+   * The session view this copy holds no file outside of: the view the release
+   * was built under, or the last view `purgeToView` cut it to. Absent for a
+   * release built without a view (every API before path access, the flag off).
+   */
+  view_key?: string | null
+  /**
+   * Set when a view cut removed this release's compiled governance
+   * (`purgeToView`): it held config the new view does not show. Its files
+   * still verify, but it is never applied from this manifest again. Boot falls
+   * back past it, and only a descriptor brings the release back, with the
+   * governance the view gets.
+   */
+  governance_removed?: boolean
 }
 
 /** `/opt/kortix/config/current.json`: the last release proven on this box. */
@@ -110,28 +135,6 @@ export function releaseDir(root: string, releaseId: string): string {
   return join(root, releaseId)
 }
 
-/**
- * The release root `path` is in (a release is a checkout of the repository at
- * one commit), or null when `path` is not inside a release in the store.
- * @deprecated OpenCode only. OpenCode is sunset: no new code. See harness/README.md "OpenCode sunset".
- */
-export function releaseRootOf(path: string, root: string = bootConfigRoot()): string | null {
-  const rel = relative(resolve(root), resolve(path))
-  if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null
-  const first = rel.split(sep)[0]!
-  return isReleaseId(first) ? join(resolve(root), first) : null
-}
-
-/**
- * The release's files under its OpenCode config dir, relative to that dir.
- * @deprecated OpenCode only. OpenCode is sunset: no new code. See harness/README.md "OpenCode sunset".
- */
-export function configDirFiles(files: readonly ConfigReleaseFile[], configDir: string | null): ConfigReleaseFile[] {
-  if (!configDir) return []
-  const prefix = `${configDir}/`
-  return files.filter(([path]) => path.startsWith(prefix)).map(([path, mode, blob]) => [path.slice(prefix.length), mode, blob])
-}
-
 function manifestPath(root: string, releaseId: string): string {
   return `${releaseDir(root, releaseId)}.json`
 }
@@ -153,17 +156,10 @@ async function managedSkillNames(dir: string | undefined): Promise<Set<string>> 
 }
 
 /**
- * Is `dir` a release in the store (the platform's own copy)?
- * @deprecated OpenCode only. OpenCode is sunset: no new code. See harness/README.md "OpenCode sunset".
- */
-export function isInReleaseStore(dir: string, root: string = bootConfigRoot()): boolean {
-  return insideRoot(root, dir)
-}
-
-/**
- * A path inside a release the platform writes after extraction: the
- * dependencies and lockfiles of the OpenCode config dir, and the managed-skill
- * overlay in the `skills/` it lands in (the root's, or the config dir's own).
+ * A path inside a release that a daemon built before the sunset wrote after
+ * extraction: the dependencies and lockfiles of the OpenCode config dir, and
+ * the managed-skill overlay in the `skills/` it lands in (the root's, or the
+ * config dir's own). Such a release still verifies on this daemon.
  */
 function isPlatformWritten(path: string, managed: Set<string>, configDir: string | null): boolean {
   const inConfig = configDir && path.startsWith(`${configDir}/`) ? path.slice(configDir.length + 1) : null
@@ -223,46 +219,24 @@ async function readArchive(archive: Buffer): Promise<Map<string, ArchiveMember>>
   }
   const members = new Map<string, ArchiveMember>()
   const problems: string[] = []
-  const pending: Promise<void>[] = []
-  await new Promise<void>((resolvePromise, reject) => {
-    const parser = new tar.Parser({ strict: true })
-    parser.on('entry', (entry: tar.ReadEntry) => {
-      const path = entry.path.replace(/\/+$/, '')
-      if (entry.type === 'Directory') {
-        entry.resume()
-        return
-      }
-      if (entry.type !== 'File' && entry.type !== 'OldFile' && entry.type !== 'SymbolicLink') {
-        problems.push(`${path}: unsupported entry type ${entry.type}`)
-        entry.resume()
-        return
-      }
-      if (members.has(path)) problems.push(`${path}: listed twice in the archive`)
-      if (entry.type === 'SymbolicLink') {
-        members.set(path, { kind: 'symlink', content: Buffer.from(entry.linkpath ?? ''), executable: false })
-        entry.resume()
-        return
-      }
-      const chunks: Buffer[] = []
-      pending.push(
-        new Promise<void>((done) => {
-          entry.on('data', (chunk: Buffer) => chunks.push(chunk))
-          entry.on('end', () => {
-            members.set(path, {
-              kind: 'file',
-              content: Buffer.concat(chunks),
-              executable: ((entry.mode ?? 0) & 0o111) !== 0,
-            })
-            done()
-          })
-        }),
-      )
+  for await (const entry of tar.entries(tarBytes, { strict: true })) {
+    const path = entry.path.replace(/\/+$/, '')
+    if (entry.type === 'Directory') continue
+    if (entry.type !== 'File' && entry.type !== 'OldFile' && entry.type !== 'SymbolicLink') {
+      problems.push(`${path}: unsupported entry type ${entry.type}`)
+      continue
+    }
+    if (members.has(path)) problems.push(`${path}: listed twice in the archive`)
+    if (entry.type === 'SymbolicLink') {
+      members.set(path, { kind: 'symlink', content: Buffer.from(entry.linkpath ?? ''), executable: false })
+      continue
+    }
+    members.set(path, {
+      kind: 'file',
+      content: Buffer.from(await entry.bytes()),
+      executable: ((entry.mode ?? 0) & 0o111) !== 0,
     })
-    parser.on('error', reject)
-    parser.on('end', () => resolvePromise())
-    parser.end(tarBytes)
-  })
-  await Promise.all(pending)
+  }
   if (problems.length > 0) throw new Error(`boot config: archive refused: ${problems.join('; ')}`)
   return members
 }
@@ -305,11 +279,15 @@ export async function extractConfigArchive(
   for (const [target, linkText] of symlinks) await symlink(linkText.toString('utf8'), target)
 }
 
-export async function writeReleaseManifest(root: string, manifest: ReleaseManifest): Promise<void> {
+async function writeStoreJson(root: string, name: string, value: unknown, destination = () => join(root, name)): Promise<void> {
   await mkdir(root, { recursive: true })
-  const staged = join(root, `${manifest.release_id}.json.${randomUUID()}.tmp`)
-  await writeFile(staged, `${JSON.stringify(manifest)}\n`, { mode: 0o644 })
-  await rename(staged, manifestPath(root, manifest.release_id))
+  const staged = join(root, `${name}.${randomUUID()}.tmp`)
+  await writeFile(staged, `${JSON.stringify(value)}\n`, { mode: 0o644 })
+  await rename(staged, destination())
+}
+
+export async function writeReleaseManifest(root: string, manifest: ReleaseManifest): Promise<void> {
+  await writeStoreJson(root, `${manifest.release_id}.json`, manifest, () => manifestPath(root, manifest.release_id))
 }
 
 /** The manifest of a release in the store, or null when it is missing or malformed. */
@@ -318,6 +296,7 @@ export async function readReleaseManifest(root: string, releaseId: string): Prom
     const parsed = JSON.parse(await readFile(manifestPath(root, releaseId), 'utf8')) as ReleaseManifest
     if (parsed.release_id !== releaseId) return null
     if (!OBJECT_ID.test(parsed.source_commit) || !OBJECT_ID.test(parsed.config_tree_id)) return null
+    if (parsed.source_version != null && (typeof parsed.source_version !== 'string' || !VOLUME_VERSION_ID.test(parsed.source_version))) return null
     if (parsed.config_dir !== null && (typeof parsed.config_dir !== 'string' || !isPlainConfigDir(parsed.config_dir))) return null
     if (typeof parsed.archive_url !== 'string' || !Array.isArray(parsed.files)) return null
     if (parsed.compiled_governance !== null && typeof parsed.compiled_governance !== 'string') return null
@@ -329,6 +308,8 @@ export async function readReleaseManifest(root: string, releaseId: string): Prom
     ) {
       return null
     }
+    if (parsed.view_key != null && (typeof parsed.view_key !== 'string' || !VIEW_KEY.test(parsed.view_key))) return null
+    if (parsed.governance_removed !== undefined && typeof parsed.governance_removed !== 'boolean') return null
     assertFileList(parsed.files)
     return parsed
   } catch {
@@ -339,15 +320,13 @@ export async function readReleaseManifest(root: string, releaseId: string): Prom
 /**
  * Build `<root>/<release_id>` from a downloaded archive.
  *
- * Extract and verify into `<release_id>.<uuid>.tmp`, run `prepare` there
- * (dependencies, the managed-skill overlay), seal the project files, then
- * rename into place. A reader never sees a half-built release.
+ * Extract and verify into `<release_id>.<uuid>.tmp`, seal the project files,
+ * then rename into place. A reader never sees a half-built release.
  */
 export async function materializeRelease(input: {
   root?: string
   manifest: ReleaseManifest
   archive: Buffer
-  prepare?: (stagedDir: string) => Promise<void>
   managedSkillsDir?: string
 }): Promise<{ dir: string }> {
   return install(input, 'archive', (staged) => extractConfigArchive(input.archive, input.manifest.files, staged))
@@ -366,15 +345,14 @@ export async function materializeReleaseFromTree(input: {
   manifest: ReleaseManifest
   source: string
   transport: 'snapshot' | 'git'
-  prepare?: (stagedDir: string) => Promise<void>
   managedSkillsDir?: string
 }): Promise<{ dir: string }> {
   return install(input, input.transport, (staged) => stageFromTree(input.source, input.manifest.files, staged))
 }
 
-/** Stage, prepare, seal, rename into place, write the manifest. */
+/** Stage, seal, rename into place, write the manifest. */
 async function install(
-  input: { root?: string; manifest: ReleaseManifest; prepare?: (stagedDir: string) => Promise<void>; managedSkillsDir?: string },
+  input: { root?: string; manifest: ReleaseManifest; managedSkillsDir?: string },
   transport: 'archive' | 'snapshot' | 'git',
   stage: (staged: string) => Promise<void>,
 ): Promise<{ dir: string }> {
@@ -385,9 +363,8 @@ async function install(
   const staged = `${dir}.${randomUUID()}.tmp`
   try {
     await stage(staged)
-    // The overlay injected by `prepare` and the names `seal` skips must be the same set.
+    // The managed-skill names `seal` skips are read under the lock the overlay is written under.
     await withReleaseStoreLock(async () => {
-      await input.prepare?.(staged)
       await seal(staged, manifest.files, await managedSkillNames(input.managedSkillsDir), manifest.config_dir)
     })
     if (existsSync(dir)) await removeTree(dir)
@@ -404,6 +381,7 @@ async function install(
   logger.info('[boot-config] release materialized', {
     releaseId: manifest.release_id,
     sourceCommit: manifest.source_commit,
+    sourceVersion: manifest.source_version ?? null,
     dir,
     files: manifest.files.length,
     transport,
@@ -484,27 +462,20 @@ async function stageFromTree(source: string, files: readonly ConfigReleaseFile[]
  * session): an agent's `write` tool answered "Wrote file successfully."
  * for `<release>/skills/<name>/SKILL.md` and for a root-level file, and the
  * next convergence then failed `verifyRelease`, rebuilt the release and
- * respawned OpenCode. The user got a success message, the file vanished, and
- * the runtime restarted with nothing said. Reproduced 4 times.
+ * restarted the runtime. The user got a success message, the file vanished,
+ * and the runtime restarted with nothing said. Reproduced 4 times.
  *
  * A write that will be reverted must fail where it happens, so both are
- * sealed now. The two writers that legitimately need them:
- *
- *  - the dependency pass (`ensureOpencodeConfigDeps`) runs on the STAGED
- *    directory, before this seal, so it is unaffected;
- *  - the managed-skill overlay re-injects into a LIVE release, and unseals
- *    what it needs through `unsealManaged` (`managed-skills.ts`).
+ * sealed now. No writer needs them today: pi installs no dependencies into a
+ * release and reads the managed-skill overlay from its own dir. What a daemon
+ * built before the sunset wrote there stays out of the seal
+ * (`isPlatformWritten`).
  *
  * The ROOT is sealed by `materializeRelease` after the rename, not here:
  * renaming a directory needs write permission on the directory itself.
  *
  * `pruneBootConfigs` already runs `chmod -R u+w` before deleting a release,
  * so the root's mode does not strand an old copy.
- *
- * Verified on the same box: with the root at `0555` OpenCode starts and
- * serves normally. It writes one file there at every spawn, a `.gitignore`
- * of its own bookkeeping, and skips it silently when it cannot — no
- * `EACCES`/`EROFS` in the daemon log or OpenCode's own log.
  */
 async function seal(
   dir: string,
@@ -532,7 +503,7 @@ export interface ReleaseVerifyInput {
   /** The release root. */
   dir: string
   files: readonly ConfigReleaseFile[]
-  /** The release's OpenCode config dir, where the platform writes dependencies. */
+  /** The release's OpenCode config dir, where a daemon built before the sunset wrote dependencies. */
   configDir?: string | null
   managedSkillsDir?: string
 }
@@ -595,7 +566,7 @@ async function verifyReleaseUnlocked(
       if (content === null) return { ok: false, problem: `${path} has the wrong type` }
       if (gitBlobId(content, blob.length) !== blob) return { ok: false, problem: `${path} does not match its blob ID` }
     }
-    // Nothing may be ADDED either: a new agent, tool or second `opencode.json`
+    // Nothing may be ADDED either: a new skill, extension or project tool
     // beside the listed files would be loaded like any other.
     const listed = new Set(input.files.map(([path]) => path))
     for (const path of await walkFiles(input.dir, managed, configDir, listed)) {
@@ -612,9 +583,10 @@ async function verifyReleaseUnlocked(
 /**
  * Every file in a release that the platform did not write, relative to `dir`.
  * Dot entries at the root and at the top of the OpenCode config dir that hold
- * no listed file are left out: they are installer and OpenCode output
- * (`.package-lock.json`, `.gitignore`) that no harness reads as config. A
- * tracked dot entry (`.kortix/`, a committed `.gitignore`) is walked like any other.
+ * no listed file are left out: they are installer and OpenCode output that a
+ * daemon built before the sunset left there (`.package-lock.json`,
+ * `.gitignore`), and pi reads none of them as config. A tracked dot entry
+ * (`.kortix/`, a committed `.gitignore`) is walked like any other.
  */
 async function walkFiles(
   dir: string,
@@ -657,7 +629,7 @@ export async function readBootConfigPointer(root: string = bootConfigRoot()): Pr
     if (typeof parsed.dir !== 'string' || typeof parsed.proven !== 'boolean') return null
     // The file sits in a directory the in-box agent can write. A pointer is only
     // honoured when it names the release's own directory inside the store, so it
-    // cannot aim OpenCode at an arbitrary directory.
+    // cannot aim the runtime at an arbitrary directory.
     if (!insideRoot(root, parsed.dir) || resolve(parsed.dir) !== resolve(releaseDir(root, parsed.release_id))) return null
     return {
       release_id: parsed.release_id,
@@ -671,81 +643,9 @@ export async function readBootConfigPointer(root: string = bootConfigRoot()): Pr
   }
 }
 
-/**
- * `<root>/boot`: the fixed `OPENCODE_CONFIG_DIR` of the process spawned at
- * boot. It is spawned at once, before the checkout and the release exist, and
- * the link is repointed to the chosen config before the workspace gate opens.
- * OpenCode reads the directory at Instance init, on the first
- * directory-scoped request, so the repointed target is what it loads.
- * @deprecated OpenCode only. OpenCode is sunset: no new code. See harness/README.md "OpenCode sunset".
- */
-export function bootLinkPath(root: string = bootConfigRoot()): string {
-  return join(root, 'boot')
-}
-
-/**
- * The directory the boot link names right now, or null when there is no link.
- *
- * `OPENCODE_CONFIG_DIR` is the link and only the link, so this is how anything
- * asks "which config dir does OpenCode read?" without keeping a second copy of
- * the answer in memory.
- * @deprecated OpenCode only. OpenCode is sunset: no new code. See harness/README.md "OpenCode sunset".
- */
-export async function readBootLinkTarget(root: string = bootConfigRoot()): Promise<string | null> {
-  try {
-    return resolve(await readlink(bootLinkPath(root)))
-  } catch {
-    return null
-  }
-}
-
-/**
- * `<root>/boot-release`: the release the boot link's config dir comes from,
- * where project tools load from. Absent when no release is served. A release
- * with no OpenCode config dir serves the image default, so the boot link
- * alone cannot name it.
- * @deprecated OpenCode only. OpenCode is sunset: no new code. See harness/README.md "OpenCode sunset".
- */
-export function bootReleaseLinkPath(root: string = bootConfigRoot()): string {
-  return join(root, 'boot-release')
-}
-
-/**
- * The release root the boot link serves from, or null.
- * @deprecated OpenCode only. OpenCode is sunset: no new code. See harness/README.md "OpenCode sunset".
- */
-export async function readBootReleaseRoot(root: string = bootConfigRoot()): Promise<string | null> {
-  try {
-    return resolve(await readlink(bootReleaseLinkPath(root)))
-  } catch {
-    return null
-  }
-}
-
-/**
- * Point the boot link at `target` with one atomic rename. Returns the link path.
- * @deprecated OpenCode only. OpenCode is sunset: no new code. See harness/README.md "OpenCode sunset".
- */
-export async function pointBootLink(target: string, root: string = bootConfigRoot(), link: string = bootLinkPath(root)): Promise<string> {
-  await mkdir(root, { recursive: true })
-  const staged = `${link}.${randomUUID()}.tmp`
-  await symlink(resolve(target), staged)
-  try {
-    // rename(2) replaces the link itself; it never follows it.
-    await rename(staged, link)
-  } catch (err) {
-    await rm(staged, { force: true }).catch(() => undefined)
-    throw err
-  }
-  return link
-}
-
 /** Written only after a proven promotion. */
 export async function activateBootConfig(root: string, pointer: BootConfigPointer): Promise<void> {
-  await mkdir(root, { recursive: true })
-  const staged = join(root, `${POINTER_FILE}.${randomUUID()}.tmp`)
-  await writeFile(staged, `${JSON.stringify(pointer)}\n`, { mode: 0o644 })
-  await rename(staged, join(root, POINTER_FILE))
+  await writeStoreJson(root, POINTER_FILE, pointer)
 }
 
 export async function deactivateBootConfig(root: string = bootConfigRoot()): Promise<void> {
@@ -774,10 +674,7 @@ export async function quarantineRelease(root: string, releaseId: string, reason:
   if (!isReleaseId(releaseId)) return
   const entries = await readQuarantine(root)
   entries[releaseId] = { reason: reason.slice(0, 500), at: new Date().toISOString() }
-  await mkdir(root, { recursive: true })
-  const staged = join(root, `${QUARANTINE_FILE}.${randomUUID()}.tmp`)
-  await writeFile(staged, `${JSON.stringify(entries)}\n`, { mode: 0o644 })
-  await rename(staged, join(root, QUARANTINE_FILE))
+  await writeStoreJson(root, QUARANTINE_FILE, entries)
 }
 
 async function removeTree(dir: string): Promise<void> {
@@ -787,17 +684,240 @@ async function removeTree(dir: string): Promise<void> {
 }
 
 /**
- * Remove every release except `keep`: its directory, its manifest, and any
- * leftover staging directory. The pointer and the quarantine stay.
+ * Remove abandoned staging entries, not materialized releases. Conversation
+ * history and bootstrap symlinks can still name any earlier release, even
+ * after a daemon restart. The session sandbox owns their lifetime.
+ * Keeping bytes does not authorize them: boot still verifies the chosen release.
+ * Only a change of session view takes files out of them (`purgeToView`).
  */
 export async function pruneBootConfigs(root: string, keep: readonly string[]): Promise<void> {
   const kept = new Set(keep)
   for (const entry of await readdir(root, { withFileTypes: true }).catch(() => [])) {
     if (entry.name === POINTER_FILE || entry.name === QUARANTINE_FILE) continue
     const id = entry.name.slice(0, 64)
-    if (kept.has(id) && (entry.name === id || entry.name === `${id}.json`)) continue
+    // ponytail: retain releases for the sandbox lifetime; add reference tracking only if disk use requires reclamation.
+    if ((kept.has(id) || isReleaseId(id)) && (entry.name === id || entry.name === `${id}.json`)) continue
     const path = join(root, entry.name)
     if (entry.isDirectory()) await removeTree(path).catch(() => undefined)
     else if (entry.name.endsWith('.json') || entry.name.endsWith('.tmp')) await rm(path, { force: true }).catch(() => undefined)
   }
+}
+
+/**
+ * How a change of session view cuts the releases kept on this box: the one
+ * switch for A5 design OQ4 (AD34, decided 2026-12-11: `'files'`).
+ *
+ * - `'files'` (decided, built): delete from every kept release each
+ *   file the new release does not list. A path that stays visible keeps
+ *   working through its old absolute path, so the 2026-11-21 retention rule
+ *   still holds for every path the session may read.
+ * - `'releases'`: remove every kept release whole. Simpler, but it breaks every
+ *   old path, the visible ones too (trap T23).
+ */
+export function viewPurgeMode(): 'files' | 'releases' {
+  return 'files'
+}
+
+export interface ViewPurgeResult {
+  /** Kept releases cut to the view: files deleted where hidden, manifest rewritten. */
+  cut: number
+  /** Kept releases removed whole: none of their files stays visible, or the mode removes releases. */
+  removed: number
+  /** Files and symlinks deleted from kept releases. */
+  files: number
+  /** Kept manifests whose compiled governance was removed: it was not the new release's. */
+  governance: number
+}
+
+/** What a quarantine reason says after a view cut: the daemon's own error text may name a hidden path. */
+export const QUARANTINE_REASON_AFTER_VIEW_CUT = 'quarantined before the session view changed'
+
+/**
+ * Cut every release kept on this box to a session view (A5.2). After it, no
+ * byte from outside the view stays in a kept release or its manifest.
+ *
+ * Releases stay on disk for the sandbox's lifetime (`pruneBootConfigs`), so a
+ * file the session may no longer read would outlive a view change in an older
+ * release (design gap G5, trap T23). For each kept release not yet cut to
+ * `view.key`:
+ *
+ *   1. delete every file and symlink in it that `files` does not list;
+ *   2. remove the folders that leaves empty: no folder name of a hidden path stays;
+ *   3. rewrite its `<id>.json` to the files it still holds, stamped with the
+ *      view, so `verifyRelease` passes against it at the next boot. A compiled
+ *      governance other than the new release's is removed with it
+ *      (`cutManifest`, trap T22).
+ *
+ * A release that keeps no listed file is removed whole, except `running`: the
+ * runtime runs from that folder, so it stays, emptied, and only its manifest
+ * goes. Quarantine reasons are rewritten to one fixed sentence.
+ *
+ * Within one view nothing changes: a release already stamped with `view.key`
+ * (cut to it, or built under it) is skipped, so a file a newer version deletes
+ * stays in the older releases of that view (the 2026-11-21 retention rule).
+ * Files are deleted before the manifest is rewritten, and a manifest before
+ * its folder is removed: a purge that stops halfway leaves the release
+ * unstamped, and the next purge finishes it.
+ *
+ * Paths decide visibility, not blob IDs: an older copy of a path the view
+ * still shows stays. No view (every API before path access, and the flag off):
+ * nothing is cut. The caller never cuts to a descriptor without a file list
+ * (`files: null`): that says nothing about which paths stay visible.
+ */
+export async function purgeToView(input: {
+  root?: string
+  view: { key: string } | null | undefined
+  /** The new release's file list: every path the view shows. */
+  files: readonly ConfigReleaseFile[]
+  /** The new release's compiled governance etag: a kept manifest with another one loses its governance. */
+  governanceEtag: string | null
+  /** The release the runtime runs, if any: its folder is never removed. */
+  running?: string | null
+}): Promise<ViewPurgeResult> {
+  const result: ViewPurgeResult = { cut: 0, removed: 0, files: 0, governance: 0 }
+  const { view } = input
+  if (!view) return result
+  const root = input.root ?? bootConfigRoot()
+  const visible = new Set(input.files.map(([path]) => path))
+  // `verifyRelease` walks a release under this lock: it never sees a half-cut one.
+  await withReleaseStoreLock(async () => {
+    for (const entry of await readdir(root, { withFileTypes: true }).catch(() => [])) {
+      if (!entry.isDirectory() || !isReleaseId(entry.name)) continue
+      const id = entry.name
+      const manifest = await readReleaseManifest(root, id)
+      if (manifest?.view_key === view.key) continue
+      if (viewPurgeMode() === 'releases' && id !== input.running) {
+        await removeRelease(root, id)
+        result.removed += 1
+        continue
+      }
+      const dir = releaseDir(root, id)
+      const held = await listEntries(dir)
+      const hidden = held.filter((path) => !visible.has(path))
+      await deleteEntries(dir, hidden)
+      result.files += hidden.length
+      const kept = manifest ? manifest.files.filter(([path]) => visible.has(path)) : []
+      if (manifest && kept.length > 0) {
+        const cut = cutManifest(manifest, kept, view.key, input.governanceEtag)
+        await writeReleaseManifest(root, cut)
+        result.cut += 1
+        if (cut.compiled_governance_etag !== manifest.compiled_governance_etag) result.governance += 1
+      } else if (id === input.running) {
+        // The runtime runs from this folder: it stays, and no manifest names a hidden path.
+        await rm(manifestPath(root, id), { force: true })
+        result.cut += 1
+      } else if (manifest !== null || hidden.length === held.length) {
+        await removeRelease(root, id)
+        result.removed += 1
+      }
+    }
+    if (result.cut + result.removed > 0) await rewriteQuarantineReasons(root)
+  })
+  if (result.cut + result.removed > 0) {
+    // Counts only: the log never names a hidden path.
+    logger.info('[boot-config] kept releases cut to the session view', { view: view.key.slice(0, 12), ...result })
+  }
+  return result
+}
+
+/**
+ * A kept manifest cut to a view: only the files that stay visible, stamped
+ * with the view. A compiled governance other than the new release's goes, and
+ * the re-point sentence with it: it may hold config the view does not show
+ * (another agent's prompt, trap T22). A release that lost a governance is
+ * marked `governance_removed` and never applied from its manifest again.
+ */
+function cutManifest(
+  manifest: ReleaseManifest,
+  files: ConfigReleaseFile[],
+  viewKey: string,
+  governanceEtag: string | null,
+): ReleaseManifest {
+  const cut: ReleaseManifest = { ...manifest, files, view_key: viewKey }
+  if (manifest.compiled_governance_etag === governanceEtag) return cut
+  return {
+    ...cut,
+    compiled_governance: null,
+    compiled_governance_etag: null,
+    agent_repoint_reason: null,
+    ...(manifest.compiled_governance !== null ? { governance_removed: true } : {}),
+  }
+}
+
+/** Keep every quarantine entry, but not its text: the daemon's error message may name a hidden path. */
+async function rewriteQuarantineReasons(root: string): Promise<void> {
+  const entries = await readQuarantine(root)
+  const ids = Object.keys(entries).filter((id) => entries[id]!.reason !== QUARANTINE_REASON_AFTER_VIEW_CUT)
+  if (ids.length === 0) return
+  for (const id of ids) entries[id] = { ...entries[id]!, reason: QUARANTINE_REASON_AFTER_VIEW_CUT }
+  await writeStoreJson(root, QUARANTINE_FILE, entries)
+}
+
+/**
+ * Does every release kept on this box hold nothing outside view `key`: built
+ * under it, or cut to it? True when the store holds no release. A release
+ * without a readable manifest is unknown: false.
+ */
+export async function releasesCutTo(root: string, key: string): Promise<boolean> {
+  for (const entry of await readdir(root, { withFileTypes: true }).catch(() => [])) {
+    if (!entry.isDirectory() || !isReleaseId(entry.name)) continue
+    if ((await readReleaseManifest(root, entry.name))?.view_key !== key) return false
+  }
+  return true
+}
+
+/** Every file and symlink in `dir`, relative to it. A symlink is listed, never followed. */
+async function listEntries(dir: string, prefix = ''): Promise<string[]> {
+  const found: string[] = []
+  for (const entry of await readdir(join(dir, prefix), { withFileTypes: true })) {
+    const path = prefix ? `${prefix}/${entry.name}` : entry.name
+    if (entry.isDirectory()) found.push(...(await listEntries(dir, path)))
+    else found.push(path)
+  }
+  return found
+}
+
+/**
+ * Delete `paths` (files and symlinks, relative to `dir`) from a sealed
+ * release, then the folders that leaves empty. A folder gets its write bit back
+ * only while an entry in it is deleted, then its own mode again: what stays is
+ * sealed exactly as before.
+ */
+async function deleteEntries(dir: string, paths: readonly string[]): Promise<void> {
+  if (paths.length === 0) return
+  const modes = new Map<string, number>()
+  const writable = async (folder: string) => {
+    if (modes.has(folder)) return
+    const mode = (await lstat(folder)).mode & 0o7777
+    modes.set(folder, mode)
+    await chmod(folder, mode | 0o700)
+  }
+  const folders = new Set<string>()
+  try {
+    for (const path of paths) {
+      const target = join(dir, path)
+      await writable(dirname(target))
+      await unlink(target).catch((err: NodeJS.ErrnoException) => {
+        if (err.code !== 'ENOENT') throw err
+      })
+      const parts = path.split('/')
+      for (let depth = 1; depth < parts.length; depth++) folders.add(parts.slice(0, depth).join('/'))
+    }
+    // Deepest first, so a folder that held only emptied folders goes too.
+    for (const rel of [...folders].sort((a, b) => b.split('/').length - a.split('/').length)) {
+      const folder = join(dir, rel)
+      if ((await readdir(folder)).length > 0) continue
+      await writable(dirname(folder))
+      await rmdir(folder)
+      modes.delete(folder)
+    }
+  } finally {
+    for (const [folder, mode] of modes) await chmod(folder, mode).catch(() => undefined)
+  }
+}
+
+/** Remove a kept release: its manifest first (it names every path), then its folder. */
+async function removeRelease(root: string, releaseId: string): Promise<void> {
+  await rm(manifestPath(root, releaseId), { force: true })
+  await removeTree(releaseDir(root, releaseId))
 }

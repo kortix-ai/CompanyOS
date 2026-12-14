@@ -16,7 +16,9 @@ import type { ChannelPlatform } from '../../turn/channel-message';
 import { slackPlainText } from '@kortix/shared';
 
 export interface ChannelSend {
-  platform: ChannelPlatform;
+  /** A sandbox channel CLI: there is none for email. */
+  // Email and Phone reply through `kortix connectors call`, not a `<platform> send` CLI.
+  platform: Exclude<ChannelPlatform, 'Email' | 'Phone'>;
   /** The message text, or null for a bare file send. */
   text: string | null;
   /** Basename of a `--file` attachment, when one was sent. */
@@ -25,7 +27,7 @@ export interface ChannelSend {
   channel: string | null;
 }
 
-const CLI_PLATFORM: Record<string, ChannelPlatform> = {
+const CLI_PLATFORM: Record<string, ChannelSend['platform']> = {
   teams: 'Teams',
   slack: 'Slack',
   telegram: 'Telegram',

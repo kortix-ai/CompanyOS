@@ -1,12 +1,11 @@
 /**
- * `connectors` list parsing for the project manifest (`kortix.yaml`; a legacy
- * v1 project may instead declare `[[connectors]]` in `kortix.toml`).
+ * `connectors` list parsing for the project manifest (`kortix.yaml`).
  *
- * A connector is one named external system the connector gateway can call — Pipedream,
+ * A connector is one named external system the connector gateway can call — Composio,
  * MCP, OpenAPI, Postman, GraphQL, or raw HTTP. The manifest holds the *definition*
  * (provider, endpoint/spec, auth method + which project-secret to use) and,
  * for the policy layer, each connector's `policies:` list. The
- * secret *value* and Pipedream OAuth live in the platform, never in git.
+ * secret *value* and the OAuth grant live in the platform, never in git.
  * Connectors are project-wide visible — the only access gate is which AGENTS
  * may call it (`agents.<name>.connectors`, declared on the agent, in git).
  *
@@ -27,21 +26,21 @@
  *         - match: "*.delete*"
  *           action: block
  *     - slug: gmail-work
- *       provider: pipedream
+ *       provider: composio
  *       app: gmail
  *       account: work                # 1-click connected in the dashboard
  *
  * Parser mirrors `projects/agents.ts` + `projects/triggers.ts`: never throws on
  * a bad entry, collects them in `errors` so the UI can render them next to the
- * good ones. CRUD round-trips this same file (connectorSpecToTomlEntry).
+ * good ones. CRUD round-trips this same file.
  */
 import { createHash } from 'node:crypto';
+import { type ChannelPlatformId, channelConnectorSlug } from '@kortix/shared/channel-descriptors';
 import {
   CHANNEL_PLATFORMS,
   CONNECTOR_AUTHORIZATION_STRATEGIES,
   CONNECTOR_PROVIDERS,
   RESERVED_SLUG_PROVIDERS,
-  SHOPIFY_SHOP_RE,
   SLUG_RE,
   type ConnectorProvider as ManifestConnectorProvider,
   MAX_POLICY_SETS_PER_CONNECTOR,
@@ -49,14 +48,15 @@ import {
   POLICY_SETS_UNSUPPORTED_PROVIDERS,
   parseConnectorHeaders,
   policySetNameError,
-} from '@kortix/manifest-schema';
-import {
   type PolicyArgCondition,
+  agentOwnPolicySetName,
   areValidConditions,
-  normalizeConditions,
-} from '../connectors/policy';
+} from '@kortix/manifest-schema';
+import { normalizeConditions } from '../connectors/policy';
+import { canonicalConnectorAlias } from '../shared/connector-alias';
 import { isValidSecretName } from './secrets';
 import { MANIFEST_FILENAME, type ParsedManifest } from './triggers';
+import { reservedKortixAgentSlugRefusal } from '../connectors/kortix-agent/host';
 
 export type ConnectorProvider = ManifestConnectorProvider | 'computer';
 const PROVIDERS: readonly ConnectorProvider[] = [
@@ -72,7 +72,7 @@ export type ConnectorAuthorizationStrategy = (typeof CONNECTOR_AUTHORIZATION_STR
  * built-in catalog (the bug that made `slack thread` 404 with action_not_found,
  * fixed for Slack in #3670). Enforced in the parser (reject the wrong provider)
  * AND at CRUD via RESERVED_CONNECTOR_SLUGS, which also blocks the public `slack`
- * NAME so a Pipedream Slack can't be added (the picker already hides it).
+ * NAME so a user Slack app can't be added (the picker already hides it).
  *
  *  - `kortix_slack` → channel only (the Slack channel materializes under it; see
  *    connector/channels.ts SLACK_CHANNEL_CONNECTOR_SLUG).
@@ -86,15 +86,16 @@ export type ConnectorAuthorizationStrategy = (typeof CONNECTOR_AUTHORIZATION_STR
  */
 export { RESERVED_SLUG_PROVIDERS };
 /** The reserved slug the built-in Slack channel materializes under. */
-export const SLACK_RESERVED_SLUG = 'kortix_slack';
+export const SLACK_RESERVED_SLUG = channelConnectorSlug('slack');
 export const RESERVED_CONNECTOR_SLUGS = new Set<string>([
   'slack',
   'email',
+  'phone',
   ...Object.keys(RESERVED_SLUG_PROVIDERS),
 ]);
 
 /** Chat platforms a `channel` connector can target. */
-export type ChannelPlatform = 'slack' | 'teams' | 'email' | 'telegram';
+export type ChannelPlatform = ChannelPlatformId;
 
 type ConnectorAuthType =
   | 'bearer'
@@ -170,9 +171,9 @@ export interface ConnectorSpec {
    *  action defaults to require_approval unless an explicit policy opens it. */
   sensitive: boolean;
   // ── provider-specific ──
-  /** pipedream: app slug; composio: toolkit slug (`gmail`, `slack`). */
+  /** composio: toolkit slug (`gmail`, `slack`). */
   app: string | null;
-  /** pipedream: named connected-account binding. */
+  /** composio: named connected-account binding. */
   account: string | null;
   /** mcp: server endpoint. */
   url: string | null;
@@ -186,11 +187,6 @@ export interface ConnectorSpec {
   platform: ChannelPlatform | null;
   /** openapi/postman/graphql/http: a URL or repo-relative file path. Optional for graphql. */
   spec: string | null;
-  /** shopify: the default store (`<name>.myshopify.com`) Connect offers. Each
-   *  account still carries the store its OAuth grant was issued for. */
-  shop?: string | null;
-  /** shopify: the Admin API scopes Connect requests. Null = the default set. */
-  scopes?: string[] | null;
   // ── shared ──
   auth: ConnectorAuthSpec;
   /**
@@ -258,10 +254,7 @@ export function extractConnectors(manifest: ParsedManifest): LoadedConnectors {
         {
           slug: '(top-level)',
           path: filename,
-          error:
-            manifest.format === 'yaml'
-              ? '`connectors` must be a list — write it as a YAML `connectors:` list, not a map or scalar.'
-              : '`connectors` must be an array of tables — use [[connectors]], not [connectors]',
+          error: '`connectors` must be a list — write it as a YAML `connectors:` list, not a map or scalar.',
         },
       ],
     };
@@ -299,6 +292,79 @@ export function extractConnectors(manifest: ParsedManifest): LoadedConnectors {
   return { specs, errors };
 }
 
+/** The agents' own sets by connector slug (canonical), and the inline sets that do not parse. */
+export interface AgentOwnPolicySets {
+  sets: Map<string, ConnectorPolicySetSpec[]>;
+  errors: ConnectorParseError[];
+}
+
+/**
+ * The agents' own rule sets (Drive-style Access Plan A1.6, decision AD41):
+ * each `agents.<a>.policy_sets.<slug>` written inline as `{ description?,
+ * policies }`, as the set `@<a>` (`agentOwnPolicySetName`) of connector
+ * `<slug>` in its canonical spelling (`email` is `kortix_email`). The
+ * connector sync stores them beside the connector's declared sets, and the
+ * grant names `@<a>` (`readAgentPolicySets`), so the gateway reads them as
+ * any set. Never throws.
+ *
+ * A set that does not parse is left out and reported, and so is a set that
+ * two keys of one agent give the same connector (`email` and
+ * `kortix_email`). The grant still names `@<a>` for it: the gateway finds no
+ * row and blocks that agent on that connector (fail closed), never the base
+ * rules, and the connector stays whole for every other agent.
+ */
+export function extractAgentOwnPolicySets(manifest: ParsedManifest): AgentOwnPolicySets {
+  const out: AgentOwnPolicySets = { sets: new Map(), errors: [] };
+  const agents = manifest.raw.agents;
+  if (!agents || typeof agents !== 'object' || Array.isArray(agents)) return out;
+  const filename = manifest.path || MANIFEST_FILENAME;
+  for (const [agent, block] of Object.entries(agents as Record<string, unknown>)) {
+    const map = block && typeof block === 'object' && !Array.isArray(block) ? (block as Record<string, unknown>).policy_sets : undefined;
+    if (!SLUG_RE.test(agent) || !map || typeof map !== 'object' || Array.isArray(map)) continue;
+    const declaredIn = manifest.imports?.origins.agents[agent] ?? filename;
+    const mine = new Map<string, ConnectorPolicySetSpec | null>();
+    for (const [key, value] of Object.entries(map as Record<string, unknown>)) {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+      const slug = canonicalConnectorAlias(key.trim());
+      const path = `${declaredIn}#agents.${agent}.policy_sets.${key}`;
+      const parsed = parseAgentOwnPolicySet(agent, slug, value as Record<string, unknown>, path);
+      if (mine.has(slug)) {
+        out.errors.push({ slug, path, error: `agent "${agent}" gives connector "${slug}" two inline sets; neither applies, and the agent is blocked on it` });
+        mine.set(slug, null);
+      } else if (!parsed.ok) {
+        out.errors.push(parsed.error);
+        mine.set(slug, null);
+      } else {
+        mine.set(slug, parsed.value);
+      }
+    }
+    for (const [slug, set] of mine) {
+      if (!set) continue;
+      out.sets.set(slug, [...(out.sets.get(slug) ?? []), set]);
+    }
+  }
+  return out;
+}
+
+/** One inline set: the keys, description and rules a connector's set takes, `policies` required. */
+function parseAgentOwnPolicySet(
+  agent: string,
+  slug: string,
+  set: Record<string, unknown>,
+  path: string,
+): { ok: true; value: ConnectorPolicySetSpec } | ParseErr {
+  const fail = (message: string): ParseErr => ({ ok: false, error: { slug, path, error: `agent "${agent}"'s inline set: ${message}` } });
+  const extra = Object.keys(set).find((key) => key !== 'description' && key !== 'policies');
+  if (extra !== undefined) return fail(`unknown key "${extra}" (a set holds description and policies)`);
+  if (set.description !== undefined && set.description !== null && typeof set.description !== 'string') return fail('description must be a string');
+  if (set.policies === undefined || set.policies === null) return fail('policies is required');
+  const policies = parsePolicies(slug, set.policies, path, 'policies');
+  if (!policies.ok) return fail(policies.error.error);
+  if (policies.value.length > MAX_RULES_PER_POLICY_SET) return fail(`at most ${MAX_RULES_PER_POLICY_SET} rules`);
+  const description = typeof set.description === 'string' && set.description.trim() ? set.description.trim() : null;
+  return { ok: true, value: { name: agentOwnPolicySetName(agent), description, policies: policies.value } };
+}
+
 /**
  * Stable hash over everything that should trigger a catalog re-sync when it
  * changes (so the materializer can skip unchanged connectors). `slug`/`name`
@@ -328,8 +394,6 @@ export function manifestHashForConnector(spec: ConnectorSpec): string {
     // rewritten when this hash changes. Leaving them out would let a header
     // edit commit to kortix.yaml and never reach the gateway.
     headers: spec.headers,
-    // Only a shopify connector carries these, so every other hash stays as it was.
-    ...(spec.provider === 'shopify' ? { shop: spec.shop ?? null, scopes: spec.scopes ?? null } : {}),
   });
   return createHash('sha256').update(canonical).digest('hex');
 }
@@ -381,10 +445,14 @@ function parseConnectorEntry(
 
   // Reserved platform-owned slugs: only the matching built-in provider may use
   // them, so a user app can never shadow the built-in catalog (the bug that made
-  // `slack thread` resolve to a Pipedream Slack and 404 with action_not_found).
+  // `slack thread` resolve to a user Slack app and 404 with action_not_found).
   // The public `slack` NAME stays parseable here (so existing manifests don't
   // break) but is blocked at the CRUD layer and hidden from the list once the
   // channel exists.
+  // Kortix Vault's slugs: only its own URL, so a gate can trust them (every agent may call it).
+  if (slug.startsWith('git-hosting-')) return err(slug, 'Reserved platform Git hosting connector', filename);
+  const vaultRefusal = reservedKortixAgentSlugRefusal(slug, provider, provider === 'mcp' && typeof row.url === 'string' ? row.url.trim() : null);
+  if (vaultRefusal) return err(slug, vaultRefusal, filename);
   const reservedProvider = RESERVED_SLUG_PROVIDERS[slug];
   if (reservedProvider && provider !== reservedProvider) {
     return err(
@@ -476,10 +544,8 @@ function parseConnectorEntry(
       headers: headersParsed.value,
       authAuto:
         (row.auth === undefined || row.auth === null) &&
-        provider !== 'pipedream' &&
         provider !== 'composio' &&
         provider !== 'channel' &&
-        provider !== 'shopify' &&
         provider !== 'computer',
       policies: policiesParsed.value,
       ...(setsParsed.value.length > 0 ? { policySets: setsParsed.value } : {}),
@@ -496,7 +562,7 @@ function parseProviderFields(
 ): { ok: true; value: Omit<ConnectorSpec, 'auth' | 'headers' | 'policies'> } | ParseErr {
   const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
-  if (provider === 'pipedream' || provider === 'composio') {
+  if (provider === 'composio') {
     const app = str(row.app);
     if (!app)
       return err(slug, `provider="${provider}" requires \`app\` (the ${provider} app slug)`, filename);
@@ -505,20 +571,11 @@ function parseProviderFields(
     return { ok: true, value: { ...base, app, account } };
   }
 
-  if (provider === 'shopify') {
-    const shopRaw = str(row.shop);
-    const shop = shopRaw ? shopRaw.toLowerCase() : null;
-    if (shop && !SHOPIFY_SHOP_RE.test(shop)) {
-      return err(slug, 'shop must be the store\'s permanent host, `<name>.myshopify.com`', filename);
-    }
-    let scopes: string[] | null = null;
-    if (row.scopes !== undefined && row.scopes !== null) {
-      if (!Array.isArray(row.scopes) || !row.scopes.every((v) => typeof v === 'string' && /^[a-z_]+$/.test(v.trim()))) {
-        return err(slug, 'scopes must be a list of Shopify access scopes, such as read_orders', filename);
-      }
-      scopes = [...new Set((row.scopes as string[]).map((v) => v.trim()))];
-    }
-    return { ok: true, value: { ...base, shop, scopes } };
+  if (provider === 'app') {
+    // A workspace App that serves the connector contract (GET /kortix/connector): its actions and its events.
+    const app = str(row.app);
+    if (!app) return err(slug, 'provider="app" requires `app` (the slug of the workspace App that serves the connector)', filename);
+    return { ok: true, value: { ...base, app } };
   }
 
   if (provider === 'mcp') {
@@ -602,7 +659,7 @@ function parseAuth(
       filename,
     );
   }
-  if ((provider === 'pipedream' || provider === 'composio') && type !== 'none') {
+  if (provider === 'composio' && type !== 'none') {
     return err(
       slug,
       `provider="${provider}" authenticates via its connected account — omit [connectors.auth]`,
@@ -613,13 +670,6 @@ function parseAuth(
     return err(
       slug,
       'provider="channel" authenticates via its platform install token — omit [connectors.auth]',
-      filename,
-    );
-  }
-  if (provider === 'shopify' && type !== 'none') {
-    return err(
-      slug,
-      'provider="shopify" authenticates through the store\'s OAuth sign-in — omit [connectors.auth]',
       filename,
     );
   }
@@ -691,8 +741,8 @@ function parseHeaders(
   if (raw === undefined || raw === null) return { ok: true, value: {} };
   // Platform-called providers never build the raw HTTP request themselves, so
   // a header table there would be silently dropped — reject it loudly instead
-  // (mirrors how `auth` is rejected for the same two providers).
-  if (provider === 'pipedream' || provider === 'composio') {
+  // (mirrors how `auth` is rejected for the same provider).
+  if (provider === 'composio') {
     return err(
       slug,
       `provider="${provider}" calls run through ${provider} — \`headers\` is not supported`,
@@ -705,6 +755,9 @@ function parseHeaders(
       'provider="channel" calls run through the platform API — `headers` is not supported',
       filename,
     );
+  }
+  if (provider === 'app') {
+    return err(slug, 'provider="app" calls run through the App — `headers` is not supported', filename);
   }
   const parsed = parseConnectorHeaders(raw);
   if (!parsed.ok) return err(slug, `[connectors.headers] ${parsed.error}`, filename);

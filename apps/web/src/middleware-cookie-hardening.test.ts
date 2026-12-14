@@ -8,6 +8,8 @@ import {
   ENVIRONMENT_PROTECTION_USERNAME,
 } from '@/lib/environment-protection';
 import { AUTH_BOUNCE_COOKIE } from '@kortix/ui/internal/lib/onboarding/landing-destination';
+import { SESSION_ENDED_COOKIE } from '@/lib/auth/session-expiry';
+import { KORTIX_SUPABASE_AUTH_COOKIE } from '@/lib/supabase/constants';
 import { middleware } from './middleware';
 
 /**
@@ -32,7 +34,7 @@ import { middleware } from './middleware';
  * possible, source assertion — comments stripped first — where it is not).
  */
 
-const FOREIGN_PROJECT = '/projects/319395c1-9c3f-41b4-ac6c-9539a12dbb7c';
+const FOREIGN_PROJECT = '/workspaces/319395c1-9c3f-41b4-ac6c-9539a12dbb7c';
 
 function setCookieFor(response: Response, name: string): string | undefined {
   return response.headers.getSetCookie().find((value) => value.startsWith(`${name}=`));
@@ -80,6 +82,23 @@ describe('kortix_auth_bounce: Secure on production HTTPS', () => {
   });
 });
 
+describe('kortix_session_ended: Secure and HttpOnly on production HTTPS', () => {
+  test('the bounce of a request that carried a session sets the marker with both flags', async () => {
+    env.NODE_ENV = 'production';
+    const request = new NextRequest(new Request(`https://dev.kortix.com${FOREIGN_PROJECT}`));
+    // An expired session: the bounce needs no Supabase call (KRTX-2111).
+    const session = { access_token: 'synthetic', refresh_token: 'synthetic', expires_at: 1 };
+    request.cookies.set(
+      KORTIX_SUPABASE_AUTH_COOKIE,
+      `base64-${Buffer.from(JSON.stringify(session)).toString('base64url')}`,
+    );
+
+    const cookie = setCookieFor(await middleware(request), SESSION_ENDED_COOKIE);
+    expect(cookie).toContain('Secure');
+    expect(cookie).toContain('HttpOnly');
+  });
+});
+
 describe('__Secure-kortix_test_access: never minted on an open path', () => {
   test('the exempted auth callback response sets no access cookie and no Basic challenge', async () => {
     process.env.WEB_PROTECTION_ENABLED = 'true';
@@ -103,7 +122,7 @@ describe('__Secure-kortix_test_access: never minted on an open path', () => {
     process.env.WEB_PROTECTION_PASSWORD = 'test-protection-pw';
 
     const response = await middleware(
-      new NextRequest(new Request('https://dev.kortix.com/projects')),
+      new NextRequest(new Request('https://dev.kortix.com/workspaces')),
     );
 
     expect(response.status).toBe(401);
@@ -143,58 +162,31 @@ describe('__Secure-kortix_test_access: host-only, no Domain', () => {
   });
 });
 
-describe('the three @supabase/ssr cookieOptions sites set `secure`', () => {
+describe('the Supabase session cookie is written only by the server, HttpOnly', () => {
   // Cannot be driven behaviorally (see file doc comment) — `@supabase/ssr`
   // only writes this cookie from inside its own token-refresh logic, which
-  // needs a live Supabase session. Source assertion instead, comments
-  // stripped first (this repo's documented trap: a match inside a comment
-  // passes against text that never runs).
-  // Line comments FIRST, then block comments — the reverse of the pattern
-  // this repo otherwise uses (e.g. `sign-out-navigation.test.ts`). Reversed
-  // deliberately: `middleware.ts` has plain `//` comments mentioning path
-  // globs like `/auth/*` and `/settings/*` — read as `/* */`-first, THAT
-  // literal `/*` is misread as a block-comment open with no close on the
-  // same line, so the non-greedy `[\s\S]*?\*\/` swallows everything up to
-  // the FAR-AWAY next real `*/` (the matcher config's JSDoc block),
-  // including `cookieOptions:` in between. A block comment's interior is
-  // discarded either way, so stripping line comments first changes nothing
-  // about what a real block comment's content resolves to.
+  // needs a live Supabase session. The attributes come from
+  // `sessionCookieOptions` (asserted in `lib/supabase/session-cookie-options.test.ts`);
+  // these source assertions pin that every writer uses it. Comments are
+  // stripped first, line comments before block comments: `middleware.ts` has
+  // `//` comments with path globs like `/auth/*` that would otherwise read as
+  // a block-comment open.
   function stripComments(source: string): string {
     return source.replace(/(^|[^:])\/\/.*$/gm, '$1').replace(/\/\*[\s\S]*?\*\//g, '');
   }
+  const read = (path: string) => stripComments(readFileSync(resolve(import.meta.dir, path), 'utf8'));
 
-  function cookieOptionsBlocks(file: string): string[] {
-    const source = stripComments(readFileSync(resolve(import.meta.dir, file), 'utf8'));
-    const blocks: string[] = [];
-    let from = 0;
-    for (;;) {
-      const start = source.indexOf('cookieOptions:', from);
-      if (start < 0) break;
-      const end = source.indexOf('}', source.indexOf('{', start));
-      expect(end).toBeGreaterThan(start);
-      blocks.push(source.slice(start, end + 1));
-      from = end + 1;
-    }
-    return blocks;
-  }
-
-  test('lib/supabase/client.ts: both createBrowserClient() cookieOptions blocks set secure', () => {
-    const blocks = cookieOptionsBlocks('lib/supabase/client.ts');
-    expect(blocks.length).toBe(2);
-    for (const block of blocks) {
-      expect(block).toContain('secure');
-    }
+  test('lib/supabase/server.ts: the createServerClient() cookieOptions are the HttpOnly session options', () => {
+    expect(read('lib/supabase/server.ts')).toContain('...sessionCookieOptions(panel, secure),');
   });
 
-  test('lib/supabase/server.ts: the createServerClient() cookieOptions block sets secure', () => {
-    const blocks = cookieOptionsBlocks('lib/supabase/server.ts');
-    expect(blocks.length).toBe(1);
-    expect(blocks[0]).toContain('secure');
+  test('middleware.ts: the createServerClient() cookieOptions are the HttpOnly session options', () => {
+    expect(read('middleware.ts')).toContain('...sessionCookieOptions(panelRequest, requestIsHttps(request.headers)),');
   });
 
-  test('middleware.ts: the createServerClient() cookieOptions block sets secure', () => {
-    const blocks = cookieOptionsBlocks('middleware.ts');
-    expect(blocks.length).toBe(1);
-    expect(blocks[0]).toContain('secure');
+  test('lib/supabase/client.ts: the browser client never writes a cookie', () => {
+    const source = read('lib/supabase/client.ts');
+    expect(source).not.toContain('createBrowserClient');
+    expect(source).not.toContain('document.cookie');
   });
 });

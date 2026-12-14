@@ -1,14 +1,17 @@
+import type { Context, TypedResponse } from 'hono';
+import type { AppEnv } from '../../types';
 /** Project model catalog, picker, access, enablement, and default-model preferences. */
 import { readModelAccess } from '../../llm-gateway/model-access';
-import { changeProjectModelAccess } from '../../repositories/project-model-access';
+import { changeProjectModelAccess, getProjectModelAccess } from '../../repositories/project-model-access';
 import { createRoute, z } from '@hono/zod-openapi';
-import { projects, sessionSandboxes } from '@kortix/db';
+import { sessionSandboxes } from '@kortix/db';
 import { and, eq, inArray } from 'drizzle-orm';
 import { accountMayUseManagedModels } from '../../billing/services/entitlements';
 import { llmPriceMarkup } from '../../billing/services/tiers';
 import { PROJECT_ACTIONS } from '../../iam';
 import { isSessionSandboxCredential } from '../../middleware/session-sandbox-credential';
 import { gatewayModelCatalog } from '../../llm-gateway/models/catalog-models';
+import { isRetiredManagedModelId } from '../../llm-gateway/models/managed-models';
 import { unavailableCatalog } from '../../llm-gateway/models/picker-catalog';
 import { servableProjectCatalog } from '../../llm-gateway/models/servable-catalog';
 import { runtimeModelCatalog } from '../../llm-gateway/models/runtime-catalog';
@@ -31,9 +34,17 @@ import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { requestPersonalOwner } from '../lib/personal-resources';
 import { agentNotDeclaredError } from '../agents';
+import { hiddenResourcesForRequest, hiddenResourcesForWrite } from '../lib/project-resources';
+import { builtinAgentWriteRefusal, enabledBuiltinAgentKey, projectBuiltinAgents } from '../lib/my-kortix-agent';
 import { readAgentBlockV2 } from '../lib/agent-config-v2';
-import { loadManifestForEdit } from '../lib/triggers';
+import { loadManifestForEdit, manifestReadRefusal } from '../lib/triggers';
+import { rethrowConfigVolumeUnavailable } from '../config-source';
 import type { ProjectRow } from '../lib/serializers';
+import { rethrowDatabaseError } from '../../shared/database-errors';
+import { claudeSubscriptionPickerGroup } from '../claude-subscription/picker';
+import { checkClaudeAgentRef } from '../../llm-gateway/resolution/claude-agent';
+import { workspaceIdParam } from '../../shared/route-params';
+import { projectsView } from '../../workspaces/rows';
 
 // Explicit inference controls are separate from legacy picker visibility.
 const modelAccessChangeBody = z.object({
@@ -62,9 +73,12 @@ const ModelDefaultBody = z.object({
 //   1. project visible to the caller      → else 404 'Not found'
 //   2. project.model.write                → else 403 (thrown)
 async function loadModelDefaultsWriter(
-  c: any,
+  c: Context<AppEnv>,
   projectId: string,
-): Promise<Response | { ownerAccountId: string; userId: string; row: ProjectRow }> {
+): Promise<
+  | (Response & TypedResponse<{ error: string }, 404, 'json'>)
+  | { ownerAccountId: string; userId: string; row: ProjectRow; loaded: NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>> }
+> {
   const loaded = await loadProjectForUser(c, projectId, 'read');
   if (!loaded) return c.json({ error: 'Not found' }, 404);
   await assertProjectCapability(
@@ -74,7 +88,43 @@ async function loadModelDefaultsWriter(
     projectId,
     PROJECT_ACTIONS.PROJECT_MODEL_WRITE,
   );
-  return { ownerAccountId: loaded.row.accountId, userId: loaded.userId, row: loaded.row };
+  return { ownerAccountId: loaded.row.accountId, userId: loaded.userId, row: loaded.row, loaded };
+}
+
+/**
+ * The agents the caller's agent scope hides (the rule the file routes apply): a pin of one answers as an undeclared agent's.
+ * A read hides every agent IAM closes to the caller. A write hides only a declared one, so a stale pin of a removed agent
+ * can be cleared: declared in the head config or in `write`, the manifest the write read (null: none, and the head config
+ * is read fresh).
+ */
+async function hiddenAgentsFor(
+  c: Context<AppEnv>,
+  loaded: NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>,
+  projectId: string,
+  use: 'read' | { write: { raw: Record<string, unknown> } | null },
+): Promise<(name: string) => boolean> {
+  const hidden =
+    use === 'read'
+      ? await hiddenResourcesForRequest({ actor: loaded.actor, projectId, row: loaded.row })
+      : await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row }, use.write);
+  return hidden ? hidden.agent : () => false;
+}
+
+// The preference row a /model-defaults scope names, or the 400 body when scope=agent has no agent.
+function modelPreferenceTarget(
+  scope: 'account' | 'agent' | 'project',
+  agentName: string | undefined,
+  projectId: string,
+): { scopeKey: string | undefined; projectId: string | undefined } | { error: { error: string; code: string } } {
+  if (scope === 'agent' && !agentName) {
+    return { error: { error: 'agentName is required for scope=agent', code: 'agent_name_required' } };
+  }
+  return {
+    // agent → agent name; project → the project id; account → '' (in the repo).
+    scopeKey: scope === 'agent' ? agentName : scope === 'project' ? projectId : undefined,
+    // agent-scope pins are project-scoped — see repositories/model-preferences.ts.
+    projectId: scope === 'agent' ? projectId : undefined,
+  };
 }
 
 // The default that model-access reports and protects from a disable: a configured
@@ -91,20 +141,22 @@ async function modelAccessDefault(userId: string, accountId: string, projectId: 
 
 export function registerModelsRoutes(): void {
   // GET /v1/projects/:projectId/llm-catalog
-  // Server-side source of truth for the gateway model catalog. The seed daemon
-  // fetches it at PARK with a sandbox token so the no-restart warm-fork bakes the
-  // full picker into opencode config. The web UI also reads it with normal project
-  // auth so the model picker is available before the sandbox runtime answers.
+  // Server-side source of truth for the gateway model catalog. The web UI reads
+  // it with normal project auth so the model picker is available before the
+  // sandbox runtime answers. A session sandbox credential may read it too.
   // The catalog is non-secret; access is still scoped to this project.
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/llm-catalog',
+      path: '/{workspaceId}/llm-catalog',
+      operationId: 'llm_catalog.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'List the models available to a project',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
       },
       responses: {
         200: {
@@ -114,8 +166,8 @@ export function registerModelsRoutes(): void {
         ...errors(403, 404),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const accountId = c.get('accountId') as string | undefined;
       const sandboxId = c.get('sandboxId') as string | undefined;
       let ownerAccountId: string | undefined;
@@ -133,12 +185,12 @@ export function registerModelsRoutes(): void {
           )
           .limit(1);
         if (!sandbox) {
-          return c.json({ error: 'sandbox token is not scoped to this project' }, 403);
+          return c.json({ error: 'sandbox token is not scoped to this workspace' }, 403);
         }
         const [project] = await db
-          .select({ projectId: projects.projectId })
-          .from(projects)
-          .where(and(eq(projects.projectId, projectId), eq(projects.accountId, accountId)))
+          .select({ projectId: projectsView.projectId })
+          .from(projectsView)
+          .where(and(eq(projectsView.projectId, projectId), eq(projectsView.accountId, accountId)))
           .limit(1);
         if (!project) return c.json({ error: 'Not found' }, 404);
         ownerAccountId = accountId;
@@ -160,23 +212,26 @@ export function registerModelsRoutes(): void {
 
   // GET /v1/projects/:projectId/model-picker
   // UI-specific, connection-aware projection of the runtime catalog. The full
-  // /llm-catalog response remains available for sandbox/OpenCode configuration;
+  // /llm-catalog response remains available for sandbox configuration;
   // interactive selectors should use this bounded payload instead.
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/model-picker',
+      path: '/{workspaceId}/model-picker',
+      operationId: 'model_picker.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'List models for the project model picker',
       ...auth,
-      request: { params: z.object({ projectId: z.string() }) },
+      request: { params: z.object({ workspaceId: z.string() }) },
       responses: {
         200: { description: 'OK', content: { 'application/json': { schema: z.any() } } },
         ...errors(403, 404),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
 
@@ -198,17 +253,30 @@ export function registerModelsRoutes(): void {
         catalog: unavailableCatalog(gatewayModelCatalog(projectId), catalog.models),
         // Model prices are base prices: the platform fee is stated once, beside them.
         platformFeePercent: Math.round((llmPriceMarkup() - 1) * 1000) / 10,
+        // Claude models on Claude accounts (Claude Code). A separate group,
+        // never in `models`: they do not run through the gateway's model
+        // pipeline, and the sandbox's boot list (`servableProjectCatalog`)
+        // must not carry them. Each model's `enabled` follows the same model
+        // settings as `models`.
+        claudeSubscription: await claudeSubscriptionPickerGroup({
+          accountId, projectId, userId: loaded.userId,
+          access: await getProjectModelAccess(projectId),
+          modelOverrides: catalog.modelOverrides,
+        }),
       });
     },
   );
 
   projectsApp.openapi(createRoute({
-    method: 'get', path: '/{projectId}/model-access', tags: ['projects'],
+    method: 'get', path: '/{workspaceId}/model-access', tags: ['projects'],
+    operationId: 'model_access.get',
+    'x-kortix-action': 'project.read',
+    'x-kortix-exposure': 'agent',
     summary: 'Read project provider and model access', ...auth,
-    request: { params: z.object({ projectId: z.string() }) },
+    request: { params: z.object({ workspaceId: z.string() }) },
     responses: { 200: { description: 'OK', content: { 'application/json': { schema: z.any() } } }, ...errors(403, 404) },
-  }), async (c: any) => {
-    const projectId = c.req.param('projectId');
+  }), async (c) => {
+    const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
     const defaultModel = await modelAccessDefault(loaded.userId, loaded.row.accountId, projectId, await requestPersonalOwner(c, loaded));
@@ -221,16 +289,19 @@ export function registerModelsRoutes(): void {
   });
 
   projectsApp.openapi(createRoute({
-    method: 'put', path: '/{projectId}/model-access', tags: ['projects'],
+    method: 'put', path: '/{workspaceId}/model-access', tags: ['projects'],
+    operationId: 'model_access.set',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_MODEL_WRITE,
+    'x-kortix-exposure': 'agent',
     summary: 'Enable or disable a project provider or model', ...auth,
-    request: { params: z.object({ projectId: z.string() }),
+    request: { params: z.object({ workspaceId: z.string() }),
       body: { content: { 'application/json': { schema: modelAccessChangeBody } } } },
     responses: { 200: { description: 'OK', content: { 'application/json': { schema: z.any() } } }, ...errors(400, 403, 404, 409) },
-  }), async (c: any) => {
-    const projectId = c.req.param('projectId');
-    const loaded = await loadProjectForUser(c, projectId, 'read');
-    if (!loaded) return c.json({ error: 'Not found' }, 404);
-    await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_MODEL_WRITE);
+  }), async (c) => {
+    const projectId = workspaceIdParam(c);
+    const writer = await loadModelDefaultsWriter(c, projectId);
+    if (writer instanceof Response) return writer;
+    const { loaded } = writer;
     const parsed = modelAccessChangeBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: 'Invalid body', code: 'invalid_body' }, 400);
     const change = parsed.data;
@@ -246,7 +317,7 @@ export function registerModelsRoutes(): void {
     const defaultModel = await modelAccessDefault(loaded.userId, loaded.row.accountId, projectId, await requestPersonalOwner(c, loaded));
     const result = await changeProjectModelAccess({ projectId, updatedBy: c.get('userId'), defaultModel, change });
     if (result.conflict) return c.json({
-      error: 'Change the project default to another enabled provider or model first.',
+      error: 'Change the workspace default to another enabled provider or model first.',
       code: 'cannot_disable_default', defaultModel,
     }, 409);
     invalidateAccountModelDefaults(loaded.row.accountId);
@@ -256,12 +327,15 @@ export function registerModelsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'put',
-      path: '/{projectId}/model-enablement',
+      path: '/{workspaceId}/model-enablement',
+      operationId: 'model_enablement.set',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_MODEL_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Enable or disable project models',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         body: { content: { 'application/json': { schema: modelEnablementBody } } },
       },
       responses: {
@@ -269,18 +343,11 @@ export function registerModelsRoutes(): void {
         ...errors(400, 403, 404, 409),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
-      const loaded = await loadProjectForUser(c, projectId, 'read');
-      if (!loaded) return c.json({ error: 'Not found' }, 404);
-      await assertProjectCapability(
-        c,
-        loaded.userId,
-        loaded.row.accountId,
-        projectId,
-        PROJECT_ACTIONS.PROJECT_MODEL_WRITE,
-      );
-      const accountId = loaded.row.accountId as string;
+    async (c) => {
+      const projectId = workspaceIdParam(c);
+      const writer = await loadModelDefaultsWriter(c, projectId);
+      if (writer instanceof Response) return writer;
+      const accountId = writer.ownerAccountId;
       const userId = c.get('userId') as string;
 
       const parsed = modelEnablementBody.safeParse(await c.req.json().catch(() => null));
@@ -302,7 +369,7 @@ export function registerModelsRoutes(): void {
       if (effectiveDefault && modelOverrides[toWireModel(effectiveDefault)] === false) {
         return c.json(
           {
-            error: 'Cannot disable the project default model — change the default first.',
+            error: 'Cannot disable the workspace default model — change the default first.',
             code: 'cannot_disable_default',
           },
           409,
@@ -332,11 +399,14 @@ export function registerModelsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/llm-catalog/providers',
+      path: '/{workspaceId}/llm-catalog/providers',
+      operationId: 'llm_catalog.providers.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'List LLM providers of a project',
       ...auth,
-      request: { params: z.object({ projectId: z.string() }) },
+      request: { params: z.object({ workspaceId: z.string() }) },
       responses: {
         200: { description: 'OK', content: { 'application/json': { schema: z.any() } } },
         // The catalog is identical for every project — only the auth check is
@@ -346,8 +416,8 @@ export function registerModelsRoutes(): void {
         ...errors(403, 404),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       // Global, project-independent data (see comment above): the ETag is
@@ -376,11 +446,14 @@ export function registerModelsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/model-defaults',
+      path: '/{workspaceId}/model-defaults',
+      operationId: 'model_defaults.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Get the project default model',
       ...auth,
-      request: { params: z.object({ projectId: z.string() }) },
+      request: { params: z.object({ workspaceId: z.string() }) },
       responses: {
         200: {
           description: 'OK',
@@ -389,14 +462,16 @@ export function registerModelsRoutes(): void {
         ...errors(403, 404),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
           const ownerAccountId = loaded.row.accountId as string;
       const userId = c.get('userId') as string;
       const defaults = await getAccountModelDefaults(ownerAccountId, projectId);
       const freeTier = !(await accountMayUseManagedModels(ownerAccountId));
+      // A pin of an agent outside the caller's scope is left out.
+      const hiddenAgent = await hiddenAgentsFor(c, loaded, projectId, 'read');
       // Honest project-level resolution (project → account → platform) + where it
       // came from, so the UI can show "Sonnet 4.6 · project default". The
       // authoritative per-request resolution still happens in the gateway.
@@ -410,7 +485,7 @@ export function registerModelsRoutes(): void {
       return c.json({
         platformDefault: freeTier ? null : platformDefaultModelId(),
         accountDefault: defaults.account,
-        agentDefaults: defaults.agents,
+        agentDefaults: Object.fromEntries(Object.entries(defaults.agents).filter(([name]) => !hiddenAgent(name))),
         projectDefault: defaults.projects[projectId] ?? null,
         // An account without managed models has no platform default.
         resolvedForCaller: resolved.model ?? (freeTier ? null : platformDefaultModelId()),
@@ -424,12 +499,15 @@ export function registerModelsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'put',
-      path: '/{projectId}/model-defaults',
+      path: '/{workspaceId}/model-defaults',
+      operationId: 'model_defaults.set',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_MODEL_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Set the project default model',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         body: { content: { 'application/json': { schema: ModelDefaultBody } } },
       },
       responses: {
@@ -440,8 +518,8 @@ export function registerModelsRoutes(): void {
         ...errors(400, 403, 404, 409),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const writer = await loadModelDefaultsWriter(c, projectId);
       if (writer instanceof Response) return writer;
       const { ownerAccountId, userId } = writer;
@@ -451,12 +529,8 @@ export function registerModelsRoutes(): void {
         return c.json({ error: 'Invalid body', code: 'invalid_body' }, 400);
       }
       const { scope, agentName, model } = parsed.data;
-      if (scope === 'agent' && !agentName) {
-        return c.json(
-          { error: 'agentName is required for scope=agent', code: 'agent_name_required' },
-          400,
-        );
-      }
+      const target = modelPreferenceTarget(scope, agentName, projectId);
+      if ('error' in target) return c.json(target.error, 400);
 
       if (scope === 'agent') {
         // The pin's subject must exist: an agent name the manifest does not
@@ -468,19 +542,36 @@ export function registerModelsRoutes(): void {
         try {
           manifest = await loadManifestForEdit(writer.row);
         } catch (e) {
+          rethrowDatabaseError(e);
+          rethrowConfigVolumeUnavailable(e);
+          const readRefused = manifestReadRefusal(e);
+          if (readRefused) return c.json(readRefused.body, readRefused.status);
           return c.json(
             { error: (e as Error).message || 'failed to read manifest', code: 'manifest_read' },
             400,
           );
         }
+        // A declared agent outside the caller's agent scope answers as an undeclared one, before its block is read.
+        const hiddenAgent = await hiddenAgentsFor(c, writer.loaded, projectId, { write: manifest });
+        if (hiddenAgent(agentName!)) return c.json(agentNotDeclaredError(manifest, agentName!, hiddenAgent)!, 409);
         const read = readAgentBlockV2(manifest, agentName!);
         if (!read.ok) {
           return c.json({ error: read.error, code: 'manifest_malformed' }, 400);
         }
-        const notDeclared = agentNotDeclaredError(manifest, agentName!);
+        const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
+        if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
+        const notDeclared = agentNotDeclaredError(manifest, agentName!, hiddenAgent);
         if (notDeclared) return c.json(notDeclared, 409);
       }
 
+      const claudeAgent = checkClaudeAgentRef(model);
+      if (claudeAgent.kind === 'invalid') return c.json({ error: claudeAgent.message, code: 'invalid_model' }, 400);
+      // The servability check below maps a retired managed id to the current lineup (so old
+      // sessions keep running). A stored default must not: GET would report the retired id
+      // while every session runs the lineup's first model.
+      if (isRetiredManagedModelId(model.startsWith('kortix/') ? model.slice('kortix/'.length) : model)) {
+        return c.json({ error: `Model "${model}" was retired. Pick another model.`, code: 'model_retired' }, 409);
+      }
       const freeModelsOnly = !(await accountMayUseManagedModels(ownerAccountId));
       const servable = await isModelServableForAccount({
         userId,
@@ -502,10 +593,7 @@ export function registerModelsRoutes(): void {
       await upsertAccountModelPreference({
         accountId: ownerAccountId,
         scope,
-        // agent → agent name; project → the project id; account → '' (in the repo).
-        scopeKey: scope === 'agent' ? agentName : scope === 'project' ? projectId : undefined,
-        // agent-scope pins are project-scoped — see repositories/model-preferences.ts.
-        projectId: scope === 'agent' ? projectId : undefined,
+        ...target,
         model,
         updatedBy: userId,
       });
@@ -523,12 +611,15 @@ export function registerModelsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'delete',
-      path: '/{projectId}/model-defaults',
+      path: '/{workspaceId}/model-defaults',
+      operationId: 'model_defaults.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_MODEL_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Clear the project default model',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         query: z.object({
           scope: z.enum(['account', 'agent', 'project']),
           agentName: z.string().min(1).max(128).optional(),
@@ -542,8 +633,8 @@ export function registerModelsRoutes(): void {
         ...errors(400, 403, 404),
       },
     }),
-    async (c: any) => {
-      const projectId = c.req.param('projectId');
+    async (c) => {
+      const projectId = workspaceIdParam(c);
       const writer = await loadModelDefaultsWriter(c, projectId);
       if (writer instanceof Response) return writer;
       const { ownerAccountId } = writer;
@@ -555,21 +646,19 @@ export function registerModelsRoutes(): void {
           400,
         );
       }
-      if (scope === 'agent' && !agentName) {
-        return c.json(
-          { error: 'agentName is required for scope=agent', code: 'agent_name_required' },
-          400,
-        );
-      }
-      const scopeKey = scope === 'agent' ? agentName : scope === 'project' ? projectId : undefined;
+      const target = modelPreferenceTarget(scope, agentName, projectId);
+      if ('error' in target) return c.json(target.error, 400);
+      const done = { ok: true, scope, agentName: scope === 'agent' ? agentName : undefined };
+      // A pin of a declared agent outside the caller's scope is kept: the answer is the one for an agent with no pin.
+      // No manifest is read here, so the head config that decides "declared" is read fresh.
+      if (scope === 'agent' && (await hiddenAgentsFor(c, writer.loaded, projectId, { write: null }))(agentName!)) return c.json(done);
       await deleteAccountModelPreference({
         accountId: ownerAccountId,
         scope,
-        scopeKey,
-        projectId: scope === 'agent' ? projectId : undefined,
+        ...target,
       });
       invalidateAccountModelDefaults(ownerAccountId);
-      return c.json({ ok: true, scope, agentName: scope === 'agent' ? agentName : undefined });
+      return c.json(done);
     },
   );
 }

@@ -1,4 +1,4 @@
-import { isMetaAgentName } from '@kortix/shared';
+import { isMyKortixAgentName } from '@kortix/shared';
 
 /** Read the server-owned resolved template from durable session metadata. */
 export function sandboxSlugFromSessionMetadata(metadata: unknown): string | undefined {
@@ -9,7 +9,11 @@ export function sandboxSlugFromSessionMetadata(metadata: unknown): string | unde
   return /^[a-z0-9][a-z0-9_-]{0,127}$/.test(slug) ? slug : undefined;
 }
 
-/** Read the immutable repository policy. Legacy restrictions always remain restrictive. */
+/**
+ * Read the stored repository policy. Session create decides it, and
+ * session-repository-access.ts decides it again when the agent's grant changes.
+ * Legacy restrictions always remain restrictive.
+ */
 export function repositoryAccessFromSessionMetadata(metadata: unknown): boolean {
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return true;
   const record = metadata as Record<string, unknown>;
@@ -20,12 +24,12 @@ export function repositoryAccessFromSessionMetadata(metadata: unknown): boolean 
   return !Object.prototype.hasOwnProperty.call(record, 'workspace_mode') || record.workspace_mode === 'branch';
 }
 
-/** Project images contain repository bytes and require repository access. */
+/** A project image is built from the repository, so it needs repository access; My Kortix always boots the platform image. */
 export function projectImageAllowedForSession(
   agentName: string | null | undefined,
   repositoryAccess: boolean = true,
 ): boolean {
-  return !isMetaAgentName(agentName ?? '') && repositoryAccess;
+  return !isMyKortixAgentName(agentName ?? '') && repositoryAccess;
 }
 
 /** Apply the session sandbox precedence contract. */

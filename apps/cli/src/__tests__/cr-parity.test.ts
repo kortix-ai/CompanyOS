@@ -20,6 +20,7 @@ let server: ReturnType<typeof Bun.serve> | null = null;
 let calls: Call[] = [];
 let mergeable = true;
 let upToDate = false;
+let dashboardUrl: string | undefined;
 
 function writeConfig(apiBase: string): string {
   const path = join(tmp, 'config.json');
@@ -76,8 +77,10 @@ function startServer(): string {
       const url = new URL(req.url);
       const body = req.method === 'GET' ? null : await req.json().catch(() => null);
       calls.push({ method: req.method, path: url.pathname + url.search, body });
-      const base = `/v1/projects/${PROJECT}`;
+      const base = `/v1/workspaces/${PROJECT}`;
 
+      if (url.pathname === base && req.method === 'GET') return Response.json({ dashboard_url: dashboardUrl });
+      if (url.pathname === `${base}/change-requests` && req.method === 'POST') return Response.json(changeRequest(), { status: 201 });
       if (url.pathname === `${base}/change-requests` && req.method === 'GET') {
         return Response.json({ change_requests: [changeRequest()] });
       }
@@ -118,14 +121,23 @@ function startServer(): string {
               },
         );
       }
+      if (url.pathname === `${base}/change-requests/${CR_ID}/merge` && req.method === 'POST') {
+        return Response.json({
+          change_request: { ...changeRequest(), status: 'merged' },
+          merge: { merge_commit_sha: 'abcdef1234567', fast_forward: true, base_sha_before: 'b', base_sha_after: 'abcdef1234567' },
+          also_merged: [{ cr_id: 'cr_low', number: 5 }, { cr_id: 'cr_lower', number: 4 }],
+        });
+      }
       if (
         url.pathname === `${base}/change-requests/${CR_ID}/request-changes` &&
         req.method === 'POST'
       ) {
-        if (!(body as { feedback?: string })?.feedback) {
+        const feedback = (body as { feedback?: string })?.feedback;
+        if (!feedback) {
           return Response.json({ error: 'feedback is required' }, { status: 400 });
         }
-        return Response.json({ change_request: changeRequest(), delivering: true });
+        // The server queues the note only for a session the caller may prompt.
+        return Response.json({ change_request: changeRequest(), delivering: feedback !== 'Saved only' });
       }
       if (url.pathname === `${base}/version-diff`) {
         if (url.searchParams.get('from') === 'empty') {
@@ -206,6 +218,7 @@ describe('kortix cr — review parity', () => {
     calls = [];
     mergeable = true;
     upToDate = false;
+    dashboardUrl = undefined;
   });
 
   afterEach(() => {
@@ -228,13 +241,41 @@ describe('kortix cr — review parity', () => {
     }
   });
 
+  test('show gives agents an explicit browser URL instead of a guessed REST path', async () => {
+    const config = writeConfig(startServer());
+    const r = await runCli(['cr', 'show', CR_ID, '--workspace', PROJECT, '--json'], config);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout).url).toBe(`http://127.0.0.1:3000/workspaces/${PROJECT}/review?id=cr%3A${CR_ID}`);
+  });
+
+  test('show and open use the server-provided workspace URL on a nonstandard self-host', async () => {
+    dashboardUrl = `https://review.example.test:8443/prefix/workspaces/${PROJECT}/`;
+    const config = writeConfig(startServer());
+    const expected = `https://review.example.test:8443/prefix/workspaces/${PROJECT}/review?id=cr%3A${CR_ID}`;
+    const show = await runCli(['cr', 'show', '4', '--workspace', PROJECT], config);
+    expect(show.code).toBe(0);
+    expect(show.stdout).toContain(expected);
+    const opened = await runCli(['cr', 'open', '--head', 'feature', '--title', 'Synthetic change', '--workspace', PROJECT], config);
+    expect(opened.code).toBe(0);
+    expect(opened.stdout).toContain(expected);
+  });
+
+  // KRTX-3371: the requests a merge carried are merged too, and the CLI says which.
+  test('merge names the requests whose commits landed with it', async () => {
+    const config = writeConfig(startServer());
+    const r = await runCli(['cr', 'merge', CR_ID, '--project', PROJECT], config);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain('fast-forward');
+    expect(r.stdout).toContain('Also merged #5, #4');
+  });
+
   test('merge-preview on a clean CR exits 0 and says it merges', async () => {
     const config = writeConfig(startServer());
     const r = await runCli(['cr', 'merge-preview', CR_ID, '--project', PROJECT], config);
     expect(r.code).toBe(0);
     expect(calls.map((c) => c.path)).toEqual([
-      `/v1/projects/${PROJECT}/change-requests/${CR_ID}`,
-      `/v1/projects/${PROJECT}/change-requests/${CR_ID}/merge-preview`,
+      `/v1/workspaces/${PROJECT}/change-requests/${CR_ID}`,
+      `/v1/workspaces/${PROJECT}/change-requests/${CR_ID}/merge-preview`,
     ]);
     expect(r.stdout).toContain('Mergeable cleanly');
     expect(r.stdout).toContain('fast-forward');
@@ -266,11 +307,24 @@ describe('kortix cr — review parity', () => {
     expect(r.code).toBe(0);
     expect(calls.at(-1)).toEqual({
       method: 'POST',
-      path: `/v1/projects/${PROJECT}/change-requests/${CR_ID}/request-changes`,
+      path: `/v1/workspaces/${PROJECT}/change-requests/${CR_ID}/request-changes`,
       body: { feedback: 'Rename it first' },
     });
     expect(r.stdout).toContain('Delivering to the agent');
     expect(r.stdout).toContain('CR #4');
+  });
+
+  test('request-changes the server did not queue for a session: saved, and says it was not sent', async () => {
+    const config = writeConfig(startServer());
+    const r = await runCli(
+      ['cr', 'request-changes', CR_ID, '--message', 'Saved only', '--project', PROJECT],
+      config,
+    );
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain('Saved on');
+    expect(r.stdout).toContain('CR #4');
+    expect(r.stdout).toContain('not sent: no originating session you may prompt');
+    expect(r.stdout).not.toContain('Delivering to the agent');
   });
 
   test('request-changes without --message exits 2 and never calls the API', async () => {
@@ -290,7 +344,7 @@ describe('kortix cr — review parity', () => {
     expect(r.code).toBe(0);
     expect(calls[0]).toEqual({
       method: 'GET',
-      path: `/v1/projects/${PROJECT}/version-diff?from=feature%2Fx&into=main`,
+      path: `/v1/workspaces/${PROJECT}/version-diff?from=feature%2Fx&into=main`,
       body: null,
     });
     expect(r.stdout).toContain('3 files');

@@ -8,52 +8,43 @@ import {
   extractConnectors,
   manifestHashForConnector,
 } from '../projects/connectors';
-import {
-  KNOWN_SCHEMA_VERSION,
-  parseManifestString,
-} from '../projects/triggers';
+import { parseManifestString } from '../projects/triggers';
 
 const MIN_PROJECT = `project:
   name: test
 `;
 
 function manifestWith(body: string): string {
-  return [`kortix_version: ${KNOWN_SCHEMA_VERSION}`, MIN_PROJECT, body].join('\n');
+  return [MIN_PROJECT, body].join('\n');
 }
 
 function parseAndExtract(body: string) {
-  return extractConnectors(parseManifestString(manifestWith(body), 'yaml', 'kortix.yaml'));
+  return extractConnectors(parseManifestString(manifestWith(body), 'kortix.yaml'));
 }
 
 describe('connectors: — happy paths per provider', () => {
-  test('pipedream — app + account', () => {
+  test('pipedream — a retired entry is dropped, not an error', () => {
+    // Kortix no longer runs Pipedream: the reader drops the entry (deprecation
+    // `connector-pipedream`), so an old kortix.yaml keeps syncing.
     const { specs, errors } = parseAndExtract(`
 connectors:
   - slug: gmail-work
     provider: pipedream
     app: gmail
     account: work
+  - slug: github-work
+    provider: composio
+    app: github
 `);
     expect(errors).toEqual([]);
-    expect(specs).toHaveLength(1);
-    expect(specs[0]).toMatchObject({
-      slug: 'gmail-work',
-      name: 'gmail-work',
-      provider: 'pipedream',
-      enabled: true,
-      app: 'gmail',
-      account: 'work',
-      auth: { type: 'none' },
-      policies: [],
-    });
-    expect(specs[0]!.path).toBe('kortix.yaml#connectors.gmail-work');
+    expect(specs.map((spec) => spec.slug)).toEqual(['github-work']);
   });
 
-  test('pipedream — account defaults to slug', () => {
+  test('composio — account defaults to slug', () => {
     const { specs, errors } = parseAndExtract(`
 connectors:
   - slug: slack
-    provider: pipedream
+    provider: composio
     app: slack
 `);
     expect(errors).toEqual([]);
@@ -210,7 +201,7 @@ connectors:
   - slug: internal-http
     provider: http
     base_url: https://api.internal
-    spec: .kortix/connectors/internal.http.toml
+    spec: .kortix/connectors/internal.http.yaml
     auth:
       type: custom
       in: query
@@ -222,7 +213,7 @@ connectors:
     expect(specs[0]).toMatchObject({
       provider: 'http',
       baseUrl: 'https://api.internal',
-      spec: '.kortix/connectors/internal.http.toml',
+      spec: '.kortix/connectors/internal.http.yaml',
       auth: { type: 'custom', in: 'query', name: 'api_key', prefix: 'tok_', secret: 'INTERNAL_API_TOKEN' },
     });
   });
@@ -245,14 +236,13 @@ connectors:
 });
 
 // `per_user` (each member brings their own) was removed 2026-07-05 — `shared`
-// is now the only mode, for every provider, including pipedream (whose
-// default used to be `per_user`).
+// is now the only mode, for every provider.
 describe('connectors: — credential mode', () => {
-  test('defaults: every provider → shared, including pipedream', () => {
+  test('defaults: every provider → shared', () => {
     const pd = parseAndExtract(`
 connectors:
   - slug: gmail
-    provider: pipedream
+    provider: composio
     app: gmail
 `).specs[0]!;
     expect(pd.credentialMode).toBe('shared');
@@ -269,7 +259,7 @@ connectors:
     const { specs } = parseAndExtract(`
 connectors:
   - slug: gmail
-    provider: pipedream
+    provider: composio
     app: gmail
     credential: shared
 `);
@@ -280,7 +270,7 @@ connectors:
     const { specs, errors } = parseAndExtract(`
 connectors:
   - slug: gmail
-    provider: pipedream
+    provider: composio
     app: gmail
     credential: per_user
 `);
@@ -307,7 +297,7 @@ describe('connectors: — authorization strategy', () => {
 connectors:
   - slug: gmail-shared
     name: Shared Gmail
-    provider: pipedream
+    provider: composio
     app: gmail
 `);
     expect(errors).toEqual([]);
@@ -319,7 +309,7 @@ connectors:
 connectors:
   - slug: gmail-personal
     name: Personal Gmail
-    provider: pipedream
+    provider: composio
     app: gmail
     authorization_strategy: user
 `);
@@ -337,12 +327,12 @@ connectors:
 connectors:
   - slug: gmail-read
     name: Gmail read only
-    provider: pipedream
+    provider: composio
     app: gmail
     authorization_strategy: project
   - slug: gmail-send
     name: Gmail send
-    provider: pipedream
+    provider: composio
     app: gmail
     authorization_strategy: user
 `);
@@ -357,7 +347,7 @@ connectors:
     const { specs, errors } = parseAndExtract(`
 connectors:
   - slug: gmail
-    provider: pipedream
+    provider: composio
     app: gmail
     authorization_strategy: both
 `);
@@ -369,14 +359,14 @@ connectors:
     const project = parseAndExtract(`
 connectors:
   - slug: gmail
-    provider: pipedream
+    provider: composio
     app: gmail
     authorization_strategy: project
 `).specs[0]!;
     const user = parseAndExtract(`
 connectors:
   - slug: gmail
-    provider: pipedream
+    provider: composio
     app: gmail
     authorization_strategy: user
 `).specs[0]!;
@@ -463,7 +453,7 @@ connectors:
 connectors:
   - slug: gmail
     name: ""
-    provider: pipedream
+    provider: composio
     app: gmail
 `);
     expect(specs).toEqual([]);
@@ -516,11 +506,11 @@ connectors:
     expect(errors[0]!.error).toContain('requires `base_url`');
   });
 
-  test('pipedream missing app', () => {
+  test('composio missing app', () => {
     const { errors } = parseAndExtract(`
 connectors:
   - slug: x
-    provider: pipedream
+    provider: composio
 `);
     expect(errors[0]!.error).toContain('requires `app`');
   });
@@ -564,11 +554,11 @@ connectors:
     expect(errors[0]!.error).toContain('project-secret name');
   });
 
-  test('pipedream with auth table is rejected', () => {
+  test('composio with auth table is rejected', () => {
     const { errors } = parseAndExtract(`
 connectors:
   - slug: x
-    provider: pipedream
+    provider: composio
     app: gmail
     auth:
       type: bearer
@@ -577,7 +567,7 @@ connectors:
     expect(errors[0]!.error).toContain('connected account');
   });
 
-  test('oauth1 on an unsupported provider names the manifest the user wrote (yaml)', () => {
+  test('oauth1 on an unsupported provider names the manifest the user wrote', () => {
     const { errors } = parseAndExtract(`
 connectors:
   - slug: x
@@ -589,32 +579,6 @@ connectors:
     expect(errors).toHaveLength(1);
     expect(errors[0]!.path).toBe('kortix.yaml#connectors.x');
     expect(errors[0]!.error).toContain('openapi/postman/http');
-  });
-
-  test('oauth1 rejection keeps naming kortix.toml for a TOML project', () => {
-    const { errors } = extractConnectors(
-      parseManifestString(
-        [
-          `kortix_version = ${KNOWN_SCHEMA_VERSION}`,
-          '',
-          '[project]',
-          'name = "test"',
-          '',
-          '[[connectors]]',
-          'slug = "x"',
-          'provider = "mcp"',
-          'url = "https://m"',
-          '',
-          '[connectors.auth]',
-          'type = "oauth1"',
-          '',
-        ].join('\n'),
-        'toml',
-        'kortix.toml',
-      ),
-    );
-    expect(errors).toHaveLength(1);
-    expect(errors[0]!.path).toBe('kortix.toml#connectors.x');
   });
 
   test('duplicate slugs', () => {
@@ -756,7 +720,7 @@ connectors:
       parseAndExtract(`
 connectors:
   - slug: gmail
-    provider: pipedream
+    provider: composio
     app: gmail
     headers:
       Accept: application/json
@@ -811,13 +775,13 @@ describe('connectors: — runtime parser ⇄ schema gate provider agreement', ()
   const { validateManifest } = require('@kortix/manifest-schema') as typeof import('@kortix/manifest-schema');
 
   function schemaConnectorErrors(body: string): string[] {
-    return validateManifest(manifestWith(body), 'yaml')
+    return validateManifest(manifestWith(body))
       .issues.filter((i) => i.severity === 'error' && i.path.startsWith('connectors['))
       .map((i) => i.path);
   }
 
   const cases: Array<{ name: string; body: string; accept: boolean }> = [
-    { name: 'pipedream', accept: true, body: `connectors:\n  - slug: c\n    provider: pipedream\n    app: gmail` },
+    { name: 'pipedream (retired: dropped with a warning)', accept: true, body: `connectors:\n  - slug: c\n    provider: pipedream\n    app: gmail` },
     { name: 'composio', accept: true, body: `connectors:\n  - slug: c\n    provider: composio\n    app: github` },
     { name: 'mcp', accept: true, body: `connectors:\n  - slug: c\n    provider: mcp\n    url: https://e.com` },
     { name: 'openapi', accept: true, body: `connectors:\n  - slug: c\n    provider: openapi\n    spec: https://e.com/o.json` },
@@ -857,13 +821,23 @@ describe('connectors: — runtime parser ⇄ schema gate provider agreement', ()
     }
   });
 
+  // A user connector under a channel's built-in slug stops that channel's
+  // connector from materializing (channel-materialize.ts channelAlreadyDeclared).
+  describe('every CHANNEL_PLATFORMS value reserves its built-in slug for the channel provider', () => {
+    for (const platform of SCHEMA_CHANNEL_PLATFORMS) {
+      test(`kortix_${platform}`, () => {
+        expect(SCHEMA_RESERVED_SLUG_PROVIDERS[`kortix_${platform}`]).toBe('channel');
+      });
+    }
+  });
+
   describe('every RESERVED_SLUG_PROVIDERS pair: the matching provider is accepted, a mismatched one is rejected on both sides', () => {
     for (const [slug, provider] of Object.entries(SCHEMA_RESERVED_SLUG_PROVIDERS)) {
       const matchingBody =
         provider === 'channel'
           ? `connectors:\n  - slug: ${slug}\n    provider: channel\n    platform: slack`
           : `connectors:\n  - slug: ${slug}\n    provider: ${provider}`;
-      const mismatchedBody = `connectors:\n  - slug: ${slug}\n    provider: pipedream\n    app: x`;
+      const mismatchedBody = `connectors:\n  - slug: ${slug}\n    provider: composio\n    app: x`;
 
       test(`slug="${slug}" + provider="${provider}" (matching) is accepted`, () => {
         // `provider="computer"` is itself always rejected (synth-only) —

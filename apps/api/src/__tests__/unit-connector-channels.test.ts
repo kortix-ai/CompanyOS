@@ -27,7 +27,7 @@ import {
 } from '../connectors/gateway';
 import type { NormalizedAction } from '../connectors/types';
 import { extractConnectors } from '../projects/connectors';
-import { KNOWN_SCHEMA_VERSION, parseManifestString } from '../projects/triggers';
+import { parseManifestString } from '../projects/triggers';
 
 function expectDefined<T>(value: T | null | undefined): T {
   expect(value).toBeDefined();
@@ -183,19 +183,16 @@ describe('channelCatalog(email)', () => {
 /* ─── parse ───────────────────────────────────────────────────────────────── */
 
 function parse(body: string) {
-  const src = [`kortix_version = ${KNOWN_SCHEMA_VERSION}`, '\n[project]\nname = "t"\n', body].join(
-    '\n',
-  );
-  return extractConnectors(parseManifestString(src));
+  return extractConnectors(parseManifestString(`project:\n  name: t\n${body}`));
 }
 
-describe('[[connectors]] provider="channel"', () => {
+describe('connectors provider: channel', () => {
   test('slack platform parses', () => {
     const { specs, errors } = parse(`
-[[connectors]]
-slug = "slack"
-provider = "channel"
-platform = "slack"
+connectors:
+  - slug: slack
+    provider: channel
+    platform: slack
 `);
     expect(errors).toEqual([]);
     expect(specs[0]).toMatchObject({ slug: 'slack', provider: 'channel', platform: 'slack' });
@@ -203,10 +200,10 @@ platform = "slack"
 
   test('email platform parses', () => {
     const { specs, errors } = parse(`
-[[connectors]]
-slug = "kortix_email"
-provider = "channel"
-platform = "email"
+connectors:
+  - slug: kortix_email
+    provider: channel
+    platform: email
 `);
     expect(errors).toEqual([]);
     expect(specs[0]).toMatchObject({
@@ -220,19 +217,19 @@ platform = "email"
     expect(
       expectDefined(
         parse(`
-[[connectors]]
-slug = "x"
-provider = "channel"
+connectors:
+  - slug: x
+    provider: channel
 `).errors[0],
       ).error,
     ).toMatch(/platform/);
     expect(
       expectDefined(
         parse(`
-[[connectors]]
-slug = "x"
-provider = "channel"
-platform = "discord"
+connectors:
+  - slug: x
+    provider: channel
+    platform: matrix
 `).errors[0],
       ).error,
     ).toMatch(/platform/);
@@ -240,13 +237,12 @@ platform = "discord"
 
   test('declaring [connectors.auth] is rejected (credential is the install token)', () => {
     const { errors } = parse(`
-[[connectors]]
-slug = "slack"
-provider = "channel"
-platform = "slack"
-
-  [connectors.auth]
-  type = "bearer"
+connectors:
+  - slug: slack
+    provider: channel
+    platform: slack
+    auth:
+      type: bearer
 `);
     expect(expectDefined(errors[0]).error).toMatch(/install token/);
   });
@@ -258,6 +254,7 @@ const SLACK: GatewayConnector = {
   connectorId: 'conn-slack',
   slug: SLACK_CHANNEL_CONNECTOR_SLUG,
   provider: 'channel',
+  platform: 'slack',
   baseUrl: 'https://slack.com/api',
   auth: { type: 'bearer', in: 'header', name: null, prefix: null },
   hasAuth: true,
@@ -366,6 +363,99 @@ describe('handleCall — channel (slack)', () => {
     expect(JSON.parse(expectDefined(call.body))).toEqual({ channel: 'C123', text: 'hi' });
   });
 
+  test("a session's post carries its agent's name and face; the agent cannot set them", async () => {
+    const { deps, fetchCalls } = makeDeps('{"ok":true,"ts":"123.45","channel":"C123"}');
+    const asked: Array<{ projectId: string; sessionId: string; token: string }> = [];
+    deps.slackAuthor = async (i) => {
+      asked.push(i);
+      return { username: 'My Kortix', icon_url: 'https://api.example.com/v1/agent-marks/mykortix.png?v=1' };
+    };
+    expect((await handleCall(deps, input)).status).toBe('ok');
+    expect(asked).toEqual([{ projectId: 'proj-1', sessionId: 'sess-1', token: 'xoxb-install-token' }]);
+    expect(JSON.parse(expectDefined(fetchCalls[0]?.body))).toEqual({
+      channel: 'C123',
+      text: 'hi',
+      username: 'My Kortix',
+      icon_url: 'https://api.example.com/v1/agent-marks/mykortix.png?v=1',
+    });
+
+    const forged = await handleCall(deps, { ...input, args: { channel: 'C123', text: 'hi', username: 'CEO' } });
+    expect(forged.status).toBe('denied');
+    expect(fetchCalls).toHaveLength(1);
+  });
+
+  test('a Markdown answer reaches Slack as mrkdwn text plus rendered blocks, with or without a session', async () => {
+    const { deps, fetchCalls } = makeDeps('{"ok":true,"ts":"123.45","channel":"C123"}');
+    const text = '## Release status\n\n- **API** deployed\n- Web pending';
+    for (const sessionId of ['sess-1', null]) {
+      expect((await handleCall(deps, { ...input, sessionId, args: { channel: 'C123', thread_ts: '1.2', text } })).status).toBe('ok');
+    }
+    expect(fetchCalls).toHaveLength(2);
+    for (const call of fetchCalls) {
+      const body = JSON.parse(expectDefined(call.body));
+      expect(body.channel).toBe('C123');
+      expect(body.thread_ts).toBe('1.2');
+      expect(body.text).toBe('*Release status*\n\n• *API* deployed\n• Web pending');
+      expect(body.blocks.map((b: { type: string }) => b.type)).toEqual(['header', 'rich_text']);
+    }
+  });
+
+  test('Slack refusing the rendered blocks posts the same text again without them, once', async () => {
+    const { deps, fetchCalls } = makeDeps('{"ok":true,"ts":"123.45","channel":"C123"}');
+    const replies = ['{"ok":false,"error":"invalid_blocks"}', '{"ok":true,"ts":"123.46","channel":"C123"}'];
+    deps.fetchImpl = async (url, init) => {
+      fetchCalls.push({ url, ...init });
+      return { status: 200, ok: true, text: async () => replies.shift() ?? '{"ok":true}' };
+    };
+    const res = await handleCall(deps, { ...input, args: { channel: 'C123', thread_ts: '1.2', text: '## Status\n\n- api ok' } });
+    expect(res.status).toBe('ok');
+    expect(fetchCalls).toHaveLength(2);
+    const [first, second] = fetchCalls.map((c) => JSON.parse(expectDefined(c.body)));
+    expect(Array.isArray(first.blocks)).toBe(true);
+    expect(second.blocks).toBeUndefined();
+    expect(second.text).toBe(first.text);
+    expect(second.thread_ts).toBe('1.2');
+  });
+
+  test('a blocks-only post with no text still retries without blocks, carrying the table rows', async () => {
+    const { deps, fetchCalls } = makeDeps('{"ok":true}');
+    const replies = ['{"ok":false,"error":"invalid_blocks"}', '{"ok":true,"ts":"1.2","channel":"C123"}'];
+    deps.fetchImpl = async (url, init) => {
+      fetchCalls.push({ url, ...init });
+      return { status: 200, ok: true, text: async () => replies.shift() ?? '{"ok":true}' };
+    };
+    const blocks = [{ type: 'table', rows: [[{ type: 'raw_text', text: 'Hosting' }, { type: 'raw_text', text: '$40' }]] }];
+    await handleCall(deps, { ...input, args: { channel: 'C123', blocks } });
+    expect(fetchCalls).toHaveLength(2);
+    expect(JSON.parse(expectDefined(fetchCalls[1]?.body)).text).toContain('Hosting · $40');
+  });
+
+  test('a failure that may have posted (internal_error) is not posted again', async () => {
+    const { deps, fetchCalls } = makeDeps('{"ok":false,"error":"internal_error"}');
+    await handleCall(deps, { ...input, args: { channel: 'C123', text: '## Status\n\n- api ok' } });
+    expect(fetchCalls).toHaveLength(1);
+  });
+
+  test('plain one-line text goes out unchanged except **bold** → *bold*', async () => {
+    const { deps, fetchCalls } = makeDeps('{"ok":true,"ts":"123.45","channel":"C123"}');
+    await handleCall(deps, { ...input, args: { channel: 'C123', text: 'Deployed **v2** to dev.' } });
+    expect(JSON.parse(expectDefined(fetchCalls[0]?.body))).toEqual({ channel: 'C123', text: 'Deployed *v2* to dev.' });
+  });
+
+  test('a post with no session, or no known author, goes out as the app', async () => {
+    const { deps, fetchCalls } = makeDeps('{"ok":true,"ts":"123.45","channel":"C123"}');
+    deps.slackAuthor = async () => null;
+    await handleCall(deps, input);
+    let author = true;
+    deps.slackAuthor = async () => {
+      author = false;
+      return { username: 'never' };
+    };
+    await handleCall(deps, { ...input, sessionId: null });
+    expect(author).toBe(true);
+    expect(fetchCalls.map((c) => JSON.parse(expectDefined(c.body)).username)).toEqual([undefined, undefined]);
+  });
+
   test('Slack {ok:false} (HTTP 200) is surfaced as an error, not a silent ok', async () => {
     const { deps } = makeDeps('{"ok":false,"error":"channel_not_found"}');
     const res = await handleCall(deps, input);
@@ -374,10 +464,10 @@ describe('handleCall — channel (slack)', () => {
   });
 
   test('legacy connector="slack" calls use the reserved channel connector before a user-defined slack connector', async () => {
-    const pipedreamSlack: GatewayConnector = {
-      connectorId: 'conn-user-pipedream-slack',
+    const userSlack: GatewayConnector = {
+      connectorId: 'conn-user-composio-slack',
       slug: 'slack',
-      provider: 'pipedream',
+      provider: 'composio',
       baseUrl: null,
       auth: { type: 'none', in: 'header', name: null, prefix: null },
       hasAuth: true,
@@ -404,13 +494,13 @@ describe('handleCall — channel (slack)', () => {
     const deps: GatewayDeps = {
       loadConnectorBySlug: async (_projectId, slug) => {
         if (slug === SLACK_CHANNEL_CONNECTOR_SLUG) return SLACK;
-        if (slug === 'slack') return pipedreamSlack;
+        if (slug === 'slack') return userSlack;
         return null;
       },
       loadAction: async (connectorId, relPath) =>
         connectorId === SLACK.connectorId && relPath === 'get_thread' ? getThread : null,
       resolveCredential: async (connector) =>
-        connector.provider === 'channel' ? 'xoxb-install-token' : 'pipedream-account-id',
+        connector.provider === 'channel' ? 'xoxb-install-token' : 'composio-account-id',
       loadPolicies: async () => [],
       loadProjectPolicies: async () => [],
       loadDefaultMode: async () => 'allow_all',
@@ -531,6 +621,41 @@ describe('handleCall — slack thread auto-bind', () => {
     const { deps, binds } = bindingDeps('{"ok":true,"ts":"200.2","channel":"C123"}');
     await handleCall(deps, { ...input, args: { channel: 'C123', text: 'hi', thread_ts: '100.1' } });
     expect(binds[0]?.threadTs).toBe('100.1');
+  });
+
+  test('a threaded reply tells the turn it may have answered; a top-level post does not', async () => {
+    const { deps } = bindingDeps('{"ok":true,"ts":"200.2","channel":"C123"}');
+    const replies: Array<Parameters<NonNullable<GatewayDeps['slackReplyPosted']>>[0]> = [];
+    deps.slackReplyPosted = async (i) => replies.push(i);
+    await handleCall(deps, { ...input, args: { channel: 'C123', text: 'hi', thread_ts: '100.1' } });
+    await handleCall(deps, { ...input, args: { channel: 'C123', text: 'top level' } });
+    expect(replies).toEqual([{ sessionId: 'sess-1', channel: 'C123', threadTs: '100.1', postedTs: '200.2' }]);
+  });
+
+  test("a reply into the open turn's thread carries the turn's buttons; any other post does not", async () => {
+    const { deps } = bindingDeps('{"ok":true,"ts":"200.2","channel":"C123"}');
+    const buttons = { type: 'actions', block_id: 'answer_controls', elements: [] };
+    deps.slackTurnFooter = async (i) => (i.threadTs === '100.1' && i.channel === 'C123' ? [buttons] : null);
+    const sent: Array<Record<string, any>> = [];
+    const realFetch = deps.fetchImpl;
+    deps.fetchImpl = async (url, init) => {
+      if (typeof init?.body === 'string' && init.body.startsWith('{')) sent.push(JSON.parse(init.body));
+      return realFetch(url, init);
+    };
+    await handleCall(deps, { ...input, args: { channel: 'C123', text: 'two', thread_ts: '100.1' } });
+    await handleCall(deps, { ...input, args: { channel: 'C123', text: 'elsewhere', thread_ts: '999.9' } });
+    expect(sent[0]!.blocks.at(-1)).toEqual(buttons);
+    expect(sent[0]!.blocks[0].type).toBe('rich_text');
+    expect(sent[1]!.blocks).toBeUndefined();
+  });
+
+  test('a failing turn close never fails the delivered reply', async () => {
+    const { deps } = bindingDeps('{"ok":true,"ts":"200.2","channel":"C123"}');
+    deps.slackReplyPosted = async () => {
+      throw new Error('db down');
+    };
+    const res = await handleCall(deps, { ...input, args: { channel: 'C123', text: 'hi', thread_ts: '100.1' } });
+    expect(res).toMatchObject({ status: 'ok', data: { ts: '200.2' } });
   });
 
   test('a thread owned by another session is reported, not stolen', async () => {
@@ -1049,5 +1174,94 @@ describe('handleCall — Slack history and thread name each author', () => {
     const { deps, asked } = namingDeps(SEND);
     await handleCall(deps, input);
     expect(asked).toHaveLength(0);
+  });
+});
+
+describe('handleCall — Slack moves through public channels on its own', () => {
+  const SLACK_WITH_PLATFORM: GatewayConnector = { ...SLACK, platform: 'slack' };
+  const HISTORY: GatewayAction = {
+    path: 'slack.get_history',
+    relPath: 'get_history',
+    inputSchema: { type: 'object', properties: { channel: {}, limit: {} }, required: ['channel'] },
+    risk: 'read',
+    binding: { kind: 'http', method: 'GET', path: '/conversations.history' },
+  };
+  const JOIN: GatewayAction = {
+    path: 'slack.join_channel',
+    relPath: 'join_channel',
+    inputSchema: { type: 'object', properties: { channel: {} }, required: ['channel'] },
+    risk: 'write',
+    binding: { kind: 'http', method: 'POST', path: '/conversations.join' },
+  };
+
+  function slackAnswers(answers: unknown[]) {
+    const { deps } = makeDeps('{}');
+    const urls: string[] = [];
+    const audits: Array<{ action: string; status: string }> = [];
+    deps.loadConnectorBySlug = async () => SLACK_WITH_PLATFORM;
+    deps.loadAction = async (_id, relPath) => (relPath === 'join_channel' ? JOIN : HISTORY);
+    deps.recordExecution = async (rec) => {
+      audits.push({ action: rec.actionPath, status: rec.status });
+      return `exec-${audits.length}`;
+    };
+    deps.fetchImpl = async (url) => {
+      urls.push(url.replace('https://slack.com/api', '').split('?')[0]!);
+      const body = JSON.stringify(answers[urls.length - 1] ?? { ok: false, error: 'unexpected_call' });
+      return { status: 200, ok: true, text: async () => body };
+    };
+    return { deps, urls, audits };
+  }
+  const read = { ...input, actionPath: 'get_history', args: { channel: 'C123' } };
+
+  test('a read of a public channel the bot is not in joins it as its own audited call, then reads again once', async () => {
+    const { deps, urls, audits } = slackAnswers([
+      { ok: false, error: 'not_in_channel' },
+      { ok: true, channel: { id: 'C123' } },
+      { ok: true, messages: [{ ts: '1.0', text: 'hello' }] },
+    ]);
+    expect((await handleCall(deps, read)).status).toBe('ok');
+    expect(urls).toEqual(['/conversations.history', '/conversations.join', '/conversations.history']);
+    expect(audits).toContainEqual({ action: 'slack.join_channel', status: 'ok' });
+  });
+
+  test('the write gate decides the join: a channel it refuses is not joined', async () => {
+    const { deps, urls, audits } = slackAnswers([{ ok: false, error: 'not_in_channel' }]);
+    deps.gateChannelWrite = async (i) => ({
+      refusal:
+        i.actionPath === 'join_channel'
+          ? { reason: 'conversation_not_in_project', message: 'Slack conversation C123 belongs to another workspace.' }
+          : null,
+      misfire: () => null,
+    });
+    expect((await handleCall(deps, read)).status).toBe('error');
+    expect(urls).toEqual(['/conversations.history']);
+    expect(audits).toContainEqual({ action: 'slack.join_channel', status: 'denied' });
+  });
+
+  test("the agent's rules decide the join: ask returns the approval, block refuses; neither joins", async () => {
+    const ask = slackAnswers([{ ok: false, error: 'not_in_channel' }]);
+    ask.deps.loadPolicies = async () => [{ match: 'join_channel', action: 'require_approval' }];
+    expect((await handleCall(ask.deps, read)).status).toBe('pending_approval');
+    expect(ask.urls).toEqual(['/conversations.history']);
+
+    const block = slackAnswers([{ ok: false, error: 'not_in_channel' }]);
+    block.deps.loadPolicies = async () => [{ match: 'join_channel', action: 'block' }];
+    expect((await handleCall(block.deps, read)).status).toBe('error');
+    expect(block.urls).toEqual(['/conversations.history']);
+  });
+
+  test('a private channel is not joined: its error reaches the agent', async () => {
+    const { deps, urls } = slackAnswers([{ ok: false, error: 'channel_not_found' }]);
+    expect((await handleCall(deps, { ...read, args: { channel: 'G123' } })).status).toBe('error');
+    expect(urls).toEqual(['/conversations.history']);
+  });
+
+  test('a join Slack refuses does not read again', async () => {
+    const { deps, urls } = slackAnswers([
+      { ok: false, error: 'not_in_channel' },
+      { ok: false, error: 'is_archived' },
+    ]);
+    expect((await handleCall(deps, read)).status).toBe('error');
+    expect(urls).toEqual(['/conversations.history', '/conversations.join']);
   });
 });

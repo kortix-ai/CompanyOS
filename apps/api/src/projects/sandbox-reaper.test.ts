@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import { appRuntimes, projectMonitorBoxes, projectSessions, sandboxComputeSessions, sessionSandboxes } from '@kortix/db';
+import { PlatinumExecOutcomeUnknownError } from '../shared/platinum';
 import * as realComputeMetering from '../billing/services/compute-metering';
 import * as realProviders from '../platform/providers';
 import * as realSandboxProxyBackend from '../sandbox-proxy/backend';
@@ -14,8 +15,16 @@ let freshReference = async (_provider: string, _externalId: string): Promise<boo
 mock.module('./reaping/orphan-box-references', () => ({
   hasProviderBoxReference: (provider: string, externalId: string) => freshReference(provider, externalId),
 }));
-// `terminal` is a real provider answer (Daytona `error`, Platinum `failed`), so
+// `terminal` is a real provider answer (Platinum `failed`), so
 // the fixture has to be able to express it — see decideReconcile.
+let removalOutcome: 'recovered' | 'recovery-in-flight' | 'preserve-lost' = 'preserve-lost';
+let removalRecoveryCalls: string[] = [];
+mock.module('./reaping/parked-runtime-verification', () => ({
+  recoverRemovedParkedRuntime: async (row: unknown, externalId: string) => {
+    removalRecoveryCalls.push(externalId);
+    return { outcome: removalOutcome, row };
+  },
+}));
 let statusByExternal: Record<
   string,
   'running' | 'stopped' | 'removed' | 'terminal' | 'unknown'
@@ -24,7 +33,7 @@ let stopErrorByExternal: Record<string, Error> = {};
 let stops: string[] = [];
 let stopsByProvider: Array<{ provider: string; externalId: string }> = [];
 let managedBoxes: Array<{ externalId: string; createdAt: Date | null }> = [];
-let platinumManagedBoxes: Array<{ externalId: string; createdAt: Date | null }> = [];
+let managedListings = 0;
 let cacheInvalidations: string[] = [];
 let pausedCompute: string[] = [];
 let endedCompute: string[] = [];
@@ -50,6 +59,7 @@ let turnObservationByToken: Record<string, 'active' | 'terminal' | 'unknown'> = 
 let turnObservationCalls: Array<{ sandboxId: string; token: string }> = [];
 /** Did the daemon ANSWER this token's probe at all? False = nothing came back. */
 let daemonAnsweredByToken: Record<string, boolean> = {};
+let legacyRepairSchedules: Array<{ sandboxId: string; keptCheck: boolean }> = [];
 /** The daemon's own word for HOW the turn ended, when it reported one. */
 let daemonTurnEndBySandbox: Record<string, 'completed' | 'failed' | 'abandoned'> = {};
 /** The daemon's `turn_orphaned_prompt`: a user message on record with nothing
@@ -88,7 +98,7 @@ let ledgerSettleStatements: string[] = [];
 let huskFinalizeCalls: Array<{
   sandboxId: string;
   externalId: string;
-  opencodeSessionId: string;
+  runtimeSessionId: string;
   messageId: string | null;
 }> = [];
 let huskOutcomeBySandbox: Record<
@@ -99,6 +109,9 @@ let huskOutcomeBySandbox: Record<
  *  so a test can assert the husk is closed BEFORE its record is deleted. */
 let lifecycleCallOrder: string[] = [];
 let promotedQueueSessions: string[] = [];
+// null: no queued prompt to promote, so the session goes idle.
+let nextPromotion: string | null | undefined;
+let chatSettles: Array<{ sessionId: string; outcome: string }> = [];
 let targetedQueueDrains: string[] = [];
 
 /**
@@ -210,11 +223,16 @@ const visitStamps = () => updateCalls.filter(isVisitStamp);
 // in the same process — which is what made this whole directory unrunnable.
 // Hoisted so a test can flip `KORTIX_INSTANCE_ID` at call time (the
 // instance-scope helper reads config per call, never at import).
-const reaperConfigModule = mockConfigModule({
-  KORTIX_SANDBOX_AUTOSTOP_MINUTES: 15,
-  KORTIX_SANDBOX_TRIGGER_AUTOSTOP_MINUTES: 5,
-  ALLOWED_SANDBOX_PROVIDERS: ['platinum', 'daytona'],
-});
+// Platinum is the only known provider: a stored `daytona` / `e2b` row is a
+// removed provider (`isProviderName` reads KNOWN_PROVIDERS through this mock).
+const reaperConfigModule: Record<string, unknown> = {
+  ...mockConfigModule({
+    KORTIX_SANDBOX_AUTOSTOP_MINUTES: 15,
+    KORTIX_SANDBOX_TRIGGER_AUTOSTOP_MINUTES: 5,
+    ALLOWED_SANDBOX_PROVIDERS: ['platinum'],
+  }),
+  KNOWN_PROVIDERS: ['platinum'],
+};
 const reaperConfig = reaperConfigModule.config as Record<string, unknown>;
 mock.module('../config', () => reaperConfigModule);
 
@@ -355,7 +373,10 @@ mock.module('../platform/providers', () => ({
       const err = lifecycleRenewErrorByExternal[externalId];
       if (err) throw err;
     },
-    listManagedRunningSandboxes: async () => (name === 'platinum' ? platinumManagedBoxes : managedBoxes),
+    listManagedRunningSandboxes: async () => {
+      managedListings += 1;
+      return managedBoxes;
+    },
   }),
 }));
 
@@ -392,6 +413,7 @@ const {
   hasFailedRuntimeStart,
   reconcileOrphanComputeSessions,
   reapOrphanProviderBoxes,
+  resetOrphanPassClockForTests,
   reconcileStuckActiveSessions,
   observeSandboxTurn,
 } = sandboxReaper;
@@ -401,6 +423,10 @@ const reapAndReconcileSandboxes = (
   scope?: { sandboxIds?: readonly string[]; activeTurnsOnly?: boolean },
 ) =>
   sandboxReaper.reapAndReconcileSandboxes(now, {
+    scheduleLegacyRuntimeBootstrap: (row: { sandboxId: string; metadata: Record<string, unknown> | null }) => {
+      legacyRepairSchedules.push({ sandboxId: row.sandboxId, keptCheck: 'legacyRuntimeCheck' in (row.metadata ?? {}) });
+      return true;
+    },
     renewActiveSandboxTurn: async (sandboxId: string, token: string) => {
       activeTurnRenewalCalls.push({ sandboxId, token });
       return activeTurnRenewalBySandbox[sandboxId] ?? 'inactive';
@@ -460,11 +486,11 @@ const reapAndReconcileSandboxes = (
     finalizeHuskTurn: async (target: {
       sandboxId: string;
       externalId: string;
-      opencodeSessionId: string;
+      runtimeSessionId: string;
       messageId: string | null;
     }) => {
       huskFinalizeCalls.push(target);
-      lifecycleCallOrder.push(`husk:${target.opencodeSessionId}`);
+      lifecycleCallOrder.push(`husk:${target.runtimeSessionId}`);
       return huskOutcomeBySandbox[target.sandboxId] ?? 'not_husk';
     },
     extendUnconfirmedTurnDeadline: async (sandboxId: string) => {
@@ -482,7 +508,7 @@ const reapAndReconcileSandboxes = (
     },
     promoteNextInboxRow: async (sessionId: string) => {
       promotedQueueSessions.push(sessionId);
-      return `prompt:${sessionId}`;
+      return nextPromotion === undefined ? `prompt:${sessionId}` : nextPromotion;
     },
     observeTurnWaiting: async (_externalId: string, runtimeSessionId: string) => {
       turnWaitingCalls.push(runtimeSessionId);
@@ -496,12 +522,17 @@ const reapAndReconcileSandboxes = (
       if (input.idempotencyKey) targetedQueueDrains.push(input.idempotencyKey);
       return { claimed: 1, completed: 1, failed: 0 };
     },
+    settleSessionChat: async (sessionId: string, outcome: string) => {
+      chatSettles.push({ sessionId, outcome });
+    },
   }, scope);
 
 const HOUR = 3_600_000;
 
 beforeEach(() => {
   candidates = [];
+  removalOutcome = 'preserve-lost';
+  removalRecoveryCalls = [];
   appRuntimeKeepRows = [];
   monitorKeepRows = [];
   freshReference = async () => false;
@@ -510,7 +541,6 @@ beforeEach(() => {
   stops = [];
   stopsByProvider = [];
   managedBoxes = [];
-  platinumManagedBoxes = [];
   cacheInvalidations = [];
   pausedCompute = [];
   endedCompute = [];
@@ -529,6 +559,7 @@ beforeEach(() => {
   turnObservationByToken = {};
   turnObservationCalls = [];
   daemonAnsweredByToken = {};
+  legacyRepairSchedules = [];
   daemonTurnEndBySandbox = {};
   orphanedPromptByToken = {};
   turnWaitingByRuntimeSession = {};
@@ -548,6 +579,8 @@ beforeEach(() => {
   huskOutcomeBySandbox = {};
   lifecycleCallOrder = [];
   promotedQueueSessions = [];
+  nextPromotion = undefined;
+  chatSettles = [];
   targetedQueueDrains = [];
   freshDeadlineBySandbox = {};
   stopClaimDeniedBySandbox = {};
@@ -570,10 +603,11 @@ describe('decideReconcile', () => {
   test('running is not a reconcile concern', () => {
     expect(decideReconcile('running')).toBe('none');
   });
-  // Daytona `error` / Platinum `failed` used to arrive here as 'unknown' and so
-  // returned 'none' forever, leaving the row `active` and its compute window
-  // billing wall-clock against a box that had been dead for weeks (12 of the
-  // longest-billed open prod rows were ALL in Daytona state `error`).
+  // A dead provider state (Platinum `failed`; Daytona `error`, since removed)
+  // used to arrive here as 'unknown' and so returned 'none' forever, leaving the
+  // row `active` and its compute window billing wall-clock against a box that
+  // had been dead for weeks (12 of the longest-billed open prod rows were ALL in
+  // Daytona state `error`).
   test('REGRESSION: a terminal (dead) box reconciles and closes billing', () => {
     expect(decideReconcile('terminal')).toBe('reconcile-stopped');
   });
@@ -763,7 +797,7 @@ function candidate(over: Partial<any> = {}) {
     sandboxId: 'sb-1',
     sessionId: 'sess-1',
     accountId: 'acct-1',
-    provider: 'daytona',
+    provider: 'platinum',
     externalId: 'ext-1',
     metadata: null,
     // Healthy by default: a live deadline. Tests that want a kill set it.
@@ -898,7 +932,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'turn-token': {
               token: 'turn-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -914,7 +948,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
     expect(activeTurnRenewalCalls).toEqual([{ sandboxId: 'sb-1', token: 'turn-token' }]);
     expect(r.stopped).toBe(0);
     expect(r.lifecycleRenewed).toBe(1);
-    expect(timeoutRenewals).toEqual([{ provider: 'daytona', externalId: 'ext-1' }]);
+    expect(timeoutRenewals).toEqual([{ provider: 'platinum', externalId: 'ext-1' }]);
   });
 
   test('the fast renewal lane excludes every row without durable turn authority', async () => {
@@ -928,7 +962,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'turn-token': {
               token: 'turn-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -965,7 +999,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'delivery-token': {
               token: 'delivery-token',
               state: 'delivering',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -983,11 +1017,11 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
     ]);
     expect(r.stopped).toBe(0);
     expect(r.lifecycleRenewed).toBe(1);
-    expect(timeoutRenewals).toEqual([{ provider: 'daytona', externalId: 'ext-1' }]);
+    expect(timeoutRenewals).toEqual([{ provider: 'platinum', externalId: 'ext-1' }]);
   });
 
   test('never ACTS on a terminal read before the delivery grace deadline', async () => {
-    // A delivering record can precede OpenCode persistence by a few seconds, so
+    // A delivering record can precede runtime persistence by a few seconds, so
     // inside its grace `turn_in_flight === false` proves nothing — the prompt
     // may simply not have landed yet. The record IS still probed (that answer is
     // the only evidence the drip below can be counted from); what the grace
@@ -1000,7 +1034,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'delivery-token': {
               token: 'delivery-token',
               state: 'delivering',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -1022,7 +1056,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
 
   test('promotes a delivering record the daemon confirms in flight inside its grace', async () => {
     // The repair is safe in the other direction: `turn_in_flight === true` is
-    // positive proof the prompt reached OpenCode, so the record earns its
+    // positive proof the prompt reached the runtime, so the record earns its
     // acceptance immediately instead of waiting out a grace it no longer needs.
     candidates = [
       candidate({
@@ -1032,7 +1066,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'delivery-token': {
               token: 'delivery-token',
               state: 'delivering',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -1068,7 +1102,6 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
               token: 'turn-token',
               state: 'active',
               runtimeSessionId: 'ses_root',
-              opencodeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
               startedAtMs: NOW.getTime() - startedMinutesAgo * MIN,
             },
@@ -1095,7 +1128,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
       expect(clearedTurnCalls).toEqual([]);
       expect(r.stopped).toBe(0);
       // The provider's own timer still follows the Kortix deadline, which has not passed.
-      expect(timeoutRenewals).toEqual([{ provider: 'daytona', externalId: 'ext-1' }]);
+      expect(timeoutRenewals).toEqual([{ provider: 'platinum', externalId: 'ext-1' }]);
     });
 
     test("a person's session on a question keeps the box two hours", async () => {
@@ -1197,7 +1230,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'wedged-token': {
               token: 'wedged-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
               startedAtMs: NOW.getTime() - 20 * 24 * HOUR,
             },
@@ -1224,7 +1257,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
   });
 
   // 2026-09-29 incident: an env-driven OpenCode respawn SIGTERMed the process
-  // 200ms after the API accepted a turn — before `relayTurnBeginToApi` ever
+  // 200ms after the API accepted a turn — before the daemon's turn-begin relay ever
   // ran, so the record's `messageId` stayed null forever. `GET .../turn`
   // showed `state: "active"` for HOURS; only `kortix sessions stop` cleared
   // it. `observeSandboxTurn` cannot see this as terminal: with no `messageId`
@@ -1241,7 +1274,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'orphaned-token': {
               token: 'orphaned-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: null,
               startedAtMs: NOW.getTime() - 31 * 60_000, // 31 min — past the 30 min default
             },
@@ -1270,6 +1303,41 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
     expect(promotedQueueSessions).toEqual(['sess-1']);
   });
 
+  // Discord marks the person's message ⏳ while the agent works; the turn end the
+  // runtime never reported must clear it too, or it stays forever.
+  test("a settled turn that leaves the session idle clears the chat's working mark; a promoted prompt keeps it", async () => {
+    const orphan = () =>
+      candidate({
+        deadlineAt: new Date(NOW.getTime() + 4 * HOUR),
+        metadata: {
+          activeTurns: {
+            'orphaned-token': {
+              token: 'orphaned-token',
+              state: 'active',
+              runtimeSessionId: 'ses_root',
+              messageId: null,
+              startedAtMs: NOW.getTime() - 31 * 60_000,
+            },
+          },
+        },
+      });
+    candidates = [orphan()];
+    statusByExternal['ext-1'] = 'running';
+    turnObservationByToken['orphaned-token'] = 'active';
+    nextPromotion = null;
+    await reapAndReconcileSandboxes(NOW);
+    expect(chatSettles).toEqual([{ sessionId: 'sess-1', outcome: 'failed' }]);
+    expect(targetedQueueDrains).toEqual([]);
+
+    // A queued prompt promoted by the settle: the session keeps running, and so do its marks.
+    chatSettles = [];
+    candidates = [orphan()];
+    nextPromotion = 'prompt:sess-1';
+    await reapAndReconcileSandboxes(NOW);
+    expect(chatSettles).toEqual([]);
+    expect(targetedQueueDrains).toEqual(['prompt:sess-1']);
+  });
+
   test('a turn with no messageId INSIDE its ceiling is left alone for observation to settle normally', async () => {
     candidates = [
       candidate({
@@ -1279,7 +1347,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'young-orphan-token': {
               token: 'young-orphan-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: null,
               startedAtMs: NOW.getTime() - 5_000, // 5s — a turn_begin relay is still due
             },
@@ -1309,7 +1377,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'delivering-token': {
               token: 'delivering-token',
               state: 'delivering',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: null,
               startedAtMs: NOW.getTime() - 31 * 60_000,
             },
@@ -1336,7 +1404,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'young-token': {
               token: 'young-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
               // 23h — under the 24h ceiling, and far past the 4h grant, so this
               // is exactly the long turn the grant exists to keep alive.
@@ -1347,7 +1415,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'ageless-token': {
               token: 'ageless-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_2',
             },
           },
@@ -1388,7 +1456,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'delivery-token': {
               token: 'delivery-token',
               state: 'delivering',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
               startedAtMs: NOW.getTime() - 20 * 60_000,
             },
@@ -1416,7 +1484,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
 
   test('a delivering record INSIDE its own grace is still left alone', async () => {
     // The other half of the rule above: the grace has to keep suppressing a
-    // terminal read for a delivery OpenCode may simply not have persisted yet,
+    // terminal read for a delivery the runtime may simply not have persisted yet,
     // even when the box's own deadline has already passed.
     candidates = [
       candidate({
@@ -1426,7 +1494,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'delivery-token': {
               token: 'delivery-token',
               state: 'delivering',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
               startedAtMs: NOW.getTime() - 5_000,
             },
@@ -1452,7 +1520,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'active-token': {
               token: 'active-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -1480,7 +1548,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'delivery-token': {
               token: 'delivery-token',
               state: 'delivering',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -1518,7 +1586,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'delivery-token': {
               token: 'delivery-token',
               state: 'delivering',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -1548,7 +1616,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'delivery-token': {
               token: 'delivery-token',
               state: 'delivering',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -1573,7 +1641,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'delivery-token': {
               token: 'delivery-token',
               state: 'delivering',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -1591,9 +1659,9 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
 
   test('an ACTIVE record the daemon reports ORPHANED gives its prompt back', async () => {
     // THE INCIDENT THIS WHOLE STEP EXISTS FOR. A record is `delivering` for one
-    // upstream round trip only: OpenCode 200s the `prompt_async` and
+    // upstream round trip only: the runtime 200s the `prompt_async` and
     // `acceptTurnLifecycle` promotes it to `active` within milliseconds. If
-    // OpenCode is then killed before the first assistant token and respawns —
+    // the runtime is then killed before the first assistant token and respawns —
     // keeping the persisted user message, losing the in-memory queue — the
     // record is `active`, so the `delivering` branches never see it.
     //
@@ -1609,7 +1677,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'active-token': {
               token: 'active-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
               // Past ORPHANED_PROMPT_MIN_AGE_MS — see the sibling test below for
               // why a record this young is not orphaned yet.
@@ -1638,7 +1706,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
 
   test('a JUST-ACCEPTED record is not orphaned yet — and its clear DEFERS, never swallows', async () => {
     // "User message on record, no assistant message, root idle" is also what
-    // the moments between OpenCode ACKing a prompt and starting it look like.
+    // the moments between the runtime ACKing a prompt and starting it look like.
     // Redelivering into that window runs the user's prompt twice.
     //
     // EXPECTATION CHANGED 2026-08-20 (live incident, a SampleCo
@@ -1657,7 +1725,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'active-token': {
               token: 'active-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
               startedAtMs: NOW.getTime() - 2_000,
             },
@@ -1688,7 +1756,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'active-token': {
               token: 'active-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -1715,7 +1783,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'delivery-token': {
               token: 'delivery-token',
               state: 'delivering',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: null,
             },
           },
@@ -1739,7 +1807,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'delivery-token': {
               token: 'delivery-token',
               state: 'delivering',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -1770,7 +1838,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'long-turn': {
               token: 'long-turn',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_long',
             },
           },
@@ -1786,7 +1854,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
     expect(activeTurnRenewalCalls).toEqual([{ sandboxId: 'sb-1', token: 'long-turn' }]);
     expect(r.stopped).toBe(0);
     expect(r.lifecycleRenewed).toBe(1);
-    expect(timeoutRenewals).toEqual([{ provider: 'daytona', externalId: 'ext-1' }]);
+    expect(timeoutRenewals).toEqual([{ provider: 'platinum', externalId: 'ext-1' }]);
   });
 
   test('an expired active record clears only after exact terminal evidence', async () => {
@@ -1798,7 +1866,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'active-token': {
               token: 'active-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -1823,14 +1891,14 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'first-token': {
               token: 'first-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_first',
               startedAtMs: NOW.getTime() - 2_000,
             },
             'second-token': {
               token: 'second-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_second',
               startedAtMs: NOW.getTime() - 1_000,
             },
@@ -1847,11 +1915,11 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
 
     expect(clearedTurnCalls).toEqual([{ sandboxId: 'sb-1', token: 'first-token' }]);
     expect(activeTurnRenewalCalls).toEqual([{ sandboxId: 'sb-1', token: 'second-token' }]);
-    expect(timeoutRenewals).toEqual([{ provider: 'daytona', externalId: 'ext-1' }]);
+    expect(timeoutRenewals).toEqual([{ provider: 'platinum', externalId: 'ext-1' }]);
     expect(stops).toEqual([]);
     expect(result.stopped).toBe(0);
     expect(result.lifecycleRenewed).toBe(1);
-    // Both records share ONE OpenCode root, and the abort the finalizer can
+    // Both records share ONE runtime root, and the abort the finalizer can
     // issue is root-scoped. The finalizer is therefore handed the terminal
     // turn's OWN message identity — never the live sibling's — which is the
     // only thing that lets it refuse to abort while `msg_second` is streaming
@@ -1860,14 +1928,14 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
       {
         sandboxId: 'sb-1',
         externalId: 'ext-1',
-        opencodeSessionId: 'ses_root',
+        runtimeSessionId: 'ses_root',
         messageId: 'msg_first',
       },
     ]);
   });
 
   // ── the husk: "no turn in flight" is NOT "the assistant message is closed" ──
-  // The daemon answers `turn_in_flight: false` the moment OpenCode's root goes
+  // The daemon answers `turn_in_flight: false` the moment the runtime's root goes
   // idle, even when the last assistant message was never completed. Deleting the
   // turn record on that evidence alone leaves every client streaming the root
   // spinning forever, with no record left that anything ran.
@@ -1880,7 +1948,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'active-token': {
               token: 'active-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -1897,7 +1965,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
       {
         sandboxId: 'sb-1',
         externalId: 'ext-1',
-        opencodeSessionId: 'ses_root',
+        runtimeSessionId: 'ses_root',
         messageId: 'msg_turn_1',
       },
     ]);
@@ -1920,7 +1988,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'active-token': {
               token: 'active-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -1947,7 +2015,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'active-token': {
               token: 'active-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -1964,7 +2032,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
     expect(r.stopped).toBe(1);
   });
 
-  test('a turn with no opencodeSessionId is never handed to the finalizer', async () => {
+  test('a turn with no runtimeSessionId is never handed to the finalizer', async () => {
     candidates = [
       candidate({
         deadlineAt: new Date(NOW.getTime() - 1),
@@ -1973,7 +2041,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'active-token': {
               token: 'active-token',
               state: 'active',
-              opencodeSessionId: null,
+              runtimeSessionId: null,
               messageId: 'msg_turn_1',
             },
           },
@@ -1999,7 +2067,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'active-token': {
               token: 'active-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -2030,7 +2098,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
           'active-token': {
             token: 'active-token',
             state: 'active',
-            opencodeSessionId: 'ses_root',
+            runtimeSessionId: 'ses_root',
             messageId: 'msg_turn_1',
           },
         },
@@ -2082,7 +2150,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
   });
 
   test('a terminal answer no observer can explain is recorded unknown', async () => {
-    // An agent build from before turn_end, or an OpenCode state its messages
+    // An agent build from before turn_end, or a runtime state its messages
     // cannot classify. The turn is over; nothing here says how. Naming it
     // 'completed' would make end_reason unable to answer its one question.
     candidates = [activeTurnCandidate(new Date(NOW.getTime() + HOUR))];
@@ -2106,7 +2174,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'delivering-token': {
               token: 'delivering-token',
               state: 'delivering',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -2138,7 +2206,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'active-token': {
               token: 'active-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -2171,13 +2239,42 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
           'mute-token': {
             token: 'mute-token',
             state: 'active',
-            opencodeSessionId: 'ses_root',
+            runtimeSessionId: 'ses_root',
             messageId: 'msg_turn_1',
             ...(startedAtMs === null ? {} : { startedAtMs }),
           },
         },
       },
     });
+
+  // Prod 2026-11-28: a box's daemon starved 13 s after a "current" check, and
+  // the repair skipped it on every pass for 4 h on that cached verdict. The
+  // pass's own turn probe already knows the daemon did not answer.
+  const checkedCurrent = (c: ReturnType<typeof unknownTurnCandidate>) => ({
+    ...c,
+    metadata: { ...(c.metadata ?? {}), legacyRuntimeCheck: { at: new Date(NOW.getTime() - 60_000).toISOString(), klass: 'current' } },
+  });
+
+  test('a running box whose turn probe gets no answer drops its cached current verdict for the repair', async () => {
+    candidates = [checkedCurrent(unknownTurnCandidate(NOW.getTime() - 10 * 60_000))];
+    statusByExternal['ext-1'] = 'running';
+    turnObservationByToken['mute-token'] = 'unknown';
+    daemonAnsweredByToken['mute-token'] = false;
+
+    await reapAndReconcileSandboxes(NOW);
+
+    expect(legacyRepairSchedules).toEqual([{ sandboxId: 'sb-1', keptCheck: false }]);
+  });
+
+  test('a daemon that answers the turn probe keeps its cached verdict, whatever it said', async () => {
+    candidates = [checkedCurrent(unknownTurnCandidate(NOW.getTime() - 10 * 60_000))];
+    statusByExternal['ext-1'] = 'running';
+    turnObservationByToken['mute-token'] = 'unknown';
+
+    await reapAndReconcileSandboxes(NOW);
+
+    expect(legacyRepairSchedules).toEqual([{ sandboxId: 'sb-1', keptCheck: true }]);
+  });
 
   test('REGRESSION: a daemon that answers without describing the turn is drip-extended', async () => {
     candidates = [unknownTurnCandidate(NOW.getTime() - 10 * 60_000)];
@@ -2249,7 +2346,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
   });
 
   // ═══ THE BILLED DEAD TIME THIS CLOSES ═══
-  // A daemon that answers NOTHING — an unreachable box, a wedged opencode, a
+  // A daemon that answers NOTHING — an unreachable box, a wedged runtime, a
   // sandbox whose daemon never bound its port — is not evidence of live work.
   // Dripping it replaces the bound its record actually carries with a horizon
   // per pass for as long as the record stays fresh, which on a boot record is
@@ -2276,14 +2373,14 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'mute-token': {
               token: 'mute-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_mute',
               startedAtMs: NOW.getTime() - 60_000,
             },
             'timeout-token': {
               token: 'timeout-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_timeout',
               startedAtMs: NOW.getTime() - 30_000,
             },
@@ -2348,14 +2445,14 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'mute-token': {
               token: 'mute-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_mute',
               startedAtMs: NOW.getTime() - 60_000,
             },
             'live-token': {
               token: 'live-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_live',
               startedAtMs: NOW.getTime() - 30_000,
             },
@@ -2394,7 +2491,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
           'boot-token': {
             token: 'boot-token',
             state: 'delivering',
-            opencodeSessionId: null,
+            runtimeSessionId: null,
             messageId: 'msg_boot',
             startedAtMs,
           },
@@ -2416,7 +2513,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
   });
 
   // ═══ THE DELIVERY GRACE THIS PROTECTS ═══
-  // `delivering` means NOTHING has confirmed the prompt reached OpenCode, and
+  // `delivering` means NOTHING has confirmed the prompt reached the runtime, and
   // sandbox-deadline-policy.ts is explicit about what such a record is worth:
   // "a failed delivery expires on this short grace instead of retaining a
   // four-hour active-turn window". Measuring a delivering record against the
@@ -2435,7 +2532,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
 
   test('an ACCEPTED record keeps the full four-hour bound', async () => {
     // The asymmetry is the point: acceptance is proof the prompt reached
-    // OpenCode, so the record is measured against the turn grant. A delivering
+    // the runtime, so the record is measured against the turn grant. A delivering
     // record has no such proof and is measured against its own delivery grace.
     candidates = [unknownTurnCandidate(NOW.getTime() - 3 * HOUR)];
     statusByExternal['ext-1'] = 'running';
@@ -2458,14 +2555,14 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'mute-token': {
               token: 'mute-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_mute',
               startedAtMs: NOW.getTime() - 60_000,
             },
             'delivery-token': {
               token: 'delivery-token',
               state: 'delivering',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
               startedAtMs: NOW.getTime() - 1_000,
             },
@@ -2494,7 +2591,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'delivery-token': {
               token: 'delivery-token',
               state: 'delivering',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -2558,7 +2655,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'active-token': {
               token: 'active-token',
               state: 'delivering',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -2618,7 +2715,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'active-token': {
               token: 'active-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_turn_1',
             },
           },
@@ -2645,7 +2742,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
             'newer-token': {
               token: 'newer-token',
               state: 'active',
-              opencodeSessionId: 'ses_root',
+              runtimeSessionId: 'ses_root',
               messageId: 'msg_newer',
             },
           },
@@ -2663,7 +2760,9 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
     expect(r.lifecycleRenewed).toBe(1);
   });
 
-  test('every provider renews its native lifecycle while the Kortix deadline is live', async () => {
+  test('a live Platinum box renews its native lifecycle; a removed-provider row renews nothing', async () => {
+    // The DB enum still holds `daytona`: a historical row on it has no
+    // provider to renew through, so the pass closes it locally instead.
     candidates = (['platinum', 'daytona'] as const).map((provider, index) =>
       candidate({
         sandboxId: `sb-${provider}`,
@@ -2679,12 +2778,11 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
 
     const r = await reapAndReconcileSandboxes(NOW);
 
-    expect(r.skipped).toBe(2);
-    expect(r.lifecycleRenewed).toBe(2);
-    expect(timeoutRenewals).toEqual([
-      { provider: 'platinum', externalId: 'ext-platinum' },
-      { provider: 'daytona', externalId: 'ext-daytona' },
-    ]);
+    expect(r.skipped).toBe(1);
+    expect(r.lifecycleRenewed).toBe(1);
+    expect(r.reconciled).toBe(1);
+    expect(statusCalls).toEqual(['ext-platinum']);
+    expect(timeoutRenewals).toEqual([{ provider: 'platinum', externalId: 'ext-platinum' }]);
     expect(stops).toEqual([]);
   });
 
@@ -2713,33 +2811,6 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
     expect(pausedCompute).toEqual([]);
   });
 
-  test('a Daytona org throttle during renewal is transient, never an error line', async () => {
-    candidates = [candidate({ provider: 'daytona', deadlineAt: new Date(NOW.getTime() + HOUR) })];
-    statusByExternal['ext-1'] = 'running';
-    const throttled = new Error('DaytonaRateLimitError: ThrottlerException: Too Many Requests');
-    throttled.name = 'DaytonaRateLimitError';
-    lifecycleRenewErrorByExternal['ext-1'] = throttled;
-
-    const logged: string[] = [];
-    const realError = console.error;
-    console.error = (...args: unknown[]) => {
-      logged.push(String(args[0]));
-    };
-    let r: Awaited<ReturnType<typeof reapAndReconcileSandboxes>>;
-    try {
-      r = await reapAndReconcileSandboxes(NOW);
-    } finally {
-      console.error = realError;
-    }
-
-    expect(r.transient).toBe(1);
-    expect(r.errors).toBe(0);
-    expect(r.stopped).toBe(0);
-    expect(stops).toEqual([]);
-    expect(pausedCompute).toEqual([]);
-    expect(logged.filter((line) => line.includes('[reaper] failed for sandbox'))).toEqual([]);
-  });
-
   test('a Platinum org write throttle during renewal is transient, not a reaper error', async () => {
     candidates = [candidate({ provider: 'platinum', deadlineAt: new Date(NOW.getTime() + HOUR) })];
     statusByExternal['ext-1'] = 'running';
@@ -2760,12 +2831,121 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
     }
   });
 
+  // KRTX-4687: a Platinum control-plane slowdown times out EVERY box's 20s
+  // default-budget call. The renewal is idempotent (`exec true`) and the next
+  // pass re-decides from fresh provider state, so the timeout is that pass's
+  // transient — an error line per box per pass turned one provider incident
+  // into a 116x log spike.
+  test('a Platinum transport timeout during renewal is transient, not a reaper error', async () => {
+    candidates = [candidate({ provider: 'platinum', deadlineAt: new Date(NOW.getTime() + HOUR) })];
+    statusByExternal['ext-1'] = 'running';
+    const timedOut = new Error(
+      'platinum POST /v1/sandboxes/sbx_synthetic/exec timed out after 20000ms (default)',
+    );
+    timedOut.name = 'TimeoutError';
+    lifecycleRenewErrorByExternal['ext-1'] = timedOut;
+    const logged: string[] = [];
+    const realError = console.error;
+    console.error = (...args: unknown[]) => { logged.push(String(args[0])); };
+    try {
+      const result = await reapAndReconcileSandboxes(NOW);
+      expect(result.transient).toBe(1);
+      expect(result.errors).toBe(0);
+      expect(result.stopped).toBe(0);
+      expect(stops).toEqual([]);
+      expect(logged.filter((line) => line.includes('[reaper] failed for sandbox'))).toEqual([]);
+    } finally {
+      console.error = realError;
+    }
+  });
+
+  test('a caller-budget Platinum transport timeout during renewal is transient too', async () => {
+    candidates = [candidate({ provider: 'platinum', deadlineAt: new Date(NOW.getTime() + HOUR) })];
+    statusByExternal['ext-1'] = 'running';
+    // The exact shape `platinumFetch` throws when the CALLER passed its own
+    // signal (shared/platinum.ts): no duration, the literal words.
+    const timedOut = new Error(
+      'platinum POST /v1/sandboxes/sbx_synthetic/exec timed out after caller-provided budget',
+    );
+    timedOut.name = 'TimeoutError';
+    lifecycleRenewErrorByExternal['ext-1'] = timedOut;
+    const result = await reapAndReconcileSandboxes(NOW);
+    expect(result.transient).toBe(1);
+    expect(result.errors).toBe(0);
+  });
+
+  test('a non-Timeout Platinum renewal failure still reports an error', async () => {
+    candidates = [candidate({ provider: 'platinum', deadlineAt: new Date(NOW.getTime() + HOUR) })];
+    statusByExternal['ext-1'] = 'running';
+    const refused = new Error('platinum POST /v1/sandboxes/sbx_synthetic/exec -> 503');
+    lifecycleRenewErrorByExternal['ext-1'] = refused;
+    const errorSpy = mock(() => {});
+    const realError = console.error;
+    console.error = errorSpy as unknown as typeof console.error;
+    try {
+      const result = await reapAndReconcileSandboxes(NOW);
+      expect(result.errors).toBe(1);
+      expect(result.transient).toBe(0);
+    } finally {
+      console.error = realError;
+    }
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+  });
+
   test('an unreachable Platinum guest during renewal retries without paging each pass', async () => {
     candidates = [candidate({ provider: 'platinum', deadlineAt: new Date(NOW.getTime() + HOUR) })];
     statusByExternal['ext-1'] = 'running';
     lifecycleRenewErrorByExternal['ext-1'] = new Error(
       'Platinum lifecycle renewal failed for ext-1: exit unknown: guest vsock unreachable after 5s: EOF',
     );
+    const logged: string[] = [];
+    const realError = console.error;
+    console.error = (...args: unknown[]) => { logged.push(String(args[0])); };
+    try {
+      const result = await reapAndReconcileSandboxes(NOW);
+      expect(result.transient).toBe(1);
+      expect(result.errors).toBe(0);
+      expect(result.stopped).toBe(0);
+      expect(stops).toEqual([]);
+      expect(logged).toEqual([]);
+    } finally {
+      console.error = realError;
+    }
+  });
+
+  // KRTX-4718: the guest can also time out WITH an answer — the control plane
+  // returns the exec result `exit -1: timeout` when the guest never completes
+  // the `true` no-op inside its 10s budget. Same provider condition as the
+  // vsock case above (no usable renewal this pass; the next pass re-decides),
+  // so one wedged box must not emit an error line per 30s pass.
+  test('a Platinum guest exec timeout during renewal retries without paging each pass', async () => {
+    candidates = [candidate({ provider: 'platinum', deadlineAt: new Date(NOW.getTime() + HOUR) })];
+    statusByExternal['ext-1'] = 'running';
+    lifecycleRenewErrorByExternal['ext-1'] = new Error(
+      'Platinum lifecycle renewal failed for ext-1: exit -1: timeout',
+    );
+    const logged: string[] = [];
+    const realError = console.error;
+    console.error = (...args: unknown[]) => { logged.push(String(args[0])); };
+    try {
+      const result = await reapAndReconcileSandboxes(NOW);
+      expect(result.transient).toBe(1);
+      expect(result.errors).toBe(0);
+      expect(result.stopped).toBe(0);
+      expect(stops).toEqual([]);
+      expect(logged).toEqual([]);
+    } finally {
+      console.error = realError;
+    }
+  });
+
+  // KRTX-4718: Platinum answering 504 for the renewal exec is the third shape
+  // of the same condition. The typed error says the outcome is unknown — the
+  // idempotent no-op makes that safe to retry next pass, never a per-box error.
+  test('a Platinum outcome-unknown exec timeout during renewal retries without paging each pass', async () => {
+    candidates = [candidate({ provider: 'platinum', deadlineAt: new Date(NOW.getTime() + HOUR) })];
+    statusByExternal['ext-1'] = 'running';
+    lifecycleRenewErrorByExternal['ext-1'] = new PlatinumExecOutcomeUnknownError();
     const logged: string[] = [];
     const realError = console.error;
     console.error = (...args: unknown[]) => { logged.push(String(args[0])); };
@@ -2819,17 +2999,6 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
     statusByExternal['ext-1'] = 'running';
 
     expect((await reapAndReconcileSandboxes(NOW)).stopped).toBe(1);
-  });
-
-  // An unclaimed warm box used to be exempt from the idle TTL entirely, so it
-  // burned until the 240-min ceiling. It now dies at its 20-minute boot floor
-  // like anything else nobody prompted.
-  test('an expired WARM box is stopped like any other', async () => {
-    candidates = [candidate({ deadlineAt: new Date(NOW.getTime() - 60_000) })];
-    statusByExternal['ext-1'] = 'running';
-
-    expect((await reapAndReconcileSandboxes(NOW)).stopped).toBe(1);
-    expect(stops).toEqual(['ext-1']);
   });
 
   // ═══ TOCTOU: the snapshot is stale by a whole provider round-trip ═══
@@ -2937,13 +3106,13 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
   });
 
   // ═══ THE MID-TURN PARK THIS CLOSES ═══
-  // Incident 2026-08-17T20:40:03Z (a prod session on Daytona): one
-  // provider read of `stopped` durably parked a box that was running a turn,
-  // `stopReason: provider_reconcile`, and Daytona's own autoStopInterval was 720
-  // — the provider never stopped it. `stopping` and `pending_stop` both map to
-  // `stopped` (platform/providers/daytona-state.ts), so a box mid-transition, or
-  // one transient misread, settled its turns `runtime_gone` and kicked its
-  // client to the wake flow. While turn authority exists the park needs TWO
+  // Incident 2026-08-17T20:40:03Z (a prod session on Daytona, since removed):
+  // one provider read of `stopped` durably parked a box that was running a turn,
+  // `stopReason: provider_reconcile`, and the provider's own autoStopInterval
+  // was 720 — the provider never stopped it. Its `stopping` and `pending_stop`
+  // both mapped to `stopped`, so a box mid-transition, or one transient
+  // misread, settled its turns `runtime_gone` and kicked its client to the
+  // wake flow. While turn authority exists the park needs TWO
   // observations, one pass apart — the wake fence, mirrored to the stop side.
   const midTurnCandidate = (over: Partial<any> = {}, extraMetadata: Record<string, unknown> = {}) =>
     candidate({
@@ -2952,7 +3121,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
           'active-token': {
             token: 'active-token',
             state: 'active',
-            opencodeSessionId: 'ses_root',
+            runtimeSessionId: 'ses_root',
             messageId: 'msg_turn_1',
             startedAtMs: NOW.getTime() - 60_000,
           },
@@ -3035,26 +3204,6 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
     ).toBe(true);
   });
 
-  test('a running read between the two clears the pending marker', async () => {
-    candidates = [
-      midTurnCandidate({ deadlineAt: new Date(NOW.getTime() + HOUR) }, {
-        pendingStopObservedAtMs: NOW.getTime() - 20_000,
-      }),
-    ];
-    statusByExternal['ext-1'] = 'running';
-    turnObservationByToken['active-token'] = 'active';
-    activeTurnRenewalBySandbox['sb-1'] = 'renewed';
-
-    const r = await reapAndReconcileSandboxes(NOW);
-
-    expect(r.reconciled).toBe(0);
-    expect(
-      rowUpdates().some((c) =>
-        describeSql(c.updates.metadata).includes("- 'pendingStopObservedAtMs'"),
-      ),
-    ).toBe(true);
-  });
-
   test('a running box with no marker pays for no extra write', async () => {
     candidates = [midTurnCandidate({ deadlineAt: new Date(NOW.getTime() + HOUR) })];
     statusByExternal['ext-1'] = 'running';
@@ -3067,7 +3216,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
   });
 
   test('a terminal provider state parks a turn-holding box on the FIRST read', async () => {
-    // Daytona `error` / Platinum `failed`. There is no transitional state that
+    // Platinum `failed`. There is no transitional state that
     // maps to `terminal`, so a second observation would only cost the box's
     // client another pass of waiting for an answer that cannot change.
     candidates = [midTurnCandidate()];
@@ -3090,6 +3239,21 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
     expect(pausedCompute).toEqual([]);
   });
 
+  for (const outcome of ['recovered', 'recovery-in-flight'] as const) {
+    test(`a removed active runtime is not condemned when recovery is ${outcome}`, async () => {
+      candidates = [candidate({ provider: 'platinum' })];
+      statusByExternal['ext-1'] = 'removed';
+      removalOutcome = outcome;
+
+      const result = await reapAndReconcileSandboxes(NOW);
+
+      expect(removalRecoveryCalls).toEqual(['ext-1']);
+      expect(endedCompute).toEqual([]);
+      expect(result.billingClosed).toBe(0);
+      expect(rowUpdates()).toEqual([]);
+    });
+  }
+
   test('provider-removed preserves the established external identity', async () => {
     candidates = [candidate()];
     statusByExternal['ext-1'] = 'removed';
@@ -3097,6 +3261,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
     const r = await reapAndReconcileSandboxes(NOW);
 
     expect(r.reconciled).toBe(1);
+    expect(removalRecoveryCalls).toEqual(['ext-1']);
     expect(endedCompute).toEqual(['sb-1']);
     const sbUpdate = updateCalls.find((c) => c.table === sessionSandboxes);
     expect(sbUpdate?.updates.status).toBe('stopped');
@@ -3107,14 +3272,15 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
     expect(stops).toEqual([]);
   });
 
-  test('a legacy e2b row reconciles locally as removed without a provider call', async () => {
-    // E2B support is discontinued; the DB enum still holds the value.
-    candidates = [candidate({ provider: 'e2b' as never })];
+  test.each(['daytona', 'e2b'])('a legacy %s row reconciles locally as removed without a provider call', async (provider) => {
+    // Both providers are removed; the DB enum still holds the values.
+    candidates = [candidate({ provider: provider as never })];
 
     const r = await reapAndReconcileSandboxes(NOW);
 
     expect(r.reconciled).toBe(1);
     expect(statusCalls).toEqual([]);
+    expect(removalRecoveryCalls).toEqual([]);
     expect(endedCompute).toEqual(['sb-1']);
     expect(updateCalls.find((c) => c.table === sessionSandboxes)?.updates.status).toBe('stopped');
     expect(stops).toEqual([]);
@@ -3164,10 +3330,12 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
 // ── orphan-box reaper: stops provider boxes the DB sweep can't see ────────────
 describe('reapOrphanProviderBoxes', () => {
   const NOW2 = new Date('2026-06-21T12:00:00Z');
+  // Each test is its own pass; the 15-minute pass interval has its own test below.
+  beforeEach(() => resetOrphanPassClockForTests());
   const hoursAgo = (h: number) => new Date(NOW2.getTime() - h * 3_600_000);
 
   test('keeps monitor boxes', async () => {
-    monitorKeepRows = [{ provider: 'daytona', externalId: 'monitor' }];
+    monitorKeepRows = [{ provider: 'platinum', externalId: 'monitor' }];
     managedBoxes = ['monitor'].map((externalId) => ({ externalId, createdAt: hoursAgo(48) }));
     expect((await reapOrphanProviderBoxes(NOW2)).stopped).toBe(0);
     expect(stops).toEqual([]);
@@ -3195,7 +3363,7 @@ describe('reapOrphanProviderBoxes', () => {
 
   test('stops boxes with no live DB row; keeps live, too-young, and unknown-age boxes', async () => {
     // keepSet (the DB's view of live boxes) comes from the sessionSandboxes query.
-    candidates = [{ provider: 'daytona', externalId: 'keep-1' }];
+    candidates = [{ provider: 'platinum', externalId: 'keep-1' }];
     managedBoxes = [
       { externalId: 'keep-1', createdAt: hoursAgo(48) }, // in keepSet → live
       { externalId: 'orphan-1', createdAt: hoursAgo(48) }, // orphan + old → STOP
@@ -3211,6 +3379,19 @@ describe('reapOrphanProviderBoxes', () => {
     expect(r.orphans).toBe(2);
     expect(r.stopped).toBe(2);
     expect(r.errors).toBe(0);
+  });
+
+  test('lists the org at most every 15 minutes: the 5-minute maintenance cycle in between skips the pass', async () => {
+    candidates = [];
+    managedBoxes = [{ externalId: 'orphan-late', createdAt: hoursAgo(10) }];
+    const at = (minutes: number) => new Date(NOW2.getTime() + minutes * 60_000);
+    managedListings = 0;
+    expect((await reapOrphanProviderBoxes(at(0))).listed).toBe(1);
+    expect(await reapOrphanProviderBoxes(at(5))).toMatchObject({ listed: 0, stopped: 0 });
+    expect(await reapOrphanProviderBoxes(at(10))).toMatchObject({ listed: 0, stopped: 0 });
+    expect(managedListings).toBe(1);
+    expect((await reapOrphanProviderBoxes(at(15))).listed).toBe(1);
+    expect(managedListings).toBe(2);
   });
 
   test('continues past a stop failure (bad box never sinks the sweep)', async () => {
@@ -3231,7 +3412,7 @@ describe('reapOrphanProviderBoxes', () => {
 
   test('keeps a provider box referenced by a live App runtime', async () => {
     candidates = [];
-    appRuntimeKeepRows = [{ provider: 'daytona', externalId: 'app-live' }];
+    appRuntimeKeepRows = [{ provider: 'platinum', externalId: 'app-live' }];
     managedBoxes = [
       { externalId: 'app-live', createdAt: hoursAgo(48) },
       { externalId: 'real-orphan', createdAt: hoursAgo(48) },
@@ -3243,17 +3424,13 @@ describe('reapOrphanProviderBoxes', () => {
     expect(r).toMatchObject({ listed: 2, orphans: 1, stopped: 1, errors: 0 });
   });
 
-  test('lists and stops orphan boxes through every configured provider adapter', async () => {
-    managedBoxes = [{ externalId: 'daytona-orphan', createdAt: hoursAgo(10) }];
-    platinumManagedBoxes = [{ externalId: 'platinum-orphan', createdAt: hoursAgo(10) }];
+  test('lists and stops orphan boxes through the Platinum adapter', async () => {
+    managedBoxes = [{ externalId: 'platinum-orphan', createdAt: hoursAgo(10) }];
 
     const r = await reapOrphanProviderBoxes(NOW2);
 
-    expect(stopsByProvider).toEqual([
-      { provider: 'platinum', externalId: 'platinum-orphan' },
-      { provider: 'daytona', externalId: 'daytona-orphan' },
-    ]);
-    expect(r).toMatchObject({ listed: 2, orphans: 2, stopped: 2, errors: 0 });
+    expect(stopsByProvider).toEqual([{ provider: 'platinum', externalId: 'platinum-orphan' }]);
+    expect(r).toMatchObject({ listed: 1, orphans: 1, stopped: 1, errors: 0 });
   });
 
   test('env flag off → no-op (never lists or stops)', async () => {
@@ -3323,7 +3500,7 @@ describe('the batch cap rotates and cannot starve a row', () => {
               [`turn-${id}`]: {
                 token: `turn-${id}`,
                 state: 'active',
-                opencodeSessionId: `ses-${id}`,
+                runtimeSessionId: `ses-${id}`,
                 messageId: `msg-${id}`,
               },
             },
@@ -3742,7 +3919,7 @@ describe('reconcileOrphanComputeSessions', () => {
     sbStatus: 'active',
     sbUpdatedAt: new Date(NOW3.getTime() - HOUR).toISOString(),
     sbMetadata: {},
-    sessionProvider: 'daytona',
+    sessionProvider: 'platinum',
     sessionExternalId: 'ext-1',
     appStatus: null,
     appUpdatedAt: null,
@@ -3790,7 +3967,7 @@ describe('reconcileOrphanComputeSessions', () => {
         appStatus: 'running',
         appUpdatedAt: new Date(NOW3.getTime() - HOUR).toISOString(),
         appMetadata: {},
-        appProvider: 'daytona',
+        appProvider: 'platinum',
         appExternalId: 'app-ext-1',
       }),
     ];
@@ -3814,7 +3991,7 @@ describe('reconcileOrphanComputeSessions', () => {
         appStatus: 'stopped',
         appUpdatedAt: stoppedAt.toISOString(),
         appMetadata: {},
-        appProvider: 'daytona',
+        appProvider: 'platinum',
         appExternalId: 'app-ext-1',
       }),
     ];

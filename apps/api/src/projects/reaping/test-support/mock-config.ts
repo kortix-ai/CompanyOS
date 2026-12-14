@@ -1,33 +1,35 @@
-/**
- * A COMPLETE stand-in for the `config` module, for use with `mock.module`.
- *
- * `mock.module` in bun is process-global and replaces the module wholesale, so a
- * factory returning `{ config: {...} }` deletes every other named export for
- * every suite in the same process. `src/config.ts` also exports `SANDBOX_VERSION`,
- * `KNOWN_PROVIDERS`, `parseAllowedProviders`,
- * `PLATFORM_FEE_MARKUP`, and `getToolCost` — and `src/snapshots/hash.ts` imports
- * `SANDBOX_VERSION`, which is the exact break that made
- * `bun test src/projects/reaping/` unrunnable.
- *
- * Importing the real module here is not an option: it validates env at import
- * time and rejects dotenvx ciphertext outside `dotenvx run`.
- */
+import * as realConfig from '../../../config';
+
+/** Preserve config exports while overriding settings for reaping tests. */
 export function mockConfigModule(
   overrides: Partial<Record<string, unknown>> = {},
 ): Record<string, unknown> {
   return {
+    ...realConfig,
     config: {
       KORTIX_SANDBOX_AUTOSTOP_MINUTES: 15,
-      ALLOWED_SANDBOX_PROVIDERS: ['daytona'],
+      ALLOWED_SANDBOX_PROVIDERS: ['platinum'],
+      // The real helpers' answers for a box provider (Managed PI is not configured here).
+      runsProvider(this: { ALLOWED_SANDBOX_PROVIDERS: string[] }, name: string) {
+        return this.ALLOWED_SANDBOX_PROVIDERS.includes(name);
+      },
+      canRemoveOnProvider(this: { ALLOWED_SANDBOX_PROVIDERS: string[] }, name: string) {
+        return this.ALLOWED_SANDBOX_PROVIDERS.includes(name);
+      },
       ...overrides,
     },
     SANDBOX_VERSION: 'test',
-    KNOWN_PROVIDERS: ['platinum', 'daytona'],
-    // Same arity as the real `(raw, fallback = ['platinum'])`. A zero-arg stub
+    KNOWN_PROVIDERS: ['platinum'],
+    // Same arity and filtering as the real `(raw, fallback = ['platinum'])`:
+    // a removed provider entry (`daytona`, `e2b`) is ignored. A zero-arg stub
     // silently ignores both arguments, so a suite that comes to depend on the
     // fallback would pass here and behave differently against real config.
-    parseAllowedProviders: (raw: string, fallback: string[] = ['platinum']) =>
-      raw ? raw.split(',').map((p) => p.trim()).filter(Boolean) : fallback,
+    parseAllowedProviders: (raw: string, fallback: string[] = ['platinum']) => {
+      const valid = raw
+        ? raw.split(',').map((p) => p.trim().toLowerCase()).filter((p) => p === 'platinum')
+        : [];
+      return valid.length > 0 ? [...new Set(valid)] : fallback;
+    },
     PLATFORM_FEE_MARKUP: 0.1,
     getToolCost: () => 0,
   };

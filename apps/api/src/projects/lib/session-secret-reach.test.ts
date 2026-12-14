@@ -3,7 +3,10 @@ import { projectSessions, projects } from '@kortix/db';
 
 let sessionRows: Array<Record<string, unknown>> = [];
 let projectRows: Array<Record<string, unknown>> = [];
+// Spread the real module: modules this test loads read its other exports (withDbTransaction).
+const realDb = await import('../../shared/db');
 mock.module('../../shared/db', () => ({
+  ...realDb,
   db: {
     select: () => ({
       from: (table: unknown) => ({
@@ -18,7 +21,9 @@ mock.module('../../shared/db', () => ({
 
 let grant: string[] | 'all' | undefined | Error = 'all';
 const grantInputs: Array<Record<string, unknown>> = [];
+const realSecretGrant = await import('./secret-grant');
 mock.module('./secret-grant', () => ({
+  ...realSecretGrant,
   resolveSessionSecretGrant: async (input: Record<string, unknown>) => {
     grantInputs.push(input);
     if (grant instanceof Error) throw grant;
@@ -121,7 +126,7 @@ describe('withheldSecretsFix', () => {
     expect(text).toContain('API_KEY is not in agent "analyst"\'s secrets grant');
     expect(text).toContain('Customize → Agents → analyst → Secrets');
     expect(text).toContain('kortix secrets grant API_KEY --agent analyst');
-    expect(text).toContain('cannot widen its own grant');
+    expect(text).toContain('Widening the grant needs project.agent.write and project.secret.read');
     expect(text).toContain('pushes the change to this session when it is saved');
     expect(text).toContain('run `kortix secrets sync` to pull it right away');
     expect(text).not.toContain('cannot run');

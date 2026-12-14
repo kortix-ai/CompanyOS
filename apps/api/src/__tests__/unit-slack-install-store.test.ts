@@ -5,7 +5,7 @@ const updatedValues: unknown[] = [];
 
 function makeChain(result: unknown[] = []): any {
   const chain: any = {};
-  for (const method of ['where', 'returning', 'onConflictDoNothing']) {
+  for (const method of ['where', 'returning', 'onConflictDoNothing', 'onConflictDoUpdate']) {
     chain[method] = () => chain;
   }
   chain.values = (value: unknown) => {
@@ -20,7 +20,9 @@ function makeChain(result: unknown[] = []): any {
   return chain;
 }
 
+const realDb = await import('../shared/db');
 mock.module('../shared/db', () => ({
+  ...realDb,
   db: {
     insert: () => makeChain([]),
     update: () => makeChain([]),
@@ -29,7 +31,9 @@ mock.module('../shared/db', () => ({
   },
 }));
 
+const realSecrets = await import('../projects/secrets');
 mock.module('../projects/secrets', () => ({
+  ...realSecrets,
   decryptProjectSecret: (_projectId: string, value: string) => value.replace(/^enc:/, ''),
   encryptProjectSecret: (_projectId: string, value: string) => `enc:${value}`,
   getProjectSecretValueForConsumer: async () => null,
@@ -59,10 +63,12 @@ describe('saveSlackInstall', () => {
       botUserId: 'B1',
     });
 
+    // The install path alone marks a workspace's own Slack app (slack/link.ts).
     expect(insertedValues[0]).toEqual({
       platform: 'slack',
-      workspaceId: 'T1',
+      platformTeamId: 'T1',
       projectId: 'proj-1',
+      ownApp: true,
     });
     expect(insertedValues).toContainEqual(
       expect.objectContaining({

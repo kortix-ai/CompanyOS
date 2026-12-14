@@ -189,12 +189,12 @@ describe('kortix system-skills — list', () => {
     expect(out).not.toContain('Load whenever the user asks');
   });
 
-  test('--all no longer widens the list — it stays the system floor, and says where the rest went', async () => {
+  test('--all no longer widens the list — it stays the system floor, and says so', async () => {
     const code = await runSystemSkills(['list', '--all']);
     expect(code).toBe(0);
     expect(stripAnsi(stdout)).toContain('kortix-system');
     expect(requests.some((u) => u.includes('marketplace'))).toBe(false);
-    expect(stripAnsi(stderr)).toContain('kortix marketplace list --type skill');
+    expect(stripAnsi(stderr)).toContain('--all no longer applies: this lists system skills only.');
   });
 
   test('--json emits the whole description, untruncated, on a clean pair of streams', async () => {
@@ -293,15 +293,9 @@ describe('kortix system-skills — get', () => {
 });
 
 describe('kortix system-skills — path', () => {
-  test('resolves the on-disk skill dir under a legacy project root', async () => {
-    mkdirSync(join(tmp, '.kortix', 'opencode', 'skills'), { recursive: true });
-    const code = await runSystemSkills(['path', 'kortix-system']);
-    expect(code).toBe(0);
-    expect(stdout.trim().endsWith('.kortix/opencode/skills/kortix-system')).toBe(true);
-  });
-
-  test('resolves the root skills/ dir under a root-layout project', async () => {
-    writeFileSync(join(tmp, 'kortix.yaml'), 'kortix_version: 2\n');
+  test('resolves the root skills/ dir; a .kortix/opencode folder is not read', async () => {
+    writeFileSync(join(tmp, 'kortix.yaml'), 'default_agent: main\n');
+    mkdirSync(join(tmp, '.kortix', 'opencode', 'skills', 'kortix-system'), { recursive: true });
     mkdirSync(join(tmp, 'skills'), { recursive: true });
     const code = await runSystemSkills(['path', 'kortix-system']);
     expect(code).toBe(0);

@@ -1,3 +1,4 @@
+import { kortixReplacedToolkits } from './kortix-oauth-clients';
 import {
   Composio,
   type ToolRouterCreateSessionConfig,
@@ -5,20 +6,25 @@ import {
   type ToolkitConnectionsDetails,
 } from '@composio/core';
 import { HTTPException } from 'hono/http-exception';
-import { logger } from '../lib/logger';
 import { type ExecResult, parseRetryAfter } from './call';
 import {
+  composioCatalogLogo,
   composioHiddenToolkits,
   NATIVE_TOOLKITS,
   composioRestClient,
-  connectionAuthConfigId,
-  connectionAuthConfigName,
   customAuthConfigIds,
+  ownOAuthAppId,
   searchComposioCatalog,
   type ComposioCatalogClient,
 } from './composio-catalog-search';
-import { appFormConnectUrl, newAppFormNonce, ownApp } from './composio-own-app';
+import { composioFileUpload, type ComposioFilesLike, uploadFileArgs } from './composio-files';
+import {
+  type ComposioProxyRequest,
+  type ComposioProxyResponse,
+  kortixComposioTool,
+} from './composio-youtube-upload';
 import type { ComposioToolLike } from './types';
+import { logger } from '../lib/logger';
 
 // Re-exported so `db-deps` reaches it through the lazily imported adapter module.
 export { composioCatalogSections } from './composio-catalog-search';
@@ -56,9 +62,14 @@ export interface ComposioRuntime {
       }>
     >;
   };
+  /** Uploads a file input to Composio's storage for this project. */
+  files?: ComposioFilesLike;
   /** Read one connected account. Only the non-secret `displayName` is used. */
   connectedAccounts?: {
     get(id: string): Promise<{ state?: { val?: Record<string, unknown> } | null } | null | undefined>;
+    /** Turn the account's access off or back on at Composio; the grant stays. */
+    disable?(id: string): Promise<unknown>;
+    enable?(id: string): Promise<unknown>;
   };
   /** App-event trigger instances and their catalog (`@composio/core` `Triggers`). */
   triggers?: {
@@ -102,6 +113,8 @@ export interface ComposioSessionLike {
     args?: Record<string, unknown>,
     options?: { account?: string },
   ): Promise<ToolRouterSessionExecuteResponse>;
+  /** An API request on the session's connected account (`composio-youtube-upload.ts`). */
+  proxyExecute?(request: ComposioProxyRequest): Promise<ComposioProxyResponse>;
 }
 
 export interface ComposioExecuteInput {
@@ -113,6 +126,10 @@ export interface ComposioExecuteInput {
   toolSlug: string;
   args: Record<string, unknown>;
   connectedAccountId: string | null;
+  /** The tool's input schema. Its `file_uploadable` fields take a URL (`composio-files.ts`). */
+  inputSchema?: Record<string, unknown> | null;
+  /** The call's deadline; it stops a file download. */
+  signal?: AbortSignal;
 }
 
 export interface ComposioConnectResult {
@@ -162,6 +179,35 @@ export function getComposioRuntime(): ComposioRuntime {
   return runtime;
 }
 
+/**
+ * Turn a connected account off (a Kortix revoke) or back on (activate) at
+ * Composio. Before this, a revoked account stayed ACTIVE at Composio: Kortix
+ * stopped using it, but the grant still worked for anyone holding its id.
+ * Best effort: a revoke in Kortix never waits on Composio, an account Composio
+ * no longer has is already off, and a failure is logged for a retry by hand.
+ */
+export async function setComposioConnectedAccountEnabled(
+  connectedAccountId: string,
+  enabled: boolean,
+  runtimeOverride?: ComposioRuntime,
+): Promise<'done' | 'gone' | 'failed' | 'skipped'> {
+  if (!runtimeOverride && !composioConfigured()) return 'skipped';
+  const accounts = (runtimeOverride ?? getComposioRuntime()).connectedAccounts;
+  const call = enabled ? accounts?.enable : accounts?.disable;
+  if (!call) return 'skipped';
+  try {
+    await call.call(accounts, connectedAccountId);
+    return 'done';
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/not found|ResourceNotFound|\b404\b/i.test(message)) return 'gone';
+    logger.warn(`[composio] could not ${enabled ? 'enable' : 'disable'} connected account ${connectedAccountId}`, {
+      error: message,
+    });
+    return 'failed';
+  }
+}
+
 export function setComposioRuntimeForTest(next: ComposioRuntime | null): void {
   runtime = next;
 }
@@ -186,15 +232,43 @@ function toolkitUnsupportedError(toolkit: string, slugs: readonly string[]): HTT
   });
 }
 
+async function catalogToolSchemas(toolkit: string, catalogClient?: ComposioCatalogClient): Promise<ComposioToolLike[]> {
+  const client = catalogClient ?? composioRestClient();
+  if (!client.tools) throw new Error('Composio tool catalog is unavailable');
+  const tools: ComposioToolLike[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await client.tools.list({ toolkit_slug: toolkit, limit: 1000, ...(cursor ? { cursor } : {}) });
+    tools.push(...page.items.map((tool): ComposioToolLike => ({
+      type: 'function',
+      function: { name: tool.slug, description: tool.description, parameters: tool.input_parameters },
+    })));
+    cursor = page.next_cursor || undefined;
+    if (cursor && seen.has(cursor)) throw new Error('Composio tool catalog repeated a cursor');
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+  return tools;
+}
+
 async function createToolkitSession(
   runtime: ComposioRuntime,
   userId: string,
   toolkit: string,
   config: ToolRouterCreateSessionConfig,
+  catalogClient?: ComposioCatalogClient,
 ): Promise<ComposioSessionLike> {
   try {
     return await runtime.sessions.create(userId, config);
   } catch (error) {
+    // The direct-tools preset implicitly preloads "all", capped at 1000.
+    // Keep the session's account/auth policy but read schemas from the catalog.
+    if (error instanceof Error && error.message.includes('supports up to 1000 tools.') &&
+        error.message.includes('preload.tools=')) {
+      const session = await runtime.sessions.create(userId, { ...config, preload: { tools: [] } });
+      session.tools = () => catalogToolSchemas(toolkit, catalogClient);
+      return session;
+    }
     const slugs = invalidToolkitSlugsFromError(error);
     if (slugs) throw toolkitUnsupportedError(toolkit, slugs);
     throw error;
@@ -241,6 +315,10 @@ function authConfigRequired(toolkit: string): HTTPException {
  * operator configured X. Every toolkit Composio accepts keeps its managed
  * defaults, exactly as before: no auth config is listed or selected for it.
  * The lookup is not cached, so a config created a moment ago applies.
+ *
+ * `ownApp` (connect only): the operator's own OAuth app wins over Composio's
+ * managed app (`ownOAuthAppId`). A session that already holds an account keeps
+ * the app that account signed in with, so this never applies to calls.
  */
 async function createDirectSession(input: {
   runtime: ComposioRuntime;
@@ -248,28 +326,28 @@ async function createDirectSession(input: {
   toolkit: string;
   connectedAccountId?: string | null;
   catalogClient?: ComposioCatalogClient;
-  /** The connection the session acts for. Binds its own app when the toolkit needs one. */
-  connectionId?: string;
+  ownApp?: boolean;
 }): Promise<ComposioSessionLike> {
   const config = directSessionConfig(input.toolkit, input.connectedAccountId);
-  // A toolkit on the customer's own app (Shopify) binds the connection's own
-  // auth config. A connection without one falls through to the operator's
-  // config below, which is what a legacy Shopify token account was made on.
-  if (input.connectionId && ownApp(input.toolkit)) {
-    const own = await connectionAuthConfigId({
-      catalogClient: input.catalogClient,
-      toolkit: input.toolkit,
-      connectionId: input.connectionId,
-    });
-    if (own) {
-      return createToolkitSession(input.runtime, input.userId, input.toolkit, {
+  const ownAppId = input.ownApp ? await lookupOwnOAuthApp(input.toolkit, input.catalogClient) : null;
+  if (ownAppId) {
+    try {
+      return await createToolkitSession(input.runtime, input.userId, input.toolkit, {
         ...config,
-        authConfigs: { [input.toolkit]: own },
+        authConfigs: { [input.toolkit]: ownAppId },
+      }, input.catalogClient);
+    } catch (error) {
+      // An unknown slug is the same refusal on every path: answer its 422.
+      if (error instanceof HTTPException) throw error;
+      // Composio refused the own app (removed or disabled since the lookup):
+      // connect as if it did not exist, and say so in the log.
+      logger.warn(`[composio] own OAuth app ${ownAppId} refused for ${input.toolkit}, connecting without it`, {
+        error: error instanceof Error ? error.message.split('\n')[0] : String(error),
       });
     }
   }
   try {
-    return await createToolkitSession(input.runtime, input.userId, input.toolkit, config);
+    return await createToolkitSession(input.runtime, input.userId, input.toolkit, config, input.catalogClient);
   } catch (error) {
     if (!isAuthConfigRequired(error)) throw error;
     const configured = await customAuthConfigIds({
@@ -281,7 +359,24 @@ async function createDirectSession(input: {
     return createToolkitSession(input.runtime, input.userId, input.toolkit, {
       ...config,
       authConfigs: { [input.toolkit]: authConfigId },
+    }, input.catalogClient);
+  }
+}
+
+/**
+ * The operator's own OAuth app for a toolkit, or null. A failed lookup
+ * connects with Composio's managed app, as before this lookup existed: a
+ * Composio listing error must not block every connect.
+ */
+async function lookupOwnOAuthApp(toolkit: string, catalogClient?: ComposioCatalogClient): Promise<string | null> {
+  if (!catalogClient && !composioConfigured()) return null;
+  try {
+    return await ownOAuthAppId({ catalogClient: catalogClient ?? composioRestClient(), toolkit });
+  } catch (error) {
+    logger.warn(`[composio] own OAuth app lookup failed for ${toolkit}, connecting with the managed app`, {
+      error: error instanceof Error ? error.message : String(error),
     });
+    return null;
   }
 }
 
@@ -425,18 +520,22 @@ async function toolkitMetaBySlug(runtime: ComposioRuntime): Promise<Map<string, 
  * logo. Served from the same 6-hour toolkit cache as the catalogue enrichment:
  * one provider request per process, not one per card.
  *
- * `null` when Composio is not configured, the toolkit is past the 1000-item
- * cache cap, or the provider fails. Never throws: a missing logo is a monogram,
- * not an error.
+ * That page stops at 1000 toolkits. A toolkit past it (`mobbin_mcp`) is read
+ * from the fully paged REST catalogue, which the Discover page already holds.
+ *
+ * `null` when Composio is not configured, does not list the toolkit, or the
+ * provider fails. Never throws: a missing logo is a monogram, not an error.
  */
 export async function composioToolkitLogo(toolkit: string): Promise<string | null> {
   if (!composioConfigured()) return null;
+  const key = toolkit.trim().toLowerCase();
   try {
-    const bySlug = await toolkitMetaBySlug(getComposioRuntime());
-    return bySlug.get(toolkit.trim().toLowerCase())?.logo ?? null;
+    const logo = (await toolkitMetaBySlug(getComposioRuntime())).get(key)?.logo;
+    if (logo) return logo;
   } catch {
-    return null;
+    // The paged catalogue below is a separate request and may still answer.
   }
+  return composioCatalogLogo(key);
 }
 
 /**
@@ -515,6 +614,13 @@ function cachedCatalogCall<T>(runtime: ComposioRuntime, key: string, load: () =>
   return value;
 }
 
+/** The provider's `400 Pagination Error: Failed to decode cursor` (code 10400). */
+function isComposioInvalidCursorError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const { status, error } = err as { status?: unknown; error?: { error?: { code?: unknown } } };
+  return status === 400 && error?.error?.code === 10400;
+}
+
 export async function composioCatalogPage(input: {
   projectId: string;
   q?: string;
@@ -561,7 +667,7 @@ export async function composioCatalogPage(input: {
   const hiddenToolkits =
     input.catalogClient || !input.runtime
       ? composioHiddenToolkits(input.catalogClient ?? composioRestClient())
-      : Promise.resolve(new Set<string>(NATIVE_TOOLKITS));
+      : Promise.resolve(new Set<string>([...NATIVE_TOOLKITS, ...kortixReplacedToolkits()]));
   const category = input.category?.trim();
   if (category) {
     if (!runtime.toolkits) throw new Error('Composio toolkit catalogue is unavailable');
@@ -633,18 +739,28 @@ export async function composioCatalogPage(input: {
   // The discovery identity never connects anything, so a page is the same for
   // every project and is cached deployment-wide (see `cachedCatalogCall`).
   // Only unsearched pages reach here; every query returned above.
-  const pageKey = `search\u0000\u0000${input.cursor ?? ''}\u0000${input.limit ?? ''}`;
-  const [page, meta, hidden] = await Promise.all([
-    cachedCatalogCall(runtime, pageKey, async () => {
+  const loadPage = (cursor: string | undefined) =>
+    cachedCatalogCall(runtime, `search\u0000\u0000${cursor ?? ''}\u0000${input.limit ?? ''}`, async () => {
       const session = await runtime.sessions.create(`kortix-discovery:${input.projectId}`, {
         manageConnections: false,
         sandbox: { enable: false },
       });
       return session.toolkits({
-        ...(input.cursor ? { cursor: input.cursor } : {}),
+        ...(cursor ? { cursor } : {}),
         ...(input.limit != null ? { limit: input.limit } : {}),
       });
-    }),
+    });
+  // A client-supplied cursor the provider cannot decode (stale, truncated or
+  // from another catalogue) restarts at the first page, as the search branch
+  // does, instead of surfacing the provider's 400 as an API error.
+  const pageLoad = input.cursor
+    ? loadPage(input.cursor).catch((err: unknown) => {
+        if (!isComposioInvalidCursorError(err)) throw err;
+        return loadPage(undefined);
+      })
+    : loadPage(undefined);
+  const [page, meta, hidden] = await Promise.all([
+    pageLoad,
     toolkitMetaBySlug(runtime),
     hiddenToolkits,
   ]);
@@ -712,14 +828,20 @@ export async function composioSessionTools(input: {
     connectedAccountId: input.connectedAccountId,
     catalogClient: input.catalogClient,
   });
-  return session.tools();
+  const tools = await session.tools();
+  // A resumed no-preload session has no tool schemas to return.
+  return tools.length ? tools : catalogToolSchemas(input.toolkit, input.catalogClient);
 }
+
+/** Reason prefix of a call the Composio edge refused or could not serve (an HTML error page). */
+export const COMPOSIO_UPSTREAM_UNAVAILABLE = 'composio_upstream_unavailable';
 
 export async function executeComposio(
   input: ComposioExecuteInput & { runtime?: ComposioRuntime; catalogClient?: ComposioCatalogClient },
 ): Promise<ExecResult> {
+  const runtime = input.runtime ?? getComposioRuntime();
   const session = await useOrCreateSession({
-    runtime: input.runtime ?? getComposioRuntime(),
+    runtime,
     connectionId: input.connectionId,
     sessionId: input.sessionId,
     toolkit: input.toolkit,
@@ -738,18 +860,65 @@ export async function executeComposio(
     }
   }
 
+  // A tool Kortix runs itself (`youtube.upload_video`) uses the same verified
+  // account through Composio's proxy. Composio's tool of that name never runs.
+  const kortixTool = kortixComposioTool(input.toolkit, input.toolSlug);
+  if (kortixTool) return kortixTool.run(session, input.args, input.toolkit);
+
   // The resumed Tool Router session already owns the toolkit → connected-account
   // binding, and the state check above proves it is the expected account. Passing
   // `options.account` again opts into Composio's multi-account selector, which is
   // rejected (code 4300) on ordinary single-account projects.
+  // A URL in a file field becomes a file in Composio's storage first: Composio
+  // refuses any `s3key` its own upload did not issue for this project (403).
+  let args = input.args;
+  if (runtime.files) {
+    try {
+      args = await uploadFileArgs(
+        args,
+        input.inputSchema,
+        composioFileUpload(runtime.files, input.toolkit, input.toolSlug, input.signal),
+      );
+    } catch (error) {
+      const status = (error as { status?: unknown }).status;
+      return { ok: false, status: status === 400 ? 400 : 502, data: (error as Error).message };
+    }
+  }
   let response: Awaited<ReturnType<ComposioSessionLike['execute']>>;
   try {
-    response = await session.execute(input.toolSlug, input.args);
+    response = await session.execute(input.toolSlug, args);
   } catch (error) {
     // Composio's own rate limit (`RateLimitError`, HTTP 429) is a retry-later
     // answer, not a fault: the gateway turns it into a 429 with Retry-After.
     const limited = error as { status?: unknown; headers?: { get?: (name: string) => string | null } };
-    if (limited?.status !== 429) throw error;
+    if (limited?.status !== 429) {
+      if (isHtmlPage(error)) {
+        // Keep the page's identity (`<title>`): the only clue to WHICH edge
+        // blocked the call. A Cloudflare WAF block page on Composio's edge
+        // hit the linear calls for a week before anyone could name it (KRTX-4512).
+        const page = htmlPageTitle(error);
+        // The edge's own 4xx refused the request as sent (a WAF block on the
+        // payload): the tool never ran, so the result keeps that status and
+        // `connectorErrorHttpStatus` maps it to a non-retryable 4xx for the
+        // caller. A blanket 502 mapped to 503, the SDK retried the identical
+        // body on sight, and one blocked call amplified into a per-minute
+        // retry loop and a warn-log spike (KRTX-4722).
+        const upstreamStatus = typeof limited?.status === 'number' ? limited.status : undefined;
+        const refused = upstreamStatus !== undefined && upstreamStatus >= 400 && upstreamStatus < 500;
+        // Every prod block observed (KRTX-4512, KRTX-4722) is a Cloudflare WAF
+        // 403 answered before the provider saw the call. A provider-side HTML
+        // 4xx reaches the origin, so only the 403 states where the call died.
+        const guidance = upstreamStatus === 403
+          ? ': the edge refused the call before it reached the provider, so the tool did not run — the same arguments will be refused again.'
+          : '';
+        return {
+          ok: false,
+          status: refused ? upstreamStatus : 502,
+          data: `${COMPOSIO_UPSTREAM_UNAVAILABLE}: Composio answered ${String(limited?.status ?? 502)} with an HTML error page${page ? ` (page: ${page})` : ''}${guidance}`,
+        };
+      }
+      throw error;
+    }
     const retryAfterSeconds = parseRetryAfter(limited.headers?.get?.('retry-after'));
     return {
       ok: false,
@@ -769,15 +938,35 @@ export async function executeComposio(
     result: response.data,
     ...(response.error ? { error: response.error } : {}),
   };
-  // Linear rejects malformed GraphQL from the caller, not from an unavailable provider.
-  const callerError = input.toolkit === 'linear' && input.toolSlug === 'LINEAR_RUN_QUERY_OR_MUTATION' &&
-    typeof response.error === 'string' && /\bCode: (?:GRAPHQL_VALIDATION_FAILED|INPUT_ERROR)\b/.test(response.error);
+  // The caller's own input was rejected, not the provider: Composio's request
+  // validation answers a 400 in the execute payload (a required tool argument
+  // is missing), and a provider's argument validation surfaces in the error
+  // text (Linear's GraphQL validation codes). The caller fixes the args and
+  // retries, so this is a 400 the gateway logs at debug — an unavailable
+  // provider is the 502-warn path. Scoped matches leaked other shapes into the
+  // warn path: prod, 2026-11-07/08, one `linear.run_query_or_mutation` warn
+  // spike against a near-zero baseline (KRTX-678).
+  const errorText = typeof response.error === 'string' ? response.error : '';
+  const callerError = response.data.status_code === 400 ||
+    /\bCode: (?:GRAPHQL_VALIDATION_FAILED|INPUT_ERROR|INVALID_INPUT)\b/.test(errorText);
   // A provider's rate limit arrives inside Composio's error text.
-  // ponytail: text match, no structured provider status in the execute response; read it when Composio exposes one.
-  const rateLimited = typeof response.error === 'string' && COMPOSIO_RATE_LIMIT.test(response.error);
+  const rateLimited = COMPOSIO_RATE_LIMIT.test(errorText);
   return response.error
     ? { ok: false, status: callerError ? 400 : rateLimited ? 429 : 502, data }
     : { ok: true, status: 200, data };
+}
+
+/** An edge or proxy error page (Cloudflare 5xx) instead of Composio's JSON error. */
+function isHtmlPage(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /<!doctype html|<html[\s>]/i.test(message);
+}
+
+/** The page's `<title>`, truncated to 80 chars; absent when the page has none. */
+function htmlPageTitle(error: unknown): string | null {
+  const message = error instanceof Error ? error.message : String(error);
+  const title = /<title>([^<]{1,200})<\/title>/i.exec(message)?.[1]?.trim();
+  return title ? title.slice(0, 80) : null;
 }
 
 const COMPOSIO_RATE_LIMIT = /\b429\b|rate[ _-]?limit|too many requests/i;
@@ -842,16 +1031,18 @@ export async function composioConnectUrl(input: {
   catalogClient?: ComposioCatalogClient;
 }): Promise<ComposioConnectResult> {
   assertStableUserId(input.connectionId, input.stableUserId);
-  if (ownApp(input.app)) return ownAppConnectUrl(input);
-  // Composio's managed app is the supported zero-setup path. Custom OAuth
-  // scopes require a verified app owned by the customer and must not be
-  // smuggled into the managed client. An operator's own auth config is used
-  // only for a toolkit Composio holds no app for (see createDirectSession).
+  // Composio's managed app is the zero-setup path. Custom OAuth scopes require
+  // a verified app owned by the operator and must not be smuggled into the
+  // managed client. The operator's own OAuth app (an enabled custom `OAUTH2`
+  // auth config) wins: the new account signs in with it and uses its quota
+  // (`ownOAuthAppId`). Other custom configs apply only to a toolkit Composio
+  // holds no app for (see createDirectSession).
   const session = await createDirectSession({
     runtime: input.runtime ?? getComposioRuntime(),
     userId: input.stableUserId,
     toolkit: input.app,
     catalogClient: input.catalogClient,
+    ownApp: true,
   });
   const state = await loadToolkitState(session, input.app);
   if (state.isNoAuth) {
@@ -889,161 +1080,6 @@ export async function composioConnectUrl(input: {
     connected: !!connectedAccountId,
     isNoAuth: false,
   };
-}
-
-/**
- * Connect for a toolkit on the customer's own app (`composio-own-app.ts`).
- *
- * A connection whose own app already holds an active account stays connected,
- * as on every other toolkit. Otherwise the link is Kortix's own form, which
- * asks for the app's credentials and the store. Composio's hosted page cannot
- * ask for them: they belong to the auth config, not to the account.
- */
-async function ownAppConnectUrl(input: {
-  projectId: string;
-  app: string;
-  connectionId: string;
-  stableUserId: string;
-  redirects?: { success?: string; error?: string };
-  runtime?: ComposioRuntime;
-  catalogClient?: ComposioCatalogClient;
-}): Promise<ComposioConnectResult> {
-  const own = await connectionAuthConfigId({
-    catalogClient: input.catalogClient,
-    toolkit: input.app,
-    connectionId: input.connectionId,
-  });
-  if (own) {
-    const session = await createToolkitSession(input.runtime ?? getComposioRuntime(), input.stableUserId, input.app, {
-      ...directSessionConfig(input.app),
-      authConfigs: { [input.app]: own },
-    });
-    const connectedAccountId = activeConnectedAccountId(await loadToolkitState(session, input.app));
-    if (connectedAccountId) {
-      return { sessionId: session.sessionId, connectedAccountId, connected: true, isNoAuth: false };
-    }
-  }
-  const nonce = newAppFormNonce();
-  return {
-    connectUrl: appFormConnectUrl({
-      projectId: input.projectId,
-      connectionId: input.connectionId,
-      app: input.app,
-      nonce,
-      successRedirect: input.redirects?.success,
-    }),
-    // No Tool Router session yet: the form's submit creates the bound one, and
-    // finalize answers "not connected" until it does.
-    sessionId: '',
-    authRequestId: nonce,
-    connected: false,
-    isNoAuth: false,
-  };
-}
-
-/** Composio's refusal of an S2S account, which carries Shopify's own answer. */
-function ownAppRefusal(error: unknown, store: string): HTTPException {
-  const raw = error instanceof Error ? error.message : String(error);
-  const text = raw.replace(/<[^>]*>/g, ' ').replace(/\\n/g, ' ').replace(/\s+/g, ' ');
-  const status = /token exchange failed \(HTTP (\d{3})\)/i.exec(text)?.[1];
-  const reason = /Oauth error ([a-z_]+)/i.exec(text)?.[1];
-  const host = `${store}.myshopify.com`;
-  let message: string;
-  if (status === '404') {
-    message = `No Shopify store answers at ${host}. Enter the store's myshopify.com name from Settings → Domains in Shopify.`;
-  } else if (reason === 'shop_not_permitted') {
-    message = `The app is in a different Shopify organization than ${host}. Create the app in the organization that owns the store.`;
-  } else if (reason === 'application_cannot_be_found') {
-    message = `Shopify has no app with this Client ID. Copy the Client ID from the app's Settings in the Shopify Dev Dashboard.`;
-  } else if (status) {
-    message =
-      `Shopify refused the Client ID or secret for ${host}${reason ? ` (${reason})` : ` (HTTP ${status})`}. ` +
-      'Copy both from the app\'s Settings, and install the app on this store.';
-  } else {
-    message = `Composio refused the Shopify account: ${text.trim().slice(0, 200)}`;
-  }
-  return new HTTPException(422, {
-    message,
-    res: Response.json(
-      { error: true, message, status: 422, code: 'shopify_refused', ...(reason ? { reason } : {}) },
-      { status: 422 },
-    ),
-  });
-}
-
-/**
- * Put one connection on the customer's own Shopify app: a new auth config with
- * the app's client credentials, then an account for the store. Composio runs
- * the client-credentials exchange while it creates the account, so a wrong
- * credential or store fails here, with Shopify's reason, and nothing is kept.
- * On success the connection's earlier own-app configs are deleted, and their
- * accounts with them (Composio deletes a config's accounts).
- */
-export async function connectOwnApp(input: {
-  connectionId: string;
-  toolkit: string;
-  store: string;
-  clientId: string;
-  clientSecret: string;
-  runtime?: ComposioRuntime;
-  catalogClient?: ComposioCatalogClient;
-}): Promise<{ sessionId: string; connectedAccountId: string }> {
-  const client = input.catalogClient ?? composioRestClient();
-  const authConfigs = client.authConfigs;
-  if (!authConfigs?.create || !authConfigs.delete || !client.connectedAccounts) {
-    throw new Error('Composio auth config API is unavailable');
-  }
-  const name = connectionAuthConfigName(input.connectionId);
-  const earlier = (
-    await authConfigs.list({
-      toolkit_slug: input.toolkit,
-      search: name,
-      is_composio_managed: false,
-      show_disabled: false,
-      limit: 50,
-    })
-  ).items.filter((row) => row.name === name).map((row) => row.id);
-  const created = await authConfigs.create({
-    toolkit: { slug: input.toolkit },
-    auth_config: {
-      type: 'use_custom_auth',
-      authScheme: 'S2S_OAUTH2',
-      name,
-      credentials: { client_id: input.clientId, client_secret: input.clientSecret },
-    },
-  });
-  const authConfigId = created.auth_config.id;
-  const userId = composioUserId(input.connectionId);
-  try {
-    let account: { id: string };
-    try {
-      account = await client.connectedAccounts.create({
-        auth_config: { id: authConfigId },
-        connection: {
-          user_id: userId,
-          state: { authScheme: 'S2S_OAUTH2', val: { status: 'INITIALIZING', subdomain: input.store } },
-        },
-      });
-    } catch (error) {
-      throw ownAppRefusal(error, input.store);
-    }
-    const session = await createToolkitSession(input.runtime ?? getComposioRuntime(), userId, input.toolkit, {
-      ...directSessionConfig(input.toolkit, account.id),
-      authConfigs: { [input.toolkit]: authConfigId },
-    });
-    if (activeConnectedAccountId(await loadToolkitState(session, input.toolkit)) !== account.id) {
-      throw new HTTPException(502, { message: 'Composio did not activate the Shopify account. Try again.' });
-    }
-    for (const id of earlier) {
-      await authConfigs.delete(id).catch((error: unknown) => {
-        logger.warn('[composio] could not delete a replaced own-app auth config', { id, error: String(error) });
-      });
-    }
-    return { sessionId: session.sessionId, connectedAccountId: account.id };
-  } catch (error) {
-    await authConfigs.delete(authConfigId).catch(() => undefined);
-    throw error;
-  }
 }
 
 export async function finalizeComposioConnection(input: {

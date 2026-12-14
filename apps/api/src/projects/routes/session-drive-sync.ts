@@ -1,10 +1,14 @@
 import type { Context } from 'hono';
 import { normalizeDrivePath } from '../../drives/access';
+import { assertDriveFilesFit, assertDriveWriteFits, forgetDriveUsage } from '../../drives/limits';
 import { noteDriveWrite } from '../../drives/conflicts';
+import { type RecordedDriveCopies, copyAllows, copyListed, copyShowsDir, recordedDriveCopies } from '../../drives/own-files';
 import {
   type DriveRow,
   type RecordedDriveMount,
+  authorizedDriveCopies,
   authorizedSyncMounts,
+  driveVolume,
   getDrive,
   openVolumeFor,
   readDriveVolume,
@@ -22,7 +26,8 @@ import {
 import {
   DriveStorageError,
   commitVolumeUpload,
-  getDriveVolume,
+  driveVolumeHead,
+  isKortixInternalPath,
   listVolumeFilesPage,
   moveVolumeFile,
   planVolumeUpload,
@@ -49,9 +54,37 @@ import { projectsApp } from '../lib/app';
 // session may use now is honored. A block upload is authorized by the paths
 // its plan named, kept on the sandbox row, and every one is checked again at
 // each block and at the commit.
+//
+// A Platinum box mounts its drives and syncs nothing, except the single files
+// its person picked from their own folder (drives/own-files.ts): its daemon
+// holds them as copies and syncs them through these routes. Such a box
+// reaches exactly those files (and conflict copies of them), checked live on
+// every call (drives/service.ts authorizedDriveCopies).
 
 const MAX_PUT_BYTES = 64 * 1024 * 1024;
 const BLOCK_BYTES = 1024 * 1024;
+
+/**
+ * The only keys of a file entry in a block upload plan that reach storage. A
+ * session's sandbox, a process an agent controls, posts the plan. Storage gives
+ * other plan keys a meaning (`on_behalf_of`, `message`: who a write is for and
+ * why) that only the API may set, so the plan is rebuilt from an allowlist, not
+ * filtered by a blocklist. These are the keys the daemon's sender posts
+ * (apps/kortix-sandbox-agent-server/src/services/drive-sync/drive-transfer.ts). Storage also
+ * reads `mode` and `mtime`; the sender sends neither, so they are dropped.
+ */
+const PLAN_FILE_KEYS = ['path', 'size', 'blocks'] as const;
+
+/** The plan forwarded to storage: the known keys of each file, and `overwrite` set by the server. `dirs` is refused before this runs. */
+function forwardedUploadPlan(files: unknown[]): { files: Array<Record<string, unknown>>; overwrite: true } {
+  return {
+    files: files.map((file) => {
+      const entry = (file ?? {}) as Record<string, unknown>;
+      return Object.fromEntries(PLAN_FILE_KEYS.filter((key) => key in entry).map((key) => [key, entry[key]]));
+    }),
+    overwrite: true,
+  };
+}
 
 type Ctx = Context<any>;
 
@@ -62,8 +95,22 @@ interface SyncScope {
   accountId: string;
   mounts: RecordedDriveMount[];
   synced: boolean;
+  /** A Platinum box's copies of its person's picked files, as the session may use them now. Null: none. */
+  copies: RecordedDriveCopies | null;
+  /** The box records copies (whether or not the session may still use them). */
+  recordsCopies: boolean;
   uploads: Record<string, UploadPlanRecord>;
 }
+
+/** May the box read, write or list `path` of this drive: through its synced drives, or through its copies. */
+function scopeAllows(scope: SyncScope, driveId: string, path: string, need: 'read' | 'write' | 'list'): boolean {
+  if (scope.synced) return syncMountAllows(scope.mounts, driveId, path, need === 'write' ? 'write' : 'read');
+  if (need === 'list' && copyShowsDir(scope.copies, driveId, path)) return true;
+  return copyAllows(scope.copies, driveId, path, need === 'write' ? 'write' : 'read');
+}
+
+/** The box syncs something: its drives (off Platinum), or its copies. */
+const syncsAny = (scope: SyncScope): boolean => scope.synced || !!scope.copies;
 
 function refuse(c: Ctx, status: 400 | 403 | 404 | 413, error: string): Response {
   return c.json({ error }, status);
@@ -71,7 +118,7 @@ function refuse(c: Ctx, status: 400 | 403 | 404 | 413, error: string): Response 
 
 /** The session box calling, or a refusal. */
 async function scopeOf(c: Ctx): Promise<SyncScope | Response> {
-  const projectId = param(c, 'projectId');
+  const projectId = param(c, 'workspaceId');
   const sessionId = param(c, 'sessionId');
   if (!isUuid(sessionId) || !isSessionSandboxCredential(c) || c.get('sessionId') !== sessionId) {
     return refuse(c, 403, 'Drive sync takes the session sandbox credential');
@@ -80,11 +127,17 @@ async function scopeOf(c: Ctx): Promise<SyncScope | Response> {
   if (!accountId) return refuse(c, 403, 'Drive sync takes the session sandbox credential');
   const row = await liveSessionSandbox({ sessionId, projectId, accountId });
   if (!row) return refuse(c, 403, 'The session sandbox is not live');
+  const synced = isDriveSyncBox(row);
+  // Read only for a Platinum box that records copies: every other box runs what it ran before.
+  const recordsCopies = !synced && row.provider === 'platinum' && !!recordedDriveCopies(row.metadata);
+  const copies = recordsCopies ? await authorizedDriveCopies({ sessionId, accountId, projectId, metadata: row.metadata }) : null;
   return {
     sandboxId: row.sandboxId,
     accountId,
     mounts: await authorizedSyncMounts({ ...row, accountId }),
-    synced: isDriveSyncBox(row),
+    synced,
+    copies,
+    recordsCopies,
     uploads: uploadPlans(row.metadata),
   };
 }
@@ -92,40 +145,60 @@ async function scopeOf(c: Ctx): Promise<SyncScope | Response> {
 /** The drive and the checked path, or a refusal. Drives not given to the session read as missing. */
 async function driveFor(
   c: Ctx,
-  need: 'read' | 'write',
+  need: 'read' | 'write' | 'list',
   rawPath: string | undefined,
-): Promise<{ drive: DriveRow; path: string } | Response> {
+): Promise<{ drive: DriveRow; path: string; scope: SyncScope } | Response> {
   const scope = await scopeOf(c);
   if (scope instanceof Response) return scope;
-  if (!scope.synced) return refuse(c, 404, 'This session mounts its drives; there is nothing to sync');
+  if (!syncsAny(scope)) return refuse(c, 404, 'This session mounts its drives; there is nothing to sync');
   const driveId = param(c, 'driveId');
   const path = normalizeDrivePath(rawPath);
   if (!path) return refuse(c, 400, 'Invalid path');
-  if (!isUuid(driveId) || !syncMountAllows(scope.mounts, driveId, path, 'read')) {
+  if (!isUuid(driveId) || !scopeAllows(scope, driveId, path, need === 'write' ? 'read' : need)) {
     return refuse(c, 404, 'Drive not found');
   }
-  if (need === 'write' && !syncMountAllows(scope.mounts, driveId, path, 'write')) {
+  if (need === 'write' && !scopeAllows(scope, driveId, path, 'write')) {
     return refuse(c, 403, 'This drive is read-only in this session');
   }
   const drive = await getDrive(driveId);
   if (!drive || drive.accountId !== scope.accountId) return refuse(c, 404, 'Drive not found');
-  return { drive, path };
+  return { drive, path, scope };
 }
 
 async function storage<T>(c: Ctx, op: () => Promise<T>): Promise<T | Response> {
   try {
     return await op();
   } catch (err) {
-    if (err instanceof DriveStorageError) return c.json({ error: err.message, code: err.code }, err.status);
+    if (err instanceof DriveStorageError) {
+      if (err.retryAfterSeconds !== undefined) c.header('Retry-After', String(err.retryAfterSeconds));
+      return c.json({ error: err.message, code: err.code, ...(err.detail ?? {}) }, err.status);
+    }
     throw err;
   }
+}
+
+/** The size of the file a synced write replaces, 0 when there is none. */
+async function syncedFileSize(drive: DriveRow, path: string): Promise<number> {
+  return readDriveVolume(
+    drive,
+    async (volume) => {
+      try {
+        const st = await statVolumeFile(volume, path);
+        return st.type === 'file' ? st.size : 0;
+      } catch (err) {
+        if (err instanceof DriveStorageError && err.status === 404) return 0;
+        throw err;
+      }
+    },
+    () => 0,
+  );
 }
 
 const notFound = (): never => {
   throw new DriveStorageError(404, 'File or folder not found', 'path_not_found');
 };
 
-const base = '/:projectId/sessions/:sessionId/drive-sync';
+const base = '/:workspaceId/sessions/:sessionId/drive-sync';
 
 const REMOTE_CHANGED = Symbol('remote_changed');
 
@@ -171,11 +244,11 @@ async function planFor(c: Ctx): Promise<{ scope: SyncScope; drive: DriveRow; pla
   if (scope instanceof Response) return scope;
   const driveId = param(c, 'driveId');
   const plan = scope.uploads[param(c, 'uploadId')];
-  if (!scope.synced || !isUuid(driveId) || !plan || plan.driveId !== driveId) {
+  if (!syncsAny(scope) || !isUuid(driveId) || !plan || plan.driveId !== driveId) {
     return refuse(c, 404, 'Upload not found');
   }
   for (const path of plan.paths) {
-    if (!syncMountAllows(scope.mounts, driveId, path, 'write')) {
+    if (!scopeAllows(scope, driveId, path, 'write')) {
       return refuse(c, 403, 'This drive is read-only in this session');
     }
   }
@@ -189,7 +262,16 @@ export function registerSessionDriveSyncRoutes(): void {
   projectsApp.get(`${base}/mounts`, async (c: Ctx) => {
     const scope = await scopeOf(c);
     if (scope instanceof Response) return scope;
-    if (!scope.synced) return c.json({ ready: false, mounts: [], notes: null });
+    if (!scope.synced) {
+      // A Platinum box with copies, to a daemon that asks for them (`copies=1`):
+      // the copies the session may use now. None any more: they leave the box.
+      if (!scope.recordsCopies || c.req.query('copies') !== '1') return c.json({ ready: false, mounts: [], notes: null });
+      const { copies } = scope;
+      const mounts = copies
+        ? [{ driveId: copies.driveId, name: 'me', mountPath: copies.mountPath, readOnly: copies.readOnly, subdir: copies.subdir, files: copies.files }]
+        : [];
+      return c.json({ ready: true, mounts, notes: null });
+    }
     const { mounts: recorded, text } = await sessionDriveNotes(param(c, 'sessionId'));
     // Only what the session may use now: a revoked folder leaves the box's sync at once.
     const mounts = recorded.flatMap((m) => {
@@ -215,17 +297,17 @@ export function registerSessionDriveSyncRoutes(): void {
     const mounted = await scopeOf(c);
     if (mounted instanceof Response) return mounted;
     const mount = mounted.synced ? mounted.mounts.find((m) => m.driveId === param(c, 'driveId')) : undefined;
-    const got = await driveFor(c, 'read', mount?.subdir ?? '/');
+    const got = await driveFor(c, 'list', mount?.subdir ?? mounted.copies?.subdir ?? '/');
     if (got instanceof Response) return got;
     const head = await storage(c, () =>
-      readDriveVolume(got.drive, (volume) => getDriveVolume(volume).then((v) => v.head_commit_id ?? null), () => null),
+      readDriveVolume(got.drive, (volume) => driveVolumeHead(volume).then((h) => h.token), () => null),
     );
     if (head instanceof Response) return head;
     return c.json({ head });
   });
 
   projectsApp.get(`${base}/:driveId/files`, async (c: Ctx) => {
-    const got = await driveFor(c, 'read', c.req.query('path'));
+    const got = await driveFor(c, 'list', c.req.query('path'));
     if (got instanceof Response) return got;
     const page = await storage(c, () =>
       readDriveVolume(
@@ -239,7 +321,11 @@ export function registerSessionDriveSyncRoutes(): void {
       ),
     );
     if (page instanceof Response) return page;
-    return c.json(page);
+    // Kortix's own bookkeeping (staging of a shared upload, fold markers) never syncs into a box.
+    // A box with copies sees only its copied files and the folders on the way to them.
+    const { copies } = got.scope;
+    const shown = (e: { path: string; type: string }) => !isKortixInternalPath(e.path) && (got.scope.synced || (!!copies && copyListed(copies, got.drive.driveId, e)));
+    return c.json({ ...page, entries: page.entries.filter(shown) });
   });
 
   projectsApp.get(`${base}/:driveId/files/stat`, async (c: Ctx) => {
@@ -274,6 +360,9 @@ export function registerSessionDriveSyncRoutes(): void {
     if (Number.isFinite(declared) && declared > MAX_PUT_BYTES) return refuse(c, 413, 'Use the block upload for files this large');
     const body = new Uint8Array(await c.req.arrayBuffer());
     if (body.byteLength > MAX_PUT_BYTES) return refuse(c, 413, 'Use the block upload for files this large');
+    // The same Files limits as a write from Files (drives/limits.ts).
+    const fits = await storage(c, () => assertDriveWriteFits(got.drive, { bytes: body.byteLength, replaces: () => syncedFileSize(got.drive, got.path) }));
+    if (fits instanceof Response) return fits;
     const written = await storage(c, () =>
       conditionalWrite(got.drive, got.path, c.req.query('expect'), () =>
         writeDriveVolume(got.drive, (volume) => writeVolumeFile(volume, got.path, body, { overwrite: true })),
@@ -281,14 +370,18 @@ export function registerSessionDriveSyncRoutes(): void {
     );
     if (written instanceof Response) return written;
     if (written === REMOTE_CHANGED) return remoteChanged(c);
+    const { commit: _commit, ...file } = written;
     noteDriveWrite(got.drive.driveId);
-    return c.json(written);
+    forgetDriveUsage(got.drive.platinumVolumeName);
+    return c.json(file);
   });
 
   // Block upload, for large files: plan names every file it writes, each must be writable.
   projectsApp.post(`${base}/:driveId/files/upload`, async (c: Ctx) => {
-    const plan = (await c.req.json().catch(() => null)) as { files?: Array<{ path?: unknown }>; dirs?: unknown[] } | null;
-    if (!plan || !Array.isArray(plan.files) || !plan.files.length || plan.dirs?.length) return refuse(c, 400, 'Invalid upload plan');
+    const plan = (await c.req.json().catch(() => null)) as { files?: Array<{ path?: unknown; blocks?: unknown }>; dirs?: unknown } | null;
+    // `dirs` is empty or absent: this route creates no empty folders, and a `dirs` of any other shape is not forwarded.
+    const noDirs = plan?.dirs === undefined || (Array.isArray(plan.dirs) && !plan.dirs.length);
+    if (!plan || !Array.isArray(plan.files) || !plan.files.length || !noDirs) return refuse(c, 400, 'Invalid upload plan');
     let target: { drive: DriveRow; path: string } | null = null;
     for (const f of plan.files) {
       const got = await driveFor(c, 'write', typeof f?.path === 'string' ? f.path : undefined);
@@ -297,10 +390,24 @@ export function registerSessionDriveSyncRoutes(): void {
       f.path = got.path;
       target = got;
     }
+    // `blocks` is forwarded as received: only an array of strings may reach storage.
+    if (!plan.files.every((f) => Array.isArray(f?.blocks) && f.blocks.every((b) => typeof b === 'string'))) {
+      return refuse(c, 400, 'Invalid upload plan');
+    }
     const drive = target!.drive;
     const scope = await scopeOf(c);
     if (scope instanceof Response) return scope;
-    const r = await storage(c, async () => planVolumeUpload(await openVolumeFor(drive), { ...plan, overwrite: true }));
+    // The plan's files against the Files limits, before any block is sent.
+    // One commit lands every file at once, so the plan's total is what must
+    // fit, judged on what the drive holds now (not a cached figure). A file
+    // with no size, or a size that is not a whole number of bytes, is refused.
+    const sized = (plan.files as Array<{ path: string; size?: unknown }>).map((f) => ({
+      path: f.path,
+      bytes: typeof f.size === 'number' ? f.size : Number.NaN,
+    }));
+    const fits = await storage(c, () => assertDriveFilesFit(drive, sized, { overwrite: true }));
+    if (fits instanceof Response) return fits;
+    const r = await storage(c, async () => planVolumeUpload(await openVolumeFor(drive), forwardedUploadPlan(plan.files as unknown[])));
     if (r instanceof Response) return r;
     const uploadId = (r as { upload_id?: unknown }).upload_id;
     if (typeof uploadId !== 'string' || !uploadId) return refuse(c, 400, 'Invalid upload plan');
@@ -321,7 +428,7 @@ export function registerSessionDriveSyncRoutes(): void {
     if (!/^[0-9a-f]{64}$/.test(sha)) return refuse(c, 400, 'Invalid block');
     const body = new Uint8Array(await c.req.arrayBuffer());
     if (body.byteLength > BLOCK_BYTES) return refuse(c, 413, 'A block is at most 1 MiB');
-    const r = await storage(c, () => putVolumeUploadBlock(drive.platinumVolumeName, param(c, 'uploadId'), sha, body));
+    const r = await storage(c, () => putVolumeUploadBlock(driveVolume(drive), param(c, 'uploadId'), sha, body));
     if (r instanceof Response) return r;
     return c.body(null, 204);
   });
@@ -338,7 +445,7 @@ export function registerSessionDriveSyncRoutes(): void {
       if (!path || !plan.paths.includes(path)) return refuse(c, 400, 'The upload plan does not write this path');
     }
     const uploadId = param(c, 'uploadId');
-    const commit = () => commitVolumeUpload(drive.platinumVolumeName, uploadId);
+    const commit = () => commitVolumeUpload(driveVolume(drive), uploadId);
     const r = await storage(c, () =>
       path ? conditionalWrite(drive, path, c.req.query('expect'), commit) : commit(),
     );
@@ -348,6 +455,7 @@ export function registerSessionDriveSyncRoutes(): void {
       logger.warn(`[drive-sync] forgetting upload ${uploadId} failed:`, { error: err instanceof Error ? err.message : String(err) }),
     );
     noteDriveWrite(drive.driveId);
+    forgetDriveUsage(drive.platinumVolumeName);
     return c.json(r as Record<string, unknown>);
   });
 

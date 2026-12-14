@@ -4,8 +4,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { createInstanceStore, OVERRIDE_FILE, SETUP_PENDING_FILE } = require('./instance-store');
 
-const DEFAULT_URL = 'https://kortix.com/projects';
-const CUSTOM_URL = 'https://kortix.acme.com/projects';
+const DEFAULT_URL = 'https://kortix.com/workspaces';
+const CUSTOM_URL = 'https://kortix.acme.com/workspaces';
 
 let root;
 beforeEach(() => {
@@ -59,7 +59,7 @@ describe('needsSetup', () => {
   it('does not ask when KORTIX_DESKTOP_URL or a saved URL already chose', () => {
     const dir = profile();
     store(dir).markIfNewProfile();
-    expect(store(dir, 'http://localhost:3000/projects').needsSetup()).toBe(false);
+    expect(store(dir, 'http://localhost:3000/workspaces').needsSetup()).toBe(false);
 
     fs.writeFileSync(path.join(dir, OVERRIDE_FILE), CUSTOM_URL);
     expect(store(dir).needsSetup()).toBe(false);
@@ -71,13 +71,13 @@ describe('URL precedence', () => {
     const dir = profile();
     fs.mkdirSync(dir);
     expect(store(dir).appUrl()).toBe(DEFAULT_URL);
-    expect(store(dir, 'http://localhost:3000/projects').appUrl()).toBe('http://localhost:3000/projects');
+    expect(store(dir, 'http://localhost:3000/workspaces').appUrl()).toBe('http://localhost:3000/workspaces');
 
     fs.writeFileSync(path.join(dir, OVERRIDE_FILE), ` ${CUSTOM_URL}\n`);
-    const s = store(dir, 'http://localhost:3000/projects');
+    const s = store(dir, 'http://localhost:3000/workspaces');
     expect(s.override()).toBe(CUSTOM_URL);
     expect(s.appUrl()).toBe(CUSTOM_URL);
-    expect(s.baseUrl()).toBe('http://localhost:3000/projects');
+    expect(s.baseUrl()).toBe('http://localhost:3000/workspaces');
   });
 
   it('ignores an empty frontend_url', () => {
@@ -90,11 +90,13 @@ describe('URL precedence', () => {
 });
 
 describe('homeUrl', () => {
-  it('opens the site root for a /projects instance URL, so the web lands in the last project', () => {
+  it('opens the site root for a /workspaces (or old /projects) instance URL, so the web lands in the last project', () => {
     const dir = profile();
     fs.mkdirSync(dir);
     expect(store(dir).homeUrl()).toBe('https://kortix.com/');
-    expect(store(dir, 'http://localhost:3000/projects/').homeUrl()).toBe('http://localhost:3000/');
+    expect(store(dir, 'http://localhost:3000/workspaces/').homeUrl()).toBe('http://localhost:3000/');
+    // A URL saved by a build before 2026-11-06.
+    expect(store(dir, 'http://localhost:3000/projects').homeUrl()).toBe('http://localhost:3000/');
     fs.writeFileSync(path.join(dir, OVERRIDE_FILE), CUSTOM_URL);
     expect(store(dir).homeUrl()).toBe('https://kortix.acme.com/');
   });
@@ -102,8 +104,8 @@ describe('homeUrl', () => {
   it('keeps any other path the user saved', () => {
     const dir = profile();
     fs.mkdirSync(dir);
-    fs.writeFileSync(path.join(dir, OVERRIDE_FILE), 'https://kortix.acme.com/projects/abc');
-    expect(store(dir).homeUrl()).toBe('https://kortix.acme.com/projects/abc');
+    fs.writeFileSync(path.join(dir, OVERRIDE_FILE), 'https://kortix.acme.com/workspaces/abc');
+    expect(store(dir).homeUrl()).toBe('https://kortix.acme.com/workspaces/abc');
   });
 });
 
@@ -140,5 +142,40 @@ describe('save', () => {
 
     expect(s.save({ kind: 'custom', url: CUSTOM_URL })).toContain('EISDIR');
     expect(fs.existsSync(path.join(dir, SETUP_PENDING_FILE))).toBe(true);
+  });
+});
+
+describe('in-memory caching and single-instance lock entries', () => {
+  it('caches override and origin in memory, updates on save(), and refreshes on resetCache()', () => {
+    const dir = profile();
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, OVERRIDE_FILE), CUSTOM_URL);
+    const s = store(dir);
+
+    expect(s.override()).toBe(CUSTOM_URL);
+    expect(s.appOrigin()).toBe('https://kortix.acme.com');
+
+    // Direct disk edit is not re-read on hot path until resetCache().
+    fs.writeFileSync(path.join(dir, OVERRIDE_FILE), 'https://other.example.com/workspaces');
+    expect(s.override()).toBe(CUSTOM_URL);
+    expect(s.appOrigin()).toBe('https://kortix.acme.com');
+
+    // resetCache() forces the next read to hit disk.
+    s.resetCache();
+    expect(s.override()).toBe('https://other.example.com/workspaces');
+    expect(s.appOrigin()).toBe('https://other.example.com');
+
+    // save() updates the cache immediately.
+    expect(s.save({ kind: 'default' })).toBeNull();
+    expect(s.override()).toBeNull();
+    expect(s.appOrigin()).toBe('https://kortix.com');
+  });
+
+  it('marks a brand-new profile even after requestSingleInstanceLock writes lock files', () => {
+    const dir = profile('locked');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'SingletonLock'), '');
+    fs.writeFileSync(path.join(dir, 'SingletonSocket'), '');
+    expect(store(dir).markIfNewProfile()).toBe(true);
   });
 });

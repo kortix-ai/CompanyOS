@@ -31,7 +31,7 @@ export async function requireEntitlement(
   c: Context,
   accountId: string,
   key: keyof TierEntitlements,
-): Promise<Response | null> {
+) {
   if (await accountHasEntitlement(accountId, key)) return null;
   const { plan } = await resolveAccountBilling(accountId);
   return c.json(
@@ -64,7 +64,7 @@ export async function auditIam(
   try {
     await recordAuditEvent({
       accountId: args.accountId,
-      actorUserId: c.get('userId') as string | undefined,
+      actorUserId: c.get('userId'),
       action: args.action,
       resourceType: args.resourceType,
       resourceId: args.resourceId ?? null,

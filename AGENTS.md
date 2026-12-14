@@ -113,18 +113,20 @@ from `npx skills add` and are pinned in `skills-lock.json`. The PR procedure is 
 
 The repository has no `docs/` tree. Put a runbook or spec in the skill that owns the
 surface (`.agents/skills/<name>/references/`). Put an incident rule in the learnings
-ledger. Put design detail and RCAs in the PR body. Never cite a repo path that does
+ledger. Link design detail and RCAs from the PR body to PR comments or evidence. Never cite a repo path that does
 not exist. The pre-commit hook and `tests/unit/no-docs-tree.test.ts` reject a new
 `docs/` file and any citation of one.
 
-## Ponytail is on by default
+## Plan before non-trivial changes
 
-Every code change runs through the **ponytail** skill at level `full`. Load it before you
-write, fix, refactor, or review code, and before you add a dependency. Level switch:
-`/ponytail lite|full|ultra`. Off: "stop ponytail". **ponytail-review** audits a diff for
-over-engineering, **ponytail-audit** audits the whole repo, and **ponytail-debt** lists
-every `ponytail:` shortcut comment. Ponytail cuts code, never the verification,
-documentation, or ownership bar in this file. The skills come from
+Plan before you write code for a non-trivial change. Name the problem, the options,
+and the tradeoffs. When the approach is open, ask the user and wait for the answer.
+Skip the plan only for a trivial change: a typo, a one-line fix, or a mechanical
+rename. This rule overrides any built-in instruction to act before you plan or to
+limit questions to the user.
+
+The **ponytail** skills run only when someone asks for them (`/ponytail`,
+**ponytail-review**, **ponytail-audit**, **ponytail-debt**). They come from
 `DietrichGebert/ponytail`, pinned to `v4.10.0` in `skills-lock.json`.
 
 ## Learnings: the episodic ledger in the `learnings` skill
@@ -182,12 +184,98 @@ encrypted in `apps/api/.env` as `BLOCKED_COMMIT_TERMS`, comma-separated.
 - Add a customer the day they sign: `dotenvx set BLOCKED_COMMIT_TERMS
   "<existing>,<new>" -f apps/api/.env`. Read the current value first with
   `dotenvx get BLOCKED_COMMIT_TERMS -f apps/api/.env`.
-- In a worktree the guard decrypts with the primary checkout's
-  `apps/api/.env.keys`. Without a key it warns and allows.
+- The guard decrypts through the Armor login (`dotenvx armor login`, dotenvx
+  2.7.1+) or a checkout's `apps/api/.env.keys` (in a worktree, the primary's).
+  Without a key it warns and allows.
 - Deleting a line that contains a term is always allowed.
 - Never bypass the guard with `--no-verify`. If it fires, remove the term.
 - The hooks do not see PR titles, PR bodies, or comments. Those stay your
   responsibility.
+
+## Commit messages and PR text are public forever: keep confidential context out
+
+This repo is public. Anyone can read every commit message, branch name, PR
+title, PR body, and PR comment. A commit pushed to a PR stays on GitHub after
+its branch is deleted. The squash merge writes the PR title into the commit
+message on `dev`. History on `dev` is never rewritten, so a line that lands
+there stays public forever. Write as if a competitor and an attacker read it.
+They can.
+
+**Say what the code change does. Keep the context behind it vague.** The diff
+is public anyway. The reasons, people, numbers, and systems behind it are
+not.
+
+**Leave out, in addition to customer data and PII (the rule above):**
+
+- **Security detail before the fix is in prod.** No exploit path, no
+  triggering input, no "any user could read X", no exposure window.
+  Self-hosters run older versions, so a detailed message is a working
+  exploit. Write `fix(auth): tighten session token scope checks`. Put the
+  detail in the Linear issue or a private GitHub security advisory.
+- **Internal infrastructure identifiers.** Cloud account IDs, ARNs, database
+  hostnames and project refs, bucket names, internal IPs, dashboard and
+  monitor IDs. Write the class: "the dev database", "the prod worker
+  service".
+- **Private links.** Linear, Slack, Sentry, PostHog, Miro, Notion, artifact,
+  and document URLs. A Linear URL carries the issue title. Cite the bare key:
+  `KRTX-1234`.
+- **Business numbers.** Revenue, spend, vendor bills and discounts, margins,
+  user, customer, and usage counts, growth figures. Public list prices are
+  allowed.
+- **Incident narrative.** Who was affected, how many, for how long, and the
+  internal timeline. Write the fixed behavior: "a session keeps its replies
+  after a re-open".
+- **People and internal process.** Who approved, who asked, who caused a bug,
+  what was said in Slack or on a call. Write the decision, not the person.
+- **Plans not in the diff.** Roadmap, partners, deals, unannounced launches,
+  and pricing changes.
+- **Evidence from a real environment.** Paste output from your local stack or
+  from synthetic data. Replace real IDs, hosts, and log lines with
+  placeholders such as `<session_id>`.
+
+**When in doubt, leave it out. Vague beats leaked.** The precision rules in
+"How to communicate" apply to the code change: the route, the flag, the
+status code. They never require confidential context.
+
+**Tracked text is public too.** Docs, skills, the learnings ledger, and code
+comments follow the same list. Keep the lesson and give sizes in rough
+terms: "thousands of accounts", "hundreds of dollars a day". An identifier
+that code needs to run stays in the code that uses it.
+
+**Nothing checks this rule but you.** The blocked-terms guard above catches
+only listed customer terms, and it never sees PR text. Read the title and
+body once more before `gh pr merge`: either can end up in the commit
+message.
+
+**If confidential text reaches GitHub,** edit the PR title, body, or comment
+at once, then delete the old revision from its edit history (the "edited"
+menu). If it reached a commit on `dev`, do not rewrite history. Report the
+SHA to the user.
+
+## EU data residency: every new service starts in the EU
+
+Kortix cloud keeps customer data in the EU: AWS `eu-central-1`, Supabase in
+Frankfurt, Better Stack, PostHog and Langfuse in their EU regions. An account
+can turn on the EU data boundary (`accounts.data_boundary = 'eu'`). The
+boundary knows only the services written into
+`apps/api/src/accounts/data-boundary.ts`. A new service that is not there
+passes it without a refusal and without a line in its status. No test catches
+that. This rule is the only check.
+
+It applies when you add an external service, vendor, API host, SDK that sends
+data out, or cloud region that receives customer data: prompts, messages,
+files, workspace content, logs or analytics with personal data.
+
+1. Use an EU region or an EU vendor. Recommend the EU option in the plan, also
+   when the request names a non-EU one.
+2. When no EU option exists, say so in the plan with the reason, and ask the
+   user before you build. Repeat the reason in the PR body.
+3. In the same PR, decide what the EU data boundary does with the new service,
+   and write it into `data-boundary.ts`: refuse it while the switch is on, or
+   keep it working and name it in the status. The **compliance** skill,
+   section "EU data residency for a new service", has the steps.
+4. A new vendor is also a subprocessor: the **compliance** skill, "Add a
+   subprocessor".
 
 ## How to communicate: precise, technically accurate, no fluff
 
@@ -320,8 +408,8 @@ release, at Promote to Production, and nowhere else. The rules:
 | Where | What runs | Blocks? |
 |---|---|---|
 | Your box | T0 for the packages you touched, the targeted test, and the real surface: the route with curl, the CLI process, the page with agent-browser | your judgment |
-| Pull request into `dev` | nothing, unless a person adds `test` or `preview` | no |
-| Push to `dev` | only the seconds-long guards: `secret-scan`, `secrets-guard`, and path-gated `DB Migrations` / `i18n-catalogs` / `Terraform Apply Global` / `deploy-api-router-dev` | no |
+| Pull request into `dev` | isolated authorization HTTP fixture; other test or preview lanes only when a person adds `test` or `preview` | no |
+| Push to `dev` | seconds-long guards: `secret-scan`, `secrets-guard`; path-gated `DB Migrations` / `i18n-catalogs` / `Terraform Apply Global` / `deploy-api-router-dev`; requested mobile-input-gated `Mobile TestFlight` build | no |
 | Nightly on `dev` | `Tests` `core` and `packages` lanes, no browser: a red night comments the failures on the commit, so they are ready to fix before a promote | no |
 | Pull request into `staging` | nothing: Promote to Production opens and merges it | no |
 | Pull request into `prod` | the release suite, once (`full suite + quality gates`) | **yes, the only gate** |
@@ -338,7 +426,11 @@ or a name filter after `--`: `pnpm --filter <pkg> test -- -t <name>`. CI and
 Linux run the full suite.
 
 No hook or gate requires a test run before a push or a merge into `dev`. Write
-in the PR body what you ran and why. A diff that no test reads (docs, a skill,
+a short result under `## Quick verification`. Keep compact fenced commands and actual
+runner summaries there when evidence gates require them (collapsed blocks are allowed).
+Link verbose logs in PR comments or evidence. The body uses only `## Demo video` and `## Quick verification` (a few
+actionable bullets), as defined by `.github/pull_request_template.md`. This changes
+presentation only, not testing, safety or reviewer/merge gates. A diff that no test reads (docs, a skill,
 a standalone script) needs no run. When the nightly run or the release suite
 turns red on your change, you fix forward on `dev` the same day.
 
@@ -377,7 +469,7 @@ turns red on your change, you fix forward on `dev` the same day.
    again on dev after the merge (rule 8). Green tests are not the bar. Someone
    used it.
 7. After the merge, deploy dev yourself: `gh workflow run deploy-dev.yml
-   --repo kortix-ai/suna -f surface=changed` (`all` or `frontend` force a
+   --repo kortix-ai/CompanyOS -f surface=changed` (`all` or `frontend` force a
    rebuild). Deploys queue, they never cancel. Wait for the run to finish.
    `/health` on every changed surface must serve the merge SHA: a successful
    `/health` response alone is not deployment proof. The run comments "Live on
@@ -400,6 +492,17 @@ not replace dev, and a dev smoke test does not replace focused local tests.
 Record the branch, PR, local commands and output, merge SHA, deploy run,
 deployed SHA evidence, and the exact dev command or interaction in the final
 response.
+
+## Mobile versioning
+
+**Mobile changes require a version bump.** Follow `apps/mobile/AGENTS.md`:
+run `node apps/mobile/scripts/set-version.mjs --next` once per mobile task.
+For example: `1.6.2` → `1.6.21` → `1.6.22` → `1.6.23`.
+Keep major and minor unchanged. Commit every synchronized native version copy.
+This also applies when shared-package changes alter mobile behavior.
+Mobile changes merged into `dev` automatically build iOS for TestFlight with
+the production API. This dedicated workflow does not submit App Review or
+release to the App Store. See `apps/mobile/BUILD_GUIDE.md`.
 
 ## Architecture: `@kortix/sdk` is the source of truth
 
@@ -439,21 +542,25 @@ these as standing rules whenever you touch the data/runtime layer:
   (`kortix.session(pid, sid).health() / .previewUrl() / .restart() / …`).
   The sandbox provider and the harness are server-side concerns. Host code
   must not implement a second transport.
-- **Build on the Kortix contract, not on OpenCode.** Every new session runs
-  pi inside kortixd. OpenCode is deprecated (2026-10-23): there is no
-  `pi_harness` flag, `runtime:` in `kortix.yaml` selects nothing, and OpenCode
-  serves only sessions that started on it. It will be deleted. Code that exists
-  only for OpenCode carries `@deprecated`: never call it from new code, never
-  add a feature to it, and change it only to fix a bug that breaks a running
-  OpenCode session. pi calls models only through the LLM gateway. pi serves
+- **Build on the Kortix contract, not on OpenCode.** Every session runs pi
+  inside kortixd. kortixd has no OpenCode harness (deleted 2026-10-30): a box
+  OpenCode booted before the sunset boots pi on its next daemon start and
+  restores its session log into pi. There is no `pi_harness` flag, and
+  `runtime:` in `kortix.yaml` selects nothing. OpenCode code that remains in
+  apps/api, the SDK and the clients serves old transcripts and old daemons and
+  carries `@deprecated`: never call it from new code and never add a feature to
+  it. pi calls models only through the LLM gateway. Claude subscription
+  models (`claude-agent/<id>`) run each model step through the unmodified
+  Claude Code program (`apps/kortix-sandbox-agent-server/src/harness/pi/claude/`),
+  whose calls go to the gateway's Claude Code passthrough: the gateway adds the
+  project's Claude account and no Claude token enters the sandbox. pi serves
   the daemon routes (`/kortix/runtime/*`), the transcript
   (`kortix.transcript.v1`, `packages/api-contract/src/transcript.ts`) and the
   events. New code reads those, never an OpenCode route, type, file or
   process. A feature pi lacks is a capability, not a harness check:
   `GET /kortix/health` lists `capabilities` (`RUNTIME_CAPABILITIES` in
   `packages/api-contract/src/runtime-relay.ts`), and a client gates the
-  control with `runtimeSupports`. OpenCode lists all eleven (`session.steer`
-  only on OpenCode 1.18.15 or later); pi lists `session.subagents`,
+  control with `runtimeSupports`. pi lists `session.subagents`,
   `session.compact`, `session.commands` and `session.steer`. pi does not
   serve rewind, MCP servers, the todo list, shell turns, part edits or
   `session.attach`.
@@ -466,7 +573,7 @@ these as standing rules whenever you touch the data/runtime layer:
   Keep them as shims; put the real logic in the SDK. When a merge conflict lands
   on one of these, **keep the shim (`--ours`) and port any new host-side logic
   into the SDK** — do not revert to a host-local implementation.
-- **Docs are the spec.** `apps/web/content/docs/sdk/*` and
+- **Docs are the spec.** The SDK sections of `apps/web/content/docs/developers.mdx` and
   `packages/sdk/README.md` describe the intended surface. Keep them current with
   the SDK, and flag legacy/deprecated surfaces in-doc rather than documenting them
   as current.
@@ -517,10 +624,9 @@ mocked internals when a real surface exists.
 - **Web** — Next.js dev server on `http://localhost:3000`.
 - **API** — Bun server on `http://localhost:8008/v1` (`/health` returns JSON).
 - **Supabase** — local, on `http://127.0.0.1:54321` (Docker).
-- **Sandboxes** — REAL cloud sandboxes on Platinum, the reference provider
-  (`PLATINUM_API_KEY` in `apps/api/.env` / `.env.local`). Daytona is a legacy
-  fallback with removal scheduled and no support guarantee; E2B support is
-  discontinued. Each project
+- **Sandboxes** — REAL cloud sandboxes on Platinum, the only provider
+  (`PLATINUM_API_KEY` in `apps/api/.env` / `.env.local`). Daytona was removed
+  on 2026-12-06; E2B support is discontinued. Each project
   session gets its own sandbox; `session_id == sandbox_id`. The sandbox daemon is
   reached through `http://localhost:8008/v1/p/<external_id>/8000/...`.
   The session runtime answers on the same proxy, under `/kortix/runtime/*`,
@@ -592,14 +698,16 @@ See `tests/e2e/helpers/session-auth.ts` for the exact calls.
   `runs-on: ${{ vars.CI_RUNNER_<tier> || '<label>' }}`. Setting a
   `CI_RUNNER_<tier>` repository variable moves that tier to another pool
   without a PR. Never default a job to a paid runner (Blacksmith, a GitHub
-  larger runner): Blacksmith billed ~$2.7k in September 2026 for minutes
+  larger runner): Blacksmith billed thousands of dollars in September 2026 for minutes
   GitHub gives this repo for free. `tests/unit/image-build-speed-workflow.test.ts`
   enforces the free default.
-- `.github/workflows/tests.yml` holds the six contract lanes — `core-flows`,
+- `.github/workflows/tests.yml` holds the seven contract lanes — `core-flows`,
   `core-db`, `packages-api`, `packages-cli`, `packages-kortixd`,
-  `packages-rest` — one GitHub-hosted runner each (`CI_RUNNER_L`). `core-*`
-  split the core run (`--core-group=flows|db`); `packages-*` are slices of
-  package quality (`--packages-only --package-group=<g>`). The concurrency
+  `packages-publish`, `packages-rest` — one runner each (`CI_RUNNER_L`).
+  `core-*` split the core run (`--core-group=flows|db`); `packages-*` are
+  slices of package quality (`--packages-only --package-group=<g>`).
+  `publish` builds, packs and install-tests the npm packages; `rest` runs the
+  repo-wide checks and the tests of every other package. The concurrency
   settings in `tests/bin/package-quality.ts` must not be raised. Each lane is
   the unchanged root command at the exact requested SHA. Do not add CI-only
   test logic.
@@ -619,9 +727,10 @@ See `tests/e2e/helpers/session-auth.ts` for the exact calls.
   `tests-release-browser-shard-N` artifact. A failed release-suite run reruns
   its failed jobs once by itself (`rerun-failed-once.yml`): a job that passes
   on the rerun is a flake to fix or delete.
-- `tests/unit/sandbox-workflow.test.ts` fails when any workflow except the
-  label-gated `tests.yml` and `deploy-preview.yml` triggers on a pull request
-  into `dev`, and pins both label gates to the label-added event.
+- `tests/unit/sandbox-workflow.test.ts` allows only `tests.yml` and
+  `deploy-preview.yml` to trigger on pull requests into `dev`. It pins the
+  full test and preview lanes to their label-added events. The isolated
+  authorization HTTP fixture is the only check on normal PR updates.
 - The deployed half of the release suite (`--target-api-full`,
   `--target-browser-full`) waits up to 15 min for staging to serve
   `RELEASE_SOURCE_SHA`, then fails when any `deployed` flow is excluded or any
@@ -710,7 +819,8 @@ See `tests/e2e/helpers/session-auth.ts` for the exact calls.
   `console.*`, a `replica-local:` comment on every empty module-level
   `Map`/`Set`, and no import into `projects/` from outside it except
   `projects/index.ts` or `projects/surface.ts`. Background timers are guarded by
-  `apps/api/src/__tests__/unit-worker-scope-wiring.test.ts` instead.
+  `apps/api/src/__tests__/unit-worker-scope-wiring.test.ts` instead, and the
+  worker's import graph by `unit-worker-entry-imports.test.ts`.
 
 ### API code conventions (`apps/api/src`)
 
@@ -724,9 +834,21 @@ See `tests/e2e/helpers/session-auth.ts` for the exact calls.
   request through `middleware/` and `http-*.ts` helpers, builds the actor
   (`middleware/actor.ts`, memoized per request), and calls the service with
   plain values. Parse `Authorization: Bearer` with `shared/bearer-token.ts`.
-- **Every background loop lives in `workers/<name>-worker.ts`.** The worker
-  owns its timer, start/stop and `runWorkerTick` call. The tick stays an
-  exported service function. `bootstrap.ts` imports every loop from `workers/`.
+- **Scheduled jobs never run on the autoscaled web servers.** A scheduled job
+  is one file in `worker/jobs/<name>.ts`, listed in the registry
+  `worker/jobs/index.ts`. It runs only on the process holding the leader
+  lease: in production the worker service (`src/worker.ts`, one ECS task, no
+  load balancer). Web servers run `src/index.ts` with
+  `KORTIX_PROCESS_ROLE=web` and never join the election. Self-host, local dev
+  and previews run one process with the default role `all`. The job file owns
+  its timer, start/stop and `runWorkerTick` call; the tick stays an exported
+  service function in its domain. A job imports no route and no middleware
+  (`unit-worker-entry-imports.test.ts`).
+- **A loop every web process must run lives in `replica/<name>.ts`** (message
+  delivery, the job queue, event polls, the tunnel, caches). Add it to
+  `PER_PROCESS` or `NOT_WORKERS` in `unit-worker-scope-wiring.test.ts` with
+  the reason one process cannot run it. `bootstrap.ts` imports every
+  per-process loop from `replica/` and no job.
 - **`iam/` reads the membership, group and role tables.** Use the read models
   in `iam/membership-read.ts`, `iam/group-read.ts` and `iam/role-read.ts`.
 - **No function longer than 300 lines.** Split long functions into named steps.
@@ -757,6 +879,13 @@ See `tests/e2e/helpers/session-auth.ts` for the exact calls.
   rules pending a dedicated audit — expected until that audit lands.
 
 ### Frontend design standard — Jay/Kortix bar
+
+Before creating or modifying any internal app or Kortix App UI, load and apply
+`packages/starter/templates/managed/skills/kortix-design/SKILL.md`. In a Kortix
+session, load the managed `kortix-design` skill instead. This includes delegated
+app builders: put this requirement in their brief before UI work starts.
+Preserve user-requested styling and the existing `kortix-ui`, brand and
+design-system rules below.
 
 #### Canonical design references
 
@@ -789,28 +918,16 @@ or connectors. A desktop user-agent test does not prove native hit testing.
 Report any unverified desktop behavior explicitly. Do not promise that tests
 prevent every future regression.
 
-When touching any visual surface in `apps/web`, treat brand fit as a release
-gate, not polish:
-
-- Read `.agents/skills/kortix-brand/SKILL.md` before writing the first
-  `className` or the first user-facing string. It routes you to the value law:
-  the complete allowlist of every color, spacing step, type rung, radius,
-  elevation, and duration you may use. Note `--spacing: 0.23rem` — Tailwind's
-  scale is 8% tighter here, so a 16px mockup padding is `p-4`, never
-  `p-[16px]`. Run `.agents/skills/kortix-brand/scripts/audit.sh` over your
-  changed paths before opening the PR; it must be clean on files you touched.
-  `references/visual/visual-system.json` is the only file with values: edit it,
-  then run `scripts/generate-tokens.ts`. Never edit a generated region of
-  `globals.css` by hand.
-- Read `.agents/skills/kortix-design-system/SKILL.md` next and compose existing
-  primitives from `@kortix/ui/*` before inventing local chrome.
-- Match the current Jay Suthar / Kortix product aesthetic: calm neutral surfaces,
-  dense-but-legible UI, black/white plus one earned accent, token-driven spacing,
-  and no decorative color, glow, or one-off rounded boxes.
-- Use recent product surfaces as references before editing: `/design-system`,
-  `packages/ui/src/workspace/layout/project-home.tsx`,
-  `apps/web/src/components/ui/wallpaper-background.tsx`, and the account/IAM
-  screens called out by the design-system skill.
-- Verify visual work in the browser and include the exact lint/typecheck commands
-  you ran in the PR. If it does not look native beside Jay-authored UI, keep
-  iterating before shipping.
+When touching any visual surface in `apps/web`, brand fit is a release gate.
+Load `.agents/skills/kortix-brand/SKILL.md` for values and copy, then follow the
+Workflow in `.agents/skills/kortix-design-system/SKILL.md`: it names the recipe,
+the `audit.sh` command, the typecheck and the self-check. The rules live in
+those skills only; do not restate them here. Control sizes, variants and radii
+come from the primitives on your branch
+(`node .agents/skills/kortix-design-system/scripts/controls.mjs`), not from
+memory rules: memory holds the unmerged `design-system-v2` ladder. A clean
+screen is the bar, not a full one: before handoff, do the delete pass and run
+`node .agents/skills/kortix-design-system/scripts/clutter.mjs <changed .tsx files>`
+(one filled button, one close control, no box in a box, no always-on alert).
+If the result does not look native beside the existing product UI, keep iterating
+before shipping.

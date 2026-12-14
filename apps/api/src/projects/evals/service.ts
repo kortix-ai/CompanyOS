@@ -48,7 +48,8 @@ import {
   refreshJobStats,
   retryByIdempotencyKey,
   setJobStatus,
-  startedByOf,
+  keptAgentsOf,
+  type JobAgents,
   type EvalJobRow,
   type EvalTrialRow,
   type StartedBy,
@@ -82,9 +83,6 @@ export interface CallerScope {
 
 /** Whether a task's folder is hidden: only one in this workspace's config can be. */
 const taskHidden = (hidden: (path: string) => boolean, ref: EvalTaskRef): boolean => ref.kind === 'repo' && hidden(ref.path);
-
-/** The agents a job's trials boot that its trials do not name, as the job row keeps them ({@link StartedBy}). */
-type JobAgents = Pick<StartedBy, 'sandbox_agent' | 'default_agent'>;
 
 /**
  * The caller may run every agent of `names`: a trial starts a session with
@@ -627,17 +625,21 @@ const declaredAt = async (project: ProjectRow, commit: string): Promise<string[]
  * able to run it. It is the one the job stored, or, for a job queued before
  * that was stored, the first agent the manifest declares, as the runner picks
  * it (`sandboxAgentFor`, runner.ts). A task that does not load is taken to
- * have a separate verifier.
+ * have a separate verifier. Answers the agent asked about, or null when the
+ * caller may not run it and the trial boots none.
  */
-async function authorizeRetrySandbox(project: ProjectRow, scope: CallerScope, job: EvalJobRow, trial: EvalTrialRow, commit: string): Promise<void> {
-  const runs = startedByOf(job)?.sandbox_agent ?? sandboxAgents(await declaredAt(project, commit))[0]!;
+async function authorizeRetrySandbox(project: ProjectRow, scope: CallerScope, kept: JobAgents, trial: EvalTrialRow, commit: string): Promise<string | null> {
+  const runs = kept.sandbox_agent ?? sandboxAgents(await declaredAt(project, commit))[0]!;
   try {
-    await scope.mayRun(await resolveHandlerAgent(project, runs, { fresh: true }));
+    const agent = await resolveHandlerAgent(project, runs, { fresh: true });
+    await scope.mayRun(agent);
+    return agent;
   } catch (refusal) {
     const ref = trial.taskRef as unknown as EvalTaskRef;
     const shared =
       !isEvalBuiltinAgent(trial.agent) && (await loadTask(treeFor(await projectAt(project, commit), commit, ref), ref).then((task) => task.verifierMode === 'shared', () => false));
     if (!shared) throw refusal;
+    return null;
   }
 }
 
@@ -665,10 +667,13 @@ export async function retryTrial(project: ProjectRow, scope: CallerScope, jobId:
   );
   if (later) throw new EvalConflictError('A later run of this attempt exists. Retry that run instead.', job.jobId);
   const at = job.commitSha ?? project.defaultBranch;
-  // The agent the retry boots: for `default`, the one its job keeps.
-  await authorizeTrials(project, scope, at, [{ ...trial, agent: bootedAgent(trial.agent, startedByOf(job), true) }]);
-  await authorizeRetrySandbox(project, scope, job, trial, at);
-  const run = await insertRetry(trial, idempotencyKey ? { idempotency_key: idempotencyKey } : {});
+  // The agent the retry boots: for `default`, the one its job keeps. The run keeps each agent asked about here, so one
+  // that its job never stored is not resolved again when the runner starts it.
+  const kept = keptAgentsOf(job, trial);
+  const { default_agent } = await authorizeTrials(project, scope, at, [{ ...trial, agent: bootedAgent(trial.agent, kept, true) }]);
+  const sandbox_agent = await authorizeRetrySandbox(project, scope, kept, trial, at);
+  const agents: JobAgents = { ...kept, ...(default_agent ? { default_agent } : {}), ...(sandbox_agent ? { sandbox_agent } : {}) };
+  const run = await insertRetry(trial, { agents, ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}) });
   if (!run) throw new EvalConflictError('A later run of this attempt exists. Retry that run instead.', job.jobId);
   // The job is open again: the runner starts the new run on its next tick.
   await setJobStatus(job.jobId, ['completed', 'cancelled'], { status: 'running', finishedAt: null });

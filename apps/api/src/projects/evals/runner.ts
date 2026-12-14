@@ -55,7 +55,9 @@ import {
   listTrials,
   refreshJobStats,
   setJobStatus,
+  keptAgentsOf,
   startedByOf,
+  type JobAgents,
   updateTrial,
   type EvalJobRow,
   type EvalTrialRow,
@@ -93,6 +95,8 @@ const RUNNER_DEADLINE_GRANT_MS = 10 * 60_000;
 const VERIFIER_FILES_MAX = 20;
 
 interface RunState {
+  /** A retry: the agents its caller was asked about (`keptAgentsOf`, store.ts). */
+  agents?: JobAgents;
   /** The session exists (`createSession` returned). */
   session_created?: boolean;
   /** The sandbox template the session boots, when the task needs its own. */
@@ -310,8 +314,8 @@ const modelId = (ref: string | null): string | null => (ref ? ref.replace(/^kort
  * because My Kortix (often the default) always boots its own sandbox and never
  * a task's image.
  */
-async function sandboxAgentFor(ctx: TrialContext, project: ProjectRow): Promise<string> {
-  const approved = startedByOf(ctx.job)?.sandbox_agent;
+async function sandboxAgentFor(ctx: TrialContext, trial: EvalTrialRow, project: ProjectRow): Promise<string> {
+  const approved = keptAgentsOf(ctx.job, trial).sandbox_agent;
   if (approved && project.projectId === ctx.project.projectId) return approved;
   // A fresh workspace is read at its own head: the job's commit is another repository's.
   const ref = project.projectId === ctx.project.projectId ? jobRef(ctx) : project.defaultBranch;
@@ -377,7 +381,7 @@ async function startTrial(ctx: TrialContext, trial: EvalTrialRow): Promise<void>
     // score a harness nobody uses. In a fresh workspace it runs as its owner: the person who started the job.
     const startedBy = fresh ? null : startedByOf(ctx.job);
     const project = await sessionProject(ctx, trial);
-    const agentName = builtin ? await sandboxAgentFor(ctx, project) : bootedAgent(trial.agent, startedBy, project.projectId === ctx.project.projectId);
+    const agentName = builtin ? await sandboxAgentFor(ctx, trial, project) : bootedAgent(trial.agent, keptAgentsOf(ctx.job, trial), project.projectId === ctx.project.projectId);
     const result = await createSession({
       source: fresh ? EVAL_TRIAL_SESSION_SOURCE : EVAL_SESSION_SOURCE,
       project,
@@ -889,7 +893,7 @@ async function createVerifierSession(ctx: TrialContext, trial: EvalTrialRow, tas
   if (!(await sessionExists(sessionId))) {
     const startedBy = startedByOf(ctx.job);
     // A task image boots on an agent that takes any template; with none, a fresh copy of the agent's own sandbox.
-    const agentName = state.verifier_slug || isEvalBuiltinAgent(trial.agent) ? await sandboxAgentFor(ctx, ctx.project) : bootedAgent(trial.agent, startedBy, true);
+    const agentName = state.verifier_slug || isEvalBuiltinAgent(trial.agent) ? await sandboxAgentFor(ctx, trial, ctx.project) : bootedAgent(trial.agent, keptAgentsOf(ctx.job, trial), true);
     const result = await createSession({
       source: EVAL_SESSION_SOURCE,
       project: ctx.project,

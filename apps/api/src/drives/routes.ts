@@ -1603,6 +1603,21 @@ async function grantsUnder(c: DriveContext, caller: Caller, path: string): Promi
   return stored.filter((g) => g.grantId && pathWithinFolder(g.path, path));
 }
 
+/**
+ * {@link grantsUnder} for a caller who may change that sharing: moving or
+ * deleting a shared folder changes who reaches it. So it asks what the access
+ * routes ask: manage, and with `path_access` on a person (AD57), as a session
+ * holds `manage` on its person's own folder.
+ */
+async function sharingTakenAlong(c: DriveContext, caller: Caller, path: string): Promise<FolderGrant[]> {
+  const shared = await grantsUnder(c, caller, path);
+  if (shared.some((g) => g.source !== 'system')) {
+    need(caller, path, 'manage');
+    await refuseSessionFileShare(c, caller);
+  }
+  return shared;
+}
+
 // POST /v1/drives/:driveId/files/move
 drivesApp.openapi(
   createRoute({
@@ -1655,9 +1670,7 @@ drivesApp.openapi(
       const stat = await withStorage(() => readDriveVolume(caller.drive, (volume) => statVolumeFile(volume, from), notFound));
       if (stat.type !== 'dir') fail(400, 'Put files in a folder');
     }
-    // Moving a shared folder changes who can reach it: only someone who may change its sharing.
-    const shared = await grantsUnder(c, caller, from);
-    if (shared.some((g) => g.source !== 'system')) need(caller, from, 'manage');
+    const shared = await sharingTakenAlong(c, caller, from);
     // Its sharing moves with it, and no stored grant lands in the project folder. Read only for a destination in it.
     if (shared.length > 0 && (await projectFolderOwnsPath(caller.drive.projectId!, to))) {
       fail(
@@ -1707,8 +1720,7 @@ drivesApp.openapi(
     }
     if (structural(path, caller)) fail(400, 'This folder cannot be deleted');
     need(caller, path, 'write');
-    const shared = await grantsUnder(c, caller, path);
-    if (shared.some((g) => g.source !== 'system')) need(caller, path, 'manage');
+    const shared = await sharingTakenAlong(c, caller, path);
     await withStorage(() =>
       readDriveVolume(
         caller.drive,

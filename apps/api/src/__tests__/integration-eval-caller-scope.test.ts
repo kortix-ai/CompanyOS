@@ -35,6 +35,7 @@ const { eq, sql } = await import('drizzle-orm');
 const { evalJobs, evalTrials, projects } = await import('@kortix/db');
 const { EvalJobConfigSchema } = await import('@kortix/api-contract');
 const { bootedAgent } = await import('../projects/evals/config');
+const { insertRetry, keptAgentsOf } = await import('../projects/evals/store');
 const { config } = await import('../config');
 const { db } = await import('../shared/db');
 
@@ -199,6 +200,36 @@ describe('a job runs only agents its caller may run', () => {
     // My Kortix as the stored sandbox agent, which every member may run: asked about as itself, never as the default.
     expect(await retry({ sandbox_agent: 'mykortix' }, 'oracle')).toBe(201);
     expect(await retry({ sandbox_agent: 'default' }, 'oracle')).toBe(403);
+  });
+
+  test('a retry of a job that kept no agent boots the agent it was asked about, whatever the default is when the runner starts it; so does the retry of that run', async () => {
+    const { w, as } = await withRunner(await workspaceAt('off', FILES));
+    const manifest = (agent: string) => ({ base: fx.headOf(w), message: 'synthetic: the default agent', files: [{ path: 'kortix.yaml', content: FILES['kortix.yaml']!.replace('default_agent: drafter', `default_agent: ${agent}`) }], removes: [] });
+    const publish = async (agent: string) => expect((await call(w, 'POST', `/v1/projects/${w.projectId}/config/changes`, manifest(agent))).status).toBe(200);
+    await publish('reader');
+    // Jobs queued before an agent was stored on them.
+    const trials: string[] = [];
+    const legacy = { principal_type: 'human', sandbox_agent: 'reader' };
+    const of = await endedJob(w, 'default', legacy);
+    const retried = await post(as, `/jobs/${of.job}/trials/${of.trial}/retry`);
+    expect(retried.status).toBe(201);
+    trials.push((retried.body.trial as { trial_id: string }).trial_id);
+    const boots = async (trialId: string) => {
+      const [job] = await db.select().from(evalJobs).where(eq(evalJobs.jobId, of.job));
+      const [trial] = await db.select().from(evalTrials).where(eq(evalTrials.trialId, trialId));
+      const { default_agent } = keptAgentsOf(job!, trial!);
+      return [trial!.agent, bootedAgent(trial!.agent, { default_agent }, true)];
+    };
+    await publish('drafter');
+    expect(await boots(trials[0]!)).toEqual(['default', 'reader']);
+    // The runner's own retry of that run, and a person's, keep it.
+    const [run] = await db.select().from(evalTrials).where(eq(evalTrials.trialId, trials[0]!));
+    const again = await insertRetry(run!);
+    expect(await boots(again!.trialId)).toEqual(['default', 'reader']);
+    await db.update(evalTrials).set({ status: 'completed' }).where(eq(evalTrials.trialId, again!.trialId));
+    const byPerson = await post(as, `/jobs/${of.job}/trials/${again!.trialId}/retry`);
+    expect(byPerson.status).toBe(201);
+    expect(await boots((byPerson.body.trial as { trial_id: string }).trial_id)).toEqual(['default', 'reader']);
   });
 
   test('the runner boots the agent the job keeps for `default`, in the job\'s own workspace only', () => {

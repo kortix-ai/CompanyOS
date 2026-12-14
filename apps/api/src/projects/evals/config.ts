@@ -52,11 +52,11 @@ export function sandboxAgents(declared: readonly string[]): string[] {
 
 /**
  * The agent a trial's session is created with: `default` is the agent the job
- * keeps for it (`started_by.default_agent`), the one its starter was asked
- * about. A fresh workspace (`ownWorkspace` false) runs its own default.
+ * or its retry keeps for it (`keptAgentsOf`, store.ts), the one its starter was
+ * asked about. A fresh workspace (`ownWorkspace` false) runs its own default.
  */
-export function bootedAgent(name: string, startedBy: { default_agent?: string } | null, ownWorkspace: boolean): string {
-  return (name === 'default' && ownWorkspace && startedBy?.default_agent) || name;
+export function bootedAgent(name: string, kept: { default_agent?: string } | null, ownWorkspace: boolean): string {
+  return (name === 'default' && ownWorkspace && kept?.default_agent) || name;
 }
 
 /** The files `readManifestEvals` reads the `evals` section from, in order: the first that exists wins. */

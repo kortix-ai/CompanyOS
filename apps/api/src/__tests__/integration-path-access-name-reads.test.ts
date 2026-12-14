@@ -40,7 +40,9 @@ const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 const { loadProjectRow } = await import('../projects/surface');
 const { seedPathAccess } = await import('../projects/path-access-seed');
+const { readableSync } = await import('../connectors/readable-sync');
 const { syncProjectConnectors } = await import('../connectors/sync');
+const { actorForUser } = await import('../iam/actor');
 const { eq, sql } = await import('drizzle-orm');
 const { configVolumes, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
@@ -332,6 +334,20 @@ describe('a workspace that started closed (AD55)', () => {
     const whole = ['kortix_email', 'synthetic-hidden', 'synthetic-root-broken'];
     expect((await errors(as)).slugs).toEqual(whole);
     expect((await errors(w)).slugs).toEqual(whole);
+  });
+
+  test("a sync error of a connector the list shows keeps its name and reads as the list shows it; the name of its secret goes with its file", async () => {
+    const { w, runner } = await closedWorkspace();
+    const sync = {
+      synced: 1,
+      errors: [
+        { slug: CRM, error: 'fetch https://synthetic:hunter2@example.test/spec.json?token=synthetic failed' },
+        { slug: CRM, error: 'auth.secret SYNTHETIC_LOGIN is a website login', file: 'kortix.yaml' },
+        { slug: 'synthetic-app', error: 'memory_gb 999 is over the limit', file: 'kortix.yaml' },
+      ],
+    };
+    const seen = await readableSync(sync, w.projectId, async () => actorForUser(runner.userId, w.accountId));
+    expect(seen.errors).toEqual([{ slug: CRM, error: 'fetch https://[REDACTED]@example.test/spec.json?[REDACTED] failed' }, { slug: '(config)', error: expect.stringContaining('is not shared with you') }]);
   });
 
   test('a space of a closed kortix.yaml keeps its name in the sidebar, without its tabs, for a role that reads no files too; a share of /Config opens them', async () => {

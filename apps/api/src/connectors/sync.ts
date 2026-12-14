@@ -101,14 +101,17 @@ import { projectsView, updateProjectRows, updateProjectRowsReturning } from '../
 export interface SyncResult {
   synced: number;
   /**
-   * `file`: the config file an entry that does not parse is in, for the
-   * answer to a person (`readableSync`, which leaves it out).
+   * `file`: the config file the error quotes a line of, for the answer to a
+   * person (`readableSync`, which leaves it out). Absent on an error of a
+   * connector itself, which the connector list shows too.
    */
   errors: Array<{ slug: string; error: string; file?: string }>;
 }
 
-/** A parse error of an entry, with its file (`path` is `<file>#<entry>`). */
-const entryError = (e: { slug: string; path: string; error: string }): SyncResult['errors'][number] => ({ slug: e.slug, error: e.error, file: e.path.replace(/#.*$/s, '') });
+/** The file of an entry's `path` (`<file>#<entry>`). */
+const declaringFile = (path: string): string => path.replace(/#.*$/s, '');
+/** A parse error of an entry, with its file. */
+const entryError = (e: { slug: string; path: string; error: string }): SyncResult['errors'][number] => ({ slug: e.slug, error: e.error, file: declaringFile(e.path) });
 
 export function shouldReuseConnectorCatalog(input: {
   force: boolean;
@@ -693,12 +696,13 @@ async function syncProjectConnectorsFenced(
   // this refuses the binding out loud and leaves the login untouched.
   const bindings = specs
     .filter((spec) => !opts.materializeOnly || !opts.onlySlugs || opts.onlySlugs.has(spec.slug))
-    .flatMap((spec) => (spec.auth.secret ? [{ slug: spec.slug, identifier: spec.auth.secret }] : []));
+    .flatMap((spec) => (spec.auth.secret ? [{ slug: spec.slug, identifier: spec.auth.secret, file: declaringFile(spec.path) }] : []));
   const loginNames = await websiteLoginIdentifiers(projectId, [...new Set(bindings.map((b) => b.identifier))]);
   for (const binding of bindings.filter((b) => loginNames.has(b.identifier))) {
     errors.push({
       slug: binding.slug,
       error: `auth.secret ${binding.identifier} is a website login, which only the sandbox browser may use. Store this connector's credential under another name.`,
+      file: binding.file,
     });
     await recordAuditEvent({
       accountId,
@@ -921,7 +925,9 @@ async function syncProjectConnectorsFenced(
   // kortix.yaml owns the App fields it declares: a push applies them without a deploy.
   if (manifest) {
     const appSync = await syncDeclaredApps(projectId, manifest.raw.apps);
-    for (const failure of appSync.errors) errors.push({ slug: failure.slug, error: failure.error });
+    for (const failure of appSync.errors) {
+      errors.push({ slug: failure.slug, error: failure.error, file: manifest.imports?.origins.apps[failure.slug] ?? manifest.path });
+    }
   }
 
   return { synced, errors };

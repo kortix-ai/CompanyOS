@@ -2,7 +2,7 @@
 title: Drive-style Access Plan — one access model for workspace config and Files, for people, teams and agents
 status: in progress (started 2026-12-10); A0 to A7 are on dev behind the hidden flag, off on every workspace; the security review (A8.3) and the speed measurement (A5.4) are done; left: the dev run of the matrix (A8.2), one prod folder backfill (A2.15, waits for a release cut from `dev`), the public user guide (A8.4) and the fold into `config_volume` (A8.5, needs the owner's go)
 owner: Dimitrije; canonical branches `drive-access-plan`, `drive-access-a0` to `drive-access-fold`, one per pull request
-updated: 2026-12-14 (AD48 to AD68; the security review of A8.3 fixed 12 findings, and the reviews of its pull request 21 more, and my own passes over the sibling routes 7 more)
+updated: 2026-12-14 (AD48 to AD70; the security review of A8.3 fixed 12 findings, and the reviews of its pull request 25 more, and my own passes over the sibling routes 7 more)
 ---
 
 # Drive-style Access Plan
@@ -80,7 +80,7 @@ A task id in a code comment or a pull request (`A0.2`, `A5.5`) is `<phase>.<task
 
 ## State
 
-- Decisions: `decisions.md` (M1 to M5, AD1 to AD68), the full log with what refined or superseded each one.
+- Decisions: `decisions.md` (M1 to M5, AD1 to AD70), the full log with what refined or superseded each one.
 - Tasks: the tracker and the doc of each phase are on the team's Miro board "Config Volume Plan", in the "Drive-style Access Plan" area left of the Config Volume Plan. The board is the task state.
 
 ### Shipped on dev (behind `path_access`, off on every workspace)

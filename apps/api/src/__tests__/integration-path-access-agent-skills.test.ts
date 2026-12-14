@@ -235,6 +235,22 @@ describe('A7.5 (M4 + AD39): write changes an agent\'s skills list; adding a skil
     expect((await heldRecord(w, held.body)).record.reason).toBe('skill_not_readable');
   });
 
+  test("a file inside a skill folder the skill's own rule closes to them, as the agent's prompt, tool or command: 202 skill_not_readable; of an open skill, saved", async () => {
+    const w = await workspace();
+    // Reads the config by role, with no share of `/Skills`.
+    const writer = await personWithId(w, { actions: [...GIT_READ, 'project.file.read'] }, 'insidewriter');
+    const other = await personWithId(w, { actions: GIT_READ }, 'skillholder');
+    await storeGrant(w, 'config', '/Agents/alpha.yaml', { type: 'user', id: writer.userId }, 'manage');
+    // The skill is restricted to somebody else: its folder is closed to the writer.
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'skill', resourceId: 'vault', principalType: 'member', principalId: other.userId, grantedBy: w.owner });
+    clearAuthorizeCaches();
+    const prompted = (skill: string) => change(w, writer.bearer, { 'agents/alpha.yaml': agentFile('alpha', '[triage]', `    prompt_file: skills/${skill}/SKILL.md\n`) });
+    expect((await prompted('notes')).status).toBe(200);
+    const closed = await prompted('vault');
+    expect([closed.status, reasonOf(closed.body)?.code]).toEqual([202, 'skill_not_readable']);
+    expect(fx.fileAtHead(w, 'agents/alpha.yaml')).not.toContain('vault');
+  });
+
   test('the Files tree (PUT /drives/:id/files/content of /Agents/alpha.yaml): the same decision', async () => {
     const w = await workspace();
     const writer = await alphaWriter(w, 'fileswriter');

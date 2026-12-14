@@ -2247,14 +2247,15 @@ export async function loadSuggestionAccepter(actor: Actor, projectId: string, op
 
 /**
  * AD39: whether IAM's rule (`objectRuleFor`) closes skill folder
- * `/Skills/<slug>`, or agent file `/Agents/<name>.yaml` (an agent's prompt
+ * `/Skills/<slug>` and what is in it, or agent file `/Agents/<name>.yaml` (an agent's prompt
  * takes its level), to `actor`, as the read scope hides it; any other tree
  * path is never closed. Each rule is read once, on first use.
  */
 export function treeClosedFor(actor: Actor, projectId: string): (tree: string) => Promise<boolean> {
   const rules: { skill?: Promise<ObjectRule>; agent?: Promise<ObjectRule> } = {};
   return async (tree) => {
-    const slug = skillSlugOfTree(tree);
+    // The rule names the skill: a file inside its folder takes it too.
+    const slug = skillSlugOfTree(tree)?.split('/')[0] ?? null;
     const agent = slug === null ? agentOfTree(tree) : null;
     const id = slug ?? agent;
     if (id === null) return false;

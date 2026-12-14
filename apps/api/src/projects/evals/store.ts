@@ -126,6 +126,18 @@ export interface StartedBy {
 
 export const startedByOf = (job: EvalJobRow): StartedBy | null => (job.startedBy as unknown as StartedBy | null) ?? null;
 
+/** The agents a job's trials boot that its trials do not name, as the job row keeps them ({@link StartedBy}). */
+export type JobAgents = Pick<StartedBy, 'sandbox_agent' | 'default_agent'>;
+
+/** The agents a retry was asked about, as its run keeps them (`run_state.agents`). Absent on a first run. */
+const retryAgentsOf = (trial: Pick<EvalTrialRow, 'runState'>): JobAgents | undefined => (trial.runState as { agents?: JobAgents } | null)?.agents;
+
+/** {@link JobAgents} of one trial: the ones its own retry was asked about, else the ones its job keeps. */
+export function keptAgentsOf(job: EvalJobRow, trial: EvalTrialRow): JobAgents {
+  const { sandbox_agent, default_agent }: JobAgents = { ...startedByOf(job), ...retryAgentsOf(trial) };
+  return { ...(sandbox_agent ? { sandbox_agent } : {}), ...(default_agent ? { default_agent } : {}) };
+}
+
 export async function getJob(projectId: string, jobId: string): Promise<EvalJobRow | null> {
   const [row] = await db.select().from(evalJobs).where(and(eq(evalJobs.projectId, projectId), eq(evalJobs.jobId, jobId))).limit(1);
   return row ?? null;
@@ -241,7 +253,7 @@ export async function insertRetry(trial: EvalTrialRow, runState: Record<string, 
       model: trial.model,
       attempt: trial.attempt,
       retry,
-      runState,
+      runState: { ...(retryAgentsOf(trial) ? { agents: retryAgentsOf(trial) } : {}), ...runState },
     })
     .onConflictDoNothing({ target: [evalTrials.jobId, evalTrials.trialName] })
     .returning();

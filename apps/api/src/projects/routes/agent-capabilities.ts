@@ -149,6 +149,7 @@ export function registerAgentCapabilitiesRoutes(): void {
       'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: "List an agent's tools, skills and extensions",
+      description: 'With `path_access` on, an agent the caller may run and whose file is not shared with them answers 403 `agent_config_not_shared`.',
       ...auth,
       request: { params: z.object({ workspaceId: z.string(), agentName: z.string() }) },
       responses: { 200: json(CapabilitiesSchema, 'The agent capability catalog'), ...errors(400, 403, 404) },

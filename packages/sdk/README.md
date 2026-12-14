@@ -1745,17 +1745,20 @@ await changeRequests.close(change_request.cr_id); // reject
   (`CONFIG_HOLD_REASON_CODES`): `config_level_insufficient` (a level below
   the change's need), `removal_needs_manage` (the change removes what
   another person, team or agent holds a grant on: AD37),
-  `skill_not_readable` (the change adds a skill to an agent's list, and
-  the writer does not read that skill: AD39), `automerge` (an agent may
+  `skill_not_readable` (the change gives an agent a skill, a prompt file, a
+  tool, an extension or a command, and the writer does not read its file:
+  AD39), `automerge` (an agent may
   not save it alone), or another check's code.
-- `held.requires.reads` lists the skill folders an accepter must read
-  (`/Skills/<name>`, or `/Skills` for a list that gives an agent every
-  skill). It is absent when the suggestion adds no skill to an agent.
+- `held.requires.reads` lists the Files paths an accepter must read: a
+  skill's folder (`/Skills/<name>`, or `/Skills` for a list that gives an
+  agent every skill), or the file of a prompt, a tool, an extension or a
+  command (`/Config/...`). It is absent when the suggestion gives an agent
+  none of them.
 - `CONFIG_SUGGESTION_REFUSAL_CODES` lists every code:
   - `config_level_insufficient`, `removal_needs_manage` (403; `action`
     names the workspace action the caller is missing);
   - `skill_not_readable` (403, `action` `project.file.read`: the
-    accepter does not read a skill the suggestion adds to an agent);
+    accepter does not read a skill or a file the suggestion gives an agent);
   - `CR_HELD_NEEDS_PERSON` (403: a session, a service account or a bot key
     never accepts one);
   - `suggestion_changed` (409, `revision`: read it again);

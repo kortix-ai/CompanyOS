@@ -25732,6 +25732,8 @@
       "saveAndLeave": "Save and leave",
       "loadError": "无法加载此工作区的智能体。",
       "configLoadError": "Could not load the settings of {name}.",
+      "configNotSharedTitle": "你可以使用 {name}，但看不到它的设置",
+      "configNotSharedBody": "请工作区管理员在“文件”中与你共享它的设置。",
       "details": "Details",
       "notFoundTitle": "此智能体不存在",
       "notFoundHeader": "Agent not found",

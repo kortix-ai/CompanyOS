@@ -25732,6 +25732,8 @@
       "saveAndLeave": "Save and leave",
       "loadError": "Não foi possível carregar os agentes deste espaço de trabalho.",
       "configLoadError": "Could not load the settings of {name}.",
+      "configNotSharedTitle": "Você pode usar {name}, mas não ver as configurações",
+      "configNotSharedBody": "Peça a um admin do workspace para compartilhar as configurações com você em Arquivos.",
       "details": "Details",
       "notFoundTitle": "Este agente não existe",
       "notFoundHeader": "Agent not found",

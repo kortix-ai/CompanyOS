@@ -71,9 +71,9 @@
  * - a change to an agent's permission lines (any key but
  *   {@link AGENT_CONTENT_KEYS} and {@link AGENT_WRITE_KEYS}) needs manage on
  *   that agent file (AD13, {@link agentPermissionLinesChanged}); write
- *   changes the skills list (M4), and a change that adds a skill to an
- *   agent's list also needs read on that skill, at any level (AD39,
- *   {@link readsAdded}, {@link unreadTree});
+ *   changes the skills list (M4), and a change that gives an agent a skill, a
+ *   prompt file, a tool, an extension or a command also needs read on its
+ *   file, at any level (AD39, {@link readsAdded}, {@link unreadTree});
  * - agent X writes agent file B only when X holds at least B: B's grant at
  *   the base adds nothing X lacks (`findGrantEscalation`), and X holds B's
  *   level on every config path B has a grant on (AD20, AD28,
@@ -1674,9 +1674,10 @@ export const AGENT_CONTENT_KEYS: ReadonlySet<string> = new Set([
  * changes (Drive-style Access Plan A7.5; owner decision M4, PR #14147: "write
  * may change the prompt and the skills list"): the skills list. Every other
  * key that is not {@link AGENT_CONTENT_KEYS} is a permission line and needs
- * manage (AD13). User decision AD39 (2026-12-11): a change that adds a skill
- * to an agent's list also needs read on that skill, at any level the writer
- * has ({@link readsAdded}, {@link treeReadLevel}): a session gets its
+ * manage (AD13). User decision AD39 (2026-12-11): a change that gives an
+ * agent a skill (or a prompt file, a tool, an extension, a command: A8.3)
+ * also needs read on its file, at any level the writer has
+ * ({@link readsAdded}, {@link treeReadLevel}): a session gets its
  * agent's own skills even where the agent's read on them is none (AD31), so
  * without it a writer would hand an agent files the writer cannot read.
  * Removing a skill needs write only.
@@ -2294,8 +2295,8 @@ export type RequirementShortfall = { tree: string; need: 'read' | 'write' | 'man
  * Decision AD17: the first requirement of `req` that the person at `f` does
  * not hold, or null when they may accept it: at least
  * {@link SUGGESTION_ACCEPT_LEVEL} and the stored need on each path (their
- * rule and grants, {@link treeLevel}), read on each skill it adds to an
- * agent's list (AD39, {@link treeReadLevel}), and each section action. The agent
+ * rule and grants, {@link treeLevel}), read on each skill and file it gives
+ * an agent (AD39, {@link treeReadLevel}), and each section action. The agent
  * and skill scope is the caller's to test (`agents`, `skills`).
  */
 export async function requirementShortfall(req: SuggestionRequirements, f: SuggestionAccepter, root: string): Promise<RequirementShortfall | null> {

@@ -25732,6 +25732,8 @@
       "saveAndLeave": "Save and leave",
       "loadError": "Није могуће учитати агенте овог радног простора.",
       "configLoadError": "Could not load the settings of {name}.",
+      "configNotSharedTitle": "Можете да користите агента {name}, али не и да видите његова подешавања",
+      "configNotSharedBody": "Замолите администратора радног простора да подели подешавања са вама у Датотекама.",
       "details": "Details",
       "notFoundTitle": "Овај агент не постоји",
       "notFoundHeader": "Agent not found",

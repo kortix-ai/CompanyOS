@@ -8944,6 +8944,8 @@ const catalog = {
       "saveAndLeave": "Save and leave",
       "loadError": "Could not load this workspace's agents.",
       "configLoadError": "Could not load the settings of {name}.",
+      "configNotSharedTitle": "You can use {name}, but not see its settings",
+      "configNotSharedBody": "Ask a workspace admin to share its settings with you in Files.",
       "details": "Details",
       "notFoundTitle": "This agent does not exist",
       "notFoundHeader": "Agent not found",

@@ -439,7 +439,7 @@ export function registerEvalRoutes(): void {
       description:
         'Plans tasks × agents × attempts at `ref` and queues one trial for each. `suite` names a suite of `evals:`; `config` overrides its fields, or is the whole job config when no suite is named. ' +
         'Each trial runs in its own session and sandbox, as the caller: the agent gets the task\'s instruction, then `tests/test.sh` runs and writes the reward. ' +
-        '`dry_run: true` answers `200` with what would run and creates nothing. `warnings` names what the config reader ignored. An `Idempotency-Key` replay answers `200` with the first job. Needs `project.session.start`. Flag `evals`.',
+        '`dry_run: true` answers `200` with what would run and creates nothing. `warnings` names what the config reader ignored. An `Idempotency-Key` replay answers `200` with the first job. Needs `project.session.start`, and the caller must be allowed to run every agent of the job, its oracle included: else 403. Flag `evals`.',
       ...auth,
       request: { params: projectParams, body: { content: { 'application/json': { schema: lenientBody(CreateEvalJobRequestSchema.shape) } } } },
       responses: {

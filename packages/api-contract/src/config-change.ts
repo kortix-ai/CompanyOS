@@ -354,8 +354,8 @@ export const ConfigChangeHeldResultSchema = z.object({
    * (the agent may not save it alone) or the code of the check a person
    * decides (`config_level_insufficient`: a level below the change's need;
    * `removal_needs_manage`: the change removes what another person, team or
-   * agent holds a grant on, AD37; `skill_not_readable`: the change adds a
-   * skill to an agent's list that the writer does not read, AD39); `text`
+   * agent holds a grant on, AD37; `skill_not_readable`: the change gives an
+   * agent a skill or a file that the writer does not read, AD39); `text`
    * says it in one sentence, as the change request's record.
    */
   reason: z.object({ code: z.string(), text: z.string() }).optional(),

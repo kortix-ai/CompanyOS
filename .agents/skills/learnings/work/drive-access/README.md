@@ -1,8 +1,8 @@
 ---
 title: Drive-style Access Plan — one access model for workspace config and Files, for people, teams and agents
-status: in progress (started 2026-12-10); A0 to A7 are on dev behind the hidden flag, off on every workspace; left: the security review (A8.3), docs (A8.4), the speed measurement (A5.4), one prod folder backfill (A2.15) and the fold into `config_volume` (A8.5, needs the owner's go)
+status: in progress (started 2026-12-10); A0 to A7 are on dev behind the hidden flag, off on every workspace; the security review (A8.3) is done; left: the dev run of the matrix (A8.2), the speed measurement (A5.4), one prod folder backfill (A2.15) and the fold into `config_volume` (A8.5, needs the owner's go)
 owner: Dimitrije; canonical branches `drive-access-plan`, `drive-access-a0` to `drive-access-fold`, one per pull request
-updated: 2026-12-14 (AD48 to AD57; the role, level and folder matrix of A8.2 passes)
+updated: 2026-12-14 (AD48 to AD62; the security review of A8.3 fixed 12 findings)
 ---
 
 # Drive-style Access Plan
@@ -80,7 +80,7 @@ A task id in a code comment or a pull request (`A0.2`, `A5.5`) is `<phase>.<task
 
 ## State
 
-- Decisions: `decisions.md` (M1 to M5, AD1 to AD39), the full log with what refined or superseded each one.
+- Decisions: `decisions.md` (M1 to M5, AD1 to AD62), the full log with what refined or superseded each one.
 - Tasks: the tracker and the doc of each phase are on the team's Miro board "Config Volume Plan", in the "Drive-style Access Plan" area left of the Config Volume Plan. The board is the task state.
 
 ### Shipped on dev (behind `path_access`, off on every workspace)
@@ -103,6 +103,19 @@ A task id in a code comment or a pull request (`A0.2`, `A5.5`) is `<phase>.<task
 | #14199 | A2.9 one `/Agents` folder for definitions and Bot folders |
 | #14200 | A2.10 Files folders shared with people and teams |
 | #14202 | A5.2 API half: a grant change reaches running boxes |
+
+### Known limits (accepted until the flag folds, A8.5)
+
+- A file that breaks the config: the 422 `MANIFEST_INVALID` of a save names the broken imported file, also to a session that cannot read it.
+- Deleting a workspace as its owner leaves another member's private session computer running.
+- The git proxy caches an approval for 30 s, so a person who loses admin keeps git that long.
+- An agent's key (no session) cannot use Files: 404.
+- Not covered by the security review: the Platinum side of the config volume, connector gateway tools, workspace copies and transfers, and region moves.
+
+### Open questions for the owner
+
+- An agent with an explicit write share still needs the **Configure other agents** rule to save (403 `agent_boundary`). Should the share be enough?
+- A Manager manages every Files folder by role, also one nobody shared with them. Keep it, or limit it to owners and admins?
 
 ## Related
 

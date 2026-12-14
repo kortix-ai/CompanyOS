@@ -63,7 +63,9 @@ mock.module('../repositories/service-accounts', () => ({
 /** Every `authorize` call, and the verdict it returns for `project.app.read`. */
 const authorizeCalls: Array<{ action: string; project?: string; tokenId?: string; sessionId?: string | null }> = [];
 let appReadAllowed = true;
+const realActor: typeof import('../iam/actor') = require('../iam/actor');
 mock.module('../iam/actor', () => ({
+  ...realActor,
   actorForUser: (userId: string, accountId: string) => ({ userId, accountId, credential: { kind: 'jwt' }, ctx: {} }),
   actorForToken: async (userId: string, accountId: string, tokenId?: string | null, opts: { sessionId?: string | null } = {}) => ({
     userId,

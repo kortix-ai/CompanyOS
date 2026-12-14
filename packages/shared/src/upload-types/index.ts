@@ -58,7 +58,10 @@ export interface UploadCandidate {
  * A dotfile (`.env`) has none.
  */
 export function uploadExtension(filename: string): string {
-  const base = filename.replace(/[. \s]+$/u, '').split(/[\\/]/).pop() ?? '';
+  // A loop, not `/[.\s]+$/`: the uploader picks the name, and that pattern is quadratic on a run of spaces.
+  let end = filename.length;
+  while (end > 0 && /[.\s]/.test(filename[end - 1]!)) end -= 1;
+  const base = filename.slice(0, end).split(/[\\/]/).pop() ?? '';
   const dot = base.lastIndexOf('.');
   return dot > 0 ? base.slice(dot + 1).toLowerCase() : '';
 }

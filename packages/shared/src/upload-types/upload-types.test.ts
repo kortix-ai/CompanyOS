@@ -375,6 +375,7 @@ describe('helpers', () => {
   test('uploadExtension reads the extension a download would be saved with', () => {
     expect(uploadExtension('a/b/Report.PDF')).toBe('pdf');
     expect(uploadExtension('evil.exe. . ')).toBe('exe');
+    expect(uploadExtension('evil.exe\t\u00a0.')).toBe('exe');
     expect(uploadExtension('.env')).toBe('');
     expect(uploadExtension('Makefile')).toBe('');
     expect(uploadExtension('backup.tar.gz')).toBe('gz');

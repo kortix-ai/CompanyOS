@@ -601,7 +601,12 @@ export function DriveExplorer({
         ok = true;
         patch({ status: 'done', sent: upload.file.size });
       } catch (err) {
-        patch({ status: 'error', error: err instanceof Error ? err.message : undefined });
+        patch({
+          status: 'error',
+          error: err instanceof Error ? err.message : undefined,
+          // The upload type policy refused this file (415): the same file gets the same answer.
+          ...((err as { status?: unknown } | null)?.status === 415 ? { retry: undefined } : {}),
+        });
       } finally {
         if (shownIn !== null) settlePending(shownIn, upload.file.name, ok);
       }
@@ -675,7 +680,8 @@ export function DriveExplorer({
    * files were dropped ONTO; without it the batch lands in the folder in view.
    *
    * Oversized files are refused before any bytes move — see `upload-batch.ts`.
-   * One failed file never stops the rest; its tray row offers Retry.
+   * One failed file never stops the rest; its tray row offers Retry, unless
+   * the server refused the file's type.
    */
   const handleUploadFiles = useCallback(
     async (fileList: FileList | File[], targetDirPath?: string) => {

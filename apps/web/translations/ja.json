@@ -30537,7 +30537,7 @@
       "suggestFailed": "依頼が{bot}に届きませんでした",
       "suggestLimit": "先に提案を開始するか閉じてください",
       "reminderCancelled": "Reminder cancelled",
-      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
+      "reminderNotCancelled": "リマインダーをキャンセルできませんでした。もう一度お試しください。"
     }
   },
   "gitHosting": {

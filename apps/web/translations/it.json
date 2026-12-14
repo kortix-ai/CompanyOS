@@ -30537,7 +30537,7 @@
       "suggestFailed": "La richiesta non è arrivata a {bot}",
       "suggestLimit": "Avvia o ignora prima un suggerimento",
       "reminderCancelled": "Reminder cancelled",
-      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
+      "reminderNotCancelled": "Impossibile annullare il promemoria. Riprova."
     }
   },
   "gitHosting": {

@@ -30537,7 +30537,7 @@
       "suggestFailed": "Die Anfrage hat {bot} nicht erreicht",
       "suggestLimit": "Starte oder verwirf zuerst einen Vorschlag",
       "reminderCancelled": "Reminder cancelled",
-      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
+      "reminderNotCancelled": "Die Erinnerung konnte nicht abgebrochen werden. Versuche es erneut."
     }
   },
   "gitHosting": {

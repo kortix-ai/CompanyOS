@@ -30537,7 +30537,7 @@
       "suggestFailed": "请求未送达 {bot}",
       "suggestLimit": "请先开始或忽略一条建议",
       "reminderCancelled": "Reminder cancelled",
-      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
+      "reminderNotCancelled": "无法取消提醒。请重试。"
     }
   },
   "gitHosting": {

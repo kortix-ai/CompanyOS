@@ -30537,7 +30537,7 @@
       "suggestFailed": "Захтев није стигао до {bot}",
       "suggestLimit": "Прво покрените или одбаците неки предлог",
       "reminderCancelled": "Reminder cancelled",
-      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
+      "reminderNotCancelled": "Otkazivanje podsetnika nije uspelo. Pokušajte ponovo."
     }
   },
   "gitHosting": {

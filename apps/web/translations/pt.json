@@ -10942,6 +10942,7 @@
       "billingRequired": "Seu plano ou seus créditos não permitem envios agora.",
       "budgetExceeded": "Há muitos envios não enviados. Envios não usados expiram em até 24 horas.",
       "tooLarge": "Este arquivo tem mais de 50 MiB.",
+      "fileType": "Este arquivo é um programa ou seu conteúdo não corresponde ao nome.",
       "expired": "Este envio expirou. Remova-o e anexe o arquivo novamente.",
       "checkConnection": "Verifique sua conexão e tente novamente.",
       "driveFileUnavailable": "Não foi possível anexar {name} do Drive. Ele pode ter sido movido ou você não pode mais abri-lo.",

@@ -10942,6 +10942,7 @@
       "billingRequired": "Votre forfait ou vos crédits ne permettent pas de téléverser pour le moment.",
       "budgetExceeded": "Trop de téléversements non envoyés. Les téléversements inutilisés expirent sous 24 heures.",
       "tooLarge": "Ce fichier dépasse 50 Mio.",
+      "fileType": "Ce fichier est un programme ou son contenu ne correspond pas à son nom.",
       "expired": "Ce téléversement a expiré. Supprimez-le, puis joignez de nouveau le fichier.",
       "checkConnection": "Vérifiez votre connexion, puis réessayez.",
       "driveFileUnavailable": "Impossible de joindre {name} depuis Drive. Le fichier a peut-être été déplacé, ou vous ne pouvez plus l’ouvrir.",

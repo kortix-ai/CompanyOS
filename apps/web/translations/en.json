@@ -10988,6 +10988,7 @@
       "billingRequired": "Your plan or credits do not allow uploads right now.",
       "budgetExceeded": "Too many unsent uploads. Unused uploads expire within 24 hours.",
       "tooLarge": "This file is larger than 50 MiB.",
+      "fileType": "This file is a program, or its contents do not match its name.",
       "expired": "This upload expired. Remove it and attach the file again.",
       "checkConnection": "Check your connection, then retry.",
       "driveFileUnavailable": "{name} could not be attached from Drive. It may have moved, or you can no longer open it.",

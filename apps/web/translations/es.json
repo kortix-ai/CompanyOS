@@ -10942,6 +10942,7 @@
       "billingRequired": "Tu plan o tus créditos no permiten subir archivos ahora.",
       "budgetExceeded": "Demasiadas cargas sin enviar. Las cargas sin usar caducan en 24 horas.",
       "tooLarge": "Este archivo supera los 50 MiB.",
+      "fileType": "Este archivo es un programa o su contenido no coincide con su nombre.",
       "expired": "Esta carga caducó. Elimínala y vuelve a adjuntar el archivo.",
       "checkConnection": "Comprueba tu conexión y vuelve a intentarlo.",
       "driveFileUnavailable": "No se pudo adjuntar {name} desde Drive. Puede que se haya movido o que ya no puedas abrirlo.",

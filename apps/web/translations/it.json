@@ -10942,6 +10942,7 @@
       "billingRequired": "Il tuo piano o i tuoi crediti non consentono caricamenti in questo momento.",
       "budgetExceeded": "Troppi caricamenti non inviati. I caricamenti inutilizzati scadono entro 24 ore.",
       "tooLarge": "Questo file supera i 50 MiB.",
+      "fileType": "Questo file è un programma o il suo contenuto non corrisponde al nome.",
       "expired": "Questo caricamento è scaduto. Rimuovilo e allega di nuovo il file.",
       "checkConnection": "Controlla la connessione, poi riprova.",
       "driveFileUnavailable": "Impossibile allegare {name} da Drive. Potrebbe essere stato spostato o non puoi più aprirlo.",

@@ -10942,6 +10942,7 @@
       "billingRequired": "Ihr Tarif oder Guthaben erlaubt derzeit keine Uploads.",
       "budgetExceeded": "Zu viele nicht gesendete Uploads. Nicht verwendete Uploads laufen innerhalb von 24 Stunden ab.",
       "tooLarge": "Diese Datei ist größer als 50 MiB.",
+      "fileType": "Diese Datei ist ein Programm oder ihr Inhalt passt nicht zu ihrem Namen.",
       "expired": "Dieser Upload ist abgelaufen. Entfernen Sie ihn und hängen Sie die Datei erneut an.",
       "checkConnection": "Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
       "driveFileUnavailable": "{name} konnte nicht aus Drive angehängt werden. Die Datei wurde eventuell verschoben, oder du kannst sie nicht mehr öffnen.",

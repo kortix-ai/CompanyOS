@@ -66,6 +66,7 @@ const clientReady = new Promise<PostHog | null>((resolve) => {
   resolveClient = resolve;
 });
 let started = false;
+let running: PostHog | null = null;
 let consent: AnalyticsConsent = 'unknown';
 let project: PostHogProject | null = null;
 /** The signed-in person (`created_at` of the Supabase user), or null. */
@@ -121,6 +122,17 @@ export interface PostHogUser {
 export function getPostHog(): Promise<PostHog | null> {
   if (typeof window === 'undefined') return Promise.resolve(null);
   return clientReady;
+}
+
+/**
+ * The first page load PostHog remembers of this browser, or null before it
+ * started. With analytics consent that can be a visit days ago; without it,
+ * only this document (`persistenceFor`).
+ */
+export function firstVisit(): { referrer: string; url: string } | null {
+  const info = running?.get_property('$initial_person_info') as { r?: string; u?: string } | undefined;
+  if (!info?.u) return null;
+  return { referrer: !info.r || info.r === '$direct' ? '' : info.r, url: info.u };
 }
 
 /** Initialize once. `user`: the signed-in Supabase user at page load, if any. */
@@ -233,6 +245,7 @@ async function start(user: PostHogUser | null): Promise<PostHog | null> {
     void syncReplay(posthog);
   });
 
+  running = posthog;
   syncPostHogPage(posthog, window.location.pathname);
   // A new session id (30 min idle, reset) decides again.
   posthog.onSessionId(() => void syncReplay(posthog));

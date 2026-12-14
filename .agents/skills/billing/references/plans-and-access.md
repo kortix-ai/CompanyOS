@@ -224,10 +224,10 @@ runs and new workspaces stay on Free.
   chooser of a person with no workspace and no invite asks two questions
   (`SignupQuestions`) and creates the workspace behind the first answer. The
   workspace then opens on its setup wizard (`workspace-onboarding-wizard.tsx`)
-  with `onboardingCheckout`: every step can be skipped, "Connect a model"
-  says the trial has credits for Kortix models, and the last button is
-  "Start free trial", which opens this Checkout instead of stamping the
-  workspace onboarded.
+  with `onboardingCheckout`: every step can be skipped, no step asks for a
+  model (the trial's credits run Kortix models, and the first chat offers the
+  ChatGPT and Claude plans), and the last button is "Start free trial", which
+  opens this Checkout instead of stamping the workspace onboarded.
 - Before the card nothing costs money or leaves the workspace: an unpaid
   workspace has 0 credits, so no session starts, and teammates named on the
   invite step wait in the browser (`onboarding-draft.ts`) until the trial

@@ -1681,13 +1681,12 @@ locals {
                   ('user_signed_up', '1. Signed up'),
                   ('q:heard_from', '2. Answered: heard about Kortix'),
                   ('q:use_case', '3. Answered: use case'),
-                  ('s:model', '4. Saw: connect a model'),
-                  ('s:chat', '5. Saw: Slack or Teams'),
-                  ('s:apps', '6. Saw: tools'),
-                  ('s:connect', '7. Saw: sign in to tools'),
-                  ('s:invite', '8. Saw: invite team'),
-                  ('checkout_started', '9. Opened the card page'),
-                  ('subscription_activated', '10. Started the trial')
+                  ('s:chat', '4. Saw: Slack or Teams'),
+                  ('s:apps', '5. Saw: tools'),
+                  ('s:connect', '6. Saw: sign in to tools'),
+                  ('s:invite', '7. Saw: invite team'),
+                  ('checkout_started', '8. Opened the card page'),
+                  ('subscription_activated', '9. Started the trial')
                 ] AS stage
                 GROUP BY stage
                 ORDER BY toInt(splitByChar('.', step)[1])

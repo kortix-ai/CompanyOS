@@ -217,13 +217,20 @@ interface SharedStream {
 
 const MAX_TRACKED_SESSIONS = 64;
 
-function lruSet<V>(map: Map<string, V>, key: string, value: V): void {
+function lruSet<V>(
+  map: Map<string, V>,
+  key: string,
+  value: V,
+  canEvict?: (candidate: string) => boolean,
+): void {
   map.delete(key);
   map.set(key, value);
-  while (map.size > MAX_TRACKED_SESSIONS) {
-    const oldest = map.keys().next().value;
-    if (oldest !== undefined) map.delete(oldest);
-    else break;
+  if (map.size <= MAX_TRACKED_SESSIONS) return;
+  for (const candidate of map.keys()) {
+    if (map.size <= MAX_TRACKED_SESSIONS) break;
+    if (candidate === key) continue;
+    if (canEvict && !canEvict(candidate)) continue;
+    map.delete(candidate);
   }
 }
 
@@ -423,9 +430,23 @@ async function run(options: SessionControlStreamOptions, shared: SharedStream): 
     const end = () => attempt.abort();
     stop.addEventListener('abort', end);
     let watchdog: ReturnType<typeof setTimeout> | undefined;
+    let lastActivityAt = Date.now();
+    const scheduleWatchdog = (delayMs: number) => {
+      watchdog = setTimeout(() => {
+        watchdog = undefined;
+        const now = Date.now();
+        const remaining = livenessMs - (now - lastActivityAt);
+        if (remaining > 0) {
+          if (remaining > livenessMs) lastActivityAt = now;
+          scheduleWatchdog(Math.min(livenessMs, remaining));
+          return;
+        }
+        end();
+      }, delayMs);
+    };
     const arm = () => {
-      clearTimeout(watchdog);
-      watchdog = setTimeout(end, livenessMs);
+      lastActivityAt = Date.now();
+      if (watchdog === undefined) scheduleWatchdog(livenessMs);
     };
     arm();
     // Read at connect time: a runtime subscriber that joins later upgrades.
@@ -664,12 +685,13 @@ export function sessionStreamEventClient(
   if (!hooks.onResync) {
     const cached = eventClients.get(key);
     if (cached) {
-      lruSet(eventClients, key, cached);
+      lruSet(eventClients, key, cached, (candidate) => !streams.has(candidate));
       return cached;
     }
   }
   async function* iterate(signal: AbortSignal): AsyncGenerator<unknown> {
-    const queue: unknown[] = [];
+    let queue: unknown[] = [];
+    let head = 0;
     let wake: () => void = () => {};
     const handle = openSessionStream({
       projectId,
@@ -685,13 +707,24 @@ export function sessionStreamEventClient(
     signal.addEventListener('abort', onAbort, { once: true });
     try {
       while (!signal.aborted) {
-        if (queue.length === 0) {
+        if (head >= queue.length) {
+          if (head > 0) {
+            queue = [];
+            head = 0;
+          }
           await new Promise<void>((resolve) => {
             wake = resolve;
           });
           continue;
         }
-        yield queue.shift();
+        const item = queue[head];
+        queue[head] = undefined;
+        head += 1;
+        if (head >= 64 && head * 2 >= queue.length) {
+          queue = queue.slice(head);
+          head = 0;
+        }
+        yield item;
       }
     } finally {
       signal.removeEventListener('abort', onAbort);
@@ -703,6 +736,6 @@ export function sessionStreamEventClient(
       event: async ({ signal }) => ({ stream: iterate(signal) }),
     },
   };
-  if (!hooks.onResync) lruSet(eventClients, key, client);
+  if (!hooks.onResync) lruSet(eventClients, key, client, (candidate) => !streams.has(candidate));
   return client;
 }

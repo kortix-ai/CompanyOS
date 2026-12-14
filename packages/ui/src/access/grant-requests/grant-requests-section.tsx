@@ -30,9 +30,12 @@ export function GrantRequestsSection({
   currentUserId,
   personEmail,
   highlightId,
+  sessionlessOnly,
   className,
 }: {
   workspaceId: string;
+  /** Only requests no session carries: Review lists a session's requests as its asks already. */
+  sessionlessOnly?: boolean;
   currentUserId?: string | null;
   /** The email of a member, by user id, when the viewer may list members. */
   personEmail?: (userId: string) => string | null | undefined;
@@ -43,7 +46,7 @@ export function GrantRequestsSection({
   const t = useTranslations('grantRequests');
   const locale = useLocale();
   const query = useGrantRequests(workspaceId);
-  const requests = (query.data?.requests ?? []).filter((request) => request.status === 'open');
+  const requests = (query.data?.requests ?? []).filter((request) => request.status === 'open' && (!sessionlessOnly || !request.session_id));
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const listRef = useRef<HTMLUListElement>(null);

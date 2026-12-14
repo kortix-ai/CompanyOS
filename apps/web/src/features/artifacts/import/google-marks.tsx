@@ -9,12 +9,12 @@ import type { ImportKind } from './import-source';
  */
 type MarkProps = SVGProps<SVGSVGElement>;
 
-function Page({ body, fold, children, ...props }: MarkProps & { body: string; fold: string }) {
+function Page({ paper, fold, children, ...props }: MarkProps & { paper: string; fold: string }) {
   return (
     <svg viewBox="0 0 47 65" width={12} height={16} aria-hidden {...props}>
       <path
         d="M29.375 0H4.406A4.42 4.42 0 0 0 0 4.406v56.188A4.42 4.42 0 0 0 4.406 65h38.188A4.42 4.42 0 0 0 47 60.594V17.625L29.375 0Z"
-        fill={body}
+        fill={paper}
       />
       <path d="M30.664 16.336 47 32.668V17.625l-16.336-1.289Z" fill="black" fillOpacity={0.12} />
       {children}
@@ -24,9 +24,9 @@ function Page({ body, fold, children, ...props }: MarkProps & { body: string; fo
 }
 
 const INK = '#F1F1F1'; // audit:allow Google brand mark colour, not UI
-const DOCS = { body: '#4285F4', fold: '#A1C2FA' }; // audit:allow Google brand mark colours, not UI
-const SHEETS = { body: '#0F9D58', fold: '#87CEAC' }; // audit:allow Google brand mark colours, not UI
-const SLIDES = { body: '#F4B400', fold: '#FADA80' }; // audit:allow Google brand mark colours, not UI
+const DOCS = { paper: '#4285F4', fold: '#A1C2FA' }; // audit:allow Google brand mark colours, not UI
+const SHEETS = { paper: '#0F9D58', fold: '#87CEAC' }; // audit:allow Google brand mark colours, not UI
+const SLIDES = { paper: '#F4B400', fold: '#FADA80' }; // audit:allow Google brand mark colours, not UI
 
 export function GoogleDocsMark(props: MarkProps) {
   return (

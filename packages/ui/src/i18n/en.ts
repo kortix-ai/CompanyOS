@@ -10321,7 +10321,7 @@ const catalog = {
       "error": {
         "private": {
           "title": "This file is not shared",
-          "hint": "In Google, set General access to “Anyone with the link”, or connect Google Drive to this project."
+          "hint": "In Google, set General access to “Anyone with the link”, or connect Google Drive to this workspace."
         },
         "unsupported": {
           "title": "This file type can’t be imported",

@@ -27154,7 +27154,7 @@
       "error": {
         "private": {
           "title": "Questo file non è condiviso",
-          "hint": "In Google, imposta l’accesso generale su “Chiunque abbia il link”, oppure collega Google Drive a questo progetto."
+          "hint": "In Google, imposta l’accesso generale su “Chiunque abbia il link”, oppure collega Google Drive a questo workspace."
         },
         "unsupported": {
           "title": "Questo tipo di file non si può importare",

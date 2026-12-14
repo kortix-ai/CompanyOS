@@ -94,6 +94,7 @@ mock.module('@glideapps/glide-data-grid', () => ({
   emptyGridSelection: { columns: {}, rows: {} },
   GridCellKind: { Text: 'text' },
 }));
+const glide = await import('@glideapps/glide-data-grid');
 const { CsvViewer } = await import('../csv/csv-viewer');
 const { XlsxWorkbookSurface } = await import('../xlsx/xlsx-viewer');
 let view: ReactTestRenderer;
@@ -183,6 +184,8 @@ type CsvSearchProps = {
   gridRef: React.RefObject<null>;
   dataIdentity: string;
   controlsDisabled: boolean;
+  /** The grid module; null until its lazy import lands. */
+  glide: typeof glide | null;
   onGridSelectionChange: (selection: GridSelection) => void;
 };
 function csvPopover(node: ReactTestInstance) {
@@ -210,6 +213,7 @@ function csvPopover(node: ReactTestInstance) {
     gridRef,
     dataIdentity,
     controlsDisabled,
+    glide,
     onGridSelectionChange,
   };
   return { props, render: (next: CsvSearchProps) => React.createElement(Component, next) };

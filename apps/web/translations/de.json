@@ -4272,14 +4272,6 @@
       "hr_recruiting": "Personal und Recruiting",
       "other": "Etwas anderes"
     },
-    "model": {
-      "title": "Ein Modell verbinden",
-      "description": "Agenten brauchen ein Modell, um zu laufen. Nutzen Sie Ihr ChatGPT- oder Claude-Abo oder einen beliebigen Anbieter mit eigenem Schlüssel.",
-      "ready": "{count, plural, one {# Modell bereit} other {# Modelle bereit}}",
-      "addKey": "Anbieterschlüssel hinzufügen",
-      "readFailed": "Die Modellliste konnte nicht gelesen werden.",
-      "trialDescription": "Optional. Ihre kostenlose Testphase enthält Credits für Kortix-Modelle. Verbinden Sie ChatGPT, Claude oder einen eigenen Schlüssel, um stattdessen diese zu nutzen."
-    },
     "chat": {
       "title": "Kortix zu {channel} hinzufügen",
       "description": "Erwähnen Sie Kortix in einem beliebigen Kanal, um eine Aufgabe zu übergeben.",
@@ -10942,6 +10934,7 @@
       "billingRequired": "Ihr Tarif oder Guthaben erlaubt derzeit keine Uploads.",
       "budgetExceeded": "Zu viele nicht gesendete Uploads. Nicht verwendete Uploads laufen innerhalb von 24 Stunden ab.",
       "tooLarge": "Diese Datei ist größer als 50 MiB.",
+      "fileType": "Diese Datei ist ein Programm oder ihr Inhalt passt nicht zu ihrem Namen.",
       "expired": "Dieser Upload ist abgelaufen. Entfernen Sie ihn und hängen Sie die Datei erneut an.",
       "checkConnection": "Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
       "driveFileUnavailable": "{name} konnte nicht aus Drive angehängt werden. Die Datei wurde eventuell verschoben, oder du kannst sie nicht mehr öffnen.",
@@ -30713,7 +30706,8 @@
       "ai_assistant": "KI-Assistent",
       "friend_or_colleague": "Freunde oder Kollegen",
       "other": "Woanders"
-    }
+    },
+    "creating": "Ihr Workspace wird erstellt"
   },
   "connectorRulesDraft": {
     "unsaved": "Nicht gespeichert",

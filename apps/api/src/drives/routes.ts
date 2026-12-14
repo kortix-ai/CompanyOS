@@ -61,6 +61,7 @@ import {
   type ConfigTreeRequest,
   type ConfigTreeWrite,
   type ConfigTreeWriter,
+  whileIndexPending,
 } from '../projects/surface';
 import { CONFIG_TREE_FOLDERS, configTreeFolderOf, configTreeSource, isConfigTreePath, mayWriteConfigPath, pathLevel } from '../iam/path-access';
 import {
@@ -176,6 +177,7 @@ import {
 } from './volumes';
 import { bareVersion, baseOnLive, volumeSameBytesStore, writeOnBase } from './same-bytes-write';
 import { versionAuthor, versionKind } from './version-labels';
+import { assertUploadName, assertUploadType, checkUploadType, readUploadHead, UPLOAD_SNIFF_BYTES, uploadTypeError } from '../shared/upload-type-policy';
 
 export const MAX_DRIVE_UPLOAD_BYTES = MAX_DRIVE_REQUEST_BYTES;
 /** A block of the block upload, as storage takes it. */
@@ -881,6 +883,7 @@ async function saveConfigTreeFile(c: DriveContext, caller: Caller, tree: ConfigT
   if (Number.isFinite(declared) && declared > MAX_DRIVE_UPLOAD_BYTES) bodyTooLarge(declared);
   const body = new Uint8Array(await c.req.arrayBuffer());
   if (body.byteLength > MAX_DRIVE_UPLOAD_BYTES) bodyTooLarge(body.byteLength);
+  assertUploadType({ surface: 'drive_file', filename: path, mime: c.req.header('content-type'), head: body.subarray(0, UPLOAD_SNIFF_BYTES) });
   const ifMatch = c.req.header('if-match');
   const base = ifMatch ? bareVersion(ifMatch) : undefined;
   if (base !== undefined && !isVolumeVersion(base)) fail(409, FILE_CHANGED_MESSAGE, 'file_changed');
@@ -1337,7 +1340,7 @@ drivesApp.openapi(
     responses: {
       200: json(z.object({ path: z.string(), size: z.number(), version: z.string().optional() }), 'Uploaded'),
       202: json(ConfigChangeHeldResultSchema, 'A config file an agent session saved, held for a person: nothing saved'),
-      ...errors(400, 401, 403, 404, 409, 413, 422, 429, 503),
+      ...errors(400, 401, 403, 404, 409, 413, 415, 422, 429, 503),
     },
   }),
   async (c) => {
@@ -1349,6 +1352,8 @@ drivesApp.openapi(
     if (tree) return (await saveConfigTreeFile(c, caller, tree, path)) as never;
     await refuseReservedName(caller, path, 'file');
     need(caller, path, 'write');
+    // The upload type policy: a program's name or type is refused before its bytes are read.
+    assertUploadName({ surface: 'drive_file', filename: path, mime: c.req.header('content-type') });
     const declared = Number(c.req.header('content-length') ?? NaN);
     if (Number.isFinite(declared) && declared > MAX_DRIVE_UPLOAD_BYTES) bodyTooLarge(declared);
     // The limits are checked on the declared size before the body is read, so
@@ -1356,6 +1361,7 @@ drivesApp.openapi(
     if (Number.isFinite(declared)) await withStorage(() => assertDriveWriteFits(caller.drive, { bytes: declared, replaces: () => existingFileSize(caller.drive, path) }));
     const body = new Uint8Array(await c.req.arrayBuffer());
     if (body.byteLength > MAX_DRIVE_UPLOAD_BYTES) bodyTooLarge(body.byteLength);
+    assertUploadType({ surface: 'drive_file', filename: path, mime: c.req.header('content-type'), head: body.subarray(0, UPLOAD_SNIFF_BYTES) });
     if (!Number.isFinite(declared)) await withStorage(() => assertDriveWriteFits(caller.drive, { bytes: body.byteLength, replaces: () => existingFileSize(caller.drive, path) }));
     // A save from an editor names the version it was opened at (the download's
     // ETag). Someone else's write since then refuses the save instead of
@@ -1435,6 +1441,7 @@ drivesApp.openapi(
     summary: 'Start a block upload',
     description:
       '`blocks` is the lowercase sha256 of each 1 MiB block of the file, in order (the last may be short). Answers the upload id and the blocks storage lacks: send each with `PUT …/files/upload/{uploadId}/blocks/{sha}`, then commit. Replaces an existing file at the path. With `If-Match`, a file changed since is refused with 409 `file_changed`, here and at the commit. An upload without a block for 16 minutes expires. ' +
+      'The upload type policy applies (415 `upload_type_blocked`, `upload_content_mismatch`, `upload_type_not_allowed`): the name here, the first block\u2019s bytes when it arrives. The first block is always listed in `missing`. ' +
       'With `path_access` on, a config file is saved whole with `PUT …/files/content` (400 `config_tree_block_upload`), and a Drive path never takes the name `Agents`, `Skills` or `Config` at its top level, in any case (409 `files_reserved_name_taken`).',
     ...auth,
     request: {
@@ -1454,7 +1461,7 @@ drivesApp.openapi(
     },
     responses: {
       200: json(z.object({ uploadId: z.string(), missing: z.array(z.string()), expiresAt: z.string().nullable() }), 'Planned'),
-      ...errors(400, 401, 403, 404, 409, 413, 422, 429, 503),
+      ...errors(400, 401, 403, 404, 409, 413, 415, 422, 429, 503),
     },
   }),
   async (c) => {
@@ -1464,6 +1471,7 @@ drivesApp.openapi(
     if (parentOf(path) === '/' || parentOf(path) === USERS_DIR) fail(400, 'Put files in a folder');
     await refuseBlockUploadIntoConfig(caller, path);
     need(caller, path, 'write');
+    assertUploadName({ surface: 'drive_file', filename: path });
     if (blocks.length !== Math.ceil(size / UPLOAD_BLOCK_BYTES)) fail(400, `A file of ${size} bytes has ${Math.ceil(size / UPLOAD_BLOCK_BYTES)} blocks`);
     // Before any block is sent: a file that does not fit is refused here.
     await withStorage(() => assertDriveWriteFits(caller.drive, { bytes: size, replaces: () => existingFileSize(caller.drive, path) }));
@@ -1473,6 +1481,11 @@ drivesApp.openapi(
       writeDriveVolume(caller.drive, (volume) => planVolumeUpload(volume, { files: [{ path, size, blocks }], overwrite: true })),
     )) as { upload_id?: unknown; missing?: unknown; expires_at?: unknown };
     if (typeof plan.upload_id !== 'string' || !plan.upload_id) fail(503, 'Drive storage is unavailable, try again shortly', 'drive_storage_unavailable');
+    const missing = Array.isArray(plan.missing) ? plan.missing.filter((m): m is string => typeof m === 'string') : [];
+    // The upload type check reads the file's first block as it arrives
+    // (PUT …/blocks/{sha}). It is always asked for, even when storage holds it,
+    // so a refused file never replaces the one at the path.
+    const head = blocks[0]!;
     const uploadId = sealDriveUpload({
       uploadId: plan.upload_id,
       driveId: caller.drive.driveId,
@@ -1480,10 +1493,11 @@ drivesApp.openapi(
       path,
       size,
       ...(ifMatch ? { ifMatch } : {}),
+      head,
     });
     return c.json({
       uploadId,
-      missing: Array.isArray(plan.missing) ? plan.missing.filter((m): m is string => typeof m === 'string') : [],
+      missing: missing.includes(head) ? missing : [head, ...missing],
       expiresAt: typeof plan.expires_at === 'string' ? plan.expires_at : null,
     });
   },
@@ -1502,7 +1516,7 @@ drivesApp.openapi(
     description: 'Raw request body, at most 1 MiB; its sha256 must equal `sha`. Safe to send again.',
     ...auth,
     request: { params: UploadParams.extend({ sha: z.string() }) },
-    responses: { 204: { description: 'Stored' }, ...errors(400, 401, 403, 404, 413, 429, 503) },
+    responses: { 204: { description: 'Stored' }, ...errors(400, 401, 403, 404, 413, 415, 429, 503) },
   }),
   async (c) => {
     const { caller, upload } = await callerUpload(c);
@@ -1514,6 +1528,8 @@ drivesApp.openapi(
     if (Number.isFinite(declared) && declared > UPLOAD_BLOCK_BYTES) blockTooLarge(declared);
     const body = new Uint8Array(await c.req.arrayBuffer());
     if (body.byteLength > UPLOAD_BLOCK_BYTES) blockTooLarge(body.byteLength);
+    // The first block is the file's start: the upload type check reads it here.
+    if (upload.head === sha) assertUploadType({ surface: 'drive_file', filename: upload.path, head: body.subarray(0, UPLOAD_SNIFF_BYTES) });
     await withUploadStorage(() => putVolumeUploadBlock(driveVolume(caller.drive), upload.uploadId, sha, body));
     return c.body(null, 204);
   },
@@ -1534,7 +1550,7 @@ drivesApp.openapi(
     request: { params: UploadParams },
     responses: {
       200: json(z.object({ path: z.string(), size: z.number() }), 'Uploaded'),
-      ...errors(400, 401, 403, 404, 409, 503),
+      ...errors(400, 401, 403, 404, 409, 415, 503),
     },
   }),
   async (c) => {
@@ -1549,6 +1565,20 @@ drivesApp.openapi(
     );
     noteDriveWrite(caller.drive.driveId);
     forgetDriveUsage(caller.drive.platinumVolumeName);
+    // Blocks are shared by their sha256, so a client can skip the first block,
+    // or send it as a later block of another upload, and it was never checked.
+    // The landed file is: its first bytes decide, and a refused file goes.
+    const head = await withStorage(() =>
+      readDriveVolume(caller.drive, (volume) => whileIndexPending(async () => {
+        const response = await readVolumeFile(volume, upload.path, `bytes=0-${UPLOAD_SNIFF_BYTES - 1}`);
+        return response.body ? readUploadHead(response.body) : new Uint8Array(0);
+      }), notFound),
+    );
+    const typed = checkUploadType({ surface: 'drive_file', filename: upload.path, head });
+    if (!typed.ok) {
+      await withStorage(() => writeDriveVolume(caller.drive, (volume) => removeVolumeFile(volume, upload.path, false)));
+      throw uploadTypeError(typed);
+    }
     return c.json({ path: upload.path, size: upload.size });
   },
 );

@@ -33,8 +33,12 @@ import { canonicalProxyPath } from './proxy-path';
 import { jsonProxyError } from './proxy-error';
 import { carriesSessionData } from './session-data-ports';
 
-/** The SDK's atomic-write temporary name `.{name}.kortix-write-{token}` is checked as `{name}`. */
-const WRITE_TEMP_NAME = /^\.(.+)\.kortix-write-[0-9a-z-]+$/i;
+/**
+ * A client that replaces a file atomically uploads it under a temporary name and
+ * renames it: the SDK's `.{name}.kortix-write-{token}`, the CLI's
+ * `.{name}.kortix-cp-{uuid}` (`kortix sessions cp`). Both are checked as `{name}`.
+ */
+const WRITE_TEMP_NAME = /^\.(.+)\.kortix-(?:write|cp)-[0-9a-z-]+$/i;
 
 function intendedName(filename: string): string {
   const base = filename.split('/').pop() ?? filename;

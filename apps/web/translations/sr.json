@@ -21864,7 +21864,9 @@
       "text13264d868d92": "Региструј се, повежи алат и гледај како прва капија за одобрење зауставља агента усред рада. Хостуј га сам ако више волиш да све живи у твом окружењу.",
       "text78b4910d7a6a": "Нови радни простор почиње бесплатним 7-дневним пробним периодом: 500 кредита и управљани модели. Потребна је картица, а ништа се не наплаћује до краја пробног периода. Затим пробни период прелази на план Credits док га не откажеш. Плаћени планови су кредити: изабери месечни износ, чланови су бесплатни и неограничени, а један фонд покрива цео радни простор. Уз самостално хостовање ти водиш инфраструктуру и плаћаш своје рачунање и моделе.",
       "fileScopeInvalid": "Није могуће користити изабране фајлове. Изабери фајлове у својој фасцикли.",
-      "fileScopeUnavailable": "Избор твојих фајлова је искључен у овом радном простору. Освежи и пошаљи поново."
+      "fileScopeUnavailable": "Избор твојих фајлова је искључен у овом радном простору. Освежи и пошаљи поново.",
+      "requestAccess": "Zatraži pristup",
+      "requestAccessSent": "Zatraženo — odlučuje osoba koja može da ga odobri"
     },
     "publicShareConfirm": {
       "title": "Направити јавни линк?",
@@ -31063,5 +31065,43 @@
     "sectionTitle": "Твоје сесије",
     "rowHelp": "Твоје подразумевано за сесије које покрећеш. Memory увек остаје.",
     "savedToast": "Подразумевано сачувано"
+  },
+  "grantRequests": {
+    "title": "{count, plural, one {# zahtev za pristup} few {# zahteva za pristup} other {# zahteva za pristup}}",
+    "rowTitle": "{who} traži {resource}",
+    "resource": "{type} {id}",
+    "resourceLevel": "{type} {id} ({level})",
+    "member": "Član",
+    "you": "Ti",
+    "approve": "Odobri",
+    "deny": "Odbij",
+    "waiting": "Čeka odluku",
+    "askedAgo": "Traženo {time}",
+    "held": "Odobreno. Izmena čeka pregled.",
+    "failed": "Odluka nije poslata.",
+    "types": {
+      "app": "Aplikacija",
+      "connector": "Konektor",
+      "secret": "Tajna",
+      "permission": "Dozvola",
+      "folder": "Folder",
+      "agent": "Agent",
+      "skill": "Veština",
+      "command": "Komanda",
+      "extension": "Ekstenzija",
+      "tool": "Alat",
+      "role": "Uloga"
+    },
+    "levels": {
+      "read": "čitanje",
+      "write": "pisanje",
+      "manage": "upravljanje"
+    },
+    "request": {
+      "button": "Zatraži pristup",
+      "reason": "Razlog (opciono)",
+      "sent": "Zatraženo — odlučuje osoba koja može da ga odobri",
+      "failed": "Zahtev nije poslat."
+    }
   }
 }

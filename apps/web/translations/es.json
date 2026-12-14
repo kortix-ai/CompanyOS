@@ -21864,7 +21864,9 @@
       "text13264d868d92": "Regístrate, conecta una herramienta y mira cómo la primera puerta de aprobación detiene a un agente a mitad de ejecución. Alójalo tú mismo si prefieres que todo viva en tu propio entorno.",
       "text78b4910d7a6a": "Un nuevo espacio de trabajo empieza con una prueba gratis de 7 días: 500 créditos y modelos gestionados. Se requiere tarjeta y no se cobra nada hasta que termina la prueba. Después, la prueba pasa al plan Credits hasta que la canceles. Los planes de pago son créditos: elige un importe mensual, los miembros son gratis e ilimitados y un único fondo cubre todo el espacio de trabajo. Con el autoalojamiento, tú gestionas la infraestructura y pagas tu propio cómputo y modelos.",
       "fileScopeInvalid": "No se pudieron usar los archivos elegidos. Elige archivos dentro de tu propia carpeta.",
-      "fileScopeUnavailable": "Elegir tus archivos está desactivado en este espacio de trabajo. Recarga y envía de nuevo."
+      "fileScopeUnavailable": "Elegir tus archivos está desactivado en este espacio de trabajo. Recarga y envía de nuevo.",
+      "requestAccess": "Solicitar acceso",
+      "requestAccessSent": "Solicitado — decide una persona que puede concederlo"
     },
     "publicShareConfirm": {
       "title": "¿Crear un enlace público?",
@@ -31063,5 +31065,43 @@
     "sectionTitle": "Tus sesiones",
     "rowHelp": "Tu propio valor predeterminado para las sesiones que inicias. Memory siempre se queda.",
     "savedToast": "Predeterminado guardado"
+  },
+  "grantRequests": {
+    "title": "{count, plural, one {# solicitud de acceso} other {# solicitudes de acceso}}",
+    "rowTitle": "{who} pide {resource}",
+    "resource": "{type} {id}",
+    "resourceLevel": "{type} {id} ({level})",
+    "member": "Un miembro",
+    "you": "Tú",
+    "approve": "Aprobar",
+    "deny": "Denegar",
+    "waiting": "Esperando una decisión",
+    "askedAgo": "Solicitado {time}",
+    "held": "Aprobado. El cambio espera revisión.",
+    "failed": "La decisión no se envió.",
+    "types": {
+      "app": "App",
+      "connector": "Conector",
+      "secret": "Secreto",
+      "permission": "Permiso",
+      "folder": "Carpeta",
+      "agent": "Agente",
+      "skill": "Skill",
+      "command": "Comando",
+      "extension": "Extensión",
+      "tool": "Herramienta",
+      "role": "Rol"
+    },
+    "levels": {
+      "read": "lectura",
+      "write": "escritura",
+      "manage": "gestión"
+    },
+    "request": {
+      "button": "Solicitar acceso",
+      "reason": "Motivo (opcional)",
+      "sent": "Solicitado — decide una persona que puede concederlo",
+      "failed": "La solicitud no se envió."
+    }
   }
 }

@@ -8,7 +8,7 @@ import { ApiError } from '@kortix/sdk';
 import { createTranslator, defaultUiMessages } from '../../i18n';
 
 const errorToast = mock((_message: string, _options?: { id?: string }) => undefined);
-mock.module('../../primitives/toast', () => ({ errorToast, warningToast: mock() }));
+mock.module('../../primitives/toast', () => ({ errorToast, successToast: mock(), warningToast: mock() }));
 mock.module('../../lib/telemetry', () => ({ captureException: mock() }));
 const { handleApiError } = await import('./error-handler');
 const t = createTranslator({ locale: 'en', messages: defaultUiMessages, namespace: 'hardcodedUi.i18nComplete' });

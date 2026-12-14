@@ -21910,7 +21910,9 @@
       "text13264d868d92": "Sign up, connect a tool, and watch the first approval gate stop an agent mid-run. Self-host it if you would rather the whole thing lived in your own environment.",
       "text78b4910d7a6a": "A new workspace starts with a 7-day free trial: 500 credits and managed models. A card is required, and nothing is charged until the trial ends. Then the trial becomes the Credits plan until you cancel. Paid plans are credits: pick a monthly amount, members are free and unlimited, and one pool covers the whole workspace. With self-hosting, you run the infrastructure and pay for your own compute and models.",
       "fileScopeInvalid": "Could not use the files you picked. Pick files inside your own folder.",
-      "fileScopeUnavailable": "Choosing your files is off in this workspace. Reload and send again."
+      "fileScopeUnavailable": "Choosing your files is off in this workspace. Reload and send again.",
+      "requestAccess": "Request access",
+      "requestAccessSent": "Requested — a person who may grant it decides"
     },
     "publicShareConfirm": {
       "title": "Create a public link?",
@@ -31063,5 +31065,43 @@
     "sectionTitle": "Your sessions",
     "rowHelp": "Your own default for sessions you start. Memory always stays.",
     "savedToast": "Default saved"
+  },
+  "grantRequests": {
+    "title": "{count, plural, one {# access request} other {# access requests}}",
+    "rowTitle": "{who} asks for {resource}",
+    "resource": "{type} {id}",
+    "resourceLevel": "{type} {id} ({level})",
+    "member": "A member",
+    "you": "You",
+    "approve": "Approve",
+    "deny": "Deny",
+    "waiting": "Waiting for a decision",
+    "askedAgo": "Asked {time}",
+    "held": "Approved. The change waits for review.",
+    "failed": "The decision did not go through.",
+    "types": {
+      "app": "App",
+      "connector": "Connector",
+      "secret": "Secret",
+      "permission": "Permission",
+      "folder": "Folder",
+      "agent": "Agent",
+      "skill": "Skill",
+      "command": "Command",
+      "extension": "Extension",
+      "tool": "Tool",
+      "role": "Role"
+    },
+    "levels": {
+      "read": "read",
+      "write": "write",
+      "manage": "manage"
+    },
+    "request": {
+      "button": "Request access",
+      "reason": "Reason (optional)",
+      "sent": "Requested — a person who may grant it decides",
+      "failed": "The request did not go through."
+    }
   }
 }

@@ -21864,7 +21864,9 @@
       "text13264d868d92": "Registriere dich, verbinde ein Tool und sieh zu, wie die erste Freigabe einen Agenten mitten im Lauf stoppt. Hoste es selbst, wenn das Ganze lieber in deiner eigenen Umgebung laufen soll.",
       "text78b4910d7a6a": "Ein neuer Workspace startet mit einer 7-tägigen kostenlosen Testphase: 500 Credits und verwaltete Modelle. Eine Karte ist erforderlich, und bis zum Ende der Testphase wird nichts abgebucht. Danach wird die Testphase zum Credits-Plan, bis du kündigst. Bezahlte Pläne sind Credits: Wähle einen Monatsbetrag, Mitglieder sind kostenlos und unbegrenzt, und ein Pool deckt den ganzen Workspace ab. Beim Self-Hosting betreibst du die Infrastruktur und zahlst deine eigene Rechenleistung und Modelle.",
       "fileScopeInvalid": "Die ausgewählten Dateien konnten nicht verwendet werden. Wähle Dateien in deinem eigenen Ordner.",
-      "fileScopeUnavailable": "Die Auswahl deiner Dateien ist in diesem Workspace aus. Lade neu und sende erneut."
+      "fileScopeUnavailable": "Die Auswahl deiner Dateien ist in diesem Workspace aus. Lade neu und sende erneut.",
+      "requestAccess": "Zugriff anfragen",
+      "requestAccessSent": "Angefragt — eine Person, die ihn erteilen darf, entscheidet"
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",
@@ -31063,5 +31065,43 @@
     "sectionTitle": "Deine Sessions",
     "rowHelp": "Dein eigener Standard für Sessions, die du startest. Memory bleibt immer.",
     "savedToast": "Standard gespeichert"
+  },
+  "grantRequests": {
+    "title": "{count, plural, one {# Zugriffsanfrage} other {# Zugriffsanfragen}}",
+    "rowTitle": "{who} bittet um {resource}",
+    "resource": "{type} {id}",
+    "resourceLevel": "{type} {id} ({level})",
+    "member": "Ein Mitglied",
+    "you": "Du",
+    "approve": "Genehmigen",
+    "deny": "Ablehnen",
+    "waiting": "Wartet auf eine Entscheidung",
+    "askedAgo": "Angefragt {time}",
+    "held": "Genehmigt. Die Änderung wartet auf Prüfung.",
+    "failed": "Die Entscheidung wurde nicht übermittelt.",
+    "types": {
+      "app": "App",
+      "connector": "Connector",
+      "secret": "Secret",
+      "permission": "Berechtigung",
+      "folder": "Ordner",
+      "agent": "Agent",
+      "skill": "Skill",
+      "command": "Befehl",
+      "extension": "Erweiterung",
+      "tool": "Tool",
+      "role": "Rolle"
+    },
+    "levels": {
+      "read": "lesen",
+      "write": "schreiben",
+      "manage": "verwalten"
+    },
+    "request": {
+      "button": "Zugriff anfragen",
+      "reason": "Grund (optional)",
+      "sent": "Angefragt — eine Person, die ihn erteilen darf, entscheidet",
+      "failed": "Die Anfrage wurde nicht gesendet."
+    }
   }
 }

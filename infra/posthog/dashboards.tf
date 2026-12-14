@@ -1608,7 +1608,7 @@ locals {
         {
           key         = "self_reported_source"
           name        = "How did you hear about Kortix?"
-          description = "New people's answer to the first question after sign-up (web). `skipped`: they pressed Skip. Catches $direct visitors who saw a video or ad."
+          description = "New people's answer to the first question after sign-up (web and the mobile app). `skipped`: they pressed Skip. Catches $direct visitors who saw a video or ad."
           query = {
             kind = "InsightVizNode"
             source = {

@@ -2885,6 +2885,13 @@
         },
         "once": "una tantum",
         "onceLabel": "Importo una tantum di crediti"
+      },
+      "exit": {
+        "title": "Uscire senza abbonarti?",
+        "description": "Puoi tornare a questo piano quando vuoi.",
+        "continue": "Continua l'abbonamento",
+        "leave": "Esci senza abbonarti",
+        "contact": "Contatta il team (si apre in una nuova scheda)"
       }
     },
     "popular": "Popolare",
@@ -4270,7 +4277,8 @@
       "description": "Gli agenti hanno bisogno di un modello per funzionare. Usa il tuo abbonamento ChatGPT o Claude, o qualsiasi provider con la tua chiave.",
       "ready": "{count, plural, one {# modello pronto} other {# modelli pronti}}",
       "addKey": "Aggiungi chiave del provider",
-      "readFailed": "Impossibile leggere l'elenco dei modelli."
+      "readFailed": "Impossibile leggere l'elenco dei modelli.",
+      "trialDescription": "Facoltativo. La prova gratuita include crediti per i modelli Kortix. Collega ChatGPT, Claude o una tua chiave per usare quelli."
     },
     "chat": {
       "title": "Aggiungi Kortix a {channel}",
@@ -4318,12 +4326,19 @@
       "invalid": "Non è un'email: {value}",
       "empty": "Scrivi almeno un'email.",
       "already": "Queste email sono già invitate.",
-      "failed": "{email}: {reason}"
+      "failed": "{email}: {reason}",
+      "trialDescription": "I colleghi condividono agenti, skill e memoria di questo workspace. Ognuno riceve un'email quando inizia la tua prova gratuita.",
+      "heldMeta": "Riceve un'email quando inizia la prova",
+      "added": "Aggiunto"
     },
     "finish": {
       "cta": "Apri il workspace",
-      "failed": "Impossibile completare la configurazione. {reason}"
-    }
+      "failed": "Impossibile completare la configurazione. {reason}",
+      "startTrial": "Inizia la prova gratuita",
+      "trialNote": "È richiesta una carta. Oggi nessun addebito.",
+      "checkoutFailed": "Impossibile aprire il pagamento della prova. Riprova."
+    },
+    "signOut": "Disconnetti"
   },
   "firstChat": {
     "title": "La tua prima chat con Kortix",
@@ -30690,7 +30705,17 @@
     "setupTitle": "Configurazione del tuo workspace",
     "setupDescription": "La tua prova di 7 giorni è iniziata. Ci vogliono pochi secondi.",
     "setupFailedTitle": "Il tuo workspace non è ancora pronto",
-    "setupFailedDescription": "La tua prova è attiva e non hai perso nulla. Riprova per completare la configurazione."
+    "setupFailedDescription": "La tua prova è attiva e non hai perso nulla. Riprova per completare la configurazione.",
+    "invitesFailed": "Alcuni inviti non sono stati inviati: {emails}. Invitali di nuovo nelle impostazioni."
+  },
+  "signupQuestions": {
+    "heardFrom": {
+      "title": "Come hai conosciuto Kortix?",
+      "google_search": "Ricerca Google",
+      "ai_assistant": "Assistente IA",
+      "friend_or_colleague": "Amico o collega",
+      "other": "Altrove"
+    }
   },
   "connectorRulesDraft": {
     "unsaved": "Non salvato",

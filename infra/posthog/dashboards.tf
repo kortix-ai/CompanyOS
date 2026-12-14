@@ -1607,8 +1607,8 @@ locals {
         },
         {
           key         = "self_reported_source"
-          name        = "Self-reported source (survey)"
-          description = "Answers to the survey \"How did you hear about Kortix?\" (new users, first 7 days). Catches $direct visitors who saw a video or ad."
+          name        = "How did you hear about Kortix?"
+          description = "New people's answer to the first question after sign-up (web). `skipped`: they pressed Skip. Catches $direct visitors who saw a video or ad."
           query = {
             kind = "InsightVizNode"
             source = {
@@ -1617,13 +1617,114 @@ locals {
               dateRange          = local.last_90d
               series = [{
                 kind       = "EventsNode"
-                event      = "survey sent"
-                name       = "survey sent"
+                event      = "signup_question_answered"
+                name       = "signup_question_answered"
                 math       = "dau"
-                properties = [{ key = "$survey_id", value = "01a1a79a-6d15-0000-cbf7-34ef57802c22", operator = "exact", type = "event" }]
+                properties = [{ key = "question", value = "heard_from", operator = "exact", type = "event" }]
               }]
-              breakdownFilter = { breakdown = "$survey_response_709452a5-5925-4704-a85a-0618d2f78ed3", breakdown_type = "event" }
+              breakdownFilter = { breakdown = "answer", breakdown_type = "event" }
               trendsFilter    = { display = "ActionsBarValue" }
+            }
+          }
+        },
+        {
+          key         = "signup_use_case"
+          name        = "What will you use Kortix for?"
+          description = "New people's answer to the second question after sign-up (web). `skipped`: they pressed Skip."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_90d
+              series = [{
+                kind       = "EventsNode"
+                event      = "signup_question_answered"
+                name       = "signup_question_answered"
+                math       = "dau"
+                properties = [{ key = "question", value = "use_case", operator = "exact", type = "event" }]
+              }]
+              breakdownFilter = { breakdown = "answer", breakdown_type = "event" }
+              trendsFilter    = { display = "ActionsBarValue" }
+            }
+          }
+        },
+        {
+          key         = "setup_steps"
+          name        = "New people: where the setup loses them (30 days)"
+          description = "People who signed up, and how many of them reached each step of the setup, the trial Checkout and a started trial. Steps depend on the person (Slack or Teams only when /signup heard so, sign-in only with an app picked), so compare the counts, not each step with the one above it."
+          query = {
+            kind = "DataTableNode"
+            source = {
+              kind    = "HogQLQuery"
+              filters = { filterTestAccounts = true, dateRange = local.last_30d }
+              query   = <<-SQL
+                SELECT
+                  tupleElement(stage, 2) AS step,
+                  countIf(has(reached, tupleElement(stage, 1))) AS people,
+                  round(100 * people / count(), 1) AS pct_of_signups
+                FROM (
+                  SELECT
+                    person_id,
+                    groupUniqArray(multiIf(
+                      event = 'signup_question_answered', concat('q:', toString(properties.question)),
+                      event = 'onboarding_step_viewed', concat('s:', toString(properties.step)),
+                      event
+                    )) AS reached
+                  FROM events
+                  WHERE {filters}
+                    AND event IN ('user_signed_up', 'signup_question_answered', 'onboarding_step_viewed', 'checkout_started', 'subscription_activated')
+                  GROUP BY person_id
+                  HAVING has(reached, 'user_signed_up')
+                )
+                ARRAY JOIN [
+                  ('user_signed_up', '1. Signed up'),
+                  ('q:heard_from', '2. Answered: heard about Kortix'),
+                  ('q:use_case', '3. Answered: use case'),
+                  ('s:model', '4. Saw: connect a model'),
+                  ('s:chat', '5. Saw: Slack or Teams'),
+                  ('s:apps', '6. Saw: tools'),
+                  ('s:connect', '7. Saw: sign in to tools'),
+                  ('s:invite', '8. Saw: invite team'),
+                  ('checkout_started', '9. Opened the card page'),
+                  ('subscription_activated', '10. Started the trial')
+                ] AS stage
+                GROUP BY stage
+                ORDER BY toInt(splitByChar('.', step)[1])
+              SQL
+            }
+          }
+        },
+        {
+          key         = "self_reported_source_to_trial"
+          name        = "Heard from → trial started (90 days)"
+          description = "People per answer to \"How did you hear about Kortix?\", and how many of them put in a card. A person who changed the answer counts under the last one."
+          query = {
+            kind = "DataTableNode"
+            source = {
+              kind    = "HogQLQuery"
+              filters = { filterTestAccounts = true, dateRange = local.last_90d }
+              query   = <<-SQL
+                SELECT
+                  answer,
+                  count() AS people,
+                  countIf(trial) AS started_trial,
+                  round(100 * started_trial / people, 1) AS pct
+                FROM (
+                  SELECT
+                    person_id,
+                    argMaxIf(toString(properties.answer), timestamp, event = 'signup_question_answered') AS answer,
+                    countIf(event = 'signup_question_answered') > 0 AS answered,
+                    countIf(event = 'subscription_activated') > 0 AS trial
+                  FROM events
+                  WHERE {filters}
+                    AND (event = 'subscription_activated' OR (event = 'signup_question_answered' AND properties.question = 'heard_from'))
+                  GROUP BY person_id
+                )
+                WHERE answered
+                GROUP BY answer
+                ORDER BY people DESC
+              SQL
             }
           }
         },

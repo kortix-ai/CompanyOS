@@ -465,7 +465,9 @@ export function SessionPanelProvider({
           hideHeader: true,
           padded: false,
           nav,
-          body: <ArtifactPanelPreview url={output.url} onClose={closeDetail} />,
+          body: (
+            <ArtifactPanelPreview url={output.url} onClose={closeDetail} sessionId={projectSessionId} expandable />
+          ),
         });
         setPanelSplit(split);
         return;

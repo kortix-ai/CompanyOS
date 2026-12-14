@@ -33,7 +33,7 @@ import {
   familyForTool,
   narrationToolName as humanizeToolName,
 } from '@kortix/sdk';
-import { imageGenView, parseReachable, toolCallMetadata, toolKind, type ToolCallBlock } from '@kortix/sdk';
+import { imageGenView, parseReachable, toolCallMetadata, toolKind, type ArtifactKind, type ToolCallBlock } from '@kortix/sdk';
 import { multiAgentTool, parseKortixToolResult } from '../../tool/tools/kortix-tool-card';
 
 export interface OutputItemBase {
@@ -88,6 +88,8 @@ type ArtifactLinkOutputItem = OutputItemBase & {
   path?: never;
   url: string;
   presentationName?: never;
+  /** The artifact's kind, when known (one this session published): its row shows the kind glyph. */
+  artifactKind?: ArtifactKind;
 };
 
 export type OutputItem = ArtifactOutputItem | AppOutputItem | ArtifactLinkOutputItem;

@@ -1,7 +1,7 @@
 import { SESSION_LOG_MINOR, SESSION_LOG_SCHEMA, type BotInboxItem, type SessionLogBlock, type SessionLogMessage } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
-import { botMediaItems, shownResultDetail, shownResults } from './bot-media';
+import { shownResultDetail, shownResults } from './bot-media';
 
 function assistant(id: string, completedAt: string, blocks: SessionLogBlock[]): SessionLogMessage {
   return {
@@ -26,55 +26,6 @@ function inbox(id: string, link: string | null, createdAt: string): BotInboxItem
     answered_by_user_id: null, created_at: createdAt, resolved_at: null,
   };
 }
-
-describe('botMediaItems', () => {
-  test('lists shown files and links, newest first, one row per target', () => {
-    const items = botMediaItems(
-      [
-        assistant('m1', '2026-01-01T10:00:00Z', [
-          show('c1', { type: 'file', path: '/workspace/report.pdf' }),
-          show('c2', { items: [{ type: 'image', path: '/workspace/chart.png', title: 'Chart' }, { type: 'url', url: 'https://example.com/doc' }] }),
-        ]),
-        assistant('m2', '2026-01-02T10:00:00Z', [show('c3', { type: 'file', path: '/workspace/report.pdf' })]),
-      ],
-      [],
-    );
-    expect(items.map((item) => [item.kind, item.name, item.at])).toEqual([
-      ['file', 'report.pdf', '2026-01-02T10:00:00Z'],
-      ['file', 'Chart', '2026-01-01T10:00:00Z'],
-      ['link', 'example.com/doc', '2026-01-01T10:00:00Z'],
-    ]);
-  });
-
-  test('leaves out failed calls, inline content and sandbox ports', () => {
-    const items = botMediaItems(
-      [
-        assistant('m1', '2026-01-01T10:00:00Z', [
-          show('c1', { type: 'file', path: '/workspace/failed.txt' }, 'error'),
-          show('c2', { type: 'markdown', content: '# Notes' }),
-          show('c3', { type: 'url', url: 'http://localhost:3000' }),
-        ]),
-      ],
-      [],
-    );
-    expect(items).toEqual([]);
-  });
-
-  test('adds the results inbox items point at', () => {
-    const items = botMediaItems(
-      [],
-      [
-        inbox('i1', 'https://github.com/example/repo/pull/7', '2026-01-03T10:00:00Z'),
-        inbox('i2', '/workspace/plan.md', '2026-01-02T10:00:00Z'),
-        inbox('i3', null, '2026-01-04T10:00:00Z'),
-      ],
-    );
-    expect(items.map((item) => [item.kind, item.name])).toEqual([
-      ['link', 'Review i1'],
-      ['file', 'plan.md'],
-    ]);
-  });
-});
 
 describe('a run of show calls as chat result cards', () => {
   const at = '2026-12-03T10:00:00.000Z';

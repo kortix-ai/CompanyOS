@@ -314,3 +314,14 @@ describe('macOS Option keys (no "Option as Meta" setting)', () => {
     });
   });
 });
+
+describe('Ctrl+Z', () => {
+  test('suspends kortixt from the input, as any terminal program does', () => {
+    if (process.platform === 'win32') return;
+    expect(globalKeyAction(key('z', { ctrl: true }), state({ focus: 'composer' }))).toEqual({ kind: 'suspend' });
+  });
+
+  test('inside the terminal panel it belongs to the shell', () => {
+    expect(globalKeyAction(key('z', { ctrl: true }), state({ focus: 'terminal' }))).toBeNull();
+  });
+});

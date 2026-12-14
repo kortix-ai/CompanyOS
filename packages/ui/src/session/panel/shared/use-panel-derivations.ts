@@ -1,9 +1,12 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
-import { useSessionLogThread } from '@kortix/sdk/react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { parseArtifactUrl } from '@kortix/sdk';
+import { useArtifacts, useSessionLogOlder, useSessionLogThread } from '@kortix/sdk/react';
+import { artifactKindOf } from '../../../primitives/kind-glyphs';
 import { samePartsList } from '../../turn/same-parts';
 import { deriveIsRunning } from '../easy/easy-panel-logic';
+import { chatOlderLoader } from '../../thread/older-history-registry';
 import { collectAllToolCalls } from './collect-tool-parts';
-import { deriveContext, deriveTurnSources, deriveOutputs } from './derive-panels';
+import { deriveContext, deriveTurnSources, deriveOutputs, type OutputItem } from './derive-panels';
 import { groupSteps } from '@kortix/sdk';
 import { latestRunMessages } from './latest-run';
 import { sortOutputs } from './output-priority';
@@ -19,6 +22,51 @@ function useSameList<T>(next: T[]): T[] {
   return list;
 }
 
+/** Pages the panel reads past the first one: 10 × 100 messages. Past that, the panel describes the newest ~1,040. */
+const PANEL_HISTORY_PAGE_CAP = 10;
+
+/**
+ * The panel describes the whole session, not the chat's loaded window. The first read holds
+ * only the newest 40 messages, so a session whose files, apps and sources came earlier drew an
+ * empty Outputs/Preview until the chat was scrolled up. This asks the chat to load the older
+ * pages of the root thread, one at a time in an idle slot, until none remain or the cap is
+ * reached. The chat's own pull holds the reader's scroll position (`older-history-registry.ts`).
+ */
+function useFullPanelHistory(projectId?: string, projectSessionId?: string) {
+  const enabled = !!projectId && !!projectSessionId;
+  const { hasOlder } = useSessionLogOlder(
+    { projectId: projectId ?? '', sessionId: projectSessionId ?? '' },
+    undefined,
+    { enabled },
+  );
+  const [pulled, setPulled] = useState({ key: '', count: 0 });
+  const key = `${projectId ?? ''}/${projectSessionId ?? ''}`;
+  const count = pulled.key === key ? pulled.count : 0;
+  useEffect(() => {
+    if (!enabled || !hasOlder || count >= PANEL_HISTORY_PAGE_CAP) return;
+    let cancelled = false;
+    const run = () => {
+      const load = chatOlderLoader(projectSessionId!);
+      if (!load) return;
+      void load().finally(() => {
+        if (!cancelled) setPulled({ key, count: count + 1 });
+      });
+    };
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(run, { timeout: 2000 });
+      return () => {
+        cancelled = true;
+        window.cancelIdleCallback(id);
+      };
+    }
+    const id = setTimeout(run, 200);
+    return () => {
+      cancelled = true;
+      clearTimeout(id);
+    };
+  }, [enabled, hasOlder, count, key, projectSessionId]);
+}
+
 export function usePanelDerivations({ sessionId, projectId, projectSessionId, isSessionBusy }: {
   sessionId: string;
   projectId?: string;
@@ -30,12 +78,17 @@ export function usePanelDerivations({ sessionId, projectId, projectSessionId, is
   // a streamed text delta replaces its message, never the message's tool-call
   // blocks, so the call lists below keep their identity (`useSameList`), every
   // memo on them holds, and nothing under the provider re-renders per delta.
-  const thread = useSessionLogThread({
-    projectId: projectId ?? '',
-    sessionId: projectSessionId ?? '',
-    runtimeSessionId: sessionId,
-  });
+  const thread = useSessionLogThread(
+    {
+      projectId: projectId ?? '',
+      sessionId: projectSessionId ?? '',
+      runtimeSessionId: sessionId,
+    },
+    undefined,
+    { throttleMs: 250 },
+  );
   const messages = thread?.messages;
+  useFullPanelHistory(projectId, projectSessionId);
   const calls = useSameList(useMemo(() => collectAllToolCalls(messages), [messages]));
   const steps = useMemo(() => groupSteps(calls), [calls]);
   const latestCalls = useSameList(
@@ -62,13 +115,39 @@ export function usePanelDerivations({ sessionId, projectId, projectSessionId, is
   // Fresh-first inside the human ranking: the latest run's deliverables lead,
   // then everything the session has ever produced, each group in sortOutputs
   // order. A returning user sees what's new without losing what's old.
+  // The artifacts this session published (Docs, sheets, slides, pages, PDFs) are what the
+  // person asked for: they lead the list by kind and title, newest change first. The agent
+  // often publishes with the CLI, so no tool call names them; the list is read by session.
+  const made = useArtifacts(projectId && projectSessionId ? projectId : null, { session_id: projectSessionId });
+  const artifacts = useMemo<OutputItem[]>(
+    () =>
+      (made.data ?? []).map((a) => ({
+        kind: 'artifact',
+        callID: `artifact:${a.artifact_id}`,
+        name: a.title,
+        url: `/workspaces/${a.project_id}/artifacts/${a.artifact_id}`,
+        artifactKind: artifactKindOf(a),
+        shown: true,
+      })),
+    [made.data],
+  );
   const files = useMemo(() => {
-    const nonApps = outputs.filter((o) => o.kind !== 'app');
+    // A `show`n link to one of them is the same artifact: one row, which keeps its New/Updated badge.
+    const freshById = new Map<string, OutputItem['fresh']>();
+    const nonApps = outputs.filter((o) => {
+      if (o.kind === 'app') return false;
+      const ref = o.kind === 'artifact' ? parseArtifactUrl(o.url) : null;
+      const id = ref ? `artifact:${ref.artifactId}` : null;
+      if (!id || !artifacts.some((a) => a.callID === id)) return true;
+      if (o.fresh && freshById.get(id) !== 'updated') freshById.set(id, o.fresh);
+      return false;
+    });
     return [
+      ...artifacts.map((a) => (freshById.has(a.callID) ? { ...a, fresh: freshById.get(a.callID) } : a)),
       ...sortOutputs(nonApps.filter((o) => o.fresh)),
       ...sortOutputs(nonApps.filter((o) => !o.fresh)),
     ];
-  }, [outputs]);
+  }, [outputs, artifacts]);
 
   // Part-derived alone flickers between tool calls (assistant text streams
   // with no part running/pending) — OR it with the session's own status so

@@ -105,6 +105,11 @@ export function requestMemo<T>(key: string, loader: () => Promise<T>): Promise<T
   return value;
 }
 
+/** What {@link requestMemo} holds for `key` in this request, without loading it: undefined when nothing loaded it. */
+export function peekRequestMemo<T>(key: string): Promise<T> | undefined {
+  return memoStore()?.get(key) as Promise<T> | undefined;
+}
+
 /** Drop one memo entry — call from any write that invalidates it. */
 export function invalidateRequestMemo(key: string): void {
   memoStore()?.delete(key);
@@ -198,6 +203,20 @@ export function runOutsideRequestContext<T>(fn: () => T): T {
  */
 export function getRequestContext(): RequestContext | undefined {
   return storage.getStore();
+}
+
+/**
+ * The Kortix session the request's credential is bound to: a session's own
+ * token (middleware/auth-principal.ts `patPrincipal` writes `authSessionId`).
+ * Null for a browser login (its `authSessionId` is a Supabase auth session,
+ * never a Kortix one), a key with no session, a sandbox token, and outside a
+ * request. The same rule as `middleware/caller-session.ts`
+ * `callerKortixSessionId`, for code that never sees the Hono context.
+ */
+export function requestCredentialSessionId(): string | null {
+  const ctx = storage.getStore();
+  if (!ctx || ctx.authType === 'supabase') return null;
+  return ctx.authSessionId || null;
 }
 
 /**

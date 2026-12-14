@@ -19,19 +19,9 @@ import {
 import { contract, FRESHNESS, qk, useTeamsInstall } from "@kortix/sdk/react";
 import {
   ArrowRightIcon,
-  CalculatorIcon,
-  CodeIcon,
-  DotsThreeIcon,
-  HandshakeIcon,
-  type Icon,
   KeyIcon,
-  LifebuoyIcon,
   MagnifyingGlassIcon,
-  MegaphoneIcon,
-  PenNibIcon,
-  RocketLaunchIcon,
   UserIcon,
-  UsersThreeIcon,
 } from "@phosphor-icons/react";
 import { chalkColors } from "@kortix/shared";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -78,6 +68,7 @@ import {
   McpSignInUnavailableError,
   onboardingConnectRoute,
 } from "../projects/onboarding/connect-app";
+import { OnboardingOptions, USE_CASE_ICONS } from "./onboarding-options";
 import {
   firstOnboardingStep,
   forgetSignupChannel,
@@ -98,6 +89,8 @@ import {
  * that the wizard waits for; a step a person skips stays "Not connected", never
  * "Connected". Finishing stamps the workspace onboarded
  * (`PATCH /workspaces/:id/onboarding`), then `onFinished` opens the first chat.
+ * `onFinished(started)`: false when another tab or member finished first, and
+ * the onboarding chat started there (KRTX-5732).
  *
  * Completion is workspace-wide: the stamp ends the wizard for every member.
  * Answers already saved resume the wizard on any device.
@@ -105,7 +98,7 @@ import {
 export function WorkspaceOnboardingWizard(props: {
   projectId: string;
   project: KortixProject;
-  onFinished: () => void;
+  onFinished: (started: boolean) => void;
 }) {
   return <WorkspaceOnboardingWizardState key={props.projectId} {...props} />;
 }
@@ -117,7 +110,7 @@ function WorkspaceOnboardingWizardState({
 }: {
   projectId: string;
   project: KortixProject;
-  onFinished: () => void;
+  onFinished: (started: boolean) => void;
 }) {
   const t = useTranslations("workspaceOnboarding");
   const savedProfile = readOnboardingProfile(project);
@@ -323,7 +316,7 @@ type FinishView = {
  * only once the server holds the stamp, so a refused write keeps the person on
  * the step with the reason.
  */
-function useFinish(projectId: string, onFinished: () => void): FinishView {
+function useFinish(projectId: string, onFinished: (started: boolean) => void): FinishView {
   const t = useTranslations("workspaceOnboarding");
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -333,13 +326,14 @@ function useFinish(projectId: string, onFinished: () => void): FinishView {
     setBusy(true);
     setError(null);
     try {
-      const updated = await setWorkspaceOnboardingComplete(projectId, true);
+      const { onboarding_completed_now: started, ...updated } =
+        await setWorkspaceOnboardingComplete(projectId, true);
       await queryClient.cancelQueries({
         queryKey: qk.project.summary(projectId),
       });
       queryClient.setQueryData(qk.project.summary(projectId), updated);
       forgetSignupChannel();
-      onFinished();
+      onFinished(started === true);
     } catch (cause) {
       setError(t("finish.failed", { reason: errorText(cause) }));
       setBusy(false);
@@ -384,7 +378,6 @@ function SkipButton({
     <Button
       type="button"
       variant="link"
-      size="sm"
       className="text-muted-foreground hover:text-foreground hit-area-2 no-underline hover:no-underline"
       disabled={disabled}
       onClick={onClick}
@@ -393,19 +386,6 @@ function SkipButton({
     </Button>
   );
 }
-
-/** Each use case's mark in the one-click list. */
-const USE_CASE_ICONS: Record<OnboardingUseCase, Icon> = {
-  founder: RocketLaunchIcon,
-  engineering: CodeIcon,
-  product_design: PenNibIcon,
-  sales: HandshakeIcon,
-  marketing: MegaphoneIcon,
-  support: LifebuoyIcon,
-  finance_ops: CalculatorIcon,
-  hr_recruiting: UsersThreeIcon,
-  other: DotsThreeIcon,
-};
 
 /**
  * One question, one click: the pick is saved and the wizard moves on. The
@@ -451,37 +431,13 @@ function ProfileStep({
 
   return (
     <div className="flex flex-col gap-4">
-      <div
-        role="group"
-        aria-label={t("profile.title")}
-        className="grid grid-cols-1 gap-2 sm:grid-cols-2"
-      >
-        {useCases.map((id) => {
-          const Mark = USE_CASE_ICONS[id];
-          return (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={saved.use_case === id}
-              aria-busy={saving === id || undefined}
-              disabled={saving !== null}
-              onClick={() => void pick(id)}
-              className={cn(
-                "bg-popover text-foreground hover:bg-accent flex h-12 items-center gap-3 rounded-md border px-4 text-left text-sm transition-colors duration-fast disabled:opacity-60",
-                "focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
-                saved.use_case === id && "border-foreground",
-              )}
-            >
-              {saving === id ? (
-                <SessionDotMatrix size={14} className="shrink-0" />
-              ) : (
-                <Mark className="text-muted-foreground size-4 shrink-0" />
-              )}
-              <span className="min-w-0 truncate">{t(`useCases.${id}`)}</span>
-            </button>
-          );
-        })}
-      </div>
+      <OnboardingOptions
+        label={t("profile.title")}
+        options={useCases.map((id) => ({ id, label: t(`useCases.${id}`), mark: USE_CASE_ICONS[id] }))}
+        value={saved.use_case}
+        saving={saving}
+        onPick={(id) => void pick(id)}
+      />
       {error ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
@@ -554,7 +510,6 @@ function ModelStep({
             <Button
               type="button"
               variant="outline"
-              size="sm"
               onClick={models.retry}
             >
               {t("tryAgain")}
@@ -562,7 +517,7 @@ function ModelStep({
           </AlertActions>
         </Alert>
       ) : models.ready > 0 ? (
-        <div className="bg-popover flex items-center gap-3 rounded-md border px-3 py-3 text-sm">
+        <div className="bg-popover flex items-center gap-3 rounded-lg border px-3 py-3 text-sm">
           <StatusMark done />
           <span className="text-foreground">
             {t("model.ready", { count: models.ready })}
@@ -879,7 +834,6 @@ function AppsStep({ projectId, useCase, apps, picked, pendingCount, signedIn, on
             <Button
               type="button"
               variant="outline"
-              size="sm"
               onClick={() => {
                 apps.refresh();
                 catalog.refetch();
@@ -895,7 +849,7 @@ function AppsStep({ projectId, useCase, apps, picked, pendingCount, signedIn, on
           <MagnifyingGlassIcon />
         </InputGroupSearchIcon>
         <InputGroupSearchInput
-          size="md"
+          size="lg"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder={t("apps.search")}
@@ -944,7 +898,7 @@ function AppsStep({ projectId, useCase, apps, picked, pendingCount, signedIn, on
           ) : catalog.hasMore && !loading ? (
             // The fallback when the scroll marker cannot load the next page.
             <div className="flex justify-center py-3">
-              <Button type="button" variant="outline" size="sm" onClick={() => catalog.loadMore()}>
+              <Button type="button" variant="outline" onClick={() => catalog.loadMore()}>
                 {t("apps.loadMore")}
               </Button>
             </div>
@@ -992,7 +946,7 @@ function AppTile({ entry, selected, connected, onToggle }: {
       aria-disabled={connected || undefined}
       onClick={connected ? undefined : onToggle}
       className={cn(
-        "bg-popover flex h-12 w-full items-center gap-2.5 rounded-md border px-2.5 text-left transition-colors duration-fast outline-none",
+        "bg-popover flex h-12 w-full items-center gap-2.5 rounded-lg border px-2.5 text-left transition-colors duration-fast outline-none",
         "focus-visible:ring-ring/50 focus-visible:ring-[3px]",
         connected
           ? "cursor-default"
@@ -1138,7 +1092,6 @@ function ConnectStep({
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
                   disabled={connecting !== null}
                   aria-busy={connecting === entry.key || undefined}
                   aria-label={t("apps.connectName", { name: entry.name })}
@@ -1322,7 +1275,7 @@ function InviteeMark({ email }: { email: string }) {
   return (
     <span
       aria-hidden
-      className="bg-muted flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-md"
+      className="bg-muted flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg"
       style={missing ? { backgroundColor: chalk.background, color: chalk.foreground } : undefined}
     >
       {missing ? (
@@ -1363,7 +1316,7 @@ function AppRow({
 }) {
   const t = useTranslations("workspaceOnboarding");
   return (
-    <li className="bg-popover flex items-center gap-3 rounded-lg border px-3 py-2.5">
+    <li className="bg-popover flex items-center gap-3 rounded-xl border px-3 py-2.5">
       {logo}
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="text-foreground truncate text-sm font-medium">{name}</span>

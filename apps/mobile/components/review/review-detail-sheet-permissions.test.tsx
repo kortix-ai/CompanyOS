@@ -19,11 +19,18 @@ type Can = { allowed: boolean; reason: string | null; isLoading: boolean; isErro
 const can = (allowed: boolean, isLoading = false): Can => ({ allowed, reason: null, isLoading, isError: false });
 let cans: Record<string, Can> = {};
 const probes: Array<{ target: unknown; actions: readonly string[] }> = [];
-let sendCalls: Array<{ itemId: string; verdict: string }> = [];
+let sendCalls: Array<{ itemId: string; verdict: string; plan?: Record<string, unknown> }> = [];
+// The revision of the diff on screen (A6.9): what `useReviewedAccept` reads
+// when the person decides. A test moves it inside the confirm window.
+let revisionOnScreen: number | undefined;
 // The Merge/dismiss confirm (`AlertDialog`): its `open` and the footer's
 // two buttons, captured so a test can drive the dialog like the real one.
 let alertOpen: boolean | null = null;
 let alertOnOpenChange: ((open: boolean) => void) | null = null;
+// iOS confirms through the native alert (`showNativeConfirm`): the requests it
+// got, and whether this render is iOS.
+let nativeConfirm = false;
+let nativeRequests: Array<{ title: string; confirmLabel: string; destructive?: boolean; onConfirm: () => void; onCancel?: () => void }> = [];
 let rows: string[] = [];
 let body: any;
 let previewData: { is_up_to_date: boolean; can_merge: boolean; conflicts: string[] } | undefined;
@@ -33,6 +40,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   'react-native': { View: host('View'), useWindowDimensions: () => ({ width: 400, height: 800 }) },
   nativewind: { useColorScheme: () => ({ colorScheme: 'light' }) },
   'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
+  '@/components/kortix/native-sheet': { NATIVE_SHEET_AVAILABLE: false },
   '@/components/kortix/sheet-parts': { SheetFooter: host('Footer'), SheetScrollView: host('Scroll') },
   '@kortix/sdk/react': {
     useCans: (target: unknown, actions: readonly string[]) => {
@@ -50,6 +58,7 @@ const fakes: Record<string, Record<string, unknown>> = {
       return React.createElement('Sheet', null, props.children, props.footerComponent?.({}));
     }),
     useSheetBackground: () => 'sheet',
+    useContentSheetBottomInset: () => 0,
     // The real close-then slot: the queued-verdict dialog depends on its
     // defer/take semantics, so the mock carries it through rather than
     // stubbing it.
@@ -83,7 +92,11 @@ const fakes: Record<string, Record<string, unknown>> = {
     reviewDetailRows: () => [],
     splitFilePath: (path: string) => ({ name: path }),
   },
-  '@/lib/review/use-review': { useReviewVerdict: () => ({ mutate: (args: any) => sendCalls.push(args) }) },
+  '@/lib/review/use-review': {
+    useReviewVerdict: () => ({ mutate: (args: any) => sendCalls.push(args) }),
+    useReviewedAccept: () => (itemId: string, verdict: string) =>
+      itemId.startsWith('cr:') && verdict === 'approve' ? { expectedRevision: revisionOnScreen } : undefined,
+  },
   '@/components/ui/alert-dialog': {
     AlertDialog: ({ open, onOpenChange, children }: any) => {
       alertOpen = open;
@@ -99,6 +112,10 @@ const fakes: Record<string, Record<string, unknown>> = {
     // to the dialog close.
     AlertDialogCancel: ({ children }: any) =>
       React.createElement('alert-cancel', null, React.cloneElement(children, { onPress: () => alertOnOpenChange?.(false) })),
+  },
+  '@/components/kortix/confirm-dialog': {
+    usesNativeConfirm: () => nativeConfirm,
+    showNativeConfirm: (request: (typeof nativeRequests)[number]) => nativeRequests.push(request),
   },
   '@/lib/utils/open-link': { openLink: async () => {} },
   '@/stores/session-prompt-request-store': {
@@ -162,8 +179,11 @@ function renderAs(item: unknown, next: Record<string, Can>, requireLiveApproval 
 afterEach(() => {
   act(() => tree?.unmount());
   tree = undefined;
+  nativeConfirm = false;
+  nativeRequests = [];
   probes.length = 0;
   previewData = undefined;
+  revisionOnScreen = undefined;
 });
 
 /** The pinned footer's verdict labels, left to right in source order. */
@@ -201,6 +221,16 @@ describe('review sheet verdicts', () => {
     renderAs(CHANGE, MANAGER);
     expect(footer()).toEqual(['Request changes', 'Merge']);
     expect(rows).toContain('Close change request');
+  });
+
+  test('verdict labels can wrap and the overlaid footer reserves its measured height', () => {
+    renderAs(CHANGE, MANAGER);
+    const actions = tree.root.findByType('Footer');
+    const request = actions.findAllByType('Text').find((node: any) => node.props.children === 'Request changes');
+    expect(request?.props.numberOfLines).toBeUndefined();
+    const footerRow = actions.findAllByType('View').find((node: any) => node.props.onLayout);
+    act(() => footerRow.props.onLayout({ nativeEvent: { layout: { height: 108 } } }));
+    expect(tree.root.findByType('Scroll').props.contentContainerStyle.paddingBottom).toBe(108);
   });
 
   test('a built-in member gets no Merge, no Request changes and no Close', () => {
@@ -368,7 +398,7 @@ describe('review sheet verdicts', () => {
     expect(alertOpen).toBe(true);
     const dialog = tree.root.findByType('alert-dialog');
     const title = dialog.findByType('alert-title').props.children;
-    expect(String(title)).toBe('Merge');
+    expect(String(title)).toBe('Merge “Refresh the pricing page”?');
     const confirm = dialog.findAllByType('Button').find((b: any) =>
       b.findAllByType('Text').some((t: any) => String(t.props.children) === 'Merge'));
     act(() => confirm.props.onPress());
@@ -385,5 +415,72 @@ describe('review sheet verdicts', () => {
     act(() => cancel.props.onPress());
     expect(sendCalls).toEqual([]);
     expect(alertOpen).toBe(false);
+  });
+  test('iOS: Merge confirms in the native alert, naming the change', () => {
+    nativeConfirm = true;
+    renderAs(CHANGE, MANAGER);
+    act(() => sheetRef.current.open());
+    pressVerdict('Merge');
+    expect(sendCalls).toEqual([]);
+    expect(nativeRequests).toHaveLength(1);
+    expect(nativeRequests[0]).toMatchObject({
+      title: 'Merge “Refresh the pricing page”?',
+      confirmLabel: 'Merge',
+      // Merge is the approve verdict: the default style, as on Android.
+      destructive: false,
+    });
+    expect(tree.root.findAllByType('alert-dialog')).toHaveLength(0);
+    act(() => nativeRequests[0].onConfirm());
+    expect(sendCalls).toHaveLength(1);
+    expect(sendCalls[0]).toMatchObject({ itemId: 'cr:42', verdict: 'approve', kind: 'change', number: 7 });
+  });
+
+  // Drive-style Access Plan A6.9: the Merge tap captures the revision of the
+  // diff on screen; the confirm sends that one, whatever is read meanwhile.
+  test('a re-read inside the Merge confirm window does not change the revision sent', () => {
+    revisionOnScreen = 2;
+    renderAs(CHANGE, MANAGER);
+    act(() => sheetRef.current.open());
+    pressVerdict('Merge');
+    // The sheet closed; the diff is read again while the dialog is up.
+    revisionOnScreen = 3;
+    const dialog = tree.root.findByType('alert-dialog');
+    const confirm = dialog.findAllByType('Button').find((b: any) =>
+      b.findAllByType('Text').some((t: any) => String(t.props.children) === 'Merge'));
+    act(() => confirm.props.onPress());
+    expect(sendCalls).toHaveLength(1);
+    expect(sendCalls[0].plan).toEqual({ call: 'merge', changeRequestId: '42', expectedRevision: 2 });
+  });
+
+  test('iOS: a re-read inside the native confirm does not change the revision sent', () => {
+    nativeConfirm = true;
+    revisionOnScreen = 2;
+    renderAs(CHANGE, MANAGER);
+    act(() => sheetRef.current.open());
+    pressVerdict('Merge');
+    revisionOnScreen = 3;
+    act(() => nativeRequests[0].onConfirm());
+    expect(sendCalls[0].plan).toEqual({ call: 'merge', changeRequestId: '42', expectedRevision: 2 });
+  });
+
+  test('a git change request (no revision on screen) merges with no revision key', () => {
+    renderAs(CHANGE, MANAGER);
+    act(() => sheetRef.current.open());
+    pressVerdict('Merge');
+    const dialog = tree.root.findByType('alert-dialog');
+    const confirm = dialog.findAllByType('Button').find((b: any) =>
+      b.findAllByType('Text').some((t: any) => String(t.props.children) === 'Merge'));
+    act(() => confirm.props.onPress());
+    expect(sendCalls[0].plan).toEqual({ call: 'merge', changeRequestId: '42' });
+  });
+
+  test('iOS: Cancel in the native alert sends nothing', () => {
+    nativeConfirm = true;
+    renderAs(CHANGE, MANAGER);
+    act(() => sheetRef.current.open());
+    pressVerdict('Merge');
+    act(() => nativeRequests[0].onCancel?.());
+    expect(sendCalls).toEqual([]);
+    expect(nativeRequests).toHaveLength(1);
   });
 });

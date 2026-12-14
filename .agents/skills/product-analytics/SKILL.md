@@ -145,6 +145,14 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
    - `automation`: a session's own token in a trigger, channel, API or system
      session. The event counts for the account's earliest owner.
    An API key, a service account or an OAuth app still sends nothing.
+   Third exception, decided 2026-12-11: `bot_message_posted` (a message joined
+   a Bot chat's DM) counts both sides of the chat. A person's prompt goes
+   through `capturePersonEvent`; an agent's `kortix board post` (a session's
+   own token) goes through `captureActorEvent`; the turn-end post the platform
+   writes counts for the person whose chat it is, as `bot_task_ready` does.
+   Counts only: `author`, `via` (`person`, `cli`, `auto`) and `bot_kind`,
+   never the text or a file name. `via`, not `source`: both capture paths set
+   `source` to the request surface.
 
 ## Mobile app (decision 2026-11-30)
 
@@ -181,7 +189,8 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
 | `demo_requested` | web | the demo form was stored (`/api/demo-request` 2xx) | `source`, `qualified`, `location` |
 | `demo_booked` | web | a call was booked in the form's calendar | `source`, `location` |
 | `story_progress` | web | a scroll story (`/stories/<slug>`) passed 25, 50 or 75 % of the way to its last frame, or its last frame shows (100); once each per page view | `story` (slug), `percent` |
-| `auth_completed` | web | the browser lands after sign-up or sign-in | `kind` (`signup`/`login`), `method` |
+| `auth_completed` | web | the browser lands after sign-up or sign-in. `signup`: the account is under 60 s old, or this is its first sign-in (no `terms_accepted_at` yet) within 7 days. `auth_event` stays in the URL until PostHog has the event (`auth-event-tracker.tsx`) | `kind` (`signup`/`login`), `method` |
+| `signup_question_answered` | web | a new person answers or skips a question between sign-up and the trial Checkout (`features/workspace/new/signup-questions.tsx`); sent on the click, so it survives a person who leaves at the card. Changing an answer sends it again | `question` (`heard_from`, `use_case`), `answer` (the option's id, or `skipped`) |
 | `screen_ready` | web | an app screen (signed-in and token pages; Speed Insights covers the rest) shows its data, once per navigation (`lib/analytics/screen-timing.ts`): the React Query reads behind it settled (no request for 0.5 s), or, on the session screen, the saved conversation is visible. A new session, a fully cached screen, a hidden tab and anything over 60 s send nothing | `screen` (route template, `/workspaces/:id`), `duration_ms`, `navigation` (`load`: from the browser's navigation start; `route`: from the in-app route change), `fetches` (React Query fetches it took) |
 | `setup_prompt_copied` | web | a Loopmaxxing copy button (or its C key) put the setup prompt on the clipboard | `template` (the one the prompt names, else `none`), `method` (`button`/`key`), `location` |
 | `agent_setup_cta_clicked` | web | "Set up with your coding agent" on the homepage opened its dialog (`features/marketing/agent-setup/agent-setup-cta.tsx`); once per click | `source` (`homepage`), `page_path`, `prompt_version` |
@@ -343,6 +352,79 @@ PostHog stores the first campaign a person arrived with as person properties
 that add a click id (`gclid`, `fbclid`, `msclkid`, `li_fat_id`, `ttclid`) need
 no tagging beyond their own auto-tagging.
 
+### Google Ads conversions
+
+Google Ads counts these conversions, uploaded from PostHog by the destination
+"Google Ads Conversions" (template `template-google-ads`, import from clicks).
+A person cannot use the app before the card is in, so the card is the goal the
+campaigns bid on (decision 2026-12-14); the sign-up is only observed.
+
+| Google Ads conversion action | PostHog event | Consent read from | Role |
+|---|---|---|---|
+| Card connected (PostHog) | `subscription_activated` (a signup trial or a paid plan; the API sends it from the Stripe webhook) | `person.properties.ad_consent` | primary |
+| Sign-up (PostHog) | `auth_completed` with `kind: signup` | `event.properties.ad_consent` | secondary |
+| Call booked (PostHog) | `demo_booked` | `event.properties.ad_consent` | primary |
+
+Status 2026-12-14: the card row is not in the destination yet. It needs the
+conversion action in Google Ads and a production release that writes
+`person.properties.ad_consent`. Until then the sign-up stays primary.
+
+The upload matches the ad click by its click ID. The destination reads
+`event.properties.gclid` first, then the person's `gclid` and `$initial_gclid`
+(the same order for `gbraid` and `wbraid`). Read the event first: posthog-js
+keeps the landing page's campaign parameters on later events of the visit, but
+the person gets them only after the sign-up merge. Measured 2026-12-11 over 30
+days: 14 of 17 tagged sign-ups carried `utm_source` on `auth_completed`, and
+only 3 had it on the person at that moment. An event without a click ID is not
+sent. The email field stays empty, so no hashed email goes to Google. The
+destination drops internal and test users (the project's test-account filter).
+
+Both send only events with `ad_consent: granted` (decision 2026-12-11). Every
+web event carries `ad_consent` (`granted`, `denied`, `unknown`), read from the
+CookieYes `advertisement` category (`readAdConsent` in `posthog-config.ts`).
+A server event cannot read the banner cookie, so the web also writes the answer
+to the person (`adConsentPersonProperty`: at sign-in, on every page load of a
+signed-in person, and when they change it). `unknown` is never written: a
+second browser that was never asked keeps the earlier answer.
+A visitor who rejected or never answered the advertising category is never
+sent to Google. The sign-up is the web event, not `user_signed_up`: the API
+cannot read the banner cookie. GTM cannot fire these conversions because it
+never loads on signed-in pages.
+
+### Website visitor identification (RB2B, decision 2026-12-11)
+
+RB2B (Retention.com, US) names the company behind a kortix.com visit, and for
+a US visitor the person's business profile. It posts each visit to the team's
+Slack channel; the RB2B dashboard (app.rb2b.com) lists them too. It is not a
+PostHog event and not a DPA subprocessor: it never sees a signed-in page.
+
+- The loader is `components/analytics/rb2b-tracker.tsx`. `ConsentGate` mounts
+  it, so it runs only on marketing pages where the CookieYes banner shows.
+  Never on a signed-in page, /auth or in the desktop app.
+- `rb2bMayLoad` in `lib/analytics/rb2b.ts` decides: host `kortix.com` or
+  `www.kortix.com`, and the CookieYes `advertisement` category granted. GTM's
+  consent defaults grant it in the US and deny it elsewhere until the visitor
+  accepts. Dev, staging and previews never load it.
+- One run of the RB2B script sends one page view, ~3 s after it loads. A
+  client-side route change replaces the script element. Leaving the marketing
+  pages calls `window._rb2bCleanup()`, so an unsent visit never carries the
+  next page's URL.
+- The CSP `script-src` lists `ddwl4m2hdecbv.cloudfront.net` (the script) and
+  `b-code.liadm.com` (LiveIntent, which it loads). Its other calls are
+  `fetch`, which the CSP does not restrict. A blocked host shows as a
+  `[csp-report]` warning in the web logs.
+- The privacy policy (`/legal?tab=privacy`, section Cookies and analytics)
+  names RB2B and its opt-out link. Change both together.
+- Test the loader locally with `NEXT_PUBLIC_RB2B_LOCAL=true` in
+  `apps/web/.env.local`, then set the banner cookie by hand:
+  `document.cookie = 'cookieyes-consent=' + encodeURIComponent('consent:yes,action:yes,advertisement:yes')`
+  and dispatch `cookieyes_consent_update`. The script counts only hosts that
+  contain kortix.com, so a local visit never reaches RB2B.
+- In production, "Test script on website" on RB2B's Script page opens
+  kortix.com with `?verifyge=true`; the script reports back and closes the
+  popup. Outside the US, accept advertising cookies on kortix.com in that
+  browser first, or the script never loads and the test fails.
+
 Tag every link we publish. Lowercase, `_` between words, no spaces:
 
 | Parameter | Meaning | Example values |
@@ -360,16 +442,21 @@ Examples:
   `…&utm_content=pinned_comment`
 - A paid Meta ad: `?utm_source=meta&utm_medium=paid_social&utm_campaign=launch_2026_11&utm_content=cut_30s`
 
-A viewer who types `kortix.com` by hand arrives as `$direct`. The PostHog
-survey "Acquisition: how did you hear about us" catches them: one question,
-shown once, 15 s after an app page (`/projects…`, now `/workspaces`) loads, to
-people whose `signed_up_at` is within 7 days — and only once a workspace
-exists: automatic survey display is off (`posthog-client.ts`) because the
-survey pinned the create-first-workspace landing of an empty account behind
-itself (dogfood signature `dogfood:auth-signup-onboarding:survey-modal-blocks-first-landing`).
-The chooser displays it through `apps/web/src/lib/analytics/survey-gate.ts`.
-The answer is the event property
-`$survey_response_709452a5-5925-4704-a85a-0618d2f78ed3` on `survey sent`.
+A viewer who types `kortix.com` by hand arrives as `$direct`. The sign-up
+question "How did you hear about Kortix?" catches them. Every new person sees
+it before the trial Checkout, next to "What will you use Kortix for?"
+(`apps/web/src/features/workspace/new/signup-questions.tsx`), and can skip
+both. The answers are `signup_question_answered` events; the use case is also
+saved on the workspace (`onboarding.use_case`). The "Kortix · Acquisition"
+dashboard shows both, and how many people per source put in a card.
+
+It replaces the PostHog popover survey "Acquisition: how did you hear about
+us" (`survey sent`, 2026-10 to 2026-11-15). That survey waited for an URL with
+`/projects` and for the workspace chooser. The app moved to `/workspaces` and
+new people stopped seeing the chooser, so it got 0 answers from about 1,500
+sign-ups in four weeks, and nothing reported it. Surveys are off in the web
+app (`disable_surveys` in `posthog-client.ts`): a question we depend on is a
+screen in the product, not a popover with a URL condition.
 
 ### Session speed records
 
@@ -402,6 +489,14 @@ milliseconds.
 | `box_daemon_start_ms`, `box_config_ms`, `box_runtime_start_ms`, `box_ready_ms` | box | the daemon's own boot marks, until the runtime is ready; `box_daemon_ms` is their total |
 | `ready_seen_ms` | API | the box reported ready → a person's `/start` saw it |
 
+Two facts split `box_config_ms`. `path_access`: the box holds its agent's view
+of the config (Drive-style access), not the whole config. `config_source`:
+`published` (the release the API signed at session create, no API call) or
+`route` (the box asked the API). The time from a config or access change to the
+box that applied it is `ms_since_change` on the API log line `[projects]
+triggered config convergence finished`; `context` names the change
+(`iam:assignment` is an access change).
+
 - The web and desktop apps report their three steps through `POST
   /v1/workspaces/:id/sessions/:sid/prompt-timings` (`reportPromptTiming`,
   `startReplyTiming` and `observeReplyTiming` in `@kortix/sdk`). Only the
@@ -433,7 +528,7 @@ README). They follow the design of the closed PR #7144.
 | How workspaces use triggers, connectors, apps and artifacts, and who does the work (person, agent, automation); secrets, flags, billing gates | Kortix · Setup & adoption |
 | How long screens take to show their data, by continent, country and screen (`screen_ready`) | Kortix · Speed |
 | Where a prompt's wait and a boot's time go, step by step (`reply_started`, `session_started`) | Kortix · Session speed |
-| Visitors, referrers, UTM, landing pages, first-touch signups, survey answers | Kortix · Acquisition |
+| Visitors, referrers, UTM, landing pages, first-touch signups, sign-up question answers | Kortix · Acquisition |
 | Each scroll story: visitors, how far they scroll (all, phone vs desktop), which button they press, demo opened → requested → booked, signups | Kortix · Stories |
 | Goals, visitor → paid, signup → paid, time to paid, billing gate → paid (by workspace), billing modal → paid (by trigger) | Kortix · Conversion |
 | Does the setup prompt end in working loops, which coding agent ran it, where onboard stops | Kortix · Setup |

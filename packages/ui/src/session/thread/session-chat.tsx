@@ -1,6 +1,6 @@
 'use client';
 
-
+import { registerChatOlderLoader } from './older-history-registry';
 import { withWorkspaceSkills } from '../composer/workspace-skills';
 import { parseModelSwitches, placeModelSwitches } from './model-switches';
 import { uiRoutes } from '../../lib/routes';
@@ -11,6 +11,7 @@ import { SessionConnectRequestsProvider } from '../prompts/session-connect-card'
 import { childSessionHref } from '../tool/tools/session-spawn-urls';
 import { SessionPermissionPrompt } from '../prompts/session-permission-prompt';
 import { NeedsInputStatus } from '../prompts/needs-input-status';
+import { ScrollToLatestButton, type ScrollToLatestStatus } from './scroll-to-latest-button';
 import { useSessionWallpaperLayer } from '../panel/session-wallpaper-layer';
 import { useTranslations } from '../../i18n';
 import { errorMessageOf, isDeliveredButDisconnected } from '../../internal/lib/delivered-but-disconnected';
@@ -47,7 +48,6 @@ import {
 } from '@kortix/sdk/react';
 import {
   ArrowBendUpLeftIcon,
-  CaretDownIcon,
   StackIcon as Layers,
 } from '@phosphor-icons/react';
 import { m } from 'motion/react';
@@ -439,6 +439,8 @@ interface SessionChatProps {
   readOnly?: boolean;
   /** The composer's placeholder (a channel thread says "Reply…"). Default: the composer's own. */
   composerPlaceholder?: string;
+  /** Drawn on the composer card's top edge, joined to it (`cardTab`). */
+  composerTop?: React.ReactNode;
   /**
    * Drawn in the composer's slot, in flow, when `readOnly`: a terminal
    * session state (stopped with no computer, lost computer, failed start)
@@ -524,6 +526,7 @@ export function SessionChat({
   transparent = false,
   readOnly,
   composerPlaceholder,
+  composerTop,
   inputReplacement,
   initialScrollTop,
   savedHistoryScope,
@@ -1822,6 +1825,15 @@ export function SessionChat({
       if (releaseOlderAnchorRef.current === release) releaseOlderAnchor();
     }, 2 * OLDER_LOADING_MIN_MS);
   }, [loadOlder, scrollRef, contentRef, releaseOlderAnchor]);
+  // The side panel loads the rest of the session's history through this same anchored pull
+  // (`older-history-registry.ts`), so the transcript never jumps while it fills.
+  // Only the chat that owns the session (its root thread) pulls for the panel, never a
+  // sub-agent's chat, whose pull reads its own thread.
+  const ownsRootThread = !!sessionState;
+  useEffect(() => {
+    if (!projectSessionId || !ownsRootThread) return;
+    return registerChatOlderLoader(projectSessionId, handleLoadOlder);
+  }, [projectSessionId, ownsRootThread, handleLoadOlder]);
   const olderSentinelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = olderSentinelRef.current;
@@ -2136,6 +2148,27 @@ export function SessionChat({
     // The raw SSE slot: any status but idle (busy, retry).
     rawSlotBusy: !!sessionStatus && sessionStatus.type !== 'idle',
   });
+  // What the scroll-to-latest button says while the reader is scrolled up.
+  // A live ask (the run is blocked on it) outranks the work streaming below;
+  // a parked question only shows once nothing else is going on.
+  const scrollToLatestQuestion = liveQuestions[0] ?? (lastTurnWorking ? null : activePendingQuestion);
+  const scrollToLatestStatus: ScrollToLatestStatus = liveQuestions.length
+    ? 'question'
+    : livePermissions.length
+      ? 'permission'
+      : lastTurnWorking
+        ? 'working'
+        : scrollToLatestQuestion
+          ? 'question'
+          : pendingPermissions.length || approvalShown
+            ? 'permission'
+            : accessShown
+              ? 'access'
+              : 'idle';
+  // Every live ask counts toward "Answer # questions", not only the first.
+  const scrollToLatestQuestionCount = liveQuestions.length
+    ? Math.max(1, liveQuestions.reduce((total, ask) => total + ask.questions.length, 0))
+    : (scrollToLatestQuestion?.questions.length ?? 1);
   /**
    * The prompts the server still holds in its inbox, in queue order: their
    * turns render after the transcript and the agent is provably not on them
@@ -4609,6 +4642,42 @@ export function SessionChat({
     [handleSend],
   );
 
+  // Memoize context value and Composer callbacks so `ProjectFilesProvider` and
+  // `memo(ComposerImpl)` stay referentially stable across streaming renders.
+  const projectFilesContextValue = useMemo(
+    () => ({ projectId: projectId ?? '', ref: outcomesBaseRef, defaultBranch: outcomesBaseRef }),
+    [projectId, outcomesBaseRef],
+  );
+  const queueEditRef = useRef(queueEdit);
+  queueEditRef.current = queueEdit;
+  const handleComposerSend = useCallback(
+    async (
+      text: string,
+      files?: Parameters<typeof handleSend>[1],
+      mentions?: Parameters<typeof handleSend>[2],
+      attachments?: Parameters<typeof handleSend>[3],
+      placement?: Parameters<typeof composerSendDelivery>[0],
+    ) => {
+      if (await queueEditRef.current.save(text)) return;
+      // Enter or Cmd/Ctrl+Enter while a turn runs steers it (one delivery mode).
+      await handleSend(
+        text,
+        files,
+        mentions,
+        attachments,
+        composerSendDelivery(placement ?? 'transcript', isBusyRef.current),
+      );
+    },
+    [handleSend],
+  );
+  const handleComposerPrefillApplied = useCallback(
+    (id: number) => {
+      useSessionComposerPrefillStore.getState().clearPrefill(sessionId, id);
+    },
+    [sessionId],
+  );
+  const handleComposerArrowUpAtStart = useCallback(() => queueEditRef.current.takeBack(), []);
+
   if (isDataLoading) {
     // A transcript read that genuinely FAILED (not a waking box — the SDK keeps
     // those on `loading` and retries them itself) gets an explicit retry, not
@@ -4624,7 +4693,7 @@ export function SessionChat({
             <p className="text-muted-foreground text-sm">
               {tHardcodedUi.raw('i18nComplete.text8d0cef2d3405')}
             </p>
-            <Button variant="outline" size="sm" onClick={() => retryTranscript()}>
+            <Button variant="outline" onClick={() => retryTranscript()}>
               {tHardcodedUi.raw('i18nComplete.text942087cc2d41')}
             </Button>
           </div>
@@ -4662,9 +4731,7 @@ export function SessionChat({
         `SessionOutcomesProvider` and `ChangeRequestDetailDialog` below both read
         their project id from this context, which is what keeps them on the same
         React Query cache entry (see `outcomes/session-outcomes-provider.tsx`). */}
-    <ProjectFilesProvider
-      value={{ projectId: projectId ?? '', ref: outcomesBaseRef, defaultBranch: outcomesBaseRef }}
-    >
+    <ProjectFilesProvider value={projectFilesContextValue}>
       {/* A file dropped anywhere on the session's column attaches to its
           composer, not only on the composer card. */}
       <ComposerDropZone
@@ -4686,7 +4753,7 @@ export function SessionChat({
           <div
             data-print-hide
             role="status"
-            className="bg-popover text-muted-foreground fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-lg border px-4 py-2 text-xs shadow-md"
+            className="bg-popover text-muted-foreground fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-xl border px-4 py-2 text-xs shadow-md"
           >
             <Loading className="size-3.5 shrink-0" />
             {tHardcodedUi.raw('i18nComplete.text7dac2ca010fe')}
@@ -4763,7 +4830,7 @@ export function SessionChat({
               {/* An anchor, not a button: home is known at render time, so Next
                   prefetches it and the click never runs a cold RSC fetch that
                   could degrade into a full page load. */}
-              <Button asChild variant="outline" size="sm">
+              <Button asChild variant="outline">
                 <Link
                   href="/"
                   prefetch
@@ -4857,8 +4924,7 @@ export function SessionChat({
                           olderAutoloadExhausted({ hasOlder, autoLoadedPages }) && (
                             <Button
                               type="button"
-                              variant="outline-ghost"
-                              size="sm"
+                              variant="outline"
                               onClick={() => void handleLoadOlder()}
                             >
                               {tHardcodedUi.raw('i18nComplete.textf17671d83db0')}
@@ -4871,8 +4937,7 @@ export function SessionChat({
                             </span>
                             <Button
                               type="button"
-                              variant="outline-ghost"
-                              size="sm"
+                              variant="outline"
                               onClick={() => void handleLoadOlder()}
                             >
                               {tHardcodedUi.raw('i18nComplete.text942087cc2d41')}
@@ -5241,8 +5306,8 @@ export function SessionChat({
                         {/* The approval card stays mounted to report when it has an
                             ask; its status line and frame show only then. */}
                         <div className={cn('w-full', approvalShown ? 'mt-6' : 'hidden')}>
-                          {approvalShown ? <NeedsInputStatus /> : null}
-                          <div className={cn(approvalShown && 'bg-background rounded-lg border')}>
+                          {approvalShown ? <NeedsInputStatus ask="approval" /> : null}
+                          <div className={cn(approvalShown && 'bg-background rounded-xl border')}>
                             <SessionApprovalPrompt onDockedChange={setApprovalShown} />
                           </div>
                         </div>
@@ -5358,7 +5423,6 @@ export function SessionChat({
                 >
                   <Button
                     onClick={handleSelectionReply}
-                    size="sm"
                     className="animate-in fade-in-0 zoom-in-95 duration-normal origin-bottom px-3 text-xs ease-out has-[>svg]:px-3"
                   >
                     {tHardcodedUi.raw('i18nComplete.textc253f451bdd5')}
@@ -5376,29 +5440,13 @@ export function SessionChat({
                 />
               )}
 
-              <div
-                className={cn(
-                  'absolute inset-x-0 bottom-4 z-20 flex justify-center',
-                  !showScrollButton && 'pointer-events-none',
-                )}
-              >
-                <Button
-                  variant="outline"
-                  size="icon-md"
-                  aria-label={tQueue('scrollToBottom')}
-                  aria-hidden={!showScrollButton}
-                  tabIndex={showScrollButton ? undefined : -1}
-                  className={cn(
-                    'hit-area-2 bg-background hover:bg-muted rounded-full',
-                    'transition-[opacity,scale] ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:scale-100 motion-reduce:transition-opacity',
-                    showScrollButton
-                      ? 'duration-normal scale-100 opacity-100'
-                      : 'duration-fast scale-[0.97] opacity-0',
-                  )}
+              <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center">
+                <ScrollToLatestButton
+                  visible={showScrollButton}
+                  status={scrollToLatestStatus}
+                  questionCount={scrollToLatestQuestionCount}
                   onClick={smoothScrollToAbsoluteBottom}
-                >
-                  <CaretDownIcon className="size-4" />
-                </Button>
+                />
               </div>
             </div>
           )}
@@ -5425,24 +5473,12 @@ export function SessionChat({
                 // focus onto a phone keyboard.
                 // A thread a space's chat opened by itself does not take the focus (`ComposerAutoFocusContext`).
                 autoFocus={deferComposerFocus || !composerAutoFocus ? false : undefined}
-                onSend={async (text, files, mentions, attachments, placement) => {
-                  if (await queueEdit.save(text)) return;
-                  // Enter or Cmd/Ctrl+Enter while a turn runs steers it (one delivery mode).
-                  await handleSend(
-                    text,
-                    files,
-                    mentions,
-                    attachments,
-                    composerSendDelivery(placement ?? 'transcript', isBusyRef.current),
-                  );
-                }}
+                onSend={handleComposerSend}
                 prefill={composerPrefill}
-                onPrefillApplied={(id) => {
-                  useSessionComposerPrefillStore.getState().clearPrefill(sessionId, id);
-                }}
+                onPrefillApplied={handleComposerPrefillApplied}
                 // Up from the first row takes the queue back; the placeholder
                 // says so while there is something to take.
-                onArrowUpAtStart={() => queueEdit.takeBack()}
+                onArrowUpAtStart={handleComposerArrowUpAtStart}
                 // A host placeholder ("Reply…") is static: the rotating tips would replace it.
                 hint={
                   canTakeBackQueue ? tHardcodedUi.raw('i18nComplete.text03a01dd53ffa') : composerPlaceholder
@@ -5515,6 +5551,7 @@ export function SessionChat({
                 questionCanAct={questionAction.canAct}
                 onQuestionAction={handleQuestionAction}
                 aboveSlot={chatAboveSlot}
+                cardTab={composerTop}
                 toolbarSlot={chatToolbarSlot}
                 underbarSlot={chatUnderbarSlot}
                 // The shell can now render on a cached transcript alone, i.e. before

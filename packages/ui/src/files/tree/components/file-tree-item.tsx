@@ -230,7 +230,7 @@ export function FileTreeItem({
   const content = isRenaming ? (
     <div
       className={cn(
-        'flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-sm',
+        'flex w-full items-center gap-2 rounded-xl px-3 py-1.5 text-sm',
         node.ignored && 'opacity-50',
       )}
     >
@@ -252,7 +252,7 @@ export function FileTreeItem({
             else cancelRename();
           }}
           className={cn(
-            'bg-card focus:ring-primary/50 selection:bg-primary/15 selection:text-foreground h-7 w-full rounded-2xl border px-3 text-sm outline-none focus:ring-2',
+            'bg-card focus:ring-primary/50 selection:bg-primary/15 selection:text-foreground h-7 w-full rounded-3xl border px-3 text-sm outline-none focus:ring-2',
             nameConflict && 'border-destructive focus:ring-destructive/30',
           )}
         />
@@ -276,7 +276,7 @@ export function FileTreeItem({
       onDrop={handleDrop}
       onClick={onClick}
       className={cn(
-        'flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm transition-colors',
+        'flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-1.5 text-left text-sm transition-colors',
         'hover:bg-muted/80',
         node.ignored && 'opacity-50',
         isCut && 'opacity-40',

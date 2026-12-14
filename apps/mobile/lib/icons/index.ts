@@ -179,6 +179,7 @@ import { TerminalIcon as TerminalGlyph } from 'phosphor-react-native/src/icons/T
 import { TerminalWindowIcon as TerminalWindowGlyph } from 'phosphor-react-native/src/icons/TerminalWindow';
 import { TextTIcon as TextTGlyph } from 'phosphor-react-native/src/icons/TextT';
 import { TrashIcon as TrashGlyph } from 'phosphor-react-native/src/icons/Trash';
+import { TrayIcon as TrayGlyph } from 'phosphor-react-native/src/icons/Tray';
 import { TreeStructureIcon as TreeStructureGlyph } from 'phosphor-react-native/src/icons/TreeStructure';
 import { TrendDownIcon as TrendDownGlyph } from 'phosphor-react-native/src/icons/TrendDown';
 import { TrendUpIcon as TrendUpGlyph } from 'phosphor-react-native/src/icons/TrendUp';
@@ -379,6 +380,7 @@ export const TerminalIcon = withAppWeight(TerminalGlyph, 'TerminalIcon');
 export const TerminalWindowIcon = withAppWeight(TerminalWindowGlyph, 'TerminalWindowIcon');
 export const TextTIcon = withAppWeight(TextTGlyph, 'TextTIcon');
 export const TrashIcon = withAppWeight(TrashGlyph, 'TrashIcon');
+export const TrayIcon = withAppWeight(TrayGlyph, 'TrayIcon');
 export const TreeStructureIcon = withAppWeight(TreeStructureGlyph, 'TreeStructureIcon');
 export const TrendDownIcon = withAppWeight(TrendDownGlyph, 'TrendDownIcon');
 export const TrendUpIcon = withAppWeight(TrendUpGlyph, 'TrendUpIcon');

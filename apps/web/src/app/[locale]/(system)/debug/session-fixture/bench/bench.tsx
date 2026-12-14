@@ -382,7 +382,7 @@ export function SessionFixtureBench() {
               data-testid="bench-run"
               disabled={phase !== 'ready'}
               onClick={run}
-              className="border-border text-muted-foreground hover:text-foreground w-fit rounded-md border px-3 py-1.5 text-xs"
+              className="border-border text-muted-foreground hover:text-foreground w-fit rounded-lg border px-3 py-1.5 text-xs"
             >
               {phase}
             </button>

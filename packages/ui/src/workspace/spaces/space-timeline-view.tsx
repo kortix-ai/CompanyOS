@@ -143,7 +143,7 @@ function ThreadsLoadError({ threads }: { threads: SpaceThreads }) {
       size="sm"
       title={t('threadsLoadError')}
       action={
-        <Button variant="outline" size="sm" onClick={() => threads.refetch()}>
+        <Button variant="outline" onClick={() => threads.refetch()}>
           {t('retry')}
         </Button>
       }
@@ -158,7 +158,6 @@ function LoadEarlier({ threads }: { threads: SpaceThreads }) {
     <div className="flex justify-center px-5 py-2">
       <Button
         variant="ghost"
-        size="sm"
         onClick={() => threads.fetchNextPage()}
         disabled={threads.isFetchingNextPage}
         aria-busy={threads.isFetchingNextPage || undefined}
@@ -406,7 +405,7 @@ function JoinRow({ join }: { join: TimelineJoin }) {
         {join.kind === 'agent_added' ? (
           <AgentMark slug={join.subject.id} size={21} tile={28} label={name} />
         ) : (
-          <span aria-hidden className="bg-muted flex size-7 items-center justify-center rounded-md">
+          <span aria-hidden className="bg-muted flex size-7 items-center justify-center rounded-lg">
             {join.kind === 'agent_removed' ? (
               <ArrowLeftIcon className="size-4" />
             ) : (
@@ -638,17 +637,17 @@ function ThreadReplyLine({
     <div className="mt-1.5 -ml-1.5 flex w-fit max-w-full min-w-0 items-center">
       <span
         aria-hidden
-        className="border-border pointer-events-none absolute top-[calc(var(--spacing)*13.5)] bottom-[calc(var(--spacing)*2.5+10px)] left-10 w-6.5 rounded-bl-sm border-b border-l"
+        className="border-border pointer-events-none absolute top-[calc(var(--spacing)*13.5)] bottom-[calc(var(--spacing)*2.5+10px)] left-10 w-6.5 rounded-bl-md border-b border-l"
       />
       {/* The agent's tile opens its card; the rest of the chip opens the thread (two controls, never one inside the other). */}
-      <div className="ring-border hover:bg-hover flex min-w-0 items-center gap-2 rounded-md py-1 pr-1.5 pl-1.5 ">
+      <div className="ring-border hover:bg-hover flex min-w-0 items-center gap-2 rounded-lg py-1 pr-1.5 pl-1.5 ">
         <PrincipalHover projectId={projectId} principal={{ kind: 'agent', name: leadAgent }} className="shrink-0">
           <AgentMark slug={leadAgent} size={14} label={agentLabel(leadAgent)} className="sm" />
         </PrincipalHover>
         <button
           type="button"
           onClick={onOpen}
-          className="focus-visible:ring-ring flex min-w-0 items-center gap-2 rounded-sm text-left text-xs tabular-nums outline-none focus-visible:ring-2"
+          className="focus-visible:ring-ring flex min-w-0 items-center gap-2 rounded-md text-left text-xs tabular-nums outline-none focus-visible:ring-2"
         >
           {state ?? counts}
           {state && replies > 0 ? <span className="text-muted-foreground shrink-0">· {t('replies', { count: replies })} · {time}</span> : null}
@@ -760,7 +759,7 @@ function ThreadPrompt({ projectId, session, onOpen }: { projectId: string; sessi
           type="button"
           aria-expanded={truncated ? undefined : expanded}
           onClick={truncated ? onOpen : () => setExpanded(!expanded)}
-          className="text-muted-foreground hover:text-foreground hit-area-x-2 hit-area-y-2 focus-visible:ring-ring mt-0.5 self-start rounded-sm text-xs font-medium transition-colors duration-(--duration-fast) focus-visible:ring-2 focus-visible:outline-none"
+          className="text-muted-foreground hover:text-foreground hit-area-x-2 hit-area-y-2 focus-visible:ring-ring mt-0.5 self-start rounded-md text-xs font-medium transition-colors duration-(--duration-fast) focus-visible:ring-2 focus-visible:outline-none"
         >
           {expanded ? t.raw('text94ea9b1d33a0') : t.raw('textf5c9bd131486')}
         </button>
@@ -803,7 +802,7 @@ function ThreadSummary({
       // not on its edge. `w-full max-w-md`: the target is the line, not only
       // its words, and stops before the line runs the width of a wide window.
       // The fill is instant, like the row's.
-      className="group/summary hover:bg-hover focus-visible:ring-ring -mx-1 mt-1 flex w-full max-w-md items-center gap-2 rounded-md py-1 pr-1.5 pl-1 text-left text-xs outline-none focus-visible:ring-2"
+      className="group/summary hover:bg-hover focus-visible:ring-ring -mx-1 mt-1 flex w-full max-w-md items-center gap-2 rounded-lg py-1 pr-1.5 pl-1 text-left text-xs outline-none focus-visible:ring-2"
     >
       <AgentMark slug={agentName ?? DEFAULT_AGENT_SLUG} size={14} label={agent} />
       {/* A pending review, question or approval wins over a turn in flight,
@@ -856,7 +855,7 @@ function ThreadSummary({
  * reply in the thread; then copy the message, copy the thread's link, More.
  * With the flag `channels`, reactions lead: three quick emoji and the picker.
  * Only actions the server serves today (no edit or forward yet).
- * Every icon is 16px in a 28px (`icon-sm`) button, the toolbar's one size.
+ * Every icon is 16px in a 28px (`icon`) button, the toolbar's one size.
  */
 function ThreadToolbar({ session, onOpen, name }: { session: ProjectSession; onOpen: () => void; name: string }) {
   const sessionId = session.session_id;

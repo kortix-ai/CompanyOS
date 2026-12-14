@@ -347,12 +347,14 @@ describe('useFeatureFlags', () => {
     'desktop_tabs',
     'review_swipe',
     'platinum_cache',
+    'managed_pi',
     'sidebar_rail',
     'kortix_bot',
     'agent_rail',
     'config_volume',
     'change_request_automerge',
     'change_request_lifecycle',
+    'path_access',
     'agent_vault',
     'agent_payments',
     'platinum_browser',
@@ -364,6 +366,8 @@ describe('useFeatureFlags', () => {
     'chrome',
     'session_log',
     'untrusted_sessions',
+    'artifact_feature_flag',
+    'canvas',
   ] as const;
 
   test('reads the ONE bare project row, never the detail', () => {
@@ -410,6 +414,14 @@ describe('useFeatureFlags', () => {
       if (['shared_drives', 'event_triggers', 'artifacts', 'session_log', 'volumes'].includes(key)) continue;
       expect(flags[key]).toBe(false);
     }
+  });
+
+  test('the Managed PI flag requires an explicit true on the project row', () => {
+    withDetail({});
+    expect(useFeatureFlags('p').flags.managed_pi).toBe(false);
+
+    withDetail({ managed_pi: true });
+    expect(useFeatureFlags('p').flags.managed_pi).toBe(true);
   });
 
   test('every member is false until the row answers', () => {

@@ -199,31 +199,39 @@ function setupComputer(deps) {
 
   // fs.watch reports a change at once where the platform supports it; the
   // mtime poll covers the rest, including a directory that does not exist yet.
-  function checkFiles() {
-    if (!ctx) return;
-    let changed = false;
-    for (const name of WATCHED_FILES) {
-      let mtime = 0;
-      try {
-        mtime = fs.statSync(path.join(ctx.agentDir, name)).mtimeMs;
-      } catch {
-        /* not written */
-      }
-      if (mtimes.get(name) !== mtime) {
-        mtimes.set(name, mtime);
-        changed = true;
-      }
-    }
-    // Heartbeat: the agent treats a desktop-app.json older than 30 s as "app
-    // not running", so a reused pid after a reboot does not block the launch.
+  // Async I/O keeps the Electron main process event loop unblocked.
+  let checkingFiles = false;
+  async function checkFiles() {
+    if (!ctx || checkingFiles) return;
+    checkingFiles = true;
     try {
+      let changed = false;
+      const stats = await Promise.all(
+        WATCHED_FILES.map((name) =>
+          fs.promises
+            .stat(path.join(ctx.agentDir, name))
+            .then((st) => st.mtimeMs)
+            .catch(() => 0),
+        ),
+      );
+      for (let i = 0; i < WATCHED_FILES.length; i++) {
+        const name = WATCHED_FILES[i];
+        const mtime = stats[i];
+        if (mtimes.get(name) !== mtime) {
+          mtimes.set(name, mtime);
+          changed = true;
+        }
+      }
+      // Heartbeat: the agent treats a desktop-app.json older than 30 s as "app
+      // not running", so a reused pid after a reboot does not block the launch.
       const now = new Date();
-      fs.utimesSync(path.join(ctx.agentDir, 'desktop-app.json'), now, now);
-    } catch {
-      /* not recorded */
+      await fs.promises
+        .utimes(path.join(ctx.agentDir, 'desktop-app.json'), now, now)
+        .catch(() => {});
+      if (changed) void refresh();
+    } finally {
+      checkingFiles = false;
     }
-    if (!changed) return;
-    void refresh();
   }
 
   /* ─── Access prompt (A4) ─────────────────────────────────────────────── */

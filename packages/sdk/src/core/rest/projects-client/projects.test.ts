@@ -1070,17 +1070,21 @@ test('FEATURE_FLAG_KEYS lists every flag key exactly once', () => {
     'desktop_tabs',
     'review_swipe',
     'platinum_cache',
+    'managed_pi',
     'sidebar_rail',
     'kortix_bot',
     'agent_rail',
     'config_volume',
     'change_request_automerge',
     'change_request_lifecycle',
+    'path_access',
     'agent_vault',
     'agent_payments',
     'platinum_browser',
     'library',
     'untrusted_sessions',
+    'artifact_feature_flag',
+    'canvas',
   ];
   expect([...FEATURE_FLAG_KEYS].sort()).toEqual(expected.sort());
   expect(new Set(FEATURE_FLAG_KEYS).size).toBe(FEATURE_FLAG_KEYS.length);

@@ -9,12 +9,14 @@
  *   - It never reaches its person's folders or an admin's reach, cannot
  *     change sharing, and cannot delete a shared folder.
  *   - The person's own private session keeps the person's access.
+ *   - With `path_access` on, a folder shared with its person still never
+ *     reaches a scheduled run (decision AD12).
  *
  * Storage is faked at the volumes module (the only module that talks to it);
  * routes, authorization, grants and the DB are real.
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
-import { accountMembers, accounts, projectSessions, projects, serviceAccounts, sessionSandboxes } from '@kortix/db';
+import { accountMembers, accounts, projectSessions, projects, roleAssignments, serviceAccounts, sessionSandboxes } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import * as realVolumes from '../drives/volumes';
 import { config } from '../config';
@@ -202,5 +204,39 @@ describe("the person's own private session keeps the person's access", () => {
     expect(read.status).toBe(200);
     const written = await put(PRIVATE, `${OTHER}/q3.md`);
     expect(written.status).toBe(200);
+  });
+});
+
+// Drive-style Access Plan A2.6 and AD12: with `path_access` on, a folder
+// shared with a person counts for the person, never for a session.
+describe('path_access on: a scheduled run still reaches only the folders added to its agent', () => {
+  test('a share with its person is not among its Drives and answers 404, exactly as with the flag off', async () => {
+    const drive = await ensureProjectDrive(ACCOUNT, PROJECT);
+    const grantId = await setFolderGrant({ drive, path: OTHER, principal: { type: 'user', id: OWNER }, level: 'write', grantedBy: OWNER, source: 'manual' });
+    const answers: Record<'off' | 'on', unknown[]> = { off: [], on: [] };
+    try {
+      for (const flag of ['off', 'on'] as const) {
+        await db
+          .update(projects)
+          .set({ metadata: { experimental: { volumes: true, shared_drives: true, config_volume: true, path_access: flag === 'on' } } })
+          .where(eq(projects.projectId, PROJECT));
+        const listed = await as(SCHEDULED, `/v1/drives?projectId=${PROJECT}`);
+        const [d] = ((await listed.json()) as { drives: Array<{ sharedWithMe: Array<{ path: string; access: string }> }> }).drives;
+        const read = await as(SCHEDULED, content(`${OTHER}/q3.md`));
+        answers[flag].push(d!.sharedWithMe, read.status, (await body(read)).code);
+      }
+      expect(answers.on).toEqual(answers.off);
+      expect(answers.on).toEqual([
+        [
+          { path: FEEDBACK, access: 'read' },
+          { path: REPORTS, access: 'write' },
+        ],
+        404,
+        'folder_not_granted_to_agent',
+      ]);
+    } finally {
+      await db.update(projects).set({ metadata: { experimental: { volumes: true, shared_drives: true } } }).where(eq(projects.projectId, PROJECT));
+      await db.delete(roleAssignments).where(eq(roleAssignments.assignmentId, grantId));
+    }
   });
 });

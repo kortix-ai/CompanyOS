@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server';
 
 // Only the Supabase transport is replaced; redirect and identity policy run for real.
 mock.module('server-only', () => ({}));
-const user = { id: '11111111-1111-4111-8111-111111111111', created_at: '2020-01-01', app_metadata: {}, user_metadata: {} };
+const user: { id: string; created_at: string; app_metadata: object; user_metadata: object } = { id: '11111111-1111-4111-8111-111111111111', created_at: '2020-01-01', app_metadata: {}, user_metadata: {} };
 type AuthResult = { data: { user?: typeof user }; error: { message?: string; code?: string; status?: number } | null };
 const verifyOtp = mock(async (_args: unknown): Promise<AuthResult> => ({ data: { user }, error: null }));
 const exchangeCodeForSession = mock(async (_code: string): Promise<AuthResult> => ({ data: { user }, error: null }));
@@ -54,6 +54,15 @@ for (const query of [
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
 }
+test('the desktop hand-off (kortix://auth/callback?…&e=…) keeps the recipient hash on the page, not in the callback', async () => {
+  const page = location(await GET(request('token_hash=synthetic&type=magiclink&returnUrl=/workspaces&e=0123456789abcdef')));
+  expect(verifyOtp).not.toHaveBeenCalled();
+  expect(page.pathname).toBe('/auth/email-link');
+  expect(page.searchParams.get('e')).toBe('0123456789abcdef');
+  const target = new URL(page.searchParams.get('redirect_to') ?? '');
+  expect(target.searchParams.has('e')).toBe(false);
+  expect(target.searchParams.get('returnUrl')).toBe('/workspaces');
+});
 test('a GET keeps the callback parameters for the page to POST back', async () => {
   const page = location(await GET(request('token_hash=synthetic&type=signup&returnUrl=/invites/synthetic&terms_accepted=true')));
   const target = new URL(page.searchParams.get('redirect_to') ?? '');
@@ -136,3 +145,20 @@ test('provider error with CR/LF logs one line and keeps the redirect', async () 
     console.warn = original;
   }
 });
+// An email account is created when the link is sent; its first sign-in is the sign-up.
+const MINUTE = 60_000;
+for (const [name, createdAgoMs, metadata, event] of [
+  ['first sign-in, 20 minutes after the link was sent', 20 * MINUTE, {}, 'signup'],
+  ['second sign-in of a new account', 20 * MINUTE, { terms_accepted_at: '2026-01-01T00:00:00Z' }, 'login'],
+  ['sign-in of an old account that never got a stamp', 30 * 24 * 60 * MINUTE, {}, 'login'],
+] as const) {
+  test(`the ${name} is a ${event}`, async () => {
+    verifyOtp.mockImplementation(async () => ({
+      data: { user: { ...user, created_at: new Date(Date.now() - createdAgoMs).toISOString(), user_metadata: metadata } },
+      error: null,
+    }));
+    const landing = location(await POST(post('token_hash=synthetic&type=magiclink&returnUrl=/workspaces&terms_accepted=true')));
+    expect(landing.searchParams.get('auth_event')).toBe(event);
+    expect(landing.searchParams.get('auth_method')).toBe('email');
+  });
+}

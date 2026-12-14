@@ -56,7 +56,7 @@ function ChalkBadge({ label }: { label: string }) {
     <Badge
       variant="transparent"
       size="xs"
-      className="font-semibold backdrop-blur-sm"
+      className="font-semibold"
       style={{
         backgroundColor: chalk.background,
         color: chalk.foreground,
@@ -74,6 +74,8 @@ interface ListRowProps {
   onRename?: (node: FileNode, newName: string) => void;
   onDelete?: (node: FileNode) => void;
   onHistory?: (node: FileNode) => void;
+  /** Share this item: a Share entry in its menu. */
+  onShare?: (node: FileNode) => void;
   onCopy?: (node: FileNode) => void;
   onCut?: (node: FileNode) => void;
   onDropMove?: (sourcePath: string, targetDirPath: string) => void;
@@ -98,6 +100,7 @@ function ListRow({
   onRename,
   onDelete,
   onHistory,
+  onShare,
   onCopy,
   onCut,
   onDropMove,
@@ -146,6 +149,7 @@ function ListRow({
     node,
     onClick,
     onDownload,
+    onShare,
     onCopy,
     onCut,
     onRename,
@@ -162,6 +166,7 @@ function ListRow({
     onClick,
     onDownload,
     onHistory,
+    onShare,
     onCopy,
     onCut,
     onRename,
@@ -265,13 +270,13 @@ function ListRow({
                       onClick={(e) => e.stopPropagation()}
                       aria-label={tHardcodedUi.raw('i18nComplete.textf8d46c2570e7')}
                       variant="ghost"
-                      size="icon-xs"
+                      size="icon"
                       className="shrink-0 opacity-0 group-hover:opacity-100"
                     >
                       <MoreVertical className="text-muted-foreground size-3.5" />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-48">
+                  <DropdownMenuContent align="end">
                     {isDir ? (
                       <FolderDriveMenuItems
                         Item={DropdownMenuItem}
@@ -342,7 +347,10 @@ export function DriveListView(props: DriveListViewProps) {
     isDrive,
     uploadingPaths,
     sortDisabled = false,
+    onShare,
+    canShare,
   } = props;
+  const shareOf = (node: FileNode) => (canShare?.(node.path) ? onShare : undefined);
   // Drives first, then folders, then files: a drive is never one of the folders.
   const drives = isDrive ? dirs.filter((node) => isDrive(node.path)) : [];
   const folders = drives.length > 0 ? dirs.filter((node) => !isDrive?.(node.path)) : dirs;
@@ -379,7 +387,7 @@ export function DriveListView(props: DriveListViewProps) {
               <Button
                 onClick={() => handleHeaderClick('name')}
                 disabled={sortDisabled}
-                variant="transparent"
+                variant="ghost"
                 className="text-muted-foreground hover:text-foreground m-0 h-fit w-fit p-0 font-normal has-[>svg]:p-0"
               >
                 {tI18nComplete.raw('textdcd1d5223f73')}
@@ -390,7 +398,7 @@ export function DriveListView(props: DriveListViewProps) {
               <Button
                 onClick={() => handleHeaderClick('type')}
                 disabled={sortDisabled}
-                variant="transparent"
+                variant="ghost"
                 className="text-muted-foreground hover:text-foreground m-0 h-fit w-fit p-0 font-normal has-[>svg]:p-0"
               >
                 {tI18nComplete.raw('textbaaddf70fb5d')}
@@ -410,6 +418,7 @@ export function DriveListView(props: DriveListViewProps) {
               drive={i < drives.length}
               onClick={() => onNavigateToDir(node)}
               onDownload={onDownloadDir}
+              onShare={shareOf(node)}
               isDownloadingItem={isDirDownloading(node.path)}
               onRename={isFixed?.(node.path) ? undefined : onRename}
               onDelete={isFixed?.(node.path) ? undefined : onDelete}
@@ -432,6 +441,7 @@ export function DriveListView(props: DriveListViewProps) {
               onRename={onRename}
               onDelete={onDelete}
               onHistory={onHistory}
+              onShare={shareOf(node)}
               onCopy={onCopy}
               onCut={onCut}
               gitStatus={gitStatusMap.get(node.path)}

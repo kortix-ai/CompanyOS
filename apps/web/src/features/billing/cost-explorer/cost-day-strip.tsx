@@ -85,7 +85,7 @@ export interface CostDayStripProps {
 export function CostDayStrip({ days, series, max, locale, describe }: CostDayStripProps) {
   if (days.length === 0 || series === null) return null;
   if (!series) {
-    return <Skeleton className="h-5 w-full rounded-sm" />;
+    return <Skeleton className="h-5 w-full rounded-md" />;
   }
 
   const byDay = new Map(series.map((point) => [point.day, point.total_cost]));
@@ -96,7 +96,7 @@ export function CostDayStrip({ days, series, max, locale, describe }: CostDayStr
   const summary = describe(peak ? { day: formatDay(peak.day, locale), usd: peak.total_cost } : null);
 
   return (
-    <div role="img" aria-label={summary} className="flex h-5 w-full gap-px overflow-hidden rounded-sm">
+    <div role="img" aria-label={summary} className="flex h-5 w-full gap-px overflow-hidden rounded-md">
       {days.map((day) => {
         const value = byDay.get(day) ?? 0;
         return (

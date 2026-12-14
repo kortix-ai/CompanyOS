@@ -24,7 +24,7 @@ import { Text } from '@/components/ui/text';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { SettingsGroup, SettingsHeader, SettingsPage, SettingsRow } from '@/components/kortix/settings-list';
 import { useToast } from '@/components/kortix/toast-provider';
-import { useCoveringRoute, useProjectRoute } from '@/components/session/ProjectRoutes';
+import { useCoveringRoute, useProjectDrawerOpen, useProjectRoute } from '@/components/session/ProjectRoutes';
 import { useAuthContext } from '@/contexts';
 import { haptics } from '@/lib/haptics';
 import {
@@ -45,7 +45,8 @@ function UnreadDot({ unread }: { unread: boolean }) {
 }
 
 export function InboxPage() {
-  const { openDrawer, isDrawerOpen } = useProjectRoute();
+  const { openDrawer } = useProjectRoute();
+  const isDrawerOpen = useProjectDrawerOpen();
   // A session opened from the drawer or from a row replaces this page with the view.
   useCoveringRoute();
   const { user } = useAuthContext();

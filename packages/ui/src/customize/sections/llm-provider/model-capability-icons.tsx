@@ -38,7 +38,7 @@ export function ModelCapabilityIcons({
           {chips ? (
             <span
               data-capability={key}
-              className="bg-muted flex size-5 shrink-0 items-center justify-center rounded-sm"
+              className="bg-muted flex size-5 shrink-0 items-center justify-center rounded-md"
             >
               <Icon className="text-muted-foreground size-3 shrink-0" />
             </span>

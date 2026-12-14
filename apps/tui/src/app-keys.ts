@@ -68,6 +68,8 @@ export const SCREEN_BINDINGS: readonly (readonly [string, Route])[] = [
 
 export type AppKeyAction =
   | { kind: 'quit' }
+  /** Ctrl+Z: suspend to the shell (`fg` resumes). */
+  | { kind: 'suspend' }
   /** First Ctrl+C: ask before leaving. */
   | { kind: 'arm-quit' }
   | { kind: 'focus'; step: 1 | -1 }
@@ -137,6 +139,11 @@ export function globalKeyAction(key: KeyEvent, state: AppKeyState): AppKeyAction
   // to give the keyboard back. The panel stays open and its shell keeps running.
   if (terminalFocused && matchesTerminalBinding(key, 'terminal.leave')) {
     return { kind: 'focus-composer' };
+  }
+
+  if (matchesBinding(key, 'suspend')) {
+    // Inside the terminal panel the shell gets it (returned above, unreserved).
+    return process.platform === 'win32' ? null : { kind: 'suspend' };
   }
 
   if (matchesBinding(key, 'quit')) {

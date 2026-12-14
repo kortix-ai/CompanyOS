@@ -61,7 +61,8 @@ import {
   type ImageStep,
   type SandboxImageSpec,
 } from '../../snapshots/builder';
-import { templateResidentialProxy } from '../../snapshots/templates';
+import { defaultEnvironmentSize, templateResidentialProxy } from '../../snapshots/templates';
+import { sessionBoxSize, sessionSizeOf, type SessionBoxSize } from './session-box-size';
 import { config } from '../../config';
 import { providerFallbackSetting } from './runtime-settings';
 import { selectProvider } from './provider-balancer';
@@ -254,7 +255,7 @@ export async function mintSessionToken(opts: {
   }
   const tok = await createAccountToken({
     accountId: opts.accountId,
-    userId: opts.userId,
+    userId: sessionTokenUserId({ launcherUserId: opts.userId, onBehalfOfUserId, serviceAccountId, governed: agentPrincipal }),
     projectId: opts.projectId,
     // session_id == sandbox_id by construction. This is the sandbox's one
     // Kortix credential. Every API surface derives its narrower authority from
@@ -266,6 +267,29 @@ export async function mintSessionToken(opts: {
     onBehalfOfUserId,
   });
   return tok.secretKey;
+}
+
+/**
+ * The user a session token names. A governed agent is its own principal: when
+ * a person asked (`on_behalf_of`) the token names them, and when nobody did
+ * (a trigger, a schedule, a channel sender who is not a Kortix person, a
+ * private session another person prompted) it names the agent's service
+ * account, never the launcher. On an unattended run the launcher is only the
+ * workspace owner standing in, and every check that reads the token's user
+ * (artifacts, session reach, personal accounts) would see the owner. A re-mint
+ * already took `created_by`, which a trigger run rewrites to the service
+ * account: this makes the first mint agree. My Kortix has no service account
+ * of its own and keeps its launcher.
+ */
+export function sessionTokenUserId(input: {
+  launcherUserId: string;
+  onBehalfOfUserId: string | null;
+  serviceAccountId: string | null;
+  governed: boolean;
+}): string {
+  if (input.onBehalfOfUserId) return input.onBehalfOfUserId;
+  if (input.governed && input.serviceAccountId) return input.serviceAccountId;
+  return input.launcherUserId;
 }
 
 /**
@@ -372,6 +396,8 @@ type FirstImage = EnsureSandboxImageResult & { gitProject: GitBackedProject };
 
 /** Mutable state of one provisionSessionSandbox() call, shared by its detached loop. */
 interface SessionProvisionState {
+  /** The size the box is created at when it differs from its image's (`sessionBoxSize`). */
+  boxSize?: SessionBoxSize | null;
   // Provider failover (one-shot, admin-gated) reassigns these two in the
   // provision loop's catch when the primary fails at birth.
   providerName: ProviderName;
@@ -431,6 +457,8 @@ interface SessionProvisionContext {
   reportImageStep: (step: ImageStep) => void;
   /** The template slug this session boots. */
   slug: string;
+  /** The size asked for this session's box (`session-box-size.ts`); null: the image's size. */
+  requestedSize: Partial<SessionBoxSize> | null;
   // Kortix Drive: a project with drives boots its sessions on Platinum only,
   // and never without their drives (see drives/service.ts sessionVolumeMounts).
   drivesRequirePlatinum: boolean;
@@ -653,7 +681,10 @@ export async function provisionSessionSandbox(opts: {
   // Cold-only: every session boots from its Dockerfile snapshot (the shared
   // default or a per-project template), resolved by ensureSandboxImage. No warm
   // / stateful-snapshot fast path.
-  state.firstImagePromise = (async () => {
+  // A Managed PI session has no image and no box of its own here: Platinum
+  // runs its sandbox (managedPiAttempt).
+  const managedPi = state.providerName === 'managed_pi';
+  state.firstImagePromise = managedPi ? null : (async () => {
     const gitProject = await resolveGitProject();
     // Parallel branch: note() keeps the main path's deltas truthful. These two
     // marks split what used to show up as one opaque `image-cached` wait.
@@ -669,10 +700,12 @@ export async function provisionSessionSandbox(opts: {
   // The /workspace volume opens in parallel with row+tokens and the env build:
   // it needs only the session row, which exists before provisioning starts.
   // The first attempt awaits it (prepareAttemptVolumes).
-  state.workspaceVolumePromise = import('./workspace-volume').then(({ resolveWorkspaceVolume }) =>
-    resolveWorkspaceVolume(sandboxId),
-  );
-  state.workspaceVolumePromise.catch(() => {});
+  if (!managedPi) {
+    state.workspaceVolumePromise = import('./workspace-volume').then(({ resolveWorkspaceVolume }) =>
+      resolveWorkspaceVolume(sandboxId),
+    );
+    state.workspaceVolumePromise.catch(() => {});
+  }
 
   // Sandbox-row insert + tokens + credit lookup all run in parallel. None of
   // them depend on the others — `sandboxId` is known up front, so even the
@@ -774,6 +807,12 @@ export async function provisionSessionSandbox(opts: {
     // idle-stops + CoW-resumes natively too.
   };
 
+  // The box's size: one saved for this session, else (My Kortix) the
+  // workspace's default environment's. A failed read boots the image's size.
+  const requestedSize =
+    sessionSizeOf(sandbox.metadata) ??
+    (isMyKortixSandboxSlug(slug) ? await defaultEnvironmentSize(projectId, opts.projectMetadata).catch(() => null) : null);
+
   // Detach the actual provisioning — the API caller navigates immediately
   // and the dashboard's ConnectingScreen handles the long tail.
   void runSessionSandboxProvisioning(
@@ -789,6 +828,7 @@ export async function provisionSessionSandbox(opts: {
       resolveImage,
       reportImageStep,
       slug,
+      requestedSize,
       drivesRequirePlatinum,
       drivesSyncAllowed,
       myKortixSpaceDrives,
@@ -830,6 +870,12 @@ async function resolveAttemptImage(
   };
   tl.mark(image.built ? 'image-built' : 'image-cached');
   providerCreateInput.snapshot = image.snapshotName;
+  // A size apart from the image's: Platinum creates the box at it (a cold
+  // boot from the template's disk). The image's own size keeps the warm restore.
+  state.boxSize = sessionBoxSize(image.spec, ctx.requestedSize);
+  providerCreateInput.resourceSpec = state.boxSize
+    ? { cpuCores: state.boxSize.cpu, memoryGb: state.boxSize.memoryGb, diskGb: state.boxSize.diskGb }
+    : undefined;
   console.log(
     `[session-sandbox] Booting ${sandbox.sandboxId} from ${image.snapshotName} ` +
     `(template "${image.slug}"${image.isDefault ? ' [platform default]' : ''}, ` +
@@ -934,6 +980,11 @@ async function prepareAttemptVolumes(ctx: SessionProvisionContext, state: Sessio
     }
   }
   providerCreateInput.volumes = state.driveMounts?.volumes;
+  // The person's picked single files arrive as copies, which the box's daemon syncs (drives/own-files.ts).
+  if (state.driveMounts?.copies) {
+    const { DRIVE_COPIES_ENV, DRIVE_SYNC_ENV } = await import('../../drives/sync');
+    providerCreateInput.envVars = { ...(providerCreateInput.envVars ?? {}), [DRIVE_SYNC_ENV]: '1', [DRIVE_COPIES_ENV]: '1' };
+  }
   // The Files folders are optional: a box Platinum refuses one of them for
   // boots without it and attaches it later. /workspace stays required.
   const folders = Object.keys(state.driveMounts?.volumes ?? {});
@@ -986,6 +1037,8 @@ async function recordAttemptBoot(
       : { driveMountsSkipped: providerName === 'platinum' ? unmounted : [] };
   // A synced box: its daemon copies the drives in and keeps them in sync.
   const driveSyncMeta = providerName !== 'platinum' && mountedDrives.length ? { driveSync: true } : {};
+  // A Platinum box holds the person's picked single files as copies (drives/own-files.ts). A synced box never does (`syncedBoxMayHold`).
+  const copies = providerName === 'platinum' && driveMounts?.copies ? { driveCopies: driveMounts.copies } : {};
   return {
     mountedDrives,
     droppedFolders: dropped.length,
@@ -993,6 +1046,7 @@ async function recordAttemptBoot(
       driveMounts: mountedDrives,
       ...driveAdmission,
       ...driveSyncMeta,
+      ...copies,
     },
   };
 }
@@ -1398,7 +1452,8 @@ async function activateProvisionedSandbox(
   }
 
   // Billing v2 — open a compute metering row. No-op for legacy accounts.
-  // Billed at the size of the image that booted (computeMeteringSpec).
+  // Billed at the size the box was created at: its own size, else its image's
+  // (computeMeteringSpec).
   void openComputeSessionForSandbox(
     sandbox.sandboxId,
     accountId,
@@ -1406,7 +1461,7 @@ async function activateProvisionedSandbox(
     userId,
     state.imageInfo?.slug,
     providerName,
-    state.imageInfo?.spec,
+    state.boxSize ?? state.imageInfo?.spec,
   ).catch(
     (err) =>
       console.warn(
@@ -1424,6 +1479,7 @@ async function runProvisionAttempt(
   ctx: SessionProvisionContext,
   state: SessionProvisionState,
 ): Promise<'done' | 'retry'> {
+  if (state.providerName === 'managed_pi') return managedPiAttempt(ctx, state);
   const { opts, sandbox, tl } = ctx;
   const branch = opts.baseRef || opts.gitProject.defaultBranch;
   // The template's `residential_proxy` (residential-proxy.ts), read before the
@@ -1479,6 +1535,39 @@ async function runProvisionAttempt(
   const boot = await recordAttemptBoot(ctx, state, result);
   const timeline = tl.summary();
 
+  if (await settleSandboxStoppedDuringCreate(ctx, state, result, attempts, timeline, boot)) return 'done';
+  await activateProvisionedSandbox(ctx, state, { result, attempts, timeline, firstStage, branch, boot });
+  return 'done';
+}
+
+/**
+ * One attempt of a Managed PI session (flag `managed_pi`): no image, no
+ * volumes, no network policy — Platinum builds and runs the session's sandbox.
+ * The provider creates the Managed PI session; activation is the same as a box's.
+ */
+async function managedPiAttempt(ctx: SessionProvisionContext, state: SessionProvisionState): Promise<'done' | 'retry'> {
+  const { opts, tl } = ctx;
+  // Managed PI enforces no network policy: a restricted environment or a residential IP
+  // is refused here (fail closed), as on any provider that cannot serve it.
+  await resolveSessionNetwork(opts.network, state.providerName);
+  await resolveSessionResidentialProxy(parseResidentialProxy(opts.network?.residential_proxy, ctx.slug), state.providerName);
+  const branch = opts.baseRef || opts.gitProject.defaultBranch;
+  const image: EnsureSandboxImageResult = {
+    snapshotName: 'managed-pi',
+    slug: ctx.slug,
+    contentHash: 'managed-pi',
+    built: false,
+    isDefault: true,
+  };
+  state.imageInfo = { snapshotName: image.snapshotName, slug: image.slug, contentHash: image.contentHash, isDefault: true };
+  const firstStage = state.provider.provisioning.stages[0];
+  const created = await createAttemptSandbox(ctx, state, image, firstStage);
+  if (!created) return 'retry';
+  const { result, attempts } = created;
+  state.bgExternalId = result.externalId;
+  tl.mark(`provider-create:${attempts}x`);
+  const boot = await recordAttemptBoot(ctx, state, result);
+  const timeline = tl.summary();
   if (await settleSandboxStoppedDuringCreate(ctx, state, result, attempts, timeline, boot)) return 'done';
   await activateProvisionedSandbox(ctx, state, { result, attempts, timeline, firstStage, branch, boot });
   return 'done';

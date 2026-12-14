@@ -42,7 +42,8 @@ only for a package that is not pre-installed; no venvs or
 This workspace has a **memory**: a workspace brain. `/drives/README.md`
 says where it is: the project folder's `Memory/`
 (`/drives/project/Memory/MEMORY.md`), or, in a workspace with no project
-folder, the repository's `memory/`. The protocol:
+folder, the repository's `memory/`: read it with
+`kortix files cat memory/MEMORY.md`, without a clone. The protocol:
 
 - **Read its `MEMORY.md` before starting a task**, then the
   sub-files it points at that are relevant. Nothing is auto-injected —

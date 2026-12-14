@@ -1,5 +1,6 @@
 'use client';
 
+import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
 import { uiRoutes } from '../../lib/routes';
 import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
@@ -18,14 +19,15 @@ import {
   SidebarRail,
   useSidebar,
 } from '../../primitives/sidebar';
-import { ComputerConnectModal } from '../../internal/tunnel/computer-connect';
-import { ConnectMcpModal } from '../../internal/layout/connect-mcp-modal';
 import { ProjectPromoCards } from './footer/project-promo-cards';
 import { ProjectManifestIssuesAlert } from './footer/project-manifest-issues-alert';
 import { ProjectSandboxAlert } from './footer/project-sandbox-alert';
 import { ProjectRepositoryDisconnectedAlert } from '../repository-disconnected';
 import { NewAgentModalProvider } from './new-agent-modal-provider';
-import { ProjectNavItems } from './project-nav-items';
+import { ProjectBotNavItems, ProjectNavItems } from './project-nav-items';
+import { ProjectBotsNavItem } from './footer/project-bots-nav';
+import { botIdForAgentChat, chatSidebarLayout } from '../bots/bot-nav-model';
+import { CustomizeSidebarModal } from './customize-sidebar-modal';
 import { ProjectSessionList } from './project-session-list';
 import { ProjectSpacesNav } from './project-spaces-nav';
 import { SIDEBAR_PEEK_CLOSE_DELAY_MS, SIDEBAR_PEEK_OPEN_DELAY_MS } from '../../primitives/sidebar-peek';
@@ -38,7 +40,6 @@ import { useTranslations } from '../../i18n';
 import { cn } from '../../internal/lib/utils';
 import { useBillingAccountId } from '../../internal/stores/billing-account-context';
 import { useFeatureFlag } from '@kortix/sdk/react';
-import { AppsModal } from '../../internal/apps-and-extensions/apps-modal';
 import { useAppsModalStore } from '../../internal/stores/apps-modal-store';
 import {
   ArrowUpRightIcon,
@@ -58,9 +59,21 @@ import { AgentPlacePanel, PlaceTitle, useAgentComposer } from './agent-rail/plac
 import { useRailPlace } from './agent-rail/use-rail-place';
 import type { RailPlace } from './agent-rail/place';
 import { newSessionHref } from '../../lib/routes';
-import { SpaceFormModal } from '../session-spaces/space-form-modal';
 import { isProjectAdminPath } from '../../internal/layout/project-capability-nav';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+
+const ComputerConnectModal = lazy(() =>
+  import('../../internal/tunnel/computer-connect').then((m) => ({ default: m.ComputerConnectModal })),
+);
+const ConnectMcpModal = lazy(() =>
+  import('../../internal/layout/connect-mcp-modal').then((m) => ({ default: m.ConnectMcpModal })),
+);
+const AppsModal = lazy(() =>
+  import('../../internal/apps-and-extensions/apps-modal').then((m) => ({ default: m.AppsModal })),
+);
+const SpaceFormModal = lazy(() =>
+  import('../session-spaces/space-form-modal').then((m) => ({ default: m.SpaceFormModal })),
+);
 import { SidebarBalanceWarning } from './footer/project-balance-warning';
 import { SidebarUpgradeButton } from './footer/project-upgrade-button';
 import { SidebarGlyph as PanelLeft } from '../../icons/sidebar-toggle';
@@ -79,6 +92,9 @@ const modSymbol = isMac ? '⌘' : 'Ctrl';
 const CENTERED_COMPOSER_ROUTE = /\/workspaces\/[^/]+(?:\/setup|\/sessions\/[^/]+(?:\/.*)?|\/bot(?:\/[^/]+)?)?\/?$/;
 /** Workspace pages whose composer runs to the right edge: chat, DMs, channels, Spaces. */
 const FULL_COMPOSER_ROUTE = /\/workspaces\/[^/]+\/(?:c|chat|dm|spaces)(?:\/.*)?$/;
+/** Workspace settings (`/workspaces/<id>/admin/…`): pages with a Save bar. */
+const SETTINGS_ROUTE = /\/workspaces\/[^/]+\/admin(?:\/.*)?$/;
+
 export function ProjectSidebar({
   projectId,
   menu,
@@ -191,16 +207,29 @@ export function ProjectSidebar({
   const openAgentComposer = useAgentComposer(projectId);
   const shownPlace = agentRail && peek && !isExpanded && peekPlace ? peekPlace : railPlace.place;
   const { choose: choosePlace } = railPlace;
-  // A rail click: the panel shows the place; an agent also opens its new-session composer.
+  // Bots (`kortix_bot`): one sidebar layout. Tasks and Review lead, the Bots block sits after
+  // the nav rows, and an agent's rail tile opens its Bot (its 1:1 chat).
+  const kortixBotFlag = useFeatureFlag(projectId, 'kortix_bot');
+  const kortixBot = kortixBotFlag.enabled === true;
+  // The agent's new-session composer: a rail click without Bots, the tile's context menu with them.
+  const newSessionWith = useCallback(
+    (name: string) => {
+      openAgentComposer(name);
+      router.push(newSessionHref(projectId));
+    },
+    [openAgentComposer, router, projectId],
+  );
+  // A rail click: the panel shows the place; an agent also opens its Bot, or without Bots its new-session composer.
   const pickPlace = useCallback(
     (next: RailPlace) => {
       choosePlace(next);
       setPeekPlace(null);
       if (next.kind !== 'agent') return;
-      openAgentComposer(next.name);
-      router.push(newSessionHref(projectId));
+      const botHref = kortixBot ? uiRoutes().bots?.(projectId, botIdForAgentChat(next.name) ?? next.name) : null;
+      if (botHref) router.push(botHref);
+      else newSessionWith(next.name);
     },
-    [choosePlace, openAgentComposer, router, projectId],
+    [choosePlace, kortixBot, router, projectId, newSessionWith],
   );
   // The agent rail has no agent picker in the composer: on the home (the new-session
   // composer), the composer's agent is the agent whose sidebar is open.
@@ -214,6 +243,9 @@ export function ProjectSidebar({
   // Mounted outside <Sidebar>: the mobile sheet unmounts its content on close.
   const [computerConnectOpen, setComputerConnectOpen] = useState(false);
   const [connectMcpOpen, setConnectMcpOpen] = useState(false);
+  const computerConnectMounted = useMountAfterOpen(computerConnectOpen);
+  const connectMcpMounted = useMountAfterOpen(connectMcpOpen);
+  const newSpaceMounted = useMountAfterOpen(newSpaceOpen);
 
   // Settings drill (`SidebarDrill`): a click there closes the mobile sheet.
   const handleDrilledNavigate = useCallback(() => {
@@ -222,7 +254,8 @@ export function ProjectSidebar({
   const accountId = useBillingAccountId();
   // Chat (`chat`): the spaces list replaces New session, and the session list
   // moves below it, closed by default (fail-closed: off until the project answers).
-  const chat = useFeatureFlag(projectId, 'chat').enabled;
+  // With Bots on, `chat` no longer changes the sidebar (`chatSidebarLayout`): `/chat` opens My Kortix's Bot.
+  const chat = chatSidebarLayout({ chat: useFeatureFlag(projectId, 'chat').enabled === true, kortixBot });
   const chrome = useFeatureFlag(projectId, 'chrome').enabled;
 
   // Open the project composer without creating a durable session.
@@ -288,7 +321,7 @@ export function ProjectSidebar({
     <>
               {/* One card for every promo: MCP, the computer, Chrome, the
                   desktop app, the phone app. An empty list collapses. */}
-              <li className="not-has-[li]:hidden">
+              <li data-row-wrapper className="not-has-[li]:hidden">
                 <ul className="pb-1">
                   {/* Phone only: on desktop the card floats in the window's
                       corner (mounted below, outside the sidebar). */}
@@ -317,6 +350,7 @@ export function ProjectSidebar({
         sidebar mode, so opening Customize draws its rows at once instead of a
         skeleton that only the settings page could end. */}
     {settingsHost ? <WorkspaceSettingsRailPublisher projectId={projectId} host={settingsHost} /> : null}
+    <CustomizeSidebarModal projectId={projectId} />
     <Sidebar
       collapsible="offcanvas"
       variant="inset"
@@ -326,6 +360,7 @@ export function ProjectSidebar({
             projectId={projectId}
             place={railPlace.place}
             onPick={pickPlace}
+            onNewSession={kortixBot ? newSessionWith : undefined}
             onPeek={setPeekPlace}
             onOpenSearch={onOpenSearch ? handleOpenSearch : undefined}
             help={help}
@@ -411,12 +446,12 @@ export function ProjectSidebar({
               <RailPageActions projectId={projectId} page={showingPage} label={pageLabel} />
             ) : showingSpaces ? (
               // Spaces: the Spaces page, then New space, at the row's right edge.
-              // `-mr-1.75` cancels the `icon-base` button's inset (29px box, 16px glyph):
+              // `-mr-1.75` cancels the `icon` button's inset, as in the rows above and the rail panel:
               // the last glyph ends on the row's edge, as the title starts on it.
               <div className="-mr-1.75 flex shrink-0 items-center gap-0.5">
                 {spacesHref ? (
                   <Hint label={tGroups('allSpaces')} side="bottom">
-                    <Button asChild variant="ghost" size="icon-base" className="text-muted-foreground hover:text-foreground">
+                    <Button asChild variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground">
                       <Link href={spacesHref} prefetch aria-label={tGroups('allSpaces')}>
                         <ArrowUpRightIcon className="cn-rtl-flip size-4" />
                       </Link>
@@ -427,7 +462,7 @@ export function ProjectSidebar({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon-base"
+                    size="icon"
                     aria-label={tGroups('newGroup')}
                     onClick={() => setNewSpaceOpen(true)}
                     className="text-muted-foreground hover:text-foreground"
@@ -443,7 +478,7 @@ export function ProjectSidebar({
                   <Button
                     asChild
                     variant="ghost"
-                    size="icon-base"
+                    size="icon"
                     className={cn(
                       'text-muted-foreground hover:text-foreground -mr-1.75',
                       reviewLink.active && 'bg-sidebar-accent text-foreground',
@@ -479,8 +514,8 @@ export function ProjectSidebar({
                   <span className="flex items-center gap-1.5">
                     {t('collapse')}
                     <KbdGroup>
-                      <Kbd className="font-mono">{modSymbol}</Kbd>
-                      <Kbd className="font-mono">B</Kbd>
+                      <Kbd>{modSymbol}</Kbd>
+                      <Kbd>B</Kbd>
                     </KbdGroup>
                   </span>
                 }
@@ -513,8 +548,8 @@ export function ProjectSidebar({
                   {t('search')}
                   {!isMobile && (
                     <KbdGroup>
-                      <Kbd className="font-mono">{modSymbol}</Kbd>
-                      <Kbd className="font-mono">K</Kbd>
+                      <Kbd>{modSymbol}</Kbd>
+                      <Kbd>K</Kbd>
                     </KbdGroup>
                   )}
                 </span>
@@ -524,9 +559,9 @@ export function ProjectSidebar({
                 type="button"
                 aria-label={t('search')}
                 variant="ghost"
-                size="icon-base"
+                size="icon"
                 onClick={handleOpenSearch}
-                // The palette's only pointer-reachable entry: the ≈29px ghost
+                // The palette's only pointer-reachable entry: the ≈26px ghost
                 // box clears the 44px floor with the vertical-only extension —
                 // vertical-only because this titlebar row packs several
                 // controls side by side (KRTX-2004).
@@ -541,7 +576,7 @@ export function ProjectSidebar({
                 type="button"
                 aria-label={tCommon('close')}
                 variant="ghost"
-                size="icon-base"
+                size="icon"
                 onClick={() => setOpenMobile(false)}
                 className="shrink-0 hit-area-y-3"
               >
@@ -557,8 +592,8 @@ export function ProjectSidebar({
                   <span className="flex items-center gap-1.5">
                     {isExpanded ? t('collapse') : t('pin')}
                     <KbdGroup>
-                      <Kbd className="font-mono">{modSymbol}</Kbd>
-                      <Kbd className="font-mono">B</Kbd>
+                      <Kbd>{modSymbol}</Kbd>
+                      <Kbd>B</Kbd>
                     </KbdGroup>
                   </span>
                 }
@@ -567,7 +602,7 @@ export function ProjectSidebar({
                   type="button"
                   aria-label={isExpanded ? t('collapse') : t('pin')}
                   variant="ghost"
-                  size="icon-base"
+                  size="icon"
                   onClick={toggleSidebar}
                   className="shrink-0"
                 >
@@ -637,9 +672,24 @@ export function ProjectSidebar({
                   visibility come from "Customize sidebar". They moved up here
                   from the footer (Jay, 2026-10-12) to keep the footer short. */}
               {/* With the rail, they live in the rail's More menu. */}
-              {chat || railed ? null : <ProjectNavItems projectId={projectId} />}
+              {/* Until the flag answers neither nav layout draws: one of them would reorder a moment later. */}
+              {chat || railed || kortixBotFlag.isLoading ? null : kortixBot ? (
+                <ProjectBotNavItems projectId={projectId} />
+              ) : (
+                <ProjectNavItems projectId={projectId} />
+              )}
             </SidebarMenu>
           </SidebarGroup>
+
+          {/* Bots on: the Bots block has one place, after the nav rows and before Pinned and
+              Sessions. The rail lists the Bots in its own panel. */}
+          {kortixBot && !railed && !showingPage ? (
+            <SidebarGroup className="py-0 pt-0.5">
+              <SidebarMenu className="gap-0.5">
+                <ProjectBotsNavItem projectId={projectId} />
+              </SidebarMenu>
+            </SidebarGroup>
+          ) : null}
 
           <SidebarGroup className="min-h-0 flex-1 flex-col py-0" ref={sessionsGroupRef}>
             {showingPage ? (
@@ -675,7 +725,9 @@ export function ProjectSidebar({
           </>
           )}
 
-          <SidebarGroup className="mt-auto">
+          {/* No vertical padding until a real row renders (the connect rows' wrapper does not count):
+              with every row empty, the padding alone left a 15px strip. */}
+          <SidebarGroup className="mt-auto py-0 has-[li:not([data-row-wrapper])]:py-2">
             <SidebarMenu className="gap-1">
               {/* Status only, then the two connect rows (Jay, 2026-10-12).
                   Navigation lives in the top group. The ChatGPT connect row
@@ -708,8 +760,8 @@ export function ProjectSidebar({
                   <span className="flex items-center gap-1.5">
                     {t('search')}
                     <KbdGroup>
-                      <Kbd className="font-mono">{modSymbol}</Kbd>
-                      <Kbd className="font-mono">K</Kbd>
+                      <Kbd>{modSymbol}</Kbd>
+                      <Kbd>K</Kbd>
                     </KbdGroup>
                   </span>
                 }
@@ -738,8 +790,9 @@ export function ProjectSidebar({
     <SettingsReturnTracker projectId={projectId} />
     {/* Desktop: the promo card floats in the window's bottom-right corner,
         outside the sidebar and its More disclosure, so it shows whether or
-        not the sidebar or More is open. */}
-    {isMobile ? null : (
+        not the sidebar or More is open. Settings pages leave it out: their
+        Save bar docks at the same bottom edge. */}
+    {isMobile || SETTINGS_ROUTE.test(pathname) ? null : (
       <ProjectPromoCards
         projectId={projectId}
         onOpenMcp={() => setConnectMcpOpen(true)}
@@ -756,30 +809,64 @@ export function ProjectSidebar({
         }
       />
     )}
-    <ComputerConnectModal
-      projectId={projectId}
-      open={computerConnectOpen}
-      onOpenChange={setComputerConnectOpen}
-    />
-    {railed ? (
-      <SpaceFormModal
-        projectId={projectId}
-        space={null}
-        open={newSpaceOpen}
-        onOpenChange={setNewSpaceOpen}
-        onSaved={(space) => {
-          const href = uiRoutes().sessionSpace?.(projectId, space.group_id);
-          if (href) router.push(href);
-        }}
-      />
+    {computerConnectMounted ? (
+      <Suspense fallback={null}>
+        <ComputerConnectModal
+          projectId={projectId}
+          open={computerConnectOpen}
+          onOpenChange={setComputerConnectOpen}
+        />
+      </Suspense>
     ) : null}
-    <AppsModal
+    {railed && newSpaceMounted ? (
+      <Suspense fallback={null}>
+        <SpaceFormModal
+          projectId={projectId}
+          space={null}
+          open={newSpaceOpen}
+          onOpenChange={setNewSpaceOpen}
+          onSaved={(space) => {
+            const href = uiRoutes().sessionSpace?.(projectId, space.group_id);
+            if (href) router.push(href);
+          }}
+        />
+      </Suspense>
+    ) : null}
+    <LazyAppsModalHost
       chrome={chrome}
       onOpenComputer={() => setComputerConnectOpen(true)}
       onOpenMcp={() => setConnectMcpOpen(true)}
     />
-    <ConnectMcpModal open={connectMcpOpen} onOpenChange={setConnectMcpOpen} />
+    {connectMcpMounted ? (
+      <Suspense fallback={null}>
+        <ConnectMcpModal open={connectMcpOpen} onOpenChange={setConnectMcpOpen} />
+      </Suspense>
+    ) : null}
     </NewAgentModalProvider>
+  );
+}
+
+function LazyAppsModalHost({
+  chrome,
+  onOpenComputer,
+  onOpenMcp,
+}: {
+  chrome: boolean;
+  onOpenComputer: () => void;
+  onOpenMcp: () => void;
+}) {
+  const open = useAppsModalStore((s) => s.open);
+  const [everOpened, setEverOpened] = useState(open);
+  if (open && !everOpened) setEverOpened(true);
+  if (!everOpened) return null;
+  return (
+    <Suspense fallback={null}>
+      <AppsModal
+        chrome={chrome}
+        onOpenComputer={onOpenComputer}
+        onOpenMcp={onOpenMcp}
+      />
+    </Suspense>
   );
 }
 

@@ -173,7 +173,6 @@ export function ExpandableRegion({
           <Button
             type="button"
             variant="secondary"
-            size="sm"
             aria-expanded={open}
             aria-controls={regionId}
             onClick={onToggle}

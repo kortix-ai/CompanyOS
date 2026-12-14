@@ -283,7 +283,7 @@ export default function ServicesPage() {
           <div className="px-8 pt-6 lg:px-28">
             <Link
               href="/"
-              className="text-foreground hover:text-muted-foreground outline-ring duration-normal inline-flex items-center gap-1.5 rounded-sm text-sm font-medium transition-colors ease-out focus-visible:outline-2 focus-visible:outline-offset-2"
+              className="text-foreground hover:text-muted-foreground outline-ring duration-normal inline-flex items-center gap-1.5 rounded-md text-sm font-medium transition-colors ease-out focus-visible:outline-2 focus-visible:outline-offset-2"
             >
               {platform.link}
               <ArrowRightIcon aria-hidden className="size-3.5" />
@@ -308,7 +308,7 @@ export default function ServicesPage() {
                     scope="col"
                     className={cn(
                       'w-1/4 px-4 py-4 font-medium',
-                      i === 0 ? 'bg-muted text-foreground rounded-t-md' : 'text-muted-foreground',
+                      i === 0 ? 'bg-muted text-foreground rounded-t-lg' : 'text-muted-foreground',
                     )}
                   >
                     {col}
@@ -352,7 +352,7 @@ export default function ServicesPage() {
         <Heading title={pricing.title} titleMuted={pricing.titleMuted} />
         {/* One panel on the toast's smooth shadow ring (shadow.floriankiem.com
             `ring-sm`) instead of a flat border. */}
-        <div className="smooth-shadow-ring-sm mx-8 mt-12 overflow-hidden rounded-lg lg:mx-28">
+        <div className="smooth-shadow-ring-sm mx-8 mt-12 overflow-hidden rounded-xl lg:mx-28">
           <div className="grid grid-cols-1 lg:grid-cols-2">
             <div className="bg-foreground text-background flex flex-col gap-6 p-8 lg:p-10">
               <h3 className="text-lg font-medium">{pricing.plan}</h3>

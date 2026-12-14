@@ -122,6 +122,11 @@ export {
   botHandles,
   botPairingCodes,
   botHandleThrottle,
+  agentProfiles,
+  agentChats,
+  agentChatRuns,
+  agentChatTasks,
+  agentChatMessages,
   projectSpaceWatchers,
   projectSpaceEvents,
   projectGoals,
@@ -206,6 +211,7 @@ export {
   configHeldFiles,
   driveMountRevocations,
   driveConflicts,
+  agentFileDefaults,
   driveIndexEntries,
   // Notification inbox, preferences, watchers, Web Push (KRTX-1742)
   notifications,
@@ -268,6 +274,7 @@ export {
   sessionMessageReactions,
   sessionPendingPermissions,
   sessionColleagueAccess,
+  accessGrantRequests,
   yoloMemberTokens,
   stripeWebhookEventsProcessed,
   // Tunnel
@@ -347,6 +354,7 @@ export {
   accountSsoGroupMappings,
   // Session policy
   accountSessionActivity,
+  passwordChanges,
   // Service accounts
   serviceAccounts,
   // Connector (connectors)
@@ -372,6 +380,7 @@ export {
   connectionPolicies,
   connectorPolicies,
   connectorPolicySets,
+  agentConnectorAccess,
   connectorProjectPolicies,
   connectorProjectSettings,
   connectorSyncFences,
@@ -400,7 +409,7 @@ export {
   creditCodes,
   creditCodeRedemptions,
 } from './schema/kortix';
-export type { AgentGrant, StoredAgentGrant, StoredKeyScopes, ArtifactCommentMention } from './schema/kortix';
+export type { AgentConnectorAccessEntry, AgentGrant, StoredAgentGrant, StoredKeyScopes, ArtifactCommentMention } from './schema/kortix';
 export { readStoredAgentGrant } from './schema/kortix';
 export type { AccountBrandingRecord, DriveVolumeMoveRecord } from './schema/kortix';
 export type { MemoryThreadLoadLayer } from './schema/kortix';

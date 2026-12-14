@@ -3,9 +3,9 @@ import { cn } from '@kortix/ui';
 import {
   CREDITS_PLAN_MAX_USD,
   CREDITS_PLAN_MIN_USD,
-  FREE_MONTHLY_CREDITS,
   monthlyCreditsForUsd,
 } from '@kortix/ui/internal/billing/compute-pricing';
+import { SIGNUP_TRIAL_TERMS } from '@/features/billing/pricing-plans';
 import { SolidCheckIcon } from '@kortix/ui/internal/icons/solid-check-icon';
 import { MinusIcon } from '@phosphor-icons/react';
 import { Fragment } from 'react';
@@ -28,9 +28,10 @@ function compareGroups(
       title: 'Usage',
       rows: [
         {
+          // The first column is the signup trial: its credits last its days, not a month.
           label: 'Credits each month',
           marks: [
-            new Intl.NumberFormat(locale).format(FREE_MONTHLY_CREDITS),
+            `${new Intl.NumberFormat(locale).format(SIGNUP_TRIAL_TERMS.credits)} for ${SIGNUP_TRIAL_TERMS.days} days`,
             `${credits(CREDITS_PLAN_MIN_USD)} to ${credits(CREDITS_PLAN_MAX_USD)}`,
             'Volume pricing',
           ],
@@ -43,12 +44,12 @@ function compareGroups(
     {
       title: 'Models',
       rows: [
-        // Free never gets managed models (resolve-billing.ts `paysForManagedModels`),
-        // so the Free mark is false. DeepSeek and GLM only — no retired lineup names.
-        { label: 'Managed models: DeepSeek, GLM', marks: [false, true, true] },
+        // The trial is the Credits plan (resolve-billing.ts `paysForManagedModels`
+        // is true off the free family). DeepSeek and GLM only — no retired lineup names.
+        { label: 'Managed models: DeepSeek, GLM', marks: [true, true, true] },
         { label: 'Your own API keys', marks: [true, true, true] },
         { label: 'ChatGPT subscription', marks: [true, true, true] },
-        { label: 'Higher model rate limits', marks: [false, true, true] },
+        { label: 'Higher model rate limits', marks: [true, true, true] },
         { label: 'Managed model controls', marks: [false, false, true] },
       ],
     },

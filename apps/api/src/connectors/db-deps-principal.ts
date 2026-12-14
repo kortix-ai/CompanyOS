@@ -1,10 +1,12 @@
 /** Who is calling: resolve the connector principal from a token or a project path, and the admin/reader/manager authorization checks. */
+import { joinAgentConnectorAccess } from './agent-access';
 import { accountTokens, connectors, projectSessions, readStoredAgentGrant } from '@kortix/db';
 import type { AgentGrant } from '@kortix/db';
 import { CHANNEL_PLATFORM_IDS } from '@kortix/shared/channel-descriptors';
 import { and, eq, isNull } from 'drizzle-orm';
 import { reconcileStoredSessionAgentGrant } from '../projects/lib/session-token-grant';
 import { canonicalConnectorAlias } from '../projects/lib/session-connector-bindings';
+import { sessionWithheldCapabilities } from './kortix-agent/agent-capabilities-db';
 import {
   type AccountTokenValidationResult,
   findRemintedSessionTokenId,
@@ -201,7 +203,7 @@ export async function resolveTokenPrincipal(
     requestedSessionId,
   );
   if (!sessionIdentity.ok) return null;
-  const [agentGrant, lineage] = await Promise.all([
+  const [reconciled, lineage, withheldCapabilities] = await Promise.all([
     sessionIdentity.sessionId
       ? reconcileStoredSessionAgentGrant({
           projectId: result.projectId,
@@ -213,7 +215,10 @@ export async function resolveTokenPrincipal(
         })
       : Promise.resolve(result.agentGrant ?? null),
     sessionConnectorLineage(result.projectId, sessionIdentity.sessionId),
+    // Bots v1: a capability this session's agent chain is not given (agent_profiles.capabilities).
+    sessionIdentity.sessionId ? sessionWithheldCapabilities(result.projectId, sessionIdentity.sessionId) : Promise.resolve([]),
   ]);
+  const { agentGrant, ancestorGrants } = await joinAgentConnectorAccess(result.projectId, reconciled, lineage.ancestorGrants);
   return {
     userId: result.userId,
     accountId: result.accountId,
@@ -223,7 +228,8 @@ export async function resolveTokenPrincipal(
     subject: await resolveShareSubject(result.userId),
     agentGrant,
     channelConnectorSlugs: lineage.channelSlugs,
-    inheritedGrants: lineage.ancestorGrants,
+    inheritedGrants: ancestorGrants,
+    withheldCapabilities,
     agentPrincipal: await tokenAgentPrincipalScope({
       projectId: result.projectId,
       tokenId: result.tokenId ?? null,
@@ -290,16 +296,18 @@ export async function rebuildHeldCallPrincipal(held: HeldCallInput): Promise<Hel
   // that gap for a held run.
   if (!member && !serviceAccountActive) return { ok: false, reason: 'caller_revoked' };
 
-  const [agentGrant, lineage] = await Promise.all([
+  const [reconciled, lineage, withheldCapabilities] = await Promise.all([
     sessionId
       ? reconcileStoredSessionAgentGrant({ projectId, sessionId, storedGrant: token.agentGrant ?? null })
       : Promise.resolve(token.agentGrant ?? null),
     sessionConnectorLineage(projectId, sessionId),
+    sessionId ? sessionWithheldCapabilities(projectId, sessionId) : Promise.resolve([]),
   ]);
+  const { agentGrant, ancestorGrants } = await joinAgentConnectorAccess(projectId, reconciled, lineage.ancestorGrants);
   const slug = canonicalConnectorAlias(held.connector_slug);
   if (
-    !principalMayUseConnector({ agentGrant: held.agent_grant, channelConnectorSlugs: lineage.channelSlugs, inheritedGrants: lineage.ancestorGrants }, slug) ||
-    !principalMayUseConnector({ agentGrant, channelConnectorSlugs: lineage.channelSlugs, inheritedGrants: lineage.ancestorGrants }, slug)
+    !principalMayUseConnector({ agentGrant: held.agent_grant, channelConnectorSlugs: lineage.channelSlugs, inheritedGrants: ancestorGrants, withheldCapabilities }, slug) ||
+    !principalMayUseConnector({ agentGrant, channelConnectorSlugs: lineage.channelSlugs, inheritedGrants: ancestorGrants, withheldCapabilities }, slug)
   ) {
     return { ok: false, reason: 'grant_narrowed' };
   }
@@ -323,7 +331,9 @@ export async function rebuildHeldCallPrincipal(held: HeldCallInput): Promise<Hel
     subject: await resolveShareSubject(userId),
     agentGrant,
     channelConnectorSlugs: lineage.channelSlugs,
-    inheritedGrants: lineage.ancestorGrants,
+    inheritedGrants: ancestorGrants,
+    // Bots v1: a capability this session's agent is not given (agent_profiles.capabilities).
+    withheldCapabilities,
     agentPrincipal,
     requestedConnectorAccount: held.connection_id,
   };

@@ -22,6 +22,7 @@ import {
   AppArtifactStorageRefusedError,
   AppArtifactStorageUnavailableError,
   createAppArtifactUploadUrl,
+  AppArtifactTooLargeError,
   MAX_ARCHIVE_BYTES,
 } from './artifacts';
 import { APP_RUNTIME_VERSION, triggerAppDeploymentWorker } from './deployment-worker';
@@ -117,10 +118,15 @@ const DisplaySchema = z.object({
   space: z.string().regex(SPACE_SLUG_RE, 'a space slug').nullable().optional(),
   agent: z.string().regex(BINDING_AGENT_RE, 'an agent name').nullable().optional(),
 }).strict();
-/** An external App's site: https only, no credentials in the URL. */
+/** An external App's site: https only, no credentials in the URL. The refine
+ *  runs after a failed .url() check too, so it must not throw. */
 const ExternalUrlSchema = z.string().url().max(2048).refine((value) => {
-  const url = new URL(value);
-  return url.protocol === 'https:' && !url.username && !url.password;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password;
+  } catch {
+    return false;
+  }
 }, 'an https URL without credentials');
 
 /** The create/PATCH warning for a site that refuses to be framed. */
@@ -626,11 +632,11 @@ export function registerAppsRoutes(): void {
       request: {
         params: z.object({ workspaceId: z.string().uuid() }),
         body: { content: { 'application/json': { schema: z.discriminatedUnion('kind', [
-          z.object({ kind: z.literal('archive'), media_type: z.string().optional() }),
+          z.object({ kind: z.literal('archive'), media_type: z.string().optional(), size_bytes: z.number().int().positive().optional() }),
           z.object({ kind: z.literal('oci_image'), image: z.string().min(1).max(512) }),
         ]) } } },
       },
-      responses: { 201: json(z.object({ artifact: ArtifactObject, upload: z.object({ url: z.string(), max_bytes: z.number() }).nullable() }), 'Artifact'), ...errors(400, 403, 404, 500, 503) },
+      responses: { 201: json(z.object({ artifact: ArtifactObject, upload: z.object({ url: z.string(), max_bytes: z.number(), headers: z.record(z.string(), z.string()).optional() }).nullable() }), 'Artifact'), ...errors(400, 403, 404, 413, 500, 503) },
     }),
     async (c: any) => {
       const projectId = workspaceIdParam(c);
@@ -647,11 +653,12 @@ export function registerAppsRoutes(): void {
       }
       let upload: Awaited<ReturnType<typeof createAppArtifactUploadUrl>>;
       try {
-        upload = await createAppArtifactUploadUrl(loaded.row.accountId, projectId, artifactId);
+        upload = await createAppArtifactUploadUrl(loaded.row.accountId, projectId, artifactId, body.media_type ?? 'application/gzip', body.size_bytes);
       } catch (error) {
         // The Storage status and message go to the log either way (KRTX-2981).
         const cause = (error as { cause?: { status?: unknown; statusCode?: unknown; message?: unknown } }).cause;
         const detail = { status: cause?.status ?? null, statusCode: cause?.statusCode ?? null, message: cause?.message ?? null };
+        if (error instanceof AppArtifactTooLargeError) return c.json({ error: error.message }, 413);
         if (error instanceof AppArtifactStorageRefusedError) {
           logger.error('[apps] artifact storage refused the upload', detail);
           return c.json({ error: error.message }, 500);
@@ -667,7 +674,7 @@ export function registerAppsRoutes(): void {
         status: 'uploading', objectPath: upload.objectPath,
         mediaType: body.media_type ?? 'application/gzip', createdBy: loaded.userId,
       }).returning();
-      return c.json({ artifact: serializeArtifact(artifact!), upload: { url: upload.uploadUrl, max_bytes: upload.maxBytes } }, 201);
+      return c.json({ artifact: serializeArtifact(artifact!), upload: { url: upload.uploadUrl, max_bytes: upload.maxBytes, ...(upload.headers ? { headers: upload.headers } : {}) } }, 201);
     },
   );
 

@@ -30,7 +30,7 @@ export function ModelsTabGroup({
     <section
       key={group.providerID}
       data-provider-group={group.providerID}
-      className="bg-popover overflow-hidden rounded-lg border"
+      className="bg-popover overflow-hidden rounded-xl border"
     >
       <header className="border-border flex items-center gap-3 border-b px-4 py-3">
         <ProviderLogoStatus

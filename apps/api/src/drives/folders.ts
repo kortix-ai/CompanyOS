@@ -31,7 +31,8 @@
 // session of those agents mounts it, and everyone who may use one of them
 // reaches it (`FolderSubject.agentIds`). Off, people have only their own folder.
 
-import { PRIVATE_CHANNELS_DIR, PROJECT_FOLDER_DIR, SESSION_GROUPS_DIR, spaceDriveFolders } from '@kortix/shared';
+import { PRIVATE_CHANNELS_DIR, PROJECT_FOLDER_DIR, SESSION_GROUPS_DIR, isMyKortixAgentName, spaceDriveFolders } from '@kortix/shared';
+import { pathLevel } from '../iam/path-access';
 
 export { PRIVATE_CHANNELS_DIR };
 
@@ -64,8 +65,10 @@ export const DESKTOP_MOUNT_PATH = '/drives/me';
 export const DRIVES_ROOT = '/drives';
 /**
  * Who a grant names: an agent (its service account), or a person or team.
- * People and teams get only Kortix's own grants (their folder, a private
- * channel's, an Agent Drive's); a grant anyone makes names an agent.
+ * People and teams get Kortix's own grants (their folder, a private
+ * channel's, an Agent Drive's); with `path_access` on, a share with them made
+ * on or after {@link PEOPLE_GRANTS_FROM} counts too, never for their sessions
+ * ({@link grantReachesSessions}).
  */
 export type FolderPrincipalType = 'user' | 'group' | 'agent';
 
@@ -120,6 +123,12 @@ export interface FolderSubject {
    * built without it would let the admin rule into `/Project`.
    */
   projectFolderMade: boolean;
+  /**
+   * `path_access` resolves on (Drive-style Access Plan A2.7): a grant someone
+   * made in the project folder counts too (`grantCounts`). The level Kortix
+   * computes from repository access stays a live rule beside them (T11).
+   */
+  pathAccess?: boolean;
 }
 
 /** `/a/b` within `/a`; everything is within `/`. */
@@ -187,7 +196,7 @@ function protectedFolderOf(path: string, channels: PrivateChannelFolders): strin
  * learns that a private channel exists from an empty `/Channels`); and not
  * the project folder the import made (`projectFolderMade`).
  */
-function adminReaches(path: string, channels: PrivateChannelFolders, subject: Pick<FolderSubject, 'adminPeople' | 'projectFolderMade'>): boolean {
+export function adminReaches(path: string, channels: PrivateChannelFolders, subject: Pick<FolderSubject, 'adminPeople' | 'projectFolderMade'>): boolean {
   if (reservedRootInUse(path, channels)) return false;
   if (subject.projectFolderMade && pathWithinFolder(path, PROJECT_FOLDER_DIR)) return false;
   return (!!subject.adminPeople || !personalFolderOf(path)) && !privateChannelFolderOf(path, channels);
@@ -220,8 +229,32 @@ export function grantableFolder(path: string, channels: PrivateChannelFolders): 
  * grants asks this: the access and visibility rules below, the mount plan, the
  * Drive listings and search.
  */
-export function grantCounts(grant: Pick<FolderGrant, 'path' | 'source'>, projectFolderMade: boolean): boolean {
-  return !projectFolderMade || grant.source === 'system' || !pathWithinFolder(grant.path, PROJECT_FOLDER_DIR);
+export function grantCounts(grant: Pick<FolderGrant, 'path' | 'source'>, projectFolderMade: boolean, pathAccess = false): boolean {
+  // With `path_access` on, every grant counts (A2.7): a share in /Project reaches its principal.
+  return !projectFolderMade || pathAccess || grant.source === 'system' || !pathWithinFolder(grant.path, PROJECT_FOLDER_DIR);
+}
+
+/**
+ * The first day a share with a person or a team counts again (Drive-style
+ * Access Plan decision AD16), UTC: with `path_access` on, a `manual` grant to
+ * a person or a team made on or after it counts (`listFolderGrants`). One
+ * made before it never counts: Drive was agent-first from that day, and those
+ * shares stay inert until the switch deletes them (A2.8).
+ */
+export const PEOPLE_GRANTS_FROM = new Date('2026-11-03T00:00:00.000Z');
+
+/**
+ * May `grant` reach a session (decision AD12)? A session acts as its agent:
+ * a grant to a person or a team reaches it only when Kortix made it
+ * (`source: 'system'`: its person's own folder, a private channel's, a
+ * Space's), never a share with its person (trap T8). A grant to an agent
+ * always may. Every reader for a session asks it: the mount plan
+ * (`sessionMountCandidates`) and, for a session-bound credential's grants in
+ * Files and Artifacts, drives/caller-grants.ts `callerGrants`, the one helper
+ * (source guard: `__tests__/unit-caller-grants-guard.test.ts`).
+ */
+export function grantReachesSessions(grant: Pick<FolderGrant, 'principalType' | 'source'>): boolean {
+  return grant.principalType === 'agent' || grant.source === 'system';
 }
 
 export function grantReaches(grant: FolderGrant, subject: Pick<FolderSubject, 'userId' | 'groupIds' | 'agentId' | 'agentIds'>): boolean {
@@ -236,21 +269,19 @@ export function grantReaches(grant: FolderGrant, subject: Pick<FolderSubject, 'u
 }
 
 /** A grant on `grant.path` covers `path`: it is at or above it, and no person's or private channel's folder lies between. */
-function grantCovers(grantPath: string, path: string, channels: PrivateChannelFolders): boolean {
+export function grantCovers(grantPath: string, path: string, channels: PrivateChannelFolders): boolean {
   if (!pathWithinFolder(path, grantPath)) return false;
   const guarded = protectedFolderOf(path, channels);
   return !guarded || pathWithinFolder(grantPath, guarded);
 }
 
-/** What `subject` may do at `path`. */
+/**
+ * What `subject` may do at `path`: the Files level of `pathLevel`
+ * (iam/path-access.ts), which holds the rule (the admin reach, the grants that
+ * count, cover the path and reach the subject, the best of their levels).
+ */
 export function folderAccess(path: string, grants: readonly FolderGrant[], subject: FolderSubject): FolderAccess {
-  const channels = subject.privateChannelFolders ?? NO_PRIVATE_CHANNEL_FOLDERS;
-  let best: FolderAccess = subject.admin && adminReaches(path, channels, subject) ? 'manage' : 'none';
-  for (const g of grants) {
-    if (best === 'manage') break;
-    if (grantCounts(g, subject.projectFolderMade) && grantCovers(g.path, path, channels) && grantReaches(g, subject)) best = maxFolderAccess(best, g.level);
-  }
-  return best;
+  return pathLevel({ files: { grants, subject } }, 'files', path);
 }
 
 /**
@@ -261,7 +292,7 @@ export function folderAccess(path: string, grants: readonly FolderGrant[], subje
 export function folderVisible(path: string, grants: readonly FolderGrant[], subject: FolderSubject): boolean {
   if (folderAccess(path, grants, subject) !== 'none') return true;
   if (subject.admin && adminReaches(path, subject.privateChannelFolders ?? NO_PRIVATE_CHANNEL_FOLDERS, subject)) return true;
-  return grants.some((g) => g.path !== path && pathWithinFolder(g.path, path) && grantCounts(g, subject.projectFolderMade) && grantReaches(g, subject));
+  return grants.some((g) => g.path !== path && pathWithinFolder(g.path, path) && grantCounts(g, subject.projectFolderMade, subject.pathAccess) && grantReaches(g, subject));
 }
 
 /** The grants that reach `subject` and cover `path`, nearest folder first. */
@@ -282,6 +313,14 @@ export interface FolderMountCandidate {
   desktop?: boolean;
   /** The mount reaches the session through its person (their folder or a share with them), not its agent. */
   viaPerson?: boolean;
+  /** The agent's own folder (`/Agents/<agent>`, Bots `kortix_bot`): always mounted at {@link AGENT_MOUNT_PATH}. */
+  agentOwn?: boolean;
+  /**
+   * A folder the session's person picked from their own folder (its file
+   * scope, drives/own-files.ts): mounted at this path, `/drives/me/<path in
+   * their folder>`, and placed first, with the person's own folder.
+   */
+  mountPath?: string;
 }
 
 export interface PlannedFolderMount {
@@ -303,6 +342,101 @@ export const BOTS_DIR = '/Bots';
 
 // `bot`: only a Bot's own folder mounts as /drives/bot (keys.ts `BOT_MOUNT_PATH`).
 const RESERVED_MOUNT_NAMES = new Set(['me', 'readme-md', 'bot']);
+
+/**
+ * Agents' own folders (Bots v1, flag `kortix_bot`): `/Agents/<agent>`, where
+ * `<agent>` is the agent's key in kortix.yaml. The same place the fold of the
+ * old per-agent Drives used (drives/fold.ts), so a folder made then becomes
+ * the agent's own.
+ */
+export const AGENTS_DIR = '/Agents';
+/** Where a session sees its agent's own folder. */
+export const AGENT_MOUNT_PATH = `${DRIVES_ROOT}/agent`;
+const AGENT_MOUNT_NAME = 'agent';
+
+/** An agent's own folder. */
+export function agentFolder(agentName: string): string {
+  return `${AGENTS_DIR}/${agentName}`;
+}
+
+/** `path` is an agent's own folder (`/Agents/<agent>`, nothing deeper). */
+export function isAgentFolder(path: string): boolean {
+  return path.startsWith(`${AGENTS_DIR}/`) && path.split('/').length === 3;
+}
+
+/**
+ * The agents that may have their own folder: primary agents, never My Kortix
+ * (one folder shared by every person who uses it would carry one person's
+ * files to the next).
+ */
+export function agentFolderEligible(agentName: string, primary: ReadonlySet<string>): boolean {
+  return primary.has(agentName) && !isMyKortixAgentName(agentName);
+}
+
+/**
+ * Whose own folder a session mounts at /drives/agent (pure; flag `kortix_bot`
+ * on, checked by the caller), or null:
+ *
+ * - the nearest session on the server-written spawn chain, the session
+ *   first, that runs an eligible agent ({@link agentFolderEligible}): that
+ *   agent's own folder. A Bot chat session runs its Bot, so the chat and the
+ *   helpers it starts write into the Bot's folder; a primary Bot started as a
+ *   child from another chat (My Kortix's, or another Bot's) writes into its
+ *   own folder, never the chat's.
+ * - else the agent of the nearest Bot chat on the chain (`chatAgent`). A
+ *   chat whose agent is no longer eligible (My Kortix, a disabled agent)
+ *   mounts none: a chat's work never falls back to another agent's folder.
+ * - none when that agent's switch (`agent_profiles.drive_enabled`) is off.
+ */
+export function agentFolderOwner(input: {
+  /** The agent of each session on the chain, the session first. */
+  lineAgents: readonly string[];
+  /** The agent of the nearest Bot chat on the chain; null when no session on it belongs to one. */
+  chatAgent: string | null;
+  /** The project's enabled primary agents. */
+  primary: ReadonlySet<string>;
+  /** Agents whose own folder is switched off. */
+  driveOff: ReadonlySet<string>;
+}): string | null {
+  const owner = input.lineAgents.find((name) => agentFolderEligible(name, input.primary)) ?? input.chatAgent ?? null;
+  if (!owner || !agentFolderEligible(owner, input.primary) || input.driveOff.has(owner)) return null;
+  return owner;
+}
+
+/**
+ * A person's computed reach on agents' own folders (pure; flag `kortix_bot`
+ * on, checked by the caller). Never stored, so sharing an agent or changing
+ * its owner takes effect on the next request:
+ *
+ * - `write` on the folder of each agent the person configures: they own it
+ *   as a Personal Bot (`agent_profiles.owner_user_id`), or they may write
+ *   agents (`project.agent.write`);
+ * - `read` on the folder of each agent they may run (IAM object grants on `agent`).
+ *
+ * Only eligible agents ({@link agentFolderEligible}). The folder switch does
+ * not matter here: it decides what sessions mount, and the files stay
+ * readable to the people of the agent. A workspace admin needs none of
+ * this: they manage every folder already.
+ */
+export function agentFolderGrants(input: {
+  userId: string;
+  primary: ReadonlySet<string>;
+  /** The agents the person may run. */
+  usable: ReadonlySet<string>;
+  /** The person holds `project.agent.write`. */
+  mayWriteAgents: boolean;
+  /** `agent_profiles.owner_user_id` per agent that has one. */
+  owners: ReadonlyMap<string, string | null>;
+}): Array<{ path: string; level: 'read' | 'write' }> {
+  const out: Array<{ path: string; level: 'read' | 'write' }> = [];
+  for (const agent of [...input.primary].sort(byText)) {
+    if (!agentFolderEligible(agent, input.primary)) continue;
+    const owns = input.owners.get(agent) === input.userId;
+    if (owns || input.mayWriteAgents) out.push({ path: agentFolder(agent), level: 'write' });
+    else if (input.usable.has(agent)) out.push({ path: agentFolder(agent), level: 'read' });
+  }
+  return out;
+}
 
 export function folderMountName(path: string): string {
   // A space's folder is named by its id; a session mounts it as /drives/space.
@@ -344,16 +478,21 @@ export function planFolderMounts(
       byPath.set(c.path, { ...c });
       continue;
     }
+    const mountPath = seen.mountPath ?? c.mountPath;
     byPath.set(c.path, {
       path: c.path,
       level: maxFolderAccess(seen.level, c.level) as FolderLevel,
       priority: Math.min(seen.priority, c.priority),
       desktop: seen.desktop || c.desktop,
       viaPerson: !!seen.viaPerson && !!c.viaPerson,
+      agentOwn: !!seen.agentOwn || !!c.agentOwn,
+      ...(mountPath ? { mountPath } : {}),
     });
   }
   const all = [...byPath.values()];
+  // The agent's own folder always mounts at its fixed path, even under a folder that holds it.
   const covered = (c: FolderMountCandidate) =>
+    !c.agentOwn &&
     all.some(
       (a) =>
         a !== c &&
@@ -367,12 +506,16 @@ export function planFolderMounts(
     .filter((c) => !covered(c))
     .sort(
       (a, b) =>
-        Number(!!b.desktop) - Number(!!a.desktop) ||
+        Number(!!b.desktop || !!b.mountPath) - Number(!!a.desktop || !!a.mountPath) ||
         a.priority - b.priority ||
         a.path.split('/').length - b.path.split('/').length ||
         byText(a.path, b.path),
     );
   const used = new Set<string>();
+  // The agent's own folder holds /drives/agent: another folder named "agent" mounts beside it.
+  if (ordered.some((c) => c.agentOwn)) used.add(AGENT_MOUNT_PATH);
+  // A picked folder of the person's own holds its path under /drives/me.
+  for (const c of ordered) if (c.mountPath) used.add(c.mountPath);
   const mounts: PlannedFolderMount[] = [];
   const skipped: string[] = [];
   for (const c of ordered) {
@@ -380,8 +523,8 @@ export function planFolderMounts(
       skipped.push(c.path);
       continue;
     }
-    let mountPath = c.desktop ? DESKTOP_MOUNT_PATH : `${DRIVES_ROOT}/${folderMountName(c.path)}`;
-    if (!c.desktop) {
+    let mountPath = c.mountPath ?? (c.desktop ? DESKTOP_MOUNT_PATH : c.agentOwn ? AGENT_MOUNT_PATH : `${DRIVES_ROOT}/${folderMountName(c.path)}`);
+    if (!c.desktop && !c.agentOwn && !c.mountPath) {
       const base = mountPath;
       for (let n = 2; used.has(mountPath); n++) mountPath = `${base}-${n}`;
     }
@@ -401,7 +544,8 @@ export function planFolderMounts(
  * The folders a session may mount, before {@link planFolderMounts} picks
  * them: each grant that reaches its agent (a shared Drive an admin added it
  * to), and (in the person's own session, `owner`) the grants Kortix made for
- * its person (their own folder). A grant on or
+ * its person (their own folder), never a share with the person
+ * (`grantReachesSessions`, decision AD12). A grant on or
  * inside a private channel's folder never counts, a member's included, nor
  * one on a folder that holds one (`/Channels` then: its mount would show
  * them): a private channel's folder reaches only its own threads, as
@@ -430,6 +574,8 @@ export function sessionMountCandidates(
      * would mount a grant someone made in the folder at that grant's level.
      */
     projectFolderMade: boolean;
+    /** `path_access` resolves on: a grant made in the project folder is a candidate too (`grantCounts`, A2.7). */
+    pathAccess?: boolean;
     /**
      * With `chat` on, the files folder of the public channel or DM the session's
      * thread is filed in (its thread files live there, `memory/thread-files.ts`);
@@ -451,6 +597,20 @@ export function sessionMountCandidates(
      * read-write at /drives/bot: the Bot reads and writes its own memory there.
      */
     botFolder?: string | null;
+    /**
+     * With `kortix_bot` on, the session's agent's own folder (`/Agents/<agent>`,
+     * {@link agentFolderOwner}), mounted read-write at /drives/agent: every
+     * session of the agent, and the work its chats start, share it.
+     */
+    agentFolder?: string | null;
+    /**
+     * With `path_access` on, the folders the person picked from their own
+     * folder (`own`) for this session (its file scope, drives/own-files.ts),
+     * relative to it. Set: each mounts at `/drives/me/<path>` in place of the
+     * whole folder; `[]` mounts none of it. Absent: the whole folder (AD12).
+     * Picked single files never mount: they arrive as copies.
+     */
+    ownPicks?: readonly string[] | null;
   },
 ): FolderMountCandidate[] {
   const candidates: FolderMountCandidate[] = [];
@@ -459,10 +619,17 @@ export function sessionMountCandidates(
   // thread cannot copy the channel's content where others read it.
   const level = (l: FolderLevel): FolderLevel => (who.channelFolder ? 'read' : l);
   for (const g of grants) {
-    if (touchesPrivateChannel(g.path, who.privateChannelFolders) || !grantCounts(g, who.projectFolderMade)) continue;
+    if (touchesPrivateChannel(g.path, who.privateChannelFolders) || !grantCounts(g, who.projectFolderMade, who.pathAccess)) continue;
     const viaAgent = grantReaches(g, { agentId: who.agentId });
-    const viaPerson = !!who.owner && grantReaches(g, { userId: who.owner, groupIds: who.groupIds });
+    const viaPerson = !!who.owner && grantReachesSessions(g) && grantReaches(g, { userId: who.owner, groupIds: who.groupIds });
     if (!viaAgent && !viaPerson) continue;
+    // The person narrowed their own folder for this session (AD24): only what they picked mounts.
+    if (who.ownPicks && !viaAgent && g.path === who.own) {
+      for (const rel of who.ownPicks) {
+        candidates.push({ path: `${g.path}/${rel}`, level: level(g.level), priority: 0, viaPerson: true, mountPath: `${DESKTOP_MOUNT_PATH}/${rel}` });
+      }
+      continue;
+    }
     candidates.push({
       path: g.path,
       level: level(g.level),
@@ -476,6 +643,7 @@ export function sessionMountCandidates(
   // Read-only in a private channel's thread, like every folder but the channel's.
   if (who.projectFolder) candidates.push({ path: who.projectFolder.path, level: level(who.projectFolder.level), priority: who.projectFolder.priority });
   if (who.botFolder) candidates.push({ path: who.botFolder, level: level('write'), priority: 0 });
+  if (who.agentFolder) candidates.push({ path: who.agentFolder, level: level('write'), priority: 0, agentOwn: true });
   return candidates;
 }
 

@@ -15,8 +15,8 @@ overrides:
   '@types/react-dom': 19.2.3
   axios@>=1.0.0 <1.20.0: 1.20.0
   devalue@<5.9.3: 5.9.3
-  protobufjs@>=7.0.0 <7.6.5: 7.6.5
-  protobufjs@>=8.0.0 <8.6.6: 8.6.6
+  protobufjs@>=7.0.0 <7.6.6: 7.6.6
+  protobufjs@>=8.0.0 <8.8.0: 8.8.0
   '@protobufjs/utf8@>=1.0.0 <1.1.1': 1.1.1
   mermaid@>=11.0.0 <11.16.1: 11.16.1
   '@opentelemetry/api': 1.9.0
@@ -53,6 +53,7 @@ overrides:
   tinypool@<2.1.2: 2.1.2
   vitest>vite: 7.3.7
   html2pdf.js@>=0.0.0 <0.14.0: 0.14.0
+  pptxgenjs@4.0.1>image-size: 2.0.4
   flatted@>=3.0.0 <3.4.2: 3.4.2
   socket.io-parser@>=4.0.0 <4.2.6: 4.2.6
   path-to-regexp@>=6.0.0 <6.3.0: 6.3.0
@@ -109,11 +110,15 @@ overrides:
   ws@>=8.0.0 <8.23.0: 8.23.1
   ws@>=7.0.0 <7.5.14: 7.5.14
   terser@>=5.0.0 <5.51.3: 5.51.4
+  '@convex-dev/better-auth@0.13.0>convex-helpers': 0.1.132
 
 patchedDependencies:
   '@electron/asar@3.4.1':
     hash: h2muxfr6aq4tgswzcpaxi476gy
     path: patches/@electron__asar@3.4.1.patch
+  '@extend-ai/react-xlsx@0.24.4':
+    hash: fyccb4gtuigtm6lt43y5xfkoie
+    path: patches/@extend-ai__react-xlsx@0.24.4.patch
   blume@1.5.3:
     hash: it2pabpg2lgtvij6y2zaubcyqq
     path: patches/blume@1.5.3.patch
@@ -409,6 +414,9 @@ importers:
       eslint:
         specifier: 9.39.5
         version: 9.39.5
+      happy-dom:
+        specifier: ^21.0.4
+        version: 21.0.4
       typescript:
         specifier: ^5.4.0
         version: 5.9.3
@@ -435,6 +443,9 @@ importers:
 
   apps/cli:
     dependencies:
+      '@kortix/agent-tunnel':
+        specifier: workspace:*
+        version: link:../../packages/agent-tunnel
       '@kortix/llm-catalog':
         specifier: workspace:*
         version: link:../../packages/llm-catalog
@@ -778,6 +789,9 @@ importers:
       expo-updates:
         specifier: 58.0.20
         version: 58.0.20(expo-dev-client@58.0.18)(expo@58.0.22)(react-native@0.88.1)(react@19.3.0)
+      expo-video:
+        specifier: ~58.0.13
+        version: 58.0.14(expo@58.0.22)(react-native@0.88.1)(react@19.3.0)
       expo-web-browser:
         specifier: ~58.0.7
         version: 58.0.7(expo@58.0.22)(react-native@0.88.1)
@@ -911,6 +925,9 @@ importers:
       canvaskit-wasm:
         specifier: ^0.42.0
         version: 0.42.0
+      happy-dom:
+        specifier: ^21.0.4
+        version: 21.0.4
       maplibre-gl:
         specifier: 6.12.0
         version: 6.12.0
@@ -935,6 +952,9 @@ importers:
       sharp:
         specifier: ^0.35.5
         version: 0.35.5(@types/node@20.19.43)
+      sql.js:
+        specifier: ^1.14.1
+        version: 1.14.2
       typescript:
         specifier: ~6.0.3
         version: 6.0.3
@@ -1066,8 +1086,8 @@ importers:
         specifier: ^0.7.5
         version: 0.7.6(react-dom@19.3.0)(react@19.3.0)
       '@extend-ai/react-xlsx':
-        specifier: 0.13.4
-        version: 0.13.4(react-dom@19.3.0)(react@19.3.0)
+        specifier: 0.24.4
+        version: 0.24.4(patch_hash=fyccb4gtuigtm6lt43y5xfkoie)(react-dom@19.3.0)(react@19.3.0)
       '@glideapps/glide-data-grid':
         specifier: 6.0.4-alpha24
         version: 6.0.4-alpha24(lodash@4.18.1)(marked@15.0.12)(react-dom@19.3.0)(react-responsive-carousel@3.2.23)(react@19.3.0)
@@ -1320,6 +1340,9 @@ importers:
       pptx-react-viewer:
         specifier: ^1.15.0
         version: 1.25.5(fast-xml-parser@5.12.1)(framer-motion@12.43.0)(i18next@26.4.2)(jspdf@4.2.1)(jszip@3.10.2)(lucide-react@1.61.0)(react-dom@19.3.0)(react-i18next@17.0.14)(react-icons@5.7.0)(react@19.3.0)
+      pptxgenjs:
+        specifier: 4.0.1
+        version: 4.0.1
       react:
         specifier: ^19.2.0
         version: 19.3.0
@@ -1506,7 +1529,7 @@ importers:
     dependencies:
       '@convex-dev/better-auth':
         specifier: 0.13.0
-        version: 0.13.0(better-auth@1.7.17)(convex@1.46.0)(react@19.3.0)(typescript@5.9.3)
+        version: 0.13.0(better-auth@1.7.17)(convex@1.48.0)(react@19.3.0)(typescript@5.9.3)
       '@kortix/sdk':
         specifier: workspace:*
         version: link:../../../packages/sdk
@@ -1529,8 +1552,8 @@ importers:
         specifier: 1.7.17
         version: 1.7.17(next@16.4.5)(pg@8.23.0)(react-dom@19.3.0)(react@19.3.0)(vitest@4.1.12)
       convex:
-        specifier: 1.46.0
-        version: 1.46.0(react@19.3.0)
+        specifier: 1.48.0
+        version: 1.48.0(react@19.3.0)
       jszip:
         specifier: 3.10.2
         version: 3.10.2
@@ -1567,7 +1590,7 @@ importers:
         version: 7.0.0-dev.20260707.2
       convex-test:
         specifier: 0.0.60
-        version: 0.0.60(convex@1.46.0)
+        version: 0.0.60(convex@1.48.0)
       happy-dom:
         specifier: ^21.0.4
         version: 21.0.4
@@ -1987,8 +2010,8 @@ importers:
         specifier: ^0.7.5
         version: 0.7.6(react-dom@19.3.0)(react@19.3.0)
       '@extend-ai/react-xlsx':
-        specifier: 0.13.4
-        version: 0.13.4(react-dom@19.3.0)(react@19.3.0)
+        specifier: 0.24.4
+        version: 0.24.4(patch_hash=fyccb4gtuigtm6lt43y5xfkoie)(react-dom@19.3.0)(react@19.3.0)
       '@glideapps/glide-data-grid':
         specifier: 6.0.4-alpha24
         version: 6.0.4-alpha24(lodash@4.18.1)(marked@16.4.2)(react-dom@19.3.0)(react-responsive-carousel@3.2.23)(react@19.3.0)
@@ -2115,6 +2138,9 @@ importers:
       i18next:
         specifier: ^26.3.6
         version: 26.4.2(typescript@5.9.3)
+      input-otp:
+        specifier: 1.5.0
+        version: 1.5.0(react-dom@19.3.0)(react@19.3.0)
       jszip:
         specifier: ^3.10.1
         version: 3.10.2
@@ -5315,7 +5341,7 @@ packages:
       zod: 4.6.7
     dev: false
 
-  /@convex-dev/better-auth@0.13.0(better-auth@1.7.17)(convex@1.46.0)(react@19.3.0)(typescript@5.9.3):
+  /@convex-dev/better-auth@0.13.0(better-auth@1.7.17)(convex@1.48.0)(react@19.3.0)(typescript@5.9.3):
     resolution: {integrity: sha512-U82uCij3drlk8ktHeo6sUrPP06KIPEo1FCmB2VFKnQb+Xbv10gUf05SGJYKiPH1mmCrG2ylFRfUFku3I9vnCTw==}
     peerDependencies:
       better-auth: '>=1.7.16 <1.8.0'
@@ -5325,8 +5351,8 @@ packages:
       '@better-fetch/fetch': 1.3.3
       better-auth: 1.7.17(next@16.4.5)(pg@8.23.0)(react-dom@19.3.0)(react@19.3.0)(vitest@4.1.12)
       common-tags: 1.8.2
-      convex: 1.46.0(react@19.3.0)
-      convex-helpers: 0.1.128(convex@1.46.0)(react@19.3.0)(typescript@5.9.3)(zod@4.6.7)
+      convex: 1.48.0(react@19.3.0)
+      convex-helpers: 0.1.132(convex@1.48.0)(react@19.3.0)(typescript@5.9.3)(zod@4.6.7)
       jose: 6.2.12
       react: 19.3.0
       semver: 7.8.5
@@ -5384,10 +5410,6 @@ packages:
 
   /@drizzle-team/brocli@0.10.2:
     resolution: {integrity: sha512-z33Il7l5dKjUgGULTqBsQBQwckHh5AbIuxhdsIxDDiZAzBOrZO6q9ogcWC65kU382AfynTfgNumVcNIjuIua6w==}
-    dev: false
-
-  /@dukelib/sheets-wasm@0.1.17:
-    resolution: {integrity: sha512-zBWLsaqStLwa8fQn5TTKh0/D69Ghto4zpteGcF8ZQ45FRuWxdJkAvK1//TTAhEDH3bJ46cO525TpKIDu01ejng==}
     dev: false
 
   /@e2e-dev/web@0.11.2(e2e@0.16.0)(playwright@1.63.0):
@@ -7274,26 +7296,23 @@ packages:
       utif: 3.1.0
     dev: false
 
-  /@extend-ai/react-xlsx@0.13.4(react-dom@19.3.0)(react@19.3.0):
-    resolution: {integrity: sha512-9cFuSyeFQ2HneAF+qIs9I2la0N50e1tyd+AYC9c1A4/K/4m6gwEAIyI27BWAtKqOvYm0JL/Sh0nt9iLSmsMGPA==}
+  /@extend-ai/react-xlsx@0.24.4(patch_hash=fyccb4gtuigtm6lt43y5xfkoie)(react-dom@19.3.0)(react@19.3.0):
+    resolution: {integrity: sha512-KgKt+nbLVMFh2ba8W4PUhnAQ4EpgN59/+SHVgzd2kAWyF6TFDB+o9wliQjF+a6vJrZHaYsYmp8e4pL9oXNsC1A==}
     peerDependencies:
       react: '>=18'
       react-dom: '>=18'
+    peerDependenciesMeta:
+      react:
+        optional: true
+      react-dom:
+        optional: true
     dependencies:
-      '@dukelib/sheets-wasm': 0.1.17
-      '@tanstack/react-virtual': 3.14.13(react-dom@19.3.0)(react@19.3.0)
-      d3-geo: 3.1.1
-      d3-hierarchy: 3.1.2
-      d3-scale: 4.0.2
-      d3-shape: 3.2.0
+      csstype: 3.2.3
       fflate: 0.8.3
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
-      regl: 2.1.1
-      topojson-client: 3.1.0
-      us-atlas: 3.0.1
-      world-atlas: 2.0.2
     dev: false
+    patched: true
 
   /@floating-ui/core@1.8.0:
     resolution: {integrity: sha512-0CIZ5itps/8x7BG8dEIhs53BvCUH2PCoogtakwRTut+Arm58sJooJ0AuZhLw2HJYIR5cMLNPBSS728sPho2khQ==}
@@ -7408,7 +7427,7 @@ packages:
       '@modelcontextprotocol/sdk': 1.32.0(zod@4.6.7)
       google-auth-library: 10.9.1
       p-retry: 4.6.2
-      protobufjs: 7.6.5
+      protobufjs: 7.6.6
       ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
@@ -14687,6 +14706,12 @@ packages:
     dependencies:
       undici-types: 6.21.0
 
+  /@types/node@22.20.8:
+    resolution: {integrity: sha512-HIbu2jGjtyPQptTmB/D/rtGXwdz5ZRxQ9AkMJCT/t7jNNg/+91X+pOBGV9/PC1Qt78QXrnptUfkssoDQyWgsAA==}
+    dependencies:
+      undici-types: 6.21.0
+    dev: false
+
   /@types/node@24.19.2:
     resolution: {integrity: sha512-93d49wCWJkCyN87MxLpNN6KXPCwFw7bVUg79mGUV1OS40JGWwVCr8n61DXCSqz7CV6/VfPkb7xec7uP2M+QHWQ==}
     dependencies:
@@ -18009,8 +18034,8 @@ packages:
   /convert-source-map@2.0.0:
     resolution: {integrity: sha512-Kvp459HrV2FEJ1CAsi1Ku+MY3kasH19TFykTz2xWmMeq6bk2NU3XXvfJ+Q61m0xktWwt+1HSYf3JZsTms3aRJg==}
 
-  /convex-helpers@0.1.128(convex@1.46.0)(react@19.3.0)(typescript@5.9.3)(zod@4.6.7):
-    resolution: {integrity: sha512-5n7uKsJrYnnybvuSAWgDQ9d5Avqk4CzFsJ22SXow4tHmVxSUH6qiJCeomWWxcLSfN9t9jpKIXNJiGJrjddS4ng==}
+  /convex-helpers@0.1.132(convex@1.48.0)(react@19.3.0)(typescript@5.9.3)(zod@4.6.7):
+    resolution: {integrity: sha512-h5VZET4cGo7/gN0fkJCD8udIo7Eeks75XsiVyL09H+wK47KAEg1g0JthMYaUERyUfcIjXz9CYZZnipN1dkGPWQ==}
     hasBin: true
     peerDependencies:
       '@standard-schema/spec': ^1.0.0
@@ -18031,22 +18056,22 @@ packages:
       zod:
         optional: true
     dependencies:
-      convex: 1.46.0(react@19.3.0)
+      convex: 1.48.0(react@19.3.0)
       react: 19.3.0
       typescript: 5.9.3
       zod: 4.6.7
     dev: false
 
-  /convex-test@0.0.60(convex@1.46.0):
+  /convex-test@0.0.60(convex@1.48.0):
     resolution: {integrity: sha512-qCAFx+CO6bmpXNc9s1jZvw8NJPS4yM074ib87PUY675FsiaRRW4ALotEB+RbVCYDRMYxh623KMnYZBlrMJIv1Q==}
     peerDependencies:
       convex: ^1.43.0
     dependencies:
-      convex: 1.46.0(react@19.3.0)
+      convex: 1.48.0(react@19.3.0)
     dev: true
 
-  /convex@1.46.0(react@19.3.0):
-    resolution: {integrity: sha512-dhBwDQTZDOhi5SUGAX17EWNehCdNq6/UFrSL0eLZuGfMkdsQbCVWVRZCzbZ5CF+/pgvoGxtApbEoTSipqL4JTw==}
+  /convex@1.48.0(react@19.3.0):
+    resolution: {integrity: sha512-M9jEgTvCN8ziP/VgQQUH+j0ijM7g+NmQd8tFlvETK8/HMC/aaqHZwcu4hBO30X5DV2VIyYK4mOoLQGIb1766ew==}
     engines: {node: '>=20.0.0', npm: '>=7.0.0'}
     hasBin: true
     peerDependencies:
@@ -20703,6 +20728,18 @@ packages:
       - supports-color
     dev: false
 
+  /expo-video@58.0.14(expo@58.0.22)(react-native@0.88.1)(react@19.3.0):
+    resolution: {integrity: sha512-PYB85kvyvTN8E40TUOgHTI+nucp9O2aFYf4IULZUE71l0iW+YmXIAcp+ZwsLuMSYtdt5QRPqdpdvbyXWeEZLPw==}
+    peerDependencies:
+      expo: '*'
+      react: '*'
+      react-native: '*'
+    dependencies:
+      expo: 58.0.22(@babel/core@7.29.7)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.17)(expo-router@58.0.29)(react-dom@19.3.0)(react-native-web@0.21.4)(react-native-webview@14.0.1)(react-native-worklets@0.13.0)(react-native@0.88.1)(react@19.3.0)(typescript@6.0.3)
+      react: 19.3.0
+      react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.0)(@types/react@19.2.18)(react@19.3.0)
+    dev: false
+
   /expo-web-browser@58.0.7(expo@58.0.22)(react-native@0.88.1):
     resolution: {integrity: sha512-dQ2/lkw+GR0+5xG6L2cixH+Zk7tY0IeWGhS2PRw+JIPDbqU+8eAb3F0twB7vMFBls4B/DdaLYoEj/hhq7msLHQ==}
     peerDependencies:
@@ -22189,6 +22226,10 @@ packages:
       - supports-color
     dev: false
 
+  /https@1.0.0:
+    resolution: {integrity: sha512-4EC57ddXrkaF0x83Oj8sM6SLQHAWXw90Skqu2M4AEWENZ3F02dFJE/GARA8igO79tcgYqGrD7ae4f5L3um2lgg==}
+    dev: false
+
   /human-signals@2.1.0:
     resolution: {integrity: sha512-B4FFZ6q/T2jhhksgkbEW3HBvWIfDW85snkQgawt07S7J5QXTk6BkNV+0yAeZrM5QpMAdYlocGoljn0sJ/WQkFw==}
     engines: {node: '>=10.17.0'}
@@ -22334,6 +22375,16 @@ packages:
         optional: true
     dependencies:
       prop-types: 15.8.1
+      react: 19.3.0
+      react-dom: 19.3.0(react@19.3.0)
+    dev: false
+
+  /input-otp@1.5.0(react-dom@19.3.0)(react@19.3.0):
+    resolution: {integrity: sha512-3AcfdW1sNG0FmSA5hHMBXG7jNW5CdcdKs8ln8JOmn6S2SRkoXoJx+2UwC+ZvjflfnOdHJx0SfQ9/YjlxVYLtGQ==}
+    peerDependencies:
+      react: ^16.8 || ^17.0 || ^18.0 || ^19.0.0 || ^19.0.0-rc
+      react-dom: ^16.8 || ^17.0 || ^18.0 || ^19.0.0 || ^19.0.0-rc
+    dependencies:
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
     dev: false
@@ -26364,6 +26415,15 @@ packages:
       - utf-8-validate
     dev: false
 
+  /pptxgenjs@4.0.1:
+    resolution: {integrity: sha512-TeJISr8wouAuXw4C1F/mC33xbZs/FuEG6nH9FG1Zj+nuPcGMP5YRHl6X+j3HSUnS1f3at6k75ZZXPMZlA5Lj9A==}
+    dependencies:
+      '@types/node': 22.20.8
+      https: 1.0.0
+      image-size: 2.0.4
+      jszip: 3.10.2
+    dev: false
+
   /preact@10.29.8:
     resolution: {integrity: sha512-ej2aVZ+vZ8WO7tvlQWRM9N63A0KzF9q4mWJfDUHgYaIofWY9hu74QdnQrjoPMmZi2/nZ5gN0bJCQF49xQqx09Q==}
     peerDependencies:
@@ -26669,8 +26729,8 @@ packages:
       prosemirror-transform: 1.12.1
     dev: false
 
-  /protobufjs@7.6.5:
-    resolution: {integrity: sha512-/FPD0nUc9jH6rfFjji9IBqOz4pcSE3CsT1m7Ep6Mdb0LxSUMj8hgl6GomOvZzpNpAqqGaXA0P3VSrZLFzIhQrw==}
+  /protobufjs@7.6.6:
+    resolution: {integrity: sha512-dYDWdjSl5RNb7SgPxGQcRU+GtvP7s2fpkrY0r432PcOIaZ0/rBcxEZnQN67iJhFuQiVw754JDoPruPCNdGsbjg==}
     engines: {node: '>=12.0.0'}
     requiresBuild: true
     dependencies:
@@ -27734,10 +27794,6 @@ packages:
     hasBin: true
     dependencies:
       jsesc: 3.1.0
-
-  /regl@2.1.1:
-    resolution: {integrity: sha512-+IOGrxl3FZ8ZM9ixCWQZzFRiRn7Rzn9bu3iFHwg/yz4tlOUQgbO4PHLgG+1ZT60zcIV8tief6Qrmyl8qcoJP0g==}
-    dev: false
 
   /rehype-harden@1.1.8:
     resolution: {integrity: sha512-Qn7vR1xrf6fZCrkm9TDWi/AB4ylrHy+jqsNm1EHOAmbARYA6gsnVJBq/sdBh6kmT4NEZxH5vgIjrscefJAOXcw==}
@@ -28988,7 +29044,6 @@ packages:
 
   /sql.js@1.14.2:
     resolution: {integrity: sha512-3ZGPovObMFrdw79zrUHbfdE/DLIsy8jdNdssmMSQuRAymedU6q84asPt0kgiqrdMYlPegDItiIMfmIXzZnYFcw==}
-    dev: false
 
   /stable-hash@0.0.5:
     resolution: {integrity: sha512-+L3ccpzibovGXFK+Ap/f8LOS0ahMrHTf3xu7mMLSpEGU0EO9ucaysSylKo9eRDFNhWve/y275iPmIZ4z39a9iA==}
@@ -29712,13 +29767,6 @@ packages:
     resolution: {integrity: sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA==}
     engines: {node: '>=0.6'}
 
-  /topojson-client@3.1.0:
-    resolution: {integrity: sha512-605uxS6bcYxGXw9qi62XyrV6Q3xwbndjachmNxu8HWTtVPxZfEJN9fd/SZS1Q54Sn2y0TMyMxFj/cJINqGHrKw==}
-    hasBin: true
-    dependencies:
-      commander: 2.20.3
-    dev: false
-
   /toqr@0.1.1:
     resolution: {integrity: sha512-FWAPzCIHZHnrE/5/w9MPk0kK25hSQSH2IKhYh9PyjS3SG/+IEMvlwIHbhz+oF7xl54I+ueZlVnMjyzdSwLmAwA==}
 
@@ -30398,10 +30446,6 @@ packages:
 
   /urijs@1.19.11:
     resolution: {integrity: sha512-HXgFDgDommxn5/bIv0cnQZsPhHDA90NPHD6+c/v21U5+Sx5hoP8+dP9IZXBU1gIfvdRfhG8cel9QNPeionfcCQ==}
-    dev: false
-
-  /us-atlas@3.0.1:
-    resolution: {integrity: sha512-wEIZCq0ImPvGblTd8gZMqNNCPkQshugMUG/8nkSWXb02+XqNFREg9atHOKP9w6prLZTpqcLhSvdBW81MkV3/0Q==}
     dev: false
 
   /use-callback-ref@1.3.3(@types/react@19.2.18)(react@19.3.0):
@@ -31248,10 +31292,6 @@ packages:
   /word-wrap@1.2.5:
     resolution: {integrity: sha512-BN22B5eaMMI9UMtjrGd5g5eCYPpCPDUy0FJXbYsaT5zYxjFOckS53SQDE3pWkVoWpHXVb3BrYcEN4Twa55B5cA==}
     engines: {node: '>=0.10.0'}
-
-  /world-atlas@2.0.2:
-    resolution: {integrity: sha512-IXfV0qwlKXpckz1FhwXVwKRjiIhOnWttOskm5CtxMsjgE/MXAYRHWJqgXOpM8IkcPBoXnyTU5lFHcYa5ChG0LQ==}
-    dev: false
 
   /wrap-ansi@7.0.0:
     resolution: {integrity: sha512-YVGIj2kamLSTxw6NsZjoBxfSwsn0ycdesmc4p+Q21c5zPuZ1pl+NfxVdxPtdHvmNVOQ6XSYG4AUtyt/Fi7D16Q==}

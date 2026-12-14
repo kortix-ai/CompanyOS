@@ -113,6 +113,7 @@ import {
   translateMenuItem,
 } from '@/lib/menu-registry';
 import { track } from '@/lib/track';
+import { openCustomizeSidebar } from '@kortix/ui/internal/stores/sidebar-nav-store';
 import { cn, uiRoutes } from '@kortix/ui';
 import { DEFAULT_WALLPAPER_ID, getSelectableWallpaper } from '@kortix/ui/theme';
 import { hubTarget, openAccountPanel } from '@kortix/ui/internal/stores/account-panel-store';
@@ -256,9 +257,9 @@ function PaletteShortcut({ shortcut }: { shortcut: string }) {
     .split('+')
     .map((key) => (/^(ctrl|cmd|mod|meta)$/i.test(key) ? 'mod' : key));
   return (
-    <KbdGroup className="ml-auto gap-0.5" aria-keyshortcuts={toAriaKeyshortcuts(keys, isMac)}>
+    <KbdGroup className="ml-auto" aria-keyshortcuts={toAriaKeyshortcuts(keys, isMac)}>
       {keys.map((key) => (
-        <Kbd key={key} className="bg-muted h-5 w-auto min-w-5 rounded-sm px-1.5">
+        <Kbd key={key}>
           {keyLabel(key, isMac)}
         </Kbd>
       ))}
@@ -2360,6 +2361,11 @@ export function CommandPalette() {
     [close],
   );
 
+  const handleCustomizeSidebar = useCallback(() => {
+    close();
+    openCustomizeSidebar();
+  }, [close]);
+
   const handleCompactSession = useCallback(() => {
     if (!currentSessionId) return;
     reopenPaletteRef.current = true;
@@ -2483,6 +2489,7 @@ export function CommandPalette() {
       // the action branch runs — same arrangement as `conversationDensity`.
       reviewChanges: handleReviewChanges,
       toggleSidebar: handleToggleSidebar,
+      customizeSidebar: handleCustomizeSidebar,
       togglePanelMode: handleTogglePanelMode,
       // Fallback only: SUBMENU_PAGE_BY_ID intercepts `activity-density`
       // before the action branch runs. If that map entry is ever removed, the
@@ -2508,6 +2515,7 @@ export function CommandPalette() {
       handleOpenProjectMembers,
       handleReviewChanges,
       handleToggleSidebar,
+      handleCustomizeSidebar,
       handleTogglePanelMode,
       goToPage,
       handleOpenSessionTerminal,
@@ -2914,7 +2922,7 @@ export function CommandPalette() {
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon"
                 aria-label={tI18nComplete.raw('text76900f1bfd16')}
                 title={tI18nComplete.raw('text76900f1bfd16')}
                 onClick={() => {
@@ -2932,7 +2940,7 @@ export function CommandPalette() {
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon"
                 aria-label={tI18nComplete.raw('text3b7ea51793e9')}
                 title={tI18nComplete.raw('text3b7ea51793e9')}
                 onClick={() => {

@@ -67,6 +67,7 @@ export function ComposerChatInput({
   prefill,
   onPrefillApplied,
   aboveSlot,
+  cardTab,
   inputSlot,
   toolbarSlot,
   underbarPlacement,
@@ -131,6 +132,7 @@ export function ComposerChatInput({
   } | null;
   onPrefillApplied?: SessionChatInputProps['onPrefillApplied'];
   aboveSlot?: ReactNode;
+  cardTab?: ReactNode;
   inputSlot?: ReactNode;
   toolbarSlot?: ReactNode;
   underbarPlacement?: SessionChatInputProps['underbarPlacement'];
@@ -371,6 +373,7 @@ export function ComposerChatInput({
       prefill={deliveredPrefill}
       onPrefillApplied={onPrefillApplied}
       aboveSlot={aboveSlot}
+      cardTab={cardTab}
       inputSlot={inputSlot}
       toolbarSlot={combinedToolbarSlot}
       underbarPlacement={underbarPlacement}

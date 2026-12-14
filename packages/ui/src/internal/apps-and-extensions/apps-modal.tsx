@@ -119,7 +119,7 @@ export function AppsModal({
                 onClick={(event) => {
                   if (openExternalRoute(DESKTOP_DOWNLOAD_URL)) event.preventDefault();
                 }}
-                className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex items-center gap-1 self-start rounded-sm text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
+                className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex items-center gap-1 self-start rounded-md text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
               >
                 {t('allDownloads')}
                 <ArrowUpRightIcon className="size-3 shrink-0" />
@@ -147,7 +147,6 @@ function ChromeSection({ onManage }: { onManage: () => void }) {
   });
   const manage = (
     <Button
-      size="sm"
       variant="secondary"
       aria-label={t('manageLabel')}
       onClick={() => {
@@ -236,7 +235,6 @@ function DevicesSection({ onOpenComputer }: { onOpenComputer: () => void }) {
         }
         action={
           <Button
-            size="sm"
             variant="secondary"
             aria-label={t(live ? 'manageLabel' : 'connectLabel')}
             onClick={onOpenComputer}
@@ -251,7 +249,7 @@ function DevicesSection({ onOpenComputer }: { onOpenComputer: () => void }) {
         description={inShell ? t('desktopRunning') : t('desktopDescription')}
         action={
           inShell ? null : (
-            <Button asChild size="sm" variant="secondary" className="gap-1.5">
+            <Button asChild variant="secondary" className="gap-1.5">
               <a href={download}>
                 <DownloadSimpleIcon className="size-3.5 shrink-0" />
                 {t('download')}
@@ -284,7 +282,7 @@ function PhoneAppAction({ platform }: { platform: Platform | null }) {
         ? { href: APP_STORE_URL, label: tStore('appStore') }
         : { href: GOOGLE_PLAY_URL, label: tStore('googlePlay') };
     return (
-      <Button asChild size="sm" variant="secondary" className="gap-1.5">
+      <Button asChild variant="secondary" className="gap-1.5">
         <a href={store.href} target="_blank" rel="noopener noreferrer">
           {store.label}
           <ArrowUpRightIcon className="size-3.5 shrink-0" />
@@ -295,7 +293,7 @@ function PhoneAppAction({ platform }: { platform: Platform | null }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button size="sm" variant="secondary">
+        <Button variant="secondary">
           {t('getPhoneApp')}
         </Button>
       </PopoverTrigger>
@@ -325,7 +323,7 @@ function DevelopersSection({ onOpenMcp }: { onOpenMcp: () => void }) {
         name={t('cli')}
         description={t('cliDescription')}
         action={
-          <Button size="sm" variant="secondary" className="gap-1.5" onClick={copyCommand}>
+          <Button variant="secondary" className="gap-1.5" onClick={copyCommand}>
             {copied ? <SolidCheckIcon className="size-3.5" /> : null}
             {copied ? t('copied') : t('copy')}
           </Button>
@@ -337,7 +335,6 @@ function DevelopersSection({ onOpenMcp }: { onOpenMcp: () => void }) {
         description={t('mcpDescription')}
         action={
           <Button
-            size="sm"
             variant="secondary"
             className="gap-1.5"
             aria-label={t('connectLabel')}
@@ -378,7 +375,7 @@ function AppRow({
 }) {
   return (
     <li className="flex items-center gap-3 py-3">
-      <span className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-sm">
+      <span className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-md">
         <RowIcon className="size-5" />
       </span>
       <div className="min-w-0 flex-1 space-y-0.5">

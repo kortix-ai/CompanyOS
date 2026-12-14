@@ -35,6 +35,7 @@ import { Switch } from '../../primitives/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { Textarea } from '../../primitives/textarea';
 import { errorToast } from '../../primitives/toast';
+import { useHeldWriteToast } from '../../internal/lib/held-write-toast';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { ModelSelector } from '../../session/models/model-selector';
 import { toggleGrant } from './agent-apps-grant';
@@ -118,7 +119,7 @@ function AgentChatGeneral({ projectId, agent, adminPath }: { projectId: string; 
       <AgentChatDescription projectId={projectId} name={agent.name} />
 
       {adminPath ? (
-        <Button asChild variant="outline" size="sm" className="self-start">
+        <Button asChild variant="outline" className="self-start">
           <Link href={adminPath}>
             {t('allSettings')}
             <ArrowUpRightIcon />
@@ -180,6 +181,7 @@ function AgentChatDescriptionForm({
   block: AgentConfigBlock | null;
 }) {
   const t = useTranslations('spaces.agentChat.settings');
+  const heldToast = useHeldWriteToast();
   const save = useUpdateAgentConfig(projectId, name);
   const [draft, setDraft] = useState(saved);
   return (
@@ -196,16 +198,16 @@ function AgentChatDescriptionForm({
       />
       {block && draft !== saved ? (
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" size="sm" disabled={save.isPending} onClick={() => setDraft(saved)}>
+          <Button variant="ghost" disabled={save.isPending} onClick={() => setDraft(saved)}>
             {t('cancel')}
           </Button>
           <Button
-            size="sm"
             disabled={save.isPending}
             onClick={() =>
               save.mutate(
                 { ...block, behavior: { ...block.behavior, description: draft.trim() } },
-                { onError: () => errorToast(t('saveFailed')) },
+                // A person below manage on the agent's file (`path_access` on): the change waits as a suggestion (202).
+                { onError: (error) => void heldToast.toastWriteFailure(error, t('saveFailed')) },
               )
             }
           >
@@ -290,7 +292,7 @@ function AgentChatApps({ projectId, name }: { projectId: string; name: string })
               const on = grant === 'all' || grant.includes(connector.slug);
               return (
                 <li key={connector.slug}>
-                  <label className="hover:bg-hover flex min-h-10 cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 has-disabled:cursor-default has-disabled:hover:bg-transparent">
+                  <label className="hover:bg-hover flex min-h-10 cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 has-disabled:cursor-default has-disabled:hover:bg-transparent">
                     <ConnectorLogo source={installedConnectorLogoSource(connector)} size="sm" />
                     <span className="min-w-0 flex-1 truncate text-sm">{label}</span>
                     <Switch

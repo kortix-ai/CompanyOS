@@ -76,7 +76,7 @@ export function MentionMenu({
   // the menu having closed, and one backspace brought it back from nowhere.
   if (!sections.length && !loading) {
     return (
-      <MenuCard className="w-[min(22rem,calc(100vw-1.5rem))] rounded-lg">
+      <MenuCard className="w-[min(22rem,calc(100vw-1.5rem))] rounded-xl">
         <p role="status" className="text-muted-foreground px-3 py-2.5 text-sm">
           {space ? t('noOneMatches') : t('noMatches')}
         </p>
@@ -88,10 +88,10 @@ export function MentionMenu({
   const active = sections.flatMap((section) => section.items).find((row) => row.index === selectedIndex);
 
   return (
-    // `rounded-lg` (8px), the same radius the `/` palette uses, so the two
+    // `rounded-xl` (8px), the same radius the `/` palette uses, so the two
     // menus read as one system.
     <MenuTipFrame anchorId={active ? `mention-row-${active.index}` : null} tip={rowTip(active)}>
-    <MenuCard className="w-[min(22rem,calc(100vw-1.5rem))] rounded-lg">
+    <MenuCard className="w-[min(22rem,calc(100vw-1.5rem))] rounded-xl">
       <div
         role="listbox"
         data-suggestion-menu="mention"

@@ -334,7 +334,8 @@ export const NativeSheet = React.forwardRef<BottomSheetModal, NativeSheetProps>(
       isOpen={phase === 'open' && !measuring}
       detents={fit ? [contentDetent(contentHeight ?? maxHeight, maxHeight)] : detents}
       initialDetentIndex={fit ? 0 : Math.min(initialIndex, (detents as number[]).length - 1)}
-      prefersGrabberVisible
+      // No grabber on any sheet (owner, 2026-12-08): the title row's × and a swipe down close it.
+      prefersGrabberVisible={false}
       preferredCornerRadius="systemDefault"
       preventNativeDismiss={enablePanDownToClose === false}
       prefersScrollingExpandsWhenScrolledToEdge={enableContentPanningGesture !== false}
@@ -410,8 +411,16 @@ const MEASURE_MAX_FRAMES = 60;
 /** A host view's `measureInWindow` (optional: a test renderer has none). */
 type MeasurableNode = { measureInWindow?: (callback: (x: number, y: number, width: number, height: number) => void) => void };
 
-/** The screen's real safe-area insets, carried past a content-sized sheet's bottom-0 override. */
+/**
+ * The screen's real safe-area insets, carried past an override: a
+ * content-sized sheet's bottom 0, and the Settings page sheet's top 0
+ * (`SettingsSheet.tsx`). The sheet's height comes from these: a top 0 made a
+ * sheet opened from Settings ~59pt taller than the visible sheet, and its
+ * bottom bar (Fire now, Create schedule, Save) sat below the screen.
+ */
 const ScreenInsetsContext = React.createContext<ReturnType<typeof useSafeAreaInsets> | null>(null);
+/** Provide it above a safe-area override, with the insets read before the override. */
+export const NativeSheetScreenInsets = ScreenInsetsContext;
 
 /** Loaded on the first fixed-detent native sheet only (the app root's `KeyboardProvider` has loaded the package on iOS). */
 let keyboardAvoidingView: typeof import('react-native-keyboard-controller').KeyboardAvoidingView | null = null;

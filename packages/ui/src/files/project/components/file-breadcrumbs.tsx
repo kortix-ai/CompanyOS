@@ -63,7 +63,7 @@ function BreadcrumbSegments({
         onClick={onHomeClick}
         aria-label={tI18nComplete.raw('text3a78695388b3')}
         className={cn(
-          'flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 transition-colors',
+          'flex shrink-0 cursor-pointer items-center gap-1 rounded-xl px-2 py-1 transition-colors',
           'hover:bg-muted',
           visibleSegments.length === 0
             ? 'text-foreground bg-muted/50 font-medium'
@@ -87,7 +87,7 @@ function BreadcrumbSegments({
             <ChevronRight className="text-muted-foreground h-3 w-3 shrink-0" />
             {isLast && fileMode ? (
               /* File name — non-clickable active segment with optional icon */
-              <span className="text-foreground bg-muted/30 inline-flex max-w-[200px] items-center gap-1.5 truncate rounded-lg px-1.5 py-1 text-xs font-medium">
+              <span className="text-foreground bg-muted/30 inline-flex max-w-[200px] items-center gap-1.5 truncate rounded-xl px-1.5 py-1 text-xs font-medium">
                 {fileIcon}
                 {segment}
               </span>
@@ -95,7 +95,7 @@ function BreadcrumbSegments({
               <button
                 onClick={() => onSegmentClick(absoluteIndex)}
                 className={cn(
-                  'max-w-[180px] cursor-pointer truncate rounded-lg px-1.5 py-1 text-xs transition-colors',
+                  'max-w-[180px] cursor-pointer truncate rounded-xl px-1.5 py-1 text-xs transition-colors',
                   'hover:bg-muted',
                   isLast && !fileMode
                     ? 'text-foreground bg-muted/30 font-medium'
@@ -211,7 +211,7 @@ export function FileBreadcrumbs() {
             navigateToPath(editValue.trim() || '/');
             setIsEditing(false);
           }}
-          className="bg-card focus:ring-primary/50 h-7 min-w-0 flex-1 rounded-2xl border px-2 font-mono text-sm outline-none focus:ring-2"
+          className="bg-card focus:ring-primary/50 h-7 min-w-0 flex-1 rounded-3xl border px-2 font-mono text-sm outline-none focus:ring-2"
           placeholder={tI18nComplete.raw('text1bbab8923e0a')}
           aria-label={tI18nComplete.raw('textc614ae8886f0')}
         />

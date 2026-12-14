@@ -155,6 +155,8 @@ export type FeatureFlagKey =
   | 'calendar'
   /** Workspace cache: a new session's /workspace starts from the project's saved cache on Platinum (checkout, node_modules, pnpm store). Experimental, off by default. */
   | 'platinum_cache'
+  /** Managed PI: this project's sessions run on Platinum's managed PI agents instead of kortixd. Experimental, internal, off by default. */
+  | 'managed_pi'
   /** Sidebar rail: a fixed icon rail (Home, Search, More) beside the sidebar panel on desktop. Client-only, off by default. */
   | 'sidebar_rail'
   | 'kortix_bot'
@@ -166,6 +168,8 @@ export type FeatureFlagKey =
   | 'change_request_automerge'
   /** Change-request rules for agent sessions. Operator-only, off by default. On: a request an agent session opens with an invalid kortix.yaml (`422 MANIFEST_INVALID`) or a conflict with its base (`409 MERGE_CONFLICT`) is refused at create; opening again while its request is open updates that request (`200`, `updated: true`); and its request closes after 7 days without activity. */
   | 'change_request_lifecycle'
+  /** Drive-style access: people, teams and agents get read, write or manage on single files and folders of config and Files. Operator-only, off by default; on only while `config_volume` is on. */
+  | 'path_access'
   /** Kortix Vault: a per-agent password manager (logins, passwords, 2FA keys, recovery codes, notes). Off by default. */
   | 'agent_vault'
   /** Kortix Agentic Payments: payment cards for agents with limits and a ledger. Work in progress, off by default. */
@@ -178,6 +182,10 @@ export type FeatureFlagKey =
   | 'desktop_toolbar'
   /** Untrusted sessions: a session that read a message from someone outside the workspace (an email, a Telegram or Discord message) asks a person before every write and cannot reach secrets, keys, members or billing. Off by default. */
   | 'untrusted_sessions'
+  /** Artifact editors: docs, sheets and slides open as editors in the app, and Create makes them. Off, they open read-only. Client-only, off by default. */
+  | 'artifact_feature_flag'
+  /** Canvas: the canvas artifact type (canvas.json with HTML artboards), its editor, its ops API (`getCanvas`, `applyCanvasOps`), `kortix canvas` and the kortix-canvas skill. Off by default. */
+  | 'canvas'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
@@ -247,17 +255,21 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'desktop_tabs',
   'review_swipe',
   'platinum_cache',
+  'managed_pi',
   'sidebar_rail',
   'kortix_bot',
   'agent_rail',
   'config_volume',
   'change_request_automerge',
   'change_request_lifecycle',
+  'path_access',
   'agent_vault',
   'agent_payments',
   'platinum_browser',
   'library',
   'untrusted_sessions',
+  'artifact_feature_flag',
+  'canvas',
 ] as const;
 
 /**
@@ -286,8 +298,8 @@ export interface FeatureFlagView {
    */
   default_enabled?: boolean;
   /**
-   * True for an internal-only flag (`config_volume`, `change_request_automerge`
-   * and `change_request_lifecycle` today). The catalog lists one only while it
+   * True for an internal-only flag (`config_volume`, `change_request_automerge`,
+   * `change_request_lifecycle` and `path_access` today). The catalog lists one only while it
    * is on, so agents and people can see it.
    * Only a Kortix platform operator can change it: `PATCH /features` answers
    * `403` with `feature_operator_only`. Absent on servers older than this field.
@@ -1426,9 +1438,18 @@ export async function updateTemplateWarmPool(
   throw retiredEndpointError('updateTemplateWarmPool');
 }
 
+/**
+ * Mark the workspace's onboarding complete, or clear it. Completing is
+ * once-only on the server: `onboarding_completed_now` is true only for the
+ * call that stamped it, so of two tabs finishing together one starts the
+ * onboarding chat. An older API omits it.
+ */
 export async function setWorkspaceOnboardingComplete(projectId: string, completed: boolean) {
   return unwrap(
-    await backendApi.patch<KortixProject>(`/workspaces/${projectId}/onboarding`, { completed }),
+    await backendApi.patch<KortixProject & { onboarding_completed_now?: boolean }>(
+      `/workspaces/${projectId}/onboarding`,
+      { completed },
+    ),
   );
 }
 

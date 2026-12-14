@@ -91,7 +91,7 @@ export function SpaceAudienceMark({ space, max = 4, className }: { space: Projec
       {shown.map((id, index) => {
         const person = people.get(id)!;
         return (
-          <span key={id} className={cn('ring-background rounded-sm ring-2', index > 0 && '-ml-1.5')}>
+          <span key={id} className={cn('ring-background rounded-md ring-2', index > 0 && '-ml-1.5')}>
             <UserAvatar email={person.email} name={person.name ?? person.email} avatarUrl={person.avatarUrl} colorKey={id} size="xs" />
           </span>
         );

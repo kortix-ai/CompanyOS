@@ -134,7 +134,8 @@ except `KORTIX_TOKEN`, which the CLI reads too (see Troubleshooting).
 | `KORTIX_PROJECT_ID` | The older name of `KORTIX_WORKSPACE_ID` (the platform injects it in a session box), read when `KORTIX_WORKSPACE_ID` is unset. |
 | `KORTIX_SESSION_ID` | Open this session at boot. |
 | `KORTIX_CONFIG_FILE` | Read hosts from this file instead of `~/.config/kortix/config.json`. |
-| `KORTIX_TUI_THEME` | `dark` or `light`. Otherwise `COLORFGBG` decides, defaulting to dark. |
+| `KORTIX_TUI_COMPUTER_GATE` | `0` turns off the gate that waits for one of your computers to be live before the chat input takes text. |
+| `KORTIX_TUI_THEME` | `dark` or `light`. Otherwise `COLORFGBG` decides, else the terminal's own answer (OSC 11, asked at boot for at most 120 ms: Ghostty and iTerm2 set no `COLORFGBG`), defaulting to dark. |
 | `KORTIX_TUI_SIDEBAR` | `1` shows the sidebar, `0` hides it, for this run. Unset: the saved `/sidebar` choice (hidden the first time). |
 | `KORTIX_TUI_TERMINAL` | `1` opens the session terminal full screen at boot (`kortixt --terminal` sets it). Needs a session: `KORTIX_SESSION_ID`, or `KORTIX_TUI_NEW=1`. See [The terminal, full screen](#the-terminal-full-screen). |
 | `KORTIX_TUI_VERSION` | Printed on the boot screen. `kortix tui` sets it to the CLI's version; a source run prints `dev`. |
@@ -235,6 +236,12 @@ banner) is auto-forwarded to the same local port — or the next free one — th
 moment it's noticed in the transcript or the terminal panel's output. A toast
 confirms it: `Forwarded localhost:3000 → sandbox:3000`. Set
 `KORTIX_TUI_AUTO_FORWARD=0` to turn this off and forward only by hand.
+
+With this computer linked to the session (`/computer`), the link already puts
+every sandbox port on this computer's `localhost`, as PTXP does: kortixt then
+lists a noticed port and opens no second forward (which would take the next
+number and leave two URLs for one server). The Ports panel says so, and `a`
+still forwards one by hand.
 
 Detection ignores ports 1-1023 except 80 and 443 (a sandboxed dev server
 essentially never binds a privileged port; treating a `host:port`-shaped match
@@ -421,21 +428,52 @@ Code in the session terminal included), `open <url>`, notifications and its
 localhost. That needs the computer agent, the same one `kortix computer
 connect` and the Kortix desktop app install.
 
-When this computer is not connected to the TUI's host (no agent here, or one
-paired with another API origin), the TUI shows one sheet once the session
-view is up: **Connect this computer**. `Enter` connects: the TUI suspends, as
-for the full-screen terminal, and the agent shows its code and opens the
-approval page in your browser (the desktop app's bundled agent when it is
-installed, else `npx --yes @kortix/agent-tunnel@latest`). The TUI returns
-with one toast line: "Computer connected", or what failed and the fix.
-`Ctrl+C` stops the agent and keeps the TUI. `Esc` is "Not now". The second
-"Not now" on a host ends the offer there; the count is `computerOffer` in
-`tui.json`. The sheet never shows without a terminal or inside a Kortix
-session.
+Kortix works best with your own computer linked, so until one of your
+computers is live for the TUI's host (`GET /tunnel/connections`, polled every
+5 s), the chat input waits behind a gate that takes the keyboard:
+
+| Gate | When | Enter |
+| --- | --- | --- |
+| Connect this computer | nothing of yours is live, and this is your own machine | connects it: the TUI suspends, and the agent shows its code and opens the approval page |
+| This computer is not online | this computer is paired with the host, but its agent is paused or stopped | resumes it |
+| Connect your own computer | nothing of yours is live, and this is a remote machine (a PTXP box: `PT_BOX`; SSH: `SSH_CONNECTION`) | checks again; open Kortix or run `kortix computer connect` on your own computer |
+
+`s` skips the gate for this run. The gate lifts by itself as soon as one of
+your computers comes online, and never shows inside a Kortix session, without
+a terminal, or with `KORTIX_TUI_COMPUTER_GATE=0`.
 
 `/computer` shows this computer's state for the host (the API it is paired
-with, the access mode, its switches) and the open session's link
-(`GET /kortix/computer`), with `Enter` to connect while it is not connected.
+with, the access mode, an allow in force, keep awake, its switches) and the
+open session's link (`GET /kortix/computer`), with `Enter` to connect while it
+is not connected. Below this computer it lists your other computers from the
+server (`GET /tunnel/connections`, live first: online or offline, access mode,
+a request waiting there). On a remote machine (a PTXP box: `PT_BOX`; SSH) it
+says so, lists your computers, and offers no `Enter`: a box is not your
+computer (`kortix computer connect` on it still pairs it, by hand).
+Connected, it is the desktop app's tray. Each key runs the
+same agent command the tray runs, so the TUI, `kortix computer` and the app
+change one agent and one set of files (`~/.agent-tunnel`, or
+`AGENT_TUNNEL_HOME`). The rows read those files again every second:
+
+| Key | Action | Agent command |
+| --- | --- | --- |
+| `a` | Access: Ask each time → Always → Off | `access <mode>` |
+| `g` | Allow for 24 h | `access --allow-for 1440` |
+| `r` | End an allow | `access --revoke` |
+| `w` | Keep this computer awake, or let it sleep | `keep-awake on\|off` |
+| `p` | Pause (also after login), or resume | `stop` / `start` |
+| `d` `d` | Disconnect (the second `d` confirms) | `logout` |
+
+**Ask each time.** A session that needs this computer waits up to 20 s for an
+answer. While the TUI runs, a sheet shows the request over whatever is open:
+`y` allows for 24 h, `n` refuses for 10 minutes, `Esc` leaves it to the desktop
+app or to `kortix computer allow`. The same answers are
+`kortix computer allow [minutes]` and `kortix computer deny`.
+
+A request on another of your computers (your Mac, while the TUI runs on a PTXP
+box) shows as a toast once: "<computer> asks to use Files: answer in the Kortix
+app on <computer>". Only that computer can allow it: the API refuses a wider
+access from anywhere else (`409 computer_access_unconfirmed`).
 
 `kortix sessions shell` prints one dim line before an interactive attach when
 this computer is not connected: at most once a day per host, never in
@@ -512,6 +550,9 @@ is `/feedback`.
 | `/archive` |  | Session: Archive this session, or bring it back. |
 | `/share <team\|private>` |  | Session: Let the whole workspace open this session, or only you. |
 | `/reload` |  | Session: Reload kortix.yaml, agents and skills into this session. |
+| `/find [text]` |  | Session: Find text in this conversation: the newest match first, `/find` again for older ones. |
+| `/queue` | `/queued` | Session: Prompts waiting for the agent: `n` send one now, `e` take it back to edit, `d` delete it. |
+| `/editor` | `/edit` `Ctrl+g` | Session: Write the prompt in your editor ($VISUAL or $EDITOR). |
 | `/copy` |  | Session: Copy the last reply to the clipboard. |
 | `/link` | `/id` | Session: Copy the session web link. |
 | `/shown` | `Alt+o` | Session: What this session showed you: open, reference or copy an artifact, page or file. |
@@ -564,6 +605,7 @@ _61 commands._
 
 | Keys | Action |
 | --- | --- |
+| `Ctrl+z` | Suspend to the shell, as any terminal program does; `fg` brings it back. Inside the terminal panel Ctrl+Z belongs to the shell. |
 | `Ctrl+c / Ctrl+q` | Quit. Ctrl+C asks once, then quits on the second press. Inside the terminal panel Ctrl+C belongs to the shell and only Ctrl+Q quits. |
 | `?` | Show this help. Not while a text input or the terminal has focus. |
 | `Tab` | Focus the next region: sidebar → transcript → composer → terminal. With the sidebar hidden, Tab stays in the input (or moves to an open terminal). Inside the terminal panel Tab belongs to the shell; Alt+J leaves the panel. |
@@ -643,6 +685,7 @@ _61 commands._
 | `/` | Type / at the start of the input to list every command. Keep typing to filter; /name args runs one. |
 | `↑ / ↓ / Ctrl+p / Ctrl+n` | Move the selection in the command menu. |
 | `Tab` | Complete the selected command in the menu. |
+| `Ctrl+g` | Write the prompt in your editor ($VISUAL or $EDITOR), as in Claude Code. /editor does the same. |
 | `Ctrl+v` | Attach the image on the clipboard (a screenshot) as [Image #n]. |
 | `Alt+m` | Pick the model. |
 | `Alt+e` | Pick the thinking effort. |

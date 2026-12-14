@@ -474,8 +474,7 @@ function SecretDetailSheet({
 
   const confirmRemovePersonal = () => {
     confirm({
-      title: 'Remove your value',
-      description: `Remove your personal value for ${row.name}?`,
+      title: `Remove your value for “${row.name}”?`,
       confirmLabel: 'Remove',
       destructive: true,
       onConfirm: () => {
@@ -488,8 +487,8 @@ function SecretDetailSheet({
   };
   const confirmDeleteShared = () => {
     confirm({
-      title: 'Delete shared value',
-      description: `Delete the shared value for ${row.name}? Members' own values stay.`,
+      title: `Delete the shared value for “${row.name}”?`,
+      description: "Members' own values stay.",
       confirmLabel: 'Delete',
       destructive: true,
       onConfirm: () => {
@@ -742,10 +741,12 @@ export function SecretsNavPage({
         background={bgColor}
       />
 
-      {/* Add */}
+      {/* Add. Full height, as the schedule sheets: below the full detent
+          iOS 26 draws a see-through glass sheet, and the page behind showed
+          blurred under the form's empty lower half. */}
       <KortixBottomSheetModal
         ref={addSheetRef}
-        snapPoints={['92%']}
+        snapPoints={['100%']}
         enableDynamicSizing={false}
         keyboardBehavior="interactive"
         keyboardBlurBehavior="restore"
@@ -771,10 +772,10 @@ export function SecretsNavPage({
         )}
       </KortixBottomSheetModal>
 
-      {/* Detail */}
+      {/* Detail. Full height for the same reason as Add. */}
       <KortixBottomSheetModal
         ref={detailSheetRef}
-        snapPoints={['92%']}
+        snapPoints={['100%']}
         enableDynamicSizing={false}
         onDismiss={() => setSelectedName(null)}
         keyboardBehavior="interactive"

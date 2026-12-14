@@ -26,6 +26,7 @@ import { isUuid } from '../../shared/validate';
 import { readJsonObject } from '../../shared/http-body';
 import { rethrowDatabaseError } from '../../shared/database-errors';
 import { workspaceIdParam } from '../../shared/route-params';
+import { onAgentGrantChange } from '../../drives/agent-folder';
 
 /**
  * At most one forced mirror refresh per project per window. A miss is the only
@@ -367,8 +368,11 @@ export function registerResourceGrantsRoutes(): void {
       // An agent or skill grant only. A secret's or a connector account's
       // audience grant is refused (404): it changes through that object's own
       // audience setting.
+      const target = (await listResourceGrants(projectId)).find((grant) => grant.grantId === grantId);
       const removed = await deleteResourceGrant(grantId, projectId, loaded.row.accountId);
       if (!removed) return c.json({ error: 'grant not found' }, 404);
+      // A person who lost a Bot loses its folder in their running boxes too. Detached: the revoke never waits on the boxes.
+      if (target?.resourceType === 'agent') void onAgentGrantChange(projectId, target.resourceId);
       return c.json({ ok: true });
     },
   );

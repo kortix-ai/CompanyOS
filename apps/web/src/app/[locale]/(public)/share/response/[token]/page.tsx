@@ -80,13 +80,13 @@ export default async function PublicResponsePage({ params }: PublicResponseRoute
         <ShareHeader
           title={title}
           actions={
-            <Button size="sm" variant="secondary" asChild>
+            <Button variant="secondary" asChild>
               <Link href="/">{t('tryKortix')}</Link>
             </Button>
           }
         />
       }
-      sheetClassName="bg-background border-border relative min-h-0 flex-1 overflow-y-auto rounded-t-md border-x border-t"
+      sheetClassName="bg-background border-border relative min-h-0 flex-1 overflow-y-auto rounded-t-lg border-x border-t"
     >
       <article className="mx-auto w-full max-w-3xl px-6 py-10">
         {respondedOn ? <p className="text-muted-foreground mb-6 text-xs">{respondedOn}</p> : null}

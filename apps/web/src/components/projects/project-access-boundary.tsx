@@ -589,7 +589,6 @@ function AccessGateScreen({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
                     className="text-kortix-orange hover:text-kortix-orange hover:bg-kortix-orange/10 -mr-2 h-7 shrink-0 px-2 text-xs"
                     onClick={openAsAdmin}
                     disabled={bypassMutation.isPending}

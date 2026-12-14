@@ -46,6 +46,7 @@ import { createAccountToken } from '../../repositories/account-tokens';
 import { config } from '../../config';
 import { emitIntegrationEvent, INTEGRATION_EVENTS_QUEUE } from '../../integrations/event-inbox';
 import { connectorConnectionIsConnected } from '../../projects/lib/session-connector-bindings';
+import * as connectorSync from '../../connectors/sync';
 import { db } from '../../shared/db';
 import { logger } from '../../lib/logger';
 import { config as appConfig } from '../../config';
@@ -3277,7 +3278,19 @@ describe('Telegram allowed users and access requests — migrated PostgreSQL', (
   });
   // Earlier describes message the bot as strangers, which stores requests: start each test from a clean list.
   beforeEach(allowSender);
-  afterEach(allowSender);
+  let reconcile: ReturnType<typeof spyOn<typeof connectorSync, 'reconcileChannelConnectors'>>;
+  beforeEach(() => {
+    reconcile = spyOn(connectorSync, 'reconcileChannelConnectors');
+  });
+  afterEach(async () => {
+    try {
+      // Connect/disconnect return before reconciliation finishes. Drain the real writes before resetting or deleting the fixture.
+      await Promise.all(reconcile.mock.results.map((result) => result.type === 'return' ? result.value : undefined));
+      await allowSender();
+    } finally {
+      reconcile.mockRestore();
+    }
+  });
 
   test('a not-allowed sender in a private chat is recorded once, with the id and names only; a repeat within the hour writes nothing', async () => {
     const from = { id: 4001, is_bot: false, username: 'synthetic_requester', first_name: 'Synthetic', last_name: 'Requester', language_code: 'en' };

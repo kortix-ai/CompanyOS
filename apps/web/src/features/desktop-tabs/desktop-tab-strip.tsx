@@ -52,11 +52,7 @@ const isMac = () => typeof navigator !== 'undefined' && /Mac/.test(navigator.pla
  * uses (`stripVisible`), from the store and the current path, so the shell's
  * title-band layout and the strip switch in the same render and never flicker.
  */
-export function useDesktopTabsVisible(projectId: string): boolean {
-  const path = usePathname() ?? '';
-  const tabs = useDesktopTabsStore((s) => s.byProject[projectId]?.tabs ?? EMPTY_PROJECT_TABS.tabs);
-  return stripVisible(tabs, path, projectId);
-}
+export { useDesktopTabsVisible } from './desktop-tabs-gate';
 
 export function DesktopTabStrip({ projectId }: { projectId: string }) {
   const t = useTranslations('desktopTabs');
@@ -183,7 +179,7 @@ export function DesktopTabStrip({ projectId }: { projectId: string }) {
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon"
                 aria-label={t('newTab')}
                 onClick={() => openNew()}
                 className="text-muted-foreground hover:text-foreground shrink-0"
@@ -294,7 +290,7 @@ const TabItem = memo(function TabItem({
               }
             }}
             className={cn(
-              'group/tab @container flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-sm text-xs select-none',
+              'group/tab @container flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md text-xs select-none',
               'outline-none',
               // Only hover fades: losing or gaining selection is one step.
               active
@@ -327,7 +323,7 @@ const TabItem = memo(function TabItem({
                 className={cn(
                   // `bg-hover` is translucent, so it reads one step above the
                   // tab's own hover fill underneath.
-                  'text-muted-foreground hover:text-foreground hover:bg-hover flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[calc(var(--radius)-6px)]',
+                  'text-muted-foreground hover:text-foreground hover:bg-hover flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm',
                   'duration-fast transition-[opacity,color,background-color] ease-out',
                   // Hidden (not removed) when idle: hover never shifts the title.
                   active ? 'opacity-100' : 'opacity-0 group-hover/tab:opacity-100',
@@ -385,7 +381,7 @@ function Keys({ keys }: { keys: string[] }) {
   return (
     <KbdGroup>
       {keys.map((key) => (
-        <Kbd key={key} className={key.length > 1 ? 'w-auto' : undefined}>
+        <Kbd key={key}>
           {key}
         </Kbd>
       ))}

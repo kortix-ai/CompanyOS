@@ -1,6 +1,7 @@
 'use client';
 
 import { appLink } from './app-links';
+import { AppLinkHoverCard } from './app-link-hover-card';
 import { ArtifactLink, isArtifactLink } from './artifact-link';
 import { Github } from '../internal/icons/github';
 import { SlackLogoIcon } from '@phosphor-icons/react';
@@ -64,19 +65,24 @@ function SlackMark({ className }: { className?: string }) {
   return <SlackLogoIcon weight="fill" className={className} />;
 }
 
+// Every link in prose reads as a link at rest: a hairline underline in the
+// link's own ink, full strength on hover. `text-decoration` reaches inline
+// descendants only, so a label that wraps keeps its underline on every line,
+// and an app link's mark (inline-block) stays clear of it.
+const LINK_UNDERLINE =
+  'underline decoration-current/40 decoration-[1px] underline-offset-[3px] transition-colors hover:decoration-current';
+
 const LINK_CLASS = cn(
   'font-medium text-kortix-blue',
-  'underline decoration-kortix-blue/40 decoration-[1px] underline-offset-[3px]',
-  'transition-colors hover:decoration-kortix-blue',
+  LINK_UNDERLINE,
   '[overflow-wrap:anywhere]',
 );
 
-// No underline at rest: the app mark is the link affordance. Hover underlines
-// the label only. The mark is inline-block, so the underline skips it, and its
-// color stays fixed.
+// The app mark is inline-block, so the underline skips it, and its color stays
+// fixed. Hover or focus opens the app link card (`AppLinkHoverCard`).
 const APP_LINK_CLASS = cn(
-  'font-medium text-kortix-blue no-underline',
-  'decoration-kortix-blue decoration-[1px] underline-offset-[3px] hover:underline',
+  'font-medium text-kortix-blue',
+  LINK_UNDERLINE,
   '[overflow-wrap:anywhere]',
 );
 
@@ -173,7 +179,11 @@ export function MarkdownLink({ href, children }: { href?: string; children?: Rea
   const { variant } = useContext(MarkdownRenderContext);
   if (variant !== 'document' && href && isArtifactLink(href)) {
     return <ArtifactLink href={href} raw={bareLinkText(children) === href}>
-      {(label) => <PlainMarkdownLink href={href}>{label ?? children}</PlainMarkdownLink>}
+      {(label, lead) => (
+        <PlainMarkdownLink href={href} lead={lead}>
+          {label ?? children}
+        </PlainMarkdownLink>
+      )}
     </ArtifactLink>;
   }
   return <PlainMarkdownLink href={href}>{children}</PlainMarkdownLink>;
@@ -182,10 +192,13 @@ export function MarkdownLink({ href, children }: { href?: string; children?: Rea
 function PlainMarkdownLink({
   href,
   children,
+  lead,
   ...anchorProps
 }: {
   href?: string;
   children?: React.ReactNode;
+  /** A Kortix mark before the label (an artifact's kind glyph): an app link's shape. `null` keeps its slot empty. */
+  lead?: React.ReactNode;
 } & React.ComponentPropsWithRef<'a'>) {
   const tAppLink = useTranslations('markdownAppLinks');
   const Link = useUiLink();
@@ -275,7 +288,21 @@ function PlainMarkdownLink({
   const split = plainText === href && !isTitle
     ? [label, null] as const
     : splitLeadingChar(label);
-  const linkContent = presentation && Mark ? (
+  const leadSplit = lead !== undefined && !(presentation && Mark) ? splitLeadingChar(children) : null;
+  const linkContent = lead !== undefined && !(presentation && Mark) ? (
+    // The mark is glued to the label's first character. A kind glyph's sheet is 14 of its 16
+    // units: at 0.9em it is a touch taller than Roobert's 0.7em capitals, and at -0.1em its
+    // centre sits on the capitals' centre, so it overhangs them by the same 0.04em at both ends.
+    <>
+      <span className="whitespace-nowrap">
+        <span aria-hidden="true" className="pointer-events-none mr-[0.3em] inline-block size-[0.9em] align-[-0.1em]">
+          {lead}
+        </span>
+        {leadSplit ? leadSplit[0] : null}
+      </span>
+      {leadSplit ? leadSplit[1] : children}
+    </>
+  ) : presentation && Mark ? (
     <>
       <span className="whitespace-nowrap">
         <span aria-hidden="true" className="pointer-events-none mr-1 inline-block size-[1em] align-[-0.15em] text-muted-foreground">
@@ -287,18 +314,27 @@ function PlainMarkdownLink({
       {split ? split[1] : label}
     </>
   ) : children;
-  const anchorClass = presentation && Mark ? APP_LINK_CLASS : LINK_CLASS;
+  const anchorClass = (presentation && Mark) || lead !== undefined ? APP_LINK_CLASS : LINK_CLASS;
   const isHash = resolvedHref.startsWith('#');
   const isExternal = !isInternalUrl(resolvedHref);
   // A sandbox address under a host preview resolver: the proxied href would
   // land on the host's own origin, so the click opens the host's URL.
+  // An app link opens its card on hover and focus. The card's trigger merges
+  // into the anchor below, so href, target, rel and onClick stay as they are.
+  const withCard = (anchor: React.ReactElement) =>
+    presentation && Mark ? (
+      <AppLinkHoverCard href={resolvedHref} link={presentation} Mark={Mark}>
+        {anchor}
+      </AppLinkHoverCard>
+    ) : (
+      anchor
+    );
   if (openPreview && href && resolvedHref !== href) {
-    return (
+    return withCard(
       <a
         {...anchorProps}
         href={href}
         className={anchorClass}
-        title={presentation ? resolvedHref : undefined}
         target="_blank"
         rel="noopener noreferrer"
         onClick={(e) => openPreview(e, href, resolvedHref)}
@@ -319,12 +355,11 @@ function PlainMarkdownLink({
   // router on a plain click. Decided at click time, so the server markup and
   // the prefetcher never see it; a modified click keeps the native new tab.
   if (!shouldUseNextLink(resolvedHref)) {
-    return (
+    return withCard(
       <a
         {...anchorProps}
         href={resolvedHref}
         className={anchorClass}
-        title={presentation ? resolvedHref : undefined}
         {...(isExternal && !isHash ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
         onClick={(e) => {
           if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -341,13 +376,12 @@ function PlainMarkdownLink({
     );
   }
 
-  return (
+  return withCard(
     <Link
       {...anchorProps}
       href={resolvedHref}
       onClick={isHash ? (e) => handleHashClick(e, resolvedHref) : undefined}
       className={anchorClass}
-      title={presentation ? resolvedHref : undefined}
       {...(isExternal && !isHash ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
     >
       <InsideLinkContext.Provider value={true}>
@@ -403,7 +437,6 @@ export function MarkdownImage({
       <Button
         type="button"
         variant="outline"
-        size="xs"
         title={alt || undefined}
         onClick={() => setLoadRequested(true)}
         className="text-muted-foreground max-w-full"
@@ -421,7 +454,7 @@ export function MarkdownImage({
         alt={alt || ''}
         loading="lazy"
         onError={onError}
-        className="h-auto max-w-full rounded-lg outline outline-1 -outline-offset-1 outline-border"
+        className="h-auto max-w-full rounded-xl outline outline-1 -outline-offset-1 outline-border"
       />
     </span>
   );
@@ -517,7 +550,7 @@ const MARKDOWN_COMPONENTS = {
   hr: () => <hr className="border-border my-6 h-px border-0 border-t" />,
 
   table: ({ children }: { children?: React.ReactNode }) => (
-    <div className="kx-md-table border-border my-5 overflow-x-auto rounded-md border">
+    <div className="kx-md-table border-border my-5 overflow-x-auto rounded-lg border">
       <table className="!m-0 w-full text-sm">{children}</table>
     </div>
   ),
@@ -583,7 +616,7 @@ const MARKDOWN_COMPONENTS = {
       checked={!!checked}
       tabIndex={-1}
       aria-readonly
-      className="pointer-events-none relative -top-px mr-2 inline-flex align-middle"
+      className="pointer-events-none relative -top-px mr-1.5 inline-flex size-[14px] rounded-sm align-middle [&_svg]:size-[10px]"
     />
   ),
 

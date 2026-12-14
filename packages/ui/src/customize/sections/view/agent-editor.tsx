@@ -141,6 +141,12 @@ export interface AgentDraft {
   discard: () => void;
   /** A save landed: the server's block is the new baseline AND the new draft. */
   commit: (saved: AgentConfigBlock) => void;
+  /**
+   * Another writer saved the block (a change that saves at once, such as
+   * removing a connector): it becomes the baseline, and the draft keeps only
+   * the keys the user changed and has not saved.
+   */
+  rebase: (saved: AgentConfigBlock) => void;
 }
 
 /**
@@ -198,7 +204,25 @@ export function useAgentDraft(initial: AgentConfigBlock): AgentDraft {
     setDraft(block);
   }, []);
 
-  return { draft, oc: draft.behavior ?? {}, set, setOc, isDirty, baseline, discard, commit };
+  const rebase = useCallback(
+    (saved: AgentConfigBlock) => {
+      const block = behaviorBlock(saved);
+      setDraft((d) => {
+        const next: AgentConfigBlock = { ...block };
+        const keys = new Set([...Object.keys(d), ...Object.keys(baseline)] as Array<keyof AgentConfigBlock>);
+        for (const key of keys) {
+          if (stableStringify(d[key]) === stableStringify(baseline[key])) continue;
+          if (d[key] === undefined) delete next[key];
+          else (next as Record<string, unknown>)[key] = d[key];
+        }
+        return next;
+      });
+      setBaseline(block);
+    },
+    [baseline],
+  );
+
+  return { draft, oc: draft.behavior ?? {}, set, setOc, isDirty, baseline, discard, commit, rebase };
 }
 
 export interface AgentEditorOptions {
@@ -317,7 +341,7 @@ export function useAgentEditorOptions(projectId: string): AgentEditorOptions {
 
 
 /** The grants that name registered entries of the manifest. */
-export const REGISTRY_GRANT_SECTIONS = ['subagents', 'commands', 'extensions'] as const;
+export const REGISTRY_GRANT_SECTIONS = ['commands', 'extensions'] as const;
 export type RegistryGrant = (typeof REGISTRY_GRANT_SECTIONS)[number];
 
 /** The names of one manifest registry (`commands:` or `extensions:`), with descriptions. */
@@ -333,9 +357,8 @@ function registryEntries(manifest: Record<string, unknown>, key: 'commands' | 'e
 }
 
 /**
- * The pick lists behind the registry grant pages. Subagents are the declared,
- * enabled agents, never the agent itself.
- * Commands and extensions are the root manifest's registries.
+ * The pick lists behind the registry grant pages: the root manifest's
+ * `commands:` and `extensions:` registries.
  * ponytail: names registered in an `imports:` file are not listed; a picked
  * one still shows as its own row. Read the merged registries from the API when
  * project detail serves them.
@@ -352,12 +375,7 @@ export function registryGrantOptions(
   } catch {
     // A manifest that does not parse lists nothing; the save path reports the error.
   }
-  const subagents = config.agents
-    .filter((a) => a.name !== agentName && a.enabled !== false)
-    .map((a) => ({ id: a.name, label: a.name, description: a.description ?? undefined }))
-    .sort((a, b) => a.id.localeCompare(b.id));
   return {
-    subagents,
     commands: registryEntries(manifest, 'commands'),
     extensions: registryEntries(manifest, 'extensions'),
   };
@@ -438,7 +456,6 @@ export function AgentConfigSections({
         return <>{people}</>;
       case 'skills':
         return skills ?? <SkillsSection draft={draft} set={set} options={skillsOptions} />;
-      case 'subagents':
       case 'commands':
       case 'extensions':
         return (

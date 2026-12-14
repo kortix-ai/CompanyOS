@@ -182,13 +182,13 @@ function GeneralRows({
       <SettingsRow
         icon={BellIcon}
         label="Notifications"
-        right={<Switch checked={preferences.enabled} onCheckedChange={onToggleEnabled} />}
+        right={<Switch checked={preferences.enabled} onCheckedChange={onToggleEnabled} accessibilityLabel="Notifications" />}
       />
       {preferences.enabled && (
         <SettingsRow
           icon={SpeakerHighIcon}
           label="Play sound"
-          right={<Switch checked={preferences.playSound} onCheckedChange={onTogglePlaySound} />}
+          right={<Switch checked={preferences.playSound} onCheckedChange={onTogglePlaySound} accessibilityLabel="Play sound" />}
         />
       )}
     </SettingsGroup>

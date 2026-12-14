@@ -200,7 +200,7 @@ describe('SettingsPanelShell — desktop rail', () => {
  *
  * It is the account settings shell as an edge-to-edge overlay (Jay,
  * 2026-09-02): `side="fullscreen"` plus the important-marked overrides the
- * Apps modal uses, because `ModalContent` appends `rounded-xl` AFTER
+ * Apps modal uses, because `ModalContent` appends `rounded-2xl` AFTER
  * `className` and `ModalVariants` centres and caps the dialog at `lg:` — a
  * plain `rounded-none` or `max-w-none` loses to both.
  */

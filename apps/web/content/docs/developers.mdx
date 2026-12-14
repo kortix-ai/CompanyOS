@@ -2983,7 +2983,7 @@ Some errors add fields. A failed body, query, or path validation returns:
 | `400` | The request is not valid. | Read `issues` or `message`. Fix the request. |
 | `401` | No valid credential. | Send a valid token. Stop on `session_token_revoked`. |
 | `402` | The account cannot pay for this, or its plan does not include it. | Read `code`: `insufficient_credits`, `subscription_required`, `no_account`, `entitlement_required`, `budget_exceeded`. A billing `402` (`insufficient_credits`, `subscription_required`, `no_account`) also carries `billing_state`, `balance`, and `account_id`. Branch on `billing_state` to choose between subscribe and top up. See [Common error codes](#common-error-codes). |
-| `403` | The credential is valid, but the action is not allowed. | A permission denial names the `action` it needed and a `code`. `feature_disabled` adds `feature`, the flag key. |
+| `403` | The credential is valid, but the action is not allowed. | A permission denial names the `action` it needed and a `code`. `feature_disabled` adds `feature`, the flag key. A refusal a grant fixes carries `request_access` and `ask`: see [Ask for access](#ask-for-access). |
 | `404` | The object does not exist, or you may not see it. Kortix answers `404`, not `403`, for an object you may not see. | Check the id. Check your access to the object. |
 | `409` | The request conflicts with the current state. | Read `code`. Reload the object and decide again. |
 | `422` | The request is valid, but the operation cannot apply. | Read `code`, for example `CR_HEAD_NOT_AHEAD`. |
@@ -2993,6 +2993,45 @@ Some errors add fields. A failed body, query, or path validation returns:
 
 Every response carries an `X-Request-Id` header. Quote it when you report a
 problem.
+
+### Ask for access
+
+Every person and every agent holds its own access. An admin role holds
+everything. A `403` that a grant fixes carries the request to make:
+
+```json
+{ "code": "agent_scope_insufficient", "request_access": { "resource_type": "permission", "resource_id": "project.secret.read", "level": "use" }, "ask": "kortix access ask permission project.secret.read --reason \"<why>\"" }
+```
+
+A refusal no grant fixes (a people-only action, an agent's ceiling, a call to
+another agent) carries neither field.
+
+| Who asks | `resource_type` | `resource_id` |
+|---|---|---|
+| An agent | `app`, `connector`, `secret`, `permission`, `skill`, `command`, `extension`, `tool` | the slug or name; a shared account's connection id for one narrowed account |
+| An agent or a person | `folder` | `<drive id>:<path>`, `level` `read`, `write` or `manage` |
+| A person | `app`, `connector` (a shared account's connection id), `secret`, `agent`, `role` (`manager`) | the slug, id or name |
+
+`POST /v1/workspaces/:id/grant-requests` records the request (`202`). Asking
+again returns the same open request. Only a person who may grant it sees it
+(`GET /grant-requests`, Needs you, Settings › Members) and decides it
+(`POST /grant-requests/:requestId/decide` with `allow` or `deny`; anyone else
+gets `403 grant_decider_not_allowed`). An allow runs the granting route with
+the decider's own credential. An agent's session hears the decision.
+
+```ts
+import { requestAccess, requestAccessOf } from '@kortix/sdk';
+
+try {
+  await callThatNeedsAccess(); // any SDK call that answers 403
+} catch (error) {
+  const ask = requestAccessOf(error); // null when no grant fixes it
+  if (ask) await requestAccess(workspaceId, { ...ask, reason: 'Open the pipeline' });
+}
+```
+
+In React, `useGrantRequests(workspaceId)` lists the open requests and decides
+them; `useRequestAccess(workspaceId)` asks.
 
 ### Common error codes
 

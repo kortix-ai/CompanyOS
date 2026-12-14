@@ -20,6 +20,7 @@ import { readJsonObject } from '../../shared/http-body';
 import { workspaceIdParam } from '../../shared/route-params';
 import type { AppEnv } from '../../types';
 import { loadProjectForUser } from '../lib/access';
+import { readAccessManifest } from '../lib/config-volume-head';
 import { credentialHeadersOf, grantDeciderOf } from '../lib/http-grant-decider';
 import { projectsApp } from '../lib/app';
 import {
@@ -28,6 +29,7 @@ import {
   createGrantRequest,
   decideGrantRequest,
   getGrantRequest,
+  agentListRequestError,
   grantRequestShapeError,
   grantRequestTargetError,
   grantRequestTitle,
@@ -156,6 +158,12 @@ export function registerGrantRequestRoutes(): void {
       if (shape) return c.json({ error: shape, code: 'grant_request_unsupported' }, 400);
       const missing = await grantRequestTargetError({ projectId, requesterType: requester.type, resourceType: resource_type, resourceId: resource_id });
       if (missing) return c.json(missing, 404);
+      if (requester.type === 'agent') {
+        // A request an allow could never grant (an unregistered skill, a permission no agent holds) is refused now.
+        const manifest = await readAccessManifest(loaded.row).catch(() => null);
+        const invalid = agentListRequestError(manifest, requester.agentName, resource_type as GrantResourceType, resource_id);
+        if (invalid) return c.json({ error: invalid, code: 'grant_request_invalid' }, 400);
+      }
       const { row } = await createGrantRequest({
         accountId: loaded.row.accountId,
         projectId,

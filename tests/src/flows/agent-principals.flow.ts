@@ -2011,7 +2011,7 @@ flow(
       });
       await ctx.step('an undeclared agent answers 404 agent_not_found; an unknown kind answers 400 with the `kind` issue', async () => {
         (await give(world.owner, 'ghost', { kind: 'apps', item: slug })).status(404).body().has('$.code', 'agent_not_found');
-        (await give(world.owner, 'outreach', { kind: 'tools', item: 'bash' })).status(400).body()
+        (await give(world.owner, 'outreach', { kind: 'channels', item: 'bash' })).status(400).body()
           .has('$.message', 'Validation failed').has('$.issues[0].path[0]', 'kind').has('$.issue_count', 1);
       });
 
@@ -2027,6 +2027,113 @@ flow(
         assertDenial(await give(session.client, 'kortix', { kind: 'apps', item: slug }), 'agent_boundary');
       });
     } finally {
+      await world.close();
+    }
+  },
+);
+
+// ── AGP-20 — every resource is requestable; only a person who may grant it sees and decides it ──
+flow(
+  'AGP-20',
+  {
+    domain: 'agent-principals',
+    requires: ['database'],
+    timeoutMs: 240_000,
+    routes: [
+      'POST /v1/workspaces/:projectId/apps',
+      'PATCH /v1/workspaces/:projectId/apps/:appId/access',
+      'GET /v1/workspaces/:projectId/apps/:appId/access',
+      'POST /v1/workspaces/:projectId/grant-requests',
+      'GET /v1/workspaces/:projectId/grant-requests',
+      'POST /v1/workspaces/:projectId/grant-requests/:requestId/decide',
+      'GET /v1/workspaces/:projectId/needs-you',
+      'GET /v1/workspaces/:projectId/access',
+      'GET /v1/workspaces/:projectId/agents/:agentName/config',
+      'DELETE /v1/workspaces/:projectId/apps/:appId',
+    ],
+  },
+  async (ctx) => {
+    const { team, project, world } = await governedWorld(ctx);
+    const asker = await projectMember(team, project.id);
+    const bystander = await projectMember(team, project.id);
+    const params = { projectId: project.id };
+    let appId = '';
+    try {
+      await world.fund();
+      await world.writeManifest(manifest({ outreach: { kortix_permissions: ['project.app.read'], skills: [] } }, 'skills:\n  agp20-skill: skills/agp20-skill\n'));
+      await world.grantRun('outreach', asker);
+      const slug = `agp20-${Date.now().toString(36)}`;
+      await ctx.step('the owner creates an App restricted to another member', async () => {
+        const created = await world.owner.post('/v1/workspaces/:projectId/apps', { slug, name: slug }, { params });
+        created.status(201);
+        appId = created.json<{ app_id: string }>().app_id;
+        (await world.owner.patch('/v1/workspaces/:projectId/apps/:appId/access', { mode: 'restricted', member_ids: [bystander.userId] }, { params: { ...params, appId } })).status(200);
+      });
+
+      let requestId = '';
+      await ctx.step('a member asks for the App (202, open); an App that does not exist → 404 grant_resource_not_found', async () => {
+        const asked = await ctx.client.as(asker).post('/v1/workspaces/:projectId/grant-requests', { resource_type: 'app', resource_id: slug, reason: 'open the pipeline' }, { params });
+        asked.status(202).body().has('$.status', 'open').has('$.requester_type', 'user').has('$.ask_id', null);
+        requestId = asked.json<{ request_id: string }>().request_id;
+        (await ctx.client.as(asker).post('/v1/workspaces/:projectId/grant-requests', { resource_type: 'app', resource_id: `${slug}-missing` }, { params }))
+          .status(404).body().has('$.code', 'grant_resource_not_found');
+      });
+      await ctx.step('another member neither sees the request nor may deny it (403 grant_decider_not_allowed); it stays open', async () => {
+        const listed = await ctx.client.as(bystander).get('/v1/workspaces/:projectId/grant-requests', { params });
+        listed.status(200);
+        if (listed.text().includes(requestId)) throw new Error('a member who may not decide sees the request');
+        (await ctx.client.as(bystander).post('/v1/workspaces/:projectId/grant-requests/:requestId/decide', { decision: 'deny' }, { params: { ...params, requestId } }))
+          .status(403).body().has('$.code', 'grant_decider_not_allowed');
+        const own = await ctx.client.as(asker).get('/v1/workspaces/:projectId/grant-requests', { params });
+        if (!own.text().includes(requestId)) throw new Error(`the asker does not see their own request: ${own.text()}`);
+      });
+      await ctx.step("with Needs you on (kortix_bot), the owner's list holds the request no session carries, linked to Settings › Access", async () => {
+        await world.setFeature('kortix_bot', true);
+        const needs = await world.owner.get('/v1/workspaces/:projectId/needs-you', { params });
+        needs.status(200);
+        const item = needs.json<{ items: Array<{ id: string; kind: string; href: string; session_id: string | null }> }>().items.find((i) => i.id === `ask:grant:${requestId}`);
+        if (!item || item.kind !== 'grant' || item.session_id !== null || !item.href.includes(`request=${requestId}`)) throw new Error(`needs-you ${needs.text().slice(0, 800)}`);
+        const bystanderNeeds = await ctx.client.as(bystander).get('/v1/workspaces/:projectId/needs-you', { params });
+        if (bystanderNeeds.text().includes(requestId)) throw new Error("a member who may not decide sees it in Needs you");
+      });
+      await ctx.step("the owner allows it: 200 granted, and the App's access list holds the member", async () => {
+        (await world.owner.post('/v1/workspaces/:projectId/grant-requests/:requestId/decide', { decision: 'allow' }, { params: { ...params, requestId } }))
+          .status(200).body().has('$.outcome', 'granted');
+        const access = await world.owner.get('/v1/workspaces/:projectId/apps/:appId/access', { params: { ...params, appId } });
+        access.status(200);
+        if (!access.json<{ member_ids: string[] }>().member_ids.includes(asker.userId)) throw new Error(`access ${access.text()}`);
+      });
+      await ctx.step('a member asks for the manager role; the owner allows it; the member is a manager', async () => {
+        (await ctx.client.as(asker).post('/v1/workspaces/:projectId/grant-requests', { resource_type: 'role', resource_id: 'owner' }, { params }))
+          .status(400).body().has('$.code', 'grant_request_unsupported');
+        const asked = await ctx.client.as(asker).post('/v1/workspaces/:projectId/grant-requests', { resource_type: 'role', resource_id: 'manager', reason: 'run the team' }, { params });
+        asked.status(202);
+        (await world.owner.post('/v1/workspaces/:projectId/grant-requests/:requestId/decide', { decision: 'allow' }, { params: { ...params, requestId: asked.json<{ request_id: string }>().request_id } }))
+          .status(200).body().has('$.outcome', 'granted');
+        const members = await world.owner.get('/v1/workspaces/:projectId/access', { params });
+        members.status(200);
+        const row = (members.json<{ members?: Array<{ user_id: string; project_role: string }> }>().members ?? []).find((m) => m.user_id === asker.userId);
+        if (row?.project_role !== 'manager') throw new Error(`access ${members.text().slice(0, 800)}`);
+      });
+      const session = await world.mintAgentSession({ agent: 'outreach', launcher: asker });
+      await ctx.step("the agent asks for a skill the workspace does not register → 400 grant_request_invalid; for a registered one, the owner allows it and outreach's config lists it", async () => {
+        (await session.client.post('/v1/workspaces/:projectId/grant-requests', { resource_type: 'skill', resource_id: 'agp20-missing' }, { params }))
+          .status(400).body().has('$.code', 'grant_request_invalid');
+        const asked = await session.client.post('/v1/workspaces/:projectId/grant-requests', { resource_type: 'skill', resource_id: 'agp20-skill', reason: 'write the brief' }, { params });
+        asked.status(202).body().has('$.resource_type', 'skill');
+        const decided = await world.owner.post('/v1/workspaces/:projectId/grant-requests/:requestId/decide', { decision: 'allow' }, { params: { ...params, requestId: asked.json<{ request_id: string }>().request_id } });
+        decided.status(200).body().has('$.outcome', 'granted');
+        const config = await world.owner.get('/v1/workspaces/:projectId/agents/:agentName/config', { params: { ...params, agentName: 'outreach' } });
+        if (!config.text().includes('agp20-skill')) throw new Error(`outreach config does not list the skill: ${config.text()}`);
+      });
+      await ctx.step('an agent asking for a role or to call another agent → 400 grant_request_unsupported', async () => {
+        for (const resource_type of ['role', 'agent']) {
+          (await session.client.post('/v1/workspaces/:projectId/grant-requests', { resource_type, resource_id: 'manager' }, { params }))
+            .status(400).body().has('$.code', 'grant_request_unsupported');
+        }
+      });
+    } finally {
+      if (appId) await world.owner.del('/v1/workspaces/:projectId/apps/:appId', { params: { ...params, appId } }).catch(() => {});
       await world.close();
     }
   },

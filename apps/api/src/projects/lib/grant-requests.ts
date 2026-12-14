@@ -36,6 +36,10 @@
 import { accessGrantRequests, apps, connectorConnections, projectSecrets } from '@kortix/db';
 import { and, desc, eq, inArray, isNull, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { loadObjectGrants } from '../../iam/authorize';
+import { canonicalConnectorAlias } from '../../shared/connector-alias';
+import { extractAgents } from '../agents';
+import { widenAgentGrantV2 } from './agent-config-v2';
+import type { ParsedManifest } from '../triggers';
 import { db } from '../../shared/db';
 import { requestInProcess } from '../../shared/in-process-caller';
 import {
@@ -482,6 +486,27 @@ export async function grantRequestTargetError(target: Pick<GrantRequestRow, 'pro
     }
   }
   return null;
+}
+
+/**
+ * Null when an agent's list could take `item`; else why not. The allow
+ * widens the list (`widenAgentGrantV2`) and the config must still validate:
+ * a skill, command or extension the workspace does not register, or a
+ * permission no agent may hold, is refused when asked, not left open.
+ */
+export function agentListRequestError(
+  manifest: ParsedManifest | null,
+  agentName: string,
+  resourceType: GrantResourceType,
+  item: string,
+): string | null {
+  const kind = AGENT_LIST[resourceType];
+  if (!kind || !manifest) return null;
+  const applied = widenAgentGrantV2(structuredClone(manifest), agentName, kind, kind === 'connectors' ? canonicalConnectorAlias(item) : item);
+  if (!applied.ok) return applied.notFound ? null : applied.error;
+  if (applied.alreadyGranted) return null;
+  const problem = extractAgents({ ...manifest, raw: applied.raw }).errors.find((e) => e.name === agentName);
+  return problem ? problem.error : null;
 }
 
 /** Whether the person whose credential this is manages a Drive folder (its access answers `grantable`). */

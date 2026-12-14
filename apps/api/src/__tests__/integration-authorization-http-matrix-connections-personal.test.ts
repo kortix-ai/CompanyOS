@@ -30,20 +30,17 @@ for (const operation of ['connections.me.set', 'connections.credential.set', 'co
   const credentials = () => db.select({ id: connectionCredentials.credentialId, encrypted: connectionCredentials.valueEnc }).from(connectionCredentials).where(eq(connectionCredentials.connectionId, connection.id));
   const before = await stored();
   expect(await credentials()).toEqual([]);
-  // A named agent (and its child, and a run nobody drives) acts as itself: the
-  // person's private account is not its own, so it neither makes, sets nor
-  // shares one. My Kortix is its person's own assistant and does.
-  const agent = cell.caller === 'named-agent' || cell.caller === 'child' || cell.caller === 'cron';
+  const governed = cell.caller === 'named-agent' || cell.caller === 'child';
   const noMembership = cell.role === 'none' && cell.caller !== 'service-account';
-  const mayOwn = cell.caller === 'person' || cell.caller === 'my-kortix';
-  const mayShare = mayOwn && (cell.role === 'owner' || cell.role === 'manager');
-  const status = noMembership ? 403 : operation === 'connections.me.set' ? cell.caller === 'service-account' || agent ? 403 : 200
+  const mayOwn = cell.caller === 'person' || cell.caller === 'my-kortix' || governed;
+  const mayShare = mayOwn && (governed || cell.role === 'owner' || cell.role === 'manager');
+  const status = noMembership ? 403 : operation === 'connections.me.set' ? cell.caller === 'service-account' ? 403 : 200
     : operation === 'connections.credential.set' ? mayOwn ? 200 : 404 : !mayOwn ? 404 : mayShare ? 200 : 403;
   const output = status === 200 ? operation === 'connections.credential.set' ? { ok: true }
     : { connection_id: connection.id, connector_alias: slug, owner_type: operation === 'connections.share' ? 'project' : 'member', owner_id: operation === 'connections.share' ? null : cell.userId }
     : status === 404 ? { error: 'Not found' }
     : noMembership ? cell.caller === 'person' || cell.caller === 'my-kortix' ? { code: 'workspace_access_denied', error: 'You do not have access to this workspace' } : { error: true, status: 403, message: 'You do not have access to this workspace' }
-    : operation === 'connections.me.set' ? agent ? { code: 'agent_personal_connection', request_access: { resource_type: 'connector', resource_id: slug, level: 'use' } } : { error: 'Only human members can reconcile user connections' } : { action: 'project.connector.connections.manage' };
+    : operation === 'connections.me.set' ? { error: 'Only human members can reconcile user connections' } : { action: 'project.connector.connections.manage' };
   const response = await cell.request(operation, operation === 'connections.me.set'
     ? { body: { connector_alias: slug, label: 'Synthetic private account', metadata: { synthetic: true } } }
     : { params: { connectionId: connection.id }, body: operation === 'connections.share' ? { principals: [] } : { value: 'synthetic-personal-credential' } });

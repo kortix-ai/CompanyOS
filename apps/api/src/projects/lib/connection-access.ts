@@ -73,7 +73,8 @@ export function connectionNeedsPrivateSession(
  * |            | service accounts. Audience `in`/`out`: the personal-account     |
  * |            | rules below, with "the audience names them" for "is the owner"  |
  * | `member`   | only `ownerId === actingUserId`; NEVER a service account.       |
- * |            | Never an agent-principal session (see `agentPrincipal` below)   |
+ * |            | Agent-principal session: only `ownerId === on_behalf_of` in a   |
+ * |            | `private` session (see `agentPrincipal` below)                  |
  * | `external` | nobody (the retired pre-account email rows)                    |
  * | `agent` / `subject` | nobody — unchanged, deliberately not widened           |
  *
@@ -82,12 +83,11 @@ export function connectionNeedsPrivateSession(
  * as one person's identity.
  *
  * `agentPrincipal`: present when the caller is an agent session under the agent-principal model
- * (a governed grant, or a session nobody drives). Its acting principal is the
+ * (a governed grant). Its acting principal is the
  * agent's service account, so neither `actingUserId` (the launcher) nor the
- * service-account flag decides. It reaches an open account and an account
- * shared with the agent, never a member's private account and never an
- * account narrowed to the person it acts for: `on_behalf_of` records who
- * asked and grants nothing.
+ * service-account flag decides. A `member` row is reachable only when
+ * `ownerId === onBehalfOfUserId` AND the session is `private`. An unattended
+ * run (`onBehalfOfUserId` null) and a shared session reach no member row.
  */
 export function connectionIsReachable(input: {
   ownerType: ConnectionOwnerType;
@@ -108,17 +108,27 @@ export function connectionIsReachable(input: {
     // Shared with this session's agent: the agent is the principal, so neither
     // the session's visibility nor its human decides.
     if (input.audience === 'agent') return Boolean(input.agentPrincipal?.agentId);
-    // An agent acting as itself reaches a narrowed account only when the
-    // account is shared with the agent: the audience of the person it acts
-    // for grants it nothing.
-    if (input.agentPrincipal) return false;
+    if (input.agentPrincipal) {
+      const human = input.agentPrincipal.onBehalfOfUserId;
+      return (
+        input.agentPrincipal.visibility === 'private' &&
+        typeof human === 'string' &&
+        human !== '' &&
+        input.audience === 'in'
+      );
+    }
     return !input.actingPrincipalIsServiceAccount && input.audience === 'in';
   }
   if (input.ownerType !== 'member') return false;
-  // A member's private account is that person's: an agent acting as itself
-  // never runs as it, whoever it acts for. The person gives it to the agent
-  // explicitly (agent connector access) or shares a project account with it.
-  if (input.agentPrincipal) return false;
+  if (input.agentPrincipal) {
+    const human = input.agentPrincipal.onBehalfOfUserId;
+    return (
+      input.agentPrincipal.visibility === 'private' &&
+      typeof human === 'string' &&
+      human !== '' &&
+      input.ownerId === human
+    );
+  }
   // `actingUserId` defaults to '' where the caller has no human principal
   // (a service account, or a resolution with no user in context). An empty
   // owner id must never collide with it.

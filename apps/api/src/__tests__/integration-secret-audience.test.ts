@@ -26,7 +26,7 @@ import {
   roleAssignments,
   serviceAccounts,
 } from '@kortix/db';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { assignRole, deleteProjectScopeAssignments, SYSTEM_ACTOR } from '../iam/assignments';
 import { deleteResourceGrant } from '../iam/resource-grants';
 import { deleteGroup } from '../repositories/iam';
@@ -59,8 +59,6 @@ const OWNER_SHARED = crypto.randomUUID();
 const OWNER_TRIGGER = crypto.randomUUID();
 const OWNER_LEGACY = crypto.randomUUID();
 const OWNER_CLEARED = crypto.randomUUID();
-/** The owner's private session of an agent the project does not govern (`default`), driven by the owner. */
-const OWNER_ASSISTANT = crypto.randomUUID();
 const AGENT_SA = crypto.randomUUID();
 const OTHER_AGENT_SA = crypto.randomUUID();
 const AGENT_TRIGGER = crypto.randomUUID();
@@ -122,7 +120,6 @@ beforeAll(async () => {
   await db.insert(projectSessions).values([
     { sessionId: OWNER_LEGACY, accountId: ACCOUNT, projectId: PROJECT, branchName: OWNER_LEGACY, createdBy: OWNER, visibility: 'private', origin: 'user' },
     { sessionId: OWNER_CLEARED, accountId: ACCOUNT, projectId: PROJECT, branchName: OWNER_CLEARED, createdBy: OWNER, visibility: 'private', origin: 'user', metadata: { on_behalf_of_cleared_at: new Date().toISOString() } },
-    { sessionId: OWNER_ASSISTANT, accountId: ACCOUNT, projectId: PROJECT, branchName: OWNER_ASSISTANT, createdBy: OWNER, visibility: 'private', origin: 'user', agentName: 'default' },
   ]);
   await db.insert(serviceAccounts).values({
     serviceAccountId: AGENT_SA, accountId: ACCOUNT, name: `agent-${AGENT_SA}`,
@@ -145,13 +142,6 @@ beforeAll(async () => {
       agentGrant: { agent: 'kortix', permissions: 'all', connectors: 'all', env: 'all' },
     });
   }
-  // An ungoverned agent while its person drives it: the person's own assistant.
-  await db.execute(sql`insert into auth.users (id, email) values (${OWNER}::uuid, ${`owner-${OWNER}@example.test`}) on conflict do nothing`);
-  await db.insert(accountTokens).values({
-    accountId: ACCOUNT, userId: OWNER, name: 'ungoverned session', projectId: PROJECT, sessionId: OWNER_ASSISTANT,
-    serviceAccountId: AGENT_SA, onBehalfOfUserId: OWNER, publicKey: `pk_${OWNER_ASSISTANT.slice(0, 12)}`, secretKeyHash: `h_${OWNER_ASSISTANT}`,
-    agentGrant: null,
-  });
   // A runtime env var, and a connector credential (server-side only).
   await writeSharedProjectSecret({ projectId: PROJECT, name: 'MAPS_KEY', value: 'maps-team' });
   await writeSharedProjectSecret({ projectId: PROJECT, name: 'PAYROLL_API_TOKEN', value: 'payroll-owner', scope: 'connector' });
@@ -160,7 +150,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await db.delete(accounts).where(eq(accounts.accountId, ACCOUNT));
-  await db.execute(sql`delete from auth.users where id = ${OWNER}::uuid`);
 });
 
 describe('secret audience — who may use one value', () => {
@@ -221,11 +210,9 @@ describe('secret audience — who may use one value', () => {
     expect((await secretAudienceSubject({ projectId: PROJECT, actorUserId: TEAMMATE })).personId).toBe(TEAMMATE);
   });
 
-  test("a named agent's session is nobody's, even the private session of the person it acts for; the person's own assistant there is the person", async () => {
-    // `on_behalf_of` records who asked; it never hands a named agent its person's values.
-    expect((await secretAudienceSubject({ projectId: PROJECT, sessionId: OWNER_LEGACY })).personId).toBeNull();
+  test('a token minted before on_behalf_of existed resolves by the mint rule; a cleared one stays nobody', async () => {
+    expect((await secretAudienceSubject({ projectId: PROJECT, sessionId: OWNER_LEGACY })).personId).toBe(OWNER);
     expect((await secretAudienceSubject({ projectId: PROJECT, sessionId: OWNER_CLEARED })).personId).toBeNull();
-    expect((await secretAudienceSubject({ projectId: PROJECT, sessionId: OWNER_ASSISTANT })).personId).toBe(OWNER);
   });
 
   test('shared with an AGENT: every session of that agent gets it, a trigger included; another agent and a person do not', async () => {
@@ -286,13 +273,11 @@ describe('secret audience — who may use one value', () => {
   test('share guard: a person-only PLAINTEXT value blocks sharing; agent-shared and server-side values do not', async () => {
     await writeSharedProjectSecret({ projectId: PROJECT, name: 'OWNER_ENV_KEY', value: 'owner-env' });
     await onlyFor('OWNER_ENV_KEY', [{ principal_type: 'user', principal_id: OWNER }]);
-    const held = await sessionPersonOnlyPlaintextSecrets({ accountId: ACCOUNT, projectId: PROJECT, sessionId: OWNER_ASSISTANT });
+    const held = await sessionPersonOnlyPlaintextSecrets({ accountId: ACCOUNT, projectId: PROJECT, sessionId: OWNER_LEGACY });
     expect(held).toContain('OWNER_ENV_KEY');
     expect(held).toContain('RANKED_KEY-owner');
     expect(held).not.toContain('NIGHTLY_KEY'); // reached through the agent
     expect(held).not.toContain('PAYROLL_API_TOKEN'); // server-side, re-checked per call
-    // A named agent's session holds none of its person's values.
-    expect(await sessionPersonOnlyPlaintextSecrets({ accountId: ACCOUNT, projectId: PROJECT, sessionId: OWNER_LEGACY })).toEqual([]);
     // A session with no person (a trigger) holds no person-only value.
     expect(await sessionPersonOnlyPlaintextSecrets({ accountId: ACCOUNT, projectId: PROJECT, sessionId: AGENT_TRIGGER })).toEqual([]);
   });

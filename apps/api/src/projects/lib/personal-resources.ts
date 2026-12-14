@@ -3,15 +3,9 @@
  *
  * A resource owned by one human (a member-owned connector connection, a
  * personal project-secret override, a personal provider key, that human's own
- * Agent Computer Tunnel machine) is reachable by an agent session only when
- * the agent is that human's own assistant (My Kortix, or an agent the project
- * does not govern, while the human drives it) and:
+ * Agent Computer Tunnel machine) is reachable by an agent session only when:
  *
  *     owner == on_behalf_of  AND  the session is `private`
- *
- * A named (governed) agent never reaches one: it is its own principal, and
- * `on_behalf_of` only records who asked. It asks for the resource, and a
- * person shares it with the agent.
  *
  * `on_behalf_of` lives on the session token (`account_tokens.on_behalf_of_user_id`,
  * projects/lib/on-behalf-of.ts). It is NULL for every unattended run (trigger,
@@ -37,7 +31,6 @@ import { db } from '../../shared/db';
 import type { ConnectionAgentPrincipalReach } from './connection-access';
 import { resolveSessionOnBehalfOf } from './on-behalf-of';
 import { errorMessage } from '../../shared/error-message';
-import { isMyKortixAgentName } from '@kortix/shared';
 
 // The request readers `requestAgentPrincipalReach` and `requestPersonalOwner`
 // live in `http-personal-resources.ts`. Re-exported here so every importer and
@@ -68,39 +61,9 @@ export function personalResourceOwner(
       },
 ): string | null {
   if (!input.agentPrincipal) return input.legacyUserId;
-  // An agent acting as itself never borrows the personal accounts, secrets or
-  // keys of the person it acts for: `on_behalf_of` records who asked, it
-  // grants nothing. The agent asks for what it needs, and a person shares it.
-  return null;
-}
-
-/**
- * The person whose personal resources the person's OWN assistant reaches: My
- * Kortix (or an agent the project does not govern) acting for the person who
- * drives it, in that person's private session. Null otherwise.
- */
-export function assistantPersonalOwner(input: {
-  onBehalfOfUserId: string | null;
-  visibility: PersonalSessionVisibility | null;
-}): string | null {
   if (!input.onBehalfOfUserId) return null;
   return input.visibility === 'private' ? input.onBehalfOfUserId : null;
 }
-
-/**
- * A session whose agent is named (declared in kortix.yaml): not My Kortix,
- * not the non-binding `default`, not a runtime built-in. Such an agent is
- * always governed, so it is its own principal.
- */
-function namedAgentSession(agentName: string | null | undefined): boolean {
-  if (!agentName || isMyKortixAgentName(agentName)) return false;
-  return !UNNAMED_AGENTS.has(agentName);
-}
-
-/** `default` and the runtime built-ins (`DEFAULT_AGENT_SENTINEL`,
- *  `RUNTIME_BUILTIN_AGENT_NAMES` in projects/agents/grants.ts, not imported:
- *  that module loads the manifest stack). A project without `agents:` runs these. */
-const UNNAMED_AGENTS: ReadonlySet<string> = new Set(['default', 'build', 'compaction', 'explore', 'general', 'plan', 'summary', 'title']);
 
 /**
  * The personal-resource inputs a request's credential carries.
@@ -161,7 +124,6 @@ export async function resolveSessionPersonalOwner(input: {
           accountId: projectSessions.accountId,
           visibility: projectSessions.visibility,
           createdBy: projectSessions.createdBy,
-          agentName: projectSessions.agentName,
         })
         .from(projectSessions)
         .where(and(eq(projectSessions.sessionId, input.sessionId), eq(projectSessions.projectId, input.projectId)))
@@ -170,8 +132,6 @@ export async function resolveSessionPersonalOwner(input: {
         .select({
           agentGrant: accountTokens.agentGrant,
           onBehalfOfUserId: accountTokens.onBehalfOfUserId,
-          userId: accountTokens.userId,
-          serviceAccountId: accountTokens.serviceAccountId,
         })
         .from(accountTokens)
         .where(
@@ -190,21 +150,21 @@ export async function resolveSessionPersonalOwner(input: {
     // before 2026-09-22, never re-minted) or was cleared by a foreign prompt.
     // Every clear stamps ON_BEHALF_OF_CLEARED_KEY, which the mint rule below
     // reads, so the mint rule answers both exactly as a re-mint would.
-    // Nobody drives the session: the token names its agent. No person's resources.
-    if (token && token.userId === token.serviceAccountId) return null;
-    const grant = token ? readStoredAgentGrant(token.agentGrant) : null;
-    // A named agent is its own principal: never a person's personal resources.
-    if (isGovernedAgentGrant(grant) || (!token && namedAgentSession(session.agentName))) return null;
     if (!token || (input.strict && !token.onBehalfOfUserId)) {
       const minted = await resolveSessionOnBehalfOf({
         accountId: input.accountId ?? session.accountId,
         sessionId: input.sessionId,
         userId: session.createdBy ?? input.legacyUserId ?? '',
       });
-      return assistantPersonalOwner({ onBehalfOfUserId: minted, visibility });
+      return personalResourceOwner({ agentPrincipal: true, onBehalfOfUserId: minted, visibility });
     }
-    if (!input.strict) return input.legacyUserId;
-    return assistantPersonalOwner({ onBehalfOfUserId: token.onBehalfOfUserId ?? null, visibility });
+    const grant = readStoredAgentGrant(token.agentGrant);
+    if (!input.strict && !isGovernedAgentGrant(grant)) return input.legacyUserId;
+    return personalResourceOwner({
+      agentPrincipal: true,
+      onBehalfOfUserId: token.onBehalfOfUserId ?? null,
+      visibility,
+    });
   } catch (err) {
     console.warn('[personal-resources] session resolution failed; no personal resources', {
       sessionId: input.sessionId,

@@ -691,7 +691,7 @@ flow(
   },
 );
 
-// ── AGP-8 — personal resources: a named agent never runs as its person's account ─
+// ── AGP-8 — personal resources: owner == on_behalf_of AND private session ─────
 flow(
   'AGP-8',
   {
@@ -754,10 +754,10 @@ flow(
       };
 
       const privateRun = await world.mintAgentSession({ agent: 'assistant', launcher: human, visibility: 'private' });
-      await ctx.step("the human's private session records the human as on_behalf_of and still does not reach the human's account: the agent is its own principal", async () => {
+      await ctx.step("the human's private session acts on behalf of the human and reaches the human's account", async () => {
         const onBehalfOf = await world.readOnBehalfOf(privateRun.sessionId);
         if (onBehalfOf !== human.userId) throw new Error(`on_behalf_of = ${onBehalfOf}, expected ${human.userId}`);
-        await expectReach(privateRun, false, 'private session');
+        await expectReach(privateRun, true, 'private session');
       });
       await ctx.step("the human's shared (project-visible) session does not reach the personal account", async () => {
         const shared = await world.mintAgentSession({ agent: 'assistant', launcher: human, visibility: 'project' });
@@ -768,7 +768,7 @@ flow(
         await expectReach(trigger, false, 'trigger session');
       });
 
-      await ctx.step("an admin under session oversight cannot prompt the private session (403 session_read_only); the token still records the human", async () => {
+      await ctx.step("an admin under session oversight cannot prompt the private session (403 session_read_only); the token still acts for the human", async () => {
         // Oversight reads a private session's chat only: no turn.
         const r = await ctx.client.as(admin).post('/v1/workspaces/:projectId/sessions/:sessionId/prompts', {
           client_message_id: 'agp8-admin',
@@ -778,7 +778,7 @@ flow(
         r.status(403).body().has('$.code', 'session_read_only');
         const onBehalfOf = await world.readOnBehalfOf(privateRun.sessionId);
         if (onBehalfOf !== human.userId) throw new Error(`on_behalf_of = ${onBehalfOf} after the refused admin prompt`);
-        await expectReach(privateRun, false, 'private session after the refused admin prompt');
+        await expectReach(privateRun, true, 'private session after the refused admin prompt');
       });
     } finally {
       await world.db.query('DELETE FROM kortix.connectors WHERE project_id = $1 AND slug = $2', [project.id, slug]).catch(() => {});

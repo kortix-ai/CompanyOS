@@ -563,7 +563,7 @@ export function registerSandboxesRoutes(): void {
         },
       responses: {
           201: json(z.any(), 'OK'),
-          ...errors(400, 402, 403, 404, 409, 429, 500, 503),
+          ...errors(400, 402, 403, 404, 409, 415, 429, 500, 503),
       },
     }),
     async (c) => {

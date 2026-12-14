@@ -94,7 +94,7 @@ object store: Supabase Storage or S3 (`bucketStorage`).
 |---|---|---|---|
 | Chat attachment, signed upload (`chat_attachment`) | `POST P/attachments`, signed PUT, `POST P/attachments/{id}/complete` | Bucket `staged-files` | name at create, bytes at complete (`projects/prompt-attachment-upload.ts`); a refused object is deleted |
 | Chat attachment, chunks (`chat_attachment`) | `PUT P/attachments/{id}/chunks/{n}`, complete | Postgres chunks, then the bucket | bytes at complete (`projects/prompt-attachment-chunks.ts`); a refused upload is marked failed and its chunks are removed |
-| File part of a prompt, `data:` URL (`chat_attachment`) | `POST P/sessions`, `POST P/sessions/{sid}/prompts` | Bucket `staged-files` | `projects/session-lifecycle/prompt-parts.ts` |
+| File part of a prompt, `data:` URL (`chat_attachment`) | `POST P/sessions`, `POST P/sessions/{sid}/prompts` | Bucket `staged-files` | `projects/session-lifecycle/prompt-parts.ts`, before the prompt is accepted or the session is made |
 | Session attachment (`session_attachment`) | `POST P/sessions/{sid}/attachments` | Bucket `session-attachments` | `projects/routes/session-attachments.ts` |
 | Files/Drive, one request (`drive_file`) | `PUT /v1/drives/{driveId}/files/content` | The Drive's Platinum volume, or the config store for a path of the config tree | name before the body, bytes after (`drives/routes.ts`) |
 | Files/Drive, block upload (`drive_file`) | `POST …/files/upload`, `PUT …/blocks/{sha}`, `POST …/commit` | The Drive's Platinum volume | name at the plan; the first block is always asked for and checked as it arrives; the landed file is read again at every commit and removed when refused |

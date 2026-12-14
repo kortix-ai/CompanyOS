@@ -66,6 +66,7 @@ flow(
       `POST ${P}/attachments`,
       `PUT ${P}/attachments/:attachmentId/chunks/:index`,
       `POST ${P}/attachments/:attachmentId/complete`,
+      `POST ${P}/sessions`,
       `POST ${P}/sessions/:sessionId/attachments`,
       `POST ${P}/sessions/:sessionId/prompts`,
       `PUT ${D}/files/content`,
@@ -126,7 +127,12 @@ flow(
       (await send(REAL)).status([200, 201]);
     });
 
-    await ctx.step('a file inside a prompt (data: URL) is checked before the prompt is accepted', async () => {
+    await ctx.step('a file inside a prompt (data: URL) is checked before the prompt is accepted, and before a session is created with it', async () => {
+      await refusesEach((sample) =>
+        owner.post(`${P}/sessions`, {
+          pending_prompt: { text: 'UPL-1', parts: [{ type: 'text', text: 'UPL-1' }, { type: 'file', filename: sample.name, mime: sample.mime, url: `data:${sample.mime};base64,${base64(sample.bytes)}` }] },
+        }, { params }),
+      );
       await refusesEach((sample) =>
         owner.post(`${P}/sessions/:sessionId/prompts`, {
           client_message_id: crypto.randomUUID(),

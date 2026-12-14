@@ -143,9 +143,8 @@ function heldEqual(messages: Record<string, SessionLogMessage[]>, message: Sessi
 }
 
 /**
- * `message` in its thread, by `seq`, replacing any copy of the same id. Every message enters
- * here, from a page or a frame: a shell command that exited non-zero is stored as one
- * (`normalizeShellExits`, KRTX-3021).
+ * `message` in its thread, by `seq`, replacing any copy of the same id. Like a batch below,
+ * store a shell command that exited non-zero as one (`normalizeShellExits`, KRTX-3021).
  */
 function put(messages: Record<string, SessionLogMessage[]>, received: SessionLogMessage): Record<string, SessionLogMessage[]> {
   const message = normalizeShellExits(received);
@@ -206,6 +205,27 @@ export function applySessionLogEvent(state: SessionLogState, event: SessionLogEv
     default:
       return state;
   }
+}
+
+/**
+ * A new prefix needs one copy of the thread, not one search and copy per message.
+ * Leave overlaps, revisions and out-of-order pages to the ordinary merge below.
+ */
+function isNewPrefix(state: SessionLogState, page: SessionLogPage, beforeSeq?: number): boolean {
+  if (page.thread_id === null || !page.messages.length) return false;
+  const held = state.messages[page.thread_id];
+  // When the cursor is above the first held row the page may also settle deletions.
+  if (held?.[0] && (beforeSeq === undefined || beforeSeq > held[0].seq)) return false;
+  const ids = new Set<string>();
+  let previous = -Infinity;
+  for (const message of page.messages) {
+    if (!isSessionLogMessage(message) || message.thread_id !== page.thread_id || message.seq < previous) return false;
+    if (ids.has(message.message_id) || state.revs[message.message_id] !== undefined) return false;
+    ids.add(message.message_id);
+    previous = message.seq;
+  }
+  if (held?.[0] && previous >= held[0].seq) return false;
+  return !held?.some((m) => ids.has(m.message_id));
 }
 
 /**
@@ -273,7 +293,10 @@ export function applySessionLogPage(state: SessionLogState, page: SessionLogPage
   // generation (a box restarted from the stored log) settles the whole tail: a reply the old
   // box never journaled is gone with it. The generation compared is the thread's last newest
   // page's, not the state's: the new box's `log.state` frame often arrives before its page.
-  if (thread !== null && held) {
+  const prefix = thread !== null && isNewPrefix(state, page, beforeSeq);
+  if (prefix) {
+    messages = { ...messages, [thread]: page.messages.map(normalizeShellExits).concat(held ?? []) };
+  } else if (thread !== null && held) {
     const from = page.has_more ? (page.messages[0]?.seq ?? Infinity) : -Infinity;
     const last =
       beforeSeq !== undefined || options?.box || page.generation > (pageGenerations[thread] ?? page.generation)
@@ -287,7 +310,7 @@ export function applySessionLogPage(state: SessionLogState, page: SessionLogPage
     const settled = held.filter((m) => !vouched(m) || kept.has(m.message_id) || revs[m.message_id] !== undefined);
     if (settled.length !== held.length) messages = { ...messages, [thread]: settled };
   }
-  for (const message of page.messages) {
+  for (const message of prefix ? [] : page.messages) {
     if (!isSessionLogMessage(message)) continue;
     // A finished record replaces a held streaming one even though the stream put it (F-012): the
     // final record follows every streaming put of its message, and a stream that lost that final

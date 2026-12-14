@@ -23,6 +23,7 @@ import { Claude } from '../icons/claude';
 import { ClaudeCode } from '../icons/claude-code';
 import { Codex } from '../icons/codex';
 import { Cursor } from '../icons/cursor';
+import { OpenAI } from '../icons/open-ai';
 import { SolidCheckIcon } from '../icons/solid-check-icon';
 import { useCopy } from '../hooks/use-copy';
 import { useTranslations } from '../../i18n';
@@ -38,7 +39,7 @@ export function cursorInstallUrl(url: string): string {
   return `cursor://anysphere.cursor-deeplink/mcp/install?name=kortix&config=${btoa(JSON.stringify({ url }))}`;
 }
 
-type ClientId = 'claude' | 'claude-code' | 'cursor' | 'codex' | 'other';
+type ClientId = 'claude' | 'chatgpt' | 'claude-code' | 'cursor' | 'codex' | 'other';
 
 export interface Client {
   id: ClientId;
@@ -58,6 +59,9 @@ const OtherLogo = ({ className }: { className?: string }) => (
 
 export const CLIENTS: readonly Client[] = [
   { id: 'claude', name: 'Claude', Logo: Claude, action: { kind: 'url' } },
+  // ChatGPT adds a remote MCP server as a custom connector in developer mode,
+  // with OAuth sign-in: the URL is all it needs.
+  { id: 'chatgpt', name: 'ChatGPT', Logo: OpenAI, action: { kind: 'url' } },
   {
     id: 'claude-code',
     name: 'Claude Code',
@@ -77,8 +81,8 @@ export const CLIENTS: readonly Client[] = [
   { id: 'other', name: null, Logo: OtherLogo, action: { kind: 'url' } },
 ];
 
-/** The four named clients, drawn on the art. */
-const ART_CLIENTS = CLIENTS.filter((client) => client.id !== 'other');
+/** Four named clients, drawn on the art: the two chat apps, then the two coding tools. */
+const ART_CLIENTS = CLIENTS.filter((client) => client.id !== 'other' && client.id !== 'claude-code');
 
 export function ConnectMcpModal({
   open,
@@ -103,16 +107,17 @@ export function ConnectMcpModal({
         <div className="grid sm:grid-cols-5 lg:min-h-128">
           <div
             aria-hidden="true"
-            className="dark bg-background relative isolate flex h-48 items-center justify-center overflow-hidden rounded-t-xl border-b sm:col-span-2 sm:h-auto sm:rounded-tr-none sm:border-r sm:border-b-0 lg:rounded-bl-xl"
+            className="dark bg-background relative isolate flex h-48 items-center justify-center overflow-hidden rounded-t-2xl border-b sm:col-span-2 sm:h-auto sm:rounded-tr-none sm:border-r sm:border-b-0 lg:rounded-bl-2xl"
           >
             <BeamsShader />
             <div className="relative grid grid-cols-4 gap-2.5 sm:grid-cols-2">
               {ART_CLIENTS.map(({ id, Logo }) => (
                 // `bg-foreground` is white under the art's `dark` scope: the marks carry their
-                // own brand colors (Codex brings its own white tile).
+                // own brand colors (Codex brings its own white tile). `text-background`
+                // inks the one mark drawn in `currentColor` (OpenAI) black on it.
                 <span
                   key={id}
-                  className="bg-foreground flex size-16 items-center justify-center rounded-xl shadow-lg"
+                  className="bg-foreground text-background flex size-16 items-center justify-center rounded-2xl shadow-md"
                 >
                   <Logo className="size-8" />
                 </span>
@@ -124,14 +129,14 @@ export function ConnectMcpModal({
               <ModalTitle className="text-lg font-medium text-balance">{t('title')}</ModalTitle>
               <ModalDescription className="text-pretty">{t('description')}</ModalDescription>
             </header>
-            <div className="bg-muted flex min-w-0 items-center gap-3 rounded-md border p-3">
+            <div className="bg-muted flex min-w-0 items-center gap-3 rounded-lg border p-3">
               <code className="min-w-0 flex-1 text-xs break-all select-text">{url}</code>
               <ClientAction client={CLIENTS[0]} url={url} />
             </div>
             <ul className="divide-border divide-y">
               {CLIENTS.map((client) => (
                 <li key={client.id} className="flex items-center gap-3 py-2.5">
-                  <span className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-sm">
+                  <span className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-md">
                     <client.Logo className="size-5" />
                   </span>
                   <div className="min-w-0 flex-1 space-y-0.5">
@@ -146,7 +151,7 @@ export function ConnectMcpModal({
             </ul>
             {/* Actions sit on the bottom edge, level with the foot of the art. */}
             <footer className="mt-auto flex items-center justify-between pt-2">
-              <Button asChild variant="ghost" size="sm" className="text-muted-foreground gap-1">
+              <Button asChild variant="ghost" className="text-muted-foreground gap-1">
                 <Link href="/docs/guide#other-ai-tools-mcp" target="_blank">
                   {t('docs')}
                   <ArrowUpRightIcon className="size-3.5 shrink-0" />
@@ -174,7 +179,7 @@ export function ClientAction({ client, url }: { client: Client; url: string }) {
   const { action } = client;
   if (action.kind === 'link') {
     return (
-      <Button asChild size="sm" variant="secondary" className={ACTION_CLASS}>
+      <Button asChild variant="secondary" className={ACTION_CLASS}>
         <a href={action.href(url)}>{t('add')}</a>
       </Button>
     );
@@ -182,7 +187,6 @@ export function ClientAction({ client, url }: { client: Client; url: string }) {
   return (
     <Button
       type="button"
-      size="sm"
       variant="secondary"
       className={cn(ACTION_CLASS, 'gap-1.5')}
       onClick={() => copy(action.kind === 'url' ? url : action.text(url))}

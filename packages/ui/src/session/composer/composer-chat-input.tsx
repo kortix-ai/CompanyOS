@@ -1,5 +1,6 @@
 'use client';
 
+import { withWorkspaceSkills } from './workspace-skills';
 import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ComposerAutoFocusContext } from './composer-focus-context';
 
@@ -16,6 +17,7 @@ import type { AttachmentSubmission } from './attachment-submission';
 import type { ComposerSendReset } from './composer-reset';
 import { type Command, type ModelKey, useProjectConfig, useRuntimeAgents, useRuntimeCommands, useRuntimeConfig, useRuntimeProviders, useSessionModelSelection } from '@kortix/sdk/react';
 import { appendMentionRefs } from '../../internal/lib/project-preamble';
+import { driveUploadsOf } from './drive-mentions';
 import { chatStartAgent, resolveComposerAgent, withChannelAgents } from './composer-agent-access';
 import { inheritedModelFor } from './chat-input/chat-input-summary';
 import type { DraftScope } from './draft/composer-draft';
@@ -65,6 +67,7 @@ export function ComposerChatInput({
   prefill,
   onPrefillApplied,
   aboveSlot,
+  cardTab,
   inputSlot,
   toolbarSlot,
   underbarPlacement,
@@ -129,6 +132,7 @@ export function ComposerChatInput({
   } | null;
   onPrefillApplied?: SessionChatInputProps['onPrefillApplied'];
   aboveSlot?: ReactNode;
+  cardTab?: ReactNode;
   inputSlot?: ReactNode;
   toolbarSlot?: ReactNode;
   underbarPlacement?: SessionChatInputProps['underbarPlacement'];
@@ -172,7 +176,12 @@ export function ComposerChatInput({
   const contextAutoFocus = useContext(ComposerAutoFocusContext);
   const { data: rosterAgents } = useRuntimeAgents({ projectId });
   const agents = useMemo(() => withChannelAgents(rosterAgents, channelAgentNames), [rosterAgents, channelAgentNames]);
-  const { data: providers, isLoading: providersLoading } = useRuntimeProviders();
+  const {
+    data: providers,
+    isLoading: providersLoading,
+    isError: providersFailed,
+    refetch: refetchProviders,
+  } = useRuntimeProviders();
   const { data: config } = useRuntimeConfig();
   const projectConfig = useProjectConfig(projectId);
   // A new chat starts on the place's agent (a channel's), else My Kortix when
@@ -183,6 +192,7 @@ export function ComposerChatInput({
     providers,
     config,
     sessionId,
+    projectSessionId: sessionId,
     boundAgentName,
     defaultAgentName: startAgent,
     // A new workspace chat remembers the person's pick and starts the next one
@@ -239,17 +249,31 @@ export function ComposerChatInput({
   // The slash menu lists only the commands the selected agent may run.
   const { data: runtimeCommands } = useRuntimeCommands({ agent: selectedAgentName ?? undefined });
   // Home has no session runtime. Project detail supplies its server-filtered catalog.
+  const configSkills = useMemo<Command[]>(
+    () =>
+      (projectConfig?.skills ?? []).map((skill): Command => ({
+        name: skill.name,
+        description: skill.description ?? undefined,
+        source: 'skill',
+        template: '',
+        hints: [],
+      })),
+    [projectConfig?.skills],
+  );
+  // A session lists the runtime's commands, its agent's granted skills among
+  // them. A runtime that lists no skill (not answered yet, or stopped) falls
+  // back to the workspace's skills, so `@skills:` is never empty on a session
+  // page while it lists them on the project home. A skill the runtime cannot
+  // run then sends as text naming it (`planDraftSubmission`).
+  const sessionCommands = useMemo(
+    () => withWorkspaceSkills(runtimeCommands, projectConfig?.skills),
+    [runtimeCommands, projectConfig?.skills],
+  );
   const commands: Command[] | undefined = sessionId
-    ? runtimeCommands
+    ? sessionCommands
     : projectConfig
       ? [
-          ...projectConfig.skills.map((skill): Command => ({
-            name: skill.name,
-            description: skill.description ?? undefined,
-            source: 'skill',
-            template: '',
-            hints: [],
-          })),
+          ...configSkills,
           ...projectConfig.commands.map((command): Command => ({
             name: command.name,
             description: command.description ?? undefined,
@@ -331,7 +355,7 @@ export function ComposerChatInput({
       // A first message has no session send to write the `@` mention blocks
       // (`session-chat.tsx` `handleSend`), so they go into the text here.
       onSend={(text, files, mentions, attachments, placement) =>
-        onSend(appendMentionRefs(text, mentions), files, { ...options(), placement }, attachments)
+        onSend(appendMentionRefs(text, mentions, driveUploadsOf(files)), files, { ...options(), placement }, attachments)
       }
       promptAttachments={promptAttachments}
       onCommand={onCommand ? (cmd, args) => onCommand(cmd, args, options()) : undefined}
@@ -349,6 +373,7 @@ export function ComposerChatInput({
       prefill={deliveredPrefill}
       onPrefillApplied={onPrefillApplied}
       aboveSlot={aboveSlot}
+      cardTab={cardTab}
       inputSlot={inputSlot}
       toolbarSlot={combinedToolbarSlot}
       underbarPlacement={underbarPlacement}
@@ -370,11 +395,15 @@ export function ComposerChatInput({
       inheritedModel={inheritedModelFor(local.model, selectedAgentName)}
       modelRequired
       modelsLoading={providersLoading}
+      onRetryModels={providersFailed && !providers ? refetchProviders : undefined}
       variants={local.model.variant.list}
       selectedVariant={local.model.variant.current ?? null}
       onVariantChange={(v) => local.model.variant.set(v ?? undefined)}
       commands={commands || []}
-      commandsResolved={commands !== undefined}
+      // Only the runtime's own list runs a chip as a command, and only its
+      // answer resolves the list (`planUnresolvedCommandChip`).
+      runnableCommands={sessionId ? (runtimeCommands ?? []) : undefined}
+      commandsResolved={sessionId ? runtimeCommands !== undefined : commands !== undefined}
       draftScope={draftScope}
       draftHandoffScope={draftHandoffScope}
       draftActive={draftActive}

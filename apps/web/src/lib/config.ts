@@ -45,8 +45,9 @@ export const isLoopmaxxingEnabled = (): boolean => {
 /**
  * Whether Loopmaxxing is announced: the marketing site shows the announcement
  * bar that links to it. A reachable page stays unannounced until
- * KORTIX_PUBLIC_LOOPMAXXING_ANNOUNCED=true (dev sets it; `next dev` turns it
- * on locally). Prod leaves it unset until the launch.
+ * KORTIX_PUBLIC_LOOPMAXXING_ANNOUNCED=true (dev, staging and prod set it
+ * since the launch, 2026-11-19; `next dev` turns it on locally). On Vercel
+ * the value is a project variable, not this repo's .env.prod.
  */
 export const isLoopmaxxingAnnounced = (): boolean => {
   return getEnv().LOOPMAXXING_ENABLED && getEnv().LOOPMAXXING_ANNOUNCED;
@@ -76,13 +77,12 @@ export const isManagedProviderEnabled = (): boolean => {
 };
 
 /**
- * Whether Pipedream-backed connector UI (the "Connect your tools" onboarding
- * step, the "Easy connect" app catalogue) is enabled. Cloud always has
- * Pipedream configured (defaults true); self-host without PIPEDREAM_client
- * credentials set should flip NEXT_PUBLIC_CONNECTORS_ENABLED to 'false' so
- * those surfaces don't dead-end in a 501. Custom connectors (OpenAPI/
- * GraphQL/MCP/HTTP) and Slack/email channels are unaffected — they don't
- * depend on Pipedream.
+ * Whether Composio-backed connector UI (the "Connect your tools" onboarding
+ * step, the "Easy connect" app catalogue) is enabled. Cloud has Composio
+ * configured (defaults true). A self-host without Composio credentials sets
+ * NEXT_PUBLIC_CONNECTORS_ENABLED to 'false', so those surfaces do not end in
+ * a 501. Custom connectors (OpenAPI/GraphQL/MCP/HTTP) and Slack/email
+ * channels do not depend on Composio and do not change.
  */
 export const isConnectorsEnabled = (): boolean => {
   return getEnv().CONNECTORS_ENABLED;

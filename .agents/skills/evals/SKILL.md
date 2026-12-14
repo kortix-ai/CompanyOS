@@ -53,6 +53,15 @@ in Files is the content.
 - **Retry one trial** inside its job (`/trials/{id}/retry`): the trial must
   have ended and be the last run of its attempt; an ended job reopens.
   **Rerun** makes a new job and refuses a job that has not ended (`409`).
+- **A route answers a job or a trial only through `evals/caller-view.ts`**
+  (`jobsSeen`, `trialsAsSeen`), never with `serializeJob` or `serializeTrial`:
+  the rows hold text of config files. With `path_access` on, a trial of a
+  hidden task is not found; its instruction, error text and files need read on
+  the task's folder; the config of a suite's job needs read on the file that
+  declares the suite (`config_withheld`). `planTasks` takes the test for a
+  closed task and drops it before the caller's `task_names` runs, so no answer
+  depends on a guessed name. `partial` names the paths that also hold one: a
+  job on them answers `403` unless `task_names` names open tasks in full.
 - **Compare** (`GET /evals/compare?jobs=a,b[,…]&by=`) uses the last run of
   each attempt; `change` is the last job against the first. The CLI
   `compare` prints it.
@@ -214,6 +223,13 @@ folder of tasks Kortix ships. Every `solution/solve.sh` must score 1 and
 The 20 reply-graded tasks of 2026-11-13 were replaced on 2026-11-16: they
 graded what My Kortix said, in a workspace every trial shared. Their
 hill-climb (the "ask, then stop" rule) is in git history (#12682).
+
+The next tasks and graders (collateral-damage checks, prompt injection,
+should-not-ask controls, noisy workspaces, proactivity, graded deliverables),
+the 2026 agent-eval research behind them, and the open failures the benchmark
+found are in `.agents/skills/learnings/work/agent-benchmark-expansion/`. The
+plan to let agents grow their own evals is in
+`.agents/skills/learnings/work/continual-learning/`.
 
 ## Not supported yet
 

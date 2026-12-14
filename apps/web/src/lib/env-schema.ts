@@ -65,9 +65,9 @@ const RuntimeEnvSchema = z.object({
    *  sets NEXT_PUBLIC_MANAGED_PROVIDER_ENABLED / KORTIX_PUBLIC_MANAGED_PROVIDER_ENABLED
    *  to 'true'. */
   MANAGED_PROVIDER_ENABLED: z.boolean().default(false),
-  /** Whether Pipedream-backed "Connect your tools" / connector-catalogue UI is
-   *  enabled. Cloud always has Pipedream configured, so this defaults true;
-   *  self-host without PIPEDREAM_* set should flip it off. Set via
+  /** Whether Composio-backed "Connect your tools" / connector-catalogue UI is
+   *  enabled. Cloud has Composio configured, so this defaults true; a
+   *  self-host without Composio credentials turns it off. Set via
    *  KORTIX_PUBLIC_CONNECTORS_ENABLED / NEXT_PUBLIC_CONNECTORS_ENABLED. */
   CONNECTORS_ENABLED: z.boolean().default(true),
   /** Self-host: redirect unauthenticated visitors hitting "/" straight to
@@ -86,8 +86,8 @@ const RuntimeEnvSchema = z.object({
   /** Loopmaxxing is announced: the announcement bar on the marketing site
    *  links to it and search engines may index the page. Needs
    *  LOOPMAXXING_ENABLED. Off unless KORTIX_PUBLIC_LOOPMAXXING_ANNOUNCED /
-   *  NEXT_PUBLIC_LOOPMAXXING_ANNOUNCED is "true" (dev sets it) or the app
-   *  runs under `next dev`. */
+   *  NEXT_PUBLIC_LOOPMAXXING_ANNOUNCED is "true" (dev, staging and prod set
+   *  it) or the app runs under `next dev`. */
   LOOPMAXXING_ANNOUNCED: z.boolean().default(false),
   /** Self-host account-creation restriction: hides "New account" affordances
    *  (accounts page header button + empty-state CTA, account-switcher

@@ -143,7 +143,7 @@
  * controlled on its current runner session's box, which runs it; the parent
  * box lists it with that runner session and its last known state.
  *
- * Saved workflows: `.kortix/workflows/<name>.js` in the project; `name` runs
+ * Saved workflows: `workflows/<name>.js` in the project; `name` runs
  * one. A bundled workflow (`bundled-workflows.ts`, `deep-research`) runs by
  * name when the project has none of that name. A box with a checkout reads its working tree (and lists the names in
  * the tool description); My Kortix's box reads the default branch through the
@@ -1615,7 +1615,7 @@ async function startRunner(host: KortixHost, store: RunStore, plan: Plan, run: W
   const { block, json, carried, dropped } = handoffBlock(plan, mode, records, paused)
   delete run.doc.paused
   // My Kortix's run goes on in a My Kortix runner (the API allows exactly that one level): same rights, and its
-  // hand-off to any project agent. Another agent's runner is that agent itself, with its own `subagents` grant.
+  // hand-off to any project agent. Another agent's runner is that agent itself: the API decides whom it may call (`@call`).
   const ownAgent = host.anyProjectAgent?.() === true ? host.currentAgentName?.() : undefined
   const ask = `Run the workflow "${plan.title}" this message hands over: call the workflow tool with { "script": "" }.`
   const context: Record<string, string | number | boolean> = {

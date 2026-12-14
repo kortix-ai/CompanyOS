@@ -14,7 +14,9 @@ import { ImageUnavailable } from '../renderers/image-frame';
 import { StatusDot } from '../../primitives/status';
 import { MermaidDiagram } from '../renderers/mermaid/mermaid-diagram';
 import { cn } from '../../lib/utils';
+import { errorToast, successToast } from '../../primitives/toast';
 import { toSandboxAbsolutePath } from '@kortix/sdk';
+import { sessionDriveMountPath } from '../../internal/files/session-drive-files';
 import {
   WarningIcon as AlertTriangle,
   BracketsCurlyIcon as Braces,
@@ -29,12 +31,12 @@ import {
   ArrowCounterClockwiseIcon as RotateCcw,
   FloppyDiskIcon as Save,
 } from '@phosphor-icons/react';
-import React, { lazy, Suspense, useCallback, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { type Variant } from 'motion/react';
 import { useReducedMotion } from '../../internal/hooks/use-reduced-motion';
 import { Disclosure, DisclosureContent } from '../../primitives/disclosure';
 // Direct module import, not the feature barrel: the barrel re-exports THIS file.
-import { HtmlPreview } from './html-preview';
+import { HtmlDocumentFrame, HtmlPreview } from './html-preview';
 import { JsonTreeView } from './json-tree-view';
 import { FileHeader } from './file-header';
 import { useFileContentState } from './use-file-content-state';
@@ -83,7 +85,7 @@ const ZipRenderer = lazy(() =>
 function RendererFallback() {
   return (
     <div className="flex h-full items-center justify-center">
-      <Loading className="text-muted-foreground/40 h-4 w-4" />
+      <Loading className="text-muted-foreground h-4 w-4" />
     </div>
   );
 }
@@ -145,14 +147,14 @@ function FileNotFoundState({ filePath }: { filePath: string }) {
   const tHardcodedUi = useTranslations('hardcodedUi');
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-      <div className="bg-muted/50 flex h-12 w-12 items-center justify-center rounded-sm">
-        <FileX className="text-muted-foreground/40 h-6 w-6" />
+      <div className="bg-muted/50 flex h-12 w-12 items-center justify-center rounded-md">
+        <FileX className="text-muted-foreground h-6 w-6" />
       </div>
       <p className="text-muted-foreground text-sm font-medium">
         {tHardcodedUi.raw('featuresFilesComponentsFileContentRenderer.line195JsxTextFileNotFound')}
       </p>
-      <p className="text-muted-foreground/50 max-w-sm font-mono text-xs break-all">{filePath}</p>
-      <p className="text-muted-foreground/40 max-w-xs text-xs">
+      <p className="text-muted-foreground max-w-sm font-mono text-xs break-all">{filePath}</p>
+      <p className="text-muted-foreground max-w-xs text-xs">
         {tHardcodedUi.raw(
           'featuresFilesComponentsFileContentRenderer.line201JsxTextThisFileDoesNotExistOrMayHave',
         )}
@@ -220,7 +222,18 @@ export interface FileContentRendererProps {
    * tile, a `show` card.
    */
   showCaption?: boolean;
+  /**
+   * An `.xlsx` opens editable in the workbook grid, and Save writes its bytes
+   * through the source. Only for a host whose source keeps written bytes
+   * intact (a sandbox upload, not a text commit) and only while the artifact
+   * editors (`artifact_feature_flag`) are on. Never with `readOnly`; an `.xls`
+   * stays read-only (Save writes `.xlsx` bytes only).
+   */
+  editWorkbook?: boolean;
 }
+
+/** What a saved workbook is, for the source that stores it. */
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 export function FileContentRenderer({
   filePath,
@@ -242,9 +255,10 @@ export function FileContentRenderer({
   codeEditorEditorClassName,
   reloadKey = 0,
   showCaption = false,
+  editWorkbook = false,
 }: FileContentRendererProps) {
   const {
-    source, Breadcrumbs, fileContent, isLoading, error,
+    source, Breadcrumbs, fileContent, isLoading, error, suggests,
     contentRevision, fetchRevision, hasUnsavedChanges, setHasUnsavedChanges, isSaving,
     saveFlash, latestContentRef, discardKey, fileName, isHeicImage,
     language, fileCategory, isMarkdownFile, isMermaidFile, hasPreviewToggle,
@@ -254,7 +268,7 @@ export function FileContentRenderer({
     blobLoading, blobError, sharedImagePath, retrySharedImage, heicImageUrl, heicConverting, displayContent,
     handleDownload, handleSave, handleDiscard, handleEditorChange, imageDataUrl,
     needsBlob, isContentReady, contentError, showLoadingState, isSandboxWaking,
-    isNotFound,
+    isNotFound, onMediaError,
   } = useFileContentState({
     filePath,
     onUnsavedChange,
@@ -265,7 +279,7 @@ export function FileContentRenderer({
     onStatusChange,
     targetLine,
   });
-  const storedCaption = useFileCaption(filePath);
+  const storedCaption = useFileCaption(filePath, source.captionScope);
   const caption = showCaption ? storedCaption : undefined;
   // The caption is hidden until the details toggle opens it; per file, so the next image starts closed.
   const tImageGen = useTranslations('imageGen');
@@ -283,6 +297,42 @@ export function FileContentRenderer({
         ? source.save(filePath, file)
         : source.upload(file, filePath.substring(0, filePath.lastIndexOf('/')) || undefined),
     [source, filePath],
+  );
+  // A drive mount's file (`/drives/…`) is the drive's, not the box's: an upload to the box never reaches it.
+  const workbookEditable =
+    editWorkbook && !readOnly && /\.xlsx$/i.test(filePath) && !sessionDriveMountPath(filePath);
+  // While the grid holds unsaved edits, a newer file (an agent's write) or a Refresh does not replace it: the grid
+  // keeps the bytes it opened, and Save writes the edits over the file. Once saved, the newest bytes show again.
+  const live = { blob: rawBlob, revision: contentRevision, reload: reloadKey };
+  const [workbook, setWorkbook] = useState(live);
+  const holdWorkbook = workbookEditable && hasUnsavedChanges;
+  if (!holdWorkbook && (workbook.blob !== live.blob || workbook.revision !== live.revision || workbook.reload !== live.reload))
+    setWorkbook(live);
+  const shownWorkbook = holdWorkbook ? workbook : live;
+  // A read that fails while the grid holds unsaved edits (a background refetch) keeps the grid mounted with its
+  // edits; the failure is reported here instead of replacing it.
+  const workbookReadError = holdWorkbook ? contentError : null;
+  useEffect(() => {
+    if (!workbookReadError) return;
+    errorToast(
+      `${tHardcodedUi.raw('featuresFilesComponentsFileContentRenderer.line692JsxTextFailedToLoadFile')}: ${workbookReadError}`,
+    );
+  }, [workbookReadError, tHardcodedUi]);
+  const saveWorkbook = useCallback(
+    async (bytes: Uint8Array<ArrayBuffer>) => {
+      try {
+        await saveThroughSource(new File([bytes], fileName, { type: XLSX_TYPE }));
+        successToast(tI18nHardcoded.raw('i18nComplete.text8d63209935bf'));
+      } catch (err) {
+        errorToast(
+          tHardcodedUi('i18nComplete.texta35cc9aee543', {
+            value0: err instanceof Error ? err.message : tI18nHardcoded.raw('i18nComplete.text27c2ccd962c2'),
+          }),
+        );
+        throw err;
+      }
+    },
+    [saveThroughSource, fileName, tHardcodedUi, tI18nHardcoded],
   );
 
   // ---------------------------------------------------------------------------
@@ -315,7 +365,7 @@ export function FileContentRenderer({
 
   return (
     <div className={cn('flex h-full flex-col', className)}>
-      <FileHeader {...{ showHeader, headerSlot, Breadcrumbs, filePath, readOnly, hasUnsavedChanges, saveFlash, fileDiagErrorCount, fileDiagWarningCount, fileContent, isSaving, handleSave, latestContentRef, discardLabel, handleDiscard, isHtmlFile, isHtmlPreview, setIsHtmlPreview, isJsonFile, isJsonTreeView, setIsJsonTreeView, hasPreviewToggle, isMarkdownPreview, setIsMarkdownPreview, headerActions, handleDownload, blobUrl, rawBlob, tI18nHardcoded, tHardcodedUi }} />
+      <FileHeader {...{ showHeader, headerSlot, Breadcrumbs, filePath, readOnly, hasUnsavedChanges, saveFlash, fileDiagErrorCount, fileDiagWarningCount, fileContent, isSaving, suggests, handleSave, latestContentRef, discardLabel, handleDiscard, isHtmlFile, isHtmlPreview, setIsHtmlPreview, isJsonFile, isJsonTreeView, setIsJsonTreeView, hasPreviewToggle, isMarkdownPreview, setIsMarkdownPreview, headerActions, handleDownload, blobUrl, rawBlob, tI18nHardcoded, tHardcodedUi }} />
 
       {/* Content area — readOnly uses overflow-auto so the read-only editor
           (which renders at auto height) can scroll within the fixed-size parent. */}
@@ -323,7 +373,7 @@ export function FileContentRenderer({
         <ErrorBoundary
           fallback={() => (
             <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-              <div className="bg-destructive/10 flex h-12 w-12 items-center justify-center rounded-sm">
+              <div className="bg-destructive/10 flex h-12 w-12 items-center justify-center rounded-md">
                 <FileWarning className="text-destructive/50 h-6 w-6" />
               </div>
               <p className="text-muted-foreground text-sm font-medium">
@@ -331,10 +381,10 @@ export function FileContentRenderer({
                   'autoFeaturesFileViewerFileContentRendererJsxTextCouldnT794ae800',
                 )}
               </p>
-              <p className="text-muted-foreground/50 max-w-sm font-mono text-xs break-all">
+              <p className="text-muted-foreground max-w-sm font-mono text-xs break-all">
                 {filePath}
               </p>
-              <Button variant="outline" size="sm" onClick={handleDownload}>
+              <Button variant="outline" onClick={handleDownload}>
                 <Download className="mr-1.5 h-3.5 w-3.5" />
                 {tI18nHardcoded.raw('i18nComplete.textd6eafe823591')}
               </Button>
@@ -344,7 +394,7 @@ export function FileContentRenderer({
           {/* Loading */}
           {showLoadingState && (
             <div className="flex h-full items-center justify-center">
-              <Loading className="text-muted-foreground/40 h-4 w-4" />
+              <Loading className="text-muted-foreground h-4 w-4" />
             </div>
           )}
 
@@ -352,25 +402,26 @@ export function FileContentRenderer({
               hooks keep polling and the content replaces this on its own.
               Takes precedence over errorFallback: a waking box is not an
               error, so no surface gets to render it as one. */}
-          {contentError && !showLoadingState && isSandboxWaking && (
+          {contentError && !showLoadingState && isSandboxWaking && !holdWorkbook && (
             <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-              <Loading className="text-muted-foreground/40 h-4 w-4" />
+              <Loading className="text-muted-foreground h-4 w-4" />
               <p className="text-muted-foreground text-sm font-medium">
                 {tI18nHardcoded.raw('i18nComplete.text5e3de76869f3')}
               </p>
-              <p className="text-muted-foreground/50 max-w-sm font-mono text-xs break-all">
+              <p className="text-muted-foreground max-w-sm font-mono text-xs break-all">
                 {filePath}
               </p>
-              <p className="text-muted-foreground/40 max-w-xs text-xs">
+              <p className="text-muted-foreground max-w-xs text-xs">
                 {tI18nHardcoded.raw('i18nComplete.textd4707c58c4a4')}
               </p>
             </div>
           )}
 
-          {/* Error */}
+          {/* Error — never over a workbook holding unsaved edits: the grid stays, and the failure is a toast. */}
           {contentError &&
             !showLoadingState &&
             !isSandboxWaking &&
+            !holdWorkbook &&
             (sharedImagePath && !isNotFound ? (
               // An image never shows the read's raw error text (R38).
               <div className="flex h-full items-center justify-center p-8">
@@ -382,7 +433,7 @@ export function FileContentRenderer({
               <FileNotFoundState filePath={filePath} />
             ) : (
               <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-                <div className="bg-destructive/10 flex h-12 w-12 items-center justify-center rounded-sm">
+                <div className="bg-destructive/10 flex h-12 w-12 items-center justify-center rounded-md">
                   <FileWarning className="text-destructive/50 h-6 w-6" />
                 </div>
                 <p className="text-muted-foreground text-sm font-medium">
@@ -390,10 +441,10 @@ export function FileContentRenderer({
                     'featuresFilesComponentsFileContentRenderer.line692JsxTextFailedToLoadFile',
                   )}
                 </p>
-                <p className="text-muted-foreground/50 max-w-sm font-mono text-xs break-all">
+                <p className="text-muted-foreground max-w-sm font-mono text-xs break-all">
                   {filePath}
                 </p>
-                <p className="text-muted-foreground/60 max-w-sm text-xs">{contentError}</p>
+                <p className="text-muted-foreground max-w-sm text-xs">{contentError}</p>
               </div>
             ))}
 
@@ -472,14 +523,15 @@ export function FileContentRenderer({
           )}
 
           {/* XLSX / XLS preview */}
-          {isContentReady && fileCategory === 'xlsx' && rawBlob && (
+          {(isContentReady || holdWorkbook) && fileCategory === 'xlsx' && shownWorkbook.blob && (
             <Suspense fallback={<RendererFallback />}>
               <XlsxRenderer
-                key={`xlsx-${filePath}-${contentRevision}-${reloadKey}`}
-                blob={rawBlob}
+                key={`xlsx-${filePath}-${shownWorkbook.revision}-${shownWorkbook.reload}`}
+                blob={shownWorkbook.blob}
                 fileName={fileName}
                 className="h-full"
                 showDownload={false}
+                {...(workbookEditable ? { onSave: saveWorkbook, onUnsavedChange: setHasUnsavedChanges } : {})}
               />
             </Suspense>
           )}
@@ -513,16 +565,16 @@ export function FileContentRenderer({
           {/* Video preview */}
           {isContentReady && fileCategory === 'video' && blobUrl && (
             <Suspense fallback={<RendererFallback />}>
-              <VideoRenderer url={blobUrl} className="h-full" />
+              <VideoRenderer url={blobUrl} className="h-full" onError={onMediaError} />
             </Suspense>
           )}
 
           {/* Audio preview */}
           {isContentReady && fileCategory === 'audio' && blobUrl && (
             <div className="flex h-full flex-col items-center justify-center gap-5 p-8">
-              <div className="bg-muted/50 flex h-14 w-14 items-center justify-center rounded-sm">
+              <div className="bg-muted/50 flex h-14 w-14 items-center justify-center rounded-md">
                 <svg
-                  className="text-muted-foreground/40 h-6 w-6"
+                  className="text-muted-foreground h-6 w-6"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -533,8 +585,8 @@ export function FileContentRenderer({
                   <circle cx="18" cy="16" r="3" />
                 </svg>
               </div>
-              <p className="text-muted-foreground/60 text-sm">{fileName}</p>
-              <audio controls src={blobUrl} className="w-full max-w-sm" />
+              <p className="text-muted-foreground text-sm">{fileName}</p>
+              <audio controls src={blobUrl} className="w-full max-w-sm" onError={onMediaError} />
             </div>
           )}
 
@@ -555,10 +607,19 @@ export function FileContentRenderer({
           {/* HTML preview — served by the sandbox's static file server, so the
               page's own relative assets resolve. `HtmlPreview` owns the wait,
               the retry and the frame; the session panel renders the same one. */}
-          {isHtmlFile && isHtmlPreview && (
+          {isHtmlFile && isHtmlPreview && bytesOnly && fileContent?.type === 'text' && (
+            <HtmlDocumentFrame
+              key={`html-document-${filePath}-${fetchRevision}-${reloadKey}`}
+              html={fileContent.content}
+              fileName={fileName}
+            />
+          )}
+          {isHtmlFile && isHtmlPreview && !bytesOnly && (
             <HtmlPreview
               key={`html-preview-${filePath}`}
-              path={toSandboxAbsolutePath(filePath)}
+              // A drive mount's page (`/drives/bot/…`) keeps its path: `HtmlPreview` reads it
+              // through the drive API. Made absolute under /workspace it 404s on the box.
+              path={sessionDriveMountPath(filePath) ?? toSandboxAbsolutePath(filePath)}
               reloadKey={`${fetchRevision}-${reloadKey}`}
               fileName={fileName}
               pendingLabel={tHardcodedUi.raw(
@@ -586,15 +647,15 @@ export function FileContentRenderer({
             !isHeicImage &&
             !['pdf', 'docx', 'pptx', 'xlsx', 'sqlite', 'video', 'audio'].includes(fileCategory) && (
               <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-                <div className="bg-muted/50 flex h-12 w-12 items-center justify-center rounded-sm">
-                  <FileWarning className="text-muted-foreground/30 h-6 w-6" />
+                <div className="bg-muted/50 flex h-12 w-12 items-center justify-center rounded-md">
+                  <FileWarning className="text-muted-foreground h-6 w-6" />
                 </div>
-                <p className="text-muted-foreground/50 text-sm">
+                <p className="text-muted-foreground text-sm">
                   {tHardcodedUi.raw(
                     'featuresFilesComponentsFileContentRenderer.line844JsxTextBinaryFile',
                   )}
                 </p>
-                <Button variant="outline" size="sm" className="" onClick={handleDownload}>
+                <Button variant="outline" onClick={handleDownload}>
                   <Download className="mr-1.5 h-3.5 w-3.5" />
                   {tI18nHardcoded.raw('i18nComplete.textd6eafe823591')}
                 </Button>
@@ -608,8 +669,7 @@ export function FileContentRenderer({
             fileContent.type === 'text' &&
             !imageDataUrl &&
             !csvAsTable &&
-            // HTML has its own preview/source branches above, except from a
-            // bytes-only source: there it is plain text in the editor.
+            // HTML has its own preview/source branches above.
             !isHtmlFile && (
               <div
                 className={cn(

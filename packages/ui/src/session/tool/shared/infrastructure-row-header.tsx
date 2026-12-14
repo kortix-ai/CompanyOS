@@ -19,7 +19,7 @@ import { isTriggerTitle } from './infrastructure-parts';
 // without an `!important` arms race inside a shared class.
 export const TOOL_ROW_CLASS = cn(
   'flex items-center gap-1.5 py-0.5',
-  'text-xs text-muted-foreground/70 transition-colors select-none max-w-full group',
+  'text-xs text-muted-foreground transition-colors select-none max-w-full group',
   '[&>span:first-child>svg]:size-4 [&>span:first-child>svg:not([data-tone])]:text-muted-foreground',
 );
 
@@ -63,6 +63,10 @@ export function ToolOutcomeIcon({ outcome }: { outcome: Exclude<ToolOutcome, 'ok
   );
 }
 
+/** A row subject that opens a preview or a URL: underlined at rest, stronger on hover. */
+const SUBJECT_LINK_CLASS =
+  'cursor-pointer underline decoration-foreground/25 underline-offset-2 hover:decoration-foreground/60';
+
 // Title + subtitle + args, rendered for the compact inline row layout.
 function InlineTriggerTitle({
   trigger,
@@ -82,7 +86,17 @@ function InlineTriggerTitle({
 
   return (
     <>
-      <span className="text-foreground shrink-0 text-sm whitespace-nowrap">{trigger.title}</span>
+      {/* Same rule as `PanelRowTitle`: the verb is meta ink when a value
+          follows it, because the value is what the reader scans the chain for.
+          Alone, the title is the row's name and keeps the ink. */}
+      <span
+        className={cn(
+          'shrink-0 text-sm whitespace-nowrap',
+          subtitle ? 'text-muted-foreground' : 'text-foreground',
+        )}
+      >
+        {trigger.title}
+      </span>
       {(subtitle || args.length > 0 || trigger.stat) && (
         <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
           {subtitle &&
@@ -93,11 +107,12 @@ function InlineTriggerTitle({
               // too. Kept as a <span role="button"> rather than a real <button>
               // because this content is cloned into the disclosure's own trigger
               // button — nesting one button in another is invalid HTML.
+              // A subject that opens something carries a quiet underline at
+              // rest, so the link is visible before the pointer finds it.
               <span
                 className={cn(
-                  'text-muted-foreground min-w-0 truncate text-sm',
-                  onSubtitleClick &&
-                    'hover:text-foreground cursor-pointer underline-offset-2 hover:underline',
+                  'text-foreground min-w-0 truncate text-sm',
+                  onSubtitleClick && SUBJECT_LINK_CLASS,
                 )}
                 role={onSubtitleClick ? 'button' : undefined}
                 tabIndex={onSubtitleClick ? 0 : undefined}
@@ -138,9 +153,9 @@ function InlineTriggerTitle({
           )}
           {args.length > 0 && (
             <>
-              {subtitle && <span className="text-muted-foreground/40 shrink-0">·</span>}
+              {subtitle && <span className="text-muted-foreground shrink-0">·</span>}
               <span
-                className="text-muted-foreground/40 min-w-0 truncate text-sm"
+                className="text-muted-foreground min-w-0 truncate text-sm"
                 title={args.join(' · ')}
               >
                 {args.join(' · ')}
@@ -244,18 +259,20 @@ export function PanelRowTitle({
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
       {running ? (
-        <TextShimmer className={cn(PANEL_TITLE_CLASS, 'text-sm font-medium')}>
+        <TextShimmer className={cn(PANEL_TITLE_CLASS, 'text-sm')}>
           {trigger.title || 'Working'}
         </TextShimmer>
       ) : (
-        <span className={cn('text-foreground text-sm font-medium', PANEL_TITLE_CLASS)}>
+        // The verb is meta ink when a value follows it: the value is what the
+        // reader scans for. Alone, the title is the row's name.
+        <span className={cn('text-sm', subtitle ? 'text-muted-foreground' : 'text-foreground', PANEL_TITLE_CLASS)}>
           {trigger.title}
         </span>
       )}
       {subtitle && (
         <span
           className={cn(
-            'text-muted-foreground min-w-0 truncate font-mono text-xs',
+            'text-foreground min-w-0 truncate font-mono text-xs',
             onSubtitleClick &&
               'hover:text-foreground cursor-pointer underline-offset-2 hover:underline',
           )}
@@ -297,7 +314,7 @@ export function PanelRowTitle({
       )}
       {args.length > 0 && (
         <span
-          className="text-muted-foreground/60 min-w-0 truncate font-mono text-xs"
+          className="text-muted-foreground min-w-0 truncate font-mono text-xs"
           title={args.join(' · ')}
         >
           {args.join(' · ')}

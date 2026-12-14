@@ -17,7 +17,7 @@ import { useTranslations as useI18nTranslations } from '@/i18n/use-translations'
  * list, with the pending-invitation count, and "Create workspace" at its
  * foot) → "Workspace settings" (`/workspaces/<id>/admin`) → "Invite people"
  * (`project.members.manage`) → Inbox → "Preferences" (the person's own
- * settings overlay; it keeps Mod+,) → "Apps and extensions" → Help → Log out,
+ * settings overlay; it keeps Mod+,) → "Apps and extensions" → Log out,
  * as a plain row. Rename lives in Workspace settings ›
  * General and Leave in its Danger zone; a person who cannot open Workspace
  * settings gets "Leave {name}" here instead. Appearance lives in Preferences;
@@ -27,8 +27,7 @@ import { useTranslations as useI18nTranslations } from '@/i18n/use-translations'
  * control only renders under `ProjectShell`, which mounts `SettingsPanel` as a
  * sibling, so the overlay opens in place.
  *
- * Help and Log out are shared through `user-menu-shared.tsx` rather than
- * copied.
+ * Log out is shared through `user-menu-shared.tsx` rather than copied.
  *
  * This replaced three controls: a `<Link>` carrying the Kortix mark fused to a
  * separate dropdown trigger carrying the workspace name, plus a user menu in the
@@ -57,7 +56,7 @@ import {
   SidebarMenuItem,
 } from '@kortix/ui/sidebar';
 import { Skeleton } from '@kortix/ui/skeleton';
-import { HelpSubmenu, useLogoutFlow } from '@/features/layout/user-menu-shared';
+import { useLogoutFlow } from '@/features/layout/user-menu-shared';
 import { COMPUTER_SETUP_EVENT } from '@kortix/ui/internal/tunnel/computer-connect';
 import { LocalComputerModal } from '@/features/tunnel/local-computer-modal';
 import { PROJECT_ACTIONS } from '@kortix/sdk';
@@ -82,7 +81,7 @@ import { useAppsModalStore } from '@kortix/ui/internal/stores/apps-modal-store';
 import { getProject } from '@kortix/sdk';
 import { contract, qk, useNotificationInbox } from '@kortix/sdk/react';
 import { tabUnreadCount } from '@kortix/ui/internal/notifications/notification-rows';
-import { ACCOUNT_INBOX_HREF } from '@/features/notifications/inbox-button';
+import { InboxLink } from '@/features/notifications/inbox-link';
 import { useAuth } from '@/features/providers/auth-provider';
 import {
   ArrowsLeftRightIcon,
@@ -256,7 +255,7 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
         // no permanent row.
         return (
           <DropdownMenuItem asChild onSelect={() => setMenuOpen(false)} size="sm">
-            <Link href={ACCOUNT_INBOX_HREF} prefetch>
+            <InboxLink prefetch>
               <BellIcon />
               {tNotifications('inbox.title')}
               {inboxCount > 0 ? (
@@ -267,7 +266,7 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
                   aria-label={tNotifications('inbox.unreadCount', { count: inboxCount })}
                 />
               ) : null}
-            </Link>
+            </InboxLink>
           </DropdownMenuItem>
         );
       case 'preferences':
@@ -303,8 +302,6 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
             {t('workspace.appsAndExtensions')}
           </DropdownMenuItem>
         );
-      case 'help':
-        return <HelpSubmenu onClose={() => setMenuOpen(false)} />;
       case 'logout':
         return (
           <DropdownMenuItem onClick={openLogoutConfirm} size="sm">
@@ -322,13 +319,17 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
           <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
             <DropdownMenuTrigger asChild>
               <SidebarMenuButton
-                aria-label={
-                  inboxCount > 0
-                    ? `${tWorkspaces('switch')}. ${tNotifications('inbox.unreadLabel', { count: inboxCount })}`
-                    : tWorkspaces('switch')
-                }
+                // The visible name leads: an aria-label that only said "Switch
+                // workspace" hid which workspace is open from screen readers.
+                aria-label={[
+                  project?.name,
+                  tWorkspaces('switch'),
+                  inboxCount > 0 ? tNotifications('inbox.unreadLabel', { count: inboxCount }) : null,
+                ]
+                  .filter(Boolean)
+                  .join('. ')}
                 className={cn(
-                  'group/workspace hover:bg-sidebar-row relative flex cursor-pointer items-center gap-2 rounded-md px-1',
+                  'group/workspace hover:bg-sidebar-row relative flex cursor-pointer items-center gap-2 rounded-lg px-1',
                   'group-data-[collapsible=icon]:!justify-center group-data-[collapsible=icon]:!gap-0 group-data-[collapsible=icon]:!px-0',
                 )}
               >
@@ -367,13 +368,16 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
                         />
                       ) : null}
                     </span>
-                    <span className="text-foreground min-w-0 flex-1 truncate text-left text-sm font-medium tracking-tight group-data-[collapsible=icon]:hidden">
+                    <span
+                      title={project.name}
+                      className="text-foreground min-w-0 flex-1 truncate text-left text-sm font-medium tracking-tight group-data-[collapsible=icon]:hidden"
+                    >
                       {project.name}
                     </span>
                   </>
                 ) : (
                   <>
-                    <Skeleton className="size-6 shrink-0 rounded-sm py-0" />
+                    <Skeleton className="size-6 shrink-0 rounded-md py-0" />
                     <span className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
                       <Skeleton className="h-3 w-24 py-0" />
                     </span>
@@ -388,7 +392,7 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
               align="start"
               side="bottom"
               sideOffset={6}
-              className="border-foreground/10 w-[16rem] space-y-0.5 overflow-hidden shadow-lg"
+              className="w-[16rem] space-y-0.5 overflow-hidden"
             >
               {menuGroups.map((group, index) => (
                 <React.Fragment key={group.join('-')}>

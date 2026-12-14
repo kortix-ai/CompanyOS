@@ -25,7 +25,7 @@ import Loading from '../../../primitives/loading';
 import {
   ManifestIssueList,
   manifestFixPrompt,
-} from '../../../workspace/sidebar/footer/manifest-issue-list';
+} from './manifest-issue-list';
 import { useConfigureThread } from '../../use-configure-thread';
 
 /** Presentational: renders under renderToStaticMarkup. Nothing unless there are issues. */
@@ -56,7 +56,7 @@ export function ManifestIssuesRowView({
           />
           {t(warnings === 0 ? 'countErrors' : errors === 0 ? 'countWarnings' : 'count', { errors, warnings })}
         </p>
-        <Button size="sm" variant="outline" disabled={pending} onClick={onFix}>
+        <Button variant="outline" disabled={pending} onClick={onFix}>
           {pending ? <Loading className="size-3.5 shrink-0" /> : null}
           {myKortix ? t('fix') : t('fixInSession')}
         </Button>
@@ -87,18 +87,21 @@ function ManifestIssuesRowWithFix({ projectId, health }: { projectId: string; he
   const myKortix = useProjectConfig(projectId)?.builtin_agents?.my_kortix === true;
   const configure = useConfigureThread(projectId, { resetOnNavigate: true });
   return (
-    <ManifestIssuesRowView
-      health={health}
-      myKortix={myKortix}
-      pending={configure.pending}
-      onFix={() =>
-        configure.start({
-          text: manifestFixPrompt(health),
-          agent: myKortix ? MY_KORTIX_AGENT_NAME : null,
-          model: null,
-          variant: null,
-        })
-      }
-    />
+    <>
+      <ManifestIssuesRowView
+        health={health}
+        myKortix={myKortix}
+        pending={configure.pending}
+        onFix={() =>
+          configure.compose({
+            text: manifestFixPrompt(health),
+            agent: myKortix ? MY_KORTIX_AGENT_NAME : null,
+            model: null,
+            variant: null,
+          })
+        }
+      />
+      {configure.composer}
+    </>
   );
 }

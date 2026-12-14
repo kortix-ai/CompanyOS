@@ -6,11 +6,11 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Linking from 'expo-linking';
 import { Platform, AppState, AppStateStatus } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
-import { shouldUseRevenueCat } from '@/lib/billing/provider';
 import {
   clearWebRegistrationHandoff,
   consumeAuthCallbackState,
   createAuthCallbackRedirect,
+  EMAIL_LINK_STATE_TTL_MS,
   grantWebRegistrationHandoff,
 } from '@/lib/auth/callback-state';
 import { readCallbackTokens } from '@/lib/auth/callback-tokens';
@@ -30,17 +30,20 @@ import { KORTIX_WEB_URL } from '@/lib/kortix-web';
 import { applyProfileLocale } from '@/lib/utils/i18n';
 import { withDeadline } from '@/lib/utils/with-deadline';
 import { unregisterPushOnSignOut } from '@/lib/notifications/registration';
+import { useArtifactViewerStore } from '@/stores/artifact-viewer-store';
 import { useTabStore } from '@/stores/tab-store';
 import { useMessageQueueStore } from '@/stores/message-queue-store';
 import { useCurrentAccountStore } from '@/stores/current-account-store';
 import { useLastProjectStore } from '@/stores/last-project-store';
 import { useSelectedProjectStore } from '@/stores/selected-project-store';
-import { useTabScreenshotStore } from '@/stores/tab-screenshot-store';
 import { useComposerDraftStore } from '@/stores/composer-draft-store';
+import { useFailedSendStore } from '@/lib/session/failed-sends';
+import { Image } from 'expo-image';
+import * as FileSystem from 'expo-file-system/legacy';
+import { clearLibrarySnapshots } from '@/lib/projects/library-snapshots';
 import { useSessionFilterStore } from '@/stores/session-filter-store';
 import { useSessionTreeStore } from '@/stores/session-tree-store';
 
-import { useTracking } from '@/contexts/TrackingContext';
 import type {
   AuthState,
   SignInCredentials,
@@ -51,8 +54,12 @@ import type {
 } from '@/lib/utils/auth-types';
 import type { Session, AuthChangeEvent } from '@supabase/supabase-js';
 import { log, setLoggerUserId } from '@/lib/logger';
+import { analytics } from '@/lib/analytics';
 import { queryCachePersistence } from '@/lib/query/query-cache';
 import { releaseSavedCopies } from '@/lib/session/saved-copy-registry';
+import { settleDictationDraftWrites } from '@/stores/composer-draft-store';
+import { releaseDictation } from '@/lib/session/dictation-lifecycle';
+import { removeAllClips } from '@/lib/session/dictation-clips';
 
 /**
  * Sign-out: reset the in-memory stores that hold the previous user's data.
@@ -62,6 +69,7 @@ import { releaseSavedCopies } from '@/lib/session/saved-copy-registry';
  * (theme, sounds, notifications) are not reset.
  */
 function resetUserStores() {
+  useArtifactViewerStore.getState().reset();
   useTabStore.getState().reset();
   useMessageQueueStore.getState().reset();
   useCurrentAccountStore.getState().reset();
@@ -69,11 +77,20 @@ function resetUserStores() {
   useSelectedProjectStore.getState().reset();
   // Typed drafts are the user's text; drops pending writes too.
   useComposerDraftStore.getState().reset();
+  // Unsent messages are the user's text too.
+  useFailedSendStore.getState().reset();
+  // Cached images (search results, generated images, avatars) were the user's.
+  void Image.clearDiskCache().catch(() => {});
+  void Image.clearMemoryCache().catch(() => {});
+  clearLibrarySnapshots();
   // A session search is the user's text too.
   useSessionFilterStore.getState().reset();
   useSessionTreeStore.getState().reset();
-  // Also deletes the screenshot files.
-  useTabScreenshotStore.getState().clear();
+  // Tab screenshots of older app versions (the feature is gone): delete the
+  // folder they left. `keysToClear` drops their `tab-screenshots` key.
+  if (FileSystem.documentDirectory) {
+    void FileSystem.deleteAsync(`${FileSystem.documentDirectory}tab-screenshots/`, { idempotent: true }).catch(() => {});
+  }
 }
 
 // Complete any pending auth sessions (required for web)
@@ -86,17 +103,6 @@ WebBrowser.maybeCompleteAuthSession();
  */
 const AUTH_RESTORE_DEADLINE_MS = 8_000;
 const AUTH_RESTORE_TIMED_OUT = Symbol('auth-restore-timed-out');
-
-/**
- * RevenueCat's module constructs a native event emitter on import, so it is
- * required only when billing uses it.
- */
-function initializeRevenueCat(
-  ...args: Parameters<typeof import('@/lib/billing/revenuecat').initializeRevenueCat>
-) {
-  const revenueCat: typeof import('@/lib/billing/revenuecat') = require('@/lib/billing/revenuecat');
-  return revenueCat.initializeRevenueCat(...args);
-}
 
 /** The raw session supabase-js persisted, or null when absent or unreadable. */
 async function readStoredSessionRaw(): Promise<string | null> {
@@ -183,7 +189,6 @@ function nextAuthState(prev: UserState, session: Session | null): UserState {
 
 export function useAuth() {
   const queryClient = useQueryClient();
-  const { canTrack } = useTracking();
   const [authState, setAuthState] = useState<UserState>({
     user: null,
     isLoading: true,
@@ -194,8 +199,6 @@ export function useAuth() {
   const [error, setError] = useState<AuthError | null>(null);
   const [oauthRejection, setOauthRejection] = useState<string | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
-  const initializedUserIdRef = useRef<string | null>(null);
-  const initializedCanTrackRef = useRef<boolean | null>(null);
   const oauthSessionActiveRef = useRef<boolean>(false);
   // True once a real auth answer (restore or auth event) has set the state, so
   // the stalled-restore fallback never overwrites it.
@@ -218,37 +221,35 @@ export function useAuth() {
 
       // Update logger with user ID
       setLoggerUserId(session?.user?.id || null);
+      analytics.setUser(session?.user ?? null);
 
       setAuthState((prev) => nextAuthState(prev, session));
       void applyProfileLocale(session?.user);
+    };
 
-      if (session?.user && shouldUseRevenueCat()) {
-        // Only initialize if user changed or canTrack changed from false to true
-        const shouldInitialize =
-          initializedUserIdRef.current !== session.user.id ||
-          (canTrack && initializedCanTrackRef.current !== canTrack);
-
-        if (shouldInitialize) {
-          try {
-            await initializeRevenueCat(session.user.id, session.user.email, canTrack);
-            initializedUserIdRef.current = session.user.id;
-            initializedCanTrackRef.current = canTrack;
-          } catch (error) {
-            log.warn('⚠️ Failed to initialize RevenueCat:', error);
-          }
-        }
-      }
+    // The session on disk, until a real auth answer arrives.
+    const showStoredSession = (session: Session | null) => {
+      if (!mounted || authResolvedRef.current) return;
+      setLoggerUserId(session?.user?.id || null);
+      analytics.setUser(session?.user ?? null);
+      setAuthState((prev) => nextAuthState(prev, session));
+      void applyProfileLocale(session?.user);
     };
 
     // The restore stalled or failed: decide from the session on disk. A stored
     // session opens the app while the refresh continues; none means signed out.
     const applyPersistedSession = async () => {
-      const session = parsePersistedSession(await readStoredSessionRaw());
-      if (!mounted || authResolvedRef.current) return;
-      setLoggerUserId(session?.user?.id || null);
-      setAuthState((prev) => nextAuthState(prev, session));
-      void applyProfileLocale(session?.user);
+      showStoredSession(parsePersistedSession(await readStoredSessionRaw()));
     };
+
+    // A stored session paints the app at once: getSession() can wait on a
+    // network token refresh. The restore below still decides, and API calls
+    // wait for a valid token in getSession() (api/config.ts). Nothing stored
+    // keeps the loading state until the restore answers.
+    void readStoredSessionRaw().then((raw) => {
+      const stored = parsePersistedSession(raw);
+      if (stored) showStoredSession(stored);
+    });
 
     const restore: Promise<{ data: { session: Session | null } }> = supabase.auth.getSession();
     withDeadline(restore, AUTH_RESTORE_DEADLINE_MS, AUTH_RESTORE_TIMED_OUT)
@@ -271,7 +272,7 @@ export function useAuth() {
     };
   }, []); // Only run once on mount
 
-  // Handle auth state changes and canTrack changes
+  // Handle auth state changes
   useEffect(() => {
     const {
       data: { subscription },
@@ -296,6 +297,7 @@ export function useAuth() {
               '🚫 New direct OAuth user on mobile — signing out (register on the web first)'
             );
             setOauthRejection('No account found. Create an account on the web first.');
+            analytics.authRejected();
             sessionExpiry.disarm();
             await unregisterPushOnSignOut();
             await signOutThisDevice(supabase.auth);
@@ -312,61 +314,22 @@ export function useAuth() {
 
         // Update logger with user ID
         setLoggerUserId(session?.user?.id || null);
+        analytics.setUser(session?.user ?? null, _event === 'SIGNED_IN');
 
         authResolvedRef.current = true;
         setAuthState((prev) => nextAuthState(prev, session));
         void applyProfileLocale(session?.user);
-
-        if (session?.user && shouldUseRevenueCat() && _event === 'SIGNED_IN') {
-          // Only initialize if user changed or canTrack changed from false to true
-          const shouldInitialize =
-            initializedUserIdRef.current !== session.user.id ||
-            (canTrack && initializedCanTrackRef.current !== canTrack);
-
-          if (shouldInitialize) {
-            try {
-              await initializeRevenueCat(session.user.id, session.user.email, canTrack);
-              initializedUserIdRef.current = session.user.id;
-              initializedCanTrackRef.current = canTrack;
-            } catch (error) {
-              log.warn('⚠️ Failed to initialize RevenueCat:', error);
-            }
-          }
-        } else if (_event === 'SIGNED_OUT') {
-          initializedUserIdRef.current = null;
-          initializedCanTrackRef.current = null;
-        }
       }
     );
 
     return () => subscription.unsubscribe();
-  }, [canTrack]); // Only depend on canTrack, not trackingLoading
-
-  // Handle canTrack changes for already-initialized RevenueCat
-  useEffect(() => {
-    if (!authState.user || !shouldUseRevenueCat() || !canTrack) {
-      return;
-    }
-
-    // If RevenueCat was initialized with canTrack=false but now it's true, update it
-    if (
-      initializedUserIdRef.current === authState.user.id &&
-      initializedCanTrackRef.current !== canTrack
-    ) {
-      initializeRevenueCat(authState.user.id, authState.user.email, canTrack)
-        .then(() => {
-          initializedCanTrackRef.current = canTrack;
-        })
-        .catch((error) => {
-          log.warn('⚠️ Failed to update RevenueCat tracking:', error);
-        });
-    }
-  }, [canTrack, authState.user]); // Update when canTrack or user changes
+  }, []);
 
   const signIn = useCallback(
     async ({ email, password }: SignInCredentials) => {
       try {
         log.log('🎯 Sign in attempt:', email);
+        analytics.authStarted('email');
         setError(null);
         setAuthState((prev) => ({ ...prev, isLoading: true }));
 
@@ -405,6 +368,7 @@ export function useAuth() {
     async ({ email, password, fullName }: SignUpCredentials) => {
       try {
         log.log('🎯 Sign up attempt:', email);
+        analytics.authStarted('email');
         setError(null);
         setAuthState((prev) => ({ ...prev, isLoading: true }));
 
@@ -415,7 +379,7 @@ export function useAuth() {
           password,
           options: {
             data: fullName ? { full_name: fullName } : undefined,
-            emailRedirectTo: await createAuthCallbackRedirect(),
+            emailRedirectTo: await createAuthCallbackRedirect(undefined, { ttlMs: EMAIL_LINK_STATE_TTL_MS }),
           },
         });
 
@@ -489,6 +453,7 @@ export function useAuth() {
   const signInWithOAuth = useCallback(async (provider: OAuthProvider | 'sso', ssoEmail?: string) => {
     try {
       log.log('🎯 OAuth sign in attempt:', provider);
+      analytics.authStarted(provider);
       setError(null);
       setAuthState((prev) => ({ ...prev, isLoading: true }));
 
@@ -874,11 +839,14 @@ export function useAuth() {
     async ({ email, acceptedTerms }: { email: string; acceptedTerms?: boolean }) => {
       try {
         log.log('🎯 Magic link sign in request:', email);
+        analytics.authStarted('email');
         setError(null);
 
-        const emailRedirectTo = await createAuthCallbackRedirect({
-          terms_accepted: acceptedTerms ? 'true' : undefined,
-        });
+        // The email carries the link only: it opens the app signed in.
+        const emailRedirectTo = await createAuthCallbackRedirect(
+          { terms_accepted: acceptedTerms ? 'true' : undefined },
+          { ttlMs: EMAIL_LINK_STATE_TTL_MS },
+        );
 
         log.log('📱 Magic link redirect URL:', emailRedirectTo);
 
@@ -1037,16 +1005,10 @@ export function useAuth() {
       // query client clear below would otherwise schedule one more write.
       await queryCachePersistence.release();
       await releaseSavedCopies();
-
-      if (shouldUseRevenueCat()) {
-        try {
-          const { logoutRevenueCat } = require('@/lib/billing/revenuecat');
-          await logoutRevenueCat();
-          log.log('✅ RevenueCat logout completed - subscription detached from device');
-        } catch (rcError) {
-          log.warn('⚠️  RevenueCat logout failed (non-critical):', rcError);
-        }
-      }
+      if (authState.user?.id) await releaseDictation(authState.user.id);
+      await settleDictationDraftWrites();
+      // Every kept clip goes: an ended login has already set `user` to null here.
+      await removeAllClips();
 
       // Delete this device's push token row while the auth token still works.
       // Bounded (3 s) and never throws: sign-out does not wait on it failing.
@@ -1077,7 +1039,7 @@ export function useAuth() {
       setIsSigningOut(false);
       return { success: true };
     }
-  }, [queryClient, isSigningOut]);
+  }, [queryClient, isSigningOut, authState.user?.id]);
 
   /** Enterprise SSO for the email's domain (self-hosted instances; see app/auth/email.tsx). */
   const signInWithSSO = useCallback(

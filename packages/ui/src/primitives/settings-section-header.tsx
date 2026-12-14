@@ -61,12 +61,12 @@ export function useSettingsPageTitle(): string | null {
 }
 
 /**
- * Every Workspace settings page's column: one gutter and one top offset, left
- * aligned, so the title sits at the same x and y on every section. A page sets
- * only its own max width inside it (`max-w-2xl` a form, `max-w-5xl` a library,
- * none a table).
+ * Every Workspace settings page's column: one gutter and one top offset. A
+ * page sets only its own max width on the column's child (`max-w-2xl` a form,
+ * `max-w-5xl` a library, none a table); `[&>*]:mx-auto` centers that child in
+ * the pane. The text stays left aligned.
  */
-export const SETTINGS_PAGE_COLUMN_CLASS = 'w-full px-4 pt-12 pb-20 sm:px-12';
+export const SETTINGS_PAGE_COLUMN_CLASS = 'w-full px-4 pt-12 pb-20 sm:px-12 [&>*]:mx-auto';
 
 /**
  * The one page-title rung of Workspace settings: the brand's section page
@@ -104,7 +104,10 @@ export function SettingsPageHeader({
       )}
     >
       <div className="min-w-0 space-y-1">
-        <div className="flex min-w-0 items-center gap-1">
+        {/* `min-h-9`: the title row is as tall as the default controls on the
+            right, so the title, its info icon and the actions share one
+            centre line instead of the title riding high. */}
+        <div className="flex min-h-9 min-w-0 items-center gap-1.5">
           <h1 className={SETTINGS_PAGE_TITLE_CLASS}>{navTitle ?? title}</h1>
           {titleAccessory}
         </div>

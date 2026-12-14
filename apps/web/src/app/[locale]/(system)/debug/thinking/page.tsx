@@ -27,7 +27,7 @@ function Row({
     <div className="space-y-2">
       <div className="space-y-0.5">
         <p className="text-muted-foreground font-mono text-xs">{label}</p>
-        {hint ? <p className="text-muted-foreground/60 text-xs">{hint}</p> : null}
+        {hint ? <p className="text-muted-foreground text-xs">{hint}</p> : null}
       </div>
       {children}
     </div>
@@ -75,7 +75,7 @@ export default function DebugThinkingPage() {
               type="text"
               value={statusText}
               onChange={(e) => setStatusText(e.target.value)}
-              className="border-border bg-background text-foreground w-full rounded-lg border px-3 py-2 text-sm"
+              className="border-border bg-background text-foreground w-full rounded-xl border px-3 py-2 text-sm"
             />
             <SessionBusyIndicator ambient statusText={statusText} />
           </div>

@@ -122,13 +122,13 @@ function ScalarValue({ value }: { value: string }) {
 function NestedTable({ data }: { data: Record<string, string> }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const entries = Object.entries(data);
-  if (entries.length === 0) return <span className="text-muted-foreground/60">—</span>;
+  if (entries.length === 0) return <span className="text-muted-foreground">—</span>;
   return (
     <div className="inline-flex flex-wrap gap-x-3 gap-y-1">
       {entries.map(([k, v]) => (
         <Badge key={k} size="sm" variant="secondary" className="gap-1">
-          <span className="text-muted-foreground/70">{k}</span>
-          <span className="text-muted-foreground/30">{tI18nComplete.raw('text3b9453dad42b')}</span>
+          <span className="text-muted-foreground">{k}</span>
+          <span className="text-muted-foreground">{tI18nComplete.raw('text3b9453dad42b')}</span>
           <ScalarValue value={v} />
         </Badge>
       ))}
@@ -192,8 +192,8 @@ function FrontmatterValueBody({ value }: { value: FrontmatterValue }) {
           onClick={() => setExpanded((v) => !v)}
           className={cn(
             'text-muted-foreground hover:text-foreground mt-1 inline-flex cursor-pointer items-center',
-            'origin-left text-xs font-medium transition-[color,transform] duration-150 ease-out active:scale-[0.96]',
-            'focus-visible:ring-ring/50 rounded-sm focus-visible:ring-2 focus-visible:outline-none',
+            'origin-left text-xs font-medium transition-[color,transform] duration-normal ease-out active:scale-[0.96]',
+            'focus-visible:ring-ring/50 rounded-md focus-visible:ring-2 focus-visible:outline-none',
           )}
         >
           {expanded ? tI18nComplete.raw('text94ea9b1d33a0') : tI18nComplete.raw('textf5c9bd131486')}
@@ -240,14 +240,14 @@ export function MarkdownFrontmatterCard({
   return (
     <div
       className={cn(
-        'not-prose border-border bg-sidebar mb-6 rounded-md border px-4 py-3',
+        'not-prose border-border bg-sidebar mb-6 rounded-lg border px-4 py-3',
         className,
       )}
     >
       <div className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-xs leading-relaxed">
         {entries.map(([key, value]) => (
           <React.Fragment key={key}>
-            <span className="text-muted-foreground/70 select-none">{key}</span>
+            <span className="text-muted-foreground select-none">{key}</span>
             <FrontmatterValueBody value={value} />
           </React.Fragment>
         ))}

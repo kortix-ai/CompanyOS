@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -14,6 +14,7 @@ import {
   type SettingsTabAllowedParams,
   buildSettingsPanelSettingsNav,
   isSettingsTabAllowed,
+  preloadSettingsTab,
 } from './settings-panel-body';
 import { DEFAULT_SETTINGS_TAB, SETTINGS_TABS } from '@kortix/ui/customize/settings/settings-tabs';
 import type { RailItem } from '@kortix/ui/customize/settings/type';
@@ -152,40 +153,30 @@ describe('SettingsPanelShell — desktop rail', () => {
   });
 
   /**
-   * The rail's "Search settings" field is gone with the full-screen shell.
-   *
-   * It filtered three rows that are all visible at once, in a 13rem rail — the
-   * field was written when the rail was 28 rows across four groups. The search
-   * that remains is the command palette's, derived from these same groups
-   * (`settings-palette-items.ts`) and reachable without opening the dialog.
-   * `filterRailGroups` / `railItemMatches` were deleted with it, so this is
-   * pinned here rather than left to the absent test file.
+   * The desktop rail is the project sidebar drilled into Workspace settings:
+   * a header band, a Back row, a search field, then the groups (Jay,
+   * 2026-11-21). The rail lists the personal rows and every workspace the
+   * person belongs to, so the field is back.
    */
-  test('the rail carries no search field', () => {
+  test('the rail carries a search field under the Back row', () => {
     const html = render();
-    expect(html).not.toContain('data-slot="input-group-search"');
-    expect(html).not.toContain('aria-label="Search settings"');
-    expect(html).not.toContain('No settings match');
+    expect(html).toContain('data-slot="input-group-search"');
+    expect(html).toContain(`aria-label="${DEFAULT_SETTINGS_RAIL_CHROME_COPY.search}"`);
+    expect(html.indexOf('Back to app')).toBeLessThan(html.indexOf('data-slot="input-group-search"'));
   });
 
-  /**
-   * The rail's exit is the `Back to app` row the account settings sidebar
-   * leads with (`accounts/hub/account-settings-sidebar.tsx`), so the overlay
-   * and `/accounts/**` read as one surface. It is a `ModalClose`: the app is
-   * what the dialog was covering.
-   */
   test('the desktop rail leads with a Back to app row that closes the dialog', () => {
     const html = render();
     expect(html).toContain('Back to app');
     expect(html).not.toContain('Back to workspace');
   });
 
-  test('Back to app starts at the left edge of the web sidebar row', () => {
+  test('the header band sits in the native titlebar row, above Back', () => {
     const html = render();
-    expect(html).toMatch(
-      /<aside[^>]*>[\s\S]*?<div class="[^"]*kx-titlebar-row[^"]*kx-titlebar-band-height[^"]*justify-start[^"]*"/,
-    );
-    expect(html).toMatch(/kx-titlebar-row[\s\S]*?Back to app/);
+    expect(html).toMatch(/<aside[^>]*>\s*<div class="[^"]*kx-titlebar-row[^"]*kx-overlay-sidebar-titlebar[^"]*"/);
+    const band = html.indexOf('kx-overlay-sidebar-titlebar');
+    expect(band).toBeLessThan(html.indexOf('Back to app'));
+    expect(html.indexOf('Back to app')).toBeLessThan(html.indexOf('data-slot="input-group-search"'));
   });
 
   test('Settings breadcrumb shares the native titlebar row', () => {
@@ -210,7 +201,7 @@ describe('SettingsPanelShell — desktop rail', () => {
  *
  * It is the account settings shell as an edge-to-edge overlay (Jay,
  * 2026-09-02): `side="fullscreen"` plus the important-marked overrides the
- * Apps modal uses, because `ModalContent` appends `rounded-xl` AFTER
+ * Apps modal uses, because `ModalContent` appends `rounded-2xl` AFTER
  * `className` and `ModalVariants` centres and caps the dialog at `lg:` — a
  * plain `rounded-none` or `max-w-none` loses to both.
  */
@@ -333,6 +324,10 @@ describe('SettingsPanelShell — pane wiring', () => {
  * mounts here any more.
  */
 describe('SettingsPanelShell — real tab content gating', () => {
+  beforeAll(async () => {
+    await Promise.all(SETTINGS_TABS.map((tab) => preloadSettingsTab(tab)));
+  });
+
   test('no pane mounts while no tab is active — the negative control for the two cases below', () => {
     expect(() => render()).not.toThrow();
   });

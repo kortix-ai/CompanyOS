@@ -1,3 +1,5 @@
+import { prepareOwnGit } from '../own-host-provision';
+import { PROJECT_ACTIONS } from '../../iam/actions';
 /**
  * Projects: list, create, managed-git status, and provision. Imported first by
  * ../index.ts: its first statement registers the global `/*` auth middleware.
@@ -6,7 +8,9 @@ import { projectRoleGrants } from '../../iam/read-models';
 import { ACCOUNT_ACTIONS, assertAuthorized, authorize, listAccessible } from '../../iam';
 import { actorOf } from '../../iam/actor';
 import { setContextField } from '../../lib/request-context';
+import { analyticsSource } from '../../middleware/analytics-source';
 import { supabaseAuth } from '../../middleware/auth';
+import { limitEventEmitBody } from './events';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { db } from '../../shared/db';
 import { kickProjectTemplatePrebuilds } from '../../snapshots/builder';
@@ -14,18 +18,23 @@ import { isAccountManager } from '../access';
 import { getBackend, hasBackend } from '../git-backends';
 import {
   buildNewWorkspaceProvisionContext,
+  dataBoundaryOnExistingAccount,
+  workspaceRegionRefusal,
   runProvision,
   type ProvisionContext,
   type ProvisionResult,
 } from '../provision-core';
 import { newWorkspaceCallerDenial, wantsNewWorkspace } from '../new-workspace';
 import { newWorkspaceCallerOf } from '../lib/new-workspace-caller';
+import { getAccountMembership } from '../lib/user-identity';
+import { userAccountNameRows } from '../../iam/membership-read';
+import { isRevokedSession } from '../../middleware/session-gate';
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { enforceProjectQuota, resolveProjectAccount } from '../lib/access';
 import { projectQuotaState } from '../lib/project-quota';
-import { ProjectSchema, projectsApp } from '../lib/app';
+import { DATA_BOUNDARY_FIELD, ProjectSchema, WORKSPACE_REGION_FIELD, projectsApp } from '../lib/app';
 import {
   GitHubInstallationRequiredError,
   createGitHubInstallationInstallUrl,
@@ -39,6 +48,7 @@ import {
   normalizeString,
   serializeProject,
 } from '../lib/serializers';
+import { manifestPathInput } from '../lib/manifest-path-input';
 import { readJsonObject } from '../../shared/http-body';
 import { rethrowDatabaseError } from '../../shared/database-errors';
 import { isNoWorkspaceError } from '../../shared/no-workspace';
@@ -52,12 +62,31 @@ import { projectsView } from '../../workspaces/rows';
  * a caller (either route) can still 403 before any provisioning work starts.
  */
 async function buildProvisionContext(c: Context): Promise<{ result: ProvisionResult } | { ctx: ProvisionContext }> {
+  const built = await provisionContextOf(c);
+  if ('ctx' in built) built.ctx.source = analyticsSource(c);
+  return built;
+}
+
+async function provisionContextOf(c: Context): Promise<{ result: ProvisionResult } | { ctx: ProvisionContext }> {
   let body = await readJsonObject(c);
   const caller = newWorkspaceCallerOf(c);
+  const own = body.git === undefined ? null : await prepareOwnGit(body.git, caller.userId, async (accountId, projectId) => {
+    const actor = await actorOf(c, accountId);
+    return (await authorize(actor, PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE, { type: 'project', id: projectId })).allowed &&
+      (await authorize(actor, PROJECT_ACTIONS.PROJECT_CONNECTOR_CONNECTIONS_MANAGE, { type: 'project', id: projectId })).allowed;
+  });
+  if (own && 'result' in own) return own;
+  const ownGit = own && 'ownGit' in own ? own.ownGit : undefined;
+
   const newWorkspace = async () => {
-    const built = await buildNewWorkspaceProvisionContext(body, caller);
+    const built = await buildNewWorkspaceProvisionContext(body, caller, ownGit);
     if ('ctx' in built) c.set('accountId', built.ctx.scope.accountId);
     return built;
+  };
+  // A provision into an existing account never sets the EU data boundary.
+  const existingAccount = async (scope: ProvisionContext['scope']): Promise<{ result: ProvisionResult } | { ctx: ProvisionContext }> => {
+    const refused = dataBoundaryOnExistingAccount(body) ?? (await workspaceRegionRefusal(body, { boundary: null, accountId: scope.accountId }));
+    return refused ? { result: refused } : { ctx: { body, scope, ownGit } };
   };
   // `new_workspace: true`: the server picks or creates the account
   // (../new-workspace.ts). The caller sends no account_id.
@@ -84,14 +113,14 @@ async function buildProvisionContext(c: Context): Promise<{ result: ProvisionRes
     if (person && !namesAccount && isNoWorkspaceError(err)) return newWorkspace();
     throw err;
   }
-  if (!person) return { ctx: { body, scope } };
+  if (!person) return existingAccount(scope);
   const idempotencyKey = normalizeString(body.idempotency_key ?? body.idempotencyKey) ?? null;
-  if (!(await accountTakenForNewProject(scope.accountId, idempotencyKey))) return { ctx: { body, scope } };
+  if (!(await accountTakenForNewProject(scope.accountId, idempotencyKey))) return existingAccount(scope);
   if (!namesAccount) return newWorkspace();
   // The named account must be one the person may create in: without that the
   // request keeps its old 403, and never turns into a workspace elsewhere.
   if (!(await authorize(await actorOf(c, scope.accountId), ACCOUNT_ACTIONS.PROJECT_CREATE)).allowed) {
-    return { ctx: { body, scope } };
+    return existingAccount(scope);
   }
   const { account_id: _a, accountId: _b, ...rest } = body;
   body = rest;
@@ -104,92 +133,132 @@ const NEW_WORKSPACE_FIELD = z.boolean().optional().openapi({
     'Create a whole workspace: the server creates a new account named after the project (a retry with the same idempotency_key returns the first one), then provisions into it. Excludes account_id (400 new_workspace_with_account_id). 403 account_creation_restricted where the deployment restricts account creation.',
 });
 
+type AccountScope = Awaited<ReturnType<typeof resolveProjectAccount>>;
+
+/**
+ * The active projects of one account the caller can read, most recently
+ * updated first: what `GET /v1/projects?account_id=` lists.
+ */
+async function listAccountProjects(c: Context, scope: AccountScope) {
+  // Ask the engine which projects the caller can READ. It returns one of:
+  // { mode: 'all' } | { mode: 'none' } | { mode: 'allow_only' }.
+  // 'all' = account admin/owner (manager on every project); 'allow_only'
+  // = enumerated project ids from the caller's own assignments plus every
+  // group they belong to; 'none' = no access.
+  const accessible = await listAccessible(
+    await actorOf(c, scope.accountId),
+    'project.read',
+    'project',
+  );
+
+  // Empty, whatever the reason. `account_mfa_required` cannot reach here: the
+  // listing is deliberately not MFA-gated, because challenging someone for
+  // opening the project switcher is worse than showing the names and
+  // challenging them when they open one. `authorize` still denies every
+  // per-project action with the coded 403 the step-up dialog keys on.
+  if (accessible.mode === 'none') return [];
+
+  // Build the project rows + the per-row role label the UI renders. The engine
+  // answers yes/no, not "at what tier", so the caller's own direct project
+  // assignments are read here — from `role_assignments`, the same store the
+  // verdict above came from. Neither this read nor the row read needs the
+  // other, so they run together.
+  const baseWhere = and(
+    eq(projectsView.accountId, scope.accountId),
+    eq(projectsView.status, 'active'),
+  );
+
+  // mode === 'allow_only' with nothing enumerated. The 'none' case was
+  // returned above.
+  if (accessible.mode !== 'all' && accessible.allowed.size === 0) return [];
+  const [grants, rows] = await Promise.all([
+    projectRoleGrants({ accountId: scope.accountId, userId: scope.userId }),
+    db
+      .select()
+      .from(projectsView)
+      .where(
+        accessible.mode === 'all'
+          ? baseWhere
+          : and(baseWhere, inArray(projectsView.projectId, [...accessible.allowed])),
+      )
+      .orderBy(desc(projectsView.updatedAt)),
+  ]);
+  const roleByProject = new Map(grants.map((g) => [g.projectId, g.projectRole]));
+
+  // Heuristic for effective_role label (UI only, NOT auth):
+  //   - account-manager → 'manager' (legacy owner/admin gets full label)
+  //   - explicit project_members row → that role
+  //   - otherwise → 'member' (engine allowed read but we don't know the
+  //     exact role; safe minimum for UI affordances)
+  const accountManager = isAccountManager(scope.accountRole);
+  return rows.map((row) => {
+    const projectRole = roleByProject.get(row.projectId) ?? null;
+    const effectiveRole = accountManager
+      ? 'manager'
+      : projectRole ?? 'member';
+    return serializeProject(row, { projectRole, effectiveRole });
+  });
+}
+
 export function registerProjectsRoutes(): void {
+  projectsApp.use('/*', limitEventEmitBody);
   projectsApp.use('/*', supabaseAuth);
 
   projectsApp.openapi(
     createRoute({
       method: 'get',
       path: '/',
+      operationId: 'projects.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'List projects',
+      description:
+        'The active projects the caller can read, most recently updated first. A person (a browser session or an unscoped personal access token) lists every account they belong to; `?account_id=` lists one account. Every other credential (a workspace-bound key, an API key, a service account, an OAuth client, an operator acting as an account) lists its one account.',
       ...auth,
       responses: {
           200: json(z.array(ProjectSchema), 'Projects the caller can read'),
       },
     }),
     async (c) => {
+    const namesAccount = Boolean(c.req.query('account_id') ?? c.req.query('accountId'));
     // A person with no workspace has no projects. The list is `[]`, like
     // GET /v1/accounts, never a 409: the switcher reads it on every page.
-    let scope: Awaited<ReturnType<typeof resolveProjectAccount>>;
+    let scope: AccountScope;
     try {
       scope = await resolveProjectAccount(c);
     } catch (err) {
-      if (isNoWorkspaceError(err) && !c.req.query('account_id') && !c.req.query('accountId')) return c.json([]);
+      if (isNoWorkspaceError(err) && !namesAccount) return c.json([]);
       throw err;
     }
-    // Reach through `any` for non-typed context keys set by the auth
-    // middleware (the AppEnv only types userId/userEmail).
-    // Ask the engine which projects the caller can READ. It returns one of:
-    // { mode: 'all' } | { mode: 'none' } | { mode: 'allow_only' }.
-    // 'all' = account admin/owner (manager on every project); 'allow_only'
-    // = enumerated project ids from the caller's own assignments plus every
-    // group they belong to; 'none' = no access.
-    const accessible = await listAccessible(
-      await actorOf(c, scope.accountId),
-      'project.read',
-      'project',
+    // Only a person lists across accounts (`newWorkspaceCallerDenial`: a
+    // browser session, an unscoped PAT or an unbound consent OAuth token).
+    // Every other credential, and a request that names an account, lists one
+    // account.
+    if (namesAccount || newWorkspaceCallerDenial(newWorkspaceCallerOf(c)) !== null) {
+      return c.json(await listAccountProjects(c, scope));
+    }
+    // A person who names no account lists every account they belong to: the
+    // union of `?account_id=` over their memberships, as GET /v1/workspaces
+    // lists them. Before, only the earliest-joined account listed, and the
+    // other workspaces looked absent (KRTX-4926). An account whose session
+    // policy revoked this session is left out; the others still list.
+    const memberships = await Promise.all(
+      (await userAccountNameRows(scope.userId)).map((row) => getAccountMembership(scope.userId, row.accountId)),
     );
-
-    // Empty, whatever the reason. `account_mfa_required` cannot reach here: the
-    // listing is deliberately not MFA-gated, because challenging someone for
-    // opening the project switcher is worse than showing the names and
-    // challenging them when they open one. `authorize` still denies every
-    // per-project action with the coded 403 the step-up dialog keys on.
-    if (accessible.mode === 'none') return c.json([]);
-
-    // Build the project rows + the per-row role label the UI renders. The engine
-    // answers yes/no, not "at what tier", so the caller's own direct project
-    // assignments are read here — from `role_assignments`, the same store the
-    // verdict above came from. Neither this read nor the row read needs the
-    // other, so they run together.
-    const baseWhere = and(
-      eq(projectsView.accountId, scope.accountId),
-      eq(projectsView.status, 'active'),
-    );
-
-    // mode === 'allow_only' with nothing enumerated. The 'none' case was
-    // returned above.
-    if (accessible.mode !== 'all' && accessible.allowed.size === 0) return c.json([]);
-    const [grants, rows] = await Promise.all([
-      projectRoleGrants({ accountId: scope.accountId, userId: scope.userId }),
-      db
-        .select()
-        .from(projectsView)
-        .where(
-          accessible.mode === 'all'
-            ? baseWhere
-            : and(baseWhere, inArray(projectsView.projectId, [...accessible.allowed])),
-        )
-        .orderBy(desc(projectsView.updatedAt)),
-    ]);
-    const roleByProject = new Map(grants.map((g) => [g.projectId, g.projectRole]));
-
-    // Heuristic for effective_role label (UI only, NOT auth):
-    //   - account-manager → 'manager' (legacy owner/admin gets full label)
-    //   - explicit project_members row → that role
-    //   - otherwise → 'member' (engine allowed read but we don't know the
-    //     exact role; safe minimum for UI affordances)
-    const accountManager = isAccountManager(scope.accountRole);
-    return c.json(
-      rows.map((row) => {
-        const projectRole = roleByProject.get(row.projectId) ?? null;
-        const effectiveRole = accountManager
-          ? 'manager'
-          : projectRole ?? 'member';
-        return serializeProject(row, { projectRole, effectiveRole });
+    const perAccount = await Promise.all(
+      memberships.map(async (membership) => {
+        if (!membership) return [];
+        try {
+          return await listAccountProjects(c, { userId: scope.userId, accountId: membership.accountId, accountRole: membership.accountRole });
+        } catch (err) {
+          if (isRevokedSession(err)) return [];
+          throw err;
+        }
       }),
     );
+    // `updated_at` is an ISO-8601 UTC string: text order is time order.
+    return c.json(perAccount.flat().sort((a, b) => b.updated_at.localeCompare(a.updated_at)));
   },
   );
 
@@ -199,6 +268,9 @@ export function registerProjectsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/',
+      operationId: 'projects.create',
+      'x-kortix-action': ACCOUNT_ACTIONS.PROJECT_CREATE,
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Create a project from an existing GitHub repository',
       description:
@@ -209,7 +281,7 @@ export function registerProjectsRoutes(): void {
               repo_url: z.string().openapi({ description: 'https URL of an existing GitHub repository, e.g. https://github.com/org/repo. camelCase repoUrl is also accepted.' }),
               name: z.string().optional().openapi({ description: 'Project name. Defaults to the repository name.' }),
               default_branch: z.string().optional().openapi({ description: 'Branch to track. Defaults to the repository default branch.' }),
-              manifest_path: z.string().optional().openapi({ description: 'Manifest path in the repository. Default kortix.yaml.' }),
+              manifest_path: z.string().optional().openapi({ description: 'Manifest path in the repository. Default kortix.yaml. A path that starts with "/", holds "\\", NUL or "..", ends with "/", has an empty or "." segment, or is inside a config folder (agents/, skills/, …) answers 400 manifest_path_invalid.' }),
               installation_id: z.string().optional().openapi({ description: 'GitHub App installation id that can read the repository.' }),
               account_id: z.string().optional().openapi({ description: 'Account to create the project in. Defaults to the caller\'s account.' }),
             }) } } },
@@ -235,6 +307,8 @@ export function registerProjectsRoutes(): void {
     if (!repoUrl) {
       return c.json({ error: 'repo_url is required' }, 400);
     }
+    const manifest = manifestPathInput(body);
+    if ('error' in manifest) return c.json(manifest, 400);
 
     const placed = await resolveByoCreateTarget(c, byoScope, { tokenPath: false });
     if ('response' in placed) return placed.response as never;
@@ -244,7 +318,7 @@ export function registerProjectsRoutes(): void {
 
     const name = normalizeString(body.name) ?? deriveProjectName(repoUrl);
     const requestedBranch = normalizeString(body.default_branch ?? body.defaultBranch);
-    const manifestPath = normalizeString(body.manifest_path ?? body.manifestPath) ?? 'kortix.yaml';
+    const manifestPath = manifest.path ?? 'kortix.yaml';
 
     let imported: Awaited<ReturnType<typeof resolveGitHubImport>>;
     try {
@@ -308,6 +382,9 @@ export function registerProjectsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/managed-git/status',
+      operationId: 'workspaces.managed_git.status.get',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Get managed Git availability',
       ...auth,
@@ -334,6 +411,9 @@ export function registerProjectsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/quota',
+      operationId: 'projects.quota.get',
+      'x-kortix-action': ACCOUNT_ACTIONS.PROJECT_CREATE,
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Get whether an account may create its project',
       description:
@@ -379,10 +459,16 @@ export function registerProjectsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/provision',
+      operationId: 'projects.provision',
+      'x-kortix-action': ACCOUNT_ACTIONS.PROJECT_CREATE,
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Create a project with a new managed repository',
       description:
-        'Create a project with a new managed repository. Send an Idempotency-Key header to make retries safe.',
+        'Create a project with a new managed repository. Send an Idempotency-Key header to make retries safe. ' +
+        'A server with no managed Git backend and config volumes on (`KORTIX_CONFIG_VOLUMES=on`) creates the project with no repository: ' +
+        'the starter config is the first version of its config volume, and `repo_url` is empty. ' +
+        'There, `provider` or `seed_starter: false` answers 503, as on a server without config volumes.',
       ...auth,
         request: {
           body: { content: { 'application/json': { schema: lenientBody({
@@ -390,13 +476,14 @@ export function registerProjectsRoutes(): void {
               provider: z.string().optional().openapi({ description: 'Managed Git provider. Defaults to the deployment default (github).' }),
               icon: z.string().optional().openapi({ description: 'Project icon name.' }),
               icon_glyph: z.string().optional().openapi({ description: 'Project icon glyph.' }),
-              source_item_id: z.string().optional().openapi({ description: 'Marketplace project item id to clone into the new repository.' }),
               starter_template: z.string().optional().openapi({ description: 'Starter template id to seed the repository.' }),
               default_branch: z.string().optional().openapi({ description: 'Default branch. Default main.' }),
               seed_starter: z.boolean().optional().openapi({ description: 'Set false when the client makes the first commit itself.' }),
-              marketplace_items: z.array(z.any()).optional().openapi({ description: 'Marketplace items to install into the new project.' }),
               account_id: z.string().optional().openapi({ description: 'Account to create the project in. Defaults to the caller\'s account.' }),
+              git: z.unknown().optional().openapi({ description: 'Own Git source: source_workspace_id, provider, connection_id, and repository.clone_url or create.name/namespace.' }),
               new_workspace: NEW_WORKSPACE_FIELD,
+              data_boundary: DATA_BOUNDARY_FIELD,
+              region: WORKSPACE_REGION_FIELD,
             }) } } },
         },
       responses: {
@@ -439,8 +526,14 @@ export function registerProjectsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/provision-stream',
+      operationId: 'projects.provision_stream',
+      'x-kortix-action': ACCOUNT_ACTIONS.PROJECT_CREATE,
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Create a project with a new managed repository (streamed progress)',
+      description:
+        'POST /provision with its phases streamed as Server-Sent Events. ' +
+        'A server with no managed Git backend and config volumes on creates the project with no repository, as POST /provision does.',
       ...auth,
         request: {
           body: { content: { 'application/json': { schema: lenientBody({
@@ -448,13 +541,14 @@ export function registerProjectsRoutes(): void {
               provider: z.string().optional().openapi({ description: 'Managed Git provider. Defaults to the deployment default (github).' }),
               icon: z.string().optional().openapi({ description: 'Project icon name.' }),
               icon_glyph: z.string().optional().openapi({ description: 'Project icon glyph.' }),
-              source_item_id: z.string().optional().openapi({ description: 'Marketplace project item id to clone into the new repository.' }),
               starter_template: z.string().optional().openapi({ description: 'Starter template id to seed the repository.' }),
               default_branch: z.string().optional().openapi({ description: 'Default branch. Default main.' }),
               seed_starter: z.boolean().optional().openapi({ description: 'Set false when the client makes the first commit itself.' }),
-              marketplace_items: z.array(z.any()).optional().openapi({ description: 'Marketplace items to install into the new project.' }),
               account_id: z.string().optional().openapi({ description: 'Account to create the project in. Defaults to the caller\'s account.' }),
+              git: z.unknown().optional().openapi({ description: 'Own Git source: source_workspace_id, provider, connection_id, and repository.clone_url or create.name/namespace.' }),
               new_workspace: NEW_WORKSPACE_FIELD,
+              data_boundary: DATA_BOUNDARY_FIELD,
+              region: WORKSPACE_REGION_FIELD,
             }) } } },
         },
       responses: {
@@ -495,7 +589,8 @@ export function registerProjectsRoutes(): void {
 }
 
 /**
- * The provision SSE stream: `data: <json>` frames of `phase`, then one
+ * The provision SSE stream: `data: <json>` frames of `phase` (with
+ * `account_id` and `project_id` once the create is accepted), then one
  * terminal `done` or `error`. `done` carries `project`; `done(project)` adds
  * fields to that frame (`POST /v1/workspaces` adds `workspace`). Shared by
  * `POST /v1/projects/provision-stream` and `POST /v1/workspaces` with
@@ -528,8 +623,15 @@ export function provisionStreamResponse(
           }
         };
 
+        // Every phase after the create is accepted names its account and the
+        // reserved project id, before the repository exists (KRTX-5522). A
+        // client may leave then; the create runs to its end regardless (`write`).
+        let accepted: { account_id: string; project_id: string } | null = null;
+        ctx.onAccepted = (projectId) => {
+          accepted = { account_id: ctx.scope.accountId, project_id: projectId };
+        };
         try {
-          const result = await runProvision(ctx, (phase) => write({ type: 'phase', phase }));
+          const result = await runProvision(ctx, (phase) => write({ type: 'phase', phase, ...accepted }));
           if (result.status === 201) {
             write({ type: 'done', project: result.body, ...(await done?.(result.body)) });
           } else {

@@ -13,9 +13,6 @@ import { useMemo } from 'react';
  * and the props contract of the two views that render them.
  */
 
-/** System directories always pinned at the top of the listing. */
-const ELEVATED_DIRS = new Set(['.kortix']);
-
 /** Sort and separate dirs and files, by the store's sort field and order. */
 export function useSortedListing(files: FileNode[] | undefined, partial: boolean) {
   const sortBy = useFilesStore((s) => s.sortBy);
@@ -23,7 +20,6 @@ export function useSortedListing(files: FileNode[] | undefined, partial: boolean
   return useMemo(() => {
     if (!files)
       return {
-        elevatedDirs: [] as FileNode[],
         dirs: [] as FileNode[],
         fileItems: [] as FileNode[],
       };
@@ -52,13 +48,9 @@ export function useSortedListing(files: FileNode[] | undefined, partial: boolean
     // A partial folder keeps the server's name order: a sorted subset would
     // put a later page's rows above the ones shown (KRTX-1723).
     const sorted = (nodes: FileNode[]) => (partial ? nodes : nodes.sort(sortFn));
-    const allDirs = files.filter((f) => f.type === 'directory');
-    const elevatedDirs = allDirs
-      .filter((f) => ELEVATED_DIRS.has(f.name))
-      .sort((a, b) => a.name.localeCompare(b.name));
-    const dirs = sorted(allDirs.filter((f) => !ELEVATED_DIRS.has(f.name)));
+    const dirs = sorted(files.filter((f) => f.type === 'directory'));
     const fileItems = sorted(files.filter((f) => f.type === 'file'));
-    return { elevatedDirs, dirs, fileItems };
+    return { dirs, fileItems };
   }, [files, sortBy, sortOrder, partial]);
 }
 
@@ -77,7 +69,7 @@ export function ListingSkeleton({ viewMode }: { viewMode: ViewMode }) {
               }}
             >
               {Array.from({ length: 6 }).map((_, i) => (
-                <Skeleton key={`f${i}`} className="h-10 rounded-lg" />
+                <Skeleton key={`f${i}`} className="h-10 rounded-xl" />
               ))}
             </div>
           </div>
@@ -90,7 +82,7 @@ export function ListingSkeleton({ viewMode }: { viewMode: ViewMode }) {
               }}
             >
               {Array.from({ length: 8 }).map((_, i) => (
-                <Skeleton key={`fi${i}`} className="h-[138px] rounded-lg" />
+                <Skeleton key={`fi${i}`} className="h-[138px] rounded-xl" />
               ))}
             </div>
           </div>
@@ -98,7 +90,7 @@ export function ListingSkeleton({ viewMode }: { viewMode: ViewMode }) {
       ) : (
         <div className="space-y-1">
           {Array.from({ length: 10 }).map((_, i) => (
-            <Skeleton key={i} className="h-10 w-full rounded-sm" />
+            <Skeleton key={i} className="h-10 w-full rounded-md" />
           ))}
         </div>
       )}
@@ -108,7 +100,6 @@ export function ListingSkeleton({ viewMode }: { viewMode: ViewMode }) {
 
 /** The props `DriveGridView` and `DriveListView` share. */
 export interface DriveListingProps {
-  elevatedDirs: FileNode[];
   dirs: FileNode[];
   files: FileNode[];
   onNavigateToDir: (node: FileNode) => void;
@@ -132,8 +123,14 @@ export interface DriveListingProps {
   readOnly?: boolean;
   /** Folders that cannot be renamed, cut or deleted (see `ExplorerCapabilities.fixedAt`). */
   isFixed?: (path: string) => boolean;
+  /** Folders that are drives (see `ExplorerCapabilities.driveAt`): listed first, apart, as drives. */
+  isDrive?: (path: string) => boolean;
   /** Paths still uploading. */
   uploadingPaths?: ReadonlySet<string>;
+  /** Share one item from its menu. Absent, or `canShare` false for the item: no Share. */
+  onShare?: (node: FileNode) => void;
+  /** The items `onShare` serves. */
+  canShare?: (path: string) => boolean;
 }
 
 /** The write handlers a listing passes to its rows: none when it is `readOnly`. */

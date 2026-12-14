@@ -296,7 +296,7 @@ export function PlanRing({
           strokeDasharray={RING_SEGMENTS}
           strokeDashoffset={round(RING_SEGMENTS * (1 - fraction))}
           transform={RING_START_AT_TOP}
-          className="transition-[stroke-dashoffset] duration-500 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none"
+          className="transition-[stroke-dashoffset] duration-slow ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none"
         />
       </g>
 
@@ -324,7 +324,7 @@ export function PlanRing({
             strokeDasharray={1}
             strokeDashoffset={round(1 - fraction)}
             transform={RING_START_AT_TOP}
-            className="transition-[stroke-dashoffset] duration-500 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none"
+            className="transition-[stroke-dashoffset] duration-slow ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none"
           />
         )}
       </g>
@@ -434,7 +434,7 @@ export function PlanCard({ sessionId }: { sessionId: string }) {
         <button
           type="button"
           className={cn(
-            'w-full cursor-pointer rounded-md px-3 py-1.5 text-left',
+            'w-full cursor-pointer rounded-lg px-3 py-1.5 text-left',
             'bg-transparent',
             'hover:bg-primary/[0.04] transition-colors duration-150 select-none',
             'focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none',
@@ -536,8 +536,8 @@ export function PlanSteps({
             className={cn(
               'min-w-0 flex-1 text-pretty',
               ROW_TEXT,
-              todo.status === 'completed' && 'text-muted-foreground/60 line-through',
-              todo.status === 'cancelled' && 'text-muted-foreground/40 line-through',
+              todo.status === 'completed' && 'text-muted-foreground line-through',
+              todo.status === 'cancelled' && 'text-muted-foreground line-through',
               todo.status === 'in_progress' && 'text-foreground font-medium',
               todo.status === 'pending' && 'text-foreground/85',
             )}

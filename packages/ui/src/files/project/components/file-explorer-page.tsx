@@ -1,5 +1,7 @@
 'use client';
 
+import type { ReactNode } from 'react';
+
 import { Button } from '../../../primitives/button';
 import { errorToast, successToast } from '../../../primitives/toast';
 import { useFilesStore } from '../../../internal/stores/files-store';
@@ -37,7 +39,7 @@ import { type FilesRightPanel, requestedFilesRightPanel } from './file-route-sta
  * instead of a share button; the honest signature is no prop at all. The
  * in-session explorer threads share context through `DriveExplorer` instead.
  */
-export function FileExplorerPage({ embedded = false }: { embedded?: boolean } = {}) {
+export function FileExplorerPage({ embedded = false, headerStart }: { embedded?: boolean; headerStart?: ReactNode } = {}) {
   const tHardcodedUi = useTranslations('hardcodedUi');
   const currentPath = useFilesStore((s) => s.currentPath);
   const navigateToPath = useFilesStore((s) => s.navigateToPath);
@@ -87,7 +89,7 @@ export function FileExplorerPage({ embedded = false }: { embedded?: boolean } = 
 
   const isRootPath = currentPath === '/' || currentPath === '.' || currentPath === '';
 
-  const { elevatedDirs, dirs, fileItems } = useSortedListing(files, partial);
+  const { dirs, fileItems } = useSortedListing(files, partial);
 
   const handleNavigateToDir = useCallback(
     (node: FileNode) => {
@@ -181,7 +183,6 @@ export function FileExplorerPage({ embedded = false }: { embedded?: boolean } = 
     !error &&
     Boolean(files) &&
     !listing.hasNextPage &&
-    elevatedDirs.length === 0 &&
     dirs.length === 0 &&
     fileItems.length === 0;
 
@@ -190,6 +191,7 @@ export function FileExplorerPage({ embedded = false }: { embedded?: boolean } = 
       <DriveHeader
         projectId={projectId || undefined}
         offsetForSidebarToggle={!embedded}
+        start={headerStart}
         historyToggle={{
           open: rightPanel === 'history',
           onToggle: () => toggleRightPanel('history'),
@@ -227,7 +229,7 @@ export function FileExplorerPage({ embedded = false }: { embedded?: boolean } = 
                   : tHardcodedUi.raw('i18nComplete.text27c2ccd962c2')
               }
               action={
-                <Button variant="outline" size="sm" onClick={() => refetchFiles()}>
+                <Button variant="outline" onClick={() => refetchFiles()}>
                   {tHardcodedUi.raw('i18nComplete.text942087cc2d41')}
                 </Button>
               }
@@ -250,7 +252,6 @@ export function FileExplorerPage({ embedded = false }: { embedded?: boolean } = 
             <>
               {viewMode === 'grid' ? (
                 <DriveGridView
-                  elevatedDirs={elevatedDirs}
                   dirs={dirs}
                   files={fileItems}
                   onNavigateToDir={handleNavigateToDir}
@@ -264,7 +265,6 @@ export function FileExplorerPage({ embedded = false }: { embedded?: boolean } = 
                 />
               ) : (
                 <DriveListView
-                  elevatedDirs={elevatedDirs}
                   dirs={dirs}
                   files={fileItems}
                   sortDisabled={partial}
@@ -301,7 +301,7 @@ export function FileExplorerPage({ embedded = false }: { embedded?: boolean } = 
       {searchEnabled && isSearchOpen && <FileSearch />}
 
       {historyPopoverPath && (
-        <div className="bg-popover border-border animate-in slide-in-from-bottom-4 fade-in-0 fixed right-4 bottom-4 z-50 overflow-hidden rounded-md border shadow-2xl duration-200">
+        <div className="bg-popover border-border animate-in slide-in-from-bottom-4 fade-in-0 fixed right-4 bottom-4 z-50 overflow-hidden rounded-lg border shadow-md duration-200">
           <FileHistoryPopoverContent
             filePath={historyPopoverPath}
             onClose={() => setHistoryPopoverPath(null)}

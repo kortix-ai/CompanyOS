@@ -33,11 +33,10 @@ import { createOwnedAccount } from '../../accounts/core/create-account';
 import { teardownAppRuntimes } from '../../apps/images';
 import { destroyAppVolumes } from '../../apps/volumes';
 import { applyAdminOverride } from '../../billing/services/account-write-owner';
-import { deleteAccountImmediately } from '../../billing/services/account-deletion';
 import { accountMayUseManagedModels } from '../../billing/services/entitlements';
 import { wallet } from '../../billing/wallet';
 import { config } from '../../config';
-import { isFeatureFlagKey } from '../../feature-flags/registry';
+import { isFeatureFlagKey, isOperatorOnlyFeatureFlag } from '../../feature-flags/registry';
 import { writeProjectFeatureFlag } from '../../feature-flags/write';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
@@ -203,9 +202,14 @@ async function copyFeatureFlags(jobProject: ProjectRow, projectId: string, requi
   for (const [key, value] of Object.entries(experimental)) if (typeof value === 'boolean' && isFeatureFlagKey(key)) flags.set(key, value);
   for (const key of required) {
     if (!isFeatureFlagKey(key)) throw new EvalTrialError('TaskUnsupportedError', `The task requires the flag ${key}, which this deployment does not have.`);
+    // An operator-only flag comes from the job's workspace, where an operator set it, never from the task.
+    if (isOperatorOnlyFeatureFlag(key) && flags.get(key) !== true) {
+      throw new EvalTrialError('TaskUnsupportedError', `The task requires the flag ${key}, which only a platform operator sets: turn it on in the job's workspace first.`);
+    }
     flags.set(key, true);
   }
-  for (const [key, value] of flags) await writeProjectFeatureFlag(projectId, key as Parameters<typeof writeProjectFeatureFlag>[1], value);
+  // Operator-only values here are the job workspace's own, which an operator set.
+  for (const [key, value] of flags) await writeProjectFeatureFlag(projectId, key as Parameters<typeof writeProjectFeatureFlag>[1], value, { operatorChecked: true });
 }
 
 // ── Teardown ─────────────────────────────────────────────────────────────────
@@ -259,6 +263,10 @@ async function deleteTrialWorkspace(row: typeof evalTrialWorkspaces.$inferSelect
   if (account) {
     await removeWorkspaceApps(row.trialProjectId);
     if (!row.settledAt) await settleTrialWorkspace(row, 'final');
+    // Loaded here, not at import: account deletion reaches the sandbox reaper
+    // and the legacy runtime bootstrap, which the routes and the proxy must
+    // not load at boot (sandbox-proxy/module-graph.test.ts).
+    const { deleteAccountImmediately } = await import('../../billing/services/account-deletion');
     await deleteAccountImmediately(row.trialAccountId);
   }
   await db.update(evalTrialWorkspaces).set({ deletedAt: new Date(), lastError: null }).where(eq(evalTrialWorkspaces.trialAccountId, row.trialAccountId));

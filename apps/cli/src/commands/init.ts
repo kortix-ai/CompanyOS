@@ -68,9 +68,6 @@ Options:
   --no-git             Don't run \`git init\` in the new workspace directory.
   -y, --yes            Skip prompts (requires a project-name).
   -h, --help           Show this help.
-
-Adding more marketplace items later is an agent import, not part of init:
-start a session and ask the agent to bring one in.
 `;
 
 interface InitFlags {
@@ -144,8 +141,9 @@ function printAgentPreamble(): void {
 function sampleStarterPrompt(): string {
   return (
     'I want to configure my Kortix workspace. Read the kortix skill, ' +
-    'then propose an initial agent for my use case (e.g. a PR reviewer ' +
-    'or a daily digest worker), wire up the trigger in kortix.yaml, ' +
+    'then propose the skills and triggers my use case needs (e.g. a PR ' +
+    'review or a daily digest), an agent only where one needs its own access, ' +
+    'wire up the triggers in kortix.yaml, ' +
     'and tell me what secrets I still need to set.'
   );
 }
@@ -269,7 +267,7 @@ async function initNewProject(flags: InitFlags): Promise<number> {
   // ── Detect existing Kortix files ─────────────────────────────────────
   let overwrite = flags.overwrite;
   if (
-    ['kortix.yaml', 'kortix.yml', '.kortix'].some((path) => existsSync(resolve(cwd, path))) &&
+    ['kortix.yaml', 'kortix.yml'].some((path) => existsSync(resolve(cwd, path))) &&
     !overwrite &&
     !flags.yes
   ) {

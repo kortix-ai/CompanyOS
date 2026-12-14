@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useUiRouter, useUiViewerId } from '../../providers/ui-provider';
 import { useCallback, useState } from 'react';
 
+import { provisionGit } from '../git/git-destination';
 import { attemptKeyFor, clearAttemptKey } from './create-workspace-key';
 import {
   buildCreateRepoPayload,
@@ -55,7 +56,7 @@ export const RETRY_DELAY_MS = [400, 1_200];
  * Deliberately NOT the full form state. `icon` and `defaultBranch` are
  * refinements a user can still be adjusting between a failed submit and a
  * retry — a retry must reuse the SAME key, not mint a new one just because
- * the icon changed. `name`, `accountId`, `templateId` and `source` are what
+ * the icon changed. `name`, `accountId`, `source` and the EU data boundary are what
  * actually identifies a genuinely different workspace: keying on those means
  * creating "suna-web" then, moments later, "kortix-api" in the same account
  * mints two independent keys instead of the second create silently returning
@@ -66,8 +67,12 @@ export function fingerprintOf(state: NewWorkspaceFormState): string {
   return [
     state.accountId ?? 'new',
     state.name.trim(),
-    state.templateId ?? '',
     state.source,
+    // Another Git destination is another workspace, never a replay of this one.
+    state.git ? JSON.stringify(provisionGit(state.git, state.gitSourceWorkspaceId ?? '')) : '',
+    // A different EU data boundary choice is a different workspace: a replay
+    // of the same key would keep the first create's choice.
+    state.euDataBoundary ? 'eu' : '',
   ].join(':');
 }
 
@@ -432,6 +437,13 @@ export async function runCreateAttempt(
 }
 
 /**
+ * The create passed its server checks: its account and the project id it
+ * makes, before the repository exists (KRTX-5522). The plain-POST fallback
+ * and an older API report none.
+ */
+export type ProvisionAccepted = { account_id: string; project_id: string };
+
+/**
  * One provisioning attempt, preferring the live-progress
  * `provisionProjectStream` and falling back to the plain `runCreateAttempt`
  * (the 409-retrying `provisionProject` above) in exactly the cases where the
@@ -504,12 +516,19 @@ export async function runProvisionAttempt(
   payload: ProvisionProjectInput,
   onPhase: (phase: ProvisionPhase | null) => void,
   client: CreateWorkspaceClient = defaultClient,
+  onAccepted?: (accepted: ProvisionAccepted) => void,
 ): Promise<KortixProject> {
   let eventsReceived = 0;
+  let accepted = false;
   try {
     return await client.provisionProjectStream(payload, (event) => {
       eventsReceived += 1;
-      if (event.type === 'phase') onPhase(event.phase);
+      if (event.type !== 'phase') return;
+      onPhase(event.phase);
+      if (!accepted && event.account_id && event.project_id) {
+        accepted = true;
+        onAccepted?.({ account_id: event.account_id, project_id: event.project_id });
+      }
     });
   } catch (streamFailure) {
     const code = (streamFailure as { code?: string } | null | undefined)?.code;
@@ -609,9 +628,11 @@ export type CreateOrchestrationClient = {
    * on the project by itself (KRTX-1419).
    *
    * Implemented as `router.replace`, never `push`: the form state this
-   * replaces is not somewhere the user may navigate back into.
+   * replaces is not somewhere the user may navigate back into. A host that
+   * stays on its page (the CLI sign-in, KRTX-4940) reads the created
+   * `project` instead, to select its account.
    */
-  enterProject: (projectId: string) => void;
+  enterProject: (projectId: string, project: KortixProject) => void;
   now: () => number;
 };
 
@@ -736,7 +757,7 @@ export async function runCreate(
       // `completeThenNotify` accepts for the wizard's own exits.
       await client.completeOnboarding(project.project_id).catch(() => {});
     }
-    client.enterProject(project.project_id);
+    client.enterProject(project.project_id, project);
     return { ok: true, project };
   } catch (error) {
     return { ok: false, error };
@@ -755,7 +776,11 @@ export async function runCreate(
  * the switcher read — for the owned empty account the GitHub sources act in
  * (`resolveTargetAccountId`). The managed source lets the server choose.
  */
-export function useCreateWorkspace(options?: { enterProject?: (projectId: string) => void }): {
+export function useCreateWorkspace(options?: {
+  enterProject?: (projectId: string, project: KortixProject) => void;
+  /** Once per attempt, when the stream names the accepted account and project (`ProvisionAccepted`). */
+  onAccepted?: (accepted: ProvisionAccepted) => void;
+}): {
   create: (state: NewWorkspaceFormState) => Promise<void>;
   status: CreateStatus;
   error: string | null;
@@ -811,7 +836,7 @@ export function useCreateWorkspace(options?: { enterProject?: (projectId: string
         // `onPhase(null)` through the same sink, clearing it — the handoff
         // never shows progress that stopped being true.
         onPhase: setPhase,
-        runCreateAttempt: (payload, onPhase) => runProvisionAttempt(payload, onPhase),
+        runCreateAttempt: (payload, onPhase) => runProvisionAttempt(payload, onPhase, defaultClient, options?.onAccepted),
         // No stream and no idempotency retry on either GitHub route: neither
         // emits provisioning phases and neither accepts an `idempotency_key`,
         // so there is nothing for `runProvisionAttempt`'s machinery to do. A
@@ -882,7 +907,7 @@ export function useCreateWorkspace(options?: { enterProject?: (projectId: string
         setLastError(result.error);
       }
     },
-    [sourceAccountId, queryClient, router, viewerId, options?.enterProject],
+    [sourceAccountId, queryClient, router, viewerId, options?.enterProject, options?.onAccepted],
   );
 
   const retry = useCallback(() => {

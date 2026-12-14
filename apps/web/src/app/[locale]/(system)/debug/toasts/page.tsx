@@ -138,11 +138,10 @@ export default function ToastsDebugPage() {
 
         <Section title="Fire the real toasts">
           <div className="flex flex-wrap gap-2">
-            <Button size="xs" variant="outline" onClick={() => successToast('Workspace created')}>
+            <Button variant="outline" onClick={() => successToast('Workspace created')}>
               Success
             </Button>
             <Button
-              size="xs"
               variant="outline"
               onClick={() =>
                 errorToast('Could not save', {
@@ -153,17 +152,15 @@ export default function ToastsDebugPage() {
               Error
             </Button>
             <Button
-              size="xs"
               variant="outline"
               onClick={() => warningToast('Sandbox is waking up')}
             >
               Warning
             </Button>
-            <Button size="xs" variant="outline" onClick={() => infoToast('Settings saved')}>
+            <Button variant="outline" onClick={() => infoToast('Settings saved')}>
               Info
             </Button>
             <Button
-              size="xs"
               variant="outline"
               onClick={() =>
                 loadingToast(
@@ -178,14 +175,12 @@ export default function ToastsDebugPage() {
               Progress
             </Button>
             <Button
-              size="xs"
               variant="outline"
               onClick={() => successToast('Copied', { compact: true })}
             >
               Compact
             </Button>
             <Button
-              size="xs"
               variant="outline"
               onClick={() => undoToast('Session deleted', { undoLabel: 'Undo', onUndo: noop })}
             >
@@ -194,7 +189,6 @@ export default function ToastsDebugPage() {
             {results.slice(0, 2).map((r, i) => (
               <Button
                 key={r.title}
-                size="xs"
                 variant="outline"
                 onClick={() =>
                   customToast(
@@ -266,22 +260,6 @@ export default function ToastsDebugPage() {
               />
             </Slot>
           </div>
-        </Section>
-
-        <Section title="Marketplace install started: the page stays, the toast offers the session">
-          <Slot>
-            <ToastCard
-              message="Adding building blog to Website"
-              icon={toastIcon('success')}
-              variant="success"
-              options={{
-                description:
-                  'It sets up in the background. You get a notification when it is done.',
-                actions: [{ label: 'Open session', onClick: noop }],
-              }}
-              onDismiss={noop}
-            />
-          </Slot>
         </Section>
 
         <Section title="Several turns at once">

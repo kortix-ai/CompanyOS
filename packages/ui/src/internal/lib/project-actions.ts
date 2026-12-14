@@ -32,9 +32,9 @@ export { PROJECT_ACTIONS, type ProjectAction };
  */
 export type CustomizeSection =
   | 'git'
+  | 'versions'
   | 'review'
   | 'commands'
-  | 'marketplace'
   | 'secrets'
   | 'llm-management'
   | 'llm-overview'
@@ -64,10 +64,9 @@ export type CustomizeSection =
  *   actual Slack connect/disconnect routes assert project.connector.write.
  * - `git` surfaces repository metadata and clone instructions; pushes remain
  *   separately gated by project.gitops.push.
- * - sandbox/settings/marketplace have no dedicated read leaf, so
- *   they stay visible on project.read and gate writes on the closest real leaf
- *   the backend asserts (e.g. sandbox rebuild → sandbox.write, marketplace
- *   install → gitops.push).
+ * - sandbox/settings have no dedicated read leaf, so they stay visible on
+ *   project.read and gate writes on the closest real leaf the backend asserts
+ *   (e.g. sandbox rebuild → sandbox.write).
  */
 export const CUSTOMIZE_SECTION_ACCESS: Record<
   CustomizeSection,
@@ -113,12 +112,13 @@ export const CUSTOMIZE_SECTION_ACCESS: Record<
     write: PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE,
   },
   git: { read: PROJECT_ACTIONS.PROJECT_GITOPS_READ, write: PROJECT_ACTIONS.PROJECT_GITOPS_PUSH },
+  // The config versions routes read and write with the file leaves.
+  versions: { read: PROJECT_ACTIONS.PROJECT_FILE_READ, write: PROJECT_ACTIONS.PROJECT_FILE_WRITE },
   review: { read: PROJECT_ACTIONS.PROJECT_REVIEW_READ, write: PROJECT_ACTIONS.PROJECT_REVIEW_ACT },
   members: {
     read: PROJECT_ACTIONS.PROJECT_MEMBERS_READ,
     write: PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE,
   },
-  marketplace: { read: PROJECT_ACTIONS.PROJECT_READ, write: PROJECT_ACTIONS.PROJECT_GITOPS_PUSH },
   // LLM gateway sections — visible to any project member; the backend enforces
   // the specific gateway capability (logs/spend.read, budget.set, keys.manage)
   // on each mutation route, so visibility gates on project.read.

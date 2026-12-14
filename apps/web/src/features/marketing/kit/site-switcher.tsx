@@ -40,14 +40,14 @@ export function SiteSwitcher({ className }: { className?: string }) {
       {SITES.map((site, i) => (
         <Fragment key={site.id}>
           {i > 0 ? (
-            <span aria-hidden className="text-muted-foreground/50 select-none">
+            <span aria-hidden className="text-muted-foreground select-none">
               /
             </span>
           ) : null}
           <Link
             href={site.href}
             aria-current={site.id === current ? 'page' : undefined}
-            className="text-muted-foreground hover:text-foreground aria-[current=page]:text-foreground outline-ring duration-moderate flex h-8 items-center rounded-sm px-1.5 whitespace-nowrap transition-colors focus-visible:outline-2"
+            className="text-muted-foreground hover:text-foreground aria-[current=page]:text-foreground outline-ring duration-moderate flex h-8 items-center rounded-md px-1.5 whitespace-nowrap transition-colors focus-visible:outline-2"
           >
             {site.label}
           </Link>

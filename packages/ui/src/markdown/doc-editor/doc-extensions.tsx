@@ -33,6 +33,7 @@ import { SafeAttributes, attrBoolean, attrString, attrStringOrNull } from './doc
 import { LinkEmbed } from './doc-embed';
 import { MarkdownSource, PastedMarkdownSource, RAW_ATTRIBUTE } from './doc-fidelity';
 import { safeNodeView } from './doc-node-view';
+import { MarkdownPaste } from './doc-paste';
 
 // Hosts that render their own node views (the co-editing editor) use the same guards.
 export { attrBoolean, attrString, attrStringOrNull, safeNodeView };
@@ -153,7 +154,7 @@ function CodeBlockView({ node, editor, updateAttributes }: ReactNodeViewProps) {
                 <Hint label={editing ? t('diagramDone') : t('diagramEdit')} side="top">
                   <Button
                     variant="secondary"
-                    size="icon-sm"
+                    size="icon"
                     aria-label={editing ? t('diagramDone') : t('diagramEdit')}
                     aria-pressed={editing}
                     onClick={() => setEditing((v) => !v)}
@@ -269,7 +270,8 @@ export function docExtensions({
   placeholder,
 }: {
   editable: boolean;
-  placeholder: (node: { type: { name: string } }) => string;
+  /** The caret's empty line's placeholder; `pos` is the line's document position. */
+  placeholder: (node: { type: { name: string }; attrs: Record<string, unknown> }, pos: number) => string;
 }): Extensions {
   return [
     StarterKit.configure({
@@ -289,7 +291,8 @@ export function docExtensions({
     RawMarkdown,
     MarkdownSource,
     PastedMarkdownSource,
+    MarkdownPaste,
     SafeAttributes,
-    Placeholder.configure({ placeholder: ({ node }) => placeholder(node) }),
+    Placeholder.configure({ placeholder: ({ node, pos }) => placeholder(node, pos) }),
   ];
 }

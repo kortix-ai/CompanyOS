@@ -21,8 +21,9 @@
  * resolve prompt (`change-request-recovery.ts`). A change opened by hand with
  * no session (`origin_session_id` null) has no session to open: the button
  * shows disabled. An agent's change always records its session. A verdict that cannot be undone (merge a change, run or
- * deny a connector call) confirms in an `AlertDialog` that opens only after the sheet
- * has closed — never two overlays at once (design.md). "Request changes" asks
+ * deny a connector call) confirms — the native alert on iOS, an `AlertDialog` on
+ * Android — "Merge “Title”?" · Cancel · Merge, only after the sheet has closed:
+ * never two overlays at once (design.md). "Request changes" asks
  * for its text in the sheet. `planReviewVerdict` picks the call.
  *
  * The verdict row is the sheet's pinned footer (`SheetFooter`), so Merge
@@ -41,7 +42,7 @@
  * may not hands the conflicts back with Request changes.
  */
 import * as React from 'react';
-import { View, useWindowDimensions } from 'react-native';
+import { View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { SheetFooter, SheetScrollView, type SheetFooterProps } from '@/components/kortix/sheet-parts';
 import {
@@ -54,8 +55,9 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useCans } from '@kortix/sdk/react';
 import { useColorScheme } from 'nativewind';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { NATIVE_SHEET_AVAILABLE } from '@/components/kortix/native-sheet';
 
+import { showNativeConfirm, usesNativeConfirm } from '@/components/kortix/confirm-dialog';
 import { SheetTextInput } from '@/components/kortix/SheetInput';
 import { SettingsGroup, SettingsRow } from '@/components/kortix/settings-list';
 import { KortixBottomSheetModal, useCloseThen, useSheetSurface, useContentSheetBottomInset, type SheetRef } from '@/components/kortix/sheet';
@@ -66,7 +68,6 @@ import {
   AlertDialog,
   AlertDialogCancel,
   AlertDialogContent,
-  AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
@@ -74,7 +75,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { haptics } from '@/lib/haptics';
-import { ChatsTeardropIcon, GlobeIcon, XCircleIcon } from '@/lib/icons';
+import { ChatsTeardropIcon, GlobeIcon, XCircleIcon, XIcon } from '@/lib/icons';
+import { Icon } from '@/components/ui/icon';
 import { useChangeRequestDiff, useChangeRequestMergePreview } from '@/lib/projects/hooks';
 import { hasMergeConflicts, resolveConflictsPrompt } from '@/lib/review/change-request-recovery';
 import { changeRequestWebUrl, reviewDetailRows, splitFilePath } from '@/lib/review/review-detail';
@@ -82,19 +84,28 @@ import { ReviewBody } from '@/components/review/ReviewItemBody';
 import {
   reviewKindLabel,
   reviewVerdictLabel,
+  reviewVerdictError,
   reviewVerdictToast,
   verdictNeedsConfirm,
   verdictNeedsFeedback,
 } from '@/lib/review/review-meta';
-import { planReviewVerdict, reviewVerdictsFor } from '@/lib/review/review-verdict';
-import { useReviewVerdict } from '@/lib/review/use-review';
+import { planReviewVerdict, reviewVerdictsFor, type ReviewedAccept } from '@/lib/review/review-verdict';
+import { useReviewedAccept, useReviewVerdict } from '@/lib/review/use-review';
 import { openLink } from '@/lib/utils/open-link';
 import { useSessionPromptRequestStore } from '@/stores/session-prompt-request-store';
 import { approvalWaitingWhoKey, approvalWaitsOnOthers } from '@/lib/session/connector-handoff';
 
+function approvalHasPreview(item: ReviewItem): boolean {
+  const action = item.kind === 'approval' ? item.detail.actions[0] : undefined;
+  return !!action && (action.reviewComplete === true || action.argsPreview.length > 0 ||
+    Object.keys(action.resolvedPreview ?? {}).length > 0);
+}
+
 interface ReviewDetailSheetProps {
   projectId: string;
   item: ReviewItem | null;
+  requireLiveApproval?: boolean;
+  onApprovalResolved?: (itemId: string) => void;
   /** The sheet finished closing. */
   onDismiss?: () => void;
   /**
@@ -107,23 +118,28 @@ interface ReviewDetailSheetProps {
 interface PendingVerdict {
   item: ReviewItem;
   verdict: ReviewVerdict;
+  /** A change's accept: the revision of the diff on screen at the Merge tap (A6.9). */
+  reviewed?: ReviewedAccept;
 }
 
 /** `Button size="lg"` is 44pt. 12pt above the pinned verdict row. */
 const PILL = 44;
 const FOOTER_TOP = 12;
+const VERDICT_PILL_CLASS = 'h-auto min-h-11 min-w-0 flex-1 rounded-full px-2 py-2';
+const VERDICT_LABEL_CLASS = 'min-w-0 shrink text-center';
 
-/** The sheet's content clears this much bottom so the footer never covers it. */
-const verdictFooterHeight = (showFooter: boolean, count: number, bottomPadding: number) =>
-  showFooter ? FOOTER_TOP + (count > 2 ? count * (PILL + 12) - 12 : PILL) + bottomPadding : 0;
-
-/** The pinned verdict row: two verdicts share one row, 50/50, the primary on
- * the right (Request changes · Merge); three stack, primary first. */
+/**
+ * The pinned verdict row, always one row, the primary on the right (thumb
+ * side): Request changes · Approve. Dismiss is not a third pill: it is the
+ * round ✕ that leads the row, the quiet way out (Jay, 2026-11-23). Three
+ * stacked full-width pills read as a form, not a decision.
+ */
 function VerdictFooter({
   footerProps,
   item,
   verdicts,
   bottomPadding,
+  onLayout,
   onVerdict,
   conflicted,
   originSessionId,
@@ -133,6 +149,7 @@ function VerdictFooter({
   item: ReviewItem;
   verdicts: ReviewVerdict[];
   bottomPadding: number;
+  onLayout: (event: LayoutChangeEvent) => void;
   onVerdict: (verdict: ReviewVerdict) => void;
   conflicted: boolean;
   originSessionId: string | null | undefined;
@@ -140,23 +157,40 @@ function VerdictFooter({
 }) {
   // The sheet's own surface: none on the iOS 26 native glass.
   const background = useSheetSurface() ?? undefined;
+  // `verdicts` lists the primary first. Dismiss is always the round ✕, even
+  // alone (a decision answers from its option rows).
+  const dismiss = verdicts.includes('dismiss') ? ('dismiss' as const) : null;
+  const rest = verdicts.filter((verdict) => verdict !== dismiss);
+  const primary = rest[0];
+  const pills = [...rest].reverse();
   return (
     <SheetFooter {...footerProps}>
       <View
-        className={verdicts.length > 2 ? 'gap-3 px-4' : 'flex-row-reverse gap-3 px-4'}
+        className="shrink-0 flex-row items-stretch gap-3 px-4"
+        onLayout={onLayout}
         style={{ backgroundColor: background, paddingTop: FOOTER_TOP, paddingBottom: bottomPadding }}>
-        {verdicts.map((verdict, index) => {
+        {dismiss ? (
+          <Button
+            variant="secondary"
+            size="icon-lg"
+            className="self-center rounded-full"
+            onPress={() => onVerdict(dismiss)}
+            accessibilityLabel={reviewVerdictLabel(item.kind, dismiss)}>
+            <Icon as={XIcon} size={18} className="text-foreground" />
+          </Button>
+        ) : null}
+        {pills.map((verdict) => {
           // A conflicted change cannot merge: its primary resolves instead.
           const resolves = conflicted && verdict === 'approve';
           return (
             <Button
               key={verdict}
-              variant={verdict === 'dismiss' ? 'ghost' : index === 0 ? 'default' : 'secondary'}
+              variant={verdict === primary ? 'default' : 'secondary'}
               size="lg"
-              className={verdicts.length > 2 ? 'rounded-full' : 'flex-1 rounded-full'}
+              className={VERDICT_PILL_CLASS}
               disabled={resolves && !originSessionId}
               onPress={() => (resolves ? resolveConflicts() : onVerdict(verdict))}>
-              <Text numberOfLines={1}>
+              <Text className={VERDICT_LABEL_CLASS}>
                 {resolves ? 'Resolve conflicts' : reviewVerdictLabel(item.kind, verdict)}
               </Text>
             </Button>
@@ -167,25 +201,50 @@ function VerdictFooter({
   );
 }
 
-/** The verdict's confirm dialog: it opens from `onDismiss`, after the sheet
- * has closed, and Cancel sends nothing. */
+/** The verdict's confirm title: the verb and the item it acts on. */
+function verdictConfirmTitle(confirming: PendingVerdict): string {
+  return `${reviewVerdictLabel(confirming.item.kind, confirming.verdict)} “${confirming.item.title}”?`;
+}
+
+/** The verdict's confirm: it opens from `onDismiss`, after the sheet has
+ * closed. Cancel sends nothing and presents the sheet again. iOS shows the
+ * native alert; Android the `AlertDialog`. */
 function ConfirmVerdictDialog({
   confirming,
   onSend,
   onOpenChange,
 }: {
   confirming: PendingVerdict | null;
-  onSend: (target: ReviewItem, verdict: ReviewVerdict) => void;
+  /** Sends the verdict as the tap queued it, with what that tap captured. */
+  onSend: (pending: PendingVerdict) => void;
   onOpenChange: (open: boolean) => void;
 }) {
+  const native = usesNativeConfirm();
+  // The latest handlers, for the native alert's buttons.
+  const handlers = React.useRef({ onSend, onOpenChange });
+  React.useEffect(() => {
+    handlers.current = { onSend, onOpenChange };
+  });
+
+  React.useEffect(() => {
+    if (!native || !confirming) return;
+    const label = reviewVerdictLabel(confirming.item.kind, confirming.verdict);
+    showNativeConfirm({
+      title: verdictConfirmTitle(confirming),
+      confirmLabel: label,
+      destructive: confirming.verdict !== 'approve',
+      onCancel: () => handlers.current.onOpenChange(false),
+      onConfirm: () => handlers.current.onSend(confirming),
+    });
+  }, [native, confirming]);
+
+  if (native) return null;
+
   return (
     <AlertDialog open={!!confirming} onOpenChange={onOpenChange}>
       <AlertDialogContent className="rounded-3xl">
         <AlertDialogHeader>
-          <AlertDialogTitle>
-            {confirming ? reviewVerdictLabel(confirming.item.kind, confirming.verdict) : ''}
-          </AlertDialogTitle>
-          <AlertDialogDescription>{confirming?.item.title ?? ''}</AlertDialogDescription>
+          <AlertDialogTitle>{confirming ? verdictConfirmTitle(confirming) : ''}</AlertDialogTitle>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel asChild>
@@ -197,7 +256,7 @@ function ConfirmVerdictDialog({
             variant={confirming?.verdict === 'approve' ? 'default' : 'destructive'}
             size="lg"
             className="rounded-full"
-            onPress={() => confirming && onSend(confirming.item, confirming.verdict)}>
+            onPress={() => confirming && onSend(confirming)}>
             <Text>{confirming ? reviewVerdictLabel(confirming.item.kind, confirming.verdict) : ''}</Text>
           </Button>
         </AlertDialogFooter>
@@ -208,7 +267,7 @@ function ConfirmVerdictDialog({
 
 /** The aligned label · value rows: agent, risk, or a change's number, branch,
  * size and merge state. */
-function DetailRows({ rows }: { rows: ReturnType<typeof reviewDetailRows> }) {
+export function DetailRows({ rows }: { rows: ReturnType<typeof reviewDetailRows> }) {
   if (rows.length === 0) return null;
   return (
     <SettingsGroup title="Details">
@@ -250,42 +309,65 @@ function RequestChangesComposer({
         autoFocus
         multiline
       />
-      <View className="flex-row gap-3">
-        <Button variant="secondary" size="lg" className="flex-1 rounded-full" onPress={onCancel}>
-          <Text>Cancel</Text>
+      <View className="flex-row items-stretch gap-3">
+        <Button variant="secondary" size="lg" className={VERDICT_PILL_CLASS} onPress={onCancel}>
+          <Text className={VERDICT_LABEL_CLASS}>Cancel</Text>
         </Button>
-        <Button size="lg" className="flex-1 rounded-full" disabled={!feedback.trim()} onPress={() => onSend(feedback.trim())}>
-          <Text>Send</Text>
+        <Button size="lg" className={VERDICT_PILL_CLASS} disabled={!feedback.trim()} onPress={() => onSend(feedback.trim())}>
+          <Text className={VERDICT_LABEL_CLASS}>Send to agent</Text>
         </Button>
       </View>
     </View>
   );
 }
 
+/** The sheet's handle: open and close, and open on "What should change?". */
+export interface ReviewDetailSheetRef extends SheetRef {
+  /** Opens with the Request changes composer up (the deck's left swipe). */
+  openSendBack: () => void;
+}
+
 export const ReviewDetailSheet = React.forwardRef<
-SheetRef, ReviewDetailSheetProps>(
-  ({ projectId, item, onDismiss, onOpenSession }, ref) => {
+ReviewDetailSheetRef, ReviewDetailSheetProps>(
+  ({ projectId, item, onDismiss, onOpenSession, requireLiveApproval, onApprovalResolved }, ref) => {
     const modalRef = React.useRef<BottomSheetModal>(null);
+    const submitting = React.useRef(false);
     const { height } = useWindowDimensions();
-    const insets = useSafeAreaInsets();
     const sheetBottomInset = useContentSheetBottomInset();
     const { colorScheme } = useColorScheme();
     const isDark = colorScheme === 'dark';
     const toast = useToast();
     const { t } = useTranslation();
     const cans = useCans({ projectId }, REVIEW_CONTROL_ACTIONS);
+    // A typed "What should change?" note, per item, in memory: a swipe down
+    // keeps it, and only a sent request clears it.
+    const [drafts, setDrafts] = React.useState<Readonly<Record<string, string>>>({});
+    const capture = useReviewedAccept(projectId);
     const verdictMutation = useReviewVerdict(projectId, {
       onSuccess: (input) => {
+        submitting.current = false;
+        if (input.plan.call === 'resolve_approval') onApprovalResolved?.(input.itemId);
+        if (input.verdict === 'changes') {
+          setDrafts(({ [input.itemId]: _sent, ...rest }) => rest);
+        }
         haptics.success();
         toast.success(reviewVerdictToast(input.kind, input.verdict, input.number));
       },
       onError: (error) => {
+        submitting.current = false;
         haptics.warning();
-        toast.error((error as Error)?.message ?? 'The review action failed');
+        toast.error(reviewVerdictError(error));
       },
     });
 
-    const [feedback, setFeedback] = React.useState('');
+    const feedback = item ? (drafts[item.id] ?? '') : '';
+    const itemId = item?.id;
+    const setFeedback = React.useCallback(
+      (text: string) => {
+        if (itemId) setDrafts((prev) => ({ ...prev, [itemId]: text }));
+      },
+      [itemId],
+    );
     // The file whose diff is pushed over the details (a change's Files row).
     const [openFile, setOpenFile] = React.useState<string | null>(null);
     const [askingFeedback, setAskingFeedback] = React.useState(false);
@@ -316,6 +398,11 @@ SheetRef, ReviewDetailSheetProps>(
         presentedRef.current = true;
         modalRef.current?.present();
       },
+      openSendBack: () => {
+        setAskingFeedback(true);
+        presentedRef.current = true;
+        modalRef.current?.present();
+      },
       close: closeSheet,
     }));
 
@@ -323,10 +410,24 @@ SheetRef, ReviewDetailSheetProps>(
     // and the item moves to Done at once (`useReviewItems` reads the pending
     // verdict). A merge still takes seconds on the server; a failure puts the
     // item back and toasts the server's sentence.
+    // `reviewed`: what the Merge tap captured (`useReviewedAccept`). A read of
+    // the diff while the confirm is up does not change what the merge names.
     const send = React.useCallback(
-      (target: ReviewItem, verdict: ReviewVerdict, text?: string) => {
-        const plan = planReviewVerdict(target.id, verdict, text);
+      (target: ReviewItem, verdict: ReviewVerdict, text?: string, reviewed?: ReviewedAccept) => {
+        if (submitting.current) return;
+        const plan = planReviewVerdict(target.id, verdict, text, reviewed);
         if (!plan) return;
+        if (requireLiveApproval && plan.call === 'resolve_approval') {
+          if (item?.id !== target.id || item.status !== 'needs_you' ||
+            !reviewVerdictAllowed(item, verdict, cans) ||
+            (verdict === 'approve' && (!approvalHasPreview(item) ||
+              JSON.stringify(item.detail) !== JSON.stringify(target.detail)))) {
+            setConfirming(null);
+            toast.error('This approval is no longer available.');
+            return;
+          }
+        }
+        submitting.current = true;
         haptics.tap();
         setConfirming(null);
         closeSheet();
@@ -338,7 +439,7 @@ SheetRef, ReviewDetailSheetProps>(
           number: target.kind === 'change' ? target.detail.number : undefined,
         });
       },
-      [verdictMutation, closeSheet],
+      [verdictMutation, closeSheet, requireLiveApproval, item, cans, toast],
     );
 
     const handleVerdict = React.useCallback(
@@ -349,19 +450,21 @@ SheetRef, ReviewDetailSheetProps>(
           setAskingFeedback(true);
           return;
         }
+        // The decision is this tap: a change's accept captures the revision of
+        // the diff on screen now, and the confirm sends that one.
+        const reviewed = capture(item.id, verdict);
         if (verdictNeedsConfirm(item.kind, verdict)) {
-          deferAfterClose({ item, verdict });
+          deferAfterClose({ item, verdict, reviewed });
           closeSheet();
           return;
         }
-        send(item, verdict);
+        send(item, verdict, undefined, reviewed);
       },
-      [item, send, closeSheet, deferAfterClose],
+      [item, send, closeSheet, deferAfterClose, capture],
     );
 
     const handleDismiss = React.useCallback(() => {
       presentedRef.current = false;
-      setFeedback('');
       setAskingFeedback(false);
       setOpenFile(null);
       const queued = takeAfterClose();
@@ -382,7 +485,12 @@ SheetRef, ReviewDetailSheetProps>(
     // A change's diff (its Files, +/− and each file's lines) and, while it is
     // open, its merge preview (conflicts) — both one request each, cached.
     const crId = item?.kind === 'change' ? (item.detail.crId ?? null) : null;
-    const diffQuery = useChangeRequestDiff(projectId, crId);
+    // The diff's read pairs the revision an accept names (A6.9).
+    const diffQuery = useChangeRequestDiff(
+      projectId,
+      crId,
+      item?.kind === 'change' ? item.detail.advanced?.headRef : undefined,
+    );
     const previewQuery = useChangeRequestMergePreview(projectId, crId, actionable);
     const detailRows = React.useMemo(
       () => (item ? reviewDetailRows(item, { diff: diffQuery.data, preview: previewQuery.data }) : []),
@@ -406,8 +514,9 @@ SheetRef, ReviewDetailSheetProps>(
     const verdicts = React.useMemo<ReviewVerdict[]>(() => {
       if (!item) return [];
       const offered: ReviewVerdict[] = item.kind === 'decision' ? ['dismiss'] : reviewVerdictsFor(item.kind);
-      return offered.filter((verdict) => reviewVerdictAllowed(item, verdict, cans));
-    }, [item, cans]);
+      return offered.filter((verdict) => reviewVerdictAllowed(item, verdict, cans) &&
+        (!requireLiveApproval || verdict !== 'approve' || approvalHasPreview(item)));
+    }, [item, cans, requireLiveApproval]);
     const showFooter = !!item && actionable && verdicts.length > 0 && !askingFeedback && !openFile;
 
     // ── Resolve conflicts (in place of Merge while the preview reports any) ──
@@ -431,8 +540,17 @@ SheetRef, ReviewDetailSheetProps>(
       onOpenSession?.(originSessionId);
     }, [item, originSessionId, previewQuery.data, onOpenSession, closeSheet]);
     // Content-sized: above the home indicator in the iOS native sheet.
-    const footerPadding = Math.max(sheetBottomInset, 16) + 8;
-    const footerHeight = verdictFooterHeight(showFooter, verdicts.length, footerPadding);
+    const footerPadding = Math.max(sheetBottomInset, 16);
+    const [measuredFooter, setMeasuredFooter] = React.useState(0);
+    const measureFooter = React.useCallback((event: LayoutChangeEvent) => {
+      setMeasuredFooter(event.nativeEvent.layout.height);
+    }, []);
+    // The native footer participates in layout; only gorhom overlays the body.
+    const scrollPadding = !showFooter
+      ? footerPadding
+      : NATIVE_SHEET_AVAILABLE
+        ? 8
+        : Math.max(measuredFooter, FOOTER_TOP + PILL + footerPadding);
 
     const renderFooter = React.useCallback(
       (props: SheetFooterProps) =>
@@ -442,13 +560,14 @@ SheetRef, ReviewDetailSheetProps>(
             item={item}
             verdicts={verdicts}
             bottomPadding={footerPadding}
+            onLayout={measureFooter}
             onVerdict={handleVerdict}
             conflicted={conflicted}
             originSessionId={originSessionId}
             resolveConflicts={resolveConflicts}
           />
         ) : null,
-      [showFooter, item, verdicts, footerPadding, handleVerdict, conflicted, originSessionId, resolveConflicts],
+      [showFooter, item, verdicts, footerPadding, measureFooter, handleVerdict, conflicted, originSessionId, resolveConflicts],
     );
 
     return (
@@ -470,18 +589,20 @@ SheetRef, ReviewDetailSheetProps>(
               path={openFile}
               isLoading={diffQuery.isLoading}
               isError={diffQuery.isError}
+              onRetry={() => void diffQuery.refetch()}
               isDark={isDark}
               bottomInset={footerPadding}
             />
           ) : (
           <SheetScrollView
+            style={NATIVE_SHEET_AVAILABLE ? { flexShrink: 1 } : undefined}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{
               paddingHorizontal: 16,
               paddingTop: 4,
               // Clears the pinned verdict row, or the home indicator without one.
-              paddingBottom: footerHeight || footerPadding,
+              paddingBottom: scrollPadding,
               gap: 16,
             }}>
             {item ? (
@@ -568,9 +689,13 @@ SheetRef, ReviewDetailSheetProps>(
 
         <ConfirmVerdictDialog
           confirming={confirming}
-          onSend={send}
+          onSend={(pending) => send(pending.item, pending.verdict, undefined, pending.reviewed)}
           onOpenChange={(open) => {
-            if (!open) setConfirming(null);
+            if (open) return;
+            // Cancel: the item is still undecided, so its sheet comes back.
+            setConfirming(null);
+            presentedRef.current = true;
+            modalRef.current?.present();
           }}
         />
       </>

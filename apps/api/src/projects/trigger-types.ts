@@ -1,4 +1,4 @@
-import type { ResolvedManifest, TriggerFilter } from '@kortix/manifest-schema';
+import type { TriggerReaders, ResolvedManifest, TriggerFilter } from '@kortix/manifest-schema';
 
 /**
  * The source of a trigger (a kortix.yaml trigger or a loop). `change_request` fires
@@ -6,7 +6,20 @@ import type { ResolvedManifest, TriggerFilter } from '@kortix/manifest-schema';
  * trigger (`filter.base` names the branch) and a runtime trigger
  * (`lib/runtime-triggers.ts`) can both have it.
  */
-export type GitTriggerType = 'cron' | 'webhook' | 'event' | 'app' | 'change_request';
+export type GitTriggerType = 'cron' | 'webhook' | 'event' | 'app' | 'change_request' | 'log';
+
+/**
+ * For type=log only (`on: { event }`): which events of the
+ * workspace event log fire it. Each field is a glob, `*` matching any characters.
+ */
+export interface GitTriggerLogFields {
+  /** Event type globs; any one matches. */
+  types: string[];
+  /** Source glob, or null for any source. */
+  source: string | null;
+  /** Subject glob, or null for any subject. */
+  subject: string | null;
+}
 
 
 /** For type=event only — which app event on which connector fires the trigger. */
@@ -24,6 +37,10 @@ export interface GitTriggerEventFields {
 }
 
 export interface GitTriggerSpec {
+  /** Explicit per-trigger override. Absent: inherit the shared default. */
+  sessionReaders?: TriggerReaders;
+  /** Resolved shared default; never serialized as an explicit override. */
+  defaultSessionReaders?: TriggerReaders;
   /** URL-safe slug — unique per project. */
   slug: string;
   /**
@@ -43,6 +60,10 @@ export interface GitTriggerSpec {
    * run. Catalog-availability is validated at the route layer, not here.
    */
   model: string | null;
+  /** Explicit exhaustion-only fallback chain; never a generic retry policy. */
+  capacityFallbackModels?: string[];
+  /** The agent runs a program (`agents.<name>.run`), so with `program_agents` on its fire needs no model (agents/program.ts). */
+  runsProgram?: true;
   /** When false, the scheduler / webhook receiver skip this entry. */
   enabled: boolean;
   /**
@@ -84,6 +105,8 @@ export interface GitTriggerSpec {
    * when unset: the platform default (60) applies.
    */
   maxRunsPerHour?: number;
+  /** Include manual fires in atomically reserved run caps. */
+  hardRunCaps?: boolean;
   /** Any trigger type (`max_runs_per_day`): runs started in a UTC day. Omitted when unset: no daily cap. */
   maxRunsPerDay?: number;
   /**
@@ -102,6 +125,8 @@ export interface GitTriggerSpec {
   event?: GitTriggerEventFields | null;
   /** For type=app only: the slug of the App whose emitted events fire this trigger. Absent for every other type. */
   app?: string | null;
+  /** For type=log only: the events of the workspace event log that fire it. Absent for every other type. */
+  log?: GitTriggerLogFields | null;
   /**
    * For type=change_request only: which merges fire it. `crId` = one change
    * request, `base` = any request merged into that branch. Both null: every
@@ -175,6 +200,8 @@ export interface GitTriggerSpec {
    * its old name: stored rows carry it in `schedule_spec`.
    */
   reminder?: SessionReminderFields | null;
+  /** A runtime handler an agent built: the session that created it. */
+  createdBySession?: string | null;
 }
 
 export interface SessionReminderFields {
@@ -244,7 +271,7 @@ export interface ParsedManifest {
    * first write saves that shape (`manifestWrites`): the manifest, and the
    * prompt files from `overlay`.
    */
-  legacy?: { from: 1 | 2; overlay: Record<string, string>; dropped: string[]; deletes: string[]; error?: string };
+  legacy?: { from: 1 | 2; overlay: Record<string, string>; dropped: string[]; deletes: string[]; opencodeDir?: string; error?: string };
   /**
    * Set when the file on the default branch is not YAML: this manifest is the
    * last commit's file that is, which the project runs until the file is
@@ -252,6 +279,32 @@ export interface ParsedManifest {
    * revert every change since `commit`.
    */
   fallback?: ManifestFallback;
+  /**
+   * Set when an agent session read this manifest through its open held
+   * config change (Config Volume Plan P4.4, `projects/held-changes.ts`): the
+   * held files laid over the head `commit`. The save joins that held change.
+   */
+  held?: HeldRead;
+  /**
+   * Set when the write saves each agent in its own file (flag `path_access`
+   * on, config volume; `loadManifestForEdit`): an agent the edit adds goes to
+   * `agents/<name>.yaml`, a removed agent's emptied file is removed
+   * (`manifestWrites`, projects/agent-files.ts), and a prompt is written inline.
+   */
+  agentFiles?: boolean;
+}
+
+/**
+ * The held copy a write was built on (P4.4): change request `crId`, and the
+ * sha256 of each held file the read used (null for a held remove). The hold
+ * replaces those files only while they still hold these bytes.
+ */
+export interface HeldRead {
+  crId: string;
+  files: Record<string, string | null>;
+  /** The change request's number and revision, for a read that names the suggestion (the agent page, A7.7). */
+  number?: number;
+  revision?: number;
 }
 
 /** Where a last-good manifest came from, and why (`ParsedManifest.fallback`). */

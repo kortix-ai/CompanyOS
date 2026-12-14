@@ -27,9 +27,11 @@ import {
   CaretDownIcon,
   CheckCircleIcon as CheckCircleSolid,
   CheckIcon,
+  PaletteIcon,
+  ShuffleIcon,
 } from '@phosphor-icons/react';
 import { useTheme } from 'next-themes';
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 
 import {
   CommandEmpty,
@@ -42,7 +44,9 @@ import {
   CommandPopoverTrigger,
   CommandSeparator,
 } from '@kortix/ui/command';
-import { Separator } from '@kortix/ui/separator';
+import { Button } from '@kortix/ui/button';
+import { GradientWallpaperStill } from '@kortix/ui/gradient-wallpaper';
+import { SettingsRow, SettingsRowGroup } from '@kortix/ui/settings-row';
 import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
 import { Switch } from '@kortix/ui/switch';
 import {
@@ -65,14 +69,32 @@ import {
   type ThemeChoice,
 } from '@/lib/interface-themes';
 import { cn } from '@kortix/ui';
-import { DEFAULT_WALLPAPER_ID, WALLPAPERS, type Wallpaper } from '@kortix/ui/theme';
+import {
+  DEFAULT_CUSTOM_WALLPAPER,
+  DEFAULT_WALLPAPER_OPACITY,
+  DEFAULT_WALLPAPER_ID,
+  WALLPAPERS,
+  customGradientConfig,
+  getSelectableWallpaper,
+  gradientColors,
+  normalizeCustomWallpaper,
+  normalizePresetOverrides,
+  presetWithOverride,
+  randomCustomWallpaper,
+  type CustomWallpaperConfig,
+  type GradientWallpaperId,
+  type PresetOverride,
+  type PresetOverrides,
+  type PickerWallpaperId,
+} from '@kortix/ui/theme';
 import { useUserPreferencesStore, type ConversationDensity } from '@kortix/ui/internal/stores/user-preferences-store';
 import { SettingsTabHeader } from '@kortix/ui/customize/settings/settings-tab-header';
 import { localizedCopy } from './localized-copy';
+import { CustomWallpaperColors, type CustomWallpaperCopy } from './custom-wallpaper-colors';
 
 /** The catalog keys a copy leaf reads when they differ from its own path:
  *  the theme groups and the search field live under `themes.*`. */
-const COPY_KEY_ALIASES: Record<string, string> = {
+export const COPY_KEY_ALIASES: Record<string, string> = {
   'themeGroups.kortix': 'themes.kortix',
   'themeGroups.lightThemes': 'themes.lightThemes',
   'themeGroups.darkThemes': 'themes.darkThemes',
@@ -89,6 +111,8 @@ interface AppearanceTabCopy {
   conversationDensityDescription: string;
   richAnswers: string;
   richAnswersDescription: string;
+  foldFinishedWork: string;
+  foldFinishedWorkDescription: string;
   wallpaper: string;
   wallpaperDescription: string;
   defaultWallpaper: string;
@@ -98,7 +122,9 @@ interface AppearanceTabCopy {
   /** The theme picker's search field and its empty state. */
   themeSearch: { placeholder: string; empty: string };
   densities: Record<ConversationDensity, string>;
-  wallpapers: Record<Wallpaper['id'], string>;
+  wallpapers: Record<PickerWallpaperId, string>;
+  /** The Custom card's colour popover. */
+  custom: CustomWallpaperCopy;
 }
 
 export const DEFAULT_APPEARANCE_TAB_COPY: AppearanceTabCopy = {
@@ -110,6 +136,9 @@ export const DEFAULT_APPEARANCE_TAB_COPY: AppearanceTabCopy = {
   richAnswers: 'Rich answers',
   richAnswersDescription:
     'Show comparisons, tables, charts, and maps as visuals in answers. When off, the same content appears as text.',
+  foldFinishedWork: 'Fold finished work',
+  foldFinishedWorkDescription:
+    'When a reply is done, its steps fold under one “Worked for” line. The answer and anything it made stay open.',
   wallpaper: 'Wallpaper',
   wallpaperDescription: 'The background behind your workspace.',
   defaultWallpaper: 'Default',
@@ -135,12 +164,33 @@ export const DEFAULT_APPEARANCE_TAB_COPY: AppearanceTabCopy = {
   },
   wallpapers: {
     dither: 'Dither',
-    brandmark: 'Brandmark',
-    nebula: 'Pixel Beams',
-    silk: 'Silk',
-    grain: 'Grain',
-    neuro: 'Neuro',
+    ember: 'Ember',
+    prism: 'Prism',
+    tide: 'Tide',
+    aurora: 'Aurora',
+    dusk: 'Dusk',
+    eclipse: 'Eclipse',
+    lagoon: 'Lagoon',
+    cumulus: 'Cumulus',
+    moss: 'Moss',
+    iris: 'Iris',
+    custom: 'Custom',
     blank: 'Blank',
+  },
+  custom: {
+    editColors: 'Edit colors',
+    shuffle: 'Shuffle',
+    palette: 'Palette',
+    paletteLabel: (count) => `Palette ${count}`,
+    colors: 'Colors',
+    colorLabel: (count) => `Color ${count}`,
+    customColor: 'Custom color',
+    addColor: 'Add color',
+    removeColor: 'Remove color',
+    resetColors: 'Reset',
+    finish: 'Finish',
+    finishes: { dither: 'Dither', grain: 'Grain' },
+    opacity: 'Opacity',
   },
 };
 
@@ -204,12 +254,12 @@ function DensityCard({
       aria-checked={isActive}
       data-density={option.id}
       onClick={onSelect}
-      className="group relative cursor-pointer rounded-md text-left"
+      className="group relative cursor-pointer rounded-lg text-left"
     >
       <div
         className={cn(
-          'bg-popover duration-moderate relative h-24 w-full overflow-hidden rounded-md border p-3 transition-colors',
-          isActive ? 'border-primary/40' : 'border-border group-hover:border-border/80',
+          'bg-popover duration-moderate relative h-24 w-full overflow-hidden rounded-lg border p-3 transition-colors',
+          isActive ? 'border-primary/40' : 'border-border',
         )}
       >
         <DensityPreview density={option.id} />
@@ -233,11 +283,17 @@ interface AppearanceTabViewProps {
   themeChoice?: ThemeChoice;
   wallpaperId?: string;
   isLightTheme?: boolean;
-  onWallpaperSelect?: (id: Wallpaper['id']) => void;
+  onWallpaperSelect?: (id: PickerWallpaperId) => void;
+  customWallpaper?: CustomWallpaperConfig;
+  onCustomWallpaperChange?: (value: CustomWallpaperConfig) => void;
+  presetOverrides?: PresetOverrides;
+  onPresetOverrideChange?: (id: GradientWallpaperId, override: PresetOverride | null) => void;
   conversationDensity?: ConversationDensity;
   onConversationDensityChange?: (density: ConversationDensity) => void;
   genuiEnabled?: boolean;
   onGenuiEnabledChange?: (enabled: boolean) => void;
+  foldFinishedWork?: boolean;
+  onFoldFinishedWorkChange?: (fold: boolean) => void;
   copy?: AppearanceTabCopy;
 }
 
@@ -282,7 +338,7 @@ const DARK_TERMINAL_OPTIONS = INTERFACE_THEME_OPTIONS.filter(
  * to the trigger's end edge because the trigger sits at the right of the
  * settings row.
  */
-function ThemePicker({
+const ThemePicker = memo(function ThemePicker({
   theme,
   themeChoice,
   onThemeChange,
@@ -326,7 +382,7 @@ function ThemePicker({
             <ThemeSwatch value={theme} choice={themeChoice} />
             <span className="truncate">{nameFor(optionFor(theme), copy)}</span>
           </span>
-          <CaretDownIcon className={cn(TRIGGER_CARET_CLASS, TRIGGER_ICON_SIZE.sm)} />
+          <CaretDownIcon className={cn(TRIGGER_CARET_CLASS, TRIGGER_ICON_SIZE.md)} />
         </button>
       </CommandPopoverTrigger>
       <CommandPopoverContent
@@ -344,27 +400,31 @@ function ThemePicker({
           '[&_[cmdk-group-heading]]:!text-muted-foreground [&_[cmdk-group-heading]]:!font-sans [&_[cmdk-group-heading]]:!font-medium [&_[cmdk-group-heading]]:!tracking-normal',
         )}
       >
-        <CommandInput compact placeholder={copy.themeSearch.placeholder} />
-        <CommandList className="max-h-[360px]">
-          <CommandEmpty>{copy.themeSearch.empty}</CommandEmpty>
-          <CommandGroup>{row(optionFor('system'))}</CommandGroup>
-          <CommandSeparator />
-          <CommandGroup heading={copy.themeGroups.kortix}>
-            {KORTIX_OPTIONS.map((option) => row(option))}
-          </CommandGroup>
-          <CommandSeparator />
-          <CommandGroup heading={copy.themeGroups.lightThemes}>
-            {LIGHT_TERMINAL_OPTIONS.map((option) => row(option))}
-          </CommandGroup>
-          <CommandSeparator />
-          <CommandGroup heading={copy.themeGroups.darkThemes}>
-            {DARK_TERMINAL_OPTIONS.map((option) => row(option))}
-          </CommandGroup>
-        </CommandList>
+        {open ? (
+          <>
+            <CommandInput compact placeholder={copy.themeSearch.placeholder} />
+            <CommandList className="max-h-[360px]">
+              <CommandEmpty>{copy.themeSearch.empty}</CommandEmpty>
+              <CommandGroup>{row(optionFor('system'))}</CommandGroup>
+              <CommandSeparator />
+              <CommandGroup heading={copy.themeGroups.kortix}>
+                {KORTIX_OPTIONS.map((option) => row(option))}
+              </CommandGroup>
+              <CommandSeparator />
+              <CommandGroup heading={copy.themeGroups.lightThemes}>
+                {LIGHT_TERMINAL_OPTIONS.map((option) => row(option))}
+              </CommandGroup>
+              <CommandSeparator />
+              <CommandGroup heading={copy.themeGroups.darkThemes}>
+                {DARK_TERMINAL_OPTIONS.map((option) => row(option))}
+              </CommandGroup>
+            </CommandList>
+          </>
+        ) : null}
       </CommandPopoverContent>
     </CommandPopover>
   );
-}
+});
 
 /** Presentational only — no hooks, no store read. Every prop is optional with
  *  a safe default so the bare `<AppearanceTabView />` renders every section. */
@@ -375,31 +435,53 @@ export function AppearanceTabView({
   wallpaperId = DEFAULT_WALLPAPER_ID,
   isLightTheme = false,
   onWallpaperSelect = () => {},
+  customWallpaper = DEFAULT_CUSTOM_WALLPAPER,
+  onCustomWallpaperChange = () => {},
+  presetOverrides = {},
+  onPresetOverrideChange = () => {},
   conversationDensity = 'normal',
   onConversationDensityChange = () => {},
   genuiEnabled = true,
   onGenuiEnabledChange = () => {},
+  foldFinishedWork = false,
+  onFoldFinishedWorkChange = () => {},
   copy = DEFAULT_APPEARANCE_TAB_COPY,
 }: AppearanceTabViewProps) {
+  const customGradient = useMemo(() => customGradientConfig(customWallpaper), [customWallpaper]);
+
   return (
     <div className="mx-auto w-full max-w-2xl space-y-8">
       <SettingsTabHeader tab="appearance" />
 
-      {/* Theme */}
-      <section className="flex flex-col items-start justify-between gap-4 md:flex-row md:gap-10">
-        <SettingsSubsectionHeader title={copy.theme} description={copy.themeDescription} />
-        <ThemePicker
-          theme={theme}
-          themeChoice={themeChoice}
-          onThemeChange={onThemeChange}
-          copy={copy}
-        />
-      </section>
+      {/* One card of rows: a select or a switch beside each label. */}
+      <SettingsRowGroup>
+        <SettingsRow label={copy.theme} description={copy.themeDescription}>
+          <ThemePicker
+            theme={theme}
+            themeChoice={themeChoice}
+            onThemeChange={onThemeChange}
+            copy={copy}
+          />
+        </SettingsRow>
+        <SettingsRow label={copy.richAnswers} description={copy.richAnswersDescription}>
+          <Switch
+            checked={genuiEnabled}
+            onCheckedChange={onGenuiEnabledChange}
+            aria-label={copy.richAnswers}
+          />
+        </SettingsRow>
+        {/* Fold finished work: off by default, every step of a reply stays in view. */}
+        <SettingsRow label={copy.foldFinishedWork} description={copy.foldFinishedWorkDescription}>
+          <Switch
+            checked={foldFinishedWork}
+            onCheckedChange={onFoldFinishedWorkChange}
+            aria-label={copy.foldFinishedWork}
+          />
+        </SettingsRow>
+      </SettingsRowGroup>
 
-      <Separator />
-
-      {/* Conversation density */}
-      <section className="flex flex-col items-start justify-between gap-4 space-y-3 md:flex-row md:gap-10">
+      {/* Conversation density: two preview cards, too wide for a row's control slot. */}
+      <section className="space-y-3">
         <SettingsSubsectionHeader
           title={copy.conversationDensity}
           description={copy.conversationDensityDescription}
@@ -420,38 +502,113 @@ export function AppearanceTabView({
         </div>
       </section>
 
-      <Separator />
-
-      {/* Rich answers — a switch stays beside its label at every width, so
-          this row does not stack on mobile like the pickers above. */}
-      <section className="flex items-start justify-between gap-4 md:gap-10">
-        <SettingsSubsectionHeader
-          title={copy.richAnswers}
-          description={copy.richAnswersDescription}
-        />
-        <Switch
-          checked={genuiEnabled}
-          onCheckedChange={onGenuiEnabledChange}
-          aria-label={copy.richAnswers}
-        />
-      </section>
-
-      <Separator />
-
       {/* Wallpaper */}
       <section className="space-y-3">
         <SettingsSubsectionHeader title={copy.wallpaper} description={copy.wallpaperDescription} />
-        <div className="grid w-full grid-cols-3 gap-2">
-          {WALLPAPERS.map((wp) => (
-            <WallpaperCard
-              key={wp.id}
-              wallpaper={{ ...wp, name: copy.wallpapers[wp.id] }}
-              thumbSrc={wp.thumbs ? (isLightTheme ? wp.thumbs.light : wp.thumbs.dark) : undefined}
-              isActive={wallpaperId === wp.id}
-              onSelect={() => onWallpaperSelect(wp.id)}
-              defaultLabel={copy.defaultWallpaper}
-            />
-          ))}
+        <div className="grid w-full grid-cols-2 gap-2 sm:grid-cols-3">
+          {WALLPAPERS.map((wp) => {
+            const presetId = wp.type === 'gradient' ? (wp.id as GradientWallpaperId) : null;
+            const gradient =
+              wp.type === 'custom'
+                ? customGradient
+                : wp.gradient &&
+                  presetWithOverride(wp.gradient, presetId ? presetOverrides[presetId] : undefined);
+            const card = (
+              <WallpaperCard
+                wallpaper={{ ...wp, name: copy.wallpapers[wp.id] }}
+                thumbSrc={wp.thumbs ? (isLightTheme ? wp.thumbs.light : wp.thumbs.dark) : undefined}
+                thumb={gradient ? <GradientWallpaperStill config={gradient} /> : undefined}
+                isActive={wallpaperId === wp.id}
+                onSelect={() => onWallpaperSelect(wp.id)}
+                defaultLabel={copy.defaultWallpaper}
+              />
+            );
+            if (presetId && wp.gradient) {
+              const picked = presetOverrides[presetId];
+              const change = (next: PresetOverride) => {
+                onWallpaperSelect(wp.id);
+                onPresetOverrideChange(presetId, { ...picked, ...next });
+              };
+              return (
+                <div key={wp.id} className="group/card relative">
+                  {card}
+                  <CustomWallpaperColors
+                    colors={picked?.colors ?? gradientColors(wp.gradient, !isLightTheme)}
+                    onChange={(colors) => change({ colors })}
+                    finish={picked?.finish ?? wp.gradient.finish}
+                    onFinishChange={(finish) => change({ finish })}
+                    opacity={picked?.opacity ?? DEFAULT_WALLPAPER_OPACITY}
+                    onOpacityChange={(opacity) => change({ opacity })}
+                    onReset={picked ? () => onPresetOverrideChange(presetId, null) : undefined}
+                    copy={copy.custom}
+                  >
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="icon"
+                      aria-label={`${copy.custom.editColors}: ${copy.wallpapers[wp.id]}`}
+                      className={cn(
+                        'duration-moderate absolute top-1.5 right-1.5 transition-opacity focus-visible:opacity-100 group-hover/card:opacity-100 data-[state=open]:opacity-100',
+                        wallpaperId === wp.id || picked ? 'opacity-100' : 'opacity-0',
+                      )}
+                    >
+                      <PaletteIcon className="size-3.5" />
+                    </Button>
+                  </CustomWallpaperColors>
+                </div>
+              );
+            }
+            if (wp.type !== 'custom') return <div key={wp.id}>{card}</div>;
+            // The card is a button, so Shuffle and the colour button sit
+            // beside it in the DOM and over its top corners on screen.
+            return (
+              <div key={wp.id} className="relative">
+                {card}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="icon"
+                  aria-label={copy.custom.shuffle}
+                  className="absolute top-1.5 left-1.5"
+                  onClick={() => {
+                    onWallpaperSelect('custom');
+                    onCustomWallpaperChange(randomCustomWallpaper(customWallpaper));
+                  }}
+                >
+                  <ShuffleIcon className="size-3.5" />
+                </Button>
+                <CustomWallpaperColors
+                  colors={customWallpaper.colors}
+                  onChange={(colors) => {
+                    onWallpaperSelect('custom');
+                    onCustomWallpaperChange({ ...customWallpaper, colors });
+                  }}
+                  finish={customWallpaper.finish}
+                  onFinishChange={(finish) => {
+                    onWallpaperSelect('custom');
+                    onCustomWallpaperChange({ ...customWallpaper, finish });
+                  }}
+                  opacity={customWallpaper.opacity}
+                  onOpacityChange={(opacity) => {
+                    onWallpaperSelect('custom');
+                    onCustomWallpaperChange({ ...customWallpaper, opacity });
+                  }}
+                  copy={copy.custom}
+                >
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="icon"
+                    aria-label={copy.custom.editColors}
+                    className="absolute top-1.5 right-1.5"
+                    onClick={() => onWallpaperSelect('custom')}
+                  >
+                    <PaletteIcon className="size-3.5" />
+                  </Button>
+                </CustomWallpaperColors>
+              </div>
+            );
+          })}
         </div>
       </section>
     </div>
@@ -465,10 +622,20 @@ export function AppearanceTab() {
   const { resolvedTheme } = useTheme();
   const { selected, select, choice } = useInterfaceTheme();
 
+  // A retired stored id renders the default, so the default is the active card.
   const wallpaperId = useUserPreferencesStore(
-    (s) => s.preferences.wallpaperId ?? DEFAULT_WALLPAPER_ID,
+    (s) => getSelectableWallpaper(s.preferences.wallpaperId ?? DEFAULT_WALLPAPER_ID).id,
   );
   const setWallpaperId = useUserPreferencesStore((s) => s.setWallpaperId);
+  const storedCustomWallpaper = useUserPreferencesStore((s) => s.preferences.customWallpaper);
+  const setCustomWallpaper = useUserPreferencesStore((s) => s.setCustomWallpaper);
+  const storedOverrides = useUserPreferencesStore((s) => s.preferences.wallpaperOverrides);
+  const presetOverrides = useMemo(() => normalizePresetOverrides(storedOverrides), [storedOverrides]);
+  const setWallpaperOverride = useUserPreferencesStore((s) => s.setWallpaperOverride);
+  const customWallpaper = useMemo(
+    () => normalizeCustomWallpaper(storedCustomWallpaper),
+    [storedCustomWallpaper],
+  );
   // `?? 'normal'` — legacy persisted preferences predate this key (same rule
   // as every `panelMode` read site).
   const conversationDensity = useUserPreferencesStore(
@@ -477,13 +644,9 @@ export function AppearanceTab() {
   const setConversationDensity = useUserPreferencesStore((s) => s.setConversationDensity);
   const genuiEnabled = useGenuiEnabled();
   const setGenuiEnabled = useUserPreferencesStore((s) => s.setGenuiEnabled);
-
-  // Users may have a wallpaper persisted that no longer exists — reset it.
-  useEffect(() => {
-    if (!WALLPAPERS.some((w) => w.id === wallpaperId)) {
-      setWallpaperId(DEFAULT_WALLPAPER_ID);
-    }
-  }, [wallpaperId, setWallpaperId]);
+  // `=== true` — legacy persisted preferences predate this key.
+  const foldFinishedWork = useUserPreferencesStore((s) => s.preferences.foldFinishedWork === true);
+  const setFoldFinishedWork = useUserPreferencesStore((s) => s.setFoldFinishedWork);
 
   const copy = useMemo(
     () =>
@@ -502,10 +665,16 @@ export function AppearanceTab() {
       wallpaperId={wallpaperId}
       isLightTheme={resolvedTheme === 'light'}
       onWallpaperSelect={setWallpaperId}
+      customWallpaper={customWallpaper}
+      onCustomWallpaperChange={setCustomWallpaper}
+      presetOverrides={presetOverrides}
+      onPresetOverrideChange={setWallpaperOverride}
       conversationDensity={conversationDensity}
       onConversationDensityChange={setConversationDensity}
       genuiEnabled={genuiEnabled}
       onGenuiEnabledChange={setGenuiEnabled}
+      foldFinishedWork={foldFinishedWork}
+      onFoldFinishedWorkChange={setFoldFinishedWork}
     />
   );
 }

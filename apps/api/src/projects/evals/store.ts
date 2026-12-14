@@ -7,6 +7,7 @@ import { evalJobs, evalTrials, sessionSandboxes } from '@kortix/db';
 import type { EvalJobConfig, EvalJobStats, EvalJobStatus, EvalTrialStatus, EvalUsage } from '@kortix/api-contract';
 import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../shared/db';
+import { qualifiedColumn } from '../../shared/sql-qualified-column';
 import type { PlannedTrial } from './config';
 import { computeJobStats } from './scoring';
 
@@ -109,9 +110,39 @@ export interface StartedBy {
    * templates the project already has.
    */
   may_create_templates?: boolean;
+  /**
+   * The agent whose sandbox runs `oracle`, `nop` and a separate verifier: one
+   * the starter may run. Absent on a job made before it was stored: the first
+   * agent kortix.yaml declares.
+   */
+  sandbox_agent?: string;
+  /**
+   * The agent a trial of `default` runs: the workspace's default when the job
+   * started, one the starter may run. Set only for a job that names `default`;
+   * absent on one made before it was stored: the default when the trial starts.
+   */
+  default_agent?: string;
+  /**
+   * The `config:` file of the job's suite, or null for a suite kortix.yaml
+   * holds itself. Set only for a job of a suite; absent on one made before it
+   * was stored.
+   */
+  suite_file?: string | null;
 }
 
 export const startedByOf = (job: EvalJobRow): StartedBy | null => (job.startedBy as unknown as StartedBy | null) ?? null;
+
+/** The agents a job's trials boot that its trials do not name, as the job row keeps them ({@link StartedBy}). */
+export type JobAgents = Pick<StartedBy, 'sandbox_agent' | 'default_agent'>;
+
+/** The agents a retry was asked about, as its run keeps them (`run_state.agents`). Absent on a first run. */
+const retryAgentsOf = (trial: Pick<EvalTrialRow, 'runState'>): JobAgents | undefined => (trial.runState as { agents?: JobAgents } | null)?.agents;
+
+/** {@link JobAgents} of one trial: the ones its own retry was asked about, else the ones its job keeps. */
+export function keptAgentsOf(job: EvalJobRow, trial: EvalTrialRow): JobAgents {
+  const { sandbox_agent, default_agent }: JobAgents = { ...startedByOf(job), ...retryAgentsOf(trial) };
+  return { ...(sandbox_agent ? { sandbox_agent } : {}), ...(default_agent ? { default_agent } : {}) };
+}
 
 export async function getJob(projectId: string, jobId: string): Promise<EvalJobRow | null> {
   const [row] = await db.select().from(evalJobs).where(and(eq(evalJobs.projectId, projectId), eq(evalJobs.jobId, jobId))).limit(1);
@@ -152,7 +183,7 @@ function jobFilters(projectId: string, filters: EvalJobFilters): SQL | undefined
  */
 export async function listJobs(projectId: string, opts: EvalJobFilters & { limit: number; after?: string }): Promise<EvalJobRow[]> {
   const keyset = opts.after
-    ? sql`(${evalJobs.createdAt}, ${evalJobs.jobId}) < (select c.created_at, c.job_id from kortix.eval_jobs c where c.job_id = ${opts.after})`
+    ? sql`(${qualifiedColumn(evalJobs.createdAt)}, ${qualifiedColumn(evalJobs.jobId)}) < (select c.created_at, c.job_id from kortix.eval_jobs c where c.job_id = ${opts.after})`
     : undefined;
   return db
     .select()
@@ -228,7 +259,7 @@ export async function insertRetry(trial: EvalTrialRow, runState: Record<string, 
       model: trial.model,
       attempt: trial.attempt,
       retry,
-      runState,
+      runState: { ...(retryAgentsOf(trial) ? { agents: retryAgentsOf(trial) } : {}), ...runState },
     })
     .onConflictDoNothing({ target: [evalTrials.jobId, evalTrials.trialName] })
     .returning();

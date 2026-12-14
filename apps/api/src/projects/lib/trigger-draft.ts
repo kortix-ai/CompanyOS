@@ -1,8 +1,10 @@
+import { isTriggerCapacityChain } from '@kortix/manifest-schema';
+import { parseTriggerReaders, type TriggerReaders } from '@kortix/manifest-schema';
 import type { TriggerList } from '@kortix/api-contract';
 import { hiddenSpaceIds } from '../../shared/space-access';
-import { apps, connectorConnections, connectors, projectSpaces, projectTriggerRuntime } from '@kortix/db';
+import { connectorConnections, connectors, projectSpaces, projectTriggerRuntime } from '@kortix/db';
 import { type TriggerFilter, cronIntervalError, formatDurationSeconds, normalizeTriggerEntry, parseChangeRequestFilter, parseTriggerFilter } from '@kortix/manifest-schema';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { config } from '../../config';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { db } from '../../shared/db';
@@ -14,9 +16,9 @@ import { MCP_SOURCE_ID, connectorEventApp } from '../trigger-events/mcp-source';
 import { streamSchedules } from '../trigger-events/poll-store';
 import { ensureProjectTriggerRuntime } from '../trigger-runtime-catalog';
 import { nextTriggerScheduleSlot, validateTriggerCron, validateTriggerTimezone } from '../trigger-schedule';
-import { GIT_TRIGGER_SESSION_MODES, type GitTriggerEventFields, type GitTriggerSessionMode, type GitTriggerSpec, type GitTriggerType, type LoadedTriggers, MANIFEST_FILENAME, type ParsedManifest, defaultTriggerSessionMode, eventOnlyKeyError, extractTriggers, parseExpectEventWithin, parseMaxLateness, parseOverlap, parseRunCaps, parseAppField, parseEventFields, parseEvery, parseTargetField, readManifest, triggerSpecToFlatEntry, MONITOR_REMOVED } from '../triggers';
+import { GIT_TRIGGER_SESSION_MODES, type GitTriggerEventFields, type GitTriggerLogFields, type GitTriggerSessionMode, type GitTriggerSpec, type GitTriggerType, type LoadedTriggers, MANIFEST_FILENAME, type ParsedManifest, defaultTriggerSessionMode, eventOnlyKeyError, extractTriggers, parseExpectEventWithin, parseMaxLateness, parseOverlap, parseRunCaps, parseAppField, parseEventFields, parseLogFields, parseEvery, parseTargetField, triggerSpecToFlatEntry, MONITOR_REMOVED } from '../triggers';
+import { configReaderAt, rethrowConfigVolumeUnavailable } from '../config-source';
 import { PRIVATE_TRIGGER_SESSION_ACCESS, loadTriggerSessionAccessMap } from '../trigger-session-access';
-import { withProjectGitAuth } from './git';
 import { type ProjectRow, deriveKortixApiRoot, normalizeBoolean, normalizeString } from './serializers';
 import { triggersPausedForProject } from './trigger-scheduler-state';
 import { readAccountAutomationPause } from '../../accounts/automation-pause';
@@ -38,16 +40,6 @@ export function buildPublicWebhookUrl(projectId: string, slug: string): string {
 
 /** Builds the GET-listing response shape (specs + runtime + errors). */
 
-/** An app trigger's `app` must name a live App of the project, or the error to answer. */
-export async function validateAppTriggerTarget(projectId: string, app: string): Promise<string | null> {
-  const [row] = await db
-    .select({ appId: apps.appId })
-    .from(apps)
-    .where(and(eq(apps.projectId, projectId), eq(apps.slug, app), isNull(apps.deletedAt)))
-    .limit(1);
-  return row ? null : `No App "${app}" in this project. Create or deploy it first: kortix apps deploy ${app}`;
-}
-
 export async function loadTriggersForResponse(
   projectId: string,
   project: ProjectRow,
@@ -59,19 +51,22 @@ export async function loadTriggersForResponse(
   viewer?: { userId: string; bound: string | null },
 ): Promise<TriggerList> {
   const viewerUserId = viewer?.userId;
-  const gitProject = await withProjectGitAuth(project);
+  // The config volume head of a workspace served from it, else git (`configReaderAt`).
+  const reader = await configReaderAt(project, project.defaultBranch, { gitAuth: 'eager' });
   let manifest: ParsedManifest | null = null;
   let loaded: LoadedTriggers;
   try {
-    manifest = await readManifest(gitProject);
+    manifest = await reader.readServedManifest();
     loaded = manifest ? extractTriggers(manifest) : { specs: [], errors: [] };
   } catch (error) {
+    // A config volume that is down answers 503 (http-errors.ts), never a list with a manifest error.
+    rethrowConfigVolumeUnavailable(error);
     loaded = {
       specs: [],
       errors: [
         {
           slug: '(manifest)',
-          path: gitProject.manifestPath || MANIFEST_FILENAME,
+          path: project.manifestPath || MANIFEST_FILENAME,
           error: error instanceof Error ? error.message : String(error),
         },
       ],
@@ -139,6 +134,7 @@ export async function loadTriggersForResponse(
 
   return {
     triggers: specs.map((spec) => ({
+      ...(spec.sessionReaders ?? spec.defaultSessionReaders ? { session_readers: spec.sessionReaders ?? spec.defaultSessionReaders } : {}),
       slug: spec.slug,
       path: spec.path,
       name: spec.name,
@@ -156,7 +152,7 @@ export async function loadTriggersForResponse(
       run: null,
       mode: null,
       interval_seconds: null,
-      // An app trigger's silence alert (`expect_event_within`); null on every other type.
+      // The silence alert (`expect_event_within`) of a trigger that hears one App; null otherwise.
       expect_event_within_seconds: spec.expectEventWithinSeconds ?? null,
       // An app trigger: when its App last posted to it (a deduplicated post and
       // a heartbeat count), and since when it has been silent past
@@ -170,6 +166,7 @@ export async function loadTriggersForResponse(
         ? (runtimeBySlug.get(spec.slug)?.alertFailingSince?.toISOString() ?? null)
         : null,
       app: spec.app ?? null,
+      log: spec.type === 'log' && spec.log ? spec.log : null,
       target: spec.target ?? null,
       event: spec.event
         ? {
@@ -194,6 +191,7 @@ export async function loadTriggersForResponse(
       // A change_request trigger's branch reads back as `filter.base`, as kortix.yaml writes it.
       filter: spec.type === 'change_request' && spec.changeRequest?.base ? { ...spec.filter, base: spec.changeRequest.base } : spec.filter,
       // Run caps (KRTX-1721); null = unset (the hourly default, 60, applies).
+      hard_run_caps: spec.hardRunCaps ?? false,
       max_runs_per_hour: spec.maxRunsPerHour ?? null,
       max_runs_per_day: spec.maxRunsPerDay ?? null,
       // Overlap (KRTX-1721); null = unset (`skip` for cron, `allow` otherwise).
@@ -224,6 +222,7 @@ export async function loadTriggersForResponse(
     // true, the platform won't auto-run any of them (cron sweep skips, webhooks
     // ignored), regardless of each trigger's own `enabled`.
     triggers_paused: triggersPausedForProject(project.metadata),
+    webhook_base_url: buildPublicWebhookUrl(projectId, '').replace(/\/$/, ''),
     // The account's Pause all triggers (KRTX-1721): true stops these triggers too.
     account_automations_paused: (await readAccountAutomationPause(project.accountId)) !== null,
     errors,
@@ -292,12 +291,14 @@ export function eventStatusFor(row: store.EventSubscriptionRow | undefined, flag
 }
 
 export interface TriggerDraft {
+  sessionReaders?: TriggerReaders;
   slug: string;
   name: string;
   type: GitTriggerType;
   agent: string;
   /** Wire-form model (`provider/model`) or null for "Default" (resolve at fire time). */
   model: string | null;
+  capacityFallbackModels?: string[];
   enabled: boolean;
   promptTemplate: string;
   cron: string | null;
@@ -306,9 +307,10 @@ export interface TriggerDraft {
   secretEnv: string | null;
   /** For type=cron only — the misfire bound (`max_lateness`), in whole seconds. */
   maxLatenessSeconds?: number;
-  /** For type=app only — the silence alert (`expect_event_within`), in whole seconds. */
+  /** The silence alert (`expect_event_within`) of a trigger that hears one App, in whole seconds. */
   expectEventWithinSeconds?: number;
-  /** Any type — the run caps (`max_runs_per_hour`, `max_runs_per_day`, KRTX-1721). Omitted when unset. */
+  /** Include manual fires in atomically reserved run caps. */
+  hardRunCaps?: boolean;
   maxRunsPerHour?: number;
   maxRunsPerDay?: number;
   /** `overlap` (KRTX-1721), every session mode. Omitted when unset: the type's default applies. */
@@ -317,6 +319,8 @@ export interface TriggerDraft {
   event?: GitTriggerEventFields | null;
   /** For type=app only — the slug of the App whose events fire the trigger. */
   app?: string | null;
+  /** For type=log only — the events of the workspace event log that fire it. */
+  log?: GitTriggerLogFields | null;
   /** For type=change_request only — the branch a merge must land on (GitTriggerSpec.changeRequest). */
   changeRequest?: GitTriggerSpec['changeRequest'];
   /** A fire calls this App instead of running an agent (GitTriggerSpec.target). */
@@ -332,6 +336,17 @@ export interface TriggerDraft {
   filter: TriggerFilter | null;
   /** An agent run's static input (`run.payload`), merged under each fire's payload. */
   runPayload?: Record<string, unknown>;
+}
+
+/**
+ * The `enabled` a trigger draft stores for a body's `enabled`: a boolean, or
+ * "true" or "false" in any case; anything else, and absent, is on. It is not
+ * kortix.yaml's reading (`triggerEntryEnabled`), which reads "off", "no", "0"
+ * and 0 as off. A PATCH asks whether it turns a trigger on by this rule
+ * (`patchNeedsSourceCheck`), and takes only a boolean.
+ */
+export function draftEnabled(value: unknown): boolean {
+  return normalizeBoolean(value) ?? true;
 }
 
 export function parseTriggerDraft(
@@ -354,14 +369,18 @@ export function parseTriggerDraft(
 
   const typeRaw = normalizeString(body.type);
   const type: GitTriggerType | null =
-    typeRaw === 'webhook' || typeRaw === 'cron' || typeRaw === 'event' || typeRaw === 'app' || typeRaw === 'change_request'
+    typeRaw === 'webhook' || typeRaw === 'cron' || typeRaw === 'event' || typeRaw === 'app' || typeRaw === 'change_request' || typeRaw === 'log'
       ? typeRaw
       : null;
   if (typeRaw === 'monitor') return { error: MONITOR_REMOVED };
-  if (!type) return { error: 'type must be "cron", "webhook", "event", "app", or "change_request"' };
+  if (!type) return { error: 'type must be "cron", "webhook", "event", "app", "change_request", or "log"' };
+  // A log trigger names its source glob `event_source`, the one event key it shares.
   if (type !== 'event') {
-    const bad = eventOnlyKeyError(body, 'event_config', type);
+    const bad = eventOnlyKeyError(type === 'log' ? { ...body, event_source: undefined } : body, 'event_config', type);
     if (bad) return { error: bad };
+  }
+  if (type !== 'log' && (body.events != null || body.event_subject != null)) {
+    return { error: `events and event_subject are only valid on an event-log trigger (type is "${type}")` };
   }
   if (type !== 'app' && body.app !== undefined && body.app !== null) {
     return { error: `app is only valid on an app trigger (type is "${type}")` };
@@ -385,7 +404,10 @@ export function parseTriggerDraft(
   const agent = normalizeString(body.agent ?? body.agent_name) ?? 'default';
   // null/empty model = "Default" — leave it to the resolution chain at fire time.
   const model = normalizeString(body.model) ?? null;
-  const enabled = normalizeBoolean(body.enabled) ?? true;
+  // PATCH null removes the opt-in; omission keeps the merged policy.
+  const capacityFallbackModels = body.capacity_fallback_models ?? undefined;
+  if (capacityFallbackModels !== undefined && !isTriggerCapacityChain(model, capacityFallbackModels)) return { error: 'capacity_fallback_models requires explicit Claude model and Sonnet/Sol or Sol chain' };
+  const enabled = draftEnabled(body.enabled);
 
   const session = parseDraftSession(body, type);
   if ('error' in session) return session;
@@ -395,7 +417,9 @@ export function parseTriggerDraft(
   if ('error' in parsedFilter) return parsedFilter;
   const { filter } = parsedFilter;
 
-  const common = { slug, name, agent, model, enabled, promptTemplate, sessionMode, pinnedSessionId, sessionKey, filter, ...(runPayload ? { runPayload } : {}) };
+  const readers = body.session_readers === undefined || body.session_readers === null ? null : parseTriggerReaders(body.session_readers);
+  if (readers && 'error' in readers) return readers;
+  const common = { ...(readers && 'readers' in readers ? { sessionReaders: readers.readers } : {}), slug, name, agent, model, ...(capacityFallbackModels ? { capacityFallbackModels: [...capacityFallbackModels] } : {}), enabled, promptTemplate, sessionMode, pinnedSessionId, sessionKey, filter, ...(runPayload ? { runPayload } : {}) };
   const lateness = parseMaxLateness(body, type);
   if ('error' in lateness) return lateness;
   const silence = parseExpectEventWithin(body, type);
@@ -413,9 +437,12 @@ export function parseTriggerDraft(
           ? parseCronDraft(body, common)
           : type === 'change_request'
             ? { ...common, type, cron: null, runAt: null, timezone: 'UTC', secretEnv: null, changeRequest: { crId: null, base: 'base' in parsedFilter ? (parsedFilter.base as string | null) : null } }
-            : parseWebhookDraft(body, common);
+            : type === 'log'
+              ? parseLogDraft(body, common)
+              : parseWebhookDraft(body, common);
   if ('error' in draft) return draft;
-  return { ...draft, ...(type === 'cron' ? lateness : {}), ...(type === 'app' ? silence : {}), ...caps, ...overlap, ...parsedTarget };
+  // The silence alert: an app trigger's, or an Event trigger's on one App's events (parseExpectEventWithin checks which).
+  return { ...draft, ...(type === 'cron' ? lateness : {}), ...(type === 'app' || type === 'log' ? silence : {}), ...caps, ...overlap, ...parsedTarget };
 }
 
 function parseDraftSession(body: Record<string, unknown>, type: GitTriggerType):
@@ -457,7 +484,7 @@ function parseDraftSession(body: Record<string, unknown>, type: GitTriggerType):
   return { sessionMode, pinnedSessionId, sessionKey };
 }
 
-type DraftCommon = Pick<TriggerDraft, 'slug' | 'name' | 'agent' | 'model' | 'enabled' | 'promptTemplate' | 'sessionMode' | 'pinnedSessionId' | 'sessionKey' | 'filter' | 'runPayload'>;
+type DraftCommon = Pick<TriggerDraft, 'slug' | 'name' | 'agent' | 'model' | 'capacityFallbackModels' | 'enabled' | 'promptTemplate' | 'sessionMode' | 'pinnedSessionId' | 'sessionKey' | 'filter' | 'runPayload' | 'sessionReaders'>;
 
 function parseEventDraft(body: Record<string, unknown>, common: DraftCommon): TriggerDraft | { error: string } {
   const event = parseEventFields(body, 'event_config');
@@ -471,6 +498,12 @@ function parseEventDraft(body: Record<string, unknown>, common: DraftCommon): Tr
     secretEnv: null,
     event,
   };
+}
+
+function parseLogDraft(body: Record<string, unknown>, common: DraftCommon): TriggerDraft | { error: string } {
+  const log = parseLogFields(body);
+  if ('error' in log) return log;
+  return { ...common, type: 'log', cron: null, runAt: null, timezone: 'UTC', secretEnv: null, log };
 }
 
 function parseAppDraft(body: Record<string, unknown>, common: DraftCommon): TriggerDraft | { error: string } {
@@ -552,13 +585,15 @@ function parseWebhookDraft(body: Record<string, unknown>, common: DraftCommon): 
 
 export function specToBody(spec: GitTriggerSpec): Record<string, unknown> {
   // Event and app triggers reject cron wiring outright.
-  const noCronWiring = spec.type === 'event' || spec.type === 'app';
+  const noCronWiring = spec.type === 'event' || spec.type === 'app' || spec.type === 'log';
   return {
     slug: spec.slug,
+    session_readers: spec.sessionReaders ?? null,
     name: spec.name,
     type: spec.type,
     agent: spec.agent,
     model: spec.model,
+    ...(spec.capacityFallbackModels ? { capacity_fallback_models: spec.capacityFallbackModels } : {}),
     enabled: spec.enabled,
     prompt_template: spec.promptTemplate,
     cron: spec.cron,
@@ -575,6 +610,7 @@ export function specToBody(spec: GitTriggerSpec): Record<string, unknown> {
     max_lateness: spec.maxLatenessSeconds ? formatDurationSeconds(spec.maxLatenessSeconds) : null,
     expect_event_within: spec.expectEventWithinSeconds ? formatDurationSeconds(spec.expectEventWithinSeconds) : null,
     // Kept on PATCH, like max_lateness: an edit of any other field keeps the caps.
+    hard_run_caps: spec.hardRunCaps ?? false,
     max_runs_per_hour: spec.maxRunsPerHour ?? null,
     max_runs_per_day: spec.maxRunsPerDay ?? null,
     // An agent run's static input (`run.payload`); kept on PATCH.
@@ -589,6 +625,9 @@ export function specToBody(spec: GitTriggerSpec): Record<string, unknown> {
       ? { connector: spec.event.connector, event_account: spec.event.account ?? null, event_source: spec.event.source ?? null, event: spec.event.type, event_config: spec.event.config }
       : {}),
     ...(spec.type === 'app' ? { app: spec.app ?? null } : {}),
+    ...(spec.type === 'log' && spec.log
+      ? { events: spec.log.types, event_source: spec.log.source, event_subject: spec.log.subject }
+      : {}),
     // Kept on PATCH like the caps; `target: null` in a PATCH body clears it.
     target: spec.target ?? null,
   };
@@ -611,12 +650,14 @@ export function draftToSpec(
 ): GitTriggerSpec {
   return {
     slug: draft.slug,
+    ...(draft.sessionReaders ? { sessionReaders: draft.sessionReaders } : {}),
     // Use the ACTUAL manifest path (`kortix.yml`, a custom path).
     path: `${manifestPath}#triggers.${draft.slug}`,
     name: draft.name,
     type: draft.type,
     agent: draft.agent,
     model: draft.model,
+    ...(draft.capacityFallbackModels ? { capacityFallbackModels: draft.capacityFallbackModels } : {}),
     enabled: draft.enabled,
     promptTemplate: draft.promptTemplate,
     ...(draft.runPayload ? { runPayload: draft.runPayload } : {}),
@@ -626,11 +667,13 @@ export function draftToSpec(
     secretEnv: draft.secretEnv,
     ...(draft.maxLatenessSeconds ? { maxLatenessSeconds: draft.maxLatenessSeconds } : {}),
     ...(draft.expectEventWithinSeconds ? { expectEventWithinSeconds: draft.expectEventWithinSeconds } : {}),
+    ...(draft.hardRunCaps ? { hardRunCaps: true } : {}),
     ...(draft.maxRunsPerHour ? { maxRunsPerHour: draft.maxRunsPerHour } : {}),
     ...(draft.maxRunsPerDay ? { maxRunsPerDay: draft.maxRunsPerDay } : {}),
     ...(draft.overlap ? { overlap: draft.overlap } : {}),
     event: draft.event,
     ...(draft.type === 'app' ? { app: draft.app ?? null } : {}),
+    ...(draft.type === 'log' && draft.log ? { log: draft.log } : {}),
     ...(draft.changeRequest ? { changeRequest: draft.changeRequest } : {}),
     ...(draft.target ? { target: draft.target } : {}),
     ...(draft.everySeconds ? { everySeconds: draft.everySeconds } : {}),

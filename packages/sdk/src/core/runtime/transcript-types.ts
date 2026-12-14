@@ -27,6 +27,7 @@ export const TURN_ERROR_CODES = [
   'credits',
   'context_length',
   'output_length',
+  'content_filter',
   'aborted',
   'unknown',
 ] as const;
@@ -384,6 +385,12 @@ export type RuntimeQuestion = {
   options: RuntimeQuestionOption[];
   multiple?: boolean;
   custom?: boolean;
+  /**
+   * How many people must pick the same option before the question resolves
+   * (2-20). Only for a single-choice question asked in a shared channel; each
+   * person's pick is a vote. Absent: the first answer resolves it.
+   */
+  quorum?: number;
 };
 
 /** A question the agent asks, as `question.asked` carries it and apps/api stores it. */

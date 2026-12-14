@@ -138,6 +138,22 @@ const CASES: DebugCase[] = [
     row: 'checkpoint, opens',
   },
   {
+    // kortixd's turn error for an OpenRouter key the provider refused (KRTX-5026).
+    // The row says the key was refused; "User not found." stays in the fold.
+    title: 'A provider key the provider refused (OpenRouter 401)',
+    error: {
+      name: 'ProviderAuthError',
+      data: {
+        providerID: 'openrouter',
+        message:
+          '401: {"message":"User not found.","type":"invalid_request_error","code":"provider_key_rejected","provider":"openrouter"}',
+      },
+      code: 'auth',
+    },
+    sentence: 'User not found.',
+    row: 'checkpoint, opens',
+  },
+  {
     title: 'Plain sentence (nothing to open)',
     error: { name: 'UnknownError', data: { message: 'Connection reset by peer' } },
     sentence: 'Connection reset by peer',
@@ -224,7 +240,7 @@ export default function DebugTurnErrorPage() {
                 </span>
               )}
             </div>
-            <Button variant="outline" size="sm" onClick={() => setOpenAll((value) => !value)}>
+            <Button variant="outline" onClick={() => setOpenAll((value) => !value)}>
               {openAll ? 'Close all rows' : 'Open all rows'}
             </Button>
           </div>
@@ -235,7 +251,7 @@ export default function DebugTurnErrorPage() {
             <li
               key={debugCase.title}
               data-pass={pass}
-              className="bg-popover border-border space-y-3 rounded-md border px-4 py-3"
+              className="bg-popover border-border space-y-3 rounded-lg border px-4 py-3"
             >
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-foreground text-sm font-medium">{debugCase.title}</h2>

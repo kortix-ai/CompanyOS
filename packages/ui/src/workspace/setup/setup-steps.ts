@@ -60,3 +60,12 @@ export function setupSteps({
   if (slack.needed) steps.push({ kind: 'slack', id: 'slack', name: slackName, done: slack.installed });
   return [...steps.filter((step) => !step.done), ...steps.filter((step) => step.done)];
 }
+
+/**
+ * The required open steps this viewer can finish. Installed connectors are optional.
+ * A required secret needs secret write; Slack needs connector write.
+ * Task-requested connector sign-ins live in the session transcript instead.
+ */
+export function openStepsFor(steps: SetupStep[], can: { connect: boolean; setSecrets: boolean }): SetupStep[] {
+  return steps.filter((step) => !step.done && step.kind !== 'connector' && (step.kind === 'secret' ? can.setSecrets : can.connect));
+}

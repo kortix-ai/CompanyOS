@@ -1,6 +1,7 @@
 'use client';
 
 import { useRequestDemo } from '@/features/contact/request-demo-provider';
+import { AgentSetupCta } from '@/features/marketing/agent-setup/agent-setup-cta';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
 import { DitherField } from '@/features/marketing/kit/dither-field';
 import Link from 'next/link';
@@ -27,12 +28,13 @@ export function SandBandHero() {
             The CompanyOS
           </h1>
           <p className="text-muted-foreground max-w-2xl text-base text-pretty sm:text-lg md:text-xl">
-            The cloud-native agent harness for companies. Hand it an outcome and agents run it 24/7
-            on your tools and context. Open source, in our cloud or yours.
+            The operating system for the AI-native company. Connect every data source, orchestrate
+            agents, and keep their skills, memory and connectors in one git repo you own. Open
+            source, any model, in our cloud or yours.
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2.5 pt-2">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-4 pt-2">
           <MarketingButton
             variant="secondary"
             size="md"
@@ -41,9 +43,13 @@ export function SandBandHero() {
           >
             Talk to sales
           </MarketingButton>
-          <MarketingButton variant="accent" size="md" className="hit-area-y-1" asChild>
-            <Link href="/auth">Start for free</Link>
+          <MarketingButton variant="primary" size="md" className="hit-area-y-1" asChild>
+            <Link href="/auth">Sign up</Link>
           </MarketingButton>
+          {/* The second way in (KRTX-5433): a prompt for the coding agent the visitor already uses. */}
+          <span className="basis-full sm:basis-auto sm:pl-2.5">
+            <AgentSetupCta source="homepage" />
+          </span>
         </div>
       </div>
 

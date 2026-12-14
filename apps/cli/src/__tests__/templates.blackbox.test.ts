@@ -52,7 +52,7 @@ test('add into a repository with kortix.yaml: files written, import appended, co
   expect(manifest).toContain('# keep');
   expect(manifest).toMatch(/imports:\n\s+- software-factory\.yaml/);
   expect(existsSync(join(repo, '.kortix'))).toBe(false);
-  const prompt = readFileSync(join(repo, 'agents/factory.md'), 'utf8');
+  const prompt = readFileSync(join(repo, 'agents/engineer.md'), 'utf8');
   expect(prompt).toContain('acme/shop');
   expect(prompt).not.toContain('{{');
 
@@ -120,7 +120,7 @@ test('onboard prints the chosen template, then the setup guide; an unknown templ
   expect(r.code).toBe(0);
   expect(r.stdout).toContain('# Set up the Kortix Software Factory');
   expect(r.stdout).toContain('kortix templates add software-factory --repo <owner/repo> --json');
-  expect(r.stdout).toContain('# Set up Kortix on this repository');
+  expect(r.stdout).toContain('# Set up a Kortix workspace for this project');
   expect(kortix(['templates', 'onboard', 'nope']).code).toBe(1);
 
   // --steps: only the template's own steps, for the guide's investigation.
@@ -128,5 +128,5 @@ test('onboard prints the chosen template, then the setup guide; an unknown templ
   expect(steps.code).toBe(0);
   expect(steps.stdout).toContain('# Software Factory (`software-factory`)');
   expect(steps.stdout).toContain('**Ask**');
-  expect(steps.stdout).not.toContain('# Set up Kortix on this repository');
+  expect(steps.stdout).not.toContain('# Set up a Kortix workspace for this project');
 });

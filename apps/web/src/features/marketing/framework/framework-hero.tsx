@@ -6,6 +6,7 @@ import { localizeUiCatalog } from '@kortix/ui/i18n';
 import Link from '@/components/site-link';
 import { YamlLine } from '@/features/marketing/code-panel';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
+import { Github } from '@kortix/ui/internal/icons/github';
 import { HeroBand, PageHero } from '@/features/marketing/kit/page-frame';
 import { useWalkthrough, WalkPanel, WalkTabs } from '@/features/marketing/kit/walkthrough';
 import { cn } from '@kortix/ui';
@@ -37,7 +38,7 @@ const caption = 'text-muted-foreground font-mono text-xs tracking-wide uppercase
 
 function Pane({ title, icon, children }: { title: string; icon: ReactNode; children: ReactNode }) {
   return (
-    <div className="bg-background flex w-full min-w-0 flex-col overflow-hidden rounded-lg border">
+    <div className="bg-background flex w-full min-w-0 flex-col overflow-hidden rounded-xl border">
       <div className="text-muted-foreground flex items-center gap-2 border-b px-4 py-3 font-mono text-xs">
         {icon}
         <span className="truncate">{title}</span>
@@ -104,7 +105,7 @@ function Chips({ items, mono = false }: { items: readonly string[]; mono?: boole
         <li
           key={item}
           className={cn(
-            'bg-muted text-foreground rounded-md px-2 py-0.5 text-sm',
+            'bg-muted text-foreground rounded-lg px-2 py-0.5 text-sm',
             mono && 'font-mono text-xs leading-5',
           )}
         >
@@ -132,7 +133,7 @@ function AgentCard() {
   return (
     <div className="flex flex-col gap-5 p-5">
       <div className="flex items-center gap-3">
-        <span className="bg-muted flex size-9 items-center justify-center rounded-md">
+        <span className="bg-muted flex size-9 items-center justify-center rounded-lg">
           <RobotIcon className="size-5" aria-hidden />
         </span>
         <div className="min-w-0">
@@ -170,7 +171,7 @@ function ApprovalCard() {
     <div className="flex flex-col gap-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <code className="text-foreground font-mono text-sm">linkedin.create_post</code>
-        <span className="bg-kortix-yellow/15 text-foreground inline-flex items-center gap-1.5 rounded-sm px-2 py-0.5 text-sm font-medium">
+        <span className="bg-kortix-yellow/15 text-foreground inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-sm font-medium">
           <span aria-hidden className="bg-kortix-yellow size-1.5 rounded-full" />
           {tMarketing('textdb0e960b68b5')}
         </span>
@@ -189,10 +190,10 @@ function ApprovalCard() {
       </dl>
       <div className="flex flex-wrap items-center gap-2 border-t pt-4">
         {/* A picture of the card, not a control: the labels are not buttons. */}
-        <span className="bg-foreground text-background rounded-md px-3 py-1.5 text-sm font-medium">
+        <span className="bg-foreground text-background rounded-lg px-3 py-1.5 text-sm font-medium">
           {tMarketing('text6007acbe30b2')}
         </span>
-        <span className="text-foreground rounded-md border px-3 py-1.5 text-sm font-medium">
+        <span className="text-foreground rounded-lg border px-3 py-1.5 text-sm font-medium">
           {tMarketing('text05a2d7332eb9')}
         </span>
         <span className="text-muted-foreground ms-auto text-xs">
@@ -215,7 +216,7 @@ function SessionCard() {
           {tMarketing('text0c9edb438b6e')}
         </span>
       </div>
-      <div className="flex flex-col gap-3 rounded-md border p-4">
+      <div className="flex flex-col gap-3 rounded-lg border p-4">
         <div className="flex items-start justify-between gap-3">
           <p className="text-foreground text-sm font-medium text-pretty">
             {tMarketing('textb8a8023af3cf')}
@@ -362,6 +363,7 @@ export function FrameworkHero() {
           <>
             <MarketingButton variant="secondary" size="md" className="hit-area-y-1" asChild>
               <a href="https://github.com/kortix-ai/CompanyOS" target="_blank" rel="noreferrer">
+                <span data-slot="icon" aria-hidden="true" className="inline-flex"><Github /></span>
                 {tMarketing('text20672423d716')}
               </a>
             </MarketingButton>

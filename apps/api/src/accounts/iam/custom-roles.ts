@@ -25,7 +25,7 @@ import { listAgentServiceAccounts, ensureAgentServiceAccount } from '../../repos
 import { loadConfigWithFilesCached } from '../../projects/lib/project-resources';
 import { ACTION_CATALOG_WIRE, validateActions } from './role-presets';
 import { toWorkspaceAction } from '@kortix/shared/workspace-actions';
-import { mapLimit } from '@kortix/registry';
+import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { TimeoutError, withTimeout } from '../../shared/with-timeout';
 import { accountIdParam } from '../../shared/route-params';
 import { projectsView } from '../../workspaces/rows';
@@ -164,7 +164,7 @@ const RoleIdParam = z.object({ workspaceId: z.string(), roleId: z.string() });
 //  1. `loadConfigWithFilesCached` — a 20s per-project TTL memo (see
 //     project-resources.ts) so a picker opened repeatedly (or by several
 //     admins) doesn't re-clone the same handful of projects every time.
-//  2. `mapLimit` bounds how many project reads run at once, instead of
+//  2. `mapWithConcurrency` bounds how many project reads run at once, instead of
 //     firing all of them into the git layer simultaneously.
 //  3. A whole-phase deadline: if eager provisioning is still running past the
 //     budget, return whatever is already in `byKey` (already-provisioned
@@ -218,7 +218,7 @@ export async function eagerlyProvisionAgentIdentities(
   byKey: Map<string, AgentIdentity>,
   deps: EagerProvisionDeps = defaultEagerProvisionDeps,
 ): Promise<void> {
-  const eagerProvisioning = mapLimit(projectRows as EagerProvisionProjectRow[], deps.concurrency, async (p) => {
+  const eagerProvisioning = mapWithConcurrency(projectRows as EagerProvisionProjectRow[], deps.concurrency, async (p) => {
     let agentNames: string[] = ['default'];
     try {
       const config = await withTimeout(deps.loadConfig(p), deps.perProjectBudgetMs, 'agent-identities config load');
@@ -263,6 +263,9 @@ export function registerIamCustomRolesRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/iam/actions',
+      operationId: 'iam.actions.list',
+      'x-kortix-action': ACCOUNT_ACTIONS.ROLE_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'List the action catalog (for the role permission matrix)',
       ...auth,
@@ -282,6 +285,9 @@ export function registerIamCustomRolesRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/iam/roles',
+      operationId: 'iam.roles.list',
+      'x-kortix-action': ACCOUNT_ACTIONS.ROLE_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'List built-in presets + custom roles',
       ...auth,
@@ -329,6 +335,9 @@ export function registerIamCustomRolesRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/iam/roles',
+      operationId: 'iam.roles.create',
+      'x-kortix-action': ACCOUNT_ACTIONS.ROLE_CREATE,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'Create a custom role',
       ...auth,
@@ -387,6 +396,9 @@ export function registerIamCustomRolesRoutes(): void {
     createRoute({
       method: 'patch',
       path: '/{workspaceId}/iam/roles/{roleId}',
+      operationId: 'iam.roles.update',
+      'x-kortix-action': ACCOUNT_ACTIONS.ROLE_UPDATE,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'Rename / describe a custom role',
       ...auth,
@@ -425,6 +437,9 @@ export function registerIamCustomRolesRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/iam/roles/{roleId}',
+      operationId: 'iam.roles.delete',
+      'x-kortix-action': ACCOUNT_ACTIONS.ROLE_DELETE,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'Delete a custom role (cascades its policies)',
       ...auth,
@@ -445,6 +460,8 @@ export function registerIamCustomRolesRoutes(): void {
       // policies we'd look them up from.
       await invalidateIamCacheForRole(roleId);
       await db.delete(iamRoles).where(and(eq(iamRoles.roleId, roleId), eq(iamRoles.accountId, accountId)));
+      // Its holders lost what it gave: their boxes' project folder follows now.
+      await import('../../drives/service').then(({ followAccessChange }) => followAccessChange({ accountId }));
       await auditIam(c, {
         accountId,
         action: 'iam.role.delete',
@@ -460,6 +477,9 @@ export function registerIamCustomRolesRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/iam/roles/{roleId}/permissions',
+      operationId: 'iam.roles.permissions.list',
+      'x-kortix-action': ACCOUNT_ACTIONS.ROLE_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'Get a role’s action set',
       ...auth,
@@ -499,6 +519,9 @@ export function registerIamCustomRolesRoutes(): void {
     createRoute({
       method: 'put',
       path: '/{workspaceId}/iam/roles/{roleId}/permissions',
+      operationId: 'iam.roles.permissions.set',
+      'x-kortix-action': ACCOUNT_ACTIONS.ROLE_UPDATE,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'Replace a custom role’s action set (the capability matrix)',
       ...auth,
@@ -529,6 +552,8 @@ export function registerIamCustomRolesRoutes(): void {
         await tx.update(iamRoles).set({ updatedAt: new Date() }).where(eq(iamRoles.roleId, roleId));
       });
       await invalidateIamCacheForRole(roleId);
+      // An action the role no longer holds: its holders' boxes' project folder follows now.
+      await import('../../drives/service').then(({ followAccessChange }) => followAccessChange({ accountId }));
       await auditIam(c, {
         accountId,
         action: 'iam.role.permissions.set',
@@ -544,6 +569,9 @@ export function registerIamCustomRolesRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/iam/roles/{roleId}/usage',
+      operationId: 'iam.roles.usage.get',
+      'x-kortix-action': ACCOUNT_ACTIONS.ROLE_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'How many policies reference this role',
       ...auth,
@@ -567,6 +595,9 @@ export function registerIamCustomRolesRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/iam/agent-identities',
+      operationId: 'iam.agent_identities.list',
+      'x-kortix-action': ACCOUNT_ACTIONS.POLICY_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'List agent service-account identities (policy principal picker)',
       ...auth,

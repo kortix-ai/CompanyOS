@@ -1,11 +1,14 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { type SQL, eq, sql } from 'drizzle-orm';
+import { queueProjectFolderRecheck } from '../../drives/service';
 /** One project: read, detail, and update. */
 import { PROJECT_ACTIONS } from '../../iam';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { db } from '../../shared/db';
 import { readJsonObject } from '../../shared/http-body';
+import { validateRef } from '../../shared/git-ref';
+import { uuidsIn } from '../../shared/validate';
 import { allowStaleMirrorReads } from '../git/mirror';
 import { getProjectGitConnection } from '../lib/git';
 import {
@@ -17,11 +20,16 @@ import {
 import { loadProjectDetailConfig } from '../lib/project-detail-config';
 import { ProjectSchema, projectsApp } from '../lib/app';
 import { normalizeString, serializeProject, serializeProjectGitConnection } from '../lib/serializers';
+import { manifestPathInput } from '../lib/manifest-path-input';
+import { MANIFEST_WRITE_ACTIONS } from '../change-request-policy';
 import { MANIFEST_PROJECT_NAME_KEY, commitProjectName } from '../lib/manifest-project-name';
 import { renameAccountOfSoleProject } from '../lib/workspace-name';
 import { normalizeProjectIcon } from '../lib/project-icon';
 import { normalizeProjectGlyph } from '../lib/project-glyph';
 import { workspaceIdParam } from '../../shared/route-params';
+import { requestConfigWriter } from '../../middleware/config-writer';
+import { heldBodyOf } from '../lib/config-save';
+import { HELD_CHANGE_RESPONSE } from '../lib/held-change-response';
 import type { AppEnv } from '../../types';
 import { metadataMerge, projectsView, updateProjectRows, updateProjectRowsReturning, type ProjectRowInsert, type ProjectRowSet } from '../../workspaces/rows';
 
@@ -53,7 +61,7 @@ const ProjectDetailSchema = z
 export async function readProjectRecord(c: Context<AppEnv>, projectId: string) {
   const loaded = await loadProjectForUser(c, projectId, 'read');
   if (!loaded) return null;
-  const repositoryVisible = await agentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId);
+  const repositoryVisible = await agentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row);
 
   // The open stamp is a page-view counter: the project selector and the
   // command palette sort by it, and nothing in this request reads it back.
@@ -82,6 +90,10 @@ export async function readProjectRecord(c: Context<AppEnv>, projectId: string) {
   };
 }
 
+/** A ref made only of hex characters: git reads it as a commit id when no branch has that name. */
+const COMMIT_ID_SHAPE = /^[0-9a-f]{4,64}$/i;
+const DEFAULT_BRANCH_REFUSAL = 'default_branch must name a branch: a session branch or a commit id cannot be the default branch.';
+
 /** `projects.secret_default_strategy`: how a secret with no strategy of its own is delivered. */
 const SECRET_STRATEGIES = ['runtime', 'egress', 'broker', 'denied'] as const satisfies readonly NonNullable<
   ProjectRowInsert['secretDefaultStrategy']
@@ -94,6 +106,9 @@ export function registerProjectDetailRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}',
+      operationId: 'projects.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Get a project',
       ...auth,
@@ -123,6 +138,9 @@ export function registerProjectDetailRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/detail',
+      operationId: 'workspaces.detail.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Get project detail with configuration',
       ...auth,
@@ -138,7 +156,7 @@ export function registerProjectDetailRoutes(): void {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId);
+      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row);
       // A page view: serve the warm git mirror, refresh it behind the response.
       allowStaleMirrorReads();
 
@@ -169,6 +187,9 @@ export function registerProjectDetailRoutes(): void {
     createRoute({
       method: 'patch',
       path: '/{workspaceId}',
+      operationId: 'projects.update',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Update project name or settings',
       ...auth,
@@ -176,8 +197,8 @@ export function registerProjectDetailRoutes(): void {
         params: z.object({ workspaceId: z.string() }),
         body: { content: { 'application/json': { schema: lenientBody({
             name: z.string().optional().openapi({ description: 'New project name.' }),
-            default_branch: z.string().optional().openapi({ description: 'New default branch.' }),
-            manifest_path: z.string().optional().openapi({ description: 'New manifest path.' }),
+            default_branch: z.string().optional().openapi({ description: 'New default branch: a branch name. A session branch or a commit id answers 400 DEFAULT_BRANCH_INVALID.' }),
+            manifest_path: z.string().optional().openapi({ description: 'New manifest path. A path that starts with "/", holds "\\", a control character or "..", ends with "/", has an empty or "." segment, or is inside a config folder (agents/, skills/, …) answers 400 manifest_path_invalid. Changing it needs every manifest write permission: the first one missing answers 403 with that action.' }),
             icon: z.string().optional().openapi({ description: 'Project icon name. null clears it.' }),
             icon_glyph: z.string().optional().openapi({ description: 'Project icon glyph. null clears it.' }),
             secret_default_strategy: z.enum(SECRET_STRATEGIES).optional().openapi({ description: 'How a secret with no strategy of its own is delivered to sessions.' }),
@@ -185,7 +206,9 @@ export function registerProjectDetailRoutes(): void {
       },
       responses: {
         200: json(ProjectSchema, 'The updated project'),
-        ...errors(400, 404, 409),
+        // A rename on a workspace served from its config volume, by an agent whose change waits for a person.
+        ...HELD_CHANGE_RESPONSE,
+        ...errors(400, 403, 404, 409, 422, 502, 503),
       },
     }),
     // biome-ignore lint/suspicious/noExplicitAny: the shared handler answers a plain Response.
@@ -218,11 +241,29 @@ export async function patchProjectRecord(c: Context<AppEnv>): Promise<Response> 
   const updates: ProjectRowSet = { updatedAt: new Date() };
   const name = normalizeString(body.name);
   const defaultBranch = normalizeString(body.default_branch ?? body.defaultBranch);
-  const manifestPath = normalizeString(body.manifest_path ?? body.manifestPath);
+  // Checked before any write: the rename below commits to the config first.
+  const manifest = manifestPathInput(body);
+  if ('error' in manifest) return c.json(manifest, 400);
+  // A new path makes another file the root: a manifest no review saw. So a
+  // change asks every manifest write permission, in the list's order, as a
+  // session's push to the default branch does (git-proxy/ref-policy.ts). The
+  // stored path sent again asks nothing more.
+  if (manifest.path && manifest.path !== loaded.row.manifestPath) {
+    for (const action of MANIFEST_WRITE_ACTIONS) await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, action);
+  }
 
   if (name) updates.name = name;
-  if (defaultBranch) updates.defaultBranch = defaultBranch;
-  if (manifestPath) updates.manifestPath = manifestPath;
+  if (defaultBranch) {
+    updates.defaultBranch = validateRef(defaultBranch);
+    // Every member reads the default branch: the project page, every read without a ref, the base of a new
+    // session. So it is never a session branch (a name with a UUID in it), even one the caller may open, and
+    // never a commit id (only hex characters, as `validateSha` takes). The rule needs no session lookup, so the
+    // answer does not tell whether a UUID is a session.
+    if (uuidsIn(updates.defaultBranch).length > 0 || COMMIT_ID_SHAPE.test(updates.defaultBranch)) {
+      return c.json({ error: DEFAULT_BRANCH_REFUSAL, code: 'DEFAULT_BRANCH_INVALID' }, 400);
+    }
+  }
+  if (manifest.path) updates.manifestPath = manifest.path;
   if ('secret_default_strategy' in body) {
     const strategy = body.secret_default_strategy;
     if (typeof strategy !== 'string' || !(SECRET_STRATEGIES as readonly string[]).includes(strategy)) {
@@ -289,8 +330,13 @@ export async function patchProjectRecord(c: Context<AppEnv>): Promise<Response> 
 
   // kortix.yaml owns project.name: commit the rename first; a refused commit renames nothing.
   if (name && name !== loaded.row.name) {
-    const declared = await commitProjectName(loaded.row, name);
-    if (!declared.ok) return c.json({ error: declared.error, code: declared.code ?? 'manifest_write_failed' }, declared.status as 400 | 409);
+    const declared = await commitProjectName(loaded.row, name, requestConfigWriter(c, loaded.row.accountId));
+    if (!declared.ok) {
+      // An agent's rename waits for a person (202): nothing in this request is written.
+      const held = heldBodyOf(declared);
+      if (held) return c.json(held, 202);
+      return c.json({ ...declared.body, error: declared.error, code: declared.code ?? 'manifest_write_failed' }, declared.status as 400 | 404 | 409 | 422 | 502 | 503);
+    }
     metadataExpr = metadataExpr
       ? sql`${metadataExpr} || ${JSON.stringify({ [MANIFEST_PROJECT_NAME_KEY]: name })}::jsonb`
       : metadataMerge({ [MANIFEST_PROJECT_NAME_KEY]: name });
@@ -300,6 +346,11 @@ export async function patchProjectRecord(c: Context<AppEnv>): Promise<Response> 
   const [row] = await updateProjectRowsReturning(eq(projectsView.projectId, projectId), updates);
 
   if (!row || row.status === 'archived') return c.json({ error: 'Not found' }, 404);
+  // The default branch decides whether a session's change lands without a
+  // person, so it is an input of the level at which the session's box mounts
+  // the project folder `/Project` (drives/project-folder.ts). Every box that
+  // holds it writable is queued for the drive worker before this answers.
+  if (updates.defaultBranch && updates.defaultBranch !== loaded.row.defaultBranch) await queueProjectFolderRecheck(projectId);
   // Workspace name = account name = project name: the account's only
   // project renames the account with it.
   if (name && name !== loaded.row.name) await renameAccountOfSoleProject(row, name);

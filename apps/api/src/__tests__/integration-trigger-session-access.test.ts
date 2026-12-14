@@ -301,3 +301,55 @@ describe('trigger session access — migrated database', () => {
     expect(await grantsOf(dmRun)).toEqual([context.memberId]);
   });
 });
+
+test('reader defaults apply to new sessions only and explicit sharing clears the reader stamp', async () => {
+  const sessionId = crypto.randomUUID();
+  const readers = { humans: 'members', agents: ['observer'] };
+  await db.insert(projectTriggerRuntime).values({ projectId: context.projectId, slug, scheduleSpec: { defaultSessionReaders: readers } }).onConflictDoUpdate({ target: [projectTriggerRuntime.projectId, projectTriggerRuntime.slug], set: { scheduleSpec: { defaultSessionReaders: readers } } });
+  await db.insert(projectSessions).values({ sessionId, projectId: context.projectId, accountId: context.accountId, branchName: sessionId, agentName, createdBy: humanStandIn, visibility: 'private', metadata: { source: 'trigger:cron', trigger_kind: 'git', trigger_slug: slug } });
+  await applyTriggerSessionAccess({ projectId: context.projectId, sessionId, triggerSlug: slug });
+  const read = async () => (await db.select().from(projectSessions).where(eq(projectSessions.sessionId, sessionId)))[0];
+  expect((await read())?.metadata?.trigger_session_readers).toEqual(readers);
+  await db.update(projectTriggerRuntime).set({ scheduleSpec: { sessionReaders: { humans: 'none', agents: [] } } }).where(and(eq(projectTriggerRuntime.projectId, context.projectId), eq(projectTriggerRuntime.slug, slug)));
+  expect((await read())?.metadata?.trigger_session_readers).toEqual(readers);
+  const { setSessionSharing } = await import('../connectors/share');
+  await setSessionSharing(sessionId, { mode: 'private', ownerId: humanStandIn });
+  expect((await read())?.metadata).not.toHaveProperty('trigger_session_readers');
+});
+
+describe('a narrowing write marks from the old row (drives/session-reach.ts)', () => {
+  /** A run of a new trigger, written with `visibility` and no reach mark (as an API replica from before the mark writes it). */
+  async function run(visibility: 'project' | 'private') {
+    const runSlug = `e2e-reach-${crypto.randomUUID().slice(0, 8)}`;
+    const sessionId = `e2e-trigger-reach-${crypto.randomUUID()}`;
+    await db.insert(projectTriggerRuntime).values({ projectId: context.projectId, slug: runSlug, updatedAt: new Date() });
+    await db.insert(projectSessions).values({ sessionId, accountId: context.accountId, projectId: context.projectId, branchName: sessionId, agentName, createdBy: humanStandIn, visibility, metadata: { source: 'trigger:cron', trigger_kind: 'git', trigger_slug: runSlug } });
+    return { runSlug, sessionId };
+  }
+  const markOf = async (sessionId: string) =>
+    (await db.select({ at: projectSessions.reachedByOthersAt }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)))[0]?.at ?? null;
+  const privateAccess = { mode: 'private' as const, memberIds: [], groupIds: [] };
+  const visibilityOf = async (sessionId: string) =>
+    (await db.select({ visibility: projectSessions.visibility }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)))[0]?.visibility;
+
+  test('setTriggerSessionAccess: a run shared with no mark, the trigger made private: the run carries the mark', async () => {
+    const { runSlug, sessionId } = await run('project');
+    await setTriggerSessionAccess({ projectId: context.projectId, accountId: context.accountId, slug: runSlug, access: privateAccess });
+    expect(await visibilityOf(sessionId)).toBe('private');
+    expect(await markOf(sessionId)).toBeInstanceOf(Date);
+  });
+
+  test('applyTriggerSessionAccess: a run shared with no mark, the policy private: the run carries the mark', async () => {
+    const { runSlug, sessionId } = await run('project');
+    await applyTriggerSessionAccess({ projectId: context.projectId, sessionId, triggerSlug: runSlug });
+    expect(await visibilityOf(sessionId)).toBe('private');
+    expect(await markOf(sessionId)).toBeInstanceOf(Date);
+  });
+
+  test('negative control: a private run under a private policy, both writes: no mark', async () => {
+    const { runSlug, sessionId } = await run('private');
+    await setTriggerSessionAccess({ projectId: context.projectId, accountId: context.accountId, slug: runSlug, access: privateAccess });
+    await applyTriggerSessionAccess({ projectId: context.projectId, sessionId, triggerSlug: runSlug });
+    expect(await markOf(sessionId)).toBeNull();
+  });
+});

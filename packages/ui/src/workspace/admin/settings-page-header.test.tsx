@@ -19,9 +19,12 @@ function inSettings(label: string, node: ReactNode): string {
   return renderToStaticMarkup(<SettingsPageTitleProvider value={label}>{node}</SettingsPageTitleProvider>);
 }
 
-/** Every h1 in the markup: its class and its text. */
+/** Every h1 in the markup: its class and its text, whatever the attribute order. */
 function h1s(html: string): Array<{ className: string; text: string }> {
-  return [...html.matchAll(/<h1 class="([^"]*)">([^<]*)<\/h1>/g)].map((m) => ({ className: m[1]!, text: m[2]! }));
+  return [...html.matchAll(/<h1\b([^>]*)>([^<]*)<\/h1>/g)].map((m) => ({
+    className: m[1]!.match(/\bclass="([^"]*)"/)?.[1] ?? '',
+    text: m[2]!,
+  }));
 }
 
 describe('Workspace settings page header', () => {
@@ -60,9 +63,8 @@ describe('Workspace settings page header', () => {
     expect(h1s(renderToStaticMarkup(<SettingsPageHeader title="Git repo" />))[0]?.text).toBe('Git repo');
   });
 
-  test('the Repository toolbar drops its title under the settings h1, keeps it as the page title elsewhere', () => {
-    expect(h1s(inSettings('Repository', <ProjectPageHeader title="Repo" />))).toEqual([]);
-    expect(inSettings('Repository', <ProjectPageHeader title="Repo" />)).not.toContain('>Repo<');
+  test('the Repository toolbar is the page header: its h1 reads the rail word in settings, its own title elsewhere', () => {
+    expect(h1s(inSettings('Repository', <ProjectPageHeader title="Repo" />)).map((h) => h.text)).toEqual(['Repository']);
     expect(h1s(renderToStaticMarkup(<ProjectPageHeader title="Repo" />))[0]?.text).toBe('Repo');
   });
 });

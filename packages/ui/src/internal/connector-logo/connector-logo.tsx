@@ -1,6 +1,6 @@
 'use client';
 
-import { EnvelopeSimpleIcon, MonitorIcon, PlugIcon } from '@phosphor-icons/react';
+import { CreditCardIcon, EnvelopeSimpleIcon, GlobeIcon, MonitorIcon, PhoneIcon, PlugIcon, VaultIcon } from '@phosphor-icons/react';
 import { useState, type ComponentType } from 'react';
 
 import { Discord } from '../icons/discord';
@@ -17,11 +17,11 @@ import {
 export type { ConnectorLogoSource } from './connector-logo-source';
 
 const TILE = {
-  xs: 'size-5 rounded-sm',
-  sm: 'size-6 rounded-sm',
-  md: 'size-8 rounded-md',
-  lg: 'size-9 rounded-md',
-  xl: 'size-14 rounded-xl',
+  xs: 'size-5 rounded-md',
+  sm: 'size-6 rounded-md',
+  md: 'size-8 rounded-lg',
+  lg: 'size-9 rounded-lg',
+  xl: 'size-14 rounded-2xl',
 } as const;
 
 const MARK = { xs: 'size-3', sm: 'size-3.5', md: 'size-4', lg: 'size-5', xl: 'size-7' } as const;
@@ -38,6 +38,22 @@ const DARK_LOGO_INSET = { xs: 'dark:p-px', sm: 'dark:p-0.5', md: 'dark:p-0.5', l
 export type ConnectorLogoSize = keyof typeof TILE;
 
 /**
+ * Catalogue logos drawn as one near-black shape. Bare on the dark theme they
+ * vanish, so they invert there (GitHub's mark turns white, as GitHub draws it
+ * on dark). The browser cannot read the pixels of these cross-origin images,
+ * so this is a list, not a measurement: add a slug when a new dark mark shows up.
+ */
+const DARK_MONO_LOGOS: ReadonlySet<string> = new Set([
+  'github', 'notion', 'vercel', 'cursor', 'cal', 'calcom', 'render', 'wordpress', 'threads', 'nextjs', 'railway',
+]);
+
+function isDarkMonoLogo(slug: string | null | undefined, src: string): boolean {
+  const fromUrl = /logos\.composio\.dev\/api\/([^/?#]+)/.exec(src)?.[1];
+  const key = (fromUrl ? decodeURIComponent(fromUrl) : (slug ?? '')).toLowerCase().replace(/^composio:/, '');
+  return DARK_MONO_LOGOS.has(key);
+}
+
+/**
  * The marks of the Kortix-built connectors, as their channel banners draw
  * them; brand marks keep their colours. `apps/web/public/connector-icons/<app>.svg`
  * is this mark rendered on its tile (`connector-mark-files.tsx`), so the URL
@@ -49,23 +65,37 @@ export const NATIVE_MARK: Record<NativeConnectorApp, { Mark: ComponentType<{ cla
   telegram: { Mark: Telegram, brand: true },
   discord: { Mark: Discord, brand: true },
   email: { Mark: EnvelopeSimpleIcon, brand: false },
+  phone: { Mark: PhoneIcon, brand: false },
   computer: { Mark: MonitorIcon, brand: false },
+  vault: { Mark: VaultIcon, brand: false },
+  payments: { Mark: CreditCardIcon, brand: false },
+  browser: { Mark: GlobeIcon, brand: false },
 };
 
-/** The tile a mark sits on: the channel banner's (background, hairline border). */
+/**
+ * The tile a mark sits on: the channel banner's (background, hairline border).
+ * `bare` drops the tile: no fill, no border, and the mark fills the box.
+ */
 function MarkTile({
   size,
+  bare,
   className,
   children,
 }: {
   size: ConnectorLogoSize;
+  bare?: boolean;
   className?: string;
   children: React.ReactNode;
 }) {
   return (
     <span
       aria-hidden
-      className={cn('bg-background flex shrink-0 items-center justify-center border', TILE[size], className)}
+      className={cn(
+        'flex shrink-0 items-center justify-center',
+        !bare && 'bg-background border',
+        TILE[size],
+        className,
+      )}
     >
       {children}
     </span>
@@ -82,14 +112,21 @@ function MarkTile({
  * shape is the edge. In the dark theme it sits on a light tile (`DARK_LOGO_TILE`).
  * A URL that fails to load latches per URL (a swapped URL gets a fresh try)
  * and shows the neutral fallback, so "missing" and "broken" look identical.
+ *
+ * `bare` draws the logo alone, with no tile behind it in either theme: the
+ * mark or image fills the box with no inset. For a row whose own surface is
+ * the ground (the colleague access card). A near-black single-colour logo
+ * inverts on the dark theme (`DARK_MONO_LOGOS`) so it never disappears.
  */
 export function ConnectorLogo({
   source,
   size = 'lg',
+  bare = false,
   className,
 }: {
   source: ConnectorLogoSource;
   size?: ConnectorLogoSize;
+  bare?: boolean;
   className?: string;
 }) {
   const logo = resolveConnectorLogo(source);
@@ -97,14 +134,14 @@ export function ConnectorLogo({
   if (logo.kind === 'native') {
     const { Mark, brand } = NATIVE_MARK[logo.app];
     return (
-      <MarkTile size={size} className={className}>
-        <Mark className={cn('shrink-0', MARK[size], !brand && 'text-muted-foreground')} />
+      <MarkTile size={size} bare={bare} className={className}>
+        <Mark className={cn('shrink-0', bare ? 'size-full' : MARK[size], !brand && 'text-muted-foreground')} />
       </MarkTile>
     );
   }
   if (logo.kind === 'none' || failedUrl === logo.src) {
     return (
-      <MarkTile size={size} className={className}>
+      <MarkTile size={size} bare={bare} className={className}>
         <PlugIcon className={cn('text-muted-foreground shrink-0', MARK[size])} />
       </MarkTile>
     );
@@ -112,7 +149,12 @@ export function ConnectorLogo({
   return (
     <span
       aria-hidden
-      className={cn('flex shrink-0 items-center justify-center overflow-hidden', TILE[size], DARK_LOGO_TILE, className)}
+      className={cn(
+        'flex shrink-0 items-center justify-center overflow-hidden',
+        TILE[size],
+        !bare && DARK_LOGO_TILE,
+        className,
+      )}
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- third-party logos on arbitrary hosts; the Next loader adds nothing */}
       <img
@@ -122,7 +164,12 @@ export function ConnectorLogo({
         decoding="async"
         referrerPolicy="no-referrer"
         draggable={false}
-        className={cn('size-full object-contain select-none', TILE[size], DARK_LOGO_INSET[size])}
+        className={cn(
+          'size-full object-contain select-none',
+          !bare && TILE[size],
+          !bare && DARK_LOGO_INSET[size],
+          bare && isDarkMonoLogo(source.slug, logo.src) && 'dark:invert',
+        )}
         onError={() => setFailedUrl(logo.src)}
       />
     </span>

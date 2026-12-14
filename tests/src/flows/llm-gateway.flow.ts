@@ -320,7 +320,7 @@ flow(
       for (const [name, value] of Object.entries(fields)) form.append(name, value);
       return form;
     };
-    const clip = () => new File([new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x00, 0x00])], 'turn.wav', { type: 'audio/wav' });
+    const clip = () => new File([new TextEncoder().encode('RIFF\0\0\0\0WAVEfmt ')], 'turn.wav', { type: 'audio/wav' });
     const speech = { model: 'ke2e-speech-model', input: 'Hello.', voice: 'ke2e-voice' };
 
     await ctx.step('ANON cannot transcribe, speak or list voices, on the gateway and through the API bridge', async () => {
@@ -352,6 +352,11 @@ flow(
         .filter(([r, message]) => r.statusCode !== 400 || r.json<{ code: string; message: string }>().message !== message)
         .map(([r, message]) => `${message} → ${r.statusCode} ${r.text().slice(0, 160)}`);
       if (wrong.length) throw new Error(wrong.join('\n'));
+    });
+
+    await ctx.step('a file that is no recording by its bytes is 415, whatever its name says', async () => {
+      const page = new File(['<!doctype html><p>Not audio</p>'], 'turn.wav', { type: 'audio/wav' });
+      (await as.post('/v1/audio/transcriptions', upload({ model: 'ke2e-stt-model', file: page }))).status(415).body().has('$.code', 'upload_type_not_allowed');
     });
 
     await ctx.step('a malformed speech request is a 400 that names the field', async () => {
@@ -883,12 +888,15 @@ flow('GW-MANAGED-1', {
   });
 
   let managed: string[] = [];
+  let vision = new Set<string>();
   await ctx.step('the picker offers DeepSeek V4.1 Flash and GLM 5.3 Flash as image-capable managed models, not the retired Kimi K3, and no OpenAI or Anthropic model', async () => {
     const picker = await owner.get('/v1/workspaces/:projectId/model-picker', { params });
     picker.status(200);
     const models = picker.json<{ models: Record<string, { name?: string; attachment?: boolean; enabled?: boolean }> }>()
       .models;
     managed = Object.keys(models).filter((id) => !id.includes('/'));
+    // A text-only managed model (Ergo 1.0: Platinum lists input ["text"]) has attachment false.
+    vision = new Set(managed.filter((id) => models[id]?.attachment === true));
     for (const [id, name] of [
       ['deepseek-v4.1-flash', 'DeepSeek V4.1 Flash'],
       ['glm-5.3-flash', 'GLM 5.3 Flash'],
@@ -910,9 +918,10 @@ flow('GW-MANAGED-1', {
   // glm-5.3-flash answered 429 "temporarily rate-limited upstream" from its
   // shared pool while the other managed models answered. A throttled
   // model is retried, then logged; every other outcome fails.
-  await ctx.step('every managed model the picker offers answers a text-and-image request, or is throttled or unavailable upstream', async () => {
+  await ctx.step('every managed model the picker offers answers: an image-capable one a text-and-image request, a text-only one a text request; or it is throttled or unavailable upstream', async () => {
     const gateway = new Client(ctx.env.gatewayUrl).withBearer(key, 'PROJECT_GATEWAY_KEY');
     const ask = async (model: string) => {
+      const image = vision.has(model);
       let status = 0;
       let detail = '';
       for (let attempt = 1; attempt <= 3; attempt += 1) {
@@ -921,10 +930,12 @@ flow('GW-MANAGED-1', {
           max_tokens: 400,
           messages: [{
             role: 'user',
-            content: [
-              { type: 'text', text: 'What color is this square? Reply with one lowercase word.' },
-              { type: 'image_url', image_url: { url: RED_SQUARE_PNG } },
-            ],
+            content: image
+              ? [
+                  { type: 'text', text: 'What color is this square? Reply with one lowercase word.' },
+                  { type: 'image_url', image_url: { url: RED_SQUARE_PNG } },
+                ]
+              : 'What color is a ripe strawberry? Reply with one lowercase word.',
           }],
         });
         status = res.statusCode;

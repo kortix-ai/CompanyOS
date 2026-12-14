@@ -29,8 +29,9 @@ Art is a sanctioned layer of the system. It is the only layer where raw color, g
 
 ### Wallpapers
 
-- **What:** the user-selectable page backdrop. The registry is `packages/ui/src/theme/wallpapers.ts`. Ids: `dither` (the default), `brandmark` (the outline wallpaper, "brandmark-bg"), `nebula` (display name "Pixel Beams"), `silk`, `grain`, `neuro`, `blank`.
-- **Where:** `components/ui/wallpaper-background.tsx` renders it. Thumbnails are `apps/web/public/wallpapers/<id>-{dark,light}.jpg`. Downloads are `apps/web/public/wallpapers/downloads/kortix-<id>-{dark,light}-*`.
+- **What:** the user-selectable page backdrop. The registry is `packages/ui/src/theme/wallpapers.ts`. The picker, in order: `dither` (the default), ten gradients (`ember`, `prism`, `tide`, `aurora`, `dusk`, `eclipse`, `lagoon`, `cumulus`, `moss`, `iris`), `blank` and `custom` (the user's own 2 to 5 colors, drawn as Ember's dithered corner bloom; the Custom card's palette button picks them). `brandmark` (the outline wallpaper, "brandmark-bg"), `nebula` (display name "Pixel Beams"), `silk`, `grain` and `neuro` left the picker (D43). They still resolve by id for the marketing heroes and the still-image exporter.
+- **Gradient engine:** every gradient and `custom` is one `GradientConfig` (`packages/ui/src/theme/wallpaper-gradients.ts`: a pattern, a finish of `dither` or `grain`, a palette per theme) drawn by one single-pass WebGL1 shader (`packages/ui/src/internal/lib/gradient-wallpaper-gl.ts`, mounted by `packages/ui/src/primitives/gradient-wallpaper.tsx`). The canvas is 2 CSS pixels per canvas pixel at any device pixel ratio (0.5 MP for a 1920 by 1080 page, never above 1 MP), every pattern is drawn 15% larger than its field, draws at most 30 frames per second, stops off screen and draws one still frame under reduced motion. It draws color over a transparent canvas, so the page background of any interface theme shows through. Add a wallpaper as a preset in that file. Do not add a second engine.
+- **Where:** `components/ui/wallpaper-background.tsx` renders it. Dither and the retired ids have thumbnails at `apps/web/public/wallpapers/<id>-{dark,light}.jpg`. A gradient's picker thumbnail is a still drawn on the client (`GradientWallpaperStill`), so it has no image file. Downloads are `apps/web/public/wallpapers/downloads/kortix-<id>-{dark,light}-*`.
 - **Note:** a wallpaper follows the theme, unlike an art pane. Its picker thumbnails are per theme.
 - **Rename pending:** the wallpaper id `brandmark` collides with D6 ("brandmark" is retired for the symbol). OPEN in `decisions.md`.
 
@@ -55,7 +56,7 @@ Art is a sanctioned layer of the system. It is the only layer where raw color, g
 ### Kortix asterisk
 
 - **What:** a four-arm asterisk bullet (`packages/ui/src/primitives/kortix-asterisk.tsx`). `variant="gradient"` runs through the accents (`KORTIX_BULLET_GRADIENT`). `variant="solid"` is one color.
-- **Where:** marketing lists and deck bullets (`presentations/engine/parts.tsx`).
+- **Where:** marketing lists.
 - **Not:** in app chrome, and not as a loader. Do not spin it (D4f bans spinning icons). Use the `kortix-bullet-flow` animation when it must move. Existing `animate-spin` uses on marketing pages are debt.
 
 ### Hyper-logo dissolve
@@ -78,6 +79,12 @@ Art is a sanctioned layer of the system. It is the only layer where raw color, g
 
 - **What:** a frosted secondary surface. Tokens are `effects.liquid-glass`. Only through its utility.
 - **Where:** over imagery or a wallpaper only. Do not use it in flow.
+
+### Scroll-story scenes
+
+- **What:** the drawn scene of a scroll story (`/stories/<slug>`): a canvas or SVG world, its illustrated props, and the timeline that moves them with the scroll. One art module per story in `apps/web/src/features/marketing/stories/art/` (first: `go-home-*`, a night city). Every story runs on the shared engine (`stories/engine/`) inside the shared shell (`stories/scroll-story.tsx`); the story's words and buttons sit outside the art and use tokens.
+- **Where:** marketing, `/stories/*` only. One visual language across stories: agents are light in `kortix-base` (a lit window, a light at a seat), people are warm light, never a robot or a mascot. The index (`/stories`) shows one still per story. Each story's share card is a still from the story with its first two lines (D46, [art-direction.md](art-direction.md), "Scroll-story share cards").
+- **Not:** in app chrome. A prop drawn there (a typed outcome, a phone notification) is an illustration, never a copy of a Kortix screen.
 
 ### Grain texture
 

@@ -13,6 +13,48 @@ import { useLocale, useTranslations } from '@/i18n/use-translations';
 import type { UiTranslator } from '@/i18n/translator';
 import type { AppSelect } from './apps-view';
 import { appCrashedSince, appLastEventAt, appSilentSince, clockTime } from './app-events';
+import { useSyncExternalStore } from 'react';
+
+const BACKGROUND_EVENT = 'kortix:apps-background-open';
+
+function readBackgroundOpen(key: string): boolean | null {
+  try {
+    const stored = window.localStorage.getItem(key);
+    return stored === null ? null : stored === '1';
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the background list is open: the reader's last choice in this
+ * browser, else `fallback` (the page opens it when nothing is above it). The
+ * server and the first render use `fallback`, so the HTML matches.
+ */
+export function useBackgroundOpen(projectId: string, fallback: boolean): [boolean, (next: boolean) => void] {
+  const key = `kortix:apps:background-open:${projectId}`;
+  const stored = useSyncExternalStore(
+    (onChange) => {
+      window.addEventListener('storage', onChange);
+      window.addEventListener(BACKGROUND_EVENT, onChange);
+      return () => {
+        window.removeEventListener('storage', onChange);
+        window.removeEventListener(BACKGROUND_EVENT, onChange);
+      };
+    },
+    () => readBackgroundOpen(key),
+    () => null,
+  );
+  const set = (next: boolean) => {
+    try {
+      window.localStorage.setItem(key, next ? '1' : '0');
+    } catch {
+      // Private window or blocked storage: the list keeps its default.
+    }
+    window.dispatchEvent(new Event(BACKGROUND_EVENT));
+  };
+  return [stored ?? fallback, set];
+}
 
 /**
  * The Apps that run rather than get opened: a poller, a bot, a backend.
@@ -52,7 +94,7 @@ export function BackgroundApps({
       <DisclosureTrigger>
         <button
           type="button"
-          className="hover:text-foreground flex w-full items-center gap-2.5 rounded-md py-1 text-left focus-visible:outline-none"
+          className="hover:text-foreground flex w-full items-center gap-2.5 rounded-lg py-1 text-left focus-visible:outline-none"
         >
           <CaretRightIcon
             aria-hidden
@@ -133,7 +175,7 @@ function BackgroundRow({
         type="button"
         onClick={onOpen}
         aria-label={`Open ${app.name}`}
-        className="group bg-background hover:bg-muted/40 duration-fast flex w-full items-center gap-3.5 rounded-md border px-4 py-2.5 text-left transition-colors active:scale-[0.998] focus-visible:outline-none"
+        className="group bg-background hover:bg-muted/40 duration-fast flex w-full items-center gap-3.5 rounded-lg border px-4 py-2.5 text-left transition-colors active:scale-[0.998] focus-visible:outline-none"
       >
         <span
           aria-hidden

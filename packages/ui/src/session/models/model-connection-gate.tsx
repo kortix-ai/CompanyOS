@@ -7,16 +7,16 @@ import { useContext, useState, type ReactNode } from 'react';
 import { useTranslations } from '../../i18n';
 
 import { Button } from '../../primitives/button';
-import { ModelConnectionLayoutContext } from './model-connection-layout';
-import { ConnectPlanRows } from './subscription-offer';
+import { ModelConnectionLayoutContext, SubscriptionOfferContext } from './model-connection-layout';
+import { ConnectPlanRows, SubscriptionOffer } from './subscription-offer';
 import { useModelConnectionGate } from './use-model-connection-gate';
 
 // Enter waits a beat (delay) so the composer paints first, then the bar slides
 // out from under it — height opens the space while the strip translates down,
 // same spring on both so they move as one surface. Exit runs faster than enter
 // and slides back under.
-const BAR_ENTER = { type: 'spring', duration: 0.5, bounce: 0, delay: 0.15 } as const;
-const BAR_EXIT = { type: 'spring', duration: 0.35, bounce: 0 } as const;
+const BAR_ENTER = { type: 'spring', duration: 0.3, bounce: 0 } as const;
+const BAR_EXIT = { type: 'spring', duration: 0.25, bounce: 0 } as const;
 
 /**
  * No model can run: the composer shows the same "Connect ChatGPT" and "Connect
@@ -29,15 +29,26 @@ const BAR_EXIT = { type: 'spring', duration: 0.35, bounce: 0 } as const;
  * optional offer and read as a block. Other providers and API keys stay one
  * click away in the model picker and the provider dialog.
  *
- * `show` must only flip on settled data (see `entitlementsPending`).
+ * `show` must only flip on a settled catalog (`modelsLoading`).
+ *
+ * On project home (`SubscriptionOfferContext`) the bar also owns the optional
+ * `SubscriptionOffer`, in the same slot, when the composer has a model. One
+ * owner, one decision: the composer's selection. The page's `/model-picker`
+ * read can disagree with it, and then both sets of rows rendered.
  */
 export function ModelConnectionBar({ show }: { show: boolean }) {
   const above = useContext(ModelConnectionLayoutContext) === 'above';
-  return show ? (
-    <div className={above ? 'mb-4 flex flex-col gap-2' : 'mt-4 flex flex-col gap-1'}>
-      <NoModelReason />
-      <ConnectPlanRows dismissible={false} />
-    </div>
+  const offerProjectId = useContext(SubscriptionOfferContext);
+  if (show) {
+    return (
+      <div className={above ? 'mb-4 flex flex-col gap-2' : 'mt-4 flex flex-col gap-1'}>
+        <NoModelReason />
+        <ConnectPlanRows dismissible={false} />
+      </div>
+    );
+  }
+  return offerProjectId ? (
+    <SubscriptionOffer projectId={offerProjectId} className={above ? 'mb-4' : 'mt-4'} />
   ) : null;
 }
 
@@ -62,7 +73,7 @@ function NoModelReason() {
           {showUpgradeOption ? t('noModelUpgradeReason') : t('noModelKeyReason')}
         </span>
         {showUpgradeOption ? (
-          <Button type="button" size="xs" onClick={openUpgrade}>
+          <Button type="button" onClick={openUpgrade}>
             <CreditCardIcon className="size-3.5" />
             {t('noModelUpgradePlan')}
           </Button>
@@ -70,7 +81,6 @@ function NoModelReason() {
         {canConnectProvider ? (
           <Button
             type="button"
-            size="xs"
             variant={showUpgradeOption ? 'outline' : 'default'}
             onClick={() => openConnectProvider('providers')}
           >
@@ -150,10 +160,10 @@ function ComposerTray({
             exit={reduceMotion ? undefined : { y: '-100%', transition: BAR_EXIT }}
             // `border-t-0`: the card's own bottom border is the seam. Drawing
             // one here too would put a second hairline under a card that
-            // already has one. `rounded-b-xl` matches the card's radius so
+            // already has one. `rounded-b-2xl` matches the card's radius so
             // the two share one silhouette; the top corners are square
             // because they live behind the card and are never seen.
-            className="border-border bg-muted rounded-b-xl border border-t-0 pt-4"
+            className="border-border bg-muted rounded-b-2xl border border-t-0 pt-4"
           >
             <div className="flex items-center justify-between gap-3 px-3 py-1.5">{children}</div>
           </m.div>

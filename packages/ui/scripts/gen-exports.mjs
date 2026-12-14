@@ -46,6 +46,8 @@ export const INTERNAL = new Set([
   // Shared internals of dropdown-menu/context-menu and command.
   'primitives/menu-base.tsx',
   'primitives/command-core.tsx',
+  // The WebGL renderer of gradient-wallpaper.tsx.
+  'primitives/gradient-wallpaper-gl.ts',
 ]);
 
 // One curated barrel per module: the public API. Explicit names, no `export *`.
@@ -58,6 +60,7 @@ export const ENTRIES = {
   './diff': 'diff/index.ts',
   './changes': 'changes/index.ts',
   './files': 'files/index.ts',
+  './blank-workbook': 'files/blank-workbook.ts',
   './file-viewer': 'files/viewer/index.ts',
   './terminal': 'terminal/index.ts',
   './artifacts': 'artifacts/index.ts',

@@ -14,9 +14,9 @@ import { refreshResumedSandboxRuntimeAssets } from '../lib/sandbox-runtime-refre
 import { allocateSessionRuntime } from '../lib/session-runtime-allocator';
 import {
   projectImageAllowedForSession,
-  repositoryAccessFromSessionMetadata,
   sandboxSlugFromSessionMetadata,
 } from '../lib/session-sandbox-metadata';
+import { refreshSessionRepositoryVerdict } from '../lib/session-repository-access';
 import {
   buildSessionSandboxEnvVars,
   sandboxCallbackDeadTunnelReason,
@@ -39,6 +39,7 @@ import { prepareInitialSandboxTurn } from '../session-turn-ledger';
 import { sessionRestoreUntil } from '../session-log-purge';
 import { claimInPlaceRestart } from './runtime-restart-claim';
 import { DELETED_DURING_CREATE_KEY } from './restore-session';
+import { onRemovedProvider, retireRemovedProviderRow } from './removed-provider-row';
 import { transitionSandbox, transitionSession } from './status-transitions';
 import {
   DELETED_SESSION_CLEARED_KEYS,
@@ -113,7 +114,7 @@ export async function deleteSession(input: {
   if (sandbox) {
     const removable =
       !!sandbox.externalId &&
-      (config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(sandbox.provider);
+      config.canRemoveOnProvider(sandbox.provider);
     // One statement, merged in SQL, from the row the UPDATE locks:
     //   - strip every lifecycle fence (restart, wake, recovery, turn
     //     authority), so a detached restart or recovery that is still running
@@ -213,6 +214,8 @@ type RestartSessionInput = {
     agentName: string | null;
     runtimeSessionId: string | null;
     metadata?: Record<string, unknown> | null;
+    /** `project_sessions.created_by`: the launcher half of repository access. */
+    createdBy?: string | null;
   };
   projectId: string;
   sessionId: string;
@@ -222,12 +225,20 @@ export async function restartSession(
   input: RestartSessionInput,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const { session, sessionId } = input;
-  const providerName = session.sandboxProvider as SandboxProviderName;
-  if (
-    !(config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(
-      providerName,
-    )
-  ) {
+  // A Managed PI session (flag `managed_pi`) restarts on Managed PI while it can run here.
+  const allowedProviders = [
+    ...(config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]),
+    ...(config.isManagedPiAvailable() ? ['managed_pi'] : []),
+  ] as readonly string[];
+  // A session on a provider this deployment no longer runs (Daytona, E2B)
+  // restarts on a fresh box on the default provider, as its open does
+  // (`allocateRuntimeOnOpen`).
+  const providerName = (
+    allowedProviders.includes(session.sandboxProvider)
+      ? session.sandboxProvider
+      : config.getDefaultProvider()
+  ) as SandboxProviderName;
+  if (!allowedProviders.includes(providerName)) {
     return {
       status: 400,
       body: { error: `Restart is not supported for provider ${providerName}` },
@@ -244,17 +255,21 @@ export async function restartSession(
     };
   }
 
-  const [existingSandbox] = await db
+  const [loadedSandbox] = await db
     .select()
     .from(sessionSandboxes)
     .where(eq(sessionSandboxes.sandboxId, sessionId))
     .limit(1);
+  // A row on a removed provider has no live box: it gives the box up (its
+  // external id goes), and the branch below replaces it with a fresh one.
+  const existingSandbox =
+    loadedSandbox && onRemovedProvider(loadedSandbox)
+      ? await retireRemovedProviderRow(loadedSandbox)
+      : loadedSandbox;
 
   if (
     existingSandbox?.externalId &&
-    (config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(
-      existingSandbox.provider,
-    )
+    allowedProviders.includes(existingSandbox.provider)
   ) {
     return restartInPlace(input, existingSandbox, existingSandbox.externalId);
   }
@@ -275,6 +290,12 @@ export async function restartSession(
     );
   }
 
+  if (providerName !== session.sandboxProvider) {
+    await db
+      .update(projectSessions)
+      .set({ sandboxProvider: providerName })
+      .where(eq(projectSessions.sessionId, sessionId));
+  }
   await provisionReplacementRuntime(input, providerName);
   return {
     status: 202,
@@ -299,6 +320,19 @@ async function provisionReplacementRuntime(
       : null;
 
   await transitionSession('provision', sessionId, { error: null, sandboxUrl: null });
+  // A new box takes its env and image from the agent's grant of NOW, both ways.
+  // View mode is decided first from the row this request read: in view mode no roster read decides (M1).
+  const { access: repositoryAccess, byView: repositoryAccessByView } = await refreshSessionRepositoryVerdict(
+    {
+      sessionId,
+      projectId,
+      accountId: loaded.row.accountId,
+      agentName: session.agentName,
+      createdBy: session.createdBy ?? null,
+      metadata: session.metadata,
+    },
+    { project: loaded.row },
+  );
 
   const runtimeMetadata = { restarted_at: new Date().toISOString() };
   allocateSessionRuntime({
@@ -310,11 +344,16 @@ async function provisionReplacementRuntime(
     providerName,
     baseRef: session.baseRef ?? loaded.row.defaultBranch,
     agentName: session.agentName ?? 'default',
-    allowProjectImage: projectImageAllowedForSession(session.agentName, repositoryAccessFromSessionMetadata(session.metadata)),
+    allowProjectImage: projectImageAllowedForSession(session.agentName, repositoryAccess),
     sandboxSlug: sandboxSlugFromSessionMetadata(session.metadata),
     runtimeMetadata,
     initialTurn,
-    sessionMetadata: { ...(session.metadata ?? {}), ...runtimeMetadata },
+    sessionMetadata: {
+      ...(session.metadata ?? {}),
+      repository_access: repositoryAccess,
+      workspace_mode: repositoryAccess ? 'branch' : 'runtime',
+      ...runtimeMetadata,
+    },
     buildEnvVars: () =>
       buildSessionSandboxEnvVars({
         accountId: loaded.row.accountId,
@@ -327,9 +366,11 @@ async function provisionReplacementRuntime(
         sessionModel,
         defaultBranch: loaded.row.defaultBranch,
         manifestPath: loaded.row.manifestPath,
+        projectMetadata: loaded.row.metadata,
         // A restarted My Kortix session must keep its runtime and config.
         platformMetaAgent: isMyKortixAgentName(session.agentName ?? ''),
-        repositoryAccess: repositoryAccessFromSessionMetadata(session.metadata),
+        repositoryAccess,
+        repositoryAccessByView,
       }),
     resolveGitProject: async () => withProjectGitAuth(loaded.row as any),
   });
@@ -522,7 +563,10 @@ async function runRestartInPlace(restart: InPlaceRestart): Promise<void> {
 async function restartProviderBox(restart: InPlaceRestart): Promise<void> {
   const { loaded, projectId, sessionId, existingSandbox, externalId, provider, restartId } = restart;
   if (!(await ownsRestart(restart, 'before_stop'))) return;
-  await provider.stop(externalId).catch(() => {});
+  // A restart is a reboot: the stop keeps only the disk, so the start below
+  // cold-boots. A memory resume brought back the very state a restart is for
+  // (prod 2026-11-28: two wake-ladder restarts resumed 40 runaway processes).
+  await provider.stop(externalId, { discardMemory: true }).catch(() => {});
   if (!(await ownsRestart(restart, 'after_stop'))) return;
   invalidateSandbox(externalId);
   await db
@@ -538,8 +582,8 @@ async function restartProviderBox(restart: InPlaceRestart): Promise<void> {
       ),
     );
   await provider.start(externalId, {
-    // A restore from cold storage runs inside start() and can outlast
-    // the restart lease; keep it, fenced to this restart.
+    // A restore from cold storage, or a wait for host capacity, runs inside
+    // start() and can outlast the restart lease; keep it, fenced to this restart.
     onProgress: async () => {
       const leaseExpiresAt = new Date(Date.now() + RUNTIME_RESTART_LEASE_MS);
       await db

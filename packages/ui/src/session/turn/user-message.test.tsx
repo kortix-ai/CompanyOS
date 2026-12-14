@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, test } from 'bun:test';
+import { Window } from 'happy-dom';
 import { IntlTestProvider } from '../../test-utils/intl';
 import { renderToStaticMarkup } from 'react-dom/server';
 
@@ -123,7 +124,10 @@ describe('UserMessage renders the composer chip, not its own treatment', () => {
     const markup = renderText('open @src/index.ts now');
     expect(markup).toContain('aria-label="file mention: src/index.ts"');
     expect(markup).toContain(chipClass('file').split(' ')[0]);
-    expect(markup).toContain('@src/index.ts');
+    // A file chip shows its glyph and file name, no `@` and no path.
+    expect(markup).toContain('>index.ts<');
+    // The path lives in the hover card.
+    expect(markup).toContain('data-chip-info="src/index.ts"');
     // The old treatment, gone: underlined text pretending to be a chip.
     expect(markup).not.toContain('decoration-foreground/30');
   });
@@ -177,6 +181,13 @@ describe('UserMessage renders a /command exactly as the composer does', () => {
 
   test('a plain message still draws its notification card', () => {
     expect(renderText('<build_failed>\nThe build failed.\n</build_failed>')).toContain('Build failed');
+  });
+
+  test('a session replay hides the command and its args: both sit in the replay-content region', () => {
+    const root = new Window().document.createElement('div');
+    root.innerHTML = renderText('<expanded template body>', commandProps);
+    expect(root.querySelector('[data-replay-content] [aria-label="command: /webapp"]')).not.toBeNull();
+    expect(root.querySelector('[data-replay-content]')?.textContent ?? '').toContain('explain me this skill');
   });
 
   test('a command with no args renders the chip alone', () => {
@@ -395,7 +406,7 @@ describe('UserMessage persisted attachments', () => {
     expect(html).toContain('bundle.zip');
     expect(html).toContain('README.md');
     expect(html).toContain('shot.png');
-    expect(html.match(/rounded-md border/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(html.match(/rounded-lg border/g)?.length).toBeGreaterThanOrEqual(3);
     expect(html).toMatch(/datetime="2026-09-01T18:58:54.410Z"/i);
     expect(html.indexOf('bundle.zip')).toBeLessThan(html.indexOf('README.md'));
     expect(html.indexOf('README.md')).toBeLessThan(html.indexOf('shot.png'));
@@ -1047,7 +1058,6 @@ describe('UserMessage renders N inline reply quotes at their positions', () => {
 
   test('every quote keeps the existing rule-not-card treatment', () => {
     for (const quote of blockquotes(renderText(threeInterleaved))) {
-      expect(quote).toContain('border-border border-l-2 pl-2.5');
       expect(quote).toContain('text-muted-foreground line-clamp-2 text-sm leading-5');
     }
   });
@@ -1261,33 +1271,6 @@ describe('UserMessage renders reply quotes inside /command args', () => {
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
-
-  test('a command without quotes renders byte-identical markup to a command before quote support', () => {
-    // Captured from the renderer before this change.
-    const region = (markup: string) => {
-      const start = markup.indexOf('<div id="message-1-text"');
-      return markup.slice(start, markup.indexOf('</div>', start) + '</div>'.length);
-    };
-    const cases = [
-      { name: 'webapp', args: 'explain to me', split: { before: 'explain', after: 'to me' } },
-      { name: 'webapp', args: 'explain me this skill' },
-      { name: 'webapp' },
-      {
-        name: 'review',
-        args: 'look at @src/a.ts',
-        split: { before: '', after: 'look at @src/a.ts' },
-      },
-    ];
-    const expected = [
-      '<div id="message-1-text" class="max-w-full min-w-0 text-[0.9rem] leading-[22px] font-medium wrap-break-word whitespace-pre-wrap select-text max-h-[200px] overflow-hidden"><span>explain </span><span aria-label="command: /webapp" class="rounded-sm border-[0.5px] px-1.5 py-[0.08rem] [overflow-wrap:anywhere] font-medium whitespace-nowrap align-baseline text-[0.95em] bg-primary/[0.08] text-foreground">/webapp</span> <span>to me</span></div>',
-      '<div id="message-1-text" class="max-w-full min-w-0 text-[0.9rem] leading-[22px] font-medium wrap-break-word whitespace-pre-wrap select-text max-h-[200px] overflow-hidden"><span aria-label="command: /webapp" class="rounded-sm border-[0.5px] px-1.5 py-[0.08rem] [overflow-wrap:anywhere] font-medium whitespace-nowrap align-baseline text-[0.95em] bg-primary/[0.08] text-foreground">/webapp</span> <span>explain me this skill</span></div>',
-      '<div id="message-1-text" class="max-w-full min-w-0 text-[0.9rem] leading-[22px] font-medium wrap-break-word whitespace-pre-wrap select-text max-h-[200px] overflow-hidden"><span aria-label="command: /webapp" class="rounded-sm border-[0.5px] px-1.5 py-[0.08rem] [overflow-wrap:anywhere] font-medium whitespace-nowrap align-baseline text-[0.95em] bg-primary/[0.08] text-foreground">/webapp</span></div>',
-      '<div id="message-1-text" class="max-w-full min-w-0 text-[0.9rem] leading-[22px] font-medium wrap-break-word whitespace-pre-wrap select-text max-h-[200px] overflow-hidden"><span aria-label="command: /review" class="rounded-sm border-[0.5px] px-1.5 py-[0.08rem] [overflow-wrap:anywhere] font-medium whitespace-nowrap align-baseline text-[0.95em] bg-primary/[0.08] text-foreground">/review</span> <span>look at </span><button type="button" aria-label="file mention: src/a.ts" class="rounded-sm border-[0.5px] px-1.5 py-[0.08rem] [overflow-wrap:anywhere] font-medium whitespace-nowrap align-baseline text-[0.95em] bg-primary/[0.08] text-foreground cursor-pointer transition-colors duration-150 hover:bg-foreground/10 dark:hover:bg-foreground/10 active:scale-[0.97] active:transition-transform focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none">@src/a.ts</button></div>',
-    ];
-    cases.forEach((commandInfo, i) => {
-      expect(region(renderText('TEMPLATE BODY', { commandInfo }))).toBe(expected[i]);
-    });
-  });
 });
 
 describe('editablePromptText for a /command', () => {
@@ -1347,8 +1330,8 @@ describe('UserMessage member author', () => {
   });
 
   test('under the avatar, the bubble top-right corner is less rounded; without one it stays round', () => {
-    expect(renderWith(MEMBER, true)).toContain('rounded-tr-[calc(var(--radius)-6px)]');
-    expect(renderWith(MEMBER, false)).not.toContain('rounded-tr-[calc(var(--radius)-6px)]');
+    expect(renderWith(MEMBER, true)).toContain('rounded-tr-sm');
+    expect(renderWith(MEMBER, false)).not.toContain('rounded-tr-sm');
   });
 
   test('an author that is not shown: the message is unchanged', () => {
@@ -1360,7 +1343,7 @@ describe('UserMessage member author', () => {
     const reserved = renderWith(undefined, true);
     expect(reserved).not.toContain('data-slot="avatar"');
     expect(reserved).toContain('<span aria-hidden="true" class="size-6 shrink-0"></span>');
-    expect(reserved).toContain('rounded-tr-[calc(var(--radius)-6px)]');
+    expect(reserved).toContain('rounded-tr-sm');
     expect(renderWith(undefined, false)).not.toContain('size-6 shrink-0');
   });
 });

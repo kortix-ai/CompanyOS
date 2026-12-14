@@ -15,9 +15,10 @@
  * none of them.
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { memo, useCallback, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useColorScheme } from 'nativewind';
+import { useIsFocused } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { TRIGGER_CONTROL_ACTIONS, triggerControlsFrom } from '@kortix/sdk';
@@ -62,13 +63,22 @@ export function SchedulesPage({
 }: SchedulesPageProps) {
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const accent = THEME.accent[isDark ? 'dark' : 'light'];
   const insets = useSafeAreaInsets();
   const [search, setSearch] = useState('');
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const addSheetRef = React.useRef<BottomSheetModal>(null);
   const detailSheetRef = React.useRef<BottomSheetModal>(null);
 
-  const { data, isLoading, isError, error, refetch } = useProjectTriggers(projectId);
+  // Polls only while this page is on screen (and a trigger is active).
+  const focused = useIsFocused();
+  const { data, isLoading, isError, error, refetch } = useProjectTriggers(projectId, { poll: focused });
+  // Back on this page after another screen: a run may have fired meanwhile.
+  const wasFocused = React.useRef(focused);
+  React.useEffect(() => {
+    if (focused && !wasFocused.current) void refetch();
+    wasFocused.current = focused;
+  }, [focused, refetch]);
   const controls = triggerControlsFrom(useCans({ projectId }, TRIGGER_CONTROL_ACTIONS));
 
   const bgColor = isDark ? THEME.dark.background : THEME.light.background;
@@ -96,11 +106,11 @@ export function SchedulesPage({
       }
     : undefined;
 
-  const openRow = (slug: string) => {
+  const openRow = useCallback((slug: string) => {
     haptics.tap();
     setSelectedSlug(slug);
     detailSheetRef.current?.present();
-  };
+  }, []);
 
   return (
     <View style={{ flex: 1, backgroundColor: bgColor }}>
@@ -114,13 +124,13 @@ export function SchedulesPage({
 
       <PageContent>
         {errors.length > 0 && (
-          <View style={{ marginHorizontal: 16, marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: withAlpha(THEME.accent.orange, 0.08) }}>
+          <View style={{ marginHorizontal: 16, marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: withAlpha(accent.orange, 0.08) }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-              <Icon as={TriangleAlert} size={15} color={THEME.accent.orange} />
-              <Text style={{ fontSize: 12.5, fontFamily: 'Roobert-Medium', color: THEME.accent.orange }}>Some triggers couldn't be parsed</Text>
+              <Icon as={TriangleAlert} size={15} color={accent.orange} />
+              <Text style={{ fontSize: 12.5, fontFamily: 'Roobert-Medium', color: accent.orange }}>Some triggers couldn't be parsed</Text>
             </View>
             {errors.map((e) => (
-              <Text key={e.slug + e.path} style={{ fontSize: 12, color: THEME.accent.orange, marginTop: 2 }}>{e.path} — {e.error}</Text>
+              <Text key={e.slug + e.path} style={{ fontSize: 12, color: accent.orange, marginTop: 2 }}>{e.path} — {e.error}</Text>
             ))}
           </View>
         )}
@@ -148,17 +158,7 @@ export function SchedulesPage({
           renderItem={(t, index) => (
             <View className="px-4">
               <SettingsGroupItem index={index} count={filtered.length}>
-                <SettingsRow
-                  label={t.name || describeCron(t.cron)}
-                  description={`${t.run_at ? 'One-off' : describeCron(t.cron)} · ${relativeTime(t.last_fired_at)} · ${t.agent || 'default'}`}
-                  onPress={() => openRow(t.slug)}
-                  right={
-                    <View className="flex-row items-center gap-3">
-                      <StatusDot on={!!t.enabled} label={t.enabled ? 'Active' : 'Paused'} />
-                      <Icon as={ChevronRight} size={16} className="text-muted-foreground/70" />
-                    </View>
-                  }
-                />
+                <ScheduleRow trigger={t} onOpen={openRow} />
               </SettingsGroupItem>
             </View>
           )}
@@ -207,3 +207,26 @@ export function SchedulesPage({
     </View>
   );
 }
+
+const ScheduleRow = memo(function ScheduleRow({
+  trigger,
+  onOpen,
+}: {
+  trigger: ProjectTrigger;
+  onOpen: (slug: string) => void;
+}) {
+  const handlePress = useCallback(() => onOpen(trigger.slug), [onOpen, trigger.slug]);
+  return (
+    <SettingsRow
+      label={trigger.name || describeCron(trigger.cron)}
+      description={`${trigger.run_at ? 'One-off' : describeCron(trigger.cron)} · ${relativeTime(trigger.last_fired_at)} · ${trigger.agent || 'default'}`}
+      onPress={handlePress}
+      right={
+        <View className="flex-row items-center gap-3">
+          <StatusDot on={!!trigger.enabled} label={trigger.enabled ? 'Active' : 'Paused'} />
+          <Icon as={ChevronRight} size={16} className="text-muted-foreground/70" />
+        </View>
+      }
+    />
+  );
+});

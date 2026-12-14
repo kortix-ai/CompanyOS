@@ -1,3 +1,4 @@
+import { nextArchiveProblem } from './shared/audit-archive/stores';
 import { storageBackendProblem } from './shared/storage-public-base';
 import { hydrateEnvironmentSecret } from '@kortix/shared';
 import { z } from '@hono/zod-openapi';
@@ -818,6 +819,22 @@ const envSchema = z.object({
   // `partial`: commits, then trees and files only when a read names them.
   // `full`: the whole-history clone of before 2026-11-02 (the kill switch).
   KORTIX_GIT_OBJECT_STORE: z.enum(['partial', 'full']).optional().default('partial'),
+  // An optional primary for prebuilt snapshots and package bundles. Keep the
+  // original S3 settings as a read-only fallback until the old objects expire.
+  KORTIX_PROJECT_SNAPSHOT_PLATINUM_BUCKET: optStr,
+  KORTIX_PROJECT_SNAPSHOT_PLATINUM_ENDPOINT: optUrl('').refine((value) => {
+    if (!value) return true;
+    try {
+      const url = new URL(value);
+      const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+      return (url.protocol === 'https:' || loopback) && !url.username && !url.password &&
+        !url.search && !url.hash && ['/', '/v1/s3', '/v1/s3/'].includes(url.pathname);
+    } catch {
+      return false;
+    }
+  }, { message: 'Use an HTTPS S3 origin or /v1/s3 endpoint. Only loopback may use HTTP.' }),
+  KORTIX_PROJECT_SNAPSHOT_PLATINUM_ACCESS_KEY_ID: optStr,
+  KORTIX_PROJECT_SNAPSHOT_PLATINUM_SECRET_ACCESS_KEY: optStr,
   KORTIX_PROJECT_SNAPSHOT_S3_BUCKET: optStr,
   KORTIX_PROJECT_SNAPSHOT_S3_REGION: optStr,
   KORTIX_PROJECT_SNAPSHOT_S3_ENDPOINT: optUrl(''),
@@ -867,6 +884,17 @@ const envSchema = z.object({
   AUDIT_ARCHIVE_FORCE_PATH_STYLE: optBoolFalse,
   AUDIT_ARCHIVE_ACCESS_KEY_ID: optStr,
   AUDIT_ARCHIVE_SECRET_ACCESS_KEY: optStr,
+  // A second locked bucket for whole weeks (Monday 00:00 UTC, the audit partitions): those from
+  // NEXT_FROM_WEEK on, and before NEXT_UNTIL_WEEK when it is set. Every other week stays in the
+  // bucket above, and the export reads both. FROM must be a week that is not exported yet. Once a
+  // week is in this bucket keep these settings until it expires: to go back, set NEXT_UNTIL_WEEK.
+  AUDIT_ARCHIVE_NEXT_FROM_WEEK: optStr,
+  AUDIT_ARCHIVE_NEXT_UNTIL_WEEK: optStr,
+  AUDIT_ARCHIVE_NEXT_BUCKET: optStr,
+  AUDIT_ARCHIVE_NEXT_REGION: optStr,
+  AUDIT_ARCHIVE_NEXT_ENDPOINT: optUrl(''),
+  AUDIT_ARCHIVE_NEXT_ACCESS_KEY_ID: optStr,
+  AUDIT_ARCHIVE_NEXT_SECRET_ACCESS_KEY: optStr,
   /** Read rate cap (rows per second) for the export and the legacy-table tally: the job must not compete with ingest for IO. */
   AUDIT_ARCHIVE_ROWS_PER_SECOND: optInt(5_000),
 
@@ -913,6 +941,7 @@ const envSchema = z.object({
   // Storage, exactly as before. `s3` = the same bucket names (or their
   // KORTIX_STORAGE_S3_BUCKETS mapping) on the endpoint below. Object keys are
   // the same in both stores; copy the objects before switching.
+  KORTIX_STORAGE_DRAIN: z.enum(['', 'enabled']).optional().default(''),
   KORTIX_STORAGE_BACKEND: z.enum(['', 'supabase', 's3']).optional().default(''),
   /** S3-compatible endpoint. Empty = the AWS regional endpoint. */
   KORTIX_STORAGE_S3_ENDPOINT: optUrl(''),
@@ -954,6 +983,12 @@ const envSchema = z.object({
   KORTIX_CAPTURE_S3_CREATE_BUCKET: optBoolFalse,
   KORTIX_CAPTURE_S3_ACCESS_KEY_ID: optStr,
   KORTIX_CAPTURE_S3_SECRET_ACCESS_KEY: optStr,
+  // Managed Capture on Platinum. The server uses the S3 pair. Only the API
+  // mints short-lived device credentials with the volume-scoped API key.
+  KORTIX_CAPTURE_PLATINUM_VOLUME_ID: optStr,
+  KORTIX_CAPTURE_PLATINUM_API_KEY: optStr,
+  KORTIX_CAPTURE_PLATINUM_ACCESS_KEY_ID: optStr,
+  KORTIX_CAPTURE_PLATINUM_SECRET_ACCESS_KEY: optStr,
   // Credential issuer: STS AssumeRole with an inline session policy that
   // narrows the role to one device's prefix. AWS: the Terraform device role
   // (trusts the API task role). MinIO: any ARN; MinIO enforces the session
@@ -992,8 +1027,8 @@ const envSchema = z.object({
   // Managed PI (flag `managed_pi`): sessions on Platinum's /v1/agents and
   // /v1/sessions instead of kortixd. `off` is the kill switch: the flag then
   // resolves off for every project. Unset or `on` leaves it to each project
-  // (default off). It uses PLATINUM_API_URL and PLATINUM_API_KEY unless the
-  // two overrides below name another Platinum (a local control plane in dev).
+  // (default off). It runs only where MANAGED_PI_API_URL and MANAGED_PI_API_KEY
+  // are both set; it never falls back to PLATINUM_API_URL / PLATINUM_API_KEY.
   // The key must be minted by an owner or admin of a Platinum org that has the
   // `agents` grant: each session stores its gateway credential as a Platinum
   // secret, and a member or userless key gets 403 owner_admin_only.
@@ -1381,6 +1416,44 @@ function validateEnv(): z.infer<typeof envSchema> {
 
   // Use raw values for conditional checks (schema may have failed)
   const raw = result.success ? result.data : (process.env as Record<string, string | undefined>);
+
+  // A partial override could send default task credentials to the wrong
+  // endpoint, or silently resume writing to the old bucket during a rollout.
+  if (result.success) {
+    const settings = result.data;
+    const archiveProblem = nextArchiveProblem(settings);
+    if (archiveProblem) issues.push({ var: 'AUDIT_ARCHIVE_NEXT_FROM_WEEK', message: archiveProblem, level: 'error' });
+    const capture = [
+      settings.KORTIX_CAPTURE_PLATINUM_VOLUME_ID,
+      settings.KORTIX_CAPTURE_PLATINUM_API_KEY,
+      settings.KORTIX_CAPTURE_PLATINUM_ACCESS_KEY_ID,
+      settings.KORTIX_CAPTURE_PLATINUM_SECRET_ACCESS_KEY,
+    ].map((value) => value.trim());
+    if (capture.some(Boolean) && (
+      !capture.every(Boolean) || !/^vol_[A-Z0-9]{26}$/.test(capture[0]!) ||
+      settings.KORTIX_CAPTURE_S3_CREATE_BUCKET || settings.KORTIX_CAPTURE_S3_PROXY_TARGET ||
+      settings.KORTIX_CAPTURE_INDEX_POLL_SECONDS < 1
+    )) {
+      issues.push({
+        var: 'KORTIX_CAPTURE_PLATINUM_VOLUME_ID',
+        message: 'Set the Capture volume ID, volume-scoped API key and S3 pair together. Enable index polling and disable bucket creation and proxying.',
+        level: 'error',
+      });
+    }
+    const target = [
+      settings.KORTIX_PROJECT_SNAPSHOT_PLATINUM_BUCKET,
+      settings.KORTIX_PROJECT_SNAPSHOT_PLATINUM_ENDPOINT,
+      settings.KORTIX_PROJECT_SNAPSHOT_PLATINUM_ACCESS_KEY_ID,
+      settings.KORTIX_PROJECT_SNAPSHOT_PLATINUM_SECRET_ACCESS_KEY,
+    ].map((value) => value.trim());
+    if (target.some(Boolean) && (!target.every(Boolean) || settings.KORTIX_PROJECT_SNAPSHOT_S3_CREATE_BUCKET)) {
+      issues.push({
+        var: 'KORTIX_PROJECT_SNAPSHOT_PLATINUM_BUCKET',
+        message: 'Set the bucket, endpoint and both scoped credentials together, with automatic bucket creation off.',
+        level: 'error',
+      });
+    }
+  }
 
   // ── Conditional: sandbox provider credentials ───────────────────────────
   // On the managed cloud (billing on) a missing provider key is a hard error —
@@ -1837,6 +1910,10 @@ export const config = {
   KORTIX_HOSTING_IN_EU: env.KORTIX_HOSTING_IN_EU,
   KORTIX_PROJECT_SNAPSHOT_MODE: env.KORTIX_PROJECT_SNAPSHOT_MODE,
   KORTIX_GIT_OBJECT_STORE: env.KORTIX_GIT_OBJECT_STORE,
+  KORTIX_PROJECT_SNAPSHOT_PLATINUM_BUCKET: env.KORTIX_PROJECT_SNAPSHOT_PLATINUM_BUCKET,
+  KORTIX_PROJECT_SNAPSHOT_PLATINUM_ENDPOINT: env.KORTIX_PROJECT_SNAPSHOT_PLATINUM_ENDPOINT,
+  KORTIX_PROJECT_SNAPSHOT_PLATINUM_ACCESS_KEY_ID: env.KORTIX_PROJECT_SNAPSHOT_PLATINUM_ACCESS_KEY_ID,
+  KORTIX_PROJECT_SNAPSHOT_PLATINUM_SECRET_ACCESS_KEY: env.KORTIX_PROJECT_SNAPSHOT_PLATINUM_SECRET_ACCESS_KEY,
   KORTIX_PROJECT_SNAPSHOT_S3_BUCKET: env.KORTIX_PROJECT_SNAPSHOT_S3_BUCKET,
   KORTIX_PROJECT_SNAPSHOT_S3_REGION: env.KORTIX_PROJECT_SNAPSHOT_S3_REGION,
   KORTIX_PROJECT_SNAPSHOT_S3_ENDPOINT: env.KORTIX_PROJECT_SNAPSHOT_S3_ENDPOINT,
@@ -1856,6 +1933,13 @@ export const config = {
   AUDIT_ARCHIVE_FORCE_PATH_STYLE: env.AUDIT_ARCHIVE_FORCE_PATH_STYLE,
   AUDIT_ARCHIVE_ACCESS_KEY_ID: env.AUDIT_ARCHIVE_ACCESS_KEY_ID,
   AUDIT_ARCHIVE_SECRET_ACCESS_KEY: env.AUDIT_ARCHIVE_SECRET_ACCESS_KEY,
+  AUDIT_ARCHIVE_NEXT_FROM_WEEK: env.AUDIT_ARCHIVE_NEXT_FROM_WEEK,
+  AUDIT_ARCHIVE_NEXT_UNTIL_WEEK: env.AUDIT_ARCHIVE_NEXT_UNTIL_WEEK,
+  AUDIT_ARCHIVE_NEXT_BUCKET: env.AUDIT_ARCHIVE_NEXT_BUCKET,
+  AUDIT_ARCHIVE_NEXT_REGION: env.AUDIT_ARCHIVE_NEXT_REGION,
+  AUDIT_ARCHIVE_NEXT_ENDPOINT: env.AUDIT_ARCHIVE_NEXT_ENDPOINT,
+  AUDIT_ARCHIVE_NEXT_ACCESS_KEY_ID: env.AUDIT_ARCHIVE_NEXT_ACCESS_KEY_ID,
+  AUDIT_ARCHIVE_NEXT_SECRET_ACCESS_KEY: env.AUDIT_ARCHIVE_NEXT_SECRET_ACCESS_KEY,
   AUDIT_ARCHIVE_ROWS_PER_SECOND: env.AUDIT_ARCHIVE_ROWS_PER_SECOND,
   KORTIX_CAPTURE_S3_BUCKET: env.KORTIX_CAPTURE_S3_BUCKET,
   KORTIX_CAPTURE_S3_REGION: env.KORTIX_CAPTURE_S3_REGION,
@@ -1866,6 +1950,10 @@ export const config = {
   KORTIX_CAPTURE_S3_CREATE_BUCKET: env.KORTIX_CAPTURE_S3_CREATE_BUCKET,
   KORTIX_CAPTURE_S3_ACCESS_KEY_ID: env.KORTIX_CAPTURE_S3_ACCESS_KEY_ID,
   KORTIX_CAPTURE_S3_SECRET_ACCESS_KEY: env.KORTIX_CAPTURE_S3_SECRET_ACCESS_KEY,
+  KORTIX_CAPTURE_PLATINUM_VOLUME_ID: env.KORTIX_CAPTURE_PLATINUM_VOLUME_ID,
+  KORTIX_CAPTURE_PLATINUM_API_KEY: env.KORTIX_CAPTURE_PLATINUM_API_KEY,
+  KORTIX_CAPTURE_PLATINUM_ACCESS_KEY_ID: env.KORTIX_CAPTURE_PLATINUM_ACCESS_KEY_ID,
+  KORTIX_CAPTURE_PLATINUM_SECRET_ACCESS_KEY: env.KORTIX_CAPTURE_PLATINUM_SECRET_ACCESS_KEY,
   KORTIX_CAPTURE_STS_ROLE_ARN: env.KORTIX_CAPTURE_STS_ROLE_ARN,
   KORTIX_CAPTURE_STS_ENDPOINT: env.KORTIX_CAPTURE_STS_ENDPOINT,
   KORTIX_CAPTURE_SQS_QUEUE_URL: env.KORTIX_CAPTURE_SQS_QUEUE_URL,
@@ -1881,6 +1969,7 @@ export const config = {
   KORTIX_CONFIG_ARCHIVE_S3_PREFIX: env.KORTIX_CONFIG_ARCHIVE_S3_PREFIX,
   KORTIX_CONFIG_ARCHIVE_RETAIN_PER_PROJECT: env.KORTIX_CONFIG_ARCHIVE_RETAIN_PER_PROJECT,
   KORTIX_CONFIG_ARCHIVE_PUBLIC_URL: env.KORTIX_CONFIG_ARCHIVE_PUBLIC_URL,
+  KORTIX_STORAGE_DRAIN: env.KORTIX_STORAGE_DRAIN,
   KORTIX_STORAGE_BACKEND: env.KORTIX_STORAGE_BACKEND,
   KORTIX_STORAGE_S3_ENDPOINT: env.KORTIX_STORAGE_S3_ENDPOINT,
   KORTIX_STORAGE_S3_PUBLIC_ENDPOINT: env.KORTIX_STORAGE_S3_PUBLIC_ENDPOINT,
@@ -2104,16 +2193,14 @@ export const config = {
   },
 
   /**
-   * Where Managed PI is called, for the `managed_pi` provider only. The override is a
-   * pair: either MANAGED_PI_API_URL or MANAGED_PI_API_KEY set means both come from
-   * MANAGED_PI_* (one of them missing is no target, never a Platinum key sent to
-   * another host). Neither set: PLATINUM_API_URL / PLATINUM_API_KEY. Nothing else
-   * reads the overrides.
+   * Where Managed PI is called, for the `managed_pi` provider only: MANAGED_PI_API_URL
+   * with MANAGED_PI_API_KEY, both set, or no target. Never PLATINUM_API_URL /
+   * PLATINUM_API_KEY: an environment opts in by naming its Managed PI target, so a
+   * deployment never reaches the Platinum its sandboxes use by accident.
    */
   managedPiTarget(): { url: string; key: string } | null {
-    const override = !!(this.MANAGED_PI_API_URL || this.MANAGED_PI_API_KEY);
-    const url = override ? this.MANAGED_PI_API_URL : this.PLATINUM_API_URL;
-    const key = override ? this.MANAGED_PI_API_KEY : this.PLATINUM_API_KEY;
+    const url = this.MANAGED_PI_API_URL;
+    const key = this.MANAGED_PI_API_KEY;
     return url && key ? { url: url.replace(/\/+$/, ''), key } : null;
   },
 

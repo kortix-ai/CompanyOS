@@ -10,6 +10,8 @@ import { issuedBeforePasswordChange } from '../shared/password-change';
 import { appBrowserNavigation, appFrameAncestors, PROXY_PAGE_SYMBOL, PROXY_PAGE_TOKENS } from './public-proxy-status';
 import { appViewerSecret, encodeAppViewerContext, mintAppViewerToken, normalizeViewerTokenScope, resolveAppViewerIdentity, type ViewerIdentity } from './viewer';
 import { appCallerTokenSubject, resolveAppCaller, type AppCaller, type AppCallerCredential } from './caller-identity';
+import { agentMayOpenApp } from '../iam/agent-scope';
+import { requestAccessFields } from '../iam/request-access';
 
 function accessTokenMatchesMode(
   token: ReturnType<typeof verifyAppAccessToken>,
@@ -54,10 +56,32 @@ async function accessTokenAuthorizesRequest(
   if (!accessTokenMatchesMode(token, app)) return false;
   if (token!.kind === 'password') return true;
   if (!token!.userId) return false;
+  // An agent's link: its session token's agent decides, as for its bearer.
+  if (token!.tid) return agentLinkMayOpen(app, token!.tid);
   // A person's link or cookie issued before their last password change is
   // void (CASA ASVS 2.2.2): they open the App from Kortix again.
   if (await issuedBeforePasswordChange(token!.userId, appAccessIssuedAt(token!) * 1000)) return false;
   return verifyUserAccess(app, token!.userId);
+}
+
+/**
+ * An agent's link or cookie (`tid`): the session token that asked for it is
+ * still live, and its agent may open the App, judged as the gate judges its
+ * bearer. A revoked token or a narrowed grant ends the link.
+ */
+export async function agentLinkMayOpen(app: AppAccessRow, tokenId: string): Promise<boolean> {
+  const result = await validateAccountTokenById(tokenId).catch(() => null);
+  if (!result?.isValid || !result.userId || result.accountId !== app.accountId) return false;
+  if (result.sessionId && result.agentGrant) {
+    return appAccessibleToAgentSession(app, {
+      userId: result.userId,
+      actingTokenId: tokenId,
+      sessionId: result.sessionId,
+      projectId: result.projectId ?? null,
+      agentGrant: result.agentGrant,
+    });
+  }
+  return appAccessibleToUser(app, result.userId, tokenId);
 }
 
 /**
@@ -298,6 +322,13 @@ function judgedAsAgent(
   principal: AppBearerPrincipal,
 ): principal is AppBearerPrincipal & { sessionId: string; agentGrant: AgentGrant } {
   return Boolean(app.agentPrincipal && principal.sessionId && principal.agentGrant);
+}
+
+/** A same-project agent session whose `apps` grant leaves this restricted or private App out. */
+function agentAppGrantMissing(app: AppAccessRow, principal: AppBearerPrincipal & { agentGrant: AgentGrant }): boolean {
+  if (app.accessMode !== 'restricted' && app.accessMode !== 'private') return false;
+  if (!principal.projectId || principal.projectId !== app.projectId) return false;
+  return !agentMayOpenApp(principal.agentGrant, app.slug);
 }
 
 async function credentialMayOpenApp(
@@ -569,6 +600,18 @@ async function resolveEndpointViewer(
         userId = caller.subjectUserId;
         agentViewer = caller.agent !== null || judgedAsAgent(app, principal);
       }
+    } else if (principal && judgedAsAgent(app, principal) && app.slug && agentAppGrantMissing(app, principal)) {
+      // An agent session the App's grant leaves out: a grant fixes it, so say
+      // so instead of claiming nobody is signed in.
+      return Response.json(
+        {
+          error: 'agent_app_not_granted',
+          code: 'agent_app_not_granted',
+          error_description: `Agent "${principal.agentGrant.agent}" is not granted the App "${app.slug}". Ask for it: ${requestAccessFields('app', app.slug).ask}`,
+          ...requestAccessFields('app', app.slug),
+        },
+        { status: 403, headers: noStore },
+      );
     }
   }
   if (!userId) {
@@ -710,6 +753,7 @@ export function renewedAppAccessCookie(
       sessionKind: payload.sessionKind,
       // The original issue time, so the password-change check still sees it.
       authTime: appAccessIssuedAt(payload),
+      actingTokenId: payload.tid,
       revision: app.accessRevision,
       expiresAt: new Date(now.getTime() + APP_SESSION_SECONDS * 1000),
     },
@@ -903,6 +947,7 @@ export async function authorizeAppRequest(
         aal: verified!.aal,
         sessionKind: verified?.sessionKind,
         authTime: verified?.authTime,
+        actingTokenId: verified?.tid,
         revision: app.accessRevision,
         expiresAt: new Date(Date.now() + 8 * 60 * 60_000),
       }, secret);

@@ -56,7 +56,6 @@ import { useFileExplorerSource } from '../explorer-source';
 import { buildGitStatusMap } from '../hooks';
 import {
   forEachLimit,
-  inFlightPaths,
   MAX_UPLOAD_BYTES,
   partitionUploadBatch,
   resolveUploadTarget,
@@ -307,10 +306,29 @@ export function DriveExplorer({
   const [isDragOverPage, setIsDragOverPage] = useState(false);
   // Project-wide, so a batch keeps going (and its tray keeps reporting) after
   // this folder view unmounts. The tray itself is in the project shell.
-  const uploads = useDriveUploads((s) => s.uploads);
+  // Select only the joined in-flight path key so XHR progress `sent` ticks
+  // never re-render the explorer.
+  const inFlightUploadKey = useDriveUploads((s) => {
+    let key = '';
+    for (const u of s.uploads) {
+      if (u.status !== 'queued' && u.status !== 'uploading') continue;
+      const path = u.targetPath ? `${u.targetPath.replace(/\/+$/, '')}/${u.file.name}` : u.file.name;
+      key += key ? `\u0000${path}` : path;
+    }
+    return key;
+  });
   // Cards and rows still on their way up (an upload, or a New file not yet
   // created) show a spinner and defer their preview until the server has them.
-  const uploadingPaths = useMemo(() => inFlightPaths(uploads, pending), [uploads, pending]);
+  const uploadingPaths = useMemo(() => {
+    const paths = new Set<string>();
+    if (inFlightUploadKey) {
+      for (const path of inFlightUploadKey.split('\u0000')) paths.add(path);
+    }
+    for (const p of pending) {
+      if (p.node.type === 'file' && !('seen' in p)) paths.add(p.node.path);
+    }
+    return paths;
+  }, [inFlightUploadKey, pending]);
   const dragPageCounter = useRef(0);
 
   const [createKind, setCreateKind] = useState<DriveCreateKind | null>(null);
@@ -601,7 +619,12 @@ export function DriveExplorer({
         ok = true;
         patch({ status: 'done', sent: upload.file.size });
       } catch (err) {
-        patch({ status: 'error', error: err instanceof Error ? err.message : undefined });
+        patch({
+          status: 'error',
+          error: err instanceof Error ? err.message : undefined,
+          // The upload type policy refused this file (415): the same file gets the same answer.
+          ...((err as { status?: unknown } | null)?.status === 415 ? { retry: undefined } : {}),
+        });
       } finally {
         if (shownIn !== null) settlePending(shownIn, upload.file.name, ok);
       }
@@ -675,7 +698,8 @@ export function DriveExplorer({
    * files were dropped ONTO; without it the batch lands in the folder in view.
    *
    * Oversized files are refused before any bytes move — see `upload-batch.ts`.
-   * One failed file never stops the rest; its tray row offers Retry.
+   * One failed file never stops the rest; its tray row offers Retry, unless
+   * the server refused the file's type.
    */
   const handleUploadFiles = useCallback(
     async (fileList: FileList | File[], targetDirPath?: string) => {

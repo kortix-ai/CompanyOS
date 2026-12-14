@@ -25,7 +25,7 @@ import { projectReadView } from '../lib/project-read-view';
 import { listOpenAsks, parseAskId } from '../lib/session-asks';
 import { getColleagueAccessAsk } from '../lib/colleague-access';
 import { decideGrantRequest, getGrantRequest } from '../lib/grant-requests';
-import { credentialHeadersOf } from './grant-requests';
+import { credentialHeadersOf, grantDeciderOf } from '../lib/http-grant-decider';
 import { ASK_SESSION_NOT_VISIBLE, askSessionVisible, visibleAskSessionIds, type AskVisibilityCaller } from '../lib/ask-visibility';
 import { answerColleagueAccessAsk } from '../lib/colleague-access-answer';
 import { readAskSessions } from '../lib/session-ask-sessions';
@@ -210,7 +210,8 @@ export function registerSessionAsksRoutes(): void {
         // Who may allow is who may grant, whatever session asked: the granting
         // route decides, run as this person (lib/grant-requests.ts).
         const deliver = decision === 'allow' || (await mayRunSessionAgent(c, loaded, projectId, row.sessionId));
-        const answer = await decideGrantRequest({ row, decision, decidedBy: loaded.userId, credentialHeaders: credentialHeadersOf(c), deliver });
+        const mayDecide = grantDeciderOf(c, loaded, projectId);
+        const answer = await decideGrantRequest({ row, decision, decidedBy: loaded.userId, credentialHeaders: credentialHeadersOf(c), deliver, mayDecide: () => mayDecide(row) });
         return c.json(answer.body, answer.status as 200 | 403 | 404 | 409);
       }
 

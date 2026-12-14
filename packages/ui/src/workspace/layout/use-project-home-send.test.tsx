@@ -31,7 +31,7 @@ afterAll(() => {
  * navigation it ends in); the send under test is the real one.
  */
 type CreateOptions = {
-  create: { pending_prompt?: { text: string; parts?: unknown[] } };
+  create: { pending_prompt?: { text: string; parts?: unknown[] }; file_scope?: string[] | null };
   onNavigate: (sessionId: string) => void;
   onError: () => void;
 };
@@ -165,4 +165,21 @@ test('a retried send creates one session whose first prompt carries the text and
   expect(created[0]?.create.pending_prompt?.text).toBe(TEXT);
   expect(created[0]?.create.pending_prompt?.parts).toEqual([{ type: 'text', text: TEXT }, PART]);
   expect(retried.released).toHaveBeenCalledTimes(1);
+});
+
+test('the Your files choice reaches the create as file_scope; no choice sends no file_scope', async () => {
+  // One home per send: a home holds its next send until the session it created opens.
+  for (const options of [{ file_scope: ['notes', 'plan.md'] }, { file_scope: [] }, {}]) {
+    const current = mount();
+    await current().send(TEXT, undefined, options);
+    await flush();
+    act(() => renderer?.unmount());
+    renderer = undefined;
+  }
+
+  expect(created).toHaveLength(3);
+  expect(created[0]?.create.file_scope).toEqual(['notes', 'plan.md']);
+  expect(created[1]?.create.file_scope).toEqual([]);
+  // No choice: the key stays out, so the API applies the person's saved default.
+  expect('file_scope' in (created[2]?.create ?? {})).toBe(false);
 });

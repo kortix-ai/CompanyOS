@@ -112,6 +112,7 @@ import { GitDiffIcon as GitDiffGlyph } from 'phosphor-react-native/src/icons/Git
 import { GitPullRequestIcon as GitPullRequestGlyph } from 'phosphor-react-native/src/icons/GitPullRequest';
 import { GithubLogoIcon as GithubLogoGlyph } from 'phosphor-react-native/src/icons/GithubLogo';
 import { GlobeIcon as GlobeGlyph } from 'phosphor-react-native/src/icons/Globe';
+import { GoogleLogoIcon as GoogleLogoGlyph } from 'phosphor-react-native/src/icons/GoogleLogo';
 import { HashIcon as HashGlyph } from 'phosphor-react-native/src/icons/Hash';
 import { HeadphonesIcon as HeadphonesGlyph } from 'phosphor-react-native/src/icons/Headphones';
 import { HeartIcon as HeartGlyph } from 'phosphor-react-native/src/icons/Heart';
@@ -125,6 +126,7 @@ import { LifebuoyIcon as LifebuoyGlyph } from 'phosphor-react-native/src/icons/L
 import { LightbulbIcon as LightbulbGlyph } from 'phosphor-react-native/src/icons/Lightbulb';
 import { LightningIcon as LightningGlyph } from 'phosphor-react-native/src/icons/Lightning';
 import { LinkSimpleIcon as LinkSimpleGlyph } from 'phosphor-react-native/src/icons/LinkSimple';
+import { LinkedinLogoIcon as LinkedinLogoGlyph } from 'phosphor-react-native/src/icons/LinkedinLogo';
 import { ListChecksIcon as ListChecksGlyph } from 'phosphor-react-native/src/icons/ListChecks';
 import { ListIcon as ListGlyph } from 'phosphor-react-native/src/icons/List';
 import { LockIcon as LockGlyph } from 'phosphor-react-native/src/icons/Lock';
@@ -154,6 +156,7 @@ import { PushPinIcon as PushPinGlyph } from 'phosphor-react-native/src/icons/Pus
 import { PushPinSlashIcon as PushPinSlashGlyph } from 'phosphor-react-native/src/icons/PushPinSlash';
 import { QuestionIcon as QuestionGlyph } from 'phosphor-react-native/src/icons/Question';
 import { ReadCvLogoIcon as ReadCvLogoGlyph } from 'phosphor-react-native/src/icons/ReadCvLogo';
+import { RedditLogoIcon as RedditLogoGlyph } from 'phosphor-react-native/src/icons/RedditLogo';
 import { RepeatIcon as RepeatGlyph } from 'phosphor-react-native/src/icons/Repeat';
 import { RobotIcon as RobotGlyph } from 'phosphor-react-native/src/icons/Robot';
 import { ScissorsIcon as ScissorsGlyph } from 'phosphor-react-native/src/icons/Scissors';
@@ -178,6 +181,7 @@ import { TargetIcon as TargetGlyph } from 'phosphor-react-native/src/icons/Targe
 import { TerminalIcon as TerminalGlyph } from 'phosphor-react-native/src/icons/Terminal';
 import { TerminalWindowIcon as TerminalWindowGlyph } from 'phosphor-react-native/src/icons/TerminalWindow';
 import { TextTIcon as TextTGlyph } from 'phosphor-react-native/src/icons/TextT';
+import { TiktokLogoIcon as TiktokLogoGlyph } from 'phosphor-react-native/src/icons/TiktokLogo';
 import { TrashIcon as TrashGlyph } from 'phosphor-react-native/src/icons/Trash';
 import { TrayIcon as TrayGlyph } from 'phosphor-react-native/src/icons/Tray';
 import { TreeStructureIcon as TreeStructureGlyph } from 'phosphor-react-native/src/icons/TreeStructure';
@@ -197,6 +201,8 @@ import { WifiHighIcon as WifiHighGlyph } from 'phosphor-react-native/src/icons/W
 import { WifiSlashIcon as WifiSlashGlyph } from 'phosphor-react-native/src/icons/WifiSlash';
 import { XCircleIcon as XCircleGlyph } from 'phosphor-react-native/src/icons/XCircle';
 import { XIcon as XGlyph } from 'phosphor-react-native/src/icons/X';
+import { XLogoIcon as XLogoGlyph } from 'phosphor-react-native/src/icons/XLogo';
+import { YoutubeLogoIcon as YoutubeLogoGlyph } from 'phosphor-react-native/src/icons/YoutubeLogo';
 
 import { withAppWeight, withFixedWeight } from './bind';
 
@@ -311,6 +317,7 @@ export const GitDiffIcon = withAppWeight(GitDiffGlyph, 'GitDiffIcon');
 export const GitPullRequestIcon = withAppWeight(GitPullRequestGlyph, 'GitPullRequestIcon');
 export const GithubLogoIcon = withAppWeight(GithubLogoGlyph, 'GithubLogoIcon');
 export const GlobeIcon = withAppWeight(GlobeGlyph, 'GlobeIcon');
+export const GoogleLogoIcon = withAppWeight(GoogleLogoGlyph, 'GoogleLogoIcon');
 export const HashIcon = withAppWeight(HashGlyph, 'HashIcon');
 export const HeadphonesIcon = withAppWeight(HeadphonesGlyph, 'HeadphonesIcon');
 export const HeartIcon = withAppWeight(HeartGlyph, 'HeartIcon');
@@ -324,6 +331,7 @@ export const LifebuoyIcon = withAppWeight(LifebuoyGlyph, 'LifebuoyIcon');
 export const LightbulbIcon = withAppWeight(LightbulbGlyph, 'LightbulbIcon');
 export const LightningIcon = withAppWeight(LightningGlyph, 'LightningIcon');
 export const LinkSimpleIcon = withAppWeight(LinkSimpleGlyph, 'LinkSimpleIcon');
+export const LinkedinLogoIcon = withAppWeight(LinkedinLogoGlyph, 'LinkedinLogoIcon');
 export const ListChecksIcon = withAppWeight(ListChecksGlyph, 'ListChecksIcon');
 export const ListIcon = withAppWeight(ListGlyph, 'ListIcon');
 export const LockIcon = withAppWeight(LockGlyph, 'LockIcon');
@@ -355,6 +363,7 @@ export const PushPinIcon = withAppWeight(PushPinGlyph, 'PushPinIcon');
 export const PushPinSlashIcon = withAppWeight(PushPinSlashGlyph, 'PushPinSlashIcon');
 export const QuestionIcon = withAppWeight(QuestionGlyph, 'QuestionIcon');
 export const ReadCvLogoIcon = withAppWeight(ReadCvLogoGlyph, 'ReadCvLogoIcon');
+export const RedditLogoIcon = withAppWeight(RedditLogoGlyph, 'RedditLogoIcon');
 export const RepeatIcon = withAppWeight(RepeatGlyph, 'RepeatIcon');
 export const RobotIcon = withAppWeight(RobotGlyph, 'RobotIcon');
 export const ScissorsIcon = withAppWeight(ScissorsGlyph, 'ScissorsIcon');
@@ -379,6 +388,7 @@ export const TargetIcon = withAppWeight(TargetGlyph, 'TargetIcon');
 export const TerminalIcon = withAppWeight(TerminalGlyph, 'TerminalIcon');
 export const TerminalWindowIcon = withAppWeight(TerminalWindowGlyph, 'TerminalWindowIcon');
 export const TextTIcon = withAppWeight(TextTGlyph, 'TextTIcon');
+export const TiktokLogoIcon = withAppWeight(TiktokLogoGlyph, 'TiktokLogoIcon');
 export const TrashIcon = withAppWeight(TrashGlyph, 'TrashIcon');
 export const TrayIcon = withAppWeight(TrayGlyph, 'TrayIcon');
 export const TreeStructureIcon = withAppWeight(TreeStructureGlyph, 'TreeStructureIcon');
@@ -398,6 +408,8 @@ export const WifiHighIcon = withAppWeight(WifiHighGlyph, 'WifiHighIcon');
 export const WifiSlashIcon = withAppWeight(WifiSlashGlyph, 'WifiSlashIcon');
 export const XCircleIcon = withAppWeight(XCircleGlyph, 'XCircleIcon');
 export const XIcon = withAppWeight(XGlyph, 'XIcon');
+export const XLogoIcon = withAppWeight(XLogoGlyph, 'XLogoIcon');
+export const YoutubeLogoIcon = withAppWeight(YoutubeLogoGlyph, 'YoutubeLogoIcon');
 
 export type { AppIcon, AppIconProps } from './bind';
 export { DEFAULT_ICON_WEIGHT } from './icon-config';

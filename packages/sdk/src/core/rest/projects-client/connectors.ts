@@ -1655,12 +1655,22 @@ export async function setAgentConnectorAccess(
   agentName: string,
   slug: string,
   accounts: AgentConnectorAccessInput[],
+  options?: {
+    /**
+     * With `path_access` on: when the save leaves the agent no account on the
+     * connector, the connector also leaves the agent's `connectors` list in
+     * the same config version. `allSlugs`: every connector of the workspace,
+     * to list the others when the list is `all`. The answer's `revoked` says
+     * whether it left; an API with the flag off ignores it (no `revoked`).
+     */
+    revoke?: { allSlugs: readonly string[] };
+  },
 ) {
   return throwIfRulesHeld(
     unwrap(
-      await backendApi.put<{ ok: true; agent: string; slug: string }>(
+      await backendApi.put<{ ok: true; agent: string; slug: string; revoked?: boolean }>(
         `/connectors/workspaces/${projectId}/agents/${encodeURIComponent(agentName)}/access/${encodeURIComponent(slug)}`,
-        { accounts },
+        { accounts, ...(options?.revoke ? { revoke: { all_slugs: [...options.revoke.allSlugs] } } : {}) },
       ),
     ),
   );

@@ -18,6 +18,7 @@
 
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
+import { HUMAN_ONLY_ACTIONS } from '../../iam/agent-principal';
 import type { AppEnv } from '../../types';
 import { projectSecrets } from '@kortix/db';
 import { GrantSecretToAgentInputSchema, GrantSecretToAgentResultSchema } from '@kortix/api-contract';
@@ -36,6 +37,7 @@ import {
 } from '../lib/agent-config-v2';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
+import { agentConfigNotShared, agentConfigUnread } from '../lib/agent-config-access';
 import { hiddenResourcesForWrite } from '../lib/project-resources';
 import { PROJECT_ACTIONS, authorize } from '../../iam';
 import { actorOf } from '../../iam/actor';
@@ -54,14 +56,14 @@ import { rethrowDatabaseError } from '../../shared/database-errors';
 import { workspaceIdParam } from '../../shared/route-params';
 import { requestConfigWriter } from '../../middleware/config-writer';
 import { HELD_CHANGE_DESCRIPTION } from '../lib/held-change-response';
-import { agentTreePath } from '../../iam/path-access';
+import { AGENT_FILE_WRITE_OPERATION_ACTION, agentTreePath } from '../../iam/path-access';
 import { assertConfigWriteGate } from '../lib/config-write-gate';
 
 // `'all'` = every item the launcher can see; a list = an explicit allowlist;
 // `[]` = none. Mirrors the AgentSpec GrantSet.
 // `"*"` (kortix.yaml's spelling) is accepted as `all`; the write emits `"*"`.
 const AgentGrantBody = z.object({
-  kind: z.enum(['apps', 'connectors', 'secrets', 'kortix_permissions']),
+  kind: z.enum(['apps', 'connectors', 'secrets', 'kortix_permissions', 'skills', 'commands', 'extensions', 'tools']),
   item: z.string().trim().min(1).max(200),
 });
 
@@ -127,7 +129,7 @@ export function registerAgentScopeRoutes(): void {
       method: 'put',
       path: '/{workspaceId}/agents/{agentName}/scope',
       operationId: 'agents.scope.set',
-      'x-kortix-action': PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
+      'x-kortix-action': AGENT_FILE_WRITE_OPERATION_ACTION,
       'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Set which secrets and connectors an agent may use',
@@ -215,6 +217,7 @@ export function registerAgentScopeRoutes(): void {
       if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
       // A declared agent outside the caller's agent scope is not read or written: it answers as an undeclared one.
       if (await agentHiddenFrom(c, loaded, projectId, agentName, manifest)) return c.json(agentNotFoundBody(manifest, agentName), 404);
+      if (await agentConfigUnread({ actor: loaded.actor, projectId, row: loaded.row }, agentName, manifest)) return c.json(agentConfigNotShared(agentName), 403);
       // Read before the edit below replaces `manifest.raw`.
       const grantsBefore = grantsByAgent(extractAgents(manifest));
 
@@ -306,7 +309,7 @@ export function registerAgentScopeRoutes(): void {
   // POST /:projectId/agents/:agentName/grants
   //
   // Add ONE item to one of an agent's grant lists: an App, a connector, a
-  // secret or a Kortix permission. The write an approved access request runs
+  // secret, a Kortix permission, a skill, a command, an extension or a tool. The write an approved access request runs
   // as the person who approves it (../lib/grant-requests.ts), and a direct
   // "give this agent X" for anyone who may. Only widens. Same gates as /scope:
   // project.agent.write, the agent file's write gate, the grant ceiling for an
@@ -317,12 +320,13 @@ export function registerAgentScopeRoutes(): void {
       method: 'post',
       path: '/{workspaceId}/agents/{agentName}/grants',
       operationId: 'agents.grants.add',
-      'x-kortix-action': PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
+      'x-kortix-action': AGENT_FILE_WRITE_OPERATION_ACTION,
       'x-kortix-exposure': 'agent',
       tags: ['projects'],
-      summary: 'Give an agent one App, connector, secret or Kortix permission',
+      summary: 'Give an agent one App, connector, secret, Kortix permission, skill, command, extension or tool',
       description:
-        'Adds `item` to the agent\'s `kind` list in its YAML (`apps`, `connectors`, `secrets` or `kortix_permissions`). ' +
+        'Adds `item` to the agent\'s `kind` list in its YAML (`apps`, `connectors`, `secrets`, `kortix_permissions`, `skills`, `commands`, `extensions` or `tools`). ' +
+        'An omitted `tools` list already means every tool. A people-only permission is refused (409 `agent_human_only_action`). ' +
         'A list that is `all` or already holds the item is unchanged (`already_granted: true`). Needs project.agent.write; ' +
         'a Kortix permission also needs the writer to hold that permission. An agent\'s change may be held for a person (202).',
       ...auth,
@@ -346,6 +350,9 @@ export function registerAgentScopeRoutes(): void {
       if (!parsed.success) return c.json({ error: 'Invalid body', code: 'invalid_body' }, 400);
       const { kind } = parsed.data;
       const item = kind === 'connectors' ? canonicalConnectorAlias(parsed.data.item) : parsed.data.item;
+      if (kind === 'kortix_permissions' && HUMAN_ONLY_ACTIONS.has(item)) {
+        return c.json({ error: `${item} is for people only: no agent holds it. Do it yourself, or hand the person the link.`, code: 'agent_human_only_action', action: item }, 409);
+      }
       if (kind === 'kortix_permissions') {
         const own = await authorize(await actorOf(c, loaded.row.accountId), item, { type: 'project', id: projectId });
         if (!own.allowed) {
@@ -366,6 +373,7 @@ export function registerAgentScopeRoutes(): void {
       const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
       if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
       if (await agentHiddenFrom(c, loaded, projectId, agentName, manifest)) return c.json(agentNotFoundBody(manifest, agentName), 404);
+      if (await agentConfigUnread({ actor: loaded.actor, projectId, row: loaded.row }, agentName, manifest)) return c.json(agentConfigNotShared(agentName), 403);
       const grantsBefore = grantsByAgent(extractAgents(manifest));
       const applied = widenAgentGrantV2(manifest, agentName, kind, item);
       if (!applied.ok) {
@@ -410,7 +418,7 @@ export function registerAgentScopeRoutes(): void {
       method: 'post',
       path: '/{workspaceId}/secrets/{identifier}/grant',
       operationId: 'secrets.grant',
-      'x-kortix-action': PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
+      'x-kortix-action': AGENT_FILE_WRITE_OPERATION_ACTION,
       'x-kortix-exposure': 'agent',
       tags: ['secrets'],
       summary: 'Grant a secret to an agent',
@@ -524,6 +532,7 @@ export function registerAgentScopeRoutes(): void {
 
       // A declared agent outside the caller's agent scope is not written: the scope route's undeclared-agent answer.
       if (await agentHiddenFrom(c, loaded, projectId, agentName, manifest)) return c.json(agentNotFoundBody(manifest, agentName), 404);
+      if (await agentConfigUnread({ actor: loaded.actor, projectId, row: loaded.row }, agentName, manifest)) return c.json(agentConfigNotShared(agentName), 403);
       const applied = grantSecretToAgentV2(manifest, agentName, identifier, projectIdentifiers);
       if (!applied.ok) {
         return c.json({ error: applied.error, code: 'invalid_grant', ...boundedIssues(applied.issues) }, 400);

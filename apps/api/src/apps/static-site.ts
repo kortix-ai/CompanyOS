@@ -1,3 +1,4 @@
+import { parseRange } from '../shared/byte-range';
 /**
  * Static App hosting: a `static` App is files, so it gets no runtime.
  *
@@ -39,6 +40,7 @@ import { mapWithConcurrency } from '../shared/map-with-concurrency';
 import { getSupabase } from '../shared/supabase';
 import { GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { createS3Bucket, s3StoreFor, safeObjectKey, storageBackend } from '../object-store/bucket-storage';
+import { withStorageWrite } from '../object-store/storage-drain';
 import { retryAppArtifactStorage } from './artifacts';
 import { APP_EDGE_CACHEABLE_HEADER, appPublicResponseHeaders } from './public-proxy-headers';
 import { findSiteIcon } from './site-icon';
@@ -80,6 +82,15 @@ export interface SiteStorage {
   remove(keys: string[]): Promise<void>;
 }
 
+// Project transfers use the adapter directly, outside the publish flow.
+function guardSiteWrites(storage: SiteStorage): SiteStorage {
+  return {
+    open: storage.open,
+    put: (key, body, contentType) => withStorageWrite(() => storage.put(key, body, contentType)),
+    remove: (keys) => withStorageWrite(() => storage.remove(keys)),
+  };
+}
+
 export const blobKey = (accountId: string, sha256: string) => `${accountId}/${sha256}`;
 
 let bucketReady: Promise<void> | null = null;
@@ -110,7 +121,7 @@ const storageHeaders = (extra: Record<string, string> = {}) => ({
   ...extra,
 });
 
-export const supabaseSiteStorage: SiteStorage = {
+export const supabaseSiteStorage: SiteStorage = guardSiteWrites({
   async put(key, body, contentType) {
     await ensureSiteBucket();
     await retryAppArtifactStorage(async () => {
@@ -137,7 +148,7 @@ export const supabaseSiteStorage: SiteStorage = {
     const { error } = await getSupabase().storage.from(APP_SITE_BUCKET).remove(keys);
     if (error) throw error;
   },
-};
+});
 
 function s3Status(error: unknown): number | undefined {
   return (error as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
@@ -148,7 +159,7 @@ function s3Status(error: unknown): number | undefined {
  * Same keys, same answers: a missing object reads as null, a range read
  * streams only the range. The bucket is infrastructure: never created here.
  */
-export const s3SiteStorage: SiteStorage = {
+export const s3SiteStorage: SiteStorage = guardSiteWrites({
   async put(key, body, contentType) {
     const store = s3StoreFor(APP_SITE_BUCKET);
     await retryAppArtifactStorage(async () => {
@@ -193,7 +204,7 @@ export const s3SiteStorage: SiteStorage = {
     const { error } = await createS3Bucket(s3StoreFor(APP_SITE_BUCKET)).remove(keys);
     if (error) throw error;
   },
-};
+});
 
 /** The `app-sites` store `KORTIX_STORAGE_BACKEND` selects. Unset: Supabase Storage. */
 export function appSiteStorage(): SiteStorage {
@@ -294,7 +305,7 @@ export async function publishStaticSite(input: {
   // `reclaimAppSiteBlobs` can no longer delete a blob this deployment names,
   // so a blob found here stays stored. A blob not found is uploaded below.
   const unique = new Map(files.map((file) => [file.sha256, file]));
-  const stored = await db.transaction(async (tx) => {
+  const stored = await withStorageWrite(() => db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`app-site-blobs:${input.accountId}`}))`);
     for (let i = 0; i < files.length; i += ROW_BATCH) {
       await tx
@@ -316,15 +327,15 @@ export async function publishStaticSite(input: {
       for (const row of rows) found.add(row.sha256);
     }
     return found;
-  });
+  }));
   const missing = [...unique.values()].filter((file) => !stored.has(file.sha256));
-  const upload = async (file: SiteFile) => {
+  const upload = (file: SiteFile) => withStorageWrite(async () => {
     await storage.put(blobKey(input.accountId, file.sha256), Bun.file(join(root, file.path)), file.contentType);
     await db
       .insert(appSiteBlobs)
       .values({ accountId: input.accountId, sha256: file.sha256, sizeBytes: file.sizeBytes })
       .onConflictDoNothing();
-  };
+  });
   await mapWithConcurrency(missing.filter((file) => file.sizeBytes <= MAX_COMPRESS_BYTES), UPLOAD_CONCURRENCY, upload);
   await mapWithConcurrency(missing.filter((file) => file.sizeBytes > MAX_COMPRESS_BYTES), LARGE_UPLOAD_CONCURRENCY, upload);
   return {
@@ -397,22 +408,7 @@ export function siteCacheControl(path: string, publicApp: boolean): string {
   return `${scope}, max-age=0, must-revalidate`;
 }
 
-/** One `bytes=a-b` range, or null for none / one this server does not honour. */
-export function parseRange(header: string | null, size: number): { start: number; end: number } | 'invalid' | null {
-  if (!header) return null;
-  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
-  if (!match || (!match[1] && !match[2])) return null;
-  let start: number;
-  let end: number;
-  if (!match[1]) {
-    start = Math.max(0, size - Number(match[2]));
-    end = size - 1;
-  } else {
-    start = Number(match[1]);
-    end = match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
-  }
-  return start > end || start >= size ? 'invalid' : { start, end };
-}
+export { parseRange } from '../shared/byte-range';
 
 /** A replica-local LRU bounded by total bytes. A value over the budget is not kept. */
 export class ByteLru<V> {
@@ -520,19 +516,23 @@ function readSmallBlob(storage: SiteStorage, key: string): Promise<Uint8Array | 
 async function forgetMissingBlob(storage: SiteStorage, accountId: string, file: SiteFile): Promise<void> {
   const { sha256, sizeBytes } = file;
   logger.warn('[apps] app_site_blob_missing', { accountId, sha256 });
-  await db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`app-site-blobs:${accountId}`}))`);
-    await tx.delete(appSiteBlobs).where(and(eq(appSiteBlobs.accountId, accountId), eq(appSiteBlobs.sha256, sha256)));
+  // A draining replica may still read the old backend. It must not use a
+  // miss there to drop a live blob's ledger row after the switch.
+  await withStorageWrite(async () => {
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`app-site-blobs:${accountId}`}))`);
+      await tx.delete(appSiteBlobs).where(and(eq(appSiteBlobs.accountId, accountId), eq(appSiteBlobs.sha256, sha256)));
+    });
+    const present = await storage.open(blobKey(accountId, sha256)).then(
+      async (stream) => {
+        if (!stream) return false;
+        await stream.cancel().catch(() => {});
+        return true;
+      },
+      () => true,
+    );
+    if (present) await db.insert(appSiteBlobs).values({ accountId, sha256, sizeBytes }).onConflictDoNothing();
   });
-  const present = await storage.open(blobKey(accountId, sha256)).then(
-    async (stream) => {
-      if (!stream) return false;
-      await stream.cancel().catch(() => {});
-      return true;
-    },
-    () => true,
-  );
-  if (present) await db.insert(appSiteBlobs).values({ accountId, sha256, sizeBytes }).onConflictDoNothing();
 }
 
 /**
@@ -716,7 +716,7 @@ export async function reclaimAppSiteBlobs(storage: SiteStorage = appSiteStorage(
   for (const blob of candidates) byAccount.set(blob.accountId, [...(byAccount.get(blob.accountId) ?? []), blob.sha256]);
   let reclaimed = 0;
   for (const [accountId, shas] of byAccount) {
-    reclaimed += await db.transaction(async (tx) => {
+    reclaimed += await withStorageWrite(() => db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`app-site-blobs:${accountId}`}))`);
       const deleted = await tx
         .delete(appSiteBlobs)
@@ -724,7 +724,7 @@ export async function reclaimAppSiteBlobs(storage: SiteStorage = appSiteStorage(
         .returning({ sha256: appSiteBlobs.sha256 });
       await storage.remove(deleted.map((blob) => blobKey(accountId, blob.sha256)));
       return deleted.length;
-    });
+    }));
   }
   return { reclaimed };
 }

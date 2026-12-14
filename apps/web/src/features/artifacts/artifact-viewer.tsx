@@ -94,11 +94,25 @@ import {
   type ArtifactDownloadFormat,
 } from '@kortix/ui/artifacts';
 import { VISIBILITY_ICON, libraryHref, relativeTime } from './artifact-meta';
+import dynamic from 'next/dynamic';
 import { AskAgentSheet, type AskRequest } from './ask-agent-sheet';
-import { DocEditor, type DocSaveStatus } from './doc-editor';
-import { SHEET_ENTRY, SheetEditor, type SheetAskRequest } from './sheet/sheet-editor';
-import { CanvasEditor } from './canvas/canvas-editor';
-import { DeckEditor } from './deck/deck-editor';
+import type { DocSaveStatus } from './doc-editor';
+import type { SheetAskRequest } from './sheet/sheet-editor';
+
+const SHEET_ENTRY = /\.(xlsx|csv|tsv)$/i;
+
+const DocEditor = dynamic(() => import('./doc-editor').then((mod) => mod.DocEditor), {
+  ssr: false,
+});
+const SheetEditor = dynamic(() => import('./sheet/sheet-editor').then((mod) => mod.SheetEditor), {
+  ssr: false,
+});
+const CanvasEditor = dynamic(() => import('./canvas/canvas-editor').then((mod) => mod.CanvasEditor), {
+  ssr: false,
+});
+const DeckEditor = dynamic(() => import('./deck/deck-editor').then((mod) => mod.DeckEditor), {
+  ssr: false,
+});
 import { DECK_EXPORT_FORMATS, type DeckExportApi, type DeckExportFormat } from './deck/deck-export-formats';
 import { hasActiveContent } from './deck/deck-sanitize';
 import { isKortixDeck } from './deck/deck-template';
@@ -132,6 +146,16 @@ const DECK_EXPORT_ICON: Record<DeckExportFormat | 'htmlZip', typeof FilePdfIcon>
 
 /** Saves closer than this show as one row of the history: an editing burst. */
 const BURST_MS = 5 * 60_000;
+
+const SHORT_TIME_FORMATS = new Map<string, Intl.DateTimeFormat>();
+function getShortTimeFormat(locale: string): Intl.DateTimeFormat {
+  let formatter = SHORT_TIME_FORMATS.get(locale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, { timeStyle: 'short' });
+    SHORT_TIME_FORMATS.set(locale, formatter);
+  }
+  return formatter;
+}
 
 type HistoryRow = ArtifactVersion & { saves: number };
 
@@ -591,9 +615,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                   aria-current={viewing || undefined}
                 >
                   <span className="tabular-nums">
-                    {new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(
-                      new Date(v.created_at),
-                    )}
+                    {getShortTimeFormat(locale).format(new Date(v.created_at))}
                   </span>
                   {v.saves > 1 ? (
                     <span className="text-muted-foreground text-xs tabular-nums">

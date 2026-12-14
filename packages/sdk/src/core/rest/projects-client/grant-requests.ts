@@ -1,8 +1,25 @@
 import { backendApi } from '../../http/api-client';
 import { unwrap } from './shared';
 
-/** What can be asked for: an App, a connector, a secret, a workspace permission, a folder, or running an agent. */
-export type GrantResourceType = 'app' | 'connector' | 'secret' | 'permission' | 'folder' | 'agent';
+/**
+ * What can be asked for. An agent asks for an App, a connector (its slug, or
+ * a shared account's connection id), a secret, a workspace permission, a
+ * skill, a command, an extension, a tool or a folder. A person asks for an
+ * App, a shared account, a shared secret, a folder, an agent to run, or the
+ * workspace role `manager`.
+ */
+export type GrantResourceType =
+  | 'app'
+  | 'connector'
+  | 'secret'
+  | 'permission'
+  | 'folder'
+  | 'agent'
+  | 'skill'
+  | 'command'
+  | 'extension'
+  | 'tool'
+  | 'role';
 
 /** `use` for everything but a folder, which takes `read`, `write` or `manage`. */
 export type GrantLevel = 'use' | 'read' | 'write' | 'manage';
@@ -30,6 +47,39 @@ export interface GrantRequest {
   status: 'open' | 'allowed' | 'denied';
   asked_at: string;
   expires_at: string;
+}
+
+/** The request a refusal names: pass it to `requestAccess` as is. */
+export interface RequestAccessInput {
+  resourceType: GrantResourceType;
+  resourceId: string;
+  level: GrantLevel;
+}
+
+/**
+ * The ask a refused call carries (`request_access` on every 403 a grant can
+ * fix), or null when no grant fixes it: a people-only action, a ceiling, or
+ * any other error. A host shows "Request access" only when this is not null.
+ */
+export function requestAccessOf(error: unknown): RequestAccessInput | null {
+  if (!error || typeof error !== 'object') return null;
+  const holder = error as { details?: unknown; data?: unknown; request_access?: unknown };
+  for (const source of [holder.request_access, fieldOf(holder.details), fieldOf(holder.data)]) {
+    if (!source || typeof source !== 'object') continue;
+    const ask = source as { resource_type?: unknown; resource_id?: unknown; level?: unknown };
+    if (typeof ask.resource_type === 'string' && typeof ask.resource_id === 'string') {
+      return {
+        resourceType: ask.resource_type as GrantResourceType,
+        resourceId: ask.resource_id,
+        level: (typeof ask.level === 'string' ? ask.level : 'use') as GrantLevel,
+      };
+    }
+  }
+  return null;
+}
+
+function fieldOf(body: unknown): unknown {
+  return body && typeof body === 'object' ? (body as { request_access?: unknown }).request_access : undefined;
 }
 
 export interface GrantRequestDecision {

@@ -42,7 +42,8 @@ export {
 
 // A config volume at one version (consumed by config-releases: the release of a volume version).
 export { VOLUME_VERSION_ID } from './config-source/volume';
-export { findConfigVolume, isVersionNotInVolume, readConfigFileBytes, readConfigHead, readConfigTree } from './config-volume';
+// `whileIndexPending`: a read right after a commit, again while storage builds its file index.
+export { findConfigVolume, isVersionNotInVolume, readConfigFileBytes, readConfigHead, readConfigTree, whileIndexPending } from './config-volume';
 
 // Git-proxy public API (consumed by ../git-proxy).
 export {
@@ -158,6 +159,14 @@ export async function refuseMovedAgentAccess(
   ...args: Parameters<typeof import('./agent-split').refuseMovedAgentAccess>
 ): ReturnType<typeof import('./agent-split').refuseMovedAgentAccess> {
   const { refuseMovedAgentAccess: refuse } = await import('./agent-split');
+  return refuse(...args);
+}
+
+// The other one: the head is still the version the switch checked (A4.9).
+export async function refuseMovedConfigHead(
+  ...args: Parameters<typeof import('./agent-split').refuseMovedConfigHead>
+): ReturnType<typeof import('./agent-split').refuseMovedConfigHead> {
+  const { refuseMovedConfigHead: refuse } = await import('./agent-split');
   return refuse(...args);
 }
 
@@ -466,6 +475,9 @@ export { refusedServedConfigPaths, servedConfigVolumeHead, servedConfigWriteRule
 export { isContentPath } from './config-source/config-paths';
 // The agent and skill read scope at one version (consumed by config-releases/view: an owner's view hides what IAM closes).
 export { buildResourceDenier, skillId } from './lib/project-resources';
+// The agents whose configuration a caller may not read (consumed by the connector access views).
+export { agentConfigNotShared, agentSeenBy } from './lib/agent-config-access';
+export { hiddenResourcesForRequest, unreadAgentConfigs, unreadConfigOf } from './lib/project-resources';
 export { declaredResourcesAt, type DeclaredResources } from './lib/resource-config-at';
 // The workspace-level part of a manifest, for a session that compiles no agent (consumed by config-releases/view-governance).
 export { observeWorkspaceManifest } from './lib/compile-agent-config';

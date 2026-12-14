@@ -6,7 +6,9 @@ import type { ApiClient } from '../api/client.ts';
 import { emitJson } from '../command-helpers.ts';
 import { C, pad, status } from '../style.ts';
 
-const RESOURCE_TYPES = ['app', 'connector', 'secret', 'permission', 'folder', 'agent'] as const;
+// An agent: app, connector, secret, permission, skill, command, extension, tool, folder.
+// A person: app, connector (a shared account's id), secret, folder, agent, role.
+const RESOURCE_TYPES = ['app', 'connector', 'secret', 'permission', 'skill', 'command', 'extension', 'tool', 'folder', 'agent', 'role'] as const;
 const LEVELS = ['use', 'read', 'write', 'manage'] as const;
 
 interface GrantRequest {

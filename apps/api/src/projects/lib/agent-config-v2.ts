@@ -399,7 +399,7 @@ export function dropEmptyPolicySets(block: Record<string, unknown>): void {
 }
 
 /** The agent grant lists one item can be added to (`POST /agents/:agentName/grants`). */
-export type AgentGrantKind = 'apps' | 'connectors' | 'secrets' | 'kortix_permissions';
+export type AgentGrantKind = 'apps' | 'connectors' | 'secrets' | 'kortix_permissions' | 'skills' | 'commands' | 'extensions' | 'tools';
 
 /**
  * Add ONE item to ONE of a declared agent's grant lists: the write behind an
@@ -434,6 +434,8 @@ export function widenAgentGrantV2(
     delete block.kortix_cli;
   }
   const current = block[kind];
+  // An omitted `tools` list is every tool (compile-agent-config.ts): writing one name would narrow it.
+  if (kind === 'tools' && current === undefined) return { ok: true, raw: manifest.raw, alreadyGranted: true };
   if (current === 'all' || current === '*' || (Array.isArray(current) && current.includes('*'))) {
     return { ok: true, raw: manifest.raw, alreadyGranted: true };
   }

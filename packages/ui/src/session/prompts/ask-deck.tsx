@@ -35,20 +35,16 @@ import { Kbd } from '../../primitives/kbd';
 import { Skeleton } from '../../primitives/skeleton';
 import { errorToast, undoToast } from '../../primitives/toast';
 import type { PermissionRequest, QuestionRequest } from '../../internal/session-types';
-import { COMPOSER_DOCK_TRAY_CLASS } from '../../session/composer/composer';
+import { ASK_DECK_TRAY_CLASS, DECK_KINDS, deckOrder } from './ask-deck-model';
 import { QuestionPrompt } from '../../session/prompts/question-prompt';
 import { SessionPermissionPrompt } from '../../session/prompts/session-permission-prompt';
 import { SessionAccessNotice } from '../../session/prompts/session-access-prompt';
+export { DECK_KINDS, deckOrder } from './ask-deck-model';
 
 /** How long a decision waits for Undo before it is sent. */
 const UNDO_MS = 5_000;
 /** How far a card moves before a swipe decides it. */
 const SWIPE_PX = 96;
-/**
- * The kinds a deck card draws. A connector approval stays in the inbox list.
- * A kind this build does not know is left out, never drawn as an empty card.
- */
-export const DECK_KINDS: ReadonlySet<SessionAsk['kind']> = new Set(['question', 'permission', 'access', 'grant']);
 
 type Verdict = 'yes' | 'no' | 'always';
 
@@ -66,18 +62,6 @@ function relativeTime(iso: string): string {
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.round(minutes / 60);
   return hours < 48 ? `${hours}h` : `${Math.round(hours / 24)}d`;
-}
-
-/** The deck's order: oldest first, skipped asks after the rest. Pure; exported for tests. */
-export function deckOrder(asks: readonly SessionAsk[], skipped: readonly string[], hidden: ReadonlySet<string>): SessionAsk[] {
-  const open = asks.filter((ask) => !hidden.has(ask.id));
-  const rank = new Map(skipped.map((id, i) => [id, i]));
-  return [...open].sort((a, b) => {
-    const ra = rank.get(a.id);
-    const rb = rank.get(b.id);
-    if (ra !== undefined || rb !== undefined) return (ra ?? -1) - (rb ?? -1);
-    return a.asked_at < b.asked_at ? -1 : a.asked_at > b.asked_at ? 1 : 0;
-  });
 }
 
 export function AskDeck({
@@ -340,7 +324,7 @@ function AskCard({
 
   return (
     <article
-      className={cn(COMPOSER_DOCK_TRAY_CLASS, 'touch-pan-y transition-transform duration-fast ease-out')}
+      className={cn(ASK_DECK_TRAY_CLASS, 'touch-pan-y transition-transform duration-fast ease-out')}
       style={drag ? { transform: `translateX(${drag}px) rotate(${drag / 40}deg)` } : undefined}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

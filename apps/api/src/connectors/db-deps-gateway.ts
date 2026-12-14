@@ -624,6 +624,7 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
             connectionId: connectorConnections.connectionId,
             label: connectorConnections.label,
             metadata: connectorConnections.metadata,
+            ownerType: connectorConnections.ownerType,
           })
           .from(connectorConnections)
           .where(
@@ -666,7 +667,10 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
             });
             const reachableIds = new Set(reachable.map((connection) => connection.connectionId));
             if (!signedIn.some((connection) => reachableIds.has(connection.connectionId))) {
-              return 'connector_not_shared';
+              // One shared account names the ask; several leave the caller to name one. A member's own account is
+              // never named: no request reaches it (`grantRequestTargetError`), and its id is that member's alone.
+              const only = signedIn.length === 1 ? signedIn[0]! : null;
+              return only?.ownerType === 'project' ? { reason: 'connector_not_shared' as const, connectionId: only.connectionId } : 'connector_not_shared';
             }
           }
         }

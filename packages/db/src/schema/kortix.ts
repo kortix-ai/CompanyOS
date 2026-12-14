@@ -3885,6 +3885,9 @@ export const sessionTurns = kortixSchema.table(
       sql`${table.endReason} IS NULL OR ${table.endReason} IN ('completed', 'runtime_gone', 'failed', 'abandoned', 'unknown')`,
     ),
     index('session_turns_session_idx').on(table.sessionId, table.startedAt.desc()),
+    index('session_turns_ended_time_idx')
+      .on(table.sessionId, table.endedAt.desc().nullsFirst(), table.startedAt.desc())
+      .where(sql`${table.state} = 'ended'`),
     index('session_turns_message_time_idx')
       .on(table.sessionId, table.startedAt.desc())
       .where(sql`${table.messageId} is not null`),
@@ -10400,6 +10403,25 @@ export const driveConflicts = kortixSchema.table('drive_conflicts', {
     .on(table.driveId)
     .where(sql`${table.resolvedAt} is null and ${table.dismissedAt} is null`),
 ]);
+
+/**
+ * A person's saved file scope per agent (Drive-style Access Plan A5.5,
+ * decision AD25): which of their own files (`/Users/<name>`) a new session of
+ * that agent sees when its create names no `file_scope`. Only that person
+ * reads and writes their rows (`/v1/workspaces/:id/agents/:agentName/file-scope`).
+ * `paths` are relative to their folder (apps/api drives/own-files.ts); `[]`
+ * is none of their files. No row: the whole folder.
+ */
+export const agentFileDefaults = kortixSchema.table('agent_file_defaults', {
+  projectId: uuid('project_id').notNull().references(() => projects.projectId, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull(),
+  agentName: text('agent_name').notNull(),
+  paths: jsonb('paths').$type<string[]>().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.projectId, table.userId, table.agentName] }),
+  check('agent_file_defaults_paths_array', sql`jsonb_typeof(${table.paths}) = 'array'`),
+]).enableRLS();
 
 /** A Postgres `tsvector`, read and written only by SQL (`drive_index_entries.search`). */
 const tsvector = customType<{ data: string }>({ dataType: () => 'tsvector' });

@@ -29,7 +29,7 @@ import {
   STRIDE, BASE, computePorts, loadRegistry, saveRegistry, withLock, sanitizeName,
   pickSlot, sh, run, which, portInUse, repoRoot, defaultWorktreePath, branchExists, freshBase, worktreeAddArgs, removeWorktree,
   renderSupabaseProject, runMigrate, supa, supaStatusEnv, slotCredsFromStatus, apiLaunchEnv, webLaunchEnv, gatewayLaunchEnv,
-  writeMarker, ensureDeps, checkDeps, supaWorkdir, slotDir, startTunnel, tunnelAnswers, startStripeListen, WT_HOME, REGISTRY_PATH,
+  writeMarker, ensureDeps, checkDeps, supaWorkdir, slotDir, startTunnel, tunnelAnswers, tunnelInGrace, tunnelDeadReason, startStripeListen, WT_HOME, REGISTRY_PATH,
   startSupabaseDb, startSupabaseFullStack, hasKortixSchema, ensureRuntimeArtifacts, startDocsBuild, seedTurbopackCache, dbModeOf,
   ensurePrimarySupabase, prewarmPrimarySupabase, PREWARM_LOG, primaryCredsFromStatus, primarySupabaseStatusEnv, SHARED_SUPABASE_PORTS, supabaseBin,
   branchDbName, primaryDb, branchDbExists, createBranchDb, syncBranchUsers, dropBranchDb, withDatabase,
@@ -47,6 +47,7 @@ import {
   type DbMode, type KillResult, type PrimaryDb, type SlotCreds,
 } from './lib';
 import { existsSync, rmSync, statSync, writeFileSync, readFileSync, mkdirSync, renameSync } from 'node:fs';
+import { removeBuildDir } from './lib/mounts';
 import { basename, dirname, isAbsolute, join as joinPath } from 'node:path';
 import { probeCheckout, findIn, artifactDirs, recentWrite, duKb, primaryRoot, withAutocleanLock, planAutoclean, executeAutoclean } from './lib/autoclean-io';
 import * as clack from '@clack/prompts';
@@ -743,26 +744,33 @@ async function cmdStart(a: Args) {
   // has no message) or "Cannot connect to API …trycloudflare.com" on the first
   // prompt, and nothing local said why. Mirror scripts/dev-local.sh's watchdog:
   // every 60s, if the LOCAL API is healthy but the tunnel is dead (process gone,
-  // or two consecutive probe failures), mint a new quick tunnel and respawn the
+  // or two failed probes 60 s apart, none before the tunnel is 150 s old), mint a new quick tunnel and respawn the
   // API with the new KORTIX_URL. Existing boxes pick the new gateway URL up on
   // their next prompt (env sync); their daemon callbacks stay on the old host.
   const startTunnelWatchdog = () => {
     if (!tunnel) return;
     const localHealthy = () => tunnelAnswers(`http://localhost:${e.ports.api}`, '/v1/health', 2000);
+    let failuresMs: number[] = [];
     void (async () => {
       while (!stopping) {
         await Bun.sleep(60_000);
         if (stopping || !tunnel) return;
         if (!(await localHealthy())) continue; // not the tunnel's fault
-        const procDead = tunnel.proc.exitCode !== null;
-        let dead = procDead || !(await tunnelAnswers(tunnel.url));
-        if (dead && !procDead) { await Bun.sleep(5000); dead = !(await tunnelAnswers(tunnel.url)); } // confirm, avoid a blip
-        if (!dead) continue;
-        warn(`tunnel ${tunnel.url} is DEAD (${procDead ? 'cloudflared exited' : 'URL answers no health'}) — rotating + restarting the API…`);
+        const procExited = tunnel.proc.exitCode !== null;
+        if (!procExited && tunnelInGrace(Date.now(), tunnel.mintedAtMs)) continue; // a new hostname can take ~80 s to resolve
+        if (!procExited) {
+          if (await tunnelAnswers(tunnel.url)) { failuresMs = []; continue; }
+          failuresMs.push(Date.now());
+        }
+        const reason = tunnelDeadReason({ nowMs: Date.now(), mintedAtMs: tunnel.mintedAtMs, procExited, failuresMs });
+        if (!reason) continue;
+        const livedS = Math.round((Date.now() - tunnel.mintedAtMs) / 1000);
+        warn(`tunnel ${tunnel.url} is DEAD after ${livedS}s (${reason}) — rotating + restarting the API…`);
         try { tunnel.proc.kill(); } catch {}
         const next = await startTunnel(e.ports.api);
         if (!next) { warn('tunnel rotation FAILED (cloudflared gave no URL) — will retry next minute'); continue; }
         tunnel = next;
+        failuresMs = [];
         apiRestarting = true;
         try { api.kill(); } catch {}
         await Promise.race([api.exited, Bun.sleep(4000)]);
@@ -1108,7 +1116,7 @@ function cmdSweep(a: Args) {
       const size = duKb(d);
       if (a.flags.yes) {
         if (recentWrite(d, idleMin)) continue;
-        rmSync(d, { recursive: true, force: true });
+        removeBuildDir(d);
       }
       kb += size; dirs++;
       if (size > 1_048_576) sub(`${(size / 1_048_576).toFixed(1)} GB  ${d}`);
@@ -1223,18 +1231,33 @@ function diskGuard(cmd: 'create' | 'start'): void {
   sub(fix);
 }
 
-function readCrontab(): string | null {
+/** How long a `crontab` call may take. macOS can hold it behind a permission prompt for ever. */
+const CRONTAB_TIMEOUT_MS = 15_000;
+/** Why the schedule was left alone when `crontab` did not answer. */
+const CRONTAB_STUCK = `crontab did not answer in ${CRONTAB_TIMEOUT_MS / 1000} s (on macOS a permission prompt may be waiting); the schedule is unchanged`;
+
+/**
+ * The user's crontab: its text, `''` when they have none, `null` without a
+ * `crontab` binary, `undefined` when it could not be read (a hang or another
+ * error). Never write a crontab after `undefined`: that would drop the
+ * user's own lines.
+ */
+function readCrontab(): string | null | undefined {
   if (!which('crontab')) return null;
-  const r = sh(['crontab', '-l']);
+  const r = sh(['crontab', '-l'], { timeoutMs: CRONTAB_TIMEOUT_MS });
+  if (r.ok) return r.stdout;
   // `crontab -l` exits 1 with "no crontab for <user>" when there is none.
-  return r.ok ? r.stdout : '';
+  if (!r.timedOut && /no crontab/i.test(r.stderr)) return '';
+  return undefined;
 }
-function writeCrontab(text: string): boolean {
+/** Installs `text` as the crontab. `null` when it worked, else why not. */
+function writeCrontab(text: string): string | null {
   const tmp = joinPath(WT_HOME, 'crontab.tmp');
   writeFileSync(tmp, text);
-  const r = sh(['crontab', tmp]);
+  const r = sh(['crontab', tmp], { timeoutMs: CRONTAB_TIMEOUT_MS });
   rmSync(tmp, { force: true });
-  return r.ok;
+  if (r.ok) return null;
+  return r.timedOut ? CRONTAB_STUCK : `crontab write failed${r.stderr.trim() ? `: ${r.stderr.trim()}` : ''}`;
 }
 
 const KORTIX_HOME_DIR = dirname(WT_HOME);
@@ -1309,10 +1332,13 @@ function ensureSchedule(force: boolean): { changed: string[]; error?: string; sc
   if (!existsSync(BUNDLE)) return { changed, scheduler };
   const target = scheduleTarget();
   if (scheduler === 'cron') {
-    const tab = readCrontab() ?? '';
+    const read = readCrontab();
+    if (read === undefined) return { changed, error: `could not read the crontab: ${CRONTAB_STUCK}`, scheduler };
+    const tab = read ?? '';
     const line = cronLine(target);
     if (currentCronLine(tab) !== line) {
-      if (!writeCrontab(withCronLine(tab, line))) return { changed, error: 'crontab write failed', scheduler };
+      const failed = writeCrontab(withCronLine(tab, line));
+      if (failed) return { changed, error: failed, scheduler };
       changed.push('cron line every 15 min installed');
     }
   } else if (scheduler === 'loop') {
@@ -1350,7 +1376,11 @@ async function cmdAutoclean(a: Args) {
     writeFileSync(SCHEDULE_OFF, new Date().toISOString() + '\n');
     writeFileSync(LOOP_GEN, 'off\n');
     const tab = readCrontab();
-    if (tab !== null && hasCronLine(tab) && !writeCrontab(withoutCronLine(tab))) die('crontab write failed');
+    if (tab === undefined) die(`could not read the crontab: ${CRONTAB_STUCK}`);
+    if (typeof tab === 'string' && hasCronLine(tab)) {
+      const failed = writeCrontab(withoutCronLine(tab));
+      if (failed) die(failed);
+    }
     ok('autoclean schedule removed: no cron line, and a running loop exits at its next tick (≤ 15 min)');
     sub(`create/start no longer reinstall it · ${pc.cyan('pnpm worktree autoclean --install-cron')} turns it back on`);
     return;
@@ -1389,7 +1419,7 @@ function capNextBeforeStart(e: SlotEntry): void {
   if (kb * 1024 <= config.capBytes) return;
   // Never under a process that works in apps/web (a `next build`), never while it is being written.
   if (recentWrite(next, RECENT_WRITE_MIN) || sweepBusy(joinPath(e.path, 'apps/web'), cwdTable().map((r) => r.cwd), psTable().map((r) => r.command))) return;
-  rmSync(next, { recursive: true, force: true });
+  removeBuildDir(next);
   sub(`deleted apps/web/.next (${gbOf(kb)} > cap ${gbs(config.capBytes)}) — the first page compiles cold · KORTIX_WORKTREE_NEXT_CAP_GB sets the cap`);
 }
 

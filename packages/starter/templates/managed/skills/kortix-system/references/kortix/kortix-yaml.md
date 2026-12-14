@@ -12,12 +12,12 @@ defaults keep today's behavior, so a valid file stays valid.
 
 | Key | Holds |
 | --- | --- |
-| `default_agent` | The agent that runs when nothing names one, and the agent My Kortix starts when it names none. A declared, enabled agent that is not `mode: subagent`, or `mykortix` when My Kortix is on. Omitted: My Kortix when it is on. |
+| `default_agent` | The agent that runs when nothing names one, and the agent My Kortix starts when it names none. A declared, enabled agent, or `mykortix` when My Kortix is on. Omitted: My Kortix when it is on. |
 | `project` | `name`, `description`: shown in the dashboard. |
 | `imports` | Repository paths of more YAML files or folders (below). |
 | `env` | `required` and `optional` secret names. Values live in Kortix, never here. |
 | `environments` | The machines agents work on: name → image, size, network, repos, setup (below). |
-| `default_environment` | The environment of every agent that names none. Omitted: the Kortix image, open internet. |
+| `default_environment` | The environment of every agent that names none. Omitted: the Kortix image, open internet. My Kortix keeps its own image but runs at this environment's `cpu`, `memory` and `disk`. |
 | `skills` | Registry: name → folder that holds `<name>/SKILL.md`. |
 | `tools` | Registry: name → `.ts`/`.js` module (`tools.md`). |
 | `commands` | Registry: name → `{ description, prompt \| prompt_file }`. |
@@ -35,17 +35,18 @@ defaults keep today's behavior, so a valid file stays valid.
 | Key | Value |
 | --- | --- |
 | `description` | What the agent does. The caller of `agent` reads it. |
-| `mode` | `primary`, `subagent` or `all`. A subagent target needs `subagent` or `all`. |
+| `primary` | `true`: the agent shows up front (the sidebar and the composer's agent list). Add it only for agents people talk to directly. It restricts nothing: every agent can be started by people, triggers, channels, Apps and other agents. |
 | `prompt` / `prompt_file` | The system prompt inline, or a repository `.md` path. Not both. |
 | `model`, `variant` | Model id and reasoning tier. Omitted: the workspace default. |
 | `temperature`, `top_p`, `steps` | Sampling, and the most model steps in one turn. |
-| `hidden` | `true` hides the agent from pickers. (`color` and `options` validate; pi ignores them.) |
+| `mode`, `hidden` | Deprecated. `mode: primary` reads as `primary: true`; `mode: all`, `mode: subagent` and `hidden` change nothing. `kortix validate --fix` rewrites them. (`color` and `options` validate; pi ignores them.) |
 | `permission` | Tool rules (`../pi.md` → Permissions): `allow`, `ask` or `deny`; `"*"` and `all` also mean `allow`. Omitted: `allow`. No `skill` or `task` key. |
 | `enabled` | `false`: no session can start with this agent. Default `true`. |
 | `codemode` | `on` (default), `only`, `off`. |
 | `tools` | `"*"`, `none`, a list, or `{ exclude: [names] }`. Set it on every agent: omitted is every tool, with a warning. |
 | `skills`, `extensions` | `"*"`, `none` (default), registered names, or `{ exclude: [names] }`: every one but those. Kortix skills count as registered. |
-| `subagents`, `commands` | `"*"`, `none` (default) or registered names. `subagents` is who this agent may call with the `agent` tool. |
+| `commands` | `"*"`, `none` (default) or registered names. |
+| `subagents` | Deprecated: grants nothing. Which agents an agent may call is a rule on its Kortix page (`@call`). `kortix validate --fix` deletes it. |
 | `connectors`, `secrets`, `apps` | `"*"`, `none` (default) or names. |
 | `policy_sets` | Connector slug → policy set name for this agent. |
 | `kortix_permissions` | `"*"`, `none` (default) or a list of `workspace.*` values (`project.*` names still validate). |
@@ -106,7 +107,12 @@ What an agent may do to the workspace through the CLI, the API and Git.
 
 | `403` code | Meaning | Do |
 | --- | --- | --- |
-| `agent_scope_insufficient` | The action (`workspace_action` in the body) is not in your `kortix_permissions`. | Propose a CR that adds it. |
+| `agent_scope_insufficient` | The action (`workspace_action` in the body) is not in your `kortix_permissions`. | Ask for it: `kortix access ask permission <action> --reason "…"`. |
+| `agent_app_not_granted` | The App is not in your `apps`. | Ask for it: `kortix access ask app <slug> --reason "…"`. |
+| `connector_not_assigned` | The connector is not in your `connectors`. | Ask for it: the `ask` line in the body (`kortix access ask connector <slug>`). |
+| `connector_not_shared` | A shared account is narrowed to others. | Ask for it: the `ask` line in the body (`kortix access ask connector <connection id>`). |
+| `agent_secret_not_granted` | The secret is not in your `secrets`. | Ask for it: `kortix access ask secret <NAME> --reason "…"`. |
+| `command_not_enabled` | The command is not in your `commands`. | Ask for it: `kortix access ask command <name> --reason "…"`. |
 | `agent_ceiling_insufficient` | Your ceiling role does not allow it. | Ask an admin. |
 | `agent_human_only_action` | Only a person may do it. | Ask the user. |
 | `agent_not_accessible` | The person may not run that agent. | Ask the user. |
@@ -115,6 +121,13 @@ What an agent may do to the workspace through the CLI, the API and Git.
 
 `kortix whoami --token-only` prints your grant. It says `none` right after a
 `kortix.yaml` change? The change broke your grant: revert it first.
+
+Where Drive-style access is on, each agent's file (`/Agents/<name>.yaml` in
+Files) has its own read, write and manage. Its permission lines (every key but
+`title`, `description`, `color`, `primary`, `prompt`, `model`, `variant`,
+`temperature`, `top_p`, `steps`, `context`) need manage on that file: from
+write, a change to them becomes a suggestion a person accepts. `kortix
+validate` names the agent files that have them.
 
 ## imports
 
@@ -132,6 +145,10 @@ imports:
 - One name lives in one file. A duplicate fails the whole manifest.
 - A dashboard, CLI or API edit lands in the file that declares the entry;
   a new entry lands in `kortix.yaml`.
+- One file per agent: `agents/<name>.yaml` (or `.yml`) beside `kortix.yaml`
+  holds only `agents: { <name>: ... }`, prompt and permission lines included.
+  Any other key or agent in it is a warning. Write a multi-line `prompt` as a
+  literal block (`prompt: |`); Kortix saves it that way too.
 
 ## env
 
@@ -172,14 +189,16 @@ triggers:
   - slug: nightly-sync
     on: { every: 24h }
     run: { app: crm-sync, path: /sync }
-  - slug: handle-reply
-    on: { event: reply.received, app: inbox-poller }
+  - slug: handle-reply         # an App's event: app.<app>.<event name>
+    on: { event: app.inbox-poller.reply.received }
     run: { prompt: "Answer {{ event.data.subject }}." }
-  - slug: verify-prod          # flat form: a merged change request has no on: shape
-    type: change_request
-    filter: { base: main }     # optional: merges into main only
-    agent: writer
-    prompt: "CR #{{ change_request.number }} merged. Verify prod."
+  - slug: verify-prod          # a merged change request
+    on: { event: change_request.merged }
+    filter: { event.data.base_ref: main }   # optional: merges into main only
+    run: { agent: writer, prompt: "CR #{{ change_request.number }} merged. Verify prod." }
+  - slug: qualify-lead         # any event: one an agent, an App or a person emits
+    on: { event: "lead.*", subject: "acme-*" }
+    run: { prompt: "Qualify {{ event.subject }}: {{ event.data.note }}" }
 ```
 
 | `on:` | Fires |
@@ -188,7 +207,7 @@ triggers:
 | `every` | Each fixed period: `5m`, `2h`; at least `60s`. |
 | `at` | Once, at an ISO-8601 instant. |
 | `webhook: { secret: <NAME> }` | On a signed `POST /v1/webhooks/workspaces/<workspace_id>/<slug>` (the older `/v1/webhooks/projects/<workspace_id>/<slug>` answers the same). |
-| `event: <name> \| "*"`, `app: <slug>` | When that App posts the event (`../scheduling.md` → Watch 24/7). |
+| `event: <type, glob or list>` (+ `subject`, `source` globs) | When a workspace event of that type is recorded: an App's (`app.<slug>.<name>`), a merge (`change_request.merged`), a channel message, a goal, `handler.failed`, a custom one (`kortix events emit`). Every type: the `kortix-events` skill. `expect_event_within: 1h` on one App's events: the silence alert (`../scheduling.md` → Watch 24/7). |
 | `event: <TYPE>`, `connector: <slug>` | When the connected app reports that event (flag `event_triggers`; types: `kortix triggers events --connector <slug>`). |
 
 | `run:` | Does |
@@ -203,9 +222,8 @@ triggers:
   long-lived session), `keyed` (with `session_key`), `pinned` (with
   `session_id`).
 - `run:` takes `prompt` or `app`, never both.
-- `type: change_request` fires once per merged change request of the
-  workspace. `filter.base` is the branch it must merge into (any when absent);
-  other `filter` keys match the payload as on any trigger.
+- Older App and merge trigger forms still run. Write new ones as Event
+  triggers, as above.
 - Webhook auth: `X-Kortix-Signature: sha256=<hex>` (or `X-Hub-Signature-256`)
   = HMAC-SHA256 of `<timestamp>.<body>` with the secret, plus the
   **required** `X-Kortix-Timestamp` (epoch seconds, within 5 minutes), so a
@@ -226,18 +244,19 @@ adds fixed values under the fire's own keys; `kortix triggers fire <slug>
 | Fire | Variables |
 | --- | --- |
 | Every fire | `trigger.slug`, `trigger.type` |
+| Event (`on: { event }`) | `fired_at`, `event.id`, `.type`, `.source`, `.subject`, `.time`, `.data.*`, `.actor`, `.caused_by`, `.root_id`, `.depth` |
 | Schedule | `cron.schedule`, `cron.timezone`, `cron.scheduled_for`, `cron.last_scheduled_for` (empty on the first fire). No `fired_at`. |
 | Webhook | `fired_at`, `body.*`, `headers.content_type`, `headers.user_agent`, `headers.forwarded_for` |
-| App event | `event.name`, `event.data.*`, `event.id`, `event.emitted_at`, `app.slug` |
-| Change request merged | `fired_at`, `change_request.cr_id`, `.number`, `.title`, `.base_ref`, `.head_ref`, `.merge_commit_sha` |
+| An App's event | also `event.name`, `event.emitted_at`, `app.slug`; `event.data.*` is what the App posted |
+| A merge (`change_request.merged`) | also `change_request.cr_id`, `.number`, `.title`, `.base_ref`, `.head_ref`, `.merge_commit_sha` |
 | Manual fire (`kortix triggers fire`) | `source`, `actor`, `message`; `--payload` deep-merges over them |
 
 ## Problems
 
 `kortix validate` exits `1` on an error, unknown keys included. `kortix
-ship`, the CR merge and every Kortix write refuse such a file. A file
-already on the default branch never stops the workspace. What runs with an
-error:
+ship`, the CR merge and every Kortix write refuse such a file. A file the
+workspace already runs (on the default branch, or its current config
+version) never stops the workspace. What runs with an error:
 
 | The error is in | At run time |
 | --- | --- |
@@ -246,7 +265,7 @@ error:
 | A connector, App, skill, tool, command, extension, space or environment | That entry is gone; an agent in a gone environment is off. |
 | `project` or `default_agent` | The key falls back to its default. |
 | `default_environment` | The key falls back to its default (the Kortix image). |
-| Anything else (`env`, `policy`, `policies`, `approvals`, `imports`, an unknown format version, YAML syntax) | No workspace agent runs. My Kortix runs when the file sets `builtin_agents.my_kortix: true`, so it can fix the file. |
+| Anything else (`env`, `policy`, `policies`, `approvals`, `imports`, an unknown format version, YAML syntax, a size or entry-count limit: `kortix validate` names it) | No workspace agent runs. My Kortix runs when the file sets `builtin_agents.my_kortix: true`, so it can fix the file. |
 
 Each rule only takes access away. The workspace page shows the errors and
 the warnings without a fix id, with **Fix with My Kortix**. Every session's
@@ -262,13 +281,16 @@ frontmatter as the agent's keys and its body as the prompt. `kortix
 validate` warns once (`fix: legacy-format`), lists what has no place in
 this format, and validates the converted file. `kortix validate --fix`
 converts the files: it writes kortix.yaml, keeps only the prompt in each
-agent `.md`, and deletes the old files it replaces. Commit all of it in one
-CR. The other CLI commands that edit the file refuse until it is converted.
+agent `.md`, and deletes the old files it replaces. Save all of it with one
+`kortix config push`. The other CLI commands that edit the file refuse until
+it is converted.
 
 ## Edits from the dashboard and the CLI
 
 `kortix.yaml` owns what it declares. The web app, the API and the CLI
-(`--apply`) commit their edits to it on the default branch. A push that
-edits the file applies on the next sync. To change a declared setting,
-change the file or use a command that commits to it. Keep an entry's shape
-when you edit it: an `on:`/`run:` entry stays `on:`/`run:`.
+(`--apply`) save their edits to it: as a commit on the default branch when
+the workspace keeps its config in git, as a new config version when it
+keeps it on its config volume. A change that edits the file applies on the
+next sync. To change a declared setting, change the file or use a command
+that saves to it. Keep an entry's shape when you edit it: an `on:`/`run:`
+entry stays `on:`/`run:`.

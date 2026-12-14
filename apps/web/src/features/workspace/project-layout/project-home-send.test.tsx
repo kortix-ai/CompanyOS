@@ -287,14 +287,14 @@ test('the wizard opens even when the address asks for the first chat', () => {
   expect(firstChat).toBeUndefined();
 });
 
-test('finishing the wizard opens the first chat, without sending anything', () => {
+test('finishing the wizard opens the first chat; the home itself sends nothing', () => {
   onboardedAt = null;
   firstChatRequested = false;
   const onSend = mock(async () => {});
   mount(onSend, true);
   realFirstChatStore.useFirstChatStore.getState().finish('project-1');
 
-  wizard!.onFinished();
+  wizard!.onFinished(true, false);
 
   expect(replaced).toEqual([realFirstChatStore.firstChatHref('project-1')]);
   expect(realFirstChatStore.useFirstChatStore.getState().projectIds).toContain('project-1');
@@ -357,10 +357,11 @@ test('a host that does not opt in keeps the usual home on an unstamped project',
   expect(firstChat).toBeUndefined();
 });
 
-test('an onboarded project never shows the wizard', () => {
+test('an onboarded project never shows the wizard, and queues no kickoff', () => {
   mount(mock(async () => {}), true);
 
   expect(wizard).toBeUndefined();
+  expect(composer.prefill).toBeNull();
 });
 
 test('a send from the home stamps nothing: only the wizard finishes the onboarding', async () => {
@@ -405,7 +406,7 @@ test('mounted home releases the temporary first-chat bridge after the URL catche
   firstChatRequested = false;
   firstChatPending = false;
   await mountedHome(async (rerender, onSend) => {
-    await act(async () => wizard!.onFinished());
+    await act(async () => wizard!.onFinished(true, false));
     expect(firstChat).toBeDefined();
     onboardedAt = '2026-11-27T00:00:00Z';
     firstChatRequested = true;
@@ -419,6 +420,56 @@ test('mounted home releases the temporary first-chat bridge after the URL catche
   });
 });
 
+// The onboarding runs by itself (KRTX-5732): the kickoff lands in the first
+// chat's composer, which sends it once a model can run it (`'when-ready'`).
+// With no model yet it waits there, under the Connect rows.
+test('mounted wizard exit queues the kickoff to send once a model can run it', async () => {
+  onboardedAt = null;
+  firstChatRequested = false;
+  await mountedHome(async () => {
+    expect(wizard).toBeDefined();
+    await act(async () => wizard!.onFinished(true, false));
+    expect(firstChat).toBeDefined();
+    expect(composer.prefill?.text).toBe('firstChat.kickoff');
+    expect(composer.prefill?.submit).toBe('when-ready');
+  });
+});
+
+// "Skip setup" (KRTX-5545): the person left the setup to chat, so the first
+// chat opens with the kickoff as an editable suggestion and sends nothing.
+test('mounted wizard skip exit opens the first chat with the kickoff unsent', async () => {
+  onboardedAt = null;
+  firstChatRequested = false;
+  await mountedHome(async (_rerender, onSend) => {
+    expect(wizard).toBeDefined();
+    await act(async () => wizard!.onFinished(true, true));
+    expect(firstChat).toBeDefined();
+    expect(composer.prefill?.text).toBe('firstChat.kickoff');
+    expect(composer.prefill?.submit).toBeUndefined();
+    expect(onSend).not.toHaveBeenCalled();
+  });
+});
+
+// Two tabs finish the wizard together: the server stamps once and tells the
+// other tab `started: false`. That tab opens no first chat and queues nothing,
+// so the onboarding runs once.
+test('mounted wizard exit in a tab that finished second starts nothing', async () => {
+  onboardedAt = null;
+  firstChatRequested = false;
+  replaced.length = 0;
+  await mountedHome(async (rerender, onSend) => {
+    expect(wizard).toBeDefined();
+    await act(async () => wizard!.onFinished(false, false));
+    // The stamp the other tab made reaches the cache: the plain home.
+    onboardedAt = '2026-11-27T00:00:00Z';
+    await rerender();
+    expect(firstChat).toBeUndefined();
+    expect(composer.prefill).toBeNull();
+    expect(replaced).toEqual([]);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+});
+
 test('mounted wizard keeps a queued incoming prompt in the first-chat composer without sending', async () => {
   onboardedAt = null;
   firstChatRequested = false;
@@ -426,7 +477,7 @@ test('mounted wizard keeps a queued incoming prompt in the first-chat composer w
   await mountedHome(async (_rerender, onSend) => {
     expect(wizard).toBeDefined();
     await act(async () => useComposerPrefillStore.getState().setPrefill('project-1', 'Review the original brief'));
-    await act(async () => wizard!.onFinished());
+    await act(async () => wizard!.onFinished(true, false));
     expect(firstChat).toBeDefined();
     expect(composer.prefill?.text).toBe('Review the original brief');
     expect(composer.prefill?.submit).toBeUndefined();
@@ -440,7 +491,7 @@ test('mounted onboarding initially requested as first chat releases its bridge o
   firstChatPending = true;
   await mountedHome(async (rerender, onSend) => {
     expect(wizard).toBeDefined();
-    await act(async () => wizard!.onFinished());
+    await act(async () => wizard!.onFinished(true, false));
     onboardedAt = '2026-11-27T00:00:00Z';
     await rerender();
     expect(firstChat).toBeDefined();

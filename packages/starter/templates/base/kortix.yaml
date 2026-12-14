@@ -8,8 +8,9 @@ project:
   name: "{{projectName}}"
   description: A Kortix workspace.
 
-# Built-in agents. My Kortix, the agent you talk to, routes each task to the
-# right agent below. Delete this key or set it to false to leave it out.
+# Built-in agents. My Kortix, the agent you talk to, does the work itself and
+# brings in the agents below for parallel work. Delete this key or set it to
+# false to leave it out.
 builtin_agents:
   my_kortix: true
 
@@ -25,7 +26,7 @@ skills: {}
 agents:
   worker:
     description: "General-purpose worker: coding, research, writing, ops and data work, done end to end in its own sandbox."
-    mode: primary
+    primary: true
     permission: allow
     prompt_file: agents/worker.md
     # "*" is every name (quoted: a bare * is a YAML alias). `all` means the same.

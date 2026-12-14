@@ -26,6 +26,9 @@ export function registerSecretSyncRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/secrets/sync',
+      operationId: 'secrets.sync',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SECRET_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['secrets'],
       summary: 'Re-push project secrets to active sandboxes',
       ...auth,
@@ -73,7 +76,8 @@ export function registerSecretSyncRoutes(): void {
         const sessionId = c.get('sessionId') as string | undefined;
         if (!sessionId) {
           return c.json(
-            { error: 'Only a session can sync its own secrets', code: 'agent_human_only_action' },
+            // A session token with no session: the pull needs the session it refreshes.
+            { error: 'Only a session can sync its own secrets: call this from inside the session.', code: 'session_required' },
             403,
           );
         }

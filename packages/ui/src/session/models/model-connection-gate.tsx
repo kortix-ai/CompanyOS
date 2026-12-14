@@ -15,8 +15,8 @@ import { useModelConnectionGate } from './use-model-connection-gate';
 // out from under it — height opens the space while the strip translates down,
 // same spring on both so they move as one surface. Exit runs faster than enter
 // and slides back under.
-const BAR_ENTER = { type: 'spring', duration: 0.5, bounce: 0, delay: 0.15 } as const;
-const BAR_EXIT = { type: 'spring', duration: 0.35, bounce: 0 } as const;
+const BAR_ENTER = { type: 'spring', duration: 0.3, bounce: 0 } as const;
+const BAR_EXIT = { type: 'spring', duration: 0.25, bounce: 0 } as const;
 
 /**
  * No model can run: the composer shows the same "Connect ChatGPT" and "Connect
@@ -29,7 +29,7 @@ const BAR_EXIT = { type: 'spring', duration: 0.35, bounce: 0 } as const;
  * optional offer and read as a block. Other providers and API keys stay one
  * click away in the model picker and the provider dialog.
  *
- * `show` must only flip on settled data (see `entitlementsPending`).
+ * `show` must only flip on a settled catalog (`modelsLoading`).
  *
  * On project home (`SubscriptionOfferContext`) the bar also owns the optional
  * `SubscriptionOffer`, in the same slot, when the composer has a model. One
@@ -73,7 +73,7 @@ function NoModelReason() {
           {showUpgradeOption ? t('noModelUpgradeReason') : t('noModelKeyReason')}
         </span>
         {showUpgradeOption ? (
-          <Button type="button" size="xs" onClick={openUpgrade}>
+          <Button type="button" onClick={openUpgrade}>
             <CreditCardIcon className="size-3.5" />
             {t('noModelUpgradePlan')}
           </Button>
@@ -81,7 +81,6 @@ function NoModelReason() {
         {canConnectProvider ? (
           <Button
             type="button"
-            size="xs"
             variant={showUpgradeOption ? 'outline' : 'default'}
             onClick={() => openConnectProvider('providers')}
           >
@@ -161,10 +160,10 @@ function ComposerTray({
             exit={reduceMotion ? undefined : { y: '-100%', transition: BAR_EXIT }}
             // `border-t-0`: the card's own bottom border is the seam. Drawing
             // one here too would put a second hairline under a card that
-            // already has one. `rounded-b-xl` matches the card's radius so
+            // already has one. `rounded-b-2xl` matches the card's radius so
             // the two share one silhouette; the top corners are square
             // because they live behind the card and are never seen.
-            className="border-border bg-muted rounded-b-xl border border-t-0 pt-4"
+            className="border-border bg-muted rounded-b-2xl border border-t-0 pt-4"
           >
             <div className="flex items-center justify-between gap-3 px-3 py-1.5">{children}</div>
           </m.div>

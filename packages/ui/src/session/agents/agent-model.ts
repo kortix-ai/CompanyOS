@@ -128,6 +128,7 @@ export function stripGroups(input: {
   now: number;
 }): StripGroups {
   const seen = new Set<string>();
+  const teammateSet = new Set(input.teammates);
   const agents: AgentRow[] = [];
   const team: AgentRow[] = [];
   for (const session of [...input.teammates, ...input.children]) {
@@ -136,7 +137,7 @@ export function stripGroups(input: {
     seen.add(session.session_id);
     const row = agentRowOf(session);
     if (!isActive(row.state) && row.state !== 'idle' && input.now - row.activityMs > RECENT_MS) continue;
-    const isTeammate = session.team_lead_session_id === input.leadSessionId || input.teammates.includes(session);
+    const isTeammate = session.team_lead_session_id === input.leadSessionId || teammateSet.has(session);
     (isTeammate ? team : agents).push(row);
   }
   const order = (a: AgentRow, b: AgentRow) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || b.activityMs - a.activityMs;

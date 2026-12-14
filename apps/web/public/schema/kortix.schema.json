@@ -136,7 +136,7 @@
     "default_agent": {
       "type": "string",
       "pattern": "\\S",
-      "description": "The agent a session or trigger runs when it names none, and the agent My Kortix starts when it names none. A declared agent that is enabled and whose `mode` is `primary` or `all`, or `mykortix` when `builtin_agents.my_kortix` is true. Omitted: My Kortix when it is on."
+      "description": "The agent a session or trigger runs when it names none, and the agent My Kortix starts when it names none. A declared, enabled agent, or `mykortix` when `builtin_agents.my_kortix` is true. Omitted: My Kortix when it is on."
     },
     "runtime": {
       "type": "string",
@@ -523,7 +523,7 @@
     "default_environment": {
       "type": "string",
       "pattern": "\\S",
-      "description": "The environment of every agent that names none. Omitted or `default`: the Kortix image, open internet."
+      "description": "The environment of every agent that names none. Omitted or `default`: the Kortix image, open internet. My Kortix keeps its own image but runs at this environment's `cpu`, `memory` and `disk`."
     },
     "triggers": {
       "type": "array",
@@ -571,7 +571,8 @@
                   "webhook",
                   "event",
                   "app",
-                  "change_request"
+                  "change_request",
+                  "log"
                 ],
                 "description": "Required in the flat form: the trigger without `on` and `run`. `type` next to `on` is an error."
               },
@@ -616,6 +617,15 @@
                   }
                 ],
                 "description": "Flat form of `run.session`."
+              },
+              "capacity_fallback_models": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "maxItems": 2,
+                "description": "Flat form of `run.capacity_fallback_models`: the same explicit Claude exhaustion-only fallback policy."
               },
               "session_key": {
                 "type": "string",
@@ -851,10 +861,30 @@
               "config": {
                 "type": "object"
               },
+              "events": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_.:\\/@*-]{1,200}$"
+                },
+                "description": "Flat form of `on.event` without a connector or App, with `type: log`."
+              },
+              "event_source": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:\\/@*-]{1,200}$",
+                "description": "Flat form of `on.source`, with `type: log`."
+              },
+              "event_subject": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:\\/@*-]{1,200}$",
+                "description": "Flat form of `on.subject`, with `type: log`."
+              },
               "app": {
                 "type": "string",
                 "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
-                "description": "Flat form of `on.app`, with `type: app`."
+                "description": "Older form of an Event trigger on an App's events, with `type: app`. Write `on: { event: app.<slug>.<name> }` instead; it still runs."
               },
               "target": {
                 "description": "Flat form of `run.app`, `run.path`, `run.method` and `run.payload`: `{ app, path, method, payload }`.",
@@ -1124,7 +1154,8 @@
                       "enum": [
                         "cron",
                         "webhook",
-                        "event"
+                        "event",
+                        "log"
                       ]
                     }
                   },
@@ -1145,7 +1176,8 @@
                       "enum": [
                         "cron",
                         "webhook",
-                        "app"
+                        "app",
+                        "log"
                       ]
                     }
                   },
@@ -1160,6 +1192,39 @@
                     "source": false,
                     "event": false,
                     "config": false
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "log"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "events"
+                  ],
+                  "properties": {
+                    "cron": false,
+                    "schedule": false,
+                    "run_at": false,
+                    "runAt": false,
+                    "timezone": false,
+                    "secret_env": false,
+                    "secretEnv": false
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "events": false,
+                    "event_source": false,
+                    "event_subject": false
                   }
                 }
               },
@@ -1191,7 +1256,8 @@
                       "enum": [
                         "webhook",
                         "event",
-                        "app"
+                        "app",
+                        "log"
                       ]
                     }
                   },
@@ -1406,7 +1472,7 @@
               "expect_event_within": {
                 "type": "string",
                 "pattern": "^([1-9][0-9]*)(s|m|h|d)$",
-                "description": "App events only, `5m` or more. No event for this long tells the trigger's watchers once; the next event clears it."
+                "description": "On one App's events (`on: { event: app.<slug>.… }`), `5m` or more. No event for this long tells the trigger's watchers once; the next event clears it."
               },
               "overlap": {
                 "type": "string",
@@ -1417,7 +1483,7 @@
                 "description": "`skip` holds a fire while the previous run is active. With `run.session: reuse`, `pinned` or `keyed`: while the previous prompt still waits in that session. Default: `skip` for a schedule, `allow` for others."
               },
               "on": {
-                "description": "What fires the trigger: a schedule (`cron`, `every` or `at`), a webhook, or an App event.",
+                "description": "What fires the trigger: a schedule (`cron`, `every` or `at`), a webhook, a connector event, an App event, or any event of the workspace event log (`event` alone).",
                 "oneOf": [
                   {
                     "type": "object",
@@ -1540,12 +1606,49 @@
                       "event": {
                         "type": "string",
                         "pattern": "\\S",
-                        "description": "With `on.app`: the App event name, or `\"*\"` for every event."
+                        "description": "Older form, still accepted: with `on.app`, the App event name or `\"*\"`. Write `on: { event: app.<slug>.<name> }` instead."
                       },
                       "app": {
                         "type": "string",
                         "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
-                        "description": "The App's slug. The trigger fires on that App's events."
+                        "description": "Older form, still accepted: the App's slug. Write `on: { event: app.<slug>.* }` instead."
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "event"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "event": {
+                        "description": "Without `connector` or `app`: an event type of the workspace event log, or a glob (`*` matches any characters), or a list of them. Examples: `\"email.message.received\"`, `\"slack.*\"`, `\"*.message.received\"`, `\"sales.lead.qualified\"`.",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9_.:\\/@*-]{1,200}$"
+                          },
+                          {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 20,
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_.:\\/@*-]{1,200}$"
+                            }
+                          }
+                        ]
+                      },
+                      "source": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_.:\\/@*-]{1,200}$",
+                        "description": "Only events from this source, or a glob: `\"slack:*\"`, `\"app:shop\"`, `\"session:*\"`."
+                      },
+                      "subject": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_.:\\/@*-]{1,200}$",
+                        "description": "Only events about this subject (a thread, a session, a goal), or a glob."
                       }
                     }
                   }
@@ -1583,6 +1686,15 @@
                     ],
                     "default": "fresh",
                     "description": "`fresh`: a new session for each fire. `reuse`: the last session this trigger created, or a new one when none can continue. `pinned`: the session `run.session_id` only; when it failed or was deleted the run fails and no other session gets the prompt. `keyed`: one session for each value of `run.session_key`."
+                  },
+                  "capacity_fallback_models": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "maxItems": 2,
+                    "description": "Optional exhaustion-only fallback for an explicit `claude-agent/opus` or `claude-agent/sonnet` model: `[\"claude-agent/sonnet\", \"codex/gpt-6.1-sol\"]` or `[\"codex/gpt-6.1-sol\"]`. Each fire checks fresh project-shared Claude capacity; only confirmed exhaustion selects an available fallback. Unknown or stale capacity holds the fire. The configured model stays unchanged and is re-evaluated on every fire, restoring Claude after reset. Not a network or authentication error retry chain."
                   },
                   "session_key": {
                     "type": "string",
@@ -1641,7 +1753,7 @@
           "slug": {
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9_-]{0,127}$",
-            "description": "Unique. Lowercase letters, digits, `-` and `_`, at most 128 characters. `kortix_slack`, `kortix_teams`, `kortix_email`, `kortix_telegram`, `kortix_discord` and `computer` are reserved for the built-in connectors."
+            "description": "Unique. Lowercase letters, digits, `-` and `_`, at most 128 characters. `kortix_slack`, `kortix_teams`, `kortix_email`, `kortix_telegram`, `kortix_discord`, `kortix_phone` and `computer` are reserved for the built-in connectors."
           },
           "name": {
             "type": "string",
@@ -1653,29 +1765,48 @@
             "description": "`false`: the connector is off."
           },
           "provider": {
-            "type": "string",
             "anyOf": [
               {
-                "enum": [
-                  "pipedream",
-                  "composio",
-                  "mcp",
-                  "openapi",
-                  "postman",
-                  "graphql",
-                  "http",
-                  "channel"
+                "type": "string",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "composio",
+                      "mcp",
+                      "openapi",
+                      "postman",
+                      "graphql",
+                      "http",
+                      "channel",
+                      "app"
+                    ]
+                  },
+                  {
+                    "pattern": "^\\s*(?:[cC][oO][mM][pP][oO][sS][iI][oO]|[mM][cC][pP]|[oO][pP][eE][nN][aA][pP][iI]|[pP][oO][sS][tT][mM][aA][nN]|[gG][rR][aA][pP][hH][qQ][lL]|[hH][tT][tT][pP]|[cC][hH][aA][nN][nN][eE][lL]|[aA][pP][pP])\\s*$(?![\\s\\S])"
+                  }
                 ]
               },
               {
-                "pattern": "^\\s*(?:[pP][iI][pP][eE][dD][rR][eE][aA][mM]|[cC][oO][mM][pP][oO][sS][iI][oO]|[mM][cC][pP]|[oO][pP][eE][nN][aA][pP][iI]|[pP][oO][sS][tT][mM][aA][nN]|[gG][rR][aA][pP][hH][qQ][lL]|[hH][tT][tT][pP]|[cC][hH][aA][nN][nN][eE][lL])\\s*$(?![\\s\\S])"
+                "type": "string",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "pipedream"
+                    ]
+                  },
+                  {
+                    "pattern": "^\\s*(?:[pP][iI][pP][eE][dD][rR][eE][aA][mM])\\s*$(?![\\s\\S])"
+                  }
+                ],
+                "deprecated": true,
+                "description": "Removed: Kortix ignores a Pipedream connector. `kortix validate --fix` deletes the entry."
               }
             ],
             "description": "How Kortix reaches the app or API. Kortix writes the `channel` entry when you connect a channel."
           },
           "app": {
             "type": "string",
-            "description": "`composio` and `pipedream`: the app. Required for them."
+            "description": "`composio`: the app. Required. `app`: the slug of the workspace App that serves the connector (GET /kortix/connector). Required."
           },
           "url": {
             "type": "string",
@@ -1721,11 +1852,12 @@
                   "teams",
                   "email",
                   "telegram",
-                  "discord"
+                  "discord",
+                  "phone"
                 ]
               },
               {
-                "pattern": "^\\s*(?:[sS][lL][aA][cC][kKK]|[tT][eE][aA][mM][sS]|[eE][mM][aA][iI][lL]|[tT][eE][lL][eE][gG][rR][aA][mM]|[dD][iI][sS][cC][oO][rR][dD])\\s*$(?![\\s\\S])"
+                "pattern": "^\\s*(?:[sS][lL][aA][cC][kKK]|[tT][eE][aA][mM][sS]|[eE][mM][aA][iI][lL]|[tT][eE][lL][eE][gG][rR][aA][mM]|[dD][iI][sS][cC][oO][rR][dD]|[pP][hH][oO][nN][eE])\\s*$(?![\\s\\S])"
               }
             ]
           },
@@ -2095,6 +2227,32 @@
             "if": {
               "properties": {
                 "slug": {
+                  "const": "kortix_phone"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "channel"
+                      ]
+                    },
+                    {
+                      "pattern": "^\\s*(?:[cC][hH][aA][nN][nN][eE][lL])\\s*$(?![\\s\\S])"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "slug": {
                   "const": "computer"
                 }
               }
@@ -2125,11 +2283,35 @@
                   "anyOf": [
                     {
                       "enum": [
-                        "pipedream"
+                        "composio"
                       ]
                     },
                     {
-                      "pattern": "^\\s*(?:[pP][iI][pP][eE][dD][rR][eE][aA][mM])\\s*$(?![\\s\\S])"
+                      "pattern": "^\\s*(?:[cC][oO][mM][pP][oO][sS][iI][oO])\\s*$(?![\\s\\S])"
+                    }
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "app"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "app"
+                      ]
+                    },
+                    {
+                      "pattern": "^\\s*(?:[aA][pP][pP])\\s*$(?![\\s\\S])"
                     }
                   ]
                 }
@@ -3670,9 +3852,15 @@
     },
     "agents": {
       "type": "object",
-      "description": "Agent name → agent block, here or in an imported file. A name is lowercase letters, digits, `-` and `_`, at most 128 characters.",
+      "description": "Agent name → agent block, here or in an imported file. A name is lowercase letters, digits, `-` and `_`, at most 128 characters. `constructor` and `prototype` are reserved.",
       "propertyNames": {
-        "pattern": "^[a-z0-9][a-z0-9_-]{0,127}$"
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,127}$",
+        "not": {
+          "enum": [
+            "constructor",
+            "prototype"
+          ]
+        }
       },
       "additionalProperties": {
         "type": "object",
@@ -3682,6 +3870,11 @@
             "pattern": "\\S",
             "maxLength": 80,
             "description": "The agent's name as people read it, e.g. \"GitHub PR reviewer\". The key under `agents` stays its id: sessions, triggers and @-mentions use the key. Default: the key in sentence case."
+          },
+          "primary": {
+            "type": "boolean",
+            "default": false,
+            "description": "Show this agent up front: in the sidebar and the composer's agent list. Add it only for agents people talk to directly. Nothing else differs: every agent can be started by people, triggers, channels, Apps and other agents. `kortix validate` warns past 7 enabled primary agents."
           },
           "description": {
             "type": "string",
@@ -3698,8 +3891,8 @@
               "subagent",
               "all"
             ],
-            "default": "all",
-            "description": "`primary`: people and triggers run it; no agent starts it. `subagent`: only another agent starts it; agent pickers hide it. `all`: both."
+            "deprecated": true,
+            "description": "Replaced by `primary: true`. `mode: primary` reads as `primary: true`; `all` and `subagent` change nothing. `kortix validate --fix` rewrites it."
           },
           "variant": {
             "type": "string",
@@ -3741,8 +3934,8 @@
           },
           "hidden": {
             "type": "boolean",
-            "default": false,
-            "description": "`true`: agent pickers do not list the agent."
+            "deprecated": true,
+            "description": "Changes nothing: an agent without `primary: true` is not shown up front. `kortix validate --fix` deletes it."
           },
           "options": {
             "type": "object",
@@ -3894,7 +4087,7 @@
               }
             ],
             "default": "allow",
-            "description": "Which tool calls run, ask a person, or never run: `allow`, `ask` or `deny` (`\"*\"` and `all` also mean `allow`). `skill` and `task` belong to `skills` and `subagents`."
+            "description": "Which tool calls run, ask a person, or never run: `allow`, `ask` or `deny` (`\"*\"` and `all` also mean `allow`). `skill` belongs to `skills`; `task` is an error: which agents an agent calls is a rule on its Kortix page."
           },
           "prompt": {
             "type": "string",
@@ -4037,38 +4230,6 @@
               }
             ]
           },
-          "subagents": {
-            "description": "Agents this agent may start with the `agent` tool (alias `task`): declared, enabled, `mode` `subagent` or `all`, and not itself. A subagent cannot start another subagent.",
-            "oneOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "pattern": "\\S"
-                }
-              },
-              {
-                "type": "string",
-                "anyOf": [
-                  {
-                    "enum": [
-                      "*",
-                      "all",
-                      "none",
-                      ""
-                    ]
-                  },
-                  {
-                    "pattern": "^\\s*(?:\\*|[aA][lL][lL]|[nN][oO][nN][eE])\\s*$(?![\\s\\S])"
-                  },
-                  {
-                    "pattern": "^\\s*$(?![\\s\\S])"
-                  }
-                ]
-              }
-            ],
-            "default": "none"
-          },
           "commands": {
             "description": "Registered commands the agent runs.",
             "oneOf": [
@@ -4195,10 +4356,141 @@
           },
           "policy_sets": {
             "type": "object",
-            "description": "Connector slug → the name of a policy set on that connector. Default: the base rules.",
+            "description": "Connector slug → the name of a policy set on that connector, or this agent's own set inline: `{ description, policies }`, at most 200 rules. A built-in connector (`kortix`, `kortix_toolbox`) takes an inline set with no declaration. Default: the base rules.",
             "additionalProperties": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+              "oneOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "policies"
+                  ],
+                  "properties": {
+                    "description": {
+                      "type": "string"
+                    },
+                    "policies": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "match",
+                          "action"
+                        ],
+                        "properties": {
+                          "match": {
+                            "type": "string",
+                            "pattern": "\\S",
+                            "description": "A glob over the connector's tool names, such as `send_*`."
+                          },
+                          "action": {
+                            "type": "string",
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "always_run",
+                                  "require_approval",
+                                  "block"
+                                ]
+                              },
+                              {
+                                "pattern": "^\\s*(?:[aA][lL][wW][aA][yY][sS]_[rR][uU][nN]|[rR][eE][qQ][uU][iI][rR][eE]_[aA][pP][pP][rR][oO][vV][aA][lL]|[bB][lL][oO][cC][kKK])\\s*$(?![\\s\\S])"
+                              }
+                            ],
+                            "description": "What a matching call does."
+                          },
+                          "conditions": {
+                            "description": "Every condition must hold. Each is `{ arg, match, negate }`: `arg` is a dot path into the call's arguments, `match` is a glob or a `/regex/`, and `negate: true` inverts it.",
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "arg",
+                                "match"
+                              ],
+                              "properties": {
+                                "arg": {
+                                  "type": "string",
+                                  "pattern": "\\S"
+                                },
+                                "match": {
+                                  "type": "string"
+                                },
+                                "negate": {
+                                  "type": "boolean"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "maxItems": 200
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "accounts": {
+            "type": "object",
+            "description": "Connector slug → the accounts the agent runs as on that connector, 1 to 50, each `{ account, owner, policy_set, default }`. `account` is the account's label. `owner` is the user id of a private account's owner; leave it out for a shared account. `policy_set` is a set the connector declares, or `own` for this agent's inline set; leave it out for the base rules. `default: true` marks at most one. Not on the built-in connectors. With `path_access` on, it is what the agent runs as: turning it on writes each agent's accounts here, and every change applies. Only a private account's owner can add it, change its `policy_set` or make it the default; anyone who may edit the file can remove it. With it off, Kortix checks and keeps it, and the accounts an agent runs as are set on its Connectors page.",
+            "propertyNames": {
+              "not": {
+                "enum": [
+                  "kortix",
+                  "kortix_toolbox"
+                ]
+              }
+            },
+            "additionalProperties": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 50,
+              "items": {
+                "type": "object",
+                "required": [
+                  "account"
+                ],
+                "properties": {
+                  "account": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "maxLength": 255
+                  },
+                  "owner": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  },
+                  "policy_set": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                    "not": {
+                      "const": "base"
+                    }
+                  },
+                  "default": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "contains": {
+                "type": "object",
+                "required": [
+                  "default"
+                ],
+                "properties": {
+                  "default": {
+                    "const": true
+                  }
+                }
+              },
+              "minContains": 0,
+              "maxContains": 1
             }
           },
           "secrets": {
@@ -4307,6 +4599,7 @@
                     "project.gitops.read",
                     "project.gitops.push",
                     "project.gitops.merge",
+                    "project.config.automerge",
                     "project.gitops.ref.any",
                     "project.gitops.ref.delete",
                     "project.secret.read",
@@ -4385,6 +4678,7 @@
                     "workspace.gitops.read",
                     "workspace.gitops.push",
                     "workspace.gitops.merge",
+                    "workspace.config.automerge",
                     "workspace.gitops.ref.any",
                     "workspace.gitops.ref.delete",
                     "workspace.secret.read",
@@ -4438,6 +4732,7 @@
                     "billing.*",
                     "capture.*",
                     "command.*",
+                    "config.*",
                     "connector.*",
                     "connector.connections.*",
                     "file.*",
@@ -4459,6 +4754,7 @@
                     "project.app.*",
                     "project.artifact.*",
                     "project.command.*",
+                    "project.config.*",
                     "project.connector.*",
                     "project.connector.connections.*",
                     "project.file.*",
@@ -4500,6 +4796,7 @@
                     "workspace.billing.*",
                     "workspace.capture.*",
                     "workspace.command.*",
+                    "workspace.config.*",
                     "workspace.connector.*",
                     "workspace.connector.connections.*",
                     "workspace.file.*",
@@ -4620,6 +4917,38 @@
             "deprecated": true,
             "description": "Deprecated: use `enabled` (the opposite value)."
           },
+          "subagents": {
+            "description": "Changes nothing: an agent may call any agent, and a person limits which ones under Call other agents on the agent's Kortix page. `kortix validate --fix` deletes it.",
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "\\S"
+                }
+              },
+              {
+                "type": "string",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "*",
+                      "all",
+                      "none",
+                      ""
+                    ]
+                  },
+                  {
+                    "pattern": "^\\s*(?:\\*|[aA][lL][lL]|[nN][oO][nN][eE])\\s*$(?![\\s\\S])"
+                  },
+                  {
+                    "pattern": "^\\s*$(?![\\s\\S])"
+                  }
+                ]
+              }
+            ],
+            "deprecated": true
+          },
           "env": {
             "description": "Deprecated: use `secrets` (same value).",
             "oneOf": [
@@ -4694,6 +5023,7 @@
                     "project.gitops.read",
                     "project.gitops.push",
                     "project.gitops.merge",
+                    "project.config.automerge",
                     "project.gitops.ref.any",
                     "project.gitops.ref.delete",
                     "project.secret.read",
@@ -4772,6 +5102,7 @@
                     "workspace.gitops.read",
                     "workspace.gitops.push",
                     "workspace.gitops.merge",
+                    "workspace.config.automerge",
                     "workspace.gitops.ref.any",
                     "workspace.gitops.ref.delete",
                     "workspace.secret.read",
@@ -4825,6 +5156,7 @@
                     "billing.*",
                     "capture.*",
                     "command.*",
+                    "config.*",
                     "connector.*",
                     "connector.connections.*",
                     "file.*",
@@ -4846,6 +5178,7 @@
                     "project.app.*",
                     "project.artifact.*",
                     "project.command.*",
+                    "project.config.*",
                     "project.connector.*",
                     "project.connector.connections.*",
                     "project.file.*",
@@ -4887,6 +5220,7 @@
                     "workspace.billing.*",
                     "workspace.capture.*",
                     "workspace.command.*",
+                    "workspace.config.*",
                     "workspace.connector.*",
                     "workspace.connector.connections.*",
                     "workspace.file.*",

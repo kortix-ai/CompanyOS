@@ -288,7 +288,7 @@ function TemplateCard({
     onError: (err: Error) => errorToast(err.message || tI18nComplete('texta422c2e168e4')),
   });
 
-  const stateInfo = describeState(template.provider_state || template.daytona_state, {
+  const stateInfo = describeState(template.provider_state, {
     active: t('states.ready'),
     pulling: t('states.pulling'),
     building: t('states.building'),
@@ -311,7 +311,7 @@ function TemplateCard({
 
   return (
     <>
-      <li className="bg-popover overflow-hidden rounded-md border">
+      <li className="bg-popover overflow-hidden rounded-lg border">
         {/* One left edge for the whole card. The header used to lead with a
             `size-9` tile, which pushed the name and status to x=64px while the
             spec grid below started at x=16px — two competing left edges inside
@@ -324,12 +324,12 @@ function TemplateCard({
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-foreground truncate text-sm font-medium">{template.name}</span>
               {header.showSlug ? (
-                <Badge variant="secondary" size="sm">
+                <Badge variant="secondary">
                   {template.slug}
                 </Badge>
               ) : null}
               {header.showDefaultBadge ? (
-                <Badge variant="muted" size="sm">
+                <Badge variant="muted">
                   {t('defaultBadge')}
                 </Badge>
               ) : null}
@@ -342,7 +342,7 @@ function TemplateCard({
                 <>
                   <Hint label={t('actions.edit')} side="top">
                     <Button
-                      size="icon-base"
+                      size="icon"
                       variant="ghost"
                       className="transition-transform active:scale-[0.96]"
                       onClick={() => onEdit(template)}
@@ -353,7 +353,7 @@ function TemplateCard({
                   </Hint>
                   <Hint label={t('actions.delete')} side="top">
                     <Button
-                      size="icon-base"
+                      size="icon"
                       variant="ghost"
                       className="text-destructive hover:text-destructive transition-transform active:scale-[0.96]"
                       disabled={deleteMut.isPending}
@@ -371,7 +371,6 @@ function TemplateCard({
               )}
               {templateId && (
                 <Button
-                  size="sm"
                   variant="outline"
                   className="gap-1.5 transition-transform active:scale-[0.96]"
                   disabled={buildMut.isPending}
@@ -524,7 +523,7 @@ export function SandboxTabView({
         {isLoading ? (
           <div className="space-y-2">
             {TEMPLATE_SKELETON_ROWS.map((row) => (
-              <Skeleton key={row} className={cn(TEMPLATE_SKELETON_HEIGHT, 'rounded-md')} />
+              <Skeleton key={row} className={cn(TEMPLATE_SKELETON_HEIGHT, 'rounded-lg')} />
             ))}
           </div>
         ) : isError ? (
@@ -533,7 +532,7 @@ export function SandboxTabView({
             title={copy.loadFailed}
             description={errorMessage}
             action={
-              <Button variant="outline" size="sm" onClick={onRetry}>
+              <Button variant="outline" onClick={onRetry}>
                 {copy.retry}
               </Button>
             }
@@ -541,7 +540,6 @@ export function SandboxTabView({
         ) : (
           <div className="space-y-4">
             <p className="text-muted-foreground text-sm text-pretty">
-              {copy.descriptionStart} <code className="font-mono">/workspace</code>.{' '}
               {copy.descriptionEnd}{' '}
               <code className="font-mono">sandbox.templates</code>{' '}
               {tI18nComplete.raw('text582967534d0f')}{' '}
@@ -620,7 +618,6 @@ export function SandboxTab({ projectId }: { projectId: string }) {
 
   const newTemplateAction = canManage ? (
     <Button
-      size="sm"
       variant="outline"
       className="gap-1.5 transition-transform active:scale-[0.96]"
       onClick={openNewForm}
@@ -640,7 +637,6 @@ export function SandboxTab({ projectId }: { projectId: string }) {
         headerAction={
           canManage ? (
             <Button
-              size="sm"
               variant="secondary"
               className="gap-1.5 transition-transform active:scale-[0.96]"
               onClick={openNewForm}

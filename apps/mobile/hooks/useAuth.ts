@@ -10,6 +10,7 @@ import {
   clearWebRegistrationHandoff,
   consumeAuthCallbackState,
   createAuthCallbackRedirect,
+  EMAIL_LINK_STATE_TTL_MS,
   grantWebRegistrationHandoff,
 } from '@/lib/auth/callback-state';
 import { readCallbackTokens } from '@/lib/auth/callback-tokens';
@@ -35,8 +36,11 @@ import { useMessageQueueStore } from '@/stores/message-queue-store';
 import { useCurrentAccountStore } from '@/stores/current-account-store';
 import { useLastProjectStore } from '@/stores/last-project-store';
 import { useSelectedProjectStore } from '@/stores/selected-project-store';
-import { useTabScreenshotStore } from '@/stores/tab-screenshot-store';
 import { useComposerDraftStore } from '@/stores/composer-draft-store';
+import { useFailedSendStore } from '@/lib/session/failed-sends';
+import { Image } from 'expo-image';
+import * as FileSystem from 'expo-file-system/legacy';
+import { clearLibrarySnapshots } from '@/lib/projects/library-snapshots';
 import { useSessionFilterStore } from '@/stores/session-filter-store';
 import { useSessionTreeStore } from '@/stores/session-tree-store';
 
@@ -73,11 +77,20 @@ function resetUserStores() {
   useSelectedProjectStore.getState().reset();
   // Typed drafts are the user's text; drops pending writes too.
   useComposerDraftStore.getState().reset();
+  // Unsent messages are the user's text too.
+  useFailedSendStore.getState().reset();
+  // Cached images (search results, generated images, avatars) were the user's.
+  void Image.clearDiskCache().catch(() => {});
+  void Image.clearMemoryCache().catch(() => {});
+  clearLibrarySnapshots();
   // A session search is the user's text too.
   useSessionFilterStore.getState().reset();
   useSessionTreeStore.getState().reset();
-  // Also deletes the screenshot files.
-  useTabScreenshotStore.getState().clear();
+  // Tab screenshots of older app versions (the feature is gone): delete the
+  // folder they left. `keysToClear` drops their `tab-screenshots` key.
+  if (FileSystem.documentDirectory) {
+    void FileSystem.deleteAsync(`${FileSystem.documentDirectory}tab-screenshots/`, { idempotent: true }).catch(() => {});
+  }
 }
 
 // Complete any pending auth sessions (required for web)
@@ -214,16 +227,29 @@ export function useAuth() {
       void applyProfileLocale(session?.user);
     };
 
-    // The restore stalled or failed: decide from the session on disk. A stored
-    // session opens the app while the refresh continues; none means signed out.
-    const applyPersistedSession = async () => {
-      const session = parsePersistedSession(await readStoredSessionRaw());
+    // The session on disk, until a real auth answer arrives.
+    const showStoredSession = (session: Session | null) => {
       if (!mounted || authResolvedRef.current) return;
       setLoggerUserId(session?.user?.id || null);
       analytics.setUser(session?.user ?? null);
       setAuthState((prev) => nextAuthState(prev, session));
       void applyProfileLocale(session?.user);
     };
+
+    // The restore stalled or failed: decide from the session on disk. A stored
+    // session opens the app while the refresh continues; none means signed out.
+    const applyPersistedSession = async () => {
+      showStoredSession(parsePersistedSession(await readStoredSessionRaw()));
+    };
+
+    // A stored session paints the app at once: getSession() can wait on a
+    // network token refresh. The restore below still decides, and API calls
+    // wait for a valid token in getSession() (api/config.ts). Nothing stored
+    // keeps the loading state until the restore answers.
+    void readStoredSessionRaw().then((raw) => {
+      const stored = parsePersistedSession(raw);
+      if (stored) showStoredSession(stored);
+    });
 
     const restore: Promise<{ data: { session: Session | null } }> = supabase.auth.getSession();
     withDeadline(restore, AUTH_RESTORE_DEADLINE_MS, AUTH_RESTORE_TIMED_OUT)
@@ -353,7 +379,7 @@ export function useAuth() {
           password,
           options: {
             data: fullName ? { full_name: fullName } : undefined,
-            emailRedirectTo: await createAuthCallbackRedirect(),
+            emailRedirectTo: await createAuthCallbackRedirect(undefined, { ttlMs: EMAIL_LINK_STATE_TTL_MS }),
           },
         });
 
@@ -816,9 +842,11 @@ export function useAuth() {
         analytics.authStarted('email');
         setError(null);
 
-        const emailRedirectTo = await createAuthCallbackRedirect({
-          terms_accepted: acceptedTerms ? 'true' : undefined,
-        });
+        // The email carries the link only: it opens the app signed in.
+        const emailRedirectTo = await createAuthCallbackRedirect(
+          { terms_accepted: acceptedTerms ? 'true' : undefined },
+          { ttlMs: EMAIL_LINK_STATE_TTL_MS },
+        );
 
         log.log('📱 Magic link redirect URL:', emailRedirectTo);
 

@@ -37,9 +37,9 @@ import { parseGitHubRepoUrl } from './git';
 import { isPlaceholderSessionTitle, runtimeRootTitleFromSnapshot } from './session-title-placeholder';
 import { normalizeProjectGlyph } from './project-glyph';
 import { normalizeProjectIcon } from './project-icon';
-import { probeProjectSecret } from '../secrets/envelope';
+import { inspectProjectSecret } from '../secrets/envelope';
+import { secretIsEnvDelivered } from './secret-env-budget';
 import { secretStrategyLockHolds } from '../../secrets/strategy';
-import { isDeprecatedProvider } from '../../platform/providers/deprecated';
 import { isPlatinumConfigured } from '../../shared/platinum';
 import { workspaceVolumesEnabled } from '../../platform/services/workspace-volume';
 import { projectsView } from '../../workspaces/rows';
@@ -390,6 +390,7 @@ export function serializeProject(
       notification_center: true,
       pooled_provider_secrets: true,
       secrets_egress: true,
+      desktop_toolbar: true,
       warm_sessions: false,
       volumes: isPlatinumConfigured(),
       drives: isPlatinumConfigured(),
@@ -408,22 +409,22 @@ export function serializeProject(
     // Surface the pin only when it's still USABLE (allowed + key) — mirrors the
     // create path (which ignores a disabled/removed pin and falls back), so the
     // picker never shows a value with no matching option.
-    default_sandbox_provider: ((): SandboxProviderName | null => {
+    default_sandbox_provider: ((): Exclude<SandboxProviderName, 'managed_pi'> | null => {
       const pin = (row.metadata as Record<string, unknown> | null | undefined)
         ?.default_sandbox_provider;
       if (
         typeof pin !== 'string' ||
-        isDeprecatedProvider(pin) ||
         !(config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(pin)
       ) {
         return null;
       }
 
-      const provider = pin as SandboxProviderName;
+      const provider = pin as Exclude<SandboxProviderName, 'managed_pi'>;
       return config.isProviderEnabled(provider) ? provider : null;
     })(),
+    // Managed PI is never in the list: the `managed_pi` flag chooses it.
     available_sandbox_providers: config.ALLOWED_SANDBOX_PROVIDERS.filter(
-      (p) => config.isProviderEnabled(p) && !isDeprecatedProvider(p),
+      (p): p is Exclude<SandboxProviderName, 'managed_pi'> => p !== 'managed_pi' && config.isProviderEnabled(p),
     ),
     // Per-project default reasoning effort (Settings → General). Re-validated
     // on read so a value written before the validator existed, or written
@@ -629,6 +630,11 @@ export function buildSecretView(input: {
     strategy !== 'runtime' &&
     (!deliveryRow?.rotatedAt || deliveryRow.rotatedAt < deliveryRow.updatedAt);
   const consumer = secretConsumerFor(deliveryRow, strategy);
+  // One decrypt per stored value; the plaintext is discarded. An issue is
+  // reported only where the value would enter the sandbox environment.
+  const envDelivered = secretIsEnvDelivered(strategy, consumer);
+  const sharedInspect = shared ? inspectProjectSecret(shared.projectId, shared.valueEnc, name) : undefined;
+  const mineInspect = personal ? inspectProjectSecret(personal.projectId, personal.valueEnc, name) : undefined;
   return {
     identifier,
     name,
@@ -651,7 +657,8 @@ export function buildSecretView(input: {
       ? {
           active: personal.active,
           updated_at: personal.updatedAt.toISOString(),
-          status: probeProjectSecret(personal.projectId, personal.valueEnc),
+          status: mineInspect!.status,
+          value_issue: mineInspect!.envIssue,
         }
       : null,
     // What actually gets injected into my sessions for this identifier.
@@ -689,7 +696,8 @@ export function buildSecretView(input: {
     requires_rotation: requiresRotation,
     // One decrypt of the SHARED value, the one a shared write replaces; the
     // plaintext is discarded. No shared value, no status: `mine.status` says it.
-    status: shared ? probeProjectSecret(shared.projectId, shared.valueEnc) : undefined,
+    status: sharedInspect?.status,
+    value_issue: envDelivered ? (sharedInspect?.envIssue ?? null) : null,
   };
 }
 
@@ -933,6 +941,7 @@ export function serializeTemplate(t: Awaited<ReturnType<typeof listSandboxTempla
     snapshot_name: t.snapshotName,
     content_hash: t.contentHash,
     built_from_commit: t.builtFromCommit,
+    // Deprecated wire alias of `provider_state`: `@kortix/sdk` keeps it permanently.
     daytona_state: t.daytonaState,
     provider_state: t.providerState,
     ready: t.ready,

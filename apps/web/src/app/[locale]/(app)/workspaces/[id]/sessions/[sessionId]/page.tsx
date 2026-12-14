@@ -1,6 +1,7 @@
 'use client';
 
 import { useTranscriptPresence } from './use-transcript-presence';
+import dynamic from 'next/dynamic';
 
 import { useTranslations } from '@/i18n/use-translations';
 
@@ -186,7 +187,7 @@ export default function ProjectSessionPage() {
           title={tSessionPage('missing.title')}
           message={tSessionPage('missing.message')}
           action={
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="outline">
               <Link href={`/workspaces/${projectId}`} prefetch>
                 {tSessionPage('backToProject')}
               </Link>
@@ -589,9 +590,10 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
     // loaded): hold the modal until an actual blocked turn asks for it.
     if (freeGrantUnspent !== false) return;
     billingGatedRef.current = true;
-    openUpgradeDialog(
-      billingDialogArgs(billingState, accountState, projectAccountId, tI18nComplete),
-    );
+    openUpgradeDialog({
+      ...billingDialogArgs(billingState, accountState, projectAccountId, tI18nComplete),
+      trigger: 'session_blocked',
+    });
   }, [
     billingBlocked,
     billingState,
@@ -988,7 +990,7 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
       />
     );
     const missingAction = (
-      <Button asChild variant="outline" size="sm">
+      <Button asChild variant="outline">
         <Link href={`/workspaces/${projectId}`} prefetch>
           {tSessionPage('backToProject')}
         </Link>
@@ -1040,7 +1042,7 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
     // saved conversation, Continue (`POST /recover`, KRTX-2419) boots a new
     // computer from the session branch that restores the conversation.
     const deleteAction = (
-      <Button variant="outline" size="sm" onClick={() => setDeleteOpen(true)}>
+      <Button variant="outline" onClick={() => setDeleteOpen(true)}>
         {tSessionPage('delete')}
       </Button>
     );
@@ -1082,9 +1084,10 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
             action={
               <Button
                 onClick={() =>
-                  openUpgradeDialog(
-                    billingDialogArgs(billingState, accountState, projectAccountId, tI18nComplete),
-                  )
+                  openUpgradeDialog({
+                    ...billingDialogArgs(billingState, accountState, projectAccountId, tI18nComplete),
+                    trigger: 'session_gate_card',
+                  })
                 }
               >
                 {isNoPlan
@@ -1212,7 +1215,7 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
             message: recover.errorMessage ?? tSessionPage('lost.continueMessage'),
             action: (
               <div className="flex items-center gap-2">
-                <Button size="sm" disabled={recover.isPending} onClick={() => recover.recover()}>
+                <Button disabled={recover.isPending} onClick={() => recover.recover()}>
                   {recover.isPending ? <Loading className="size-3.5 shrink-0" /> : null}
                   {tSessionPage('lost.continue')}
                 </Button>
@@ -1376,6 +1379,7 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
               failure={session.failure}
             />
           )}
+        {AuditLabPageState ? <AuditLabPageState projectId={projectId} sessionId={sessionId} /> : null}
       </div>
     );
   })();
@@ -1389,6 +1393,7 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{inner}</div>
         </PreviousRepositoryNoticeProvider>
       </SandboxLoadingBoundary>
+      {SessionAuditLab ? <SessionAuditLab projectId={projectId} sessionId={sessionId} /> : null}
       <SessionDeleteModal
         projectId={projectId}
         sessionId={sessionId}
@@ -1444,7 +1449,6 @@ function RestartSessionButton({
   return (
     <Button
       type="button"
-      size="sm"
       variant="outline"
       onClick={onRestart}
       disabled={restart.isPending}
@@ -1521,6 +1525,19 @@ function SessionBootSurface({
   );
 }
 
+/* ─── Audit lab (development only) ─────────────────────────────────────── */
+
+// The session audit lab forces transcript and page states for a design audit.
+// Next inlines NODE_ENV, so a production build drops both imports.
+const SessionAuditLab =
+  process.env.NODE_ENV === 'production'
+    ? null
+    : dynamic(() => import('@/features/session/audit-lab/session-audit-lab').then((m) => m.SessionAuditLab), { ssr: false });
+const AuditLabPageState =
+  process.env.NODE_ENV === 'production'
+    ? null
+    : dynamic(() => import('@/features/session/audit-lab/audit-lab-page-state').then((m) => m.AuditLabPageState), { ssr: false });
+
 /* ─── Inline error card (used inside the project shell) ────────────────── */
 
 function InlineSessionError({
@@ -1544,7 +1561,7 @@ function InlineSessionError({
             detail || action ? (
               <div className="flex max-w-sm flex-col items-center gap-3">
                 {detail ? (
-                  <code className="border-border bg-muted/40 text-muted-foreground max-w-full rounded-md border px-2 py-1 font-mono text-xs leading-relaxed break-all">
+                  <code className="border-border bg-muted/40 text-muted-foreground max-w-full rounded-lg border px-2 py-1 font-mono text-xs leading-relaxed break-all">
                     {detail}
                   </code>
                 ) : null}

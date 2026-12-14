@@ -23,6 +23,14 @@
  * So the record names the region, and every call about the volume and every
  * box of the session goes to that region.
  *
+ * Fork (`fork_from_session_id`): a fork of a session that has a volume starts
+ * as a copy of that volume. The source's running writes are committed first,
+ * and the new volume is a Platinum fork at that commit
+ * (`forkWorkspaceVolume`), in the source's region, with the source's cache
+ * record (its node_modules link to that pnpm store). The source keeps running.
+ * A fork is verified before inserting its session. A failed copy can then be
+ * retried without publishing a session with a missing workspace.
+ *
  * Workspace cache (project flag `platinum_cache`): the session's volume starts
  * as a copy of the project's newest saved workspace instead of empty. It is a
  * Platinum volume cache entry (namespace `proj:<project_id>:ws`, keys `ws-…`),
@@ -44,7 +52,8 @@ import { eq } from 'drizzle-orm';
 import { config } from '../../config';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
-import { platinumJson, platinumRateLimitWaitMs, platinumRegionControlPlane } from '../../shared/platinum';
+import { PlatinumHttpError, platinumJson, platinumRateLimitWaitMs, platinumRegionControlPlane } from '../../shared/platinum';
+import { checkWorkspaceIdentity, commitWorkspace, copyWorkspace } from './workspace-checkpoint';
 import type { CreateSandboxOpts } from '../providers/contract';
 import { WORKSPACE_VOLUME_UNREACHABLE_MESSAGE } from './sandbox-provisioning-error';
 
@@ -60,6 +69,8 @@ export interface WorkspaceVolume {
   location: string | null;
   /** The Platinum cache namespace the volume was restored from (flag `platinum_cache`), recorded at create. */
   cache?: { namespace: string };
+  /** A verified copy must never be recreated empty on a later boot. */
+  copyId?: string;
 }
 
 /** Tells the box /workspace started from the project's workspace cache: the namespace. */
@@ -119,15 +130,16 @@ export function workspaceVolumeName(sessionId: string): string {
 /** The session's recorded volume, when the record names its own volume and a valid region. */
 export function recordedWorkspaceVolume(sessionId: string, metadata: unknown): WorkspaceVolume | null {
   const v = (metadata as Record<string, unknown> | null | undefined)?.[WORKSPACE_VOLUME_SESSION_KEY] as
-    | { name?: unknown; location?: unknown }
+    | { name?: unknown; location?: unknown; copyId?: unknown }
     | undefined;
   if (!v || v.name !== workspaceVolumeName(sessionId)) return null;
   const location = v.location ?? null;
   if (location !== null && !(typeof location === 'string' && REGION_KEY.test(location))) return null;
   const namespace = (v as { cache?: { namespace?: unknown } }).cache?.namespace;
-  return typeof namespace === 'string' && CACHE_NAMESPACE.test(namespace)
-    ? { name: v.name, location, cache: { namespace } }
-    : { name: v.name, location };
+  const volume: WorkspaceVolume = { name: v.name, location };
+  if (typeof namespace === 'string' && CACHE_NAMESPACE.test(namespace)) volume.cache = { namespace };
+  if (typeof v.copyId === 'string' && v.copyId) volume.copyId = v.copyId;
+  return volume;
 }
 
 /** The control plane that owns the volume: the region's own, or the global origin for home. */
@@ -157,10 +169,10 @@ export function startWorkspaceVolume(input: {
   /** The project's workspace cache namespace when its `platinum_cache` flag is on: the volume starts from it. */
   cacheNamespace?: string;
 }): WorkspaceVolume | null {
-  const { sessionId } = input;
   if (!workspaceVolumesEnabled()) return null;
+  const { sessionId, cacheNamespace } = input;
   const volume: WorkspaceVolume = { name: workspaceVolumeName(sessionId), location: input.location ?? null };
-  if (input.cacheNamespace) volume.cache = { namespace: input.cacheNamespace };
+  if (cacheNamespace) volume.cache = { namespace: cacheNamespace };
   const open = volume.cache ? restoreWorkspaceVolume(sessionId, volume) : openWorkspaceVolume(sessionId, volume);
   open.catch(() => {});
   earlyOpens.set(sessionId, open);
@@ -203,6 +215,14 @@ async function sessionWorkspaceVolume(sessionId: string): Promise<WorkspaceVolum
 export async function resolveWorkspaceVolume(sessionId: string): Promise<WorkspaceVolume | null> {
   const volume = await sessionWorkspaceVolume(sessionId);
   if (!volume) return null;
+  if (volume.copyId) {
+    try {
+      await checkWorkspaceIdentity(volume.name, volume.copyId, volumeOrigin(volume));
+      return volume;
+    } catch {
+      throw new Error(WORKSPACE_VOLUME_UNREACHABLE_MESSAGE);
+    }
+  }
   const early = earlyOpens.get(sessionId);
   earlyOpens.delete(sessionId);
   await (early ? early.catch(() => openWorkspaceVolume(sessionId, volume)) : openWorkspaceVolume(sessionId, volume));
@@ -218,7 +238,7 @@ export async function resolveWorkspaceVolume(sessionId: string): Promise<Workspa
  * volume the checkout is the session's only copy (kortixd refuses it too).
  */
 export function applyWorkspaceVolume(create: CreateSandboxOpts, volume: WorkspaceVolume): void {
-  create.volumes = { ...create.volumes, [WORKSPACE_VOLUME_MOUNT]: { volume: volume.name, share: 'private' } };
+  create.volumes = { ...create.volumes, [WORKSPACE_VOLUME_MOUNT]: { volume: volume.copyId ?? volume.name, share: 'private' } };
   create.volumesRequired = true;
   create.location = volume.location ?? undefined;
   if (volume.location) create.locationRequired = true;
@@ -249,7 +269,6 @@ async function restoreWorkspaceVolume(sessionId: string, volume: WorkspaceVolume
           namespace: volume.cache?.namespace,
           restore_keys: [WORKSPACE_CACHE_KEY_PREFIX],
           name: volume.name,
-          sync_mode: 'git',
         }),
         signal: AbortSignal.timeout(15_000),
       },
@@ -275,13 +294,25 @@ async function restoreWorkspaceVolume(sessionId: string, volume: WorkspaceVolume
   await openWorkspaceVolume(sessionId, volume);
 }
 
+// Fork creation is a prerequisite of the session insert. Another replica can
+// provision the box without relying on the caller's in-memory early opens.
+export async function forkWorkspaceVolume(sessionId: string, source: WorkspaceVolume): Promise<WorkspaceVolume> {
+  if (!workspaceVolumesEnabled()) throw new Error('Workspace volumes are disabled');
+  const name = workspaceVolumeName(sessionId);
+  const copyId = await copyWorkspace(source, name, volumeOrigin(source));
+  const volume: WorkspaceVolume = { name, location: source.location, copyId };
+  if (source.cache) volume.cache = source.cache;
+  setTimeout(() => void dropUnrecordedVolume(sessionId, volume), UNRECORDED_OPEN_TTL_MS).unref?.();
+  return volume;
+}
+
 /** A 5xx or a network failure: three tries over ~6 s. */
 const OPEN_TRIES = 3;
 /** A 429 (Platinum's org write budget): wait what Platinum asks, at most this many times (≤ 20 s). */
 const OPEN_RATE_LIMIT_WAITS = 4;
 
 /**
- * Open-or-create in its region, `git` sync (a single-writer working copy). A 429
+ * Open or create a block volume in its region. A 429
  * is waited out as Platinum asks (`retry-after`); any other 4xx is final.
  */
 async function openWorkspaceVolume(sessionId: string, volume: WorkspaceVolume): Promise<void> {
@@ -293,8 +324,8 @@ async function openWorkspaceVolume(sessionId: string, volume: WorkspaceVolume): 
     try {
       const body = await platinumJson<{ region?: string }>(
         `/v1/volumes/${encodeURIComponent(volume.name)}`,
-        // Always explicit: Platinum's code default is `drive` (live sync, keep-both).
-        { method: 'PUT', body: JSON.stringify({ sync_mode: 'git' }), signal: AbortSignal.timeout(15_000) },
+        // An untyped open can create Shared storage. Leave existing block volumes in their recorded mode.
+        { method: 'PUT', body: JSON.stringify({ type: 'block' }), signal: AbortSignal.timeout(15_000) },
         origin,
       );
       if (volume.location && body.region && body.region !== volume.location) {
@@ -335,10 +366,18 @@ async function openWorkspaceVolume(sessionId: string, volume: WorkspaceVolume): 
  * waited out for ~10 s. Throws on any other failure so the caller retries.
  */
 async function deleteWorkspaceVolume(volume: WorkspaceVolume): Promise<void> {
+  if (volume.copyId) {
+    try {
+      await checkWorkspaceIdentity(volume.name, volume.copyId, volumeOrigin(volume));
+    } catch (err) {
+      if (err instanceof PlatinumHttpError && err.status === 404 && err.code === 'volume_not_found') return;
+      throw err;
+    }
+  }
   for (let attempt = 1; ; attempt++) {
     try {
       await platinumJson(
-        `/v1/volumes/${encodeURIComponent(volume.name)}?missing_ok=true`,
+        `/v1/volumes/${encodeURIComponent(volume.copyId ?? volume.name)}?missing_ok=true`,
         { method: 'DELETE', signal: AbortSignal.timeout(15_000) },
         volumeOrigin(volume),
       );
@@ -364,7 +403,7 @@ export async function workspaceVolumeHoldReason(sessionId: string, sessionMetada
   try {
     const health = await platinumJson<{ status?: string; reason?: string | null }>(
       // probe=false: the verdict on unsaved writes comes from Platinum's database, not the gateway host.
-      `/v1/volumes/${encodeURIComponent(volume.name)}/health?probe=false`,
+      `/v1/volumes/${encodeURIComponent(volume.copyId ?? volume.name)}/health?probe=false`,
       { signal: AbortSignal.timeout(15_000) },
       volumeOrigin(volume),
     );
@@ -458,12 +497,9 @@ export async function saveWorkspaceCache(input: {
   const origin = volumeOrigin(volume);
   let commitId: string | null = null;
   try {
-    const commit = await platinumJson<{ commit_id?: string; head_commit_id?: string }>(
-      `/v1/volumes/${encodeURIComponent(volume.name)}/commit`,
-      { method: 'POST', body: '{}', signal: AbortSignal.timeout(120_000) },
-      origin,
-    );
-    commitId = commit.commit_id || commit.head_commit_id || null;
+    if (volume.copyId) await checkWorkspaceIdentity(volume.name, volume.copyId, origin);
+    commitId = await commitWorkspace(volume.copyId ?? volume.name, origin);
+    if (!commitId) throw new Error('Cannot cache an empty workspace without a checkpoint');
   } catch (err) {
     throw cacheFailure(err, `commit of ${volume.name}`);
   }
@@ -475,11 +511,11 @@ export async function saveWorkspaceCache(input: {
         body: JSON.stringify({
           namespace: workspaceCacheNamespace(input.projectId),
           key: input.key,
-          volume: volume.name,
+          volume: volume.copyId ?? volume.name,
           max_entries: WORKSPACE_CACHE_MAX_ENTRIES,
           ttl_seconds: WORKSPACE_CACHE_TTL_SECONDS,
           max_bytes: WORKSPACE_CACHE_MAX_BYTES,
-          ...(commitId ? { ref: commitId } : {}),
+          ref: commitId,
         }),
         signal: AbortSignal.timeout(60_000),
       },

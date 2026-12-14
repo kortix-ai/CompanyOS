@@ -1,3 +1,4 @@
+import { recordPromptDelivery } from '../speed/session-timings';
 import { projectSessions, sessionLifecycleCommands } from '@kortix/db';
 import { goalPromptRefusal } from '../goals/admission';
 
@@ -21,6 +22,9 @@ import { MAX_RUNTIME_UNREACHABLE_RETRIES, markCommandFailed, parkPromptForUnreac
 import type { PromptOverridesWire, PromptPartWire } from './prompt-payload';
 import { DELIVERY_FAILURE_COPY, type SessionDeliveryOutcome, type SessionInvocationSource } from './types';
 import { inboxPromptPersonId, promptAuthorName } from '../lib/prompt-author';
+import { deliveryAuthorSessions } from '../lib/on-behalf-of';
+import { deliveryPrompter, reachBeforeTurn } from './turn-reach';
+import { recordChannelCommandOutcome } from '../../channels/core/delivery-health';
 
 
 const NOT_LANDED_RETRY_DELAY_MS = 2_000;
@@ -55,6 +59,8 @@ async function markDelivered(row: SessionLifecycleCommandRow, payload: QueuedCon
   if (wireMessageId) await markCommandForwarded(row, row.sessionId!, wireMessageId, noReply ? { noReply } : undefined);
   else await markCommandSucceeded(row, { status: 'delivered' }, row.sessionId);
   tl.mark('marked');
+  // A channel's follow-up reached its session: the channel works.
+  await recordChannelCommandOutcome(row, { ok: true });
   // The session moved on: a question asked before this prompt was sent waits
   // on nobody (KRTX-1739). One asked after it belongs to the turn this starts.
   // A prompt that joined a live turn started none: the runtime queues it
@@ -161,8 +167,10 @@ export async function deliverQueuedContinue(row: SessionLifecycleCommandRow, pay
         materializationKey: row.commandId,
         ...(noReply ? { noReply } : {}),
         ...(payload.bindTurnIdentity ? { bindTurnIdentity: true } : {}),
-        authorUserId: inboxPromptPersonId({ actorUserId: row.actorUserId, payload }),
+        // A Bot chat prompt names its sender in its own first line (`senderStamped`).
+        authorUserId: payload.senderStamped ? null : inboxPromptPersonId({ actorUserId: row.actorUserId, payload }),
         ...(payload.authorSessionId ? { authorSessionId: payload.authorSessionId } : {}),
+        ...(payload.noticeAuthorSessionIds?.length ? { noticeAuthorSessionIds: payload.noticeAuthorSessionIds } : {}),
         ...(payload.clientMessageId ? {} : { queuedAt: row.createdAt }),
       }, attempt > 0 ? `${row.commandId}:r${attempt}` : row.commandId, tl,
       async () => {
@@ -187,10 +195,17 @@ export async function deliverQueuedContinue(row: SessionLifecycleCommandRow, pay
     }
     // Timeline starts at admission; include the durable queue wait without logging prompt contents.
     const elapsed = Date.now() - row.createdAt.getTime();
-    tl.log({
+    const queueWaitMs = Math.max(0, elapsed - tl.totalMs);
+    const summary = tl.log({
       sessionId: row.sessionId, source: row.source, outcome: delivery,
-      queueWaitMs: Math.max(0, elapsed - tl.totalMs), enqueueToDeliveryMs: elapsed,
+      queueWaitMs, enqueueToDeliveryMs: elapsed,
     });
+    if (delivery === 'delivered') {
+      void recordPromptDelivery({
+        sessionId: row.sessionId!, projectId: row.projectId, idempotencyKey: row.idempotencyKey, payload, forwardedMessageId: wireMessageId,
+        queuedAt: row.createdAt, queueWaitMs, timeline: summary, source: row.source,
+      });
+    }
     return delivery === 'delivered' ? 'succeeded' : settleDelivery(row, delivery);
   } catch (e) {
     if (e instanceof InboxDeliveryPaused) {
@@ -200,6 +215,7 @@ export async function deliverQueuedContinue(row: SessionLifecycleCommandRow, pay
     const retryable = !(e instanceof PromptDeliveryRefused);
     await markCommandFailed(row, (e as Error).message || 'continue_session threw', {
       retryable, attempts: row.attempts, sessionId: row.sessionId,
+      ...(e instanceof PromptDeliveryRefused && e.code === 'goal_not_running' ? { keepSession: true } : {}),
     });
     return retryable ? 'queued' : 'failed';
   }
@@ -243,8 +259,16 @@ async function steerWireMessageId(row: SessionLifecycleCommandRow, payload: Queu
  *   it, so a read-back right after the POST reports it missing.
  * - No placement repair: a steer sits below the running step's assistant
  *   until the next step reads it. That is the strand shape the repair removes.
- * - No turn-identity bind: anyone allowed to send to the session steers its
- *   live turn (2026-11-04); the steered message carries its own author.
+ * - No turn-identity bind: a row steers only when its sender is the running
+ *   turn's identity (inbox-admission.ts `admitSteer`); the steered message
+ *   carries its own author. The reach decision of a queued row runs before
+ *   the box is asked (turn-reach.ts `reachBeforeTurn`, the same as
+ *   `continueSession`): a sender that is no person (an email, a trigger fire
+ *   whose actor is the creator), text another session wrote, a person's words
+ *   with no bind, and a person's prompt (no bind runs on a steer) mark the
+ *   session when they reach it for someone other than its creator, and a
+ *   marked session's box loses the creator's personal folders first. A folder
+ *   that stays fails the steer, and the row is retried.
  *
  * It keeps one step of placement: a row marked `remintOnDelivery` gets a new
  * id above the live transcript before the POST. That id is either minted
@@ -268,6 +292,15 @@ export async function deliverSteer(row: SessionLifecycleCommandRow, payload: Que
   let promptText = text;
   try {
     if (payload.clientMessageId) await assertInboxDeliveryActive(row);
+    const userId = row.actorUserId ?? null;
+    await reachBeforeTurn({
+      sessionId,
+      source: row.source,
+      userId,
+      prompter: deliveryPrompter({ source: row.source, userId, bindTurnIdentity: payload.bindTurnIdentity }),
+      fromSessions: deliveryAuthorSessions(sessionId, payload),
+      steer: true,
+    });
     const target = await awakeDeliveryTarget(sessionId);
     if (!target?.externalId || !target.runtimeSessionId) throw new SteerNotTaken('turn_ended');
     // A producer that minted no wire id (a trigger, a first prompt) gets one
@@ -277,7 +310,7 @@ export async function deliverSteer(row: SessionLifecycleCommandRow, payload: Que
         ? steerWireMessageId(row, payload, target.externalId)
         : payload.wireMessageId!,
       // The model reads who wrote a steered message too, as for every person's prompt.
-      promptAuthorName(inboxPromptPersonId({ actorUserId: row.actorUserId, payload })),
+      promptAuthorName(payload.senderStamped ? null : inboxPromptPersonId({ actorUserId: row.actorUserId, payload })),
     ]);
     // The steer itself goes to the box directly; only its files pass the proxy's gate.
     const boundCredentialSessionId = payload.authorSessionId && payload.parts?.some((part) => part.type === 'file')

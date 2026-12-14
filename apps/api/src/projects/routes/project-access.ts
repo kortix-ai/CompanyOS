@@ -4,6 +4,9 @@ import { invalidateIamCacheForUser } from '../../iam/cache-invalidation';
 import { actorOf } from '../../iam/actor';
 import { visibleDirectory, visibleProjectRoster } from '../../iam/directory-visibility';
 import { revokeProjectRole } from '../../iam/assignments';
+import { revokePersonShares } from '../../drives/service';
+import { pathAccessSeedOf } from '../../iam/path-access';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { parseAssignableProjectRole, PROJECT_ROLE_INPUT_ERROR } from '../../iam/roles';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { isAccountManager, type AccountRole } from '../access';
@@ -31,6 +34,9 @@ export function registerProjectAccessRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/access',
+      operationId: 'access.members.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_MEMBERS_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['access'],
       summary: 'List project members and their roles',
       ...auth,
@@ -60,6 +66,9 @@ export function registerProjectAccessRoutes(): void {
     createRoute({
       method: 'put',
       path: '/{workspaceId}/access/{userId}',
+      operationId: 'access.members.set',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE,
+      'x-kortix-exposure': 'agent',
       tags: ['access'],
       summary: 'Set a member\'s role on a project',
       ...auth,
@@ -139,6 +148,9 @@ export function registerProjectAccessRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/access/{userId}',
+      operationId: 'access.members.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE,
+      'x-kortix-exposure': 'agent',
       tags: ['access'],
       summary: 'Remove a member from a project',
       ...auth,
@@ -167,7 +179,19 @@ export function registerProjectAccessRoutes(): void {
       return c.json({ error: 'Owners and admins have implicit access to every project' }, 409);
     }
 
-    await revokeProjectRole(await actorOf(c, loaded.row.accountId), loaded.row.accountId, projectId, {
+    const writer = await actorOf(c, loaded.row.accountId);
+    // `path_access` on: a Drive share with a person counts, so their manual shares in this
+    // project go with them (Drive-style Access Plan A2.6). Off, they stay inert, as before.
+    // Their config grants go whatever the flag: only a seeded workspace (or one with the
+    // flag on) holds any, and they must not count again when the flag is on again. Before
+    // the role: the role's revoke revokes the shares of whoever no longer reaches the
+    // workspace (drives/service.ts `revokeSharesOfUnreached`), as Kortix; these name the
+    // person who removed them.
+    const pathAccess = resolveFeatureFlag(loaded.row.metadata, 'path_access');
+    if (pathAccess || pathAccessSeedOf(loaded.row.metadata) !== null) {
+      await revokePersonShares(writer, loaded.row.accountId, projectId, targetUserId, { folderShares: pathAccess });
+    }
+    await revokeProjectRole(writer, loaded.row.accountId, projectId, {
       type: 'user',
       id: targetUserId,
     });

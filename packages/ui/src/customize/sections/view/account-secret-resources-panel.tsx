@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from '../../../i18n';
 import {
   ApiError, type AccountSecretResource, createAccountSecretResource, deleteAccountSecretResource,
-  listAccountMembers, setAccountSecretResourceAccess, rotateAccountSecretResource, verifyAccountSecretResource,
+  listAccountMembers, setAccountSecretResourceAccess, rotateAccountSecretResource, updateAccountSecretResource, verifyAccountSecretResource,
   pollProjectProviderOAuth, startProjectProviderOAuth,
   completeClaudeSubscriptionLogin, startClaudeSubscriptionLogin,
 } from '@kortix/sdk';
@@ -19,8 +19,11 @@ import { Input } from '../../../primitives/input';
 import { RadioGroup, RadioGroupItem } from '../../../primitives/radio-group';
 import Loading from '../../../primitives/loading';
 import { Modal, ModalBody, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalTitle } from '../../../primitives/modal';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../../primitives/dropdown-menu';
-import { DotsThreeIcon } from '@phosphor-icons/react';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem,
+  DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
+} from '../../../primitives/dropdown-menu';
+import { DotsThreeIcon, PauseCircleIcon } from '@phosphor-icons/react';
 import { errorToast, successToast } from '../../../primitives/toast';
 import { ErrorState } from '../../../primitives/error-state';
 import { useUiViewer } from '../../../providers/ui-provider';
@@ -32,6 +35,9 @@ import { UndecryptableValue } from './undecryptable-value';
 import { isSubscriptionLogin, SubscriptionAccountLine, SubscriptionAccountUsage } from './subscription-usage';
 
 const NO_MEMBERS: PrincipalSelection = { memberIds: [], groupIds: [], inviteEmails: [] };
+
+/** The usage limits a person picks from: the gateway stops using the login at this share of a plan window. */
+const USAGE_LIMITS = [50, 60, 70, 80, 90] as const;
 type StartInput = NonNullable<Parameters<typeof startProjectProviderOAuth>[2]>;
 
 /** Between ChatGPT confirming the sign-in and the account appearing in the list. */
@@ -259,6 +265,8 @@ export function AccountSecretResourcesPanel({ accountId, projectId, providerId, 
   const manageable = (secret: AccountSecretResource) =>
     secret.created_by === user?.id || actorRole === 'owner' || actorRole === 'admin';
   const authMessages = { expired: t('oauthExpired'), failed: tAccount('connectFailed', 'claudeConnectFailed') };
+  /** claude.com is open and the sign-in waits for the code the person pastes into the code step. */
+  const claudeAwaitingCode = claude && authorization.waiting && !authorization.finishing;
   const defaultLabel = () => {
     const name = labelOwnerName(user && { email: user.email, user_metadata: user.metadata });
     return oauth && name ? tAccount('defaultAccountLabel', 'claudeDefaultAccountLabel', { name }) : '';
@@ -336,6 +344,23 @@ export function AccountSecretResourcesPanel({ accountId, projectId, providerId, 
     onSettled: async () => { await refresh(); },
     onError: (error) => errorToast(error instanceof Error ? error.message : t('checkError')),
   });
+  // Pause, resume, or set the usage limit: the gateway reads both on its next call.
+  const control = useMutation({
+    mutationFn: ({ secret, paused, limit }: { secret: AccountSecretResource; paused?: boolean; limit?: number | null }) =>
+      updateAccountSecretResource(accountId, secret.secret_id, {
+        ...(paused === undefined ? {} : { paused }),
+        ...(limit === undefined ? {} : { usage_limit_percent: limit }),
+      }),
+    onSuccess: async (_saved, { secret, paused, limit }) => {
+      // `refresh` invalidates the list by prefix: the sheet's subscription summary refetches with it.
+      await refresh();
+      successToast(paused === true ? t('pausedToast', { label: secret.label })
+        : paused === false ? t('resumedToast', { label: secret.label })
+          : limit ? t('usageLimitSetToast', { label: secret.label, percent: limit })
+            : t('usageLimitClearedToast', { label: secret.label }));
+    },
+    onError: (error) => errorToast(error instanceof Error ? error.message : t('controlsError')),
+  });
   const verificationLine = (secret: AccountSecretResource) => {
     const verification = secret.verification;
     // A Claude login Anthropic forbade (403 on a model call): the gateway skips it.
@@ -394,12 +419,12 @@ export function AccountSecretResourcesPanel({ accountId, projectId, providerId, 
           {!resources.isSuccess ? null : empty ? tAccount('noChatGptAccounts', 'noClaudeAccounts')
             : oauth ? t('accountCount', { count: keys.length }) : t('keyCount', { count: keys.length })}
         </p>
-        {canWrite && <Button size="sm" variant={empty ? 'default' : 'secondary'} onClick={openCreate}>
+        {canWrite && <Button variant={empty ? 'default' : 'secondary'} onClick={openCreate}>
           {empty ? tAccount('connectChatGpt', 'connectClaude') : oauth ? t('addAccount') : t('addKey')}
         </Button>}
       </div>
       {resources.isLoading ? <div role="status" aria-label={t('loadingKeys')}><Loading /></div> : resources.isError ? (
-        <ErrorState size="sm" title={t('loadError')} action={<Button size="sm" variant="secondary" disabled={resources.isFetching} onClick={() => void resources.refetch()}>{common('retry')}</Button>} />
+        <ErrorState size="sm" title={t('loadError')} action={<Button variant="secondary" disabled={resources.isFetching} onClick={() => void resources.refetch()}>{common('retry')}</Button>} />
       ) : keys.length ? (
         <ul className="space-y-1">{keys.map((secret) => {
           const canManage = canWrite && manageable(secret);
@@ -415,11 +440,16 @@ export function AccountSecretResourcesPanel({ accountId, projectId, providerId, 
           // A login the provider forbids shows the reason, not its last usage: that usage is stale.
           const forbidden = claude && secret.verification?.status === 'invalid';
           return (
-            <li key={secret.secret_id} className={usageShown ? 'border-border flex min-w-0 items-start gap-3 rounded-md border px-3 py-2' : 'border-border flex min-w-0 items-center gap-3 rounded-md border px-3 py-1.5'}>
+            <li key={secret.secret_id} className={usageShown ? 'border-border flex min-w-0 items-start gap-3 rounded-lg border px-3 py-2' : 'border-border flex min-w-0 items-center gap-3 rounded-lg border px-3 py-1.5'}>
               <span className="text-foreground min-w-0 flex-1 text-sm font-medium">
                 <span className="block break-words">{secret.label}</span>
                 {usageShown && oauth && <SubscriptionAccountLine accountId={accountId} projectId={oauth.projectId} secret={secret} />}
                 <span className="text-muted-foreground block text-xs font-normal">{accessLine(secret)}</span>
+                {secret.paused_at && (
+                  <span className="text-muted-foreground flex items-center gap-1 text-xs font-normal" data-account-paused="">
+                    <PauseCircleIcon className="size-3.5 shrink-0" aria-hidden />{t('pausedLine')}
+                  </span>
+                )}
                 {verificationLine(secret)}
                 {stale && (
                   <span className="text-muted-foreground block text-xs font-normal">{t('needsReconnection')}</span>
@@ -431,22 +461,43 @@ export function AccountSecretResourcesPanel({ accountId, projectId, providerId, 
               </span>
               {undecryptable && <UndecryptableValue hint={tUndecryptable(oauth ? 'loginHint' : 'keyHint')} />}
               {(stale || undecryptable) && canReconnect && (
-                <Button size="sm" variant="secondary" aria-label={t('reconnectTitle', { label: secret.label })} onClick={() => openReconnect(secret)}>
+                <Button variant="secondary" aria-label={t('reconnectTitle', { label: secret.label })} onClick={() => openReconnect(secret)}>
                   {t('reconnectAccount')}
                 </Button>
               )}
               {undecryptable && canManage && !oauth && (
-                <Button size="sm" variant="secondary" onClick={() => { setValue(''); save.reset(); setRotating(secret); }}>
+                <Button variant="secondary" onClick={() => { setValue(''); save.reset(); setRotating(secret); }}>
                   {tUndecryptable('reenterKey')}
                 </Button>
               )}
+              {secret.paused_at && canManage && (
+                <Button variant="secondary" disabled={control.isPending} onClick={() => control.mutate({ secret, paused: false })}>
+                  {t('resume')}
+                </Button>
+              )}
               {(canManage || canReconnect) && <DropdownMenu>
-                <DropdownMenuTrigger asChild><Button size="icon-sm" variant="ghost" aria-label={t('actionsFor', { label: secret.label })}><DotsThreeIcon className="size-4" /></Button></DropdownMenuTrigger>
+                <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label={t('actionsFor', { label: secret.label })}><DotsThreeIcon className="size-4" /></Button></DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   {canReconnect && <DropdownMenuItem onSelect={() => openReconnect(secret)}>{t('reconnectAccount')}</DropdownMenuItem>}
                   {canChangeAccess && <DropdownMenuItem onSelect={() => { changeGrant.reset(); setSharingMode(secret.access_mode); setSelectedMembers({ memberIds: secret.granted_user_ids, groupIds: [], inviteEmails: [] }); setSharing(secret); }}>{t('manageAccess')}</DropdownMenuItem>}
                   {canManage && !oauth && secret.project_id && <DropdownMenuItem disabled={verify.isPending} onSelect={() => verify.mutate(secret.secret_id)}>{t('checkKey')}</DropdownMenuItem>}
                   {canManage && !oauth && <DropdownMenuItem onSelect={() => { setValue(''); save.reset(); setRotating(secret); }}>{t('rotateKey')}</DropdownMenuItem>}
+                  {canManage && <DropdownMenuItem disabled={control.isPending} onSelect={() => control.mutate({ secret, paused: !secret.paused_at })}>
+                    {secret.paused_at ? t('resume') : t('pause')}
+                  </DropdownMenuItem>}
+                  {canManage && usageShown && <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>{t('usageLimit')}</DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      <DropdownMenuRadioGroup value={String(secret.usage_limit_percent ?? 'none')}
+                        onValueChange={(next) => control.mutate({ secret, limit: next === 'none' ? null : Number(next) })}>
+                        <DropdownMenuRadioItem value="none" disabled={control.isPending}>{t('noUsageLimit')}</DropdownMenuRadioItem>
+                        {USAGE_LIMITS.map((percent) => (
+                          <DropdownMenuRadioItem key={percent} value={String(percent)} disabled={control.isPending}>{t('stopAtPercent', { percent })}</DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>}
+                  {canManage && <DropdownMenuSeparator />}
                   {canManage && <DropdownMenuItem onSelect={() => setDeleting(secret)}>{oauth ? t('deleteAccount') : t('deleteKey')}</DropdownMenuItem>}
                 </DropdownMenuContent>
               </DropdownMenu>}
@@ -481,10 +532,11 @@ export function AccountSecretResourcesPanel({ accountId, projectId, providerId, 
             </div>}
           </ModalBody>
           <ModalFooter><Button variant="secondary" disabled={save.isPending || authorization.finishing} onClick={closeCreate}>{t('cancel')}</Button>
-            <Button disabled={oauth ? authorization.waiting || !label.trim() : save.isPending || !value.trim() || (!rotating && !label.trim())}
+            {/* A Claude sign-in waits for the pasted code: the code step's own button finishes it, so no second "Waiting…" button. */}
+            {!claudeAwaitingCode && <Button disabled={oauth ? authorization.waiting || !label.trim() : save.isPending || !value.trim() || (!rotating && !label.trim())}
               onClick={() => oauth ? void connectOAuth() : save.mutate()}>
               {oauth ? authorization.finishing ? t('saving') : authorization.waiting ? t('oauthWaiting') : authorization.error ? common('retry') : t('connectAccount') : save.isPending ? t('saving') : t('saveKey')}
-            </Button></ModalFooter>
+            </Button>}</ModalFooter>
         </ModalContent>
       </Modal>
 
@@ -501,9 +553,9 @@ export function AccountSecretResourcesPanel({ accountId, projectId, providerId, 
                 : authorization.waiting && <div role="status" aria-label={t('oauthWaiting')}><Loading /></div>}
           </ModalBody>
           <ModalFooter><Button variant="secondary" disabled={authorization.finishing} onClick={closeReconnect}>{t('cancel')}</Button>
-            <Button disabled={authorization.waiting || !reconnecting} onClick={() => { if (reconnecting) void reconnectOAuth(reconnecting); }}>
+            {!claudeAwaitingCode && <Button disabled={authorization.waiting || !reconnecting} onClick={() => { if (reconnecting) void reconnectOAuth(reconnecting); }}>
               {authorization.finishing ? t('saving') : authorization.waiting ? t('oauthWaiting') : authorization.error ? common('retry') : t('reconnectAccount')}
-            </Button></ModalFooter>
+            </Button>}</ModalFooter>
         </ModalContent>
       </Modal>}
 
@@ -520,8 +572,8 @@ export function AccountSecretResourcesPanel({ accountId, projectId, providerId, 
               value={selectedMembers} onChange={setSelectedMembers} disabled={changeGrant.isPending} autoFocus={false} /></Field>}
           </ModalBody>
           <ModalFooter className="sm:justify-between">
-            <Button size="sm" variant="outline-ghost" disabled={changeGrant.isPending} onClick={() => setSharing(null)}>{t('cancel')}</Button>
-            <Button size="sm" disabled={changeGrant.isPending} onClick={() => changeGrant.mutate()}>{changeGrant.isPending ? t('saving') : t('done')}</Button>
+            <Button variant="outline" disabled={changeGrant.isPending} onClick={() => setSharing(null)}>{t('cancel')}</Button>
+            <Button disabled={changeGrant.isPending} onClick={() => changeGrant.mutate()}>{changeGrant.isPending ? t('saving') : t('done')}</Button>
           </ModalFooter>
         </ModalContent>
       </Modal>

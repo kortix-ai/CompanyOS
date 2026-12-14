@@ -1,8 +1,9 @@
 import { and, eq, inArray, isNotNull, ne, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
-import { accountDeletionRequests, accountTokens, appDeploymentEvents, appDeployments, appSiteBlobs, apps, changeRequests, connectorCalls, connectorConnections, gatewayRequestLogs, gatewayApiKeys, oauthAccessTokens, oauthAuthorizationCodes, oauthRefreshTokens, scimTokens, serviceAccounts, impersonationGrants, kortixApiKeys, legacySandboxMigrations, platformUserRoles, projectSessionConnectorBindings, projectSessions, projectTriggerExecutions, projectTriggerRuntime, providerEvents, pushDeviceTokens, reviewItems, sandboxes, sandboxComputeSessions, sessionLifecycleCommands, sessionPendingQuestions, sessionSandboxes, sessionTurns, sunaAccountMigrations, tunnelAuditLogs, tunnelConnections, tunnelDeviceAuthRequests, usageEvents } from '@kortix/db';
+import { accountDeletionRequests, accountTokens, browserAccountRuns, appDeploymentEvents, appDeployments, appSiteBlobs, apps, changeRequests, connectorCalls, connectorConnections, gatewayRequestLogs, gatewayApiKeys, oauthAccessTokens, oauthAuthorizationCodes, oauthRefreshTokens, scimTokens, serviceAccounts, impersonationGrants, kortixApiKeys, legacySandboxMigrations, platformUserRoles, projectSessionConnectorBindings, projectSessions, projectTriggerExecutions, projectTriggerRuntime, providerEvents, pushDeviceTokens, reviewItems, sandboxes, sandboxComputeSessions, sessionLifecycleCommands, sessionPendingQuestions, sessionSandboxes, sessionTurns, sunaAccountMigrations, tunnelAuditLogs, tunnelConnections, tunnelDeviceAuthRequests, usageEvents } from '@kortix/db';
 import { getSupabase } from '../../shared/supabase';
 import { deleteAccountSiteObjects } from '../../apps/static-site';
+import { removeAvatar } from '../../auth/avatar';
 import { getStripe } from '../../shared/stripe';
 import { config } from '../../config';
 import { db, withDbTransaction } from '../../shared/db';
@@ -223,7 +224,7 @@ export async function runAccountDeletion(
  * Idempotent: a retry after the auth user is gone succeeds.
  */
 export async function deleteLogin(userId: string): Promise<void> {
-  await deleteUserAvatars(userId);
+  await removeAvatar(userId);
   await clearAuthUserReferences(userId);
   // A device token is the person's data; it has no foreign key to cascade.
   await db.delete(pushDeviceTokens).where(eq(pushDeviceTokens.userId, userId));
@@ -259,22 +260,6 @@ export async function deleteAccountForPerson(accountId: string): Promise<void> {
   const request = await getActiveDeletionRequest(accountId);
   await runAccountDeletion(accountId, undefined, request);
   if (request) await markDeletionCompleted(request.id);
-}
-
-/** Storage objects must go before GoTrue removes their owner. */
-async function deleteUserAvatars(userId: string): Promise<void> {
-  const bucket = getSupabase().storage.from('avatars');
-  let previous = '';
-  for (;;) {
-    const { data, error } = await bucket.list(userId, { limit: 100 });
-    if (error) throw error;
-    if (!data?.length) return;
-    const names = data.map(file => file.name).join('\n');
-    if (names === previous) throw new Error('Avatar storage cleanup did not complete');
-    previous = names;
-    const removed = await bucket.remove(data.map(file => `${userId}/${file.name}`));
-    if (removed.error) throw removed.error;
-  }
 }
 
 /**
@@ -802,6 +787,9 @@ async function deleteAccountData(accountId: string, keepRequestId?: string): Pro
     // connectors and connector_connections from aborting the final DELETE.)
     await tx.delete(projectSessionConnectorBindings).where(eq(projectSessionConnectorBindings.accountId, accountId));
     await tx.delete(connectorConnections).where(eq(connectorConnections.accountId, accountId));
+    // Browser accounts: the rows go NULL with their accounts above and the
+    // browser-accounts sweep deletes their Platinum profiles; the run rows go now.
+    await tx.delete(browserAccountRuns).where(eq(browserAccountRuns.accountId, accountId));
     await tx.delete(changeRequests).where(eq(changeRequests.accountId, accountId));
     await tx.delete(reviewItems).where(inArray(reviewItems.projectId, accountProjects));
     await tx.delete(projectTriggerExecutions).where(inArray(projectTriggerExecutions.projectId, accountProjects));

@@ -58,6 +58,9 @@ export function registerBrowserLoginsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/browser-logins',
+      operationId: 'browser_logins.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['secrets'],
       summary: 'List website logins',
       description:
@@ -84,6 +87,9 @@ export function registerBrowserLoginsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/browser-logins/resolve',
+      operationId: 'browser_logins.resolve',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'internal',
       tags: ['secrets'],
       summary: 'Hand a website login to the sandbox browser',
       description:
@@ -142,7 +148,10 @@ export function registerBrowserLoginsRoutes(): void {
         url: normalizeString(body.url) ?? null,
       });
       c.header('Cache-Control', 'no-store');
-      if (!result.ok) return c.json({ error: result.error, code: result.code }, result.status);
+      if (!result.ok) {
+        const ask = result.request_access ? { request_access: result.request_access, ask: result.ask } : {};
+        return c.json({ error: result.error, code: result.code, ...ask }, result.status);
+      }
       return c.json({ name: result.name, username: result.username, password: result.password, url: result.url });
     },
   );

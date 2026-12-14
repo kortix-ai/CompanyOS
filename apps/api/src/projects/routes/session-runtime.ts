@@ -12,7 +12,7 @@ import {
   sessionIsTombstoned,
 } from '../lib/access';
 import { resolveAndAuthorizeAgent } from '../lib/agent-access';
-import { assertAgentScope, isProjectSessionPrincipal } from '../../iam/agent-scope';
+import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { PROJECT_ACTIONS } from '../../iam';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { SessionStartResultSchema, SessionTurnStatusSchema, projectsApp } from '../lib/app';
@@ -20,7 +20,7 @@ import {
   sessionUsesCurrentRepository,
 } from '../lib/repository-generation';
 import { isUuid } from '../../shared/validate';
-import { restartSession, startSession, stopSession } from '../session-lifecycle';
+import { resizeSession, restartSession, startSession, stopSession } from '../session-lifecycle';
 import { START_AWAIT_MAX_MS } from '../session-lifecycle/await-stage';
 import { recoverLostSession } from '../session-lifecycle/recover-lost-session';
 import { stoppedSubagentNotice } from '../subagent-notice';
@@ -30,6 +30,16 @@ import { canStopTurns } from '../session-lifecycle/turn-stop-authority';
 import { ProvisionTimeline } from '../../platform/services/provision-timeline';
 import { capturePersonEvent } from './product-events';
 import { workspaceIdParam } from '../../shared/route-params';
+import { guardSession } from '../lib/http-session-access';
+
+/** `POST .../resize`: the size the session's computer has or gets, GB for memory and disk. */
+const SessionResizeResultSchema = z
+  .object({
+    size: z.object({ cpu: z.number(), memoryGb: z.number(), diskGb: z.number() }),
+    restarting: z.boolean().optional(),
+    restarted: z.boolean().optional(),
+  })
+  .openapi('SessionResizeResult');
 
 export function registerSessionRuntimeRoutes(): void {
   // POST /v1/projects/:projectId/sessions/:sessionId/start
@@ -42,6 +52,9 @@ export function registerSessionRuntimeRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/start',
+      operationId: 'sessions.start',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Start a session sandbox and its runtime',
       ...auth,
@@ -77,9 +90,6 @@ export function registerSessionRuntimeRoutes(): void {
       const loaded = await loadProjectForUser(c, projectId, 'session');
       stl.mark('project-loaded');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      // Per-agent gate: resuming a session provisions compute. A scoped agent
-      // token must hold project.session.start (no-op for human/PAT tokens).
-      assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_START);
       // A session token wakes what it may message, as a message to a stopped session does (`peerRead`).
       const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c), { peerRead: true });
       stl.mark('session-loaded');
@@ -106,8 +116,9 @@ export function registerSessionRuntimeRoutes(): void {
       // may run — grants change after a session is created, and `/start` is what
       // resumes a hibernated box days later. The session's stored `agent_name`
       // may also be the `default` sentinel, which resolves here to the manifest
-      // default rather than being waved through unchecked.
-      await resolveAndAuthorizeAgent(c, loaded, projectId, null, visible.row.agentName, undefined, visible.row.spaceId);
+      // default rather than being waved through unchecked. A Bot's chat resumes
+      // for whoever may use the Bot, as its prompt does (the session id).
+      await resolveAndAuthorizeAgent(c, loaded, projectId, null, visible.row.agentName, undefined, visible.row.spaceId, visible.row.sessionId);
       stl.mark('agent-authorized');
       // Booting a box needs the repository; a running box keeps working (its
       // keep-alive polls must not fail because GitHub went away under it).
@@ -180,6 +191,9 @@ export function registerSessionRuntimeRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/restart',
+      operationId: 'sessions.restart',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Restart a session sandbox',
       ...auth,
@@ -197,9 +211,6 @@ export function registerSessionRuntimeRoutes(): void {
       const binding = await resolveSessionBinding(c, projectId, sessionId, 'session');
       if (binding.kind === 'error') return binding.response as never;
       const { loaded } = binding;
-      // Per-agent gate: restart re-provisions compute. A scoped agent token must
-      // hold project.session.start (no-op for human/PAT tokens).
-      assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_START);
 
       // Restart is reserved for the session owner or an account owner/admin.
       // Same tombstone rule as /start: a deleted session's restart used to 202
@@ -213,6 +224,10 @@ export function registerSessionRuntimeRoutes(): void {
       );
       if (gate.kind === 'error') return gate.response;
       const { visible } = gate;
+      // Restart boots a box for the session's stored agent (a session on a
+      // removed provider gets a fresh one), so the caller must still be one who
+      // may run that agent: the same gate as `/start` (Strix CWE-863 on #13923).
+      await resolveAndAuthorizeAgent(c, loaded, projectId, null, visible.row.agentName, undefined, visible.row.spaceId, visible.row.sessionId);
       const result = await restartSession({
         loaded,
         session: visible.row,
@@ -238,6 +253,9 @@ export function registerSessionRuntimeRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/recover',
+      operationId: 'sessions.recover',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Continue a lost session on a new computer',
       description:
@@ -259,8 +277,6 @@ export function registerSessionRuntimeRoutes(): void {
       const binding = await resolveSessionBinding(c, projectId, sessionId, 'session');
       if (binding.kind === 'error') return binding.response as never;
       const { loaded } = binding;
-      // A new computer is compute: a scoped agent token needs project.session.start.
-      assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_START);
       const gate = await loadLifecycleSession(
         c,
         loaded,
@@ -283,6 +299,9 @@ export function registerSessionRuntimeRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/stop',
+      operationId: 'sessions.stop',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_STOP,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Stop a session (interrupt the running turn)',
       ...auth,
@@ -300,9 +319,6 @@ export function registerSessionRuntimeRoutes(): void {
       const binding = await resolveSessionBinding(c, projectId, sessionId, 'session');
       if (binding.kind === 'error') return binding.response as never;
       const { loaded } = binding;
-      // Per-agent gate: same capability as start/restart — stopping is part of
-      // the agent's session-lifecycle surface.
-      assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_START);
       // Human gate: stopping has its own leaf (project.session.stop), distinct from
       // start, so a custom role can allow one and withhold the other. Every
       // built-in role holds it, so member/manager are unaffected.
@@ -340,6 +356,85 @@ export function registerSessionRuntimeRoutes(): void {
     },
   );
 
+  // POST /v1/projects/:projectId/sessions/:sessionId/resize
+  // Give the session's computer another size. A box restarts at it (202, then
+  // detached: stop, provider resize, start; /workspace kept). No box yet: the
+  // size waits for the next one (200). The rules are in
+  // session-lifecycle/resize.ts and platform/services/session-box-size.ts.
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'post',
+      path: '/{workspaceId}/sessions/{sessionId}/resize',
+      operationId: 'sessions.resize',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
+      tags: ['sessions'],
+      summary: "Resize a session's computer",
+      description:
+        'Sets CPU (vCPU), memory (GB) and disk (GB); at least one. A running computer restarts at the new size: ' +
+        '`202 {size, restarting: true}`, files in /workspace kept, running processes stopped. A session with no computer ' +
+        'saves the size for its next one: `200 {size, restarted: false}`. The disk only grows. A person may go up to ' +
+        '16 vCPU / 32 GB / 100 GB. The session\'s own token resizes only its own session (403 `session_token_other_session`), ' +
+        'up to 8 vCPU / 16 GB / 100 GB or the workspace default environment\'s size when larger (403 `session_size_over_cap`).',
+      ...auth,
+      request: {
+        params: z.object({ workspaceId: z.string(), sessionId: z.string() }),
+        body: {
+          content: {
+            'application/json': {
+              schema: z.object({
+                cpu: z.number().optional().describe('vCPU, a whole number of at least 1'),
+                memory: z.number().optional().describe('Memory in GB, a whole number of at least 1'),
+                disk: z.number().optional().describe('Disk in GB, a whole number; it only grows'),
+              }),
+            },
+          },
+        },
+      },
+      responses: {
+        200: json(SessionResizeResultSchema, 'The size is saved; nothing restarted'),
+        202: json(SessionResizeResultSchema, 'The computer restarts at the new size'),
+        ...errors(400, 403, 404, 409),
+      },
+    }),
+    async (c) => {
+      const projectId = workspaceIdParam(c);
+      const sessionId = c.req.param('sessionId');
+      const binding = await resolveSessionBinding(c, projectId, sessionId, 'session');
+      if (binding.kind === 'error') return binding.response as never;
+      const { loaded } = binding;
+      const caller = isProjectSessionPrincipal(c)
+        ? ({ kind: 'agent', sessionId: callerKortixSessionId(c) ?? '' } as const)
+        : ({ kind: 'person' } as const);
+      // The token rule first: a session token never learns another session's state from this route.
+      if (caller.kind === 'agent' && caller.sessionId !== sessionId) {
+        return c.json(
+          {
+            error: "A session's token resizes only its own session. A person can resize this one.",
+            code: 'session_token_other_session',
+          },
+          403,
+        );
+      }
+      // Write access: the owner or a workspace manager, or the session's own token.
+      const guard = await guardSession(c, loaded, sessionId, 'lifecycle');
+      if (!guard.ok) return c.json({ error: guard.error, ...(guard.code ? { code: guard.code } : {}) }, guard.status);
+      const visible = guard.session;
+      // The restart boots a box for the session's agent: the caller must still be one who may run it.
+      await resolveAndAuthorizeAgent(c, loaded, projectId, null, visible.row.agentName, undefined, visible.row.spaceId, visible.row.sessionId);
+      const body = c.req.valid('json');
+      const result = await resizeSession({
+        loaded,
+        projectId,
+        sessionId,
+        caller,
+        request: { cpu: body.cpu, memoryGb: body.memory, diskGb: body.disk },
+      });
+      return c.json(result.body as never, result.status);
+    },
+  );
+
   // GET /v1/projects/:projectId/sessions/:sessionId/turn
   // Server truth about which turns are running right now, and how the last one
   // ended. It reads BOTH stores, because neither can answer alone:
@@ -367,6 +462,9 @@ export function registerSessionRuntimeRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/sessions/{sessionId}/turn',
+      operationId: 'sessions.turn.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Get the current turn state of a session',
       ...auth,
@@ -403,7 +501,7 @@ export function registerSessionRuntimeRoutes(): void {
       // one end-user, narrow it". Passing it raw 404s a signed-in human on any
       // sibling `origin='backend'` session — one the same user's GET /sessions
       // list returns, because project-sessions.ts goes through the helper.
-      const visible = await loadVisibleSession(loaded, sessionId, callerKortixSessionId(c), callerKortixSessionId(c));
+      const visible = await loadVisibleSession(loaded, sessionId, callerKortixSessionId(c), callerKortixSessionId(c), { oversight: true });
       if (!visible) return c.json({ error: 'Not found' }, 404);
 
       // Server truth about the turns running right now. The read lives in

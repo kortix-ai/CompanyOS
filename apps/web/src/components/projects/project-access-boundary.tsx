@@ -4,7 +4,7 @@ import { ShieldWarningIcon } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocale, useTranslations } from '@/i18n/use-translations';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import { Button } from '@kortix/ui/button';
@@ -26,6 +26,7 @@ import { formatWorkspaceDate } from '@kortix/ui/workspace/project-selector/proje
 import { errorStatus, prefetchSessionOpen, prefetchWorkspaceShell, useAdminImpersonate, useRestoreWorkspace, useWorkspaceAccess, type WorkspaceAccess } from '@kortix/sdk/react';
 import { prefetchSessionRouteReads } from '@kortix/ui/session/status/session-route-prefetch';
 import { useHomeTypingBuffer } from '@/components/projects/use-home-typing-buffer';
+import { SIGNUP_TRIAL_CANCELED_PARAM, SIGNUP_TRIAL_PARAM, workspaceSeedPending } from '@/features/billing/signup-trial';
 
 /** Matches the server's own ceiling (apps/api projects access-requests route). */
 const MESSAGE_MAX_LENGTH = 2_000;
@@ -165,6 +166,26 @@ export function resolveGateState(
   return waiting ?? errorState ?? 'unavailable';
 }
 
+/**
+ * Back from the signup trial's Checkout (KRTX-5522), the workspace may still
+ * be provisioning (404 before its row, `workspaceSeedPending` before its
+ * manifest) or not stamped onboarded yet: the Checkout opened before it was
+ * ready. Each holds the pending frame, so the person sees neither "not found",
+ * a workspace with no config, nor the setup wizard, until
+ * `SignupTrialReturnWatcher` settles the workspace and refetches this read,
+ * or drops the URL marker.
+ */
+export function signupTrialSettling(input: {
+  trialReturn: boolean;
+  errorState: AccessGateState | null;
+  /** The workspace's metadata; null while there is no readable workspace. */
+  metadata: Record<string, unknown> | null;
+}): boolean {
+  if (!input.trialReturn) return false;
+  if (input.errorState === 'notFound') return true;
+  return input.metadata !== null && (workspaceSeedPending(input.metadata) || !input.metadata.onboarding_completed_at);
+}
+
 /** What the boundary renders: the pending frame, the project, a deleting workspace, or a gate screen. */
 export type BoundaryView = 'pending' | 'project' | 'deleting' | 'gate';
 
@@ -208,13 +229,55 @@ interface ProjectAccessBoundaryProps {
   children: ReactNode;
 }
 
+/** Isolated sibling so `useHomeTypingBuffer`'s `usePathname()` does not re-render `ProjectAccessBoundary` or the shell on every route change. */
+function HomeTypingBufferHost({ userId }: { userId: string | null }) {
+  useHomeTypingBuffer(userId);
+  return null;
+}
+
+/** Isolated sibling so `useParams()` does not re-render `ProjectAccessForUser` or the shell on every route change. */
+function SessionRoutePrefetcher({ projectId, enabled }: { projectId: string; enabled: boolean }) {
+  const queryClient = useQueryClient();
+  const routeSessionId = routeSessionIdFromParams(useParams());
+  useEffect(() => {
+    if (!enabled || !routeSessionId) return;
+    void prefetchSessionOpen(queryClient, projectId, routeSessionId);
+    prefetchSessionRouteReads(queryClient, projectId, routeSessionId);
+  }, [enabled, projectId, routeSessionId, queryClient]);
+  return null;
+}
+
+/** Mounted only when a workspace could still be settling from signup trial checkout, avoiding `useSearchParams()` on onboarded workspaces. */
+function SignupTrialSettleGate({
+  errorState,
+  metadata,
+  children,
+}: {
+  errorState: AccessGateState | null;
+  metadata: Record<string, unknown> | null;
+  children: ReactNode;
+}) {
+  const searchParams = useSearchParams();
+  const settling = signupTrialSettling({
+    trialReturn: Boolean(searchParams?.has(SIGNUP_TRIAL_PARAM) || searchParams?.has(SIGNUP_TRIAL_CANCELED_PARAM)),
+    errorState,
+    metadata,
+  });
+  if (settling) return <ProjectPendingScreen />;
+  return <>{children}</>;
+}
+
 export function ProjectAccessBoundary(props: ProjectAccessBoundaryProps) {
   const { user } = useAuth();
   useSignedOutRedirect();
-  // Above the keyed child, so the buffer survives the remount when the user
-  // id resolves: keys typed before the home composer exists land in it.
-  useHomeTypingBuffer(user?.id ?? null);
-  return <ProjectAccessForUser key={`${props.projectId}:${user?.id ?? "pending"}`} {...props} />;
+  return (
+    <>
+      {/* Sibling above the keyed child, so the buffer survives the remount when the user
+          id resolves: keys typed before the home composer exists land in it. */}
+      <HomeTypingBufferHost userId={user?.id ?? null} />
+      <ProjectAccessForUser key={`${props.projectId}:${user?.id ?? 'pending'}`} {...props} />
+    </>
+  );
 }
 
 function ProjectAccessForUser({ projectId, children }: ProjectAccessBoundaryProps) {
@@ -226,20 +289,20 @@ function ProjectAccessForUser({ projectId, children }: ProjectAccessBoundaryProp
   // Do not speculate on inaccessible projects: a deleted URL must settle
   // from the access check alone, without a burst of shell/session 404s.
   const queryClient = useQueryClient();
-  const routeSessionId = routeSessionIdFromParams(useParams());
-  useEffect(() => {
-    if (!authReady || !query.isSuccess || !query.isFetchedAfterMount || !routeSessionId) return;
-    void prefetchSessionOpen(queryClient, projectId, routeSessionId);
-    prefetchSessionRouteReads(queryClient, projectId, routeSessionId);
-  }, [authReady, query.isSuccess, query.isFetchedAfterMount, projectId, routeSessionId, queryClient]);
+  const prefetchReady = authReady && query.isSuccess && query.isFetchedAfterMount;
 
   useEffect(() => {
-    if (!authReady || !query.isSuccess || !query.isFetchedAfterMount || !projectId) return;
+    if (!prefetchReady || !projectId) return;
     prefetchWorkspaceShell(queryClient, projectId);
-  }, [authReady, query.isSuccess, query.isFetchedAfterMount, projectId, queryClient]);
+  }, [prefetchReady, projectId, queryClient]);
 
   const errorState = query.isError ? gateStateForError(query.error) : null;
   const state = resolveGateState(access.waiting ? gateStateForRequestResult(access.waiting) : null, errorState);
+
+  const metadata = query.data?.metadata ?? null;
+  const mayNeedTrialSettle =
+    errorState === 'notFound' ||
+    (metadata !== null && (workspaceSeedPending(metadata) || !metadata.onboarding_completed_at));
 
   const forbidden = errorState === 'request';
   // The two TERMINAL unrenderable verdicts. `unavailable` is deliberately not
@@ -285,25 +348,35 @@ function ProjectAccessForUser({ projectId, children }: ProjectAccessBoundaryProp
   });
   if (view === 'pending') return <ProjectPendingScreen />;
 
-  if (view === 'deleting') {
-    return (
+  const rendered =
+    view === 'deleting' ? (
       <DeletingWorkspaceScreen
         projectId={projectId}
         name={query.data?.name ?? ''}
         deletionScheduledFor={query.data?.deletion_scheduled_for ?? null}
       />
+    ) : view === 'project' ? (
+      <>
+        <SessionRoutePrefetcher projectId={projectId} enabled={prefetchReady} />
+        {children}
+      </>
+    ) : (
+      <AccessGateScreen
+        projectId={projectId}
+        state={state}
+        access={access}
+      />
+    );
+
+  if (mayNeedTrialSettle) {
+    return (
+      <SignupTrialSettleGate errorState={errorState} metadata={metadata}>
+        {rendered}
+      </SignupTrialSettleGate>
     );
   }
 
-  if (view === 'project') return <>{children}</>;
-
-  return (
-    <AccessGateScreen
-      projectId={projectId}
-      state={state}
-      access={access}
-    />
-  );
+  return rendered;
 }
 
 // ─── Deleting ────────────────────────────────────────────────────────────────
@@ -561,7 +634,6 @@ function AccessGateScreen({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
                     className="text-kortix-orange hover:text-kortix-orange hover:bg-kortix-orange/10 -mr-2 h-7 shrink-0 px-2 text-xs"
                     onClick={openAsAdmin}
                     disabled={bypassMutation.isPending}

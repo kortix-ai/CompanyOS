@@ -37,7 +37,7 @@ mock.module('expo-router/react-navigation', () => ({
   DefaultTheme: { colors: {} },
 }));
 mock.module('expo-blur', () => ({ BlurView: host('blur') }));
-mock.module('expo-haptics', () => ({ impactAsync: () => {}, ImpactFeedbackStyle: { Light: 0, Medium: 1 } }));
+mock.module('expo-haptics', () => ({ impactAsync: async () => {}, ImpactFeedbackStyle: { Light: 0, Medium: 1 } }));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light' }) }));
 const entering = { duration: () => entering, easing: () => entering, build: () => ({}) } as never;
 mock.module('react-native-reanimated', () => ({
@@ -67,6 +67,8 @@ mock.module('@/components/ui/text', () => ({ Text: host('text'), TextClassContex
 mock.module('@/components/kortix/pill-input', () => ({ INPUT_FONT_FAMILY: 'roobert', INPUT_FONT_SIZE: 16, PillInput: host('pill-input') }));
 mock.module('@/components/kortix/kortix-loader', () => ({ KortixLoader: host('loader') }));
 mock.module('@/components/kortix/dictation-waveform', () => ({ DictationWaveform: host('waveform') }));
+// Skia does not load under bun; the glow is decoration over the waveform.
+mock.module('@/components/kortix/dictation-glow', () => ({ DictationGlow: none }));
 mock.module('@/components/kortix/StopIcon', () => ({ StopIcon: host('icon-stop') }));
 mock.module('@/components/session/composer-attachment-tiles', () => ({ ComposerAttachmentTiles: none }));
 let dictationPending: string[] = [];
@@ -107,6 +109,18 @@ const render = (props: Record<string, unknown>) => {
 
 describe('composer control row', () => {
   const chip = { label: 'GPT-6.1 Sol', variant: 'secondary' as const };
+
+  test('the draft and placeholder share the conversation type in a growing multiline field', () => {
+    render({ value: '', placeholder: 'Ask anything', onChangeText: () => {}, onSubmit: () => {} });
+    const { props } = tree!.root.findByType('text-input' as never);
+    const { fontSize, lineHeight, paddingTop, paddingBottom, minHeight, maxHeight } = props.style;
+    expect(props.placeholder).toBe('Ask anything');
+    expect(props.multiline).toBe(true);
+    expect(props.allowFontScaling).not.toBe(false);
+    expect({ fontSize, lineHeight }).toEqual({ fontSize: 16, lineHeight: 24 });
+    expect(minHeight).toBeGreaterThanOrEqual(lineHeight + paddingTop + paddingBottom);
+    expect(maxHeight).toBeGreaterThan(minHeight);
+  });
 
   test('idle row: attach, chip and send, each icon control icon-md + rounded-full + hitSlop 4', () => {
     render({ value: '', onChangeText: () => {}, onSubmit: () => {}, onAttach: () => {}, chip, onChipPress: () => {} });

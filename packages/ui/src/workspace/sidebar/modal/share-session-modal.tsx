@@ -29,7 +29,7 @@ import { sessionOversightQueryKey } from '../../../access/iam/session-oversight-
 import { ShieldCheckIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { sessionAccessSummary, sessionAccessView } from './share-session-access';
+import { sessionAccessSummary, sessionAccessView } from '@kortix/shared/session-access';
 import { refreshAfterShare } from './share-session-cache';
 import { SessionPeoplePicker } from './session-people-picker';
 
@@ -188,8 +188,7 @@ export function ShareSessionModal({
         </ModalBody>
         <ModalFooter className="sm:justify-between">
           <Button
-            variant="outline-ghost"
-            size="sm"
+            variant="outline"
             className="w-full sm:w-auto"
             onClick={() => onOpenChange(false)}
             disabled={save.isPending}
@@ -198,7 +197,6 @@ export function ShareSessionModal({
           </Button>
           {view.canEdit && (
             <Button
-              size="sm"
               onClick={() => save.mutate()}
               disabled={save.isPending || !isSharingComplete(sharing) || blockedSelection}
               className="w-full sm:w-auto"

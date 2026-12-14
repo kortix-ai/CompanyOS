@@ -1,9 +1,9 @@
 import { config } from '../../config';
 
-// Platinum is the reference provider; Daytona is a legacy fallback (removal
-// scheduled). E2B support is discontinued: a stored `e2b` row resolves through
-// tryGetProvider() to null.
-export type ProviderName = 'platinum' | 'daytona';
+// Platinum is the only box provider. A stored `daytona` or `e2b` row (both
+// removed) resolves through tryGetProvider() to null. `managed_pi` hosts a
+// session's runtime on Platinum Managed PI (providers/managed-pi).
+export type ProviderName = 'platinum' | 'managed_pi';
 
 export class WarmRuntimeUnavailableError extends Error {
   constructor(message: string) {
@@ -79,7 +79,10 @@ export interface CreateSandboxOpts {
    * `session_sandboxes` row.
    */
   workloadType?: SandboxWorkloadType;
-  /** Provider-normalized App machine limits. Session snapshots retain their existing limits. */
+  /**
+   * The box size apart from its image's: App machines, and a session whose size
+   * differs from its image's (`session-box-size.ts`). Absent: the image's size.
+   */
   resourceSpec?: {
     cpuCores: number;
     memoryGb: number;
@@ -177,6 +180,12 @@ export interface ProvisionResult {
   externalId: string;
   baseUrl: string;
   metadata: Record<string, unknown>;
+  /**
+   * How long the provider's own steps took, in ms (session speed records,
+   * projects/speed). Platinum: `platinum_vm_ms` (the create call until the box
+   * runs, the volume mount included) and `platinum_expose_ms`.
+   */
+  timing?: Record<string, number>;
 }
 
 /** An optional volume a box booted without, and Platinum's refusal of it (`metadata.droppedVolumes`). */
@@ -223,7 +232,6 @@ export interface ResolvedSandboxIngress {
    */
   queryToken?: { name: string; value: string };
   websocket?: {
-    userContextQueryParam?: string;
     queryDefaults?: Record<string, string>;
   };
 }
@@ -312,8 +320,8 @@ export interface SandboxProvider {
    * `active_sandbox_external_template_id` pin, so the running sandbox is the
    * precise warm image activation chose — the name path can drift behind a
    * truncated template list or an idempotent-adopt that reused a name. OPTIONAL:
-   * only providers with a durable external template id implement it (Platinum;
-   * Daytona keeps the name-only default). On a DEFINITIVE
+   * only providers with a durable external template id implement it (Platinum).
+   * On a DEFINITIVE
    * not-found (404 = GC'd pin) it MUST throw {@link SandboxTemplateNotFoundError}
    * so the caller can fall back to a name-boot; a transient 5xx throws a normal
    * (retryable) error and MUST NOT be turned into a name fallback.
@@ -350,6 +358,14 @@ export interface SandboxProvider {
    * Null when the provider does not report them.
    */
   getBlockedConnections?(externalId: string): Promise<BlockedConnection[] | null>;
+  /**
+   * Change the size of a STOPPED box: only the fields given (GB for memory
+   * and disk). The provider boots the box at once at the new size, cold: its
+   * files and volumes stay, its processes do not. A size it already has is a
+   * success. Throws the provider's refusal otherwise (below the template, over
+   * a cap, a smaller disk, no capacity). Absent on a provider that cannot resize.
+   */
+  resize?(externalId: string, size: { cpuCores?: number; memoryGb?: number; diskGb?: number }): Promise<void>;
   stop(externalId: string, opts?: SandboxStopOptions): Promise<void>;
   remove(externalId: string): Promise<void>;
   getStatus(externalId: string): Promise<SandboxStatus>;
@@ -362,7 +378,7 @@ export interface SandboxProvider {
   recoverInPlace?(externalId: string): Promise<InPlaceRecoveryStatus>;
   /**
    * Run one command as root inside the sandbox through the PROVIDER's own
-   * channel (Platinum `/exec`, Daytona toolbox) — independent of
+   * channel (Platinum `/exec`) — independent of
    * the in-box kortix-agent daemon, which is exactly what a legacy-runtime
    * bootstrap needs: the daemon being replaced cannot be the thing that
    * replaces it. Optional: a provider without an exec channel cannot be
@@ -382,9 +398,9 @@ export interface SandboxProvider {
    * Resolve a reachable upstream URL for an arbitrary port — the data path the
    * `/v1/p/<externalId>/<port>` reverse proxy forwards to. Unlike resolveEndpoint
    * (fixed at the agent port), this takes any port so user preview apps work too.
-   * EVERY provider must implement it: the proxy used to hardcode Daytona, which
-   * silently broke every other provider's runtime connection (502/503). Keeping
-   * it on the interface makes that regression a compile error.
+   * EVERY provider must implement it: the proxy once hardcoded one provider,
+   * which silently broke every other provider's runtime connection (502/503).
+   * Keeping it on the interface makes that regression a compile error.
    */
   resolveIngress(
     externalId: string,

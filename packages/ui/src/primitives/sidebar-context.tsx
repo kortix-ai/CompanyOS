@@ -5,16 +5,17 @@ import * as React from 'react';
 const SIDEBAR_COOKIE_NAME = 'sidebar_state';
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
 const SIDEBAR_WIDTH = '20rem';
-const SIDEBAR_WIDTH_MOBILE = '18rem';
+// A phone's sidebar is a full-width sheet; its header carries the close button.
+const SIDEBAR_WIDTH_MOBILE = '100%';
 const SIDEBAR_WIDTH_ICON = '1.6rem';
 const SIDEBAR_KEYBOARD_SHORTCUT = 'b';
 
 /**
  * How long the panel keeps its DOCKED geometry after the sidebar collapses.
- * Mirrors `duration-[240ms]` on the container below — the timer has to outlast
- * the transform it covers, or the flyout geometry lands while the panel is
- * still on screen and you see the pop this whole mechanism exists to remove.
- * One number, two places, asserted against each other in `sidebar.test.tsx`.
+ * It outlasts the exit slide on the container (`duration-moderate`, 200ms in
+ * tokens.css): otherwise the flyout geometry lands while the panel is still on
+ * screen and you see the pop this whole mechanism exists to remove.
+ * `sidebar.test.tsx` asserts the timer against the resolved token.
  */
 const SIDEBAR_UNDOCK_MS = 240;
 

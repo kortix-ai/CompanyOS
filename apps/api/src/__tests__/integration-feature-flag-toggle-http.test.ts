@@ -1,4 +1,5 @@
-import { describe, expect, test, beforeAll, afterAll } from 'bun:test';
+import { browserSession } from './helpers/browser-session';
+import { describe, expect, test, beforeAll, afterAll, spyOn } from 'bun:test';
 import { eq, sql } from 'drizzle-orm';
 import { accountMembers, accounts, platformUserRoles, projectMembers, projects } from '@kortix/db';
 import { db } from '../shared/db';
@@ -25,6 +26,8 @@ const OPERATOR = crypto.randomUUID();
 const minted: string[] = [];
 let secret = '';
 let operatorSecret = '';
+
+let operatorBrowser: Awaited<ReturnType<typeof browserSession>>;
 
 beforeAll(async () => {
   await db.execute(sql`alter table kortix.account_tokens add column if not exists agent_grant jsonb`);
@@ -72,16 +75,12 @@ beforeAll(async () => {
   secret = token.secretKey;
 
   await db.insert(platformUserRoles).values({ accountId: OPERATOR, role: 'admin' });
-  const operatorToken = await createAccountToken({
-    accountId: ACCOUNT,
-    userId: OPERATOR,
-    name: 'feature-flag-toggle-operator',
-  });
-  minted.push(operatorToken.tokenId);
-  operatorSecret = operatorToken.secretKey;
+  operatorBrowser = await browserSession(OPERATOR);
+  operatorSecret = operatorBrowser.token;
 });
 
 afterAll(async () => {
+  await operatorBrowser?.dispose();
   for (const tokenId of minted) {
     await db.execute(sql`delete from kortix.account_tokens where token_id = ${tokenId}`);
   }
@@ -168,6 +167,36 @@ describe('PATCH /v1/projects/:projectId/features', () => {
     expect(await storedOverrides(PROJECT)).toBeUndefined();
   });
 
+  test('platinum_browser: a write clears the earlier browser keys, so a reset returns it to its default', async () => {
+    const platinum = config as { PLATINUM_API_URL?: string; PLATINUM_API_KEY?: string };
+    const before = { url: platinum.PLATINUM_API_URL, key: platinum.PLATINUM_API_KEY };
+    platinum.PLATINUM_API_URL = 'https://platinum.example.test';
+    platinum.PLATINUM_API_KEY = 'test-key';
+    const earlier = (metadata: Record<string, boolean>) =>
+      db.update(projects).set({ metadata: { experimental: metadata } }).where(eq(projects.projectId, PROJECT));
+    try {
+      await earlier({ browser_accounts: true, session_browser: false });
+      const off = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'platinum_browser', enabled: false }));
+      expect(off.status).toBe(200);
+      expect((await off.json()).experimental.platinum_browser).toBe(false);
+      expect(await storedOverrides(PROJECT)).toEqual({ platinum_browser: false });
+
+      await earlier({ session_browser: true });
+      const reset = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'platinum_browser', enabled: null }));
+      expect(reset.status).toBe(200);
+      expect((await reset.json()).experimental.platinum_browser).toBe(false);
+      expect(await storedOverrides(PROJECT)).toBeUndefined();
+
+      for (const key of ['browser_accounts', 'session_browser']) {
+        const old = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: key, enabled: true }));
+        expect(old.status).toBe(400);
+      }
+    } finally {
+      platinum.PLATINUM_API_URL = before.url;
+      platinum.PLATINUM_API_KEY = before.key;
+    }
+  });
+
   test('an unknown flag is a 400', async () => {
     const res = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'nope', enabled: true }));
     expect(res.status).toBe(400);
@@ -212,7 +241,7 @@ describe('PATCH /v1/projects/:projectId/features', () => {
 
   test('an archived project is 404 and its metadata is NOT mutated', async () => {
     for (const path of [`/v1/projects/${ARCHIVED}/features`, `/v1/projects/${ARCHIVED}/experimental`]) {
-      const res = await patch(path, JSON.stringify({ feature: 'calendar', enabled: false }));
+      const res = await patch(path, JSON.stringify({ feature: 'review_swipe', enabled: false }));
       expect(res.status).toBe(404);
       expect((await res.json()).error).toBe('Not found');
       // The seed carries a leftover `apps: true` from before Apps went GA —
@@ -270,9 +299,134 @@ describe('PATCH /v1/projects/:projectId/features', () => {
   });
 });
 
-// No flag is internal-only (catalogHidden) since `workspace_volume` graduated
-// (2026-11-23), so the PATCH `feature_operator_only` refusal has no subject. The
-// operator route below writes any registered flag.
+// `config_volume`, `change_request_automerge` and `change_request_lifecycle`
+// are internal-only (catalogHidden): `PATCH` refuses them to a project manager
+// and the operator route writes them.
+describe('operator-only flags: config_volume, change_request_automerge and change_request_lifecycle', () => {
+  // `config_volume` is available only with a Platinum key and without the kill
+  // switch: pin both so a developer's apps/api/.env.local does not change the result.
+  // Turning it on imports the git config first; this project's repository is a
+  // placeholder no git can read, so the import is stubbed here
+  // (integration-config-import-http.test.ts runs it through the same route).
+  // Turning `path_access` on moves the agents into their own files first, then
+  // seeds their config grants; this project has no config volume, so the split
+  // and the seed are stubbed too (integration-path-access-agent-split.test.ts
+  // and integration-path-access-seed.test.ts run them through the same route).
+  const saved = { platinumKey: config.PLATINUM_API_KEY, configVolumes: config.KORTIX_CONFIG_VOLUMES, pathAccess: config.KORTIX_PATH_ACCESS };
+  let switchImport: { mockRestore(): void } | undefined;
+  let agentSplit: { mockRestore(): void } | undefined;
+  let configHead: { mockRestore(): void } | undefined;
+  let seed: { mockRestore(): void } | undefined;
+  beforeAll(async () => {
+    config.PLATINUM_API_KEY = 'pt_synthetic_feature_flag_toggle';
+    config.KORTIX_CONFIG_VOLUMES = '';
+    config.KORTIX_PATH_ACCESS = '';
+    const configImport = await import('../projects/config-volume/import');
+    switchImport = spyOn(configImport, 'importConfigForSwitch').mockResolvedValue(null);
+    const split = await import('../projects/agent-split');
+    const { NO_AGENT_ACCESS_HASH } = await import('../projects/agent-split-access-rows');
+    agentSplit = spyOn(split, 'splitAgentsForPathAccess').mockResolvedValue({ status: 'unchanged', versionId: 'synthetic', agents: 0, access: { moved: 0, skipped: 0, inlined: 0, hash: NO_AGENT_ACCESS_HASH } });
+    // This project has no config volume row: the guard has its own test (integration-path-access-general-content).
+    configHead = spyOn(split, 'refuseMovedConfigHead').mockResolvedValue(undefined);
+    const seeding = await import('../projects/path-access-seed');
+    seed = spyOn(seeding, 'seedPathAccess').mockResolvedValue({ version: 'synthetic', agents: 0, inserted: 0, updated: 0, deleted: 0, kept: 0, pruned: 0, seededAt: '2026-11-01T00:00:00.000Z', reseed: false, applied: true, general: { inserted: 0, updated: 0, deleted: 0, kept: 0, written: false } });
+  });
+  afterAll(() => {
+    config.PLATINUM_API_KEY = saved.platinumKey;
+    config.KORTIX_CONFIG_VOLUMES = saved.configVolumes;
+    config.KORTIX_PATH_ACCESS = saved.pathAccess;
+    switchImport?.mockRestore();
+    agentSplit?.mockRestore();
+    configHead?.mockRestore();
+    seed?.mockRestore();
+  });
+
+  function put(body: unknown) {
+    return app.request(`/v1/admin/api/projects/${PROJECT}/features`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${operatorSecret}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+  async function readProject() {
+    const res = await app.request(`/v1/projects/${PROJECT}`, { headers: { Authorization: `Bearer ${secret}` } });
+    expect(res.status).toBe(200);
+    return res.json();
+  }
+
+  for (const feature of ['config_volume', 'change_request_automerge', 'change_request_lifecycle']) {
+    test(`${feature}: a project manager's PATCH is 403 feature_operator_only; the operator's PUT is 200 and reads back; the Settings list shows it only while on`, async () => {
+      for (const enabled of [true, false, null]) {
+        const refused = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature, enabled }));
+        expect(refused.status).toBe(403);
+        expect(await refused.json()).toMatchObject({ code: 'feature_operator_only' });
+      }
+      expect(await storedOverrides(PROJECT)).toBeUndefined();
+      const before = await readProject();
+      expect(before.experimental[feature]).toBe(false);
+      expect(before.experimental_features.map((f: { key: string }) => f.key)).not.toContain(feature);
+
+      const on = await put({ feature, enabled: true });
+      expect(on.status).toBe(200);
+      expect(await on.json()).toMatchObject({ project_id: PROJECT, feature, override: true, enabled: true });
+      expect(await storedOverrides(PROJECT)).toEqual({ [feature]: true });
+      const afterOn = await readProject();
+      expect(afterOn.experimental[feature]).toBe(true);
+      expect(afterOn.experimental_features.find((f: { key: string }) => f.key === feature)).toMatchObject({
+        enabled: true,
+        overridden: true,
+        operator_only: true,
+      });
+
+      const off = await put({ feature, enabled: null });
+      expect(off.status).toBe(200);
+      expect(await off.json()).toMatchObject({ override: null, enabled: false });
+      expect(await storedOverrides(PROJECT)).toBeUndefined();
+      const afterOff = await readProject();
+      expect(afterOff.experimental[feature]).toBe(false);
+      expect(afterOff.experimental_features.map((f: { key: string }) => f.key)).not.toContain(feature);
+    });
+  }
+
+  // `path_access` builds on `config_volume` (registry `requires`, Drive-style Access Plan A0.3).
+  test('path_access: 409 feature_requires_flag while config_volume is off; with it on the operator turns it on and it reads back; config_volume off turns it off', async () => {
+    for (const enabled of [true, false, null]) {
+      const refused = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'path_access', enabled }));
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({ code: 'feature_operator_only' });
+    }
+
+    const early = await put({ feature: 'path_access', enabled: true });
+    expect(early.status).toBe(409);
+    expect(await early.json()).toMatchObject({ code: 'feature_requires_flag', feature: 'path_access', requires: 'config_volume' });
+    expect(await storedOverrides(PROJECT)).toBeUndefined();
+    // Off and a clear need no config_volume.
+    expect((await put({ feature: 'path_access', enabled: false })).status).toBe(200);
+    expect((await put({ feature: 'path_access', enabled: null })).status).toBe(200);
+    expect(await storedOverrides(PROJECT)).toBeUndefined();
+
+    expect((await put({ feature: 'config_volume', enabled: true })).status).toBe(200);
+    const on = await put({ feature: 'path_access', enabled: true });
+    expect(on.status).toBe(200);
+    expect(await on.json()).toMatchObject({ project_id: PROJECT, feature: 'path_access', override: true, enabled: true });
+    expect(await storedOverrides(PROJECT)).toEqual({ config_volume: true, path_access: true });
+    const afterOn = await readProject();
+    expect(afterOn.experimental.path_access).toBe(true);
+    expect(afterOn.experimental_features.find((f: { key: string }) => f.key === 'path_access')).toMatchObject({ enabled: true, operator_only: true });
+
+    // config_volume off: path_access resolves off and leaves the list; its stored choice stays.
+    expect((await put({ feature: 'config_volume', enabled: false })).status).toBe(200);
+    const afterOff = await readProject();
+    expect(afterOff.experimental.path_access).toBe(false);
+    expect(afterOff.experimental_features.map((f: { key: string }) => f.key)).not.toContain('path_access');
+    expect(await storedOverrides(PROJECT)).toEqual({ config_volume: false, path_access: true });
+
+    expect((await put({ feature: 'path_access', enabled: null })).status).toBe(200);
+    expect((await put({ feature: 'config_volume', enabled: null })).status).toBe(200);
+    expect(await storedOverrides(PROJECT)).toBeUndefined();
+  });
+});
+
 describe('PUT /v1/admin/api/projects/:id/features', () => {
   function put(projectId: string, body: unknown, bearer: string) {
     return app.request(`/v1/admin/api/projects/${projectId}/features`, {
@@ -283,19 +437,19 @@ describe('PUT /v1/admin/api/projects/:id/features', () => {
   }
 
   test('a non-operator gets 403 and nothing is stored', async () => {
-    const res = await put(PROJECT, { feature: 'calendar', enabled: true }, secret);
+    const res = await put(PROJECT, { feature: 'review_swipe', enabled: true }, secret);
     expect(res.status).toBe(403);
     expect(await storedOverrides(PROJECT)).toBeUndefined();
   });
 
   test('an operator sets and clears a flag; unknown or graduated flag 400; unknown or archived project 404', async () => {
-    const on = await put(PROJECT, { feature: 'calendar', enabled: true }, operatorSecret);
+    const on = await put(PROJECT, { feature: 'review_swipe', enabled: true }, operatorSecret);
     expect(on.status).toBe(200);
-    expect(await on.json()).toMatchObject({ project_id: PROJECT, feature: 'calendar', override: true, enabled: true });
-    expect(await storedOverrides(PROJECT)).toEqual({ calendar: true });
+    expect(await on.json()).toMatchObject({ project_id: PROJECT, feature: 'review_swipe', override: true, enabled: true });
+    expect(await storedOverrides(PROJECT)).toEqual({ review_swipe: true });
 
     // Cleared: the platform default, off.
-    const cleared = await put(PROJECT, { feature: 'calendar', enabled: null }, operatorSecret);
+    const cleared = await put(PROJECT, { feature: 'review_swipe', enabled: null }, operatorSecret);
     expect(cleared.status).toBe(200);
     expect(await cleared.json()).toMatchObject({ override: null, enabled: false });
     expect(await storedOverrides(PROJECT)).toBeUndefined();
@@ -307,8 +461,10 @@ describe('PUT /v1/admin/api/projects/:id/features', () => {
     expect((await put(PROJECT, { feature: 'session_log_restore', enabled: true }, operatorSecret)).status).toBe(400);
     expect((await put(PROJECT, { feature: 'workspace_volume', enabled: true }, operatorSecret)).status).toBe(400);
     expect((await put(PROJECT, { feature: 'chrome', enabled: false }, operatorSecret)).status).toBe(400);
-    expect((await put(crypto.randomUUID(), { feature: 'calendar', enabled: true }, operatorSecret)).status).toBe(404);
-    expect((await put(ARCHIVED, { feature: 'calendar', enabled: false }, operatorSecret)).status).toBe(404);
+    // Withdrawn 2026-12-04: the calendar was removed.
+    expect((await put(PROJECT, { feature: 'calendar', enabled: true }, operatorSecret)).status).toBe(400);
+    expect((await put(crypto.randomUUID(), { feature: 'review_swipe', enabled: true }, operatorSecret)).status).toBe(404);
+    expect((await put(ARCHIVED, { feature: 'review_swipe', enabled: false }, operatorSecret)).status).toBe(404);
     expect(await storedOverrides(ARCHIVED)).toEqual({ apps: true });
   });
 });

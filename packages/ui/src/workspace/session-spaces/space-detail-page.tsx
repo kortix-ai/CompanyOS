@@ -43,6 +43,7 @@ import { EmptyArt } from '../../primitives/empty-art';
 import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
 import Hint from '../../primitives/hint';
+import { useOptionalSidebar } from '../../primitives/sidebar';
 import { Skeleton } from '../../primitives/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { errorToast, successToast } from '../../primitives/toast';
@@ -119,7 +120,7 @@ export function SpaceDetailPage({ projectId, groupId, ...renderers }: { projectI
           size="sm"
           title={t('loadFailed')}
           action={
-            <Button variant="outline" size="sm" onClick={() => void groups.refetch()}>
+            <Button variant="outline" onClick={() => void groups.refetch()}>
               {t('tryAgain')}
             </Button>
           }
@@ -138,7 +139,7 @@ export function SpaceDetailPage({ projectId, groupId, ...renderers }: { projectI
           description={t('notFoundDescription')}
           action={
             all ? (
-              <Button variant="outline" size="sm" asChild>
+              <Button variant="outline" asChild>
                 <Link href={all}>{t('allSpaces')}</Link>
               </Button>
             ) : undefined
@@ -168,6 +169,7 @@ function CenteredState({ children }: { children: ReactNode }) {
 
 function SpaceView({ projectId, space, renderFolder, renderFile }: { projectId: string; space: ProjectSessionGroup } & SpaceDriveRenderers) {
   const t = useTranslations('sessionSpaces');
+  const sidebar = useOptionalSidebar();
   const canManage = space.can_manage === true;
   const state = useSessionSpaceTabs(projectId, space);
   const ownFolder = sessionGroupDriveFolder(space.group_id);
@@ -210,8 +212,13 @@ function SpaceView({ projectId, space, renderFolder, renderFile }: { projectId: 
     // not `hidden`, so no focus() can scroll it either. Only the tab content scrolls.
     <div className="bg-background flex h-svh max-h-svh min-h-0 flex-1 flex-col overflow-clip">
       <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col gap-0 overflow-clip">
-        {/* One row: the tabs, and Share on their line. The space's icon and name head the Home tab, over the composer. */}
-        <header className="border-border bg-background sticky top-0 z-20 flex h-12 shrink-0 items-stretch gap-2 border-b px-3">
+        {/* One row: the tabs, and Share on their line. The space's icon and name head the Home tab, over the
+            composer. It is the top of the window: `kx-titlebar-row` makes it the desktop title-bar band (drag,
+            clickable tabs, clear of the window controls while the sidebar is closed). */}
+        <header
+          className="kx-titlebar-row border-border bg-background sticky top-0 z-20 flex h-12 shrink-0 items-stretch gap-2 border-b px-3"
+          data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
+        >
           <div className="flex shrink-0 items-center">
             <SidebarToggle />
           </div>
@@ -245,7 +252,7 @@ function SpaceView({ projectId, space, renderFolder, renderFile }: { projectId: 
             <Hint label={t('settings.open')}>
               <Button
                 variant="secondary"
-                size="icon-base"
+                size="icon"
                 className="shrink-0"
                 aria-label={t('settings.open')}
                 onClick={() => setSettingsPane('general')}
@@ -330,7 +337,7 @@ export function SpaceSettingsMenu({
         <Hint label={t('options')}>
           <DropdownMenuTrigger asChild>
             {trigger ?? (
-              <Button variant="secondary" size="icon-base" className="shrink-0" aria-label={t('options')}>
+              <Button variant="secondary" size="icon" className="shrink-0" aria-label={t('options')}>
                 <GearSixIcon className="size-4" />
               </Button>
             )}
@@ -390,7 +397,7 @@ function AudienceShare({ space, onShare }: { space: ProjectSessionGroup; onShare
     <div className="flex items-center gap-2">
       <SessionParticipantStack participants={participants} label={label} />
       {onShare ? (
-        <Button size="sm" variant="secondary" className="gap-1.5" onClick={onShare}>
+        <Button variant="secondary" className="gap-1.5" onClick={onShare}>
           <ShareNetworkIcon className="size-4 shrink-0" />
           {t('share')}
         </Button>
@@ -493,7 +500,7 @@ function AboutBlock({ title, action, children }: { title: string; action?: React
 
 function AboutAction({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
-    <Button variant="transparent" size="sm" className="text-muted-foreground hover:text-foreground h-6 px-0 text-xs" onClick={onClick}>
+    <Button variant="ghost" className="text-muted-foreground hover:text-foreground h-6 px-0 text-xs" onClick={onClick}>
       {children}
     </Button>
   );
@@ -534,7 +541,7 @@ function SpacePeopleList({ space }: { space: ProjectSessionGroup }) {
               {/* Focusable, so the keyboard opens the card too. */}
               <div
                 tabIndex={0}
-                className="hover:bg-hover focus-visible:ring-ring duration-fast -mx-1.5 flex min-w-0 cursor-default items-center gap-2 rounded-md px-1.5 py-1 transition-colors outline-none focus-visible:ring-2"
+                className="hover:bg-hover focus-visible:ring-ring duration-fast -mx-1.5 flex min-w-0 cursor-default items-center gap-2 rounded-lg px-1.5 py-1 transition-colors outline-none focus-visible:ring-2"
               >
                 <UserAvatar email={person.email ?? person.user_id} name={person.name ?? person.email} avatarUrl={person.avatar_url} colorKey={person.user_id} size="xs" />
                 <span className="text-foreground min-w-0 truncate text-sm">{profileLabel(profile)}</span>
@@ -574,7 +581,7 @@ function SpaceRecentFiles({ projectId, space, onOpenFiles }: { projectId: string
             <button
               type="button"
               onClick={onOpenFiles}
-              className="hover:bg-hover duration-fast -mx-1.5 flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors"
+              className="hover:bg-hover duration-fast -mx-1.5 flex w-full min-w-0 items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors"
             >
               <FileTextIcon className="text-muted-foreground size-4 shrink-0" />
               <span className="text-foreground min-w-0 flex-1 truncate text-sm">{file.name}</span>
@@ -669,7 +676,7 @@ function SpaceHistory({ projectId, space }: { projectId: string; space: ProjectS
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  size="icon-base"
+                  size="icon"
                   aria-label={tFilter('filters')}
                   className="text-muted-foreground hover:text-foreground relative shrink-0"
                 >
@@ -697,7 +704,7 @@ function SpaceHistory({ projectId, space }: { projectId: string; space: ProjectS
           size="sm"
           title={t('sessionsLoadFailed')}
           action={
-            <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+            <Button variant="outline" onClick={() => void query.refetch()}>
               {t('tryAgain')}
             </Button>
           }
@@ -728,7 +735,6 @@ function SpaceHistory({ projectId, space }: { projectId: string; space: ProjectS
           {query.hasNextPage ? (
             <Button
               variant="outline"
-              size="sm"
               aria-busy={query.isFetchingNextPage || undefined}
               disabled={query.isFetchingNextPage}
               onClick={() => void query.fetchNextPage()}
@@ -781,7 +787,7 @@ function SessionHistoryRow({ projectId, session }: { projectId: string; session:
     <Link
       href={uiRoutes().session(projectId, session.session_id)}
       prefetch={false}
-      className="hover:bg-hover duration-fast flex items-center gap-3 rounded-md px-2 py-2 transition-colors"
+      className="hover:bg-hover duration-fast flex items-center gap-3 rounded-lg px-2 py-2 transition-colors"
     >
       <span className="flex size-4 shrink-0 items-center justify-center">
         <SessionStatusMark status={sessionDisplayStatus(session)} />

@@ -33,10 +33,13 @@ type SendArgs = Parameters<ReturnType<typeof useProjectHomeSend>['send']>;
 export function AppCreate({
   projectId,
   initialKind = 'app',
+  kinds = APP_CREATE_KINDS,
   autoFocus = false,
   className,
 }: {
   projectId: string;
+  /** The template tabs offered. With the `library` flag off, Apps only: one kind, no tab row. */
+  kinds?: readonly AppCreateKind[];
   /** The template tab it opens on (`/apps/new?kind=slides` from an empty Slides tab). */
   initialKind?: AppCreateKind;
   autoFocus?: boolean;
@@ -47,7 +50,7 @@ export function AppCreate({
   const { send, sending, draftHandoffScope } = useProjectHomeSend(projectId, { beforeSend });
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
   const metaSelected = isMyKortixAgentName(selectedAgent);
-  const [kind, setKind] = useState<AppCreateKind>(initialKind);
+  const [kind, setKind] = useState<AppCreateKind>(kinds.includes(initialKind) ? initialKind : kinds[0]);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [prefill, setPrefill] = useState<{ text: string; id: number } | null>(null);
 
@@ -78,7 +81,9 @@ export function AppCreate({
           <h2 id="app-create-title" className="text-foreground text-xl font-medium">
             {t('title')}
           </h2>
-          <p className="text-muted-foreground text-sm text-pretty">{t('description')}</p>
+          <p className="text-muted-foreground text-sm text-pretty">
+            {kinds.length > 1 ? t('description') : t('descriptionAppsOnly')}
+          </p>
         </div>
         <ComposerChatInput
           onSend={handleSend}
@@ -103,17 +108,19 @@ export function AppCreate({
       <Tabs value={kind} onValueChange={(value) => setKind(value as AppCreateKind)} className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <h3 className="text-foreground text-sm font-medium">{t('templatesHeading')}</h3>
+          {kinds.length > 1 ? (
           <div className="-m-1 [scrollbar-width:none] overflow-x-auto p-1">
             <TabsList variant="secondary" size="xs" aria-label={t('kindsLabel')} className="w-max">
-              {APP_CREATE_KINDS.map((value) => (
+              {kinds.map((value) => (
                 <TabsTrigger key={value} value={value} size="xs" data-testid={`app-create-kind-${value}`} className={LIBRARY_TAB_ACTIVE}>
                   {t(`kinds.${value}`)}
                 </TabsTrigger>
               ))}
             </TabsList>
           </div>
+          ) : null}
         </div>
-        {APP_CREATE_KINDS.map((value) => (
+        {kinds.map((value) => (
           <TabsContent key={value} value={value} className="mt-0 flex flex-col gap-3">
             <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3" data-testid="app-templates">
               {appTemplatesFor(value).map((template) => (
@@ -131,7 +138,7 @@ export function AppCreate({
               <p className="text-muted-foreground text-xs">
                 {t.rich('artifactsNote', {
                   link: (chunks: ReactNode) => (
-                    <Link href={`${uiRoutes().project(projectId)}/artifacts`} className="text-foreground underline-offset-2 hover:underline">
+                    <Link href={`${uiRoutes().project(projectId)}/apps`} className="text-foreground underline-offset-2 hover:underline">
                       {chunks}
                     </Link>
                   ),
@@ -169,7 +176,7 @@ function TemplateCard({
       disabled={disabled}
       aria-current={picked ? 'true' : undefined}
       className={cn(
-        'group bg-background flex w-full flex-col overflow-hidden rounded-lg border text-left outline-none',
+        'group bg-background flex w-full flex-col overflow-hidden rounded-xl border text-left outline-none',
         'focus-visible:ring-ring/50 focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-60',
       )}
       data-testid="app-template"
@@ -280,7 +287,7 @@ function Dot({ size, tone, hue, className }: { size: 'size-1' | 'size-1.5' | 'si
 }
 
 function Surface({ className, children }: { className?: string; children?: ReactNode }) {
-  return <span className={cn('bg-background flex rounded-sm border', className)}>{children}</span>;
+  return <span className={cn('bg-background flex rounded-md border', className)}>{children}</span>;
 }
 
 const BAR_HEIGHTS = ['h-3', 'h-5', 'h-4', 'h-7', 'h-6', 'h-9', 'h-8', 'h-11', 'h-10', 'h-12'] as const;
@@ -293,7 +300,7 @@ function Bars({ count, hue, className }: { count: number; hue: Hue; className?: 
         <span
           key={index}
           className={cn(
-            'w-1.5 rounded-t-sm',
+            'w-1.5 rounded-t-md',
             FADE,
             GROW_Y,
             BAR_HEIGHTS[index % BAR_HEIGHTS.length],
@@ -353,9 +360,9 @@ function TemplateArt({ art, hue }: { art: AppTemplateArt; hue: Hue }) {
               <Dot size="size-2.5" hue={hue} />
               <Line w={w} hue={hue} />
               {index === 2 ? (
-                <span className="ml-6 size-2.5 rounded-sm border" />
+                <span className="ml-6 size-2.5 rounded-md border" />
               ) : (
-                <span className={cn('ml-6 size-2.5 rounded-sm', FADE, index === 0 ? SOLID[hue] : cn('bg-border', WAKE[hue], index === 3 && POP))} />
+                <span className={cn('ml-6 size-2.5 rounded-md', FADE, index === 0 ? SOLID[hue] : cn('bg-border', WAKE[hue], index === 3 && POP))} />
               )}
             </span>
           ))}
@@ -372,7 +379,7 @@ function TemplateArt({ art, hue }: { art: AppTemplateArt; hue: Hue }) {
               </Surface>
             </span>
           ))}
-          <span className={cn('ml-auto h-3 w-10 rounded-sm', SOLID[hue])} />
+          <span className={cn('ml-auto h-3 w-10 rounded-md', SOLID[hue])} />
         </span>
       );
     case 'chart':
@@ -414,7 +421,7 @@ function TemplateArt({ art, hue }: { art: AppTemplateArt; hue: Hue }) {
             <Line w={12} tone="wake" hue={hue} className={TYPE_X} />
           </Surface>
           {[0, 1, 2].map((row) => (
-            <span key={row} className={cn('flex items-center gap-2 rounded-sm px-1.5 py-1', row === 0 && 'bg-background border')}>
+            <span key={row} className={cn('flex items-center gap-2 rounded-md px-1.5 py-1', row === 0 && 'bg-background border')}>
               <Line w={row === 0 ? 16 : 12} strong={row === 0} tone={row === 0 ? 'wake' : undefined} hue={hue} />
               <Line w={6} hue={hue} className="ml-auto" />
             </span>
@@ -476,7 +483,7 @@ function TemplateArt({ art, hue }: { art: AppTemplateArt; hue: Hue }) {
             <span
               key={index}
               className={cn(
-                'size-4 rounded-sm',
+                'size-4 rounded-md',
                 FADE,
                 index === 2 ? SOLID[hue] : [9, 11, 18].includes(index) ? cn('bg-border', WAKE[hue], index === 11 && POP) : 'bg-background border',
               )}

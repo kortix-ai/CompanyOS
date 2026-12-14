@@ -21,7 +21,7 @@ import { projectSessions, type projectSpaces } from '@kortix/db';
 import { spaceDriveFolders } from '@kortix/shared';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { config } from '../../../config';
-import { findProjectDrive, listFolderGrants, personalFolderFor, type DriveRow } from '../../../drives/service';
+import { findProjectDrive, listFolderGrants, memberPersonalFolder, type DriveRow } from '../../../drives/service';
 import { logger } from '../../../lib/logger';
 import { volumeOps } from '../../../memory/volume-ops';
 import { db } from '../../../shared/db';
@@ -62,7 +62,7 @@ export async function spaceFolderFor(space: SpaceRow): Promise<{ drive: DriveRow
     return folder ? { drive, folder } : null;
   }
   if (!space.dmUserId || !space.dmAgentName) return null;
-  const personal = personalFolderFor(await listFolderGrants(drive), space.dmUserId);
+  const personal = await memberPersonalFolder(drive, await listFolderGrants(drive), space.dmUserId);
   const folder = personal ? spaceDriveFolders('dm', space.dmAgentName, personal)?.files : null;
   return folder ? { drive, folder } : null;
 }
@@ -72,9 +72,9 @@ export function spacePlace(space: Pick<SpaceRow, 'kind' | 'slug' | 'name'>): str
   return space.kind === 'channel' ? `#${space.slug ?? space.name}` : `the private space "${space.name}"`;
 }
 
-/** The agent the watcher runs: the space's default agent (a DM's agent), else My Kortix. */
-export function watcherAgent(space: Pick<SpaceRow, 'kind' | 'agents' | 'dmAgentName'>): string {
-  return space.kind === 'dm' ? (space.dmAgentName ?? CHAT_AGENT) : (space.agents?.[0] ?? CHAT_AGENT);
+/** The agent the watcher runs: a DM's agent, else My Kortix. A channel has no agents of its own. */
+export function watcherAgent(space: Pick<SpaceRow, 'kind' | 'dmAgentName'>): string {
+  return space.kind === 'dm' ? (space.dmAgentName ?? CHAT_AGENT) : CHAT_AGENT;
 }
 
 /** Creates a wake's session; tests record the call instead (`setWakeSessionCreatorForTests`). */

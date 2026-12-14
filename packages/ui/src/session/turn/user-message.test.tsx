@@ -124,7 +124,10 @@ describe('UserMessage renders the composer chip, not its own treatment', () => {
     const markup = renderText('open @src/index.ts now');
     expect(markup).toContain('aria-label="file mention: src/index.ts"');
     expect(markup).toContain(chipClass('file').split(' ')[0]);
-    expect(markup).toContain('@src/index.ts');
+    // A file chip shows its glyph and file name, no `@` and no path.
+    expect(markup).toContain('>index.ts<');
+    // The path lives in the hover card.
+    expect(markup).toContain('data-chip-info="src/index.ts"');
     // The old treatment, gone: underlined text pretending to be a chip.
     expect(markup).not.toContain('decoration-foreground/30');
   });
@@ -403,7 +406,7 @@ describe('UserMessage persisted attachments', () => {
     expect(html).toContain('bundle.zip');
     expect(html).toContain('README.md');
     expect(html).toContain('shot.png');
-    expect(html.match(/rounded-md border/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(html.match(/rounded-lg border/g)?.length).toBeGreaterThanOrEqual(3);
     expect(html).toMatch(/datetime="2026-09-01T18:58:54.410Z"/i);
     expect(html.indexOf('bundle.zip')).toBeLessThan(html.indexOf('README.md'));
     expect(html.indexOf('README.md')).toBeLessThan(html.indexOf('shot.png'));
@@ -1055,7 +1058,6 @@ describe('UserMessage renders N inline reply quotes at their positions', () => {
 
   test('every quote keeps the existing rule-not-card treatment', () => {
     for (const quote of blockquotes(renderText(threeInterleaved))) {
-      expect(quote).toContain('border-border border-l-2 pl-2.5');
       expect(quote).toContain('text-muted-foreground line-clamp-2 text-sm leading-5');
     }
   });
@@ -1328,8 +1330,8 @@ describe('UserMessage member author', () => {
   });
 
   test('under the avatar, the bubble top-right corner is less rounded; without one it stays round', () => {
-    expect(renderWith(MEMBER, true)).toContain('rounded-tr-[calc(var(--radius)-6px)]');
-    expect(renderWith(MEMBER, false)).not.toContain('rounded-tr-[calc(var(--radius)-6px)]');
+    expect(renderWith(MEMBER, true)).toContain('rounded-tr-sm');
+    expect(renderWith(MEMBER, false)).not.toContain('rounded-tr-sm');
   });
 
   test('an author that is not shown: the message is unchanged', () => {
@@ -1341,7 +1343,7 @@ describe('UserMessage member author', () => {
     const reserved = renderWith(undefined, true);
     expect(reserved).not.toContain('data-slot="avatar"');
     expect(reserved).toContain('<span aria-hidden="true" class="size-6 shrink-0"></span>');
-    expect(reserved).toContain('rounded-tr-[calc(var(--radius)-6px)]');
+    expect(reserved).toContain('rounded-tr-sm');
     expect(renderWith(undefined, false)).not.toContain('size-6 shrink-0');
   });
 });

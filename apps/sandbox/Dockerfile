@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 #
-# Kortix sandbox image — the base Daytona snapshot for every project
-# session. Bakes:
+# Kortix sandbox image — the reference base layout for every project
+# session's snapshot. Bakes:
 #   - git + ca-certificates + curl  (project repo materialization)
 #   - uv + uv-managed Python       (Python tools resolve dependencies per command)
 #   - pnpm + Node.js + npm         (pinned runtime toolchain)
@@ -23,9 +23,6 @@
 #
 # Build from the repo root:
 #   docker build -f apps/sandbox/Dockerfile -t kortix/kortix-sandbox:dev .
-#
-# To register with Daytona, push to a registry then point the snapshot
-# at the resulting image:tag.
 
 # ─── Stage 1: build the agent binary ────────────────────────────────────
 
@@ -75,11 +72,14 @@ ARG TARGETARCH
 
 WORKDIR /cli
 COPY apps/cli ./apps/cli
+COPY packages/agent-tunnel ./packages/agent-tunnel
 COPY packages/llm-catalog ./packages/llm-catalog
 COPY packages/manifest-schema ./packages/manifest-schema
 COPY packages/sdk ./packages/sdk
 COPY packages/shared ./packages/shared
 COPY packages/starter ./packages/starter
+# The CLI carries the computer agent (`kortix __computer-agent`).
+COPY packages/agent-tunnel ./packages/agent-tunnel
 RUN printf '{"name":"kortix-cli-build","private":true,"workspaces":["apps/cli","packages/*"]}\n' > package.json \
     && case "${TARGETARCH:-}" in \
         amd64) export BUN_COMPILE_TARGET=bun-linux-x64 ;; \

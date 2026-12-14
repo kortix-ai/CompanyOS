@@ -6,9 +6,10 @@ import { auth, errors, json, lenientBody } from '../../openapi';
 import { createRoute, z } from '@hono/zod-openapi';
 import { assertProjectCapability, loadProjectForUser, loadVisibleSession, sessionIsTombstoned } from '../lib/access';
 import { resolveAndAuthorizeAgent } from '../lib/agent-access';
+import { viewAgentSwitchRefusal } from '../../config-releases/view';
 import { promptModelOverride } from '../lib/prompt-model';
 import { clearRestoredModelPin } from '../lib/session-model-fallback-revert';
-import { assertAgentScope, isProjectSessionPrincipal } from '../../iam/agent-scope';
+import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { PROJECT_ACTIONS } from '../../iam';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import {
@@ -20,6 +21,7 @@ import {
 import { currentInstanceId, sandboxBelongsToThisInstance, sandboxInstanceId } from '../instance-scope';
 import { loadSandboxMetadataForSessions } from '../session-lifecycle/instance-release';
 import { normalizeString } from '../lib/serializers';
+import { addTimingSteps, promptTimingKey } from '../speed/session-timings';
 import { isUuid } from '../../shared/validate';
 import { readJsonObject } from '../../shared/http-body';
 import { annotateAuditEvent } from '../../shared/audit-scope';
@@ -28,19 +30,22 @@ import { logger } from '../../lib/logger';
 import { personUserId } from './session-watch';
 import { loadRunnableSession, readOnlySessionResponse } from './lib/route-bindings';
 import { collectMessageLinksInBackground } from '../lib/project-space-links';
+import { prewarmSessionBrowserInBackground } from '../../connectors/kortix-agent/browser/session';
 import {
   deleteInboxPrompt,
+  deliveredAgent,
   editInboxPrompt,
   drainSessionLifecycleQueue,
   enqueueContinueSessionCommand,
   enqueueReleasingHold,
   holdInboxPrompts,
+  inboxPromptOverrides,
   inboxSendState,
   interruptInboxPrompt,
   listInboxPrompts,
   retryInboxPrompt,
 } from '../session-lifecycle';
-import { listSentPrompts } from '../session-lifecycle/sent-prompts';
+import { readSentPrompts } from '../session-lifecycle/sent-prompts';
 import { settleInboxHoldAfterStopInBackground } from '../session-lifecycle/inbox-hold-settle';
 import { markTurnStopRequested } from '../session-turn-ledger';
 import {
@@ -61,7 +66,13 @@ import {
 } from '../lib/session-prompt-view';
 import { SessionPromptDeliverySchema } from '@kortix/api-contract';
 import { WIRE_MESSAGE_ID, isWireIdAheadOf, mintWireMessageId } from '../wire-message-id';
+import { analyticsSource } from '../../middleware/analytics-source';
 import { capturePersonEvent } from './product-events';
+import { captureProductEvent } from '../../shared/product-analytics';
+import { agentChatPromptTarget, reopenAgentChatRun } from '../lib/agent-bots/runs';
+import { deletePersonMessage, editPersonMessage, insertPersonMessage } from '../lib/agent-bots/messages';
+import { botKindOf } from '../lib/agent-bots/task-events';
+import { produce, sessionAudience, sessionMessageEvent } from '../events/producers';
 import { workspaceIdParam } from '../../shared/route-params';
 
 // ─── Prompt inbox ───────────────────────────────────────────────────────────
@@ -145,6 +156,9 @@ export function registerSessionPromptsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/prompts',
+      operationId: 'sessions.prompts.send',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Send a prompt (message) to a session',
       description:
@@ -166,7 +180,7 @@ export function registerSessionPromptsRoutes(): void {
       responses: {
         200: json(CreateSessionPromptResultSchema, 'Already queued (same client_message_id)'),
         202: json(CreateSessionPromptResultSchema, 'Prompt queued'),
-        ...errors(400, 402, 403, 404, 409, 503),
+        ...errors(400, 402, 403, 404, 409, 415, 503),
       },
     }),
     async (c) => {
@@ -194,7 +208,6 @@ export function registerSessionPromptsRoutes(): void {
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       // Same per-agent gate as `/start`: a prompt is what spends the compute a
       // session start provisions.
-      assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_START);
       await assertProjectCapability(
         c,
         loaded.userId,
@@ -275,7 +288,10 @@ export function registerSessionPromptsRoutes(): void {
         return c.json({ error: 'message_id must be a wire message id (msg_…)' }, 400);
       }
       const sanitized = sanitizeInboxPromptParts(rawParts);
-      if ('error' in sanitized) return c.json({ error: sanitized.error }, 400);
+      if ('error' in sanitized) {
+        if (sanitized.code) return c.json({ error: sanitized.error, message: sanitized.error, code: sanitized.code }, 415);
+        return c.json({ error: sanitized.error }, 400);
+      }
       const parts = sanitized.parts;
       for (const part of parts) {
         const attachment = parseSessionAttachmentRef(part.url);
@@ -301,8 +317,12 @@ export function registerSessionPromptsRoutes(): void {
       // prompt can SWITCH agent mid-session via `overrides.agent`. Checking only
       // at create would let a member send the first message as their granted
       // agent and every one after it as any other agent in the manifest. Falls
-      // back to the session's own agent when the prompt names none.
-      await resolveAndAuthorizeAgent(c, loaded, projectId, overrides.agent, visible.row.agentName, undefined, visible.row.spaceId);
+      // back to the session's own agent when the prompt names none. A Bot's
+      // chat also runs for whoever may use the Bot (the session id, flag `kortix_bot`).
+      await resolveAndAuthorizeAgent(c, loaded, projectId, overrides.agent, visible.row.agentName, undefined, visible.row.spaceId, visible.row.sessionId);
+      // `path_access` on (OQ2, AD32): the box holds its agent's view of the config; another agent runs in a new session.
+      const switchRefused = await viewAgentSwitchRefusal(loaded.row, visible.row.agentName, overrides.agent, 'turn');
+      if (switchRefused) return c.json(switchRefused, 409);
 
       // NO connector pre-flight here. A prompt used to be refused 409
       // `CONNECTOR_CONNECTION_REQUIRED` when a connector the session declared had
@@ -405,6 +425,19 @@ export function registerSessionPromptsRoutes(): void {
         overrides,
         authorSessionId,
       };
+      // Write first: the message is an event (`session.message.received`), and
+      // delivering it to this session is its handler, right below. Any
+      // `on: { event: session.message.received }` trigger hears it too.
+      await produce(
+        projectId,
+        sessionMessageEvent({
+          sessionId,
+          text,
+          key: idempotencyKey,
+          author: authorSessionId ? { type: 'session', id: authorSessionId } : { type: 'person', id: loaded.userId },
+          audience: sessionAudience(visible.row),
+        }),
+      );
       const enqueued = await enqueueReleasingHold(
         sessionId,
         (hold) => enqueueContinueSessionCommand({ ...send, ...hold }),
@@ -436,6 +469,44 @@ export function registerSessionPromptsRoutes(): void {
           text,
           projectMetadata: loaded.row.metadata,
         });
+        // A message that asks for a website starts the session's cloud browser now, before the agent asks.
+        prewarmSessionBrowserInBackground({
+          projectId,
+          sessionId,
+          accountId: loaded.row.accountId,
+          userId: personUserId(c, loaded),
+          text,
+          projectMetadata: loaded.row.metadata,
+        });
+      }
+
+      // A reply into a Bot task's session re-opens its run, and a done task (`kortix_bot`). Never throws.
+      if (!enqueued.deduped) await reopenAgentChatRun(loaded.row.metadata, sessionId);
+
+      // A person's prompt into a Bot chat's own session joins the chat's DM (`kortix_bot`): web, mobile and the CLI
+      // all send here, and so do an OAuth app (the Kortix MCP `send_message`) and an API key acting for the person.
+      // Keyed on the prompt's own id, so a retry (deduped) stores it once; awaited, so the person's row takes its
+      // place before any post of the turn it starts. A session-bound credential (an agent's task report, a pointer
+      // note), a service account and a legacy sandbox key are no person message. Never throws.
+      const dmCredential = loaded.actor?.credential.kind;
+      const dmPerson =
+        authorSessionId || isProjectSessionPrincipal(c) || (dmCredential !== 'jwt' && dmCredential !== 'pat') ? null : loaded.userId;
+      // A retry (deduped) writes what the queue holds, never the retry's own body, and only for the person who sent it.
+      const queued = (enqueued.row.payload ?? {}) as { text?: unknown; parts?: unknown };
+      const dmFromQueue = enqueued.deduped;
+      if (dmPerson && (!dmFromQueue || enqueued.row.actorUserId === dmPerson)) {
+        const dm = await insertPersonMessage({
+          projectId,
+          projectMetadata: loaded.row.metadata,
+          sessionId,
+          userId: dmPerson,
+          promptId: enqueued.row.commandId,
+          text: dmFromQueue ? (typeof queued.text === 'string' ? queued.text : '') : text,
+          parts: (dmFromQueue ? (Array.isArray(queued.parts) ? queued.parts : []) : parts) as unknown as ReadonlyArray<Record<string, unknown>>,
+        });
+        if (dm?.created) {
+          capturePersonEvent(c, loaded, projectId, 'bot_message_posted', { author: 'person', via: 'person', bot_kind: botKindOf(dm.agentName) }, dm.message.message_id);
+        }
       }
 
       const stored = (enqueued.row.payload ?? {}) as Record<string, unknown>;
@@ -457,23 +528,40 @@ export function registerSessionPromptsRoutes(): void {
       };
       if (enqueued.deduped) return c.json(response, 200);
 
-      // A person's prompt; an agent's session token or an API key is not a person.
-      capturePersonEvent(
-        c,
-        loaded,
+      // The prompt's speed record starts at its arrival (projects/speed). Not awaited.
+      void addTimingSteps({
+        kind: 'prompt',
+        key: promptTimingKey(sessionId, response.message_id),
         projectId,
-        'prompt_sent',
-        {
-          session_id: sessionId,
-          model:
-            promptModelRef(overrides.model) ??
-            (typeof (visible.row.metadata as Record<string, unknown> | null)?.model === 'string'
-              ? ((visible.row.metadata as Record<string, unknown>).model as string)
-              : 'default'),
-          attachment_count: parts.filter((part) => (part as { type?: unknown }).type === 'file').length,
-        },
-        idempotencyKey,
-      );
+        sessionId,
+        messageId: response.message_id,
+        startedAt: new Date(receivedAtMs),
+        // `person`: the sender. Only they may add their browser's steps; never sent as a property.
+        facts: { client: analyticsSource(c), path: 'running', ...(authorSessionId ? {} : { person: loaded.userId }) },
+      });
+
+      // A person's prompt; an agent's session token or an API key is not a person.
+      // `target`: a Bot chat, a Bot task or any other session (one read, only while `kortix_bot` is on). Not awaited.
+      const promptModel =
+        promptModelRef(overrides.model) ??
+        (typeof (visible.row.metadata as Record<string, unknown> | null)?.model === 'string'
+          ? ((visible.row.metadata as Record<string, unknown>).model as string)
+          : 'default');
+      const attachmentCount = parts.filter((part) => (part as { type?: unknown }).type === 'file').length;
+      // The person and the client are read now: the request context is not ours once the handler returns.
+      const promptPerson = personUserId(c, loaded);
+      const promptSource = analyticsSource(c);
+      if (promptPerson) {
+        void agentChatPromptTarget(loaded.row.metadata, sessionId).then((target) =>
+          captureProductEvent({
+            userId: promptPerson,
+            accountId: loaded.row.accountId,
+            event: 'prompt_sent',
+            dedupeKey: idempotencyKey,
+            properties: { project_id: projectId, session_id: sessionId, model: promptModel, attachment_count: attachmentCount, target, source: promptSource },
+          }),
+        );
+      }
 
       // Fire the targeted drain WITHOUT waiting on it: the response is "your
       // prompt is durable", not "your prompt has been delivered". The drain
@@ -498,6 +586,9 @@ export function registerSessionPromptsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/sessions/{sessionId}/prompts',
+      operationId: 'sessions.prompts.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'List queued prompts of a session',
       ...auth,
@@ -523,7 +614,7 @@ export function registerSessionPromptsRoutes(): void {
         projectId,
         PROJECT_ACTIONS.PROJECT_SESSION_READ,
       );
-      const visible = await loadVisibleSession(loaded, sessionId, callerKortixSessionId(c), callerKortixSessionId(c));
+      const visible = await loadVisibleSession(loaded, sessionId, callerKortixSessionId(c), callerKortixSessionId(c), { oversight: true });
       if (!visible || sessionIsTombstoned(visible.row)) return c.json({ error: 'Not found' }, 404);
 
       // Captured BEFORE the read: an answer is only as fresh as the moment it
@@ -532,9 +623,9 @@ export function registerSessionPromptsRoutes(): void {
       // Scoped to INBOX rows — see `listInboxPrompts`. `continue_session` is also
       // how triggers, Slack and approval-resume deliver, and listing those put an
       // automation's internal prompt in the user's own queue.
-      const [rows, sent] = await Promise.all([listInboxPrompts(sessionId, PROMPT_LIST_LIMIT), listSentPrompts(sessionId)]);
+      const [rows, { sent, paired }] = await Promise.all([listInboxPrompts(sessionId, PROMPT_LIST_LIMIT), readSentPrompts(sessionId)]);
 
-      return c.json({ prompts: rows.map(serializePrompt), sent, observed_at: observedAt });
+      return c.json({ prompts: rows.map(serializePrompt), sent, paired, observed_at: observedAt });
     },
   );
 
@@ -542,6 +633,9 @@ export function registerSessionPromptsRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/sessions/{sessionId}/prompts/{promptId}',
+      operationId: 'sessions.prompts.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Cancel a queued prompt',
       ...auth,
@@ -593,6 +687,8 @@ export function registerSessionPromptsRoutes(): void {
       const actor = { userId: loaded.userId, managesSession: visible.canManageLifecycle };
       // The audit row names whose prompt was removed, not only who removed it.
       const removed = async (row: Parameters<typeof serializeRemovedPrompt>[0]) => {
+        // A Bot chat's DM drops the person's message with its prompt (`kortix_bot`). Never throws.
+        await deletePersonMessage(loaded.row.metadata, row.commandId);
         annotateAuditEvent({
           resourceType: 'session_prompt',
           resourceId: effectivePromptId,
@@ -643,6 +739,9 @@ export function registerSessionPromptsRoutes(): void {
     createRoute({
       method: 'patch',
       path: '/{workspaceId}/sessions/{sessionId}/prompts/{promptId}',
+      operationId: 'sessions.prompts.update',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Edit a queued prompt',
       description:
@@ -694,6 +793,9 @@ export function registerSessionPromptsRoutes(): void {
         // No drain kick and no hold release: an edit changes a waiting message,
         // it does not send one. `POST /prompts` would do both.
         outcome = await editInboxPrompt(sessionId, promptId, text, { userId: loaded.userId });
+        // A Bot chat's DM shows the person's message as edited (`kortix_bot`), also when the interrupt below
+        // finds the row already with the agent: the text changed. Never throws.
+        if (outcome.outcome === 'edited') await editPersonMessage(loaded.row.metadata, outcome.row.commandId, text);
       }
       if (body.delivery === 'interrupt' && (!outcome || outcome.outcome === 'edited')) {
         outcome = await interruptInboxPrompt(sessionId, promptId, { userId: loaded.userId });
@@ -715,6 +817,9 @@ export function registerSessionPromptsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/prompts/{promptId}/retry',
+      operationId: 'sessions.prompts.retry',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Retry a failed prompt',
       ...auth,
@@ -743,6 +848,13 @@ export function registerSessionPromptsRoutes(): void {
       if (gate.kind === 'error') return gate.response;
       const { loaded, visible } = gate;
 
+      // "Send now" runs the prompt again, so the caller must still be one who
+      // may run the agent its delivery runs (`deliveredAgent`), as POST
+      // /prompts checked when the row was queued. The drain asks again at
+      // delivery (`delivery-agent-grant.ts`); this answers the caller at once.
+      const agent = await deliveredAgent(sessionId, await inboxPromptOverrides(sessionId, promptId));
+      await resolveAndAuthorizeAgent(c, loaded, projectId, agent, visible.row.agentName, undefined, visible.row.spaceId, visible.row.sessionId);
+
       // ONE primitive for "retry" and for "send now": both are the user pointing
       // at a row and asking for THAT message. `retryInboxPrompt` promotes it past
       // the ordering gate and releases the session's hold, and the drain re-mints
@@ -764,6 +876,9 @@ export function registerSessionPromptsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/prompts/hold',
+      operationId: 'sessions.prompts.hold',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Hold or release the prompt queue of a session',
       description:

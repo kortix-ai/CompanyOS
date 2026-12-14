@@ -33,6 +33,18 @@ function chord(key: string, modifiers: Omit<Chord, 'key'> = {}): Chord {
 
 export const COMPOSER_KEYMAP: readonly Binding[] = [
   {
+    id: 'composer.recall',
+    scope: 'composer',
+    chords: [chord('up')],
+    description: 'Recall an earlier prompt of this session: from the start of the draft (a second ↑ there walks further back).',
+  },
+  {
+    id: 'composer.recallNext',
+    scope: 'composer',
+    chords: [chord('down')],
+    description: 'Walk forward through recalled prompts, back to the unsent draft: from the end of the text.',
+  },
+  {
     id: 'composer.send',
     scope: 'composer',
     chords: [chord('return')],
@@ -73,6 +85,18 @@ export const COMPOSER_KEYMAP: readonly Binding[] = [
     scope: 'composer',
     chords: [chord('tab')],
     description: 'Complete the selected command in the menu.',
+  },
+  {
+    id: 'composer.editor',
+    scope: 'composer',
+    chords: [chord('g', { ctrl: true })],
+    description: 'Write the prompt in your editor ($VISUAL or $EDITOR), as in Claude Code. /editor does the same.',
+  },
+  {
+    id: 'composer.pasteImage',
+    scope: 'composer',
+    chords: [chord('v', { ctrl: true })],
+    description: 'Attach the image on the clipboard (a screenshot) as [Image #n].',
   },
   {
     id: 'composer.model',

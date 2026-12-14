@@ -17,10 +17,15 @@ import { readJsonObject } from '../../shared/http-body';
 import { hiddenSpaceIds } from '../../shared/space-access';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { AnyObject, projectsApp } from '../lib/app';
-import { loadProjectForUser } from '../lib/access';
+import { loadProjectForUser, projectCapabilityAllowed } from '../lib/access';
+import { PROJECT_ACTIONS } from '../../iam';
+import { askListable } from '../lib/needs-you/items';
 import { approvalCallerOf } from '../lib/http-approval-caller';
+import { projectReadView } from '../lib/project-read-view';
 import { listOpenAsks, parseAskId } from '../lib/session-asks';
 import { getColleagueAccessAsk } from '../lib/colleague-access';
+import { decideGrantRequest, getGrantRequest } from '../lib/grant-requests';
+import { credentialHeadersOf, grantDeciderOf } from '../lib/http-grant-decider';
 import { ASK_SESSION_NOT_VISIBLE, askSessionVisible, visibleAskSessionIds, type AskVisibilityCaller } from '../lib/ask-visibility';
 import { answerColleagueAccessAsk } from '../lib/colleague-access-answer';
 import { readAskSessions } from '../lib/session-ask-sessions';
@@ -36,6 +41,7 @@ import { answerPendingQuestion, askInHiddenSpace, isAnswerList, mayDecideAsk as 
 import { PICK_EMOJI, chooseQuestionOption, tappableQuestion } from '../message-reactions/service';
 import { rejectRuntimeQuestion, replyRuntimePermission } from '../session-lifecycle/runtime-asks';
 import { deliverThroughQueue } from '../session-lifecycle';
+import { assertMayRunSessionAgent, mayRunSessionAgent } from '../lib/http-session-agent-gate';
 import { workspaceIdParam } from '../../shared/route-params';
 
 /** The caller's credential for the visibility reads, as every session route passes it. */
@@ -43,11 +49,31 @@ function visibilityCallerOf(c: Context<AppEnv>): AskVisibilityCaller {
   return { callerSessionId: c.get('sessionId') ?? null, boundCredentialSessionId: callerKortixSessionId(c) };
 }
 
+/**
+ * Of the sessions of connector approvals, those whose work the caller's Review
+ * read filter admits (`projectReadView.visibleSessionIds`). Empty without
+ * `project.review.read`.
+ */
+async function reviewVisibleSessions(
+  c: Context<AppEnv>,
+  loaded: NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>,
+  projectId: string,
+  sessionIds: string[],
+): Promise<ReadonlySet<string>> {
+  if (sessionIds.length === 0) return new Set();
+  const reviewRead = await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_REVIEW_READ);
+  if (!reviewRead) return new Set();
+  return (await projectReadView(c, loaded)).visibleSessionIds(sessionIds);
+}
+
 export function registerSessionAsksRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
       path: '/{workspaceId}/asks',
+      operationId: 'asks.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'List the open asks that wait on a person',
       description:
@@ -68,25 +94,31 @@ export function registerSessionAsksRoutes(): void {
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       const surface = c.req.query('surface_session_id')?.trim() || undefined;
       const limit = Number.parseInt(c.req.query('limit') ?? '', 10);
-      const asks = await listOpenAsks({ projectId, surfaceSessionId: surface, limit: Number.isFinite(limit) ? limit : undefined });
+      const asks = await listOpenAsks({ projectId, surfaceSessionId: surface, limit: Number.isFinite(limit) ? limit : undefined, projectMetadata: loaded.row.metadata });
       if (asks.length === 0) return c.json({ asks: [], total: 0 });
 
       const caller = await approvalCallerOf(c, loaded, projectId);
       const ids = asks.flatMap((a) => [a.session_id, a.surface_session_id]);
-      const [sessions, hidden, openable] = await Promise.all([
+      const approvalIds = asks.flatMap((ask) => (ask.kind === 'approval' ? [ask.session_id] : []));
+      const [sessions, hidden, openable, reviewVisible] = await Promise.all([
         readAskSessions(projectId, ids),
         hiddenSpaceIds(projectId, loaded.userId, callerKortixSessionId(c)),
         visibleAskSessionIds(loaded, ids, visibilityCallerOf(c)),
+        reviewVisibleSessions(c, loaded, projectId, approvalIds),
       ]);
       const visible = asks.filter((ask) => {
         const surfaceRow = sessions.get(ask.surface_session_id) ?? sessions.get(ask.session_id);
         if (surfaceRow?.spaceId && hidden.has(surfaceRow.spaceId)) return false;
-        // Only asks of a session the caller may open (lib/ask-visibility.ts).
-        if (!openable.has(ask.session_id) && !openable.has(ask.surface_session_id)) return false;
-        return mayDecide(caller, sessions, ask);
+        // Only asks of a session the caller may open (lib/ask-visibility.ts) and may decide.
+        // A connector approval takes the resolve route's rule on its own session, as Needs you does.
+        return askListable(ask, { openable, reviewVisible, mayDecide: (pair) => mayDecide(caller, sessions, pair), mayGrant: caller.isManager });
       });
       return c.json({
-        asks: visible.map((ask) => ({ ...ask, session_title: sessions.get(ask.surface_session_id)?.title ?? null })),
+        // A title only of a session the caller may open: an approval listed through Review can show on one they may not.
+        asks: visible.map((ask) => ({
+          ...ask,
+          session_title: openable.has(ask.surface_session_id) ? (sessions.get(ask.surface_session_id)?.title ?? null) : null,
+        })),
         total: visible.length,
       });
     },
@@ -96,6 +128,9 @@ export function registerSessionAsksRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/asks/{askId}/answer',
+      operationId: 'asks.answer',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'human',
       tags: ['sessions'],
       summary: 'Answer a question or decide a permission or access ask',
       description:
@@ -143,14 +178,41 @@ export function registerSessionAsksRoutes(): void {
         if (!mayDecide(caller, sessions, { session_id: ask.sessionId, surface_session_id: ask.surfaceSessionId ?? ask.sessionId })) {
           return c.json({ error: 'Only a workspace manager or the session launcher can decide this' }, 403);
         }
+        // An allow lets the asking session's agent go on: the decider must be
+        // one who may run it. A deny is a safety action and stays open, but it
+        // reaches the session only from someone who may run its agent: from
+        // anyone else it is recorded and wakes nothing.
+        if (decision === 'allow') await assertMayRunSessionAgent(c, loaded, projectId, ask.sessionId);
+        const deliver = decision === 'allow' || (await mayRunSessionAgent(c, loaded, projectId, ask.sessionId));
         const answer = await answerColleagueAccessAsk({
           ask,
           decision,
           decidedBy: loaded.userId,
           isManager: caller.isManager,
           project: loaded.row,
+          deliver,
         });
         return c.json(answer.body, answer.status);
+      }
+
+      if (parsed.kind === 'grant') {
+        const row = await getGrantRequest(projectId, parsed.id);
+        if (!row || !row.sessionId) return c.json({ error: 'Not found' }, 404);
+        const decision = body.decision;
+        if (decision !== 'allow' && decision !== 'deny') {
+          return c.json({ error: "decision must be 'allow' or 'deny'" }, 400);
+        }
+        const ask = { session_id: row.sessionId, surface_session_id: row.surfaceSessionId ?? row.sessionId, sessionId: row.sessionId, surfaceSessionId: row.surfaceSessionId };
+        const sessions = await readAskSessions(projectId, [row.sessionId, row.surfaceSessionId ?? row.sessionId]);
+        if (askInHiddenSpace(sessions, ask, await hiddenSpaceIds(projectId, loaded.userId, callerKortixSessionId(c)))) {
+          return c.json({ error: 'Not found' }, 404);
+        }
+        // Who may allow is who may grant, whatever session asked: the granting
+        // route decides, run as this person (lib/grant-requests.ts).
+        const deliver = decision === 'allow' || (await mayRunSessionAgent(c, loaded, projectId, row.sessionId));
+        const mayDecide = grantDeciderOf(c, loaded, projectId);
+        const answer = await decideGrantRequest({ row, decision, decidedBy: loaded.userId, credentialHeaders: credentialHeadersOf(c), deliver, mayDecide: () => mayDecide(row) });
+        return c.json(answer.body, answer.status as 200 | 403 | 404 | 409);
       }
 
       if (parsed.kind === 'permission') {
@@ -168,7 +230,13 @@ export function registerSessionAsksRoutes(): void {
         if (!mayDecide(caller, sessions, { session_id: ask.sessionId, surface_session_id: ask.surfaceSessionId ?? ask.sessionId })) {
           return c.json({ error: 'Only a workspace manager or the session launcher can decide this' }, 403);
         }
-        const result = await decidePermission({ ask, reply, userId: loaded.userId });
+        // `once` / `always` let the agent run the call: the decider must be one
+        // who may run the agent. `reject` is a safety action and stays open; from
+        // someone who may not run the agent it reaches only a turn that holds the
+        // call live, and is never queued: it wakes and provisions nothing.
+        if (reply !== 'reject') await assertMayRunSessionAgent(c, loaded, projectId, ask.sessionId);
+        const deliver = reply !== 'reject' || (await mayRunSessionAgent(c, loaded, projectId, ask.sessionId));
+        const result = await decidePermission({ ask, reply, userId: loaded.userId, deliver });
         return c.json(result.code ? { error: 'This ask was already decided', ...result } : result, result.code ? 409 : 200);
       }
 
@@ -193,6 +261,9 @@ export function registerSessionAsksRoutes(): void {
       if (!isAnswerList(answers)) {
         return c.json({ error: 'answers must be a non-empty array of string arrays' }, 400);
       }
+      // An answer runs the asking session's agent on the answerer's words; a
+      // dismiss (above) is a safety action and stays open.
+      await assertMayRunSessionAgent(c, loaded, projectId, question.sessionId);
       // One option of a single-choice question is a pick: it counts toward a quorum and shows who answered.
       const pick = answers.length === 1 && answers[0]!.length === 1 ? answers[0]![0]! : null;
       if (pick && tappableQuestion(question.questions)?.options.some((option) => option.label === pick)) {
@@ -212,7 +283,8 @@ export function registerSessionAsksRoutes(): void {
         if (chosen.status === 'already_answered') return c.json({ error: 'question was already answered', code: 'ALREADY_ANSWERED' }, 409);
         if (chosen.status === 'not_allowed') return c.json({ error: 'Only a workspace manager or the session launcher can answer this' }, 403);
       }
-      const answered = await answerPendingQuestion({ question, answers, userId: loaded.userId });
+      // A person answered (session tokens are refused above): delivery re-checks the agent.
+      const answered = await answerPendingQuestion({ question, answers, userId: loaded.userId, checkSenderAgent: true });
       if (!answered.ok) return c.json({ error: 'question was already answered', code: 'ALREADY_ANSWERED' }, 409);
       return c.json({ ok: answered.delivery === 'delivered' || answered.delivery === 'queued', delivery: answered.delivery });
     },
@@ -228,6 +300,10 @@ async function decidePermission(input: {
   ask: NonNullable<Awaited<ReturnType<typeof getPendingPermission>>>;
   reply: PermissionDecision;
   userId: string;
+  /** False: a reject by a person who may not run the agent. A turn that holds
+   *  the call live still gets the refusal; nothing is queued for the session,
+   *  so no box wakes or is provisioned for it (`recorded`). */
+  deliver: boolean;
 }): Promise<{ ok: boolean; delivery: string; code?: string }> {
   const { ask, reply, userId } = input;
   const decided = await decidePendingPermission({ id: ask.id, decision: reply, decidedBy: userId });
@@ -239,6 +315,7 @@ async function decidePermission(input: {
   }
   // A denial needs no re-run to consume it.
   if (reply === 'reject') await markPermissionConsumed(ask.id);
+  if (!input.deliver) return { ok: true, delivery: 'recorded' };
   const outcome = await deliverThroughQueue({
     source: 'ui',
     idempotencyKey: `permission:${ask.sessionId}:${ask.requestId}`,
@@ -247,6 +324,8 @@ async function decidePermission(input: {
     // Harness context: the re-run call (or the agent's reply) is what the transcript shows.
     parts: [{ type: 'text', text: renderPermissionDecisionPrompt(ask, reply), synthetic: true }],
     userId,
+    // A person decided: delivery re-checks they may run the agent it runs.
+    checkSenderAgent: true,
   }, { wait: false }).catch((err) => {
     logger.warn('[asks] permission decision not delivered', { sessionId: ask.sessionId, error: err instanceof Error ? err.message : String(err) });
     return 'failed' as const;

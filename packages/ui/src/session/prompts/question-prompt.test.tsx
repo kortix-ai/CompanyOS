@@ -85,21 +85,60 @@ test('custom answers use the question reply, not discussion, and an in-flight cl
   await act(async () => { trees[0].unmount(); });
 });
 
-test('multi-question review submits the selected answers with one final click', async () => {
+test('a multi-question flow sends every answer from the last step', async () => {
   const ref = React.createRef<import('./question-prompt').QuestionPromptHandle>();
   const replies: string[][][] = [];
   const trees: ReactTestRenderer[] = [];
   await act(async () => {
     trees.push(create(<QuestionPrompt ref={ref} request={{ ...request, questions: [...request.questions, { ...request.questions[0], header: 'Length' }] }} onReject={() => undefined} onReply={(_id, answers) => { replies.push(answers); }} />));
   });
+  expect(text(trees[0])).toContain('1 of 2');
   await act(async () => { ref.current?.submitCustomAnswer('CSV'); });
-  await act(async () => { ref.current?.submitCustomAnswer('Short'); });
   expect(replies).toEqual([]);
+  expect(text(trees[0])).toContain('2 of 2');
   expect(text(trees[0])).toContain('Submit answers');
-  await act(async () => { ref.current?.performAction(); });
+  await act(async () => { ref.current?.submitCustomAnswer('Short'); });
   expect(replies).toEqual([[['CSV'], ['Short']]]);
   expect(text(trees[0])).toContain('Answers submitted');
   await act(async () => { trees[0].unmount(); });
+});
+
+test('Skip leaves a step unanswered and moves on; the last Skip sends', async () => {
+  const replies: string[][][] = [];
+  let tree!: ReactTestRenderer;
+  await act(async () => {
+    tree = create(<QuestionPrompt request={{ ...request, questions: [...request.questions, { ...request.questions[0], header: 'Length' }] }} onReject={() => undefined} onReply={(_id, answers) => { replies.push(answers); }} />);
+  });
+  const skip = () => tree.root.findAllByType('button').find((b) => b.props.children === 'Skip');
+  expect(text(tree)).toContain('The agent decides anything you skip.');
+  await act(async () => { skip()?.props.onClick(); });
+  expect(text(tree)).toContain('2 of 2');
+  await act(async () => {
+    tree.root.findAllByType('button').find((b) => b.props['aria-pressed'] !== undefined)?.props.onClick();
+  });
+  expect(replies).toEqual([[[], ['Text']]]);
+  await act(async () => { tree.unmount(); });
+});
+
+test('number keys pick a row; keys typed in the answer field are text', async () => {
+  const replies: string[][][] = [];
+  let tree!: ReactTestRenderer;
+  await act(async () => {
+    tree = create(<QuestionPrompt request={{ ...request, questions: [{ ...request.questions[0], options: [{ label: 'Text', description: '' }, { label: 'Table', description: '' }] }] }} onReject={() => undefined} onReply={(_id, answers) => { replies.push(answers); }} />);
+  });
+  const card = tree.root.findAll((node) => typeof node.props.onKeyDown === 'function' && node.type === 'div')[0];
+  let prevented = false;
+  await act(async () => {
+    card.props.onKeyDown({ key: '2', target: { tagName: 'INPUT' }, preventDefault() { prevented = true; } });
+  });
+  expect(prevented).toBe(false);
+  expect(replies).toEqual([]);
+  await act(async () => {
+    card.props.onKeyDown({ key: '2', target: { tagName: 'DIV' }, preventDefault() { prevented = true; } });
+  });
+  expect(prevented).toBe(true);
+  expect(replies).toEqual([[['Table']]]);
+  await act(async () => { tree.unmount(); });
 });
 
 test('clarification is discussion and leaves the answer available', async () => {
@@ -237,3 +276,24 @@ test('a composer host with discussion: composer text clarifies, the card row ans
   expect(replies).toEqual([[['Markdown']]]);
   await act(async () => { tree.unmount(); });
 });
+
+// KRTX-5394: the agent writes the question and its options. A long unbroken
+// string wraps inside the card (`overflow-wrap: anywhere`, inherited by every
+// row) instead of scrolling the card sideways at phone width.
+test('the card wraps agent-written text anywhere, so a long string never overflows it', async () => {
+  let tree: ReactTestRenderer | undefined;
+  await act(async () => {
+    tree = create(<QuestionPrompt request={request} onReject={() => undefined} onReply={() => undefined} />);
+  });
+  const root = tree?.toJSON();
+  const rootClass = root && !Array.isArray(root) ? String(root.props.className) : '';
+  expect(rootClass.split(/\s+/)).toContain('wrap-anywhere');
+  await act(async () => {
+    tree?.unmount();
+  });
+});
+
+// KRTX-5420: on a phone the minimize and dismiss controls sit in their own row
+// above the card's scroll region, so they never share its edge with the scroll
+// bar and never scroll out of reach. A desktop width keeps them floated inside
+// the region, beside the question, as before.

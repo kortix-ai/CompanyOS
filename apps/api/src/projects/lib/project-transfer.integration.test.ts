@@ -658,8 +658,19 @@ withDb('project transfer', () => {
     expect(moved?.accountId).toBe(TARGET_ACCOUNT);
   });
 
+  test('an access request follows the project', async () => {
+    const { accessGrantRequests } = await import('@kortix/db');
+    const [asked] = await db.insert(accessGrantRequests).values({
+      accountId: SOURCE_ACCOUNT, projectId: PROJECT_ID, requesterType: 'agent', agentName: 'synthetic-agent', sessionId: SESSION_ID,
+      resourceType: 'app', resourceId: 'synthetic-app', level: 'use', expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+    }).returning();
+    await transferProjectOwnership({ projectId: PROJECT_ID, fromAccountId: SOURCE_ACCOUNT, toAccountId: TARGET_ACCOUNT });
+    const [moved] = await db.select().from(accessGrantRequests).where(eq(accessGrantRequests.id, asked!.id));
+    expect(moved?.accountId).toBe(TARGET_ACCOUNT);
+  });
+
   test('App hosting rows follow the project by app_id and the site blobs are copied to the target prefix', async () => {
-    const { apps, appDeployments, appSiteFiles, appSiteBlobs, appVolumes, appRuntimes } = await import('@kortix/db');
+    const { apps, appDeployments, appDomains, appSiteFiles, appSiteBlobs, appVolumes, appRuntimes } = await import('@kortix/db');
     const [app] = await db.insert(apps).values({
       accountId: SOURCE_ACCOUNT, projectId: PROJECT_ID, slug: 'transfer-site', name: 'Transfer site', routeKey: 'xfer0001',
     }).returning();
@@ -683,6 +694,10 @@ withDb('project transfer', () => {
       deploymentId: deployment!.deploymentId, accountId: SOURCE_ACCOUNT, provider: 'platinum',
       externalId: 'synthetic-runtime-xfer', controlTokenHash: 'h'.repeat(64),
     }).returning();
+    const [domain] = await db.insert(appDomains).values({
+      appId: app!.appId, projectId: PROJECT_ID, accountId: SOURCE_ACCOUNT, hostname: 'transfer.shop.example',
+      status: 'active', verificationToken: 'synthetic-token', chargedPeriods: 1,
+    }).returning();
     const objects = new Map<string, string>([[`${SOURCE_ACCOUNT}/${sha}`, 'hello'], [`${SOURCE_ACCOUNT}/${sharedSha}`, 'css']]);
     const storage = {
       put: async (key: string, body: Blob) => { objects.set(key, await body.text()); },
@@ -697,6 +712,9 @@ withDb('project transfer', () => {
       const [movedRuntime] = await db.select().from(appRuntimes).where(eq(appRuntimes.runtimeId, runtime!.runtimeId));
       expect(movedVolume?.accountId).toBe(TARGET_ACCOUNT);
       expect(movedRuntime?.accountId).toBe(TARGET_ACCOUNT);
+      // Its custom domain follows: the target's caps count it and the target pays its next period.
+      const [movedDomain] = await db.select().from(appDomains).where(eq(appDomains.domainId, domain!.domainId));
+      expect(movedDomain?.accountId).toBe(TARGET_ACCOUNT);
       const targetBlobs = await db.select().from(appSiteBlobs).where(eq(appSiteBlobs.accountId, TARGET_ACCOUNT));
       expect(targetBlobs.map((b) => b.sha256).sort()).toEqual([sha, sharedSha]);
       // The source rows and objects stay for the source's other Apps and reclaim.

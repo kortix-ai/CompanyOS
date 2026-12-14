@@ -12,6 +12,7 @@
  * reads the request itself, so it shows the live state, not the reply's.
  */
 
+import { isSuggestionReviewStale } from '@kortix/sdk';
 import { CaretDownIcon, GitMergeIcon, GitPullRequestIcon } from '@phosphor-icons/react';
 
 import { useLocale, useTranslations } from '../../i18n';
@@ -24,6 +25,7 @@ import {
   useCloseChangeRequest,
   useMergeChangeRequest,
 } from '../../files/project/hooks/use-change-requests';
+import { changeRequestOutcome, heldMessageKey, shortCommitSha } from '../../files/project/change-request-outcome';
 import { reviewHref } from '../../internal/lib/capability-tab-routes';
 import { outcomeTint } from '../../internal/outcomes/outcome-vocabulary';
 import { cn } from '../../lib/utils';
@@ -38,8 +40,8 @@ import { errorToast, successToast } from '../../primitives/toast';
 import { UiLink } from '../../providers/ui-provider';
 
 /** The two halves of the split button: square inner corners (`--radius` − 6px, the button group's), a 1px seam. */
-const JOIN_LEFT = 'rounded-r-[calc(var(--radius)-6px)]';
-const JOIN_RIGHT = 'ml-px rounded-l-[calc(var(--radius)-6px)]';
+const JOIN_LEFT = 'rounded-r-sm';
+const JOIN_RIGHT = 'ml-px rounded-l-sm';
 
 export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; crId: string }) {
   const t = useTranslations('sessionUi.changeRequest');
@@ -61,15 +63,28 @@ export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; 
     open && preview.data && !preview.data.is_up_to_date && !preview.data.can_merge ? preview.data.conflicts : [];
   const hasConflicts = conflicts.length > 0;
   const busy = merge.isPending || close.isPending || startingCrId === crId;
+  const outcome = changeRequestOutcome(cr);
   const state =
-    cr.status === 'merged' ? t('merged') : cr.status === 'closed' ? t('closed') : hasConflicts ? t('conflicts', { count: conflicts.length }) : t('open');
+    outcome.kind === 'reverted'
+      ? t('reverted')
+      : outcome.kind === 'merged'
+        ? outcome.auto ? t('mergedAutomatically') : t('merged')
+        : outcome.kind === 'closed'
+          ? t('closed')
+          : hasConflicts
+            ? t('conflicts', { count: conflicts.length })
+            : outcome.kind === 'checking'
+              ? t('checking')
+              : t('open');
   const review = reviewHref(projectId);
   const href = review ? `${review.split('?')[0]}?id=cr:${encodeURIComponent(cr.cr_id)}` : null;
 
   const onMerge = () =>
     merge.mutate(cr.cr_id, {
       onSuccess: () => successToast(t('mergedToast', { number: cr.number })),
-      onError: (error) => errorToast(error.message || t('mergeFailed')),
+      // Not the suggestion this card showed: nothing merged, and the hook reads it again.
+      onError: (error) =>
+        errorToast(isSuggestionReviewStale(error) ? t('suggestionChanged') : error.message || t('mergeFailed')),
     });
   const onClose = () =>
     close.mutate(cr.cr_id, {
@@ -83,17 +98,27 @@ export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; 
     );
 
   const settled = cr.status === 'merged' || cr.status === 'closed';
-  const chipTone = cr.status === 'closed' ? 'neutral' : hasConflicts ? 'warning' : 'success';
-  // Merged reads purple, as a merged pull request does: the brand's purple at the tint strengths of `OUTCOME_TINT`.
-  const chip = cr.status === 'merged' ? { bg: 'bg-kortix-purple/15', fg: 'text-kortix-purple/85' } : outcomeTint(chipTone);
+  const chip = outcomeTint(
+    outcome.kind === 'closed' || outcome.kind === 'reverted'
+      ? 'neutral'
+      : hasConflicts
+        ? 'warning'
+        : outcome.kind === 'checking'
+          ? 'neutral'
+          : 'success',
+  );
   const facts = [
     t('openedAgo', { time: relativeTime(cr.created_at, locale, undefined, { style: 'long' }) }),
     diff.data ? t('files', { count: diff.data.files_changed }) : null,
     t('into', { branch: cr.base_ref }),
   ].filter(Boolean);
   const footerNote =
-    cr.status === 'merged'
+    outcome.kind === 'reverted'
+      ? t('revertedIn', { sha: shortCommitSha(outcome.commitSha) })
+      : cr.status === 'merged'
       ? t('mergedInto', { branch: cr.base_ref })
+      : outcome.kind === 'held'
+        ? [t(heldMessageKey(outcome)), outcome.reason].filter(Boolean).join(' ')
       : cr.status === 'closed'
         ? t('closedNote')
         : hasConflicts
@@ -107,7 +132,7 @@ export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; 
       data-testid="change-request-link-card"
       data-cr-id={cr.cr_id}
       aria-busy={busy || undefined}
-      className="border-strong bg-card mt-2 flex flex-col overflow-hidden rounded-lg"
+      className="bg-card mt-2 border flex flex-col overflow-hidden rounded-xl"
     >
       {/* What it is: its state and number, then the title with where it lands under it (one group, tight). */}
       <div className="flex flex-col gap-2 px-3 py-2.5">
@@ -131,7 +156,7 @@ export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; 
         </div>
       </div>
       {/* The decision: what it changes on the left, the action on the right. */}
-      <div className="border-border-strong bg-muted flex items-center justify-between gap-3 border-t px-3 py-2">
+      <div className="bg-muted flex items-center justify-between gap-3 border-t px-3 py-2">
         <p className="text-muted-foreground flex min-w-0 items-center gap-1.5 truncate text-xs tabular-nums">
           {diff.data ? (
             <>
@@ -147,18 +172,18 @@ export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; 
           // and first/last-child corners then shifted the arrow. A fixed 1px seam and set corners hold it still.
           <div role="group" className="flex shrink-0 items-stretch">
             {hasConflicts ? (
-              <Button size="sm" disabled={busy} onClick={onResolve} className={JOIN_LEFT}>
+              <Button disabled={busy} onClick={onResolve} className={JOIN_LEFT}>
                 {t('resolveConflict')}
               </Button>
             ) : (
-              <Button size="sm" disabled={busy || !preview.data?.can_merge} onClick={onMerge} className={JOIN_LEFT}>
+              <Button disabled={busy || !preview.data?.can_merge} onClick={onMerge} className={JOIN_LEFT}>
                 {merge.isPending ? t('merging') : t('mergeInto', { branch: cr.base_ref })}
               </Button>
             )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 {/* `size="sm"`, the action's own height: one control in two parts. */}
-                <Button size="sm" disabled={busy} aria-label={t('moreActions')} className={cn(JOIN_RIGHT, 'px-2')}>
+                <Button disabled={busy} aria-label={t('moreActions')} className={cn(JOIN_RIGHT, 'px-2')}>
                   <CaretDownIcon weight="bold" className="size-3.5" />
                 </Button>
               </DropdownMenuTrigger>

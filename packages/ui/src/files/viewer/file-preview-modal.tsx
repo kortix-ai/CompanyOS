@@ -29,6 +29,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentType,
   type ReactNode,
 } from "react";
@@ -95,12 +96,14 @@ export interface FilePreviewModalProps extends FilePreviewState {
   embedded?: boolean;
 }
 
+const subscribeNoop = () => () => {};
+
 /** A fixed source (a git ref) has nothing to re-read. */
 function useNoRefresh(_filePath: string | null): FileRefreshResult {
   return NO_REFRESH;
 }
 const NO_REFRESH: FileRefreshResult = {
-  refresh: () => {},
+  refresh: () => { },
   refreshing: false,
   reloadKey: 0,
 };
@@ -153,6 +156,11 @@ export function FilePreviewModal({
   const onNext = () => leave(nextPreview);
   const onPrev = () => leave(prevPreview);
 
+  const isClient = useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false,
+  );
   // Embedded viewers start inline (in the side panel); "Expand" pops them to
   // the full-screen overlay. Non-embedded viewers are always full-screen.
   const [expanded, setExpanded] = useState(false);
@@ -344,11 +352,12 @@ export function FilePreviewModal({
     }
   }, [selectedFilePath, source, fileName, tI18nHardcoded]);
 
-  if (!isOpen) return null;
   // Portal to <body>: this fixed overlay is rendered inside constrained
   // containers (session side panel / Customize section) whose overflow-hidden
   // or display:none would clip or collapse it. React context is preserved.
-  if (typeof document === "undefined") return null;
+  // Embedded mode renders inline without a portal, so only fullscreen needs
+  // `isClient` to avoid SSR/hydration divergence on `document.body`.
+  if (!isOpen || (fullscreen && !isClient)) return null;
 
   const toolbar = (
     <>
@@ -394,7 +403,7 @@ export function FilePreviewModal({
               }
               aria-pressed={markdownPreview}
               className={cn(
-                "h-8 w-8 active:scale-[0.96]",
+                "active:scale-[0.96]",
                 markdownPreview
                   ? "text-muted-foreground hover:text-foreground"
                   : "text-foreground bg-muted",
@@ -420,7 +429,7 @@ export function FilePreviewModal({
             >
               <Button
                 variant="secondary"
-                size="icon-base"
+                size="icon"
                 disabled={!hasPrev}
                 aria-label={tI18nHardcoded.raw(
                   "autoFeaturesFileViewerFilePreviewModalJsxAttrAriaLabel03ab3a76",
@@ -439,7 +448,7 @@ export function FilePreviewModal({
             >
               <Button
                 variant="secondary"
-                size="icon-base"
+                size="icon"
                 disabled={!hasNext}
                 aria-label={tI18nHardcoded.raw(
                   "autoFeaturesFileViewerFilePreviewModalJsxAttrAriaLabelda6ea7e4",
@@ -456,7 +465,7 @@ export function FilePreviewModal({
           <Hint label={historyLabel} side="bottom">
             <Button
               variant="secondary"
-              size="icon-base"
+              size="icon"
               aria-label={historyLabel}
               aria-pressed={!!historyPath}
               className={cn("active:scale-[0.96]", historyPath && "bg-accent")}
@@ -474,13 +483,11 @@ export function FilePreviewModal({
                 pdfSource?.type === "text" ? pdfSource.content : undefined
               }
               variant="secondary"
-              className="h-8 w-8"
               iconClassName="h-4 w-4"
             />
           )}
           <Button
             variant="secondary"
-            size="sm"
             className="gap-1.5 active:scale-[0.96]"
             onClick={handleDownload}
             aria-label={tI18nHardcoded.raw("i18nComplete.textd6eafe823591")}
@@ -509,7 +516,7 @@ export function FilePreviewModal({
                   : "Expand"
               }
               aria-pressed={expanded}
-              className="text-muted-foreground hover:text-foreground h-8 w-8 active:scale-[0.96]"
+              className="text-muted-foreground hover:text-foreground active:scale-[0.96]"
               onClick={() => setExpanded((v) => !v)}
             >
               {expanded ? (
@@ -529,7 +536,7 @@ export function FilePreviewModal({
           >
             <Button
               variant="secondary"
-              size="icon-base"
+              size="icon"
               aria-label={tI18nHardcoded.raw(
                 "autoFeaturesFileViewerFilePreviewModalJsxAttrTitleClosea40d0510",
               )}
@@ -565,7 +572,7 @@ export function FilePreviewModal({
       </div>
 
       {historyPath && (
-        <div className="bg-popover border-border animate-in slide-in-from-bottom-4 fade-in-0 absolute right-4 bottom-4 z-30 overflow-hidden rounded-md border shadow-md duration-normal">
+        <div className="bg-popover border-border animate-in slide-in-from-bottom-4 fade-in-0 absolute right-4 bottom-4 z-30 overflow-hidden rounded-lg border shadow-md duration-normal">
           <HistoryContent
             filePath={historyPath}
             onClose={() => setHistoryPath(null)}
@@ -580,7 +587,7 @@ export function FilePreviewModal({
       <div
         ref={toolbarRef}
         data-file-toolbar=""
-        className="border-border bg-background/95 flex h-12 shrink-0 items-center gap-2 border-b px-3 backdrop-blur-sm"
+        className="border-border bg-background/95 flex py-2 shrink-0 items-center gap-2 border-b px-2 backdrop-blur-sm"
       >
         {toolbar}
       </div>
@@ -627,7 +634,7 @@ export function FilePreviewModal({
           value0: fileName ? `: ${fileName}` : "",
         })}
         tabIndex={-1}
-        className="kx-fullscreen-modal border-border bg-background animate-in fade-in-0 zoom-in-[0.98] pointer-events-auto fixed inset-3 flex flex-col overflow-hidden rounded-xl border shadow-md duration-normal outline-none sm:inset-4"
+        className="kx-fullscreen-modal border-border bg-background animate-in fade-in-0 zoom-in-[0.98] pointer-events-auto fixed inset-3 flex flex-col overflow-hidden rounded-2xl border shadow-md duration-normal outline-none sm:inset-4"
         style={{ zIndex: dialogContentZ(dialogDepth) }}
       >
         {panelInner}

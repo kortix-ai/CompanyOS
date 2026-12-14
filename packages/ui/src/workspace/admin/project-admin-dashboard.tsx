@@ -6,9 +6,9 @@
  *
  * One page, one rail in four groups (`WORKSPACE_SETTINGS_GROUPS`):
  *
- *  - **Workspace**: General, Branding, Git repo, Sandbox templates, Feature
- *    flags, API keys. General and Git repo are project panes that also carry
- *    the account's security policy and GitHub connections.
+ *  - **Workspace**: General, Branding, API keys, Capture. General is a
+ *    project pane that also carries the account's sign-in rules, key rules,
+ *    compliance and legal documents (Security folded into it on 2026-12-04).
  *  - **Library**: the GLOBAL variant of every library page (Connectors,
  *    Secrets, Skills, Drives, Apps, Triggers, Models, Repo). A page below a
  *    section (a connector, `/admin/connectors/<app>`) renders in that
@@ -65,10 +65,17 @@ import { capabilityTabHref } from '../../internal/lib/capability-tab-routes';
 import { cn } from '../../internal/lib/utils';
 import { useSettingsPanelStore } from '../../internal/stores/settings-panel-store';
 import { useWorkspaceSettingsRailStore } from '../../internal/stores/workspace-settings-rail-store';
-import { useSettingsSearchLanding } from './settings-search-landing';
+import { workspaceSettingsAnchor } from '@kortix/shared/workspace-settings';
+
+import { useSettingsAnchorLanding, useSettingsSearchLanding } from './settings-search-landing';
 import { railFromGroups, useWorkspaceSettingsRailGroups, type RailRow } from './workspace-settings-rail';
 
 import { buildProjectAdminNav } from './project-admin-nav';
+import {
+  ADMIN_RESOURCE_LOADERS,
+  ADMIN_SETTINGS_LOADERS,
+  prefetchAdminSection,
+} from './admin-section-preload';
 import {
   ACCOUNT_TAB_FOR_SECTION,
   DEFAULT_PROJECT_ADMIN_SECTION,
@@ -123,18 +130,19 @@ function lazyPage<M>(load: () => Promise<M>, pick: (mod: M) => SectionPage) {
 /* The package's own pages, one lazy chunk each, mounted exactly as their
    Customize routes mount them. */
 const RESOURCE_PAGES: Partial<Record<ProjectAdminResourceKey, SectionPage>> = {
-  agents: lazyPage(() => import('../../customize/agents/agents-page'), (m) => m.AgentsPage),
-  connectors: lazyPage(() => import('../../customize/connectors/connectors-page'), (m) => m.ConnectorsPage),
-  skills: lazyPage(() => import('../../customize/skills/skills-page'), (m) => m.SkillsPage),
-  drives: lazyPage(() => import('../../customize/agents/agent-drives-section'), (m) => m.AgentDrivesSection),
-  triggers: lazyPage(() => import('../../customize/triggers/triggers-page'), (m) => m.TriggersPage),
-  evals: lazyPage(() => import('../../customize/evals/evals-page'), (m) => m.EvalsPage),
-  'eval-datasets': lazyPage(() => import('../../customize/evals/eval-datasets-page'), (m) => m.EvalDatasetsPage),
-  'eval-tasks': lazyPage(() => import('../../customize/evals/eval-tasks-page'), (m) => m.EvalTasksPage),
-  'eval-jobs': lazyPage(() => import('../../customize/evals/eval-jobs-page'), (m) => m.EvalJobsPage),
-  models: lazyPage(() => import('../../customize/models/models-page'), (m) => m.ModelsPage),
-  secrets: lazyPage(() => import('../../customize/secrets/secrets-page'), (m) => m.SecretsPage),
-  repo: lazyPage(() => import('../layout/project-files-view'), (m) => m.ProjectFilesView),
+  agents: lazyPage(ADMIN_RESOURCE_LOADERS.agents, (m) => m.AgentsPage),
+  connectors: lazyPage(ADMIN_RESOURCE_LOADERS.connectors, (m) => m.ConnectorsPage),
+  skills: lazyPage(ADMIN_RESOURCE_LOADERS.skills, (m) => m.SkillsPage),
+  drives: lazyPage(ADMIN_RESOURCE_LOADERS.drives, (m) => m.AgentDrivesSection),
+  triggers: lazyPage(ADMIN_RESOURCE_LOADERS.triggers, (m) => m.TriggersPage),
+  events: lazyPage(ADMIN_RESOURCE_LOADERS.events, (m) => m.EventsPage),
+  evals: lazyPage(ADMIN_RESOURCE_LOADERS.evals, (m) => m.EvalsPage),
+  'eval-datasets': lazyPage(ADMIN_RESOURCE_LOADERS['eval-datasets'], (m) => m.EvalDatasetsPage),
+  'eval-tasks': lazyPage(ADMIN_RESOURCE_LOADERS['eval-tasks'], (m) => m.EvalTasksPage),
+  'eval-jobs': lazyPage(ADMIN_RESOURCE_LOADERS['eval-jobs'], (m) => m.EvalJobsPage),
+  models: lazyPage(ADMIN_RESOURCE_LOADERS.models, (m) => m.ModelsPage),
+  secrets: lazyPage(ADMIN_RESOURCE_LOADERS.secrets, (m) => m.SecretsPage),
+  repo: lazyPage(ADMIN_RESOURCE_LOADERS.repo, (m) => m.ProjectFilesView),
 };
 
 /* A host page owns a full-viewport root (`AppsView` is `h-svh`). Inside this
@@ -145,19 +153,19 @@ const HOST_PANE_CLASS = '*:h-full';
 /* The Settings page's panes, mounted with the same props and in the same
    order `ProjectSettingsSectionPane` mounts them. */
 const SETTINGS_PAGES: Record<ProjectAdminSettingsKey, SectionPage> = {
-  general: lazyPage(() => import('../../customize/settings/tabs/general-tab'), (m) => {
+  general: lazyPage(ADMIN_SETTINGS_LOADERS.general, (m) => {
     const { GeneralTab } = m;
     return function GeneralSection(props) {
       return <GeneralTab {...props} part="settings" />;
     };
   }),
-  'danger-zone': lazyPage(() => import('../../customize/settings/tabs/general-tab'), (m) => {
+  'danger-zone': lazyPage(ADMIN_SETTINGS_LOADERS['danger-zone'], (m) => {
     const { GeneralTab } = m;
     return function DangerZoneSection({ projectId }) {
       return <GeneralTab projectId={projectId} part="danger" />;
     };
   }),
-  git: lazyPage(() => import('../../customize/sections/view/git-view'), (m) => {
+  git: lazyPage(ADMIN_SETTINGS_LOADERS.git, (m) => {
     const { GitView } = m;
     return function GitSection({ projectId }) {
       const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
@@ -173,11 +181,7 @@ const SETTINGS_PAGES: Record<ProjectAdminSettingsKey, SectionPage> = {
     };
   }),
   sandbox: lazyPage(
-    () =>
-      Promise.all([
-        import('../../customize/settings/tabs/sandbox-tab'),
-        import('../../customize/settings/tabs/snapshots-tab'),
-      ]),
+    ADMIN_SETTINGS_LOADERS.sandbox,
     ([sandbox, snapshots]) => {
       const { SandboxTab } = sandbox;
       const { SnapshotsTab } = snapshots;
@@ -192,9 +196,21 @@ const SETTINGS_PAGES: Record<ProjectAdminSettingsKey, SectionPage> = {
     },
   ),
   'feature-flags': lazyPage(
-    () => import('../../customize/settings/tabs/experimental-tab'),
+    ADMIN_SETTINGS_LOADERS['feature-flags'],
     (m) => m.ExperimentalTab,
   ),
+  versions: lazyPage(ADMIN_SETTINGS_LOADERS.versions, (m) => {
+    const { ConfigVersionsView } = m;
+    return function VersionsSection({ projectId }) {
+      const t = useI18nTranslations('configVersions');
+      return (
+        <div className="mx-auto w-full max-w-2xl space-y-8">
+          <SettingsPageHeader title={t('title')} description={t('description')} />
+          <ConfigVersionsView projectId={projectId} />
+        </div>
+      );
+    };
+  }),
 };
 
 const NO_HOST_SECTIONS: ProjectAdminHostSections = {};
@@ -261,7 +277,10 @@ export function ProjectAdminDashboard({
     if (!legacyQuery && named === active) return;
     const query = new URLSearchParams(searchParams.toString());
     query.delete('section');
-    router.replace(projectAdminHref(projectId, active, Object.fromEntries(query.entries())));
+    // An old id that names a part of the section it lands on (`security` →
+    // General's Sign-in) keeps that part as the link's anchor.
+    const anchor = named === active ? null : workspaceSettingsAnchor(named);
+    router.replace(`${projectAdminHref(projectId, active, Object.fromEntries(query.entries()))}${anchor ? `#${anchor}` : ''}`);
   }, [retired, linkOut, settled, active, named, legacyQuery, content, projectId, router, searchParams]);
 
   // A narrow window shows the rail as one horizontal strip. Scroll the
@@ -297,6 +316,8 @@ export function ProjectAdminDashboard({
   // A settings search result scrolls to the card it names once its pane renders.
   const mainRef = useRef<HTMLElement>(null);
   useSettingsSearchLanding(projectId, settled ? active : undefined, mainRef);
+  // A `#<id>` link (an old Security link included) scrolls to that part of the pane.
+  useSettingsAnchorLanding(settled ? active : undefined, mainRef);
 
   const membersTab = useSettingsPanelStore((s) => s.membersTab);
   const navigateTo = useCallback((href: string) => router.push(href), [router]);
@@ -368,7 +389,7 @@ export function ProjectAdminDashboard({
                   </Tabs>
                 </div>
               ) : (
-                <Skeleton className="mx-3 h-7 w-64 rounded-md" />
+                <Skeleton className="mx-3 h-7 w-64 rounded-lg" />
               )}
             </FadedScrollArea>
           </nav>
@@ -447,9 +468,17 @@ function RailTrigger({
   row: RailRow;
 }) {
   const Glyph = row.icon;
+  const queryClient = useQueryClient();
+  const warm = () => prefetchAdminSection(queryClient, projectId, row.key);
   return (
     <TabsTrigger value={row.key} asChild className={RAIL_HORIZONTAL_ROW_CLASS}>
-      <Link href={row.href ?? projectAdminHref(projectId, row.key)} prefetch>
+      <Link
+        href={row.href ?? projectAdminHref(projectId, row.key)}
+        prefetch
+        onPointerEnter={warm}
+        onPointerDown={warm}
+        onFocus={warm}
+      >
         <Glyph className="size-4 shrink-0" />
         <span>{row.label}</span>
       </Link>
@@ -477,7 +506,7 @@ function AdminAccessDenied({ projectId }: { projectId: string }) {
           </>
         }
         action={
-          <Button asChild variant="outline" size="sm">
+          <Button asChild variant="outline">
             <Link href={`/workspaces/${projectId}`}>{tI18nComplete.raw('text37737d817d12')}</Link>
           </Button>
         }
@@ -495,7 +524,7 @@ function AdminAccessCheckFailed({ onRetry }: { onRetry: () => void }) {
         title={tI18nComplete.raw('text9eebeabf6094')}
         description={tI18nComplete.raw('texta0c2cc1374d9')}
         action={
-          <Button variant="outline" size="sm" onClick={onRetry}>
+          <Button variant="outline" onClick={onRetry}>
             {tI18nComplete.raw('textd8b8392e2c54')}
           </Button>
         }

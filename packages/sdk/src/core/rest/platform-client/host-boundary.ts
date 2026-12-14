@@ -312,7 +312,7 @@ export function startConnectorSetupLink(
 }
 
 /**
- * Persist the connection the hosted Pipedream page just made, and tell the
+ * Persist the connection the hosted sign-in page just made, and tell the
  * session that asked for it. The hosted page cannot call back into us, so the
  * client that opened it polls this until `connected` is true. Idempotent: a
  * repeat call on an already-connected connector returns `true` without
@@ -506,9 +506,16 @@ export interface PublicArtifact {
   artifact_id: string;
   title: string;
   description: string | null;
-  type: 'doc' | 'html';
+  /** `file`: a document (.pptx, .xlsx, .csv, .pdf, .docx) to open in a file viewer, not to frame. */
+  type: 'doc' | 'html' | 'file';
+  /** What it is (`slides`, `sheet`, `doc`, `pdf`, `page`). Older servers omit it. */
+  kind?: 'slides' | 'sheet' | 'doc' | 'pdf' | 'page';
+  /** The entry file's name in `content_url` (a file artifact's document). Older servers omit it. */
+  entry?: string;
+  /** The names at the top of the artifact's folder (a deck and its PDF copy, a doc's Markdown); a folder ends in `/`. Older servers omit it. */
+  files?: string[];
   updated_at: string;
-  /** The page itself, served as a CSP sandbox: embed it in an iframe. */
+  /** The page itself, served as a CSP sandbox: embed it in an iframe. A file artifact's files sit under it. */
   content_url: string;
 }
 
@@ -627,4 +634,26 @@ export async function getPublicTemplate<T>(
   _signal?: AbortSignal,
 ): Promise<T> {
   throw retiredEndpointError('getPublicTemplate');
+}
+
+/** The API derives the destination from the signed-in user's identity. */
+export async function uploadProfileAvatar(
+  bytes: ArrayBuffer,
+  options: HostRequestOptions,
+): Promise<{ publicUrl: string }> {
+  const headers = requestHeaders(options, false);
+  headers.set('Content-Type', 'application/octet-stream');
+  const response = await fetch(`${platformApiBase(options.backendUrl)}/auth/avatar`, {
+    method: 'PUT', headers, body: bytes, signal: options.signal,
+  });
+  const body = await parseResponseBody(response);
+  if (!response.ok) throw new HostBoundaryError(errorMessage(response, body), response.status, body);
+  if (!body || typeof body !== 'object' || !('publicUrl' in body) || typeof body.publicUrl !== 'string') {
+    throw new HostBoundaryError('Missing avatar URL', response.status, body);
+  }
+  return { publicUrl: body.publicUrl };
+}
+
+export function deleteProfileAvatar(options: HostRequestOptions): Promise<{ ok: boolean }> {
+  return requestJson('/auth/avatar', options, { method: 'DELETE' });
 }

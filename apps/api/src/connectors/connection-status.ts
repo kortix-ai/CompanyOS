@@ -1,3 +1,4 @@
+import { GIT_HOSTING_DEPENDENCY_MESSAGE } from '../shared/git-hosting-dependency';
 /**
  * The status writes of a connector connection (`connector_connections.status`).
  *
@@ -25,6 +26,7 @@ import { type SQL, and, eq, inArray, or, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 
 import { db } from '../shared/db';
+import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { type StatusExecutor, transitionStatus, transitionStatusAll } from '../shared/status-transition';
 
 type ConnectionRow = typeof connectorConnections.$inferSelect;
@@ -153,8 +155,19 @@ export async function revokeConnections(
   options: { set?: ConnectionSet; metadata?: Record<string, unknown>; pendingOnly?: boolean } = {},
   exec: Pick<typeof db, 'update' | 'select' | 'transaction'> = db,
 ): Promise<ConnectionRow[]> {
+
   const merge = { ...(options.metadata ?? {}), revokedAt: new Date().toISOString() };
   const revoke = async (tx: Pick<typeof db, 'update' | 'select'>): Promise<ConnectionRow[]> => {
+    if (!options.pendingOnly) {
+      await tx.select({ id: connectorConnections.connectionId }).from(connectorConnections).where(where).for('update');
+      const { projectGitConnections } = await import('@kortix/db');
+      const source = tx.select({ id: sql<string>`${connectorConnections.connectionId}::text` }).from(connectorConnections).where(where);
+      const [reference] = await tx.select({ id: projectGitConnections.connectionId }).from(projectGitConnections).where(and(eq(projectGitConnections.authMethod, 'oauth'), sql`${projectGitConnections.metadata}->>'hosting_connection_id' IN (${source})`)).limit(1);
+      if (reference) {
+        const { HTTPException } = await import('hono/http-exception');
+        throw new HTTPException(409, { message: GIT_HOSTING_DEPENDENCY_MESSAGE });
+      }
+    }
     // A completing credential write locks the row before it inserts. The
     // guard's NOT EXISTS reads its own statement's snapshot, so take the lock
     // first: the UPDATE then starts after that write committed and sees it.
@@ -168,10 +181,10 @@ export async function revokeConnections(
       {
         where,
         ...(options.pendingOnly ? { guard: sql`
-          ${connectorConnections.metadata}->>'connected_account_id' IS NULL
-          AND coalesce(${connectorConnections.metadata}->>'is_no_auth', 'false') <> 'true'
+          ${qualifiedColumn(connectorConnections.metadata)}->>'connected_account_id' IS NULL
+          AND coalesce(${qualifiedColumn(connectorConnections.metadata)}->>'is_no_auth', 'false') <> 'true'
           AND NOT EXISTS (SELECT 1 FROM ${connectionCredentials}
-            WHERE ${connectionCredentials.connectionId} = ${connectorConnections.connectionId})
+            WHERE ${connectionCredentials.connectionId} = ${qualifiedColumn(connectorConnections.connectionId)})
         ` } : {}),
         set: {
           ...options.set,
@@ -197,5 +210,5 @@ export async function revokeConnections(
     }
     return rows;
   };
-  return options.pendingOnly ? exec.transaction(revoke) : revoke(exec);
+  return exec.transaction(revoke);
 }

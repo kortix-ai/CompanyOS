@@ -1,3 +1,4 @@
+import { logger } from '../../lib/logger';
 import { checkBillingAdmission } from '../../billing/services/billing-gate';
 import { agentPauseReason } from './agent-directory';
 import { toSessionModelRef } from '../../llm-gateway/resolution/effective';
@@ -15,10 +16,12 @@ import { renderSessionKey, triggerFilterMatches } from './trigger-payload';
 import { keepRunFailure } from '../trigger-execution-store';
 import { TRIGGER_REUSE_RETIRED_AT } from './trigger-run-outcome';
 import { disableSessionReminder, reminderPromptText } from './session-reminders';
+import { reopenAgentChatRun } from './agent-bots/runs';
 import { triggerTargetOf } from './runtime-triggers';
 import { accountMemberRow } from '../../iam/membership-read';
 import type { TriggerFireSource } from './trigger-webhook-auth';
 import { claimTriggerCreate, releaseTriggerCreate, triggerCreateKey } from './trigger-create-claim';
+import { triggerCapacityModel } from './trigger-capacity-runtime';
 import { triggerModelRefusal } from './trigger-model-gate';
 import { programAgentsOn } from '../agents/program';
 import { pauseTriggerOnAccountRefusal } from './trigger-setup-pause';
@@ -28,6 +31,7 @@ import { triggerChecksOverlap, triggerOverlapReason } from './trigger-overlap';
 import { captureAccountProductEvent } from '../../iam/account-analytics';
 import { admitReminderFire, goalForSession, goalSuccessorAllowed, goalSuccessorMetadata } from '../goals/admission';
 import { GOAL_SESSION_SOURCE } from '../goals/effects';
+import { goalFileScopeFolder } from '../goals/rules';
 
 /**
  * Find a user we can attribute trigger-spawned sessions to. Git-backed
@@ -312,6 +316,7 @@ async function enqueueTriggerPrompt(input: {
   idempotencyKey?: string | null;
   /** The trigger's configured model; carried on the prompt for a re-prompted session. */
   model?: string | null;
+  capacityRouting?: { intendedModel: string; model: string; reason: string };
   /** `actor` is a person whose deferred prompt this is: the turn acts as them. */
   bindTurnIdentity?: boolean;
   /** The platform notice this prompt carries: a session that already got it gets no second prompt. */
@@ -361,6 +366,7 @@ async function enqueueTriggerPrompt(input: {
     actorUserId: actor,
     text: input.text,
     triggerSlug: input.triggerSlug,
+    ...(input.capacityRouting ? { capacityRouting: input.capacityRouting } : {}),
     // Same per-due-slot key the create path uses — a fire the sweep timed out
     // on but that actually enqueued isn't duplicated when the next tick retries.
     idempotencyKey: input.idempotencyKey ?? null,
@@ -379,9 +385,9 @@ async function enqueueTriggerPrompt(input: {
 }
 
 /**
- * Fire a git-backed trigger. Triggers are file-defined (kortix.yaml), so there
- * is no DB trigger/event row — the project_sessions row carries `trigger_slug`
- * in metadata so audits can still reconstruct the firing path.
+ * Fire a git-backed trigger. The project_sessions row carries `trigger_slug`
+ * in metadata so audits can reconstruct the firing path, and
+ * `caused_by_event_id` when the fire reacts to a workspace event.
  *
  * Every source (cron, webhook, manual, monitor, …) fires through here, so this
  * is where `trigger_fired` is reported: one event per fire that started or
@@ -428,8 +434,13 @@ async function fireGitTriggerOnce(input: {
   request?: RequestAuditContext;
   /** Explicit manual fire bypasses soft caps only; hard caps always apply. */
   deliberate?: boolean;
+  capacityRouting?: { intendedModel: string; model: string; reason: string };
   /** Authenticated session dispatcher; never supplied by the payload. */
   callerSessionId?: string | null;
+  /** A session dispatcher that is not the new session's parent (a replay): it still cuts its file scope (session-lifecycle/file-scope.ts). */
+  fileScopeFromSessionId?: string | null;
+  /** The workspace event this fire reacts to (events/log.ts): a session it starts records it as its cause. */
+  causedByEventId?: string | null;
   /** The platform notice the prompt carries into an existing session (enqueueTriggerPrompt). */
   noticeKey?: string | null;
 }): Promise<{
@@ -511,6 +522,15 @@ async function fireGitTriggerOnce(input: {
     return { status: 'failed', ...PRIVATE_CHANNEL_TRIGGER, retryable: false };
   }
   const actor = automation;
+  // Keep the manifest model intact. Every fire, including keyed/reuse, resolves
+  // capacity again so the first fire after reset restores the intended model.
+  try {
+    const capacity = await triggerCapacityModel({ accountId: project.accountId, projectId: project.projectId, actor, model: spec.model, fallbacks: spec.capacityFallbackModels });
+    if (capacity.reason) logger.info('[triggers] capacity fallback', { slug: spec.slug, intendedModel: spec.model, model: capacity.model, reason: capacity.reason });
+    input = { ...input, spec: { ...spec, model: capacity.model }, ...(spec.capacityFallbackModels && spec.model && capacity.model ? { capacityRouting: { intendedModel: spec.model, model: capacity.model, reason: capacity.reason ?? 'claude-available' } } : {}) };
+  } catch (error) {
+    return { status: 'failed', error: error instanceof Error ? error.message : 'Trigger capacity unavailable', errorCode: 'capacity_unknown', retryable: true };
+  }
 
   const sessionKey = renderSessionKey(spec, payload);
   const queued = await queueExistingTriggerSession(input, actor, sessionKey);
@@ -636,6 +656,8 @@ async function fireSessionReminder(
     : 'no-session';
   if (typeof outcome === 'object') return outcome;
   if (outcome === 'queued' || outcome === 'deduped') {
+    // A fire into a Bot task's session re-opens its run, and a done task (`kortix_bot`). Never throws.
+    if (outcome === 'queued') await reopenAgentChatRun(project.metadata, sessionId!);
     return { status: 'queued', sessionId: sessionId!, deduped: outcome === 'deduped', reason: 'prompt queued for delivery' };
   }
   if (outcome === 'not-in-channel') return { status: 'failed', ...REMINDER_AUTHOR_NOT_IN_CHANNEL, retryable: false };
@@ -693,6 +715,8 @@ async function fireReminderSuccessor(
     userId: actor,
     requestingPrincipalType: 'human',
     callerSessionId: failedSessionId,
+    // A goal's successor is a session of that goal: it keeps the goal's folder (drives/own-files.ts withGoalFolder).
+    fileScopeGoalFolder: goal.goal ? goalFileScopeFolder(goal.goal) : null,
     request: input.request,
     queuePolicy: 'on_backpressure',
     idempotencyKey: input.idempotencyKey ?? null,
@@ -735,6 +759,7 @@ async function queueExistingTriggerSession(
     enqueueTriggerPrompt({
       project, sessionId, actor, text: renderedPrompt, source,
       triggerSlug: spec.slug, model: spec.model,
+      ...(input.capacityRouting ? { capacityRouting: input.capacityRouting } : {}),
       idempotencyKey: input.idempotencyKey ?? null,
       noticeKey: input.noticeKey ?? null,
     });
@@ -827,6 +852,9 @@ async function createGitTriggerSession(
     // account-local policy. Queued creates resolve it when the worker runs.
     visibility: 'private',
     callerSessionId: input.callerSessionId,
+    // The file scope also follows a dispatcher that is not the parent, and the session that emitted the cause event.
+    fileScopeFromSessionId: input.fileScopeFromSessionId ?? null,
+    fileScopeCauseEventId: input.causedByEventId ?? null,
     request: input.request,
     queuePolicy: 'on_backpressure',
     idempotencyKey: input.idempotencyKey ?? null,
@@ -838,6 +866,7 @@ async function createGitTriggerSession(
       // (null) leaves resolution to that chain — see GitTriggerSpec.model.
       ...(spec.model ? { model: spec.model } : {}),
       metadata: {
+        ...(input.capacityRouting ? { trigger_capacity_routing: input.capacityRouting } : {}),
         trigger_source: source,
         trigger_kind: 'git',
         trigger_slug: spec.slug,
@@ -847,15 +876,19 @@ async function createGitTriggerSession(
         // Stamped so findKeyedTriggerSession can route the NEXT delivery for
         // this key back into this session.
         ...(sessionKey ? { trigger_session_key: sessionKey } : {}),
+        ...(input.causedByEventId ? { caused_by_event_id: input.causedByEventId } : {}),
       },
     },
     metadata: {
+      ...(input.capacityRouting ? { trigger_capacity_routing: input.capacityRouting } : {}),
       trigger_source: source,
       trigger_kind: 'git',
       trigger_slug: spec.slug,
       trigger_name: spec.name,
       trigger_type: spec.type,
       ...(sessionKey ? { trigger_session_key: sessionKey } : {}),
+      // The session's place in the event graph: the event that started it.
+      ...(input.causedByEventId ? { caused_by_event_id: input.causedByEventId } : {}),
       payload_summary: summarizeTriggerPayload(payload),
     },
     postCreate: [

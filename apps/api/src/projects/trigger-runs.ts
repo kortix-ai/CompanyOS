@@ -123,6 +123,7 @@ export function serializeTriggerRun({ row }: Pick<RunRow, 'row'>, costUsd: numbe
     session_id: row.sessionId,
     command_id: row.commandId,
     replay_of: row.replayOf,
+    event_id: row.eventId ?? null,
     payload_verified: row.payloadVerified,
     payload: redactRunPayload(row.payload) as Record<string, unknown>,
     scheduled_for: row.scheduledFor.toISOString(),
@@ -229,7 +230,7 @@ export async function listVisibleTriggerRuns(input: {
     const more = rows.length > input.limit;
     const batch = rows.slice(0, input.limit);
     const sessionIds = batch.flatMap((r) => (r.row.sessionId ? [r.row.sessionId] : []));
-    const visible = await loadVisibleSessionsForList(input.loaded, sessionIds, input.binding, input.binding, { triggerReaderRead: true, personRead: true });
+    const visible = await loadVisibleSessionsForList(input.loaded, sessionIds, input.binding, input.binding, { triggerReaderRead: true, personRead: true, oversight: true });
     for (const [index, r] of batch.entries()) {
       if (r.row.sessionId && !visible.has(r.row.sessionId)) {
         hidden += 1;

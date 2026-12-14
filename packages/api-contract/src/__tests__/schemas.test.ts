@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  SANDBOX_PROVIDERS,
+  STORED_SANDBOX_PROVIDERS,
   type SessionWorking,
   ConnectorAuthorizationStrategySchema,
   ConnectionSchema,
@@ -172,14 +174,28 @@ function projectFixture(overrides: Record<string, unknown> = {}) {
       evals: false,
       desktop_tabs: false,
       review_swipe: false,
-      calendar: false,
       platinum_cache: false,
+      managed_pi: false,
       sidebar_rail: false,
+      kortix_bot: false,
+      agent_rail: false,
+      config_volume: false,
+      change_request_automerge: false,
+      change_request_lifecycle: false,
+      path_access: false,
+      agent_vault: false,
+      agent_payments: false,
+      platinum_browser: false,
+      phone_channel: false,
+      library: false,
+      untrusted_sessions: false,
+      artifact_feature_flag: false,
+      canvas: false,
     },
     experimental_features: [],
     default_sandbox_provider: null,
     default_reasoning_effort: null,
-    available_sandbox_providers: ['daytona', 'platinum'],
+    available_sandbox_providers: ['platinum'],
     ...overrides,
   };
 }
@@ -191,7 +207,7 @@ function sessionFixture(overrides: Record<string, unknown> = {}) {
     project_id: '11111111-2222-4333-8444-555555555555',
     branch_name: 'kortix/session-1',
     base_ref: 'main',
-    sandbox_provider: 'daytona',
+    sandbox_provider: 'platinum',
     sandbox_id: null,
     sandbox_url: null,
     runtime_session_id: 'ses_abc',
@@ -317,7 +333,7 @@ describe('ProjectSchema', () => {
     expect(parsed.project_role).toBeNull();
   });
 
-  test('accepts Platinum and Daytona and rejects retired sandbox providers in project pin fields', () => {
+  test('accepts Platinum and a stored Daytona pin and rejects retired sandbox providers in project pin fields', () => {
     expect(() =>
       ProjectSchema.parse(
         projectFixture({
@@ -677,12 +693,23 @@ describe('session create from an old CLI', () => {
 });
 
 describe('ProjectSessionSandboxSchema', () => {
-  test('accepts every provider the platform can emit', () => {
+  test('accepts every provider a stored row can name', () => {
     for (const provider of ['platinum', 'daytona']) {
       expect(() =>
         ProjectSessionSandboxSchema.strict().parse(sandboxFixture({ provider })),
       ).not.toThrow();
     }
+    expect(() => ProjectSessionSandboxSchema.strict().parse(sandboxFixture({ provider: 'e2b' }))).toThrow();
+  });
+});
+
+describe('sandbox provider input and output enums', () => {
+  test('a request selects Platinum only; a response may still name a stored Daytona row', () => {
+    expect([...SANDBOX_PROVIDERS]).toEqual(['platinum']);
+    expect([...STORED_SANDBOX_PROVIDERS]).toEqual(['platinum', 'daytona']);
+    expect(SessionCreateInputSchema.safeParse({ provider: 'platinum' }).success).toBe(true);
+    expect(SessionCreateInputSchema.safeParse({ provider: 'daytona' }).success).toBe(false);
+    expect(ProjectSessionSchema.shape.sandbox_provider.safeParse('daytona').success).toBe(true);
   });
 });
 
@@ -956,6 +983,7 @@ describe('envelopes', () => {
       'shared_drives',
       'goals',
       'email_channel',
+      'phone_channel',
       'session_groups',
       'agent_teams',
       'voice_call',
@@ -965,10 +993,23 @@ describe('envelopes', () => {
       'program_agents',
       'evals',
       'desktop_tabs',
-      'calendar',
       'review_swipe',
       'platinum_cache',
+      'managed_pi',
       'sidebar_rail',
+      'kortix_bot',
+      'agent_rail',
+      'config_volume',
+      'change_request_automerge',
+      'change_request_lifecycle',
+      'path_access',
+      'agent_vault',
+      'agent_payments',
+      'platinum_browser',
+      'library',
+      'untrusted_sessions',
+      'artifact_feature_flag',
+      'canvas',
     ]);
   });
 
@@ -1014,7 +1055,7 @@ describe('SessionCreateInputSchema runtime_context', () => {
     const parsed = SessionCreateInputSchema.parse({
       session_id: '11111111-1111-4111-a111-111111111111',
       agent_name: 'veyris',
-      provider: 'daytona',
+      provider: 'platinum',
       branch_already_created: true,
       initial_prompt: 'Do the task.\n\n--- session contract ---\n…',
       title_source: 'Do the task.',
@@ -1561,6 +1602,19 @@ describe('native OAuth2 lifecycle schemas', () => {
       scopes: ['read'],
     });
   });
+
+  // A failed .url() check does not stop the refine after it. The refine must
+  // report an issue, not throw: a throw is a 500 on the authorize route.
+  test.each(['//attacker.example', 'not a url', 'https//x'])(
+    'a malformed redirect URI %p is a validation issue, not a throw',
+    (value) => {
+      for (const field of ['success_redirect_uri', 'error_redirect_uri'] as const) {
+        const result = OAuth2AuthorizationStartInputSchema.safeParse({ [field]: value });
+        expect(result.success).toBe(false);
+        expect(result.error?.issues.map((issue) => issue.path.join('.'))).toContain(field);
+      }
+    },
+  );
 });
 
 describe('removed usage-attribution fields', () => {

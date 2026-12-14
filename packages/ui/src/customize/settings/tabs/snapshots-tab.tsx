@@ -25,7 +25,6 @@ import {
   describeFailedBuild,
   formatSandboxProvider,
   formatSandboxProviders,
-  isLegacySandboxProvider,
 } from '../../../workspace/sidebar/footer/sandbox-alert-state';
 import { useSandboxRecovery } from '../../../workspace/sidebar/footer/sandbox-health';
 import { APP_REGISTRY_TRANSLATION_KEYS } from '../../../i18n/ui-catalog/app-registry-translation-keys.generated';
@@ -104,12 +103,10 @@ const BUILD_STATUS_TILE: Record<
 };
 
 function ProviderBadge({ provider }: { provider: string | null | undefined }) {
-  const t = useTranslations('settings.sandbox');
   if (!provider) return null;
   return (
-    <Badge variant="muted" size="sm">
+    <Badge variant="muted">
       {formatSandboxProvider(provider)}
-      {isLegacySandboxProvider(provider) ? ` · ${t('provider.legacy')}` : null}
     </Badge>
   );
 }
@@ -214,7 +211,6 @@ export function BuildDetails({
   copy?: SnapshotMessages;
 }) {
   const translatedCopy = useSnapshotMessages();
-  const tSandbox = useTranslations('settings.sandbox');
   const copy = copyOverride ?? translatedCopy;
   const duration = formatBuildDuration(build.started_at, build.finished_at, copy.duration);
   const category = build.error_category ?? 'unknown';
@@ -248,18 +244,14 @@ export function BuildDetails({
           <FactCell
             icon={HardDrivesIcon}
             label={copy.facts.runsOn}
-            value={
-              isLegacySandboxProvider(provider)
-                ? `${formatSandboxProvider(provider)} · ${tSandbox('provider.legacy')}`
-                : formatSandboxProvider(provider)
-            }
+            value={formatSandboxProvider(provider)}
           />
         ) : null}
       </dl>
 
       {/* The one string support will ask for, so it is copyable rather than
           something to transcribe out of a log by hand. */}
-      <div className="bg-muted/40 flex items-center gap-2 rounded-sm py-1 pr-1 pl-2.5">
+      <div className="bg-muted/40 flex items-center gap-2 rounded-md py-1 pr-1 pl-2.5">
         <span className="text-muted-foreground shrink-0 text-xs">{copy.facts.imageId}</span>
         <code className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-xs">
           {build.snapshot_name}
@@ -271,7 +263,7 @@ export function BuildDetails({
         <div className="space-y-2">
           <p className="text-foreground text-sm font-medium">{copy.categoryLabels[category]}</p>
           <p className="text-muted-foreground text-sm text-pretty">{copy.categoryHelp[category]}</p>
-          <pre className="bg-muted/50 text-muted-foreground max-h-40 overflow-auto rounded-sm p-2.5 text-xs wrap-break-word whitespace-pre-wrap">
+          <pre className="bg-muted/50 text-muted-foreground max-h-40 overflow-auto rounded-md p-2.5 text-xs wrap-break-word whitespace-pre-wrap">
             {build.error}
           </pre>
         </div>
@@ -324,7 +316,7 @@ export function BuildRow({
           <div className="focus-visible:ring-kortix-base hover:bg-foreground/[0.03] flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 transition-colors outline-none focus-visible:ring-[0.6px]">
             <span
               className={cn(
-                'flex size-9 shrink-0 items-center justify-center rounded-sm',
+                'flex size-9 shrink-0 items-center justify-center rounded-md',
                 stale ? 'border-border text-muted-foreground border' : status.tileBg,
               )}
             >
@@ -455,7 +447,7 @@ export function SupersededBuildsRow({
       >
         <DisclosureTrigger>
           <div className="focus-visible:ring-kortix-base hover:bg-foreground/[0.03] flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 transition-colors outline-none focus-visible:ring-[0.6px]">
-            <span className="border-border text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-sm border">
+            <span className="border-border text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-md border">
               <StackIcon className="size-5 shrink-0" />
             </span>
             <div className="text-muted-foreground flex min-w-0 flex-1 items-center gap-1.5 text-sm">
@@ -513,10 +505,10 @@ function EnvironmentSummary({
   const { Icon } = summary;
 
   return (
-    <div className="border-border bg-popover flex items-start gap-3 rounded-md border px-4 py-3">
+    <div className="border-border bg-popover flex items-start gap-3 rounded-lg border px-4 py-3">
       <span
         className={cn(
-          'flex size-9 shrink-0 items-center justify-center rounded-sm',
+          'flex size-9 shrink-0 items-center justify-center rounded-md',
           summary.tileBg,
         )}
       >
@@ -597,12 +589,12 @@ function SandboxStatusBanner({
     : null;
 
   return (
-    <div className="border-border bg-popover rounded-md border">
+    <div className="border-border bg-popover rounded-lg border">
       <div className="flex items-start gap-3 px-4 py-3">
         <span
           className={cn(
-            'inline-flex size-10 shrink-0 items-center justify-center self-start rounded-sm',
-            blocked ? 'bg-kortix-red/10 text-kortix-red' : 'bg-kortix-orange/10 text-kortix-orange',
+            'inline-flex size-10 shrink-0 items-center justify-center self-start rounded-md',
+            blocked ? 'bg-kortix-red/15 text-kortix-red' : 'bg-kortix-orange/15 text-kortix-orange',
           )}
         >
           {blocked ? (
@@ -634,7 +626,7 @@ function SandboxStatusBanner({
               ) : null}
               {failure ? (
                 <InlineMeta>
-                  <code className="bg-muted rounded-sm px-1.5 py-0.5 font-mono text-xs">
+                  <code className="bg-muted rounded-md px-1.5 py-0.5 font-mono text-xs">
                     {failure.slug}
                   </code>
                   <span className="tabular-nums">{failedAt}</span>
@@ -643,13 +635,12 @@ function SandboxStatusBanner({
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               {failure?.error_category ? (
-                <Badge size="sm" variant={blocked ? 'destructive' : 'warning'}>
+                <Badge variant={blocked ? 'destructive' : 'warning'}>
                   {copy.categoryLabels[failure.error_category] ?? failure.error_category}
                 </Badge>
               ) : null}
               {showFixAction ? (
                 <Button
-                  size="sm"
                   className="gap-1.5 transition-transform active:scale-[0.96]"
                   disabled={isFixPending}
                   onClick={onFix}
@@ -664,7 +655,6 @@ function SandboxStatusBanner({
               ) : null}
               {canManage ? (
                 <Button
-                  size="sm"
                   variant="outline"
                   className="gap-1.5 transition-transform active:scale-[0.96]"
                   disabled={isRetryPending}
@@ -681,7 +671,7 @@ function SandboxStatusBanner({
             </div>
           </div>
           {failure?.error ? (
-            <pre className="bg-muted/50 text-muted-foreground max-h-36 overflow-auto rounded-sm p-2.5 text-xs wrap-break-word whitespace-pre-wrap">
+            <pre className="bg-muted/50 text-muted-foreground max-h-36 overflow-auto rounded-md p-2.5 text-xs wrap-break-word whitespace-pre-wrap">
               {failure.error}
             </pre>
           ) : null}
@@ -799,7 +789,7 @@ export function SnapshotsTabView({
         {isLoading ? (
           <div className="space-y-2">
             {['snapshot-skeleton-1', 'snapshot-skeleton-2', 'snapshot-skeleton-3'].map((row) => (
-              <Skeleton key={row} className="h-16 rounded-md" />
+              <Skeleton key={row} className="h-16 rounded-lg" />
             ))}
           </div>
         ) : isError ? (
@@ -808,7 +798,7 @@ export function SnapshotsTabView({
             title={copy.view.loadFailed}
             description={errorMessage}
             action={
-              <Button variant="outline" size="sm" onClick={onRetry}>
+              <Button variant="outline" onClick={onRetry}>
                 {copy.view.retry}
               </Button>
             }
@@ -834,7 +824,7 @@ export function SnapshotsTabView({
                 description={copy.view.logDescription}
               />
               {templateBuilds.length === 0 ? (
-                <div className="border-border rounded-md border">
+                <div className="border-border rounded-lg border">
                   <InlinePanelEmpty message={copy.view.empty} />
                 </div>
               ) : (

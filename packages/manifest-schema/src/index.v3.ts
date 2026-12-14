@@ -19,13 +19,13 @@
  */
 
 import { parseTriggerReaders, type TriggerReaders } from './trigger-readers';
-import { validateAgentPolicySetRefs } from './policy-sets';
+import { validateAgentAccounts, validateAgentPolicySetRefs } from './policy-sets';
 import {
-  AGENT_MODES_V2,
   CODEMODE_VALUES,
   CONTEXT_VALUES,
   EXTENSION_HARNESSES,
   HARNESS_TOOL_NAMES,
+  isReservedAgentName,
   KORTIX_SKILL_NAMES,
   RETIRED_KORTIX_SKILL_NAMES,
   KORTIX_SKILL_PREFIX,
@@ -87,6 +87,7 @@ import {
   validateTriggerAgentRefsV2,
 } from './index.v2';
 import { safeAgentFile, safeRepoPath, safeToolFile } from './layout';
+import { nonCanonicalPathIssues } from './repo-paths';
 import { validateEvals } from './evals';
 import { BUILTIN_AGENT_KEYS, BUILTIN_AGENTS, LEGACY_MY_KORTIX_AGENT_NAME, type BuiltinAgentKey } from '@kortix/shared/my-kortix-agent';
 
@@ -136,7 +137,10 @@ export function excludedNamesV3(value: unknown): string[] | null {
  */
 export function grantedNamesV3(value: unknown, universe: readonly string[]): string[] {
   const excluded = excludedNamesV3(value);
-  if (excluded) return universe.filter((name) => !excluded.includes(name));
+  if (excluded) {
+    const out = new Set(excluded);
+    return universe.filter((name) => !out.has(name));
+  }
   const grant = resolveGrantSet(value, 'none');
   return grant === 'all' ? [...universe] : grant === 'none' ? [] : grant;
 }
@@ -150,6 +154,9 @@ export interface AgentBlockV3 {
    */
   title?: string;
   description?: string;
+  /** Show this agent up front: in the sidebar and the composer's agent list. Nothing else differs between agents. */
+  primary?: boolean;
+  /** @deprecated Read as `primary: true` (`mode: primary`) or nothing (`all`, `subagent`): deprecation `agent-mode`. */
   mode?: 'primary' | 'subagent' | 'all';
   model?: string;
   variant?: string;
@@ -158,6 +165,7 @@ export interface AgentBlockV3 {
   steps?: number;
   options?: Record<string, unknown>;
   color?: string;
+  /** @deprecated Changes nothing: deprecation `agent-hidden`. */
   hidden?: boolean;
   prompt?: string;
   prompt_file?: string;
@@ -169,7 +177,7 @@ export interface AgentBlockV3 {
   run?: string;
   /** A program agent's run limit, a duration (`"30m"`, `"2h"`). Default `30m`, at most `6h`. */
   timeout?: string;
-  /** Tool policy. Omitted: `allow`. `skill` and `task` belong to `skills` / `subagents`. */
+  /** Tool policy. Omitted: `allow`. `skill` belongs to `skills`; `task` is no rule (which agents an agent calls is the agent boundary's `@call`). */
   permission?: PermissionConfigV2;
   /** Default `true`. */
   enabled?: boolean;
@@ -179,11 +187,25 @@ export interface AgentBlockV3 {
   context?: ContextV3;
   tools?: AgentToolsV3;
   skills?: ExcludableGrantSetV3;
+  /** @deprecated Changes nothing: deprecation `agent-subagents`. Which agents an agent calls is a Kortix rule (`@call`). */
   subagents?: GrantSetV2;
   commands?: GrantSetV2;
   extensions?: ExcludableGrantSetV3;
   connectors?: GrantSetV2;
   connectors_required?: string[];
+  /**
+   * Connector slug → the name of a set that connector declares
+   * (`connectors[].policy_sets`), or the agent's own set inline (AD41),
+   * stored and granted as `@<agent>` (`agentOwnPolicySetName`). Omitted: the
+   * base rules.
+   */
+  policy_sets?: Record<string, string | AgentInlinePolicySetV3>;
+  /**
+   * Connector slug → the accounts the agent runs as (AD42). With
+   * `path_access` on, the access rows follow it; off, validated and stored
+   * only (`validateAgentAccounts`).
+   */
+  accounts?: Record<string, AgentAccountV3[]>;
   secrets?: GrantSetV2;
   apps?: GrantSetV2;
   kortix_permissions?: GrantSetV2;
@@ -191,6 +213,25 @@ export interface AgentBlockV3 {
   environment?: string;
   /** The space the agent works in: a key of the top-level `spaces` map, or a bare slug. Grouping only, never a grant. */
   space?: string;
+}
+
+/** An agent's own rule set on one connector, inline in its block (`agents.<a>.policy_sets.<slug>`). */
+export interface AgentInlinePolicySetV3 {
+  description?: string;
+  /** First match wins, before the connector's base rules. `[]`: no rule. */
+  policies: Array<{ match: string; action: string; conditions?: Array<{ arg: string; match: string; negate?: boolean }> }>;
+}
+
+/** One account an agent runs as on a connector (`agents.<a>.accounts.<slug>[]`). No effect yet. */
+export interface AgentAccountV3 {
+  /** The account's label. */
+  account: string;
+  /** The user id of a private account's owner. Omitted: a shared account. */
+  owner?: string;
+  /** A set the connector declares, or `own` (the agent's inline set). Omitted: the base rules. */
+  policy_set?: string;
+  /** The account a call runs as when it names none. At most one; none marked: the first. */
+  default?: boolean;
 }
 
 /** @deprecated The repos/setup shapes moved to `environments` (`./environments`). */
@@ -389,6 +430,7 @@ const BEHAVIOR_KEYS_V3 = [
 /** Every key an `agents.<name>` block may hold. The agent page maps each to a row. */
 export const AGENT_BLOCK_KEYS_V3 = [
   'title',
+  'primary',
   ...BEHAVIOR_KEYS_V3,
   'prompt',
   'prompt_file',
@@ -405,6 +447,7 @@ export const AGENT_BLOCK_KEYS_V3 = [
   'connectors',
   'connectors_required',
   'policy_sets',
+  'accounts',
   'secrets',
   'apps',
   'kortix_permissions',
@@ -486,11 +529,35 @@ export function validateManifestBody(parsed: Record<string, unknown>, issues: Ma
     environments: declaredEnvironments(parsed),
   };
   const agents = validateAgentsV3(parsed.agents, 'agents', registry, issues);
+  warnOnManyPrimaryAgents(parsed.agents, 'agents', issues);
   validateBuiltinAgentsV3(parsed.builtin_agents, 'builtin_agents', agents, issues);
   validateDefaultAgentV3(parsed.default_agent, 'default_agent', agents, myKortixDeclaredOn(parsed.builtin_agents), issues);
   validateTriggerAgentRefsV2(parsed.triggers, 'triggers', [...agents.keys()], issues);
   validateAgentPolicySetRefs(parsed.agents, parsed.connectors, 'agents', issues);
+  validateAgentAccounts(parsed.agents, parsed.connectors, 'agents', issues);
   validateEvals(parsed.evals, 'evals', issues, [...agents.keys()]);
+  issues.push(...nonCanonicalPathIssues(parsed, issues));
+}
+
+/** The sidebar holds this many primary agents well. */
+const PRIMARY_AGENT_LIMIT = 7;
+
+/**
+ * Warn past {@link PRIMARY_AGENT_LIMIT} enabled `primary: true` agents: each one
+ * is a row in every person's sidebar. A warning, never an error: the manifest
+ * still runs.
+ */
+function warnOnManyPrimaryAgents(node: unknown, path: string, issues: ManifestIssue[]): void {
+  if (!isTable(node)) return;
+  const primary = Object.values(node).filter(
+    (block) => isTable(block) && (block.primary === true || block.mode === 'primary') && block.enabled !== false,
+  ).length;
+  if (primary <= PRIMARY_AGENT_LIMIT) return;
+  issues.push({
+    path,
+    message: `${primary} agents have primary: true, and each one is a row in every person's sidebar. Keep ${PRIMARY_AGENT_LIMIT} or fewer: delete primary: true on the agents people do not talk to directly. Triggers, channels and other agents still start them.`,
+    severity: 'warning',
+  });
 }
 
 /**
@@ -741,8 +808,9 @@ function validatePiSourceV3(value: unknown, where: string, issues: ManifestIssue
 
 // ─── Agents ────────────────────────────────────────────────────────────────
 
-/** Declared agent name → its `mode` and `enabled`, for cross-references. */
-type AgentScanV3 = Map<string, { mode: string; enabled: boolean }>;
+/** Declared agent name → its `enabled`, for cross-references. */
+type AgentScanV3 = Map<string, { enabled: boolean }>;
+
 
 function validateAgentsV3(node: unknown, path: string, registry: RegistryV3, issues: ManifestIssue[]): AgentScanV3 {
   const agents: AgentScanV3 = new Map();
@@ -756,14 +824,20 @@ function validateAgentsV3(node: unknown, path: string, registry: RegistryV3, iss
       issues.push({ path: `${path}.${name}`, message: `"${name}" is not a valid agent name (lowercase letters, digits, dashes, underscores).`, severity: 'error' });
       continue;
     }
+    if (isReservedAgentName(name)) {
+      // `newOnly`: a project that runs such an agent keeps it; a save may not add one. The block is still checked.
+      issues.push({
+        path: `${path}.${name}`,
+        message: `"${name}" is reserved: it is a built-in JavaScript object key, which Kortix cannot use as an agent name. Rename the agent.`,
+        severity: 'error',
+        newOnly: true,
+      });
+    }
     const block = isTable(entry) ? entry : {};
-    agents.set(name, {
-      mode: typeof block.mode === 'string' ? block.mode : 'all',
-      enabled: block.enabled !== false,
-    });
+    agents.set(name, { enabled: block.enabled !== false });
   }
   for (const [name, entry] of Object.entries(node)) {
-    if (agents.has(name)) validateAgentBlockV3(name, entry, `${path}.${name}`, registry, agents, issues);
+    if (agents.has(name)) validateAgentBlockV3(name, entry, `${path}.${name}`, registry, issues);
   }
   return agents;
 }
@@ -773,7 +847,6 @@ function validateAgentBlockV3(
   entry: unknown,
   where: string,
   registry: RegistryV3,
-  agents: AgentScanV3,
   issues: ManifestIssue[],
 ): void {
   if (!isTable(entry)) {
@@ -796,10 +869,11 @@ function validateAgentBlockV3(
   for (const key of BEHAVIOR_KEYS_V3) if (entry[key] !== undefined) behavior[key] = entry[key];
   validateAgentMdFrontmatter(behavior, where, issues);
   if (isTable(entry.permission)) {
-    for (const owned of [['skill', 'skills'], ['task', 'subagents']] as const) {
-      if (entry.permission[owned[0]] !== undefined) {
-        issues.push({ path: `${where}.permission.${owned[0]}`, message: `use \`${owned[1]}\` on the agent instead.`, severity: 'error' });
-      }
+    if (entry.permission.skill !== undefined) {
+      issues.push({ path: `${where}.permission.skill`, message: 'use `skills` on the agent instead.', severity: 'error' });
+    }
+    if (entry.permission.task !== undefined) {
+      issues.push({ path: `${where}.permission.task`, message: "changes nothing: which agents an agent calls is set under Call other agents on the agent's Kortix page.", severity: 'error' });
     }
   }
 
@@ -817,8 +891,8 @@ function validateAgentBlockV3(
     }
   }
   validateProgramAgentV3(entry, where, issues);
-  if (entry.enabled !== undefined && typeof entry.enabled !== 'boolean') {
-    issues.push({ path: `${where}.enabled`, message: 'must be a boolean.', severity: 'error' });
+  for (const key of ['enabled', 'primary'] as const) {
+    if (entry[key] !== undefined && typeof entry[key] !== 'boolean') issues.push({ path: `${where}.${key}`, message: 'must be a boolean.', severity: 'error' });
   }
   if (entry.codemode !== undefined && !(CODEMODE_VALUES as readonly unknown[]).includes(entry.codemode)) {
     issues.push({ path: `${where}.codemode`, message: `must be one of: ${CODEMODE_VALUES.join(', ')}.`, severity: 'error' });
@@ -838,8 +912,6 @@ function validateAgentBlockV3(
   validateNamedGrantV3(entry.skills, `${where}.skills`, 'skills', registry.skills, issues, true);
   validateNamedGrantV3(entry.commands, `${where}.commands`, 'commands', registry.commands, issues);
   validateNamedGrantV3(entry.extensions, `${where}.extensions`, 'extensions', registry.extensions, issues, true);
-  const subagents = new Set([...agents].filter(([other, scan]) => other !== name && scan.enabled && scan.mode !== 'primary').map(([other]) => other));
-  validateNamedGrantV3(entry.subagents, `${where}.subagents`, 'subagents', subagents, issues);
 
   // Kortix governance: the v2 rules.
   validateGrantList(entry.connectors, `${where}.connectors`, 'connectors', issues, false);
@@ -853,7 +925,7 @@ function validateAgentBlockV3(
  * A grant of registered names: `"*"` (alias `all`), `none`, or a list where each name is
  * registered. `excludable` also takes `{ exclude: [names] }`.
  */
-function validateNamedGrantV3(value: unknown, where: string, label: string, known: Set<string>, issues: ManifestIssue[], excludable = false): void {
+function validateNamedGrantV3(value: unknown, where: string, label: string, known: { has(name: string): boolean }, issues: ManifestIssue[], excludable = false): void {
   let names: unknown = value;
   if (excludable && isTable(value)) {
     if (Object.keys(value).length !== 1 || !Array.isArray(value.exclude) || value.exclude.some((name) => typeof name !== 'string' || !name.trim())) {
@@ -879,9 +951,7 @@ function validateNamedGrantV3(value: unknown, where: string, label: string, know
   if (unknown.length > 0) {
     issues.push({
       path: where,
-      message: label === 'subagents'
-        ? `not a declared, enabled subagent (mode subagent or all, not this agent): ${unknown.join(', ')}.`
-        : `not registered under \`${label}\`: ${unknown.join(', ')}.`,
+      message: `not registered under \`${label}\`: ${unknown.join(', ')}.`,
       severity: 'error',
     });
   }
@@ -971,7 +1041,7 @@ function validateDefaultAgentV3(node: unknown, path: string, agents: AgentScanV3
   const name = typeof node === 'string' ? node.trim() : '';
   const scan = agents.get(name);
   if (!name) {
-    issues.push({ path, message: '`default_agent` must be the name of a declared primary agent, or `mykortix`.', severity: 'error' });
+    issues.push({ path, message: '`default_agent` must be the name of a declared agent, or `mykortix`.', severity: 'error' });
   } else if (name === BUILTIN_AGENTS.my_kortix.agent) {
     // My Kortix is a default like any agent, once the file turns it on.
     if (!myKortixOn) issues.push({ path, message: `"${name}" is My Kortix, the built-in agent. Set \`builtin_agents.my_kortix: true\` to make it the default.`, severity: 'error' });
@@ -979,7 +1049,5 @@ function validateDefaultAgentV3(node: unknown, path: string, agents: AgentScanV3
     issues.push({ path, message: `"${name}" is not a declared agent.`, severity: 'error' });
   } else if (!scan.enabled) {
     issues.push({ path, message: `"${name}" has \`enabled: false\`; the default agent must be enabled.`, severity: 'error' });
-  } else if (scan.mode === 'subagent') {
-    issues.push({ path, message: `"${name}" is a subagent; the default agent has mode ${AGENT_MODES_V2.filter((mode) => mode !== 'subagent').join(' or ')}.`, severity: 'error' });
   }
 }

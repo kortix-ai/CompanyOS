@@ -15,6 +15,7 @@ import { isSessionSandboxCredential } from '../../middleware/session-sandbox-cre
 import { auth, errors, json } from '../../openapi';
 import { db } from '../../shared/db';
 import { deliverThroughQueue } from '../session-lifecycle';
+import { assertMayRunSessionAgent } from '../lib/http-session-agent-gate';
 import {
   clearOpenQuestions,
   getOpenQuestion,
@@ -50,6 +51,9 @@ export function registerTurnQuestionsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/turn-question',
+      operationId: 'turn_questions.ask',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'internal',
       tags: ['projects'],
       summary: 'Ask the user a question from a turn',
       ...auth,
@@ -370,6 +374,9 @@ export function registerTurnQuestionsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/sessions/{sessionId}/question',
+      operationId: 'sessions.question.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Get the pending agent question of a session',
       ...auth,
@@ -397,6 +404,7 @@ export function registerTurnQuestionsRoutes(): void {
         sessionId,
         c.get('sessionId') ?? null,
         callerKortixSessionId(c),
+        { oversight: true },
       );
       // A deleted session reads nothing (KRTX-2744): its open question is content
       // of a session the trash model advertises as gone. Restoring brings it back.
@@ -409,6 +417,9 @@ export function registerTurnQuestionsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/question',
+      operationId: 'sessions.question.answer',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'human',
       tags: ['sessions'],
       summary: 'Answer the pending agent question of a session',
       ...auth,
@@ -452,6 +463,10 @@ export function registerTurnQuestionsRoutes(): void {
         return c.json({ error: 'answers must be a non-empty array' }, 400);
       }
 
+      // The answer runs the session's agent: the caller must be one who may
+      // run it, checked before the claim so a refusal leaves the question open.
+      await assertMayRunSessionAgent(c, loaded, projectId, sessionId);
+
       const open = await getOpenQuestion(sessionId);
       if (!open) return c.json({ error: 'no open question for this session' }, 409);
 
@@ -481,6 +496,8 @@ export function registerTurnQuestionsRoutes(): void {
         // Harness context, not the person's words: the transcript draws it as the answered question.
         parts: [{ type: 'text', text: renderAnswerPrompt(open.questions, answers), synthetic: true }],
         userId: loaded.userId,
+        // A person answered (session tokens are refused above): delivery re-checks the agent.
+        checkSenderAgent: true,
       });
 
       return c.json({ ok: outcome === 'delivered' || outcome === 'queued', delivery: outcome });

@@ -102,6 +102,8 @@ export type NewProjectSessionOpts = {
     pending_prompt?: PendingSessionPrompt;
     connector_bindings?: SessionConnectorBindingsInput;
     inherit_unbound?: boolean;
+    /** Which of the person's own files the session sees (`path_access`); absent: their default. */
+    file_scope?: string[] | null;
   };
 };
 
@@ -229,7 +231,7 @@ export function useNewProjectSession(projectId: string | undefined) {
       }
 
       if (platformConfig().billingEnabled && !canRunNow) {
-        openUpgradeDialog({ reason: 'subscription_required', accountId });
+        openUpgradeDialog({ reason: 'subscription_required', accountId, trigger: 'new_session' });
         opts?.onError?.();
         return;
       }
@@ -287,7 +289,7 @@ export function useNewProjectSession(projectId: string | undefined) {
         const action = resolveCreateFailure(code, err instanceof ApiError);
         const failed = inSpace ? tSpaces('sendFailed') : t('failedToStartSession');
         if (action === 'upgrade') {
-          openUpgradeDialog({ reason: 'subscription_required', accountId });
+          openUpgradeDialog({ reason: 'subscription_required', accountId, trigger: 'new_session_refused' });
         } else if (action === 'connect') {
           const connectorConnections = getRequiredConnectorConnections(err);
           if (projectId && connectorConnections) {

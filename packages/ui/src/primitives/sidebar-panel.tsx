@@ -117,7 +117,7 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="bg-background text-sidebar-foreground w-(--sidebar-width) p-0 [&>button]:hidden"
+          className="bg-background text-sidebar-foreground w-(--sidebar-width) max-w-none border-r-0 p-0 sm:max-w-none [&>button]:hidden"
           style={
             {
               '--sidebar-width': SIDEBAR_WIDTH_MOBILE,
@@ -219,8 +219,9 @@ function Sidebar({
           // background arrived instantly while the panel's CONTENT trailed
           // 300ms behind it, and the whole open read as laggy.
           //
-          // Timing on the branches that DO animate is asymmetric: undocking
-          // 240ms, peek-in 260ms, peek-out 200ms, all on the iOS sheet curve.
+          // Timing on the branches that DO animate is asymmetric: the exit
+          // slide (undocking and peek-out) 200ms (`duration-moderate`),
+          // peek-in 300ms (`duration-slow`), all on the iOS sheet curve.
           // ─────────────────────────────────────────────────────────────────
           slides
             ? cn(
@@ -240,7 +241,7 @@ function Sidebar({
                   ? // With a rail the peek is flush beside it, full height, the docked box: no floating card.
                     'inset-y-0 left-(--sidebar-rail-width) h-svh'
                   : flyout
-                    ? 'top-13 bottom-2 left-2 h-auto rounded-lg'
+                    ? 'top-13 bottom-2 left-2 h-auto rounded-xl'
                     : 'inset-y-0 left-0 h-svh',
                 state === 'expanded'
                   ? 'translate-x-0'
@@ -250,9 +251,9 @@ function Sidebar({
                         ? cn(
                             // The extra 2rem parks the card's shadow off-screen too.
                             railed ? '-translate-x-[calc(100%+2rem+var(--sidebar-rail-width))]' : '-translate-x-[calc(100%+2rem)]',
-                            undocking ? 'duration-[240ms]' : 'duration-[200ms]',
+                            'duration-moderate',
                           )
-                        : 'translate-x-0 duration-[260ms]',
+                        : 'translate-x-0 duration-slow',
                       // ⌘B and Enter/Space collapse with no motion at all.
                       // Last in the `cn` on purpose: twMerge keeps the final
                       // `duration-*` in a class list, so this overrides
@@ -275,7 +276,7 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
           className={cn(
-            'bg-background group-data-[variant=floating]:border-sidebar-border flex h-full w-full flex-col group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:shadow-sm',
+            'bg-background group-data-[variant=floating]:border-sidebar-border flex h-full w-full flex-col group-data-[variant=floating]:rounded-xl group-data-[variant=floating]:border group-data-[variant=floating]:shadow-sm',
             // Gated on `flyout`, not on `peekable`: parked ↔ peeking swaps no
             // styles at all (the card slides in and out rigid), and the
             // undocking panel keeps the flush docked chrome so its exit is a
@@ -286,7 +287,7 @@ function Sidebar({
             // No transition on the radius/shadow — same corollary as above,
             // they only ever change while the panel is off-screen.
             // With a rail the peek is flush: a hairline on its right edge, no card.
-            railed ? flyout && 'border-border border-r' : flyout && 'border-border overflow-hidden rounded-lg border shadow-md',
+            railed ? flyout && 'border-border border-r' : flyout && 'border-border overflow-hidden rounded-xl border shadow-md',
           )}
         >
           {children}
@@ -488,7 +489,7 @@ function SidebarInset({ className, ...props }: React.ComponentProps<'main'>) {
         // popovers and tooltips portal to <body> on their own scale
         // (`lib/z-stack`), above all three. No rail: the page stacks as before.
         rail && 'isolate',
-        'md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2',
+        'md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-2xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2',
         className,
       )}
       {...props}

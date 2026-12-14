@@ -2,18 +2,23 @@
 
 /**
  * "Apps and extensions": every way to use Kortix outside this tab, in one
- * dialog. Chrome first, then the computer, then the developer surfaces. Each
- * row opens the dialog that already owns the flow (computer, MCP, Settings →
- * Kortix in Chrome); nothing here pairs or connects by itself.
+ * dialog. Chrome first, then your devices (this computer, the desktop app,
+ * the phone app), then the developer surfaces. Each row opens the dialog that
+ * already owns the flow (computer, MCP, Settings → Kortix in Chrome); nothing
+ * here pairs or connects by itself. It is also the app's one download
+ * surface: every installer the public /download page lists is a row here or
+ * behind its "All downloads" link (KRTX-5116).
  *
- * It is mounted once, in the project sidebar, next to its only triggers: the
- * workspace menu row, the sidebar row and `?apps=1`. Outside a project there is
- * no workspace menu and no sidebar, so `?apps=1` there does nothing.
+ * It is mounted once, in the project sidebar, next to its triggers: the
+ * workspace menu row, the help menu row, the sidebar promo cards and
+ * `?apps=1`. Outside a project there is no workspace menu and no sidebar, so
+ * `?apps=1` there does nothing.
  */
 
 import { useChromeConnections } from '@kortix/sdk/react';
 import {
   ArrowUpRightIcon,
+  DeviceMobileIcon,
   DownloadSimpleIcon,
   LaptopIcon,
   MonitorIcon,
@@ -21,10 +26,11 @@ import {
   TerminalWindowIcon,
   type Icon,
 } from '@phosphor-icons/react';
-import { useEffect, useId, type ReactNode } from 'react';
+import { useEffect, useId, useSyncExternalStore, type ReactNode } from 'react';
 
 import { Button } from '../../primitives/button';
 import { Modal, ModalContent, ModalDescription, ModalTitle } from '../../primitives/modal';
+import { Popover, PopoverContent, PopoverTrigger } from '../../primitives/popover';
 import {
   ChromeCopyLink,
   ChromeInstallActions,
@@ -36,12 +42,14 @@ import { ChromeMock } from '../chrome/chrome-mock';
 import { chromeCardState } from '../chrome/chrome-card-state';
 import { chromeCounts } from '../chrome/chrome-names';
 import { SolidCheckIcon } from '../icons/solid-check-icon';
-import { detectPlatform, isMobilePlatform } from '../lib/detect-os';
+import { MobileStoreQr } from '../components/mobile-store-qr';
+import { detectPlatform, isMobilePlatform, type Platform } from '../lib/detect-os';
+import { APP_STORE_URL, GOOGLE_PLAY_URL } from '../lib/mobile-store-urls';
 import { useOwnsPairedComputer } from '../tunnel/computer-connect';
 import { errorToast } from '../../primitives/toast';
 import { useCopy } from '../hooks/use-copy';
 import { useTranslations } from '../../i18n';
-import { desktopDownloadUrl, isDesktop } from '../lib/desktop';
+import { DESKTOP_DOWNLOAD_URL, desktopDownloadUrl, isDesktop, openExternalRoute } from '../lib/desktop';
 import {
   useUiHostConfig,
   useUiPathname,
@@ -101,8 +109,21 @@ export function AppsModal({
           {open ? (
             <>
               {chrome ? <ChromeSection onManage={() => setOpen(false)} /> : null}
-              <ComputerSection onOpenComputer={hand(onOpenComputer)} />
+              <DevicesSection onOpenComputer={hand(onOpenComputer)} />
               <DevelopersSection onOpenMcp={hand(onOpenMcp)} />
+              <a
+                href={DESKTOP_DOWNLOAD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                // The desktop shell has no /download route: the system browser opens it.
+                onClick={(event) => {
+                  if (openExternalRoute(DESKTOP_DOWNLOAD_URL)) event.preventDefault();
+                }}
+                className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex items-center gap-1 self-start rounded-md text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
+              >
+                {t('allDownloads')}
+                <ArrowUpRightIcon className="size-3 shrink-0" />
+              </a>
             </>
           ) : null}
         </div>
@@ -126,7 +147,6 @@ function ChromeSection({ onManage }: { onManage: () => void }) {
   });
   const manage = (
     <Button
-      size="sm"
       variant="secondary"
       aria-label={t('manageLabel')}
       onClick={() => {
@@ -189,11 +209,14 @@ function ChromeSection({ onManage }: { onManage: () => void }) {
   );
 }
 
-function ComputerSection({ onOpenComputer }: { onOpenComputer: () => void }) {
+const subscribeNoop = () => () => {};
+const getClientInShell = () => typeof window !== 'undefined' && isDesktop();
+
+function DevicesSection({ onOpenComputer }: { onOpenComputer: () => void }) {
   const t = useTranslations('appsModal.computer');
   const { owned } = useOwnsPairedComputer();
   const live = owned.some((machine) => machine.isLive);
-  const inShell = typeof window !== 'undefined' && isDesktop();
+  const inShell = useSyncExternalStore(subscribeNoop, getClientInShell, () => false);
   const platform = typeof navigator === 'undefined' ? null : detectPlatform(navigator.userAgent);
   const download =
     platform && !isMobilePlatform(platform) ? desktopDownloadUrl(platform) : desktopDownloadUrl();
@@ -215,7 +238,6 @@ function ComputerSection({ onOpenComputer }: { onOpenComputer: () => void }) {
         }
         action={
           <Button
-            size="sm"
             variant="secondary"
             aria-label={t(live ? 'manageLabel' : 'connectLabel')}
             onClick={onOpenComputer}
@@ -230,7 +252,7 @@ function ComputerSection({ onOpenComputer }: { onOpenComputer: () => void }) {
         description={inShell ? t('desktopRunning') : t('desktopDescription')}
         action={
           inShell ? null : (
-            <Button asChild size="sm" variant="secondary" className="gap-1.5">
+            <Button asChild variant="secondary" className="gap-1.5">
               <a href={download}>
                 <DownloadSimpleIcon className="size-3.5 shrink-0" />
                 {t('download')}
@@ -239,7 +261,53 @@ function ComputerSection({ onOpenComputer }: { onOpenComputer: () => void }) {
           )
         }
       />
+      <AppRow
+        icon={DeviceMobileIcon}
+        name={t('phone')}
+        description={t('phoneDescription')}
+        action={<PhoneAppAction platform={platform} />}
+      />
     </Group>
+  );
+}
+
+/**
+ * On a phone, the one store button for that phone. On a computer the visitor
+ * is not on the phone the store is for: the button opens the store QR code
+ * (`/download/mobile` sends the scanning phone to its own store).
+ */
+function PhoneAppAction({ platform }: { platform: Platform | null }) {
+  const t = useTranslations('appsModal.computer');
+  const tStore = useTranslations('mobileAppPromo');
+  if (platform && isMobilePlatform(platform)) {
+    const store =
+      platform === 'ios'
+        ? { href: APP_STORE_URL, label: tStore('appStore') }
+        : { href: GOOGLE_PLAY_URL, label: tStore('googlePlay') };
+    return (
+      <Button asChild variant="secondary" className="gap-1.5">
+        <a href={store.href} target="_blank" rel="noopener noreferrer">
+          {store.label}
+          <ArrowUpRightIcon className="size-3.5 shrink-0" />
+        </a>
+      </Button>
+    );
+  }
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="secondary">
+          {t('getPhoneApp')}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="flex w-auto items-center gap-4">
+        <MobileStoreQr />
+        <div className="max-w-48 min-w-0 space-y-1">
+          <p className="text-sm font-medium">{tStore('scanTitle')}</p>
+          <p className="text-muted-foreground text-xs text-pretty">{tStore('scanDescription')}</p>
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -258,7 +326,7 @@ function DevelopersSection({ onOpenMcp }: { onOpenMcp: () => void }) {
         name={t('cli')}
         description={t('cliDescription')}
         action={
-          <Button size="sm" variant="secondary" className="gap-1.5" onClick={copyCommand}>
+          <Button variant="secondary" className="gap-1.5" onClick={copyCommand}>
             {copied ? <SolidCheckIcon className="size-3.5" /> : null}
             {copied ? t('copied') : t('copy')}
           </Button>
@@ -270,7 +338,6 @@ function DevelopersSection({ onOpenMcp }: { onOpenMcp: () => void }) {
         description={t('mcpDescription')}
         action={
           <Button
-            size="sm"
             variant="secondary"
             className="gap-1.5"
             aria-label={t('connectLabel')}
@@ -311,7 +378,7 @@ function AppRow({
 }) {
   return (
     <li className="flex items-center gap-3 py-3">
-      <span className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-sm">
+      <span className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-md">
         <RowIcon className="size-5" />
       </span>
       <div className="min-w-0 flex-1 space-y-0.5">

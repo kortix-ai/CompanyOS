@@ -15,6 +15,7 @@ import { transitionSession } from './status-transitions';
 import { type CommandLease, logLeaseLost, ownedByLease } from './command-lease';
 import { withNextDeliveryAttempt } from './prompt-payload';
 import { heldSql, notHeldSql, notStopPausedSql, stopPausedOnDeliverySql } from './delivery-state';
+import { recordChannelCommandOutcome } from '../../channels/core/delivery-health';
 
 /**
  * Put a claimed row back WITHOUT counting the claim as an attempt.
@@ -346,7 +347,10 @@ export async function markCommandForwarded(
     .set({
       status: 'succeeded',
       sessionId,
-      result: sql`${JSON.stringify(forwarded)}::jsonb || CASE
+      result: sql`jsonb_strip_nulls(jsonb_build_object('trigger_capacity_routing',
+        COALESCE(${sessionLifecycleCommands.payload}->'capacityRouting',
+          ${sessionLifecycleCommands.result}->'trigger_capacity_routing')))
+        || ${JSON.stringify(forwarded)}::jsonb || CASE
         WHEN COALESCE(${sessionLifecycleCommands.payload}->>'consumedOnDelivery', '') = 'true'
         THEN '{"status": "delivered"}'::jsonb
         WHEN ${stopPausedOnDeliverySql}
@@ -399,6 +403,8 @@ export async function markCommandFailed(
     attempts: number;
     sessionId?: string | null;
     result?: Record<string, unknown>;
+    /** The prompt was fenced by goal state, not by an unhealthy session. */
+    keepSession?: boolean;
     /** The row gave up because its runtime could not be reached. On a
      *  `failed` session the prompts behind it give up with it
      *  (`deadLetterPromptsOfFailedSession`). */
@@ -465,7 +471,7 @@ export async function markCommandFailed(
   // A channel reply or a question answer showed its failure where it was sent;
   // the direct call it replaced never parked the session either.
   const isDirectFollowUp = (row.payload as { directFollowUp?: unknown } | null)?.directFollowUp === true;
-  if (row.commandType === 'continue_session' && row.sessionId && !isInboxPrompt && !isDirectFollowUp) {
+  if (row.commandType === 'continue_session' && row.sessionId && !isInboxPrompt && !isDirectFollowUp && !opts.keepSession) {
     // Park the target session 'failed': findReusableTriggerSession skips failed
     // sessions, so a `session_mode = "reuse"` trigger's next fire creates a
     // FRESH session instead of re-aiming prompts at a wedged one — the proven
@@ -506,6 +512,10 @@ export async function markCommandFailed(
   if (triggerSlug && !lease.lockedBy?.startsWith(INLINE_CREATE_LOCK_PREFIX)) {
     await raiseTriggerAlert({ projectId: row.projectId, accountId: row.accountId, slug: triggerSlug, source: 'fire', error });
   }
+
+  // A channel's message given up: the channel's owners see it on the channel
+  // and hear about a new failure streak once (channels/core/delivery-health.ts).
+  await recordChannelCommandOutcome(row, { ok: false, error });
 
   // A channel create given up frees its thread: the next message starts at
   // once instead of waiting out the claim.

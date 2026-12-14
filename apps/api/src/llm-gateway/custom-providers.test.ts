@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import { GatewayResolutionError } from '@kortix/llm-gateway';
 
 let customProviders: unknown[] = [];
+// No account here has an EU data boundary (accounts/data-boundary-core.ts); its read would hit the mocked db.
+const boundaryCore = await import('../accounts/data-boundary-core');
+mock.module('../accounts/data-boundary-core', () => ({ ...boundaryCore, accountDataBoundary: async () => null, projectDataBoundary: async () => null }));
 mock.module('../repositories/project-model-access', () => ({
   getProjectModelAccess: async () => ({ disabledProviders: [], disabledModels: [] }),
   getProjectGatewayResolution: async () => ({
@@ -55,6 +58,13 @@ describe('custom provider definitions', () => {
     expect(CustomLlmProviderInputSchema.safeParse({ ...base, base_url: 'ftp://h.example' }).success).toBe(false);
     expect(CustomLlmProviderInputSchema.safeParse({ ...base, models: [{ id: 'a b', name: 'M' }] }).success).toBe(false);
     expect(CustomLlmProviderInputSchema.safeParse({ ...base, models: [] }).success).toBe(false);
+  });
+
+  test('a malformed base URL is a validation issue, not a throw', () => {
+    const base = { name: 'X', models: [{ id: 'm', name: 'M' }] };
+    for (const base_url of ['//h.example', 'not a url', 'https//x']) {
+      expect(CustomLlmProviderInputSchema.safeParse({ ...base, base_url }).success).toBe(false);
+    }
   });
 
   test('upsert replaces by id, strips the provider prefix and a trailing slash, and sorts', () => {

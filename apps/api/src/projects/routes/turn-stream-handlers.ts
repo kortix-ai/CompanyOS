@@ -6,6 +6,9 @@
  * bodies are moved verbatim, so the traffic contract — statuses, response
  * fields, and side-effect order — is unchanged.
  */
+import { recordInitialPromptClaim, recordPromptTurnEnd } from '../speed/session-timings';
+import { produce, sessionEventContext, sessionTurnEndedEvent } from '../events/producers';
+import { ABORT_END_ERROR_NAMES } from '../session-turn-ledger';
 import { SUBAGENT_NOTIFY_PARENT_KEY, type TurnStreamRelayBody } from '@kortix/api-contract/runtime-relay';
 import { TEAM_LEAD_KEY } from '@kortix/api-contract/multi-agent';
 import { isTurnErrorCode } from '@kortix/api-contract/transcript';
@@ -14,6 +17,7 @@ import { genuiToMarkdown } from '@kortix/sdk/genui';
 import { and, eq } from 'drizzle-orm';
 import { type TeamsFormSpec, buildFormCard } from '../../channels/teams/cards';
 import { notifySessionChannel, settleSessionChat } from '../../channels/core/session-notice';
+import { notifyTurnAnswer } from '../../channels/core/turn-answer';
 import {
   relayTurnAnswerDetailed,
   relayTurnEnd,
@@ -37,17 +41,20 @@ import {
 } from '../sandbox-turn-lifecycle';
 import { drainSessionLifecycleQueue } from '../session-lifecycle';
 import { confirmInboxPromptConsumed, steerTargetAtTurnEnd } from '../session-lifecycle/consumption';
+import { claimBootPrompt, deliveringTurnLedgerRow, releaseBootHold } from '../session-lifecycle/boot-claim';
 import { requeueDroppedSteer } from '../session-lifecycle/redelivery';
 import { reconcileForwardedTurnsAtEnd } from '../session-lifecycle/forwarded-strand-reconcile';
 import { promoteNextInboxRow } from '../session-lifecycle/store';
 import { generateSessionTitleFromFirstPrompt } from '../session-title-generate';
 import { revertSessionModelFallback } from '../lib/session-model-fallback-revert';
 import {
+  recordTurnLedger,
   recordUnidentifiedTurnCause,
   turnCompletionAllowsQueuePromotion,
   turnEndWorkDue,
 } from '../session-turn-ledger';
 import { onPeerTurnEnded } from '../peer-messages/service';
+import { autoPostTurnReply } from '../lib/agent-bots/messages';
 import { notifyParentOfSubagentTurn } from '../subagent-notice';
 
 /** The relay request body, shape only — the route parses JSON into this. */
@@ -111,13 +118,20 @@ export function requireSandboxCredential(
 // local pin file (a converged legacy box, a rebuilt home) must resume THAT
 // root. Otherwise it adopts or creates another root and relays it over the
 // pin, and the session opens on an empty conversation (prod 2026-09-23).
-export function claimInitialTurn(
+//
+// A session with no `initial_prompt` may hold a composer's first prompt for this
+// claim (session-lifecycle/boot-claim.ts). A daemon that admits a turn route
+// body (`prompt_body`) receives it with that body; any other daemon releases it
+// to the drain at once.
+export async function claimInitialTurn(
   c: RelayResponder,
   authenticatedSandboxId: string | null,
   authenticatedSandboxMetadata: unknown,
   turnStreamMetadata: Record<string, unknown>,
   runtimeSessionId: string | null,
-): Response {
+  boot: { sessionId: string; projectId: string; accountId: string; agentName: string | null; promptBody: boolean },
+): Promise<Response> {
+  const claimStartedMs = Date.now();
   const denial = requireSandboxCredential(c, authenticatedSandboxId, 'initial_turn_claim');
   if (denial) return denial;
   // The pinned root, under its W3 name and its pre-W3 name (an older daemon reads it).
@@ -137,18 +151,54 @@ export function claimInitialTurn(
     typeof turnStreamMetadata.initial_prompt === 'string'
       ? turnStreamMetadata.initial_prompt.trim()
       : '';
-  if (!prompt || !delivering) return c.json({ ok: true, initial_turn: null, ...pin });
+  if (!prompt) {
+    if (!boot.promptBody) {
+      await releaseBootHold(boot.sessionId);
+      return c.json({ ok: true, initial_turn: null, ...pin });
+    }
+    const held = await claimBootPrompt({ ...boot, sandboxId: authenticatedSandboxId! });
+    return c.json({
+      ok: true,
+      initial_turn: held
+        ? { prompt: held.prompt, turn_token: held.turnToken, message_id: held.messageId, body: held.body }
+        : null,
+      ...pin,
+    });
+  }
+  if (!delivering) return c.json({ ok: true, initial_turn: null, ...pin });
   const [turnToken, rawTurn] = delivering;
   const messageId = (rawTurn as Record<string, unknown>).messageId;
   if (typeof messageId !== 'string' || !messageId.trim()) {
     return c.json({ ok: true, initial_turn: null, ...pin });
   }
+  // The ledger knows the message before the daemon admits it, as for a
+  // composer's boot prompt (boot-claim.ts): its `turn_begin` cannot adopt the
+  // same message as a second turn. Observation, like every ledger write: a
+  // failure is logged and the claim answers.
+  await recordTurnLedger(
+    deliveringTurnLedgerRow({
+      turnToken,
+      messageId,
+      sessionId: boot.sessionId,
+      sandboxId: authenticatedSandboxId!,
+      projectId: boot.projectId,
+      accountId: boot.accountId,
+    }),
+    `boot claim ${turnToken}`,
+  );
   // Harness context stored beside the prompt at create (e.g. the CLI's worker
   // contract); an older daemon ignores the field and keeps its old shape.
   const context =
     typeof turnStreamMetadata.initial_context === 'string'
       ? turnStreamMetadata.initial_context
       : undefined;
+  // The prompt's speed record (projects/speed): its wait for this box, and this claim.
+  void recordInitialPromptClaim({
+    sessionId: boot.sessionId,
+    projectId: boot.projectId,
+    turnMessageId: messageId,
+    claimHandledMs: Date.now() - claimStartedMs,
+  });
   return c.json({
     ok: true,
     initial_turn: {
@@ -438,6 +488,29 @@ async function publishTurnEnd(
       console.warn('[push] turn-end notification failed', err instanceof Error ? err.message : err),
     );
   }
+  // The turn end in the workspace event log: a handler can follow a session's work
+  // (`on: { event: "session.turn.*", subject: "<session id>" }`). Only an end that
+  // closed a turn in THIS call; a replay closes nothing.
+  // Recorded only while a trigger of the workspace names the type (producers.ts).
+  if (turnCompletion.outcome === 'closed') {
+    const aborted = status === 'error' && Boolean(errorInfo?.name && ABORT_END_ERROR_NAMES.includes(errorInfo.name));
+    const type = status === 'error' && !aborted ? 'session.turn.failed' : 'session.turn.completed';
+    const eventContext = await sessionEventContext(projectId, sessionId, type).catch(() => null);
+    if (eventContext) {
+      await produce(
+        projectId,
+        sessionTurnEndedEvent({
+          sessionId,
+          turnId: typeof body.turn_message_id === 'string' && body.turn_message_id ? body.turn_message_id : crypto.randomUUID(),
+          failed: status === 'error' && !aborted,
+          reason: status === 'idle' ? (promotedPromptId ? 'next_prompt' : 'done') : aborted ? 'stopped' : 'error',
+          error: status === 'error' && !aborted ? (errorInfo?.message ?? errorInfo?.name ?? null) : null,
+          audience: eventContext.audience,
+          causedBy: eventContext.causedBy,
+        }),
+      );
+    }
+  }
   // A trigger session's creator is the agent's service account, so the turn
   // end above reaches only a person who prompted it. Record the run on its
   // trigger: a failed or recovered run alerts the trigger's watchers.
@@ -531,6 +604,30 @@ async function publishTurnEnd(
     promoted: promotedPromptId !== null,
   });
   if (settlement) trackDetached(settleSessionChat(sessionId, settlement));
+  // A Bot chat answered by text (iMessage): the channel finds who waits for
+  // this answer (channels/core/turn-answer.ts). Only a top-level turn that
+  // ended. A prompt delivered into this turn gets its answer even when a
+  // queued prompt is promoted next; the promoted prompt itself has not run
+  // yet, so it is named and its answer waits for its own turn end.
+  if (relayEnd && !childSession && turnEndWorkDue(turnCompletion)) {
+    trackDetached(
+      notifyTurnAnswer({
+        projectId,
+        sessionId,
+        status,
+        aborted: status === 'error' && Boolean(errorInfo?.name && ABORT_END_ERROR_NAMES.includes(errorInfo.name)),
+        finalText,
+        turnMessageId,
+        errorMessage: errorInfo?.message ?? null,
+        promotedPromptKey: promotedPromptId,
+      }),
+    );
+    // A Bot chat's turn ended: its last visible text is posted to the person's DM, unless the agent
+    // already posted it this turn (`kortix board post`). One row per turn, so a re-sent end writes
+    // nothing. Only a chat's own session (a task session never posts), only while `kortix_bot` is on.
+    // Tracked, never awaited, never throws.
+    trackDetached(autoPostTurnReply({ sessionId, status, finalText, turnMessageId }));
+  }
   return c.json({
     ok,
     turn_completion: {
@@ -606,7 +703,23 @@ export async function settleTurnEnd(
   if (turnEndWorkDue(settled.turnCompletion)) {
     trackDetached(onPeerTurnEnded(ctx.sessionId, settled.status, settled.errorInfo?.name ?? null));
   }
+  // THE TURN ENDED, SO ITS PROMPT'S SPEED RECORD IS COMPLETE (projects/speed):
+  // the box's steps ride on this frame (`timing`). Tracked, never awaited, never throws.
+  if (turnEndWorkDue(settled.turnCompletion) && typeof body.turn_message_id === 'string') {
+    trackDetached(
+      recordPromptTurnEnd({
+        sessionId: ctx.sessionId,
+        projectId: ctx.projectId,
+        turnMessageId: body.turn_message_id,
+        boxTiming: isPlainObject(body.timing) ? body.timing : undefined,
+      }),
+    );
+  }
   return response;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**

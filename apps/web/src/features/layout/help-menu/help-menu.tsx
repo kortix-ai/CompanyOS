@@ -3,14 +3,17 @@
 /**
  * The help button at the foot of the project sidebar, and its menu: the
  * places a person goes to get unstuck (Docs, Support, Keyboard shortcuts,
- * Status), Download apps, the community, and the newest changelog weeks.
- * Preferences stays in the workspace menu, its one home.
+ * Status), Apps and extensions, the community, the newest changelog weeks,
+ * and the legal pages. It is the one home of Help: the workspace menu has no
+ * Help row. Preferences stays in the workspace menu, its one home.
  *
- * Docs and Support come from `HELP_LINKS`, the list the workspace menu's Help
- * submenu reads, so the two entry points cannot drift apart.
+ * Docs and Support come from `HELP_LINKS`, Privacy and Terms from
+ * `LEGAL_LINKS` (`user-menu-shared.tsx`). `/legal` stays public on a
+ * self-host, so the legal rows show in every deployment.
  *
- * Every navigating row is a real `<a target="_blank">`, like the Help
- * submenu (see `HelpSubmenu` for why). In the desktop shell
+ * Every navigating row is a real `<a target="_blank">`: the tab opens inside
+ * the click's own user gesture (no popup blocker), cmd-click and middle-click
+ * work, and a screen reader reads a link. In the desktop shell
  * `openExternalRoute` hands the URL to the system browser first.
  */
 
@@ -18,8 +21,8 @@ import { useQuery } from '@tanstack/react-query';
 import {
   DiscordLogoIcon,
   KeyboardIcon,
-  LaptopIcon,
   PulseIcon,
+  PuzzlePieceIcon,
   QuestionIcon,
 } from '@phosphor-icons/react';
 import * as React from 'react';
@@ -41,13 +44,28 @@ import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
 import { openExternalRoute } from '@kortix/ui/internal/lib/desktop';
 import { cn, useIsMobile } from '@kortix/ui';
 import { useSettingsPanelStore } from '@kortix/ui/internal/stores/settings-panel-store';
+import { useAppsModalStore } from '@kortix/ui/internal/stores/apps-modal-store';
 import { type SettingsTab } from '@kortix/ui/customize/settings/settings-tabs';
 
-import { HELP_LINKS } from '@/features/layout/user-menu-shared';
+import { HELP_LINKS, LEGAL_LINKS } from '@/features/layout/user-menu-shared';
 import { getEnv } from '@/lib/env-config';
 import { useLocale, useTranslations } from '@/i18n/use-translations';
 
 import { CHANGELOG_PATH, WHATS_NEW_PATH, parseWhatsNew, type WhatsNew } from './whats-new';
+
+const WEEK_DATE_FORMATS = new Map<string, Intl.DateTimeFormat>();
+function getWeekDateFormat(locale: string): Intl.DateTimeFormat {
+  let formatter = WEEK_DATE_FORMATS.get(locale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    });
+    WEEK_DATE_FORMATS.set(locale, formatter);
+  }
+  return formatter;
+}
 
 export const STATUS_URL = 'https://status.kortix.com';
 export const COMMUNITY_URL = 'https://discord.com/invite/RvFhXUdZ9H';
@@ -151,8 +169,9 @@ function timelinePosition(index: number, count: number) {
   return 'middle' as const;
 }
 
-export function HelpMenu({ onOpenDownloadApp }: { onOpenDownloadApp?: () => void }) {
+export function HelpMenu() {
   const t = useTranslations('helpMenu');
+  const tApps = useTranslations('appsModal');
   const [open, setOpen] = useState(false);
   // A self-host with the landing page off bounces /contact and /changelog to
   // the app, and status.kortix.com is not its status: those rows go.
@@ -160,6 +179,7 @@ export function HelpMenu({ onOpenDownloadApp }: { onOpenDownloadApp?: () => void
   const helpLinks = useLocalizedUiCatalog(HELP_LINKS).filter(
     (link) => cloud || !link.href.startsWith('/contact'),
   );
+  const legalLinks = useLocalizedUiCatalog(LEGAL_LINKS);
   const whatsNew = useWhatsNew(cloud);
   const locale = useLocale();
   // A phone has no keyboard: no shortcuts row (KRTX-2005).
@@ -191,11 +211,7 @@ export function HelpMenu({ onOpenDownloadApp }: { onOpenDownloadApp?: () => void
   const weeks = whatsNew.data?.weeks ?? [];
   const stops = weeks.length + 1;
   // A week is named by its Monday; UTC, as the changelog groups weeks.
-  const weekDate = new Intl.DateTimeFormat(locale, {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
+  const weekDate = getWeekDateFormat(locale);
   // An unreadable date drops out of the row; it never throws mid-render.
   const weekLabel = (date: string | undefined) => {
     const time = date ? Date.parse(date) : Number.NaN;
@@ -242,16 +258,20 @@ export function HelpMenu({ onOpenDownloadApp }: { onOpenDownloadApp?: () => void
         <DropdownMenuSeparator />
 
         <DropdownMenuGroup>
-          {onOpenDownloadApp ? (
-            <DropdownMenuItem onSelect={() => afterClose(onOpenDownloadApp)}>
-              <LaptopIcon />
-              {t('downloadApps')}
-            </DropdownMenuItem>
-          ) : null}
+          <DropdownMenuItem onSelect={() => afterClose(() => useAppsModalStore.getState().setOpen(true))}>
+            <PuzzlePieceIcon />
+            {tApps('title')}
+          </DropdownMenuItem>
           <LinkRow href={COMMUNITY_URL} onNavigate={close}>
             <DiscordLogoIcon />
             {t('community')}
           </LinkRow>
+          {legalLinks.map(({ label, href, Icon }) => (
+            <LinkRow key={href} href={href} onNavigate={close}>
+              <Icon />
+              {label}
+            </LinkRow>
+          ))}
         </DropdownMenuGroup>
 
         {showChangelog ? (
@@ -289,6 +309,7 @@ export function HelpMenu({ onOpenDownloadApp }: { onOpenDownloadApp?: () => void
             </DropdownMenuGroup>
           </>
         ) : null}
+
       </DropdownMenuContent>
     </DropdownMenu>
   );

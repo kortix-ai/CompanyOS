@@ -7,6 +7,7 @@ import { isRepositoryDisconnectedError, repositoryDisconnectedBody } from '../..
 import { projectSessions, serviceAccounts, sessionLifecycleCommands } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
 import { adoptChatThreads, bindChatThread, releaseCreateClaims } from '../../channels/core/threads';
+import { recordChannelCommandOutcome } from '../../channels/core/delivery-health';
 import { logger } from '../../lib/logger';
 import { mayRequeueFailedCreate } from './requeue-policy';
 import { db } from '../../shared/db';
@@ -39,6 +40,7 @@ import { deliverThroughQueue } from './follow-up-delivery';
 import { drainSessionLifecycleQueue } from './drain';
 import { projectsView } from '../../workspaces/rows';
 import { adoptGoalSuccessor } from '../goals/admission';
+import { scopeCreateSessionCommand } from './file-scope';
 
 /**
  * The status of the `create_session` command under this key in this project, or
@@ -68,8 +70,13 @@ function failedCreate(fields: Omit<SessionLifecycleResult, 'status'>): SessionLi
 }
 
 export async function createSession(
-  command: CreateSessionCommand,
+  requested: CreateSessionCommand,
 ): Promise<SessionLifecycleResult> {
+  // Which of its person's files the session sees: one rule for every creator,
+  // decided before the command is queued or run (file-scope.ts).
+  const scoped = await scopeCreateSessionCommand(requested);
+  if ('error' in scoped) return failedCreate({ retryable: false, error: scoped.error });
+  const { command } = scoped;
   const queuePolicy = command.queuePolicy ?? 'never';
   const backpressure =
     queuePolicy === 'never'
@@ -205,6 +212,8 @@ export async function finalizeCreatedSession(input: {
           input.sessionId,
         )
       : false;
+    // The channel that asked for this session delivered its message.
+    if (applied && input.row) await recordChannelCommandOutcome(input.row, { ok: true });
     return { ok: true, applied };
   }
   const outcome = input.row
@@ -402,6 +411,8 @@ export async function executeQueuedCreate(
     inSession: payload.inSession,
     callerSessionId: payload.callerSessionId,
     parentActor: payload.parentActor,
+    botChatId: payload.botChatId,
+    botTaskId: payload.botTaskId,
   });
 }
 
@@ -460,6 +471,8 @@ async function executeCreateSession(
     parentActor,
     mayManageSystemConnections: command.mayManageSystemConnections,
     analyticsSource: command.analyticsSource,
+    botChatId: command.botChatId,
+    botTaskId: command.botTaskId,
   });
 
   if (result.error) {

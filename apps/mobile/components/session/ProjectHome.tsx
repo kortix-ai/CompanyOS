@@ -75,6 +75,7 @@ import type { SheetRef } from '@/components/kortix/sheet';
 import { useToast } from '@/components/kortix/toast-provider';
 import { FloatingMenuButton } from '@/components/session/FloatingMenuButton';
 import { NotificationsButton } from '@/components/session/NotificationsButton';
+import { NeedsYouButton } from '@/components/bots/NeedsYouButton';
 import { ConnectProviderSheet } from '@/components/session/ConnectProviderSheet';
 import { ModelPickerSheet } from '@/components/session/ModelPickerSheet';
 import { ProjectHero } from '@/components/session/ProjectHero';
@@ -89,6 +90,8 @@ import { uploadErrorMessage } from '@/lib/session/composer-uploads';
 import { subscribeComposerFocus, takeComposerFocus } from '@/lib/onboarding/composer-handoff';
 import { draftKey } from '@/lib/session/composer-draft';
 import { useComposerDraft } from '@/lib/session/use-composer-draft';
+import { appendSharedText } from '@/lib/share-intent';
+import { useSharedDraft } from '@/components/share/useSharedDraft';
 import { agentRunsProgram, isModelUnavailable, sessionModelRef, selectComposerModel } from '@/lib/session/composer-model';
 import { planComposerSend } from '@/lib/session/send-plan';
 import { useLocalConfigStore } from '@/lib/session/local-config';
@@ -155,6 +158,8 @@ export interface ProjectHomeProps {
    * move to the Notifications page. Omitted: no bell.
    */
   notifications?: { unreadCount: number; onOpen: () => void };
+  /** Needs you (`kortix_bot` only): its button left of the bell opens the Needs you page. Omitted: no button. */
+  onOpenNeedsYou?: () => void;
   /** A cancelled connection's immutable draft, acknowledged after the composer commits. */
   initialDraft?: { text: string; files: AttachedFile[] };
   consumeInitialDraft?: (draft: { text: string; files: AttachedFile[] }) => void;
@@ -166,6 +171,7 @@ export function ProjectHome({
   onSubmitNewSession,
   onOpenDrawer,
   notifications,
+  onOpenNeedsYou,
   initialDraft: initialDraftProp,
   consumeInitialDraft,
 }: ProjectHomeProps) {
@@ -411,7 +417,8 @@ export function ProjectHome({
   // credits, network) leaves the prompt and files in place, and hands the
   // uploads back to the composer. Web does the same (`clearOnSend={false}` on
   // the home composer).
-  const isSending = sending || preparing;
+  const [picking, setPicking] = React.useState(false);
+  const isSending = sending || preparing || picking;
   const submitNow = React.useCallback(async (draft: string, pastes: PastedContent[]) => {
     // Every paste tile inline, then the text: what the session's first prompt carries.
     const text = serializePromptWithPastes(draft.trim(), pastes);
@@ -498,7 +505,8 @@ export function ProjectHome({
   return (
     <View className="flex-1 bg-background">
       {/* Floating menu button — opens the left drawer. The one header control
-          is the Notifications bell, top right (Jay, 2026-10-16); the agent is
+          is the Notifications bell, top right (Jay, 2026-10-16), with Needs you
+          before it while `kortix_bot` is on; the agent is
           picked in the model sheet's Agent tab (Jay, 2026-09-23). */}
       <FloatingMenuButton onPress={onOpenDrawer}>
         {/* Dev builds only: Metro folds `__DEV__` to false, so a release build has no button. */}
@@ -507,8 +515,9 @@ export function ProjectHome({
             <Text>Debug</Text>
           </Button>
         ) : null}
+        {onOpenNeedsYou ? <NeedsYouButton projectId={projectId} onPress={onOpenNeedsYou} /> : null}
         {notifications ? (
-          <NotificationsButton unreadCount={notifications.unreadCount} onPress={notifications.onOpen} />
+          <NotificationsButton unreadCount={notifications.unreadCount} onPress={notifications.onOpen} besideButton={!!onOpenNeedsYou} />
         ) : null}
       </FloatingMenuButton>
 
@@ -548,7 +557,7 @@ export function ProjectHome({
         </View>
       </KeyboardAvoidingView>
 
-      <AttachSheet ref={attachSheetRef} onPick={attachments.add} />
+      <AttachSheet ref={attachSheetRef} onPick={attachments.add} onPreparingChange={setPicking} />
 
       <ModelPickerSheet
         ref={modelSheetRef}
@@ -619,6 +628,12 @@ function HomeComposer({
     },
     [takePaste],
   );
+  // Shared from another app: the text joins the draft (a long one becomes a
+  // paste tile), the files join the attachments.
+  useSharedDraft(projectId, (shared) => {
+    if (shared.text) handleChangeText(appendSharedText(draftRef.current, shared.text));
+    onPasteFile(shared.files);
+  });
 
   // One submission at a time: two taps inside one frame both read the same
   // draft (the cleared text has not rendered yet), so the second would send

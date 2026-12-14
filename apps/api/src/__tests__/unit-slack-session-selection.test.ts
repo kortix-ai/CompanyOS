@@ -21,7 +21,7 @@ function fakeSessionRow(sessionId: string): ProjectSessionRow {
     projectId: 'proj-1',
     branchName: 'session/test',
     baseRef: 'main',
-    sandboxProvider: 'daytona',
+    sandboxProvider: 'platinum',
     sandboxId: null,
     sandboxUrl: null,
     runtimeSessionId: null,
@@ -37,6 +37,7 @@ function fakeSessionRow(sessionId: string): ProjectSessionRow {
     initiatorId: null,
     spaceId: null,
     groupId: null,
+    reachedByOthersAt: null,
     secretsAllowlist: null,
     requiredConnectors: null,
     connectorBindingsInheritUnbound: false,
@@ -70,6 +71,7 @@ mock.module('../channels/slack/link', () => ({
 
 mock.module('../shared/db', () => ({
   withDbTransaction: <T,>(action: () => Promise<T>): Promise<T> => action(),
+  afterDbCommit: () => false,
   db: {
     select: () => makeChain(),
     insert: () => makeChain(),

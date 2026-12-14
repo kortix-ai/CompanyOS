@@ -6,8 +6,8 @@
  *   shared value, so the composer never re-renders per sample.
  * - The clip is recorded straight into the document directory and kept until
  *   its words are in the composer (`lib/session/dictation-clips.ts`).
- * - `finish()` stops, uploads the clip (`transcribeDictation`, billed 1 credit
- *   per minute from the workspace credits), writes the text after what was
+ * - `finish()` stops, uploads the clip as an Expo `File` (`transcribeDictation`,
+ *   billed 1 credit per minute from the workspace credits), writes the text after what was
  *   typed (`dictationDraft`), and only then deletes the clip.
  * - A failed upload, a closed screen or a killed app keeps the clip:
  *   `pending` lists it, `retry()` sends it again, `discard()` deletes it.
@@ -21,6 +21,7 @@
  * older than the route, hides the mic.
  */
 import * as React from 'react';
+import { File } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
 import { AppState, Linking } from 'react-native';
 import { router } from 'expo-router';
@@ -107,7 +108,7 @@ interface DictationSession {
   userId: string;
   projectId: string;
   draftKey: string | null;
-  meter: ReturnType<typeof setInterval> | null;
+  recording: boolean;
   upload: AbortController | null;
   /** The clip on disk, kept until its words are in the composer. */
   uri: string | null;
@@ -199,7 +200,7 @@ export function useDictation({
   const teardown = React.useCallback(() => {
     const s = session.current;
     if (!s) return;
-    if (s.meter) clearInterval(s.meter);
+    s.recording = false;
     session.current = null;
     levels.value = SILENT_LEVELS;
     setState('idle');
@@ -227,11 +228,12 @@ export function useDictation({
           if (await isDictationConsumed(uri)) { teardown(); return; }
           const file = await FileSystem.getInfoAsync(uri);
           if (!file.exists || ('size' in file && file.size === 0)) throw new Error('The saved recording is no longer on this phone.');
-          ({ text } = await transcribeDictation(
-            pid,
-            { uri, name: 'dictation.m4a', type: 'audio/mp4' },
-            { surface: 'mobile', signal: abort.signal }
-          ));
+          // An Expo `File`, never a `{ uri }` part: `expo/fetch` reads the file's
+          // bytes and refuses a React Native uri part ("Unsupported FormDataPart").
+          ({ text } = await transcribeDictation(pid, new File(uri), {
+            surface: 'mobile',
+            signal: abort.signal,
+          }));
         } catch (error) {
           // Cancelled or unmounted meanwhile: the clip stays on disk.
           if (session.current !== s) return;
@@ -299,7 +301,7 @@ export function useDictation({
       // Reject stale toast closures, foreign clips, and a clip already consumed elsewhere.
       const own = `dictation-${userRef.current}-${projectRef.current}-`;
       if (!uri.split('/').at(-1)?.startsWith(own)) return;
-      const s: DictationSession = { userId: userRef.current, projectId: projectRef.current, draftKey: draftKeyRef.current ?? null, meter: null, upload: null, uri, dropped: false, saving: false };
+      const s: DictationSession = { userId: userRef.current, projectId: projectRef.current, draftKey: draftKeyRef.current ?? null, recording: false, upload: null, uri, dropped: false, saving: false };
       session.current = s;
       void upload(s, uri);
     },
@@ -310,10 +312,9 @@ export function useDictation({
 
   const finish = React.useCallback(async () => {
     const s = session.current;
-    if (!s || s.upload || !s.meter) return;
+    if (!s || s.upload || !s.recording) return;
     haptics.selection();
-    clearInterval(s.meter);
-    s.meter = null;
+    s.recording = false;
     setState('stopping');
     try {
       await recorder.stop();
@@ -345,7 +346,7 @@ export function useDictation({
     const uid = userRef.current;
     if (session.current || !pid || !uid || dictationReleased(uid)) return;
     haptics.tap();
-    const s: DictationSession = { userId: uid, projectId: pid, draftKey: draftKeyRef.current ?? null, meter: null, upload: null, uri: null, dropped: false, saving: false };
+    const s: DictationSession = { userId: uid, projectId: pid, draftKey: draftKeyRef.current ?? null, recording: false, upload: null, uri: null, dropped: false, saving: false };
     session.current = s;
     setState('starting');
 
@@ -386,14 +387,22 @@ export function useDictation({
       toast.error('The microphone is in use by another app.');
       return;
     }
+    s.recording = true;
     setState('listening');
-    s.meter = setInterval(() => {
-      if (session.current !== s) return;
+  }, [recorder, teardown, toast]);
+
+  React.useEffect(() => {
+    if (state !== 'listening') return;
+    const s = session.current;
+    if (!s || !s.recording) return;
+    const meterId = setInterval(() => {
+      if (session.current !== s || !s.recording) return;
       const status = recorder.getStatus();
       levels.value = pushLevel(levels.value, levelFromMetering(status.metering));
       if (status.durationMillis >= maxSeconds * 1000) void finish();
     }, METER_INTERVAL_MS);
-  }, [finish, levels, maxSeconds, recorder, teardown, toast]);
+    return () => clearInterval(meterId);
+  }, [finish, levels, maxSeconds, recorder, state]);
 
   const cancel = React.useCallback(() => {
     const s = session.current;
@@ -408,7 +417,7 @@ export function useDictation({
     }
     // Starting or stopping: `start` and `finish` delete the clip once they see this.
     s.dropped = true;
-    const recording = !!s.meter;
+    const recording = s.recording;
     teardown();
     if (recording) {
       recorder
@@ -431,7 +440,7 @@ export function useDictation({
   // stop the take while the app can still close the file, and send it.
   React.useEffect(() => {
     const subscription = AppState.addEventListener('change', (next) => {
-      if (next === 'background' && session.current?.meter) void finish();
+      if (next === 'background' && session.current?.recording) void finish();
     });
     return () => subscription.remove();
   }, [finish]);
@@ -442,7 +451,7 @@ export function useDictation({
       const s = session.current;
       if (!s) return;
       s.upload?.abort();
-      if (s.meter) clearInterval(s.meter);
+      s.recording = false;
       s.dropped = true;
       teardown();
       try { await recorder.stop(); } catch { /* already released */ }
@@ -458,8 +467,8 @@ export function useDictation({
       const s = session.current;
       if (!s) return;
       s.upload?.abort();
-      if (s.meter) {
-        clearInterval(s.meter);
+      if (s.recording) {
+        s.recording = false;
         // The recorder may already be released with the screen (which stops it too).
         try {
           void recorder.stop().catch(() => {});

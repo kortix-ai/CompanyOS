@@ -15,7 +15,7 @@
  */
 
 import { isMyKortixAgentName } from '@kortix/shared';
-import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
 
 /**
  * How a secret's value reaches the wire.
@@ -361,19 +361,41 @@ export type HandleParse =
  * and a bad tag (FORGED) stays distinguishable from a good tag on the wrong
  * session (STOLEN) — which are very different alerts.
  */
-export function parseHandle(value: string, rootSecret: string): HandleParse {
+export function parseHandle(value: string, rootSecret: string | readonly string[]): HandleParse {
+  // A list is the master keys a rotation keeps readable (shared/master-key.ts),
+  // current first: a handle minted before the rotation still parses.
+  const roots = typeof rootSecret === 'string' ? [rootSecret] : rootSecret;
   const marker = value.lastIndexOf(HANDLE_MARKER);
   if (marker < 0) return { ok: false, reason: 'not_a_handle' };
   const body = value.slice(marker + HANDLE_MARKER.length);
   if (body.length !== LOOKUP_LEN + TAG_LEN) return { ok: false, reason: 'not_a_handle' };
 
   const lookupId = body.slice(0, LOOKUP_LEN);
-  const tag = body.slice(LOOKUP_LEN);
-  const expected = tagFor(rootSecret, lookupId);
-  const a = Buffer.from(tag);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return { ok: false, reason: 'bad_tag' };
+  const tag = Buffer.from(body.slice(LOOKUP_LEN));
+  const genuine = roots.some((root) => {
+    const expected = Buffer.from(tagFor(root, lookupId));
+    return tag.length === expected.length && timingSafeEqual(tag, expected);
+  });
+  if (!genuine) return { ok: false, reason: 'bad_tag' };
   return { ok: true, lookupId, prefix: value.slice(0, marker) };
+}
+
+/**
+ * The stored handle rebuilt from its lookup id: the first root (master key)
+ * whose handle hashes to `handleHash`, or null when none does. During a
+ * master-key rotation a session keeps the handle it was given before it.
+ */
+export function remintHandle(input: {
+  lookupId: string;
+  prefix?: string | null;
+  handleHash: string;
+  rootSecrets: readonly string[];
+}): string | null {
+  for (const rootSecret of input.rootSecrets) {
+    const handle = mintHandle({ lookupId: input.lookupId, prefix: input.prefix, rootSecret });
+    if (createHash('sha256').update(handle).digest('hex') === input.handleHash) return handle;
+  }
+  return null;
 }
 
 /**
@@ -422,19 +444,24 @@ export type SecretWithheldReason =
   | 'no_session';
 
 /**
- * Whether a row's `strategy_locked` still binds. A lock exists for two rows
+ * Whether a row's `strategy_locked` still binds. A lock exists for three rows
  * that must never move into a sandbox env: a model subscription credential
- * (consumer `llm_gateway`, written by the provider OAuth flow) and a website
- * login (consumer `browser`, `projects/lib/browser-logins.ts`). A connector binding is
+ * (consumer `llm_gateway`, written by the provider OAuth flow), a website
+ * login (consumer `browser`, `projects/lib/browser-logins.ts`) and an
+ * App-only credential (strategy `runtime`, consumer `connector`,
+ * `projects/secrets/service-account.ts`). Any other connector binding is
  * guarded on its own (`secret_connector_binding_exists`) for as long as it
  * exists, and a value a person typed into a setup link is theirs to deliver as
  * they choose, so a stale lock on such a row does not bind. Pure.
  */
 export function secretStrategyLockHolds(row: {
   strategyLocked: boolean | null | undefined;
+  strategy: string | null | undefined;
   consumer: string | null | undefined;
 }): boolean {
-  return row.strategyLocked === true && (row.consumer === 'llm_gateway' || row.consumer === 'browser');
+  if (row.strategyLocked !== true) return false;
+  return row.consumer === 'llm_gateway' || row.consumer === 'browser' ||
+    (row.consumer === 'connector' && row.strategy === 'runtime');
 }
 
 /**

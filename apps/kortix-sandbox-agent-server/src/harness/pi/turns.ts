@@ -62,8 +62,8 @@ function mimeOf(log: { threads?: Array<{ messages?: Array<{ blocks?: unknown[] }
   return null
 }
 
-/** The runtime's prompt input, or the 400 that refuses the body. */
-function toPrompt(input: RuntimePromptInput): PromptInput | HarnessTurnResponse {
+/** The runtime's prompt input, or the 400 that refuses the body. The boot claim admits through it too (boot.ts). */
+export function toPrompt(input: RuntimePromptInput): PromptInput | HarnessTurnResponse {
   try {
     const prompt = parsePromptBody({
       ...(input.messageId ? { messageID: input.messageId } : {}),
@@ -195,7 +195,7 @@ export function createPiTurnService(runtime: () => PiRuntime | null): HarnessTur
           ...(body.message_id ? { messageID: body.message_id } : {}),
         })
       } catch (err) {
-        if (err instanceof CommandNotEnabled) return answer(403, { error: 'command_not_enabled', command: err.command, agent: err.agent })
+        if (err instanceof CommandNotEnabled) return answer(403, { error: 'command_not_enabled', code: 'command_not_enabled', command: err.command, agent: err.agent })
         return answer(400, { error: err instanceof Error ? err.message : String(err) })
       }
       try {

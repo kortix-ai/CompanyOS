@@ -60,6 +60,7 @@ export interface ComposerToolbarProps {
   /** Threaded through to ModelSelector so it can show its loading state —
    *  added on main while this toolbar was being extracted. */
   modelsLoading?: boolean;
+  onRetryModels?: () => void;
   selectedModel: { providerID: string; modelID: string } | null;
   onModelChange?: (model: { providerID: string; modelID: string } | null) => void;
   modelDefaultControls?: ModelDefaultControls;
@@ -134,10 +135,11 @@ export interface ComposerToolbarProps {
   /** The microphone (`DictationControl`), drawn right before Send. */
   dictation?: React.ReactNode;
   /**
-   * A dictation take is running: its Done button is the primary action, so
-   * Send steps aside. Stop stays while a turn runs.
+   * A dictation take in progress (`DictationBar`). It replaces the whole row:
+   * attach, pickers, the host slot and Send all step aside, and the take
+   * spans the full width. Stop stays while a turn runs.
    */
-  dictationActive?: boolean;
+  recordingBar?: React.ReactNode;
   onSubmit: () => void;
 }
 
@@ -145,6 +147,7 @@ export function ComposerToolbar({
   collapsed = false,
   models,
   modelsLoading,
+  onRetryModels,
   selectedModel,
   onModelChange,
   modelDefaultControls,
@@ -183,7 +186,7 @@ export function ComposerToolbar({
   attachmentUnsupported = null,
   call,
   dictation,
-  dictationActive = false,
+  recordingBar,
   onSubmit,
 }: ComposerToolbarProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
@@ -200,10 +203,61 @@ export function ComposerToolbar({
     if (!next) onReasoningMenuOpenChange?.(false);
   };
 
+  const sendStop = (
+    <SendStopControl
+      isSending={isSending}
+      isBusy={isBusy}
+      onStop={onStop}
+      stopDisabled={stopDisabled}
+      canStop={canStop}
+      escCount={escCount}
+      lockForQuestion={lockForQuestion}
+      questionButtonLabel={questionButtonLabel}
+      submitLabel={submitLabel}
+      questionCanAct={questionCanAct}
+      hasText={hasText}
+      canSubmit={canSubmit}
+      submitDisabled={submitDisabled}
+      disabled={disabled}
+      modelUnavailable={modelUnavailable}
+      agentUnavailable={agentUnavailable}
+      attachmentFailed={attachmentFailed}
+      attachmentUnsupported={attachmentUnsupported}
+      call={call}
+      onSubmit={onSubmit}
+    />
+  );
+
+  if (recordingBar) {
+    return (
+      <div className="kortix-composer-toolbar flex items-center gap-1.5 overflow-visible">
+        {recordingBar}
+        {/* Stop or nothing: Send, Submit and the question action step aside. */}
+        <SendStopControl
+          isSending={isSending}
+          isBusy={isBusy}
+          onStop={onStop}
+          stopDisabled={stopDisabled}
+          canStop={canStop}
+          stopOnly
+          escCount={escCount}
+          lockForQuestion={lockForQuestion}
+          questionCanAct={false}
+          hasText={false}
+          canSubmit={false}
+          submitDisabled
+          disabled={disabled}
+          modelUnavailable={false}
+          onSubmit={onSubmit}
+        />
+      </div>
+    );
+  }
+
   return (
     // Collapsed (`inline` composer, one row): the toolbar dissolves (`contents`) and its two halves
     // become the row's first and last columns, either side of the editor.
-    <div className={cn('kortix-composer-toolbar overflow-visible', collapsed ? 'contents' : 'flex items-center justify-between gap-1')}>
+    <div className={cn('kortix-composer-toolbar overflow-visible [&_button]:rounded-full', collapsed ? 'contents' : 'flex items-center justify-between gap-1')}>
       <div className={cn('flex min-w-0 items-center gap-1 overflow-visible', collapsed && 'col-start-1 row-start-1')}>
         {leading}
 
@@ -211,6 +265,7 @@ export function ComposerToolbar({
           <ModelSelector
             models={models}
             modelsLoading={modelsLoading}
+            onRetryModels={onRetryModels}
             selectedModel={selectedModel}
             onSelect={onModelChange!}
             providers={providers}
@@ -244,7 +299,6 @@ export function ComposerToolbar({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
                   disabled={rewind.pending || rewind.disabled}
                   onClick={rewind.onRestore}
                   className="text-muted-foreground hover:text-foreground gap-1.5"
@@ -270,28 +324,7 @@ export function ComposerToolbar({
 
         {dictation}
 
-        {(!dictationActive || isBusy) && <SendStopControl
-          isSending={isSending}
-          isBusy={isBusy}
-          onStop={onStop}
-          stopDisabled={stopDisabled}
-          canStop={canStop}
-          escCount={escCount}
-          lockForQuestion={lockForQuestion}
-          questionButtonLabel={questionButtonLabel}
-          submitLabel={submitLabel}
-          questionCanAct={questionCanAct}
-          hasText={hasText}
-          canSubmit={canSubmit}
-          submitDisabled={submitDisabled}
-          disabled={disabled}
-          modelUnavailable={modelUnavailable}
-          agentUnavailable={agentUnavailable}
-          attachmentFailed={attachmentFailed}
-          attachmentUnsupported={attachmentUnsupported}
-          call={call}
-          onSubmit={onSubmit}
-        />}
+        {sendStop}
       </div>
     </div>
   );

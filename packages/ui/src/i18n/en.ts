@@ -2544,7 +2544,8 @@ const catalog = {
       "description": "Agents need a model to run. Use your ChatGPT or Claude subscription, or any provider with your own key.",
       "ready": "{count, plural, one {# model ready} other {# models ready}}",
       "addKey": "Add provider key",
-      "readFailed": "The model list could not be read."
+      "readFailed": "The model list could not be read.",
+      "trialDescription": "Optional. Your free trial includes credits for Kortix models. Connect ChatGPT, Claude or your own key to use those instead."
     },
     "chat": {
       "title": "Add Kortix to {channel}",
@@ -2592,12 +2593,19 @@ const catalog = {
       "invalid": "Not an email: {value}",
       "empty": "Type at least one email.",
       "already": "These emails are already invited.",
-      "failed": "{email}: {reason}"
+      "failed": "{email}: {reason}",
+      "trialDescription": "Teammates share this workspace's agents, skills and memory. Each one gets an email once your free trial starts.",
+      "heldMeta": "Gets an email once your trial starts",
+      "added": "Added"
     },
     "finish": {
       "cta": "Open workspace",
-      "failed": "Setup could not be finished. {reason}"
-    }
+      "failed": "Setup could not be finished. {reason}",
+      "startTrial": "Start free trial",
+      "trialNote": "A card is required. No charge today.",
+      "checkoutFailed": "Could not open the trial checkout. Try again."
+    },
+    "signOut": "Sign out"
   },
   "firstChat": {
     "title": "Your first chat with Kortix",

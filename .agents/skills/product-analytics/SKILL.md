@@ -190,7 +190,8 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
 | `demo_booked` | web | a call was booked in the form's calendar | `source`, `location` |
 | `story_progress` | web | a scroll story (`/stories/<slug>`) passed 25, 50 or 75 % of the way to its last frame, or its last frame shows (100); once each per page view | `story` (slug), `percent` |
 | `auth_completed` | web | the browser lands after sign-up or sign-in. `signup`: the account is under 60 s old, or this is its first sign-in (no `terms_accepted_at` yet) within 7 days. `auth_event` stays in the URL until PostHog has the event (`auth-event-tracker.tsx`) | `kind` (`signup`/`login`), `method` |
-| `signup_question_answered` | web | a new person answers or skips a question between sign-up and the trial Checkout (`features/workspace/new/signup-questions.tsx`); sent on the click, so it survives a person who leaves at the card. Changing an answer sends it again | `question` (`heard_from`, `use_case`), `answer` (the option's id, or `skipped`) |
+| `signup_question_answered` | web | a new person answers or skips one of the two questions that open the setup, before their workspace exists (`features/workspace/new/signup-questions.tsx`); sent on the click. Changing an answer sends it again | `question` (`heard_from`, `use_case`), `answer` (the option's id, or `skipped`) |
+| `onboarding_step_viewed` | web | a step of the workspace setup shows (`packages/ui/src/workspace/home/workspace-onboarding-wizard.tsx`), also when the person comes back to it or reloads. The last one a person sent is where they left. For a new person the two `signup_question_answered` questions come before it and `checkout_started` after it | `step` (`profile`, `model`, `chat`, `apps`, `connect`, `invite`), `position`, `total` (both count the question asked before the wizard, when there is a trial Checkout) |
 | `screen_ready` | web | an app screen (signed-in and token pages; Speed Insights covers the rest) shows its data, once per navigation (`lib/analytics/screen-timing.ts`): the React Query reads behind it settled (no request for 0.5 s), or, on the session screen, the saved conversation is visible. A new session, a fully cached screen, a hidden tab and anything over 60 s send nothing | `screen` (route template, `/workspaces/:id`), `duration_ms`, `navigation` (`load`: from the browser's navigation start; `route`: from the in-app route change), `fetches` (React Query fetches it took) |
 | `setup_prompt_copied` | web | a Loopmaxxing copy button (or its C key) put the setup prompt on the clipboard | `template` (the one the prompt names, else `none`), `method` (`button`/`key`), `location` |
 | `agent_setup_cta_clicked` | web | "Set up with your coding agent" on the homepage opened its dialog (`features/marketing/agent-setup/agent-setup-cta.tsx`); once per click | `source` (`homepage`), `page_path`, `prompt_version` |
@@ -444,7 +445,7 @@ Examples:
 
 A viewer who types `kortix.com` by hand arrives as `$direct`. The sign-up
 question "How did you hear about Kortix?" catches them. Every new person sees
-it before the trial Checkout, next to "What will you use Kortix for?"
+it first, before "What will you use Kortix for?" and the rest of the setup
 (`apps/web/src/features/workspace/new/signup-questions.tsx`), and can skip
 both. The answers are `signup_question_answered` events; the use case is also
 saved on the workspace (`onboarding.use_case`). The "Kortix · Acquisition"

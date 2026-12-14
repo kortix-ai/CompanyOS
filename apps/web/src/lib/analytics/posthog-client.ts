@@ -6,8 +6,7 @@
  * fetched.
  *
  * No remote code. The `no-external` build never injects a script from
- * PostHog: not the remote-config `config.js`, not site apps. The one
- * extension we use, surveys, ships in our own bundle. Whoever administers the
+ * PostHog: not the remote-config `config.js`, not site apps. Whoever administers the
  * PostHog project cannot run code on kortix.com (GTM stays off signed-in
  * pages for the same reason).
  *
@@ -148,8 +147,6 @@ async function start(user: PostHogUser | null): Promise<PostHog | null> {
 
   const [{ default: posthog }] = await Promise.all([
     import('posthog-js/dist/module.no-external'),
-    // Registers itself on window.__PosthogExtensions__ before init reads it.
-    import('posthog-js/dist/surveys'),
     // Before the first event and the first snapshot of a masked page, so interface text
     // shows from the start. A public page indexes when the visitor signs in or opens a
     // private page (`setReplayUser`, `syncPostHogPage`).
@@ -208,10 +205,8 @@ async function start(user: PostHogUser | null): Promise<PostHog | null> {
     disable_web_experiments: true,
     disable_product_tours: true,
     disable_conversations: true,
-    // The app decides when a survey may pop (`survey-gate.ts`): PostHog's own
-    // loop popped the acquisition survey over the create-first-workspace
-    // landing of a zero-workspace account.
-    disable_surveys_automatic_display: true,
+    // The app asks its own questions (`SignupQuestions`); a PostHog popover never covers a page.
+    disable_surveys: true,
     before_send: (event) => (event ? scrubEvent(event, origin, uiText) : event),
     // Runs inside init, before the first event, so every event carries these.
     loaded: (client) =>

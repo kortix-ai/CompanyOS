@@ -30690,6 +30690,15 @@
     "setupFailedTitle": "Votre espace de travail n’est pas encore prêt",
     "setupFailedDescription": "Votre essai est actif et rien n’est perdu. Réessayez pour terminer la configuration."
   },
+  "signupQuestions": {
+    "heardFrom": {
+      "title": "Comment avez-vous connu Kortix ?",
+      "google_search": "Recherche Google",
+      "ai_assistant": "Assistant IA",
+      "friend_or_colleague": "Ami ou collègue",
+      "other": "Ailleurs"
+    }
+  },
   "connectorRulesDraft": {
     "unsaved": "Non enregistré",
     "changedCount": "{count, plural, one {# outil modifié} other {# outils modifiés}}",

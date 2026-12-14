@@ -30690,6 +30690,15 @@
     "setupFailedTitle": "Dein Workspace ist noch nicht bereit",
     "setupFailedDescription": "Deine Testphase ist aktiv, und nichts ist verloren. Versuche es erneut, um die Einrichtung abzuschließen."
   },
+  "signupQuestions": {
+    "heardFrom": {
+      "title": "Wie haben Sie von Kortix erfahren?",
+      "google_search": "Google-Suche",
+      "ai_assistant": "KI-Assistent",
+      "friend_or_colleague": "Freunde oder Kollegen",
+      "other": "Woanders"
+    }
+  },
   "connectorRulesDraft": {
     "unsaved": "Nicht gespeichert",
     "changedCount": "{count, plural, one {# Tool geändert} other {# Tools geändert}}",

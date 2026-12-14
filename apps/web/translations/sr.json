@@ -30690,6 +30690,15 @@
     "setupFailedTitle": "Tvoj radni prostor još nije spreman",
     "setupFailedDescription": "Tvoja probna verzija je aktivna i ništa nije izgubljeno. Pokušaj ponovo da završiš podešavanje."
   },
+  "signupQuestions": {
+    "heardFrom": {
+      "title": "Одакле знаш за Kortix?",
+      "google_search": "Google претрага",
+      "ai_assistant": "AI асистент",
+      "friend_or_colleague": "Пријатељ или колега",
+      "other": "На другом месту"
+    }
+  },
   "connectorRulesDraft": {
     "unsaved": "Није сачувано",
     "changedCount": "{count, plural, one {# алат промењен} few {# алата промењена} other {# алата промењено}}",

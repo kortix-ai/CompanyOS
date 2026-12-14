@@ -30690,6 +30690,15 @@
     "setupFailedTitle": "Il tuo workspace non è ancora pronto",
     "setupFailedDescription": "La tua prova è attiva e non hai perso nulla. Riprova per completare la configurazione."
   },
+  "signupQuestions": {
+    "heardFrom": {
+      "title": "Come hai conosciuto Kortix?",
+      "google_search": "Ricerca Google",
+      "ai_assistant": "Assistente IA",
+      "friend_or_colleague": "Amico o collega",
+      "other": "Altrove"
+    }
+  },
   "connectorRulesDraft": {
     "unsaved": "Non salvato",
     "changedCount": "{count, plural, one {# strumento modificato} other {# strumenti modificati}}",

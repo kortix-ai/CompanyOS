@@ -24,10 +24,11 @@ import { Label } from '../../primitives/label';
 import Loading from '../../primitives/loading';
 import { successToast } from '../../primitives/toast';
 import { UserAvatar } from '../../primitives/user-avatar';
+import { useUiViewerId } from '../../providers/ui-provider';
 
 export function GrantRequestsSection({
   workspaceId,
-  currentUserId,
+  currentUserId: suppliedUserId,
   personEmail,
   highlightId,
   sessionlessOnly,
@@ -45,6 +46,8 @@ export function GrantRequestsSection({
 }) {
   const t = useTranslations('grantRequests');
   const locale = useLocale();
+  const viewerId = useUiViewerId();
+  const currentUserId = suppliedUserId ?? viewerId;
   const query = useGrantRequests(workspaceId);
   const requests = (query.data?.requests ?? []).filter((request) => request.status === 'open' && (!sessionlessOnly || !request.session_id));
   const [errors, setErrors] = useState<Record<string, string>>({});

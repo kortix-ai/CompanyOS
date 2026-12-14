@@ -24,6 +24,7 @@ import {
   isSubmittable,
   type NewWorkspaceFormState,
 } from '@kortix/ui/workspace/new/new-workspace-form';
+import { rememberDraftStep } from '@kortix/ui/workspace/home/onboarding-draft';
 import { useCreateWorkspace } from '@kortix/ui/workspace/new/use-create-workspace';
 import { WorkspaceHandoff } from '@kortix/ui/workspace/new/workspace-handoff';
 import {
@@ -37,9 +38,8 @@ import { useAdminRole } from '@kortix/ui/internal/hooks/admin/use-admin-role';
 import { isAccountCreationRestricted, isBillingEnabled } from '@/lib/config';
 import { sanitizeAuthReturnUrl } from '@/lib/auth/return-url';
 import { cn, uiRoutes } from '@kortix/ui';
-import { openFirstWorkspaceTrial, openSignupTrialCheckout } from '@/features/billing/signup-trial';
 import { qk } from '@kortix/sdk/react';
-import { saveSignupUseCase, signupQuestionsDone } from './signup-answers';
+import { readSignupAnswers, saveSignupUseCase, signupQuestionsDone } from './signup-answers';
 import { SignupQuestions } from './signup-questions';
 
 /**
@@ -112,14 +112,12 @@ const ICON_WIDTH = '2.8rem';
  * invite.
  *
  * `firstWorkspace` (the chooser of a person with no workspace and no invite,
- * on a deployment with billing): `SignupQuestions` first, then the form
- * creates the workspace by itself, with its suggested name and no click
- * (KRTX-5516), the same single create with the same `idempotency_key`. The signup trial's Checkout opens when the
- * API offers one (`openSignupTrialCheckout`), as soon as the create is
- * accepted and before its repository exists (KRTX-5522); the Checkout's
- * return waits for the workspace (`SignupTrialReturnWatcher`). Without a
- * trial the workspace opens as usual. A failed create shows the form, its
- * error and Try again.
+ * on a deployment with billing): `SignupQuestions`, and behind the first answer
+ * the form creates the workspace by itself, with its suggested name and no
+ * click (KRTX-5516), the same single create with the same `idempotency_key`.
+ * Once both are done the workspace opens on its setup wizard, past the use
+ * case answered here; the wizard ends on the signup trial's Checkout. A failed
+ * create shows the form, its error and Try again.
  */
 export function WorkspaceCreateForm({
   connectComputer: connectComputerProp = false,
@@ -181,22 +179,10 @@ export function WorkspaceCreateForm({
   // One source for "is the icon column open" — the animation, the a11y
   // attributes and the inert gate all read the same value.
   const showIcon = state.name.trim().length > 0;
-  // The trial Checkout opens as soon as the create is accepted, while the
-  // repository is still being made (KRTX-5522); the create ends on the server
-  // after the page has left. The end of the create opens the workspace only
-  // when no Checkout opened, and asks for one itself on an API that reports
-  // no acceptance.
-  const trialCheckout = useRef<Promise<boolean> | null>(null);
-  const openTrial = (projectId: string, accountId: string) =>
-    openSignupTrialCheckout(projectId, accountId).catch(() => false);
   const queryClient = useQueryClient();
-  // No Checkout to return from: the setup wizard opens on the workspace, past
-  // the use case answered here.
-  const enterWithoutTrial = async (projectId: string) => {
-    const updated = await saveSignupUseCase(projectId);
-    if (updated) queryClient.setQueryData(qk.project.summary(projectId), updated);
-    router.replace(uiRoutes().project(encodeURIComponent(projectId)));
-  };
+  // The automatic create runs behind the questions, so it can end first: the
+  // workspace waits here until they are done.
+  const [firstCreated, setFirstCreated] = useState<string | null>(null);
   const {
     create,
     status,
@@ -205,20 +191,12 @@ export function WorkspaceCreateForm({
     canRetry,
     phase,
   } = useCreateWorkspace({
-    onAccepted: autoCreate
-      ? ({ account_id: accountId, project_id: projectId }) => {
-          trialCheckout.current = openTrial(projectId, accountId);
-        }
-      : undefined,
     enterProject: returnUrl
       ? () => router.replace(returnUrl)
       : connectComputer
         ? (projectId) => router.replace(`/workspaces/${encodeURIComponent(projectId)}/settings/computer`)
         : autoCreate
-          ? (projectId, project) =>
-              void (trialCheckout.current ?? openTrial(projectId, project.account_id)).then((opened) =>
-                opened ? undefined : enterWithoutTrial(projectId),
-              )
+          ? setFirstCreated
           : undefined,
   });
   const submitting = status === 'creating';
@@ -269,45 +247,36 @@ export function WorkspaceCreateForm({
     !submitting &&
     !restrictedOut;
 
-  // The questions come before the card and the workspace: once they are
-  // answered or skipped, in this browser, the automatic create starts.
+  // The automatic create: once, behind the first answer, when the suggested
+  // name and the directory are in. A person who answers nothing gets no
+  // workspace.
   const [questionsDone, setQuestionsDone] = useState(signupQuestionsDone);
+  const [answered, setAnswered] = useState(() => Boolean(readSignupAnswers().heard_from));
   const asking = autoCreate && !restrictedOut && !questionsDone;
-
-  // The one automatic create: once, when the suggested name and the directory
-  // are in. With the signup trial the workspace starts without a repository
-  // and the Checkout opens at once; its repository is made after the card
-  // (`openFirstWorkspaceTrial`). The API answering "no trial" means the usual
-  // create. A failed trial call keeps the form up with Try again, which asks
-  // for the trial again: the API reuses the account it made, so a Stripe
-  // error never turns into a second workspace without a trial.
-  const tTrial = useTranslations('signupTrial');
-  const [trialOpening, setTrialOpening] = useState(false);
-  const [trialFailed, setTrialFailed] = useState(false);
-  const startFirstWorkspace = useCallback(
-    (formState: NewWorkspaceFormState) => {
-      setTrialFailed(false);
-      setTrialOpening(true);
-      void openFirstWorkspaceTrial(formState.name.trim()).then(
-        (opened) => {
-          if (opened) return;
-          setTrialOpening(false);
-          void create(formState);
-        },
-        () => {
-          setTrialOpening(false);
-          setTrialFailed(true);
-        },
-      );
-    },
-    [create],
-  );
   const autoCreated = useRef(false);
   useEffect(() => {
-    if (!autoCreate || asking || autoCreated.current || !canSubmit) return;
+    if (!autoCreate || !answered || autoCreated.current || !canSubmit) return;
     autoCreated.current = true;
-    startFirstWorkspace(effectiveState);
-  }, [autoCreate, asking, canSubmit, effectiveState, startFirstWorkspace]);
+    void create(effectiveState);
+  }, [autoCreate, answered, canSubmit, effectiveState, create]);
+
+  // Open it on its setup wizard, past the use case: answered or skipped, it
+  // was asked once.
+  const enterFirstWorkspace = useCallback(
+    async (projectId: string) => {
+      const updated = await saveSignupUseCase(projectId);
+      if (updated) queryClient.setQueryData(qk.project.summary(projectId), updated);
+      if (readSignupAnswers().use_case === 'skipped') rememberDraftStep(projectId, 'model');
+      router.replace(uiRoutes().project(encodeURIComponent(projectId)));
+    },
+    [queryClient, router],
+  );
+  const entered = useRef(false);
+  useEffect(() => {
+    if (!firstCreated || asking || entered.current) return;
+    entered.current = true;
+    void enterFirstWorkspace(firstCreated);
+  }, [firstCreated, asking, enterFirstWorkspace]);
 
   return (
     // One state at a time, one swap — see the `SWAP_IN`/`SWAP_OUT` doc comment above.
@@ -319,9 +288,9 @@ export function WorkspaceCreateForm({
     <AnimatePresence mode="wait" initial={false}>
       {asking ? (
         <m.div key="questions" exit={{ opacity: 0, transition: SWAP_OUT }}>
-          <SignupQuestions onDone={() => setQuestionsDone(true)} />
+          <SignupQuestions onFirstAnswer={() => setAnswered(true)} onDone={() => setQuestionsDone(true)} />
         </m.div>
-      ) : submitting || trialOpening ? (
+      ) : submitting ? (
         <m.div
           key="handoff"
           initial={{ opacity: 0 }}
@@ -354,9 +323,8 @@ export function WorkspaceCreateForm({
             onSubmit={(event) => {
               event.preventDefault();
               setTouched(true);
-              if (!canSubmit || trialOpening) return;
-              if (autoCreate) startFirstWorkspace(effectiveState);
-              else void create(effectiveState);
+              if (!canSubmit) return;
+              void create(effectiveState);
             }}
           >
             {/* No card. A single question does not need a bordered surface. */}
@@ -513,20 +481,7 @@ export function WorkspaceCreateForm({
                 managed-git-unavailable 503 is a server configuration state,
                 and `retry` reuses the SAME idempotency key, so it can never
                 turn that into a success. */}
-            {trialFailed ? (
-              <div role="alert" className="flex flex-col items-center gap-1.5">
-                <p className="text-destructive text-center text-xs">{tTrial('offerFailed')}</p>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="text-muted-foreground hover:text-foreground"
-                  onClick={() => startFirstWorkspace(effectiveState)}
-                >
-                  {t('actions.tryAgain')}
-                </Button>
-              </div>
-            ) : null}
-                        {status === 'error' && createError ? (
+            {status === 'error' && createError ? (
               <div role="alert" className="flex flex-col items-center gap-1.5">
                 <p className="text-destructive text-center text-xs">{createError}</p>
                 {canRetry ? (

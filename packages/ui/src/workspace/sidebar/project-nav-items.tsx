@@ -271,6 +271,9 @@ function ReviewNavEntry({ projectId, counts }: { projectId: string; counts: bool
 function CustomizeNavEntry({ projectId }: { projectId: string }) {
   const t = useTranslations('sidebar');
   const tTabs = useTranslations('agentEditor.tabs');
+  const tBot = useTranslations('botPage');
+  // With `kortix_bot` on every agent is a Bot: the + says New Bot.
+  const botWords = useFeatureFlag(projectId, 'kortix_bot').enabled;
   const pathname = useUiPathname();
   const access = useCapabilityAccess(projectId);
   const canCreate = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE).allowed === true;
@@ -278,6 +281,7 @@ function CustomizeNavEntry({ projectId }: { projectId: string }) {
   const isMobile = useIsMobile();
   const { setOpenMobile } = useSidebar();
 
+  const newLabel = botWords ? tBot('newBot') : tTabs('newAgent');
   if (!access.settled || access.tabs.length === 0) return null;
   const hasAgents = access.tabs.includes('agent');
   const close = () => {
@@ -304,12 +308,12 @@ function CustomizeNavEntry({ projectId }: { projectId: string }) {
         </Link>
       </SidebarMenuButton>
       {hasAgents && canCreate && openNewAgent ? (
-        <Hint side="top" label={tTabs('newAgent')}>
+        <Hint side="top" label={newLabel}>
           <Button
             variant="secondary"
             size="icon-xs"
             type="button"
-            aria-label={tTabs('newAgent')}
+            aria-label={newLabel}
             className={NAV_ROW_ACTION_CLASS}
             onClick={() => {
               close();

@@ -1,18 +1,18 @@
 'use client';
 
 import { Alert, AlertDescription, AlertTitle } from '@kortix/ui/alert';
-import { Button } from '@kortix/ui/button';
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
+  InputGroupText,
 } from '@kortix/ui/input-group';
 import { KIND_GLYPH } from '@kortix/ui/kind-glyphs';
 import { cn } from '@kortix/ui/lib/utils';
 import Loading from '@kortix/ui/loading';
 import { ModalBody, ModalDescription, ModalHeader, ModalTitle } from '@kortix/ui/modal';
-import { ArrowRightIcon, LinkSimpleIcon, UploadSimpleIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowRightIcon, FileIcon, LinkSimpleIcon, XIcon } from '@phosphor-icons/react';
 import { AnimatePresence, motion, useReducedMotion, type Transition } from 'motion/react';
 
 import { GOOGLE_MARK } from './google-marks';
@@ -42,12 +42,12 @@ export function ImportView({ flow }: { flow: ImportFlow }) {
         <ModalTitle>{t('title')}</ModalTitle>
         <ModalDescription>{t('description')}</ModalDescription>
       </ModalHeader>
-      <ModalBody className="gap-6 px-2 pt-8 pb-2 sm:px-4">
+      <ModalBody className="flex flex-col gap-5 space-y-0 pt-8 pb-5">
         <div className="flex flex-col items-center gap-5 text-center">
           <PaperFan
             focus={file ? null : flow.linkKind}
             spread={dragging}
-            ext={extOf(file)}
+            file={file ? (flow.fileKind ?? 'file') : null}
             busy={pending}
           />
           <div className="flex flex-col gap-1.5">
@@ -67,7 +67,17 @@ export function ImportView({ flow }: { flow: ImportFlow }) {
           </div>
         </div>
 
-        {file ? <FileRow flow={flow} /> : <LinkField flow={flow} />}
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.div
+            key={file ? 'file' : 'link'}
+            initial={{ opacity: 0, filter: 'blur(2px)' }}
+            animate={{ opacity: 1, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, filter: 'blur(2px)' }}
+            transition={FADE}
+          >
+            {file ? <FileRow flow={flow} /> : <LinkField flow={flow} />}
+          </motion.div>
+        </AnimatePresence>
 
         <AnimatePresence mode="wait" initial={false}>
           {pending ? (
@@ -130,8 +140,8 @@ export function DropEdge({ active }: { active: boolean }) {
 function LinkField({ flow }: { flow: ImportFlow }) {
   const Mark = flow.linkKind ? GOOGLE_MARK[flow.linkKind] : null;
   return (
-    <InputGroup className="h-11 rounded-xl">
-      <InputGroupAddon className="ps-3.5">
+    <InputGroup>
+      <InputGroupAddon>
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.span
             key={flow.linkKind ?? 'link'}
@@ -159,64 +169,46 @@ function LinkField({ flow }: { flow: ImportFlow }) {
         data-testid="import-link"
         onChange={(e) => flow.setLink(e.target.value)}
       />
-      <InputGroupAddon align="inline-end" className="pe-1.5">
+    </InputGroup>
+  );
+}
+
+/** A chosen file, drawn in the link field's own shell: same height, edge and slots. */
+function FileRow({ flow }: { flow: ImportFlow }) {
+  const { file, fileKind, t } = flow;
+  if (!file) return null;
+  const Glyph = fileKind ? KIND_GLYPH[fileKind] : null;
+  return (
+    // It replaces the focused link field, so it takes the focus instead of the dialog frame.
+    <InputGroup tabIndex={-1} autoFocus data-testid="import-file-row">
+      <InputGroupAddon>{Glyph ? <Glyph /> : <FileIcon className="size-4" />}</InputGroupAddon>
+      <span className="min-w-0 flex-1 truncate ps-1.5 text-sm">{file.name}</span>
+      <InputGroupAddon align="inline-end">
+        <InputGroupText className="text-xs tabular-nums">{formatSize(file.size)}</InputGroupText>
         <InputGroupButton
-          size="sm"
-          variant="secondary"
+          size="icon-xs"
+          aria-label={t('removeFile')}
           disabled={flow.pending}
-          onClick={flow.openPicker}
-          data-testid="import-browse"
+          onClick={() => flow.choose(null)}
         >
-          <UploadSimpleIcon />
-          {flow.t('browse')}
+          <XIcon />
         </InputGroupButton>
       </InputGroupAddon>
     </InputGroup>
   );
 }
 
-/** A chosen file, in the field's place and at its height. */
-function FileRow({ flow }: { flow: ImportFlow }) {
-  const { file, fileKind, t } = flow;
-  if (!file) return null;
-  const Glyph = fileKind ? KIND_GLYPH[fileKind] : null;
-  return (
-    <motion.div
-      // It replaces the focused link field, so it takes the focus instead of the dialog frame.
-      tabIndex={-1}
-      autoFocus
-      className="flex h-11 items-center gap-2.5 rounded-xl border ps-3.5 pe-1.5 text-sm outline-none"
-      initial={{ opacity: 0, y: 4 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={FADE}
-      data-testid="import-file-row"
-    >
-      {Glyph ? <Glyph className="size-4 shrink-0" /> : null}
-      <span className="min-w-0 flex-1 truncate">{file.name}</span>
-      <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-        {formatSize(file.size)}
-      </span>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label={t('removeFile')}
-        disabled={flow.pending}
-        onClick={() => flow.choose(null)}
-      >
-        <XIcon />
-      </Button>
-    </motion.div>
-  );
-}
-
-/** "Google Sheets → Opens as an editable sheet": where the import comes from and what it opens as. */
+/**
+ * "Google Sheets → Opens as an editable sheet", or "PPTX → Opens as an editable deck": where the
+ * import comes from and what it opens as. A link and a file read the same way.
+ */
 function Becomes({ flow }: { flow: ImportFlow }) {
   const { result, linkKind, file, fileKind, t } = flow;
   if (!result) return null;
   const Mark = !file && linkKind ? GOOGLE_MARK[linkKind] : null;
   const glyphKind = result === 'file' ? fileKind : result;
   const Glyph = glyphKind ? KIND_GLYPH[glyphKind] : null;
+  const source = file ? (extOf(file) ?? '').toUpperCase() : t(`apps.${linkKind}`);
   return (
     <motion.div
       className="text-muted-foreground flex items-center justify-center gap-2 text-xs"
@@ -225,15 +217,15 @@ function Becomes({ flow }: { flow: ImportFlow }) {
       exit={{ opacity: 0 }}
       transition={FADE}
     >
-      {file ? null : (
-        <>
-          <span className="text-foreground flex items-center gap-1.5">
-            {Mark ? <Mark width={10} height={13} /> : null}
-            {t(`apps.${linkKind}`)}
-          </span>
-          <ArrowRightIcon className="size-3 shrink-0" aria-hidden />
-        </>
-      )}
+      <span className="text-foreground flex items-center gap-1.5">
+        {Mark ? (
+          <Mark width={10} height={13} />
+        ) : (
+          <FileIcon className="text-muted-foreground size-3.5" aria-hidden />
+        )}
+        {source}
+      </span>
+      <ArrowRightIcon className="size-3 shrink-0" aria-hidden />
       <span className="flex items-center gap-1.5">
         {Glyph ? <Glyph className="size-3.5" /> : null}
         {t(`becomes.${result}`)}
@@ -324,17 +316,22 @@ function Failure({ flow }: { flow: ImportFlow }) {
   );
 }
 
-/** A sheet of paper with a Google mark, or a file's extension. */
-function Paper({ kind, ext }: { kind?: ImportKind; ext?: string }) {
+type FileKind = NonNullable<ImportFlow['fileKind']> | 'file';
+
+/** A sheet of paper with a Google mark, or the glyph of what a chosen file opens as. */
+function Paper({ kind, file }: { kind?: ImportKind; file?: FileKind }) {
   const Mark = kind ? GOOGLE_MARK[kind] : null;
+  const Glyph = file && file !== 'file' ? KIND_GLYPH[file] : null;
   return (
-    <span className="bg-background flex h-[92px] w-[70px] flex-col items-center justify-center rounded-xl border shadow-[0_1px_2px_rgb(0_0_0/0.06),0_10px_24px_-10px_rgb(0_0_0/0.22)]"> {/* audit:allow paper illustration depth */}
+    <span
+      className="bg-background flex h-[92px] w-[70px] items-center justify-center rounded-xl border shadow-[0_1px_2px_rgb(0_0_0/0.06),0_10px_24px_-10px_rgb(0_0_0/0.22)]" /* audit:allow paper illustration depth */
+    >
       {Mark ? (
         <Mark width={28} height={37} />
+      ) : Glyph ? (
+        <Glyph className="size-9" />
       ) : (
-        <span className="text-muted-foreground font-mono text-xs font-medium tracking-wide uppercase"> {/* audit:allow file extension, data not a label */}
-          {ext}
-        </span>
+        <FileIcon className="text-muted-foreground size-9" />
       )}
     </span>
   );
@@ -349,12 +346,12 @@ const FAN: Record<ImportKind, { x: number; y: number; rotate: number }> = {
 function PaperFan({
   focus,
   spread,
-  ext,
+  file,
   busy,
 }: {
   focus: ImportKind | null;
   spread: boolean;
-  ext: string | null;
+  file: FileKind | null;
   busy: boolean;
 }) {
   const still = useReducedMotion();
@@ -363,8 +360,8 @@ function PaperFan({
     <div className="relative flex h-32 w-full items-center justify-center" aria-hidden>
       {GOOGLE_KINDS.map((kind) => {
         const base = FAN[kind];
-        const hidden = !!ext || (focus !== null && focus !== kind);
-        const front = !ext && focus === kind;
+        const hidden = !!file || (focus !== null && focus !== kind);
+        const front = !file && focus === kind;
         const bob = front && busy && !still;
         return (
           <motion.span
@@ -391,9 +388,9 @@ function PaperFan({
         );
       })}
       <AnimatePresence>
-        {ext ? (
+        {file ? (
           <motion.span
-            key={ext}
+            key={file}
             className="absolute z-10"
             initial={still ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.92, rotate: -4 }}
             animate={
@@ -404,7 +401,7 @@ function PaperFan({
             exit={{ opacity: 0, scale: 0.92, filter: 'blur(4px)' }}
             transition={busy && !still ? { ...SNAP, y: BOB } : SNAP}
           >
-            <Paper ext={ext} />
+            <Paper file={file} />
           </motion.span>
         ) : null}
       </AnimatePresence>

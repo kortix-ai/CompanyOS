@@ -19,7 +19,7 @@ import {
 import { cn, uiRoutes } from '@kortix/ui';
 import { cardPreviewApp, gridApps, hiddenApps } from '@kortix/ui/apps';
 import { Button } from '@kortix/ui/button';
-import { ButtonGroup, ButtonGroupSeparator } from '@kortix/ui/button-group';
+import { ButtonGroup } from '@kortix/ui/button-group';
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -410,13 +410,11 @@ export function LibraryView({
     return sortItems(
       [
         ...shownApps.filter(inSpace).map((app): LibraryItem => ({ type: 'app', app })),
-        ...shownArtifacts
-          .filter(inSpace)
-          .map((artifact): LibraryItem => ({
-            type: 'artifact',
-            artifact,
-            kind: artifactKind(artifact),
-          })),
+        ...shownArtifacts.filter(inSpace).map((artifact): LibraryItem => ({
+          type: 'artifact',
+          artifact,
+          kind: artifactKind(artifact),
+        })),
       ].filter((item) => tab === 'all' || itemTab(item) === tab),
       sort,
     );
@@ -1275,7 +1273,6 @@ function CreateMenu({
   return (
     <ButtonGroup className="ms-1">
       {menu}
-      <ButtonGroupSeparator />
       <Hint label={tImport('title')}>
         <Button
           size="icon"
@@ -1283,6 +1280,8 @@ function CreateMenu({
           disabled={pending}
           onClick={onImport}
           data-testid="library-import"
+          // A hairline inside the filled pair; a separator element would show the page through it.
+          className="before:bg-primary-foreground/25 relative before:absolute before:inset-y-1.5 before:left-0 before:w-px"
         >
           <UploadSimpleIcon />
         </Button>

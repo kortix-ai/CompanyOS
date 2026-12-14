@@ -3,6 +3,7 @@
 import { Button } from '@kortix/ui/button';
 import Loading from '@kortix/ui/loading';
 import { Modal, ModalContent, ModalFooter } from '@kortix/ui/modal';
+import { UploadSimpleIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 
 import { DropEdge, ImportView } from './import-view';
@@ -31,7 +32,7 @@ export function ImportDialog({
   const [busy, setBusy] = useState(false);
   return (
     <Modal open={open} onOpenChange={(next) => (next || !busy) && onOpenChange(next)}>
-      <ModalContent className="lg:max-w-xl">
+      <ModalContent className="lg:max-w-md">
         {/* The content mounts on each open, so every import starts empty. */}
         <ImportForm
           projectId={projectId}
@@ -75,7 +76,19 @@ function ImportForm(props: {
       data-testid="import-drop"
     >
       <ImportView flow={flow} />
-      <ModalFooter>
+      <ModalFooter className="pb-5" /* audit:allow the primitive footer has no bottom inset */>
+        <Button
+          type="button"
+          variant="ghost"
+          // Optically aligned: the icon, not the ghost padding, lines up with the field edge.
+          className="-ms-2 mr-auto"
+          disabled={pending}
+          onClick={flow.openPicker}
+          data-testid="import-browse"
+        >
+          <UploadSimpleIcon />
+          {t('browse')}
+        </Button>
         <Button type="button" variant="outline" onClick={flow.cancel}>
           {t('cancel')}
         </Button>

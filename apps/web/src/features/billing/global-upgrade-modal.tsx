@@ -529,6 +529,16 @@ function UpgradePlanCard({
   );
 }
 
+const COMPACT_NUMBER_FORMATS = new Map<string, Intl.NumberFormat>();
+function getCompactNumberFormat(locale: string): Intl.NumberFormat {
+  let formatter = COMPACT_NUMBER_FORMATS.get(locale);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, { notation: 'compact' });
+    COMPACT_NUMBER_FORMATS.set(locale, formatter);
+  }
+  return formatter;
+}
+
 /**
  * Free's price row, in the credits ladder's layout: the credits on the left,
  * the price and the agent hours on the right. Both columns then read the same
@@ -537,7 +547,7 @@ function UpgradePlanCard({
 function FreePriceRow() {
   const t = useTranslations('billing.credits.tiers');
   const locale = useLocale();
-  const compact = new Intl.NumberFormat(locale, { notation: 'compact' }).format(FREE_MONTHLY_CREDITS);
+  const compact = getCompactNumberFormat(locale).format(FREE_MONTHLY_CREDITS);
   const label = t('credits', { credits: compact });
   // A locale that puts the unit first keeps the whole label at one size.
   const unit = label.startsWith(compact) ? label.slice(compact.length).trim() : null;

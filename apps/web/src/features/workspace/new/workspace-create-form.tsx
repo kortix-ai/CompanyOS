@@ -24,7 +24,6 @@ import {
   isSubmittable,
   type NewWorkspaceFormState,
 } from '@kortix/ui/workspace/new/new-workspace-form';
-import { rememberDraftStep } from '@kortix/ui/workspace/home/onboarding-draft';
 import { useCreateWorkspace } from '@kortix/ui/workspace/new/use-create-workspace';
 import { WorkspaceHandoff } from '@kortix/ui/workspace/new/workspace-handoff';
 import {
@@ -40,7 +39,7 @@ import { sanitizeAuthReturnUrl } from '@/lib/auth/return-url';
 import { cn, uiRoutes } from '@kortix/ui';
 import { qk } from '@kortix/sdk/react';
 import { readSignupAnswers, saveSignupUseCase, signupQuestionsDone } from './signup-answers';
-import { SignupQuestions } from './signup-questions';
+import { continueSetupIn, SignupQuestions } from './signup-questions';
 
 /**
  * The form <-> `WorkspaceHandoff` swap's ONLY transition — a plain opacity
@@ -266,7 +265,7 @@ export function WorkspaceCreateForm({
     async (projectId: string) => {
       const updated = await saveSignupUseCase(projectId);
       if (updated) queryClient.setQueryData(qk.project.summary(projectId), updated);
-      if (readSignupAnswers().use_case === 'skipped') rememberDraftStep(projectId, 'model');
+      continueSetupIn(projectId);
       router.replace(uiRoutes().project(encodeURIComponent(projectId)));
     },
     [queryClient, router],
@@ -278,6 +277,19 @@ export function WorkspaceCreateForm({
     void enterFirstWorkspace(firstCreated);
   }, [firstCreated, asking, enterFirstWorkspace]);
 
+  // One screen from the first question to the opened workspace. It ends early
+  // only for a create that failed: the form says why and tries again.
+  if (asking || (autoCreate && !restrictedOut && status !== 'error')) {
+    return (
+      <SignupQuestions
+        creating={!asking}
+        phase={phase}
+        onFirstAnswer={() => setAnswered(true)}
+        onDone={() => setQuestionsDone(true)}
+      />
+    );
+  }
+
   return (
     // One state at a time, one swap — see the `SWAP_IN`/`SWAP_OUT` doc comment above.
     // `initial={false}` so neither side fades in on first paint. On success the
@@ -286,11 +298,7 @@ export function WorkspaceCreateForm({
     // the form branch: "Create a workspace" above a screen that is already
     // creating one is stale.
     <AnimatePresence mode="wait" initial={false}>
-      {asking ? (
-        <m.div key="questions" exit={{ opacity: 0, transition: SWAP_OUT }}>
-          <SignupQuestions onFirstAnswer={() => setAnswered(true)} onDone={() => setQuestionsDone(true)} />
-        </m.div>
-      ) : submitting ? (
+      {submitting ? (
         <m.div
           key="handoff"
           initial={{ opacity: 0 }}

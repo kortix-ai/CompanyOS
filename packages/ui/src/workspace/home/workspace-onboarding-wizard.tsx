@@ -5,7 +5,6 @@ import {
   getDiscoverConnector,
   getSlackInstallation,
   getSlackMode,
-  getWorkspaceModelPicker,
   inviteWorkspaceMember,
   listConnectors,
   setWorkspaceOnboardingComplete,
@@ -19,7 +18,6 @@ import {
 import { contract, FRESHNESS, qk, useTeamsInstall } from "@kortix/sdk/react";
 import {
   ArrowRightIcon,
-  KeyIcon,
   MagnifyingGlassIcon,
   UserIcon,
 } from "@phosphor-icons/react";
@@ -52,11 +50,6 @@ import { track } from "../../lib/telemetry";
 import { SessionDotMatrix } from "../../primitives/dot-matrix/session-dot-matrix";
 import { Skeleton } from "../../primitives/skeleton";
 import { UiLink } from "../../providers/ui-provider";
-import { isRunnableModel } from "../../session/models/model-availability";
-import { ModelConnectionLayoutContext } from "../../session/models/model-connection-layout";
-import { ConnectPlanRows } from "../../session/models/subscription-offer";
-import { useModelConnectionGate } from "../../session/models/use-model-connection-gate";
-import { flattenCatalog } from "../../session/models/use-workspace-model-gate";
 import {
   connectApp,
   connectMcpApp,
@@ -66,9 +59,12 @@ import {
   McpSignInUnavailableError,
   onboardingConnectRoute,
 } from "../projects/onboarding/connect-app";
+import { ChatPending, PICK_GRID, PICK_SCROLLER, PickSkeletons } from "./onboarding-cover";
 import {
+  forgetDraftStep,
   forgetOnboardingDraft,
   holdInvites,
+  readDraftAsked,
   readDraftStep,
   readHeldInvites,
   rememberDraftStep,
@@ -77,6 +73,7 @@ import {
 import { OnboardingFrame, SkipButton, StepActions } from "./onboarding-frame";
 import { OnboardingOptions, USE_CASE_ICONS } from "./onboarding-options";
 import {
+  ASKED_BEFORE,
   forgetSignupChannel,
   onboardingAppIds,
   profileToSave,
@@ -92,7 +89,7 @@ import {
 
 /**
  * The guided setup of a new workspace, before its first chat: who the team is,
- * which model runs, which tools the agents reach. Every answer is a real write
+ * where it talks, which tools the agents reach. Every answer is a real write
  * that the wizard waits for; a step a person skips stays "Not connected", never
  * "Connected". Finishing stamps the workspace onboarded
  * (`PATCH /workspaces/:id/onboarding`), then `onFinished` opens the first chat.
@@ -130,7 +127,7 @@ function WorkspaceOnboardingWizardState({
   const t = useTranslations("workspaceOnboarding");
   const savedProfile = readOnboardingProfile(project);
   const [step, setStep] = useState<OnboardingStep>(() =>
-    resumedOnboardingStep(readDraftStep(projectId), savedProfile),
+    resumedOnboardingStep(readDraftStep(projectId), savedProfile, readOnboardingChat()),
   );
   // The team chat `/signup` heard about. The browser holds it, so the server
   // render reads none and the client fills it in.
@@ -143,7 +140,6 @@ function WorkspaceOnboardingWizardState({
   const invitePermission = useCan({ accountId: project.account_id }, "member.invite");
   const canInvite = invitePermission.allowed === true || invitePermission.isLoading;
 
-  const models = useWorkspaceModels(projectId);
   const apps = useWorkspaceApps(projectId);
   const finish = useFinish(projectId, onFinished, checkout);
   // The apps picked on `apps`, in pick order; `connect` signs each one in.
@@ -169,17 +165,13 @@ function WorkspaceOnboardingWizardState({
 
   const steps = visibleOnboardingSteps({
     current: step,
-    modelReady: models.ready > 0,
     chat,
     invite: canInvite && !solo,
   });
   const index = steps.indexOf(step);
-  const go = (next: OnboardingStep) => {
-    rememberDraftStep(projectId, next);
-    setStep(next);
-  };
   // One event per step shown: the last one a person sent is where they left.
-  const asked = checkout ? ASKED_BEFORE : 0;
+  const [askedHere] = useState(() => readDraftAsked(projectId));
+  const asked = checkout ? ASKED_BEFORE : askedHere;
   const position = index + asked + 1;
   const total = steps.length + asked;
   useEffect(() => {
@@ -187,21 +179,15 @@ function WorkspaceOnboardingWizardState({
     // `position` and `total` settle as reads land; the step is what was viewed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
-  const next = () => go(steps[Math.min(index + 1, steps.length - 1)]);
+  // Kept for a reload, and for the cover that draws this screen before it can.
+  const signOut = checkout !== undefined;
+  useEffect(() => {
+    rememberDraftStep(projectId, step, { current: position - 1, total, asked, signOut });
+  }, [projectId, step, position, total, asked, signOut]);
+  const next = () => setStep(steps[Math.min(index + 1, steps.length - 1)]);
   // From the pick, the connect step is skipped when nothing is left to sign in.
   const afterApps =
     steps[index + 1] === "connect" && pending.length === 0 ? steps[index + 2] : steps[index + 1];
-
-  // The model step can be reached before the model read lands: a saved
-  // profile resumes on it, and a profile save that started before the read
-  // advances with the step list of that moment. The first time the step shows
-  // with the read settled, a runnable model skips it. A model connected later,
-  // on the step, shows as ready and waits for Continue.
-  const [modelChecked, setModelChecked] = useState(false);
-  if (!modelChecked && step === "model" && !models.loading) {
-    setModelChecked(true);
-    if (models.ready > 0) setStep(chat ? "chat" : "apps");
-  }
 
   const chatName = chat === "teams" ? t("chat.teams") : "Slack";
   const title =
@@ -210,8 +196,8 @@ function WorkspaceOnboardingWizardState({
   const description =
     step === "profile"
       ? null
-      : checkout && (step === "model" || step === "invite")
-        ? t(`${step}.trialDescription`)
+      : checkout && step === "invite"
+        ? t("invite.trialDescription")
         : t(`${step}.description`);
 
   return (
@@ -227,7 +213,7 @@ function WorkspaceOnboardingWizardState({
         disabled: finish.busy || connecting !== null,
         onSelect: (target) => {
           const picked = steps[target - asked];
-          go(picked === "connect" && pending.length === 0 ? "apps" : picked);
+          setStep(picked === "connect" && pending.length === 0 ? "apps" : picked);
         },
       }}
       // The pick holds a grid of the whole catalogue: it gets room for three columns.
@@ -240,8 +226,6 @@ function WorkspaceOnboardingWizardState({
           saved={savedProfile}
           onSaved={next}
         />
-      ) : step === "model" ? (
-        <ModelStep projectId={projectId} models={models} onNext={next} />
       ) : step === "chat" ? (
         <ChatStep
           projectId={projectId}
@@ -259,7 +243,7 @@ function WorkspaceOnboardingWizardState({
           signedIn={signedIn}
           onToggle={togglePicked}
           finish={finish}
-          onNext={afterApps ? () => go(afterApps) : undefined}
+          onNext={afterApps ? () => setStep(afterApps) : undefined}
           // The invite step waits on the permission probe: Continue holds
           // until it answers, so a denial never lands on that step.
           nextPending={invitePermission.isLoading}
@@ -293,9 +277,6 @@ export type OnboardingCheckout = {
   open: () => Promise<boolean>;
   signOut: () => void;
 };
-
-/** A setup that ends on a checkout starts with one question of the host's (`signup-questions.tsx`). */
-const ASKED_BEFORE = 1;
 
 /** The stored chat never changes while the wizard is open. */
 const noSubscription = () => () => {};
@@ -348,6 +329,8 @@ function useFinish(
       await queryClient.cancelQueries({
         queryKey: qk.project.summary(projectId),
       });
+      // Before the new row closes this screen: `OnboardingCover` stands behind it.
+      forgetDraftStep(projectId);
       queryClient.setQueryData(qk.project.summary(projectId), updated);
       // No checkout after all: the invites that waited for it go out now.
       await sendHeldInvites(projectId);
@@ -437,119 +420,6 @@ function ProfileStep({
   );
 }
 
-type ModelsView = {
-  loading: boolean;
-  failed: boolean;
-  ready: number;
-  retry: () => void;
-};
-
-/**
- * How many models this viewer can run, from the model list the composer reads.
- * Not the workspace gate's open/blocked verdict: that is a navigation policy,
- * and it can open on a remembered or failed read.
- */
-function useWorkspaceModels(projectId: string): ModelsView {
-  const query = useQuery({
-    queryKey: qk.project.modelPicker(projectId),
-    queryFn: () => getWorkspaceModelPicker(projectId),
-    ...contract("config"),
-    retry: false,
-    // A model connected in the provider dialog or in another tab shows up here.
-    refetchInterval: (current) =>
-      current.state.data &&
-      !flattenCatalog(current.state.data).some(isRunnableModel)
-        ? 10_000
-        : false,
-  });
-  return {
-    loading: query.isLoading,
-    failed: query.isError,
-    ready: query.data
-      ? flattenCatalog(query.data).filter(isRunnableModel).length
-      : 0,
-    retry: () => void query.refetch(),
-  };
-}
-
-function ModelStep({
-  projectId,
-  models,
-  onNext,
-}: {
-  projectId: string;
-  models: ModelsView;
-  onNext: () => void;
-}) {
-  const t = useTranslations("workspaceOnboarding");
-  const { openConnectProvider, modal } = useModelConnectionGate(undefined, {
-    projectId,
-  });
-  return (
-    <div className="flex flex-col gap-5">
-      {modal}
-      {models.loading ? (
-        <Skeleton className="h-12 w-full" />
-      ) : models.failed ? (
-        <Alert variant="destructive">
-          <AlertDescription>{t("model.readFailed")}</AlertDescription>
-          <AlertActions>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={models.retry}
-            >
-              {t("tryAgain")}
-            </Button>
-          </AlertActions>
-        </Alert>
-      ) : models.ready > 0 ? (
-        <div className="bg-popover flex items-center gap-3 rounded-lg border px-3 py-3 text-sm">
-          <StatusMark done />
-          <span className="text-foreground">
-            {t("model.ready", { count: models.ready })}
-          </span>
-        </div>
-      ) : (
-        <>
-          <ModelConnectionLayoutContext.Provider value="above">
-            <ConnectPlanRows
-              projectId={projectId}
-              dismissible={false}
-              className="sm:grid-cols-1"
-            />
-          </ModelConnectionLayoutContext.Provider>
-          <Button
-            type="button"
-            variant="outline"
-            size="lg"
-            className="w-full gap-1.5"
-            onClick={() => openConnectProvider("providers")}
-          >
-            <KeyIcon className="size-4 shrink-0" />
-            {t("model.addKey")}
-          </Button>
-        </>
-      )}
-      <StepActions>
-        {models.ready > 0 ? (
-          <Button
-            type="button"
-            size="lg"
-            className="hit-area-y-1 w-full gap-1.5"
-            onClick={onNext}
-          >
-            {t("continue")}
-            <ArrowRightIcon className="size-4 shrink-0" />
-          </Button>
-        ) : (
-          <SkipButton onClick={onNext} />
-        )}
-      </StepActions>
-    </div>
-  );
-}
-
 /** A Teams install the bot can answer in: published, or one that never publishes. */
 function teamsLive(
   install: { publishState?: string | null } | null | undefined,
@@ -595,6 +465,7 @@ function ChatStep({
   const Mark = chat === "teams" ? MicrosoftTeams : Slack;
   const name = chat === "teams" ? t("chat.teams") : "Slack";
 
+  if (chat === "slack" ? apps.slackLoading : teams.isLoading) return <ChatPending skip={<SkipButton onClick={onNext} />} />;
   if (done) {
     return (
       <>
@@ -646,7 +517,8 @@ function ChatStep({
 }
 
 type AppsView = {
-  loading: boolean;
+  /** Until then, neither how Slack installs here nor whether it is in is known. */
+  slackLoading: boolean;
   failed: boolean;
   connectors: AdminConnector[];
   slackInstalled: boolean;
@@ -677,7 +549,7 @@ function useWorkspaceApps(projectId: string): AppsView {
   const connectors = connectorsQuery.data?.connectors ?? [];
   const slackInstalled = Boolean(slackInstall.data);
   return {
-    loading: connectorsQuery.isLoading || slackInstall.isLoading,
+    slackLoading: slackInstall.isLoading || slackMode.isLoading,
     failed: connectorsQuery.isError || slackInstall.isError,
     connectors,
     slackInstalled,
@@ -704,8 +576,6 @@ function connectorState(
 
 /** Team chats have their own step (from `/signup`) and their own page: never a tool row. */
 const CHAT_APPS = new Set(["slack", "microsoft-teams", "microsoftteams", "teams", "telegram", "discord", "whatsapp"]);
-/** Skeleton tiles while the catalogue's first page loads: four rows of the grid. */
-const PICK_SKELETONS = 12;
 
 /** Whether the step can sign this app in, in place: a team chat or an app with no one-click route never shows. */
 function pickable(entry: CatalogEntry): boolean {
@@ -844,20 +714,16 @@ function AppsStep({ projectId, useCase, apps, picked, pendingCount, signedIn, on
         />
       </InputGroupSearch>
       {/* The grid scrolls in place, so Continue stays on screen with any number of apps. */}
-      <FadedScrollArea fadeColor="from-background" rootClassName="mt-3 h-[min(24rem,calc(100dvh-24rem))] min-h-32" className="-mx-1 px-1">
+      <FadedScrollArea fadeColor="from-background" rootClassName={PICK_SCROLLER} className="-mx-1 px-1">
         <div className={cn("pb-1", catalog.isRefreshing && "opacity-60 transition-opacity duration-fast")}>
           {loading ? (
-            <div aria-label={t("apps.loading")} className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {Array.from({ length: PICK_SKELETONS }, (_, position) => (
-                <Skeleton key={position} className="h-12 w-full" />
-              ))}
-            </div>
+            <PickSkeletons />
           ) : shown.length === 0 ? (
             <p className="text-muted-foreground py-10 text-center text-sm">
               {t("apps.noMatch", { query: catalog.activeQuery })}
             </p>
           ) : (
-            <ul aria-label={t("apps.title")} className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <ul aria-label={t("apps.title")} className={PICK_GRID}>
               {shown.map((entry) => {
                 const connected =
                   signedIn.has(appNameKey(entry.name)) ||

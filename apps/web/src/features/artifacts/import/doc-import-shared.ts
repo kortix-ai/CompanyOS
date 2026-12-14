@@ -41,7 +41,9 @@ export function cleanImportedHtml(html: string): string {
     if (!/^(https?:|mailto:|#)/i.test(href.trim())) a.removeAttribute('href');
   });
   doc.body.querySelectorAll('img').forEach((img) => {
-    if (!img.getAttribute('src')) img.remove();
+    // A remote picture would load for every reader of the doc: keep only embedded ones.
+    const src = img.getAttribute('src') ?? '';
+    if (!src || /^(https?:)?\/\//i.test(src.trim())) img.remove();
   });
   doc.body.querySelectorAll('h1, h2, h3, h4, h5, h6, p').forEach((el) => {
     if (!(el.textContent ?? '').trim() && !el.querySelector('img, br')) el.remove();

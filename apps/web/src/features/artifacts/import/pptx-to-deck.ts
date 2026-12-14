@@ -837,10 +837,13 @@ async function renderFrame(
   // An embedded object (an Excel sheet, an equation) carries a picture of itself.
   const fallbackPic = find(data, 'p:pic');
   if (fallbackPic) return renderPicture(ctx, fallbackPic, part, parts, transform, box);
-  if (uri.endsWith('/chart')) skip(ctx, 'chart');
-  else if (uri.endsWith('/diagram')) skip(ctx, 'smartArt');
-  else skip(ctx, 'object');
-  return null;
+  const what = uri.endsWith('/chart') ? 'chart' : uri.endsWith('/diagram') ? 'smartArt' : 'object';
+  skip(ctx, what);
+  // A placeholder in the frame's place, so a missing chart reads as missing, not as never there.
+  const label = { chart: 'Chart', smartArt: 'Diagram', object: 'Embedded object' }[what];
+  return `<div data-kind="text" data-el="${id(ctx)}" data-import-placeholder="${what}" style="${escapeAttr(
+    `${boxStyle(box)};display:flex;align-items:center;justify-content:center;border:2px dashed #9ca3af;border-radius:12px;color:#6b7280;font-size:28px;text-align:center`,
+  )}"><p>${label} not imported: open the original file to see it</p></div>`;
 }
 
 function renderTable(ctx: Context, table: XNode, box: Box, parts: SlideParts): string {

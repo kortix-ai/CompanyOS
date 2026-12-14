@@ -78,7 +78,7 @@ export function isLegacy(format: ImportFormat | LegacyFormat): format is LegacyF
 /** A file's format from its name (and, without an extension, its MIME type). Null: not importable. */
 export function formatOfFile(name: string, mime = ''): ImportFormat | LegacyFormat | null {
   const ext = /\.([a-z0-9]+)$/i.exec(name.trim())?.[1]?.toLowerCase();
-  if (ext && EXTENSIONS[ext]) return EXTENSIONS[ext];
+  if (ext && Object.hasOwn(EXTENSIONS, ext)) return EXTENSIONS[ext];
   const type = mime.toLowerCase();
   if (type.includes('presentationml')) return 'pptx';
   if (type.includes('wordprocessingml')) return 'docx';

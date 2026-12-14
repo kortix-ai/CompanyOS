@@ -234,9 +234,10 @@ function odtInline(node: XNode, ctx: OdtContext): string {
       case 'draw:frame': {
         const image = child(c, 'draw:image');
         const href = image?.attrs['xlink:href'];
-        if (href && !/^[a-z]+:/i.test(href)) {
+        const ext = (href?.split('.').pop() ?? '').toLowerCase();
+        // Only a picture with a known image extension; anything else could name a path.
+        if (href && !/^[a-z]+:/i.test(href) && /^(png|jpe?g|gif|webp)$/.test(ext)) {
           ctx.n += 1;
-          const ext = (href.split('.').pop() ?? 'png').toLowerCase();
           const path = `media/image-${String(ctx.n).padStart(2, '0')}.${ext === 'jpeg' ? 'jpg' : ext}`;
           ctx.pictures.push({ href, path });
           out += `<img src="${path}" alt="">`;

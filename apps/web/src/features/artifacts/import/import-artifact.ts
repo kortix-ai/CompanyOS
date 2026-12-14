@@ -241,7 +241,7 @@ async function convertDeck(bytes: Uint8Array, title: string): Promise<PreparedIm
       content:
         name === deck.title
           ? html
-          : html.replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(name)}</title>`),
+          : html.replace(/<title>[^<]*<\/title>/, () => `<title>${escapeHtml(name)}</title>`),
     },
   };
   for (const [path, data] of Object.entries(assets))

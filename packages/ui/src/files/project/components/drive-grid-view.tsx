@@ -37,7 +37,7 @@ import {
   TrashIcon,
 } from '@phosphor-icons/react';
 import { useTranslations } from '../../../i18n';
-import { type ComponentType, memo, type ReactNode } from 'react';
+import { type ComponentType, memo, type ReactNode, useState } from 'react';
 import { useDriveRowInteractions } from './use-drive-row-interactions';
 import { DriveFolderThumbnail, DriveThumbnail } from './drive-folder-thumbnail';
 import { useItemSelection } from './drive-selection';
@@ -321,6 +321,8 @@ const FolderCard = memo(function FolderCard({
 }: DriveGridItemProps) {
   const tHardcodedUi = useTranslations('hardcodedUi');
   const tDrives = useTranslations('drives');
+  const [contextOpen, setContextOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const {
     isDragOver, isDragging, isRenaming, setIsRenaming, renameName, setRenameName,
     renameInputRef, handleDragStart, handleDragEnd, handleDragOver, handleDragEnter,
@@ -354,7 +356,7 @@ const FolderCard = memo(function FolderCard({
   };
 
   return (
-    <ContextMenu>
+    <ContextMenu onOpenChange={setContextOpen}>
       <ContextMenuTrigger asChild>
         <div
           draggable={!isRenaming}
@@ -385,7 +387,7 @@ const FolderCard = memo(function FolderCard({
           {selectMode ? <SelectionCheck selected={selected} className="absolute top-2 left-2" /> : null}
 
           {!isRenaming && (
-            <DropdownMenu>
+            <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
               <DropdownMenuTrigger asChild>
                 <Button
                   onClick={(e) => e.stopPropagation()}
@@ -397,13 +399,15 @@ const FolderCard = memo(function FolderCard({
                   <MoreVertical weight="bold" className="size-3.5" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <FolderDriveMenuItems
-                  Item={DropdownMenuItem}
-                  Separator={DropdownMenuSeparator}
-                  {...folderMenuProps}
-                />
-              </DropdownMenuContent>
+              {menuOpen ? (
+                <DropdownMenuContent align="end">
+                  <FolderDriveMenuItems
+                    Item={DropdownMenuItem}
+                    Separator={DropdownMenuSeparator}
+                    {...folderMenuProps}
+                  />
+                </DropdownMenuContent>
+              ) : null}
             </DropdownMenu>
           )}
 
@@ -431,18 +435,20 @@ const FolderCard = memo(function FolderCard({
           </div>
         </div>
       </ContextMenuTrigger>
-      <ContextMenuContent className="w-48">
-        {selection?.selectionMenu(node, ContextMenuItem, ContextMenuSeparator) ?? (
-          <>
-            <SelectMenuItem selection={selection} node={node} Item={ContextMenuItem} Separator={ContextMenuSeparator} />
-            <FolderDriveMenuItems
-              Item={ContextMenuItem}
-              Separator={ContextMenuSeparator}
-              {...folderMenuProps}
-            />
-          </>
-        )}
-      </ContextMenuContent>
+      {contextOpen ? (
+        <ContextMenuContent className="w-48">
+          {selection?.selectionMenu(node, ContextMenuItem, ContextMenuSeparator) ?? (
+            <>
+              <SelectMenuItem selection={selection} node={node} Item={ContextMenuItem} Separator={ContextMenuSeparator} />
+              <FolderDriveMenuItems
+                Item={ContextMenuItem}
+                Separator={ContextMenuSeparator}
+                {...folderMenuProps}
+              />
+            </>
+          )}
+        </ContextMenuContent>
+      ) : null}
     </ContextMenu>
   );
 });
@@ -464,6 +470,8 @@ const FileCard = memo(function FileCard({
 }: DriveGridItemProps) {
   const tHardcodedUi = useTranslations('hardcodedUi');
   const tDrives = useTranslations('drives');
+  const [contextOpen, setContextOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const {
     isDragging, isRenaming, setIsRenaming, renameName, setRenameName,
     renameInputRef, handleDragStart, handleDragEnd, startRenaming, confirmRename,
@@ -495,7 +503,7 @@ const FileCard = memo(function FileCard({
   };
 
   return (
-    <ContextMenu>
+    <ContextMenu onOpenChange={setContextOpen}>
       <ContextMenuTrigger asChild>
         <div
           draggable={!isRenaming}
@@ -537,7 +545,7 @@ const FileCard = memo(function FileCard({
           ) : null}
 
           {!isRenaming && (
-            <DropdownMenu>
+            <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
               <DropdownMenuTrigger asChild>
                 <Button
                   onClick={(e) => e.stopPropagation()}
@@ -549,13 +557,15 @@ const FileCard = memo(function FileCard({
                   <MoreVertical weight="bold" className="size-3.5" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <FileDriveMenuItems
-                  Item={DropdownMenuItem}
-                  Separator={DropdownMenuSeparator}
-                  {...fileMenuProps}
-                />
-              </DropdownMenuContent>
+              {menuOpen ? (
+                <DropdownMenuContent align="end">
+                  <FileDriveMenuItems
+                    Item={DropdownMenuItem}
+                    Separator={DropdownMenuSeparator}
+                    {...fileMenuProps}
+                  />
+                </DropdownMenuContent>
+              ) : null}
             </DropdownMenu>
           )}
 
@@ -585,18 +595,20 @@ const FileCard = memo(function FileCard({
           </div>
         </div>
       </ContextMenuTrigger>
-      <ContextMenuContent className="w-48">
-        {selection?.selectionMenu(node, ContextMenuItem, ContextMenuSeparator) ?? (
-          <>
-            <SelectMenuItem selection={selection} node={node} Item={ContextMenuItem} Separator={ContextMenuSeparator} />
-            <FileDriveMenuItems
-              Item={ContextMenuItem}
-              Separator={ContextMenuSeparator}
-              {...fileMenuProps}
-            />
-          </>
-        )}
-      </ContextMenuContent>
+      {contextOpen ? (
+        <ContextMenuContent className="w-48">
+          {selection?.selectionMenu(node, ContextMenuItem, ContextMenuSeparator) ?? (
+            <>
+              <SelectMenuItem selection={selection} node={node} Item={ContextMenuItem} Separator={ContextMenuSeparator} />
+              <FileDriveMenuItems
+                Item={ContextMenuItem}
+                Separator={ContextMenuSeparator}
+                {...fileMenuProps}
+              />
+            </>
+          )}
+        </ContextMenuContent>
+      ) : null}
     </ContextMenu>
   );
 });

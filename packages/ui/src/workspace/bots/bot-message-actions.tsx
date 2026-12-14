@@ -225,13 +225,33 @@ function RemindMeMenu({ text }: { text: string }) {
 /** The longest message excerpt a "Remind me" reminder carries (characters). */
 const REMIND_EXCERPT_MAX = 280;
 
+const remindTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+function getRemindTimeFormat(locale: string): Intl.DateTimeFormat {
+  let formatter = remindTimeFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' });
+    remindTimeFormatters.set(locale, formatter);
+  }
+  return formatter;
+}
+
+const remindDayTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+function getRemindDayTimeFormat(locale: string): Intl.DateTimeFormat {
+  let formatter = remindDayTimeFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+    remindDayTimeFormatters.set(locale, formatter);
+  }
+  return formatter;
+}
+
 function RemindMeSub({ projectId, sessionId, text }: { projectId: string; sessionId: string; text: string }) {
   const t = useTranslations('botPage.chat');
   const locale = useLocale();
   const create = useCreateSessionReminder(projectId, sessionId);
   const [now, setNow] = useState(() => new Date());
-  const time = (at: Date) => new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(at);
-  const dayTime = (at: Date) => new Intl.DateTimeFormat(locale, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(at);
+  const time = (at: Date) => getRemindTimeFormat(locale).format(at);
+  const dayTime = (at: Date) => getRemindDayTimeFormat(locale).format(at);
   const labels: Record<RemindPreset['id'], string> = { hour: t('remindIn1Hour'), later: t('remindLaterToday'), tomorrow: t('remindTomorrow') };
   const set = (at: Date, shown: string) => {
     const input = { prompt: t('remindPrompt', { text: replyExcerpt(markdownToPlainText(text), REMIND_EXCERPT_MAX) }), at: at.toISOString() };

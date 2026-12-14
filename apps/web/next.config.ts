@@ -490,6 +490,8 @@ const nextConfig = (): NextConfig => ({
       'date-fns',
       '@tanstack/react-query',
       'next-intl',
+      'motion',
+      '@base-ui/react',
     ],
   },
 

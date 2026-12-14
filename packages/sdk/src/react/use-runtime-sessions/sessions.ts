@@ -205,7 +205,17 @@ export function useForkSession() {
       });
       queryClient.setQueryData(runtimeKeys.runtimeSession(session.id), session);
       await queryClient.refetchQueries({
-        predicate: (query) => qk.project.scope('').slice(0, 2).every((part, index) => query.queryKey[index] === part),
+        type: 'active',
+        predicate: (query) => {
+          const key = query.queryKey;
+          return (
+            key[0] === 'kx' &&
+            key[1] === 'project' &&
+            typeof key[2] === 'string' &&
+            key[3] === 'sessions' &&
+            (key[4] === 'list' || key[4] === 'list-paged' || key[4] === 'list-children')
+          );
+        },
       });
     },
   });

@@ -438,6 +438,16 @@ function VersionRow({
   );
 }
 
+const versionDateFormatters = new Map<string, Intl.DateTimeFormat>();
+function getVersionDateFormat(locale: string): Intl.DateTimeFormat {
+  let formatter = versionDateFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
+    versionDateFormatters.set(locale, formatter);
+  }
+  return formatter;
+}
+
 function VersionModal({
   projectId,
   versionId,
@@ -506,7 +516,7 @@ function VersionModal({
             <ModalTitle>{version ? firstLine(version.message) || t('noMessage') : t('loadingTitle')}</ModalTitle>
             <ModalDescription>
               {version
-                ? `${version.author.label} · ${new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(version.created_at))}`
+                ? `${version.author.label} · ${getVersionDateFormat(locale).format(new Date(version.created_at))}`
                 : null}
             </ModalDescription>
           </ModalHeader>

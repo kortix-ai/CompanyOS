@@ -2522,6 +2522,7 @@ const catalog = {
     "progress": "Step {current} of {total}",
     "continue": "Continue",
     "skip": "Skip for now",
+    "skipSetup": "Skip setup",
     "tryAgain": "Try again",
     "connected": "Connected",
     "profile": {

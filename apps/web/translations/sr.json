@@ -4255,6 +4255,7 @@
     "progress": "Корак {current} од {total}",
     "continue": "Настави",
     "skip": "Прескочи за сада",
+    "skipSetup": "Прескочи подешавање",
     "tryAgain": "Покушај поново",
     "connected": "Повезано",
     "profile": {

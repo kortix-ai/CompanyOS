@@ -4255,6 +4255,7 @@
     "progress": "第 {current} 步，共 {total} 步",
     "continue": "继续",
     "skip": "暂时跳过",
+    "skipSetup": "跳过设置",
     "tryAgain": "重试",
     "connected": "已连接",
     "profile": {

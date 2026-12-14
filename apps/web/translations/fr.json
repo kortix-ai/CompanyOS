@@ -4255,6 +4255,7 @@
     "progress": "Étape {current} sur {total}",
     "continue": "Continuer",
     "skip": "Passer pour l'instant",
+    "skipSetup": "Passer la configuration",
     "tryAgain": "Réessayer",
     "connected": "Connecté",
     "profile": {

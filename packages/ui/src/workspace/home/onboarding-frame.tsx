@@ -15,7 +15,7 @@ import { KortixLogo } from "../../primitives/kortix-logo";
  * whole app: setup is the one thing to do, so nothing else (sidebar, composer)
  * competes with it. It closes only by finishing; Escape and outside clicks do
  * nothing. `onSignOut` adds the one other way out, for a setup that ends on a
- * checkout. The workspace wizard and the questions before it (apps/web
+ * checkout; without it, `action` (the wizard's Skip setup) takes that corner. The workspace wizard and the questions before it (apps/web
  * `signup-questions.tsx`) share it, so the two read as one flow.
  *
  * `still` draws the same screen as a picture under any dialog: nothing in it
@@ -68,6 +68,8 @@ type OnboardingScreenProps = {
   /** Room for a grid of three columns. */
   wide?: boolean;
   onSignOut?: () => void;
+  /** The header's right corner, when there is no `onSignOut`. */
+  action?: React.ReactNode;
   children: React.ReactNode;
 };
 
@@ -78,6 +80,7 @@ function OnboardingScreen({
   progress,
   wide = false,
   onSignOut,
+  action,
   children,
   headingId,
 }: OnboardingScreenProps & { headingId?: string }) {
@@ -94,6 +97,10 @@ function OnboardingScreen({
 
   return (
     <>
+      {/* On desktop the header drops below the window controls (the macOS
+          lights, the Windows caption buttons), so its right corner is never
+          under Close. Nothing on the web. */}
+      <div className="kx-titlebar-spacer" aria-hidden />
       <header className="grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center px-5">
         <KortixLogo size={20} variant="icon" className="text-foreground" />
         <StepNav
@@ -116,6 +123,8 @@ function OnboardingScreen({
           >
             {t("signOut")}
           </Button>
+        ) : action ? (
+          <div className="flex justify-end">{action}</div>
         ) : null}
       </header>
       {/* The step sits in the middle of the screen; a long step scrolls
@@ -149,8 +158,16 @@ export function StepActions({ children, className }: { children: React.ReactNode
   return <div className={cn("mt-8 flex flex-col items-center gap-2", className)}>{children}</div>;
 }
 
-/** The quiet way past an optional step. */
-export function SkipButton({ onClick, disabled = false }: { onClick: () => void; disabled?: boolean }) {
+/** The quiet way past an optional step, or past the whole setup. */
+export function SkipButton({
+  onClick,
+  disabled = false,
+  label,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+  label?: string;
+}) {
   const t = useTranslations("workspaceOnboarding");
   return (
     <Button
@@ -160,7 +177,7 @@ export function SkipButton({ onClick, disabled = false }: { onClick: () => void;
       disabled={disabled}
       onClick={onClick}
     >
-      {t("skip")}
+      {label ?? t("skip")}
     </Button>
   );
 }

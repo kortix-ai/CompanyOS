@@ -39,6 +39,12 @@ export const SETUP_EVENTS = [
    * finished is `checkout_started`.
    */
   'onboarding_step_viewed',
+  /**
+   * "Skip setup" stamped the workspace onboarded from a step before the last (KRTX-5545), once,
+   * after the stamp held. `step`, `position`, `total`: the step it was pressed on. A refused
+   * stamp sends nothing. Only a setup with no trial Checkout offers it.
+   */
+  'onboarding_setup_skipped',
 ] as const;
 
 /** Acquisition journey in the browser: marketing CTA → auth. Checkout and payment are API events. */

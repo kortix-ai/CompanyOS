@@ -604,7 +604,7 @@ describe('configPathOf: the inverse of treePath, for the Files tree', () => {
   });
 });
 
-describe('the seed invariant: a seeded agent\'s level equals its live level, at every path, for every action set', () => {
+describe('the seed invariant: a seeded agent\'s level equals its live level, at every path, for every action set; another agent\'s file only with `project.agent.write` (AD56)', () => {
   const READ = 'project.file.read';
   // The agent is `alpha`. A skill remove also needs write on `agents` (configWriteTargets): the skill-remove target.
   const layouts: Array<{ root: string; agentFile: string; paths: string[] }> = [
@@ -666,7 +666,10 @@ describe('the seed invariant: a seeded agent\'s level equals its live level, at 
         for (const path of paths) {
           const atSeed = configAccessLevel(path, { writes: new Set(held), hidden: null }, seeded);
           const atLive = configAccessLevel(path, { writes: liveWrites, hidden: null }, live);
-          expect([root, path, held, atSeed]).toEqual([root, path, held, atLive]);
+          // AD56: an agent that may not edit agents starts with its own file only.
+          const tree = levelTreePath(path, root);
+          const anothers = (tree === '/Agents' || tree.startsWith('/Agents/')) && tree !== '/Agents/alpha.yaml';
+          expect([root, path, held, atSeed]).toEqual([root, path, held, anothers && !may(AGENT) ? 'none' : atLive]);
         }
       }
     });

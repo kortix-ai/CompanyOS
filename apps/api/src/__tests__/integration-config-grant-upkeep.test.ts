@@ -265,7 +265,6 @@ describe('a renamed agent (T16)', () => {
       ].sort((a, b) => a[0]!.localeCompare(b[0]!)),
     );
     expect(rowsOf(rows, 'scribe')).toEqual([
-      ['/Agents', 'read'],
       ['/Agents/scribe.yaml', 'read'],
     ]);
   });
@@ -303,7 +302,6 @@ describe('a rename moves only the grants its writer may share (AD18)', () => {
     expect(await rename(as, w)).toMatchObject({ status: 200, body: { status: 'applied' } });
     const rows = await configRows(w);
     expect(rowsOf(rows, 'scribe')).toEqual([
-      ['/Agents', 'read'],
       ['/Agents/scribe.yaml', 'read'],
     ]);
     expect(rowsOf(rows, 'reader')).toEqual([]);
@@ -319,7 +317,6 @@ describe('a rename moves only the grants its writer may share (AD18)', () => {
     const { w } = await renameWorld();
     expect(await rename(w, w)).toMatchObject({ status: 200, body: { status: 'applied' } });
     expect(rowsOf(await configRows(w), 'scribe')).toEqual([
-      ['/Agents', 'read'],
       ['/Agents/scribe.yaml', 'read'],
       ['/Config', 'write'],
       ['/Skills', 'write'],
@@ -340,7 +337,6 @@ describe('a renamed agent onto a name whose service account still holds grants (
     await left('/Skills/triage', 'manage', 'system');
     await save(w, [{ path: 'agents/scribe.yaml', content: agentFile('scribe', LISTS.reader!) }], ['agents/reader.yaml']);
     expect(rowsOf(await configRows(w), 'scribe')).toEqual([
-      ['/Agents', 'read'],
       ['/Agents/scribe.yaml', 'read'],
     ]);
     expect(rowsOf(await configRows(w), 'reader')).toEqual([]);

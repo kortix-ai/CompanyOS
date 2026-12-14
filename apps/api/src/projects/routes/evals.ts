@@ -58,7 +58,7 @@ import { assertProjectCapability, loadProjectForUser, projectCapabilityAllowed }
 import { projectsApp } from '../lib/app';
 import { assertMayRunAgent } from '../lib/agent-access';
 import { projectReadView } from '../lib/project-read-view';
-import { hiddenResourcesForRequest, resourceDenierAtRef } from '../lib/project-resources';
+import { hiddenResourcesForRequest, resourceDenierAtRef, resourceDeniersAtRefs } from '../lib/project-resources';
 
 type EvalContextC = Context<AppEnv>;
 const projectParams = z.object({ workspaceId: z.string() });
@@ -95,6 +95,9 @@ async function scopeOf(c: EvalContextC, need: 'read' | 'repo' | 'run' | 'admin' 
 /** May the caller open `ref` (`refsVisible`)? A branch of a session they may not open reads as a missing ref. */
 const refVisibleTo = (c: EvalContextC, loaded: Loaded) => async (ref: string) => (await projectReadView(c, loaded)).refsVisible(ref);
 
+/** The versions one page of jobs is judged at: a page of the web. A job past them shows no config of its suite (`config_withheld`). */
+const JOB_VERSIONS_MAX = 100;
+
 /**
  * What the caller may run and read. `mayRun`: the session create's own gates
  * for a named agent (it may be run, and the role reads agents), asked for
@@ -122,6 +125,19 @@ function callerScope(c: EvalContextC, loaded: Loaded): CallerScope {
     },
     hides: (commit) => test(commit, 'file'),
     unlists: (commit) => test(commit, 'entry'),
+    readAt: async (commits) => {
+      if (await canReadRepo(c, loaded)) {
+        const denierAt = await resourceDeniersAtRefs(ctx, commits, JOB_VERSIONS_MAX);
+        return (commit) => {
+          const denier = denierAt(commit);
+          const denied: HidesPath = (path) => denier?.containsDenied(path) ?? false;
+          return { hides: denied, unlists: denied };
+        };
+      }
+      const hidden = await hiddenResourcesForRequest({ ...ctx, fileRead: false });
+      const levels = { hides: (path: string) => hidden?.file(path) ?? false, unlists: (path: string) => hidden?.entry(path) ?? false };
+      return () => levels;
+    },
   };
 }
 

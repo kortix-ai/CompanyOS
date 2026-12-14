@@ -423,6 +423,42 @@ describe("a job's config goes with the file it is read from", () => {
     expect(await seen(as)).toEqual(whole);
   });
 
+  test('a job is judged by the version it read: a skill closed there keeps its suite after it is renamed; a version nobody can read keeps every suite', async () => {
+    const SUITE = (slug: string) => `skills/${slug}/evals/suite.yaml`;
+    const manifest = (slug: string) => `${FILES['kortix.yaml']}  checks:\n    config: ${SUITE(slug)}\nskills:\n  ${slug}: skills/${slug}\n`;
+    const skill = (slug: string) => ({ [`skills/${slug}/SKILL.md`]: `---\nname: ${slug}\ndescription: synthetic\n---\n\n# ${slug}\n`, [SUITE(slug)]: FILES['evals/nightly.yaml']! });
+    const { w, as } = await withRunner(await workspaceAt('off', { ...FILES, 'kortix.yaml': manifest('closed'), ...skill('closed') }));
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'skill', resourceId: 'closed', principalType: 'member', principalId: w.owner, grantedBy: w.owner });
+    clearAuthorizeCaches();
+    const start = async (suite: string) => ((await post(w, '/jobs', { suite })).body.job as Job).job_id;
+    const withheld = async (who: Workspace) => {
+      const listed = new Map(((await get(who, '/jobs')).body.jobs as Job[]).map((job) => [job.job_id, job]));
+      return async (id: string) => {
+        const job = (await get(who, `/jobs/${id}`)).body.job as Job;
+        expect(listed.get(id)).toEqual(job);
+        return [job.config_withheld ?? false, job.config.tasks.length];
+      };
+    };
+    const before = { checks: await start('checks'), nightly: await start('nightly') };
+    const first = await withheld(as);
+    expect([await first(before.checks), await first(before.nightly)]).toEqual([[true, 0], [false, 1]]);
+
+    const saved = await call(w, 'POST', `/v1/projects/${w.projectId}/config/changes`, {
+      base: fx.headOf(w),
+      message: 'synthetic: the skill is renamed',
+      files: Object.entries({ 'kortix.yaml': manifest('open'), ...skill('open') }).map(([path, content]) => ({ path, content })),
+      removes: Object.keys(skill('closed')),
+    });
+    expect(saved.status).toBe(200);
+    const after = await start('checks');
+    const unread = await start('nightly');
+    await db.update(evalJobs).set({ commitSha: 'f'.repeat(40) }).where(eq(evalJobs.jobId, unread));
+    const now = await withheld(as);
+    expect([await now(before.checks), await now(before.nightly), await now(after), await now(unread)]).toEqual([[true, 0], [false, 1], [false, 1], [true, 0]]);
+    const owner = await withheld(w);
+    for (const id of [before.checks, before.nightly, after, unread]) expect(await owner(id)).toEqual([false, 1]);
+  });
+
   test('the scores name no closed task folder; a rerun keeps which file its suite is in', async () => {
     const closed = await workspaceAt('unseeded', FILES);
     await seedPathAccess((await loadProjectRow(closed.projectId))!, { general: 'none' });

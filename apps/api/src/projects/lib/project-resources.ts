@@ -1159,12 +1159,54 @@ export async function resourceDenierAtRef(
     logFailClosed(ctx, 'the config at a version', failed.reason);
     return failClosed;
   }
-  const deniers = [deniedBy(head.declared, rules), ...atRefs.map((result) => (result.status === 'fulfilled' ? result.value : null))].filter((d): d is ResourceDenier => d !== null);
+  return anyDenier([deniedBy(head.declared, rules), ...atRefs.map((result) => (result.status === 'fulfilled' ? result.value : null))]);
+}
+
+/** A path is denied when one of `all` denies it. Null when none of them denies any. */
+function anyDenier(all: ReadonlyArray<ResourceDenier | null>): ResourceDenier | null {
+  const deniers = all.filter((d): d is ResourceDenier => d !== null);
   if (deniers.length <= 1) return deniers[0] ?? null;
   return {
     isDenied: (path) => deniers.some((d) => d.isDenied(path)),
     containsDenied: (subtree) => deniers.some((d) => d.containsDenied(subtree)),
     denied: deniers.flatMap((d) => d.denied),
+  };
+}
+
+/**
+ * {@link resourceDenierAtRef} for rows that each hold text of another version
+ * (a page of eval jobs): the denier of each of `refs`. The caller's rules and
+ * the head config are read once, and each other version once,
+ * {@link VERSION_CONFIG_READS_AT_ONCE} at a time, none of them when the scope
+ * does not apply to the caller. A version past the first `max`, and one whose
+ * config cannot decide the scope, denies every path: the row keeps its text.
+ */
+export async function resourceDeniersAtRefs(ctx: ResourceAccessContext, refs: readonly string[], max: number): Promise<(ref: string) => ResourceDenier | null> {
+  const rules = await scopeRules(ctx);
+  if (!rules) return () => null;
+  const head = await headScope(ctx);
+  if (!head) return () => DENY_EVERY_PATH;
+  const headDenier = deniedBy(head.declared, rules);
+  const isHead = (ref: string) => ref === ctx.row.defaultBranch || ref === head.at;
+  const versions = [...new Set(refs.filter((ref) => !isHead(ref)))].slice(0, max);
+  let gitProject: ReturnType<typeof withProjectGitAuth> | undefined;
+  const git = () => (gitProject ??= withProjectGitAuth(ctx.row));
+  const read = new Map<string, ResourceDenier | null>();
+  for (let i = 0; i < versions.length; i += VERSION_CONFIG_READS_AT_ONCE) {
+    await Promise.all(
+      versions.slice(i, i + VERSION_CONFIG_READS_AT_ONCE).map(async (ref) => {
+        try {
+          read.set(ref, anyDenier([headDenier, deniedBy(await declaredResourcesAt(ctx.row, ref, git), rules)]));
+        } catch (err) {
+          logger.warn('[resource-denier] config load at a version failed; its paths stay hidden', { projectId: ctx.projectId, error: errorMessage(err) });
+        }
+      }),
+    );
+  }
+  return (ref) => {
+    if (isHead(ref)) return headDenier;
+    const at = read.get(ref);
+    return at === undefined ? DENY_EVERY_PATH : at;
   };
 }
 
@@ -1221,7 +1263,7 @@ export async function configTreeLevels(
   };
 }
 
-/** The configs {@link resourceDeniersAtVersions} reads at once. */
+/** The configs {@link resourceDeniersAtVersions} and {@link resourceDeniersAtRefs} read at once. */
 const VERSION_CONFIG_READS_AT_ONCE = 4;
 
 /**
@@ -1270,13 +1312,7 @@ export async function resourceDeniersAtVersions(
       if (ref === ctx.row.defaultBranch) return headDenier;
       const atRef = loaded.get(ref);
       if (atRef === undefined) return undefined;
-      const deniers = [headDenier, atRef].filter((d): d is ResourceDenier => d !== null);
-      if (deniers.length <= 1) return deniers[0] ?? null;
-      return {
-        isDenied: (path) => deniers.some((d) => d.isDenied(path)),
-        containsDenied: (subtree) => deniers.some((d) => d.containsDenied(subtree)),
-        denied: deniers.flatMap((d) => d.denied),
-      };
+      return anyDenier([headDenier, atRef]);
     },
   };
 }

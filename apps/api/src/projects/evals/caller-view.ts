@@ -29,6 +29,8 @@ export interface CallerScope {
    * they list today, without what the files say (AD11, `ReadScope.entry`).
    */
   unlists(commit: string): Promise<HidesPath>;
+  /** Both, at each of many commits, for a page of jobs. A commit that cannot be judged hides every path. */
+  readAt(commits: readonly string[]): Promise<(commit: string) => { hides: HidesPath; unlists: HidesPath }>;
 }
 
 /** Whether a task's folder is one `hidden` hides: only a folder of this workspace's config can be. */
@@ -71,8 +73,9 @@ export async function trialAsSeen(project: ProjectRow, scope: CallerScope, job: 
 }
 
 /**
- * Jobs on the wire, as the caller may read them today: one read scope, at the
- * head. The config of a suite's job is the text of the file that declares the
+ * Jobs on the wire. Each is judged at the version it read ({@link versionOf}),
+ * as its trials are: a skill closed there may be renamed at the head. The
+ * config of a suite's job is the text of the file that declares the
  * suite, and goes with it: the root manifest, and the suite's `config:` file.
  * A job made before it kept that path does not say which file it is
  * ({@link UNNAMED_CONFIG_FILE}). A config a person sent is theirs; of it, and
@@ -80,8 +83,11 @@ export async function trialAsSeen(project: ProjectRow, scope: CallerScope, job: 
  */
 export async function jobsSeen(project: ProjectRow, scope: CallerScope, rows: readonly EvalJobRow[]): Promise<EvalJob[]> {
   if (rows.length === 0) return [];
-  const [hidden, unlisted] = await Promise.all([scope.hides(project.defaultBranch), scope.unlists(project.defaultBranch)]);
-  return rows.map((row) => jobSeen(row, project.manifestPath ?? MANIFEST_FILENAME, hidden, unlisted));
+  const readAt = await scope.readAt(rows.map((row) => versionOf(project, row)));
+  return rows.map((row) => {
+    const { hides, unlists } = readAt(versionOf(project, row));
+    return jobSeen(row, project.manifestPath ?? MANIFEST_FILENAME, hides, unlists);
+  });
 }
 
 export const jobAsSeen = async (project: ProjectRow, scope: CallerScope, row: EvalJobRow): Promise<EvalJob> => (await jobsSeen(project, scope, [row]))[0]!;

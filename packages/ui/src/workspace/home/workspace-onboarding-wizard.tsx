@@ -19,19 +19,9 @@ import {
 import { contract, FRESHNESS, qk, useTeamsInstall } from "@kortix/sdk/react";
 import {
   ArrowRightIcon,
-  CalculatorIcon,
-  CodeIcon,
-  DotsThreeIcon,
-  HandshakeIcon,
-  type Icon,
   KeyIcon,
-  LifebuoyIcon,
   MagnifyingGlassIcon,
-  MegaphoneIcon,
-  PenNibIcon,
-  RocketLaunchIcon,
   UserIcon,
-  UsersThreeIcon,
 } from "@phosphor-icons/react";
 import { chalkColors } from "@kortix/shared";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -78,6 +68,7 @@ import {
   McpSignInUnavailableError,
   onboardingConnectRoute,
 } from "../projects/onboarding/connect-app";
+import { OnboardingOptions, USE_CASE_ICONS } from "./onboarding-options";
 import {
   firstOnboardingStep,
   forgetSignupChannel,
@@ -396,19 +387,6 @@ function SkipButton({
   );
 }
 
-/** Each use case's mark in the one-click list. */
-const USE_CASE_ICONS: Record<OnboardingUseCase, Icon> = {
-  founder: RocketLaunchIcon,
-  engineering: CodeIcon,
-  product_design: PenNibIcon,
-  sales: HandshakeIcon,
-  marketing: MegaphoneIcon,
-  support: LifebuoyIcon,
-  finance_ops: CalculatorIcon,
-  hr_recruiting: UsersThreeIcon,
-  other: DotsThreeIcon,
-};
-
 /**
  * One question, one click: the pick is saved and the wizard moves on. The
  * answer is saved with the workspace; skipping is fine.
@@ -453,37 +431,13 @@ function ProfileStep({
 
   return (
     <div className="flex flex-col gap-4">
-      <div
-        role="group"
-        aria-label={t("profile.title")}
-        className="grid grid-cols-1 gap-2 sm:grid-cols-2"
-      >
-        {useCases.map((id) => {
-          const Mark = USE_CASE_ICONS[id];
-          return (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={saved.use_case === id}
-              aria-busy={saving === id || undefined}
-              disabled={saving !== null}
-              onClick={() => void pick(id)}
-              className={cn(
-                "bg-popover text-foreground hover:bg-accent flex h-12 items-center gap-3 rounded-lg border px-4 text-left text-sm transition-colors duration-fast disabled:opacity-60",
-                "focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
-                saved.use_case === id && "border-foreground",
-              )}
-            >
-              {saving === id ? (
-                <SessionDotMatrix size={14} className="shrink-0" />
-              ) : (
-                <Mark className="text-muted-foreground size-4 shrink-0" />
-              )}
-              <span className="min-w-0 truncate">{t(`useCases.${id}`)}</span>
-            </button>
-          );
-        })}
-      </div>
+      <OnboardingOptions
+        label={t("profile.title")}
+        options={useCases.map((id) => ({ id, label: t(`useCases.${id}`), mark: USE_CASE_ICONS[id] }))}
+        value={saved.use_case}
+        saving={saving}
+        onPick={(id) => void pick(id)}
+      />
       {error ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>

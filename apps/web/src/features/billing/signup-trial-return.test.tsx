@@ -42,6 +42,9 @@ Object.assign(globalThis, {
       setItem: (key: string, value: string) => void stored.set(key, value),
       removeItem: (key: string) => void stored.delete(key),
     },
+    // The open workspace takes a new address without a page load.
+    location: { pathname: '/workspaces/w1', origin: 'https://kortix.test' },
+    history: { replaceState: (_: unknown, __: string, url: string) => void calls.replaced.push(url) },
   },
 });
 const toast = (kind: string) => (title: string, options?: Toast['options']) => void calls.toasts.push({ kind, title, options });
@@ -118,19 +121,27 @@ const queued = (projectId: string) => useComposerPrefillStore.getState().prefill
 /** The onboarding kickoff, sent by the composer once a model can run it. */
 const kickoff: { text: string; submit: 'when-ready' } = { text: 'firstChat.kickoff', submit: 'when-ready' };
 
+const client = new QueryClient();
+client.invalidateQueries = async () => undefined;
+const page = () => (
+  <QueryClientProvider client={client}>
+    <SignupTrialReturnWatcher />
+  </QueryClientProvider>
+);
+
 async function mount() {
   let view: ReactTestRenderer | undefined;
-  const client = new QueryClient();
-  client.invalidateQueries = async () => undefined;
   await act(async () => {
-    view = create(
-      <QueryClientProvider client={client}>
-        <SignupTrialReturnWatcher />
-      </QueryClientProvider>,
-    );
+    view = create(page());
   });
   if (!view) throw new Error('watcher did not mount');
   return view;
+}
+
+/** The router got there: the first chat's address is in, without the trial marker. */
+async function arriveAtFirstChat(view: ReactTestRenderer) {
+  search = new URL(firstChatHref('w1'), 'https://kortix.test').searchParams;
+  await act(async () => view.update(page()));
 }
 
 /** The screen the watcher shows over the page, or null. */
@@ -165,6 +176,9 @@ test('paid: confetti, the workspace is set up, the marker goes and the first cha
   expect(firstChats()).toEqual(['w1']);
   expect(queued('w1')).toEqual(kickoff);
   expect(calls.toasts.map((t) => [t.kind, t.title])).toEqual([['success', 'signupTrial.startedTitle']]);
+  // It stands until the first chat is in: the usual home never shows between.
+  expect(screenOf(view)).toBe('setting_up');
+  await arriveAtFirstChat(view);
   expect(screenOf(view)).toBeNull();
 });
 
@@ -231,6 +245,7 @@ test('the trial is not on the server yet: Try again in place, marker kept; Try a
   await act(async () => buttonLabeled(view, 'signupTrial.retryAction')!.props.onClick());
   expect(calls.ready).toEqual(['acc-1']);
   expect(calls.replaced).toEqual([firstChatHref('w1')]);
+  await arriveAtFirstChat(view);
   expect(screenOf(view)).toBeNull();
 });
 

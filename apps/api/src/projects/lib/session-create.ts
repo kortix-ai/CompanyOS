@@ -151,7 +151,7 @@ import type { AnalyticsSource } from '../../middleware/analytics-source';
 import { markSessionReachedAtCreate } from '../../drives/session-reach';
 /** Every status a failed create answers with. Routes that create a session
  *  declare these, so the published spec lists them. */
-export const SESSION_CREATE_ERROR_STATUSES = [400, 402, 403, 404, 409, 429, 500, 503] as const;
+export const SESSION_CREATE_ERROR_STATUSES = [400, 402, 403, 404, 409, 415, 429, 500, 503] as const;
 export type SessionCreateErrorStatus = (typeof SESSION_CREATE_ERROR_STATUSES)[number];
 
 /** A status from an HTTPException thrown inside the create, narrowed to the
@@ -1472,6 +1472,11 @@ function resolveSessionIdentity(params: {
         authorSessionId: input.callerSessionId ?? null,
       })
     : null;
+  if (pendingPromptConversion?.code) {
+    // The upload type policy refused a file of the first prompt.
+    const { error: message, code } = pendingPromptConversion;
+    return { error: { status: 415, body: { error: message, message, code } } };
+  }
   if (pendingPromptConversion?.error) {
     return {
       error: {

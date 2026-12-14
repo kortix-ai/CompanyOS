@@ -93,8 +93,8 @@ export function SignupTrialReturnWatcher() {
       void refreshModelAvailability(queryClient);
       await queryClient.invalidateQueries({ queryKey: qk.project.summary(projectId) });
       successToast(t('startedTitle'), { description: t('startedDescription') });
-      setScreen(null);
       if (!firstVisit) {
+        setScreen(null);
         if (projectId !== route) router.replace(uiRoutes().project(encodeURIComponent(projectId)));
         else stripParam(SIGNUP_TRIAL_PARAM);
         return;
@@ -103,10 +103,16 @@ export function SignupTrialReturnWatcher() {
       // first chat opens with the kickoff queued, and its composer sends it
       // once a model can run it (`'when-ready'`; with no model it waits under
       // the Connect rows). The first chat's address carries no trial marker,
-      // so the marker goes too.
+      // so the marker goes too, and this screen with it: lifted any earlier,
+      // the usual home shows until the first chat's address is in. On the
+      // workspace already open that address needs no page load.
       useFirstChatStore.getState().start(projectId);
+      const firstChat = firstChatHref(projectId);
+      if (projectId === route) {
+        const { pathname, origin } = window.location;
+        window.history.replaceState(null, '', pathname + new URL(firstChat, origin).search);
+      } else router.replace(firstChat);
       useComposerPrefillStore.getState().setPrefill(projectId, tFirstChat('kickoff'), { submit: 'when-ready' });
-      router.replace(firstChatHref(projectId));
     },
     [queryClient, router, t, tFirstChat],
   );

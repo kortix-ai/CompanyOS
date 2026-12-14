@@ -245,12 +245,16 @@ export function sessionLogRowsFor<R extends V1MessageRow>(
   const cached = merged.get(list);
   const native = nativeOf(head);
   const own = cached && cached.v1Rows === v1Rows && cached.native === native && cached.revs === state.revs ? cached.own : ownRowsOf(head, list, native);
-  const shown = new Set(own.map((r) => r.info.id));
   const extra: R[] = [];
-  for (const row of v1Rows) {
-    if (heldByLog(row, shown, state.revs, echoOf)) continue;
-    const kept = isFragment ? withoutFragments(row, isFragment) : row;
-    if (kept) extra.push(kept);
+  // A native session usually has no local rows. Even a cache hit used to
+  // index the full transcript on every unrelated store notification.
+  if (v1Rows.length) {
+    const shown = new Set(own.map((r) => r.info.id));
+    for (const row of v1Rows) {
+      if (heldByLog(row, shown, state.revs, echoOf)) continue;
+      const kept = isFragment ? withoutFragments(row, isFragment) : row;
+      if (kept) extra.push(kept);
+    }
   }
   if (cached && cached.own === own && cached.extra.length === extra.length && cached.extra.every((r, i) => r === extra[i])) return cached.result as R[];
   const result = [...own];

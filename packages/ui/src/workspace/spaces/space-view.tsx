@@ -199,10 +199,13 @@ function SpaceViewBody({ projectId, target, beforeSend, renderFolder, renderFile
   const searchParams = useUiSearchParams();
   const spaces = useProjectSpaces(projectId);
   const chatOn = useFeatureFlag(projectId, 'chat').enabled;
-  // Kortix edits a space's tabs from a thread (PUT …/tabs with its session token): read them again while the page is open.
+  // Kortix edits a space's tabs from a thread (PUT …/tabs with its session token): read them again while the page is open and visible.
   const queryClient = useQueryClient();
   useEffect(() => {
-    const timer = setInterval(() => void queryClient.invalidateQueries({ queryKey: qk.project.spaces(projectId) }), SPACE_TABS_POLL_MS);
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      void queryClient.invalidateQueries({ queryKey: qk.project.spaces(projectId) });
+    }, SPACE_TABS_POLL_MS);
     return () => clearInterval(timer);
   }, [projectId, queryClient]);
   const openDm = useOpenProjectDm(projectId);

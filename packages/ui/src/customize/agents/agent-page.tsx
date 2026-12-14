@@ -163,6 +163,16 @@ import {
 
 export type { RenderAgentApps } from './agent-editor-parts';
 
+const conjunctionListFormatters = new Map<string, Intl.ListFormat>();
+function getConjunctionListFormat(locale: string): Intl.ListFormat {
+  let formatter = conjunctionListFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.ListFormat(locale, { type: 'conjunction' });
+    conjunctionListFormatters.set(locale, formatter);
+  }
+  return formatter;
+}
+
 type Agent = ProjectConfigSummary['agents'][number];
 
 export function AgentPage({
@@ -493,9 +503,10 @@ function useRailGroups(
       : key === 'tools'
       ? tCapabilities('toolsTitle')
       : (catalog.sections.find((s) => s.key === key)?.label ?? key);
+  const viewSet = new Set(views);
   const viewRows = (keys: readonly AgentConfigSectionKey[]): AgentRailItem[] =>
     keys
-      .filter((key) => views.includes(key))
+      .filter((key) => viewSet.has(key))
       .map((key) => ({ key, label: labelOf(key), href: sectionLocationHref(pathname, key) }));
   const [general, access, runtime] = catalog.groups;
   return [
@@ -812,7 +823,7 @@ function EditableAgentPage({
     const items = changedItems(editor.draft, editor.baseline);
     return rulesDraft && !items.includes(rulesDraftView) ? [...items, rulesDraftView] : items;
   }, [editor.draft, editor.baseline, rulesDraft, rulesDraftView]);
-  const changed = new Intl.ListFormat(locale, { type: 'conjunction' }).format(
+  const changed = getConjunctionListFormat(locale).format(
     dirtyItems.map((key) => railItems.find((item) => item.key === key)?.label ?? key),
   );
 

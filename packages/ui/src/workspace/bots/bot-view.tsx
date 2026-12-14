@@ -456,18 +456,23 @@ function BotLayout({
   // A file closes on its own Esc (the viewer's).
   useEffect(() => {
     if (mode !== 'details') return;
+    let closeTimer: ReturnType<typeof setTimeout> | undefined;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"]')) return;
       if (document.querySelector('[role="dialog"][data-state="open"], [role="menu"][data-state="open"]')) return;
       // After every listener has seen the key: the Tasks view's own Esc (a task's detail back to the list) wins.
-      setTimeout(() => {
+      clearTimeout(closeTimer);
+      closeTimer = setTimeout(() => {
         if (!event.defaultPrevented) closeDetails();
       }, 0);
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      clearTimeout(closeTimer);
+      window.removeEventListener('keydown', onKey);
+    };
   }, [mode, closeDetails]);
 
   return (

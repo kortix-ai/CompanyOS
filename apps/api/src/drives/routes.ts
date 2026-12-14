@@ -11,6 +11,7 @@ import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { combinedAuth } from '../middleware/auth';
 import { callerKortixSessionId } from '../middleware/caller-session';
+import { gateConfigTreeWrite } from '../middleware/agent-operation-gate';
 import { getAgentGrant, isProjectSessionPrincipal } from '../middleware/agent-scope';
 import { claimRequestAnswer, requestDeadlineSignal } from '../middleware/request-deadline';
 import { isHumanCaller } from '../connectors/share';
@@ -806,7 +807,10 @@ async function configTreeWriterFor(c: DriveContext, caller: Caller, tree: Config
   // (`/Config` itself, a path no config path maps to) takes no grant: IAM's read right decides.
   const configPaths = paths.map((path) => configTreeSource(path, tree.access.root));
   const request = configPaths.every((path): path is string => !!path) ? { row, paths: configPaths } : undefined;
-  await assertProjectCapability(c, caller.userId, row.accountId, row.projectId, PROJECT_ACTIONS.PROJECT_FILE_READ, undefined, request);
+  // In view mode a session has no repository access and keeps the config at its level (M1), as on `/config/changes`.
+  await assertProjectCapability(c, caller.userId, row.accountId, row.projectId, PROJECT_ACTIONS.PROJECT_FILE_READ, undefined, request, CONFIG_VOLUME_ROUTE);
+  // An agent's rules on a config change (`config.changes.create`): the list, and whose config it may change.
+  await gateConfigTreeWrite(c);
   const gate = await configTreeWriter(tree, configTreeRequest(c));
   return gate.ok ? gate.writer : configTreeAnswer(c, gate.refused, () => notFound());
 }

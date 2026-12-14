@@ -324,27 +324,20 @@ async function pathWritesByLevel(operation: Operation, grant: AgentGrant | null,
   return pathAccessSeedOf(metadata) !== null;
 }
 
-/** Decide the request: nothing for allow, a Response for ask, a thrown 403 for block. */
-export async function gateAgentOperation(c: Context): Promise<Response | undefined> {
-  if (!isAgentRequest(c)) return undefined;
-  const matched = requestOperation(c);
-  if (!matched) return undefined;
-  const { operation, path } = matched;
-  // An internal operation is the platform's own RPC (the sandbox daemon reading
-  // its config release, the turn stream, a secret broker), not an agent tool:
-  // its handler checks the credential, as before the gate existed.
-  if (operation.exposure === 'internal') return undefined;
-  // A people-only credential or money action (HUMAN_ONLY): the IAM wall in
-  // the handler refuses it with its own answer (`agent_human_only_action`), as before the gate.
-  if (operation.exposure === 'human' && isHumanOnlyAction(operation.action)) return undefined;
+interface DecisionInput {
+  /** The agents the write configures or calls; asked only for a credential that runs an agent. */
+  boundary: (agent: string, projectId: string | null) => Promise<AgentBoundary | undefined>;
+  /** What a rule with conditions matches on; null when it cannot be read (the rule then applies as if it matched). */
+  args: () => Promise<Record<string, unknown> | null>;
+}
+
+/** The decision on `operation` for this request's agent: its list, its rules, the workspace's rules and the boundary. */
+async function decideRequest(c: Context, operation: Operation, input: DecisionInput): Promise<{ decision: KortixRuleDecision; boundary?: AgentBoundary }> {
   const projectId = (c.get('tokenProjectId') as string | undefined) ?? null;
   const grant = getAgentGrant(c);
   if (config.KORTIX_AGENT_RULES === false) {
     // The kill switch: the checks from before the rules, and nothing read from the database.
-    const listOnly = decideListOnly(operation, grant);
-    c.set('operation', operation);
-    if (listOnly.action === 'always_run') return undefined;
-    throw refusal(operation, listOnly);
+    return { decision: decideListOnly(operation, grant) };
   }
   // The same rules the gateway reads for a call through the `kortix`
   // connector, so the rules page, the gateway and a direct call agree.
@@ -361,8 +354,7 @@ export async function gateAgentOperation(c: Context): Promise<Response | undefin
   const conditional = [...projectPolicies, ...own.connectorPolicies, ...(own.setPolicies ?? [])].some(
     (p) => (p.conditions?.length ?? 0) > 0 || p.conditionsInvalid,
   );
-  // Whose config this write changes: its own, or another agent's (projects/lib/agent-boundary-targets.ts).
-  const boundary = grant?.agent ? await boundaryOf(operation.id, grant.agent, c, path, projectId) : undefined;
+  const boundary = grant?.agent ? await input.boundary(grant.agent, projectId) : undefined;
   const byLevel = await pathWritesByLevel(operation, grant, projectId);
   const decision = decideKortixOperation({
     operation,
@@ -374,12 +366,58 @@ export async function gateAgentOperation(c: Context): Promise<Response | undefin
     ...(boundary ? { boundary } : {}),
     ...(byLevel ? { pathWritesByLevel: true } : {}),
     ...(conditional ? await (async () => {
-      const args = await requestArgs(c, path);
+      const args = await input.args();
       return args ? { args, argsAvailable: true } : { argsAvailable: false };
     })() : {}),
+  });
+  return { decision, ...(boundary ? { boundary } : {}) };
+}
+
+/** Decide the request: nothing for allow, a Response for ask, a thrown 403 for block. */
+export async function gateAgentOperation(c: Context): Promise<Response | undefined> {
+  if (!isAgentRequest(c)) return undefined;
+  const matched = requestOperation(c);
+  if (!matched) return undefined;
+  const { operation, path } = matched;
+  // An internal operation is the platform's own RPC (the sandbox daemon reading
+  // its config release, the turn stream, a secret broker), not an agent tool:
+  // its handler checks the credential, as before the gate existed.
+  if (operation.exposure === 'internal') return undefined;
+  // A people-only credential or money action (HUMAN_ONLY): the IAM wall in
+  // the handler refuses it with its own answer (`agent_human_only_action`), as before the gate.
+  if (operation.exposure === 'human' && isHumanOnlyAction(operation.action)) return undefined;
+  const { decision, boundary } = await decideRequest(c, operation, {
+    // Whose config this write changes: its own, or another agent's (projects/lib/agent-boundary-targets.ts).
+    boundary: (agent, projectId) => boundaryOf(operation.id, agent, c, path, projectId),
+    args: () => requestArgs(c, path),
   });
   c.set('operation', operation);
   if (decision.action === 'always_run') return undefined;
   if (decision.action === 'require_approval') return askThroughGateway(c, operation, path);
   throw refusal(operation, decision, boundary);
+}
+
+/**
+ * The gate of a config write that Files makes for an agent
+ * (`drives.files.content.set`, `.move`, `.delete` in `/Agents`, `/Skills` and
+ * `/Config`): decided as the `config.changes.create` it is, so a save in
+ * Files and `kortix config push` get one answer. The gate above decided the
+ * Files operation, which names no agent: its path is in the query and its
+ * body is the file. Any config path can hold any agent's config (`*`, as
+ * agent-boundary-targets.ts reads the config change). A rule with conditions
+ * applies as if it matched. Ask cannot hold a file's bytes: 403
+ * `approval_required`, and the push asks. Nothing for a person.
+ */
+export async function gateConfigTreeWrite(c: Context): Promise<void> {
+  if (!isAgentRequest(c)) return;
+  const declared = operationById('config.changes.create')?.operation;
+  if (!declared) throw new Error('config.changes.create is not a registered operation');
+  const { decision, boundary } = await decideRequest(c, declared, {
+    boundary: async (caller) => ({ caller, kind: 'configure', targets: ['*'] }),
+    args: async () => null,
+  });
+  if (decision.action === 'always_run') return;
+  if (decision.action !== 'require_approval') throw refusal(declared, decision, boundary);
+  const message = 'Saving config needs a person\'s approval. Use `kortix config push`: it asks for the approval and saves after it.';
+  throw json403({ error: true, status: 403, code: 'approval_required', operation: declared.id, action: declared.action, message }, message);
 }

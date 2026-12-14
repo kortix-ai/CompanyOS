@@ -234,7 +234,9 @@ async function tokenRequest(
   const payload = await boundedJson(response);
   if (!response.ok) {
     const sent = [...body].filter(([key]) => key !== 'grant_type' && key !== 'scope').map(([, value]) => value);
-    throw new OAuth2TokenRequestError(response.status, payload, [...sent, application.client_secret ?? '']);
+    // The header's credential (`Basic <base64>`) is sent too: cut it out the same way.
+    const authorization = headers.get('authorization')?.replace(/^\S+\s+/, '') ?? '';
+    throw new OAuth2TokenRequestError(response.status, payload, [...sent, authorization, application.client_secret ?? '']);
   }
   return tokenSet(payload, application, runtime.now?.() ?? Date.now(), priorRefreshToken);
 }

@@ -229,7 +229,7 @@ describe('generic OAuth2 lifecycle protocol', () => {
           Response.json(
             {
               error: 'invalid_grant',
-              error_description: 'Grant not found for code-abc123 (code-abc123-verifier, client-secret-123)\n"x"',
+              error_description: `Grant not found for code-abc123 (code-abc123-verifier, client-secret-123, Basic ${Buffer.from('public-client:client-secret-123').toString('base64')})\n"x"`,
             },
             { status: 400 },
           ),
@@ -237,7 +237,7 @@ describe('generic OAuth2 lifecycle protocol', () => {
     ).catch((error: unknown) => error);
     expect(failure).toMatchObject({
       message: 'OAuth2 token request failed (400): invalid_grant',
-      description: 'Grant not found for [redacted] ([redacted], [redacted])x',
+      description: 'Grant not found for [redacted] ([redacted], [redacted], Basic [redacted])x',
     });
   });
 });

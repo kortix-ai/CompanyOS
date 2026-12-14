@@ -57,7 +57,7 @@ import {
 } from '@phosphor-icons/react';
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState, type UIEvent } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type UIEvent } from 'react';
 
 import { AppArtifactCard, AppRow, ArtifactCard, ArtifactRow, CreatingCard } from '@/features/artifacts/artifact-card';
 import { folderChildren, folderPath } from '@/features/artifacts/artifact-folder-tree';
@@ -247,6 +247,17 @@ export function LibraryView({
   const [pickedTab, setTab] = useState<LibraryTab>('all');
   const [pickedScope, setScope] = useState<ArtifactListScope>('all');
   const [q, setQ] = useState('');
+  const deferredQ = useDeferredValue(q);
+  const [debouncedQ, setDebouncedQ] = useState('');
+  useEffect(() => {
+    const trimmed = q.trim();
+    if (!trimmed) {
+      setDebouncedQ('');
+      return;
+    }
+    const timer = setTimeout(() => setDebouncedQ(trimmed), 250);
+    return () => clearTimeout(timer);
+  }, [q]);
   // The search: "/" jumps to it.
   const searchRef = useRef<HTMLInputElement>(null);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
@@ -272,7 +283,8 @@ export function LibraryView({
   const tab: LibraryTab = tabs.includes(pickedTab) ? pickedTab : 'all';
   // Nor a scope: the scope menu is gone, so a scope picked earlier must not hide every App.
   const scope: ArtifactListScope = artifactsOn ? pickedScope : 'all';
-  const query = q.trim().toLowerCase();
+  const query = deferredQ.trim().toLowerCase();
+  const serverQuery = debouncedQ.toLowerCase();
   const filtered = !!query || scope !== 'all';
   // At the root, a kind tab or a filter looks in every folder; All with no filter shows the folders.
   const flat = tab !== 'all' || filtered;
@@ -282,7 +294,7 @@ export function LibraryView({
   const listFull = (artifacts.data?.length ?? 0) >= ARTIFACT_PAGE;
   const server = useArtifacts(listFull ? projectId : null, {
     scope,
-    q: query || undefined,
+    q: serverQuery || undefined,
     folder_id: folderId ?? (flat ? undefined : 'root'),
     limit: ARTIFACT_PAGE,
   });
@@ -419,19 +431,37 @@ export function LibraryView({
     }
   };
   // Filing is grouping only: it changes neither the App nor its `updated_at`.
-  const moveApp = canWrite && mode === 'library'
-    ? (app: App, target: string | null) => {
-        if ((app.folder_id ?? null) === target) return;
-        const name = target ? allFolders.find((f) => f.folder_id === target)?.name : pageTitle;
-        apps.update.mutate(
-          { appId: app.app_id, input: { folder_id: target } },
-          {
-            onSuccess: () => successToast(name ? t('movedToFolder', { name }) : t('moved')),
-            onError: () => errorToast(t('moveFailed')),
-          },
-        );
+  const updateApp = apps.update.mutate;
+  const moveAppHandler = useCallback(
+    (app: App, target: string | null) => {
+      if ((app.folder_id ?? null) === target) return;
+      const name = target ? allFolders.find((f) => f.folder_id === target)?.name : pageTitle;
+      updateApp(
+        { appId: app.app_id, input: { folder_id: target } },
+        {
+          onSuccess: () => successToast(name ? t('movedToFolder', { name }) : t('moved')),
+          onError: () => errorToast(t('moveFailed')),
+        },
+      );
+    },
+    [allFolders, pageTitle, updateApp, t],
+  );
+  const moveApp = canWrite && mode === 'library' ? moveAppHandler : undefined;
+
+  const appsByParent = useMemo(() => {
+    const map = new Map<string, App[]>();
+    for (const row of apps.data ?? EMPTY_APPS) {
+      const parent = row.display?.parent;
+      if (!parent) continue;
+      let list = map.get(parent);
+      if (!list) {
+        list = [];
+        map.set(parent, list);
       }
-    : undefined;
+      list.push(row);
+    }
+    return map;
+  }, [apps.data]);
 
   const folderReady = !folderId || !!currentFolder;
   const canFile = artifactsOn && canWriteArtifacts && folderReady;
@@ -883,7 +913,11 @@ export function LibraryView({
                         key={itemKey(item)}
                         projectId={projectId}
                         app={item.app}
-                        shown={cardPreviewApp(apps.data ?? [], item.app, canAdmin)}
+                        shown={
+                          item.app.display?.preview !== 'none'
+                            ? item.app
+                            : cardPreviewApp(appsByParent.get(item.app.slug) ?? EMPTY_APPS, item.app, canAdmin)
+                        }
                         space={chip(item.app)}
                         folders={allFolders}
                         onOpen={onOpenApp}

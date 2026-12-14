@@ -36,6 +36,7 @@
 import { accessGrantRequests, apps, connectorConnections, projectSecrets } from '@kortix/db';
 import { and, desc, eq, inArray, isNull, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { loadObjectGrants } from '../../iam/authorize';
+import { AGENT_FILE_WRITE_OPERATION_ACTION } from '../../iam/path-access';
 import { canonicalConnectorAlias } from '../../shared/connector-alias';
 import { extractAgents } from '../agents';
 import { widenAgentGrantV2 } from './agent-config-v2';
@@ -370,11 +371,11 @@ export function grantDecisionCheck(row: Pick<GrantRequestRow, 'requesterType' | 
   const folder = row.resourceType === 'folder' ? parseFolderResource(row.resourceId) : null;
   if (folder) return { kind: 'folder', ...folder };
   if (row.requesterType === 'agent') {
-    if (row.resourceType === 'secret') return { kind: 'action', actions: ['project.agent.write', 'project.secret.read'] };
+    if (row.resourceType === 'secret') return { kind: 'action', actions: [AGENT_FILE_WRITE_OPERATION_ACTION, 'project.secret.read'] };
     if (row.resourceType === 'connector' && UUID.test(row.resourceId)) return { kind: 'action', actions: ['project.connector.connections.manage'] };
     // A Kortix permission: nobody grants what they lack themselves.
-    if (row.resourceType === 'permission') return { kind: 'action', actions: ['project.agent.write', row.resourceId] };
-    return { kind: 'action', actions: ['project.agent.write'] };
+    if (row.resourceType === 'permission') return { kind: 'action', actions: [AGENT_FILE_WRITE_OPERATION_ACTION, row.resourceId] };
+    return { kind: 'action', actions: [AGENT_FILE_WRITE_OPERATION_ACTION] };
   }
   if (row.resourceType === 'connector') return { kind: 'action', actions: ['project.connector.connections.manage'] };
   if (row.resourceType === 'secret') return { kind: 'action', actions: ['project.secret.write'] };

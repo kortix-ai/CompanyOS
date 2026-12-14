@@ -1449,8 +1449,8 @@
           "description": "Agenten erhalten Telefonnummern bei Telnyx: Sie senden SMS, telefonieren und sprechen live, und Menschen erreichen sie per SMS oder Anruf. In Arbeit."
         },
         "kortix_bot": {
-          "name": "Agenten",
-          "description": "Eine Agenten-Seite unter Home in der Seitenleiste. Jede Person chattet privat mit einem Agenten. Der Agent arbeitet im Hintergrund, fragt, wenn er dich braucht, und bringt das Ergebnis zurück."
+          "name": "Kortix Bot",
+          "description": "Eine Bot-Seite unter Home in der Seitenleiste. Jede Person chattet privat mit einem Bot. Der Bot arbeitet im Hintergrund, fragt, wenn er dich braucht, und bringt das Ergebnis zurück."
         },
         "library": {
           "name": "Library",
@@ -1802,7 +1802,7 @@
       "loadError": "Diese Liste konnte nicht geladen werden",
       "searchGoals": "Ziele suchen",
       "noMatches": "Keine Treffer",
-      "bot": "Agenten"
+      "bot": "Bots"
     },
     "customize": "Anpassen",
     "sessions": "Sitzungen",
@@ -26022,7 +26022,8 @@
         "reach": "Reichweite",
         "work": "Arbeit",
         "boundary": "Grenzen",
-        "build": "Aufbau"
+        "build": "Aufbau",
+        "bot": "Bot"
       },
       "rows": {
         "general": "Allgemein",
@@ -26044,7 +26045,8 @@
         "commands": "Befehle",
         "workspace": "Arbeitsbereich",
         "advanced": "Erweitert"
-      }
+      },
+      "botLabel": "Bot-Einstellungen"
     },
     "meta": {
       "default": "Standard",
@@ -26081,7 +26083,10 @@
       "instructionsTitle": "Anweisungen",
       "noInstructions": "Noch keine Anweisungen",
       "instructionsUnavailable": "Die Anweisungsdatei konnte nicht gelesen werden. Versuche es später erneut.",
-      "usesTitle": "Was er nutzen kann"
+      "usesTitle": "Was er nutzen kann",
+      "botPersonal": "Persönlicher Bot",
+      "botTeam": "Team-Bot",
+      "botDefault": "Standard-Bot"
     },
     "people": {
       "manage": "Zugriff verwalten",
@@ -26098,7 +26103,11 @@
       "ownedHint": "{name} gehört dir. Alle, denen {name} freigegeben ist, können ihn nutzen, jede Person in ihrem eigenen Chat.",
       "grantsTitle": "Wer ihn nutzen kann",
       "grantsHint": "Personen, denen {name} freigegeben ist, können ihn nutzen, jede in ihrem eigenen Chat.",
-      "grantsCount": "Freigegeben für {count, plural, =0 {noch niemanden} one {# Person oder Gruppe} other {# Personen oder Gruppen}}. Jede Person bekommt ihren eigenen Chat mit {name}."
+      "grantsCount": "Freigegeben für {count, plural, =0 {noch niemanden} one {# Person oder Gruppe} other {# Personen oder Gruppen}}. Jede Person bekommt ihren eigenen Chat mit {name}.",
+      "botTeamTitle": "Team-Bot",
+      "botShareDescription": "Alle im Workspace können {name} nutzen, jede Person in ihrem eigenen Chat. Er wird zum Team-Bot.",
+      "botShared": "{name} ist jetzt ein Team-Bot",
+      "botShareFailed": "Der Bot konnte nicht geteilt werden"
     },
     "identity": {
       "failed": "Die Einstellung wurde nicht geändert",
@@ -29523,7 +29532,7 @@
       "members": "Mitglieder",
       "review": "Review",
       "setup": "Einrichtung abschließen",
-      "bots": "Agenten"
+      "bots": "Bots"
     },
     "sections": {
       "agents": "Agenten",
@@ -30036,16 +30045,16 @@
     "trigger": "Trigger"
   },
   "botPage": {
-    "title": "Agenten",
-    "description": "Ein Agent arbeitet im Hintergrund und bringt dir das Ergebnis.",
-    "newBot": "Neuer Agent",
+    "title": "Bots",
+    "description": "Ein Bot arbeitet im Hintergrund und bringt dir das Ergebnis.",
+    "newBot": "Neuer Bot",
     "pickDescription": "Dein privater Chat mit ihm öffnet sich hier.",
-    "loadFailed": "Agenten konnten nicht geladen werden",
-    "botLoadFailed": "Dieser Agent konnte nicht geladen werden",
-    "botLoadFailedDescription": "Der Agent arbeitet im Hintergrund weiter.",
-    "notFoundTitle": "Dieser Agent ist nicht mehr da",
+    "loadFailed": "Bots konnten nicht geladen werden",
+    "botLoadFailed": "Dieser Bot konnte nicht geladen werden",
+    "botLoadFailedDescription": "Der Bot arbeitet im Hintergrund weiter.",
+    "notFoundTitle": "Dieser Bot ist nicht mehr da",
     "notFoundDescription": "Er wurde entfernt, oder du kannst ihn nicht nutzen.",
-    "backToBots": "Zurück zu den Agenten",
+    "backToBots": "Zurück zu den Bots",
     "tryAgain": "Erneut versuchen",
     "archivedGroup": "Archiviert",
     "status": {
@@ -30054,30 +30063,30 @@
       "archived": "Archiviert"
     },
     "create": {
-      "title": "Neuer Agent",
-      "description": "Ein Agent arbeitet im Hintergrund und bringt dir das Ergebnis.",
+      "title": "Neuer Bot",
+      "description": "Ein Bot arbeitet im Hintergrund und bringt dir das Ergebnis.",
       "nameLabel": "Name",
       "namePlaceholder": "Release Notes",
       "nameRequired": "Name ist erforderlich",
       "instructionsLabel": "Anweisungen",
-      "instructionsPlaceholder": "Leer lassen, dann leitet der Agent seine Aufgabe aus seinem Namen ab",
+      "instructionsPlaceholder": "Leer lassen, dann leitet der Bot seine Aufgabe aus seinem Namen ab",
       "visibilityLabel": "Wer ihn nutzen kann",
       "visibilityPrivate": "Nur ich",
       "visibilityWorkspace": "Alle im Workspace",
-      "submit": "Agent erstellen",
+      "submit": "Bot erstellen",
       "cancel": "Abbrechen",
-      "created": "Agent erstellt",
-      "failed": "Der Agent konnte nicht erstellt werden. Versuch es erneut.",
+      "created": "Bot erstellt",
+      "failed": "Der Bot konnte nicht erstellt werden. Versuch es erneut.",
       "descriptionLabel": "Beschreibung",
       "descriptionPlaceholder": "Eine Zeile dazu, was er tut",
-      "pickTitle": "Was soll dein Agent tun?",
+      "pickTitle": "Was soll dein Bot tun?",
       "pickDescription": "Starte mit einer Vorlage oder von Grund auf. Im nächsten Schritt kannst du alles bearbeiten.",
       "searchPlaceholder": "Vorlagen suchen",
       "clearSearch": "Suche leeren",
       "templatesLabel": "Vorlagen",
       "scratchName": "Von Grund auf starten",
       "scratchTagline": "Ein Name reicht für den Start",
-      "scratchDescription": "Ein leerer Agent. Gib ihm einen Namen und füge Anweisungen jetzt oder später hinzu.",
+      "scratchDescription": "Ein leerer Bot. Gib ihm einen Namen und füge Anweisungen jetzt oder später hinzu.",
       "previewInstructions": "Anweisungen",
       "noMatch": "Keine Vorlage passt zu deiner Suche",
       "continue": "Weiter",
@@ -30089,14 +30098,14 @@
         "operations": "Betrieb"
       },
       "showAll": "Alle Vorlagen anzeigen",
-      "customTitle": "Ein eigener Agent"
+      "customTitle": "Ein eigener Bot"
     },
     "chat": {
       "privateHint": "Privater Chat. Nur du siehst ihn.",
       "placeholder": "Nachricht an {name}",
       "openFailed": "Der Chat konnte nicht geöffnet werden",
-      "openFailedDescription": "Der Agent behält seine Arbeit und sein Gedächtnis.",
-      "startFailed": "Der Agent konnte nicht starten",
+      "openFailedDescription": "Der Bot behält seine Arbeit und sein Gedächtnis.",
+      "startFailed": "Der Bot konnte nicht starten",
       "newMessages": "Neue Nachrichten",
       "earlier": "Frühere Nachrichten anzeigen",
       "today": "Heute {time}",
@@ -30125,7 +30134,7 @@
       "notSent": "Nicht gesendet",
       "retry": "Erneut senden",
       "reattachToRetry": "Hänge die Datei erneut an, um es noch einmal zu senden",
-      "noAccessLine": "Du kannst mit diesem Agenten nicht mehr chatten.",
+      "noAccessLine": "Du kannst mit diesem Bot nicht mehr chatten.",
       "sendFailed": "Die Nachricht konnte nicht gesendet werden",
       "reply": "Antworten",
       "replyingTo": "Antwort an {name}",
@@ -30273,27 +30282,27 @@
     },
     "startFromTemplate": "Oder starte mit einer Vorlage",
     "sidebar": {
-      "search": "Agenten suchen",
-      "noMatch": "Keine passenden Agenten",
-      "empty": "Noch keine Agenten",
-      "loadFailed": "Agenten konnten nicht geladen werden",
+      "search": "Bots suchen",
+      "noMatch": "Keine passenden Bots",
+      "empty": "Noch keine Bots",
+      "loadFailed": "Bots konnten nicht geladen werden",
       "archived": "Archiviert",
-      "allBots": "Alle Agenten",
-      "showBots": "Agenten anzeigen",
-      "hideBots": "Agenten ausblenden",
+      "allBots": "Alle Bots",
+      "showBots": "Bots anzeigen",
+      "hideBots": "Bots ausblenden",
       "showArchived": "Archivierte anzeigen"
     },
     "home": {
       "templates": "Mit einer Vorlage starten",
-      "loadFailed": "Agenten konnten nicht geladen werden",
-      "loadFailedDescription": "Agenten arbeiten im Hintergrund weiter.",
+      "loadFailed": "Bots konnten nicht geladen werden",
+      "loadFailedDescription": "Bots arbeiten im Hintergrund weiter.",
       "groups": {
         "needsYou": "Braucht dich",
         "working": "Arbeitet",
         "idle": "Bereit",
         "archived": "Archiviert"
       },
-      "search": "Agenten durchsuchen"
+      "search": "Bots durchsuchen"
     },
     "header": {
       "settings": "Einstellungen",
@@ -30307,8 +30316,8 @@
       "empty": "Keine Apps in diesem Workspace verbunden",
       "connect": "Apps verbinden",
       "loadFailed": "Apps wurden nicht geladen",
-      "lockedNote": "Apps, die der Agent {agent} nicht nutzen darf, bleiben aus.",
-      "editAgent": "Agent bearbeiten"
+      "lockedNote": "Apps, die der Bot {agent} nicht nutzen darf, bleiben aus.",
+      "editAgent": "Bot bearbeiten"
     },
     "details": {
       "nameLabel": "Name",
@@ -30326,7 +30335,7 @@
       "navPeople": "Personen",
       "navChannels": "Channels",
       "groupBehavior": "Verhalten",
-      "navAgent": "Agent",
+      "navAgent": "Bot",
       "navApps": "Apps",
       "navMemory": "Gedächtnis",
       "instructions": "Anweisungen",
@@ -30365,14 +30374,14 @@
     },
     "viewTemplates": "Vorlagen ansehen",
     "templates": {
-      "title": "Agenten-Vorlagen",
-      "fact": "{count, plural, one {# Vorlage} other {# Vorlagen}}. Jede füllt Name, Beschreibung und Anweisungen eines neuen Agenten aus.",
+      "title": "Bot-Vorlagen",
+      "fact": "{count, plural, one {# Vorlage} other {# Vorlagen}}. Jede füllt Name, Beschreibung und Anweisungen eines neuen Bots aus.",
       "categories": "Kategorien",
       "all": "Alle",
       "featured": "Empfohlen",
       "allTemplates": "Alle Vorlagen",
       "create": "Vorlage verwenden",
-      "createFrom": "Agent aus {name} erstellen"
+      "createFrom": "Bot aus {name} erstellen"
     },
     "tasks": {
       "app": "Live-App",
@@ -30405,6 +30414,7 @@
       "ready": "Bereit zur Prüfung",
       "working": "In Arbeit",
       "scheduled": "Geplant",
+      "suggested": "Vorgeschlagen",
       "done": "Erledigt"
     },
     "status": {
@@ -30433,14 +30443,14 @@
     "add": {
       "label": "Aufgabe hinzufügen",
       "placeholder": "Aufgabe hinzufügen, {bot} legt sofort los",
-      "yourBot": "dein Agent",
-      "botPicker": "Agent wählen",
-      "botPicked": "Agent: {bot}. Anderen wählen",
-      "botSearch": "Agenten suchen"
+      "yourBot": "dein Bot",
+      "botPicker": "Bot wählen",
+      "botPicked": "Bot: {bot}. Anderen wählen",
+      "botSearch": "Bots suchen"
     },
     "filter": {
-      "label": "Aufgaben eines Agenten zeigen",
-      "all": "Alle Agenten"
+      "label": "Aufgaben eines Bots zeigen",
+      "all": "Alle Bots"
     },
     "empty": {
       "title": "Noch keine Aufgaben",
@@ -30498,7 +30508,8 @@
       "select": "Wähle eine Aufgabe, um ihre Arbeit zu sehen.",
       "notFound": "Diese Aufgabe ist nicht hier",
       "notFoundDescription": "Sie wurde archiviert oder gehört jemand anderem.",
-      "loadFailed": "Diese Aufgabe wurde nicht geladen"
+      "loadFailed": "Diese Aufgabe wurde nicht geladen",
+      "startTask": "Aufgabe starten"
     },
     "toast": {
       "done": "Als erledigt markiert",
@@ -30942,17 +30953,17 @@
       "untitledTask": "Unbenannte Aufgabe"
     },
     "home": {
-      "title": "Alle Agenten",
-      "tabs": "Agenten-Gruppen",
+      "title": "Alle Bots",
+      "tabs": "Bot-Gruppen",
       "personal": "Persönlich",
       "team": "Team",
-      "createBot": "Neuer Agent",
+      "createBot": "Neuer Bot",
       "needsYou": "Braucht dich",
       "sessions": "Aufgaben",
-      "emptyPersonalTitle": "Noch keine persönlichen Agenten",
-      "emptyPersonalDescription": "Erstelle einen Agenten, den nur du nutzen kannst.",
-      "emptyTeamTitle": "Noch keine Team-Agenten",
-      "emptyTeamDescription": "Agenten, die mit dem Workspace geteilt sind, erscheinen hier.",
+      "emptyPersonalTitle": "Noch keine persönlichen Bots",
+      "emptyPersonalDescription": "Erstelle einen Bot, den nur du nutzen kannst.",
+      "emptyTeamTitle": "Noch keine Team-Bots",
+      "emptyTeamDescription": "Bots, die mit dem Workspace geteilt sind, erscheinen hier.",
       "activityLoadFailed": "Die Agenten-Aktivität wurde nicht geladen",
       "tasksNeedYou": "{count, plural, one {# Aufgabe braucht dich} other {# Aufgaben brauchen dich}}",
       "openTasks": "Aufgaben öffnen"
@@ -30965,7 +30976,7 @@
     "page": {
       "files": {
         "tab": "Ordner",
-        "label": "Agenten-Dateien",
+        "label": "Bot-Dateien",
         "off": "Der Ordner von {name} ist aus. Schalte ihn in den Einstellungen ein.",
         "loadFailed": "Dateien wurden nicht geladen",
         "empty": "{name} hat noch keine Datei gespeichert.",

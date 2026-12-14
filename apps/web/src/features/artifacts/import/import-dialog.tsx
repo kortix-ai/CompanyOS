@@ -3,7 +3,7 @@
 import { useArtifactMutations } from '@kortix/sdk/react';
 import { Alert, AlertDescription, AlertTitle } from '@kortix/ui/alert';
 import { Button } from '@kortix/ui/button';
-import { Field, FieldLabel } from '@kortix/ui/field';
+import { Field, FieldDescription, FieldLabel } from '@kortix/ui/field';
 import { Hint } from '@kortix/ui/hint';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@kortix/ui/input-group';
 import { KIND_GLYPH } from '@kortix/ui/kind-glyphs';
@@ -19,7 +19,7 @@ import {
   ModalTitle,
 } from '@kortix/ui/modal';
 import { infoToast } from '@kortix/ui/toast';
-import { LinkSimpleIcon, UploadSimpleIcon, XIcon } from '@phosphor-icons/react';
+import { FileIcon, LinkSimpleIcon, UploadSimpleIcon, XIcon } from '@phosphor-icons/react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from 'react';
 
@@ -27,15 +27,19 @@ import { useTranslations } from '@/i18n/use-translations';
 
 import { artifactHref } from '../artifact-meta';
 import { googleDriveReader } from './google-drive';
+import { GOOGLE_MARK } from './google-marks';
 import { ImportError, prepareImport, type ImportStep } from './import-artifact';
 import {
   IMPORT_ACCEPT,
   KIND_OF_FORMAT,
   formatOfFile,
+  isLegacy,
   kindOfGoogleLink,
   parseGoogleLink,
   type ImportKind,
 } from './import-source';
+
+const GOOGLE_KINDS: ImportKind[] = ['doc', 'sheet', 'slides'];
 
 type Failure = { code: ImportError['code'] | 'save'; detail?: string };
 
@@ -193,8 +197,11 @@ function ImportForm({
     }
   };
 
-  const LinkGlyph = linkKind ? KIND_GLYPH[linkKind] : null;
+  const LinkMark = linkKind ? GOOGLE_MARK[linkKind] : null;
   const FileGlyph = fileKind ? KIND_GLYPH[fileKind] : null;
+  // What the chosen file turns into: an old .ppt is kept as a file; other old formats are refused.
+  const fileBecomes =
+    fileFormat === 'ppt' ? 'file' : fileFormat && !isLegacy(fileFormat) ? fileKind : null;
   const action =
     step === 'download'
       ? t('downloading')
@@ -213,9 +220,26 @@ function ImportForm({
       <form onSubmit={submit}>
         <ModalBody>
           <Field>
-            <FieldLabel htmlFor={linkId}>{t('linkLabel')}</FieldLabel>
+            <div className="flex items-center justify-between gap-2">
+              <FieldLabel htmlFor={linkId}>{t('linkLabel')}</FieldLabel>
+              {/* The three Google apps a link can come from; a recognised link keeps its own mark lit. */}
+              <div className="flex items-center gap-1.5" aria-hidden>
+                {GOOGLE_KINDS.map((kind) => {
+                  const Mark = GOOGLE_MARK[kind];
+                  return (
+                    <Mark
+                      key={kind}
+                      className={cn(
+                        'duration-fast transition-[opacity,filter]',
+                        linkKind && linkKind !== kind && 'opacity-30 grayscale',
+                      )}
+                    />
+                  );
+                })}
+              </div>
+            </div>
             <InputGroup>
-              <InputGroupAddon>{LinkGlyph ? <LinkGlyph /> : <LinkSimpleIcon />}</InputGroupAddon>
+              <InputGroupAddon>{LinkMark ? <LinkMark /> : <LinkSimpleIcon />}</InputGroupAddon>
               <InputGroupInput
                 id={linkId}
                 autoFocus
@@ -227,6 +251,7 @@ function ImportForm({
                 value={link}
                 disabled={pending}
                 aria-invalid={linkInvalid || undefined}
+                data-testid="import-link"
                 onChange={(e) => {
                   setLink(e.target.value);
                   setFailure(null);
@@ -234,7 +259,14 @@ function ImportForm({
                 }}
               />
             </InputGroup>
+            {linkKind ? <FieldDescription>{t(`becomes.${linkKind}`)}</FieldDescription> : null}
           </Field>
+
+          <div className="text-muted-foreground flex items-center gap-3 text-xs" aria-hidden>
+            <span className="bg-border h-px flex-1" />
+            {t('or')}
+            <span className="bg-border h-px flex-1" />
+          </div>
 
           <div
             data-testid="import-drop"
@@ -247,21 +279,23 @@ function ImportForm({
             }}
             onDrop={onDrop}
             className={cn(
-              'duration-fast flex min-h-24 items-center justify-center gap-3 rounded-lg border border-dashed px-4 py-5 text-sm transition-colors',
-              dragging ? 'border-ring bg-accent' : 'border-border',
+              'duration-fast rounded-lg border text-sm transition-colors',
+              file ? 'border-border' : 'border-dashed',
+              !file && (dragging ? 'border-ring bg-accent' : 'border-border hover:bg-muted/40'),
               pending && 'opacity-50',
             )}
           >
             {file ? (
-              <div className="flex min-w-0 flex-1 items-center gap-2">
-                {FileGlyph ? (
-                  <FileGlyph />
-                ) : (
-                  <UploadSimpleIcon className="text-muted-foreground" aria-hidden />
-                )}
-                <span className="min-w-0 flex-1 truncate">{file.name}</span>
-                <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                  {formatSize(file.size)}
+              <div className="flex items-center gap-3 px-3 py-2.5">
+                <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-lg">
+                  {FileGlyph ? <FileGlyph /> : <FileIcon aria-hidden />}
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate">{file.name}</span>
+                  <span className="text-muted-foreground truncate text-xs tabular-nums">
+                    {formatSize(file.size)}
+                    {fileBecomes ? ` · ${t(`becomes.${fileBecomes}`)}` : null}
+                  </span>
                 </span>
                 <Hint label={t('removeFile')}>
                   <Button
@@ -277,20 +311,23 @@ function ImportForm({
                 </Hint>
               </div>
             ) : (
-              <div className="flex flex-col items-center gap-1 text-center">
-                <p className="text-muted-foreground">
+              <button
+                type="button"
+                className="group flex w-full cursor-pointer flex-col items-center gap-2 px-4 py-6 text-center select-none disabled:cursor-default"
+                disabled={pending}
+                onClick={() => fileInput.current?.click()}
+              >
+                <span className="bg-muted text-muted-foreground flex size-8 items-center justify-center rounded-full">
+                  <UploadSimpleIcon aria-hidden />
+                </span>
+                <span className="text-muted-foreground">
                   {t('dropHint')}{' '}
-                  <button
-                    type="button"
-                    className="text-foreground cursor-pointer underline-offset-4 select-none hover:underline disabled:cursor-default"
-                    disabled={pending}
-                    onClick={() => fileInput.current?.click()}
-                  >
+                  <span className="text-foreground underline-offset-4 group-hover:underline">
                     {t('chooseFile')}
-                  </button>
-                </p>
-                <p className="text-muted-foreground text-xs text-pretty">{t('formats')}</p>
-              </div>
+                  </span>
+                </span>
+                <span className="text-muted-foreground text-xs text-pretty">{t('formats')}</span>
+              </button>
             )}
             <input
               ref={fileInput}

@@ -27144,7 +27144,7 @@
       "title": "Import",
       "description": "Bring in a Google Doc, Sheet or Slides deck, or a file.",
       "linkLabel": "Google link",
-      "dropHint": "Drop a file here or",
+      "dropHint": "Drop a file or",
       "chooseFile": "choose one",
       "formats": "PowerPoint, Word, Excel, CSV, Markdown, HTML, text, ODT, RTF",
       "removeFile": "Remove file",
@@ -27188,6 +27188,13 @@
           "title": "The import could not be saved",
           "hint": "Nothing was created. Try again."
         }
+      },
+      "or": "or",
+      "becomes": {
+        "doc": "Opens as an editable doc",
+        "sheet": "Opens as an editable sheet",
+        "slides": "Opens as an editable deck",
+        "file": "Opens as a file you can view"
       }
     }
   },

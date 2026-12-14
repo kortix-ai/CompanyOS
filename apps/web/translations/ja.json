@@ -27144,7 +27144,7 @@
       "title": "インポート",
       "description": "Google ドキュメント、スプレッドシート、スライド、またはファイルを取り込みます。",
       "linkLabel": "Google のリンク",
-      "dropHint": "ここにファイルをドロップするか、",
+      "dropHint": "ファイルをドロップするか",
       "chooseFile": "ファイルを選択",
       "formats": "PowerPoint、Word、Excel、CSV、Markdown、HTML、テキスト、ODT、RTF",
       "removeFile": "ファイルを外す",
@@ -27188,6 +27188,13 @@
           "title": "インポートを保存できませんでした",
           "hint": "何も作成されていません。もう一度お試しください。"
         }
+      },
+      "or": "または",
+      "becomes": {
+        "doc": "編集できるドキュメントとして開きます",
+        "sheet": "編集できるシートとして開きます",
+        "slides": "編集できるスライドとして開きます",
+        "file": "閲覧用のファイルとして開きます"
       }
     }
   },

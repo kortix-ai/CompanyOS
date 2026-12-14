@@ -27144,7 +27144,7 @@
       "title": "Importa",
       "description": "Porta qui un documento, un foglio o una presentazione Google, o un file.",
       "linkLabel": "Link Google",
-      "dropHint": "Trascina qui un file o",
+      "dropHint": "Trascina un file o",
       "chooseFile": "scegline uno",
       "formats": "PowerPoint, Word, Excel, CSV, Markdown, HTML, testo, ODT, RTF",
       "removeFile": "Rimuovi file",
@@ -27188,6 +27188,13 @@
           "title": "Impossibile salvare l’importazione",
           "hint": "Non è stato creato nulla. Riprova."
         }
+      },
+      "or": "oppure",
+      "becomes": {
+        "doc": "Si apre come documento modificabile",
+        "sheet": "Si apre come foglio modificabile",
+        "slides": "Si apre come presentazione modificabile",
+        "file": "Si apre come file da visualizzare"
       }
     }
   },

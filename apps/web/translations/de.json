@@ -27144,7 +27144,7 @@
       "title": "Importieren",
       "description": "Ein Google-Dokument, eine Tabelle, Präsentation oder eine Datei übernehmen.",
       "linkLabel": "Google-Link",
-      "dropHint": "Datei hier ablegen oder",
+      "dropHint": "Datei ablegen oder",
       "chooseFile": "auswählen",
       "formats": "PowerPoint, Word, Excel, CSV, Markdown, HTML, Text, ODT, RTF",
       "removeFile": "Datei entfernen",
@@ -27188,6 +27188,13 @@
           "title": "Der Import konnte nicht gespeichert werden",
           "hint": "Es wurde nichts erstellt. Versuche es erneut."
         }
+      },
+      "or": "oder",
+      "becomes": {
+        "doc": "Wird ein bearbeitbares Dokument",
+        "sheet": "Wird eine bearbeitbare Tabelle",
+        "slides": "Wird eine bearbeitbare Präsentation",
+        "file": "Wird eine Datei zum Ansehen"
       }
     }
   },

@@ -27144,7 +27144,7 @@
       "title": "导入",
       "description": "导入 Google 文档、表格、幻灯片或本地文件。",
       "linkLabel": "Google 链接",
-      "dropHint": "将文件拖到这里，或",
+      "dropHint": "拖放文件或",
       "chooseFile": "选择文件",
       "formats": "PowerPoint、Word、Excel、CSV、Markdown、HTML、文本、ODT、RTF",
       "removeFile": "移除文件",
@@ -27188,6 +27188,13 @@
           "title": "无法保存导入内容",
           "hint": "未创建任何内容。请重试。"
         }
+      },
+      "or": "或",
+      "becomes": {
+        "doc": "将作为可编辑文档打开",
+        "sheet": "将作为可编辑表格打开",
+        "slides": "将作为可编辑演示文稿打开",
+        "file": "将作为可查看的文件打开"
       }
     }
   },

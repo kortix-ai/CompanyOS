@@ -27144,7 +27144,7 @@
       "title": "Uvezi",
       "description": "Unesite Google dokument, tabelu, prezentaciju ili datoteku.",
       "linkLabel": "Google link",
-      "dropHint": "Prevucite datoteku ovde ili",
+      "dropHint": "Prevucite datoteku ili",
       "chooseFile": "izaberite je",
       "formats": "PowerPoint, Word, Excel, CSV, Markdown, HTML, tekst, ODT, RTF",
       "removeFile": "Ukloni datoteku",
@@ -27188,6 +27188,13 @@
           "title": "Uvoz nije mogao da se sačuva",
           "hint": "Ništa nije napravljeno. Pokušajte ponovo."
         }
+      },
+      "or": "ili",
+      "becomes": {
+        "doc": "Otvara se kao dokument za uređivanje",
+        "sheet": "Otvara se kao tabela za uređivanje",
+        "slides": "Otvara se kao prezentacija za uređivanje",
+        "file": "Otvara se kao datoteka za pregled"
       }
     }
   },

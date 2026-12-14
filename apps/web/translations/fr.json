@@ -27144,7 +27144,7 @@
       "title": "Importer",
       "description": "Importez un document, une feuille ou des slides Google, ou un fichier.",
       "linkLabel": "Lien Google",
-      "dropHint": "Déposez un fichier ici ou",
+      "dropHint": "Déposez un fichier ou",
       "chooseFile": "choisissez-en un",
       "formats": "PowerPoint, Word, Excel, CSV, Markdown, HTML, texte, ODT, RTF",
       "removeFile": "Retirer le fichier",
@@ -27188,6 +27188,13 @@
           "title": "L’import n’a pas pu être enregistré",
           "hint": "Rien n’a été créé. Réessayez."
         }
+      },
+      "or": "ou",
+      "becomes": {
+        "doc": "S’ouvre en document modifiable",
+        "sheet": "S’ouvre en feuille modifiable",
+        "slides": "S’ouvre en présentation modifiable",
+        "file": "S’ouvre en fichier à consulter"
       }
     }
   },

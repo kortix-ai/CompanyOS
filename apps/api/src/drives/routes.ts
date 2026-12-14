@@ -9,13 +9,16 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { ConfigChangeHeldResultSchema } from '@kortix/api-contract';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
+import { resolveFeatureFlag } from '../feature-flags/registry';
 import { combinedAuth } from '../middleware/auth';
 import { callerKortixSessionId } from '../middleware/caller-session';
+import { gateConfigTreeWrite } from '../middleware/agent-operation-gate';
 import { getAgentGrant, isProjectSessionPrincipal } from '../middleware/agent-scope';
 import { claimRequestAnswer, requestDeadlineSignal } from '../middleware/request-deadline';
 import { isHumanCaller } from '../connectors/share';
 import { actorFor } from '../middleware/actor';
 import { usableDriveAgents } from './agent-drives';
+import { adminRuleReaches } from './caller-grants';
 import { agentOwnFolder } from './agent-folder';
 import { featureDisabledBody } from '../feature-flags/gate';
 import { pathAccessSwitch } from '../feature-flags/registry';
@@ -387,13 +390,15 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
   const human = isHumanCaller({ credentialKind: actor?.credential.kind, boundSessionId: bound });
   // The project folder follows the rights the repository routes ask of this credential.
   const projectRights = (action: ProjectFolderRight) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action);
+  // A session that acts as its agent has no admin reach while `path_access` is on (AD12).
+  const adminRule = adminRuleReaches({ actor: actor ?? null, bound, pathAccess: resolveFeatureFlag(project.row.metadata, 'path_access') });
   return {
     drive,
     project,
     ...(await driveSubjectFor(
       drive,
       userId,
-      (action) => mayUseProject(c, projectId, action),
+      async (action) => (action === 'session' || adminRule) && mayUseProject(c, projectId, action),
       bound,
       human,
       () => usableDriveAgents(actor ?? null, projectId),
@@ -806,7 +811,10 @@ async function configTreeWriterFor(c: DriveContext, caller: Caller, tree: Config
   // (`/Config` itself, a path no config path maps to) takes no grant: IAM's read right decides.
   const configPaths = paths.map((path) => configTreeSource(path, tree.access.root));
   const request = configPaths.every((path): path is string => !!path) ? { row, paths: configPaths } : undefined;
-  await assertProjectCapability(c, caller.userId, row.accountId, row.projectId, PROJECT_ACTIONS.PROJECT_FILE_READ, undefined, request);
+  // In view mode a session has no repository access and keeps the config at its level (M1), as on `/config/changes`.
+  await assertProjectCapability(c, caller.userId, row.accountId, row.projectId, PROJECT_ACTIONS.PROJECT_FILE_READ, undefined, request, CONFIG_VOLUME_ROUTE);
+  // An agent's rules on a config change (`config.changes.create`): the list, and whose config it may change.
+  await gateConfigTreeWrite(c);
   const gate = await configTreeWriter(tree, configTreeRequest(c));
   return gate.ok ? gate.writer : configTreeAnswer(c, gate.refused, () => notFound());
 }

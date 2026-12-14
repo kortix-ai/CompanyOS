@@ -21862,7 +21862,9 @@
       "textae145ed161d9": "API de Kortix",
       "text5e2b8e96503d": "Regístrate",
       "text13264d868d92": "Regístrate, conecta una herramienta y mira cómo la primera puerta de aprobación detiene a un agente a mitad de ejecución. Alójalo tú mismo si prefieres que todo viva en tu propio entorno.",
-      "text78b4910d7a6a": "Un nuevo espacio de trabajo empieza con una prueba gratis de 7 días: 500 créditos y modelos gestionados. Se requiere tarjeta y no se cobra nada hasta que termina la prueba. Después, la prueba pasa al plan Credits hasta que la canceles. Los planes de pago son créditos: elige un importe mensual, los miembros son gratis e ilimitados y un único fondo cubre todo el espacio de trabajo. Con el autoalojamiento, tú gestionas la infraestructura y pagas tu propio cómputo y modelos."
+      "text78b4910d7a6a": "Un nuevo espacio de trabajo empieza con una prueba gratis de 7 días: 500 créditos y modelos gestionados. Se requiere tarjeta y no se cobra nada hasta que termina la prueba. Después, la prueba pasa al plan Credits hasta que la canceles. Los planes de pago son créditos: elige un importe mensual, los miembros son gratis e ilimitados y un único fondo cubre todo el espacio de trabajo. Con el autoalojamiento, tú gestionas la infraestructura y pagas tu propio cómputo y modelos.",
+      "fileScopeInvalid": "No se pudieron usar los archivos elegidos. Elige archivos dentro de tu propia carpeta.",
+      "fileScopeUnavailable": "Elegir tus archivos está desactivado en este espacio de trabajo. Recarga y envía de nuevo."
     },
     "publicShareConfirm": {
       "title": "¿Crear un enlace público?",
@@ -25904,7 +25906,11 @@
       "summaryExcept": "{all} except {list}",
       "spaceHelp": "El canal donde trabaja este agente: un identificador como engineering o sales. Vacío: todo el espacio de trabajo.",
       "spacePlaceholder": "p. ej., engineering",
-      "railAbilities": "Capacidades"
+      "railAbilities": "Capacidades",
+      "suggestChanges": "Sugerir cambios",
+      "suggestNote": "{changed}. Una persona con gestión sobre este agente los acepta.",
+      "accessSuggestNote": "Los cambios de acceso son sugerencias. Una persona con gestión sobre este agente los acepta.",
+      "suggestionOpen": "Sugerencia #{number} abierta"
     },
     "myKortix": {
       "allowed": "Permitido",
@@ -30412,7 +30418,9 @@
       "markDone": "Marcar «{title}» como hecha",
       "more": "Más acciones para «{title}»",
       "open": "Abrir",
-      "waiting": "Esperando tu respuesta"
+      "waiting": "Esperando tu respuesta",
+      "cancelReminder": "Cancel reminder",
+      "cancelReminderOf": "Cancel the reminder “{title}”"
     },
     "add": {
       "label": "Añadir una tarea",
@@ -30429,7 +30437,8 @@
     "empty": {
       "title": "Aún no hay tareas",
       "description": "Añade una tarea arriba o empieza con una sugerencia.",
-      "viewSuggestions": "Ver sugerencias"
+      "viewSuggestions": "Ver sugerencias",
+      "nothingOpen": "Nothing open."
     },
     "emptyScheduled": {
       "title": "Nada programado",
@@ -30502,7 +30511,9 @@
       "dismissFailed": "La sugerencia no se descartó",
       "dismissed": "Sugerencia descartada",
       "suggestFailed": "La solicitud no llegó a {bot}",
-      "suggestLimit": "Inicia o descarta primero una sugerencia"
+      "suggestLimit": "Inicia o descarta primero una sugerencia",
+      "reminderCancelled": "Reminder cancelled",
+      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
     }
   },
   "gitHosting": {
@@ -30601,6 +30612,7 @@
     "tryAgain": "Reintentar",
     "heldTitle": "Esperando a una persona",
     "heldDescription": "Cambios de un agente que una persona debe aprobar.",
+    "suggestionsDescription": "Cambios que esperan a que una persona los acepte.",
     "heldReview": "Revisar",
     "heldAutomerge": "El agente no puede aplicar cambios de configuración por sí solo.",
     "historyTitle": "Todas las versiones",
@@ -30637,7 +30649,22 @@
     "fileRestoredToast": "Archivo restaurado",
     "restoredToast": "Versión restaurada",
     "revertFailed": "No se pudo revertir la versión",
-    "restoreFailed": "No se pudo restaurar la versión"
+    "restoreFailed": "No se pudo restaurar la versión",
+    "suggestionBy": "Sugerido por {author}",
+    "suggestionNeeds": "Aceptarlo requiere {level} en {paths}",
+    "acceptSuggestion": "Aceptar sugerencia",
+    "rejectSuggestion": "Rechazar sugerencia",
+    "acceptedToast": "Sugerencia aceptada",
+    "rejectedToast": "Sugerencia rechazada",
+    "acceptFailed": "No se pudo aceptar la sugerencia",
+    "rejectFailed": "No se pudo rechazar la sugerencia",
+    "suggestionChanged": "Esta sugerencia cambió después de abrirla. No se aceptó nada. Revisa la nueva versión abajo y luego acéptala.",
+    "historyOf": "Historial de {path}",
+    "fileHistory": "Historial del archivo",
+    "showAllVersions": "Mostrar todas las versiones",
+    "historyErrorTitle": "No se pudo cargar el historial del archivo",
+    "historyEmptyTitle": "No hay versiones de este archivo",
+    "historyEmptyDescription": "Las versiones que cambian {path} aparecen aquí."
   },
   "connectorEvents": {
     "intro": "Los eventos que emite este conector. Un trigger puede ejecutar un agente o una app con cualquiera de ellos.",
@@ -30663,11 +30690,19 @@
     "setupFailedTitle": "Tu espacio de trabajo aún no está listo",
     "setupFailedDescription": "Tu prueba está activa y no se ha perdido nada. Vuelve a intentarlo para terminar la configuración."
   },
+  "signupQuestions": {
+    "heardFrom": {
+      "title": "¿Cómo conociste Kortix?",
+      "google_search": "Búsqueda en Google",
+      "ai_assistant": "Asistente de IA",
+      "friend_or_colleague": "Un amigo o colega",
+      "other": "En otro sitio"
+    }
+  },
   "connectorRulesDraft": {
     "unsaved": "Sin guardar",
     "changedCount": "{count, plural, one {# herramienta cambiada} other {# herramientas cambiadas}}",
     "saved": "{count, plural, one {Regla guardada.} other {# reglas guardadas.}}",
-    "suggested": "Enviado como sugerencia",
     "switchTitle": "{count, plural, one {¿Descartar # cambio sin guardar?} other {¿Descartar # cambios sin guardar?}}",
     "switchBody": "Se abre otro conjunto de reglas. Guarda antes para conservar lo que cambiaste aquí.",
     "discardAndSwitch": "Descartar y cambiar",
@@ -30842,7 +30877,6 @@
     "saveFailed": "No se pudo guardar el acceso",
     "given": "{agent} ya puede usar {account}",
     "levelSaved": "Acceso a {account} guardado",
-    "suggested": "Enviado como sugerencia",
     "removed": "Acceso a {account} quitado",
     "customizeTitle": "Herramientas que {agent} puede ejecutar en {account} ({connector})",
     "customizeDescription": "Permitir, Preguntar o Bloquear por herramienta. Una herramienta marcada como Predeterminado sigue las reglas predeterminadas del conector. Una regla del workspace siempre gana.",
@@ -30872,7 +30906,8 @@
     "accountNoAgents": "Ningún agente usa esta cuenta todavía",
     "giveAgentNoneAccount": "Todos los agentes ya usan {account}.",
     "declaredTitle": "Definido en {file}",
-    "declaredOwnRules": "{count, plural, one {Reglas propias · # regla} other {Reglas propias · # reglas}}"
+    "declaredOwnRules": "{count, plural, one {Reglas propias · # regla} other {Reglas propias · # reglas}}",
+    "runsAsHidden": "Se ejecuta por defecto con la cuenta de otro miembro"
   },
   "agentChannels": {
     "title": "Canales",
@@ -30999,5 +31034,34 @@
         "listNote": "Las apps conectadas después quedan desactivadas para {name} hasta que las actives."
       }
     }
+  },
+  "fileScope": {
+    "label": "Tus archivos",
+    "all": "Todos tus archivos",
+    "none": "Ninguno de tus archivos",
+    "choose": "Elegir archivos…",
+    "picked": "{count} elegidos",
+    "chipAll": "Tus archivos: todos",
+    "chipNone": "Tus archivos: ninguno",
+    "chipPicked": "Tus archivos: {count} elegidos",
+    "pickerTitle": "Elige tus archivos",
+    "pickerSessionDescription": "Esta sesión solo ve lo que elijas. Memory siempre se queda.",
+    "pickerAgentDescription": "Las sesiones que inicias con {agent} solo ven lo que elijas. Memory siempre se queda.",
+    "pickerRoot": "Tus archivos",
+    "pickerPath": "Ruta de la carpeta",
+    "pickerEmpty": "Esta carpeta está vacía",
+    "pickerLoadError": "No se pudieron cargar tus archivos",
+    "pickerLimit": "Puedes elegir hasta {max} archivos y carpetas",
+    "insidePicked": "Todo lo que hay aquí va con su carpeta",
+    "memoryAlways": "Siempre incluida",
+    "pick": "Elegir {name}",
+    "open": "Abrir {name}",
+    "useFiles": "Usar estos archivos",
+    "saveDefault": "Guardar predeterminado",
+    "cancel": "Cancelar",
+    "retry": "Reintentar",
+    "sectionTitle": "Tus sesiones",
+    "rowHelp": "Tu propio valor predeterminado para las sesiones que inicias. Memory siempre se queda.",
+    "savedToast": "Predeterminado guardado"
   }
 }

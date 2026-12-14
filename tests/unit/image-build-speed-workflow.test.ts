@@ -387,3 +387,135 @@ describe('build caches live in our ECR, never on Docker Hub', () => {
     expect(jobs).toBeGreaterThanOrEqual(7);
   });
 });
+
+describe('dev images live in our ECR; their Docker Hub tags are a copy no deploy waits for', () => {
+  // 2026-12-13: 5 of the last 6 failed dev deploys (runs 49046065403,
+  // 49046916950, 49048123802, 49052930230, 49056024441) failed on `429 Too
+  // Many Requests` from Docker Hub while the build pushed
+  // kortix/kortix-<image>:dev-<sha8>. Dev builds now push to ECR
+  // (infra/terraform/security-baseline/ecr-dev-images.tf), dev ECS runs the
+  // ECR image, and docker-hub-copy-* copies it to the Docker Hub tags
+  // self-hosters track. Staging, prod and self-host release images stay on
+  // Docker Hub.
+  const source = read('deploy-dev.yml');
+  const CACHE_STEP = 'uses: ./.aws-env/.github/actions/docker-hub-cache';
+  const COPY_STEP = 'uses: ./.aws-env/.github/actions/docker-hub-copy';
+  const SHA8 = '${{ needs.detect-changes.outputs.sha8 }}';
+  const terraform = readRepoFile('infra/terraform/security-baseline/ecr-dev-images.tf');
+  const tfLocal = (name: string): string => {
+    const match = new RegExp(`^ +${name} += (.+)$`, 'm').exec(terraform);
+    expect(match, `local.${name}`).not.toBeNull();
+    return match![1];
+  };
+  const tfList = (name: string) => [...tfLocal(name).matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  const registry = /^ {2}registry:\n {4}required: false\n {4}default: (\S+)\n/m.exec(
+    readRepoFile('.github/actions/docker-hub-cache/action.yml'),
+  )?.[1];
+  const DEV_IMAGES = `${registry}/${JSON.parse(tfLocal('dev_image_prefix'))}`;
+
+  const jobIds = [...source.slice(source.indexOf('\njobs:\n')).matchAll(/\n {2}([a-z][a-z0-9-]*):\n/g)].map((m) => m[1]);
+  const needsOf = (jobId: string): string[] => {
+    const line = /^ {4}needs: (.+)$/m.exec(jobBlock(source, jobId))?.[1] ?? '';
+    return line.replace(/[[\]]/g, '').split(',').map((s) => s.trim()).filter(Boolean);
+  };
+  /** The provenance of the Docker Hub copy: GitHub stores it, nothing pushes it. */
+  const isCopyProvenance = (step: string) =>
+    step.includes('uses: actions/attest-build-provenance@') && step.includes('push-to-registry: false');
+  /** Every step of a job, comment lines removed. */
+  const stepsOf = (jobId: string): string[] => {
+    const job = jobBlock(source, jobId);
+    const body = job.slice(job.indexOf('\n    steps:\n') + 1);
+    return body
+      .split(/\n(?= {6}- )/)
+      .slice(1)
+      .map((step) => step.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n'));
+  };
+  const jobContinuesOnError = (jobId: string) => /^ {4}continue-on-error: true$/m.test(jobBlock(source, jobId));
+
+  it('names the registry docker-hub-cache logs in to, under the Terraform prefix', () => {
+    expect(registry).toMatch(/^\d{12}\.dkr\.ecr\.eu-central-1\.amazonaws\.com$/);
+    expect(source).toMatch(new RegExp(`\\nenv:\\n {2}DEV_IMAGES: ${DEV_IMAGES.replace(/\./g, '\\.')}\\n`));
+    expect(jobIds.length).toBeGreaterThanOrEqual(25);
+  });
+
+  it('names only ECR repositories that Terraform creates, with tags the lifecycle policy keeps', () => {
+    const repos = tfList('dev_image_repositories');
+    const moving = tfList('dev_image_moving_tags');
+    expect(moving).toEqual(['dev', 'dev-latest']);
+    expect(terraform).toContain('tagPrefixList = ["dev-"]');
+    expect(terraform).toMatch(/tagStatus += "untagged"\n +countType += "sinceImagePushed"\n +countUnit += "days"\n +countNumber = 1\n/);
+    const refs = [
+      ...source.matchAll(/(?:\$\{\{ env\.DEV_IMAGES \}\}|\$DEV_IMAGES|kortix-dev)\/([a-z0-9-]+):((?:[\w.-]|\$\{\{ [^}]+ \}\})+)/g),
+      ...['infra/terraform/environments/dev-eu-central-1/variables.tf', 'infra/terraform/environments/dev-web-us-east-2/variables.tf']
+        .flatMap((file) => [...readRepoFile(file).matchAll(/kortix-dev\/([a-z0-9-]+):([\w.-]+)"/g)]),
+    ];
+    expect(refs.length).toBeGreaterThanOrEqual(20);
+    for (const [ref, repo, tag] of refs) {
+      expect(repos, ref).toContain(repo);
+      expect(moving.includes(tag) || tag === `dev-${SHA8}`, ref).toBe(true);
+    }
+  });
+
+  it.each(IMAGES)('build-%s pushes dev-<sha8> and dev-latest to ECR and makes no Docker Hub request', (image) => {
+    const job = jobBlock(source, `build-${image}`);
+    expect(job).toContain(`    outputs:\n      image: \${{ env.DEV_IMAGES }}/${image}:dev-${SHA8}\n`);
+    expect(job).toMatch(
+      new RegExp(`tags: \\|\\n +\\$\\{\\{ env\\.DEV_IMAGES \\}\\}/${image}:dev-latest\\n +\\$\\{\\{ env\\.DEV_IMAGES \\}\\}/${image}:dev-\\$\\{\\{ needs\\.detect-changes\\.outputs\\.sha8 \\}\\}\\n`),
+    );
+    // A refused ECR login fails the build: docker.io is not where dev runs.
+    expect(job).toContain(`${CACHE_STEP}\n        with:\n          require-login: 'true'\n`);
+    for (const dockerHub of ['kortix/kortix-', 'docker/login-action', 'DOCKERHUB_']) {
+      expect(stepsOf(`build-${image}`).join('\n'), dockerHub).not.toContain(dockerHub);
+    }
+  });
+
+  it('writes Docker Hub only through docker-hub-copy, in a step or job that cannot fail the run', () => {
+    const writers: string[] = [];
+    for (const jobId of jobIds) {
+      for (const step of stepsOf(jobId)) {
+        if (!step.includes('kortix/kortix-') && !step.includes('docker/login-action')) continue;
+        if (isCopyProvenance(step)) continue;
+        expect(step, `${jobId}: a Docker Hub write outside docker-hub-copy`).toContain(COPY_STEP);
+        expect(step.includes('continue-on-error: true') || jobContinuesOnError(jobId), `${jobId}: blocks on Docker Hub`).toBe(true);
+        writers.push(jobId);
+      }
+    }
+    // 3 copy jobs + 3 promote jobs.
+    expect(new Set(writers).size).toBe(6);
+  });
+
+  it.each(IMAGES)('docker-hub-copy-%s copies the build to dev-<sha8> and dev-latest, and nothing needs it', (image) => {
+    const id = `docker-hub-copy-${image}`;
+    const job = jobBlock(source, id);
+    expect(needsOf(id)).toEqual(['detect-changes', `build-${image}`]);
+    expect(jobContinuesOnError(id)).toBe(true);
+    expect(job).toContain(
+      `${COPY_STEP}\n        with:\n          source: \${{ needs.build-${image}.outputs.image }}\n          tags: |\n            kortix/kortix-${image}:dev-${SHA8}\n            kortix/kortix-${image}:dev-latest\n`,
+    );
+    expect(jobIds.filter((other) => needsOf(other).includes(id))).toEqual([]);
+  });
+
+  it.each(IMAGES)('promote-dev-channel-%s moves the ECR :dev, then the Docker Hub :dev without blocking', (image) => {
+    const steps = stepsOf(`promote-dev-channel-${image}`);
+    const ecr = steps.findIndex((s) => s.includes(`imagetools create --tag "$DEV_IMAGES/${image}:dev" "$IMAGE"`));
+    const hub = steps.findIndex((s) => s.includes(COPY_STEP));
+    expect(ecr).toBeGreaterThan(-1);
+    expect(steps[ecr]).not.toContain('continue-on-error');
+    expect(hub).toBeGreaterThan(ecr);
+    expect(steps[hub]).toContain('continue-on-error: true');
+    expect(steps[hub]).toContain(`tags: kortix/kortix-${image}:dev`);
+    expect(jobIds.filter((other) => needsOf(other).includes(`promote-dev-channel-${image}`))).toEqual([]);
+  });
+
+  it('rolls dev ECS onto the ECR image the build produced', () => {
+    expect(jobBlock(source, 'deploy-api-ecs').match(/\$\{\{ needs\.build-api\.outputs\.image \}\}/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(jobBlock(source, 'deploy-gateway-ecs')).toContain('"${{ needs.build-gateway.outputs.image }}" \\\n            --service gateway');
+    expect(jobBlock(source, 'deploy-web-ecs')).toContain('${{ needs.build-frontend.outputs.image }}');
+    expect(jobBlock(source, 'terraform-dev-api')).toContain(
+      `api_image: \${{ needs.build-api.outputs.image || '${DEV_IMAGES}/api:dev-latest' }}`,
+    );
+    for (const jobId of ['deploy-api-ecs', 'deploy-gateway-ecs', 'deploy-web-ecs', 'build-frontend', 'supply-chain']) {
+      expect(stepsOf(jobId).filter((step) => !isCopyProvenance(step)).join('\n'), jobId).not.toContain('kortix/kortix-');
+    }
+  });
+});

@@ -1,7 +1,7 @@
 'use client';
 
 import { CommandPaletteBoundary } from '@/features/workspace/command-palette-boundary';
-import { DriveUploadTray } from '@kortix/ui/files';
+import { DriveUploadTray } from '@kortix/ui/files/project/components/drive-upload-tray';
 import { VoiceCallCard } from '@kortix/ui/session/voice/voice-call-card';
 import { AppPreviewPoolLoader, usePreviewPoolProject } from '@/features/apps/app-preview-pool-loader';
 import { ArtifactFramePreloader } from '@/features/artifacts/artifact-frame-preloader';
@@ -47,14 +47,17 @@ import {
 } from '@kortix/sdk/react';
 import { SidebarGlyph as PanelLeft } from '@kortix/ui/icons';
 import {
-  DesktopTabStrip,
-  useDesktopTabsVisible,
-} from '@/features/desktop-tabs/desktop-tab-strip';
-import {
   DesktopTabsBoundary,
   useDesktopTabsEnabled,
+  useDesktopTabsVisible,
 } from '@/features/desktop-tabs/desktop-tabs-gate';
 import { keepActivePreview } from '@/features/desktop-tabs/desktop-tabs-store';
+
+const DesktopTabStrip = lazy(() =>
+  import('@/features/desktop-tabs/desktop-tab-strip').then((mod) => ({
+    default: mod.DesktopTabStrip,
+  })),
+);
 
 const CommandPalette = lazy(() =>
   import('@/features/workspace/command-palette').then((mod) => ({
@@ -383,7 +386,9 @@ const ProjectSheelLayout = ({
       <div aria-hidden="true" className="kx-project-shell-drag-region" />
       {tabs && (
         <DesktopTabsBoundary onError={() => setStripFailed(true)}>
-          <DesktopTabStrip projectId={projectId} />
+          <Suspense fallback={null}>
+            <DesktopTabStrip projectId={projectId} />
+          </Suspense>
         </DesktopTabsBoundary>
       )}
       {/* Mobile: the sidebar is a sheet with no docked affordance, and view

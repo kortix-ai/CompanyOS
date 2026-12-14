@@ -58,7 +58,7 @@ import {
   type ReactNode,
 } from 'react';
 
-import { motion, useReducedMotion } from 'motion/react';
+import { m, useReducedMotion } from 'motion/react';
 
 import { CommentsTabLabel, DeckCommentsPanel } from './deck-comments';
 import type { PanelTab } from './deck-store';
@@ -239,7 +239,7 @@ export function DeckProperties({ overlay }: { overlay: boolean }) {
       }
     : { initial: false as const, exit: { opacity: 1 }, transition: { duration: 0 } };
   return (
-    <motion.aside
+    <m.aside
       {...sheet}
       aria-label={t('props.title')}
       data-testid="deck-properties"
@@ -286,7 +286,7 @@ export function DeckProperties({ overlay }: { overlay: boolean }) {
           {ids.length ? <ElementProps ids={ids} /> : <SlideProps />}
         </div>
       )}
-    </motion.aside>
+    </m.aside>
   );
 }
 

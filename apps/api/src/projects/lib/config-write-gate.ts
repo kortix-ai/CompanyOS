@@ -68,7 +68,7 @@ const LEVEL_DECIDES_REASONS: ReadonlySet<unknown> = new Set([
 ]);
 
 /** Whether `actor` is a person (a session token or a personal access token) or an agent session: who may suggest. */
-function suggests(actor: Actor): boolean {
+export function suggestsByLevel(actor: Actor): boolean {
   const kind = actor.credential.kind;
   if (kind === 'jwt' || kind === 'pat') return true;
   // A bot key names a service account and no session.
@@ -142,7 +142,7 @@ async function levelOpensGate(
 ): Promise<boolean> {
   if ((await servedConfigVolumeHead(row)) === null) return false;
   const actor = await actorOf(c, row.accountId);
-  if (!suggests(actor)) return false;
+  if (!suggestsByLevel(actor)) return false;
   const trees = await targets();
   if (!trees || trees.length === 0) return false;
   if (actions.some(isRepositoryProjectAction)) await assertAgentSessionWorkspaceAllowsRepository(c, row.accountId, row.projectId);

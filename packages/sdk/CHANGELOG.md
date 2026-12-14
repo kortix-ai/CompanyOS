@@ -23,6 +23,39 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `KortixAppViewer.approval` and `KortixGuardedViewer.approval` (`KortixAppApproval`: `executionId`,
   `approvedBy`): set on the run of an App connector action a person approved first.
 
+### Added (which of your own files a session sees; flag `path_access`)
+- `CreateProjectSessionInput.file_scope` (`string[] | null`): the paths of your own Files folder a
+  new session sees. A picked folder mounts, a picked file arrives as a copy whose saves go back to
+  Files. `[]`: none of your files; `null`: your whole folder; omitted: your saved default for the
+  agent, else your whole folder. Your `Memory` folder stays in every scope, `[]` included. The
+  session reads it back in `metadata.file_scope.paths`. With `path_access` off a list answers
+  400 `file_scope_unavailable` and `null` changes nothing.
+- `getAgentFileScope(projectId, agentName)` and `setAgentFileScope(projectId, agentName, paths)`
+  (`AgentFileScope`): your saved default per agent; `null` removes it. On the facade:
+  `kortix.project(id).agentFileScope.get(agent)` and `.set(agent, paths)`.
+- `useAgentFileScope(projectId, agentName, { enabled? })` and `useSetAgentFileScope(projectId,
+  agentName)` (`@kortix/sdk/react`): the read and the save of that default. The read sends no
+  request while `path_access` is off; a save answers the read at once
+  (`qk.project.agentFileScope`).
+
+### Added (the agent page with `path_access` on: Save or Suggest)
+- `isHeldWrite(error)`: true for a write the API held for a person (`status` 202, a suggestion,
+  nothing saved). A retry policy skips it (a second send joins the suggestion again), and an error
+  toast does not report it.
+- `agentConfigHeld(error)`: the suggestion an agent config save became (`ConfigChangeHeld`), or `null`.
+  `updateAgentConfig` now throws a held answer (HTTP 202, nothing saved) as an `ApiError` (`status`
+  202, `code` `agent_config_held`) instead of resolving it as saved. Before, a caller read it as a
+  saved block. With the flag off a held answer comes only from an agent session's save.
+- `AgentConfigResponse.access` (`AgentConfigAccess`): with `path_access` on, for a person, their level
+  on `/Agents/<name>.yaml` (`read`, `write`, `manage`) and the keys their save applies (`saves`).
+  A change of any other key at `write` is a suggestion a person with manage accepts. At `read`,
+  `saves` is empty: every change is a suggestion.
+- `AgentConfigResponse.suggestion` (`AgentConfigSuggestion`): the caller's own open suggestion that
+  holds the agent's file. `block` is then the suggestion's copy, and the next save joins it.
+- `setAgentConnectorAccess(..., { revoke: { allSlugs } })`: with `path_access` on, a save that leaves the
+  agent no account on the connector also drops the connector from its `connectors` list in the same
+  config version (`revoked: true` in the answer). Before, a removal took two saves and two versions.
+
 ### Added (an agent's rules live in its file; flag `path_access`)
 - `connectorRulesHeld(error)`: the suggestion a connector rule change became (`ConfigChangeHeld`), or
   `null`. With the config volume on, the API holds a rule change that needs a level the writer lacks

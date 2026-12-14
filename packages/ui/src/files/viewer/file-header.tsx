@@ -140,7 +140,6 @@ export function FileHeader({
         <>
           <Button
             variant="default"
-            className="h-7 gap-1.5 px-3 text-xs font-medium"
             onClick={() => {
               void handleSave(latestContentRef.current).catch(() => undefined);
             }}
@@ -152,7 +151,7 @@ export function FileHeader({
             }
           >
             {isSaving ? (
-              <Loading className="h-3.5 w-3.5" />
+              <Loading />
             ) : suggests ? (
               <PaperPlaneTiltIcon className="h-3.5 w-3.5" />
             ) : (
@@ -278,12 +277,11 @@ export function FileHeader({
 
         <Button
           variant="outline"
-          className="h-7 gap-1.5 px-3 text-xs font-medium"
           onClick={handleDownload}
           disabled={!fileContent && !blobUrl && !rawBlob}
           aria-label={tI18nHardcoded.raw('i18nComplete.textd6eafe823591')}
         >
-          <Download className="h-3.5 w-3.5" />
+          <Download />
           {tI18nHardcoded.raw('i18nComplete.textd6eafe823591')}
         </Button>
       </div>

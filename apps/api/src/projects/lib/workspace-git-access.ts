@@ -24,6 +24,7 @@ import type { Actor } from '../../iam/actor';
 import { authorize, objectRuleFor } from '../../iam/authorize';
 import {
   agentOfTree,
+  configPrincipalKind,
   configReadWrites,
   configTreeSource,
   generalAccessOn,
@@ -38,7 +39,8 @@ import {
   skillSlugOfTree,
   type ConfigAccessFacts,
 } from '../../iam/path-access';
-import { levelOpensPath } from '../config-source/config-paths';
+import { agentFilePath } from '../agent-files';
+import { isWorkspaceContent, levelOpensPath } from '../config-source/config-paths';
 import type { ResourceDenier } from './project-resources';
 import type { ProjectRow } from './serializers';
 import { repositoryAccessDecidedByView, type ViewedProject } from './session-repository-access';
@@ -118,13 +120,15 @@ export async function assertWorkspaceGitAllowed(actor: Actor, project: ViewedPro
  * reads by its config grants only, and the writer a sentence may name a
  * file to. IAM's real `project.file.read` answer is its rule's read term;
  * only a path a level opens is read, never workspace content. In view mode
- * only: null outside it, with no query.
+ * only: null outside it, with no query. Every agent principal reads so,
+ * `levelOnly` or not (A4.9, {@link AGENTS_READ_HISTORY_BY_LEVEL}): an agent
+ * key with no session reads what the agent's session would.
  */
 export async function viewHistoryHides(actor: Actor, project: ProjectRow, byName = false, levelOnly = false): Promise<((path: string) => boolean) | null> {
   if (!(await repositoryAccessDecidedByView(project))) return null;
   const may = async (action: string) => (await authorize(actor, action, { type: 'project', id: project.projectId })).allowed;
   const fileRead = await may(PROJECT_ACTIONS.PROJECT_FILE_READ);
-  if (fileRead && !levelOnly) return null;
+  if (fileRead && !levelOnly && !readsHistoryByLevel(actor)) return null;
   // Without `project.file.read` no write action counts, and no query asks one.
   // Loaded on use: the config store modules must not load with the git proxy's modules.
   const { levelReadRules } = await import('./config-volume-head');
@@ -146,6 +150,21 @@ export async function viewHistoryHides(actor: Actor, project: ProjectRow, byName
 }
 
 /**
+ * Decision A4.9-2 (Drive-style Access Plan task A4.9, gap 2, from PR #14423): in
+ * view mode an agent principal reads the history (config versions, change
+ * requests, file history) by its agent's level, as its session does, with
+ * or without a session: an agent key with `project.file.read` no longer
+ * reads every config version. A person, a service account and a session that
+ * acts for its person keep the `project.file.read` rule.
+ */
+export const AGENTS_READ_HISTORY_BY_LEVEL = true;
+
+/** True when `actor` reads the view-mode history by its level alone ({@link AGENTS_READ_HISTORY_BY_LEVEL}): an agent principal. */
+function readsHistoryByLevel(actor: Actor): boolean {
+  return AGENTS_READ_HISTORY_BY_LEVEL && configPrincipalKind(actor.credential, null) === 'agent';
+}
+
+/**
  * The files of an agent or a skill IAM closes to `actor` in `projectId`
  * (`objectRuleFor`, the rule of the agent and skill scope), by the name the
  * path takes: an agent's file or prompt (`/Agents/<name>.yaml`), a file of
@@ -161,6 +180,45 @@ async function closedByName(actor: Actor, projectId: string, root: string): Prom
     const slug = skillSlugOfTree(tree)?.split('/')[0];
     return slug ? !skill.usable(slug) : false;
   };
+}
+
+/**
+ * The paths a refusal may name to `actor` while IAM closes an agent or a
+ * skill to it and the config does not compile (A4.9): only a path whose name
+ * alone says whose file it is: the root manifest, and, while no skill is
+ * closed, the file of an agent it may use (`agents/<n>.yaml`; with
+ * `path_access` on an agent file declares exactly the agent it is named
+ * for). A skill may be declared at any folder (`skills: {review:
+ * agents/b/review}`), and so may an agent's prompt file. With the config not
+ * compiling no declaration says which, so no other path is named. Null when
+ * IAM closes none (two IAM answers): the level decides.
+ */
+async function namedWhileClosed(actor: Actor, projectId: string, root: string): Promise<((path: string) => boolean) | null> {
+  const [agent, skill] = await Promise.all([objectRuleFor(actor, projectId, 'agent'), objectRuleFor(actor, projectId, 'skill')]);
+  if (agent.everyUsable && skill.everyUsable) return null;
+  return (path) => {
+    if (path === root) return true;
+    const name = skill.everyUsable ? agentOfTree(levelTreePath(path, root)) : null;
+    return name !== null && path === agentFilePath(root, name) && agent.usable(name);
+  };
+}
+
+/**
+ * The paths of `paths` a refusal may name to `actor` when its agent and skill
+ * scope cannot be decided (A4.9: a config version that does not compile): in
+ * view mode, the ones its level reads ({@link viewHistoryHides}); while IAM
+ * closes an agent or a skill to it, only those whose name says they are not
+ * a closed one's ({@link namedWhileClosed}). Outside view mode no level
+ * decides what it reads, and none is named. Workspace content (`memory/`,
+ * `apps/<name>/`) is never named: it is the repository's, not the config's.
+ * `levelOnly`: an agent session that reads the config alone, as
+ * {@link viewHistoryHides} takes it. Sorted.
+ */
+export async function namedWhenScopeUndecided(actor: Actor, project: ProjectRow, paths: readonly string[], levelOnly: boolean): Promise<string[]> {
+  if (!paths.length || !(await repositoryAccessDecidedByView(project))) return [];
+  const root = project.manifestPath ?? MANIFEST_FILENAME;
+  const [hides, named] = await Promise.all([viewHistoryHides(actor, project, true, levelOnly), namedWhileClosed(actor, project.projectId, root)]);
+  return [...new Set(paths)].filter((path) => !isWorkspaceContent(path) && !hides?.(path) && (named?.(path) ?? true)).sort();
 }
 
 /**

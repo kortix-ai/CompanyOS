@@ -418,6 +418,8 @@ export * from './use-feature-flag';
 export * from './use-project-memory';
 export * from './use-project-search';
 export * from './use-project-files';
+// Which of your own files new sessions of an agent see (flag `path_access`).
+export * from './use-agent-file-scope';
 
 // "Sign in with Kortix" — the browser half of `createKortixAuth`
 // (`@kortix/sdk/server`): the viewer hook and the sign-in link.

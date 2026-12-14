@@ -43,7 +43,7 @@ import { changedPolicySet } from '../../iam/agent-grant-ceiling';
 import { assertNoGrantEscalation } from '../../middleware/agent-grant-ceiling';
 import { isRepoFileNotFoundError } from '../git';
 import { configReaderAt, configReferences, rethrowConfigVolumeUnavailable, type ConfigRefReader } from '../config-source';
-import { promptFileStillNeeded } from '../agent-files';
+import { agentFilePath, promptFileStillNeeded } from '../agent-files';
 import { GitFileRevisionConflictError, commitMultipleFilesToBranch } from '../git/branches';
 import { isRemotePushPolicyRejection } from '../git/mirror';
 import {
@@ -73,6 +73,7 @@ import { workspaceIdParam } from '../../shared/route-params';
 import { metadataMerge, projectsView, updateProjectRows } from '../../workspaces/rows';
 import { agentTreePath } from '../../iam/path-access';
 import { assertConfigWriteGate } from '../lib/config-write-gate';
+import { agentConfigAccessFor, agentPageReadsLevel, agentSuggestionOf, agentWriteSuggestsAtRead, personHeldReader } from '../lib/agent-config-access';
 
 // A grant set on the wire: an allowlist, or the "all"/"none" sentinels. The
 // deep per-entry validation (grantable kortix_permissions actions, etc.) happens in
@@ -287,6 +288,8 @@ export function registerAgentConfigRoutes(): void {
       'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Get an agent\'s configuration',
+      description:
+        'With `path_access` on and the config volume serving the workspace, a person\'s answer adds `access` (their level on `/Agents/<name>.yaml`: `read`, `write` or `manage`, and `saves`, the keys a save at write applies) and, when their own open suggestion holds the agent\'s file, `suggestion` (`cr_id`, `number`, `revision`): `block` is then the suggestion\'s copy, and the next save joins it.',
       ...auth,
       request: { params: z.object({ workspaceId: z.string(), agentName: z.string() }) },
       responses: { 200: json(z.any(), 'The agent config block'), ...errors(400, 403, 404, 409) },
@@ -307,9 +310,17 @@ export function registerAgentConfigRoutes(): void {
       allowStaleMirrorReads();
       let reader;
       let manifest;
+      // With `path_access` on and the volume serving, a person reads their own open suggestion's copy (A7.7):
+      // an edit builds on it and its save joins it, never a stale copy of the head.
+      let levelRead = false;
       try {
         reader = await configReaderAt(loaded.row, loaded.row.defaultBranch, { gitAuth: 'eager' });
-        manifest = await loadManifestForEdit(loaded.row, reader);
+        levelRead = agentPageReadsLevel(loaded.row, reader.store, loaded.actor);
+        manifest = await loadManifestForEdit(
+          loaded.row,
+          reader,
+          levelRead ? { heldFor: personHeldReader(requestConfigWriter(c, loaded.row.accountId)) } : undefined,
+        );
       } catch (e) {
         rethrowDatabaseError(e);
         rethrowConfigVolumeUnavailable(e);
@@ -370,6 +381,9 @@ export function registerAgentConfigRoutes(): void {
         block = { ...view.governance, behavior: view.behavior };
       }
 
+      // A7.2: the person's level on the agent's file decides Save, Suggest or view only; flag off, none is read.
+      const access = levelRead ? await agentConfigAccessFor(loaded.actor, loaded.row, agentName) : null;
+      const suggestion = levelRead ? agentSuggestionOf(manifest.held, agentFilePath(loaded.row.manifestPath ?? MANIFEST_FILENAME, agentName)) : null;
       return c.json({
         agent: agentName,
         // Wire constant: clients released before the one manifest format read it.
@@ -381,6 +395,8 @@ export function registerAgentConfigRoutes(): void {
         // ignores instead of letting them look applied.
         harness: 'pi',
         ignored_settings: ignoredAgentSettings('pi'),
+        ...(access ? { access } : {}),
+        ...(suggestion ? { suggestion } : {}),
       });
     },
   );
@@ -618,7 +634,10 @@ export function registerAgentConfigRoutes(): void {
 
       // A declared agent outside the caller's agent scope is not written: it answers as an undeclared one, as on GET.
       // Declared: in the head config or in this manifest. Any other name is created, as for any caller with project.agent.write.
-      const hidden = await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row }, manifest);
+      // With `path_access` on, a reader without `project.agent.write` suggests (AD2): a read grant opens the name.
+      const hidden = await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row }, manifest, {
+        suggestsAtRead: await agentWriteSuggestsAtRead(loaded.actor, loaded.row),
+      });
       if (hidden?.agent(agentName)) return c.json(agentNotDeclaredError(manifest, agentName, hidden.agent), 404);
 
       if (typeof governanceBlock.environment === 'string') {

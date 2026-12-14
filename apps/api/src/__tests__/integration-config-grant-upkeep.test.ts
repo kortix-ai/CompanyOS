@@ -167,7 +167,7 @@ describe('removing what another principal holds a grant on needs manage (AD37)',
     const held = await change(writer.as, w, [], EXTRA);
     // AD37 has its own reason code: the change removes what another principal holds a grant on.
     expect(held).toMatchObject({ status: 202, body: { held: true, status: 'held', reason: { code: 'removal_needs_manage' } } });
-    expect(String((held.body.reason as { text: string }).text)).toContain('needs manage on /Skills/extra; the writer has write there. The change removes what another person, team or agent holds a grant on');
+    expect(String((held.body.reason as { text: string }).text)).toContain('needs manage on /Skills/extra. Its author has write there. The change removes what another person, team or agent holds a grant on');
     expect(rowsAt(await configRows(w), '/Skills/extra')).toEqual([[`user:${other}`, 'read', 'manual']]);
     expect(fx.fileAtHead(w, 'skills/extra/notes.md')).toBe('# notes\n');
 
@@ -201,7 +201,7 @@ describe('AD37 asks manage at every path the removal clears (G1)', () => {
 
     const held = await change(fileManager.as, w, [], ['skills/single/SKILL.md']);
     expect(held).toMatchObject({ status: 202, body: { held: true, reason: { code: 'removal_needs_manage' } } });
-    expect(String((held.body.reason as { text: string }).text)).toContain('needs manage on /Skills/single;');
+    expect(String((held.body.reason as { text: string }).text)).toContain('needs manage on /Skills/single. Its author has');
     expect(await folderRows()).toEqual(before);
     expect(fx.fileAtHead(w, 'skills/single/SKILL.md')).toContain('# single');
 
@@ -265,7 +265,6 @@ describe('a renamed agent (T16)', () => {
       ].sort((a, b) => a[0]!.localeCompare(b[0]!)),
     );
     expect(rowsOf(rows, 'scribe')).toEqual([
-      ['/Agents', 'read'],
       ['/Agents/scribe.yaml', 'read'],
     ]);
   });
@@ -303,7 +302,6 @@ describe('a rename moves only the grants its writer may share (AD18)', () => {
     expect(await rename(as, w)).toMatchObject({ status: 200, body: { status: 'applied' } });
     const rows = await configRows(w);
     expect(rowsOf(rows, 'scribe')).toEqual([
-      ['/Agents', 'read'],
       ['/Agents/scribe.yaml', 'read'],
     ]);
     expect(rowsOf(rows, 'reader')).toEqual([]);
@@ -319,7 +317,6 @@ describe('a rename moves only the grants its writer may share (AD18)', () => {
     const { w } = await renameWorld();
     expect(await rename(w, w)).toMatchObject({ status: 200, body: { status: 'applied' } });
     expect(rowsOf(await configRows(w), 'scribe')).toEqual([
-      ['/Agents', 'read'],
       ['/Agents/scribe.yaml', 'read'],
       ['/Config', 'write'],
       ['/Skills', 'write'],
@@ -340,7 +337,6 @@ describe('a renamed agent onto a name whose service account still holds grants (
     await left('/Skills/triage', 'manage', 'system');
     await save(w, [{ path: 'agents/scribe.yaml', content: agentFile('scribe', LISTS.reader!) }], ['agents/reader.yaml']);
     expect(rowsOf(await configRows(w), 'scribe')).toEqual([
-      ['/Agents', 'read'],
       ['/Agents/scribe.yaml', 'read'],
     ]);
     expect(rowsOf(await configRows(w), 'reader')).toEqual([]);

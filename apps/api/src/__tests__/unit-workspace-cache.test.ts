@@ -181,25 +181,27 @@ describe('save', () => {
   });
 
   test('a pending commit is polled by ID and a malformed result never saves the moving head', async () => {
-    const path = `/v1/volumes/kws-${sessionId}/commit`;
+    const path = '/v1/volumes/vol_copy/commit';
+    const copy = { name: `kws-${sessionId}`, id: 'vol_copy' };
     let attempt = 0;
-    answer = () => {
+    answer = (url) => {
+      if (url === '/v1/volumes/vol_copy') return Response.json(copy);
       if (++attempt === 1) return Response.json({ reason: 'commit_pending', command_ids: ['cmd_a'] }, { status: 503 });
       if (attempt === 2) return Response.json({ code: 'rate_limited' }, { status: 429, headers: { 'retry-after': '0' } });
       if (attempt === 3) return Response.json({ state: 'running', command_ids: ['cmd_a'] }, { status: 202 });
       if (attempt === 4) return Response.json({ commit_id: 'selected', head_commit_id: 'later' });
       return Response.json({ id: 'cached', key: 'ws-x' }, { status: 201 });
     };
-    const input = { projectId: PROJECT, sessionId, sessionMetadata: metadata, key: 'ws-x' };
+    const input = { projectId: PROJECT, sessionId, sessionMetadata: { workspace_volume: { ...metadata.workspace_volume, copyId: copy.id } }, key: 'ws-x' };
     await saveWorkspaceCache(input);
     expect(calls.filter((c) => c.path === path).map((c) => JSON.parse(c.body))).toEqual([
       {}, { command_ids: ['cmd_a'] }, { command_ids: ['cmd_a'] }, { command_ids: ['cmd_a'] },
     ]);
-    expect(bodyOf('POST', '/v1/caches')?.ref).toBe('selected');
+    expect(bodyOf('POST', '/v1/caches')).toMatchObject({ ref: 'selected', volume: copy.id });
     calls = [];
-    answer = () => Response.json({ state: 'running' }, { status: 202 });
+    answer = (url) => url === '/v1/volumes/vol_copy' ? Response.json(copy) : Response.json({ state: 'running' }, { status: 202 });
     await expect(saveWorkspaceCache(input)).rejects.toMatchObject({ status: 502 });
-    expect(lines()).toEqual([`POST ${path}`]);
+    expect(lines()).toEqual(['GET /v1/volumes/vol_copy', `POST ${path}`]);
   });
 
   test('refuses a bad key and a session without a volume before calling Platinum', async () => {

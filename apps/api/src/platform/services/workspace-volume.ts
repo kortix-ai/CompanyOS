@@ -52,7 +52,7 @@ import { eq } from 'drizzle-orm';
 import { config } from '../../config';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
-import { platinumJson, platinumRateLimitWaitMs, platinumRegionControlPlane } from '../../shared/platinum';
+import { PlatinumHttpError, platinumJson, platinumRateLimitWaitMs, platinumRegionControlPlane } from '../../shared/platinum';
 import { checkWorkspaceIdentity, commitWorkspace, copyWorkspace } from './workspace-checkpoint';
 import type { CreateSandboxOpts } from '../providers/contract';
 import { WORKSPACE_VOLUME_UNREACHABLE_MESSAGE } from './sandbox-provisioning-error';
@@ -186,7 +186,6 @@ export function startWorkspaceVolume(input: {
 async function dropUnrecordedVolume(sessionId: string, volume: WorkspaceVolume): Promise<void> {
   try {
     if (await sessionWorkspaceVolume(sessionId)) return;
-    if (volume.copyId) await checkWorkspaceIdentity(volume.name, volume.copyId, volumeOrigin(volume));
     await deleteWorkspaceVolume(volume);
     logger.info(`[workspace] deleted unrecorded volume ${volume.name}`, { sessionId, region: volume.location ?? 'home' });
   } catch (err) {
@@ -239,7 +238,7 @@ export async function resolveWorkspaceVolume(sessionId: string): Promise<Workspa
  * volume the checkout is the session's only copy (kortixd refuses it too).
  */
 export function applyWorkspaceVolume(create: CreateSandboxOpts, volume: WorkspaceVolume): void {
-  create.volumes = { ...create.volumes, [WORKSPACE_VOLUME_MOUNT]: { volume: volume.name, share: 'private' } };
+  create.volumes = { ...create.volumes, [WORKSPACE_VOLUME_MOUNT]: { volume: volume.copyId ?? volume.name, share: 'private' } };
   create.volumesRequired = true;
   create.location = volume.location ?? undefined;
   if (volume.location) create.locationRequired = true;
@@ -368,10 +367,18 @@ async function openWorkspaceVolume(sessionId: string, volume: WorkspaceVolume): 
  * waited out for ~10 s. Throws on any other failure so the caller retries.
  */
 async function deleteWorkspaceVolume(volume: WorkspaceVolume): Promise<void> {
+  if (volume.copyId) {
+    try {
+      await checkWorkspaceIdentity(volume.name, volume.copyId, volumeOrigin(volume));
+    } catch (err) {
+      if (err instanceof PlatinumHttpError && err.status === 404 && err.code === 'volume_not_found') return;
+      throw err;
+    }
+  }
   for (let attempt = 1; ; attempt++) {
     try {
       await platinumJson(
-        `/v1/volumes/${encodeURIComponent(volume.name)}?missing_ok=true`,
+        `/v1/volumes/${encodeURIComponent(volume.copyId ?? volume.name)}?missing_ok=true`,
         { method: 'DELETE', signal: AbortSignal.timeout(15_000) },
         volumeOrigin(volume),
       );
@@ -397,7 +404,7 @@ export async function workspaceVolumeHoldReason(sessionId: string, sessionMetada
   try {
     const health = await platinumJson<{ status?: string; reason?: string | null }>(
       // probe=false: the verdict on unsaved writes comes from Platinum's database, not the gateway host.
-      `/v1/volumes/${encodeURIComponent(volume.name)}/health?probe=false`,
+      `/v1/volumes/${encodeURIComponent(volume.copyId ?? volume.name)}/health?probe=false`,
       { signal: AbortSignal.timeout(15_000) },
       volumeOrigin(volume),
     );
@@ -491,7 +498,8 @@ export async function saveWorkspaceCache(input: {
   const origin = volumeOrigin(volume);
   let commitId: string | null = null;
   try {
-    commitId = await commitWorkspace(volume.name, origin);
+    if (volume.copyId) await checkWorkspaceIdentity(volume.name, volume.copyId, origin);
+    commitId = await commitWorkspace(volume.copyId ?? volume.name, origin);
     if (!commitId) throw new Error('Cannot cache an empty workspace without a checkpoint');
   } catch (err) {
     throw cacheFailure(err, `commit of ${volume.name}`);
@@ -504,7 +512,7 @@ export async function saveWorkspaceCache(input: {
         body: JSON.stringify({
           namespace: workspaceCacheNamespace(input.projectId),
           key: input.key,
-          volume: volume.name,
+          volume: volume.copyId ?? volume.name,
           max_entries: WORKSPACE_CACHE_MAX_ENTRIES,
           ttl_seconds: WORKSPACE_CACHE_TTL_SECONDS,
           max_bytes: WORKSPACE_CACHE_MAX_BYTES,

@@ -99,7 +99,7 @@ async function lookup(name: string, origin?: string): Promise<Volume> {
 }
 
 export async function checkWorkspaceIdentity(name: string, id: string, origin?: string): Promise<void> {
-  const current = await lookup(name, origin);
+  const current = await lookup(id, origin);
   if (current.id !== id || current.name !== name) throw new Error('Workspace copy no longer matches this session');
 }
 
@@ -109,7 +109,7 @@ export async function copyWorkspace(
   destination: string,
   origin?: string,
 ): Promise<string> {
-  const volume = await lookup(source.name, origin);
+  const volume = await lookup(source.copyId ?? source.name, origin);
   if (!volume.id || volume.name !== source.name || volume.type !== 'block' ||
       (source.copyId && source.copyId !== volume.id) || (source.location && source.location !== volume.region)) {
     throw new Error('Invalid workspace source');

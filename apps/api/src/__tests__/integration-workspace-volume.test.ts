@@ -30,7 +30,7 @@ const { __resetPlatinumSandboxOriginsForTests } = await import('../shared/platin
 const { classifySandboxProvisioningFailure } = await import('../platform/services/sandbox-provisioning-error');
 const { isRetiredSandboxRow } = await import('../platform/services/retired-sandbox-row');
 const { idleRetiredBoxRemoved, retireIdleVolumeBoxes } = await import('../projects/reaping/idle-volume-retire');
-const { applyWorkspaceVolume, forkWorkspaceVolume, resolveWorkspaceVolume, startWorkspaceVolume } = await import(
+const { applyWorkspaceVolume, deleteSessionWorkspaceVolume, forkWorkspaceVolume, resolveWorkspaceVolume, startWorkspaceVolume, workspaceVolumeHoldReason } = await import(
   '../platform/services/workspace-volume'
 );
 
@@ -191,10 +191,26 @@ describe('workspace_volume', () => {
     ]);
     await newSessionWithId(sessionId, volume);
     expect(await resolveWorkspaceVolume(sessionId)).toEqual(volume);
+    const box = {} as CreateSandboxOpts;
+    applyWorkspaceVolume(box, volume);
+    expect(box.volumes?.['/workspace']).toEqual({ volume: 'vol_copy', share: 'private' });
+    const metadata = { workspace_volume: volume };
+    calls = [];
+    answer = (url) => url.pathname.endsWith('/health')
+      ? Response.json({ status: 'ok' })
+      : Response.json({ name, id: 'vol_copy' });
+    expect(await workspaceVolumeHoldReason(sessionId, metadata)).toBeNull();
+    await deleteSessionWorkspaceVolume(sessionId, metadata);
+    expect(callLines()).toEqual([
+      `GET ${PT_US}/v1/volumes/vol_copy/health?probe=false`,
+      `GET ${PT_US}/v1/volumes/vol_copy`,
+      `DELETE ${PT_US}/v1/volumes/vol_copy?missing_ok=true`,
+    ]);
     calls = [];
     answer = () => Response.json({ name, id: 'vol_replacement' });
     await expect(resolveWorkspaceVolume(sessionId)).rejects.toThrow();
-    expect(callLines()).toEqual([`GET ${PT_US}/v1/volumes/${name}`]);
+    await expect(deleteSessionWorkspaceVolume(sessionId, metadata)).rejects.toThrow();
+    expect(callLines()).toEqual(Array(2).fill(`GET ${PT_US}/v1/volumes/vol_copy`));
   });
 
   test('a refused or mismatched fork never creates an empty workspace', async () => {

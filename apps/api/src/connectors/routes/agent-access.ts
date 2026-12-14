@@ -34,6 +34,10 @@ const AccessInputSchema = z
         }),
       )
       .max(50),
+    // With `path_access` on: when the save leaves the agent no account on the connector, the connector also
+    // leaves the agent's `connectors` list in the same version (A7.7). `all_slugs`: every connector of the
+    // workspace, to list the others when the list is `all`. Ignored with the flag off.
+    revoke: z.object({ all_slugs: z.array(z.string().min(1)).max(500) }).optional(),
   })
   .openapi('AgentConnectorAccessInput');
 
@@ -124,9 +128,9 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
       // non-escalation check (iam/agent-grant-ceiling.ts) extended to accounts.
       'x-kortix-exposure': 'human',
       tags: ['connector'],
-      summary: 'Set the accounts an agent runs a connector as, each with its rule set; [] returns it to kortix.yaml',
+      summary: 'Set the accounts an agent runs a connector as, each with its rule set; the accounts the caller does not see stay',
       description:
-        'With `path_access` on, the agent\'s file holds its accounts and rule sets (`accounts`, `policy_sets` in `agents/<name>.yaml`): this route writes them there. Manage on the file saves (200); a lower level makes it a suggestion (202, the held change); a person who does not see the agent gets 404. 409 `agent_access_in_yaml`: the account\'s name is not unique on the connector, and the file names an account by its name. The save keeps every account the caller does not see (another member\'s private account the body does not name); 409 `default_account_not_yours`: such an account is the default and the body marks another, or the save would make it the default.',
+        'With `path_access` on, the agent\'s file holds its accounts and rule sets (`accounts`, `policy_sets` in `agents/<name>.yaml`): this route writes them there. Manage on the file saves (200); a lower level makes it a suggestion (202, the held change); a person who does not see the agent gets 404. 409 `agent_access_in_yaml`: the account\'s name is not unique on the connector, and the file names an account by its name. With the flag on or off, the save keeps every account the caller does not see (another member\'s private account the body does not name), and `[]` removes only the accounts the caller sees; 409 `default_account_not_yours`: such an account is the default and the body marks another, or the save would make it the default.',
       ...auth,
       request: { params: AgentSlugParam, body: { content: { 'application/json': { schema: AccessInputSchema } } } },
       responses: { 200: json(OpaqueSchema, 'Access set'), ...HELD_CHANGE_RESPONSE, ...errors(400, 403, 404, 409, 422, 502, 503) },
@@ -167,6 +171,7 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
           giver: who.sessionPrincipal ? undefined : actsAsFullIdentity(who.authType, who.actor) ? { userId: who.actor.userId } : null,
           // AD53: the save keeps the entries this person's access view does not show them.
           saverUserId: admin.userId,
+          ...(parsed.data.revoke ? { revoke: { allSlugs: parsed.data.revoke.all_slugs } } : {}),
         });
         if (!saved.ok) {
           // A suggestion (202): the held answer alone, as every config write answers it.
@@ -174,7 +179,7 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
           if (held) return c.json(held, 202);
           return c.json((saved.body ?? { error: saved.error }) as { error: string; code?: string }, saved.status as 400 | 403 | 404 | 409 | 422 | 502 | 503);
         }
-        return c.json({ ok: true, agent: agentName, slug, accounts: saved.entries }, 200);
+        return c.json({ ok: true, agent: agentName, slug, accounts: saved.entries, ...(parsed.data.revoke ? { revoked: saved.revoked } : {}) }, 200);
       }
       const result = await setAgentConnectorAccess({
         projectId,

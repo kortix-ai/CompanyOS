@@ -49,6 +49,9 @@ import { ProjectHomeWallpaper, ProjectHomeWelcomeBody } from '../home/welcome-bo
 import { useProjectHomeCall } from './use-project-home-call';
 import { useProjectHomeSend } from './use-project-home-send';
 import { SpacePicker } from '../session-spaces/space-picker';
+import { YourFilesChip } from '../home/your-files-chip';
+import type { FileScope } from '../../files/drives/own-file-scope';
+import { useFileScopeAvailable } from '../../files/drives/file-scope-menu';
 
 // This path is this view's public surface — the instant session shell and the
 // IAM tests already import from here, so the moved pieces keep their address.
@@ -65,6 +68,8 @@ const NO_AGENT_POLL_MS = 15_000;
 
 export interface ProjectHomeSendOptions extends ComposerOptions {
   sandbox_slug?: string;
+  /** The Your files choice (flag `path_access`); absent: the person's saved default applies. */
+  file_scope?: FileScope;
 }
 
 /**
@@ -153,6 +158,12 @@ function ProjectHomeView({
 
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
+  // Your files (flag `path_access`): undefined until the person chooses, so the
+  // create sends no `file_scope` and the API applies their saved default.
+  const [fileScope, setFileScope] = useState<FileScope | undefined>(undefined);
+  // A choice is sent only while the chip shows: with the flag off the create is today's.
+  const fileScopeOn = useFileScopeAvailable(projectId);
+  const chosenScope = fileScopeOn ? fileScope : undefined;
   const [prefill, setPrefill] = useState<{
     text: string;
     id: number;
@@ -321,13 +332,14 @@ function ProjectHomeView({
               : selectedSlug
                 ? { sandbox_slug: selectedSlug }
                 : {}),
+            ...(chosenScope !== undefined ? { file_scope: chosenScope } : {}),
           },
           attachments,
         ),
       );
       return sent;
     },
-    [metaSelected, selectedSlug, send],
+    [chosenScope, metaSelected, selectedSlug, send],
   );
 
   // Nothing typed: the Send button calls a new session instead (flag
@@ -348,9 +360,10 @@ function ProjectHomeView({
             : selectedSlug
               ? { sandbox_slug: selectedSlug }
               : {}),
+          ...(chosenScope !== undefined ? { file_scope: chosenScope } : {}),
         }),
     };
-  }, [homeCall, onSend, firstChat, metaSelected, selectedSlug]);
+  }, [homeCall, onSend, firstChat, metaSelected, selectedSlug, chosenScope]);
 
   const isMobile = useIsMobile();
   const pendingPrefill = useComposerPrefillStore((s) => s.prefillByProject[projectId]);
@@ -459,7 +472,10 @@ function ProjectHomeView({
       // A host's own `onSend` decides where a session goes; the first chat is the onboarding.
       toolbarSlot={
         onSend || firstChat ? undefined : (
-          <SpacePicker projectId={projectId} value={selectedSpace} onChange={setSelectedSpace} />
+          <>
+            <SpacePicker projectId={projectId} value={selectedSpace} onChange={setSelectedSpace} />
+            <YourFilesChip projectId={projectId} agentName={selectedAgent} value={fileScope} onChange={setFileScope} />
+          </>
         )
       }
     />

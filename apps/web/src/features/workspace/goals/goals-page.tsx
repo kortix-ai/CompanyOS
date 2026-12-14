@@ -36,11 +36,16 @@ import {
   useSpacesEnabled,
 } from '@kortix/ui/workspace';
 import { MagnifyingGlassIcon, PlusIcon, TargetIcon } from '@phosphor-icons/react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { GoalStarter } from './goal-starter';
-import { NewGoalModal } from './new-goal-modal';
+
+const NewGoalModal = dynamic(
+  () => import('./new-goal-modal').then((m) => m.NewGoalModal),
+  { ssr: false },
+);
 
 type GoalSort = 'activity' | 'name' | 'created';
 const GOAL_SORTS: GoalSort[] = ['activity', 'name', 'created'];
@@ -76,13 +81,17 @@ export function GoalsPage({ projectId }: { projectId: string }) {
   // A goal sits in its bound space, else its agent's space, else Project-wide.
   // Spaces are Work in progress: with `chat` off every goal is project-wide.
   const spacesOn = useSpacesEnabled(projectId);
-  const { spaces, groups, spaceOf } = spaceScope(
-    goals.data ?? [],
-    config,
-    spacesOn,
-    (goal: ProjectGoal) => goal.goal,
+  const { spaces, groups, spaceOf } = useMemo(
+    () =>
+      spaceScope(
+        goals.data ?? [],
+        config,
+        spacesOn,
+        (goal: ProjectGoal) => goal.goal,
+      ),
+    [goals.data, config, spacesOn],
   );
-  const labels = new Map(groups.map((group) => [group.name, group.label]));
+  const labels = useMemo(() => new Map(groups.map((group) => [group.name, group.label])), [groups]);
   const [space, setSpace] = useSpaceFilter(projectId);
   const viewerId = useUiViewerId();
   const [mine, setMine] = useState(false);
@@ -124,8 +133,22 @@ export function GoalsPage({ projectId }: { projectId: string }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   // The toolbar sticks under the scrolled-away title; its hairline shows only once it sticks.
+  // Cache title height via ResizeObserver so scroll events never force synchronous layout.
   const [stuck, setStuck] = useState(false);
   const titleRef = useRef<HTMLDivElement>(null);
+  const titleHeightRef = useRef(0);
+  useEffect(() => {
+    const el = titleRef.current;
+    if (!el) return;
+    titleHeightRef.current = el.offsetHeight;
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const h = entries[0]?.borderBoxSize?.[0]?.blockSize ?? el.offsetHeight;
+      titleHeightRef.current = h;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const [sort, setSort] = useStoredSort<GoalSort>('kortix:goals-sort', GOAL_SORTS, 'activity');
   const tSort = useTranslations('listSort');
   const tCommon = useTranslations('common');
@@ -135,27 +158,32 @@ export function GoalsPage({ projectId }: { projectId: string }) {
     created: tSort('created'),
   };
   const query = search.trim().toLowerCase();
-  const all = sortGoals(
-    (goals.data ?? []).filter(
-      (goal) =>
-        (space === ALL_SPACES || spaceOf(goal) === space) &&
-        (!mine || goalAssignedTo(goal, viewerId)) &&
-        (!query ||
-          goal.record.title.toLowerCase().includes(query) ||
-          goal.record.summary.toLowerCase().includes(query)),
-    ),
-    sort,
-  );
+  const { all, needsYou, attention, paused, working, closed } = useMemo(() => {
+    const filtered = sortGoals(
+      (goals.data ?? []).filter(
+        (goal) =>
+          (space === ALL_SPACES || spaceOf(goal) === space) &&
+          (!mine || goalAssignedTo(goal, viewerId)) &&
+          (!query ||
+            goal.record.title.toLowerCase().includes(query) ||
+            goal.record.summary.toLowerCase().includes(query)),
+      ),
+      sort,
+    );
+    return {
+      all: filtered,
+      needsYou: filtered.filter(goalNeedsYou),
+      attention: filtered.filter(goalNeedsAttention),
+      paused: filtered.filter(goalPaused),
+      working: filtered.filter(
+        (g) =>
+          g.health.state !== 'closed' && !goalNeedsYou(g) && !goalNeedsAttention(g) && !goalPaused(g),
+      ),
+      closed: filtered.filter((g) => g.health.state === 'closed'),
+    };
+  }, [goals.data, space, spaceOf, mine, viewerId, query, sort]);
   const spaceLabel = (goal: ProjectGoal) =>
     spacesOn && space === ALL_SPACES ? labels.get(spaceOf(goal)) : undefined;
-  const needsYou = all.filter(goalNeedsYou);
-  const attention = all.filter(goalNeedsAttention);
-  const paused = all.filter(goalPaused);
-  const working = all.filter(
-    (g) =>
-      g.health.state !== 'closed' && !goalNeedsYou(g) && !goalNeedsAttention(g) && !goalPaused(g),
-  );
-  const closed = all.filter((g) => g.health.state === 'closed');
   const hasGoals = (goals.data ?? []).length > 0;
   const newGoal = (
     <Button
@@ -175,10 +203,15 @@ export function GoalsPage({ projectId }: { projectId: string }) {
       <div className="absolute start-3 top-2 z-20">
         <SidebarToggle />
       </div>
-      <NewGoalModal projectId={projectId} open={creating} onOpenChange={setCreating} />
+      {creating ? (
+        <NewGoalModal projectId={projectId} open={creating} onOpenChange={setCreating} />
+      ) : null}
       <div
         className="min-h-0 flex-1 overflow-y-auto"
-        onScroll={(event) => setStuck(event.currentTarget.scrollTop > (titleRef.current?.offsetHeight ?? 0))}
+        onScroll={(event) => {
+          const next = event.currentTarget.scrollTop > titleHeightRef.current;
+          setStuck((prev) => (prev === next ? prev : next));
+        }}
       >
         <div ref={titleRef} className={cn(PAGE, 'pt-14 pb-1')}>
           <h1 className="text-foreground text-2xl font-medium tracking-tight">{t('title')}</h1>

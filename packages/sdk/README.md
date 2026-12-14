@@ -1658,6 +1658,11 @@ try {
 }
 ```
 
+- A held write rejects with an `ApiError` of `status` 202: `isHeldWrite(err)`
+  is true for every kind (`driveWriteHeld`, `agentConfigHeld`,
+  `connectorRulesHeld` read the suggestion). It is an outcome, not a
+  failure: a retry policy skips it, since a second send joins the same
+  suggestion again.
 - `DRIVE_ACCESS_REFUSAL_CODES` lists every code. The SDK names the
   refusals an API sends without a code:
   - `level_insufficient` (403): the caller has less than write to write.
@@ -2027,8 +2032,10 @@ reaches a used App's endpoint through `/_kortix/apps/<slug>` on the same origin.
 `readKortixMember` reads every shape Kortix vouches with (gate answer, signed
 header, sign-in token) into one `KortixMember`: `userId`, `email`, `name`,
 `picture`, `groups`, `groupIds`, `role`, `accountId`, `projectId`.
-`requireKortixMember` throws `KortixMemberError` (`unauthenticated` |
-`forbidden`). In React, read the member with a `members:me` query (`readKortixMember(await ctx.auth.getUserIdentity())` in `convex/members.ts`, then `useQuery(api.members.me)`: `undefined` loading, `null` signed out). Never call `useConvexAuth()`: it throws under a plain `ConvexProvider`. Kortix injects `KORTIX_AUTH_ISSUER`, `KORTIX_AUTH_AUDIENCE` (the App's own id) and `KORTIX_AUTH_JWKS` into every server App, so do not set `KORTIX_AUTH_*` in its `env`. `verifyKortixToken` takes the key set inline or as an https URL
+An agent's call adds `agent` (`name`, `serviceAccountId`, `sessionId`,
+`onBehalfOf`, `actsForPerson`): the agent is its own principal (`userId` is its
+service account) and `onBehalfOf` records who asked. `requireKortixMember` throws `KortixMemberError` (`unauthenticated` |
+`forbidden`); `{ humanOnly: true }` refuses every agent call. In React, read the member with a `members:me` query (`readKortixMember(await ctx.auth.getUserIdentity())` in `convex/members.ts`, then `useQuery(api.members.me)`: `undefined` loading, `null` signed out). Never call `useConvexAuth()`: it throws under a plain `ConvexProvider`. Kortix injects `KORTIX_AUTH_ISSUER`, `KORTIX_AUTH_AUDIENCE` (the App's own id) and `KORTIX_AUTH_JWKS` into every server App, so do not set `KORTIX_AUTH_*` in its `env`. `verifyKortixToken` takes the key set inline or as an https URL
 (`auth.jwks_uri`), and refuses every token when no audience is set (option or
 `KORTIX_AUTH_AUDIENCE`): one project key signs every App's tokens, so `aud` is
 the only thing that keeps another App's token out. `audience: false` opts out. WebCrypto only; no dependency. Guide: <https://kortix.com/docs/#build-on-apps-from-typescript>.

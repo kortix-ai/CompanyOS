@@ -1209,8 +1209,9 @@ async function fireAndAnswer(
     fireKey: input.idempotencyKey ?? null,
     replayOf: input.replayOf ?? null,
     verified: input.verified ?? true,
-    // Replays render stored input, not input supplied by this dispatcher.
-    fire: { request: requestAuditContext(c), callerSessionId: input.replayOf ? null : callerSession },
+    // Replays render stored input, not input supplied by this dispatcher, and
+    // make no parent link; the dispatcher still cuts the run's file scope.
+    fire: { request: requestAuditContext(c), callerSessionId: input.replayOf ? null : callerSession, fileScopeFromSessionId: callerSession },
     now,
   });
   const row = fired.run;

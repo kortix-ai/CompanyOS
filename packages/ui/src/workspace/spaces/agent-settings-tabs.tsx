@@ -35,6 +35,7 @@ import { Switch } from '../../primitives/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { Textarea } from '../../primitives/textarea';
 import { errorToast } from '../../primitives/toast';
+import { useHeldWriteToast } from '../../internal/lib/held-write-toast';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { ModelSelector } from '../../session/models/model-selector';
 import { toggleGrant } from './agent-apps-grant';
@@ -180,6 +181,7 @@ function AgentChatDescriptionForm({
   block: AgentConfigBlock | null;
 }) {
   const t = useTranslations('spaces.agentChat.settings');
+  const heldToast = useHeldWriteToast();
   const save = useUpdateAgentConfig(projectId, name);
   const [draft, setDraft] = useState(saved);
   return (
@@ -204,7 +206,8 @@ function AgentChatDescriptionForm({
             onClick={() =>
               save.mutate(
                 { ...block, behavior: { ...block.behavior, description: draft.trim() } },
-                { onError: () => errorToast(t('saveFailed')) },
+                // A person below manage on the agent's file (`path_access` on): the change waits as a suggestion (202).
+                { onError: (error) => void heldToast.toastWriteFailure(error, t('saveFailed')) },
               )
             }
           >

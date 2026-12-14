@@ -74,6 +74,7 @@ describe('groups', () => {
 
   test('a chat reminder is Scheduled; an archived task rests with Done', () => {
     expect(groupOf({ kind: 'reminder', status: 'working' })).toBe('scheduled');
+    expect(groupOf({ kind: 'reminder', status: 'done' })).toBe('done');
     expect(groupOf({ kind: 'task', status: 'archived' })).toBe('done');
   });
 

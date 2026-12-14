@@ -8,6 +8,8 @@ import {
   syncSubscription,
 } from '@kortix/sdk';
 
+import { saveSignupUseCase } from '@/features/workspace/new/signup-answers';
+
 /**
  * The signup trial on the web (KRTX-5516). A person's first workspace starts
  * as an account with no repository, and goes straight to the trial Checkout
@@ -71,7 +73,8 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * The account's workspace, ready for a first prompt, after the trial started.
  * A workspace with no repository yet (`setup_required`: it pays now) is set
  * up here, at most `setupTries` times; a workspace a create already made is
- * waited for until its seed is done (`workspaceSeedPending`). Then it is
+ * waited for until its seed is done (`workspaceSeedPending`). Then it takes
+ * the use case answered before the Checkout (`saveSignupUseCase`) and is
  * stamped onboarded, so it opens on the first chat, not the setup wizard.
  * `firstVisit` says this call stamped it. The server stamps once and names
  * the one call that did (`onboarding_completed_now`), so of two returns at
@@ -100,10 +103,10 @@ export async function readySignupTrialWorkspace(
       continue;
     }
     if (workspace.state !== 'active' || workspaceSeedPending(workspace.metadata)) continue;
-    const firstVisit =
-      !workspace.metadata?.onboarding_completed_at &&
-      (await setWorkspaceOnboardingComplete(workspace.project_id, true)).onboarding_completed_now === true;
-    return { projectId: workspace.project_id, firstVisit };
+    if (workspace.metadata?.onboarding_completed_at) return { projectId: workspace.project_id, firstVisit: false };
+    await saveSignupUseCase(workspace.project_id);
+    const stamped = await setWorkspaceOnboardingComplete(workspace.project_id, true);
+    return { projectId: workspace.project_id, firstVisit: stamped.onboarding_completed_now === true };
   }
   return null;
 }

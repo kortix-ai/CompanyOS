@@ -11,6 +11,8 @@ import { HTTPException } from 'hono/http-exception';
 // replaced wholesale by `mock.module` in several route tests, so every name
 // imported from it is a name those stubs must also declare.
 import { authorize, assertAuthorized } from '../../iam/authorize';
+import { PROJECT_ACTIONS } from '../../iam/actions';
+import { SESSION_OWN_HELD_READ_OPERATIONS } from '../../iam/kortix-rules';
 import { actorOf, type Actor } from '../../iam/actor';
 import { buildDenialError } from '../../iam/denial-message';
 import { MANIFEST_FILENAME } from '@kortix/manifest-schema';
@@ -72,6 +74,10 @@ export async function assertProjectCapability(
   if (isRepositoryProjectAction(action)) {
     await assertAgentSessionWorkspaceAllowsRepository(c, accountId, projectId, undefined, configVolume);
   }
+  // A4.9 (iam/kortix-rules.ts `SESSION_OWN_HELD_READ_OPERATIONS`): in view mode a session reads its own held config
+  // changes, which the route then serves alone, without `project.gitops.read`. Only when the gate above let the
+  // request through as that read (`sessionReadsConfigOnly`); no statement.
+  if (configVolume && action === PROJECT_ACTIONS.PROJECT_GITOPS_READ && SESSION_OWN_HELD_READ_OPERATIONS.size > 0 && sessionReadsConfigOnly(c)) return;
   const actor = await actorOf(c, accountId);
   const obj = { type: 'project' as const, id: projectId, ...(resource ? { resource } : {}) };
   if (configPaths && action === 'project.file.read') {

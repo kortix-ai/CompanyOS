@@ -318,6 +318,19 @@ export const handleApiError = (
     return;
   }
 
+  // Your files (flag `path_access`): a picked path outside the person's own
+  // folder (400 `invalid_file_scope`), or a choice where Drive-style access is
+  // off (400 `file_scope_unavailable`). Plain words, never the code. One toast
+  // per code: the SDK sink and a mutation's own handler may both report it.
+  if (v2Code === 'invalid_file_scope' || v2Code === 'file_scope_unavailable') {
+    if (!context?.silent) {
+      errorToast(tI18nComplete(v2Code === 'invalid_file_scope' ? 'fileScopeInvalid' : 'fileScopeUnavailable'), {
+        id: v2Code,
+      });
+    }
+    return;
+  }
+
   // Billing block on a user action (session start, send, purchase). One modal
   // handles both shapes and picks the right view off the 402's billing_state +
   // has_subscription: a free/no-plan account gets the plan picker; a paying

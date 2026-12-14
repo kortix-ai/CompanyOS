@@ -48,8 +48,9 @@ import { KORTIX_CONNECTOR_SLUG } from '@kortix/shared/built-in-connectors';
  */
 
 import {
+  type AgentConfigAccess,
   type AgentConfigBlock,
-  connectorRulesHeld,
+  type AgentConfigSuggestion,
   getAgentConfig,
   getProjectDetail,
   isPrimaryAgent,
@@ -59,12 +60,12 @@ import {
 import { contract, qk, useBot, useFeatureFlag, useProjectAccountId } from '@kortix/sdk/react';
 import { DotsThreeIcon, LockSimpleIcon, PlayIcon, StarIcon, TrashIcon } from '@phosphor-icons/react';
 import { Badge } from '../../primitives/badge';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useLocale, useTranslations as useI18nTranslations } from '../../i18n';
 import { AgentMark, agentDisplayName } from '../../internal/components/agent-mark';
-import { useAgentConfig, useUpdateAgentConfig } from '../../internal/hooks/projects/use-agent-config';
+import { agentConfigQueryKey, useAgentConfig, useUpdateAgentConfig } from '../../internal/hooks/projects/use-agent-config';
 import { useNewProjectSession } from '../../internal/hooks/projects/use-new-project-session';
 import { AgentCallButton } from '../../session/voice/voice-call';
 import { agentHref, capabilityTabHref } from '../../internal/lib/capability-tab-routes';
@@ -84,6 +85,8 @@ import { ErrorState } from '../../primitives/error-state';
 import Hint from '../../primitives/hint';
 import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertMedia as BannerAlertMedia } from '../../primitives/alert';
 import { errorToast, successToast } from '../../primitives/toast';
+import { useHeldWriteToast } from '../../internal/lib/held-write-toast';
+import { agentSaveMode, changedAgentKeys, saveAgentParts } from './agent-save-mode';
 import { UiLink as Link, useUiPathname, useUiRouter, useUiSearchParams } from '../../providers/ui-provider';
 import { configEntitySourcePath } from '../sections/component/config-entity-source-path';
 import {
@@ -174,7 +177,7 @@ export function AgentPage({
   const t = useI18nTranslations('agentEditor.tabs');
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const accountId = useProjectAccountId(projectId);
-  const canWrite =
+  const agentWrite =
     useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE, { accountId }).allowed === true;
 
   const detailQuery = useQuery({
@@ -189,6 +192,12 @@ export function AgentPage({
   // Every read starts on the first render, in parallel: the skeleton lasts as
   // long as the slowest single read, not three in a row.
   const configQuery = useAgentConfig(projectId, agentName);
+  // A7.2: with `path_access` on, the read names the person's level on the agent's
+  // file, and it decides: manage saves, write saves or suggests, read suggests every
+  // change (AD2). No level: the read names none, and the page answers as before.
+  // Flag off (no `access`): `project.agent.write` decides, as before.
+  const access = configQuery.data?.access;
+  const canWrite = access ? true : agentWrite;
   const editorOptionQueries = agentEditorOptionQueries(projectId);
   useQueries({
     queries: [editorOptionQueries.secrets, editorOptionQueries.connectors, editorOptionQueries.environments].map(
@@ -302,11 +311,15 @@ export function AgentPage({
   }
   return editable ? (
     <EditableAgentPage
+      // A suggestion opened or joined: the page edits its copy from then on (A7.7).
+      key={configQuery.data?.suggestion ? `suggestion-${configQuery.data.suggestion.cr_id}` : 'head'}
       projectId={projectId}
       agent={agent}
       config={config}
       initial={configQuery.data?.block ?? {}}
       renderApps={renderApps}
+      access={access}
+      suggestion={configQuery.data?.suggestion}
     />
   ) : (
     <ReadOnlyAgentPage
@@ -418,12 +431,12 @@ function HeaderBadges({ agent, config, block }: { agent: Agent; config: ProjectC
   return (
     <>
       {isDefault ? (
-        <Badge variant="secondary" size="xs">
+        <Badge variant="secondary">
           {tPage('default')}
         </Badge>
       ) : null}
       {!enabled ? (
-        <Badge variant="muted" size="xs">
+        <Badge variant="muted">
           {t('off')}
         </Badge>
       ) : null}
@@ -652,14 +665,24 @@ function EditableAgentPage({
   config,
   initial,
   renderApps,
+  access,
+  suggestion,
 }: {
   projectId: string;
   agent: Agent;
   config: ProjectConfigSummary;
   initial: AgentConfigBlock;
   renderApps?: RenderAgentApps;
+  /** With `path_access` on: the person's level on the agent's file and what it saves (A7.2). */
+  access?: AgentConfigAccess;
+  /** With `path_access` on: the person's own open suggestion; `initial` is its copy (A7.7). */
+  suggestion?: AgentConfigSuggestion;
 }) {
   const tCapabilities = useI18nTranslations('agentCapabilities');
+  const tTabs = useI18nTranslations('agentEditor.tabs');
+  const heldToast = useHeldWriteToast();
+  const queryClient = useQueryClient();
+  const connectorWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE).allowed === true;
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const locale = useLocale();
   const editor = useAgentDraft(initial);
@@ -703,8 +726,14 @@ function EditableAgentPage({
   // (a connector removed) becomes this draft's baseline.
   const onConnectionsSaved = useCallback(async () => {
     const fresh = await getAgentConfig(projectId, agent.name).catch(() => null);
+    // A7.7: a held access change opened the person's suggestion. With nothing unsaved,
+    // the page reads it, and edits the suggestion from then on.
+    if (fresh && fresh.suggestion?.cr_id !== suggestion?.cr_id && !editor.isDirty) {
+      queryClient.setQueryData(agentConfigQueryKey(projectId, agent.name), fresh);
+      return;
+    }
     if (fresh?.block) editor.rebase(fresh.block);
-  }, [projectId, agent.name, editor]);
+  }, [projectId, agent.name, editor, suggestion?.cr_id, queryClient]);
   // The Kortix view's rules: their draft saves with this page's Save bar too.
   const [rulesDraft, setRulesDraft] = useState<RulesDraftHost | null>(null);
   // The view whose Kortix rules the draft holds: the Agents view or the Kortix API view.
@@ -722,30 +751,45 @@ function EditableAgentPage({
   const dirty = editor.isDirty || rulesDraft !== null;
   const pending = update.isPending || rulesSaving;
 
+  const changedKeys = useMemo(() => changedAgentKeys(editor.baseline, editor.draft), [editor.baseline, editor.draft]);
+  const saveMode = agentSaveMode(access, changedKeys, rulesDraft !== null, suggestion !== undefined);
+
+  // Each part reports its own outcome, so a save whose block saved and whose rules
+  // were held says both (A7.7): "saved" for what applied, "suggestion" for what waits.
   const onSave = useCallback(async (): Promise<boolean> => {
     if (!dirty || pending) return !dirty;
-    try {
-      if (editor.isDirty) {
-        const response = await update.mutateAsync(editor.draft);
-        editor.commit(response.block ?? editor.draft);
-      }
-      if (rulesDraft) {
-        setRulesSaving(true);
-        try {
-          await rulesDraft.save();
-        } finally {
-          setRulesSaving(false);
-        }
-      }
-      successToast(tI18nComplete('text6b0bbffdbd6e', { value0: name }));
-      return true;
-    } catch (e) {
-      // The rules went as a suggestion (202): the rules editor said so, and the draft went with it.
-      if (connectorRulesHeld(e)) return true;
-      errorToast((e as Error)?.message ?? tI18nComplete.raw('text166442c65e8e'));
+    const outcome = await saveAgentParts({
+      block: editor.isDirty
+        ? async () => {
+            const response = await update.mutateAsync(editor.draft);
+            editor.commit(response.block ?? editor.draft);
+          }
+        : null,
+      rules: rulesDraft
+        ? async () => {
+            setRulesSaving(true);
+            try {
+              await rulesDraft.save();
+            } finally {
+              setRulesSaving(false);
+            }
+          }
+        : null,
+    });
+    if (outcome.blockHeld) {
+      // Held for a person (202): the suggestion holds the draft. Read the agent again: the
+      // page then edits the person's suggestion (A7.7), so the next edit builds on it.
+      editor.commit(editor.draft);
+      heldToast.announce(outcome.blockHeld);
+      void queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, agent.name) });
+    }
+    if (outcome.saved) successToast(tI18nComplete('text6b0bbffdbd6e', { value0: name }));
+    if (outcome.error) {
+      errorToast((outcome.error as Error)?.message ?? tI18nComplete.raw('text166442c65e8e'));
       return false;
     }
-  }, [dirty, pending, editor, update, rulesDraft, name, tI18nComplete]);
+    return true;
+  }, [dirty, pending, editor, update, rulesDraft, name, tI18nComplete, heldToast, queryClient, projectId, agent.name]);
   const saveNow = useCallback(() => void onSave(), [onSave]);
 
   // Tab links change only the query on this path: the draft survives them, so
@@ -882,7 +926,17 @@ function EditableAgentPage({
         if (view === 'connectors') {
           return (
             <AgentTabBody className={`${RAIL_COLUMN} space-y-5`}>
-              <AgentConnections projectId={projectId} agentName={agent.name} agentLabel={name} kortixHref={sectionLocationHref(pathname, 'actions')} onSaved={onConnectionsSaved} block={draft} />
+              <AgentConnections
+                projectId={projectId}
+                agentName={agent.name}
+                agentLabel={name}
+                kortixHref={sectionLocationHref(pathname, 'actions')}
+                onSaved={onConnectionsSaved}
+                block={draft}
+                // A7.2: with `path_access` on, a person who reads the agent's file changes its accounts (a
+                // suggestion below manage); the access routes still ask `project.connector.write`.
+                canEdit={access ? connectorWrite : undefined}
+              />
             </AgentTabBody>
           );
         }
@@ -951,7 +1005,16 @@ function EditableAgentPage({
           listHref={capabilityTabHref(projectId, 'agent')}
           slug={agent.name}
           title={name}
-          badges={<HeaderBadges agent={agent} config={config} block={draft} />}
+          badges={
+            <>
+              <HeaderBadges agent={agent} config={config} block={draft} />
+              {suggestion ? (
+                <Badge variant="muted" data-testid="agent-suggestion-open">
+                  {tTabs('suggestionOpen', { number: suggestion.number })}
+                </Badge>
+              ) : null}
+            </>
+          }
           actions={
             <AgentActions
               compact={agentRailOn}
@@ -964,6 +1027,14 @@ function EditableAgentPage({
           }
         />
         <RailLayout rail={<AgentRail groups={railGroups} active={railKeyOf(location)} dirty={dirtyItems} desktop={!agentRailOn} />}>
+          {access && access.level !== 'manage' && location.tab === 'access' ? (
+            // A7.2: below manage (write or read), every Access change waits for a person with manage on the agent.
+            <div className="w-full px-4 pt-4 md:px-8">
+              <p className={`${RAIL_COLUMN} text-muted-foreground text-xs`} data-testid="agent-access-suggest-note">
+                {tTabs('accessSuggestNote')}
+              </p>
+            </div>
+          ) : null}
           {body}
         </RailLayout>
         <SaveBar
@@ -972,6 +1043,7 @@ function EditableAgentPage({
           changed={changed}
           onDiscard={() => setConfirmDiscard(true)}
           onSave={saveNow}
+          suggest={saveMode === 'suggest'}
         />
         <ConfirmDialog
           open={confirmDiscard}

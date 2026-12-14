@@ -481,7 +481,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
         <div ref={scrollRef} onScroll={onScrollAndSee} className="min-h-0 flex-1 overflow-y-auto">
           {shown.length === 0 && !working && !history ? (
             <div className={cn(COLUMN, 'pt-6 pb-40')}>
-              <BotConversationEmpty bot={bot} onPick={canChat ? pick : undefined} />
+              <BotConversationEmpty bot={bot} />
             </div>
           ) : (
             <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-6 pb-40')}>

@@ -1,9 +1,10 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { parseArtifactUrl } from '@kortix/sdk';
-import { useArtifacts, useSessionLogThread } from '@kortix/sdk/react';
+import { useArtifacts, useSessionLogOlder, useSessionLogThread } from '@kortix/sdk/react';
 import { artifactKindOf } from '../../../primitives/kind-glyphs';
 import { samePartsList } from '../../turn/same-parts';
 import { deriveIsRunning } from '../easy/easy-panel-logic';
+import { chatOlderLoader } from '../../thread/older-history-registry';
 import { collectAllToolCalls } from './collect-tool-parts';
 import { deriveContext, deriveTurnSources, deriveOutputs, type OutputItem } from './derive-panels';
 import { groupSteps } from '@kortix/sdk';
@@ -21,6 +22,51 @@ function useSameList<T>(next: T[]): T[] {
   return list;
 }
 
+/** Pages the panel reads past the first one: 10 × 100 messages. Past that, the panel describes the newest ~1,040. */
+const PANEL_HISTORY_PAGE_CAP = 10;
+
+/**
+ * The panel describes the whole session, not the chat's loaded window. The first read holds
+ * only the newest 40 messages, so a session whose files, apps and sources came earlier drew an
+ * empty Outputs/Preview until the chat was scrolled up. This asks the chat to load the older
+ * pages of the root thread, one at a time in an idle slot, until none remain or the cap is
+ * reached. The chat's own pull holds the reader's scroll position (`older-history-registry.ts`).
+ */
+function useFullPanelHistory(projectId?: string, projectSessionId?: string) {
+  const enabled = !!projectId && !!projectSessionId;
+  const { hasOlder } = useSessionLogOlder(
+    { projectId: projectId ?? '', sessionId: projectSessionId ?? '' },
+    undefined,
+    { enabled },
+  );
+  const [pulled, setPulled] = useState({ key: '', count: 0 });
+  const key = `${projectId ?? ''}/${projectSessionId ?? ''}`;
+  const count = pulled.key === key ? pulled.count : 0;
+  useEffect(() => {
+    if (!enabled || !hasOlder || count >= PANEL_HISTORY_PAGE_CAP) return;
+    let cancelled = false;
+    const run = () => {
+      const load = chatOlderLoader(projectSessionId!);
+      if (!load) return;
+      void load().finally(() => {
+        if (!cancelled) setPulled({ key, count: count + 1 });
+      });
+    };
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(run, { timeout: 2000 });
+      return () => {
+        cancelled = true;
+        window.cancelIdleCallback(id);
+      };
+    }
+    const id = setTimeout(run, 200);
+    return () => {
+      cancelled = true;
+      clearTimeout(id);
+    };
+  }, [enabled, hasOlder, count, key, projectSessionId]);
+}
+
 export function usePanelDerivations({ sessionId, projectId, projectSessionId, isSessionBusy }: {
   sessionId: string;
   projectId?: string;
@@ -32,12 +78,17 @@ export function usePanelDerivations({ sessionId, projectId, projectSessionId, is
   // a streamed text delta replaces its message, never the message's tool-call
   // blocks, so the call lists below keep their identity (`useSameList`), every
   // memo on them holds, and nothing under the provider re-renders per delta.
-  const thread = useSessionLogThread({
-    projectId: projectId ?? '',
-    sessionId: projectSessionId ?? '',
-    runtimeSessionId: sessionId,
-  });
+  const thread = useSessionLogThread(
+    {
+      projectId: projectId ?? '',
+      sessionId: projectSessionId ?? '',
+      runtimeSessionId: sessionId,
+    },
+    undefined,
+    { throttleMs: 250 },
+  );
   const messages = thread?.messages;
+  useFullPanelHistory(projectId, projectSessionId);
   const calls = useSameList(useMemo(() => collectAllToolCalls(messages), [messages]));
   const steps = useMemo(() => groupSteps(calls), [calls]);
   const latestCalls = useSameList(

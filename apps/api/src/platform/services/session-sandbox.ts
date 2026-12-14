@@ -255,7 +255,7 @@ export async function mintSessionToken(opts: {
   }
   const tok = await createAccountToken({
     accountId: opts.accountId,
-    userId: opts.userId,
+    userId: sessionTokenUserId({ launcherUserId: opts.userId, onBehalfOfUserId, serviceAccountId, governed: agentPrincipal }),
     projectId: opts.projectId,
     // session_id == sandbox_id by construction. This is the sandbox's one
     // Kortix credential. Every API surface derives its narrower authority from
@@ -267,6 +267,29 @@ export async function mintSessionToken(opts: {
     onBehalfOfUserId,
   });
   return tok.secretKey;
+}
+
+/**
+ * The user a session token names. A governed agent is its own principal: when
+ * a person asked (`on_behalf_of`) the token names them, and when nobody did
+ * (a trigger, a schedule, a channel sender who is not a Kortix person, a
+ * private session another person prompted) it names the agent's service
+ * account, never the launcher. On an unattended run the launcher is only the
+ * workspace owner standing in, and every check that reads the token's user
+ * (artifacts, session reach, personal accounts) would see the owner. A re-mint
+ * already took `created_by`, which a trigger run rewrites to the service
+ * account: this makes the first mint agree. My Kortix has no service account
+ * of its own and keeps its launcher.
+ */
+export function sessionTokenUserId(input: {
+  launcherUserId: string;
+  onBehalfOfUserId: string | null;
+  serviceAccountId: string | null;
+  governed: boolean;
+}): string {
+  if (input.onBehalfOfUserId) return input.onBehalfOfUserId;
+  if (input.governed && input.serviceAccountId) return input.serviceAccountId;
+  return input.launcherUserId;
 }
 
 /**
@@ -957,6 +980,11 @@ async function prepareAttemptVolumes(ctx: SessionProvisionContext, state: Sessio
     }
   }
   providerCreateInput.volumes = state.driveMounts?.volumes;
+  // The person's picked single files arrive as copies, which the box's daemon syncs (drives/own-files.ts).
+  if (state.driveMounts?.copies) {
+    const { DRIVE_COPIES_ENV, DRIVE_SYNC_ENV } = await import('../../drives/sync');
+    providerCreateInput.envVars = { ...(providerCreateInput.envVars ?? {}), [DRIVE_SYNC_ENV]: '1', [DRIVE_COPIES_ENV]: '1' };
+  }
   // The Files folders are optional: a box Platinum refuses one of them for
   // boots without it and attaches it later. /workspace stays required.
   const folders = Object.keys(state.driveMounts?.volumes ?? {});
@@ -1009,6 +1037,8 @@ async function recordAttemptBoot(
       : { driveMountsSkipped: providerName === 'platinum' ? unmounted : [] };
   // A synced box: its daemon copies the drives in and keeps them in sync.
   const driveSyncMeta = providerName !== 'platinum' && mountedDrives.length ? { driveSync: true } : {};
+  // A Platinum box holds the person's picked single files as copies (drives/own-files.ts). A synced box never does (`syncedBoxMayHold`).
+  const copies = providerName === 'platinum' && driveMounts?.copies ? { driveCopies: driveMounts.copies } : {};
   return {
     mountedDrives,
     droppedFolders: dropped.length,
@@ -1016,6 +1046,7 @@ async function recordAttemptBoot(
       driveMounts: mountedDrives,
       ...driveAdmission,
       ...driveSyncMeta,
+      ...copies,
     },
   };
 }

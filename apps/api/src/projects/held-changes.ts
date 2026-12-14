@@ -839,7 +839,8 @@ export async function heldManifestFor(
     return null;
   }
   const manifest = parsedManifestFromFile(compiled.manifest);
-  manifest.held = { crId: open.crId, files: read };
+  const revision = heldChangeOf(open)?.revision;
+  manifest.held = { crId: open.crId, files: read, number: open.number, ...(revision !== undefined ? { revision } : {}) };
   return manifest;
 }
 
@@ -1543,7 +1544,7 @@ async function acceptedSuggestion(
     // In view mode the sentence names no path the record leaves out for the merging person (M1, `recordHides`).
     const error = input.recordHides?.(short.tree)
       ? `Accepting this suggestion needs ${short.need} on a file you cannot read here.${read ? ' It adds a skill to an agent.' : ''}`
-      : `Accepting this suggestion needs ${short.need} on ${short.tree}; the merging person has ${short.level} there.${read ? ' It adds that skill to an agent.' : ''}`;
+      : `Accepting this suggestion needs ${short.need} on ${short.tree}. You have ${short.level === 'none' ? 'no access' : short.level} there.${read ? ' It adds that skill to an agent.' : ''}`;
     const action = read ? PROJECT_ACTIONS.PROJECT_FILE_READ : treeWriteAction(short.tree, root);
     const code = read ? SKILL_NOT_READABLE : 'config_level_insufficient';
     return { ok: false, refusal: { ok: false, status: 403, code, body: { error, code, action }, rethrow: buildDenialError(action, code, error) } };

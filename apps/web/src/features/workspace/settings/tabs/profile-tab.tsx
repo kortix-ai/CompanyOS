@@ -207,7 +207,7 @@ export function ProfileTabView({
             value={nameDraft}
             onChange={(e) => onNameDraftChange(e.target.value)}
             placeholder={copy.namePlaceholder}
-            className="h-8 w-56"
+            className="w-56"
           />
           {isNameDirty ? (
             <Button type="button" onClick={onSaveName} disabled={isSavingName}>
@@ -240,7 +240,7 @@ export function ProfileTab() {
       ),
     [t],
   );
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
 

@@ -107,7 +107,7 @@ async function decidableAsks<T extends AskLike>(caller: NeedsYouCaller, rows: re
   return rows.filter((row) => {
     const surfaceRow = sessions.get(row.surface_session_id) ?? sessions.get(row.session_id);
     if (surfaceRow?.spaceId && hidden.has(surfaceRow.spaceId)) return false;
-    return askListable(row, { openable, reviewVisible, mayDecide: (pair) => mayDecideAsk(approval, sessions, pair) });
+    return askListable(row, { openable, reviewVisible, mayDecide: (pair) => mayDecideAsk(approval, sessions, pair), mayGrant: approval.isManager });
   });
 }
 

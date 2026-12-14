@@ -1,6 +1,7 @@
 'use client';
 
 import { ArrowLeftIcon, MagnifyingGlassIcon, type Icon } from '@phosphor-icons/react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -34,6 +35,7 @@ import {
   type WorkspaceSettingsRail,
   type WorkspaceSettingsRailGroup,
 } from '../../internal/stores/workspace-settings-rail-store';
+import { prefetchAdminSection } from '../admin/admin-section-preload';
 import {
   groupSettingsResults,
   searchSettings,
@@ -346,6 +348,7 @@ function SettingsSearch({
   const rowProps = (item: SearchItem) => {
     const index = indexOf.get(item.key) ?? 0;
     return {
+      projectId,
       item,
       index,
       selected: index === selected,
@@ -486,7 +489,14 @@ function RailGroupsList({
     // lighter band over the last rows.
     <FadedScrollArea ref={listRef} rootClassName="min-h-0 flex-1" fadeSize="8" fadeMode="mask">
       {rail.groups.map((group) => (
-        <RailGroup key={group.id} group={group} active={active} prefetch={shown} onNavigate={onNavigate} />
+        <RailGroup
+          key={group.id}
+          projectId={rail.projectId}
+          group={group}
+          active={active}
+          prefetch={shown}
+          onNavigate={onNavigate}
+        />
       ))}
     </FadedScrollArea>
   );
@@ -502,6 +512,7 @@ interface SearchItem {
 }
 
 interface ResultRowProps {
+  projectId: string;
   item: SearchItem;
   index: number;
   selected: boolean;
@@ -516,6 +527,7 @@ const TRUNK_X = 'calc(var(--spacing) * 4 - 1px)';
 const BRANCH_RUN = 'calc(var(--spacing) * 3.5)';
 
 function ResultRow({
+  projectId,
   item,
   index,
   selected,
@@ -529,6 +541,8 @@ function ResultRow({
   className?: string;
   children: ReactNode;
 }) {
+  const queryClient = useQueryClient();
+  const warm = () => prefetchAdminSection(queryClient, projectId, item.section.key);
   return (
     <SidebarMenuItem
       role="option"
@@ -552,7 +566,16 @@ function ResultRow({
         // The selected result reads like a hovered row: one light fill.
         className={cn('text-sidebar-foreground', selected && 'bg-sidebar-accent', className)}
       >
-        <Link href={item.href} prefetch={false} tabIndex={-1} onClick={() => onOpen(item)} onMouseMove={onHover}>
+        <Link
+          href={item.href}
+          prefetch={false}
+          tabIndex={-1}
+          onClick={() => onOpen(item)}
+          onMouseMove={onHover}
+          onPointerEnter={warm}
+          onPointerDown={warm}
+          onFocus={warm}
+        >
           {children}
         </Link>
       </SidebarMenuButton>
@@ -561,22 +584,26 @@ function ResultRow({
 }
 
 function RailGroup({
+  projectId,
   group,
   active,
   prefetch,
   onNavigate,
 }: {
+  projectId: string;
   group: WorkspaceSettingsRailGroup;
   active: string | undefined;
   prefetch: boolean;
   onNavigate: () => void;
 }) {
+  const queryClient = useQueryClient();
   return (
     <SidebarGroup className="py-1">
       {group.label ? <SidebarGroupLabel>{group.label}</SidebarGroupLabel> : null}
       <SidebarMenu>
         {group.rows.map((row) => {
           const Glyph = row.icon;
+          const warm = row.linkOut ? undefined : () => prefetchAdminSection(queryClient, projectId, row.key);
           return (
             <SidebarMenuItem key={row.key}>
               <SidebarMenuButton asChild isActive={row.key === active} className="text-sidebar-foreground">
@@ -584,6 +611,9 @@ function RailGroup({
                   href={row.href}
                   prefetch={prefetch}
                   onClick={onNavigate}
+                  onPointerEnter={warm}
+                  onPointerDown={warm}
+                  onFocus={warm}
                   aria-current={row.key === active ? 'page' : undefined}
                 >
                   <span className="shrink-0">

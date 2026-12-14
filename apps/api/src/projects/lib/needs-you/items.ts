@@ -35,6 +35,8 @@ export function openAskItem(ask: SessionAsk, reviewRead = true): SourceItem {
       return { ...base, id: NEEDS_YOU_ID.ask('permission', rowIdOf(ask.id)), kind: 'permission', title: itemTitle(ask.title, `Run ${ask.permission.tool}`), detail: itemDetail(patternsText(ask.permission.patterns)) };
     case 'access':
       return { ...base, id: NEEDS_YOU_ID.ask('access', rowIdOf(ask.id)), kind: 'access', title: itemTitle(ask.title, 'A colleague needs access'), detail: null };
+    case 'grant':
+      return { ...base, id: NEEDS_YOU_ID.ask('grant', rowIdOf(ask.id)), kind: 'grant', title: itemTitle(ask.title, 'Access requested'), detail: itemDetail(ask.grant.reason ?? '') };
     case 'approval': {
       const { answer_session_id: _surface, ...rest } = base;
       const call = { ...rest, id: NEEDS_YOU_ID.call(ask.request_id), kind: 'approval' as const, title: itemTitle(`Approve: ${ask.approval.action}`, 'Approve a connector call'), detail: null };
@@ -61,8 +63,17 @@ export interface AskSessionPair {
  */
 export function askListable(
   row: AskSessionPair & { kind?: string },
-  ctx: { openable: ReadonlySet<string>; reviewVisible: ReadonlySet<string>; mayDecide: (pair: AskSessionPair) => boolean },
+  ctx: {
+    openable: ReadonlySet<string>;
+    reviewVisible: ReadonlySet<string>;
+    mayDecide: (pair: AskSessionPair) => boolean;
+    /** A workspace manager: may grant most resources, so sees every access request. */
+    mayGrant?: boolean;
+  },
 ): boolean {
+  // An access request shows no transcript: whoever may grant sees it, whatever
+  // session asked. The granting route decides the allow (lib/grant-requests.ts).
+  if (row.kind === 'grant' && ctx.mayGrant) return true;
   if (row.kind === 'approval') {
     if (!ctx.reviewVisible.has(row.session_id) && !ctx.openable.has(row.session_id)) return false;
     return ctx.mayDecide({ session_id: row.session_id, surface_session_id: row.session_id });

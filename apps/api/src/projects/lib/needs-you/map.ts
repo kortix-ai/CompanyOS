@@ -85,7 +85,7 @@ export const NEEDS_YOU_HREF = {
 } as const;
 
 export const NEEDS_YOU_ID = {
-  ask: (kind: 'question' | 'permission' | 'access', rowId: string) => `ask:${kind}:${rowId}`,
+  ask: (kind: 'question' | 'permission' | 'access' | 'grant', rowId: string) => `ask:${kind}:${rowId}`,
   review: (reviewItemId: string) => `review:${reviewItemId}`,
   cr: (crId: string) => `cr:${crId}`,
   call: (executionId: string) => `call:${executionId}`,

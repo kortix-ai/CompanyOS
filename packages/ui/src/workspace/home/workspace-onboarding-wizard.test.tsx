@@ -950,3 +950,76 @@ test("while a profile answer saves, Skip setup waits, so the answer's reply cann
   expect(button("Skip setup")?.disabled).toBe(false);
   expect(stamp).not.toHaveBeenCalled();
 });
+
+// The other order: Skip setup first. While its stamp is in flight every step
+// holds, so nothing started then can land after the stamp or outlive the wizard.
+/** Holds the next stamp until the returned function answers it. */
+function holdStamp() {
+  let answer!: (value: KortixProject) => void;
+  stamp.mockImplementationOnce(() => new Promise<KortixProject>((resolve) => (answer = resolve)));
+  return async () => {
+    await act(async () => answer(project({ onboarding_completed_at: "2026-11-27T00:00:00Z" })));
+    await settle();
+  };
+}
+
+test("while Skip setup stamps, the profile answers wait, so no answer's reply can put the unstamped row back", async () => {
+  const answerStamp = holdStamp();
+  await render();
+  await click("Skip setup");
+
+  await act(async () => button("Engineering")?.click());
+  await settle();
+  expect(saveProfile).not.toHaveBeenCalled();
+  expect(button("Engineering")?.disabled).toBe(true);
+  expect(button("Skip for now")?.disabled).toBe(true);
+
+  await answerStamp();
+  expect(onFinished).toHaveBeenCalledTimes(1);
+  expect(onFinished).toHaveBeenCalledWith(false, true);
+  expect(renderedClient.getQueryData<KortixProject>(sdkReact.qk.project.summary(PROJECT))?.metadata).toEqual({
+    onboarding_completed_at: "2026-11-27T00:00:00Z",
+  });
+});
+
+test("while Skip setup stamps, Connect waits, so no sign-in popup outlives the wizard", async () => {
+  canInvite = true;
+  await render({ use_case: "founder" });
+  await pickAndContinue("GitHub");
+  const answerStamp = holdStamp();
+  await click("Skip setup");
+
+  await act(async () => button("Connect GitHub")?.click());
+  await settle();
+  expect(connectApp).not.toHaveBeenCalled();
+  expect(button("Connect GitHub")?.disabled).toBe(true);
+  expect(button("Continue")?.disabled).toBe(true);
+  expect(heading()).toBe("Connect your tools");
+
+  await answerStamp();
+  expect(onFinished).toHaveBeenCalledTimes(1);
+  expect(onFinished).toHaveBeenCalledWith(false, true);
+  expect(connectApp).not.toHaveBeenCalled();
+});
+
+test("while Skip setup stamps, the chat and apps steps hold too", async () => {
+  canInvite = true;
+  window.localStorage.setItem("kortix:signup-channel", "slack");
+  slackInstallation = { team_id: "synthetic-team" };
+  await render({ use_case: "founder" });
+  let answerStamp = holdStamp();
+  await click("Skip setup");
+  expect(button("Continue")?.disabled).toBe(true);
+  await answerStamp();
+  window.localStorage.clear();
+
+  await render({ use_case: "founder" }, "synthetic-project-apps");
+  answerStamp = holdStamp();
+  await click("Skip setup");
+  await act(async () => button("Continue")?.click());
+  await settle();
+  expect(heading()).toBe("Which tools does your team use?");
+  expect(button("Continue")?.disabled).toBe(true);
+  await answerStamp();
+  expect(onFinished).toHaveBeenCalledTimes(2);
+});

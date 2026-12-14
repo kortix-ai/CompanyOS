@@ -41,6 +41,7 @@ export function OnboardingOptions<Id extends string>({
   options,
   value,
   saving = null,
+  disabled = false,
   onPick,
 }: {
   /** The question, for a screen reader. */
@@ -48,6 +49,8 @@ export function OnboardingOptions<Id extends string>({
   options: readonly { id: Id; label: string; mark: Icon }[];
   value?: Id;
   saving?: Id | null;
+  /** No answer can be picked now. */
+  disabled?: boolean;
   onPick: (id: Id) => void;
 }) {
   return (
@@ -58,7 +61,7 @@ export function OnboardingOptions<Id extends string>({
           type="button"
           aria-pressed={value === id}
           aria-busy={saving === id || undefined}
-          disabled={saving !== null}
+          disabled={disabled || saving !== null}
           onClick={() => onPick(id)}
           className={cn(
             "bg-popover text-foreground hover:bg-accent flex h-12 items-center gap-3 rounded-lg border px-4 text-left text-sm transition-colors duration-fast disabled:opacity-60",

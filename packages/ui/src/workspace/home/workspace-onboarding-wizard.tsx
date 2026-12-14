@@ -249,6 +249,7 @@ function WorkspaceOnboardingWizardState({
           saved={savedProfile}
           saving={savingProfile}
           setSaving={setSavingProfile}
+          locked={finish.busy}
           onSaved={next}
         />
       ) : step === "chat" ? (
@@ -256,6 +257,7 @@ function WorkspaceOnboardingWizardState({
           projectId={projectId}
           chat={chat ?? "slack"}
           apps={apps}
+          locked={finish.busy}
           onNext={next}
         />
       ) : step === "apps" ? (
@@ -393,12 +395,15 @@ function ProfileStep({
   saved,
   saving,
   setSaving,
+  locked,
   onSaved,
 }: {
   projectId: string;
   saved: OnboardingProfile;
   saving: OnboardingUseCase | null;
   setSaving: (useCase: OnboardingUseCase | null) => void;
+  /** The setup is finishing: an answer saved now would land after the stamp. */
+  locked: boolean;
   onSaved: () => void;
 }) {
   const t = useTranslations("workspaceOnboarding");
@@ -436,6 +441,7 @@ function ProfileStep({
         options={useCases.map((id) => ({ id, label: t(`useCases.${id}`), mark: USE_CASE_ICONS[id] }))}
         value={saved.use_case}
         saving={saving}
+        disabled={locked}
         onPick={(id) => void pick(id)}
       />
       {error ? (
@@ -444,7 +450,7 @@ function ProfileStep({
         </Alert>
       ) : null}
       <StepActions>
-        <SkipButton disabled={saving !== null} onClick={onSaved} />
+        <SkipButton disabled={saving !== null || locked} onClick={onSaved} />
       </StepActions>
     </div>
   );
@@ -467,11 +473,14 @@ function ChatStep({
   projectId,
   chat,
   apps,
+  locked,
   onNext,
 }: {
   projectId: string;
   chat: OnboardingChat;
   apps: AppsView;
+  /** The setup is finishing: the step holds until it has. */
+  locked: boolean;
   onNext: () => void;
 }) {
   const t = useTranslations("workspaceOnboarding");
@@ -495,7 +504,7 @@ function ChatStep({
   const Mark = chat === "teams" ? MicrosoftTeams : Slack;
   const name = chat === "teams" ? t("chat.teams") : "Slack";
 
-  if (chat === "slack" ? apps.slackLoading : teams.isLoading) return <ChatPending skip={<SkipButton onClick={onNext} />} />;
+  if (chat === "slack" ? apps.slackLoading : teams.isLoading) return <ChatPending skip={<SkipButton disabled={locked} onClick={onNext} />} />;
   if (done) {
     return (
       <>
@@ -513,7 +522,7 @@ function ChatStep({
           />
         </ul>
         <StepActions>
-          <Button type="button" size="lg" className="hit-area-y-1 w-full gap-1.5" onClick={onNext}>
+          <Button type="button" size="lg" className="hit-area-y-1 w-full gap-1.5" disabled={locked} onClick={onNext}>
             {t("continue")}
             <ArrowRightIcon className="size-4 shrink-0" />
           </Button>
@@ -541,7 +550,7 @@ function ChatStep({
           </UiLink>
         )}
       </Button>
-      <SkipButton onClick={onNext} />
+      <SkipButton disabled={locked} onClick={onNext} />
     </StepActions>
   );
 }
@@ -794,7 +803,7 @@ function AppsStep({ projectId, useCase, apps, picked, pendingCount, signedIn, on
             type="button"
             size="lg"
             className="hit-area-y-1 w-full gap-1.5"
-            disabled={nextPending}
+            disabled={nextPending || finish.busy}
             aria-busy={nextPending || undefined}
             onClick={onNext}
           >
@@ -975,7 +984,8 @@ function ConnectStep({
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={connecting !== null}
+                  // A popup opened while the setup finishes would outlive the wizard.
+                  disabled={connecting !== null || finish.busy}
                   aria-busy={connecting === entry.key || undefined}
                   aria-label={t("apps.connectName", { name: entry.name })}
                   onClick={() => connect(entry, installed[0])}
@@ -995,7 +1005,7 @@ function ConnectStep({
             size="lg"
             className="hit-area-y-1 w-full gap-1.5"
             // An open sign-in popup finishes, or fails out loud, before the step changes.
-            disabled={nextPending || connecting !== null}
+            disabled={nextPending || connecting !== null || finish.busy}
             aria-busy={nextPending || undefined}
             onClick={onNext}
           >

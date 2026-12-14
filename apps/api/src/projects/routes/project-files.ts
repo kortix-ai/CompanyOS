@@ -410,7 +410,7 @@ async function saveFileOnVolume(
   const revision = createHash('sha1').update(`blob ${bytes.byteLength}\0`).update(bytes).digest('hex');
   if (revision !== expectedRevision) return c.json({ error: revisionConflictMessage(path) }, 409);
   const saved = await saveConfigChange(requestConfigWriter(c, loaded.row.accountId), loaded.row, {
-    files: [{ path, content }], removes: [], base: head, message: `Edit ${path}`,
+    files: [{ path, content }], removes: [], base: head, message: `Edit ${path}`, named: [path],
   }, path);
   // Held for a person (P4.4): nothing was saved, so no version names the edit (`commit_sha` is empty).
   if (saved.held) return c.json({ commit_sha: '' as const, ...saved.body }, 202);

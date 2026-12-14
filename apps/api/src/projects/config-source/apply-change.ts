@@ -206,6 +206,7 @@ import {
 } from '@kortix/api-contract';
 import type { AgentGrant } from '@kortix/db';
 import { newManifestErrors, parseManifestText, validateManifest, type ManifestIssue } from '@kortix/manifest-schema';
+import { withoutListedNames } from '../lib/manifest-health';
 import { structuredPatch } from 'diff';
 import { createHash } from 'node:crypto';
 import { HTTPException } from 'hono/http-exception';
@@ -398,6 +399,14 @@ export type ApplyConfigChangeOptions = {
    * reads and edits the file.
    */
   callerText?: boolean;
+  /**
+   * `path_access` on: the paths the caller's request names itself. A form's
+   * save also writes files the server derives (a renamed policy set, a
+   * deleted connector or a removed skill edits every agent that uses it): a
+   * refusal, and a held change's reason, name a file the writer does not read
+   * only when it is here, or with `callerText`. Absent: none.
+   */
+  named?: readonly string[];
   /**
    * A person's suggestion's merge (decision AD52, `path_access` on): its
    * author, when they wrote it with their full identity (the held record's
@@ -679,7 +688,8 @@ async function checkAt(
   // `path_access` on: a person's path at level none, before any check that tells what the config holds there.
   const root = rootOf(before, compiled, manifestPath);
   const facts = principal ? { ...(await principal()), root } : null;
-  const closed = facts ? closedPathRefusal(ownPathsOf(planned, sectionOnlyFiles(before, compiled, root, planned, atBase, opts.callerText ? facts : null)), facts) : null;
+  const named = namedBy(opts, planned, root);
+  const closed = facts ? closedPathRefusal(ownPathsOf(planned, sectionOnlyFiles(before, compiled, root, planned, atBase, opts.callerText ? facts : null)), facts, named) : null;
   if (closed) return { denied: closed, needsPerson: null, accessOnly: false, record: after.record, before, compiled };
   // Check 1, with its folder check; with `path_access` on, each agent file declares its own agent only, no agent is
   // declared anywhere else, and no key names workspace content as config (AD49).
@@ -709,11 +719,17 @@ async function checkAt(
     }
   };
   const personRefusal = async (): Promise<PersonRefusal | null> => {
-    const access = await checkChange(actor, project, before, compiled, planned, principal, manifestPath, atBase, opts.accept === true, remains, ownerCaller(actor, opts), opts.suggestionAuthor ?? null, opts.callerText === true);
+    const access = await checkChange(actor, project, before, compiled, planned, principal, manifestPath, atBase, opts.accept === true, remains, ownerCaller(actor, opts), opts.suggestionAuthor ?? null, opts.callerText === true, named);
     if (access && !(personHold && access.holdable)) return access;
     return (await otherRefusal()) ?? access;
   };
-  if (!opts.hold) return { denied: pathRefusal ?? (await personRefusal())?.refused ?? validationRefusal(compiled, before), needsPerson: null, accessOnly: false, record: after.record, before, compiled };
+  const invalid = async (): Promise<ConfigChangeRefused | null> => {
+    const issues = invalidIssues(compiled, before);
+    if (!issues) return null;
+    const seen = facts ? await issuesSeen(issues, compiled, root, named, readsPath({ actor, project, principal: facts }, root)) : issues;
+    return refused(422, 'MANIFEST_INVALID', 'Manifest validation failed — nothing was saved.', boundedIssues(seen));
+  };
+  if (!opts.hold) return { denied: pathRefusal ?? (await personRefusal())?.refused ?? (await invalid()), needsPerson: null, accessOnly: false, record: after.record, before, compiled };
   // Held (P4.4): checks 1 and 6 refuse, as a person cannot fix them by merging.
   const person = pathRefusal ? null : await personRefusal();
   // A person's hold (`when_access_needed`, or a join of their suggestion): only the access decision holds; any other
@@ -724,7 +740,7 @@ async function checkAt(
   // `path_access` on: what accepting the held change asks (AD17), whoever wrote it.
   const requires = principal && !pathRefusal ? await suggestionRequirements(before, compiled, planned, atBase, manifestPath) : undefined;
   return {
-    denied: pathRefusal ?? validationRefusal(compiled, before),
+    denied: pathRefusal ?? (await invalid()),
     needsPerson: person?.refused ?? null,
     accessOnly: person?.access === true && !person.blind,
     record: after.record,
@@ -752,13 +768,35 @@ interface PersonRefusal {
 /**
  * 403 `config_level_insufficient` for the first of `paths` at level none for
  * a person ({@link opensNothing}), or null: never a suggestion, and the same
- * answer whether the config holds the file or not, and whatever it holds.
+ * answer whether the config holds the file or not, and whatever it holds. A
+ * path the caller did not name ({@link namedBy}) is not named back.
  */
-function closedPathRefusal(paths: readonly string[], facts: Pick<WriteLevelFacts, 'kind' | 'grants' | 'root' | 'seeded' | 'general'>): ConfigChangeRefused | null {
-  const path = facts.kind === 'person' ? paths.find((p) => opensNothing(p, facts)) : undefined;
-  if (path === undefined) return null;
+function closedPathRefusal(paths: readonly string[], facts: Pick<WriteLevelFacts, 'kind' | 'grants' | 'root' | 'seeded' | 'general'>, named: PathTest): ConfigChangeRefused | null {
+  const closed = facts.kind === 'person' ? paths.filter((p) => opensNothing(p, facts)) : [];
+  if (closed.length === 0) return null;
+  const path = closed.find(named);
+  if (path === undefined) return unsharedFileRefusal();
   const tree = treePath(path, facts.root);
   return refused(403, 'config_level_insufficient', `Saving this change needs write on ${tree}. Its author has ${levelWords('none')} there.`, { action: treeWriteAction(tree, facts.root), paths: [path] });
+}
+
+type PathTest = (path: string) => boolean;
+
+/**
+ * The paths a refusal may name back to the caller whatever its level there:
+ * those its request names, each folder they are in (a removal that clears one,
+ * AD37), and the root manifest, which every workspace has.
+ */
+function namedBy(opts: Pick<ApplyConfigChangeOptions, 'callerText' | 'named'>, planned: PlannedChange, root: string): PathTest {
+  const named = new Set([root, ...(opts.callerText ? changedPaths(planned) : (opts.named ?? []))]);
+  return (path) => named.has(path) || [...named].some((own) => own.startsWith(`${path}/`));
+}
+
+/** 403 `config_level_insufficient` for a file the change edits, the caller did not name and the writer does not read: not which (AD76). */
+function unsharedFileRefusal(): ConfigChangeRefused {
+  return refused(403, 'config_level_insufficient', 'This change edits a file that is not shared with its author. Someone who may edit that file must make it or accept it.', {
+    action: PROJECT_ACTIONS.PROJECT_FILE_READ,
+  });
 }
 
 /** The paths of a change that take a path level, its removals first (so a missing one answers as one that exists): all but `sections` ({@link sectionOnlyFiles}). */
@@ -936,7 +974,7 @@ async function applyToVolume(
     : null;
   const principal: ConfigPrincipalLoader = access?.on ? loadPrincipal : null;
   const missing = missingRemoves(planned, atBase, change.base);
-  if (missing) return (principal && closedPathRefusal(planned.removes, { ...(await principal()), root: manifestPath ?? 'kortix.yaml' })) ?? missing;
+  if (missing) return (principal && closedPathRefusal(planned.removes, { ...(await principal()), root: manifestPath ?? 'kortix.yaml' }, namedBy(opts, planned, manifestPath ?? 'kortix.yaml'))) ?? missing;
   let on: VersionView = base;
   let mergeWaitLeft = MERGE_WAIT_MS;
   for (let save = 1; ; save++) {
@@ -1468,13 +1506,14 @@ async function checkChange(
   owner: OwnerCaller,
   suggestionAuthor: { userId: string } | null,
   callerText: boolean,
+  named: PathTest,
 ): Promise<PersonRefusal | null> {
   const projectId = project.projectId;
   const grantsBefore = grantsOf(before);
   const grantsAfter = grantsOf(after);
   const ask = (action: string) => authorize(actor, action, { type: 'project', id: projectId });
   const access = principal
-    ? await accessRefusal({ actor, project, before, after, planned, manifestPath, atBase, accept, ask, principal: await principal(), remains, callerText }, grantsBefore, grantsAfter)
+    ? await accessRefusal({ actor, project, before, after, planned, manifestPath, atBase, accept, ask, principal: await principal(), remains, callerText, named }, grantsBefore, grantsAfter)
     : await todaysAccessRefusal(before, after, planned, ask, grantsBefore, grantsAfter, manifestPath);
   if (access) return access;
   // Check 4, `path_access` on: a private account an agent's `accounts` gains needs its owner (account-owner.ts).
@@ -1609,6 +1648,8 @@ interface AccessInput {
   remains: (folder: string) => Promise<boolean>;
   /** {@link ApplyConfigChangeOptions.callerText}. */
   callerText: boolean;
+  /** {@link namedBy}. */
+  named: PathTest;
 }
 
 /**
@@ -1687,7 +1728,11 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   if (unseen) return { refused: unseen, access: true, holdable: false };
   const levelOf = (path: string) => (sections.has(path) ? sectionFileLevel(principal.kind, automerge) : writeLevel(path, facts));
   const short = decideWrite(needs, levelOf, tree, input.accept ? SUGGESTION_ACCEPT_LEVEL : 'write');
-  if (short) return { refused: levelRefusal(short, facts, sections.has(short.path), needs, manifestFiles(before, after)), access: true, holdable: short.level !== 'none', blind: planned.files.some((f) => opensNothing(f.path, facts)) };
+  if (short) {
+    const unseen = !input.named(short.path) && !(await readsPath(input, root)(short.path));
+    const refusal = unseen ? unsharedFileRefusal() : levelRefusal(short, facts, sections.has(short.path), needs, manifestFiles(before, after));
+    return { refused: refusal, access: true, holdable: short.level !== 'none', blind: planned.files.some((f) => opensNothing(f.path, facts)) };
+  }
   // AD39: read on each skill and file the change gives an agent, at any level the writer has. Held like a level refusal.
   const unread = await readRefusal(input, root, allowed);
   if (unread) return { refused: unread, access: true, holdable: true };
@@ -1792,7 +1837,7 @@ async function unseenDeclaration(input: AccessInput, root: string, moved: readon
 }
 
 /** The first of `trees` the writer does not read (`unreadTree`: its rule there, its config grants, IAM's skill and agent rules), or null. */
-function unreadOf(input: AccessInput, root: string, trees: readonly string[], allowed: (action: string) => Promise<boolean>) {
+function unreadOf(input: Pick<AccessInput, 'actor' | 'project' | 'principal'>, root: string, trees: readonly string[], allowed: (action: string) => Promise<boolean>, closed = treeClosedFor(input.actor, input.project.projectId)) {
   const { kind, grants, seeded, keyScopes, general } = input.principal;
   return unreadTree(trees, {
     kind,
@@ -1802,8 +1847,24 @@ function unreadOf(input: AccessInput, root: string, trees: readonly string[], al
     ...(general ? { general } : {}),
     keyScopes: keyScopes ?? null,
     may: allowed,
-    closed: treeClosedFor(input.actor, input.project.projectId),
+    closed,
   });
+}
+
+/**
+ * Whether the writer reads config path `path` ({@link unreadOf}): its own tree
+ * path, and the one it takes its level at (an agent's prompt: its agent file).
+ * IAM is asked each action once, and its skill and agent rules once.
+ */
+function readsPath(input: Pick<AccessInput, 'actor' | 'project' | 'principal'>, root: string): (path: string) => Promise<boolean> {
+  const { actor, project } = input;
+  const verdicts = new Map<string, Promise<boolean>>();
+  const allowed = (action: string) => {
+    if (!verdicts.has(action)) verdicts.set(action, authorize(actor, action, { type: 'project', id: project.projectId }).then((verdict) => verdict.allowed));
+    return verdicts.get(action)!;
+  };
+  const closed = treeClosedFor(actor, project.projectId);
+  return async (path) => (await unreadOf(input, root, [treePath(path, root), levelTreePath(path, root)], allowed, closed)) === null;
 }
 
 /**
@@ -2266,27 +2327,66 @@ function manifestVerdict(compiled: CompiledVersion) {
 }
 
 /**
- * 422 `MANIFEST_INVALID` when the tree the save makes does not compile or its
- * manifest does not validate; the merge's code and issues shape. An error a
+ * The issues of 422 `MANIFEST_INVALID`, when the tree the save makes does not
+ * compile or its manifest does not validate; the merge's code and issues shape.
+ * Null when it may be saved. An error a
  * file may keep but a save may not add (`newOnly`: a reserved agent name,
  * Drive-style Access Plan A7.8) refuses only when `before`, the version the
  * save is checked on, does not hold it too (`newManifestErrors`).
  */
-function validationRefusal(compiled: CompiledVersion, before: CompiledVersion): ConfigChangeRefused | null {
-  const invalid = (issues: Array<Partial<ManifestIssue> & { path: string; message: string }>) =>
-    refused(422, 'MANIFEST_INVALID', 'Manifest validation failed — nothing was saved.', boundedIssues(issues));
+function invalidIssues(compiled: CompiledVersion, before: CompiledVersion): SavedIssue[] | null {
   if (!compiled.valid) {
     const issues = compiled.issues.flatMap((issue) => {
       if (issue.code === 'manifest_syntax' && compiled.manifest) return validateManifest(compiled.manifest.rootContent).issues;
       return [{ path: issue.code === 'manifest_import' ? 'imports' : issue.file, message: issue.message, severity: 'error' as const }];
     });
-    return invalid(issues.length ? issues : [{ path: compiled.manifest?.path ?? 'kortix.yaml', message: 'The manifest does not read.', severity: 'error' }]);
+    return issues.length ? issues : [{ path: compiled.manifest?.path ?? 'kortix.yaml', message: 'The manifest does not read.', severity: 'error' }];
   }
   const verdict = manifestVerdict(compiled);
   if (!verdict || verdict.valid) return null;
   // The base is validated only when a `newOnly` error could be one it holds.
   const standing = verdict.issues.some((issue) => issue.newOnly && issue.severity === 'error') && before.valid ? (manifestVerdict(before)?.issues ?? null) : null;
-  return newManifestErrors(verdict.issues, standing).length > 0 ? invalid(verdict.issues) : null;
+  return newManifestErrors(verdict.issues, standing).length > 0 ? verdict.issues : null;
+}
+
+type SavedIssue = Partial<ManifestIssue> & { path: string; message: string };
+
+/** What is left of every issue in the files closed to the writer. */
+const CLOSED_ISSUES: SavedIssue = { path: 'config', message: 'With this change, a config file that is not shared with you would not validate. A workspace admin sees which file and why.', severity: 'error' };
+
+/** The files an issue is in. An import error's text starts with its file, or names the two files or the cycle it is about. */
+function filesOfIssue({ path, message }: SavedIssue, compiled: CompiledVersion, root: string): string[] {
+  if (path === 'imports') {
+    const both = / is declared in both (\S+) and (\S+) /.exec(message);
+    if (both) return [both[1]!, both[2]!];
+    if (message.startsWith('import cycle: ')) return message.slice('import cycle: '.length).split(' → ');
+    return [/^([^\s:]+): /.exec(message)?.[1] ?? root];
+  }
+  const imports = compiled.manifest?.imports;
+  const [, section = '', key, index] = /^(\w+)(?:\.([^.[]+)|\[(\d+)\])?/.exec(path) ?? [];
+  const list = imports?.raw[section];
+  const entry = index === undefined ? key : Array.isArray(list) ? (list[Number(index)] as { slug?: unknown } | null)?.slug : undefined;
+  const origins = new Map(Object.entries((imports?.origins as Record<string, Record<string, string>> | undefined)?.[section] ?? {}));
+  return [(typeof entry === 'string' ? origins.get(entry) : undefined) ?? root];
+}
+
+/**
+ * `issues` as the writer may read them (`path_access` on, AD76): the validator
+ * reads the merged document, so an issue can be in any imported file and quote
+ * another. Kept: an issue in files the caller named or reads. The others
+ * become one line that names nothing ({@link CLOSED_ISSUES}). While a file of
+ * the manifest is closed to the writer, a kept message lists no names of other
+ * files.
+ */
+async function issuesSeen(issues: SavedIssue[], compiled: CompiledVersion, root: string, named: PathTest, reads: (path: string) => Promise<boolean>): Promise<SavedIssue[]> {
+  const inFiles = issues.map((issue) => filesOfIssue(issue, compiled, root));
+  const shown = new Map<string, boolean>();
+  for (const file of new Set(inFiles.flat())) shown.set(file, named(file) || (await reads(file)));
+  let closed = !(await reads(root));
+  for (const { path } of compiled.manifest?.imports?.files ?? []) closed ||= !(await reads(path));
+  const kept = issues.filter((_issue, i) => inFiles[i]!.every((file) => shown.get(file)));
+  const out = closed ? kept.map((issue) => ({ ...issue, message: withoutListedNames(issue.message) })) : kept;
+  return kept.length < issues.length ? [...out, CLOSED_ISSUES] : out;
 }
 
 /** The after-save steps: the compile record, the path index, the steps that read the config. Each failure is logged; none undoes the save. The caller sends the notice after the grants (T36). */

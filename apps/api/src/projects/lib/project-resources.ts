@@ -41,7 +41,7 @@ import { agentFilePath } from '../agent-files';
 import { levelReadRules, servedConfigVolumeHead } from './config-volume-head';
 import { loadProjectConfig } from '../git';
 import { kortixSkillsBesides } from '../git/config';
-import { type ManifestHealth, manifestHealthOf, manifestHealthWithout } from './manifest-health';
+import { type ManifestHealth, manifestHealthOf, manifestHealthWithout, withoutListedNames } from './manifest-health';
 import { configReaderAt } from '../config-source';
 import { isContentPath, levelOpensPath, type ConfigPathRules } from '../config-source/config-paths';
 import type { ProjectFileEntry } from '../git/types';
@@ -311,7 +311,8 @@ const IMPORT_ERROR_WITHHELD = 'An import of the manifest does not resolve. A wor
 /**
  * The manifest's health as far as the caller reads its files. The validator
  * reads the merged document, so an issue can quote any imported file. Kept: an
- * issue of a file they read, of an agent whose configuration they read, and
+ * issue of a file they read, of an agent whose configuration they read (less
+ * the names its text lists from other files), and
  * one that the root manifest's own text gives (they read the root). The counts
  * are those of the kept issues.
  */
@@ -323,7 +324,7 @@ function healthSeen(config: ProjectConfigSummary, root: string, hidden: ReadScop
   const kept = health.issues.flatMap((issue) => {
     if (issue.file) return closedFile(issue.file) ? [] : [issue];
     const [section, name] = issue.path.split('.');
-    if (section === 'agents' && name && !hidden.agentConfig(name)) return [issue];
+    if (section === 'agents' && name && !hidden.agentConfig(name)) return [{ ...issue, message: withoutListedNames(issue.message) }];
     // A syntax error's message ends with what the workspace runs until it is fixed.
     if (own.some(({ path, message }) => path === issue.path && issue.message.startsWith(message.trimEnd()))) return [issue];
     return issue.path === MANIFEST_IMPORTS_KEY ? [{ ...issue, message: IMPORT_ERROR_WITHHELD }] : [];

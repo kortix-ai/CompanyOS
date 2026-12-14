@@ -773,6 +773,7 @@ export function registerAgentConfigRoutes(): void {
         // Read from the config volume: saved there, on the version read.
         const saved = await saveConfigChange(writer, loaded.row, {
           files, removes: writes.deletes, base: manifest.commit, message, heldRead: manifest.held ?? null,
+          named: [agentFilePath(manifestPath, agentName)],
         }, manifestPath);
         if (saved.held) {
           // Held for a person (P4.4): the block the change would save, and the change request.

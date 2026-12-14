@@ -207,10 +207,11 @@ describe('a workspace that started closed (AD55)', () => {
   });
 
   test("what the merged manifest says of a closed agent's file stays closed: its issues and their count, and the default agent's name; a share of the file opens them", async () => {
-    const extra = (name: string, more = '') => FILES[`agents/${name}.yaml`]!.replace('tools: "*"', `tools: "*"\n    synthetic_${name}_key: 1`) + more;
+    const extra = (name: string, more = '') => FILES[`agents/${name}.yaml`]!.replace('tools: "*"', `tools: "*"\n    synthetic_${name}_key: 1\n    environment: synthetic-typo`) + more;
     const { w, runner, as } = await closedWorkspace({
       ...FILES,
-      'kortix.yaml': `${FILES['kortix.yaml']!.replace('default_agent: reader', 'default_agent: drafter')}synthetic_root_key: 1\n`,
+      'kortix.yaml': `${FILES['kortix.yaml']!.replace('default_agent: reader', 'default_agent: drafter').replace('  - agents/\n', '  - agents/\n  - machines.yaml\n')}synthetic_root_key: 1\n`,
+      'machines.yaml': 'environments:\n  synthetic-machine:\n    image: ubuntu:24.04\n',
       'agents/reader.yaml': extra('reader'),
       // A section of another kind in an agent's file is merged too: its issue names no file.
       'agents/drafter.yaml': extra('drafter', 'connectors:\n  - slug: synthetic-hidden\n    provider: synthetic-nonsense\n'),
@@ -225,6 +226,13 @@ describe('a workspace that started closed (AD55)', () => {
     expect(await seen(as)).toMatchObject({ defaultAgent: null, keys: [] });
     const closed = /drafter|synthetic-hidden|synthetic-nonsense/;
     expect((await seen(as)).text).not.toMatch(closed);
+    // The issue of an agent they read lists no name of a file they do not.
+    const friend = await personWithId(w, { actions: READS }, 'friend');
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'reader', principalType: 'member', principalId: friend.userId, grantedBy: w.owner });
+    for (const path of ['/Agents/reader.yaml', '/Config/kortix.yaml']) await storeGrant(w, 'config', path, { type: 'user', id: friend.userId }, 'read');
+    const typo = (await detail(fx.as(w, friend.bearer))).config.manifest_health.issues.filter((issue) => issue.message.includes('synthetic-typo'));
+    expect(typo).toHaveLength(1);
+    expect(JSON.stringify(typo)).not.toContain('synthetic-machine');
 
     await storeGrant(w, 'config', '/Config', me, 'read');
     const reader = await seen(as);

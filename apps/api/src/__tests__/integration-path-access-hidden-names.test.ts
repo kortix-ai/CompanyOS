@@ -26,6 +26,11 @@
  *   agent session gets no answer there: in view mode it has no repository.
  * - The connector views that name agents, and the refusal of a policy set's
  *   delete, leave out an agent whose file is not shared with the reader.
+ * - A form that edits every agent which uses a thing (a policy set's rename, a
+ *   connector's delete, a skill's removal) names such an agent's file to its
+ *   readers only, in a refusal and in a held change's reason.
+ * - A save that makes the config invalid names an issue of the files its author
+ *   sent or reads; one line stands for every other.
  * - The routes that repeat a line of `kortix.yaml` (the secrets list, the
  *   environments) or of an agent's file (an App's agents) leave it out for a
  *   person that file is not shared with; a folder is shared with an agent
@@ -298,6 +303,100 @@ describe('the rule views of the connectors', () => {
     expect(await usersOf(as)).toEqual(['reader']);
     expect(await refusal(as)).toEqual([['reader'], 'policy set "careful" is used by "reader" and 1 agent nobody shared with you. Give those agents another set first.']);
     expect(await refusal(w)).toEqual([['drafter', 'reader'], 'policy set "careful" is used by "drafter", "reader". Give those agents another set first.']);
+  });
+});
+
+describe('a form that edits the files of agents the request does not name', () => {
+  const CRM = 'synthetic-crm';
+  const connector = (slug: string) => `  - slug: ${slug}\n    provider: mcp\n    url: https://crm.example.test/mcp\n    policy_sets:\n      careful:\n        policies:\n          - { match: "*", action: require_approval }\n`;
+  const WITH = {
+    ...FILES,
+    'kortix.yaml': `${FILES['kortix.yaml']!}${connector(CRM)}`,
+    'agents/drafter.yaml': `${agentFile('drafter', LISTS.drafter!, 'Drafts things.')}    skills: [triage]\n    policy_sets: { ${CRM}: careful }\n`,
+  };
+  const actions = [...READS, 'project.connector.read', 'project.connector.write', 'project.agent.write', 'project.skill.write', 'project.file.write'];
+  const forms = (w: Workspace): Array<[string, string, unknown]> => {
+    const at = `/v1/connectors/projects/${w.projectId}/connectors/${CRM}`;
+    return [
+      ['PUT', `${at}/policy-sets/careful/name`, { name: 'calm' }],
+      ['DELETE', at, undefined],
+      ['POST', `/v1/projects/${w.projectId}/skills/remove`, { folder: 'skills/triage', confirm: true }],
+    ];
+  };
+
+  test('a person: 403 that names no file while the agent is closed to them; its readers learn which file it is', async () => {
+    const w = await closedWorkspace(WITH);
+    const person = await personWithId(w, { actions }, 'forms');
+    await storeGrant(w, 'config', '/Skills/triage', { type: 'user', id: person.userId }, 'write');
+    const as = fx.as(w, person.bearer);
+    const head = fx.headOf(w);
+    for (const [method, path, body] of forms(w)) {
+      const r = await call(as, method, path, body);
+      expect([method, path, r.status, r.body.code, JSON.stringify(r.body).includes('drafter')]).toEqual([method, path, 403, 'config_level_insufficient', false]);
+    }
+    expect(fx.headOf(w)).toBe(head);
+    expect(await db.select().from(changeRequests).where(eq(changeRequests.projectId, w.projectId))).toEqual([]);
+    await storeGrant(w, 'config', '/Agents/drafter.yaml', { type: 'user', id: person.userId }, 'read');
+    for (const [method, path, body] of forms(w)) {
+      const r = await call(as, method, path, body);
+      expect([method, path, r.status, (r.body.reason as { text: string }).text]).toEqual([method, path, 202, expect.stringContaining('/Agents/drafter.yaml. Its author has read there.')]);
+    }
+  });
+
+  test("an agent session: the held change's reason names the file only when the agent reads it", async () => {
+    for (const reads of [false, true]) {
+      const w = await closedWorkspace({ ...WITH, 'agents/reader.yaml': FILES['agents/reader.yaml']!.replace('connectors: []', 'connectors: [kortix]') });
+      expect((await call(w, 'POST', `/v1/connectors/projects/${w.projectId}/connectors/sync`)).status).toBe(200);
+      const id = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'reader' });
+      await storeGrant(w, 'config', '/Config/kortix.yaml', { type: 'service_account', id }, 'write');
+      if (reads) await storeGrant(w, 'config', '/Agents/drafter.yaml', { type: 'service_account', id }, 'read');
+      clearAuthorizeCaches();
+      const agent = (await fx.agentSession(w, w.owner, [...actions.filter((action) => !action.startsWith('project.agent.')), 'project.config.automerge'], 'reader', { repository_access: false, repository_access_view: true })).bearer;
+      // The connector's delete: an agent's rename of a policy set asks a person first, whatever its rules say.
+      const [method, path, body] = forms(w)[1]!;
+      const r = await call(agent, method, path, body);
+      expect([r.status, String((r.body.reason as { text: string } | undefined)?.text), JSON.stringify(r.body).includes('drafter')]).toEqual([202, expect.stringContaining(reads ? 'on /Agents/drafter.yaml. Its author has read there.' : 'edits a file that is not shared with its author'), reads]);
+    }
+  });
+});
+
+describe('a save that makes the config invalid', () => {
+  const ROOT = (set: string, environment = '') =>
+    `${FILES['kortix.yaml']!}  - slug: synthetic-crm\n    provider: mcp\n    url: https://crm.example.test/mcp\n    policy_sets:\n      ${set}:\n        policies:\n          - { match: "*", action: require_approval }\n${environment}`;
+  const READER = (more: string) => `${agentFile('reader', LISTS.reader!, 'Reads things.')}${more}`;
+  const actions = [...READS, 'project.file.write', 'project.agent.write', 'project.connector.write', 'project.settings.write'];
+
+  test("the issue of an agent's file closed to the author is one line that names nothing; the owner reads it, and so does a reader of the file", async () => {
+    const w = await closedWorkspace({ ...FILES, 'kortix.yaml': ROOT('careful'), 'agents/drafter.yaml': `${agentFile('drafter', LISTS.drafter!, 'Drafts things.')}    policy_sets: { synthetic-crm: careful }\n` });
+    const person = await personWithId(w, { actions }, 'invalid');
+    await storeGrant(w, 'config', '/Config/kortix.yaml', { type: 'user', id: person.userId }, 'write');
+    const as = fx.as(w, person.bearer);
+    const issues = async (who: Workspace, files: Record<string, string>) => {
+      const r = await save(who, files);
+      expect([r.status, r.body.code, r.body.issue_count]).toEqual([422, 'MANIFEST_INVALID', (r.body.issues as unknown[]).length]);
+      return { paths: [...new Set((r.body.issues as Array<{ path: string }>).map((issue) => issue.path))], text: JSON.stringify(r.body) };
+    };
+    const renamed = { 'kortix.yaml': ROOT('calm') };
+    const closed = await issues(as, renamed);
+    expect(closed.paths).toEqual(['config']);
+    expect(closed.text).not.toContain('drafter');
+    // Their own mistake in the same file stays, beside the line for the other.
+    expect((await issues(as, { 'kortix.yaml': ROOT('calm').replace('default_agent: reader', 'default_agent: ghost') })).paths.sort()).toEqual(['config', 'default_agent']);
+    const open = ['agents.drafter.policy_sets.synthetic-crm'];
+    expect((await issues(w, renamed)).paths).toEqual(open);
+    await storeGrant(w, 'config', '/Agents/drafter.yaml', { type: 'user', id: person.userId }, 'read');
+    expect((await issues(as, renamed)).paths).toEqual(open);
+  });
+
+  test('the issue of a file the author sent lists no name of a file closed to them', async () => {
+    const w = await closedWorkspace({ ...FILES, 'kortix.yaml': ROOT('careful', 'environments:\n  synthetic-machine:\n    image: ubuntu:24.04\n'), 'agents/reader.yaml': READER('') });
+    const person = await personWithId(w, { actions }, 'lists');
+    await storeGrant(w, 'config', '/Agents/reader.yaml', { type: 'user', id: person.userId }, 'manage');
+    const wrong = { 'agents/reader.yaml': READER('    environment: synthetic-machin\n    policy_sets: { synthetic-crm: other }\n') };
+    const [theirs, owners] = [await save(fx.as(w, person.bearer), wrong), await save(w, wrong)].map((r) => [r.status, (r.body.issues as Array<{ path: string }>).map((issue) => issue.path).sort(), JSON.stringify(r.body)] as const);
+    expect(theirs!.slice(0, 2)).toEqual(owners!.slice(0, 2));
+    expect([owners![2].includes('synthetic-machine'), owners![2].includes('careful')]).toEqual([true, true]);
+    expect([theirs![2].includes('synthetic-machine'), theirs![2].includes('careful')]).toEqual([false, false]);
   });
 });
 

@@ -410,6 +410,7 @@ async function createSkillOnVolume(c: Context<AppEnv>, loaded: LoadedProject, sk
     base: manifest.commit,
     message: `feat: add skill ${slug}`,
     heldRead: manifest.held ?? null,
+    named: [path],
   }, manifest.path || loaded.row.manifestPath || 'kortix.yaml');
   // Held for a person (P4.4): nothing was saved.
   if (saved.held) return c.json({ ok: true as const, slug, path, ...saved.body }, 202);

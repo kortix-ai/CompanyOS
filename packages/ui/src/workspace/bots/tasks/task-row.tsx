@@ -19,6 +19,7 @@ import { Hint } from '../../../primitives/hint';
 import { InlineMetaTime } from '../../../primitives/inline-meta';
 import { Skeleton } from '../../../primitives/skeleton';
 import { TextShimmer } from '../../../primitives/text-shimmer';
+import { plainTextFromMarkdown } from '../../../markdown/inline-code-text';
 import { UiLink as Link } from '../../../providers/ui-provider';
 import { BotMarkTile } from '../../../internal/components/bot-mark';
 import { rowTime, shortAge } from './task-model';
@@ -82,7 +83,9 @@ export const TaskRow = memo(function TaskRow({ task, bot, href, selected, now, o
       done(task);
     }, HIT_STOP_MS);
   };
-  const line2 = rowDetail(task, t, when, now);
+  const detail = rowDetail(task, t, when, now);
+  // One line holds no markup: a summary's "[Typeover](url)" reads as its words.
+  const line2 = { ...detail, text: plainTextFromMarkdown(detail.text) };
   const prefetch = () => {
     if (isTask) onPrefetch(task.task_id);
   };
@@ -223,14 +226,14 @@ export function TaskRowSkeleton({ index }: { index: number }) {
   return (
     <li aria-hidden className="flex h-13 items-center gap-3 px-3">
       <span className={cn(LEAD, 'self-start pt-2')}>
-        <Skeleton className="size-4 rounded-full" />
+        <Skeleton className="py-0 size-4 rounded-full" />
       </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <Skeleton className={cn('h-3.5', widths[index % widths.length])} />
-        <Skeleton className="h-3 w-1/3" />
+      <span className="flex min-w-0 flex-1 flex-col gap-2">
+        <Skeleton className={cn('h-3 rounded-full py-0', widths[index % widths.length])} />
+        <Skeleton className="py-0 h-2.5 rounded-full w-1/3" />
       </span>
       <span className={cn(TIME_SLOT, 'self-start pt-2')}>
-        <Skeleton className="h-3 w-6" />
+        <Skeleton className="py-0 h-2.5 rounded-full w-6" />
       </span>
     </li>
   );

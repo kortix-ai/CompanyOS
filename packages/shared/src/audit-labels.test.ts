@@ -21,7 +21,7 @@ import {
 } from './audit-labels';
 
 test('signup trial audit labels round-trip without matching other methods', () => {
-  const label = { action: 'billing.trial.start', title: 'Started signup trial checkout' };
+  const label = { action: 'billing.trial.start', title: 'Started the signup trial' };
   expect(auditLabelForRoute('post', '/v1/billing/trial')).toEqual(label);
   expect(auditLabelForAction(label.action)).toEqual(label);
   expect(auditLabelForHttpAction('POST /v1/billing/trial')).toEqual(label);

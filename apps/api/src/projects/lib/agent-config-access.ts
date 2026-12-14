@@ -36,20 +36,32 @@ export function agentPageReadsLevel(project: { metadata: unknown }, store: strin
 }
 
 /**
- * The person's level on `/Agents/<agentName>.yaml`: manage with
- * `project.agent.write` (the role rule), else their grants and general access
- * (`personAgentFileLevel`). Null for a person who does not see the file: the
- * route then answers as before.
+ * The answer of a read by name of an agent the caller may run and whose file
+ * is not shared with them (`ReadScope.agentConfig`, A8.3). They see the agent
+ * in their lists, so this names the reason where a hidden agent answers 404.
+ */
+export function agentConfigNotShared(agentName: string): { error: string; code: 'agent_config_not_shared' } {
+  return {
+    error: `You can use the agent "${agentName}", but its configuration is not shared with you. A workspace admin shares it in Files: /Agents/${agentName}.yaml.`,
+    code: 'agent_config_not_shared',
+  };
+}
+
+/**
+ * The person's level on `/Agents/<agentName>.yaml`, as their save takes it.
+ * With stored general access (A2.12) their general rows and grants decide,
+ * whatever their role may write. Before it, the role rule: manage with
+ * `project.agent.write`, else their grants (`personAgentFileLevel`). Null for
+ * a person who does not see the file: the route then answers as before.
  */
 export async function agentConfigAccessFor(
   actor: Actor,
   project: { projectId: string; metadata: unknown },
   agentName: string,
 ): Promise<AgentConfigAccess | null> {
-  const verdict = await authorize(actor, AGENT_FILE_MANAGE_ACTION, { type: 'project', id: project.projectId });
-  const level = verdict.allowed
-    ? 'manage'
-    : await personAgentFileLevel(actor, project.projectId, agentName, { general: generalAccessOn(project.metadata) });
+  const general = generalAccessOn(project.metadata);
+  const byRole = !general && (await authorize(actor, AGENT_FILE_MANAGE_ACTION, { type: 'project', id: project.projectId })).allowed;
+  const level = byRole ? 'manage' : await personAgentFileLevel(actor, project.projectId, agentName, { general });
   if (level === 'none') return null;
   return { level, saves: level === 'read' ? [] : [...AGENT_SAVES_AT_WRITE] };
 }

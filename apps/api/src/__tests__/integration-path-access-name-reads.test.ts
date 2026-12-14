@@ -1,0 +1,263 @@
+/**
+ * Integration test (real Postgres, the real app, Platinum faked at `fetch`):
+ * the reads by agent or skill name with `path_access` on (Drive-style Access
+ * Plan A8.3, finding 2 of the security review).
+ *
+ * A person may run an agent whose file nobody shared with them (AD55): they
+ * see its name and description, and nothing its file says.
+ *
+ * - A workspace that started closed: RUNNER (reads files by role, may run
+ *   `reader`, no share) gets `reader` in `GET detail` without its grants, its
+ *   program or its path, no skill, command or tool of the workspace, and no
+ *   manifest; `GET …/agents/reader/config` and `/capabilities` answer 403
+ *   `agent_config_not_shared`; the connector access views leave it out. An
+ *   agent they may not run answers 404, as before. A share of the agent's
+ *   file opens that agent, a share of `/Skills/<name>` that skill, a share
+ *   of `/Config` the manifest, the commands and the tools.
+ * - A workspace switched on later keeps what its roles read: the same person
+ *   reads the manifest, the skills and the agent's configuration.
+ * - An agent's session reads what its own agent can do and, without the edit
+ *   right on agents, not what another can (AD56).
+ * - A manager whose general access on `/Agents` a person lowered sees their
+ *   real level on the agent page, not manage (finding 12).
+ * - Flag off: the answers are the ones before.
+ *
+ * Every fixture is synthetic.
+ */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import type { Workspace } from './helpers/config-volume-write-refusal';
+
+const { LISTS, agentFile, pathAccessSeedWorld } = await import('./helpers/path-access-seed-world');
+const { call } = await import('./helpers/config-volume-write-refusal');
+const { personWithId, storeGrant } = await import('./helpers/path-access-fixtures');
+const { KORTIX_AGENTS_RULE_ENTRY } = await import('./helpers/agent-boundary-rule');
+const { upsertResourceGrant } = await import('../iam');
+const { clearAuthorizeCaches } = await import('../iam/authorize');
+const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
+const { loadProjectRow } = await import('../projects/surface');
+const { seedPathAccess } = await import('../projects/path-access-seed');
+const { eq, sql } = await import('drizzle-orm');
+const { projects } = await import('@kortix/db');
+const { db } = await import('../shared/db');
+
+const world = pathAccessSeedWorld('kortix-name-reads-');
+const { fx, workspaceAt } = world;
+
+beforeAll(() => world.setup('integration-path-access-name-reads'));
+afterAll(() => world.teardown());
+
+const CRM = 'synthetic-crm';
+const skillMd = (name: string) => `---\nname: ${name}\ndescription: Synthetic ${name}.\n---\n\n# ${name}\n`;
+const FILES: Record<string, string> = {
+  'kortix.yaml': [
+    'default_agent: reader',
+    'imports:',
+    '  - agents/',
+    'skills:',
+    '  triage: skills/triage',
+    '  vault: skills/vault',
+    'tools:',
+    '  ledger: tools/ledger.ts',
+    'commands:',
+    '  report:',
+    '    description: Synthetic report.',
+    '    prompt_file: commands/report.md',
+    'connectors:',
+    `  - slug: ${CRM}`,
+    '    provider: mcp',
+    '    url: http://127.0.0.1:9/mcp',
+    KORTIX_AGENTS_RULE_ENTRY,
+    '',
+  ].join('\n'),
+  'agents/reader.yaml': agentFile('reader', LISTS.reader!, 'Reads things.').replace('connectors: []', `connectors: [${CRM}]`),
+  'agents/drafter.yaml': agentFile('drafter', LISTS.drafter!, 'Drafts things.'),
+  'skills/triage/SKILL.md': skillMd('triage'),
+  'skills/vault/SKILL.md': skillMd('vault'),
+  'tools/ledger.ts': 'export default {};\n',
+  'commands/report.md': 'Write the report.\n',
+};
+
+/** What RUNNER's role holds: every read of the workspace, and the connector views. */
+const READS = ['project.read', 'project.file.read', 'project.agent.read', 'project.skill.read', 'project.command.read', 'project.session.start', 'project.session.read', 'project.connector.write'];
+
+/** `w` with RUNNER, who may run `reader` and not `drafter` (each names an allowed person, so IAM closes it to the others). */
+async function withRunner(w: Workspace) {
+  const runner = await personWithId(w, { actions: READS }, 'runner');
+  const other = await personWithId(w, { actions: READS }, 'other');
+  for (const [agent, userId] of [['reader', runner.userId], ['drafter', other.userId]] as const) {
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: agent, principalType: 'member', principalId: userId, grantedBy: w.owner });
+  }
+  clearAuthorizeCaches();
+  return { w, runner, as: fx.as(w, runner.bearer) };
+}
+
+/** A workspace created with `path_access` on: seeded with no general access (AD55), as `startPathAccess` seeds it. */
+async function closedWorkspace() {
+  const w = await workspaceAt('unseeded', FILES);
+  await seedPathAccess((await loadProjectRow(w.projectId))!, { general: 'none' });
+  clearAuthorizeCaches();
+  return withRunner(w);
+}
+
+const base = (w: Workspace) => `/v1/projects/${w.projectId}`;
+const get = (as: Workspace, path: string) => call(as, 'GET', `${base(as)}${path}`);
+/** A connector access view. */
+const access = (as: Workspace, path: string) => call(as, 'GET', `/v1/connectors/projects/${as.projectId}${path}`);
+/** The parts of `GET detail` a share decides. */
+async function detail(as: Workspace) {
+  const r = await get(as, '/detail');
+  expect(r.status).toBe(200);
+  const config = r.body.config as {
+    agents: Array<Record<string, unknown>>;
+    skills: Array<{ name: string }>;
+    commands: Array<{ name: string }>;
+    manifest_raw: string | null;
+    manifest_health: { state: string };
+  };
+  return {
+    config,
+    agent: (name: string) => config.agents.find((a) => a.name === name),
+    own: {
+      agents: config.agents.map((a) => a.name).sort(),
+      skills: config.skills.map((s) => s.name).filter((name) => ['triage', 'vault'].includes(name)).sort(),
+      commands: config.commands.map((command) => command.name),
+      manifest: config.manifest_raw !== null,
+    },
+  };
+}
+const catalogOf = (r: { body: Record<string, unknown> }) => {
+  const own = (key: string) => (r.body[key] as Array<{ id: string; group: string }>).filter((entry) => entry.group === 'project').map((entry) => entry.id);
+  return { skills: own('skills'), tools: own('tools') };
+};
+
+describe('a workspace that started closed (AD55)', () => {
+  test('RUNNER sees the agent they may run by name only; its configuration, the manifest, the skills, the commands and the tools stay closed', async () => {
+    const { w, as } = await closedWorkspace();
+    const seen = await detail(as);
+    expect(seen.own).toEqual({ agents: ['reader'], skills: [], commands: [], manifest: false });
+    expect(seen.agent('reader')).toMatchObject({ name: 'reader', description: 'Reads things.', path: '' });
+    expect(Object.keys(seen.agent('reader')!)).not.toEqual(expect.arrayContaining(['scope']));
+    expect(seen.agent('reader')).not.toHaveProperty('run');
+    expect(seen.config.manifest_health.state).toBe('restricted');
+    // Kortix's own skills are no file of the workspace.
+    expect(seen.config.skills.length).toBeGreaterThan(0);
+
+    for (const path of ['/agents/reader/config', '/agents/reader/capabilities']) {
+      const r = await get(as, path);
+      expect([path, r.status, r.body.code]).toEqual([path, 403, 'agent_config_not_shared']);
+      expect(String(r.body.error)).toContain('/Agents/reader.yaml');
+    }
+    // One they may not run: no word that it exists.
+    for (const path of ['/agents/drafter/config', '/agents/drafter/capabilities']) {
+      const r = await get(as, path);
+      expect([path, r.status, r.body.code]).toEqual([path, 404, 'agent_not_found']);
+      expect(String(r.body.error)).toContain('Declared agents: reader.');
+    }
+    expect(catalogOf(await get(as, '/capabilities'))).toEqual({ skills: [], tools: [] });
+    // The owner reads all of it.
+    const owner = await detail(w);
+    expect(owner.own).toEqual({ agents: ['drafter', 'reader'], skills: ['triage', 'vault'], commands: ['report'], manifest: true });
+    expect(owner.agent('reader')).toHaveProperty('scope');
+    expect(catalogOf(await get(w, '/capabilities'))).toEqual({ skills: ['triage', 'vault'], tools: ['ledger'] });
+  });
+
+  test('the connector access views say nothing of an agent whose file is not shared; the owner sees both', async () => {
+    const { w, as } = await closedWorkspace();
+    const listed = async (who: Workspace) => ((await access(who, '/access')).body.agents as Array<{ agent: string }>).map((row) => row.agent).sort();
+    const tab = async (who: Workspace) => {
+      const r = await access(who, '/connectors/kortix/access');
+      return [r.status, ((r.body.agents ?? []) as Array<{ agent: string }>).map((row) => row.agent).sort()];
+    };
+    expect(await listed(as)).toEqual([]);
+    expect(await tab(as)).toEqual([200, []]);
+    expect((await access(as, '/agents/reader/access')).status).toBe(404);
+    expect(await listed(w)).toEqual(['drafter', 'reader']);
+    expect(await tab(w)).toEqual([200, ['drafter', 'reader']]);
+    expect((await access(w, '/agents/reader/access')).status).toBe(200);
+  });
+
+  test("a share opens what it names: the agent's file that agent, a skill's folder that skill, /Config the manifest, the commands and the tools", async () => {
+    const { w, runner, as } = await closedWorkspace();
+    const me = { type: 'user' as const, id: runner.userId };
+    await storeGrant(w, 'config', '/Agents/reader.yaml', me, 'read');
+    expect((await detail(as)).agent('reader')).toHaveProperty('scope');
+    const config = await get(as, '/agents/reader/config');
+    expect([config.status, (config.body.access as { level: string }).level]).toEqual([200, 'read']);
+    expect((await get(as, '/agents/reader/capabilities')).status).toBe(200);
+    expect((await access(as, '/agents/reader/access')).status).toBe(200);
+    expect((await detail(as)).own).toMatchObject({ skills: [], commands: [], manifest: false });
+
+    await storeGrant(w, 'config', '/Skills/triage', me, 'read');
+    expect((await detail(as)).own).toMatchObject({ skills: ['triage'], commands: [], manifest: false });
+    expect(catalogOf(await get(as, '/capabilities'))).toEqual({ skills: ['triage'], tools: [] });
+
+    await storeGrant(w, 'config', '/Config', me, 'read');
+    expect((await detail(as)).own).toMatchObject({ skills: ['triage'], commands: ['report'], manifest: true });
+    expect(catalogOf(await get(as, '/capabilities'))).toEqual({ skills: ['triage'], tools: ['ledger'] });
+  });
+
+  test('a later seed keeps the workspace closed', async () => {
+    const { w, as } = await closedWorkspace();
+    await seedPathAccess((await loadProjectRow(w.projectId))!);
+    clearAuthorizeCaches();
+    expect((await world.metadataOf(w)).path_access_seed).toMatchObject({ general: true, closed: true });
+    expect((await detail(as)).own).toEqual({ agents: ['reader'], skills: [], commands: [], manifest: false });
+  });
+});
+
+describe('a workspace switched on later keeps what its roles read (AD11, AD38)', () => {
+  test('the same person reads the agent, the manifest, the skills, the commands and the tools; a role without project.file.read keeps the names it lists', async () => {
+    const { w, as } = await withRunner(await workspaceAt('off', FILES));
+    const noFiles = await personWithId(w, { actions: READS.filter((action) => action !== 'project.file.read') }, 'no-files');
+    expect(await world.operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
+    clearAuthorizeCaches();
+    const before = await detail(as);
+    expect(before.own).toEqual({ agents: ['reader'], skills: ['triage', 'vault'], commands: ['report'], manifest: true });
+    expect(before.agent('reader')).toHaveProperty('scope');
+    expect((await get(as, '/agents/reader/config')).status).toBe(200);
+    expect(catalogOf(await get(as, '/capabilities'))).toEqual({ skills: ['triage', 'vault'], tools: ['ledger'] });
+
+    expect((await detail(fx.as(w, noFiles.bearer))).own).toEqual({ agents: [], skills: ['triage', 'vault'], commands: ['report'], manifest: false });
+  });
+
+  test("an agent's session reads what its own agent can do, never another agent's (AD56), until that file is shared with it", async () => {
+    const w = await workspaceAt('seeded', FILES);
+    const { bearer } = await fx.agentSession(w, w.owner, [...LISTS.drafter!, 'project.agent.read'], 'drafter');
+    expect((await get(bearer, '/agents/drafter/capabilities')).status).toBe(200);
+    const other = await get(bearer, '/agents/reader/capabilities');
+    expect([other.status, other.body.code]).toEqual([403, 'agent_config_not_shared']);
+
+    const id = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'drafter' });
+    await storeGrant(w, 'config', '/Agents/reader.yaml', { type: 'service_account', id }, 'read');
+    expect((await get(bearer, '/agents/reader/capabilities')).status).toBe(200);
+  });
+
+  test('a manager whose general access on /Agents was lowered to read reads that level on the agent page; untouched, manage', async () => {
+    const w = await workspaceAt('seeded', FILES);
+    const manager = fx.as(w, (await personWithId(w, { projectRole: 'manager' }, 'manager')).bearer);
+    const level = async () => ((await get(manager, '/agents/reader/config')).body.access as { level: string }).level;
+    expect(await level()).toBe('manage');
+    await db.execute(sql`
+      update kortix.role_assignments set role_id = (select role_id from kortix.roles where account_id is null and key = 'folder-reader')
+       where object_type = 'config' and object_id = '/Agents' and scope_id::text = ${w.projectId} and principal_type = 'role'`);
+    clearAuthorizeCaches();
+    expect(await level()).toBe('read');
+  });
+});
+
+describe('flag off: the answers are the ones before', () => {
+  test('a closed workspace switched off: RUNNER reads the agent they may run, the manifest, the skills, the commands and the tools by role', async () => {
+    const { w, as } = await closedWorkspace();
+    await db
+      .update(projects)
+      .set({ metadata: sql`jsonb_set(${projects.metadata}, '{experimental,path_access}', 'false')` })
+      .where(eq(projects.projectId, w.projectId));
+    clearAuthorizeCaches();
+    const seen = await detail(as);
+    expect(seen.own).toEqual({ agents: ['reader'], skills: ['triage', 'vault'], commands: ['report'], manifest: true });
+    expect(seen.agent('reader')).toHaveProperty('scope');
+    expect((await get(as, '/agents/reader/config')).status).toBe(200);
+    expect((await get(as, '/agents/drafter/config')).status).toBe(404);
+    expect(((await access(as, '/access')).body.agents as unknown[]).length).toBe(2);
+  });
+});

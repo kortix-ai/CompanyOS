@@ -7,10 +7,11 @@
 import { type OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { actorOf } from '../../iam/actor';
 import { actsAsFullIdentity } from '../../iam/person-credential';
 import { requestConfigWriter } from '../../middleware/config-writer';
 import { auth, errors, json } from '../../openapi';
-import { HELD_CHANGE_RESPONSE, heldBodyOf } from '../../projects/surface';
+import { HELD_CHANGE_RESPONSE, heldBodyOf, unreadAgentConfigs } from '../../projects/surface';
 import { workspaceIdParam } from '../../shared/route-params';
 import { setAgentConnectorAccess } from '../agent-access';
 import { setAgentConnectorAccessInYaml } from '../agent-access-yaml';
@@ -41,6 +42,20 @@ const AccessInputSchema = z
   })
   .openapi('AgentConnectorAccessInput');
 
+/**
+ * The access view as the caller may read it: with `path_access` on, without
+ * the agents whose file is not shared with them, since the view says what
+ * that file gives (its connectors, accounts and rule sets). Flag off: every
+ * agent.
+ */
+async function readableAccessView(c: Context, projectId: string, admin: { accountId: string; userId: string }) {
+  const [view, unread] = await Promise.all([
+    agentAccessView(projectId, admin.accountId, admin.userId),
+    unreadAgentConfigs(await actorOf(c, admin.accountId), projectId),
+  ]);
+  return view && unread ? { ...view, agents: view.agents.filter((row) => !unread(row.agent)) } : view;
+}
+
 export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRouterDeps): void {
   app.openapi(
     createRoute({
@@ -60,7 +75,7 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
       const agentName = c.req.param('agentName')!;
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
-      const view = await agentAccessView(projectId, admin.accountId, admin.userId);
+      const view = await readableAccessView(c, projectId, admin);
       const agent = view?.agents.find((row) => row.agent === agentName);
       if (!view || !agent) return c.json({ error: `No agent "${agentName}" in kortix.yaml.`, code: 'agent_not_found' }, 404);
       return c.json({
@@ -87,7 +102,7 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
       const projectId = workspaceIdParam(c)!;
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
-      const view = await agentAccessView(projectId, admin.accountId, admin.userId);
+      const view = await readableAccessView(c, projectId, admin);
       if (!view) return c.json({ error: 'kortix.yaml cannot be read', code: 'manifest_unreadable' }, 404);
       return c.json(view);
     },
@@ -111,7 +126,7 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
       const slug = c.req.param('slug')!;
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
-      const view = await agentAccessView(projectId, admin.accountId, admin.userId);
+      const view = await readableAccessView(c, projectId, admin);
       const connector = view?.connectors.find((row) => row.slug === slug);
       if (!view || !connector) return c.json({ error: `No connector "${slug}".`, code: 'connector_not_found' }, 404);
       return c.json({ ...connector, agents: view.agents.map(({ agent, cells }) => ({ agent, ...cells[slug]! })) });

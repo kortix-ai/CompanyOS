@@ -1190,6 +1190,17 @@ export interface PathAccessSeedMarker {
    * Absent: a seed before general access; the next seed or switch writes them.
    */
   general?: true;
+  /** The workspace was created with `path_access` on, so it started with no general access (AD55, {@link pathAccessStartedClosed}). */
+  closed?: true;
+}
+
+/**
+ * Whether the workspace of `metadata` started closed (AD55): names its config
+ * declares (skills, commands, tools) are then listed only to whom their file
+ * is shared with. A workspace switched on later keeps listing them by role.
+ */
+export function pathAccessStartedClosed(metadata: unknown): boolean {
+  return pathAccessSeedOf(metadata) !== null && ((metadata as Record<string, Record<string, unknown>>)[PATH_ACCESS_SEED_KEY]!.closed === true);
 }
 
 /** The seed marker of a project's metadata, or null: the workspace was never seeded. */

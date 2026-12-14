@@ -26,6 +26,7 @@ import {
   loadConfigPrincipal,
   NO_CONFIG_WRITES,
   pathAccessSeedOf,
+  pathAccessStartedClosed,
   pathLevel,
   pathLevelAtLeast,
   type PathFacts,
@@ -38,16 +39,20 @@ import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { agentFilePath } from '../agent-files';
 import { levelReadRules, servedConfigVolumeHead } from './config-volume-head';
 import { loadProjectConfig } from '../git';
+import { kortixSkillsBesides } from '../git/config';
+import { manifestHealthWithout } from './manifest-health';
 import { configReaderAt } from '../config-source';
 import { isContentPath, levelOpensPath, type ConfigPathRules } from '../config-source/config-paths';
 import type { ProjectFileEntry } from '../git/types';
 import { canonicalTreePath, refreshMirror } from '../git/mirror';
 import { withProjectGitAuth } from './git';
+import { loadProjectRow } from './project-access';
 import { declaredResourcesAt, headDeclaredResources, scopeDeclarations, type DeclaredResources } from './resource-config-at';
 import { savedProjectConfig } from '../config-summary/service';
 import { ttlMemo } from '../../shared/ttl-memo';
 import { errorMessage } from '../../shared/error-message';
 import { logger } from '../../lib/logger';
+import { isMyKortixAgentName } from '@kortix/shared';
 import { AGENT_FILES_DIR, legacyAgentPromptFiles, MANIFEST_FILENAME, manifestCandidatePaths } from '@kortix/manifest-schema';
 
 /**
@@ -229,10 +234,20 @@ export async function filterConfigResourcesForUser(
   // `path_access` on: the by-name scope, where a config grant opens a name IAM closes (Drive-style Access Plan A4.1).
   if (resolveFeatureFlag(ctx.row.metadata, 'path_access')) {
     const hidden = await hiddenResourcesForRequest(ctx);
+    if (!hidden) return config;
+    // A Kortix skill the workspace does not register is no file of it: no level hides it.
+    const registered = Object.keys((config.manifest?.skills as Record<string, unknown> | undefined) ?? {});
+    const kortix = kortixSkillsBesides(registered.map((name) => ({ name }))).map((s) => s.name);
+    const usableKortix = new Set(await filterAccessibleObjects(ctx.actor, ctx.projectId, 'skill', kortix));
     return {
       ...config,
-      agents: (config.agents ?? []).filter((a) => !hidden?.agent(a.name)),
-      skills: (config.skills ?? []).filter((s) => !hidden?.skill(skillId(s))),
+      agents: (config.agents ?? []).filter((a) => !hidden.agent(a.name)).map((a) => (hidden.agentConfig(a.name) ? runnableOnly(a) : a)),
+      skills: (config.skills ?? []).filter((s) => usableKortix.has(s.name) || !hidden.skill(skillId(s))),
+      commands: (config.commands ?? []).filter((command) => !hidden.entry(entryFile(command.path))),
+      // The root manifest is a config file like any other.
+      ...(hidden.file(ctx.row.manifestPath ?? MANIFEST_FILENAME)
+        ? { manifest_raw: null, manifest: {}, env: { required: [], optional: [] }, manifest_health: manifestHealthWithout('restricted') }
+        : {}),
     };
   }
   const [agents, skills] = await Promise.all([
@@ -247,6 +262,19 @@ export async function filterConfigResourcesForUser(
     skills: (config.skills ?? []).filter((s) => okSkills.has(skillId(s))),
   };
 }
+
+/**
+ * An agent the caller may run and whose file they do not read: what the
+ * composer and a list need to start it. Never its grants, its program, or
+ * where its prompt is.
+ */
+function runnableOnly(agent: ProjectConfigSummary['agents'][number]): ProjectConfigSummary['agents'][number] {
+  const { scope: _scope, run: _run, ...rest } = agent;
+  return { ...rest, path: '' };
+}
+
+/** The file of a command: its prompt file, or the manifest that holds it (`<manifest>#commands.<name>`, git/config.ts). */
+const entryFile = (path: string) => path.replace(/#commands\..*$/, '');
 
 // ─── Visibility isolation: deny reading the FILES of scoped-out resources ────
 // The list-filter above hides ungranted agents/skills from the config, but a
@@ -423,6 +451,11 @@ function generalDecides(access: ConfigAccessFacts | null | undefined): access is
   return !!access && generalAccessOf(access) !== undefined && !generalReadsEveryTop(access);
 }
 
+/** Whether the levels alone decide a read of the config, whatever IAM lets the caller use: one of the three cases of {@link levelScope}. */
+function levelsDecideReads(access: ConfigAccessFacts | null | undefined, need: ScopeNeed | undefined): boolean {
+  return need !== 'write' && (access?.fileRead === false || seededGrantsDecide(access) || generalDecides(access));
+}
+
 /**
  * The caller's Drive-style config facts for a read (Drive-style Access Plan
  * A4.1), asked only when the scope applies and `path_access` is on (the
@@ -549,7 +582,7 @@ export function buildResourceDenier(
   // The levels deny what they leave at none, whatever IAM closes: a seeded agent's read (Q5, {@link levelScope}), and a
   // read the level opened (A2.11, `fileRead: false`: `/Skills` and `/Config` only through a grant).
   const levelOpened = need !== 'write' && access?.fileRead === false;
-  const levelsDecide = levelOpened || (need !== 'write' && (seededGrantsDecide(access) || generalDecides(access)));
+  const levelsDecide = levelsDecideReads(access, need);
   if (!levelsDecide && deniedExact.size === 0 && deniedPrefixes.length === 0 && !agentFileClosed) return null;
   const scoped = scopeTest(hides, { access, need, levelPath });
   // A read the level opened: only a path a level opens (`levelOpensPath`). Every other path of the config volume
@@ -854,6 +887,29 @@ export interface HiddenResources {
 }
 
 /**
+ * What a read by name leaves out. `agent` and `skill` hide a name: the read
+ * answers as for an undeclared one. The other tests hide what a name holds,
+ * where the levels decide the read ({@link levelsDecideReads}); without
+ * `path_access` they hide nothing more.
+ */
+export interface ReadScope extends HiddenResources {
+  /**
+   * The caller may not read what agent `name`'s file says: its name is
+   * hidden, or it is an agent they may run whose file is at level none. That
+   * one stays listed, so they can start it (AD55).
+   */
+  agentConfig: (name: string) => boolean;
+  /** A config file (the root manifest) at level none. */
+  file: (path: string) => boolean;
+  /**
+   * An entry of the config's lists (a command, a tool) whose file is at level
+   * none, in a workspace that started closed (AD55). In one switched on later,
+   * people keep the names their role lists today (AD11, AD38).
+   */
+  entry: (path: string) => boolean;
+}
+
+/**
  * The agents and skills hidden from the caller, by id, for a route that reads
  * by agent or skill name instead of a path: the ones IAM closes to the caller
  * ({@link scopeRules}), declared or not. The route answers for one as for an
@@ -863,20 +919,44 @@ export interface HiddenResources {
  * writes by name uses {@link hiddenResourcesForWrite}. Null when the scope
  * does not apply to the caller. With `path_access` on, a config grant that
  * reaches the caller opens a name IAM closes: one on its agent file, its
- * skill folder, or a folder above either.
+ * skill folder, or a folder above either. A route that answers what an
+ * agent's file or a skill says asks `unread` ({@link ReadScope}).
  */
-export async function hiddenResourcesForRequest(ctx: ResourceAccessContext): Promise<HiddenResources | null> {
+export async function hiddenResourcesForRequest(ctx: ResourceAccessContext): Promise<ReadScope | null> {
   const rules = await scopeRules(ctx);
   if (!rules) return null;
   const { access } = rules;
-  if (!access) return { agent: (name) => !rules.agent.usable(name), skill: (slug) => !rules.skill.usable(slug) };
+  if (!access) {
+    const agent = (name: string) => !rules.agent.usable(name);
+    return { agent, skill: (slug) => !rules.skill.usable(slug), agentConfig: agent, file: () => false, entry: () => false };
+  }
   // `path_access` on: a name IAM closes stays hidden while its level is none, its agent file's
   // (`/Agents/<name>.yaml`) or its skill folder's (`/Skills/<slug>`): a config grant opens it.
   const closed = scopeTest(() => true, { access, need: rules.need });
+  const agent = (name: string) => !rules.agent.usable(name) && closed(agentFilePath(access.root, name));
+  // Where the levels alone decide a read, what IAM lets the caller use is read by its level too, as in the Files tree.
+  const file = levelsDecideReads(access, rules.need) ? scopeTest(() => false, { access, need: rules.need }) : () => false;
+  const entry = pathAccessStartedClosed(ctx.row.metadata) ? file : () => false;
   return {
-    agent: (name) => !rules.agent.usable(name) && closed(agentFilePath(access.root, name)),
-    skill: (slug) => !rules.skill.usable(slug) && closed(`skills/${slug}`),
+    agent,
+    skill: (slug) => (rules.skill.usable(slug) ? entry(`skills/${slug}`) : closed(`skills/${slug}`)),
+    agentConfig: (name) => (rules.agent.usable(name) ? file(agentFilePath(access.root, name)) : agent(name)),
+    file,
+    entry,
   };
+}
+
+/**
+ * The agents whose configuration `actor` may not read in `projectId`, for a
+ * view that shows what agents are given without reading a file (the connector
+ * access views). Null: nothing is hidden, with no query while `path_access`
+ * is off.
+ */
+export async function unreadAgentConfigs(actor: Actor, projectId: string): Promise<((name: string) => boolean) | null> {
+  const row = await loadProjectRow(projectId);
+  if (!row || !resolveFeatureFlag(row.metadata, 'path_access')) return null;
+  const scope = await hiddenResourcesForRequest({ actor, projectId, row });
+  return scope && ((name) => !isMyKortixAgentName(name) && scope.agentConfig(name));
 }
 
 /**

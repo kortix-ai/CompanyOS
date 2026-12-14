@@ -73,7 +73,7 @@ import { workspaceIdParam } from '../../shared/route-params';
 import { metadataMerge, projectsView, updateProjectRows } from '../../workspaces/rows';
 import { agentTreePath } from '../../iam/path-access';
 import { assertConfigWriteGate } from '../lib/config-write-gate';
-import { agentConfigAccessFor, agentPageReadsLevel, agentSuggestionOf, agentWriteSuggestsAtRead, personHeldReader } from '../lib/agent-config-access';
+import { agentConfigAccessFor, agentConfigNotShared, agentPageReadsLevel, agentSuggestionOf, agentWriteSuggestsAtRead, personHeldReader } from '../lib/agent-config-access';
 
 // A grant set on the wire: an allowlist, or the "all"/"none" sentinels. The
 // deep per-entry validation (grantable kortix_permissions actions, etc.) happens in
@@ -350,6 +350,8 @@ export function registerAgentConfigRoutes(): void {
       // and the declared list leaves it out (the file routes' rule).
       const hidden = await hiddenResourcesForRequest({ actor: loaded.actor, projectId, row: loaded.row });
       if (!builtinKey && hidden?.agent(agentName)) return c.json(agentNotDeclaredError(manifest, agentName, hidden.agent), 404);
+      // One they may run and whose file is not shared with them: its name is no secret, its file is.
+      if (!builtinKey && hidden?.agentConfig(agentName)) return c.json(agentConfigNotShared(agentName), 403);
 
       const read = readAgentBlockV2(manifest, agentName);
       if (!read.ok) return c.json({ error: read.error, code: 'manifest_malformed' }, 400);

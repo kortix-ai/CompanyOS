@@ -96,8 +96,9 @@ async function scopeOf(c: EvalContextC, need: 'read' | 'repo' | 'run' | 'admin' 
 const refVisibleTo = (c: EvalContextC, loaded: Loaded) => async (ref: string) => (await projectReadView(c, loaded)).refsVisible(ref);
 
 /**
- * What the caller may run and read. `mayRun`: the session create's own gate,
- * asked for each agent a job runs. `hides`: the scope of the repository file
+ * What the caller may run and read. `mayRun`: the session create's own gates
+ * for a named agent (it may be run, and the role reads agents), asked for
+ * each agent a job runs. `hides`: the scope of the repository file
  * routes, as a caller who reads files by role meets it. One who does not
  * reads by their level alone (`ReadScope.file`; `unlists`: `ReadScope.entry`), as in the Files tree: a
  * trial's session holds the files of its task. With `path_access` off no
@@ -115,7 +116,10 @@ function callerScope(c: EvalContextC, loaded: Loaded): CallerScope {
     return (path) => hidden?.[level](path) ?? false;
   };
   return {
-    mayRun: (name) => assertMayRunAgent(c, accountId, projectId, name, PROJECT_ACTIONS.PROJECT_SESSION_START),
+    mayRun: async (name) => {
+      await assertMayRunAgent(c, accountId, projectId, name, PROJECT_ACTIONS.PROJECT_SESSION_START);
+      await assertProjectCapability(c, loaded.userId, accountId, projectId, PROJECT_ACTIONS.PROJECT_AGENT_READ, { type: 'agent', id: name });
+    },
     hides: (commit) => test(commit, 'file'),
     unlists: (commit) => test(commit, 'entry'),
   };

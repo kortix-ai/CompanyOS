@@ -27,7 +27,7 @@ import { ConfigVersionInvalidError, configReaderAt } from '../config-source';
 import { withProjectGitAuth } from '../lib/git';
 import { resolveHandlerAgent } from '../lib/handler-agent';
 import type { ProjectRow } from '../lib/serializers';
-import { EvalConfigError, bootedAgent, noTaskFound, planTasks, planTrials, readManifestEvals, resolveSuite, sandboxAgents, unknownAgents, type PlannedTrial, type ResolvedSuite } from './config';
+import { EvalConfigError, bootedAgent, planTasks, planTrials, readManifestEvals, resolveSuite, sandboxAgents, unknownAgents, type PlannedTrial, type ResolvedSuite } from './config';
 import { jobAsSeen, jobsSeen, taskHidden, trialAsSeen, trialsSeen, trialTextHidden, versionOf, type CallerScope } from './caller-view';
 import { stopTrialSandbox } from './runner';
 import { templateNeedsFor } from './template-plan';
@@ -108,10 +108,6 @@ async function authorizeAgents(project: ProjectRow, scope: CallerScope, names: r
   throw refusal;
 }
 
-/** A job reads its tasks into sessions of the caller: one it may not read starts nothing. */
-function refuseClosedTasks(closed: number): void {
-  if (closed) throw new EvalForbiddenError(`${closed === 1 ? 'One task of this job is' : `${closed} tasks of this job are`} in a folder nobody shared with you. Ask an admin to share it.`);
-}
 
 /** A job or trial id that is no UUID names nothing: 404, never a database error. */
 const checkedId = (id: string): string => {
@@ -294,13 +290,12 @@ export async function listTasks(
       ? { tasks: [], datasets: [{ name: input.dataset, ...(input.version ? { version: input.version } : {}) }] }
       : null;
   const { gitProject, commit, hidden, config } = await resolveConfig(project, scope, { suite: input.suite, ...(override ? { config: override } : {}), ref: input.ref });
-  const [{ tasks, closed }, readme] = await Promise.all([
+  const [{ tasks, partial }, readme] = await Promise.all([
     planTasks(gitProject, commit, config, (ref) => taskHidden(hidden, ref)),
     sourceReadme(gitProject, commit, config, hidden).catch(() => null),
   ]);
-  if (closed && tasks.length === 0) throw noTaskFound(config, commit);
   if (input.dataset && isBuiltinDataset(input.dataset)) rememberBuiltinTaskCount(input.dataset, input.version, tasks.length);
-  return { commit, tasks: tasks.map((task) => toWireTask(project.projectId, task, commit)), readme: closed ? null : readme };
+  return { commit, tasks: tasks.map((task) => toWireTask(project.projectId, task, commit)), readme: partial.length ? null : readme };
 }
 
 /** The task an id names; one in a folder the caller may not read is not found. */
@@ -489,8 +484,11 @@ async function insertNamedJob(
 /** What a request would run: the config at its commit, the tasks and the trials, all open to the caller. Creates nothing. */
 async function planRequest(project: ProjectRow, scope: CallerScope, request: CreateEvalJobRequest) {
   const { gitProject, commit, hidden, config, manifest, warnings, suiteFile } = await resolveConfig(project, scope, { suite: request.suite, config: request.config as Record<string, unknown> | undefined, ref: request.ref });
-  const { tasks, closed } = await planTasks(gitProject, commit, config, (ref) => taskHidden(hidden, ref));
-  refuseClosedTasks(closed);
+  const { tasks, partial } = await planTasks(gitProject, commit, config, (ref) => taskHidden(hidden, ref));
+  // A job never leaves a task out without a word. The answer does not depend on the names the request asks for.
+  if (partial.length > 0) {
+    throw new EvalForbiddenError(`${partial.join(', ')} also holds tasks in folders nobody shared with you. Name each task to run in full in \`task_names\`, or ask an admin to share the folders.`);
+  }
   const agents = await authorizeAgents(project, scope, config.agents.map((agent) => agent.name), manifest.declared);
   return { commit, config, tasks, trials: planTrials(config, tasks), agents, warnings, kept: { ...agents, ...(suiteFile !== undefined ? { suite_file: suiteFile } : {}) } };
 }
@@ -609,7 +607,7 @@ export async function rerunJob(project: ProjectRow, scope: CallerScope, requeste
 /** The check of {@link planRequest} for trials a job already planned at `commit`: their tasks are open to the caller, and so are their agents. Answers the agents the job keeps. */
 async function authorizeTrials(project: ProjectRow, scope: CallerScope, commit: string, trials: ReadonlyArray<{ taskName: string; taskRef: unknown; agent: string }>): Promise<JobAgents> {
   const hidden = await scope.hides(commit);
-  refuseClosedTasks(trials.filter((trial) => taskHidden(hidden, trial.taskRef as EvalTaskRef)).length);
+  if (trials.some((trial) => taskHidden(hidden, trial.taskRef as EvalTaskRef))) throw new EvalForbiddenError('This job ran tasks in folders nobody shared with you. Ask an admin to share them.');
   return authorizeAgents(project, scope, trials.map((trial) => trial.agent), await declaredAt(project, commit));
 }
 

@@ -32,6 +32,7 @@ const { call } = await import('./helpers/config-volume-write-refusal');
 const { personWithId, storeGrant } = await import('./helpers/path-access-fixtures');
 const { upsertResourceGrant } = await import('../iam');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
+const { clearWorkspaceFacts } = await import('../iam/workspace-facts');
 const { loadProjectRow } = await import('../projects/surface');
 const { seedPathAccess } = await import('../projects/path-access-seed');
 const { eq, sql } = await import('drizzle-orm');
@@ -136,6 +137,20 @@ describe('a job runs only agents its caller may run', () => {
     expect((await post(as, '/jobs', { suite: 'smoke' })).status).toBe(201);
     expect((await post(w, '/jobs', jobWith('drafter'))).status).toBe(201);
     expect(await jobsOf(w)).toBe(2);
+  });
+
+  test('a role that does not read agents starts none by a job, also one granted to the caller: the session start asks the same', async () => {
+    const { w, as } = await withRunner(await workspaceAt('off', FILES), ['reader'], ROLE.filter((action) => action !== 'project.agent.read'));
+    // An account with one workspace gives each member the Member role, which reads agents. Here only the custom role counts.
+    await db.update(projects).set({ splitPending: true }).where(eq(projects.projectId, w.projectId));
+    clearWorkspaceFacts();
+    clearAuthorizeCaches();
+    const of = await endedJob(w, 'reader', { principal_type: 'human', sandbox_agent: 'reader' });
+    const retry = `/jobs/${of.job}/trials/${of.trial}/retry`;
+    for (const [path, body] of [['/jobs', jobWith('reader')], ['/jobs', { ...jobWith('reader'), dry_run: true }], ['/jobs', jobWith('oracle')], [`/jobs/${of.job}/rerun`, {}], [retry, {}]] as const) {
+      expect([path, (await post(as, path, body)).status]).toEqual([path, 403]);
+    }
+    expect(await jobsOf(w)).toBe(1);
   });
 
   test("oracle and nop run in the sandbox of an agent the caller may run: the job keeps it; none, 403", async () => {
@@ -278,7 +293,7 @@ describe('a workspace that started closed: an eval route reads what is shared', 
     // A trial of a hidden task is not found, as the task is not.
     expect([await trials(), await compared()]).toEqual([0, []]);
     for (const path of ['', '/file?path=result.json']) expect([path, (await get(as, `/jobs/${done.job}/trials/${done.trial}${path}`)).status]).toEqual([path, 404]);
-    for (const [path, status, error] of [['/jobs', 403, 'eval_forbidden'], [`/jobs/${done.job}/rerun`, 403, 'eval_forbidden'], [`/jobs/${done.job}/trials/${done.trial}/retry`, 404, 'eval_not_found'], [`/jobs/${done.job}/trials/${done.trial}/cancel`, 404, 'eval_not_found']] as const) {
+    for (const [path, status, error] of [['/jobs', 422, 'eval_invalid'], [`/jobs/${done.job}/rerun`, 403, 'eval_forbidden'], [`/jobs/${done.job}/trials/${done.trial}/retry`, 404, 'eval_not_found'], [`/jobs/${done.job}/trials/${done.trial}/cancel`, 404, 'eval_not_found']] as const) {
       const r = await post(as, path, path === '/jobs' ? jobWith('reader') : {});
       expect([path, r.status, r.body.error]).toEqual([path, status, error]);
     }
@@ -314,6 +329,29 @@ describe('a workspace that started closed: an eval route reads what is shared', 
     const only = await get(as, `/tasks?path=${encodeURIComponent(BROKEN)}`);
     expect([only.status, JSON.stringify(only.body).includes('no task found')]).toEqual([422, true]);
     for (const answer of [listed, ...started, only]) expect(JSON.stringify(answer.body).replaceAll(`${BROKEN}: no task found`, '')).not.toContain('synthetic-');
+  });
+
+  test('a guess of a name in a folder nobody shared changes no answer: a job names the tasks it may read, or is refused', async () => {
+    const closed = await workspaceAt('unseeded', FILES);
+    await seedPathAccess((await loadProjectRow(closed.projectId))!, { general: 'none' });
+    const { w, runner, as } = await withRunner(closed);
+    await storeGrant(w, 'config', `/Config/${TASK}`, { type: 'user', id: runner.userId }, 'read');
+    const plan = async (who: Workspace, source: Record<string, unknown>) => {
+      const r = await post(who, '/jobs', { config: { tasks: [{ path: 'evals/tasks', ...source }], agents: [{ name: 'reader' }] }, dry_run: true });
+      return [r.status, r.body.error, r.body.message];
+    };
+    // `separate` is hidden, `nobody` is no task.
+    const refused = await plan(as, {});
+    expect(refused.slice(0, 2)).toEqual([403, 'eval_forbidden']);
+    expect(String(refused[2])).toContain('evals/tasks');
+    for (const source of [{ task_names: ['separate'] }, { task_names: ['nobody'] }, { task_names: ['s*'] }, { task_names: ['x*'] }, { task_names: ['answer', 'separate'] }, { task_names: ['answer', 'nobody'] }, { exclude_task_names: ['separate'] }, { exclude_task_names: ['nobody'] }, { n_tasks: 1 }]) {
+      expect([source, await plan(as, source)]).toEqual([source, refused]);
+    }
+    expect((await plan(as, { task_names: ['answer'] }))[0]).toBe(200);
+    // A path that holds only hidden tasks answers as one that holds none.
+    const only = async (path: string) => (await plan(as, { path })).map((value) => String(value).replaceAll(path, '<path>'));
+    expect(await only(SEPARATE)).toEqual(await only('evals/tasks/nobody'));
+    expect((await plan(w, { task_names: ['separate'] }))[0]).toBe(200);
   });
 
   test('a suite left out of the list is not found by name, and a README of a folder nobody shared is not served', async () => {
@@ -444,7 +482,8 @@ describe('a workspace switched on later: a person whose role does not read files
     const done = await endedJob(w, 'reader');
     for (const [path, body] of [['/jobs', jobWith('reader')], ['/jobs', { ...jobWith('reader'), dry_run: true }], [`/jobs/${done.job}/rerun`, {}], [`/jobs/${done.job}/trials/${done.trial}/retry`, {}]] as const) {
       const r = await post(as, path, body);
-      expect([path, r.status, r.body.error]).toEqual([path, 403, 'eval_forbidden']);
+      // The folder is hidden from them: a path they name answers as a missing one.
+      expect([path, r.status, r.body.error]).toEqual([path, ...(path === '/jobs' ? [422, 'eval_invalid'] : [403, 'eval_forbidden'])]);
     }
     expect(await jobsOf(w)).toBe(1);
     await storeGrant(w, 'config', `/Config/${TASK}`, { type: 'user', id: runner.userId }, 'read');

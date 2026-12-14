@@ -26,6 +26,10 @@
  *   agent session gets no answer there: in view mode it has no repository.
  * - The connector views that name agents, and the refusal of a policy set's
  *   delete, leave out an agent whose file is not shared with the reader.
+ * - The routes that repeat a line of `kortix.yaml` (the secrets list, the
+ *   environments) or of an agent's file (an App's agents) leave it out for a
+ *   person that file is not shared with; a folder is shared with an agent
+ *   they see only.
  * - A service account with `project.gitops.merge` does not merge an agent's
  *   held change: 403 `CR_HELD_NEEDS_PERSON`. Flag off: it merges, as before.
  *
@@ -45,7 +49,8 @@ const { createServiceAccount, ensureAgentServiceAccount } = await import('../rep
 const { loadProjectRow } = await import('../projects/surface');
 const { seedPathAccess } = await import('../projects/path-access-seed');
 const { eq } = await import('drizzle-orm');
-const { changeRequests, iamPolicies, iamRoleActions, iamRoles, projectSessions } = await import('@kortix/db');
+const { apps, changeRequests, iamPolicies, iamRoleActions, iamRoles, projectSessions } = await import('@kortix/db');
+const { ensureProjectDrive } = await import('../drives/service');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { db } = await import('../shared/db');
 
@@ -292,6 +297,88 @@ describe('the rule views of the connectors', () => {
     expect(await usersOf(as)).toEqual(['reader']);
     expect(await refusal(as)).toEqual([['reader'], 'policy set "careful" is used by "reader" and 1 agent nobody shared with you. Give those agents another set first.']);
     expect(await refusal(w)).toEqual([['drafter', 'reader'], 'policy set "careful" is used by "drafter", "reader". Give those agents another set first.']);
+  });
+});
+
+describe('a route that repeats a line of a config file', () => {
+  const ENVIRONMENT = (name: string) => `  ${name}:\n    image: ubuntu:24.04\n    setup:\n      - echo ${name}\n`;
+  const ROOT = `${FILES['kortix.yaml']!.replace('  - agents/\n', '  - agents/\n  - machines.yaml\n')}env:\n  required: [SYNTHETIC_NEEDED]\n  optional: [SYNTHETIC_EXTRA]\ndefault_environment: base\nenvironments:\n${ENVIRONMENT('base')}`;
+  const WITH = {
+    ...FILES,
+    'kortix.yaml': ROOT,
+    'machines.yaml': `environments:\n${ENVIRONMENT('spare')}`,
+    'agents/reader.yaml': `${FILES['agents/reader.yaml']}    apps: [synthetic-app]\n`,
+  };
+  const actions = [...READS, 'project.secret.read', 'project.app.read'];
+
+  test("the secrets list: kortix.yaml's `env` names go with the file, and the answer does not say whether it was read", async () => {
+    const w = await closedWorkspace(WITH);
+    const reader = await personWithId(w, { actions }, 'reader');
+    const env = async (as: Workspace) => {
+      const { status, body } = await call(as, 'GET', `/v1/projects/${w.projectId}/secrets`);
+      return [status, body.required, body.optional, body.manifest_status, body.manifest_error];
+    };
+    const listed = [200, ['SYNTHETIC_NEEDED'], ['SYNTHETIC_EXTRA'], 'loaded', undefined];
+    expect(await env(w)).toEqual(listed);
+    expect(await env(fx.as(w, reader.bearer))).toEqual([200, [], [], 'loaded', undefined]);
+    await storeGrant(w, 'config', '/Config/kortix.yaml', { type: 'user', id: reader.userId }, 'read');
+    expect(await env(fx.as(w, reader.bearer))).toEqual(listed);
+  });
+
+  test('the environments: each with the file that declares it, and the default with both', async () => {
+    const w = await closedWorkspace(WITH);
+    const reader = await personWithId(w, { actions }, 'reader');
+    const seen = async (as: Workspace) => {
+      const { status, body } = await call(as, 'GET', `/v1/projects/${w.projectId}/environments`);
+      return [status, (body.environments as Array<{ name: string }>).map(({ name }) => name).sort(), body.default_environment];
+    };
+    expect(await seen(w)).toEqual([200, ['base', 'spare'], 'base']);
+    expect(await seen(fx.as(w, reader.bearer))).toEqual([200, [], null]);
+    await storeGrant(w, 'config', '/Config/machines.yaml', { type: 'user', id: reader.userId }, 'read');
+    expect(await seen(fx.as(w, reader.bearer))).toEqual([200, ['spare'], null]);
+    await storeGrant(w, 'config', '/Config/kortix.yaml', { type: 'user', id: reader.userId }, 'read');
+    expect(await seen(fx.as(w, reader.bearer))).toEqual([200, ['base', 'spare'], 'base']);
+  });
+
+  test("an App's agents: the ones whose file is shared with the reader", async () => {
+    const w = await closedWorkspace(WITH);
+    const reader = await personWithId(w, { actions }, 'reader');
+    const [app] = await db
+      .insert(apps)
+      .values({ projectId: w.projectId, accountId: w.accountId, slug: 'synthetic-app', name: 'Synthetic', routeKey: `synthetic-${crypto.randomUUID().slice(0, 8)}`, accessMode: 'project' } as never)
+      .returning({ appId: apps.appId });
+    const agents = async (as: Workspace) => {
+      const { status, body } = await call(as, 'GET', `/v1/projects/${w.projectId}/apps/${app!.appId}/agents`);
+      return [status, (body.agents as Array<{ agent_name: string }>).map((agent) => agent.agent_name)];
+    };
+    expect(await agents(w)).toEqual([200, ['reader']]);
+    expect(await agents(fx.as(w, reader.bearer))).toEqual([200, []]);
+    await storeGrant(w, 'config', '/Agents/reader.yaml', { type: 'user', id: reader.userId }, 'read');
+    expect(await agents(fx.as(w, reader.bearer))).toEqual([200, ['reader']]);
+  });
+
+  test('the agents a folder can be shared with are the ones the person sees; another name answers as a missing one', async () => {
+    const w = await closedWorkspace(WITH);
+    const manager = await personWithId(w, { actions: [...actions, 'project.write', 'project.file.write'] }, 'manager');
+    const { driveId } = await ensureProjectDrive(w.accountId, w.projectId);
+    await storeGrant(w, 'config', '/Skills/triage', { type: 'user', id: manager.userId }, 'manage');
+    const as = fx.as(w, manager.bearer);
+    const listed = async (who: Workspace) => ((await call(who, 'GET', `/v1/drives/${driveId}/principals`)).body.agents as Array<{ id: string }>).map(({ id }) => id);
+    const share = async (name: string) => {
+      const r = await call(as, 'PUT', `/v1/drives/${driveId}/access`, { path: '/Skills/triage', principalType: 'agent', principalId: name, level: 'read' });
+      return [r.status, r.body.error];
+    };
+    const missing = await share('nobody');
+    expect(missing[0]).toBe(404);
+    expect([await listed(w), await listed(as)]).toEqual([['reader'], []]);
+    expect(await share('reader')).toEqual(missing);
+    // Once the agent ran, its identity exists: still the answer of a missing one.
+    await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'reader' });
+    expect(await share('reader')).toEqual(missing);
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'reader', principalType: 'member', principalId: manager.userId, grantedBy: w.owner });
+    clearAuthorizeCaches();
+    expect(await listed(as)).toEqual(['reader']);
+    expect((await share('reader'))[0]).toBe(200);
   });
 });
 

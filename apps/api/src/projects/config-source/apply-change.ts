@@ -218,6 +218,7 @@ import { assertNoGrantEscalationBy } from '../../iam/agent-grant-ceiling';
 import { authorize, workspaceRoleFor, type Verdict } from '../../iam/authorize';
 import { buildDenialError } from '../../iam/denial-message';
 import {
+  CONFIG_TREE,
   agentFileDeclarationIssue,
   agentHoldsAgent,
   agentOfTree,
@@ -249,11 +250,13 @@ import {
   GENERAL_ROW_REMOVAL_NEEDS_MANAGE,
   REMOVAL_OF_SHARED_NEEDS_MANAGE,
   SKILL_NOT_READABLE,
+  skillTreePath,
   treeClosedFor,
   readsAdded,
   unreadTree,
   writeLevel,
   type ConfigAccessFacts,
+  type ReadAdded,
   type SuggestionRequirements,
   type WriteLevelFacts,
   type WriteNeed,
@@ -289,10 +292,11 @@ import { normalizeTreePath } from '../git/mirror';
 import type { GitBackedProject } from '../git/types';
 import { withProjectGitAuth } from '../lib/git';
 import { notifyConfigVersionSaved } from '../lib/config-convergence-triggers';
+import type { DeclaredResources } from '../lib/resource-config-at';
 import { resolveUserIdentities } from '../lib/user-identity';
 import { scanFilePatches, type SecretScan } from '../secret-scan';
 import { ungivablePrivateAccounts, type PrivateAccountEntry } from './account-owner';
-import { CANONICAL_SPELLING_RULE, configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, misspelledReferences, promptFileAgents } from './config-paths';
+import { CANONICAL_SPELLING_RULE, configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, misspelledReferences, openedPath, promptFileAgents } from './config-paths';
 import { clearedTreePaths, type ConfigCreator, keepConfigGrantsInLine } from './config-grant-upkeep';
 import { NESTED_CHECK_TOO_LARGE_CODE, NestedCheckTooLargeError, nestedContentDeclarations, nestedFilesOf, nestedReadRefusal, type NestedFiles } from './nested-references';
 import { pathWithinFolder } from '../../drives/folders';
@@ -1617,7 +1621,9 @@ interface AccessInput {
  * of a file it may not read ({@link sectionOnlyFiles}). A
  * token's own scope refusal of a path's action is 403, never a suggestion. A path needs write, an agent file whose
  * permission lines change manage (AD13); a merge needs at least
- * `SUGGESTION_ACCEPT_LEVEL` (AD17). The first path below its need refuses
+ * `SUGGESTION_ACCEPT_LEVEL` (AD17). An agent or a skill the change starts or
+ * stops declaring while its file stays asks the same of that file (AD73,
+ * {@link redeclared}). The first path below its need refuses
  * the change (`config_level_insufficient`, 403 naming the missing level and
  * the path; `removal_needs_manage` when the need is AD37's): held whole for a
  * caller with a hold rule (AD8). Then each skill, and each prompt, tool,
@@ -1632,7 +1638,8 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   const root = rootOf(before, after, input.manifestPath);
   const sections = sectionOnlyFiles(before, after, root, planned, input.atBase, input.callerText ? { ...principal, root } : null);
   const tree = (path: string) => treePath(path, root);
-  const needs = await sharedRemovalNeeds(input, writeNeeds(planned, sections, root, input.atBase), root);
+  const moved = await redeclared(before, after, root);
+  const needs = await sharedRemovalNeeds(input, withRedeclared(writeNeeds(planned, sections, root, input.atBase), moved), root);
   // IAM: each write action the paths' rules ask, once, where each path takes its level (`writeLevel`: `levelTreePath`).
   const actionOf = (path: string) => treeWriteAction(levelTreePath(path, root), root);
   const verdicts = new Map<string, Verdict>();
@@ -1672,21 +1679,131 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
     facts.holds = () => false;
     facts.ungoverned = true;
   }
+  const allowed = async (action: string) => {
+    await asked(action);
+    return verdicts.get(action)!.allowed;
+  };
+  const unseen = await unseenDeclaration(input, root, moved, allowed);
+  if (unseen) return { refused: unseen, access: true, holdable: false };
   const levelOf = (path: string) => (sections.has(path) ? sectionFileLevel(principal.kind, automerge) : writeLevel(path, facts));
   const short = decideWrite(needs, levelOf, tree, input.accept ? SUGGESTION_ACCEPT_LEVEL : 'write');
   if (short) return { refused: levelRefusal(short, facts, sections.has(short.path), needs, manifestFiles(before, after)), access: true, holdable: short.level !== 'none', blind: planned.files.some((f) => opensNothing(f.path, facts)) };
   // AD39: read on each skill and file the change gives an agent, at any level the writer has. Held like a level refusal.
-  const unread = await readRefusal(input, root, async (action) => {
-    await asked(action);
-    return verdicts.get(action)!.allowed;
-  });
+  const unread = await readRefusal(input, root, allowed);
   if (unread) return { refused: unread, access: true, holdable: true };
   return sectionRefusal(before, after, input.ask, verdicts, grantsBefore, grantsAfter, ownFileOf(before, after, root));
 }
 
-/** What a change gives its agents to read (AD39, {@link readsAdded}), less the files it writes itself. */
-function readsGiven(before: CompiledVersion, after: CompiledVersion, planned: PlannedChange, root: string) {
-  return readsAdded(before.manifest?.content ?? null, after.manifest?.content ?? null, root, new Set(planned.files.map((f) => f.path)));
+/** The agents and skills each side of a change declares, with their files, as the read scope hides them; null when a side cannot decide them. */
+async function declaredBySides(before: CompiledVersion, after: CompiledVersion): Promise<DeclaredResources[] | null> {
+  const { declaredResourcesOf } = await import('../lib/resource-config-at');
+  try {
+    const sides = [before, after].map((side) => declaredResourcesOf(side.manifest));
+    return sides.every((side) => side !== null) ? sides : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What a change gives its agents to read (AD39, {@link readsAdded}), less the
+ * files it writes itself. A file or a folder also asks read on each skill and
+ * each other agent that declares it, at either side (`resourcesWritten`: the
+ * files the read scope hides with them), wherever it is: `vendor/pdf/SKILL.md`
+ * of skill `pdf` asks `/Skills/pdf`. Sides that cannot say it ask `/Agents`
+ * and `/Skills`.
+ */
+async function readsGiven(before: CompiledVersion, after: CompiledVersion, planned: PlannedChange, root: string): Promise<ReadAdded[]> {
+  const added = readsAdded(before.manifest?.content ?? null, after.manifest?.content ?? null, root, new Set(planned.files.map((f) => f.path)));
+  if (!added.some((read) => read.path !== undefined)) return added;
+  const [{ resourcesWritten }, declared] = await Promise.all([import('../lib/project-resources'), declaredBySides(before, after)]);
+  return added.flatMap((read) => {
+    if (read.path === undefined) return [read];
+    const owners = declared ? resourcesWritten(declared, [read.path], root) : null;
+    const trees = owners ? [...owners.agents.filter((name) => name !== read.agent).map(agentTreePath), ...owners.skills.map(skillTreePath)] : [CONFIG_TREE.agents, CONFIG_TREE.skills];
+    return [read, ...trees.filter((tree) => tree !== read.tree).map((tree) => ({ ...read, tree, given: read.tree }))];
+  });
+}
+
+/** An agent or a skill a change starts or stops declaring ({@link redeclared}): its file, what the change needs there, and the tree paths whose read shows it. */
+interface Redeclared {
+  what: 'agent' | 'skill';
+  starts: boolean;
+  path: string;
+  need: WriteNeed['need'];
+  trees: string[];
+}
+
+/**
+ * Decision AD73 (Drive-style Access Plan A8.3): each agent declared in its own
+ * file at one side of the change only, and each skill folder registered, under
+ * that id, before the change only. Dropping `agents/` from `imports:` takes
+ * every agent out of the workspace and writes none of their files; taking
+ * `pdf: vendor/pdf` out of `skills:` opens a folder the rule of `pdf` closed.
+ * So each asks, at its file, what creating or removing it asks: manage for an
+ * agent (AD13, AD44), write for a skill.
+ */
+async function redeclared(before: CompiledVersion, after: CompiledVersion, root: string): Promise<Redeclared[]> {
+  const own = ownFileOf(before, after, root);
+  const agents = (from: ReadonlySet<string>, to: ReadonlySet<string>, side: CompiledVersion, starts: boolean): Redeclared[] =>
+    [...from].filter((name) => !to.has(name)).map((name) => ({ what: 'agent', starts, path: side.manifest!.imports!.origins.agents[name]!, need: 'manage', trees: [agentTreePath(name)] }));
+  const { skillId, writtenScope } = await import('../lib/project-resources');
+  const skillsOf = (side: CompiledVersion) => {
+    const found = writtenScope(parsedManifest(side) ?? {})?.skills ?? [];
+    return new Map(found.map((skill) => [`${skillId(skill)} ${openedPath(skill.path)}`, skill]));
+  };
+  const now = skillsOf(after);
+  const skills = [...skillsOf(before)]
+    .filter(([key]) => !now.has(key))
+    .map(([, skill]): Redeclared => {
+      const path = openedPath(skill.path) ?? skill.path;
+      return { what: 'skill', starts: false, path, need: 'write', trees: [skillTreePath(skillId(skill)), levelTreePath(path, root)] };
+    });
+  return [...agents(own.before, own.after, before, false), ...agents(own.after, own.before, after, true), ...skills];
+}
+
+/** `needs` with what each of `moved` needs at its file: a path the change writes too takes the higher need. */
+function withRedeclared(needs: WriteNeed[], moved: readonly Redeclared[]): WriteNeed[] {
+  const out = [...needs];
+  for (const { path, need } of moved) {
+    const at = out.findIndex((n) => n.path === path);
+    if (at < 0) out.push({ path, need, declares: true });
+    else if (need === 'manage' && out[at]!.need === 'write') out[at] = { ...out[at]!, need, declares: true };
+  }
+  return out;
+}
+
+/**
+ * AD73: 403 `config_level_insufficient` when the change starts or stops
+ * declaring an agent or a skill the writer does not read, or null. Never a
+ * person's suggestion, and it does not name it: the change names the import
+ * or the registry, not what nobody shared with its author.
+ */
+async function unseenDeclaration(input: AccessInput, root: string, moved: readonly Redeclared[], allowed: (action: string) => Promise<boolean>): Promise<ConfigChangeRefused | null> {
+  const own = new Set(changedPaths(input.planned));
+  const left = moved.filter(({ path }) => !own.has(path));
+  if (left.length === 0) return null;
+  const unread = await unreadOf(input, root, left.flatMap(({ trees }) => trees), allowed);
+  if (!unread) return null;
+  const { what, starts } = left.find(({ trees }) => trees.includes(unread.tree))!;
+  return refused(403, 'config_level_insufficient', `This change ${starts ? 'starts' : 'stops'} declaring ${what === 'agent' ? 'an agent' : 'a skill'} that is not shared with its author, and leaves its files. Ask an admin to make it.`, {
+    action: PROJECT_ACTIONS.PROJECT_FILE_READ,
+  });
+}
+
+/** The first of `trees` the writer does not read (`unreadTree`: its rule there, its config grants, IAM's skill and agent rules), or null. */
+function unreadOf(input: AccessInput, root: string, trees: readonly string[], allowed: (action: string) => Promise<boolean>) {
+  const { kind, grants, seeded, keyScopes, general } = input.principal;
+  return unreadTree(trees, {
+    kind,
+    root,
+    grants,
+    ...(seeded ? { seeded } : {}),
+    ...(general ? { general } : {}),
+    keyScopes: keyScopes ?? null,
+    may: allowed,
+    closed: treeClosedFor(input.actor, input.project.projectId),
+  });
 }
 
 /**
@@ -1694,31 +1811,19 @@ function readsGiven(before: CompiledVersion, after: CompiledVersion, planned: Pl
  * `skill_not_readable` for the first skill, prompt file, tool, extension or
  * command the change gives an agent ({@link readsGiven}: by the merged
  * manifest at each side, so an agent file, the root manifest and an imported
- * file count alike) that the writer does not read (`unreadTree`: its rule
- * there, its config grants, IAM's skill and agent rules), naming it, the
- * agent and the level; null when it reads each. Reads nothing when the change
+ * file count alike) that the writer does not read ({@link unreadOf}), naming
+ * it, the agent and the level; null when it reads each. A file closed with the
+ * skill or the agent that declares it is named itself, never its owner. Reads
+ * nothing when the change
  * gives none; else IAM's answers for the write action of each path and
- * `project.file.read` (`verdictOf`, asked once each) and IAM's rules, once.
+ * `project.file.read` (`allowed`, asked once each) and IAM's rules, once.
  */
-async function readRefusal(input: AccessInput, root: string, verdictOf: (action: string) => Promise<boolean>): Promise<ConfigChangeRefused | null> {
-  const added = readsGiven(input.before, input.after, input.planned, root);
+async function readRefusal(input: AccessInput, root: string, allowed: (action: string) => Promise<boolean>): Promise<ConfigChangeRefused | null> {
+  const added = await readsGiven(input.before, input.after, input.planned, root);
   if (added.length === 0) return null;
-  const { kind, grants, seeded, keyScopes, general } = input.principal;
-  const unread = await unreadTree(
-    added.map((a) => a.tree),
-    {
-      kind,
-      root,
-      grants,
-      ...(seeded ? { seeded } : {}),
-      ...(general ? { general } : {}),
-      keyScopes: keyScopes ?? null,
-      may: verdictOf,
-      closed: treeClosedFor(input.actor, input.project.projectId),
-    },
-  );
+  const unread = await unreadOf(input, root, added.map((a) => a.tree), allowed);
   if (!unread) return null;
-  const { agent, what, name } = added.find((a) => a.tree === unread.tree)!;
+  const { agent, what, name, given: named = unread.tree } = added.find((a) => a.tree === unread.tree)!;
   const given =
     agent === '*'
       ? ' The skills the change gives its agents are not known: its manifest does not read.'
@@ -1729,7 +1834,7 @@ async function readRefusal(input: AccessInput, root: string, verdictOf: (action:
           : what === 'prompt'
             ? ` The change makes it the prompt of agent "${agent}".`
             : ` The change gives it to agent "${agent}" as ${what} "${name}".`;
-  return refused(403, SKILL_NOT_READABLE, `Saving this change needs read on ${unread.tree}. Its author has ${levelWords(unread.level)} there.${given}`, {
+  return refused(403, SKILL_NOT_READABLE, `Saving this change needs read on ${named}. Its author has ${levelWords(unread.level)} there.${given}`, {
     action: PROJECT_ACTIONS.PROJECT_FILE_READ,
   });
 }
@@ -1825,7 +1930,7 @@ function misplacedAgentRefusal(before: CompiledVersion, after: CompiledVersion, 
 /**
  * Flag on: what accepting the change asks (AD17), whoever wrote it, for a
  * person's suggestion to store: each changed path that takes its level and
- * the level it needs ({@link writeNeeds}), the section actions
+ * the level it needs ({@link writeNeeds}, {@link redeclared}), the section actions
  * ({@link sectionActionsOf}, origin-aware), and the agents and skills whose
  * files it writes by the config at both sides, and the agent of each agent
  * file it writes (`resourcesWritten`, as PR5's read scope hides them). A side
@@ -1841,24 +1946,15 @@ async function suggestionRequirements(
 ): Promise<SuggestionRequirements> {
   const root = rootOf(before, after, manifestPath);
   const sections = sectionOnlyFiles(before, after, root, planned, atBase);
-  const paths = writeNeeds(planned, sections, root, atBase)
+  const moved = await redeclared(before, after, root);
+  const paths = withRedeclared(writeNeeds(planned, sections, root, atBase), moved)
     .filter((n) => !sections.has(n.path))
     .map((n) => ({ tree: treePath(n.path, root), need: n.need }));
   const actions = sectionActionsOf(before, after, grantsOf(before), grantsOf(after), ownFileOf(before, after, root));
-  const [{ resourcesWritten }, { declaredResourcesOf }] = await Promise.all([import('../lib/project-resources'), import('../lib/resource-config-at')]);
-  let declared: NonNullable<ReturnType<typeof declaredResourcesOf>>[] | null = [];
-  try {
-    for (const side of [before, after]) {
-      const one = declaredResourcesOf(side.manifest);
-      if (!one) declared = null;
-      else declared?.push(one);
-    }
-  } catch {
-    declared = null;
-  }
-  const resources = declared ? resourcesWritten(declared, changedPaths(planned), root) : { agents: ['*'], skills: ['*'] };
+  const [{ resourcesWritten }, declared] = await Promise.all([import('../lib/project-resources'), declaredBySides(before, after)]);
+  const resources = declared ? resourcesWritten(declared, [...changedPaths(planned), ...moved.map(({ path }) => path)], root) : { agents: ['*'], skills: ['*'] };
   // AD39: read on each skill and file the change gives an agent.
-  const reads = readsGiven(before, after, planned, root).map((a) => a.tree);
+  const reads = (await readsGiven(before, after, planned, root)).map((a) => a.tree);
   // Joined onto none: each tree path once, at the most its changes need.
   return joinRequirements({ paths: [], actions: [], agents: [], skills: [] }, { paths, actions, ...resources, ...(reads.length > 0 ? { reads } : {}) });
 }
@@ -2079,6 +2175,7 @@ function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: bo
   const target = fileAgents(short.path, at, facts).find((name) => name !== facts.agent && !facts.holds(name)) ?? agentOfTree(at);
   // A manifest file that takes its path level: its bytes change outside the sections the change changes (AD29).
   const outside = !section && target === null && manifest.has(short.path);
+  const declares = needs.some((n) => n.path === short.path && n.declares);
   const lines = needs.some((n) => n.path === short.path && n.need === 'manage' && !n.shared);
   const agent = targetWords(target, at, facts);
   const why =
@@ -2090,6 +2187,8 @@ function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: bo
         ? ' The agent may not apply config changes on its own.'
         : facts.kind === 'agent' && target !== null && target !== facts.agent && pathLevelAtLeast(treeLevel(at, facts), 'write')
           ? ` Agent "${facts.agent}" does not hold every grant of ${agent}.`
+          : declares
+            ? ' The change starts or stops declaring it.'
           : lines && short.need === 'manage'
             ? ` The change edits the permission lines of ${agent}.`
             : needs.some((n) => n.path === short.path && n.shared)

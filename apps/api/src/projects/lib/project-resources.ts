@@ -602,7 +602,8 @@ export async function denierFromConfig(
  * manifest's path, `path_access` on), also the agent of each written agent
  * file `/Agents/<name>.yaml`, declared or not, as the read scope hides it
  * ({@link closedAgentFile}). A held suggestion stores them (held-changes.ts):
- * a reader whose scope closes one of them does not read it.
+ * a reader whose scope closes one of them does not read it. A path that is a
+ * folder counts with what is in it (a folder a change gives an agent, AD39).
  */
 export function resourcesWritten(declared: readonly DeclaredResources[], paths: readonly string[], root?: string): { agents: string[]; skills: string[] } {
   const written = paths.map(trimPath);
@@ -617,12 +618,12 @@ export function resourcesWritten(declared: readonly DeclaredResources[], paths: 
   for (const config of declared) {
     for (const a of config.agents ?? []) {
       const files = [a.path, ...legacyAgentPromptFiles(a.name, config.opencodeDir)].map((path) => agentFile(a.name, path)).filter((file): file is string => !!file);
-      if (written.some((path) => files.includes(path))) agents.add(a.name);
+      if (written.some((path) => files.some((file) => file === path || file.startsWith(`${path}/`)))) agents.add(a.name);
     }
     for (const s of config.skills ?? []) {
       const trimmed = trimPath(s.path);
       const dir = trimmed.slice(0, trimmed.lastIndexOf('/') + 1);
-      if (dir && written.some((path) => path === dir.slice(0, -1) || path.startsWith(dir))) skills.add(skillId(s));
+      if (dir && written.some((path) => path === dir.slice(0, -1) || path.startsWith(dir) || dir.startsWith(`${path}/`))) skills.add(skillId(s));
     }
   }
   return { agents: [...agents].sort(), skills: [...skills].sort() };

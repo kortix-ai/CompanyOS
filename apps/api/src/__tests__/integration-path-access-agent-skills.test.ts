@@ -387,6 +387,78 @@ describe('A8.3 (security review 4 and 6): the same read for every file a change 
   });
 });
 
+describe('A8.3 (security review 9): a file belongs to the skill and the agent that declare it, wherever it is', () => {
+  /** Reads the config by role, and manages agent `alpha`. Skill `pdf` and agent `reviewer_v2` are restricted to somebody else. */
+  async function closedWorld(extra: Record<string, string> = {}) {
+    const w = await workspace('on', {
+      ...CONFIG,
+      'kortix.yaml': ROOT.replace('connectors:', '  pdf: vendor/pdf\n  open: vendor/open\nconnectors:'),
+      'vendor/pdf/SKILL.md': skillMd('pdf'),
+      'vendor/pdf/guide.md': 'A synthetic guide.\n',
+      'vendor/open/SKILL.md': skillMd('open'),
+      'agents/reviewer_v2.yaml': agentFile('reviewer_v2', '[triage]', '    prompt_file: agents/reviewer.v2.md\n'),
+      'agents/reviewer.v2.md': 'A synthetic prompt.\n',
+      'agents/reviewer.yaml': agentFile('reviewer', '[triage]'),
+      ...extra,
+    });
+    const other = await personWithId(w, { actions: GIT_READ }, 'holder');
+    const restrict = (resourceType: 'agent' | 'skill', resourceId: string, userId: string) =>
+      upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType, resourceId, principalType: 'member', principalId: userId, grantedBy: w.owner });
+    await restrict('skill', 'pdf', other.userId);
+    await restrict('agent', 'reviewer_v2', other.userId);
+    /** A new person each time: a person's next save joins their open suggestion. */
+    const aWriter = async (...actions: string[]) => {
+      const writer = await personWithId(w, { actions: [...GIT_READ, 'project.file.read', ...actions] }, 'ownerwriter');
+      await storeGrant(w, 'config', '/Agents/alpha.yaml', { type: 'user', id: writer.userId }, 'manage');
+      await restrict('agent', 'reviewer', writer.userId);
+      clearAuthorizeCaches();
+      return writer;
+    };
+    return { w, aWriter };
+  }
+  const prompted = (file: string) => ({ 'agents/alpha.yaml': agentFile('alpha', '[triage]', `    prompt_file: ${file}\n`) });
+
+  test("a file of a closed skill registered outside `skills/`, and a closed agent's prompt, as another agent's prompt: 202 skill_not_readable, naming the file and not its owner; of an open one, saved", async () => {
+    const { w, aWriter } = await closedWorld();
+    for (const [file, tree, owner, reads] of [
+      ['vendor/pdf/SKILL.md', '/Config/vendor/pdf/SKILL.md', '/Skills/pdf', ['/Config/vendor/pdf/SKILL.md', '/Skills/pdf']],
+      ['vendor/pdf/guide.md', '/Config/vendor/pdf/guide.md', '/Skills/pdf', ['/Config/vendor/pdf/guide.md', '/Skills/pdf']],
+      ['agents/reviewer.v2.md', '/Agents/reviewer.yaml', 'reviewer_v2', ['/Agents/reviewer.yaml', '/Agents/reviewer_v2.yaml']],
+    ] as const) {
+      const held = await change(w, (await aWriter()).bearer, prompted(file));
+      expect([file, held.status, reasonOf(held.body)?.code]).toEqual([file, 202, 'skill_not_readable']);
+      expect(reasonOf(held.body).text).toContain(`needs read on ${tree}. Its author has no access there.`);
+      expect(reasonOf(held.body).text).not.toContain(owner);
+      // The person who accepts it reads the owner too.
+      expect((await heldRecord(w, held.body)).record.requires?.reads).toEqual([...reads]);
+    }
+    expect((await change(w, (await aWriter()).bearer, prompted('vendor/open/SKILL.md'))).status).toBe(200);
+  });
+
+  test('an extension whose folder holds a closed skill: 202 skill_not_readable', async () => {
+    const packed = ROOT.replace('connectors:', '  inner: extensions/packed/inner\nextensions:\n  packed: { pi: { source: extensions/packed } }\nconnectors:');
+    const { w, aWriter } = await closedWorld({ 'kortix.yaml': packed, 'extensions/packed/index.ts': 'export default () => {};\n', 'extensions/packed/package.json': '{"name":"packed","pi":{"extensions":["./index.ts"]}}\n', 'extensions/packed/inner/SKILL.md': skillMd('inner') });
+    const other = await personWithId(w, { actions: GIT_READ }, 'innerholder');
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'skill', resourceId: 'inner', principalType: 'member', principalId: other.userId, grantedBy: w.owner });
+    const held = await change(w, (await aWriter()).bearer, { 'agents/alpha.yaml': agentFile('alpha', '[triage]', '    extensions: [packed]\n') });
+    expect([held.status, reasonOf(held.body)?.code]).toEqual([202, 'skill_not_readable']);
+  });
+
+  test('a change that takes a closed skill out of the registry, renames it or points it elsewhere, its files kept: 403, nothing saved, the skill not named; an open one, saved', async () => {
+    const { w, aWriter } = await closedWorld();
+    const writer = await aWriter('project.skill.write', AGENT, FILE);
+    const head = fx.headOf(w);
+    const root = fx.fileAtHead(w, 'kortix.yaml')!;
+    for (const pdf of ['', '  document: vendor/pdf\n', '  pdf: vendor/open\n']) {
+      const refused = await change(w, writer.bearer, { 'kortix.yaml': root.replace('  pdf: vendor/pdf\n', pdf) });
+      expect([pdf, refused.status, refused.body.code]).toEqual([pdf, 403, 'config_level_insufficient']);
+      expect(JSON.stringify(refused.body)).not.toContain('pdf');
+    }
+    expect(fx.headOf(w)).toBe(head);
+    expect((await change(w, writer.bearer, { 'kortix.yaml': root.replace('  open: vendor/open\n', '') })).status).toBe(200);
+  });
+});
+
 describe('path_access off: the skills list saves as today', () => {
   test('the agent page: a person with project.agent.write and no file read adds a skill: 200, no hold, no read check', async () => {
     const w = await workspace('off');

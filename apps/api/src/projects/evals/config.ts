@@ -261,7 +261,7 @@ async function readSource(project: GitBackedProject, commit: string, source: Eva
   }
   if (source.path) {
     const found = await discoverTasks(projectTree(project, commit), source.path, (path) => ({ kind: 'repo', path }));
-    if (found.length === 0) violations.push(`${source.path}: no task found at ${commit.slice(0, 7)}. A task is a folder with task.toml, instruction.md and tests/test.sh.`);
+    if (found.length === 0) violations.push(noTaskAt(source.path, commit));
     return filterTasks(found, source);
   }
   if (!source.name) {
@@ -294,15 +294,30 @@ async function readSource(project: GitBackedProject, commit: string, source: Eva
   return out;
 }
 
-/** Every task the config names, once per task name. A folder that is no task is a violation. */
-export async function planTasks(project: GitBackedProject, commit: string, config: EvalJobConfig): Promise<PlannedTask[]> {
+const noTaskAt = (path: string, commit: string): string => `${path}: no task found at ${commit.slice(0, 7)}. A task is a folder with task.toml, instruction.md and tests/test.sh.`;
+
+/** The refusal of a config whose repository paths hold no task, or none the caller may know of: the same one. */
+export const noTaskFound = (config: EvalJobConfig, commit: string): EvalConfigError =>
+  new EvalConfigError([...config.tasks, ...config.datasets].flatMap((source) => (source.path && !source.git_url ? [noTaskAt(source.path, commit)] : [])));
+
+/**
+ * Every task the config names, once per task name. A folder that is no task is
+ * a violation. One `closed` to the caller is neither: it is counted, and
+ * nothing here names it or says what is wrong with its files.
+ */
+export async function planTasks(project: GitBackedProject, commit: string, config: EvalJobConfig, closed: (ref: EvalTaskRef) => boolean): Promise<{ tasks: PlannedTask[]; closed: number }> {
   const violations: string[] = [];
+  let hidden = 0;
   const byName = new Map<string, PlannedTask>();
   const perTask = Math.max(1, trialsPerTask(config));
   const sources = [...config.tasks.map((source) => ({ source, asTask: true })), ...config.datasets.map((source) => ({ source, asTask: false }))];
   for (const { source, asTask } of sources) {
     const budget = Math.floor(EVAL_LIMITS.max_trials_per_job / perTask) - byName.size;
     for (const found of await tasksOfSource(project, commit, source, violations, budget, asTask)) {
+      if (closed(found.ref)) {
+        hidden += 1;
+        continue;
+      }
       if (!found.task) {
         violations.push(found.error ?? `${found.ref.path}: not a task.`);
         continue;
@@ -311,8 +326,8 @@ export async function planTasks(project: GitBackedProject, commit: string, confi
     }
   }
   if (violations.length) throw new EvalConfigError(violations);
-  if (byName.size === 0) throw new EvalConfigError(['The config selects no task. Check `task_names`, `exclude_task_names` and `n_tasks`.']);
-  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+  if (byName.size === 0 && hidden === 0) throw new EvalConfigError(['The config selects no task. Check `task_names`, `exclude_task_names` and `n_tasks`.']);
+  return { tasks: [...byName.values()].sort((a, b) => a.name.localeCompare(b.name)), closed: hidden };
 }
 
 const slug = (value: string): string => value.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'x';

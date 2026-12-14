@@ -1753,6 +1753,10 @@ export interface ReadAdded {
   name: string;
   /** Whose read it asks: `/Skills/<slug>` (the read scope's name of the skill), `/Skills` for `*`, else the tree path that gives the file its level ({@link levelTreePath}). */
   tree: string;
+  /** The skill's folder or the file, as the registry names it. Absent: `*`, or a skill the registry does not hold. */
+  path?: string;
+  /** Set when `tree` is the skill or the agent that declares `path`: the tree path the change itself names, for an answer to name. */
+  given?: string;
 }
 
 const isTable = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -1806,19 +1810,20 @@ const REGISTRY_LISTS = [
 ] as const;
 
 /** What agent `name` of manifest `doc` is given from the config: its own skills, its prompt file, and the files of its tools, extensions and commands. */
-function readsOfAgent(doc: Record<string, unknown>, name: string, root: string): Array<Omit<ReadAdded, 'agent'> & { file?: string }> {
+function readsOfAgent(doc: Record<string, unknown>, name: string, root: string): Array<Omit<ReadAdded, 'agent'>> {
   const agents = isTable(doc.agents) ? doc.agents : {};
   const block = Object.hasOwn(agents, name) ? agents[name] : undefined;
   if (!isTable(block)) return [];
   const skills = isTable(doc.skills) ? doc.skills : {};
-  const out: Array<Omit<ReadAdded, 'agent'> & { file?: string }> = [];
+  const out: Array<Omit<ReadAdded, 'agent'>> = [];
   for (const skill of new Set(grantedNamesV3(block.skills, Object.keys(skills)))) {
     if (skill.startsWith(KORTIX_SKILL_PREFIX)) continue;
-    for (const tree of skillTreesOf(skill, skills[skill], root)) out.push({ what: 'skill', name: skill, tree });
+    const folder = skills[skill];
+    for (const tree of skillTreesOf(skill, folder, root)) out.push({ what: 'skill', name: skill, tree, ...(typeof folder === 'string' && folder.trim() ? { path: folder.trim() } : {}) });
   }
   const give = (what: 'prompt' | keyof typeof REGISTERED_FILE, entry: string, file: unknown) => {
     if (typeof file !== 'string' || !file.trim()) return;
-    out.push({ what, name: entry, tree: levelTreePath(file.trim(), root), file: file.trim() });
+    out.push({ what, name: entry, tree: levelTreePath(file.trim(), root), path: file.trim() });
   };
   if (typeof block.prompt_file === 'string') give('prompt', block.prompt_file, block.prompt_file);
   for (const [what, key, omitted] of REGISTRY_LISTS) {
@@ -1865,11 +1870,11 @@ export function readsAdded(before: string | null, after: string | null, root: st
   };
   const out: ReadAdded[] = [];
   for (const agent of Object.keys(isTable(now.agents) ? now.agents : {})) {
-    const key = (read: Pick<ReadAdded, 'what' | 'tree'> & { file?: string }) => `${read.what === 'skill' ? 'skill' : 'file'} ${read.file ?? read.tree}`;
+    const key = (read: Pick<ReadAdded, 'what' | 'tree' | 'path'>) => (read.what === 'skill' ? `skill ${read.tree}` : `file ${read.path}`);
     const had = new Set(readsOfAgent(was, agent, root).map(key));
     for (const read of readsOfAgent(now, agent, root)) {
-      if (had.has(key(read)) || (read.file !== undefined && written.has(read.file))) continue;
-      out.push({ agent, what: read.what, name: read.name, tree: read.tree });
+      if (had.has(key(read)) || (read.what !== 'skill' && read.path !== undefined && written.has(read.path))) continue;
+      out.push({ agent, ...read });
     }
     if (selectsEvery(skillsOf(now, agent)) && !selectsEvery(skillsOf(was, agent))) out.push({ agent, what: 'skill', name: '*', tree: CONFIG_TREE.skills });
   }
@@ -2075,6 +2080,8 @@ export interface WriteNeed {
   need: 'write' | 'manage';
   /** AD37: manage because the removal clears another principal's config grant ({@link REMOVAL_OF_SHARED_NEEDS_MANAGE}). */
   shared?: boolean;
+  /** AD73: the change starts or stops declaring the agent or the skill of this file, and leaves the file. */
+  declares?: boolean;
 }
 
 /** The first path below what its change needs, with that level; null: every path may be saved. */

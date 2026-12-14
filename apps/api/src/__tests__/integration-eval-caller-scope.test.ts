@@ -267,7 +267,11 @@ describe('a workspace that started closed: an eval route reads what is shared', 
     const trials = async () => ((await get(as, `/jobs/${done.job}/trials`)).body.trials as unknown[]).length;
     const compared = async () => (await get(as, `/compare?jobs=${done.job},${done.job}`)).body.rows as unknown[];
 
-    expect(await listed(as)).toEqual([]);
+    // As a path that holds no task.
+    const none = await get(as, `/tasks?path=${encodeURIComponent(TASK)}`);
+    const missing = await get(as, '/tasks?path=evals%2Ftasks%2Fnobody');
+    expect([none.status, none.body.error]).toEqual([missing.status, missing.body.error]);
+    expect(JSON.stringify(none.body).replaceAll(TASK, 'evals/tasks/nobody')).toBe(JSON.stringify(missing.body));
     expect(await statuses()).toEqual([404, 404, 404]);
     expect(await suites(as)).toEqual([]);
     expect(await suites(w)).toEqual(['smoke', 'nightly']);
@@ -289,6 +293,27 @@ describe('a workspace that started closed: an eval route reads what is shared', 
     expect((await post(as, '/jobs', jobWith('reader'))).status).toBe(201);
     await storeGrant(w, 'config', '/Config', { type: 'user', id: runner.userId }, 'read');
     expect(await suites(as)).toEqual(['smoke', 'nightly']);
+  });
+
+  test('a task folder nobody shared says nothing of itself when its files are broken: not its name, not what is wrong, in a list, a dry run or a job', async () => {
+    const BROKEN = 'evals/tasks/synthetic-private';
+    const closed = await workspaceAt('unseeded', { ...FILES, [`${BROKEN}/task.toml`]: 'version = "1.0"\n\n[[steps]]\nname = "synthetic-secret-step"\n', [`${BROKEN}/tests/test.sh`]: '#!/bin/sh\n' });
+    await seedPathAccess((await loadProjectRow(closed.projectId))!, { general: 'none' });
+    const { w, runner, as } = await withRunner(closed);
+    for (const task of [TASK, SEPARATE]) await storeGrant(w, 'config', `/Config/${task}`, { type: 'user', id: runner.userId }, 'read');
+    const all = { config: { tasks: [{ path: 'evals/tasks' }], agents: [{ name: 'reader' }] } };
+    const theOwner = await get(w, '/tasks?path=evals%2Ftasks');
+    expect(theOwner.status).toBe(422);
+    expect(JSON.stringify(theOwner.body)).toContain('synthetic-private');
+
+    const listed = await get(as, '/tasks?path=evals%2Ftasks');
+    expect(listed.status).toBe(200);
+    expect((listed.body.tasks as Array<{ name: string }>).map((task) => task.name)).toEqual(['answer', 'separate']);
+    const started = [await post(as, '/jobs', { ...all, dry_run: true }), await post(as, '/jobs', all)];
+    expect(started.map((r) => [r.status, r.body.error])).toEqual(Array(2).fill([403, 'eval_forbidden']));
+    const only = await get(as, `/tasks?path=${encodeURIComponent(BROKEN)}`);
+    expect([only.status, JSON.stringify(only.body).includes('no task found')]).toEqual([422, true]);
+    for (const answer of [listed, ...started, only]) expect(JSON.stringify(answer.body).replaceAll(`${BROKEN}: no task found`, '')).not.toContain('synthetic-');
   });
 
   test('a suite left out of the list is not found by name, and a README of a folder nobody shared is not served', async () => {

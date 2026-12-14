@@ -14,9 +14,10 @@ export const TASK_TITLE_MAX = 200;
 export type TaskTone = 'success' | 'warning' | 'destructive' | 'info' | 'neutral';
 
 /** A list group, in the order the page draws them: what waits on the person first, resting work last. */
-export type TaskGroupId = 'needs_you' | 'failed' | 'ready' | 'working' | 'scheduled' | 'done';
+export type TaskGroupId = 'needs_you' | 'failed' | 'ready' | 'working' | 'scheduled' | 'suggested' | 'done';
 
-export const TASK_GROUP_ORDER: readonly TaskGroupId[] = ['needs_you', 'failed', 'ready', 'working', 'scheduled', 'done'];
+/** Suggestions sit under the open work and over Done: the All tab offers them without putting them first. */
+export const TASK_GROUP_ORDER: readonly TaskGroupId[] = ['needs_you', 'failed', 'ready', 'working', 'scheduled', 'suggested', 'done'];
 
 /** The tone of a status: its glyph and its status word. Color only means state. */
 export function statusTone(status: BotTaskStatus): TaskTone {
@@ -48,6 +49,8 @@ export function groupOf(task: Pick<BotTask, 'kind' | 'status'>): TaskGroupId {
       return 'working';
     case 'scheduled':
       return 'scheduled';
+    case 'suggested':
+      return 'suggested';
     default:
       return 'done';
   }

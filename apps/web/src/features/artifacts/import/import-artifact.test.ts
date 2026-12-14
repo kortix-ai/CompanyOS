@@ -10,7 +10,7 @@ beforeAll(() => {
   Object.defineProperty(globalThis, 'document', { value: win.document, configurable: true, writable: true });
 });
 
-const file = (name: string, body: string | Uint8Array, type = '') => new File([body], name, { type });
+const file = (name: string, body: string | Uint8Array, type = '') => new File([body as BlobPart], name, { type });
 const fails = async (name: string, body: string | Uint8Array) => {
   try {
     await prepareImport({ type: 'file', file: file(name, body) });

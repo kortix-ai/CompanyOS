@@ -24,10 +24,11 @@ import { Label } from '../../primitives/label';
 import Loading from '../../primitives/loading';
 import { successToast } from '../../primitives/toast';
 import { UserAvatar } from '../../primitives/user-avatar';
+import { useUiViewerId } from '../../providers/ui-provider';
 
 export function GrantRequestsSection({
   workspaceId,
-  currentUserId,
+  currentUserId: suppliedUserId,
   personEmail,
   highlightId,
   sessionlessOnly,
@@ -45,6 +46,8 @@ export function GrantRequestsSection({
 }) {
   const t = useTranslations('grantRequests');
   const locale = useLocale();
+  const viewerId = useUiViewerId();
+  const currentUserId = suppliedUserId ?? viewerId;
   const query = useGrantRequests(workspaceId);
   const requests = (query.data?.requests ?? []).filter((request) => request.status === 'open' && (!sessionlessOnly || !request.session_id));
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -76,7 +79,6 @@ export function GrantRequestsSection({
 
   const who = (request: GrantRequest) => {
     if (request.requester_type === 'agent') return agentDisplayName(request.agent_name ?? '');
-    if (request.requester_user_id && request.requester_user_id === currentUserId) return t('you');
     return (request.requester_user_id && personEmail?.(request.requester_user_id)) || t('member');
   };
 
@@ -115,7 +117,7 @@ export function GrantRequestsSection({
               </span>
               <span className="min-w-0 flex-1">
                 <span className="text-foreground block truncate text-sm">
-                  {t('rowTitle', { who: who(request), resource: resource(request) })}
+                  {own ? [t('you'), resource(request)].join(' · ') : t('rowTitle', { who: who(request), resource: resource(request) })}
                 </span>
                 <span className="text-muted-foreground block truncate text-xs">
                   {request.reason ? `${request.reason} — ` : ''}

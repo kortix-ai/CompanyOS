@@ -396,7 +396,7 @@ describe("a job's config goes with the file it is read from", () => {
       return (r.body.job as Job).job_id;
     };
     const ids = { smoke: await start({ suite: 'smoke' }), nightly: await start({ suite: 'nightly' }), sent: await start({ config: { tasks: [{ path: TASK }, { path: SEPARATE }], agents: [{ name: 'reader' }], n_attempts: 2 } }) };
-    // A job made before the suite's file was stored.
+    // A job made before the suite's file was stored: it is read from kortix.yaml at the job's commit.
     const older = (await endedJob(w, 'reader')).job;
     await db.update(evalJobs).set({ suite: 'smoke', config: EvalJobConfigSchema.parse({ tasks: [{ path: TASK }], n_attempts: 3 }) }).where(eq(evalJobs.jobId, older));
     const share = (path: string) => storeGrant(w, 'config', path, { type: 'user', id: runner.userId }, 'read');
@@ -416,11 +416,37 @@ describe("a job's config goes with the file it is read from", () => {
 
     await share(`/Config/${TASK}`);
     await share('/Config/kortix.yaml');
-    expect(await seen(as)).toEqual({ ...whole, nightly: withheld, sent: [[TASK], 2, ['reader'], true], older: [[], 1, ['oracle'], true] });
+    expect(await seen(as)).toEqual({ ...whole, nightly: withheld, sent: [[TASK], 2, ['reader'], true] });
     await share('/Config/evals/nightly.yaml');
     expect((await seen(as)).nightly).toEqual(whole.nightly);
     await share('/Config');
     expect(await seen(as)).toEqual(whole);
+  });
+
+  test("a job that does not keep its suite's file is judged by the one its commit declares; one that commit does not declare keeps its suite", async () => {
+    const SUITE = 'skills/closed/evals/suite.yaml';
+    const skill = { 'skills/closed/SKILL.md': '---\nname: closed\ndescription: synthetic\n---\n\n# closed\n', [SUITE]: FILES['evals/nightly.yaml']! };
+    const { w, as } = await withRunner(await workspaceAt('off', { ...FILES, 'kortix.yaml': `${FILES['kortix.yaml']}  checks:\n    config: ${SUITE}\nskills:\n  closed: skills/closed\n`, ...skill }));
+    const start = async (suite: string, change: Partial<typeof evalJobs.$inferInsert> = {}) => {
+      const id = ((await post(w, '/jobs', { suite })).body.job as Job).job_id;
+      await db.update(evalJobs).set({ ...change, startedBy: sql`${evalJobs.startedBy} - 'suite_file'` }).where(eq(evalJobs.jobId, id));
+      return id;
+    };
+    const ids = [await start('checks'), await start('nightly'), await start('smoke'), await start('smoke', { suite: 'gone' })];
+    const seen = async (who: Workspace) => {
+      const listed = new Map(((await get(who, '/jobs')).body.jobs as Job[]).map((job) => [job.job_id, job]));
+      return Promise.all(
+        ids.map(async (id) => {
+          const job = (await get(who, `/jobs/${id}`)).body.job as Job;
+          expect(listed.get(id)).toEqual(job);
+          return job.config_withheld ?? false;
+        }),
+      );
+    };
+    expect([await seen(w), await seen(as)]).toEqual([[false, false, false, false], [false, false, false, true]]);
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'skill', resourceId: 'closed', principalType: 'member', principalId: w.owner, grantedBy: w.owner });
+    clearAuthorizeCaches();
+    expect([await seen(w), await seen(as)]).toEqual([[false, false, false, false], [true, false, false, true]]);
   });
 
   test('a job is judged by the version it read: a skill closed there keeps its suite after it is renamed; a version nobody can read keeps every suite', async () => {

@@ -50,6 +50,7 @@ import { withProjectGitAuth } from './git';
 import { loadProjectRow } from './project-access';
 import { declaredResourcesAt, headDeclaredResources, scopeDeclarations, type DeclaredResources } from './resource-config-at';
 import { savedProjectConfig } from '../config-summary/service';
+import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { ttlMemo } from '../../shared/ttl-memo';
 import { errorMessage } from '../../shared/error-message';
 import { logger } from '../../lib/logger';
@@ -340,7 +341,7 @@ function closedConfigFile(root: string, hidden: Pick<ReadScope, 'agentConfig' | 
  * A config file whose path is not known: it takes the level of `/Config`
  * itself, the lowest a file in it can have (a grant only adds access).
  */
-export const UNNAMED_CONFIG_FILE = '<unnamed>';
+const UNNAMED_CONFIG_FILE = '<unnamed>';
 
 /**
  * The files a command's name, description and prompt are in: the one that
@@ -1191,18 +1192,16 @@ export async function resourceDeniersAtRefs(ctx: ResourceAccessContext, refs: re
   const versions = [...new Set(refs.filter((ref) => !isHead(ref)))].slice(0, max);
   let gitProject: ReturnType<typeof withProjectGitAuth> | undefined;
   const git = () => (gitProject ??= withProjectGitAuth(ctx.row));
-  const read = new Map<string, ResourceDenier | null>();
-  for (let i = 0; i < versions.length; i += VERSION_CONFIG_READS_AT_ONCE) {
-    await Promise.all(
-      versions.slice(i, i + VERSION_CONFIG_READS_AT_ONCE).map(async (ref) => {
-        try {
-          read.set(ref, anyDenier([headDenier, deniedBy(await declaredResourcesAt(ctx.row, ref, git), rules)]));
-        } catch (err) {
-          logger.warn('[resource-denier] config load at a version failed; its paths stay hidden', { projectId: ctx.projectId, error: errorMessage(err) });
-        }
-      }),
-    );
-  }
+  const read = new Map(
+    await mapWithConcurrency(versions, VERSION_CONFIG_READS_AT_ONCE, async (ref): Promise<[string, ResourceDenier | null]> => {
+      try {
+        return [ref, anyDenier([headDenier, deniedBy(await declaredResourcesAt(ctx.row, ref, git), rules)])];
+      } catch (err) {
+        logger.warn('[resource-denier] config load at a version failed; its paths stay hidden', { projectId: ctx.projectId, error: errorMessage(err) });
+        return [ref, DENY_EVERY_PATH];
+      }
+    }),
+  );
   return (ref) => {
     if (isHead(ref)) return headDenier;
     const at = read.get(ref);

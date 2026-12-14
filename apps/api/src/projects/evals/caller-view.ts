@@ -7,12 +7,12 @@
  */
 import { EvalJobConfigSchema, type EvalJob, type EvalTaskSource, type EvalTrial } from '@kortix/api-contract';
 import { MANIFEST_FILENAME } from '@kortix/manifest-schema';
-import { UNNAMED_CONFIG_FILE } from '../lib/project-resources';
 import type { ProjectRow } from '../lib/serializers';
-import { sourceLabel } from './config';
+import { mapWithConcurrency } from '../../shared/map-with-concurrency';
+import { readManifestEvals, sourceLabel } from './config';
 import { serializeJob, serializeTrial } from './serialize';
 import { startedByOf, type EvalJobRow, type EvalTrialRow } from './store';
-import type { EvalTaskRef } from './task-source';
+import { projectAt, type EvalTaskRef } from './task-source';
 
 /** Whether a path of the config is hidden. */
 export type HidesPath = (path: string) => boolean;
@@ -30,7 +30,14 @@ export interface CallerScope {
    */
   unlists(commit: string): Promise<HidesPath>;
   /** Both, at each of many commits, for a page of jobs. A commit that cannot be judged hides every path. */
-  readAt(commits: readonly string[]): Promise<(commit: string) => { hides: HidesPath; unlists: HidesPath }>;
+  readAt(commits: readonly string[]): Promise<(commit: string) => ReadAt>;
+}
+
+/** {@link CallerScope.hides} and {@link CallerScope.unlists} at one commit. `whole`: no path of the config is hidden there. */
+export interface ReadAt {
+  hides: HidesPath;
+  unlists: HidesPath;
+  whole: boolean;
 }
 
 /** Whether a task's folder is one `hidden` hides: only a folder of this workspace's config can be. */
@@ -77,27 +84,49 @@ export async function trialAsSeen(project: ProjectRow, scope: CallerScope, job: 
  * as its trials are: a skill closed there may be renamed at the head. The
  * config of a suite's job is the text of the file that declares the
  * suite, and goes with it: the root manifest, and the suite's `config:` file.
- * A job made before it kept that path does not say which file it is
- * ({@link UNNAMED_CONFIG_FILE}). A config a person sent is theirs; of it, and
+ * A job made before it kept that path has it looked up
+ * ({@link suiteFiles}). A config a person sent is theirs; of it, and
  * of the scores, a task folder the caller may not know of is left out.
  */
 export async function jobsSeen(project: ProjectRow, scope: CallerScope, rows: readonly EvalJobRow[]): Promise<EvalJob[]> {
   if (rows.length === 0) return [];
   const readAt = await scope.readAt(rows.map((row) => versionOf(project, row)));
-  return rows.map((row) => {
-    const { hides, unlists } = readAt(versionOf(project, row));
-    return jobSeen(row, project.manifestPath ?? MANIFEST_FILENAME, hides, unlists);
+  const root = project.manifestPath ?? MANIFEST_FILENAME;
+  const suiteFile = await suiteFiles(project, rows, (row) => {
+    const { hides, whole } = readAt(versionOf(project, row));
+    return !whole && !hides(root);
   });
+  return rows.map((row) => jobSeen(row, root, suiteFile(row), readAt(versionOf(project, row))));
+}
+
+/** The manifests {@link suiteFiles} reads at once. */
+const MANIFEST_READS_AT_ONCE = 4;
+
+/**
+ * The file that declares the suite of a job: null for the manifest itself,
+ * undefined when nobody can tell. A job made before it kept that path has it
+ * read from the manifest at its commit, once per commit, where `needed`.
+ */
+async function suiteFiles(project: ProjectRow, rows: readonly EvalJobRow[], needed: (row: EvalJobRow) => boolean): Promise<(row: EvalJobRow) => string | null | undefined> {
+  const kept = (row: EvalJobRow) => startedByOf(row)?.suite_file;
+  const commits = [...new Set(rows.filter((row) => row.suite !== null && kept(row) === undefined && needed(row)).map((row) => versionOf(project, row)))];
+  const declared = new Map(
+    await mapWithConcurrency(commits, MANIFEST_READS_AT_ONCE, async (commit) => {
+      const suites = await projectAt(project, commit).then((at) => readManifestEvals(at, commit)).then((manifest) => manifest.suites, () => []);
+      return [commit, new Map(suites.map((suite) => [suite.name, suite.configPath]))] as const;
+    }),
+  );
+  return (row) => kept(row) ?? (kept(row) === null ? null : declared.get(versionOf(project, row))?.get(row.suite ?? ''));
 }
 
 export const jobAsSeen = async (project: ProjectRow, scope: CallerScope, row: EvalJobRow): Promise<EvalJob> => (await jobsSeen(project, scope, [row]))[0]!;
 
-function jobSeen(row: EvalJobRow, root: string, hidden: HidesPath, unlisted: HidesPath): EvalJob {
+function jobSeen(row: EvalJobRow, root: string, suiteFile: string | null | undefined, { hides, unlists, whole }: ReadAt): EvalJob {
   const job = serializeJob(row);
-  const open = (source: EvalTaskSource) => !source.path || !!source.git_url || !unlisted(source.path);
+  const open = (source: EvalTaskSource) => !source.path || !!source.git_url || !unlists(source.path);
   const closedSources = new Set([...job.config.tasks, ...job.config.datasets].filter((source) => !open(source)).map(sourceLabel));
-  const suiteFile = startedByOf(row)?.suite_file;
-  const suiteClosed = row.suite !== null && [root, suiteFile === undefined ? UNNAMED_CONFIG_FILE : suiteFile].some((file) => file !== null && hidden(file));
+  const fileClosed = suiteFile === undefined ? !whole : suiteFile !== null && hides(suiteFile);
+  const suiteClosed = row.suite !== null && (fileClosed || hides(root));
   if (!suiteClosed && closedSources.size === 0) return job;
   return {
     ...job,

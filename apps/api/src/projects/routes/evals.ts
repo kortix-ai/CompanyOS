@@ -57,6 +57,7 @@ import { listEvalDatasets } from '../evals/task-source';
 import { assertProjectCapability, loadProjectForUser, projectCapabilityAllowed } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { assertMayRunAgent } from '../lib/agent-access';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { projectReadView } from '../lib/project-read-view';
 import { hiddenResourcesForRequest, resourceDenierAtRef, resourceDeniersAtRefs } from '../lib/project-resources';
 
@@ -131,11 +132,13 @@ function callerScope(c: EvalContextC, loaded: Loaded): CallerScope {
         return (commit) => {
           const denier = denierAt(commit);
           const denied: HidesPath = (path) => denier?.containsDenied(path) ?? false;
-          return { hides: denied, unlists: denied };
+          return { hides: denied, unlists: denied, whole: denier === null };
         };
       }
       const hidden = await hiddenResourcesForRequest({ ...ctx, fileRead: false });
-      const levels = { hides: (path: string) => hidden?.file(path) ?? false, unlists: (path: string) => hidden?.entry(path) ?? false };
+      // With `path_access` off no level decides, and such a caller reads every job whole, as before.
+      const whole = hidden === null || !resolveFeatureFlag(loaded.row.metadata, 'path_access');
+      const levels = { hides: (path: string) => hidden?.file(path) ?? false, unlists: (path: string) => hidden?.entry(path) ?? false, whole };
       return () => levels;
     },
   };

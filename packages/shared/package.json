@@ -43,6 +43,7 @@
     "./session-fixture": "./src/session-fixture/index.ts",
     "./genui-samples": "./src/genui-samples.ts",
     "./genui-layout": "./src/genui-layout.ts",
+    "./heard-from": "./src/heard-from.ts",
     "./host-config": "./src/host-config/config.ts",
     "./sandbox-env": "./src/host-config/sandbox-env.ts",
     "./test-sandbox-env": "./src/host-config/test-sandbox-env.ts",

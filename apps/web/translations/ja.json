@@ -30690,6 +30690,15 @@
     "setupFailedTitle": "ワークスペースの準備がまだ完了していません",
     "setupFailedDescription": "トライアルは有効で、失われたものはありません。もう一度試して設定を完了してください。"
   },
+  "signupQuestions": {
+    "heardFrom": {
+      "title": "Kortix をどこで知りましたか？",
+      "google_search": "Google 検索",
+      "ai_assistant": "AIアシスタント",
+      "friend_or_colleague": "友人・同僚",
+      "other": "その他"
+    }
+  },
   "connectorRulesDraft": {
     "unsaved": "未保存",
     "changedCount": "{count, plural, other {# 件のツールを変更}}",

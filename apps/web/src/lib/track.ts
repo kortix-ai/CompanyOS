@@ -41,6 +41,13 @@ export const JOURNEY_EVENTS = [
   /** The browser landed after a finished sign-up or sign-in. `kind`, `method`. */
   'auth_completed',
   /**
+   * A new person answered or skipped a question between the account and the trial Checkout
+   * (`SignupQuestions`). `question`: `heard_from` | `use_case`. `answer`: an id of
+   * `HEARD_FROM` or an onboarding use case, else `skipped`. Going back and picking again
+   * sends another one.
+   */
+  'signup_question_answered',
+  /**
    * The setup prompt went to the clipboard (Loopmaxxing's copy buttons). `template`: the
    * template the prompt names, else `none`. `method`: `button` or `key` (the page's C key).
    * `location`: page path. The CLI's `setup_started` is the next step of the funnel.

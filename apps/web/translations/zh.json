@@ -30690,6 +30690,15 @@
     "setupFailedTitle": "你的工作区尚未就绪",
     "setupFailedDescription": "你的试用已生效，没有任何内容丢失。请重试以完成设置。"
   },
+  "signupQuestions": {
+    "heardFrom": {
+      "title": "你是从哪里了解到 Kortix 的？",
+      "google_search": "Google 搜索",
+      "ai_assistant": "AI 助手",
+      "friend_or_colleague": "朋友或同事",
+      "other": "其他途径"
+    }
+  },
   "connectorRulesDraft": {
     "unsaved": "未保存",
     "changedCount": "{count, plural, other {已更改 # 个工具}}",

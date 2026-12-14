@@ -30690,6 +30690,15 @@
     "setupFailedTitle": "Your workspace is not ready yet",
     "setupFailedDescription": "Your trial is active and nothing is lost. Try again to finish the setup."
   },
+  "signupQuestions": {
+    "heardFrom": {
+      "title": "How did you hear about Kortix?",
+      "google_search": "Google search",
+      "ai_assistant": "AI assistant",
+      "friend_or_colleague": "Friend or colleague",
+      "other": "Somewhere else"
+    }
+  },
   "connectorRulesDraft": {
     "unsaved": "Unsaved",
     "changedCount": "{count, plural, one {# tool changed} other {# tools changed}}",

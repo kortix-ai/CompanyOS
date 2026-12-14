@@ -367,9 +367,11 @@ campaigns bid on (decision 2026-12-14); the sign-up is only observed.
 | Sign-up (PostHog) | `auth_completed` with `kind: signup` | `event.properties.ad_consent` | secondary |
 | Call booked (PostHog) | `demo_booked` | `event.properties.ad_consent` | primary |
 
-Status 2026-12-14: the card row is not in the destination yet. It needs the
-conversion action in Google Ads and a production release that writes
-`person.properties.ad_consent`. Until then the sign-up stays primary.
+All three rows are live since 2026-12-14 (v0.18.14 writes
+`person.properties.ad_consent`). Test a mapping with mocked calls only
+(`cdp-functions-invocations-create`, `mock_async_functions: true`): a real
+upload with a fake click ID marks the conversion "Misconfigured" in Google Ads
+("Unparseable gclid").
 
 The upload matches the ad click by its click ID. The destination reads
 `event.properties.gclid` first, then the person's `gclid` and `$initial_gclid`

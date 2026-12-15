@@ -294,7 +294,7 @@ function SimpleModelView({
             <SettingRow label={t('thinkingEffort')} help={oc.variant ? t('effortSetHelp') : t('effortAutoHelp')}>
               {variants.length > 0 ? (
                 <Select
-                  value={oc.variant && variants.includes(oc.variant) ? oc.variant : AUTO}
+                  value={oc.variant || AUTO}
                   onValueChange={(v) => setOc('variant', v === AUTO ? undefined : v)}
                 >
                   <SelectTrigger aria-label={t('thinkingEffort')} className="w-full">
@@ -302,7 +302,8 @@ function SimpleModelView({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={AUTO}>{t('auto')}</SelectItem>
-                    {variants.map((v) => (
+                    {/* A saved value the model does not list still shows, so Auto can clear it. */}
+                    {(oc.variant && !variants.includes(oc.variant) ? [...variants, oc.variant] : variants).map((v) => (
                       <SelectItem key={v} value={v} className="capitalize">
                         {v}
                       </SelectItem>

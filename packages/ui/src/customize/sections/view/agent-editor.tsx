@@ -184,7 +184,15 @@ export function behaviorBlock(block: AgentConfigBlock): AgentConfigBlock {
  * The draft of one agent block. `initial` is read once — the caller keys the
  * component on the agent name so switching agents remounts rather than leaks.
  */
-export function useAgentDraft(initial: AgentConfigBlock): AgentDraft {
+export function useAgentDraft(
+  initial: AgentConfigBlock,
+  /**
+   * Clearing the last saved behavior key saves as an empty `behavior`, so a
+   * Reset clears it (the simpler settings, flag `kortix_bot`). Off: the
+   * earlier behavior, where the block omits `behavior` and the API keeps it.
+   */
+  { clearsLastBehaviorKey = false }: { clearsLastBehaviorKey?: boolean } = {},
+): AgentDraft {
   const [draft, setDraft] = useState<AgentConfigBlock>(() => behaviorBlock(initial));
   const [baseline, setBaseline] = useState<AgentConfigBlock>(() => behaviorBlock(initial));
   const isDirty = useMemo(
@@ -205,10 +213,10 @@ export function useAgentDraft(initial: AgentConfigBlock): AgentDraft {
 
   // Behavior fields live nested under `draft.behavior` — same clear-on-empty
   // semantics as `set`, folded into the sub-object.
-  const baselineHasBehavior = baseline.behavior !== undefined;
+  const keepEmptyBehavior = clearsLastBehaviorKey && baseline.behavior !== undefined;
   const setOc = useCallback<SetRuntime>((key, value) => {
-    setDraft((d) => withBehaviorKey(d, key, value, baselineHasBehavior));
-  }, [baselineHasBehavior]);
+    setDraft((d) => withBehaviorKey(d, key, value, keepEmptyBehavior));
+  }, [keepEmptyBehavior]);
 
   const discard = useCallback(() => setDraft(baseline), [baseline]);
   const commit = useCallback((saved: AgentConfigBlock) => {

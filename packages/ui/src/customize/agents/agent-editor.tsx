@@ -428,7 +428,6 @@ export function AgentEditor({
   const shallow = useUiShallowNavigate();
   const router = useUiRouter();
   // Read once: the caller keys the editor on the agent.
-  const editor = useAgentDraft(configError && bot ? blockWithBotFallback(initial, bot) : initial);
   const options = useAgentEditorOptions(projectId);
   const updateConfig = useUpdateAgentConfig(projectId, agent.name);
   const updateBot = useUpdateBot(projectId);
@@ -438,6 +437,7 @@ export function AgentEditor({
   const programAgentsOn = useFeatureFlag(projectId, 'program_agents').enabled;
   // Agents (`kortix_bot`): the simple nav and panes. Off: the five-group editor, unchanged.
   const simple = useFeatureFlag(projectId, 'kortix_bot').enabled === true;
+  const editor = useAgentDraft(configError && bot ? blockWithBotFallback(initial, bot) : initial, { clearsLastBehaviorKey: simple });
   const capabilities = useAvailableCapabilities(projectId);
   const canManageMembers = useCanManageMembers(projectId);
   const counts = useAgentUseCounts(projectId, agent.name, config);

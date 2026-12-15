@@ -1450,17 +1450,9 @@
           "name": "Agents",
           "description": "Une page Agents sous Accueil dans la barre latérale. Chaque personne discute en privé avec un agent. L’agent travaille en arrière-plan, demande quand il a besoin de vous et rapporte le résultat."
         },
-        "library": {
-          "name": "Library",
-          "description": "Une seule page Library pour tout ce que créent les agents : les Apps qu'ils déploient et les documents, présentations, feuilles et pages qu'ils publient partagent une grille, une recherche et un ensemble de dossiers, avec un onglet par type et Créer pour les présentations et les feuilles. Désactivée, Apps et Artifacts sont deux pages avec leurs propres lignes dans la barre latérale. En cours de développement."
-        },
         "review_automation": {
           "description": "Les personnes sont prévenues des changements proposés qui attendent une revue : le 2e jour ouvré la personne qui a lancé la session, le 5e aussi les personnes qui peuvent fusionner. Environ une semaine après la dernière activité, et un jour après le dernier rappel, un changement toujours en attente est ignoré ; son travail est conservé, et Rouvrir le ramène et relance l’attente. Rien n’est jamais fusionné en raison de son ancienneté.",
           "name": "Rappels de revue"
-        },
-        "review_home": {
-          "name": "Revue en page d'accueil",
-          "description": "À l'ouverture de l'espace de travail, la Revue s'affiche, triée par ce qui vous attend, et elle passe en tête de la barre latérale. Nouvelle session ouvre toujours l'éditeur."
         }
       },
       "channelsSwitch": {
@@ -22322,8 +22314,6 @@
       "mergeConfirm": {
         "title": "Fusionner #{number} ?",
         "titleNoNumber": "Fusionner ce changement ?",
-        "medium": "Il est classé en risque moyen : {reason}.",
-        "mediumNoReason": "Il est classé en risque moyen.",
         "high": "Il est classé en risque élevé : {reason}.",
         "highNoReason": "Il est classé en risque élevé.",
         "merge": "Fusionner",
@@ -22875,7 +22865,8 @@
     "enabledToast": "Les admins peuvent maintenant ouvrir les sessions, canaux et dossiers privés",
     "disabledToast": "Le travail privé est de nouveau réservé à son propriétaire",
     "failedToast": "Impossible de modifier ce réglage",
-    "shareDisclosure": "Les propriétaires et admins de l’espace de travail peuvent ouvrir toutes les sessions de cet espace de travail, quel que soit votre choix ici."
+    "shareDisclosure": "Les propriétaires et admins de l’espace de travail peuvent ouvrir toutes les sessions de cet espace de travail, quel que soit votre choix ici.",
+    "shareSaveUnconfirmed": "Impossible de confirmer la modification des accès. Rechargez la page et vérifiez qui a accès avant d’enregistrer à nouveau."
   },
   "dataBoundary": {
     "label": "Frontière de données UE",
@@ -30211,7 +30202,6 @@
     },
     "columnKind": "Type",
     "filterBy": "Filtre : {scope}",
-    "library": "Bibliothèque",
     "createMore": "Autres options de création",
     "folderMore": "+{count} de plus",
     "typeSection": "Type",

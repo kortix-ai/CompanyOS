@@ -37,10 +37,12 @@ describe('reviewSwipeVerdicts', () => {
 });
 
 describe('swipeRightConfirms', () => {
-  const item = (kind: string, risk: string) => ({ kind, risk }) as never;
-  test('a medium, high or unrated change asks first; a low one merges with Undo', () => {
-    expect(swipeRightConfirms(item('change', 'medium'))).toBe(true);
+  const item = (kind: string, risk: string, rated = true) =>
+    ({ kind, risk, detail: rated ? { riskReasons: [] } : {} }) as never;
+  test('a high or unrated change asks first; a low or medium one merges with Undo', () => {
     expect(swipeRightConfirms(item('change', 'high'))).toBe(true);
+    expect(swipeRightConfirms(item('change', 'medium', false))).toBe(true);
+    expect(swipeRightConfirms(item('change', 'medium'))).toBe(false);
     expect(swipeRightConfirms(item('change', 'low'))).toBe(false);
   });
   test('other kinds keep their swipe', () => {

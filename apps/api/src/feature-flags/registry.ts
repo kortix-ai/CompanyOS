@@ -203,6 +203,10 @@ const FLAGS: readonly FeatureFlagDef[] = [
   // preferences store). The web app never read it. A stored
   // `experimental.desktop_tabs` override is inert; the API still sends `true`
   // to older clients.
+  // `review_home` graduated (2026-12-15): Review is the workspace home for every
+  // project. Opening a workspace lands on Review, one item at a time, and Review
+  // leads the sidebar. A stored `experimental.review_home: false` is inert; the
+  // API still sends `true` to older clients.
   // `desktop_toolbar` graduated (2026-12-07): in the desktop app the title bar
   // holds the sidebar toggle with Back and Forward, the sidebar foot holds the
   // workspace, Search and Help in one row, and Settings shows the same toolbar.
@@ -953,23 +957,6 @@ const FLAGS: readonly FeatureFlagDef[] = [
       '(projects/routes/project-settings.ts).',
   },
   {
-    key: 'library',
-    name: 'Library',
-    description: 'One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress.',
-    stability: 'experimental',
-    // Work in progress (2026-12-05): Apps and artifacts merged into one Library at /apps
-    // (#13600). Off, the web app keeps Apps and Artifacts as two pages until the merged
-    // view and its new artifact kinds (slides, sheets) are ready.
-    wip: true,
-    available: () => true,
-    platformDefault: () => false,
-    enforcement: 'ui-only',
-    enforcementNote:
-      'UI-ONLY: on, the web sidebar shows one Library row and /apps lists Apps and artifacts together, by kind and in folders; ' +
-      '/artifacts redirects there. Off, the sidebar shows an Apps row and an Artifacts row, /apps lists Apps only and /artifacts ' +
-      'lists artifacts with their folders. No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
-  },
-  {
     key: 'untrusted_sessions',
     name: 'Untrusted sessions',
     description:
@@ -1041,21 +1028,6 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'a `review_waiting` row of a project whose flag is off again leaves the inbox, the unread count and the digest (inbox-read.ts reviewFlagOnProjects). ' +
       'A change request that the worker job change-request-expiry closes (flag change_request_lifecycle on and metadata `opened_by_session`) is never dismissed by review-stale-dismiss. ' +
       'BRANCHES: the head branch of an automatically dismissed change request is kept 90 days after it closed (maintenance.ts), flag on or off. ' +
-      'BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
-  },
-  {
-    key: 'review_home',
-    name: 'Review home',
-    description:
-      'Review becomes the workspace home: opening the workspace lands on Review (proposed changes, agent questions and approvals), ranked by what needs you, and Review sits first in the sidebar. New session still opens the composer, and the session list stays. On by default; a workspace can turn it off. Work in progress.',
-    stability: 'experimental',
-    wip: true,
-    available: () => true,
-    platformDefault: () => true,
-    enforcement: 'behavioral',
-    enforcementNote:
-      'UI ONLY: on, /workspaces/:id redirects to /workspaces/:id/review (resolveHomeLanding in apps/web), except with ?new=1 (New session, Cmd+J), and the sidebar lists Review first. ' +
-      'Off, the workspace opens its home composer (or the person\'s space with `chat` on) as before. No route reads it. ' +
       'BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
   },
 ];

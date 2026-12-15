@@ -186,12 +186,10 @@ function projectFixture(overrides: Record<string, unknown> = {}) {
       agent_payments: false,
       platinum_browser: false,
       phone_channel: false,
-      library: false,
       untrusted_sessions: false,
       artifact_feature_flag: false,
       canvas: false,
       review_automation: false,
-      review_home: false,
     },
     experimental_features: [],
     default_sandbox_provider: null,
@@ -1006,12 +1004,10 @@ describe('envelopes', () => {
       'agent_vault',
       'agent_payments',
       'platinum_browser',
-      'library',
       'untrusted_sessions',
       'artifact_feature_flag',
       'canvas',
       'review_automation',
-      'review_home',
     ]);
   });
 

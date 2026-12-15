@@ -948,17 +948,9 @@ const catalog = {
           "name": "Agents",
           "description": "An Agents page under Home in the sidebar rail. Each person chats with an agent in private. The agent works in the background, asks when it needs you and brings back the result."
         },
-        "library": {
-          "name": "Library",
-          "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
-        },
         "review_automation": {
           "name": "Review reminders",
           "description": "People hear about proposed changes that wait for review: on the 2nd working day the person who started the session, on the 5th also the people who can merge. About a week after the last activity, and a day after the last reminder, a change still waiting is dismissed; its work is kept, and Reopen brings it back and starts the wait over. Nothing is ever merged because of its age."
-        },
-        "review_home": {
-          "name": "Review home",
-          "description": "Opening the workspace lands on Review, ranked by what needs you, and Review sits first in the sidebar. New session still opens the composer."
         }
       },
       "channelsSwitch": {
@@ -7036,8 +7028,6 @@ const catalog = {
       "mergeConfirm": {
         "title": "Merge #{number}?",
         "titleNoNumber": "Merge this change?",
-        "medium": "It is rated medium risk: {reason}.",
-        "mediumNoReason": "It is rated medium risk.",
         "high": "It is rated high risk: {reason}.",
         "highNoReason": "It is rated high risk.",
         "merge": "Merge",
@@ -7585,7 +7575,8 @@ const catalog = {
     "enabledToast": "Admins can now open private sessions, channels and folders",
     "disabledToast": "Private work is owner-only again",
     "failedToast": "Could not update this setting",
-    "shareDisclosure": "Workspace owners and admins can read the chat of every session in this workspace, whatever you choose here."
+    "shareDisclosure": "Workspace owners and admins can read the chat of every session in this workspace, whatever you choose here.",
+    "shareSaveUnconfirmed": "Could not confirm the access change. Reload the page and check who has access before saving again."
   },
   "dataBoundary": {
     "label": "EU data boundary",
@@ -13204,7 +13195,6 @@ const catalog = {
     },
     "columnKind": "Kind",
     "filterBy": "Filter: {scope}",
-    "library": "Library",
     "createMore": "More ways to create",
     "folderMore": "+{count} more",
     "typeSection": "Type",

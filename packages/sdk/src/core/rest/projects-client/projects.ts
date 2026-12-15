@@ -176,8 +176,6 @@ export type FeatureFlagKey =
   | 'agent_payments'
   /** Platinum browser: agents browse in a Platinum browser a person can watch and take over, through the Browser connector. Work in progress, off by default. */
   | 'platinum_browser'
-  /** Library: Apps and artifacts in one page at /apps, with a tab per kind and shared folders. Client-only, off by default. */
-  | 'library'
   /** @deprecated Graduated 2026-12-07 — the desktop app's title bar holds the sidebar toggle with Back and Forward for every project. The API sends `true` for every project, so `useFeatureFlag(id, 'desktop_toolbar')` reports `enabled: true`. Removed in the next major. */
   | 'desktop_toolbar'
   /** Untrusted sessions: a session that read a message from someone outside the workspace (an email, a Telegram or Discord message) asks a person before every write and cannot reach secrets, keys, members or billing. Off by default. */
@@ -188,12 +186,12 @@ export type FeatureFlagKey =
   | 'canvas'
   /** Review reminders: people hear about proposed changes that wait for review on working day 2 and 5, and a change still waiting after 7 days is dismissed (work kept; Reopen brings it back). Experimental, off by default. */
   | 'review_automation'
-  /** Review home: opening the workspace lands on Review, and Review sits first in the sidebar. The home composer and the session list stay. Client-only, experimental, off by default. */
+  /** @deprecated Graduated 2026-12-15 — Review is the workspace home for every project: opening the workspace lands on Review, and Review sits first in the sidebar. The API sends `true` for every project, so `useFeatureFlag(id, 'review_home')` reports `enabled: true`. Removed in the next major. */
   | 'review_home'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
-/** The keys of {@link FeatureFlagKey} that are no flag: the API never sends them, or (`llm_gateway`, `session_log`, `session_log_restore`, `pi_harness`, `genui`, `meta_agent`, `notification_center`, `pooled_provider_secrets`, `secrets_egress`, `desktop_toolbar`, `desktop_tabs`) sends a constant `true`, or (`volumes`, `drives`, `artifacts`) sends whether the platform stores a Drive, or (`workspace_volume`) sends whether new sessions get a /workspace volume, or (`chrome`) sends whether the platform serves Kortix in Chrome, or (`artifact_comments`) sends a constant `false`. */
+/** The keys of {@link FeatureFlagKey} that are no flag: the API never sends them, or (`llm_gateway`, `session_log`, `session_log_restore`, `pi_harness`, `genui`, `meta_agent`, `notification_center`, `pooled_provider_secrets`, `secrets_egress`, `desktop_toolbar`, `desktop_tabs`, `review_home`) sends a constant `true`, or (`volumes`, `drives`, `artifacts`) sends whether the platform stores a Drive, or (`workspace_volume`) sends whether new sessions get a /workspace volume, or (`chrome`) sends whether the platform serves Kortix in Chrome, or (`artifact_comments`) sends a constant `false`. */
 type GraduatedFeatureFlagKey =
   | 'agent_tunnel'
   | 'marketplace'
@@ -227,6 +225,7 @@ type GraduatedFeatureFlagKey =
   | 'secrets_egress'
   | 'desktop_toolbar'
   | 'desktop_tabs'
+  | 'review_home'
   | 'artifacts'
   | 'artifact_comments'
   | 'workspace_volume'
@@ -270,12 +269,10 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'agent_vault',
   'agent_payments',
   'platinum_browser',
-  'library',
   'untrusted_sessions',
   'artifact_feature_flag',
   'canvas',
   'review_automation',
-  'review_home',
 ] as const;
 
 /**

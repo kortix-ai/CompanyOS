@@ -85,7 +85,15 @@ import { ReviewChoices } from './review-choices';
 import { KeyCap, ReviewComposer } from './review-composer';
 import { APPROVAL_ACTION_ICON, reviewStatusLabel, ROW_STATUS_GLYPH, ROW_TILE } from './review-meta';
 import { ReviewOutputsSkeleton } from './review-skeleton';
-import { askedAnchorLine, canReplyOn, changeChoices, isMergeChoice, mergeNeedsConfirm, riskRefusalKey } from './review-v2';
+import {
+  askedAnchorLine,
+  canReplyOn,
+  changeChoices,
+  isMergeChoice,
+  isUnrated,
+  mergeNeedsConfirm,
+  riskRefusalKey,
+} from './review-v2';
 import { PROPERTY } from './risk-badge';
 import { riskReasonLines } from './risk-copy';
 import { RiskMenu, type SettableRisk } from './risk-menu';
@@ -1103,7 +1111,7 @@ function ActionBar({
   actions: ReviewActions;
   onBack: () => void;
   conflicts: string[];
-  /** A change's Merge: the pane's own path, which asks first on medium or high risk. */
+  /** A change's Merge: the pane's own path, which asks first on high risk. */
   onMerge?: () => void;
   /** The change is already in its base: a merge would be refused. */
   nothingToMerge: boolean;
@@ -1722,6 +1730,7 @@ export function ReviewDetail({
   paneRef,
   onPrev,
   onNext,
+  stepper = true,
   viewMenu,
   tools,
   lead,
@@ -1748,6 +1757,8 @@ export function ReviewDetail({
   /** Open the item above or below in the list. Absent: the arrow is disabled. */
   onPrev?: () => void;
   onNext?: () => void;
+  /** False: no ↑ ↓ in the bar (an item opened from the cards returns to the deck). */
+  stepper?: boolean;
 }) {
   const composerProjectId = useProjectContext()?.projectId ?? '';
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
@@ -1851,7 +1862,7 @@ export function ReviewDetail({
   );
 
   const tRisk = useTranslations('hardcodedUi.reviewRisk');
-  // Medium or high risk asks first; low risk merges at once and keeps Undo.
+  // High risk asks first; low and medium risk merge at once and keep Undo.
   const [confirmMerge, setConfirmMerge] = useState(false);
   const runMerge = () => {
     actions.resolve(item.id, 'approved', `${item.primaryAction} · done`);
@@ -1859,7 +1870,8 @@ export function ReviewDetail({
   };
   const merge = () => {
     if (!actions.allows(item, 'approve') || nothingToMerge || conflicts.length > 0) return false;
-    if (mergeNeedsConfirm(shownChange ?? item)) {
+    // The server's rating counts until a lower level the person picked is accepted.
+    if (mergeNeedsConfirm(item) || (shownChange && mergeNeedsConfirm(shownChange))) {
       setConfirmMerge(true);
       return true;
     }
@@ -1918,11 +1930,9 @@ export function ReviewDetail({
   const confirmReason = confirmChange
     ? riskReasonLines(confirmChange.detail, (key, values) => tRisk(key as never, values as never))[0]
     : undefined;
-  const confirmLevel = confirmChange?.risk === 'high' ? 'high' : 'medium';
   // Not rated yet (no reasons from the server, no level set by a person): say so, not a level.
-  const confirmUnrated = confirmChange
-    ? confirmChange.detail.riskReasons === undefined && !confirmChange.detail.riskOverride
-    : false;
+  // The server's rating, as the gate reads it: a level picked but not yet saved does not hide it.
+  const confirmUnrated = change ? isUnrated(change) : false;
 
   // The inbox's keys, called from its keydown handler.
   const requestSeq = useRef(0);
@@ -2006,7 +2016,8 @@ export function ReviewDetail({
         <header className={REVIEW_BAR}>
           {/* The Review page has no other header: the sidebar opener lives here.
               It draws nothing while the sidebar is open. */}
-          {closable ? <ClosePaneButton onClick={onBack} part="back" /> : <SidebarToggle />}
+          {!closable || barTarget ? <SidebarToggle /> : null}
+          {closable ? <ClosePaneButton onClick={onBack} part="back" /> : null}
           {lead}
           <ReviewCrumb viewMenu={viewMenu} number={number} title={item.title} />
           <div className="flex shrink-0 items-center gap-0.5">
@@ -2016,32 +2027,36 @@ export function ReviewDetail({
                 <span aria-hidden className="bg-border mx-1 h-4 w-px" />
               </>
             ) : null}
-            <Hint label={tPage('previous')} side="bottom">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={tPage('previous')}
-                aria-keyshortcuts="K"
-                disabled={!onPrev}
-                onClick={onPrev}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <CaretUp className="size-4" />
-              </Button>
-            </Hint>
-            <Hint label={tPage('next')} side="bottom">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={tPage('next')}
-                aria-keyshortcuts="J"
-                disabled={!onNext}
-                onClick={onNext}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <CaretDown className="size-4" />
-              </Button>
-            </Hint>
+            {stepper ? (
+              <>
+                <Hint label={tPage('previous')} side="bottom">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={tPage('previous')}
+                    aria-keyshortcuts="K"
+                    disabled={!onPrev}
+                    onClick={onPrev}
+                    className="text-muted-foreground hover:text-foreground"
+                  >
+                    <CaretUp className="size-4" />
+                  </Button>
+                </Hint>
+                <Hint label={tPage('next')} side="bottom">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={tPage('next')}
+                    aria-keyshortcuts="J"
+                    disabled={!onNext}
+                    onClick={onNext}
+                    className="text-muted-foreground hover:text-foreground"
+                  >
+                    <CaretDown className="size-4" />
+                  </Button>
+                </Hint>
+              </>
+            ) : null}
             {change ? (
               <ChangeOverflowMenu item={change} actions={actions} />
             ) : (
@@ -2180,8 +2195,8 @@ export function ReviewDetail({
             confirmUnrated
               ? tRisk('notRated')
               : confirmReason
-              ? tV2(`mergeConfirm.${confirmLevel}`, { reason: confirmReason })
-              : tV2(`mergeConfirm.${confirmLevel}NoReason`)
+                ? tV2('mergeConfirm.high', { reason: confirmReason })
+                : tV2('mergeConfirm.highNoReason')
           }
           confirmLabel={tV2('mergeConfirm.merge')}
           cancelLabel={tV2('mergeConfirm.cancel')}

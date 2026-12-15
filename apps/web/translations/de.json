@@ -1450,17 +1450,9 @@
           "name": "Agenten",
           "description": "Eine Agenten-Seite unter Home in der Seitenleiste. Jede Person chattet privat mit einem Agenten. Der Agent arbeitet im Hintergrund, fragt, wenn er dich braucht, und bringt das Ergebnis zurück."
         },
-        "library": {
-          "name": "Library",
-          "description": "Eine Library-Seite für alles, was Agenten erstellen: Die Apps, die sie bereitstellen, und die Dokumente, Folien, Tabellen und Seiten, die sie veröffentlichen, teilen sich ein Raster, eine Suche und eine Ordnerstruktur, mit einem Tab pro Art und Erstellen für Folien und Tabellen. Ausgeschaltet sind Apps und Artifacts zwei Seiten mit eigenen Zeilen in der Seitenleiste. In Arbeit."
-        },
         "review_automation": {
           "description": "Personen erfahren von vorgeschlagenen Änderungen, die auf Prüfung warten: am 2. Arbeitstag die Person, die die Sitzung gestartet hat, am 5. auch die Personen, die zusammenführen können. Etwa eine Woche nach der letzten Aktivität und einen Tag nach der letzten Erinnerung wird eine noch wartende Änderung verworfen; ihre Arbeit bleibt erhalten, und Wieder öffnen holt sie zurück und startet die Wartezeit neu. Nichts wird wegen seines Alters zusammengeführt.",
           "name": "Prüf-Erinnerungen"
-        },
-        "review_home": {
-          "name": "Review als Startseite",
-          "description": "Beim Öffnen des Workspace erscheint Review, sortiert nach dem, was dich braucht, und Review steht oben in der Seitenleiste. Neue Sitzung öffnet weiterhin den Editor."
         }
       },
       "channelsSwitch": {
@@ -22322,8 +22314,6 @@
       "mergeConfirm": {
         "title": "#{number} zusammenführen?",
         "titleNoNumber": "Diese Änderung zusammenführen?",
-        "medium": "Sie ist als mittleres Risiko eingestuft: {reason}.",
-        "mediumNoReason": "Sie ist als mittleres Risiko eingestuft.",
         "high": "Sie ist als hohes Risiko eingestuft: {reason}.",
         "highNoReason": "Sie ist als hohes Risiko eingestuft.",
         "merge": "Zusammenführen",
@@ -22875,7 +22865,8 @@
     "enabledToast": "Admins können jetzt private Sitzungen, Kanäle und Ordner öffnen",
     "disabledToast": "Private Arbeit ist wieder nur für Inhaber",
     "failedToast": "Diese Einstellung konnte nicht geändert werden",
-    "shareDisclosure": "Workspace-Inhaber und Admins können jede Sitzung in diesem Workspace öffnen, unabhängig von deiner Auswahl hier."
+    "shareDisclosure": "Workspace-Inhaber und Admins können jede Sitzung in diesem Workspace öffnen, unabhängig von deiner Auswahl hier.",
+    "shareSaveUnconfirmed": "Die Zugriffsänderung konnte nicht bestätigt werden. Lade die Seite neu und prüfe vor dem erneuten Speichern, wer Zugriff hat."
   },
   "dataBoundary": {
     "label": "EU-Datengrenze",
@@ -30211,7 +30202,6 @@
     },
     "columnKind": "Art",
     "filterBy": "Filter: {scope}",
-    "library": "Bibliothek",
     "createMore": "Weitere Optionen zum Erstellen",
     "folderMore": "+{count} weitere",
     "typeSection": "Typ",

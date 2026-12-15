@@ -1588,8 +1588,6 @@
       "mergeConfirm": {
         "title": "Mesclar #{{number}}?",
         "titleNoNumber": "Mesclar esta alteração?",
-        "medium": "Ela tem risco médio: {{reason}}.",
-        "mediumNoReason": "Ela tem risco médio.",
         "high": "Ela tem risco alto: {{reason}}.",
         "highNoReason": "Ela tem risco alto.",
         "merge": "Mesclar",

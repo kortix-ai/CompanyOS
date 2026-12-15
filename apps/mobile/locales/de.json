@@ -1588,8 +1588,6 @@
       "mergeConfirm": {
         "title": "#{{number}} zusammenführen?",
         "titleNoNumber": "Diese Änderung zusammenführen?",
-        "medium": "Sie ist als mittleres Risiko eingestuft: {{reason}}.",
-        "mediumNoReason": "Sie ist als mittleres Risiko eingestuft.",
         "high": "Sie ist als hohes Risiko eingestuft: {{reason}}.",
         "highNoReason": "Sie ist als hohes Risiko eingestuft.",
         "merge": "Zusammenführen",

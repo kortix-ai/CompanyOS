@@ -101,7 +101,7 @@ async function loadChat(chatId: string): Promise<ChatRow | null> {
 }
 
 /** Whether the chat's session can take another message: it exists in the project, is not failed and not deleted. */
-async function sessionContinues(projectId: string, sessionId: string | null): Promise<'continues' | 'failed' | 'gone'> {
+export async function sessionContinues(projectId: string, sessionId: string | null): Promise<'continues' | 'failed' | 'gone'> {
   if (!sessionId) return 'gone';
   const [row] = await db
     .select({ status: projectSessions.status, metadata: projectSessions.metadata })
@@ -123,6 +123,56 @@ export async function serializeAgentChat(chat: ChatRow): Promise<BotChat> {
     member_count: 1,
   };
 }
+
+/** The most finished workers a chat open lists, after every running one. */
+const RECENT_WORKERS_MAX = 10;
+
+/**
+ * The caller's chat with an agent, created on first use, as the threaded chat
+ * answers it: no session is created or replaced. `workers`: the sessions on
+ * the chat's threads, every running one, then the newest finished ones.
+ * `session_id`: the newest worker, else the chat's session from before
+ * threads, else `''` (kept for older clients).
+ */
+export async function openThreadedAgentChat(projectId: string, userId: string, agentName: string): Promise<BotChat> {
+  const chat = await upsertAgentChat(projectId, agentName, userId);
+  const rows = await db
+    .select({
+      runId: agentChatRuns.runId,
+      sessionId: agentChatRuns.sessionId,
+      threadRootId: agentChatRuns.threadRootId,
+      status: agentChatRuns.status,
+      createdAt: agentChatRuns.createdAt,
+    })
+    .from(agentChatRuns)
+    .where(and(eq(agentChatRuns.chatId, chat.chatId), eq(agentChatRuns.trigger, 'thread')))
+    .orderBy(sql`(${agentChatRuns.status} = 'running') desc`, desc(agentChatRuns.createdAt))
+    .limit(RECENT_WORKERS_MAX + AGENT_CHAT_WORKERS_LISTED_RUNNING_MAX);
+  const running = rows.filter((row) => row.status === 'running');
+  const finished = rows.filter((row) => row.status !== 'running').slice(0, RECENT_WORKERS_MAX);
+  const workers = [...running, ...finished].map((row) => ({
+    run_id: row.runId,
+    session_id: row.sessionId,
+    thread_root_id: row.threadRootId ?? '',
+    status: (row.status === 'running' ? 'running' : row.status === 'failed' ? 'failed' : 'done') as 'running' | 'done' | 'failed',
+    created_at: row.createdAt.toISOString(),
+  }));
+  const newest = [...rows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+  const legacy = chat.currentSessionId ?? '';
+  return {
+    bot_id: chat.agentName,
+    session_id: newest?.sessionId ?? legacy,
+    generation: 1,
+    // `session_id` names the legacy session itself when no worker exists: it is not repeated as an older one.
+    previous_session_ids: legacy ? [...(newest ? [legacy] : []), ...(await earlierChatSessions(db, chat.chatId, legacy))] : [],
+    chat_id: chat.chatId,
+    workers,
+    member_count: 1,
+  };
+}
+
+/** Running workers a chat open lists at most (the router caps them lower: `AGENT_CHAT_RUNNING_THREADS_MAX`). */
+const AGENT_CHAT_WORKERS_LISTED_RUNNING_MAX = 20;
 
 /** An open ask younger than this holds the chat's session; an older one no longer delays a rotation. */
 const OPEN_ASK_HOLD_MS = 24 * 60 * 60_000;

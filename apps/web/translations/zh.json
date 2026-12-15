@@ -1449,8 +1449,8 @@
           "description": "智能体在 Telnyx 上获得电话号码：可以发短信、打电话并实时通话，人们可以通过短信或电话联系它们。开发中。"
         },
         "kortix_bot": {
-          "name": "Kortix Bot",
-          "description": "侧边栏中“首页”下方的机器人页面。每个人都可以和机器人私聊。机器人在后台工作，需要你时会询问，并带回结果。"
+          "name": "智能体",
+          "description": "侧边栏中“首页”下方的智能体页面。每个人都可以和智能体私聊。智能体在后台工作，需要你时会询问，并带回结果。"
         },
         "library": {
           "name": "Library",
@@ -1810,7 +1810,7 @@
       "loadError": "无法加载此列表",
       "searchGoals": "搜索目标",
       "noMatches": "没有匹配项",
-      "bot": "机器人"
+      "bot": "智能体"
     },
     "customize": "自定义",
     "sessions": "会话",
@@ -26372,8 +26372,7 @@
         "reach": "触达",
         "work": "工作",
         "boundary": "边界",
-        "build": "构建",
-        "bot": "机器人"
+        "build": "构建"
       },
       "rows": {
         "general": "常规",
@@ -26395,8 +26394,7 @@
         "commands": "命令",
         "workspace": "工作区",
         "advanced": "高级"
-      },
-      "botLabel": "机器人设置"
+      }
     },
     "meta": {
       "default": "默认",
@@ -26433,10 +26431,7 @@
       "instructionsTitle": "指令",
       "noInstructions": "还没有指令",
       "instructionsUnavailable": "无法读取说明文件。请稍后重试。",
-      "usesTitle": "它可以使用的内容",
-      "botPersonal": "个人机器人",
-      "botTeam": "团队机器人",
-      "botDefault": "默认机器人"
+      "usesTitle": "它可以使用的内容"
     },
     "people": {
       "manage": "管理访问",
@@ -26453,11 +26448,7 @@
       "ownedHint": "{name} 归你所有。被授予 {name} 的人都可以使用它，各自在自己的聊天中。",
       "grantsTitle": "谁可以使用",
       "grantsHint": "被授予 {name} 的人都可以使用它，各自在自己的聊天中。",
-      "grantsCount": "已授予 {count, plural, =0 {尚无任何人} other {# 个人或群组}}。每个人都有自己与 {name} 的聊天。",
-      "botTeamTitle": "团队机器人",
-      "botShareDescription": "工作区中的每个人都可以在各自的聊天中使用 {name}。它将成为团队机器人。",
-      "botShared": "{name} 现在是团队机器人",
-      "botShareFailed": "无法共享机器人"
+      "grantsCount": "已授予 {count, plural, =0 {尚无任何人} other {# 个人或群组}}。每个人都有自己与 {name} 的聊天。"
     },
     "identity": {
       "failed": "无法更改设置",
@@ -29941,7 +29932,7 @@
       "members": "成员",
       "review": "审核",
       "setup": "完成设置",
-      "bots": "机器人"
+      "bots": "智能体"
     },
     "sections": {
       "agents": "智能体",
@@ -30454,16 +30445,16 @@
     "trigger": "触发器"
   },
   "botPage": {
-    "title": "机器人",
-    "description": "机器人在后台工作，并把结果带给你。",
-    "newBot": "新建机器人",
+    "title": "智能体",
+    "description": "智能体在后台工作，并把结果带给你。",
+    "newBot": "新建智能体",
     "pickDescription": "你和它的私聊会在这里打开。",
-    "loadFailed": "无法加载机器人",
-    "botLoadFailed": "无法加载此机器人",
-    "botLoadFailedDescription": "机器人会继续在后台工作。",
-    "notFoundTitle": "此机器人已不存在",
+    "loadFailed": "无法加载智能体",
+    "botLoadFailed": "无法加载此智能体",
+    "botLoadFailedDescription": "智能体会继续在后台工作。",
+    "notFoundTitle": "此智能体已不存在",
     "notFoundDescription": "它已被删除，或你无权使用。",
-    "backToBots": "返回机器人",
+    "backToBots": "返回智能体",
     "tryAgain": "重试",
     "archivedGroup": "已归档",
     "status": {
@@ -30472,30 +30463,30 @@
       "archived": "已归档"
     },
     "create": {
-      "title": "新建机器人",
-      "description": "机器人在后台工作，并把结果带给你。",
+      "title": "新建智能体",
+      "description": "智能体在后台工作，并把结果带给你。",
       "nameLabel": "名称",
       "namePlaceholder": "发布说明",
       "nameRequired": "名称为必填项",
       "instructionsLabel": "指令",
-      "instructionsPlaceholder": "留空时，机器人会根据名称判断自己的工作",
+      "instructionsPlaceholder": "留空时，智能体会根据名称判断自己的工作",
       "visibilityLabel": "谁可以使用",
       "visibilityPrivate": "仅我",
       "visibilityWorkspace": "工作区中的所有人",
-      "submit": "创建机器人",
+      "submit": "创建智能体",
       "cancel": "取消",
-      "created": "已创建机器人",
-      "failed": "无法创建机器人。请重试。",
+      "created": "已创建智能体",
+      "failed": "无法创建智能体。请重试。",
       "descriptionLabel": "描述",
       "descriptionPlaceholder": "用一句话说明它做什么",
-      "pickTitle": "你的机器人要做什么？",
+      "pickTitle": "你的智能体要做什么？",
       "pickDescription": "从模板开始，或从零开始。下一步可以编辑所有内容。",
       "searchPlaceholder": "搜索模板",
       "clearSearch": "清除搜索",
       "templatesLabel": "模板",
       "scratchName": "从零开始",
       "scratchTagline": "有名称就能开始",
-      "scratchDescription": "一个空白机器人。给它起个名字，现在或以后再添加指令。",
+      "scratchDescription": "一个空白智能体。给它起个名字，现在或以后再添加指令。",
       "previewInstructions": "指令",
       "noMatch": "没有与搜索匹配的模板",
       "continue": "继续",
@@ -30507,14 +30498,14 @@
         "operations": "运营"
       },
       "showAll": "显示全部模板",
-      "customTitle": "你自己的机器人"
+      "customTitle": "你自己的智能体"
     },
     "chat": {
       "privateHint": "私聊。只有你能看到。",
       "placeholder": "给 {name} 发消息",
       "openFailed": "无法打开聊天",
-      "openFailedDescription": "机器人会保留它的工作和记忆。",
-      "startFailed": "无法启动机器人",
+      "openFailedDescription": "智能体会保留它的工作和记忆。",
+      "startFailed": "无法启动智能体",
       "newMessages": "新消息",
       "earlier": "显示更早的消息",
       "today": "今天 {time}",
@@ -30543,7 +30534,7 @@
       "notSent": "未发送",
       "retry": "重试",
       "reattachToRetry": "重新附加文件后即可重试",
-      "noAccessLine": "你已无法再与此机器人聊天。",
+      "noAccessLine": "你已无法再与此智能体聊天。",
       "sendFailed": "无法发送消息",
       "reply": "回复",
       "replyingTo": "回复 {name}",
@@ -30552,6 +30543,8 @@
       "earlierFailed": "无法加载更早的消息。",
       "dismissFailed": "无法关闭此问题。请重试。",
       "waitsElsewhere": "{count, plural, other {# 个请求在此聊天之外等待}}",
+      "threadNeedsInput": "{count, plural, other {# 个会话串需要你的回复}}",
+      "answerInThread": "回答",
       "openAsk": "打开",
       "votedWaiting": "{count, plural, other {已对 # 个问题投票 · 等待其他人}}",
       "reminder": "提醒",
@@ -30562,7 +30555,20 @@
       "remindTomorrow": "明天",
       "remindPrompt": "提醒我：{text}",
       "reminderSet": "已设置 {time} 的提醒",
-      "reminderFailed": "提醒未能设置"
+      "reminderFailed": "提醒未能设置",
+      "threadReplies": "{count, plural, other {# 条回复}}",
+      "threadMoreReplies": "{count, plural, other {另外 # 条回复}}",
+      "threadWorking": "工作中",
+      "openThread": "打开话题",
+      "threadTitle": "话题",
+      "closeThread": "关闭话题",
+      "threadPlaceholder": "在话题中回复",
+      "viewWork": "查看工作",
+      "threadLimit": "{name} 已在处理 5 个话题。请在其中一个话题中回复，或等其中一个完成后再试。",
+      "threadsHint": "每条消息都会开启一个话题。",
+      "driveFilesOnly": "此文件无法在这里发送。请发送设备上、你的文件夹或智能体文件夹中的文件。",
+      "uploadFailed": "文件未上传。请重试。",
+      "threadLoadFailed": "无法加载此话题"
     },
     "panel": {
       "label": "{name} 的详情",
@@ -30691,27 +30697,27 @@
     },
     "startFromTemplate": "或从模板开始",
     "sidebar": {
-      "search": "搜索机器人",
-      "noMatch": "没有匹配的机器人",
-      "empty": "还没有机器人",
-      "loadFailed": "无法加载机器人",
+      "search": "搜索智能体",
+      "noMatch": "没有匹配的智能体",
+      "empty": "还没有智能体",
+      "loadFailed": "无法加载智能体",
       "archived": "已归档",
-      "allBots": "所有机器人",
-      "showBots": "显示机器人",
-      "hideBots": "隐藏机器人",
+      "allBots": "所有智能体",
+      "showBots": "显示智能体",
+      "hideBots": "隐藏智能体",
       "showArchived": "显示已归档"
     },
     "home": {
       "templates": "从模板开始",
-      "loadFailed": "无法加载机器人",
-      "loadFailedDescription": "机器人会继续在后台工作。",
+      "loadFailed": "无法加载智能体",
+      "loadFailedDescription": "智能体会继续在后台工作。",
       "groups": {
         "needsYou": "需要你",
         "working": "工作中",
         "idle": "空闲",
         "archived": "已归档"
       },
-      "search": "搜索机器人"
+      "search": "搜索智能体"
     },
     "header": {
       "settings": "设置",
@@ -30725,8 +30731,8 @@
       "empty": "此工作区未连接任何应用",
       "connect": "连接应用",
       "loadFailed": "应用未加载",
-      "lockedNote": "机器人 {agent} 不能使用的应用保持关闭。",
-      "editAgent": "编辑机器人"
+      "lockedNote": "代理 {agent} 不能使用的应用保持关闭。",
+      "editAgent": "编辑代理"
     },
     "details": {
       "nameLabel": "名称",
@@ -30744,7 +30750,7 @@
       "navPeople": "成员",
       "navChannels": "频道",
       "groupBehavior": "行为",
-      "navAgent": "机器人",
+      "navAgent": "智能体",
       "navApps": "应用",
       "navMemory": "记忆",
       "instructions": "指令",
@@ -30783,14 +30789,14 @@
     },
     "viewTemplates": "查看模板",
     "templates": {
-      "title": "机器人模板",
-      "fact": "{count, plural, other {共 # 个模板}}。每个模板都会填好新机器人的名称、描述和说明。",
+      "title": "智能体模板",
+      "fact": "{count, plural, other {共 # 个模板}}。每个模板都会填好新智能体的名称、描述和说明。",
       "categories": "分类",
       "all": "全部",
       "featured": "精选",
       "allTemplates": "全部模板",
       "create": "使用模板",
-      "createFrom": "从 {name} 创建机器人"
+      "createFrom": "从 {name} 创建智能体"
     },
     "tasks": {
       "app": "运行中的应用",
@@ -30852,14 +30858,14 @@
     "add": {
       "label": "添加任务",
       "placeholder": "添加任务，{bot} 立即开始处理",
-      "yourBot": "你的机器人",
-      "botPicker": "选择机器人",
-      "botPicked": "机器人：{bot}。选择其他",
-      "botSearch": "搜索机器人"
+      "yourBot": "你的智能体",
+      "botPicker": "选择智能体",
+      "botPicked": "智能体：{bot}。选择其他",
+      "botSearch": "搜索智能体"
     },
     "filter": {
-      "label": "显示某个机器人的任务",
-      "all": "所有机器人"
+      "label": "显示某个智能体的任务",
+      "all": "所有智能体"
     },
     "empty": {
       "title": "还没有任务",
@@ -31362,17 +31368,17 @@
       "untitledTask": "未命名任务"
     },
     "home": {
-      "title": "所有机器人",
-      "tabs": "机器人分组",
+      "title": "所有智能体",
+      "tabs": "智能体分组",
       "personal": "个人",
       "team": "团队",
-      "createBot": "新建机器人",
+      "createBot": "新建智能体",
       "needsYou": "需要你",
       "sessions": "任务",
-      "emptyPersonalTitle": "还没有个人机器人",
-      "emptyPersonalDescription": "创建一个只有你能使用的机器人。",
-      "emptyTeamTitle": "还没有团队机器人",
-      "emptyTeamDescription": "与工作区共享的机器人会显示在这里。",
+      "emptyPersonalTitle": "还没有个人智能体",
+      "emptyPersonalDescription": "创建一个只有你能使用的智能体。",
+      "emptyTeamTitle": "还没有团队智能体",
+      "emptyTeamDescription": "与工作区共享的智能体会显示在这里。",
       "activityLoadFailed": "未能加载智能体活动",
       "tasksNeedYou": "{count, plural, other {# 项任务需要你处理}}",
       "openTasks": "打开任务"
@@ -31385,7 +31391,7 @@
     "page": {
       "files": {
         "tab": "文件夹",
-        "label": "机器人文件",
+        "label": "智能体文件",
         "off": "{name} 的文件夹已关闭。请在其设置中开启。",
         "loadFailed": "文件未加载",
         "empty": "{name} 还没有保存任何文件。",

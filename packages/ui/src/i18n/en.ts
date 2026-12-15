@@ -949,8 +949,8 @@ const catalog = {
           "description": "Agents get phone numbers on Telnyx: they send texts, make calls and talk live, and people reach them by text or call. Work in progress."
         },
         "kortix_bot": {
-          "name": "Kortix Bot",
-          "description": "A Bot page under Home in the sidebar rail. Each person chats with a bot in private. The bot works in the background, asks when it needs you and brings back the result."
+          "name": "Agents",
+          "description": "An Agents page under Home in the sidebar rail. Each person chats with an agent in private. The agent works in the background, asks when it needs you and brings back the result."
         },
         "library": {
           "name": "Library",
@@ -1278,7 +1278,7 @@ const catalog = {
       "loadError": "Could not load this list",
       "searchGoals": "Search goals",
       "noMatches": "No matches",
-      "bot": "Bots"
+      "bot": "Agents"
     },
     "customize": "Customize",
     "sessions": "Sessions",
@@ -9569,8 +9569,7 @@ const catalog = {
         "reach": "Reach",
         "work": "Work",
         "boundary": "Boundary",
-        "build": "Build",
-        "bot": "Bot"
+        "build": "Build"
       },
       "rows": {
         "general": "General",
@@ -9592,8 +9591,7 @@ const catalog = {
         "commands": "Commands",
         "workspace": "Workspace",
         "advanced": "Advanced"
-      },
-      "botLabel": "Bot settings"
+      }
     },
     "meta": {
       "default": "Default",
@@ -9630,10 +9628,7 @@ const catalog = {
       "instructionsTitle": "Instructions",
       "noInstructions": "No instructions yet",
       "instructionsUnavailable": "The instructions file could not be read. Try again later.",
-      "usesTitle": "What it can use",
-      "botPersonal": "Personal Bot",
-      "botTeam": "Team Bot",
-      "botDefault": "Default Bot"
+      "usesTitle": "What it can use"
     },
     "people": {
       "manage": "Manage access",
@@ -9650,11 +9645,7 @@ const catalog = {
       "ownedHint": "You own {name}. Everyone granted it can use it, each in their own chat.",
       "grantsTitle": "Who can use it",
       "grantsHint": "People granted {name} can use it, each in their own chat.",
-      "grantsCount": "Granted to {count, plural, =0 {no one yet} one {# person or group} other {# people or groups}}. Each gets their own chat with {name}.",
-      "botTeamTitle": "Team Bot",
-      "botShareDescription": "Everyone in the workspace can use {name}, each in their own chat. It becomes a Team Bot.",
-      "botShared": "{name} is now a Team Bot",
-      "botShareFailed": "Could not share the bot"
+      "grantsCount": "Granted to {count, plural, =0 {no one yet} one {# person or group} other {# people or groups}}. Each gets their own chat with {name}."
     },
     "identity": {
       "failed": "Could not change the setting",
@@ -13346,16 +13337,16 @@ const catalog = {
     "trigger": "Trigger"
   },
   "botPage": {
-    "title": "Bots",
-    "description": "A bot works in the background and brings you the result.",
-    "newBot": "New Bot",
+    "title": "Agents",
+    "description": "An agent works in the background and brings you the result.",
+    "newBot": "New agent",
     "pickDescription": "Your private chat with it opens here.",
-    "loadFailed": "Could not load bots",
-    "botLoadFailed": "Could not load this bot",
-    "botLoadFailedDescription": "The bot keeps working in the background.",
-    "notFoundTitle": "This bot is gone",
+    "loadFailed": "Could not load agents",
+    "botLoadFailed": "Could not load this agent",
+    "botLoadFailedDescription": "The agent keeps working in the background.",
+    "notFoundTitle": "This agent is gone",
     "notFoundDescription": "It was removed, or you cannot use it.",
-    "backToBots": "Back to bots",
+    "backToBots": "Back to agents",
     "tryAgain": "Try again",
     "archivedGroup": "Archived",
     "status": {
@@ -13364,30 +13355,30 @@ const catalog = {
       "archived": "Archived"
     },
     "create": {
-      "title": "New Bot",
-      "description": "A bot works in the background and brings you the result.",
+      "title": "New agent",
+      "description": "An agent works in the background and brings you the result.",
       "nameLabel": "Name",
       "namePlaceholder": "Release notes",
       "nameRequired": "Name is required",
       "instructionsLabel": "Instructions",
-      "instructionsPlaceholder": "Leave empty and the bot works out its job from its name",
+      "instructionsPlaceholder": "Leave empty and the agent works out its job from its name",
       "visibilityLabel": "Who can use it",
       "visibilityPrivate": "Only me",
       "visibilityWorkspace": "Everyone in the workspace",
-      "submit": "Create Bot",
+      "submit": "Create agent",
       "cancel": "Cancel",
-      "created": "Bot created",
-      "failed": "Could not create the bot. Try again.",
+      "created": "Agent created",
+      "failed": "Could not create the agent. Try again.",
       "descriptionLabel": "Description",
       "descriptionPlaceholder": "One line on what it does",
-      "pickTitle": "What should your bot do?",
+      "pickTitle": "What should your agent do?",
       "pickDescription": "Start from a template or from scratch. You can edit everything on the next step.",
       "searchPlaceholder": "Search templates",
       "clearSearch": "Clear search",
       "templatesLabel": "Templates",
       "scratchName": "Start from scratch",
       "scratchTagline": "A name is enough to start",
-      "scratchDescription": "An empty bot. Give it a name and add instructions now or later.",
+      "scratchDescription": "An empty agent. Give it a name and add instructions now or later.",
       "previewInstructions": "Instructions",
       "noMatch": "No template matches your search",
       "continue": "Continue",
@@ -13399,14 +13390,14 @@ const catalog = {
         "operations": "Operations"
       },
       "showAll": "Show all templates",
-      "customTitle": "A bot of your own"
+      "customTitle": "An agent of your own"
     },
     "chat": {
       "privateHint": "Private chat. Only you see it.",
       "placeholder": "Message {name}",
       "openFailed": "Could not open the chat",
-      "openFailedDescription": "The bot keeps its work and memory.",
-      "startFailed": "Could not start the bot",
+      "openFailedDescription": "The agent keeps its work and memory.",
+      "startFailed": "Could not start the agent",
       "newMessages": "New messages",
       "earlier": "Show earlier messages",
       "today": "Today {time}",
@@ -13435,7 +13426,7 @@ const catalog = {
       "notSent": "Not sent",
       "retry": "Retry",
       "reattachToRetry": "Attach the file again to retry",
-      "noAccessLine": "You can no longer chat with this bot.",
+      "noAccessLine": "You can no longer chat with this agent.",
       "sendFailed": "Could not send the message",
       "reply": "Reply",
       "replyingTo": "Replying to {name}",
@@ -13444,6 +13435,8 @@ const catalog = {
       "earlierFailed": "Could not load earlier messages.",
       "dismissFailed": "Could not dismiss the question. Try again.",
       "waitsElsewhere": "{count, plural, one {# ask waits outside this chat} other {# asks wait outside this chat}}",
+      "threadNeedsInput": "{count, plural, one {A thread needs your input} other {# threads need your input}}",
+      "answerInThread": "Answer",
       "openAsk": "Open",
       "votedWaiting": "{count, plural, one {Voted on # question · waiting for others} other {Voted on # questions · waiting for others}}",
       "reminder": "Reminder",
@@ -13454,7 +13447,20 @@ const catalog = {
       "remindTomorrow": "Tomorrow",
       "remindPrompt": "Remind me about: {text}",
       "reminderSet": "Reminder set for {time}",
-      "reminderFailed": "The reminder was not set"
+      "reminderFailed": "The reminder was not set",
+      "threadReplies": "{count, plural, one {# reply} other {# replies}}",
+      "threadMoreReplies": "{count, plural, one {# more reply} other {# more replies}}",
+      "threadWorking": "Working",
+      "openThread": "Open thread",
+      "threadTitle": "Thread",
+      "closeThread": "Close thread",
+      "threadPlaceholder": "Reply in thread",
+      "viewWork": "View work",
+      "threadLimit": "{name} is already working on 5 threads. Reply in one, or try again when one finishes.",
+      "threadsHint": "Each message starts its own thread.",
+      "driveFilesOnly": "This file can't be sent here. Send a file from your device, your folder, or the Agent's folder.",
+      "uploadFailed": "The file did not upload. Try again.",
+      "threadLoadFailed": "Could not load this thread"
     },
     "panel": {
       "label": "{name} details",
@@ -13583,27 +13589,27 @@ const catalog = {
     },
     "startFromTemplate": "Or start from a template",
     "sidebar": {
-      "search": "Search bots",
-      "noMatch": "No bots match",
-      "empty": "No bots yet",
-      "loadFailed": "Could not load bots",
+      "search": "Search agents",
+      "noMatch": "No agents match",
+      "empty": "No agents yet",
+      "loadFailed": "Could not load agents",
       "archived": "Archived",
-      "allBots": "All bots",
-      "showBots": "Show bots",
-      "hideBots": "Hide bots",
+      "allBots": "All agents",
+      "showBots": "Show agents",
+      "hideBots": "Hide agents",
       "showArchived": "Show archived"
     },
     "home": {
       "templates": "Start from a template",
-      "loadFailed": "Could not load bots",
-      "loadFailedDescription": "Bots keep working in the background.",
+      "loadFailed": "Could not load agents",
+      "loadFailedDescription": "Agents keep working in the background.",
       "groups": {
         "needsYou": "Needs you",
         "working": "Working",
         "idle": "Idle",
         "archived": "Archived"
       },
-      "search": "Search bots"
+      "search": "Search agents"
     },
     "header": {
       "settings": "Settings",
@@ -13617,8 +13623,8 @@ const catalog = {
       "empty": "No apps connected in this workspace",
       "connect": "Connect apps",
       "loadFailed": "Apps did not load",
-      "lockedNote": "Apps the bot {agent} cannot use stay off.",
-      "editAgent": "Edit bot"
+      "lockedNote": "Apps the agent {agent} cannot use stay off.",
+      "editAgent": "Edit agent"
     },
     "details": {
       "nameLabel": "Name",
@@ -13636,7 +13642,7 @@ const catalog = {
       "navPeople": "People",
       "navChannels": "Channels",
       "groupBehavior": "Behavior",
-      "navAgent": "Bot",
+      "navAgent": "Agent",
       "navApps": "Apps",
       "navMemory": "Memory",
       "instructions": "Instructions",
@@ -13675,14 +13681,14 @@ const catalog = {
     },
     "viewTemplates": "View templates",
     "templates": {
-      "title": "Bot templates",
-      "fact": "{count, plural, one {# template} other {# templates}}. Each one fills in a new bot's name, description and instructions.",
+      "title": "Agent templates",
+      "fact": "{count, plural, one {# template} other {# templates}}. Each one fills in a new agent's name, description and instructions.",
       "categories": "Categories",
       "all": "All",
       "featured": "Featured",
       "allTemplates": "All templates",
       "create": "Use template",
-      "createFrom": "Create a bot from {name}"
+      "createFrom": "Create an agent from {name}"
     },
     "tasks": {
       "app": "Live app",
@@ -13744,14 +13750,14 @@ const catalog = {
     "add": {
       "label": "Add a task",
       "placeholder": "Add a task and {bot} starts on it",
-      "yourBot": "your bot",
-      "botPicker": "Choose the bot",
-      "botPicked": "Bot: {bot}. Choose another",
-      "botSearch": "Search bots"
+      "yourBot": "your agent",
+      "botPicker": "Choose the agent",
+      "botPicked": "Agent: {bot}. Choose another",
+      "botSearch": "Search agents"
     },
     "filter": {
-      "label": "Show the tasks of one bot",
-      "all": "All bots"
+      "label": "Show the tasks of one agent",
+      "all": "All agents"
     },
     "empty": {
       "title": "No tasks yet",
@@ -14226,17 +14232,17 @@ const catalog = {
       "untitledTask": "Untitled task"
     },
     "home": {
-      "title": "All bots",
-      "tabs": "Bot groups",
+      "title": "All agents",
+      "tabs": "Agent groups",
       "personal": "Personal",
       "team": "Team",
-      "createBot": "New Bot",
+      "createBot": "New agent",
       "needsYou": "Needs you",
       "sessions": "Tasks",
-      "emptyPersonalTitle": "No personal bots yet",
-      "emptyPersonalDescription": "Create a bot that only you can use.",
-      "emptyTeamTitle": "No team bots yet",
-      "emptyTeamDescription": "Bots shared with the workspace show here.",
+      "emptyPersonalTitle": "No personal agents yet",
+      "emptyPersonalDescription": "Create an agent that only you can use.",
+      "emptyTeamTitle": "No team agents yet",
+      "emptyTeamDescription": "Agents shared with the workspace show here.",
       "activityLoadFailed": "Agent activity did not load",
       "tasksNeedYou": "{count, plural, one {# task needs you} other {# tasks need you}}",
       "openTasks": "Open Tasks"
@@ -14249,7 +14255,7 @@ const catalog = {
     "page": {
       "files": {
         "tab": "Folder",
-        "label": "Bot files",
+        "label": "Agent files",
         "off": "{name}'s folder is off. Turn it on in its settings.",
         "loadFailed": "Files did not load",
         "empty": "{name} has not saved a file yet.",

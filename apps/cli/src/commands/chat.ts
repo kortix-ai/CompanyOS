@@ -4,7 +4,7 @@
  *
  * The DM is stored apart from the sessions that do the work, Slack style: it
  * holds every prompt the person sends and every message the agent posts. The
- * platform posts the last message of each chat-session turn by itself; `post`
+ * platform posts the last message of each thread worker's turn in its thread; `post`
  * is for a message before that (a question while working, a file, the result
  * of long work) and for a task session, which never posts by itself.
  *
@@ -46,9 +46,11 @@ const HELP = help`Usage: kortix board post|history [<agent>] [options]
 An agent's chat with a person holds every prompt the person sends and every
 message the agent posts; the work runs in the sessions it links to.
 
-In the agent's chat session, the last message of each turn is posted for you.
-Post earlier with kortix board post: a question while you work, a file, the
-result of long work. A task session never posts by itself: post from it.
+The chat has threads, and each thread has its own session. In it, the last
+message of each turn is posted in that thread for you. Post earlier with
+kortix board post (it posts in your thread): a question while you work, a
+file, the result of long work. A task session never posts by itself: post
+from it.
 
 Subcommands:
   post "<text>"             Post a message to the person now. "-" reads the
@@ -70,6 +72,8 @@ Options:
   --limit <n>               history: messages per page, 1 to 200 (default 50).
   --before <seq>            history: only messages before this one.
   --search <text>           history: only messages that contain this text.
+  --thread <root_id>        history: only one thread, its root message and
+                            every reply in it. Default: the whole chat.
   --in <duration>           remind: fire once after this long: 30s, 10m, 2h, 1d.
   --at <iso>                remind: fire once at this instant (ISO 8601).
   --every <duration>        remind: repeat on this period (at least 5m).
@@ -87,6 +91,7 @@ Examples:
   kortix board post "Here is the deck." --file /workspace/out/deck.pdf
   kortix board post - < summary.md
   kortix board history --search invoice
+  kortix board history --thread 3f1c8a52-9b7e-4c1d-8f2a-6e5d4c3b2a19
   kortix board history ledger --limit 20
   kortix board remind "Remind them to call the vendor." --in 2h
   kortix board suggest "Review pull request 12" --detail "You are the reviewer; it is open since Monday."
@@ -102,6 +107,8 @@ const PAGE_MAX = 200;
 const FILES_MAX = 10;
 /** `BotMessagesQuerySchema.q` max. */
 const SEARCH_MAX = 200;
+/** `BotMessagesQuerySchema.thread_root_id`: a message id. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** One stored message of the DM (`BotMessage` in the contract). */
 export interface ChatMessage {
@@ -113,9 +120,11 @@ export interface ChatMessage {
   session_id: string | null;
   run_id: string | null;
   task_id: string | null;
+  /** The thread's root message; null for a top-level message (a thread root itself). */
+  thread_root_id?: string | null;
   text: string;
   files: Array<{ path: string; kind: string }>;
-  source: 'person' | 'cli' | 'auto';
+  source: 'person' | 'cli' | 'auto' | 'notice';
   created_at: string;
 }
 
@@ -138,13 +147,15 @@ export function authorLabel(message: Pick<ChatMessage, 'author'>, reader: ChatRe
 }
 
 /** The human rendering of one page, oldest first, with the command for the page before it. Pure. */
-export function renderHistory(page: ChatMessagesPage, reader: ChatReader, opts: { search?: string; limit?: number } = {}): string {
+export function renderHistory(page: ChatMessagesPage, reader: ChatReader, opts: { search?: string; limit?: number; thread?: string } = {}): string {
   if (page.messages.length === 0) {
     return opts.search ? `  ${C.dim}No messages contain "${terminalName(opts.search)}".${C.reset}\n` : `  ${C.dim}No messages yet.${C.reset}\n`;
   }
   const out: string[] = [];
   for (const message of page.messages) {
-    out.push(`${C.bold}#${message.seq}${C.reset}  ${authorLabel(message, reader)} ${C.dim}· ${formatUtcInstant(message.created_at)}${C.reset}`);
+    // A reply names its thread, so `--thread <root_id>` can read the rest of it; a thread read names none.
+    const thread = message.thread_root_id && !opts.thread ? ` · in thread ${message.thread_root_id}` : '';
+    out.push(`${C.bold}#${message.seq}${C.reset}  ${authorLabel(message, reader)} ${C.dim}· ${formatUtcInstant(message.created_at)}${thread}${C.reset}`);
     for (const line of terminalText(message.text).split('\n')) out.push(`  ${line}`);
     for (const file of message.files) out.push(`  ${C.dim}file${C.reset}  ${terminalName(file.path)}`);
     out.push('');
@@ -155,6 +166,7 @@ export function renderHistory(page: ChatMessagesPage, reader: ChatReader, opts: 
     words.push(`--before ${page.messages[0].seq}`);
     if (opts.limit !== undefined) words.push(`--limit ${opts.limit}`);
     if (opts.search) words.push(`--search ${JSON.stringify(opts.search)}`);
+    if (opts.thread) words.push(`--thread ${opts.thread}`);
     out.push(`${C.dim}Older messages: ${terminalName(words.join(' '))}${C.reset}`, '');
   }
   return out.join('\n');
@@ -204,7 +216,7 @@ export async function runChat(argv: string[]): Promise<number> {
   }
   if (verb !== 'post' && verb !== 'send' && verb !== 'history' && verb !== 'remind') return fail(`Unknown subcommand ${verb}. Run kortix board --help.`);
   const isPost = verb === 'post' || verb === 'send';
-  let flags: { files: string[]; limit?: string; before?: string; search?: string; project?: string; host?: string };
+  let flags: { files: string[]; limit?: string; before?: string; search?: string; thread?: string; project?: string; host?: string };
   let json = false;
   try {
     flags = {
@@ -212,6 +224,7 @@ export async function runChat(argv: string[]): Promise<number> {
       limit: takeFlagValue(rest, ['--limit']),
       before: takeFlagValue(rest, ['--before']),
       search: takeFlagValue(rest, ['--search']),
+      thread: takeFlagValue(rest, ['--thread']),
       project: takeFlagValue(rest, ['--project', '--workspace']),
       host: takeFlagValue(rest, ['--host']),
     };
@@ -230,10 +243,11 @@ export async function runChat(argv: string[]): Promise<number> {
   let limit: number | undefined;
   let before: number | undefined;
   let search: string | undefined;
+  let thread: string | undefined;
   let agent: string | undefined;
   if (isPost) {
-    if (flags.limit !== undefined || flags.before !== undefined || flags.search !== undefined) {
-      return fail('--limit, --before and --search are for kortix board history.');
+    if (flags.limit !== undefined || flags.before !== undefined || flags.search !== undefined || flags.thread !== undefined) {
+      return fail('--limit, --before, --search and --thread are for kortix board history.');
     }
     if (rest.length === 0) return missing('the text: kortix board post "<text>", or - to read it from stdin');
     // Outside a session, `post <agent> "<text>"` is a person, who writes in the chat itself (below).
@@ -284,6 +298,10 @@ export async function runChat(argv: string[]): Promise<number> {
       if (!search) return missing('the text to search for: --search <text>');
       if (search.length > SEARCH_MAX) return fail(`--search has ${search.length} characters; at most ${SEARCH_MAX}.`);
     }
+    if (flags.thread !== undefined) {
+      thread = flags.thread.trim().toLowerCase();
+      if (!UUID.test(thread)) return fail(`--thread must be the id of a thread's root message (a UUID), not "${flags.thread}".`);
+    }
   }
 
   // Who reads or writes: the session this CLI runs in, or a person naming an agent.
@@ -328,13 +346,13 @@ export async function runChat(argv: string[]): Promise<number> {
       }
       return 0;
     }
-    const params = query({ before, limit, q: search });
+    const params = query({ before, limit, q: search, thread_root_id: thread });
     const path = own
       ? `${base}/sessions/${encodeURIComponent(own.sessionId)}/chat-messages${params}`
       : `${base}/bots/${encodeURIComponent(agent!)}/messages${params}`;
     const page = await client.get<ChatMessagesPage>(path);
     if (json) emitJson(page);
-    else process.stdout.write(renderHistory(page, own ? { kind: 'session' } : { kind: 'person', agent: agent! }, { search, limit }));
+    else process.stdout.write(renderHistory(page, own ? { kind: 'session' } : { kind: 'person', agent: agent! }, { search, limit, thread }));
     return 0;
   } catch (err) {
     return surfaceApiError(err);

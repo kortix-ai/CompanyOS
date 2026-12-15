@@ -1635,7 +1635,7 @@
     "openReviewHint": "打开 Review"
   },
   "bots": {
-    "section": "机器人",
+    "section": "智能体",
     "needsYouLabel_other": "{{name}}，{{count}} 项需要你处理",
     "workingLabel": "{{name}}，工作中",
     "askLabel": "{{title}}，需要你处理",
@@ -1658,6 +1658,32 @@
         "change_request": "变更请求",
         "goal": "目标"
       }
+    },
+    "chat": {
+      "placeholder": "给 {{name}} 发消息",
+      "empty": "每条消息都会开启一个话题,{{name}} 会在其中回复。",
+      "reply": "回复",
+      "replies_one": "{{count}} 条回复",
+      "replies_other": "{{count}} 条回复",
+      "replyLabel": "在话题中回复,{{replies}}",
+      "earlierReplies_one": "显示 {{count}} 条更早的回复",
+      "earlierReplies_other": "显示 {{count}} 条更早的回复",
+      "working": "工作中",
+      "replyingTo": "回复“{{excerpt}}”",
+      "replyingInThread": "在话题中回复",
+      "cancelReply": "取消回复",
+      "threadLimit": "{{name}} 已在处理 5 个话题。请在其中一个话题中回复，或等其中一个完成后重试。",
+      "sendFailed": "发送失败,请重试。",
+      "loadFailed": "无法加载此聊天。",
+      "tryAgain": "重试",
+      "earlierConversation": "更早的对话",
+      "viewWork": "查看工作",
+      "notFoundTitle": "此智能体已不存在",
+      "notFoundDescription": "它已被删除，或你无权使用。",
+      "threadNeedsInput_one": "有一个话题需要你的输入",
+      "threadNeedsInput_other": "{{count}} 个话题需要你的输入",
+      "answerInThread": "回答",
+      "answerFailed": "回答发送失败，请重试。"
     }
   }
 }

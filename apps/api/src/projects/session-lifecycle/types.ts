@@ -201,6 +201,12 @@ export interface CreateSessionCommand {
    * task instead of making a Bot-started task.
    */
   botTaskId?: string | null;
+  /**
+   * With `botChatId`: the session is the worker of one thread of that agent chat, the thread
+   * whose root message is this id (agent-bots/threads.ts). Set only by the chat's router, never
+   * from a request body: session create records a `thread` run instead of a `chat` run.
+   */
+  agentChatThreadRootId?: string | null;
 }
 
 export interface QueuedCreateSessionPayload {
@@ -225,6 +231,8 @@ export interface QueuedCreateSessionPayload {
   botChatId?: string | null;
   /** `CreateSessionCommand.botTaskId`, so a queued task create still links its task. */
   botTaskId?: string | null;
+  /** `CreateSessionCommand.agentChatThreadRootId`, so a queued thread create stays a thread worker. */
+  agentChatThreadRootId?: string | null;
 }
 
 export interface ContinueSessionCommand {

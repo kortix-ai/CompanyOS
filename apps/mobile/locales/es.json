@@ -1647,7 +1647,7 @@
     "openReviewHint": "Abre Review"
   },
   "bots": {
-    "section": "Bots",
+    "section": "Agentes",
     "needsYouLabel_one": "{{name}}, {{count}} elemento te necesita",
     "needsYouLabel_other": "{{name}}, {{count}} elementos te necesitan",
     "workingLabel": "{{name}}, trabajando",
@@ -1672,6 +1672,32 @@
         "change_request": "Solicitud de cambio",
         "goal": "Objetivo"
       }
+    },
+    "chat": {
+      "placeholder": "Mensaje para {{name}}",
+      "empty": "Cada mensaje inicia un hilo. {{name}} responde en él.",
+      "reply": "Responder",
+      "replies_one": "{{count}} respuesta",
+      "replies_other": "{{count}} respuestas",
+      "replyLabel": "Responder en el hilo, {{replies}}",
+      "earlierReplies_one": "Mostrar {{count}} respuesta anterior",
+      "earlierReplies_other": "Mostrar {{count}} respuestas anteriores",
+      "working": "Trabajando",
+      "replyingTo": "Respondiendo a «{{excerpt}}»",
+      "replyingInThread": "Respondiendo en el hilo",
+      "cancelReply": "Cancelar respuesta",
+      "threadLimit": "{{name}} ya está trabajando en 5 hilos. Responde en uno o inténtalo de nuevo cuando termine alguno.",
+      "sendFailed": "No se pudo enviar. Inténtalo de nuevo.",
+      "loadFailed": "No se pudo cargar este chat.",
+      "tryAgain": "Reintentar",
+      "earlierConversation": "Conversación anterior",
+      "viewWork": "Ver trabajo",
+      "notFoundTitle": "Este agente ya no existe",
+      "notFoundDescription": "Se eliminó o no puedes usarlo.",
+      "threadNeedsInput_one": "Un hilo necesita tu respuesta",
+      "threadNeedsInput_other": "{{count}} hilos necesitan tu respuesta",
+      "answerInThread": "Responder",
+      "answerFailed": "No se pudo enviar la respuesta. Inténtalo de nuevo."
     }
   }
 }

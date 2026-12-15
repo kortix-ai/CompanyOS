@@ -29,7 +29,7 @@ import { BOT_LIMITS } from '@kortix/api-contract';
 import { sessionTurns } from '@kortix/db';
 import { agentChatMessages, agentChatRuns, agentChats, agentChatTasks, projectSessions } from '@kortix/db/schema';
 import { genuiToMarkdown } from '@kortix/sdk/genui';
-import { and, desc, eq, gte, ilike, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, lt, or, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 import { resolveFeatureFlag } from '../../../feature-flags/registry';
@@ -73,9 +73,14 @@ export interface ChatOfSession {
   agentName: string;
   /** The person the chat belongs to. */
   userId: string;
-  /** `chat`: the chat's own session (any generation). `child`: a run it started. */
-  trigger: 'chat' | 'child';
+  /**
+   * `thread`: the worker of one thread. `chat`: the chat's one session from
+   * before threads. `child`: background work one of them started.
+   */
+  trigger: 'chat' | 'child' | 'thread';
   runId: string | null;
+  /** The thread a `thread` run works on; a `child` run's is its parent's. Null otherwise. */
+  threadRootId: string | null;
   taskId: string | null;
   /** `kortix_bot` is on in the chat's workspace. */
   flagOn: boolean;
@@ -97,7 +102,7 @@ export async function agentChatOfSession(sessionId: string, projectId?: string):
   };
   const inProject = projectId ? eq(agentChats.projectId, projectId) : undefined;
   const [run] = await db
-    .select({ ...columns, runId: agentChatRuns.runId, trigger: agentChatRuns.trigger, taskId: agentChatTasks.taskId })
+    .select({ ...columns, runId: agentChatRuns.runId, trigger: agentChatRuns.trigger, threadRootId: agentChatRuns.threadRootId, taskId: agentChatTasks.taskId })
     .from(agentChatRuns)
     .innerJoin(agentChats, eq(agentChats.chatId, agentChatRuns.chatId))
     .innerJoin(projectsView, eq(projectsView.projectId, agentChats.projectId))
@@ -106,7 +111,7 @@ export async function agentChatOfSession(sessionId: string, projectId?: string):
     .limit(1);
   if (run) {
     const { metadata, trigger, ...rest } = run;
-    return { ...rest, trigger: trigger === 'child' ? 'child' : 'chat', flagOn: resolveFeatureFlag(metadata, 'kortix_bot') };
+    return { ...rest, trigger: trigger === 'child' || trigger === 'thread' ? trigger : 'chat', flagOn: resolveFeatureFlag(metadata, 'kortix_bot') };
   }
   // The chat run is recorded at create, best effort: the current session still counts without it.
   const [chat] = await db
@@ -117,7 +122,7 @@ export async function agentChatOfSession(sessionId: string, projectId?: string):
     .limit(1);
   if (!chat) return null;
   const { metadata, ...rest } = chat;
-  return { ...rest, trigger: 'chat', runId: null, taskId: null, flagOn: resolveFeatureFlag(metadata, 'kortix_bot') };
+  return { ...rest, trigger: 'chat', runId: null, threadRootId: null, taskId: null, flagOn: resolveFeatureFlag(metadata, 'kortix_bot') };
 }
 
 /** A message on the wire. Pure. */
@@ -131,9 +136,10 @@ export function serializeChatMessage(row: MessageRow): BotMessage {
     session_id: row.sessionId,
     run_id: row.runId,
     task_id: row.taskId,
+    thread_root_id: row.threadRootId ?? null,
     text: row.text,
     files: Array.isArray(row.files) ? row.files.map((file) => ({ path: String(file.path), kind: String(file.kind ?? '') })) : [],
-    source: row.source === 'cli' || row.source === 'auto' ? row.source : 'person',
+    source: row.source === 'cli' || row.source === 'auto' || row.source === 'notice' ? row.source : 'person',
     created_at: row.createdAt.toISOString(),
   };
 }
@@ -173,6 +179,8 @@ interface NewMessage {
   sessionId: string | null;
   runId: string | null;
   taskId: string | null;
+  /** The thread's root message; null (or absent) for a top-level message. */
+  threadRootId?: string | null;
   text: string;
   files: MessageFile[];
 }
@@ -190,7 +198,7 @@ async function messageById(messageId: string): Promise<MessageRow | null> {
  * share one transaction. Null when the chat is gone. A stored id answers that
  * row (`created: false`); the caller checks it is of the same chat.
  */
-async function insertChatMessage(input: NewMessage): Promise<{ row: MessageRow; created: boolean } | null> {
+export async function insertChatMessage(input: NewMessage): Promise<{ row: MessageRow; created: boolean } | null> {
   const stored = await messageById(input.messageId);
   if (stored) return { row: stored, created: false };
   try {
@@ -216,6 +224,41 @@ async function insertChatMessage(input: NewMessage): Promise<{ row: MessageRow; 
     const raced = await messageById(input.messageId);
     return raced ? { row: raced, created: false } : null;
   }
+}
+
+/** An outcome a thread's worker cannot report itself, stored in the thread (`source: notice`). Never throws. */
+/** Posts a notice into a thread. True when it is stored; a failure is logged, never thrown. */
+export async function postThreadNotice(chatId: string, root: string, key: string, text: string): Promise<boolean> {
+  return insertChatMessage({
+    messageId: stableMessageId(`agent-chat-notice:${key}`),
+    chatId,
+    author: 'agent',
+    source: 'notice',
+    userId: null,
+    sessionId: null,
+    runId: null,
+    taskId: null,
+    threadRootId: root,
+    text,
+    files: [],
+  }).then(
+    () => true,
+    (error: unknown) => {
+      logger.warn('[agent-chat] notice not stored', { chat_id: chatId, error: loggedError(error) });
+      return false;
+    },
+  );
+}
+
+/** The thread `sessionId` works on as its worker (`trigger: thread`), or null. */
+export async function workerThreadOf(sessionId: string): Promise<{ chatId: string; threadRootId: string } | null> {
+  const [row] = await db
+    .select({ chatId: agentChatRuns.chatId, threadRootId: agentChatRuns.threadRootId })
+    .from(agentChatRuns)
+    .where(and(eq(agentChatRuns.sessionId, sessionId), eq(agentChatRuns.trigger, 'thread')))
+    .orderBy(desc(agentChatRuns.createdAt))
+    .limit(1);
+  return row?.threadRootId ? { chatId: row.chatId, threadRootId: row.threadRootId } : null;
 }
 
 /** The files of a prompt's parts, by name only: a part's URL (a data URL, a signed link) is never stored. Pure. */
@@ -248,7 +291,7 @@ export async function insertPersonMessage(input: {
   if (!resolveFeatureFlag(input.projectMetadata, 'kortix_bot')) return null;
   try {
     const chat = await agentChatOfSession(input.sessionId, input.projectId);
-    if (!chat || chat.trigger !== 'chat') return null;
+    if (!chat || chat.trigger === 'child') return null;
     const stored = await insertChatMessage({
       messageId: input.promptId,
       chatId: chat.chatId,
@@ -258,6 +301,8 @@ export async function insertPersonMessage(input: {
       sessionId: input.sessionId,
       runId: chat.runId,
       taskId: null,
+      // A prompt sent to a thread's worker directly (an older client) is a reply in its thread.
+      threadRootId: chat.threadRootId,
       text: input.text.trim().slice(0, BOT_LIMITS.message_text_max),
       files: promptFiles(input.parts),
     });
@@ -309,6 +354,9 @@ export async function listChatMessages(chatId: string, query: BotMessagesQuery):
         eq(agentChatMessages.chatId, chatId),
         query.before !== undefined ? lt(agentChatMessages.seq, query.before) : undefined,
         q ? ilike(agentChatMessages.text, `%${likeLiteral(q)}%`) : undefined,
+        query.thread_root_id
+          ? or(eq(agentChatMessages.messageId, query.thread_root_id), eq(agentChatMessages.threadRootId, query.thread_root_id))
+          : undefined,
       ),
     )
     .orderBy(desc(agentChatMessages.seq))
@@ -374,6 +422,8 @@ export async function postAgentMessage(
     sessionId,
     runId: chat.runId,
     taskId: chat.taskId,
+    // A thread's worker (or work it started) posts into that thread: the run decides, never the body.
+    threadRootId: chat.threadRootId,
     text,
     files,
   });
@@ -426,7 +476,8 @@ export async function autoPostTurnReply(input: TurnReplyInput): Promise<BotMessa
   if (!input.turnMessageId) return null;
   try {
     const chat = await agentChatOfSession(input.sessionId);
-    if (!chat || !chat.flagOn || chat.trigger !== 'chat') return null;
+    // A thread's worker or the chat's session from before threads; background work reports to its parent instead.
+    if (!chat || !chat.flagOn || chat.trigger === 'child') return null;
     const messageId = autoPostMessageId(input.sessionId, input.turnMessageId);
     if (await messageById(messageId)) return null;
     // The frame's text is relayed to markdown already; the stored log's is turned into markdown here, the same way.
@@ -463,6 +514,7 @@ export async function autoPostTurnReply(input: TurnReplyInput): Promise<BotMessa
       sessionId: input.sessionId,
       runId: chat.runId,
       taskId: null,
+      threadRootId: chat.threadRootId,
       text,
       files: [],
     });

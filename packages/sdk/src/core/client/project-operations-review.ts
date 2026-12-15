@@ -97,9 +97,11 @@ export function bindProjectOperationsReview(projectId: string) {
       /** @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently. */
       unarchive: (botId: string) => P.unarchiveBot(projectId, botId),
       /** The caller's chat with the Bot: `{ session_id, generation, previous_session_ids, member_count }`. */
-      chat: (botId: string) => P.openBotChat(projectId, botId),
+      chat: (botId: string, options?: P.BotChatOpenOptions) => P.openBotChat(projectId, botId, options),
       /** One page of the caller's DM with the Bot, oldest first: `{ messages, has_more }`. `{ before }` reads older ones. */
       messages: (botId: string, options?: P.BotMessageListOptions) => P.listBotMessages(projectId, botId, options),
+      /** Send a person's message to the caller's chat with the Bot: `{ message_id, text, files?, thread_root_id? }` → the stored message. */
+      send: (botId: string, input: P.BotMessageSendInput) => P.sendBotMessage(projectId, botId, input),
       runs: (botId: string) => P.listBotRuns(projectId, botId),
       /** Mark the caller's chat with the Bot read (`unread` turns false). */
       read: (botId: string) => P.markBotRead(projectId, botId),

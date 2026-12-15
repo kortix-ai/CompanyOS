@@ -5,8 +5,12 @@
  * contract @kortix/api-contract bots.ts.
  *
  * The local profile has no sandbox and no model, so a Bot chat's session
- * cannot be created here: `POST /bots/:id/chat` passes the create's own error
- * through, and the chat row exists with no session. The runs and the task plan
+ * cannot be created here: `POST /bots/:id/chat` (a client from before threads)
+ * passes the create's own error through, and the chat row exists with no
+ * session. `POST /bots/:id/chat?threads=1` creates no session and answers the
+ * chat with no workers. `POST /bots/:id/messages` stores the person's message
+ * (its routing and thread workers are proven against real Postgres in
+ * `apps/api/src/__tests__/integration-agent-chat-threads.test.ts`). The runs and the task plan
  * are proven on a chat seeded with minted sessions (`agent_chats`,
  * `agent_chat_runs`), and so is the chat's DM (`agent_chat_messages`): a
  * session posts and reads it with its own token, the person reads it at
@@ -22,6 +26,7 @@
  */
 import { createHmac } from 'node:crypto';
 import {
+  BotChatSchema,
   BotListResponseSchema,
   BotMessagesResponseSchema,
   BotRunListResponseSchema,
@@ -65,6 +70,7 @@ const ROUTES = [
   'GET /v1/projects/:projectId/sessions/:sessionId/chat-reminders',
   'DELETE /v1/projects/:projectId/sessions/:sessionId/chat-reminders/:reminderId',
   'GET /v1/projects/:projectId/bots/:botId/messages',
+  'POST /v1/projects/:projectId/bots/:botId/messages',
   'POST /v1/projects/:projectId/sessions/:sessionId/chat-messages',
   'GET /v1/projects/:projectId/sessions/:sessionId/chat-messages',
   'POST /v1/projects/:projectId/resource-grants',
@@ -212,6 +218,14 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
       );
       if (rows.length !== 1 || rows[0]!.current_session_id !== null || rows[0]!.generation !== 0) throw new Error(`chat row ${JSON.stringify(rows)}`);
       chatIds.push(rows[0]!.chat_id);
+    });
+
+    await ctx.step('POST /chat?threads=1 → 200 the same chat with no workers and no session; nothing is created', async () => {
+      (await asMember.post(`${BOT}/chat`, {}, { params: ledger, query: { threads: '1' } }))
+        .status(200).body().schema(BotChatSchema)
+        .has('$.bot_id', 'ledger').has('$.chat_id', chatIds[0]).has('$.session_id', '').has('$.workers', []).has('$.previous_session_ids', []);
+      const { rows } = await world.db.query<{ current_session_id: string | null }>('SELECT current_session_id FROM kortix.agent_chats WHERE chat_id = $1', [chatIds[0]]);
+      if (rows[0]?.current_session_id !== null) throw new Error(`the threaded open set a session: ${JSON.stringify(rows)}`);
     });
 
     await ctx.step('POST /read → 204 and the chat is read', async () => {
@@ -487,6 +501,22 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
       (await asMember.get(`${TASKS}?view=scheduled`, { params })).status(200).body().has('$.tasks[0].kind', 'reminder').has('$.tasks[0].task_id', reminderId);
       (await chatSession.client.del(CHAT_REMINDER, { params: { ...chatPath, reminderId } })).status(200).body().has('$.ok', true);
       (await chatSession.client.get(CHAT_REMINDERS, { params: chatPath })).status(200).body().has('$.reminders', []);
+    });
+
+    await ctx.step("POST /bots/ledger/messages: a new message → 201 stored with no session; the same message_id and text → 200 the same row; the same id with other text → 409 message_id_conflict", async () => {
+      const messageId = crypto.randomUUID();
+      const body = { message_id: messageId, text: ' Total the April invoices. ' };
+      const first = (await asMember.post(BOT_MESSAGES, body, { params: ledger })).status(201);
+      first.body().schema(PostChatMessageResponseSchema)
+        .has('$.message.message_id', messageId).has('$.message.chat_id', chatIds[0]).has('$.message.author', 'person').has('$.message.source', 'person')
+        .has('$.message.user_id', member.userId).has('$.message.session_id', null).has('$.message.thread_root_id', null).has('$.message.text', 'Total the April invoices.');
+      const seq = first.json<{ message: { seq: number } }>().message.seq;
+      (await asMember.post(BOT_MESSAGES, body, { params: ledger }))
+        .status(200).body().schema(PostChatMessageResponseSchema).has('$.message.message_id', messageId).has('$.message.seq', seq);
+      (await asMember.post(BOT_MESSAGES, { message_id: messageId, text: 'Total the May invoices.' }, { params: ledger }))
+        .status(409).body().has('$.code', 'message_id_conflict');
+      const { rows } = await world.db.query<{ n: string }>('SELECT count(*) AS n FROM kortix.agent_chat_messages WHERE message_id = $1', [messageId]);
+      if (Number(rows[0]?.n) !== 1) throw new Error(`message rows ${rows[0]?.n}`);
     });
   } finally {
     // Cascades to agent_chat_runs.

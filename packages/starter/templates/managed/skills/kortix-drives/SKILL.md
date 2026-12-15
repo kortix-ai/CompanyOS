@@ -25,7 +25,7 @@ Their `/workspace` files are not visible in Drive or other sessions.
 | `/drives/project` | the workspace's project folder: workspace memory in `Memory/`, app sources in `Apps/<name>/`, the other workspace files | read-write or read-only, as `/drives/README.md` says |
 | the private channel's folder | in a private channel's thread only: its files and `Memory/`, at the path `/drives/README.md` names | read-write |
 | the space's folder | in a thread of a channel or DM (with Spaces on): its files, `Memory/`, `context.md` and `threads/` | read-write |
-| `/drives/agent` | this agent's own folder, `Agents/<agent>` in Drive (a Bot: a primary agent with Bots on): shared by all its sessions and the work its chats start; everyone who may use the agent reads it | read-write (read-only in a private channel's thread) |
+| `/drives/agent` | this agent's own folder, `Agents/<agent>` in Drive (a primary agent when the `kortix_bot` flag is on): shared by all its sessions and the work its chats start; everyone who may use the agent reads it | read-write (read-only in a private channel's thread) |
 | `/drives/<name>` | any other folder a workspace admin granted to this agent | as granted |
 
 - Look in `/drives/me` for the user's context before you ask them for it.

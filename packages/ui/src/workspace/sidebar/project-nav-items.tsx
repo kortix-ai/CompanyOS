@@ -281,9 +281,6 @@ function ReviewNavEntry({ projectId, counts }: { projectId: string; counts: bool
 function CustomizeNavEntry({ projectId }: { projectId: string }) {
   const t = useTranslations('sidebar');
   const tTabs = useTranslations('agentEditor.tabs');
-  const tBot = useTranslations('botPage');
-  // With `kortix_bot` on every agent is a Bot: the + says New Bot.
-  const botWords = useFeatureFlag(projectId, 'kortix_bot').enabled;
   const pathname = useUiPathname();
   const access = useCapabilityAccess(projectId);
   const canCreate = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE).allowed === true;
@@ -291,7 +288,6 @@ function CustomizeNavEntry({ projectId }: { projectId: string }) {
   const isMobile = useIsMobile();
   const { setOpenMobile } = useSidebar();
 
-  const newLabel = botWords ? tBot('newBot') : tTabs('newAgent');
   if (!access.settled || access.tabs.length === 0) return null;
   const hasAgents = access.tabs.includes('agent');
   const close = () => {
@@ -318,12 +314,12 @@ function CustomizeNavEntry({ projectId }: { projectId: string }) {
         </Link>
       </SidebarMenuButton>
       {hasAgents && canCreate && openNewAgent ? (
-        <Hint side="top" label={newLabel}>
+        <Hint side="top" label={tTabs('newAgent')}>
           <Button
             variant="secondary"
             size="icon-xs"
             type="button"
-            aria-label={newLabel}
+            aria-label={tTabs('newAgent')}
             className={NAV_ROW_ACTION_CLASS}
             onClick={() => {
               close();
@@ -370,8 +366,8 @@ function NavItem({ id, projectId, counts }: { id: NavRowId; projectId: string; c
 }
 
 /**
- * The nav rows with `kortix_bot` on: Tasks first, then the same rows as with
- * the flag off. Their order and visibility come from "Customize sidebar", and
+ * The nav rows with `kortix_bot` on: the same rows as with the flag off (no
+ * Tasks row; an Agent's tasks open from its chat header). Their order and visibility come from "Customize sidebar", and
  * the last row is More (the rows moved under it, Agent templates, then
  * "Customize sidebar"). The Bots block is not here: the host draws it after
  * these rows, before Pinned and Sessions.
@@ -383,7 +379,6 @@ export const ProjectBotNavItems = memo(function ProjectBotNavItems({ projectId }
   return (
     <>
       {reviewLeads ? <NavItem id="review" projectId={projectId} counts /> : null}
-      <NavItem id="tasks" projectId={projectId} counts />
       <ProjectNavItems projectId={projectId} bots={false} review={!reviewLeads} />
     </>
   );

@@ -45,10 +45,12 @@ export async function agentChatStamp(
   manifest: ParsedManifest | null,
   bot: BotAgent,
   profile: AgentProfile,
+  /** Set: the note of this thread's worker (threads.ts). */
+  threadRootId: string | null = null,
 ): Promise<{ note: string; version: string | null }> {
   const prompt = (await botPrompts(project, manifest, [bot])).get(bot.slug) ?? null;
   // The note follows the mount policy: My Kortix never mounts /drives/agent (`agentFolderEligible`), whatever its switch.
-  const note = agentChatNote({ name: bot.name, driveEnabled: profile.driveEnabled && !bot.builtin });
+  const note = agentChatNote({ name: bot.name, driveEnabled: profile.driveEnabled && !bot.builtin, threadRootId });
   return { note, version: prompt === null ? null : agentChatVersion({ note, title: bot.name, prompt, model: bot.model }) };
 }
 
@@ -66,9 +68,10 @@ export interface AgentChatSessionContext {
 /**
  * The context of a chat session of chat `chatId` in `project`, or null when
  * `chatId` names no v1 chat there (a v0 Bot id: session create then takes the
- * v0 path) or the chat's agent is no Bot any more.
+ * v0 path) or the chat's agent is no Bot any more. `threadRootId`: the
+ * session is that thread's worker, and its note says so.
  */
-export async function agentChatSessionContext(project: ProjectRow, chatId: string): Promise<AgentChatSessionContext | null> {
+export async function agentChatSessionContext(project: ProjectRow, chatId: string, threadRootId: string | null = null): Promise<AgentChatSessionContext | null> {
   if (!isUuid(chatId)) return null;
   const [chat] = await db
     .select({ chatId: agentChats.chatId, agentName: agentChats.agentName, userId: agentChats.userId })
@@ -81,7 +84,7 @@ export async function agentChatSessionContext(project: ProjectRow, chatId: strin
     const bot = roster.bots.find((entry) => entry.slug === chat.agentName);
     const profile = profileOf(await loadAgentProfiles(project.projectId, [chat.agentName]), chat.agentName);
     // The agent left the roster between the open and the create: the session still runs it, with the note of a Bot named as its slug.
-    const stamp = await agentChatStamp(project, roster.manifest, bot ?? fallbackBot(chat.agentName), profile);
+    const stamp = await agentChatStamp(project, roster.manifest, bot ?? fallbackBot(chat.agentName), profile, threadRootId);
     return {
       chatId: chat.chatId,
       userId: chat.userId,

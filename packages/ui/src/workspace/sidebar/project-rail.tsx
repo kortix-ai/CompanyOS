@@ -178,9 +178,7 @@ export function ProjectRail({
       >
         <Home />
       </RailButton>
-      {/* Bots on: Tasks above Bots. Tasks carries the dot while a task waits on the person;
-          Bots carries none (a Bot row shows only unread or working, in the panel). */}
-      <RailTasksButton projectId={projectId} />
+      {/* Bots on: the Bots row carries no dot (a Bot row shows only unread or working, in the panel). */}
       {botHref ? (
         <RailButton label={tRail('bot')} href={botHref} current={onBot} {...hoverShows('bots')}>
           <RobotIcon />

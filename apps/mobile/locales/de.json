@@ -1647,7 +1647,7 @@
     "openReviewHint": "Öffnet Review"
   },
   "bots": {
-    "section": "Bots",
+    "section": "Agenten",
     "needsYouLabel_one": "{{name}}, {{count}} Eintrag braucht dich",
     "needsYouLabel_other": "{{name}}, {{count}} Einträge brauchen dich",
     "workingLabel": "{{name}}, arbeitet",
@@ -1672,6 +1672,32 @@
         "change_request": "Änderungsanfrage",
         "goal": "Ziel"
       }
+    },
+    "chat": {
+      "placeholder": "Nachricht an {{name}}",
+      "empty": "Jede Nachricht beginnt einen Thread. {{name}} antwortet darin.",
+      "reply": "Antworten",
+      "replies_one": "{{count}} Antwort",
+      "replies_other": "{{count}} Antworten",
+      "replyLabel": "Im Thread antworten, {{replies}}",
+      "earlierReplies_one": "{{count}} frühere Antwort anzeigen",
+      "earlierReplies_other": "{{count}} frühere Antworten anzeigen",
+      "working": "Arbeitet",
+      "replyingTo": "Antwort auf „{{excerpt}}“",
+      "replyingInThread": "Antwort im Thread",
+      "cancelReply": "Antwort abbrechen",
+      "threadLimit": "{{name}} arbeitet bereits an 5 Threads. Antworte in einem davon oder versuche es erneut, wenn einer fertig ist.",
+      "sendFailed": "Senden fehlgeschlagen. Versuche es erneut.",
+      "loadFailed": "Dieser Chat konnte nicht geladen werden.",
+      "tryAgain": "Erneut versuchen",
+      "earlierConversation": "Frühere Unterhaltung",
+      "viewWork": "Arbeit ansehen",
+      "notFoundTitle": "Dieser Agent ist nicht mehr da",
+      "notFoundDescription": "Er wurde entfernt, oder du kannst ihn nicht nutzen.",
+      "threadNeedsInput_one": "Ein Thread braucht deine Eingabe",
+      "threadNeedsInput_other": "{{count}} Threads brauchen deine Eingabe",
+      "answerInThread": "Antworten",
+      "answerFailed": "Antwort konnte nicht gesendet werden. Versuche es erneut."
     }
   }
 }

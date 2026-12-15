@@ -1647,7 +1647,7 @@
     "openReviewHint": "Apre Review"
   },
   "bots": {
-    "section": "Bot",
+    "section": "Agenti",
     "needsYouLabel_one": "{{name}}, {{count}} elemento ti aspetta",
     "needsYouLabel_other": "{{name}}, {{count}} elementi ti aspettano",
     "workingLabel": "{{name}}, al lavoro",
@@ -1672,6 +1672,32 @@
         "change_request": "Richiesta di modifica",
         "goal": "Obiettivo"
       }
+    },
+    "chat": {
+      "placeholder": "Messaggio a {{name}}",
+      "empty": "Ogni messaggio apre un thread. {{name}} risponde lì.",
+      "reply": "Rispondi",
+      "replies_one": "{{count}} risposta",
+      "replies_other": "{{count}} risposte",
+      "replyLabel": "Rispondi nel thread, {{replies}}",
+      "earlierReplies_one": "Mostra {{count}} risposta precedente",
+      "earlierReplies_other": "Mostra {{count}} risposte precedenti",
+      "working": "Al lavoro",
+      "replyingTo": "Risposta a «{{excerpt}}»",
+      "replyingInThread": "Risposta nel thread",
+      "cancelReply": "Annulla risposta",
+      "threadLimit": "{{name}} sta già lavorando su 5 thread. Rispondi in uno di essi o riprova quando uno finisce.",
+      "sendFailed": "Invio non riuscito. Riprova.",
+      "loadFailed": "Impossibile caricare questa chat.",
+      "tryAgain": "Riprova",
+      "earlierConversation": "Conversazione precedente",
+      "viewWork": "Vedi lavoro",
+      "notFoundTitle": "Questo agente non esiste più",
+      "notFoundDescription": "È stato rimosso, oppure non puoi usarlo.",
+      "threadNeedsInput_one": "Un thread richiede il tuo input",
+      "threadNeedsInput_other": "{{count}} thread richiedono il tuo input",
+      "answerInThread": "Rispondi",
+      "answerFailed": "Impossibile inviare la risposta. Riprova."
     }
   }
 }

@@ -106,6 +106,8 @@ export function ShareSessionModal({
     // Never queue an access change for reconnect or replay an unconfirmed write.
     networkMode: 'always',
     retry: false,
+    // The dialog renders the error beside Save instead of the host's default toast.
+    onError: () => {},
     mutationFn: () => {
       if (!isSharingComplete(sharing)) {
         throw new Error('Pick at least one member, or choose another option.');

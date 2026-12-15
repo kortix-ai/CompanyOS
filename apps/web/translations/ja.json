@@ -22330,6 +22330,11 @@
         "highNoReason": "高リスクと評価されています。",
         "merge": "マージ",
         "cancel": "キャンセル"
+      },
+      "asked": {
+        "page": "{n} ページ",
+        "slide": "スライド {n}",
+        "line": "{n} 行目"
       }
     },
     "reviewOutcome": {

@@ -1142,6 +1142,8 @@ export interface RequestedChange {
   text: string;
   by: string; // userId
   at: string; // ISO
+  /** Notes pinned on the outputs with the request (Review reply, mode `changes`): at most 20, each note at most 500 characters. */
+  anchors?: Array<{ path: string; page?: number; slide?: number; sheet?: string; cell?: string; line?: number; note: string }>;
 }
 
 /** Read the requested-changes log off a CR's metadata (safe on any shape). */

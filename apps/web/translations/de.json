@@ -22330,6 +22330,11 @@
         "highNoReason": "Sie ist als hohes Risiko eingestuft.",
         "merge": "Zusammenführen",
         "cancel": "Abbrechen"
+      },
+      "asked": {
+        "page": "Seite {n}",
+        "slide": "Folie {n}",
+        "line": "Zeile {n}"
       }
     },
     "reviewOutcome": {

@@ -1593,7 +1593,8 @@
         "high": "Il est classé en risque élevé : {{reason}}.",
         "highNoReason": "Il est classé en risque élevé.",
         "merge": "Fusionner",
-        "cancel": "Annuler"
+        "cancel": "Annuler",
+        "notRated": "Elle n’est pas encore évaluée, son risque est donc inconnu."
       },
       "undoMerge": {
         "action": "Annuler la fusion",
@@ -1604,6 +1605,11 @@
         "undoneNoNumber": "Fusion annulée",
         "alsoReverted": "Également annulé : {{numbers}}",
         "failed": "La fusion n’a pas été annulée."
+      },
+      "askedAnchor": {
+        "page": "page {{n}}",
+        "slide": "diapositive {{n}}",
+        "line": "ligne {{n}}"
       }
     }
   },

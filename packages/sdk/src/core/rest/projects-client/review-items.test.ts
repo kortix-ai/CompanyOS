@@ -189,6 +189,47 @@ describe('mapApiReviewItem', () => {
     expect(detail.dismissal).toEqual({ reason: 'duplicate', at: '2026-12-02T11:00:00.000Z' });
   });
 
+  test('a requested change carries its pinned notes; an old one has none', () => {
+    const detail = changeDetailOf(
+      mapApiReviewItem({
+        ...row,
+        review_item_id: 'cr:50',
+        kind: 'change',
+        detail: {
+          cr_id: '50',
+          requested_changes: [
+            { text: 'Old ask', by: 'user-2', at: '2026-12-01T09:00:00.000Z' },
+            {
+              text: 'Fix the dates',
+              by: 'user-2',
+              at: '2026-12-02T09:00:00.000Z',
+              anchors: [
+                { path: 'onboarding-tasks.xlsx', sheet: 'Onboarding Tasks', cell: 'E5', note: 'Wrong date' },
+                { path: 'onboarding-plan.docx', page: 2, note: 'Shorter' },
+                { path: '', note: 'no path' },
+                { path: 'a.md', page: 'x', note: 'bad page' },
+                'junk',
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    expect(detail.requestedChanges).toEqual([
+      { text: 'Old ask', by: 'user-2', at: '2026-12-01T09:00:00.000Z' },
+      {
+        text: 'Fix the dates',
+        by: 'user-2',
+        at: '2026-12-02T09:00:00.000Z',
+        anchors: [
+          { path: 'onboarding-tasks.xlsx', sheet: 'Onboarding Tasks', cell: 'E5', note: 'Wrong date' },
+          { path: 'onboarding-plan.docx', page: 2, note: 'Shorter' },
+          { path: 'a.md', note: 'bad page' },
+        ],
+      },
+    ]);
+  });
+
   test('a change without review v2 facts leaves them undefined', () => {
     const detail = changeDetailOf(mapApiReviewItem({ ...row, kind: 'change', detail: { cr_id: '49' } }));
     expect(detail.options).toBeUndefined();

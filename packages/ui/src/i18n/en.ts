@@ -7046,6 +7046,11 @@ const catalog = {
         "highNoReason": "It is rated high risk.",
         "merge": "Merge",
         "cancel": "Cancel"
+      },
+      "asked": {
+        "page": "page {n}",
+        "slide": "slide {n}",
+        "line": "line {n}"
       }
     },
     "reviewOutcome": {

@@ -22330,6 +22330,11 @@
         "highNoReason": "Il est classé en risque élevé.",
         "merge": "Fusionner",
         "cancel": "Annuler"
+      },
+      "asked": {
+        "page": "page {n}",
+        "slide": "diapositive {n}",
+        "line": "ligne {n}"
       }
     },
     "reviewOutcome": {

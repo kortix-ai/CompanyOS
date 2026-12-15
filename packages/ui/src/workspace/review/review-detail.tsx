@@ -85,7 +85,7 @@ import { ReviewChoices } from './review-choices';
 import { KeyCap, ReviewComposer } from './review-composer';
 import { APPROVAL_ACTION_ICON, reviewStatusLabel, ROW_STATUS_GLYPH, ROW_TILE } from './review-meta';
 import { ReviewOutputsSkeleton } from './review-skeleton';
-import { canReplyOn, changeChoices, isMergeChoice, mergeNeedsConfirm, riskRefusalKey } from './review-v2';
+import { askedAnchorLine, canReplyOn, changeChoices, isMergeChoice, mergeNeedsConfirm, riskRefusalKey } from './review-v2';
 import { PROPERTY } from './risk-badge';
 import { riskReasonLines } from './risk-copy';
 import { RiskMenu, type SettableRisk } from './risk-menu';
@@ -264,6 +264,7 @@ function ChangeBody({
   };
   const tRisk = useTranslations('hardcodedUi.reviewRisk');
   const tPage = useTranslations('hardcodedUi.reviewPage');
+  const tAsked = useTranslations('hardcodedUi.reviewV2');
   const d = item.detail;
   const warnings = (d.verification ?? []).filter((v) => v.tone === 'warning');
   const translate = (key: string, values?: Record<string, string | number>) =>
@@ -406,7 +407,7 @@ function ChangeBody({
         <ol data-pane-part="rounds" className="relative space-y-3 pl-5">
           <span aria-hidden className="bg-border absolute top-1.5 bottom-1.5 left-[3px] w-px" />
           {rounds.map((round, i) => (
-            <li key={round.at ?? `${i}-${round.text}`} className="relative text-sm">
+            <li key={round.at ?? `${i}-${round.text}`} data-testid="asked-change" className="relative text-sm">
               <span
                 aria-hidden
                 className="bg-muted-foreground/50 absolute top-1.5 -left-5 size-[7px] rounded-full"
@@ -415,7 +416,21 @@ function ChangeBody({
               {round.at ? (
                 <span className="text-muted-foreground"> · {formatItemAgeLong(round.at)}</span>
               ) : null}
-              <p className="text-muted-foreground mt-0.5 text-pretty">“{round.text}”</p>
+              <p className="text-muted-foreground mt-0.5 text-pretty">
+                “<span data-testid="asked-text">{round.text}</span>”
+              </p>
+              {round.anchors && round.anchors.length > 0 ? (
+                <ul className="mt-1 space-y-0.5">
+                  {round.anchors.map((anchor, index) => (
+                    <li key={index} data-testid="asked-anchor" className="text-muted-foreground text-xs">
+                      <span className="text-foreground" title={anchor.path}>
+                        {askedAnchorLine(anchor, (key, values) => tAsked(key, values))}
+                      </span>
+                      <span className="block">{anchor.note}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </li>
           ))}
         </ol>
@@ -1904,6 +1919,10 @@ export function ReviewDetail({
     ? riskReasonLines(confirmChange.detail, (key, values) => tRisk(key as never, values as never))[0]
     : undefined;
   const confirmLevel = confirmChange?.risk === 'high' ? 'high' : 'medium';
+  // Not rated yet (no reasons from the server, no level set by a person): say so, not a level.
+  const confirmUnrated = confirmChange
+    ? confirmChange.detail.riskReasons === undefined && !confirmChange.detail.riskOverride
+    : false;
 
   // The inbox's keys, called from its keydown handler.
   const requestSeq = useRef(0);
@@ -2158,7 +2177,9 @@ export function ReviewDetail({
               : tV2('mergeConfirm.titleNoNumber')
           }
           description={
-            confirmReason
+            confirmUnrated
+              ? tRisk('notRated')
+              : confirmReason
               ? tV2(`mergeConfirm.${confirmLevel}`, { reason: confirmReason })
               : tV2(`mergeConfirm.${confirmLevel}NoReason`)
           }

@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { changeRequests } from '@kortix/db';
 import { RISK_RULES_VERSION, type ChangeRiskReason, type StoredChangeRisk } from '../projects/change-request-risk';
-import { anchorPlace, formatReplyPrompt, parseReplyInput, replyRecord } from '../projects/change-request-reply';
+import { anchorPlace, formatReplyPrompt, parseReplyInput, replyRecord, requestedChangeEntry } from '../projects/change-request-reply';
 import { parseDismissInput } from '../projects/change-request-dismissal';
 import { decideRiskOverride, parseRiskOverrideInput, validRiskOverride } from '../projects/change-request-risk-override';
 import { changeRequestToReviewItem } from '../projects/review-adapters';
@@ -198,8 +198,38 @@ describe('C9 risk override', () => {
 describe('C5 reply: the record', () => {
   test('a reply records the head it was sent on', () => {
     expect(replyRecord({ headCommitSha: HEAD }, 'user-1', { mode: 'changes', text: 'Shorter', anchors: [] }, '2026-12-02T10:00:00Z')).toEqual({
-      at: '2026-12-02T10:00:00Z', by: 'user-1', mode: 'changes', chars: 7, anchors: 0, head_sha: HEAD,
+      at: '2026-12-02T10:00:00Z', by: 'user-1', mode: 'changes', chars: 7, anchors: [], head_sha: HEAD,
     });
+  });
+
+  test('a reply keeps its pinned notes, and the request it records carries them', () => {
+    const anchors = [
+      { path: 'onboarding-tasks.xlsx', sheet: 'Onboarding Tasks', cell: 'E5', note: 'Wrong date' },
+      { path: 'onboarding-plan.docx', page: 2, note: 'Shorter' },
+    ];
+    expect(replyRecord({ headCommitSha: HEAD }, 'user-1', { mode: 'changes', text: 'Fix', anchors }, '2026-12-02T10:00:00Z').anchors).toEqual(anchors);
+    expect(requestedChangeEntry('user-1', { text: 'Fix', anchors }, '2026-12-02T10:00:00Z')).toEqual({
+      text: 'Fix', by: 'user-1', at: '2026-12-02T10:00:00Z', anchors,
+    });
+    expect(requestedChangeEntry('user-1', { text: 'Fix', anchors: [] }, '2026-12-02T10:00:00Z')).toEqual({
+      text: 'Fix', by: 'user-1', at: '2026-12-02T10:00:00Z',
+    });
+  });
+
+  test('the review item carries the pinned notes of a request; an old request has none', () => {
+    const anchors = [{ path: 'onboarding-plan.docx', page: 2, note: 'Shorter' }];
+    const item = changeRequestToReviewItem(cr({
+      metadata: {
+        requested_changes: [
+          { text: 'Old ask', by: 'user-1', at: '2026-12-01T10:00:00Z' },
+          { text: 'Fix', by: 'user-1', at: '2026-12-02T10:00:00Z', anchors },
+        ],
+      },
+    }));
+    expect((item.detail as Record<string, unknown>).requested_changes).toEqual([
+      { text: 'Old ask', by: 'user-1', at: '2026-12-01T10:00:00Z' },
+      { text: 'Fix', by: 'user-1', at: '2026-12-02T10:00:00Z', anchors },
+    ]);
   });
 });
 

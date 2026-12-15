@@ -22330,6 +22330,11 @@
         "highNoReason": "它被评为高风险。",
         "merge": "合并",
         "cancel": "取消"
+      },
+      "asked": {
+        "page": "第 {n} 页",
+        "slide": "幻灯片 {n}",
+        "line": "第 {n} 行"
       }
     },
     "reviewOutcome": {

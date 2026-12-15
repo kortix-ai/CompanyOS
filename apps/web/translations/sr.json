@@ -22330,6 +22330,11 @@
         "highNoReason": "Процењена је као висок ризик.",
         "merge": "Спој",
         "cancel": "Откажи"
+      },
+      "asked": {
+        "page": "страница {n}",
+        "slide": "слајд {n}",
+        "line": "ред {n}"
       }
     },
     "reviewOutcome": {

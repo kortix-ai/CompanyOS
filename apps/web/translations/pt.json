@@ -22330,6 +22330,11 @@
         "highNoReason": "Ela tem risco alto.",
         "merge": "Mesclar",
         "cancel": "Cancelar"
+      },
+      "asked": {
+        "page": "página {n}",
+        "slide": "slide {n}",
+        "line": "linha {n}"
       }
     },
     "reviewOutcome": {

@@ -182,8 +182,8 @@ export interface ListChangeRequestsOptions {
   held?: 'person' | 'session' | 'any';
   /**
    * Only the held config changes that change this Files tree path or a path
-   * below it (`/Agents`, `/Skills`, `/Config` and below). A merged or closed
-   * one keeps no held files and never matches. Another path answers 400.
+   * below it (`/Config` and below). A merged or closed one keeps no held
+   * files and never matches. Another path answers 400.
    */
   path?: string;
 }
@@ -521,17 +521,17 @@ const PERSON_HELD_HEAD_REF = 'held:person';
 
 /** What accepting a person's suggestion asks: a level on each path it changes, the actions of the sections it changes, and the agents and skills an accepter must use. */
 export interface HeldConfigChangeRequirements {
-  /** Each Files tree path it changes (`/Agents/<name>.yaml`, `/Skills/<name>`, `/Config/<path>`) and the level its change needs there. */
+  /** Each Files tree path it changes (`/Config/agents/<name>.yaml`, `/Config/skills/<name>`, `/Config/<path>`) and the level its change needs there. */
   paths: Array<{ tree: string; need: 'write' | 'manage' }>;
   actions: string[];
   agents: string[];
   skills: string[];
   /**
    * The Files paths an accepter must read, because the suggestion gives them
-   * to an agent (AD39): a skill's folder (`/Skills/<name>`, or `/Skills` for a
-   * list that gives an agent every skill), or the file of a prompt, a tool,
-   * an extension or a command (`/Config/...`). Absent from an API before
-   * 2026-12-11, and when it gives none.
+   * to an agent (AD39): a skill's folder (`/Config/skills/<name>`, or
+   * `/Config/skills` for a list that gives an agent every skill), or the file
+   * of a prompt, a tool, an extension or a command (`/Config/...`). Absent
+   * from an API before 2026-12-11, and when it gives none.
    */
   reads?: string[];
 }
@@ -568,7 +568,7 @@ export interface ListConfigSuggestionsOptions {
   status?: ChangeRequestStatus | 'all';
   /** Only a person's suggestions (`person`) or only agent sessions' held changes (`session`). Default: both. */
   from?: HeldConfigChange['from'];
-  /** Only the ones that change this Files tree path or a path below it (`/Agents/<name>.yaml`, `/Skills/<slug>`, `/Config/...`); open ones only. */
+  /** Only the ones that change this Files tree path or a path below it (`/Config/agents/<name>.yaml`, `/Config/skills/<slug>`, `/Config/...`); open ones only. */
   path?: string;
   /** Suggestions per page, 1 to 500. Default 50, the API's. */
   limit?: number;

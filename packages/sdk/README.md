@@ -1612,9 +1612,16 @@ access, you need manage on the path.
 
 - A Files folder can be shared with agents (`shared_drives` on). A person
   reaches it through an agent they may use.
-- With `path_access` on, Files also shows the workspace config (`/Agents`,
-  `/Skills`, `/Config`). Any path, a config path or a Files folder, can be
-  shared with a person (`user`), a team (`group`) or an `agent`. A share
+- With `path_access` on, Files also shows the workspace config in one
+  folder, `/Config`. It mirrors the repository path for path:
+  `/Config/kortix.yaml`, `/Config/agents/<name>.yaml`,
+  `/Config/skills/<slug>/SKILL.md`, `/Config/workflows/...`. Access on a
+  folder covers everything below it, so access on `/Config` covers the whole
+  config. Workspace owners and admins manage `/Config`.
+- `/Agents/<agent>` is each agent's own Files folder, as `/Users/<name>` is a
+  person's. It holds no config.
+- Any path, a config path or a Files folder, can be shared with a person
+  (`user`), a team (`group`) or an `agent`. A share
   with a person or a team counts for them, never for a session of theirs.
   `/Project` is the exception: people reach it at their repository level,
   so only an agent is shared there.
@@ -1628,17 +1635,17 @@ import {
   driveAccessRefusal, driveWriteHeld,
 } from "@kortix/sdk";
 
-const view = await getFolderAccess(driveId, "/Agents/writer.yaml");
+const view = await getFolderAccess(driveId, "/Config/agents/writer.yaml");
 // view.grants: principalType "user" | "group" | "agent", principalId, label, level
 // grantId: what unshareFolder takes; null for a grant Kortix derives (your level on /Project
 // follows repository access): no stored row, nothing to unshare
 // view.general: a config path's stored general access, once the workspace has it (path_access on):
 //   principalType "workspace" (everyone in the workspace) or "role" (principalId: the role's id),
-//   level, path (the top folder it is set on), inherited, source "seed" | "manual", grantId
+//   level, path (the folder or file it is set on), inherited, source "seed" | "manual", grantId
 // view.generalAccess: deprecated, derived from view.general (or the role rule before general access is stored)
 
 try {
-  await shareFolder(driveId, { path: "/Agents/writer.yaml", principalType: "user", principalId: userId, level: "write" });
+  await shareFolder(driveId, { path: "/Config/agents/writer.yaml", principalType: "user", principalId: userId, level: "write" });
 } catch (err) {
   const refusal = driveAccessRefusal(err); // null when it is not a sharing refusal
   if (refusal?.code === "principal_not_accepted") {
@@ -1646,12 +1653,13 @@ try {
   }
 }
 
-// General access of a top folder: everyone in the workspace, or the holders of one role.
-await shareFolder(driveId, { path: "/Agents", principalType: "workspace", level: "read" });
-await shareFolder(driveId, { path: "/Skills", principalType: "role", principalId: "manager", level: "write" });
+// General access: everyone in the workspace, or the holders of one role.
+// A role's row stands on /Config or on a file or folder directly in it.
+await shareFolder(driveId, { path: "/Config/agents", principalType: "workspace", level: "read" });
+await shareFolder(driveId, { path: "/Config/skills", principalType: "role", principalId: "manager", level: "write" });
 
 try {
-  await uploadDriveFile(driveId, "/Agents/writer.yaml", file);
+  await uploadDriveFile(driveId, "/Config/agents/writer.yaml", file);
 } catch (err) {
   const held = driveWriteHeld(err); // the write became a suggestion: nothing was saved
   if (held) console.log(held.message, held.change_request.number, held.reason?.code);
@@ -1674,13 +1682,19 @@ try {
   - `share_needs_manage` (403): sharing, stopping a share, or moving or
     deleting a shared folder needs manage there;
   - `session_cannot_share`, `key_scope_insufficient` (403);
-  - `grantee_not_in_workspace`, `config_path_follows_agent` (400);
+  - `grantee_not_in_workspace` (400);
+  - `config_path_follows_agent` (400): a path in an agent's folder
+    (`/Config/agents/<name>.md`, `/Config/agents/<name>/prompt.md`) takes
+    the access of the agent's file `/Config/agents/<name>.yaml`. Share that
+    file instead;
   - `project_folder_not_shareable` (400, or 409 on a move);
   - `project_folder_follows_repository` (409): a person or a team named in
     `/Project` while `path_access` is on. Their access there is their
     repository access; share the folder with an agent instead;
-  - `files_reserved_name_taken` (409; its `folders` names them),
-    `files_move_crosses_config` (409);
+  - `files_reserved_name_taken` (409): a top-level Drive folder whose name
+    looks like `Config`; its `folders` names them. `Agents` and `Skills`
+    are plain Drive names;
+  - `files_move_crosses_config` (409);
   - `agent_view_follows_release` (409) from an API before 2026-12-11 only:
     the API now removes an agent's config grant, and the agent's running
     sessions take their narrower view;
@@ -1688,8 +1702,10 @@ try {
   - `general_access_not_stored` (409): a `workspace` or `role` share on a
     workspace whose general access is not stored yet (it is stored when
     `path_access` turns on);
-  - `general_role_top_folder_only` (400): a `role` row below a top folder.
-    A role's general access is set on `/Agents`, `/Skills` or `/Config`.
+  - `general_role_top_folder_only` (400): a `role` row too deep. A role's
+    general access is set on `/Config` or on a file or folder directly in
+    it (`/Config/agents`, `/Config/skills`, `/Config/workflows`,
+    `/Config/kortix.yaml`).
 
   `shareFolder` and `unshareFolder` raise no app-wide error. The caller
   shows the refusal.
@@ -1737,9 +1753,9 @@ await changeRequests.close(change_request.cr_id); // reject
 - `listConfigSuggestions(workspaceId, { status, from, path, limit, cursor })`
   reads one page of suggestions. The API filters them before it cuts the
   page: `from` is `person` or `session` (default: both), and `path` is a
-  Files tree path (`/Agents/writer.yaml`, `/Skills/triage`, `/Config`). A
-  `path` matches only open suggestions, because a merged or closed one
-  keeps no held files. `listChangeRequests` takes the same filters as
+  Files tree path (`/Config/agents/writer.yaml`, `/Config/skills/triage`,
+  `/Config`). A `path` matches only open suggestions, because a merged or
+  closed one keeps no held files. `listChangeRequests` takes the same filters as
   `held` (`person`, `session`, `any`) and `path`.
 - A suggestion's `held.reason` and a held write's `reason.code`
   (`CONFIG_HOLD_REASON_CODES`): `config_level_insufficient` (a level below
@@ -1750,9 +1766,9 @@ await changeRequests.close(change_request.cr_id); // reject
   AD39), `automerge` (an agent may
   not save it alone), or another check's code.
 - `held.requires.reads` lists the Files paths an accepter must read: a
-  skill's folder (`/Skills/<name>`, or `/Skills` for a list that gives an
-  agent every skill), or the file of a prompt, a tool, an extension or a
-  command (`/Config/...`). It is absent when the suggestion gives an agent
+  skill's folder (`/Config/skills/<name>`, or `/Config/skills` for a list
+  that gives an agent every skill), or the file of a prompt, a tool, an
+  extension or a command (`/Config/...`). It is absent when the suggestion gives an agent
   none of them.
 - `CONFIG_SUGGESTION_REFUSAL_CODES` lists every code:
   - `config_level_insufficient`, `removal_needs_manage` (403; `action`

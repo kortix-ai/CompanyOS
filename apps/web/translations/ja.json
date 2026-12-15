@@ -24405,7 +24405,7 @@
       "session_cannot_share": "セッションはアクセス権を変更できません。ここ、ファイルで変更してください。",
       "key_scope_insufficient": "このアクセスキーでは、ここでのアクセス権を変更できません。",
       "grantee_not_in_workspace": "このユーザーはこのワークスペースにいません。先にワークスペースに追加してから共有してください。",
-      "config_path_follows_agent": "このファイルへのアクセス権はエージェントの定義に従います。代わりに /Agents のエージェントのファイルを共有してください。",
+      "config_path_follows_agent": "このファイルへのアクセス権はエージェントの定義に従います。代わりに /Config/agents のエージェントのファイルを共有してください。",
       "project_folder_not_shareable": "/Project はリポジトリのアクセス権に従うため、ここでは共有できません。",
       "project_folder_follows_repository": "/Project はリポジトリのアクセス権に従います。エージェントと共有するか、そのユーザーのリポジトリのアクセス権を変更してください。",
       "agent_view_follows_release": "このエージェントのビューは公開済みバージョンに従います。代わりにエージェントを変更してください。",
@@ -24414,7 +24414,7 @@
       "config_tree_folder_needs_file": "ワークスペース設定のフォルダーは、ファイルを含むと表示されます。その中にファイルを保存してください。",
       "config_tree_block_upload": "ワークスペース設定のファイルは全体で保存されます。アップロードせずに、開いて保存してください。",
       "general_access_not_stored": "このワークスペースは一般アクセスをまだ保存していません。ワークスペースのオーナーに、パスアクセスをオフにしてから再びオンにするよう依頼してください。",
-      "general_role_top_folder_only": "ロールのアクセス権は /Agents、/Skills、/Config でのみ設定できます。"
+      "general_role_top_folder_only": "ロールのアクセス権は /Config、または /Config の直下のファイルやフォルダーでのみ設定できます。"
     },
     "suggestion": {
       "sent": "提案として送信しました",

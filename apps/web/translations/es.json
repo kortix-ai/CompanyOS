@@ -24405,7 +24405,7 @@
       "session_cannot_share": "Una sesión no puede cambiar quién tiene acceso. Cámbialo aquí, en Archivos.",
       "key_scope_insufficient": "Tu clave de acceso no permite cambiar quién tiene acceso aquí.",
       "grantee_not_in_workspace": "Esa persona no está en este espacio de trabajo. Añádela primero al espacio de trabajo y luego comparte.",
-      "config_path_follows_agent": "El acceso a este archivo sigue la definición de su agente. Comparte el archivo del agente en /Agents.",
+      "config_path_follows_agent": "El acceso a este archivo sigue la definición de su agente. Comparte el archivo del agente en /Config/agents.",
       "project_folder_not_shareable": "/Project sigue el acceso al repositorio y no se puede compartir aquí.",
       "project_folder_follows_repository": "/Project sigue el acceso al repositorio. Compártelo con un agente o cambia el acceso al repositorio de la persona.",
       "agent_view_follows_release": "La vista de este agente sigue su versión publicada. Cambia el agente.",
@@ -24414,7 +24414,7 @@
       "config_tree_folder_needs_file": "Una carpeta de la configuración del espacio de trabajo aparece cuando contiene un archivo. Guarda un archivo en ella.",
       "config_tree_block_upload": "Un archivo de la configuración del espacio de trabajo se guarda completo. Ábrelo y guárdalo en lugar de subirlo.",
       "general_access_not_stored": "Este espacio de trabajo aún no guarda el acceso general. Pide a un propietario que desactive y vuelva a activar el acceso por ruta.",
-      "general_role_top_folder_only": "El acceso de un rol solo se define en /Agents, /Skills o /Config."
+      "general_role_top_folder_only": "El acceso de un rol solo se define en /Config o en un archivo o carpeta directamente en /Config."
     },
     "suggestion": {
       "sent": "Enviado como sugerencia",

@@ -24405,7 +24405,7 @@
       "session_cannot_share": "Eine Sitzung kann den Zugriff nicht ändern. Ändere ihn hier in Dateien.",
       "key_scope_insufficient": "Dein Zugriffsschlüssel erlaubt hier keine Änderung des Zugriffs.",
       "grantee_not_in_workspace": "Diese Person ist nicht in diesem Workspace. Füge sie zuerst dem Workspace hinzu und teile dann.",
-      "config_path_follows_agent": "Der Zugriff auf diese Datei folgt der Definition ihres Agenten. Teile stattdessen die Datei des Agenten in /Agents.",
+      "config_path_follows_agent": "Der Zugriff auf diese Datei folgt der Definition ihres Agenten. Teile stattdessen die Datei des Agenten in /Config/agents.",
       "project_folder_not_shareable": "/Project folgt dem Repository-Zugriff und kann hier nicht geteilt werden.",
       "project_folder_follows_repository": "/Project folgt dem Repository-Zugriff. Teile es mit einem Agenten oder ändere den Repository-Zugriff der Person.",
       "agent_view_follows_release": "Die Ansicht dieses Agenten folgt seiner veröffentlichten Version. Ändere stattdessen den Agenten.",
@@ -24414,7 +24414,7 @@
       "config_tree_folder_needs_file": "Ein Ordner der Workspace-Einrichtung erscheint, sobald er eine Datei enthält. Speichere eine Datei darin.",
       "config_tree_block_upload": "Eine Datei der Workspace-Einrichtung wird als Ganzes gespeichert. Öffne und speichere sie, statt sie hochzuladen.",
       "general_access_not_stored": "Dieser Workspace speichert den allgemeinen Zugriff noch nicht. Bitte eine Workspace-Inhaberin oder einen Inhaber, den Pfadzugriff aus- und wieder einzuschalten.",
-      "general_role_top_folder_only": "Der Zugriff einer Rolle wird nur auf /Agents, /Skills oder /Config festgelegt."
+      "general_role_top_folder_only": "Der Zugriff einer Rolle wird nur auf /Config oder auf einer Datei oder einem Ordner direkt darin festgelegt."
     },
     "suggestion": {
       "sent": "Als Vorschlag gesendet",

@@ -24405,7 +24405,7 @@
       "session_cannot_share": "会话无法更改访问权限。请在“文件”中更改。",
       "key_scope_insufficient": "你的访问密钥不允许更改此处的访问权限。",
       "grantee_not_in_workspace": "此人不在该工作区中。请先将其添加到工作区，然后再共享。",
-      "config_path_follows_agent": "此文件的访问权限跟随其智能体的定义。请改为共享 /Agents 中该智能体的文件。",
+      "config_path_follows_agent": "此文件的访问权限跟随其智能体的定义。请改为共享 /Config/agents 中该智能体的文件。",
       "project_folder_not_shareable": "/Project 跟随仓库访问权限，无法在此共享。",
       "project_folder_follows_repository": "/Project 跟随仓库访问权限。请与智能体共享，或更改此人的仓库访问权限。",
       "agent_view_follows_release": "此智能体的视图跟随其已发布版本。请改为修改智能体。",
@@ -24414,7 +24414,7 @@
       "config_tree_folder_needs_file": "工作区设置中的文件夹在包含文件后才会显示。请在其中保存一个文件。",
       "config_tree_block_upload": "工作区设置中的文件需整体保存。请打开并保存，而不是上传。",
       "general_access_not_stored": "此工作区尚未保存常规访问权限。请让工作区所有者关闭再重新开启路径访问。",
-      "general_role_top_folder_only": "角色的访问权限只能在 /Agents、/Skills 或 /Config 上设置。"
+      "general_role_top_folder_only": "角色的访问权限只能在 /Config 或 /Config 下一级的文件或文件夹上设置。"
     },
     "suggestion": {
       "sent": "已作为建议发送",

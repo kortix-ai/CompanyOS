@@ -281,7 +281,7 @@ import {
   readLiveConfigHead,
   reconcileConfigHead,
   saveConfigVersionBytes,
-  statConfigPath,
+  listConfigTopEntries, statConfigPath,
   type ConfigFileMode,
   type ConfigPathStat,
   type ConfigVolume,
@@ -1757,8 +1757,8 @@ async function declaredBySides(before: CompiledVersion, after: CompiledVersion):
  * files it writes itself. A file or a folder also asks read on each skill and
  * each other agent that declares it, at either side (`resourcesWritten`: the
  * files the read scope hides with them), wherever it is: `vendor/pdf/SKILL.md`
- * of skill `pdf` asks `/Skills/pdf`. Sides that cannot say it ask `/Agents`
- * and `/Skills`.
+ * of skill `pdf` asks `/Config/skills/pdf`. Sides that cannot say it ask `/Config/agents`
+ * and `/Config/skills`.
  */
 async function readsGiven(before: CompiledVersion, after: CompiledVersion, planned: PlannedChange, root: string): Promise<ReadAdded[]> {
   const added = readsAdded(before.manifest?.content ?? null, after.manifest?.content ?? null, root, new Set(planned.files.map((f) => f.path)));
@@ -1946,7 +1946,7 @@ function sectionOnlyFiles(
 
 /**
  * Flag on: 422 `config_agent_file_invalid` when a written agent file
- * (`/Agents/<n>.yaml`) does not declare exactly agent `<n>`, after the change
+ * (`/Config/agents/<n>.yaml`) does not declare exactly agent `<n>`, after the change
  * or at the base (`agentFileDeclarationIssue`): the level of an agent file is
  * keyed on its name, so such a file would let a writer of one agent change
  * another. A held change's merge refuses it the same way.
@@ -1976,7 +1976,7 @@ function misplacedAgents(side: CompiledVersion, root: string): Map<string, strin
  * Flag on (AD14, AD67): 422 `config_agent_file_invalid` when the change
  * declares an agent anywhere but in its own file (the root manifest, another
  * imported file). Who reads, changes and deletes an agent is who has access
- * to `/Agents/<name>.yaml`: a block elsewhere would take the level of a file
+ * to `/Config/agents/<name>.yaml`: a block elsewhere would take the level of a file
  * it is not in. Turning the flag on moved every agent into its file
  * (`splitAgentsForPathAccess`), so none is there before such a change; a
  * config that holds one already is not refused for it.
@@ -2025,7 +2025,7 @@ async function suggestionRequirements(
 /**
  * Flag on (AD29): the files that take section rights only: the manifest root
  * at either side and a file imported at both sides that is no agent file
- * (`/Agents/<n>.yaml`). An agent file takes its level (T4).
+ * (`/Config/agents/<n>.yaml`). An agent file takes its level (T4).
  */
 function sectionFiles(before: CompiledVersion, after: CompiledVersion, root: string): Set<string> {
   const files = manifestFiles(before, after);
@@ -2456,6 +2456,7 @@ async function keepGrantsAfterSave(
       added: planned.files.map((f) => f.path).filter((path) => (atBase.get(path) ?? null) === null),
       removed: planned.removes,
       exists: async (path) => (await statConfigPath(cv, path, version)) !== null,
+      topEntries: () => listConfigTopEntries(cv, version),
       grantsBefore: grantsOf(before),
       grantsAfter,
       creator: await creatorOf(actor, opts, principal),

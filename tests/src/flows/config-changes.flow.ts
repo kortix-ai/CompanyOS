@@ -1142,11 +1142,11 @@ flow(
       });
 
       let held: Pick<Held, "change_request" | "reason"> | undefined;
-      await ctx.step("the member edits alpha's description → 202 held: true, reason config_level_insufficient naming /Agents/alpha.yaml; nothing saved", async () => {
+      await ctx.step("the member edits alpha's description → 202 held: true, reason config_level_insufficient naming /Config/agents/alpha.yaml; nothing saved", async () => {
         const r = await suggester.put(AGENT_CONFIG, { behavior: { description: "Suggested by a member." } }, { params: agentParams, timeoutMs: 60_000 });
         r.status(202).body().has("$.held", true);
         held = ConfigChangeHeldResultSchema.pick({ change_request: true, reason: true }).parse(r.json());
-        check(held.reason?.code === "config_level_insufficient" && held.reason.text.includes("/Agents/alpha.yaml"), "the reason names the level and the path", held.reason);
+        check(held.reason?.code === "config_level_insufficient" && held.reason.text.includes("/Config/agents/alpha.yaml"), "the reason names the level and the path", held.reason);
         await w.unchanged(split);
       });
 

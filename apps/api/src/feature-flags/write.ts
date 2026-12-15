@@ -20,7 +20,7 @@ import {
   splitAgentsForPathAccess,
   stampHeldRevisions,
 } from '../projects/surface';
-import { botFoldersInAgents, refuseReservedDriveNames } from '../drives/reserved-names';
+import { refuseReservedDriveNames } from '../drives/reserved-names';
 import { isOperatorOnlyFeatureFlag, pathAccessFoldsIn, RENAMED_FROM, requiredFeatureFlag, resolveFeatureFlag } from './registry';
 import { runFeatureFlagToggleEffects } from './toggle-effects';
 import { deleteInertProjectFolderGrants, deleteOldPeopleGrants } from '../drives/service';
@@ -169,11 +169,11 @@ async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | 
  * on under a stored `path_access` on splits the tree it just imported. The
  * split reads the project as it will be after the write (its `metadata`):
  * the volume serves it then. It throws its refusal, and nothing is written.
- * Before the split: a Drive that holds a top-level `Agents`, `Skills` or
- * `Config` (any case) refuses the switch (decision AD30,
- * drives/reserved-names.ts), and nothing is split or written. With
- * `kortix_bot` on, a Drive `/Agents` that holds only Bot folders passes:
- * they stay beside the agents' definitions (decision AD36).
+ * Before the split: a Drive that holds a top-level `Config` (any case)
+ * refuses the switch (decision AD30, drives/reserved-names.ts), and nothing
+ * is split or written. The Drive's `/Agents` (each agent's own folder) is
+ * no config folder (decision AD81). A root manifest in a folder refuses the
+ * split (409 `path_access_root_in_folder`, projects/agent-split.ts).
  * Then each agent's live config rule is written as config grants and the
  * project is marked seeded (projects/path-access-seed.ts, A2.3): a seed that
  * fails throws too, and the flag stays off. Every off→on seeds again. Last,
@@ -201,7 +201,7 @@ async function splitBeforePathAccessOn(projectId: string, writes: FlagWrites): P
   if (!row || resolveFeatureFlag(row.metadata, 'path_access')) return null;
   const metadata = metadataAfterWrite(row.metadata, writes);
   if (!resolveFeatureFlag(metadata, 'path_access')) return null;
-  await refuseReservedDriveNames(projectId, botFoldersInAgents(metadata));
+  await refuseReservedDriveNames(projectId);
   const split = await splitAgentsForPathAccess({ ...row, metadata });
   const seed = await seedPathAccess({ ...row, metadata });
   // With the flag on, a merge of a session's held change names its revision: each open one gets revision 1.

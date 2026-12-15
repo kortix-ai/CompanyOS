@@ -75,8 +75,8 @@ Subcommands:
                                          only agent sessions' changes. --path:
                                          only the ones that change a Files tree
                                          path or a path below it, for example
-                                         /Agents/scout.yaml. --json prints
-                                         {suggestions, next_cursor}.
+                                         /Config/agents/scout.yaml. --json
+                                         prints {suggestions, next_cursor}.
   show <cr> [--json]                     Show one CR's metadata; for a held
                                          change with a revision, the revision
                                          (review it with diff).
@@ -379,7 +379,7 @@ async function crLs(argv: string[], opts: CtxOpts, json = false): Promise<number
   if (from !== undefined && !SUGGESTION_SOURCES.includes(from as (typeof SUGGESTION_SOURCES)[number])) {
     return argError('--from must be person|session', HELP);
   }
-  if (path !== undefined && !path.trim()) return argError('--path takes a Files tree path, for example /Agents/scout.yaml', HELP);
+  if (path !== undefined && !path.trim()) return argError('--path takes a Files tree path, for example /Config/agents/scout.yaml', HELP);
   const filter = (statusFilter ?? 'open').toLowerCase();
   if (!['open', 'merged', 'closed', 'all'].includes(filter))
     return argError('--status must be open|merged|closed|all', HELP);

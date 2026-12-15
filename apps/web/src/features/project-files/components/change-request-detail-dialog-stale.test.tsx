@@ -170,13 +170,13 @@ describe('an accept the API refuses', () => {
   }
 
   test('any other refusal is a toast with the server sentence, and no stale sentence', () => {
-    refusal = new ApiError('Accepting this suggestion needs write on /Agents/scout.yaml; the merging person has read there.', {
+    refusal = new ApiError('Accepting this suggestion needs write on /Config/agents/scout.yaml; the merging person has read there.', {
       status: 403,
       code: 'config_level_insufficient',
     });
     mount();
     apply();
     expect(dialogText()).not.toContain(SENTENCE);
-    expect(toasts).toEqual(['Accepting this suggestion needs write on /Agents/scout.yaml; the merging person has read there.']);
+    expect(toasts).toEqual(['Accepting this suggestion needs write on /Config/agents/scout.yaml; the merging person has read there.']);
   });
 });

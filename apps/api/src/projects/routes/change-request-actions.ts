@@ -99,6 +99,9 @@ export function registerChangeRequestActionsRoutes(): void {
       // A request the caller does not read answers 404 (a suggestion they may not accept, AD17); any other the gate's 403.
       if (mergeGate && cr && !isHeldChangeRequest(cr)) throw mergeGate;
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
+      if (cr.status !== 'open') {
+        return c.json({ error: `Change request is ${cr.status}` }, 409);
+      }
 
       const held = isHeldChangeRequest(cr);
       // A person's suggestion is accepted by a person only (AD17): no session, service account or bot key merges it.

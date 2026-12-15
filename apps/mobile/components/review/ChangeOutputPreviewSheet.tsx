@@ -422,7 +422,8 @@ function OutputViewer({
         <View className="flex-1" style={fill}>
           <PreviewWebView
             source={{ html: sheetViewerHtml(base64, colors, bottomInset) }}
-            onShouldStartLoadWithRequest={documentGuard}
+            // A workbook's content leaves the page only on a tap, as an agent's page.
+            onShouldStartLoadWithRequest={pageGuard}
             loading={loading}
           />
         </View>

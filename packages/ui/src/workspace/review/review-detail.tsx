@@ -367,7 +367,7 @@ function ChangeBody({
     t: tPage,
   });
   const why =
-    item.status === 'approved'
+    item.status === 'approved' || mergeLine
       ? mergeLine
       : conflicts.length > 0
         ? tPage('why.conflicts', { base: d.advanced.baseRef || 'main' })
@@ -1769,18 +1769,23 @@ export function ReviewDetail({
     ) : null;
   const secondaryLabel = item.secondaryAction;
   // Once the request is read, its own outcome (`changeRequestOutcome`) says
-  // how it was merged: Reverted or Merged automatically. Before that, the item's revert.
+  // what auto-merge is doing (Checking) or how it was merged (Reverted, Merged
+  // automatically), as on the request's own cards. Before that, the item's revert.
   const mergedOutcome = record ? changeRequestOutcome(record) : null;
   const merged =
-    item.kind !== 'change' || item.status !== 'approved'
+    item.kind !== 'change'
       ? null
-      : mergedOutcome?.kind === 'reverted'
-        ? tChange('reverted')
-        : mergedOutcome?.kind === 'merged' && mergedOutcome.auto
-          ? tChange('mergedAutomatically')
-          : mergedOutcome
-            ? null
-            : mergeNote(item.detail, (key, values) => tChange(key as never, values as never));
+      : mergedOutcome?.kind === 'checking'
+        ? tChange('checking')
+        : item.status !== 'approved'
+          ? null
+          : mergedOutcome?.kind === 'reverted'
+            ? tChange('reverted')
+            : mergedOutcome?.kind === 'merged' && mergedOutcome.auto
+              ? tChange('mergedAutomatically')
+              : mergedOutcome
+                ? null
+                : mergeNote(item.detail, (key, values) => tChange(key as never, values as never));
 
   const change = item.kind === 'change' ? item : null;
 

@@ -37,3 +37,24 @@ describe('sheetViewerHtml', () => {
     expect(html).not.toContain('alert(1)');
   });
 });
+
+describe('a workbook cell is text, never markup', () => {
+  test('a cell that holds HTML shows as text and creates no element', async () => {
+    const { Window } = await import('happy-dom');
+    const window = new Window();
+    const attack = '"><img src=x onerror="window.hit=1">';
+    // A stand-in for SheetJS: one sheet whose one cell holds the attack.
+    (window as unknown as { XLSX: unknown }).XLSX = {
+      read: () => ({ SheetNames: ['Sheet1'], Sheets: { Sheet1: {} } }),
+      utils: { sheet_to_json: () => [['Name'], [attack]] },
+    };
+    const html = sheetViewerHtml('UEsDBA==', colors);
+    const script = html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>'));
+    window.document.body.innerHTML = '<div id="tabs"></div><div id="grid"></div>';
+    window.eval(script);
+    const grid = window.document.getElementById('grid')!;
+    expect(grid.querySelectorAll('img').length).toBe(0);
+    expect(grid.querySelectorAll('td')[1]?.textContent).toBe(attack);
+    await window.happyDOM.close();
+  });
+});

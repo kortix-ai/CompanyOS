@@ -97,7 +97,7 @@ export function changeFileKinds(files: Pick<RiskFileChange, 'path' | 'status'>[]
 }
 
 /** Bump when the rules change: every stored value is computed again. */
-export const RISK_RULES_VERSION = 3;
+export const RISK_RULES_VERSION = 4;
 
 /** A change above either bound is `large`. First values, not measured. */
 export const RISK_MAX_LINES = 300;
@@ -157,6 +157,9 @@ export interface RiskInput {
   linesChanged: number;
 }
 
+/** File names every agent reads as instructions, wherever they sit. */
+const STEERING_NAMES = new Set(['agents.md', 'claude.md']);
+
 function extensionOf(path: string): string {
   const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
   const dot = name.lastIndexOf('.');
@@ -183,6 +186,8 @@ export function fileRiskReason(change: RiskFileChange, manifestPath: string): Ch
   const special = (mode: string) => mode !== '100644' && mode !== '000000';
   if (special(change.oldMode) || special(change.newMode)) return 'special_file';
   if (STEERING_DIRS.some((dir) => lower.startsWith(dir) || lower.includes(`/${dir}`))) return 'steers_agent';
+  // The workspace's agent instructions (AGENTS.md, CLAUDE.md) steer every session that reads them.
+  if (STEERING_NAMES.has(name)) return 'steers_agent';
   if (RUNNING_DIRS.some((dir) => lower.startsWith(dir) || lower.includes(`/${dir}`))) return 'runs_code';
   if (lower.split('/').some((segment) => segment.startsWith('.'))) return 'runs_code';
   if (RUNNING_NAMES.has(name)) return 'runs_code';

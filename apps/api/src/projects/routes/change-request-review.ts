@@ -31,6 +31,8 @@ import {
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { readableCr } from '../lib/change-request-read';
+import { mayPromptSession } from '../lib/change-request-prompt';
+import { mayRunSessionAgent } from '../lib/http-session-agent-gate';
 import { changeRequestToReviewItem } from '../review-adapters';
 import { displayNameOf } from '../review-policy-view';
 import { isPersonCaller } from './review-policy';
@@ -90,7 +92,7 @@ function registerReply(): void {
       responses: {
         200: json(
           z.object({ sent: z.literal(true), session_id: z.string(), prompt_id: z.string(), deduped: z.boolean() }),
-          'The prompt is queued in the origin session. 409 `CR_NO_SESSION` when the change has no session to reply to; 400 `CR_REPLY_INVALID`.',
+          'The prompt is queued in the origin session. 409 `CR_NO_SESSION` when the change has no session to reply to; 403 `CR_REPLY_FORBIDDEN` when the caller may not prompt that session or run its agent; 400 `CR_REPLY_INVALID`.',
         ),
         ...errors(400, 402, 403, 404, 409),
       },
@@ -107,6 +109,18 @@ function registerReply(): void {
 
       const cr = await readableChange(c, loaded, c.req.param('crId') ?? '');
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
+      // A reply runs a turn of the change's agent: reading the change is not the
+      // right to prompt its session. The caller needs project.session.start, may
+      // prompt that session and may run its agent, as POST /prompts requires.
+      if (cr.originSessionId) {
+        await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SESSION_START);
+        const mayPrompt =
+          (await mayPromptSession(c, loaded, cr.originSessionId)) &&
+          (await mayRunSessionAgent(c, loaded, projectId, cr.originSessionId));
+        if (!mayPrompt) {
+          return c.json({ error: 'You may not prompt the session of this change request.', code: 'CR_REPLY_FORBIDDEN' }, 403);
+        }
+      }
       const outcome = await sendChangeRequestReply({ userId: actor.userId, accountId: loaded.row.accountId, cr, input: parsed.input });
       if (!outcome.ok) return c.json(outcome.body, outcome.status);
       return c.json(outcome.body);

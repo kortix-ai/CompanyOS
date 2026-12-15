@@ -804,7 +804,7 @@ export function registerChangeRequestsRoutes(): void {
         // the other fields, so no concurrent metadata write is lost.
         const merged = await mergeChangeRequestOutcome(cr.crId, projectId, outcomeParse.outcome, updates);
         if (!merged) return c.json({ error: 'Change request is no longer open' }, 409);
-        return c.json(serializeChangeRequest(merged));
+        return c.json(serializeChangeRequest(merged, null, await viewHeldRecordHides(loaded.actor, loaded.row)));
       }
 
       const [row] = await db

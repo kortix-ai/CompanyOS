@@ -84,7 +84,15 @@ tr:first-child td{font-weight:600;}
     var wb=XLSX.read("${data}",{type:'base64'});
     function show(i){
       var name=wb.SheetNames[i];
-      grid.innerHTML=XLSX.utils.sheet_to_html(wb.Sheets[name],{editable:false,header:'',footer:''});
+      // Cell values are text, never markup: each cell is set with textContent.
+      var rows=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:false,defval:''});
+      var table=document.createElement('table');
+      for(var r=0;r<rows.length;r++){
+        var tr=document.createElement('tr');
+        for(var c=0;c<rows[r].length;c++){var td=document.createElement('td');td.textContent=String(rows[r][c]);tr.appendChild(td);}
+        table.appendChild(tr);
+      }
+      grid.replaceChildren(table);
       var b=tabs.querySelectorAll('button');for(var k=0;k<b.length;k++){b[k].className=k===i?'on':'';}
     }
     if(wb.SheetNames.length>1){

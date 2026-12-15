@@ -141,10 +141,17 @@ export async function isSpawnAncestor(projectId: string, boundCredentialSessionI
  * one). A read only, like `isSpawnAncestor`: never a `child` run, never a later
  * session, never another chat, never another thread's worker. In a channel
  * (`agent_chats.kind = 'channel'`) a worker runs as the person who started it,
- * so the target must also be requested by the caller's person: one person's
- * replacement worker never reads another person's earlier private worker.
+ * so the target must also be requested by the person the caller's credential
+ * acts for now (`actorUserId`), and by the caller run's person. A reply rebinds
+ * the worker's turn to whoever posted it, so the run's creator alone is not the
+ * person reading: one person never reads another person's earlier worker.
  */
-export async function isEarlierChatGeneration(projectId: string, boundCredentialSessionId: string | null, sessionId: string): Promise<boolean> {
+export async function isEarlierChatGeneration(
+  projectId: string,
+  boundCredentialSessionId: string | null,
+  sessionId: string,
+  actorUserId: string,
+): Promise<boolean> {
   if (!boundCredentialSessionId || boundCredentialSessionId === sessionId) return false;
   const result = await db.execute<{ hit: number }>(sql`
     SELECT 1 AS hit
@@ -155,7 +162,8 @@ export async function isEarlierChatGeneration(projectId: string, boundCredential
        AND target.session_id = ${sessionId}
        AND (target.trigger = 'chat'
             OR (target.trigger = 'thread' AND caller.trigger = 'thread' AND target.thread_root_id = caller.thread_root_id))
-       AND (chat.kind <> 'channel' OR target.requested_by_user_id = caller.requested_by_user_id)
+       AND (chat.kind <> 'channel'
+            OR (target.requested_by_user_id = caller.requested_by_user_id AND target.requested_by_user_id = ${actorUserId}::uuid))
        AND target.created_at < caller.created_at
        AND chat.project_id = ${projectId}::uuid
      LIMIT 1
@@ -625,7 +633,7 @@ async function sessionReadAccess(
     ((await isSpawnAncestor(loaded.row.projectId, boundCredentialSessionId, sessionId)) ||
       // A Bot chat's session reads the chat's earlier sessions, on the same read routes.
       (resolveFeatureFlag(loaded.row.metadata, 'kortix_v2_ux') &&
-        (await isEarlierChatGeneration(loaded.row.projectId, boundCredentialSessionId, sessionId))));
+        (await isEarlierChatGeneration(loaded.row.projectId, boundCredentialSessionId, sessionId, loaded.userId))));
   if (ancestor) visible = true;
   // A session token reads what it may message: the `peer-messages` rule, one predicate.
   // Asked only when every rule above refused the row, never across a hidden channel

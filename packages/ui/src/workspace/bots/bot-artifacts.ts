@@ -1,23 +1,30 @@
 import { parseArtifactUrl, type BotMessage } from '@kortix/sdk';
+import { isArtifactLink } from '../../markdown/artifact-link';
 
 /**
  * The Kortix artifacts a chat message shows under its text, as the URLs their
  * cards open: first the artifacts the message hands over (`artifacts`, in
  * their order), then every artifact link in its text (a Slack-style unfurl),
  * in reading order. Each artifact shows once: a link to an artifact the
- * message already hands over adds nothing. The text keeps its links. Pure.
+ * message already hands over adds nothing. The text keeps its links.
+ *
+ * A link in the text unfurls only when it points at the app (`isArtifactLink`,
+ * the rule markdown artifact links use), and every URL returned is the
+ * artifact's own in-app path, never the host as typed: a card shows a real
+ * artifact, so its click must open that artifact and never another site.
  */
 export function messageArtifactUrls(message: Pick<BotMessage, 'text'> & { artifacts?: BotMessage['artifacts'] }): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   const add = (url: string, id: string | null) => {
-    const key = (id ?? parseArtifactUrl(url)?.artifactId ?? '').toLowerCase();
-    if (!key || seen.has(key)) return;
+    const parsed = parseArtifactUrl(url);
+    const key = (id ?? parsed?.artifactId ?? '').toLowerCase();
+    if (!parsed || !key || seen.has(key)) return;
     seen.add(key);
-    out.push(url);
+    out.push(parsed.projectId ? `/workspaces/${parsed.projectId}/artifacts/${parsed.artifactId}` : `/share/artifact/${parsed.artifactId}`);
   };
   for (const artifact of message.artifacts ?? []) if (artifact.url) add(artifact.url, artifact.artifact_id);
-  for (const url of linkedUrls(message.text)) if (parseArtifactUrl(url)) add(url, null);
+  for (const url of linkedUrls(message.text)) if (isArtifactLink(url)) add(url, null);
   return out;
 }
 

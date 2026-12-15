@@ -21,13 +21,18 @@ describe('messageArtifactUrls', () => {
     expect(messageArtifactUrls({ text: 'Here is the deck.', artifacts })).toEqual([path(B), path(A)]);
   });
 
-  test('an artifact link in the text unfurls, absolute or as an app path', () => {
-    const text = `The deck: https://app.example.com${path(A)}. The notes: [notes](${path(B)})`;
-    expect(messageArtifactUrls({ text })).toEqual([`https://app.example.com${path(A)}`, path(B)]);
+  test('an artifact link in the text unfurls, on a Kortix host or as an app path, as its in-app path', () => {
+    const text = `The deck: https://dev.kortix.com${path(A)}. The notes: [notes](${path(B)})`;
+    expect(messageArtifactUrls({ text })).toEqual([path(A), path(B)]);
+  });
+
+  test('an artifact path on another host never becomes a card', () => {
+    const text = `Open https://evil.example.com${path(A)} or https://kortix.com:8443${path(B)} or https://user@kortix.com${path(C)}`;
+    expect(messageArtifactUrls({ text })).toEqual([]);
   });
 
   test('a link to an artifact the message hands over adds nothing', () => {
-    const text = `Open it at https://app.example.com${path(A.toUpperCase())} or see ${path(C)}`;
+    const text = `Open it at https://kortix.com${path(A.toUpperCase())} or see ${path(C)}`;
     expect(messageArtifactUrls({ text, artifacts: [{ artifact_id: A, url: path(A) }] })).toEqual([path(A), path(C)]);
   });
 
@@ -36,8 +41,7 @@ describe('messageArtifactUrls', () => {
   });
 
   test('a public share link unfurls', () => {
-    const url = `https://app.example.com/share/artifact/${A}`;
-    expect(messageArtifactUrls({ text: `Shared: ${url}` })).toEqual([url]);
+    expect(messageArtifactUrls({ text: `Shared: https://kortix.com/share/artifact/${A}` })).toEqual([`/share/artifact/${A}`]);
   });
 
   test('a link that only looks like an artifact path does not unfurl', () => {

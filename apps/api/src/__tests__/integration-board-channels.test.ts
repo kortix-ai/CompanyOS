@@ -268,6 +268,8 @@ describe('channels', () => {
     expect(createCalls).toHaveLength(1);
     const command = createCalls[0]!;
     expect(command).toMatchObject({ userId: A, botChatId: channelId, agentChatThreadRootId: rootLedger, body: { agent_name: 'ledger' } });
+    // Every member who replies drives a channel worker: never one person's private session.
+    expect(command.visibility).toBe('project');
     const prompt = promptText(command);
     expect(prompt.startsWith('@ledger total the March invoices.')).toBe(true);
     expect(prompt).toContain('in the channel #ops (topic: Month-end close)');
@@ -381,7 +383,7 @@ describe('channels', () => {
     expect(await jobOf(woke.body.message.message_id)).toMatchObject({ status: 'queued', queue: AGENT_CHAT_CHANNEL_QUEUE });
   });
 
-  test("a channel worker reads an earlier worker of its thread only when the same person started both", async () => {
+  test("a channel worker reads an earlier worker of its thread only when the same person started both and acts now", async () => {
     const thread = crypto.randomUUID();
     const [earlierA, laterB, laterA] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
     const at = (offsetMs: number) => new Date(Date.now() - 60_000 + offsetMs);
@@ -391,8 +393,10 @@ describe('channels', () => {
       { chatId: channelId, sessionId: laterA, trigger: 'thread', threadRootId: thread, status: 'running', requestedByUserId: A, title: 'c', createdAt: at(2_000) },
     ]);
     try {
-      expect(await isEarlierChatGeneration(PROJECT, laterB, earlierA)).toBe(false);
-      expect(await isEarlierChatGeneration(PROJECT, laterA, earlierA)).toBe(true);
+      expect(await isEarlierChatGeneration(PROJECT, laterB, earlierA, B)).toBe(false);
+      expect(await isEarlierChatGeneration(PROJECT, laterA, earlierA, A)).toBe(true);
+      // B replied in A's thread, so A's worker now acts for B: B still reads nothing of A's.
+      expect(await isEarlierChatGeneration(PROJECT, laterA, earlierA, B)).toBe(false);
     } finally {
       await db.delete(agentChatRuns).where(inArray(agentChatRuns.sessionId, [earlierA, laterB, laterA]));
     }

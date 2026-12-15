@@ -773,13 +773,15 @@ async function routeMessage(project: ProjectRow, chat: typeof agentChats.$inferS
 
 /**
  * Create the worker of one thread: a session of the chat's agent, run as the
- * person, private, that session create marks as the thread's worker (the chat
- * note, a `thread` run). `prompt` is its first message; `quotedSeq` the
+ * person, that session create marks as the thread's worker (the chat note, a
+ * `thread` run). A 1:1 worker is private. A channel worker is `project`: every
+ * member who replies drives it, so no member-owned connector account may
+ * resolve in it. `prompt` is its first message; `quotedSeq` the
  * highest seq of the thread it quotes.
  */
 export async function createThreadWorker(input: {
   project: ProjectRow;
-  chat: Pick<typeof agentChats.$inferSelect, 'chatId'>;
+  chat: Pick<typeof agentChats.$inferSelect, 'chatId' | 'kind'>;
   root: string;
   /** The agent's display name. */
   agentName: string;
@@ -803,7 +805,7 @@ export async function createThreadWorker(input: {
     // The chat's id and the thread: session create gives the worker the chat note and records its `thread` run.
     botChatId: input.chat.chatId,
     agentChatThreadRootId: input.root,
-    visibility: 'private',
+    visibility: input.chat.kind === 'channel' ? 'project' : 'private',
     inSession: false,
     callerSessionId: null,
     idempotencyKey: input.idempotencyKey,

@@ -22871,7 +22871,8 @@
     "enabledToast": "Los admins ya pueden abrir sesiones, canales y carpetas privados",
     "disabledToast": "El trabajo privado vuelve a ser solo del propietario",
     "failedToast": "No se pudo actualizar este ajuste",
-    "shareDisclosure": "Los propietarios y administradores del espacio de trabajo pueden abrir cualquier sesión de este espacio de trabajo, elijas lo que elijas aquí."
+    "shareDisclosure": "Los propietarios y administradores del espacio de trabajo pueden abrir cualquier sesión de este espacio de trabajo, elijas lo que elijas aquí.",
+    "shareSaveUnconfirmed": "No se pudo confirmar el cambio de acceso. Recarga la página y comprueba quién tiene acceso antes de volver a guardar."
   },
   "dataBoundary": {
     "label": "Límite de datos de la UE",

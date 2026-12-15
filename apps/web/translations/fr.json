@@ -22871,7 +22871,8 @@
     "enabledToast": "Les admins peuvent maintenant ouvrir les sessions, canaux et dossiers privés",
     "disabledToast": "Le travail privé est de nouveau réservé à son propriétaire",
     "failedToast": "Impossible de modifier ce réglage",
-    "shareDisclosure": "Les propriétaires et admins de l’espace de travail peuvent ouvrir toutes les sessions de cet espace de travail, quel que soit votre choix ici."
+    "shareDisclosure": "Les propriétaires et admins de l’espace de travail peuvent ouvrir toutes les sessions de cet espace de travail, quel que soit votre choix ici.",
+    "shareSaveUnconfirmed": "Impossible de confirmer la modification des accès. Rechargez la page et vérifiez qui a accès avant d’enregistrer à nouveau."
   },
   "dataBoundary": {
     "label": "Frontière de données UE",

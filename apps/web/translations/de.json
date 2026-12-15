@@ -22871,7 +22871,8 @@
     "enabledToast": "Admins können jetzt private Sitzungen, Kanäle und Ordner öffnen",
     "disabledToast": "Private Arbeit ist wieder nur für Inhaber",
     "failedToast": "Diese Einstellung konnte nicht geändert werden",
-    "shareDisclosure": "Workspace-Inhaber und Admins können jede Sitzung in diesem Workspace öffnen, unabhängig von deiner Auswahl hier."
+    "shareDisclosure": "Workspace-Inhaber und Admins können jede Sitzung in diesem Workspace öffnen, unabhängig von deiner Auswahl hier.",
+    "shareSaveUnconfirmed": "Die Zugriffsänderung konnte nicht bestätigt werden. Lade die Seite neu und prüfe vor dem erneuten Speichern, wer Zugriff hat."
   },
   "dataBoundary": {
     "label": "EU-Datengrenze",

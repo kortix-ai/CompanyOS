@@ -22871,7 +22871,8 @@
     "enabledToast": "Ora gli admin possono aprire sessioni, canali e cartelle privati",
     "disabledToast": "Il lavoro privato è di nuovo solo del proprietario",
     "failedToast": "Impossibile aggiornare questa impostazione",
-    "shareDisclosure": "Proprietari e admin del workspace possono aprire ogni sessione di questo workspace, qualunque sia la tua scelta qui."
+    "shareDisclosure": "Proprietari e admin del workspace possono aprire ogni sessione di questo workspace, qualunque sia la tua scelta qui.",
+    "shareSaveUnconfirmed": "Impossibile confermare la modifica dell’accesso. Ricarica la pagina e controlla chi ha accesso prima di salvare di nuovo."
   },
   "dataBoundary": {
     "label": "Confine dati UE",

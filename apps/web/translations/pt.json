@@ -22871,7 +22871,8 @@
     "enabledToast": "Admins agora podem abrir sessões, canais e pastas privados",
     "disabledToast": "O trabalho privado voltou a ser só do dono",
     "failedToast": "Não foi possível atualizar esta configuração",
-    "shareDisclosure": "Proprietários e admins do espaço de trabalho podem abrir todas as sessões deste espaço de trabalho, seja qual for a sua escolha aqui."
+    "shareDisclosure": "Proprietários e admins do espaço de trabalho podem abrir todas as sessões deste espaço de trabalho, seja qual for a sua escolha aqui.",
+    "shareSaveUnconfirmed": "Não foi possível confirmar a alteração de acesso. Recarregue a página e verifique quem tem acesso antes de salvar novamente."
   },
   "dataBoundary": {
     "label": "Fronteira de dados da UE",

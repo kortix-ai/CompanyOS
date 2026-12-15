@@ -285,6 +285,24 @@ export function AgentPage({
     );
   }
 
+  // With `path_access` on, a person may run an agent whose file nobody shared with them: there is nothing to retry.
+  if (configQuery.isError && (configQuery.error as { code?: unknown }).code === 'agent_config_not_shared') {
+    return (
+      <AgentStatePage title={agentDisplayName(agent.name, agent.title)}>
+        <EmptyState
+          size="sm"
+          title={t('configNotSharedTitle', { name: agentDisplayName(agent.name, agent.title) })}
+          description={t('configNotSharedBody')}
+          action={
+            <Button asChild variant="outline">
+              <Link href={capabilityTabHref(projectId, 'agent')}>{t('allAgents')}</Link>
+            </Button>
+          }
+        />
+      </AgentStatePage>
+    );
+  }
+
   // A writer whose agent-config read failed would otherwise land on the
   // read-only page with no word on why: say what failed, offer the retry.
   if (canWrite && configQuery.isError) {

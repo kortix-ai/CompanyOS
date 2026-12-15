@@ -273,6 +273,46 @@ describe('A2.4 (AD20 + AD28): an agent writes another agent\'s file only when it
   });
 });
 
+describe('AD73: a change that stops or starts declaring an agent, and leaves its file, asks what removing or creating it asks', () => {
+  /** The root without its agents: the import that declares them, and the default agent's name. */
+  const withoutFolder = { path: 'kortix.yaml', content: ROOT.replace('default_agent: worker\nimports:\n  - agents/\n', '') };
+
+  test('dropping the `agents/` import: 403 for a writer of agents to whom an agent is closed, no agent named; held for a reader of each, for manage on each; nothing saved', async () => {
+    const w = await workspace();
+    const head = fx.headOf(w);
+    const writer = await personWithId(w, { actions: [...READS, AGENT] }, 'importwriter');
+    const refused = await change(w, writer.bearer, [withoutFolder]);
+    expect([refused.status, refused.body.code]).toEqual([403, 'config_level_insufficient']);
+    expect(String(refused.body.error)).toContain('stops declaring an agent');
+    for (const name of ['worker', 'alpha', 'narrow', 'wide', 'gated']) expect(JSON.stringify(refused.body)).not.toContain(`/${name}`);
+
+    // Reads every agent file, and writes one of them.
+    const reader = await personWithId(w, { actions: READS }, 'importreader');
+    await storeGrant(w, 'config', '/Agents', { type: 'user', id: reader.userId }, 'read');
+    await storeGrant(w, 'config', '/Agents/alpha.yaml', { type: 'user', id: reader.userId }, 'write');
+    // The same change edits the file it stops declaring: still a removal, never the write of its text.
+    const held = await change(w, reader.bearer, [withoutFolder, edit('alpha', 'Edited.')]);
+    expect(held.status).toBe(202);
+    expect(held.body).toMatchObject({ reason: { code: 'config_level_insufficient' } });
+    const record = ((await heldRequest(w, held.body)).metadata as { held_change: { requires: { paths: unknown[]; agents: string[] } } }).held_change;
+    expect(record.requires.paths).toEqual(['alpha', 'gated', 'narrow', 'wide', 'worker'].map((name) => ({ tree: `/Agents/${name}.yaml`, need: 'manage' })));
+    expect(record.requires.agents).toEqual(['alpha', 'gated', 'narrow', 'wide', 'worker']);
+    expect(fx.headOf(w)).toBe(head);
+  });
+
+  test('adding the import back over files that stayed: the same answers; a person who manages each agent saves both', async () => {
+    const w = await workspace();
+    const manager = await personWithId(w, { actions: [...READS, AGENT] }, 'importmanager');
+    await storeGrant(w, 'config', '/Agents', { type: 'user', id: manager.userId }, 'manage');
+    expect((await change(w, manager.bearer, [withoutFolder])).status).toBe(200);
+    const writer = await personWithId(w, { actions: [...READS, AGENT] }, 'importwriter');
+    const back = { path: 'kortix.yaml', content: `${withoutFolder.content}imports:\n  - agents/\n` };
+    const refused = await change(w, writer.bearer, [back]);
+    expect([refused.status, refused.body.code]).toEqual([403, 'config_level_insufficient']);
+    expect((await change(w, manager.bearer, [back])).status).toBe(200);
+  });
+});
+
 describe("AD20 + AD28: a file named as an agent's `prompt_file` is that agent's, wherever it lives", () => {
   test("a prompt_file outside agents/: the worker's edit of a wider agent's prompt is held (202), of a narrower one's saves (200)", async () => {
     const promptFile = (name: string, file: string) => agentFile(name, `Prompt in ${file}.`).replace('    tools:', `    prompt_file: ${file}\n    tools:`);
@@ -624,6 +664,22 @@ describe('security review 7a: with path_access on, an agent file declares exactl
     await db.update(projects).set({ metadata: { experimental: { config_volume: true, change_request_automerge: true } } }).where(eq(projects.projectId, w.projectId));
     const owner = await call(w, 'POST', `/v1/projects/${w.projectId}/config/changes`, { base: fx.headOf(w), message: 'synthetic: flag off', files: [{ path: 'agents/odd.yaml', content: odd.replace('Declared in', 'Edited in') }], removes: [] });
     expect(owner.status).toBe(200);
+  });
+
+  test("an agent declared anywhere but in its own file (the root, another imported file): 422, also for the owner; in its own file: saved; flag off: saved as today", async () => {
+    const w = await workspace();
+    const root = fx.fileAtHead(w, 'kortix.yaml')!;
+    const inRoot = [{ path: 'kortix.yaml', content: `${root.trimEnd()}\n${agentFile('inlined', 'Declared in the root.')}` }];
+    const head = fx.headOf(w);
+    const refused = await change(w, w.token, inRoot);
+    expect([refused.status, refused.body.code, refused.body.error]).toEqual([422, 'config_agent_file_invalid', 'Agent "inlined" is declared in kortix.yaml. Each agent has its own file: declare it in agents/inlined.yaml. Nothing was saved.']);
+    const imported = await change(w, w.token, [{ path: 'team.yaml', content: agentFile('teammate', 'Declared in a team file.') }, { path: 'kortix.yaml', content: root.replace('imports:\n', 'imports:\n  - team.yaml\n') }]);
+    expect([imported.status, imported.body.code]).toEqual([422, 'config_agent_file_invalid']);
+    expect(fx.headOf(w)).toBe(head);
+    expect((await change(w, w.token, [{ path: 'agents/inlined.yaml', content: agentFile('inlined', 'In its own file.') }])).status).toBe(200);
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true, change_request_automerge: true } } }).where(eq(projects.projectId, w.projectId));
+    const off = [{ path: 'kortix.yaml', content: `${root.trimEnd()}\n${agentFile('offside', 'Declared in the root.')}` }];
+    expect((await call(w, 'POST', `/v1/projects/${w.projectId}/config/changes`, { base: fx.headOf(w), message: 'synthetic: flag off', files: off, removes: [] })).status).toBe(200);
   });
 });
 

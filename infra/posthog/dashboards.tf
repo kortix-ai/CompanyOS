@@ -1591,8 +1591,8 @@ locals {
         },
         {
           key         = "signups_first_touch"
-          name        = "Signups by first-touch UTM source"
-          description = "user_signed_up split by the person's $initial_utm_source (set from the first pageview)."
+          name        = "Signups by source"
+          description = "user_signed_up split by signup_source: the campaign's utm_source, else the site that sent them, else direct. None: not known (an app sign-up, or a visitor who rejected analytics)."
           query = {
             kind = "InsightVizNode"
             source = {
@@ -1600,7 +1600,7 @@ locals {
               filterTestAccounts = true
               dateRange          = local.last_30d
               series             = [{ kind = "EventsNode", event = "user_signed_up", name = "user_signed_up", math = "total" }]
-              breakdownFilter    = { breakdown = "$initial_utm_source", breakdown_type = "person" }
+              breakdownFilter    = { breakdown = "signup_source", breakdown_type = "event" }
               trendsFilter       = { display = "ActionsBarValue" }
             }
           }
@@ -1608,7 +1608,7 @@ locals {
         {
           key         = "self_reported_source"
           name        = "How did you hear about Kortix?"
-          description = "New people's answer to the first question after sign-up (web). `skipped`: they pressed Skip. Catches $direct visitors who saw a video or ad."
+          description = "New people's answer to the first question after sign-up (web and the mobile app). `skipped`: they pressed Skip. Catches $direct visitors who saw a video or ad."
           query = {
             kind = "InsightVizNode"
             source = {

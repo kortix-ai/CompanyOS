@@ -292,12 +292,17 @@ const extended = new WeakMap<SessionLogThread, { held: Set<string>; extra: V1Mes
  * same thread while the same rows are added; a message keeps its identity while its row is
  * unchanged.
  */
-export function sessionLogThreadWithV1Rows(state: SessionLogState, thread: SessionLogThread, v1Rows: readonly V1MessageRow[], echoOf?: OptimisticEchoOf): SessionLogThread {
+export function sessionLogThreadWithV1Rows(state: SessionLogState, thread: SessionLogThread, v1Rows: readonly V1MessageRow[], echoOf?: OptimisticEchoOf, isFragment?: V1Fragment): SessionLogThread {
   if (v1Rows.length === 0) return thread;
   const cached = extended.get(thread);
   // The ids the log's rows carry: a compaction message also gives its summary row.
   const held = cached?.held ?? new Set(thread.messages.flatMap((m) => rowsOf(thread, m).map((r) => r.info.id)));
-  const extra = v1Rows.filter((r) => !heldByLog(r, held, state.revs, echoOf));
+  const extra: V1MessageRow[] = [];
+  for (const row of v1Rows) {
+    if (heldByLog(row, held, state.revs, echoOf)) continue;
+    const kept = isFragment ? withoutFragments(row, isFragment) : row;
+    if (kept) extra.push(kept);
+  }
   if (cached && cached.extra.length === extra.length && cached.extra.every((r, i) => r === extra[i])) return cached.result;
   let result = thread;
   if (extra.length) {

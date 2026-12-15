@@ -4255,6 +4255,7 @@
     "progress": "Passaggio {current} di {total}",
     "continue": "Continua",
     "skip": "Salta per ora",
+    "skipSetup": "Salta la configurazione",
     "tryAgain": "Riprova",
     "connected": "Connesso",
     "profile": {
@@ -25742,6 +25743,8 @@
       "saveAndLeave": "Save and leave",
       "loadError": "Impossibile caricare gli agenti di questo workspace.",
       "configLoadError": "Could not load the settings of {name}.",
+      "configNotSharedTitle": "Puoi usare {name}, ma non vedere le sue impostazioni",
+      "configNotSharedBody": "Chiedi a un admin del workspace di condividere con te le impostazioni in File.",
       "details": "Details",
       "notFoundTitle": "Questo agente non esiste",
       "notFoundHeader": "Agent not found",
@@ -26660,7 +26663,8 @@
       "totals": "Somma {sum} · Media {average} · Conteggio {count}",
       "count": "Conteggio {count}",
       "googleLink": "Link di Google Sheets",
-      "googleHint": "Kortix importa il foglio tramite la tua connessione Google.",
+      "googleHint": "I fogli condivisi si caricano subito. Quelli privati usano la tua connessione Google.",
+      "googleFailed": "Questo link non ha restituito una cartella di lavoro. Controllalo e riprova.",
       "googlePrompt": "Importa il foglio Google Sheets all’indirizzo {url} in questo artefatto foglio. Mantieni ogni scheda con valori, formule e formattazione.",
       "importAction": "Importa",
       "cancel": "Annulla",
@@ -27106,7 +27110,8 @@
       }
     },
     "makeEditable": "Rendi modificabile",
-    "makeEditableHint": "Kortix ricostruisce questo file come una presentazione modificabile",
+    "makeEditableHint": "Crea una copia modificabile accanto a questo file",
+    "makeEditableFailed": "Impossibile rendere modificabile questo file.",
     "makeEditablePrompt": "Usa la skill kortix-slides per ricostruire il file PowerPoint in {path} come presentazione Kortix modificabile. Leggi ogni diapositiva e ricrea testo, immagini, tabelle, grafici e note del relatore nel formato kortix-deck. Poi pubblicala come nuovo artefatto di diapositive intitolato «{title}». Lascia invariato il file originale. Costruiscila in una nuova cartella sotto decks/ e pubblica quella cartella senza --id, così diventa un nuovo artefatto.",
     "delete": "Elimina",
     "deleteTitle": "Eliminare «{name}»?",
@@ -27124,7 +27129,64 @@
     "addPeople": "Aggiungi persone per nome o email",
     "noPeopleMatch": "Nessuno in questo workspace corrisponde.",
     "removePerson": "Rimuovi {name}",
-    "appLinkHint": "Si apre in Kortix per chi ha accesso."
+    "appLinkHint": "Si apre in Kortix per chi ha accesso.",
+    "import": {
+      "title": "Importa",
+      "description": "Porta qui un documento, un foglio o una presentazione Google, o un file.",
+      "linkLabel": "Link Google",
+      "removeFile": "Rimuovi file",
+      "action": "Importa",
+      "downloading": "Download…",
+      "converting": "Conversione…",
+      "saving": "Salvataggio…",
+      "cancel": "Annulla",
+      "partial": "{count, plural, one {# grafico o diagramma è stato escluso} other {# grafici o diagrammi sono stati esclusi}}.",
+      "dropTitle": "Rilascia per importare",
+      "error": {
+        "private": {
+          "title": "Questo file non è condiviso",
+          "hint": "In Google, imposta l’accesso generale su “Chiunque abbia il link”, oppure collega Google Drive a questo workspace."
+        },
+        "unsupported": {
+          "title": "Questo tipo di file non si può importare",
+          "hint": "Importa un file PowerPoint, Word, Excel, CSV, Markdown, HTML, testo, ODT o RTF."
+        },
+        "invalid": {
+          "title": "Impossibile leggere questo file",
+          "hint": "Potrebbe essere danneggiato. Aprilo nella sua app e salvalo di nuovo."
+        },
+        "too_large": {
+          "title": "Questo file è troppo grande",
+          "hint": "Si importano fino a 16 MB per file e 30 MB in totale. Rimuovi le immagini grandi e riprova."
+        },
+        "empty": {
+          "title": "Questo file è vuoto",
+          "hint": "Non contiene nulla da importare."
+        },
+        "legacy": {
+          "title": "È un formato di file più vecchio",
+          "hint": "Aprilo nella sua app, salvalo come {format} e importa quel file."
+        },
+        "network": {
+          "title": "Sei offline",
+          "hint": "Controlla la connessione e riprova."
+        },
+        "save": {
+          "title": "Impossibile salvare l’importazione",
+          "hint": "Non è stato creato nulla. Riprova."
+        }
+      },
+      "pasteTitle": "Porta il tuo lavoro in Kortix",
+      "pasteHint": "Incolla un link di Documenti, Fogli o Presentazioni Google, oppure trascina qui un file.",
+      "pastePlaceholder": "Incolla un link Google",
+      "browse": "Sfoglia",
+      "steps": {
+        "download": "Scarica da Google",
+        "read": "Leggi il file",
+        "convert": "Converti",
+        "save": "Salva in Kortix"
+      }
+    }
   },
   "emailConnect": {
     "homeTitle": "Dove si trova la casella",
@@ -30537,7 +30599,7 @@
       "suggestFailed": "La richiesta non è arrivata a {bot}",
       "suggestLimit": "Avvia o ignora prima un suggerimento",
       "reminderCancelled": "Reminder cancelled",
-      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
+      "reminderNotCancelled": "Impossibile annullare il promemoria. Riprova."
     }
   },
   "gitHosting": {

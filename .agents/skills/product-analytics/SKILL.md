@@ -190,8 +190,9 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
 | `demo_booked` | web | a call was booked in the form's calendar | `source`, `location` |
 | `story_progress` | web | a scroll story (`/stories/<slug>`) passed 25, 50 or 75 % of the way to its last frame, or its last frame shows (100); once each per page view | `story` (slug), `percent` |
 | `auth_completed` | web | the browser lands after sign-up or sign-in. `signup`: the account is under 60 s old, or this is its first sign-in (no `terms_accepted_at` yet) within 7 days. `auth_event` stays in the URL until PostHog has the event (`auth-event-tracker.tsx`) | `kind` (`signup`/`login`), `method` |
-| `signup_question_answered` | web | a new person answers or skips one of the two questions that open the setup, before their workspace exists (`features/workspace/new/signup-questions.tsx`); sent on the click. Changing an answer sends it again | `question` (`heard_from`, `use_case`), `answer` (the option's id, or `skipped`) |
+| `signup_question_answered` | web, mobile | a new person answers or skips one of the two questions that open the setup, before their workspace exists (`features/workspace/new/signup-questions.tsx`); sent on the click. The app asks only `heard_from`, on `/new` (`apps/mobile/components/projects/HeardFromQuestion.tsx`). Changing an answer sends it again | `question` (`heard_from`, `use_case`), `answer` (the option's id, or `skipped`) |
 | `onboarding_step_viewed` | web | a step of the workspace setup shows (`packages/ui/src/workspace/home/workspace-onboarding-wizard.tsx`), also when the person comes back to it or reloads. The last one a person sent is where they left. For a new person the two `signup_question_answered` questions come before it and `checkout_started` after it | `step` (`profile`, `chat`, `apps`, `connect`, `invite`; `model` was a step until 2026-12-14), `position`, `total` (both count the question asked before the wizard, when there is a trial Checkout) |
+| `onboarding_setup_skipped` | web | "Skip setup" in the workspace setup stamped the workspace onboarded from a step before the last (`workspace-onboarding-wizard.tsx`, KRTX-5545). Only a setup with no trial Checkout offers it. Sent once, after the stamp; a refused stamp sends nothing. The first chat then waits for the person to send | `step`, `position`, `total` (the step it was pressed on) |
 | `screen_ready` | web | an app screen (signed-in and token pages; Speed Insights covers the rest) shows its data, once per navigation (`lib/analytics/screen-timing.ts`): the React Query reads behind it settled (no request for 0.5 s), or, on the session screen, the saved conversation is visible. A new session, a fully cached screen, a hidden tab and anything over 60 s send nothing | `screen` (route template, `/workspaces/:id`), `duration_ms`, `navigation` (`load`: from the browser's navigation start; `route`: from the in-app route change), `fetches` (React Query fetches it took) |
 | `setup_prompt_copied` | web | a Loopmaxxing copy button (or its C key) put the setup prompt on the clipboard | `template` (the one the prompt names, else `none`), `method` (`button`/`key`), `location` |
 | `agent_setup_cta_clicked` | web | "Set up with your coding agent" on the homepage opened its dialog (`features/marketing/agent-setup/agent-setup-cta.tsx`); once per click | `source` (`homepage`), `page_path`, `prompt_version` |
@@ -199,7 +200,7 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
 | `demo_requested` | web | the demo form was stored (`/api/demo-request` 2xx; `features/contact/demo-qualifier-modal.tsx`). Browser only: an ad blocker drops some, so `kortix.contact_forms` holds the count and this event splits it by campaign | `source` (the button: `story-<slug>-end`, `stories-bar`, `pricing`), `qualified`, `location` |
 | `demo_booked` | web | a call was booked in the demo form's Cal.com calendar. Browser only, as above | `source`, `location` |
 | panel events (`panel_opened`, …) | web (`@kortix/ui`) | session panel and conversation UI | `source`, `kind`, `count` |
-| `user_signed_up` | API | a new person's first `GET /v1/accounts` with no workspace (`accounts/core/signup-event.ts`) | `method` (email, google, github, apple), `invited` (an invitation to the email was open at sign-up), `source` (since 2026-11-30); sets the person property `signup_kind` (`invited`, `self_serve`) once |
+| `user_signed_up` | API | a new person's first `GET /v1/accounts` with no workspace (`accounts/core/signup-event.ts`) | `method` (email, google, github, apple), `invited` (an invitation to the email was open at sign-up), `source` (since 2026-11-30); `signup_*`: where they came from, when known (Campaign attribution below); sets the person property `signup_kind` (`invited`, `self_serve`) and the same `signup_*` once |
 | `account_created` | API | an account, owner membership and owner role were persisted (`accounts/core/create-account.ts`); fixed event uuid per account, not signup or invited join | `account_id` |
 | `user_logged_in` | API | a CLI device login or a headless sign-in (not a token refresh) | `method` |
 | `project_created` | API | a project is provisioned or linked | `origin` (blank, template, github_import; `marketplace` until 2026-11-20), `provider` (`none`: a workspace created with no repository, its config on its config volume), `source` (provisioned projects, since 2026-11-30) |
@@ -353,6 +354,39 @@ PostHog stores the first campaign a person arrived with as person properties
 that add a click id (`gclid`, `fbclid`, `msclkid`, `li_fat_id`, `ttclid`) need
 no tagging beyond their own auto-tagging.
 
+### Where a sign-up came from: `signup_*`
+
+Use `signup_source` for sign-ups, not `$initial_*`. Without cookie consent the
+first visit lives in memory only, and the trip through Google starts a new
+document. Until 2026-12-14 most web sign-ups therefore had
+`$initial_referring_domain = accounts.google.com` or no source at all.
+
+The sign-in page therefore carries the source itself
+(`apps/web/src/lib/analytics/signup-source.ts`). Google and SSO bring it in the
+callback URL, an email sign-up in the form. The server writes it once to
+`user_metadata.signup_source`, and the API puts it on `user_signed_up` and once
+on the person:
+
+| Property | Value |
+|---|---|
+| `signup_source` | `signup_utm_source`, else `signup_referrer` |
+| `signup_referrer` | host of the site that sent them, or `direct` |
+| `signup_landing_path` | the first page they opened (a private path as its route template) |
+| `signup_utm_source`, `_medium`, `_campaign`, `_content`, `_term` | the tags of that page. An untagged Google or Microsoft ad click counts as `google` / `bing` + `cpc` |
+
+Rules:
+
+- Nothing is stored in the browser. A visitor who rejected analytics carries
+  nothing. A click id is never carried.
+- Our own hosts, Google sign-in and Stripe are never a source. Such a visit has
+  no `signup_source`: not known, which is not the same as `direct`.
+- With analytics consent the first visit PostHog remembers counts, when it
+  names a site or a campaign.
+- `user_metadata` is writable by its owner: every reader passes it through
+  `cleanSignupSource` (`@kortix/shared/signup-source`). Telemetry only.
+- Sign-ups before the release that shipped this have no `signup_*`. Read
+  `$initial_*` for them.
+
 ### Google Ads conversions
 
 Google Ads counts these conversions, uploaded from PostHog by the destination
@@ -366,9 +400,11 @@ campaigns bid on (decision 2026-12-14); the sign-up is only observed.
 | Sign-up (PostHog) | `auth_completed` with `kind: signup` | `event.properties.ad_consent` | secondary |
 | Call booked (PostHog) | `demo_booked` | `event.properties.ad_consent` | primary |
 
-Status 2026-12-14: the card row is not in the destination yet. It needs the
-conversion action in Google Ads and a production release that writes
-`person.properties.ad_consent`. Until then the sign-up stays primary.
+All three rows are live since 2026-12-14 (v0.18.14 writes
+`person.properties.ad_consent`). Test a mapping with mocked calls only
+(`cdp-functions-invocations-create`, `mock_async_functions: true`): a real
+upload with a fake click ID marks the conversion "Misconfigured" in Google Ads
+("Unparseable gclid").
 
 The upload matches the ad click by its click ID. The destination reads
 `event.properties.gclid` first, then the person's `gclid` and `$initial_gclid`

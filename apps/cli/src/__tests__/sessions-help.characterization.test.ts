@@ -43,7 +43,7 @@ const PINS: Record<string, Pin> = {
   digest: [1, '1b98706b9b37fff00642271c6dab8ed12e0c236d4cf58cf3c05a80835803e029', 2, 'empty'],
   forward: [2, '5ca8093c8f0ca9b2d4b2711dfa1f5fbd0276b758afc7055997ee3054beeb86ab', 2],
   // The terminal protocol with resume added `-- <command>`, the reconnect and the exit codes.
-  shell: [1, 'df4263e53e499791a75e7492b5c1801ca883db8ac4f6ffacdd89438bc5d9a14e', 2, 'empty'],
+  shell: [1, '9e4804b190d311c8f579d022ae48ecdb29f06ba7895def757d7911bdeafd0cba', 2, 'empty'],
   attachments: [2, '3c1d2c8a0082644072173e55728e5e5b220bc5076fcbb55b54e89b51ecc8a6b9', 2],
   pending: [2, '2c11c80895de49241302f71478c81d0bce6df40bcab02ff0cc07c8220f9645b3', 2],
   usage: [2, '79a5f8d9822aba5f01b14191be5dc0cadb4dba0d2a4068e77cff0967cfbf7a40', 2],

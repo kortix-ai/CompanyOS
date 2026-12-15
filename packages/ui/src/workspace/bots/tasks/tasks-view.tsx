@@ -765,7 +765,7 @@ function TaskGroupSection({
         >
           <span>{t(group.id)}</span>
           <span className="text-muted-foreground tabular-nums">
-            <span aria-hidden>&bull; </span>
+            <span aria-hidden>• </span>
             {group.tasks.length}
           </span>
           <CaretDownIcon

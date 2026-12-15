@@ -46,7 +46,7 @@ import {
   InputGroupSearchInput,
 } from "../../primitives/input-group";
 import { faviconUrlForHostname } from "../../lib/favicon";
-import { track } from "../../lib/telemetry";
+import { track, type UiTrackProperties } from "../../lib/telemetry";
 import { SessionDotMatrix } from "../../primitives/dot-matrix/session-dot-matrix";
 import { Skeleton } from "../../primitives/skeleton";
 import { UiLink } from "../../providers/ui-provider";
@@ -93,8 +93,11 @@ import {
  * that the wizard waits for; a step a person skips stays "Not connected", never
  * "Connected". Finishing stamps the workspace onboarded
  * (`PATCH /workspaces/:id/onboarding`), then `onFinished` opens the first chat.
- * `onFinished(started)`: false when another tab or member finished first, and
- * the onboarding chat started there (KRTX-5732).
+ * `onFinished(started, skipped)`: `started` is false when another tab or
+ * member finished first, and the onboarding chat started there (KRTX-5732).
+ * `skipped`: the person left through "Skip setup" before the last step
+ * (KRTX-5545), so the first chat waits for them to send. A setup that ends on
+ * a checkout offers no Skip setup: its last step is the trial card.
  *
  * With `checkout` the workspace opens only after the host's own checkout (the
  * signup trial): the last action goes there instead of stamping, invites wait
@@ -107,7 +110,7 @@ import {
 export function WorkspaceOnboardingWizard(props: {
   projectId: string;
   project: KortixProject;
-  onFinished: (started: boolean) => void;
+  onFinished: (started: boolean, skipped: boolean) => void;
   checkout?: OnboardingCheckout;
 }) {
   return <WorkspaceOnboardingWizardState key={props.projectId} {...props} />;
@@ -121,7 +124,7 @@ function WorkspaceOnboardingWizardState({
 }: {
   projectId: string;
   project: KortixProject;
-  onFinished: (started: boolean) => void;
+  onFinished: (started: boolean, skipped: boolean) => void;
   checkout?: OnboardingCheckout;
 }) {
   const t = useTranslations("workspaceOnboarding");
@@ -142,6 +145,9 @@ function WorkspaceOnboardingWizardState({
 
   const apps = useWorkspaceApps(projectId);
   const finish = useFinish(projectId, onFinished, checkout);
+  // The profile answer being saved. Held here: Skip setup waits for it, or its
+  // reply would land after the stamp and put the unstamped row back in the cache.
+  const [savingProfile, setSavingProfile] = useState<OnboardingUseCase | null>(null);
   // The apps picked on `apps`, in pick order; `connect` signs each one in.
   // An app is one name: the catalogue can hold a Kortix and a managed record
   // of the same app, and picking either picks that app once.
@@ -219,11 +225,31 @@ function WorkspaceOnboardingWizardState({
       // The pick holds a grid of the whole catalogue: it gets room for three columns.
       wide={step === "apps"}
       onSignOut={checkout?.signOut}
+      // Every step before the last can leave for the first chat; the last
+      // step's own action does that. With a checkout, Sign out holds this
+      // corner and the setup ends on its card.
+      action={
+        (step === "apps" ? !afterApps : index === steps.length - 1) ? null : (
+          <SkipButton
+            label={t("skipSetup")}
+            disabled={finish.busy || connecting !== null || savingProfile !== null}
+            onClick={() => void finish.run({ step, position, total })}
+          />
+        )
+      }
     >
+      {finish.error ? (
+        <Alert variant="destructive" className="mb-6">
+          <AlertDescription>{finish.error}</AlertDescription>
+        </Alert>
+      ) : null}
       {step === "profile" ? (
         <ProfileStep
           projectId={projectId}
           saved={savedProfile}
+          saving={savingProfile}
+          setSaving={setSavingProfile}
+          locked={finish.busy}
           onSaved={next}
         />
       ) : step === "chat" ? (
@@ -231,6 +257,7 @@ function WorkspaceOnboardingWizardState({
           projectId={projectId}
           chat={chat ?? "slack"}
           apps={apps}
+          locked={finish.busy}
           onNext={next}
         />
       ) : step === "apps" ? (
@@ -288,7 +315,8 @@ type FinishView = {
   label: string;
   /** What the trial asks for, under that action. */
   note: string | null;
-  run: () => Promise<void>;
+  /** With the step it was pressed on: "Skip setup", reported once the stamp holds. */
+  run: (skippedFrom?: UiTrackProperties) => Promise<void>;
   busy: boolean;
   error: string | null;
 };
@@ -301,7 +329,7 @@ type FinishView = {
  */
 function useFinish(
   projectId: string,
-  onFinished: (started: boolean) => void,
+  onFinished: (started: boolean, skipped: boolean) => void,
   checkout: OnboardingCheckout | undefined,
 ): FinishView {
   const t = useTranslations("workspaceOnboarding");
@@ -317,7 +345,7 @@ function useFinish(
     window.addEventListener("pageshow", restored);
     return () => window.removeEventListener("pageshow", restored);
   }, []);
-  const run = async () => {
+  const run = async (skippedFrom?: UiTrackProperties) => {
     if (busy) return;
     setBusy(true);
     setError(null);
@@ -336,7 +364,8 @@ function useFinish(
       await sendHeldInvites(projectId);
       forgetSignupChannel();
       forgetOnboardingDraft(projectId);
-      onFinished(started === true);
+      if (skippedFrom) track("onboarding_setup_skipped", skippedFrom);
+      onFinished(started === true, skippedFrom !== undefined);
     } catch (cause) {
       setError(
         checkout ? t("finish.checkoutFailed") : t("finish.failed", { reason: errorText(cause) }),
@@ -364,15 +393,21 @@ function errorText(error: unknown): string {
 function ProfileStep({
   projectId,
   saved,
+  saving,
+  setSaving,
+  locked,
   onSaved,
 }: {
   projectId: string;
   saved: OnboardingProfile;
+  saving: OnboardingUseCase | null;
+  setSaving: (useCase: OnboardingUseCase | null) => void;
+  /** The setup is finishing: an answer saved now would land after the stamp. */
+  locked: boolean;
   onSaved: () => void;
 }) {
   const t = useTranslations("workspaceOnboarding");
   const queryClient = useQueryClient();
-  const [saving, setSaving] = useState<OnboardingUseCase | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const pick = async (useCase: OnboardingUseCase) => {
@@ -406,6 +441,7 @@ function ProfileStep({
         options={useCases.map((id) => ({ id, label: t(`useCases.${id}`), mark: USE_CASE_ICONS[id] }))}
         value={saved.use_case}
         saving={saving}
+        disabled={locked}
         onPick={(id) => void pick(id)}
       />
       {error ? (
@@ -414,7 +450,7 @@ function ProfileStep({
         </Alert>
       ) : null}
       <StepActions>
-        <SkipButton disabled={saving !== null} onClick={onSaved} />
+        <SkipButton disabled={saving !== null || locked} onClick={onSaved} />
       </StepActions>
     </div>
   );
@@ -437,11 +473,14 @@ function ChatStep({
   projectId,
   chat,
   apps,
+  locked,
   onNext,
 }: {
   projectId: string;
   chat: OnboardingChat;
   apps: AppsView;
+  /** The setup is finishing: the step holds until it has. */
+  locked: boolean;
   onNext: () => void;
 }) {
   const t = useTranslations("workspaceOnboarding");
@@ -465,7 +504,7 @@ function ChatStep({
   const Mark = chat === "teams" ? MicrosoftTeams : Slack;
   const name = chat === "teams" ? t("chat.teams") : "Slack";
 
-  if (chat === "slack" ? apps.slackLoading : teams.isLoading) return <ChatPending skip={<SkipButton onClick={onNext} />} />;
+  if (chat === "slack" ? apps.slackLoading : teams.isLoading) return <ChatPending skip={<SkipButton disabled={locked} onClick={onNext} />} />;
   if (done) {
     return (
       <>
@@ -483,7 +522,7 @@ function ChatStep({
           />
         </ul>
         <StepActions>
-          <Button type="button" size="lg" className="hit-area-y-1 w-full gap-1.5" onClick={onNext}>
+          <Button type="button" size="lg" className="hit-area-y-1 w-full gap-1.5" disabled={locked} onClick={onNext}>
             {t("continue")}
             <ArrowRightIcon className="size-4 shrink-0" />
           </Button>
@@ -511,7 +550,7 @@ function ChatStep({
           </UiLink>
         )}
       </Button>
-      <SkipButton onClick={onNext} />
+      <SkipButton disabled={locked} onClick={onNext} />
     </StepActions>
   );
 }
@@ -764,7 +803,7 @@ function AppsStep({ projectId, useCase, apps, picked, pendingCount, signedIn, on
             type="button"
             size="lg"
             className="hit-area-y-1 w-full gap-1.5"
-            disabled={nextPending}
+            disabled={nextPending || finish.busy}
             aria-busy={nextPending || undefined}
             onClick={onNext}
           >
@@ -945,7 +984,8 @@ function ConnectStep({
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={connecting !== null}
+                  // A popup opened while the setup finishes would outlive the wizard.
+                  disabled={connecting !== null || finish.busy}
                   aria-busy={connecting === entry.key || undefined}
                   aria-label={t("apps.connectName", { name: entry.name })}
                   onClick={() => connect(entry, installed[0])}
@@ -965,7 +1005,7 @@ function ConnectStep({
             size="lg"
             className="hit-area-y-1 w-full gap-1.5"
             // An open sign-in popup finishes, or fails out loud, before the step changes.
-            disabled={nextPending || connecting !== null}
+            disabled={nextPending || connecting !== null || finish.busy}
             aria-busy={nextPending || undefined}
             onClick={onNext}
           >
@@ -981,32 +1021,24 @@ function ConnectStep({
   );
 }
 
-/** The last step's one forward action: open the workspace or start its trial, with the reason when that fails. */
+/** The last step's one forward action: open the workspace or start its trial. The wizard shows the reason when that fails. */
 function FinishActions({ finish, disabled = false }: { finish: FinishView; disabled?: boolean }) {
-  const t = useTranslations("workspaceOnboarding");
   return (
-    <>
-      {finish.error ? (
-        <Alert variant="destructive" className="mt-4">
-          <AlertDescription>{finish.error}</AlertDescription>
-        </Alert>
-      ) : null}
-      <StepActions>
-        <Button
-          type="button"
-          size="lg"
-          className="hit-area-y-1 w-full gap-1.5"
-          disabled={finish.busy || disabled}
-          aria-busy={finish.busy || undefined}
-          onClick={() => void finish.run()}
-        >
-          {finish.busy ? <SessionDotMatrix size={14} className="shrink-0" /> : null}
-          {finish.label}
-          {finish.busy ? null : <ArrowRightIcon className="size-4 shrink-0" />}
-        </Button>
-        {finish.note ? <p className="text-muted-foreground text-center text-xs">{finish.note}</p> : null}
-      </StepActions>
-    </>
+    <StepActions>
+      <Button
+        type="button"
+        size="lg"
+        className="hit-area-y-1 w-full gap-1.5"
+        disabled={finish.busy || disabled}
+        aria-busy={finish.busy || undefined}
+        onClick={() => void finish.run()}
+      >
+        {finish.busy ? <SessionDotMatrix size={14} className="shrink-0" /> : null}
+        {finish.label}
+        {finish.busy ? null : <ArrowRightIcon className="size-4 shrink-0" />}
+      </Button>
+      {finish.note ? <p className="text-muted-foreground text-center text-xs">{finish.note}</p> : null}
+    </StepActions>
   );
 }
 

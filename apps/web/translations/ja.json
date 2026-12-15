@@ -4255,6 +4255,7 @@
     "progress": "ステップ {current}/{total}",
     "continue": "続ける",
     "skip": "今はスキップ",
+    "skipSetup": "セットアップをスキップ",
     "tryAgain": "再試行",
     "connected": "接続済み",
     "profile": {
@@ -25742,6 +25743,8 @@
       "saveAndLeave": "Save and leave",
       "loadError": "このワークスペースのエージェントを読み込めませんでした。",
       "configLoadError": "Could not load the settings of {name}.",
+      "configNotSharedTitle": "{name} は使えますが、設定は表示できません",
+      "configNotSharedBody": "ワークスペースの管理者に、ファイルで設定を共有するよう依頼してください。",
       "details": "Details",
       "notFoundTitle": "このエージェントは存在しません",
       "notFoundHeader": "Agent not found",
@@ -26660,7 +26663,8 @@
       "totals": "合計 {sum} · 平均 {average} · 個数 {count}",
       "count": "個数 {count}",
       "googleLink": "Google スプレッドシートのリンク",
-      "googleHint": "Kortix が Google 接続を使ってシートを取り込みます。",
+      "googleHint": "共有されたシートはすぐに読み込まれます。非公開のシートは Google 接続を使います。",
+      "googleFailed": "このリンクからブックを取得できませんでした。確認して、もう一度お試しください。",
       "googlePrompt": "{url} の Google スプレッドシートをこのシートのアーティファクトにインポートしてください。すべてのタブの値、数式、書式を保ってください。",
       "importAction": "インポート",
       "cancel": "キャンセル",
@@ -27106,7 +27110,8 @@
       }
     },
     "makeEditable": "編集可能にする",
-    "makeEditableHint": "Kortix がこのファイルを編集可能なプレゼンテーションとして再構築します",
+    "makeEditableHint": "このファイルの横に編集できるコピーを作ります",
+    "makeEditableFailed": "このファイルを編集可能にできませんでした。",
     "makeEditablePrompt": "kortix-slides スキルを使って、{path} にある PowerPoint ファイルを編集可能な Kortix プレゼンテーションとして再構築してください。すべてのスライドを読み、テキスト、画像、表、グラフ、スピーカーノートを kortix-deck 形式で再作成してから、「{title}」というタイトルの新しいスライドアーティファクトとして公開してください。元のファイルは変更しないでください。新しい decks/ 配下のフォルダで作成し、そのフォルダを --id なしで公開して、新しいアーティファクトにしてください。",
     "delete": "削除",
     "deleteTitle": "「{name}」を削除しますか？",
@@ -27124,7 +27129,64 @@
     "addPeople": "名前またはメールでユーザーを追加",
     "noPeopleMatch": "このワークスペースに一致するユーザーはいません。",
     "removePerson": "{name} を削除",
-    "appLinkHint": "アクセス権のあるユーザーは Kortix で開けます。"
+    "appLinkHint": "アクセス権のあるユーザーは Kortix で開けます。",
+    "import": {
+      "title": "インポート",
+      "description": "Google ドキュメント、スプレッドシート、スライド、またはファイルを取り込みます。",
+      "linkLabel": "Google のリンク",
+      "removeFile": "ファイルを外す",
+      "action": "インポート",
+      "downloading": "ダウンロード中…",
+      "converting": "変換中…",
+      "saving": "保存中…",
+      "cancel": "キャンセル",
+      "partial": "{count, plural, other {# 件}}のグラフまたは図は取り込まれませんでした。",
+      "dropTitle": "ドロップしてインポート",
+      "error": {
+        "private": {
+          "title": "このファイルは共有されていません",
+          "hint": "Google で一般的なアクセスを「リンクを知っている全員」にするか、このワークスペースに Google ドライブを接続してください。"
+        },
+        "unsupported": {
+          "title": "この種類のファイルはインポートできません",
+          "hint": "PowerPoint、Word、Excel、CSV、Markdown、HTML、テキスト、ODT、RTF のファイルをインポートしてください。"
+        },
+        "invalid": {
+          "title": "このファイルを読み込めませんでした",
+          "hint": "破損している可能性があります。元のアプリで開き、保存し直してください。"
+        },
+        "too_large": {
+          "title": "ファイルが大きすぎます",
+          "hint": "インポートは 1 ファイル 16 MB、合計 30 MB までです。大きな画像を外して、もう一度お試しください。"
+        },
+        "empty": {
+          "title": "このファイルは空です",
+          "hint": "インポートする内容がありません。"
+        },
+        "legacy": {
+          "title": "古いファイル形式です",
+          "hint": "元のアプリで開いて {format} 形式で保存し、そのファイルをインポートしてください。"
+        },
+        "network": {
+          "title": "オフラインです",
+          "hint": "接続を確認して、もう一度お試しください。"
+        },
+        "save": {
+          "title": "インポートを保存できませんでした",
+          "hint": "何も作成されていません。もう一度お試しください。"
+        }
+      },
+      "pasteTitle": "作業を Kortix に取り込む",
+      "pasteHint": "Google ドキュメント、スプレッドシート、スライドのリンクを貼り付けるか、ここにファイルをドロップします。",
+      "pastePlaceholder": "Google のリンクを貼り付け",
+      "browse": "参照",
+      "steps": {
+        "download": "Google からダウンロード",
+        "read": "ファイルを読み込む",
+        "convert": "変換",
+        "save": "Kortix に保存"
+      }
+    }
   },
   "emailConnect": {
     "homeTitle": "受信箱の場所",
@@ -30537,7 +30599,7 @@
       "suggestFailed": "依頼が{bot}に届きませんでした",
       "suggestLimit": "先に提案を開始するか閉じてください",
       "reminderCancelled": "Reminder cancelled",
-      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
+      "reminderNotCancelled": "リマインダーをキャンセルできませんでした。もう一度お試しください。"
     }
   },
   "gitHosting": {

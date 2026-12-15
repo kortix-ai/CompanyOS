@@ -537,6 +537,7 @@ export function registerConfigVersionRoutes(): void {
         "It decides from Platinum's diffs between the parent and the version and between the version and the head, so the head is never read at a path the second diff does not name: the head still holds what the version wrote there. " +
         'A path the head changed since: 409 `config_conflict` naming it, nothing saved (a size that differs tells it; at one size the bytes are compared). The first version: 400 `config_version_no_parent`. ' +
         "A version that changed a path the caller's scope hides (for an agent session in view mode, any workspace content: `memory/`, `apps/<name>/`): 404 `config_file_not_found`, nothing saved, no path named. " +
+        'With `path_access` on, a version that changed a path the caller may not read: 403 `config_level_insufficient`, nothing saved or suggested, no path named. ' +
         `More than ${CONFIG_CHANGE_MAX_PATHS} changed files, more than ${CONFIG_CHANGE_MAX_BYTES} bytes to compare, or more than ${CONFIG_CHANGE_MAX_BYTES} bytes to write: 400 \`config_change_too_large\`, nothing saved; the diffs' sizes count all three before any file is read. ` +
         HEAD_DIFF_BOUND +
         `A version that changed more than ${CONFIG_VERSION_FILES_MAX} paths (from the path index, or one page of that many changes of Platinum's diff against its parent): 400 \`config_change_too_large\` before any other diff, nothing saved; a retry gets the same answer, as a version never changes. ` +

@@ -12,6 +12,7 @@ import {
 } from "../lib/access";
 import { callerKortixSessionId } from "../../middleware/caller-session";
 import { sessionAttachmentStore } from "../lib/session-attachments";
+import { openSessionAttachmentMedia, sessionAttachmentMediaResponse } from "../lib/session-attachment-media";
 import { isUuid } from '../../shared/validate';
 import { assertUploadType, UPLOAD_SNIFF_BYTES } from '../../shared/upload-type-policy';
 
@@ -157,7 +158,10 @@ export function registerSessionAttachmentsRoutes(): void {
       tags: ["sessions"],
       summary: "Read private attachment bytes without starting the sandbox",
       ...auth,
-      request: { params: params.extend({ attachmentId: z.string().uuid() }) },
+      request: {
+        params: params.extend({ attachmentId: z.string().uuid() }),
+        query: z.object({ media: z.string().optional().openapi({ description: "1 streams audio/video bytes and enables HTTP Range" }) }),
+      },
       responses: {
         200: {
           description: "Attachment bytes",
@@ -167,7 +171,9 @@ export function registerSessionAttachmentsRoutes(): void {
             },
           },
         },
-        ...errors(400, 403, 404, 503),
+        206: { description: "Partial audio or video bytes" },
+        416: { description: "Requested byte range is not satisfiable" },
+        ...errors(400, 403, 404, 415, 503),
       },
     }),
     async (c) => {
@@ -192,11 +198,14 @@ export function registerSessionAttachmentsRoutes(): void {
       if (!visible || sessionIsTombstoned(visible.row))
         return c.json({ error: "Not found" }, 404);
       try {
-        const blob = await sessionAttachmentStore().read({
-          projectId,
-          sessionId,
-          attachmentId,
-        });
+        const scope = { projectId, sessionId, attachmentId };
+        if (c.req.valid("query").media === "1") {
+          const range = c.req.header("range");
+          const upstream = await openSessionAttachmentMedia(scope, range, c.req.raw.signal);
+          if (!upstream) return c.json({ error: "Attachment not found" }, 404);
+          return sessionAttachmentMediaResponse(upstream, Boolean(range));
+        }
+        const blob = await sessionAttachmentStore().read(scope);
         if (!blob) return c.json({ error: "Attachment not found" }, 404);
         return c.body(await blob.arrayBuffer(), 200, {
           "Content-Type": blob.type || "application/octet-stream",

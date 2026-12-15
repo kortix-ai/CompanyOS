@@ -14,6 +14,7 @@ import {
   YoutubeLogoIcon,
 } from '@phosphor-icons/react';
 import type { ProvisionPhase } from '@kortix/sdk';
+import { HEARD_FROM, HEARD_FROM_NAMES, type HeardFrom } from '@kortix/shared/heard-from';
 import { useState } from 'react';
 
 import { useTranslations } from '@/i18n/use-translations';
@@ -32,10 +33,8 @@ import {
 import { HandoffSteps } from '@kortix/ui/workspace/new/workspace-handoff';
 
 import {
-  HEARD_FROM,
   readSignupAnswers,
   rememberSignupAnswers,
-  type HeardFrom,
   type SignupAnswers,
 } from './signup-answers';
 
@@ -50,16 +49,6 @@ const HEARD_FROM_ICONS: Record<HeardFrom, Icon> = {
   ai_assistant: SparkleIcon,
   friend_or_colleague: UsersIcon,
   other: DotsThreeIcon,
-};
-
-/** Product names read the same in every language; the rest come from the catalog. */
-const HEARD_FROM_NAMES: Partial<Record<HeardFrom, string>> = {
-  youtube: 'YouTube',
-  x: 'X (Twitter)',
-  linkedin: 'LinkedIn',
-  tiktok: 'TikTok',
-  reddit: 'Reddit',
-  github: 'GitHub',
 };
 
 const QUESTIONS = ['heard_from', 'use_case'] as const;

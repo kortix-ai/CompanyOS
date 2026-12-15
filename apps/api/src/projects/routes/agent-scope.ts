@@ -37,6 +37,7 @@ import {
 } from '../lib/agent-config-v2';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
+import { agentConfigNotShared, agentConfigUnread } from '../lib/agent-config-access';
 import { hiddenResourcesForWrite } from '../lib/project-resources';
 import { PROJECT_ACTIONS, authorize } from '../../iam';
 import { actorOf } from '../../iam/actor';
@@ -216,6 +217,7 @@ export function registerAgentScopeRoutes(): void {
       if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
       // A declared agent outside the caller's agent scope is not read or written: it answers as an undeclared one.
       if (await agentHiddenFrom(c, loaded, projectId, agentName, manifest)) return c.json(agentNotFoundBody(manifest, agentName), 404);
+      if (await agentConfigUnread({ actor: loaded.actor, projectId, row: loaded.row }, agentName, manifest)) return c.json(agentConfigNotShared(agentName), 403);
       // Read before the edit below replaces `manifest.raw`.
       const grantsBefore = grantsByAgent(extractAgents(manifest));
 
@@ -371,6 +373,7 @@ export function registerAgentScopeRoutes(): void {
       const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
       if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
       if (await agentHiddenFrom(c, loaded, projectId, agentName, manifest)) return c.json(agentNotFoundBody(manifest, agentName), 404);
+      if (await agentConfigUnread({ actor: loaded.actor, projectId, row: loaded.row }, agentName, manifest)) return c.json(agentConfigNotShared(agentName), 403);
       const grantsBefore = grantsByAgent(extractAgents(manifest));
       const applied = widenAgentGrantV2(manifest, agentName, kind, item);
       if (!applied.ok) {
@@ -529,6 +532,7 @@ export function registerAgentScopeRoutes(): void {
 
       // A declared agent outside the caller's agent scope is not written: the scope route's undeclared-agent answer.
       if (await agentHiddenFrom(c, loaded, projectId, agentName, manifest)) return c.json(agentNotFoundBody(manifest, agentName), 404);
+      if (await agentConfigUnread({ actor: loaded.actor, projectId, row: loaded.row }, agentName, manifest)) return c.json(agentConfigNotShared(agentName), 403);
       const applied = grantSecretToAgentV2(manifest, agentName, identifier, projectIdentifiers);
       if (!applied.ok) {
         return c.json({ error: applied.error, code: 'invalid_grant', ...boundedIssues(applied.issues) }, 400);

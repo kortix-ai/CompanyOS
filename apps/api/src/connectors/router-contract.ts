@@ -18,6 +18,8 @@ import type { GatewayDeps } from './gateway';
 import type { PolicyArgCondition } from '@kortix/manifest-schema';
 import type { BotCapability } from '@kortix/api-contract';
 import type { ConfigWriterRef } from '../projects/surface';
+import type { Actor } from '../iam/actor';
+import type { SyncResult } from './sync';
 export interface ConnectorPrincipal {
   userId: string;
   accountId: string;
@@ -171,13 +173,18 @@ export interface AdminConnectorView extends CatalogConnector {
   auth_needed: boolean;
 }
 
-export interface SyncResult {
+/**
+ * A sync as its answer to a person holds it (`readableSync`). `file?: never`: a
+ * sync's own result (`SyncResult`, sync.ts) names the file of each error and
+ * does not type-check here, so no route can answer it unread.
+ */
+export interface ReadableSync {
   synced: number;
-  errors: Array<{ slug: string; error: string }>;
+  errors: Array<{ slug: string; error: string; file?: never }>;
 }
 
 export type CrudOutcome =
-  | { ok: true; sync?: SyncResult }
+  | { ok: true; sync?: ReadableSync }
   // `body` overrides the default `{ error }` envelope when the failure carries a
   // machine-readable contract (today: the `feature_disabled` 403).
   | { ok: false; error: string; status: number; body?: Record<string, unknown> };
@@ -272,6 +279,8 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
     projectId: string,
     slug: string,
     input: UpdateConnectionCredentialInput,
+    /** Who reads the answer: the errors of the sync it runs are theirs to read (`readableSync`). */
+    caller: () => Promise<Actor | null | undefined>,
   ): Promise<CrudOutcome & { account?: string | null; oauth2ExpiresAt?: number }>;
   /** Bind or unbind a brokered project secret as the connector credential. */
   setConnectorSecretBinding?(

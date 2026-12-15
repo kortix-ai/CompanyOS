@@ -136,6 +136,10 @@ mock.module("../../internal/auth/auth-primitives", () => ({
 
 const { WorkspaceOnboardingWizard } =
   await import("./workspace-onboarding-wizard");
+const { setUiTelemetry } = await import("../../lib/telemetry");
+/** What the wizard reported through the @kortix/ui telemetry sink. */
+const tracked: Array<{ event: string; properties?: Record<string, string | number | boolean> }> = [];
+setUiTelemetry({ track: (event, properties) => tracked.push({ event, properties }) });
 const { TestUiHost } = await import("../../test-utils/ui-host");
 const { IntlTestProvider } = await import("../../test-utils/intl");
 const { defaultUiMessages } = await import("../../i18n");
@@ -143,7 +147,7 @@ const { defaultUiMessages } = await import("../../i18n");
 const host = document.createElement("div");
 document.body.append(host);
 const root = createRoot(host);
-const onFinished = mock((_started: boolean) => {});
+const onFinished = mock((_started: boolean, _skipped: boolean) => {});
 let renderedClient: QueryClient;
 // Every client a render made: an earlier one's in-flight query can resolve after
 // teardown removes `window`, and its notification then throws (CI, 2026-12-04).
@@ -249,6 +253,7 @@ afterEach(async () => {
   connectApp.mockClear();
   connectMcpApp.mockClear();
   onFinished.mockClear();
+  tracked.length = 0;
   openCheckout.mockClear();
   signOut.mockClear();
   checkoutOpens = [];
@@ -455,7 +460,7 @@ test("while the stamp is in flight the passed steps are disabled, so a late answ
 test("finishing first starts the onboarding; a tab that finishes after another does not", async () => {
   await render({ use_case: "founder" });
   await click("Open workspace");
-  expect(onFinished).toHaveBeenLastCalledWith(true);
+  expect(onFinished).toHaveBeenLastCalledWith(true, false);
 
   // Another tab or member stamped it first: the server answers the stamped
   // row with `onboarding_completed_now: false`.
@@ -465,7 +470,7 @@ test("finishing first starts the onboarding; a tab that finishes after another d
   }));
   await render({ use_case: "founder" }, "synthetic-project-2");
   await click("Open workspace");
-  expect(onFinished).toHaveBeenLastCalledWith(false);
+  expect(onFinished).toHaveBeenLastCalledWith(false, false);
   // The cached row is the stamp, without the one-request flag.
   expect(renderedClient.getQueryData(sdkReact.qk.project.summary("synthetic-project-2"))).toEqual(
     project({ onboarding_completed_at: "2026-11-27T00:00:00Z" }),
@@ -778,7 +783,7 @@ test("no checkout for this workspace after all: the setup ends as usual and the 
   await click("Start free trial");
   expect(stamp).toHaveBeenCalledTimes(1);
   expect(invite.mock.calls.map(([id, input]) => [id, input.email])).toEqual([[PROJECT, "ada@example.test"]]);
-  expect(onFinished).toHaveBeenCalledWith(true);
+  expect(onFinished).toHaveBeenCalledWith(true, false);
   expect(window.localStorage.getItem(`kortix:onboarding-draft:${PROJECT}`)).toBeNull();
 });
 
@@ -804,4 +809,217 @@ test("a reload comes back to the step it left; the apps picked are gone, so conn
   await act(async () => root.render(null));
   await render({ use_case: "sales" });
   expect(heading()).toBe("Which tools does your team use?");
+});
+
+// Skip setup (KRTX-5545): one quiet exit from any step that is not the last,
+// through the same stamp as "Open workspace". It sends nothing itself.
+const skipped = () => tracked.filter((entry) => entry.event === "onboarding_setup_skipped");
+
+test("Skip setup on the profile stamps the workspace once and opens the first chat as skipped", async () => {
+  await render();
+  await click("Skip setup");
+
+  expect(stamp).toHaveBeenCalledTimes(1);
+  expect(stamp).toHaveBeenCalledWith(PROJECT, true);
+  expect(saveProfile).not.toHaveBeenCalled();
+  expect(onFinished).toHaveBeenCalledTimes(1);
+  expect(onFinished).toHaveBeenCalledWith(true, true);
+  expect(skipped().map((entry) => entry.properties)).toEqual([{ step: "profile", position: 1, total: 3 }]);
+});
+
+test("Skip setup leaves from the chat, apps and a connect step that is not the last", async () => {
+  canInvite = true;
+  window.localStorage.setItem("kortix:signup-channel", "slack");
+  await render({ use_case: "founder" });
+  expect(heading()).toBe("Add Kortix to Slack");
+  await click("Skip setup");
+  expect(onFinished).toHaveBeenLastCalledWith(true, true);
+  expect(skipped().at(-1)?.properties).toEqual({ step: "chat", position: 2, total: 5 });
+  window.localStorage.clear();
+
+  await render({ use_case: "founder" }, "synthetic-project-apps");
+  expect(heading()).toBe("Which tools does your team use?");
+  await click("Skip setup");
+  expect(onFinished).toHaveBeenLastCalledWith(true, true);
+  expect(skipped().at(-1)?.properties).toEqual({ step: "apps", position: 2, total: 4 });
+
+  await render({ use_case: "founder" }, "synthetic-project-connect");
+  await pickAndContinue("GitHub");
+  await click("Skip setup");
+  expect(onFinished).toHaveBeenLastCalledWith(true, true);
+  expect(skipped().at(-1)?.properties).toEqual({ step: "connect", position: 3, total: 4 });
+  expect(connectApp).not.toHaveBeenCalled();
+  expect(stamp).toHaveBeenCalledTimes(3);
+  expect(skipped()).toHaveLength(3);
+});
+
+test("the last step offers Open workspace, not Skip setup", async () => {
+  await render({ use_case: "founder" });
+  expect(button("Open workspace")).toBeDefined();
+  expect(button("Skip setup")).toBeUndefined();
+
+  canInvite = true;
+  await render({ use_case: "founder" }, "synthetic-project-invite");
+  await click("Continue");
+  expect(heading()).toBe("Invite your team");
+  expect(button("Skip setup")).toBeUndefined();
+});
+
+test("a setup that ends on the trial checkout offers no Skip setup: Sign out keeps that corner", async () => {
+  await render({}, PROJECT, CHECKOUT);
+  expect(heading()).toBe("What will you use Kortix for?");
+  expect(button("Sign out")).toBeDefined();
+  expect(button("Skip setup")).toBeUndefined();
+});
+
+test("a refused Skip setup keeps the step and its picks, shows the reason, and reports no skip", async () => {
+  canInvite = true;
+  stamp.mockImplementationOnce(async () => {
+    throw new Error("Network error");
+  });
+  await render({ use_case: "founder" });
+  await waitForRow("GitHub");
+  await click("GitHub");
+  await click("Skip setup");
+
+  expect(heading()).toBe("Which tools does your team use?");
+  expect(tile("GitHub")?.getAttribute("aria-pressed")).toBe("true");
+  expect(onFinished).not.toHaveBeenCalled();
+  expect(skipped()).toEqual([]);
+  const alerts = Array.from(document.body.querySelectorAll('[role="alert"]')).map(
+    (alert) => alert.textContent,
+  );
+  expect(alerts).toContain("Setup could not be finished. Network error");
+
+  await click("Skip setup");
+  expect(stamp).toHaveBeenCalledTimes(2);
+  expect(onFinished).toHaveBeenCalledWith(true, true);
+  expect(skipped()).toHaveLength(1);
+});
+
+test("while the stamp is in flight Skip setup is disabled, so a second click sends no second stamp", async () => {
+  let resolveStamp!: (value: KortixProject) => void;
+  stamp.mockImplementationOnce(
+    () => new Promise<KortixProject>((resolve) => (resolveStamp = resolve)),
+  );
+  await render();
+  await click("Skip setup");
+  expect(button("Skip setup")?.disabled).toBe(true);
+  await act(async () => button("Skip setup")?.click());
+  expect(stamp).toHaveBeenCalledTimes(1);
+  expect(onFinished).not.toHaveBeenCalled();
+  expect(heading()).toBe("What will you use Kortix for?");
+
+  await act(async () =>
+    resolveStamp(project({ onboarding_completed_at: "2026-11-27T00:00:00Z" })),
+  );
+  await settle();
+  expect(onFinished).toHaveBeenCalledTimes(1);
+  expect(skipped()).toHaveLength(1);
+});
+
+test("while an app's sign-in popup is open, Skip setup waits for it", async () => {
+  canInvite = true;
+  let finishSignIn = () => {};
+  connectApp.mockImplementationOnce(() => new Promise<void>((resolve) => (finishSignIn = resolve)));
+  await render({ use_case: "founder" });
+  await pickAndContinue("GitHub");
+  await click("Connect GitHub");
+
+  expect(button("Skip setup")?.disabled).toBe(true);
+  await act(async () => finishSignIn());
+  await settle();
+  expect(button("Skip setup")?.disabled).toBe(false);
+  expect(stamp).not.toHaveBeenCalled();
+});
+
+test("while a profile answer saves, Skip setup waits, so the answer's reply cannot land after the stamp", async () => {
+  canInvite = true;
+  let releaseSave = () => {};
+  saveProfile.mockImplementationOnce(async (_id, profile) => {
+    await new Promise<void>((resolve) => (releaseSave = resolve));
+    return project({ onboarding: profile });
+  });
+  await render();
+  await click("Engineering");
+
+  expect(button("Skip setup")?.disabled).toBe(true);
+  await act(async () => releaseSave());
+  await settle();
+  expect(heading()).toBe("Which tools does your team use?");
+  expect(button("Skip setup")?.disabled).toBe(false);
+  expect(stamp).not.toHaveBeenCalled();
+});
+
+// The other order: Skip setup first. While its stamp is in flight every step
+// holds, so nothing started then can land after the stamp or outlive the wizard.
+/** Holds the next stamp until the returned function answers it. */
+function holdStamp() {
+  let answer!: (value: KortixProject) => void;
+  stamp.mockImplementationOnce(() => new Promise<KortixProject>((resolve) => (answer = resolve)));
+  return async () => {
+    await act(async () => answer(project({ onboarding_completed_at: "2026-11-27T00:00:00Z" })));
+    await settle();
+  };
+}
+
+test("while Skip setup stamps, the profile answers wait, so no answer's reply can put the unstamped row back", async () => {
+  const answerStamp = holdStamp();
+  await render();
+  await click("Skip setup");
+
+  await act(async () => button("Engineering")?.click());
+  await settle();
+  expect(saveProfile).not.toHaveBeenCalled();
+  expect(button("Engineering")?.disabled).toBe(true);
+  expect(button("Skip for now")?.disabled).toBe(true);
+
+  await answerStamp();
+  expect(onFinished).toHaveBeenCalledTimes(1);
+  expect(onFinished).toHaveBeenCalledWith(false, true);
+  expect(renderedClient.getQueryData<KortixProject>(sdkReact.qk.project.summary(PROJECT))?.metadata).toEqual({
+    onboarding_completed_at: "2026-11-27T00:00:00Z",
+  });
+});
+
+test("while Skip setup stamps, Connect waits, so no sign-in popup outlives the wizard", async () => {
+  canInvite = true;
+  await render({ use_case: "founder" });
+  await pickAndContinue("GitHub");
+  const answerStamp = holdStamp();
+  await click("Skip setup");
+
+  await act(async () => button("Connect GitHub")?.click());
+  await settle();
+  expect(connectApp).not.toHaveBeenCalled();
+  expect(button("Connect GitHub")?.disabled).toBe(true);
+  expect(button("Continue")?.disabled).toBe(true);
+  expect(heading()).toBe("Connect your tools");
+
+  await answerStamp();
+  expect(onFinished).toHaveBeenCalledTimes(1);
+  expect(onFinished).toHaveBeenCalledWith(false, true);
+  expect(connectApp).not.toHaveBeenCalled();
+});
+
+test("while Skip setup stamps, the chat and apps steps hold too", async () => {
+  canInvite = true;
+  window.localStorage.setItem("kortix:signup-channel", "slack");
+  slackInstallation = { team_id: "synthetic-team" };
+  await render({ use_case: "founder" });
+  let answerStamp = holdStamp();
+  await click("Skip setup");
+  expect(button("Continue")?.disabled).toBe(true);
+  await answerStamp();
+  window.localStorage.clear();
+
+  await render({ use_case: "founder" }, "synthetic-project-apps");
+  answerStamp = holdStamp();
+  await click("Skip setup");
+  await act(async () => button("Continue")?.click());
+  await settle();
+  expect(heading()).toBe("Which tools does your team use?");
+  expect(button("Continue")?.disabled).toBe(true);
+  await answerStamp();
+  expect(onFinished).toHaveBeenCalledTimes(2);
 });

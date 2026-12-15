@@ -528,7 +528,7 @@ function StatCards({ job, ended }: { job: WorkspaceEvalJob; ended: number }) {
     {
       label: t('colDuration'),
       value: duration(job.started_at, job.finished_at),
-      hint: t('concurrencyHint', { n: job.config.n_concurrent_trials }),
+      hint: job.config_withheld ? undefined : t('concurrencyHint', { n: job.config.n_concurrent_trials }),
     },
   ];
   return (
@@ -722,10 +722,10 @@ const TrialTable = memo(function TrialTable({
   );
 });
 
-/** The job config as JSON (secret values come back redacted from the API). */
+/** The job config as JSON (secret values come back redacted from the API; `config_withheld`: part of it is in a file not shared with the reader). */
 function ConfigView({ job }: { job: WorkspaceEvalJob }) {
   const t = useTranslations('evals');
-  const text = JSON.stringify(job.config, null, 2);
+  const text = JSON.stringify(job.config_withheld ? { config_withheld: true, ...job.config } : job.config, null, 2);
   return (
     <div className={EVAL_FRAME} data-testid="evals-config">
       <div className="border-border flex items-center gap-2 border-b px-3 py-1.5">

@@ -53,6 +53,7 @@ import {
   resolveUserIdentities,
   generalRoleIdOf,
   generalRowLabels,
+  hiddenResourcesForRequest,
   setGeneralAccess,
   shareConfigPath,
   unshareConfigGrant,
@@ -688,6 +689,25 @@ async function projectAgentNames(projectId: string): Promise<string[]> {
     logger.warn('[drives] reading the project agents failed:', { error: err instanceof Error ? err.message : String(err) });
     return [];
   }
+}
+
+/**
+ * Whether the caller may name an agent in a share: with `path_access` on, an
+ * agent hidden from them (`GET detail` leaves it out) answers as a missing one.
+ */
+async function agentSeenBy(caller: Pick<Caller, 'project' | 'subject'>): Promise<(name: string) => boolean> {
+  if (!caller.subject.pathAccess) return () => true;
+  const { actor, row } = caller.project;
+  const hidden = await hiddenResourcesForRequest({ actor, projectId: row.projectId, row });
+  return (name) => !hidden?.agent(name);
+}
+
+/** The service account of the agent a share names, or null: no such agent, or one the caller does not see ({@link agentSeenBy}). Its first share makes it. */
+async function shareAgentIdentity(caller: Caller, name: string): Promise<string | null> {
+  const projectId = caller.drive.projectId!;
+  const [declared, existing, seen] = await Promise.all([projectAgentNames(projectId), projectAgentServiceAccount(projectId, name), agentSeenBy(caller)]);
+  if (!seen(name) || (!declared.includes(name) && !existing)) return null;
+  return existing ?? ensureAgentServiceAccount({ accountId: caller.drive.accountId, projectId, agentName: name });
 }
 
 // ─── The config in the Files tree (`path_access` on; projects/config-tree.ts) ───
@@ -1621,6 +1641,33 @@ drivesApp.openapi(
   },
 );
 
+/**
+ * The stored grants at `path` and below, for a move or a delete, which takes
+ * them along. With `path_access` on a session's caller holds only the grants
+ * that reach a session (AD12): the shares with people are read here, so a
+ * session that may only write a folder does not move or delete one a person
+ * shared with another.
+ */
+async function grantsUnder(c: DriveContext, caller: Caller, path: string): Promise<FolderGrant[]> {
+  const stored = caller.subject.pathAccess && callerKortixSessionId(c) ? await listFolderGrants(caller.drive, { people: true }) : caller.grants;
+  return stored.filter((g) => g.grantId && pathWithinFolder(g.path, path));
+}
+
+/**
+ * {@link grantsUnder} for a caller who may change that sharing: moving or
+ * deleting a shared folder changes who reaches it. So it asks what the access
+ * routes ask: manage, and with `path_access` on a person (AD57), as a session
+ * holds `manage` on its person's own folder.
+ */
+async function sharingTakenAlong(c: DriveContext, caller: Caller, path: string): Promise<FolderGrant[]> {
+  const shared = await grantsUnder(c, caller, path);
+  if (shared.some((g) => g.source !== 'system')) {
+    need(caller, path, 'manage');
+    await refuseSessionFileShare(c, caller);
+  }
+  return shared;
+}
+
 // POST /v1/drives/:driveId/files/move
 drivesApp.openapi(
   createRoute({
@@ -1673,10 +1720,9 @@ drivesApp.openapi(
       const stat = await withStorage(() => readDriveVolume(caller.drive, (volume) => statVolumeFile(volume, from), notFound));
       if (stat.type !== 'dir') fail(400, 'Put files in a folder');
     }
-    // Moving a shared folder changes who can reach it: only someone who may change its sharing.
-    if (caller.grants.some((g) => g.source !== 'system' && pathWithinFolder(g.path, from))) need(caller, from, 'manage');
+    const shared = await sharingTakenAlong(c, caller, from);
     // Its sharing moves with it, and no stored grant lands in the project folder. Read only for a destination in it.
-    if (caller.grants.some((g) => g.grantId && pathWithinFolder(g.path, from)) && (await projectFolderOwnsPath(caller.drive.projectId!, to))) {
+    if (shared.length > 0 && (await projectFolderOwnsPath(caller.drive.projectId!, to))) {
       fail(
         409,
         `${from} is shared, and nothing in ${PROJECT_FOLDER_DIR} is shared: who reaches it follows repository access. Stop sharing ${from} first, or move it elsewhere.`,
@@ -1724,8 +1770,7 @@ drivesApp.openapi(
     }
     if (structural(path, caller)) fail(400, 'This folder cannot be deleted');
     need(caller, path, 'write');
-    const shared = caller.grants.filter((g) => g.grantId && pathWithinFolder(g.path, path));
-    if (shared.some((g) => g.source !== 'system')) need(caller, path, 'manage');
+    const shared = await sharingTakenAlong(c, caller, path);
     await withStorage(() =>
       readDriveVolume(
         caller.drive,
@@ -1769,6 +1814,16 @@ async function refuseSessionShare(c: DriveContext, caller: Caller): Promise<NonN
     fail(403, 'A session cannot change who has access to a folder. Ask a project admin to change it in Drive.', 'session_cannot_share');
   }
   return actor;
+}
+
+/**
+ * {@link refuseSessionShare} for a Files folder and its agents, with
+ * `path_access` on (AD57: sharing is a person's). A session holds `manage` on
+ * its person's own folder, so without this an agent could give another agent
+ * that folder. Flag off: a person's own session shares, as before.
+ */
+async function refuseSessionFileShare(c: DriveContext, caller: Caller): Promise<void> {
+  if (caller.subject.pathAccess) await refuseSessionShare(c, caller);
 }
 
 /**
@@ -1837,10 +1892,7 @@ async function shareConfig(c: DriveContext, caller: Caller, path: string, body: 
   const id = (body.principalId ?? '').trim();
   let principal: { type: 'user' | 'group' | 'agent'; id: string };
   if (body.principalType === 'agent') {
-    const declared = await projectAgentNames(projectId);
-    const existing = await projectAgentServiceAccount(projectId, id);
-    if (!declared.includes(id) && !existing) fail(404, 'No agent by that name in this project');
-    principal = { type: 'agent', id: existing ?? (await ensureAgentServiceAccount({ accountId: drive.accountId, projectId, agentName: id })) };
+    principal = { type: 'agent', id: (await shareAgentIdentity(caller, id)) ?? fail(404, 'No agent by that name in this project') };
   } else {
     principal = await granteeInWorkspace(drive, { type: body.principalType, id });
   }
@@ -2182,17 +2234,13 @@ drivesApp.openapi(
       );
     }
     need(caller, path, 'manage');
+    await refuseSessionFileShare(c, caller);
     const { drive } = caller;
     if (!(await sharedDrivesOn(drive.projectId!))) return c.json(featureDisabledBody('shared_drives'), 403);
     const name = (body.principalId ?? '').trim();
     if (!name) fail(400, 'Name the agent');
-    // An agent's identity is its service account; the first share makes it.
-    // The agent must be one the project declares (or one that already ran).
-    const declared = await projectAgentNames(drive.projectId!);
-    const existing = await projectAgentServiceAccount(drive.projectId!, name);
-    if (!declared.includes(name) && !existing) fail(404, 'No agent by that name in this project');
-    const principalId =
-      existing ?? (await ensureAgentServiceAccount({ accountId: drive.accountId, projectId: drive.projectId!, agentName: name }));
+    // The agent must be one the project declares (or one that already ran), and one the caller sees.
+    const principalId = (await shareAgentIdentity(caller, name)) ?? fail(404, 'No agent by that name in this project');
     const grantId = await setFolderGrant({
       drive,
       path,
@@ -2245,6 +2293,7 @@ drivesApp.openapi(
       fail(400, 'A person always has their own folder');
     }
     need(caller, grant.path, 'manage');
+    await refuseSessionFileShare(c, caller);
     await removeFolderGrant(caller.drive, grantId);
     const pendingSessions = await enforceProjectMounts(caller.drive);
     // 202: the grant is gone, but a running session still mounts the folder
@@ -2324,7 +2373,7 @@ async function mountPlan(c: DriveContext, agentName: string | null) {
           level,
         };
       }),
-    skipped: plan.skipped,
+    skipped: plan.skipped.filter((path) => folderVisible(path, caller.grants, caller.subject)),
     slots,
   };
 }
@@ -2378,7 +2427,7 @@ drivesApp.openapi(
     tags: ['drives'],
     summary: 'Who a folder can be shared with',
     description:
-      'The account’s people and teams the caller may see, and the project’s agents. With `path_access` on, only the people who reach the workspace: the ones a share takes (`grantee_not_in_workspace` otherwise).',
+      'The account’s people and teams the caller may see, and the project’s agents. With `path_access` on, only the people who reach the workspace: the ones a share takes (`grantee_not_in_workspace` otherwise), and the agents the caller sees: a share with any other answers 404.',
     ...auth,
     request: { params: DriveParams },
     responses: {
@@ -2394,10 +2443,12 @@ drivesApp.openapi(
     },
   }),
   async (c) => {
-    const { drive, subject } = await loadDrive(c);
-    const [principals, visible] = await Promise.all([
+    const caller = await loadDrive(c);
+    const { drive, subject } = caller;
+    const [principals, visible, agentSeen] = await Promise.all([
       shareablePrincipals(drive),
       visibleDirectory(await actorOf(c, drive.accountId)),
+      agentSeenBy(caller),
     ]);
     const { agentNames } = principals;
     const seen = principals.members.filter((id) => !visible.userIds || visible.userIds.has(id));
@@ -2406,7 +2457,7 @@ drivesApp.openapi(
     const members = reach ? seen.filter((id) => reach.has(id)) : seen;
     const teams = principals.teams.filter((t) => !visible.groupIds || visible.groupIds.has(t.id));
     const emails = await userEmails(members);
-    const agents = [...new Set([...(await projectAgentNames(drive.projectId!)), ...agentNames].filter(Boolean))].sort();
+    const agents = [...new Set([...(await projectAgentNames(drive.projectId!)), ...agentNames].filter((name) => name && agentSeen(name)))].sort();
     return c.json({
       people: members.map((id) => ({ id, label: emails.get(id) ?? id })),
       teams: teams.map((t) => ({ id: t.id, label: t.name })),

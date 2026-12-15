@@ -48,7 +48,7 @@ import {
 } from './limits';
 import { callerKortixSessionId } from '../middleware/caller-session';
 import { projectsApp } from '../projects/lib/app';
-import { clearAppCrashAlerts, dropRetiredAppTriggers, HELD_CHANGE_RESPONSE, heldBodyOf, projectCapabilityAllowed, rethrowConfigVolumeUnavailable, runtimeTriggersNamingApp } from '../projects/surface';
+import { clearAppCrashAlerts, dropRetiredAppTriggers, HELD_CHANGE_RESPONSE, heldBodyOf, projectCapabilityAllowed, rethrowConfigVolumeUnavailable, runtimeTriggersNamingApp, unreadAgentConfigs } from '../projects/surface';
 import { PROJECT_ACTIONS } from '../iam';
 import { logger } from '../lib/logger';
 import { readAgentsGrantingApp } from './agent-grants';
@@ -458,7 +458,9 @@ export function registerAppsRoutes(): void {
           // The `config_volume` flag without a query (`configVolumeFlag`).
           metadata: project.metadata,
         }, row.slug);
-        return c.json({ agents });
+        // What an agent is granted is a line of its file: one the caller may not read is left out.
+        const unread = await unreadAgentConfigs(loaded.actor, projectId, loaded.row);
+        return c.json({ agents: unread ? agents.filter((agent) => !unread(agent.agent_name)) : agents });
       } catch (error) {
         rethrowDatabaseError(error);
         // A config volume outage: the one 503 every config read answers (http-errors.ts).

@@ -17,6 +17,7 @@ import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { UiProvider } from '../../../providers/ui-provider';
 import type { FileSource, MediaStreamResult } from '../../viewer/file-source';
 
 const blobReads: string[] = [];
@@ -43,7 +44,7 @@ mock.module('./use-server-health', () => ({
   useCurrentProject: () => ({}),
 }));
 
-const { useMediaStream } = await import('./use-media-stream');
+const { useMediaStream, useStoredMediaStream } = await import('./use-media-stream');
 const { useBinaryBlob } = await import('./use-binary-blob');
 const { useFileContent } = await import('./use-file-content');
 const { FileSourceProvider } = await import('../../viewer/file-source');
@@ -280,4 +281,26 @@ test('a refetch aborts the Blob read it supersedes, so repeated invalidations do
   expect(blobReads).toHaveLength(3);
   expect(blobSignals[1]?.aborted).toBe(true);
   expect(blobSignals[2]?.aborted).toBe(false);
+});
+
+const STORED = 'kortix-attachment://11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222/33333333-3333-4333-8333-333333333333';
+
+function StoredCard({ refValue }: { refValue: string }) {
+  seeInline(useStoredMediaStream(refValue));
+  return null;
+}
+
+test('a stored stream uses the host route without a sandbox and opts out after a playback error', async () => {
+  await mount(<UiProvider config={{ sessionAttachmentMediaPath: '/api/session-attachment-media' }}><StoredCard refValue={STORED} /></UiProvider>);
+  expect(inline?.url).toBe(`/api/session-attachment-media/${STORED.split('://')[1]}`);
+  expect(inline?.active).toBe(true);
+  expect(cookieMints).toEqual([]);
+  expect(revisionReads).toBe(0);
+  await act(async () => inline?.onError());
+  expect(inline).toMatchObject({ active: false, url: null });
+});
+
+test('a host without a same-origin route keeps its existing Blob read', async () => {
+  await mount(<StoredCard refValue={STORED} />);
+  expect(inline).toMatchObject({ active: false, url: null });
 });

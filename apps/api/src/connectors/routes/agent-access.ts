@@ -19,6 +19,7 @@ import { assertAgentFileManager } from '../http-principal';
 import { manifestAgentGrantsOf } from '../manifest-policies';
 import { isRequestAgentName } from '../request-names';
 import type { ConnectorRouterDeps } from '../router';
+import { readableRows, unreadAgentRefusal, unreadAgentsOf, unreadOwnSet } from '../unread-agents';
 import { OpaqueSchema, ProjectParam, ProjectSlugParam } from './shared';
 
 const AgentParam = z.object({ workspaceId: z.string(), agentName: z.string() });
@@ -41,6 +42,25 @@ const AccessInputSchema = z
   })
   .openapi('AgentConnectorAccessInput');
 
+/**
+ * The access view as the caller may read it: with `path_access` on, without
+ * the agents whose file is not shared with them, since the view says what
+ * that file gives (its connectors, accounts and rule sets). Flag off: every
+ * agent.
+ */
+async function readableAccessView(c: Context, projectId: string, admin: { accountId: string; userId: string }) {
+  const [view, unread] = await Promise.all([
+    agentAccessView(projectId, admin.accountId, admin.userId),
+    unreadAgentsOf(c, projectId, admin),
+  ]);
+  return (
+    view && {
+      ...readableRows(view, unread),
+      connectors: view.connectors.map((row) => ({ ...row, policy_sets: row.policy_sets.filter((set) => !unreadOwnSet(set, unread)) })),
+    }
+  );
+}
+
 export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRouterDeps): void {
   app.openapi(
     createRoute({
@@ -60,7 +80,7 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
       const agentName = c.req.param('agentName')!;
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
-      const view = await agentAccessView(projectId, admin.accountId, admin.userId);
+      const view = await readableAccessView(c, projectId, admin);
       const agent = view?.agents.find((row) => row.agent === agentName);
       if (!view || !agent) return c.json({ error: `No agent "${agentName}" in kortix.yaml.`, code: 'agent_not_found' }, 404);
       return c.json({
@@ -87,7 +107,7 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
       const projectId = workspaceIdParam(c)!;
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
-      const view = await agentAccessView(projectId, admin.accountId, admin.userId);
+      const view = await readableAccessView(c, projectId, admin);
       if (!view) return c.json({ error: 'kortix.yaml cannot be read', code: 'manifest_unreadable' }, 404);
       return c.json(view);
     },
@@ -111,7 +131,7 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
       const slug = c.req.param('slug')!;
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
-      const view = await agentAccessView(projectId, admin.accountId, admin.userId);
+      const view = await readableAccessView(c, projectId, admin);
       const connector = view?.connectors.find((row) => row.slug === slug);
       if (!view || !connector) return c.json({ error: `No connector "${slug}".`, code: 'connector_not_found' }, 404);
       return c.json({ ...connector, agents: view.agents.map(({ agent, cells }) => ({ agent, ...cells[slug]! })) });
@@ -151,6 +171,9 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
       if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'invalid body', code: 'invalid_body' }, 400);
       const read = await manifestAgentGrantsOf(projectId);
       if (!read?.grants?.has(agentName)) return c.json({ error: `No agent "${agentName}" in kortix.yaml.`, code: 'agent_not_found' }, 404);
+      // Its file is not shared with the caller: an equal save would answer with the accounts the file names.
+      const unread = await unreadAgentRefusal(c, projectId, admin, agentName);
+      if (unread) return c.json(unread.body, unread.status);
       // With path_access on, the agent's file holds its access (A1.5): the write is a change of it (A7.4).
       if (resolveFeatureFlag(read.metadata, 'path_access')) {
         // The YAML path writes `agents[agentName]`: a key of Object.prototype (`constructor`, `prototype`) is no agent

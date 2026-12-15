@@ -1,4 +1,5 @@
 import { setWorkspaceOnboardingProfile, type KortixProject, type OnboardingUseCase } from '@kortix/sdk';
+import { HEARD_FROM, type HeardFrom } from '@kortix/shared/heard-from';
 import { useCases } from '@kortix/ui/workspace/home/workspace-onboarding-steps';
 
 /**
@@ -10,21 +11,6 @@ import { useCases } from '@kortix/ui/workspace/home/workspace-onboarding-steps';
  * (`APP_STORAGE_PREFIXES`).
  */
 export const SIGNUP_ANSWERS_KEY = 'kortix:signup-answers';
-
-/** Where a person heard about Kortix, in display order. PostHog keeps these ids: never rename one. */
-export const HEARD_FROM = [
-  'youtube',
-  'x',
-  'linkedin',
-  'tiktok',
-  'reddit',
-  'github',
-  'google_search',
-  'ai_assistant',
-  'friend_or_colleague',
-  'other',
-] as const;
-export type HeardFrom = (typeof HEARD_FROM)[number];
 
 export type SignupAnswers = {
   heard_from?: HeardFrom | 'skipped';

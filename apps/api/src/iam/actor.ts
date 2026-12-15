@@ -352,13 +352,13 @@ export async function tokenCredential(
   const binding = known ?? (await loadTokenBinding(tokenId));
   const serviceAccountId = binding?.serviceAccountId ?? null;
   if (serviceAccountId) {
-    const [activated, agentPrincipal] = await Promise.all([
-      accountId ? loadServiceAccountActivation(serviceAccountId, accountId) : Promise.resolve(false),
-      agentPrincipalModeFor(binding?.projectId ?? null, binding?.agentGrant ?? null, { serviceAccountId, userId }),
-    ]);
     // A key that names a service account and no session (`sessionId` read from
     // the row; the request's own value when the seeded binding lacks it).
     const tokenSessionId = binding?.sessionId !== undefined ? binding.sessionId : sessionId;
+    const [activated, agentPrincipal] = await Promise.all([
+      accountId ? loadServiceAccountActivation(serviceAccountId, accountId) : Promise.resolve(false),
+      agentPrincipalModeFor(binding?.projectId ?? null, binding?.agentGrant ?? null, { serviceAccountId, userId, sessionId: tokenSessionId }),
+    ]);
     return {
       kind: 'agent_session',
       tokenId,

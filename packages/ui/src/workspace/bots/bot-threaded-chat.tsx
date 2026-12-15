@@ -13,6 +13,7 @@ import {
   useBotThreadLiveReply,
   useNeedsYou,
   useSendBotMessage,
+  useSession,
   type BotMessageDraft,
   type KortixSendError,
 } from '@kortix/sdk/react';
@@ -50,6 +51,8 @@ import { BotConversationEmpty } from './bot-conversation-empty';
 import { conversationRows, messageTime, parseReply, showSender, type ConversationItem, type ConversationRow } from './bot-conversation-items';
 import { RowView, UnreadLine, WorkingLine } from './bot-conversation-rows';
 import { anyThreadWaits, runningRoots, threadedTimeline, threadItems, threadMessages, threadWaits, threadWorker } from './bot-conversation-threads';
+import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix';
+import { BotAsks, useBotAsk } from './bot-asks';
 import { BotEarlierSessions } from './bot-earlier-sessions';
 import { needsYouHref } from './bot-needs-you-section';
 
@@ -265,6 +268,7 @@ export function BotThreadedChat({
     return () => offs.forEach((off) => off());
   }, [workerKey]);
   const send = useThreadedSend(projectId, bot, dm.messages);
+  const asks = useThreadAsks(projectId, bot.bot_id, chat.workers);
   // A drive path resolves against a session's mounts: any session of the chat has the Agent's folder.
   const mountSession = chat.session_id || workerIds[0] || '';
 
@@ -279,6 +283,7 @@ export function BotThreadedChat({
       openThreadId={openThreadId}
       onOpenThread={onOpenThread}
       now={now}
+      asks={asks}
     />
   );
   const thread = openThreadId ? (
@@ -292,6 +297,7 @@ export function BotThreadedChat({
       send={send}
       confirmed={confirmed}
       now={now}
+      askSessionId={asks.byRoot.get(openThreadId) ?? null}
       onClose={() => onOpenThread(null)}
     />
   ) : null;
@@ -314,6 +320,7 @@ function ThreadedConversation({
   openThreadId,
   onOpenThread,
   now,
+  asks,
 }: {
   projectId: string;
   bot: Bot;
@@ -325,6 +332,8 @@ function ThreadedConversation({
   onOpenThread: (rootId: string | null) => void;
   /** The chat's clock (`useNow`): it moves while something works or waits. */
   now: number;
+  /** What waits on the person (`useThreadAsks`). */
+  asks: ThreadAsksState;
 }) {
   const t = useTranslations('botPage');
   const viewerId = useUiViewerId();
@@ -469,7 +478,7 @@ function ThreadedConversation({
                 <RowView row={row} {...groupProps} typing={false} unread={unread} resend={canChat && confirmed ? resend : undefined} />
               </Fragment>
             ))}
-            <ThreadAsks projectId={projectId} botId={bot.bot_id} />
+            <AsksElsewhere projectId={projectId} items={asks.elsewhere} />
           </div>
         )}
       </div>
@@ -477,6 +486,7 @@ function ThreadedConversation({
         <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 -top-5 bottom-0 bg-linear-to-t from-40% to-transparent" />
         <div className={cn(COLUMN, 'relative pb-4')}>
           <ScrollButton unseen={unseen} far={far} onClick={jump} />
+          <ThreadInputBar roots={[...asks.byRoot.keys()].filter((root) => root !== openThreadId)} messages={dm.messages} onOpen={onOpenThread} />
           {canChat ? (
             <AgentMessageComposer
               projectId={projectId}
@@ -510,6 +520,7 @@ function BotThreadPanel({
   send,
   confirmed,
   now,
+  askSessionId,
   onClose,
 }: {
   projectId: string;
@@ -521,6 +532,8 @@ function BotThreadPanel({
   confirmed: boolean;
   /** The chat's clock (`useNow`): it moves while something works or waits. */
   now: number;
+  /** The worker session whose question or permission waits on the person in this thread; null: none. */
+  askSessionId: string | null;
   onClose: () => void;
 }) {
   const t = useTranslations('botPage');
@@ -613,6 +626,8 @@ function BotThreadPanel({
             ),
           )}
           {working && !lastStreaming ? <WorkingLine text={live?.activity || undefined} /> : null}
+          {/* The worker's question or permission: right after the thread's last message, as the session page draws it. */}
+          {askSessionId ? <WorkerAsks projectId={projectId} sessionId={askSessionId} /> : null}
         </div>
       </div>
     );
@@ -769,25 +784,91 @@ function RepliesLine({ count }: { count: number }) {
  * of a thread's worker, an ask of a task): one quiet line with Open, which
  * goes to the session that asks. Nothing when there is none.
  */
-function ThreadAsks({ projectId, botId }: { projectId: string; botId: string }) {
-  const t = useTranslations('botPage');
+/**
+ * What the chat's asks wait on: each question or permission of a thread's
+ * worker belongs to that thread (`byRoot`, root id → worker session), and is
+ * answered in the thread's panel. Anything else (a review, a goal, an ask of
+ * a session that is no worker here) waits on its own page (`elsewhere`).
+ */
+function useThreadAsks(projectId: string, botId: string, workers: BotChat['workers']) {
   const items = useNeedsYou(projectId, { bot: botId }).data?.items;
-  const open = useMemo(
-    () => (items ?? []).filter((item) => item.bot_id === botId && item.kind !== 'task_ready' && askHref(projectId, item) !== null),
-    [items, botId, projectId],
-  );
-  const first = open[0];
+  return useMemo(() => {
+    const rootBySession = new Map((workers ?? []).map((worker) => [worker.session_id, worker.thread_root_id]));
+    const byRoot = new Map<string, string>();
+    const elsewhere: NeedsYouItem[] = [];
+    for (const item of items ?? []) {
+      if (item.bot_id !== botId || item.kind === 'task_ready') continue;
+      const root = item.session_id && (item.kind === 'question' || item.kind === 'permission') ? rootBySession.get(item.session_id) : undefined;
+      if (root && item.session_id) byRoot.set(root, item.session_id);
+      else if (askHref(projectId, item) !== null) elsewhere.push(item);
+    }
+    return { byRoot, elsewhere };
+  }, [items, workers, botId, projectId]);
+}
+
+type ThreadAsksState = ReturnType<typeof useThreadAsks>;
+
+/** The line under the chat for asks no thread here answers: how many, and the first one's page. */
+function AsksElsewhere({ projectId, items }: { projectId: string; items: readonly NeedsYouItem[] }) {
+  const t = useTranslations('botPage');
+  const first = items[0];
   const href = first ? askHref(projectId, first) : null;
   if (!href) return null;
   return (
     <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-      <span className="text-pretty">{t('chat.waitsElsewhere', { count: open.length })}</span>
+      <span className="text-pretty">{t('chat.waitsElsewhere', { count: items.length })}</span>
       <span aria-hidden>·</span>
       <Link href={href} className="text-foreground hover:underline">
         {t('chat.openAsk')}
       </Link>
     </p>
   );
+}
+
+/**
+ * The status bar above the main composer while a thread waits on the person:
+ * which thread, and Answer, which opens it in the right panel where its ask is.
+ * The thread open now is not named again.
+ */
+function ThreadInputBar({
+  roots,
+  messages,
+  onOpen,
+}: {
+  roots: readonly string[];
+  messages: readonly BotMessage[];
+  onOpen: (rootId: string) => void;
+}) {
+  const t = useTranslations('botPage');
+  const first = roots[0];
+  if (!first) return null;
+  const root = messages.find((message) => message.message_id === first);
+  const line = root ? root.text.split('\n')[0]?.trim() : '';
+  return (
+    <div role="status" className="bg-muted/60 mb-2 flex min-w-0 items-center gap-2 rounded-lg px-3 py-2 text-sm">
+      <span aria-hidden className="text-kortix-orange inline-flex shrink-0">
+        <SessionDotMatrix size={12} />
+      </span>
+      <span className="min-w-0 flex-1 truncate">
+        <span className="font-medium">{t('chat.threadNeedsInput', { count: roots.length })}</span>
+        {line ? <span className="text-muted-foreground"> · {line}</span> : null}
+      </span>
+      <Button variant="outline" size="sm" onClick={() => onOpen(first)}>
+        {t('chat.answerInThread')}
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * The questions and permissions of one thread's worker session, answered in
+ * the chat with the same card as the session page (`BotAsks`). The answer goes
+ * to that worker, so its thread goes on where it stopped.
+ */
+function WorkerAsks({ projectId, sessionId }: { projectId: string; sessionId: string }) {
+  const session = useSession(projectId, sessionId);
+  const ask = useBotAsk(session);
+  return <BotAsks session={session} ask={ask} />;
 }
 
 /** Where an ask is answered: a thread worker's ask links to the Agent page, so it opens its own session instead. */

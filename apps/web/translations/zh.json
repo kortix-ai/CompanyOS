@@ -30198,6 +30198,8 @@
       "earlierFailed": "无法加载更早的消息。",
       "dismissFailed": "无法关闭此问题。请重试。",
       "waitsElsewhere": "{count, plural, other {# 个请求在此聊天之外等待}}",
+      "threadNeedsInput": "{count, plural, other {# 个会话串需要你的回复}}",
+      "answerInThread": "回答",
       "openAsk": "打开",
       "votedWaiting": "{count, plural, other {已对 # 个问题投票 · 等待其他人}}",
       "reminder": "提醒",

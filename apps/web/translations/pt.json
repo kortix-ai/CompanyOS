@@ -30198,6 +30198,8 @@
       "earlierFailed": "Não foi possível carregar as mensagens anteriores.",
       "dismissFailed": "Não foi possível dispensar a pergunta. Tente novamente.",
       "waitsElsewhere": "{count, plural, one {# pedido aguarda fora desta conversa} other {# pedidos aguardam fora desta conversa}}",
+      "threadNeedsInput": "{count, plural, one {Um tópico precisa da sua resposta} other {# tópicos precisam da sua resposta}}",
+      "answerInThread": "Responder",
       "openAsk": "Abrir",
       "votedWaiting": "{count, plural, one {Votou em # pergunta · aguardando os outros} other {Votou em # perguntas · aguardando os outros}}",
       "reminder": "Lembrete",

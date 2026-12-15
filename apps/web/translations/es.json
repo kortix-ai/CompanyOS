@@ -30198,6 +30198,8 @@
       "earlierFailed": "No se pudieron cargar los mensajes anteriores.",
       "dismissFailed": "No se pudo descartar la pregunta. Inténtalo de nuevo.",
       "waitsElsewhere": "{count, plural, one {# solicitud espera fuera de este chat} other {# solicitudes esperan fuera de este chat}}",
+      "threadNeedsInput": "{count, plural, one {Un hilo necesita tu respuesta} other {# hilos necesitan tu respuesta}}",
+      "answerInThread": "Responder",
       "openAsk": "Abrir",
       "votedWaiting": "{count, plural, one {Votaste en # pregunta · esperando a los demás} other {Votaste en # preguntas · esperando a los demás}}",
       "reminder": "Recordatorio",

@@ -293,8 +293,7 @@ function BotItem({
   if (item.kind !== 'bot') return null;
   const message = (
     <div data-item-key={item.key} className={cn('group/message flex w-full items-center gap-1', ITEM_SCROLL_MARGIN, entering && ENTER)}>
-      {/* The Agent's text stands unboxed, as on the session page: only the person's messages are bubbles. */}
-      <Bubble variant="ghost" align="start" className={cn('mr-0', BUBBLE_WIDTH)}>
+      <Bubble variant="secondary" align="start" className={cn('mr-0', shape, BUBBLE_WIDTH)}>
         <div className={REPLY_CLASS}>
           <ThrottledMarkdown content={item.text} isStreaming={item.streaming} revealKey={item.streaming ? item.key : undefined} />
         </div>
@@ -306,7 +305,6 @@ function BotItem({
           remind
           onReply={onReply ? () => onReply(item) : undefined}
           time={<FullTime at={item.at} />}
-          at={item.at}
           workHref={item.workSessionId && projectId ? uiRoutes().session(projectId, item.workSessionId) : undefined}
         />
       )}

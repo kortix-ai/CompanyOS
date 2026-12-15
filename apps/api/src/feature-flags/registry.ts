@@ -1056,11 +1056,11 @@ const FLAGS: readonly FeatureFlagDef[] = [
     key: 'review_home',
     name: 'Review home',
     description:
-      'Review becomes the workspace home: opening the workspace lands on Review (proposed changes, agent questions and approvals), ranked by what needs you, and Review sits first in the sidebar. New session still opens the composer, and the session list stays. Work in progress.',
+      'Review becomes the workspace home: opening the workspace lands on Review (proposed changes, agent questions and approvals), ranked by what needs you, and Review sits first in the sidebar. New session still opens the composer, and the session list stays. On by default; a workspace can turn it off. Work in progress.',
     stability: 'experimental',
     wip: true,
     available: () => true,
-    platformDefault: () => false,
+    platformDefault: () => true,
     enforcement: 'behavioral',
     enforcementNote:
       'UI ONLY: on, /workspaces/:id redirects to /workspaces/:id/review (resolveHomeLanding in apps/web), except with ?new=1 (New session, Cmd+J), and the sidebar lists Review first. ' +

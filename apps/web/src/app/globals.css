@@ -819,14 +819,6 @@ html:not(.consent-enabled) #cookieyes {
   display: none !important;
 }
 
-/* CookieYes notice shows Customise and Accept All only. Reject All stays in
-   the Customise panel (data-cky-tag="detail-reject-button"). CookieYes has no
-   setting for this: its Reject All switch removes the button from both layers,
-   and its custom-CSS editor refuses to publish this rule. */
-.cky-consent-container [data-cky-tag='reject-button'] {
-  display: none !important;
-}
-
 /* CookieYes consent button - right side on desktop, left side on mobile */
 .cky-btn-revisit-wrapper {
   left: auto !important;

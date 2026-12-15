@@ -14,7 +14,7 @@
  */
 
 import { type RuntimeAgentConfig, modelRefToKey } from '@kortix/sdk';
-import { flattenModels, modelKeyToWire, modelProviderMode, useRuntimeProviders } from '@kortix/sdk/react';
+import { flattenModels, modelKeyToWire, modelProviderMode, useModelDefaults, useRuntimeProviders } from '@kortix/sdk/react';
 import { type ReactNode, useState } from 'react';
 
 import { useTranslations as useI18nTranslations } from '../../i18n';
@@ -185,6 +185,8 @@ export function AgentModelView({
   program,
   pinOnly,
   simple = false,
+  projectId,
+  agentName,
 }: {
   oc: RuntimeAgentConfig;
   setOc: SetRuntime;
@@ -198,9 +200,12 @@ export function AgentModelView({
   pinOnly?: boolean;
   /** The editor with `kortix_bot` on: Model, Thinking effort and Step limit, tuning read-only. */
   simple?: boolean;
+  /** The simple pane reads the model an unpinned agent inherits, to know its thinking-effort variants. */
+  projectId?: string;
+  agentName?: string;
 }) {
   if (program) return <ProgramView program={program} />;
-  if (simple) return <SimpleModelView oc={oc} setOc={setOc} footer={footer} pinOnly={pinOnly} />;
+  if (simple) return <SimpleModelView oc={oc} setOc={setOc} footer={footer} pinOnly={pinOnly} projectId={projectId} agentName={agentName} />;
   return <ModelView oc={oc} setOc={setOc} footer={footer} pinOnly={pinOnly} />;
 }
 
@@ -236,16 +241,28 @@ function SimpleModelView({
   setOc,
   footer,
   pinOnly = false,
+  projectId,
+  agentName,
 }: {
   oc: RuntimeAgentConfig;
   setOc: SetRuntime;
   footer?: ReactNode;
   pinOnly?: boolean;
+  projectId?: string;
+  agentName?: string;
 }) {
   const t = useI18nTranslations('agentEditor.modelView');
-  const { providers, models, pinned, variants } = usePinnedModel(oc);
+  const { providers, models, pinned, variants: pinnedVariants } = usePinnedModel(oc);
+  // Unpinned, the agent runs the model it inherits: its variants decide Thinking effort.
+  const defaults = useModelDefaults(pinned ? null : projectId);
+  const inherited = pinned ? undefined : defaults.resolveDefaultFor(agentName);
+  const inheritedModel = inherited
+    ? models.find((m) => m.providerID === inherited.providerID && m.modelID === inherited.modelID)
+    : undefined;
+  const variants = pinned ? pinnedVariants : inheritedModel?.variants ? Object.keys(inheritedModel.variants) : [];
   const tuning = modelTuning(oc);
-  const shown = new Set(modelPaneRows({ oc, variants, pinOnly, pinned: !!pinned }));
+  // `pinned` here means "the effective model is known": unknown, the row stays.
+  const shown = new Set(modelPaneRows({ oc, variants, pinOnly, pinned: !!pinned || !!inheritedModel }));
   const samplingLabel = { temperature: t('temperature'), top_p: t('topP') } as const;
 
   return (

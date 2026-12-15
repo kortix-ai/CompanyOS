@@ -626,7 +626,8 @@ export function AgentEditor({
     const selector = `[data-editor-focus~="${location.focus}"]`;
     const scroll = () => pane.querySelector(selector)?.scrollIntoView({ block: 'start' });
     scroll();
-    if (typeof ResizeObserver === 'undefined') return;
+    // Flag off keeps its one scroll; the merged simple rows load lists above their sections.
+    if (!simple || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(scroll);
     observer.observe(pane);
     for (const child of Array.from(pane.children)) observer.observe(child);
@@ -640,7 +641,7 @@ export function AgentEditor({
       pane.removeEventListener('wheel', stop);
       pane.removeEventListener('touchstart', stop);
     };
-  }, [location.row, location.focus]);
+  }, [location.row, location.focus, simple]);
 
   // ── Rows ───────────────────────────────────────────────────────────────
   // A link from the dialog to the full page leaves the chat: unsaved edits ask first.
@@ -728,6 +729,8 @@ export function AgentEditor({
             setOc={editor.setOc}
             pinOnly={mode === 'bot'}
             simple={simple}
+            projectId={projectId}
+            agentName={agent.name}
             footer={<ProjectModelsLink projectId={projectId} />}
             program={
               mode === 'config' && programAgentsOn && typeof draft.run === 'string'

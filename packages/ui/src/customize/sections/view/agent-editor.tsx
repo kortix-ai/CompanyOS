@@ -150,7 +150,7 @@ export interface AgentDraft {
 
 /**
  * The draft with one behavior key set or cleared (`undefined` or `''`). A
- * block that had behavior keeps an empty one: an absent `behavior` tells the
+ * block whose saved baseline had behavior keeps an empty one: an absent `behavior` tells the
  * API to keep the saved keys, so clearing the last one (a Reset of
  * Temperature, say) would not save. Pure.
  */
@@ -158,12 +158,13 @@ export function withBehaviorKey<K extends keyof RuntimeAgentConfig>(
   d: AgentConfigBlock,
   key: K,
   value: RuntimeAgentConfig[K] | undefined,
+  savedHadBehavior: boolean,
 ): AgentConfigBlock {
   const oc: RuntimeAgentConfig = { ...(d.behavior ?? {}) };
   if (value === undefined || (value as unknown) === '') delete oc[key];
   else oc[key] = value;
   const next = { ...d };
-  if (Object.keys(oc).length > 0 || d.behavior) next.behavior = oc;
+  if (Object.keys(oc).length > 0 || savedHadBehavior) next.behavior = oc;
   else delete next.behavior;
   return next;
 }
@@ -204,9 +205,10 @@ export function useAgentDraft(initial: AgentConfigBlock): AgentDraft {
 
   // Behavior fields live nested under `draft.behavior` — same clear-on-empty
   // semantics as `set`, folded into the sub-object.
+  const baselineHasBehavior = baseline.behavior !== undefined;
   const setOc = useCallback<SetRuntime>((key, value) => {
-    setDraft((d) => withBehaviorKey(d, key, value));
-  }, []);
+    setDraft((d) => withBehaviorKey(d, key, value, baselineHasBehavior));
+  }, [baselineHasBehavior]);
 
   const discard = useCallback(() => setDraft(baseline), [baseline]);
   const commit = useCallback((saved: AgentConfigBlock) => {

@@ -42,6 +42,7 @@ interface AgentDecl {
   apps?: Grant;
   secrets?: Grant;
   subagents?: Grant;
+  skills?: Grant;
 }
 
 /** A kortix.yaml. `kortix` stays declared with no grant (deny by default). */
@@ -2110,7 +2111,7 @@ flow(
           .status(200).body().has('$.outcome', 'granted');
         const access = await world.owner.get('/v1/workspaces/:projectId/apps/:appId/access', { params: { ...params, appId } });
         access.status(200);
-        if (!access.json<{ member_ids: string[] }>().member_ids.includes(asker.userId)) throw new Error(`access ${access.text()}`);
+        if (!access.json<{ member_ids: string[] }>().member_ids.includes(asker.userId!)) throw new Error(`access ${access.text()}`);
       });
       await ctx.step('a member asks for the manager role; the owner allows it; the member is a manager', async () => {
         (await ctx.client.as(asker).post('/v1/workspaces/:projectId/grant-requests', { resource_type: 'role', resource_id: 'owner' }, { params }))

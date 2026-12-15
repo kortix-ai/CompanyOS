@@ -1143,17 +1143,6 @@ test('secrets_egress graduated: enforced exposure needs no flag, the key still t
   expect(sent).toBeUndefined();
 });
 
-test('library graduated: one Library at /apps needs no flag, the key still typechecks', () => {
-  // The Library is on for every project since 2026-12-15. The API sends
-  // `experimental.library: true` for older clients, but it no longer lists,
-  // resolves, or accepts the key.
-  const graduated: FeatureFlagKey = 'library';
-  expect(FEATURE_FLAG_KEYS).not.toContain(graduated);
-  const project = { experimental: {} } as Pick<KortixProject, 'experimental'>;
-  const sent: boolean | undefined = project.experimental?.library;
-  expect(sent).toBeUndefined();
-});
-
 test('desktop_toolbar graduated: the desktop title-bar toolbar needs no flag, the key still typechecks', () => {
   // The desktop toolbar is on for every project since 2026-12-07. The API sends
   // `experimental.desktop_toolbar: true` for older clients, but it no longer

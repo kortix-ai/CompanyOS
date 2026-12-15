@@ -191,15 +191,6 @@ test('artifacts a refetch denies leave the library', async () => {
   expect(host.querySelector('[data-testid="apps-tab-doc"]')).toBeNull();
 });
 
-// The Library is the only page (the `library` flag graduated 2026-12-15): a stored `library: false`
-// from the flag era still lists Apps and artifacts together under the Library title.
-test('a stored library:false still shows the one Library with its artifacts', async () => {
-  const host = await mountAppsPage(projectCache({ apps: [], artifacts: [doc] }, { artifacts: true, library: false }));
-  expect(host.querySelector('h1')?.textContent).toBe('Library');
-  expect(host.textContent).toContain('Launch plan');
-  expect(host.querySelector('[data-testid="sidebar"] a')?.textContent).toBe('Library');
-});
-
 // A failed App list says so, and the artifacts that did load stay listed.
 test('an App inventory that fails for another reason still shows the error', async () => {
   failing.apps = 500;

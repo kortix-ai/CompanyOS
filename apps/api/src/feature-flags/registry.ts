@@ -197,11 +197,6 @@ const GENERIC_SURFACES_NOTE =
  * `computer` connector. The platform-wide `TUNNEL_ENABLED` env is the only gate.
  */
 const FLAGS: readonly FeatureFlagDef[] = [
-  // `library` graduated (2026-12-15): every project has one Library at /apps
-  // that lists its Apps and its artifacts, by kind and in folders, and the
-  // sidebar has one Library row; /artifacts redirects there. A stored
-  // `experimental.library` override is inert; the API still sends `true` to
-  // older clients.
   // `desktop_toolbar` graduated (2026-12-07): in the desktop app the title bar
   // holds the sidebar toggle with Back and Forward, the sidebar foot holds the
   // workspace, Search and Help in one row, and Settings shows the same toolbar.

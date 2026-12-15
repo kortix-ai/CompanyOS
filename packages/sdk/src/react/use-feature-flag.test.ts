@@ -239,17 +239,6 @@ describe('useFeatureFlag', () => {
     expect(useFeatureFlag(null, 'secrets_egress').enabled).toBe(true);
   });
 
-  test('library graduated: the one Library is on for every project', () => {
-    // 2026-12-15. A stored `library: false` from the flag era is inert.
-    withDetail({ library: false });
-    expect(useFeatureFlag('p', 'library').enabled).toBe(true);
-
-    withDetail(undefined);
-    expect(useFeatureFlag('p', 'library').enabled).toBe(true);
-
-    expect(useFeatureFlag(null, 'library').enabled).toBe(true);
-  });
-
   test('desktop_toolbar graduated: the desktop title-bar toolbar is on for every project', () => {
     // 2026-12-07. A stored `desktop_toolbar: false` from the flag era is inert.
     withDetail({ desktop_toolbar: false });

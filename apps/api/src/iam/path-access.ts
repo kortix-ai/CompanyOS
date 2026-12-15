@@ -629,6 +629,20 @@ export function grantWithinScope(granted: PathLevel, tree: string, action: strin
   return RANK[granted] > RANK.read && !keyScopeAllows(keyScopes, action) ? 'read' : granted;
 }
 
+/**
+ * Decision AD77 (Drive-style Access Plan A8.2): an agent whose own rules
+ * leave `project.file.read` out (`fileRead` false) reads no config path
+ * outside `/Agents`, whatever is shared with it. Its session's view and the
+ * raw read routes decide the same (config-releases/view.ts
+ * `AGENT_FILES_WITHOUT_FILE_READ`, decision Q3): a grant does not widen an
+ * agent's own rules, as it does not widen a key's scope
+ * ({@link grantWithinScope}). A person's share is not capped: a role without
+ * the read still reads what is shared with them.
+ */
+export function grantWithinAgentRules(granted: PathLevel, tree: string, kind: ConfigAccessFacts['kind'], fileRead: boolean | undefined): PathLevel {
+  return kind === 'agent' && fileRead === false && !pathWithinFolder(tree, CONFIG_TREE.agents) ? 'none' : granted;
+}
+
 /** What {@link configAccessLevel} reads of {@link ConfigAccessFacts}: a grant's path and level only. */
 export type LevelAccessFacts = Omit<ConfigAccessFacts, 'grants' | 'projectGrants' | 'projectGeneral'> & { grants: readonly Pick<FolderGrant, 'path' | 'level'>[] };
 
@@ -658,7 +672,7 @@ export function configAccessLevel(path: string, facts: Pick<ConfigPathFacts, 'wr
         : access.kind === 'agent'
           ? agentRule(may, path, tree, fileRead, access.root)
           : roleRule(may, path, tree, fileRead, access.root);
-  const granted = grantWithinScope(grantLevel(access.grants, tree), tree, action, access.keyScopes, access.fileRead);
+  const granted = grantWithinAgentRules(grantWithinScope(grantLevel(access.grants, tree), tree, action, access.keyScopes, access.fileRead), tree, access.kind, access.fileRead);
   return RANK[granted] > RANK[rule] ? granted : rule;
 }
 
@@ -1128,7 +1142,7 @@ export function configShareLevel(
         : inAgents || may(PROJECT_ACTIONS.PROJECT_FILE_READ)
           ? 'read'
           : 'none';
-  const granted = grantWithinScope(grantLevel(access.grants, tree), tree, action, access.keyScopes);
+  const granted = grantWithinAgentRules(grantWithinScope(grantLevel(access.grants, tree), tree, action, access.keyScopes), tree, access.kind, may(PROJECT_ACTIONS.PROJECT_FILE_READ));
   return RANK[granted] > RANK[rule] ? granted : rule;
 }
 
@@ -1530,7 +1544,7 @@ export function configTreeTopLevel(top: string, writes: ReadonlySet<string>, acc
         : access.kind === 'agent'
           ? agentRule(may, folder, top, fileRead, access.root)
           : roleRule(may, folder, top, fileRead, access.root);
-  const granted = grantWithinScope(grantLevel(access.grants, top), top, action, access.keyScopes, access.fileRead);
+  const granted = grantWithinAgentRules(grantWithinScope(grantLevel(access.grants, top), top, action, access.keyScopes, access.fileRead), top, access.kind, access.fileRead);
   return RANK[granted] > RANK[rule] ? granted : rule;
 }
 

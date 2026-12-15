@@ -102,7 +102,6 @@ export const FeatureFlagMapSchema = z.object({
   canvas: z.boolean(),
   /** Review reminders and the stale dismiss of waiting change requests. Off by default. */
   review_automation: z.boolean(),
-  review_home: z.boolean(),
 });
 export type FeatureFlagMap = z.infer<typeof FeatureFlagMapSchema>;
 
@@ -261,6 +260,8 @@ export const ProjectSchema = z.object({
     desktop_toolbar: z.literal(true).optional(),
     /** Not a flag since 2026-12-15 (the desktop tab strip is on for every project; each person turns it off in Preferences); always `true` for older SDK and web clients. */
     desktop_tabs: z.literal(true).optional(),
+    /** Not a flag since 2026-12-15 (Review is the workspace home for every project); always `true` for older SDK, web and mobile clients. */
+    review_home: z.literal(true).optional(),
     /** Not a flag since 2026-11-03 (warm sessions were removed); always `false` for older SDK, web and mobile clients, which pre-create a session only while it is true. */
     warm_sessions: z.literal(false).optional(),
     /** Not a flag since 2026-11-02 (every project has a Drive); `true` wherever the platform stores a Drive (Platinum), for older SDK, CLI and hosts. */

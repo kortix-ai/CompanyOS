@@ -9,6 +9,8 @@
  */
 import type { ReviewItem, ReviewItemKind, ReviewVerdict } from '@kortix/sdk';
 
+import { isUnrated, mergeNeedsConfirm } from './review-v2';
+
 export interface ReviewSwipeVerdicts {
   right: ReviewVerdict | null;
   left: ReviewVerdict | null;
@@ -27,10 +29,10 @@ export function reviewSwipeVerdicts(kind: ReviewItemKind): ReviewSwipeVerdicts {
 }
 
 /**
- * A right swipe that asks first: merging a change rated medium or high (or
- * not rated yet, which reads as medium) opens the same Merge confirm as the
- * sheet's Merge. A low-risk change merges on the swipe, with Undo.
+ * A right swipe that asks first: merging a change rated high, or not rated
+ * yet (which reads as medium), opens the same Merge confirm as the sheet's
+ * Merge. A low or medium change merges on the swipe, with Undo.
  */
-export function swipeRightConfirms(item: Pick<ReviewItem, 'kind' | 'risk'>): boolean {
-  return item.kind === 'change' && item.risk !== 'low';
+export function swipeRightConfirms(item: ReviewItem): boolean {
+  return item.kind === 'change' && mergeNeedsConfirm(item.risk, isUnrated(item));
 }

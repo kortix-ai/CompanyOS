@@ -1084,7 +1084,6 @@ test('FEATURE_FLAG_KEYS lists every flag key exactly once', () => {
     'artifact_feature_flag',
     'canvas',
     'review_automation',
-    'review_home',
   ];
   expect([...FEATURE_FLAG_KEYS].sort()).toEqual(expected.sort());
   expect(new Set(FEATURE_FLAG_KEYS).size).toBe(FEATURE_FLAG_KEYS.length);
@@ -1161,6 +1160,17 @@ test('desktop_toolbar graduated: the desktop title-bar toolbar needs no flag, th
   expect(FEATURE_FLAG_KEYS).not.toContain(graduated);
   const project = { experimental: {} } as Pick<KortixProject, 'experimental'>;
   const sent: boolean | undefined = project.experimental?.desktop_toolbar;
+  expect(sent).toBeUndefined();
+});
+
+test('review_home graduated: Review is the workspace home with no flag, the key still typechecks', () => {
+  // Review is the workspace home for every project since 2026-12-15. The API
+  // sends `experimental.review_home: true` for older clients, but it no longer
+  // lists, resolves, or accepts the key.
+  const graduated: FeatureFlagKey = 'review_home';
+  expect(FEATURE_FLAG_KEYS).not.toContain(graduated);
+  const project = { experimental: {} } as Pick<KortixProject, 'experimental'>;
+  const sent: boolean | undefined = project.experimental?.review_home;
   expect(sent).toBeUndefined();
 });
 

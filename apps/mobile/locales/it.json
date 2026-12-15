@@ -1588,8 +1588,6 @@
       "mergeConfirm": {
         "title": "Unire #{{number}}?",
         "titleNoNumber": "Unire questa modifica?",
-        "medium": "È classificata a rischio medio: {{reason}}.",
-        "mediumNoReason": "È classificata a rischio medio.",
         "high": "È classificata a rischio alto: {{reason}}.",
         "highNoReason": "È classificata a rischio alto.",
         "merge": "Unisci",

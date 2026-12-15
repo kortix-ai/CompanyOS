@@ -363,6 +363,11 @@ export function ReviewPage({
               allows={(item, verdict) => reviewVerdictAllowed(item, verdict, cans)}
               onDecide={sendVerdict}
               onOpen={(item) => openItem(item.id)}
+              onConfirmMerge={(item) => {
+                haptics.tap();
+                setSelectedId(item.id);
+                sheetRef.current?.confirmMerge(item);
+              }}
               onSendBack={(item) => {
                 haptics.tap();
                 setSelectedId(item.id);

@@ -109,8 +109,6 @@ const KEYS = [
     'review.v2.receipt.showAll',
     'review.v2.mergeConfirm.title',
     'review.v2.mergeConfirm.titleNoNumber',
-    'review.v2.mergeConfirm.medium',
-    'review.v2.mergeConfirm.mediumNoReason',
     'review.v2.mergeConfirm.high',
     'review.v2.mergeConfirm.highNoReason',
     'review.v2.mergeConfirm.merge',
@@ -161,8 +159,8 @@ describe('review strings', () => {
     expect(en.t('review.v2.composer.placeholder')).toBe('What should the agent do next?');
     expect(en.t('review.v2.dismiss.title')).toBe("Why didn't this need you?");
     expect(en.t('review.v2.mergeConfirm.title', { number: 146 })).toBe('Merge #146?');
-    expect(en.t('review.v2.mergeConfirm.medium', { reason: 'Changes code that runs' })).toBe(
-      'It is rated medium risk: Changes code that runs.',
+    expect(en.t('review.v2.mergeConfirm.high', { reason: 'Contains a password or key' })).toBe(
+      'It is rated high risk: Contains a password or key.',
     );
     expect(en.t('review.v2.receipt.line', { count: 2 })).toBe('2 changes merged automatically today');
     expect(en.t('review.v2.receipt.line', { count: 1 })).toBe('1 change merged automatically today');

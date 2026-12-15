@@ -104,9 +104,8 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   // role still sees the inbox, with no verdict control. The inbox stays live
   // for every viewer: an unresolved probe offers no verdict.
   const cans = useProjectCans(projectId, REVIEW_CONTROL_ACTIONS);
-  const deckEnabled = useFeatureFlag(projectId, 'review_swipe').enabled;
-  // Behind `review_home`: the Review page shows one item at a time, the first one open.
-  const focusLayout = useFeatureFlag(projectId, 'review_home').enabled === true;
+  const deckFlag = useFeatureFlag(projectId, 'review_swipe');
+  const deckEnabled = deckFlag.enabled;
   // The deck claims the inbox's empty pane only while an agent asks something
   // (or the asks still load). With none, its own "Nothing waits on you" would
   // sit beside rows that do wait, so the pane shows "Select an item" instead.
@@ -240,7 +239,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       },
       closeCustomize,
       // The Review page stays put: the prompt goes to the session, a toast links to it.
-      focusLayout,
+      true,
     );
   }
 
@@ -491,9 +490,10 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
           : undefined
       }
       initialItems={items}
-      // Behind `review_swipe`: the Review page opens on the swipe deck.
+      // Behind `review_swipe`: Needs you opens on the swipe deck.
       deckEnabled={deckEnabled}
-      layout={focusLayout ? 'focus' : 'panes'}
+      // The Review page shows one item at a time, the first one open (or the cards).
+      layout="focus"
       defaultView={deckEnabled ? 'cards' : 'list'}
       segment={segment}
       onSegmentChange={setSegment}
@@ -509,7 +509,8 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       isLoading={isLoading}
       isFetching={isFetching}
       // A linked item outside the pages holds the skeleton until its own read settles.
-      isFetched={isFetched && (!linkedMissing || linked.isFetched)}
+      // The Cards flag settles first too: Cards opens on the deck, not on the first item.
+      isFetched={isFetched && !deckFlag.isLoading && (!linkedMissing || linked.isFetched)}
       isError={isError}
       sessionLabels={sessionLabels}
       onAct={handleAct}

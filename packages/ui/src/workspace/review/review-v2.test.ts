@@ -36,11 +36,14 @@ describe('choices', () => {
   });
 });
 
-test('only a medium or high risk change asks before it merges', () => {
-  expect(mergeNeedsConfirm(change({ risk: 'medium' }))).toBe(true);
-  expect(mergeNeedsConfirm(change({ risk: 'high' }))).toBe(true);
-  expect(mergeNeedsConfirm(change({ risk: 'low' }))).toBe(false);
-  expect(mergeNeedsConfirm(change({ risk: 'none' }))).toBe(false);
+test('a high or unrated change asks before it merges; low and medium merge at once with Undo', () => {
+  const rated = { riskReasons: [] };
+  expect(mergeNeedsConfirm(change({ risk: 'medium' }, rated))).toBe(false);
+  expect(mergeNeedsConfirm(change({ risk: 'high' }, rated))).toBe(true);
+  expect(mergeNeedsConfirm(change({ risk: 'low' }, rated))).toBe(false);
+  expect(mergeNeedsConfirm(change({ risk: 'none' }, rated))).toBe(false);
+  // Not rated yet: the server shows it as medium, but it may turn out high.
+  expect(mergeNeedsConfirm(change({ risk: 'medium' }, { riskReasons: undefined, riskOverride: undefined }))).toBe(true);
 });
 
 test('a reply needs an origin session and a change that is still in review', () => {

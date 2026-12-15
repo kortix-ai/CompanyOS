@@ -14,13 +14,18 @@ export function isMergeChoice(label: string): boolean {
   return /^\s*merge(\s+(it|this|now|this change))?\s*[.!]?\s*$/i.test(label);
 }
 
+/** A change not rated yet: no reasons from the server and no level set by a person. */
+export function isUnrated(item: Change): boolean {
+  return item.detail.riskReasons === undefined && !item.detail.riskOverride;
+}
+
 /**
- * A change rated medium or high asks before it merges: M, a "Merge it"
- * choice and the header's Merge open one confirm. Low risk (and an item that
- * is not a change) merges at once and keeps Undo in its toast.
+ * A merge that asks first: a change rated high, or one not rated yet (the
+ * server shows it as medium, but it may turn out high). A low or medium merge
+ * goes at once; its toast offers Undo merge.
  */
 export function mergeNeedsConfirm(item: ReviewItem): item is Change {
-  return item.kind === 'change' && (item.risk === 'medium' || item.risk === 'high');
+  return item.kind === 'change' && (item.risk === 'high' || isUnrated(item));
 }
 
 /** The choices a person may pick now: an open change the agent offered them on. */

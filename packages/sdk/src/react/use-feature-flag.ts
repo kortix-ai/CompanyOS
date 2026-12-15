@@ -27,6 +27,7 @@ const GRADUATED_FEATURE_FLAG_KEYS: ReadonlySet<FeatureFlagKey> = new Set([
   'secrets_egress',
   'desktop_toolbar',
   'desktop_tabs',
+  'review_home',
 ]);
 
 /** What {@link useFeatureFlag} tells a caller about one flag. */

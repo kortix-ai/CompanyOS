@@ -52,9 +52,9 @@ describe('verdict rules', () => {
 
   test('a verdict that cannot be undone confirms first', () => {
     // Merging a change, and running or denying a connector call.
-    expect(verdictNeedsConfirm('change', 'approve')).toBe(true);
-    // A change asks only at medium or high risk; low risk merges at once with Undo.
-    expect(verdictNeedsConfirm('change', 'approve', 'medium')).toBe(true);
+    // A change asks only at high risk; low and medium risk merge at once with Undo.
+    expect(verdictNeedsConfirm('change', 'approve')).toBe(false);
+    expect(verdictNeedsConfirm('change', 'approve', 'medium')).toBe(false);
     expect(verdictNeedsConfirm('change', 'approve', 'high')).toBe(true);
     expect(verdictNeedsConfirm('change', 'approve', 'low')).toBe(false);
     expect(verdictNeedsConfirm('change', 'approve', 'none')).toBe(false);

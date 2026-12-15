@@ -108,15 +108,12 @@ export const ProjectNavItems = memo(function ProjectNavItems({
   counts?: boolean;
 }) {
   const { shown, layout } = useNavRows();
-  const reviewHome = useReviewHome(projectId);
   // The rail's More menu (`pin`) lists every row; the plain sidebar follows the layout.
   // The rail's More also lists Agent templates (the row draws nothing with `kortix_bot` off).
-  // `review_home` on: Review is the workspace home, so a shown Review row leads.
+  // Review is the workspace home, so a shown Review row leads.
   const rows: NavRowId[] = pin
     ? [...SIDEBAR_NAV_DEFAULTS.map((e) => e.id), 'bots', 'botTemplates']
-    : reviewHome
-      ? reviewFirst(shown)
-      : shown;
+    : reviewFirst(shown);
   return (
     <>
       {rows.filter((id) => (review || id !== 'review') && (customize || id !== 'customize') && (bots && !pin ? true : id !== 'bots')).map((id) =>
@@ -373,8 +370,8 @@ function NavItem({ id, projectId, counts }: { id: NavRowId; projectId: string; c
  */
 export const ProjectBotNavItems = memo(function ProjectBotNavItems({ projectId }: { projectId: string }) {
   const { shown } = useNavRows();
-  // `review_home` on: Review leads, above Tasks (unless "Customize sidebar" hides it).
-  const reviewLeads = useReviewHome(projectId) && shown.includes('review');
+  // Review is the workspace home: it leads, above Tasks (unless "Customize sidebar" hides it).
+  const reviewLeads = shown.includes('review');
   return (
     <>
       {reviewLeads ? <NavItem id="review" projectId={projectId} counts /> : null}
@@ -382,11 +379,6 @@ export const ProjectBotNavItems = memo(function ProjectBotNavItems({ projectId }
     </>
   );
 });
-
-/** Flag `review_home`: Review is the workspace home and leads the nav rows. */
-function useReviewHome(projectId: string): boolean {
-  return useFeatureFlag(projectId, 'review_home').enabled === true;
-}
 
 /** The shown rows with Review moved first; a hidden Review stays hidden. */
 export function reviewFirst(rows: readonly NavRowId[]): NavRowId[] {

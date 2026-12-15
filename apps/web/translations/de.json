@@ -1453,10 +1453,6 @@
         "review_automation": {
           "description": "Personen erfahren von vorgeschlagenen Änderungen, die auf Prüfung warten: am 2. Arbeitstag die Person, die die Sitzung gestartet hat, am 5. auch die Personen, die zusammenführen können. Etwa eine Woche nach der letzten Aktivität und einen Tag nach der letzten Erinnerung wird eine noch wartende Änderung verworfen; ihre Arbeit bleibt erhalten, und Wieder öffnen holt sie zurück und startet die Wartezeit neu. Nichts wird wegen seines Alters zusammengeführt.",
           "name": "Prüf-Erinnerungen"
-        },
-        "review_home": {
-          "name": "Review als Startseite",
-          "description": "Beim Öffnen des Workspace erscheint Review, sortiert nach dem, was dich braucht, und Review steht oben in der Seitenleiste. Neue Sitzung öffnet weiterhin den Editor."
         }
       },
       "channelsSwitch": {
@@ -22318,8 +22314,6 @@
       "mergeConfirm": {
         "title": "#{number} zusammenführen?",
         "titleNoNumber": "Diese Änderung zusammenführen?",
-        "medium": "Sie ist als mittleres Risiko eingestuft: {reason}.",
-        "mediumNoReason": "Sie ist als mittleres Risiko eingestuft.",
         "high": "Sie ist als hohes Risiko eingestuft: {reason}.",
         "highNoReason": "Sie ist als hohes Risiko eingestuft.",
         "merge": "Zusammenführen",

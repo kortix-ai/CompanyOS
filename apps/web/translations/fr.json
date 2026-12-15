@@ -1453,10 +1453,6 @@
         "review_automation": {
           "description": "Les personnes sont prévenues des changements proposés qui attendent une revue : le 2e jour ouvré la personne qui a lancé la session, le 5e aussi les personnes qui peuvent fusionner. Environ une semaine après la dernière activité, et un jour après le dernier rappel, un changement toujours en attente est ignoré ; son travail est conservé, et Rouvrir le ramène et relance l’attente. Rien n’est jamais fusionné en raison de son ancienneté.",
           "name": "Rappels de revue"
-        },
-        "review_home": {
-          "name": "Revue en page d'accueil",
-          "description": "À l'ouverture de l'espace de travail, la Revue s'affiche, triée par ce qui vous attend, et elle passe en tête de la barre latérale. Nouvelle session ouvre toujours l'éditeur."
         }
       },
       "channelsSwitch": {
@@ -22318,8 +22314,6 @@
       "mergeConfirm": {
         "title": "Fusionner #{number} ?",
         "titleNoNumber": "Fusionner ce changement ?",
-        "medium": "Il est classé en risque moyen : {reason}.",
-        "mediumNoReason": "Il est classé en risque moyen.",
         "high": "Il est classé en risque élevé : {reason}.",
         "highNoReason": "Il est classé en risque élevé.",
         "merge": "Fusionner",

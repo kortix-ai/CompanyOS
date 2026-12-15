@@ -270,10 +270,9 @@ function ConfirmVerdictDialog({
 }) {
   const { t } = useTranslation();
   // A change's Merge names its number and why it is not low risk (web parity):
-  // "Merge #146?" · "It is rated medium risk: Changes code that runs."
+  // "Merge #146?" · "It is rated high risk: Contains a password or key."
   const merge = confirming?.item.kind === 'change' && confirming.verdict === 'approve' ? confirming.item : null;
   const reason = merge ? riskReasonLine(merge) : null;
-  const level = merge?.risk === 'high' ? 'high' : 'medium';
   const title = merge
     ? merge.detail.number != null
       ? t('review.v2.mergeConfirm.title', { number: merge.detail.number })
@@ -285,8 +284,8 @@ function ConfirmVerdictDialog({
     ? isUnrated(merge)
       ? t('review.v2.mergeConfirm.notRated')
       : reason
-      ? t(`review.v2.mergeConfirm.${level}`, { reason: t(reason.key, reason.values) })
-      : t(`review.v2.mergeConfirm.${level}NoReason`)
+        ? t('review.v2.mergeConfirm.high', { reason: t(reason.key, reason.values) })
+        : t('review.v2.mergeConfirm.highNoReason')
     : (confirming?.item.title ?? '');
   const cancelLabel = merge ? t('review.v2.mergeConfirm.cancel') : 'Cancel';
   const confirmLabel = merge
@@ -650,7 +649,11 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
         // The decision is this tap: a change's accept captures the revision of
         // the diff on screen now, and the confirm sends that one.
         const reviewed = capture(item.id, verdict);
-        if (verdictNeedsConfirm(item.kind, verdict, pendingRisk ?? item.risk)) {
+        // The server's rating counts until a lower level the person picked is accepted.
+        if (
+          verdictNeedsConfirm(item.kind, verdict, item.risk, isUnrated(item)) ||
+          (pendingRisk !== null && verdictNeedsConfirm(item.kind, verdict, pendingRisk))
+        ) {
           deferAfterClose({ item, verdict, reviewed });
           closeSheet();
           return;

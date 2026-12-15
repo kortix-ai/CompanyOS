@@ -1,6 +1,6 @@
 'use client';
 
-import { MagnifyingGlassIcon as Search, SidebarIcon as PanelIcon } from '@phosphor-icons/react';
+import { MagnifyingGlassIcon as Search, DotsThreeVerticalIcon as PanelIcon } from '@phosphor-icons/react';
 import { useTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
 import { Hint } from '../../primitives/hint';
@@ -9,8 +9,8 @@ import { InputGroupSearch, InputGroupSearchIcon, InputGroupSearchInput } from '.
 export const REVIEW_PEEK_SEARCH_ID = 'review-peek-search';
 
 /**
- * The Review page's list toggle. It always shows, at the start of the bar:
- * it opens and closes the list pane beside the open change.
+ * The Review page's list toggle. It always shows, just below the bar at the
+ * top left: it opens and closes the list pane beside the open change.
  */
 export function ReviewListToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const t = useTranslations('hardcodedUi.reviewPage.peek');
@@ -18,7 +18,7 @@ export function ReviewListToggle({ open, onToggle }: { open: boolean; onToggle: 
   return (
     <Hint label={label}>
       <Button
-        variant="ghost"
+        variant={open ? 'ghost' : 'outline'}
         size="icon-sm"
         data-testid="review-peek-open"
         aria-label={label}
@@ -27,7 +27,7 @@ export function ReviewListToggle({ open, onToggle }: { open: boolean; onToggle: 
         onClick={onToggle}
         className="text-muted-foreground hover:text-foreground hit-area-2 shrink-0"
       >
-        <PanelIcon className="size-4" />
+        <PanelIcon weight="bold" className="size-4" />
       </Button>
     </Hint>
   );
@@ -49,7 +49,7 @@ export function ReviewListPane({
   const t = useTranslations('hardcodedUi.reviewPage.peek');
   return (
     <section aria-label={t('title')} data-testid="review-peek" className="flex h-full min-h-0 flex-col">
-      <div className="border-border flex h-11 shrink-0 items-center border-b px-2">
+      <div className="border-border flex h-12 shrink-0 items-center border-b pr-2 pl-11">
         <InputGroupSearch className="w-full">
           <InputGroupSearchIcon>
             <Search />

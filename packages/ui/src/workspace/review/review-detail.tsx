@@ -1,5 +1,6 @@
 'use client';
 
+import { createPortal } from 'react-dom';
 import { useTranslations } from '../../i18n';
 /**
  * Review Center — one item, in the inbox's detail pane (`ReviewDetail`): a
@@ -1708,6 +1709,7 @@ export function ReviewDetail({
   viewMenu,
   tools,
   lead,
+  barTarget,
   closable = true,
 }: {
   item: ReviewItem;
@@ -1722,6 +1724,9 @@ export function ReviewDetail({
   tools?: React.ReactNode;
   /** A control at the bar's start, before the breadcrumb (the Review page's list toggle). */
   lead?: React.ReactNode;
+  /** Where the bar renders instead of the top of the item: the Review page's
+   *  full-width bar row, above the resizable list split. */
+  barTarget?: HTMLElement | null;
   /** The inbox's keys (`a`, `e`, `d`, `1`–`3`) act on the open pane through this. */
   paneRef?: React.Ref<PaneHandle>;
   /** Open the item above or below in the list. Absent: the arrow is disabled. */
@@ -1964,70 +1969,74 @@ export function ReviewDetail({
         : null;
   const canDismiss = Boolean(change && change.status === 'needs_you' && actions.allows(change, 'dismiss'));
 
+  const bar = (
+        <header className={REVIEW_BAR}>
+          {closable ? <ClosePaneButton onClick={onBack} part="back" /> : null}
+          {lead}
+          <ReviewCrumb viewMenu={viewMenu} number={number} title={item.title} />
+          <div className="flex shrink-0 items-center gap-0.5">
+            {tools ? (
+              <>
+                {tools}
+                <span aria-hidden className="bg-border mx-1 h-4 w-px" />
+              </>
+            ) : null}
+            <Hint label={tPage('previous')} side="bottom">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={tPage('previous')}
+                aria-keyshortcuts="K"
+                disabled={!onPrev}
+                onClick={onPrev}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <CaretUp className="size-4" />
+              </Button>
+            </Hint>
+            <Hint label={tPage('next')} side="bottom">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={tPage('next')}
+                aria-keyshortcuts="J"
+                disabled={!onNext}
+                onClick={onNext}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <CaretDown className="size-4" />
+              </Button>
+            </Hint>
+            {change ? (
+              <ChangeOverflowMenu item={change} actions={actions} />
+            ) : (
+              <ActionBar
+                item={item}
+                actions={actions}
+                onBack={onResolved}
+                conflicts={conflicts}
+                nothingToMerge={nothingToMerge}
+                composing={composing}
+                setComposing={setComposing}
+                replyAvailable={false}
+                revert={revert}
+              />
+            )}
+            {closable ? (
+              <>
+                <span aria-hidden className="bg-border mx-1 hidden h-4 w-px @3xl/inbox:block" />
+                <ClosePaneButton onClick={onBack} part="close" />
+              </>
+            ) : null}
+          </div>
+        </header>
+  );
+
   return (
     <article className="flex min-h-full w-full flex-col">
       {/* The bar: back, where this is, then previous / next and the quiet
           actions. Verdicts live in the pill at the bottom. */}
-      <header className={REVIEW_BAR}>
-        {closable ? <ClosePaneButton onClick={onBack} part="back" /> : null}
-        {lead}
-        <ReviewCrumb viewMenu={viewMenu} number={number} title={item.title} />
-        <div className="flex shrink-0 items-center gap-0.5">
-          {tools ? (
-            <>
-              {tools}
-              <span aria-hidden className="bg-border mx-1 h-4 w-px" />
-            </>
-          ) : null}
-          <Hint label={tPage('previous')} side="bottom">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={tPage('previous')}
-              aria-keyshortcuts="K"
-              disabled={!onPrev}
-              onClick={onPrev}
-              className="text-muted-foreground hover:text-foreground"
-            >
-              <CaretUp className="size-4" />
-            </Button>
-          </Hint>
-          <Hint label={tPage('next')} side="bottom">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={tPage('next')}
-              aria-keyshortcuts="J"
-              disabled={!onNext}
-              onClick={onNext}
-              className="text-muted-foreground hover:text-foreground"
-            >
-              <CaretDown className="size-4" />
-            </Button>
-          </Hint>
-          {change ? (
-            <ChangeOverflowMenu item={change} actions={actions} />
-          ) : (
-            <ActionBar
-              item={item}
-              actions={actions}
-              onBack={onResolved}
-              conflicts={conflicts}
-              nothingToMerge={nothingToMerge}
-              composing={composing}
-              setComposing={setComposing}
-              replyAvailable={false}
-              revert={revert}
-            />
-          )}
-          {closable ? (
-            <>
-              <span aria-hidden className="bg-border mx-1 hidden h-4 w-px @3xl/inbox:block" />
-              <ClosePaneButton onClick={onBack} part="close" />
-            </>
-          ) : null}
-        </div>
-      </header>
+      {barTarget ? createPortal(bar, barTarget) : bar}
 
       <div className="mx-auto w-full max-w-2xl px-6 pt-8 pb-12">
         <div className="space-y-3">

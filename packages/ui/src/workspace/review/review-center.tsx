@@ -1,5 +1,6 @@
 'use client';
 
+import { createPortal } from 'react-dom';
 import { useTranslations } from '../../i18n';
 /**
  * Review Center — the unified human-in-the-loop inbox. One place to see what
@@ -395,14 +396,15 @@ const ItemRow = memo(function ItemRow({
         ) : null}
         <span
           className={cn(
-            'truncate text-sm',
+            'min-w-0 flex-1 truncate text-sm',
             pending || fresh ? 'text-foreground font-medium' : 'text-muted-foreground',
           )}
         >
           {item.title}
         </span>
+        {/* Fixed columns: every row's number and age line up. */}
         {number != null && (
-          <span className="text-muted-foreground shrink-0 text-sm tabular-nums">#{number}</span>
+          <span className="text-muted-foreground w-11 shrink-0 text-right text-sm tabular-nums">#{number}</span>
         )}
       </span>
       {/* A change is its title and its outputs: no second line, unless a
@@ -460,7 +462,7 @@ const ItemRow = memo(function ItemRow({
           </span>
         </Hint>
       )}
-      <span className="text-muted-foreground flex items-center gap-1 text-xs tabular-nums">
+      <span className="text-muted-foreground flex min-w-8 shrink-0 items-center justify-end gap-1 text-xs tabular-nums">
         {/* A change says high risk once, with its leading red square. */}
         {highRisk && item.kind !== 'change' ? (
           <Hint label={tBulk('riskHigh')}>
@@ -855,6 +857,9 @@ export function ReviewCenter({
   const tFail = useTranslations('hardcodedUi.mergeFailure');
   const tChange = useTranslations('sessionUi.changeRequest');
   const [query, setQuery] = useState('');
+  // The Review page's bar row sits above the list split, full width: the open
+  // item's bar renders into it, so only the content below resizes.
+  const [barEl, setBarEl] = useState<HTMLDivElement | null>(null);
   // The Review page's list pane, left of the open change. Closed by default;
   // the bar's toggle (or `/`) opens it, and the choice is kept per browser.
   const [peekOpen, setPeekOpenState] = useState(() => {
@@ -1725,6 +1730,7 @@ export function ReviewCenter({
   const listPaneShown = focus && !showQuestions && peekOpen;
   const listToggle =
     focus && !showQuestions ? <ReviewListToggle open={peekOpen} onToggle={() => setPeekOpen(!peekOpen)} /> : null;
+  const toBar = (node: React.ReactNode) => (focus && barEl ? createPortal(node, barEl) : focus ? null : node);
   const filterMenu =
     focus && !showQuestions ? (
       <ReviewFilterMenu items={viewItems} facets={facets} onChange={changeFacets} onClose={settleFacets} />
@@ -2137,11 +2143,12 @@ export function ReviewCenter({
     approval ? (
       <div className="flex min-h-full flex-col">
         {focus ? (
-          <header className={REVIEW_BAR}>
-            {listToggle}
-            <ReviewCrumb viewMenu={viewMenu} title={selected.title} />
-            {filterMenu}
-          </header>
+          toBar(
+            <header className={REVIEW_BAR}>
+              <ReviewCrumb viewMenu={viewMenu} title={selected.title} />
+              {filterMenu}
+            </header>,
+          )
         ) : (
           <div className="flex h-11 shrink-0 items-center px-4 @3xl/inbox:justify-end">
             <ClosePaneButton onClick={back} />
@@ -2191,7 +2198,7 @@ export function ReviewCenter({
         onNext={neighbour(selected.id, 1)}
         viewMenu={viewMenu}
         tools={filterMenu}
-        lead={listToggle}
+        barTarget={focus ? barEl : undefined}
         closable={!focus}
       />
     )
@@ -2616,62 +2623,77 @@ export function ReviewCenter({
       )}
 
       {(() => {
-        const column = (
-          <div
-            className={cn(
-              'min-h-0 min-w-0 flex-1 flex-col',
-              !cards && '@3xl/inbox:flex',
-              selected || focus ? 'flex' : 'hidden',
-            )}
-          >
-            {/* The Review page keeps its bar with nothing open: the view switcher. */}
-            {focus && !selected ? (
-              <header className={REVIEW_BAR}>
-                {listToggle}
-                <ReviewCrumb viewMenu={viewMenu} />
-                {filterMenu}
-              </header>
-            ) : null}
-            {deckInPane && needsYouDeck ? (
-              // Not keyed by the open item and kept mounted while one is open
-              // (`paused`, hidden): a staged answer keeps its Undo window.
-              <div className={cn('min-h-0 flex-1 flex-col overflow-y-auto', selected ? 'hidden' : 'flex')}>
-                <div className="peer mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center px-6 py-8 empty:hidden">
-                  {needsYouDeck({ paused: !!selected })}
+        const split = (() => {
+          const column = (
+            <div
+              className={cn(
+                'min-h-0 min-w-0 flex-1 flex-col',
+                !cards && '@3xl/inbox:flex',
+                selected || focus ? 'flex' : 'hidden',
+              )}
+            >
+              {/* The Review page keeps its bar with nothing open: the view switcher. */}
+              {focus && !selected
+                ? toBar(
+                    <header className={REVIEW_BAR}>
+                      <ReviewCrumb viewMenu={viewMenu} />
+                      {filterMenu}
+                    </header>,
+                  )
+                : null}
+              {deckInPane && needsYouDeck ? (
+                // Not keyed by the open item and kept mounted while one is open
+                // (`paused`, hidden): a staged answer keeps its Undo window.
+                <div className={cn('min-h-0 flex-1 flex-col overflow-y-auto', selected ? 'hidden' : 'flex')}>
+                  <div className="peer mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center px-6 py-8 empty:hidden">
+                    {needsYouDeck({ paused: !!selected })}
+                  </div>
+                  {/* The deck draws nothing in its Undo window after the last card. */}
+                  <div className="hidden min-h-full flex-1 peer-empty:flex">{paneEmpty}</div>
                 </div>
-                {/* The deck draws nothing in its Undo window after the last card. */}
-                <div className="hidden min-h-full flex-1 peer-empty:flex">{paneEmpty}</div>
-              </div>
-            ) : null}
-            {selected || !deckInPane ? (
-              // Keyed by the open item: each one opens scrolled to its top.
-              <div key={selected?.id ?? 'none'} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-                {detail}
-              </div>
-            ) : null}
-          </div>
-        );
-        if (!listPaneShown) return column;
-        // The Review page with its list open: a resizable split, the list on
-        // the left and the open change on the right.
+              ) : null}
+              {selected || !deckInPane ? (
+                // Keyed by the open item: each one opens scrolled to its top.
+                <div key={selected?.id ?? 'none'} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                  {detail}
+                </div>
+              ) : null}
+            </div>
+          );
+          if (!listPaneShown) return column;
+          // The Review page with its list open: a resizable split, the list on
+          // the left and the open change on the right.
+          return (
+            <ResizablePanelGroup direction="horizontal" autoSaveId="kortix:review-list-split" className="min-h-0 flex-1">
+              <ResizablePanel id="review-list" order={1} minSize={18} maxSize={45} defaultSize={28} className="flex min-w-0 flex-col">
+                <ReviewListPane
+                  query={query}
+                  onQueryChange={(next) => {
+                    setQuery(next);
+                    setFocusedIdx(0);
+                  }}
+                >
+                  {listBody}
+                </ReviewListPane>
+              </ResizablePanel>
+              <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3" />
+              <ResizablePanel id="review-main" order={2} minSize={40} className="flex min-w-0 flex-col">
+                {column}
+              </ResizablePanel>
+            </ResizablePanelGroup>
+          );
+        })();
+        if (!focus) return split;
+        // The Review page: the bar on top, full width; below it the list
+        // toggle (top left) and the split of list and change.
         return (
-          <ResizablePanelGroup direction="horizontal" autoSaveId="kortix:review-list-split" className="min-h-0 flex-1">
-            <ResizablePanel id="review-list" order={1} minSize={18} maxSize={45} defaultSize={28} className="flex min-w-0 flex-col">
-              <ReviewListPane
-                query={query}
-                onQueryChange={(next) => {
-                  setQuery(next);
-                  setFocusedIdx(0);
-                }}
-              >
-                {listBody}
-              </ReviewListPane>
-            </ResizablePanel>
-            <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3" />
-            <ResizablePanel id="review-main" order={2} minSize={40} className="flex min-w-0 flex-col">
-              {column}
-            </ResizablePanel>
-          </ResizablePanelGroup>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div ref={setBarEl} className="shrink-0" />
+            <div className="relative flex min-h-0 flex-1">
+              {listToggle ? <div className="absolute top-2.5 left-2.5 z-20">{listToggle}</div> : null}
+              {split}
+            </div>
+          </div>
         );
       })()}
 

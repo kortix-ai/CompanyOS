@@ -300,7 +300,7 @@ describe('the simple editor nav', () => {
 
   test('old deep links land on the row that holds them now', () => {
     const cases: Record<string, { row: AgentEditorRow; focus?: string }> = {
-      rules: { row: 'kortix' },
+      rules: { row: 'kortix', focus: 'actions' },
       agents: { row: 'kortix', focus: 'agents' },
       actions: { row: 'kortix', focus: 'actions' },
       permissions: { row: 'kortix', focus: 'actions' },

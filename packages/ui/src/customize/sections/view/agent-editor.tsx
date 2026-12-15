@@ -149,6 +149,26 @@ export interface AgentDraft {
 }
 
 /**
+ * The draft with one behavior key set or cleared (`undefined` or `''`). A
+ * block that had behavior keeps an empty one: an absent `behavior` tells the
+ * API to keep the saved keys, so clearing the last one (a Reset of
+ * Temperature, say) would not save. Pure.
+ */
+export function withBehaviorKey<K extends keyof RuntimeAgentConfig>(
+  d: AgentConfigBlock,
+  key: K,
+  value: RuntimeAgentConfig[K] | undefined,
+): AgentConfigBlock {
+  const oc: RuntimeAgentConfig = { ...(d.behavior ?? {}) };
+  if (value === undefined || (value as unknown) === '') delete oc[key];
+  else oc[key] = value;
+  const next = { ...d };
+  if (Object.keys(oc).length > 0 || d.behavior) next.behavior = oc;
+  else delete next.behavior;
+  return next;
+}
+
+/**
  * A served block with its behavior under `behavior` only. An older API answers
  * the pre-W4 `opencode` alias beside it; a draft that kept both would send two
  * copies of every edit.
@@ -185,15 +205,7 @@ export function useAgentDraft(initial: AgentConfigBlock): AgentDraft {
   // Behavior fields live nested under `draft.behavior` — same clear-on-empty
   // semantics as `set`, folded into the sub-object.
   const setOc = useCallback<SetRuntime>((key, value) => {
-    setDraft((d) => {
-      const oc: RuntimeAgentConfig = { ...(d.behavior ?? {}) };
-      if (value === undefined || value === '') delete oc[key];
-      else oc[key] = value;
-      const next = { ...d };
-      if (Object.keys(oc).length > 0) next.behavior = oc;
-      else delete next.behavior;
-      return next;
-    });
+    setDraft((d) => withBehaviorKey(d, key, value));
   }, []);
 
   const discard = useCallback(() => setDraft(baseline), [baseline]);

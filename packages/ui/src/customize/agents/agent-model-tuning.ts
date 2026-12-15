@@ -27,9 +27,13 @@ export function modelTuning(oc: Pick<RuntimeAgentConfig, 'temperature' | 'top_p'
   return { sampling, options: !!oc.options && Object.keys(oc.options).length > 0 };
 }
 
-/** Thinking effort shows only when the pinned model lists variants, or a variant is already set. */
-export function showThinkingEffort(variants: readonly string[], variant: string | undefined): boolean {
-  return variants.length > 0 || !!variant;
+/**
+ * Thinking effort shows when the pinned model lists variants, when a variant
+ * is already set, or when no model is pinned: the inherited default may take
+ * one, and its variants are not known here.
+ */
+export function showThinkingEffort(variants: readonly string[], variant: string | undefined, pinned = true): boolean {
+  return variants.length > 0 || !!variant || !pinned;
 }
 
 /** The draft setter the Model pane writes through (`editor.setOc`). */
@@ -55,15 +59,18 @@ export function modelPaneRows({
   oc,
   variants,
   pinOnly,
+  pinned = true,
 }: {
   oc: Pick<RuntimeAgentConfig, 'temperature' | 'top_p' | 'options' | 'variant'>;
   variants: readonly string[];
   pinOnly: boolean;
+  /** A model is pinned on the agent. Unpinned, Thinking effort stays (`showThinkingEffort`). */
+  pinned?: boolean;
 }): ModelPaneRow[] {
   if (pinOnly) return ['model'];
   const tuning = modelTuning(oc);
   const rows: ModelPaneRow[] = ['model'];
-  if (showThinkingEffort(variants, oc.variant)) rows.push('thinkingEffort');
+  if (showThinkingEffort(variants, oc.variant, pinned)) rows.push('thinkingEffort');
   rows.push('stepLimit');
   if (tuning.sampling.length > 0) rows.push('tuning');
   if (tuning.options) rows.push('optionsNotApplied');

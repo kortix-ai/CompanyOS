@@ -9,6 +9,10 @@ describe('showThinkingEffort', () => {
     expect(showThinkingEffort([], 'high')).toBe(true);
     expect(showThinkingEffort([], '')).toBe(false);
   });
+  test('no model pinned: the inherited default may take an effort, so the row stays', () => {
+    expect(showThinkingEffort([], undefined, false)).toBe(true);
+    expect(modelPaneRows({ oc: {}, variants: [], pinOnly: false, pinned: false })).toEqual(['model', 'thinkingEffort', 'stepLimit']);
+  });
 });
 
 describe('modelTuning: the read-only Tuning row', () => {

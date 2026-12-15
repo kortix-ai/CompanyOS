@@ -278,7 +278,8 @@ export type AgentEditorGroup = (typeof AGENT_EDITOR_GROUPS)[number]['key'] | (ty
  * resolves when the viewer's nav lacks it (`resolveAgentEditorRow`).
  */
 export const MERGED_EDITOR_ROW: Readonly<Partial<Record<AgentEditorRow, AgentEditorLocation>>> = {
-  rules: { row: 'kortix' },
+  // The rules sit below the switch and the role: the link scrolls to them.
+  rules: { row: 'kortix', focus: 'actions' },
   commands: { row: 'skills', focus: 'commands' },
   workspace: { row: 'general', focus: 'workspace' },
 };

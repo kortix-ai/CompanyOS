@@ -245,7 +245,7 @@ function SimpleModelView({
   const t = useI18nTranslations('agentEditor.modelView');
   const { providers, models, pinned, variants } = usePinnedModel(oc);
   const tuning = modelTuning(oc);
-  const shown = new Set(modelPaneRows({ oc, variants, pinOnly }));
+  const shown = new Set(modelPaneRows({ oc, variants, pinOnly, pinned: !!pinned }));
   const samplingLabel = { temperature: t('temperature'), top_p: t('topP') } as const;
 
   return (

@@ -619,7 +619,7 @@ export function AgentEditor({
   const paneRef = useRef<HTMLDivElement>(null);
   // Content above the target (a skills list, a rules table) loads after the
   // first paint and pushes it down, so keep it in view while the pane grows,
-  // for up to 3 s or until the person scrolls.
+  // for up to 10 s (a rules list can take seconds) or until the person scrolls.
   useEffect(() => {
     const pane = paneRef.current;
     if (!location.focus || !pane) return;
@@ -631,7 +631,7 @@ export function AgentEditor({
     observer.observe(pane);
     for (const child of Array.from(pane.children)) observer.observe(child);
     const stop = () => observer.disconnect();
-    const timer = window.setTimeout(stop, 3000);
+    const timer = window.setTimeout(stop, 10_000);
     pane.addEventListener('wheel', stop, { once: true, passive: true });
     pane.addEventListener('touchstart', stop, { once: true, passive: true });
     return () => {

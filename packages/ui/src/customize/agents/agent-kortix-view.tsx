@@ -202,15 +202,17 @@ export function AgentKortixView({
   // The boundary holds whether or not the agent calls the Kortix API itself.
   if (part === 'agents') return <div data-testid="agent-agents">{rulesEditor('agents')}</div>;
 
-  const rulesBody = !kortixOn ? (
+  // One tree shape whether the switch is on or off, so flipping it in the
+  // same pane (In Kortix) keeps the rules editor mounted and its draft.
+  const rulesBody = (
     <>
-      <p className="text-muted-foreground text-sm text-pretty" data-testid="agent-kortix-off">
-        {t('kortixOff', { agent: agentLabel })}
-      </p>
-      {part === 'operations' ? null : rulesEditor('agents')}
+      {!kortixOn ? (
+        <p className="text-muted-foreground text-sm text-pretty" data-testid="agent-kortix-off">
+          {t('kortixOff', { agent: agentLabel })}
+        </p>
+      ) : null}
+      {!kortixOn && part === 'operations' ? null : rulesEditor(!kortixOn ? 'agents' : part === 'operations' ? 'operations' : undefined)}
     </>
-  ) : (
-    rulesEditor(part === 'operations' ? 'operations' : undefined)
   );
   if (part === 'rules') {
     return (

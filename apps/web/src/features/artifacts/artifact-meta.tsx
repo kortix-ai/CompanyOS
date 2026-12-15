@@ -16,7 +16,7 @@ export function artifactHref(projectId: string, artifactId: string): string {
 
 /**
  * The artifacts' page, opened on a folder when one is given: `/artifacts`, which forwards to the
- * Library at `/apps` (query kept) while the `library` flag is on.
+ * Library at `/apps` (query kept).
  */
 export function libraryHref(projectId: string, folderId?: string | null): string {
   return `/workspaces/${projectId}/artifacts${folderId ? `?folder=${encodeURIComponent(folderId)}` : ''}`;

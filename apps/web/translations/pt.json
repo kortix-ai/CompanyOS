@@ -1452,10 +1452,6 @@
           "name": "Agentes",
           "description": "Uma página de Agentes abaixo de Início na barra lateral. Cada pessoa conversa em privado com um agente. O agente trabalha em segundo plano, pergunta quando precisa de você e traz o resultado."
         },
-        "library": {
-          "name": "Library",
-          "description": "Uma página Library para tudo o que os agentes criam: os Apps que publicam e os documentos, apresentações, planilhas e páginas que compartilham usam uma só grade, uma só pesquisa e um só conjunto de pastas, com uma aba por tipo e Criar para apresentações e planilhas. Desativado, Apps e Artifacts são duas páginas com suas próprias linhas na barra lateral. Em desenvolvimento."
-        },
         "review_automation": {
           "description": "As pessoas são avisadas sobre alterações propostas que aguardam revisão: no 2.º dia útil quem iniciou a sessão, no 5.º também quem pode mesclar. Cerca de uma semana após a última atividade, e um dia após o último lembrete, uma alteração ainda pendente é descartada; o trabalho é mantido, e Reabrir a traz de volta e reinicia a espera. Nada é mesclado por causa da idade.",
           "name": "Lembretes de revisão"

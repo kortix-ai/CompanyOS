@@ -1,6 +1,6 @@
 'use client';
 
-import { ProjectAppsNavItem, ProjectArtifactsNavItem } from './footer/project-apps-nav';
+import { ProjectAppsNavItem } from './footer/project-apps-nav';
 import { ProjectBotsNavItem } from './footer/project-bots-nav';
 import { ProjectGoalsNavItem } from './footer/project-goals-nav';
 import { ProjectMemoryNavItem } from './footer/project-memory-nav';
@@ -55,8 +55,7 @@ import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
  * requests, agent questions, approvals), as Review is first in the Spaces
  * list and a top row of the mobile drawer.
  *
- * `apps` is the Apps row. With the `library` flag on it is the one Library of
- * Apps and artifacts; off, `artifacts` is its own row.
+ * `apps` is the Library row: the project's Apps and artifacts on one page.
  *
  * `memory` (`config_volume`) is not pinnable. It is the only entry to
  * workspace memory when `chat` is off.
@@ -121,7 +120,7 @@ export const ProjectNavItems = memo(function ProjectNavItems({
   return (
     <>
       {rows.filter((id) => (review || id !== 'review') && (customize || id !== 'customize') && (bots && !pin ? true : id !== 'bots')).map((id) =>
-        pin && id !== 'customize' && id !== 'bots' && id !== 'memory' && id !== 'artifacts' && id !== 'botTemplates' && id !== 'tasks' ? (
+        pin && id !== 'customize' && id !== 'bots' && id !== 'memory' && id !== 'botTemplates' && id !== 'tasks' ? (
           <PinnableRow key={id} pinned={pin.pins.includes(id)} onToggle={() => pin.toggle(id)}>
             <NavItem id={id} projectId={projectId} counts={counts} />
           </PinnableRow>
@@ -347,14 +346,7 @@ function NavItem({ id, projectId, counts }: { id: NavRowId; projectId: string; c
     case 'customize':
       return <CustomizeNavEntry projectId={projectId} />;
     case 'apps':
-      return (
-        <>
-          <ProjectAppsNavItem projectId={projectId} />
-        </>
-      );
-    case 'artifacts':
-      // Its own row, so moving Apps into More never hides it.
-      return <ProjectArtifactsNavItem projectId={projectId} />;
+      return <ProjectAppsNavItem projectId={projectId} />;
     case 'files':
       // Only Review shows a count in the sidebar.
       return <ProjectFilesNavItem projectId={projectId} showCount={false} />;

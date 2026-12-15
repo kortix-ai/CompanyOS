@@ -1081,7 +1081,6 @@ test('FEATURE_FLAG_KEYS lists every flag key exactly once', () => {
     'agent_vault',
     'agent_payments',
     'platinum_browser',
-    'library',
     'untrusted_sessions',
     'artifact_feature_flag',
     'canvas',
@@ -1141,6 +1140,17 @@ test('secrets_egress graduated: enforced exposure needs no flag, the key still t
   expect(FEATURE_FLAG_KEYS).not.toContain(graduated);
   const project = { experimental: {} } as Pick<KortixProject, 'experimental'>;
   const sent: boolean | undefined = project.experimental?.secrets_egress;
+  expect(sent).toBeUndefined();
+});
+
+test('library graduated: one Library at /apps needs no flag, the key still typechecks', () => {
+  // The Library is on for every project since 2026-12-15. The API sends
+  // `experimental.library: true` for older clients, but it no longer lists,
+  // resolves, or accepts the key.
+  const graduated: FeatureFlagKey = 'library';
+  expect(FEATURE_FLAG_KEYS).not.toContain(graduated);
+  const project = { experimental: {} } as Pick<KortixProject, 'experimental'>;
+  const sent: boolean | undefined = project.experimental?.library;
   expect(sent).toBeUndefined();
 });
 

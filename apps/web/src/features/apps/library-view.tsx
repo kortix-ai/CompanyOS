@@ -148,14 +148,6 @@ const ARTIFACT_PAGE = 200;
  * `/apps/new`, set to that kind. Slides are a blank deck (its empty page offers Ask Kortix).
  */
 const SESSION_KINDS = ['app'] as const;
-/** The Artifacts page (`library` off): every kind but Apps. */
-const ARTIFACT_TABS: readonly LibraryTab[] = LIBRARY_TABS.filter((tab) => tab !== 'app');
-/**
- * Which page this is. `library` (flag on): Apps and artifacts together at `/apps`. With the flag
- * off, `apps` (`/apps`, the project's Apps) and `artifacts` (`/artifacts`, with their folders) are
- * two pages; the Artifacts page's Create offers a doc, slides and a sheet.
- */
-export type LibrarySection = 'library' | 'apps' | 'artifacts';
 
 /** The artifact list route's own filters (`listArtifacts` in the API), applied in the browser. */
 function matchesArtifact(
@@ -200,9 +192,6 @@ const failed = (query: { isError: boolean; error: unknown }) =>
  *
  * At the root, All shows the folders and what is filed in none of them. A kind tab, a search or a
  * scope searches every folder. Inside a folder, everything narrows that folder.
- *
- * The one Library is behind the `library` flag. Off, `section` picks the page: `apps` lists the
- * Apps (no folders, no kind tabs), `artifacts` the artifacts with their folders and kind tabs.
  */
 export function LibraryView({
   projectId,
@@ -212,11 +201,8 @@ export function LibraryView({
   canAdmin,
   canCreate,
   hidden = false,
-  section = 'apps',
 }: {
   projectId: string;
-  /** The page with the `library` flag off: `/apps` (Apps) or `/artifacts`. On, it is the Library. */
-  section?: Exclude<LibrarySection, 'library'>;
   /** The project's App list and its mutations (`useWorkspaceApps`), owned by the page with the App detail. */
   apps: ReturnType<typeof useWorkspaceApps>;
   onOpenApp: (appId: string) => void;
@@ -238,33 +224,22 @@ export function LibraryView({
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  // One list of up to 200 artifacts, filtered here: a tab, a search or a folder changes what
-  // shows, not what loads. It loads whatever the flag says, as the Apps page always did: where the
-  // project has no artifacts (no Files storage, or no artifact read) the API answers 403, and the
-  // library is the project's Apps: no folder, no kind tab but Apps.
-  const libraryFlag = useFeatureFlag(projectId, 'library');
   const editorsFlag = useFeatureFlag(projectId, 'artifact_feature_flag');
   const editorsOn = editorsFlag.enabled === true;
   // Canvases exist only where the `canvas` flag is on: no tab, no Create entry otherwise.
   const canvasOn = useFeatureFlag(projectId, 'canvas').enabled === true;
-  const mode: LibrarySection = libraryFlag.enabled === true ? 'library' : section;
-  const showsApps = mode !== 'artifacts';
-  const showsArtifacts = mode !== 'apps';
-  const pageTitle =
-    mode === 'library'
-      ? tApps('library')
-      : mode === 'apps'
-        ? tI18nComplete.raw('text89dd748442c1')
-        : t('title');
+  const pageTitle = tApps('library');
+  // One list of up to 200 artifacts, filtered here: a tab, a search or a folder changes what
+  // shows, not what loads. Where the project has no artifacts (no Files storage, or no artifact
+  // read) the API answers 403, and the library is the project's Apps: no folder, no kind tab but Apps.
   const flag = useFeatureFlag(projectId, 'artifacts');
-  const artifacts = useArtifacts(showsArtifacts ? projectId : null, {
+  const artifacts = useArtifacts(projectId, {
     scope: 'all',
     limit: ARTIFACT_PAGE,
   });
   // A 403 wins over the flag: no artifact read means no folders and no kind tabs.
   const artifactsDenied = artifacts.error instanceof ApiError && artifacts.error.status === 403;
-  const artifactsOn =
-    showsArtifacts && (flag.enabled === true || artifacts.isSuccess) && !artifactsDenied;
+  const artifactsOn = (flag.enabled === true || artifacts.isSuccess) && !artifactsDenied;
   const artifactWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_ARTIFACT_WRITE);
   const canWriteArtifacts = artifactWrite.allowed === true;
 
@@ -325,15 +300,8 @@ export function LibraryView({
   );
   const tabs = useMemo(
     () =>
-      (mode === 'artifacts'
-        ? ARTIFACT_TABS
-        : mode === 'apps'
-          ? APP_TABS
-          : artifactsOn || flag.isLoading
-            ? LIBRARY_TABS
-            : APP_TABS
-      ).filter((t) => t !== 'canvas' || canvasOn),
-    [mode, artifactsOn, flag.isLoading, canvasOn],
+      (artifactsOn || flag.isLoading ? LIBRARY_TABS : APP_TABS).filter((t) => t !== 'canvas' || canvasOn),
+    [artifactsOn, flag.isLoading, canvasOn],
   );
   // A project without artifacts has no kind tab to stay on.
   const tab: LibraryTab = tabs.includes(pickedTab) ? pickedTab : 'all';
@@ -374,8 +342,8 @@ export function LibraryView({
   // The App list holds only the Apps the viewer may open (the API filters it). A card is an App
   // the project lists; its tabs and the background Apps are not cards (`gridApps`).
   const cardApps = useMemo(
-    () => (apps.data && showsApps ? gridApps(apps.data, canAdmin) : EMPTY_APPS),
-    [apps.data, showsApps, canAdmin],
+    () => (apps.data ? gridApps(apps.data, canAdmin) : EMPTY_APPS),
+    [apps.data, canAdmin],
   );
   // Without artifacts there are no folders to be in: every App is at the root.
   const shownApps = useMemo(() => {
@@ -425,7 +393,6 @@ export function LibraryView({
   const background = useMemo(() => {
     if (!(
       apps.data &&
-      showsApps &&
       !folderId &&
       scope === 'all' &&
       (tab === 'all' || tab === 'app')
@@ -435,8 +402,8 @@ export function LibraryView({
     return hiddenApps(apps.data, canAdmin).filter(
       (app) => matchesApp(app, scope, query) && (space === ALL_SPACES || spaceOf(app) === space),
     );
-  }, [apps.data, showsApps, folderId, scope, tab, canAdmin, query, space, spaceOf]);
-  const triggers = useProjectTriggers(showsApps ? projectId : null);
+  }, [apps.data, folderId, scope, tab, canAdmin, query, space, spaceOf]);
+  const triggers = useProjectTriggers(projectId);
   // Open or closed is the reader's call. Until they choose, it opens only with nothing above it.
   const [backgroundOpen, setBackgroundOpen] = useBackgroundOpen(projectId, items.length === 0);
 
@@ -525,7 +492,7 @@ export function LibraryView({
     },
     [allFolders, pageTitle, updateApp, t],
   );
-  const moveApp = canWrite && mode === 'library' ? moveAppHandler : undefined;
+  const moveApp = canWrite ? moveAppHandler : undefined;
 
   const appsByParent = useMemo(() => {
     const map = new Map<string, App[]>();
@@ -547,16 +514,16 @@ export function LibraryView({
   const newHref = `${uiRoutes().project(projectId)}/apps/new`;
   // Apps show only at the root under All and Apps, and in folders under All and Apps; a kind tab or
   // a scope other than All lists no App, so the App list neither holds nor fails that view.
-  const appsInView = showsApps && scope === 'all' && (tab === 'all' || tab === 'app');
+  const appsInView = scope === 'all' && (tab === 'all' || tab === 'app');
   const loading =
-    libraryFlag.isLoading ||
     (appsInView && apps.isLoading) ||
-    (showsArtifacts && (flag.isLoading || artifacts.isLoading)) ||
+    flag.isLoading ||
+    artifacts.isLoading ||
     (!!folderId && folders.isLoading);
   const appsFailed = appsInView && failed(apps) && !apps.data;
   const artifactsFailed = failed(artifactQuery) && !artifactQuery.data;
   const anything =
-    (showsApps && !!apps.data?.length) || !!artifacts.data?.length || allFolders.length > 0;
+    !!apps.data?.length || !!artifacts.data?.length || allFolders.length > 0;
   const clearFilters = () => {
     setQ('');
     setScope('all');
@@ -569,7 +536,6 @@ export function LibraryView({
   // Cache the title's height via ResizeObserver so scroll never triggers forced synchronous layout.
   const [stuck, setStuck] = useState(false);
   const stuckRef = useRef(false);
-  const titleInBar = !folderId && mode === 'apps';
   const titleRef = useRef<HTMLDivElement>(null);
   const titleHeightRef = useRef(0);
   useEffect(() => {
@@ -588,7 +554,7 @@ export function LibraryView({
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [titleInBar, folderId]);
+  }, [folderId]);
   const handleScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
     const next = event.currentTarget.scrollTop > titleHeightRef.current;
     if (stuckRef.current !== next) {
@@ -642,9 +608,8 @@ export function LibraryView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [createParam, canDeck, createDecided]);
   // Apps start in a session; artifacts never do (Slides are a blank deck above).
-  const sessionKinds = showsApps ? SESSION_KINDS : [];
-  const sessionHref =
-    canCreate && (showsApps || artifactsOn) && sessionKinds.length > 0 ? newHref : undefined;
+  const sessionKinds = SESSION_KINDS;
+  const sessionHref = canCreate ? newHref : undefined;
   const createProps = {
     pending: create.isPending,
     onDoc,
@@ -656,7 +621,7 @@ export function LibraryView({
     sessionHref,
     sessionKinds,
   };
-  const typeTabs = mode === 'apps' ? [] : tabs;
+  const typeTabs = tabs;
   // What each visible folder card previews: its first level only, folders first, newest first.
   const folderContentsMap = useMemo(() => {
     const map = new Map<string, FolderPreviewItem[]>();
@@ -824,12 +789,7 @@ export function LibraryView({
       )}
 
       <div className="min-h-0 flex-1 overflow-y-auto" onScroll={handleScroll}>
-        {/* Apps has no tabs: its title leads the toolbar row, so the page is one line and the
-            title stays in view once the bar sticks. Keyed to the section, not to a loaded flag,
-            so the title never jumps between the two places. */}
-        {titleInBar ? (
-          <div ref={titleRef} className="pt-12" />
-        ) : !folderId ? (
+        {!folderId ? (
           <div ref={titleRef} className={cn(PAGE, 'pt-14 pb-1')}>
             <h1 className="text-foreground text-2xl font-medium tracking-tight">{pageTitle}</h1>
           </div>
@@ -851,16 +811,6 @@ export function LibraryView({
               !folderId && 'max-md:group-data-[stuck]/bar:ps-12',
             )}
           >
-            {titleInBar ? (
-              <h1
-                className={cn(
-                  'text-foreground min-w-0 truncate text-2xl font-medium tracking-tight',
-                  showSearch && 'max-sm:sr-only',
-                )}
-              >
-                {pageTitle}
-              </h1>
-            ) : null}
             {artifactsOn ? (
               <Tabs
                 value={scope}
@@ -900,8 +850,8 @@ export function LibraryView({
                   <InputGroupSearchInput
                     ref={searchRef}
                     autoFocus
-                    placeholder={mode === 'apps' ? tApps('search') : t('search')}
-                    aria-label={mode === 'apps' ? tApps('search') : t('search')}
+                    placeholder={t('search')}
+                    aria-label={t('search')}
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
                     onBlur={() => setSearchOpen(false)}
@@ -922,11 +872,11 @@ export function LibraryView({
                   ) : null}
                 </InputGroupSearch>
               ) : (
-                <Hint label={mode === 'apps' ? tApps('search') : t('search')} side="bottom">
+                <Hint label={t('search')} side="bottom">
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label={mode === 'apps' ? tApps('search') : t('search')}
+                    aria-label={t('search')}
                     onClick={() => setSearchOpen(true)}
                     data-testid="library-search"
                     ref={searchButtonRef}
@@ -1016,7 +966,7 @@ export function LibraryView({
                   <EmptyState
                     size="sm"
                     icon={MagnifyingGlassIcon}
-                    title={mode === 'apps' ? tApps('noMatch') : t('emptyFiltered')}
+                    title={t('emptyFiltered')}
                     action={
                       <Button
                         variant="outline"
@@ -1043,7 +993,7 @@ export function LibraryView({
                   />
                 ) : folderId ? (
                   <EmptyState size="sm" title={t('emptyFolder')} />
-                ) : artifactsOn || mode === 'artifacts' ? (
+                ) : artifactsOn ? (
                   <EmptyState size="sm" title={t('empty')} description={t('emptyHint')} />
                 ) : (
                   // Apps only: no doc to start, so the Apps copy.

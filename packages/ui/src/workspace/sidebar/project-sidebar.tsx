@@ -678,12 +678,10 @@ function RailedProjectSidebar({
 }: ProjectSidebarShellProps & { agentRail: boolean }) {
   const t = useTranslations('sidebar');
   const tLibrary = useTranslations('appsList');
-  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const { state, peek } = useSidebar();
   const isExpanded = state === 'expanded';
   const pathname = useUiPathname();
   const sessionsGroupRef = useRef<HTMLDivElement>(null);
-  const libraryOn = useFeatureFlag(projectId, 'library').enabled === true;
   const railPlace = useRailPlace(projectId);
   const [peekPlace, setPeekPlace] = useState<RailPlace | null>(null);
   const settingsOpen = isProjectAdminPath(pathname);
@@ -706,9 +704,7 @@ function RailedProjectSidebar({
     showingPage === 'bots'
       ? t('iconRail.bot')
       : showingPage === 'apps'
-        ? libraryOn
-          ? tLibrary('library')
-          : tI18nComplete.raw('text89dd748442c1')
+        ? tLibrary('library')
         : showingPage === 'goals'
           ? t('goals')
           : '';

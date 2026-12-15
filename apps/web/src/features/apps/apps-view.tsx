@@ -81,30 +81,6 @@ function AppsControls({
 }
 
 /**
- * `/workspaces/<id>/artifacts` with the `library` flag off: the project's artifacts on a page of
- * their own, with their folders and a tab per kind. Apps stay on `/apps`.
- */
-export function ArtifactsView({ projectId }: { projectId: string }) {
-  const apps = useProjectApps(projectId);
-  const canWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_APP_WRITE).allowed === true;
-  const canAdmin = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_APP_ADMIN).allowed === true;
-  // Slides and a sheet start a session that makes them.
-  const canCreate = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_SESSION_START).allowed === true;
-  const router = useRouter();
-  return (
-    <LibraryView
-      section="artifacts"
-      projectId={projectId}
-      apps={apps}
-      onOpenApp={(appId) => router.push(`/workspaces/${projectId}/apps?app=${encodeURIComponent(appId)}`)}
-      canWrite={canWrite}
-      canAdmin={canAdmin}
-      canCreate={canCreate}
-    />
-  );
-}
-
-/**
  * The Apps screen in two variants (the agent editor's resource-page contract,
  * `packages/ui/src/customize/shared/agent-resource-scope.tsx`):
  *

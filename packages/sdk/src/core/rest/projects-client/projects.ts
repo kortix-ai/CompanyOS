@@ -176,7 +176,7 @@ export type FeatureFlagKey =
   | 'agent_payments'
   /** Platinum browser: agents browse in a Platinum browser a person can watch and take over, through the Browser connector. Work in progress, off by default. */
   | 'platinum_browser'
-  /** Library: Apps and artifacts in one page at /apps, with a tab per kind and shared folders. Client-only, off by default. */
+  /** @deprecated Graduated 2026-12-15 — every project has one Library at /apps for its Apps and artifacts. The API sends `true` for every project, so `useFeatureFlag(id, 'library')` reports `enabled: true`. Removed in the next major. */
   | 'library'
   /** @deprecated Graduated 2026-12-07 — the desktop app's title bar holds the sidebar toggle with Back and Forward for every project. The API sends `true` for every project, so `useFeatureFlag(id, 'desktop_toolbar')` reports `enabled: true`. Removed in the next major. */
   | 'desktop_toolbar'
@@ -193,7 +193,7 @@ export type FeatureFlagKey =
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
-/** The keys of {@link FeatureFlagKey} that are no flag: the API never sends them, or (`llm_gateway`, `session_log`, `session_log_restore`, `pi_harness`, `genui`, `meta_agent`, `notification_center`, `pooled_provider_secrets`, `secrets_egress`, `desktop_toolbar`) sends a constant `true`, or (`volumes`, `drives`, `artifacts`) sends whether the platform stores a Drive, or (`workspace_volume`) sends whether new sessions get a /workspace volume, or (`chrome`) sends whether the platform serves Kortix in Chrome, or (`artifact_comments`) sends a constant `false`. */
+/** The keys of {@link FeatureFlagKey} that are no flag: the API never sends them, or (`llm_gateway`, `session_log`, `session_log_restore`, `pi_harness`, `genui`, `meta_agent`, `notification_center`, `pooled_provider_secrets`, `secrets_egress`, `desktop_toolbar`, `library`) sends a constant `true`, or (`volumes`, `drives`, `artifacts`) sends whether the platform stores a Drive, or (`workspace_volume`) sends whether new sessions get a /workspace volume, or (`chrome`) sends whether the platform serves Kortix in Chrome, or (`artifact_comments`) sends a constant `false`. */
 type GraduatedFeatureFlagKey =
   | 'agent_tunnel'
   | 'marketplace'
@@ -226,6 +226,7 @@ type GraduatedFeatureFlagKey =
   | 'pooled_provider_secrets'
   | 'secrets_egress'
   | 'desktop_toolbar'
+  | 'library'
   | 'artifacts'
   | 'artifact_comments'
   | 'workspace_volume'
@@ -270,7 +271,6 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'agent_vault',
   'agent_payments',
   'platinum_browser',
-  'library',
   'untrusted_sessions',
   'artifact_feature_flag',
   'canvas',

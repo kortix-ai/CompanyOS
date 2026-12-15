@@ -197,6 +197,11 @@ const GENERIC_SURFACES_NOTE =
  * `computer` connector. The platform-wide `TUNNEL_ENABLED` env is the only gate.
  */
 const FLAGS: readonly FeatureFlagDef[] = [
+  // `library` graduated (2026-12-15): every project has one Library at /apps
+  // that lists its Apps and its artifacts, by kind and in folders, and the
+  // sidebar has one Library row; /artifacts redirects there. A stored
+  // `experimental.library` override is inert; the API still sends `true` to
+  // older clients.
   // `desktop_toolbar` graduated (2026-12-07): in the desktop app the title bar
   // holds the sidebar toggle with Back and Forward, the sidebar foot holds the
   // workspace, Search and Help in one row, and Settings shows the same toolbar.
@@ -959,23 +964,6 @@ const FLAGS: readonly FeatureFlagDef[] = [
       '(projects/lib/feature-flag-env.ts); off, agent-browser starts the image’s Chromium. kortixd withholds the ' +
       'kortix-browser-accounts skill. Boot-only: a change reaches the next new box. Turning it on adds the Browser connector ' +
       '(projects/routes/project-settings.ts).',
-  },
-  {
-    key: 'library',
-    name: 'Library',
-    description: 'One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress.',
-    stability: 'experimental',
-    // Work in progress (2026-12-05): Apps and artifacts merged into one Library at /apps
-    // (#13600). Off, the web app keeps Apps and Artifacts as two pages until the merged
-    // view and its new artifact kinds (slides, sheets) are ready.
-    wip: true,
-    available: () => true,
-    platformDefault: () => false,
-    enforcement: 'ui-only',
-    enforcementNote:
-      'UI-ONLY: on, the web sidebar shows one Library row and /apps lists Apps and artifacts together, by kind and in folders; ' +
-      '/artifacts redirects there. Off, the sidebar shows an Apps row and an Artifacts row, /apps lists Apps only and /artifacts ' +
-      'lists artifacts with their folders. No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
   },
   {
     key: 'untrusted_sessions',

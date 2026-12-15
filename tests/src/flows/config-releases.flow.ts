@@ -2798,10 +2798,12 @@ flow(
     const query = (d: Descriptor) => (d.archive?.url ?? '').replace(/^[^?]*/, '');
     let gitServer: Awaited<ReturnType<typeof serveFixtureRepoLocally>> = null;
     try {
-      await ctx.step('the config (alpha with skill research, beta with skill vault, AGENTS.md, prompts/private.md) is committed, imported into a config volume, and config_volume is on', async () => {
+      await ctx.step('the config (alpha with skill research, beta with skill vault, AGENTS.md, prompts/private.md) is committed, imported into a config volume, path_access held off, and config_volume is on', async () => {
         await fixture.commit(VIEW_FILES, 'cfg-18: two agents and a private prompt file');
         const r = await operator.post('/v1/admin/api/projects/:id/config-volume/import', undefined, { params: { id: fixture.projectId } });
         r.status(200).body().has('$.status', 'imported');
+        // Drive-style access held back (an operator's rollback): config_volume on alone would switch it too (the fold, A8.5).
+        await setFeatureAsOperator(ctx, fixture.projectId, 'path_access', false);
         await setFeatureAsOperator(ctx, fixture.projectId, 'config_volume', true);
       });
 

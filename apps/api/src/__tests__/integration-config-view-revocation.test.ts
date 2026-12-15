@@ -85,12 +85,18 @@ describe('a config grant removed in Files reaches the running boxes (A5.2)', () 
 
   test('an agent shared a path: the same fan-out (a grant that widens a view moves it too)', async () => {
     const w = await viewMode();
-    const reader = await running(w, 'reader');
+    // drafter reads files (AD77: an agent without project.file.read is refused the share); its seeded /Skills goes first.
+    expect(await unshare(w, await agentGrantId(w, '/Skills', 'drafter'))).toBe(204);
+    await quiet();
+    (await import('../projects/lib/config-convergence-triggers')).__resetConvergenceTriggersForTests();
+    s.notices = [];
+    s.converge.mockClear();
+    const drafter = await running(w, 'drafter');
     const drive = await ensureProjectDrive(w.accountId, w.projectId);
-    const shared = await call(w, 'PUT', `/v1/drives/${drive.driveId}/access`, { path: '/Skills/triage', principalType: 'agent', principalId: 'reader', level: 'read' });
+    const shared = await call(w, 'PUT', `/v1/drives/${drive.driveId}/access`, { path: '/Skills/triage', principalType: 'agent', principalId: 'drafter', level: 'read' });
     expect(shared.status).toBe(200);
-    await until('the fan-out converged the reader session', () => s.converge.mock.calls.length >= 1);
-    expect([s.notices, convergedSessions()]).toEqual([[{ projectId: w.projectId, notice: 'view-mode' }], [reader.sessionId]]);
+    await until('the fan-out converged the drafter session', () => s.converge.mock.calls.length >= 1);
+    expect([s.notices, convergedSessions()]).toEqual([[{ projectId: w.projectId, notice: 'view-mode' }], [drafter.sessionId]]);
   });
 });
 

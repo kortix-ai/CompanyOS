@@ -21,7 +21,7 @@ import {
   stampHeldRevisions,
 } from '../projects/surface';
 import { botFoldersInAgents, refuseReservedDriveNames } from '../drives/reserved-names';
-import { isOperatorOnlyFeatureFlag, RENAMED_FROM, requiredFeatureFlag, resolveFeatureFlag } from './registry';
+import { isOperatorOnlyFeatureFlag, pathAccessFoldsIn, RENAMED_FROM, requiredFeatureFlag, resolveFeatureFlag } from './registry';
 import { runFeatureFlagToggleEffects } from './toggle-effects';
 import { deleteInertProjectFolderGrants, deleteOldPeopleGrants } from '../drives/service';
 import { projectFolderMade } from '../drives/project-folder';
@@ -56,6 +56,11 @@ import { projectsView, updateProjectRowsReturning } from '../workspaces/rows';
  * person or a team made before 2026-11-03 (Drive-style Access Plan A2.8),
  * which must never count once the flag is on; a delete that fails throws,
  * and the flag stays off.
+ *
+ * The fold (A8.5): a write after which `config_volume` resolves on also
+ * stores `path_access` on ({@link pathAccessFoldsIn}: not when an operator
+ * stored it off, nor under the kill switch), with the switch above, in the
+ * same row write. A switch that refuses keeps `config_volume` off too.
  */
 export async function writeProjectFeatureFlag(
   projectId: string,
@@ -72,13 +77,17 @@ export async function writeProjectFeatureFlag(
   await refuseWithoutRequiredFlag(projectId, feature, enabled);
   if (feature === 'config_volume') await flushBeforeConfigVolumeOff(projectId, enabled);
   const switchImport = feature === 'config_volume' ? await importBeforeConfigVolumeOn(projectId, enabled, actorUserId) : null;
-  const split = await splitBeforePathAccessOn(projectId, feature, enabled);
+  const folds = feature === 'config_volume' && (await pathAccessFoldsWith(projectId, enabled));
+  const writes: FlagWrites = folds ? { [feature]: enabled, path_access: true } : { [feature]: enabled };
+  const split = await splitBeforePathAccessOn(projectId, writes);
   // A flag's earlier keys go with every write, so a reset returns it to its default (registry.ts RENAMED_FROM).
   const earlier = RENAMED_FROM[feature] ?? [];
   const metadataExpr =
     enabled === null
-      ? metadataClearSubtreeKey('experimental', [feature, ...earlier])
-      : metadataMergeSubtree('experimental', { [feature]: enabled }, earlier);
+      ? folds
+        ? metadataMergeSubtree('experimental', { path_access: true }, [feature, ...earlier])
+        : metadataClearSubtreeKey('experimental', [feature, ...earlier])
+      : metadataMergeSubtree('experimental', writes, earlier);
   // The value before the write and the write itself in one transaction (row lock), so a
   // toggle effect tells "turned on again" from a repeated "on" even under concurrent PATCHes.
   // `updated_at` is the DB clock truncated to ms: the effect compares `#general`'s
@@ -107,7 +116,8 @@ export async function writeProjectFeatureFlag(
   // behind the response; runFeatureFlagToggleEffects retries once and logs
   // failures at error level. See ./toggle-effects.ts.
   // `chat` is withdrawn into `channels` (registry.ts): its effects (#general, filing sessions) run on that switch too.
-  for (const key of feature === 'channels' ? [feature, 'chat' as const] : [feature]) {
+  // The fold: `path_access`, written with `config_volume`, runs its effects too.
+  for (const key of feature === 'channels' ? [feature, 'chat' as const] : folds ? [feature, 'path_access' as const] : [feature]) {
     void runFeatureFlagToggleEffects({
       key,
       projectId,
@@ -147,7 +157,7 @@ async function flushBeforeConfigVolumeOff(projectId: string, enabled: boolean | 
  */
 async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | null, actorUserId: string | null): Promise<{ gitSha: string } | null> {
   const [row] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
-  if (!row || !resolveFeatureFlag(metadataAfterWrite(row.metadata, 'config_volume', enabled), 'config_volume')) return null;
+  if (!row || !resolveFeatureFlag(metadataAfterWrite(row.metadata, { config_volume: enabled }), 'config_volume')) return null;
   return importConfigForSwitch(projectId, { wasOn: resolveFeatureFlag(row.metadata, 'config_volume'), actorUserId });
 }
 
@@ -184,12 +194,12 @@ async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | 
  * checked (null: no switch).
  * A write that turns `path_access` off moves nothing back.
  */
-async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKey, enabled: boolean | null): Promise<{ accessHash: string; versionId: string } | null> {
+async function splitBeforePathAccessOn(projectId: string, writes: FlagWrites): Promise<{ accessHash: string; versionId: string } | null> {
   // Only these two keys decide what `path_access` resolves to (registry `requires`).
-  if (feature !== 'path_access' && feature !== 'config_volume') return null;
+  if (!('path_access' in writes) && !('config_volume' in writes)) return null;
   const row = await loadProjectRow(projectId);
   if (!row || resolveFeatureFlag(row.metadata, 'path_access')) return null;
-  const metadata = metadataAfterWrite(row.metadata, feature, enabled);
+  const metadata = metadataAfterWrite(row.metadata, writes);
   if (!resolveFeatureFlag(metadata, 'path_access')) return null;
   await refuseReservedDriveNames(projectId, botFoldersInAgents(metadata));
   const split = await splitAgentsForPathAccess({ ...row, metadata });
@@ -205,14 +215,32 @@ async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKe
   return { accessHash: split.access.hash, versionId: split.versionId };
 }
 
-/** `metadata` once `enabled` is written for `feature` (and its earlier keys cleared), as the SQL merge writes it. */
-function metadataAfterWrite(metadata: unknown, feature: FeatureFlagKey, enabled: boolean | null): Record<string, unknown> {
+/** The flags one write stores: the one asked for and, by the fold, `path_access` with `config_volume`. */
+type FlagWrites = Partial<Record<FeatureFlagKey, boolean | null>>;
+
+/** `metadata` once `writes` are written (and each flag's earlier keys cleared), as the SQL merge writes them. */
+function metadataAfterWrite(metadata: unknown, writes: FlagWrites): Record<string, unknown> {
   const base = metadata && typeof metadata === 'object' ? (metadata as Record<string, unknown>) : {};
   const experimental = { ...(base.experimental && typeof base.experimental === 'object' ? (base.experimental as Record<string, unknown>) : {}) };
-  for (const key of RENAMED_FROM[feature] ?? []) delete experimental[key];
-  if (enabled === null) delete experimental[feature];
-  else experimental[feature] = enabled;
+  for (const [feature, enabled] of Object.entries(writes) as Array<[FeatureFlagKey, boolean | null]>) {
+    for (const key of RENAMED_FROM[feature] ?? []) delete experimental[key];
+    if (enabled === null) delete experimental[feature];
+    else experimental[feature] = enabled;
+  }
   return { ...base, experimental };
+}
+
+/**
+ * The fold (A8.5): whether writing `enabled` for `config_volume` also stores
+ * `path_access` on. Yes when `config_volume` resolves on after the write and
+ * the workspace may be switched ({@link pathAccessFoldsIn}). A workspace
+ * switched already is written again: the merge changes nothing, and the
+ * switch runs only from off.
+ */
+async function pathAccessFoldsWith(projectId: string, enabled: boolean | null): Promise<boolean> {
+  const row = await loadProjectRow(projectId);
+  if (!row || !pathAccessFoldsIn(row.metadata)) return false;
+  return resolveFeatureFlag(metadataAfterWrite(row.metadata, { config_volume: enabled }), 'config_volume');
 }
 
 /** A flag turned on while the flag it builds on resolves off: the route answers 409 `feature_requires_flag`. */

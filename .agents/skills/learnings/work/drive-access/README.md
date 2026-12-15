@@ -1,8 +1,8 @@
 ---
 title: Drive-style Access Plan — one access model for workspace config and Files, for people, teams and agents
-status: in progress (started 2026-12-10); A0 to A7 are on dev behind the hidden flag, off on every workspace; the security review (A8.3) and the speed measurement (A5.4) are done; left: the dev run of the matrix (A8.2), one prod folder backfill (A2.15, waits for a release cut from `dev`), the public user guide (A8.4) and the fold into `config_volume` (A8.5, needs the owner's go)
+status: in progress (started 2026-12-10); A0 to A7 are on dev; the security review (A8.3), the speed measurement (A5.4), the dev run of the matrix (A8.2) and the prod folder backfill (A2.15) are done; the fold into `config_volume` (A8.5, with A1.4 and A3.3) is in review; left: the public user guide (A8.4) and the two edge cases of A2.16
 owner: Dimitrije; canonical branches `drive-access-plan`, `drive-access-a0` to `drive-access-fold`, one per pull request
-updated: 2026-12-15 (AD77 from the dev run of A8.2; AD48 to AD76; the security review of A8.3 fixed 12 findings, and the reviews of its pull request 41 more, and my own passes over the sibling routes 14 more)
+updated: 2026-12-15 (the fold, A8.5, with AD78 and AD79; AD77 from the dev run of A8.2; AD48 to AD76; the security review of A8.3 fixed 12 findings, and the reviews of its pull request 41 more, and my own passes over the sibling routes 14 more)
 ---
 
 # Drive-style Access Plan
@@ -57,10 +57,10 @@ change a phase, the phase names them.
 
 ## The flag
 
-- `path_access`: per project, operator-only, hidden. It resolves on only while `config_volume` is on. Deployment switch `KORTIX_PATH_ACCESS`: `on`, `off` (kill switch), unset (per project).
+- `path_access`: per project, operator-only, hidden. It resolves on only while `config_volume` is on. Deployment switch `KORTIX_PATH_ACCESS=off`: the kill switch (the flag resolves off everywhere, and nothing switches). `on` is gone with the fold.
 - Turning it on splits `kortix.yaml` into one file per agent and writes today's access as grants, in the same call. A refused split keeps the flag off.
 - Turning it off restores today's rules. Grants stay stored and count for nothing.
-- At the end (A8.5) the flag folds into `config_volume`, and the Config Volume rollout (P8) ships the new rules.
+- **Folded into `config_volume` (A8.5, 2026-12-15).** A write that turns `config_volume` on stores `path_access` on with it and runs the switch in the same call (`feature-flags/write.ts`). A refused switch keeps both off. A workspace created on the config volume saves its starter already split, one file per agent, and starts closed (AD55). `apps/api/scripts/path-access-seed.ts --switch [--apply]` switches a workspace that was on the config volume before the fold. A stored `path_access: false` (an operator's rollback) keeps one workspace on today's rules. The Config Volume rollout (P8) ships the new rules. Step 2, after P8: delete the flag.
 
 ## Phases
 
@@ -131,7 +131,7 @@ A local API against real Platinum boxes and volumes, flag on against flag off.
 - The files leave the disk: a running box held 171 skill files after a share of `/Skills`, and 0 when its new release arrived 26.9 s after the share was removed.
 - The switch of a workspace with 1,502 config files took 1.6 s.
 
-### Known limits (accepted until the flag folds, A8.5)
+### Known limits
 
 - A file that breaks the config: the 422 `MANIFEST_INVALID` of a save names the broken imported file, also to a session that cannot read it.
 - Deleting a workspace as its owner leaves another member's private session computer running.
@@ -139,6 +139,8 @@ A local API against real Platinum boxes and volumes, flag on against flag off.
 - An agent's key (no session) cannot use Files: 404.
 - An agent that suggests a blind change to another agent's file learns from the reason (write or manage) whether it guessed that file's permission lines.
 - Not covered by the security review: the Platinum side of the config volume, connector gateway tools, workspace copies and transfers, and region moves.
+- After the switch, a restore of a version from before the split is refused (422 `config_agent_file_invalid`: an agent declared in `kortix.yaml`). A workspace created on the config volume has no such version: its starter is saved split.
+- Before the Config Volume rollout (P8) turns the volume on in prod, run the split's plan over each workspace's git config: a workspace whose split refuses cannot turn the volume on (the fold, AD78). The dev dry run of 2026-12-15 found one, an empty prompt file, fixed in the same pull request.
 
 ### Open questions for the owner
 

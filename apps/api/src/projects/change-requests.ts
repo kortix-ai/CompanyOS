@@ -343,7 +343,20 @@ export function serializeChangeRequest(
     ...(row.revertCommitSha && row.revertedBy && row.revertedAt
       ? { revert: { commit_sha: row.revertCommitSha, reverted_by: row.revertedBy, reverted_at: row.revertedAt.toISOString() } }
       : {}),
+    auto_dismissed: autoDismissedOf(row.metadata, row.status),
   };
+}
+
+/**
+ * The review stale dismiss (`review-waiting-tick.ts`) as the request shows it:
+ * set only on a closed row; a merge or a reopen after the dismissal wins. Pure.
+ */
+export function autoDismissedOf(metadata: unknown, status?: string): { at: string; after_days: number } | null {
+  if (status !== undefined && status !== 'closed') return null;
+  const raw = (metadata as Record<string, unknown> | null)?.auto_dismissed;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const { at, after_days: afterDays } = raw as Record<string, unknown>;
+  return typeof at === 'string' && at && typeof afterDays === 'number' && Number.isFinite(afterDays) ? { at, after_days: afterDays } : null;
 }
 
 export interface ListChangeRequestsForProjectOptions {
@@ -840,18 +853,24 @@ export function openChangeRequestsOfSessionBranch(
  * platform closed it (the expiry job, change-request-expiry.ts). A held config
  * change loses its files in the same transaction (`config_held_files`):
  * nothing merges it after, and no merge lands on a closed request.
+ * `metadataPatch` merges its keys into the row's metadata in the same UPDATE
+ * (`dismissal` from a person's dismiss, `auto_dismissed` from the review
+ * stale dismiss).
  */
 export function closeChangeRequest(
   crId: string,
   closedBy: string | null,
-  options: { guard?: SQL } = {},
+  options: { guard?: SQL; metadataPatch?: Record<string, unknown> } = {},
 ): Promise<TransitionResult<ChangeRequestRow>> {
   const now = new Date();
+  const metadata = options.metadataPatch
+    ? { metadata: sql`coalesce(${changeRequests.metadata}, '{}'::jsonb) || ${JSON.stringify(options.metadataPatch)}::jsonb` }
+    : {};
   const unclaimed = sql`not coalesce(kortix.try_timestamptz(${changeRequests.metadata} -> ${HELD_MERGE_KEY} ->> 'expires_at') > ${now.toISOString()}::timestamptz, false)`;
   return withDbTransaction(async () => {
     const closed = await transitionStatus(changeRequests, changeRequests.status, CHANGE_REQUEST_TRANSITIONS.close, {
       where: eq(changeRequests.crId, crId),
-      set: { closedAt: now, closedBy, updatedAt: now },
+      set: { closedAt: now, closedBy, updatedAt: now, ...metadata },
       guard: options.guard ? and(options.guard, unclaimed)! : unclaimed,
     });
     if (closed.applied && isHeldChangeRequest(closed.row)) await db.delete(configHeldFiles).where(eq(configHeldFiles.crId, crId));
@@ -859,12 +878,18 @@ export function closeChangeRequest(
   });
 }
 
-/** Reopen a closed request. Lost race: it is open or merged. A reopen is activity (`lastActivityOf`). */
+/**
+ * Reopen a closed request. Lost race: it is open or merged. A reopen is
+ * activity (`lastActivityOf`). Stamps `metadata.reopened_at` (the review
+ * reminder clock reads it) and drops `metadata.dismissal`: the person took the
+ * dismissal back.
+ */
 export function reopenChangeRequest(crId: string): Promise<TransitionResult<ChangeRequestRow>> {
   const now = new Date();
+  const base = sql`(coalesce(${changeRequests.metadata}, '{}'::jsonb) - 'dismissal') || ${JSON.stringify({ reopened_at: now.toISOString() })}::jsonb`;
   return transitionStatus(changeRequests, changeRequests.status, CHANGE_REQUEST_TRANSITIONS.reopen, {
     where: eq(changeRequests.crId, crId),
-    set: { closedAt: null, closedBy: null, updatedAt: now, metadata: withLastActivity(now) },
+    set: { closedAt: null, closedBy: null, updatedAt: now, metadata: withLastActivity(now, base) },
   });
 }
 

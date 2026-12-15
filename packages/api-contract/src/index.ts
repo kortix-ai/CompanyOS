@@ -103,6 +103,9 @@ export const FeatureFlagMapSchema = z.object({
   artifact_feature_flag: z.boolean(),
   /** Canvas: the canvas artifact type, its editor, its ops API, `kortix canvas` and the kortix-canvas skill. Off by default. */
   canvas: z.boolean(),
+  /** Review reminders and the stale dismiss of waiting change requests. Off by default. */
+  review_automation: z.boolean(),
+  review_home: z.boolean(),
 });
 export type FeatureFlagMap = z.infer<typeof FeatureFlagMapSchema>;
 
@@ -2997,8 +3000,24 @@ export const ChangeRequestSchema = z.object({
    *  title (`200`, project flag `change_request_lifecycle`). Absent when the
    *  create wrote a new request (`201`) and on every other read. */
   updated: z.boolean().optional(),
+  /** Set when the review stale dismiss closed it after `after_days` without activity. */
+  auto_dismissed: z.object({ at: z.string(), after_days: z.number() }).nullable().optional(),
 });
 export type ChangeRequest = z.infer<typeof ChangeRequestSchema>;
+
+/** Why a person dismissed a change (`POST …/close` body `reason`, review v2 C7). */
+export const ChangeRequestDismissReasonSchema = z.enum(['agent_could_merge', 'not_my_area', 'duplicate', 'not_wanted']);
+export type ChangeRequestDismissReason = z.infer<typeof ChangeRequestDismissReasonSchema>;
+
+
+/** `POST …/change-requests/:crId/reply` (review v2 C5). */
+export const ChangeRequestReplyResultSchema = z.object({
+  sent: z.literal(true),
+  session_id: z.string(),
+  prompt_id: z.string(),
+  deduped: z.boolean(),
+});
+export type ChangeRequestReplyResult = z.infer<typeof ChangeRequestReplyResultSchema>;
 
 /** `GET /v1/projects/:id/change-requests`: an envelope, not a bare array. One
  *  page, newest first; `next_cursor` is the next page's `cursor`, null on the

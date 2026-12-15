@@ -109,9 +109,15 @@ export const ProjectNavItems = memo(function ProjectNavItems({
   counts?: boolean;
 }) {
   const { shown, layout } = useNavRows();
+  const reviewHome = useReviewHome(projectId);
   // The rail's More menu (`pin`) lists every row; the plain sidebar follows the layout.
   // The rail's More also lists Agent templates (the row draws nothing with `kortix_bot` off).
-  const rows: NavRowId[] = pin ? [...SIDEBAR_NAV_DEFAULTS.map((e) => e.id), 'bots', 'botTemplates'] : shown;
+  // `review_home` on: Review is the workspace home, so a shown Review row leads.
+  const rows: NavRowId[] = pin
+    ? [...SIDEBAR_NAV_DEFAULTS.map((e) => e.id), 'bots', 'botTemplates']
+    : reviewHome
+      ? reviewFirst(shown)
+      : shown;
   return (
     <>
       {rows.filter((id) => (review || id !== 'review') && (customize || id !== 'customize') && (bots && !pin ? true : id !== 'bots')).map((id) =>
@@ -367,12 +373,26 @@ function NavItem({ id, projectId, counts }: { id: NavRowId; projectId: string; c
  * these rows, before Pinned and Sessions.
  */
 export const ProjectBotNavItems = memo(function ProjectBotNavItems({ projectId }: { projectId: string }) {
+  const { shown } = useNavRows();
+  // `review_home` on: Review leads, above Tasks (unless "Customize sidebar" hides it).
+  const reviewLeads = useReviewHome(projectId) && shown.includes('review');
   return (
     <>
-      <ProjectNavItems projectId={projectId} bots={false} />
+      {reviewLeads ? <NavItem id="review" projectId={projectId} counts /> : null}
+      <ProjectNavItems projectId={projectId} bots={false} review={!reviewLeads} />
     </>
   );
 });
+
+/** Flag `review_home`: Review is the workspace home and leads the nav rows. */
+function useReviewHome(projectId: string): boolean {
+  return useFeatureFlag(projectId, 'review_home').enabled === true;
+}
+
+/** The shown rows with Review moved first; a hidden Review stays hidden. */
+export function reviewFirst(rows: readonly NavRowId[]): NavRowId[] {
+  return rows.includes('review') ? ['review', ...rows.filter((id) => id !== 'review')] : [...rows];
+}
 
 /** Agent templates (`kortix_bot`), a row of the rail's More. Nothing while the flag is off or the host serves no template page. */
 function ProjectBotTemplatesNavItem({ projectId }: { projectId: string }) {

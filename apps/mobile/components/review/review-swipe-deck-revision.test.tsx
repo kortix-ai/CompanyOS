@@ -39,6 +39,8 @@ const fakes: Record<string, Record<string, unknown>> = {
   },
   'react-native-worklets': { scheduleOnRN: (fn: (...args: unknown[]) => void, ...args: unknown[]) => fn(...args) },
   nativewind: { useColorScheme: () => ({ colorScheme: 'light' }) },
+  // The key stands in for the string (the risk line under a change card).
+  'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
   'expo-linear-gradient': { LinearGradient: host('Gradient') },
   '@/components/kortix/liquid-glass': { GlassButtons: host('Glass'), LIQUID_GLASS_AVAILABLE: false },
   '@/components/kortix/surface-context': { SurfaceContext: React.createContext(null) },
@@ -64,7 +66,13 @@ const fakes: Record<string, Record<string, unknown>> = {
     withAlpha: (color: string) => color,
   },
 };
-const real = new Set(['react', '@kortix/sdk', '@/lib/review/review-meta', '@/lib/review/review-swipe']);
+const real = new Set([
+  'react',
+  '@kortix/sdk',
+  '@/lib/review/review-meta',
+  '@/lib/review/review-risk',
+  '@/lib/review/review-swipe',
+]);
 const stubs: Record<string, Record<string, unknown>> = {};
 for (const [, def, names, name] of source.matchAll(
   /import\s+(?:type\s+)?(?:(\w+)\s*,?\s*)?(?:\{([^}]*)\})?\s*from\s*['"]([^'"]+)['"]/gs,

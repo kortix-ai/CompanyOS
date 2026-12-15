@@ -19,6 +19,8 @@ export interface ReviewSessionSummary {
    * are absent (0), so a row lights up iff its id is present with a positive count.
    */
   needsYouBySession: Record<string, number>;
+  /** How many items Waiting and Done hold. Absent until read, or from an older server. */
+  segmentTotals?: { waiting: number; done: number };
 }
 
 const EMPTY_SUMMARY: ReviewSessionSummary = { totalNeedsYou: 0, needsYouBySession: {} };
@@ -41,7 +43,11 @@ export function useReviewSessionSummary(
   return useMemo(
     () =>
       data
-        ? { totalNeedsYou: data.needs_you_total, needsYouBySession: data.needs_you_by_session }
+        ? {
+            totalNeedsYou: data.needs_you_total,
+            needsYouBySession: data.needs_you_by_session,
+            segmentTotals: data.segment_totals,
+          }
         : EMPTY_SUMMARY,
     [data],
   );

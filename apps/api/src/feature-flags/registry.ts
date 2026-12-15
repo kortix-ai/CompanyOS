@@ -1031,6 +1031,41 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'BOX: off, a session box has no kortix-canvas skill and its CLI hides `kortix canvas` (KORTIX_FEATURE_FLAGS → kortixd). ' +
       'UI: off, the web app offers no Canvas in Create, no Canvas tab, and opens a canvas as its read-only page instead of the editor; mobile shows no Canvas filter.',
   },
+  {
+    key: 'review_automation',
+    name: 'Review reminders',
+    description:
+      'People hear about proposed changes that wait for review: on the 2nd working day the person who started the session, on the 5th also the people who can merge. About a week after the last activity, and a day after the last reminder, a change still waiting is dismissed; its work is kept, and Reopen brings it back and starts the wait over. Nothing is ever merged because of its age.',
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL: two leader jobs act only on projects with this flag on — review-reminders (worker/jobs/review-reminders.ts, the `review_waiting` notification) ' +
+      'and review-stale-dismiss (worker/jobs/review-stale-dismiss.ts, closes an open change request after `review_policy.stale_dismiss_days`, default 7, of no activity). ' +
+      'Off, neither job reads or writes anything of the project. The settings in projects.metadata.review_policy (projects/review-policy.ts) stay. ' +
+      'NOTIFICATIONS: the `review_waiting` settings row hides while the flag is off in every workspace of the person (@kortix/sdk hiddenNotificationKinds); ' +
+      'a `review_waiting` row of a project whose flag is off again leaves the inbox, the unread count and the digest (inbox-read.ts reviewFlagOnProjects). ' +
+      'A change request that the worker job change-request-expiry closes (flag change_request_lifecycle on and metadata `opened_by_session`) is never dismissed by review-stale-dismiss. ' +
+      'BRANCHES: the head branch of an automatically dismissed change request is kept 90 days after it closed (maintenance.ts), flag on or off. ' +
+      'BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
+  },
+  {
+    key: 'review_home',
+    name: 'Review home',
+    description:
+      'Review becomes the workspace home: opening the workspace lands on Review (proposed changes, agent questions and approvals), ranked by what needs you, and Review sits first in the sidebar. New session still opens the composer, and the session list stays. On by default; a workspace can turn it off. Work in progress.',
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    platformDefault: () => true,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'UI ONLY: on, /workspaces/:id redirects to /workspaces/:id/review (resolveHomeLanding in apps/web), except with ?new=1 (New session, Cmd+J), and the sidebar lists Review first. ' +
+      'Off, the workspace opens its home composer (or the person\'s space with `chat` on) as before. No route reads it. ' +
+      'BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
+  },
 ];
 
 const FLAG_BY_KEY: Record<FeatureFlagKey, FeatureFlagDef> = Object.fromEntries(

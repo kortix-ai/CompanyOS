@@ -239,9 +239,12 @@ export function createPiTurnService(runtime: () => PiRuntime | null): HarnessTur
       const rt = runtime()
       if (!rt) return NOT_STARTED
       const id = threadId ?? rt.rootId
+      // Both derivations are synchronous: reuse this request's snapshot, never a previous read's.
+      const snapshot = rt.sessionLogSnapshot(id)
+      if (!snapshot) return NOT_STARTED
+      const queuedPrompts = piQueued(snapshot)
       const page = (tail?: number): HarnessTurnResponse => {
-        const exported = sessionLogOf(rt, tail)
-        if (!exported) return NOT_STARTED
+        const exported = { ...piSessionLog(snapshot, { hashes: false, tail, threadId: id }), queued: queuedPrompts }
         const { threads, ...session } = exported.log
         const thread = threads.find((t) => t.thread_id === id)
         if (!thread) return answer(404, { error: 'unknown thread' })

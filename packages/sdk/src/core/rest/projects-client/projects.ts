@@ -147,7 +147,7 @@ export type FeatureFlagKey =
   | 'program_agents'
   /** Evals: run agents on Harbor-format tasks and score them (`evals:` in kortix.yaml, `kortix evals`). Experimental, off by default. */
   | 'evals'
-  /** Desktop tabs: the desktop app shows browser-style tabs in the title bar for this project's pages. Client-only, off by default. */
+  /** @deprecated Graduated 2026-12-15 — the desktop app shows tabs in the title bar for every project; each person turns them off in Preferences. The API sends `true` for every project, so `useFeatureFlag(id, 'desktop_tabs')` reports `enabled: true`. Removed in the next major. */
   | 'desktop_tabs'
   /** Review cards: the Review page's Needs you opens as a swipe deck, one item at a time (right approves, left sends it back with feedback). Client-only, off by default. */
   | 'review_swipe'
@@ -193,7 +193,7 @@ export type FeatureFlagKey =
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
-/** The keys of {@link FeatureFlagKey} that are no flag: the API never sends them, or (`llm_gateway`, `session_log`, `session_log_restore`, `pi_harness`, `genui`, `meta_agent`, `notification_center`, `pooled_provider_secrets`, `secrets_egress`, `desktop_toolbar`) sends a constant `true`, or (`volumes`, `drives`, `artifacts`) sends whether the platform stores a Drive, or (`workspace_volume`) sends whether new sessions get a /workspace volume, or (`chrome`) sends whether the platform serves Kortix in Chrome, or (`artifact_comments`) sends a constant `false`. */
+/** The keys of {@link FeatureFlagKey} that are no flag: the API never sends them, or (`llm_gateway`, `session_log`, `session_log_restore`, `pi_harness`, `genui`, `meta_agent`, `notification_center`, `pooled_provider_secrets`, `secrets_egress`, `desktop_toolbar`, `desktop_tabs`) sends a constant `true`, or (`volumes`, `drives`, `artifacts`) sends whether the platform stores a Drive, or (`workspace_volume`) sends whether new sessions get a /workspace volume, or (`chrome`) sends whether the platform serves Kortix in Chrome, or (`artifact_comments`) sends a constant `false`. */
 type GraduatedFeatureFlagKey =
   | 'agent_tunnel'
   | 'marketplace'
@@ -226,6 +226,7 @@ type GraduatedFeatureFlagKey =
   | 'pooled_provider_secrets'
   | 'secrets_egress'
   | 'desktop_toolbar'
+  | 'desktop_tabs'
   | 'artifacts'
   | 'artifact_comments'
   | 'workspace_volume'
@@ -256,7 +257,6 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'spaces_proactive',
   'program_agents',
   'evals',
-  'desktop_tabs',
   'review_swipe',
   'platinum_cache',
   'managed_pi',

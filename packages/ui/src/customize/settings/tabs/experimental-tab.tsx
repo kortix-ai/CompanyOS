@@ -222,7 +222,6 @@ export type FeatureFlagGroup = (typeof FEATURE_FLAG_GROUP_ORDER)[number];
 export const FEATURE_FLAG_GROUPS: Partial<Record<FeatureFlagKey, FeatureFlagGroup>> = {
   agent_rail: 'experience',
   channels: 'experience',
-  desktop_tabs: 'experience',
   kortix_bot: 'experience',
   library: 'experience',
   review_swipe: 'experience',

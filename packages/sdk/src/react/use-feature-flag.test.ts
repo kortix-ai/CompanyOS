@@ -239,6 +239,17 @@ describe('useFeatureFlag', () => {
     expect(useFeatureFlag(null, 'secrets_egress').enabled).toBe(true);
   });
 
+  test('desktop_tabs graduated: the desktop tab strip is on for every project', () => {
+    // 2026-12-15. A stored `desktop_tabs: false` from the flag era is inert.
+    withDetail({ desktop_tabs: false });
+    expect(useFeatureFlag('p', 'desktop_tabs').enabled).toBe(true);
+
+    withDetail(undefined);
+    expect(useFeatureFlag('p', 'desktop_tabs').enabled).toBe(true);
+
+    expect(useFeatureFlag(null, 'desktop_tabs').enabled).toBe(true);
+  });
+
   test('desktop_toolbar graduated: the desktop title-bar toolbar is on for every project', () => {
     // 2026-12-07. A stored `desktop_toolbar: false` from the flag era is inert.
     withDetail({ desktop_toolbar: false });
@@ -344,7 +355,6 @@ describe('useFeatureFlags', () => {
     'spaces_proactive',
     'program_agents',
     'evals',
-    'desktop_tabs',
     'review_swipe',
     'platinum_cache',
     'managed_pi',

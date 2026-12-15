@@ -1,6 +1,6 @@
 /**
  * Integration test (real local DB, real routes, real git): the threaded agent
- * chat (flag `kortix_bot`, projects/lib/agent-bots/threads.ts). The chat is
+ * chat (flag `kortix_v2_ux`, projects/lib/agent-bots/threads.ts). The chat is
  * stored messages; each thread has its own worker session.
  *
  * People: OWNER (account owner), A (a member with a grant on `ledger`).
@@ -109,7 +109,7 @@ agents:
     tools: "*"
 `;
 
-const FLAGS = { experimental: { kortix_bot: true } };
+const FLAGS = { experimental: { kortix_v2_ux: true } };
 const ACCOUNT = crypto.randomUUID();
 const PROJECT = crypto.randomUUID();
 const FLAG_OFF_PROJECT = crypto.randomUUID();
@@ -511,6 +511,68 @@ describe('the worker answers in its thread', () => {
 
     // Any session that is no thread worker: nothing.
     expect(await settleThreadWorkerTurn(crypto.randomUUID(), { promoted: false, failed: false })).toBeNull();
+  });
+});
+
+describe('artifacts on replies', () => {
+  test("a worker's reply carries the artifacts its session made and the ones its text links, each once per chat; a named one that is unknown, foreign or malformed is one 400", async () => {
+    const { artifacts, drives } = await import('@kortix/db');
+    const driveId = crypto.randomUUID();
+    await db.insert(drives).values({ driveId, accountId: ACCOUNT, projectId: PROJECT, kind: 'project', name: 'Chat threads drive', platinumVolumeName: `chat-threads-${driveId.slice(0, 8)}` });
+    const artifact = async (title: string, projectId: string, sessionId: string | null) =>
+      (await db
+        .insert(artifacts)
+        .values({ projectId, accountId: ACCOUNT, driveId, root: `Artifacts/${crypto.randomUUID()}`, entry: 'index.html', folder: false, title, type: 'doc', createdByUserId: A, createdBySessionId: sessionId })
+        .returning())[0]!;
+    const url = (id: string) => `/workspaces/${PROJECT}/artifacts/${id}`;
+    try {
+      const deck = await artifact('Q3 deck', PROJECT, workerA);
+      const budget = await artifact('Budget', PROJECT, null);
+      const notes = await artifact('Notes', PROJECT, null);
+      const foreign = await artifact('Elsewhere', FLAG_OFF_PROJECT, null);
+
+      // The turn-end post: the linked one in text order, then the one the session made. Another workspace's link: never.
+      const text = `The Q3 deck is ready. Budget: https://kortix.example${url(budget.artifactId)}. Also /workspaces/${FLAG_OFF_PROJECT}/artifacts/${foreign.artifactId} and /share/artifact/${foreign.artifactId}.`;
+      const posted = await autoPostTurnReply({ sessionId: workerA, status: 'idle', finalText: text, turnMessageId: `msg_${crypto.randomUUID()}` });
+      expect(posted?.artifacts).toEqual([
+        { artifact_id: budget.artifactId, url: url(budget.artifactId) },
+        { artifact_id: deck.artifactId, url: url(deck.artifactId) },
+      ]);
+      const [stored] = await db.select().from(agentChatMessages).where(eq(agentChatMessages.messageId, posted!.message_id));
+      expect(stored!.artifacts).toEqual([{ artifact_id: budget.artifactId }, { artifact_id: deck.artifactId }]);
+
+      // Handed over once per chat: a later reply that links the budget again carries nothing.
+      const again = await autoPostTurnReply({ sessionId: workerA, status: 'idle', finalText: `Budget again: ${url(budget.artifactId)}`, turnMessageId: `msg_${crypto.randomUUID()}` });
+      expect(again?.artifacts).toEqual([]);
+
+      // `kortix board post` with a new link attaches it; the read model carries it on every route.
+      const token = (await createAccountToken({ accountId: ACCOUNT, userId: A, projectId: PROJECT, sessionId: workerA, name: 'chat-threads-artifacts' })).secretKey;
+      const linked = await req('POST', `/sessions/${workerA}/chat-messages`, token, { text: `Notes: ${url(notes.artifactId)}` });
+      expect(linked.status).toBe(201);
+      expect(linked.body.message.artifacts).toEqual([{ artifact_id: notes.artifactId, url: url(notes.artifactId) }]);
+      const read = await req('GET', `/sessions/${workerA}/chat-messages?limit=200`, token);
+      const byId = new Map(read.body.messages.map((m: { message_id: string; artifacts: unknown }) => [m.message_id, m.artifacts]));
+      expect(byId.get(posted!.message_id)).toEqual(posted!.artifacts);
+      expect(byId.get(linked.body.message.message_id)).toEqual(linked.body.message.artifacts);
+      expect(read.body.messages.every((m: { artifacts?: unknown }) => Array.isArray(m.artifacts))).toBe(true);
+      const person = await req('GET', '/bots/ledger/messages?limit=200', keys[A]!);
+      expect(person.status).toBe(200);
+      expect(person.body.messages.find((m: { message_id: string }) => m.message_id === linked.body.message.message_id).artifacts).toEqual(linked.body.message.artifacts);
+
+      // A named artifact that is unknown, of another workspace (by id or by URL), or no artifact at all:
+      // the same 400, apart from the echoed reference, and nothing stored.
+      const before = (await messagesOf()).length;
+      const refs = [crypto.randomUUID(), foreign.artifactId, `https://kortix.example/workspaces/${FLAG_OFF_PROJECT}/artifacts/${foreign.artifactId}`, 'not-an-artifact'];
+      const refusals = await Promise.all(refs.map((ref) => req('POST', `/sessions/${workerA}/chat-messages`, token, { text: 'Here it is.', artifacts: [ref] })));
+      refusals.forEach((res, i) => {
+        expect([res.status, res.body.code]).toEqual([400, 'bot_invalid']);
+        expect(res.body.error.replace(refs[i]!, '<ref>')).toBe(refusals[0]!.body.error.replace(refs[0]!, '<ref>'));
+      });
+      expect((await messagesOf()).length).toBe(before);
+    } finally {
+      await db.delete(artifacts).where(eq(artifacts.driveId, driveId));
+      await db.delete(drives).where(eq(drives.driveId, driveId));
+    }
   });
 });
 

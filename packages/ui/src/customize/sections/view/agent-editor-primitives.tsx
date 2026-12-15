@@ -39,7 +39,7 @@ export type EditorSectionStyle = 'flat' | 'panel' | 'tab' | 'flush';
 /**
  * `flush`: the `panel` layout without the card. Rows keep their hairlines and
  * the keyline hang, so labels start on the heading's text edge, but the group
- * draws no fill and no outer border (the one agent editor, `kortix_bot` on).
+ * draws no fill and no outer border (the one agent editor, `kortix_v2_ux` on).
  */
 export const FLUSH_ROW_GROUP_CLASS = 'border-0 bg-transparent';
 const EditorSectionStyleContext = createContext<EditorSectionStyle>('flat');

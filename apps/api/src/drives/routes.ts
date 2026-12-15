@@ -399,7 +399,7 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
       human,
       () => usableDriveAgents(actor ?? null, projectId),
       projectRights,
-      // With `kortix_bot` on, writing agents is the key to write every primary agent's own folder.
+      // With `kortix_v2_ux` on, writing agents is the key to write every primary agent's own folder.
       () => mayWriteConfigPath('agents', (action) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action)),
     )),
   };
@@ -2244,7 +2244,7 @@ const AgentMountSchema = z.object({
   readOnly: z.boolean(),
   /**
    * `agent`: a shared Drive added to the agent. `own`: the agent's own folder
-   * (`/Agents/<agent>` at `/drives/agent`, flag `kortix_bot`), mounted by the
+   * (`/Agents/<agent>` at `/drives/agent`, flag `kortix_v2_ux`), mounted by the
    * platform and never through a grant. `project` is never sent (nothing is
    * shared with the whole project).
    */
@@ -2259,7 +2259,7 @@ const MountPlanSchema = z.object({ mounts: z.array(AgentMountSchema), skipped: z
 /**
  * The folders a new session of `agentName` mounts, planned as a boot plans
  * them: the shared Drives added to it (`shared_drives` on) and, with
- * `kortix_bot` on, its own folder (a primary agent whose switch is on). None
+ * `kortix_v2_ux` on, its own folder (a primary agent whose switch is on). None
  * without an agent (nothing mounts through the project). Lists only folders
  * the caller may see.
  */
@@ -2338,7 +2338,7 @@ drivesApp.openapi(
     tags: ['drives'],
     summary: 'The folders an agent mounts',
     description:
-      "The Files folders a new session of this agent mounts, where, and read-only or not: the shared Drives added to it (`shared_drives` on) and, with `kortix_bot` on, its own folder `/Agents/{agentName}` at `/drives/agent` (`via: own`, a primary agent whose folder switch is on), planned the way a session boots (a folder inside a mounted one at the same level or less is not mounted twice). A person's own folder joins a session they start and is not listed; a folder shared with a person or a team never joins their sessions. `skipped` names folders past the sandbox's mount slots.",
+      "The Files folders a new session of this agent mounts, where, and read-only or not: the shared Drives added to it (`shared_drives` on) and, with `kortix_v2_ux` on, its own folder `/Agents/{agentName}` at `/drives/agent` (`via: own`, a primary agent whose folder switch is on), planned the way a session boots (a folder inside a mounted one at the same level or less is not mounted twice). A person's own folder joins a session they start and is not listed; a folder shared with a person or a team never joins their sessions. `skipped` names folders past the sandbox's mount slots.",
     ...auth,
     request: { params: DriveParams.extend({ agentName: z.string().min(1).max(128) }) },
     responses: { 200: json(MountPlanSchema, 'Agent mounts'), ...errors(401, 404) },

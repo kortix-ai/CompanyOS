@@ -23,6 +23,7 @@ import { SESSION_PROMPT_REASONS } from './wire-values';
 export * from './memory';
 export * from './goals';
 export * from './bots';
+export * from './board';
 export * from './needs-you';
 export * from './evals';
 export * from './config-change';
@@ -81,6 +82,9 @@ export const FeatureFlagMapSchema = z.object({
   platinum_cache: z.boolean(),
   managed_pi: z.boolean(),
   sidebar_rail: z.boolean(),
+  /** v2 UX: Agents you chat with one to one and Channels on the Board. Off: today's product. Off by default. */
+  kortix_v2_ux: z.boolean(),
+  /** Withdrawn into `kortix_v2_ux` (2026-12-15): always equal to it, sent for released clients and boxes. */
   kortix_bot: z.boolean(),
   agent_rail: z.boolean(),
   config_volume: z.boolean(),

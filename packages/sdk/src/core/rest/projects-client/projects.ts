@@ -159,6 +159,9 @@ export type FeatureFlagKey =
   | 'managed_pi'
   /** Sidebar rail: a fixed icon rail (Home, Search, More) beside the sidebar panel on desktop. Client-only, off by default. */
   | 'sidebar_rail'
+  /** v2 UX: Agents you chat with one to one and Channels on the Board. Off: today's product. Experimental, off by default. */
+  | 'kortix_v2_ux'
+  /** Withdrawn into `kortix_v2_ux` (2026-12-15): the API sends it equal to that flag, for released clients and boxes. */
   | 'kortix_bot'
   /** Agent rail: the rail lists the project and its primary agents; each opens its own sidebar (sessions, Customize). Client-only, off by default. */
   | 'agent_rail'
@@ -260,6 +263,7 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'platinum_cache',
   'managed_pi',
   'sidebar_rail',
+  'kortix_v2_ux',
   'kortix_bot',
   'agent_rail',
   'config_volume',

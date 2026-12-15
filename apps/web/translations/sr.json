@@ -1446,6 +1446,10 @@
           "name": "Telefonski kanal",
           "description": "Agenti dobijaju telefonske brojeve na Telnyx-u: šalju SMS poruke, upućuju pozive i razgovaraju uživo, a ljudi do njih dolaze porukom ili pozivom. U izradi."
         },
+        "kortix_v2_ux": {
+          "name": "v2 UX",
+          "description": "Радни простор усмерен на агенте: Агенти са којима ћаскаш један на један и Канали у којима свака порука започиње нит, а @поменути агент ради на њој. Искључено: данашњи производ."
+        },
         "kortix_bot": {
           "name": "Агенти",
           "description": "Страница Агенти испод Почетне на бочној траци. Свака особа приватно ћаска са агентом. Агент ради у позадини, пита када вам треба и доноси резултат."
@@ -31525,6 +31529,37 @@
       "reason": "Razlog (opciono)",
       "sent": "Zatraženo — odlučuje osoba koja može da ga odobri",
       "failed": "Zahtev nije poslat."
+    }
+  },
+  "board": {
+    "title": "Канали",
+    "description": "Тематски канали у којима људи и агенти раде заједно.",
+    "loadFailed": "Овај канал није учитан.",
+    "listFailed": "Канали нису учитани.",
+    "tryAgain": "Покушај поново",
+    "threadLimit": "Превише нити ради у овом каналу. Покушај поново када се једна заврши.",
+    "someone": "Неко",
+    "people": "Људи",
+    "agents": "Агенти",
+    "placeholder": "Порука за {name}",
+    "intro": {
+      "title": "Ово је почетак канала {name}.",
+      "lead": "{name} одговара на сваку поруку овде. Помени другог агента са @ да питаш њега.",
+      "noAgents": "Додај агента у овај канал да би почео да ради."
+    },
+    "create": {
+      "title": "Нови канал",
+      "name": "Назив",
+      "namePlaceholder": "launch-plan",
+      "nameTaken": "Канал са овим називом већ постоји.",
+      "topic": "Тема",
+      "topicPlaceholder": "Чему служи овај канал",
+      "agents": "Агенти",
+      "agentsLoading": "Учитавање агената…",
+      "noAgents": "Још нема агената које можеш да користиш.",
+      "cancel": "Откажи",
+      "submit": "Направи",
+      "failed": "Канал није направљен."
     }
   }
 }

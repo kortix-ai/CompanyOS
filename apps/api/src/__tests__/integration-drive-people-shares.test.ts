@@ -90,12 +90,12 @@ const BEFORE = {
   issues: [{ code: 'invalid_value', values: ['agent'], path: ['principalType'], message: 'Invalid input: expected "agent"' }],
 };
 
-/** A workspace with `CONFIG` on git and its volume, `config_volume` on, `path_access` and `kortix_bot` as given, and its Drive holding `files`. */
+/** A workspace with `CONFIG` on git and its volume, `config_volume` on, `path_access` and `kortix_v2_ux` as given, and its Drive holding `files`. */
 async function peopleWorkspace(flags: { pathAccess: boolean; kortixBot?: boolean }, files: Record<string, string> = { 'Research/a.md': NOTES, 'Sales/a.md': NOTES }) {
   const w = await fx.workspace('on', { main: CONFIG, volume: CONFIG });
   await db
     .update(projects)
-    .set({ metadata: { experimental: { config_volume: true, path_access: flags.pathAccess, kortix_bot: flags.kortixBot === true } } })
+    .set({ metadata: { experimental: { config_volume: true, path_access: flags.pathAccess, kortix_v2_ux: flags.kortixBot === true } } })
     .where(eq(projects.projectId, w.projectId));
   const drive = await ensureProjectDrive(w.accountId, w.projectId);
   const volume = `vol_drive${w.label.replace(/[^a-z0-9]/g, '')}`;
@@ -426,7 +426,7 @@ describe('path_access on: a Files folder is shared with a person or a team (A2.1
     expect(rows[0]!.at.getTime()).toBeGreaterThanOrEqual(PEOPLE_GRANTS_FROM.getTime());
   });
 
-  test('a Bot folder (/Agents/<agent>, kortix_bot on) is a Drive folder: shared with a person, who finds it in /Agents and reads it', async () => {
+  test('a Bot folder (/Agents/<agent>, kortix_v2_ux on) is a Drive folder: shared with a person, who finds it in /Agents and reads it', async () => {
     const { w, driveId } = await peopleWorkspace({ pathAccess: true, kortixBot: true }, { 'Agents/alpha/notes.md': NOTES });
     const d = on(driveId);
     const ana = await person(w);

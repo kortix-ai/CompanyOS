@@ -4,7 +4,7 @@
  * The one agent editor's General row: the agent's name, description and
  * one line of fact, then its switches (Properties). Everything else has its
  * own row in the nav: Instructions, People, Channels, Files, Identity. With
- * `kortix_bot` on (`simple`) Properties also holds the sandbox environment
+ * `kortix_v2_ux` on (`simple`) Properties also holds the sandbox environment
  * (`environment`), and no group has a card around it.
  *
  *   ┌ ▣  Scout                                   [Edit] ┐
@@ -75,7 +75,7 @@ export function AgentGeneral({
   meta: string;
   showSpace: boolean;
   sourcePath: string;
-  /** The editor with `kortix_bot` on: no card around a group. */
+  /** The editor with `kortix_v2_ux` on: no card around a group. */
   simple?: boolean;
   /** The environment rows (`EnvironmentRows`), in Properties. Only a kortix.yaml writer gets them. */
   environment?: ReactNode;

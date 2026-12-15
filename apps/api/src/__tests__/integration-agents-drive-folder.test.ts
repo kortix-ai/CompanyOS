@@ -90,12 +90,12 @@ const CONFIG: Record<string, string> = {
 
 const NOTES = 'Notes of the alpha Bot.\n';
 
-/** A workspace with `CONFIG` on git and its volume, `config_volume` on, `path_access` and `kortix_bot` as given. */
+/** A workspace with `CONFIG` on git and its volume, `config_volume` on, `path_access` and `kortix_v2_ux` as given. */
 async function agentsWorkspace(flags: { pathAccess: boolean; kortixBot: boolean }) {
   const w = await fx.workspace('on', { main: CONFIG, volume: CONFIG });
   await db
     .update(projects)
-    .set({ metadata: { experimental: { config_volume: true, path_access: flags.pathAccess, kortix_bot: flags.kortixBot } } })
+    .set({ metadata: { experimental: { config_volume: true, path_access: flags.pathAccess, kortix_v2_ux: flags.kortixBot } } })
     .where(eq(projects.projectId, w.projectId));
   return w;
 }
@@ -192,7 +192,7 @@ async function operatorPut(projectId: string, feature: string, enabled: boolean 
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
 }
 
-describe('path_access and kortix_bot on: /Agents is the Drive\'s, the definitions are in /Config/agents (AD81)', () => {
+describe('path_access and kortix_v2_ux on: /Agents is the Drive\'s, the definitions are in /Config/agents (AD81)', () => {
   test('the owner: the root lists /Agents from the Drive and /Config from the config; each lists and reads from its own store', async () => {
     const w = await agentsWorkspace({ pathAccess: true, kortixBot: true });
     const { driveId } = await driveOf(w, { 'Agents/alpha/notes.md': NOTES, 'Agents/notes.txt': 'a Drive file\n', 'team/a.md': 'team notes\n' });
@@ -288,7 +288,7 @@ describe('path_access and kortix_bot on: /Agents is the Drive\'s, the definition
     const session = await fx.agentSession(w, launcher.userId, ['project.file.read', 'project.gitops.read'], 'alpha');
     await db
       .update(projects)
-      .set({ metadata: { experimental: { config_volume: true, path_access: true, kortix_bot: true }, path_access_seed: { version: 'synthetic', at: new Date(0).toISOString() } } })
+      .set({ metadata: { experimental: { config_volume: true, path_access: true, kortix_v2_ux: true }, path_access_seed: { version: 'synthetic', at: new Date(0).toISOString() } } })
       .where(eq(projects.projectId, w.projectId));
     const token = session.bearer.token;
 
@@ -371,13 +371,13 @@ describe('path_access and kortix_bot on: /Agents is the Drive\'s, the definition
 
 describe('the switch of path_access to on (AD30, AD81)', () => {
   for (const kortixBot of [true, false]) {
-    test(`kortix_bot ${kortixBot ? 'on' : 'off'}: a Drive /Agents and /Skills of any content, shared or not, is accepted`, async () => {
+    test(`kortix_v2_ux ${kortixBot ? 'on' : 'off'}: a Drive /Agents and /Skills of any content, shared or not, is accepted`, async () => {
       const w = await agentsWorkspace({ pathAccess: false, kortixBot });
       const { driveId } = await driveOf(w, { 'Agents/alpha/notes.md': NOTES, 'Agents/notes.txt': 'a Drive file\n', 'Agents/Archive/x.md': 'old\n', 'Skills/x.md': 'a Drive file\n', 'team/a.md': 'team notes\n' });
       const agent = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' });
       await setFolderGrant({ drive: (await getDrive(driveId))!, path: '/Agents', principal: { type: 'agent', id: agent }, level: 'read', grantedBy: w.owner });
       expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200 });
-      expect(await storedOverrides(w.projectId)).toMatchObject({ path_access: true, kortix_bot: kortixBot });
+      expect(await storedOverrides(w.projectId)).toMatchObject({ path_access: true, kortix_v2_ux: kortixBot });
     });
   }
 
@@ -385,7 +385,7 @@ describe('the switch of path_access to on (AD30, AD81)', () => {
     const w = await agentsWorkspace({ pathAccess: false, kortixBot: true });
     const { volume, driveId } = await driveOf(w, { 'Config/x.md': 'a Drive file\n', 'c\u043enfig/y.md': 'a lookalike\n', 'Agents/alpha/notes.md': NOTES });
     expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 409, body: { code: 'files_reserved_name_taken', folders: ['/Config', '/c\u043enfig'] } });
-    expect(await storedOverrides(w.projectId)).toEqual({ config_volume: true, path_access: false, kortix_bot: true });
+    expect(await storedOverrides(w.projectId)).toEqual({ config_volume: true, path_access: false, kortix_v2_ux: true });
 
     // The files gone, a share of /config would still name a reserved path: refused.
     fake.volumes.get(volume)!.set('', new Map([['Agents/alpha/notes.md', NOTES]]));
@@ -399,9 +399,9 @@ describe('the switch of path_access to on (AD30, AD81)', () => {
   });
 });
 
-describe("path_access off: /Agents is the Drive's, as before, with kortix_bot on and off", () => {
+describe("path_access off: /Agents is the Drive's, as before, with kortix_v2_ux on and off", () => {
   for (const kortixBot of [true, false]) {
-    test(`kortix_bot ${kortixBot ? 'on' : 'off'}: every path in /Agents lists, reads, writes and shares on the Drive`, async () => {
+    test(`kortix_v2_ux ${kortixBot ? 'on' : 'off'}: every path in /Agents lists, reads, writes and shares on the Drive`, async () => {
       const w = await agentsWorkspace({ pathAccess: false, kortixBot });
       const { driveId, volume } = await driveOf(w, { 'Agents/alpha/notes.md': NOTES, 'Agents/notes.txt': 'a Drive file\n', 'team/a.md': 'team notes\n' });
       const runner = await runnerOf(w, 'alpha');
@@ -409,7 +409,7 @@ describe("path_access off: /Agents is the Drive's, as before, with kortix_bot on
         { path: '/Agents/alpha', type: 'dir', access: 'manage' },
         { path: '/Agents/notes.txt', type: 'file', access: 'manage' },
       ]);
-      // A runner reaches the Bot folder only through kortix_bot.
+      // A runner reaches the Bot folder only through kortix_v2_ux.
       const asRunner = await files(runner.token, 'GET', `${driveId}/files?path=/Agents`);
       expect([asRunner.status, entriesOf(asRunner)]).toEqual(kortixBot ? [200, [{ path: '/Agents/alpha', type: 'dir', access: 'read' }]] : [404, []]);
       expect((await files(w.token, 'GET', `${driveId}/files/content?path=${q('/Agents/alpha/notes.md')}`)).text).toBe(NOTES);

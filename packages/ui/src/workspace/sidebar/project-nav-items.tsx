@@ -60,12 +60,12 @@ import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
  * `memory` (`config_volume`) is not pinnable. It is the only entry to
  * workspace memory when `chat` is off.
  *
- * `bots` (`kortix_bot`) is last: a section, the Bots row and one row per Bot
+ * `bots` (`kortix_v2_ux`) is last: a section, the Bots row and one row per Bot
  * (`ProjectBotsNavItem`), right above the session list. Last, so its rows
  * never push the fixed rows down. The icon rail (`sidebar_rail`) draws its own
  * Bots button, so its More menu leaves it out.
  */
-/** The customizable rows, Bots, Tasks (`ProjectBotNavItems`) and Agent templates (the rail's More, `kortix_bot`). */
+/** The customizable rows, Bots, Tasks (`ProjectBotNavItems`) and Agent templates (the rail's More, `kortix_v2_ux`). */
 type NavRowId = SidebarNavEntry['id'] | 'bots' | 'tasks' | 'botTemplates';
 
 const subscribeNoop = () => () => {};
@@ -109,7 +109,7 @@ export const ProjectNavItems = memo(function ProjectNavItems({
 }) {
   const { shown, layout } = useNavRows();
   // The rail's More menu (`pin`) lists every row; the plain sidebar follows the layout.
-  // The rail's More also lists Agent templates (the row draws nothing with `kortix_bot` off).
+  // The rail's More also lists Agent templates (the row draws nothing with `kortix_v2_ux` off).
   // Review is the workspace home, so a shown Review row leads.
   const rows: NavRowId[] = pin
     ? [...SIDEBAR_NAV_DEFAULTS.map((e) => e.id), 'bots', 'botTemplates']
@@ -148,8 +148,8 @@ function MoreNavItem({ projectId, layout }: { projectId: string; layout: readonl
   const menuMounted = useMountAfterOpen(open);
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const hidden = layout.filter((e) => e.visibility === 'never' && meta[e.id]);
-  // The Agent template library (`kortix_bot`): in More, where the host serves the page.
-  const botFlag = useFeatureFlag(projectId, 'kortix_bot');
+  // The Agent template library (`kortix_v2_ux`): in More, where the host serves the page.
+  const botFlag = useFeatureFlag(projectId, 'kortix_v2_ux');
   const templatesHref = botFlag.enabled ? (uiRoutes().botTemplates?.(projectId) ?? null) : null;
 
   const closeSheet = () => {
@@ -362,7 +362,7 @@ function NavItem({ id, projectId, counts }: { id: NavRowId; projectId: string; c
 }
 
 /**
- * The nav rows with `kortix_bot` on: the same rows as with the flag off (no
+ * The nav rows with `kortix_v2_ux` on: the same rows as with the flag off (no
  * Tasks row; an Agent's tasks open from its chat header). Their order and visibility come from "Customize sidebar", and
  * the last row is More (the rows moved under it, Agent templates, then
  * "Customize sidebar"). The Bots block is not here: the host draws it after
@@ -385,11 +385,11 @@ export function reviewFirst(rows: readonly NavRowId[]): NavRowId[] {
   return rows.includes('review') ? ['review', ...rows.filter((id) => id !== 'review')] : [...rows];
 }
 
-/** Agent templates (`kortix_bot`), a row of the rail's More. Nothing while the flag is off or the host serves no template page. */
+/** Agent templates (`kortix_v2_ux`), a row of the rail's More. Nothing while the flag is off or the host serves no template page. */
 function ProjectBotTemplatesNavItem({ projectId }: { projectId: string }) {
   const t = useTranslations('sidebar');
   const pathname = useUiPathname();
-  const flag = useFeatureFlag(projectId, 'kortix_bot');
+  const flag = useFeatureFlag(projectId, 'kortix_v2_ux');
   const href = flag.enabled ? (uiRoutes().botTemplates?.(projectId) ?? null) : null;
   if (!href) return null;
   return (

@@ -34,6 +34,8 @@ export type ConversationItem =
       unsent?: KortixSendError | null;
       /** Why it did not send, in words, when the refusal has no typed error (the Agent's thread limit). */
       unsentNote?: string;
+      /** The Kortix artifacts its text links to, as the URLs their cards open (`messageArtifactUrls`). */
+      artifacts?: readonly string[];
     }
   | {
       kind: 'bot';
@@ -47,6 +49,10 @@ export type ConversationItem =
       files?: readonly { path: string; kind: string }[];
       /** The session that wrote the post: "View work" opens it. Absent: no such session. */
       workSessionId?: string;
+      /** A channel: the agent that wrote the post (`BotMessage.agent_name`). Absent in a 1:1. */
+      agentName?: string;
+      /** The Kortix artifacts the post shows under its text, as the URLs their cards open (`messageArtifactUrls`). */
+      artifacts?: readonly string[];
     }
   | { kind: 'result'; key: string; calls: ToolCallBlock[]; at: string }
   | {
@@ -97,6 +103,10 @@ export interface ThreadSummary {
   failed: string | null;
   /** A reply of this view in the thread did not send. */
   unsent: boolean;
+  /** A collapsed timeline (`collapsedSummary`): who replied, first first, `a:<agent>` / `p:<user_id>` joined with commas. */
+  repliers?: string;
+  /** A collapsed timeline: the agent that answers the thread, named while it works. */
+  agent?: string;
 }
 
 /**
@@ -468,6 +478,17 @@ export function sideOf(item: ConversationItem, viewerId?: string | null, shared 
 
 const senderId = (item: ConversationItem | undefined) => (item?.kind === 'person' ? (item.sender?.id ?? null) : null);
 
+/** The agent that wrote a post in a channel; undefined for every other item, which joins any run of its side. */
+const agentOf = (item: ConversationItem | undefined) => (item?.kind === 'bot' ? item.agentName : undefined);
+
+/** `item` may join `items`: in a channel, one run holds one agent's posts. */
+function sameAgent(items: readonly ConversationItem[], item: ConversationItem): boolean {
+  const agent = agentOf(item);
+  if (agent === undefined) return true;
+  const run = items.map(agentOf).find((name) => name !== undefined);
+  return run === undefined || run === agent;
+}
+
 const dayOf = (iso: string) => new Date(messageTime(iso)).toDateString();
 
 /**
@@ -491,7 +512,7 @@ export function conversationRows(items: readonly ConversationItem[], viewerId?: 
     // A reminder that fired starts a run: the Bot's answer to it joins it, so the caption sits tight above that line.
     // A notice stands alone: nothing joins it, and it joins nothing.
     const joins = last?.type === 'group' && last.side === side && item.kind !== 'reminder' && item.kind !== 'notice' && lastItem?.kind !== 'notice';
-    if (joins && senderId(lastItem) === senderId(item)) last.items.push(item);
+    if (joins && senderId(lastItem) === senderId(item) && sameAgent(last.items, item)) last.items.push(item);
     else rows.push({ type: 'group', key: item.key, side, items: [item] });
     prev = item;
   }

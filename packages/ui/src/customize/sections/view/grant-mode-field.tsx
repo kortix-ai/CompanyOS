@@ -81,7 +81,7 @@ export function GrantSetField({
     .filter((id) => !optionIds.has(id))
     .map((id) => ({ id, label: id }));
   const rows = [...options, ...orphans];
-  // `flush` (the one agent editor, `kortix_bot` on): hairlines only, no card,
+  // `flush` (the one agent editor, `kortix_v2_ux` on): hairlines only, no card,
   // and each row's checkbox starts on the heading's text edge.
   const flush = useEditorSectionStyle() === 'flush';
   return (

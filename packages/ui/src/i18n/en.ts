@@ -944,6 +944,10 @@ const catalog = {
           "name": "Phone channel",
           "description": "Agents get phone numbers on Telnyx: they send texts, make calls and talk live, and people reach them by text or call. Work in progress."
         },
+        "kortix_v2_ux": {
+          "name": "v2 UX",
+          "description": "The agent-first workspace: Agents you chat with one to one, and Channels where every message starts a thread and an @mentioned agent works on it. Off: today's product."
+        },
         "kortix_bot": {
           "name": "Agents",
           "description": "An Agents page under Home in the sidebar rail. Each person chats with an agent in private. The agent works in the background, asks when it needs you and brings back the result."
@@ -14316,6 +14320,37 @@ const catalog = {
       "reason": "Reason (optional)",
       "sent": "Requested — a person who may grant it decides",
       "failed": "The request did not go through."
+    }
+  },
+  "board": {
+    "title": "Channels",
+    "description": "Topic channels where people and agents work together.",
+    "loadFailed": "This channel did not load.",
+    "listFailed": "Channels did not load.",
+    "tryAgain": "Try again",
+    "threadLimit": "Too many threads are working in this channel. Try again when one finishes.",
+    "someone": "Someone",
+    "people": "People",
+    "agents": "Agents",
+    "placeholder": "Message {name}",
+    "intro": {
+      "title": "This is the start of {name}.",
+      "lead": "{name} answers every message here. @mention another agent to ask it instead.",
+      "noAgents": "Add an agent to this channel to put it to work."
+    },
+    "create": {
+      "title": "New channel",
+      "name": "Name",
+      "namePlaceholder": "launch-plan",
+      "nameTaken": "A channel with this name exists.",
+      "topic": "Topic",
+      "topicPlaceholder": "What this channel is for",
+      "agents": "Agents",
+      "agentsLoading": "Loading agents…",
+      "noAgents": "No agents you can use yet.",
+      "cancel": "Cancel",
+      "submit": "Create",
+      "failed": "The channel was not created."
     }
   }
 };

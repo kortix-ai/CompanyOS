@@ -1,5 +1,5 @@
 /**
- * The Model row's read-only tuning (flag `kortix_bot` on). Temperature, Top-p
+ * The Model row's read-only tuning (flag `kortix_v2_ux` on). Temperature, Top-p
  * and provider options have no control there: the pi runtime does not apply
  * provider options, and sampling is left to the model. A value already set in
  * kortix.yaml still shows, once, with a Reset that clears it through the

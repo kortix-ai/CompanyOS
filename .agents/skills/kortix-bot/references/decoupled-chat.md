@@ -1,9 +1,9 @@
-# The Agent 1:1 chat, decoupled from sessions (flag `kortix_bot`)
+# The Agent 1:1 chat, decoupled from sessions (flag `kortix_v2_ux`)
 
 Status: built and verified on a local stack with real sandboxes, 2026-12-15, branch `kortix-agent-chat`. Update this file in the same change as the code.
 
 The product word is **Agent** (decision 1, `.agents/skills/learnings/work/kortix-core-v2/decisions.md`).
-Wire names keep `bot` (`/bots` routes, `useBots`, `kortix_bot`, the `agent_chat_*` tables) until the next SDK major.
+Wire names keep `bot` (`/bots` routes, `useBots`, the `agent_chat_*` tables, `bot_*` error codes) until the next SDK major. The flag is `kortix_v2_ux`: `kortix_bot` is withdrawn into it (2026-12-15) and still sent, equal to it, for released clients and boxes.
 
 ## 1. Problem
 
@@ -54,10 +54,12 @@ thread's worker), a reminder the worker set, and a report from background work i
 
 1. Access: the caller may `use` the agent, and the flag is on.
 2. One transaction: upsert the chat row and bump its `seq` (this serializes the posts of one chat); check that
-   `thread_root_id` names a top-level, non-notice message of this chat; for a new thread, check the cap (5
-   running workers, counting queued routing jobs of threads with no worker yet: `429 bot_thread_limit`);
-   insert the person row; enqueue one job on the durable job queue (`agent-chat.messages`), ordered by
-   (chat, thread root).
+   `thread_root_id` names a top-level, non-notice message of this chat; for a post that starts a thread's
+   first worker (a new thread, or a reply that wakes an agent in a thread with no run and no queued job),
+   check the cap (5 running workers, counting queued routing jobs of threads with no worker yet: `429
+   bot_thread_limit`); insert the person row; enqueue one job on the durable job queue
+   (`agent-chat.messages`; a channel's on `agent-chat.channel-messages`, which a replica from before
+   channels never claims), ordered by (chat, thread root).
 3. `201` with the stored message. A retry with the same `message_id` returns it (`200`) and enqueues nothing;
    the same id with other content is `409 message_id_conflict`. The job is claimed at once (`runQueueNow`).
    Up to 8 routing jobs run at once on a replica, so one thread's worker start never holds another thread's
@@ -87,13 +89,31 @@ thread's worker), a reminder the worker set, and a report from background work i
 
 ### 3.3 A worker replies
 
-- `kortix board post "<text>" [--file <path>]`: `POST …/sessions/:sid/chat-messages`. The chat and the thread
-  come from the session's run row, never from the body.
+- `kortix board post "<text>" [--file <path>] [--artifact <id|url>]`: `POST …/sessions/:sid/chat-messages`. The
+  chat and the thread come from the session's run row, never from the body.
 - Turn end (`turn-stream-handlers.ts`): `autoPostTurnReply` posts the turn's last text into the thread when the
   worker posted nothing. Then `settleThreadWorkerTurn` marks the run `done` or `failed`, unless a prompt was
   promoted or a continue command for the session is queued, running or delivered after the turn ended. A
   failed turn also posts one notice: "{agent} stopped before it finished. Reply to try again."
 - The stale-run sweep marks a worker whose session is missing, deleted or failed as `failed`.
+
+#### Artifacts on replies
+
+A reply hands over the deliverable itself, never a report about it. `BotMessage.artifacts` is
+`[{ artifact_id, url }]`, oldest first; `url` is `/workspaces/<project_id>/artifacts/<artifact_id>`. The column
+`agent_chat_messages.artifacts` stores `[{ artifact_id }]` only (migration
+`20261215144146446_agent_chat_message_artifacts.sql`); the API builds `url` from the chat's workspace on read.
+
+- Named: `kortix board post --artifact <id|url>` (`PostChatMessageBody.artifacts`, at most 10). Each must be an
+  artifact of the chat's workspace that the posting session may view (`mayView` with the session's own artifact
+  access, `artifactReaderOf`). An unknown id, another workspace's artifact, one the session may not view, and a
+  session without `project.artifact.read` or Drive all answer the same `400 bot_invalid`.
+- Attached by itself (`replyArtifacts`, in `postAgentMessage` and `autoPostTurnReply`), so a forgotten
+  `--artifact` still reaches the person: the workspace's artifacts whose link is in the reply text (text order),
+  then the ones the replying session created (`created_by_session_id`, oldest first). Only those no earlier
+  message of the chat carries, at most 10 per message, one query each.
+- The worker note says: the reply is the result, its first line says what was made, an artifact goes with
+  `--artifact` and shows as a live preview, a file with `--file`, and never a review, handoff or summary file.
 
 ### 3.4 The person reads
 
@@ -122,7 +142,7 @@ route without `threads=1`. New chats never write `current_session_id`.
 - A chat from before threads keeps its old session as read-only history ("Earlier conversation").
 - Purge: a worker's messages keep their rows when its session log is purged (`session_id` set null). On
   `subscription_ended` they are deleted, with the chat's session-less rows.
-- Flag off (`kortix_bot`): every route answers `403 feature_disabled`, and a queued message gets a notice.
+- Flag off (`kortix_v2_ux`): every route answers `403 feature_disabled`, and a queued message gets a notice.
 
 ## 6. Naming
 
@@ -137,3 +157,39 @@ OpenAPI summaries say agent. A workspace API key's "bot" (a service account) is 
 - **Cost.** One sandbox per running thread, idle-stopped after the turn (`KORTIX_SANDBOX_AUTOSTOP_MINUTES`).
 - **Open:** quick consecutive messages each start a thread (grouping needs a product decision); notices are
   English only; the threaded composer takes Drive files but not device uploads, and has no "Remind me".
+
+## 8. Channels on the Board (flag `kortix_v2_ux`)
+
+A topic channel uses the same store and router. Contract: `packages/api-contract/src/board.ts`. Service:
+`apps/api/src/projects/lib/agent-bots/board-channels.ts`. Routes: `apps/api/src/projects/routes/board.ts`
+(`/v1/workspaces/:id/board/channels/*`). Migrations `20261215143100000_board_channels.sql` and
+`…143100100_validate_board_channels.sql`.
+
+| Concept | Lives in |
+|---|---|
+| The channel | `agent_chats` with `kind = 'channel'`, `agent_name` and `user_id` null. `agent_chat_channels`: name (unique per workspace), topic. |
+| Its agents | `agent_chat_members` (chat, agent slug), in the order added (`created_at`; one create keeps the order it was given). Listing an agent needs the right to use it (`400 board_invalid`, the answer for an unknown agent too, so a hidden agent never shows). |
+| A message | `agent_chat_messages`, plus `agent_name`: the agent a person addressed, or the agent that wrote it. |
+| A worker | `agent_chat_runs` `thread` run, plus `agent_name`; `requested_by_user_id` is the person whose message created it. |
+
+- Waking: `agent_name` in the body, else the first `@name` of the text that names an agent of the channel, else,
+  for a new thread only, the channel's lead agent: the first agent of its list that the poster may use
+  (`leadAgentOf`). A plain message starts work without an `@mention`. A channel with no agents (people only), or
+  none the poster may use, stores the message and queues no job. A reply that addresses no agent, in a thread
+  with no agent, is stored and queues no job.
+- One agent per thread: a reply reaches the thread's agent (its worker's, else the first one a person
+  addressed in it). An explicit other agent is `409 board_thread_agent`. A reply from a person who may not use
+  the thread's agent is stored and wakes nothing.
+- The worker runs as the poster of the message that created it; each reply's turn runs as its own poster, and
+  the worker reads who wrote it in a hidden note. Its chat note says it works in `#name`, who asked, and that
+  other people read its replies. A channel thread shows no asks: the note tells the worker to ask in its thread
+  reply, never with the `question` tool.
+- The thread cap counts a reply that wakes an agent in a thread with no worker yet: it starts that thread's
+  first worker. Routing jobs go on `agent-chat.channel-messages`.
+- A replacement worker reads an earlier worker of its thread (`isEarlierChatGeneration`) only when the same
+  person started both: one person's worker never reads another person's private worker session.
+- Access (v0): every person who may read the workspace's session content reads and posts. Every route is a
+  person's (`x-kortix-exposure: human`): an agent credential gets `403 operation_not_for_agents` from the agent
+  gate first; any other session credential `403 board_forbidden`.
+- Not built yet: the web and mobile channel views (other engineers), channel archive/delete, Slack mirrors, and
+  sharing a worker session with the other channel members (it stays private to its poster).

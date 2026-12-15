@@ -8,7 +8,7 @@
  * sampling and limits, then the provider options. Every control writes the
  * page's draft through `setOc`, the same keys `ModelSection` writes.
  *
- * With `kortix_bot` on (`simple`) the pane is shorter: Model, Thinking effort
+ * With `kortix_v2_ux` on (`simple`) the pane is shorter: Model, Thinking effort
  * and Step limit, with sampling and provider options read-only
  * (`SimpleModelView`).
  */
@@ -198,7 +198,7 @@ export function AgentModelView({
    * change without `project.agent.write` (it saves through the Bot API).
    */
   pinOnly?: boolean;
-  /** The editor with `kortix_bot` on: Model, Thinking effort and Step limit, tuning read-only. */
+  /** The editor with `kortix_v2_ux` on: Model, Thinking effort and Step limit, tuning read-only. */
   simple?: boolean;
   /** The simple pane reads the model an unpinned agent inherits, to know its thinking-effort variants. */
   projectId?: string;
@@ -223,7 +223,7 @@ function usePinnedModel(oc: RuntimeAgentConfig) {
 }
 
 /**
- * The simple Model pane (`kortix_bot` on): one group of rows, each control at
+ * The simple Model pane (`kortix_v2_ux` on): one group of rows, each control at
  * the row's right edge, no card around them.
  *
  *  - Model: the workspace default or a pinned model.

@@ -1,5 +1,5 @@
 /**
- * Bots (project flag `kortix_bot`). Bots v1 (Bots = Agents): a Bot IS a
+ * Bots (project flag `kortix_v2_ux`). Bots v1 (Bots = Agents): a Bot IS a
  * primary agent of kortix.yaml (`agents.<slug>.primary: true`), and `bot_id`
  * is the agent's slug. Name, description and instructions are the agent's
  * title, description and prompt; who may use it is the agent's IAM grants.
@@ -278,7 +278,7 @@ export interface BotChannel {
 }
 
 /**
- * A one-time pairing code for the caller and one Bot (flag `kortix_bot`, on a
+ * A one-time pairing code for the caller and one Bot (flag `kortix_v2_ux`, on a
  * server with an iMessage provider).
  * The person sends `Connect to <Bot>: <code>` from their phone to `line_handle`;
  * `sms_url` opens Messages with that text filled in. `qr_url` is the same link
@@ -404,7 +404,7 @@ export async function listAllBotRuns(projectId: string): Promise<BotRun[]> {
 }
 
 /*
- * Bot chat messages (flag `kortix_bot`): the stored DM of the caller's chat
+ * Bot chat messages (flag `kortix_v2_ux`): the stored DM of the caller's chat
  * with a Bot, apart from the sessions that do the work. A `person` message is
  * stored when a prompt reaches the chat session (web, mobile and CLI alike).
  * An `agent` message is a post: `kortix board post` from the chat session or
@@ -428,6 +428,13 @@ export interface BotMessageFile {
   kind: string;
 }
 
+/** A Kortix artifact a chat message hands over. */
+export interface BotMessageArtifact {
+  artifact_id: string;
+  /** `/workspaces/<project_id>/artifacts/<artifact_id>`. */
+  url: string;
+}
+
 /** One message of the DM. */
 export interface BotMessage {
   message_id: string;
@@ -448,9 +455,16 @@ export interface BotMessage {
    * a top-level message, which is itself a thread root. Absent from an older server.
    */
   thread_root_id?: string | null;
+  /**
+   * In a channel (`./board`): the agent a person addressed (person rows) or the
+   * agent that wrote it (agent rows). Null in a 1:1 chat. Absent from an older server.
+   */
+  agent_name?: string | null;
   /** Markdown. */
   text: string;
   files: BotMessageFile[];
+  /** Kortix artifacts the message hands over, oldest first. Each opens at `url`. */
+  artifacts?: BotMessageArtifact[];
   source: BotMessageSource;
   /** ISO 8601. */
   created_at: string;
@@ -602,7 +616,7 @@ export async function removeBotMember(projectId: string, botId: string, principa
 
 /**
  * Issue a pairing code so the caller can text the Bot over iMessage (`access.use`,
- * flag `kortix_bot`). The code lives 15 minutes; a new code past 3 live ones
+ * flag `kortix_v2_ux`). The code lives 15 minutes; a new code past 3 live ones
  * retires the oldest. With the flag off, rejects with an `ApiError` 403
  * `feature_disabled`; with no iMessage provider on the server, 404 `imessage_unavailable`.
  * @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently.
@@ -637,7 +651,7 @@ export async function removeBotImessageHandle(projectId: string, botId: string, 
 }
 
 /*
- * Bot tasks (flag `kortix_bot`): one unit of Bot work a person sees, opens,
+ * Bot tasks (flag `kortix_v2_ux`): one unit of Bot work a person sees, opens,
  * replies to and closes. Every task belongs to the caller's chat with one Bot
  * and is private to the caller, also on a Team Bot. Its child session
  * (`session_id`) is also its reply thread: reply with `createSessionPrompt`.

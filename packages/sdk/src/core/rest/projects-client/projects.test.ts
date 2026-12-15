@@ -1071,6 +1071,7 @@ test('FEATURE_FLAG_KEYS lists every flag key exactly once', () => {
     'platinum_cache',
     'managed_pi',
     'sidebar_rail',
+    'kortix_v2_ux',
     'kortix_bot',
     'agent_rail',
     'config_volume',

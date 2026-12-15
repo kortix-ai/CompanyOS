@@ -94,7 +94,7 @@ describe('agentEditorRows', () => {
   });
 });
 
-describe('agentEditorRows, simple nav (flag `kortix_bot` on)', () => {
+describe('agentEditorRows, simple nav (flag `kortix_v2_ux` on)', () => {
   const simple = { simple: true } as const;
   test('a writer on a Bot: Agent, Access and Work, Rules/Commands/Workspace merged away', () => {
     expect(agentEditorRows({ mode: 'config', isBot: true, drivesOn: true, capabilities: true, ...simple })).toEqual([

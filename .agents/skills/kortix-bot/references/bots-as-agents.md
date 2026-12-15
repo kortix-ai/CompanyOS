@@ -1,4 +1,4 @@
-# Bots = Agents: plan (v1, flag `kortix_bot`)
+# Bots = Agents: plan (v1, flag `kortix_v2_ux`)
 
 Status: built, 2026-12-10, branch `bots-agents`. This file is the v1 spec; `architecture.md` describes the
 retired v0 model. Update this file in the same change as the code.
@@ -21,7 +21,7 @@ Review-driven rules added while building (each has a test in `integration-agent-
 
 ## 1. Problem
 
-Kortix Bot v0 (merged, flag `kortix_bot`, off by default) is a second entity next to agents. It has its own tables
+Kortix Bot v0 (merged, flag `kortix_v2_ux`, off by default) is a second entity next to agents. It has its own tables
 (`bots`, `bot_members`, `bot_runs`, `bot_inbox_items`, `bot_channels`, `bot_handles`), its own instructions, access
 rules, app limit, inbox and Drive folder. Agents already have most of that in `kortix.yaml` and IAM.
 
@@ -62,7 +62,7 @@ The agent slug is the Bot's id. A non-primary agent (a helper such as a viewer) 
 | # | Decision | Status |
 |---|---|---|
 | D1 | A Bot is a primary agent. Id = agent slug. No uuid table for identity: sessions, service accounts, phone/email bindings and paused agents already key on the slug. | D |
-| D2 | One flag: `kortix_bot`. v1 replaces v0 behind the same flag. Off = no Bots surface; agents work as today. | D |
+| D2 | One flag: `kortix_v2_ux`. v1 replaces v0 behind the same flag. Off = no Bots surface; agents work as today. | D |
 | D3 | Chat: one durable chat per (agent, person). Shared multi-person conversations are Channels (later, flag `channels`). | D (answered 2026-12-09) |
 | D4 | The chat runs the agent's own prompt. The API sets `kortix.agent_chat=true` plus `kortix.agent.chat_note` (the DM behavior, ≤ 4,000 chars). kortixd adds the note after the agent prompt. `kortix.agent.instructions` is no longer written for Bots. | D |
 | D5 | Context: record mode (already the default). No size rotation while the model view restores. On an unavoidable rotation (gone, failed, agent prompt changed) the new session gets a pointer note: earlier session ids plus `kortix sessions log <id> -n 50 --json`. No last-N tail, no summary model call. | D |
@@ -140,7 +140,7 @@ where no equivalent exists. iMessage keeps working only where v0 data exists, an
 - Deprecate (JSDoc `@deprecated`, still exported): `useBotInbox`, `useResolveBotInboxItem`, `useBotChannels`,
   `useAddBotChannel`, `useRemoveBotChannel`, `useBotMembers`, `useAddBotMember`, `useRemoveBotMember`.
 
-## 8. Web UI (`packages/ui/src/workspace/bots/`, flag `kortix_bot`)
+## 8. Web UI (`packages/ui/src/workspace/bots/`, flag `kortix_v2_ux`)
 
 1. **Sidebar** (one layout whatever `sidebar_rail` / `agent_rail` say): **Bots** header (+ New, grid = All bots,
    ⋯ = templates) → Bot rows (pixel mark, name, last message, unread dot or needs-you count) → **Needs you N**
@@ -163,7 +163,7 @@ where no equivalent exists. iMessage keeps working only where v0 data exists, an
 
 ## 10. Rollout and rollback
 
-- Flag `kortix_bot` per workspace. Off: no Bots surface, no `agent_chats` rows written, agents unchanged.
+- Flag `kortix_v2_ux` per workspace. Off: no Bots surface, no `agent_chats` rows written, agents unchanged.
 - Turning it off keeps every row. The DM sessions stay readable as normal sessions.
 - Check every surface with the flag on and off, and with `sidebar_rail` and `agent_rail` each on and off.
 

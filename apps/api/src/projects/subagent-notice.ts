@@ -307,7 +307,7 @@ async function deliver(
  * notification body. A task session is a child session, so the turn end itself sends no push.
  * One notification per settle. Never throws.
  */
-async function notifyTaskReady(task: ReadyAgentChatTask, report: string): Promise<void> {
+export async function notifyTaskReady(task: ReadyAgentChatTask, report: string): Promise<void> {
   await notifySessionEvent({
     type: 'completion',
     sessionId: task.sessionId,

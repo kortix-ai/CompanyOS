@@ -46,6 +46,17 @@ describe('renderHistory', () => {
     expect(plain(renderHistory(PAGE, { kind: 'person', agent: 'ledger' }))).toContain('kortix board history ledger --before 12');
   });
 
+  test('a reply names its thread; a thread read names none, and its older-page command keeps --thread', () => {
+    const reply = { ...message(14, 'agent', 'Done.'), thread_root_id: '3f1c8a52-9b7e-4c1d-8f2a-6e5d4c3b2a19' };
+    const page: ChatMessagesPage = { messages: [message(12, 'person', 'Start.'), reply], has_more: true };
+    const whole = plain(renderHistory(page, { kind: 'session' }));
+    expect(whole).toContain('#14  you · 2026-12-11 14:04 UTC · in thread 3f1c8a52-9b7e-4c1d-8f2a-6e5d4c3b2a19');
+    expect(whole).not.toContain('#12  person · 2026-12-11 14:02 UTC · in thread');
+    const one = plain(renderHistory(page, { kind: 'session' }, { thread: '3f1c8a52-9b7e-4c1d-8f2a-6e5d4c3b2a19' }));
+    expect(one).not.toContain('in thread');
+    expect(one).toContain('Older messages: kortix board history --before 12 --thread 3f1c8a52-9b7e-4c1d-8f2a-6e5d4c3b2a19');
+  });
+
   test('an empty page says so; a search names its text; escape sequences never reach the terminal', () => {
     expect(plain(renderHistory({ messages: [], has_more: false }, { kind: 'session' }))).toContain('No messages yet.');
     expect(plain(renderHistory({ messages: [], has_more: false }, { kind: 'session' }, { search: 'deck' }))).toContain('No messages contain "deck".');
@@ -195,6 +206,10 @@ describe('kortix board history', () => {
     expect(read.stdout).toContain('#13  you · 2026-12-11 14:03 UTC');
     expect(read.stdout).toContain('Older messages: kortix board history --before 12 --limit 20 --search "invoice"');
 
+    const thread = await cli(['history', '--thread', '3f1c8a52-9b7e-4c1d-8f2a-6e5d4c3b2a19']);
+    expect(thread.code).toBe(0);
+    expect(last().search).toBe('?thread_root_id=3f1c8a52-9b7e-4c1d-8f2a-6e5d4c3b2a19');
+
     const json = await cli(['history', '--json']);
     expect(json.code).toBe(0);
     expect(last().search).toBe('');
@@ -244,6 +259,8 @@ describe('kortix board post|history input', () => {
       [['post', 'Hi', '--file', 'a-dir'], '--file a-dir: not a file.'],
       [['post', 'Hi', ...Array.from({ length: 11 }, () => ['--file', 'notes.md']).flat()], 'At most 10 --file'],
       [['post', 'Hi', '--limit', '5'], 'are for kortix board history'],
+      [['post', 'Hi', '--thread', '3f1c8a52-9b7e-4c1d-8f2a-6e5d4c3b2a19'], 'are for kortix board history'],
+      [['history', '--thread', 'nope'], '--thread must be the id of a thread'],
       [['post', 'Hi', '--bogus'], 'Unknown option --bogus'],
       [['history', '--file', 'notes.md'], '--file is for kortix board post.'],
       [['history', 'a', 'b'], 'Pass at most one agent'],

@@ -1491,7 +1491,7 @@
     "openReviewHint": "Opens Review"
   },
   "bots": {
-    "section": "Bots",
+    "section": "Agents",
     "needsYouLabel_one": "{{name}}, {{count}} item needs you",
     "needsYouLabel_other": "{{name}}, {{count}} items need you",
     "workingLabel": "{{name}}, working",
@@ -1516,6 +1516,28 @@
         "change_request": "Change request",
         "goal": "Goal"
       }
+    },
+    "chat": {
+      "placeholder": "Message {{name}}",
+      "empty": "Each message starts a thread. {{name}} replies in it.",
+      "reply": "Reply",
+      "replies_one": "{{count}} reply",
+      "replies_other": "{{count}} replies",
+      "replyLabel": "Reply in thread, {{replies}}",
+      "earlierReplies_one": "Show {{count}} earlier reply",
+      "earlierReplies_other": "Show {{count}} earlier replies",
+      "working": "Working",
+      "replyingTo": "Replying to “{{excerpt}}”",
+      "replyingInThread": "Replying in thread",
+      "cancelReply": "Cancel reply",
+      "threadLimit": "{{name}} is already working on 5 threads. Reply in one, or try again when one finishes.",
+      "sendFailed": "Couldn't send. Try again.",
+      "loadFailed": "Couldn't load this chat.",
+      "tryAgain": "Try again",
+      "earlierConversation": "Earlier conversation",
+      "viewWork": "View work",
+      "notFoundTitle": "This agent is gone",
+      "notFoundDescription": "It was removed, or you cannot use it."
     }
   }
 }

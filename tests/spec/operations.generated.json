@@ -10634,7 +10634,7 @@
     "operation_id": "agents.grants.add",
     "action": "project.agent.write",
     "exposure": "agent",
-    "summary": "Give an agent one App, connector, secret or Kortix permission",
+    "summary": "Give an agent one App, connector, secret, Kortix permission, skill, command, extension or tool",
     "tags": [
       "workspaces"
     ]
@@ -11090,7 +11090,7 @@
     "operation_id": "bots.chat.open",
     "action": "project.read",
     "exposure": "agent",
-    "summary": "Get or create the caller's chat with a Bot",
+    "summary": "Open the caller's chat with an agent",
     "tags": [
       "workspaces"
     ]
@@ -11127,6 +11127,18 @@
     "action": "project.read",
     "exposure": "human",
     "summary": "Answer an inbox item (retired)",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/messages",
+    "typed": true,
+    "operation_id": "bots.messages.create",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Send a message to an agent",
     "tags": [
       "workspaces"
     ]

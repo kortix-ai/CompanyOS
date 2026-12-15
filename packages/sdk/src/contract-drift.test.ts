@@ -110,6 +110,8 @@ import type {
   Bot,
   BotChannel,
   BotChat,
+  BotChatWorker,
+  BotChatWorkerStatus,
   BotCreateInput,
   BotImessageHandle,
   BotImessageHandleList,
@@ -134,6 +136,7 @@ import type {
   BotMessage,
   BotMessageAuthor,
   BotMessageListOptions,
+  BotMessageSendInput,
   BotMessageSource,
   BotMessagesResponse,
 } from './core/rest/projects-client/bots';
@@ -246,6 +249,12 @@ export function contractDrift(): void {
   fits<BotChat>(wire<C.BotChat>());
   noPhantom<NoPhantom<BotChat, C.BotChat>>();
   noPhantom<NoPhantom<C.BotChat, BotChat>>();
+  fits<BotChatWorker>(wire<C.BotChatWorker>());
+  fits<C.BotChatWorker>(wire<BotChatWorker>());
+  noPhantom<NoPhantom<BotChatWorker, C.BotChatWorker>>();
+  noPhantom<NoPhantom<C.BotChatWorker, BotChatWorker>>();
+  fits<BotChatWorkerStatus>(wire<C.BotChatWorker['status']>());
+  fits<C.BotChatWorker['status']>(wire<BotChatWorkerStatus>());
   fits<BotRun>(wire<C.BotRun>());
   noPhantom<NoPhantom<BotRun, C.BotRun>>();
   noPhantom<NoPhantom<C.BotRun, BotRun>>();
@@ -292,6 +301,10 @@ export function contractDrift(): void {
   fits<Partial<C.BotMessagesQuery>>(wire<BotMessageListOptions>());
   noPhantom<NoPhantom<BotMessageListOptions, C.BotMessagesQuery>>();
   noPhantom<NoPhantom<C.BotMessagesQuery, BotMessageListOptions>>();
+  // What `sendBotMessage` sends parses as the person-message body, and covers every key of it.
+  fits<C.PostPersonMessageBody>(wire<BotMessageSendInput>());
+  noPhantom<NoPhantom<BotMessageSendInput, C.PostPersonMessageBody>>();
+  noPhantom<NoPhantom<C.PostPersonMessageBody, BotMessageSendInput>>();
   // Bot tasks (flag `kortix_bot`): every record both ways, the inputs the way the SDK sends them.
   fits<BotTaskStatus>(wire<C.BotTaskStatus>());
   fits<C.BotTaskStatus>(wire<BotTaskStatus>());

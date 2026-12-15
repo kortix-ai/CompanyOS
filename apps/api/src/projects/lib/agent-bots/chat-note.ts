@@ -3,7 +3,8 @@
  * except that the note reads whether the server has Drive storage.
  *
  * - The chat note (`AGENT_CHAT_NOTE_CONTEXT_KEY`): how the agent talks in a
- *   one-to-one chat, and that the chat is a stored DM: the last message of a
+ *   one-to-one chat, and that the chat is a stored DM (a thread worker: that
+ *   it works on one thread of it): the last message of a
  *   turn is posted for it (`messages.ts`, `autoPostTurnReply`), anything
  *   earlier is posted with `kortix board post`, and `kortix board history` reads
  *   it back. It also names `kortix board remind`, the one way a Bot sets a
@@ -46,6 +47,8 @@ export interface AgentChatNoteInput {
   driveEnabled: boolean;
   /** The server has Drive storage, so the folder can mount. Default: `driveStorageAvailable()`. */
   driveAvailable?: boolean;
+  /** Set: the session is the worker of this thread of the chat (threads.ts); its note explains threads. */
+  threadRootId?: string | null;
 }
 
 /** A short line of person-written text: whitespace runs become one space, cut to `max`. */
@@ -55,7 +58,9 @@ function oneLine(text: string, max: number): string {
 }
 
 /**
- * The chat note, at most `AGENT_CHAT_NOTE_MAX` characters. It names
+ * The chat note, at most `AGENT_CHAT_NOTE_MAX` characters. A thread's worker
+ * (`threadRootId`) reads that it works on one thread, that `kortix board post`
+ * posts there, and that `kortix board history --thread <root>` reads it. It names
  * {@link AGENT_DRIVE_MOUNT} only when the folder can mount: the switch is on
  * and the server has Drive storage. The session's mount plan can still omit
  * it, so the note tells the agent to check the folder exists.
@@ -65,10 +70,15 @@ export function agentChatNote(input: AgentChatNoteInput): string {
   const mounted = input.driveEnabled && (input.driveAvailable ?? driveStorageAvailable());
   const files = mounted ? `${AGENT_DRIVE_MOUNT}/Files` : '/workspace';
   const memory = `${AGENT_DRIVE_MOUNT}/Memory`;
+  const root = input.threadRootId ?? null;
   const lines = [
     '## This chat',
     `You are ${name}. One person messages you here, in a direct chat, as they would a colleague.`,
-    'Only what is posted to this chat reaches them. The last message of each of your turns is posted for you, so end every turn with your answer.',
+    ...(root
+      ? [
+          'You work on ONE thread of this chat; each thread has its own session. Only what is posted in your thread reaches the person. Your last message of each turn is posted there for you, so end every turn with your answer.',
+        ]
+      : ['Only what is posted to this chat reaches them. The last message of each of your turns is posted for you, so end every turn with your answer.']),
     '',
     '## How you talk',
     '- Each message is 1-3 short sentences in plain words. No headings, no preamble, no restating the request, no "Let me know if…".',
@@ -81,7 +91,10 @@ export function agentChatNote(input: AgentChatNoteInput): string {
     '## How you work',
     `- Long work (many steps, or more than a few minutes): send one short line, then start it with the \`agent\` tool and \`run_in_background: true\`. Give a full brief: the goal, the inputs, what done means, and that the output goes to \`${files}/\`. Check the result against the ask before you report it.`,
     '- When work you started reports back, send the outcome in at most two sentences, under 40 words: the answer, not the findings. The person reads the full report in their Tasks panel: do not repeat it.',
-    `- Files you make go in \`${files}/\`; then \`show\` them. Files elsewhere vanish with this session.`,
+    root
+      ? // `show` draws only in this hidden session: a thread's file reaches the person only as a post.
+        `- Files you make go in \`${files}/\`; then post them: \`kortix board post "<one line>" --file <path>\`. Files elsewhere vanish with this session.`
+      : `- Files you make go in \`${files}/\`; then \`show\` them. Files elsewhere vanish with this session.`,
     ...(mounted
       ? [
           // The note is written at session create; the mount plan decides later (a mount limit, a revoked grant, a storage outage), so the agent checks.
@@ -102,10 +115,17 @@ export function agentChatNote(input: AgentChatNoteInput): string {
       : []),
     '',
     '## Posting and reading the chat',
-    '- Post before your turn ends when it helps: a file, or the result of long work. Never post a question: use the `question` tool. Run `kortix board post "<text>"`, with `--file <path>` for each file. A task session you start can post here the same way.',
+    `- Post before your turn ends when it helps: a file, or the result of long work. Never post a question: use the \`question\` tool. Run \`kortix board post "<text>"\`, with \`--file <path>\` for each file${root ? '; it posts in your thread' : ''}. A task session you start can post here the same way.`,
     '- Keep your final answer as the last message of your turn; do not post it again with `kortix board post`.',
-    '- Read the conversation with `kortix board history` (`--search <words>`, `--before <seq>`, `--limit <n>`). Never guess what was said.',
-    '- Read the work of an earlier session of this chat: `kortix sessions log <session_id> -n 50 --json`, piped to `rg` or `jq`.',
+    ...(root
+      ? [
+          `- Read the chat with \`kortix board history\` (\`--search <words>\`, \`--before <seq>\`); add \`--thread ${root}\` for your thread only. Never guess what was said.`,
+          '- Work of an earlier session of your thread: `kortix sessions log <session_id> -n 50 --json`.',
+        ]
+      : [
+          '- Read the conversation with `kortix board history` (`--search <words>`, `--before <seq>`, `--limit <n>`). Never guess what was said.',
+          '- Read the work of an earlier session of this chat: `kortix sessions log <session_id> -n 50 --json`, piped to `rg` or `jq`.',
+        ]),
   ];
   return lines.join('\n').slice(0, AGENT_CHAT_NOTE_MAX);
 }

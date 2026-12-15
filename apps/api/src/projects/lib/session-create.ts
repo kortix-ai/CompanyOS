@@ -2110,6 +2110,8 @@ export async function createProjectSession(rawInput: {
   botChatId?: string | null;
   /** `CreateSessionCommand.botTaskId`: set only by `createAgentChatTask`. Never read from a request body. */
   botTaskId?: string | null;
+  /** `CreateSessionCommand.agentChatThreadRootId`: set only by the agent chat's router. Never read from a request body. */
+  agentChatThreadRootId?: string | null;
 }): Promise<{
   row?: ProjectSessionRow;
   error?: SessionCreateError;
@@ -2421,7 +2423,7 @@ export async function createProjectSession(rawInput: {
     : false;
   // A person's chat with a Bot, v1 (`kortix_bot`, agent-bots/): only `ensureAgentChat` passes the
   // `agent_chats` id as `botChatId`. Any other id falls through to the v0 Bot chat below.
-  const agentChatSession = !front && !watcher && marks.botChatId ? await agentChatSessionContext(project, marks.botChatId) : null;
+  const agentChatSession = !front && !watcher && marks.botChatId ? await agentChatSessionContext(project, marks.botChatId, input.agentChatThreadRootId ?? null) : null;
   // A person's chat with a Bot (`kortix_bot`): only `ensureBotChat` passes `botChatId`; metadata never counts.
   const botContext = !front && !watcher && !agentChatSession && marks.botChatId ? await botSessionRuntimeContext(marks.botChatId, input.userId) : null;
   // Only the platform names a session's Bot: every `kortix.bot.*` key a caller wrote is dropped,
@@ -2527,9 +2529,17 @@ export async function createProjectSession(rawInput: {
       botTaskId: input.botTaskId ?? null,
     });
   }
-  // A v1 Bot chat session (`ensureAgentChat` only): its `chat` run is recorded before the box boots.
+  // A v1 agent chat session: a thread's worker (the chat's router) or a session from before threads.
+  // Its run is recorded before the box boots, so the box already counts as the agent's.
   if (agentChatSession) {
-    await recordAgentChatSessionRun({ chatId: agentChatSession.chatId, sessionId, userId: agentChatSession.userId, title: agentChatSession.title });
+    await recordAgentChatSessionRun({
+      chatId: agentChatSession.chatId,
+      sessionId,
+      userId: agentChatSession.userId,
+      // A worker is titled after its thread (the router's `title`); a session from before threads keeps its chat title.
+      title: (input.agentChatThreadRootId ? titleSourceForCreate(body) : null) ?? agentChatSession.title,
+      threadRootId: input.agentChatThreadRootId ?? null,
+    });
   }
   // A Bot's chat session (`ensureBotChat` only): its run is recorded before the box boots, so the box mounts `/drives/bot`.
   if (botContext && marks.botChatId) {

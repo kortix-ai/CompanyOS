@@ -13,7 +13,9 @@
  * - PATCH upserts the profile switches; another member cannot reach the Bot.
  * - Chat (the session create faked): two concurrent opens make one session;
  *   B gets a chat of their own; a changed identity rotates with one pointer note;
- *   an unknown identity (a prompt file not read) keeps the session.
+ *   an unknown identity (a prompt file not read) keeps the session. The
+ *   route (`POST /bots/:botId/chat`) opens the threaded chat: it creates no
+ *   session (integration-agent-chat-threads.test.ts covers the threads).
  * - Runs: a child run of the chat lists for the Bot and in `/bot-runs`, and
  *   leaves `/bot-runs` when the caller's grant on the Bot is taken away.
  * - The agent gate and the prompt file scope ask the request's own actor; a
@@ -617,11 +619,18 @@ describe('chat', () => {
     expect((await serializeAgentChat(chat!)).previous_session_ids).toEqual([earlier]);
   });
 
-  test('the HTTP route passes a failed create through with its own status and body', async () => {
-    const res = await req('POST', '/bots/ledger/chat', B);
-    // B already has a chat on version v-test; the route computes the real identity, so it rotates and the real create runs (no model here).
-    expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(res.body).toHaveProperty('error');
+  test('the HTTP route with ?threads=1 opens the threaded chat: no session is created or replaced, the session from before threads stays listed', async () => {
+    const [before] = await db.select().from(agentChats).where(and(eq(agentChats.projectId, PROJECT), eq(agentChats.agentName, 'ledger'), eq(agentChats.userId, B)));
+    const sessionsBefore = await db.select({ sessionId: projectSessions.sessionId }).from(projectSessions).where(eq(projectSessions.projectId, PROJECT));
+    // B's chat runs on version v-test and the route computes the real identity: the old open rotated here, the threaded open does not.
+    const res = await req('POST', '/bots/ledger/chat?threads=1', B);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ bot_id: 'ledger', chat_id: before!.chatId, session_id: before!.currentSessionId, generation: 1, workers: [], member_count: 1 });
+    expect(res.body.previous_session_ids[0]).toBe(before!.currentSessionId);
+    const [after] = await db.select().from(agentChats).where(eq(agentChats.chatId, before!.chatId));
+    expect([after!.currentSessionId, after!.generation]).toEqual([before!.currentSessionId, before!.generation]);
+    const sessionsAfter = await db.select({ sessionId: projectSessions.sessionId }).from(projectSessions).where(eq(projectSessions.projectId, PROJECT));
+    expect(sessionsAfter.length).toBe(sessionsBefore.length);
   });
 
   test('the chat sessions stay out of the root session list', async () => {

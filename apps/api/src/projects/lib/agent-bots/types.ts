@@ -51,12 +51,15 @@ export type AgentBotErrorCode =
   | 'bot_reminder_not_found'
   | 'bot_task_not_found'
   | 'bot_task_exists'
-  | 'bot_suggestion_limit';
+  | 'bot_suggestion_limit'
+  | 'bot_thread_limit'
+  | 'message_id_conflict'
+  | 'bot_chat_unavailable';
 
 /** A refusal the routes answer as `{ error, code }` with `status`. */
 export class AgentBotError extends Error {
   constructor(
-    readonly status: 400 | 403 | 404 | 409 | 410,
+    readonly status: 400 | 403 | 404 | 409 | 410 | 429 | 503,
     readonly code: AgentBotErrorCode,
     message: string,
   ) {

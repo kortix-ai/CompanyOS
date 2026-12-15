@@ -26,6 +26,7 @@ import {
 import Hint from '../../primitives/hint';
 import { errorToast, successToast } from '../../primitives/toast';
 import { useSessionIds } from '../../providers/session-ids';
+import { UiLink as Link } from '../../providers/ui-provider';
 import { markdownToPlainText } from '../spaces/space-timeline';
 import { messageTime, replyExcerpt } from './bot-conversation-items';
 import { remindPresets, type RemindPreset } from './tasks/task-model';
@@ -75,7 +76,7 @@ export function messageAge(at: string, locale: string, now: number): string {
   return locale.toLowerCase().startsWith('en') ? label.replace(/\.(?=\s)/g, '') : label;
 }
 
-function MessageAge({ at, align }: { at: string; align: 'start' | 'end' }) {
+export function MessageAge({ at, align }: { at: string; align: 'start' | 'end' }) {
   const locale = useLocale();
   const now = useSyncExternalStore(subscribeClock, () => clockNow, () => 0);
   const iso = messageTime(at);
@@ -109,6 +110,7 @@ export function BotMessageActions({
   time,
   at,
   side = reply ? 'start' : 'end',
+  workHref,
 }: {
   text: string;
   /** A Bot reply (markdown): copy as plain text; its menu adds Copy as Markdown. */
@@ -123,6 +125,8 @@ export function BotMessageActions({
   at?: string;
   /** Which side of the bubble the actions sit on: `start` right of it (a reply, someone else's message), `end` left of it (your own). */
   side?: 'start' | 'end';
+  /** The page of the session that wrote this reply: the menu adds "View work". Absent: no such session. */
+  workHref?: string;
 }) {
   const t = useTranslations('botPage');
   // One copy state for the button and the menu: Copy as Markdown flips the same icon.
@@ -179,6 +183,14 @@ export function BotMessageActions({
           </DropdownMenuItem>
         )}
         {reply && remind ? <RemindMeMenu text={text} /> : null}
+        {reply && workHref ? (
+          <DropdownMenuItem asChild>
+            <Link href={workHref}>
+              <ArrowUpRightIcon />
+              {t('chat.viewWork')}
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

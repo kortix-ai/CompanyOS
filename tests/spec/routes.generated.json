@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2105,
-  "aliases": 838,
+  "count": 2107,
+  "aliases": 839,
   "routes": [
     {
       "method": "GET",
@@ -3270,6 +3270,11 @@
     },
     {
       "method": "GET",
+      "path": "/v1/projects/:workspaceId/bots/:botId/messages",
+      "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/messages"
+    },
+    {
+      "method": "POST",
       "path": "/v1/projects/:workspaceId/bots/:botId/messages",
       "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/messages"
     },
@@ -6735,6 +6740,10 @@
     },
     {
       "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/bots/:botId/messages"
+    },
+    {
+      "method": "POST",
       "path": "/v1/workspaces/:workspaceId/bots/:botId/messages"
     },
     {

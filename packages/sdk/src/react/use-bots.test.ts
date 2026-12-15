@@ -148,13 +148,14 @@ describe('bot reads', () => {
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(reads.map((r) => r[2]));
   });
 
-  test('useBotChat POSTs the chat route on mount and keeps the chat for the session', async () => {
+  test('useBotChat POSTs the threaded chat route (`?threads=1`) on mount and keeps the chat', async () => {
     response = { bot_id: 'B1', user_id: 'u1', session_id: 'S1', generation: 2 };
     const chat = useBotChat('P1', 'B1') as any;
     expect(chat.queryKey).toEqual(qk.project.botChat('P1', 'B1'));
     expect(chat.enabled).toBe(true);
     expect((await chat.queryFn()).session_id).toBe('S1');
-    expect(calls).toEqual([{ method: 'POST', url: `${base}/B1/chat`, body: {} }]);
+    // `threads=1`: the API opens the chat without creating a session; without it, an old client keeps its session.
+    expect(calls).toEqual([{ method: 'POST', url: `${base}/B1/chat?threads=1`, body: {} }]);
     // A refocus must not swap the session under an open thread; a remount asks again.
     expect(chat.refetchOnWindowFocus).toBe(false);
     expect(chat.staleTime).toBe(0);

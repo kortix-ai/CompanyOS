@@ -766,6 +766,10 @@ export const qk = {
     botRuns: (id: string, botId: string) => [...qk.project.bots(id), 'runs', botId] as const,
     /** `listBotMessages` — the pages of the caller's DM with one Bot (`useBotMessages`). Not under `bot`: a Bot write leaves the DM alone. */
     botMessages: (id: string, botId: string) => [...qk.project.bots(id), 'messages', botId] as const,
+    /** `listBotMessages({ thread_root_id })` — the pages of one thread of that DM (`useBotMessages({ threadRootId })`). Under `botMessages`: a send refreshes both. */
+    botThreadMessages: (id: string, botId: string, threadRootId: string) => [...qk.project.botMessages(id, botId), 'thread', threadRootId] as const,
+    /** `getSessionLogPage({ live })` — the newest log page of one thread worker session (`useBotThreadLiveReply`). */
+    botThreadLiveLog: (id: string, sessionId: string) => [...qk.project.bots(id), 'thread-live-log', sessionId] as const,
     /** `listBotInbox` — one Bot's inbox; with a status, that filter of it (under the unfiltered key). */
     botInbox: (id: string, botId: string, status?: string) =>
       status

@@ -1490,7 +1490,7 @@
     "openReviewHint": "Ouvre Review"
   },
   "bots": {
-    "section": "Bots",
+    "section": "Agents",
     "needsYouLabel_one": "{{name}}, {{count}} élément vous attend",
     "needsYouLabel_other": "{{name}}, {{count}} éléments vous attendent",
     "workingLabel": "{{name}}, en cours",
@@ -1515,6 +1515,28 @@
         "change_request": "Demande de modification",
         "goal": "Objectif"
       }
+    },
+    "chat": {
+      "placeholder": "Message à {{name}}",
+      "empty": "Chaque message ouvre un fil. {{name}} y répond.",
+      "reply": "Répondre",
+      "replies_one": "{{count}} réponse",
+      "replies_other": "{{count}} réponses",
+      "replyLabel": "Répondre dans le fil, {{replies}}",
+      "earlierReplies_one": "Afficher {{count}} réponse précédente",
+      "earlierReplies_other": "Afficher {{count}} réponses précédentes",
+      "working": "En cours",
+      "replyingTo": "Réponse à « {{excerpt}} »",
+      "replyingInThread": "Réponse dans le fil",
+      "cancelReply": "Annuler la réponse",
+      "threadLimit": "{{name}} travaille déjà sur 5 fils. Répondez dans l'un d'eux, ou réessayez quand l'un se termine.",
+      "sendFailed": "Envoi impossible. Réessayez.",
+      "loadFailed": "Impossible de charger ce chat.",
+      "tryAgain": "Réessayer",
+      "earlierConversation": "Conversation précédente",
+      "viewWork": "Voir le travail",
+      "notFoundTitle": "Cet agent n’existe plus",
+      "notFoundDescription": "Il a été supprimé, ou vous ne pouvez pas l’utiliser."
     }
   }
 }

@@ -12038,8 +12038,14 @@ export const agentChatRuns = kortixSchema.table(
       .references(() => agentChats.chatId, { onDelete: 'cascade' }),
     sessionId: text('session_id').notNull(),
     parentSessionId: text('parent_session_id'),
-    /** `chat` or `child`. */
+    /**
+     * `thread`: the worker of one thread of the chat (decoupled chat, `chat_threads`
+     * platform `agent_chat`). `child`: background work a worker started. `chat`: the
+     * chat's one session before the decoupled chat (read-only history).
+     */
     trigger: text('trigger').notNull(),
+    /** The thread a `thread` run works on: its root message (`agent_chat_messages.message_id`). */
+    threadRootId: uuid('thread_root_id'),
     requestedByUserId: uuid('requested_by_user_id'),
     title: text('title').default('').notNull(),
     /** `running`, `done` or `failed`. */
@@ -12056,12 +12062,14 @@ export const agentChatRuns = kortixSchema.table(
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
-    check('agent_chat_runs_trigger_check', sql`${table.trigger} in ('chat', 'child')`),
+    check('agent_chat_runs_trigger_check', sql`${table.trigger} in ('chat', 'child', 'thread')`),
     check('agent_chat_runs_status_check', sql`${table.status} in ('running', 'done', 'failed')`),
     uniqueIndex('uniq_agent_chat_runs_session').on(table.sessionId),
     index('idx_agent_chat_runs_chat').on(table.chatId, table.createdAt.desc()),
     // The sweep reads only running runs, oldest first.
     index('idx_agent_chat_runs_running').on(table.createdAt).where(sql`${table.status} = 'running'`),
+    // The worker of a thread, for the open (running workers) and the reply.
+    index('idx_agent_chat_runs_thread').on(table.chatId, table.threadRootId).where(sql`${table.threadRootId} IS NOT NULL`),
   ],
 ).enableRLS();
 
@@ -12135,20 +12143,31 @@ export const agentChatMessages = kortixSchema.table(
     runId: uuid('run_id'),
     /** The task whose session posted it. */
     taskId: uuid('task_id'),
+    /**
+     * The thread the message belongs to: its root's `message_id`. Null for a
+     * top-level message, which is itself a thread root (decoupled chat).
+     */
+    threadRootId: uuid('thread_root_id'),
     text: text('text').notNull(),
     /** Files the message carries: `[{ path, kind }]`. */
     files: jsonb('files').$type<{ path: string; kind: string }[]>().default(sql`'[]'::jsonb`).notNull(),
-    /** `person` (a prompt), `cli` (`kortix board post`) or `auto` (the turn-end post). */
+    /**
+     * `person` (a post or a prompt), `cli` (`kortix chat post`), `auto` (the
+     * turn-end post) or `notice` (an outcome the worker could not report: its
+     * start or its run failed).
+     */
     source: text('source').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     check('agent_chat_messages_author_check', sql`${table.author} in ('person', 'agent')`),
-    check('agent_chat_messages_source_check', sql`${table.source} in ('person', 'cli', 'auto')`),
+    check('agent_chat_messages_source_check', sql`${table.source} in ('person', 'cli', 'auto', 'notice')`),
     // The chat's order, the page read (`seq < before`, newest first) and the next-seq guard.
     uniqueIndex('uniq_agent_chat_messages_seq').on(table.chatId, table.seq),
     // A session's rows by session id, for the session-log purge.
     index('idx_agent_chat_messages_session').on(table.sessionId).where(sql`${table.sessionId} IS NOT NULL`),
+    // One thread in order: the worker's catch-up and the thread view.
+    index('idx_agent_chat_messages_thread').on(table.chatId, table.threadRootId, table.seq).where(sql`${table.threadRootId} IS NOT NULL`),
   ],
 ).enableRLS();
 

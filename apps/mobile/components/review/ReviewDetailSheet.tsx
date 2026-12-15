@@ -588,7 +588,8 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
       },
       confirmMerge: (target: ReviewItem) => {
         confirmOnlyRef.current = true;
-        setConfirming({ item: target, verdict: 'approve' });
+        // The swipe is the decision: it captures the revision of the diff the card shows.
+        setConfirming({ item: target, verdict: 'approve', reviewed: capture(target.id, 'approve') });
       },
       close: closeSheet,
     }));

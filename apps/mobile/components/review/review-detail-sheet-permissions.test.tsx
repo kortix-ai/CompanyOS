@@ -556,6 +556,7 @@ describe('review sheet verdicts', () => {
   });
 
   test("the deck's right swipe opens the same Merge confirm without the sheet; Cancel leaves the sheet closed", () => {
+    revisionOnScreen = 4;
     renderAs(HIGH, MANAGER);
     act(() => sheetRef.current.confirmMerge(HIGH));
     expect(sendCalls).toEqual([]);
@@ -573,6 +574,8 @@ describe('review sheet verdicts', () => {
     act(() => confirm.props.onPress());
     expect(sendCalls).toHaveLength(1);
     expect(sendCalls[0]).toMatchObject({ itemId: 'cr:42', verdict: 'approve', kind: 'change', number: 7 });
+    // The swipe captured the revision the card showed: a held change needs it.
+    expect(JSON.stringify(sendCalls[0])).toContain('"expectedRevision":4');
   });
 
   test('canceling the Merge confirm sends nothing and closes the dialog', () => {

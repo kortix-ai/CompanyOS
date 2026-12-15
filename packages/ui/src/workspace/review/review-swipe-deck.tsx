@@ -50,7 +50,7 @@ import { OutputBody } from './review-detail';
 import { crChangeRequestId, formatItemAge } from './review-actions';
 import { ROW_TILE, reviewKindLabel } from './review-meta';
 import { reviewSwipeVerdicts } from './review-swipe';
-import { mergeNeedsConfirm } from './review-v2';
+import { isUnrated, mergeNeedsConfirm } from './review-v2';
 import { RiskBadge } from './risk-badge';
 import { riskReasonLines } from './risk-copy';
 import type { ReviewedAccept, ReviewItem } from './types';
@@ -582,7 +582,7 @@ function CardBody({ item }: { item: ReviewItem }) {
           <p className="text-muted-foreground text-base text-pretty">{item.summary}</p>
         ) : null}
         {/* Why a change is not low risk, before a swipe merges it. */}
-        {item.kind === 'change' && (item.risk === 'medium' || item.risk === 'high') ? (
+        {item.kind === 'change' && (item.risk === 'medium' || item.risk === 'high') && !isUnrated(item) ? (
           <RiskBadge
             risk={item.risk}
             reason={riskReasonLines(item.detail, (key, values) => tRisk(key as never, values as never))[0]}

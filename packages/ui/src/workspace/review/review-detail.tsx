@@ -1931,7 +1931,8 @@ export function ReviewDetail({
     ? riskReasonLines(confirmChange.detail, (key, values) => tRisk(key as never, values as never))[0]
     : undefined;
   // Not rated yet (no reasons from the server, no level set by a person): say so, not a level.
-  const confirmUnrated = confirmChange ? isUnrated(confirmChange) : false;
+  // The server's rating, as the gate reads it: a level picked but not yet saved does not hide it.
+  const confirmUnrated = change ? isUnrated(change) : false;
 
   // The inbox's keys, called from its keydown handler.
   const requestSeq = useRef(0);

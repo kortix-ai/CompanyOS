@@ -720,6 +720,53 @@ describe('a workspace key\'s scope caps what a config grant gives', () => {
   });
 });
 
+describe('AD77: an agent whose own rules leave project.file.read out reads no config path outside /Agents, whatever is shared with it', () => {
+  const shared: FolderGrant[] = [
+    { path: '/Config/workflows/daily.md', level: 'read', principalType: 'agent', principalId: 'sa' },
+    { path: '/Config/workflows/weekly.md', level: 'write', principalType: 'agent', principalId: 'sa' },
+    { path: '/Skills/triage', level: 'manage', principalType: 'agent', principalId: 'sa' },
+    { path: '/Agents/alpha.yaml', level: 'read', principalType: 'agent', principalId: 'sa' },
+  ];
+  const agent = (fileRead: boolean): ConfigAccessFacts => ({ kind: 'agent', root: 'kortix.yaml', grants: shared, fileRead, seeded: true });
+  const facts = { writes: new Set<string>(), hidden: null };
+
+  test('configAccessLevel: none in /Config and /Skills, the grant in /Agents; with project.file.read every grant counts', () => {
+    expect(configAccessLevel('workflows/daily.md', facts, agent(false))).toBe('none');
+    expect(configAccessLevel('workflows/weekly.md', facts, agent(false))).toBe('none');
+    expect(configAccessLevel('skills/triage/SKILL.md', facts, agent(false))).toBe('none');
+    expect(configAccessLevel('agents/alpha.yaml', facts, agent(false))).toBe('read');
+    expect(configAccessLevel('workflows/daily.md', facts, agent(true))).toBe('read');
+    expect(configAccessLevel('workflows/weekly.md', facts, agent(true))).toBe('write');
+    expect(configAccessLevel('skills/triage/SKILL.md', facts, agent(true))).toBe('manage');
+  });
+
+  test('a person keeps what is shared with them without project.file.read (the cap is the agent\'s own rules, not a role)', () => {
+    const person: ConfigAccessFacts = { kind: 'person', root: 'kortix.yaml', grants: shared.map((g) => ({ ...g, principalType: 'user' as const, principalId: 'ana' })), fileRead: false };
+    expect(configAccessLevel('workflows/daily.md', facts, person)).toBe('read');
+    expect(configAccessLevel('skills/triage/SKILL.md', facts, person)).toBe('manage');
+  });
+
+  test('configTreeTopLevel: a grant on /Config or /Skills gives the agent none there', () => {
+    const tops: FolderGrant[] = [
+      { path: '/Config', level: 'write', principalType: 'agent', principalId: 'sa' },
+      { path: '/Skills', level: 'read', principalType: 'agent', principalId: 'sa' },
+      { path: '/Agents', level: 'read', principalType: 'agent', principalId: 'sa' },
+    ];
+    const at = (fileRead: boolean) => Object.fromEntries(['/Agents', '/Skills', '/Config'].map((top) => [top, configTreeTopLevel(top, new Set(), { kind: 'agent', root: 'kortix.yaml', grants: tops, fileRead, seeded: true })]));
+    expect(at(false)).toEqual({ '/Agents': 'read', '/Skills': 'none', '/Config': 'none' });
+    expect(at(true)).toEqual({ '/Agents': 'read', '/Skills': 'read', '/Config': 'write' });
+  });
+
+  test('configShareLevel: the access dialog answers the same, from IAM\'s project.file.read for the agent', () => {
+    const at = (tree: string, may: (action: string) => boolean) => configShareLevel(tree, 'kortix.yaml', may, { kind: 'agent', grants: shared, seeded: true });
+    expect(at('/Config/workflows/daily.md', holds())).toBe('none');
+    expect(at('/Skills/triage', holds())).toBe('none');
+    expect(at('/Agents/alpha.yaml', holds())).toBe('read');
+    expect(at('/Config/workflows/daily.md', holds('project.file.read'))).toBe('read');
+    expect(at('/Skills/triage', holds('project.file.read'))).toBe('manage');
+  });
+});
+
 describe('configShareLevel: the read scope and the key scope', () => {
   const may = holds(AGENT, 'project.file.read');
   const person = (grants: FolderGrant[] = [], keyScopes?: ConfigAccessFacts['keyScopes']) => ({ kind: 'person' as const, grants, ...(keyScopes ? { keyScopes } : {}) });
@@ -1188,9 +1235,10 @@ describe('PR4c (A7.5, M4 + AD39): write may change an agent\'s skills list; addi
     // /Skills itself (every skill, those added later too): its rule, or a grant on it.
     expect(treeReadLevel('/Skills', { ...base, fileRead: true })).toBe('read');
     expect(treeReadLevel('/Skills', { ...base, grants: read })).toBe('none');
-    // A seeded agent reads by its grants only (T10).
+    // A seeded agent reads by its grants only (T10), within its own rules (AD77): without project.file.read a grant outside /Agents gives none.
     expect(treeReadLevel('/Skills/vault', { ...base, kind: 'agent', seeded: true, fileRead: true })).toBe('none');
-    expect(treeReadLevel('/Skills/vault', { ...base, kind: 'agent', seeded: true, grants: read })).toBe('read');
+    expect(treeReadLevel('/Skills/vault', { ...base, kind: 'agent', seeded: true, fileRead: true, grants: read })).toBe('read');
+    expect(treeReadLevel('/Skills/vault', { ...base, kind: 'agent', seeded: true, grants: read })).toBe('none');
     // A key whose scope leaves project.file.read out reads no skill through a grant.
     expect(treeReadLevel('/Skills/vault', { ...base, grants: read, keyScopes: { permissions: ['project.read'] } })).toBe('none');
   });

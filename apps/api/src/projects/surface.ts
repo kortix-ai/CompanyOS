@@ -576,3 +576,6 @@ export {
   recordBootRelayTiming,
   recordProvisionTiming,
 } from './speed/session-timings';
+
+// Review automation (flag `review_automation`): the reminder and dismiss passes (consumed by worker/jobs/review-*).
+export { runReviewRemindersTick, runReviewStaleDismissTick } from './review-waiting-tick';

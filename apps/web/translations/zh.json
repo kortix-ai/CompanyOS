@@ -22869,7 +22869,8 @@
     "enabledToast": "管理员现在可以打开私密会话、频道和文件夹",
     "disabledToast": "私密工作再次仅限所有者",
     "failedToast": "无法更新此设置",
-    "shareDisclosure": "无论你在这里如何选择，工作区所有者和管理员都可以打开此工作区中的所有会话。"
+    "shareDisclosure": "无论你在这里如何选择，工作区所有者和管理员都可以打开此工作区中的所有会话。",
+    "shareSaveUnconfirmed": "无法确认访问权限是否已更改。请重新加载页面，确认谁有访问权限后再保存。"
   },
   "dataBoundary": {
     "label": "欧盟数据边界",

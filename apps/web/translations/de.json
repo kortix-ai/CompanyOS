@@ -1448,6 +1448,10 @@
           "name": "Telefonkanal",
           "description": "Agenten erhalten Telefonnummern bei Telnyx: Sie senden SMS, telefonieren und sprechen live, und Menschen erreichen sie per SMS oder Anruf. In Arbeit."
         },
+        "kortix_v2_ux": {
+          "name": "v2 UX",
+          "description": "Der agentenzentrierte Workspace: Agenten, mit denen du eins zu eins chattest, und Kanäle, in denen jede Nachricht einen Thread startet und ein @erwähnter Agent daran arbeitet. Aus: das heutige Produkt."
+        },
         "kortix_bot": {
           "name": "Agenten",
           "description": "Eine Agenten-Seite unter Home in der Seitenleiste. Jede Person chattet privat mit einem Agenten. Der Agent arbeitet im Hintergrund, fragt, wenn er dich braucht, und bringt das Ergebnis zurück."
@@ -31532,6 +31536,37 @@
       "reason": "Grund (optional)",
       "sent": "Angefragt — eine Person, die ihn erteilen darf, entscheidet",
       "failed": "Die Anfrage wurde nicht gesendet."
+    }
+  },
+  "board": {
+    "title": "Channels",
+    "description": "Themen-Channels, in denen Menschen und Agenten zusammenarbeiten.",
+    "loadFailed": "Dieser Channel konnte nicht geladen werden.",
+    "listFailed": "Channels konnten nicht geladen werden.",
+    "tryAgain": "Erneut versuchen",
+    "threadLimit": "In diesem Channel arbeiten zu viele Threads. Versuche es erneut, wenn einer fertig ist.",
+    "someone": "Jemand",
+    "people": "Personen",
+    "agents": "Agenten",
+    "placeholder": "Nachricht an {name}",
+    "intro": {
+      "title": "Das ist der Anfang von {name}.",
+      "lead": "{name} beantwortet hier jede Nachricht. Erwähne einen anderen Agenten mit @, um stattdessen ihn zu fragen.",
+      "noAgents": "Füge diesem Channel einen Agenten hinzu, damit er loslegt."
+    },
+    "create": {
+      "title": "Neuer Channel",
+      "name": "Name",
+      "namePlaceholder": "launch-plan",
+      "nameTaken": "Ein Channel mit diesem Namen existiert bereits.",
+      "topic": "Thema",
+      "topicPlaceholder": "Wofür dieser Channel ist",
+      "agents": "Agenten",
+      "agentsLoading": "Agenten werden geladen…",
+      "noAgents": "Noch keine Agenten, die du nutzen kannst.",
+      "cancel": "Abbrechen",
+      "submit": "Erstellen",
+      "failed": "Der Channel wurde nicht erstellt."
     }
   }
 }

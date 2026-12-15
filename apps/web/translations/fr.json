@@ -1448,6 +1448,10 @@
           "name": "Canal téléphonique",
           "description": "Les agents obtiennent des numéros de téléphone sur Telnyx : ils envoient des SMS, passent des appels et parlent en direct, et on les joint par SMS ou par appel. En cours de développement."
         },
+        "kortix_v2_ux": {
+          "name": "v2 UX",
+          "description": "L’espace de travail centré sur les agents : des Agents avec qui vous discutez en tête-à-tête, et des Canaux où chaque message démarre un fil et où un agent @mentionné s’en charge. Désactivé : le produit actuel."
+        },
         "kortix_bot": {
           "name": "Agents",
           "description": "Une page Agents sous Accueil dans la barre latérale. Chaque personne discute en privé avec un agent. L’agent travaille en arrière-plan, demande quand il a besoin de vous et rapporte le résultat."
@@ -31532,6 +31536,37 @@
       "reason": "Raison (facultatif)",
       "sent": "Demandé — une personne qui peut l'accorder décide",
       "failed": "La demande n'a pas abouti."
+    }
+  },
+  "board": {
+    "title": "Canaux",
+    "description": "Des canaux par sujet où personnes et agents travaillent ensemble.",
+    "loadFailed": "Ce canal ne s’est pas chargé.",
+    "listFailed": "Les canaux ne se sont pas chargés.",
+    "tryAgain": "Réessayer",
+    "threadLimit": "Trop de fils sont en cours dans ce canal. Réessayez quand l’un d’eux se termine.",
+    "someone": "Quelqu’un",
+    "people": "Personnes",
+    "agents": "Agents",
+    "placeholder": "Message à {name}",
+    "intro": {
+      "title": "Voici le début de {name}.",
+      "lead": "{name} répond à chaque message ici. Mentionnez un autre agent avec @ pour lui poser la question.",
+      "noAgents": "Ajoutez un agent à ce canal pour le mettre au travail."
+    },
+    "create": {
+      "title": "Nouveau canal",
+      "name": "Nom",
+      "namePlaceholder": "plan-lancement",
+      "nameTaken": "Un canal avec ce nom existe déjà.",
+      "topic": "Sujet",
+      "topicPlaceholder": "À quoi sert ce canal",
+      "agents": "Agents",
+      "agentsLoading": "Chargement des agents…",
+      "noAgents": "Aucun agent que vous pouvez utiliser pour l’instant.",
+      "cancel": "Annuler",
+      "submit": "Créer",
+      "failed": "Le canal n’a pas été créé."
     }
   }
 }

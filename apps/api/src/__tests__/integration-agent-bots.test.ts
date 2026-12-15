@@ -1,6 +1,6 @@
 /**
  * Integration test (real local DB, real routes, real git): Bots v1, a Bot is
- * a primary agent (flag `kortix_bot`, projects/lib/agent-bots/).
+ * a primary agent (flag `kortix_v2_ux`, projects/lib/agent-bots/).
  *
  * People: OWNER (account owner, project manager: holds `project.agent.write`),
  * A and B (project members with a grant on the `ledger` agent), OUTSIDER (a
@@ -112,7 +112,7 @@ beforeAll(async () => {
   upstream = createLocalGitUpstream('agent-bots', { 'kortix.yaml': MANIFEST, 'prompts/big-desk.md': UNREADABLE_PROMPT, 'prompts/vault-keeper.md': VAULT_PROMPT });
   await db.insert(accounts).values({ accountId: ACCOUNT, name: 'agent-bots-test' });
   await db.insert(projects).values([
-    { splitPending: true, projectId: PROJECT, accountId: ACCOUNT, name: 'agent-bots', repoUrl: upstream.repoUrl, metadata: { experimental: { kortix_bot: true } } },
+    { splitPending: true, projectId: PROJECT, accountId: ACCOUNT, name: 'agent-bots', repoUrl: upstream.repoUrl, metadata: { experimental: { kortix_v2_ux: true } } },
     { splitPending: true, projectId: FLAG_OFF_PROJECT, accountId: ACCOUNT, name: 'agent-bots-off', repoUrl: upstream.repoUrl, metadata: {} },
   ]);
   for (const id of USERS) {
@@ -215,22 +215,22 @@ describe('create', () => {
   test('a new Bot starts with the capabilities the workspace has on at create time, as an explicit list', async () => {
     const profileOf = async (agentName: string) =>
       (await db.select().from(agentProfiles).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, agentName))))[0];
-    await db.update(projects).set({ metadata: { experimental: { kortix_bot: true, agent_vault: true, agent_payments: false } } }).where(eq(projects.projectId, PROJECT));
+    await db.update(projects).set({ metadata: { experimental: { kortix_v2_ux: true, agent_vault: true, agent_payments: false } } }).where(eq(projects.projectId, PROJECT));
     try {
       const vault = await req('POST', '/bots', A, { name: 'Vault Clerk' });
       expect(vault.status).toBe(201);
       expect((await profileOf('vault-clerk'))?.capabilities).toEqual(['vault']);
       expect(vault.body.capabilities).toEqual(['vault']);
       // A flag turned on later is not added: the list stays as it was written.
-      await db.update(projects).set({ metadata: { experimental: { kortix_bot: true, agent_vault: true, agent_payments: true } } }).where(eq(projects.projectId, PROJECT));
+      await db.update(projects).set({ metadata: { experimental: { kortix_v2_ux: true, agent_vault: true, agent_payments: true } } }).where(eq(projects.projectId, PROJECT));
       expect((await req('GET', '/bots/vault-clerk', A)).body.capabilities).toEqual(['vault']);
       // No capability flag on: an empty list.
-      await db.update(projects).set({ metadata: { experimental: { kortix_bot: true } } }).where(eq(projects.projectId, PROJECT));
+      await db.update(projects).set({ metadata: { experimental: { kortix_v2_ux: true } } }).where(eq(projects.projectId, PROJECT));
       const none = await req('POST', '/bots', A, { name: 'Plain Clerk' });
       expect(none.status).toBe(201);
       expect((await profileOf('plain-clerk'))?.capabilities).toEqual([]);
     } finally {
-      await db.update(projects).set({ metadata: { experimental: { kortix_bot: true } } }).where(eq(projects.projectId, PROJECT));
+      await db.update(projects).set({ metadata: { experimental: { kortix_v2_ux: true } } }).where(eq(projects.projectId, PROJECT));
     }
   });
 
@@ -663,7 +663,7 @@ describe('chat', () => {
     expect(JSON.stringify(list.body)).not.toContain(chat!.currentSessionId!);
   });
 
-  test('with kortix_bot turned off, the chat sessions list at the root again', async () => {
+  test('with kortix_v2_ux turned off, the chat sessions list at the root again', async () => {
     const [chat] = await db.select().from(agentChats).where(and(eq(agentChats.projectId, PROJECT), eq(agentChats.agentName, 'ledger'), eq(agentChats.userId, A)));
     await db.update(projects).set({ metadata: {} }).where(eq(projects.projectId, PROJECT));
     try {
@@ -671,7 +671,7 @@ describe('chat', () => {
       expect(list.status).toBe(200);
       expect(JSON.stringify(list.body)).toContain(chat!.currentSessionId!);
     } finally {
-      await db.update(projects).set({ metadata: { experimental: { kortix_bot: true } } }).where(eq(projects.projectId, PROJECT));
+      await db.update(projects).set({ metadata: { experimental: { kortix_v2_ux: true } } }).where(eq(projects.projectId, PROJECT));
     }
   });
 
@@ -704,7 +704,7 @@ describe('chat', () => {
       sessionId: child, accountId: ACCOUNT, projectId: PROJECT, branchName: child, agentName: 'ledger', status: 'running',
       createdBy: A, visibility: 'private', spaceId: null, metadata: {}, parentSessionId: chat!.currentSessionId,
     });
-    await recordAgentChatChildRun({ projectMetadata: { experimental: { kortix_bot: true } }, sessionId: child, parentSessionId: chat!.currentSessionId!, brief: 'Total the invoices. Then report.' });
+    await recordAgentChatChildRun({ projectMetadata: { experimental: { kortix_v2_ux: true } }, sessionId: child, parentSessionId: chat!.currentSessionId!, brief: 'Total the invoices. Then report.' });
     const runs = (await req('GET', '/bots/ledger/runs', A)).body.runs;
     expect(runs).toHaveLength(1);
     expect(runs[0]).toMatchObject({ bot_id: 'ledger', session_id: child, trigger: 'child', status: 'running', title: 'Total the invoices.' });
@@ -791,7 +791,7 @@ describe('chat', () => {
 
 describe('capabilities along a spawn chain', () => {
   test('a chain deeper than the walk withholds every capability whose flag is on (fail closed)', async () => {
-    const metadata = { experimental: { kortix_bot: true, agent_vault: true } };
+    const metadata = { experimental: { kortix_v2_ux: true, agent_vault: true } };
     const ids = Array.from({ length: CAPABILITY_CHAIN_MAX_DEPTH + 2 }, () => crypto.randomUUID());
     // ids[0] is the root; each next session was spawned by the one before it (the server-written edge).
     await db.insert(projectSessions).values(

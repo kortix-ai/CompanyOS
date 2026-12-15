@@ -91,7 +91,7 @@ export function AgentIdentity({
   projectId: string;
   bot: Bot;
   readOnly?: boolean;
-  /** The editor with `kortix_bot` on: no card around the rows. */
+  /** The editor with `kortix_v2_ux` on: no card around the rows. */
   simple?: boolean;
 }) {
   const group = simple ? FLUSH_ROW_GROUP_CLASS : undefined;
@@ -153,7 +153,7 @@ export function AgentIdentity({
  * folder). The folder and its files stay when the switch goes off; the
  * agent's sessions only stop mounting it.
  *
- * `simple` (the editor with `kortix_bot` on): the switch is alone in the
+ * `simple` (the editor with `kortix_v2_ux` on): the switch is alone in the
  * control slot, "Open" is a text link in the description, and the row has no
  * card. Off: the earlier row, "Open" a button beside the switch.
  */

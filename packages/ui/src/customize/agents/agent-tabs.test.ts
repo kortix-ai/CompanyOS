@@ -149,7 +149,7 @@ describe('YAML_KEY_ROW', () => {
   });
 });
 
-// ─── The one agent editor (flag `kortix_bot`) ───────────────────────────────
+// ─── The one agent editor (flag `kortix_v2_ux`) ───────────────────────────────
 
 const row = (params: Partial<Record<'tab' | 'view' | 'section', string>>, rows: readonly AgentEditorRow[] = AGENT_EDITOR_ROWS) =>
   resolveAgentEditorRow({ tab: params.tab ?? null, view: params.view ?? null, section: params.section ?? null }, rows);
@@ -279,7 +279,7 @@ describe('the one editor nav', () => {
   });
 });
 
-// ─── The simple nav (flag `kortix_bot` on): three groups, merged rows ───────
+// ─── The simple nav (flag `kortix_v2_ux` on): three groups, merged rows ───────
 
 const simple = (params: Partial<Record<'tab' | 'view' | 'section', string>>, rows: readonly AgentEditorRow[] = AGENT_EDITOR_ROWS_SIMPLE) =>
   resolveAgentEditorRow({ tab: params.tab ?? null, view: params.view ?? null, section: params.section ?? null }, rows, { simple: true });

@@ -939,7 +939,7 @@ export async function driveSubjectFor(
   projectRights?: (action: ProjectFolderRight) => Promise<boolean>,
   /**
    * The person holds `project.agent.write` (the request's own credential);
-   * absent: no. With `kortix_bot` on it gives write on every primary agent's
+   * absent: no. With `kortix_v2_ux` on it gives write on every primary agent's
    * own folder (`agentFolderGrantsFor`).
    */
   mayWriteAgents: () => Promise<boolean> = async () => false,
@@ -987,7 +987,7 @@ export async function driveSubjectFor(
       grants = [...grants, { path: bot.path, level: bot.level, principalType: 'user', principalId: userId, source: 'system' }];
     }
   }
-  // With `kortix_bot` on, a primary agent's own folder (`/Agents/<agent>`) the same way, whatever
+  // With `kortix_v2_ux` on, a primary agent's own folder (`/Agents/<agent>`) the same way, whatever
   // `shared_drives` says: read for an agent the person may run, write for one they configure. A
   // session's own credential reaches its session's agent folder, as the session mounts it.
   if (state.kortixBot && drive.kind === 'project' && drive.projectId) {
@@ -1486,7 +1486,7 @@ async function sessionFacts(sessionId: string, lock = false): Promise<SessionFac
  * channels outside senders prompt (email, Telegram, Discord, phone: a session
  * created from 2026-12 on also carries the reach mark from its insert,
  * ./session-reach.ts `OUTSIDE_SENDER_SOURCES`), and a Bot's chat (`bot`, flag
- * `kortix_bot`). A Bot chat is created by the Bot's
+ * `kortix_v2_ux`). A Bot chat is created by the Bot's
  * owner and can be shared with more people at any time while its box runs;
  * a box mounts its folders once, at boot, so the owner's folder never mounts
  * in it, not even while only the owner is in the chat.
@@ -1552,7 +1552,7 @@ function botFolderOfSession(projectId: string, sessionId: string): Promise<strin
   return import('../projects/surface').then(({ botSessionFolder }) => botSessionFolder(projectId, sessionId));
 }
 
-/** A session of a Bot (flag `kortix_bot`): never one person's own, whoever created it. */
+/** A session of a Bot (flag `kortix_v2_ux`): never one person's own, whoever created it. */
 async function isBotSession(projectId: string, sessionId: string): Promise<boolean> {
   return (await botFolderOfSession(projectId, sessionId)) !== null;
 }
@@ -1622,7 +1622,7 @@ async function ownPicksOn(drive: DriveRow, own: string, paths: readonly string[]
  * /drives/me, and with `shared_drives` on the shared Drives added to its
  * agent. Nothing through the project. Project admins get no folder by role here: a session sees only what
  * a grant gives it, so nobody's private folder lands in an admin's session. A Bot session (its chat or a
- * child it started, flag `kortix_bot`) also mounts the Bot's folder `/Bots/<bot_id>` read-write at /drives/bot.
+ * child it started, flag `kortix_v2_ux`) also mounts the Bot's folder `/Bots/<bot_id>` read-write at /drives/bot.
  */
 export async function planSessionDrives(input: {
   accountId: string;
@@ -1659,7 +1659,7 @@ export async function planSessionDrives(input: {
   ]);
   // A channel's folder wins over a space's: a session in both mounts the channel's.
   const spaceFolder = channelSpaceFolder ?? groupFolder;
-  // With `kortix_bot` on, the agent's own folder (`/Agents/<agent>`): its Bot chat's agent, else the
+  // With `kortix_v2_ux` on, the agent's own folder (`/Agents/<agent>`): its Bot chat's agent, else the
   // nearest primary agent on its spawn chain, unless its switch is off (drives/agent-folder.ts).
   const agentFolder = state.kortixBot ? await sessionAgentFolder(projectId, sessionId) : null;
   const own = owner ? personalFolderFor(grants, owner) : null;
@@ -1677,7 +1677,7 @@ export async function planSessionDrives(input: {
   // With `chat` on, a public channel's or a DM's folder mounts in its threads
   // and their workers the same way (`spaceFolder`).
   // With `session_groups` on, a space's folder mounts in its sessions and
-  // their children the same way. With `kortix_bot` on, a Bot's folder mounts
+  // their children the same way. With `kortix_v2_ux` on, a Bot's folder mounts
   // in its chat and the children it starts. Once the import made `/Project`,
   // no grant anyone made in it is a candidate: it mounts only as `projectFolder`.
   const { projectFolderMade, pathAccess } = state;
@@ -3068,7 +3068,7 @@ export async function moveDriveFolder(drive: DriveRow, from: string, to: string,
 /** Where a session's agent reads which folders it has and what needs attention. */
 export const DRIVE_NOTES_PATH = '/drives/README.md';
 
-/** The agent's own folder (`/Agents/<agent>` at /drives/agent, Bots `kortix_bot`). */
+/** The agent's own folder (`/Agents/<agent>` at /drives/agent, Bots `kortix_v2_ux`). */
 function isAgentOwnMount(m: Pick<RecordedDriveMount, 'mountPath' | 'subdir'>): boolean {
   return m.mountPath === AGENT_MOUNT_PATH && isAgentFolder(m.subdir);
 }

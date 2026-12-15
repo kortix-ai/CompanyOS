@@ -2255,6 +2255,20 @@
       "when": 1797319484028,
       "tag": "20261215072444_review_waiting_notification_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 322,
+      "version": "7",
+      "when": 1797341344320,
+      "tag": "20261215132904_board_channels",
+      "breakpoints": true
+    },
+    {
+      "idx": 323,
+      "version": "7",
+      "when": 1797345706424,
+      "tag": "20261215144146_agent_chat_message_artifacts",
+      "breakpoints": true
     }
   ]
 }

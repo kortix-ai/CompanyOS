@@ -188,7 +188,7 @@ export function useAgentDraft(
   initial: AgentConfigBlock,
   /**
    * Clearing the last saved behavior key saves as an empty `behavior`, so a
-   * Reset clears it (the simpler settings, flag `kortix_bot`). Off: the
+   * Reset clears it (the simpler settings, flag `kortix_v2_ux`). Off: the
    * earlier behavior, where the block omits `behavior` and the API keeps it.
    */
   { clearsLastBehaviorKey = false }: { clearsLastBehaviorKey?: boolean } = {},

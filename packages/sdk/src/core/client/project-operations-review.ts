@@ -76,13 +76,13 @@ export function bindProjectOperationsReview(projectId: string) {
     },
 
     /**
-     * What waits on the caller across the workspace (`kortix_bot` flag):
+     * What waits on the caller across the workspace (`kortix_v2_ux` flag):
      * `{ items, resolved_today, by_bot }`. `{ bot }` keeps one Bot's items.
      */
     needsYou: (options?: P.NeedsYouOptions) => P.getNeedsYou(projectId, options),
 
     /**
-     * Bots (`kortix_bot` flag). v1: a Bot is a primary agent; `bot_id` is its
+     * Bots (`kortix_v2_ux` flag). v1: a Bot is a primary agent; `bot_id` is its
      * slug. `chat(botId)` gets or creates the caller's one-to-one chat; open
      * its `session_id` as a session.
      */
@@ -139,6 +139,28 @@ export function bindProjectOperationsReview(projectId: string) {
         add: (botId: string, principalType: P.BotMemberPrincipalType, principalId: string) => P.addBotMember(projectId, botId, principalType, principalId),
         remove: (botId: string, principalType: P.BotMemberPrincipalType, principalId: string) =>
           P.removeBotMember(projectId, botId, principalType, principalId),
+      },
+    },
+
+    /**
+     * The Board (`kortix_v2_ux` flag). `channels`: the workspace's topic
+     * channels. A message that names an agent of the channel wakes it in the
+     * message's thread; a message that names none wakes nothing.
+     */
+    board: {
+      channels: {
+        /** The workspace's channels, newest activity first. */
+        list: () => P.listBoardChannels(projectId),
+        create: (input: P.BoardChannelCreateInput) => P.createBoardChannel(projectId, input),
+        get: (channelId: string) => P.getBoardChannel(projectId, channelId),
+        /** Change the topic, or replace the agents. */
+        update: (channelId: string, input: P.BoardChannelUpdateInput) => P.updateBoardChannel(projectId, channelId, input),
+        /** One page of the channel's messages, oldest first: `{ messages, has_more }`. `{ thread_root_id }` reads one thread. */
+        messages: (channelId: string, options?: P.BotMessageListOptions) => P.listBoardChannelMessages(projectId, channelId, options),
+        /** Post a person's message: `{ message_id, text, files?, thread_root_id?, agent_name? }` → the stored message. */
+        post: (channelId: string, body: P.BoardChannelMessageInput) => P.postBoardChannelMessage(projectId, channelId, body),
+        /** The sessions working on the channel's threads, running first. */
+        workers: (channelId: string) => P.listBoardChannelWorkers(projectId, channelId),
       },
     },
 

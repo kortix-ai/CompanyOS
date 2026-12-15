@@ -1448,6 +1448,10 @@
           "name": "Canal telefónico",
           "description": "Los agentes obtienen números de teléfono en Telnyx: envían SMS, hacen llamadas y hablan en directo, y las personas los contactan por SMS o llamada. En desarrollo."
         },
+        "kortix_v2_ux": {
+          "name": "v2 UX",
+          "description": "El espacio de trabajo centrado en agentes: Agentes con los que chateas uno a uno y Canales donde cada mensaje inicia un hilo y un agente @mencionado trabaja en él. Desactivado: el producto actual."
+        },
         "kortix_bot": {
           "name": "Agentes",
           "description": "Una página de Agentes bajo Inicio en la barra lateral. Cada persona chatea en privado con un agente. El agente trabaja en segundo plano, pregunta cuando te necesita y trae el resultado."
@@ -31532,6 +31536,37 @@
       "reason": "Motivo (opcional)",
       "sent": "Solicitado — decide una persona que puede concederlo",
       "failed": "La solicitud no se envió."
+    }
+  },
+  "board": {
+    "title": "Canales",
+    "description": "Canales por tema donde personas y agentes trabajan juntos.",
+    "loadFailed": "Este canal no se cargó.",
+    "listFailed": "Los canales no se cargaron.",
+    "tryAgain": "Reintentar",
+    "threadLimit": "Hay demasiados hilos trabajando en este canal. Inténtalo de nuevo cuando termine uno.",
+    "someone": "Alguien",
+    "people": "Personas",
+    "agents": "Agentes",
+    "placeholder": "Mensaje a {name}",
+    "intro": {
+      "title": "Este es el comienzo de {name}.",
+      "lead": "{name} responde a cada mensaje aquí. Menciona a otro agente con @ para preguntarle a él.",
+      "noAgents": "Añade un agente a este canal para ponerlo a trabajar."
+    },
+    "create": {
+      "title": "Nuevo canal",
+      "name": "Nombre",
+      "namePlaceholder": "plan-lanzamiento",
+      "nameTaken": "Ya existe un canal con este nombre.",
+      "topic": "Tema",
+      "topicPlaceholder": "Para qué es este canal",
+      "agents": "Agentes",
+      "agentsLoading": "Cargando agentes…",
+      "noAgents": "Aún no hay agentes que puedas usar.",
+      "cancel": "Cancelar",
+      "submit": "Crear",
+      "failed": "No se creó el canal."
     }
   }
 }

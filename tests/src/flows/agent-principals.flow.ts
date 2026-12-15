@@ -2096,8 +2096,8 @@ flow(
         const own = await ctx.client.as(asker).get('/v1/workspaces/:projectId/grant-requests', { params });
         if (!own.text().includes(requestId)) throw new Error(`the asker does not see their own request: ${own.text()}`);
       });
-      await ctx.step("with Needs you on (kortix_bot), the owner's list holds the request no session carries, linked to Settings › Access", async () => {
-        await world.setFeature('kortix_bot', true);
+      await ctx.step("with Needs you on (kortix_v2_ux), the owner's list holds the request no session carries, linked to Settings › Access", async () => {
+        await world.setFeature('kortix_v2_ux', true);
         const needs = await world.owner.get('/v1/workspaces/:projectId/needs-you', { params });
         needs.status(200);
         const item = needs.json<{ items: Array<{ id: string; kind: string; href: string; session_id: string | null }> }>().items.find((i) => i.id === `ask:grant:${requestId}`);

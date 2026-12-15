@@ -1,5 +1,5 @@
 /**
- * `agent_profiles` (v1, flag `kortix_bot`): what the platform keeps about one
+ * `agent_profiles` (v1, flag `kortix_v2_ux`): what the platform keeps about one
  * agent and the agent may never write itself (kortix.yaml is
  * agent-writable): the Personal Bot's owner, its own Drive folder switch and
  * its capability list. A missing row means the defaults: no owner, Drive

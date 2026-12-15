@@ -304,7 +304,7 @@ export function WorkspaceSection(props: EnvironmentRowsProps) {
 /**
  * The agent's sandbox environment (`environment`) and that environment's
  * network, as two rows. The Workspace section holds them; the simple editor
- * (`kortix_bot` on) puts them in General's Properties.
+ * (`kortix_v2_ux` on) puts them in General's Properties.
  */
 export function EnvironmentRows({ draft, set, environments, defaultEnvironment }: EnvironmentRowsProps) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');

@@ -211,9 +211,9 @@ export function changedItems(draft: object, baseline: object): AgentRailKey[] {
   return [...changed];
 }
 
-// ─── The one agent editor (flag `kortix_bot`) ───────────────────────────────
+// ─── The one agent editor (flag `kortix_v2_ux`) ───────────────────────────────
 //
-// With `kortix_bot` on, the workspace settings agent page and the chat's
+// With `kortix_v2_ux` on, the workspace settings agent page and the chat's
 // settings dialog render ONE editor (`agent-editor.tsx`). Its nav is three
 // plain groups (`AGENT_EDITOR_GROUPS_SIMPLE`): Agent, Access and Work, fifteen
 // rows. Rules lives in In Kortix, Commands in Skills, Workspace in General
@@ -247,7 +247,7 @@ export const AGENT_EDITOR_ROWS = [
 ] as const;
 export type AgentEditorRow = (typeof AGENT_EDITOR_ROWS)[number];
 
-/** The five-group nav, in order: each group has a heading. Drawn while `kortix_bot` reads off. */
+/** The five-group nav, in order: each group has a heading. Drawn while `kortix_v2_ux` reads off. */
 export const AGENT_EDITOR_GROUPS = [
   { key: 'agent', rows: ['general', 'instructions', 'model'] },
   { key: 'reach', rows: ['people', 'channels', 'triggers'] },
@@ -257,7 +257,7 @@ export const AGENT_EDITOR_GROUPS = [
 ] as const satisfies ReadonlyArray<{ key: string; rows: readonly AgentEditorRow[] }>;
 
 /**
- * The simple nav (`kortix_bot` on): three plain groups. What the agent is,
+ * The simple nav (`kortix_v2_ux` on): three plain groups. What the agent is,
  * what it may reach, and what it does. Rules, Commands and Workspace are no
  * rows here: they are sections of In Kortix, Skills and General.
  */

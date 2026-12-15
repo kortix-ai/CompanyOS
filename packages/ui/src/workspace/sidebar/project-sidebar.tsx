@@ -26,7 +26,8 @@ import { ProjectRepositoryDisconnectedAlert } from '../repository-disconnected';
 import { NewAgentModalProvider } from './new-agent-modal-provider';
 import { ProjectBotNavItems, ProjectNavItems } from './project-nav-items';
 import { ProjectBotsNavItem } from './footer/project-bots-nav';
-import { botIdForAgentChat, chatSidebarLayout } from '../bots/bot-nav-model';
+import { ProjectBoardChannelsNav } from '../board/board-channels-nav';
+import { botIdForAgentChat, chatSidebarLayout, sidebarShowsSessionList } from '../bots/bot-nav-model';
 import { CustomizeSidebarModal } from './customize-sidebar-modal';
 import { ProjectSessionList } from './project-session-list';
 import { ProjectSpacesNav } from './project-spaces-nav';
@@ -379,7 +380,7 @@ function StandardProjectSidebar({
   const desktopToolbar = !!desktopShell;
   const sessionsGroupRef = useRef<HTMLDivElement>(null);
 
-  const kortixBotFlag = useFeatureFlag(projectId, 'kortix_bot');
+  const kortixBotFlag = useFeatureFlag(projectId, 'kortix_v2_ux');
   const kortixBot = kortixBotFlag.enabled === true;
   const chat = chatSidebarLayout({ chat: useFeatureFlag(projectId, 'chat').enabled === true, kortixBot });
 
@@ -577,6 +578,7 @@ function StandardProjectSidebar({
             <SidebarGroup className="py-0 pt-0.5">
               <SidebarMenu className="gap-0.5">
                 <ProjectBotsNavItem projectId={projectId} />
+                <ProjectBoardChannelsNav projectId={projectId} />
               </SidebarMenu>
             </SidebarGroup>
           ) : null}
@@ -604,9 +606,9 @@ function StandardProjectSidebar({
                   }
                 />
               </>
-            ) : (
+            ) : sidebarShowsSessionList({ kortixBot, kortixBotLoading: kortixBotFlag.isLoading }) ? (
               <ProjectSessionList projectId={projectId} />
-            )}
+            ) : null}
           </SidebarGroup>
 
           <ProjectSidebarFooter
@@ -726,7 +728,7 @@ function RailedProjectSidebar({
   const openAgentComposer = useAgentComposer(projectId);
   const shownPlace = agentRail && peek && !isExpanded && peekPlace ? peekPlace : railPlace.place;
   const { choose: choosePlace } = railPlace;
-  const kortixBotFlag = useFeatureFlag(projectId, 'kortix_bot');
+  const kortixBotFlag = useFeatureFlag(projectId, 'kortix_v2_ux');
   const kortixBot = kortixBotFlag.enabled === true;
   const chat = chatSidebarLayout({ chat: useFeatureFlag(projectId, 'chat').enabled === true, kortixBot });
   const newSessionWith = useCallback(

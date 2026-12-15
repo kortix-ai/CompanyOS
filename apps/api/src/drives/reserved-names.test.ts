@@ -43,7 +43,7 @@ describe('reservedDriveName: the names a person could take for the config folder
 });
 
 /**
- * Decision AD36: with `kortix_bot` on, `/Agents` keeps the Bots' own folders
+ * Decision AD36: with `kortix_v2_ux` on, `/Agents` keeps the Bots' own folders
  * on the Drive beside the agents' definitions in the config tree. A Bot
  * folder is named as an agent's key; anything else directly in `/Agents` is
  * a stray the switch names and the Drive refuses to make.

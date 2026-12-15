@@ -109,7 +109,8 @@
  * see (gate.ts). `config_volume`, `change_request_automerge` and
  * `change_request_lifecycle` are hidden today (the Config Volume Plan,
  * `.agents/skills/learnings/work/config-volume/README.md`), and `path_access`
- * (the Drive-style Access Plan, `.agents/skills/learnings/work/drive-access/README.md`);
+ * (the Drive-style Access Plan, `.agents/skills/learnings/work/drive-access/README.md`),
+ * and the legacy `channels` (Spaces-based, superseded by `kortix_v2_ux`, deleted with Spaces);
  * the last one before them, `workspace_volume` (stateless sandboxes), graduated
  * on 2026-11-23.
  */
@@ -134,6 +135,9 @@ export type { FeatureFlagKey, FeatureFlagStability } from '@kortix/api-contract'
  *                   the decision. Use sparingly.
  */
 export type FeatureFlagEnforcement = 'routes' | 'behavioral' | 'ui-only';
+
+/** The flags another flag can be withdrawn into: `chat` into `channels`, `kortix_bot` into `kortix_v2_ux`. */
+export type WithdrawnInto = Extract<FeatureFlagKey, 'channels' | 'kortix_v2_ux'>;
 
 export interface FeatureFlagDef {
   key: FeatureFlagKey;
@@ -164,12 +168,20 @@ export interface FeatureFlagDef {
    */
   catalogHidden?: true;
   /**
+   * With `catalogHidden`: only turning it on is operator-only. A project admin
+   * may still turn it off or reset it, so released clients that switch it off
+   * keep working ({@link isOperatorOnlyFeatureFlag}).
+   */
+  adminMayTurnOff?: true;
+  /**
    * Removed from the product as a switch: the catalog never lists it and no
    * project can turn it on. `off`: it always resolves false (its code stays
-   * dormant). `channels`: it resolves exactly as the `channels` flag (merged
-   * into it); its own stored override is ignored.
+   * dormant). A flag key (`channels`, `kortix_v2_ux`): it resolves exactly as
+   * that flag (merged into it), and PATCH /features with it writes that flag.
+   * Its own stored override counts only where the target names it in
+   * {@link RENAMED_FROM} (`kortix_bot` for `kortix_v2_ux`); `chat`'s is ignored.
    */
-  withdrawn?: 'off' | 'channels';
+  withdrawn?: 'off' | WithdrawnInto;
   /**
    * IAM actions that exist only with this flag. The account permission catalog
    * (`GET /accounts/:id/iam/permissions`) leaves them out until a project of the
@@ -410,15 +422,25 @@ const FLAGS: readonly FeatureFlagDef[] = [
   // serializer keeps sending `true` for older clients.
   {
     key: 'channels',
-    name: 'Channels',
+    name: 'Legacy channels',
     description:
-      "Slack-style channels and a chat with each of the workspace's agents, in one sidebar: Agents and Channels. Every message in a channel starts a thread. Replaces the session list; existing sessions move into #general.",
+      'The earlier channels on Spaces: Slack-style channels and agent chats in one sidebar, existing sessions in #general. ' +
+      'Replaced by v2 UX (`kortix_v2_ux`), whose Channels are on the Board. Removed with Spaces.',
     stability: 'experimental',
     wip: true,
     available: () => true,
     platformDefault: () => false,
+    // Hidden 2026-12-15 (Kortix core v2, Track 2 item 1): Settings shows one switch, `kortix_v2_ux`.
+    // Resolution is unchanged; a project that has it on keeps it, listed read-only. It is deleted with
+    // Spaces in the Channels release (.agents/skills/learnings/work/kortix-core-v2/README.md, Board core item 6).
+    catalogHidden: true,
+    // Released clients still turn Channels off by `channels`, `chat` or `project_channels`: a project admin may.
+    adminMayTurnOff: true,
     enforcement: 'routes',
     enforcementNote:
+      'LEGACY: the Spaces-based channels, superseded by `kortix_v2_ux` (Channels on the Board) and removed with Spaces. Hidden: listed only while on. ' +
+      'Turning it on is operator-only: PATCH /features with `channels`, `chat` or `project_channels` and `enabled: true` answers 403 ' +
+      'feature_operator_only to anyone else; a project admin may still write false or null. WEB: while `kortix_v2_ux` is on, the v2 layout wins over this sidebar. ' +
       'The one switch for channels, DMs and agent chats (product owner, 2026-11-26). `chat` is withdrawn into it: `chat` resolves exactly as `channels`, ' +
       'so every `chat` gate below (spaces routes, chat threads, session filing, thread files, memory) follows this flag. A stored `experimental.chat` ' +
       'override no longer counts: a project that had `chat` on turns `channels` on. PATCH /features with `chat` or `project_channels` writes `channels` ' +
@@ -740,23 +762,51 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'Off, the sidebar is unchanged. Mobile never shows the rail. No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
   },
   {
-    key: 'kortix_bot',
-    name: 'Agents',
+    // The one switch for the v2 UX (Kortix core v2, Track 2; .agents/skills/learnings/work/kortix-core-v2/README.md).
+    // Off equals today's product (unit-feature-flags.test.ts asserts it). `kortix_bot` is withdrawn into it.
+    key: 'kortix_v2_ux',
+    name: 'v2 UX',
     description:
-      'Agents: an agent in the sidebar is one you chat with. Each person has their own one-to-one chat with each agent. The agent does the work in ' +
-      'background tasks, lists what waits on you under Needs you, and keeps its files in its own Drive folder. ' +
-      'Not ready yet: it still needs testing across different use cases before it is turned on for a workspace.',
+      'The agent-first workspace: Agents you chat with one to one, and Channels where every message starts a thread and an @mentioned agent works on it. ' +
+      "Off: today's product.",
     stability: 'experimental',
     wip: true,
     available: () => true,
     platformDefault: () => false,
     enforcement: 'routes',
     enforcementNote:
-      'API: every /bots, /bot-runs, /bot-tasks and /needs-you route answers 403 feature_disabled while off. A Bot is a primary agent in kortix.yaml; ' +
+      'RESOLUTION: `kortix_bot` (Bots v1) is withdrawn into this flag: it resolves exactly as `kortix_v2_ux`, and a stored `experimental.kortix_bot` ' +
+      'counts as this flag\'s earlier key (RENAMED_FROM): a project that had `kortix_bot` on has `kortix_v2_ux` on. PATCH /features with `kortix_bot` writes ' +
+      '`kortix_v2_ux` (released clients); a write stores `kortix_bot` with the same value (an older API replica or a rollback reads it) and a reset clears both. The experimental map and KORTIX_FEATURE_FLAGS keep sending ' +
+      '`kortix_bot` equal to this flag for released clients, CLIs and boxes. ' +
+      'API: every /bots, /bot-runs, /bot-tasks and /needs-you route and every /v1/workspaces/:id/board/channels* route answers 403 feature_disabled ' +
+      'while off. An Agent is a primary agent in kortix.yaml; ' +
       'tables agent_profiles, agent_chats, agent_chat_runs (migration 20261210094330822_agent_bots.sql) hold its owner, switches, per-person chat and runs; ' +
       'agent_chat_tasks (migration 20261211173254000_agent_chat_tasks.sql) holds the tasks a person sees, opens and closes; ' +
-      'agent_chat_messages (migration 20261211173255000_agent_chat_messages.sql) holds the stored DM of each chat. ' +
-      'Turning it off hides the Bots surfaces and the /Agents/<slug> Drive mount; a stored per-Bot capability list stays enforced. No data is lost.',
+      'agent_chat_messages (migration 20261211173255000_agent_chat_messages.sql) holds the stored messages of each chat. ' +
+      'A channel is an agent_chats row with kind \'channel\': its messages are stored first, and a message that names an agent of the channel starts ' +
+      'that agent\'s thread worker, run as the poster. ' +
+      'WEB: with it on, the v2 layout wins over the legacy `channels` sidebar. ' +
+      'Turning it off hides the Agents and Channels surfaces and the /Agents/<slug> Drive mount; a stored per-agent capability list stays enforced. No data is lost.',
+  },
+  {
+    key: 'kortix_bot',
+    // Withdrawn into `kortix_v2_ux` (2026-12-15, Kortix core v2 Track 2 item 1): one switch. It resolves
+    // exactly as `kortix_v2_ux` and is never listed. A stored `experimental.kortix_bot` counts for
+    // `kortix_v2_ux` (RENAMED_FROM). Delete it once no released client or box reads it.
+    withdrawn: 'kortix_v2_ux',
+    name: 'Agents',
+    description:
+      'Agents: an agent in the sidebar is one you chat with. Withdrawn into v2 UX (`kortix_v2_ux`).',
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'RESOLUTION: exactly `kortix_v2_ux` (withdrawn). Every gate that read this key reads `kortix_v2_ux`. ' +
+      'Still sent in the experimental map and KORTIX_FEATURE_FLAGS, equal to `kortix_v2_ux`: released mobile builds, CLIs, ' +
+      'kortixd and managed skills (`kortix-feature-flag: kortix_bot`) gate on it.',
   },
   {
     key: 'agent_rail',
@@ -1093,13 +1143,25 @@ function overridesOf(metadata: unknown): Record<string, unknown> {
 
 /**
  * A flag's earlier keys: a workspace that set one keeps its choice, and a write of the flag clears them
- * (./write.ts). `agent_vault` was `agent_authenticator` until 2026-12-02. `platinum_browser` merged
- * `browser_accounts` and `session_browser` on 2026-12-05: either one on turns it on.
+ * (./write.ts), except `kortix_bot`, which a write stores with the flag's value (write.ts MIRRORED_EARLIER). `agent_vault` was `agent_authenticator` until 2026-12-02. `platinum_browser` merged
+ * `browser_accounts` and `session_browser` on 2026-12-05: either one on turns it on. `kortix_v2_ux`
+ * took over `kortix_bot` on 2026-12-15 (`kortix_bot` is withdrawn into it and still resolves, equal to it).
  */
 export const RENAMED_FROM: Partial<Record<FeatureFlagKey, readonly string[]>> = {
   agent_vault: ['agent_authenticator'],
   platinum_browser: ['browser_accounts', 'session_browser'],
+  kortix_v2_ux: ['kortix_bot'],
 };
+
+/**
+ * The key a write of `key` stores: the flag it is withdrawn into (`chat` ->
+ * `channels`, `kortix_bot` -> `kortix_v2_ux`), else `key`. Released clients
+ * still toggle by the old key (projects/routes/project-settings.ts).
+ */
+export function featureFlagWriteKey(key: FeatureFlagKey): FeatureFlagKey {
+  const into = FLAG_BY_KEY[key]?.withdrawn;
+  return into && into !== 'off' ? into : key;
+}
 
 /**
  * The project's own stored choice for `key`, or undefined when it stored
@@ -1125,8 +1187,9 @@ export function resolveFeatureFlag(metadata: unknown, key: FeatureFlagKey): bool
   const def = FLAG_BY_KEY[key];
   if (!def || !def.available()) return false;
   if (def.withdrawn === 'off') return false;
-  // Withdrawn into `channels`: exactly its value. The flag's own stored override no longer counts.
-  if (def.withdrawn === 'channels') return resolveFeatureFlag(metadata, 'channels');
+  // Withdrawn into another flag (`chat` -> `channels`, `kortix_bot` -> `kortix_v2_ux`): exactly its value.
+  // The flag's own stored override counts only as the target's earlier key (RENAMED_FROM).
+  if (def.withdrawn) return resolveFeatureFlag(metadata, def.withdrawn);
   if (def.requires && !resolveFeatureFlag(metadata, def.requires)) return false;
   return explicitOverride(metadata, key) ?? def.platformDefault();
 }
@@ -1252,7 +1315,13 @@ export function requiredFeatureFlag(key: FeatureFlagKey): FeatureFlagKey | null 
   return FLAG_BY_KEY[key]?.requires ?? null;
 }
 
-/** True when only a platform operator may write this flag. */
-export function isOperatorOnlyFeatureFlag(key: FeatureFlagKey): boolean {
-  return FLAG_BY_KEY[key]?.catalogHidden === true;
+/**
+ * True when only a platform operator may write this flag. With `enabled`, the
+ * answer is for that write: an `adminMayTurnOff` flag is operator-only only when
+ * turned on. Without it, whether any write of the flag is operator-only.
+ */
+export function isOperatorOnlyFeatureFlag(key: FeatureFlagKey, enabled?: boolean | null): boolean {
+  const def = FLAG_BY_KEY[key];
+  if (def?.catalogHidden !== true) return false;
+  return !(def.adminMayTurnOff && enabled !== undefined && enabled !== true);
 }

@@ -33,6 +33,7 @@ import { BotFileCard } from './bot-result-card';
 import { FailureNoticeRow, NoticeRow, ThreadSummaryRow } from './bot-thread-summary';
 import { liveKey } from './bot-conversation-dm';
 import { uiRoutes } from '../../lib/routes';
+import { ArtifactChatCard } from '../../artifacts/artifact-session';
 
 /**
  * The rows of a Bot chat, drawn: time lines, the Bot's runs and other
@@ -41,18 +42,18 @@ import { uiRoutes } from '../../lib/routes';
  */
 
 /** A reply's markdown: body type, and headings at the body rung, never a page heading inside chat. */
-const REPLY_CLASS = cn(
+export const REPLY_CLASS = cn(
   MESSAGE_TEXT_CLASS,
   'min-w-0 [&_.kortix-markdown]:text-sm',
   '[&_h1]:text-sm [&_h2]:text-sm [&_h3]:text-sm [&_h4]:text-sm [&_h5]:text-sm [&_h6]:text-sm',
   '[&_h1]:font-medium [&_h2]:font-medium [&_h3]:font-medium [&_h4]:font-medium [&_h5]:font-medium [&_h6]:font-medium',
 );
 /** A message that arrived while the chat was on screen fades in; history and reduced motion do not. */
-const ENTER = 'motion-safe:animate-in motion-safe:fade-in-0 duration-(--duration-normal) ease-out';
+export const ENTER = 'motion-safe:animate-in motion-safe:fade-in-0 duration-(--duration-normal) ease-out';
 /** A bubble's width: four fifths of the column, so the hover actions always fit beside it. */
 const BUBBLE_WIDTH = 'max-w-[80%] min-w-0';
 /** Where a message stops when scrolled into view (an opened thread's root): clear of the header's fade and the composer. */
-const ITEM_SCROLL_MARGIN = 'scroll-mt-28 scroll-mb-40';
+export const ITEM_SCROLL_MARGIN = 'scroll-mt-28 scroll-mb-40';
 /** A chip of the chat: an outline control as wide as its text, never wider than the bubble column. */
 const CHIP = 'max-w-full min-w-0 shrink justify-start gap-2 font-normal';
 /** The same chip with nothing to open. */
@@ -85,6 +86,12 @@ export interface GroupProps {
   onReply?: (item: ConversationItem) => void;
   /** The sender's name over a person run from someone else (`showSender`); null draws no name. */
   senderName?: (item: ConversationItem) => string | null;
+  /**
+   * A channel: who wrote a run (a person's face and name, an agent's mark and
+   * name), drawn over it in place of `senderName`. Null draws nothing (the
+   * viewer's own run). Absent: a 1:1, which names nobody but other people.
+   */
+  author?: (item: ConversationItem) => ReactNode;
   /** What the busy turn does now, beside the working indicator ("Reading files..."). Absent: the rotating working labels. */
   statusText?: string;
   /** A threaded chat: open a thread in the right panel (the link under a thread's answer). Absent: no thread links. */
@@ -111,7 +118,7 @@ function shallowSame(a: unknown, b: unknown): boolean {
 }
 
 /** Two items that draw the same: every field equal, nested arrays and objects one level deep. */
-function sameItem(a: ConversationItem, b: ConversationItem): boolean {
+export function sameItem(a: ConversationItem, b: ConversationItem): boolean {
   if (a === b) return true;
   const keys = Object.keys(a);
   if (keys.length !== Object.keys(b).length) return false;
@@ -142,6 +149,7 @@ export const RowView = memo(function RowView({ row, unsent: _unsent, resend, ...
         resend={resend}
         onReply={props.onReply}
         sender={first ? (props.senderName?.(first) ?? null) : null}
+        author={first && props.author ? props.author(first) : null}
       />
     );
   }
@@ -182,12 +190,15 @@ export function BotGroup({
   statusText,
   onOpenThread,
   openThreadId,
+  author,
 }: GroupProps & { items: ConversationItem[] }) {
   const last = items[items.length - 1];
   const shapes = runCorners(items);
+  const head = author && items[0] ? author(items[0]) : null;
   return (
     // The open thread is marked on its own link (`ThreadSummaryRow`), never with a band: a band boxes the bubbles and moves the rows below.
     <div className="flex flex-col items-start gap-1">
+      {head}
       {items.map((item, index) => {
         const node = (
           <BotItem
@@ -311,12 +322,27 @@ function BotItem({
       )}
     </div>
   );
-  if (!item.files?.length) return message;
-  // A post's files: one card each under its text, as the files the Bot shows.
+  if (!item.files?.length && !item.artifacts?.length) return message;
+  // Under its text, what the post hands over: the artifacts (the outcome itself) first, then the files, one card each.
   return (
     <div className="flex w-full flex-col items-start gap-1">
       {message}
-      <ResultItems items={postFiles(item.files, item.at)} shape={shape} entering={entering} />
+      {item.artifacts?.length ? <MessageArtifacts urls={item.artifacts} entering={entering} /> : null}
+      {item.files?.length ? <ResultItems items={postFiles(item.files, item.at)} shape={shape} entering={entering} /> : null}
+    </div>
+  );
+}
+
+/**
+ * The Kortix artifacts a message hands over or links to, under its text: one
+ * live card each (`ArtifactChatCard`), as wide as a file card at most.
+ */
+export function MessageArtifacts({ urls, entering = false }: { urls: readonly string[]; entering?: boolean }) {
+  return (
+    <div className={cn('flex w-full max-w-114 min-w-0 flex-col gap-2', entering && ENTER)}>
+      {urls.map((url) => (
+        <ArtifactChatCard key={url} url={url} />
+      ))}
     </div>
   );
 }
@@ -360,7 +386,7 @@ function ThreadRow({ summary, onOpen, openId }: ThreadRowProps & { summary: Thre
 }
 
 /** A post's files as result cards: the file's name, its kind, Preview. */
-function postFiles(files: readonly { path: string; kind: string }[], at: string): BotMediaItem[] {
+export function postFiles(files: readonly { path: string; kind: string }[], at: string): BotMediaItem[] {
   const seen = new Set<string>();
   return files.flatMap((file): BotMediaItem[] => {
     if (seen.has(file.path)) return [];
@@ -388,6 +414,7 @@ function PersonGroup({
   resend,
   onReply,
   sender,
+  author = null,
 }: {
   /** `end`: the viewer's own run, on the right. `start`: someone else's, on the left. */
   align: 'start' | 'end';
@@ -399,11 +426,13 @@ function PersonGroup({
   onReply?: (item: ConversationItem) => void;
   /** The name over the run; null draws none. */
   sender: string | null;
+  /** A channel's author line over the run (`GroupProps.author`); it takes the place of `sender`. */
+  author?: ReactNode;
 }) {
   const people = items.filter((item) => item.kind === 'person');
   return (
     <div className={cn('flex flex-col gap-1', align === 'end' ? 'items-end' : 'items-start')}>
-      {sender ? <p className="text-muted-foreground max-w-[80%] truncate text-xs">{sender}</p> : null}
+      {author ?? (sender ? <p className="text-muted-foreground max-w-[80%] truncate text-xs">{sender}</p> : null)}
       {items.map((item, index) =>
         item.kind === 'person'
           ? withUnread(
@@ -431,7 +460,7 @@ function PersonGroup({
  * The files of a person message, as the session transcript draws them: its
  * attachment blocks and the `<file>` tags in its text, in block order.
  */
-function usePersonFiles(blocks: Extract<ConversationItem, { kind: 'person' }>['blocks']) {
+export function usePersonFiles(blocks: Extract<ConversationItem, { kind: 'person' }>['blocks']) {
   return useMemo(() => {
     if (!blocks?.length) return [];
     const uploads = blocks.flatMap((block, sourcePartIndex) =>
@@ -528,7 +557,7 @@ function PersonBubble({
  * grid of equal tiles; the card opens it in the panel on the right. A link is
  * a short row (its icon, title, host, Open) that opens in a new tab.
  */
-function ResultItems({ items, shape, entering }: { items: BotMediaItem[]; shape: string; entering: boolean }) {
+export function ResultItems({ items, shape, entering }: { items: BotMediaItem[]; shape: string; entering: boolean }) {
   const t = useTranslations('hardcodedUi.i18nComplete');
   const preview = (path: string) => useFilePreviewStore.getState().openPreview(path);
   const files = items.filter((item): item is Extract<BotMediaItem, { kind: 'file' }> => item.kind === 'file');
@@ -773,20 +802,32 @@ function TaskAppRow({ sessionId, port, title }: { sessionId: string; port: numbe
  * no error row). Retry shows when a second try can work:
  * a prompt the server gave up on (no typed error) or a transient failure.
  */
-function NotSent({ error, note, retry }: { error: KortixSendError | null; note?: string; retry?: () => void }) {
+export function NotSent({
+  error,
+  note,
+  retry,
+  align = 'end',
+}: {
+  error: KortixSendError | null;
+  note?: string;
+  retry?: () => void;
+  /** `end`: under the viewer's own bubble, on the right. `start`: under a channel row's text. */
+  align?: 'start' | 'end';
+}) {
   const t = useTranslations('botPage');
   const again = retry && (!error || sendFailureIsTransient(error)) ? retry : undefined;
+  const edge = align === 'end' ? 'items-end' : 'items-start';
   // A refusal said in words (the Agent's thread limit): "Not sent" and the reason, nothing else.
   if (note)
     return (
-      <div className={cn('flex w-full flex-col items-end gap-0.5', BUBBLE_WIDTH)}>
+      <div className={cn('flex w-full flex-col gap-0.5', edge, BUBBLE_WIDTH)}>
         <FailedLine label={t('chat.notSent')} retry={again} />
-        <p className="text-muted-foreground text-right text-xs text-pretty">{note}</p>
+        <p className={cn('text-muted-foreground text-xs text-pretty', align === 'end' && 'text-right')}>{note}</p>
       </div>
     );
   if (!error) return <FailedLine label={t('chat.notSent')} retry={again} />;
   return (
-    <div className={cn('flex w-full flex-col items-end gap-1', BUBBLE_WIDTH)}>
+    <div className={cn('flex w-full flex-col gap-1', edge, BUBBLE_WIDTH)}>
       <FailedLine label={t('chat.notSent')} retry={again} />
       <TurnErrorDisplay error={error} className="w-full" />
     </div>
@@ -857,7 +898,7 @@ function getShortDateFormat(locale: string, includeYear: boolean): Intl.DateTime
   return formatter;
 }
 
-function FullTime({ at }: { at: string }) {
+export function FullTime({ at }: { at: string }) {
   const locale = useLocale();
   return <>{getFullDateTimeFormat(locale).format(new Date(messageTime(at)))}</>;
 }

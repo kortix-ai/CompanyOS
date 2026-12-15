@@ -419,7 +419,7 @@ React: `useWorkspaceAgentDirectory(workspaceId, { enabled })` and `useSetWorkspa
 
 ### Bots
 
-Experimental, behind the workspace flag `kortix_bot`. Bots v1: a Bot is a primary agent of kortix.yaml (`agents.<slug>.primary: true`), and `bot_id` is the agent's slug. Its name, description and instructions are the agent's own; who may use it is the agent's grants. My Kortix, when the workspace has it, is the first Bot (`builtin: true`). Each person has one chat with each Bot, a one-to-one DM, and the Bot's background work runs in its own sessions (`BotRun`).
+Experimental, behind the workspace flag `kortix_v2_ux`. Bots v1: a Bot is a primary agent of kortix.yaml (`agents.<slug>.primary: true`), and `bot_id` is the agent's slug. Its name, description and instructions are the agent's own; who may use it is the agent's grants. My Kortix, when the workspace has it, is the first Bot (`builtin: true`). Each person has one chat with each Bot, a one-to-one DM, and the Bot's background work runs in its own sessions (`BotRun`).
 
 ```ts
 const bots = kortix.workspace(workspaceId).bots;
@@ -436,7 +436,7 @@ const feed = await kortix.workspace(workspaceId).needsYou({ bot: 'release-helper
 
 React: `useBots`, `useBot`, `useBotChat`, `useBotRuns`, `useAllBotRuns(workspaceId)` (re-reads every 5 s while a run runs, else every 60 s), `useNeedsYou(workspaceId, { bot })` (re-reads every 15 s), `useMarkBotRead(workspaceId)` (optimistic, rolls back on a refusal), `useCreateBot` and `useUpdateBot`.
 
-**Messages.** The chat is a stored DM, apart from the sessions that do the work. Every prompt a person sends is a `person` message. A Bot posts an `agent` message with `kortix board post` (`source: 'cli'`), and the platform posts a chat session turn's last visible text when the turn ends (`source: 'auto'`), unless the Bot already posted that text since the turn's prompt. `seq` orders the chat from 1, across all its sessions.
+**Messages.** The chat is a stored DM, apart from the sessions that do the work. Every prompt a person sends is a `person` message. A Bot posts an `agent` message with `kortix board post` (`source: 'cli'`), and the platform posts a chat session turn's last visible text when the turn ends (`source: 'auto'`), unless the Bot already posted that text since the turn's prompt. `seq` orders the chat from 1, across all its sessions. A message's `artifacts` (`BotMessageArtifact[]`, `{ artifact_id, url }`) are the Kortix artifacts it hands over (a deck, doc, sheet or page): the ones the agent names with `kortix board post --artifact <id|url>`, plus, once per chat, the ones its session made and the ones its text links. Draw each as a live preview that opens `url`. An older server leaves the field out.
 
 ```ts
 const page = await bots.messages('release-helper'); // { messages, has_more }: the newest 50, oldest first
@@ -444,7 +444,7 @@ const older = await bots.messages('release-helper', { before: page.messages[0].s
 const found = await bots.messages('release-helper', { q: 'weekly update' }); // text contains, case-insensitive
 ```
 
-The REST function is `listBotMessages(workspaceId, botId, { before, limit, q })`, and it rejects with 404 `bot_not_found` while `kortix_bot` is off. React: `useBotMessages(workspaceId, botId, { sessionId, live })` reads the pages newest first and serves `{ messages, hasOlder, loadOlder, refetch }`, every message once, oldest first. With `sessionId` (the chat's current session), it reads the DM again when that session's log says a prompt landed, a tool call finished or a turn settled; a streamed word never re-reads it. `live: true` adds a read every 5 s (a task's post is not in the chat's log). `botLiveReply(messages, thread, { sessionId, busy })` is the reply the turn writes now, from the session's root thread: its `text`, `streaming`, the turn's `activity` ("Reading files..."), and `postedAs`, the stored message that carries it once one does. Draw the live reply until `postedAs` is set, then draw that message instead.
+The REST function is `listBotMessages(workspaceId, botId, { before, limit, q })`, and it rejects with 404 `bot_not_found` while `kortix_v2_ux` is off. React: `useBotMessages(workspaceId, botId, { sessionId, live })` reads the pages newest first and serves `{ messages, hasOlder, loadOlder, refetch }`, every message once, oldest first. With `sessionId` (the chat's current session), it reads the DM again when that session's log says a prompt landed, a tool call finished or a turn settled; a streamed word never re-reads it. `live: true` adds a read every 5 s (a task's post is not in the chat's log). `botLiveReply(messages, thread, { sessionId, busy })` is the reply the turn writes now, from the session's root thread: its `text`, `streaming`, the turn's `activity` ("Reading files..."), and `postedAs`, the stored message that carries it once one does. Draw the live reply until `postedAs` is set, then draw that message instead.
 
 **Tasks.** A task is one unit of Bot work the caller sees, opens, replies to and closes. Each belongs to the caller's chat with one Bot and is private to the caller. The quick-add field starts one (`origin: 'person'`), and every background session the Bot starts from its chat is one too (`origin: 'bot'`). The server derives `status` on every read: `needs_you`, `working`, `scheduled` (`next_at`), `failed`, `ready_for_review`, `done`, `archived`. The task's `session_id` is also its reply thread.
 
@@ -478,6 +478,23 @@ Suggestions in React: `useBotTasks(workspaceId, { view: 'suggested', botId })` l
 **Retired in v1.** Archive, unarchive, the inbox, channels, members and iMessage answer `410 bot_route_retired`. Their functions and hooks stay exported, unchanged, and carry `@deprecated`.
 
 Refusals reject with an `ApiError`: 404 `bot_not_found`, 403 `bot_forbidden`, 400 `bot_invalid`, 409 `bot_exists`, 410 `bot_route_retired`.
+
+### Board channels
+
+Experimental, behind the workspace flag `kortix_v2_ux`. A channel is a topic chat of the workspace on the same store as the 1:1 chat: its id is the `chat_id` of its messages, and its messages are `BotMessage`s. Every member reads and posts. A message that names an agent of the channel (`agent_name`, or the first `@name` in its text) wakes that agent in the message's thread: the thread gets one worker session, run as the person who asked, and a reply in the thread reaches it. A new thread that names no agent goes to the channel's lead agent: the first agent of `channel.agents` the poster may use. A reply that names no agent in a thread without one, and any message in a channel with no agents, wake nothing.
+
+```ts
+const channels = kortix.workspace(workspaceId).board.channels;
+const list = await channels.list(); // newest activity first; each with name, topic, agents, last_message
+const channel = await channels.create({ name: 'launch', topic: 'The launch plan', agents: ['writer'] });
+await channels.post(channel.channel_id, { message_id: crypto.randomUUID(), text: '@writer draft the launch post' });
+const page = await channels.messages(channel.channel_id); // { messages, has_more }, oldest first; { thread_root_id } reads one thread
+const workers = await channels.workers(channel.channel_id); // [{ session_id, thread_root_id, status, agent_name, … }], running first
+```
+
+React: `useBoardChannels`, `useBoardChannel`, `useCreateBoardChannel`, `useUpdateBoardChannel` (optimistic, rolls back on a refusal), `useBoardChannelMessages(workspaceId, channelId, { threadRootId, sessionIds, live })` (the `useBotMessages` view; re-reads every 5 s while `live`, every 10 s otherwise), `usePostBoardChannelMessage` (optimistic, like `useSendBotMessage`) and `useBoardChannelWorkers` (re-reads every 5 s while a worker runs). A worker's live text is `useBotThreadLiveReply(workspaceId, worker.session_id, { enabled, threadRootId, messages })`.
+
+Refusals reject with an `ApiError`: 403 `feature_disabled`, 403 `operation_not_for_agents` (an agent credential: the agent gate answers first), 403 `board_forbidden` (any other session token), 403 `board_agent_forbidden` (a post to an agent of the channel the caller may not use), 404 `board_channel_not_found`, 400 `board_invalid` (also an agent the caller may not use on create or change), 409 `board_channel_name_taken`, 409 `board_thread_agent`, 429 `bot_thread_limit`.
 
 ### Apps
 

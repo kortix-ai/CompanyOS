@@ -16,7 +16,7 @@
  *   share into such a top-level name (same code).
  * The one switch is {@link reservedDriveName}.
  *
- * One `/Agents` folder (decision AD36, decided 2026-12-11): while `kortix_bot`
+ * One `/Agents` folder (decision AD36, decided 2026-12-11): while `kortix_v2_ux`
  * is on too, `/Agents` keeps the Bots' own folders (`/Agents/<agent>`,
  * drives/agent-folder.ts) on the Drive beside the agents' definitions
  * (`/Agents/<name>.yaml`) in the config tree. The Drive's `/Agents` is then no
@@ -136,15 +136,15 @@ export function filesReservedNameHttpAnswer(err: unknown): { status: 409; body: 
 
 /**
  * Decision AD36 (decided 2026-12-11 by the user): one `/Agents` folder. While
- * `path_access` and `kortix_bot` are both on, `/Agents/<name>.yaml` is an
+ * `path_access` and `kortix_v2_ux` are both on, `/Agents/<name>.yaml` is an
  * agent's definition (the config tree, projects/config-tree.ts) and
  * `/Agents/<agent>/` its Bot's own folder on the Drive (drives/agent-folder.ts),
- * each its own access object; Files lists both in `/Agents`. With `kortix_bot`
+ * each its own access object; Files lists both in `/Agents`. With `kortix_v2_ux`
  * off, `/Agents` is the config tree's alone, as before. Read from the
  * project row's metadata: no query.
  */
 export function botFoldersInAgents(metadata: unknown): boolean {
-  return resolveFeatureFlag(metadata, 'kortix_bot');
+  return resolveFeatureFlag(metadata, 'kortix_v2_ux');
 }
 
 /** An agent's definition: one `<name>.yaml` or `.yml` directly in `/Agents`, where the config tree puts an agent file (iam/path-access.ts `treePath`). */
@@ -290,7 +290,7 @@ export async function reservedDriveNamesInUse(projectId: string, botFolders = fa
 /**
  * Throws {@link FilesReservedNameError} while the project's Drive holds a
  * reserved name ({@link reservedDriveNamesInUse}). `botFolders`: Bot folders
- * will share `/Agents` with the config tree (`kortix_bot` on, AD36).
+ * will share `/Agents` with the config tree (`kortix_v2_ux` on, AD36).
  */
 export async function refuseReservedDriveNames(projectId: string, botFolders = false): Promise<void> {
   const folders = await reservedDriveNamesInUse(projectId, botFolders);

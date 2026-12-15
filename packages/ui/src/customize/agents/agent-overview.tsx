@@ -357,7 +357,7 @@ export function OverviewSettings({
    * so no Color row here, and the sidebar switch reads "In sidebar".
    */
   identityElsewhere?: boolean;
-  /** The agent's environment rows, after Space (the simple editor, `kortix_bot` on). */
+  /** The agent's environment rows, after Space (the simple editor, `kortix_v2_ux` on). */
   environment?: ReactNode;
 }) {
   const t = useI18nTranslations('agentEditor.tabs');

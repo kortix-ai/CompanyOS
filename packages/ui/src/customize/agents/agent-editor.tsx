@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * The one agent editor (flag `kortix_bot`): one component tree, two hosts.
+ * The one agent editor (flag `kortix_v2_ux`): one component tree, two hosts.
  *
  *  - `page`: the workspace settings agent page (`agent-page.tsx`). The URL
  *    names the row (`?tab=<row>[&view=<focus>]`); a link off the page while
@@ -18,7 +18,7 @@
  *   │ Work      │                                         │
  *   └─────────── [ Unsaved changes · General  Discard  Save ]
  *
- * `kortix_bot` on (`simple`): fifteen rows in three plain groups, Agent,
+ * `kortix_v2_ux` on (`simple`): fifteen rows in three plain groups, Agent,
  * Access and Work (`AGENT_EDITOR_GROUPS_SIMPLE`). In Kortix holds the rules,
  * Skills holds Commands, General holds the environment. Off: the five-group
  * nav of eighteen rows (`AGENT_EDITOR_GROUPS`). A row holds what used to be
@@ -218,7 +218,7 @@ export function agentEditorMode({
  *  - Files is the agent's own folder (a Bot) and its drive grants (`drives`, `config`).
  *  - Identity is a Bot's built-ins: its folder, and each capability on in the workspace.
  *  - My Kortix (`builtin`): General, and Identity while a capability is on; Kortix owns the rest.
- *  - `simple` (`kortix_bot` on): the same rules over the simple nav's rows
+ *  - `simple` (`kortix_v2_ux` on): the same rules over the simple nav's rows
  *    (`AGENT_EDITOR_ROWS_SIMPLE`), which has no Rules, Commands or Workspace.
  */
 export function agentEditorRows({
@@ -238,7 +238,7 @@ export function agentEditorRows({
   capabilities: boolean;
   /** The host renders Kortix Apps here, or links out to a page that does. */
   appsScreen?: boolean;
-  /** The simple nav (`kortix_bot` on). */
+  /** The simple nav (`kortix_v2_ux` on). */
   simple?: boolean;
 }): AgentEditorRow[] {
   if (builtin) return capabilities ? ['general', 'identity'] : ['general'];
@@ -318,7 +318,7 @@ export function configBackedRow(row: AgentEditorRow, bot: Pick<Bot, 'model'> | n
 
 /**
  * Whether the open row hands the rules draft to the Save bar. The rules live
- * in the Rules row (flag `kortix_bot` off) or in the merged In Kortix row
+ * in the Rules row (flag `kortix_v2_ux` off) or in the merged In Kortix row
  * (`simple`); only a kortix.yaml writer edits them. Pure.
  */
 export function rulesDraftReachesSaveBar({
@@ -435,8 +435,8 @@ export function AgentEditor({
   const drivesOn = useFeatureFlag(projectId, 'drives').enabled;
   const spacesOn = useSpacesEnabled(projectId);
   const programAgentsOn = useFeatureFlag(projectId, 'program_agents').enabled;
-  // Agents (`kortix_bot`): the simple nav and panes. Off: the five-group editor, unchanged.
-  const simple = useFeatureFlag(projectId, 'kortix_bot').enabled === true;
+  // Agents (`kortix_v2_ux`): the simple nav and panes. Off: the five-group editor, unchanged.
+  const simple = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
   const editor = useAgentDraft(configError && bot ? blockWithBotFallback(initial, bot) : initial, { clearsLastBehaviorKey: simple });
   const capabilities = useAvailableCapabilities(projectId);
   const canManageMembers = useCanManageMembers(projectId);
@@ -511,7 +511,7 @@ export function AgentEditor({
     const fresh = await getAgentConfig(projectId, agent.name).catch(() => null);
     if (fresh?.block) editor.rebase(fresh.block);
   }, [projectId, agent.name, editor]);
-  // The In Kortix rules (the Rules row with `kortix_bot` off): their draft
+  // The In Kortix rules (the Rules row with `kortix_v2_ux` off): their draft
   // saves with this Save bar too. Stable: the rules editor reports its draft
   // from an effect that depends on it.
   const [rulesDraft, setRulesDraft] = useState<RulesDraftHost | null>(null);
@@ -817,7 +817,7 @@ export function AgentEditor({
       case 'kortix':
       case 'rules':
         return (
-          // `kortix_bot` on: one In Kortix row holds the API switch, the role and the rules (`all`).
+          // `kortix_v2_ux` on: one In Kortix row holds the API switch, the role and the rules (`all`).
           <EditorSectionStyleProvider value={simple ? 'flush' : 'panel'}>
             <div className="mx-auto w-full max-w-3xl">
               <AgentKortixView
@@ -843,7 +843,7 @@ export function AgentEditor({
               <SkillsPage projectId={projectId} agent={{ name: agent.name, editor }} />
             </CapabilityShellEmbedProvider>
             {simple ? (
-              // `kortix_bot` on: Commands is a section of Skills, under a plain heading.
+              // `kortix_v2_ux` on: Commands is a section of Skills, under a plain heading.
               <section data-editor-focus="commands" className="scroll-mt-6">
                 <EditorSectionStyleProvider value="flush">
                   <RegistryGrantSection
@@ -1045,7 +1045,7 @@ export function AgentEditor({
 
 /**
  * The editor's nav, in the Settings rail's dialect: rows under plain group
- * labels (`groups`: three with `kortix_bot` on, else five). A row carries a
+ * labels (`groups`: three with `kortix_v2_ux` on, else five). A row carries a
  * dot while it holds an unsaved edit, and a quiet value on the right when the
  * editor already knows it. On the page a row is a link (`?tab=<row>`); in the
  * dialog a button. Below `md` the rows are one horizontal row of pills.

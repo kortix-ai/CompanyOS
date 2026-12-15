@@ -51,7 +51,7 @@ export function railAgents(config: Pick<ProjectConfigSummary, 'agents' | 'defaul
  * workspace (its switcher menu), then My Kortix and
  * the primary agents, then New agent. A click on an agent shows its sidebar
  * (its settings and its sessions) and opens its new-session composer; with
- * Bots on (`kortix_bot`) it opens the agent's Bot instead, and the composer
+ * Bots on (`kortix_v2_ux`) it opens the agent's Bot instead, and the composer
  * moves to the tile's context menu. Middle: Tasks (Bots on), then the
  * shared pages, each a button of its own (Review with a dot when something
  * waits, All sessions, Drive, Apps, Goals), each behind its own flag
@@ -70,10 +70,10 @@ export function AgentRail({
 }: {
   projectId: string;
   place: RailPlace;
-  /** A click on an agent: the panel shows it and its Bot opens (`kortix_bot`), else its composer. */
+  /** A click on an agent: the panel shows it and its Bot opens (`kortix_v2_ux`), else its composer. */
   onPick: (next: RailPlace) => void;
   /**
-   * Bots on (`kortix_bot`): the tile's context menu "New session with <agent>"
+   * Bots on (`kortix_v2_ux`): the tile's context menu "New session with <agent>"
    * opens the agent's new-session composer, the click's old job. Absent: no menu.
    */
   onNewSession?: (agentName: string) => void;

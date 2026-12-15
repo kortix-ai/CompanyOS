@@ -349,6 +349,7 @@ describe('useFeatureFlags', () => {
     'platinum_cache',
     'managed_pi',
     'sidebar_rail',
+    'kortix_v2_ux',
     'kortix_bot',
     'agent_rail',
     'config_volume',

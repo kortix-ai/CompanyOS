@@ -164,11 +164,11 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
     seenMark.current = threadMark;
     void refetchRuns();
   }, [threadMark, refetchRuns]);
-  // The stored DM (`kortix_bot`): every prompt and every post of the chat, across its sessions.
+  // The stored DM (`kortix_v2_ux`): every prompt and every post of the chat, across its sessions.
   // With no stored message yet (a chat from before the DM, or the flag off), the chat draws the
   // session log exactly as before. The DM re-reads when the chat session's log says it may hold
   // something new, and every 5 s while the chat or one of its tasks works.
-  const dmFlag = useFeatureFlag(session.projectId, 'kortix_bot').enabled === true;
+  const dmFlag = useFeatureFlag(session.projectId, 'kortix_v2_ux').enabled === true;
   const taskRunning = useMemo(() => (runList ?? []).some((run) => run.trigger === 'child' && run.status === 'running'), [runList]);
   const dm = useBotMessages(session.projectId, bot.bot_id, { enabled: dmFlag, sessionId: session.sessionId, live: busy || taskRunning });
   // A failed re-read keeps the last good pages (react-query holds `data` on error): the stored chat stays on screen.
@@ -572,18 +572,19 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
  */
 export function useMarkReadWhenSeen(
   projectId: string,
-  bot: Pick<Bot, 'bot_id' | 'unread'>,
+  /** Null: nothing to mark (a channel has no read state). */
+  bot: Pick<Bot, 'bot_id' | 'unread'> | null,
   lastReplyKey: string | null,
   loaded: boolean,
   atEnd: { readonly current: boolean },
 ): () => void {
   const { mutate } = useMarkBotRead(projectId);
-  const botId = bot.bot_id;
-  const unread = bot.unread === true;
+  const botId = bot?.bot_id ?? '';
+  const unread = bot?.unread === true;
   // The last reply this view marked read through, and whether the Bot read as unread then; a Bot switch starts over.
   const marked = useRef<{ botId: string; key: string | null; unread: boolean } | null>(null);
   const mark = useCallback(() => {
-    if (!loaded || !atEnd.current) return;
+    if (!botId || !loaded || !atEnd.current) return;
     if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
     const fresh = marked.current?.botId !== botId || marked.current.key !== lastReplyKey;
     // Unread again with no new reply drawn: one more mark, never a loop on a refusal.

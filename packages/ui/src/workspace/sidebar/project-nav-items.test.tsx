@@ -51,7 +51,7 @@ let artifacts: Artifact[] = [];
 let artifactsFlag = true;
 /** The `library` flag: on, one Library row; off, an Apps row and an Artifacts row. */
 let libraryFlag = true;
-/** `kortix_bot`: on, the plain sidebar lists the Bots under its Bots row. */
+/** `kortix_v2_ux`: on, the plain sidebar lists the Bots under its Bots row. */
 let botFlag = false;
 let bots: Array<{
   bot_id: string;
@@ -82,7 +82,7 @@ mock.module('@kortix/sdk/react', () => ({
   useProjectApps: () => query(appRead, apps),
   useArtifacts: (projectId: string | null) => (projectId ? query(artifactRead, artifacts) : query('ok', undefined)),
   useFeatureFlag: (_projectId: string, key: string) => ({
-    enabled: (key === 'artifacts' && artifactsFlag) || (key === 'library' && libraryFlag) || (key === 'kortix_bot' && botFlag),
+    enabled: (key === 'artifacts' && artifactsFlag) || (key === 'library' && libraryFlag) || (key === 'kortix_v2_ux' && botFlag),
     isLoading: false,
   }),
   useBots: (projectId: string | null) => (projectId ? query('ok', bots) : query('ok', undefined)),
@@ -316,7 +316,7 @@ test('the rail panel shows loading rows while either list is still on its way, t
   ]);
 });
 
-test('kortix_bot on: the Bots block lists each live Bot under its heading, My Kortix first', async () => {
+test('kortix_v2_ux on: the Bots block lists each live Bot under its heading, My Kortix first', async () => {
   botFlag = true;
   const access = { use: true, configure: true, share: true };
   bots = [
@@ -333,7 +333,7 @@ test('kortix_bot on: the Bots block lists each live Bot under its heading, My Ko
   expect(host.querySelector('[aria-busy]')).toBeNull();
 });
 
-test('kortix_bot on: a Bot row shows only an unread dot or nothing, never a needs-you count', async () => {
+test('kortix_v2_ux on: a Bot row shows only an unread dot or nothing, never a needs-you count', async () => {
   botFlag = true;
   const access = { use: true, configure: true, share: true };
   bots = [
@@ -348,7 +348,7 @@ test('kortix_bot on: a Bot row shows only an unread dot or nothing, never a need
   expect(ledger.textContent).toBe('Ledger');
 });
 
-test('kortix_bot on: Tasks leads with needs you + ready for review, then the flag-off rows and their More menu', async () => {
+test('kortix_v2_ux on: Tasks leads with needs you + ready for review, then the flag-off rows and their More menu', async () => {
   botFlag = true;
   taskCounts = { needs_you: 2, ready: 1, working: 5, scheduled: 1 };
   artifacts = [doc];
@@ -369,14 +369,14 @@ test('kortix_bot on: Tasks leads with needs you + ready for review, then the fla
   expect(host.querySelector('a[href^="/workspaces/p1/bot"]')).toBeNull();
 });
 
-test('kortix_bot on: no task waits on the person, the Tasks row has no count', async () => {
+test('kortix_v2_ux on: no task waits on the person, the Tasks row has no count', async () => {
   botFlag = true;
   taskCounts = { needs_you: 0, ready: 0, working: 3, scheduled: 2 };
   const host = await mountNav(<ProjectBotNavItems projectId="p1" />);
   expect(host.querySelector('a[href="/workspaces/p1/tasks"]')?.textContent).toBe('Tasks');
 });
 
-test('kortix_bot off: no Bots row and no spinner', async () => {
+test('kortix_v2_ux off: no Bots row and no spinner', async () => {
   bots = [{ bot_id: 'scout', name: 'Scout', access: { use: true, configure: true, share: true } }];
   taskCounts = { needs_you: 2, ready: 1, working: 0, scheduled: 0 };
   const host = await mountNav();

@@ -759,7 +759,7 @@ export const menuRegistry: MenuItemDef[] = [
     keywords: 'spaces space folders groups session groups organize',
   },
   {
-    // The workspace's Bots (flag `kortix_bot`), "All agents" in the UI: the sidebar Agents row
+    // The workspace's Bots (flag `kortix_v2_ux`), "All agents" in the UI: the sidebar Agents row
     // (`project-bots-nav.tsx`) and the rail's Agents button, same icon, same route, same gate.
     // Not "Agents": `proj-agents` (Workspace settings › Agents) holds that label.
     id: 'proj-bots',
@@ -770,11 +770,11 @@ export const menuRegistry: MenuItemDef[] = [
     kind: 'navigate',
     href: '/workspaces/{projectId}/bot',
     requiresProject: true,
-    requiresFlag: 'kortix_bot',
+    requiresFlag: 'kortix_v2_ux',
     keywords: 'agents agent all agents bots bot assistant teammate chat needs you sessions point of contact',
   },
   {
-    // The caller's Bot tasks (flag `kortix_bot`): the sidebar Tasks row, same
+    // The caller's Bot tasks (flag `kortix_v2_ux`): the sidebar Tasks row, same
     // icon, same route, same gate. `c` on the page adds a task.
     id: 'proj-tasks',
     label: 'Tasks',
@@ -784,7 +784,7 @@ export const menuRegistry: MenuItemDef[] = [
     kind: 'navigate',
     href: '/workspaces/{projectId}/tasks',
     requiresProject: true,
-    requiresFlag: 'kortix_bot',
+    requiresFlag: 'kortix_v2_ux',
     keywords: 'tasks task to do todo agents bots work ready for review needs you scheduled reminders done',
   },
   {

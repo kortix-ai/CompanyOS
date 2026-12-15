@@ -1,8 +1,9 @@
 import { config } from '../../config';
 
-// Platinum is the only provider. A stored `daytona` or `e2b` row (both
-// removed) resolves through tryGetProvider() to null.
-export type ProviderName = 'platinum';
+// Platinum is the only box provider. A stored `daytona` or `e2b` row (both
+// removed) resolves through tryGetProvider() to null. `managed_pi` hosts a
+// session's runtime on Platinum Managed PI (providers/managed-pi).
+export type ProviderName = 'platinum' | 'managed_pi';
 
 export class WarmRuntimeUnavailableError extends Error {
   constructor(message: string) {
@@ -78,7 +79,10 @@ export interface CreateSandboxOpts {
    * `session_sandboxes` row.
    */
   workloadType?: SandboxWorkloadType;
-  /** Provider-normalized App machine limits. Session snapshots retain their existing limits. */
+  /**
+   * The box size apart from its image's: App machines, and a session whose size
+   * differs from its image's (`session-box-size.ts`). Absent: the image's size.
+   */
   resourceSpec?: {
     cpuCores: number;
     memoryGb: number;
@@ -176,6 +180,12 @@ export interface ProvisionResult {
   externalId: string;
   baseUrl: string;
   metadata: Record<string, unknown>;
+  /**
+   * How long the provider's own steps took, in ms (session speed records,
+   * projects/speed). Platinum: `platinum_vm_ms` (the create call until the box
+   * runs, the volume mount included) and `platinum_expose_ms`.
+   */
+  timing?: Record<string, number>;
 }
 
 /** An optional volume a box booted without, and Platinum's refusal of it (`metadata.droppedVolumes`). */
@@ -222,7 +232,6 @@ export interface ResolvedSandboxIngress {
    */
   queryToken?: { name: string; value: string };
   websocket?: {
-    userContextQueryParam?: string;
     queryDefaults?: Record<string, string>;
   };
 }
@@ -349,6 +358,14 @@ export interface SandboxProvider {
    * Null when the provider does not report them.
    */
   getBlockedConnections?(externalId: string): Promise<BlockedConnection[] | null>;
+  /**
+   * Change the size of a STOPPED box: only the fields given (GB for memory
+   * and disk). The provider boots the box at once at the new size, cold: its
+   * files and volumes stay, its processes do not. A size it already has is a
+   * success. Throws the provider's refusal otherwise (below the template, over
+   * a cap, a smaller disk, no capacity). Absent on a provider that cannot resize.
+   */
+  resize?(externalId: string, size: { cpuCores?: number; memoryGb?: number; diskGb?: number }): Promise<void>;
   stop(externalId: string, opts?: SandboxStopOptions): Promise<void>;
   remove(externalId: string): Promise<void>;
   getStatus(externalId: string): Promise<SandboxStatus>;

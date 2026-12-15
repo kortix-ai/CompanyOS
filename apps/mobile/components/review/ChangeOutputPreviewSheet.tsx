@@ -28,7 +28,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
 import { FilePreview } from '@/components/files/FilePreviewRenderers';
-import { DocxPreview, PdfPreview } from '@/components/files/file-preview-documents';
+import { DocumentPreview, PdfPreview } from '@/components/files/file-preview-documents';
 import {
   FilePreviewBottomInsetContext,
   PreviewWebView,
@@ -42,7 +42,7 @@ import { useToast } from '@/components/kortix/toast-provider';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
-import { getFilePreviewType } from '@/lib/files/preview-type';
+import { FilePreviewType, getFilePreviewType } from '@/lib/files/preview-type';
 import { saveFileToDevice } from '@/lib/files/save-to-device';
 import { haptics } from '@/lib/haptics';
 import { CaretLeftIcon, CaretRightIcon, DownloadSimpleIcon, ExportIcon } from '@/lib/icons';
@@ -413,7 +413,7 @@ function OutputViewer({
     case 'docx':
       return (
         <View className="flex-1" style={webInset}>
-          <DocxPreview blobUrl={file.dataUrl ?? undefined} fileName={file.name} />
+          <DocumentPreview blobUrl={file.dataUrl ?? undefined} previewType={FilePreviewType.DOCX} />
         </View>
       );
     case 'sheet': {

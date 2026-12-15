@@ -28,6 +28,7 @@ import {
 } from '@kortix/manifest-schema';
 import { configCompiled } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
+import { DriveStorageError } from '../../drives/volumes';
 import { db } from '../../shared/db';
 import { projectsView } from '../../workspaces/rows';
 import type { ConfigManifestFile, ConfigManifestLegacy } from '../config-source/types';
@@ -72,6 +73,15 @@ export interface CompiledVersion {
 
 /** The per-file bound of plan decision D4: a file over it is never buffered. */
 export const CONFIG_FILE_MAX_BYTES = 5 * 1024 * 1024;
+
+/**
+ * The code of a read that a compile on a request path refuses: a listing past
+ * its pages (`readConfigTree`'s `maxPages`), every listing of one compile past
+ * `CONFIG_COMPILE_MAX_LIST_PAGES` pages, or the files of one compile past
+ * `maxReadBytes` ({@link VersionReader}). A `DriveStorageError` with status
+ * 400. A retry gets the same answer until the config changes.
+ */
+export const CONFIG_LISTING_TOO_LARGE_CODE = 'listing_too_large';
 
 /* ─── The record ────────────────────────────────────────────────────────── */
 
@@ -152,6 +162,12 @@ export interface VersionReader {
   list(folder: string, recursive: boolean): Promise<Array<[string, number]>>;
   /** One file a listing showed. */
   read(path: string): Promise<[string, string]>;
+  /**
+   * A reader for a compile on a request path: the bytes of files one compile
+   * through it reads at most ({@link compileFromReader}). Absent: no bound
+   * besides `CONFIG_FILE_MAX_BYTES` per file.
+   */
+  readonly maxReadBytes?: number;
 }
 
 function recordReader(record: CompileRecord): VersionReader {
@@ -209,6 +225,94 @@ async function readListed(reader: VersionReader, sizes: Map<string, number>, pat
   return reader.read(path);
 }
 
+/**
+ * The most bytes of files one compile on a request path reads: the manifest,
+ * its imports, and a legacy conversion's prompt files. More than one change
+ * may write (`CONFIG_CHANGE_MAX_BYTES`). The AD49 nested check of a change
+ * reads the files the config's files name within the same bound
+ * ({@link boundedFileReader}).
+ */
+export const CONFIG_COMPILE_MAX_READ_BYTES = 32 * 1024 * 1024;
+
+/** The bytes of files the reads of one bounded read share: `left` of `max`. */
+export interface ReadBudget {
+  readonly max: number;
+  left: number;
+}
+
+/** A {@link ReadBudget} of `max` bytes. */
+export function readBudget(max: number): ReadBudget {
+  return { max, left: max };
+}
+
+/**
+ * `reader` for one compile: with `maxReadBytes` (or `budget`, which several
+ * readers may share), a read whose listed size is more than the bytes left
+ * throws before it reads, and each read takes its text's bytes from what is
+ * left. The compile's refusal is `listing_too_large`; `refuse` makes another.
+ * Without a budget, `reader`.
+ */
+function charged(reader: VersionReader, sizes: Map<string, number>, budget?: ReadBudget, refuse?: (path: string, budget: ReadBudget) => Error): VersionReader {
+  const shared = budget ?? (reader.maxReadBytes === undefined ? undefined : readBudget(reader.maxReadBytes));
+  if (!shared) return reader;
+  const refuseAt = (path: string) =>
+    refuse
+      ? refuse(path, shared)
+      : new DriveStorageError(400, `The compile reads more than ${shared.max.toLocaleString('en-US')} bytes of files: ${path} is past them`, CONFIG_LISTING_TOO_LARGE_CODE);
+  return {
+    list: (folder, recursive) => reader.list(folder, recursive),
+    async read(path) {
+      if ((sizes.get(path) ?? 0) > shared.left) throw refuseAt(path);
+      const file = await reader.read(path);
+      shared.left -= Buffer.byteLength(file[0]);
+      if (shared.left < 0) throw refuseAt(path);
+      return file;
+    },
+  };
+}
+
+/** Why {@link boundedFileReader} refuses a read: the file is over the per-file bound, or past the bytes the reads share. */
+export type BoundedReadRefusal = { path: string; unit: 'file_bytes' | 'bytes'; bound: number };
+
+/** A {@link VersionReader} that also answers a file's listed size. */
+export interface SizedVersionReader extends VersionReader {
+  /** The size of the file at `path` as its folder lists it; undefined when the folder does not list it. */
+  size(path: string): Promise<number | undefined>;
+}
+
+/**
+ * `reader` with the compile's read bounds, for a walk that reads files by
+ * name rather than from a listing (the AD49 nested check,
+ * config-source/nested-references.ts): before a read, the file's folder is
+ * listed (once) for its size; a file over `CONFIG_FILE_MAX_BYTES` is refused
+ * unread, as the compile leaves it unread (`file_too_large`), and every read
+ * is charged to `budget` ({@link charged}), which several readers may share.
+ * A refusal is `refuse({ path, unit, bound })`. A listing `reader` fails
+ * (refused, past its pages, a fault) throws from `size` and `read`.
+ */
+export function boundedFileReader(reader: VersionReader, budget: ReadBudget, refuse: (refusal: BoundedReadRefusal) => Error): SizedVersionReader {
+  const sizes = new Map<string, number>();
+  const listed = new Map<string, Promise<unknown>>();
+  const size = async (path: string) => {
+    const folder = parentOf(path);
+    let done = listed.get(folder);
+    // A listing that fails throws here, at every read of the folder: never an empty folder (A4.9 round 5).
+    if (!done) listed.set(folder, (done = listing(reader, sizes, folder, false)));
+    await done;
+    return sizes.get(path);
+  };
+  const budgeted = charged(reader, sizes, budget, (path, shared) => refuse({ path, unit: 'bytes', bound: shared.max }));
+  return {
+    list: (folder, recursive) => listing(reader, sizes, folder, recursive),
+    read: async (path) => {
+      const bytes = await size(path);
+      if (bytes !== undefined && bytes > CONFIG_FILE_MAX_BYTES) throw refuse({ path, unit: 'file_bytes', bound: CONFIG_FILE_MAX_BYTES });
+      return budgeted.read(path);
+    },
+    size,
+  };
+}
+
 async function listing(reader: VersionReader, sizes: Map<string, number>, folder: string, recursive: boolean): Promise<Array<[string, number]>> {
   const entries = await reader.list(folder, recursive);
   for (const [path, size] of entries) sizes.set(path, size);
@@ -236,11 +340,13 @@ function importReader(reader: VersionReader, sizes: Map<string, number>): Manife
 }
 
 /**
- * The compiled version, from `reader`. The same steps as
+ * The compiled version, from `source`. The same steps as
  * `readManifestFromRepo` and `readManifest` on git. Throws a read error or a
- * record miss; a manifest that does not read is an invalid version.
+ * record miss; a manifest that does not read is an invalid version. With
+ * `source.maxReadBytes`, the files this compile reads hold at most that many
+ * bytes: past them it throws `listing_too_large`.
  */
-export async function compileFromReader(reader: VersionReader, versionId: string, manifestPath: string | null): Promise<CompiledVersion> {
+export async function compileFromReader(source: VersionReader, versionId: string, manifestPath: string | null): Promise<CompiledVersion> {
   const normalized = manifestCandidatePaths(manifestPath)
     .map((p) => normalizeTreePath(p))
     .filter((p): p is string => !!p);
@@ -249,6 +355,7 @@ export async function compileFromReader(reader: VersionReader, versionId: string
   // A legacy `kortix.toml` is read only when no YAML manifest exists.
   const tomlPath = /\.ya?ml$/i.test(normalized[0]!) ? normalized[0]!.replace(/\.ya?ml$/i, '.toml') : null;
   const sizes = new Map<string, number>();
+  const reader = charged(source, sizes);
   // "No manifest" is a fact only when the folder's listing confirms it.
   const present = new Set((await listing(reader, sizes, parentOf(normalized[0]!), false)).map(([p]) => p));
   const winner = [...normalized, ...(tomlPath ? [tomlPath] : [])].find((p) => present.has(p));

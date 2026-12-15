@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { fileStatusMeta } from '@/components/diff/PatchDiffView';
 import { FileGlyph } from '@/components/files/file-icons';
 import { SettingsGroup, SettingsRow } from '@/components/kortix/settings-list';
+import { SelectableMarkdownText } from '@/components/kortix/selectable-markdown';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Icon } from '@/components/ui/icon';
 import { ClockIcon, LinkIcon } from '@/lib/icons';
@@ -112,10 +113,25 @@ export function ReviewBody({
             // One action: the sheet title already names it.
             <Section key={action.id} title={action.title === item.title ? undefined : action.title}>
               <Text variant="muted">{action.consequence}</Text>
+              {action.previewAuthorized !== false && action.approvalContext ? (
+                <Text selectable>{action.approvalContext}</Text>
+              ) : null}
+              {action.previewAuthorized !== false && action.resolvedPreview ? (
+                <Text variant="code" selectable>{JSON.stringify(action.resolvedPreview, null, 2)}</Text>
+              ) : null}
+              {action.previewAuthorized !== false && action.resolvedError ? (
+                <Text variant="muted">
+                  Couldn't load the draft. Review the agent's description carefully.
+                </Text>
+              ) : null}
               {action.previewAuthorized === false ? (
                 <Text variant="muted">You do not have access to this call's arguments.</Text>
               ) : action.argsPreview.length === 0 ? (
-                <Text variant="muted">No arguments.</Text>
+                <Text variant="muted">
+                  {action.reviewComplete === false && !action.resolvedPreview
+                    ? 'No reviewable preview was recorded. You can deny this request.'
+                    : 'No arguments.'}
+                </Text>
               ) : (
                 <View className="gap-2">
                   {action.argsPreview.map((arg) => (
@@ -227,7 +243,12 @@ function ChangeBody({
     <>
       {outputs.notes.length > 0 || outputs.rows.length > 0 || previewUrl ? (
         <Section title={t('review.outputs.whatChanged')}>
-          {outputs.notes.length > 0 ? <Lines lines={outputs.notes} /> : null}
+          {outputs.notes.length > 0 ? (
+            // The agent's report as markdown: selectable, no GenUI.
+            <SelectableMarkdownText isDark={isDark} allowGenui={false}>
+              {outputs.notes.join('\n')}
+            </SelectableMarkdownText>
+          ) : null}
           {outputs.rows.length > 0 || previewUrl ? (
             <SettingsGroup>
               {outputs.rows.map((row) => (

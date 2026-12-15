@@ -6,6 +6,7 @@ import type {
   ChangeRequestRevertResponse,
   ChangeRequestStatus,
   ChangeRequestsListResponse,
+  ProjectSummary,
 } from '../api/types.ts';
 import { ApiError, type ApiClient } from '../api/client.ts';
 import { type ReportArgError, rejectUnknownArgs, splitHelp } from '../command-argv.ts';
@@ -27,6 +28,8 @@ import {
   type CtxOpts,
 } from '../command-helpers.ts';
 import { C, help, pad, status } from '../style.ts';
+import { terminalName, terminalText } from '../terminal-text.ts';
+import { heldConfigReason } from '../held-change.ts';
 import { hasEnvTokenHost } from '../api/config.ts';
 import { machineErrors, writeMachineError } from '../token-denial.ts';
 import {
@@ -39,6 +42,16 @@ import {
   printMergeVerdict,
   resolveCr,
 } from './cr-diff.ts';
+import {
+  listSuggestions,
+  printSuggestionRevision,
+  printSuggestions,
+  refuseMergeWithoutRevision,
+  SUGGESTION_SOURCES,
+  suggestionPath,
+  suggestionRevision,
+  surfaceSuggestionRefusal,
+} from './cr-suggestions.ts';
 
 const HELP = help`Usage: kortix cr <subcommand> [options]
 
@@ -54,8 +67,24 @@ Subcommands:
                                          (null on the last page). Without
                                          --limit or --cursor, ls lists every CR.
      [--json]                            Print the raw CR list as JSON.
-  show <cr> [--json]                     Show one CR's metadata.
-  diff <cr> [--no-color] [--json]        Show the CR's unified diff.
+  ls --suggestions                       List the suggestions: config changes that
+     [--from person|session]             wait for a person (open by default).
+     [--path <tree path>]                Each shows who suggested it, why it
+                                         waits and the level each path needs.
+                                         --from: only a person's suggestions or
+                                         only agent sessions' changes. --path:
+                                         only the ones that change a Files tree
+                                         path or a path below it, for example
+                                         /Agents/scout.yaml. --json prints
+                                         {suggestions, next_cursor}.
+  show <cr> [--json]                     Show one CR's metadata; for a held
+                                         change with a revision, the revision
+                                         (review it with diff).
+  diff <cr> [--no-color] [--json]        Show the CR's unified diff; for a held
+                                         change with a revision, the revision
+                                         shown and the merge that accepts it
+                                         (none when the diff is too large to
+                                         show).
   open --head <ver> [--base <ver>]       Open a new CR.
        --title "<text>" [--description "<text>"]
        [--session <id>]                  Prints what happens to it next.
@@ -76,9 +105,18 @@ Subcommands:
        [--recommend <n>]                 Mark choice <n> (1-based) as recommended.
   merge <cr> [--message "<text>"]        Merge an open CR into its base. A merge
         [--allow-secrets]                that adds what looks like a key or token
-                                         is refused (409, file:line and rule);
+        [--revision <r>]                 is refused (409, file:line and rule);
                                          --allow-secrets merges anyway after a
                                          person checked it. Agent sessions get 403.
+                                         Merging a suggestion accepts it: it needs
+                                         write on every path it changes. For a
+                                         held change with a revision (a person's
+                                         suggestion; a session's with path access
+                                         on), --revision names the revision
+                                         kortix cr diff printed when you reviewed
+                                         it: one a later write changed is refused.
+                                         A workspace with path access requires it
+                                         (exit 2).
   revert <cr> [--allow-secrets]          Undo a merged CR: one new commit on its
          [--json]                        base branch takes back what the merge
                                          brought in; later commits stay. Needs
@@ -246,8 +284,11 @@ function crOutcomeLine(cr: ChangeRequest): string | null {
   }
   if (cr.status !== 'open') return null;
   if (isChecking(cr)) return `Not merged yet. It is still being checked: run kortix cr show ${cr.number} again.`;
+  // A held config change (a config volume workspace) says why in its record, not in `auto_merge`.
+  const heldConfig = heldConfigReason(cr.metadata);
+  if (heldConfig) return `Waits for a person to review and merge it. ${terminalText(heldConfig)}`;
   const held = cr.auto_merge?.status === 'held' ? cr.auto_merge : null;
-  const reason = held?.reason ? ` ${held.reason}` : '';
+  const reason = held?.reason ? ` ${terminalText(held.reason)}` : '';
   if (held?.retryable) return `Not merged yet.${reason} It is checked again on the next push.`;
   if (held?.code && AUTHOR_FIXES.has(held.code)) return `Not merged.${reason} Fix it and push: the push checks it again.`;
   return `Waits for a person to review and merge it.${reason}`;
@@ -263,7 +304,9 @@ function lsNote(cr: ChangeRequest): string | null {
   }
   if (cr.status !== 'open') return null;
   if (isChecking(cr)) return 'being checked';
-  if (cr.auto_merge?.status === 'held') return cr.auto_merge.reason ? `held: ${cr.auto_merge.reason}` : 'held';
+  const heldConfig = heldConfigReason(cr.metadata);
+  if (heldConfig) return `held: ${terminalText(heldConfig)}`;
+  if (cr.auto_merge?.status === 'held') return cr.auto_merge.reason ? `held: ${terminalText(cr.auto_merge.reason)}` : 'held';
   return null;
 }
 
@@ -315,15 +358,28 @@ async function crLs(argv: string[], opts: CtxOpts, json = false): Promise<number
   let statusFilter: string | undefined;
   let limitArg: string | undefined;
   let cursor: string | undefined;
+  let suggestions = false;
+  let from: string | undefined;
+  let path: string | undefined;
   try {
     statusFilter = takeFlagValue(argv, ['--status']);
     limitArg = takeFlagValue(argv, ['--limit', '-n']);
     cursor = takeFlagValue(argv, ['--cursor']);
+    suggestions = takeFlagBool(argv, ['--suggestions']);
+    from = takeFlagValue(argv, ['--from']);
+    path = takeFlagValue(argv, ['--path']);
   } catch (err) {
     return argError((err as Error).message, HELP);
   }
   const unknown = rejectUnknownArgs(argv, HELP, argError);
   if (unknown !== null) return unknown;
+  if (!suggestions && (from !== undefined || path !== undefined)) {
+    return argError('--from and --path list suggestions: add --suggestions', HELP);
+  }
+  if (from !== undefined && !SUGGESTION_SOURCES.includes(from as (typeof SUGGESTION_SOURCES)[number])) {
+    return argError('--from must be person|session', HELP);
+  }
+  if (path !== undefined && !path.trim()) return argError('--path takes a Files tree path, for example /Agents/scout.yaml', HELP);
   const filter = (statusFilter ?? 'open').toLowerCase();
   if (!['open', 'merged', 'closed', 'all'].includes(filter))
     return argError('--status must be open|merged|closed|all', HELP);
@@ -331,11 +387,33 @@ async function crLs(argv: string[], opts: CtxOpts, json = false): Promise<number
   if (limitArg !== undefined) {
     limit = Number(limitArg);
     if (!Number.isInteger(limit) || limit < 1) return argError('--limit must be a positive integer', HELP);
+    // One page of suggestions is one request: the API lists at most 500.
+    if (suggestions && limit > 500) return argError('--limit with --suggestions is at most 500', HELP);
   }
   if (cursor !== undefined && !/^\d+$/.test(cursor)) return argError('--cursor must be the next_cursor of a previous page', HELP);
 
   const ctx = await resolveProjectContext(opts);
   if (!ctx) return 1;
+
+  if (suggestions) {
+    const query = {
+      status: filter,
+      ...(from ? { from: from as (typeof SUGGESTION_SOURCES)[number] } : {}),
+      ...(path ? { path: suggestionPath(path) } : {}),
+      ...(limit !== undefined ? { limit } : {}),
+      ...(cursor ? { cursor } : {}),
+    };
+    try {
+      const page = await listSuggestions(ctx, query);
+      const more = ['kortix cr ls --suggestions', `--status ${filter}`, from ? `--from ${from}` : '', query.path ? `--path ${query.path}` : '', `--limit ${limit ?? 50}`]
+        .filter(Boolean)
+        .join(' ');
+      printSuggestions(page, json, { status: filter, more });
+      return 0;
+    } catch (err) {
+      return surfaceApiError(err);
+    }
+  }
 
   const paged = limit !== undefined || cursor !== undefined;
   let crs: ChangeRequestsListResponse['change_requests'];
@@ -387,7 +465,7 @@ async function crLs(argv: string[], opts: CtxOpts, json = false): Promise<number
     const cr = crs[i];
     const note = lsNote(cr);
     process.stdout.write(
-      `  ${pad(`#${cr.number}`, numW)}  ${pad(statusBadge(cr), statusW)}  ${pad(headBaseStrs[i], branchW)}  ${cr.title}${note ? `  ${C.dim}${note}${C.reset}` : ''}\n`,
+      `  ${pad(`#${cr.number}`, numW)}  ${pad(statusBadge(cr), statusW)}  ${pad(headBaseStrs[i], branchW)}  ${terminalText(cr.title)}${note ? `  ${C.dim}${note}${C.reset}` : ''}\n`,
     );
   }
   process.stdout.write(
@@ -414,12 +492,12 @@ async function crShow(ref: string | undefined, opts: CtxOpts, json = false): Pro
   const url = await changeRequestWebUrl(ctx, cr.cr_id);
 
   process.stdout.write('\n');
-  process.stdout.write(`  ${C.bold}#${cr.number}${C.reset}  ${cr.title}\n`);
+  process.stdout.write(`  ${C.bold}#${cr.number}${C.reset}  ${terminalText(cr.title)}\n`);
   process.stdout.write(`  ${statusBadge(cr)}\n`);
   printOutcome(cr);
   process.stdout.write('\n');
   if (cr.description) {
-    process.stdout.write(`  ${cr.description.replace(/\n/g, '\n  ')}\n\n`);
+    process.stdout.write(`  ${terminalText(cr.description).replace(/\n/g, '\n  ')}\n\n`);
   }
   const head = displayBranch(cr.head_ref);
   const base = displayBranch(cr.base_ref);
@@ -430,6 +508,7 @@ async function crShow(ref: string | undefined, opts: CtxOpts, json = false): Pro
   process.stdout.write(`  ${C.dim}Base ${C.reset}${base}\n`);
   process.stdout.write(`  ${C.dim}Opened ${C.reset}${relativeTime(cr.created_at)}\n`);
   process.stdout.write(`  ${C.dim}URL ${C.reset}${url}\n`);
+  printSuggestionRevision(cr, 'metadata');
   if (cr.merged_at) {
     const m = cr.merge_commit_sha?.slice(0, 7);
     process.stdout.write(
@@ -455,7 +534,7 @@ async function crShow(ref: string | undefined, opts: CtxOpts, json = false): Pro
     } catch (err) {
       // Surface but don't block the rest of show.
       const message = (err as Error).message;
-      process.stdout.write(`  ${C.dim}(merge preview unavailable: ${message})${C.reset}\n\n`);
+      process.stdout.write(`  ${C.dim}(merge preview unavailable: ${terminalText(message)})${C.reset}\n\n`);
     }
   }
 
@@ -562,7 +641,8 @@ async function postOpen(client: ApiClient, path: string, body: Record<string, un
   }
 }
 
-async function crOpen(argv: string[], opts: CtxOpts, json = false): Promise<number> {
+/** `kortix cr open`. `kortix config push` in a git workspace opens its change request with it. */
+export async function crOpen(argv: string[], opts: CtxOpts, json = false): Promise<number> {
   let headRef: string | undefined;
   let baseRef: string | undefined;
   let title: string | undefined;
@@ -627,7 +707,7 @@ async function crOpen(argv: string[], opts: CtxOpts, json = false): Promise<numb
     emitJson(updated ? { ...payload, change_request: { ...payload.change_request, updated: true } } : payload);
   } else {
     process.stdout.write(
-      `\n  ${C.green}✓${C.reset} ${updated ? 'Updated' : 'Opened'} ${C.bold}CR #${created.number}${C.reset}: ${created.title}\n`,
+      `\n  ${C.green}✓${C.reset} ${updated ? 'Updated' : 'Opened'} ${C.bold}CR #${created.number}${C.reset}: ${terminalText(created.title)}\n`,
     );
     process.stdout.write(
       `  ${C.dim}${displayBranch(created.head_ref)} → ${displayBranch(created.base_ref)}${C.reset}\n`,
@@ -662,25 +742,47 @@ async function crOpen(argv: string[], opts: CtxOpts, json = false): Promise<numb
 async function crMerge(argv: string[], opts: CtxOpts): Promise<number> {
   let message: string | undefined;
   let allowSecrets = false;
+  let revisionFlag: string | undefined;
   try {
     message = takeFlagValue(argv, ['--message', '-m']);
     allowSecrets = takeFlagBool(argv, ['--allow-secrets']);
+    revisionFlag = takeFlagValue(argv, ['--revision']);
   } catch (err) {
     return fail((err as Error).message);
   }
+  // The revision the reviewer read (cr diff prints it with the merge), never one this merge fetches.
+  const revision = revisionFlag === undefined ? undefined : /^[1-9][0-9]{0,8}$/.test(revisionFlag) ? Number(revisionFlag) : null;
+  if (revision === null) return argError('--revision takes the revision number kortix cr diff prints', HELP);
   const ctx = await resolveProjectContext(opts);
   if (!ctx) return 1;
   const cr = await resolveCr(ctx, argv[0]);
   if (!cr) return 1;
+  if (revision !== undefined && suggestionRevision(cr) === undefined) {
+    return argError(`#${cr.number} has no revision: merge it without --revision`, HELP);
+  }
+  if (revision === undefined && suggestionRevision(cr) !== undefined) {
+    // A workspace with path access answers 400 without it; refuse before sending.
+    let project: ProjectSummary;
+    try {
+      project = await ctx.client.get<ProjectSummary>(`/workspaces/${ctx.projectId}`);
+    } catch (err) {
+      return surfaceApiError(err);
+    }
+    if (project.experimental?.path_access === true) return refuseMergeWithoutRevision(cr.number);
+  }
 
   let result: ChangeRequestMergeResponse;
   try {
     result = await ctx.client.post<ChangeRequestMergeResponse>(
       `/workspaces/${ctx.projectId}/change-requests/${cr.cr_id}/merge`,
-      { ...(message ? { message } : {}), ...(allowSecrets ? { allow_secrets: true } : {}) },
+      {
+        ...(message ? { message } : {}),
+        ...(allowSecrets ? { allow_secrets: true } : {}),
+        ...(revision !== undefined ? { expected_revision: revision } : {}),
+      },
     );
   } catch (err) {
-    return surfaceApiError(err);
+    return surfaceSuggestionRefusal(err, cr) ?? surfaceApiError(err);
   }
 
   const sha = result.merge.merge_commit_sha.slice(0, 7);
@@ -724,7 +826,7 @@ function surfaceRevertError(err: unknown): number {
   if (err.status === 403) {
     const exit = surfaceApiError(err);
     if (typeof body?.action === 'string' && body.action && !machineErrors()) {
-      process.stderr.write(`  Needs the permission ${body.action}.\n`);
+      process.stderr.write(`  Needs the permission ${terminalName(body.action)}.\n`);
     }
     return exit;
   }
@@ -735,10 +837,10 @@ function surfaceRevertError(err: unknown): number {
     writeMachineError({ kind: 'failed', status: 409, code, message: err.message, ...(conflicts.length > 0 ? { conflicts } : {}) });
     return 1;
   }
-  process.stderr.write(`${status.err(err.message)}\n  code: ${code}\n${conflictLines(err)}`);
+  process.stderr.write(`${status.err(terminalText(err.message))}\n  code: ${terminalName(code)}\n${conflictLines(err)}`);
   const remediation = typeof body?.remediation === 'string' && body.remediation ? body.remediation : null;
   if (remediation) {
-    process.stderr.write(`  ${C.dim}${remediation}${C.reset}\n`);
+    process.stderr.write(`  ${C.dim}${terminalText(remediation)}${C.reset}\n`);
   } else if (code === 'CR_SECRET_DETECTED' && !hasEnvTokenHost()) {
     // Fallback for a server that sends no remediation. An agent session may not override: it gets no hint.
     process.stderr.write('  Pass --allow-secrets to revert anyway after a person checked it.\n');

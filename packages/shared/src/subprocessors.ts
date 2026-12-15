@@ -37,7 +37,7 @@ export const SUBPROCESSOR_NOTICE_DAYS = 30;
 /** The time a merged row has to reach prod before its notice gives fewer than 30 days. */
 export const SUBPROCESSOR_RELEASE_DAYS = 7;
 
-export const SUBPROCESSORS_UPDATED = "2026-12-05";
+export const SUBPROCESSORS_UPDATED = "2026-12-07";
 
 /** The first day `row` may process customer personal data (`YYYY-MM-DD`), or null for an established row. */
 export function subprocessorEffectiveDate(row: Subprocessor): string | null {
@@ -115,11 +115,6 @@ export const SUBPROCESSORS_CORE: readonly Subprocessor[] = [
     location: "Germany; United States for the US region",
   },
   {
-    name: "Daytona Platforms, Inc.",
-    purpose: "Secondary agent sandbox provider",
-    location: "United States",
-  },
-  {
     name: "OpenCode Zen; Morph",
     purpose:
       "Inference for Kortix-managed AI models, through Kortix Platinum Inference",
@@ -168,7 +163,8 @@ export const SUBPROCESSORS_CORE: readonly Subprocessor[] = [
   },
   {
     name: "Tavily; Serper; Firecrawl",
-    purpose: "Web search and page retrieval when an agent uses these tools",
+    purpose:
+      "Web search and page retrieval when an agent uses these tools, in workspaces without the EU data boundary",
     location: "United States",
   },
   {

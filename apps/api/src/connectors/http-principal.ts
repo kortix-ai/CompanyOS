@@ -1,15 +1,21 @@
 /** The connector router's request authorizers: who is calling, read from the Hono request. */
+import { sessionWithheldCapabilities } from './kortix-agent/agent-capabilities-db';
+import { joinAgentConnectorAccess } from './agent-access';
 import { eq } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { authorize, PROJECT_ACTIONS } from '../iam';
 import { assertAuthorized } from '../iam/authorize';
-import { actorOf } from '../iam/actor';
+import { actorOf, type Actor } from '../iam/actor';
+import { buildDenialError } from '../iam/denial-message';
+import { AGENT_FILE_MANAGE_ACTION, generalAccessOn, personAgentFileLevel, type PathLevel } from '../iam/path-access';
+import { resolveFeatureFlag } from '../feature-flags/registry';
 import { loadProjectForUser } from '../projects/lib/access';
-import { loadVisibleSession } from '../projects/surface';
+import { loadProjectRow, loadVisibleSession, servedConfigVolumeHead } from '../projects/surface';
 import { callerKortixSessionId } from '../middleware/caller-session';
 import { reconcileStoredSessionAgentGrant } from '../projects/lib/session-token-grant';
 import { db } from '../shared/db';
+import { markTiming } from '../lib/server-timing';
 import { isUuid } from '../shared/validate';
 import { getRequestOnBehalfOf } from '../projects/lib/on-behalf-of';
 import { tokenAgentPrincipalScope } from '../projects/lib/personal-resources';
@@ -107,6 +113,7 @@ export async function resolveProjectPrincipal(
   c: Context,
   projectId: string,
 ): Promise<ConnectorPrincipal | null> {
+  markTiming('principal');
   if (!isUuid(projectId)) return null;
   const userId = c.get('userId') as string | undefined;
   if (!userId) return null;
@@ -178,7 +185,8 @@ export async function resolveProjectPrincipal(
   if (!sessionIdentity.ok) return null;
 
   const storedAgentGrant = (c.get('agentGrant') as ConnectorPrincipal['agentGrant']) ?? null;
-  const [agentGrant, lineage] = await Promise.all([
+  markTiming('grant');
+  const [reconciled, lineage] = await Promise.all([
     sessionIdentity.sessionId
       ? reconcileStoredSessionAgentGrant({
           projectId,
@@ -194,6 +202,8 @@ export async function resolveProjectPrincipal(
       : Promise.resolve(storedAgentGrant),
     sessionConnectorLineage(projectId, sessionIdentity.sessionId),
   ]);
+  const { agentGrant, ancestorGrants } = await joinAgentConnectorAccess(projectId, reconciled, lineage.ancestorGrants);
+  markTiming('grant-end');
 
   const tokenId = (c.get('iamTokenId') as string | undefined) ?? null;
   return {
@@ -204,8 +214,11 @@ export async function resolveProjectPrincipal(
     tokenId,
     subject: await resolveShareSubject(userId),
     agentGrant,
+    requestOnBehalfOfUserId: getRequestOnBehalfOf(c),
     channelConnectorSlugs: lineage.channelSlugs,
-    inheritedGrants: lineage.ancestorGrants,
+    inheritedGrants: ancestorGrants,
+    // Bots v1: a capability this session's agent is not given (agent_profiles.capabilities).
+    withheldCapabilities: sessionIdentity.sessionId ? await sessionWithheldCapabilities(projectId, sessionIdentity.sessionId, projectRow?.metadata) : [],
     // Only a project-scoped (session) token can be an agent principal; a
     // human JWT/PAT keeps the legacy rule. The fresh on_behalf_of comes from
     // the auth middleware, so a clear by a foreign prompt applies at once.
@@ -215,6 +228,7 @@ export async function resolveProjectPrincipal(
           tokenId,
           agentGrant,
           onBehalfOfUserId: getRequestOnBehalfOf(c),
+          userId,
         })
       : null,
   };
@@ -254,13 +268,14 @@ async function resolveProjectUserWith(
  * answer. Never a probe: a caller that only asks "may they?" uses
  * `resolveProjectUserWith`.
  */
-async function assertProjectUserWith(
+export async function assertProjectUserWith(
   c: Context,
   projectId: string,
   action:
     | typeof PROJECT_ACTIONS.PROJECT_READ
     | typeof PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE
-    | typeof PROJECT_ACTIONS.PROJECT_CONNECTOR_CONNECTIONS_MANAGE,
+    | typeof PROJECT_ACTIONS.PROJECT_CONNECTOR_CONNECTIONS_MANAGE
+    | typeof PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
 ): Promise<{ accountId: string; userId: string } | null> {
   if (!isUuid(projectId)) return null;
   const userId = c.get('userId') as string | undefined;
@@ -269,6 +284,50 @@ async function assertProjectUserWith(
   if (!projectAccountId) return null;
   await assertAuthorized(await actorOf(c, projectAccountId), action, { type: 'project', id: projectId });
   return { accountId: projectAccountId, userId };
+}
+
+/**
+ * The gate of a route that writes agent `agentName`'s permission lines outside
+ * its file (Drive-style Access Plan AD13, M4): manage on the agent's file
+ * `/Agents/<name>.yaml`. IAM's `project.agent.write` gives manage (the role
+ * rule). With `path_access` on and the config volume serving the workspace,
+ * after IAM refused for the role, the person's level on the file decides
+ * (`personAgentFileLevel`, A2.11; PR4b, A7.4): any level the person reads
+ * the file at passes, and the save of the agent's YAML decides between a
+ * save (manage) and a suggestion (below manage), as every config write
+ * does. `level: 'none'`: the person does not see the agent; the route
+ * answers 404. The project row is read only after IAM refused for the role.
+ * Null: no such workspace or caller. Throws IAM's 403 otherwise (the flag
+ * off, or the volume does not serve the workspace: today's answer).
+ */
+export async function assertAgentFileManager(
+  c: Context,
+  projectId: string,
+  agentName: string,
+): Promise<{ accountId: string; userId: string; level: PathLevel } | null> {
+  if (!isUuid(projectId)) return null;
+  const userId = c.get('userId') as string | undefined;
+  if (!userId) return null;
+  const projectAccountId = await accountKeyOfWorkspace(projectId);
+  if (!projectAccountId) return null;
+  const actor = await actorOf(c, projectAccountId);
+  const verdict = await authorize(actor, AGENT_FILE_MANAGE_ACTION, { type: 'project', id: projectId });
+  if (verdict.allowed) return { accountId: projectAccountId, userId, level: 'manage' };
+  if (verdict.reason === 'project_role_insufficient') {
+    const level = await agentFileLevelByGrant(actor, projectId, agentName);
+    if (level !== null) return { accountId: projectAccountId, userId, level };
+  }
+  throw buildDenialError(AGENT_FILE_MANAGE_ACTION, verdict.reason);
+}
+
+/**
+ * The person's level on the agent's file when `path_access` is on and the config volume serves the workspace, else
+ * null. With stored general access (A2.12, the row) their general rows count too.
+ */
+async function agentFileLevelByGrant(actor: Actor, projectId: string, agentName: string): Promise<PathLevel | null> {
+  const row = await loadProjectRow(projectId);
+  if (!row || !resolveFeatureFlag(row.metadata, 'path_access') || (await servedConfigVolumeHead(row)) === null) return null;
+  return personAgentFileLevel(actor, projectId, agentName, { general: generalAccessOn(row.metadata) });
 }
 
 // Connector administration (create/delete connectors, write shared credentials,

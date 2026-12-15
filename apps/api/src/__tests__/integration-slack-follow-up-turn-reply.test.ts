@@ -63,6 +63,7 @@ type SlackCall = { method: string; body: Record<string, unknown> };
 let slackCalls: SlackCall[] = [];
 /** Slack refuses every post while this is set (both the block post and its plain fallback). */
 let slackRefusesPosts = false;
+let updateFailure: 'invalid_blocks' | 'channel_not_found' | 'throw' | null = null;
 /** The thread's replies as Slack holds them: a post appends, chat.update edits, conversations.replies reads. */
 type ThreadMessage = { ts: string; text: string; blocks: Array<{ block_id?: string }> };
 let replies: ThreadMessage[] = [];
@@ -86,6 +87,8 @@ beforeAll(() => {
       return answer({ ok: true, ts });
     }
     if (method === 'chat.update') {
+      if (updateFailure === 'throw') throw new Error('synthetic write failure');
+      if (updateFailure) return answer({ ok: false, error: updateFailure });
       const message = replies.find((m) => m.ts === body.ts);
       if (!message) return answer({ ok: false, error: 'message_not_found' });
       message.text = String(body.text ?? '');
@@ -210,6 +213,7 @@ beforeEach(async () => {
   slackCalls = [];
   replies = [];
   slackRefusesPosts = false;
+  updateFailure = null;
   sessionId = crypto.randomUUID();
   threadTs = `1795882847.${Math.floor(Math.random() * 1e6)}`;
   await seedSlackSession(sessionId, threadTs);
@@ -284,6 +288,7 @@ describe('a turn no Slack message started answers its Slack thread', () => {
     const sent = await relayContent(responder, { kind: 'answer', text: 'Engineering finished the fix.' }, sessionId);
     expect(await sent.json()).toEqual({ ok: false, reason: 'post_failed' });
     slackRefusesPosts = false;
+  updateFailure = null;
     const before = posts().length;
     await endTurn(messageId, { text: 'Engineering finished the fix: 19 of 19 tests pass.' });
     expect(posts()).toHaveLength(before + 1);
@@ -363,3 +368,24 @@ describe('report turns read as one status post, and only the newest post has but
     ]);
   });
 });
+
+for (const failure of ['invalid_blocks', 'channel_not_found', 'throw'] as const) {
+  test(`follow-up edit ${failure} preserves fallback and old controls`, async () => {
+    const first = await colleagueReport();
+    await runTurn(first);
+    await endTurn(first, { text: 'First report.' });
+    updateFailure = failure;
+    const second = await colleagueReport();
+    await runTurn(second);
+    await endTurn(second, { text: '## Second report\n\nReady.' });
+    expect(posts()).toHaveLength(2);
+    const posted = posts()[1];
+    expect(posted).toBeDefined();
+    if (!posted) throw new Error('missing second report');
+    expect(postedText(posted)).toContain('Second report');
+    expect(updates().length).toBeGreaterThanOrEqual(failure === 'invalid_blocks' ? 2 : 1);
+    const original = replies[0];
+    if (!original) throw new Error('missing original report');
+    expect(controlsOf(original)).toEqual(['follow_up_controls']);
+  });
+}

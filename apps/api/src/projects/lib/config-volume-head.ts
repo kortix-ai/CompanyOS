@@ -80,6 +80,17 @@ export async function volumeServedWriteRule(
   branch: string,
 ): Promise<VolumeServedWriteRule | null> {
   if (branch !== project.defaultBranch) return null;
+  return servedConfigWriteRule(project);
+}
+
+/**
+ * The rule for a config change on ANY branch, or null when git serves the
+ * workspace (flag `config_volume` off, or no volume head). The git proxy
+ * refuses a push that changes a config path on any ref of a served workspace:
+ * config changes go to the volume (`kortix config push`). The cost is the one
+ * of `volumeServedWriteRule`.
+ */
+export async function servedConfigWriteRule(project: ConfigStoreProject): Promise<VolumeServedWriteRule | null> {
   if (!(await servedConfigVolumeHead(project))) return null;
   const source = configSourceFor(project);
   const manifest = await source.readManifest({ rethrowReadErrors: true }).then(
@@ -95,6 +106,19 @@ export async function volumeServedWriteRule(
       ...(references ? { references: { files: references.files, folders: [...references.folders] } } : {}),
     },
   };
+}
+
+/**
+ * The rules `levelOpensPath` (config-source/config-paths.ts) decides a
+ * level's read by: the served manifest's, as the config write path reads
+ * them ({@link servedConfigWriteRule}). Fail closed: when the served
+ * manifest cannot be read, or no volume serves the workspace, the paths by
+ * name alone (the manifest names and the fixed config folders), so a file
+ * only the manifest names stays shut until it reads again. The cost of
+ * {@link servedConfigWriteRule}.
+ */
+export async function levelReadRules(project: ConfigStoreProject): Promise<ConfigPathRules> {
+  return (await servedConfigWriteRule(project))?.rules ?? { manifestPath: project.manifestPath };
 }
 
 /** The paths of `paths` that `rule` refuses; none without a rule. */

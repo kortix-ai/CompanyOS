@@ -40,6 +40,8 @@ export interface PlatinumBrowser {
   id: string;
   status: string;
   created_at?: string;
+  /** From the create to the browser's hand-out (its ready mark); null until then. */
+  started_in_ms?: number | null;
   /** The browser's sandbox: the id Platinum's billing events name. */
   sandbox_id?: string | null;
   cdp_url?: string;
@@ -565,6 +567,20 @@ export async function resumeBrowser(browserId: string, timeoutMs = 60_000): Prom
   return res.body;
 }
 
+/**
+ * When Platinum starts billing a new browser: its hand-out, the create's ready mark
+ * (`created_at + started_in_ms`). Platinum bills nothing of a create that never handed its browser out,
+ * so a browser without `started_in_ms` is not billed (null). `sandboxStart`: a Platinum older than
+ * `started_in_ms` bills from its sandbox's start.
+ */
+export function billedFrom(browser: Pick<PlatinumBrowser, 'created_at' | 'started_in_ms'>, sandboxStart: Date | null): Date | null {
+  if (typeof browser.started_in_ms === 'number' && browser.created_at) {
+    const at = Date.parse(browser.created_at) + browser.started_in_ms;
+    if (Number.isFinite(at)) return new Date(at);
+  }
+  return browser.started_in_ms === null ? null : sandboxStart;
+}
+
 /** When a browser's sandbox last started and stopped, as Platinum bills it (GET /v1/sandboxes/:id). */
 export interface SandboxTimes {
   state: string | null;
@@ -640,6 +656,47 @@ export async function mintCdpUrl(browserId: string, ttlSeconds: number): Promise
     ttl_seconds: ttlSeconds,
   });
   return res.body;
+}
+
+/** Paused by its idle timeout (or pausing): a connect does not always wake it (see {@link wakeForUse}). */
+export const isPausedStatus = (status: string | null | undefined): boolean => status === 'paused' || status === 'pausing';
+
+/**
+ * Wake a browser the caller is about to hand out, when it is paused. A restricted browser paused under
+ * an older CDP filter (Platinum raises the filter generation with a release, #4281) is not woken by a
+ * connect: its cdp-url answers `409 browser_not_running` and its old URLs are refused until the
+ * browser's own `POST /resume`, which brings it up to date (Chromium restarts once). `status`: the read
+ * that decides it (null or unreadable: not resumed). `admit` runs right before the resume, on that same
+ * read: a resume runs the browser again, so it passes the billing admission (402) every time. Answers
+ * whether it resumed.
+ */
+export async function wakeForUse(browserId: string, status: string | null | undefined, admit: () => Promise<void>): Promise<boolean> {
+  if (!isPausedStatus(status)) return false;
+  await admit();
+  await resumeBrowser(browserId);
+  return true;
+}
+
+/**
+ * {@link mintCdpUrl} for a browser the caller is about to use: one paused on `status` (the caller's read)
+ * is resumed first; a `409 browser_not_running` on one that paused since then is read again and, paused,
+ * resumed once and minted again. Every resume passes `admit` first. A browser still not ready (or whose
+ * status cannot be read) answers as before ({@link notReadyYet}: retry).
+ */
+export async function mintCdpUrlForUse(
+  browserId: string,
+  ttlSeconds: number,
+  opts: { status: string | null; admit: () => Promise<void> },
+): Promise<{ cdp_url: string; expires_at: string }> {
+  const resumed = await wakeForUse(browserId, opts.status, opts.admit);
+  try {
+    return await mintCdpUrl(browserId, ttlSeconds);
+  } catch (error) {
+    if (resumed || !(error instanceof BrowserPlatformError && error.code === 'browser_not_running')) throw error;
+    const now = (await getBrowser(browserId).catch(() => null))?.status ?? null;
+    if (!(await wakeForUse(browserId, now, opts.admit))) throw error;
+    return mintCdpUrl(browserId, ttlSeconds);
+  }
 }
 
 /**

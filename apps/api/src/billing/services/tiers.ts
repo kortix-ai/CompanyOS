@@ -87,6 +87,13 @@ export const PLAN_MIN_MONTHLY_USD = 50;
 export const PLAN_MAX_MONTHLY_USD = 10_000;
 
 /**
+ * The signup trial (plans-and-access.md, "Signup trial"): a card-backed
+ * trial of the smallest plan. It grants its own credits, not the plan's, and
+ * the first paid renewal after it grants the plan's.
+ */
+export const SIGNUP_TRIAL = { days: 7, monthlyUsd: PLAN_MIN_MONTHLY_USD, creditsUsd: 5 } as const;
+
+/**
  * The tier ladder the product offers: named monthly amounts of the one credits
  * plan. `popular` marks the most common paid amount. The API accepts any whole
  * amount in range; the ladder is what the UI sells.
@@ -492,6 +499,20 @@ export function paidMonthlyUsd(
 ): number {
   const fromSubscription = monthlyUsdForSubscription(subscription);
   return fromSubscription > 0 || !row ? fromSubscription : planMonthlyUsd(row);
+}
+
+/**
+ * The monthly credits (USD) a plan grants from this subscription: on a paid
+ * plan, the subscription's own amount plus its volume bonus (`planCreditsUsd`;
+ * a comped $0 subscription keeps the row's amount); the plan's fixed grant
+ * otherwise (free = $5). A signup trial grants its own (`grantSignupTrial`).
+ */
+export function allowanceForSubscription(
+  tierKey: string,
+  subscription: { items: { data: SubscriptionItemLike[] } },
+  row?: Parameters<typeof paidMonthlyUsd>[1],
+): number {
+  return tierKey === 'free' ? getTier('free').monthlyCredits : planCreditsUsd(paidMonthlyUsd(subscription, row));
 }
 
 // ─── Tier helpers ────────────────────────────────────────────────────────────

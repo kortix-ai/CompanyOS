@@ -33,7 +33,7 @@ import {
   type DesktopComputerStatus,
 } from '../lib/desktop';
 import { cn } from '../lib/utils';
-import { DeployCommand } from '../../apps/app-shared';
+import { DeployCommand } from '../components/deploy-command';
 import { buildTunnelConnectCommand } from './tunnel-connect-command';
 
 /**
@@ -367,7 +367,7 @@ export function ComputerGlyph({ className }: { className?: string }) {
   return (
     <span
       className={cn(
-        'bg-muted text-foreground flex size-9 shrink-0 items-center justify-center rounded-sm',
+        'bg-muted text-foreground flex size-9 shrink-0 items-center justify-center rounded-md',
         className,
       )}
     >
@@ -414,7 +414,7 @@ export function ComputerCapabilities({
         const pending = on && needsSetup?.includes(key);
         return (
           <li key={key} className="flex items-center gap-3 py-3">
-            <span className="bg-muted text-muted-foreground flex size-10 shrink-0 items-center justify-center rounded-sm">
+            <span className="bg-muted text-muted-foreground flex size-10 shrink-0 items-center justify-center rounded-md">
               <CapabilityIcon className="size-5" />
             </span>
             <div className="min-w-0 flex-1 space-y-0.5">
@@ -475,7 +475,10 @@ function registeredCapabilities(machine: TunnelConnection | undefined): string[]
  */
 export function computerPathExample(homeDir: unknown, platform: unknown): string | null {
   if (typeof homeDir !== 'string' || !homeDir.startsWith('/') || platform === 'win32') return null;
-  const home = homeDir.replace(/\/+$/, '') || '/';
+  // Trailing slashes trimmed by a scan, not /\/+$/: that regex backtracks on a run of '/'.
+  let end = homeDir.length;
+  while (end > 1 && homeDir[end - 1] === '/') end--;
+  const home = homeDir.slice(0, end);
   const path = platform === 'darwin' ? `${home}/Desktop` : home;
   return /^[\w/.@+-]+$/.test(path) ? `ls ${path}` : `ls '${path.replace(/'/g, `'\\''`)}'`;
 }
@@ -552,7 +555,7 @@ export function ComputerConnectModal({
         <div className="grid sm:grid-cols-5 lg:min-h-128">
           <div
             aria-hidden="true"
-            className="dark bg-background relative isolate flex h-48 items-center justify-center overflow-hidden rounded-t-xl border-b sm:col-span-2 sm:h-auto sm:rounded-tr-none sm:border-r sm:border-b-0 lg:rounded-bl-xl"
+            className="dark bg-background relative isolate flex h-48 items-center justify-center overflow-hidden rounded-t-2xl border-b sm:col-span-2 sm:h-auto sm:rounded-tr-none sm:border-r sm:border-b-0 lg:rounded-bl-2xl"
           >
             <BeamsShader />
             <span className="bg-foreground text-background relative flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium">
@@ -679,7 +682,6 @@ function ComputerConnectOptions({
           <div className="flex justify-center">
             <Button
               variant="ghost"
-              size="sm"
               className="text-muted-foreground gap-1.5"
               onClick={copyCliCommand}
             >

@@ -140,6 +140,13 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // (SCIM tokens and service accounts: the IAM subtree rule below.)
   { re: /^\/v1\/projects\/[^/]+\/cli-token(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/git-token(\/|$)/ },
+  // Every git write: a collaborator invite gives a GitHub account push access
+  // to the repository; a provider connect, a repository created on the
+  // provider, a migration, a repository replacement and a stored git
+  // credential all change who or what reaches the repository after the
+  // grant. Reading the git state stays open.
+  { re: /^\/v1\/projects\/[^/]+\/git(\/|$)/ },
+  { re: /^\/v1\/projects\/[^/]+\/git-credential$/ },
   { re: /^\/v1\/projects\/[^/]+\/gateway\/keys(\/|$)/ },
   // Membership. `POST /v1/accounts/:id/members` adds an EXISTING Kortix user
   // straight into the account (optionally as `admin`) with no invite to
@@ -170,6 +177,16 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // customer or an attributable admin route, not from inside the hour.
   { re: /^\/v1\/projects\/[^/]+\/agents\/[^/]+\/scope(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/secrets\/[^/]+\/grant(\/|$)/ },
+  // Drive access: a share of a Files folder with an agent, and (`path_access`
+  // on) a share of a config path with a person, a team or an agent. Each is a
+  // durable grant row that outlives the hour and reaches every later session.
+  // The routes write it as Kortix, past the assignment writer's own refusal of
+  // act-as, so the route is refused here. Reading who has access stays open.
+  // The Files writes beside it (content, move, delete) stay open for the
+  // Drive; in the config tree (`path_access` on) they save the config, so the
+  // config tree writer refuses them with the same 403 (drives/routes.ts
+  // `configTreeWriterFor`).
+  { re: /^\/v1\/drives\/[^/]+\/access(\/|$)/ },
   // Audit webhooks. Pointing the customer's audit stream at an operator URL
   // exfiltrates their events and survives the grant.
   { re: /^\/v1\/accounts\/[^/]+\/audit\/webhooks(\/|$)/ },
@@ -204,6 +221,8 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   { re: /^\/v1\/projects\/[^/]+\/connectors\/[^/]+\/oauth2\/connection(\/|$)/ },
   { re: /^\/v1\/connectors\/projects\/[^/]+\/connectors(\/|$)/ },
   { re: /^\/v1\/connectors\/projects\/[^/]+\/policies(\/|$)/ },
+  // Which accounts and rule set each agent uses on a connector.
+  { re: /^\/v1\/connectors\/projects\/[^/]+\/agents\/[^/]+\/access(\/|$)/ },
   // Channels are connections too: email/slack/teams connect binds an external
   // workspace or address that keeps reaching the account after the hour.
   { re: /^\/v1\/projects\/[^/]+\/channels\/[^/]+\/connect(\/|$)/ },
@@ -226,11 +245,47 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // Durable project persistence. Each of these ships operator-chosen content
   // in the customer's project after the grant ends: a sandbox template is a
   // Dockerfile built into future sessions; a change-request merge lands
-  // `kortix.yaml` (agent scope, triggers); a provider OAuth start binds a
-  // login; an App deploy serves operator code. Trigger and secret writes stay
-  // open on purpose (team decision recorded in unit-impersonation.test.ts).
+  // `kortix.yaml` (agent scope, triggers), and a config change, restore or
+  // revert saves it as a new version at once; the file editor writes any
+  // file, `kortix.yaml` included, as a commit or a new config version; a
+  // provider OAuth start binds a login; an App deploy serves operator code.
+  // Trigger and secret writes stay open on purpose (team decision recorded in
+  // unit-impersonation.test.ts). Reading config versions and files stays open.
   { re: /^\/v1\/projects\/[^/]+\/sandbox-templates(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/change-requests\/[^/]+\/merge$/ },
+  // A revert pushes a commit that rewrites the same files on the base branch, as a merge does.
+  { re: /^\/v1\/projects\/[^/]+\/change-requests\/[^/]+\/revert$/ },
+  { re: /^\/v1\/projects\/[^/]+\/config\/(changes|restore)(\/|$)/ },
+  { re: /^\/v1\/projects\/[^/]+\/config\/versions\/[^/]+\/revert(\/|$)/ },
+  { re: /^\/v1\/projects\/[^/]+\/files\/content$/ },
+  // Every other route that writes the config, as a commit or a new version:
+  // the agent editor (a whole agent block, its permissions included, and its
+  // prompt), the default agent, the skills form, a connector's catalog
+  // install and move, the account rename (it renames the account's one
+  // workspace in its config) and the export settings (a pause stops the
+  // customer's export; a run pushes to their repository).
+  { re: /^\/v1\/projects\/[^/]+\/agents\/[^/]+\/config$/ },
+  // A Bot's create and update write its agent block (prompt, model, grants) into
+  // `kortix.yaml`, as the agent editor does. Opening a chat and its read mark stay open.
+  { re: /^\/v1\/projects\/[^/]+\/bots$/, methods: ['POST'] },
+  { re: /^\/v1\/projects\/[^/]+\/bots\/[^/]+$/, methods: ['PATCH'] },
+  // A Bot task is the person's own work: an add starts a session that acts as them, and
+  // Mark as done / Archive / Rename change what they see. Reading their tasks stays open.
+  { re: /^\/v1\/projects\/[^/]+\/bots\/[^/]+\/tasks$/, methods: ['POST'] },
+  { re: /^\/v1\/projects\/[^/]+\/bot-tasks\/[^/]+$/, methods: ['PATCH'] },
+  // Asking a Bot for suggestions sends it a message as the person, and the Bot then works in their connected tools.
+  { re: /^\/v1\/projects\/[^/]+\/bots\/[^/]+\/suggestions$/, methods: ['POST'] },
+  // A post to a Bot chat's DM speaks to the person as their agent. Only a session token posts, and a grant
+  // never rides one; refused here too, so no act-as ever writes it. Reading the DM stays open.
+  { re: /^\/v1\/projects\/[^/]+\/sessions\/[^/]+\/chat-messages$/, methods: ['POST'] },
+  // A suggestion is the agent's own word to the person, as a post is: only a session token records one.
+  { re: /^\/v1\/projects\/[^/]+\/sessions\/[^/]+\/chat-suggestions$/, methods: ['POST'] },
+  { re: /^\/v1\/projects\/[^/]+\/default-agent$/ },
+  { re: /^\/v1\/projects\/[^/]+\/skills(\/|$)/ },
+  { re: /^\/v1\/projects\/[^/]+\/config\/export(\/|$)/ },
+  { re: /^\/v1\/projects\/[^/]+\/connectors\/[^/]+\/move$/ },
+  { re: /^\/v1\/connectors\/projects\/[^/]+\/discover\/install$/ },
+  { re: /^\/v1\/accounts\/[^/]+$/, methods: ['PATCH'] },
   { re: /^\/v1\/projects\/[^/]+\/oauth(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/apps(?!\/[^/]+\/access-session$)(\/|$)/ },
   // Repository / provider replacement rides PATCH on the project itself, and

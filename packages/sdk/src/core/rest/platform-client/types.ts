@@ -28,6 +28,12 @@ export const SANDBOX_PORTS = {
 export type SandboxProviderName =
   | 'platinum'
   /**
+   * Experimental (feature flag `managed_pi`): the session's runtime is a
+   * Platinum Managed PI session, not a sandbox. Its runtime routes answer the
+   * same contract.
+   */
+  | 'managed_pi'
+  /**
    * @deprecated Daytona was removed (2026-12-06). The API refuses it as an
    * input and returns it only on historical rows. Use `'platinum'`. Kept
    * permanently.
@@ -72,4 +78,5 @@ export interface SandboxInfo {
 export interface ProvidersInfo {
   providers: SandboxProviderName[];
   default: SandboxProviderName;
+  capabilities?: Partial<Record<SandboxProviderName, { async: boolean; events: boolean; polling: boolean }>>;
 }

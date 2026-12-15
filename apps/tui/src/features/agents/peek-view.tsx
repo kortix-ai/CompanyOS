@@ -21,7 +21,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CommandContext } from '../../commands/registry.ts';
 import { kortix } from '../../kortix.ts';
 import { printable } from '../../lib/printable.ts';
-import { orderedMessages } from '../../lib/turn-layout.ts';
+import { orderedMessages, toggleKey } from '../../lib/turn-layout.ts';
 import { theme } from '../../theme.ts';
 import { Spinner } from '../../ui/index.ts';
 import { PromptInput } from '../session/composer/prompt-input.tsx';
@@ -46,6 +46,8 @@ export function PeekView({ projectId, target, width, height, onClose, onOpen, on
   const view = useSessionView(projectId, target.sessionId, { throttleMs: 100 });
   const scrollRef = useRef<ScrollBoxRenderable>(null);
   const [armedStop, setArmedStop] = useState(false);
+  // The peek takes no row keys; a click opens a row (a shell call's output, a run of steps).
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
 
   const messages = useMemo(() => (view.thread ? orderedMessages(sessionLogTurns(view.thread)) : []), [view.thread]);
   const title = printable(target.title || view.thread?.title || 'Agent');
@@ -134,8 +136,9 @@ export function PeekView({ projectId, target, width, height, onClose, onOpen, on
             key={message.message_id}
             message={message}
             width={inner}
-            expanded={EMPTY}
+            expanded={expanded}
             cursorKey={null}
+            onToggle={(key) => setExpanded((current) => toggleKey(current, key))}
             streaming={working && message.message_id === last?.message_id}
           />
         ))}
@@ -160,5 +163,3 @@ export function PeekView({ projectId, target, width, height, onClose, onOpen, on
     </box>
   );
 }
-
-const EMPTY: ReadonlySet<string> = new Set();

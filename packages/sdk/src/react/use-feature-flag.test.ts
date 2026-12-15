@@ -239,6 +239,17 @@ describe('useFeatureFlag', () => {
     expect(useFeatureFlag(null, 'secrets_egress').enabled).toBe(true);
   });
 
+  test('desktop_toolbar graduated: the desktop title-bar toolbar is on for every project', () => {
+    // 2026-12-07. A stored `desktop_toolbar: false` from the flag era is inert.
+    withDetail({ desktop_toolbar: false });
+    expect(useFeatureFlag('p', 'desktop_toolbar').enabled).toBe(true);
+
+    withDetail(undefined);
+    expect(useFeatureFlag('p', 'desktop_toolbar').enabled).toBe(true);
+
+    expect(useFeatureFlag(null, 'desktop_toolbar').enabled).toBe(true);
+  });
+
   test('pooled_provider_secrets graduated: provider keys and key selection are on for every project', () => {
     // 2026-11-12. A stored `pooled_provider_secrets: false` from the flag era is inert.
     withDetail({ pooled_provider_secrets: false });
@@ -336,18 +347,18 @@ describe('useFeatureFlags', () => {
     'desktop_tabs',
     'review_swipe',
     'platinum_cache',
+    'managed_pi',
     'sidebar_rail',
     'kortix_bot',
     'agent_rail',
     'config_volume',
     'change_request_automerge',
     'change_request_lifecycle',
+    'path_access',
     'agent_vault',
     'agent_payments',
     'platinum_browser',
     'library',
-    'desktop_toolbar',
-    'review_automation',
     'volumes',
     'drives',
     'artifacts',
@@ -355,6 +366,9 @@ describe('useFeatureFlags', () => {
     'chrome',
     'session_log',
     'untrusted_sessions',
+    'artifact_feature_flag',
+    'canvas',
+    'review_automation',
   ] as const;
 
   test('reads the ONE bare project row, never the detail', () => {
@@ -401,6 +415,14 @@ describe('useFeatureFlags', () => {
       if (['shared_drives', 'event_triggers', 'artifacts', 'session_log', 'volumes'].includes(key)) continue;
       expect(flags[key]).toBe(false);
     }
+  });
+
+  test('the Managed PI flag requires an explicit true on the project row', () => {
+    withDetail({});
+    expect(useFeatureFlags('p').flags.managed_pi).toBe(false);
+
+    withDetail({ managed_pi: true });
+    expect(useFeatureFlags('p').flags.managed_pi).toBe(true);
   });
 
   test('every member is false until the row answers', () => {

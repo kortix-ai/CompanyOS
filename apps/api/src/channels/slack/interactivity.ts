@@ -196,6 +196,48 @@ async function handleQuestionAnswer(
   });
 }
 
+async function decideNativeReview(
+  reviewItemId: string,
+  projectId: string,
+  teamId: string,
+  slackUserId: string,
+  verdict: 'approve' | 'reject' | 'changes',
+  feedback: () => string | null,
+  notify: (text: string) => Promise<void>,
+) {
+  const item = await getReviewItemById(reviewItemId, projectId);
+  if (!item) {
+    await notify('That review item is no longer available.');
+    return;
+  }
+
+  // The actor must be a linked Kortix user with write access to this project.
+  // Self-approve is allowed (launcher or any manager) — there's no separation-of-
+  // duties gate. No live mapping → nudge to connect / request access.
+  const actor = await resolveSlackActor(chatUser('slack', teamId, slackUserId), { projectId: projectId, accountId: item.accountId }, PROJECT_ACTIONS.PROJECT_REVIEW_ACT);
+  if ('reason' in actor) {
+    await notify(
+      actor.reason === 'unlinked'
+        ? 'Connect your Kortix account first (`/kortix login`) to act on reviews.'
+        : "You don't have access to act on this Kortix workspace's reviews.",
+    );
+    return;
+  }
+
+  const decided = await applyVerdict(reviewItemId, projectId, {
+    verdict,
+    feedback: feedback(),
+    actingUserId: actor.userId,
+  });
+  if (decided === null) {
+    // Someone decided it first (another click, the web inbox): change nothing.
+    await notify(`*${escapeMrkdwn(item.title)}* was already decided.`);
+    return;
+  }
+
+  return item;
+}
+
 // A click on a Review Center card button (rendered by buildReviewCardBlocks,
 // action_id `review_<verb>_<id>`). Apply the human's verdict to the review item,
 // ack ephemerally, then resume the waiting session with the decision as a
@@ -269,43 +311,10 @@ async function handleReviewAction(
     }
   }
 
-  const item = await getReviewItemById(parsed.id, thread.projectId);
-  if (!item) {
-    await respondViaUrl(payload.response_url, {
-      response_type: 'ephemeral',
-      text: 'That review item is no longer available.',
-    });
-    return;
-  }
-
-  // The actor must be a linked Kortix user with write access to this project.
-  // Self-approve is allowed (launcher or any manager) — there's no separation-of-
-  // duties gate. No live mapping → nudge to connect / request access.
-  const actor = await resolveSlackActor(chatUser('slack', teamId, slackUserId), { projectId: thread.projectId, accountId: item.accountId }, PROJECT_ACTIONS.PROJECT_REVIEW_ACT);
-  if ('reason' in actor) {
-    await respondViaUrl(payload.response_url, {
-      response_type: 'ephemeral',
-      text:
-        actor.reason === 'unlinked'
-          ? 'Connect your Kortix account first (`/kortix login`) to act on reviews.'
-          : "You don't have access to act on this Kortix workspace's reviews.",
-    });
-    return;
-  }
-
-  const decided = await applyVerdict(parsed.id, thread.projectId, {
-    verdict,
-    feedback: null,
-    actingUserId: actor.userId,
-  });
-  if (decided === null) {
-    // Someone decided it first (another click, the web inbox): change nothing.
-    await respondViaUrl(payload.response_url, {
-      response_type: 'ephemeral',
-      text: `*${escapeMrkdwn(item.title)}* was already decided.`,
-    });
-    return;
-  }
+  const item = await decideNativeReview(parsed.id, thread.projectId, teamId, slackUserId, verdict, () => null,
+    async (text) => { await respondViaUrl(payload.response_url, { response_type: 'ephemeral', text }); },
+  );
+  if (!item) return;
 
   // Ephemeral ack only (NOT replace_original) — keep the card so a sibling button
   // or a re-click still works, mirroring handleQuestionAnswer.
@@ -351,12 +360,15 @@ async function handleSetSelection(
   kind: 'agent' | 'model',
   inbound: SlackInbound,
 ): Promise<void> {
-  let value: { c?: string; a?: string; m?: string };
+  let value: unknown;
   try {
-    value = JSON.parse(rawValue || '{}') as { c?: string; a?: string; m?: string };
+    value = JSON.parse(rawValue);
   } catch {
     return;
   }
+  if (!value || typeof value !== 'object') return;
+  const selected = kind === 'agent' && 'a' in value ? value.a : kind === 'model' && 'm' in value ? value.m : undefined;
+  if (typeof selected !== 'string' || !('c' in value) || typeof value.c !== 'string') return;
   const teamId = payload.team?.id ?? '';
   // From the Switch agent modal: the answer replaces the modal's content.
   const modalId = payload.view?.id;
@@ -364,7 +376,7 @@ async function handleSetSelection(
   // opened the modal for (`private_metadata`; connectors cannot open views).
   // Never the button's `value`: whoever posted the button wrote that.
   const channelId = (modalId ? payload.view?.private_metadata : payload.channel?.id) ?? '';
-  if (!teamId || !channelId || (value.c && value.c !== channelId)) return;
+  if (!teamId || !channelId || value.c !== channelId) return;
   const ctx = { teamId, channelId, projectScopedProjectId: inboundProjectId(inbound) ?? undefined };
   const reply = modalId
     ? async (text: string) => {
@@ -381,13 +393,40 @@ async function handleSetSelection(
   if (kind === 'model') {
     // One path for `/kortix model <id>` and the picker: checked as the person
     // who clicked, with this conversation's keys (channels/slack/model-choice.ts).
-    await reply(await applySlackModelChoice({ ...ctx, slackUserId, command: '/kortix' }, value.m ?? ''));
+    await reply(await applySlackModelChoice({ ...ctx, slackUserId, command: '/kortix' }, selected));
     return;
   }
-  const requested = value.a || null;
+  const requested = selected || null;
   const result = await changeChannelAgent(slackUserOf({ teamId, slackUserId }), slackSettingsChannel(ctx), requested);
   const text = agentChangeText(result, requested ?? '', '/kortix', NO_LINK_TEXT);
   await reply(`${result.ok ? '✓' : '⚠️'} ${text}`);
+}
+
+// Navigation never writes a setting. Reload the catalog for the person clicking,
+// rather than carrying agent names (or scope) in an untrusted button value.
+async function handleAgentPickerPage(payload: SlackInteractionPayload, inbound: SlackInbound): Promise<void> {
+  let value: unknown;
+  try {
+    value = JSON.parse(payload.actions?.[0]?.value ?? '');
+  } catch {
+    return;
+  }
+  if (!value || typeof value !== 'object' || !('c' in value) || !('p' in value)) return;
+  if (typeof value.p !== 'number' || !Number.isSafeInteger(value.p) || value.p < 0) return;
+  const teamId = payload.team?.id ?? '';
+  const modalId = payload.view?.id;
+  const channelId = (modalId ? payload.view?.private_metadata : payload.channel?.id) ?? '';
+  if (!teamId || !channelId || value.c !== channelId) return;
+  const selection = await currentChannelSelection({ teamId, channelId, projectId: inboundProjectId(inbound) });
+  if (!selection || selection.foreignRow) return;
+  const agents = await loadScopedChannelAgents({ teamId, projectId: selection.projectId, slackUserId: payload.user?.id });
+  const blocks = buildAgentPickerBlocks(channelId, selection.agentName, agents, undefined, value.p);
+  if (modalId) {
+    const token = await clickToken(teamId, inbound);
+    if (token) await updateModal(token, modalId, switchAgentModal(channelId, blocks));
+  } else {
+    await respondViaUrl(payload.response_url, { response_type: 'ephemeral', replace_original: true, blocks });
+  }
 }
 
 // A `/kortix` panel "Change model/agent/project" button. Re-runs the matching
@@ -773,32 +812,11 @@ export async function handleViewSubmission(
     await notify('That review belongs to a Kortix workspace that is no longer connected to this Slack workspace.');
     return;
   }
-  const item = await getReviewItemById(meta.reviewItemId, meta.projectId);
-  if (!item) {
-    await notify('That review item is no longer available.');
-    return;
-  }
-
-  const actor = await resolveSlackActor(chatUser('slack', meta.teamId, slackUserId), { projectId: meta.projectId, accountId: item.accountId }, PROJECT_ACTIONS.PROJECT_REVIEW_ACT);
-  if ('reason' in actor) {
-    await notify(
-      actor.reason === 'unlinked'
-        ? 'Connect your Kortix account first (`/kortix login`) to act on reviews.'
-        : "You don't have access to act on this Kortix workspace's reviews.",
-    );
-    return;
-  }
-
-  const feedback = readReviewFeedback(payload.view ?? {});
-  const decided = await applyVerdict(meta.reviewItemId, meta.projectId, {
-    verdict: 'changes',
-    feedback,
-    actingUserId: actor.userId,
-  });
-  if (decided === null) {
-    await notify(`*${escapeMrkdwn(item.title)}* was already decided.`);
-    return;
-  }
+  let feedback: string | null = null;
+  const item = await decideNativeReview(meta.reviewItemId, meta.projectId, meta.teamId, slackUserId, 'changes',
+    () => (feedback = readReviewFeedback(payload.view ?? {})), notify,
+  );
+  if (!item) return;
 
   await notify(
     feedback
@@ -876,6 +894,11 @@ export async function handleBlockAction(
   if (action.action_id.startsWith('review_')) {
     const parsed = parseReviewActionId(action.action_id);
     if (parsed) await handleReviewAction(payload, parsed, inbound);
+    return;
+  }
+
+  if (action.action_id.startsWith('agent_picker_page_')) {
+    await handleAgentPickerPage(payload, inbound);
     return;
   }
 

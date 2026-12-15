@@ -21,14 +21,18 @@
  *   (`ConfigReadDeadlineError`).
  * - `readManifest`: on a memo hit one query (the pointers), no Platinum call;
  *   a replica that has not loaded the version adds one query. A miss compiles
- *   (see `compileConfigVersion`).
+ *   (see `compileConfigVersion`), each listing within `maxListPages` pages when
+ *   the caller gives it, and then within the bounds of a compile on a request
+ *   path (`CONFIG_COMPILE_MAX_LIST_PAGES` pages in all,
+ *   `CONFIG_COMPILE_MAX_READ_BYTES` of files).
  * - `readManifestAt`: one query (the row), plus one for a version this
- *   replica has not loaded.
+ *   replica has not loaded; a miss compiles as `readManifest` does.
  * - `prefetchFiles`: nothing (the volume client has no batch read).
  */
 import { ManifestImportError, ManifestSyntaxError } from '@kortix/manifest-schema';
 import { compileConfigVersion, readCompiledConfig, type CompiledConfigRead, type ConfigCompileIssue } from '../config-volume/compiled';
 import { DriveStorageError } from '../../drives/volumes';
+import { canonicalTreePath } from '../../shared/config-folders';
 import { findConfigVolume, readConfigFile, readConfigFileBytes, readConfigTree, type ConfigVolume } from '../config-volume/index';
 import { dropLastValid, findConfigVolumeRow } from '../config-volume/rows';
 import { parsedManifestFromFile } from '../manifest-io';
@@ -64,8 +68,9 @@ export const CONFIG_VOLUME_UNAVAILABLE_CODE = 'config_volume_unavailable';
  * or busy (`503`, `429`; `drives/volumes.ts` reads a network failure, and a
  * `403` or `422` that is not a quota or size refusal, as `503`), a file index
  * still building after the read's waits (`409 index_pending`), the volume
- * gone (`404 volume_not_found`, `gone`), or the read deadline passed
- * ({@link ConfigReadDeadlineError}). This store throws it for every such read,
+ * gone (`404 volume_not_found`, `gone`), the read deadline passed
+ * ({@link ConfigReadDeadlineError}), or a manifest read whose version is still
+ * uncompiled after its compiles. This store throws it for every such read,
  * a manifest read without `rethrowReadErrors` included: an outage is never
  * "no manifest". Every route answers it with {@link configVolumeUnavailableBody}:
  * `503` and `Retry-After: 10` (http-errors.ts, the file routes), never a `500`.
@@ -278,9 +283,8 @@ async function treeAsGit(cv: ConfigVolume, at: string, prefix: string | undefine
   } catch (err) {
     if (!isNotAFolder(err)) throw err;
   }
-  const segments = prefix!.split('/').filter((segment) => segment !== '' && segment !== '.');
-  const file = segments.join('/');
-  const folder = segments.slice(0, -1).join('/');
+  const file = canonicalTreePath(prefix!);
+  const folder = file.split('/').slice(0, -1).join('/');
   const listed = await readConfigTree(cv, { at, recursive: false, ...(folder ? { prefix: folder } : {}), ...stop });
   return listed.filter((entry) => entry.path === file);
 }
@@ -304,27 +308,30 @@ export function volumeConfigReader(project: { projectId: string; manifestPath: s
    * the next read follows the rule for no last valid version. Any other
    * failure throws.
    */
-  async function compile(cv: ConfigVolume, versionId: string, deadline: ReturnType<typeof startDeadline>): Promise<void> {
+  async function compile(cv: ConfigVolume, versionId: string, deadline: ReturnType<typeof startDeadline>, maxListPages: number | undefined): Promise<void> {
     try {
-      await deadline.within(compileConfigVersion(cv, versionId, { manifestPath }), versionId);
+      await deadline.within(compileConfigVersion(cv, versionId, { manifestPath, ...(maxListPages !== undefined ? { maxListPages } : {}) }), versionId);
     } catch (err) {
       if (err instanceof ConfigVersionInvalidError && (await deadline.within(dropLastValid(projectId, versionId), versionId))) return;
       throw err;
     }
   }
 
-  /** The compiled read at `at` (head when absent), compiling on `uncompiled`; null when the workspace has no head. */
-  async function compiledRead(at: string | undefined): Promise<Exclude<CompiledConfigRead, { status: 'uncompiled' }> | null> {
+  /** The compiled read at `at` (head when absent), compiling on `uncompiled` (each listing within `maxListPages` when given); null when the workspace has no head. */
+  async function compiledRead(at: string | undefined, maxListPages?: number): Promise<Exclude<CompiledConfigRead, { status: 'uncompiled' }> | null> {
     const deadline = startDeadline(projectId);
     let cv: ConfigVolume | null | undefined;
     try {
       for (let compiles = 0; ; compiles++) {
         const read = await deadline.within(readCompiledConfig(projectId, { manifestPath, ...(at !== undefined ? { at } : {}) }), null);
         if (read === null || read.status !== 'uncompiled') return read;
-        if (compiles === MAX_COMPILES) throw new Error(`The config of project ${projectId} is still uncompiled after ${MAX_COMPILES} compiles (version ${read.versionId})`);
+        // A state a retry can outlast (the head moved on under each compile): 503, never a 400 or "no manifest".
+        if (compiles === MAX_COMPILES) {
+          throw new ConfigVolumeUnavailableError(projectId, `The config of project ${projectId} is still uncompiled after ${MAX_COMPILES} compiles (version ${read.versionId})`);
+        }
         cv ??= await deadline.within(findConfigVolume(projectId), null);
         if (!cv) return null;
-        await compile(cv, read.versionId, deadline);
+        await compile(cv, read.versionId, deadline, maxListPages);
       }
     } finally {
       deadline.cancel();
@@ -363,7 +370,7 @@ export function volumeConfigReader(project: { projectId: string; manifestPath: s
     async readManifest(opts) {
       let read: Awaited<ReturnType<typeof compiledRead>>;
       try {
-        read = await compiledRead(undefined);
+        read = await compiledRead(undefined, opts?.maxListPages);
       } catch (err) {
         // An outage is never "no manifest", whatever `rethrowReadErrors` says.
         const unavailable = volumeReadUnavailable(projectId, err);
@@ -382,7 +389,7 @@ export function volumeConfigReader(project: { projectId: string; manifestPath: s
       assertVolumeVersion(at);
       let read: Awaited<ReturnType<typeof compiledRead>>;
       try {
-        read = await compiledRead(at);
+        read = await compiledRead(at, opts?.maxListPages);
       } catch (err) {
         // A version this volume does not know (another workspace's id too): absent, unless strictRef.
         if (err instanceof ConfigVersionInvalidError && !opts?.strictRef) return null;

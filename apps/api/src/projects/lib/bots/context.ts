@@ -8,7 +8,7 @@
  */
 import { bots } from '@kortix/db';
 import { eq } from 'drizzle-orm';
-import { findProjectDrive, listFolderGrants, personalFolderFor } from '../../../drives/service';
+import { findProjectDrive, listFolderGrants, memberPersonalFolder } from '../../../drives/service';
 import { db } from '../../../shared/db';
 import { logger } from '../../../lib/logger';
 import { AGENT_INSTRUCTIONS_CONTEXT_KEY } from '../inline-colleague';
@@ -26,7 +26,7 @@ export async function personalFolderOf(projectId: string, userId: string): Promi
   try {
     const drive = await findProjectDrive(projectId);
     if (!drive) return fallback;
-    return personalFolderFor(await listFolderGrants(drive), userId) ?? fallback;
+    return (await memberPersonalFolder(drive, await listFolderGrants(drive), userId)) ?? fallback;
   } catch (error) {
     logger.warn('[bots] personal folder read failed', { project_id: projectId, error: error instanceof Error ? error.message : String(error) });
     return fallback;
@@ -63,14 +63,15 @@ export async function botSessionRuntimeContext(botId: string, userId: string): P
 /**
  * The runtime_context entries of a child that a Bot session starts, or null
  * when `parentSessionId` is not a Bot session. A child of a Bot sees every
- * workspace skill, like the Bot chat itself; its grandchildren inherit it
+ * workspace skill, like the Bot chat itself, and is marked a Bot task (it
+ * keeps a plan the chat shows as steps); its grandchildren inherit both
  * through the child run `recordBotChildRun` records. Best effort: a read
  * failure answers null.
  */
-export async function botChildRuntimeContext(parentSessionId: string | null | undefined): Promise<Record<string, string> | null> {
+export async function botChildRuntimeContext(parentSessionId: string | null | undefined): Promise<Record<string, string | boolean> | null> {
   if (!parentSessionId) return null;
   try {
-    return (await botOwnerOfSession(parentSessionId)) ? { [BOT_CONTEXT_KEYS.skills]: BOT_ALL_SKILLS } : null;
+    return (await botOwnerOfSession(parentSessionId)) ? { [BOT_CONTEXT_KEYS.skills]: BOT_ALL_SKILLS, [BOT_CONTEXT_KEYS.task]: true } : null;
   } catch (error) {
     logger.warn('[bots] parent bot read failed', { parent_session_id: parentSessionId, error: error instanceof Error ? error.message : String(error) });
     return null;

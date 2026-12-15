@@ -12,6 +12,11 @@
  *   email, a prompt, a file or anything a customer typed.
  * - Off unless POSTHOG_PROJECT_KEY is set: self-host, tests and local runs send
  *   nothing. Never throws, never awaits on a request path.
+ * - Prod sends to the production project; dev and staging send to the dev
+ *   project in a separate PostHog organization (decision 2026-12-07,
+ *   `@kortix/shared/posthog-projects`). A key that belongs to the other
+ *   project turns events off and logs an error, so a copied secret cannot put
+ *   dev data into production.
  * - Events that two code paths can both report (a subscription activated by
  *   checkout and by its first invoice) carry `dedupeKey`. It becomes a fixed
  *   event uuid, and PostHog keeps one event per uuid.
@@ -23,6 +28,7 @@
 import { createHash } from 'node:crypto';
 
 import { sql } from 'drizzle-orm';
+import { type PostHogEnvironment, posthogKeyAllowed } from '@kortix/shared/posthog-projects';
 import { PostHog } from 'posthog-node';
 
 import { config } from '../config';
@@ -39,7 +45,8 @@ export type ProductEvent =
   /**
    * A new person reached Kortix for the first time (accounts/core/signup-event.ts). `method`: auth provider,
    * `invited`: an invitation to their email was open at sign-up. Sets the person property `signup_kind`
-   * (invited | self_serve) once.
+   * (invited | self_serve) once. Where they came from, when known, on the event and once on the person:
+   * `signup_source` (utm_source, else the referring host, else direct), `signup_referrer`, `signup_landing_path`, `signup_utm_*`.
    */
   | 'user_signed_up'
   /** An account and its owner were persisted. Once per account, not per signup or invited join. */
@@ -50,16 +57,29 @@ export type ProductEvent =
   | 'project_created'
   /** A person created a session (not a trigger, channel or agent). `source`. */
   | 'session_created'
-  /** A session's runtime answered for the first time in one boot: every boot, wake and restart. `provider`, `boot_ms`, `stage`. */
+  /**
+   * A session's runtime answered for the first time in one boot: every boot, wake and restart. `provider`, `boot_ms`, `stage`.
+   * Since 2026-12-07 also the boot's step timings (`path`, `settings_ms` … `ready_seen_ms`, projects/speed/session-timings.ts
+   * `START_STEPS`). Sent once the box reported its boot, at most a minute after the runtime answered, timestamped at the answer.
+   */
   | 'session_started'
   /** A person restarted a session. `provider`. */
   | 'session_restarted'
   /** A session's sandbox stopped. `reason`, `active_ms`. */
   | 'session_stopped'
-  /** A person sent a prompt, in the prompt POST or inside the session create (`at_create`). `model`, `attachment_count`, `source`. */
+  /**
+   * A person sent a prompt, in the prompt POST or inside the session create (`at_create`). `model`, `attachment_count`, `source`.
+   * The prompt POST and a Bot task create add `target`: session | bot_chat | bot_task.
+   */
   | 'prompt_sent'
   /** An agent turn ended. `status`: ok | error | aborted, `end_reason`, `duration_ms`. */
   | 'turn_completed'
+  /**
+   * A prompt's reply started: the time from Enter to the first visible output, in steps (`client_send_ms` …
+   * `client_visible_ms`, projects/speed/session-timings.ts `PROMPT_STEPS`), plus `client`, `path`, `source`, `model`,
+   * `provider`. One per prompt of a person's session, timestamped when the prompt arrived; sent when the turn ends.
+   */
+  | 'reply_started'
   /** A composer dictation was transcribed. `seconds`, `latency_ms`, `bytes`, `surface`: web | desktop | mobile | other, `heard`: words came back. Never the text. */
   | 'dictation_transcribed'
   // Setup and adoption
@@ -98,6 +118,27 @@ export type ProductEvent =
   | 'artifact_usage_daily'
   /** A project feature flag was toggled. `key`, `enabled`. */
   | 'feature_flag_toggled'
+  // Bot tasks (flag `kortix_bot`, projects/lib/agent-bots/tasks.ts). Ids and kinds only: never a title, a step,
+  // reply text or a Bot slug. Every one carries `task_id` and `bot_kind`: my_kortix | custom.
+  /** A task was created. `origin`: person (quick add) | bot (a background child the Bot started from its chat) | suggestion (the person started a suggested task). */
+  | 'bot_task_created'
+  /** A task's session was created and its first turn queued. `path`: new, `wait_ms` (task created → session created). */
+  | 'bot_task_started'
+  /** A task's run settled done: ready for review. `duration_ms` (started → ready), `steps_total`, `steps_completed`. */
+  | 'bot_task_ready'
+  /** A task's run settled failed. `duration_ms`. */
+  | 'bot_task_failed'
+  /** A person marked a task done. `from_status`, `created_to_done_ms`. */
+  | 'bot_task_done'
+  /** A person archived a task. `from_status`. */
+  | 'bot_task_archived'
+  /**
+   * A message joined a Bot chat's DM (projects/lib/agent-bots/messages.ts). Counts only: never its text or a file name.
+   * `author`: person | agent. `via`: person (a prompt) | cli (`kortix board post`) | auto (the turn-end post). `bot_kind`.
+   * A person's message goes through the person path; a post with a session token through the actor path (`actor`);
+   * the turn-end post counts for the person whose chat it is, as `bot_task_ready` does.
+   */
+  | 'bot_message_posted'
   /** A person joined a workspace someone else created. `via`: invite | auto_claim | direct_add | project_invite | access_request, `role`. */
   | 'member_joined'
   // Revenue
@@ -143,10 +184,26 @@ export interface ProductEventInput {
 // replica-local: one client per process, created on first use.
 let client: PostHog | null | undefined;
 
+/**
+ * The `environment` every event carries, in the web client's names. A local
+ * stack runs as INTERNAL_KORTIX_ENV=dev; `local` keeps it out of dev's numbers.
+ */
+function analyticsEnvironment(): PostHogEnvironment {
+  if (config.KORTIX_LOCAL_DEV) return 'local';
+  return config.INTERNAL_KORTIX_ENV === 'prod' ? 'production' : config.INTERNAL_KORTIX_ENV;
+}
+
 function analyticsClient(): PostHog | null {
   if (client !== undefined) return client;
-  client = config.POSTHOG_PROJECT_KEY
-    ? new PostHog(config.POSTHOG_PROJECT_KEY, {
+  const key = config.POSTHOG_PROJECT_KEY;
+  const environment = analyticsEnvironment();
+  if (key && !posthogKeyAllowed(environment, key)) {
+    logger.error('[product-analytics] POSTHOG_PROJECT_KEY belongs to the other PostHog project; events are off', {
+      environment,
+    });
+  }
+  client = key && posthogKeyAllowed(environment, key)
+    ? new PostHog(key, {
         host: config.POSTHOG_HOST,
         flushAt: 20,
         flushInterval: 10_000,
@@ -232,13 +289,7 @@ export function captureProductEvent(input: ProductEventInput): void {
       properties: {
         ...input.properties,
         account_id: input.accountId,
-        // A local stack runs as INTERNAL_KORTIX_ENV=dev; keep it out of dev's numbers.
-        // The web client's names: `production`, `staging`, `dev`, `local`.
-        environment: config.KORTIX_LOCAL_DEV
-          ? 'local'
-          : config.INTERNAL_KORTIX_ENV === 'prod'
-            ? 'production'
-            : config.INTERNAL_KORTIX_ENV,
+        environment: analyticsEnvironment(),
         $lib_custom: 'kortix-api',
         ...(input.personPropertiesOnce ? { $set_once: input.personPropertiesOnce } : {}),
       },

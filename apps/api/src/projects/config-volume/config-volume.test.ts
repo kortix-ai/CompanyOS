@@ -17,7 +17,8 @@ interface Commit {
   message: string | null;
   created_at: string;
 }
-interface Volume { id: string; name: string; commits: Commit[] }
+/** `retention`: Platinum's history setting (plan task P2.2); null is its default policy. */
+interface Volume { id: string; name: string; commits: Commit[]; retention?: unknown }
 interface Upload {
   volume: Volume;
   files: Array<{ path: string; blocks: string[] }>;
@@ -90,17 +91,23 @@ function handle(method: string, url: URL, body: string): Response {
   const rest = parts.slice(1).join('/');
   const at = url.searchParams.get('at');
   if (method === 'PUT' && parts.length === 1) {
-    if (vol) return json({ id: vol.id, type: 'block', head_commit_id: headOf(vol).id });
-    const created: Volume = { id: `vol_${parts[0]!.replace(/[^a-z0-9]/g, '').slice(-12)}${++seq}`, name: parts[0]!, commits: [] };
+    if (vol) return json({ id: vol.id, type: 'block', head_commit_id: headOf(vol).id, retention: vol.retention ?? null });
+    const created: Volume = { id: `vol_${parts[0]!.replace(/[^a-z0-9]/g, '').slice(-12)}${++seq}`, name: parts[0]!, commits: [], retention: null };
     expect(JSON.parse(body)).toEqual({ sync_mode: 'drive', type: 'block' });
     commit(created, 'create', new Map(), { on_behalf_of: null, message: null });
     volumes.set(created.name, created);
-    return json({ id: created.id, type: 'block', head_commit_id: headOf(created).id }, 201);
+    return json({ id: created.id, type: 'block', head_commit_id: headOf(created).id, retention: null }, 201);
   }
   if (!vol) return refuse(404, 'volume_not_found');
   // Platinum's refForRead: a ref this volume does not hold (also another volume's commit) is 404 commit_not_found.
   const version = (ref: string | null) => (ref ? vol.commits.find((c) => c.id === ref) : headOf(vol));
-  if (method === 'GET' && parts.length === 1) return json({ id: vol.id, type: 'block', head_commit_id: headOf(vol).id });
+  if (method === 'GET' && parts.length === 1) return json({ id: vol.id, type: 'block', head_commit_id: headOf(vol).id, retention: vol.retention ?? null });
+  if (method === 'PATCH' && parts.length === 1) {
+    const b = JSON.parse(body) as { retention?: unknown };
+    expect(Object.keys(b)).toEqual(['retention']);
+    vol.retention = b.retention ?? null;
+    return json({ id: vol.id, type: 'block', head_commit_id: headOf(vol).id, retention: vol.retention });
+  }
   if (method === 'DELETE' && parts.length === 1) {
     volumes.delete(vol.name);
     return new Response(null, { status: 204 });
@@ -198,7 +205,16 @@ let rows = new Map<string, Row>();
 let failHeadUpdates = 0;
 /** The next insert throws this (a Postgres error carries its SQLSTATE in `code`). */
 let insertError: Error | null = null;
+/** Queued volume deletions (`kortix.platinum_volume_deletions`): volume id → region. */
+let queued = new Map<string, string | null>();
+/** Runs when a first use reads the queue, before the read answers: the drain acting between the open and the read. */
+let beforeQueueRead: ((volumeId: string) => void) | null = null;
 mock.module('./rows', () => ({
+  queuedVolumeDeletion: async (volumeId: string) => {
+    beforeQueueRead?.(volumeId);
+    return queued.has(volumeId) ? { region: queued.get(volumeId)! } : null;
+  },
+  dropQueuedVolumeDeletion: async (volumeId: string) => void queued.delete(volumeId),
   findConfigVolumeRow: async (projectId: string) => (rows.has(projectId) ? { ...rows.get(projectId)! } : null),
   insertConfigVolumeRow: async (row: Omit<Row, 'createdAt'>) => {
     await Promise.resolve();
@@ -253,6 +269,8 @@ beforeEach(() => {
   faults = [];
   failHeadUpdates = 0;
   insertError = null;
+  queued = new Map();
+  beforeQueueRead = null;
   nextOutcome = null;
   afterCommit = null;
   restorePlain = false;
@@ -276,10 +294,47 @@ describe('config volume: first use', () => {
     expect(a.volume.name).toBe(vol.id);
     expect(b.volume.name).toBe(vol.id);
     expect(rows.get(PROJECT)).toMatchObject({ volumeId: vol.id, headVersionId: headOf(vol).id, region: null });
+    const calls = requests.length;
     const again = await cv.ensureConfigVolume(PROJECT);
     expect(again).toEqual({ projectId: PROJECT, volume: { name: vol.id, region: null, unfenced: true }, head: headOf(vol).id });
     // The third call read the row: no Platinum call.
-    expect(count(/^PUT /)).toBe(2);
+    expect(requests.length).toBe(calls);
+  });
+
+  test('a new volume keeps every version: one PATCH sets never-expire after its creation, and an open that finds it set sends none', async () => {
+    await cv.ensureConfigVolume(PROJECT);
+    expect(volOf().retention).toEqual({ mode: 'never_expire' });
+    expect(count(/^PATCH \/v1\/volumes\/[^/]+$/)).toBe(1);
+    await cv.openConfigVolume(cv.configVolumeName(PROJECT));
+    expect(count(/^PATCH /)).toBe(1);
+  });
+
+  test('an open that finds a volume with the default history (one made before never-expire) sets it to never-expire', async () => {
+    await cv.ensureConfigVolume(PROJECT);
+    volOf().retention = null;
+    await cv.openConfigVolume(cv.configVolumeName(PROJECT));
+    expect(volOf().retention).toEqual({ mode: 'never_expire' });
+    expect(count(/^PATCH /)).toBe(2);
+  });
+
+  test('a storage that takes no retention setting (PATCH 400): first use still makes the volume and its row, with the default history', async () => {
+    // Both opens of a first use find the default history and send a PATCH; both are refused.
+    faults = [{ match: /^PATCH /, status: 400, code: 'bad_request' }, { match: /^PATCH /, status: 400, code: 'bad_request' }];
+    const made = await cv.ensureConfigVolume(PROJECT);
+    expect(rows.get(PROJECT)).toMatchObject({ volumeId: made.volume.name });
+    expect(volOf().retention).toBeNull();
+    expect(count(/^PATCH /)).toBe(2);
+  });
+
+  test('a PATCH that fails otherwise (500): first use throws and makes no row; the next first use sets never-expire', async () => {
+    // Not a 503 `unavailable`: the client sends that one again by itself (drives/volumes.ts `call`).
+    faults = [{ match: /^PATCH /, status: 500, code: 'internal_error' }];
+    await expect(cv.ensureConfigVolume(PROJECT)).rejects.toThrow();
+    expect(rows.get(PROJECT)).toBeUndefined();
+    expect(volOf().retention).toBeNull();
+    const made = await cv.ensureConfigVolume(PROJECT);
+    expect(volOf().retention).toEqual({ mode: 'never_expire' });
+    expect(rows.get(PROJECT)).toMatchObject({ volumeId: made.volume.name });
   });
 
   test('an insert error that is not 23503 rethrows and leaves the volume', async () => {
@@ -305,6 +360,63 @@ describe('config volume: first use', () => {
     await expect(cv.ensureConfigVolume(PROJECT)).rejects.toThrow('postgres 23503');
     expect(count(/^DELETE /)).toBe(0);
     expect(volumes.size).toBe(1);
+  });
+
+  /** The workspace's row is deleted (a rolled-back create, a hard delete): its trigger queues the volume for deletion. */
+  const rowDeleted = async () => {
+    const first = await cv.ensureConfigVolume(PROJECT);
+    await save(first, 'old: config\n');
+    rows.delete(PROJECT);
+    queued.set(first.volume.name, null);
+    return first.volume.name;
+  };
+
+  test('a volume whose deletion is queued is never taken back: deleted, the name opened again, a new empty volume and row', async () => {
+    const old = await rowDeleted();
+    const again = await cv.ensureConfigVolume(PROJECT);
+    expect(again.volume.name).not.toBe(old);
+    expect(find(old)).toBeUndefined();
+    expect(count(/^DELETE \/v1\/volumes\/[^/]+$/)).toBe(1);
+    expect(queued.size).toBe(0);
+    // No old config and no old history: the creation version only.
+    expect(volOf().id).toBe(again.volume.name);
+    expect(volOf().commits.map((c) => c.kind)).toEqual(['create']);
+    expect(rows.get(PROJECT)).toMatchObject({ volumeId: again.volume.name, headVersionId: headOf(volOf()).id });
+  });
+
+  test('the drain deletes the queued volume and drops its queue row between the open and the queue read: the name is opened again, a new empty volume and row', async () => {
+    const old = await rowDeleted();
+    beforeQueueRead = (volumeId) => {
+      if (volumeId !== old) return;
+      beforeQueueRead = null;
+      // The drain: Platinum deletes the volume first, then the queue row goes.
+      volumes.delete(find(old)!.name);
+      queued.delete(old);
+    };
+    const again = await cv.ensureConfigVolume(PROJECT);
+    expect(again.volume.name).not.toBe(old);
+    expect(volOf().id).toBe(again.volume.name);
+    expect(volOf().commits.map((c) => c.kind)).toEqual(['create']);
+    expect(rows.get(PROJECT)).toMatchObject({ volumeId: again.volume.name, headVersionId: headOf(volOf()).id });
+  });
+
+  test('a queued volume Platinum does not delete now (409 volume_busy): 503 config_volume_deletion_pending; no row, the volume and its deletion stay', async () => {
+    const old = await rowDeleted();
+    faults.push({ match: /^DELETE \/v1\/volumes\/[^/]+$/, status: 409, code: 'volume_busy' });
+    await expect(cv.ensureConfigVolume(PROJECT)).rejects.toMatchObject({ status: 503, code: 'config_volume_deletion_pending' });
+    expect(rows.has(PROJECT)).toBe(false);
+    expect(find(old)).toBeDefined();
+    expect(queued.has(old)).toBe(true);
+  });
+
+  test('a delete Platinum answers while the open returns the same volume: 503 config_volume_deletion_pending; no row, the deletion stays', async () => {
+    const old = await rowDeleted();
+    // A 200 that deleted nothing.
+    faults.push({ match: /^DELETE \/v1\/volumes\/[^/]+$/, status: 200, code: 'kept' });
+    await expect(cv.ensureConfigVolume(PROJECT)).rejects.toMatchObject({ status: 503, code: 'config_volume_deletion_pending' });
+    expect(rows.has(PROJECT)).toBe(false);
+    expect(find(old)).toBeDefined();
+    expect(queued.has(old)).toBe(true);
   });
 });
 

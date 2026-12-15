@@ -118,6 +118,9 @@ const RESERVED_SLUGS: Readonly<Record<string, KortixAgentService>> = {
 const reservedService = (slug: string): KortixAgentService | null =>
   Object.prototype.hasOwnProperty.call(RESERVED_SLUGS, slug) ? RESERVED_SLUGS[slug]! : null;
 
+/** The Kortix agent service a reserved connector slug names (`kortix_vault` → `vault`), or null for any other slug. */
+export const perCallerConnectorService = reservedService;
+
 /** Why `slug` may not name this connector, or null when it may. */
 export function reservedKortixAgentSlugRefusal(slug: string, provider: string, url: string | null | undefined): string | null {
   // The platform connectors (the Kortix API, Kortix Toolbox) exist once, under
@@ -154,7 +157,7 @@ export const isPerCallerConnectorSlug = (slug: string): boolean => reservedServi
  * account reaches no person's identity, so it runs as a read.
  */
 const ACCOUNTLESS_ACTIONS: Partial<Record<KortixAgentService, { always: readonly string[]; unnamed: readonly string[] }>> = {
-  browser: { always: ['create_account', 'request_human', 'upload_file', 'downloads'], unnamed: ['open', 'close', 'status'] },
+  browser: { always: ['create_account', 'request_human', 'upload_file', 'downloads', 'wait_captcha'], unnamed: ['open', 'close', 'status'] },
 };
 
 /** Whether some service runs `actionPath` with no account (a cheap check before the connector is loaded). */

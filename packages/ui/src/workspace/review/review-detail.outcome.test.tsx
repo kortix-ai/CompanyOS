@@ -629,13 +629,16 @@ async function mountWithDiff(item: Change, files: { path: string; status: string
   document.body.append(host);
   const root = createRoot(host);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } });
+  // The diff read is cached with the revision it pairs (`ChangeRequestDiffWithRevision`).
   qc.setQueryData(changeRequestKeys.diff('project-1', 'cr-7'), {
-    files: files.map((f) => ({ ...f, additions: 2, deletions: 0 })),
-    patch,
-    files_changed: files.length,
-    additions: 2 * files.length,
-    deletions: 0,
-    head_sha: 'c'.repeat(40),
+    diff: {
+      files: files.map((f) => ({ ...f, additions: 2, deletions: 0 })),
+      patch,
+      files_changed: files.length,
+      additions: 2 * files.length,
+      deletions: 0,
+      head_sha: 'c'.repeat(40),
+    },
   });
   // No observer: the Changes list mounts at once.
   const io = globalThis.IntersectionObserver;

@@ -36,6 +36,13 @@ const fakes: Record<string, Record<string, unknown>> = {
       return null;
     },
   },
+  // The agent's report renders as markdown: the stub records its source text.
+  '@/components/kortix/selectable-markdown': {
+    SelectableMarkdownText: ({ children }: any) => {
+      texts.push(String(children));
+      return null;
+    },
+  },
   '@/lib/review/review-detail': {
     splitFilePath: (path: string) => {
       const slash = path.lastIndexOf('/');

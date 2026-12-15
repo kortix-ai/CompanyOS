@@ -17,7 +17,7 @@ import {
   type Icon,
 } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo } from 'react';
+import { memo, useEffect, useMemo } from 'react';
 
 import {
   ACCOUNT_TAB_FOR_SECTION,
@@ -125,6 +125,8 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
   const projectRowsOpen = canAdmin?.allowed === true;
   const drives = useFeatureFlag(projectId, 'drives');
   const evals = useFeatureFlag(projectId, 'evals');
+  // Versions lists the config volume's versions: no row while the workspace keeps its config in git.
+  const configVolume = useFeatureFlag(projectId, 'config_volume');
 
   // The account rows: the account hub's own rule, for a member of the
   // workspace's account. A project shared into an account the caller does not
@@ -143,7 +145,9 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
   // The Customize rule for each library, without its flag clauses: a flag-off
   // Loops page explains its own gate (`FeatureGateScreen`) instead of
   // disappearing from the rail. Repo applies `drives` itself, below.
-  const resources = capabilityAccess(pageCans, { drives: true, reminders: true });
+  // With `path_access` on, a share of an agent's file opens Agents (A7.2, `AGENTS_TAB_BY_FILE_LEVEL`).
+  const pathAccess = useFeatureFlag(projectId, 'path_access');
+  const resources = capabilityAccess(pageCans, { drives: true, reminders: true, pathAccess: pathAccess.enabled });
   const settingsAnswered = answered(settingsCans, CUSTOMIZE_SECTION_GATE_ACTIONS);
   const settingsProbeFailed = CUSTOMIZE_SECTION_GATE_ACTIONS.some((action) => settingsCans[action]?.isError);
   const settled =
@@ -153,6 +157,8 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
     settingsAnswered &&
     !drives.isLoading &&
     !evals.isLoading &&
+    !configVolume.isLoading &&
+    !pathAccess.isLoading &&
     // Members needs the account id: wait for the project so it never pops in.
     project.isFetched &&
     accountsQuery.isFetched &&
@@ -162,6 +168,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
   const allowedTabs = resources.tabs.join(',');
   const drivesOn = drives.enabled;
   const evalsOn = evals.enabled;
+  const configVolumeOn = configVolume.enabled;
   const visibleSections = hub.sectionVisible;
   const groups = useMemo<RailGroupRows[]>(() => {
     const allowed = new Set(allowedTabs.split(','));
@@ -212,6 +219,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
       }
       const setting = settingsByKey.get(key as ProjectAdminSettingsKey);
       if (!setting) return null;
+      if (key === 'versions' && !configVolumeOn) return null;
       // The Settings page's rule: a failed probe hides nothing. The pane
       // itself reports a 403 if the server refuses it.
       const projectOpen =
@@ -236,6 +244,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
     host.apps,
     drivesOn,
     evalsOn,
+    configVolumeOn,
     settingsCans,
     settingsProbeFailed,
     tI18nComplete,
@@ -282,10 +291,17 @@ export function railFromGroups(
  * Workspace settings it stands aside: the page publishes the same rows and
  * also knows the active section. Renders nothing.
  */
-export function WorkspaceSettingsRailPublisher({ projectId, host }: { projectId: string; host: WorkspaceSettingsRailHost }) {
+const WorkspaceSettingsRailPublisherInner = memo(function WorkspaceSettingsRailPublisherInner({
+  projectId,
+  host,
+  onSettingsPage,
+}: {
+  projectId: string;
+  host: WorkspaceSettingsRailHost;
+  onSettingsPage: boolean;
+}) {
   const tSettings = useI18nTranslations('workspaces.settings');
   const { groups, settled, accessCheckFailed } = useWorkspaceSettingsRailGroups(projectId, host);
-  const onSettingsPage = isProjectAdminPath(useUiPathname());
   const setRail = useWorkspaceSettingsRailStore((s) => s.setRail);
   useEffect(() => {
     if (onSettingsPage) return;
@@ -297,4 +313,21 @@ export function WorkspaceSettingsRailPublisher({ projectId, host }: { projectId:
     setRail(railFromGroups(projectId, groups, (id) => tSettings(`groups.${id}`), undefined));
   }, [onSettingsPage, accessCheckFailed, settled, groups, projectId, setRail, tSettings]);
   return null;
-}
+});
+
+export const WorkspaceSettingsRailPublisher = memo(function WorkspaceSettingsRailPublisher({
+  projectId,
+  host,
+}: {
+  projectId: string;
+  host: WorkspaceSettingsRailHost;
+}) {
+  const onSettingsPage = isProjectAdminPath(useUiPathname());
+  return (
+    <WorkspaceSettingsRailPublisherInner
+      projectId={projectId}
+      host={host}
+      onSettingsPage={onSettingsPage}
+    />
+  );
+});

@@ -1,5 +1,6 @@
 import {
   MANIFEST_FILENAME,
+  MANIFEST_YAML_OPTIONS,
   fixManifestText,
   type ManifestIssue,
   ManifestImportError,
@@ -23,6 +24,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { stringify as stringifyYaml } from 'yaml';
 import { type GitBackedProject, type MirrorRefresh, findLastGoodManifestCommit, readManifestFromRepo, resolveRemoteBranchTip } from './git';
 import type { ManifestFallback, ParsedManifest } from './trigger-types';
+import { agentFileWrites } from './agent-files';
 
 /** Where the manifest lives (`kortix.yaml`, or `kortix.yml`). */
 export { MANIFEST_FILENAME };
@@ -242,7 +244,6 @@ export function synthesizeBlankManifest(project: {
           primary: true,
           // `"*"`: every name, kortix.yaml's canonical spelling (a first write commits this block).
           skills: EVERY_GRANT,
-          subagents: EVERY_GRANT,
           commands: EVERY_GRANT,
           extensions: EVERY_GRANT,
           connectors: EVERY_GRANT,
@@ -357,7 +358,9 @@ export function serializeManifest(manifest: ParsedManifest): string {
   if (typeof manifest.source === 'string' && Array.isArray(out.triggers)) {
     // A write saves the latest shape: every deprecated shape is rewritten, comments kept.
     const source = fixManifestText(manifest.source).text;
-    const spliced = spliceTriggerEntriesIntoYaml(out, source);
+    // An entry edit first changes only the keys whose value changed; when that text does not
+    // carry the data, each changed entry is rendered whole.
+    const spliced = spliceTriggerEntriesIntoYaml(out, source, 'keys') ?? spliceTriggerEntriesIntoYaml(out, source, 'entries');
     if (spliced !== null) return spliced;
   }
   // Any other edit is written into the file's own text: comments and untouched lines keep their bytes.
@@ -380,6 +383,12 @@ interface YamlNodeView {
 interface YamlSeqItemView extends YamlNodeView {
   get?(key: string): unknown;
   toJSON?(): unknown;
+  /** A map item's key/value pairs. */
+  items?: YamlPairView[];
+}
+interface YamlPairView {
+  key?: (YamlNodeView & { value?: unknown }) | null;
+  value?: YamlNodeView | null;
 }
 interface YamlSeqView extends YamlNodeView {
   items?: YamlSeqItemView[];
@@ -428,13 +437,76 @@ function triggersKeyLineStart(text: string, from: number): number | null {
   }
 }
 
+/**
+ * The text edits that change only the keys of one trigger entry whose value
+ * changed, when each holds a one-line scalar before and after (`enabled:
+ * false`, `name: Nightly audit`). Every other line of the entry keeps its
+ * bytes: quotes, folded scalars and comments stay as written, so a reviewer's
+ * diff and the config volume's secret scan see only the changed keys. A key
+ * the entry gains goes after its last key, at its keys' indent; a key it loses
+ * takes its line with it. Null when a changed key holds a map or a list, spans
+ * lines, or sits on the `- ` marker line and goes away: the caller renders the
+ * whole entry. `dataVerified` checks the result either way.
+ */
+function changedKeyEdits(source: string, item: YamlSeqItemView, wanted: Record<string, unknown>): TextEdit[] | null {
+  const pairs = item.items;
+  const have = canonicalize(item.toJSON?.());
+  const want = canonicalize(wanted);
+  if (!Array.isArray(pairs) || pairs.length === 0 || !isPlainObject(have) || !isPlainObject(want)) return null;
+  const firstKey = pairs[0]?.key?.range;
+  if (!firstKey) return null;
+  // The first key follows the `- ` marker: its column is the column of every key of the entry.
+  const indent = ' '.repeat(firstKey[0] - lineStart(source, firstKey[0]));
+  const isScalar = (value: unknown) => value === undefined || value === null || ['string', 'number', 'boolean'].includes(typeof value);
+  const oneLine = (value: unknown): string | null => {
+    const text = stringifyYaml(value, MANIFEST_YAML_OPTIONS).trimEnd();
+    return text.includes('\n') ? null : text;
+  };
+  const edits: TextEdit[] = [];
+  const added: string[] = [];
+  for (const key of new Set([...Object.keys(have), ...Object.keys(want)])) {
+    if (isDeepStrictEqual(have[key], want[key])) continue;
+    if (!isScalar(have[key]) || !isScalar(want[key])) return null;
+    if (!(key in have)) {
+      const text = oneLine(want[key]);
+      if (text === null || !/^[A-Za-z_][A-Za-z0-9_-]*$/.test(key)) return null;
+      added.push(`${indent}${key}: ${text}\n`);
+      continue;
+    }
+    const pair = pairs.find((p) => p.key?.value === key);
+    const keyRange = pair?.key?.range;
+    const valueRange = pair?.value?.range;
+    if (!keyRange || !valueRange || source.slice(keyRange[0], valueRange[1]).includes('\n')) return null;
+    if (key in want) {
+      const text = oneLine(want[key]);
+      if (text === null) return null;
+      edits.push({ start: valueRange[0], end: valueRange[1], text });
+      continue;
+    }
+    const start = lineStart(source, keyRange[0]);
+    if (source.slice(start, keyRange[0]).trim() !== '') return null;
+    const newline = source.indexOf('\n', valueRange[1]);
+    edits.push({ start, end: newline === -1 ? source.length : newline + 1, text: '' });
+  }
+  if (added.length > 0) {
+    const last = pairs.at(-1);
+    const end = (last?.value?.range ?? last?.key?.range)?.[1];
+    if (end === undefined) return null;
+    const newline = source[end - 1] === '\n' ? end - 1 : source.indexOf('\n', end);
+    const at = newline === -1 ? source.length : newline + 1;
+    edits.push({ start: at, end: at, text: `${newline === -1 ? '\n' : ''}${added.join('')}` });
+  }
+  return edits;
+}
+
 /** Render one trigger as a block-sequence item at `indent` — same shape the
  *  CLI's renderYamlSequenceItem emits. Continuation lines carry two extra
  *  spaces for the `- ` marker. Ends with a newline. */
 function renderTriggerEntry(entry: Record<string, unknown>, indent: string): string {
-  // Never an alias: kortix.yaml's readers refuse one.
-  const lines = stringifyYaml(entry, { aliasDuplicateObjects: false }).trimEnd().split('\n');
-  return lines.map((line, i) => `${indent}${i === 0 ? '- ' : '  '}${line}\n`).join('');
+  // A multi-line prompt is a literal block, never folded; never an alias (`MANIFEST_YAML_OPTIONS`).
+  const lines = stringifyYaml(entry, MANIFEST_YAML_OPTIONS).trimEnd().split('\n');
+  // A blank line is a blank line of a block scalar: it stays empty, no trailing spaces.
+  return lines.map((line, i) => (line === '' ? '\n' : `${indent}${i === 0 ? '- ' : '  '}${line}\n`)).join('');
 }
 
 /** The desired list cannot be spliced anywhere (the file has no `triggers`
@@ -468,6 +540,8 @@ function appendTriggersBlock(
 function spliceTriggerEntriesIntoYaml(
   desired: Record<string, unknown>,
   source: string,
+  /** `keys`: a changed entry changes only its changed keys when `changedKeyEdits` can; `entries`: it is rendered whole. */
+  changed: 'keys' | 'entries',
 ): string | null {
   try {
     const wantedRaw = desired.triggers;
@@ -522,6 +596,11 @@ function spliceTriggerEntriesIntoYaml(
       if (wantedEntry) {
         kept++;
         if (!isDeepStrictEqual(canonicalize(item.toJSON?.()), canonicalize(wantedEntry))) {
+          const keyEdits = changed === 'keys' ? changedKeyEdits(source, item, wantedEntry) : null;
+          if (keyEdits) {
+            edits.push(...keyEdits);
+            continue;
+          }
           // Replace the entry in place, from its `- ` marker through its
           // block. A comment above the marker sits outside this span and
           // survives untouched.
@@ -556,8 +635,12 @@ function spliceTriggerEntriesIntoYaml(
       edits.push({ start: keyStart, end: seq.range[2], text: 'triggers: []\n' });
     }
 
+    // Back to front. At one offset, the edit pushed later goes first: a key an entry gains
+    // ends up before the next entry's replacement, and before the entries appended after it.
     let text = source;
-    for (const edit of [...edits].sort((a, b) => b.start - a.start)) {
+    const order = edits.map((edit, index) => ({ edit, index }));
+    order.sort((a, b) => b.edit.start - a.edit.start || b.edit.end - a.edit.end || b.index - a.index);
+    for (const { edit } of order) {
       text = text.slice(0, edit.start) + edit.text + text.slice(edit.end);
     }
     return dataVerified(desired, text);
@@ -641,11 +724,20 @@ export class ConfigServedFromVolumeError extends ManifestWriteRefusedError {
     readonly projectId: string,
     readonly paths: readonly string[],
   ) {
-    super(
-      `This workspace is served from its config volume, so a config change to the default branch is not available yet (${paths.slice(0, 5).join(', ')}${paths.length > 5 ? ', …' : ''}).`,
-    );
+    super(servedFromVolumeMessage(paths));
     this.name = 'ConfigServedFromVolumeError';
   }
+}
+
+/**
+ * The sentence of {@link ConfigServedFromVolumeError}: the first five of
+ * `paths`, and `unnamed` refused paths more by count only (a reader in view
+ * mode does not read them: change-request-merge.ts `servedFromVolumeRefusal`).
+ */
+export function servedFromVolumeMessage(paths: readonly string[], unnamed = 0): string {
+  const named = paths.length > 0 ? `${paths.slice(0, 5).join(', ')}${paths.length > 5 ? ', …' : ''}` : '';
+  const counted = unnamed > 0 ? `${unnamed} ${unnamed === 1 ? 'file' : 'files'} you cannot read here` : '';
+  return `This workspace is served from its config volume, so a config change to the default branch is not available yet (${[named, counted].filter(Boolean).join(', ')}).`;
 }
 
 /**
@@ -680,6 +772,9 @@ export function manifestWrites(manifest: ParsedManifest, fallbackPath?: string):
   const deletes = (manifest.legacy?.deletes ?? []).filter((path) => !written.has(path));
   // A healed legacy root is written exactly as `kortix validate --fix` writes it.
   const rootContent = (raw: Record<string, unknown>) => (manifest.legacy ? renderManifest(raw) : serializeManifest({ ...manifest, raw }));
+  // Drive-style access: an edit that adds or removes an agent saves each agent in its own file. Any other edit saves as below.
+  const placed = manifest.agentFiles && !manifest.legacy ? agentFileWrites(manifest, rootPath, manifestAsRead(manifest), rootContent) : null;
+  if (placed) return { files: placed.files, alsoExpect: placed.alsoExpect, deletes: [...deletes, ...placed.deletes] };
   if (!manifest.imports) {
     return { files: [{ path: rootPath, content: rootContent(manifest.raw) }, ...healed], alsoExpect: [], deletes };
   }

@@ -112,7 +112,7 @@ export function registerAppEventLogRoutes(): void {
       const query = c.req.valid('query');
       const loaded = await authorizedProject(c, projectId, 'deploy');
       if (loaded instanceof Response) return loaded;
-      const app = await visibleApp(projectId, appId, loaded.userId);
+      const app = await visibleApp(projectId, appId, loaded, 'open');
       if (!app) return c.json({ error: 'Not found' }, 404);
       const limit = query.limit === undefined ? DEFAULT_LIMIT : Number(query.limit);
       if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
@@ -123,7 +123,7 @@ export function registerAppEventLogRoutes(): void {
       const binding = callerKortixSessionId(c);
       const page = await listAppEventLog({
         projectId, appId, limit, cursor, status: query.status, trigger: query.trigger, eventId: query.id,
-        visibleSessions: (ids) => loadVisibleSessionsForList(loaded, ids, binding, binding, { triggerReaderRead: true, personRead: true }),
+        visibleSessions: (ids) => loadVisibleSessionsForList(loaded, ids, binding, binding, { triggerReaderRead: true, personRead: true, oversight: true }),
       });
       return c.json(page, 200);
     },
@@ -152,7 +152,7 @@ export function registerAppEventLogRoutes(): void {
       const { workspaceId: projectId, appId } = c.req.valid('param');
       const loaded = await authorizedProject(c, projectId, 'deploy');
       if (loaded instanceof Response) return loaded;
-      const app = await visibleApp(projectId, appId, loaded.userId);
+      const app = await visibleApp(projectId, appId, loaded);
       if (!app) return c.json({ error: 'Not found' }, 404);
       // Test events share the App's request budget, charged after authorization.
       const limited = appEventRateLimited(c, projectId, appId);

@@ -17,7 +17,7 @@ const settingsModule = await import('./settings');
 const { DEFAULT_BROWSER_SETTINGS, browserCreateFields, identityChanges, parseBrowserSettings, parseCustomProxy, readCustomProxySecret, settingsFromStored, settingsToStored } = settingsModule;
 const { mintBrowserCallToken, readBrowserCallToken } = await import('./call-token');
 const platinum = await import('./platinum');
-const { captchaForAgent } = await import('./captcha');
+const { captchaForAgent, waitForCaptcha, CAPTCHA_APPEAR_MS } = await import('./captcha');
 const { asAccountError } = await import('./accounts');
 
 describe('the sign-in page of an account', () => {
@@ -477,18 +477,168 @@ describe('the browser Kortix asks Platinum for', () => {
 });
 
 describe('what the agent reads about captcha auto', () => {
-  const note = (last: Parameters<typeof captchaForAgent>[0] extends infer V ? (V extends { last: infer L } ? L : never) : never) =>
-    String(captchaForAgent({ mode: 'auto', solved: 0, last })?.captcha_note);
+  const view = (last: Parameters<typeof captchaForAgent>[0] extends infer V ? (V extends { last: infer L } ? L : never) : never) =>
+    captchaForAgent({ mode: 'auto', solved: 0, last });
+  const note = (last: Parameters<typeof view>[0]) => String(view(last)?.captcha_note);
   const challenge = (status: string, code: string | null = null) => ({ type: 'recaptcha_v2', status, code, host: 'www.google.com', at: '2026-12-07T00:49:31Z' });
 
-  test('never click it and carry on: a solved captcha can still look unticked, and waiting for it to go away waits forever', () => {
+  test('never click it, and submit only once wait_captcha answers solved: a submit while it solves costs a second solve', () => {
     for (const last of [null, challenge('pending'), challenge('solved'), challenge('failed', 'timeout')]) {
-      expect(note(last)).toContain('Never click a captcha, its box or its pictures: carry on with the task (submit the form, press its button)');
-      expect(note(last)).not.toContain('stays up');
+      expect(note(last)).toContain('Never click a captcha, its box or its pictures.');
+      expect(note(last)).toContain('run `kortix connectors call kortix-browser wait_captcha` and submit only once it answers captcha_state solved');
+      expect(note(last)).not.toContain('carry on with the task');
     }
-    expect(note(challenge('pending'))).toContain('run status again in 15 s, then carry on');
-    expect(note(challenge('solved'))).toContain('The latest one is solved: carry on now.');
+    expect(view(challenge('pending'))?.captcha_state).toBe('solving');
+    expect(note(challenge('pending'))).toContain('It is solving one now (10 to 30 s): run wait_captcha, then submit.');
+    expect(view(challenge('solved'))?.captcha_state).toBe('solved');
+    expect(view(challenge('passed'))?.captcha_state).toBe('solved');
+    expect(note(challenge('solved'))).toContain('The latest one is solved: submit now.');
+    expect(view(challenge('failed', 'timeout'))?.captcha_state).toBe('failed');
     expect(note(challenge('failed', 'timeout'))).toContain('The latest one failed (timeout): call request_human.');
-    expect(note(null)).toContain('pending, wait 15 s and try again; failed, call request_human');
+    expect(view(null)?.captcha_state).toBe('none');
+    expect(captchaForAgent({ mode: 'off', solved: 0, last: null }).captcha_state).toBeUndefined();
+  });
+});
+
+describe('wait_captcha: the wait for the browser’s solve', () => {
+  /** A fake clock: each poll reads the report the script gives for that second. */
+  function clock(script: (sec: number) => { status: string; atSec: number } | null) {
+    let t = Date.parse('2026-12-07T12:00:00Z');
+    const t0 = t;
+    const reads: number[] = [];
+    return {
+      reads,
+      opts: { now: () => t, sleep: async (ms: number) => void (t += ms) },
+      read: async () => {
+        const sec = Math.round((t - t0) / 1000);
+        reads.push(sec);
+        const c = script(sec);
+        return { solved: c?.status === 'solved' ? 1 : 0, last: c ? { type: 'recaptcha_v2', status: c.status, code: null, host: 'www.google.com', at: new Date(t0 + c.atSec * 1000).toISOString() } : null };
+      },
+    };
+  }
+
+  test('a solve in progress: answers solved at the poll after it settles, never before', async () => {
+    const c = clock((sec) => (sec < 17 ? { status: 'pending', atSec: -2 } : { status: 'solved', atSec: 17 }));
+    const w = await waitForCaptcha(c.read, c.opts);
+    expect(w).toMatchObject({ state: 'solved', timedOut: false, waitedMs: 17_000 });
+  });
+
+  test('the page just loaded and the browser has not met the captcha yet: waits for it to show up, then for the solve', async () => {
+    const c = clock((sec) => (sec < 2 ? null : sec < 12 ? { status: 'pending', atSec: 2 } : { status: 'solved', atSec: 12 }));
+    expect(await waitForCaptcha(c.read, c.opts)).toMatchObject({ state: 'solved', waitedMs: 12_000 });
+  });
+
+  test('a solve that ended moments ago answers at once; an old one on another page gives a new captcha time to show up', async () => {
+    const recent = clock(() => ({ status: 'solved', atSec: -5 }));
+    expect(await waitForCaptcha(recent.read, recent.opts)).toMatchObject({ state: 'solved', waitedMs: 0 });
+    const old = clock((sec) => (sec < 2 ? { status: 'solved', atSec: -120 } : sec < 9 ? { status: 'pending', atSec: 2 } : { status: 'solved', atSec: 9 }));
+    expect(await waitForCaptcha(old.read, old.opts)).toMatchObject({ state: 'solved', waitedMs: 9_000 });
+    const oldOnly = clock(() => ({ status: 'solved', atSec: -120 }));
+    expect(await waitForCaptcha(oldOnly.read, oldOnly.opts)).toMatchObject({ state: 'solved', waitedMs: CAPTCHA_APPEAR_MS });
+  });
+
+  test('no captcha at all: answers none after the short grace; a solve that never ends: still solving at the deadline', async () => {
+    const none = clock(() => null);
+    expect(await waitForCaptcha(none.read, none.opts)).toMatchObject({ state: 'none', waitedMs: CAPTCHA_APPEAR_MS, timedOut: false });
+    const stuck = clock(() => ({ status: 'pending', atSec: 0 }));
+    const w = await waitForCaptcha(stuck.read, { ...stuck.opts, timeoutMs: 10_000 });
+    expect(w).toMatchObject({ state: 'solving', timedOut: true });
+    expect(w.waitedMs).toBeLessThanOrEqual(10_000);
+    const failed = clock((sec) => (sec < 3 ? { status: 'pending', atSec: 0 } : { status: 'failed', atSec: 3 }));
+    expect(await waitForCaptcha(failed.read, failed.opts)).toMatchObject({ state: 'failed', waitedMs: 3_000 });
+  });
+});
+
+describe('when Platinum starts billing a browser', () => {
+  test('at its hand-out (created_at + started_in_ms); never when it was not handed out; at its sandbox start on an older Platinum', () => {
+    const sandboxStart = new Date('2026-12-06T18:25:37.906Z');
+    expect(platinum.billedFrom({ created_at: '2026-12-06T18:25:37.518Z', started_in_ms: 3_642 }, sandboxStart)?.toISOString()).toBe('2026-12-06T18:25:41.160Z');
+    // A create that failed before its ready mark: Platinum bills it nothing.
+    expect(platinum.billedFrom({ created_at: '2026-12-06T18:25:37.518Z', started_in_ms: null }, sandboxStart)).toBeNull();
+    // A Platinum without the field bills from the sandbox's start.
+    expect(platinum.billedFrom({ created_at: '2026-12-06T18:25:37.518Z' }, sandboxStart)).toBe(sandboxStart);
+  });
+});
+
+describe('a paused restricted browser is resumed before it is handed out (Platinum raises the CDP filter generation, #4281)', () => {
+  afterEach(() => platinum.setPlatinumBrowsersFetchForTests(null));
+  /** A fake Platinum: the browser's status, whether its cdp-url refuses until a resume, and every call. */
+  function fake(state: { status: string; refuseUntilResume: boolean }) {
+    const calls: string[] = [];
+    platinum.setPlatinumBrowsersFetchForTests(async (url, init) => {
+      const path = new URL(url).pathname;
+      calls.push(`${init?.method ?? 'GET'} ${path}`);
+      if (path.endsWith('/resume')) {
+        state.status = 'running';
+        state.refuseUntilResume = false;
+        return Response.json({ id: 'brw_1', status: 'running' });
+      }
+      if (path.endsWith('/cdp-url')) {
+        if (state.refuseUntilResume) return Response.json({ error: 'the CDP port is not exposed; resume the browser first', code: 'browser_not_running' }, { status: 409 });
+        return Response.json({ cdp_url: 'wss://cdp.invalid/fresh', expires_at: '2026-12-07T19:00:00Z' });
+      }
+      return Response.json({ id: 'brw_1', status: state.status });
+    });
+    return calls;
+  }
+
+  const funded = async () => {};
+  const unfunded = async () => {
+    throw Object.assign(new Error('the workspace has no credit'), { status: 402 });
+  };
+
+  test('paused when read: resumed first, then one URL', async () => {
+    const calls = fake({ status: 'paused', refuseUntilResume: true });
+    expect((await platinum.mintCdpUrlForUse('brw_1', 600, { status: 'paused', admit: funded })).cdp_url).toBe('wss://cdp.invalid/fresh');
+    expect(calls).toEqual(['POST /v1/browsers/brw_1/resume', 'POST /v1/browsers/brw_1/cdp-url']);
+  });
+
+  test('paused since the read: the 409 resumes it once and mints again', async () => {
+    const calls = fake({ status: 'paused', refuseUntilResume: true });
+    expect((await platinum.mintCdpUrlForUse('brw_1', 600, { status: 'running', admit: funded })).cdp_url).toBe('wss://cdp.invalid/fresh');
+    expect(calls).toEqual(['POST /v1/browsers/brw_1/cdp-url', 'GET /v1/browsers/brw_1', 'POST /v1/browsers/brw_1/resume', 'POST /v1/browsers/brw_1/cdp-url']);
+  });
+
+  test('every resume passes the billing admission first: refused, nothing is resumed (on the first read or after the 409)', async () => {
+    let calls = fake({ status: 'paused', refuseUntilResume: true });
+    expect(await platinum.mintCdpUrlForUse('brw_1', 600, { status: 'paused', admit: unfunded }).catch((e) => e.status)).toBe(402);
+    expect(calls).toEqual([]);
+    calls = fake({ status: 'paused', refuseUntilResume: true });
+    expect(await platinum.mintCdpUrlForUse('brw_1', 600, { status: 'running', admit: unfunded }).catch((e) => e.status)).toBe(402);
+    expect(calls).toEqual(['POST /v1/browsers/brw_1/cdp-url', 'GET /v1/browsers/brw_1']);
+  });
+
+  test('a status that cannot be read never resumes: the 409 stays a retry', async () => {
+    const calls: string[] = [];
+    platinum.setPlatinumBrowsersFetchForTests(async (url, init) => {
+      const path = new URL(url).pathname;
+      calls.push(`${init?.method ?? 'GET'} ${path}`);
+      if (path.endsWith('/cdp-url')) return Response.json({ error: 'resume the browser first', code: 'browser_not_running' }, { status: 409 });
+      return Response.json({ error: 'boom' }, { status: 500 });
+    });
+    const refused = await platinum.mintCdpUrlForUse('brw_1', 600, { status: null, admit: funded }).catch((error) => error);
+    expect(platinum.notReadyYet(refused)).toBe(true);
+    expect(calls.some((c) => c.endsWith('/resume'))).toBe(false);
+  });
+
+  test('a running browser that is still starting is not resumed: the 409 stays a retry', async () => {
+    const calls = fake({ status: 'running', refuseUntilResume: true });
+    const refused = await platinum.mintCdpUrlForUse('brw_1', 600, { status: 'running', admit: funded }).catch((error) => error);
+    expect(platinum.notReadyYet(refused)).toBe(true);
+    expect(calls).toEqual(['POST /v1/browsers/brw_1/cdp-url', 'GET /v1/browsers/brw_1']);
+  });
+});
+
+describe('a hand-off that ended without the person is offered again once, and the person is told', () => {
+  test('timeout and a stopped browser both re-offer the card; a second timeout stops', async () => {
+    const { browserRequestEndedPrompt } = await import('./handoff');
+    const timeout = browserRequestEndedPrompt('Enter the code sent to your phone', 'timeout');
+    expect(timeout).toContain('call request_human again with the same reason');
+    expect(timeout).toContain('tell them in one line that the earlier one expired');
+    expect(timeout).toContain('if you already asked again once, tell the person what you still need from them and stop');
+    const stopped = browserRequestEndedPrompt('Enter the code sent to your phone', 'browser_stopped');
+    expect(stopped).toContain('call request_human again with the same reason');
+    expect(stopped).toContain('the earlier card expired');
   });
 });

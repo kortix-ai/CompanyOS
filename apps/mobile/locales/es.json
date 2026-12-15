@@ -972,7 +972,7 @@
       "askManager": "Cualquier persona que gestione este espacio de trabajo puede reanudarlos.",
       "runningWhilePaused": "Se ejecuta mientras los activadores están en pausa",
       "confirmTitle": "¿Reanudar todos los activadores?",
-      "confirmDescription": "Los activadores en pausa para este espacio de trabajo vuelven a ejecutarse. Los que pausaste uno a uno siguen en pausa. Una programación perdida durante la pausa se ejecuta una vez.",
+      "confirmDescription": "Los activadores que pausaste uno a uno siguen en pausa. Una programación perdida durante la pausa se ejecuta una vez.",
       "resumeFailed": "No se pudieron reanudar los activadores. Inténtalo de nuevo.",
       "exemptFailed": "No se pudo permitir que este se ejecute. Inténtalo de nuevo."
     }
@@ -1343,14 +1343,15 @@
     "actionsNamed": "Acciones del espacio de trabajo, {{workspace}}",
     "archive": "Archivar espacio de trabajo",
     "archiveConfirm": "¿Archivar «{{workspace}}»?",
+    "archiveAction": "Archivar",
     "archiveFailed": "No se pudo archivar. Comprueba tu conexión e inténtalo de nuevo.",
     "archiving": "Archivando…",
     "archived": "Espacio de trabajo archivado",
     "delete": "Eliminar espacio de trabajo",
     "deleteBody": "Elimina «{{workspace}}» y todo su contenido para todos los miembros. Esto no se puede deshacer. Escribe el nombre del espacio de trabajo para confirmar.",
     "deleteTypeName": "Escribe el nombre del espacio de trabajo para confirmar",
-    "deleteConfirmTitle": "¿Eliminar este espacio de trabajo?",
-    "deleteConfirmBody": "Elimina «{{workspace}}» para todos los miembros. Esto no se puede deshacer.",
+    "deleteConfirmTitle": "¿Eliminar «{{workspace}}»?",
+    "deleteConfirmBody": "Esto no se puede deshacer.",
     "deleteFailed": "No se pudo eliminar el espacio de trabajo",
     "name": "Nombre del espacio de trabajo",
     "billing": "Facturación",
@@ -1378,7 +1379,15 @@
       "signInAgain": "Volver a iniciar sesión"
     },
     "restoreFailed": "No se pudo restaurar este espacio de trabajo",
-    "setUpFailed": "No se pudo configurar este espacio de trabajo"
+    "setUpFailed": "No se pudo configurar este espacio de trabajo",
+    "heardFrom": {
+      "title": "¿Cómo conociste Kortix?",
+      "google_search": "Búsqueda en Google",
+      "ai_assistant": "Asistente de IA",
+      "friend_or_colleague": "Un amigo o colega",
+      "other": "En otro sitio",
+      "skip": "Saltar"
+    }
   },
   "artifacts": {
     "title": "Artefactos",
@@ -1406,7 +1415,7 @@
     "notFoundTitle": "Este artefacto no está disponible",
     "notFoundHint": "Se eliminó, o su propietario dejó de compartirlo.",
     "remove": "Dejar de compartir",
-    "removeTitle": "¿Dejar de compartir este artefacto?",
+    "removeTitle": "¿Dejar de compartir «{{name}}»?",
     "removeHint": "Sale de Artefactos y sus enlaces dejan de funcionar. Sus archivos siguen en Archivos.",
     "removed": "Ya no se comparte",
     "shareLink": "Compartir enlace",
@@ -1446,6 +1455,7 @@
       "slides": "Diapositivas",
       "sheet": "Hojas",
       "page": "Páginas",
+      "canvas": "Lienzos",
       "app": "Apps"
     },
     "empty": "Tu biblioteca aún está vacía",
@@ -1600,6 +1610,67 @@
         "undoneNoNumber": "Fusión deshecha",
         "alsoReverted": "También se deshizo {{numbers}}",
         "failed": "La fusión no se deshizo."
+      }
+    }
+  },
+  "versions": {
+    "title": "Versiones",
+    "heldTitle": "Esperando a una persona",
+    "heldAutomerge": "El agente no puede aplicar cambios de configuración por su cuenta.",
+    "historyTitle": "Todas las versiones",
+    "current": "Actual",
+    "noMessage": "Sin mensaje",
+    "showMore": "Mostrar más",
+    "gitOnly": "Este workspace guarda su configuración en git. Su historial son los commits del repositorio.",
+    "loadFailed": "No se pudieron cargar las versiones",
+    "detailFailed": "No se pudo cargar esta versión",
+    "filesChanged": "Archivos modificados",
+    "status": {
+      "added": "Añadido",
+      "removed": "Eliminado",
+      "changed": "Modificado"
+    },
+    "restoreVersion": "Restaurar versión",
+    "revertVersion": "Revertir versión",
+    "restoreTitle": "¿Restaurar esta versión?",
+    "restoreDescription": "La configuración vuelve a esta versión, como una nueva versión.",
+    "restoreConfirm": "Restaurar",
+    "revertTitle": "¿Revertir esta versión?",
+    "revertDescription": "Sus cambios se deshacen en la configuración actual, como una nueva versión.",
+    "revertConfirm": "Revertir",
+    "restoredToast": "Versión restaurada",
+    "revertedToast": "Versión revertida",
+    "heldToast": "Esperando a una persona",
+    "noopToast": "Nada cambió",
+    "restoreFailed": "No se pudo restaurar la versión",
+    "revertFailed": "No se pudo revertir la versión",
+    "openReviewHint": "Abre Review"
+  },
+  "bots": {
+    "section": "Bots",
+    "needsYouLabel_one": "{{name}}, {{count}} elemento te necesita",
+    "needsYouLabel_other": "{{name}}, {{count}} elementos te necesitan",
+    "workingLabel": "{{name}}, trabajando",
+    "askLabel": "{{title}}, te necesita",
+    "openFailed": "No se pudo abrir {{name}}. Inténtalo de nuevo.",
+    "needsYou": {
+      "title": "Te necesita",
+      "buttonLabel_one": "Te necesita, {{count}} elemento",
+      "buttonLabel_other": "Te necesita, {{count}} elementos",
+      "empty": "Nada te necesita",
+      "partial": "Algunos elementos no se cargaron",
+      "resolvedToday": "Resuelto hoy",
+      "loadFailed": "No se pudo cargar.",
+      "tryAgain": "Reintentar",
+      "rowLabel": "{{kind}}, {{title}}, {{time}}",
+      "kind": {
+        "question": "Pregunta",
+        "permission": "Permiso",
+        "approval": "Aprobar acción",
+        "access": "Acceso",
+        "review": "Revisión",
+        "change_request": "Solicitud de cambio",
+        "goal": "Objetivo"
       }
     }
   }

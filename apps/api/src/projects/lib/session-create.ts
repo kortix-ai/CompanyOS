@@ -40,6 +40,7 @@ import { ProvisionTimeline } from '../../platform/services/provision-timeline';
 import { provisionSessionSandbox } from '../../platform/services/session-sandbox';
 import { resolveSessionPlacement } from '../../platform/services/sandbox-region';
 import {
+  forkWorkspaceVolume,
   recordedWorkspaceVolume,
   startWorkspaceVolume,
   WORKSPACE_VOLUME_SESSION_KEY,
@@ -49,6 +50,7 @@ import {
 
 
 import { db } from '../../shared/db';
+import { logger } from '../../lib/logger';
 import { notifySessionProvisioningFailed } from '../../shared/session-failure-notifier';
 import { DEFAULT_SANDBOX_SLUG, resolveTemplate } from '../../snapshots/builder';
 import {
@@ -60,6 +62,7 @@ import {
   sandboxFromLoadedAgents,
   networkFromLoadedAgents,
 } from '../agents';
+import { addTimingSteps, FIRST_PROMPT_KEY, promptTimingKey } from '../speed/session-timings';
 import { BOOT_CLAIM_WINDOW_MS, bootClaimHoldEligible, convertPendingPromptToInboxRow } from '../session-lifecycle/pending-prompt';
 
 import { listResolvedProjectSecrets, parseSessionSecretsAllowlist, secretKeyCollisionInAllowlist } from '../secrets';
@@ -106,13 +109,17 @@ import { SPACE_WATCHER_SOURCE, WATCHER_CONTEXT_KEY } from './space-watch/keys';
 import { botSessionCreateMarks, withoutBotContextKeys } from './bots/keys';
 import { botChildRuntimeContext, botSessionRuntimeContext } from './bots/context';
 import { recordBotChatRun, recordBotChildRun } from './bots/runs';
+import { AGENT_CHAT_NOTE_CONTEXT_KEY } from '@kortix/api-contract';
+import { SUBAGENT_NOTIFY_PARENT_KEY } from '@kortix/api-contract/runtime-relay';
+import { agentChatChildContext, agentChatSessionContext } from './agent-bots/session-hooks';
+import { recordAgentChatChildRun, recordAgentChatSessionRun } from './agent-bots/runs';
 import { resolveMyKortixSandbox } from './my-kortix-agent';
 import { spaceAccessFor } from '../../shared/space-access';
 import { FIRST_PROMPT_MAX_CHARS, SPACE_NOT_FOUND, ensureDefaultSpace, findForkSourceSpace, forkSourceVisibility, findLiveChannel, findSessionSpace, inheritedPrivateSpace, spaceSessionVisibility } from './project-spaces';
 import { liveTriggerSpace, triggerRunSpace } from './trigger-space';
 import { findSessionGroup } from './session-groups';
 import { canSeeGroup, groupMemberIds } from '../../shared/session-group-access';
-import { groupViewerFor, privateSpaceCreateSharing, privateSpaceOfSession, SPACE_SESSION_PRIVATE } from './session-group-viewer';
+import { privateSpaceCreateSharing, privateSpaceOfSession, SPACE_SESSION_PRIVATE } from './session-group-viewer';
 
 import {
 } from '../../git-proxy/project-snapshot';
@@ -120,7 +127,7 @@ import {
 import { buildSessionSandboxEnvVars } from './session-sandbox-env-build';
 import { sandboxCallbackUnreachableReason, sandboxCallbackDeadTunnelReason } from './session-callback-probe';
 import type { Actor } from '../../iam/actor';
-import { repositoryAccessFor } from './session-repository-access';
+import { REPOSITORY_ACCESS_BY_VIEW, repositoryAccessDecidedByView, repositoryAccessFor } from './session-repository-access';
 import { loadVisibleSession, sessionIsTombstoned } from './session-visibility';
 import { HUMAN_SESSION_SURFACES } from './session-surface';
 import { isWorkflowRunnerContext, sessionIsWorkflowRunner } from './workflow-runner';
@@ -141,9 +148,10 @@ import { childSessionLimitRefusal } from './child-session-limit';
 import type { SessionInvocationSource } from '../session-lifecycle/types';
 import { captureProductEvent } from '../../shared/product-analytics';
 import type { AnalyticsSource } from '../../middleware/analytics-source';
+import { markSessionReachedAtCreate } from '../../drives/session-reach';
 /** Every status a failed create answers with. Routes that create a session
  *  declare these, so the published spec lists them. */
-export const SESSION_CREATE_ERROR_STATUSES = [400, 402, 403, 404, 409, 429, 500, 503] as const;
+export const SESSION_CREATE_ERROR_STATUSES = [400, 402, 403, 404, 409, 415, 429, 500, 503] as const;
 export type SessionCreateErrorStatus = (typeof SESSION_CREATE_ERROR_STATUSES)[number];
 
 /** A status from an HTTPException thrown inside the create, narrowed to the
@@ -479,13 +487,18 @@ export async function resolveRequestedSessionGroup(
   return { groupId: group.groupId, privateGroup: group.visibility === 'private' };
 }
 
-/** The group when it is a group of this project that the caller sees; else null. */
+/**
+ * The group when it is a group of this project that the caller sees as its
+ * creator or a member (or it is project-wide); else null. Account session
+ * oversight is left out: it reads a private session's chat and files no new
+ * session into a private Space, whose box would mount the Space's folder.
+ */
 async function visibleGroup(input: CreateProjectSessionInput, groupId: string): Promise<{ groupId: string; visibility: string } | null> {
   const { project } = input;
   const group = await findSessionGroup(project.projectId, groupId);
   if (!group || !input.userId) return null;
   const members = (await groupMemberIds([group.groupId])).get(group.groupId) ?? [];
-  return canSeeGroup(group, members, await groupViewerFor(input.userId, project.accountId)) ? { groupId: group.groupId, visibility: group.visibility } : null;
+  return canSeeGroup(group, members, { userId: input.userId, oversight: false }) ? { groupId: group.groupId, visibility: group.visibility } : null;
 }
 
 /** The session's sharing: explicit, or inherited from the spawning session. */
@@ -852,6 +865,7 @@ async function resolveSessionAgent(params: {
         : { kind: 'person', userId: input.userId },
     accountId: project.accountId,
     projectId,
+    project: { projectId, manifestPath: project.manifestPath, metadata: project.metadata },
   });
 
   const configVersion = sessionConfigPin(project, loadedAgents);
@@ -1308,8 +1322,24 @@ async function resolveSessionSandboxPlacement(params: {
   }
   // The agent's environment network. My Kortix runs on its own sandbox with open internet.
   const network = platformMetaAgent ? null : networkFromLoadedAgents(agentName, loadedAgents);
+  const euBoundary = await accountDataBoundary(project.accountId);
+  // Managed PI (flag `managed_pi`, experimental): the session's runtime is a
+  // Platinum Managed PI session. Chosen here once per session, locked (it has
+  // no box to fail over), for every agent of the workspace; never for an
+  // explicit provider, an account under the EU data boundary, or an agent whose
+  // environment declares a network policy (Managed PI cannot enforce one: that
+  // session takes the normal path, which enforces it or refuses).
+  if (
+    !euBoundary &&
+    !network &&
+    !normalizeString(body.provider) &&
+    resolveFeatureFlag(project.metadata, 'managed_pi') &&
+    config.isManagedPiAvailable()
+  ) {
+    return { sandboxSlug, providerLocked: true, providerName: 'managed_pi', network: null };
+  }
   // EU data boundary: Platinum (EU) only, locked so no failover leaves the EU.
-  if (await accountDataBoundary(project.accountId)) {
+  if (euBoundary) {
     const eu = euBoundarySessionProvider(picked, (p) => config.isProviderEnabled(p as SandboxProviderName));
     if ('refused' in eu) return { error: { status: 403, body: { ...dataBoundaryRefusal('sandbox_provider') } } };
     return { sandboxSlug, providerLocked: true, providerName: eu.provider, network };
@@ -1442,6 +1472,11 @@ function resolveSessionIdentity(params: {
         authorSessionId: input.callerSessionId ?? null,
       })
     : null;
+  if (pendingPromptConversion?.code) {
+    // The upload type policy refused a file of the first prompt.
+    const { error: message, code } = pendingPromptConversion;
+    return { error: { status: 415, body: { error: message, message, code } } };
+  }
   if (pendingPromptConversion?.error) {
     return {
       error: {
@@ -1472,6 +1507,8 @@ function buildSessionCreateMetadata(params: {
   sessionModelSource: ModelSource | null;
   parentSession: ParentSession;
   repositoryAccess: boolean;
+  /** View mode decided `repositoryAccess` ({@link REPOSITORY_ACCESS_BY_VIEW}). */
+  repositoryAccessByView: boolean;
   sandboxSlug: string;
   /** Filed into a space: the first prompt is stored for the channel timeline. */
   filed: boolean;
@@ -1497,6 +1534,7 @@ function buildSessionCreateMetadata(params: {
     sessionModelSource,
     parentSession,
     repositoryAccess,
+    repositoryAccessByView,
     sandboxSlug,
     filed,
     workspaceVolume,
@@ -1591,6 +1629,8 @@ function buildSessionCreateMetadata(params: {
     ...(input.callerSessionId ? { spawned_by_session: input.callerSessionId } : {}),
     ...(sessionSource && sessionSource !== invocationSource ? { source: sessionSource } : {}),
     repository_access: repositoryAccess,
+    // View mode decided it (M1): a repository route's gate decides a stored `true` again (session-repository-access.ts).
+    ...(repositoryAccessByView ? { [REPOSITORY_ACCESS_BY_VIEW]: true } : {}),
     repository_generation: repositoryGeneration(project.metadata as Record<string, unknown>),
     // Rollback compatibility: older API replicas must also enforce this restriction.
     workspace_mode: repositoryAccess ? 'branch' : 'runtime',
@@ -1809,6 +1849,13 @@ async function insertSessionAndBindings(
         });
       }
     }
+    // The create's last statements, before it commits and before any box
+    // boots: a session another person can reach from birth (shared, in a Space
+    // another person sees, started by a reached session, a fork of a reached
+    // session or of another person's) never mounts its creator's personal
+    // folders. Last, so the project's shared reach lock is held only from here
+    // to the commit; nothing runs between the mark and the commit.
+    await markSessionReachedAtCreate(tx, projectId, sessionId, typeof body.fork_from_session_id === 'string' ? body.fork_from_session_id : null);
     return row;
   });
   // In the workspace event log when a trigger listens to it, caused by the event that started it.
@@ -1850,6 +1897,8 @@ async function provisionCreatedSession(params: {
   sessionModel: string | null;
   platformMetaAgent: boolean;
   repositoryAccess: boolean;
+  /** View mode decided `repositoryAccess` (M1): the box's `repos_skipped` says why. */
+  repositoryAccessByView: boolean;
   providerName: SandboxProviderName;
   providerLocked: boolean;
   initialTurn: ReturnType<typeof prepareInitialSandboxTurn> | null;
@@ -1868,6 +1917,7 @@ async function provisionCreatedSession(params: {
     sessionModel,
     platformMetaAgent,
     repositoryAccess,
+    repositoryAccessByView,
     providerName,
     providerLocked,
     initialTurn,
@@ -1900,6 +1950,7 @@ async function provisionCreatedSession(params: {
       projectMetadata: project.metadata,
       configPin: configVersion,
       repositoryAccess,
+      repositoryAccessByView,
     })
       .then((envVars) => {
         tl.mark('env-vars');
@@ -2057,6 +2108,8 @@ export async function createProjectSession(rawInput: {
   analyticsSource?: AnalyticsSource;
   /** `CreateSessionCommand.botChatId`: set only by `ensureBotChat`. Never read from a request body. */
   botChatId?: string | null;
+  /** `CreateSessionCommand.botTaskId`: set only by `createAgentChatTask`. Never read from a request body. */
+  botTaskId?: string | null;
 }): Promise<{
   row?: ProjectSessionRow;
   error?: SessionCreateError;
@@ -2064,6 +2117,7 @@ export async function createProjectSession(rawInput: {
 }> {
   // Only the platform names a Bot chat (`kortix_bot`): a caller's `bot_id` and `source: bot` are dropped
   // here, before any step reads the metadata or the body.
+  const receivedAtMs = Date.now();
   const marks = botSessionCreateMarks(rawInput);
   let input = { ...rawInput, body: marks.body, metadata: marks.metadata };
   const { project, userId, body } = input;
@@ -2096,13 +2150,12 @@ export async function createProjectSession(rawInput: {
     if (err instanceof DataBoundaryError) return { error: { status: err.status, body: { ...err.body } } };
     throw err;
   }
-  const workspaceVolume = startWorkspaceVolume({
+  const forkSource = await forkSourceWorkspaceVolume(projectId, accountId, body.fork_from_session_id);
+  let workspaceVolume = forkSource ? null : startWorkspaceVolume({
     sessionId: identity.sessionId,
     location: sandboxRegion.location,
     // Flag `platinum_cache`: the volume starts as the project's newest saved workspace.
     cacheNamespace: resolveFeatureFlag(project.metadata, 'platinum_cache') ? workspaceCacheNamespace(projectId) : undefined,
-    // A fork's /workspace starts as a copy of its source's.
-    forkFrom: await forkSourceWorkspaceVolume(projectId, accountId, body.fork_from_session_id),
   });
   const requestedSpace = await resolveRequestedSessionSpace(input);
   if (requestedSpace.error) return { error: requestedSpace.error };
@@ -2267,6 +2320,21 @@ export async function createProjectSession(rawInput: {
     if (!config.SESSION_LOG_RESTORE_ENABLED || !config.SESSION_LOG_INGEST_ENABLED) {
       return { error: { status: 503, body: { error: 'Session log restore is off' } } };
     }
+    if (forkSource && providerName !== 'platinum') {
+      return { error: { status: 409, body: {
+        code: 'workspace_provider_mismatch', error: 'The selected sandbox provider cannot mount the source workspace.',
+      } } };
+    }
+    if (forkSource) {
+      try {
+        workspaceVolume = await forkWorkspaceVolume(identity.sessionId, forkSource);
+      } catch (err) {
+        logger.warn('[workspace] could not verify the forked workspace', { sessionId: identity.sessionId, error: String(err) });
+        return { error: { status: 503, body: {
+          code: 'workspace_copy_failed', error: 'Could not copy the workspace. Your original session is unchanged. Please retry.', retry: true,
+        } } };
+      }
+    }
     // The source's journal is its complete history, checked under the journal lock during the copy.
   }
 
@@ -2300,6 +2368,8 @@ export async function createProjectSession(rawInput: {
           bootClaimUntil: new Date(Date.now() + BOOT_CLAIM_WINDOW_MS),
         })
       : identity.pendingPromptConversion;
+  // View mode in full (flag, seed, served volume); off or unseeded: no query.
+  const repositoryAccessByView = await repositoryAccessDecidedByView({ projectId, manifestPath: project.manifestPath, metadata: project.metadata });
   const { initiator, metadata } = buildSessionCreateMetadata({
     input,
     projectId,
@@ -2318,11 +2388,12 @@ export async function createProjectSession(rawInput: {
     sessionModelSource,
     parentSession,
     repositoryAccess,
+    repositoryAccessByView,
     sandboxSlug,
     filed: requestedSpace.filed,
     configVersion,
     // Only a Platinum session box mounts it. An unrecorded open is deleted.
-    workspaceVolume: providerName === 'platinum' && !isMyKortixSandboxSlug(sandboxSlug) ? workspaceVolume : null,
+    workspaceVolume: providerName === 'platinum' ? workspaceVolume : null,
   });
 
   // The router (`chat_front`): server-side state alone makes this session a front, never the body.
@@ -2348,23 +2419,36 @@ export async function createProjectSession(rawInput: {
         parentSessionId: typeof body.parent_session_id === 'string' ? body.parent_session_id : null,
       })
     : false;
+  // A person's chat with a Bot, v1 (`kortix_bot`, agent-bots/): only `ensureAgentChat` passes the
+  // `agent_chats` id as `botChatId`. Any other id falls through to the v0 Bot chat below.
+  const agentChatSession = !front && !watcher && marks.botChatId ? await agentChatSessionContext(project, marks.botChatId) : null;
   // A person's chat with a Bot (`kortix_bot`): only `ensureBotChat` passes `botChatId`; metadata never counts.
-  const botContext = !front && !watcher && marks.botChatId ? await botSessionRuntimeContext(marks.botChatId, input.userId) : null;
+  const botContext = !front && !watcher && !agentChatSession && marks.botChatId ? await botSessionRuntimeContext(marks.botChatId, input.userId) : null;
   // Only the platform names a session's Bot: every `kortix.bot.*` key a caller wrote is dropped,
   // a box's own child included (a child naming another Bot would mount that Bot's folder).
-  const callerRuntimeContext = withoutBotContextKeys(parsedRuntimeContext.context);
+  // The Bot chat note is the platform's too: a caller's copy is dropped.
+  const withoutBotKeys = withoutBotContextKeys(parsedRuntimeContext.context);
+  const callerRuntimeContext =
+    withoutBotKeys && AGENT_CHAT_NOTE_CONTEXT_KEY in withoutBotKeys
+      ? Object.fromEntries(Object.entries(withoutBotKeys).filter(([key]) => key !== AGENT_CHAT_NOTE_CONTEXT_KEY))
+      : withoutBotKeys;
   const ownRuntimeContext = front
     ? { ...callerRuntimeContext, [FRONT_THREAD_CONTEXT_KEY]: true }
     : watcher
       ? { ...callerRuntimeContext, [WATCHER_CONTEXT_KEY]: true }
-      : botContext
-        ? { ...callerRuntimeContext, ...botContext }
-        : agentChat
-          ? { ...callerRuntimeContext, [AGENT_CHAT_CONTEXT_KEY]: true }
-          : callerRuntimeContext;
+      : agentChatSession
+        ? { ...callerRuntimeContext, ...agentChatSession.context, [AGENT_CHAT_CONTEXT_KEY]: true }
+        : botContext
+          ? { ...callerRuntimeContext, ...botContext }
+          : agentChat
+            ? { ...callerRuntimeContext, [AGENT_CHAT_CONTEXT_KEY]: true }
+            : callerRuntimeContext;
   // A child a Bot session starts sees every workspace skill, like the Bot chat. Only a box's own create
   // names its parent here; any other create never carries the key, even when a box wrote it itself.
-  const botChildContext = !botContext && !front && !watcher && parentSession ? await botChildRuntimeContext(parentSession.sessionId) : null;
+  const botChildContext = !agentChatSession && !botContext && !front && !watcher && parentSession
+    ? (await agentChatChildContext({ projectMetadata: project.metadata, parentSessionId: parentSession.sessionId, callerSessionId: input.callerSessionId }))
+      ?? (await botChildRuntimeContext(parentSession.sessionId))
+    : null;
   const runtimeContext = botChildContext ? { ...ownRuntimeContext, ...botChildContext } : ownRuntimeContext;
 
   let sessionRow: ProjectSessionRow | null = null;
@@ -2433,6 +2517,19 @@ export async function createProjectSession(rawInput: {
   // credential names, never a `parent_session_id` from the request body.
   if (sessionRow.parentSessionId && input.callerSessionId && sessionRow.parentSessionId === input.callerSessionId) {
     await recordBotChildRun({ sessionId, parentSessionId: sessionRow.parentSessionId, title: titleSourceForCreate(body) ?? null });
+    // v1: a child of a Bot chat session or of one of its child runs (agent-bots/runs.ts). Nothing while `kortix_bot` is off.
+    await recordAgentChatChildRun({
+      projectMetadata: project.metadata,
+      sessionId,
+      parentSessionId: sessionRow.parentSessionId,
+      brief: titleSourceForCreate(body) ?? null,
+      notifyParent: (sessionRow.metadata as Record<string, unknown> | null)?.[SUBAGENT_NOTIFY_PARENT_KEY] === true,
+      botTaskId: input.botTaskId ?? null,
+    });
+  }
+  // A v1 Bot chat session (`ensureAgentChat` only): its `chat` run is recorded before the box boots.
+  if (agentChatSession) {
+    await recordAgentChatSessionRun({ chatId: agentChatSession.chatId, sessionId, userId: agentChatSession.userId, title: agentChatSession.title });
   }
   // A Bot's chat session (`ensureBotChat` only): its run is recorded before the box boots, so the box mounts `/drives/bot`.
   if (botContext && marks.botChatId) {
@@ -2480,6 +2577,26 @@ export async function createProjectSession(rawInput: {
     }
   }
 
+  // The first prompt's speed record (projects/speed): every session, not only
+  // a person's. Its key is fixed: the drain re-mints this prompt's message id.
+  if (pendingPromptConversion?.rowValues || initialPrompt) {
+    const pendingPayload = pendingPromptConversion?.rowValues?.payload as { wireMessageId?: string } | undefined;
+    void addTimingSteps({
+      kind: 'prompt',
+      key: promptTimingKey(sessionId, FIRST_PROMPT_KEY),
+      projectId,
+      sessionId,
+      messageId: pendingPayload?.wireMessageId ?? null,
+      startedAt: new Date(receivedAtMs),
+      // `person`: the sender. Only they may add their browser's steps; never sent as a property.
+      facts: {
+        client: input.analyticsSource ?? null,
+        path: 'new',
+        ...(input.requestingPrincipalType === 'human' ? { person: userId } : {}),
+      },
+    });
+  }
+
   // A prompt supplied at create is claimed by the session daemon. This is the
   // earliest title source. No modelHint: the row already carries `model`.
   const titleSource = titleSourceForCreate(body);
@@ -2505,6 +2622,7 @@ export async function createProjectSession(rawInput: {
     sessionModel,
     platformMetaAgent,
     repositoryAccess,
+    repositoryAccessByView,
     providerName,
     providerLocked,
     initialTurn,

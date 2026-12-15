@@ -119,6 +119,14 @@ export {
   botRuns,
   botInboxItems,
   botChannels,
+  botHandles,
+  botPairingCodes,
+  botHandleThrottle,
+  agentProfiles,
+  agentChats,
+  agentChatRuns,
+  agentChatTasks,
+  agentChatMessages,
   projectSpaceWatchers,
   projectSpaceEvents,
   projectGoals,
@@ -198,8 +206,12 @@ export {
   configVolumes,
   configCompiled,
   configVersionPaths,
+  configGitExports,
+  // The files of a held config change, one row per path (P4.4)
+  configHeldFiles,
   driveMountRevocations,
   driveConflicts,
+  agentFileDefaults,
   driveIndexEntries,
   // Notification inbox, preferences, watchers, Web Push (KRTX-1742)
   notifications,
@@ -215,6 +227,7 @@ export {
   // Cross-session messages and agent-team tasks (@kortix/api-contract/multi-agent)
   sessionPeerMessages,
   sessionTasks,
+  sessionTimings,
   // Artifacts: published HTML pages (flag artifacts)
   artifactFolders,
   artifacts,
@@ -261,6 +274,7 @@ export {
   sessionMessageReactions,
   sessionPendingPermissions,
   sessionColleagueAccess,
+  accessGrantRequests,
   yoloMemberTokens,
   stripeWebhookEventsProcessed,
   // Tunnel
@@ -340,6 +354,7 @@ export {
   accountSsoGroupMappings,
   // Session policy
   accountSessionActivity,
+  passwordChanges,
   // Service accounts
   serviceAccounts,
   // Connector (connectors)
@@ -365,6 +380,7 @@ export {
   connectionPolicies,
   connectorPolicies,
   connectorPolicySets,
+  agentConnectorAccess,
   connectorProjectPolicies,
   connectorProjectSettings,
   connectorSyncFences,
@@ -393,7 +409,7 @@ export {
   creditCodes,
   creditCodeRedemptions,
 } from './schema/kortix';
-export type { AgentGrant, StoredAgentGrant, StoredKeyScopes, ArtifactCommentMention } from './schema/kortix';
+export type { AgentConnectorAccessEntry, AgentGrant, StoredAgentGrant, StoredKeyScopes, ArtifactCommentMention } from './schema/kortix';
 export { readStoredAgentGrant } from './schema/kortix';
 export type { AccountBrandingRecord, DriveVolumeMoveRecord } from './schema/kortix';
 export type { MemoryThreadLoadLayer } from './schema/kortix';

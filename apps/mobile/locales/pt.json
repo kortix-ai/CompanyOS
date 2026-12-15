@@ -966,7 +966,7 @@
       "askManager": "Qualquer pessoa que gerencie este espaço de trabalho pode retomá-los.",
       "runningWhilePaused": "Executa enquanto os gatilhos estão pausados",
       "confirmTitle": "Retomar todos os gatilhos?",
-      "confirmDescription": "Os gatilhos pausados neste espaço de trabalho voltam a ser executados. Os que você pausou um por um continuam pausados. Um agendamento perdido durante a pausa é executado uma vez.",
+      "confirmDescription": "Os gatilhos que você pausou um por um continuam pausados. Um agendamento perdido durante a pausa é executado uma vez.",
       "resumeFailed": "Não foi possível retomar os gatilhos. Tente novamente.",
       "exemptFailed": "Não foi possível executar só este. Tente novamente."
     }
@@ -1343,14 +1343,15 @@
     "actionsNamed": "Ações do espaço de trabalho, {{workspace}}",
     "archive": "Arquivar espaço de trabalho",
     "archiveConfirm": "Arquivar “{{workspace}}”?",
+    "archiveAction": "Arquivar",
     "archiveFailed": "Não foi possível arquivar. Verifique sua conexão e tente novamente.",
     "archiving": "Arquivando…",
     "archived": "Espaço de trabalho arquivado",
     "delete": "Excluir espaço de trabalho",
     "deleteBody": "Remove “{{workspace}}” e tudo o que há nele, para todos os membros. Isso não pode ser desfeito. Digite o nome do espaço de trabalho para confirmar.",
     "deleteTypeName": "Digite o nome do espaço de trabalho para confirmar",
-    "deleteConfirmTitle": "Excluir este espaço de trabalho?",
-    "deleteConfirmBody": "Remove “{{workspace}}” para todos os membros. Isso não pode ser desfeito.",
+    "deleteConfirmTitle": "Excluir “{{workspace}}”?",
+    "deleteConfirmBody": "Isso não pode ser desfeito.",
     "deleteFailed": "Não foi possível excluir o espaço de trabalho",
     "name": "Nome do espaço de trabalho",
     "billing": "Faturamento",
@@ -1378,7 +1379,15 @@
       "signInAgain": "Entrar novamente"
     },
     "restoreFailed": "Não foi possível restaurar este espaço de trabalho",
-    "setUpFailed": "Não foi possível configurar este espaço de trabalho"
+    "setUpFailed": "Não foi possível configurar este espaço de trabalho",
+    "heardFrom": {
+      "title": "Como você conheceu o Kortix?",
+      "google_search": "Pesquisa no Google",
+      "ai_assistant": "Assistente de IA",
+      "friend_or_colleague": "Amigo ou colega",
+      "other": "Em outro lugar",
+      "skip": "Pular"
+    }
   },
   "artifacts": {
     "title": "Artefatos",
@@ -1406,7 +1415,7 @@
     "notFoundTitle": "Este artefato não está disponível",
     "notFoundHint": "Ele foi excluído, ou o proprietário parou de compartilhá-lo.",
     "remove": "Parar de compartilhar",
-    "removeTitle": "Parar de compartilhar este artefato?",
+    "removeTitle": "Parar de compartilhar “{{name}}”?",
     "removeHint": "Ele sai de Artefatos e seus links deixam de funcionar. Os arquivos continuam em Arquivos.",
     "removed": "Não é mais compartilhado",
     "shareLink": "Compartilhar link",
@@ -1446,6 +1455,7 @@
       "slides": "Slides",
       "sheet": "Planilhas",
       "page": "Páginas",
+      "canvas": "Telas",
       "app": "Apps"
     },
     "empty": "Sua biblioteca ainda está vazia",
@@ -1600,6 +1610,67 @@
         "undoneNoNumber": "Mesclagem desfeita",
         "alsoReverted": "Também desfeito: {{numbers}}",
         "failed": "A mesclagem não foi desfeita."
+      }
+    }
+  },
+  "versions": {
+    "title": "Versões",
+    "heldTitle": "Aguardando uma pessoa",
+    "heldAutomerge": "O agente não pode aplicar alterações de configuração por conta própria.",
+    "historyTitle": "Todas as versões",
+    "current": "Atual",
+    "noMessage": "Sem mensagem",
+    "showMore": "Mostrar mais",
+    "gitOnly": "Este workspace mantém a configuração no git. O histórico dele são os commits do repositório.",
+    "loadFailed": "Não foi possível carregar as versões",
+    "detailFailed": "Não foi possível carregar esta versão",
+    "filesChanged": "Arquivos alterados",
+    "status": {
+      "added": "Adicionado",
+      "removed": "Removido",
+      "changed": "Alterado"
+    },
+    "restoreVersion": "Restaurar versão",
+    "revertVersion": "Reverter versão",
+    "restoreTitle": "Restaurar esta versão?",
+    "restoreDescription": "A configuração volta a esta versão, como uma nova versão.",
+    "restoreConfirm": "Restaurar",
+    "revertTitle": "Reverter esta versão?",
+    "revertDescription": "As alterações dela são desfeitas na configuração atual, como uma nova versão.",
+    "revertConfirm": "Reverter",
+    "restoredToast": "Versão restaurada",
+    "revertedToast": "Versão revertida",
+    "heldToast": "Aguardando uma pessoa",
+    "noopToast": "Nada mudou",
+    "restoreFailed": "Não foi possível restaurar a versão",
+    "revertFailed": "Não foi possível reverter a versão",
+    "openReviewHint": "Abre o Review"
+  },
+  "bots": {
+    "section": "Bots",
+    "needsYouLabel_one": "{{name}}, {{count}} item precisa de você",
+    "needsYouLabel_other": "{{name}}, {{count}} itens precisam de você",
+    "workingLabel": "{{name}}, trabalhando",
+    "askLabel": "{{title}}, precisa de você",
+    "openFailed": "Não foi possível abrir {{name}}. Tente novamente.",
+    "needsYou": {
+      "title": "Precisa de você",
+      "buttonLabel_one": "Precisa de você, {{count}} item",
+      "buttonLabel_other": "Precisa de você, {{count}} itens",
+      "empty": "Nada precisa de você",
+      "partial": "Alguns itens não foram carregados",
+      "resolvedToday": "Resolvido hoje",
+      "loadFailed": "Não foi possível carregar.",
+      "tryAgain": "Tentar novamente",
+      "rowLabel": "{{kind}}, {{title}}, {{time}}",
+      "kind": {
+        "question": "Pergunta",
+        "permission": "Permissão",
+        "approval": "Aprovar ação",
+        "access": "Acesso",
+        "review": "Revisão",
+        "change_request": "Pedido de alteração",
+        "goal": "Meta"
       }
     }
   }

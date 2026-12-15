@@ -13,16 +13,32 @@ let cssVersion: string;
 let activeStats = 0;
 let peakStats = 0;
 let storageFailure: { endpoint: string; status: number; code?: string } | undefined;
-mock.module('../shared/db', () => ({ db: {} }));
-mock.module('../drives/limits', () => ({ assertDriveFilesFit() {}, assertDriveWriteFits() {}, forgetDriveUsage() {} }));
+const realDb = await import('../shared/db');
+mock.module('../shared/db', () => ({ ...realDb, db: {} }));
+mock.module('../drives/limits', () => ({ assertDriveFilesFit() {}, assertDriveWriteFits() {}, driveLimitsFor() {}, forgetDriveUsage() {} }));
+const realDriveService = await import('../drives/service');
 mock.module('../drives/service', () => ({
+  ...realDriveService,
   getDrive: async (id: string) => { expect(id).toBe(drive.driveId); return drive; },
   readDriveVolume: async (row: unknown, read: (v: DriveVolume) => unknown) => { expect(row).toBe(drive); return read(volume); },
   driveVolume: () => volume,
   ensurePersonalFolder() {}, ensureProjectDrive() {}, listFolderGrants() {},
-  onlyVisiblePrivateGrants() {}, projectPrivateChannelFolders() {}, readOnlyOutside() {}, writeDriveVolume() {},
+  onlyVisiblePrivateGrants() {}, projectFolderGrantFor() {}, projectPrivateChannelFolders() {}, readOnlyOutside() {}, writeDriveVolume() {},
+  // Names other importers of the drive service link against; inert in this suite.
+  enforceDriveMounts() {}, findProjectDrive() {}, followAccessChange() {}, followPendingMountPass() {}, withinPromptFollowBudget() {}, followRepositoryAccess() {}, queueProjectFolderRecheck() {},
+  recordBootedBox() {}, widenSessionReach() {},
 }));
+mock.module('../drives/project-folder', () => ({
+  projectDriveState() {}, projectFolderOwnsPath() {},
+  // drives/routes.ts, drives/service.ts and the project folder import read these; inert in this suite.
+  PROJECT_FOLDER_DIR: '/Project', PROJECT_FOLDER_MOUNT_PRIORITY: -1, PROJECT_FOLDER_STRUCTURE: ['/Project', '/Project/Memory', '/Project/Apps'],
+  markProjectFolderMade() {}, personProjectFolderLevel() {}, projectFolderGrant() {}, projectFolderLive() {}, projectFolderMade() {},
+  sessionProjectFolderLevel() {},
+}));
+// Spread the real module: a hand-listed stub loses every export added later.
+const realPlatinum = await import('../shared/platinum');
 mock.module('../shared/platinum', () => ({
+  ...realPlatinum,
   isPlatinumConfigured: () => true,
   platinumRegionControlPlane: () => null,
   platinumFetch: async (path: string) => {
@@ -49,7 +65,7 @@ const { listFiles } = await import('./service');
 const artifact = (root = '/site', folder = true): ArtifactRow => ({
   artifactId: 'synthetic-artifact', projectId: 'synthetic-project', accountId: 'synthetic-account',
   driveId: drive.driveId, root, entry: 'index.html', folder, title: 'Synthetic page',
-  description: null, type: 'html', kind: null, visibility: 'project', sharedWithUserIds: [],
+  description: null, type: 'html', kind: null, visibility: 'project', sharedWithUserIds: [], editUserIds: [], editGrantedBy: {},
   pinnedByUserIds: [], createdByUserId: 'synthetic-user', createdBySessionId: null, space: null,
   agent: null, galleryFolderId: null, createdAt: new Date(0), updatedAt: new Date(0),
 });

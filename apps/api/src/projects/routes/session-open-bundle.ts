@@ -153,11 +153,13 @@ const handleSessionSnapshot: RouteHandler<ReturnType<typeof sessionSnapshotRoute
       projectId,
       PROJECT_ACTIONS.PROJECT_SESSION_READ,
     );
+    // A chat read: account session oversight opens it.
     const visible = await loadVisibleSession(
       loaded,
       sessionId,
       callerKortixSessionId(c),
       callerKortixSessionId(c),
+      { oversight: true },
     );
     if (!visible) return c.json({ error: 'Not found' }, 404);
     // A soft-deleted session is gone for a read-by-id — the same predicate
@@ -194,7 +196,7 @@ const handleSessionSnapshot: RouteHandler<ReturnType<typeof sessionSnapshotRoute
         const [defaults, mayUseManaged, hidden] = await Promise.all([
           getAccountModelDefaults(accountId, projectId),
           accountMayUseManagedModels(accountId),
-          hiddenResourcesForRequest({ actor: loaded.actor, projectId }),
+          hiddenResourcesForRequest({ actor: loaded.actor, projectId, row: loaded.row }),
         ]);
         const freeTier = !mayUseManaged;
         // The project-level resolution, exactly as `GET .../model-defaults`

@@ -44,7 +44,7 @@ import { Skeleton } from '../../primitives/skeleton';
 import { STATUS_TEXT } from '../../primitives/status';
 import { Switch } from '../../primitives/switch';
 import { infoToast, successToast } from '../../primitives/toast';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { useProjectCan } from '../../internal/lib/use-project-can';
@@ -71,7 +71,7 @@ const SKELETON_ROWS = 9;
 // the rows; a header is ink, never a fill or a second outline.
 // The settings card (`SettingsRowGroup`): soft 60% edge and separators, hung
 // `sm:-mx-4` so each row's `px-4` text sits on the headings' keyline.
-const BOX = 'bg-popover divide-border/40 border-border/60 divide-y overflow-hidden rounded-lg border sm:-mx-4';
+const BOX = 'bg-popover divide-border/40 border-border/60 divide-y overflow-hidden rounded-xl border sm:-mx-4';
 const LIST = 'divide-border/40 divide-y';
 const ROW = 'flex min-h-14 items-center gap-3 px-4 py-2';
 const HEADER = 'flex items-center gap-3 px-4 pt-3 pb-1.5';
@@ -85,8 +85,16 @@ const STATE_ICON = {
   depends: SlidersHorizontalIcon,
 } as const;
 
+/** A `YYYY-MM-DD` day in the viewer's language, read as UTC so it never moves by a day. */
+function formatDay(day: string, locale: string): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return day;
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(date);
+}
+
 export function DataBoundaryCard({ accountId, workspaceId }: { accountId: string; workspaceId?: string }) {
   const t = useTranslations('dataBoundary');
+  const locale = useLocale();
   const queryClient = useQueryClient();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
@@ -145,8 +153,15 @@ export function DataBoundaryCard({ accountId, workspaceId }: { accountId: string
     return t.has(key) ? t.raw(key) : part.name;
   };
   const partDetail = (part: DataBoundaryPart) => {
-    const key = `parts.${part.id}.${part.state}`;
-    return t.has(key) ? t.raw(key) : part.detail;
+    // A part blocked until a day names that day ({date}); one blocked with no
+    // day set has its own `<state>_no_service` text when the part defines one.
+    if (part.available_from) {
+      const key = `parts.${part.id}.${part.state}`;
+      if (t.has(key)) return t(key, { date: formatDay(part.available_from, locale) });
+      return part.detail;
+    }
+    const key = [`parts.${part.id}.${part.state}_no_service`, `parts.${part.id}.${part.state}`].find((candidate) => t.has(candidate));
+    return key ? t.raw(key) : part.detail;
   };
   const stateLabel = (part: DataBoundaryPart) => {
     const key = `states.${part.state}`;
@@ -160,7 +175,7 @@ export function DataBoundaryCard({ accountId, workspaceId }: { accountId: string
         title={t.raw('loadErrorTitle')}
         description={statusQuery.error instanceof Error ? statusQuery.error.message : undefined}
         action={
-          <Button variant="outline" size="sm" onClick={() => statusQuery.refetch()}>
+          <Button variant="outline" onClick={() => statusQuery.refetch()}>
             {t.raw('retry')}
           </Button>
         }
@@ -223,7 +238,6 @@ export function DataBoundaryCard({ accountId, workspaceId }: { accountId: string
                   {blocker.id === 'sandbox' && sessionsToDelete > 0 ? (
                     <Button
                       variant="outline"
-                      size="sm"
                       className="shrink-0"
                       onClick={() => {
                         setDeleteError(null);
@@ -234,7 +248,7 @@ export function DataBoundaryCard({ accountId, workspaceId }: { accountId: string
                     </Button>
                   ) : null}
                   {blocker.id === 'files_region' ? (
-                    <Button variant="outline" size="sm" className="shrink-0" asChild>
+                    <Button variant="outline" className="shrink-0" asChild>
                       <a href={moveFilesEmail(accountId)}>{t.raw('contactAction')}</a>
                     </Button>
                   ) : null}
@@ -350,7 +364,7 @@ function MigrateWorkspaceAction({ workspaceId }: { workspaceId: string }) {
   if (!project || !canWrite || !accountAdmin || detail.data?.git_connection?.managed !== true) return null;
   return (
     <>
-      <Button variant="outline" size="sm" className="shrink-0" onClick={() => setOpen(true)} data-testid="data-boundary-migrate-git">
+      <Button variant="outline" className="shrink-0" onClick={() => setOpen(true)} data-testid="data-boundary-migrate-git">
         {t('migrateAction')}
       </Button>
       <MigrateGitDialog project={project} open={open} onOpenChange={setOpen} />

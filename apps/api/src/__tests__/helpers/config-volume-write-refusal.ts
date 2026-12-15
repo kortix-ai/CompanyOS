@@ -27,6 +27,7 @@ import { seedProject } from './integration-fixtures';
 import { insertIntoView } from './compat-views';
 import { createAccountToken } from '../../repositories/account-tokens';
 import { resetConfigSourceWarnings } from '../../projects/config-source';
+import { allowAgentsToConfigureOthers } from './agent-boundary-rule';
 import { app } from '../../index';
 
 const V1 = `vc_${'1'.padStart(26, '0')}`;
@@ -121,17 +122,17 @@ export function writeRefusalFixtures(fake: FakePlatinum, suite: { prefix: string
    * A workspace whose git holds `MANIFEST` (and `main`), with the flag on (a
    * volume head holding `MANIFEST`: served from its volume) or off. `over:
    * 'http'` makes git reach it through `httpUpstream` (the git proxy's
-   * upstream).
+   * upstream). `volume` adds files to (or replaces) the volume head's.
    */
   async function workspace(
     flag: 'on' | 'off',
-    opts: { over?: 'path' | 'http'; branches?: Record<string, Record<string, string>>; main?: Record<string, string> } = {},
+    opts: { over?: 'path' | 'http'; branches?: Record<string, Record<string, string>>; main?: Record<string, string>; volume?: Record<string, string> } = {},
   ): Promise<Workspace> {
     const label = `cvwr-${flag}-${++labels}`;
     const bare = bareRepo(label, opts.branches, opts.main);
     const projectId =
       flag === 'on'
-        ? (await workspaceWithVolume(fake, label, { [V1]: { 'kortix.yaml': MANIFEST } })).projectId
+        ? (await workspaceWithVolume(fake, label, { [V1]: { 'kortix.yaml': MANIFEST, ...opts.volume } })).projectId
         : (await seedProject(label)).project_id;
     const repoUrl = opts.over === 'http' ? httpUrl(label) : bare;
     await db
@@ -140,6 +141,7 @@ export function writeRefusalFixtures(fake: FakePlatinum, suite: { prefix: string
       .where(eq(projects.projectId, projectId));
     resetConfigSourceWarnings();
     const [row] = await db.select({ accountId: projects.accountId }).from(projects).where(eq(projects.projectId, projectId));
+    await allowAgentsToConfigureOthers(projectId, row!.accountId);
     const owner = crypto.randomUUID();
     await db.execute(
       sql`INSERT INTO auth.users (id, email, instance_id, aud, role) VALUES (${owner}::uuid, ${`cvwr-${owner.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`,

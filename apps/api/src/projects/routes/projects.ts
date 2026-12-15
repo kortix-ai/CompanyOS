@@ -10,6 +10,7 @@ import { actorOf } from '../../iam/actor';
 import { setContextField } from '../../lib/request-context';
 import { analyticsSource } from '../../middleware/analytics-source';
 import { supabaseAuth } from '../../middleware/auth';
+import { limitEventEmitBody } from './events';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { db } from '../../shared/db';
 import { kickProjectTemplatePrebuilds } from '../../snapshots/builder';
@@ -47,6 +48,7 @@ import {
   normalizeString,
   serializeProject,
 } from '../lib/serializers';
+import { manifestPathInput } from '../lib/manifest-path-input';
 import { readJsonObject } from '../../shared/http-body';
 import { rethrowDatabaseError } from '../../shared/database-errors';
 import { isNoWorkspaceError } from '../../shared/no-workspace';
@@ -199,6 +201,7 @@ async function listAccountProjects(c: Context, scope: AccountScope) {
 }
 
 export function registerProjectsRoutes(): void {
+  projectsApp.use('/*', limitEventEmitBody);
   projectsApp.use('/*', supabaseAuth);
 
   projectsApp.openapi(
@@ -278,7 +281,7 @@ export function registerProjectsRoutes(): void {
               repo_url: z.string().openapi({ description: 'https URL of an existing GitHub repository, e.g. https://github.com/org/repo. camelCase repoUrl is also accepted.' }),
               name: z.string().optional().openapi({ description: 'Project name. Defaults to the repository name.' }),
               default_branch: z.string().optional().openapi({ description: 'Branch to track. Defaults to the repository default branch.' }),
-              manifest_path: z.string().optional().openapi({ description: 'Manifest path in the repository. Default kortix.yaml.' }),
+              manifest_path: z.string().optional().openapi({ description: 'Manifest path in the repository. Default kortix.yaml. A path that starts with "/", holds "\\", NUL or "..", ends with "/", has an empty or "." segment, or is inside a config folder (agents/, skills/, …) answers 400 manifest_path_invalid.' }),
               installation_id: z.string().optional().openapi({ description: 'GitHub App installation id that can read the repository.' }),
               account_id: z.string().optional().openapi({ description: 'Account to create the project in. Defaults to the caller\'s account.' }),
             }) } } },
@@ -304,6 +307,8 @@ export function registerProjectsRoutes(): void {
     if (!repoUrl) {
       return c.json({ error: 'repo_url is required' }, 400);
     }
+    const manifest = manifestPathInput(body);
+    if ('error' in manifest) return c.json(manifest, 400);
 
     const placed = await resolveByoCreateTarget(c, byoScope, { tokenPath: false });
     if ('response' in placed) return placed.response as never;
@@ -313,7 +318,7 @@ export function registerProjectsRoutes(): void {
 
     const name = normalizeString(body.name) ?? deriveProjectName(repoUrl);
     const requestedBranch = normalizeString(body.default_branch ?? body.defaultBranch);
-    const manifestPath = normalizeString(body.manifest_path ?? body.manifestPath) ?? 'kortix.yaml';
+    const manifestPath = manifest.path ?? 'kortix.yaml';
 
     let imported: Awaited<ReturnType<typeof resolveGitHubImport>>;
     try {
@@ -460,7 +465,10 @@ export function registerProjectsRoutes(): void {
       tags: ['projects'],
       summary: 'Create a project with a new managed repository',
       description:
-        'Create a project with a new managed repository. Send an Idempotency-Key header to make retries safe.',
+        'Create a project with a new managed repository. Send an Idempotency-Key header to make retries safe. ' +
+        'A server with no managed Git backend and config volumes on (`KORTIX_CONFIG_VOLUMES=on`) creates the project with no repository: ' +
+        'the starter config is the first version of its config volume, and `repo_url` is empty. ' +
+        'There, `provider` or `seed_starter: false` answers 503, as on a server without config volumes.',
       ...auth,
         request: {
           body: { content: { 'application/json': { schema: lenientBody({
@@ -523,6 +531,9 @@ export function registerProjectsRoutes(): void {
       'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Create a project with a new managed repository (streamed progress)',
+      description:
+        'POST /provision with its phases streamed as Server-Sent Events. ' +
+        'A server with no managed Git backend and config volumes on creates the project with no repository, as POST /provision does.',
       ...auth,
         request: {
           body: { content: { 'application/json': { schema: lenientBody({
@@ -578,7 +589,8 @@ export function registerProjectsRoutes(): void {
 }
 
 /**
- * The provision SSE stream: `data: <json>` frames of `phase`, then one
+ * The provision SSE stream: `data: <json>` frames of `phase` (with
+ * `account_id` and `project_id` once the create is accepted), then one
  * terminal `done` or `error`. `done` carries `project`; `done(project)` adds
  * fields to that frame (`POST /v1/workspaces` adds `workspace`). Shared by
  * `POST /v1/projects/provision-stream` and `POST /v1/workspaces` with
@@ -611,8 +623,15 @@ export function provisionStreamResponse(
           }
         };
 
+        // Every phase after the create is accepted names its account and the
+        // reserved project id, before the repository exists (KRTX-5522). A
+        // client may leave then; the create runs to its end regardless (`write`).
+        let accepted: { account_id: string; project_id: string } | null = null;
+        ctx.onAccepted = (projectId) => {
+          accepted = { account_id: ctx.scope.accountId, project_id: projectId };
+        };
         try {
-          const result = await runProvision(ctx, (phase) => write({ type: 'phase', phase }));
+          const result = await runProvision(ctx, (phase) => write({ type: 'phase', phase, ...accepted }));
           if (result.status === 201) {
             write({ type: 'done', project: result.body, ...(await done?.(result.body)) });
           } else {

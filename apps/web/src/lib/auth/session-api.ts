@@ -4,6 +4,8 @@
  * (CASA ASVS 2.3.2); the browser receives only the public part of the session
  * and hands it to the in-memory browser session (`browser-session.ts`).
  */
+import { AUTH_UNEXPECTED_MESSAGE } from './submit-auth';
+
 import {
   adoptBrowserSession,
   clearBrowserSession,
@@ -43,20 +45,6 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
     throw new AuthRouteError(error?.message || `Request failed (${response.status})`, response.status, error?.code ?? null);
   }
   return payload as T;
-}
-
-/** Sign in with the six-digit email code. The session cookie is set on the response. */
-export async function verifyEmailCode(input: {
-  email: string;
-  token: string;
-  mobileCallbackState?: string | null;
-}): Promise<{ session: BrowserSession; mobileHandoffUrl: string | null }> {
-  const result = await postJson<{ session: BrowserSession; mobileHandoffUrl: string | null }>(
-    '/api/auth/verify-otp',
-    { type: 'email', email: input.email, token: input.token, mobileCallbackState: input.mobileCallbackState ?? null },
-  );
-  adoptBrowserSession(result.session);
-  return result;
 }
 
 /** Sign in with a one-time magic-link token hash (the Kortix in Chrome side panel). */
@@ -124,7 +112,7 @@ export async function endServerSession(scope: 'global' | 'local'): Promise<EndSe
     };
   }
   if (!response.ok) {
-    return { error: { name: 'AuthApiError', message: `Sign-out answered ${response.status}`, status: response.status } };
+    return { error: { name: 'AuthApiError', message: response.statusText || AUTH_UNEXPECTED_MESSAGE, status: response.status } };
   }
   clearBrowserSession();
   const body = (await response.json().catch(() => null)) as EndSessionResult | null;
@@ -146,21 +134,6 @@ export function dropServerSessionCookie(): void {
     }).catch(() => {});
   } catch {
     // fetch itself threw (no network stack): nothing more this page can do.
-  }
-  clearBrowserSession();
-}
-
-/** Expire the cookie and wait for the answer: the next page load must not find the session. */
-export async function dropServerSessionCookieAndWait(): Promise<void> {
-  try {
-    await fetch('/api/auth/session?scope=none', {
-      method: 'DELETE',
-      credentials: 'same-origin',
-      cache: 'no-store',
-      keepalive: true,
-    });
-  } catch {
-    // Best effort; the in-memory copy goes regardless.
   }
   clearBrowserSession();
 }

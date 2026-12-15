@@ -19,6 +19,8 @@
  */
 // biome-ignore format: one action per line, so a diff names exactly the action that changed
 export const AUDIT_EVENT_LABELS: Readonly<Record<string, string>> = {
+  'computer.link.request': 'Requested session computer link',
+  'computer.link.connect': 'Connected session computer link',
   'api.rate_limit.exceeded': 'Hit API rate limit',
   'project.artifact.doc.edit': 'Edited a live artifact doc',
   'drive.folder.admin_access': "Admin opened a person's own folder",
@@ -128,6 +130,8 @@ export const AUDIT_EVENT_LABELS: Readonly<Record<string, string>> = {
   'secret.claude_subscription.disconnected': 'Disconnected Claude subscription',
   'llm.request': 'Made LLM request',
   'connector.*': 'Ran connector call',
+  'connector.agent_access.set': "Changed an agent's connector access",
+  'connector.agent_access.sync': 'Synced agent connector access',
   'connector.approval.approved': 'Approved connector action',
   'connector.approval.denied': 'Denied connector action',
   'connector.approval.expired': 'Expired connector action approval',

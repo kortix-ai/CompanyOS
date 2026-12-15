@@ -8,6 +8,8 @@ export interface ArtifactsFlags {
   visibility?: string; id?: string; baseVersion?: string; version?: string; search?: string;
   with: string[]; mine: boolean; shared: boolean; pinned: boolean; starter: boolean;
   space?: string; agent?: string; clear: boolean; kind?: string; entry?: string;
+  /** publish: a new artifact even when this path was published before. */
+  new: boolean;
 }
 
 export interface ArtifactsRun {
@@ -22,7 +24,7 @@ export interface ArtifactsRun {
   shared: (a: Artifact, verb: string) => number;
 }
 
-export const TYPES = ['doc', 'html', 'file'];
+export const TYPES = ['doc', 'html', 'file', 'canvas'];
 /** What an artifact is, for the gallery: `doc` with a doc, the others with an html page; a file's is its extension's. */
 export const KINDS: readonly ArtifactKind[] = ['slides', 'sheet', 'doc', 'pdf', 'page'];
 /** The kind an artifact shows as; an older server sends none, so its type. */

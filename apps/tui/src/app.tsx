@@ -5,7 +5,7 @@
  * draft view stands in for the session it is about to create. Every action is
  * a slash command typed into that one input (`commands/registry.ts`), and
  * `runCommand` below is the one place each command is carried out. The
- * sidebar is an optional view (`/sidebar`, `Alt+B`), hidden by default and
+ * sidebar is an optional view (`/ui`, `/sidebar`), hidden by default and
  * remembered in `tui.json`; the chords are accelerators for the same commands.
  *
  * Everything visible is a child: the sidebar, the session column (which brings
@@ -32,8 +32,9 @@
 
 import { clearAuth } from '@kortix/cli/src/api/auth.ts';
 import { webDashboardUrl } from '@kortix/cli/src/web-url.ts';
-import { sessionParentId } from '@kortix/sdk';
-import { useFeatureFlag, useProjectSessions, useProjects } from '@kortix/sdk/react';
+import { ApiError, type SessionPromptPart, sessionParentId, sessionStartKey } from '@kortix/sdk';
+import { useFeatureFlag, useProjectSessions, useProjects, useTunnelConnections } from '@kortix/sdk/react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useKeyboard, useRenderer, useTerminalDimensions } from '@opentui/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -56,6 +57,7 @@ import {
   restartSession,
   sessionWebUrl,
   shareSession,
+  type StartPicks,
   startSession,
   toggleArchive,
   togglePin,
@@ -65,11 +67,20 @@ import { useInboxUnread } from './features/inbox/index.ts';
 import { type LinkRow, LinksOverlay } from './features/links/index.ts';
 import { PortsOverlay, type UsePortsResult } from './features/ports/index.ts';
 import { type ComposerMetrics, DraftView, SessionView } from './features/session/index.ts';
+import { type DraftPicks, NO_DRAFT_PICKS } from './features/session/pickers/use-draft-selection.ts';
 import { focusHints } from './features/session/session-view.tsx';
 import { Sidebar, type SidebarNavItem, useRefreshSessions } from './features/sidebar/index.ts';
 import { ComputerPanel } from './features/computer/computer-panel.tsx';
-import { ComputerOfferSheet } from './features/computer/computer-sheet.tsx';
-import { connectFromTui, offerComputerAtBoot, recordNotNow } from './features/computer/connect.ts';
+import { useAttention } from './lib/attention.ts';
+import { ComputerGateSheet, ComputerRequestSheet } from './features/computer/computer-sheet.tsx';
+import { computerGate, computerRequestLine, remoteMachine, remoteRequests } from './features/computer/offer.ts';
+import {
+  type ComputerAccessRequest,
+  defaultDeps as computerDeps,
+  readAccessRequest,
+  runComputerAction,
+} from '@kortix/cli/src/commands/computer.ts';
+import { computerHere, connectFromTui } from './features/computer/connect.ts';
 import {
   type FullTerminalOutcome,
   TERMINAL_COMMAND_USAGE,
@@ -92,6 +103,7 @@ import { PeekView } from './features/agents/peek-view.tsx';
 import { SCREEN_TITLE, Screen, type ScreenRoute, isScreenRoute } from './screens.tsx';
 import { theme } from './theme.ts';
 import { printable } from './lib/printable.ts';
+import { type SessionActivity, rendererWriter, useHerdrStatus } from './lib/herdr-status.ts';
 import { PICK_WORKSPACE_TEXT } from './lib/workspaces.ts';
 import { Panel, type SplashLine, StatusBar, Toast, type ToastKind } from './ui/index.ts';
 
@@ -165,7 +177,7 @@ export function terminalToggle(
 }
 
 /**
- * Whether the sidebar column is drawn: chosen (`/sidebar`, `Alt+B`, the saved
+ * Whether the sidebar column is drawn: chosen (`/ui`, `/sidebar`, the saved
  * choice, `--sidebar`) and not squeezed out by a narrow terminal.
  */
 export function sidebarVisible(width: number, shown: boolean): boolean {
@@ -217,6 +229,8 @@ export interface AppProps {
   initialSessionId?: string | null;
   /** `--terminal`: open the session terminal full screen at boot. Needs a session. */
   initialTerminalFull?: boolean;
+  /** `--agent`: the agent a draft starts with until `/agent` picks another. Null: the workspace default. */
+  draftAgent?: string | null;
   /** The layout at boot: the saved `/ui` choice, with `--sidebar` / `--no-sidebar` applied. */
   initialUi?: UiPrefs;
   /** The first-run layout picker was already answered. False opens it at boot. */
@@ -231,12 +245,6 @@ export interface AppProps {
   saveUi?: (ui: UiPrefs) => void;
   /** Remember that the first-run picker was answered. */
   saveOnboarded?: () => void;
-  /**
-   * Whether to offer connecting this computer once the session view is up.
-   * Test seam; production reads the agent's files and `tui.json`
-   * (`features/computer`).
-   */
-  offerComputer?: () => boolean;
 }
 
 export function App({
@@ -245,6 +253,7 @@ export function App({
   accountId: initialAccountId = null,
   initialSessionId = null,
   initialTerminalFull = false,
+  draftAgent = null,
   initialUi = DEFAULT_UI,
   onboarded = true,
   onQuit,
@@ -252,12 +261,12 @@ export function App({
   bootNotice = null,
   saveUi = (next) => void writePrefs({ ui: next }),
   saveOnboarded = () => void writePrefs({ onboarded: true }),
-  offerComputer,
 }: AppProps) {
   // A SIGWINCH re-renders through this hook, and the re-render is what
   // repaints: every region's width/height is derived from it.
   const dimensions = useTerminalDimensions();
   const renderer = useRenderer();
+  const queryClient = useQueryClient();
 
   const [route, setRoute] = useState<Route>('session');
   /** What the open screen starts on: an artifact id, a file path, a provider id. */
@@ -290,6 +299,10 @@ export function App({
     initialAccountId || host.accountId || null,
   );
   const [sessionId, setSessionId] = useState<string | null>(initialSessionId);
+  // What a draft's first prompt starts its session with; kept across drafts.
+  const [draftPicks, setDraftPicks] = useState<DraftPicks>({ ...NO_DRAFT_PICKS, agent: draftAgent });
+  // The model and effort a just-created session takes over from its draft.
+  const [startPicks, setStartPicks] = useState<{ sessionId: string; picks: StartPicks } | null>(null);
   const [toast, setToast] = useState<{ message: string; kind: ToastKind; seq: number } | null>(
     null,
   );
@@ -306,6 +319,7 @@ export function App({
   const onPortsApi = useCallback((api: UsePortsResult) => setPortsApi(api), []);
   const [links, setLinks] = useState<LinkRow[]>([]);
   const [capabilities, setCapabilities] = useState<readonly string[] | null>(null);
+  const [activity, setActivity] = useState<SessionActivity | null>(null);
 
   const wide = dimensions.width >= SPLIT_MIN_COLUMNS;
   const showSidebar = sidebarVisible(dimensions.width, sidebarShown);
@@ -370,6 +384,7 @@ export function App({
       : undefined;
   const projectName =
     projects.data?.find((project) => project.project_id === projectId)?.name ??
+    (projectId && projectId === host.defaultProjectId ? host.defaultProjectName : undefined) ??
     (projectId ? projectId.slice(0, 8) : 'no workspace');
   // An env-token host has no name: its address is what tells it apart.
   const hostLabel =
@@ -432,6 +447,11 @@ export function App({
     renderer.setTerminalTitle(windowTitle);
   }, [renderer, ui.title.on, windowTitle]);
   useEffect(() => () => renderer.setTerminalTitle(''), [renderer]);
+
+  // Herdr lists this terminal as an agent from its OSC 7501 reports: idle with
+  // no session open, then what the open session is doing (`lib/herdr-status`).
+  const herdrWrite = useMemo(() => rendererWriter(renderer), [renderer]);
+  useHerdrStatus(activity, herdrWrite);
 
   // Drag over any text to copy it (OSC 52): the TUI holds the mouse, so
   // the terminal's own selection never sees the drag.
@@ -505,7 +525,7 @@ export function App({
     [saveUi],
   );
 
-  /** `/sidebar`, `/info`, `/tabs`, `/header`, `/tray`, `/title`, `Alt+B`, `Alt+I`. */
+  /** `/sidebar`, `/info`, `/tabs`, `/header`, `/tray`, `/title`. */
   const toggle = useCallback(
     (id: ModuleId) => {
       setUiState((current) => {
@@ -545,28 +565,127 @@ export function App({
     void connectFromTui(renderer, host.backendUrl).then((toast) => pushToast(toast.message, toast.kind));
   }, [renderer, host.backendUrl, pushToast]);
 
-  const notNowComputer = useCallback(() => {
-    recordNotNow(host.backendUrl);
-    setPanel(null);
-    setFocus('composer');
-  }, [host.backendUrl]);
 
-  const dismissComputerOffer = useCallback(() => setPanel(null), []);
-
-  // The offer, once per run, when the session view is up and nothing else is
-  // open above the input (the first-run layout picker goes first).
-  const computerOfferAsked = useRef(false);
+  // "Ask each time": a session waits up to 20 s for this computer. The agent
+  // writes the request to its files; the TUI answers it the way the desktop
+  // app's dialog does (`access --allow-for` / `--deny`), over whatever is open.
+  const [computerRequest, setComputerRequest] = useState<ComputerAccessRequest | null>(null);
+  const notify = useAttention();
+  const notifyRef = useRef(notify);
+  notifyRef.current = notify;
+  const announcedRequest = useRef<string | null>(null);
+  const settledRequest = useRef<string | null>(null);
   useEffect(() => {
-    if (computerOfferAsked.current || panel !== null || route !== 'session' || fullTerminal) return;
-    computerOfferAsked.current = true;
-    let offer = false;
-    try {
-      offer = offerComputer ? offerComputer() : offerComputerAtBoot(host.backendUrl);
-    } catch {
-      // A broken agent file is no reason to ask, or to fail.
+    const deps = computerDeps();
+    if (deps.inSession) return;
+    const read = () => {
+      let request: ComputerAccessRequest | null = null;
+      try {
+        request = readAccessRequest(deps);
+      } catch {
+        // A broken agent file asks nothing.
+      }
+      const next = request && request.id !== settledRequest.current ? request : null;
+      // A new request also notifies, while the terminal is away (`lib/attention.ts`).
+      if (next && next.id !== announcedRequest.current) {
+        announcedRequest.current = next.id;
+        notifyRef.current('Kortix', computerRequestLine(next));
+      }
+      setComputerRequest((current) => (current?.id === next?.id ? current : next));
+    };
+    read();
+    const timer = setInterval(read, 1_000);
+    return () => clearInterval(timer);
+  }, []);
+  const answerComputerRequest = useCallback(
+    (answer: 'allow' | 'deny' | 'later') => {
+      if (!computerRequest) return;
+      settledRequest.current = computerRequest.id;
+      setComputerRequest(null);
+      if (answer === 'later') return;
+      const action = answer === 'allow' ? ({ kind: 'allow', minutes: 1440 } as const) : ({ kind: 'deny' } as const);
+      void runComputerAction(computerDeps(), action).then((result) =>
+        pushToast(
+          result.ok
+            ? answer === 'allow'
+              ? 'Allowed for 24 h. /computer changes it'
+              : 'Refused for 10 minutes'
+            : (result.error ?? 'The computer agent refused the change'),
+          result.ok ? 'info' : 'error',
+        ),
+      );
+    },
+    [computerRequest, pushToast],
+  );
+  // The offer acts on Enter only over an empty prompt, and never opens over a draft.
+  const [promptEmpty, setPromptEmpty] = useState(true);
+
+  // The computer gate (`computerGate`): until one of this person's computers
+  // is live, the chat input waits behind a deliberate choice — connect (or
+  // resume) it, or skip for this run. On a PTXP box or over SSH it waits for
+  // their own computer instead, and lifts by itself when that one comes online.
+  const gateApplies = !computerDeps().inSession && process.stdin.isTTY === true && process.stdout.isTTY === true;
+  const [gateSkipped, setGateSkipped] = useState(false);
+  const [gateBusy, setGateBusy] = useState(false);
+  const [here, setHere] = useState(() => computerHere(host.backendUrl));
+  const computers = useTunnelConnections({ refetchInterval: gateApplies ? 5_000 : false });
+  const gate = computerGate({
+    here,
+    computers: gateApplies ? computers.data : undefined,
+    tty: gateApplies,
+    inSession: false,
+    remote: remoteMachine(),
+    skipped: gateSkipped || route !== 'session' || fullTerminal,
+  });
+  useEffect(() => {
+    if (gate === 'none') return;
+    const timer = setInterval(() => setHere(computerHere(host.backendUrl)), 2_000);
+    return () => clearInterval(timer);
+  }, [gate, host.backendUrl]);
+  // "Ask each time" on another of your computers (your Mac while the TUI runs
+  // on a PTXP box): only that computer can allow it, so say where, once.
+  const toldRequests = useRef(new Set<string>());
+  useEffect(() => {
+    const hereTunnelId = here.kind === 'connected' ? here.tunnelId : null;
+    for (const request of remoteRequests(computers.data, hereTunnelId)) {
+      if (toldRequests.current.has(request.key)) continue;
+      toldRequests.current.add(request.key);
+      pushToast(request.line);
+      notify('Kortix', request.line);
     }
-    if (offer) setPanel({ kind: 'computer-offer' });
-  }, [panel, route, fullTerminal, offerComputer, host.backendUrl]);
+  }, [computers.data, here, pushToast, notify]);
+  const refetchComputers = computers.refetch;
+  const gatePrimary = useCallback(() => {
+    if (gate === 'connect') {
+      setGateBusy(true);
+      setFocus('composer');
+      void connectFromTui(renderer, host.backendUrl)
+        .then((toast) => pushToast(toast.message, toast.kind))
+        .finally(() => {
+          setHere(computerHere(host.backendUrl));
+          void refetchComputers().finally(() => setGateBusy(false));
+        });
+      return;
+    }
+    if (gate === 'resume') {
+      setGateBusy(true);
+      void runComputerAction(computerDeps(), { kind: 'resume' })
+        .then((result) => {
+          if (!result.ok) pushToast(result.error ?? 'Could not resume this computer', 'error');
+        })
+        .finally(() => {
+          setHere(computerHere(host.backendUrl));
+          void refetchComputers().finally(() => setGateBusy(false));
+        });
+      return;
+    }
+    setGateBusy(true);
+    void refetchComputers().finally(() => setGateBusy(false));
+  }, [gate, renderer, host.backendUrl, pushToast, refetchComputers]);
+  const skipGate = useCallback(() => {
+    setGateSkipped(true);
+    pushToast('Skipped for this run. /computer connects it later.');
+  }, [pushToast]);
 
   /** The full screen is over: the chat input has the keyboard again. */
   const onFullTerminalEnd = useCallback(
@@ -608,7 +727,7 @@ export function App({
 
   /** `/new <prompt>`, the draft's first prompt, `/fork`. Throws so the draft can restore. */
   const start = useCallback(
-    async (prompt: string, forkFrom?: string, agentName?: string) => {
+    async (prompt: string, forkFrom?: string, picks: StartPicks = {}, files: readonly SessionPromptPart[] = []) => {
       if (!projectId) {
         pushToast(PICK_WORKSPACE_TEXT, 'error');
         throw new Error('no workspace');
@@ -616,8 +735,9 @@ export function App({
       try {
         const id = forkFrom
           ? await forkSession(kortix(), projectId, forkFrom, prompt)
-          : await startSession(kortix(), projectId, prompt, agentName);
+          : await startSession(kortix(), projectId, prompt, picks, files);
         void refreshSessions();
+        if (picks.model || picks.variant) setStartPicks({ sessionId: id, picks });
         openSession(id);
         if (forkFrom) pushToast('Forked into a new session.');
       } catch (error) {
@@ -628,13 +748,34 @@ export function App({
     [projectId, refreshSessions, openSession, pushToast],
   );
 
-  // A session runs only the agent it started with: another agent is a new session.
-  const startWithAgent = useCallback(
+  // Another agent for the open session: the session switches, the conversation stays.
+  // A server without `PUT …/agent` (404) gets the old answer: a new session with that agent.
+  const switchAgent = useCallback(
     (agentName: string, draft: string) => {
-      pushToast(`New session with ${agentName}.`);
-      void start(draft, undefined, agentName).catch(() => {});
+      if (!projectId || !sessionId) return;
+      const target = { projectId, sessionId };
+      pushToast(`Switching to ${agentName}…`);
+      void kortix()
+        .session(target.projectId, target.sessionId)
+        .switchAgent(agentName)
+        .then((result) => {
+          void queryClient.invalidateQueries({ queryKey: sessionStartKey(target.projectId, target.sessionId) });
+          pushToast(
+            result.applied_live
+              ? `Now ${agentName}. The conversation stays.`
+              : `Now ${agentName}. It runs when the session starts again.`,
+          );
+        })
+        .catch((error: unknown) => {
+          if (error instanceof ApiError && error.status === 404) {
+            pushToast(`This server cannot switch a session's agent yet: new session with ${agentName}.`);
+            void start(draft, undefined, { agent: agentName }).catch(() => {});
+            return;
+          }
+          pushToast(`Could not switch to ${agentName}: ${errorText(error)}`, 'error');
+        });
     },
-    [start, pushToast],
+    [projectId, sessionId, pushToast, queryClient, start],
   );
 
   const confirm = useCallback(
@@ -854,6 +995,11 @@ export function App({
           return setPanel({ kind: 'workflows' });
         case 'tasks':
           return setPanel({ kind: 'tasks' });
+        case 'find':
+        case 'queue':
+        case 'editor':
+          // The composer runs `/queue`, the input `/editor`: they own the inbox and the draft.
+          return;
         default: {
           // Every command has a case: a new one fails the typecheck until it gets one.
           const unreachable: never = command;
@@ -889,10 +1035,10 @@ export function App({
     ],
   );
 
-  const onComposerMetrics = useCallback(
-    (metrics: ComposerMetrics) => setMenuOpen(metrics.menuOpen),
-    [],
-  );
+  const onComposerMetrics = useCallback((metrics: ComposerMetrics) => {
+    setMenuOpen(metrics.menuOpen);
+    setPromptEmpty(metrics.empty ?? true);
+  }, []);
 
   useKeyboard((key) => {
     // The decision is a pure function (`app-keys.ts`); this handler only
@@ -908,16 +1054,19 @@ export function App({
       case 'arm-quit':
         setQuitArmed(true);
         return pushToast('Press Ctrl+C again to quit.');
+      case 'suspend':
+        // Give the terminal back, stop the process group (kortix and its TUI),
+        // and take the screen again when the shell's `fg` continues us.
+        renderer.suspend();
+        process.once('SIGCONT', () => renderer.resume());
+        process.kill(0, 'SIGTSTP');
+        return;
       case 'focus':
         return setFocus((current) => nextFocus(current, order, action.step));
       case 'toggle-terminal':
         return toggleTerminal();
       case 'full-terminal':
         return openFullTerminal();
-      case 'toggle-sidebar':
-        return toggleSidebar();
-      case 'toggle-info':
-        return toggle('info');
       case 'tab': {
         if (openTabs.length === 0) return;
         const index = sessionId ? openTabs.indexOf(sessionId) : -1;
@@ -977,14 +1126,16 @@ export function App({
     setPanel(null);
     setFocus('composer');
   };
-  const panelNode =
-    panel?.kind === 'computer-offer' ? (
-      <ComputerOfferSheet
-        width={panelWidth}
-        onConnect={connectComputer}
-        onNotNow={notNowComputer}
-        onDismiss={dismissComputerOffer}
-      />
+  const panelNode = computerRequest ? (
+    <ComputerRequestSheet
+      width={panelWidth}
+      line={computerRequestLine(computerRequest)}
+      onAllow={() => answerComputerRequest('allow')}
+      onDeny={() => answerComputerRequest('deny')}
+      onLater={() => answerComputerRequest('later')}
+    />
+  ) : gate !== 'none' && panel === null ? (
+      <ComputerGateSheet gate={gate} width={panelWidth} busy={gateBusy} onPrimary={gatePrimary} onSkip={skipGate} />
     ) : panel?.kind === 'computer' ? (
       <ComputerPanel
         backendUrl={host.backendUrl}
@@ -993,6 +1144,7 @@ export function App({
         width={panelWidth}
         onConnect={connectComputer}
         onClose={closePanel}
+        onToast={pushToast}
       />
     ) : panel?.kind === 'ui' ? (
       <UiPanel
@@ -1066,6 +1218,7 @@ export function App({
             host={host}
             projectId={projectId}
             sessionId={sessionId}
+            initialPicks={startPicks?.sessionId === sessionId ? startPicks.picks : null}
             title={title}
             focus={
               focus === 'transcript' || focus === 'composer' || focus === 'terminal' ? focus : null
@@ -1083,12 +1236,13 @@ export function App({
             }}
             context={context}
             onCommand={runCommand}
-            onNewSessionWithAgent={startWithAgent}
+            onSwitchAgent={switchAgent}
             onToast={pushToast}
             onCapabilities={setCapabilities}
+            onActivity={setActivity}
             onComposerMetrics={onComposerMetrics}
             panel={panelNode}
-            panelTakesKeyboard={panel?.kind !== 'computer-offer'}
+            panelTakesKeyboard
             seed={seed}
             borderless={borderless}
             overlay={
@@ -1124,15 +1278,18 @@ export function App({
             borderless={borderless}
             context={context}
             splashLines={splashLines}
+            projectId={projectId}
+            picks={draftPicks}
+            onPicks={setDraftPicks}
             trayLeft={trayLeft}
             showTray={ui.tray.on}
             lifeSignal={lifeSignal}
-            onStart={(prompt) => start(prompt)}
+            onStart={(prompt, files) => start(prompt, undefined, draftPicks, files)}
             onCommand={runCommand}
             onToast={pushToast}
             onMetrics={onComposerMetrics}
             panel={panelNode}
-            panelTakesKeyboard={panel?.kind !== 'computer-offer'}
+            panelTakesKeyboard
             seed={seed}
           />
         ) : null}
@@ -1202,6 +1359,7 @@ export function App({
       {overlay === 'ports' && portsApi ? (
         <PortsOverlay
           rows={portsApi.rows}
+          linkForwards={portsApi.linkForwards}
           onToggle={portsApi.toggle}
           onAdd={portsApi.addManual}
           onClose={() => setOverlay(null)}

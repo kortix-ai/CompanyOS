@@ -42,6 +42,7 @@ mock.module('./session-connector-bindings', () => ({
 mock.module('../../shared/db', () => ({
   db: {
     transaction: async (fn: (tx: unknown) => unknown) => fn({
+      execute: async () => [],
       insert: () => ({ values: (value: Record<string, unknown>) => {
         inserted = value;
         insertedRows.push(value);
@@ -50,6 +51,10 @@ mock.module('../../shared/db', () => ({
     }),
   },
 }));
+// The v1 Bot chat (`agent_chats`, agent-bots/) is read first; these ids name no such chat, so the
+// create falls through to the v0 Bot chat below. The real read would hit the mocked db.
+const agentChatHooks = await import('./agent-bots/session-hooks');
+mock.module('./agent-bots/session-hooks', () => ({ ...agentChatHooks, agentChatSessionContext: async () => null }));
 mock.module('./bots/context', () => ({
   botSessionRuntimeContext: async (botId: string) => {
     botContextFor.push(botId);

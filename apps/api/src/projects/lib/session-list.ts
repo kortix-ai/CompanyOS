@@ -43,6 +43,7 @@ import {
   type ShareSubject,
 } from '../../connectors/share';
 import { db } from '../../shared/db';
+import { projectFeatureFlagEnabled } from '../../feature-flags/for-project';
 import { qualifiedColumn } from '../../shared/sql-qualified-column';
 import { hasAccountSessionOversight } from '../../iam/session-oversight';
 import { sharedGroupIdsWhileOn } from './session-group-viewer';
@@ -214,15 +215,22 @@ function liveTurnSql(t: SessionTable): SQL {
   )`;
 }
 
-function sessionListFilterSql(filter: SessionListFilter, viewerId: string): SQL | undefined {
+function sessionListFilterSql(filter: SessionListFilter, viewerId: string, kortixBot = false): SQL | undefined {
   const t = projectSessions;
   const conditions: (SQL | undefined)[] = [];
   if (filter.parent === 'root') conditions.push(isNull(t.parentSessionId));
   // A Bot's chat is one conversation on the Bot's page, not a list of sessions: its
   // sessions (one per generation, `bot_runs.trigger = 'chat'`) stay out of the
   // top-level list. Opened by id ("View work") they still load.
-  if (filter.parent === 'root' && !filter.spaceId)
+  if (filter.parent === 'root' && !filter.spaceId) {
     conditions.push(sql`not exists (select 1 from kortix.bot_runs as bot_chat_run where bot_chat_run.session_id = ${t.sessionId} and bot_chat_run.trigger = 'chat')`);
+    // The same for a v1 Bot chat (agent-bots/): its current session and every earlier one (`agent_chat_runs.trigger = 'chat'`).
+    // Only while `kortix_bot` is on: with the flag off the Bots page is gone, so the chats list again.
+    if (kortixBot) {
+      conditions.push(sql`not exists (select 1 from kortix.agent_chat_runs as agent_chat_run where agent_chat_run.session_id = ${t.sessionId} and agent_chat_run.trigger = 'chat')`);
+      conditions.push(sql`not exists (select 1 from kortix.agent_chats as agent_chat where agent_chat.current_session_id = ${t.sessionId})`);
+    }
+  }
   if (filter.parent && filter.parent !== 'root') conditions.push(eq(t.parentSessionId, filter.parent));
   if (filter.startedBy) conditions.push(startedBySql(filter.startedBy, viewerId));
   if (filter.spaceId) conditions.push(eq(t.spaceId, filter.spaceId));
@@ -712,9 +720,13 @@ export async function loadProjectSessionInventory(input: {
   orderByActivity?: boolean;
   filter?: SessionListFilter;
 }): Promise<ProjectSessionInventory> {
-  const readerPrincipal = await triggerReaderPrincipal(input.actor, input.projectId, input.boundCredentialSessionId);
   const filter = input.filter ?? {};
-  const filterSql = sessionListFilterSql(filter, input.userId);
+  // The v1 Bot chat predicates apply only while `kortix_bot` is on: one read, only for the root list.
+  const [readerPrincipal, kortixBot] = await Promise.all([
+    triggerReaderPrincipal(input.actor, input.projectId, input.boundCredentialSessionId),
+    filter.parent === 'root' && !filter.spaceId ? projectFeatureFlagEnabled(input.projectId, 'kortix_bot') : Promise.resolve(false),
+  ]);
+  const filterSql = sessionListFilterSql(filter, input.userId, kortixBot);
   // A cursor is sealed to (project, viewer): it carries the scan position, which
   // can name a row this viewer may not see. See `encodeSessionCursor`.
   const cursorScope = sessionCursorScope(input, filter);

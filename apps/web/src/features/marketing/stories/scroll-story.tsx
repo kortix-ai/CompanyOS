@@ -1,10 +1,12 @@
 'use client';
 
 import { cn } from '@kortix/ui';
-import type { CSSProperties, ReactNode, Ref } from 'react';
+import { type CSSProperties, type ReactNode, type Ref, useEffect, useRef } from 'react';
 
 import Link from '@/components/site-link';
+import { track } from '@/lib/track';
 
+import { STORY_PROGRESS_EVENT, type StoryProgressDetail } from './engine/scroll-story';
 import { storyPrivacy, type StorySlug } from './registry';
 import { StoryActions, StoryBar, type StoryLead } from './story-chrome';
 
@@ -64,24 +66,49 @@ export function ScrollStory({
   screens: number;
   copy: StoryCopy;
   theme: StoryTheme;
-  /** The action the story leads with; "Start for free" when unset. */
+  /** The action the story leads with; "Sign up" when unset. */
   lead?: StoryLead;
   /** Drawn behind the last frame's words, so they read over the scene. */
   finalBackdrop?: ReactNode;
-  /** Classes for the stage, e.g. its background before the scene paints. */
+  /**
+   * The story's backdrop color, e.g. `bg-[#1a1511]`: what shows before the
+   * scene paints. The stage and the section behind it both take it.
+   */
   className?: string;
   children: ReactNode;
 }) {
+  // The engine marks 25, 50, 75 and 100 percent on the section; it bubbles here.
+  const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const report = (e: Event) => {
+      const { percent } = (e as CustomEvent<StoryProgressDetail>).detail;
+      track('story_progress', { story: slug, percent });
+    };
+    el.addEventListener(STORY_PROGRESS_EVENT, report);
+    return () => el.removeEventListener(STORY_PROGRESS_EVENT, report);
+  }, [slug]);
+
   return (
     <div
+      ref={frame}
       className={cn(theme === 'dark' && 'dark')}
       data-theme-preview={theme === 'light' ? 'pure-light' : undefined}
     >
+      {/* The stage is one small viewport (svh) tall, so its bottom row stays
+          above a phone's browser toolbar. When iOS Safari hides that toolbar
+          on scroll, the screen grows to the large viewport and the strip
+          under the stage shows this section. It takes the stage's backdrop,
+          not the page's: a light-theme visitor saw a white bar there. */}
       <section
         ref={ref}
         aria-label={label}
         style={{ '--story-screens': screens + 1 } as CSSProperties}
-        className="relative h-[calc(var(--story-screens)*100vh)] supports-[height:100svh]:h-[calc(var(--story-screens)*100svh)]"
+        className={cn(
+          'bg-background duration-slower relative h-[calc(var(--story-screens)*100vh)] transition-colors supports-[height:100svh]:h-[calc(var(--story-screens)*100svh)]',
+          className,
+        )}
       >
         <div
           data-part="stage"
@@ -150,9 +177,12 @@ export function ScrollStory({
           </Link>
           <span
             data-part="hint"
-            className="text-muted-foreground absolute bottom-5 left-1/2 hidden -translate-x-1/2 text-sm whitespace-nowrap sm:block"
+            className="text-muted-foreground pointer-events-none absolute bottom-5 left-1/2 -translate-x-1/2 text-sm whitespace-nowrap"
           >
-            {copy.hint} ↓
+            {copy.hint}{' '}
+            <span data-arrow className="inline-block">
+              ↓
+            </span>
           </span>
           <div
             aria-hidden

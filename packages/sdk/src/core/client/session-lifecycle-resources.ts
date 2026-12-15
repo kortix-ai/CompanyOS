@@ -61,6 +61,14 @@ export function bindSessionLifecycleResources(ctx: SessionBindingContext) {
       ctx.forgetReady();
       return P.stopWorkspaceSession(ctx.projectId, ctx.sessionId);
     },
+    /**
+     * Give this session's computer another size. A running computer restarts
+     * at it, so readiness is resolved again, as after `restart`.
+     */
+    resize: (input: P.SessionResizeInput) => {
+      ctx.forgetReady();
+      return P.resizeWorkspaceSession(ctx.projectId, ctx.sessionId, input);
+    },
     /** Is this session still running the config the manifest compiles to? */
     configState: () => P.getWorkspaceSessionConfigState(ctx.projectId, ctx.sessionId),
     /**
@@ -79,6 +87,15 @@ export function bindSessionLifecycleResources(ctx: SessionBindingContext) {
     ) => {
       ctx.forgetReady();
       return P.reloadWorkspaceSessionConfigStream(ctx.projectId, ctx.sessionId, ...args);
+    },
+    /**
+     * Switch this session's agent and keep the conversation. The runtime
+     * reloads, so readiness is resolved again, as after `reloadConfig`.
+     * Not `setAgent`: that one picks the agent `send` names, per prompt.
+     */
+    switchAgent: (agentName: string) => {
+      ctx.forgetReady();
+      return P.switchWorkspaceSessionAgent(ctx.projectId, ctx.sessionId, agentName);
     },
     setSharing: (intent: Parameters<typeof P.setWorkspaceSessionSharing>[2]) =>
       P.setWorkspaceSessionSharing(ctx.projectId, ctx.sessionId, intent),

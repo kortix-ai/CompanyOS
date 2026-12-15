@@ -223,7 +223,6 @@ export const FEATURE_FLAG_GROUPS: Partial<Record<FeatureFlagKey, FeatureFlagGrou
   agent_rail: 'experience',
   channels: 'experience',
   desktop_tabs: 'experience',
-  desktop_toolbar: 'experience',
   kortix_bot: 'experience',
   library: 'experience',
   review_swipe: 'experience',
@@ -243,7 +242,9 @@ export const FEATURE_FLAG_GROUPS: Partial<Record<FeatureFlagKey, FeatureFlagGrou
   change_request_lifecycle: 'platform',
   config_volume: 'platform',
   evals: 'platform',
+  path_access: 'platform',
   platinum_cache: 'platform',
+  managed_pi: 'platform',
   program_agents: 'platform',
   shared_drives: 'platform',
   us_region: 'platform',
@@ -387,7 +388,6 @@ function ExperimentalFeatureRow({
             {overridesDefault(feature) && !feature.operator_only ? (
               <Button
                 variant="link"
-                size="xs"
                 className="h-auto p-0 text-xs"
                 disabled={!canManage || pending}
                 onClick={() => onToggle(feature.key, null)}
@@ -512,14 +512,14 @@ export function ExperimentalTabView({
         ) : null}
 
         {isLoading ? (
-          <Skeleton className="h-40 rounded-md" />
+          <Skeleton className="h-40 rounded-lg" />
         ) : isError ? (
           <ErrorState
             size="sm"
             title={copy.loadFailed}
             description={errorMessage}
             action={
-              <Button variant="outline" size="sm" onClick={onRetry}>
+              <Button variant="outline" onClick={onRetry}>
                 {copy.retry}
               </Button>
             }

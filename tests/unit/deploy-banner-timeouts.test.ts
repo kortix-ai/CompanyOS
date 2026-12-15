@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ROLLOUT_NOTICE_MAX_AGE_MS } from '../../packages/shared/src/rollout-notice';
 import { readWorkflow as read } from '../src/fixtures/repo';
 
 /** Split a workflow into `{ jobId: text }` using the 2-space job keys under `jobs:`. */
@@ -39,8 +40,32 @@ describe('deploy-prod rollout banner', () => {
     expect(on).toContain("needs.migrate-db.result == 'success'");
   });
 
-  it('never fails the run when the banner endpoint is down', () => {
+  it('never fails the run when the database is unreachable', () => {
+    expect(all['maintenance-banner-on']).toMatch(/Raise rollout banner\n\s+if: [^\n]+\n\s+continue-on-error: true/);
     expect(all['maintenance-banner-off']).toMatch(/Lower rollout banner\n\s+if: [^\n]+\n\s+continue-on-error: true/);
+  });
+
+  // KRTX-5520: the admin write PUT /v1/system/maintenance refuses every token
+  // without TOTP (#13938), so a CI token there fails both steps. The jobs write
+  // the row with the prod database credential instead; integration-ci-rollout-notice.test.ts
+  // proves the script against the row the API reads.
+  it('writes the notice with the prod database credential, never through the admin API', () => {
+    for (const [job, command] of [
+      ['maintenance-banner-on', 'bun scripts/ci-rollout-notice.ts on '],
+      ['maintenance-banner-off', 'bun scripts/ci-rollout-notice.ts off'],
+    ]) {
+      expect(all[job]).toContain('DATABASE_URL=kortix-prod-env:DATABASE_URL?');
+      expect(all[job]).toContain(command);
+      expect(all[job]).not.toMatch(/MAINTENANCE_TOKEN|api\/maintenance/);
+    }
+  });
+
+  it('readers keep a rollout notice longer than the longest raise-to-lower path', () => {
+    // The roll after the raise, then the lower: the notice must not expire mid-rollout.
+    const path = ['deploy-ecs', 'verify-live-version', 'deploy-web-vercel', 'frontend-auth-proof', 'maintenance-banner-off'];
+    const minutes = path.reduce((sum, job) => sum + Number(/^ {4}timeout-minutes: (\d+)$/m.exec(all[job])?.[1]), 0);
+    expect(minutes).toBeGreaterThan(0);
+    expect(ROLLOUT_NOTICE_MAX_AGE_MS).toBeGreaterThan(minutes * 60_000);
   });
 });
 

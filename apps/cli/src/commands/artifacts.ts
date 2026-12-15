@@ -51,7 +51,11 @@ Subcommands:
                              and the folder's other files (the deck's .pdf
                              copy) are its downloads. Everything in the folder
                              is uploaded with it; a folder over 12 MB goes up
-                             in several saves. Prints the link.
+                             in several saves. Prints the link. Publishing
+                             the same file or folder again saves it into the
+                             same artifact (same link), refused (exit 3) when
+                             someone saved a newer version; --new makes a
+                             second artifact instead.
                              --title "<title>" (default: the doc's # heading or
                              the page's <title>), --description "<sentence>",
                              --visibility private|workspace|public (default private),
@@ -256,6 +260,7 @@ function parseFlags(rest: string[]): ArtifactsFlags {
     shared: takeFlagBool(rest, ['--shared']),
     pinned: takeFlagBool(rest, ['--pinned']),
     starter: takeFlagBool(rest, ['--starter']),
+    new: takeFlagBool(rest, ['--new']),
     space: takeFlagValue(rest, ['--space']),
     agent: takeFlagValue(rest, ['--agent']),
     clear: takeFlagBool(rest, ['--clear']),
@@ -278,7 +283,7 @@ export async function runArtifacts(argv: string[]): Promise<number> {
   const unknown = rest.find((arg) => arg.startsWith('-') && arg !== '-');
   if (unknown) return fail(`unknown option "${unknown}". Run \`kortix artifacts --help\`.`);
   if (!KNOWN.includes(sub)) return fail(`unknown subcommand "${sub}". Run \`kortix artifacts --help\`.`);
-  if (f.type && !TYPES.includes(f.type)) return fail(`--type must be doc, html or file.`);
+  if (f.type && !TYPES.includes(f.type)) return fail(`--type must be doc, html, file or canvas.`);
   if (f.kind !== undefined && !(KINDS as readonly string[]).includes(f.kind)) return fail(`--kind must be slides, sheet, doc, pdf or page.`);
   if (f.visibility && !VISIBILITIES.includes(f.visibility)) return fail(`--visibility must be private, workspace or public.`);
   if (f.space !== undefined && !/^[a-z0-9][a-z0-9_-]{0,62}$/.test(f.space)) return fail(`--space "${f.space}" is not a space slug (lowercase letters, digits, "-" or "_", at most 63 characters).`);

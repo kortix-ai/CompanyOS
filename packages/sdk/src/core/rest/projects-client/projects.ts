@@ -155,6 +155,8 @@ export type FeatureFlagKey =
   | 'calendar'
   /** Workspace cache: a new session's /workspace starts from the project's saved cache on Platinum (checkout, node_modules, pnpm store). Experimental, off by default. */
   | 'platinum_cache'
+  /** Managed PI: this project's sessions run on Platinum's managed PI agents instead of kortixd. Experimental, internal, off by default. */
+  | 'managed_pi'
   /** Sidebar rail: a fixed icon rail (Home, Search, More) beside the sidebar panel on desktop. Client-only, off by default. */
   | 'sidebar_rail'
   | 'kortix_bot'
@@ -166,6 +168,8 @@ export type FeatureFlagKey =
   | 'change_request_automerge'
   /** Change-request rules for agent sessions. Operator-only, off by default. On: a request an agent session opens with an invalid kortix.yaml (`422 MANIFEST_INVALID`) or a conflict with its base (`409 MERGE_CONFLICT`) is refused at create; opening again while its request is open updates that request (`200`, `updated: true`); and its request closes after 7 days without activity. */
   | 'change_request_lifecycle'
+  /** Drive-style access: people, teams and agents get read, write or manage on single files and folders of config and Files. Operator-only, off by default; on only while `config_volume` is on. */
+  | 'path_access'
   /** Kortix Vault: a per-agent password manager (logins, passwords, 2FA keys, recovery codes, notes). Off by default. */
   | 'agent_vault'
   /** Kortix Agentic Payments: payment cards for agents with limits and a ledger. Work in progress, off by default. */
@@ -174,16 +178,20 @@ export type FeatureFlagKey =
   | 'platinum_browser'
   /** Library: Apps and artifacts in one page at /apps, with a tab per kind and shared folders. Client-only, off by default. */
   | 'library'
-  /** Desktop toolbar: the desktop app's title bar holds the sidebar toggle with Back and Forward. Client-only, off by default. */
+  /** @deprecated Graduated 2026-12-07 — the desktop app's title bar holds the sidebar toggle with Back and Forward for every project. The API sends `true` for every project, so `useFeatureFlag(id, 'desktop_toolbar')` reports `enabled: true`. Removed in the next major. */
   | 'desktop_toolbar'
   /** Untrusted sessions: a session that read a message from someone outside the workspace (an email, a Telegram or Discord message) asks a person before every write and cannot reach secrets, keys, members or billing. Off by default. */
   | 'untrusted_sessions'
+  /** Artifact editors: docs, sheets and slides open as editors in the app, and Create makes them. Off, they open read-only. Client-only, off by default. */
+  | 'artifact_feature_flag'
+  /** Canvas: the canvas artifact type (canvas.json with HTML artboards), its editor, its ops API (`getCanvas`, `applyCanvasOps`), `kortix canvas` and the kortix-canvas skill. Off by default. */
+  | 'canvas'
   /** Review reminders: people hear about proposed changes that wait for review on working day 2 and 5, and a change still waiting after 7 days is dismissed (work kept; Reopen brings it back). Experimental, off by default. */
   | 'review_automation'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
-/** The keys of {@link FeatureFlagKey} that are no flag: the API never sends them, or (`llm_gateway`, `session_log`, `session_log_restore`, `pi_harness`, `genui`, `meta_agent`, `notification_center`, `pooled_provider_secrets`, `secrets_egress`) sends a constant `true`, or (`volumes`, `drives`, `artifacts`) sends whether the platform stores a Drive, or (`workspace_volume`) sends whether new sessions get a /workspace volume, or (`chrome`) sends whether the platform serves Kortix in Chrome, or (`artifact_comments`) sends a constant `false`. */
+/** The keys of {@link FeatureFlagKey} that are no flag: the API never sends them, or (`llm_gateway`, `session_log`, `session_log_restore`, `pi_harness`, `genui`, `meta_agent`, `notification_center`, `pooled_provider_secrets`, `secrets_egress`, `desktop_toolbar`) sends a constant `true`, or (`volumes`, `drives`, `artifacts`) sends whether the platform stores a Drive, or (`workspace_volume`) sends whether new sessions get a /workspace volume, or (`chrome`) sends whether the platform serves Kortix in Chrome, or (`artifact_comments`) sends a constant `false`. */
 type GraduatedFeatureFlagKey =
   | 'agent_tunnel'
   | 'marketplace'
@@ -215,6 +223,7 @@ type GraduatedFeatureFlagKey =
   | 'notification_center'
   | 'pooled_provider_secrets'
   | 'secrets_egress'
+  | 'desktop_toolbar'
   | 'artifacts'
   | 'artifact_comments'
   | 'workspace_volume'
@@ -248,18 +257,21 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'desktop_tabs',
   'review_swipe',
   'platinum_cache',
+  'managed_pi',
   'sidebar_rail',
   'kortix_bot',
   'agent_rail',
   'config_volume',
   'change_request_automerge',
   'change_request_lifecycle',
+  'path_access',
   'agent_vault',
   'agent_payments',
   'platinum_browser',
   'library',
-  'desktop_toolbar',
   'untrusted_sessions',
+  'artifact_feature_flag',
+  'canvas',
   'review_automation',
 ] as const;
 
@@ -289,8 +301,8 @@ export interface FeatureFlagView {
    */
   default_enabled?: boolean;
   /**
-   * True for an internal-only flag (`config_volume`, `change_request_automerge`
-   * and `change_request_lifecycle` today). The catalog lists one only while it
+   * True for an internal-only flag (`config_volume`, `change_request_automerge`,
+   * `change_request_lifecycle` and `path_access` today). The catalog lists one only while it
    * is on, so agents and people can see it.
    * Only a Kortix platform operator can change it: `PATCH /features` answers
    * `403` with `feature_operator_only`. Absent on servers older than this field.
@@ -1085,7 +1097,18 @@ export const PROVISION_STREAM_UNTERMINATED_CODE = 'provision_stream_unterminated
  * transport, even though it can on the plain `provisionProject` path.
  */
 export type ProvisionStreamEvent =
-  | { type: 'phase'; phase: ProvisionPhase }
+  | {
+      type: 'phase';
+      phase: ProvisionPhase;
+      /**
+       * Set on every phase after the create passed its replay and one-project
+       * checks: the account and the project id it creates, known before the
+       * repository exists. The create finishes even when the client stops
+       * reading then. Absent on `validating`, on a replay and on an older API.
+       */
+      account_id?: string;
+      project_id?: string;
+    }
   | { type: 'done'; project: KortixProject }
   | { type: 'error'; error: string; code?: string; status?: number };
 
@@ -1418,9 +1441,18 @@ export async function updateTemplateWarmPool(
   throw retiredEndpointError('updateTemplateWarmPool');
 }
 
+/**
+ * Mark the workspace's onboarding complete, or clear it. Completing is
+ * once-only on the server: `onboarding_completed_now` is true only for the
+ * call that stamped it, so of two tabs finishing together one starts the
+ * onboarding chat. An older API omits it.
+ */
 export async function setWorkspaceOnboardingComplete(projectId: string, completed: boolean) {
   return unwrap(
-    await backendApi.patch<KortixProject>(`/workspaces/${projectId}/onboarding`, { completed }),
+    await backendApi.patch<KortixProject & { onboarding_completed_now?: boolean }>(
+      `/workspaces/${projectId}/onboarding`,
+      { completed },
+    ),
   );
 }
 
@@ -1472,7 +1504,13 @@ export async function setWorkspaceOnboardingProfile(projectId: string, profile: 
 export const setProjectOnboardingProfile = setWorkspaceOnboardingProfile;
 
 export async function archiveWorkspace(projectId: string) {
-  return unwrap(await backendApi.delete<{ ok: boolean }>(`/workspaces/${projectId}`));
+  return unwrap(await backendApi.delete<{
+    ok: boolean;
+    deleted?: boolean;
+    archived?: boolean;
+    repo_deleted?: boolean;
+    deletion_scheduled_for?: string | null;
+  }>(`/workspaces/${projectId}`));
 }
 
 /** @deprecated Use `archiveWorkspace`. Kept permanently. */

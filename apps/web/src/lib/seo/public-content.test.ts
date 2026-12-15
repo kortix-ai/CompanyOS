@@ -19,6 +19,7 @@ import {
 import { resetAiIndexRateLimitsForTests } from '@/lib/seo/rate-limit';
 import { markdownResponse } from '@/lib/seo/response';
 import { renderRobotsTxt } from '@/lib/seo/robots';
+import { SETUP_PROMPT } from '@kortix/shared/setup-guide';
 import { CANONICAL_ORIGIN } from '@kortix/ui/internal/lib/site-metadata';
 import { STORIES, storyPath } from '@/features/marketing/stories/registry';
 
@@ -253,6 +254,23 @@ Run the install script.
     expect(markdown).toContain('Run the install script.');
     expect(markdown).not.toContain('<Card');
     expect(markdown).not.toContain('<Step');
+    expectCleanAgentMarkdown(markdown, 'fixture');
+  });
+
+  test('renders the setup prompt tag as the prompt from @kortix/shared', () => {
+    const markdown = renderPlainMarkdownFromMdx(`---
+title: Sample
+---
+
+Paste this into your coding agent:
+
+<SetupPrompt />
+
+<SetupPrompt description="Paste it into Codex." />
+`);
+    const block = `\`\`\`text\n${SETUP_PROMPT}\n\`\`\``;
+    expect(markdown.split(block)).toHaveLength(3);
+    expect(markdown).not.toContain('<SetupPrompt');
     expectCleanAgentMarkdown(markdown, 'fixture');
   });
 

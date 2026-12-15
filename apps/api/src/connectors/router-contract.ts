@@ -16,6 +16,10 @@ import type { ConnectorAuthDiscovery } from './auth-discovery';
 import type { ConnectorAuth } from './call';
 import type { GatewayDeps } from './gateway';
 import type { PolicyArgCondition } from '@kortix/manifest-schema';
+import type { BotCapability } from '@kortix/api-contract';
+import type { ConfigWriterRef } from '../projects/surface';
+import type { Actor } from '../iam/actor';
+import type { SyncResult } from './sync';
 export interface ConnectorPrincipal {
   userId: string;
   accountId: string;
@@ -42,12 +46,15 @@ export interface ConnectorPrincipal {
    *  created. */
   channelConnectorSlugs?: string[];
   /** The stored agent grant of every ancestor on this session's spawn line,
-   *  nearest parent first (`sessionConnectorLineage`). A spawned session — a
-   *  subagent, a fork, a colleague — inherits what the line above it could
-   *  reach, so a delegate of a session that holds a connector can call it too
-   *  (KRTX-4643). An inherited call runs under the same policy set the
+   *  nearest parent first (`sessionConnectorLineage`). A built-in, fork or
+   *  inline child runs as its parent's agent and inherits the entries of that
+   *  agent; a child that runs as a different named agent uses only its own
+   *  grant (KRTX-4643). An inherited call runs under the same policy set the
    *  ancestor's own calls run under (`callPolicySetOf`). */
   inheritedGrants?: (AgentGrant | null)[];
+  /** Bots v1: capabilities this session's agent is not given although their
+   *  workspace flag is on (`sessionWithheldCapabilities`). Empty: no limit. */
+  withheldCapabilities?: readonly BotCapability[];
   /**
    * The account THIS call asked to run as (`account` in the call body), by
    * connection label or id. A per-request value, carried on the principal
@@ -65,6 +72,12 @@ export interface ConnectorPrincipal {
    * a private session, never on `userId` (the launcher). Absent = legacy.
    */
   agentPrincipal?: { onBehalfOfUserId: string | null; agentId?: string | null } | null;
+  /**
+   * The person the request acts for, as the auth middleware read it (null: no
+   * person behind it, such as a trigger run). Absent: not known. The agent
+   * boundary reads it for a call to another agent, as the HTTP gate does.
+   */
+  requestOnBehalfOfUserId?: string | null;
   /**
    * Resolve a connector's secret as no person: only values shared with the
    * whole project. For unattended reads whose results reach sessions other
@@ -160,13 +173,18 @@ export interface AdminConnectorView extends CatalogConnector {
   auth_needed: boolean;
 }
 
-export interface SyncResult {
+/**
+ * A sync as its answer to a person holds it (`readableSync`). `file?: never`: a
+ * sync's own result (`SyncResult`, sync.ts) names the file of each error and
+ * does not type-check here, so no route can answer it unread.
+ */
+export interface ReadableSync {
   synced: number;
-  errors: Array<{ slug: string; error: string }>;
+  errors: Array<{ slug: string; error: string; file?: never }>;
 }
 
 export type CrudOutcome =
-  | { ok: true; sync?: SyncResult }
+  | { ok: true; sync?: ReadableSync }
   // `body` overrides the default `{ error }` envelope when the failure carries a
   // machine-readable contract (today: the `feature_disabled` 403).
   | { ok: false; error: string; status: number; body?: Record<string, unknown> };
@@ -247,24 +265,30 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
     accountId: string,
     draft: Record<string, unknown>,
     actorUserId?: string,
+    /** Who writes: a manifest read from the config volume is saved there as this writer. */
+    writer?: ConfigWriterRef,
   ): Promise<CrudOutcome>;
   discoverConnectorAuth?(
     projectId: string,
     draft: Record<string, unknown>,
   ): Promise<ConnectorAuthDiscovery>;
   /** Remove a connector from kortix.yaml + drop its rows. */
-  deleteConnector?(projectId: string, slug: string): Promise<CrudOutcome>;
+  deleteConnector?(projectId: string, slug: string, writer?: ConfigWriterRef): Promise<CrudOutcome>;
   /** Set a connector's server-side static or OAuth2 credential. */
   setConnectorCredential?(
     projectId: string,
     slug: string,
     input: UpdateConnectionCredentialInput,
+    /** Who reads the answer: the errors of the sync it runs are theirs to read (`readableSync`). */
+    caller: () => Promise<Actor | null | undefined>,
   ): Promise<CrudOutcome & { account?: string | null; oauth2ExpiresAt?: number }>;
   /** Bind or unbind a brokered project secret as the connector credential. */
   setConnectorSecretBinding?(
     projectId: string,
     slug: string,
     secretIdentifier: string | null,
+    /** Who writes: a manifest read from the config volume is saved there as this writer. */
+    writer?: ConfigWriterRef,
   ): Promise<CrudOutcome>;
   /** `userId` is accepted for back-compat but unused — a connector has exactly
    *  one (shared) credential since `per_user` was removed 2026-07-05. */
@@ -277,6 +301,8 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
     accountId: string,
     slug: string,
     mode: 'shared',
+    /** Who writes: a manifest read from the config volume is saved there as this writer. */
+    writer?: ConfigWriterRef,
   ): Promise<CrudOutcome>;
   /** @deprecated Retired. Its route is an inert 200 no-op and never calls this. */
   setAuthorizationStrategy?(
@@ -284,6 +310,8 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
     accountId: string,
     slug: string,
     authorizationStrategy: 'project' | 'user',
+    /** Who writes: a manifest read from the config volume is saved there as this writer. */
+    writer?: ConfigWriterRef,
   ): Promise<CrudOutcome>;
   /** Toggle a connector's `sensitive` flag (gate reads too) in kortix.yaml + re-sync. */
   setSensitive?(
@@ -291,6 +319,8 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
     accountId: string,
     slug: string,
     sensitive: boolean,
+    /** Who writes: a manifest read from the config volume is saved there as this writer. */
+    writer?: ConfigWriterRef,
   ): Promise<CrudOutcome>;
   /** Rename a connector (display label) in kortix.yaml + re-sync. */
   setConnectorName?(
@@ -298,6 +328,8 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
     accountId: string,
     slug: string,
     name: string,
+    /** Who writes: a manifest read from the config volume is saved there as this writer. */
+    writer?: ConfigWriterRef,
   ): Promise<CrudOutcome>;
   /** Read a connector's [[connectors.policies]] (per-tool/per-pattern permissions). */
   getConnectorPolicies?(
@@ -325,6 +357,8 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
     description: string | null | undefined,
     /** Replace the set's rules in the same commit (a template). */
     policies?: Array<{ match: string; action: PolicyAction }>,
+    /** Who writes: a manifest read from the config volume is saved there as this writer. */
+    writer?: ConfigWriterRef,
   ): Promise<CrudOutcome & { created?: boolean }>;
   /** Rename a policy set and every agent reference to it, in one commit. */
   renameConnectorPolicySet?(
@@ -333,6 +367,8 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
     slug: string,
     from: string,
     to: string,
+    /** Who writes: a manifest read from the config volume is saved there as this writer. */
+    writer?: ConfigWriterRef,
   ): Promise<CrudOutcome>;
   /** Every declared agent × every connector: granted and its rule set (`agent-rules-matrix.ts`). */
   getRulesMatrix?(projectId: string): Promise<RulesMatrix | null>;
@@ -345,6 +381,8 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
     accountId: string,
     slug: string,
     name: string,
+    /** Who writes: a manifest read from the config volume is saved there as this writer. */
+    writer?: ConfigWriterRef,
   ): Promise<CrudOutcome>;
   /** Read a connector's definition (provider + connection fields) from kortix.yaml for editing. */
   getConnectorConfig?(
@@ -387,6 +425,8 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
     slug: string,
     policies: Array<{ match: string; action: string }>,
     policySet?: string | null,
+    /** Who writes: a manifest read from the config volume is saved there as this writer. */
+    writer?: ConfigWriterRef,
   ): Promise<CrudOutcome>;
   /**
    * The accounts this principal may run a connector as, default first.
@@ -545,6 +585,8 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
     accountId: string,
     policies: ProjectPolicyView[],
     defaultMode: DefaultMode,
+    /** Who writes: a manifest read from the config volume is saved there as this writer. */
+    writer?: ConfigWriterRef,
   ): Promise<CrudOutcome>;
 }
 

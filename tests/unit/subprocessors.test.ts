@@ -39,13 +39,14 @@ const ENV_KEYS: [RegExp, Use][] = [
   [/^(CLOUDFLARE_|CF_API_TOKEN$)/, { rows: ['Cloudflare, Inc.'] }],
   [/^PLATINUM_INFERENCE_/, { rows: PLATINUM_INFERENCE }],
   [/^PLATINUM_/, { rows: PLATINUM_HOSTS }],
-  [/^DAYTONA_/, { rows: ['Daytona Platforms, Inc.'] }],
+  [/^DAYTONA_/, { needsRow: 'Daytona Platforms, Inc.: the Daytona sandbox provider was removed 2026-12-07 (#13923)' }],
   [/^(GITHUB_TOKEN$|KORTIX_GITHUB_APP_|MANAGED_GIT_GITHUB_)/, { rows: ['GitHub, Inc.'] }],
   [/^RESEND_/, { rows: ['Resend, Inc.'] }],
   [/^BETTERSTACK_/, { rows: ['Better Stack, Inc.'] }],
   [/^LANGFUSE_/, { rows: ['Langfuse GmbH'] }],
   [/^POSTHOG_/, { rows: ['PostHog, Inc.'] }],
   [/^(TAVILY|SERPER|FIRECRAWL)_/, { rows: ['Tavily; Serper; Firecrawl'] }],
+  [/^STAAN_/, { needsRow: 'European Perspective SAS (Staan): held out 2026-12-09, the current offer keeps a US fallback' }],
   [/^TREG_/, { rows: ['Superdesign Dev Pty Ltd'] }],
   [/^STRIPE_/, { rows: ['Stripe, Inc.'] }],
   [/^TELNYX_/, { rows: ['Telnyx LLC'] }],
@@ -73,7 +74,7 @@ const ENV_KEYS: [RegExp, Use][] = [
 
   [/^(KORTIX_|INTERNAL_|LLM_GATEWAY_|CHANNELS_|MOBILE_|TUNNEL_)/, { not: 'Kortix setting' }],
   [
-    /^(DOTENV_PUBLIC_KEY_PROD|PORT|API_KEY_SECRET|ALLOWED_SANDBOX_PROVIDERS|FRONTEND_URL|CORS_ALLOWED_ORIGINS|ENCRYPTION_KEY|ENV_MODE|GATEWAY_INTERNAL_TOKEN|INTEGRATION_AUTH_PROVIDER|MCP_CREDENTIAL_ENCRYPTION_KEY|POOL_ENABLED|SCHEDULER_ENABLED|SESSION_LOG_BACKFILL|TRIGGER_WEBHOOK_SECRET)$/,
+    /^(DOTENV_PUBLIC_KEY_PROD|PORT|API_KEY_SECRET|API_KEY_SECRET_PREVIOUS|ALLOWED_SANDBOX_PROVIDERS|FRONTEND_URL|CORS_ALLOWED_ORIGINS|ENCRYPTION_KEY|ENV_MODE|GATEWAY_INTERNAL_TOKEN|INTEGRATION_AUTH_PROVIDER|MCP_CREDENTIAL_ENCRYPTION_KEY|POOL_ENABLED|SCHEDULER_ENABLED|SESSION_LOG_BACKFILL|TRIGGER_WEBHOOK_SECRET)$/,
     { not: 'Kortix setting' },
   ],
 ];

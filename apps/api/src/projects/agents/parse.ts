@@ -14,9 +14,13 @@ import {
   resolveGrantSet,
   isKortixPermissionGroup,
   SLUG_RE,
+  agentOwnPolicySetName,
+  isTable,
   type GrantSetV2,
 } from '@kortix/manifest-schema';
 import { readAgentBlockV2 } from '../lib/agent-config-v2';
+import { canonicalJson } from '../trigger-events/canonical-json';
+import { canonicalConnectorAlias } from '../../shared/connector-alias';
 import { agentRunCommand } from './program';
 import { projectBuiltinAgents } from '../lib/my-kortix-agent';
 import {
@@ -124,14 +128,28 @@ export function agentNotDeclaredError(
  * config volume for a workspace served from it, git otherwise. Pass a project
  * that carries `metadata` (a `ProjectRow`, or a git project with the row's
  * `metadata`): the store then decides the `config_volume` flag with no query.
- * `forceRefresh` reaches only the git store. A config volume version without a
+ * `forceRefresh` reaches only the git store, `maxListPages` only the volume
+ * store (a compile of the head lists each folder in at most that many pages;
+ * past them the read fails). A config volume version without a
  * manifest is never the blank manifest (`ConfigVolumeNoManifestError`): it reads
  * as an unreadable manifest, so no agent is declared and every grant is deny-all,
  * and `rethrowReadErrors` rethrows it.
  */
 export async function loadProjectAgents(
   project: ConfigStoreProject,
-  opts?: { forceRefresh?: MirrorRefresh; rethrowReadErrors?: boolean },
+  opts?: {
+    forceRefresh?: MirrorRefresh;
+    rethrowReadErrors?: boolean;
+    maxListPages?: number;
+    /**
+     * Keep the roster of a manifest read at a git commit and answer the next read of the same
+     * commit with it (the same object: a caller that passes this never changes it). Its
+     * validation (`runtimeManifest`) re-checks the whole merged manifest: ~47 ms of CPU per read
+     * on a 13-import workspace, and the session grant reconcile reads it on every connector call
+     * and every prompt (dev 2026-12-07).
+     */
+    memoByCommit?: boolean;
+  },
 ): Promise<LoadedAgents> {
   const { runtimeManifest, synthesizeBlankManifest } = await import('../triggers');
   const { readAccessManifest } = await import('../lib/config-volume-head');
@@ -175,7 +193,38 @@ export async function loadProjectAgents(
       ...(syntaxError ? { manifestSyntaxError: (err as Error).message } : {}),
     };
   }
-  const applied = runtimeManifest(manifest ?? synthesizeBlankManifest({ manifestPath: project.manifestPath }));
+  const memoKey = opts?.memoByCommit && manifest && GIT_COMMIT.test(manifest.commit ?? '')
+    ? `${project.projectId}\u0000${manifest.path}\u0000${manifest.commit}\u0000${manifest.revision ?? ''}`
+    : null;
+  const remembered = memoKey ? rosterByCommit.get(memoKey) : undefined;
+  if (memoKey && remembered) {
+    rosterByCommit.delete(memoKey);
+    rosterByCommit.set(memoKey, remembered);
+    return remembered;
+  }
+  const loaded = rosterOf(manifest ?? synthesizeBlankManifest({ manifestPath: project.manifestPath }), manifest, runtimeManifest);
+  if (memoKey) {
+    rosterByCommit.set(memoKey, loaded);
+    for (const key of rosterByCommit.keys()) {
+      if (rosterByCommit.size <= ROSTER_MEMO_MAX) break;
+      rosterByCommit.delete(key);
+    }
+  }
+  return loaded;
+}
+
+const GIT_COMMIT = /^[0-9a-f]{40}$/;
+/** Rosters kept by `memoByCommit`, least recently used first. One per workspace in use is the steady state. */
+const ROSTER_MEMO_MAX = 256;
+// replica-local: a roster derived from a manifest read at one commit, which never changes.
+const rosterByCommit = new Map<string, LoadedAgents>();
+
+function rosterOf(
+  read: ParsedManifest,
+  manifest: ParsedManifest | null,
+  runtimeManifest: (typeof import('../triggers'))['runtimeManifest'],
+): LoadedAgents {
+  const applied = runtimeManifest(read);
   return {
     ...extractAgents(applied),
     issues: applied.issues,
@@ -258,10 +307,8 @@ function parseAgentEntry(name: string, block: unknown, filename: string, environ
       })
     : kortixRaw;
 
-  const policySets = readAgentPolicySets(row.policy_sets);
-  // Only a list names agents: `all` and `{ exclude }` (no array) never let an
-  // unattended run start another agent (KRTX-5366).
-  const subagents = resolveGrantSet(row.subagents, 'none');
+  const policySets = readAgentPolicySets(row.policy_sets, name);
+  const policyDigests = readAgentPolicyDigests(row.policy_sets, row.accounts);
   return {
     ok: true,
     spec: {
@@ -272,12 +319,12 @@ function parseAgentEntry(name: string, block: unknown, filename: string, environ
       connectors: toGrantSet(connectorsResolved),
       connectorsRequired,
       ...(policySets ? { policySets } : {}),
+      ...(policyDigests ? { policyDigests } : {}),
       permissions: toGrantSet(kortixResolved),
       // `secrets` maps onto AgentSpec's `env`, which secret scoping
       // (sessions.ts, `agentMayUseEnv`) consumes.
       env: toGrantSet(resolveGrantSet(row.secrets, 'none')),
       apps: toGrantSet(resolveGrantSet(row.apps, 'none')),
-      ...(Array.isArray(subagents) && subagents.length > 0 ? { subagents } : {}),
       model,
       ...(run ? { run } : {}),
       sandbox,
@@ -300,8 +347,14 @@ export const ALL_CONNECTORS_POLICY_SET_KEY = '*';
  * A malformed value becomes the set name `''`, which no connector defines, so
  * the gateway blocks that connector for the agent. A malformed map blocks
  * every connector (`*`). `kortix validate` and the CR gate name the problem.
+ *
+ * The agent's own set written inline (a table, AD41) becomes `@<agent>`
+ * (`agentOwnPolicySetName`), the name the connector sync stores it under
+ * (`extractAgentOwnPolicySets`), so the gateway reads it as any set. A table
+ * that does not parse is still named `@<agent>`: the sync stores no row for
+ * it, and the gateway blocks the connector for the agent (fail closed).
  */
-export function readAgentPolicySets(raw: unknown): Record<string, string> | undefined {
+export function readAgentPolicySets(raw: unknown, agent: string): Record<string, string> | undefined {
   if (raw === undefined || raw === null) return undefined;
   const out: Record<string, string> = Object.create(null);
   if (typeof raw !== 'object' || Array.isArray(raw)) {
@@ -310,9 +363,39 @@ export function readAgentPolicySets(raw: unknown): Record<string, string> | unde
     return out;
   }
   for (const [slug, value] of Object.entries(raw as Record<string, unknown>)) {
-    out[slug.trim()] = typeof value === 'string' ? value.trim() : '';
+    out[slug.trim()] = typeof value === 'string' ? value.trim() : isTable(value) ? agentOwnPolicySetName(agent) : '';
   }
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * Canonical connector slug → a digest of what an agent's block says of its
+ * rules there beyond a set name: its own set written inline
+ * (`policy_sets.<slug>: { … }`, AD41) and its `accounts.<slug>` list (AD42).
+ * Both spellings of one connector (`email`, `kortix_email`) go into one
+ * digest, and a respelling is no change. A malformed `accounts` map is the
+ * key `*`. Undefined when the block has neither, so every other grant is
+ * unchanged.
+ *
+ * The grant ceiling compares it (`changedPolicySet`): an edit of an inline
+ * rule, its description or an account is a rule-set change, as a set swap
+ * is. A name alone (`@<agent>`) would hide it.
+ */
+export function readAgentPolicyDigests(policySets: unknown, accounts: unknown): Record<string, string> | undefined {
+  const parts = new Map<string, string[]>();
+  const add = (slug: string, kind: string, value: unknown) => parts.set(slug, [...(parts.get(slug) ?? []), canonicalJson([kind, value])]);
+  if (isTable(policySets)) {
+    for (const [key, value] of Object.entries(policySets)) if (isTable(value)) add(canonicalConnectorAlias(key.trim()), 'policy_set', value);
+  }
+  if (isTable(accounts)) {
+    for (const [key, value] of Object.entries(accounts)) add(canonicalConnectorAlias(key.trim()), 'accounts', value);
+  } else if (accounts !== undefined && accounts !== null) {
+    add(ALL_CONNECTORS_POLICY_SET_KEY, 'accounts', accounts);
+  }
+  if (parts.size === 0) return undefined;
+  const out: Record<string, string> = Object.create(null);
+  for (const [slug, values] of parts) out[slug] = createHash('sha256').update(values.sort().join('\n')).digest('hex');
+  return out;
 }
 
 /** `resolveGrantSet` returns `'none'` as its own sentinel; `AgentSpec`'s grant

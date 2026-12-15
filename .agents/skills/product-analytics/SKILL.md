@@ -6,7 +6,11 @@ description: "Kortix product analytics and campaign attribution in PostHog (EU C
 # Product analytics
 
 One PostHog project on EU Cloud collects kortix.com: **Kortix**, project
-`334925` (https://eu.posthog.com/project/334925, free plan). The web app, the
+`334925` (https://eu.posthog.com/project/334925, free plan). Dev and staging
+send to a second project in a separate organization, **Kortix Dev**, project
+`387053` (https://eu.posthog.com/project/387053, free plan): agents test
+analytics work there, and it never shares a key or a person with production
+(rule 4). The web app, the
 desktop app (it renders the web app), the mobile app and the API send to it
 with the same distinct id, the Supabase user id, so the browser and phone
 journeys, the server events and the first-touch campaign meet on one person.
@@ -44,11 +48,26 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
 3. **A business fact is an API event.** Sign-up, project, session, message,
    checkout and payment events fire on the server after the database write. The
    browser loses events to ad blockers; the server does not.
-4. **Only production reports** (decision 2026-11-06; the free plan has one
-   project). The web client reports on `kortix.com` only; dev, staging, self-host,
-   white-label and preview hosts never download posthog-js. The API sends only
-   where `POSTHOG_PROJECT_KEY` is set: the prod blob, not dev or staging.
-   Every event carries `environment`.
+4. **Production and dev/staging are two projects in two organizations**
+   (decision 2026-12-07; it replaced "only production reports" from
+   2026-11-06). The keys and the guard are in
+   `packages/shared/src/posthog-projects.ts`.
+   - Production (`Kortix`, 334925): the web client on `kortix.com` and
+     `loopmaxxing.sh`, and the prod API.
+   - Dev and staging (`Kortix Dev`, 387053): the web client on
+     `dev.kortix.com` and `staging.kortix.com`, and the dev and staging APIs.
+     Events carry `environment=dev` or `environment=staging`. Bot traffic
+     (an agent's scripted browser) is kept, tagged `$browser_type: bot`.
+   - The production key is never sent from anywhere but production. The web
+     client picks the key by host. The API reads `POSTHOG_PROJECT_KEY` and
+     `posthogKeyAllowed` refuses the other side's key: a dev, staging, local
+     or preview API that holds the production key, or a prod API that holds
+     the dev key, sends nothing and logs `POSTHOG_PROJECT_KEY belongs to the
+     other PostHog project`.
+   - The production project also drops, at ingestion, every event whose
+     `environment` is `dev`, `staging`, `local` or `preview` (Data pipelines →
+     Transformations → "Drop non-production events").
+   - Every event carries `environment`.
    A self-hosted, white-label or preview host never downloads posthog-js. The
    API sends only when `POSTHOG_PROJECT_KEY` is set. The desktop app loads
    kortix.com, so it reports through the web client. The mobile app reports
@@ -72,8 +91,10 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
      banner. `REPLAY_RATES`: every session of a person in their first 14 days
      after sign-up, 10 % of other signed-in sessions, 2 % of anonymous ones.
      The free plan stops at 5,000 recordings a month; change the rates there.
-   - Where: kortix.com only (`REPLAY_HOSTS`). loopmaxxing.sh joins when its
-     CookieYes banner loads there; until then a visitor there cannot reject.
+   - Where: kortix.com (`HOST_PROJECTS`, `replay`). loopmaxxing.sh joins when
+     its CookieYes banner loads there; until then a visitor there cannot
+     reject. Dev, staging and a local run record every session that is not
+     rejected, with the same hiding rules, so an agent can test replay work.
    - What is hidden: for a signed-in person, and on private and `/auth` pages,
      every text node becomes `*` and every attribute that can carry text
      becomes `***` (`replayAttribute`), except our own interface text. Every
@@ -124,6 +145,14 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
    - `automation`: a session's own token in a trigger, channel, API or system
      session. The event counts for the account's earliest owner.
    An API key, a service account or an OAuth app still sends nothing.
+   Third exception, decided 2026-12-11: `bot_message_posted` (a message joined
+   a Bot chat's DM) counts both sides of the chat. A person's prompt goes
+   through `capturePersonEvent`; an agent's `kortix board post` (a session's
+   own token) goes through `captureActorEvent`; the turn-end post the platform
+   writes counts for the person whose chat it is, as `bot_task_ready` does.
+   Counts only: `author`, `via` (`person`, `cli`, `auto`) and `bot_kind`,
+   never the text or a file name. `via`, not `source`: both capture paths set
+   `source` to the request surface.
 
 ## Mobile app (decision 2026-11-30)
 
@@ -155,19 +184,29 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
 | `app_opened` | mobile | the app comes to the foreground | `launch` (`cold`, `resume`) |
 | `auth_completed` | mobile | a sign-in started in this launch finishes and the app lets the person in (a restored session does not count) | `kind` (`signup`: the account is under 10 min old, a web registration handed back; else `login`), `method` (apple, google, github, email, sso, other) |
 | `auth_rejected` | mobile | a new person signed in with Apple or Google on the phone and the app signed them out (login-only) | `method`, `reason` (`no_account`) |
-| `cta_signup_clicked` | web | a sign-up button on a marketing page | `location` |
-| `auth_completed` | web | the browser lands after sign-up or sign-in | `kind` (`signup`/`login`), `method` |
+| `cta_signup_clicked` | web | a sign-up button on a marketing page | `location`; `source` on a page that names its buttons (`story-<slug>-bar`, `story-<slug>-end`, `stories-bar`) |
+| `demo_opened` | web | the demo form opens ("Book a call", "Talk to sales") | `source` (the button; `request-demo` when unnamed), `location` |
+| `demo_requested` | web | the demo form was stored (`/api/demo-request` 2xx) | `source`, `qualified`, `location` |
+| `demo_booked` | web | a call was booked in the form's calendar | `source`, `location` |
+| `story_progress` | web | a scroll story (`/stories/<slug>`) passed 25, 50 or 75 % of the way to its last frame, or its last frame shows (100); once each per page view | `story` (slug), `percent` |
+| `auth_completed` | web | the browser lands after sign-up or sign-in. `signup`: the account is under 60 s old, or this is its first sign-in (no `terms_accepted_at` yet) within 7 days. `auth_event` stays in the URL until PostHog has the event (`auth-event-tracker.tsx`) | `kind` (`signup`/`login`), `method` |
+| `signup_question_answered` | web, mobile | a new person answers or skips one of the two questions that open the setup, before their workspace exists (`features/workspace/new/signup-questions.tsx`); sent on the click. The app asks only `heard_from`, on `/new` (`apps/mobile/components/projects/HeardFromQuestion.tsx`). Changing an answer sends it again | `question` (`heard_from`, `use_case`), `answer` (the option's id, or `skipped`) |
+| `onboarding_step_viewed` | web | a step of the workspace setup shows (`packages/ui/src/workspace/home/workspace-onboarding-wizard.tsx`), also when the person comes back to it or reloads. The last one a person sent is where they left. For a new person the two `signup_question_answered` questions come before it and `checkout_started` after it | `step` (`profile`, `chat`, `apps`, `connect`, `invite`; `model` was a step until 2026-12-14), `position`, `total` (both count the question asked before the wizard, when there is a trial Checkout) |
+| `onboarding_setup_skipped` | web | "Skip setup" in the workspace setup stamped the workspace onboarded from a step before the last (`workspace-onboarding-wizard.tsx`, KRTX-5545). Only a setup with no trial Checkout offers it. Sent once, after the stamp; a refused stamp sends nothing. The first chat then waits for the person to send | `step`, `position`, `total` (the step it was pressed on) |
 | `screen_ready` | web | an app screen (signed-in and token pages; Speed Insights covers the rest) shows its data, once per navigation (`lib/analytics/screen-timing.ts`): the React Query reads behind it settled (no request for 0.5 s), or, on the session screen, the saved conversation is visible. A new session, a fully cached screen, a hidden tab and anything over 60 s send nothing | `screen` (route template, `/workspaces/:id`), `duration_ms`, `navigation` (`load`: from the browser's navigation start; `route`: from the in-app route change), `fetches` (React Query fetches it took) |
 | `setup_prompt_copied` | web | a Loopmaxxing copy button (or its C key) put the setup prompt on the clipboard | `template` (the one the prompt names, else `none`), `method` (`button`/`key`), `location` |
+| `agent_setup_cta_clicked` | web | "Set up with your coding agent" on the homepage opened its dialog (`features/marketing/agent-setup/agent-setup-cta.tsx`); once per click | `source` (`homepage`), `page_path`, `prompt_version` |
+| `agent_setup_prompt_copied` | web, docs | the general-purpose setup prompt reached the clipboard (a refused write sends nothing): the homepage dialog, or the docs quickstart (`blume-components/SetupPrompt.astro`, see below) | `source` (`homepage`, `docs`), `page_path`, `prompt_version` |
 | `demo_requested` | web | the demo form was stored (`/api/demo-request` 2xx; `features/contact/demo-qualifier-modal.tsx`). Browser only: an ad blocker drops some, so `kortix.contact_forms` holds the count and this event splits it by campaign | `source` (the button: `story-<slug>-end`, `stories-bar`, `pricing`), `qualified`, `location` |
 | `demo_booked` | web | a call was booked in the demo form's Cal.com calendar. Browser only, as above | `source`, `location` |
 | panel events (`panel_opened`, …) | web (`@kortix/ui`) | session panel and conversation UI | `source`, `kind`, `count` |
-| `user_signed_up` | API | a new person's first `GET /v1/accounts` with no workspace (`accounts/core/signup-event.ts`) | `method` (email, google, github, apple), `invited` (an invitation to the email was open at sign-up), `source` (since 2026-11-30); sets the person property `signup_kind` (`invited`, `self_serve`) once |
+| `user_signed_up` | API | a new person's first `GET /v1/accounts` with no workspace (`accounts/core/signup-event.ts`) | `method` (email, google, github, apple), `invited` (an invitation to the email was open at sign-up), `source` (since 2026-11-30); `signup_*`: where they came from, when known (Campaign attribution below); sets the person property `signup_kind` (`invited`, `self_serve`) and the same `signup_*` once |
 | `account_created` | API | an account, owner membership and owner role were persisted (`accounts/core/create-account.ts`); fixed event uuid per account, not signup or invited join | `account_id` |
 | `user_logged_in` | API | a CLI device login or a headless sign-in (not a token refresh) | `method` |
-| `project_created` | API | a project is provisioned or linked | `origin` (blank, template, github_import; `marketplace` until 2026-11-20), `provider`, `source` (provisioned projects, since 2026-11-30) |
+| `project_created` | API | a project is provisioned or linked | `origin` (blank, template, github_import; `marketplace` until 2026-11-20), `provider` (`none`: a workspace created with no repository, its config on its config volume), `source` (provisioned projects, since 2026-11-30) |
 | `session_created` | API | a person creates a session (not triggers, channels, agents) | `session_id`, `source`, `with_prompt` |
-| `session_started` | API | the session's runtime answers for the first time in one boot: first open, every wake after sleep, every restart. It counts boots, not sessions | `provider`, `boot_ms` |
+| `session_started` | API | the session's runtime answers a person's open for the first time in one boot: first open, every wake after sleep, every restart. It counts boots, not sessions. Since 2026-12-07 it waits (up to 60 s) for the new box's own boot report, so it carries the boot's steps | `provider`, `boot_ms`, `path` (new, wake, restart), `image`, `volume`, `attempts`, `initial_prompt`, and the steps in "Session speed records" below |
+| `reply_started` | API | a prompt to a person's session (`initiator_type = member`) showed its first output, once its speed record is complete (2026-12-07) | `path` (new, running), `client`, `delivery`, `woke`, `model`, `provider`, `first_output` (text, thinking, tool), `gateway_missing`, and the steps in "Session speed records" below |
 | `session_restarted` | API | a person restarts a session | `provider` |
 | `session_stopped` | API | a person's session's sandbox stops | `reason`, `active_ms` |
 | `prompt_sent` | API | a person sends a prompt: the prompt POST, or inside the session create (workspace home, mobile, sessions board) | `model` (`default` = the project default), `attachment_count`, `at_create` |
@@ -253,6 +292,39 @@ that two code paths can report carry a fixed uuid (`dedupeKey`), and the
 Stripe activation and credit grant report only when their keyed wallet grant
 was not a replay.
 
+### The general-purpose setup prompt (KRTX-5433)
+
+- One prompt, `setupPromptFor` in `packages/shared/src/setup-guide.ts`,
+  renders on the homepage dialog and in the docs. `prompt_version` is
+  `SETUP_PROMPT_VERSION`: an 8-hex fingerprint of the production prompt. It
+  changes by itself when the words change, so a chart can split by wording.
+- The two events carry no prompt text, no query string and nothing the visitor
+  typed. Event names and properties come from `AGENT_SETUP_EVENTS` and
+  `agentSetupEventProperties`, shared by both surfaces.
+- The docs site (Blume, `/docs`) has no posthog-js. `SetupPrompt.astro` sends
+  its one event to `/ingest/i/v0/e/` with the key `posthogProjectForHost`
+  picks for the host (`packages/shared/src/posthog-projects.ts`, the same map
+  the web app uses). It writes no cookie and no storage. It reuses the
+  visitor's id only when posthog-js stored one with consent; otherwise the id
+  lasts one page view and `$process_person_profile` is false. `$lib` is
+  `kortix-docs`. Production drops bot traffic, as posthog-js does.
+- Report: Kortix · Setup, "Coding-agent setup: clicks and copies by source"
+  (events and unique visitors) and "Coding-agent setup per day, by source".
+  The same numbers in HogQL:
+
+  ```sql
+  SELECT event, properties.source AS source, count() AS events,
+         count(DISTINCT distinct_id) AS visitors
+  FROM events
+  WHERE event IN ('agent_setup_cta_clicked', 'agent_setup_prompt_copied')
+    AND properties.environment = 'production'
+    AND timestamp >= now() - INTERVAL 30 DAY
+  GROUP BY event, source ORDER BY event, source
+  ```
+
+  Without cookie consent a visitor's id lasts one page view, so `visitors` is
+  an upper bound.
+
 ## Activation funnels
 
 The Kortix · Activation dashboard has two funnels, both inside 24 h. A
@@ -282,6 +354,114 @@ PostHog stores the first campaign a person arrived with as person properties
 that add a click id (`gclid`, `fbclid`, `msclkid`, `li_fat_id`, `ttclid`) need
 no tagging beyond their own auto-tagging.
 
+### Where a sign-up came from: `signup_*`
+
+Use `signup_source` for sign-ups, not `$initial_*`. Without cookie consent the
+first visit lives in memory only, and the trip through Google starts a new
+document. Until 2026-12-14 most web sign-ups therefore had
+`$initial_referring_domain = accounts.google.com` or no source at all.
+
+The sign-in page therefore carries the source itself
+(`apps/web/src/lib/analytics/signup-source.ts`). Google and SSO bring it in the
+callback URL, an email sign-up in the form. The server writes it once to
+`user_metadata.signup_source`, and the API puts it on `user_signed_up` and once
+on the person:
+
+| Property | Value |
+|---|---|
+| `signup_source` | `signup_utm_source`, else `signup_referrer` |
+| `signup_referrer` | host of the site that sent them, or `direct` |
+| `signup_landing_path` | the first page they opened (a private path as its route template) |
+| `signup_utm_source`, `_medium`, `_campaign`, `_content`, `_term` | the tags of that page. An untagged Google or Microsoft ad click counts as `google` / `bing` + `cpc` |
+
+Rules:
+
+- Nothing is stored in the browser. A visitor who rejected analytics carries
+  nothing. A click id is never carried.
+- Our own hosts, Google sign-in and Stripe are never a source. Such a visit has
+  no `signup_source`: not known, which is not the same as `direct`.
+- With analytics consent the first visit PostHog remembers counts, when it
+  names a site or a campaign.
+- `user_metadata` is writable by its owner: every reader passes it through
+  `cleanSignupSource` (`@kortix/shared/signup-source`). Telemetry only.
+- Sign-ups before the release that shipped this have no `signup_*`. Read
+  `$initial_*` for them.
+
+### Google Ads conversions
+
+Google Ads counts these conversions, uploaded from PostHog by the destination
+"Google Ads Conversions" (template `template-google-ads`, import from clicks).
+A person cannot use the app before the card is in, so the card is the goal the
+campaigns bid on (decision 2026-12-14); the sign-up is only observed.
+
+| Google Ads conversion action | PostHog event | Consent read from | Role |
+|---|---|---|---|
+| Card connected (PostHog) | `subscription_activated` (a signup trial or a paid plan; the API sends it from the Stripe webhook) | `person.properties.ad_consent` | primary |
+| Sign-up (PostHog) | `auth_completed` with `kind: signup` | `event.properties.ad_consent` | secondary |
+| Call booked (PostHog) | `demo_booked` | `event.properties.ad_consent` | primary |
+
+All three rows are live since 2026-12-14 (v0.18.14 writes
+`person.properties.ad_consent`). Test a mapping with mocked calls only
+(`cdp-functions-invocations-create`, `mock_async_functions: true`): a real
+upload with a fake click ID marks the conversion "Misconfigured" in Google Ads
+("Unparseable gclid").
+
+The upload matches the ad click by its click ID. The destination reads
+`event.properties.gclid` first, then the person's `gclid` and `$initial_gclid`
+(the same order for `gbraid` and `wbraid`). Read the event first: posthog-js
+keeps the landing page's campaign parameters on later events of the visit, but
+the person gets them only after the sign-up merge. Measured 2026-12-11 over 30
+days: 14 of 17 tagged sign-ups carried `utm_source` on `auth_completed`, and
+only 3 had it on the person at that moment. An event without a click ID is not
+sent. The email field stays empty, so no hashed email goes to Google. The
+destination drops internal and test users (the project's test-account filter).
+
+Both send only events with `ad_consent: granted` (decision 2026-12-11). Every
+web event carries `ad_consent` (`granted`, `denied`, `unknown`), read from the
+CookieYes `advertisement` category (`readAdConsent` in `posthog-config.ts`).
+A server event cannot read the banner cookie, so the web also writes the answer
+to the person (`adConsentPersonProperty`: at sign-in, on every page load of a
+signed-in person, and when they change it). `unknown` is never written: a
+second browser that was never asked keeps the earlier answer.
+A visitor who rejected or never answered the advertising category is never
+sent to Google. The sign-up is the web event, not `user_signed_up`: the API
+cannot read the banner cookie. GTM cannot fire these conversions because it
+never loads on signed-in pages.
+
+### Website visitor identification (RB2B, decision 2026-12-11)
+
+RB2B (Retention.com, US) names the company behind a kortix.com visit, and for
+a US visitor the person's business profile. It posts each visit to the team's
+Slack channel; the RB2B dashboard (app.rb2b.com) lists them too. It is not a
+PostHog event and not a DPA subprocessor: it never sees a signed-in page.
+
+- The loader is `components/analytics/rb2b-tracker.tsx`. `ConsentGate` mounts
+  it, so it runs only on marketing pages where the CookieYes banner shows.
+  Never on a signed-in page, /auth or in the desktop app.
+- `rb2bMayLoad` in `lib/analytics/rb2b.ts` decides: host `kortix.com` or
+  `www.kortix.com`, and the CookieYes `advertisement` category granted. GTM's
+  consent defaults grant it in the US and deny it elsewhere until the visitor
+  accepts. Dev, staging and previews never load it.
+- One run of the RB2B script sends one page view, ~3 s after it loads. A
+  client-side route change replaces the script element. Leaving the marketing
+  pages calls `window._rb2bCleanup()`, so an unsent visit never carries the
+  next page's URL.
+- The CSP `script-src` lists `ddwl4m2hdecbv.cloudfront.net` (the script) and
+  `b-code.liadm.com` (LiveIntent, which it loads). Its other calls are
+  `fetch`, which the CSP does not restrict. A blocked host shows as a
+  `[csp-report]` warning in the web logs.
+- The privacy policy (`/legal?tab=privacy`, section Cookies and analytics)
+  names RB2B and its opt-out link. Change both together.
+- Test the loader locally with `NEXT_PUBLIC_RB2B_LOCAL=true` in
+  `apps/web/.env.local`, then set the banner cookie by hand:
+  `document.cookie = 'cookieyes-consent=' + encodeURIComponent('consent:yes,action:yes,advertisement:yes')`
+  and dispatch `cookieyes_consent_update`. The script counts only hosts that
+  contain kortix.com, so a local visit never reaches RB2B.
+- In production, "Test script on website" on RB2B's Script page opens
+  kortix.com with `?verifyge=true`; the script reports back and closes the
+  popup. Outside the US, accept advertising cookies on kortix.com in that
+  browser first, or the script never loads and the test fails.
+
 Tag every link we publish. Lowercase, `_` between words, no spaces:
 
 | Parameter | Meaning | Example values |
@@ -299,16 +479,77 @@ Examples:
   `…&utm_content=pinned_comment`
 - A paid Meta ad: `?utm_source=meta&utm_medium=paid_social&utm_campaign=launch_2026_11&utm_content=cut_30s`
 
-A viewer who types `kortix.com` by hand arrives as `$direct`. The PostHog
-survey "Acquisition: how did you hear about us" catches them: one question,
-shown once, 15 s after an app page (`/projects…`, now `/workspaces`) loads, to
-people whose `signed_up_at` is within 7 days — and only once a workspace
-exists: automatic survey display is off (`posthog-client.ts`) because the
-survey pinned the create-first-workspace landing of an empty account behind
-itself (dogfood signature `dogfood:auth-signup-onboarding:survey-modal-blocks-first-landing`).
-The chooser displays it through `apps/web/src/lib/analytics/survey-gate.ts`.
-The answer is the event property
-`$survey_response_709452a5-5925-4704-a85a-0618d2f78ed3` on `survey sent`.
+A viewer who types `kortix.com` by hand arrives as `$direct`. The sign-up
+question "How did you hear about Kortix?" catches them. Every new person sees
+it first, before "What will you use Kortix for?" and the rest of the setup
+(`apps/web/src/features/workspace/new/signup-questions.tsx`), and can skip
+both. The answers are `signup_question_answered` events; the use case is also
+saved on the workspace (`onboarding.use_case`). The "Kortix · Acquisition"
+dashboard shows both, and how many people per source put in a card.
+
+It replaces the PostHog popover survey "Acquisition: how did you hear about
+us" (`survey sent`, 2026-10 to 2026-11-15). That survey waited for an URL with
+`/projects` and for the workspace chooser. The app moved to `/workspaces` and
+new people stopped seeing the chooser, so it got 0 answers from about 1,500
+sign-ups in four weeks, and nothing reported it. Surveys are off in the web
+app (`disable_surveys` in `posthog-client.ts`): a question we depend on is a
+screen in the product, not a popover with a URL condition.
+
+### Session speed records
+
+Every prompt and every boot has one row in `kortix.session_timings`
+(`apps/api/src/projects/speed/session-timings.ts`), kept 90 days. Each writer
+adds its own steps to the row; the row goes to PostHog once, as
+`reply_started` or `session_started`, when it is complete. All steps are
+milliseconds.
+
+| Prompt step (`reply_started`) | From | Is |
+|---|---|---|
+| `client_send_ms` | web, desktop | Send → the prompt request left (uploads, the session create) |
+| `client_post_ms` | web, desktop | the prompt request → its answer |
+| `queue_ms` | API | the prompt row stored → its delivery starts (burst window, the turn ahead of it, the boot claim) |
+| `sandbox_wait_ms` | API | admitted → the box was ready (0 on a running box). A first prompt sent with the create waits from the create until the box claims it |
+| `handoff_ms` | API | settings sync and the hand-off, until the box accepted the turn |
+| `box_queue_ms`, `box_prep_ms` | box | the box accepted the turn → it started running → the model request left (config, attachments, context) |
+| `box_model_wait_ms` | box | the model request left → the response headers |
+| `gateway_prep_ms`, `model_first_byte_ms` | gateway | inside `box_model_wait_ms`: the gateway's own work, then the provider until its first byte |
+| `first_output_ms` | box | response headers → the first text, thinking or tool call |
+| `server_first_output_ms` | derived | the prompt row stored → the first output: `queue_ms` through `first_output_ms`, sent when the box's steps are in |
+| `client_visible_ms` | web, desktop | Send → the reply's first content on screen |
+| `network_and_render_ms` | derived | `client_visible_ms` minus every step above it on the path |
+
+| Boot step (`session_started`) | From | Is |
+|---|---|---|
+| `row_ms`, `image_ms`, `volume_open_ms`, `rows_ms` | API | the sandbox row and tokens, the image check, the workspace volume, the rows after create |
+| `platinum_ms` (`platinum_vm_ms`, `platinum_expose_ms` inside) | API | Platinum's create (new box) or start (wake) call, until the box runs; `platinum_running_ms` (wake) is the wait after the start call answered |
+| `box_until_daemon_ms` | API and box clocks | the create answered → the daemon started |
+| `box_daemon_start_ms`, `box_config_ms`, `box_runtime_start_ms`, `box_ready_ms` | box | the daemon's own boot marks, until the runtime is ready; `box_daemon_ms` is their total |
+| `ready_seen_ms` | API | the box reported ready → a person's `/start` saw it |
+
+Two facts split `box_config_ms`. `path_access`: the box holds its agent's view
+of the config (Drive-style access), not the whole config. `config_source`:
+`published` (the release the API signed at session create, no API call) or
+`route` (the box asked the API). The time from a config or access change to the
+box that applied it is `ms_since_change` on the API log line `[projects]
+triggered config convergence finished`; `context` names the change
+(`iam:assignment` is an access change).
+
+- The web and desktop apps report their three steps through `POST
+  /v1/workspaces/:id/sessions/:sid/prompt-timings` (`reportPromptTiming`,
+  `startReplyTiming` and `observeReplyTiming` in `@kortix/sdk`). Only the
+  person who sent the prompt may add to its row.
+- `delivery` names how the API handed the prompt over: `drain` (the inbox
+  delivered it to a running or woken box), `boot_claim` (the box took a web
+  first prompt at boot), `initial_claim` (the box took the create's
+  `initial_prompt` at boot: the CLI, a trigger, an eval).
+- A web or desktop prompt waits up to 60 s for those steps; the worker sweep
+  (`worker/jobs/session-timings.ts`) sends it without them after that. A CLI,
+  mobile, trigger or channel prompt goes at its turn end.
+- A boot nobody opens (a trigger, a channel, a CLI prompt without `/start`)
+  keeps its steps in Postgres and sends no event: `session_started` means a
+  person saw the session ready.
+- Ids, the person and clocks stay in the row (`UNSENT_FACTS`); they are never
+  event properties.
 
 ## Where to look
 
@@ -323,14 +564,16 @@ README). They follow the design of the closed PR #7144.
 | Boot time, active time, turn outcomes | Kortix · Sessions |
 | How workspaces use triggers, connectors, apps and artifacts, and who does the work (person, agent, automation); secrets, flags, billing gates | Kortix · Setup & adoption |
 | How long screens take to show their data, by continent, country and screen (`screen_ready`) | Kortix · Speed |
-| Visitors, referrers, UTM, landing pages, first-touch signups, survey answers | Kortix · Acquisition |
+| Where a prompt's wait and a boot's time go, step by step (`reply_started`, `session_started`) | Kortix · Session speed |
+| Visitors, referrers, UTM, landing pages, first-touch signups, sign-up question answers | Kortix · Acquisition |
+| Each scroll story: visitors, how far they scroll (all, phone vs desktop), which button they press, demo opened → requested → booked, signups | Kortix · Stories |
 | Goals, visitor → paid, signup → paid, time to paid, billing gate → paid (by workspace), billing modal → paid (by trigger) | Kortix · Conversion |
 | Does the setup prompt end in working loops, which coding agent ran it, where onboard stops | Kortix · Setup |
 | One person's journey | PostHog → People → the person → Events |
 
 Every insight sets `filterTestAccounts`: `environment = production`, and the
-person is not in the cohort "Internal / Test users" (311084). Local, dev and
-staging events never reach the charts.
+person is not in the cohort "Internal / Test users" (311084). Dev and
+staging events go to the Kortix Dev project and never reach these charts.
 
 ### Kortix staff are out of every chart
 
@@ -365,17 +608,37 @@ staging events never reach the charts.
 - A survey created through the API with `start_date` keeps its targeting flag
   inactive. Activate the flag (`PATCH /api/projects/334925/feature_flags/<id>/
   {"active": true}`) or launch from the UI.
+- Data pipelines → Transformations: "Drop non-production events" drops every
+  event whose `environment` is `dev`, `staging`, `local` or `preview` before
+  it is stored (set 2026-12-07). It is the second guard behind rule 4.
+
+## Kortix Dev project settings (set 2026-12-07)
+
+- Organization "Kortix Dev", project 387053, EU Cloud, free plan: its own
+  1 M events and 5,000 recordings a month, apart from production's.
+- Session replay on: recording domains `https://dev.kortix.com`,
+  `https://staging.kortix.com` and `http://localhost` (every port), the same
+  minimum, masking and capture settings as production.
+- Authorized URLs: the same three.
+- Data pipelines → Transformations: "Drop production events" drops every
+  event whose `environment` is `production` or `prod`, so the project agents
+  read never holds a customer event.
+- IP anonymization on.
+- No dashboards. Query events directly (Verify an event, step 1).
 
 ## Where the key lives
 
-- Web: `POSTHOG_PROJECT_KEY` in `posthog-config.ts`, used on `kortix.com` only.
-  No hosting setting is involved.
+- Web: `POSTHOG_PRODUCTION_KEY` and `POSTHOG_DEV_KEY` in
+  `packages/shared/src/posthog-projects.ts`; `posthog-config.ts` maps each
+  host to one of them. No hosting setting is involved.
 - Mobile: the same key in `apps/mobile/lib/analytics/config.ts`, used only by
   a release build on `api.kortix.com`.
-- API: `POSTHOG_PROJECT_KEY` in the prod Secrets Manager blob `kortix-prod-env`
-  (eu-west-2), mirrored in `apps/api/.env.prod` (the dotenvx-secrets skill).
-  `kortix-dev-env` and `kortix-staging-env` do not carry it (removed
-  2026-11-06), so dev and staging send nothing. Unset = no server events.
+- API: `POSTHOG_PROJECT_KEY` in the Secrets Manager blobs (eu-central-1),
+  mirrored in `apps/api/.env.<env>` (the dotenvx-secrets skill). `kortix-prod-env`
+  holds the production key; `kortix-dev-env` and `kortix-staging-env` hold
+  the dev key (added 2026-12-07). Unset = no server events.
+- Agents: `POSTHOG_DEV_PROJECT_API_KEY` in `apps/api/.env` (the local profile)
+  is a read key of the Kortix Dev project only. It cannot read production.
 
 ## PostHog MCP
 
@@ -385,16 +648,33 @@ analytics questions and edits insights, dashboards and surveys directly.
 
 ## Verify an event
 
-Never point a test at the Kortix project. Use your own free PostHog project,
-or a local capture sink that logs what the API sends.
+Never point a test at the Kortix project. Test on dev or staging (they report
+to Kortix Dev), on a local run with the dev key, or against a local capture
+sink that logs what the API sends.
 
-1. Web, local: put your own project's `NEXT_PUBLIC_POSTHOG_KEY=phc_…` in
-   `apps/web/.env.local`. A localhost run reports only with this variable, as
-   `environment=local`, and keeps bot traffic (scripted browsers) tagged
-   `$browser_type: bot`.
-2. In the browser console run `localStorage.setItem('ph_debug', 'true')` and
+1. Dev or staging: do the action on `dev.kortix.com` or against
+   `dev-api.kortix.com`, then read the event from the Kortix Dev project:
+
+   ```sh
+   KEY=$(dotenvx get POSTHOG_DEV_PROJECT_API_KEY -f apps/api/.env)
+   curl -s https://eu.posthog.com/api/projects/387053/query/ \
+     -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+     -d '{"query":{"kind":"HogQLQuery","query":"select event, timestamp, properties.environment, properties.$lib from events where timestamp > now() - interval 1 hour order by timestamp desc limit 20"}}'
+   ```
+
+   Web events take ~1 min to show. Replays: PostHog → Kortix Dev → Session
+   replay, or `GET /api/projects/387053/session_recordings/`. A headless
+   browser uploads no replay snapshots: test replay with
+   `agent-browser --headed` (it uploads `/ingest/s/`) or a real Chrome.
+
+2. Web, local: put the dev key (`POSTHOG_DEV_KEY`) or your own project's key
+   as `NEXT_PUBLIC_POSTHOG_KEY=phc_…` in `apps/web/.env.local`. A localhost run
+   reports only with this variable, as `environment=local`, and keeps bot
+   traffic (scripted browsers) tagged `$browser_type: bot`. The production
+   key is refused.
+3. In the browser console run `localStorage.setItem('ph_debug', 'true')` and
    reload: posthog-js logs every event with its properties before it sends it.
-3. Web, local, with a sink: also set `POSTHOG_INGEST_ORIGIN=http://127.0.0.1:<port>`
+4. Web, local, with a sink: also set `POSTHOG_INGEST_ORIGIN=http://127.0.0.1:<port>`
    in `apps/web/.env.local`. The `/ingest` rewrite then sends there. The sink
    answers `/array/<key>/config` and `/flags/` with
    `{"sessionRecording": {"endpoint": "/s/"}, "supportedCompression": ["gzip-js"]}`
@@ -402,17 +682,18 @@ or a local capture sink that logs what the API sends.
    too). To prove replay masking, sign in as a user whose email, name and
    workspace name are unique strings, then search the logged `/s/` bodies for
    them: the count must be 0.
-4. API, local: set `POSTHOG_PROJECT_KEY` (your project, or any `phc_` value)
-   and `POSTHOG_HOST=http://localhost:<port>` (a sink that logs each `/batch/`
-   body) in `apps/api/.env.local`, trigger the action, read the sink.
-5. Mobile, without a device: `bun test lib/analytics/` in `apps/mobile` runs
+5. API, local: set `POSTHOG_PROJECT_KEY` (the dev key, your project, or any
+   `phc_` value; never the production key) in `apps/api/.env.local`. Add
+   `POSTHOG_HOST=http://localhost:<port>` (a sink that logs each `/batch/`
+   body) to read what it sends without PostHog.
+6. Mobile, without a device: `bun test lib/analytics/` in `apps/mobile` runs
    the real posthog-react-native against a sink and asserts every body. With
    the app: put `EXPO_PUBLIC_POSTHOG_KEY=phc_…` (your project) and
    `EXPO_PUBLIC_POSTHOG_HOST=http://127.0.0.1:<port>` in `apps/mobile/.env`;
    a dev build then reports as `local` to that host.
-6. Desktop: the web client tags `platform: desktop` when the user agent holds
+7. Desktop: the web client tags `platform: desktop` when the user agent holds
    `KortixDesktop`; a browser with that user agent against the local stack
    sends `X-Kortix-Client-Version: desktop/…`, and the API sink shows
    `source: desktop`.
-7. Production: PostHog → Activity, filter `environment = production`. The
+8. Production: PostHog → Activity, filter `environment = production`. The
    dashboards apply the project's test-account filter by default.

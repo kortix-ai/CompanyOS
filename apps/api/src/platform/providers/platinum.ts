@@ -60,6 +60,7 @@ import { currentInstanceId } from '../../projects/instance-scope';
 import { isOpencodePort } from '../../shared/opencode-ports';
 import { logger } from '../../lib/logger';
 import { platinumFetch, platinumJson, platinumJsonResponse, type PlatinumHttpError } from '../../shared/platinum';
+import { listPlatinumSandboxesInState, platinumListOrigins } from '../../shared/platinum-list';
 import { isPlatinumNotRunningVerdict } from '../../shared/platinum-not-running';
 import { sandboxFrontendBaseUrl } from '../sandbox-frontend-url';
 import { serviceKeyForExternalId } from '../service-key';
@@ -190,14 +191,6 @@ interface PlatinumSandbox {
   via?: string;
 }
 
-/** `GET /v1/sandboxes?paginated=true` — Platinum's list envelope. */
-interface PlatinumSandboxPage {
-  rows?: PlatinumSandbox[];
-  total?: number;
-  has_more?: boolean;
-  /** Present on a merged multi-region list: the peers asked and the ones that did not answer. */
-  regions?: { asked?: string[]; unavailable?: Array<{ region: string; error?: string }> };
-}
 /**
  * A box created before `auto_resume: false` shipped (see create) still lets any
  * stray request wake it. The stop that parks it closes that, once, so no
@@ -719,7 +712,8 @@ export class PlatinumProvider implements SandboxProvider {
       createBody.name = dedup.name;
     }
     if (opts.resourceSpec) {
-      // An App machine is sized at create, so a resize never rebuilds its image.
+      // Sized at create (an App machine, a session with its own size), so a
+      // size never rebuilds its image. A template's size is the floor.
       createBody.cpu = opts.resourceSpec.cpuCores;
       createBody.ram_mb = Math.round(opts.resourceSpec.memoryGb * 1024);
       createBody.disk_gb = opts.resourceSpec.diskGb;
@@ -1054,6 +1048,7 @@ export class PlatinumProvider implements SandboxProvider {
     return {
       externalId,
       baseUrl,
+      timing: { platinum_vm_ms: _vmMs, ...(inlineExposed ? {} : { platinum_expose_ms: _exposeMs }) },
       metadata: {
         provisionedBy: opts.userId,
         platinumSandboxId: externalId,
@@ -1307,6 +1302,31 @@ export class PlatinumProvider implements SandboxProvider {
   }
 
   /**
+   * `POST /v1/sandboxes/:id/resize` with `cpu`, `ram_mb` and `disk_gb`, only
+   * the fields given. On a stopped box Platinum discards the stop's memory
+   * image and cold-boots the box at once at the new size (`starting`). A
+   * running template box takes only a bigger disk: Kortix stops it first.
+   * `400 no_change` (the box has that size) is a success. Every other refusal
+   * throws `PlatinumHttpError` with its `status` and `code`:
+   * `below_template_minimum`, `spec_over_tier_cap`, `disk_shrink_unsupported`,
+   * `insufficient_credits`, `operation_in_progress`, `sandbox_not_resizable`,
+   * `capacity`.
+   */
+  async resize(externalId: string, size: { cpuCores?: number; memoryGb?: number; diskGb?: number }): Promise<void> {
+    const body: Record<string, number> = {};
+    if (size.cpuCores !== undefined) body.cpu = size.cpuCores;
+    if (size.memoryGb !== undefined) body.ram_mb = Math.round(size.memoryGb * 1024);
+    if (size.diskGb !== undefined) body.disk_gb = size.diskGb;
+    try {
+      await platinumJson(`/v1/sandboxes/${externalId}/resize`, { method: 'POST', body: JSON.stringify(body) });
+    } catch (err) {
+      const http = platinumHttp(err);
+      if (http.status === 400 && http.code === 'no_change') return;
+      throw err;
+    }
+  }
+
+  /**
    * `GET /v1/sandboxes/:id/network/blocked` (Platinum #3878): the host's log of
    * refused destinations, newest kept, never a path, header or body. Null on a
    * Platinum that predates it (404) or a host that does not record it.
@@ -1428,26 +1448,27 @@ export class PlatinumProvider implements SandboxProvider {
   > {
     const owner = await sandboxOwnershipMarker();
     const out: Array<{ externalId: string; createdAt: Date | null }> = [];
-    const limit = 200; // Platinum's maximum page size.
-    // `state=running` keeps the scan to the running set (tens of rows). An
-    // unfiltered list holds every archived box too (10k+ in the shared org),
-    // sorts newest first, and hid any running box past the page cap.
-    // `regions=all` merges every region; a merged scan above row 10000 is
-    // refused (`pagination_limit`), which the running set never reaches.
-    // Bounded page count as well as page size: a paginator that never reports
-    // `has_more: false` must not spin this sweep forever.
-    for (let offset = 0, page = 0; page < 50; offset += limit, page++) {
-      const body = await platinumJson<PlatinumSandboxPage>(
-        `/v1/sandboxes?paginated=true&limit=${limit}&offset=${offset}&state=running&regions=all`,
-      );
-      const unavailable = body.regions?.unavailable ?? [];
-      if (unavailable.length) {
-        logger.warn(
-          `[platinum] running-box scan missed regions: ${unavailable.map((r) => r.region).join(',')}`,
-        );
-      }
-      const rows = body.rows ?? [];
-      for (const sandbox of rows) {
+    // `state=running` keeps the scan to the running set (a handful of boxes; the
+    // org's stopped and archived boxes are thousands). Each region is listed on
+    // its own control plane (`regions=local`) with no total: a merged list made
+    // the home control plane re-read every earlier page from each peer, and
+    // `paginated=true` counted the whole org for every page
+    // (shared/platinum-list.ts). Bounded page count as well as page size.
+    const listings = await Promise.allSettled(
+      platinumListOrigins().map(async (region) => ({
+        region: region.name,
+        rows: await listPlatinumSandboxesInState<PlatinumSandbox>({ state: 'running', origin: region.origin, maxPages: 50 }),
+      })),
+    );
+    const failed = listings.filter((listing): listing is PromiseRejectedResult => listing.status === 'rejected');
+    // Every region failing is the provider failing (the reaper escalates it); one is a missed region.
+    if (failed.length === listings.length) throw failed[0]!.reason;
+    if (failed.length) {
+      logger.warn(`[platinum] running-box scan missed ${failed.length} region(s): ${failed.map((f) => String(f.reason)).join('; ').slice(0, 300)}`);
+    }
+    for (const listing of listings) {
+      if (listing.status !== 'fulfilled') continue;
+      for (const sandbox of listing.value.rows) {
         if (!sandbox.id) continue;
         const metadata = sandbox.metadata ?? {};
         if (metadata['kortix.managed'] !== owner) continue;
@@ -1464,7 +1485,6 @@ export class PlatinumProvider implements SandboxProvider {
           createdAt: createdAt && !Number.isNaN(createdAt.getTime()) ? createdAt : null,
         });
       }
-      if (!body.has_more || rows.length === 0) break;
     }
     return out;
   }
@@ -1659,17 +1679,11 @@ export class PlatinumProvider implements SandboxProvider {
       // reload the live half may be the standby, and matching only 4096 would
       // send it upstream unrewritten (see shared/opencode-ports).
       effectivePort: isOpencodePort(request.port) || ptyWebsocket ? AGENT_PORT : request.port,
-      // Platinum's edge drops custom headers on a WebSocket upgrade, so every
-      // daemon socket (PTY, the Kortix in Chrome bridge) carries the signed user
-      // context in the query instead.
-      websocket: ptyWebsocket
-        ? {
-            userContextQueryParam: '__kortix_user_context',
-            queryDefaults: { cursor: '0' },
-          }
-        : request.transport === 'websocket' && request.port === AGENT_PORT
-          ? { userContextQueryParam: '__kortix_user_context' }
-          : undefined,
+      // Every daemon socket (PTY, the Kortix in Chrome bridge, the computer
+      // link) carries the signed user context in its header: Platinum's edge
+      // forwards client headers on a WebSocket upgrade (platinum #3509). It is
+      // never a query parameter (CASA ADA 2.1.1).
+      ...(ptyWebsocket ? { websocket: { queryDefaults: { cursor: '0' } } } : {}),
     };
   }
 

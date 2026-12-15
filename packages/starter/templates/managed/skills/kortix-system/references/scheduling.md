@@ -152,8 +152,7 @@ An automation is a trigger that starts a colleague's session on each event
 that matters: each new support email, each new issue, each form submission.
 Set it up so a run never starts for noise, a follow-up reaches the session
 that already knows the thing, and a run with nothing to say says nothing.
-My Kortix does this with `kortix_schedules` `automate`; any agent can do it
-with the CLI:
+Every agent, My Kortix included, does it with the CLI:
 
 ```bash
 kortix triggers events --connector github --event GITHUB_ISSUE_OPENED   # fields + config
@@ -289,9 +288,10 @@ The pattern has four parts:
 Start from the template, then edit one function:
 
 ```bash
-kortix apps launch --template watcher --name status-watch   # apps/status-watch/: runner.js, watch.js, Dockerfile; deployed on demand
-# edit apps/status-watch/watch.js: check() returns what is true now, [{ name, data }]
-kortix apps deploy apps/status-watch
+kortix apps launch --template watcher --name status-watch   # runner.js, watch.js, Dockerfile in the source folder; deployed on demand
+SRC=$(kortix apps source status-watch)   # apps/status-watch in the checkout, Apps/status-watch in the project folder
+# edit $SRC/watch.js: check() returns what is true now, [{ name, data }]
+kortix apps deploy --manifest-app status-watch   # no path: the source folder, without node_modules; its source is recorded
 kortix triggers add "The status page changed. Tell the person in one line what changed." \
   --on app --app status-watch --expect-event-within 1h
 kortix apps events emit status-watch status.changed --data '{"status":"Test"}' --wait

@@ -17,7 +17,7 @@ defaults keep today's behavior, so a valid file stays valid.
 | `imports` | Repository paths of more YAML files or folders (below). |
 | `env` | `required` and `optional` secret names. Values live in Kortix, never here. |
 | `environments` | The machines agents work on: name → image, size, network, repos, setup (below). |
-| `default_environment` | The environment of every agent that names none. Omitted: the Kortix image, open internet. |
+| `default_environment` | The environment of every agent that names none. Omitted: the Kortix image, open internet. My Kortix keeps its own image but runs at this environment's `cpu`, `memory` and `disk`. |
 | `skills` | Registry: name → folder that holds `<name>/SKILL.md`. |
 | `tools` | Registry: name → `.ts`/`.js` module (`tools.md`). |
 | `commands` | Registry: name → `{ description, prompt \| prompt_file }`. |
@@ -45,7 +45,8 @@ defaults keep today's behavior, so a valid file stays valid.
 | `codemode` | `on` (default), `only`, `off`. |
 | `tools` | `"*"`, `none`, a list, or `{ exclude: [names] }`. Set it on every agent: omitted is every tool, with a warning. |
 | `skills`, `extensions` | `"*"`, `none` (default), registered names, or `{ exclude: [names] }`: every one but those. Kortix skills count as registered. |
-| `subagents`, `commands` | `"*"`, `none` (default) or registered names. `subagents` is who this agent may call with the `agent` tool. |
+| `commands` | `"*"`, `none` (default) or registered names. |
+| `subagents` | Deprecated: grants nothing. Which agents an agent may call is a rule on its Kortix page (`@call`). `kortix validate --fix` deletes it. |
 | `connectors`, `secrets`, `apps` | `"*"`, `none` (default) or names. |
 | `policy_sets` | Connector slug → policy set name for this agent. |
 | `kortix_permissions` | `"*"`, `none` (default) or a list of `workspace.*` values (`project.*` names still validate). |
@@ -106,7 +107,12 @@ What an agent may do to the workspace through the CLI, the API and Git.
 
 | `403` code | Meaning | Do |
 | --- | --- | --- |
-| `agent_scope_insufficient` | The action (`workspace_action` in the body) is not in your `kortix_permissions`. | Propose a CR that adds it. |
+| `agent_scope_insufficient` | The action (`workspace_action` in the body) is not in your `kortix_permissions`. | Ask for it: `kortix access ask permission <action> --reason "…"`. |
+| `agent_app_not_granted` | The App is not in your `apps`. | Ask for it: `kortix access ask app <slug> --reason "…"`. |
+| `connector_not_assigned` | The connector is not in your `connectors`. | Ask for it: the `ask` line in the body (`kortix access ask connector <slug>`). |
+| `connector_not_shared` | A shared account is narrowed to others. | Ask for it: the `ask` line in the body (`kortix access ask connector <connection id>`). |
+| `agent_secret_not_granted` | The secret is not in your `secrets`. | Ask for it: `kortix access ask secret <NAME> --reason "…"`. |
+| `command_not_enabled` | The command is not in your `commands`. | Ask for it: `kortix access ask command <name> --reason "…"`. |
 | `agent_ceiling_insufficient` | Your ceiling role does not allow it. | Ask an admin. |
 | `agent_human_only_action` | Only a person may do it. | Ask the user. |
 | `agent_not_accessible` | The person may not run that agent. | Ask the user. |
@@ -115,6 +121,13 @@ What an agent may do to the workspace through the CLI, the API and Git.
 
 `kortix whoami --token-only` prints your grant. It says `none` right after a
 `kortix.yaml` change? The change broke your grant: revert it first.
+
+Where Drive-style access is on, each agent's file (`/Agents/<name>.yaml` in
+Files) has its own read, write and manage. Its permission lines (every key but
+`title`, `description`, `color`, `primary`, `prompt`, `model`, `variant`,
+`temperature`, `top_p`, `steps`, `context`) need manage on that file: from
+write, a change to them becomes a suggestion a person accepts. `kortix
+validate` names the agent files that have them.
 
 ## imports
 
@@ -132,6 +145,10 @@ imports:
 - One name lives in one file. A duplicate fails the whole manifest.
 - A dashboard, CLI or API edit lands in the file that declares the entry;
   a new entry lands in `kortix.yaml`.
+- One file per agent: `agents/<name>.yaml` (or `.yml`) beside `kortix.yaml`
+  holds only `agents: { <name>: ... }`, prompt and permission lines included.
+  Any other key or agent in it is a warning. Write a multi-line `prompt` as a
+  literal block (`prompt: |`); Kortix saves it that way too.
 
 ## env
 
@@ -237,9 +254,9 @@ adds fixed values under the fire's own keys; `kortix triggers fire <slug>
 ## Problems
 
 `kortix validate` exits `1` on an error, unknown keys included. `kortix
-ship`, the CR merge and every Kortix write refuse such a file. A file
-already on the default branch never stops the workspace. What runs with an
-error:
+ship`, the CR merge and every Kortix write refuse such a file. A file the
+workspace already runs (on the default branch, or its current config
+version) never stops the workspace. What runs with an error:
 
 | The error is in | At run time |
 | --- | --- |
@@ -264,13 +281,16 @@ frontmatter as the agent's keys and its body as the prompt. `kortix
 validate` warns once (`fix: legacy-format`), lists what has no place in
 this format, and validates the converted file. `kortix validate --fix`
 converts the files: it writes kortix.yaml, keeps only the prompt in each
-agent `.md`, and deletes the old files it replaces. Commit all of it in one
-CR. The other CLI commands that edit the file refuse until it is converted.
+agent `.md`, and deletes the old files it replaces. Save all of it with one
+`kortix config push`. The other CLI commands that edit the file refuse until
+it is converted.
 
 ## Edits from the dashboard and the CLI
 
 `kortix.yaml` owns what it declares. The web app, the API and the CLI
-(`--apply`) commit their edits to it on the default branch. A push that
-edits the file applies on the next sync. To change a declared setting,
-change the file or use a command that commits to it. Keep an entry's shape
-when you edit it: an `on:`/`run:` entry stays `on:`/`run:`.
+(`--apply`) save their edits to it: as a commit on the default branch when
+the workspace keeps its config in git, as a new config version when it
+keeps it on its config volume. A change that edits the file applies on the
+next sync. To change a declared setting, change the file or use a command
+that saves to it. Keep an entry's shape when you edit it: an `on:`/`run:`
+entry stays `on:`/`run:`.

@@ -66,9 +66,11 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/components/ui/text': { Text: host('Text') },
   '@/components/kortix/settings-list': {
     SettingsGroup: host('Group'),
+    // A host node, so a test reads the rows on screen: a memoized row does
+    // not render again when only its siblings change.
     SettingsRow: (props: any) => {
       rowLabels.push(props.label);
-      return null;
+      return React.createElement('Row', { label: props.label });
     },
   },
   '@/lib/utils/theme': { THEME: { light: { background: 'b' }, dark: { background: 'b' }, accent: { light: {}, dark: {} } } },
@@ -156,6 +158,7 @@ describe('the "merged automatically today" receipt', () => {
   });
   const receipt = () => tree.root.findAll((node: any) => node.props?.testID === 'auto-merge-receipt')[0];
   const texts = () => tree.root.findAllByType('Text').map((t: any) => String(t.props.children));
+  const shownRows = () => tree.root.findAllByType('Row').map((row: any) => row.props.label);
 
   test('none today: no receipt line', () => {
     renderAs({});
@@ -171,12 +174,12 @@ describe('the "merged automatically today" receipt', () => {
     act(() => receipt().props.onPress());
     expect(receipt()).toBeUndefined();
     expect(texts()).toContain('review.v2.receipt.filter');
-    expect(rowLabels).toEqual(['Merged by auto-merge']);
+    expect(shownRows()).toEqual(['Merged by auto-merge']);
     const showAll = tree.root
       .findAllByType('Button')
       .find((b: any) => b.findAllByType('Text').some((t: any) => String(t.props.children) === 'review.v2.receipt.showAll'));
     rowLabels = [];
     act(() => showAll.props.onPress());
-    expect(rowLabels).toEqual(['Merged by auto-merge', 'Merged by a person']);
+    expect(shownRows()).toEqual(['Merged by auto-merge', 'Merged by a person']);
   });
 });

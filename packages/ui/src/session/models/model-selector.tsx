@@ -41,6 +41,7 @@ import { useUiComponents } from '../../providers/ui-provider';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { ModelSearchEmpty } from './model-search-empty';
 import {
+  claudePlanToConnect,
   isRunnableModel,
   resolveAvailableSelectedModel,
   unavailableModelConnection,
@@ -72,7 +73,8 @@ export function ConnectProviderDialog({
   onOpenChange: (open: boolean) => void;
   providers: ProviderListResponse | undefined;
 }) {
-  const { openProviderModal, closeProviderModal } = useProviderModalStore();
+  const openProviderModal = useProviderModalStore((s) => s.openProviderModal);
+  const closeProviderModal = useProviderModalStore((s) => s.closeProviderModal);
 
   useEffect(() => {
     if (open) openProviderModal('providers');
@@ -312,7 +314,7 @@ function ModelRow({
               });
             }}
             className={cn(
-              'absolute inset-0 flex cursor-pointer items-center justify-center rounded-md',
+              'absolute inset-0 flex cursor-pointer items-center justify-center rounded-lg',
               'text-muted-foreground hover:text-foreground hover:bg-foreground/10',
               /* `opacity` is NOT in this list, on purpose — see above. These
                  only ever run on the one row the cursor is on, so they cannot
@@ -393,6 +395,11 @@ export interface ModelSelectorProps {
   /** `secondary` for a page-level control; the composer keeps `ghost`. */
   triggerVariant?: 'ghost' | 'secondary';
   /**
+   * The chip trigger's Button size: `sm` (29px, the default and the height of a
+   * default field) or `md` (33px) beside a `md` field.
+   */
+  triggerSize?: 'sm' | 'md';
+  /**
    * `field`: the full-width `h-9` form-field box, the same as `AgentSelector`'s.
    * `inline`: no trigger and no popover. The search and the list render in
    * place and fill their parent (a flex column), for a host panel that already
@@ -449,6 +456,7 @@ export function ModelSelector({
   onRetryModels,
   triggerLabelClassName,
   triggerVariant = 'ghost',
+  triggerSize = 'sm',
   appearance = 'chip',
   offerProviderAccounts = false,
   open: openProp,
@@ -518,7 +526,7 @@ export function ModelSelector({
   const displayName = (current && pickerModelName(current)) || unsetLabel || t('noModel');
   const triggerLoading = !current && modelsLoading;
   const triggerLabel = triggerLoading
-    ? <span className="bg-primary/10 inline-block h-3.5 w-20 animate-pulse rounded-md" aria-hidden="true" />
+    ? <span className="bg-primary/10 inline-block h-3.5 w-20 animate-pulse rounded-lg" aria-hidden="true" />
     : displayName;
 
   // A subscription model names the login that pays for it: the picker grows a
@@ -676,6 +684,15 @@ export function ModelSelector({
     [openConnectProvider, setOpen],
   );
 
+  // The Claude tab's sign-in: the provider list's Anthropic row, the same
+  // place the composer's Claude plan offer opens. A personal login, so only
+  // interactive pickers offer it, like ChatGPT.
+  const handleOpenClaude = useCallback(() => {
+    setOpen(false);
+    openConnectProvider('providers', 'anthropic');
+  }, [openConnectProvider, setOpen]);
+  const claudeConnectable = offerProviderAccounts && canConnectProvider && claudePlanToConnect(models);
+
   const handleOpenChatGpt = useCallback(() => {
     setOpen(false);
     setChatGptOpen(true);
@@ -724,7 +741,7 @@ export function ModelSelector({
           type="button"
           aria-label={tModel('addProvider')}
           onClick={() => handleOpenProviderModal('providers')}
-          className="text-muted-foreground hover:text-foreground hover:bg-muted flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors"
+          className="text-muted-foreground hover:text-foreground hover:bg-muted flex size-8 cursor-pointer items-center justify-center rounded-lg transition-colors"
         >
           <Plus className="size-4" />
         </button>
@@ -734,7 +751,7 @@ export function ModelSelector({
           type="button"
           aria-label={tModel('manageModels')}
           onClick={() => handleOpenProviderModal('models')}
-          className="text-muted-foreground hover:text-foreground hover:bg-muted flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors"
+          className="text-muted-foreground hover:text-foreground hover:bg-muted flex size-8 cursor-pointer items-center justify-center rounded-lg transition-colors"
         >
           <SlidersHorizontal className="size-4" />
         </button>
@@ -755,7 +772,7 @@ export function ModelSelector({
     <div className="px-3 py-5 text-center" role="alert">
       <div className="text-foreground text-sm font-medium">{tModel('loadFailed')}</div>
       <div className="mt-4 flex justify-center">
-        <Button type="button" size="xs" variant="outline" onClick={onRetryModels}>
+        <Button type="button" variant="outline" onClick={onRetryModels}>
           <ArrowCounterClockwise className="size-3.5" />
           {tModel('retry')}
         </Button>
@@ -771,7 +788,7 @@ export function ModelSelector({
       </p>
       <div className="mt-4 flex items-center justify-center gap-2">
         {showUpgradeOption && (
-          <Button type="button" size="xs" onClick={handleUpgrade}>
+          <Button type="button" onClick={handleUpgrade}>
             <CreditCard className="size-3.5" />
             {tModel('upgrade')}
           </Button>
@@ -779,7 +796,6 @@ export function ModelSelector({
         {canConnectProvider && (
           <Button
             type="button"
-            size="xs"
             variant={showUpgradeOption ? 'outline' : 'default'}
             onClick={() => handleOpenProviderModal('providers')}
           >
@@ -979,7 +995,7 @@ export function ModelSelector({
             'min-h-0 flex-1 rounded-none bg-transparent',
             '[&_[cmdk-group]]:px-1 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0',
             // No hairlines in a host pane: the search is a filled field, groups part by space.
-            '[&_[data-slot=command-input-wrapper]]:bg-muted [&_[data-slot=command-input-wrapper]]:mx-2 [&_[data-slot=command-input-wrapper]]:h-8 [&_[data-slot=command-input-wrapper]]:gap-2 [&_[data-slot=command-input-wrapper]]:rounded-md [&_[data-slot=command-input-wrapper]]:border-b-0 [&_[data-slot=command-input-wrapper]]:px-2.5',
+            '[&_[data-slot=command-input-wrapper]]:bg-muted [&_[data-slot=command-input-wrapper]]:mx-2 [&_[data-slot=command-input-wrapper]]:h-8 [&_[data-slot=command-input-wrapper]]:gap-2 [&_[data-slot=command-input-wrapper]]:rounded-lg [&_[data-slot=command-input-wrapper]]:border-b-0 [&_[data-slot=command-input-wrapper]]:px-2.5',
             '[&_[data-slot=command-input]]:h-8 [&_[data-slot=command-input]]:text-sm',
             '[&_[data-slot=command-separator]]:hidden [&_[data-slot=command-group]]:py-1',
           )}
@@ -1015,7 +1031,7 @@ export function ModelSelector({
             type="button"
             aria-label={triggerLoading ? tModel('loading') : undefined}
             variant={triggerVariant}
-            size="xs"
+            size={triggerSize === 'md' ? 'lg' : 'default'}
             // `min-w-0 shrink`: in a narrow toolbar (a channel's thread panel) the
             // model name truncates; the controls beside it keep their width.
             // While models load, the button itself is the skeleton: the same
@@ -1073,6 +1089,7 @@ export function ModelSelector({
               emptyState={noModelsState}
               searchEmpty={searchEmptyState}
               onConnectChatGpt={chatGptAvailable ? handleOpenChatGpt : undefined}
+              onConnectClaude={claudeConnectable ? handleOpenClaude : undefined}
               onForeignDialog={closePicker}
               connectLabel={tPooled('connect')}
               effort={

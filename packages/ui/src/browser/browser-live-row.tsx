@@ -36,8 +36,8 @@ import { usePreviewFrameUrl } from '../internal/hooks/use-preview-frame-url';
 import { useSandboxProxy } from '../internal/hooks/use-sandbox-proxy';
 import { cn } from '../lib/utils';
 import { useSessionIds } from '../providers/session-ids';
-import { openSessionQuickView } from '../session/panel/open-session-quick-view';
-import { useOptionalSessionPanel } from '../session/panel/session-panel-provider';
+import { openSessionQuickView } from '../internal/stores/open-session-quick-view';
+import { useOptionalSessionPanel } from '../internal/stores/session-panel-context';
 
 const DESKTOP_SCREENSHOT = 'http://localhost:6901/screenshot';
 const DESKTOP_REFRESH_MS = 5_000;
@@ -128,7 +128,7 @@ function LiveCard({
       data-slot="browser-live-card"
       className="group flex max-w-60 min-w-40 flex-1 basis-0 cursor-pointer flex-col gap-1.5 text-left focus-visible:outline-none"
     >
-      <span className="bg-background group-hover:border-foreground/20 group-focus-visible:border-foreground/20 relative aspect-[16/10] w-full overflow-hidden rounded-md border transition-colors">
+      <span className="bg-background group-hover:border-foreground/20 group-focus-visible:border-foreground/20 relative aspect-[16/10] w-full overflow-hidden rounded-lg border transition-colors">
         {children}
       </span>
       <span className="flex min-w-0 flex-col px-0.5">

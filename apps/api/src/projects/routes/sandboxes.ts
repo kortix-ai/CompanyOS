@@ -1,4 +1,5 @@
 /** Project sandboxes and snapshots: status, health, rebuild, and fix-with-agent. */
+import { callerKortixSessionId } from '../../middleware/caller-session';
 import { PROJECT_ACTIONS } from '../../iam';
 import { auth, errors, json } from '../../openapi';
 import {
@@ -20,6 +21,7 @@ import { TemplateNotFoundError, resolveTemplateForBuildSlug } from '../../snapsh
 import { adminMfaRequiredError, platformAdminStanding } from '../../middleware/require-admin';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import type { Context } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import { createRoute, z } from '@hono/zod-openapi';
 import { loadProjectForUser, assertProjectCapability } from '../lib/access';
 import { AnyObject, SandboxTemplateSchema, SnapshotSchema, projectsApp } from '../lib/app';
@@ -532,6 +534,8 @@ export function registerSandboxesRoutes(): void {
       if (err instanceof TemplateNotFoundError) {
         return c.json({ error: err.message, code: 'TEMPLATE_NOT_FOUND' }, 404);
       }
+      // A coded HTTP answer (the admin step-up 403) is the caller's, not a provider outage.
+      if (err instanceof HTTPException) throw err;
       rethrowDatabaseError(err);
       const message = err instanceof Error ? err.message : String(err);
       return c.json({ error: message }, 502);
@@ -559,7 +563,7 @@ export function registerSandboxesRoutes(): void {
         },
       responses: {
           201: json(z.any(), 'OK'),
-          ...errors(400, 402, 403, 404, 409, 429, 500, 503),
+          ...errors(400, 402, 403, 404, 409, 415, 429, 500, 503),
       },
     }),
     async (c) => {
@@ -696,6 +700,8 @@ export function registerSandboxesRoutes(): void {
         // which names no template, so session creation rejected it with a 400.
         sandbox_slug: templateSlugFromBuildSlug(hostBuild.slug),
       },
+      // An agent that asks for the fix from its session: the fix sees no more of the person's files (file-scope.ts).
+      fileScopeFromSessionId: callerKortixSessionId(c),
       request: requestAuditContext(c),
       queuePolicy: 'never',
     });

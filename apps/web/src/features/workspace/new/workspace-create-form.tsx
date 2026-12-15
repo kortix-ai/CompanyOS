@@ -5,8 +5,9 @@ import { readSourceParam } from '@kortix/ui/workspace/new/source-param';
 import { useTranslations } from '@/i18n/use-translations';
 import { AnimatePresence, m } from 'motion/react';
 import { useReducedMotion } from '@kortix/ui/internal/hooks/use-reduced-motion';
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { Button } from '@kortix/ui/button';
 import { Checkbox } from '@kortix/ui/checkbox';
@@ -35,7 +36,10 @@ import { canCreateWorkspace, ownGitSourceWorkspaceId } from '@kortix/ui/workspac
 import { useAdminRole } from '@kortix/ui/internal/hooks/admin/use-admin-role';
 import { isAccountCreationRestricted, isBillingEnabled } from '@/lib/config';
 import { sanitizeAuthReturnUrl } from '@/lib/auth/return-url';
-import { cn } from '@kortix/ui';
+import { cn, uiRoutes } from '@kortix/ui';
+import { qk } from '@kortix/sdk/react';
+import { readSignupAnswers, saveSignupUseCase, signupQuestionsDone } from './signup-answers';
+import { continueSetupIn, SignupQuestions } from './signup-questions';
 
 /**
  * The form <-> `WorkspaceHandoff` swap's ONLY transition — a plain opacity
@@ -105,12 +109,23 @@ const ICON_WIDTH = '2.8rem';
  * Self-host with account creation restricted (`KORTIX_RESTRICT_ACCOUNT_CREATION`)
  * lets only a platform admin create; the form says to ask an admin for an
  * invite.
+ *
+ * `firstWorkspace` (the chooser of a person with no workspace and no invite,
+ * on a deployment with billing): `SignupQuestions`, and behind the first answer
+ * the form creates the workspace by itself, with its suggested name and no
+ * click (KRTX-5516), the same single create with the same `idempotency_key`.
+ * Once both are done the workspace opens on its setup wizard, past the use
+ * case answered here; the wizard ends on the signup trial's Checkout. A failed
+ * create shows the form, its error and Try again.
  */
 export function WorkspaceCreateForm({
   connectComputer: connectComputerProp = false,
+  firstWorkspace = false,
   footer,
   onSubmittingChange,
 }: {
+  /** Create at once and offer the signup trial: see above. */
+  firstWorkspace?: boolean;
   /** Open the created workspace on its Computer settings (`?connect=computer` does the same). */
   connectComputer?: boolean;
   /** Under the form, hidden with it while the create runs. */
@@ -120,7 +135,7 @@ export function WorkspaceCreateForm({
 }) {
   const t = useTranslations('newWorkspace');
   const tWorkspaces = useTranslations('workspaces.create');
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const searchParams = useSearchParams();
   const router = useRouter();
   const connectComputer = connectComputerProp || searchParams?.get('connect') === 'computer';
@@ -129,6 +144,9 @@ export function WorkspaceCreateForm({
   // (`sanitizeAuthReturnUrl`); anything else falls back to the workspace.
   const rawReturnUrl = searchParams?.get('returnUrl');
   const returnUrl = rawReturnUrl ? sanitizeAuthReturnUrl(rawReturnUrl, '') : '';
+  // A return URL or the Computer settings name their own destination: those
+  // creates keep the click and open where they were asked to.
+  const autoCreate = firstWorkspace && isBillingEnabled() && !returnUrl && !connectComputer;
 
   // `?source=` is how the picked repository source survives the real
   // navigation to `/github/setup` and back (`readSourceParam`). Read into the
@@ -146,17 +164,24 @@ export function WorkspaceCreateForm({
     ...(initialSource ? { source: initialSource } : {}),
   }));
   const [touched, setTouched] = useState(false);
-  // Seed a friendly default name once, after mount — not in the `useState`
-  // initializer, because a random value there differs between the server
-  // render and the client's first render (a hydration mismatch). A name the
-  // user already has is never replaced.
+  // Seed the owner's default name (`suggestWorkspaceName`, KRTX-5734) once the
+  // signed-in person is known — not in the `useState` initializer, because the
+  // server render has no user (a hydration mismatch). Seeded once: a name the
+  // user typed or cleared is never replaced.
+  const nameSeeded = useRef(false);
   useEffect(() => {
-    setState((current) => (current.name ? current : { ...current, name: suggestWorkspaceName() }));
-  }, []);
+    if (authLoading || nameSeeded.current) return;
+    nameSeeded.current = true;
+    setState((current) => (current.name ? current : { ...current, name: suggestWorkspaceName(user?.user_metadata) }));
+  }, [authLoading, user]);
   const reduceMotion = useReducedMotion();
   // One source for "is the icon column open" — the animation, the a11y
   // attributes and the inert gate all read the same value.
   const showIcon = state.name.trim().length > 0;
+  const queryClient = useQueryClient();
+  // The automatic create runs behind the questions, so it can end first: the
+  // workspace waits here until they are done.
+  const [firstCreated, setFirstCreated] = useState<string | null>(null);
   const {
     create,
     status,
@@ -169,7 +194,9 @@ export function WorkspaceCreateForm({
       ? () => router.replace(returnUrl)
       : connectComputer
         ? (projectId) => router.replace(`/workspaces/${encodeURIComponent(projectId)}/settings/computer`)
-        : undefined,
+        : autoCreate
+          ? setFirstCreated
+          : undefined,
   });
   const submitting = status === 'creating';
   useEffect(() => {
@@ -219,8 +246,52 @@ export function WorkspaceCreateForm({
     !submitting &&
     !restrictedOut;
 
+  // The automatic create: once, behind the first answer, when the suggested
+  // name and the directory are in. A person who answers nothing gets no
+  // workspace.
+  const [questionsDone, setQuestionsDone] = useState(signupQuestionsDone);
+  const [answered, setAnswered] = useState(() => Boolean(readSignupAnswers().heard_from));
+  const asking = autoCreate && !restrictedOut && !questionsDone;
+  const autoCreated = useRef(false);
+  useEffect(() => {
+    if (!autoCreate || !answered || autoCreated.current || !canSubmit) return;
+    autoCreated.current = true;
+    void create(effectiveState);
+  }, [autoCreate, answered, canSubmit, effectiveState, create]);
+
+  // Open it on its setup wizard, past the use case: answered or skipped, it
+  // was asked once.
+  const enterFirstWorkspace = useCallback(
+    async (projectId: string) => {
+      const updated = await saveSignupUseCase(projectId);
+      if (updated) queryClient.setQueryData(qk.project.summary(projectId), updated);
+      continueSetupIn(projectId);
+      router.replace(uiRoutes().project(encodeURIComponent(projectId)));
+    },
+    [queryClient, router],
+  );
+  const entered = useRef(false);
+  useEffect(() => {
+    if (!firstCreated || asking || entered.current) return;
+    entered.current = true;
+    void enterFirstWorkspace(firstCreated);
+  }, [firstCreated, asking, enterFirstWorkspace]);
+
+  // One screen from the first question to the opened workspace. It ends early
+  // only for a create that failed: the form says why and tries again.
+  if (asking || (autoCreate && !restrictedOut && status !== 'error')) {
+    return (
+      <SignupQuestions
+        creating={!asking}
+        phase={phase}
+        onFirstAnswer={() => setAnswered(true)}
+        onDone={() => setQuestionsDone(true)}
+      />
+    );
+  }
+
   return (
-    // TWO states, one swap — see the `SWAP_IN`/`SWAP_OUT` doc comment above.
+    // One state at a time, one swap — see the `SWAP_IN`/`SWAP_OUT` doc comment above.
     // `initial={false}` so neither side fades in on first paint. On success the
     // orchestration navigates to `/workspaces/<id>` (KRTX-1419), so there is no
     // post-create window for the form to reappear in. The header lives INSIDE
@@ -329,7 +400,7 @@ export function WorkspaceCreateForm({
                   // names at the limit with no message, and the validation
                   // below would stay unreachable. The limit is enforced by
                   // `isSubmittable` (shared form model) + the live message.
-                  size="md"
+                  size="lg"
                   className="w-full"
                   aria-invalid={nameError ? true : undefined}
                   aria-describedby={nameError ? 'workspace-name-error' : undefined}
@@ -368,7 +439,6 @@ export function WorkspaceCreateForm({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
                   className="text-muted-foreground hover:text-foreground self-center"
                   data-testid="new-workspace-advanced"
                 >
@@ -426,7 +496,6 @@ export function WorkspaceCreateForm({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
                     className="text-muted-foreground hover:text-foreground"
                     onClick={retry}
                   >

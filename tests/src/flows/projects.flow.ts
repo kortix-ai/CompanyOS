@@ -8,6 +8,7 @@ import { flow } from "../core/flow";
 import { waitFor } from "../core/poll";
 import { AgentPrincipalsWorld } from "../fixtures/agent-principals";
 import { createDatabaseSession, fundDatabaseAccount } from "../fixtures/database-project";
+import { dbSsl } from "../fixtures/db-ssl";
 
 flow("PROJ-1", { domain: "projects", tags: ["deployed", "smoke"], routes: ["GET /v1/workspaces", "GET /v1/projects"] }, async (ctx) => {
   await ctx.step("OWNER lists projects; every row matches the contract Project", async () => {
@@ -317,12 +318,16 @@ flow("PROJ-8", {
       );
     r.status(400).body().has("$.error", '"kortix_telegram" is reserved for a built-in channel connection. Pick a different slug.');
   });
-  await ctx.step("the project lists exactly its one connector", async () => {
+  await ctx.step("the project lists its one connector and the built-in kortix connector, nothing else", async () => {
     const r = await ctx.client
       .as(ctx.P.OWNER)
       .get("/v1/connectors/workspaces/:projectId/connectors", { params: { projectId: id } });
-    const rows = r.status(200).json<{ connectors: unknown[] }>().connectors;
-    if (rows.length !== 1) throw new Error(`expected the project to list 1 connector, listed ${rows.length}`);
+    const slugs = r.status(200).json<{ connectors: Array<{ slug: string }> }>().connectors.map((c) => c.slug);
+    // The list makes the built-in `kortix` connector when it is missing.
+    const own = slugs.filter((slug) => slug !== "kortix" && slug !== "kortix_toolbox");
+    if (!slugs.includes("kortix") || own.length !== 1 || !own[0]!.startsWith("ke2e-proj8-")) {
+      throw new Error(`expected the HTTP connector and kortix, listed ${JSON.stringify(slugs)}`);
+    }
   });
   await ctx.step("OWNER deletes the workspace → 200 deleted: true, archived: true (kept for older clients), repo_deleted: false, a deletion date 14 days out", async () => {
     const r = await ctx.client.as(ctx.P.OWNER).del("/v1/workspaces/:projectId", { params: { projectId: id } });
@@ -402,7 +407,7 @@ flow(
     const owner = ctx.client.as(ctx.P.OWNER);
     const databaseUrl = ctx.env.databaseUrl;
     if (!databaseUrl) throw new Error("the local profile must expose a database URL");
-    const db = new PgClient({ connectionString: databaseUrl });
+    const db = new PgClient({ connectionString: databaseUrl, ssl: dbSsl(databaseUrl) });
     await db.connect();
     const work = mkdtempSync(join(tmpdir(), "ke2e-proj39-"));
     try {
@@ -577,9 +582,10 @@ flow(
     status.status(200);
     const { configured, provider } = status.json<{ configured: boolean; provider: string }>();
     if (!configured) {
-      await ctx.step("managed git unconfigured → POST /provision 503 naming the provider; no project registered", async () => {
+      await ctx.step("managed git unconfigured → POST /provision naming the provider 503 naming it; no project registered", async () => {
         const name = ctx.fixtures.name("unconfigured");
-        const r = await owner.post("/v1/projects/provision", { name });
+        // Named: with config volumes the default, a create that names no provider makes a workspace with no repository (PROJ-3).
+        const r = await owner.post("/v1/projects/provision", { name, provider });
         r.status(503).body().has("$.error", `Managed git provider "${provider}" is not configured on this server`);
         const list = await owner.get("/v1/workspaces");
         list.status(200);

@@ -76,8 +76,12 @@ import {
  * may run as), and the workspace's `untrusted_sessions` flag. The rule gate's
  * project rules and the flag are read once per request (`requestMemo`), not
  * once by the gate and again by the gateway.
+ *
+ * One read is the audit row's, off the request path: a session token with no
+ * service account (My Kortix while its person drives it) names its agent, read
+ * from the session row (`agentAttributionForSnapshot`).
  */
-const CALL_STATEMENT_BUDGET = 22;
+const CALL_STATEMENT_BUDGET = 23;
 
 const AGENT = 'main';
 const CONNECTOR_SLUG = 'stub';
@@ -298,4 +302,9 @@ test('one connector call reads a bounded number of statements', async () => {
   const res2 = await callConnector();
   expect(res2.status).toBe(200);
   expect(dbStatementCount(res2)).toBeLessThanOrEqual(CALL_STATEMENT_BUDGET);
+
+  // The header also places the time: the call's marks, ms since the request started, in the order reached.
+  const marks = [...(res2.headers.get('Server-Timing') ?? '').matchAll(/m-([\w-]+);dur=(\d+)/g)].map((m) => [m[1], Number(m[2])] as const);
+  expect(marks.map(([label]) => label)).toEqual(['principal', 'grant', 'manifest', 'manifest-end', 'grant-end', 'route', 'gw', 'exec', 'exec-end', 'route-end']);
+  expect(marks.every(([, ms], i) => i === 0 || ms >= marks[i - 1]![1])).toBe(true);
 });

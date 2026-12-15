@@ -40,6 +40,7 @@ import {
 import { shouldFocusEditorFromPadding } from './composer-logic';
 import { ComposerToolbar } from './composer-toolbar';
 import { ComposerUnderbar, type ComposerUnderbarProps } from './composer-underbar';
+import type { ContextUsage } from './context-usage';
 import { ChatInputOverridesProvider } from './chat-input/chat-input-overrides';
 import type { ComposerEditorHandle } from './editor/composer-editor';
 import { controlToOpenFor, type SlashAction } from './menus/slash-actions';
@@ -50,7 +51,7 @@ import { useUiHostConfig } from '../../providers/ui-provider';
 
 /** What the attach picker offers when the host names no list. */
 const DEFAULT_ATTACH_ACCEPT =
-  'image/*,.pdf,.txt,.md,.json,.csv,.xml,.yaml,.yml,.toml,.js,.ts,.jsx,.tsx,.py,.rb,.go,.rs,.java,.c,.cpp,.h,.css,.html,.vue,.svelte,.log,.sql,.zip,.tar,.gz,.rar';
+  'image/*,video/*,.pdf,.txt,.md,.json,.csv,.xml,.yaml,.yml,.toml,.js,.ts,.jsx,.tsx,.py,.rb,.go,.rs,.java,.c,.cpp,.h,.css,.html,.vue,.svelte,.log,.sql,.zip,.tar,.gz,.rar';
 
 const ComposerEditorLazy = lazy(() =>
   import('./editor/composer-editor').then((mod) => ({ default: mod.ComposerEditor })),
@@ -100,7 +101,8 @@ export interface ComposerCardDerived {
   /** The recalled prompt on screen, 1-based, oldest first; `null` for the draft. */
   historyPosition: { index: number; total: number } | null;
   setIsEmpty: Dispatch<SetStateAction<boolean>>;
-  handleDocChange: (doc: JSONContent, isEmpty: boolean) => void;
+  handleDocChangeLazy: (getDoc: () => JSONContent, isEmpty: boolean, hasDriveChip: boolean) => void;
+  contextUsage?: ContextUsage;
   allSessions: ReturnType<typeof useRuntimeSessions>['data'];
   slashActions: SlashAction[];
   handleSelectAction: (action: SlashAction) => void;
@@ -157,7 +159,8 @@ export function ComposerCard({
   handleArrowDownAtEnd,
   historyPosition,
   setIsEmpty,
-  handleDocChange,
+  handleDocChangeLazy,
+  contextUsage,
   allSessions,
   slashActions,
   handleSelectAction,
@@ -197,6 +200,7 @@ export function ComposerCard({
   lockForApproval = false,
   questionButtonLabel = null,
   questionActive = false,
+  cardTab,
   submitLabel = null,
   questionCanAct = true,
   escCount = 0,
@@ -413,6 +417,7 @@ export function ComposerCard({
         underbar stays outside it. Always this one wrapper, so docking never
         remounts the card (and its editor); without an ask it is `display: contents`. */}
     <div className={questionActive ? COMPOSER_DOCK_TRAY_BOTTOM_CLASS : 'contents'}>
+    {questionActive ? null : cardTab}
     <div
       ref={cardRef}
       // `inline` only: the card is one row (attach, text, send). A host styles the
@@ -425,7 +430,7 @@ export function ComposerCard({
       className={cn(
         // The global border (`border`: 0.8px `border-border`), like every other
         // surface. No shadow: it sits in the page, flat.
-        'bg-background relative isolate z-10 w-full rounded-xl border',
+        'bg-background relative isolate z-10 w-full rounded-2xl border',
         // `inline` draws its own even inset (below); the full composer keeps its top band,
         // and so does `inline` while tiles sit above the text.
         collapsed || (inline && attachedFiles.length === 0 && pastes.length === 0) ? 'pt-0' : 'pt-3',
@@ -442,9 +447,11 @@ export function ComposerCard({
         !questionActive && notice && 'rounded-t-none',
         !questionActive &&
           '[[data-composer-stack]:has(>[data-composer-strip]:not(:empty))+&]:rounded-t-none',
+        // A host tab on the top edge (`cardTab`, `data-composer-tab`) sits on this corner.
+        '[[data-composer-tab]+&]:rounded-tl-none',
         // Docked ask: the card sits inset on the muted tray
         // (`COMPOSER_DOCK_TRAY_CLASS`), fully rounded, concentric with it.
-        questionActive && 'rounded-lg',
+        questionActive && 'rounded-xl',
       )}
     >
       {/* What the dimmed card is asking for. Without it the drag state said
@@ -455,7 +462,7 @@ export function ComposerCard({
           aria-hidden
           className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center"
         >
-          <span className="text-foreground bg-sidebar/80 rounded-md px-3 py-1.5 text-sm font-medium">
+          <span className="text-foreground bg-sidebar/80 rounded-lg px-3 py-1.5 text-sm font-medium">
             {tHardcodedUi.raw('i18nComplete.text1ab1b095c1ed')}
           </span>
         </div>
@@ -465,7 +472,7 @@ export function ComposerCard({
         <DictationGlow
           active={dictation.phase === 'recording'}
           level={dictation.level}
-          radiusClassName={questionActive ? 'rounded-lg' : 'rounded-xl'}
+          radiusClassName={questionActive ? 'rounded-xl' : 'rounded-2xl'}
         />
       )}
 
@@ -538,7 +545,7 @@ export function ComposerCard({
               : inline
                 ? // Open: the same inset as one row on every side, and a shorter scroll (70% of the full composer's).
                   'flex min-w-0 flex-col p-1.5 [&_[contenteditable]]:max-h-[31vh] sm:[&_[contenteditable]]:max-h-[28vh]'
-                : 'flex min-w-0 flex-col px-2 pb-2',
+                : 'flex min-w-0 flex-col px-1.5 pb-1.5',
             lockForApproval && 'composer-locked-approval',
             (attachedFiles.length > 0 || pastes.length > 0) && 'pt-3',
           )}
@@ -563,7 +570,7 @@ export function ComposerCard({
               collapsed
                 ? // One line, centred on the buttons: no empty min-height under it, and the paperclip's own inset as the gap.
                   // Up 1px: the line box centres the descenders too, so the letters sat ~1.5px under the icons' centre.
-                  'col-start-2 row-start-1 -translate-y-px py-1 pr-1 pl-0 [&_[contenteditable]]:min-h-0' : inline ? 'px-1.5 pt-2 pb-3' : 'px-1 pb-9',
+                  'col-start-2 row-start-1 -translate-y-px py-1 pr-1 pl-0 [&_[contenteditable]]:min-h-0' : inline ? 'px-1.5 pt-2 pb-3' : 'px-1 pb-4 sm:pb-9',
             )}
             onMouseDown={(e) => {
               if (
@@ -594,7 +601,7 @@ export function ComposerCard({
                 onArrowUpAtStart={handleArrowUpAtStart}
                 onArrowDownAtEnd={handleArrowDownAtEnd}
                 onEmptyChange={setIsEmpty}
-                onDocChange={handleDocChange}
+                onDocChangeLazy={handleDocChangeLazy}
                 agents={agents}
                 sessions={allSessions ?? []}
                 currentSessionId={sessionId}
@@ -641,6 +648,7 @@ export function ComposerCard({
                   noAccessibleAgents={noAccessibleAgents}
                   agentLocked={agentLocked}
                   messages={hideContextMeter ? undefined : messages}
+                  contextUsage={hideContextMeter ? undefined : contextUsage}
                   models={models}
                   selectedModel={availableSelectedModel}
                   onContextClick={hideContextMeter ? undefined : onContextClick}
@@ -740,6 +748,7 @@ export function ComposerCard({
         noAccessibleAgents={noAccessibleAgents}
         agentLocked={agentLocked}
         messages={hideContextMeter ? undefined : messages}
+        contextUsage={hideContextMeter ? undefined : contextUsage}
         models={models}
         selectedModel={availableSelectedModel}
         onContextClick={hideContextMeter ? undefined : onContextClick}

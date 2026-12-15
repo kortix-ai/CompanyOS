@@ -21,8 +21,22 @@ interface AppTemplate {
   deployOrder: (name: string) => string[];
   /** Project secrets the launch writes, each right after its App deploys. */
   secrets?: (name: string) => AppTemplateSecret[];
-  /** Printed after the deploy: the commands that finish the setup. */
-  nextSteps: (name: string) => string[];
+  /**
+   * Printed after the deploy: the commands that finish the setup.
+   * `projectFolder` is the folder of the workspace's project folder that
+   * holds the App's files (`kortix apps source <name>`; through a link, the
+   * folder it leads to), or null when the source is `apps/<name>` of the
+   * checkout. Every session of the workspace mounts the
+   * project folder, and it has a size cap: with it, the steps install and
+   * build only in the stage folder (`kortix apps stage <name>`). Every step
+   * starts in the checkout and stands alone: it sets what it needs and leaves
+   * the shell where it was, so the steps run in order in one shell or each in
+   * a new shell, as an agent's bash tool runs them. A step that works outside
+   * the checkout (the stage folder) enters it in a subshell, so each
+   * `kortix apps` call runs where it finds kortix.yaml. A path a step prints
+   * is shell-quoted.
+   */
+  nextSteps: (name: string, projectFolder: string | null) => string[];
 }
 
 /** A project secret whose value is the last line `command` prints on a machine of the App `app`. */
@@ -30,6 +44,12 @@ export interface AppTemplateSecret {
   name: string;
   app: string;
   command: string[];
+}
+
+/** `text` as one shell word: as it is when it holds only safe characters, else single-quoted. */
+/** `text` as one shell word: as it is when it is plain, else single-quoted. */
+export function shellWord(text: string): string {
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`;
 }
 
 /** `crm-data` → `CRM_DATA`: a slug as an env name. */
@@ -244,11 +264,18 @@ const CONNECTOR_SERVER = String.raw`// Kortix connector server: edit connector.j
 // Kortix reads GET /kortix/connector when the App deploys: the actions and
 // events connector.js declares. An agent's action call arrives as
 // POST /kortix/actions/<name> with { input, account: { label, credential } }:
-// the credential of the account the call runs on, for this one call.
+// the credential of the account the call runs on, for this one call. The third
+// argument of run() is the caller Kortix signed into the request: who called
+// (userId, email, name, role, groups: a person, or an agent's service account),
+// the agent and who asked it (agent.onBehalfOfUserId), and the approval when a
+// person approved the call first (approval). Null when nothing verifies.
 // POST /tick (an "every" trigger that targets this App) runs poll() and posts
 // the events some trigger listens to as connector.<slug>.<type>.
+const crypto = require('node:crypto');
 const http = require('node:http');
 const connector = require('./connector.js');
+
+const VIEWER_SECRET = String(process.env.KORTIX_APP_VIEWER_SECRET || '');
 
 const PORT = Number(process.env.PORT || 3000);
 const EVENTS_URL = String(process.env.KORTIX_APP_EVENTS_URL || '');
@@ -262,6 +289,29 @@ function manifest() {
       const action = entry[1];
       return { name: entry[0], title: action.title, description: action.description, risk: action.risk, input_schema: action.input_schema };
     }),
+  };
+}
+
+// The caller Kortix signed into x-kortix-app-viewer (HMAC-SHA256 with this
+// App's KORTIX_APP_VIEWER_SECRET), or null. A forged or expired one is null.
+function caller(req) {
+  const parts = String(req.headers['x-kortix-app-viewer'] || '').split('.');
+  if (!VIEWER_SECRET || parts.length !== 2) return null;
+  const expected = crypto.createHmac('sha256', VIEWER_SECRET).update('kortix-app-viewer:v1\0').update(parts[0]).digest('base64url');
+  const given = Buffer.from(parts[1]);
+  const want = Buffer.from(expected);
+  if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) return null;
+  let p;
+  try { p = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8')); } catch (e) { return null; }
+  if (!p || p.v !== 1 || typeof p.userId !== 'string' || typeof p.exp !== 'number' || p.exp * 1000 <= Date.now()) return null;
+  return {
+    userId: p.userId,
+    email: p.email || null,
+    name: p.name || null,
+    role: p.role || null,
+    groups: Array.isArray(p.groups) ? p.groups : [],
+    agent: p.agent || null,
+    approval: p.approval || null,
   };
 }
 
@@ -309,7 +359,7 @@ http.createServer(async function (req, res) {
       const action = (connector.actions || {})[name];
       if (!action) return send(res, 404, { error: 'No action ' + name });
       const body = await read(req);
-      return send(res, 200, await action.run(body.input || {}, body.account || {}));
+      return send(res, 200, await action.run(body.input || {}, body.account || {}, caller(req)));
     }
     if (req.method === 'POST' && path === '/tick') return send(res, 200, await tick());
     send(res, 404, { error: 'Not found' });
@@ -327,6 +377,10 @@ const CONNECTOR_DEFINITION = String.raw`// What this connector emits and what it
 // with "subject" and "data" as you post them. Triggers react to them.
 // actions: agents call them through Kortix (kortix connectors call <slug> <name>),
 // with the account's credential in account.credential for that one call.
+// risk: 'read' runs; 'write' and 'destructive' ask a person first by default.
+// run(input, account, caller): caller.userId is who called (a person, or the
+// agent itself); caller.agent names the agent and who asked it (null for a
+// person's own call); caller.approval is set when a person approved first.
 // poll: optional. POST /tick calls it; return new events (each with a stable
 // id: Kortix records an id once). Only the types a trigger listens to are posted.
 
@@ -350,8 +404,9 @@ module.exports = {
       description: 'The newest items in the source system.',
       risk: 'read',
       input_schema: { type: 'object', properties: { limit: { type: 'number' } } },
-      run: async function (input, account) {
+      run: async function (input, account, caller) {
         // Call the source system's API with account.credential here.
+        // caller: who asked (see above). Record caller.userId as the author.
         return { items: [{ id: 'example-1', name: 'Example item' }].slice(0, input.limit || 10) };
       },
     },
@@ -417,13 +472,38 @@ export const APP_TEMPLATES: Record<string, AppTemplate> = {
     secrets: (name) => [
       { name: `${slugEnvName(name)}_ADMIN_KEY`, app: name, command: ['sh', '-c', 'cd /convex && ./generate_admin_key.sh'] },
     ],
-    nextSteps: (name) => [
-      `mkdir -p apps/${name} && cd apps/${name} && npm i convex@${CONVEX_CLI_VERSION}   # the App's code: apps/${name}/convex (any folder works; this is the default)`,
-      `export CONVEX_SELF_HOSTED_URL=<${name} URL> CONVEX_SELF_HOSTED_ADMIN_KEY="$${slugEnvName(name)}_ADMIN_KEY"   # in apps/${name}, for the convex CLI (a session has the secret in its env)`,
-      `kortix apps auth-env ${name} | while IFS='=' read -r k v; do printf '%s' "$v" | npx convex env set "$k"; done   # Kortix sign-in`,
-      `npx convex@${CONVEX_CLI_VERSION} deploy   # push your functions (convex/auth.config.ts: the kortix-apps skill, sign-in)`,
-      `Apps tab → ${name} → Dashboard   # the Convex dashboard, signed in (project admins)`,
-    ],
+    nextSteps: (name, projectFolder) => {
+      // The convex CLI reads the App's URL and the admin key from its environment. Each step that runs it
+      // sets them for that command alone, so no step depends on the shell state of an earlier step.
+      // The placeholder is single-quoted: pasted unreplaced, it sets a wrong URL and the convex CLI fails. Unquoted,
+      // `<` and `>` are redirections, and a folder named like the App would create a file named after the admin key.
+      const connect = `CONVEX_SELF_HOSTED_URL='<${name} URL>' CONVEX_SELF_HOSTED_ADMIN_KEY="$${slugEnvName(name)}_ADMIN_KEY"`;
+      const urlFrom = `<${name} URL> is the App's URL: kortix apps show ${name} --json, field .app.url`;
+      const install = `{ [ -f package.json ] || npm init -y >/dev/null; } && npm i convex@${CONVEX_CLI_VERSION}`;
+      const signIn = `while IFS='=' read -r k v; do printf '%s' "$v" | ${connect} npx convex env set "$k"; done`;
+      const deploy = `${connect} npx convex@${CONVEX_CLI_VERSION} deploy`;
+      const dashboard = `Apps tab → ${name} → Dashboard   # the Convex dashboard, signed in (project admins)`;
+      if (projectFolder === null) {
+        // Each step enters apps/<name> in a subshell: the shell stays in the checkout, where every step starts.
+        return [
+          `mkdir -p apps/${name} && (cd apps/${name} && ${install})   # the App's code: apps/${name}/convex (any folder works; this is the default)`,
+          `(cd apps/${name} && kortix apps auth-env ${name} | ${signIn})   # Kortix sign-in (a session has the admin key in its env); ${urlFrom}`,
+          `(cd apps/${name} && ${deploy})   # push your functions (convex/auth.config.ts: the kortix-apps skill, sign-in); ${urlFrom}`,
+          dashboard,
+        ];
+      }
+      // The code stays in the project folder; npm and the convex CLI run in the stage folder, a copy outside it.
+      // `kortix apps source` and `stage` find kortix.yaml only from the checkout: each step enters the stage
+      // folder in a subshell, so the shell stays in the checkout.
+      const build = `BUILD="$(kortix apps stage ${name})"`;
+      const folder = shellWord(projectFolder);
+      return [
+        `SRC="$(kortix apps source ${name})" && mkdir -p "$SRC" && ${build} && (cd "$BUILD" && ${install} && cp package.json package-lock.json "$SRC"/)   # run each step from the checkout: npm installs in the stage folder, never in the project folder, and package.json goes back to ${folder}; each stage replaces the stage folder's files, not node_modules; the App's code: ${shellWord(`${projectFolder}/convex`)}`,
+        `${build} && kortix apps auth-env ${name} | (cd "$BUILD" && ${signIn})   # Kortix sign-in (a session has the admin key in its env); ${urlFrom}`,
+        `${build} && (cd "$BUILD" && ${deploy})   # after each edit in ${folder}: stage copies it, then push your functions (convex/auth.config.ts: the kortix-apps skill, sign-in); ${urlFrom}`,
+        dashboard,
+      ];
+    },
   },
 };
 
@@ -452,9 +532,10 @@ APP_TEMPLATES.watcher = {
     [`apps/${name}/watch.js`]: WATCHER_CHECK,
   }),
   deployOrder: (name) => [name],
-  nextSteps: (name) => [
-    `apps/${name}/watch.js   # edit check(): what to watch; it returns what is true now`,
-    `kortix apps deploy apps/${name}   # after each edit`,
+  // A Dockerfile App: the platform builds it, so no step installs anything.
+  nextSteps: (name, projectFolder) => [
+    `${shellWord(`${projectFolder ?? `apps/${name}`}/watch.js`)}   # edit check(): what to watch; it returns what is true now`,
+    projectFolder === null ? `kortix apps deploy apps/${name}   # after each edit` : `kortix apps deploy --manifest-app ${name}   # after each edit`,
     `kortix triggers add ${name}-work --type log --event "app.${name}.status.changed" --expect-event-within 30m --prompt "…" --apply   # the work, first`,
     `kortix apps events emit ${name} status.changed --data '{"status":"Test"}' --wait   # prove the work runs (a test- id)`,
     `kortix triggers add ${name}-check --every 5m --target-app ${name} --target-path /tick --apply   # then the check: no session, no model`,
@@ -487,9 +568,11 @@ APP_TEMPLATES.connector = {
     [`apps/${name}/connector.js`]: CONNECTOR_DEFINITION,
   }),
   deployOrder: (name) => [name],
-  nextSteps: (name) => [
-    `apps/${name}/connector.js   # its events, its actions, and poll() when the source cannot push`,
-    `kortix apps deploy apps/${name}   # Kortix reads GET /kortix/connector on every deploy`,
+  nextSteps: (name, projectFolder) => [
+    `${shellWord(`${projectFolder ?? `apps/${name}`}/connector.js`)}   # its events, its actions, and poll() when the source cannot push`,
+    projectFolder === null
+      ? `kortix apps deploy apps/${name}   # Kortix reads GET /kortix/connector on every deploy`
+      : `kortix apps deploy --manifest-app ${name}   # Kortix reads GET /kortix/connector on every deploy`,
     `kortix.yaml: connectors: - slug: ${name}, provider: app, app: ${name}   # then kortix ship`,
     `kortix triggers add ${name}-new --type log --event "connector.${name}.item.created" --prompt "New item {{ event.data.name }}" --apply   # react to its events`,
     `kortix triggers add ${name}-poll --every 5m --target-app ${name} --target-path /tick --apply   # poll, if the source cannot push`,

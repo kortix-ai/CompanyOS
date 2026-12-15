@@ -18,12 +18,23 @@ import { spawnSync } from 'node:child_process';
 // expo-router -> query-string 7.1.3, to parse the app's own URLs on the device.
 // The only fix, 0.5.1, is ESM-only, and query-string 7 loads it with require().
 // Remove the exception when expo-router leaves query-string 7.
+// Exception: 3 css-what advisories of 2026-12-10 (GHSA-4x64-245j-54h4,
+// GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff: deeply nested or crafted CSS
+// selectors). Each needs an attacker's selector. css-what parses only our own
+// selectors at build time: blume's node-html-parser and epub-gen-memory on the
+// docs, and svgo (svgr, react-native-svg-transformer) on our SVG files. The
+// mobile app ships react-native-svg without its css entry, which nothing
+// imports. The only fix, 8.1.0, is ESM-only, and css-select 4 and 5 load it
+// with require(). Remove the exception when css-select ships on css-what 8.1+.
 const IGNORE = new Set([
   'GHSA-q84f-53jg-9ppm',
   'GHSA-r4xp-prcw-77qf',
   'GHSA-965c-763c-88jm',
   'GHSA-44jh-23m7-hpcf',
   'GHSA-qr28-fpjm-wq7f',
+  'GHSA-4x64-245j-54h4',
+  'GHSA-2xp8-p559-r942',
+  'GHSA-9j36-46c5-8qff',
 ]);
 // Exception by path: tar 7 below the packages listed here. Every tar advisory
 // of 2026-12-01/02 (symlink escapes, PAX parsing) has its only fix in tar 8,

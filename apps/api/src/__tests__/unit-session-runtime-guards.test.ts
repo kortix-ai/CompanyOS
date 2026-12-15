@@ -21,6 +21,7 @@ import {
   projectSpaces,
   projects,
   sessionLifecycleCommands,
+  sessionTurns,
   sessionSandboxes,
 } from '@kortix/db';
 import type { SQL } from 'drizzle-orm';
@@ -204,6 +205,7 @@ function resetState() {
     initiatorId: null,
     spaceId: null,
     groupId: null,
+    reachedByOthersAt: null,
     secretsAllowlist: null,
     requiredConnectors: null,
     connectorBindingsInheritUnbound: false,
@@ -789,6 +791,8 @@ mock.module('../shared/db', () => ({
               : []
             : [];
         return {
+          // No ended turns in this fixture. The list reads the latest one per session.
+          innerJoinLateral: async () => [],
           leftJoin: (_joined: unknown) => ({
             where: (_predicate?: unknown) => ({
               then: (
@@ -817,6 +821,7 @@ mock.module('../shared/db', () => ({
             Promise.resolve(table === projectSecrets ? secretRows : table === sessionSandboxes ? sessionSandboxRows : []).then(resolve, reject);
           },
           orderBy: () => {
+            if (table === sessionTurns) return { limit: () => ({ as: () => fields }) };
             if (table === sessionLifecycleCommands) {
               lifecycleDrainClaimWhere = predicate ?? null;
               return { limit: async () => [] };
@@ -971,6 +976,7 @@ mock.module('../shared/db', () => ({
             initiatorId: values.initiatorId ?? null,
             spaceId: values.spaceId ?? null,
             groupId: values.groupId ?? null,
+            reachedByOthersAt: values.reachedByOthersAt ?? null,
             secretsAllowlist: values.secretsAllowlist ?? null,
             requiredConnectors: null,
             connectorBindingsInheritUnbound: values.connectorBindingsInheritUnbound ?? false,

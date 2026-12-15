@@ -102,6 +102,8 @@ export const WORKSPACE_KEY_CLASSES = {
     'credit_code_redemptions',
   ],
   workspace_owned: [
+    // An access request (2026-12-13, #14442): account_id and project_id NOT NULL.
+    'access_grant_requests',
     // App custom domains (2026-12-05, #13778) and Browser accounts (#13788): both keys NOT NULL.
     'app_domains',
     'browser_account_runs',
@@ -179,6 +181,13 @@ export const WORKSPACE_KEY_CLASSES = {
     'usage_events',
   ],
   project_only: [
+    // An agent's access to a connector account (kortix-surface, 2026-12-03).
+    'agent_connector_access',
+    // The files a person picks for new sessions of an agent (2026-12-13, #14462): project_id only.
+    'agent_file_defaults',
+    // Bots v1 (2026-12-11): a primary agent's profile switches and each person's 1:1 chat with it.
+    'agent_chats',
+    'agent_profiles',
     'artifact_folders',
     'bots',
     // The workspace calendar (removed 2026-12-04; the tables drop one release later): items and their comments carry project_id only.
@@ -213,6 +222,7 @@ export const WORKSPACE_KEY_CLASSES = {
     'chrome_grants',
     // A config volume's compiled config per version (Config Volume Plan P3.3, 2026-12-02).
     'config_compiled',
+    'config_git_exports',
     'config_release_failures',
     'config_release_heads',
     'config_releases',
@@ -249,6 +259,8 @@ export const WORKSPACE_KEY_CLASSES = {
     'room_members',
     'session_peer_messages',
     'session_tasks',
+    // Step timings of a session's boots and prompts (2026-12-07); deleted after 90 days.
+    'session_timings',
     'session_tool_approvals',
     'teams_pending_uploads',
     'trigger_watchers',

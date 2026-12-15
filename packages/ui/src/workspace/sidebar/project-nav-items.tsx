@@ -360,8 +360,8 @@ function NavItem({ id, projectId, counts }: { id: NavRowId; projectId: string; c
 }
 
 /**
- * The nav rows with `kortix_bot` on: Tasks first, then the same rows as with
- * the flag off. Their order and visibility come from "Customize sidebar", and
+ * The nav rows with `kortix_bot` on: the same rows as with the flag off (no
+ * Tasks row; an Agent's tasks open from its chat header). Their order and visibility come from "Customize sidebar", and
  * the last row is More (the rows moved under it, Agent templates, then
  * "Customize sidebar"). The Bots block is not here: the host draws it after
  * these rows, before Pinned and Sessions.
@@ -369,7 +369,6 @@ function NavItem({ id, projectId, counts }: { id: NavRowId; projectId: string; c
 export const ProjectBotNavItems = memo(function ProjectBotNavItems({ projectId }: { projectId: string }) {
   return (
     <>
-      <NavItem id="tasks" projectId={projectId} counts />
       <ProjectNavItems projectId={projectId} bots={false} />
     </>
   );

@@ -686,13 +686,15 @@ function BotHeader({
         ) : null}
       </div>
       {/* Who the chat is with, centred and hanging below the bar: the mark, then its name in a pill that opens
-          the details. The messages dissolve under both (the conversation's top fade). */}
+          the settings. The messages dissolve under both (the conversation's top fade). */}
       <div className="pointer-events-none absolute top-2 left-1/2 z-20 flex max-w-[50%] -translate-x-1/2 flex-col items-center gap-1">
         <BotMarkTile bot={bot} size={21} tile={40} />
+        {/* The name opens the Agent's settings; a person who cannot change them gets the details panel. */}
         <button
           type="button"
-          onClick={onToggleDetails}
-          aria-label={t('chatHeader.details')}
+          onClick={onOpenSettings ?? onToggleDetails}
+          aria-label={onOpenSettings ? t('header.settings') : t('chatHeader.details')}
+          aria-haspopup={onOpenSettings ? 'dialog' : undefined}
           className="bg-background text-foreground hover:bg-hover focus-visible:ring-ring pointer-events-auto flex h-7 max-w-full min-w-0 items-center gap-0.5 rounded-full border pr-2 pl-3 text-sm font-medium outline-none transition-colors duration-(--duration-fast) select-none focus-visible:ring-2"
         >
           <h1 className="min-w-0 truncate">{bot.name}</h1>

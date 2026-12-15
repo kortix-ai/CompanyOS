@@ -366,7 +366,10 @@ export async function createAgentBot(project: ProjectRow, actor: BotActor, input
   const resumed = roster.bots.find((bot) => !bot.builtin && bot.title === input.name.trim() && state.pendingCreate(bot.slug))?.slug ?? null;
   // An `/Agents/<slug>` folder a removed agent left on the Drive: a new Bot never mounts another agent's files.
   const slug = resumed ?? botSlugFor(input.agent_name?.trim() || input.name, new Set([...roster.agentKeys, ...state.taken, ...folders]));
-  // The reservation (owner, restrictive capability list) exists before the agent or its grant does: the agent never
+  // D11: the new Bot gets the capabilities whose workspace flag is on now, as an explicit list.
+  // A flag turned on later adds nothing to it.
+  const capabilities = resolveAgentCapabilities(project.metadata, null);
+  // The reservation (owner, empty capability list) exists before the agent or its grant does: the agent never
   // runs, even for a moment, with every workspace capability, and never exists without an owner.
   // No reservation: another create holds this slug (a stale roster), so this request writes nothing.
   if (!(await reserveBotProfile(project.projectId, slug, actor.userId))) createRaced();
@@ -386,7 +389,7 @@ export async function createAgentBot(project: ProjectRow, actor: BotActor, input
   // Only this creator's reservation is finished: a Team Bot drops the creator as owner here.
   // The agent block and the grant exist, so the Bot is created even when the finish fails.
   // A failed finish means its profile was edited meanwhile (a capability switch): the edit is kept.
-  if (!(await finishBotProfile(project.projectId, slug, ownerUserId, actor.userId)) && ownerUserId === null) {
+  if (!(await finishBotProfile(project.projectId, slug, ownerUserId, actor.userId, capabilities)) && ownerUserId === null) {
     await releaseBotProfileOwner(project.projectId, slug, actor.userId);
   }
   try {
@@ -409,7 +412,7 @@ export async function createAgentBot(project: ProjectRow, actor: BotActor, input
     const facts = await loadBotFacts(project, actor, { ...roster, bots: [bot] });
     facts.mayRun.add(slug);
     facts.grants.set(slug, visibility === 'workspace' ? [{ principalType: 'project', principalId: project.projectId }] : [{ principalType: 'user', principalId: actor.userId }]);
-    facts.profiles.set(slug, { ownerUserId: visibility === 'private' ? actor.userId : null, driveEnabled: true, capabilities: [], createdAt: new Date(), updatedAt: new Date() });
+    facts.profiles.set(slug, { ownerUserId: visibility === 'private' ? actor.userId : null, driveEnabled: true, capabilities: [...capabilities], createdAt: new Date(), updatedAt: new Date() });
     facts.prompts.set(slug, instructions);
     return serializeBot(project, bot, actor, facts);
   }

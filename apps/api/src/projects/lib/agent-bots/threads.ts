@@ -43,7 +43,7 @@ import { BOT_SESSION_SOURCE } from '../bots/keys';
 import type { ProjectRow } from '../serializers';
 import { sessionContinues, upsertAgentChat } from './chat';
 import { finishAgentChatRun, reopenAgentChatRun, type ReadyAgentChatTask } from './runs';
-import { fileKindOf, insertChatMessage, postedFilePath, serializeChatMessage, stableMessageId } from './messages';
+import { fileKindOf, postedFilePath, postThreadNotice, serializeChatMessage } from './messages';
 import { botKindOf } from './task-events';
 import { AgentBotError, botInvalid, loggedError } from './types';
 
@@ -410,19 +410,7 @@ function followUpPrompt(message: MessageRow): string {
 
 /** An outcome the worker cannot report itself, stored in the thread (`source: notice`). Never throws. */
 async function postNotice(chatId: string, root: string, key: string, text: string): Promise<void> {
-  await insertChatMessage({
-    messageId: stableMessageId(`agent-chat-notice:${key}`),
-    chatId,
-    author: 'agent',
-    source: 'notice',
-    userId: null,
-    sessionId: null,
-    runId: null,
-    taskId: null,
-    threadRootId: root,
-    text,
-    files: [],
-  }).catch(warn('notice not stored', { chat_id: chatId }));
+  await postThreadNotice(chatId, root, key, text);
 }
 
 /** Known refusal codes of a session create, as a sentence a person reads. */

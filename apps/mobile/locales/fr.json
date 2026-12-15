@@ -1544,7 +1544,11 @@
       "earlierConversation": "Conversation précédente",
       "viewWork": "Voir le travail",
       "notFoundTitle": "Cet agent n’existe plus",
-      "notFoundDescription": "Il a été supprimé, ou vous ne pouvez pas l’utiliser."
+      "notFoundDescription": "Il a été supprimé, ou vous ne pouvez pas l’utiliser.",
+      "threadNeedsInput_one": "Un fil attend votre réponse",
+      "threadNeedsInput_other": "{{count}} fils attendent votre réponse",
+      "answerInThread": "Répondre",
+      "answerFailed": "Impossible d'envoyer la réponse. Réessayez."
     }
   }
 }

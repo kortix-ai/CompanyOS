@@ -212,6 +212,28 @@ describe('create', () => {
     expect(profile).toMatchObject({ ownerUserId: A, driveEnabled: true, capabilities: [] });
   });
 
+  test('a new Bot starts with the capabilities the workspace has on at create time, as an explicit list', async () => {
+    const profileOf = async (agentName: string) =>
+      (await db.select().from(agentProfiles).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, agentName))))[0];
+    await db.update(projects).set({ metadata: { experimental: { kortix_bot: true, agent_vault: true, agent_payments: false } } }).where(eq(projects.projectId, PROJECT));
+    try {
+      const vault = await req('POST', '/bots', A, { name: 'Vault Clerk' });
+      expect(vault.status).toBe(201);
+      expect((await profileOf('vault-clerk'))?.capabilities).toEqual(['vault']);
+      expect(vault.body.capabilities).toEqual(['vault']);
+      // A flag turned on later is not added: the list stays as it was written.
+      await db.update(projects).set({ metadata: { experimental: { kortix_bot: true, agent_vault: true, agent_payments: true } } }).where(eq(projects.projectId, PROJECT));
+      expect((await req('GET', '/bots/vault-clerk', A)).body.capabilities).toEqual(['vault']);
+      // No capability flag on: an empty list.
+      await db.update(projects).set({ metadata: { experimental: { kortix_bot: true } } }).where(eq(projects.projectId, PROJECT));
+      const none = await req('POST', '/bots', A, { name: 'Plain Clerk' });
+      expect(none.status).toBe(201);
+      expect((await profileOf('plain-clerk'))?.capabilities).toEqual([]);
+    } finally {
+      await db.update(projects).set({ metadata: { experimental: { kortix_bot: true } } }).where(eq(projects.projectId, PROJECT));
+    }
+  });
+
   test('the same name again gets the next free slug', async () => {
     const res = await req('POST', '/bots', A, { name: 'Notes Keeper' });
     expect(res.status).toBe(201);
@@ -296,19 +318,19 @@ describe('create', () => {
     expect(await reserveBotProfile(PROJECT, 'race-desk', A)).toBe(true);
     // A second creator with a stale roster picked the same slug: no reservation, so nothing of theirs is written.
     expect(await reserveBotProfile(PROJECT, 'race-desk', OWNER)).toBe(false);
-    expect(await finishBotProfile(PROJECT, 'race-desk', null, OWNER)).toBe(false);
+    expect(await finishBotProfile(PROJECT, 'race-desk', null, OWNER, [])).toBe(false);
     const [row] = await db.select().from(agentProfiles).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'race-desk')));
     expect(row).toMatchObject({ ownerUserId: A, capabilities: [] });
     // The creator's own retry holds it again and finishes it.
     expect(await reserveBotProfile(PROJECT, 'race-desk', A)).toBe(true);
-    expect(await finishBotProfile(PROJECT, 'race-desk', A, A)).toBe(true);
+    expect(await finishBotProfile(PROJECT, 'race-desk', A, A, [])).toBe(true);
   });
 
   test('a Team Bot whose profile was edited before the finish keeps the edit and drops the creator as owner', async () => {
     expect(await reserveBotProfile(PROJECT, 'edit-desk', OWNER)).toBe(true);
     await grantBotToWorkspace({ accountId: ACCOUNT, projectId: PROJECT, slug: 'edit-desk', grantedBy: OWNER });
     await db.update(agentProfiles).set({ capabilities: ['vault'] }).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'edit-desk')));
-    expect(await finishBotProfile(PROJECT, 'edit-desk', null, OWNER)).toBe(false);
+    expect(await finishBotProfile(PROJECT, 'edit-desk', null, OWNER, [])).toBe(false);
     // Another person's release changes nothing.
     await releaseBotProfileOwner(PROJECT, 'edit-desk', A);
     expect((await db.select().from(agentProfiles).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'edit-desk'))))[0]?.ownerUserId).toBe(OWNER);
@@ -322,7 +344,7 @@ describe('create', () => {
     await grantBotToWorkspace({ accountId: ACCOUNT, projectId: PROJECT, slug: 'flip-desk', grantedBy: OWNER });
     // A concurrent update makes it Personal: the workspace grant goes, the creator stays owner.
     await setBotVisibility({ accountId: ACCOUNT, projectId: PROJECT, slug: 'flip-desk', visibility: 'private', ownerUserId: OWNER, grantedBy: OWNER });
-    expect(await finishBotProfile(PROJECT, 'flip-desk', null, OWNER)).toBe(false);
+    expect(await finishBotProfile(PROJECT, 'flip-desk', null, OWNER, [])).toBe(false);
     await releaseBotProfileOwner(PROJECT, 'flip-desk', OWNER);
     const [row] = await db.select().from(agentProfiles).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'flip-desk')));
     expect(row).toMatchObject({ ownerUserId: OWNER, capabilities: [] });
@@ -626,7 +648,8 @@ describe('chat', () => {
     const res = await req('POST', '/bots/ledger/chat?threads=1', B);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ bot_id: 'ledger', chat_id: before!.chatId, session_id: before!.currentSessionId, generation: 1, workers: [], member_count: 1 });
-    expect(res.body.previous_session_ids[0]).toBe(before!.currentSessionId);
+    // With no worker yet, `session_id` names the session from before threads: it is not repeated as an older one.
+    expect(res.body.previous_session_ids).not.toContain(before!.currentSessionId);
     const [after] = await db.select().from(agentChats).where(eq(agentChats.chatId, before!.chatId));
     expect([after!.currentSessionId, after!.generation]).toEqual([before!.currentSessionId, before!.generation]);
     const sessionsAfter = await db.select({ sessionId: projectSessions.sessionId }).from(projectSessions).where(eq(projectSessions.projectId, PROJECT));

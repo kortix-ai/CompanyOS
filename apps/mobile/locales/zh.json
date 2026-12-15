@@ -1537,7 +1537,11 @@
       "earlierConversation": "更早的对话",
       "viewWork": "查看工作",
       "notFoundTitle": "此智能体已不存在",
-      "notFoundDescription": "它已被删除，或你无权使用。"
+      "notFoundDescription": "它已被删除，或你无权使用。",
+      "threadNeedsInput_one": "有一个话题需要你的输入",
+      "threadNeedsInput_other": "{{count}} 个话题需要你的输入",
+      "answerInThread": "回答",
+      "answerFailed": "回答发送失败，请重试。"
     }
   }
 }

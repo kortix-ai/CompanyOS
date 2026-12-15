@@ -2,11 +2,19 @@
  * The pure rules behind an Agent chat (`AgentChatPage`, flag `kortix_bot`).
  * The chat is the stored messages (`useBotMessages`); each thread has its own
  * worker session on the server (`BotChat.workers`). A top-level message is a
- * thread root; a reply names its root in `thread_root_id`. No React, no I/O:
- * `agent-chat.test.ts` reads them directly.
+ * thread root; a reply names its root in `thread_root_id`. A worker's open
+ * question or permission (`SessionAsk`) shows as a card at the end of its
+ * thread. No React, no I/O: `agent-chat.test.ts` reads them directly.
  */
 
-import { ApiError, type BotChat, type BotMessage } from '@kortix/sdk';
+import {
+  ApiError,
+  type BotChat,
+  type BotMessage,
+  type PermissionRequest,
+  type QuestionRequest,
+  type SessionAsk,
+} from '@kortix/sdk';
 
 /** The tab-store page an Agent chat opens as: `page:agent:<botId>`. */
 const PAGE_PREFIX = 'page:agent:';
@@ -84,6 +92,8 @@ const FOLD_ABOVE = 4;
 export type AgentChatRow =
   | { kind: 'message'; key: string; message: BotMessage; threadId: string; first: boolean }
   | { kind: 'earlier'; key: string; threadId: string; count: number }
+  /** The thread worker's oldest open question or permission, answered in place. */
+  | { kind: 'ask'; key: string; threadId: string; ask: SessionAsk }
   | {
       kind: 'footer';
       key: string;
@@ -97,14 +107,16 @@ export type AgentChatRow =
 /**
  * The chat as rows, oldest first: per thread its root, a "Show N earlier
  * replies" row while it is folded (`expanded` does not hold it), the replies
- * shown, then a footer with the reply count, "Working…" and Reply. A notice
- * with no replies (a system line) gets no footer.
+ * shown, the oldest open ask of the thread's worker (`asks`, from
+ * `threadAsks`), then a footer with the reply count, "Working…" and Reply. A
+ * notice with no replies (a system line) gets no footer.
  */
 export function agentChatRows(
   threads: readonly AgentChatThread[],
   expanded: ReadonlySet<string>,
   working: ReadonlySet<string>,
-  workSessions: ReadonlyMap<string, string> = new Map()
+  workSessions: ReadonlyMap<string, string> = new Map(),
+  asks: ReadonlyMap<string, readonly SessionAsk[]> = new Map()
 ): AgentChatRow[] {
   const rows: AgentChatRow[] = [];
   for (const thread of threads) {
@@ -122,6 +134,8 @@ export function agentChatRows(
       first = false;
     }
     shown.forEach(push);
+    const ask = asks.get(rootId)?.[0];
+    if (ask) rows.push({ kind: 'ask', key: `ask:${rootId}`, threadId: rootId, ask });
     if (root?.source === 'notice' && replies.length === 0) continue;
     rows.push({
       kind: 'footer',
@@ -154,6 +168,78 @@ export function threadWorkSessions(
     if (reply?.session_id) sessions.set(thread.rootId, reply.session_id);
   }
   return sessions;
+}
+
+/**
+ * The open asks of each thread, oldest first: a question or permission whose
+ * session is that thread's worker (`workSessions`, from `threadWorkSessions`).
+ * Other kinds (approvals, access) are not answered in the chat.
+ */
+export function threadAsks(
+  asks: readonly SessionAsk[] | undefined,
+  workSessions: ReadonlyMap<string, string>
+): Map<string, SessionAsk[]> {
+  const rootBySession = new Map<string, string>();
+  for (const [rootId, sessionId] of workSessions) rootBySession.set(sessionId, rootId);
+  const byRoot = new Map<string, SessionAsk[]>();
+  const sorted = [...(asks ?? [])].sort((a, b) => (a.asked_at < b.asked_at ? -1 : a.asked_at > b.asked_at ? 1 : 0));
+  for (const ask of sorted) {
+    if (ask.kind !== 'question' && ask.kind !== 'permission') continue;
+    if (ask.kind === 'question' && !ask.question) continue;
+    if (ask.kind === 'permission' && !ask.permission) continue;
+    const rootId = rootBySession.get(ask.session_id) ?? rootBySession.get(ask.surface_session_id);
+    if (!rootId) continue;
+    const list = byRoot.get(rootId);
+    if (list) list.push(ask);
+    else byRoot.set(rootId, [ask]);
+  }
+  return byRoot;
+}
+
+/** A question ask as the card's request (`QuestionPrompt`). Mirrors `SessionPage`'s parked questions. */
+export function askAsQuestion(ask: SessionAsk): QuestionRequest {
+  return {
+    id: ask.request_id,
+    sessionID: ask.session_id,
+    questions: (ask.question?.questions ?? []) as QuestionRequest['questions'],
+  };
+}
+
+/** A permission ask as the card's request (`PermissionPromptCard`). Mirrors web's `BotAsks`. */
+export function askAsPermission(ask: SessionAsk): PermissionRequest {
+  const args = ask.permission?.args;
+  return {
+    id: ask.request_id,
+    sessionID: ask.session_id,
+    permission: ask.permission?.permission ?? '',
+    patterns: ask.permission?.patterns ?? [],
+    metadata: args && typeof args === 'object' ? (args as Record<string, unknown>) : {},
+    always: ['*'],
+  };
+}
+
+/** The status bar above the composer: the first thread (chat order) that waits on the person. */
+export interface ThreadNeedingInput {
+  rootId: string;
+  /** The root's text as one short line; empty when the root is not loaded. */
+  excerpt: string;
+  /** How many threads wait, `except` left out. */
+  count: number;
+}
+
+/**
+ * The thread the status bar names, or null when none waits. `except` (the
+ * thread the composer replies to now) is not named again.
+ */
+export function threadNeedingInput(
+  asksByRoot: ReadonlyMap<string, readonly SessionAsk[]>,
+  threads: readonly AgentChatThread[],
+  except?: string | null
+): ThreadNeedingInput | null {
+  const waiting = threads.filter((thread) => thread.rootId !== except && (asksByRoot.get(thread.rootId)?.length ?? 0) > 0);
+  const first = waiting[0];
+  if (!first) return null;
+  return { rootId: first.rootId, excerpt: threadExcerpt(first.root?.text ?? ''), count: waiting.length };
 }
 
 /**

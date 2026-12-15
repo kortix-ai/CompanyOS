@@ -1545,7 +1545,11 @@
       "earlierConversation": "Earlier conversation",
       "viewWork": "View work",
       "notFoundTitle": "This agent is gone",
-      "notFoundDescription": "It was removed, or you cannot use it."
+      "notFoundDescription": "It was removed, or you cannot use it.",
+      "threadNeedsInput_one": "A thread needs your input",
+      "threadNeedsInput_other": "{{count}} threads need your input",
+      "answerInThread": "Answer",
+      "answerFailed": "Couldn't send the answer. Try again."
     }
   }
 }

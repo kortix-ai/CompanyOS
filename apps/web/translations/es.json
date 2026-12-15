@@ -30221,7 +30221,8 @@
       "viewWork": "Ver trabajo",
       "threadLimit": "{name} ya está trabajando en 5 hilos. Responde en uno o vuelve a intentarlo cuando termine alguno.",
       "threadsHint": "Cada mensaje inicia un hilo.",
-      "driveFilesOnly": "Aquí solo se pueden enviar archivos de Drive. Elige uno con @.",
+      "driveFilesOnly": "Este archivo no se puede enviar aquí. Envía un archivo de tu dispositivo, de tu carpeta o de la carpeta del Agente.",
+      "uploadFailed": "El archivo no se subió. Inténtalo de nuevo.",
       "threadLoadFailed": "No se pudo cargar este hilo"
     },
     "panel": {

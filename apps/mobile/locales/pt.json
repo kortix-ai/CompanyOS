@@ -1544,7 +1544,11 @@
       "earlierConversation": "Conversa anterior",
       "viewWork": "Ver trabalho",
       "notFoundTitle": "Este agente não existe mais",
-      "notFoundDescription": "Foi removido ou você não pode usá-lo."
+      "notFoundDescription": "Foi removido ou você não pode usá-lo.",
+      "threadNeedsInput_one": "Um tópico precisa da sua resposta",
+      "threadNeedsInput_other": "{{count}} tópicos precisam da sua resposta",
+      "answerInThread": "Responder",
+      "answerFailed": "Não foi possível enviar a resposta. Tente de novo."
     }
   }
 }

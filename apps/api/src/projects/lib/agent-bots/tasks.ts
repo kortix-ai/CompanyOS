@@ -264,13 +264,13 @@ function serializeChatReminder(row: ReminderRow, botId: string, firedAt: Date | 
   };
 }
 
-/** The chat sessions (current and earlier) of `chatIds`, for the reminders they hold themselves. */
+/** The chat sessions (current and earlier) and thread workers of `chatIds`, for the reminders they hold themselves. */
 async function chatSessionsOf(chatIds: readonly string[]): Promise<Map<string, string>> {
   if (chatIds.length === 0) return new Map();
   const rows = await db
     .select({ sessionId: agentChatRuns.sessionId, chatId: agentChatRuns.chatId })
     .from(agentChatRuns)
-    .where(and(inArray(agentChatRuns.chatId, [...chatIds]), eq(agentChatRuns.trigger, 'chat')));
+    .where(and(inArray(agentChatRuns.chatId, [...chatIds]), inArray(agentChatRuns.trigger, ['chat', 'thread'])));
   return new Map(rows.map((row) => [row.sessionId, row.chatId]));
 }
 

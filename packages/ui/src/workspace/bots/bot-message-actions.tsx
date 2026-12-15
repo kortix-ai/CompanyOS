@@ -97,7 +97,7 @@ export function MessageAge({ at, align }: { at: string; align: 'start' | 'end' }
  * unmounted, so Tab reaches them. Copy and Reply on every message, in one order:
  * a reply copies as plain text, a person's message as
  * typed. A reply adds the More menu: Copy as Markdown and Remind me (three
- * preset times, a reminder on the chat session). Copying confirms in place,
+ * preset times, a reminder on the session that wrote the reply). Copying confirms in place,
  * the icon turns into a check; no toast.
  *
  * The parent row must carry `group/message`.
@@ -111,6 +111,7 @@ export function BotMessageActions({
   at,
   side = reply ? 'start' : 'end',
   workHref,
+  remindSessionId,
 }: {
   text: string;
   /** A Bot reply (markdown): copy as plain text; its menu adds Copy as Markdown. */
@@ -127,6 +128,8 @@ export function BotMessageActions({
   side?: 'start' | 'end';
   /** The page of the session that wrote this reply: the menu adds "View work". Absent: no such session. */
   workHref?: string;
+  /** The session "Remind me" sets its reminder on. Absent: the scope's session. */
+  remindSessionId?: string;
 }) {
   const t = useTranslations('botPage');
   // One copy state for the button and the menu: Copy as Markdown flips the same icon.
@@ -182,7 +185,7 @@ export function BotMessageActions({
             {t('chat.copy')}
           </DropdownMenuItem>
         )}
-        {reply && remind ? <RemindMeMenu text={text} /> : null}
+        {reply && remind ? <RemindMeMenu text={text} sessionId={remindSessionId} /> : null}
         {reply && workHref ? (
           <DropdownMenuItem asChild>
             <Link href={workHref}>
@@ -222,13 +225,16 @@ export function BotMessageActions({
  * "Remind me ›": In 1 hour, Later today (before 17:00 only) and Tomorrow
  * (`remindPresets`, shared with the Tasks page), each
  * with its absolute local time on the right. A pick sets a one-time reminder
- * on the chat session (the scope's session, the current one) that fires as the
+ * on the session that wrote the reply (`sessionId`), else on the scope's
+ * session (the current one). It fires as the
  * viewer with "Remind me about: <the message>". The times are read when the
  * submenu opens. Nothing draws while the `reminders` flag is off or the scope
  * names no session.
  */
-function RemindMeMenu({ text }: { text: string }) {
-  const { projectId, sessionId } = useSessionIds();
+function RemindMeMenu({ text, sessionId: own }: { text: string; sessionId?: string }) {
+  const ids = useSessionIds();
+  const projectId = ids.projectId;
+  const sessionId = own || ids.sessionId;
   const flag = useFeatureFlag(projectId, 'reminders');
   if (!projectId || !sessionId || !flag.enabled) return null;
   return <RemindMeSub projectId={projectId} sessionId={sessionId} text={text} />;

@@ -306,6 +306,7 @@ function BotItem({
           onReply={onReply ? () => onReply(item) : undefined}
           time={<FullTime at={item.at} />}
           workHref={item.workSessionId && projectId ? uiRoutes().session(projectId, item.workSessionId) : undefined}
+          remindSessionId={item.workSessionId}
         />
       )}
     </div>

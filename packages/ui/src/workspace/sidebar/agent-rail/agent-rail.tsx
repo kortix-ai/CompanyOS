@@ -25,7 +25,7 @@ import { TooltipProvider } from '../../../primitives/tooltip';
 import { KortixLogo } from '../../../primitives/kortix-logo';
 import { useSidebar } from '../../../primitives/sidebar';
 import { useUiPathname } from '../../../providers/ui-provider';
-import { RAIL_HINT_OFFSET, RailButton, RailTasksButton } from '../project-rail';
+import { RAIL_HINT_OFFSET, RailButton } from '../project-rail';
 import { PinnedRailItem, type PinnablePage } from '../rail-pins';
 import { PROJECT_PLACE, samePlace, type RailPlace } from './place';
 
@@ -199,8 +199,6 @@ export function AgentRail({
       ) : null}
 
       <div aria-hidden className="bg-sidebar-border my-1 h-px w-6 shrink-0" />
-      {/* Bots on: Tasks leads the shared pages, a dot while a task waits on the person. */}
-      <RailTasksButton projectId={projectId} />
       {shared('review')}
       {sessionsHref ? (
         <RailButton label={tRail('allSessions')} href={sessionsHref} current={pathname === sessionsHref}>

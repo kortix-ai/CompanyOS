@@ -29,6 +29,9 @@ const CHAT_KEYS = [
   'viewWork',
   'notFoundTitle',
   'notFoundDescription',
+  'threadNeedsInput',
+  'answerInThread',
+  'answerFailed',
 ];
 
 const KEYS = [
@@ -96,6 +99,9 @@ describe('Bots strings', () => {
       'Researcher is already working on 5 threads. Reply in one, or try again when one finishes.'
     );
     expect(en.t('bots.chat.working')).toBe('Working');
+    expect(en.t('bots.chat.threadNeedsInput', { count: 1 })).toBe('A thread needs your input');
+    expect(en.t('bots.chat.threadNeedsInput', { count: 2 })).toBe('2 threads need your input');
+    expect(en.t('bots.chat.answerInThread')).toBe('Answer');
   });
 
   for (const locale of SUPPORTED_LOCALES) {

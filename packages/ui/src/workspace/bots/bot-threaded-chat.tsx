@@ -2,6 +2,7 @@
 
 import {
   ApiError,
+  uploadDriveFile,
   type Bot,
   type BotChat,
   type BotMessage,
@@ -9,14 +10,17 @@ import {
 } from '@kortix/sdk';
 import {
   classifySendError,
+  projectDriveQueryOptions,
   useBotMessages,
   useBotThreadLiveReply,
+  useFeatureFlag,
   useNeedsYou,
   useSendBotMessage,
   useSession,
   type BotMessageDraft,
   type KortixSendError,
 } from '@kortix/sdk/react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -54,6 +58,7 @@ import { anyThreadWaits, runningRoots, threadedTimeline, threadItems, threadMess
 import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix';
 import { BotAsks, useBotAsk } from './bot-asks';
 import { BotEarlierSessions } from './bot-earlier-sessions';
+import { boxPathOf, uploadFolderOf } from './bot-file-paths';
 import { needsYouHref } from './bot-needs-you-section';
 
 /** How often the chat (its workers) re-reads while something works or waits (ms). */
@@ -444,12 +449,12 @@ function ThreadedConversation({
   const empty = shown.length === 0 && history.length === 0;
   return (
     <div ref={mainRef} className="@container/botchat relative flex min-h-0 flex-1 flex-col">
-      {/* The messages dissolve under the header's name pill: a mask, so no bubble edge shows through a fade's last pixels.
-          Clear to just past the pill's bottom (40px below this column's top), whole again at the first message's resting place (64px). */}
+      {/* The top fade, as on dev's Bot chat: the bottom fade mirrored, the page colour at the top. */}
+      <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 top-0 z-10 h-20 bg-linear-to-b to-transparent" />
       <div
         ref={scrollRef}
         onScroll={onScrollAndSee}
-        className="min-h-0 flex-1 overflow-y-auto [mask-image:linear-gradient(to_bottom,transparent_0,transparent_2.5rem,black_4rem)]"
+        className="min-h-0 flex-1 overflow-y-auto"
       >
         {empty ? (
           <div className={cn(COLUMN, 'pt-14 pb-40')}>
@@ -483,13 +488,15 @@ function ThreadedConversation({
         )}
       </div>
       <div className="absolute inset-x-0 bottom-0">
-        <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 -top-5 bottom-0 bg-linear-to-t from-40% to-transparent" />
+        {/* The fade, as on dev's Bot chat: the page colour at the bottom, clear a little above the composer. */}
+        <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 -top-5 bottom-0 bg-linear-to-t to-transparent" />
         <div className={cn(COLUMN, 'relative pb-4')}>
           <ScrollButton unseen={unseen} far={far} onClick={jump} />
           <ThreadInputBar roots={[...asks.byRoot.keys()].filter((root) => root !== openThreadId)} messages={dm.messages} onOpen={onOpenThread} />
           {canChat ? (
             <AgentMessageComposer
               projectId={projectId}
+              bot={bot}
               scope={`agent-chat:${bot.bot_id}`}
               placeholder={t('chat.placeholder', { name: bot.name })}
               disabled={!confirmed}
@@ -667,6 +674,7 @@ function BotThreadPanel({
             {canChat && root ? (
               <AgentMessageComposer
                 projectId={projectId}
+                bot={bot}
                 scope={`agent-thread:${rootId}`}
                 placeholder={t('chat.threadPlaceholder')}
                 inputLabel={t('chat.threadPlaceholder')}
@@ -880,13 +888,17 @@ function askHref(projectId: string, item: Pick<NeedsYouItem, 'href' | 'session_i
 /**
  * The composer of a threaded chat: the session composer's card (editor,
  * paste, dictation, send) with no session behind it. A send posts the text
- * and the Drive files picked with `@` (`files: [{ path }]`). A file from the
- * device has no Drive path, so the composer offers no way to add one
- * (`hideUpload`: no Upload row, no ⌘U, no drop, no pasted file). The draft is
- * kept per chat or per thread (`scope`).
+ * and its files as the paths the Agent's session reads (`files: [{ path }]`).
+ * A Drive file picked with `@` is sent from where the session mounts it: the
+ * sender's folder at `/drives/me`, the Agent's folder at `/drives/agent`.
+ * With Drive on, a file from the device (Upload, ⌘U, drop, paste) is first
+ * uploaded to `<my folder>/Uploads/<stamp>/`, one folder per send. With Drive
+ * off the composer offers no way to add one (`hideUpload`). A failed upload
+ * keeps the draft. The draft is kept per chat or per thread (`scope`).
  */
 function AgentMessageComposer({
   projectId,
+  bot,
   scope,
   placeholder,
   inputLabel,
@@ -896,6 +908,7 @@ function AgentMessageComposer({
   autoFocus,
 }: {
   projectId: string;
+  bot: Bot;
   scope: string;
   placeholder: string;
   /** The textbox's accessible name; default "Message input". */
@@ -907,17 +920,68 @@ function AgentMessageComposer({
 }) {
   const t = useTranslations('botPage.chat');
   const draftScope = useMemo(() => ({ kind: 'session' as const, sessionId: scope }), [scope]);
+  const drivesOn = useFeatureFlag(projectId, 'drives').enabled;
+  const viewerId = useUiViewerId();
+  const queryClient = useQueryClient();
+  // The Agent's folder is mounted only while its Drive folder is on.
+  const agentFolder = bot.drive_enabled === false ? null : (bot.drive_path ?? null);
   const handleSend = useCallback(
     async (text: string, files?: AttachedFile[], mentions?: TrackedMention[], attachments?: AttachmentSubmission) => {
-      const paths = (files ?? []).map((file) => (file.kind === 'local' ? (file.drivePath ?? null) : null));
-      if (paths.some((path) => path === null)) {
+      const picked = files ?? [];
+      const refuse = (): never => {
         errorToast(t('driveFilesOnly'));
         throw new Error('drive_files_only');
+      };
+      // A link (remote file) has no Drive path and nothing to upload.
+      if (picked.some((file) => file.kind !== 'local')) refuse();
+      const local = picked.filter((file) => file.kind === 'local');
+      let personalFolder: string | null = null;
+      let driveId: string | null = null;
+      if (local.length > 0) {
+        if (!drivesOn) refuse();
+        try {
+          const drive = await queryClient.fetchQuery(projectDriveQueryOptions(projectId, viewerId));
+          personalFolder = drive.personalFolder;
+          driveId = drive.driveId;
+        } catch {
+          errorToast(t('uploadFailed'));
+          throw new Error('drive_unavailable');
+        }
       }
+      const folders = { personalFolder, agentFolder };
+      // Refuse an unmounted Drive pick before anything uploads.
+      if (local.some((file) => file.drivePath && !boxPathOf(file.drivePath, folders))) refuse();
+      const toUpload = local.filter((file) => !file.drivePath);
+      if (toUpload.length > 0 && (!personalFolder || !driveId)) {
+        errorToast(t('uploadFailed'));
+        throw new Error('drive_unavailable');
+      }
+      const folder = toUpload.length > 0 ? uploadFolderOf(personalFolder!, new Date()) : '';
+      const taken = new Set<string>();
+      let drivePaths: string[];
+      try {
+        drivePaths = await Promise.all(
+          local.map(async (file) => {
+            if (file.drivePath) return file.drivePath;
+            // Two files with one name in one send: number the later one.
+            let name = file.file.name || 'file';
+            for (let n = 2; taken.has(name); n += 1) name = `${n}-${file.file.name || 'file'}`;
+            taken.add(name);
+            const path = `${folder}/${name}`;
+            await uploadDriveFile(driveId!, path, file.file);
+            return path;
+          }),
+        );
+      } catch {
+        errorToast(t('uploadFailed'));
+        throw new Error('upload_failed');
+      }
+      const paths = drivePaths.map((path) => boxPathOf(path, folders));
+      if (paths.some((path) => path === null)) refuse();
       onSend(appendMentionRefs(text.trim(), mentions), paths.map((path) => ({ path: path! })));
       attachments?.release();
     },
-    [onSend, t],
+    [agentFolder, drivesOn, onSend, projectId, queryClient, t, viewerId],
   );
   return (
     <SessionChatInput
@@ -928,7 +992,7 @@ function AgentMessageComposer({
       hideAgentPicker
       hideModelPicker
       hideContextMeter
-      hideUpload
+      hideUpload={!drivesOn}
       disabled={disabled}
       promptHistory={history}
       underbarPlacement="inline"

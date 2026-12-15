@@ -30221,7 +30221,8 @@
       "viewWork": "Vedi lavoro",
       "threadLimit": "{name} sta già lavorando su 5 thread. Rispondi in uno, oppure riprova quando uno finisce.",
       "threadsHint": "Ogni messaggio apre un thread.",
-      "driveFilesOnly": "Qui si possono inviare solo file di Drive. Scegline uno con @.",
+      "driveFilesOnly": "Questo file non si può inviare qui. Invia un file dal tuo dispositivo, dalla tua cartella o dalla cartella dell'Agente.",
+      "uploadFailed": "Il file non è stato caricato. Riprova.",
       "threadLoadFailed": "Impossibile caricare questo thread"
     },
     "panel": {

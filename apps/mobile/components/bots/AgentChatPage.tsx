@@ -14,12 +14,19 @@
  *   list      Inverted: the newest at the bottom, older pages load at the top.
  *             Person messages are the thread's bubble on the right; the
  *             Agent's are plain markdown on the left; a notice is a centred
- *             muted line.
+ *             muted line. A thread worker's open question or permission is a
+ *             card at the end of its thread (`QuestionPrompt`,
+ *             `PermissionPromptCard`), answered through the asks API.
+ *   input bar While a thread waits on the person, a bar above the composer
+ *             says "A thread needs your input · <thread>". Answer scrolls to
+ *             the card and picks the thread. The bar does not name the
+ *             thread the composer replies to now.
  *   composer  The app's `Composer`, "Replying to …" in its header while a
  *             thread is picked. The text clears on send; a refused send puts
  *             it back and shows a toast.
  *   live      While a thread works (a running worker, or a person's message
- *             with no reply yet), the messages and the chat re-read every 5 s.
+ *             with no reply yet), the messages, the chat and the asks re-read
+ *             every 5 s. The asks also re-read on focus and every 30 s.
  *
  * An older server answers the chat without `workers`: its `session_id` is the
  * chat session, and `onOpenSession` opens it as an ordinary thread. A chat
@@ -38,7 +45,15 @@ import { useColorScheme } from 'nativewind';
 import { useIsFocused } from 'expo-router/react-navigation';
 import { useTranslation } from 'react-i18next';
 import type { Bot } from '@kortix/sdk';
-import { useBotChat, useBotMessages, useSendBotMessage, type BotMessageDraft } from '@kortix/sdk/react';
+import type { SessionAskAnswer } from '@kortix/sdk';
+import {
+  useAnswerSessionAsk,
+  useBotChat,
+  useBotMessages,
+  useSendBotMessage,
+  useSessionAsks,
+  type BotMessageDraft,
+} from '@kortix/sdk/react';
 
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -50,24 +65,36 @@ import { useToast } from '@/components/kortix/toast-provider';
 import { BotThreadMark, useMarkBotReadWhileVisible } from '@/components/bots/bot-chat';
 import { FLOATING_MENU_CLEARANCE, FloatingMenuButton } from '@/components/session/FloatingMenuButton';
 import { SessionThreadTitle } from '@/components/session/SessionThreadTitle';
+import { QuestionPrompt } from '@/components/session/QuestionPrompt';
+import { PermissionPromptCard } from '@/components/session/PermissionPromptCard';
+import { SessionDotMatrix } from '@/components/session/dot-matrix/session-dot-matrix';
+import type { PermissionReply } from '@/components/session/tool/tool-part-renderer';
 import { TextPartBlock } from '@/components/session/turn/text-part';
 import { MessageBody, UserMessageBubble } from '@/components/session/turn/user-message';
 import { AgentPixelMark } from '@/components/session/tool/shared/agent-pixel-mark';
 import {
   agentChatRows,
   agentChatThreads,
+  askAsPermission,
+  askAsQuestion,
   chatHasThreads,
   earlierChatSessionIds,
   noticePlainText,
   sendErrorKey,
+  threadAsks,
   threadExcerpt,
+  threadNeedingInput,
   threadWorkSessions,
   workingThreadIds,
   type AgentChatRow,
+  type ThreadNeedingInput,
 } from '@/lib/bots/agent-chat';
 import { botMarkSlug } from '@/lib/bots/bot-rows';
 import { haptics } from '@/lib/haptics';
 import { ArrowBendUpLeftIcon, ClockCounterClockwiseIcon, FileTextIcon, XIcon } from '@/lib/icons';
+import type { QuestionAnswer } from '@/lib/session/types';
+import { THEME } from '@/lib/utils/theme';
+import { useTone } from '@/lib/utils/tone';
 
 /** The thread composer's resting gap and its gap to the keyboard (ProjectHome's values). */
 const COMPOSER_BOTTOM_GAP = 12;
@@ -139,17 +166,28 @@ export function AgentChatPage({
   const anyWorking = workingIds.size > 0;
   React.useEffect(() => setWorking(anyWorking), [anyWorking]);
 
-  // While a thread works, the chat (its workers) re-reads with the messages, and the clock ticks.
+  // The project's open asks (one query per project, shared with the session pages).
+  const asksQuery = useSessionAsks(projectId, { enabled: threaded });
+  const refetchAsks = asksQuery.refetch;
+  // Coming back to the chat reads the asks again.
+  React.useEffect(() => {
+    if (isFocused && threaded) void refetchAsks();
+  }, [isFocused, threaded, refetchAsks]);
+
+  // While a thread works, the chat (its workers) and the asks re-read with the messages, and the clock ticks.
   const refetchChat = chat.refetch;
   React.useEffect(() => {
     if (!anyWorking || !isFocused) return;
-    const live = setInterval(() => void refetchChat(), LIVE_MS);
+    const live = setInterval(() => {
+      void refetchChat();
+      void refetchAsks();
+    }, LIVE_MS);
     const tick = setInterval(() => setNow(Date.now()), AWAIT_TICK_MS);
     return () => {
       clearInterval(live);
       clearInterval(tick);
     };
-  }, [anyWorking, isFocused, refetchChat]);
+  }, [anyWorking, isFocused, refetchChat, refetchAsks]);
   // A new message moves the clock, so a reply ends "Working…" at once.
   const lastSeq = dm.messages.at(-1)?.seq ?? 0;
   React.useEffect(() => setNow(Date.now()), [lastSeq]);
@@ -158,9 +196,10 @@ export function AgentChatPage({
 
   const [expanded, setExpanded] = React.useState<ReadonlySet<string>>(() => new Set());
   const workSessions = React.useMemo(() => threadWorkSessions(chatData, threads), [chatData, threads]);
+  const asksByRoot = React.useMemo(() => threadAsks(asksQuery.data?.asks, workSessions), [asksQuery.data, workSessions]);
   const rows = React.useMemo(
-    () => agentChatRows(threads, expanded, workingIds, workSessions),
-    [threads, expanded, workingIds, workSessions]
+    () => agentChatRows(threads, expanded, workingIds, workSessions, asksByRoot),
+    [threads, expanded, workingIds, workSessions, asksByRoot]
   );
   // The chat's session from before threads (newest first): the list's top row opens the newest.
   const earlierSessionId = (threaded && chatData ? earlierChatSessionIds(chatData) : [])[0] ?? null;
@@ -197,6 +236,54 @@ export function AgentChatPage({
     setExpanded((prev) => new Set(prev).add(rootId));
   }, []);
 
+  // The asks API id of a card's request. A ref keeps the answer callbacks stable, so `ChatRow`'s memo holds.
+  const askIdByRequest = React.useRef(new Map<string, string>());
+  askIdByRequest.current = new Map([...asksByRoot.values()].flat().map((ask) => [ask.request_id, ask.id]));
+  const { mutateAsync: answerAsk } = useAnswerSessionAsk(projectId);
+  const decide = React.useCallback(
+    async (requestId: string, answer: SessionAskAnswer) => {
+      const askId = askIdByRequest.current.get(requestId);
+      try {
+        if (!askId) throw new Error('The ask is no longer open');
+        await answerAsk({ askId, answer });
+      } catch (error) {
+        toast.error(t('bots.chat.answerFailed'));
+        throw error;
+      }
+      // The worker goes on: read its state, and show "Working…" at once.
+      void refetchChat();
+      setNow(Date.now());
+    },
+    [answerAsk, refetchChat, toast, t]
+  );
+  const answerQuestion = React.useCallback(
+    (requestId: string, answers: QuestionAnswer[]) => decide(requestId, { answers }),
+    [decide]
+  );
+  const dismissQuestion = React.useCallback((requestId: string) => decide(requestId, { dismiss: true }), [decide]);
+  // The permission card re-enables itself on a failure but does not catch it: the toast is the error.
+  const answerPermission = React.useCallback(
+    (requestId: string, reply: PermissionReply) => decide(requestId, { reply }).catch(() => undefined),
+    [decide]
+  );
+
+  // The status bar above the composer. Answer shows the thread's card, then picks the thread.
+  const needing = threadNeedingInput(asksByRoot, threads, replyTo?.rootId);
+  const answerInThread = React.useCallback(
+    (rootId: string) => {
+      const index = listRows.findIndex((row) => row.key === `ask:${rootId}`);
+      if (index >= 0) listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
+      // pickThread plays the selection haptic and focuses the composer.
+      pickThread(rootId);
+    },
+    [listRows, pickThread]
+  );
+  // A row not measured yet: jump near it, then scroll to it once it rendered.
+  const onScrollToIndexFailed = React.useCallback((info: { index: number; averageItemLength: number }) => {
+    listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
+    setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.5, animated: true }), 100);
+  }, []);
+
   const handleSubmit = React.useCallback(() => {
     const text = value.trim();
     if (!text || !threaded || !bot) return;
@@ -225,9 +312,18 @@ export function AgentChatPage({
 
   const renderItem = React.useCallback<ListRenderItem<AgentChatRow>>(
     ({ item }) => (
-      <ChatRow row={item} isDark={isDark} onReply={pickThread} onExpand={expandThread} onOpenSession={openSession} />
+      <ChatRow
+        row={item}
+        isDark={isDark}
+        onReply={pickThread}
+        onExpand={expandThread}
+        onOpenSession={openSession}
+        onAnswerQuestion={answerQuestion}
+        onDismissQuestion={dismissQuestion}
+        onAnswerPermission={answerPermission}
+      />
     ),
-    [isDark, pickThread, expandThread, openSession]
+    [isDark, pickThread, expandThread, openSession, answerQuestion, dismissQuestion, answerPermission]
   );
   const earlierRow = earlierSessionId ? (
     <EarlierConversationRow onPress={() => openSession(earlierSessionId)} />
@@ -293,6 +389,7 @@ export function AgentChatPage({
               contentContainerStyle={{ paddingTop: 16, paddingBottom: insets.top + FLOATING_MENU_CLEARANCE }}
               onEndReached={hasOlder ? () => void loadOlder() : undefined}
               onEndReachedThreshold={0.5}
+              onScrollToIndexFailed={onScrollToIndexFailed}
               // Inverted: the footer is the top of the list. Older pages load there; the
               // earlier conversation shows once nothing older is left.
               ListFooterComponent={
@@ -308,6 +405,7 @@ export function AgentChatPage({
           )}
 
           <Reanimated.View className="px-4" style={[{ paddingBottom: restingGap }, composerStyle]}>
+            {needing && rows.length > 0 ? <ThreadInputBar thread={needing} onAnswer={answerInThread} /> : null}
             <Composer
               projectId={projectId}
               value={value}
@@ -345,6 +443,50 @@ function ReplyChip({ target, onCancel }: { target: ReplyTarget; onCancel: () => 
   );
 }
 
+/** Above the composer while a thread waits on the person: which thread, and Answer. */
+function ThreadInputBar({ thread, onAnswer }: { thread: ThreadNeedingInput; onAnswer: (rootId: string) => void }) {
+  const { t } = useTranslation();
+  const orange = THEME.accent[useTone()].orange;
+  return (
+    <View accessibilityRole="summary" className="mb-2 flex-row items-center gap-2 rounded-xl bg-secondary px-4 py-3">
+      <SessionDotMatrix sessionId={thread.rootId} size={12} color={orange} />
+      <Text numberOfLines={1} className="flex-1 text-sm">
+        <Text className="text-sm font-medium">{t('bots.chat.threadNeedsInput', { count: thread.count })}</Text>
+        {thread.excerpt ? <Text className="text-sm text-muted-foreground">{` · ${thread.excerpt}`}</Text> : null}
+      </Text>
+      <Button variant="outline" size="sm" onPress={() => onAnswer(thread.rootId)}>
+        <Text>{t('bots.chat.answerInThread')}</Text>
+      </Button>
+    </View>
+  );
+}
+
+/** A thread worker's open ask, as the session page's card. */
+function AskCard({
+  row,
+  onAnswerQuestion,
+  onDismissQuestion,
+  onAnswerPermission,
+}: {
+  row: Extract<AgentChatRow, { kind: 'ask' }>;
+  onAnswerQuestion: (requestId: string, answers: QuestionAnswer[]) => Promise<void>;
+  onDismissQuestion: (requestId: string) => Promise<void>;
+  onAnswerPermission: (requestId: string, reply: PermissionReply) => Promise<void>;
+}) {
+  const { ask } = row;
+  const question = React.useMemo(() => (ask.kind === 'question' ? askAsQuestion(ask) : null), [ask]);
+  const permission = React.useMemo(() => (ask.kind === 'permission' ? askAsPermission(ask) : null), [ask]);
+  return (
+    <View className="mt-3 px-4">
+      {question ? (
+        <QuestionPrompt key={ask.request_id} request={question} onReply={onAnswerQuestion} onReject={onDismissQuestion} />
+      ) : permission ? (
+        <PermissionPromptCard key={ask.request_id} permission={permission} onReply={onAnswerPermission} />
+      ) : null}
+    </View>
+  );
+}
+
 /** The list's top row in a chat from before threads: opens that conversation's session. */
 function EarlierConversationRow({ onPress }: { onPress: () => void }) {
   const { t } = useTranslation();
@@ -364,14 +506,30 @@ const ChatRow = React.memo(function ChatRow({
   onReply,
   onExpand,
   onOpenSession,
+  onAnswerQuestion,
+  onDismissQuestion,
+  onAnswerPermission,
 }: {
   row: AgentChatRow;
   isDark: boolean;
   onReply: (rootId: string) => void;
   onExpand: (rootId: string) => void;
   onOpenSession: (sessionId: string) => void;
+  onAnswerQuestion: (requestId: string, answers: QuestionAnswer[]) => Promise<void>;
+  onDismissQuestion: (requestId: string) => Promise<void>;
+  onAnswerPermission: (requestId: string, reply: PermissionReply) => Promise<void>;
 }) {
   const { t } = useTranslation();
+  if (row.kind === 'ask') {
+    return (
+      <AskCard
+        row={row}
+        onAnswerQuestion={onAnswerQuestion}
+        onDismissQuestion={onDismissQuestion}
+        onAnswerPermission={onAnswerPermission}
+      />
+    );
+  }
   if (row.kind === 'earlier') {
     return (
       <View className="mt-3 items-start px-1">

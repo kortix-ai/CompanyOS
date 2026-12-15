@@ -576,6 +576,7 @@ to a scroll position under the blocked tool row (COR-137 Task 7; Paper board
 | Reply | Reuses `SessionPage`'s existing `handlePermissionReply` (`replyToPermission` + `removePermission` on success; `toast.error` on failure, prompt stays for a retry) — the same handler the inline row under the tool call already used |
 | Inline row | `PermissionPromptInline` (`components/session/tool/tool-part-renderer.tsx`) keeps only a quiet "Waiting for your permission" line under the blocked tool call — its Deny / Allow always / Allow once controls moved to the pinned card, so a permission is never actionable from two places at once |
 | Reconnect / reopen | The SDK re-reads pending permissions and questions when the stream reconnects, and `SessionPage` mounts `usePermissionSelfHeal` and `useQuestionSelfHeal` (`@kortix/sdk/react`), which poll the pending list while a tool call looks blocked — a `permission.asked` frame sent while the app or the stream was down is not lost |
+| Agent chat | In the Agent chat (`AgentChatPage`) a thread worker's permission is the same card, inline at the end of its thread (after its last shown reply, before its footer), not pinned. It is answered through the asks API (`useAnswerSessionAsk`, `{ reply }`). A bar above the composer says "A thread needs your input · <thread>" with Answer |
 
 ## 13. Connector hand-off in chat
 
@@ -613,6 +614,7 @@ radio dots, and pencil row read as sloppy).
 | Own answer | The composer's text field (18pt Roobert, no border), placeholder "Or type your own answer" (or "Type your answer" when there are no options). Hidden when `custom: false` |
 | Control row | Composer row: `secondary` `sm` pill "Skip" (rejects the request) · ghost "Back" from step 2 · flex · "2 of 3" muted · round send (`icon-md`, fills `primary` when there is an answer) |
 | Flow | One question per step. A single-choice tap answers and moves on; multi-choice toggles and send moves on; typed text wins over a single-choice pick. The last step sends all answers. Rules and tests: `lib/session/question-prompt.ts` |
+| Agent chat | In the Agent chat (`AgentChatPage`) a thread worker's question is the same card without `fill`, inline at the end of its thread (after its last shown reply, before its footer). The composer stays. It is answered through the asks API (`useAnswerSessionAsk`, `{ answers }` or `{ dismiss: true }`) |
 
 ## 15. Notifications (KRTX-1742)
 

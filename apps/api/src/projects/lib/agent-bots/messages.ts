@@ -226,6 +226,41 @@ export async function insertChatMessage(input: NewMessage): Promise<{ row: Messa
   }
 }
 
+/** An outcome a thread's worker cannot report itself, stored in the thread (`source: notice`). Never throws. */
+/** Posts a notice into a thread. True when it is stored; a failure is logged, never thrown. */
+export async function postThreadNotice(chatId: string, root: string, key: string, text: string): Promise<boolean> {
+  return insertChatMessage({
+    messageId: stableMessageId(`agent-chat-notice:${key}`),
+    chatId,
+    author: 'agent',
+    source: 'notice',
+    userId: null,
+    sessionId: null,
+    runId: null,
+    taskId: null,
+    threadRootId: root,
+    text,
+    files: [],
+  }).then(
+    () => true,
+    (error: unknown) => {
+      logger.warn('[agent-chat] notice not stored', { chat_id: chatId, error: loggedError(error) });
+      return false;
+    },
+  );
+}
+
+/** The thread `sessionId` works on as its worker (`trigger: thread`), or null. */
+export async function workerThreadOf(sessionId: string): Promise<{ chatId: string; threadRootId: string } | null> {
+  const [row] = await db
+    .select({ chatId: agentChatRuns.chatId, threadRootId: agentChatRuns.threadRootId })
+    .from(agentChatRuns)
+    .where(and(eq(agentChatRuns.sessionId, sessionId), eq(agentChatRuns.trigger, 'thread')))
+    .orderBy(desc(agentChatRuns.createdAt))
+    .limit(1);
+  return row?.threadRootId ? { chatId: row.chatId, threadRootId: row.threadRootId } : null;
+}
+
 /** The files of a prompt's parts, by name only: a part's URL (a data URL, a signed link) is never stored. Pure. */
 export function promptFiles(parts: ReadonlyArray<Record<string, unknown>>): MessageFile[] {
   const files: MessageFile[] = [];

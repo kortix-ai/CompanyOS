@@ -1537,7 +1537,11 @@
       "earlierConversation": "以前の会話",
       "viewWork": "作業を見る",
       "notFoundTitle": "このエージェントはありません",
-      "notFoundDescription": "削除されたか、使用する権限がありません。"
+      "notFoundDescription": "削除されたか、使用する権限がありません。",
+      "threadNeedsInput_one": "スレッドが入力を待っています",
+      "threadNeedsInput_other": "{{count}} 件のスレッドが入力を待っています",
+      "answerInThread": "回答",
+      "answerFailed": "回答を送信できませんでした。もう一度お試しください。"
     }
   }
 }

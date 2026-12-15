@@ -1544,7 +1544,11 @@
       "earlierConversation": "Frühere Unterhaltung",
       "viewWork": "Arbeit ansehen",
       "notFoundTitle": "Dieser Agent ist nicht mehr da",
-      "notFoundDescription": "Er wurde entfernt, oder du kannst ihn nicht nutzen."
+      "notFoundDescription": "Er wurde entfernt, oder du kannst ihn nicht nutzen.",
+      "threadNeedsInput_one": "Ein Thread braucht deine Eingabe",
+      "threadNeedsInput_other": "{{count}} Threads brauchen deine Eingabe",
+      "answerInThread": "Antworten",
+      "answerFailed": "Antwort konnte nicht gesendet werden. Versuche es erneut."
     }
   }
 }

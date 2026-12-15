@@ -30221,7 +30221,8 @@
       "viewWork": "Arbeit ansehen",
       "threadLimit": "{name} arbeitet bereits an 5 Threads. Antworte in einem davon oder versuche es erneut, wenn einer fertig ist.",
       "threadsHint": "Jede Nachricht startet einen Thread.",
-      "driveFilesOnly": "Hier lassen sich nur Drive-Dateien senden. Wähle eine mit @.",
+      "driveFilesOnly": "Diese Datei lässt sich hier nicht senden. Sende eine Datei von deinem Gerät, aus deinem Ordner oder aus dem Ordner des Agenten.",
+      "uploadFailed": "Die Datei wurde nicht hochgeladen. Versuche es noch einmal.",
       "threadLoadFailed": "Dieser Thread konnte nicht geladen werden"
     },
     "panel": {

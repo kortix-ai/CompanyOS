@@ -30221,7 +30221,8 @@
       "viewWork": "查看工作",
       "threadLimit": "{name} 已在处理 5 个话题。请在其中一个话题中回复，或等其中一个完成后再试。",
       "threadsHint": "每条消息都会开启一个话题。",
-      "driveFilesOnly": "这里只能发送 Drive 中的文件。请用 @ 选择。",
+      "driveFilesOnly": "此文件无法在这里发送。请发送设备上、你的文件夹或智能体文件夹中的文件。",
+      "uploadFailed": "文件未上传。请重试。",
       "threadLoadFailed": "无法加载此话题"
     },
     "panel": {

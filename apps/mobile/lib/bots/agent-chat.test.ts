@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { ApiError, type BotMessage } from '@kortix/sdk';
+import { ApiError, type BotMessage, type SessionAsk } from '@kortix/sdk';
 
 import {
   AWAIT_REPLY_MS,
@@ -7,11 +7,15 @@ import {
   agentChatPageId,
   agentChatRows,
   agentChatThreads,
+  askAsPermission,
+  askAsQuestion,
   chatHasThreads,
   earlierChatSessionIds,
   noticePlainText,
   sendErrorKey,
+  threadAsks,
   threadExcerpt,
+  threadNeedingInput,
   threadWorkSessions,
   workingThreadIds,
 } from './agent-chat';
@@ -161,5 +165,99 @@ describe('noticePlainText', () => {
       'Researcher could not start: insufficient_credits. Billing'
     );
     expect(noticePlainText('> _Send it again._')).toBe('Send it again.');
+  });
+});
+
+function ask(over: Partial<SessionAsk> & { id: string; session_id: string }): SessionAsk {
+  return {
+    kind: 'question',
+    surface_session_id: over.session_id,
+    session_title: null,
+    request_id: `req-${over.id}`,
+    title: 'Pick one',
+    asked_at: '2026-12-14T11:00:00Z',
+    expires_at: null,
+    question: { questions: [{ question: 'Pick one', header: 'Pick', options: [{ label: 'A' }] }] },
+    ...over,
+  };
+}
+
+describe('threadAsks', () => {
+  test("a worker's question or permission goes to its thread, oldest first; other kinds and other sessions do not", () => {
+    const workSessions = new Map([
+      ['a', 'wa'],
+      ['b', 'wb'],
+    ]);
+    const late = ask({ id: 'q2', session_id: 'wa', asked_at: '2026-12-14T11:05:00Z' });
+    const early = ask({ id: 'q1', session_id: 'wa', asked_at: '2026-12-14T11:01:00Z' });
+    const perm = ask({
+      id: 'p1',
+      session_id: 'wb',
+      kind: 'permission',
+      question: undefined,
+      permission: { tool: 'bash', permission: 'bash', patterns: ['ls'], args: { command: 'ls' } },
+    });
+    const approval = ask({ id: 'x1', session_id: 'wa', kind: 'approval', question: undefined, approval: { action: 'send' } });
+    const elsewhere = ask({ id: 'e1', session_id: 'other' });
+    const byRoot = threadAsks([late, perm, approval, elsewhere, early], workSessions);
+    expect([...byRoot.keys()]).toEqual(['b', 'a']);
+    expect(byRoot.get('a')!.map((a) => a.id)).toEqual(['q1', 'q2']);
+    expect(byRoot.get('b')!.map((a) => a.id)).toEqual(['p1']);
+    expect(threadAsks(undefined, workSessions).size).toBe(0);
+  });
+
+  test('a question without its body is not shown', () => {
+    expect(threadAsks([ask({ id: 'q', session_id: 'wa', question: undefined })], new Map([['a', 'wa']])).size).toBe(0);
+  });
+});
+
+describe('askAsQuestion / askAsPermission', () => {
+  test('map an ask to the cards\' requests', () => {
+    const q = ask({ id: 'q', session_id: 'wa' });
+    expect(askAsQuestion(q)).toEqual({ id: 'req-q', sessionID: 'wa', questions: q.question!.questions } as never);
+    const p = ask({
+      id: 'p',
+      session_id: 'wb',
+      kind: 'permission',
+      question: undefined,
+      permission: { tool: 'bash', permission: 'bash', patterns: ['rm -rf x'], args: { command: 'rm -rf x' } },
+    });
+    expect(askAsPermission(p)).toEqual({
+      id: 'req-p',
+      sessionID: 'wb',
+      permission: 'bash',
+      patterns: ['rm -rf x'],
+      metadata: { command: 'rm -rf x' },
+      always: ['*'],
+    });
+    expect(askAsPermission({ ...p, permission: { ...p.permission!, args: 'text' } }).metadata).toEqual({});
+  });
+});
+
+describe('agentChatRows with asks', () => {
+  test("the ask sits after the thread's last shown reply and before its footer", () => {
+    const r = message({ message_id: 'r' });
+    const r1 = message({ message_id: 'r1', thread_root_id: 'r', author: 'agent', source: 'auto' });
+    const s = message({ message_id: 's' });
+    const q = ask({ id: 'q', session_id: 'wr' });
+    const rows = agentChatRows(agentChatThreads([r, r1, s]), new Set(), new Set(), new Map(), new Map([['r', [q]]]));
+    expect(rows.map((row) => row.key)).toEqual(['r', 'r1', 'ask:r', 'footer:r', 's', 'footer:s']);
+    expect(rows[2]).toMatchObject({ kind: 'ask', threadId: 'r', ask: q });
+  });
+});
+
+describe('threadNeedingInput', () => {
+  test('names the first waiting thread in chat order, counts them, and skips the thread replied to', () => {
+    const a = message({ message_id: 'a', text: '**Plan** the launch' });
+    const b = message({ message_id: 'b', text: 'Fix the build' });
+    const c = message({ message_id: 'c' });
+    const threads = agentChatThreads([a, b, c]);
+    const asks = new Map([
+      ['b', [ask({ id: 'qb', session_id: 'wb' })]],
+      ['a', [ask({ id: 'qa', session_id: 'wa' })]],
+    ]);
+    expect(threadNeedingInput(asks, threads)).toEqual({ rootId: 'a', excerpt: 'Plan the launch', count: 2 });
+    expect(threadNeedingInput(asks, threads, 'a')).toEqual({ rootId: 'b', excerpt: 'Fix the build', count: 1 });
+    expect(threadNeedingInput(new Map(), threads)).toBeNull();
   });
 });

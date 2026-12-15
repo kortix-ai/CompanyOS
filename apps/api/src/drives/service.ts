@@ -426,6 +426,37 @@ function takeoverGrantIds(rows: readonly FolderGrantRow[]): Set<string> {
   return ids;
 }
 
+/**
+ * The own folders in `drive` that belong to nobody now: every person whose own
+ * folder it is (its `system` record) is out of the account, or is `leaving`,
+ * and no member manages it through a takeover ({@link takeoverGrantIds}).
+ * {@link releaseMemberDrives} passes each to an owner.
+ */
+async function ownFoldersNoMemberManages(drive: DriveRow, leaving: string): Promise<string[]> {
+  if (!drive.projectId) return [];
+  const [rows, members] = await Promise.all([
+    db
+      .select({ ...FOLDER_GRANT_COLUMNS, grantedBy: roleAssignments.grantedBy })
+      .from(roleAssignments)
+      .innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId))
+      .where(folderGrantRowsWhere(drive.accountId, drive.projectId)),
+    db.select({ userId: accountMembers.userId }).from(accountMembers).where(eq(accountMembers.accountId, drive.accountId)),
+  ]);
+  const member = new Set(members.map((m) => m.userId).filter((id) => id !== leaving));
+  const takeovers = takeoverGrantIds(rows);
+  const kept = new Set<string>();
+  const folders = new Set<string>();
+  for (const r of rows) {
+    if (!r.objectId) continue;
+    if (takeovers.has(r.assignmentId) && member.has(r.principalId)) kept.add(r.objectId);
+    if (r.source === 'system' && r.principalType === 'user' && r.roleKey === ROLE_BY_LEVEL.manage && personalFolderOf(r.objectId) === r.objectId) {
+      if (member.has(r.principalId)) kept.add(r.objectId);
+      else folders.add(r.objectId);
+    }
+  }
+  return [...folders].filter((folder) => !kept.has(folder));
+}
+
 /** SQL: the `role_assignments` row is a takeover grant ({@link takeoverGrantIds}). */
 function isTakeoverGrantSql(): SQL {
   return sql`(${qualifiedColumn(roleAssignments.principalType)} = 'user'
@@ -3870,6 +3901,13 @@ async function dropUnderMountLease(sessionId: string, until: number): Promise<'d
  * projects goes, and their own folders pass to the account's earliest-joined
  * other owner (manage), so the files stay reachable instead of belonging to
  * nobody. Best effort; never blocks the removal.
+ *
+ * An owner who took over a departed member's folder and leaves too passes it
+ * on the same way (Drive-style Access Plan A2.16): offboarding revoked their
+ * takeover, so the folder belongs to nobody, and the next owner takes it
+ * over. A member who comes back gets their own folder again (its record
+ * names them), and the owner who took it over keeps manage until someone
+ * removes it; it passes on no more while its person is a member.
  */
 export async function releaseMemberDrives(accountId: string, userId: string): Promise<void> {
   try {
@@ -3888,13 +3926,16 @@ export async function releaseMemberDrives(accountId: string, userId: string): Pr
     for (const drive of projectDrives) {
       const grants = await listFolderGrants(drive);
       const own = personalFolderFor(grants, userId);
-      if (own && owner) {
-        // `manual`, not `system`: a `system` grant to a person on a `/Users/<name>` folder is their own folder
-        // (`personalFolderFor`), and it reaches their sessions. The takeover counts with `path_access` on
-        // whatever its date (`takeoverGrantIds`), and the cleanup of old shares never deletes it.
-        await setFolderGrant({ drive, path: own, principal: { type: 'user', id: owner.userId }, level: 'manage', grantedBy: null, source: 'manual' });
-      } else if (own) {
-        logger.warn(`[drives] no owner in account ${accountId} to take over ${own} of a removed member`);
+      // Their own folder, and any a departed member left that they had taken over.
+      for (const folder of await ownFoldersNoMemberManages(drive, userId)) {
+        if (owner) {
+          // `manual`, not `system`: a `system` grant to a person on a `/Users/<name>` folder is their own folder
+          // (`personalFolderFor`), and it reaches their sessions. The takeover counts with `path_access` on
+          // whatever its date (`takeoverGrantIds`), and the cleanup of old shares never deletes it.
+          await setFolderGrant({ drive, path: folder, principal: { type: 'user', id: owner.userId }, level: 'manage', grantedBy: null, source: 'manual' });
+        } else {
+          logger.warn(`[drives] no owner in account ${accountId} to take over ${folder}`);
+        }
       }
       for (const g of grants) {
         if (g.principalType === 'user' && g.principalId === userId && g.grantId) {

@@ -1,6 +1,6 @@
 {
   "id": "239d6aaf-bb6e-402a-b7d0-fce0fa8bea97",
-  "prevId": "36aa44a6-f1bc-4eea-b1cf-58e9cec93512",
+  "prevId": "1292ff74-2e33-48bc-b87e-715d82b1e0f8",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3070,6 +3070,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "thread_root_id": {
+          "name": "thread_root_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "text": {
           "name": "text",
           "type": "text",
@@ -3134,6 +3140,34 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "idx_agent_chat_messages_thread": {
+          "name": "idx_agent_chat_messages_thread",
+          "columns": [
+            {
+              "expression": "chat_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "thread_root_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"kortix\".\"agent_chat_messages\".\"thread_root_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -3162,7 +3196,7 @@
         },
         "agent_chat_messages_source_check": {
           "name": "agent_chat_messages_source_check",
-          "value": "\"kortix\".\"agent_chat_messages\".\"source\" in ('person', 'cli', 'auto')"
+          "value": "\"kortix\".\"agent_chat_messages\".\"source\" in ('person', 'cli', 'auto', 'notice')"
         }
       },
       "isRLSEnabled": true
@@ -3201,6 +3235,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "thread_root_id": {
+          "name": "thread_root_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "requested_by_user_id": {
           "name": "requested_by_user_id",
@@ -3315,6 +3355,28 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "idx_agent_chat_runs_thread": {
+          "name": "idx_agent_chat_runs_thread",
+          "columns": [
+            {
+              "expression": "chat_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "thread_root_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"kortix\".\"agent_chat_runs\".\"thread_root_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -3339,7 +3401,7 @@
       "checkConstraints": {
         "agent_chat_runs_trigger_check": {
           "name": "agent_chat_runs_trigger_check",
-          "value": "\"kortix\".\"agent_chat_runs\".\"trigger\" in ('chat', 'child')"
+          "value": "\"kortix\".\"agent_chat_runs\".\"trigger\" in ('chat', 'child', 'thread')"
         },
         "agent_chat_runs_status_check": {
           "name": "agent_chat_runs_status_check",

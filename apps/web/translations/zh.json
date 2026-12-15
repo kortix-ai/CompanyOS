@@ -26016,7 +26016,9 @@
       "noLimit": "无上限",
       "steps": "步",
       "jsonNotSet": "JSON · 未设置",
-      "jsonSet": "JSON · 已设置"
+      "jsonSet": "JSON · 已设置",
+      "tuning": "调优",
+      "optionsNotApplied": "kortix.yaml 中设置了提供方选项。此运行时不会应用它们。"
     }
   },
   "agentSettings": {
@@ -26027,7 +26029,8 @@
         "reach": "触达",
         "work": "工作",
         "boundary": "边界",
-        "build": "构建"
+        "build": "构建",
+        "access": "访问"
       },
       "rows": {
         "general": "常规",

@@ -26016,7 +26016,9 @@
       "noLimit": "Aucune limite",
       "steps": "étapes",
       "jsonNotSet": "JSON · non défini",
-      "jsonSet": "JSON · défini"
+      "jsonSet": "JSON · défini",
+      "tuning": "Réglage",
+      "optionsNotApplied": "Des options de fournisseur sont définies dans kortix.yaml. Ce runtime ne les applique pas."
     }
   },
   "agentSettings": {
@@ -26027,7 +26029,8 @@
         "reach": "Portée",
         "work": "Travail",
         "boundary": "Limites",
-        "build": "Construction"
+        "build": "Construction",
+        "access": "Accès"
       },
       "rows": {
         "general": "Général",

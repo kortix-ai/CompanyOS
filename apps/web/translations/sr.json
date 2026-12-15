@@ -26016,7 +26016,9 @@
       "noLimit": "Без ограничења",
       "steps": "корака",
       "jsonNotSet": "JSON · није подешено",
-      "jsonSet": "JSON · подешено"
+      "jsonSet": "JSON · подешено",
+      "tuning": "Подешавање",
+      "optionsNotApplied": "Опције провајдера су постављене у kortix.yaml. Ово окружење их не примењује."
     }
   },
   "agentSettings": {
@@ -26027,7 +26029,8 @@
         "reach": "Домет",
         "work": "Рад",
         "boundary": "Границе",
-        "build": "Izgradnja"
+        "build": "Izgradnja",
+        "access": "Приступ"
       },
       "rows": {
         "general": "Опште",

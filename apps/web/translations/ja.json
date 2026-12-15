@@ -26016,7 +26016,9 @@
       "noLimit": "上限なし",
       "steps": "ステップ",
       "jsonNotSet": "JSON · 未設定",
-      "jsonSet": "JSON · 設定済み"
+      "jsonSet": "JSON · 設定済み",
+      "tuning": "チューニング",
+      "optionsNotApplied": "プロバイダーオプションが kortix.yaml に設定されています。このランタイムでは適用されません。"
     }
   },
   "agentSettings": {
@@ -26027,7 +26029,8 @@
         "reach": "利用範囲",
         "work": "作業",
         "boundary": "境界",
-        "build": "構成"
+        "build": "構成",
+        "access": "アクセス"
       },
       "rows": {
         "general": "一般",

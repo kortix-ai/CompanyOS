@@ -214,7 +214,8 @@ export function AgentKortixView({
   );
   if (part === 'rules') {
     return (
-      <div data-testid="agent-kortix-rules">
+      // Old links to the Agents and Actions views (`view=agents|actions`) scroll to the rules.
+      <div data-testid="agent-kortix-rules" data-editor-focus="agents actions" className="scroll-mt-6">
         {/* Bare: the rules draw their own tables, so no box around them. */}
         <EditorSection title={t('rulesTitle')} description={t('rulesDescription', { agent: agentLabel })} bare>
           {rulesBody}
@@ -283,9 +284,13 @@ export function AgentKortixView({
       ) : null}
 
       {part === 'access' ? null : (
-        <EditorSection title={t('rulesTitle')} description={t('rulesDescription', { agent: agentLabel })}>
-          {rulesBody}
-        </EditorSection>
+        // `all` (the simple editor's In Kortix row): bare, as `rules` is. The rules draw their own tables.
+        // Old links to the Agents and Actions views (`view=agents|actions`) scroll here.
+        <div data-editor-focus="agents actions" className="scroll-mt-6">
+          <EditorSection title={t('rulesTitle')} description={t('rulesDescription', { agent: agentLabel })} bare={part === 'all'}>
+            {rulesBody}
+          </EditorSection>
+        </div>
       )}
     </div>
   );

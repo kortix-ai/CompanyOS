@@ -9213,7 +9213,9 @@ const catalog = {
       "noLimit": "No limit",
       "steps": "steps",
       "jsonNotSet": "JSON · not set",
-      "jsonSet": "JSON · set"
+      "jsonSet": "JSON · set",
+      "tuning": "Tuning",
+      "optionsNotApplied": "Provider options are set in kortix.yaml. This runtime does not apply them."
     }
   },
   "agentSettings": {
@@ -9224,7 +9226,8 @@ const catalog = {
         "reach": "Reach",
         "work": "Work",
         "boundary": "Boundary",
-        "build": "Build"
+        "build": "Build",
+        "access": "Access"
       },
       "rows": {
         "general": "General",

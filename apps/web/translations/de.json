@@ -26016,7 +26016,9 @@
       "noLimit": "Kein Limit",
       "steps": "Schritte",
       "jsonNotSet": "JSON · nicht gesetzt",
-      "jsonSet": "JSON · gesetzt"
+      "jsonSet": "JSON · gesetzt",
+      "tuning": "Feinabstimmung",
+      "optionsNotApplied": "Anbieteroptionen sind in kortix.yaml gesetzt. Diese Laufzeit wendet sie nicht an."
     }
   },
   "agentSettings": {
@@ -26027,7 +26029,8 @@
         "reach": "Reichweite",
         "work": "Arbeit",
         "boundary": "Grenzen",
-        "build": "Aufbau"
+        "build": "Aufbau",
+        "access": "Zugriff"
       },
       "rows": {
         "general": "Allgemein",

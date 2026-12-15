@@ -35,7 +35,7 @@ import {
 } from '@phosphor-icons/react';
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { splitPath } from '../../changes';
-import { canRevertChangeRequest } from '../../files/project/change-request-outcome';
+import { canRevertChangeRequest, changeRequestOutcome } from '../../files/project/change-request-outcome';
 import { ChangeFiles, type ChangeFileFocus } from '../../files/project/components/change-files';
 import { ChangeRequestOutcomeNote } from '../../files/project/components/change-request-outcome-note';
 import { ChangeRequestRevertButton } from '../../files/project/components/change-request-revert-button';
@@ -96,7 +96,7 @@ import {
   type ReviewItem,
   type ReviewStatus,
 } from './types';
-import { changeRequestMergeFacts, mergeNote } from './undo-copy';
+import { mergeNote } from './undo-copy';
 
 export interface ReviewActions {
   /** `reviewed`: a change's Merge, the revision captured when the person decided. */
@@ -1768,11 +1768,19 @@ export function ReviewDetail({
       />
     ) : null;
   const secondaryLabel = item.secondaryAction;
-  // The item's facts, or the request's own (`revert`, `merge_mode`) once it is read.
+  // Once the request is read, its own outcome (`changeRequestOutcome`) says
+  // how it was merged: Reverted or Merged automatically. Before that, the item's revert.
+  const mergedOutcome = record ? changeRequestOutcome(record) : null;
   const merged =
-    item.kind === 'change' && item.status === 'approved'
-      ? mergeNote(record ? changeRequestMergeFacts(record) : item.detail, (key, values) => tChange(key as never, values as never))
-      : null;
+    item.kind !== 'change' || item.status !== 'approved'
+      ? null
+      : mergedOutcome?.kind === 'reverted'
+        ? tChange('reverted')
+        : mergedOutcome?.kind === 'merged' && mergedOutcome.auto
+          ? tChange('mergedAutomatically')
+          : mergedOutcome
+            ? null
+            : mergeNote(item.detail, (key, values) => tChange(key as never, values as never));
 
   const change = item.kind === 'change' ? item : null;
 

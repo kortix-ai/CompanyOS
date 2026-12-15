@@ -123,7 +123,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../prim
 import { facetCount, matchesFacets, NO_FACETS, type ReviewFacets, ReviewFilterMenu } from './review-filter-menu';
 import { type RecentReviewItem, type ReviewPageView, ReviewViewMenu } from './review-view-menu';
 import type { SettableRisk } from './risk-menu';
-import { canReplyOn, changeChoices, isAutoMerged } from './review-v2';
+import { canReplyOn, changeChoices } from './review-v2';
 import { ReviewSwipeDeck } from './review-swipe-deck';
 import {
   ROW_MERGED_GLYPH,
@@ -722,7 +722,6 @@ export function ReviewCenter({
   needsYouTotal,
   segmentTotals,
   listLowRiskReady,
-  autoMergedToday = 0,
   onReply,
   onSetRisk,
   onPrefetch,
@@ -743,8 +742,6 @@ export function ReviewCenter({
   segmentTotals?: { waiting: number; done: number };
   /** Connected mode: the ids Merge all merges, read through every page. Absent: the loaded rows. */
   listLowRiskReady?: () => Promise<string[]>;
-  /** Changes auto-merge merged in the last 24 hours: the receipt line. */
-  autoMergedToday?: number;
   /** Send a reply to a change's origin session. Rejects with the API error. */
   onReply?: (id: string, input: ChangeRequestReplyInput) => Promise<unknown>;
   /** Set a change's risk level. Rejects with the API error. */
@@ -973,17 +970,14 @@ export function ReviewCenter({
   // The Low risk section leads Needs you: low-risk changes that merge cleanly
   // now, ready for Merge all. Everything else keeps its order below it.
   const easyApplyOn = connected && !!onMergeLowRisk && segment === 'needs_you';
-  // Done, narrowed to what auto-merge merged ("See them" on the receipt).
-  const [autoMergedOnly, setAutoMergedOnly] = useState(false);
-  if (autoMergedOnly && segment !== 'done') setAutoMergedOnly(false);
   // The Review page's filter (Risk, State, Output). Empty narrows nothing.
   const [facets, setFacets] = useState<ReviewFacets>(NO_FACETS);
   const viewItems = useMemo(
     () =>
       filterItems(items, segment, kindFilter, deferredQuery, sessionFilter).filter(
-        (i) => (riskFilter === 'all' || i.risk === riskFilter) && (!autoMergedOnly || isAutoMerged(i)),
+        (i) => riskFilter === 'all' || i.risk === riskFilter,
       ),
-    [items, segment, kindFilter, deferredQuery, sessionFilter, riskFilter, autoMergedOnly],
+    [items, segment, kindFilter, deferredQuery, sessionFilter, riskFilter],
   );
   const matchingItems = useMemo(
     () => (facetCount(facets) > 0 ? viewItems.filter((i) => matchesFacets(i, facets)) : viewItems),
@@ -1907,13 +1901,12 @@ export function ReviewCenter({
   const activeKind = kindFilter === 'all' ? null : kindFilters.find((f) => f.value === kindFilter);
   const activeSession =
     sessionFilter === 'all' ? null : sessionOpts.find((s) => s.sessionId === sessionFilter);
-  const filtered = !!activeKind || !!activeSession || grouped || riskFilter !== 'all' || autoMergedOnly;
+  const filtered = !!activeKind || !!activeSession || grouped || riskFilter !== 'all';
   const showSearch = searchOpen || query.length > 0;
   const clearFilters = () => {
     setKindFilter('all');
     setSessionFilter('all');
     setGrouped(false);
-    setAutoMergedOnly(false);
   };
   // Closing the pane hands focus back to the row it was opened from.
   const back = () => {
@@ -2482,9 +2475,6 @@ export function ReviewCenter({
                       onRemove={() => setGrouped(false)}
                     />
                   ) : null}
-                  {autoMergedOnly ? (
-                    <FilterChip label={tV2('receipt.filter')} onRemove={() => setAutoMergedOnly(false)} />
-                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -2569,25 +2559,6 @@ export function ReviewCenter({
                 </span>
               </Button>
             )) : null}
-            {!cards && !showQuestions && segment === 'needs_you' && autoMergedToday > 0 ? (
-              // One receipt for what auto-merge did today, never one row per merge.
-              <p data-testid="auto-merge-receipt" className="text-muted-foreground flex h-8 items-center gap-1.5 px-2.5 text-xs">
-                <span className="tabular-nums">{tV2('receipt.line', { count: autoMergedToday })}</span>
-                <span aria-hidden>·</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuestionsTab(false);
-                    setSegment('done');
-                    setAutoMergedOnly(true);
-                    markSeen();
-                  }}
-                  className="hover:text-foreground focus-visible:ring-ring duration-fast rounded-sm underline-offset-2 transition-colors hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                >
-                  {tV2('receipt.see')}
-                </button>
-              </p>
-            ) : null}
             {cards || showQuestions ? null : listBody}
             {visible.length > 0 && loadMore && !cards && !showQuestions ? <div className="pt-2">{loadMoreButton}</div> : null}
           </div>

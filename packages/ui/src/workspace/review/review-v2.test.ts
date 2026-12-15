@@ -1,7 +1,7 @@
 /**
  * Review v2 rules with no JSX: which choice merges, which change takes a
- * reply, the refusal text of a risk change, the "merged automatically today"
- * receipt, and how comments on outputs become the reply's anchors.
+ * reply, the refusal text of a risk change, and how comments on outputs
+ * become the reply's anchors.
  */
 import { describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
@@ -11,8 +11,6 @@ import { MOCK_ITEMS } from './mock-data';
 import {
   canReplyOn,
   changeChoices,
-  countAutoMergedSince,
-  isAutoMerged,
   isMergeChoice,
   mergeNeedsConfirm,
   riskRefusalKey,
@@ -55,34 +53,6 @@ test('each refusal reason of a risk change has its own sentence', () => {
   expect(riskRefusalKey('high_reason')).toBe('riskRefused.highReason');
   expect(riskRefusalKey('not_rated')).toBe('riskRefused.notRated');
   expect(riskRefusalKey(undefined)).toBe('riskRefused.generic');
-});
-
-describe('the "merged automatically today" receipt', () => {
-  const now = Date.parse('2026-12-07T12:00:00.000Z');
-  const day = 24 * 60 * 60 * 1000;
-  const row = (acted_at: string | null, status: string, merged_automatically?: boolean) => ({
-    acted_at,
-    status,
-    detail: merged_automatically === undefined ? {} : { merged_automatically },
-  });
-
-  test('counts auto-merged changes of the last 24 hours only', () => {
-    const rows = [
-      row('2026-12-07T11:00:00.000Z', 'approved', true),
-      row('2026-12-06T13:00:00.000Z', 'approved', true),
-      row('2026-12-06T11:00:00.000Z', 'approved', true), // 25 h ago
-      row('2026-12-07T11:30:00.000Z', 'approved'), // a person merged it
-      row('2026-12-07T11:45:00.000Z', 'dismissed', true),
-      row(null, 'approved', true),
-    ];
-    expect(countAutoMergedSince(rows, now - day)).toBe(2);
-    expect(countAutoMergedSince([], now - day)).toBe(0);
-  });
-
-  test('"See them" keeps the merged changes auto-merge merged', () => {
-    expect(isAutoMerged(change({ status: 'approved' }, { mergedAutomatically: true }))).toBe(true);
-    expect(isAutoMerged(change({ status: 'approved' }, {}))).toBe(false);
-  });
 });
 
 describe('comments on outputs become the reply anchors', () => {

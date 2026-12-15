@@ -265,9 +265,9 @@ describe('changeRequestToReviewItem', () => {
     });
   });
 
-  test('a CR with no outcome, undo or auto-merge adds none of those keys', () => {
+  test('a CR with no outcome or undo adds none of those keys', () => {
     const detail = changeRequestToReviewItem(baseCr).detail as Record<string, unknown>;
-    for (const key of ['outcome_summary', 'what_changed', 'checked', 'preview_url', 'reverted_at', 'merged_automatically', 'auto_merge_agent']) {
+    for (const key of ['outcome_summary', 'what_changed', 'checked', 'preview_url', 'reverted_at']) {
       expect(key in detail).toBe(false);
     }
   });
@@ -301,14 +301,4 @@ describe('changeRequestToReviewItem', () => {
     expect('reverted_at' in (changeRequestToReviewItem(merged).detail as Record<string, unknown>)).toBe(false);
   });
 
-  test('a merge auto-merge made shows merged_automatically and the agent', () => {
-    const item = changeRequestToReviewItem({
-      ...baseCr,
-      status: 'merged',
-      metadata: { auto_merge: { status: 'merged', code: null, reason: null, agent: 'writer', head_commit_sha: null, checked_at: '2026-06-30T12:00:00.000Z' } },
-    });
-    expect(item.detail).toMatchObject({ merged_automatically: true, auto_merge_agent: 'writer' });
-    const held = changeRequestToReviewItem({ ...baseCr, metadata: { auto_merge: { status: 'held', agent: 'writer' } } });
-    expect('merged_automatically' in (held.detail as Record<string, unknown>)).toBe(false);
-  });
 });

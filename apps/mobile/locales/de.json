@@ -1585,12 +1585,6 @@
         "note": "Notiz hinzufügen (optional)",
         "confirm": "Verwerfen"
       },
-      "receipt": {
-        "line_one": "{{count}} Änderung heute automatisch zusammengeführt",
-        "line_other": "{{count}} Änderungen heute automatisch zusammengeführt",
-        "filter": "Automatisch zusammengeführt",
-        "showAll": "Alle anzeigen"
-      },
       "mergeConfirm": {
         "title": "#{{number}} zusammenführen?",
         "titleNoNumber": "Diese Änderung zusammenführen?",

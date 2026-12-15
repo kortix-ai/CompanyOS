@@ -22249,11 +22249,6 @@
       "mergedToastUnnumbered": "更改已合并"
     },
     "reviewV2": {
-      "receipt": {
-        "line": "{count, plural, other {今天自动合并了 # 个变更}}",
-        "see": "查看",
-        "filter": "自动合并"
-      },
       "composer": {
         "label": "回复智能体",
         "placeholder": "智能体接下来该做什么？",

@@ -22249,11 +22249,6 @@
       "mergedToastUnnumbered": "変更をマージしました"
     },
     "reviewV2": {
-      "receipt": {
-        "line": "{count, plural, other {今日 # 件の変更が自動でマージされました}}",
-        "see": "表示",
-        "filter": "自動でマージ済み"
-      },
       "composer": {
         "label": "エージェントに返信",
         "placeholder": "エージェントに次に何をしてもらいますか？",

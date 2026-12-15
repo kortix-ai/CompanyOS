@@ -1585,12 +1585,6 @@
         "note": "Aggiungi una nota (facoltativa)",
         "confirm": "Scarta"
       },
-      "receipt": {
-        "line_one": "{{count}} modifica unita automaticamente oggi",
-        "line_other": "{{count}} modifiche unite automaticamente oggi",
-        "filter": "Unite automaticamente",
-        "showAll": "Mostra tutto"
-      },
       "mergeConfirm": {
         "title": "Unire #{{number}}?",
         "titleNoNumber": "Unire questa modifica?",

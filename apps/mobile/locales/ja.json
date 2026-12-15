@@ -1574,11 +1574,6 @@
         "note": "メモを追加（任意）",
         "confirm": "却下"
       },
-      "receipt": {
-        "line_other": "今日 {{count}} 件の変更が自動でマージされました",
-        "filter": "自動でマージ済み",
-        "showAll": "すべて表示"
-      },
       "mergeConfirm": {
         "title": "#{{number}} をマージしますか？",
         "titleNoNumber": "この変更をマージしますか？",

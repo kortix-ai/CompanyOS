@@ -1,6 +1,6 @@
 /**
  * Review v2, the parts with no JSX: which choice merges, the refusal text for
- * a risk change, the dismissal reasons, and what auto-merge merged today.
+ * a risk change and the dismissal reasons.
  * Pure, so web tests and mobile can share them.
  */
 
@@ -48,27 +48,3 @@ export function riskRefusalKey(reason: unknown): 'riskRefused.notRated' | 'riskR
 /** The four dismissal reasons, in the order the popover shows them. */
 export const DISMISS_REASONS = ['agent_could_merge', 'not_my_area', 'duplicate', 'not_wanted'] as const;
 export type DismissReason = (typeof DISMISS_REASONS)[number];
-
-/**
- * How many changes auto-merge (the `change_request_automerge` flag) merged in
- * the last 24 hours, from raw Done rows (`acted_at` is the merge time,
- * `detail.merged_automatically` is set when no person merged it).
- */
-export function countAutoMergedSince(
-  rows: readonly { acted_at: string | null; status: string; detail: Record<string, unknown> }[],
-  since: number,
-): number {
-  let count = 0;
-  for (const row of rows) {
-    if (row.status !== 'approved') continue;
-    if (row.detail.merged_automatically !== true) continue;
-    const at = row.acted_at ? Date.parse(row.acted_at) : Number.NaN;
-    if (!Number.isNaN(at) && at >= since) count += 1;
-  }
-  return count;
-}
-
-/** A merged change auto-merge merged: the Done list's "See them" filter. */
-export function isAutoMerged(item: ReviewItem): boolean {
-  return item.kind === 'change' && item.status === 'approved' && item.detail.mergedAutomatically === true;
-}

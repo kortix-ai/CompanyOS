@@ -1574,11 +1574,6 @@
         "note": "添加备注（可选）",
         "confirm": "忽略"
       },
-      "receipt": {
-        "line_other": "今天自动合并了 {{count}} 个变更",
-        "filter": "自动合并",
-        "showAll": "显示全部"
-      },
       "mergeConfirm": {
         "title": "合并 #{{number}}？",
         "titleNoNumber": "合并此更改？",

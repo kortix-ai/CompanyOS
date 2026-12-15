@@ -22249,11 +22249,6 @@
       "mergedToastUnnumbered": "Changement fusionné"
     },
     "reviewV2": {
-      "receipt": {
-        "line": "{count, plural, one {# modification fusionnée automatiquement aujourd’hui} other {# modifications fusionnées automatiquement aujourd’hui}}",
-        "see": "Les voir",
-        "filter": "Fusionnées automatiquement"
-      },
       "composer": {
         "label": "Répondre à l’agent",
         "placeholder": "Que doit faire l’agent ensuite ?",

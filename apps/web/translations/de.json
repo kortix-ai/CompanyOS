@@ -22249,11 +22249,6 @@
       "mergedToastUnnumbered": "Änderung zusammengeführt"
     },
     "reviewV2": {
-      "receipt": {
-        "line": "{count, plural, one {# Änderung heute automatisch zusammengeführt} other {# Änderungen heute automatisch zusammengeführt}}",
-        "see": "Anzeigen",
-        "filter": "Automatisch zusammengeführt"
-      },
       "composer": {
         "label": "Dem Agenten antworten",
         "placeholder": "Was soll der Agent als Nächstes tun?",

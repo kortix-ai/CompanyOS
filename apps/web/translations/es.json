@@ -22249,11 +22249,6 @@
       "mergedToastUnnumbered": "Cambio fusionado"
     },
     "reviewV2": {
-      "receipt": {
-        "line": "{count, plural, one {# cambio fusionado automáticamente hoy} other {# cambios fusionados automáticamente hoy}}",
-        "see": "Verlos",
-        "filter": "Fusionado automáticamente"
-      },
       "composer": {
         "label": "Responder al agente",
         "placeholder": "¿Qué debe hacer el agente ahora?",

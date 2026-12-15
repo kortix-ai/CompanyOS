@@ -22295,11 +22295,6 @@
       "mergedToastUnnumbered": "Change merged"
     },
     "reviewV2": {
-      "receipt": {
-        "line": "{count, plural, one {# change merged automatically today} other {# changes merged automatically today}}",
-        "see": "See them",
-        "filter": "Merged automatically"
-      },
       "composer": {
         "label": "Reply to the agent",
         "placeholder": "What should the agent do next?",

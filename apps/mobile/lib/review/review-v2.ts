@@ -2,7 +2,7 @@
  * review-v2 — the Review v2 rules with no JSX, as web has them
  * (`packages/ui/src/workspace/review/review-v2.ts`): which choice merges,
  * which change takes a reply, which merge asks first, the refusal sentence
- * of a risk change, the dismissal reasons, and what auto-merge merged today.
+ * of a risk change and the dismissal reasons.
  *
  * Pure data: unit-tested under `bun test`.
  */
@@ -58,32 +58,6 @@ export function dismissInput(reason: DismissReason | null, note: string): { reas
   const text = note.trim().slice(0, 500);
   if (!reason && !text) return undefined;
   return { ...(reason ? { reason } : {}), ...(text ? { note: text } : {}) };
-}
-
-export const DAY_MS = 24 * 60 * 60 * 1000;
-
-/**
- * How many changes auto-merge merged in the 24 hours before `now`, from raw
- * Done rows (`acted_at` is the merge time, `detail.merged_automatically` is
- * set when no person merged it).
- */
-export function countAutoMergedSince(
-  rows: readonly { acted_at?: string | null; status: string; detail?: Record<string, unknown> | null }[],
-  since: number,
-): number {
-  let count = 0;
-  for (const row of rows) {
-    if (row.status !== 'approved') continue;
-    if (row.detail?.merged_automatically !== true) continue;
-    const at = row.acted_at ? Date.parse(row.acted_at) : Number.NaN;
-    if (!Number.isNaN(at) && at >= since) count += 1;
-  }
-  return count;
-}
-
-/** A merged change auto-merge merged: the Done list's "Merged automatically" filter. */
-export function isAutoMerged(item: ReviewItem): boolean {
-  return item.kind === 'change' && item.status === 'approved' && item.detail.mergedAutomatically === true;
 }
 
 /** The numbers a revert also undid (`also_reverted`), as "#4, #6". Empty for none. */

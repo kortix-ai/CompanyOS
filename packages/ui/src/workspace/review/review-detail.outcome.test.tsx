@@ -134,15 +134,6 @@ test('a reverted merge reads "Reverted" in its status, with no note repeating it
   }
 });
 
-test('a change auto-merge merged reads "Merged automatically"', async () => {
-  const { host, unmount } = await mount(change('approved', 'low', { mergedAutomatically: true }), actions({}));
-  try {
-    expect(host.querySelector('[data-testid="merge-note"]')?.textContent).toBe('Merged automatically');
-  } finally {
-    unmount();
-  }
-});
-
 test('the risk glyph reads like a priority: dashes, one or two of three bars, a red square for high', async () => {
   const { RiskSignal } = await import('./risk-badge');
   const host = document.createElement('div');

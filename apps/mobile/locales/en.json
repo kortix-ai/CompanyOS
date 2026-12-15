@@ -1586,12 +1586,6 @@
         "note": "Add a note (optional)",
         "confirm": "Dismiss"
       },
-      "receipt": {
-        "line_one": "{{count}} change merged automatically today",
-        "line_other": "{{count}} changes merged automatically today",
-        "filter": "Merged automatically",
-        "showAll": "Show all"
-      },
       "mergeConfirm": {
         "title": "Merge #{{number}}?",
         "titleNoNumber": "Merge this change?",

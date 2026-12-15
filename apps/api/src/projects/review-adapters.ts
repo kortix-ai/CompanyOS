@@ -282,22 +282,13 @@ function crOutcomeDetail(meta: Record<string, unknown>): Record<string, unknown>
 }
 
 /**
- * Revert and auto-merge facts as the item detail shows them, from the fields
- * the change request serves (`serializeChangeRequest`):
- * - `reverted_at`: the revert columns (`revert.reverted_at`).
- * - `merged_automatically`: auto-merge merged it (`merge_mode: "auto"`), and
- *   `auto_merge_agent` the agent it merged for, when recorded.
+ * The revert as the item detail shows it: `reverted_at`, from the revert
+ * columns (`revert.reverted_at`). How it was merged is the change request's own
+ * `merge_mode` and `auto_merge`, read from the request.
  */
-function crHistoryDetail(cr: ChangeRequestRow, meta: Record<string, unknown>): Record<string, unknown> {
+function crHistoryDetail(cr: ChangeRequestRow): Record<string, unknown> {
   const reverted = cr.status === 'merged' && cr.revertCommitSha && cr.revertedAt ? cr.revertedAt.toISOString() : null;
-  const autoMerge = isPlainRecord(meta.auto_merge) ? meta.auto_merge : null;
-  const auto = cr.status === 'merged' && autoMerge?.status === 'merged';
-  const agent = auto ? nonEmptyString(autoMerge?.agent) : null;
-  return {
-    ...(reverted ? { reverted_at: reverted } : {}),
-    ...(auto ? { merged_automatically: true } : {}),
-    ...(agent ? { auto_merge_agent: agent } : {}),
-  };
+  return reverted ? { reverted_at: reverted } : {};
 }
 
 /** The agent's choices (`metadata.outcome.options`, C6), each with `recommended` set. */
@@ -377,7 +368,7 @@ export function changeRequestToReviewItem(cr: ChangeRequestRow): ReviewItemDTO {
         : {}),
       ...crOutcomeDetail(meta),
       ...crOptionsDetail(meta),
-      ...crHistoryDetail(cr, meta),
+      ...crHistoryDetail(cr),
       ...crPeopleDetail(cr, meta),
       ...(override
         ? {

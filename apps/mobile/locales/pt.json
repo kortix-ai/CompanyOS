@@ -1585,12 +1585,6 @@
         "note": "Adicionar uma nota (opcional)",
         "confirm": "Descartar"
       },
-      "receipt": {
-        "line_one": "{{count}} alteração mesclada automaticamente hoje",
-        "line_other": "{{count}} alterações mescladas automaticamente hoje",
-        "filter": "Mescladas automaticamente",
-        "showAll": "Mostrar tudo"
-      },
       "mergeConfirm": {
         "title": "Mesclar #{{number}}?",
         "titleNoNumber": "Mesclar esta alteração?",

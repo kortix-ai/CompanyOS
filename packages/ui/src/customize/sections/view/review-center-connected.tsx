@@ -78,11 +78,9 @@ const AskDeck = lazy(() =>
 import { REVIEW_VERDICT_ANNOUNCED } from '../../../workspace/review/review-reducer';
 import type { ReviewedAccept } from '../../../workspace/review/types';
 import { isEasyApply } from '../../../workspace/review/risk-copy';
-import { countAutoMergedSince } from '../../../workspace/review/review-v2';
 
 /** Pages Merge all reads at most (200 items each): a bound on a runaway walk. */
 const MERGE_ALL_MAX_PAGES = 20;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * How many session deep links the inbox warms up front. A page holds up to 50
@@ -140,21 +138,6 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   const rows = useMemo(() => reviewItemsOf(data), [data]);
   // Every page's low-risk total, from the first page's answer (Needs you only).
   const lowRiskReadyTotal = segment === 'needs_you' ? data?.pages[0]?.low_risk_ready_total : undefined;
-  // The receipt: what auto-merge merged in the last 24 hours
-  // (`merged_automatically`). Done is sorted by decision time, newest first,
-  // so its first page holds them. Kept while it refetches.
-  const doneRecent = useQuery({
-    queryKey: [...qk.project.reviewItemsScope(projectId), 'auto-merged-recent'],
-    queryFn: () => listReviewItems(projectId, { segment: 'done', limit: 100 }),
-    enabled: Boolean(projectId),
-    refetchInterval: 60_000,
-    staleTime: 30_000,
-  });
-  const autoMergedToday = useMemo(
-    // The read's own time, not the render's: the count is stable between reads.
-    () => countAutoMergedSince(doneRecent.data?.review_items ?? [], doneRecent.dataUpdatedAt - DAY_MS),
-    [doneRecent.data, doneRecent.dataUpdatedAt],
-  );
   // A link names one item (`?id=cr:…` from a session's change list). It may be
   // in another segment or past the loaded pages: read it by id.
   const idParam = useUiSearchParams()?.get('id') ?? null;
@@ -564,7 +547,6 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       needsYouTotal={needsYouTotal}
       segmentTotals={segmentTotals}
       listLowRiskReady={listLowRiskReady}
-      autoMergedToday={autoMergedToday}
       onPrefetch={(item) => {
         const crId = crChangeRequestId(item.id);
         if (crId) prefetchChange(crId, { mergePreview: item.status === 'needs_you' });

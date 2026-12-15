@@ -22,8 +22,7 @@ let cans: Record<string, Can> = {};
 const probes: Array<{ target: unknown; actions: readonly string[] }> = [];
 let header: any;
 const empty = { data: [], isLoading: false, isError: false, error: null, refetch: async () => {} };
-// The receipt: what auto-merge merged today, and the Done rows the filter narrows.
-let autoMerged = 0;
+// The Done rows the list shows.
 let reviewItems: unknown[] = [];
 let rowLabels: string[] = [];
 
@@ -59,7 +58,6 @@ const fakes: Record<string, Record<string, unknown>> = {
     reviewKeys: { list: () => ['review'] },
     useReviewItems: () => ({ ...empty, data: reviewItems }),
   },
-  '@/lib/review/use-review-v2': { useAutoMergedToday: () => autoMerged },
   '@/components/kortix/page-content': { PageContent: host('PageContent') },
   '@/lib/haptics': { haptics: { tap() {}, selection() {}, success() {}, warning() {} } },
   '@/components/ui/button': { Button: host('Button') },
@@ -105,7 +103,6 @@ afterEach(() => {
   act(() => tree?.unmount());
   tree = undefined;
   probes.length = 0;
-  autoMerged = 0;
   reviewItems = [];
   rowLabels = [];
 });
@@ -140,46 +137,5 @@ describe('the Review page +', () => {
   test('while the probe is unresolved there is no + (fail closed)', () => {
     renderAs({});
     expect(header.onAdd).toBeUndefined();
-  });
-});
-
-describe('the "merged automatically today" receipt', () => {
-  const done = (id: string, title: string, mergedAutomatically?: boolean) => ({
-    id,
-    kind: 'change',
-    title,
-    summary: '',
-    risk: 'low',
-    status: 'approved',
-    source: 'agent',
-    agent: 'kortix',
-    createdAt: '2026-12-07T08:00:00.000Z',
-    detail: { crId: id, number: 1, mergedAutomatically },
-  });
-  const receipt = () => tree.root.findAll((node: any) => node.props?.testID === 'auto-merge-receipt')[0];
-  const texts = () => tree.root.findAllByType('Text').map((t: any) => String(t.props.children));
-  const shownRows = () => tree.root.findAllByType('Row').map((row: any) => row.props.label);
-
-  test('none today: no receipt line', () => {
-    renderAs({});
-    expect(receipt()).toBeUndefined();
-  });
-
-  test('a tap opens Done narrowed to what auto-merge merged; Show all clears it', () => {
-    autoMerged = 1;
-    reviewItems = [done('cr:1', 'Merged by auto-merge', true), done('cr:2', 'Merged by a person')];
-    renderAs({});
-    expect(texts()).toContain('review.v2.receipt.line');
-    rowLabels = [];
-    act(() => receipt().props.onPress());
-    expect(receipt()).toBeUndefined();
-    expect(texts()).toContain('review.v2.receipt.filter');
-    expect(shownRows()).toEqual(['Merged by auto-merge']);
-    const showAll = tree.root
-      .findAllByType('Button')
-      .find((b: any) => b.findAllByType('Text').some((t: any) => String(t.props.children) === 'review.v2.receipt.showAll'));
-    rowLabels = [];
-    act(() => showAll.props.onPress());
-    expect(shownRows()).toEqual(['Merged by auto-merge', 'Merged by a person']);
   });
 });

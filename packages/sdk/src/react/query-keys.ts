@@ -295,7 +295,7 @@ export const qk = {
 
     /** `getReviewSummary` — the needs-you counts the always-mounted badges poll. */
     reviewSummary: (id: string) => [...qk.project.scope(id), 'review-summary'] as const,
-    /** `getReviewPolicy` — the workspace review policy (reminders, dismissal, the low-risk auto-merge rule). */
+    /** `getReviewPolicy` — the workspace review policy (reminders and dismissal). */
     reviewPolicy: (id: string) => [...qk.project.scope(id), 'review-policy'] as const,
     /** Invalidation prefix for every page set `useReviewItemPages` caches.
      *  Never pass this as a `queryKey`. */

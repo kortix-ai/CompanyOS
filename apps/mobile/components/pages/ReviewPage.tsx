@@ -20,10 +20,6 @@
  * lives in the header. The list is one `SettingsGroup` of `SettingsRow`s, the
  * app's list (Jay, 2026-09-23).
  *
- * Above Needs you, one receipt line says what auto-merge merged in the last
- * 24 hours ("2 changes merged automatically today", `merged_automatically`,
- * web parity). A tap opens Done narrowed to those changes; "Show all" clears it.
- *
  * The `+` shows only for a viewer who holds project.write + project.gitops.push,
  * the leaves `POST /change-requests` asserts (KRTX-1720), from one `useCans`
  * probe. `ReviewDetailSheet` gates each verdict on the same probe.
@@ -91,8 +87,6 @@ import { planReviewVerdict, type ReviewedAccept } from '@/lib/review/review-verd
 import { reviewVerdictErrorText } from '@/lib/review/merge-error';
 import { riskLevelKey, riskReasonLine } from '@/lib/review/review-risk';
 import { reviewKeys, useReviewItems, useReviewVerdict } from '@/lib/review/use-review';
-import { isAutoMerged } from '@/lib/review/review-v2';
-import { useAutoMergedToday } from '@/lib/review/use-review-v2';
 import { THEME } from '@/lib/utils/theme';
 import { sessionDisplayTitle } from '@/lib/session/session-list';
 import type { PageTab } from '@/stores/tab-store';
@@ -180,9 +174,6 @@ export function ReviewPage({
   const pageBackground = THEME[isDark ? 'dark' : 'light'].background;
   const contentInset = usePinnedBarInset(FLOATING_BAR_HEIGHT);
   const [segment, setSegment] = React.useState<ReviewSegment>('needs_you');
-  // Done, narrowed to what auto-merge merged (the receipt line's tap).
-  const [autoMergedOnly, setAutoMergedOnly] = React.useState(false);
-  const autoMergedToday = useAutoMergedToday(projectId);
   // The project's branches load when the versions sheet first opens.
   const [versionsOpened, setVersionsOpened] = React.useState(false);
   const branchesQuery = useProjectBranches(projectId, versionsOpened);
@@ -266,14 +257,9 @@ export function ReviewPage({
   // A verdict made here moves its item out of the segment at the tap.
   const visible = React.useMemo(
     () =>
-      items.filter(
-        (item) =>
-          reviewSegmentForStatus(item.status) === segment && (!autoMergedOnly || segment !== 'done' || isAutoMerged(item)),
-      ),
-    [items, segment, autoMergedOnly],
+      items.filter((item) => reviewSegmentForStatus(item.status) === segment),
+    [items, segment],
   );
-  const showReceipt = segment === 'needs_you' && autoMergedToday > 0;
-  const filtering = segment === 'done' && autoMergedOnly;
   // The deck reads one page at a time: as it runs low, the next page loads.
   React.useEffect(() => {
     if (cards && visible.length < 3 && hasNextPage && !isFetchingNextPage) void fetchNextPage();
@@ -320,7 +306,6 @@ export function ReviewPage({
       const next = REVIEW_SEGMENTS[index].key;
       if (next === segment) return;
       haptics.selection();
-      setAutoMergedOnly(false);
       setSegment(next);
     },
     [segment],
@@ -388,7 +373,6 @@ export function ReviewPage({
               onShowDone={() => {
                 // Off Needs you the page is the list, with its segment bar.
                 haptics.selection();
-                setAutoMergedOnly(false);
                 setSegment('done');
               }}
             />
@@ -398,35 +382,6 @@ export function ReviewPage({
             contentContainerStyle={scrollContentStyle}
             showsVerticalScrollIndicator={false}
             refreshControl={refreshControl}>
-            {/* One receipt for what auto-merge did today, never one row per merge. */}
-            {showReceipt ? (
-              <Button
-                testID="auto-merge-receipt"
-                variant="ghost"
-                size="sm"
-                className="mx-4 mt-1 self-start"
-                onPress={() => {
-                  haptics.selection();
-                  setAutoMergedOnly(true);
-                  setSegment('done');
-                }}>
-                <Text className="text-muted-foreground">{t('review.v2.receipt.line', { count: autoMergedToday })}</Text>
-              </Button>
-            ) : null}
-            {filtering ? (
-              <View className="mx-4 mt-1 flex-row items-center gap-2">
-                <Text variant="muted">{t('review.v2.receipt.filter')}</Text>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onPress={() => {
-                    haptics.selection();
-                    setAutoMergedOnly(false);
-                  }}>
-                  <Text>{t('review.v2.receipt.showAll')}</Text>
-                </Button>
-              </View>
-            ) : null}
             {/* A failed background refetch keeps the list: the error shows only with no data. */}
             {isLoading ? (
               <View className="gap-3 px-4 pt-3">

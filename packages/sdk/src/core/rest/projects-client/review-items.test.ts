@@ -147,7 +147,7 @@ describe('mapApiReviewItem', () => {
     expect(detail.previewUrl).toBe('https://preview.example.test/pricing');
   });
 
-  test('carries the revert and auto-merge facts of a merged change', () => {
+  test('carries the revert of a merged change', () => {
     const detail = changeDetailOf(
       mapApiReviewItem({
         ...row,
@@ -157,14 +157,10 @@ describe('mapApiReviewItem', () => {
         detail: {
           cr_id: '46',
           reverted_at: '2026-12-01T10:00:00.000Z',
-          merged_automatically: true,
-          auto_merge_agent: 'writer',
         },
       }),
     );
     expect(detail.revertedAt).toBe('2026-12-01T10:00:00.000Z');
-    expect(detail.mergedAutomatically).toBe(true);
-    expect(detail.autoMergeAgent).toBe('writer');
   });
 
   test('carries review v2 facts: choices, risk override, replies, dismissal', () => {
@@ -206,8 +202,6 @@ describe('mapApiReviewItem', () => {
     expect(detail.outcomeSummary).toBeUndefined();
     expect(detail.checked).toBeUndefined();
     expect(detail.revertedAt).toBeUndefined();
-    expect(detail.mergedAutomatically).toBeUndefined();
-    expect(detail.autoMergeAgent).toBeUndefined();
   });
 
   test('a change not yet rated has no risk facts', () => {

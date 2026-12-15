@@ -22249,11 +22249,6 @@
       "mergedToastUnnumbered": "Alteração mesclada"
     },
     "reviewV2": {
-      "receipt": {
-        "line": "{count, plural, one {# alteração mesclada automaticamente hoje} other {# alterações mescladas automaticamente hoje}}",
-        "see": "Ver",
-        "filter": "Mescladas automaticamente"
-      },
       "composer": {
         "label": "Responder ao agente",
         "placeholder": "O que o agente deve fazer agora?",

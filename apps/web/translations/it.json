@@ -22249,11 +22249,6 @@
       "mergedToastUnnumbered": "Modifica unita"
     },
     "reviewV2": {
-      "receipt": {
-        "line": "{count, plural, one {# modifica unita automaticamente oggi} other {# modifiche unite automaticamente oggi}}",
-        "see": "Vedile",
-        "filter": "Unite automaticamente"
-      },
       "composer": {
         "label": "Rispondi all’agente",
         "placeholder": "Cosa deve fare l’agente adesso?",

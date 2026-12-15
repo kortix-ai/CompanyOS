@@ -1585,12 +1585,6 @@
         "note": "Ajouter une note (facultatif)",
         "confirm": "Rejeter"
       },
-      "receipt": {
-        "line_one": "{{count}} modification fusionnée automatiquement aujourd’hui",
-        "line_other": "{{count}} modifications fusionnées automatiquement aujourd’hui",
-        "filter": "Fusionnées automatiquement",
-        "showAll": "Tout afficher"
-      },
       "mergeConfirm": {
         "title": "Fusionner #{{number}} ?",
         "titleNoNumber": "Fusionner ce changement ?",

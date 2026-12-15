@@ -178,7 +178,7 @@ async function replyTarget(cr: ChangeRequestRow) {
   return session;
 }
 
-/** One `metadata.replies` entry. `head_sha` is the head the person replied on: auto-merge skips the change until a new head is pushed. Pure. */
+/** One `metadata.replies` entry. `head_sha` is the head the person replied on. Pure. */
 export function replyRecord(cr: Pick<ChangeRequestRow, 'headCommitSha'>, userId: string, input: Pick<ReplyInput, 'mode' | 'text' | 'anchors'>, at: string) {
   return { at, by: userId, mode: input.mode, chars: input.text.length, anchors: input.anchors.length, head_sha: cr.headCommitSha };
 }

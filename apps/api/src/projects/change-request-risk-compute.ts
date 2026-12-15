@@ -150,8 +150,8 @@ export const RISK_BACKFILL_LIMIT = 20;
 /**
  * Open change requests of the project whose stored rating does not describe
  * their head under the current rules: none, older rules, or another head.
- * The Review list reads one page, and the auto-merge job reads only rated
- * changes, so without this a change past the first page keeps an outdated
+ * The Review list reads one page, and Merge all reads only rated changes, so
+ * without this a change past the first page keeps an outdated
  * rating until someone scrolls to it. Never rated first, then the oldest
  * rating, so one change that never matches cannot hold the others back.
  */

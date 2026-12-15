@@ -6,9 +6,7 @@ import {
   apiErrorCode,
   canReplyOn,
   changeChoices,
-  countAutoMergedSince,
   dismissInput,
-  isAutoMerged,
   isMergeChoice,
   mergeNeedsConfirm,
   riskRefusalKey,
@@ -72,20 +70,6 @@ test('a dismissal sends its reason and a trimmed note, or nothing', () => {
   expect(dismissInput('duplicate', '')).toEqual({ reason: 'duplicate' });
   expect(dismissInput(null, ' docs team owns it ')).toEqual({ note: 'docs team owns it' });
   expect(dismissInput('not_my_area', 'x'.repeat(600))?.note).toHaveLength(500);
-});
-
-test('the receipt counts only changes auto-merge merged in the last 24 hours', () => {
-  const now = Date.parse('2026-12-07T12:00:00.000Z');
-  const rows = [
-    { status: 'approved', acted_at: '2026-12-07T10:00:00.000Z', detail: { merged_automatically: true } },
-    { status: 'approved', acted_at: '2026-12-06T13:00:00.000Z', detail: { merged_automatically: true } },
-    { status: 'approved', acted_at: '2026-12-05T10:00:00.000Z', detail: { merged_automatically: true } },
-    { status: 'approved', acted_at: '2026-12-07T11:00:00.000Z', detail: {} },
-    { status: 'dismissed', acted_at: '2026-12-07T11:00:00.000Z', detail: { merged_automatically: true } },
-  ];
-  expect(countAutoMergedSince(rows, now - 24 * 60 * 60 * 1000)).toBe(2);
-  expect(isAutoMerged(change({ status: 'approved' }, { mergedAutomatically: true }))).toBe(true);
-  expect(isAutoMerged(change({ status: 'approved' }))).toBe(false);
 });
 
 test('a revert names the other requests it also undid', () => {

@@ -63,10 +63,6 @@ export interface ReviewChangeDetail {
   checked?: string[];
   /** When the merge was reverted. Absent while the merge stands. */
   revertedAt?: string;
-  /** True when auto-merge merged it without a person. */
-  mergedAutomatically?: boolean;
-  /** The agent whose session auto-merge merged it for, when known. */
-  autoMergeAgent?: string;
   /** Choices the agent offers, in order; at most one recommended. Absent when it offered none. */
   options?: { label: string; recommended: boolean }[];
   /**
@@ -341,7 +337,7 @@ const RISKS: readonly string[] = ['low', 'medium', 'high'];
 const asRisk = (value: unknown): ReviewItemRisk | undefined =>
   typeof value === 'string' && RISKS.includes(value) ? (value as ReviewItemRisk) : undefined;
 
-/** Choices, a person's risk level, the auto-merge time, replies and the dismissal reason. Absent keys stay absent. */
+/** Choices, a person's risk level, replies and the dismissal reason. Absent keys stay absent. */
 function reviewV2Facts(detail: AnyRecord): Partial<ReviewChangeDetail> {
   const facts: Partial<ReviewChangeDetail> = {};
   const options = (asArray<AnyRecord>(detail.options) ?? [])
@@ -398,8 +394,6 @@ function changeDetail(detail: AnyRecord, row: ApiReviewItem): ReviewChangeDetail
     outcomeSummary: asString(detail.outcome_summary),
     checked: asArray<string>(detail.checked),
     revertedAt: asString(detail.reverted_at),
-    mergedAutomatically: detail.merged_automatically === true ? true : undefined,
-    autoMergeAgent: asString(detail.auto_merge_agent),
     ...reviewV2Facts(detail),
     advanced: {
       headRef: asString(advanced.headRef) ?? asString(detail.head_ref) ?? '',

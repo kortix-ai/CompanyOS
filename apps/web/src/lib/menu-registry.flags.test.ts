@@ -78,18 +78,10 @@ describe('menu registry feature-flag gating', () => {
       ['proj-tasks', 'kortix_v2_ux'],
       ['proj-goals', 'goals'],
       ['proj-evals', 'evals'],
-      ['proj-library', 'library'],
       ['proj-artifacts', 'artifacts'],
     ]);
     expect(paletteSource).toContain(
       'if (item.requiresFlag && !projectFlags[item.requiresFlag]) continue;',
     );
-    // `library` replaces the Apps and Artifacts entries with one Library entry.
-    const replaced = menuRegistry.filter((item) => item.hiddenByFlag).map((item) => [item.id, item.hiddenByFlag]);
-    expect(replaced).toEqual([
-      ['proj-apps', 'library'],
-      ['proj-artifacts', 'library'],
-    ]);
-    expect(paletteSource).toContain('if (item.hiddenByFlag && projectFlags[item.hiddenByFlag]) continue;');
   });
 });

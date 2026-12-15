@@ -233,12 +233,9 @@ describe('resolveFeatureFlag — explicit override wins', () => {
     expect(resolveFeatureFlag({ experimental: { review_automation: false } }, 'review_automation')).toBe(false);
   });
 
-  test('review_home is an experimental flag, on by default: Review is the workspace home unless a workspace stores false', () => {
-    expect(findCatalogFlag('review_home')).toMatchObject({ name: 'Review home', stability: 'experimental', enabled: true, operator_only: false });
-    const def = REGISTERED_FEATURE_FLAGS.find((f) => f.key === 'review_home')!;
-    expect(def.platformDefault()).toBe(true);
-    expect(resolveFeatureFlag({}, 'review_home')).toBe(true);
-    expect(resolveFeatureFlag({ experimental: { review_home: false } }, 'review_home')).toBe(false);
+  test('review_home graduated: it is no flag, and the project still sends true for older clients', () => {
+    expect(buildFeatureFlagCatalog({}).some((f) => (f.key as string) === 'review_home')).toBe(false);
+    expect(REGISTERED_FEATURE_FLAGS.some((f) => (f.key as string) === 'review_home')).toBe(false);
   });
 
   test('agent_rail is an experimental, explicit opt-in flag: off by default, a stored true turns the agent rail on', () => {

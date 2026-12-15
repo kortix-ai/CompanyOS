@@ -162,8 +162,8 @@ OpenAPI summaries say agent. A workspace API key's "bot" (a service account) is 
 
 A topic channel uses the same store and router. Contract: `packages/api-contract/src/board.ts`. Service:
 `apps/api/src/projects/lib/agent-bots/board-channels.ts`. Routes: `apps/api/src/projects/routes/board.ts`
-(`/v1/workspaces/:id/board/channels/*`). Migrations `20261215132904338_board_channels.sql` and
-`…132924129_validate_board_channels.sql`.
+(`/v1/workspaces/:id/board/channels/*`). Migrations `20261215143100000_board_channels.sql` and
+`…143100100_validate_board_channels.sql`.
 
 | Concept | Lives in |
 |---|---|

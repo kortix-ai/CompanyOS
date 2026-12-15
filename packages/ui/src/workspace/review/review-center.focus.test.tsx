@@ -54,7 +54,7 @@ const changeItem = (id: string, number: number, title: string) => ({
   },
 });
 
-async function mount(searchParams = '') {
+async function mount(searchParams = '', deck?: { deckEnabled: boolean; defaultView: 'cards' | 'list' }) {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
@@ -68,7 +68,7 @@ async function mount(searchParams = '') {
         <IntlTestProvider>
           <TestUiHost router={router} pathname="/review" searchParams={searchParams}>
             <ProjectFilesProvider value={{ projectId: 'p1', ref: '', defaultBranch: 'main' }}>
-              <ReviewCenter layout="focus" initialItems={items as never} needsYouDeck={() => <div>Questions deck</div>} sessionAsks={[]} />
+              <ReviewCenter layout="focus" {...deck} initialItems={items as never} needsYouDeck={() => <div>Questions deck</div>} sessionAsks={[]} />
             </ProjectFilesProvider>
           </TestUiHost>
         </IntlTestProvider>
@@ -116,6 +116,34 @@ test('→ and the pill’s › open the next item; ← and ‹ the one before', 
     const next = host.querySelector('[data-testid="pill-next"]') as HTMLButtonElement;
     expect(prev.getAttribute('aria-keyshortcuts')).toBe('ArrowLeft');
     expect(next.getAttribute('aria-keyshortcuts')).toBe('ArrowRight');
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+test('Review cards on the Review page: Needs you opens on the deck, and the bar switches to the list', async () => {
+  window.localStorage.removeItem('kortix.review.view');
+  const { host, root, replaced } = await mount('', { deckEnabled: true, defaultView: 'cards' });
+  try {
+    // No item opens by itself: the deck holds the page.
+    expect(replaced.length).toBe(0);
+    expect(host.querySelector('[data-testid="review-swipe-card"]')?.textContent).toContain('Make the onboarding plan');
+    const toggle = host.querySelector('[data-testid="review-view-toggle"]') as HTMLButtonElement;
+    expect(toggle.getAttribute('aria-label')).toBe('Show as list');
+    await act(async () => toggle.click());
+    // The list opens its first item again, and the choice is kept.
+    expect(replaced.at(-1)).toBe('/review?id=cr%3Aone');
+    expect(window.localStorage.getItem('kortix.review.view')).toBe('list');
+  } finally {
+    act(() => root.unmount());
+    window.localStorage.removeItem('kortix.review.view');
+  }
+});
+
+test('Review cards off: the bar offers no cards toggle', async () => {
+  const { host, root } = await mount();
+  try {
+    expect(host.querySelector('[data-testid="review-view-toggle"]')).toBeNull();
   } finally {
     act(() => root.unmount());
   }

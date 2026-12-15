@@ -1588,12 +1588,11 @@
       "mergeConfirm": {
         "title": "#{{number}} zusammenführen?",
         "titleNoNumber": "Diese Änderung zusammenführen?",
-        "medium": "Sie ist als mittleres Risiko eingestuft: {{reason}}.",
-        "mediumNoReason": "Sie ist als mittleres Risiko eingestuft.",
         "high": "Sie ist als hohes Risiko eingestuft: {{reason}}.",
         "highNoReason": "Sie ist als hohes Risiko eingestuft.",
         "merge": "Zusammenführen",
-        "cancel": "Abbrechen"
+        "cancel": "Abbrechen",
+        "notRated": "Sie ist noch nicht bewertet, ihr Risiko ist also unbekannt."
       },
       "undoMerge": {
         "action": "Zusammenführen rückgängig machen",
@@ -1604,6 +1603,11 @@
         "undoneNoNumber": "Zusammenführen rückgängig gemacht",
         "alsoReverted": "Auch rückgängig gemacht: {{numbers}}",
         "failed": "Das Zusammenführen wurde nicht rückgängig gemacht."
+      },
+      "askedAnchor": {
+        "page": "Seite {{n}}",
+        "slide": "Folie {{n}}",
+        "line": "Zeile {{n}}"
       }
     }
   },

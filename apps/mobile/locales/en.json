@@ -1589,12 +1589,11 @@
       "mergeConfirm": {
         "title": "Merge #{{number}}?",
         "titleNoNumber": "Merge this change?",
-        "medium": "It is rated medium risk: {{reason}}.",
-        "mediumNoReason": "It is rated medium risk.",
         "high": "It is rated high risk: {{reason}}.",
         "highNoReason": "It is rated high risk.",
         "merge": "Merge",
-        "cancel": "Cancel"
+        "cancel": "Cancel",
+        "notRated": "It is not rated yet, so its risk is unknown."
       },
       "undoMerge": {
         "action": "Undo merge",
@@ -1605,6 +1604,11 @@
         "undoneNoNumber": "Merge undone",
         "alsoReverted": "Also undid {{numbers}}",
         "failed": "The merge was not undone."
+      },
+      "askedAnchor": {
+        "page": "page {{n}}",
+        "slide": "slide {{n}}",
+        "line": "line {{n}}"
       }
     }
   },

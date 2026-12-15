@@ -9,6 +9,7 @@ import { anchorAt, sheetAnchorIn } from '../../files/viewer/comment-anchor';
 import { commentAnchors, MAX_COMMENTS, type OutputComment } from './output-comments';
 import { MOCK_ITEMS } from './mock-data';
 import {
+  askedAnchorLine,
   canReplyOn,
   changeChoices,
   isMergeChoice,
@@ -35,11 +36,14 @@ describe('choices', () => {
   });
 });
 
-test('only a medium or high risk change asks before it merges', () => {
-  expect(mergeNeedsConfirm(change({ risk: 'medium' }))).toBe(true);
-  expect(mergeNeedsConfirm(change({ risk: 'high' }))).toBe(true);
-  expect(mergeNeedsConfirm(change({ risk: 'low' }))).toBe(false);
-  expect(mergeNeedsConfirm(change({ risk: 'none' }))).toBe(false);
+test('a high or unrated change asks before it merges; low and medium merge at once with Undo', () => {
+  const rated = { riskReasons: [] };
+  expect(mergeNeedsConfirm(change({ risk: 'medium' }, rated))).toBe(false);
+  expect(mergeNeedsConfirm(change({ risk: 'high' }, rated))).toBe(true);
+  expect(mergeNeedsConfirm(change({ risk: 'low' }, rated))).toBe(false);
+  expect(mergeNeedsConfirm(change({ risk: 'none' }, rated))).toBe(false);
+  // Not rated yet: the server shows it as medium, but it may turn out high.
+  expect(mergeNeedsConfirm(change({ risk: 'medium' }, { riskReasons: undefined, riskOverride: undefined }))).toBe(true);
 });
 
 test('a reply needs an origin session and a change that is still in review', () => {
@@ -98,5 +102,20 @@ describe('comments on outputs become the reply anchors', () => {
     expect(at('slide')).toEqual({ slide: 3 });
     expect(at('none')).toEqual({});
     expect(sheetAnchorIn(doc.getElementById('grid') as unknown as Element)).toEqual({ sheet: 'Q1', cell: 'B4' });
+  });
+});
+
+describe('the notes pinned on a request for changes', () => {
+  const t = (key: string, values?: Record<string, string | number>) => `${key.replace('asked.', '')} ${values?.n ?? ''}`.trim();
+  test('a cell reads as Sheet!Cell, a page, slide or line by its word, the file by its name only', () => {
+    expect(askedAnchorLine({ path: 'data/onboarding-tasks.xlsx', sheet: 'Onboarding Tasks', cell: 'E5', note: 'x' }, t)).toBe(
+      'onboarding-tasks.xlsx · Onboarding Tasks!E5',
+    );
+    expect(askedAnchorLine({ path: 'onboarding-plan.docx', page: 2, note: 'x' }, t)).toBe('onboarding-plan.docx · page 2');
+    expect(askedAnchorLine({ path: 'deck.pptx', slide: 4, note: 'x' }, t)).toBe('deck.pptx · slide 4');
+    expect(askedAnchorLine({ path: 'src/a.ts', line: 8, note: 'x' }, t)).toBe('a.ts · line 8');
+    expect(askedAnchorLine({ path: 'book.xlsx', sheet: 'Q1', note: 'x' }, t)).toBe('book.xlsx · Q1');
+    expect(askedAnchorLine({ path: 'book.xlsx', cell: 'B4', note: 'x' }, t)).toBe('book.xlsx · B4');
+    expect(askedAnchorLine({ path: 'notes.md', note: 'x' }, t)).toBe('notes.md');
   });
 });

@@ -2796,7 +2796,8 @@ flow(
     const storedAccess = async (sessionId: string) =>
       (await fixture.db.query(`SELECT metadata->'repository_access' AS access FROM kortix.project_sessions WHERE session_id = $1`, [sessionId])).rows[0]?.access;
     const query = (d: Descriptor) => (d.archive?.url ?? '').replace(/^[^?]*/, '');
-    let gitServer: Awaited<ReturnType<typeof serveFixtureRepoLocally>> = null;
+    // `as`, not a type annotation: the step callback assigns it, so a `null` initializer would narrow it to `null` in `finally`.
+    let gitServer = null as Awaited<ReturnType<typeof serveFixtureRepoLocally>>;
     try {
       await ctx.step('the config (alpha with skill research, beta with skill vault, AGENTS.md, prompts/private.md) is committed, imported into a config volume, path_access held off, and config_volume is on', async () => {
         await fixture.commit(VIEW_FILES, 'cfg-18: two agents and a private prompt file');

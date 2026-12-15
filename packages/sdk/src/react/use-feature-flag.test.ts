@@ -239,6 +239,17 @@ describe('useFeatureFlag', () => {
     expect(useFeatureFlag(null, 'secrets_egress').enabled).toBe(true);
   });
 
+  test('desktop_tabs graduated: the desktop tab strip is on for every project', () => {
+    // 2026-12-15. A stored `desktop_tabs: false` from the flag era is inert.
+    withDetail({ desktop_tabs: false });
+    expect(useFeatureFlag('p', 'desktop_tabs').enabled).toBe(true);
+
+    withDetail(undefined);
+    expect(useFeatureFlag('p', 'desktop_tabs').enabled).toBe(true);
+
+    expect(useFeatureFlag(null, 'desktop_tabs').enabled).toBe(true);
+  });
+
   test('desktop_toolbar graduated: the desktop title-bar toolbar is on for every project', () => {
     // 2026-12-07. A stored `desktop_toolbar: false` from the flag era is inert.
     withDetail({ desktop_toolbar: false });
@@ -248,6 +259,17 @@ describe('useFeatureFlag', () => {
     expect(useFeatureFlag('p', 'desktop_toolbar').enabled).toBe(true);
 
     expect(useFeatureFlag(null, 'desktop_toolbar').enabled).toBe(true);
+  });
+
+  test('review_home graduated: Review is the workspace home for every project', () => {
+    // 2026-12-15. A stored `review_home: false` from the flag era is inert.
+    withDetail({ review_home: false });
+    expect(useFeatureFlag('p', 'review_home').enabled).toBe(true);
+
+    withDetail(undefined);
+    expect(useFeatureFlag('p', 'review_home').enabled).toBe(true);
+
+    expect(useFeatureFlag(null, 'review_home').enabled).toBe(true);
   });
 
   test('pooled_provider_secrets graduated: provider keys and key selection are on for every project', () => {
@@ -344,7 +366,6 @@ describe('useFeatureFlags', () => {
     'spaces_proactive',
     'program_agents',
     'evals',
-    'desktop_tabs',
     'review_swipe',
     'platinum_cache',
     'managed_pi',
@@ -359,7 +380,6 @@ describe('useFeatureFlags', () => {
     'agent_vault',
     'agent_payments',
     'platinum_browser',
-    'library',
     'volumes',
     'drives',
     'artifacts',
@@ -370,7 +390,6 @@ describe('useFeatureFlags', () => {
     'artifact_feature_flag',
     'canvas',
     'review_automation',
-    'review_home',
   ] as const;
 
   test('reads the ONE bare project row, never the detail', () => {
